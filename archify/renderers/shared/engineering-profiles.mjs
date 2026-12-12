@@ -1,3 +1,4 @@
+import { rendererEnv } from './renderer-context.mjs';
 import { throwDiagnosticError } from './diagnostics.mjs';
 
 const DEPLOYMENT_PROFILE = 'deployment-ownership';
@@ -47,7 +48,7 @@ export function malformedTextDiagnostics(root, code, locate) {
 }
 
 export function validateShowcaseSourceText(diagramType, diagram, qualityOverride) {
-  const effective = qualityOverride || process.env.ARCHIFY_QUALITY_PROFILE || diagram?.meta?.quality_profile;
+  const effective = qualityOverride || rendererEnv().ARCHIFY_QUALITY_PROFILE || diagram?.meta?.quality_profile;
   if (effective !== 'showcase') return;
   const diagnostics = malformedTextDiagnostics(diagram, 'source/malformed-text', path => ({ diagramType, path }));
   if (diagnostics.length) throwDiagnosticError('Showcase source contains malformed text.', diagnostics);

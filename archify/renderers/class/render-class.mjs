@@ -1,3 +1,4 @@
+import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, textUnits } from '../shared/utils.mjs';
@@ -67,7 +68,7 @@ let graphemeSegmenter;
 
 function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
   const locale = cd.meta.locale;
-  const qualityProfile = process.env.ARCHIFY_QUALITY_PROFILE || cd.meta?.quality_profile;
+  const qualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE || cd.meta?.quality_profile;
   const readerMinimumTextPx = 7.5;
   const RELATIONSHIP_STROKE_WIDTH = 1.5;
 
@@ -1785,7 +1786,7 @@ ${renderMembers(type)}${changeBadge ? `\n          ${changeBadge}` : ''}
         && !predictedFixedWidthOverflow({
           viewBoxWidth: autoCanvas[0], viewBoxHeight: autoCanvas[1], readerFit: 'intrinsic-height', diagramType: 'class',
         })
-        && ((process.env.ARCHIFY_QUALITY_PROFILE || cd.meta?.quality_profile) !== 'showcase'
+        && ((rendererEnv().ARCHIFY_QUALITY_PROFILE || cd.meta?.quality_profile) !== 'showcase'
           || meetsDesktopReadabilityFloor(autoCanvas, minimumClassSourceTextPx(autoPlan.labelPlacement.labels), readerMinimumTextPx));
     });
     return renderResolvedLegend({
@@ -1808,7 +1809,7 @@ ${renderMembers(type)}${changeBadge ? `\n          ${changeBadge}` : ''}
     // Like the ERD, an automatic canvas lets the reader scroll a tall model
     // instead of shrinking member rows past legibility.
     const readerFit = cd.meta?.viewBox ? '' : ` data-reader-fit="intrinsic-height" data-reader-min-text="${readerMinimumTextPx}"`;
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(cd.meta, undefined, process.env.ARCHIFY_QUALITY_PROFILE)} data-class-ui=""${readerFit}>
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(cd.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-class-ui=""${readerFit}>
 ${svgAccessibleText(cd.meta, 'class')}
 ${renderDefinitions(renderMarkerDefs())}
         <style>
@@ -1885,10 +1886,11 @@ ${renderLegend()}
   return { validateClassDiagram, buildLayoutReport, renderSvg, repairSceneFits, plan, relationships };
 }
 
-if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+export async function renderFile() {
+  const runtime = rendererContext() ?? process;
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const layoutJsonMode = process.argv.includes('--layout-json');
-  const cliArgs = process.argv.filter((arg) => arg !== '--layout-json');
+  const layoutJsonMode = runtime.argv.includes('--layout-json');
+  const cliArgs = runtime.argv.filter((arg) => arg !== '--layout-json');
   const { diagram, template, outPath, sourceEvidence } = loadDiagram({
     rendererDir: __dirname,
     diagramType: 'class',
@@ -1905,11 +1907,11 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
     } catch (error) {
       if (!error.archifyDiagnostics?.length) throw error;
       report = { ...buildLayoutReport(), ...rendererFailure(error), contract: 'archify-class-layout-v1' };
-      process.exitCode = 1;
+      runtime.exitCode = 1;
     }
     // No process.exit() here: let the write drain first, since exit would
     // discard the part of the report still buffered for a pipe.
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    runtime.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   } else {
     validateClassDiagram();
     writeDiagram({
@@ -1923,4 +1925,8 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
       layoutReport: buildLayoutReport,
     });
   }
+}
+
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  await renderFile();
 }

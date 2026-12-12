@@ -48,6 +48,31 @@ test('literal packaged-skill path references resolve inside the installed skill 
   }
 });
 
+test('Architecture examples in the Type router leave placement and routing automatic', () => {
+  const router = skill.split(/^## Type router\r?$/m)[1]?.split(/^## /m)[0] ?? '';
+  const row = router.match(/^\|\s*`architecture`\s*\|.*$/m)?.[0] ?? '';
+  const examples = new Set(row.match(/examples\/[^\s`|]+\.json/g));
+  assert.ok(examples.size >= 2, 'expected system and deployment examples in the Architecture row');
+
+  for (const file of examples) {
+    const diagram = JSON.parse(readFileSync(path.join(skillRoot, file), 'utf8'));
+    assert.equal(diagram.diagram_type, 'architecture', file);
+    assert.deepEqual(diagram.layout, { mode: 'auto' }, file);
+    function assertOmitted(object, fields) {
+      for (const field of fields) assert.ok(!Object.hasOwn(object, field), `${file} must omit ${field}`);
+    }
+    assertOmitted(diagram.meta, ['viewBox', 'animation', 'visual_preset', 'subtitle']);
+    for (const node of diagram.components) assertOmitted(node, ['pos', 'row', 'col', 'size']);
+    for (const boundary of diagram.boundaries ?? []) assertOmitted(boundary, ['pad']);
+    for (const edge of diagram.connections ?? []) {
+      assertOmitted(edge, [
+        'fromSide', 'toSide', 'route', 'via', 'channelX', 'channelY',
+        'labelAt', 'labelDx', 'labelDy', 'labelSegment',
+      ]);
+    }
+  }
+});
+
 test('main skill stays a bounded authoring router with progressive references', () => {
   const lines = skill.trimEnd().split('\n');
   assert.ok(lines.length <= 160, `SKILL.md is ${lines.length} lines; keep the entrypoint at 160 or fewer`);
@@ -138,7 +163,7 @@ test('companion PR skill stays bounded and resolves its packaged references', ()
 test('companion PR skill keeps ask-first filtering, install boundaries and the rules switch', () => {
   const firstScreen = companionSkill.split('\n').slice(0, 20).join('\n');
   assert.match(firstScreen, /Prerequisite:[^\n]*core `archify` Skill/);
-  assert.match(firstScreen, /npx -y skills add tt-a1i\/archify/);
+  assert.match(firstScreen, /npx -y skills@latest add https:\/\/archify\.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes/);
   assert.match(companionSkill, /(?:default[^.\n]*`ask`|`ask`[^.\n]*default)/i);
   assert.match(companionSkill, /Materiality filter[\s\S]*Stay silent/);
   assert.match(companionSkill, /small single-point edit/);

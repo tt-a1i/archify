@@ -1,3 +1,4 @@
+import { runCliInProcess, runRendererInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -18,14 +19,14 @@ const load = name => JSON.parse(readFileSync(fixtureUrl(name), 'utf8'));
 const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
 const renderer = fileURLToPath(new URL('../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
 
-function measuredLayout(name) {
-  const result = spawnSync(process.execPath, [renderer, '--layout-json', fileURLToPath(fixtureUrl(name))], { encoding: 'utf8' });
+async function measuredLayout(name) {
+  const result = await runRendererInProcess([renderer, '--layout-json', fileURLToPath(fixtureUrl(name))]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const layout = JSON.parse(result.stdout);
   return new Map(load(name).connections.map(({ id }, index) => [id, layout.connections[index]]));
 }
 
-function inferredLayout(t, components, connections, boundaries, quality = 'showcase') {
+async function inferredLayout(t, components, connections, boundaries, quality = 'showcase') {
   const dir = mkdtempSync(join(tmpdir(), 'archify-inferred-layout-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const input = join(dir, 'input.json');
@@ -34,12 +35,12 @@ function inferredLayout(t, components, connections, boundaries, quality = 'showc
     meta: { title: 'Inferred layout', output: 'output.html', quality_profile: quality },
     components, connections, boundaries,
   }));
-  const { status, receipt } = validate(input, quality, '--layout-json');
+  const { status, receipt } = await validate(input, quality, '--layout-json');
   assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
   return receipt;
 }
 
-function renderFacingCards(t, { horizontal = true, gap, connection, peer = false }) {
+async function renderFacingCards(t, { horizontal = true, gap, connection, peer = false }) {
   const dir = mkdtempSync(join(tmpdir(), 'archify-facing-cards-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const input = join(dir, 'input.json');
@@ -61,7 +62,7 @@ function renderFacingCards(t, { horizontal = true, gap, connection, peer = false
     meta: { title: 'Facing cards', viewBox: [560, 360], output: 'output.html' },
     components, connections,
   }));
-  const result = spawnSync(process.execPath, [renderer, input, output], { encoding: 'utf8' });
+  const result = await runRendererInProcess([renderer, input, output]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const html = readFileSync(output, 'utf8');
   const edge = html.match(/<path [^>]*data-edge-from="source"[^>]*>/)[0];
@@ -70,11 +71,11 @@ function renderFacingCards(t, { horizontal = true, gap, connection, peer = false
   return { html, edge, points, positions };
 }
 
-test('short connections between facing cards keep a wide label beside a straight shaft', t => {
+test('short connections between facing cards keep a wide label beside a straight shaft', async t => {
   for (const horizontal of [true, false]) {
     const gap = horizontal ? 55 : 36;
     const label = 'Fetch current metadata';
-    const { html, points, positions } = renderFacingCards(t, { horizontal, gap, connection: { label } });
+    const { html, points, positions } = await renderFacingCards(t, { horizontal, gap, connection: { label } });
     assert.equal(points.length, 2, JSON.stringify(points));
     const along = horizontal ? 0 : 1;
     assert.equal(points[0][1 - along], points[1][1 - along]);
@@ -92,9 +93,9 @@ test('short connections between facing cards keep a wide label beside a straight
   }
 });
 
-test('a side label in a short gap stays closer to its own shaft than to a neighboring route', t => {
+test('a side label in a short gap stays closer to its own shaft than to a neighboring route', async t => {
   const label = 'Fetch current metadata';
-  const { html, points } = renderFacingCards(t, { gap: 32, connection: { label }, peer: true });
+  const { html, points } = await renderFacingCards(t, { gap: 32, connection: { label }, peer: true });
   assert.equal(points.length, 2);
   const mask = html.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" rx="3" class="c-mask"\/>\s*<text [^>]*>Fetch current metadata<\/text>/);
   assert.ok(mask, 'the relationship mask is rendered');
@@ -109,13 +110,13 @@ test('a side label in a short gap stays closer to its own shaft than to a neighb
   assert.ok(own < segmentRectClearance({ start: peerStart, end: peerEnd }, rect));
 });
 
-test('wide architecture markers respect absolute and final approach bounds', t => {
+test('wide architecture markers respect absolute and final approach bounds', async t => {
   for (const { gap, via } of [
     { gap: 40 },
     { gap: 140 },
     { gap: 100, via: [[220, 110], [220, 50], [270, 50], [270, 110]] },
   ]) {
-    const { edge, html, points } = renderFacingCards(t, {
+    const { edge, html, points } = await renderFacingCards(t, {
       gap, connection: { width: 8, fromSide: 'right', toSide: 'left', ...(via && { via }) },
     });
     assert.deepEqual(points, [[200, 110], ...(via || []), [200 + gap, 110]]);
@@ -130,11 +131,11 @@ test('wide architecture markers respect absolute and final approach bounds', t =
     assert.ok(length <= Math.min(24, approach * 0.4) && length >= 8, marker);
     assert.ok(Math.abs(width - length * 0.7) < 0.0001, marker);
   }
-  const { edge } = renderFacingCards(t, { gap: 70, connection: {} });
+  const { edge } = await renderFacingCards(t, { gap: 70, connection: {} });
   assert.match(edge, /stroke-width="1.5" marker-end="url\(#arrowhead\)"/);
 });
 
-test('an inferred input with a deep consumer approaches from an adjacent slot', t => {
+test('an inferred input with a deep consumer approaches from an adjacent slot', async t => {
   const components = [
     ['cli', 'external'], ['collect', 'backend'], ['remote', 'cloud'], ['snapshot', 'database'],
     ['analyze', 'backend'], ['guidance', 'external'], ['report', 'external'],
@@ -144,14 +145,14 @@ test('an inferred input with a deep consumer approaches from an adjacent slot', 
     ['collect', 'snapshot', '输出 JSON', 'emphasis'], ['snapshot', 'analyze', '提供数据', 'emphasis'],
     ['guidance', 'analyze', '解释口径'], ['analyze', 'report', '整理结论', 'emphasis'],
   ].map(([from, to, label, variant]) => ({ from, to, label, variant }));
-  const layout = inferredLayout(t, components, connections);
+  const layout = await inferredLayout(t, components, connections);
   const branch = layout.connections.find(route => route.from === 'guidance');
   assert.equal(branch.points.length, 2);
   assert.equal(branch.points[0][1], branch.points[1][1]);
   assert.ok(Math.abs(branch.points[0][0] - branch.points[1][0]) <= 80, JSON.stringify(branch));
 });
 
-test('an inferred relationship label keeps the marker on its short final approach visible', t => {
+test('an inferred relationship label keeps the marker on its short final approach visible', async t => {
   const components = [
     ['ui', 'frontend', 150], ['worker', 'backend', 160], ['store', 'database', 160],
     ['auth', 'security', 160], ['client', 'external', 150],
@@ -161,7 +162,7 @@ test('an inferred relationship label keeps the marker on its short final approac
     ['worker', 'auth', '身份检查'], ['client', 'auth', '密钥认证'], ['auth', 'store', '查询凭据'],
   ].map(([from, to, label, variant]) => ({ from, to, label, variant }));
   for (const quality of ['standard', 'showcase']) {
-    const { connections: routes } = inferredLayout(t, components, connections, undefined, quality);
+    const { connections: routes } = await inferredLayout(t, components, connections, undefined, quality);
     const route = routes.find(entry => entry.from === 'client');
     const [x, y] = route.points.at(-1);
     assert.ok(route.points.at(-2)[1] > y && route.points.at(-2)[0] === x);
@@ -170,32 +171,32 @@ test('an inferred relationship label keeps the marker on its short final approac
   }
 });
 
-test('a tall inferred chain folds once while keeping the sequence of links', t => {
+test('a tall inferred chain folds once while keeping the sequence of links', async t => {
   const components = Array.from({ length: 7 }, (_, index) => ({
     id: `card${index}`, type: 'frontend', label: `Stage ${index + 1}`, size: [180, 70],
   }));
   const connections = components.slice(1).map(({ id }, index) => ({
     from: components[index].id, to: id, label: '下一步',
   }));
-  const layout = inferredLayout(t, components, connections);
+  const layout = await inferredLayout(t, components, connections);
   assert.ok(layout.viewBox[1] <= 650, JSON.stringify(layout.viewBox));
   assert.equal(new Set(layout.components.map(({ x }) => x)).size, 2);
   assert.deepEqual(layout.connections.map(({ from, to }) => [from, to]), connections.map(({ from, to }) => [from, to]));
 });
 
-test('two close arrivals get room between their arrowheads on the same face', t => {
+test('two close arrivals get room between their arrowheads on the same face', async t => {
   const fixture = JSON.parse(readFileSync(new URL(
     'fixtures/architecture-viewport/readable-scroll-worldscope.architecture.json', import.meta.url), 'utf8'));
   const components = fixture.components.map(({ pos, ...card }) => card);
   const connections = fixture.connections.map(({ fromSide, toSide, labelAt, via, route, ...link }) => link);
-  const layout = inferredLayout(t, components, connections, fixture.boundaries);
+  const layout = await inferredLayout(t, components, connections, fixture.boundaries);
   const [api, agent] = ['api', 'agent'].map(id => layout.connections.find(({ from, to }) => from === id && to === 'context'));
   const [first, second] = [api, agent].map(route => route.points.at(-1));
   assert.equal(first[1], second[1]);
   assert.ok(Math.abs(first[0] - second[0]) >= 22 - 0.001, JSON.stringify({ first, second }));
 });
 
-test('staggered request and return routes choose separate shafts when their facing gap is narrow', t => {
+test('staggered request and return routes choose separate shafts when their facing gap is narrow', async t => {
   const components = [
     ['author', 'external', 149], ['agent', 'frontend', 164], ['existing', 'external', 178], ['cli', 'backend', 197],
     ['renderer', 'backend', 172], ['viewer', 'frontend', 172], ['output', 'external', 135],
@@ -206,19 +207,19 @@ test('staggered request and return routes choose separate shafts when their faci
     ['renderer', 'cli', 'Staged HTML'], ['cli', 'viewer', 'Publish if checked', 'emphasis'],
     ['viewer', 'output', 'Export in browser'],
   ].map(([from, to, label, variant]) => ({ from, to, label, variant }));
-  const layout = inferredLayout(t, components, connections);
+  const layout = await inferredLayout(t, components, connections);
   const pair = layout.connections.filter(({ from, to }) => [from, to].every(id => ['cli', 'renderer'].includes(id)));
   assert.equal(pair.length, 2);
   const measured = parallelRunMeasures(pair.map(relation => ({ relation, points: relation.points })));
   assert.ok(measured.length < 40, JSON.stringify(pair));
 });
 
-test('a shorter route cannot cause the final label solver to put another label on an arrow', () => {
-  measuredLayout('clearance');
+test('a shorter route cannot cause the final label solver to put another label on an arrow', async () => {
+  await measuredLayout('clearance');
 });
 
-test('the delivered Queues messages label reads closer to its own route', () => {
-  const routes = measuredLayout('ownership');
+test('the delivered Queues messages label reads closer to its own route', async () => {
+  const routes = await measuredLayout('ownership');
   const owner = routes.get('r17');
   const rect = connectionLabelBoxAt(owner, owner.labelAt);
   const gap = ({ points }) => Math.min(...points.slice(1).map((end, index) =>
@@ -226,8 +227,8 @@ test('the delivered Queues messages label reads closer to its own route', () => 
   assert.ok(gap(owner) < gap(routes.get('r10')));
 });
 
-test('simplifying one route cannot turn a crossing with another route into two', () => {
-  const routes = measuredLayout('double-crossing');
+test('simplifying one route cannot turn a crossing with another route into two', async () => {
+  const routes = await measuredLayout('double-crossing');
   const { points: a } = routes.get('r3');
   const { points: b } = routes.get('r6');
   const crossings = a.slice(1).flatMap((end, index) => b.slice(1).filter((otherEnd, otherIndex) =>
@@ -252,28 +253,27 @@ test('unconnected cards outside the routing corridor do not seed a scene-wide ch
     `2,000 remote boxes should not dominate candidate count (${compact.residualCandidateCount} vs ${large.residualCandidateCount})`);
 });
 
-function validate(input, quality, ...args) {
-  const result = spawnSync(process.execPath, [cli, 'validate', 'architecture', input, '--quality', quality, ...args],
-    { encoding: 'utf8' });
+async function validate(input, quality, ...args) {
+  const result = await runCliInProcess(['validate', 'architecture', input, '--quality', quality, ...args]);
   return { status: result.status, receipt: JSON.parse(result.stdout) };
 }
 
-test('automatic placement leaves room for the frame inside an authored canvas', () => {
-  const { status, receipt } = validate(fileURLToPath(fixtureUrl('bounded-frame')), 'standard', '--layout-json');
+test('automatic placement leaves room for the frame inside an authored canvas', async () => {
+  const { status, receipt } = await validate(fileURLToPath(fixtureUrl('bounded-frame')), 'standard', '--layout-json');
   assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
   assert.deepEqual(receipt.viewBox, [330, 250]);
   const [frame] = receipt.boundaries;
   assert.ok(frame.y + frame.height <= 250);
 });
 
-test('unplaced labelled endpoints produce the typed component diagnostic', () => {
-  const { status, receipt } = validate(fileURLToPath(fixtureUrl('missing-placement')), 'standard', '--json');
+test('unplaced labelled endpoints produce the typed component diagnostic', async () => {
+  const { status, receipt } = await validate(fileURLToPath(fixtureUrl('missing-placement')), 'standard', '--json');
   assert.equal(status, 1);
   assert.ok(receipt.diagnostics.some(d => d.code === 'architecture/non-finite-component-geometry'));
   assert.ok(receipt.diagnostics.every(d => d.code !== 'internal/unclassified'));
 });
 
-test('automatic Queue Gateway places the service frame above the worker and preserves its pinned sides', t => {
+test('automatic Queue Gateway places the service frame above the worker and preserves its pinned sides', async t => {
   const spec = JSON.parse(readFileSync(new URL('fixtures/architecture-first-draft/queue-luna.architecture.json', import.meta.url)));
   spec.layout = { mode: 'auto' };
   for (const component of spec.components) delete component.pos;
@@ -283,12 +283,12 @@ test('automatic Queue Gateway places the service frame above the worker and pres
   const positions = automaticComponentPositions(spec);
   const pinned = { ...spec, components: spec.components.map(box => ({ ...box, pos: positions.get(box.id) })) };
   writeFileSync(input, JSON.stringify(pinned));
-  const recovered = validate(input, 'standard', '--layout-json');
+  const recovered = await validate(input, 'standard', '--layout-json');
   assert.equal(recovered.status, 0, JSON.stringify(recovered.receipt.diagnostics));
   assert.deepEqual(recovered.receipt.components.map(box => box.pos),
     pinned.components.map(box => box.pos.map(Math.round)));
   writeFileSync(input, JSON.stringify(spec));
-  const { status, receipt } = validate(input, 'showcase', '--layout-json');
+  const { status, receipt } = await validate(input, 'showcase', '--layout-json');
   assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
   const routes = new Map(spec.connections.map(({ id }, index) => [id, receipt.connections[index].points]));
   const token = routes.get('token');
@@ -305,8 +305,8 @@ test('automatic Queue Gateway places the service frame above the worker and pres
   assert.ok(Math.abs(last[0] - first[0]) >= 24, 'same-side loop ports have room for the two arrows');
 });
 
-test('automatic placement can exchange equal terminal slots to clear crossed branches', () => {
-  const routes = measuredLayout('crossed-sinks');
+test('automatic placement can exchange equal terminal slots to clear crossed branches', async () => {
+  const routes = await measuredLayout('crossed-sinks');
   const save = routes.get('save').points;
   const write = routes.get('write').points;
   assert.ok(save.slice(1).every((end, index) => write.slice(1).every((otherEnd, otherIndex) =>
@@ -320,12 +320,12 @@ function assertRoutesDoNotCross(routes, first, second) {
     !properSegmentIntersection(a[index], end, b[otherIndex], otherEnd))), JSON.stringify({ a, b }));
 }
 
-test('simplification keeps shared-endpoint routes clear of an arrow with a pinned label', () => {
-  assertRoutesDoNotCross(measuredLayout('small-excluded-369'), 'r7', 'r8');
+test('simplification keeps shared-endpoint routes clear of an arrow with a pinned label', async () => {
+  assertRoutesDoNotCross(await measuredLayout('small-excluded-369'), 'r7', 'r8');
 });
 
-test('an automatic arrow can follow its pinned label and open a crossing-free corridor', () => {
-  const routes = measuredLayout('small-regressed-603');
+test('an automatic arrow can follow its pinned label and open a crossing-free corridor', async () => {
+  const routes = await measuredLayout('small-regressed-603');
   assertRoutesDoNotCross(routes, 'r0', 'r1');
   assertRoutesDoNotCross(routes, 'r0', 'r10');
   assertRoutesDoNotCross(routes, 'r1', 'r10');
@@ -335,14 +335,14 @@ test('an automatic arrow can follow its pinned label and open a crossing-free co
   assert.ok(points.slice(1).some((end, index) => segmentRectClearance({ start: points[index], end }, rect) <= 20));
 });
 
-test('a wide automatic shaft leaves clearance beside a foreign pinned label', t => {
+test('a wide automatic shaft leaves clearance beside a foreign pinned label', async t => {
   const components = ['Source', 'Sink', 'Worker', 'Store'].map((label, index) => ({
     id: `card${index}`, type: 'backend', label, size: [120, 60],
   }));
   const pinned = { from: 'card0', to: 'card1', label: 'Read', labelAt: [620, 68] };
   const peer = { from: 'card2', to: 'card3', fromSide: 'right', toSide: 'left', width: 6 };
-  const before = inferredLayout(t, components, [{ ...pinned, labelAt: undefined }, peer]);
-  const { components: boxes, connections: [owner, route] } = inferredLayout(t, components, [pinned, peer]);
+  const before = await inferredLayout(t, components, [{ ...pinned, labelAt: undefined }, peer]);
+  const { components: boxes, connections: [owner, route] } = await inferredLayout(t, components, [pinned, peer]);
   assert.deepEqual(boxes, before.components, 'the local route shift preserves card positions');
   assert.deepEqual(owner.labelAt, pinned.labelAt);
   assert.equal(route.points.length, 2);
@@ -380,30 +380,30 @@ function assertPinnedLabelClearance(connections, before, after) {
   }
 }
 
-test('independently blocked routes clear both pinned labels with an authored route present', t => {
+test('independently blocked routes clear both pinned labels with an authored route present', async t => {
   const { components, connections } = twoPinnedLabels();
   connections[2].via = [];
-  const before = inferredLayout(t, components, connections.map(conn => ({ ...conn, labelAt: undefined })));
-  const after = inferredLayout(t, components, connections);
+  const before = await inferredLayout(t, components, connections.map(conn => ({ ...conn, labelAt: undefined })));
+  const after = await inferredLayout(t, components, connections);
   assertPinnedLabelClearance(connections, before, after);
 });
 
-test('the placement receipt counts card translations that clear two pinned labels', t => {
+test('the placement receipt counts card translations that clear two pinned labels', async t => {
   // At this height, clearing either label with a local shift would enter the card corners.
   const { components, connections } = twoPinnedLabels(81);
-  const before = inferredLayout(t, components, connections.map(conn => ({ ...conn, labelAt: undefined })));
-  const after = inferredLayout(t, components, connections);
+  const before = await inferredLayout(t, components, connections.map(conn => ({ ...conn, labelAt: undefined })));
+  const after = await inferredLayout(t, components, connections);
   assertPinnedLabelClearance(connections, before, after);
   assert.ok(after.components.some(({ x, y }, index) => x !== before.components[index].x || y !== before.components[index].y));
   assert.ok(after.routedPlacementCandidates > 0);
 });
 
-test('clearing a pinned label keeps a previously farther route from competing for another pin', t => {
+test('clearing a pinned label keeps a previously farther route from competing for another pin', async t => {
   const { components, connections } = twoPinnedLabels(81);
   Object.assign(connections[0], { label: 'A', labelAt: [387, 213] });
   delete connections[2].label;
   delete connections[2].labelAt;
-  const { connections: routes } = inferredLayout(t, components, connections, undefined, 'standard');
+  const { connections: routes } = await inferredLayout(t, components, connections, undefined, 'standard');
   const pin = connections[0];
   assert.deepEqual(routes[0].labelAt, pin.labelAt);
   const plate = connectionLabelBoxAt(pin, pin.labelAt);
@@ -414,10 +414,10 @@ test('clearing a pinned label keeps a previously farther route from competing fo
   assert.ok(drawnGap(routes[3]) > drawnGap(routes[0]), 'A stays closer to its own drawn route');
 });
 
-test('a local repair cannot create an ownership tie for another pinned label', t => {
+test('a local repair cannot create an ownership tie for another pinned label', async t => {
   const { components, connections } = twoPinnedLabels(148);
   connections[3].labelAt = [214, 68];
-  const { connections: routes } = inferredLayout(t, components, connections, undefined, 'standard');
+  const { connections: routes } = await inferredLayout(t, components, connections, undefined, 'standard');
   const pin = connections[2];
   assert.deepEqual(routes[2].labelAt, pin.labelAt);
   assert.deepEqual(routes[3].labelAt, connections[3].labelAt);
@@ -432,38 +432,38 @@ test('a local repair cannot create an ownership tie for another pinned label', t
   }
 });
 
-test('the bounded channel search considers gaps at the ends of the feasible interval', () => {
-  const routes = measuredLayout('corridor-end-cuts');
+test('the bounded channel search considers gaps at the ends of the feasible interval', async () => {
+  const routes = await measuredLayout('corridor-end-cuts');
   assertRoutesDoNotCross(routes, 'r0', 'r1');
   assertRoutesDoNotCross(routes, 'r0', 'r3');
 });
 
-test('a fully inferred frame fits a viable authored canvas', () => {
-  const { status, receipt } = validate(fileURLToPath(fixtureUrl('frame-full-auto')), 'standard', '--layout-json');
+test('a fully inferred frame fits a viable authored canvas', async () => {
+  const { status, receipt } = await validate(fileURLToPath(fixtureUrl('frame-full-auto')), 'standard', '--layout-json');
   assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
   assert.deepEqual(receipt.viewBox, [330, 250]);
   const [frame] = receipt.boundaries;
   assert.ok(frame.y + frame.height <= 250);
 });
 
-test('same-side self-loop recovery can move both inferred ports', () => {
-  const { points } = measuredLayout('loop-60').get('retry');
+test('same-side self-loop recovery can move both inferred ports', async () => {
+  const { points } = (await measuredLayout('loop-60')).get('retry');
   const [start, end] = [points[0], points.at(-1)];
   assert.equal(start[0], 320);
   assert.equal(end[0], 320);
   assert.ok(Math.abs(start[1] - end[1]) >= 24);
 });
 
-test('a frame with an unplaced member reports only the typed placement error', () => {
-  const { status, receipt } = validate(fileURLToPath(fixtureUrl('missing-frame')), 'showcase', '--json');
+test('a frame with an unplaced member reports only the typed placement error', async () => {
+  const { status, receipt } = await validate(fileURLToPath(fixtureUrl('missing-frame')), 'showcase', '--json');
   assert.equal(status, 1);
   assert.deepEqual(receipt.diagnostics.map(d => d.code), ['architecture/non-finite-component-geometry']);
   assert.match(receipt.diagnostics[0].message, /Component "a" must include pos/);
 });
 
-test('automatic placement keeps non-members out of overlapping frames', () => {
+test('automatic placement keeps non-members out of overlapping frames', async () => {
   const name = 'overlapping-frames';
-  const { status, receipt } = validate(fileURLToPath(fixtureUrl(name)), 'showcase', '--layout-json');
+  const { status, receipt } = await validate(fileURLToPath(fixtureUrl(name)), 'showcase', '--layout-json');
   assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
   assert.deepEqual(receipt.boundaries.map(frame => frame.wraps), load(name).boundaries.map(frame => frame.wraps));
   const support = receipt.boundaries.find(frame => frame.label === 'Support');
@@ -477,8 +477,8 @@ for (const [name, description] of [
   ['shared-frame-attachment', 'shared dependencies leaving the same framed layer'],
   ['skip-layer-branch', 'a branch crossing a route that skips a layer'],
 ]) {
-  test(`automatic placement clears ${description}`, () => {
-    const routes = measuredLayout(name);
+  test(`automatic placement clears ${description}`, async () => {
+    const routes = await measuredLayout(name);
     const ids = [...routes.keys()];
     for (const [index, first] of ids.entries()) {
       for (const second of ids.slice(index + 1)) assertRoutesDoNotCross(routes, first, second);
@@ -495,22 +495,22 @@ test('a rounded corner crossing counts at its exact sample point', () => {
   assert.equal(crosses('M 95 105 L 98 102 L 97 106'), 0, 'a route that turns back at the contact only touches');
 });
 
-test('a rendered corner crosses at the same point in the router and validation', () => {
+test('a rendered corner crosses at the same point in the router and validation', async () => {
   for (const name of ['rounded-sample-crossing', 'rounded-sample-crossing-offset']) {
     const spec = load(name);
     const boxes = new Map(spec.components.map(({ id, pos: [x, y], size: [width, height] }) =>
       [id, { id, x, y, width, height, cx: x + width / 2, cy: y + height / 2 }]));
     assert.equal(createArchitectureRouter(boxes, spec.connections).crossingPairs().length, 1);
-    const { status, receipt } = validate(fileURLToPath(fixtureUrl(name)), 'showcase', '--json');
+    const { status, receipt } = await validate(fileURLToPath(fixtureUrl(name)), 'showcase', '--json');
     assert.equal(status, 1);
     assert.ok(receipt.diagnostics.some(diagnostic => diagnostic.code === 'composition/proper-crossing'), JSON.stringify(receipt));
   }
 });
 
 for (const name of ['fixed-canvas-overflow', 'fixed-canvas-false-membership', 'fixed-canvas-pinned-outsider']) {
-  test(`fixed-canvas recovery leaves valid frame membership and bounds in ${name}`, () => {
+  test(`fixed-canvas recovery leaves valid frame membership and bounds in ${name}`, async () => {
     const spec = load(name);
-    const { status, receipt } = validate(fileURLToPath(fixtureUrl(name)), 'showcase', '--layout-json');
+    const { status, receipt } = await validate(fileURLToPath(fixtureUrl(name)), 'showcase', '--layout-json');
     assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
     assert.deepEqual(receipt.viewBox, spec.meta.viewBox);
     for (const pin of spec.components.filter(card => card.pos)) {
@@ -521,8 +521,8 @@ for (const name of ['fixed-canvas-overflow', 'fixed-canvas-false-membership', 'f
 }
 
 for (const name of ['label-masks-neighbor-arrowhead', 'label-relocation-masks-return-arrowhead', 'pin-skips-arrowhead-clearance', 'repeated-endpoint-arrowhead']) {
-  test(`automatic labels keep every arrowhead visible in ${name}`, () => {
-    const { status, receipt } = validate(fileURLToPath(fixtureUrl(name)), 'standard', '--layout-json');
+  test(`automatic labels keep every arrowhead visible in ${name}`, async () => {
+    const { status, receipt } = await validate(fileURLToPath(fixtureUrl(name)), 'standard', '--layout-json');
     assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
     const routes = receipt.connections;
     const relations = load(name).connections;
@@ -543,7 +543,7 @@ for (const name of ['label-masks-neighbor-arrowhead', 'label-relocation-masks-re
   });
 }
 
-test('large automatic terminal branches stay readable within the placement routing budget', t => {
+test('large automatic terminal branches stay readable within the placement routing budget', async t => {
   const name = 'runtime-24-terminal-branches';
   const sorted = load(name);
   const targets = new Set(sorted.connections.map(({ to }) => to));
@@ -558,7 +558,7 @@ test('large automatic terminal branches stay readable within the placement routi
   writeFileSync(sortedInput, JSON.stringify(sorted));
 
   for (const [order, input] of [['scrambled', fileURLToPath(fixtureUrl(name))], ['target-sorted', sortedInput]]) {
-    const { status, receipt } = validate(input, 'standard', '--json', '--with-layout');
+    const { status, receipt } = await validate(input, 'standard', '--json', '--with-layout');
     assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
     const { connections, routedPlacementCandidates } = receipt.layout;
     const routes = connections.map(relation => ({ relation, d: roundedPath(relation.points, 8) }));
@@ -569,11 +569,11 @@ test('large automatic terminal branches stay readable within the placement routi
   }
 });
 
-test('already crossing-free terminal branches retain their compact routes', t => {
+test('already crossing-free terminal branches retain their compact routes', async t => {
   const { components, connections } = load('runtime-24-terminal-branches');
   const documentOrder = [...components.slice(0, 8), ...components.slice(8, 16).reverse(), ...components.slice(16)];
   const unlabelled = connections.map(({ label, ...edge }) => edge.from === 'n23' ? { ...edge, to: 'n6' } : edge);
-  const layout = inferredLayout(t, documentOrder, unlabelled, undefined, 'standard');
+  const layout = await inferredLayout(t, documentOrder, unlabelled, undefined, 'standard');
   const routes = layout.connections.map(relation => ({ relation, points: relation.points, d: roundedPath(relation.points, 8) }));
   const boxes = new Map(layout.components.map(box => [box.id, {
     cx: box.x + box.width / 2, cy: box.y + box.height / 2,
@@ -584,7 +584,7 @@ test('already crossing-free terminal branches retain their compact routes', t =>
   assert.ok(length <= 15058 && layout.viewBox[1] <= 2126, `${length}px of routes on a ${layout.viewBox[1]}px high canvas`);
 });
 
-test('router and delivered artifact count crossings with a shared endpoint and a pinned label', t => {
+test('router and delivered artifact count crossings with a shared endpoint and a pinned label', async t => {
   const name = 'shared-pinned-crossing';
   const { components, connections } = load(name);
   const boxes = new Map(components.map(({ id, pos: [x, y], size: [width, height] }) =>
@@ -601,11 +601,11 @@ test('router and delivered artifact count crossings with a shared endpoint and a
   const { signals, affectedRoutes } = JSON.parse(result.stdout).visualReviewRecommendation;
   assert.equal(signals.resolvedCrossovers, 3);
   assert.ok(affectedRoutes.crossings.some(({ left, right }) => left.id === 'r1' && right.id === 'r10'));
-  assert.deepEqual(measuredLayout(name).get('r10').labelAt, [148, 50]);
+  assert.deepEqual((await measuredLayout(name)).get('r10').labelAt, [148, 50]);
 });
 
-test('a tight fixed canvas allows an inferred card to use the frame padding as its lower bound', () => {
-  const { status, receipt } = validate(fileURLToPath(fixtureUrl('tight-fixed-frame')), 'standard', '--layout-json');
+test('a tight fixed canvas allows an inferred card to use the frame padding as its lower bound', async () => {
+  const { status, receipt } = await validate(fileURLToPath(fixtureUrl('tight-fixed-frame')), 'standard', '--layout-json');
   assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
   assert.deepEqual(receipt.viewBox, [320, 240]);
   const [frame] = receipt.boundaries;
@@ -613,9 +613,9 @@ test('a tight fixed canvas allows an inferred card to use the frame padding as i
   assert.ok(frame.y >= 0 && frame.y + frame.height <= receipt.viewBox[1]);
 });
 
-test('an inferred frame can compact its members to clear two falsely enclosed cards', () => {
+test('an inferred frame can compact its members to clear two falsely enclosed cards', async () => {
   const name = 'two-frame-outsiders';
-  const { status, receipt } = validate(fileURLToPath(fixtureUrl(name)), 'showcase', '--layout-json');
+  const { status, receipt } = await validate(fileURLToPath(fixtureUrl(name)), 'showcase', '--layout-json');
   assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
   assert.deepEqual(receipt.boundaries.map(frame => frame.wraps), load(name).boundaries.map(frame => frame.wraps));
   const frame = receipt.boundaries.find(frame => frame.label === 'Support');
@@ -624,7 +624,31 @@ test('an inferred frame can compact its members to clear two falsely enclosed ca
   }
 });
 
-test('automatic enclosure recovery can keep a partial improvement and fix another scope next', t => {
+test('enclosure recovery follows the effective CLI quality profile when it overrides meta.quality_profile', async t => {
+  const source = load('two-frame-outsiders');
+  const dir = mkdtempSync(join(tmpdir(), 'archify-effective-profile-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const standardDraft = join(dir, 'standard.json');
+  writeFileSync(standardDraft, JSON.stringify({ ...source, meta: { ...source.meta, quality_profile: 'standard' } }));
+  const showcaseDraft = join(dir, 'showcase.json');
+  writeFileSync(showcaseDraft, JSON.stringify({ ...source, meta: { ...source.meta, quality_profile: 'showcase' } }));
+
+  const upgraded = await validate(standardDraft, 'showcase', '--layout-json');
+  assert.equal(upgraded.status, 0, JSON.stringify(upgraded.receipt.diagnostics));
+  assert.deepEqual(upgraded.receipt.boundaries.map(frame => frame.wraps), source.boundaries.map(frame => frame.wraps));
+  const support = upgraded.receipt.boundaries.find(frame => frame.label === 'Support');
+  for (const { x, y, width, height } of upgraded.receipt.components.filter(box => ['b', 'e'].includes(box.id))) {
+    assert.ok(x >= support.x + support.width || x + width <= support.x
+      || y >= support.y + support.height || y + height <= support.y);
+  }
+
+  const downgraded = await validate(showcaseDraft, 'standard', '--layout-json');
+  const baselineStandard = await validate(standardDraft, 'standard', '--layout-json');
+  assert.equal(downgraded.status, baselineStandard.status);
+  assert.deepEqual(downgraded.receipt.components, baselineStandard.receipt.components);
+});
+
+test('automatic enclosure recovery can keep a partial improvement and fix another scope next', async t => {
   const source = load('two-frame-outsiders');
   const diagram = { ...source, components: [], connections: [], boundaries: [] };
   for (const zone of ['First', 'Second']) {
@@ -639,14 +663,14 @@ test('automatic enclosure recovery can keep a partial improvement and fix anothe
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const input = join(dir, 'architecture.json');
   writeFileSync(input, JSON.stringify(diagram));
-  const { status, receipt } = validate(input, 'showcase', '--layout-json');
+  const { status, receipt } = await validate(input, 'showcase', '--layout-json');
   assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
   assert.deepEqual(receipt.boundaries.map(frame => frame.wraps), diagram.boundaries.map(frame => frame.wraps));
 });
 
 
-test('opposing direct lanes use both cards’ available corner clearance', () => {
-  const routes = measuredLayout('reciprocal-lane-gap');
+test('opposing direct lanes use both cards’ available corner clearance', async () => {
+  const routes = await measuredLayout('reciprocal-lane-gap');
   const [a, b] = [...routes.values()].map(({ points }) => points);
   assert.equal(a.length, 2);
   assert.equal(b.length, 2);
@@ -670,8 +694,8 @@ test('an automatic label beside a return keeps a visible ownership margin', () =
   assert.notDeepEqual(label, between);
 });
 
-test('a pinned card leaves a full band available for automatic marker clearance', () => {
-  const [dispatch] = [...measuredLayout('C-pinned-card-arrowhead-mask').values()];
+test('a pinned card leaves a full band available for automatic marker clearance', async () => {
+  const [dispatch] = [...(await measuredLayout('C-pinned-card-arrowhead-mask')).values()];
   const relation = load('C-pinned-card-arrowhead-mask').connections[0];
   assert.deepEqual(dispatch.points, [[777, 386.375], [869, 386.375]]);
   const rect = connectionLabelBoxAt(relation, dispatch.labelAt);
@@ -680,8 +704,8 @@ test('a pinned card leaves a full band available for automatic marker clearance'
   assert.ok(rect.y + rect.height < dispatch.points[0][1]);
 });
 
-test('the final automatic label belongs to the drawn authorization route', () => {
-  const { status, receipt } = validate(fileURLToPath(fixtureUrl('C-showcase-label-wrong-owner')), 'showcase', '--layout-json');
+test('the final automatic label belongs to the drawn authorization route', async () => {
+  const { status, receipt } = await validate(fileURLToPath(fixtureUrl('C-showcase-label-wrong-owner')), 'showcase', '--layout-json');
   assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
   const owner = receipt.connections.find(relation => relation.label === 'Check authorization');
   const spec = load('C-showcase-label-wrong-owner').connections.find(relation => relation.label === owner.label);
@@ -718,21 +742,21 @@ test('shared long input routes can be shortened by moving their inferred cards a
   assert.deepEqual(sharedNeighborCandidates({ boxes, routes, viewBox, titles: { boundaries: [invalidFrame] } }, spans), []);
 });
 
-test('grouping distant links keeps a straight main-chain connection direct', () => {
-  const { status, receipt } = validate(fileURLToPath(fixtureUrl('review8-group-detour')), 'standard', '--layout-json');
+test('grouping distant links keeps a straight main-chain connection direct', async () => {
+  const { status, receipt } = await validate(fileURLToPath(fixtureUrl('review8-group-detour')), 'standard', '--layout-json');
   assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
   const link = receipt.connections.find(route => route.from === 'n1' && route.to === 'n2');
   assert.equal(link.points.length, 2);
   assert.ok(Math.hypot(link.points[0][0] - link.points[1][0], link.points[0][1] - link.points[1][1]) <= 131);
 });
 
-test('group proposals that cannot preserve a nearby route spend no additional routed candidates', () => {
-  const { status, receipt } = validate(fileURLToPath(fixtureUrl('review8-group-runtime')), 'standard', '--layout-json');
+test('group proposals that cannot preserve a nearby route spend no additional routed candidates', async () => {
+  const { status, receipt } = await validate(fileURLToPath(fixtureUrl('review8-group-runtime')), 'standard', '--layout-json');
   assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
   assert.ok(receipt.routedPlacementCandidates <= 4, JSON.stringify(receipt.routedPlacementCandidates));
 });
 
-test('a fully automatic standard diagram finds label slots between vertical cards', t => {
+test('a fully automatic standard diagram finds label slots between vertical cards', async t => {
   const groups = [
     ['Job dispatcher', 'Resource loader', 'Execution handler', 'Response adapter', 'Result session'],
     ['Submitter', 'Job manager', 'Engine', 'Configuration', 'Result'],
@@ -751,7 +775,7 @@ test('a fully automatic standard diagram finds label slots between vertical card
   }));
   const connections = links.flatMap((edges, group) => edges.map(([from, to, label]) =>
     ({ from: `group-${group}-${from}`, to: `group-${group}-${to}`, label })));
-  const receipt = inferredLayout(t, components, connections, boundaries, 'standard');
+  const receipt = await inferredLayout(t, components, connections, boundaries, 'standard');
   const route = receipt.connections.find(({ label }) => label === 'queues work');
   const mask = connectionLabelBoxAt(route, route.labelAt);
   assert.equal(route.points.length, 2);
@@ -760,7 +784,7 @@ test('a fully automatic standard diagram finds label slots between vertical card
   assert.ok(segmentRectClearance({ start: route.points[0], end: route.points[1] }, mask) <= mask.height);
 });
 
-test('automatic placement centers a dispatcher beside a long rank of leaves', t => {
+test('automatic placement centers a dispatcher beside a long rank of leaves', async t => {
   const components = ['Dispatcher', 'Status panel', 'Event monitor', 'Timer schedule',
     'Safety checks', 'Job runner', 'Display state', 'Menu actions'].map((label, index) =>
     ({ id: `node-${index}`, type: 'backend', label }));
@@ -770,7 +794,7 @@ test('automatic placement centers a dispatcher beside a long rank of leaves', t 
     [0, 5, 'starts job'], [0, 6, 'updates display'],
   ].map(([from, to, label]) => ({ from: `node-${from}`, to: `node-${to}`, label }));
   const boundaries = [{ kind: 'region', label: 'Desktop runtime', wraps: components.map(({ id }) => id) }];
-  const receipt = inferredLayout(t, components, connections, boundaries, 'standard');
+  const receipt = await inferredLayout(t, components, connections, boundaries, 'standard');
   const [hub, ...leaves] = receipt.components;
   const rows = leaves.map(box => box.y + box.height / 2).sort((a, b) => a - b);
   const center = hub.y + hub.height / 2;
@@ -778,8 +802,8 @@ test('automatic placement centers a dispatcher beside a long rank of leaves', t 
   assert.ok(receipt.connections.some(({ points }) => points.length === 2));
 });
 
-test('an inferred return label keeps its elbows and competing shafts visible', () => {
-  const { status, receipt } = validate(fileURLToPath(fixtureUrl('rounded-return-label')), 'showcase', '--layout-json');
+test('an inferred return label keeps its elbows and competing shafts visible', async () => {
+  const { status, receipt } = await validate(fileURLToPath(fixtureUrl('rounded-return-label')), 'showcase', '--layout-json');
   assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
   const label = receipt.labels.find(({ text }) => text === 'first passing candidate');
   const owner = receipt.connections.find(({ from, to }) => from === 'judge' && to === 'runner');
@@ -798,19 +822,24 @@ for (const [name, text] of [
   ['review9-fixed-074', 'Fetch data 5'],
   ['review9-fixed-125', 'Retrieve configuration 6'],
 ]) {
-  test(`automatic labels clear strokes and markers without moving pinned geometry in ${name}`, t => {
+  test(`automatic labels clear strokes and markers without moving pinned geometry in ${name}`, async t => {
     const input = load(name);
-    const { status, receipt } = validate(fileURLToPath(fixtureUrl(name)),
-      input.meta.quality_profile ?? 'standard', '--layout-json');
-    assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
-    assert.deepEqual(receipt.components.map(({ x, y }) => [x, y]), input.components.map(({ pos }) => pos));
-    const points = receipt.connections.map(route => route.points);
-    const ownerIndex = receipt.connections.findIndex(({ label }) => label === text);
     const scratch = mkdtempSync(join(tmpdir(), 'archify-label-mask-'));
     t.after(() => rmSync(scratch, { recursive: true, force: true }));
     const artifact = join(scratch, 'chart.html');
-    const rendered = spawnSync(process.execPath, [renderer, fileURLToPath(fixtureUrl(name)), artifact], { encoding: 'utf8' });
+    const layout = join(scratch, 'layout.json');
+    const rendered = await runRendererInProcess([renderer, fileURLToPath(fixtureUrl(name)), artifact], {
+      env: {
+        ...process.env,
+        ARCHIFY_LAYOUT_REPORT_PATH: layout,
+        ARCHIFY_QUALITY_PROFILE: input.meta.quality_profile ?? 'standard',
+      },
+    });
     assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
+    const receipt = JSON.parse(readFileSync(layout, 'utf8'));
+    assert.deepEqual(receipt.components.map(({ x, y }) => [x, y]), input.components.map(({ pos }) => pos));
+    const points = receipt.connections.map(route => route.points);
+    const ownerIndex = receipt.connections.findIndex(({ label }) => label === text);
     // Layout receipts round anchors for display. Read the drawn mask so
     // rounding cannot erase a fractional pixel of valid ownership clearance.
     const html = readFileSync(artifact, 'utf8');
@@ -835,9 +864,9 @@ for (const [fixture, texts] of [
   ['label-fixed-093-frame-9', ['Commit records 5']],
   ['label-fixed-005', ['Send status']],
 ]) {
-  test(`the fixed-canvas label leaves its shaft and all arrowheads visible in ${fixture}`, () => {
+  test(`the fixed-canvas label leaves its shaft and all arrowheads visible in ${fixture}`, async () => {
     const input = load(fixture);
-    const { status, receipt } = validate(fileURLToPath(fixtureUrl(fixture)),
+    const { status, receipt } = await validate(fileURLToPath(fixtureUrl(fixture)),
       input.meta.quality_profile ?? 'standard', '--layout-json');
     assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
     const borders = receipt.boundaries.flatMap(frame =>
@@ -859,7 +888,7 @@ for (const [fixture, texts] of [
   });
 }
 
-test('external readers face their own frame members without crossing a separate lookup', t => {
+test('external readers face their own frame members without crossing a separate lookup', async t => {
   const components = [
     ['client', 128], ['entry', 128], ['starter', 156], ['listener', 147], ['queue', 171],
     ['scanner', 160], ['cache', 128], ['journal', 164], ['flags', 156],
@@ -889,9 +918,9 @@ test('external readers face their own frame members without crossing a separate 
     components, connections, boundaries,
   }));
 
-  const render = spawnSync(process.execPath, [renderer, input, output], { encoding: 'utf8' });
+  const render = await runRendererInProcess([renderer, input, output]);
   assert.equal(render.status, 0, render.stdout + render.stderr);
-  const check = spawnSync(process.execPath, [cli, 'check', output, '--json'], { encoding: 'utf8' });
+  const check = await runCliInProcess(['check', output, '--json']);
   assert.equal(check.status, 0, check.stdout + check.stderr);
   const { metrics } = JSON.parse(check.stdout).composition;
   assert.equal(metrics.resolvedCrossovers, 0);

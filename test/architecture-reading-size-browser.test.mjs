@@ -5,9 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
+import { findChrome } from '../archify/bin/visual-check.mjs';
+import { createSharedVisualBrowser } from './helpers/isolated-visual-browser.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
+const chromePath = Object.hasOwn(process.env, 'ARCHIFY_CHROME') ? findChrome() : null;
+const pool = createSharedVisualBrowser(chromePath);
+test.after(() => pool.close());
 
 test('short architecture cards keep all text inside their authored borders', async (t) => {
   if (!Object.hasOwn(process.env, 'ARCHIFY_CHROME')) return t.skip('Set ARCHIFY_CHROME for real browser checks');
@@ -26,7 +30,7 @@ test('short architecture cards keep all text inside their authored borders', asy
     connections: [{ from: 'short', to: 'brand', fromSide: 'right', toSide: 'left', via: [[145, 82]], label: 'sync', labelAt: [150, 68] }],
   }));
   execFileSync(process.execPath, [path.join(root, 'bin/archify.mjs'), 'render', 'architecture', input, output, '--quality', 'showcase']);
-  const browser = new ChromeVisualBrowser(findChrome());
+  const browser = await pool.acquire();
   t.after(() => browser.close());
   await browser.inspect({ artifactPath: output, width: 1440, height: 900, theme: 'light' });
   const observed = await browser.cdp.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
@@ -70,8 +74,7 @@ test('short architecture cards keep all text inside their authored borders', asy
 
 test('automatic architectures preserve primary reading size when fitting the full page would shrink text', async (t) => {
   if (!Object.hasOwn(process.env, 'ARCHIFY_CHROME')) return t.skip('Set ARCHIFY_CHROME for real browser checks');
-  const chrome = findChrome();
-  assert.ok(chrome);
+  assert.ok(chromePath);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-primary-reading-size-'));
   const spec = JSON.parse(fs.readFileSync(path.join(root, 'examples/web-app.architecture.json'), 'utf8'));
   spec.meta.title = 'Service map';
@@ -80,7 +83,7 @@ test('automatic architectures preserve primary reading size when fitting the ful
   const output = path.join(dir, 'output.html');
   fs.writeFileSync(input, JSON.stringify(spec));
   execFileSync(process.execPath, [path.join(root, 'bin/archify.mjs'), 'render', 'architecture', input, output]);
-  const browser = new ChromeVisualBrowser(chrome);
+  const browser = await pool.acquire();
   try {
     const session = await browser.sessionPromise;
     const send = (method, params = {}) => browser.cdp.send(method, params, session);
@@ -162,7 +165,7 @@ test('a narrow tall architecture fits the first screen without enlarging the oth
     connections: [{ from: 'client', to: 'api' }, { from: 'api', to: 'db' }],
   }));
   execFileSync(process.execPath, [path.join(root, 'bin/archify.mjs'), 'render', 'architecture', input, output]);
-  const browser = new ChromeVisualBrowser(findChrome());
+  const browser = await pool.acquire();
   try {
     const metrics = await browser.inspect({ artifactPath: output, width: 1440, height: 900, theme: 'light' });
     const session = await browser.sessionPromise;
@@ -215,7 +218,7 @@ test('a first-screen fit never pushes relationship labels below the 6px floor', 
     connections: [{ from: 'client', to: 'api', label: 'request' }, { from: 'api', to: 'db', label: 'persist' }],
   }));
   execFileSync(process.execPath, [path.join(root, 'bin/archify.mjs'), 'render', 'architecture', input, output]);
-  const browser = new ChromeVisualBrowser(findChrome());
+  const browser = await pool.acquire();
   try {
     await browser.inspect({ artifactPath: output, width: 1440, height: 900, theme: 'light' });
     const session = await browser.sessionPromise;

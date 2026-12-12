@@ -314,7 +314,7 @@ export function improveReadability(resolvedRoutes, {
           planningMetrics.readabilityCandidateCount += 1;
           if (!routed.points.every(withinScene) || !routeIsClear(conn, routed, geometry, others)) continue;
           if (onlyCrossings && crossingCount(conn, routed.points, others) >= crossingsBefore) continue;
-          const cost = readabilityCost(conn, routed, others);
+          const cost = readabilityCost(conn, routed, others, bestCost);
           if (cost < bestCost) {
             const rect = labelRectFor?.(conn, routed.points, {
               routes: [...others.map((other) => other.points), routed.points],
@@ -938,9 +938,9 @@ export function improveReadability(resolvedRoutes, {
             state.honourReservedLabels = true;
           }
           planningMetrics.labelRelocationCandidateCount += 1;
-          const cost = readabilityCost(conn, routed, others);
-          if (cost >= bestCost || !clear || !routed.points.every(withinScene)
-              || crossingCount(conn, routed.points, others) > crossingCount(conn, entry.points, others)
+          if (!clear || !routed.points.every(withinScene)) continue;
+          const cost = readabilityCost(conn, routed, others, bestCost);
+          if (cost >= bestCost || crossingCount(conn, routed.points, others) > crossingCount(conn, entry.points, others)
               || !endpointSlotsClear([{ conn, points: routed.points }], others,
                 (relation) => relation === conn ? sides : selectedSides.get(relation))) continue;
           const labels = relocatedLabelsFor(conn, routed, others);
@@ -989,13 +989,13 @@ export function improveReadability(resolvedRoutes, {
           for (const end of slots(geometry.to, sides.toSide, geometry.end)) {
             const corner = horizontal(sides.fromSide) ? [end[0], start[1]] : [start[0], end[1]];
             const points = normalizeRoutePoints([start, corner, end]);
-            const routed = { points, d: roundedPath(points, 8) };
-            const cost = readabilityCost(conn, routed, others);
-            if (cost >= bestCost || points.length !== 3 || !points.every(withinScene)
+            if (points.length !== 3 || !points.every(withinScene)) continue;
+            const routed = { points };
+            if (!routeIsClear(conn, routed, { ...geometry, start, end, crowded: false }, others)
                 || !endpointSlotsClear([{ conn, points }], others,
-                  (relation) => relation === conn ? sides : selectedSides.get(relation))
-                || !routeIsClear(conn, routed, { ...geometry, start, end, crowded: false }, others)
-                || crossingCount(conn, points, others) > crossingsBefore) continue;
+                  (relation) => relation === conn ? sides : selectedSides.get(relation))) continue;
+            const cost = readabilityCost(conn, routed, others, bestCost);
+            if (cost >= bestCost || crossingCount(conn, points, others) > crossingsBefore) continue;
             const rect = labelRectFor?.(conn, points, {
               routes: [...others.map((other) => other.points), points],
               labels: labels.map((label) => label.rect),

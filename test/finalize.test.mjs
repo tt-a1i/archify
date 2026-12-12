@@ -486,6 +486,9 @@ test('compact leading-space advice preserves successful gates and optional visua
   assert.deepEqual(compact.layoutReviewRecommendation.evidence, leadingSpace);
   assert.match(compact.layoutReviewRecommendation.repair, /user-fixed geometry/);
   assert.match(compact.layoutReviewRecommendation.repair, /No screenshot is required/);
+  const frozen = compactFinalizeReceipt(receipt, { frozen: true }).layoutReviewRecommendation;
+  assert.deepEqual(frozen.evidence, leadingSpace);
+  assert.match(frozen.repair, /unchanged/);
   leadingSpace.reviewSuggested = false;
   assert.equal('layoutReviewRecommendation' in compactFinalizeReceipt(receipt), false);
   leadingSpace.reviewSuggested = true;
@@ -497,15 +500,20 @@ test('compact success bounds review context and preserves relationship identity'
   const detours = [{ relationship: { id: 'return', from: 'worker', to: 'api' }, bends: 4, stretch: 1.5,
     directCorridorBlockers: [{ id: 'store', label: 'Shared store', box: [100, 40, 80, 50] }],
   }];
-  const compact = compactFinalizeReceipt({ ok: true, stages: { check: { receipt: { composition: {
+  const receipt = { ok: true, type: 'architecture', stages: { check: { receipt: { composition: {
     metrics: { resolvedCrossovers: 10, routesOverSuggestedBends: 1 }, routeReview: { crossings, detours },
-  } } } } });
+  } } } } };
+  const compact = compactFinalizeReceipt(receipt);
   assert.deepEqual(compact.visualReviewRecommendation.affectedRoutes, {
     crossings: crossings.slice(0, 8), detours, truncated: true,
   });
   assert.equal(crossings.length, 10, 'compaction does not truncate the full evidence');
   assert.equal(compact.visualReview, 'not-requested');
   assert.match(compact.visualReviewRecommendation.repair, /architecture-layout-repair\.md/);
+  const frozen = compactFinalizeReceipt(receipt, { frozen: true }).visualReviewRecommendation;
+  assert.deepEqual(frozen.affectedRoutes, compact.visualReviewRecommendation.affectedRoutes);
+  assert.equal(frozen.hints, undefined, 'a frozen handoff keeps evidence without node-move hints');
+  assert.match(frozen.repair, /unchanged/);
 });
 
 test('compact success turns route evidence into node-move hints that keep relationships', () => {
@@ -1692,9 +1700,13 @@ test('compact review and repair guidance follow the mode and the failing diagnos
   const failure = (code) => compactFinalizeReceipt({
     ok: false, status: 'fail', failedStage: 'validate', type: 'architecture',
     diagnostics: [{ code, severity: 'error', message: code }],
-  }).nextAction.constraint;
-  assert.doesNotMatch(failure('composition/desktop-readability'), /architecture-layout-repair/);
-  assert.match(failure('composition/proper-crossing'), /architecture-layout-repair/);
+  });
+  assert.doesNotMatch(failure('composition/desktop-readability').nextAction.constraint, /architecture-layout-repair/);
+  assert.match(failure('composition/proper-crossing').nextAction.constraint, /architecture-layout-repair/);
+  const missing = failure('input/read');
+  assert.equal(missing.diagnostics[0].code, 'input/read');
+  assert.equal(missing.nextAction, undefined, 'an unreadable file cannot be edited in place');
+  assert.equal(failure('input/json-parse').nextAction.action, 'edit-in-place');
 });
 
 function rangeDraft() {
@@ -1733,6 +1745,28 @@ test('finalize narrows only the source end_line and completes every gate once on
   assert.equal(finalized.summary.autoRepair.outcome, 'applied');
   assert.deepEqual(finalized.summary.autoRepair.sourceRanges, [{ path: '/components/0/sources/0', endLine: [99, 3] }]);
   assert.deepEqual(finalized.receipt.specification, { path: input, ...artifactIdentity(fs.readFileSync(input)) });
+});
+
+test('finalize reports an out-of-range citation without editing a hash-bound candidate', async t => {
+  const directory = workspace(t);
+  const input = path.join(directory, 'candidate.json');
+  const original = rangeDraft();
+  fs.writeFileSync(input, original);
+  const stages = [];
+  const finalized = await runFinalize({
+    cliPath: '/fake/archify.mjs', type: 'architecture', input, output: path.join(directory, 'diagram.html'),
+    candidateSha256: createHash('sha256').update(original).digest('hex'),
+    runCommand: ({ stage }) => {
+      stages.push(stage);
+      return result({ ok: false, command: 'deliver', stage: 'input', diagnostics: [rangeDiagnostic()] }, 1);
+    },
+  });
+  assert.equal(finalized.exitCode, 1);
+  assert.deepEqual(stages, ['deliver']);
+  assert.equal(finalized.summary.diagnostics[0].code, 'repository-evidence/line-out-of-range');
+  assert.equal(finalized.summary.autoRepair, undefined);
+  assert.equal(finalized.summary.nextAction, undefined);
+  assert.equal(fs.readFileSync(input, 'utf8'), original);
 });
 
 test('finalize preserves noncanonical source candidates byte for byte without retrying', async t => {

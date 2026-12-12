@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
-import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
+import { failedDiagnostic, fastShowcase } from './helpers/showcase-validation.mjs';
 
 function fixture() {
   const rows = [
@@ -58,8 +58,8 @@ function applyRepair(workflow, repair) {
   return copy;
 }
 
-test('overlapping peers in valid regions get an offsets-only repair through the artifact gate', t => {
-  const validate = showcase(t, 'workflow');
+test('overlapping peers in valid regions get an offsets-only repair through the artifact gate', async t => {
+  const validate = fastShowcase(t, 'workflow');
   const workflow = {
     schema_version: 2, diagram_type: 'workflow',
     meta: { title: 'Review handoff', output: 'review.html', quality_profile: 'showcase' },
@@ -75,7 +75,7 @@ test('overlapping peers in valid regions get an offsets-only repair through the 
     ],
     edges: [{ from: 'a', to: 'b', label: 'send' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' }],
   };
-  const receipt = validate(workflow);
+  const receipt = await validate(workflow);
   const diagnostic = failedDiagnostic(receipt, 'workflow/node-overlap');
   const repair = diagnostic.evidence.verifiedRepair;
   assert.equal(repair?.kind, 'optional-node-placement');
@@ -88,7 +88,7 @@ test('overlapping peers in valid regions get an offsets-only repair through the 
   assert.equal(repair.changes[2].value + repair.changes[3].value, 0);
   const repaired = applyRepair(workflow, repair);
   assert.deepEqual(repaired.nodes.map(({ col }) => col), workflow.nodes.map(({ col }) => col));
-  assert.equal(validate(repaired).ok, true);
+  assert.equal((await validate(repaired)).ok, true);
 
   let checked = 0;
   const rejected = compileWorkflow({
@@ -102,15 +102,15 @@ test('overlapping peers in valid regions get an offsets-only repair through the 
   assert.equal(checked, 1);
   assert.equal(findRepair(rejected), undefined);
   workflow.edges[0].labelDy = 8;
-  assert.equal(findRepair(validate(workflow)), undefined);
+  assert.equal(findRepair(await validate(workflow)), undefined);
 
   repaired.phases.push({ id: 'release', label: 'Release', fromCol: 1, toCol: 1 });
   repaired.mainPath = ['a', 'c'];
-  const structural = validate(repaired).diagnostics.map(({ code }) => code);
+  const structural = (await validate(repaired)).diagnostics.map(({ code }) => code);
   assert.equal(structural.filter(code => code === 'workflow/phase-overlap').length, 1);
   assert.equal(structural.filter(code => code === 'workflow/main-path-missing-edge').length, 1);
 
-  const sharedSubject = validate({
+  const sharedSubject = await validate({
     schema_version: 2, diagram_type: 'workflow',
     meta: { title: 'Three stacked steps', output: 'three.html', quality_profile: 'showcase' },
     lanes: [{ id: 'team', label: 'Team' }],
@@ -127,7 +127,7 @@ test('overlapping peers in valid regions get an offsets-only repair through the 
   assert.equal(sharedOverlaps[1].evidence.verifiedRepairAt, undefined);
   assert.equal(sharedOverlaps[1].evidence.verifiedRepairIndex, 0);
 
-  const manyPhases = validate({
+  const manyPhases = await validate({
     schema_version: 2, diagram_type: 'workflow',
     meta: { title: 'Dense overlapping phases', output: 'dense.html', quality_profile: 'showcase' },
     lanes: [{ id: 'team', label: 'Team' }],

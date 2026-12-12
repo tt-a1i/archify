@@ -609,7 +609,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       flex: none;
       min-width: 0;
       margin: 0;
-      padding-right: 23rem;
+      --archify-toolbar-reserve-rem: 23;
     }
     html[data-present="true"]:not([data-embed="true"]) .header-row { margin-bottom: 0.25rem; }
     html[data-present="true"]:not([data-embed="true"]) .subtitle {
@@ -676,11 +676,22 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       .card { padding: 1rem; }
     }
 
-    .header { margin-bottom: 1.5rem; padding-right: 29.5rem; }
+    .header {
+      --archify-toolbar-reserve-rem: 29.5;
+      margin-bottom: 1.5rem;
+      padding-right: calc(var(--archify-toolbar-reserve-rem) * 1rem);
+    }
 
-    html[data-preset="signal-flow"] .header,
-    html[data-preset="blueprint"] .header,
-    html[data-preset="editorial"] .header { padding-right: 29.5rem; }
+    @media screen and (min-width: 721px) {
+      .header {
+        padding-right: var(--archify-toolbar-space, calc(var(--archify-toolbar-reserve-rem) * 1rem));
+      }
+      .header[data-toolbar-above] {
+        padding: var(--archify-toolbar-height) 0 0;
+      }
+      .header-row { width: fit-content; }
+      .header h1 { overflow-wrap: anywhere; text-wrap: balance; }
+    }
 
     .header-row {
       display: flex;
@@ -3540,6 +3551,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       outline-offset: -4px;
     }
     .toolbar { gap: 0.5rem; }
+    @media screen and (min-width: 721px) {
+      /* Keep long, authored Return labels inside a split desktop window. */
+      .toolbar {
+        max-width: min(calc(100% - 4rem), var(--archify-reader-width, 1440px));
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        row-gap: 0;
+      }
+      html[data-present="true"] .toolbar { max-width: calc(100% - 2rem); }
+    }
     .toolbar #btn-export { margin-left: 0; }
     .toolbar #btn-export::before { inset: 0.25rem 0; border-radius: 0.6875rem; }
     /* The opt-in meta.return control closes the page, so it sits last in the
@@ -12641,6 +12662,10 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
        ============================================================ */
     Archify.viewerChromeLayout = (function () {
       var html = document.documentElement;
+      var toolbar = document.querySelector('.toolbar');
+      var header = document.querySelector('.container > .header');
+      var row = header && header.querySelector('.header-row');
+      var title = row && row.querySelector('h1');
       var container = document.querySelector('.diagram-container');
       var svg = container && container.querySelector(':scope > svg');
       var nav = container && container.querySelector('.diagram-nav');
@@ -12657,6 +12682,27 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       var probeFallbackReserve = 0;
       var lastReceipt = null;
       var SAFE_GAP = 10;
+      // 13-menus.css switches to the mobile toolbar at max-width: 720px.
+      var MOBILE_MAX_WIDTH = 720;
+      // Keep room for a line of twelve full-width characters before stacking.
+      var MIN_TITLE_EM = 12;
+
+      function fitHeader() {
+        if (!toolbar || !title || window.innerWidth <= MOBILE_MAX_WIDTH) return;
+        var tools = toolbar.getBoundingClientRect();
+        if (!usable(tools)) return;
+        // Compute the side-by-side budget even when the toolbar is above the title.
+        var defaultSpace = Number(window.getComputedStyle(header).getPropertyValue('--archify-toolbar-reserve-rem'))
+          * parseFloat(window.getComputedStyle(html).fontSize);
+        var space = Math.max(defaultSpace, tools.width + parseFloat(window.getComputedStyle(row).columnGap));
+        // The fit-content row includes the dot, gaps and any localized preset badge.
+        var extras = row.getBoundingClientRect().width - title.getBoundingClientRect().width;
+        var minimum = MIN_TITLE_EM * parseFloat(window.getComputedStyle(title).fontSize) + extras;
+        var stack = header.clientWidth - space < minimum;
+        header.style.setProperty('--archify-toolbar-space', space + 'px');
+        header.style.setProperty('--archify-toolbar-height', tools.height + 'px');
+        header.toggleAttribute('data-toolbar-above', stack);
+      }
 
       function visible(element) {
         if (!element || element.hidden) return false;
@@ -12717,7 +12763,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       function eligible() {
         return Boolean(
           container && svg && nav &&
-          window.innerWidth > 720 &&
+          window.innerWidth > MOBILE_MAX_WIDTH &&
           html.getAttribute('data-embed') !== 'true' &&
           (!window.matchMedia || !window.matchMedia('print').matches) &&
           visible(nav)
@@ -12853,6 +12899,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       }
       function measure() {
         frame = 0;
+        fitHeader();
         scheduleLift();
         if (probingBaseline) return null;
         if (!eligible()) return clear({ preserveBaseline: !cameraAtBaseline() });
@@ -12998,7 +13045,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(reprobe).catch(function () {});
       if (typeof ResizeObserver === 'function') {
         var resizeObserver = new ResizeObserver(schedule);
-        [nav, svg, legend].forEach(function (element) { if (element) resizeObserver.observe(element); });
+        [toolbar, header, nav, svg, legend].forEach(function (element) { if (element) resizeObserver.observe(element); });
         // Camera zoom changes outer page flow without changing intrinsic SVG
         // size. Follow that box for dock placement, independently of scrolling
         // and the baseline stage-rail measurement.

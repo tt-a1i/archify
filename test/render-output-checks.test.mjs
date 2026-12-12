@@ -2,13 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parse, parseFragment } from 'parse5';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compactFinalizeReceipt } from '../archify/bin/finalize.mjs';
 import { parseAttrs, parseHtmlSvgAttrs } from '../archify/renderers/shared/svg-tags.mjs';
-import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
+import { checkRenderOutputFile, checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -1131,6 +1132,25 @@ test('render output check: finite_svg ignores comments and CDATA but still check
   const check = result.checks.find(item => item.name === 'finite_svg');
   assert.equal(check.ok, false);
   assert.deepEqual(check.details, ['circle cx="NaN"']);
+});
+
+test('file checker preserves raw byte identity and standalone error channels', () => {
+  const file = path.join(tmp, 'raw-bytes.html');
+  const bytes = Buffer.from([0xff, 0x00, 0xc3, 0x28]);
+  for (const readable of [false, true]) {
+    if (readable) fs.writeFileSync(file, bytes);
+    const { status, stdout, stderr } = spawnSync(process.execPath, [checker, file], { encoding: 'utf8' });
+    assert.equal(status, 1);
+    assert.deepEqual(checkRenderOutputFile(file), { status, stdout, stderr });
+    if (readable) {
+      assert.deepEqual(JSON.parse(stdout).artifact, {
+        bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'),
+      });
+    } else {
+      assert.equal(stdout, '');
+      assert.equal(JSON.parse(stderr).checks[0].name, 'file_readable');
+    }
+  }
 });
 
 test('render output check CLI exits with a JSON failure receipt for invalid HTML geometry', () => {

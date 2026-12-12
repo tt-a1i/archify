@@ -1,0 +1,18 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: '0 19 * * *' # 03:00 in Beijing
+  workflow_dispatch:
+
+jobs:
+  verify-dev:
+    # Allow the called workflow's main-only Pages job at validation time.
+    # All verification jobs in ci.yml run with contents: read.
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: refs/heads/dev

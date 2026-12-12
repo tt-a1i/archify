@@ -9,12 +9,14 @@ import {
   pendantSubtreeCandidates,
 } from './automatic-placement-candidates.mjs';
 import {
-  routeBudgetMetrics, rectsOverlap, labelPoint, roundedPathSegments, frameBorderSegments,
+  routeBudgetMetrics, rectsOverlap, labelPoint, frameBorderSegments,
   segmentRectClearanceWithin, polylineSegments, asArray, isFinitePoint,
 } from '../shared/geometry.mjs';
+import { spineFanOutCandidates } from './structured-subtree-candidates.mjs';
 import { automaticComponentPositions } from './automatic-placement.mjs';
 import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
-import { prepareCrossingPath, drawnPathRectClearance, drawnPathViolatesClearance } from '../shared/route-crossings.mjs';
+import { cachedCrossingPath } from '../shared/route-shape-cache.mjs';
+import { drawnPathRectClearance, drawnPathViolatesClearance } from '../shared/route-crossings.mjs';
 import { frameLanePlacements } from './frame-lane-placement.mjs';
 import { labelBesideStraightShaft, facingLabelSpacingCandidate, sideCardPortPreferences } from './label-spacing-placement.mjs';
 import { junctionCandidates, denseTerminalCandidates } from './junction-placement.mjs';
@@ -88,7 +90,7 @@ export function createPlacementPasses({
           || ['fromSide', 'toSide'].some(key => conn[key] && conn[key] !== 'auto')
           || hasAuthoredLabelPlacement(conn))) return null;
     const initial = resolveConnectionComposition(components, pathFor, state.rawBoundaries);
-    const enclosures = arch.meta?.quality_profile === 'showcase'
+    const enclosures = qualityProfile === 'showcase'
       ? frameEnclosures(components, initial.titles.boundaries) : [];
     const spacingRouteGrowthLimit = 1.025;
     const spacingSpanRatioAllowance = 0.025;
@@ -387,7 +389,7 @@ export function createPlacementPasses({
           canMove: rect => rect.relation === label.relation, sideOnly: true, requiresSlot,
         } : undefined);
         const placed = candidate.labels[index];
-        const path = prepareCrossingPath(roundedPathSegments(next.points, 8));
+        const path = cachedCrossingPath(next.points);
         const halfWidth = routeStrokeWidth(label.relation) / 2;
         if (placed === label || (requiresSlot && !requiresSlot(placed)) || maskCoversArrowhead(placed, ownMarker(candidate, placed))
             || candidate.labels.some(rect => (rect !== placed || blocked || !shorter)
@@ -422,13 +424,18 @@ export function createPlacementPasses({
     let outlines;
     const labelGap = (route, label) => segmentRectClearanceWithin({ start: route.points[0], end: route.points[1] }, label, Infinity);
     const detached = new Map();
+    // Validation rejects every label overlapping a card. Only labels on
+    // the proposed routes can move, and the cards stay fixed. The caller
+    // has already charged this trial to its composition budget.
+    const blockedLabels = current.labels.filter(label => boxes.some(box => rectsOverlap(label, box, -2)));
     function acceptRoutes(changes, clearsFrame = false, reattach = false) {
       const updates = new Map(changes.map(change => [change.conn, change]));
+      if (blockedLabels.some(label => !updates.has(label.relation))) return false;
       const routes = current.routes.map(route => updates.has(route.relation)
         ? { ...route, ...updates.get(route.relation).routed } : route);
       const changedRoutes = routes.filter(route => updates.has(route.relation));
       const strokes = changedRoutes.map(({ points, relation }) => ({
-        path: prepareCrossingPath(roundedPathSegments(points, 8)), halfWidth: routeStrokeWidth(relation) / 2,
+        path: cachedCrossingPath(points), halfWidth: routeStrokeWidth(relation) / 2,
       }));
       const coversStroke = rect => strokes.some(({ path, halfWidth }) => drawnPathRectClearance(path, rect, halfWidth) < halfWidth);
       const arrowheads = routeArrowheads(routes);
@@ -482,6 +489,7 @@ export function createPlacementPasses({
           ?? sceneRouter.connectionEndpointSide(other, end),
       };
       if (!validatesCandidateScene(candidate, proposedRouter)) return false;
+      blockedLabels.length = 0;
       beforeProblems = afterProblems;
       current = candidate;
       return true;
@@ -902,10 +910,12 @@ export function createPlacementPasses({
 
   function refineStructuredPlacement(finished) {
     const structuredAttemptLimit = 8;
+    const uncrossedLimit = 0.9;
     const { next: initial } = finished;
     if (!inferredStructure || !state.automaticComposition || components.size > 16 || connections.length > 24) return finished;
     const baseline = measureCandidateScene(initial);
-    if (!baseline.crossings.length) return finished;
+    const proposals = [...spineFanOutCandidates(initial)];
+    if (!baseline.crossings.length && !proposals.length) return finished;
     const checkLabels = candidateLabelCheck(initial);
     // Nested lanes may need the renderer's ordinary straight-shaft label
     // placement. The corners, arrowheads and other lanes still stay clear.
@@ -918,12 +928,12 @@ export function createPlacementPasses({
     ];
     let best = finished;
     let score = scoreFor(baseline, initial.boxes);
-    const proposals = [
+    if (baseline.crossings.length) proposals.push(
       ...[...sharedFrameTargetPlacements(initial, baseline.crossings)].map(boxes => ({ boxes })),
       ...spineShortcutCandidates(initial, baseline.crossings),
       ...columnGroups.flatMap(group => [...directedColumnCandidates(initial.boxes, inferredBoxes, group)]),
       ...(columnGroups.length ? [] : [...dualHubBipartiteCandidates(initial)]),
-    ];
+    );
     for (const { boxes: moved, sideFor, portOrderFor } of proposals) {
       if (state.routedStructuredCandidates >= structuredAttemptLimit) break;
       if (!preservesDirectedColumns(moved) || !cardsHaveClearance(moved)) continue;
@@ -935,6 +945,10 @@ export function createPlacementPasses({
         earlyReject: true,
       });
       if (!proposal) continue;
+      // Replacing an uncrossed layout must save at least 10% in both measures.
+      if (!baseline.crossings.length && (proposal.crossings.length || proposal.bends > baseline.bends
+          || proposal.spans.length > baseline.spans.length * uncrossedLimit
+          || proposal.area > baseline.area * uncrossedLimit)) continue;
       const nextScore = scoreFor(proposal, proposal.next.boxes);
       if (exceedsRouteBudget(baseline.budget, proposal.budget)
           || !betterScore(nextScore, score) || !proposal.isValid()) continue;

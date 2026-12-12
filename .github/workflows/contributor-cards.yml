@@ -89,6 +89,8 @@ jobs:
       - name: Render card and optionally publish
         env:
           GH_TOKEN: ${{ github.token }}
+          CONTRIBUTOR_CARDS_REPO: ${{ vars.CONTRIBUTOR_CARDS_REPO }}
+          CONTRIBUTOR_CARDS_TOKEN: ${{ secrets.CONTRIBUTOR_CARDS_TOKEN }}
           CARD_PR: ${{ github.event.pull_request.number || inputs.pr }}
           CARD_PUBLISH: ${{ github.event_name == 'pull_request_target' || inputs.publish }}
           ARCHIFY_CHROME: ${{ steps.chrome.outputs.chrome-path }}

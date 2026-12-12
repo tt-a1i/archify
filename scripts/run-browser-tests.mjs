@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findChrome } from '../archify/bin/visual-check.mjs';
+import { daemonEnabled, runBrowserTests } from './chrome-daemon.mjs';
 import { testRunnerOptions } from './test-runner-options.mjs';
 
 import { browserTestFiles, storyMediaBrowserTest } from './browser-test-inventory.mjs';
@@ -32,8 +32,26 @@ try {
   }
   if (!testFiles.length) throw new Error('The browser test profile selected no tests');
   if (new Set(testFiles).size !== testFiles.length) throw new Error('Browser inventory contains duplicate files');
+  const cpuCount = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length;
+  const daemonConcurrency = Math.min(4, Math.max(2, cpuCount - 1));
   options = testRunnerOptions(process.argv.slice(2), {
     repoRoot, testFiles: testFiles.map(file => path.join('test', file)), allowShards: true,
+    defaultConcurrency: daemonEnabled() ? daemonConcurrency : 2,
+    // Filter before snake filling. Keep the two locale and two Explainer
+    // suites on separate full shards, with lighter checks alongside Atlas review.
+    shardFirst: [
+      'explainer-browser', 'i18n-browser', 'visual-check',
+      'code-analysis-review-browser', 'packaged-examples-browser', 'desktop-reader-browser',
+      'i18n-locales-browser', 'code-analysis-workbench-browser', 'reader-layout-settle-browser',
+      'explainer-embeds-browser', 'focus-browser', 'diagram-quality-e2e-browser',
+      'viewer-chrome-layout', 'reader-layout-browser', 'code-analysis-task-browser',
+      'compact-header-clearance', 'viewer-camera-browser', 'joint-layout-browser',
+      'finalize-browser', 'route-probe-browser', 'intent-trace-browser',
+      'motion-governor-browser', 'semantic-lens-browser', 'tree-timeline-showcase-layout',
+      'export-cleanup-browser', 'sequence-width-default-browser', 'code-analysis-browser',
+      'semantic-radar', 'export-browser', 'code-analysis-standalone-browser',
+    ].map(name => path.join('test', `${name}.test.mjs`)),
+    snakeShards: true,
   });
 } catch (error) {
   console.error(error.message);
@@ -54,16 +72,12 @@ console.error(`Browser tests: ${options.files.length} files, concurrency ${optio
 // Browser fixtures also deliver artifacts and check for updates. Give each
 // invocation its own cache, just like the ordinary repository test runner.
 const updateCache = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'archify-browser-update-')));
-let result;
 try {
-  result = spawnSync(process.execPath, options.args, {
-    cwd: repoRoot,
-    env: { ...process.env, ARCHIFY_CHROME: chrome, ARCHIFY_UPDATE_CACHE_DIRECTORY: updateCache },
-    stdio: 'inherit',
+  const desktop = options.files.some(file =>
+    fs.readFileSync(path.join(repoRoot, file), 'utf8').includes('/desktop-browser.mjs'));
+  process.exitCode = await runBrowserTests(options.args, {
+    chrome, cwd: repoRoot, desktop, env: { ARCHIFY_UPDATE_CACHE_DIRECTORY: updateCache },
   });
 } finally {
   fs.rmSync(updateCache, { recursive: true, force: true });
 }
-if (result.error) throw result.error;
-if (result.signal) console.error(`browser test runner terminated by ${result.signal}`);
-process.exitCode = result.signal ? 1 : (result.status ?? 1);

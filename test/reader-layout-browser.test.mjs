@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
+import { renderFixture, runFast } from './helpers/cli.mjs';
+import { findChrome } from '../archify/bin/visual-check.mjs';
+import { createSharedVisualBrowser } from './helpers/isolated-visual-browser.mjs';
 import { createViewerClick } from './helpers/viewer-click.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
@@ -23,32 +24,40 @@ const cases = {
 };
 
 test('Reader Layout preserves final-artifact behavior across its ownership boundaries', {
+  // Optional observations are written in the original scenario order.
+  concurrency: process.env.ARCHIFY_READER_EVIDENCE ? 1 : 2,
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async (t) => {
-  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-reader-browser-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-reader-browser-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const evidence = process.env.ARCHIFY_READER_EVIDENCE;
   if (evidence) fs.mkdirSync(evidence, { recursive: true });
   const artifacts = {};
   for (const [mode, example] of Object.entries(cases)) {
-    const output = path.join(scratch, `${mode}.html`);
+    const output = path.join(root, `${mode}.html`);
     // Optional captured base artifacts let the same behavioral cases establish
     // a pre-extraction baseline without changing the implementation under test.
     if (process.env.ARCHIFY_READER_BASELINE_DIR) {
       fs.copyFileSync(path.join(process.env.ARCHIFY_READER_BASELINE_DIR, `${mode}.html`), output);
     } else {
-      execFileSync(process.execPath, [path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`),
-        path.join(skillRoot, 'examples', example), output]);
+      await renderFixture(mode, path.join(skillRoot, 'examples', example), output);
     }
     artifacts[mode] = output;
   }
-  const compactErd = path.join(scratch, 'compact-table.html');
-  execFileSync(process.execPath, [path.join(skillRoot, 'renderers/erd/render-erd.mjs'),
-    path.resolve(skillRoot, '../test/fixtures/reader-readability/compact-table.erd.json'), compactErd]);
-  const browser = new ChromeVisualBrowser(chromePath);
+  const compactErd = path.join(root, 'compact-table.html');
+  await renderFixture('erd', path.resolve(skillRoot, '../test/fixtures/reader-readability/compact-table.erd.json'), compactErd);
+  const pool = createSharedVisualBrowser(chromePath);
+  t.after(() => pool.close());
   const records = [];
-  try {
+
+  // Only the pre-rendered inputs are shared. Every scenario owns its variants,
+  // page, storage and emulation, including when Chrome runs without the daemon.
+  async function reader(child) {
+    const scratch = fs.mkdtempSync(path.join(root, 'case-'));
+    const browser = await pool.acquire();
+    child.after(() => browser.close());
     const session = await browser.sessionPromise;
-    await browser.cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' });
+    await browser.cdp.send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId: browser.browserContextId });
     const send = (method, params = {}) => browser.cdp.send(method, params, session);
     async function evaluate(expression, awaitPromise = false) {
       const result = await send('Runtime.evaluate', { expression, awaitPromise, returnByValue: true });
@@ -110,7 +119,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       })()`);
       assert.deepEqual(value.errors, [], `${label}: uncaught Viewer errors`);
       assert.deepEqual(value.externalResources, [], `${label}: external runtime assets`);
-      records.push({ label, ...value });
+      if (evidence) records.push({ label, ...value });
       return value;
     }
     async function load(file, { width = 1440, height = 900, theme = 'dark', reduced = false, query = '', print = false, waitForLayout = true } = {}) {
@@ -151,8 +160,15 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       assert.equal(state.wide, wide ? 'true' : null);
       assert.equal(state.shape, wide ? 'wide' : null);
     }
+    return { scratch, send, evaluate, viewport, media, stable, snapshot, load, variant, inactive };
+  }
 
-    await t.test('Guide stays closed for a new reader and its icon toggles reliably', async () => {
+  const pending = [];
+  function check(name, run) {
+    pending.push(t.test(name, async child => run(await reader(child))));
+  }
+  try {
+    check('Guide stays closed for a new reader and its icon toggles reliably', async ({ send, evaluate, snapshot, load, variant }) => {
       const click = await createViewerClick({ send, run: expression => evaluate(expression, true), timeout: 5000 });
       const manualGuide = variant('manual-guide', { beforeViewer: `
         Object.defineProperty(navigator, 'webdriver', { get: () => false });
@@ -172,7 +188,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       assert.deepEqual((await snapshot('manual-guide-closed')).errors, []);
     });
 
-    await t.test('five modes initialize and export clean SVG; a representative reader honors both themes and reduced motion', async () => {
+    check('five modes initialize and export clean SVG; a representative reader honors both themes and reduced motion', async ({ send, evaluate, stable, snapshot, load }) => {
       for (const [mode, file] of Object.entries(artifacts)) {
         // Mode seams remain complete; shared theme/reduced-motion behavior uses one representative.
         for (const theme of mode === 'architecture' ? ['dark', 'light'] : ['dark']) {
@@ -215,7 +231,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       }
     });
 
-    await t.test('Guide and presentation keyboard controls preserve focus, URL context and authored geometry', async () => {
+    check('Guide and presentation keyboard controls preserve focus, URL context and authored geometry', async ({ send, evaluate, stable, snapshot, load }) => {
       await load(artifacts.architecture, { query: '&keep=yes#reader-context' });
       const before = await snapshot('guide-presentation-before');
       async function key(key, code, windowsVirtualKeyCode) {
@@ -240,7 +256,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       assert.deepEqual((await snapshot('guide-presentation-return')).geometry, before.geometry);
     });
 
-    await t.test('ratio and desktop thresholds preserve shape while clearing temporary state', async () => {
+    check('ratio and desktop thresholds preserve shape while clearing temporary state', async ({ viewport, stable, snapshot, load, variant, inactive }) => {
       await load(variant('intrinsic-ratio-1.549', { ratio: 1.549 }));
       const intrinsic = await snapshot('intrinsic-ratio-1.549');
       assert.equal(intrinsic.readerFit, 'intrinsic-height');
@@ -265,8 +281,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       }
     });
 
-    const wide = variant('wide', { ratio: 3, undeclaredFit: true });
-    await t.test('capped canvas keeps its original legend in the outer corner through camera, input and canonical export', async () => {
+    check('capped canvas keeps its original legend in the outer corner through camera, input and canonical export', async ({ scratch, send, evaluate, stable, snapshot, load }) => {
       async function corner(label) {
         const state = await evaluate(`(function () {
           var diagram = document.querySelector('.diagram-container');
@@ -406,7 +421,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       assert.equal(constrained.legendCorner, false);
       assert.equal(constrained.legendTransformRuntime, '');
     });
-    await t.test('zero-size SVG clears corner legend placement and recovers without nonfinite transforms', async () => {
+    check('zero-size SVG clears corner legend placement and recovers without nonfinite transforms', async ({ evaluate, stable, snapshot, load }) => {
       await load(compactErd, { width: 1440, height: 900 });
       assert.equal((await snapshot('legend-size-initial')).legendCorner, true);
       for (const collapse of ["svg.style.height = '0px'", "svg.style.width = '0px'; svg.style.minWidth = '0px'"]) {
@@ -429,7 +444,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
         assert.equal((await snapshot('legend-size-restored')).legendCorner, true);
       }
     });
-    await t.test('compact real ERD keeps the normal canvas while SVG enlargement remains capped', async () => {
+    check('compact real ERD keeps the normal canvas while SVG enlargement remains capped', async ({ scratch, evaluate, stable, snapshot, load }) => {
       const original = fs.readFileSync(compactErd, 'utf8');
       const uncapped = path.join(scratch, 'compact-table-uncapped-control.html');
       // Keep identical automatic eligibility and authored geometry; only remove
@@ -498,7 +513,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       }
     });
 
-    await t.test('automatic compact ERD clears its reader area in specialized modes and restores it on return', async () => {
+    check('automatic compact ERD clears its reader area in specialized modes and restores it on return', async ({ evaluate, media, stable, snapshot, load, inactive }) => {
       await load(compactErd);
       async function restored(label) {
         const state = await snapshot(label);
@@ -527,7 +542,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       await restored('compact-area-after-print');
     });
 
-    await t.test('compact ERD resize clears and restores its area across desktop eligibility and binding cap boundaries', async () => {
+    check('compact ERD resize clears and restores its area across desktop eligibility and binding cap boundaries', async ({ viewport, stable, snapshot, load, inactive }) => {
       await load(compactErd);
       const initial = await snapshot('compact-resize-initial');
       assert.equal(initial.readerArea, 'true');
@@ -558,7 +573,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       assert.deepEqual(capped.geometry, initial.geometry);
     });
 
-    await t.test('automatic width-first content favors reading width while small canvases cap enlargement', async () => {
+    check('automatic width-first content favors reading width while small canvases cap enlargement', async ({ scratch, send, evaluate, stable, snapshot, load, inactive }) => {
       function readerFixture(name, width, height, attributes) {
         const original = fs.readFileSync(artifacts.architecture, 'utf8');
         const svgStart = original.indexOf('<svg');
@@ -659,17 +674,18 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       assert.ok(await evaluate("document.querySelector('.diagram-container > svg').clientWidth > 456 * 1.5"),
         'an authored canvas retains its previous enlargement behavior');
     });
-    await t.test('compact automatic Sequence fits the initial desktop stage without shrinking source text', async () => {
+    check('compact automatic Sequence fits the initial desktop stage without shrinking source text', async ({ scratch, send, evaluate, viewport, media, stable, snapshot, load }) => {
       const compact = JSON.parse(fs.readFileSync(path.resolve(skillRoot,
         '../test/fixtures/reader-readability/compact-roundtrip.sequence.json'), 'utf8'));
       // Wrapped notes need 6px more room before the Accepted label. Preserve
       // all annotations and the remaining timeline while exercising Reader fit.
       compact.messages.find(message => message.id === 'accepted').y = 236;
-      function renderSequence(name, doc) {
+      async function renderSequence(name, doc) {
         const input = path.join(scratch, `${name}.json`);
         const output = path.join(scratch, `${name}.html`);
         fs.writeFileSync(input, JSON.stringify(doc));
-        execFileSync(process.execPath, [path.join(skillRoot, 'bin/archify.mjs'), 'render', 'sequence', input, output]);
+        const result = await runFast(['render', 'sequence', input, output]);
+        assert.equal(result.status, 0, result.stderr || result.stdout);
         return output;
       }
       async function stage(label) {
@@ -702,7 +718,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
             viewportWidth: innerWidth, viewportHeight: innerHeight,
             geometry: ['viewBox', 'width', 'height'].map(function (name) { return svg.getAttribute(name); }) };
         })()`);
-        records.push({ label, ...value });
+        if (evidence) records.push({ label, ...value });
         return value;
       }
       function fits(value) {
@@ -742,7 +758,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
           } finally { URL.createObjectURL = original; }
         })()`, true);
       }
-      const file = renderSequence('compact-roundtrip', compact);
+      const file = await renderSequence('compact-roundtrip', compact);
       await load(file, { width: 1396, height: 540 });
       const canonical = await exportedLegend();
       assert.equal(canonical.count, 1);
@@ -809,7 +825,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
 
       const wide = { ...compact, segments: [], cards: [],
         messages: [{ from: 'client', to: 'worker', y: 160, label: 'Check status' }] };
-      const shortWideFile = renderSequence('short-wide-sequence', wide);
+      const shortWideFile = await renderSequence('short-wide-sequence', wide);
       await load(shortWideFile, { width: 1396, height: 480 });
       const shortWide = await stage('short-wide-sequence');
       assert.ok(shortWide.sourceWidth < 960 && shortWide.sourceWidth /
@@ -843,7 +859,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       // Start with a header that needs scrolling, as can happen before font
       // metrics settle. Recover the normal fit without a viewport resize.
       const reflowFile = path.join(scratch, 'short-wide-header-reflow.html');
-      fs.writeFileSync(reflowFile, fs.readFileSync(renderSequence('short-wide-reflow', wide), 'utf8')
+      fs.writeFileSync(reflowFile, fs.readFileSync(await renderSequence('short-wide-reflow', wide), 'utf8')
         .replace('</head>', '<style id="header-reflow">.header { min-height: 90px !important; }</style></head>'));
       await load(reflowFile, { width: 1396, height: 480 });
       const expandedHeader = await stage('short-wide-expanded-header');
@@ -864,7 +880,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
         from: index % 2 ? 'service' : 'client', to: index % 2 ? 'client' : 'service',
         y: 160 + index * 100, label: `Message ${index + 1}`,
       })) };
-      await load(renderSequence('long-automatic-sequence', long), { width: 1396, height: 830 });
+      await load(await renderSequence('long-automatic-sequence', long), { width: 1396, height: 830 });
       const reading = await stage('long-automatic-sequence');
       assert.ok(reading.stage.bottom > reading.viewportHeight, 'long automatic Sequence retains page scrolling');
       assert.ok(reading.minimumTextScale >= 1 - 0.01, 'long Sequence preserves readable text');
@@ -872,14 +888,14 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
 
       const explicit = structuredClone(compact);
       explicit.meta.viewBox = initial.geometry[0].split(/\s+/).slice(2).map(Number);
-      await load(renderSequence('explicit-roundtrip', explicit), { width: 1396, height: 830 });
+      await load(await renderSequence('explicit-roundtrip', explicit), { width: 1396, height: 830 });
       const authored = await stage('explicit-roundtrip');
       assert.deepEqual(authored.geometry, initial.geometry);
       assert.equal((await snapshot('explicit-sequence')).readerFit, null, 'explicit canvases retain their previous eligibility');
       assert.ok(authored.stage.bottom > authored.viewportHeight, 'explicit geometry retains its original desktop layout');
     });
 
-    await t.test('public renderers declare automatic reading width while undeclared canvases retain their fit', async () => {
+    check('public renderers declare automatic reading width while undeclared canvases retain their fit', async ({ scratch, media, snapshot, load, inactive }) => {
       const sequence = { schema_version: 1, diagram_type: 'sequence', meta: { title: 'Reader sequence', output: 'reader-sequence.html' },
         participants: [{ id: 'a', type: 'external', label: 'Client' }, { id: 'b', type: 'backend', label: 'Server' }],
         messages: [{ from: 'a', to: 'b', y: 160, label: 'ping' }] };
@@ -894,7 +910,8 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
         const input = path.join(scratch, `${mode}-automatic.json`);
         const output = path.join(scratch, `${mode}-automatic.html`);
         fs.writeFileSync(input, JSON.stringify(doc));
-        execFileSync(process.execPath, [path.join(skillRoot, 'bin/archify.mjs'), 'render', mode, input, output]);
+        const result = await runFast(['render', mode, input, output]);
+        assert.equal(result.status, 0, result.stderr || result.stdout);
         const html = fs.readFileSync(output, 'utf8');
         assert.match(html.match(/<svg\b[^>]*>/)[0], /data-reader-fit="width-first"/);
         await load(output);
@@ -921,7 +938,8 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
         await media();
       }
     });
-    await t.test('desktop budgets, extreme content and limited horizontal space preserve geometry', async () => {
+    check('desktop budgets, extreme content and limited horizontal space preserve geometry', async ({ evaluate, viewport, stable, snapshot, load, variant }) => {
+      const wide = variant('wide', { ratio: 3, undeclaredFit: true });
       for (const [width, height] of [[1440, 900], [1600, 1000], [1920, 1080], [2048, 1320]]) {
         await load(wide, { width, height });
         const state = await snapshot(`desktop-${width}x${height}`);
@@ -948,7 +966,8 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       assert.deepEqual(overflow.geometry, geometry);
     });
 
-    await t.test('embed, presentation and print return to ordinary layout without clearing shape', async () => {
+    check('embed, presentation and print return to ordinary layout without clearing shape', async ({ evaluate, media, stable, snapshot, load, inactive, variant }) => {
+      const wide = variant('wide', { ratio: 3, undeclaredFit: true });
       for (const mode of ['embed', 'present', 'print']) {
         await load(wide, { query: mode === 'print' ? '' : `&${mode}=1`, print: mode === 'print' });
         inactive(await snapshot(`initial-${mode}`));
@@ -972,7 +991,8 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       }
     });
 
-    await t.test('content observers and burst scheduling converge while camera state remains usable', async () => {
+    check('content observers and burst scheduling converge while camera state remains usable', async ({ evaluate, stable, snapshot, load, variant }) => {
+      const wide = variant('wide', { ratio: 3, undeclaredFit: true });
       await load(wide, { width: 1920, height: 1080 });
       const before = await snapshot('before-content');
       await evaluate(`document.querySelector('.header h1').textContent = 'Long reader title '.repeat(30);
@@ -990,7 +1010,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       assert.deepEqual(await snapshot('settled-2'), first);
     });
 
-    await t.test('optional content and browser interfaces retain their fallback behavior', async () => {
+    check('optional content and browser interfaces retain their fallback behavior', async ({ viewport, stable, snapshot, load, variant, inactive }) => {
       const file = variant('optional', { ratio: 3, beforeViewer: `
         document.querySelector('.cards').remove();
         // Other Viewer modules require the chapter control IDs. Only remove
@@ -1010,7 +1030,10 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       assert.equal((await snapshot('optional-resize-back')).active, true);
     });
 
-    await t.test('font readiness gates sampling and pending-frame timeout remains explicit', async () => {
+    // Keep the font and frame deadline probe free of concurrent page work.
+    await Promise.all(pending);
+    await t.test('font readiness gates sampling and pending-frame timeout remains explicit', async child => {
+      const { evaluate, stable, snapshot, load, variant } = await reader(child);
       const delayedFonts = variant('delayed-fonts', { ratio: 3, beforeViewer: `
         window.readerTestOriginalFonts = document.fonts;
         Object.defineProperty(document, 'fonts', { configurable: true, value: {
@@ -1055,7 +1078,5 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
     });
   } finally {
     if (evidence) fs.writeFileSync(path.join(evidence, 'reader-observations.json'), `${JSON.stringify(records, null, 2)}\n`);
-    await browser.close();
-    fs.rmSync(scratch, { recursive: true, force: true });
   }
 });

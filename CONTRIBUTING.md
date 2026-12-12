@@ -139,36 +139,60 @@ The default mode needs no browser; `--browser-check` runs `finalize` with Chrome
 
 ### CI by affected responsibility
 
-CI uses the ownership groups in `scripts/ci-scope.mjs`. Product changes run core
-CLI coverage on the maintained Node versions and the affected regression suites.
-Renderer and Viewer changes also run the real browser gate and generated-output
-checks. Filesystem, process, dependency, build, and workflow changes retain the
-full regression and relevant Windows/package gates. New or modified test files
-are executed; test helpers and fixtures take the conservative full path.
-Repository prose and website-only changes use their own checks. Changes limited
-to the five root README languages, `CHANGELOG.md`, repository policy Markdown,
-and community badge assets use the documentation path. It installs root check dependencies only for README/changelog changes, verifies release identity for README/changelog changes, and
-runs existing README contracts and the website's README entry-point check when
-README content changes. Policy-only changes reuse the intake/process contract;
-community badge changes retain the README showcase checks. Neither requires
-dependency installation. README and changelog files are not website build inputs.
-Mixed product changes retain those documentation checks alongside product gates;
-changed tests still run through the core path. Unknown README language names and
-other Markdown paths do not automatically qualify for this fast path.
-The DeepSeek Harness README and its docs contract use the documentation path
-and run that contract. The separate DSH workflow still runs its adapter and
-distribution checks. Isolated Explainer rendering changes run the Explainer
-Node suites and Chrome suite, core CLI compatibility, and packaged delivery on
-Linux, macOS, and Windows. Shared or unclassified Explainer changes retain full CI.
+For ordinary PRs targeting `dev`, configure branch protection with exactly these
+four required checks. Each runs even if classification fails. Each validates
+the plan and requires the work selected by `scripts/ci-scope.mjs` to succeed.
 
-Unknown paths, an empty comparison, and an unavailable development-push base
-select full coverage. An invalid PR comparison fails classification. Changes
-confined to independent Code Analysis inputs can retain full regression without
-running the Viewer and Story media checks. The package job still compares the
-regenerated ZIP when a change includes the archive. Required job names remain present,
-and failed classification blocks the required checks. Main pushes and manual
-CI runs use complete coverage. Releases explicitly run `test:full`. New pushes
-cancel obsolete CI runs for the same PR.
+- `test (22)` runs affected suites and the public CLI smoke for product changes.
+  It requires all selected regression shards to pass.
+- `webm-artifact` checks the results of the browser and WebM jobs.
+- `zip-freshness` builds the candidate twice when packaging applies, compares the bytes and uploads `candidate-archify-zip` with a SHA-256 job output.
+- `package smoke (ubuntu-latest)` verifies the candidate SHA and digest before
+  testing the extracted package. Code Analysis and full scopes also check
+  TypeScript 5.6.3 and 6.0.3 on Linux.
+
+Additional jobs start only for relevant inputs on these PRs. Node 18, 20 and
+24 run for `package.json`, `pnpm-lock.yaml`, `archify/package.json` or
+`test/core-smoke.test.mjs`. Native path and delivery-lock changes also select
+macOS and Windows package jobs. Windows portability runs for path, lock, Java,
+shell and CI infrastructure changes. Website changes run parallel `website-verify` build/browser shards and a fail-closed `website` gate that compares per-file SHA-256 build manifests across shards before allowing deployment, including the checked-in language integration. Cloudflare deployment inputs also run the Cloudflare build and browser shards. Optional checks should stay outside the four required names so a skipped matrix does not block a PR.
+
+Add the `full-ci` label to request complete CI. Changing the label or PR base
+re-evaluates the plan. PRs targeting `main`, pushes to `main`, manual CI runs,
+tag releases and Nightly all require the full matrix regardless of changed
+paths. It covers all four Node versions, six root and four Code Analysis shards,
+six browser shards, WebM, all three package platforms, five Windows profiles
+and both website targets. Release also runs the unsharded `test:full` before
+publication. Only pushes to `main` can deploy the website.
+
+Nightly runs at 19:00 UTC (03:00 Beijing time the next day) and supports manual
+dispatch. The scheduled workflow must be on the default branch. It resolves
+`dev` once and uses that commit for every checkout and archive check. A push
+to `dev` retains path-based verification. An unavailable push base selects
+complete coverage. An invalid PR comparison fails classification. A newer PR
+run cancels the obsolete one.
+
+Unknown inputs, empty comparisons, deleted root tests and type changes select
+full Node regression. On an ordinary `dev` PR the extra matrices still follow
+their input rules. Renderer changes select generated checks, browser suites for
+the affected families and their shared callers, and packaging. Viewer and
+shared renderer changes keep the full browser inventory. CLI dispatch and
+maintenance changes select command regressions. Shared runtime, transaction
+and unclassified CLI changes retain full regression. Changed tests run directly.
+
+Isolated Explainer presentation changes select Explainer Node and browser
+suites. Changes confined to Code Analysis, Java binding benchmarks or root
+Code Analysis tests can include `CHANGELOG.md`. They keep the
+four module shards, root Code Analysis cases, Atlas browser suites and package
+checks. Mixed changes with shared code or unknown paths select full regression.
+
+The five root README languages, `CHANGELOG.md`, repository policy Markdown and
+community badge assets use documentation checks. README and changelog changes
+install check dependencies and verify release identity. README changes also run
+the website entry-point contract. Policy and badge checks need no install.
+The DeepSeek Harness README and docs contract run their own documentation
+check. The separate DSH workflow covers the adapter and distribution. Mixed
+product changes retain the applicable documentation checks.
 
 ## Product and compatibility contracts
 
@@ -180,6 +204,16 @@ cancel obsolete CI runs for the same PR.
 - Keep one canonical contract per behavior. Link the existing source instead of copying CLI stages, receipt fields, or error tables.
 
 ## Local setup and verification
+
+To avoid downloading historical binary blobs when cloning this repository, prefer a blobless partial clone (full Git history, blobs fetched on demand) or a single-branch shallow clone:
+
+```sh
+git clone --filter=blob:none https://github.com/tt-a1i/archify.git
+# Or start directly on dev:
+git clone --filter=blob:none --branch dev https://github.com/tt-a1i/archify.git
+# Or inspect only the latest snapshot:
+git clone --depth=1 --single-branch https://github.com/tt-a1i/archify.git
+```
 
 Use the pnpm version pinned in the root `package.json`. On a machine with Node and npm, `npm install --global pnpm@12.21.0` installs that version. A root install provisions the repository tests, renderer and Code Analysis. Run `pnpm --dir website install --frozen-lockfile` for the separate website workspace. Its dependency changes can run website CI independently. The packaged Code Analysis module ships its parser and schema packages pre-bundled in `vendor/`; after changing those pinned versions, run `pnpm run build:vendor` in `archify/modules/code-analysis` (CI checks freshness).
 
@@ -204,7 +238,24 @@ affected Node suites, focused browser selections, and directly changed suites
 in the browser inventory. It lists other checks selected by CI, such as the
 core CLI smoke or generated output checks. If the selection is empty or the
 changes need wider verification, it exits with guidance on choosing the
-relevant checks.
+relevant checks. For local edits to `test/helpers/*.mjs`, it follows imports
+back to the consuming suites before applying the usual ownership rules.
+An unknown helper still requires broader verification.
+
+For repeated local runs, use `pnpm run test:fast` with optional exact test
+files. It runs the root Node inventory by default. Only successful files with
+no skips or pending tests and identifiable inputs can be reused. Dynamic or
+external inputs can force a rerun. Renderer tests can depend on the entire
+`archify/` tree. Name filters, Chrome and instrumentation bypass reuse; ordinary
+non-`full-ci` `dev` PRs opt into shard-isolated CI caching via
+`ARCHIFY_TEST_CACHE_CI=1`, while `main`, `full-ci`, releases and Nightly remain
+cold. Keep `test:full` for complete verification.
+
+The root runner also accepts `--cache` or `ARCHIFY_TEST_CACHE=1`. Use
+`--no-cache` to override either. Results live under the system temporary
+directory, separated by checkout. Set `ARCHIFY_TEST_CACHE_DIR` to a directory
+outside the checkout to change the parent. Run
+`node scripts/run-tests.mjs --clear-cache` to clear this checkout's entries.
 
 To narrow a large file further, add a quoted Node test-name pattern (Node 18.11+):
 
@@ -228,21 +279,26 @@ their responsibility is affected and in complete verification. The separate
 browser, WebM, Windows, and package gates retain their distinct claims. Do not
 repeat an unchanged complete run locally just because CI is also running it.
 
-For full CI, Node 22 runs the root suite across four shards with
-`node scripts/run-tests.mjs --shard=1/4` through `--shard=4/4`. One shard also runs
-generated checks and the Hermes adapter contract. Two parallel jobs share the
-Code Analysis module suite and provision its external tools. The existing `test (22)`
-check requires every job in the matrix to succeed. Other scopes do not
-start these shards. Node 18, 20 and 24 compatibility checks start after scope
-classification, without waiting for the complete regression shards.
+For full CI, Node 22 runs the root suite across six shards with
+`node scripts/run-tests.mjs --shard=1/6` through `--shard=6/6`. One shard also runs
+generated checks and the Hermes adapter contract. Four parallel jobs share the
+Code Analysis module suite (`scripts/run-code-analysis-tests.mjs --shard=1/4`
+through `--shard=4/4`) and provision its external tools. The existing `test (22)`
+check requires every job in the matrix to succeed. Isolated Code Analysis
+changes start only the four module shards. When selected, Node 18, 20 and 24
+compatibility checks start after classification, in parallel with regression.
 `--list --shard=1/2` shows the selected files; shards cannot
 be combined with explicit files or test-name filtering. Locally and in tagged
 releases, `pnpm run test:full` still runs the complete inventory without sharding.
+When adding or splitting heavy suites, update `shardFirst` in
+`scripts/run-tests.mjs` or `scripts/run-browser-tests.mjs` so tail suites land
+on separate shards. For ordinary CLI regressions that do not test process
+startup, signals or custom environments, prefer `runFast()` from
+`test/helpers/cli.mjs` over spawning a fresh Node process per assertion.
 
 The Windows Node 22 lane owns the complete filesystem and fault-injection
 matrices. Node 24 runs the core CLI smoke instead of repeating those matrices.
-CI starts the Windows portability runners only when the affected scope needs
-them or when classification requires an explicit failure.
+CI starts the Windows portability runners for affected changes and complete verification.
 Both lanes, including tagged releases, still run the controlled case-sensitive
 NTFS, UNC, extended-path, and 8.3-path scenarios. Use
 `node scripts/run-windows-path-tests.mjs --list` (or `--smoke --list`) to inspect
@@ -251,7 +307,8 @@ the selected groups without running tests or creating Windows fixtures.
 The test runners accept `--concurrency=N` to tune the number of simultaneous
 test files on Node 18.19+, for example `pnpm run test:focus test/geometry.test.mjs --concurrency=4`. Headless
 repository and compatibility runs default to the available CPU count, capped
-at 4. Setting `ARCHIFY_CHROME` or running `test:browser` keeps the default at 2.
+at 8. Setting `ARCHIFY_CHROME` keeps the ordinary repository runner at 2.
+The root `test:browser` gate defaults to 4 with shared Chrome and 2 with independent processes.
 Older Node versions that lack this concurrency option retain Node's default.
 Compare timing and results on the same machine before increasing concurrency;
 browser tests can become slower or unstable under CPU contention.
@@ -260,7 +317,7 @@ Test through public behavior such as `render`, `validate`, `deliver`, `visual-ch
 
 For geometry and layout changes, use the smallest redacted JSON reproduction, relevant checked-in examples, and frozen compatibility fixtures. Compare base and candidate with the same input and browser conditions. Identify intended changes and investigate unexpected ones; updating golden files alone does not establish visual or compatibility acceptance.
 
-A visual PR must provide enough evidence to evaluate whether the intended user value was achieved, using screenshots, recordings, or reproducible steps. Keep viewport, theme, preset, diagram mode, zoom, and page state comparable. Report automated or browser evidence separately from perceptual review. Non-visual changes may omit the Visual evidence section.
+A visual PR must provide enough evidence to evaluate whether the intended user value was achieved, using screenshots, recordings, or reproducible steps. Keep viewport, theme, preset, diagram mode, zoom, and page state comparable. Report automated or browser evidence separately from perceptual review. Attach PR screenshots and recordings to the pull request description/comments or CI artifacts rather than committing binary media into `docs/evidence/`. Non-visual changes may omit the Visual evidence section.
 
 Static SVG/XML checks cannot establish browser layout, font settling, or interaction behavior. When the adaptive reader or Viewer layout changes, run the real browser test from the repository root with Chrome available:
 
@@ -289,20 +346,41 @@ ARCHIFY_CHROME="/path/to/chrome" pnpm run test:browser
 ```
 
 This command requires a usable Chrome/Chromium and fails when none is available.
-Its maintained file list is in `scripts/browser-test-inventory.mjs`; add new browser
-suites there so both workflows keep the same coverage. `pnpm run test:full`
+The root and website browser gates share a headless Chrome process over a
+private, token-authenticated local IPC daemon (`--remote-debugging-pipe`)
+across files in one invocation. Each browser instance uses a separate incognito
+context. Suites that need desktop pointer settings share a second process. Set
+`ARCHIFY_CHROME_NO_DAEMON=1` to compare with independent processes. Tests requiring a fresh profile, process or uncontested compositor (such as
+`MediaRecorder` WebM capture) should pass `{ isolatedProcess: true }` to
+`ChromeVisualBrowser` or `desktopBrowser`. Suites that dispatch cross-frame
+`Tab` or keyboard navigation under shared Chrome should enable
+`Emulation.setFocusEmulationEnabled`, and layout assertions after scrolling or
+resizing should await real settlement signals (such as
+`Archify.layoutStability.whenStable()`) rather than fixed delays or frame
+counts. Custom launchers and environments always use the dedicated DevTools
+pipe.
+
+The root gate's maintained file list is in `scripts/browser-test-inventory.mjs`; add new browser
+suites there so both workflows keep the same coverage. Website browser suites
+support `pnpm --dir website run test:browser --list` and `--shard=1/2` /
+`--shard=2/2`, while omitting `--shard` runs all ten files locally. `pnpm run test:full`
 retains optional browser skips. `pnpm run test:webm` runs the Viewer artifacts,
 Story media, and checked-in site-language integration. Website CI runs the
 site-language integration. When render inputs change without a website job,
 the generated-output job also exercises the site builders without Chrome.
 
-PR CI divides broad browser coverage into four disjoint file shards. Atlas-only
+On Ubuntu the browser jobs use preinstalled Google Chrome 120 or newer when
+available. The pinned setup action installs stable Chrome and dependencies as
+a fallback. WebM verifies sandbox startup and installs FFmpeg only if absent.
+
+PR CI divides broad browser coverage into six disjoint file shards. Atlas-only
 client changes run the Code Analysis browser inventory, the related Node suites,
 and package validation. Shared and mixed browser-impacting changes keep the full
 browser inventory. When a change touches only tests already in the browser
 inventory, Chrome runs the changed suites, including their Node-only cases. Up
-to four such suites share one job. Larger selections run in four shards.
-Deleted, renamed, or type-changed root test files trigger full CI.
+to four such suites share one job. Larger selections use two shards for 5–6
+files, three for 7–9 and four for 10 or more. Atlas keeps four shards.
+Deleted, renamed, or type-changed root test files trigger full Node regression.
 Changes confined to known Viewer interactions run the Viewer artifact checks,
 including live WebM decode. Rebuilt Viewer HTML, golden files and the package
 still go through the generated-output and package checks. Story-only changes
@@ -319,11 +397,13 @@ the full browser inventory across the browser and WebM commands. An unqualified
 combined with explicit files or test-name filtering; every selected file runs
 in exactly one shard, and every executing shard still requires Chrome.
 
-Only set `ARCHIFY_CHROME` for the browser run when you also plan to run the full
-browser gate: many browser suites are included in `test:full` and would otherwise
-execute again. The canonical regression suite, Node compatibility matrix, and
-required browser gate establish their respective coverage. Reuse the applicable
-final-head CI results instead of repeating an unchanged full suite locally.
+Browser suites included in ordinary Node runs do not probe for an implicit
+system Chrome. Set `ARCHIFY_CHROME` only when those Node-only cases should also
+execute real Chrome integrations; an empty or invalid explicit path fails
+instead of falling back. The canonical regression suite, Node compatibility
+matrix, and required browser gate establish their respective coverage, so do not
+repeat an unchanged complete run locally. Reuse the applicable final-head CI
+results instead of repeating an unchanged full suite locally.
 
 ## Packages and generated artifacts
 
@@ -340,13 +420,14 @@ Review source and focused tests before regenerating artifacts. Regenerate only o
 node scripts/build-gallery.mjs docs
 node scripts/build-guide.mjs docs/guide.html
 node scripts/build-start.mjs docs/start.html
-node scripts/build-readme-showcase.mjs
 scripts/build-zip.sh /tmp/archify-contrib.zip
 ```
 
-Canonical ZIP bytes require official Node 22 with bundled zlib `1.3.1-e00f703` (for example, the official Node 22.23.2 distribution). The builder rejects other Node majors and zlib versions before staging or replacing an archive. A distribution linked against system zlib can produce different bytes even at the same Node version; check the actual executable with `node -p 'JSON.stringify({ executable: process.execPath, node: process.versions.node, zlib: process.versions.zlib })'`. This packaging constraint does not change the Skill runtime's supported Node range. When updating the canonical toolchain, review archive reproducibility and the committed ZIP together.
+Canonical ZIP bytes require official Node 22 with bundled zlib `1.3.1-e00f703` (for example, the official Node 22.23.2 distribution). The builder rejects other Node majors and zlib versions before staging or replacing an archive. A distribution linked against system zlib can produce different bytes even at the same Node version; check the actual executable with `node -p 'JSON.stringify({ executable: process.execPath, node: process.versions.node, zlib: process.versions.zlib })'`. This packaging constraint does not change the Skill runtime's supported Node range. When updating the canonical toolchain, verify reproducibility against independent clean builds.
 
-Skill runtime, schema, renderer, and published Skill-instruction changes require checking ZIP freshness. Bundled example or Viewer changes normally require a Gallery rebuild.
+Keep `archify.zip` out of Git. Installation and discovery tests build temporary samples from tracked Skill files with the same stager and ZIP writer, or use `ARCHIFY_PACKAGE_ARCHIVE` to test a specific file. These tests check package content on supported runtimes. Only the canonical builder verifies release bytes. For installation tests on older Node versions, point `ARCHIFY_SKILLS_NODE` at Node 22.20+ for the external Skills CLI.
+
+Skill runtime, schema, renderer, and published Skill-instruction changes require checking ZIP reproducibility. Bundled example or Viewer changes normally require a Gallery rebuild.
 
 List regenerated files and explain freshness when an affected output is left unchanged. Changes that do not affect generated outputs may omit that PR section. Resolve generated conflicts by rebuilding from combined source. Keep unrelated generated output out of the diff.
 
@@ -354,13 +435,15 @@ Treat published versions as immutable. Ordinary feature PRs do not change versio
 
 ## Release checklist
 
+The stable Release asset must match a deterministic rebuild from the tag. Through `v3.3.5` it must also match the ZIP committed in the tag. Only `v2.15.0` predates the deterministic builder and uses the tagged ZIP alone for byte comparison. Tags after `v3.3.5` must omit the root ZIP.
+
 Use this single checklist in the release PR or its linked release record. Link evidence at each stage; mark an item complete only when its stated outcome is verified, or record an explicit deferral with an owner, reason, and follow-up. PR completion, release publication, Pages deployment, and updates to live installations are separate outcomes. Existing gates in [CI](.github/workflows/ci.yml) and the [release workflow](.github/workflows/release.yml) already cover release identity, ZIP freshness, installation parser/real Skills CLI tests, three-platform package smoke, browser checks, and the published manifest's actual Release ZIP. Reuse those gates and their receipts rather than creating another release pipeline.
 
 1. [ ] **Scope and revision.** Record the intended version/channel, release scope, final source SHA, comparison base, release notes, known issues, and required integration follow-ups. Follow the `dev` trial-use → `main` promotion process below. Pin evidence to its tested SHA; refresh the record when the candidate changes.
-2. [ ] **Identity and build.** Verify package/Skill identity and generated outputs using the candidate revision's existing checks. Use the canonical Node/zlib toolchain above for `scripts/build-zip.sh`; confirm the committed `archify.zip` matches the clean tracked-source build. Do not change versions or regenerate unrelated artifacts in ordinary feature PRs. Preserve the previous stable manifest until the new stable Release exists.
+2. [ ] **Identity and build.** Verify package/Skill identity and generated outputs using the candidate revision's existing checks. Use the canonical Node/zlib toolchain above for `scripts/build-zip.sh`; confirm two clean builds match byte for byte. The release workflow extracts and smokes the exact `archify.zip` it uploads to GitHub Releases. Do not change versions or regenerate unrelated artifacts in ordinary feature PRs. Preserve the previous stable manifest until the new stable Release exists.
 3. [ ] **Final-head validation.** Account for the latest target base and verify required CI at the final candidate: identity and ZIP gates, schema/renderer tests, installation parser and real Skills CLI discovery, package smoke on Linux/macOS/Windows, browser/WebM checks, and affected website checks. Record run URLs, SHA, real-use evidence, and any skipped or unavailable checks; an earlier green head or zero checks is not final acceptance. Use commands from that revision's manifests/workflows: current `dev` installs root and renderer dependencies and runs `pnpm run test:full`, `pnpm run test:browser`, and `pnpm run test:webm` at the repository root (see [Local setup](#local-setup-and-verification)); older `main`/release revisions may run these from `archify/`. Website commands run in `website/`. Do not transplant a command or its working directory across revisions without checking.
 4. [ ] **Authorized publication.** Confirm authorization for the exact release version/channel and source SHA before pushing a release tag. Stable `v<version>` tags must be annotated and resolve to the verified commit; the workflow checks tag/package identity and the release channel. Verify the resulting GitHub Release and its `archify.zip` asset, digest, and expected stable/prerelease status. Do not overwrite existing versions, tags, or assets to repair a release. Installing or updating a user's live installation requires its own authorization.
-5. [ ] **Manifest, website, and integrations.** After the stable Release exists, publish `docs/skill-updates/archify/stable.json` in a follow-up commit through the normal branch process. Retain the `published-update-manifest` result that compares the actual Release ZIP, tagged archive, digest, and tagged Skill tree; wait for the gated `main` Pages deployment. Development/prerelease tags do not advance the stable notifier. Complete the [DSH synchronization checklist](#release-checklist-dsh-synchronization) or record an explicit deferral. Evaluate other integrations by their actual distribution mechanism: [Hermes](integrations/hermes-agent/README.md#install-shows-up-in-available-skills) installs the main Skill identifier; do not invent a separate Hermes release simply because Archify changed. Record any documentation/compatibility update or indexing lag that needs follow-up.
+5. [ ] **Manifest, website, and integrations.** After the stable Release exists, publish `docs/skill-updates/archify/stable.json` in a follow-up commit through the normal branch process. Retain the `published-update-manifest` result that verifies the Release asset digest, annotated tag time, tagged Skill tree and deterministic rebuild from the tag; wait for the gated `main` Pages deployment. Development/prerelease tags do not advance the stable notifier. Complete the [DSH synchronization checklist](#release-checklist-dsh-synchronization) or record an explicit deferral. Evaluate other integrations by their actual distribution mechanism: [Hermes](integrations/hermes-agent/README.md#install-shows-up-in-available-skills) installs the main Skill identifier; do not invent a separate Hermes release simply because Archify changed. Record any documentation/compatibility update or indexing lag that needs follow-up.
 6. [ ] **Public acceptance and closure.** Check the public download and advertised installation/discovery paths against the released artifact in an isolated environment, without changing live user installations. Verify the public stable manifest, Pages version, installation instructions, and community catalog source/evidence/compatibility links describe what users can actually obtain; distinguish published, pending, and explicitly deferred integration versions. Record the final release/tag/SHA, asset digest, CI and deployment receipts, public acceptance result, and every remaining owner/follow-up. Only describe each channel as complete after its own verification.
 
 ### Release checklist: DSH synchronization

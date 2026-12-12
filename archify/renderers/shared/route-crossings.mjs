@@ -131,12 +131,13 @@ export function drawnPathViolatesClearance(path, rect, clearance) {
 }
 
 export function drawnPathRectClearance({ segments, bounds }, rect, limit = Infinity) {
+  if (bounds[0] - (rect.x + rect.width) > limit || rect.x - bounds[2] > limit
+      || bounds[1] - (rect.y + rect.height) > limit || rect.y - bounds[3] > limit) return Infinity;
   const low = [rect.x, rect.y];
   const high = [rect.x + rect.width, rect.y + rect.height];
   const beyond = ([left, top, right, bottom], distance) =>
     Math.max(low[0] - right, low[1] - bottom, left - high[0], top - high[1]) > distance;
   let nearest = Infinity;
-  if (beyond(bounds, limit)) return nearest;
   for (const segment of segments) {
     const cutoff = Math.min(nearest, limit);
     if (beyond(segment.box, cutoff)) continue;
@@ -291,8 +292,10 @@ function alternating(left, right) {
 export function visibleCrossings(left, right, limit = Infinity, consume = null) {
   const hits = [];
   if (!overlaps(left.bounds, right.bounds)) return hits;
-  for (const [i, a] of left.segments.entries()) {
-    for (const [j, b] of right.segments.entries()) {
+  for (let i = 0; i < left.segments.length; i++) {
+    const a = left.segments[i];
+    for (let j = 0; j < right.segments.length; j++) {
+      const b = right.segments[j];
       if (consume && !consume()) return hits;
       if (!overlaps(a.box, b.box)) continue;
       const roots = a.control && b.control ? curveRoots(a, b, consume)
