@@ -36,7 +36,7 @@ import {
 } from './workflow-migration-geometry.mjs';
 import { hasAuthoredRouteAssertions } from './workflow-pins.mjs';
 import {
-  cloneWorkflowForRepair, proposeStackExitRepair, proposeWorkflowPlacement, rankedWorkflowPlacement,
+  cloneWorkflowForRepair, proposeStackExitRepairs, proposeWorkflowPlacement, rankedWorkflowPlacement,
   separateWorkflowCellPeers,
 } from './workflow-placement-repair.mjs';
 import { WorkflowLayoutFeedback, createWorkflowRouter } from './workflow-routing.mjs';
@@ -1346,10 +1346,14 @@ function addVerifiedPlacementRepair(result, options) {
   const nodeOverlap = errors.every(({ code }) => code === 'workflow/node-overlap');
   if (!routeConflict && !nodeOverlap) return result;
   if (options.verifyRenderedSvg) {
-    const proposal = nodeOverlap
-      ? separateWorkflowCellPeers(workflow, errors)
-      : proposeStackExitRepair(workflow, errors[0]);
-    if (proposal?.changes.length && verifiesWorkflowRepair(proposal.proposed, result, options)) {
+    const candidates = nodeOverlap
+      ? [separateWorkflowCellPeers(workflow, errors)]
+      : proposeStackExitRepairs(workflow, errors);
+    let triedStackRepair = false;
+    for (const proposal of candidates) {
+      if (!proposal?.changes.length) continue;
+      if (routeConflict) triedStackRepair = true;
+      if (!verifiesWorkflowRepair(proposal.proposed, result, options)) continue;
       if (nodeOverlap) {
         addVerifiedSceneRepair(workflow, errors, {
           kind: 'optional-node-placement', changes: proposal.changes,
@@ -1363,6 +1367,8 @@ function addVerifiedPlacementRepair(result, options) {
       }
       return result;
     }
+    // A failed stack search must not fall back to repositioning the entire workflow.
+    if (triedStackRepair) return result;
   }
   const proposals = [
     proposeWorkflowPlacement,

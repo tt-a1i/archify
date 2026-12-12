@@ -156,10 +156,11 @@ export function separateWorkflowCellPeers(input, overlaps) {
   return { proposed, changes };
 }
 
-// Probe just the implicated exits. Never change a column automatically or
-// move an outcome across a phase or group to satisfy a route constraint.
-export function proposeStackExitRepair(input, conflict) {
-  if (input.lanes.length < 2 || input.nodes.length > 64) return null;
+// Enough to cover every pair of five outcomes without an unbounded compile loop.
+const MAX_STACK_EXIT_SWAP_PROBES = 10;
+
+export function* proposeStackExitRepairs(input, conflicts) {
+  if (input.lanes.length < 2 || input.nodes.length > 64) return;
   if (hasVerticalStack(input)) {
     const proposed = cloneWorkflowForRepair(input);
     const changes = [];
@@ -168,32 +169,50 @@ export function proposeStackExitRepair(input, conflict) {
       delete node.yOffset;
       changes.push({ op: 'remove', path: `/nodes/${index}/yOffset` });
     }
-    if (!singleColumnChain(proposed)?.exits.length) return null;
-    return {
+    if (!singleColumnChain(proposed)?.exits.length) return;
+    yield {
       proposed, changes, kind: 'optional-stack-spacing',
       instruction: 'If all row offsets are flexible, omit yOffset from every node together.',
     };
+    return;
   }
 
-  if (input.groups?.length || input.phases?.length) return null;
+  if (input.groups?.length || input.phases?.length) return;
   const chain = singleColumnChain(input);
-  if (!chain?.exits.length) return null;
-  // Diagnostic indexes follow authored edge order (see validateWorkflow).
-  const a = input.edges[conflict.subject.index];
-  const b = input.edges[conflict.evidence.otherRelationship?.index];
-  if (!chain.exits.includes(a) || !chain.exits.includes(b)) return null;
-  const i = input.nodes.findIndex(n => n.id === a.to);
-  const j = input.nodes.findIndex(n => n.id === b.to);
-  const left = input.nodes[i], right = input.nodes[j];
-  if (left.lane !== right.lane || left.col === right.col) return null;
-  const proposed = cloneWorkflowForRepair(input);
-  proposed.nodes[i].col = right.col;
-  proposed.nodes[j].col = left.col;
-  return {
-    proposed, kind: 'optional-node-placement',
-    changes: [i, j].map(index => ({ op: 'replace', path: `/nodes/${index}/col`, value: proposed.nodes[index].col })),
-    instruction: `If the terminal columns are flexible, swap the columns of "${left.id}" and "${right.id}".`,
-  };
+  if (!chain?.exits.length) return;
+  const terminalIds = new Set(chain.exits.map(edge => edge.to));
+  const terminals = input.nodes.filter(node => terminalIds.has(node.id))
+    .sort((a, b) => a.lane.localeCompare(b.lane) || a.col - b.col || a.id.localeCompare(b.id));
+
+  // Diagnostic indexes follow authored edge order. Converging exits can
+  // implicate just one outcome even when swapping two others clears the route.
+  const pairKey = (a, b) => JSON.stringify([a, b].sort());
+  const implicated = new Set();
+  for (const { subject, evidence } of conflicts) {
+    const a = input.edges[subject?.index]?.to;
+    const b = input.edges[evidence?.otherRelationship?.index]?.to;
+    if (a && b && a !== b) implicated.add(pairKey(a, b));
+  }
+
+  const priority = [], remaining = [];
+  for (const [index, left] of terminals.entries()) {
+    for (const right of terminals.slice(index + 1)) {
+      if (left.lane !== right.lane || left.col === right.col) continue;
+      const pairs = implicated.has(pairKey(left.id, right.id)) ? priority : remaining;
+      pairs.push([left, right]);
+    }
+  }
+  for (const [left, right] of [...priority, ...remaining].slice(0, MAX_STACK_EXIT_SWAP_PROBES)) {
+    const i = input.nodes.indexOf(left), j = input.nodes.indexOf(right);
+    const proposed = cloneWorkflowForRepair(input);
+    proposed.nodes[i].col = right.col;
+    proposed.nodes[j].col = left.col;
+    yield {
+      proposed, kind: 'optional-node-placement',
+      changes: [i, j].map(index => ({ op: 'replace', path: `/nodes/${index}/col`, value: proposed.nodes[index].col })),
+      instruction: `If the terminal columns are flexible, swap the columns of "${left.id}" and "${right.id}".`,
+    };
+  }
 }
 
 export function rankedWorkflowPlacement(input, { resetMovedOffsets = false } = {}) {

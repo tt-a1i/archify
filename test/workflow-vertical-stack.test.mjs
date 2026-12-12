@@ -116,7 +116,10 @@ function verifiedStackRepair(input, expected, conflict) {
     assert.deepEqual(input, original);
     assert.equal(result.ok, false);
     assert.ok(result.diagnostics.some(d => d.code === conflict));
-    return result.diagnostics.find(d => d.evidence.verifiedRepair)?.evidence.verifiedRepair;
+    const diagnostic = result.diagnostics.find(d => d.evidence.verifiedRepair);
+    if (!diagnostic) return;
+    assert.equal(diagnostic, result.diagnostics.find(d => d.severity !== 'warning'));
+    return { repair: diagnostic.evidence.verifiedRepair, instruction: diagnostic.supportedFixes[0] };
   }
   assert.equal(probe(false), undefined);
   return probe(true);
@@ -126,7 +129,7 @@ test('manual offsets can be removed together only after every branch verifies', 
   const { document, stages } = releaseStack();
   const automatic = structuredClone(document);
   document.nodes.forEach((node, i) => { node.yOffset = 110 * (i % stages.length); });
-  const repair = verifiedStackRepair(document, automatic, 'composition/ambiguous-corridor');
+  const { repair } = verifiedStackRepair(document, automatic, 'composition/ambiguous-corridor');
   const changes = document.nodes.map((_, i) => ({ op: 'remove', path: `/nodes/${i}/yOffset` }));
   assert.deepEqual(repair, { scope: 'complete-workflow-compile', kind: 'optional-stack-spacing', changes });
 });
@@ -136,7 +139,6 @@ test('a terminal column swap preserves wide stages and respects fixed exit route
   document.nodes = document.nodes.filter(n => n.id !== 'invalid');
   document.edges.find(e => e.to === 'invalid').to = 'blocked';
   for (const edge of document.edges) delete edge.id;
-  document.edges.reverse();
   const undo = document.nodes.find(n => n.id === 'undo');
   delete undo.sublabel;
   undo.width = 96;
@@ -146,10 +148,13 @@ test('a terminal column swap preserves wide stages and respects fixed exit route
     swapped.nodes[index].col = 1 - i;
     return { op: 'replace', path: `/nodes/${index}/col`, value: 1 - i };
   });
-  const repair = verifiedStackRepair(document, swapped, 'composition/proper-crossing');
-  assert.equal(repair.kind, 'optional-node-placement');
-  assert.equal(repair.changes.length, 2);
-  assert.deepEqual(new Set(repair.changes), new Set(changes));
+  const forward = verifiedStackRepair(document, swapped, 'composition/proper-crossing');
+  assert.deepEqual(forward.repair, { scope: 'complete-workflow-compile', kind: 'optional-node-placement', changes });
+
+  // The first crossing now involves two arrivals at help, not the columns to swap.
+  document.edges.reverse();
+  swapped.edges.reverse();
+  assert.deepEqual(verifiedStackRepair(document, swapped, 'composition/proper-crossing'), forward);
 
   swapped.nodes.find(n => n.id === 'finish').width = 200;
   assert.deepEqual(compile(swapped).receipt.labels.map(l => l.label).sort(),
