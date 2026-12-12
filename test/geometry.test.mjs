@@ -40,6 +40,7 @@ import {
   polylinePath,
   roundedPath,
   labelPoint,
+  measureLabelObstacleFix,
   suggestLabelObstacleFix,
   suggestComponentSeparation,
   cleanLabelCanvasContainmentProblems,
@@ -1196,16 +1197,48 @@ test('suggestLabelObstacleFix keeps both two-line forms clear of the obstacle it
   }
 });
 
-// Only the two vertical slots are tried, so the fallback must not claim that
-// no position exists anywhere — an open area elsewhere may still take the
-// label via labelAt.
-test('suggestLabelObstacleFix reports when neither vertical slot clears the obstacle', () => {
+test('measureLabelObstacleFix withholds rejected edits without calling open slots blocked', () => {
+  const label = rect(40, 100, 120, 14);
+  const obstacle = { id: 'store', ...rect(20, 80, 160, 50) };
+  for (const options of [{ repairFits: () => false }, { placementFits: () => false }]) {
+    const measured = measureLabelObstacleFix(label, 100, 110, obstacle, 'type', [720, 400], [obstacle], options);
+    assert.deepEqual(measured.placements, []);
+    assert.doesNotMatch(measured.message, /set label|no placement directly above or below/);
+    assert.match(measured.message, /move the label to an open area with labelAt and revalidate/);
+  }
+});
+
+test('measureLabelObstacleFix limits blocked-slot claims to unrestricted checks', () => {
   const labelRect = { x: 40, y: 30, width: 120, height: 14, label: 'commit' };
   const obstacle = { id: 'store', x: 0, y: 0, width: 720, height: 400 };
-  const hint = suggestLabelObstacleFix(labelRect, 100, 40, obstacle, 'component', [720, 400]);
-  assert.doesNotMatch(hint, /set label/);
-  assert.match(hint, /no placement directly above or below "store" stays clear inside the 720x400 viewBox/);
-  assert.match(hint, /move the label to an open area with labelAt/);
+  const blocked = suggestLabelObstacleFix(labelRect, 100, 40, obstacle, 'component', [720, 400]);
+  assert.match(blocked, /no placement directly above or below "store" stays clear inside the 720x400 viewBox/);
+  assert.match(blocked, /move the label to an open area with labelAt/);
+
+  const { message: hint, placements } = measureLabelObstacleFix(labelRect, 100, 40, obstacle, 'component', [720, 400],
+    [obstacle], { exactOnly: true, repairFits: () => assert.fail('no slot to verify') });
+  assert.deepEqual(placements, []);
+  assert.doesNotMatch(hint, /set label|no placement directly above or below/);
+  assert.match(hint, /move the label to an open area with labelAt and revalidate/);
+});
+
+test('measureLabelObstacleFix leaves tighter vertical gaps open without suggesting unverified edits', () => {
+  const label = rect(40, 100, 120, 14);
+  const neighbor = rect(20, 400, 160, 50);
+  for (const [box, blockers, strictObstacles] of [
+    [rect(20, 14, 160, 386), [neighbor], true], // Exactly enough canvas above.
+    [rect(20, 0, 160, 386), [neighbor], true], // Fits flush below.
+    [rect(20, 0, 160, 388), [neighbor], false], // The neighbor allows 2px of overlap.
+    // The label spans two boxes. Only y=385.5..399.5 clears both and the next row.
+    [rect(20, 0, 80, 384), [rect(100, 0, 80, 385.5), rect(20, 399.5, 160, 50)], true],
+  ]) {
+    const obstacle = { id: 'store', ...box };
+    const { message, placements } = measureLabelObstacleFix(label, 100, 110, obstacle, 'component', [720, 450],
+      [obstacle, ...blockers], { strictObstacles, repairFits: () => assert.fail('only padded edits may be verified') });
+    assert.deepEqual(placements, []);
+    assert.doesNotMatch(message, /set label|no placement directly above or below/);
+    assert.match(message, /move the label to an open area with labelAt and revalidate/);
+  }
 });
 
 test('suggestLabelObstacleFix offers no coordinate for a label wider than the canvas', () => {
