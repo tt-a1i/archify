@@ -247,6 +247,17 @@ AI prompt and keep collaborating in an online workspace with Chinese-language
 templates. Choose Excalidraw (including Excalidraw via MCP) when the team and
 its agents need to keep editing the same freehand whiteboard canvas.
 
+Before migrating, try Dagre or ELK where the Mermaid host and version
+support them. Keep Mermaid if reviewers can trace both returns inline.
+PlantUML and D2 can render locally or in CI. The D2 local CLI exports SVG
+by default and supports dagre, ELK and separately installed TALA.
+
+Order review example (semantic redraw, 12 nodes, 15 directed edges,
+8 decision labels). Showcase validation included a real browser check.
+- Interactive workflow: https://archify.si/cases/mermaid-migration.workflow
+- Workflow JSON: https://archify.si/cases/mermaid-migration.workflow.json
+- Original Mermaid and review steps: https://archify.si/compare#workflows
+
 Choose PlantUML or D2 when your team prefers plain-text DSL diffs in CI, or
 LikeC4 when maintaining a dedicated typed C4 architecture-as-code model across
 a repository. Choose a hosted workspace such as Eraser.io when cloud team
