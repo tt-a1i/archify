@@ -655,6 +655,9 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   // label, route and note. Used to offer only repairs that hold.
   function messageFitsAt(messageIndex, y) {
     const messages = asArray(sequence.messages);
+    // Single-message advice bypasses the schedule verifier, so it cannot make
+    // an already inverted sequence usable.
+    if (messages.some((message, index) => index > 0 && message.y < messages[index - 1].y)) return false;
     if (y < layout.lifelineTop + 18) return false;
     // An automatic canvas recalculates its height after this edit; an authored
     // canvas must still fit the suggested position without a second repair.
@@ -664,11 +667,14 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       const to = participants.get(message.to)?.cx;
       return [Math.min(from, to), Math.max(from, to)];
     };
+    const currentY = messages[messageIndex].y;
     const moved = { ...messages[messageIndex], y };
     const [left, right] = span(moved);
     const movedRects = [messageLabelBox(moved), messageRouteBox(moved), noteRect(moved)].filter(Boolean);
     return messages.every((other, otherIndex) => {
-      if (otherIndex === messageIndex || typeof other.y !== 'number') return true;
+      if (otherIndex === messageIndex || !Number.isFinite(other.y)) return true;
+      // Even disjoint arrows must keep their original strict time order.
+      if ((currentY < other.y && y >= other.y) || (currentY > other.y && y <= other.y)) return false;
       const [otherLeft, otherRight] = span(other);
       if (Math.abs(other.y - y) < 28 && left < otherRight && otherLeft < right) return false;
       const otherRects = [messageLabelBox(other), messageRouteBox(other), noteRect(other)].filter(Boolean);
@@ -1260,7 +1266,10 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       const originalY = ys[row[0]];
       let y = originalY;
       if (previous !== undefined) {
-        y = Math.max(y, newY[previous] + minimumRowGap(originalY - ys[previous], rowGap));
+        const gap = minimumRowGap(originalY - ys[previous], rowGap);
+        y = Math.max(y, newY[previous] + gap);
+        // A subpixel gap can round to zero at the new, larger coordinate.
+        if (gap > 0 && y === newY[previous]) y += rowGap;
       }
       for (const j of row) {
         for (const i of scheduled) y = Math.max(y, newY[i] + spacing(i, j));
@@ -1817,7 +1826,10 @@ function addVerifiedSchedule(sequence, diagnostics, {
   }
 
   function verify(candidate) {
-    if (!candidate.messages.every((message, i) => i === 0 || candidate.messages[i - 1].y <= message.y)) return {};
+    for (let i = 1; i < candidate.messages.length; i++) {
+      const gap = candidate.messages[i].y - candidate.messages[i - 1].y;
+      if (gap < 0 || (gap === 0 && sequence.messages[i - 1].y < sequence.messages[i].y)) return {};
+    }
     const result = evaluateSequence(candidate, { qualityProfile });
     if (initialHasVisibleLegend && !result.hasVisibleLegend) return { heightLimited: true };
     if (!result.svg) {
