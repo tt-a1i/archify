@@ -102,11 +102,12 @@ export function automaticConnectionOrder(connections) {
     const [i, j] = indices;
     if (indices.length === 2 && reciprocalPair(connections[i], connections[j])) {
       reciprocal.push(indices);
-    } else if (indices.length === 1) {
+    } else if (indices.every(index => connections[index].from === connections[i].from)) {
       const edge = connections[i];
       if (!oneWay.has(edge.from)) oneWay.set(edge.from, []);
       oneWay.get(edge.from).push(edge.to);
-      incoming.set(edge.to, Math.max(incoming.get(edge.to) ?? -1, edgePriority(edge)));
+      const best = Math.max(...indices.map(index => edgePriority(connections[index])));
+      incoming.set(edge.to, Math.max(incoming.get(edge.to) ?? -1, best));
     }
   }
   if (!reciprocal.length) return connections;
