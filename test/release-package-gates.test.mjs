@@ -259,7 +259,7 @@ test('CI passes the byte-matched candidate archive to package smoke with a bound
   const selected = "needs.scope.outputs.package == 'true'";
   assert.equal(zip.outputs.archive_sha, '${{ steps.rebuild.outputs.archive_sha }}');
   assert.equal(zip.outputs.archive_sha256, '${{ steps.rebuild.outputs.archive_sha256 }}');
-  assert.equal(rebuild.env.ARCHIVE_SHA, '${{ github.sha }}');
+  assert.equal(rebuild.env.ARCHIVE_SHA, '${{ needs.scope.outputs.sha }}');
   assert.equal(rebuild.if, selected);
   assert.equal(upload.if, selected);
   assert.equal(upload.uses, 'actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808');
@@ -276,7 +276,7 @@ test('CI passes the byte-matched candidate archive to package smoke with a bound
   assert.equal(guard.env.ARCHIVE_SHA256, '${{ needs.zip-freshness.outputs.archive_sha256 }}');
   assert.equal(guard.env.ZIP_RESULT, '${{ needs.zip-freshness.result }}');
   assert.equal(guard.env.ARCHIVE_SHA, '${{ needs.zip-freshness.outputs.archive_sha }}');
-  assert.equal(guard.env.EXPECTED_ARCHIVE_SHA, '${{ github.sha }}');
+  assert.equal(guard.env.EXPECTED_ARCHIVE_SHA, '${{ needs.scope.outputs.sha }}');
   const download = smoke.steps.find(step => step.uses?.startsWith('actions/download-artifact@'));
   assert.equal(download.uses, 'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093');
   assert.ok(upload.with.name);
@@ -1646,7 +1646,7 @@ test('CI tests the declared Node floor plus every maintained current lane', () =
   assert.match(canonicalJob, /node-version:\s*22/);
 
   const packageSmokeJob = workflowJob(workflow, 'package-smoke');
-  assert.match(packageSmokeJob, /os:\s*\[ubuntu-latest, macos-latest, windows-latest\]/);
+  assert.match(packageSmokeJob, /name: package smoke \(\$\{\{ matrix.os \}\}\)/);
   assert.match(packageSmokeJob, /node-version:\s*22/);
 });
 
@@ -1815,10 +1815,12 @@ test('CI and tagged releases keep real Windows paths on both Nodes and detailed 
   );
   assert.match(visualSidecarSuite, /assignWindowsShortName\(artifact, 'ARCHVS~1[.]HTM'\)/);
 
-  const workflows = [
-    ['CI', fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8')],
-    ['release', fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8')],
-  ];
+  const ci = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const release = parse(fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8'));
+  assert.equal(release.jobs.release.needs, 'verify');
+  assert.equal(release.jobs.verify.uses, './.github/workflows/ci.yml');
+  assert.equal(release.jobs.verify.if, undefined);
+  assert.equal(release.jobs.verify.with, undefined, 'verify the tag commit');
   const fixtureScript = fs.readFileSync(
     path.join(repoRoot, 'scripts', 'windows-path-fixtures.ps1'),
     'utf8',
@@ -1838,52 +1840,25 @@ test('CI and tagged releases keep real Windows paths on both Nodes and detailed 
   assert.match(fixtureScript, /ARCHIFY_WINDOWS_8DOT3_ROOT/);
   assert.match(fixtureScript, /ARCHIFY_WINDOWS_8DOT3_SHORT_ROOT/);
   assert.match(fixtureScript, /Remove-SmbShare/);
-  for (const [label, workflow] of workflows) {
-    const job = workflowJob(workflow, 'windows-test-portability');
-    assert.match(job, /runs-on:\s*windows-latest/);
-    if (label !== 'CI') assert.match(job, /node-version:\s*\[22, 24\]/);
-    assert.match(job, /node-version:\s*\$\{\{ matrix\.node-version \}\}/);
-    assert.match(job, /pnpm install --frozen-lockfile --ignore-scripts/);
-    assert.match(job, /node scripts\/run-windows-path-tests\.mjs/);
-    assert.ok(job.includes(label === 'CI' ? '${{ matrix.profile }}' : "matrix.node-version == 24 && '--smoke' || ''"),
-      `${label} must select the maintained Windows profiles`);
-    assert.match(job, label === 'CI'
-      ? /name: Provision controlled Windows path fixtures\n\s+id: windows-path-fixtures\n\s+if: needs\.scope\.outputs\.windows == 'true'\n\s+shell: pwsh/
-      : /name: Provision controlled Windows path fixtures\n\s+shell: pwsh/);
-    assert.match(
-      job,
-      /scripts\/windows-path-fixtures[.]ps1 -NodeVersion '\$\{\{ matrix[.]node-version \}\}'/,
-    );
-    assert.match(
-      job,
-      label === 'CI'
-        ? /name: Clean up controlled Windows path fixtures\n\s+if: \$\{\{ always\(\) && steps\.windows-path-fixtures\.outcome != 'skipped' \}\}/
-        : /name: Clean up controlled Windows path fixtures\n\s+if: \$\{\{ always\(\) \}\}/,
-    );
-    assert.match(
-      job,
-      /scripts\/windows-path-fixtures[.]ps1 -NodeVersion '\$\{\{ matrix[.]node-version \}\}' -Cleanup/,
-    );
-    assert.match(
-      job,
-      /ARCHIFY_REQUIRE_WINDOWS_8DOT3:\s*'1'/,
-      `${label} must require real 8.3 coverage on every maintained Node lane`,
-    );
-    assert.match(
-      job,
-      label === 'CI' ? /ARCHIFY_REQUIRE_WINDOWS_REAL_PATHS:.*'--controlled'.*'--smoke'.*'1'/ : /ARCHIFY_REQUIRE_WINDOWS_REAL_PATHS:\s*'1'/,
-      `${label} must require controlled UNC and case-sensitive NTFS coverage on both Node versions`,
-    );
-    for (const suite of fullSuites) {
-      assert.equal(job.includes(suite), false, `${label} must get ${suite} from the shared runner`);
-    }
+  const job = workflowJob(ci, 'windows-test-portability');
+  assert.equal(automation.if, "needs.scope.outputs.windows == 'true'");
+  assert.match(job, /runs-on:\s*windows-latest/);
+  assert.match(job, /node-version:\s*\$\{\{ matrix\.node-version \}\}/);
+  assert.match(job, /pnpm install --frozen-lockfile --ignore-scripts/);
+  assert.match(job, /node scripts\/run-windows-path-tests\.mjs \$\{\{ matrix\.profile \}\}/);
+  const setup = automation.steps.find(step => step.id === 'windows-path-fixtures');
+  assert.equal(setup.shell, 'pwsh');
+  assert.equal(setup.if, "needs.scope.outputs.windows == 'true'");
+  assert.equal(setup.run, "scripts/windows-path-fixtures.ps1 -NodeVersion '${{ matrix.node-version }}'");
+  const cleanup = automation.steps.at(-1);
+  assert.equal(cleanup.if, "${{ always() && steps.windows-path-fixtures.outcome != 'skipped' }}");
+  assert.equal(cleanup.run, `${setup.run} -Cleanup`);
+  assert.match(job, /ARCHIFY_REQUIRE_WINDOWS_8DOT3:\s*'1'/);
+  assert.match(job, /ARCHIFY_REQUIRE_WINDOWS_REAL_PATHS:.*'--controlled'.*'--smoke'.*'1'/);
+  for (const suite of fullSuites) {
+    assert.equal(job.includes(suite), false, `CI must get ${suite} from the shared runner`);
   }
 
-  const ci = workflows[0][1];
   const deploy = workflowJob(ci, 'deploy-pages');
   assert.match(deploy, /needs: \[[^\]]*windows-test-portability[^\]]*\]/);
-
-  const releaseWorkflow = workflows[1][1];
-  const release = workflowJob(releaseWorkflow, 'release');
-  assert.match(release, /needs:\s*windows-test-portability/);
 });

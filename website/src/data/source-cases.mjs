@@ -179,12 +179,12 @@ export const sourceCases = [
       revision: '8394eb190b16544e0d6c8b005fd18d7f07a00e71',
     },
     en: {
-      title: 'Dify Plugin Daemon & Sandbox SSRF Boundaries — Archify',
-      description: "Inspect Dify's Nginx /e/ route, plugin_daemon trust_env=False client, sandbox network isolation, and dual Squid SSRF proxies at pinned commit 8394eb1.",
-      question: 'How do Dify API, Plugin Daemon, Code Sandbox, and SSRF proxies actually isolate traffic, and which assumptions mislead?',
+      title: 'Dify Plugin Daemon vs Code Sandbox: SSRF Proxy Routing — Archify',
+      description: 'Debug Dify proxy differences at commit 8394eb1. Trace how Plugin Daemon and Code Sandbox handle HTTP proxy settings and which network enforces SSRF isolation.',
+      question: 'Why do Dify Plugin Daemon and Code Sandbox use different proxy settings, and where is SSRF isolation enforced?',
       shortAnswer: [
-        'At pinned commit 8394eb1, Dify wires two distinct ingress paths through Nginx: /console/api, /api, and /v1 route to api:5001, while /e/ proxies directly to plugin_daemon:5002 with Dify-Hook-Url. Internally, API and Celery workers call plugin_daemon via a pooled httpx client that explicitly sets trust_env=False, whereas CodeExecutor calls sandbox:8194 without disabling environment proxy inheritance.',
-        'Two network boundaries are easy to misread: sandbox sits solely on the internal-only ssrf_proxy_network and relies on ssrf_proxy:3128 for outbound requests, whereas plugin_daemon attaches to both ssrf_proxy_network and default; and Dify also runs a separate local_sandbox (shellctl:5004) with its own dedicated agent_ssrf_proxy:3128. This is independent static source analysis, not upstream endorsement or a runtime trace.',
+        'At Dify commit 8394eb1, check which client sent the request. The API and workers call Plugin Daemon with trust_env=False, ignoring environment proxies. The Code Sandbox client leaves environment proxy discovery enabled.',
+        'Then check container networks. Code Sandbox sits only on ssrf_proxy_network and uses ssrf_proxy:3128 for outbound traffic. Plugin Daemon also joins the default network. These settings alone cannot establish the route a live request took.',
       ],
       path: [
         { heading: '1. Nginx splits public traffic between API and Plugin Daemon', paragraphs: ['docker/nginx/conf.d/default.conf.template sends /console/api, /api, and /v1 to api:5001, while location /e/ proxies directly to plugin_daemon:5002 and injects Dify-Hook-Url. Plugin endpoints therefore do not pass through the Python API container on ingress.'] },
@@ -213,12 +213,12 @@ export const sourceCases = [
       starterPrompt: 'Audit only langgenius/dify commit 8394eb190b16544e0d6c8b005fd18d7f07a00e71. Map the Nginx /e/ direct route to plugin_daemon:5002, contrast trust_env=False in api/core/plugin/impl/base.py against code_executor.py, separate internal-only sandbox + ssrf_proxy from dual-network plugin_daemon, and distinguish local_sandbox + agent_ssrf_proxy. Do not infer runtime firewall behavior or undocumented call sites.',
     },
     zh: {
-      title: 'Dify Plugin Daemon、Sandbox 与 SSRF 代理源码边界 — Archify',
-      description: '对照固定提交 8394eb1 源码永久链接，拆解 Dify 的 Nginx /e/ 直连 plugin_daemon、httpx 代理不对称行为、sandbox 内部隔离网与双 Squid SSRF 代理边界，并明确静态分析范围。',
-      question: 'Dify 的 API、Plugin Daemon、Code Sandbox 与 SSRF 代理实际如何隔离流量，哪些架构假设最容易误读？',
+      title: 'Dify 插件与代码沙箱为何走不同代理？SSRF 隔离排查 — Archify',
+      description: '排查 Dify Plugin Daemon 与 Code Sandbox 代理行为差异，从固定提交 8394eb1 核对 httpx 的 trust_env 设置、容器网络与 SSRF 代理，区分客户端代理配置和沙箱出网限制。',
+      question: 'Dify Plugin Daemon 和 Code Sandbox 为何走不同代理？SSRF 隔离在哪一层生效？',
       shortAnswer: [
-        '在固定提交 8394eb1 中，Nginx 存在两条不同入口：/console/api、/api 与 /v1 代理到 api:5001，而 /e/ 直接代理到 plugin_daemon:5002 并注入 Dify-Hook-Url。在 Python 客户端内部，API/Worker 调用 plugin_daemon 时显式设置 trust_env=False 禁用环境代理，而 CodeExecutor 调用 sandbox:8194 时未关闭环境代理继承。',
-        '两大网络边界最易误读：sandbox 仅挂接 internal: true 的 ssrf_proxy_network，出网必须经 ssrf_proxy:3128，而 plugin_daemon 同时挂接 ssrf_proxy_network 与 default；此外 Dify 还单独运行面向 Agent shell 的 local_sandbox（shellctl:5004）及专属 agent_ssrf_proxy:3128。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。',
+        '先查发起请求的客户端。在 Dify 固定提交 8394eb1 中，API 和 Worker 调用 Plugin Daemon 时设置 trust_env=False，忽略环境代理。调用 Code Sandbox 的客户端则保留了环境代理继承。',
+        '再查容器出网。Code Sandbox 只接入内部网络 ssrf_proxy_network，通过 ssrf_proxy:3128 出网。Plugin Daemon 还接入 default 网络。仅凭这些配置无法确认某次请求实际走了哪条路径。',
       ],
       path: [
         { heading: '1. Nginx 在入口就把 /e/ 直接分流给 Plugin Daemon', paragraphs: ['docker/nginx/conf.d/default.conf.template 将 /console/api、/api、/v1 转发至 api:5001，但 location /e/ 直接代理到 plugin_daemon:5002 并附加 Dify-Hook-Url。插件端点入站流量并不经过 Python API 容器。'] },
@@ -571,12 +571,12 @@ export const sourceCases = [
       revision: '07eb85e580a8cb5611dd9a87672a84a9bb6cb39d',
     },
     en: {
-      title: 'LangGraph 1.3: Pregel Durability, Interrupt & Checkpoint — Archify',
-      description: "Trace LangGraph 1.3's Pregel durability modes (async, sync, exit), order-indexed interrupt() replay, and selective commit() at commit 07eb85e.",
-      question: 'How does LangGraph 1.3 coordinate Pregel durability modes, interrupt() replay, and checkpoint writes—and where do those guarantees stop?',
+      title: 'LangGraph Human Approval: interrupt() and Checkpoints — Archify',
+      description: 'See why LangGraph restarts a node after human approval, how interrupt() matches resume values and when Pregel writes checkpoints at commit 07eb85e.',
+      question: 'How does LangGraph resume after human approval at interrupt(), and when does Pregel save a checkpoint?',
       shortAnswer: [
-        'At pinned commit 07eb85e (LangGraph 1.3.0), Pregel execution defaults to durability="async": checkpoints are chained in order via _checkpointer_put_after_previous in the background while the next superstep runs, and only durability="sync" blocks on loop._put_checkpoint_fut.result() before advancing. Under durability="exit", both intermediate put_writes and per-step checkpoints are skipped until _suppress_interrupt() flushes delta writes, the final checkpoint, and pending writes on graph exit.',
-        'Two interrupt boundaries frequently surprise production teams: interrupt() matches resume values strictly by call order via scratchpad.interrupt_counter() and raises GraphInterrupt when absent—so resuming with Command(resume=...) re-executes the entire node from the start; and PregelRunner.commit() persists only INTERRUPT and RESUME writes for an interrupted task (while letting sibling tasks in the same superstep finish), with _suppress_interrupt() suppressing GraphInterrupt only at the top-level graph. This is independent static source analysis, not upstream endorsement or a runtime trace.',
+        'After approval, Command(resume=...) restarts the interrupted node from the beginning. LangGraph matches resume values to interrupt() calls in order. Side effects before the pause can run again.',
+        'At commit 07eb85e, Pregel defaults to async checkpoint writes alongside the next step. With sync, it waits for the write before advancing. With exit, it defers writes until graph exit. None of these modes skips the start of the resumed node.',
       ],
       path: [
         { heading: '1. Durability mode resolution and background vs blocking checkpoint writes', paragraphs: ['libs/langgraph/langgraph/pregel/main.py resolves durability to "async" by default. After each superstep, PregelLoop._put_checkpoint() chains checkpoint persistence onto self._put_checkpoint_fut via self.submit(self._checkpointer_put_after_previous, ...), while only durability == "sync" awaits loop._put_checkpoint_fut.result() before starting the next tick.'] },
@@ -604,12 +604,12 @@ export const sourceCases = [
       starterPrompt: 'Audit only langchain-ai/langgraph commit 07eb85e580a8cb5611dd9a87672a84a9bb6cb39d. Trace Pregel durability resolution ("async" default vs "sync" awaiting _put_checkpoint_fut vs "exit" deferring put_writes and checkpoints until _suppress_interrupt), verify order-indexed interrupt() replay and GraphInterrupt in types.py, inspect PregelRunner.commit() saving only INTERRUPT+RESUME writes while _should_stop_others() lets sibling tasks finish, and distinguish top-level interrupt suppression from nested subgraph bubbling. Do not infer external DB checkpointer backends or LangGraph Cloud.',
     },
     zh: {
-      title: 'LangGraph 1.3：Pregel 持久化、Interrupt 重放与检查点边界 — Archify',
-      description: '对照固定提交 07eb85e 源码永久链接，拆解 LangGraph 1.3 的默认异步持久化、exit 延迟刷盘、按序匹配的 interrupt() 整节点重放与选择性 commit() 边界，并说明静态分析范围。',
-      question: 'LangGraph 1.3 如何协调 Pregel 持久化模式、interrupt() 重放与检查点写入，这些保证又在哪里停下？',
+      title: 'LangGraph 人工审批后会重跑节点吗？interrupt() 与检查点 — Archify',
+      description: '对照固定提交 07eb85e，追踪 LangGraph 人工审批后 interrupt() 如何按顺序匹配恢复值、哪些副作用可能重复执行，以及 Pregel 的 async、sync 和 exit 持久化模式何时写入检查点。',
+      question: 'LangGraph 从人工审批 interrupt() 恢复后会重跑整个节点吗？Pregel 何时写入检查点？',
       shortAnswer: [
-        '在固定提交 07eb85e（LangGraph 1.3.0）中，Pregel 执行默认采用 durability="async"：检查点通过 _checkpointer_put_after_previous 按序提交到后台异步写入，同时下一个超步继续执行；只有显式配置 durability="sync" 时，主循环才会调用 loop._put_checkpoint_fut.result() 等待落盘后再推进。在 durability="exit" 模式下，中间超步的 put_writes 与检查点都会跳过，直到退出图时由 _suppress_interrupt() 统一刷盘。',
-        '两条中断边界最容易在生产环境踩坑：interrupt() 通过 scratchpad.interrupt_counter() 严格按节点内调用顺序匹配恢复值，未命中时抛 GraphInterrupt——因此用 Command(resume=...) 恢复会从头重放整个节点（interrupt 之前的副作用会再次执行）；而 PregelRunner.commit() 遇到 GraphInterrupt 时仅持久化 INTERRUPT 与 RESUME 写入（同时不取消同超步其他兄弟任务），且 _suppress_interrupt() 只在顶层图吞掉异常。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。',
+        '会。审批后传入 Command(resume=...)，中断的节点会从头执行。LangGraph 按 interrupt() 的调用顺序匹配恢复值，因此暂停前的副作用可能再次发生。',
+        '在固定提交 07eb85e 中，Pregel 默认用 async 在下一步运行时写入检查点。sync 会等写入完成再推进，exit 则推迟到退出图时写入。这些模式都不会让节点跳过中断前的代码。',
       ],
       path: [
         { heading: '1. 持久化模式解析：默认异步重叠与 sync 同步阻塞', paragraphs: ['libs/langgraph/langgraph/pregel/main.py 默认将 durability 解析为 "async"。每个超步结束后，PregelLoop._put_checkpoint() 通过 self.submit(self._checkpointer_put_after_previous, ...) 把落盘任务按顺序串进后台队列；仅当 durability == "sync" 时才在进入下一个超步前阻塞等待 loop._put_checkpoint_fut.result()。'] },
