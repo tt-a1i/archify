@@ -239,8 +239,10 @@ test('pure code-analysis changes keep analysis shards, root and Atlas coverage w
   for (const gate of ['generated', 'webm', 'manifest', 'website']) assert.equal(plan[gate], false, gate);
   assert.ok(plan.changedTests.includes('test/browser-gate.test.mjs'));
   assert.ok(!plan.changedTests.includes(browser));
-  assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, ['test/browser-gate.test.mjs', node, 'test/export-browser.test.mjs']),
-    ['test/browser-gate.test.mjs', node]);
+  assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, [
+    'test/browser-gate.test.mjs', node, 'test/finalize.test.mjs',
+    'test/repository-directory-evidence.test.mjs', 'test/export-browser.test.mjs',
+  ]), ['test/browser-gate.test.mjs', node, 'test/finalize.test.mjs', 'test/repository-directory-evidence.test.mjs']);
   const browserFiles = new Set(browserTestFiles.map(file => `test/${file}`));
   const nodeInventory = fs.readdirSync(path.join(repoRoot, 'test'))
     .filter(file => /^code-analysis.*\.test\.mjs$/.test(file) && !browserFiles.has(`test/${file}`))
@@ -274,6 +276,11 @@ test('pure code-analysis changes keep analysis shards, root and Atlas coverage w
   assert.equal(browserOnly.codeAnalysis, false);
   assert.equal(browserOnly.browserProfile, 'changed');
   assert.deepEqual(browserOnly.browserTests, [browser]);
+  const mixedBrowserOnly = classifyPaths([browser, 'test/export-browser.test.mjs']);
+  assert.equal(mixedBrowserOnly.scope, 'core');
+  assert.equal(mixedBrowserOnly.codeAnalysis, false);
+  assert.equal(mixedBrowserOnly.browserProfile, 'changed');
+  assert.deepEqual(mixedBrowserOnly.browserTests, [browser, 'test/export-browser.test.mjs']);
   const regression = workflow.jobs['full-regression'];
   assert.equal(regression.if, "needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true'");
   assert.equal(regression.strategy.matrix.include,

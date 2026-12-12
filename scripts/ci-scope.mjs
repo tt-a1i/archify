@@ -213,18 +213,18 @@ export function classifyPaths(paths, onFullPath) {
   if (unownedArchive) onFullPath?.('archify.zip');
   if (requireFull) return full(!paths.every(independentMediaPath));
   if (unownedArchive) return full();
+  const browserTestsOnly = paths.every(name => maintainedBrowserTests.has(name));
   const atlasOnlyCompanion = name => atlasClient.test(name) || name === atlasGuide || name === 'archify.zip' || atlasBrowserTest(name);
   const codeAnalysisSource = name => (name.startsWith(codeAnalysisRoot) &&
     !name.startsWith('archify/modules/code-analysis/overlay/client/') && name !== atlasGuide) || javaBindingBenchmark.test(name);
   const codeAnalysisCompanion = name => name.startsWith(codeAnalysisRoot) || javaBindingBenchmark.test(name) || codeAnalysisTest.test(name) ||
     name === 'archify.zip' || name === 'CHANGELOG.md';
-  const mixedCodeAnalysis = paths.find(name => (paths.some(codeAnalysisSource) || paths.some(testName => codeAnalysisTest.test(testName))) &&
+  const mixedCodeAnalysis = !browserTestsOnly && paths.find(name => (paths.some(codeAnalysisSource) || paths.some(testName => codeAnalysisTest.test(testName))) &&
     !codeAnalysisCompanion(name));
   if (mixedCodeAnalysis) {
     onFullPath?.(mixedCodeAnalysis);
     return full(!paths.every(independentMediaPath));
   }
-  const browserTestsOnly = paths.every(name => maintainedBrowserTests.has(name));
   const atlasOnlyScope = paths.some(name => atlasClient.test(name) || name === atlasGuide) && paths.every(atlasOnlyCompanion);
   plan.codeAnalysis = !browserTestsOnly && (paths.some(codeAnalysisSource) ||
     (paths.some(name => codeAnalysisTest.test(name)) && !atlasOnlyScope)) && paths.every(codeAnalysisCompanion);
