@@ -180,6 +180,24 @@ test('adjacent phase titles stay in their own frames regardless of declaration o
   assert.deepEqual(titlePositions([wrap, sync, setup]), chronological);
 });
 
+test('overlapping phases leave the shorter phase its only interior title slot', () => {
+  const diagram = headerDraft();
+  diagram.segments = [
+    { from: 290, to: 306, label: 'Setup' },
+    { from: 306, to: 332, label: 'Sync' },
+    { from: 312, to: 376, label: 'Transfer' },
+  ];
+  const placed = labels(renderSequence(diagram));
+  assert.deepEqual(placed.map(title => title.index), [0, 1, 2]);
+  const [setup, sync, transfer] = placed;
+  assert.ok(setup.y + setup.height <= diagram.segments[0].from);
+  for (const title of [sync, transfer]) {
+    const { from, to, label } = diagram.segments[title.index];
+    assert.ok(title.y >= from && title.y + title.height <= to, `${label} should stay inside its frame`);
+  }
+  assert.ok(!rectOverlaps(sync, transfer));
+});
+
 function nestedTransfer() {
   return {
     meta: { viewBox: [920, 760], quality_profile: 'showcase' },

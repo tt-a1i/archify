@@ -603,13 +603,33 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     return placeInsideSegment(segment, placement, titleObstacles(scene, sourceSegment, nominalSegmentLabel));
   }
 
-  function placeInsideSegment(segment, fallback, obstacles) {
+  function placeInsideSegment(segment, fallback, obstacles, scene = null) {
+    const blocked = [];
     for (let attempt = 0; attempt < 4; attempt += 1) {
       const inside = { ...fallback.label, y: segment.from + 4 + attempt * 22 };
       if (inside.y + inside.height > segment.to - 2) break;
+      if (behindHeaders(inside)) continue;
       const candidate = segmentLabelPlacement(segment, inside);
-      if (!behindHeaders(inside)
-        && !obstacles.some(rect => segmentLabelOverlaps(candidate, rect, 2))) return candidate;
+      if (!obstacles.some(rect => segmentLabelOverlaps(candidate, rect, 2))) return candidate;
+      if (scene) blocked.push(candidate);
+    }
+    // Exhaust free slots first. Only move an overlapping phase's interior
+    // title if both placements fit with every other reservation intact.
+    for (const candidate of blocked) {
+      const conflicts = obstacles.filter(rect => segmentLabelOverlaps(candidate, rect, 2));
+      const other = scene.frames.find(frame => {
+        if (frame === segment || frame.from < segment.from || frame.from >= segment.to) return false;
+        const placement = segmentLabelBox(frame, scene);
+        return placement.label.y >= frame.from && conflicts.every(rect => placement.rects.includes(rect));
+      });
+      if (!other) continue;
+      const reserved = segmentLabelBox(other, scene);
+      const remaining = titleObstacles(scene, other,
+        frame => frame === segment ? candidate : segmentLabelBox(frame, scene));
+      const moved = placeInsideSegment(other, reserved, remaining);
+      if (moved === reserved) continue;
+      scene.placements.set(other, moved);
+      return candidate;
     }
     return fallback;
   }
@@ -626,7 +646,9 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     // Overlapping frames alone don't qualify a nested title for this move.
     if (label.y === segment.from - 22 && scene.frames.some(other => other !== sourceSegment
       && other.to <= segment.from && mostlyInFrame(label, other))) {
-      return placeInsideSegment(segment, legacy, titleObstacles(scene, sourceSegment));
+      // Probing a proposed start must not move titles in the original scene.
+      return placeInsideSegment(segment, legacy, titleObstacles(scene, sourceSegment),
+        segment === sourceSegment ? scene : null);
     }
     const coveredHeaders = headers.filter(header => segmentLabelOverlaps(legacy, header, 0));
     if (!coveredHeaders.length || label.y + label.height > segment.from) return legacy;
