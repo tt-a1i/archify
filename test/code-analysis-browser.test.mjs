@@ -383,6 +383,47 @@ async function capturedSource(t) {
     assert.equal(result.status, 0, result.stderr || result.stdout);
     return output;
   };
+  await t.test('desktop titles clear localized diagnosis and Return controls as the window resizes', async () => {
+    const title = 'Review providers and their individual invocation results';
+    const titled = await render({ ...source, meta: { ...source.meta, title } }, 'titled');
+    const withReturn = await render({
+      ...source,
+      meta: {
+        ...source.meta, title, locale: 'pt-BR', visual_preset: 'signal-flow',
+        return: { href: '../index.html', label: 'Voltar para a documentação da equipe' },
+      },
+    }, 'with-return');
+    for (const file of [titled, withReturn]) {
+      for (const query of ['', '?present=1']) {
+        await load(pathToFileURL(file).href + query);
+        await run("window.layoutErrors = []; addEventListener('error', e => layoutErrors.push(e.message))");
+        for (const width of [940, 768, 1440]) {
+          await send('Emulation.setDeviceMetricsOverride', { width, height: 768, deviceScaleFactor: 1, mobile: false });
+          await run('Archify.layoutStability.whenStable()');
+          const result = await run(`(() => {
+            const row = document.querySelector('.header-row').getBoundingClientRect();
+            const toolbar = document.querySelector('.toolbar');
+            const tools = toolbar.getBoundingClientRect();
+            return {
+              diagnosis: toolbar.querySelector('#code-analysis-info').offsetWidth > 0,
+              hasReturn: Boolean(toolbar.querySelector('#btn-return')?.offsetWidth),
+              clear: row.width > 0 && (row.right <= tools.left || row.top >= tools.bottom),
+              reachable: tools.left >= 0 && tools.right <= innerWidth && toolbar.scrollWidth <= toolbar.clientWidth + 1,
+              stacked: row.top >= tools.bottom,
+              errors: layoutErrors
+            };
+          })()`);
+          const label = `${path.basename(file)}${query} at ${width}px`;
+          const { stacked, ...layout } = result;
+          assert.deepEqual(layout, {
+            diagnosis: true, hasReturn: file === withReturn, clear: true, reachable: true, errors: [],
+          }, label);
+          if (width === 1440) assert.equal(stacked, false, label);
+          if (width === 768 && file === withReturn) assert.equal(stacked, true, label);
+        }
+      }
+    }
+  });
   await t.test('the offline diagnosis entry is gated, keyboard accessible, localized and absent from exports', async () => {
     const workflow = JSON.parse(fs.readFileSync(new URL('../archify/examples/agent-tool-call.workflow.json', import.meta.url), 'utf8'));
     workflow.meta.repository = repository;
@@ -393,7 +434,7 @@ async function capturedSource(t) {
       components: source.components.map(({ sources, ...component }) => component),
     };
     for (const file of [await render(unpinned, 'unpinned'), await render(workflow, 'workflow')]) {
-      assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /<(?:button|dialog) id="code-analysis-/);
+      assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /<(?:button|dialog|script|style) id="code-analysis-/);
     }
 
     const key = async (key, windowsVirtualKeyCode) => {
