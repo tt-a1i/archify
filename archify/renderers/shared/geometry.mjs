@@ -1,3 +1,4 @@
+import { rendererEnv } from './renderer-context.mjs';
 // Geometry helpers shared by all typed renderers. Every function here is
 // pure; renderers own their layout tables and pass measured rects
 // ({x, y, width, height, cx, cy}) in.
@@ -1345,7 +1346,7 @@ export function cleanLabelCanvasContainmentProblems({
 function qualityProfileForGate(profile, profileIsAuthoritative) {
   return profileIsAuthoritative
     ? profile
-    : process.env.ARCHIFY_QUALITY_PROFILE || profile;
+    : rendererEnv().ARCHIFY_QUALITY_PROFILE || profile;
 }
 
 function collectEligibleRoutedRelations({ relations, endpointIds, pathFor }) {

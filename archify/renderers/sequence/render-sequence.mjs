@@ -1,3 +1,4 @@
+import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1461,7 +1462,7 @@ ${messageLabel(message, start, end)}${noteBackdrop(message)}${note}
     // ratio, so without intrinsic-height the desktop Reader can neither narrow
     // nor scroll it and every default sequence fails the browser gate.
     const readerFit = sequence.meta?.viewBox ? '' : ' data-reader-fit="width-first"';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-sequence-column-fit="${columnFit}"${readerFit} ${svgRootAttrs(sequence.meta, qualityProfile, process.env.ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="sequence">
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-sequence-column-fit="${columnFit}"${readerFit} ${svgRootAttrs(sequence.meta, qualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="sequence">
 ${svgAccessibleText(sequence.meta, 'sequence')}
 ${renderDefinitions(changeMarkerDefinitions(changeReview))}
 
@@ -1894,21 +1895,26 @@ function addVerifiedSchedule(sequence, diagnostics, {
   );
 }
 
-if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+export async function renderFile() {
+  const runtime = rendererContext() ?? process;
   const { diagram, template, outPath, sourceEvidence } = await loadDiagramWithBrandMarks({
     rendererDir: path.dirname(fileURLToPath(import.meta.url)),
     diagramType: 'sequence',
     defaultExample: 'cache-miss-request.sequence.json',
   });
   const svg = renderSequence(diagram, {
-    template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || diagram.meta?.quality_profile,
+    template, sourceEvidence, qualityProfile: rendererEnv().ARCHIFY_QUALITY_PROFILE || diagram.meta?.quality_profile,
   });
-  if (process.argv.includes('--layout-json')) {
-    console.log(JSON.stringify(layoutReportFromSvg(svg, 'sequence'), null, 2));
+  if (runtime.argv.includes('--layout-json')) {
+    runtime.stdout.write(JSON.stringify(layoutReportFromSvg(svg, 'sequence'), null, 2) + '\n');
   } else {
     writeDiagram({
       outPath, template, diagramType: 'sequence', meta: diagram.meta, svg, cards: diagram.cards, sourceEvidence, diagram,
       layoutReport: () => layoutReportFromSvg(svg, 'sequence'),
     });
   }
+}
+
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  await renderFile();
 }

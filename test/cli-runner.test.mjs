@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { run, runFast, tmp } from './helpers/cli.mjs';
+import { run, runFast, skillRoot, tmp } from './helpers/cli.mjs';
 import { prepareCli } from '../archify/bin/cli/dispatch.mjs';
+import { TYPES, rendererPath } from '../archify/bin/cli/runtime.mjs';
+import { canInlineStage, checkerPath, isBundledStage, runInlineStage } from '../archify/renderers/shared/artifact-stages.mjs';
+import { translateMessage } from '../archify/renderers/shared/i18n.mjs';
 
 const cases = [
   ['--help'],
@@ -101,4 +104,48 @@ test('cli runner: unexpected exceptions propagate unchanged', async () => {
   await assert.rejects(runFast(['--help'], {
     get env() { throw failure; },
   }), error => error === failure);
+});
+
+test('cli runner: only bundled stage entry points qualify for in-process execution', () => {
+  for (const script of [checkerPath, ...Array.from(TYPES, rendererPath)]) {
+    assert.ok(isBundledStage(script), `Review changes to ${script} and refresh its SHA-256 in artifact-stages.mjs`);
+  }
+  const copy = path.join(tmp, 'check-render-output.mjs');
+  fs.copyFileSync(checkerPath, copy);
+  assert.equal(isBundledStage(copy), false);
+  for (const env of [{ NODE_OPTIONS: '--trace-warnings' }, { ARCHIFY_CLI_SUBPROCESS: '1' }, { ARCHIFY_CHECK_MAX_BUFFER: '1024' }]) {
+    assert.equal(canInlineStage(checkerPath, env), false);
+  }
+});
+
+test('cli runner: concurrent renderers isolate quality, locale, layout output and process state', async () => {
+  const cwd = process.cwd();
+  const env = { ...process.env };
+  const argv = [...process.argv];
+  const listeners = process.listeners('uncaughtException');
+  const key = 'viewer.common.close';
+  const original = translateMessage('en', key);
+  const fixture = path.join(skillRoot, 'examples/agent-tool-call.workflow.json');
+  await Promise.all(['standard', 'showcase'].map(async quality => {
+    const spec = JSON.parse(fs.readFileSync(fixture, 'utf8'));
+    const label = `Close-${quality}`;
+    Object.assign(spec.meta, { locale: 'en', translations: { [key]: label } });
+    fs.writeFileSync(path.join(tmp, `${quality}.json`), JSON.stringify(spec));
+    const output = path.join(tmp, `${quality}.html`);
+    const layout = path.join(tmp, `${quality}.layout.json`);
+    const result = await runInlineStage([rendererPath('workflow'), `${quality}.json`, `${quality}.html`], {
+      cwd: tmp, env: { ...env, ARCHIFY_QUALITY_PROFILE: quality, ARCHIFY_LAYOUT_REPORT_PATH: layout },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, `${output}\n`);
+    const html = fs.readFileSync(output, 'utf8');
+    assert.ok(html.includes(label));
+    assert.ok(html.includes(`data-quality-profile="${quality}"`));
+    assert.equal(JSON.parse(fs.readFileSync(layout, 'utf8')).diagram_type, 'workflow');
+  }));
+  assert.equal(translateMessage('en', key), original);
+  assert.deepEqual(process.listeners('uncaughtException'), listeners);
+  assert.deepEqual(process.argv, argv);
+  assert.deepEqual({ ...process.env }, env);
+  assert.equal(process.cwd(), cwd);
 });
