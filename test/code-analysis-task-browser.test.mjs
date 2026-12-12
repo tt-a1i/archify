@@ -108,13 +108,26 @@ test('AI task reader: evidence first, live validation, clipboard fallback, downl
   assert.equal(await run("window.copiedTask === document.querySelector('#bauify-detail .task-preview').value"), true);
   const downloads = path.join(scratch, 'downloads'); fs.mkdirSync(downloads);
   await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+  // Chrome creates the final filename empty before it renames the finished
+  // .crdownload onto it, so the .md existing does not mean its bytes are there.
+  // Read it only after Chrome reports this download complete.
+  const download = new Promise((resolve, reject) => {
+    let started;
+    const timer = setTimeout(() => { stop(); reject(new Error('Timed out waiting for the task download to finish')); }, 5000);
+    const stop = browser.cdp.subscribe(({ method, params, sessionId }) => {
+      if (sessionId !== session) return;
+      if (method === 'Page.downloadWillBegin') started = params;
+      else if (method === 'Page.downloadProgress' && params.guid === started?.guid && params.state !== 'inProgress') {
+        clearTimeout(timer); stop(); resolve({ ...started, state: params.state });
+      }
+    });
+  });
   await run("document.querySelector('#bauify-detail .task-download').click()");
   await wait("/Download requested/.test(document.querySelector('#bauify-detail .task-status').textContent)");
-  const untilDownload = Date.now() + 5000;
-  while (!fs.readdirSync(downloads).some(name => name.endsWith('.md')) && Date.now() < untilDownload) await new Promise(resolve => setTimeout(resolve, 50));
-  const downloaded = fs.readdirSync(downloads).find(name => name.endsWith('.md'));
-  assert.ok(downloaded);
-  assert.equal(fs.readFileSync(path.join(downloads, downloaded), 'utf8'), await run("document.querySelector('#bauify-detail .task-preview').value"));
+  const downloaded = await download;
+  assert.equal(downloaded.state, 'completed');
+  assert.match(downloaded.suggestedFilename, /\.md$/);
+  assert.equal(fs.readFileSync(path.join(downloads, downloaded.suggestedFilename), 'utf8'), await run("document.querySelector('#bauify-detail .task-preview').value"));
   fs.writeFileSync(sourceFile, source.replace('return 0', 'return 100'));
   await run("document.querySelector('#bauify-detail .task-refresh').click()");
   await wait("/Evidence changed/.test(document.querySelector('#bauify-detail .task-status').textContent)");
