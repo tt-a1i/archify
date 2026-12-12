@@ -42,5 +42,7 @@ test('the bundled viewer honors the slow pace', () => {
     new URL('../archify/assets/template.html', import.meta.url), 'utf8',
   );
   assert.match(template, /data-motion-pace/);
-  assert.match(template, /function paceScalePlan/);
+  // The plan clock stays unscaled; only the emitted CSS duration and delays stretch.
+  assert.match(template, /\(cycle \* pace\)\.toFixed\(3\)/);
+  assert.doesNotMatch(template, /paceScalePlan/);
 });
