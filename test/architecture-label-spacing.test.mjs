@@ -5,6 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
+import { connectionLabelTextFit, meetsDesktopTextFloor } from '../archify/renderers/architecture/architecture-composition.mjs';
+import { MIN_PROJECTED_NODE_TEXT_PX, projectedNodeTextPx } from '../archify/renderers/shared/desktop-readability.mjs';
 
 const renderer = fileURLToPath(new URL('../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
 const longLabel = 'objectStore + retentionDays';
@@ -20,6 +23,65 @@ function automaticDiagram(links, width = 120) {
     connections: links.map(([from, to, label]) => ({ from, to, label })),
   };
 }
+
+test('desktop floor checks allow spacing that improves an already undersized scene', () => {
+  const label = '界'.repeat(10);
+  const scene = width => ({
+    viewBox: [width, 100],
+    boxes: new Map(),
+    labels: [{ relation: { label }, width: 13 }],
+    titles: { boundaries: [] },
+  });
+  const baseline = scene(2000);
+  assert.equal(meetsDesktopTextFloor(baseline), false);
+  assert.equal(meetsDesktopTextFloor(scene(2100), undefined, baseline), false);
+  assert.equal(meetsDesktopTextFloor(scene(1900), undefined, baseline), true);
+  const compliant = scene(1600);
+  assert.equal(meetsDesktopTextFloor(compliant), true);
+  assert.equal(meetsDesktopTextFloor(scene(1800), undefined, compliant), false);
+});
+
+test('edge label fitting covers general and fullwidth punctuation', () => {
+  for (const label of ['路由……重试——完成', '缓存＜配置＞', '缓存［索引］']) {
+    assert.equal(connectionLabelTextFit({ label }, 200).fontSize, 10, label);
+  }
+});
+
+const svgTextEntities = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" };
+const decodeSvgText = text => text.replace(/&(amp|lt|gt|quot|#39);/g, (_, entity) => svgTextEntities[entity]);
+
+function renderedLabelSizes(diagram) {
+  const compiled = compileArchitecture(diagram);
+  compiled.validateArchitecture();
+  const svg = compiled.renderSvg();
+  const sizes = new Map();
+  for (const [, size, text] of svg.matchAll(/<text\b[^>]*font-size="([\d.]+)"[^>]*>([^<]+)<\/text>/g)) {
+    sizes.set(decodeSvgText(text), Number(size));
+  }
+  return { sizes, width: compiled.buildLayoutReport().viewBox[0] };
+}
+
+test('rendered label size lookup decodes SVG entities', () => {
+  const label = 'A & B < C';
+  const { sizes } = renderedLabelSizes(automaticDiagram([['a', 'b', label]]));
+  assert.equal(sizes.get(label), 10);
+});
+
+const writeLabel = 'writeObject（本地路径字符串）';
+
+test('mixed CJK edge labels fit common punctuation and retain the fallback for unknown scripts', () => {
+  const fitted = [writeLabel, 'reviewQueue 配置；无运行时调用', '校验：【索引】、《配置》，“值”与‘键’。'];
+  const labels = [...fitted, '刷新 last-good', 'Read cache', '缓存（Δ）'];
+  const diagram = automaticDiagram(labels.map((label, i) => [`n${i}`, `n${i + 1}`, label]));
+  const { sizes } = renderedLabelSizes(diagram);
+  for (const label of fitted) {
+    const size = sizes.get(label);
+    assert.ok(size > 8 && size < 10, `${label} should fit between 8 and 10px, got ${size}`);
+  }
+  assert.equal(sizes.get('刷新 last-good'), 8.9);
+  assert.equal(sizes.get('Read cache'), 10);
+  assert.equal(sizes.get('缓存（Δ）'), 8);
+});
 
 async function render(t, diagram) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-label-spacing-'));
@@ -193,12 +255,14 @@ for (const {
     label: 'Apply retention and privacy', framed: false, mainVariant: 'default' },
   { side: 'right', count: 8, width: 300, height: 60, level: 2, peers: [0, 5],
     label: 'Monthly usage reconciliation', framed: false, mainVariant: 'emphasis' },
+  { side: 'left', count: 10, width: 500, height: 86, level: 3, peers: [5],
+    label: writeLabel, framed: true, mainVariant: 'emphasis' },
   { side: 'left', count: 10, width: 610, height: 86, level: 3, peers: [5],
     label: 'Apply retention and privacy', framed: true, mainVariant: 'emphasis' },
   { side: 'right', count: 10, width: 560, height: 72, level: 4, peers: [6],
     label: 'Inject workspace restrictions', framed: true, mainVariant: 'emphasis' },
 ]) {
-  test(`a ${framed ? 'framed' : 'standalone'} side card on the ${side} reserves a label slot for its level link`, async t => {
+  test(`a ${framed ? 'framed' : 'standalone'} ${width}px side card on the ${side} reserves a label slot for its level link`, async t => {
     const diagram = sideCardDiagram({ side, count, width, height, level, peers, label, framed, mainVariant });
     const result = await render(t, diagram);
     const policy = result.components.find(card => card.id === 'policy');
@@ -234,10 +298,11 @@ for (const {
   });
 }
 
-test('side-card spacing preserves a showcase diagram at the desktop text floor', async t => {
-  const diagram = sideCardDiagram({ side: 'left', count: 10, width: 620, height: 86, level: 3, peers: [5],
-    label: 'Apply retention and privacy', framed: true, mainVariant: 'emphasis' });
-  const result = await render(t, diagram);
-  // At the 930 px Reader budget a 10 px source label must project to at least 6 px.
-  assert.ok(result.viewBox[0] <= 930 * 10 / 6);
-});
+for (const [width, label] of [[620, 'Apply retention and privacy'], [525, writeLabel]]) {
+  test(`side-card spacing keeps “${label}” above the desktop text floor`, () => {
+    const diagram = sideCardDiagram({ side: 'left', count: 10, width, height: 86, level: 3, peers: [5],
+      label, framed: true, mainVariant: 'emphasis' });
+    const { sizes, width: viewBoxWidth } = renderedLabelSizes(diagram);
+    assert.ok(projectedNodeTextPx(sizes.get(label), viewBoxWidth) >= MIN_PROJECTED_NODE_TEXT_PX);
+  });
+}
