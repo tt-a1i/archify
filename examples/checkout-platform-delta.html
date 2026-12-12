@@ -18749,7 +18749,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         if (Array.from(content).some(function (element) {
           return intersectionArea(lifted, element.getBoundingClientRect()) &gt; 0 &amp;&amp; (!workflow || visibleWorkflowContent(element));
         })) return true;
-        return Array.from(svg.querySelectorAll(&#39;path[data-composition-points]&#39;)).some(function (edge) {
+        // Transparent hit targets copy the route points but omit data-edge-from.
+        var routes = svg.querySelectorAll(workflow
+          ? &#39;path[data-edge-from][data-composition-points]&#39;
+          : &#39;path[data-composition-points]&#39;);
+        return Array.from(routes).some(function (edge) {
           var matrix = edge.getScreenCTM();
           if (!matrix) return false;
           var scale = Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d));
@@ -35838,7 +35842,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         if (Array.from(content).some(function (element) {
           return intersectionArea(lifted, element.getBoundingClientRect()) &gt; 0 &amp;&amp; (!workflow || visibleWorkflowContent(element));
         })) return true;
-        return Array.from(svg.querySelectorAll(&#39;path[data-composition-points]&#39;)).some(function (edge) {
+        // Transparent hit targets copy the route points but omit data-edge-from.
+        var routes = svg.querySelectorAll(workflow
+          ? &#39;path[data-edge-from][data-composition-points]&#39;
+          : &#39;path[data-composition-points]&#39;);
+        return Array.from(routes).some(function (edge) {
           var matrix = edge.getScreenCTM();
           if (!matrix) return false;
           var scale = Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d));

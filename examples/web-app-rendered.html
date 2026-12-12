@@ -12836,7 +12836,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         if (Array.from(content).some(function (element) {
           return intersectionArea(lifted, element.getBoundingClientRect()) > 0 && (!workflow || visibleWorkflowContent(element));
         })) return true;
-        return Array.from(svg.querySelectorAll('path[data-composition-points]')).some(function (edge) {
+        // Transparent hit targets copy the route points but omit data-edge-from.
+        var routes = svg.querySelectorAll(workflow
+          ? 'path[data-edge-from][data-composition-points]'
+          : 'path[data-composition-points]');
+        return Array.from(routes).some(function (edge) {
           var matrix = edge.getScreenCTM();
           if (!matrix) return false;
           var scale = Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d));
