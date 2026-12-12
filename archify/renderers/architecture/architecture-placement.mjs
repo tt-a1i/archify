@@ -20,7 +20,7 @@ import { drawnPathRectClearance, drawnPathViolatesClearance } from '../shared/ro
 import { frameLanePlacements } from './frame-lane-placement.mjs';
 import { labelBesideStraightShaft, facingLabelSpacingCandidate, sideCardPortPreferences } from './label-spacing-placement.mjs';
 import { junctionCandidates, denseTerminalCandidates } from './junction-placement.mjs';
-import { sharedFrameTargetPlacements } from './frame-attachment-placement.mjs';
+import { peripheralFramePlacement, sharedFrameTargetPlacements } from './frame-attachment-placement.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import {
   hasAutomaticRouteGeometry, frameEnclosures, frameConflicts, meetsDesktopTextFloor, labelProblems,
@@ -253,6 +253,10 @@ export function createPlacementPasses({
       if (debt.borderDebt) {
         consider(best.scene.boxes, 0, 'spacing', { frameClearance: 8 });
         if (debt.portDebt) consider(best.scene.boxes, 0, 'spacing', { frameClearance: 8, readablePorts: true });
+      }
+      const peripheral = peripheralFramePlacement(best.scene, layout);
+      if (peripheral && cardsHaveClearance(peripheral)) {
+        consider(refitBoxesToMargin(peripheral, boundsFor(peripheral)), 0, 'fold');
       }
       const unfolded = best;
       for (const moved of foldedChain(unfolded.scene)) {
