@@ -57,6 +57,7 @@
   let currentPreset = meta.preset;
   let playing = true;
   let currentTime = 0;
+  let heldCaptionTime;
   let presenterMode = false;
   let returnFocus;
   let activeJob = null;
@@ -79,7 +80,7 @@
   function resolveActiveStepIndex(wrappedTime) {
     let activeStep = 0;
     for (let i = 0; i < meta.steps.length; i += 1) {
-      if (wrappedTime >= meta.steps[i].at - 0.05) activeStep = i;
+      if (wrappedTime >= meta.steps[i].at - (heldCaptionTime == null ? 0.05 : 0)) activeStep = i;
     }
     return activeStep;
   }
@@ -104,11 +105,12 @@
     playBtn.setAttribute('aria-pressed', String(playing));
   }
 
-  function applyTime(time, shouldPlay) {
+  function applyTime(time, shouldPlay, captionTime) {
+    heldCaptionTime = captionTime;
     const clamped = Math.max(0, Math.min(meta.duration, time));
     const ms = clamped * 1000;
     for (const anim of allAnims(activeSvg())) {
-      anim.currentTime = ms;
+      anim.currentTime = captionTime != null && anim.effect.target.matches('.story-caption') ? captionTime * 1000 : ms;
       if (shouldPlay) anim.play();
       else anim.pause();
     }
@@ -124,17 +126,27 @@
   }
 
   function play() { setPresenterMode(false); playing = true; applyTime(currentTime, true); }
-  function pause() { playing = false; applyTime(currentTime, false); }
+  function pause() { playing = false; applyTime(currentTime, false, heldCaptionTime); }
   function seek(seconds) { applyTime(seconds, playing); }
 
   function stepShot(delta) {
     if (activeJob) return;
     const index = Math.max(0, Math.min(meta.steps.length - 1, resolveActiveStepIndex(currentTime) + delta));
     const { at, tEnd } = meta.steps[index];
-    // Hold the pose just before the caption fades (0.55s before tEnd).
-    // Use the authored end, since the next step can follow a silent gap.
+    // Keep the caption on its plateau while late entrances and strokes settle.
+    // Read the rendered tracks so stagger and easing stay owned by the SVG.
+    const captionTime = Math.max((at + tEnd) / 2, tEnd - 0.6);
+    let pose = captionTime;
+    for (const { effect } of allAnims(activeSvg())) {
+      if (!effect.target.matches('[data-node-id], [data-story-edge-id]')) continue;
+      for (const frame of effect.getKeyframes()) {
+        if (frame.opacity == null && frame.strokeDashoffset == null) continue;
+        const time = frame.computedOffset * meta.duration;
+        if (time > pose && time < tEnd) pose = time;
+      }
+    }
     playing = false;
-    applyTime(Math.max((at + tEnd) / 2, tEnd - 0.6), false);
+    applyTime(pose, false, captionTime);
   }
 
   function setPresenterMode(enabled) {
@@ -189,7 +201,7 @@
     if (!switchableSvg) {
       panes.light.classList.toggle('is-active', theme === 'light');
       panes.dark.classList.toggle('is-active', theme === 'dark');
-      applyTime(currentTime, playing);
+      applyTime(currentTime, playing, heldCaptionTime);
     }
     syncThemeButton();
   }
@@ -340,7 +352,7 @@
     return copy;
   }
 
-  function createStageCapturer() {
+  function createStageCapturer(captionTime) {
     const serializer = new XMLSerializer();
     const scale = Math.min(WIDTH / 960, HEIGHT / 560);
     const drawW = Math.round(960 * scale);
@@ -351,7 +363,7 @@
 
     return async (targetCanvas, timeSec, offsetY = 0) => {
       const svg = activeSvg();
-      applyTime(timeSec, false);
+      applyTime(timeSec, false, captionTime);
       const background = svg.querySelector(':scope > rect[fill]');
       const fill = background ? getComputedStyle(background).fill : getComputedStyle(document.body).backgroundColor;
       const copy = freezeSvgClone(svg, support, drawW, drawH);
@@ -375,7 +387,7 @@
     playing = false;
     const canvas = makeCanvas(1);
     try {
-      await createStageCapturer()(canvas, time, 0);
+      await createStageCapturer(time === currentTime ? heldCaptionTime : undefined)(canvas, time, 0);
       abortCheck(signal);
       return await new Promise((resolve, reject) => {
         canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Failed to encode PNG.'))), 'image/png');
@@ -484,6 +496,7 @@
     abortCheck(signal);
     const wasPlaying = playing;
     const savedTime = currentTime;
+    const savedCaptionTime = heldCaptionTime;
     const controls = [playBtn, replayBtn, range, ...stepButtons];
     const disabledStates = controls.map(control => control.disabled);
     let target, encoder, mux, failure, wake;
@@ -539,7 +552,7 @@
         if (target) target.width = target.height = 1;
         controls.forEach((control, i) => { control.disabled = disabledStates[i]; });
         playing = wasPlaying;
-        applyTime(savedTime, wasPlaying);
+        applyTime(savedTime, wasPlaying, savedCaptionTime);
       }
     }
   }

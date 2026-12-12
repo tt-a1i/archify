@@ -22,7 +22,7 @@ test('Story Stage steps through settled shots, presents, and returns to playback
     views: [{ id: 'web', type: 'architecture', diagram }],
     steps: [
       { at: 0, title: 'Overview', body: 'Start with the whole system.' },
-      { at: 4, duration: 3, title: 'Enqueue', body: 'The API enqueues the job.', enter: ['queue'],
+      { at: 4, duration: 2.5, title: 'Enqueue', body: 'The API enqueues the job.', enter: { nodes: ['worker', 'queue'], stagger: 1.1 },
         detail: { nodes: ['queue'], title: 'Enqueue', path: 'worker.js', lines: [1] } },
       { at: 11, title: 'Worker', body: 'A worker reads the job.', focus: ['worker'] },
     ],
@@ -62,7 +62,7 @@ test('Story Stage steps through settled shots, presents, and returns to playback
         disabled: ['stage-prev', 'stage-next'].map(id => document.getElementById(id).disabled),
       };
     })()`);
-    const [start, end] = [[0, 4], [4, 7], [11, 16]][index];
+    const [start, end] = [[0, 4], [4, 6.5], [11, 16]][index];
     assert.ok(state.time > start && state.time < end, JSON.stringify(state));
     assert.deepEqual(state, {
       time: state.time, playing: false, paused: true, presenterMode: presenting, shotIndex: index,

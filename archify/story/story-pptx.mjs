@@ -1,6 +1,6 @@
 import path from 'node:path/posix';
 import { constants, deflateRawSync } from 'node:zlib';
-import { attr, boundsOf, escapeXml, textContent, visitAst } from './component-stage.mjs';
+import { attr, boundsOf, erCardinality, escapeXml, memberRows, textContent, visitAst } from './component-stage.mjs';
 import { BAKE_PRESETS, BAKE_THEMES, loadViewerStyles, parseColor, resolveThemeVariables } from './svg-bake.mjs';
 
 // ZIP32, like scripts/write-deterministic-zip.mjs, but entirely in memory and
@@ -176,11 +176,12 @@ function transform({ x, y, width, height }, flips = '') {
 }
 
 function shape(id, name, box, {
-  fill, stroke, weight = 1, dashed = false, rounded = false, text, pad = 0, top = false, placeholder = '',
+  fill, stroke, weight = 1, dashed = false, rounded = false, geometry, rotation = 0, text, pad = 0, top = false, placeholder = '',
 } = {}) {
+  const rotate = rotation ? ` rot="${Math.round(rotation * 60000)}"` : '';
   const body = text ? `<p:txBody><a:bodyPr anchor="${top ? 't' : 'ctr'}" lIns="${emu(pad)}" rIns="${emu(pad)}" tIns="0" bIns="0"><a:normAutofit/></a:bodyPr><a:lstStyle/>${text}</p:txBody>` : '';
   return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xml(name)}"/><p:cNvSpPr/><p:nvPr>${placeholder}</p:nvPr></p:nvSpPr>`
-    + `<p:spPr>${transform(box)}<a:prstGeom prst="${rounded ? 'roundRect' : 'rect'}"><a:avLst/></a:prstGeom>${solid(fill)}`
+    + `<p:spPr>${transform(box, rotate)}<a:prstGeom prst="${geometry || (rounded ? 'roundRect' : 'rect')}"><a:avLst/></a:prstGeom>${solid(fill)}`
     + `<a:ln w="${emu(weight)}">${solid(stroke)}${dashed ? '<a:prstDash val="dash"/>' : ''}</a:ln></p:spPr>${body}</p:sp>`;
 }
 
@@ -200,7 +201,7 @@ function connector(id, name, [x, y], [u, v], { color, weight, arrow, dashed, por
   const flips = (x > u ? ' flipH="1"' : '') + (y > v ? ' flipV="1"' : '');
   return `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${xml(name)}"/><p:cNvCxnSpPr>${ports}</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr>`
     + `<p:spPr>${transform(box, flips)}<a:prstGeom prst="line"><a:avLst/></a:prstGeom><a:ln w="${emu(weight)}" cap="rnd">${solid(color)}`
-    + `${dashed ? '<a:prstDash val="dash"/>' : ''}<a:round/>${arrow ? '<a:tailEnd type="triangle"/>' : ''}</a:ln></p:spPr></p:cxnSp>`;
+    + `${dashed ? '<a:prstDash val="dash"/>' : ''}<a:round/>${arrow ? `<a:tailEnd type="${arrow}"/>` : ''}</a:ln></p:spPr></p:cxnSp>`;
 }
 
 // Attach matching endpoints to roundRect's standard top, left, bottom and
@@ -254,7 +255,9 @@ function storyShot(base) {
   };
 }
 
-function choreographyShot(plan, step) {
+// A slide shows the resulting state of beats started before the step's
+// exclusive end. Staggered items can belong to different steps.
+function choreographyShot(plan, step, part) {
   const { view, at, tEnd, title, body } = step;
   const within = time => time >= at && time < tEnd;
   const active = op => op.view === view && within(op.at);
@@ -262,14 +265,38 @@ function choreographyShot(plan, step) {
     ...d, highlight: d.selections?.filter(s => s.at < tEnd).at(-1)?.lines ?? d.highlight,
   }));
   const metrics = plan.metrics.filter(active);
+  const nodeOpacity = new Map(), edgeOpacity = new Map();
   const nodes = [
     ...plan.focus.filter(active).flatMap(op => op.nodes),
-    ...plan.enter.filter(active).flatMap(op => op.nodes),
     ...details.flatMap(d => d.nodes),
     ...metrics.map(op => op.node),
     ...plan.relabel.filter(active).map(op => op.node),
   ];
-  const edges = plan.connect.filter(active).flatMap(op => op.edges);
+  const edges = [];
+  const visibility = [];
+  for (const op of plan.enter) {
+    if (op.view !== view) continue;
+    op.nodes.forEach((id, i) => {
+      const start = op.at + i * (op.stagger ?? 0.3);
+      nodeOpacity.set(id, 0);
+      if (within(start)) nodes.push(id);
+      if (start < tEnd) visibility.push({ at: start, nodes: [id], to: 1 });
+    });
+  }
+  for (const op of plan.connect) {
+    if (op.view !== view) continue;
+    op.edges.forEach((ref, i) => {
+      const start = op.at + i * (op.stagger ?? 0.4);
+      edgeOpacity.set(part.paths.get(ref).id, 0);
+      if (within(start)) edges.push(ref);
+      if (start < tEnd) visibility.push({ at: start, edges: [ref], to: 1 });
+    });
+  }
+  visibility.push(...plan.fade.filter(op => op.view === view && op.at < tEnd));
+  for (const op of visibility.sort((a, b) => a.at - b.at)) {
+    for (const id of op.nodes || []) nodeOpacity.set(id, op.to);
+    for (const ref of op.edges || []) edgeOpacity.set(part.paths.get(ref).id, op.to);
+  }
   for (const trace of plan.traces) {
     if (trace.view === view) edges.push(...trace.edges.filter((_, i) => within(trace.times[i])));
   }
@@ -288,7 +315,7 @@ function choreographyShot(plan, step) {
     labels.set(op.node, value);
   }
   const notes = [body, ...metrics.map(m => `${m.label}  ${m.before} → ${m.after}`)];
-  return { view, title, caption: body, notes, details, nodes, edges, labels };
+  return { view, title, caption: body, notes, details, nodes, edges, labels, nodeOpacity, edgeOpacity };
 }
 
 function svgBox(rect) {
@@ -400,6 +427,9 @@ function nativeRoutes(part, elements) {
     }
     routes.push({
       ...edge, points, label: attr(el, 'data-edge-label'),
+      // Composition points always run from source to target, even when
+      // the SVG reverses a shared class bus and uses marker-start.
+      kind: attr(el, 'data-class-relationship'), cardinality: erCardinality(el),
       dashed: Boolean(attr(el, 'stroke-dasharray')) || attr(el, 'class') === 'a-dashed',
       arrow: Boolean(edge.marker) && part.type !== 'erd',
     });
@@ -410,12 +440,25 @@ function nativeRoutes(part, elements) {
 function diagramGeometry(part) {
   if (!part?.nodes?.length) throw Error('Story PowerPoint export needs diagram nodes.');
   const elements = visitAst(part.svgNode);
-  const subtitles = new Map(), edgeLabels = new Map(), rows = new Map();
+  const content = new Map(), edgeLabels = new Map(), ticks = [];
+  const structural = ['class', 'erd'].includes(part.type) || part.edges?.some(edge => edge.ends || edge.kind);
   for (const group of elements) {
+    if (group.tagName === 'text' && /\btl-tick\b/.test(attr(group, 'class'))) {
+      const label = textContent(group), width = units(label) * 11 + 6;
+      ticks.push({ label, x: Number(attr(group, 'x')) - width / 2, y: Number(attr(group, 'y')) - 12, width, height: 16 });
+    }
     if (group.tagName !== 'g') continue;
     const node = attr(group, 'data-node-id');
-    if (node) subtitles.set(node, attr(group, 'data-node-sublabel'));
-    if (node && part.type === 'waterfall') rows.set(node, waterfallRow(group));
+    if (node) {
+      const info = { sublabel: attr(group, 'data-node-sublabel') };
+      if (part.type === 'waterfall') info.row = waterfallRow(group);
+      if (structural) info.rows = memberRows(group);
+      if (part.type === 'timeline') {
+        const time = group.childNodes.find(el => /\btl-time\b/.test(attr(el, 'class')));
+        info.at = textContent(time) || attr(group, 'data-timeline-at');
+      }
+      content.set(node, info);
+    }
     const edge = attr(group, 'data-story-edge-id');
     if (edge && attr(group, 'data-edge-label')) {
       const box = svgBox(visitAst(group).find(el => el.tagName === 'rect'));
@@ -426,7 +469,9 @@ function diagramGeometry(part) {
   const sequence = part.type === 'sequence' || part.sequence;
   const columns = sequence ? part.nodes.length : Math.ceil(Math.sqrt(part.nodes.length * 1.5));
   const nodes = part.nodes.map((node, i) => ({
-    ...node, sublabel: node.sublabel || subtitles.get(node.id), row: rows.get(node.id),
+    ...content.get(node.id), ...node,
+    // Older source maps have only a flat list of text after the header.
+    ...(structural && !node.rows && node.details ? { rows: [node.details.slice(node.details.indexOf(node.label) + 1)] } : {}),
     ...(!positioned ? {
       x: (i % columns) * (CARD_WIDTH + GAP), y: Math.floor(i / columns) * (CARD_HEIGHT + GAP),
       width: CARD_WIDTH, height: CARD_HEIGHT,
@@ -445,21 +490,54 @@ function diagramGeometry(part) {
     if (points.some(([x, y]) => !Number.isFinite(x) || !Number.isFinite(y))) throw Error('Invalid Story connector geometry.');
     const aliases = [edge.id, `${edge.from}~${edge.to}`];
     if (edge.key !== undefined) aliases.push('edge:' + edge.key);
+    let arrow = (edge.arrow ?? (edge.animated !== false)) ? 'triangle' : null;
+    if (edge.ends || edge.cardinality || edge.kind) arrow = null;
+    if (['dependency', 'association'].includes(edge.kind)) arrow = 'arrow';
     return {
-      ...edge, points, aliases, label, box: nativeLabel?.box || (label && edgeLabelBox(points, label, sequence)),
-      arrow: edge.arrow ?? (edge.animated !== false),
+      ...edge, points, aliases, arrow, label, box: nativeLabel?.box || (label && edgeLabelBox(points, label, sequence)),
+      dashed: edge.dashed || ['dependency', 'realization'].includes(edge.kind),
     };
   });
-  const boxes = [...nodes, ...frames];
+  const boxes = [...nodes, ...frames, ...ticks];
   for (const edge of edges) {
     if (edge.box) boxes.push(edge.box);
     for (const [x, y] of edge.points) boxes.push({ x, y, width: 0, height: 0 });
   }
-  return { nodes, byId, edges, frames, bounds: boundsOf(boxes), sequence };
+  return { nodes, byId, edges, frames, ticks, bounds: boundsOf(boxes), sequence };
+}
+
+// Anchor notation at the semantic endpoint, following its adjacent segment.
+function endpointGlyphs(edge, points, color, background, labels) {
+  for (const [i, j, end] of [[0, 1, 'from'], [-1, -2, 'to']]) {
+    const [x, y] = points.at(i), [u, v] = points.at(j);
+    const angle = Math.atan2(v - y, u - x);
+    const box = (width, height, distance) => ({
+      x: x + Math.cos(angle) * distance - width / 2, y: y + Math.sin(angle) * distance - height / 2, width, height,
+    });
+    const name = edge.id + ' ' + end;
+    const value = edge.cardinality?.at(i);
+    if (value) {
+      const width = units(value) * 8 + 2;
+      labels.push(['Cardinality ' + name, box(width, 10, Math.abs(u - x) > Math.abs(v - y) ? width / 2 + 1 : 6), {
+        fill: background, text: paragraph(value, 8, color, { align: 'ctr' }),
+      }]);
+    }
+    const triangle = end === 'to' && ['inheritance', 'realization'].includes(edge.kind);
+    const diamond = end === 'from' && ['aggregation', 'composition'].includes(edge.kind);
+    if (triangle || diamond) {
+      labels.push(['Relationship ' + name, box(10, 10, 5), {
+        geometry: triangle ? 'triangle' : 'diamond', rotation: angle * 180 / Math.PI - 90,
+        fill: edge.kind === 'composition' ? color : background, stroke: color,
+      }]);
+    }
+  }
 }
 
 function drawDiagram(shapes, diagram, shot, colors, area) {
-  const { nodes, byId, edges, frames, bounds, sequence } = diagram;
+  const { byId, frames, bounds, sequence, ticks } = diagram;
+  const visible = id => shot.nodeOpacity?.get(id) !== 0;
+  const nodes = diagram.nodes.filter(node => visible(node.id));
+  const edges = diagram.edges.filter(edge => visible(edge.from) && visible(edge.to) && shot.edgeOpacity?.get(edge.id) !== 0);
   const scale = Math.min(area.width / bounds.width, area.height / bounds.height, 2.1);
   const dx = area.x + (area.width - bounds.width * scale) / 2 - bounds.x * scale;
   const dy = area.y + (area.height - bounds.height * scale) / 2 - bounds.y * scale;
@@ -468,7 +546,7 @@ function drawDiagram(shapes, diagram, shot, colors, area) {
   });
   const focus = new Set(shot.nodes), active = new Set();
   for (const id of shot.edges) {
-    const edge = edges.find(edge => edge.aliases.includes(id));
+    const edge = diagram.edges.find(edge => edge.aliases.includes(id));
     if (!edge) throw Error(`Unknown Story edge "${id}".`);
     active.add(edge);
     focus.add(edge.from);
@@ -480,6 +558,11 @@ function drawDiagram(shapes, diagram, shot, colors, area) {
   const nodeIds = new Map(nodes.map(node => [node.id, nextId++]));
   const add = (name, box, style, id = nextId++) => shapes.push(shape(id, name, box, style));
   const line = (name, start, end, style) => shapes.push(connector(nextId++, name, start, end, style));
+  for (const tick of ticks) {
+    add('Time axis ' + tick.label, project(tick), {
+      text: paragraph(tick.label, 10.5 * scale, colors.muted, { align: 'ctr' }),
+    });
+  }
   for (const frame of frames) {
     const box = project(frame);
     const size = fit(frame.label || '', box.width - 12, 16 * scale, Math.min(12, 10 * scale));
@@ -500,7 +583,8 @@ function drawDiagram(shapes, diagram, shot, colors, area) {
   // Draw highlighted paths last so shared trunks stay visible.
   for (const edge of [...edges].sort((a, b) => isActive(a) - isActive(b))) {
     const selected = isActive(edge);
-    const color = selected ? colors.accent : colors.color('arrow', focus.size ? 0.45 : 1);
+    const opacity = shot.edgeOpacity?.get(edge.id) ?? 1;
+    const color = selected ? colors.color('arrow-emphasis', opacity) : colors.color('arrow', opacity * (focus.size ? 0.45 : 1));
     const points = edge.points.map(([x, y]) => [dx + x * scale, dy + y * scale]);
     // Native line segments preserve the route in readers that drop custom connector geometry.
     for (let i = 1; i < points.length; i++) {
@@ -512,10 +596,11 @@ function drawDiagram(shapes, diagram, shot, colors, area) {
         color, weight: selected ? 2.6 : 1.15, arrow: edge.arrow && last, dashed: edge.dashed, ports,
       });
     }
+    if (edge.kind || edge.cardinality) endpointGlyphs(edge, points, color, colors.bg, labels);
     if (edge.label) {
       const box = project(edge.box);
       const size = fit(edge.label, box.width - 2, box.height, 12);
-      const ink = selected ? colors.text : colors.muted;
+      const ink = colors.color(selected ? 'text' : 'text-muted', opacity);
       labels.push([`Edge label ${edge.id}`, box, {
         fill: colors.bg, text: paragraph(edge.label, size, ink, { align: 'ctr', bold: selected }),
       }]);
@@ -526,12 +611,13 @@ function drawDiagram(shapes, diagram, shot, colors, area) {
     const { label, sublabel } = { ...node, ...shot.labels?.get(node.id) };
     const box = project(node);
     const selected = focus.has(node.id), dim = focus.size && !selected;
+    const opacity = shot.nodeOpacity?.get(node.id) ?? 1;
     const kind = colors.kind(node.kind || node.type);
     const style = {
-      fill: colors.color(kind + '-fill', dim ? 0.22 : 1),
-      stroke: colors.color(kind + '-stroke', dim ? 0.3 : 1), weight: selected ? 2.8 : 1, rounded: true,
+      fill: colors.color(kind + '-fill', opacity * (dim ? 0.22 : 1)),
+      stroke: colors.color(kind + '-stroke', opacity * (dim ? 0.3 : 1)), weight: selected ? 2.8 : 1, rounded: true,
     };
-    const ink = dim ? colors.muted : colors.text;
+    const ink = colors.color(dim ? 'text-muted' : 'text', opacity);
     if (node.row) {
       const { bar, labelX, duration, durationX } = node.row;
       add(`Node ${node.id}`, project(bar), style, nodeIds.get(node.id));
@@ -546,13 +632,29 @@ function drawDiagram(shapes, diagram, shot, colors, area) {
       continue;
     }
     const pad = Math.min(6, box.width * 0.05);
+    if (node.rows?.length || node.at) {
+      const lines = node.rows?.map(row => row.join('  ')) || [];
+      const width = box.width - 2 * pad;
+      const height = box.height * 0.9 / (1 + lines.length + Number(Boolean(node.at)) + Number(Boolean(sublabel)));
+      const title = label || node.id;
+      const centered = { align: 'ctr' };
+      const detail = value => paragraph(value, fit(value, width, height, 12), ink, centered);
+      add('Node ' + node.id, box, {
+        ...style, pad,
+        text: (node.at ? detail(node.at) : '')
+          + paragraph(title, fit(title, width, height, 16), ink, { ...centered, bold: true })
+          + (sublabel ? detail(sublabel) : '')
+          + lines.map(line => paragraph(line, fit(line, width, height, 12), ink)).join(''),
+      }, nodeIds.get(node.id));
+      continue;
+    }
     const showSub = sublabel && box.height >= 24;
     const size = fit(label || node.id, box.width - 2 * pad, box.height * (showSub ? 0.52 : 0.86), Math.min(19, 17 * scale));
     const text = paragraph(label || node.id, size, ink, { align: 'ctr', bold: !dim });
     const sub = showSub && fit(sublabel, box.width - 2 * pad, box.height * 0.4, Math.min(13, size * 0.82));
     add(`Node ${node.id}`, box, {
       ...style, pad,
-      text: text + (sub >= 6 ? paragraph(sublabel, sub, colors.muted, { align: 'ctr' }) : ''),
+      text: text + (sub >= 6 ? paragraph(sublabel, sub, colors.color('text-muted', opacity), { align: 'ctr' }) : ''),
     }, nodeIds.get(node.id));
   }
 }
@@ -626,7 +728,7 @@ function drawSlide(plan, shot, diagram, colors, index, count) {
 // Supply a compiled Story with its diagram facts, or a normalized choreography
 // with the validated prepareStageSvg parts keyed by view. No browser is needed.
 export function buildStoryPptx({ plan, facts, parts = { main: facts }, theme = 'light', preset = 'classic', styles = loadViewerStyles() }) {
-  const shots = plan.shots ? plan.shots.map(storyShot) : plan.steps.map(step => choreographyShot(plan, step));
+  const shots = plan.shots ? plan.shots.map(storyShot) : plan.steps.map(step => choreographyShot(plan, step, parts[step.view]));
   if (!shots.length) throw Error('A presentation needs at least one Story shot.');
   const colors = palette(styles, theme, preset);
   const diagrams = new Map();

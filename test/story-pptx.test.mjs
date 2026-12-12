@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gzipSync, inflateRawSync } from 'node:zlib';
 import { SaxesParser } from 'saxes';
+import { normalizeChoreographySpec } from '../archify/story/choreography-plan.mjs';
 import { prepareStageSvg } from '../archify/story/component-stage.mjs';
 import { compileBrief } from '../archify/story/story-plan.mjs';
 import { buildStoryPptx } from '../archify/story/story-pptx.mjs';
@@ -311,6 +312,70 @@ test('waterfall span widths, durations, and parent guides survive as editable ob
   };
   assert.ok(Math.abs(width('request') / width('auth') - 12) < 0.01);
   assert.ok(all(slide, 'p:cxnSp').length > 0);
+});
+
+test('slide topology follows entrances, connections and removals across shots', () => {
+  const { canonical, type } = readStoryView(native);
+  const main = prepareStageSvg({ view: { id: 'main', type }, rawSvg: canonical });
+  const plan = normalizeChoreographySpec({
+    title: 'Dispatch', steps: [
+      { duration: 3, title: 'Before', body: 'Queue only' },
+      { duration: 3, title: 'During', body: 'Process jobs', enter: ['worker'], connect: ['queue~worker', 'api~queue'] },
+      { duration: 3, title: 'After', body: 'Stop processing', fade: { nodes: ['worker'], edges: ['queue-to-worker', 'enqueue-job'], to: 0 } },
+    ],
+  }, { declaredViews: ['main'] });
+  const deck = checkDeck(buildStoryPptx({ plan, parts: { main } }), 3);
+  for (const [i, { slide }] of deck.entries()) {
+    assert.equal(Boolean(shapeFor(slide, 'Worker')), i === 1);
+    assert.equal(Boolean(shapeFor(slide, 'enqueue')), i === 1);
+    assert.equal(all(slide, 'p:cNvPr').some(el => el.attrs.name === 'Edge queue-to-worker'), i === 1);
+  }
+});
+
+function exampleSlides(name) {
+  const { canonical, type, facts } = readStoryView(fileURLToPath(new URL('../examples/' + name + '-rendered.html', import.meta.url)));
+  const main = prepareStageSvg({ view: { id: 'main', type }, rawSvg: canonical });
+  const plan = { shots: [{ headline: 'Overview' }] };
+  return [main, facts].map(part => checkDeck(buildStoryPptx({ plan, parts: { main: part } }), 1)[0].slide);
+}
+
+test('editable ER rows and optional payment cardinality survive export', () => {
+  for (const slide of exampleSlides('erd-orders')) {
+    const customer = texts(shapeFor(slide, 'customer')).join(' ');
+    assert.match(customer, /PK +id +bigint/);
+    assert.match(customer, /display_name +varchar\(120\)/);
+    for (const [end, value] of [['from', '0..*'], ['to', '1']]) {
+      const marker = all(slide, 'p:sp').find(sp => all(sp, 'p:cNvPr')[0].attrs.name === 'Cardinality payment_order ' + end);
+      assert.deepEqual(texts(marker), [value]);
+    }
+  }
+});
+
+test('class members survive and the reversed realization bus points to the interface', () => {
+  const [nativeSlide, draft] = exampleSlides('class-payments');
+  for (const slide of [nativeSlide, draft]) {
+    const service = texts(shapeFor(slide, 'OrderService')).join(' ');
+    assert.match(service, /gateway +PaymentGateway/);
+    assert.match(service, /createOrder\(cart: *Cart\) +Order/);
+    const triangle = all(slide, 'p:sp').find(sp => all(sp, 'p:cNvPr')[0].attrs.name === 'Relationship card_implements to');
+    assert.equal(all(triangle, 'a:prstGeom')[0].attrs.prst, 'triangle');
+    assert.equal(color(triangle), color(all(slide, 'p:bg')[0]));
+    const segments = all(slide, 'p:cxnSp').filter(sp => all(sp, 'p:cNvPr')[0].attrs.name === 'Edge card_implements');
+    assert.ok(segments.length && segments.every(sp => all(sp, 'a:prstDash').length));
+    if (slide === draft) continue;
+    const target = shapeFor(slide, 'PaymentGateway');
+    const y = sp => +all(sp, 'a:off')[0].attrs.y;
+    assert.ok(Math.abs(y(triangle) - y(target) - Number(all(target, 'a:ext')[0].attrs.cy)) <= 1);
+  }
+});
+
+test('incident cards retain event times and the positioned timeline retains intermediate ticks', () => {
+  const [nativeSlide, draft] = exampleSlides('timeline-payment-incident');
+  for (const [label, time] of [['Deploy v2.4', '10:00'], ['Start rollback', '10:10']]) {
+    assert.ok(texts(shapeFor(nativeSlide, label)).includes(time));
+    assert.ok(texts(shapeFor(draft, label)).some(t => t.includes(time)));
+  }
+  assert.equal(texts(nativeSlide).filter(t => t === '10:15').length, 2);
 });
 
 test('choreography resolves views, timed focus, relabels, and only cited source lines', async () => {
