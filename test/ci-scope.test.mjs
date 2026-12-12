@@ -303,16 +303,18 @@ test('mixed code-analysis changes fail closed to every regression lane', () => {
 
 test('isolated Explainer rendering changes run its Node and Chrome cases and retain package smoke', () => {
   const browser = 'test/explainer-browser.test.mjs';
+  const embeds = 'test/explainer-embeds-browser.test.mjs';
   const files = ['archify/explainer/reader.js', 'archify/explainer/diagrams.mjs', 'archify/explainer/render.mjs',
     'test/explainer-renderer.test.mjs', browser, 'archify.zip'];
   const plan = classifyPaths(files);
   assert.equal(plan.scope, 'core');
   assert.deepEqual(plan.owners, ['explainer']);
-  assert.deepEqual(plan.browserTests, [browser]);
+  assert.deepEqual(plan.browserTests, [browser, embeds]);
+  assert.deepEqual(classifyPaths(['archify/explainer/reader.js']).browserTests, [browser, embeds]);
   assert.equal(plan.browserProfile, 'changed');
   assert.ok(plan.browser && plan.package);
   for (const gate of ['generated', 'webm', 'windows', 'manifest', 'website']) assert.equal(plan[gate], false, gate);
-  const available = [browser, 'test/explainer-renderer.test.mjs', 'test/explainer-cli.test.mjs',
+  const available = [browser, embeds, 'test/explainer-renderer.test.mjs', 'test/explainer-cli.test.mjs',
     'test/explainer-input-publication.test.mjs', 'test/repository-evidence-replacement.test.mjs'];
   assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available),
     ['test/explainer-cli.test.mjs', 'test/explainer-input-publication.test.mjs', 'test/explainer-renderer.test.mjs']);
@@ -840,7 +842,8 @@ test('local affected checks use committed and dirty paths and reject ambiguous o
   const explainer = local();
   assert.equal(explainer.status, 0, explainer.stderr);
   assert.deepEqual(executed(), ['explainer-render']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(browserReceipt, 'utf8')), ['test/explainer-browser.test.mjs']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(browserReceipt, 'utf8')),
+    ['test/explainer-browser.test.mjs', 'test/explainer-embeds-browser.test.mjs']);
   assert.match(explainer.stdout, /CI also selects core smoke, package/);
   fs.unlinkSync(path.join(root, 'archify', 'explainer', 'reader.js'));
   writeSuite('i18n-browser');
@@ -1050,7 +1053,8 @@ test('renderer families select registered Chrome suites and preserve shared and 
     assert.ok(plan.browserTests.every(name => browserTestFiles.includes(name.slice(5))), mode);
     assert.equal(new Set(plan.browserTests).size, plan.browserTests.length);
     assert.ok(!plan.browserTests.some(name => name.startsWith('test/code-analysis-')), mode);
-    assert.equal(plan.browserTests.includes('test/explainer-browser.test.mjs'),
+    assert.equal(plan.browserTests.includes('test/explainer-browser.test.mjs'), false, mode);
+    assert.equal(plan.browserTests.includes('test/explainer-embeds-browser.test.mjs'),
       ['architecture', 'workflow', 'sequence'].includes(mode), mode);
     assert.equal(plan.browserTests.includes('test/story-browser.test.mjs'), mode === 'workflow', mode);
   }
@@ -1080,7 +1084,7 @@ test('CLI dispatch covers command families and maintenance stays local to its co
     assert.equal(plan.scope, 'core');
     assert.ok(plan.compatibility && plan.package && !plan.website);
     const selected = selectAffectedTests(plan.owners, [], inventory);
-    for (const name of ['cli', 'cli-runner', 'guide', 'brand-marks', 'workflow-migration']) {
+    for (const name of ['cli', 'cli-delivery', 'cli-validation', 'cli-runner', 'guide', 'brand-marks', 'workflow-migration']) {
       assert.ok(selected.includes(`test/${name}.test.mjs`), name);
     }
     if (command === 'dispatch') {
@@ -1089,6 +1093,8 @@ test('CLI dispatch covers command families and maintenance stays local to its co
         assert.ok(selected.includes(`test/${name}.test.mjs`), name);
       }
       assert.ok(plan.browserTests.includes('test/finalize-browser.test.mjs'));
+      assert.ok(plan.browserTests.includes('test/explainer-browser.test.mjs'));
+      assert.ok(plan.browserTests.includes('test/explainer-embeds-browser.test.mjs'));
     }
   }
   for (const path of ['archify/bin/cli/delivery-transaction.mjs', 'archify/bin/cli/runtime.mjs',

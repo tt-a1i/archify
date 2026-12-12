@@ -44,7 +44,7 @@ export function selectAffectedTests(owners, changed, available) {
             : owner === 'schema' ? /^(generate-validators|base-input-|v1-|workflow-migration)/.test(name)
             : owner === 'readme' ? /^(readme-showcase|readme-support|cursor-onboarding|llms-txt|skill-metadata|preview-contract|community-proof-intake|real-repository-proof)\.test\.mjs$/.test(name)
             : owner === 'llms' ? name === 'llms-txt.test.mjs'
-            : owner === 'explainer' ? name.startsWith('explainer-') && name !== 'explainer-browser.test.mjs'
+            : owner === 'explainer' ? name.startsWith('explainer-') && !browserTestFiles.includes(name)
             : owner === 'changelog' || owner === 'dsh-docs' ? false
             : owner === 'policy' ? name === 'community-proof-intake.test.mjs'
             : owner === 'readme-assets' ? name === 'readme-showcase.test.mjs'

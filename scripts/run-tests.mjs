@@ -19,16 +19,17 @@ const testFiles = fs.readdirSync(testRoot)
 const shardFirst = [
   'cli-delivery-lock', 'architecture-compare-recovery', 'architecture-delta',
   'cli', 'architecture-route-regressions', 'architecture-dense-crossings',
-  'explainer-patch', 'architecture-reflow', 'explainer-cli',
-  'finalize', 'explainer-diagrams', 'code-analysis-drift',
-  'output-path', 'class-bus-routing', 'architecture-junction-placement',
-  'delivery-sidecar-path', 'ordinary-model-floor', 'offline-self-containment',
-  'architecture-delta-literals', 'story-choreography', 'waterfall-rendering',
-  'repository-evidence-replacement', 'release-package-gates', 'story',
-  'explainer-check', 'explainer-chart-data', 'architecture-component-diagnostics',
-  'repair-rounds', 'update-notifier', 'architecture-first-draft',
-  'preview', 'generate-viewer', 'sequence-width-review',
-  'skill-installation', 'visual-check', 'repository-evidence',
+  'explainer-patch', 'cli-validation', 'explainer-cli',
+  'cli-delivery', 'finalize', 'code-analysis-drift',
+  'class-bus-routing', 'output-path', 'release-package-gates',
+  'explainer-diagrams', 'delivery-sidecar-path', 'offline-self-containment',
+  'architecture-reflow', 'ordinary-model-floor', 'architecture-delta-literals',
+  'story-choreography', 'waterfall-rendering', 'repository-evidence-replacement',
+  'architecture-junction-placement', 'story', 'explainer-check',
+  'repair-rounds', 'architecture-component-diagnostics', 'explainer-chart-data',
+  'update-notifier', 'architecture-first-draft', 'preview',
+  'generate-viewer', 'sequence-width-review', 'skill-installation',
+  'visual-check', 'repository-evidence',
 ].map(name => path.join('test', `${name}.test.mjs`));
 
 const argv = process.argv.slice(2);

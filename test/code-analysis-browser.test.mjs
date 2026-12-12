@@ -358,7 +358,8 @@ async function capturedSource(t) {
   const sockets = new Set();
   view.server.on('connection', socket => { sockets.add(socket); socket.on('close', () => sockets.delete(socket)); });
   t.after(() => new Promise(resolve => { view.server.close(resolve); for (const socket of sockets) socket.destroy(); }));
-  const browser = new ChromeVisualBrowser(chrome);
+  // MediaRecorder WebM capture needs an uncontested foreground compositor.
+  const browser = new ChromeVisualBrowser(chrome, { isolatedProcess: true });
   t.after(() => browser.close());
   const session = await browser.sessionPromise;
   const send = (method, params = {}) => browser.cdp.send(method, params, session);
