@@ -1008,3 +1008,42 @@ test('lifecycle: dual loops on the first state of a seven-state path use an in-b
   };
   assert.equal((await validate(diagram)).ok, true);
 });
+
+test('a declared group names the state reader context line', async () => {
+  const result = await render(base({
+    mainPath: ['queued', 'live'],
+    states: [{ ...state('queued', 'start'), group: 'intake' }, state('live', 'success')],
+    transitions: [{ from: 'queued', to: 'live' }],
+    groups: [{ id: 'intake', label: 'Intake and triage' }],
+  }));
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.html, /data-node-context="Intake and triage"/);
+  assert.match(result.html, /data-node-context="Lifecycle state"/);
+});
+
+test('lifecycle reports a state group that no entry declares', async t => {
+  const validate = fastShowcase(t, 'lifecycle');
+  const issue = failedDiagnostic(await validate({
+    mainPath: ['queued', 'live'],
+    states: [{ ...state('queued', 'start'), group: 'missing' }, state('live', 'success')],
+    transitions: [{ from: 'queued', to: 'live' }],
+  }), 'lifecycle/unknown-group');
+  assert.equal(issue.subject.path, '/states/0/group');
+  assert.equal(issue.evidence.unknownGroupId, 'missing');
+  assert.match(issue.supportedFixes.join(' '), /declare the group in groups\[\]/);
+});
+
+test('lifecycle reports each duplicate group at its authored id', async t => {
+  const validate = fastShowcase(t, 'lifecycle');
+  const receipt = await validate({
+    mainPath: ['queued', 'live'],
+    states: [state('queued', 'start'), state('live', 'success')],
+    transitions: [{ from: 'queued', to: 'live' }],
+    groups: [{ id: 'intake', label: 'Intake' }, { id: 'intake', label: 'Intake again' }],
+  });
+  const issues = receipt.diagnostics.filter(({ code }) => code === 'lifecycle/duplicate-group');
+  assert.deepEqual(issues.map(({ subject, evidence }) => ({ path: subject.path, ...evidence })), [{
+    path: '/groups/1/id', id: 'intake', firstPath: '/groups/0/id', duplicatePath: '/groups/1/id',
+  }]);
+  assert.ok(issues.every(({ message }) => message === 'Group ids must be unique.'));
+});

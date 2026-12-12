@@ -9,6 +9,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 ### Added
 
 - **Bundled Brazilian Portuguese Viewer catalog.** Set `meta.locale: "pt-BR"` to localize all 542 Viewer messages without `meta.translations`. Authored diagram content stays unchanged.
+- **Lifecycle state groups (#1387).** A lifecycle state may name the group it belongs to with `group`, and `groups[]` declares each `id` and `label`. The group's label becomes that state's reader context line, so a diagram carried over from schema 2 can keep the names its lanes held. A `group` that no entry declares is a structure error.
 
 ### Fixed
 
