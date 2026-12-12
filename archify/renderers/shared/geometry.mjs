@@ -2129,7 +2129,7 @@ export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     const rect = { x: x + xOffset, y: y + yOffset, width: labelRect.width, height: labelRect.height };
     return blockers.every((blocker) => !rectsOverlap(rect, blocker, strictObstacles ? 0 : -2));
   };
-  const geometric = [
+  const placements = [
     { name: 'below', y: Math.round(obstacle.y + obstacle.height + 4 - yOffset) },
     { name: 'above', y: Math.round(obstacle.y - 4 - labelRect.height - yOffset) },
   ].filter(({ y }) => anchorX !== null
@@ -2139,20 +2139,21 @@ export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     `  label rect: ${formatRect(labelRect)}`,
     `  ${obstacleKind} "${obstacle.id}" rect: ${formatRect(obstacle)}`,
   ];
-  const unavailable = () => {
+  const unavailable = (unverified) => {
     // Only the vertical slots beside the named obstacle were tried, so an
     // unclaimed spot elsewhere may still exist — never assert that none does.
     lines.push(anchorX === null
       ? `  Suggested fix: the ${Math.round(labelRect.width)}px label rect cannot fit the ${canvasWidth}x${canvasHeight} viewBox at any anchor — shorten the label or enlarge meta.viewBox`
-      : exactOnly
+      : unverified
         ? `  Suggested fix: move the label to an open area with labelAt and revalidate, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`
         : `  Suggested fix: no placement directly above or below "${obstacle.id}" stays clear inside the ${canvasWidth}x${canvasHeight} viewBox — move the label to an open area with labelAt, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`);
     return { message: lines.join('\n'), placements: [] };
   };
-  const placements = repairFits
-    ? geometric
-    : geometric.filter(({ y }) => !placementFits || placementFits(anchorX, y));
-  if (!placements.length) return unavailable();
+  if (!placements.length) return unavailable(false);
+  // A scene check can reject every edit even when a vertical slot is clear.
+  const candidates = repairFits || !placementFits
+    ? placements
+    : placements.filter(({ y }) => placementFits(anchorX, y));
   const authored = labelRect.relation || {};
   const authoredDx = Number.isFinite(authored.labelDx) ? authored.labelDx : 0;
   const authoredDy = Number.isFinite(authored.labelDy) ? authored.labelDy : 0;
@@ -2181,7 +2182,7 @@ export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     return { edit, text };
   };
   const keptPlacements = [];
-  const hint = placements
+  const hint = candidates
     .flatMap(({ name, y }) => {
       const relative = relativeCandidate(y);
       const showAbsolute = !repairFits || repairFits({ labelAt: [anchorX, y] });
@@ -2194,7 +2195,7 @@ export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
       return parts.length ? [`${parts.join(' or ')} (${name})`] : [];
     })
     .join('; or ');
-  if (!hint) return unavailable();
+  if (!hint) return unavailable(true);
   lines.push(`  Suggested fix: ${hint}`);
   return { message: lines.join('\n'), placements: keptPlacements };
 }

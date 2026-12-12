@@ -85,12 +85,19 @@ test('Class: a label clamped to the canvas offers both offsets as one edit', asy
 test('Class: label conflicts and exhausted repair budgets leave only qualitative advice', async t => {
   const validate = fastShowcase(t, 'class');
   const diagram = labelOnType();
-  async function assertOnlyAdvice(count) {
+  async function assertOnlyAdvice(count, blockedTypes = []) {
     const issues = (await validate(diagram)).diagnostics.filter(issue => issue.message.includes('overlaps type'));
     assert.equal(issues.length, count);
+    const blocked = issues.filter(issue => issue.message.includes('no placement directly above or below'));
+    assert.deepEqual(blocked.map(issue => issue.evidence.typeId), blockedTypes);
     for (const issue of issues) {
       assert.match(issue.message, /adjust labelDx/);
-      assert.doesNotMatch(issue.message, /set labelAt \[|no placement directly above or below/);
+      assert.match(issue.message, /label rect: \[/);
+      assert.ok(issue.message.includes(`type "${issue.evidence.typeId}" rect: [`), issue.message);
+      if (!blocked.includes(issue)) {
+        assert.match(issue.message, /move the label to an open area with labelAt and revalidate/);
+      }
+      assert.doesNotMatch(issue.message, /set labelAt \[|set labelD[xy]/);
       assert.deepEqual(issue.supportedFixes, []);
     }
   }
@@ -111,6 +118,12 @@ test('Class: label conflicts and exhausted repair budgets leave only qualitative
   diagram.types.push(classType('d', [300, 300], { width: 120 }));
   diagram.relationships.push({ from: 'b', to: 'd', kind: 'association', label: 'reads', labelAt: [360, 130] });
   await assertOnlyAdvice(3);
+
+  // No probes remain for d. Its incoming marker blocks the upper slot.
+  diagram.relationships.push({ from: 'c', to: 'd', kind: 'association', label: 'writes', labelAt: [360, 320] });
+  await assertOnlyAdvice(4);
+  diagram.types.push(classType('below', [300, 351], { width: 120 }));
+  await assertOnlyAdvice(4, ['d']);
 });
 
 test('Class: a type flush with a decimal canvas edge is not clipped, a real overflow still is', async t => {

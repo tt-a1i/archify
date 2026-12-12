@@ -1511,9 +1511,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
         const index = rect.relationIndex;
         const path = `/relationships/${index}`;
         const supportedFixes = [];
-        let attemptedVerification = false;
         const repairFits = edit => {
-          attemptedVerification = true;
           if (!canProbeLabel()) return false;
           remainingLabelProbes -= 1;
           // labelAt overrides offsets and segment selection. Leave every field
@@ -1526,13 +1524,11 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
             `set ${path} to ${Array.isArray(value) ? `[${value.join(', ')}]` : value}`).join(' and '));
           return true;
         };
-        const measured = finiteTypeGeometry && canProbeLabel()
+        const measured = finiteTypeGeometry
           ? measureLabelObstacleFix(rect, rect.lx, rect.ly, type, 'type', viewBox, labelObstacles, {
-            strictObstacles: true, repairFits,
+            strictObstacles: true, exactOnly: !canProbeLabel(), repairFits,
           }) : null;
-        // Only geometrically clear slots reach repairFits, even if scene verification fails.
-        const hint = measured && (supportedFixes.length > 0 || (!attemptedVerification && canProbeLabel()))
-          ? `\n${measured.message}` : '';
+        const hint = measured ? `\n${measured.message}` : '';
         fail(detail('layout/constraint',
           `Label "${rect.label}" overlaps type "${type.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.${hint}`,
           { path, relationshipIndex: index }, { typeId: type.id }, supportedFixes));

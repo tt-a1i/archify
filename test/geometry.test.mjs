@@ -40,6 +40,7 @@ import {
   polylinePath,
   roundedPath,
   labelPoint,
+  measureLabelObstacleFix,
   suggestLabelObstacleFix,
   suggestComponentSeparation,
   cleanLabelCanvasContainmentProblems,
@@ -1196,13 +1197,26 @@ test('suggestLabelObstacleFix keeps both two-line forms clear of the obstacle it
   }
 });
 
+test('measureLabelObstacleFix withholds rejected edits without calling open slots blocked', () => {
+  const label = rect(40, 100, 120, 14);
+  const obstacle = { id: 'store', ...rect(20, 80, 160, 50) };
+  for (const options of [{ repairFits: () => false }, { placementFits: () => false }]) {
+    const measured = measureLabelObstacleFix(label, 100, 110, obstacle, 'type', [720, 400], [obstacle], options);
+    assert.deepEqual(measured.placements, []);
+    assert.doesNotMatch(measured.message, /set label|no placement directly above or below/);
+    assert.match(measured.message, /move the label to an open area with labelAt and revalidate/);
+  }
+});
+
 // Only the two vertical slots are tried, so the fallback must not claim that
 // no position exists anywhere — an open area elsewhere may still take the
 // label via labelAt.
-test('suggestLabelObstacleFix reports when neither vertical slot clears the obstacle', () => {
+test('measureLabelObstacleFix reports blocked vertical slots even when limited to absolute edits', () => {
   const labelRect = { x: 40, y: 30, width: 120, height: 14, label: 'commit' };
   const obstacle = { id: 'store', x: 0, y: 0, width: 720, height: 400 };
-  const hint = suggestLabelObstacleFix(labelRect, 100, 40, obstacle, 'component', [720, 400]);
+  const { message: hint, placements } = measureLabelObstacleFix(labelRect, 100, 40, obstacle, 'component', [720, 400],
+    [obstacle], { exactOnly: true, repairFits: () => assert.fail('no slot to verify') });
+  assert.deepEqual(placements, []);
   assert.doesNotMatch(hint, /set label/);
   assert.match(hint, /no placement directly above or below "store" stays clear inside the 720x400 viewBox/);
   assert.match(hint, /move the label to an open area with labelAt/);
