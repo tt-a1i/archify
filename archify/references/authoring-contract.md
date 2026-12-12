@@ -317,9 +317,11 @@ Keep external actors outside the system boundary when that is factually true. A 
 
 Lanes express responsibility or phase. Columns `0..5` express logical
 progression. Start new workflows on `readable-v2`; retain `fixed-v1` only for
-legacy geometry compatibility. In readable-v2, nodes may share a `(lane, col)`
-when distinct `yOffset` values leave room for their full rectangles, labels and
-connecting routes. Keep the happy path monotonic, preserve semantic edge labels,
+legacy geometry compatibility. For a [vertical chain with terminal branches](../renderers/workflow/README.md#vertical-workflows),
+omit all `yOffset` values for automatic spacing. If branches collide, check
+`evidence.verifiedRepair` before moving outcomes or pinning routes. For manual
+placement in a shared `(lane, col)`, use distinct `yOffset` values with room for
+rectangles, labels and routes. Keep the happy path monotonic, preserve semantic edge labels,
 and route retries and exception returns outside the main lane corridor.
 
 #### Workflow viewport repair

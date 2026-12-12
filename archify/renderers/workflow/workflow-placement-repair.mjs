@@ -1,4 +1,5 @@
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
+import { hasVerticalStack, singleColumnChain } from './workflow-layout.mjs';
 
 // One optional placement proposal for a failed readable workflow.
 // Never applied to the authored input; the compiler verifies the complete result.
@@ -153,6 +154,46 @@ export function separateWorkflowCellPeers(input, overlaps) {
     value: yOffset,
   }]);
   return { proposed, changes };
+}
+
+// Probe just the implicated exits. Never change a column automatically or
+// move an outcome across a phase or group to satisfy a route constraint.
+export function proposeStackExitRepair(input, conflict) {
+  if (input.lanes.length < 2 || input.nodes.length > 64) return null;
+  if (hasVerticalStack(input)) {
+    const proposed = cloneWorkflowForRepair(input);
+    const changes = [];
+    for (const [index, node] of proposed.nodes.entries()) {
+      if (node.yOffset === undefined) continue;
+      delete node.yOffset;
+      changes.push({ op: 'remove', path: `/nodes/${index}/yOffset` });
+    }
+    if (!singleColumnChain(proposed)?.exits.length) return null;
+    return {
+      proposed, changes, kind: 'optional-stack-spacing',
+      instruction: 'If all row offsets are flexible, omit yOffset from every node together.',
+    };
+  }
+
+  if (input.groups?.length || input.phases?.length) return null;
+  const chain = singleColumnChain(input);
+  if (!chain?.exits.length) return null;
+  // Diagnostic indexes follow authored edge order (see validateWorkflow).
+  const a = input.edges[conflict.subject.index];
+  const b = input.edges[conflict.evidence.otherRelationship?.index];
+  if (!chain.exits.includes(a) || !chain.exits.includes(b)) return null;
+  const i = input.nodes.findIndex(n => n.id === a.to);
+  const j = input.nodes.findIndex(n => n.id === b.to);
+  const left = input.nodes[i], right = input.nodes[j];
+  if (left.lane !== right.lane || left.col === right.col) return null;
+  const proposed = cloneWorkflowForRepair(input);
+  proposed.nodes[i].col = right.col;
+  proposed.nodes[j].col = left.col;
+  return {
+    proposed, kind: 'optional-node-placement',
+    changes: [i, j].map(index => ({ op: 'replace', path: `/nodes/${index}/col`, value: proposed.nodes[index].col })),
+    instruction: `If the terminal columns are flexible, swap the columns of "${left.id}" and "${right.id}".`,
+  };
 }
 
 export function rankedWorkflowPlacement(input, { resetMovedOffsets = false } = {}) {

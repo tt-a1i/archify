@@ -242,6 +242,20 @@ If automatic exits still cross or overlap after routing shorter exits first,
 the compiler can separate turns, order ports by distance and remeasure
 sublabels. It keeps this retry only if the entire diagram passes validation.
 
+If branches still cross or share a corridor at `showcase` quality, check
+`evidence.verifiedRepair` before pinning individual routes. For a vertical
+chain with terminal branches, the compiler can suggest either of these edits.
+
+- `optional-stack-spacing` removes every manual `yOffset` together, including
+  offsets on the outcomes. The compiler then measures the gaps automatically.
+- `optional-node-placement` can swap the columns of two conflicting outcomes
+  in the same lane. This swap is unavailable with groups or phases.
+
+The renderer offers these edits only after a copy passes compilation and
+rendered output checks with every branch intact. The input stays unchanged.
+If the positions are flexible, apply all listed edits together, rerun
+`finalize` and review the result.
+
 An implicit readable-v2 vertical stack whose measured lane height exceeds the
 104px baseline declares `data-reader-fit="width-first"`, as does any implicit
 readable-v2 canvas that would otherwise overflow the 1440×900 desktop page at
@@ -274,7 +288,11 @@ at the active quality profile.
 - Use groups for parallel checks, branch handling, or bounded work within a lane; every group must contain at least one node.
 - For sequential stages stacked inside one container, use the [vertical workflow recipe](#vertical-workflows). In other layouts, `yOffset` is relative to the center of the lane's content area.
 - Use `lane.variant: "exception"` for human wait, denial, retry, fallback, and failure lanes instead of mixing those paths into the happy path.
-- Set `mainPath` when the diagram has a clear happy path; the renderer validates that consecutive ids have matching edges and move left-to-right.
+- Each consecutive pair in the optional `mainPath` needs a direct edge.
+  Columns can stay the same or increase, even across lanes. A leftward step
+  reports `workflow/main-path-backward-step` with both array positions and
+  columns. If the flow wraps left, keep the edge and limit `mainPath` to a
+  continuous forward section. The compiler still retries independent route conflicts.
 - Place nodes with lane IDs and `col` indexes in `0..5`, not raw SVG coordinates.
 - Preserve semantic edge labels. Readable v2 allocates measured label clearance;
   when a label does not fit, repair the reported capacity or route constraint

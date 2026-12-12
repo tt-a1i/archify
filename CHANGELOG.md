@@ -12,6 +12,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ### Fixed
 
+- **Workflow diagnostics.** A backward `mainPath` step now identifies both columns and allows independent route retries. Verified layout suggestions can remove manual row offsets or swap two terminal columns while preserving every branch.
 - **Workflow vertical chains.** Automatic layout now spaces stages with branches that end in other lanes and separates routes that converge on a shared outcome.
 - **Automatic Architecture layout.** Tall chains can now fold at a neighboring link when a wide label at the midpoint would make the diagram too large.
 - **Architecture edge labels.** Mixed CJK labels with common punctuation such as `（）` and `；` now fit the available space. Automatic spacing keeps the fitted text readable on desktop.
