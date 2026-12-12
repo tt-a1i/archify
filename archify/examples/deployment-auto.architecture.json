@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Production checkout in AWS",
+    "locale": "en",
+    "output": "deployment-auto.html",
+    "quality_profile": "showcase",
+    "engineering_profile": "deployment-ownership"
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "client", "type": "external", "label": "Storefront", "sublabel": "Browser client" },
+    { "id": "ingress", "type": "cloud", "label": "Load balancer", "sublabel": "Public ingress", "tag": "Platform" },
+    { "id": "orders", "type": "backend", "label": "Orders API", "sublabel": "Private ECS tasks", "tag": "Commerce" },
+    { "id": "billing", "type": "backend", "label": "Billing service", "sublabel": "Private ECS tasks", "tag": "Payments" },
+    { "id": "db", "type": "database", "label": "Order ledger", "sublabel": "RDS PostgreSQL", "tag": "Data" },
+    { "id": "processor", "type": "external", "label": "Card processor", "sublabel": "Authorization API", "tag": "Vendor" }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "AWS us-east-1", "wraps": ["ingress", "orders", "billing", "db"] },
+    { "kind": "security-group", "label": "sg-checkout", "wraps": ["orders", "billing"] },
+    { "kind": "security-group", "label": "sg-ledger", "wraps": ["db"] }
+  ],
+  "connections": [
+    { "id": "checkout", "from": "client", "to": "ingress", "label": "HTTPS 443", "variant": "emphasis" },
+    { "id": "forward", "from": "ingress", "to": "orders", "label": "HTTPS 8443", "variant": "security" },
+    { "id": "billing-request", "from": "orders", "to": "billing", "label": "gRPC over mTLS", "variant": "emphasis" },
+    { "id": "persist", "from": "orders", "to": "db", "label": "TLS 5432", "variant": "security" },
+    { "id": "authorize", "from": "billing", "to": "processor", "label": "HTTPS 443", "variant": "security" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Public ingress", "items": ["Platform owns the public TLS certificate.", "Only the load balancer can reach the Orders API on port 8443."] },
+    { "dot": "rose", "title": "Private access", "items": ["Commerce writes order state to the Data team's ledger.", "Payments owns the connection to the card processor."] }
+  ]
+}
