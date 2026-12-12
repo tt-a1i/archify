@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compositionImbalance } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
+import { spineFanOutCandidates } from '../archify/renderers/architecture/structured-subtree-candidates.mjs';
 import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
 import { normalizeRoutePoints, routeBudgetMetrics, routeHonorsEndpointSides } from '../archify/renderers/shared/geometry.mjs';
 import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
@@ -69,6 +70,90 @@ test('an uncrossed side leaf moves out of the skip-link corridor', async t => {
   const intermediate = layout.components.find(({ id }) => id === 'card-5');
   const leaf = layout.components.find(({ id }) => id === 'card-8');
   assert.ok(leaf.y >= intermediate.y + intermediate.height, 'the leaf clears the route beside the intermediate card');
+});
+
+function mixedSpine() {
+  const wraps = ['entry', 'hub', 'a', 'peer', 'b', 'c', 'queue', 'worker'];
+  return {
+    schema_version: 1,
+    diagram_type: 'architecture',
+    layout: { mode: 'auto' },
+    meta: { title: 'Independent branches', output: 'chart.html' },
+    components: ['caller', ...wraps, 'channel', 'sink'].map(id => ({ id, label: id, type: 'backend' })),
+    boundaries: [{ kind: 'region', label: 'Application', wraps }],
+    connections: [
+      ['caller', 'entry', 'Request', 'emphasis'], ['entry', 'hub', 'Dispatch', 'emphasis'],
+      ['entry', 'caller', 'Result'], ['hub', 'a', 'Check', 'emphasis'],
+      ['hub', 'c', 'Reserve'], ['hub', 'b', 'Save', 'emphasis'],
+      ['hub', 'peer', 'Start', 'emphasis'], ['peer', 'channel', 'Send', 'emphasis'],
+      ['channel', 'peer', 'Response', 'dashed'], ['peer', 'hub', 'Done', 'dashed'],
+      ['hub', 'queue', 'Publish', 'dashed'], ['queue', 'worker', 'Consume', 'dashed'],
+      ['worker', 'sink', 'Notify'],
+    ].map(([from, to, label, variant]) => ({ from, to, label, variant })),
+  };
+}
+
+test('a mixed fan spreads independent leaves opposite the framed round trip', async t => {
+  const diagram = await renderDense(t, mixedSpine());
+  const { metrics } = diagram.composition;
+  assert.equal(metrics.properCrossings + metrics.resolvedCrossovers, 0);
+  const { components, connections, boundaries: [frame] } = diagram.layout();
+  const cards = Object.fromEntries(components.map(card => [card.id, card]));
+  const { a, b, c, hub, peer, channel } = cards;
+  assert.equal(a.y, b.y);
+  assert.equal(a.y, c.y);
+  assert.ok((a.y - hub.y) * (peer.y - hub.y) < 0);
+  assert.ok(peer.y < hub.y ? channel.y + channel.height <= frame.y : channel.y >= frame.y + frame.height);
+  const roundTrip = connections.filter(edge => edge.from === 'peer' || edge.to === 'peer');
+  assert.equal(roundTrip.length, 4);
+  for (const { points } of roundTrip) {
+    assert.equal(normalizeRoutePoints(points).length, 2);
+    assert.equal(points[0][0], points.at(-1)[0]);
+  }
+});
+
+test('an uncrossed fan keeps a short chain together and follows the longer cross-frame spine', async t => {
+  const spec = mixedSpine();
+  // Both paths have two steps inside the frame. Only the worker continues outside.
+  spec.connections.find(edge => edge.to === 'c').from = 'a';
+  const diagram = await renderDense(t, spec);
+  const { metrics } = diagram.composition;
+  assert.equal(metrics.properCrossings + metrics.resolvedCrossovers, 0);
+  assert.equal(metrics.routesOverSuggestedBends + metrics.routesOverSuggestedStretch, 0);
+  const { components, connections } = diagram.layout();
+  const { entry, hub, queue, worker, a, b, c } = Object.fromEntries(components.map(card => [card.id, card]));
+  assert.ok(entry.x < hub.x && hub.x < queue.x && queue.x < worker.x);
+  assert.ok([entry, queue, worker].every(card => card.y === hub.y));
+  assert.ok(a.y === b.y && b.y === c.y && a.y !== hub.y);
+  // The original uncrossed layout needed 11 bends.
+  assert.ok(connections.reduce((sum, edge) => sum + normalizeRoutePoints(edge.points).length - 2, 0) < 11);
+});
+
+test('shared downstream cards and nested frames rule out independent spine moves', () => {
+  const { components, connections, boundaries } = mixedSpine();
+  const boxes = measuredBoxes(components.map(({ id }, i) => [id, i * 180, 0, 120, 60]));
+  const proposals = (links, frames) => [...spineFanOutCandidates({
+    boxes, routes: links.map(relation => ({ relation })), titles: { boundaries: frames },
+  })];
+  assert.ok(proposals(connections, boundaries).length);
+  const shared = connections.filter(edge => edge.to !== 'c');
+  shared.push({ from: 'a', to: 'c' }, { from: 'b', to: 'c' });
+  assert.deepEqual(proposals(shared, boundaries), []);
+  assert.deepEqual(proposals(connections, [...boundaries, { wraps: ['queue', 'worker'] }]), []);
+});
+
+test('an authored entry position prevents the automatic fan from moving the spine', async t => {
+  const spec = mixedSpine();
+  const ids = ['entry', 'hub', 'a', 'b', 'c', 'queue', 'worker'];
+  spec.components = spec.components.filter(card => ids.includes(card.id));
+  spec.connections = spec.connections.filter(edge => ids.includes(edge.from) && ids.includes(edge.to));
+  delete spec.boundaries;
+  const entry = spec.components.find(card => card.id === 'entry');
+  entry.pos = [48, 48];
+  const layout = (await renderDense(t, spec)).layout();
+  const placed = layout.components.find(card => card.id === entry.id);
+  assert.deepEqual([placed.x, placed.y], entry.pos);
+  assert.equal(layout.routedPlacementCandidates, 0);
 });
 
 test('shared external sinks route without crossings and stay outside the frame', async t => {

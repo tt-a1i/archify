@@ -12,6 +12,7 @@ import {
   routeBudgetMetrics, rectsOverlap, labelPoint, frameBorderSegments,
   segmentRectClearanceWithin, polylineSegments, asArray, isFinitePoint,
 } from '../shared/geometry.mjs';
+import { spineFanOutCandidates } from './structured-subtree-candidates.mjs';
 import { automaticComponentPositions } from './automatic-placement.mjs';
 import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { cachedCrossingPath } from '../shared/route-shape-cache.mjs';
@@ -909,10 +910,12 @@ export function createPlacementPasses({
 
   function refineStructuredPlacement(finished) {
     const structuredAttemptLimit = 8;
+    const uncrossedLimit = 0.9;
     const { next: initial } = finished;
     if (!inferredStructure || !state.automaticComposition || components.size > 16 || connections.length > 24) return finished;
     const baseline = measureCandidateScene(initial);
-    if (!baseline.crossings.length) return finished;
+    const proposals = [...spineFanOutCandidates(initial)];
+    if (!baseline.crossings.length && !proposals.length) return finished;
     const checkLabels = candidateLabelCheck(initial);
     // Nested lanes may need the renderer's ordinary straight-shaft label
     // placement. The corners, arrowheads and other lanes still stay clear.
@@ -925,12 +928,12 @@ export function createPlacementPasses({
     ];
     let best = finished;
     let score = scoreFor(baseline, initial.boxes);
-    const proposals = [
+    if (baseline.crossings.length) proposals.push(
       ...[...sharedFrameTargetPlacements(initial, baseline.crossings)].map(boxes => ({ boxes })),
       ...spineShortcutCandidates(initial, baseline.crossings),
       ...columnGroups.flatMap(group => [...directedColumnCandidates(initial.boxes, inferredBoxes, group)]),
       ...(columnGroups.length ? [] : [...dualHubBipartiteCandidates(initial)]),
-    ];
+    );
     for (const { boxes: moved, sideFor, portOrderFor } of proposals) {
       if (state.routedStructuredCandidates >= structuredAttemptLimit) break;
       if (!preservesDirectedColumns(moved) || !cardsHaveClearance(moved)) continue;
@@ -942,6 +945,10 @@ export function createPlacementPasses({
         earlyReject: true,
       });
       if (!proposal) continue;
+      // Replacing an uncrossed layout must save at least 10% in both measures.
+      if (!baseline.crossings.length && (proposal.crossings.length || proposal.bends > baseline.bends
+          || proposal.spans.length > baseline.spans.length * uncrossedLimit
+          || proposal.area > baseline.area * uncrossedLimit)) continue;
       const nextScore = scoreFor(proposal, proposal.next.boxes);
       if (exceedsRouteBudget(baseline.budget, proposal.budget)
           || !betterScore(nextScore, score) || !proposal.isValid()) continue;
