@@ -12,11 +12,12 @@ const rendererBrowser = {
   architecture: [...desktopBrowser, 'architecture-reading-size-browser', 'edge-label-contrast-browser',
     'compact-header-clearance', 'joint-layout-browser', 'reader-readability-maintained-browser',
     'reader-layout-settle-browser', 'reader-cards-overflow-browser', 'semantic-passport-move-browser',
-    'crossover-state-browser', 'svg-export-img-browser', 'finalize-browser'],
-  workflow: [...desktopBrowser, 'workflow-edge-label-contrast-browser', 'diagram-quality-e2e-browser'],
+    'crossover-state-browser', 'svg-export-img-browser', 'finalize-browser', 'explainer-browser'],
+  workflow: [...desktopBrowser, 'workflow-edge-label-contrast-browser', 'diagram-quality-e2e-browser',
+    'explainer-browser', 'story-browser'],
   sequence: [...desktopBrowser, 'sequence-width-default-browser', 'sequence-header-clearance',
     'sequence-segment-contrast-browser', 'sequence-note-export-browser', 'viewer-radar-scroll-browser',
-    'svg-export-img-browser'],
+    'svg-export-img-browser', 'explainer-browser'],
   dataflow: [...desktopBrowser, 'dataflow-label-visibility-browser', 'crossover-state-browser'],
   lifecycle: [...desktopBrowser, 'lifecycle-note-contrast-browser'],
   erd: ['semantic-passport-move-browser', 'svg-export-img-browser'],
@@ -306,7 +307,7 @@ export function classifyPaths(paths, onFullPath) {
 const nodeInputs = new Set(['package.json', 'pnpm-lock.yaml', 'archify/package.json', 'test/core-smoke.test.mjs']);
 const nativePaths = [
   /^archify\/renderers\/shared\/(?:path-semantics|portable-path|output-path|sidecar-path|atomic-output)\.mjs$/,
-  /^archify\/bin\/(?:cli\/(?:delivery-[^/]+|staging|finalize-command)|visual-check-paths|open-artifact|recover-output)\.mjs$/,
+  /^archify\/bin\/(?:cli\/(?:delivery-[^/]+|staging|finalize-command)|preview|visual-check-(?:paths|transaction)|open-artifact|recover-output)\.mjs$/,
   /^scripts\/(?:run-windows-path-tests|windows-path-fixtures|package-archive|stage-clean-skill|build-zip)\./,
   /^test\/(?:cli-delivery-lock|repository-evidence-replacement|(?:native-|portable-|output-|sidecar-|delivery-sidecar-)?path(?:-[^/]+)?|atomic-output-recovery|renderer-atomic-write|open-artifact)\.test\.mjs$/,
 ];

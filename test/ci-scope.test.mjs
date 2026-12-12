@@ -849,6 +849,17 @@ test('local affected checks use committed and dirty paths and reject ambiguous o
   assert.equal(browserOnly.status, 0, browserOnly.stderr);
   assert.deepEqual(executed(), []);
   assert.deepEqual(JSON.parse(fs.readFileSync(browserReceipt, 'utf8')), ['test/i18n-browser.test.mjs']);
+  fs.unlinkSync(fixture('i18n-browser'));
+
+  // Dispatcher-only edits select Story browser checks without requiring FFmpeg.
+  fs.mkdirSync(path.join(root, 'archify', 'bin', 'cli'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'archify', 'bin', 'cli', 'dispatch.mjs'), 'dispatcher edit');
+  fs.writeFileSync(receipt, '');
+  fs.writeFileSync(browserReceipt, '[]');
+  const dispatcherEdit = local();
+  assert.equal(dispatcherEdit.status, 0, dispatcherEdit.stderr);
+  assert.ok(JSON.parse(fs.readFileSync(browserReceipt, 'utf8')).includes('test/story-browser.test.mjs'));
+  fs.unlinkSync(path.join(root, 'archify', 'bin', 'cli', 'dispatch.mjs'));
 });
 
 for (const [job, gate, variable] of [
@@ -952,6 +963,7 @@ test('dev PRs decide Node, native package, Windows and Cloudflare runners indepe
     assert.ok(plan.nodeMatrix && plan.compatibility, path);
   }
   for (const path of ['archify/renderers/shared/path-semantics.mjs', 'archify/bin/cli/delivery-paths.mjs',
+    'archify/bin/preview.mjs', 'archify/bin/visual-check-transaction.mjs',
     'test/cli-delivery-lock.test.mjs', 'scripts/run-windows-path-tests.mjs', 'scripts/windows-path-fixtures.ps1']) {
     const plan = devPr(path);
     assert.ok(plan.nativePackage && plan.windows, path);
@@ -995,8 +1007,14 @@ test('renderer families select registered Chrome suites and preserve shared and 
     }
     assert.ok(plan.browserTests.every(name => browserTestFiles.includes(name.slice(5))), mode);
     assert.equal(new Set(plan.browserTests).size, plan.browserTests.length);
-    assert.ok(!plan.browserTests.some(name => /^test\/(code-analysis-|explainer-|story-)/.test(name)), mode);
+    assert.ok(!plan.browserTests.some(name => name.startsWith('test/code-analysis-')), mode);
+    assert.equal(plan.browserTests.includes('test/explainer-browser.test.mjs'),
+      ['architecture', 'workflow', 'sequence'].includes(mode), mode);
+    assert.equal(plan.browserTests.includes('test/story-browser.test.mjs'), mode === 'workflow', mode);
   }
+  const workflowWithStoryMedia = devPr(source('workflow'), 'test/story-browser.test.mjs');
+  assert.equal(workflowWithStoryMedia.webm, true);
+  assert.equal(workflowWithStoryMedia.browserTests.includes('test/story-browser.test.mjs'), false);
   const mixed = devPr(source('workflow'), source('sequence'), 'test/i18n-browser.test.mjs');
   for (const name of ['workflow-edge-label-contrast-browser', 'sequence-note-export-browser', 'route-probe-browser', 'i18n-browser']) {
     assert.ok(mixed.browserTests.includes(`test/${name}.test.mjs`));
@@ -1024,7 +1042,8 @@ test('CLI dispatch covers command families and maintenance stays local to its co
       assert.ok(selected.includes(`test/${name}.test.mjs`), name);
     }
     if (command === 'dispatch') {
-      for (const name of ['cli-delivery-lock', 'finalize', 'code-analysis', 'explainer-cli', 'story', 'svg-export-publication']) {
+      for (const name of ['cli-delivery-lock', 'finalize', 'code-analysis', 'explainer-cli', 'story',
+        'svg-export-publication', 'output-path', 'architecture-compare-recovery']) {
         assert.ok(selected.includes(`test/${name}.test.mjs`), name);
       }
       assert.ok(plan.browserTests.includes('test/finalize-browser.test.mjs'));

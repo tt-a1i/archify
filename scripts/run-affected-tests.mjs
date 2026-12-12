@@ -13,7 +13,7 @@ const mode = /^(architecture|workflow|sequence|dataflow|lifecycle|erd|class|tree
 const shared = /^(geometry|spatial-grid|svg-path-(?:analysis|checker)|layout-rules|engineering-profile|legend-contract|render-|renderer-(?:diagnostic|import)|route-|authored-|spread-|text-|base-input-|v1-|brand-|semantic-legend|automatic-port-spread|edge-label-color|label-clearance|vertical-edge|node-icons|change-marks)/;
 const viewer = /^(viewer-|reader-|desktop-|semantic-|finder|focus|intent-|crossover-|animation|export-|motion-|offline-|i18n|relationship-|share-|reach-|presentation|story-)/;
 const maintenance = /^(cli[.-]|guide[.]|brand-|workflow-migration)/;
-const dispatch = /^(.*-cli[.]|delivery-|finalize[.-]|preview[.-]|visual-check[.]|story[.-]|pr-|code-analysis[.-]|svg-export-publication|artifact-receipt|render-output|repository-directory-evidence)/;
+const dispatch = /^(.*-cli[.]|delivery-|finalize[.-]|preview[.-]|visual-check[.]|story[.-]|pr-|code-analysis[.-]|svg-export-publication|artifact-receipt|render-output|repository-directory-evidence|output-path[.]|architecture-compare-recovery[.])/;
 const semanticsTests = {
   'svg-semantics': ['drilldown-navigation.test.mjs', 'settled-flow.test.mjs'],
   'diagram-semantics': ['explainer-validation.test.mjs', 'passport-explanation.test.mjs',
@@ -159,18 +159,19 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
   if (files.length) run(['scripts/run-tests.mjs', ...files]);
   if (plan) {
     const story = `test/${storyMediaBrowserTest}`;
-    const browser = plan.browserFiles.filter(file => file !== story);
+    const storyViaWebm = plan.browserFiles.includes(story) && plan.webm && plan.webmProfile !== 'viewer';
+    const browser = storyViaWebm ? plan.browserFiles.filter(file => file !== story) : plan.browserFiles;
     if (browser.length) run(['scripts/run-browser-tests.mjs', ...browser], {
       ...process.env, CI_BROWSER_PROFILE: 'full', CI_STORY_BROWSER_OWNER: 'browser',
     });
-    if (plan.browserFiles.includes(story)) run(['test/webm-artifact.smoke.mjs', 'story']);
+    if (storyViaWebm) run(['test/webm-artifact.smoke.mjs', 'story']);
     if (!checks) {
       console.error('No runnable local checks for these paths. Use the applicable checks under Choose evidence by impact in CONTRIBUTING.md.');
       process.exit(1);
     }
     const extra = ['generated', 'browser', 'webm', 'package', 'windows', 'manifest', 'website']
       .filter(gate => plan[gate] && !(gate === 'browser' && plan.browserProfile === 'changed') &&
-        !(gate === 'webm' && plan.webmProfile === 'story' && plan.browserFiles.includes(story)));
+        !(gate === 'webm' && plan.webmProfile === 'story' && storyViaWebm));
     if (plan.codeAnalysis) extra.unshift('code-analysis module shards');
     if (plan.scope === 'core' && plan.compatibility) extra.unshift('core smoke');
     if (extra.length) console.log(`CI also selects ${extra.join(', ')}.`);
