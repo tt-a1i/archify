@@ -199,8 +199,13 @@ visual explanation skill across technical and everyday scenarios:
   `story stage|svg|video` can also choreograph several diagrams into one offline
   stage page, animated SVG or video.
 - **PR walkthroughs** mark changes directly on the diagram and can attach
-  light and dark diagrams to a GitHub PR or GitLab MR. The `archify-pr` companion Skill (not a separate `archify-pr-action`), included in the default install and dependent on the core `archify` Skill,
+  light and dark diagrams to a GitHub PR or a single animated Story SVG to a GitLab MR. The `archify-pr` companion Skill (not a separate `archify-pr-action`), included in the default install and dependent on the core `archify` Skill,
   offers this while preparing a PR, only for material diffs.
+  Pin the Git three-dot diff from `git merge-base` to head (`baseSha..headSha`).
+  Run `pr preflight` (materiality and ask / on-demand / proactive policy), prepare
+  the manifest, then `pr validate`, `pr build`, `pr attach --dry-run` and `pr attach`.
+  Use `--platform gitlab` at build time for MR comments. Change marks and Story
+  walkthroughs never issue automatic SAFE, LOW RISK or MERGEABLE verdicts.
 - **Cross-diagram navigation (drilldowns)** links overview nodes directly to
   same-directory detail HTML artifacts via `href` or `drilldowns`, with header
   back-navigation via `meta.parentHref` or `?from=`.
@@ -385,6 +390,8 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/start — agent install switcher and starter prompts.
 - https://archify.si/gallery — validated interactive artifacts (work, life, engineering) with sources.
 - https://archify.si/community — independent packages and community extensions built on Archify.
+- https://archify.si/agent-diagrams#pr-diff — PR diff architecture diagrams and checkout evidence.
+- https://archify.si/zh/agent-diagrams#pr-diff — PR 变更图解与结账示例，永不自动给出风险结论。
 - https://archify.si/agent-diagrams — how coding agents author, review, and share diagrams.
 - https://archify.si/zh/agent-diagrams — Chinese guide for coding agents across 10 diagram types, Architecture Diagnosis, explainers, and PR walkthroughs.
 - https://archify.si/compare — Archify vs Mermaid, Excalidraw, PlantUML, and D2.

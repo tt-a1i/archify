@@ -8,7 +8,7 @@ import css from '../styles/agent-diagrams.css?raw';
 import { productVersion, productChannel } from '../data/product-facts';
 const { lang = 'en' } = Astro.props;
 const Content = lang === 'zh' ? Chinese : English;
-const sectionIds = ['responsibilities', 'diagram-types', 'setup', 'description-workflow', 'mermaid-input', 'cache-scenarios', 'repository-evidence', 'explainer', 'review-and-share', 'questions'];
+const sectionIds = ['responsibilities', 'diagram-types', 'setup', 'description-workflow', 'mermaid-input', 'cache-scenarios', 'repository-evidence', 'explainer', 'review-and-share', 'pr-diff', 'questions'];
 const headings = (lang === 'zh' ? chineseHeadings() : englishHeadings()).filter(heading => heading.depth === 2).map((heading, index) => ({ ...heading, slug: sectionIds[index] }));
 const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' : 'development') : (lang === 'zh' ? '稳定版' : 'stable');
 
