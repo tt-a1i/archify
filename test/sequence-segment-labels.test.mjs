@@ -170,7 +170,9 @@ test('a segment edge running along a message arrow is reported with the move tha
   diagram.segments[1].from = 302;
   const result = await render(diagram);
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr + result.stdout, /Segment "Create" bottom edge at y 298 runs along message "PATCH chunk 1\.\.n" \(arrow at y 300\) — move the edge to at least 304/);
+  // The arrow is in the gap between phases. Keep it outside both.
+  assert.match(result.stderr + result.stdout, /Segment "Create" bottom edge at y 298 runs along message "PATCH chunk 1\.\.n" \(arrow at y 300\) — move the edge to 296/);
+  assert.match(result.stderr + result.stdout, /top edge at y 302 runs along message "PATCH chunk 1\.\.n" \(arrow at y 300\) — move the edge to 304/);
 });
 
 test('inside title candidates stay below low participant headers', async () => {
@@ -303,8 +305,7 @@ for (const profile of ['standard', 'showcase']) {
       assert.equal(diagnostic.evidence.borderY, 202);
       assert.equal(diagnostic.evidence.messageY, 200);
       assert.deepEqual(diagnostic.supportedFixes, [
-        'set /segments/0/to to at least 204 to leave the message above it',
-        'set /segments/0/to to at most 196 to leave the message below it',
+        'set /segments/0/to to 204 to leave the message above it',
       ]);
     }
   });

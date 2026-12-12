@@ -460,6 +460,11 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     return !measureLegend(legendEntries, legendLayout('hide', bottom));
   }
 
+  function crowdsLegendFurther(bottom) {
+    // Unchanged rows and frames may already exceed the authored canvas.
+    return bottom > contentBottom && (readableMessages || explicitLegend) && legendOverflowsVertically(bottom);
+  }
+
   const participantBoxWidthNote = automaticWidth
     ? `participant boxes are ${participantW}px: the automatic ${viewBox[0]}px canvas cannot widen further without its 7px sublabels falling below the desktop reading minimum, so keep meta.viewBox omitted`
     : columnFit === 'spread'
@@ -528,14 +533,18 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   }));
   const headers = headerOccupants.map(({ rect }) => rect);
 
-  // Both placement passes depend on the messages in this particular scene.
   function segmentLabelScene(messages) {
     const occupants = messages.flatMap((message, messageIndex) => [
       { kind: 'message label', path: `/messages/${messageIndex}/label`, message, rect: messageLabelBox(message) },
       { kind: 'message route', path: `/messages/${messageIndex}/y`, message, rect: messageRouteBox(message) },
       { kind: 'note', path: `/messages/${messageIndex}/note`, message, rect: noteRect(message) },
     ]).filter((occupant) => occupant.rect);
-    return { occupants, legacy: new WeakMap(), placements: new WeakMap() };
+    return frameScene(occupants, segments);
+  }
+
+  // Both placement passes depend on the frames as well as the messages.
+  function frameScene(occupants, frames) {
+    return { occupants, frames, legacy: new WeakMap(), placements: new WeakMap() };
   }
 
   const segments = asArray(sequence.segments);
@@ -558,13 +567,13 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   function legacySegmentLabelBox(segment, scene) {
     let placement = scene.legacy.get(segment);
     if (!placement) {
-      placement = placeLegacySegmentLabel(segment, segment, scene.occupants);
+      placement = placeLegacySegmentLabel(segment, segment, scene);
       scene.legacy.set(segment, placement);
     }
     return placement;
   }
 
-  function placeLegacySegmentLabel(segment, sourceSegment, occupied) {
+  function placeLegacySegmentLabel(segment, sourceSegment, { occupants: occupied, frames }) {
     const labelW = segmentLabelWidth(segment);
     let label = { x: 56, y: segment.from - 22, width: labelW, height: 18 };
     let placement = segmentLabelPlacement(segment, label);
@@ -573,21 +582,21 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       label = { ...label, y: label.y - 22 };
       placement = segmentLabelPlacement(segment, label);
     }
-    if (!segmentLabelMisplaced(label, segment, sourceSegment)) return placement;
+    if (!segmentLabelMisplaced(label, segment, sourceSegment, frames)) return placement;
     // Abutting segments can leave no room on the border: the badge climbed
     // behind the participant headers or into the previous segment, where it
     // names the wrong phase. Its own frame's top-left corner, clear of messages,
     // names the right one.
     // Another segment's title normally sits on that segment's own top border,
     // so its strip is taken too.
-    const otherTitles = segments.filter((other) => other !== sourceSegment)
+    const otherTitles = frames.filter((other) => other !== sourceSegment)
       .flatMap((other) => segmentLabelPlacement(other, { x: 56, y: other.from - 22, width: segmentLabelWidth(other), height: 18 }).rects);
     const obstacles = [...occupied.map(({ rect }) => rect), ...otherTitles, ...headers];
     for (let attempt = 0; attempt < 4; attempt += 1) {
       const inside = { x: 56, y: segment.from + 4 + attempt * 22, width: labelW, height: 18 };
       if (inside.y + inside.height > segment.to - 2) break;
       const candidate = segmentLabelPlacement(segment, inside);
-      if (!segmentLabelMisplaced(inside, segment, sourceSegment)
+      if (!segmentLabelMisplaced(inside, segment, sourceSegment, frames)
         && !obstacles.some(rect => segmentLabelOverlaps(candidate, rect, 2))) return candidate;
     }
     return placement;
@@ -604,12 +613,12 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
 
   function placeSegmentLabel(segment, sourceSegment, scene = originalScene) {
     const legacy = sourceSegment === segment ? legacySegmentLabelBox(segment, scene)
-      : placeLegacySegmentLabel(segment, sourceSegment, scene.occupants);
+      : placeLegacySegmentLabel(segment, sourceSegment, scene);
     const { label } = legacy;
     const coveredHeaders = headers.filter(header => segmentLabelOverlaps(legacy, header, 0));
     if (!coveredHeaders.length || label.y + label.height > segment.from) return legacy;
 
-    const others = segments.filter((other) => other !== sourceSegment);
+    const others = scene.frames.filter((other) => other !== sourceSegment);
     // Only the unique first, non-overlapping phase gets this local adjustment.
     // Nested phases keep their authored bounds and the existing title policy.
     if (others.some((other) => other.from <= segment.from
@@ -685,10 +694,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     const moved = { ...message, y };
     if (Array.isArray(sequence.meta?.viewBox)) {
       if (y > maxMessageY || (readableMessages && noteLayout(moved)?.bottom > noteFloor)) return false;
-      // Only a new lowest point can crowd the legend further. Unchanged rows
-      // and frames may already exceed the authored canvas.
-      const bottom = messageBottom(moved);
-      if (bottom > contentBottom && (readableMessages || explicitLegend) && legendOverflowsVertically(bottom)) return false;
+      if (crowdsLegendFurther(messageBottom(moved))) return false;
     }
     const movedNote = noteRect(moved);
     if (!preservesMessageRegions(sequence, message, moved, noteRect(message), movedNote)) return false;
@@ -709,17 +715,38 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     if (!segments.length) return true;
 
     const candidate = messages.map((other, i) => i === messageIndex ? moved : other);
-    const scene = segmentLabelScene(candidate);
-    for (const segment of segments) {
+    return segmentTitlesFit(segmentLabelScene(candidate), movedRects);
+  }
+
+  function segmentEdgeFitsAt(index, edge, value) {
+    const segment = segments[index];
+    const moved = { ...segment, [edge]: value };
+    if (moved.from < layout.topY || moved.from >= moved.to) return false;
+    if (edge === 'to' && Array.isArray(sequence.meta?.viewBox)
+      && (moved.to > noteFloor || crowdsLegendFurther(moved.to))) return false;
+    const messages = asArray(sequence.messages);
+    for (const message of messages) {
+      if (Math.abs(value - message.y) < SEGMENT_CLEARANCE) return false;
+      if (regionOrder(segment, message.y) !== regionOrder(moved, message.y)) return false;
+      const note = noteRect(message);
+      if (note && !preservesNoteSide(note, segment[edge], note, value)) return false;
+    }
+    // Either edge can change an inside title slot, including a neighbour's.
+    const frames = segments.map((frame, i) => i === index ? moved : frame);
+    return segmentTitlesFit(frameScene(originalScene.occupants, frames));
+  }
+
+  function segmentTitlesFit(scene, movedRects = []) {
+    for (const [index, segment] of scene.frames.entries()) {
       const placement = segmentLabelBox(segment, scene);
-      const original = segmentLabelBox(segment, originalScene);
-      // The label position also determines its badge on the unchanged frame.
-      if (placement.label.x === original.label.x && placement.label.y === original.label.y) {
+      const original = segmentLabelBox(segments[index], originalScene);
+      if (placement.rects.every((rect, i) => rect.x === original.rects[i].x && rect.y === original.rects[i].y)) {
         if (movedRects.some(rect => segmentLabelOverlaps(placement, rect, 2))) return false;
         continue;
       }
       // Check both earlier and later titles whenever this edit displaced one.
-      if (segmentLabelBlocker(placement, scene) || segments.some(other => other !== segment
+      if (placement.rects.some(rect => rect.x + rect.width > viewBox[0] - 48)) return false;
+      if (segmentLabelBlocker(placement, scene) || scene.frames.some(other => other !== segment
         && segmentLabelBox(other, scene).rects.some(rect => segmentLabelOverlaps(placement, rect, 0)))) return false;
     }
     return true;
@@ -739,11 +766,11 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   // A badge on its frame's top border is the intended title. It stops naming
   // that frame once it hides mostly behind the participant headers, or once
   // message labels pushed it up into another segment.
-  function segmentLabelMisplaced(label, segment, sourceSegment = segment) {
+  function segmentLabelMisplaced(label, segment, sourceSegment, frames) {
     const half = label.height / 2;
     if (layout.topY + layout.participantH - label.y > half) return true;
     if (label.y >= segment.from - 22) return false;
-    return segments.some((other) => other !== sourceSegment
+    return frames.some((other) => other !== sourceSegment
       && Math.min(label.y + label.height, other.to) - Math.max(label.y, other.from) > half);
   }
 
@@ -1074,17 +1101,20 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       if (readableMessages) {
         for (const edge of ['from', 'to']) {
           const border = segment[edge];
-          const cut = asArray(sequence.messages).filter((message) => typeof message.y === 'number'
-            && Math.abs(border - message.y) < 4);
-          for (const message of cut) {
-            const problem = `Segment "${segment.label}" ${edge === 'from' ? 'top' : 'bottom'} edge at y ${border} runs along message "${message.label}" (arrow at y ${message.y}) — move the edge to at least ${message.y + 4} to leave the message above it, or to at most ${message.y - 4} to leave it below.`;
-            const segmentIndex = asArray(sequence.segments).indexOf(segment);
-            problems.push(problem);
-            diagnostics.push({
-              code: 'sequence/segment-message-border-run', severity: 'error', message: problem,
-              subject: { diagramType: 'sequence', collection: 'segments', index: segmentIndex, path: `/segments/${segmentIndex}/${edge}` },
-              evidence: { segmentLabel: segment.label, edge, borderY: border, messageIndex: messageList.indexOf(message), messageLabel: message.label, messageY: message.y, minimumClearancePx: 4 },
-              supportedFixes: [`set /segments/${segmentIndex}/${edge} to at least ${message.y + 4} to leave the message above it`, `set /segments/${segmentIndex}/${edge} to at most ${message.y - 4} to leave the message below it`],
+          const path = `/segments/${segmentIndex}/${edge}`;
+          for (const [messageIndex, message] of messageList.entries()) {
+            if (!Number.isFinite(message.y) || Math.abs(border - message.y) >= SEGMENT_CLEARANCE) continue;
+            const above = messageBeforeEdge(message.y, edge, border);
+            const value = message.y + (above ? SEGMENT_CLEARANCE : -SEGMENT_CLEARANCE);
+            const move = discoverFixes && segmentEdgeFitsAt(segmentIndex, edge, value)
+              ? `to ${value} to leave the message ${above ? 'above' : 'below'} it` : null;
+            const advice = move ? `move the edge ${move}`
+              : 'adjust message spacing and phase boundaries together to preserve phase membership and clear the arrows';
+            report(`Segment "${segment.label}" ${edge === 'from' ? 'top' : 'bottom'} edge at y ${border} runs along message "${message.label}" (arrow at y ${message.y}) — ${advice}.`, {
+              code: 'sequence/segment-message-border-run',
+              subject: { diagramType: 'sequence', collection: 'segments', index: segmentIndex, path },
+              evidence: { segmentLabel: segment.label, edge, borderY: border, messageIndex, messageLabel: message.label, messageY: message.y, minimumClearancePx: SEGMENT_CLEARANCE },
+              supportedFixes: move ? [`set ${path} ${move}`] : [],
             });
           }
         }
@@ -1158,7 +1188,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
           for (const candidate of [segment.from + distance, segment.from - distance]) {
             if (candidate < layout.topY || candidate >= segment.to) continue;
             if (!messageList.every(m => typeof m.y !== 'number' || m.y === segment.from || (m.y < segment.from) === (m.y < candidate))) continue;
-            if (readableMessages && messageList.some(m => typeof m.y === 'number' && Math.abs(candidate - m.y) < 4)) continue;
+            if (readableMessages && messageList.some(m => typeof m.y === 'number' && Math.abs(candidate - m.y) < SEGMENT_CLEARANCE)) continue;
             const moved = { ...segment, from: candidate };
             const movedPlacement = placeSegmentLabel(moved, segment);
             if (segmentLabelBlocker(movedPlacement)) continue;
@@ -1307,6 +1337,10 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       if (previous !== undefined) {
         const gap = minimumRowGap(originalY - ys[previous], rowGap);
         y = Math.max(y, newY[previous] + gap);
+        // Disjoint arrows can sit closer than a frame separating their phases.
+        if (readableMessages && segments.some(segment => regionOrder(segment, ys[previous]) !== regionOrder(segment, originalY))) {
+          y = Math.max(y, newY[previous] + 2 * SEGMENT_CLEARANCE);
+        }
         // A subpixel gap can round to zero at the new, larger coordinate.
         if (gap > 0 && y === newY[previous]) y += rowGap;
       }
@@ -1598,6 +1632,16 @@ function noteSideOfBoundary(note, boundary) {
 
 const SEGMENT_CLEARANCE = 4;
 
+function messageBeforeEdge(y, edge, border) {
+  // Both endpoints belong to the phase.
+  return edge === 'to' ? y <= border : y < border;
+}
+
+function preservesNoteSide(note, border, movedNote, movedBorder) {
+  const side = noteSideOfBoundary(note, border);
+  return !side || side === noteSideOfBoundary(movedNote, movedBorder);
+}
+
 function regionOrder(region, y) {
   return y < region.from ? -1 : y > region.to ? 1 : 0;
 }
@@ -1609,8 +1653,7 @@ function preservesMessageRegions(sequence, message, moved, note, movedNote, cand
       if (regionOrder(original, message.y) !== regionOrder(region, moved.y)) return false;
       if (collection !== 'segments' || !note) continue;
       for (const edge of ['from', 'to']) {
-        const originalSide = noteSideOfBoundary(note, original[edge]);
-        if (originalSide && originalSide !== noteSideOfBoundary(movedNote, region[edge])) return false;
+        if (!preservesNoteSide(note, original[edge], movedNote, region[edge])) return false;
       }
     }
   }
@@ -1628,7 +1671,7 @@ function mapScheduleBoundaries(sequence, ys, newY, notes, showcase) {
         const range = boundaries.get(original);
         for (const [i, y] of ys.entries()) {
           // Keep excluded messages strictly outside, allowing for authored subpixel gaps.
-          const beforeBoundary = side === 'to' ? y <= original : y < original;
+          const beforeBoundary = messageBeforeEdge(y, side, original);
           const included = side === 'to' ? beforeBoundary : !beforeBoundary;
           const gap = clearance || (included ? 0 : Math.min(1, Math.abs(original - y)));
           if (beforeBoundary) {
@@ -1947,6 +1990,12 @@ function addVerifiedSchedule(sequence, diagnostics, {
     scope: 'complete-sequence-compile',
     changes: proposal.changes,
   };
+  // A schedule can confirm the exact edge edit already offered on the border.
+  if (proposal.changes.length === 1) {
+    const [{ path, value }] = proposal.changes;
+    if (diagnostics.some(issue => issue.code === 'sequence/segment-message-border-run'
+      && issue.supportedFixes.some(fix => fix.startsWith(`set ${path} to ${value} `)))) return;
+  }
   const instructions = proposal.changes.length <= 8
     ? `set ${proposal.changes.map(({ path, value }) => `${path} to ${value}`).join(', ')} together`
     : 'run validate sequence <input> --json and apply all changes in evidence.verifiedRepair together';
