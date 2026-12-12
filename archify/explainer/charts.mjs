@@ -34,6 +34,27 @@ function pieLegend(model) {
   return model;
 }
 
+// Link each plotted series and its legend entry with one stable index so the
+// reader can isolate a series on hover or keyboard focus. Pele tags both with
+// the same data-id; the index keeps the pair matched even if a label is
+// rewritten, and legend items become focusable. Unnamed series stay untouched.
+function annotateChartSeries(svg) {
+  const order = new Map();
+  const index = (id) => {
+    if (!order.has(id)) order.set(id, order.size);
+    return order.get(id);
+  };
+  // Legend order defines the series index.
+  for (const match of svg.matchAll(/<g[^>]*\bclass="[^"]*\bpele-legend-item\b[^"]*"[^>]*\bdata-id="([^"]*)"/g)) index(match[1]);
+  return svg
+    .replace(/<(g|path)([^>]*\bclass="[^"]*\bpele-(?:series|slice|radar-curve|area)\b[^"]*"[^>]*\bdata-id="([^"]*)")/g,
+      (whole, tag, attrs, id) => (whole.includes('data-chart-series') ? whole : `<${tag}${attrs} data-chart-series="${index(id)}"`))
+    .replace(/<g([^>]*\bclass="[^"]*\bpele-legend-item\b[^"]*"[^>]*\bdata-id="([^"]*)")/g,
+      (whole, attrs, id) => (whole.includes('data-chart-series')
+        ? whole
+        : `<g${attrs} data-chart-series="${index(id)}" tabindex="0"`));
+}
+
 /** Render a Mermaid chart to static SVG, or return a located diagnostic reason. */
 export function compileExplainerChart(text) {
   const type = detectType(text);
@@ -43,7 +64,7 @@ export function compileExplainerChart(text) {
     const result = render(input, { padding: 8, fontSize: 13, links: false, images: false, config: { xyChart: { width: 480, height: 260, showDataLabel: true }, quadrantChart: { chartWidth: 400, chartHeight: 400 } } });
     // A rotated CJK axis title lies on its side; vertical writing keeps the characters upright.
     const svg = result.svg.replace(/<g transform="translate\(([\d.-]+),([\d.-]+)\) rotate\(-90\)"><text x="0" y="[\d.-]+" text-anchor="middle">([^<]*\p{Script=Han}[^<]*)<\/text><\/g>/gu, (_, x, y, label) => `<text x="${x}" y="${y}" text-anchor="middle" writing-mode="vertical-rl">${label}</text>`);
-    return { svg, width: result.width, height: result.height, type: result.type };
+    return { svg: annotateChartSeries(svg), width: result.width, height: result.height, type: result.type };
   } catch (error) {
     if (!(error instanceof PeleError)) throw error;
     const supported = 'pie, xychart-beta (bar and line), quadrantChart, sankey-beta, radar-beta or venn-beta';
