@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Checkout and receipt delivery",
+    "locale": "en",
+    "output": "web-app-auto.html",
+    "quality_profile": "showcase"
+  },
+  "layout": { "mode": "auto" },
+  "components": [
+    { "id": "shop", "type": "frontend", "label": "Storefront", "sublabel": "Browser checkout" },
+    { "id": "api", "type": "backend", "label": "Orders API", "sublabel": "Prices and totals" },
+    { "id": "catalog", "type": "database", "label": "Catalog", "sublabel": "Current prices" },
+    { "id": "orders", "type": "database", "label": "Order ledger", "sublabel": "PostgreSQL" },
+    { "id": "queue", "type": "messagebus", "label": "Receipt queue", "sublabel": "Order snapshots" },
+    { "id": "worker", "type": "backend", "label": "Receipt worker", "sublabel": "Email templates" },
+    { "id": "mail", "type": "external", "label": "Mail provider", "sublabel": "Transactional email" }
+  ],
+  "connections": [
+    { "id": "checkout", "from": "shop", "to": "api", "label": "Submit cart", "variant": "emphasis" },
+    { "id": "prices", "from": "api", "to": "catalog", "label": "Read prices" },
+    { "id": "commit", "from": "api", "to": "orders", "label": "Save order", "variant": "emphasis" },
+    { "id": "confirmation", "from": "api", "to": "shop", "label": "Order ID" },
+    { "id": "enqueue", "from": "api", "to": "queue", "label": "Queue on commit", "variant": "dashed" },
+    { "id": "consume", "from": "queue", "to": "worker", "label": "Receipt job", "variant": "dashed" },
+    { "id": "send", "from": "worker", "to": "mail", "label": "Send email" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "Order confirmation", "items": ["The API calculates the total from catalog prices.", "The browser gets an order ID once the order is saved."] },
+    { "dot": "emerald", "title": "Receipt delivery", "items": ["The worker uses the prices recorded at checkout.", "Mail retries do not create new orders."] }
+  ]
+}

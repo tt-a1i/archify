@@ -1235,6 +1235,13 @@ export function* directLinkCandidates({ boxes, routes }) {
       const blockerAcross = near + direction * spacing;
       moved.set(blocker.id, place(blocker, blockerAlong, blockerAcross));
       yield* fit(new Map(moved), direction);
+      // Overlap the first two cards along the flow so the first hop can run straight.
+      if (links.length === 2 && targetGap === minimumGap
+          && neighbors.get(leading.id).has(blocker.id) && neighbors.get(blocker.id).has(trailing.id)) {
+        const start = leading[along.start] + leading[along.size] - blocker[along.size] / 2;
+        const aligned = new Map(moved).set(blocker.id, place(blocker, start, blockerAcross));
+        if (cardsHaveClearance(aligned)) yield { boxes: aligned, links };
+      }
       if (!partner) continue;
       const beyond = direction > 0 ? blockerAcross + blocker[across.size] : blockerAcross - partner[across.size];
       moved.set(partner.id, place(partner, blockerAlong + (blocker[along.size] - partner[along.size]) / 2,

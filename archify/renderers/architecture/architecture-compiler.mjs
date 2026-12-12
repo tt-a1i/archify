@@ -8,7 +8,7 @@ import {
   asArray, isFinitePoint, rectsOverlap, routeBudgetMetrics, roundedPathSegments,
   collectLabelRouteClearance, normalizeRoutePoints,
 } from '../shared/geometry.mjs';
-import { automaticComponentPositions, directedColumns } from './automatic-placement.mjs';
+import { automaticComponentPositions, automaticConnectionOrder, directedColumns } from './automatic-placement.mjs';
 import { isChangeMarked, changeReviewFor, reviewLegendEntries, changeLegendEntries } from '../shared/change-marks.mjs';
 import { resolveLegend } from '../shared/legend.mjs';
 import {
@@ -72,7 +72,16 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
   const sizedComponents = asArray(arch.components).map(c => [
     c, c.size ?? (auto ? automaticComponentSize(c) : [layout.defaultW, layout.defaultH]),
   ]);
-  const placementInput = auto ? { ...arch, components: sizedComponents.map(([c, size]) => ({ ...c, size })) } : null;
+  const connections = asArray(arch.connections);
+  const inferredStructure = whollyInferred && connections.every(conn => hasAutomaticRouteGeometry(conn)
+    && ['fromSide', 'toSide'].every(key => !conn[key] || conn[key] === 'auto')
+    && !hasAuthoredLabelPlacement(conn));
+  // Keep authored order for labels, diagnostics, animation and output.
+  const planningOrder = inferredStructure && !asArray(arch.boundaries).length
+    ? automaticConnectionOrder(connections) : connections;
+  const placementInput = auto ? {
+    ...arch, connections: planningOrder, components: sizedComponents.map(([c, size]) => ({ ...c, size })),
+  } : null;
   const automaticPositions = placementInput ? automaticComponentPositions(placementInput) : null;
 
   // ---- Measure components from resolved coordinates ----------------------------
@@ -118,10 +127,6 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
   });
   const { boundsFor } = boundaryLayout;
 
-  const connections = asArray(arch.connections);
-  const inferredStructure = whollyInferred && connections.every(conn => hasAutomaticRouteGeometry(conn)
-    && ['fromSide', 'toSide'].every(key => !conn[key] || conn[key] === 'auto')
-    && !hasAuthoredLabelPlacement(conn));
   // Nested frames can extend past the padding reserved for individual scopes.
   // Shift only overflowing axes before routing against the remeasured frames.
   const initialBounds = boundsFor(initialComponents);
@@ -147,7 +152,7 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
   }
   const makeRouter = (boxes, boundaries = state.rawBoundaries, routingOptions = {}) => {
     let acceptedProblems;
-    return createArchitectureRouter(boxes, connections, {
+    return createArchitectureRouter(boxes, planningOrder, {
       automaticPlacement: Boolean(automaticPositions),
       ...routingOptions,
       fixedCanvas: Boolean(arch.meta?.viewBox),
