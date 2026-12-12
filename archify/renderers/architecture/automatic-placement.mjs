@@ -2,6 +2,7 @@ import { asArray, properSegmentIntersection, rectsOverlap, segmentIntersectsRect
 import { textUnits } from '../shared/utils.mjs';
 import { placeFrameAttachments } from './frame-attachment-placement.mjs';
 import { layOutParallelPaths } from './parallel-path-placement.mjs';
+import { reciprocalPair } from './routing-geometry.mjs';
 import { connectionLabelBoxAt, createArchitectureRouter, horizontalLabelClearance } from './routing.mjs';
 import { straightChainPlacementDirection } from './straight-chain-placement.mjs';
 
@@ -81,6 +82,58 @@ function edgePriority(edge) {
   if (edge.variant === 'emphasis') return emphasisPriority;
   if (edge.variant === 'dashed') return 0;
   return 1;
+}
+
+// A reciprocal pair competes for both ranking direction and the first free port.
+// Plan the stronger direction first. Break ties by following a one-way path
+// before preferring the endpoint fed by a stronger one-way link.
+export function automaticConnectionOrder(connections) {
+  const pairs = new Map();
+  for (const [index, { from, to }] of connections.entries()) {
+    if (from === to) continue;
+    const key = JSON.stringify([from, to].sort());
+    if (!pairs.has(key)) pairs.set(key, []);
+    pairs.get(key).push(index);
+  }
+  const incoming = new Map();
+  const oneWay = new Map();
+  const reciprocal = [];
+  for (const indices of pairs.values()) {
+    const [i, j] = indices;
+    if (indices.length === 2 && reciprocalPair(connections[i], connections[j])) {
+      reciprocal.push(indices);
+    } else if (indices.every(index => connections[index].from === connections[i].from)) {
+      const edge = connections[i];
+      if (!oneWay.has(edge.from)) oneWay.set(edge.from, []);
+      oneWay.get(edge.from).push(edge.to);
+      const best = Math.max(...indices.map(index => edgePriority(connections[index])));
+      incoming.set(edge.to, Math.max(incoming.get(edge.to) ?? -1, best));
+    }
+  }
+  if (!reciprocal.length) return connections;
+
+  function hasOneWayPath({ from, to }) {
+    // Set iteration includes newly added nodes and visits each one only once.
+    const visited = new Set([from]);
+    for (const id of visited) {
+      for (const next of oneWay.get(id) ?? []) {
+        if (next === to) return true;
+        visited.add(next);
+      }
+    }
+    return false;
+  }
+
+  const order = connections.slice();
+  for (const [i, j] of reciprocal) {
+    const first = connections[i];
+    const second = connections[j];
+    const priority = edgePriority(second) - edgePriority(first)
+      || Number(hasOneWayPath(second)) - Number(hasOneWayPath(first))
+      || (incoming.get(second.from) ?? -1) - (incoming.get(first.from) ?? -1);
+    if (priority > 0) [order[i], order[j]] = [second, first];
+  }
+  return order;
 }
 
 function directedRelationships(items, edges) {
