@@ -259,7 +259,7 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
   } = placement;
 
   const validateScene = createArchitectureValidator({
-    discoverFixes, arch, auto, connections, architectureLegendEntries, sceneValidationDiagnostics,
+    discoverFixes, arch, auto, qualityProfile, connections, architectureLegendEntries, sceneValidationDiagnostics,
     enforcesBoundaryTitleComposition, requiresNestedBoundaryMembership, compileArchitecture,
     sceneTools, boundaryLayout, placement, measurements, routing,
   });
