@@ -457,6 +457,24 @@ test('tree: authored collapsed state is a Viewer default, not a removal from the
   assert.doesNotMatch(html.match(/<svg\b[\s\S]*?<\/svg>/)[0], /data-tree-hidden=""/);
 });
 
+test('tree: long paths wrap at separators while preserving every segment', () => {
+  function linesFor(sublabel) {
+    const svg = compileTree({
+      ...small, layout: { nodeW: 160, nodeMaxW: 160 },
+      nodes: [{ id: 'root', label: 'Source', sublabel }],
+    }).renderSvg();
+    const text = svg.match(/<text [^>]*tree-sublabel[^>]*>(.*?)<\/text>/)[1];
+    return [...text.matchAll(/<tspan [^>]*>(.*?)<\/tspan>/g)].map(match => match[1]);
+  }
+  for (const separator of ['/', '.', '·']) {
+    const sublabel = ['packages', 'runtime', 'Serializers'].join(separator);
+    const lines = linesFor(sublabel);
+    assert.equal(lines.join(''), sublabel);
+    assert.ok(lines.length > 1 && lines.slice(0, -1).every(line => line.endsWith(separator)), JSON.stringify(lines));
+  }
+  assert.deepEqual(linesFor('Supported formats .markdown'), ['Supported formats', '.markdown']);
+});
+
 test('tree: long labels wrap between words instead of overflowing', async () => {
   const diagram = clone(small);
   diagram.nodes.find((node) => node.id === 'refunds').label = 'Refund handling for partially captured multi-currency orders';

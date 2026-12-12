@@ -820,6 +820,24 @@ test('class: shared grid preserves integer-column positions for ERD callers', ()
   assert.deepEqual(entities.map((entity) => resolveEntityPos(entity, grid, bands)), [[32, 40], [384, 40]]);
 });
 
+test('class: wrapped annotations keep identifiers together at member and parameter boundaries', async () => {
+  const { svg, status, stderr } = await render({
+    ...small,
+    types: [{
+      id: 'orders', kind: 'class', label: 'Orders', row: 0, col: 0, width: 200,
+      attributes: [{ name: 'pending_invoice', type: 'InvoiceRecord', visibility: 'private' }],
+      methods: [{ name: 'update', parameters: 'items: List[InventoryItem]', returns: 'void' }],
+    }],
+    relationships: [],
+  });
+  assert.equal(status, 0, stderr);
+  const lines = [...svg.matchAll(/<text [^>]*data-class-member="[^"]+"[^>]*>(.*?)<\/text>/g)]
+    .map(match => match[1].replace(/<[^>]+>/g, ''));
+  assert.deepEqual(lines.slice(0, 2), ['pending_invoice:', 'InvoiceRecord']);
+  assert.ok(lines.some(line => line.includes('InventoryItem')), JSON.stringify(lines));
+  assert.equal(lines.slice(2).join('').replace(/\s/g, ''), 'update(items:List[InventoryItem]):void');
+});
+
 test('class: long members wrap inside the box instead of being truncated', async () => {
   const { svg, status, stderr } = await render(large);
   assert.equal(status, 0, stderr);

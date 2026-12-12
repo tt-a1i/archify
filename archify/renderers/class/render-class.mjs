@@ -174,8 +174,12 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     let current = '';
     const room = () => limit - (lines.length ? indent : firstIndent);
     const push = (text) => lines.push({ text, indent: lines.length ? indent : firstIndent });
-    for (const piece of pieces) {
-      if (textUnits(current + piece) <= room()) {
+    // Keep whole parameters when they fit. Within oversized pieces, prefer
+    // annotation and generic boundaries, keeping a visibility prefix attached.
+    const tokens = pieces.flatMap((piece, index) => textUnits(piece.trimEnd()) <= limit - (index ? indent : firstIndent)
+      ? [piece] : piece.split(/(?<!^[+#~-] )(?<=[\s:,\[])(?=\S)/u));
+    for (const piece of tokens) {
+      if (textUnits((current + piece).trimEnd()) <= room()) {
         current += piece;
         continue;
       }
@@ -212,10 +216,11 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
   function wrapMember(text, availablePx) {
     const limit = Math.max(8, Math.floor(availablePx / MEMBER_ADVANCE));
     if (textUnits(text) <= limit) return [{ text, indent: 0 }];
-    const lines = fillLines(text.split(/(?<=\(|, )|(?=\): )/), limit, 0, CONTINUATION_INDENT);
     const open = text.indexOf('(');
     const close = text.lastIndexOf(')');
-    if (open === -1 || close < open) return lines;
+    if (open === -1 || close < open) {
+      return fillLines(text.split(/(?<=, )/), limit, 0, CONTINUATION_INDENT);
+    }
     const head = text.slice(0, open + 1);
     const parameters = text.slice(open + 1, close).split(/(?<=, )/);
     const tail = text.slice(close);
@@ -1617,8 +1622,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
 
   // ---- Rendering -----------------------------------------------------------------
   // A member reads like a signature in an editor: the visibility glyph and every
-  // type annotation are quiet, so the names carry the row. Wrapping never splits
-  // an annotation, so each line is coloured on its own.
+  // type annotation are quiet, so the names carry the row.
   const VISIBILITY_CLASS = { '+': 'public', '#': 'protected', '~': 'package', '-': 'private' };
 
   function punctuated(text) {

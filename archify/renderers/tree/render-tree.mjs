@@ -185,7 +185,10 @@ export function compileTree(tree, {
   function wrapText(text, font, maxWidth) {
     const limit = Math.max(4, Math.floor(maxWidth / (font * ADVANCE)));
     if (textUnits(text) <= limit) return [text];
-    const tokens = tokenizeTreeLabel(text);
+    // Prefer whole words (including file extensions). Only open up path
+    // separators when the token cannot fit on a line of its own.
+    const tokens = tokenizeTreeLabel(text).flatMap(token => textUnits(token.trimEnd()) <= limit
+      ? [token] : token.split(/(?<=[/.·])(?=\S)/u));
     const lines = [];
     let current = '';
     for (const token of tokens) {
