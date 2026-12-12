@@ -324,6 +324,16 @@ test('automatic Queue Gateway places the service frame above the worker and pres
   const positions = automaticComponentPositions(spec);
   const pinned = { ...spec, components: spec.components.map(box => ({ ...box, pos: positions.get(box.id) })) };
   writeFileSync(input, JSON.stringify(pinned));
+  const downgraded = await validate(input, 'standard', '--layout-json');
+  writeFileSync(input, JSON.stringify({ ...pinned, meta: { ...pinned.meta, quality_profile: 'standard' } }));
+  const standard = await validate(input, 'standard', '--layout-json');
+  assert.equal(downgraded.status, standard.status);
+  assert.deepEqual(downgraded.receipt.labels, standard.receipt.labels);
+
+  // Standard leaves the default token label overlapping auth. Use the open
+  // horizontal segment for the pinned layout, keeping the automatic input intact.
+  pinned.connections = spec.connections.map(edge => edge.id === 'token' ? { ...edge, labelSegment: 3 } : edge);
+  writeFileSync(input, JSON.stringify(pinned));
   const recovered = await validate(input, 'standard', '--layout-json');
   assert.equal(recovered.status, 0, JSON.stringify(recovered.receipt.diagnostics));
   assert.deepEqual(recovered.receipt.components.map(box => box.pos),
