@@ -513,6 +513,8 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 
 ## 安装方式
 
+手动上传时，请从 [GitHub Releases](https://github.com/tt-a1i/archify/releases) 的最新 Archify 稳定版中下载 `archify.zip` 资产。
+
 | 使用位置 | 安装位置或方法 | 能力 |
 |---|---|---|
 | **Claude Code** | `~/.claude/skills/` 或 `.claude/skills/` | 完整 Renderer + Validation 工作流 |

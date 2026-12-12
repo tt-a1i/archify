@@ -447,7 +447,7 @@ jobs:
         with:
           package-manager-cache: false
           node-version: 22
-      - name: Rebuild archify.zip and compare exact bytes
+      - name: Build archify.zip twice and compare exact bytes
         id: rebuild
         if: needs.scope.outputs.package == 'true'
         env:
@@ -457,8 +457,9 @@ jobs:
           mkdir -p "$candidate_dir"
           candidate_archive="$candidate_dir/archify.zip"
           scripts/build-zip.sh "$candidate_archive"
-          if ! cmp -s "$candidate_archive" archify.zip; then
-            echo '::error::archify.zip is stale — run scripts/build-zip.sh and commit the result'
+          scripts/build-zip.sh "$RUNNER_TEMP/rebuilt.zip"
+          if ! cmp -s "$candidate_archive" "$RUNNER_TEMP/rebuilt.zip"; then
+            echo '::error::independent archify.zip builds differ'
             exit 1
           fi
           archive_sha256="$(node -e 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex"))' "$candidate_archive")"
@@ -524,32 +525,10 @@ jobs:
             -H 'Accept: application/octet-stream' > "$published_archive"
           git fetch --force --no-tags --depth=1 origin \
             "refs/tags/v${manifest_version}:refs/tags/v${manifest_version}"
-          tagged_archive="$RUNNER_TEMP/archify-tag-v${manifest_version}.zip"
-          git show "v${manifest_version}:archify.zip" > "$tagged_archive"
-          if ! cmp -s "$published_archive" "$tagged_archive"; then
-            echo "::error::the published archify.zip asset must byte-match archify.zip committed at v${manifest_version}"
-            exit 1
-          fi
           node scripts/check-stable-update-manifest.mjs \
             --archive "$published_archive" \
             --tag "v${manifest_version}" \
             --source-ref "v${manifest_version}"
-          if git cat-file -e "v${manifest_version}:scripts/stage-clean-skill.mjs" 2>/dev/null \
-            && git cat-file -e "v${manifest_version}:scripts/write-deterministic-zip.mjs" 2>/dev/null; then
-            tag_checkout="$RUNNER_TEMP/archify-tag-v${manifest_version}"
-            rebuilt_archive="$RUNNER_TEMP/archify-rebuilt-v${manifest_version}.zip"
-            git worktree add --detach "$tag_checkout" "v${manifest_version}"
-            "$tag_checkout/scripts/build-zip.sh" "$rebuilt_archive"
-            if ! cmp -s "$rebuilt_archive" "$tagged_archive"; then
-              echo "::error::archify.zip committed at v${manifest_version} is not the deterministic build of that tag"
-              exit 1
-            fi
-          elif [[ "$manifest_version" == "2.15.0" ]]; then
-            echo "::notice::v2.15.0 predates the deterministic builder; its published asset is bound to the exact tagged archive blob"
-          else
-            echo "::error::v${manifest_version} is missing the deterministic archive builder"
-            exit 1
-          fi
 
   package-smoke:
     needs: [scope, zip-freshness]

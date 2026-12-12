@@ -22,7 +22,7 @@ test('owned changes add their real gates without requiring every unrelated lane'
   assert.deepEqual(render.owners, ['workflow']);
   assert.ok(render.generated && render.browser && render.package);
   assert.equal(render.windows, false);
-  assert.equal(classifyPaths(['archify/renderers/workflow/render-workflow.mjs', 'archify.zip']).scope, 'core');
+  assert.equal(classifyPaths(['archify/renderers/workflow/render-workflow.mjs', 'archify.zip']).scope, 'full');
   const fullPaths = [];
   assert.equal(classifyPaths(['README.md', 'archify.zip'], file => fullPaths.push(file)).scope, 'full');
   assert.deepEqual(fullPaths, ['archify.zip']);
@@ -32,7 +32,7 @@ test('owned changes add their real gates without requiring every unrelated lane'
   const mixed = classifyPaths(['pnpm-lock.yaml', 'test/new-browser.test.mjs']);
   assert.equal(mixed.scope, 'full');
   assert.ok(mixed.changedTests.includes('test/browser-gate.test.mjs'));
-  const viewer = classifyPaths(['viewer/toolbar.mjs', 'archify.zip']);
+  const viewer = classifyPaths(['viewer/toolbar.mjs']);
   assert.ok(viewer.browser && viewer.webm);
   const website = classifyPaths(['website/src/pages/index.astro']);
   assert.ok(website.website);
@@ -90,7 +90,7 @@ test('site content and GEO notes keep the published install brief in sync withou
 
 test('Atlas-only changes keep CLI, overlay, browser and package checks without unrelated gates', () => {
   const paths = ['archify/modules/code-analysis/overlay/client/atlas.js',
-    'archify/modules/code-analysis/docs/USAGE.md', 'archify.zip', 'test/code-analysis-browser.test.mjs'];
+    'archify/modules/code-analysis/docs/USAGE.md', 'test/code-analysis-browser.test.mjs'];
   const plan = classifyPaths(paths);
   assert.equal(plan.scope, 'core');
   assert.equal(plan.codeAnalysis, false);
@@ -159,14 +159,14 @@ test('Viewer interaction changes keep artifact coverage and use Chrome for Story
   const source = 'viewer/route-probe.js';
   const template = 'archify/assets/template.html';
   const storyGolden = 'examples/workflow-agent-tool-call-rendered.html';
-  const rebuilt = [source, template, storyGolden, 'archify.zip', 'examples/checkout-platform-delta.html'];
+  const rebuilt = [source, template, storyGolden, 'examples/checkout-platform-delta.html'];
   for (const paths of [[source], rebuilt]) {
     const plan = classifyPaths(paths);
     assert.equal(plan.scope, 'core');
     assert.ok(plan.generated && plan.browser && plan.webm && plan.package);
     assert.equal(plan.webmProfile, 'viewer');
   }
-  const treeOnly = classifyPaths(['viewer/tree-branches.js', template, storyGolden, 'archify.zip']);
+  const treeOnly = classifyPaths(['viewer/tree-branches.js', template, storyGolden]);
   assert.ok(treeOnly.generated && treeOnly.browser && treeOnly.package);
   assert.equal(treeOnly.webm, false);
   for (const css of ['viewer/css/01-theme.css', 'viewer/fonts.css']) {
@@ -183,7 +183,7 @@ test('Viewer interaction changes keep artifact coverage and use Chrome for Story
     assert.ok(mixed.webm, extra);
     assert.equal(mixed.webmProfile, 'full', extra);
   }
-  const unattributed = classifyPaths([template, 'archify.zip']);
+  const unattributed = classifyPaths([template]);
   assert.ok(unattributed.webm && unattributed.generated);
   assert.equal(unattributed.webmProfile, 'full');
   assert.equal(classifyPaths([storyGolden]).webmProfile, 'story');
@@ -233,7 +233,7 @@ test('media fixtures and Story inputs select the check that reads them', () => {
 test('pure code-analysis changes keep analysis shards, root and Atlas coverage without unrelated lanes', () => {
   const browser = 'test/code-analysis-browser.test.mjs';
   const node = 'test/code-analysis.test.mjs';
-  const paths = ['archify/modules/code-analysis/extract/py/parser.mjs', 'archify.zip', 'CHANGELOG.md', browser, node];
+  const paths = ['archify/modules/code-analysis/extract/py/parser.mjs', 'CHANGELOG.md', browser, node];
   const plan = classifyPaths(paths);
   assert.equal(plan.scope, 'core');
   assert.equal(plan.codeAnalysis, true);
@@ -305,7 +305,7 @@ test('isolated Explainer rendering changes run its Node and Chrome cases and ret
   const browser = 'test/explainer-browser.test.mjs';
   const embeds = 'test/explainer-embeds-browser.test.mjs';
   const files = ['archify/explainer/reader.js', 'archify/explainer/diagrams.mjs', 'archify/explainer/render.mjs',
-    'test/explainer-renderer.test.mjs', browser, 'archify.zip'];
+    'test/explainer-renderer.test.mjs', browser];
   const plan = classifyPaths(files);
   assert.equal(plan.scope, 'core');
   assert.deepEqual(plan.owners, ['explainer']);
@@ -438,7 +438,7 @@ test('recipe, schema and shared renderer owners include their real source consum
 test('shared SVG parser changes retain the public checker suite without selecting unrelated tests', () => {
   const available = ['test/svg-path-analysis.test.mjs', 'test/svg-path-checker.test.mjs',
     'test/cli.test.mjs', 'test/readme-showcase.test.mjs'];
-  const plan = classifyPaths(['archify/renderers/shared/svg-path-analysis.mjs', 'archify.zip']);
+  const plan = classifyPaths(['archify/renderers/shared/svg-path-analysis.mjs']);
   assert.equal(plan.scope, 'core');
   assert.deepEqual(plan.changedTests, []);
   assert.ok(plan.generated && plan.browser && plan.package);
@@ -452,7 +452,7 @@ test('review export and PR pack changes retain their offline, export and sandbox
   const available = ['test/pr-pack.test.mjs', 'test/pr-attach.test.mjs', 'test/pr-attach-gitlab.test.mjs', 'test/svg-bake.test.mjs',
     'test/svg-export-img-browser.test.mjs', 'test/change-marks.test.mjs', 'test/cli.test.mjs', 'test/workflow-compiler.test.mjs'];
   for (const source of ['archify/renderers/shared/svg-export.mjs', 'archify/pr/attach.mjs']) {
-    const plan = classifyPaths([source, 'archify.zip']);
+    const plan = classifyPaths([source]);
     assert.equal(plan.scope, 'core', source);
     assert.deepEqual(plan.owners, ['pr']);
     assert.ok(plan.browser && plan.package, source);
@@ -470,7 +470,7 @@ test('review export and PR pack changes retain their offline, export and sandbox
 });
 
 test('the shared SVG baker runs both PR export and Story regression gates', () => {
-  const plan = classifyPaths(['archify/renderers/shared/svg-bake.mjs', 'archify.zip']);
+  const plan = classifyPaths(['archify/renderers/shared/svg-bake.mjs']);
   assert.equal(plan.scope, 'core');
   assert.deepEqual(plan.owners, ['pr', 'viewer']);
   assert.ok(plan.generated && plan.browser && plan.webm && plan.package);
@@ -576,10 +576,10 @@ test('unknown and delivery/build/fixture changes conservatively require every ga
 
 test('package archive resolver changes select their consumers without unrelated gates', () => {
   const available = ['test/package-archive.test.mjs', 'test/skill-installation.test.mjs',
-    'test/cursor-onboarding.test.mjs', 'test/workflow-compiler.test.mjs'];
+    'test/cursor-onboarding.test.mjs', 'test/release-package-gates.test.mjs', 'test/workflow-compiler.test.mjs'];
   const plan = classifyPaths(['scripts/package-archive.mjs']);
   assert.equal(plan.scope, 'core');
-  assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available), available.slice(0, 3).sort());
+  assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available), available.slice(0, 4).sort());
   assert.equal(plan.windows, true);
   for (const gate of ['generated', 'browser', 'webm', 'package', 'website', 'manifest', 'compatibility']) assert.equal(plan[gate], false, gate);
   const testOnly = classifyPaths(['test/package-archive.test.mjs']);
@@ -588,9 +588,19 @@ test('package archive resolver changes select their consumers without unrelated 
   assert.equal(testOnly.website, false);
   const mixed = classifyPaths(['scripts/package-archive.mjs', 'archify/bin/archify.mjs']);
   assert.equal(mixed.scope, 'full');
+});
+
+test('both DSH acceptance jobs build and supply their own candidate', () => {
   const dsh = parse(fs.readFileSync(new URL('../.github/workflows/dsh.yml', import.meta.url), 'utf8'));
   for (const event of ['pull_request', 'push']) {
-    assert.ok(dsh.on[event].paths.includes('scripts/package-archive.mjs'), event);
+    for (const file of ['package-archive.mjs', 'build-zip.sh', 'write-deterministic-zip.mjs']) {
+      assert.ok(dsh.on[event].paths.includes(`scripts/${file}`), event);
+    }
+  }
+  for (const job of ['distribution-acceptance', 'adapter-release']) {
+    const step = dsh.jobs[job].steps.find(step => step.run?.includes('distribution-acceptance.mjs'));
+    assert.equal(step.shell, 'bash');
+    assert.match(step.run, /scripts\/build-zip\.sh ("\$RUNNER_TEMP\/archify\.zip")\s+node .*distribution-acceptance\.mjs --archive \1/);
   }
 });
 
@@ -1043,7 +1053,7 @@ test('renderer families select registered Chrome suites and preserve shared and 
   };
   const source = mode => `archify/renderers/${mode}/render-${mode}.mjs`;
   for (const [mode, suite] of Object.entries(families)) {
-    const plan = devPr(source(mode), 'archify.zip', 'CHANGELOG.md');
+    const plan = devPr(source(mode), 'CHANGELOG.md');
     assert.equal(plan.scope, 'core');
     assert.ok(plan.browser && plan.generated && plan.package && plan.compatibility);
     assert.equal(plan.browserProfile, 'changed');
@@ -1080,7 +1090,7 @@ test('renderer families select registered Chrome suites and preserve shared and 
 test('CLI dispatch covers command families and maintenance stays local to its commands', () => {
   const inventory = fs.readdirSync(path.join(repoRoot, 'test')).map(name => `test/${name}`);
   for (const command of ['dispatch', 'maintenance-commands']) {
-    const plan = devPr(`archify/bin/cli/${command}.mjs`, 'archify.zip');
+    const plan = devPr(`archify/bin/cli/${command}.mjs`);
     assert.equal(plan.scope, 'core');
     assert.ok(plan.compatibility && plan.package && !plan.website);
     const selected = selectAffectedTests(plan.owners, [], inventory);

@@ -514,6 +514,8 @@ The complete generation and viewer contract lives in [`archify/SKILL.md`](archif
 
 ## Installation options
 
+For manual upload, download the `archify.zip` asset from the latest stable Archify release on [GitHub Releases](https://github.com/tt-a1i/archify/releases).
+
 | Surface | Install location or method | Capability |
 |---|---|---|
 | **Claude Code** | `~/.claude/skills/` or `.claude/skills/` | Full renderer + validation workflow |
