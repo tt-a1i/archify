@@ -49,11 +49,12 @@ function componentDiagnosticBox(component) {
 }
 
 export function createArchitectureValidator({
-  discoverFixes, arch, auto, qualityProfile = 'standard', connections, architectureLegendEntries, sceneValidationDiagnostics,
+  discoverFixes, arch, auto, qualityProfile, connections, architectureLegendEntries, sceneValidationDiagnostics,
   enforcesBoundaryTitleComposition, requiresNestedBoundaryMembership, compileArchitecture, sceneTools,
   boundaryLayout, placement, measurements, routing,
 }) {
   const showcase = qualityProfile === 'showcase';
+  // Preserve undefined so border runs stay advisory unless a profile was requested.
   const gateProfile = { profile: qualityProfile, profileIsAuthoritative: true };
   const { canRoute, makeRouter, routedEndpointIds } = routing;
   const { grid, sizedComponents, automaticPositions, placementInput, measureComponent } = measurements;
