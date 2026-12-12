@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
 import { renderSequence } from '../archify/renderers/sequence/render-sequence.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { applyVerifiedRepair, diagramCheck } from './helpers/scene-repairs.mjs';
 import { failedDiagnostic, fastShowcase } from './helpers/showcase-validation.mjs';
 
@@ -15,6 +16,195 @@ test('renderSequence applies qualityProfile consistently to layout, validation, 
     assert.ok(error.archifyDiagnostics.some(({ code }) => code === 'sequence/note-overlap'));
     return true;
   });
+});
+
+const borderRun = 'sequence/segment-message-border-run';
+
+function phaseBoundary(from, to) {
+  return {
+    meta: { viewBox: [1080, 480] },
+    participants: ['a', 'b', 'c', 'd'].map(id => ({ id, label: id, type: 'backend' })),
+    messages: [
+      { from: 'a', to: 'b', label: 'Request', y: 200 },
+      { from: 'c', to: 'd', label: 'Fetch', y: 204 },
+    ],
+    segments: [{ label: 'Phase', from, to }],
+  };
+}
+
+test('Sequence separates close independent rows before moving the border between them', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = phaseBoundary(150, 200);
+  const receipt = await validate(diagram);
+  const issue = failedDiagnostic(receipt, borderRun);
+  assert.equal(issue.evidence.minimumClearancePx, 4);
+  assert.deepEqual(issue.supportedFixes, []);
+  assert.doesNotMatch(issue.message, /196|204|208/);
+  assert.match(issue.message, /spacing/);
+
+  const primary = receipt.diagnostics.find(d => d.evidence.verifiedRepair);
+  assert.ok(primary, 'the two rows and their separating edge can be scheduled together');
+  const repaired = applyVerifiedRepair(diagram, primary, 'sequence', 'optional-vertical-schedule', primary.evidence.verifiedRepair.changes);
+  const [request, fetch] = repaired.messages;
+  const [{ from, to }] = repaired.segments;
+  assert.ok(from <= request.y && request.y + 4 <= to && to + 4 <= fetch.y);
+  assert.equal((await validate(repaired)).ok, true);
+});
+
+test('Sequence border fixes keep arrows on their authored side, including arrows exactly on the edge', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  for (const [edge, border, expected] of [
+    ['to', 198, 196], ['to', 200, 204], ['to', 202, 204],
+    ['from', 198, 196], ['from', 200, 196], ['from', 202, 204],
+  ]) {
+    const diagram = phaseBoundary(150, 260);
+    diagram.segments[0][edge] = border;
+    diagram.messages[1].y = 208;
+    const members = () => diagram.messages.filter(({ y }) => diagram.segments[0].from <= y && y <= diagram.segments[0].to);
+    const original = members();
+    const issue = failedDiagnostic(await validate(diagram), borderRun);
+    const side = expected > 200 ? 'above' : 'below';
+    const move = `to ${expected} to leave the message ${side} it`;
+    assert.deepEqual(issue.supportedFixes, [`set /segments/0/${edge} ${move}`]);
+    assert.ok(issue.message.endsWith(`move the edge ${move}.`), issue.message);
+    diagram.segments[0][edge] = expected;
+    assert.deepEqual(members(), original);
+    assert.equal((await validate(diagram)).ok, true);
+  }
+});
+
+test('Sequence repairs shared and nested borders together without reversing their order', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const check = diagramCheck(t, 'sequence');
+  for (const other of [
+    { label: 'Next', from: 202, to: 300 },
+    { label: 'Outer', from: 135, to: 203 },
+    { participant: 'b', from: 170, to: 202 },
+  ]) {
+    const diagram = phaseBoundary(150, 202);
+    diagram.messages[1].y = 250;
+    if (other.participant) diagram.activations = [other];
+    else diagram.segments.push(other);
+    const receipt = await validate(diagram);
+    const issue = failedDiagnostic(receipt, borderRun);
+    assert.doesNotMatch(issue.message, /move the edge/);
+    assert.match(issue.supportedFixes[0], /together/);
+    assert.ok(receipt.diagnostics.every(d => !d.supportedFixes.some(fix => fix.startsWith('set /segments/0/to'))));
+    const repaired = applyVerifiedRepair(diagram, issue, 'sequence', 'optional-vertical-schedule', issue.evidence.verifiedRepair?.changes);
+    const [phase, neighbour] = repaired.segments;
+    if (other.participant) {
+      assert.equal(phase.to, 204);
+      assert.equal(repaired.activations[0].to, phase.to);
+    } else if (other.from === 202) assert.equal(phase.to, neighbour.from);
+    else assert.ok(neighbour.from <= phase.from && phase.to <= neighbour.to);
+    await check(repaired);
+  }
+});
+
+test('Sequence border fixes distinguish rendered note text from reserved clearance', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const check = diagramCheck(t, 'sequence');
+  const diagram = phaseBoundary(150, 197);
+  Object.assign(diagram.messages[0], { y: 176, note: 'Received' });
+  diagram.messages[1].y = 199;
+  const issue = failedDiagnostic(await validate(diagram), borderRun);
+  assert.deepEqual(issue.supportedFixes, []);
+  assert.doesNotMatch(issue.message, /195/);
+  assert.equal(issue.evidence.verifiedRepair, undefined);
+
+  diagram.messages[1].y = 201;
+  assert.equal(checkRenderOutputHtml(await check(diagram)).composition.sequenceNoteBorders, undefined);
+  diagram.segments[0].to = 195;
+  const [crossing] = checkRenderOutputHtml(await check(diagram)).composition.sequenceNoteBorders;
+  assert.equal(crossing.code, 'sequence/note-segment-border');
+
+  diagram.messages[1].y = 250;
+  diagram.segments.push({ label: 'Later', from: 248, to: 300 });
+  const later = failedDiagnostic(await validate(diagram), borderRun);
+  assert.deepEqual(later.evidence.verifiedRepair?.changes, [{ op: 'replace', path: '/segments/1/from', value: 246 }]);
+});
+
+test('Sequence bottom edge fixes respect the timeline floor and preserve existing legend diagnostics', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  // The arrow extends to y + 6, so a border at y + 4 cannot crowd the legend further.
+  for (const [y, mode, offersFix, remainingIssue] of [
+    [378, 'auto', true],
+    [379, 'auto', true, 'legend/vertical-overflow'],
+    [379, undefined, true, 'sequence/timeline-height'],
+    [379, 'hidden', true],
+    [432, 'hidden', false, 'sequence/timeline-height'],
+  ]) {
+    const diagram = phaseBoundary(150, y + 2);
+    diagram.messages.pop();
+    diagram.messages[0].y = y;
+    if (mode) diagram.meta.legend = { mode };
+    const issue = failedDiagnostic(await validate(diagram), borderRun);
+    assert.equal(issue.supportedFixes.length, offersFix ? 1 : 0, `y=${y}, legend=${mode}`);
+    diagram.segments[0].to = y + 4;
+    const moved = await validate(diagram);
+    if (remainingIssue) failedDiagnostic(moved, remainingIssue);
+    else assert.equal(moved.ok, true);
+  }
+});
+
+test('Sequence keeps a top edge fix when a later message already crowds the legend', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = phaseBoundary(198, 260);
+  diagram.meta.legend = { mode: 'auto' };
+  diagram.messages[1].y = 390;
+  const issue = failedDiagnostic(await validate(diagram), borderRun);
+  assert.deepEqual(issue.supportedFixes, ['set /segments/0/from to 196 to leave the message below it']);
+  diagram.segments[0].from = 196;
+  const moved = await validate(diagram);
+  failedDiagnostic(moved, 'legend/vertical-overflow');
+  assert.equal(moved.diagnostics.some(d => d.code === borderRun), false);
+});
+
+test('Sequence border moves are not rejected by an unrelated wide explicit legend', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = phaseBoundary(150, 202);
+  diagram.messages.pop();
+  diagram.meta.legend = { entries: { default: { label: '界'.repeat(80) } } };
+  const issue = failedDiagnostic(await validate(diagram), borderRun);
+  assert.deepEqual(issue.supportedFixes, ['set /segments/0/to to 204 to leave the message above it']);
+  diagram.segments[0].to = 204;
+  const moved = await validate(diagram);
+  failedDiagnostic(moved, 'legend/label-too-wide');
+  assert.equal(moved.diagnostics.some(d => d.code === borderRun), false);
+});
+
+test('Sequence border fixes tolerate unrelated, unchanged title overlaps', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = phaseBoundary(150, 198);
+  diagram.segments.push({ label: 'A', from: 280, to: 350 }, { label: 'B', from: 285, to: 345 });
+  const mixed = await validate(diagram);
+  const overlap = failedDiagnostic(mixed, 'sequence/segment-title-overlap');
+  assert.deepEqual(failedDiagnostic(mixed, borderRun).supportedFixes, ['set /segments/0/to to 196 to leave the message below it']);
+  diagram.segments[0].to = 196;
+  assert.deepEqual((await validate(diagram)).diagnostics, [overlap]);
+});
+
+test('Sequence withholds border moves that cut a note or displace segment titles', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const noted = phaseBoundary(150, 198);
+  Object.assign(noted.messages[0], { y: 176, note: 'Received' }); // Ends at the original bottom edge.
+  noted.messages[1].y = 200;
+  const top = phaseBoundary(198, 300);
+  top.messages.pop();
+  top.segments.push({ label: 'Earlier', from: 180, to: 186 });
+  const bottom = phaseBoundary(129, 198);
+  bottom.messages[0].y = 160;
+  bottom.messages[1].y = 200;
+  bottom.segments[0].label = 'A'.repeat(24);
+  bottom.segments.push({ label: 'Earlier', from: 146, to: 186 });
+  for (const diagram of [noted, top, bottom]) {
+    const issue = failedDiagnostic(await validate(diagram), borderRun);
+    assert.deepEqual(issue.supportedFixes, []);
+    assert.doesNotMatch(issue.message, /196|204/);
+    if (diagram === noted) continue;
+    diagram.segments[0][issue.evidence.edge] = 196;
+    failedDiagnostic(await validate(diagram), 'sequence/segment-title-overlap');
+  }
 });
 
 function crowdedQuery(replyY) {
