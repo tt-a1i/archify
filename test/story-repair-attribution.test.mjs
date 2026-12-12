@@ -194,6 +194,9 @@ test('Explainer inline and panel patch repairs rebase edits and advice to their 
   const page = explainerDraft();
   const artifact = file('page.html');
   run(0, 'deliver', 'explainer', write('page.json', page), artifact);
+  // The trimmed page omits the draft text, so patching recovers the delivered
+  // draft from this hash-verified sibling file (privacy, #1594).
+  write('page.archify.json', page);
   const panel = page.panels[1];
   panel.blocks.push({ ...diagramBlock, spec: structuredClone(tree) });
   const input = write('page.json', page);

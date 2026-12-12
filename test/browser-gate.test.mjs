@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
+import { browserTestFiles } from '../scripts/browser-test-inventory.mjs';
+import { createSharedVisualBrowser } from './helpers/isolated-visual-browser.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
 const repoRoot = path.dirname(skillRoot);
@@ -13,6 +15,202 @@ const runner = path.join(repoRoot, 'scripts/run-browser-tests.mjs');
 const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
 const supportsConcurrency = nodeMajor > 18 || (nodeMajor === 18 && nodeMinor >= 19);
 const supportsNamePattern = nodeMajor > 18 || (nodeMajor === 18 && nodeMinor >= 11);
+
+test('ordinary Node browser suites never probe for an implicit system Chrome', (t) => {
+  // Static guard across the entire maintained browser inventory: every bare
+  // findChrome() call must sit behind an explicit ARCHIFY_CHROME gate.
+  const unguarded = [];
+  for (const file of browserTestFiles) {
+    const source = fs.readFileSync(path.join(repoRoot, 'test', file), 'utf8');
+    const lines = source.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!/\bfindChrome\(\s*\)/.test(line)) continue;
+      const trimmed = line.trim();
+      if (trimmed.startsWith('//') || trimmed.startsWith('*')) continue;
+      const context = lines.slice(Math.max(0, i - 30), i + 1).join('\n');
+      if (!/ARCHIFY_CHROME/.test(context) && !/ARCHIFY_CHROME/.test(source.slice(0, 1200))) {
+        unguarded.push(`${file}:${i + 1}: ${trimmed}`);
+      }
+    }
+  }
+  assert.deepEqual(unguarded, [], `Unguarded findChrome() calls bypass ARCHIFY_CHROME:\n${unguarded.join('\n')}`);
+
+  // Runtime loader probe on representative formerly-unguarded suites verifies
+  // zero implicit system Chrome probing without re-executing the entire inventory.
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-browser-probe-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const loader = path.join(directory, 'chrome-probe-loader.mjs');
+  const receipt = path.join(directory, 'probes');
+  fs.writeFileSync(loader, `
+export async function load(url, context, nextLoad) {
+  const result = await nextLoad(url, context);
+  if (!url.endsWith('/archify/bin/visual-check-browser.mjs')) return result;
+  const source = result.source.toString()
+    .replace('export function findChrome(', 'function uninstrumentedFindChrome(')
+    + '\\nimport { appendFileSync as recordChromeProbe } from "node:fs";\\n'
+    + 'export function findChrome(...args) {\\n'
+    + '  const caller = new Error().stack.split("\\\\n")[2] || "";\\n'
+    + '  if (!args.length && !Object.hasOwn(process.env, "ARCHIFY_CHROME") && caller.includes("/test/")) {\\n'
+    + '    recordChromeProbe(process.env.ARCHIFY_CHROME_PROBE_RECEIPT, new Error("implicit Chrome probe").stack + "\\\\n");\\n'
+    + '    return null;\\n'
+    + '  }\\n'
+    + '  return uninstrumentedFindChrome(...args);\\n'
+    + '}\\n';
+  return { ...result, source };
+}
+`);
+  const { NODE_TEST_CONTEXT, ...baseEnv } = process.env;
+  const env = { ...baseEnv, ARCHIFY_CHROME_PROBE_RECEIPT: receipt };
+  delete env.ARCHIFY_CHROME;
+  const probeFiles = ['test/tree-timeline-showcase-layout.test.mjs', 'test/export-svg-delivery.test.mjs'];
+  const result = spawnSync(process.execPath, [
+    '--experimental-loader', loader, '--test', '--test-concurrency=2', ...probeFiles,
+  ], { cwd: repoRoot, encoding: 'utf8', env });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.match(result.stdout, /# tests \d+/, 'the nested runner must execute the suites');
+  assert.equal(fs.existsSync(receipt), false,
+    fs.existsSync(receipt) ? fs.readFileSync(receipt, 'utf8') : '');
+});
+
+test('shared visual browser stays lazy without ARCHIFY_CHROME and closes without launching', async () => {
+  const previous = process.env.ARCHIFY_CHROME;
+  delete process.env.ARCHIFY_CHROME;
+  try {
+    let launches = 0;
+    const pool = createSharedVisualBrowser(null, { createBrowser: () => { launches++; throw new Error('unexpected launch'); } });
+    assert.equal(launches, 0);
+    await pool.close();
+    await pool.close();
+    assert.equal(launches, 0);
+    const accessSync = fs.accessSync;
+    fs.accessSync = () => { throw new Error('unexpected Chrome probe'); };
+    try {
+      await createSharedVisualBrowser(null).close();
+    } finally {
+      fs.accessSync = accessSync;
+    }
+  } finally {
+    if (previous === undefined) delete process.env.ARCHIFY_CHROME;
+    else process.env.ARCHIFY_CHROME = previous;
+  }
+});
+
+test('shared visual browser isolates context storage and disposes each context exactly once', async () => {
+  const contexts = new Map();
+  const targets = new Map();
+  const subscribers = new Set();
+  const disposed = [];
+  let nextContext = 0;
+  let nextTarget = 0;
+  let nextSession = 0;
+  let browserLaunches = 0;
+  let browserCloses = 0;
+  const cdp = {
+    subscribe(callback) { subscribers.add(callback); return () => subscribers.delete(callback); },
+    async send(method, params = {}, sessionId) {
+      if (method === 'Target.createBrowserContext') {
+        const browserContextId = `context-${++nextContext}`;
+        contexts.set(browserContextId, new Map());
+        return { browserContextId };
+      }
+      if (method === 'Target.createTarget') {
+        const targetId = `target-${++nextTarget}`;
+        targets.set(targetId, { browserContextId: params.browserContextId });
+        return { targetId };
+      }
+      if (method === 'Target.attachToTarget') return { sessionId: `session-${++nextSession}` };
+      if (method === 'Page.enable' || method === 'Runtime.enable') return {};
+      if (method === 'Target.closeTarget') { targets.delete(params.targetId); return {}; }
+      if (method === 'Target.activateTarget' || method === 'Page.bringToFront') return {};
+      if (method === 'Target.disposeBrowserContext') {
+        disposed.push(params.browserContextId);
+        for (const [targetId, target] of targets) {
+          if (target.browserContextId === params.browserContextId) targets.delete(targetId);
+        }
+        contexts.delete(params.browserContextId);
+        return {};
+      }
+      if (method === 'Runtime.evaluate') {
+        const storage = contexts.get(targets.get(`target-${sessionId.replace('session-', '')}`).browserContextId);
+        const set = params.expression.match(/^localStorage\.setItem\('([^']+)', '([^']*)'\)$/);
+        if (set) { storage.set(set[1], set[2]); return { result: { value: undefined } }; }
+        const get = params.expression.match(/^localStorage\.getItem\('([^']+)'\)$/);
+        if (get) return { result: { value: storage.get(get[1]) ?? null } };
+      }
+      throw new Error(`Unexpected CDP call: ${method}`);
+    },
+  };
+  const pool = createSharedVisualBrowser(null, {
+    createBrowser: () => {
+      browserLaunches++;
+      return { cdp, sessionPromise: Promise.resolve('browser-session'), close: async () => { browserCloses++; } };
+    },
+  });
+  const first = await pool.acquire();
+  const second = await pool.acquire();
+  assert.equal(browserLaunches, 1);
+  assert.notEqual(first.browserContextId, second.browserContextId);
+  assert.notEqual(first.targetId, second.targetId);
+  const evaluate = async (lease, expression) => cdp.send('Runtime.evaluate', { expression }, await lease.sessionPromise);
+  await evaluate(first, "localStorage.setItem('pool', 'first')");
+  assert.equal((await evaluate(second, "localStorage.getItem('pool')")).result.value, null);
+  assert.equal((await evaluate(first, "localStorage.getItem('pool')")).result.value, 'first');
+  const originalTarget = first.targetId;
+  await first.resetPage();
+  assert.notEqual(first.targetId, originalTarget);
+  assert.equal(targets.has(originalTarget), false);
+  assert.equal((await evaluate(first, "localStorage.getItem('pool')")).result.value, 'first');
+  assert.equal((await evaluate(second, "localStorage.getItem('pool')")).result.value, null);
+  const firstClose = first.close();
+  assert.equal(first.close(), firstClose);
+  await firstClose;
+  assert.equal(disposed.filter(id => id === first.browserContextId).length, 1);
+  await second.close();
+  const poolClose = pool.close();
+  assert.equal(pool.close(), poolClose);
+  await poolClose;
+  assert.equal(browserCloses, 1);
+  assert.equal(contexts.size, 0);
+  assert.equal(targets.size, 0);
+  await assert.rejects(pool.acquire(), /closed/);
+});
+
+test('shared visual browser never retries a failed Chrome launch', async () => {
+  let launches = 0;
+  const pool = createSharedVisualBrowser(null, {
+    createBrowser: () => { launches++; throw new Error('launch failed'); },
+  });
+  await assert.rejects(pool.acquire(), /launch failed/);
+  await assert.rejects(pool.acquire(), /launch failed/);
+  await assert.rejects(pool.close(), /launch failed/);
+  assert.equal(launches, 1);
+});
+
+test('shared visual browser reports target crashes instead of retrying or hiding them', async () => {
+  const subscribers = new Set();
+  let browserCloses = 0;
+  const cdp = {
+    subscribe(callback) { subscribers.add(callback); return () => subscribers.delete(callback); },
+    async send(method) {
+      if (method === 'Target.createBrowserContext') return { browserContextId: 'context' };
+      if (method === 'Target.createTarget') return { targetId: 'target' };
+      if (method === 'Target.attachToTarget') return { sessionId: 'session' };
+      if (method === 'Target.disposeBrowserContext') return {};
+      return {};
+    },
+  };
+  const pool = createSharedVisualBrowser(null, {
+    createBrowser: () => ({ cdp, sessionPromise: Promise.resolve('browser-session'), close: async () => { browserCloses++; } }),
+  });
+  const lease = await pool.acquire();
+  for (const subscriber of subscribers) subscriber({ method: 'Inspector.targetCrashed' });
+  await assert.rejects(pool.acquire(), /Chrome target crashed/);
+  await assert.rejects(pool.close(), /Chrome target crashed/);
+  assert.equal(browserCloses, 1);
+  await lease.close();
+  assert.equal(subscribers.size, 0);
+});
 
 test('browser gate rejects an unavailable explicit browser instead of skipping', (t) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-browser-gate-'));
@@ -29,7 +227,7 @@ test('browser gate rejects an unavailable explicit browser instead of skipping',
 
 // Observe the public runner's child invocation without starting real browsers
 // in the ordinary Node matrix. The explicit browser gate supplies real coverage.
-function interceptedRun(t, outcome, args = []) {
+function interceptedRun(t, outcome, args = [], { daemon = false } = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-browser-gate-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const userCache = path.join(directory, 'user-cache');
@@ -38,28 +236,87 @@ function interceptedRun(t, outcome, args = []) {
   const preload = path.join(directory, 'capture-runner.cjs');
   fs.writeFileSync(preload, `
 const childProcess = require('node:child_process');
-childProcess.spawnSync = (command, args, options) => {
+childProcess.spawn = (command, args, options) => {
+  const child = new (require('node:events').EventEmitter)();
+  if (args.includes('--remote-debugging-pipe')) {
+    const { PassThrough } = require('node:stream');
+    const writePipe = new PassThrough();
+    const readPipe = new PassThrough();
+    child.stderr = new PassThrough();
+    child.stdio = [null, null, child.stderr, writePipe, readPipe];
+    child.pid = 42;
+    child.exitCode = child.signalCode = null;
+    child.kill = signal => child.emit('exit', null, signal);
+    let buf = '';
+    writePipe.setEncoding('utf8');
+    writePipe.on('data', chunk => {
+      buf += chunk;
+      let idx;
+      while ((idx = buf.indexOf('\\0')) >= 0) {
+        const raw = buf.slice(0, idx);
+        buf = buf.slice(idx + 1);
+        if (!raw) continue;
+        const msg = JSON.parse(raw);
+        if (msg.method === 'Target.getTargets') {
+          readPipe.write(JSON.stringify({ id: msg.id, result: { targetInfos: [] } }) + '\\0');
+        }
+      }
+    });
+    return child;
+  }
   const updateCache = options.env.ARCHIFY_UPDATE_CACHE_DIRECTORY;
   require('node:fs').writeFileSync(require('node:path').join(updateCache, 'fixture-update'), 'test receipt');
-  console.log(JSON.stringify({ command, args, cwd: options.cwd, chrome: options.env.ARCHIFY_CHROME, updateCache }));
-  return ${JSON.stringify(outcome)};
+  console.log(JSON.stringify({ command, args, cwd: options.cwd, chrome: options.env.ARCHIFY_CHROME, updateCache,
+    standard: options.env.ARCHIFY_CHROME_DAEMON, desktop: options.env.ARCHIFY_CHROME_DESKTOP_DAEMON }));
+  const outcome = ${JSON.stringify(outcome)};
+  setImmediate(() => child.emit('close', outcome.status, outcome.signal));
+  return child;
 };
 require('node:module').syncBuiltinESMExports();
 `);
   const result = spawnSync(process.execPath, ['--require', preload, runner, ...args], {
     cwd: directory,
     encoding: 'utf8',
-    env: { ...process.env, ARCHIFY_CHROME: process.execPath, ARCHIFY_UPDATE_CACHE_DIRECTORY: userCache },
+    env: { ...process.env, ARCHIFY_CHROME: process.execPath, ARCHIFY_CHROME_NO_DAEMON: daemon ? '0' : '1',
+      ARCHIFY_CHROME_DAEMON: 'stale', ARCHIFY_CHROME_DESKTOP_DAEMON: 'stale', ARCHIFY_UPDATE_CACHE_DIRECTORY: userCache },
   });
   assert.equal(fs.readFileSync(path.join(userCache, 'preserved'), 'utf8'), 'existing cache');
   assert.deepEqual(fs.readdirSync(userCache), ['preserved']);
   if (result.stdout.startsWith('{')) {
     const call = JSON.parse(result.stdout);
+    if (!daemon) {
+      assert.equal(call.standard, undefined);
+      assert.equal(call.desktop, undefined);
+    }
     assert.notEqual(call.updateCache, userCache, 'the browser gate must isolate update state');
     assert.equal(fs.existsSync(call.updateCache), false, 'temporary cache must be cleaned on success, failure and child termination');
   }
   return result;
 }
+
+test('browser gate shares one authenticated daemon endpoint per requested pointer mode', t => {
+  for (const desktop of [false, true]) {
+    const file = desktop ? 'test/focus-browser.test.mjs' : 'test/i18n-browser.test.mjs';
+    const result = interceptedRun(t, { status: 0 }, [file], { daemon: true });
+    assert.equal(result.status, 0, result.stderr);
+    const call = JSON.parse(result.stdout);
+    const cpuCount = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length;
+    const expectedConcurrency = Math.min(4, Math.max(2, cpuCount - 1));
+    if (supportsConcurrency) assert.ok(call.args.includes(`--test-concurrency=${expectedConcurrency}`));
+    const std = JSON.parse(call.standard);
+    assert.equal(typeof std.socket, 'string');
+    assert.match(std.token, /^[a-f0-9]{64}$/);
+    if (desktop) {
+      const desk = JSON.parse(call.desktop);
+      assert.equal(typeof desk.socket, 'string');
+      assert.notEqual(desk.socket, std.socket);
+      assert.match(desk.token, /^[a-f0-9]{64}$/);
+      assert.notEqual(desk.token, std.token);
+    } else {
+      assert.equal(call.desktop, undefined);
+    }
+  }
+});
 
 test('browser gate includes every browser suite without repeating ordinary Node suites', (t) => {
   const result = interceptedRun(t, { status: 0, signal: null });
@@ -146,31 +403,83 @@ for (const outcome of [{ status: 7, signal: null }, { status: null, signal: 'SIG
   });
 }
 
-test('CI and release use the same browser command and retain WebM decoding', () => {
+test('CI and release share the browser, WebM and site integration gates', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   assert.equal(manifest.scripts['test:browser'], 'node scripts/run-browser-tests.mjs');
-  for (const [workflow, browserJob, webmJob, browserCommand] of [
-    ['ci.yml', 'browser-regression', 'webm-decode', 'pnpm run test:browser --shard=${{ matrix.shard }}/${{ strategy.job-total }}'],
-    ['release.yml', 'release', 'release', 'pnpm run test:browser'],
-  ]) {
-    const jobs = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows', workflow), 'utf8')).jobs;
-    const gate = jobs[browserJob].steps.find(step => step.name === 'Run shared browser regression gate');
-    assert.equal(gate?.run, browserCommand, `${workflow} must invoke the shared gate`);
-    assert.equal(gate['working-directory'], undefined);
-    assert.equal(gate.env.ARCHIFY_CHROME, '${{ steps.setup-chrome.outputs.chrome-path }}');
-    if (workflow === 'ci.yml') {
-      const media = jobs[webmJob].steps.find(step => step.env?.CI_WEBM_PROFILE);
-      assert.equal(media?.env.CI_WEBM_PROFILE, '${{ needs.scope.outputs.webmProfile }}');
-      assert.equal(media.run, 'node test/webm-artifact.smoke.mjs "$CI_WEBM_PROFILE"');
-      const language = jobs.website.steps.find(step => step.run === 'node --test test/site-language-integration.mjs');
-      assert.equal(language?.if, "matrix.target == 'cloudflare'");
-      assert.ok(language.env.ARCHIFY_CHROME);
-      const builders = jobs['canonical-test'].steps.find(step => step.run?.includes("--test-name-pattern='custom site builders'"));
-      assert.equal(builders?.if, "needs.scope.outputs.scope == 'core' && needs.scope.outputs.generated == 'true' && needs.scope.outputs.website == 'false'");
-    } else {
-      assert.ok(jobs[webmJob].steps.some(step => step.run === 'pnpm run test:webm'));
-      assert.equal(manifest.scripts['test:webm'], 'node test/webm-artifact.smoke.mjs && node --test test/site-language-integration.mjs');
+  assert.equal(manifest.scripts['test:webm'], 'node test/webm-artifact.smoke.mjs && node --test test/site-language-integration.mjs');
+  const jobs = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/ci.yml'), 'utf8')).jobs;
+  const release = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/release.yml'), 'utf8')).jobs;
+  assert.equal(release[release.release.needs].uses, './.github/workflows/ci.yml');
+  const gate = jobs['browser-regression'].steps.find(step => step.name === 'Run shared browser regression gate');
+  assert.equal(gate.run, 'pnpm run test:browser --shard=${{ matrix.shard }}/${{ strategy.job-total }}');
+  assert.equal(gate['working-directory'], undefined);
+  assert.equal(gate.env.CI_BROWSER_PROFILE, '${{ needs.scope.outputs.browserProfile }}');
+  assert.equal(gate.env.CI_BROWSER_TESTS, '${{ needs.scope.outputs.browserTests }}');
+  const media = jobs['webm-decode'].steps.find(step => step.env?.CI_WEBM_PROFILE);
+  assert.equal(media?.env.CI_WEBM_PROFILE, '${{ needs.scope.outputs.webmProfile }}');
+  assert.equal(media.run, 'node test/webm-artifact.smoke.mjs "$CI_WEBM_PROFILE"');
+  const language = jobs.website.steps.find(step => step.run === 'node --test test/site-language-integration.mjs');
+  assert.equal(language?.if, "matrix.target == 'pages'", 'the site contract must survive a Pages-only PR');
+  for (const job of [jobs['browser-regression'], jobs['webm-decode'], jobs.website]) {
+    const setup = job.steps.find(step => step.uses === './.github/actions/setup-chrome');
+    const checks = job.steps.filter(step => step.env?.ARCHIFY_CHROME);
+    assert.ok(checks.length);
+    for (const step of checks) {
+      assert.ok(job.steps.indexOf(setup) < job.steps.indexOf(step));
+      assert.equal(step.env.ARCHIFY_CHROME, '${{ steps.' + setup.id + '.outputs.chrome-path }}');
     }
+  }
+  const builders = jobs['canonical-test'].steps.find(step => step.run?.includes("--test-name-pattern='custom site builders'"));
+  assert.equal(builders?.if, "needs.scope.outputs.scope == 'core' && needs.scope.outputs.generated == 'true' && needs.scope.outputs.website == 'false'");
+});
+
+test('Chrome uses a working system version from 120 onward and otherwise provisions stable Chrome', t => {
+  const action = parse(fs.readFileSync(path.join(repoRoot, '.github/actions/setup-chrome/action.yml'), 'utf8'));
+  const [probe, fallback] = action.runs.steps;
+  assert.equal(fallback.if, "steps.system.outputs.path == ''");
+  assert.match(fallback.uses, /^browser-actions\/setup-chrome@[0-9a-f]{40}$/);
+  assert.deepEqual(fallback.with, { 'chrome-version': 'stable', 'install-dependencies': true });
+  assert.equal(action.outputs['chrome-path'].value, '${{ steps.system.outputs.path || steps.fallback.outputs.chrome-path }}');
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-chrome-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const chrome = path.join(directory, 'google-chrome');
+  const output = path.join(directory, 'output');
+  for (const [version, usable] of [['119.9', false], ['120.0', true], ['150.8', true], ['invalid', false],
+    ['broken', false], ['130.0', false]]) {
+    fs.writeFileSync(chrome, `#!/bin/sh
+      if [ "$1" = --version ]; then
+        echo 'Google Chrome ${version}'
+        exit ${version === 'broken' ? 1 : 0}
+      fi
+      exit ${version === '130.0' ? 1 : 0}
+    `, { mode: 0o755 });
+    fs.writeFileSync(output, '');
+    const result = spawnSync('bash', ['-eo', 'pipefail', '-c', `timeout() { shift; "$@"; }
+${probe.run}`], {
+      encoding: 'utf8', env: { ...process.env, PATH: directory + path.delimiter + process.env.PATH, GITHUB_OUTPUT: output },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(output, 'utf8').trim(), usable ? `path=${chrome}` : '', version);
+  }
+});
+
+test('WebM checks the sandbox and installs FFmpeg only when absent', () => {
+  const jobs = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/ci.yml'), 'utf8')).jobs;
+  const steps = jobs['webm-decode'].steps;
+  const sandbox = steps.find(step => step.env?.CHROME_PATH);
+  assert.match(sandbox.run, /apparmor_restrict_unprivileged_userns/);
+  assert.match(sandbox.run, /apparmor_parser -r/);
+  assert.match(sandbox.run, /--dump-dom about:blank/);
+  assert.doesNotMatch(sandbox.run, /--no-sandbox/);
+  const install = steps.find(step => step.name === 'Install the WebM decoder');
+  for (const installed of [true, false]) {
+    const run = spawnSync('bash', ['-e', '-c', `
+      command() { [[ "$*" = "-v ffmpeg" ]] && return ${installed ? 0 : 1}; }
+      sudo() { echo "$*"; }
+      ${install.run}`], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    if (installed) assert.equal(run.stdout, '');
+    else assert.match(run.stdout, /apt-get update\napt-get install .* ffmpeg/);
   }
 });
 
@@ -227,20 +536,17 @@ test('CI browser profiles preserve the exact Atlas and media test inventories ac
     assert.notEqual(list(env).status, 0);
   }
   const ci = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/ci.yml'), 'utf8')).jobs;
-  const release = parse(fs.readFileSync(path.join(repoRoot, '.github/workflows/release.yml'), 'utf8')).jobs.release;
   const browser = job => job.steps.find(step => step.name === 'Run shared browser regression gate');
   assert.equal(browser(ci['browser-regression']).env.CI_BROWSER_PROFILE, '${{ needs.scope.outputs.browserProfile }}');
   assert.equal(browser(ci['browser-regression']).env.CI_BROWSER_TESTS, '${{ needs.scope.outputs.browserTests }}');
   assert.equal(ci.scope.outputs.browserTests, '${{ steps.classify.outputs.browserTests }}');
   assert.equal(browser(ci['browser-regression']).env.CI_STORY_BROWSER_OWNER,
     "${{ needs.scope.outputs.webm == 'true' && needs.scope.outputs.webmProfile != 'viewer' && 'webm' || 'browser' }}");
-  assert.equal(browser(release).env.CI_STORY_BROWSER_OWNER, 'webm');
-  assert.ok(release.steps.findIndex(step => step.run === 'pnpm run test:webm') < release.steps.indexOf(browser(release)));
 });
 
 test('changed browser profile runs only maintained suites and rejects invalid selections before launch', () => {
-  const files = ['test/desktop-reader-browser.test.mjs', 'test/viewer-chrome-layout.test.mjs',
-    'test/i18n-browser.test.mjs', 'test/export-browser.test.mjs'];
+  const files = ['test/i18n-browser.test.mjs', 'test/export-browser.test.mjs',
+    'test/desktop-reader-browser.test.mjs', 'test/viewer-chrome-layout.test.mjs'];
   const run = (selection, args = []) => spawnSync(process.execPath, [runner, ...args], {
     encoding: 'utf8', env: {
       ...process.env, ARCHIFY_CHROME: '', CI_BROWSER_PROFILE: 'changed',
@@ -249,7 +555,7 @@ test('changed browser profile runs only maintained suites and rejects invalid se
   });
   const listed = run(JSON.stringify(files), ['--list', '--shard=1/1']);
   assert.equal(listed.status, 0, listed.stderr);
-  assert.deepEqual(listed.stdout.trim().split('\n'), files.map(file => path.normalize(file)));
+  assert.deepEqual(listed.stdout.trim().split('\n').sort(), files.map(file => path.normalize(file)).sort());
   assert.match(run(JSON.stringify(files), ['--shard=1/1']).stderr, /require an executable Chrome\/Chromium/);
   const larger = [...files, 'test/story-choreography-browser.test.mjs'];
   const acrossShards = [1, 2, 3, 4].flatMap(index => {
@@ -258,6 +564,15 @@ test('changed browser profile runs only maintained suites and rejects invalid se
     return result.stdout.trim().split('\n');
   });
   assert.deepEqual(acrossShards.sort(), larger.map(file => path.normalize(file)).sort());
+  const heavy = ['visual-check', 'desktop-reader-browser', 'reader-layout-browser', 'packaged-examples-browser']
+    .map(name => `test/${name}.test.mjs`);
+  const focused = [...heavy, 'test/workflow-edge-label-contrast-browser.test.mjs', 'test/motion-governor-browser.test.mjs'];
+  for (let index = 1; index <= 4; index++) {
+    const shard = run(JSON.stringify(focused), ['--list', `--shard=${index}/4`]);
+    assert.equal(shard.status, 0, shard.stderr);
+    const paths = shard.stdout.trim().split('\n');
+    assert.equal(heavy.filter(file => paths.includes(path.normalize(file))).length, 1);
+  }
   for (const selection of ['', '[]', 'false', 'garbage', '["test/story-browser.test.mjs"]',
     '["test/missing-browser.test.mjs"]', '["test/geometry.test.mjs"]', JSON.stringify([files[0], files[0]])]) {
     const result = run(selection, ['--list', '--shard=1/1']);
@@ -327,12 +642,13 @@ test('CI media gates fail closed and run only for their affected responsibility'
   assert.equal(step.env.CI_BROWSER_PROFILE, '${{ needs.scope.outputs.browserProfile }}');
   assert.equal(step.env.CI_WEBM, '${{ needs.scope.outputs.webm }}');
   assert.equal(step.env.CI_WEBM_PROFILE, '${{ needs.scope.outputs.webmProfile }}');
+  assert.equal(step.env.CI_CODE_ANALYSIS, '${{ needs.scope.outputs.codeAnalysis }}');
   assert.equal(step.env.BROWSER_RESULT, '${{ needs.browser-regression.result }}');
   assert.equal(step.env.WEBM_RESULT, '${{ needs.webm-decode.result }}');
   const runAggregate = overrides => spawnSync('bash', ['-e', '-u', '-o', 'pipefail', '-c', step.run], {
     encoding: 'utf8', env: {
       ...process.env, SCOPE_RESULT: 'success', CI_SCOPE: 'full', CI_BROWSER: 'true',
-      CI_BROWSER_PROFILE: 'full', CI_WEBM: 'true', CI_WEBM_PROFILE: 'full',
+      CI_BROWSER_PROFILE: 'full', CI_WEBM: 'true', CI_WEBM_PROFILE: 'full', CI_CODE_ANALYSIS: 'false',
       BROWSER_RESULT: 'success', WEBM_RESULT: 'success', ...overrides,
     },
   });
@@ -356,6 +672,13 @@ test('CI media gates fail closed and run only for their affected responsibility'
           `${JSON.stringify(plan)} with ${key}=${result}`);
       }
     }
+  }
+  const analysisPlan = { CI_CODE_ANALYSIS: 'true', CI_SCOPE: 'core', CI_BROWSER_PROFILE: 'atlas', CI_BROWSER: 'true',
+    CI_WEBM: 'false', CI_WEBM_PROFILE: 'full', BROWSER_RESULT: 'success', WEBM_RESULT: 'skipped' };
+  assert.equal(runAggregate(analysisPlan).status, 0);
+  for (const [key, value] of [['CI_SCOPE', 'full'], ['CI_BROWSER_PROFILE', 'full'], ['CI_BROWSER', 'false'],
+    ['CI_WEBM', 'true'], ['WEBM_RESULT', 'success'], ['BROWSER_RESULT', 'skipped']]) {
+    assert.equal(runAggregate({ ...analysisPlan, [key]: value }).status, 1, `${key}=${value}`);
   }
   for (const plan of [
     { CI_SCOPE: '' }, { CI_SCOPE: 'unknown' }, { CI_SCOPE: 'docs' },

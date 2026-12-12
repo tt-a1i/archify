@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { once } from 'node:events';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
@@ -17,14 +16,7 @@ test('Architecture drift opens from the toolbar, navigates pinned source and dow
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-drift-download-'));
   let browser;
   t.after(async () => {
-    if (browser) {
-      if (browser.child.exitCode === null && browser.child.signalCode === null) {
-        const exit = once(browser.child, 'exit', { signal: AbortSignal.timeout(5_000) }).catch(() => {});
-        await browser.cdp.send('Browser.close').catch(() => {});
-        await exit;
-      }
-      await browser.close();
-    }
+    await browser?.close();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   const fixture = paths ? null : driftFixture(t);

@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { captureAtomicOutput } from '../archify/renderers/shared/atomic-output.mjs';
-import { highlightSourceLines } from '../archify/story/code-highlight.mjs';
+import { excerptTokenSpans, highlightSourceLines } from '../archify/story/code-highlight.mjs';
 import { fromStoryBriefToChoreography, normalizeChoreographySpec } from '../archify/story/choreography-plan.mjs';
 import { writeStoryOutput } from '../archify/story/output.mjs';
 import { compileStoryStillSvg, compileStorySvg, createCompiledStoryTheme } from '../archify/story/story-svg.mjs';
@@ -63,6 +63,14 @@ test('source highlighting infers language and keeps token positions across multi
   assert.deepEqual(shown[0], { start: 0, end: 30, kind: 'comment' });
   assert.deepEqual(shown.at(-2), { start: 46, end: 47, kind: 'number' });
   assert.equal(highlightSourceLines('README.unrecognized', source, [1, 2]).size, 0);
+
+  const indented = excerptTokenSpans('test.js', source, [2, 3], 2);
+  const display = source[1].replace(/\t/g, '  ').slice(2);
+  assert.deepEqual(indented.get(2).map(({ start, end, kind }) => [display.slice(start, end), kind]), [
+    ['return "still a comment"; */', 'comment'], ['const', 'keyword'],
+    ['=', 'operator'], ['5', 'number'], [';', 'operator'],
+  ]);
+  assert.equal(indented.has(3), false);
 });
 
 function multiViewFixtures(dir) {

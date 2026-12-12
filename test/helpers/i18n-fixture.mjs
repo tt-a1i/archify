@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { runFast } from './cli.mjs';
+import { execFile, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -95,7 +96,23 @@ export function createLocaleFixture() {
   after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   let sequence = 0;
 
-  function run(type, document, command = 'render') {
+  async function run(type, document, command = 'render') {
+    const id = sequence++;
+    const input = path.join(tmp, `${id}-${type}.json`);
+    const output = path.join(tmp, `${id}-${type}.html`);
+    fs.writeFileSync(input, JSON.stringify(document));
+    const args = command === 'render'
+      ? ['render', type, input, output]
+      : ['validate', type, input, '--json'];
+    const result = await runFast(args, { cwd: skillRoot });
+    return {
+      ...result,
+      output,
+      html: result.status === 0 && command === 'render' ? fs.readFileSync(output, 'utf8') : '',
+    };
+  }
+
+  function runAsync(type, document, command = 'render') {
     const id = sequence++;
     const input = path.join(tmp, `${id}-${type}.json`);
     const output = path.join(tmp, `${id}-${type}.html`);
@@ -103,12 +120,18 @@ export function createLocaleFixture() {
     const args = command === 'render'
       ? [cli, 'render', type, input, output]
       : [cli, 'validate', type, input, '--json'];
-    const result = spawnSync(process.execPath, args, { cwd: skillRoot, encoding: 'utf8' });
-    return {
-      ...result,
-      output,
-      html: result.status === 0 && command === 'render' ? fs.readFileSync(output, 'utf8') : '',
-    };
+    return new Promise(resolve => {
+      execFile(process.execPath, args, { cwd: skillRoot, encoding: 'utf8' }, (error, stdout, stderr) => {
+        const status = error ? (Number.isInteger(error.code) ? error.code : 1) : 0;
+        resolve({
+          status,
+          stdout,
+          stderr,
+          output,
+          html: status === 0 && command === 'render' ? fs.readFileSync(output, 'utf8') : '',
+        });
+      });
+    });
   }
 
   function deliverKoreanFixture() {
@@ -181,5 +204,5 @@ export function createLocaleFixture() {
     return JSON.parse(result.stdout);
   }
 
-  return { tmp, run, deliverKoreanFixture, deliverJapaneseFixture, cliJson };
+  return { tmp, run, runAsync, deliverKoreanFixture, deliverJapaneseFixture, cliJson };
 }

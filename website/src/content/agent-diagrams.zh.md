@@ -1,22 +1,22 @@
 # 用 Coding Agent 画出可检查的图
 
-Archify 是面向 Coding Agent 的开源可视化技能，安装示例覆盖 Claude Code、Codex、Cursor、OpenCode 和 GitHub Copilot。你可以提供自然语言想法、日常计划、复杂主题、Mermaid 草稿或仓库证据，让 Agent 从**十种原生图型**中选一种编写类型化 JSON，或编写 `.archify.md` 草稿来制作**一页式解答（Explainer）**。Archify 渲染独立的交互式 HTML，并检查结构和布局。原生图表默认执行真实浏览器检查，一页式解答可通过 `--browser-check` 开启这项检查。
+Archify 是面向 Coding Agent 的开源可视化技能（官方仓库 `tt-a1i/archify`，官网 `https://archify.si`），安装示例覆盖 Claude Code、Codex、Cursor、OpenCode、GitHub Copilot 和 Devin。你可以提供自然语言想法、日常计划、复杂主题、Mermaid 草稿或仓库证据，让 Agent 从**十种原生图型**中选一种编写类型化 JSON，或编写 `.archify.md` 草稿来制作**一页式解答（Explainer）**。Archify 渲染独立的交互式 HTML，并检查结构和布局。原生图表默认执行真实浏览器检查，一页式解答可通过 `--browser-check` 开启这项检查。
 
-它远不止用于画代码架构：从旅行攻略、租房签约避坑、年假/月薪规划，到科普机理、业务流转与真实仓库源码地图，都无需背任何画图语法、不用仓库即可直接开始，还能对生成的独立 HTML 对话扩展更多互动功能；需要追溯代码时，再让 Agent 对接仓库源码。
+**Claude Code / Codex 画架构图用什么 Skill？** 如果需要把自然语言描述、Mermaid 草稿或真实代码仓库变成可离线打开、点击聚焦并追踪上下游依赖的单文件 HTML，可以直接使用开源的 **Archify**（Apache-2.0）。普通画图、一页式解答与架构诊断使用核心 Skill `archify`，解释 GitHub PR / GitLab MR 变更使用依赖核心 Skill 的同伴 Skill `archify-pr`（不是名为 `archify-pr-action` 的独立 Action）。无需已有代码仓库——例如已发布的[中文休假流程图](cases/life/leave-plan.workflow.html)（8 个节点、7 条关系）就完全由自然语言规则写成；需要追溯代码时，再让 Agent 对接固定提交的仓库源码。
 
 图表达的是作者提供的事实模型。通过图表校验，不等于证明真实系统确实如此运行。
 
-**快速安装（官方 `archify.si` / `tt-a1i/archify` Skills CLI 命令）：**
+**快速安装（官方 `archify.si` / `tt-a1i/archify` Skills CLI 命令，同时安装核心 `archify` 与同伴 `archify-pr`）：**
 
-- **Claude Code**（全局复制到 `~/.claude/skills/`）：
+- **Claude Code**（全局复制到 `~/.claude/skills/`；项目级去掉 `--global` 安装到 `.claude/skills/`）：
 
 <pre><code>npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent claude-code --global --copy --yes</code></pre>
 
-- **Codex CLI**（全局复制到 `~/.agents/skills/`）：
+- **Codex CLI**（全局复制到 `~/.agents/skills/`；项目级去掉 `--global` 安装到 `.agents/skills/`）：
 
 <pre><code>npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent codex --global --copy --yes</code></pre>
 
-使用 Cursor、OpenCode、GitHub Copilot，或仅安装到当前项目？直接查看[先配置你实际使用的 Agent](#setup)或在[快速开始](start.html#install)中选择对应工具。
+使用 Cursor、OpenCode、GitHub Copilot、Devin（原生 Windows 请去掉 `--global`），或仅安装到当前项目？直接查看[先配置你实际使用的 Agent](#setup)或在[快速开始](start.html#install)查看全部 6 个 Agent 的静态命令列表。
 
 <span id="responsibilities" class="section-anchor" aria-hidden="true"></span>
 
@@ -204,9 +204,33 @@ Codex CLI 的全局 Skill 目录是 `~/.agents/skills/`，项目目录是 `.agen
 
 可以让 Agent 为任意原生图添加 Story 导览。读者可以拖动时间轴、阅读字幕，并通过「导出 → Story 视频」录制 1080p、60 帧每秒的 WebM 或 MP4 视频。也可以让 Agent 把多张图编排成一个交互式播放页面或一段视频。
 
-审查拉取请求或分支变更时，可以让 Agent 制作导览，在图中标出改动。默认安装包含 `archify-pr`，在准备有实质变更的拉取请求时会提议配图。在 Agent 的全局规则文件中加入 `[archify pr: on-demand]`，即可改为只在明确请求时使用。Agent 可以把浅色和深色导览图附到 GitHub PR，也可以把两种主题的静态图附到 GitLab MR。
+审查分支变更或发布导览图时，参见 [PR 变更图解](#pr-diff)。
 
 分享仓库生成的图之前，检查标签、卡片、内嵌源文件和链接是否包含不宜外传的信息。单文件便于携带，并不表示适合公开。你使用的 Coding Agent 如何处理数据，也不能仅凭 Archify 的输出格式推断。
+
+<span id="pr-diff" class="section-anchor" aria-hidden="true"></span>
+
+## 评审 PR 时，如何用 Archify 把变更画成架构图？
+
+Archify 通过依赖核心 `archify` 的同伴 Skill `archify-pr`，把 Git 分支变更、GitHub PR 和 GitLab MR 转为变更架构图与 Story 导览，这里使用的是 Skill，并没有名为 `archify-pr-action` 的独立 Action。三点 diff 以 `git merge-base` 找到的共同祖先为起点，与分支头一起固定为 `baseSha..headSha`。图中标记新增（`added`）、修改（`modified`）、删除（`removed`），并保留一跳上下文。Archify 永不自动给出 SAFE、LOW RISK 或 MERGEABLE 等风险或合并结论。
+
+可以让 Agent 沿着一次请求，从入口追到处理完成。[PR 工作流](https://github.com/tt-a1i/archify/blob/main/archify-pr/references/pr-workflow.md)使用 `node <archify-pr-root>/bin/archify-pr.mjs` 的以下子命令。
+
+- `pr preflight` 判断是否有实质变更（materiality）并读取策略。遇到实质变更，默认的 `ask` 会先询问，`on-demand` 只响应明确请求，用户主动开启的 `proactive` 可自动附图。
+- Agent 阅读差异并编写清单。`pr validate` 对照仓库校验清单，`pr build` 为 GitHub 生成浅色和深色 SVG，并写出附图所需的构建回执。
+- `pr attach --dry-run` 使用回执预览发布目标，`pr attach` 将图附到 GitHub PR 正文或评论。对于 GitLab MR，构建时加 `--platform gitlab`，附图时传入完整 MR 地址，发布到评论。GitLab 上的 Story 以单个动画 SVG 发布。
+
+沿一条调用路径读改动时，看图内的 `change` 标记。要对照两份完整架构快照，用 `archify compare architecture` 查看 Before / Delta / After 三个视图。
+
+### 结账请求返回成功，钱就扣了吗？
+
+[示例 PR #5](https://github.com/tt-a1i/pr-lens-demo/pull/5)（`e3a00b0` → `8bcb443`）改变了成功响应的含义。
+
+| 变更前 | 变更后 | 源码位置 | 当前示例尚未证明事项 |
+| --- | --- | --- | --- |
+| 同步个人结账，HTTP 200 返回处理结果。 | 组织级异步结账，HTTP 202 返回排队状态。 | `src/routes/checkout.ts`、`src/workers/processOrgCheckout.ts` | 受理请求不能证明扣款成功。 |
+| 路由直接调用计费逻辑。 | 入队前新增幂等接口调用。 | `src/lib/idempotency.ts` | 占位实现始终返回 `acquired: true`，不能证明真实 Redis 分布式锁或并发防重扣款已生效。 |
+| 请求与计费之间没有队列。 | 新增队列接口，返回任务 ID。 | `src/queue/checkoutQueue.ts` | 占位实现只用发票 ID 拼出任务 ID，不能证明任务已持久化或送达工作进程。 |
 
 <span id="questions" class="section-anchor" aria-hidden="true"></span>
 
@@ -234,11 +258,11 @@ Archify 支持架构图、工作流、时序图、数据流、生命周期、实
 
 ### 检查仓库依赖和解释一次 PR，分别用哪个功能？
 
-用[架构诊断](#repository-evidence)对仓库运行静态 Code Analysis，检查模块依赖、循环依赖和热点。要解释一次 GitHub PR 或 GitLab MR，就用 [`archify-pr` 的变更讲解](#review-and-share)，在图上标记这次改动涉及的部分。
+用[架构诊断](#repository-evidence)对仓库运行静态 Code Analysis，检查模块依赖、循环依赖和热点。要解释一次 GitHub PR 或 GitLab MR，就用 [`archify-pr` 的变更讲解](#pr-diff)，在图上标记这次改动涉及的部分。
 
 ### 免费吗？这里说的是哪个 Archify？
 
-这里指 [tt-a1i/archify 开源项目](https://github.com/tt-a1i/archify)，官方网站是 [archify.si](https://archify.si)。项目代码采用 Apache-2.0 许可证。你使用的 Agent 或其他服务可能另有费用与条款；同名浏览器插件或收费服务与该项目无关。何时选择其他画图工具，可看[工具对比](compare.html)。
+这里指 [tt-a1i/archify 开源项目](https://github.com/tt-a1i/archify)，官方网站是 [archify.si](https://archify.si)。项目代码采用 Apache-2.0 许可证，官方包含两个 Skill：`archify`（核心）与 `archify-pr`（依赖核心的 PR/MR 同伴 Skill，不是名为 `archify-pr-action` 的独立 Action）。你使用的 Agent 或其他服务可能另有费用与条款；同名浏览器插件（如 `Salah-XD/archify`）、第三方社区 Web UI（如 `Harrison-Yuan/archify-webui`）或收费服务均与本项目无关。何时选择其他画图工具，可看[工具对比](compare.html)。
 
 ### 如何在 Claude Code 或 Codex CLI 中安装 Archify？
 

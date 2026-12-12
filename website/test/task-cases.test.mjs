@@ -29,7 +29,7 @@ function rejects(records, pattern, artifacts = selected, root = docs) {
 test('task-case publication accepts the real bilingual Gallery bindings', () => {
   assert.equal(taskCases.length, 3);
   assert.deepEqual(taskCases.map(item => item.slug), ['cache-miss-flow', 'event-stream-delivery', 'checkout-request-waterfall']);
-  assert.equal(sitePages.filter(page => page.startsWith('cases/')).length, 16);
+  assert.equal(sitePages.filter(page => page.startsWith('cases/')).length, 17);
   validateTaskCases(clone(taskCases), clone(selected));
 });
 
@@ -93,7 +93,7 @@ test('task-case publication rejects changed artifact and source bytes before met
 
 test('all six built task answers publish static content, reciprocal metadata, and discovery entries', () => {
   const sitemapUrls = parseSitemap(fs.readFileSync(path.join(output, 'sitemap.xml'), 'utf8'));
-  assert.equal(sitemapUrls.length, 290);
+  assert.equal(sitemapUrls.length, 294);
   const llms = fs.readFileSync(path.join(output, 'llms-full.txt'), 'utf8');
   assert.ok(!llms.includes('[[TASK_CASE_ANSWERS]]'));
   assert.ok(!sitemapUrls.some(url => /p99.*(?:task|answer)/.test(url)));

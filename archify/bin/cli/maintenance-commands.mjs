@@ -7,6 +7,8 @@ import {
   artifactIdentity,
   checkerDiagnostics,
   checkerOutputLimitDiagnostics,
+  cliConsole,
+  cliCwd,
   diagnostic,
   exitFrom,
   extractRepoRootArgs,
@@ -16,7 +18,9 @@ import {
   rendererEnv,
   rendererFailure,
   rendererPath,
+  runArtifactStage,
   runNode,
+  setCliExitCode,
   skillRoot,
   usage,
 } from './runtime.mjs';
@@ -27,15 +31,17 @@ import {
   releaseOwnedStagingBindings,
 } from './staging.mjs';
 
-function commandExamples(args) {
+function commandExamples(args, { prepare = false } = {}) {
   const unknown = args.find((arg) => arg.startsWith('--'));
   if (unknown) fail(`Unknown examples option "${unknown}".`);
   if (args.length) fail(usage());
+  if (prepare) return true;
   const result = runNode([path.join(skillRoot, 'scripts/render-examples.mjs')], { cwd: skillRoot });
   if (result.status !== 0) exitFrom(result);
 }
 
-async function commandGuide(args) {
+async function commandGuide(args, { prepare = false } = {}) {
+  const output = cliConsole();
   let lang;
   let json = false;
   const queryParts = [];
@@ -72,20 +78,20 @@ async function commandGuide(args) {
   if (!query) {
     const selectedLang = lang || 'en';
     if (json) {
-      console.log(JSON.stringify({
+      output.log(JSON.stringify({
         ok: true,
         mode: 'list',
         lang: selectedLang,
         recipes: guide.listScenarioRecipes(selectedLang),
       }, null, 2));
     } else {
-      console.log(guide.formatScenarioList(selectedLang));
+      output.log(guide.formatScenarioList(selectedLang));
     }
     return;
   }
 
   const result = guide.recommendScenario(query, lang ? { lang } : {});
-  console.log(json ? JSON.stringify(result, null, 2) : guide.formatScenarioRecommendation(result));
+  output.log(json ? JSON.stringify(result, null, 2) : guide.formatScenarioRecommendation(result));
 }
 
 async function commandBrands(args) {
@@ -114,14 +120,14 @@ async function commandBrands(args) {
         ...(capture.resolved.contentType ? { contentType: capture.resolved.contentType } : {}),
       },
     };
-    console.log(json ? JSON.stringify(result, null, 2) : JSON.stringify(result.brand));
+    cliConsole().log(json ? JSON.stringify(result, null, 2) : JSON.stringify(result.brand));
     return;
   }
   const query = positional.join(' ').trim();
   const { listBrandMarks } = await import('../../renderers/shared/brand-marks.mjs');
   const marks = listBrandMarks(query);
   if (json) {
-    console.log(JSON.stringify({
+    cliConsole().log(JSON.stringify({
       schemaVersion: 1,
       ok: true,
       command: 'brands',
@@ -133,7 +139,7 @@ async function commandBrands(args) {
     return;
   }
   if (!marks.length) {
-    console.log(`No built-in brand matched "${query}". Run "archify brands capture <url> --json", then use the returned digest-pinned brand value.`);
+    cliConsole().log(`No built-in brand matched "${query}". Run "archify brands capture <url> --json", then use the returned digest-pinned brand value.`);
     return;
   }
   const grouped = new Map();
@@ -143,16 +149,16 @@ async function commandBrands(args) {
     else grouped.set(mark.category, [mark]);
   }
   for (const [category, entries] of grouped) {
-    console.log(`${category}: ${entries.map((mark) => mark.id).join(', ')}`);
+    cliConsole().log(`${category}: ${entries.map((mark) => mark.id).join(', ')}`);
   }
 }
 
-function commandDemo(args) {
+async function commandDemo(args) {
   const unknown = args.find((arg) => arg.startsWith('--'));
   if (unknown) fail(`Unknown demo option "${unknown}".`);
   if (args.length > 1) fail(usage());
 
-  const outputDirectory = path.resolve(args[0] || process.cwd());
+  const outputDirectory = path.resolve(cliCwd(), args[0] || cliCwd());
   const output = path.join(outputDirectory, 'archify-demo.html');
   const input = path.join(skillRoot, 'examples/web-app.architecture.json');
 
@@ -162,12 +168,12 @@ function commandDemo(args) {
     fail(`Could not create demo directory "${outputDirectory}": ${error.message}`, 1);
   }
 
-  const result = runNode([rendererPath('architecture'), input, output]);
+  const result = await runArtifactStage([rendererPath('architecture'), input, output]);
   if (result.status !== 0) exitFrom(result);
 
-  console.log(`\nDemo ready: ${output}`);
-  console.log('Next: open the HTML in your browser, then render your own diagram:');
-  console.log('  archify render architecture <input.json> <output.html>');
+  cliConsole().log(`\nDemo ready: ${output}`);
+  cliConsole().log('Next: open the HTML in your browser, then render your own diagram:');
+  cliConsole().log('  archify render architecture <input.json> <output.html>');
 }
 
 function migrationPathDiagnostics(error, sourcePath, destinationPath) {
@@ -302,8 +308,8 @@ async function commandMigrate(args) {
     fail('Usage: archify migrate workflow <old.json> <new.json> --to-schema 2 [--output portable.html] [--json] [--repo-root path]');
   }
 
-  const sourcePath = path.resolve(sourceArgument);
-  const destinationPath = path.resolve(destinationArgument);
+  const sourcePath = path.resolve(cliCwd(), sourceArgument);
+  const destinationPath = path.resolve(cliCwd(), destinationArgument);
   let sourceBytes;
   let sourceDocument;
   const reportMigrationFailure = ({ status = 1, ...details }) => {
@@ -315,9 +321,9 @@ async function commandMigrate(args) {
       sourceBytes,
       fromSchemaVersion: sourceDocument?.schema_version,
     });
-    if (options.json) console.log(JSON.stringify(report, null, 2));
-    else console.error(formatDiagnostics(report.error, report.diagnostics));
-    process.exitCode = status;
+    if (options.json) cliConsole().log(JSON.stringify(report, null, 2));
+    else cliConsole().error(formatDiagnostics(report.error, report.diagnostics));
+    setCliExitCode(status);
   };
   try {
     sourceBytes = fs.readFileSync(sourcePath);
@@ -481,7 +487,7 @@ async function commandMigrate(args) {
       },
     );
     candidateBinding = candidateCapture.binding;
-    const render = runNode([rendererPath('workflow'), candidatePath, artifactPath], {
+    const render = await runArtifactStage([rendererPath('workflow'), candidatePath, artifactPath], {
       stdio: 'pipe',
       env: rendererEnv(activeQualityProfile, repoArgs.repoRoot, true),
     });
@@ -501,7 +507,7 @@ async function commandMigrate(args) {
     });
 
     const checkMaxBuffer = artifactCheckMaxBuffer();
-    const check = runNode([path.join(skillRoot, 'scripts/check-render-output.mjs'), artifactPath], {
+    const check = await runArtifactStage([path.join(skillRoot, 'scripts/check-render-output.mjs'), artifactPath], {
       stdio: 'pipe',
       maxBuffer: checkMaxBuffer,
     });
@@ -767,11 +773,11 @@ async function commandMigrate(args) {
       destinationBytes,
       fromSchemaVersion: sourceDocument.schema_version,
     });
-    if (options.json) console.log(JSON.stringify(report, null, 2));
+    if (options.json) cliConsole().log(JSON.stringify(report, null, 2));
     else if (sourceDocument.schema_version === 1) {
-      console.log(`migrated workflow schema v1→v2: ${sourcePath} → ${destinationPath}`);
+      cliConsole().log(`migrated workflow schema v1→v2: ${sourcePath} → ${destinationPath}`);
     } else {
-      console.log(`verified workflow schema v2 migration: ${sourcePath} → ${destinationPath}`);
+      cliConsole().log(`verified workflow schema v2 migration: ${sourcePath} → ${destinationPath}`);
     }
   } catch (error) {
     const migrationDiagnostics = Array.isArray(error?.archifyDiagnostics)
@@ -801,7 +807,7 @@ async function commandMigrate(args) {
         );
       }
     } catch (error) {
-      console.error(`Warning: could not remove workflow migration staging directory "${stagingDirectory}": ${error.message}`);
+      cliConsole().error(`Warning: could not remove workflow migration staging directory "${stagingDirectory}": ${error.message}`);
     }
   }
 }

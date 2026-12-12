@@ -1,3 +1,4 @@
+import { rendererEnv } from '../shared/renderer-context.mjs';
 import { componentBox } from '../shared/layout-report.mjs';
 import {
   asArray, isFinitePoint, formatRect, rectsOverlap, componentSeparationOptions,
@@ -74,7 +75,7 @@ export function createArchitectureValidator({
     }));
     const problems = [];
     const diagnostics = [];
-    const quality = process.env.ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile;
+    const quality = rendererEnv().ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile;
     if (resolvedBoundaryTitles.readabilityProblem) {
       problems.push(resolvedBoundaryTitles.readabilityProblem);
     }
@@ -697,7 +698,7 @@ export function createArchitectureValidator({
         && hasAutomaticRouteGeometry(right) && !right.labelAt,
       routeHint: 'adjust route/via or fromSide/toSide so distinct connections do not visually merge'
     }));
-    if ((process.env.ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile) === 'showcase') {
+    if ((rendererEnv().ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile) === 'showcase') {
       const collisions = collectArrowheadCollisions({
         routedRelations: asArray(arch.connections)
           .filter((conn) => components.has(conn.from) && components.has(conn.to) && hasAutomaticRouteGeometry(conn) && !conn.labelAt)

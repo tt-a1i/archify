@@ -1,3 +1,4 @@
+import { runCliInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -27,7 +28,7 @@ import {
 const templatePath = path.join(skillRoot, 'assets/template.html');
 const { tmp, run, deliverKoreanFixture, deliverJapaneseFixture, cliJson } = createLocaleFixture();
 
-test('zh-CN localizes renderer-owned output across all five modes without translating authored content', () => {
+test('zh-CN localizes renderer-owned output across all five modes without translating authored content', async () => {
   assert.deepEqual(SUPPORTED_LOCALES, ['en', 'zh-CN', 'zh-TW', 'es', 'ko', 'ar', 'ru', 'th', 'ja', 'pt-BR']);
   for (const type of Object.keys(EXAMPLES)) {
     const document = example(type);
@@ -35,7 +36,7 @@ test('zh-CN localizes renderer-owned output across all five modes without transl
     document.meta.locale = 'zh-CN';
     delete document.meta.subtitle;
 
-    const result = run(type, document);
+    const result = await run(type, document);
     assert.equal(result.status, 0, `${type}: ${result.stderr || result.stdout}`);
     assert.match(result.html, /^<!DOCTYPE html>\n<html lang="zh-CN"/);
     assert.match(result.html, /<svg\b[^>]*\blang="zh-CN"/);
@@ -50,7 +51,7 @@ test('zh-CN localizes renderer-owned output across all five modes without transl
   }
 });
 
-test('explicit en, zh-CN, and ko preserve complete authored field inventories across all five modes', () => {
+test('explicit en, zh-CN, and ko preserve complete authored field inventories across all five modes', async () => {
   for (const type of Object.keys(EXAMPLES)) {
     const english = authoredExample(type, 'en');
     const chinese = authoredExample(type, 'zh-CN');
@@ -73,7 +74,7 @@ test('explicit en, zh-CN, and ko preserve complete authored field inventories ac
 
     for (const candidate of [english, chinese, korean]) {
       const locale = candidate.document.meta.locale;
-      const result = run(type, candidate.document);
+      const result = await run(type, candidate.document);
       assert.equal(result.status, 0, `${type}/${locale}: ${result.stderr || result.stdout}`);
       assert.match(result.html, new RegExp(`^<!DOCTYPE html>\\n<html lang="${locale}"`));
       assert.match(result.html, new RegExp(`<svg\\b[^>]*\\blang="${locale}"`));
@@ -95,7 +96,7 @@ test('explicit en, zh-CN, and ko preserve complete authored field inventories ac
   }
 });
 
-test('omitted locale preserves non-English authored content and the English Viewer contract in all five modes', () => {
+test('omitted locale preserves non-English authored content and the English Viewer contract in all five modes', async () => {
   for (const type of Object.keys(EXAMPLES)) {
     const document = example(type);
     const authoredTitle = `作者内容-${type}`;
@@ -103,7 +104,7 @@ test('omitted locale preserves non-English authored content and the English View
     delete document.meta.locale;
     delete document.meta.subtitle;
 
-    const result = run(type, document);
+    const result = await run(type, document);
     assert.equal(result.status, 0, `${type}: ${result.stderr || result.stdout}`);
     assert.match(result.html, /^<!DOCTYPE html>\n<html lang="en"/);
     assert.ok(result.html.includes(`<title>${authoredTitle} Diagram</title>`), `${type}: authored title changed`);
@@ -155,7 +156,7 @@ test('checked-in Japanese fixture validates and delivers a fully-authored ja arc
   assert.match(delivery.artifact.sha256, /^[a-f0-9]{64}$/);
 });
 
-test('malformed locale tags fail schema validation in every mode', () => {
+test('malformed locale tags fail schema validation in every mode', async () => {
   const invalidLocales = ['123', 'x', 'en_US', 'a'.repeat(40)];
   for (const [index, type] of Object.keys(EXAMPLES).entries()) {
     for (const locale of invalidLocales) {
@@ -168,7 +169,7 @@ test('malformed locale tags fail schema validation in every mode', () => {
       });
     }
     const locale = invalidLocales[index % invalidLocales.length];
-    const result = run(type, localeDocument(type, { locale }), 'validate');
+    const result = await run(type, localeDocument(type, { locale }), 'validate');
     assert.notEqual(result.status, 0, `${type}: malformed locale ${locale} unexpectedly passed`);
     const payload = JSON.parse(result.stdout);
     assert.equal(payload.ok, false);
@@ -176,13 +177,13 @@ test('malformed locale tags fail schema validation in every mode', () => {
   }
 });
 
-test('a well-formed but unregistered locale passes validation, falls back to English chrome, and discloses the fallback', () => {
+test('a well-formed but unregistered locale passes validation, falls back to English chrome, and discloses the fallback', async () => {
   // Region and script variants are distinct tags: none collapses onto a
   // bundled catalog without explicit data.
   for (const locale of ['fr', 'zh-HK', 'zh-Hant', 'es-MX', 'ko-KR']) {
     const document = example('architecture');
     document.meta.locale = locale;
-    const validated = run('architecture', document, 'validate');
+    const validated = await run('architecture', document, 'validate');
     assert.equal(validated.status, 0, `${locale}: ${validated.stderr || validated.stdout}`);
     assert.equal(JSON.parse(validated.stdout).ok, true, locale);
     assert.match(
@@ -197,14 +198,14 @@ test('a well-formed but unregistered locale passes validation, falls back to Eng
   for (const type of Object.keys(EXAMPLES)) {
     const document = example(type);
     document.meta.locale = 'fr';
-    const rendered = run(type, document);
+    const rendered = await run(type, document);
     assert.equal(rendered.status, 0, `${type}: ${rendered.stderr || rendered.stdout}`);
     assert.match(rendered.html, /^<!DOCTYPE html>\n<html lang="en"/, `${type}: did not fall back to en`);
     assert.match(rendered.html, />Export diagram</, type);
   }
 });
 
-test('a previously unsupported locale localizes renderer-owned output once meta.translations supplies it, with partial coverage falling back to English key by key', () => {
+test('a previously unsupported locale localizes renderer-owned output once meta.translations supplies it, with partial coverage falling back to English key by key', async () => {
   const report = validateTranslations(FR_PARTIAL_TRANSLATIONS);
   assert.ok(report.coveredKeys > 0 && report.coveredKeys < report.totalKeys, 'fixture should demonstrate partial, not full or empty, coverage');
   assert.deepEqual(report.placeholderMismatches, []);
@@ -215,7 +216,7 @@ test('a previously unsupported locale localizes renderer-owned output once meta.
     document.meta.translations = FR_PARTIAL_TRANSLATIONS;
     delete document.meta.subtitle;
 
-    const result = run(type, document);
+    const result = await run(type, document);
     assert.equal(result.status, 0, `${type}: ${result.stderr || result.stdout}`);
     assert.match(result.html, /^<!DOCTYPE html>\n<html lang="fr"/, type);
     assert.match(result.html, /<svg\b[^>]*\blang="fr"/, type);
@@ -231,7 +232,7 @@ test('a previously unsupported locale localizes renderer-owned output once meta.
   }
 });
 
-test('translations with unknown keys or mismatched interpolation placeholders are reported and fall back to English per key', () => {
+test('translations with unknown keys or mismatched interpolation placeholders are reported and fall back to English per key', async () => {
   const document = example('architecture');
   document.meta.locale = 'fr';
   document.meta.translations = {
@@ -241,7 +242,7 @@ test('translations with unknown keys or mismatched interpolation placeholders ar
   };
   delete document.meta.subtitle;
 
-  const result = run('architecture', document);
+  const result = await run('architecture', document);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   // node.focus falls back to English because {wrongPlaceholder} does not
   // match the canonical {label} token — never a raw or broken template.
@@ -257,7 +258,7 @@ function embeddedMessages(html) {
   return JSON.parse(embedded[1]);
 }
 
-test('bundled es, ko, and ar render from meta.locale alone in all five modes and match supplied catalogs', () => {
+test('bundled es, ko, and ar render from meta.locale alone in all five modes and match supplied catalogs', async () => {
   const cases = {
     es: {
       catalog: ES_TRANSLATIONS, legend: 'Leyenda', focus: 'Enfocar', exportLabel: 'Exportar diagrama',
@@ -276,7 +277,7 @@ test('bundled es, ko, and ar render from meta.locale alone in all five modes and
   for (const [locale, expected] of Object.entries(cases)) {
     assert.equal(validateTranslations(expected.catalog).coverage, 1);
     for (const type of Object.keys(EXAMPLES)) {
-      const localeOnly = run(type, localeDocument(type, { locale }));
+      const localeOnly = await run(type, localeDocument(type, { locale }));
       assert.equal(localeOnly.status, 0, `${type}/${locale}: ${localeOnly.stderr || localeOnly.stdout}`);
       assert.equal(localeOnly.stderr, '', `${type}/${locale}: a complete bundled catalog should not warn`);
       assert.match(localeOnly.html, new RegExp(`^<!DOCTYPE html>\\n<html lang="${locale}"`));
@@ -299,7 +300,7 @@ test('bundled es, ko, and ar render from meta.locale alone in all five modes and
       // The shared resolver merges complete catalogs for all renderers. Compare
       // exact output once per locale; the partial-override test covers wiring per mode.
       if (type === 'architecture') {
-        const supplied = run(type, localeDocument(type, { locale, translations: expected.catalog }));
+        const supplied = await run(type, localeDocument(type, { locale, translations: expected.catalog }));
         assert.equal(supplied.status, 0, `${type}/${locale}: ${supplied.stderr || supplied.stdout}`);
         assert.equal(supplied.stderr, '', `${type}/${locale}: a complete supplied catalog should not warn`);
         assert.equal(supplied.html, localeOnly.html, `${type}/${locale}: supplied catalog changed existing wording`);
@@ -308,7 +309,7 @@ test('bundled es, ko, and ar render from meta.locale alone in all five modes and
   }
 });
 
-test('a partial override replaces only its keys and keeps the rest of the selected bundled language', () => {
+test('a partial override replaces only its keys and keeps the rest of the selected bundled language', async () => {
   const overrides = {
     'zh-CN': { message: '关闭面板', legend: '图例' },
     es: { message: 'Cerrar panel', legend: 'Leyenda' },
@@ -329,7 +330,7 @@ test('a partial override replaces only its keys and keeps the rest of the select
   for (const [index, type] of Object.keys(EXAMPLES).entries()) {
     const locale = locales[index % locales.length];
     const expected = overrides[locale];
-    const result = run(type, localeDocument(type, { locale, translations: { 'viewer.common.close': expected.message } }));
+    const result = await run(type, localeDocument(type, { locale, translations: { 'viewer.common.close': expected.message } }));
     assert.equal(result.status, 0, `${type}/${locale}: ${result.stderr || result.stdout}`);
     assert.equal(result.stderr, '', `${type}/${locale}: a valid one-key override over a complete catalog is not a coverage gap`);
     assert.match(result.html, new RegExp(`^<!DOCTYPE html>\\n<html lang="${locale}"`));
@@ -340,7 +341,7 @@ test('a partial override replaces only its keys and keeps the rest of the select
   }
 });
 
-test('empty translations and equivalent tag casing select the same bundled catalog', () => {
+test('empty translations and equivalent tag casing select the same bundled catalog', async () => {
   const chinese = resolveCatalog('zh-CN');
   const koreanCatalog = resolveCatalog('ko');
   assert.deepEqual(resolveCatalog('ko', {}).messages, koreanCatalog.messages);
@@ -362,24 +363,24 @@ test('empty translations and equivalent tag casing select the same bundled catal
     }
   }
   for (const [index, type] of Object.keys(EXAMPLES).entries()) {
-    const reference = run(type, localeDocument(type, { locale: 'zh-CN' }));
+    const reference = await run(type, localeDocument(type, { locale: 'zh-CN' }));
     assert.equal(reference.status, 0, reference.stderr);
-    const lowered = run(type, localeDocument(type, { locale: 'zh-cn' }));
+    const lowered = await run(type, localeDocument(type, { locale: 'zh-cn' }));
     assert.equal(lowered.status, 0, lowered.stderr);
     assert.equal(lowered.stderr, '');
     assert.equal(lowered.html, reference.html, `${type}: zh-cn should select the zh-CN catalog and canonical lang`);
 
     // The shared empty-override rule also has a real renderer witness.
     if (type === 'architecture') {
-      const korean = run(type, localeDocument(type, { locale: 'ko' }));
-      const empty = run(type, localeDocument(type, { locale: 'ko', translations: {} }));
+      const korean = await run(type, localeDocument(type, { locale: 'ko' }));
+      const empty = await run(type, localeDocument(type, { locale: 'ko', translations: {} }));
       assert.equal(korean.status, 0, korean.stderr);
       assert.equal(empty.status, 0, empty.stderr);
       assert.equal(empty.stderr, '');
       assert.equal(empty.html, korean.html, '{} is not an override');
     }
     const locale = index % 2 ? 'zh-cN' : 'zh-cn';
-    const result = run(type, localeDocument(type, { locale, translations: overrides }));
+    const result = await run(type, localeDocument(type, { locale, translations: overrides }));
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stderr, '');
     assert.match(result.html, /^<!DOCTYPE html>\n<html lang="zh-CN"/);
@@ -395,8 +396,8 @@ test('empty translations and equivalent tag casing select the same bundled catal
   assert.equal(bundledLocaleFor('ja-JP'), null);
 });
 
-test('meta.locale ja renders Japanese chrome from the bundled catalog', () => {
-  const result = run('architecture', localeDocument('architecture', { locale: 'ja' }));
+test('meta.locale ja renders Japanese chrome from the bundled catalog', async () => {
+  const result = await run('architecture', localeDocument('architecture', { locale: 'ja' }));
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(result.stderr, '');
   assert.doesNotMatch(result.stderr, /has no bundled catalog/);
@@ -406,8 +407,8 @@ test('meta.locale ja renders Japanese chrome from the bundled catalog', () => {
   assert.match(result.html, />ダイアグラムをエクスポート</);
 });
 
-test('rejected overrides keep the bundled message and are reported apart from English fallback gaps', () => {
-  const result = run('architecture', localeDocument('architecture', {
+test('rejected overrides keep the bundled message and are reported apart from English fallback gaps', async () => {
+  const result = await run('architecture', localeDocument('architecture', {
     locale: 'es',
     translations: {
       'viewer.common.close': 'Cerrar {panel}',
@@ -434,8 +435,8 @@ test('rejected overrides keep the bundled message and are reported apart from En
   assert.deepEqual(report.override.placeholderMismatches, [{ key: 'viewer.common.close', expected: [], actual: ['panel'] }]);
 });
 
-test('an unbundled tag with only unusable translations falls back to English UI and language metadata', () => {
-  const result = run('architecture', localeDocument('architecture', {
+test('an unbundled tag with only unusable translations falls back to English UI and language metadata', async () => {
+  const result = await run('architecture', localeDocument('architecture', {
     locale: 'fr',
     translations: { 'viewer.common.closee': 'Fermer' },
   }));
@@ -479,16 +480,15 @@ test('a document override never mutates the reusable bundled catalog', () => {
   assert.equal(translateMessage('es', 'viewer.common.close'), before, 'a later document without overrides reuses the bundled catalog');
 });
 
-test('validate and deliver receipts carry locale warnings as structured diagnostics without failing', () => {
+test('validate and deliver receipts carry locale warnings as structured diagnostics without failing', async () => {
   const input = path.join(tmp, 'receipt-fr.json');
   fs.writeFileSync(input, JSON.stringify(localeDocument('architecture', {
     locale: 'fr',
     translations: { ...FR_PARTIAL_TRANSLATIONS, 'viewer.common.closee': 'Fermer' },
   })));
-  const cli = path.join(skillRoot, 'bin/archify.mjs');
   for (const command of ['validate', 'deliver']) {
-    const args = [cli, command, 'architecture', input, ...(command === 'deliver' ? [path.join(tmp, 'receipt-fr.html')] : [])];
-    const machine = spawnSync(process.execPath, [...args, '--json'], { cwd: tmp, encoding: 'utf8' });
+    const args = [command, 'architecture', input, ...(command === 'deliver' ? [path.join(tmp, 'receipt-fr.html')] : [])];
+    const machine = await runCliInProcess([...args, '--json'], { cwd: tmp });
     assert.equal(machine.status, 0, machine.stderr || machine.stdout);
     const receipt = JSON.parse(machine.stdout);
     assert.equal(receipt.ok, true);
@@ -503,7 +503,7 @@ test('validate and deliver receipts carry locale warnings as structured diagnost
     assert.deepEqual(receipt.diagnostics[0].evidence.unknownKeys, ['viewer.common.closee']);
     const expectedWarnings = receipt.diagnostics.map(entry => `archify: ${entry.message}\n`).join('');
     assert.equal(machine.stderr, expectedWarnings, `${command}: JSON success discloses each warning once`);
-    const human = spawnSync(process.execPath, args, { cwd: tmp, encoding: 'utf8' });
+    const human = await runCliInProcess(args, { cwd: tmp });
     assert.equal(human.status, 0, human.stderr || human.stdout);
     assert.equal(human.stderr, expectedWarnings, `${command}: human success discloses each warning once`);
     assert.ok(human.stdout.trim());
@@ -621,14 +621,14 @@ for (const locale of ['fr', 'pt', 'de', 'it']) {
     assert.equal(report.coveredKeys + report.missingKeys.length, report.totalKeys);
   });
 
-  test(`${locale} localizes renderer-owned output via meta.translations without leaving any renderer-owned English badge or preset name behind`, () => {
+  test(`${locale} localizes renderer-owned output via meta.translations without leaving any renderer-owned English badge or preset name behind`, async () => {
     const translations = JSON.parse(fs.readFileSync(path.join(skillRoot, `examples/locales/${locale}.json`), 'utf8'));
     const document = example('architecture');
     document.meta.locale = locale;
     document.meta.translations = translations;
     delete document.meta.subtitle;
 
-    const result = run('architecture', document);
+    const result = await run('architecture', document);
     assert.equal(result.status, 0, `${locale}: ${result.stderr || result.stdout}`);
     assert.match(result.html, new RegExp(`^<!DOCTYPE html>\\n<html lang="${locale}"`));
     assert.match(result.html, new RegExp(`"locale":"${locale}"`));

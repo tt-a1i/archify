@@ -11,9 +11,8 @@ import { fixedArrowheadScales, arrowheadTriangle, maskCoversArrowhead } from '..
 import { changeMarkerDefinitions, changeMarkerFor, changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { legendFootprint, relationshipLegendObstacles, measureLegend } from '../shared/legend.mjs';
-import {
-  prepareCrossingPath, drawnPathRectClearance, drawnPathViolatesClearance, hasNewPinnedLabelCompetitor,
-} from '../shared/route-crossings.mjs';
+import { prepareCrossingPath, drawnPathRectClearance, drawnPathViolatesClearance, hasNewPinnedLabelCompetitor } from '../shared/route-crossings.mjs';
+import { cachedCrossingPath, cachedRoundedPathSegments } from '../shared/route-shape-cache.mjs';
 import { measuredCrossingPairs, routeSpanMeasures, compositionImbalance } from './automatic-placement-candidates.mjs';
 import { junctionBends } from './junction-placement.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
@@ -54,7 +53,7 @@ export function routeMarkerScale(points, stroke) {
   // Preserve the marker's aspect ratio. Reserve 60% of the drawn approach
   // for the shaft and limit the full triangle to 24 × 16.8 SVG units.
   if (!lastLeg || lastLeg - 8 >= 25 * maxScale) return maxScale;
-  const last = roundedPathSegments(points, 8).findLast(({ start, end }) =>
+  const last = cachedRoundedPathSegments(points).findLast(({ start, end }) =>
     start[0] !== end[0] || start[1] !== end[1]);
   return Math.min(maxScale, Math.hypot(last.end[0] - last.start[0], last.end[1] - last.start[1]) / 25);
 }
@@ -113,7 +112,7 @@ export function labelFitsShaft(rect, slot) {
 
 export function roundedRoutePaths(routes) {
   return new Map(routes.map(({ relationIndex, points }) =>
-    [relationIndex, prepareCrossingPath(roundedPathSegments(points, 8))]));
+    [relationIndex, cachedCrossingPath(points)]));
 }
 
 export function labelProblems({ routes, labels, titles, viewBox, boxes, protectedEndpoints, arrowheads }, ownershipMargin = 0,
@@ -307,7 +306,7 @@ export function pinnedLabelsPreserved(before, after, { preserveOwnership = false
   const pinnedClearanceTolerance = 0.0001;
   const nextLabels = new Map(after.labels.map(label => [label.relation, label]));
   const paths = scene => new Map(scene.routes.map(({ relation, points }) =>
-    [relation, prepareCrossingPath(roundedPathSegments(points, 8))]));
+    [relation, cachedCrossingPath(points)]));
   const oldPaths = paths(before);
   const newPaths = paths(after);
   return before.labels.every(label => {
@@ -559,7 +558,7 @@ export function createArchitectureComposition({
     const arrowheads = scene.arrowheads.length ? scene.arrowheads : routeArrowheads(scene.routes);
     const frameOutlines = repairFixedCanvas ? forRouting(scene.titles.boundaries).map(frameOutline) : [];
     const strokes = scene.routes.map(({ points, relation, relationIndex }) => {
-      const path = prepareCrossingPath(roundedPathSegments(points, 8));
+      const path = cachedCrossingPath(points);
       return { path, relationIndex, corners: { ...path, segments: path.segments.filter(segment => segment.control) },
         halfWidth: routeStrokeWidth(relation) / 2 };
     });
@@ -585,7 +584,14 @@ export function createArchitectureComposition({
       ownershipMargin: automaticLabelOwnershipMargin,
       repairOwnership: true,
       searchBand: true,
+      // These predicates only read the fixed scene and the current plate.
+      // Keep the full callback sequence for externally supplied slot tests.
+      pureBandChecks: !requiresSlot,
       preferShaftAttachment: sideOnly,
+      blockedShafts: sideOnly && repairFixedCanvas && !requiresSlot ? new Map(strokes.map(({ path, relationIndex, halfWidth }) =>
+        [relationIndex, path.segments.flatMap(({ box: [x, y, right, bottom], control }) =>
+          halfWidth > 0 && !control && (x === right || y === bottom)
+            ? [{ x, y, width: right - x, height: bottom - y }] : [])])) : undefined,
       keepFallbackNearRoute: true,
       // A wholly inferred scene can exhaust its provisional label slots.
       // Check its final masks against cards and corridors as well as ports.

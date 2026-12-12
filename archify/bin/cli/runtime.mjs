@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -71,9 +72,51 @@ Explainer writing checks (validate, deliver, finalize, patch):
 `;
 }
 
+const invocationStorage = new AsyncLocalStorage();
+
+class CliExit extends Error {
+  constructor(status) {
+    super(`CLI exited with status ${status}.`);
+    this.status = status;
+  }
+}
+
+function withCliContext(context, callback) {
+  return invocationStorage.run(context, callback);
+}
+
+function cliContext() {
+  return invocationStorage.getStore();
+}
+
+function cliConsole() {
+  return cliContext()?.console || console;
+}
+
+function cliStdout() {
+  return cliContext()?.stdout || process.stdout;
+}
+
+function cliStderr() {
+  return cliContext()?.stderr || process.stderr;
+}
+
+function cliEnv() {
+  return cliContext()?.env || process.env;
+}
+
+function cliCwd() {
+  return cliContext()?.cwd || process.cwd();
+}
+
+function setCliExitCode(code) {
+  if (cliContext()) cliContext().exitCode = code;
+  else process.exitCode = code;
+}
+
 function fail(message, code = 2) {
-  console.error(message);
-  process.exit(code);
+  cliConsole().error(message);
+  throw new CliExit(code);
 }
 
 function rejectCliArgument(message, details = {}) {
@@ -105,11 +148,11 @@ const DEFAULT_MAX_BUFFER = 64 * 1024 * 1024;
 
 function runNode(args, options = {}) {
   const result = spawnSync(process.execPath, args, {
-    cwd: options.cwd || process.cwd(),
+    cwd: options.cwd || cliCwd(),
     encoding: 'utf8',
     stdio: options.stdio || 'inherit',
     maxBuffer: options.maxBuffer ?? DEFAULT_MAX_BUFFER,
-    env: options.env ? { ...process.env, ...options.env } : process.env,
+    env: options.env ? { ...cliEnv(), ...options.env } : cliEnv(),
   });
   // spawnSync can report a system failure after a child has exited zero. A
   // truncated renderer or checker result is never a successful invocation.
@@ -120,13 +163,53 @@ function runNode(args, options = {}) {
   return result;
 }
 
+function mergeStageEnv(base, overrides) {
+  if (!overrides) return { ...base };
+  const merged = { ...base };
+  if (process.platform === 'win32') {
+    const overrideLower = new Set(Object.keys(overrides).map(k => k.toLowerCase()));
+    for (const key of Object.keys(merged)) {
+      if (overrideLower.has(key.toLowerCase())) delete merged[key];
+    }
+  }
+  return { ...merged, ...overrides };
+}
+
+export async function runArtifactStage(args, options = {}) {
+  const env = mergeStageEnv(cliEnv(), options.env);
+  const cwd = options.cwd || cliCwd();
+  // An imported CLI may be hosted by a wrapper that intercepts child processes.
+  if (cliContext()?.subprocess || spawnSync.name !== 'spawnSync'
+      || (options.maxBuffer !== undefined && options.maxBuffer !== DEFAULT_MAX_BUFFER)) {
+    return runNode(args, options);
+  }
+  let stages;
+  try {
+    stages = await import('../../renderers/shared/artifact-stages.mjs');
+  } catch (error) {
+    if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error;
+    return runNode(args, options);
+  }
+  if (!stages.canInlineStage(args[0], env)) return runNode(args, options);
+  const piped = options.stdio === 'pipe';
+  const result = await stages.runInlineStage(args, {
+    env, cwd, maxBuffer: piped ? options.maxBuffer ?? DEFAULT_MAX_BUFFER : undefined,
+  });
+  if (!result) return runNode(args, options);
+  if (!piped) {
+    if (result.stderr) cliStderr().write(result.stderr);
+    if (result.stdout) cliStdout().write(result.stdout);
+  }
+  return result;
+}
+
 // The artifact checker prints its whole receipt on stdout; a dense,
 // warning-heavy diagram can grow that receipt past spawnSync's 1 MiB
 // default, which kills the child before it reports a verdict. Deliver,
 // validate, migrate, compare, and check share this explicit limit so one
 // environment knob moves them together.
 function artifactCheckMaxBuffer() {
-  const raw = process.env.ARCHIFY_CHECK_MAX_BUFFER;
+  const raw = cliEnv().ARCHIFY_CHECK_MAX_BUFFER;
   if (raw === undefined || raw === '') return DEFAULT_MAX_BUFFER;
   const parsed = Number(raw);
   return Number.isFinite(parsed) && Math.floor(parsed) >= 1 ? Math.floor(parsed) : DEFAULT_MAX_BUFFER;
@@ -217,7 +300,7 @@ function extractRepoRootArgs(args) {
     }
     rest.push(arg);
   }
-  return { rest, repoRoot: repoRoot ? path.resolve(repoRoot) : undefined };
+  return { rest, repoRoot: repoRoot ? path.resolve(cliCwd(), repoRoot) : undefined };
 }
 
 function extractOutDirArgs(args, { structured = false } = {}) {
@@ -276,8 +359,8 @@ async function prepareExplainerInput(specification, inputPath, options = {}) {
     const message='Explainer draft must contain valid UTF-8 bytes.';
     throw Object.assign(new Error(message),{archifyDiagnostics:[diagnostic({code:'explainer/source-encoding',message,subject:{input:inputPath,line:1,component:'document'},evidence:{reason:'invalid-utf8',example:'Save the original draft as UTF-8 text.'},supportedFixes:['Save the original draft as UTF-8 text.']})]});
   }
-  return process.env.ARCHIFY_EXPLAINER_PREPARED
-    ? runtime.readPreparedBundle(process.env.ARCHIFY_EXPLAINER_PREPARED, text, inputPath, { quality: options.quality, writingMode: options.writingMode || 'warn' })
+  return cliEnv().ARCHIFY_EXPLAINER_PREPARED
+    ? runtime.readPreparedBundle(cliEnv().ARCHIFY_EXPLAINER_PREPARED, text, inputPath, { quality: options.quality, writingMode: options.writingMode || 'warn' })
     : runtime.prepareExplainer(text, { ...options, inputPath });
 }
 
@@ -366,7 +449,7 @@ function rendererWarnings(stderr) {
   } catch {
     // Preserve ordinary stderr from successful renderers.
   }
-  process.stderr.write(stderr);
+  cliStderr().write(stderr);
   return [];
 }
 
@@ -479,7 +562,7 @@ function formatDiagnostics(error, diagnostics = []) {
 
 function exitFrom(result) {
   if (result.error) fail(result.error.message, 1);
-  process.exit(result.status ?? 1);
+  throw new CliExit(result.status ?? 1);
 }
 
 function reportArtifactFailure({ command, json, stage, type, input, output, error, diagnostics = [], status = 1, checker, receiptId, provenance, update }) {
@@ -498,12 +581,12 @@ function reportArtifactFailure({ command, json, stage, type, input, output, erro
     ...(checker ? { checker } : {}),
     ...(update ? { update } : {}),
   };
-  if (json) console.log(JSON.stringify(receipt, null, 2));
+  if (json) cliConsole().log(JSON.stringify(receipt, null, 2));
   else {
-    console.error(formatDiagnostics(error, diagnostics));
-    if (update?.noticeRequired) console.log(update.noticeText);
+    cliConsole().error(formatDiagnostics(error, diagnostics));
+    if (update?.noticeRequired) cliConsole().log(update.noticeText);
   }
-  process.exitCode = status;
+  setCliExitCode(status);
 }
 
 function reportArtifactArgumentFailure(command, error) {
@@ -555,4 +638,4 @@ function engineeringProfileFromArtifact(artifact) {
   return match ? match[1] : null;
 }
 
-export { COMMAND_USAGE, usage, fail, rejectCliArgument, rendererPath, runNode, artifactCheckMaxBuffer, checkerOutputLimitDiagnostics, extractQualityArgs, extractRepoRootArgs, extractOutDirArgs, extractExplainerWritingArgs, prepareExplainerInput, rendererEnv, diagnostic, inputDiagnostic, rendererFailure, rendererWarnings, checkerDiagnostics, formatDiagnostics, exitFrom, reportArtifactFailure, reportArtifactArgumentFailure, specificationLocaleDiagnostics, artifactIdentity, sourceEvidenceFromArtifact, engineeringProfileFromArtifact };
+export { COMMAND_USAGE, usage, fail, rejectCliArgument, rendererPath, runNode, artifactCheckMaxBuffer, checkerOutputLimitDiagnostics, extractQualityArgs, extractRepoRootArgs, extractOutDirArgs, extractExplainerWritingArgs, prepareExplainerInput, rendererEnv, diagnostic, inputDiagnostic, rendererFailure, rendererWarnings, checkerDiagnostics, formatDiagnostics, exitFrom, reportArtifactFailure, reportArtifactArgumentFailure, specificationLocaleDiagnostics, artifactIdentity, sourceEvidenceFromArtifact, engineeringProfileFromArtifact, CliExit, withCliContext, cliContext, cliConsole, cliStdout, cliStderr, cliEnv, cliCwd, setCliExitCode };

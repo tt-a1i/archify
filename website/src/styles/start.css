@@ -139,6 +139,15 @@
     .command-block { border-radius:14px; background:var(--sunken); }
     .copy-button { font-size:.625rem; }
     pre { font-size:.75rem; }
+    .agent-matrix { margin-top:.875rem; border:1px solid var(--line); border-radius:12px; background:var(--paper); }
+    .agent-matrix summary { padding:.75rem 1rem; color:var(--ink-soft); cursor:pointer; font-family:var(--font-mono); font-size:.6875rem; font-weight:500; letter-spacing:.04em; }
+    .agent-matrix summary:hover { color:var(--ink); }
+    .agent-matrix-note { margin:0 1rem .75rem; color:var(--muted); font-size:.75rem; line-height:1.6; }
+    .agent-command-list { margin:0 1rem 1rem; padding:0; display:grid; gap:.55rem; }
+    .agent-command-list dt { color:var(--ink-soft); font-family:var(--font-mono); font-size:.6875rem; font-weight:600; }
+    .agent-command-list dt span { color:var(--dim); font-weight:400; }
+    .agent-command-list dd { margin:0; padding:.5rem .7rem; border:1px solid var(--line); border-radius:8px; background:var(--sunken); overflow-x:auto; }
+    .agent-command-list code { color:var(--text); font:500 .6875rem/1.6 var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; }
     .prompt-box { position:relative; padding:1.25rem 1.4rem 1.25rem 1.6rem; border-radius:14px; border-color:rgba(var(--accent-rgb),.35); background:linear-gradient(90deg, rgba(var(--accent-rgb),.1), rgba(var(--shadow-rgb),calc(.25 * var(--shadow-k))) 30%); color:var(--text); font-size:.8125rem; box-shadow:inset 3px 0 0 var(--accent); }
     .action { border-radius:12px; }
     .action-primary { background:var(--accent); border-color:var(--accent); color:var(--on-accent); font-weight:600; box-shadow:0 10px 30px -10px rgba(var(--accent-rgb),.7); }

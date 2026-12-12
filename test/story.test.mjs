@@ -228,7 +228,7 @@ test('committed publication warnings retain the new output and report cleanup an
 });
 
 test('streamed soundtrack blocks preserve samples and cues across a block boundary',()=>{
-  const context=vm.createContext({});vm.runInContext(fs.readFileSync(path.join(skill,'story/story-audio.js'),'utf8'),context);
+  const context=vm.createContext({Math,Float32Array});vm.runInContext(fs.readFileSync(path.join(skill,'story/story-audio.js'),'utf8'),context);
   const sound=context.StorySound,cues=[{kind:'move',at:3.7,duration:1},{kind:'local',at:3.8,duration:1.1},{kind:'enter',at:4,duration:.5}],duration=4.75;
   const whole=sound.render(duration,cues),next=sound.renderer(duration,cues),parts=[next(4),next(4)];
   for(let channel=0;channel<2;channel++)assert.deepEqual(Buffer.concat(parts.map(part=>Buffer.from(part.channels[channel].buffer))),Buffer.from(whole.channels[channel].buffer));
@@ -265,6 +265,7 @@ test('authored figure captions and code references reach the presentation with p
   const payload=JSON.parse(/id="story-data">([\s\S]*?)<\/script>/.exec(embedded(fs.readFileSync(output,'utf8')))[1]),note=payload.plan.shots[1].annotations[0];
   assert.equal(note.figureCaption,point.figureCaption);assert.equal(note.excerpt.revision,repo.revision);
   assert.deepEqual(note.excerpt.lines.map(line=>line.text),['export function route(input) {','  return input.kind;','}']);assert.equal(note.excerpt.lines[1].emphasis,true);
+  assert.deepEqual(note.excerpt.lines[1].tokens[0],{start:2,end:8,kind:'keyword'});
   const previous=fs.readFileSync(output);point.code.toLine=4;fs.writeFileSync(file,JSON.stringify(plan));
   assert.equal(run(['attach',input,file,output,'--repo-root',repo.root],dir).status,1);assert.deepEqual(fs.readFileSync(output),previous);
 });

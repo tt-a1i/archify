@@ -1,3 +1,4 @@
+import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits, SEMANTIC_SIGIL_FOOTPRINT, SOURCE_BADGE_FOOTPRINT } from '../shared/utils.mjs';
@@ -1678,7 +1679,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const junctions = geometry.junctions.map(([x, y]) => `        <circle cx="${x}" cy="${y}" r="2.6" data-lifecycle-junction="" style="fill: var(--arrow)" aria-hidden="true"/>`).join('\n');
     const frames = geometry.frames.map((rect) => `        <rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" rx="14" data-lifecycle-frame="" fill="none" stroke="var(--arrow)" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="1.5 3.5" stroke-linecap="round" aria-hidden="true"/>`).join('\n');
     const fitCards = lifecycle.cards?.length ? ' data-reader-fit-cards=""' : '';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-reader-fit="intrinsic-height"${fitCards} data-lifecycle-layout="main-path-v3" ${svgRootAttrs(lifecycle.meta, undefined, process.env.ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="walk">
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-reader-fit="intrinsic-height"${fitCards} data-lifecycle-layout="main-path-v3" ${svgRootAttrs(lifecycle.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="walk">
 ${svgAccessibleText(lifecycle.meta, 'lifecycle')}
 ${renderDefinitions(changeMarkerDefinitions(changeReview))}
 
@@ -1706,7 +1707,8 @@ ${renderLegend()}
   return { renderSvg, hasVisibleLegend: legendEntries.length > 0 && lifecycle.meta?.legend?.mode !== 'hidden' };
 }
 
-if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+export async function renderFile() {
+  const runtime = rendererContext() ?? process;
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const { diagram, template, outPath, sourceEvidence } = await loadDiagramWithBrandMarks({
     rendererDir: __dirname,
@@ -1715,11 +1717,11 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
   });
 
   const { renderSvg } = compileLifecycle(diagram, {
-    template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || diagram.meta?.quality_profile,
+    template, sourceEvidence, qualityProfile: rendererEnv().ARCHIFY_QUALITY_PROFILE || diagram.meta?.quality_profile,
   });
   const svg = renderSvg();
-  if (process.argv.includes('--layout-json')) {
-    console.log(JSON.stringify(layoutReportFromSvg(svg, 'lifecycle'), null, 2));
+  if (runtime.argv.includes('--layout-json')) {
+    runtime.stdout.write(JSON.stringify(layoutReportFromSvg(svg, 'lifecycle'), null, 2) + '\n');
   } else {
     writeDiagram({
       outPath,
@@ -1733,4 +1735,8 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
       layoutReport: () => layoutReportFromSvg(svg, 'lifecycle'),
     });
   }
+}
+
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  await renderFile();
 }

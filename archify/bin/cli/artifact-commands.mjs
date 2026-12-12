@@ -6,6 +6,10 @@ import {
   artifactIdentity,
   checkerDiagnostics,
   checkerOutputLimitDiagnostics,
+  cliConsole,
+  cliCwd,
+  cliStderr,
+  cliStdout,
   diagnostic,
   engineeringProfileFromArtifact,
   exitFrom,
@@ -22,7 +26,9 @@ import {
   rendererWarnings,
   reportArtifactFailure,
   rejectCliArgument,
+  runArtifactStage,
   runNode,
+  setCliExitCode,
   skillRoot,
   specificationLocaleDiagnostics,
   usage,
@@ -34,7 +40,7 @@ import {
   verifyDeliveryUnchanged,
 } from './delivery-provenance.mjs';
 
-function commandRender(args) {
+async function commandRender(args) {
   const qualityArgs = extractQualityArgs(args);
   const repoArgs = extractRepoRootArgs(qualityArgs.rest);
   // render takes no options of its own once --quality and --repo-root are
@@ -46,7 +52,7 @@ function commandRender(args) {
   if (unknown.length) fail(`Unknown render option "${unknown[0]}".`);
   const [type, input, output] = repoArgs.rest;
   if (!type || !input || repoArgs.rest.length > 3) fail(usage());
-  const result = runNode([rendererPath(type), input, ...(output ? [output] : [])], {
+  const result = await runArtifactStage([rendererPath(type), input, ...(output ? [output] : [])], {
     env: rendererEnv(qualityArgs.quality, repoArgs.repoRoot),
   });
   if (result.status !== 0) exitFrom(result);
@@ -85,8 +91,8 @@ async function commandExportSvg(args) {
   const { exportSvgArtifacts, SvgExportError } = await import('../../renderers/shared/svg-export.mjs');
   try {
     const receipt = await exportSvgArtifacts({ type, input, output, theme, preset, animateFlow, env: rendererEnv(qualityArgs.quality, repoArgs.repoRoot) });
-    if (json) console.log(JSON.stringify(receipt, null, 2));
-    else for (const entry of receipt.outputs) console.log(entry.path);
+    if (json) cliConsole().log(JSON.stringify(receipt, null, 2));
+    else for (const entry of receipt.outputs) cliConsole().log(entry.path);
   } catch (error) {
     if (!(error instanceof SvgExportError)) throw error;
     const diagnostics = error.diagnostics.length
@@ -97,8 +103,8 @@ async function commandExportSvg(args) {
       json,
       stage: error.stage || 'export',
       type,
-      input: path.resolve(input),
-      output: path.resolve(output),
+      input: path.resolve(cliCwd(), input),
+      output: path.resolve(cliCwd(), output),
       error: error.message,
       diagnostics,
       status: error.stage === 'arguments' ? 2 : 1,
@@ -121,18 +127,18 @@ async function commandPatch(rawArgs, cliPath) {
   }
   let temporary;
   try {
-    const checked = runNode([path.join(skillRoot,'scripts/check-render-output.mjs'),path.resolve(artifact)], {stdio:'pipe',maxBuffer:artifactCheckMaxBuffer()});
+    const checked = await runArtifactStage([path.join(skillRoot,'scripts/check-render-output.mjs'),path.resolve(cliCwd(), artifact)], {stdio:'pipe',maxBuffer:artifactCheckMaxBuffer()});
     let originalCheck; try { originalCheck=JSON.parse(checked.stdout); } catch {}
     const originalErrors = (originalCheck?.diagnostics || []).filter(entry => entry?.severity === 'error');
     const recoverableLegacySourceRevision = checked.status !== 0 && Boolean(originalCheck?.artifact)
       && originalErrors.length > 0 && originalErrors.every(entry => entry.code === 'explainer/source-revision');
     if((checked.status !== 0 && !recoverableLegacySourceRevision) || !originalCheck) {
-      throw Object.assign(new Error('The original explainer artifact failed validation.'), {archifyDiagnostics:originalCheck?.diagnostics || [{code:'explainer/patch-artifact',severity:'error',message:'The original explainer artifact failed validation.',subject:{input:path.resolve(artifact),line:1,component:'document'},evidence:{reason:'invalid-original-artifact',example:'Use an unchanged formal explainer artifact.'},supportedFixes:['Rebuild the original artifact.']}]});
+      throw Object.assign(new Error('The original explainer artifact failed validation.'), {archifyDiagnostics:originalCheck?.diagnostics || [{code:'explainer/patch-artifact',severity:'error',message:'The original explainer artifact failed validation.',subject:{input:path.resolve(cliCwd(), artifact),line:1,component:'document'},evidence:{reason:'invalid-original-artifact',example:'Use an unchanged formal explainer artifact.'},supportedFixes:['Rebuild the original artifact.']}]});
     }
     const { preparePanelPatch } = await import('../../explainer/patch.mjs');
-    const prepared = await preparePanelPatch({artifactPath:path.resolve(artifact),panelId,replacementPath:path.resolve(replacement),repoRoot:repoArgs.repoRoot,quality:qualityArgs.quality,writingMode:writingArgs.writingMode,expectedArtifact:originalCheck.artifact});
+    const prepared = await preparePanelPatch({artifactPath:path.resolve(cliCwd(), artifact),panelId,replacementPath:path.resolve(cliCwd(), replacement),repoRoot:repoArgs.repoRoot,quality:qualityArgs.quality,writingMode:writingArgs.writingMode,expectedArtifact:originalCheck.artifact});
     const { resolveOutputPath } = await import('../../renderers/shared/output-path.mjs');
-    resolveOutputPath({requestedOutput:output,inputPaths:[path.resolve(replacement),prepared.sourcePath]});
+    resolveOutputPath({requestedOutput:output,inputPaths:[path.resolve(cliCwd(), replacement),prepared.sourcePath]});
     const { createOwnedTempDirectory } = await import('../../renderers/shared/owned-temp-directory.mjs');
     const { writePreparedBundle } = await import('../../explainer/prepare.mjs');
     temporary=createOwnedTempDirectory('archify-explainer-patch-');
@@ -144,15 +150,25 @@ async function commandPatch(rawArgs, cliPath) {
     const delivery=runNode([cliPath,'deliver','explainer',input,output,'--quality',qualityArgs.quality || prepared.bundle.quality || 'standard','--writing',prepared.bundle.writingMode || 'warn',...(repoArgs.repoRoot?['--repo-root',repoArgs.repoRoot]:[]),'--json'],{stdio:'pipe',env:{ARCHIFY_EXPLAINER_PREPARED:preparedFile},maxBuffer:artifactCheckMaxBuffer()});
     let receipt;
     try {receipt=JSON.parse(delivery.stdout);} catch {throw new Error('Patch delivery did not return a structured receipt.');}
-    const { computeExplainerRevision } = await import('../../explainer/revision.mjs');
-    const result={...receipt,command:'patch',panelId,original:{path:path.resolve(artifact),revision:prepared.previousRevision,sourceSha256:prepared.previousSourceSha256},replacement:{path:path.resolve(replacement)},revision:computeExplainerRevision(prepared.bundle),sourceSha256:prepared.bundle.source.sha256};
-    if(json)console.log(JSON.stringify(result,null,2));
-    else if(result.ok)console.log(`patched ${panelId} ${result.output}`);
-    else console.error(formatDiagnostics(result.error,result.diagnostics));
-    if(delivery.stderr)process.stderr.write(delivery.stderr);
-    process.exitCode=delivery.status ?? 1;
+// The delivered page stamps the trimmed revision onto its manifest. When the
+// delivery succeeded, report that revision so the receipt agrees with the page;
+// a failed delivery leaves the previous output untouched, so keep the prepared
+// bundle revision for the failure receipt.
+const { computeExplainerRevision } = await import('../../explainer/revision.mjs');
+let deliveredRevision = computeExplainerRevision(prepared.bundle);
+if (delivery.status === 0) {
+  const { scanHtml } = await import('../../explainer/check.mjs');
+  const deliveredManifest = JSON.parse(scanHtml(fs.readFileSync(output, 'utf8')).scripts.find(script => script.attrs.id === 'explainer-manifest').text);
+  deliveredRevision = deliveredManifest.revision;
+}
+    const result={...receipt,command:'patch',panelId,original:{path:path.resolve(cliCwd(), artifact),revision:prepared.previousRevision,sourceSha256:prepared.previousSourceSha256},replacement:{path:path.resolve(cliCwd(), replacement)},revision:deliveredRevision,sourceSha256:prepared.bundle.source.sha256};
+    if(json)cliConsole().log(JSON.stringify(result,null,2));
+    else if(result.ok)cliConsole().log(`patched ${panelId} ${result.output}`);
+    else cliConsole().error(formatDiagnostics(result.error,result.diagnostics));
+    if(delivery.stderr)cliStderr().write(delivery.stderr);
+    setCliExitCode(delivery.status ?? 1);
   } catch(error) {
-    reportArtifactFailure({command:'patch',json,stage:'prepare',type:'explainer',input:path.resolve(artifact),output:path.resolve(output),error:error.message,diagnostics:error.archifyDiagnostics || [diagnostic({code:'explainer/patch-runtime',message:error.message,subject:{input:path.resolve(artifact),line:1,component:'panel',panelId},evidence:{reason:error.code || 'patch-failure',example:'Use a complete replacement panel with the same stable id.'},supportedFixes:['Repair the replacement panel and retry.']})]});
+    reportArtifactFailure({command:'patch',json,stage:'prepare',type:'explainer',input:path.resolve(cliCwd(), artifact),output:path.resolve(cliCwd(), output),error:error.message,diagnostics:error.archifyDiagnostics || [diagnostic({code:'explainer/patch-runtime',message:error.message,subject:{input:path.resolve(cliCwd(), artifact),line:1,component:'panel',panelId},evidence:{reason:error.code || 'patch-failure',example:'Use a complete replacement panel with the same stable id.'},supportedFixes:['Repair the replacement panel and retry.']})]});
   } finally {if(temporary)await temporary.cleanup();}
 }
 
@@ -169,7 +185,7 @@ async function commandPreview(args) {
   rendererPath(type);
 
   try {
-    const source = JSON.parse(fs.readFileSync(path.resolve(input), 'utf8'));
+    const source = JSON.parse(fs.readFileSync(path.resolve(cliCwd(), input), 'utf8'));
     const { validateAuthoredOutputPath } = await import('../../renderers/shared/output-path.mjs');
     validateAuthoredOutputPath(source?.meta?.output);
   } catch (error) {
@@ -199,7 +215,7 @@ async function commandPreview(args) {
   }
 }
 
-async function commandCheck(args) {
+function parseCheckArguments(args) {
   const knownOptions = new Set(['--json', '--require-provenance']);
   const unknown = args.find((arg) => arg.startsWith('--') && !knownOptions.has(arg));
   if (unknown) fail(`Unknown check option "${unknown}".`);
@@ -207,7 +223,16 @@ async function commandCheck(args) {
   const positional = args.filter((arg) => !knownOptions.has(arg));
   const [html] = positional;
   if (!html || positional.length !== 1) fail(usage());
-  const artifactPath = path.resolve(html);
+  return { html, requireProvenance };
+}
+
+async function commandCheck(args, { prepare = false } = {}) {
+  if (prepare) {
+    parseCheckArguments(args);
+    return true;
+  }
+  const { html, requireProvenance } = parseCheckArguments(args);
+  const artifactPath = path.resolve(cliCwd(), html);
   const pathIdentityRuntime = await loadPathIdentityRuntime();
   const provenance = inspectArtifactDeliveryProvenance(
     artifactPath,
@@ -215,22 +240,22 @@ async function commandCheck(args) {
     pathIdentityRuntime,
   );
   if (provenance && !provenance.ok) {
-    console.log(JSON.stringify(provenanceFailureReceipt({ command: 'check', artifactPath, provenance }), null, 2));
-    process.exitCode = 1;
+    cliConsole().log(JSON.stringify(provenanceFailureReceipt({ command: 'check', artifactPath, provenance }), null, 2));
+    setCliExitCode(1);
     return;
   }
   const checkMaxBuffer = artifactCheckMaxBuffer();
-  const result = runNode([path.join(skillRoot, 'scripts/check-render-output.mjs'), artifactPath], {
+  const result = await runArtifactStage([path.join(skillRoot, 'scripts/check-render-output.mjs'), artifactPath], {
     stdio: 'pipe',
     maxBuffer: checkMaxBuffer,
   });
   if (result.error) {
-    if (result.stderr) process.stderr.write(result.stderr);
+    if (result.stderr) cliStderr().write(result.stderr);
     const outputLimit = checkerOutputLimitDiagnostics(result, checkMaxBuffer);
     if (outputLimit) {
-      const file = path.resolve(html);
+      const file = path.resolve(cliCwd(), html);
       const message = outputLimit[0].message;
-      console.log(JSON.stringify({
+      cliConsole().log(JSON.stringify({
         schemaVersion: 1,
         ok: false,
         command: 'check',
@@ -241,9 +266,9 @@ async function commandCheck(args) {
         diagnostics: outputLimit,
       }, null, 2));
     } else {
-      console.error(result.error.message);
+      cliConsole().error(result.error.message);
     }
-    process.exitCode = 1;
+    setCliExitCode(1);
     return;
   }
   if (result.stdout) {
@@ -251,13 +276,13 @@ async function commandCheck(args) {
     try {
       receipt = JSON.parse(result.stdout);
     } catch {
-      process.stdout.write(result.stdout);
+      cliStdout().write(result.stdout);
     }
     if (receipt) {
       if (provenance?.status === 'current' && ((provenance.type === 'explainer') !== (receipt.family === 'explainer'))) {
         receipt.ok = false;
         receipt.diagnostics = [...(receipt.diagnostics || []), diagnostic({code:'delivery/artifact-family-mismatch',message:'The checked artifact family differs from its delivery provenance.',subject:{artifact:artifactPath},evidence:{expectedType:provenance.type,actualFamily:receipt.family},supportedFixes:['Rebuild the artifact from its original specification.']})];
-        process.exitCode = 1;
+        setCliExitCode(1);
       }
       if (provenance) {
         const verified = verifyDeliveryUnchanged(
@@ -267,23 +292,22 @@ async function commandCheck(args) {
           pathIdentityRuntime,
         );
         if (!verified.ok) {
-          console.log(JSON.stringify(provenanceFailureReceipt({ command: 'check', artifactPath, provenance: verified }), null, 2));
-          process.exitCode = 1;
+          cliConsole().log(JSON.stringify(provenanceFailureReceipt({ command: 'check', artifactPath, provenance: verified }), null, 2));
+          setCliExitCode(1);
           return;
         }
         receipt.provenance = provenance.status;
         if (provenance.receiptId) receipt.deliveryReceiptId = provenance.receiptId;
       }
-      console.log(JSON.stringify(receipt, null, 2));
+      cliConsole().log(JSON.stringify(receipt, null, 2));
     }
   }
-  if (result.stderr) process.stderr.write(result.stderr);
-  if (result.status !== 0) process.exitCode = result.status ?? 1;
+  if (result.stderr) cliStderr().write(result.stderr);
+  if (result.status !== 0) setCliExitCode(result.status ?? 1);
 }
 
-async function commandValidate(args, invocation = {}) {
+function parseValidateArguments(args, invocation = {}) {
   const invokingCommand = invocation.command || 'validate';
-  const reportFailure = (options) => reportArtifactFailure({ ...options, command: invokingCommand });
   const qualityArgs = extractQualityArgs(args);
   const repoArgs = extractRepoRootArgs(qualityArgs.rest);
   const writingArgs = extractExplainerWritingArgs(repoArgs.rest);
@@ -291,6 +315,7 @@ async function commandValidate(args, invocation = {}) {
   args = repoArgs.rest;
   const quality = qualityArgs.quality;
   const repoRoot = repoArgs.repoRoot;
+  const writingMode = writingArgs.writingMode;
   const knownOptions = new Set(['--json', '--layout-json']);
   if (invokingCommand === 'validate') knownOptions.add('--with-layout');
   const unknown = args.filter((arg) => arg.startsWith('--') && !knownOptions.has(arg));
@@ -319,8 +344,6 @@ async function commandValidate(args, invocation = {}) {
         : ['use validate explainer <input> --json for explainer validation'],
     });
   }
-  // --with-layout adds the --layout-json report to a passing --json verdict,
-  // so a caller that needs both pays for one render (#1420).
   if (withLayout && (layoutJson || !json)) rejectCliArgument(
     layoutJson
       ? `--with-layout adds the layout to the --json verdict; it cannot be combined with --layout-json.`
@@ -333,19 +356,29 @@ async function commandValidate(args, invocation = {}) {
         : ['add --json'],
     },
   );
+  return { invokingCommand, quality, repoRoot, writingMode, json, layoutJson, withLayout, type, input, renderer };
+}
 
-  const inputPath = path.resolve(input);
+async function commandValidate(args, invocation = {}) {
+  if (invocation.prepare) {
+    parseValidateArguments(args, invocation);
+    return true;
+  }
+  const { invokingCommand, quality, repoRoot, writingMode, json, layoutJson, withLayout, type, input, renderer } = parseValidateArguments(args, invocation);
+
+  const reportFailure = (options) => reportArtifactFailure({ ...options, command: invokingCommand });
+  const inputPath = path.resolve(cliCwd(), input);
   let specification;
   let explainerBundle;
   try {
     specification = fs.readFileSync(inputPath);
-    if (type === 'explainer') explainerBundle = await prepareExplainerInput(specification, inputPath, { repoRoot, quality, writingMode: writingArgs.writingMode });
+    if (type === 'explainer') explainerBundle = await prepareExplainerInput(specification, inputPath, { repoRoot, quality, writingMode: writingMode });
     const document = explainerBundle?.document || JSON.parse(specification.toString('utf8'));
     const [{ validateAuthoredOutputPath }, { validateSchema }] = await Promise.all([
       import('../../renderers/shared/output-path.mjs'),
       import('../../renderers/shared/validator.mjs'),
     ]);
-    if (document?.meta?.output !== undefined) validateAuthoredOutputPath(document.meta.output);
+    if (document?.meta?.output !== undefined) validateAuthoredOutputPath(document.meta.output, { cwd: cliCwd() });
     else if (type !== 'explainer') validateSchema(type, document);
   } catch (error) {
     const diagnostics = error.archifyDiagnostics || [inputDiagnostic(error, inputPath)];
@@ -364,7 +397,7 @@ async function commandValidate(args, invocation = {}) {
   if (layoutJson) {
     // Layout mode emits JSON without writing HTML; keep its unused target typed.
     const layoutOutput = path.join(os.tmpdir(), `archify-layout-${process.pid}-${type}.html`);
-    const result = runNode([renderer, input, layoutOutput, '--layout-json'], {
+    const result = await runArtifactStage([renderer, input, layoutOutput, '--layout-json'], {
       stdio: 'pipe',
       env: rendererEnv(quality, repoRoot, true),
     });
@@ -373,8 +406,8 @@ async function commandValidate(args, invocation = {}) {
         try {
           const receipt = JSON.parse(result.stdout);
           if (receipt?.contract && Array.isArray(receipt.diagnostics)) {
-            process.stdout.write(`${JSON.stringify(receipt, null, 2)}\n`);
-            process.exitCode = result.status ?? 1;
+            cliStdout().write(`${JSON.stringify(receipt, null, 2)}\n`);
+            setCliExitCode(result.status ?? 1);
             return;
           }
         } catch {
@@ -387,14 +420,14 @@ async function commandValidate(args, invocation = {}) {
         json,
         stage: failure.diagnostics.some((entry) => entry.code.startsWith('input/')) ? 'input' : 'render',
         type,
-        input: path.resolve(input),
+        input: path.resolve(cliCwd(), input),
         error: failure.error,
         diagnostics: failure.diagnostics,
         status: result.status ?? 1,
       });
       return;
     }
-    process.stdout.write(result.stdout);
+    cliStdout().write(result.stdout);
     return;
   }
 
@@ -414,7 +447,7 @@ async function commandValidate(args, invocation = {}) {
       const { writePreparedBundle } = await import('../../explainer/prepare.mjs');
       preparedBundlePath = writePreparedBundle(tmp, explainerBundle);
     }
-    const render = runNode([renderer, snapshot, out], {
+    const render = await runArtifactStage([renderer, snapshot, out], {
       stdio: 'pipe',
       env: {
         ...rendererEnv(quality, repoRoot, true),
@@ -428,7 +461,7 @@ async function commandValidate(args, invocation = {}) {
         json,
         stage: failure.diagnostics.some((entry) => entry.code.startsWith('input/')) ? 'input' : 'render',
         type,
-        input: path.resolve(input),
+        input: path.resolve(cliCwd(), input),
         error: failure.error,
         diagnostics: failure.diagnostics,
         status: render.status ?? 1,
@@ -440,9 +473,9 @@ async function commandValidate(args, invocation = {}) {
         ...await specificationLocaleDiagnostics(type, specification),
         ...(explainerBundle?.diagnostics.filter(entry => entry.severity === 'warning') || []),
       ];
-      for (const warning of warnings) process.stderr.write(`archify: ${warning.message}\n`);
+      for (const warning of warnings) cliStderr().write(`archify: ${warning.message}\n`);
       const checkMaxBuffer = artifactCheckMaxBuffer();
-      const check = runNode([path.join(skillRoot, 'scripts/check-render-output.mjs'), out], {
+      const check = await runArtifactStage([path.join(skillRoot, 'scripts/check-render-output.mjs'), out], {
         stdio: 'pipe',
         maxBuffer: checkMaxBuffer,
       });
@@ -454,7 +487,7 @@ async function commandValidate(args, invocation = {}) {
             json,
             stage: 'check',
             type,
-            input: path.resolve(input),
+            input: path.resolve(cliCwd(), input),
             error: `The artifact checker exceeded its ${checkMaxBuffer} byte output buffer and was terminated before reporting a verdict.`,
             diagnostics: outputLimit,
             status: check.status ?? 1,
@@ -463,7 +496,7 @@ async function commandValidate(args, invocation = {}) {
           let checker;
           try {
             checker = JSON.parse(check.stdout);
-            checker.file = path.resolve(input);
+            checker.file = path.resolve(cliCwd(), input);
           } catch {
             checker = { ok: false, diagnostic: 'Artifact checker failed without a parseable receipt.' };
           }
@@ -471,7 +504,7 @@ async function commandValidate(args, invocation = {}) {
             json,
             stage: 'check',
             type,
-            input: path.resolve(input),
+            input: path.resolve(cliCwd(), input),
             error: 'Final artifact check failed.',
             diagnostics: checkerDiagnostics(checker),
             checker,
@@ -497,7 +530,7 @@ async function commandValidate(args, invocation = {}) {
               json,
               stage: 'render',
               type,
-              input: path.resolve(input),
+              input: path.resolve(cliCwd(), input),
               error: message,
               diagnostics: [{
                 code: 'validate/layout-report-unavailable',
@@ -513,7 +546,7 @@ async function commandValidate(args, invocation = {}) {
         }
         if (exitCode === 0 && json) {
           const candidate = {
-            path: path.resolve(input),
+            path: path.resolve(cliCwd(), input),
             ...artifactIdentity(specification),
           };
           const resolvedQuality = quality || result.composition.profile || 'standard';
@@ -534,7 +567,7 @@ async function commandValidate(args, invocation = {}) {
                 '--quality',
                 resolvedQuality,
                 ...(repoRoot ? ['--repo-root', repoRoot] : []),
-                ...(writingArgs.writingMode ? ['--writing', writingArgs.writingMode] : []),
+                ...(writingMode ? ['--writing', writingMode] : []),
                 '--candidate-sha256',
                 candidate.sha256,
                 '--json',
@@ -546,12 +579,12 @@ async function commandValidate(args, invocation = {}) {
             ...(warnings.length ? { diagnostics: warnings } : {}),
             ...(withLayout ? { layout } : {}),
           };
-          report = () => console.log(JSON.stringify(receipt, null, 2));
+          report = () => cliConsole().log(JSON.stringify(receipt, null, 2));
         } else if (exitCode === 0) {
           const engineering = engineeringProfile
             ? `; engineering ${engineeringProfile}: pass`
             : '';
-          report = () => console.log(`ok ${type} ${path.resolve(input)} (${result.checks.length} artifact checks; composition ${result.composition.profile}: ${result.composition.summary.errors} errors, ${result.composition.summary.warnings} warnings${engineering})`);
+          report = () => cliConsole().log(`ok ${type} ${path.resolve(cliCwd(), input)} (${result.checks.length} artifact checks; composition ${result.composition.profile}: ${result.composition.summary.errors} errors, ${result.composition.summary.warnings} warnings${engineering})`);
         }
       }
     }
@@ -564,7 +597,7 @@ async function commandValidate(args, invocation = {}) {
         json,
         stage: 'cleanup',
         type,
-        input: path.resolve(input),
+        input: path.resolve(cliCwd(), input),
         error: error.message,
         diagnostics: [{
           code: 'validate/temp-cleanup-incomplete',
@@ -580,7 +613,7 @@ async function commandValidate(args, invocation = {}) {
   }
 
   report();
-  if (exitCode !== 0) process.exitCode = exitCode;
+  if (exitCode !== 0) setCliExitCode(exitCode);
 }
 
 export { commandRender, commandExportSvg, commandPatch, commandPreview, commandCheck, commandValidate };

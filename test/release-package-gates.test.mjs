@@ -40,6 +40,29 @@ function spawnBash(args, options) {
   return result;
 }
 
+function extractZipArchive(archive, destination) {
+  const result = process.platform === 'win32'
+    ? spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [System.IO.Compression.ZipFile]::ExtractToDirectory($env:ARCHIFY_TEST_ARCHIVE, $env:ARCHIFY_TEST_EXTRACT)"], {
+      encoding: 'utf8',
+      env: { ...process.env, ARCHIFY_TEST_ARCHIVE: archive, ARCHIFY_TEST_EXTRACT: destination },
+    })
+    : spawnSync('unzip', ['-q', archive, '-d', destination], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.error?.message || `${result.stdout}\n${result.stderr}`);
+}
+
+function listZipEntries(archive) {
+  const result = process.platform === 'win32'
+    ? spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      "$ErrorActionPreference = 'Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; $zip = [System.IO.Compression.ZipFile]::OpenRead($env:ARCHIFY_TEST_ARCHIVE); try { $zip.Entries | ForEach-Object { $_.FullName } } finally { $zip.Dispose() }"], {
+      encoding: 'utf8',
+      env: { ...process.env, ARCHIFY_TEST_ARCHIVE: archive },
+    })
+    : spawnSync('unzip', ['-Z1', archive], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.error?.message || `${result.stdout}\n${result.stderr}`);
+  return result.stdout.trim().split(/\r?\n/).filter(Boolean);
+}
+
 function spawnBuildZip(outputPath, options = {}) {
   const script = path.join(repoRoot, 'scripts', 'build-zip.sh');
   const { cwd = repoRoot, env = process.env, ...rest } = options;
@@ -236,7 +259,7 @@ test('CI passes the byte-matched candidate archive to package smoke with a bound
   const selected = "needs.scope.outputs.package == 'true'";
   assert.equal(zip.outputs.archive_sha, '${{ steps.rebuild.outputs.archive_sha }}');
   assert.equal(zip.outputs.archive_sha256, '${{ steps.rebuild.outputs.archive_sha256 }}');
-  assert.equal(rebuild.env.ARCHIVE_SHA, '${{ github.sha }}');
+  assert.equal(rebuild.env.ARCHIVE_SHA, '${{ needs.scope.outputs.sha }}');
   assert.equal(rebuild.if, selected);
   assert.equal(upload.if, selected);
   assert.equal(upload.uses, 'actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808');
@@ -253,7 +276,7 @@ test('CI passes the byte-matched candidate archive to package smoke with a bound
   assert.equal(guard.env.ARCHIVE_SHA256, '${{ needs.zip-freshness.outputs.archive_sha256 }}');
   assert.equal(guard.env.ZIP_RESULT, '${{ needs.zip-freshness.result }}');
   assert.equal(guard.env.ARCHIVE_SHA, '${{ needs.zip-freshness.outputs.archive_sha }}');
-  assert.equal(guard.env.EXPECTED_ARCHIVE_SHA, '${{ github.sha }}');
+  assert.equal(guard.env.EXPECTED_ARCHIVE_SHA, '${{ needs.scope.outputs.sha }}');
   const download = smoke.steps.find(step => step.uses?.startsWith('actions/download-artifact@'));
   assert.equal(download.uses, 'actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093');
   assert.ok(upload.with.name);
@@ -732,8 +755,7 @@ canonicalZipTest('package smoke rejects every dependency metadata field in a bui
 
     const extracted = path.join(fixture, 'extracted');
     fs.mkdirSync(extracted);
-    const unzip = spawnSync('unzip', ['-q', archive, '-d', extracted], { encoding: 'utf8' });
-    assert.equal(unzip.status, 0, `${unzip.stdout}\n${unzip.stderr}`);
+    extractZipArchive(archive, extracted);
     const builtPackage = path.join(extracted, 'archify');
     const dependencyFields = {
       dependencies: { runtime: '1.0.0' },
@@ -769,9 +791,7 @@ canonicalZipTest('built archives contain the embedded notifier runtime', () => {
     const build = spawnBuildZip(archive);
     assert.equal(build.status, 0, `${build.stdout}\n${build.stderr}`);
 
-    const listing = spawnSync('unzip', ['-Z1', archive], { encoding: 'utf8' });
-    assert.equal(listing.status, 0, `${listing.stdout}\n${listing.stderr}`);
-    const entries = new Set(listing.stdout.trim().split('\n'));
+    const entries = new Set(listZipEntries(archive));
     assert.ok(entries.has('archify/skill-release.json'));
     assert.ok(entries.has('archify/scripts/check-update.mjs'));
     assert.ok(entries.has('archify/scripts/delivery-update-child.mjs'));
@@ -801,9 +821,8 @@ canonicalZipTest('archive build excludes untracked files and external symlinks f
     const build = spawnBuildZip(archive);
     assert.equal(build.status, 0, `${build.stdout}\n${build.stderr}`);
 
-    const listing = spawnSync('unzip', ['-Z1', archive], { encoding: 'utf8' });
-    assert.equal(listing.status, 0, `${listing.stdout}\n${listing.stderr}`);
-    assert.doesNotMatch(listing.stdout, new RegExp(marker), 'untracked files and symlinks must not enter the archive');
+    const listing = listZipEntries(archive).join('\n');
+    assert.doesNotMatch(listing, new RegExp(marker), 'untracked files and symlinks must not enter the archive');
   } finally {
     fs.rmSync(untracked, { force: true });
     fs.rmSync(externalLink, { force: true });
@@ -1627,7 +1646,7 @@ test('CI tests the declared Node floor plus every maintained current lane', () =
   assert.match(canonicalJob, /node-version:\s*22/);
 
   const packageSmokeJob = workflowJob(workflow, 'package-smoke');
-  assert.match(packageSmokeJob, /os:\s*\[ubuntu-latest, macos-latest, windows-latest\]/);
+  assert.match(packageSmokeJob, /name: package smoke \(\$\{\{ matrix.os \}\}\)/);
   assert.match(packageSmokeJob, /node-version:\s*22/);
 });
 
@@ -1796,10 +1815,12 @@ test('CI and tagged releases keep real Windows paths on both Nodes and detailed 
   );
   assert.match(visualSidecarSuite, /assignWindowsShortName\(artifact, 'ARCHVS~1[.]HTM'\)/);
 
-  const workflows = [
-    ['CI', fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8')],
-    ['release', fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8')],
-  ];
+  const ci = fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const release = parse(fs.readFileSync(path.join(repoRoot, '.github', 'workflows', 'release.yml'), 'utf8'));
+  assert.equal(release.jobs.release.needs, 'verify');
+  assert.equal(release.jobs.verify.uses, './.github/workflows/ci.yml');
+  assert.equal(release.jobs.verify.if, undefined);
+  assert.equal(release.jobs.verify.with, undefined, 'verify the tag commit');
   const fixtureScript = fs.readFileSync(
     path.join(repoRoot, 'scripts', 'windows-path-fixtures.ps1'),
     'utf8',
@@ -1819,52 +1840,25 @@ test('CI and tagged releases keep real Windows paths on both Nodes and detailed 
   assert.match(fixtureScript, /ARCHIFY_WINDOWS_8DOT3_ROOT/);
   assert.match(fixtureScript, /ARCHIFY_WINDOWS_8DOT3_SHORT_ROOT/);
   assert.match(fixtureScript, /Remove-SmbShare/);
-  for (const [label, workflow] of workflows) {
-    const job = workflowJob(workflow, 'windows-test-portability');
-    assert.match(job, /runs-on:\s*windows-latest/);
-    if (label !== 'CI') assert.match(job, /node-version:\s*\[22, 24\]/);
-    assert.match(job, /node-version:\s*\$\{\{ matrix\.node-version \}\}/);
-    assert.match(job, /pnpm install --frozen-lockfile --ignore-scripts/);
-    assert.match(job, /node scripts\/run-windows-path-tests\.mjs/);
-    assert.ok(job.includes(label === 'CI' ? '${{ matrix.profile }}' : "matrix.node-version == 24 && '--smoke' || ''"),
-      `${label} must select the maintained Windows profiles`);
-    assert.match(job, label === 'CI'
-      ? /name: Provision controlled Windows path fixtures\n\s+id: windows-path-fixtures\n\s+if: needs\.scope\.outputs\.windows == 'true'\n\s+shell: pwsh/
-      : /name: Provision controlled Windows path fixtures\n\s+shell: pwsh/);
-    assert.match(
-      job,
-      /scripts\/windows-path-fixtures[.]ps1 -NodeVersion '\$\{\{ matrix[.]node-version \}\}'/,
-    );
-    assert.match(
-      job,
-      label === 'CI'
-        ? /name: Clean up controlled Windows path fixtures\n\s+if: \$\{\{ always\(\) && steps\.windows-path-fixtures\.outcome != 'skipped' \}\}/
-        : /name: Clean up controlled Windows path fixtures\n\s+if: \$\{\{ always\(\) \}\}/,
-    );
-    assert.match(
-      job,
-      /scripts\/windows-path-fixtures[.]ps1 -NodeVersion '\$\{\{ matrix[.]node-version \}\}' -Cleanup/,
-    );
-    assert.match(
-      job,
-      /ARCHIFY_REQUIRE_WINDOWS_8DOT3:\s*'1'/,
-      `${label} must require real 8.3 coverage on every maintained Node lane`,
-    );
-    assert.match(
-      job,
-      label === 'CI' ? /ARCHIFY_REQUIRE_WINDOWS_REAL_PATHS:.*'--controlled'.*'--smoke'.*'1'/ : /ARCHIFY_REQUIRE_WINDOWS_REAL_PATHS:\s*'1'/,
-      `${label} must require controlled UNC and case-sensitive NTFS coverage on both Node versions`,
-    );
-    for (const suite of fullSuites) {
-      assert.equal(job.includes(suite), false, `${label} must get ${suite} from the shared runner`);
-    }
+  const job = workflowJob(ci, 'windows-test-portability');
+  assert.equal(automation.if, "needs.scope.outputs.windows == 'true'");
+  assert.match(job, /runs-on:\s*windows-latest/);
+  assert.match(job, /node-version:\s*\$\{\{ matrix\.node-version \}\}/);
+  assert.match(job, /pnpm install --frozen-lockfile --ignore-scripts/);
+  assert.match(job, /node scripts\/run-windows-path-tests\.mjs \$\{\{ matrix\.profile \}\}/);
+  const setup = automation.steps.find(step => step.id === 'windows-path-fixtures');
+  assert.equal(setup.shell, 'pwsh');
+  assert.equal(setup.if, "needs.scope.outputs.windows == 'true'");
+  assert.equal(setup.run, "scripts/windows-path-fixtures.ps1 -NodeVersion '${{ matrix.node-version }}'");
+  const cleanup = automation.steps.at(-1);
+  assert.equal(cleanup.if, "${{ always() && steps.windows-path-fixtures.outcome != 'skipped' }}");
+  assert.equal(cleanup.run, `${setup.run} -Cleanup`);
+  assert.match(job, /ARCHIFY_REQUIRE_WINDOWS_8DOT3:\s*'1'/);
+  assert.match(job, /ARCHIFY_REQUIRE_WINDOWS_REAL_PATHS:.*'--controlled'.*'--smoke'.*'1'/);
+  for (const suite of fullSuites) {
+    assert.equal(job.includes(suite), false, `CI must get ${suite} from the shared runner`);
   }
 
-  const ci = workflows[0][1];
   const deploy = workflowJob(ci, 'deploy-pages');
   assert.match(deploy, /needs: \[[^\]]*windows-test-portability[^\]]*\]/);
-
-  const releaseWorkflow = workflows[1][1];
-  const release = workflowJob(releaseWorkflow, 'release');
-  assert.match(release, /needs:\s*windows-test-portability/);
 });

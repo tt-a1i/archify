@@ -33,6 +33,13 @@ export const PUBLISHED_CASES = [
     lang: 'zh-CN',
   },
   {
+    artifact: 'cases/mermaid-migration.workflow.html',
+    input: 'cases/mermaid-migration.workflow.json',
+    title: 'Order Review and Payment Retries',
+    description: 'Trace a Mermaid checkout flow redrawn in Archify. Follow risk escalation, missing evidence and payment retries, then compare each path with the workflow JSON.',
+    lang: 'en',
+  },
+  {
     artifact: 'cases/mco-runtime.architecture.html',
     input: 'cases/mco-runtime.architecture.json',
     title: 'MCO Runtime Architecture',
@@ -114,6 +121,13 @@ export const PUBLISHED_CASES = [
     input: 'cases/gemini-cli-policy-trust-sandbox.architecture.json',
     title: 'Gemini CLI: Workspace Trust, Policy Engine & OS Sandbox',
     description: "Explore Gemini CLI's workspace .env proxy/TLS isolation, RE2 TOML policy SHA-256 integrity, shell heuristics, trusted hooks, and bwrap/Seatbelt sandbox at 35ffa2f.",
+    lang: 'en',
+  },
+  {
+    artifact: 'cases/ollama-host-proxy-scheduler-runner.architecture.html',
+    input: 'cases/ollama-host-proxy-scheduler-runner.architecture.json',
+    title: 'Ollama: Host Guard, Cloud Proxy, Scheduler & llama-server',
+    description: "Explore Ollama's loopback-only Host guard, zstd-capped :cloud passthrough, Ed25519 realm verification, VRAM eviction scheduler, and 127.0.0.1 llama-server at 41f5fe1.",
     lang: 'en',
   },
   {

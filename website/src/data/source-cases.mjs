@@ -179,12 +179,12 @@ export const sourceCases = [
       revision: '8394eb190b16544e0d6c8b005fd18d7f07a00e71',
     },
     en: {
-      title: 'Dify Plugin Daemon & Sandbox SSRF Boundaries — Archify',
-      description: "Inspect Dify's Nginx /e/ route, plugin_daemon trust_env=False client, sandbox network isolation, and dual Squid SSRF proxies at pinned commit 8394eb1.",
-      question: 'How do Dify API, Plugin Daemon, Code Sandbox, and SSRF proxies actually isolate traffic, and which assumptions mislead?',
+      title: 'Dify Plugin Daemon vs Code Sandbox: SSRF Proxy Routing — Archify',
+      description: 'Debug Dify proxy differences at commit 8394eb1. Trace how Plugin Daemon and Code Sandbox handle HTTP proxy settings and which network enforces SSRF isolation.',
+      question: 'Why do Dify Plugin Daemon and Code Sandbox use different proxy settings, and where is SSRF isolation enforced?',
       shortAnswer: [
-        'At pinned commit 8394eb1, Dify wires two distinct ingress paths through Nginx: /console/api, /api, and /v1 route to api:5001, while /e/ proxies directly to plugin_daemon:5002 with Dify-Hook-Url. Internally, API and Celery workers call plugin_daemon via a pooled httpx client that explicitly sets trust_env=False, whereas CodeExecutor calls sandbox:8194 without disabling environment proxy inheritance.',
-        'Two network boundaries are easy to misread: sandbox sits solely on the internal-only ssrf_proxy_network and relies on ssrf_proxy:3128 for outbound requests, whereas plugin_daemon attaches to both ssrf_proxy_network and default; and Dify also runs a separate local_sandbox (shellctl:5004) with its own dedicated agent_ssrf_proxy:3128. This is independent static source analysis, not upstream endorsement or a runtime trace.',
+        'At Dify commit 8394eb1, check which client sent the request. The API and workers call Plugin Daemon with trust_env=False, ignoring environment proxies. The Code Sandbox client leaves environment proxy discovery enabled.',
+        'Then check container networks. Code Sandbox sits only on ssrf_proxy_network and uses ssrf_proxy:3128 for outbound traffic. Plugin Daemon also joins the default network. These settings alone cannot establish the route a live request took.',
       ],
       path: [
         { heading: '1. Nginx splits public traffic between API and Plugin Daemon', paragraphs: ['docker/nginx/conf.d/default.conf.template sends /console/api, /api, and /v1 to api:5001, while location /e/ proxies directly to plugin_daemon:5002 and injects Dify-Hook-Url. Plugin endpoints therefore do not pass through the Python API container on ingress.'] },
@@ -213,12 +213,12 @@ export const sourceCases = [
       starterPrompt: 'Audit only langgenius/dify commit 8394eb190b16544e0d6c8b005fd18d7f07a00e71. Map the Nginx /e/ direct route to plugin_daemon:5002, contrast trust_env=False in api/core/plugin/impl/base.py against code_executor.py, separate internal-only sandbox + ssrf_proxy from dual-network plugin_daemon, and distinguish local_sandbox + agent_ssrf_proxy. Do not infer runtime firewall behavior or undocumented call sites.',
     },
     zh: {
-      title: 'Dify Plugin Daemon、Sandbox 与 SSRF 代理源码边界 — Archify',
-      description: '对照固定提交 8394eb1 源码永久链接，拆解 Dify 的 Nginx /e/ 直连 plugin_daemon、httpx 代理不对称行为、sandbox 内部隔离网与双 Squid SSRF 代理边界，并明确静态分析范围。',
-      question: 'Dify 的 API、Plugin Daemon、Code Sandbox 与 SSRF 代理实际如何隔离流量，哪些架构假设最容易误读？',
+      title: 'Dify 插件与代码沙箱为何走不同代理？SSRF 隔离排查 — Archify',
+      description: '排查 Dify Plugin Daemon 与 Code Sandbox 代理行为差异，从固定提交 8394eb1 核对 httpx 的 trust_env 设置、容器网络与 SSRF 代理，区分客户端代理配置和沙箱出网限制。',
+      question: 'Dify Plugin Daemon 和 Code Sandbox 为何走不同代理？SSRF 隔离在哪一层生效？',
       shortAnswer: [
-        '在固定提交 8394eb1 中，Nginx 存在两条不同入口：/console/api、/api 与 /v1 代理到 api:5001，而 /e/ 直接代理到 plugin_daemon:5002 并注入 Dify-Hook-Url。在 Python 客户端内部，API/Worker 调用 plugin_daemon 时显式设置 trust_env=False 禁用环境代理，而 CodeExecutor 调用 sandbox:8194 时未关闭环境代理继承。',
-        '两大网络边界最易误读：sandbox 仅挂接 internal: true 的 ssrf_proxy_network，出网必须经 ssrf_proxy:3128，而 plugin_daemon 同时挂接 ssrf_proxy_network 与 default；此外 Dify 还单独运行面向 Agent shell 的 local_sandbox（shellctl:5004）及专属 agent_ssrf_proxy:3128。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。',
+        '先查发起请求的客户端。在 Dify 固定提交 8394eb1 中，API 和 Worker 调用 Plugin Daemon 时设置 trust_env=False，忽略环境代理。调用 Code Sandbox 的客户端则保留了环境代理继承。',
+        '再查容器出网。Code Sandbox 只接入内部网络 ssrf_proxy_network，通过 ssrf_proxy:3128 出网。Plugin Daemon 还接入 default 网络。仅凭这些配置无法确认某次请求实际走了哪条路径。',
       ],
       path: [
         { heading: '1. Nginx 在入口就把 /e/ 直接分流给 Plugin Daemon', paragraphs: ['docker/nginx/conf.d/default.conf.template 将 /console/api、/api、/v1 转发至 api:5001，但 location /e/ 直接代理到 plugin_daemon:5002 并附加 Dify-Hook-Url。插件端点入站流量并不经过 Python API 容器。'] },
@@ -571,12 +571,12 @@ export const sourceCases = [
       revision: '07eb85e580a8cb5611dd9a87672a84a9bb6cb39d',
     },
     en: {
-      title: 'LangGraph 1.3: Pregel Durability, Interrupt & Checkpoint — Archify',
-      description: "Trace LangGraph 1.3's Pregel durability modes (async, sync, exit), order-indexed interrupt() replay, and selective commit() at commit 07eb85e.",
-      question: 'How does LangGraph 1.3 coordinate Pregel durability modes, interrupt() replay, and checkpoint writes—and where do those guarantees stop?',
+      title: 'LangGraph Human Approval: interrupt() and Checkpoints — Archify',
+      description: 'See why LangGraph restarts a node after human approval, how interrupt() matches resume values and when Pregel writes checkpoints at commit 07eb85e.',
+      question: 'How does LangGraph resume after human approval at interrupt(), and when does Pregel save a checkpoint?',
       shortAnswer: [
-        'At pinned commit 07eb85e (LangGraph 1.3.0), Pregel execution defaults to durability="async": checkpoints are chained in order via _checkpointer_put_after_previous in the background while the next superstep runs, and only durability="sync" blocks on loop._put_checkpoint_fut.result() before advancing. Under durability="exit", both intermediate put_writes and per-step checkpoints are skipped until _suppress_interrupt() flushes delta writes, the final checkpoint, and pending writes on graph exit.',
-        'Two interrupt boundaries frequently surprise production teams: interrupt() matches resume values strictly by call order via scratchpad.interrupt_counter() and raises GraphInterrupt when absent—so resuming with Command(resume=...) re-executes the entire node from the start; and PregelRunner.commit() persists only INTERRUPT and RESUME writes for an interrupted task (while letting sibling tasks in the same superstep finish), with _suppress_interrupt() suppressing GraphInterrupt only at the top-level graph. This is independent static source analysis, not upstream endorsement or a runtime trace.',
+        'After approval, Command(resume=...) restarts the interrupted node from the beginning. LangGraph matches resume values to interrupt() calls in order. Side effects before the pause can run again.',
+        'At commit 07eb85e, Pregel defaults to async checkpoint writes alongside the next step. With sync, it waits for the write before advancing. With exit, it defers writes until graph exit. None of these modes skips the start of the resumed node.',
       ],
       path: [
         { heading: '1. Durability mode resolution and background vs blocking checkpoint writes', paragraphs: ['libs/langgraph/langgraph/pregel/main.py resolves durability to "async" by default. After each superstep, PregelLoop._put_checkpoint() chains checkpoint persistence onto self._put_checkpoint_fut via self.submit(self._checkpointer_put_after_previous, ...), while only durability == "sync" awaits loop._put_checkpoint_fut.result() before starting the next tick.'] },
@@ -604,12 +604,12 @@ export const sourceCases = [
       starterPrompt: 'Audit only langchain-ai/langgraph commit 07eb85e580a8cb5611dd9a87672a84a9bb6cb39d. Trace Pregel durability resolution ("async" default vs "sync" awaiting _put_checkpoint_fut vs "exit" deferring put_writes and checkpoints until _suppress_interrupt), verify order-indexed interrupt() replay and GraphInterrupt in types.py, inspect PregelRunner.commit() saving only INTERRUPT+RESUME writes while _should_stop_others() lets sibling tasks finish, and distinguish top-level interrupt suppression from nested subgraph bubbling. Do not infer external DB checkpointer backends or LangGraph Cloud.',
     },
     zh: {
-      title: 'LangGraph 1.3：Pregel 持久化、Interrupt 重放与检查点边界 — Archify',
-      description: '对照固定提交 07eb85e 源码永久链接，拆解 LangGraph 1.3 的默认异步持久化、exit 延迟刷盘、按序匹配的 interrupt() 整节点重放与选择性 commit() 边界，并说明静态分析范围。',
-      question: 'LangGraph 1.3 如何协调 Pregel 持久化模式、interrupt() 重放与检查点写入，这些保证又在哪里停下？',
+      title: 'LangGraph 人工审批后会重跑节点吗？interrupt() 与检查点 — Archify',
+      description: '对照固定提交 07eb85e，追踪 LangGraph 人工审批后 interrupt() 如何按顺序匹配恢复值、哪些副作用可能重复执行，以及 Pregel 的 async、sync 和 exit 持久化模式何时写入检查点。',
+      question: 'LangGraph 从人工审批 interrupt() 恢复后会重跑整个节点吗？Pregel 何时写入检查点？',
       shortAnswer: [
-        '在固定提交 07eb85e（LangGraph 1.3.0）中，Pregel 执行默认采用 durability="async"：检查点通过 _checkpointer_put_after_previous 按序提交到后台异步写入，同时下一个超步继续执行；只有显式配置 durability="sync" 时，主循环才会调用 loop._put_checkpoint_fut.result() 等待落盘后再推进。在 durability="exit" 模式下，中间超步的 put_writes 与检查点都会跳过，直到退出图时由 _suppress_interrupt() 统一刷盘。',
-        '两条中断边界最容易在生产环境踩坑：interrupt() 通过 scratchpad.interrupt_counter() 严格按节点内调用顺序匹配恢复值，未命中时抛 GraphInterrupt——因此用 Command(resume=...) 恢复会从头重放整个节点（interrupt 之前的副作用会再次执行）；而 PregelRunner.commit() 遇到 GraphInterrupt 时仅持久化 INTERRUPT 与 RESUME 写入（同时不取消同超步其他兄弟任务），且 _suppress_interrupt() 只在顶层图吞掉异常。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。',
+        '会。审批后传入 Command(resume=...)，中断的节点会从头执行。LangGraph 按 interrupt() 的调用顺序匹配恢复值，因此暂停前的副作用可能再次发生。',
+        '在固定提交 07eb85e 中，Pregel 默认用 async 在下一步运行时写入检查点。sync 会等写入完成再推进，exit 则推迟到退出图时写入。这些模式都不会让节点跳过中断前的代码。',
       ],
       path: [
         { heading: '1. 持久化模式解析：默认异步重叠与 sync 同步阻塞', paragraphs: ['libs/langgraph/langgraph/pregel/main.py 默认将 durability 解析为 "async"。每个超步结束后，PregelLoop._put_checkpoint() 通过 self.submit(self._checkpointer_put_after_previous, ...) 把落盘任务按顺序串进后台队列；仅当 durability == "sync" 时才在进入下一个超步前阻塞等待 loop._put_checkpoint_fut.result()。'] },
@@ -947,6 +947,84 @@ export const sourceCases = [
         '实际安全边界取决于保持 folderTrust 开启、不在未信任仓库使用 YOLO 模式、启用系统沙箱，以及审慎确认工作区策略完整性变更提示。',
       ],
       starterPrompt: '只审查 google-gemini/gemini-cli 固定提交 35ffa2f5c33482848418bda71b8e3585b93d2d6b。梳理 trustedFolders.ts 与 settings.ts（未信任 .env 仅放行 5 个清洗鉴权键、非家目录 .env 无条件屏蔽代理/TLS/IDE 变量）、toml-loader.ts 与 integrity.ts（0..999 层级优先级锁、RE2 线性正则、SHA-256 路径+正文哈希）、policy-engine.ts（nonInteractive 默认 DENY、重定向/命令替换降级、越界 cwd/未信任 git/未展开 Shell 启发式）、trustedHooks.ts 与 hookRunner.ts（trusted_hooks.json 与未信任 Project Hook 拦截）、scheduler/policy.ts（无 additional_permissions 时的斜杠命令免审与模式作用域保存），以及 bwrapArgsBuilder.ts / seatbeltArgsBuilder.ts（workspaceWrite 下 .git 只读、.env* 遮蔽与父路径优先排序）。不要推断 WindowsSandboxManager 或容器沙箱。',
+    },
+  },
+  {
+    slug: 'ollama-host-proxy-scheduler-runner',
+    page: 'cases/ollama-host-proxy-scheduler-runner',
+    artifact: 'cases/ollama-host-proxy-scheduler-runner.architecture.html',
+    input: 'cases/ollama-host-proxy-scheduler-runner.architecture.json',
+    diagramType: 'architecture',
+    repository: {
+      name: 'ollama/ollama',
+      url: 'https://github.com/ollama/ollama',
+      revision: '41f5fe100f885aee7cf57b4b88292525d1e1739a',
+    },
+    en: {
+      title: 'Ollama: Host Guard, Cloud Proxy & Scheduler — Archify',
+      description: 'Trace Ollama loopback host checks, zstd-capped :cloud passthrough, Ed25519 auth, VRAM eviction scheduler, and 127.0.0.1 llama-server at 41f5fe1.',
+      question: 'How does Ollama enforce Host/CORS guards, :cloud passthrough signing, VRAM scheduling, and llama-server isolation—and where do those boundaries stop?',
+      shortAnswer: [
+        'At pinned commit 41f5fe1, Ollama defaults OLLAMA_HOST to 127.0.0.1:11434 and guards loopback listeners against DNS rebinding via allowedHostsMiddleware(), but skips that Host check entirely whenever the server binds a non-loopback address such as 0.0.0.0—with no built-in API authentication on local inference routes. Default CORS also permits localhost/127.0.0.1/0.0.0.0 wildcard ports, webview schemes (app://, file://, tauri://, vscode-webview://), and browser extensions.',
+        'For :cloud models on OpenAI and Anthropic compatibility routes, cloudPassthroughMiddleware() caps zstd decoding at 8 MiB memory and 20 MiB decompressed body, strips hop-by-hop and Connection-nominated headers, blocks non-loopback cloud URL overrides in release mode, and signs outbound requests with ~/.ollama/id_ed25519 (while registry challenge auth refuses cross-origin realm host redirects). Local inference flows through a bounded pendingReqCh (failing fast with ErrMaxQueue), a serialized VRAM eviction scheduler with a one-shot OOM evictAllAndWait() retry, and per-model llama-server child processes bound strictly to 127.0.0.1. This is independent static source analysis, not upstream endorsement or a runtime trace.',
+      ],
+      path: [
+        { heading: '1. Loopback-only Host check, default CORS surface, and Ed25519 realm verification', paragraphs: ['envconfig/config.go defaults OLLAMA_HOST to http://127.0.0.1:11434 and appends localhost, 127.0.0.1, 0.0.0.0 (wildcard ports), app://*, file://*, tauri://*, vscode-webview://*, and vscode-file://* to AllowedOrigins(). In server/routes.go, GenerateRoutes() enables AllowWildcard and AllowBrowserExtensions, then attaches allowedHostsMiddleware(): it allows loopback/private/local IPs and .localhost/.local/.internal TLDs, but immediately calls c.Next() when the bound listener is non-loopback. For registry pull/push tokens, server/auth.go rejects any challenge whose realm host differs from originalHost before signing method + URL + SHA-256 digest with ~/.ollama/id_ed25519 in auth/auth.go.'] },
+        { heading: '2. Multi-protocol Gin router and zstd-bounded :cloud passthrough proxy', paragraphs: ['One Gin listener serves native /api/*, OpenAI-compatible /v1/{chat/completions,completions,embeddings,responses,models,audio/*}, Anthropic /v1/messages, and the Codex desktop proxy. On POST compatibility routes, server/cloud_proxy.go decompresses zstd with 8 MiB decoder memory and a 20 MiB MaxBytesReader limit, routes explicit :cloud models to cloudProxyBaseURL (keeping server-side web_search on the local orchestrator), strips hop-by-hop and Connection-token headers, signs outbound requests, and fails closed in resolveCloudProxyBaseURL() against non-loopback overrides in gin.ReleaseMode or plain HTTP overrides outside loopback.'] },
+        { heading: '3. Bounded VRAM scheduler, one-shot OOM eviction, and 127.0.0.1 llama-server runner', paragraphs: ['server/sched.go reuses a loaded runner immediately when !runner.needsReload(), otherwise enqueues into bounded pendingReqCh (size OLLAMA_MAX_QUEUE) and returns ErrMaxQueue immediately when full. processPending() serializes loads, enforces OLLAMA_MAX_LOADED_MODELS (defaulting to defaultModelsPerGPU * max(len(gpus), 1)), expires idle runners via expiredCh/unloadedCh, and permits at most one evictAllAndWait() OOM retry per request. Each GGUF model spawns an isolated upstream llama-server subprocess bound exclusively to --host 127.0.0.1 on an ephemeral port, clamps num_ctx to model trainCtx, caps stream lines at 8 MiB and open-ended num_predict at 10 * numCtx, enforces LoadTimeout stall detection, and redacts sensitive env keys in filteredEnv.LogValue().'] },
+      ],
+      evidence: [
+        { from: 'ingress_guard', to: 'route_dispatch', kind: 'host bind & CORS guard', summary: 'config.go defaults to 127.0.0.1:11434 and broad local/webview origins; allowedHostsMiddleware() checks Host only on loopback listeners and skips non-loopback binds.', sources: [{ path: 'envconfig/config.go', line: 22, endLine: 109 }, { path: 'server/routes.go', line: 2328, endLine: 2391 }] },
+        { from: 'ingress_guard', to: 'ed25519_auth', kind: 'Ed25519 challenge signing', summary: 'getAuthorizationToken() appends ts + 16B nonce, rejects realm host != originalHost, and signs with ~/.ollama/id_ed25519 via auth.Sign().', sources: [{ path: 'server/auth.go', line: 28, endLine: 78 }, { path: 'auth/auth.go', line: 19, endLine: 85 }] },
+        { from: 'route_dispatch', to: 'cloud_proxy', kind: 'zstd caps & release override lock', summary: 'cloudPassthroughMiddleware() caps zstd at 8 MiB RAM / 20 MiB body, strips hop-by-hop headers, and rejects non-loopback cloud overrides in release mode.', sources: [{ path: 'server/cloud_proxy.go', line: 35, endLine: 137 }, { path: 'server/cloud_proxy.go', line: 438, endLine: 520 }] },
+        { from: 'ed25519_auth', to: 'cloud_proxy', kind: 'multi-protocol & web_search split', summary: 'GenerateRoutes() mounts /api/*, OpenAI /v1/*, and Anthropic /v1/messages on one listener; :cloud web_search stays on local orchestration before signing outbound.', sources: [{ path: 'server/routes.go', line: 2393, endLine: 2495 }, { path: 'server/cloud_proxy.go', line: 180, endLine: 230 }] },
+        { from: 'route_dispatch', to: 'gpu_scheduler', kind: 'bounded queue & OOM eviction', summary: 'getRunner() fails fast with ErrMaxQueue when full; processPending() serializes model loads, enforces maxRunners, and limits OOM evictAllAndWait() to one retry.', sources: [{ path: 'server/sched.go', line: 121, endLine: 131 }, { path: 'server/sched.go', line: 234, endLine: 425 }] },
+        { from: 'gpu_scheduler', to: 'llama_runner', kind: '127.0.0.1 runner & redaction', summary: 'NewLlamaServer() clamps num_ctx to trainCtx, spawns llama-server on 127.0.0.1 with LoadTimeout stall checks, caps stream lines at 8 MiB, and redacts secret env logs.', sources: [{ path: 'llm/server.go', line: 22, endLine: 162 }, { path: 'llm/llama_server.go', line: 124, endLine: 145 }, { path: 'llm/llama_server.go', line: 420, endLine: 432 }, { path: 'llm/llama_server.go', line: 1390, endLine: 1405 }] },
+      ],
+      boundaries: [
+        { heading: 'Binding OLLAMA_HOST to 0.0.0.0 disables allowedHostsMiddleware with no built-in API auth', paragraphs: ['In server/routes.go (L2355-2391), allowedHostsMiddleware() checks !addr.Addr().IsLoopback() and immediately calls c.Next() whenever the listener is not bound to loopback. Combined with AllowBrowserExtensions = true and unauthenticated local inference/model-management routes (/api/generate, /api/chat, /api/pull, /api/delete), exposing Ollama directly on 0.0.0.0 or a public interface relies entirely on an external reverse proxy or firewall for authentication and Host/Origin filtering.'], sources: [{ path: 'envconfig/config.go', line: 22, endLine: 60 }, { path: 'server/routes.go', line: 2355, endLine: 2431 }] },
+        { heading: 'Cloud proxy caps zstd bombs and blocks release overrides, but inherits local listener trust', paragraphs: ['server/cloud_proxy.go (L82-92, L438-520) hardens outbound forwarding with an 8 MiB zstd decoder cap, 20 MiB decompressed body cap, hop-by-hop and Connection-token header stripping, and a release-mode ban on non-loopback cloud URL overrides. Because outbound :cloud requests are signed automatically with the host ~/.ollama/id_ed25519 key (L217), anyone who can reach the local Ollama HTTP port can invoke signed :cloud inference unless cloud mode is disabled or network access is restricted.'], sources: [{ path: 'server/cloud_proxy.go', line: 74, endLine: 137 }, { path: 'server/cloud_proxy.go', line: 180, endLine: 225 }, { path: 'server/cloud_proxy.go', line: 470, endLine: 520 }] },
+      ],
+      limits: [
+        'This article is independent static source analysis, not an endorsement by Ollama Inc. or the Ollama maintainers. Conclusions are limited to ollama/ollama commit 41f5fe100f885aee7cf57b4b88292525d1e1739a.',
+        'The six evidence rows cover envconfig/config.go, server/routes.go, server/auth.go, auth/auth.go, server/cloud_proxy.go, server/sched.go, llm/server.go, and llm/llama_server.go; MLX runners, GGUF binary parsing safety, Codex desktop proxy internals, and desktop app packaging are outside this scope.',
+        'Static source review does not prove upstream llama.cpp memory safety, GPU driver isolation across tenants, or external reverse-proxy TLS/authentication posture.',
+        'Actual security depends on keeping OLLAMA_HOST bound to 127.0.0.1 (or placing authenticated TLS reverse proxies in front of network binds), restricting OLLAMA_ORIGINS, and protecting ~/.ollama/id_ed25519.',
+      ],
+      starterPrompt: 'Audit only ollama/ollama commit 41f5fe100f885aee7cf57b4b88292525d1e1739a. Trace envconfig/config.go and server/routes.go (default 127.0.0.1:11434, AllowedOrigins webview/wildcard defaults, allowedHostsMiddleware skipping non-loopback binds), server/auth.go and auth/auth.go (ts + 16B nonce, realm host == originalHost check, ~/.ollama/id_ed25519 signing), server/cloud_proxy.go (zstd 8 MiB mem / 20 MiB body caps, hop-by-hop & Connection-token stripping, release-mode non-loopback override ban, local web_search split), server/sched.go (ErrMaxQueue, serialized processPending, maxRunners, one-shot OOM evictAllAndWait), and llm/server.go + llm/llama_server.go (127.0.0.1 child bind, trainCtx clamp, 8 MiB stream cap, LoadTimeout, filteredEnv secret redaction). Do not infer MLX runners or desktop app code.',
+    },
+    zh: {
+      title: 'Ollama：Host 门禁、Cloud 代理、调度器与 llama-server — Archify',
+      description: '对照固定提交 41f5fe1 源码永久链接，拆解 Ollama 监听地址与 DNS 重绑定门禁、20 MiB 防爆 Cloud 代理、Ed25519 同源签名、显存淘汰与单次 OOM 重试调度器，以及 127.0.0.1 llama-server 子进程边界。',
+      question: 'Ollama 如何串联 Host/CORS 门禁、:cloud 代理签名、显存调度与 llama-server 隔离，这些防线又在哪里止步？',
+      shortAnswer: [
+        '在固定提交 41f5fe1 中，Ollama 默认将 OLLAMA_HOST 绑定到 127.0.0.1:11434，并通过 allowedHostsMiddleware() 拦截发往环回监听器的 DNS 重绑定请求；但只要服务监听在非环回地址（如 0.0.0.0），该 Host 校验会直接跳过，且本地推理与模型管理接口本身不带内置 API 鉴权。同时默认 CORS 会追加 localhost/127.0.0.1/0.0.0.0 通配端口、桌面/WebView 协议（app://、file://、tauri://、vscode-webview://）与浏览器扩展放行。',
+        '针对 OpenAI/Anthropic 兼容接口上的 :cloud 模型，cloudPassthroughMiddleware() 将 zstd 解压限制在 8 MiB 内存与 20 MiB 正文上限内，剥离逐跳头与 Connection 指定头，在 release 模式禁止非环回云端基址覆盖，并使用本机 ~/.ollama/id_ed25519 对出站请求签名（镜像仓鉴权亦拒绝跨源 realm 主机重定向）。本地推理经有界队列 pendingReqCh（满载即返 ErrMaxQueue）、串行显存淘汰调度器（OOM 最多触发一次 evictAllAndWait() 重试）进入严格绑定 127.0.0.1 临时端口的 llama-server 子进程。本文为独立静态源码分析，不代表上游背书，也不是运行时 trace。',
+      ],
+      path: [
+        { heading: '1. 仅限环回监听的 Host 门禁、默认 CORS 面与 Ed25519 同源验签', paragraphs: ['envconfig/config.go 将 OLLAMA_HOST 默认为 http://127.0.0.1:11434，并在 AllowedOrigins() 中固定附加 localhost、127.0.0.1、0.0.0.0（含通配端口）以及 app://*、file://*、tauri://*、vscode-webview://*、vscode-file://*。server/routes.go 的 GenerateRoutes() 开启 AllowWildcard 与 AllowBrowserExtensions，随后挂载 allowedHostsMiddleware()：仅当监听地址为环回地址时才校验 Host 是否为本机/内网 IP 或 .localhost/.local/.internal 后缀，非环回绑定直接放行。镜像仓拉推鉴权由 server/auth.go 校验 challenge 的 realm 主机必须等于 originalHost，再以 ~/.ollama/id_ed25519 签名（含时间戳与 16 字节随机 nonce）。'] },
+        { heading: '2. 多协议 Gin 路由与 20 MiB 防爆 :cloud 透传代理', paragraphs: ['单个 Gin 监听器同时承载原生 /api/*、OpenAI 兼容 /v1/{chat/completions,completions,embeddings,responses,models,audio/*}、Anthropic /v1/messages 与 Codex 桌面代理。在 POST 兼容路由上，server/cloud_proxy.go 先以 8 MiB 解码内存和 20 MiB MaxBytesReader 解压 zstd，对显式 :cloud 模型改写模型字段并转发至 cloudProxyBaseURL（服务端 web_search 保留在本地编排路径），剥离逐跳头与 Connection 指定头，自动附加本机 Ed25519 签名；resolveCloudProxyBaseURL() 在 gin.ReleaseMode 拒绝非环回基址覆盖，非环回覆盖亦强制 HTTPS。'] },
+        { heading: '3. 有界显存调度器、单次 OOM 全量驱逐与 127.0.0.1 llama-server 子进程', paragraphs: ['server/sched.go 在已有 runner 无需重载时直接复用，否则推入容量为 OLLAMA_MAX_QUEUE 的 pendingReqCh，队满立刻返回 ErrMaxQueue。processPending() 串行处理模型加载，执行 OLLAMA_MAX_LOADED_MODELS 上限（默认按 GPU 数量动态计算），通过 expiredCh/unloadedCh 触发即时过期卸载，且遇到加载后 OOM 崩溃时最多执行一次 evictAllAndWait() 清理重试（第二次直接快速失败）。每个 GGUF 模型均拉起独立的 llama-server 子进程并仅监听 --host 127.0.0.1 随机端口，将 num_ctx 夹紧至训练上下文、单行响应限 8 MiB、开放式 num_predict 封顶 10 * numCtx，并由 filteredEnv.LogValue() 对日志中的密钥环境变量自动脱敏。'] },
+      ],
+      evidence: [
+        { from: 'ingress_guard', to: 'route_dispatch', kind: '监听绑定与 Host/CORS 门禁', summary: 'config.go 默认 127.0.0.1:11434 与本地/WebView CORS 白名单；allowedHostsMiddleware() 仅对环回监听器校验 Host，非环回绑定直接跳过。', sources: [{ path: 'envconfig/config.go', line: 22, endLine: 109 }, { path: 'server/routes.go', line: 2328, endLine: 2391 }] },
+        { from: 'ingress_guard', to: 'ed25519_auth', kind: 'Ed25519 同源质询签名', summary: 'getAuthorizationToken() 附加时间戳与 16 字节 nonce，拒绝 realm 主机与原主机不一致的重定向，并经 auth.Sign() 用 ~/.ollama/id_ed25519 签名。', sources: [{ path: 'server/auth.go', line: 28, endLine: 78 }, { path: 'auth/auth.go', line: 19, endLine: 85 }] },
+        { from: 'route_dispatch', to: 'cloud_proxy', kind: 'zstd 防爆与发布态覆盖锁', summary: 'cloudPassthroughMiddleware() 将 zstd 限制在 8 MiB 内存 / 20 MiB 解压正文，剥离逐跳头，并在 release 模式下禁止非环回云端地址覆盖。', sources: [{ path: 'server/cloud_proxy.go', line: 35, endLine: 137 }, { path: 'server/cloud_proxy.go', line: 438, endLine: 520 }] },
+        { from: 'ed25519_auth', to: 'cloud_proxy', kind: '多协议路由与 web_search 分流', summary: 'GenerateRoutes() 在同一端口挂载 /api/*、OpenAI /v1/* 与 Anthropic /v1/messages；:cloud 的 web_search 留在本地编排后再签名出站。', sources: [{ path: 'server/routes.go', line: 2393, endLine: 2495 }, { path: 'server/cloud_proxy.go', line: 180, endLine: 230 }] },
+        { from: 'route_dispatch', to: 'gpu_scheduler', kind: '有界队列与单次 OOM 驱逐', summary: 'getRunner() 队列满时即返 ErrMaxQueue；processPending() 串行加载并控制 maxRunners，OOM 崩溃后最多执行一次 evictAllAndWait() 重试。', sources: [{ path: 'server/sched.go', line: 121, endLine: 131 }, { path: 'server/sched.go', line: 234, endLine: 425 }] },
+        { from: 'gpu_scheduler', to: 'llama_runner', kind: '127.0.0.1 子进程与日志脱敏', summary: 'NewLlamaServer() 将 num_ctx 夹紧至训练上限，在 127.0.0.1 拉起 llama-server 并做 LoadTimeout 停滞检测，流单行限 8 MiB 且脱敏密钥环境变量。', sources: [{ path: 'llm/server.go', line: 22, endLine: 162 }, { path: 'llm/llama_server.go', line: 124, endLine: 145 }, { path: 'llm/llama_server.go', line: 420, endLine: 432 }, { path: 'llm/llama_server.go', line: 1390, endLine: 1405 }] },
+      ],
+      boundaries: [
+        { heading: '把 OLLAMA_HOST 设为 0.0.0.0 会跳过 allowedHostsMiddleware，且本地接口无内置鉴权', paragraphs: ['在 server/routes.go（L2355-2391）中，allowedHostsMiddleware() 只要检测到监听器不是环回地址（!addr.Addr().IsLoopback()），就会立刻调用 c.Next() 放行。加上默认开启 AllowBrowserExtensions = true，且 /api/generate、/api/chat、/api/pull、/api/delete 等接口均无内置鉴权，一旦直接暴露在 0.0.0.0 或公网网卡，身份校验与 Host/Origin 过滤完全依赖前置反向代理或防火墙。'], sources: [{ path: 'envconfig/config.go', line: 22, endLine: 60 }, { path: 'server/routes.go', line: 2355, endLine: 2431 }] },
+        { heading: 'Cloud 代理防住了 zstd 炸弹与发布态地址劫持，但共享本地端口的隐式签名信任', paragraphs: ['server/cloud_proxy.go（L82-92、L438-520）对出站转发做了 8 MiB zstd 解码内存、20 MiB 解压体积上限、逐跳头与 Connection 令牌头剥离以及 release 态禁止非环回基址覆盖等硬化。但由于转发 :cloud 请求时会自动使用宿主机 ~/.ollama/id_ed25519 私钥签名（L217），任何能访问本地 Ollama HTTP 端口的调用方都可借此发起带签名的云端推理，除非关闭云端模式或限制端口访问。'], sources: [{ path: 'server/cloud_proxy.go', line: 74, endLine: 137 }, { path: 'server/cloud_proxy.go', line: 180, endLine: 225 }, { path: 'server/cloud_proxy.go', line: 470, endLine: 520 }] },
+      ],
+      limits: [
+        '本文是独立静态源码分析，不代表 Ollama Inc. 或 Ollama 维护者背书；结论仅限 ollama/ollama 固定提交 41f5fe100f885aee7cf57b4b88292525d1e1739a。',
+        '6 条证据聚焦 envconfig/config.go、server/routes.go、server/auth.go、auth/auth.go、server/cloud_proxy.go、server/sched.go、llm/server.go 与 llm/llama_server.go；MLX runner、GGUF 二进制解析安全、Codex 桌面代理内部实现与桌面安装包不在本轮范围内。',
+        '静态源码核对不能证明上游 llama.cpp 内存安全、多租户 GPU 驱动隔离强度，或外部反向代理的 TLS/鉴权配置。',
+        '实际生产安全取决于保持 OLLAMA_HOST 仅监听 127.0.0.1（或在外层部署带鉴权的 TLS 反向代理）、收紧 OLLAMA_ORIGINS 并妥善保护 ~/.ollama/id_ed25519 私钥权限。',
+      ],
+      starterPrompt: '只审查 ollama/ollama 固定提交 41f5fe100f885aee7cf57b4b88292525d1e1739a。梳理 envconfig/config.go 与 server/routes.go（默认 127.0.0.1:11434、AllowedOrigins 默认通配与 WebView 协议、allowedHostsMiddleware 对非环回监听器直接跳过）、server/auth.go 与 auth/auth.go（ts + 16B nonce、realm 主机同源校验、~/.ollama/id_ed25519 签名）、server/cloud_proxy.go（zstd 8 MiB 内存 / 20 MiB 正文上限、逐跳头与 Connection 指定头剥离、release 态禁止非环回覆盖、web_search 本地编排）、server/sched.go（ErrMaxQueue、串行 processPending、maxRunners、单次 OOM evictAllAndWait 重试），以及 llm/server.go 与 llm/llama_server.go（127.0.0.1 子进程绑定、trainCtx 夹紧、8 MiB 行上限、LoadTimeout 与 filteredEnv 密钥脱敏）。不要推断 MLX runner 或桌面客户端代码。',
     },
   },
 ];
