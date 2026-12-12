@@ -423,8 +423,13 @@ export function createPlacementPasses({
     let outlines;
     const labelGap = (route, label) => segmentRectClearanceWithin({ start: route.points[0], end: route.points[1] }, label, Infinity);
     const detached = new Map();
+    // Validation rejects every label overlapping a card. Only labels on
+    // the proposed routes can move, and the cards stay fixed. The caller
+    // has already charged this trial to its composition budget.
+    const blockedLabels = current.labels.filter(label => boxes.some(box => rectsOverlap(label, box, -2)));
     function acceptRoutes(changes, clearsFrame = false, reattach = false) {
       const updates = new Map(changes.map(change => [change.conn, change]));
+      if (blockedLabels.some(label => !updates.has(label.relation))) return false;
       const routes = current.routes.map(route => updates.has(route.relation)
         ? { ...route, ...updates.get(route.relation).routed } : route);
       const changedRoutes = routes.filter(route => updates.has(route.relation));
@@ -483,6 +488,7 @@ export function createPlacementPasses({
           ?? sceneRouter.connectionEndpointSide(other, end),
       };
       if (!validatesCandidateScene(candidate, proposedRouter)) return false;
+      blockedLabels.length = 0;
       beforeProblems = afterProblems;
       current = candidate;
       return true;

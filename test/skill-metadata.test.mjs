@@ -138,7 +138,7 @@ test('companion PR skill stays bounded and resolves its packaged references', ()
 test('companion PR skill keeps ask-first filtering, install boundaries and the rules switch', () => {
   const firstScreen = companionSkill.split('\n').slice(0, 20).join('\n');
   assert.match(firstScreen, /Prerequisite:[^\n]*core `archify` Skill/);
-  assert.match(firstScreen, /npx -y skills add tt-a1i\/archify/);
+  assert.match(firstScreen, /npx -y skills@latest add https:\/\/archify\.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes/);
   assert.match(companionSkill, /(?:default[^.\n]*`ask`|`ask`[^.\n]*default)/i);
   assert.match(companionSkill, /Materiality filter[\s\S]*Stay silent/);
   assert.match(companionSkill, /small single-point edit/);
