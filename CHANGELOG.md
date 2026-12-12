@@ -13,6 +13,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 ### Fixed
 
 - **Workflow vertical chains.** Automatic layout now spaces stages with branches that end in other lanes and separates routes that converge on a shared outcome.
+- **Desktop diagram titles.** In reading and presentation modes, titles move below the toolbar when localized controls such as Code Analysis and Return leave too little room.
 - **Architecture quality-profile override.** Automatic boundary enclosure recovery now follows the effective CLI `--quality` override instead of only reading `meta.quality_profile`, keeping placement aligned with validation.
 - **Delivery guidance.** `finalize --candidate-sha256` reports an out-of-range citation without rewriting the input and keeps layout advice read-only. Omit the digest on an editable draft to allow the existing end-line correction. An unreadable input no longer prompts an in-place edit.
 - **Architecture crossover review guidance.** A passing crossover advisory now asks authors to trace the affected arrows before moving nodes, avoiding unnecessary edits on already clear layouts.
