@@ -547,8 +547,18 @@
         <button id="btn-route-probe" type="button" aria-label="{{i18n:viewer.nav.route}}" aria-pressed="false" aria-controls="route-probe" title="{{i18n:viewer.nav.route.title}}">{{i18n:viewer.nav.route.short}}</button>
         <button id="btn-overview-map" type="button" aria-label="{{i18n:viewer.nav.radar}}" aria-expanded="false" aria-controls="overview-map" title="{{i18n:viewer.nav.radar.title}}">{{i18n:viewer.nav.radar.short}}</button>
         <button id="btn-semantic-lens" type="button" aria-label="{{i18n:viewer.nav.lens}}" aria-haspopup="dialog" aria-expanded="false" aria-pressed="false" aria-controls="semantic-lens" title="{{i18n:viewer.nav.lens.title}}">{{i18n:viewer.nav.lens.short}}</button>
+        <button id="btn-direct-edit" type="button" hidden aria-label="{{i18n:viewer.edit.button}}" aria-pressed="false" aria-controls="direct-edit-bar" aria-keyshortcuts="Shift+E" title="{{i18n:viewer.edit.button}} (Shift+E) · {{i18n:viewer.edit.hint}}">
+          <span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.button}}</span>
+        </button>
         <button id="btn-node-finder" type="button" aria-label="{{i18n:viewer.nav.find}}" aria-haspopup="dialog" aria-expanded="false" aria-controls="node-finder" title="{{i18n:viewer.nav.find.title}}" data-node-finder-trigger><span class="diagram-nav-icon find" aria-hidden="true"></span></button>
         <button id="btn-diagram-guide" type="button" aria-label="{{i18n:viewer.nav.guide}}" aria-haspopup="dialog" aria-expanded="false" aria-controls="diagram-guide" title="{{i18n:viewer.nav.guide.title}}"><span class="diagram-nav-icon guide" aria-hidden="true"></span></button>
+        <div id="direct-edit-bar" role="group" hidden aria-label="{{i18n:viewer.edit.hint}}">
+          <button id="edit-undo" type="button" disabled aria-keyshortcuts="Control+Z Meta+Z" title="{{i18n:viewer.edit.undo}} (Ctrl/⌘ Z)" aria-label="{{i18n:viewer.edit.undo}}"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.undo}}</span></button>
+          <button id="edit-redo" type="button" disabled aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" title="{{i18n:viewer.edit.redo}} (Ctrl/⌘ Shift+Z)" aria-label="{{i18n:viewer.edit.redo}}"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.redo}}</span></button>
+          <button id="edit-reset" type="button" disabled title="{{i18n:viewer.edit.reset}}" aria-label="{{i18n:viewer.edit.reset}}"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.reset}}</span></button>
+          <button id="edit-patch" type="button" disabled title="{{i18n:viewer.edit.patch}} (.json)" aria-label="{{i18n:viewer.edit.patch}} (.json)"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.patch}} (.json)</span></button>
+          <button id="edit-done" type="button" aria-keyshortcuts="Escape" title="{{i18n:viewer.edit.done}} (Esc)">{{i18n:viewer.edit.done}}</button>
+        </div>
         <button data-view="out" type="button" aria-label="{{i18n:viewer.nav.zoomOut}}" title="{{i18n:viewer.nav.zoomOut.title}}"><span class="diagram-nav-icon minus" aria-hidden="true"></span></button>
         <button data-view="reset" type="button" aria-label="{{i18n:viewer.nav.reset}}" title="{{i18n:viewer.nav.reset.title}}"><span class="diagram-nav-detail" data-view-detail hidden>{{i18n:viewer.nav.read}}</span><span class="diagram-nav-percent" data-view-percent>100%</span></button>
         <button data-view="in" type="button" aria-label="{{i18n:viewer.nav.zoomIn}}" title="{{i18n:viewer.nav.zoomIn.title}}"><span class="diagram-nav-icon plus" aria-hidden="true"></span></button>
@@ -611,6 +621,12 @@
     </nav>
     </aside>
 
+  </div>
+
+  <input id="direct-edit-input" class="no-print" type="text" hidden autocomplete="off" aria-label="{{i18n:viewer.edit.label}}">
+  <div id="direct-edit-edge" class="no-print" role="group" hidden aria-label="{{i18n:viewer.edit.label}}">
+    <button id="edit-label" type="button">{{i18n:viewer.edit.label}}</button>
+    <button id="edit-visibility" type="button">{{i18n:viewer.edit.hide}}</button>
   </div>
 
   <!-- ARCHIFY:FEEDBACK_START -->
@@ -906,11 +922,16 @@
         document.querySelector('.toolbar'),
         ':scope > .toolbar-group > button, :scope > .toolbar-group > .preset-wrap > #btn-preset, :scope > .analysis-entry, :scope > .export-wrap > #btn-export, :scope > #btn-return'
       );
-      attachToolbarNavigation(document.querySelector('.diagram-nav'), ':scope > button');
+      attachToolbarNavigation(document.querySelector('.diagram-nav'), ':scope > button, #direct-edit-bar > button');
       attachToolbarNavigation(document.querySelector('.rail-controls'), ':scope > button');
     })();
 
 /* ARCHIFY:SKETCH_SURFACE */
+
+    function syncSketchSurface() {
+      if (Archify.directEdit) Archify.directEdit.syncSurface();
+      else if (Archify.sketchSurface) Archify.sketchSurface.sync();
+    }
 
     /* ============================================================
        Visual style try-on — one topology, eight bundled presets
@@ -963,7 +984,7 @@
           var selected = option.getAttribute('data-preset-value') === preset;
           option.setAttribute('aria-checked', String(selected));
         });
-        if (Archify.sketchSurface) Archify.sketchSurface.sync();
+        syncSketchSurface();
         return true;
       }
       function cycle() { return apply(nextAfter(current())); }
@@ -988,7 +1009,7 @@
       }
 
       apply(authored);
-      if (Archify.sketchSurface) Archify.sketchSurface.sync();
+      syncSketchSurface();
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
         if (isOpen()) close(false);
@@ -1076,7 +1097,7 @@
         html.setAttribute('data-theme', theme);
         label.textContent = viewerText(theme === 'dark' ? 'viewer.theme.dark' : 'viewer.theme.light');
         btn.setAttribute('aria-pressed', theme === 'light' ? 'true' : 'false');
-        if (Archify.sketchSurface) Archify.sketchSurface.sync();
+        syncSketchSurface();
       }
 
       function toggle() {
@@ -1525,7 +1546,7 @@
           return;
         }
         var action = actionForKey(event.key.length === 1 ? event.key.toLowerCase() : event.key);
-        if (!action) return;
+        if (!action || (action === 'export' && event.shiftKey)) return;
         event.preventDefault();
         event.stopPropagation();
         execute(action);
@@ -1552,12 +1573,15 @@
       };
     })();
 
+/* ARCHIFY:DIRECT_EDIT */
+
     /* ============================================================
        Global keyboard shortcuts
        ? -> open Diagram Guide
        T -> toggle theme
        S -> cycle visual style
        E -> open export menu
+       Shift+E -> toggle direct editing
          F -> toggle presentation stage
          M -> toggle Semantic Radar
          L -> toggle Semantic Lens
@@ -1591,7 +1615,8 @@
         Archify.preset.cycle();
       } else if (e.key === 'e' || e.key === 'E') {
         e.preventDefault();
-        if (!Archify.exportMenu.isOpen()) Archify.exportMenu.open();
+        if (e.shiftKey) Archify.directEdit.toggle();
+        else if (!Archify.exportMenu.isOpen()) Archify.exportMenu.open();
       } else if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
         Archify.presentation.toggle();

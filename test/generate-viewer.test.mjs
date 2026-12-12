@@ -26,7 +26,9 @@ const lensMarker = '/* ARCHIFY:SEMANTIC_LENS */';
 const routeMarker = '/* ARCHIFY:ROUTE_PROBE */';
 const focusMarker = '/* ARCHIFY:FOCUS */';
 const sketchMarker = '/* ARCHIFY:SKETCH_SURFACE */';
-const fragments = { fonts: fontsMarker, viewerCss: viewerCssMarker, analysisEntry: analysisEntryMarker, export: exportMarker, reader: marker, cleanup: cleanupMarker, chrome: chromeMarker, camera: cameraMarker, radar: radarMarker, motion: motionMarker, finder: finderMarker, outline: outlineMarker, tree: treeMarker, intent: intentMarker, lens: lensMarker, route: routeMarker, focus: focusMarker, sketch: sketchMarker };
+const editMarker = '/* ARCHIFY:DIRECT_EDIT */';
+const fragments = { fonts: fontsMarker, viewerCss: viewerCssMarker, analysisEntry: analysisEntryMarker, export: exportMarker, reader: marker, cleanup: cleanupMarker, chrome: chromeMarker, camera: cameraMarker, radar: radarMarker, motion: motionMarker, finder: finderMarker, outline: outlineMarker, tree: treeMarker, intent: intentMarker, lens: lensMarker, route: routeMarker, focus: focusMarker, sketch: sketchMarker, edit: editMarker };
+const scriptSlots = Object.values(fragments).filter(slot => ![cleanupMarker, fontsMarker, viewerCssMarker, analysisEntryMarker].includes(slot));
 const fragmentFiles = (f, name) => Array.isArray(f[name]) ? f[name] : [f[name]];
 
 function fixture(t) {
@@ -69,6 +71,7 @@ function fixture(t) {
     route: path.join(root, 'viewer/route-probe.js'),
     focus: path.join(root, 'viewer/focus.js'),
     sketch: path.join(root, 'viewer/sketch-surface.js'),
+    edit: path.join(root, 'viewer/direct-edit.js'),
     run: (...args) => spawnSync(process.execPath, [path.join(root, 'scripts/generate-viewer.mjs'), ...args], {
       cwd: os.tmpdir(), encoding: 'utf8',
     }),
@@ -183,8 +186,7 @@ test('assembly failure matrix preserves a valid artifact', { concurrency: false 
   const f = fixture(t);
   // Marker rejection depends on source structure, not production bundle size.
   // The CLI tests above and below retain the complete authoritative sources.
-  const shellSlots = Object.values(fragments).filter(slot => ![cleanupMarker, fontsMarker, viewerCssMarker, analysisEntryMarker].includes(slot));
-  fs.writeFileSync(f.shell, `<style>\n${fontsMarker}\n</style><style>\n${viewerCssMarker}\n</style><style>\n${analysisEntryMarker}\n</style><script>\n${shellSlots.join('\n')}\n</script>\n`);
+  fs.writeFileSync(f.shell, `<style>\n${fontsMarker}\n</style><style>\n${viewerCssMarker}\n</style><style>\n${analysisEntryMarker}\n</style><script>\n${scriptSlots.join('\n')}\n</script>\n`);
   for (const fragment of Object.keys(fragments)) {
     for (const file of fragmentFiles(f, fragment)) {
       fs.writeFileSync(file, `/* ${fragment} source */\n${fragment === 'export' ? `${cleanupMarker}\n` : ''}`);
@@ -244,25 +246,15 @@ test('assembly preserves literal replacement tokens, Unicode and source line end
   const tokens = "/* $& $' $` $$ 中文 */\r\n";
   const fonts = tokens + '/* === FONT TOKENS === */\r\n@font-face { src: url(data:font/woff2;base64,AA==); }\r\n';
   const cssSources = f.viewerCss.map((_, index) => `${tokens}\r\n:root { --index: ${index}; }\r\n`);
-  fs.writeFileSync(f.shell, `<style id="archify-fonts">\r\n${fontsMarker}\r\n</style><style>${viewerCssMarker}\r\n</style><style>${analysisEntryMarker}\n</style><script>\r\n${focusMarker}${routeMarker}${lensMarker}${intentMarker}${finderMarker}${outlineMarker}${treeMarker}${motionMarker}${radarMarker}${cameraMarker}${chromeMarker}${sketchMarker}${exportMarker}${marker}</script>\n`);
+  fs.writeFileSync(f.shell, `<style id="archify-fonts">\r\n${fontsMarker}\r\n</style><style>${viewerCssMarker}\r\n</style><style>${analysisEntryMarker}\n</style><script>\r\n${scriptSlots.join('')}</script>\n`);
   f.viewerCss.forEach((file, index) => fs.writeFileSync(file, cssSources[index]));
   fs.writeFileSync(f.fonts, fonts);
   fs.writeFileSync(f.analysisEntry, css);
   fs.writeFileSync(f.export, reader + cleanupMarker);
   fs.writeFileSync(f.cleanup, reader);
-  fs.writeFileSync(f.sketch, reader);
-  fs.writeFileSync(f.chrome, reader);
-  fs.writeFileSync(f.camera, reader);
-  fs.writeFileSync(f.radar, reader);
-  fs.writeFileSync(f.motion, reader);
-  fs.writeFileSync(f.finder, reader);
-  fs.writeFileSync(f.outline, reader);
-  fs.writeFileSync(f.tree, reader);
-  fs.writeFileSync(f.intent, reader);
-  fs.writeFileSync(f.lens, reader);
-  fs.writeFileSync(f.route, reader);
-  fs.writeFileSync(f.focus, reader);
-  fs.writeFileSync(f.reader, reader);
+  for (const [name, slot] of Object.entries(fragments)) {
+    if (scriptSlots.includes(slot) && slot !== exportMarker) fs.writeFileSync(f[name], reader);
+  }
   const generated = f.run();
   assert.equal(generated.status, 0, generated.stderr);
   // CSS fragments are concatenated in order, then each non-empty line gets a
@@ -271,7 +263,7 @@ test('assembly preserves literal replacement tokens, Unicode and source line end
   const indentedEntry = '    /* === TOKENS === */\r\n    :root { --x: 1; }';
   assert.equal(
     fs.readFileSync(f.output, 'utf8'),
-    `<style id="archify-fonts">\r\n${fonts}</style><style>${indentedCss}</style><style>${indentedEntry}\n</style><script>\r\n${reader.repeat(15)}</script>\n`,
+    `<style id="archify-fonts">\r\n${fonts}</style><style>${indentedCss}</style><style>${indentedEntry}\n</style><script>\r\n${reader.repeat(scriptSlots.length + 1)}</script>\n`,
   );
   assert.equal(f.run('--check').status, 0);
 });

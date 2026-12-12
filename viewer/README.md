@@ -12,6 +12,7 @@ and legend previews, `route-probe.js` for directed paths and Route Journey,
 `pastel`, `playbook`, and `notebook` presets (and lossless teardown back to the
 engineering/editorial presets; headless `svg-bake` and Story Stage bake the
 matching palettes and Excalifont typography without DOM-rewritten overlays),
+`direct-edit.js` for opt-in node nudges, label edits, history and JSON patches,
 `export.js` for export menus, serialization, images, cards, clipboard, Excalidraw and WebM,
 `export-cleanup.js` for its private SVG clone cleanup, `css/` for the ordered
 main Viewer stylesheet fragments, `fonts.css` for the licensed embedded WOFF2
@@ -34,7 +35,7 @@ bytes. Rebuild other affected examples and distribution outputs according to
 [Contributing](../CONTRIBUTING.md#packages-and-generated-artifacts).
 
 Assembly inserts JavaScript fragments verbatim at fixed markers. It concatenates
-`css/01-theme.css` through `css/16-explanation.css` in filename order without
+`css/01-theme.css` through `css/17-direct-edit.css` in filename order without
 separators, then reindents the combined stylesheet four spaces inside the
 shell's `<style>` block. `fonts.css` is injected verbatim at `ARCHIFY:FONTS`,
 including its license and embedded font data. These rules preserve the delivered
@@ -46,6 +47,57 @@ and SVG output. All JavaScript fragments retain classic-script scope and
 initialization order.
 Generated output is not a second editing
 surface; release identity changes also belong in `template.source.html`.
+
+## Light Direct Edit
+
+Select **Edit** in the bottom dock or press **Shift+E** in a standalone Viewer.
+**E** still opens Export and **S** still cycles the eight presets. The editor
+starts off and is unavailable in embeds, comparison frames and print.
+
+- Drag a node to move it and its incident endpoints. Hold **Shift** to snap the
+  offset to an eight-unit grid. With a node focused, use the arrow keys for
+  one-unit nudges or **Shift** and an arrow for eight units.
+- Double-click a node label, sublabel or edge label. On a focused node,
+  **Enter** edits the label and **Shift+Enter** edits the sublabel. Press
+  **Enter** or leave the field to save. **Escape** cancels a draft or drag.
+- Click an edge label for **Edit label** and **Hide label** or **Show label**.
+  Hiding the label keeps the connection.
+- Use **Ctrl/⌘+Z** to undo or **Ctrl/⌘+Shift+Z** to redo. A drag is one step.
+  **Reset** restores the original SVG geometry and text and clears history.
+  **Done** or **Escape** returns to reading with the edits intact.
+
+Changes live in the open page. Reloading discards them. **Download Patch (.json)**
+saves only the differences from the rendered diagram. For example, a patch
+for the web app can look like this.
+
+```json
+{
+  "schemaVersion": 1,
+  "diagramTitle": "Sample Web App",
+  "nodes": {
+    "api": { "dx": 16, "dy": -8, "label": "API v2", "sublabel": "FastAPI :9000" }
+  },
+  "edges": {
+    "api-sql": { "hidden": true },
+    "cache-read-through": { "label": "GET" }
+  }
+}
+```
+
+Match entries to the source IR by ID. Edges without an authored ID use the
+renderer's `data-edge-key`. Each changed node includes its total offset in SVG
+units, independent of zoom. Positive values move right and down. A label-only
+change has zero offsets. The patch describes local adjustments to this layout.
+Applying them to a source diagram depends on that renderer's layout fields.
+
+`Archify.directEdit` indexes nodes and edges on first entry and releases its
+gesture listeners on exit. Each preview uses the original path coordinates.
+Preset changes rebuild sketch passes from the original routes, then reapply
+the current offsets. The editor keeps controls and selection paint outside
+the SVG. SVG and PNG use the existing export clone. Excalidraw flattens node
+translations and omits hidden label text on its own clone before conversion.
+`test/direct-edit-browser.test.mjs` exercises offline input and downloads and
+compares SVG, PNG and Excalidraw bytes before editing and after Reset.
 
 ## Export contract
 

@@ -906,9 +906,33 @@
       }
       // END bundled excalidrawScene
 
+      // The shared converter consumes absolute SVG geometry and semantic
+      // labels. Flatten session edits only on its detached input.
+      function prepareEditedScene(clone, edits) {
+        if (Object.keys(edits.nodes).length) clone.querySelectorAll('g[data-node-id]').forEach(function (node) {
+          var offset = edits.nodes[node.dataset.nodeId];
+          if (!offset || (!offset.dx && !offset.dy)) return;
+          node.querySelectorAll(':scope > rect, :scope > text').forEach(function (part) {
+            if (part.hasAttribute('x')) part.setAttribute('x', Number(part.getAttribute('x')) + offset.dx);
+            if (part.hasAttribute('y')) part.setAttribute('y', Number(part.getAttribute('y')) + offset.dy);
+          });
+        });
+        if (Object.keys(edits.edges).length) clone.querySelectorAll('[data-edge-from]').forEach(function (part) {
+          var edit = edits.edges[part.dataset.edgeId || part.dataset.edgeKey];
+          if (!edit || !edit.hidden) return;
+          part.removeAttribute('data-edge-label');
+          part.removeAttribute('data-change');
+          // Keep the empty first label slot so a sequence note stays a caption.
+          part.querySelectorAll('text').forEach(function (text) {
+            if (text.style.opacity === '0') text.textContent = '';
+          });
+        });
+      }
+
       function downloadExcalidraw(base) {
         var clone = document.querySelector('.diagram-container svg').cloneNode(true);
         var canonical = cleanExportClone(clone);
+        if (Archify.directEdit) prepareEditedScene(clone, Archify.directEdit.patch());
         var root = document.documentElement;
         var colors = getComputedStyle(root);
         var scene = excalidrawScene(clone, {
@@ -1647,6 +1671,11 @@
         if (focusTrigger) btn.focus();
       }
       function isOpen() { return menu.classList.contains('open'); }
+
+      document.getElementById('edit-patch').addEventListener('click', function () {
+        var json = JSON.stringify(Archify.directEdit.patch(), null, 2) + '\n';
+        download(new Blob([json], { type: 'application/json' }), diagramFilename() + '.patch.json');
+      });
 
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
