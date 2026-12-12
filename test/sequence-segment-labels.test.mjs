@@ -127,6 +127,39 @@ test('abutting segment labels stay in their own phase and clear of the participa
   }
 });
 
+test('titles across 10px gaps move inside their own frames even without a message above them', () => {
+  const diagram = {
+    meta: { quality_profile: 'showcase' },
+    participants: ['client', 'api', 'route', 'store', 'db'].map(id => ({ id, type: 'backend', label: id })),
+    messages: [
+      { from: 'client', to: 'api', y: 160, label: 'Reject invalid request' },
+      { from: 'client', to: 'api', y: 350, label: 'Create a note with valid title and content' },
+      { from: 'client', to: 'api', y: 660, label: 'List notes' },
+    ],
+    segments: [
+      { from: 150, to: 320, label: 'Reject invalid' },
+      { from: 330, to: 630, label: 'Create note', change: 'modified' },
+      { from: 640, to: 925, label: 'Read notes' },
+    ],
+  };
+  const svg = renderSequence(diagram);
+  const placed = labels(svg);
+  assert.equal(placed.length, diagram.segments.length);
+  for (const { index, y, height } of placed) {
+    const { from, to, label } = diagram.segments[index];
+    assert.ok(y >= from && y + height <= to, `${label} at ${y}..${y + height} should be inside ${from}..${to}`);
+  }
+  const [, badge] = markedSegmentRects(svg, 1);
+  assert.ok(badge.y >= placed[1].y && badge.y + badge.height <= placed[1].y + placed[1].height);
+});
+
+test('a title overlapping the preceding frame by exactly half its height stays above its own frame', () => {
+  const diagram = headerDraft();
+  diagram.segments = [{ from: 150, to: 317, label: 'First' }, { from: 330, to: 520, label: 'Next' }];
+  const [, title] = labels(renderSequence(diagram));
+  assert.equal(diagram.segments[0].to - title.y, title.height / 2);
+});
+
 test('a label that fits above a spaced frame keeps its place above it', async () => {
   const diagram = spacedScanToPay();
   diagram.segments = [{ from: 330, to: 520, label: 'pay' }];
@@ -829,8 +862,8 @@ function badgeClearanceDraft() {
   return diagram;
 }
 
-function markedSegmentRects(html) {
-  const markup = html.match(/data-segment-id="0"[^>]*>[\s\S]*?<\/g>/)?.[0] ?? '';
+function markedSegmentRects(html, index = 0) {
+  const markup = html.match(new RegExp(`data-segment-id="${index}"[^>]*>[\\s\\S]*?</g>`))?.[0] ?? '';
   return maskRects(markup);
 }
 

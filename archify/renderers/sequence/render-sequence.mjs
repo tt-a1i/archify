@@ -782,14 +782,15 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       ?? null;
   }
 
-  // A badge on its frame's top border is the intended title. It stops naming
-  // that frame once it hides mostly behind the participant headers, or once
-  // message labels pushed it up into another segment.
+  // Even at its nominal position a title can sit mostly in the preceding
+  // segment. Only titles pushed upward need to check overlapping frames too.
   function segmentLabelMisplaced(label, segment, sourceSegment, frames) {
     const half = label.height / 2;
     if (layout.topY + layout.participantH - label.y > half) return true;
-    if (label.y >= segment.from - 22) return false;
+    const nominal = segment.from - 22;
+    if (label.y > nominal) return false;
     return frames.some((other) => other !== sourceSegment
+      && (label.y < nominal || other.to <= segment.from)
       && Math.min(label.y + label.height, other.to) - Math.max(label.y, other.from) > half);
   }
 
