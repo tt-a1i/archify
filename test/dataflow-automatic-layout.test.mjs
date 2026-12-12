@@ -5,7 +5,7 @@ import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler
 import { hasPinnedFlowGeometry } from '../archify/renderers/dataflow/joint-label-routing.mjs';
 import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
 import { recordDiagnostic, withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
-import { labelPoint, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
+import { collectArrowheadCollisions, labelPoint, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { renderedArrowheadMasks } from './helpers/showcase-validation.mjs';
 import fs from 'node:fs';
@@ -876,6 +876,49 @@ async function renderedInputGeometry(t, diagram) {
     .map(([, id, points, stroke]) => [id, { points: points.split(';').map(point => point.split(',').map(Number)), stroke: Number(stroke) }]));
   return { html, group, x, y, width, height, paths };
 }
+
+function crowdedOutputDiagram() {
+  const diagram = crowdedInputDiagram();
+  diagram.stages.unshift({ label: 'Source' }, { label: 'Collect' });
+  for (const node of diagram.nodes) node.stage = node.stage === 0 ? 3 : 4;
+  diagram.nodes.at(-1).row = 3;
+  diagram.nodes.push({ id: 'report', type: 'backend', label: 'Report', stage: 4, row: 1 });
+  diagram.flows.push({ id: 'markdown', from: 'combine', to: 'report', label: 'report-markdown' });
+  return diagram;
+}
+
+test('Dataflow omits absolute and relative obstacle hints that hit the adjacent output', async t => {
+  const diagram = crowdedOutputDiagram();
+  diagram.flows[5].label = 'reportTransactionDetails';
+  diagram.flows.push({ id: 'summary', from: 'combine', to: 'output', label: 'downloadFinancialSummary' });
+  const { receipt } = await inspect(t, diagram);
+  const issue = receipt.diagnostics.find(({ message }) => message.includes('Label "reportTransactionDetails" overlaps node "combine"'));
+  assert.ok(issue);
+  for (const edit of [{ labelAt: [951, 330] }, { labelDy: -91 }]) {
+    const applied = structuredClone(diagram);
+    Object.assign(applied.flows[5], edit);
+    const { receipt: failed } = await inspect(t, applied);
+    assert.ok(failed.diagnostics.some(({ code, evidence }) => code === 'composition/label-route-clearance'
+      && evidence.otherRelationship.id === 'markdown' && evidence.clearancePx === 0));
+  }
+  assert.doesNotMatch(issue.message, /labelAt\s*\[|labelD[xy]\s+-?\d/);
+  assert.deepEqual(issue.supportedFixes, []);
+});
+
+test('Dataflow rejects a label pin that compresses five incoming arrows even when layout validation succeeds', async t => {
+  const diagram = crowdedOutputDiagram();
+  diagram.nodes.find(node => node.id === 'output').yOffset = -3;
+  diagram.flows[5].label = 'ConsolidatedTransactionSummaryForRegionalReportingExports';
+  const { receipt } = await inspect(t, diagram);
+  const issue = receipt.diagnostics.find(({ message }) => message.includes('overlaps node "combine"'));
+  assert.ok(issue);
+  diagram.flows[5].labelAt = [960, 446];
+  const { paths, height } = await renderedInputGeometry(t, diagram);
+  assert.equal(height, 58);
+  const routedRelations = diagram.flows.map(relation => ({ relation, points: paths.get(relation.id).points }));
+  assert.equal(collectArrowheadCollisions({ routedRelations }).length, 4);
+  assert.doesNotMatch([issue.message, ...issue.supportedFixes].join(' '), /\[960,\s*446\]/);
+});
 
 test('crowded automatic dataflow inputs separate arrowheads while retaining a straight output and complete text', async t => {
   const diagram = crowdedInputDiagram();
