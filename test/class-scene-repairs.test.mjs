@@ -85,24 +85,32 @@ test('Class: a label clamped to the canvas offers both offsets as one edit', asy
 test('Class: label conflicts and exhausted repair budgets leave only qualitative advice', async t => {
   const validate = fastShowcase(t, 'class');
   const diagram = labelOnType();
+  async function assertOnlyAdvice(count) {
+    const issues = (await validate(diagram)).diagnostics.filter(issue => issue.message.includes('overlaps type'));
+    assert.equal(issues.length, count);
+    for (const issue of issues) {
+      assert.match(issue.message, /adjust labelDx/);
+      assert.doesNotMatch(issue.message, /set labelAt \[|no placement directly above or below/);
+      assert.deepEqual(issue.supportedFixes, []);
+    }
+  }
+
   Object.assign(diagram.relationships[1], { label: 'uses', labelAt: [100, 102] });
-  const crowded = failedDiagnostic(await validate(diagram), 'layout/constraint');
-  assert.doesNotMatch(crowded.message, /set labelAt \[/);
-  assert.deepEqual(crowded.supportedFixes, []);
+  await assertOnlyAdvice(1);
+
+  // Each overlap prevents verifying the other's open slot, even with probes left.
+  diagram.relationships[1].labelAt = [100, 320];
+  await assertOnlyAdvice(2);
+  const firstFixed = structuredClone(diagram);
+  firstFixed.relationships[0].labelAt = [100, 102];
+  const second = failedDiagnostic(await validate(firstFixed), 'layout/constraint');
+  assert.match(second.supportedFixes[0], /^set \/relationships\/1\/labelAt to /);
+  assert.equal((await validate(applyExactFix(firstFixed, second.supportedFixes[0]))).ok, true);
 
   // The marker above c rules out one slot, leaving five candidates for four probes.
-  diagram.relationships[1].labelAt = [100, 320];
   diagram.types.push(classType('d', [300, 300], { width: 120 }));
   diagram.relationships.push({ from: 'b', to: 'd', kind: 'association', label: 'reads', labelAt: [360, 130] });
-  const issues = (await validate(diagram)).diagnostics.filter(issue => issue.message.includes('overlaps type'));
-  assert.equal(issues.length, 3);
-  // Once the four probes are spent, don't claim to have ruled out untested slots.
-  assert.doesNotMatch(issues[2].message, /no placement directly above or below/);
-  for (const issue of issues) {
-    assert.match(issue.message, /adjust labelDx/);
-    assert.doesNotMatch(issue.message, /set labelAt \[/);
-    assert.deepEqual(issue.supportedFixes, []);
-  }
+  await assertOnlyAdvice(3);
 });
 
 test('Class: a type flush with a decimal canvas edge is not clipped, a real overflow still is', async t => {
@@ -118,6 +126,16 @@ test('Class: a type flush with a decimal canvas edge is not clipped, a real over
   const overflowing = { ...flush, types: [classType('edge', [80.4, 100.2], { width: 240.4 })] };
   const issue = failedDiagnostic(await validate(overflowing), 'class/type-outside-canvas');
   assert.ok(issue.evidence.overflow.right > 0.09);
+
+  const diagram = labelOnType();
+  diagram.meta.viewBox[0] = 800.4;
+  diagram.types.push(classType('edge', [550.1, 100], { width: 250.3 }));
+  const collision = failedDiagnostic(await validate(diagram), 'layout/constraint');
+  assert.match(collision.supportedFixes[0], /^set \/relationships\/0\/labelAt to /);
+  const repaired = applyExactFix(diagram, collision.supportedFixes[0]);
+  assert.deepEqual(repaired.types, diagram.types);
+  assert.equal((await validate(repaired)).ok, true);
+  await diagramCheck(t, 'class')(repaired);
 });
 
 test('Class: fixed canvas growth covers clipped types with one linked repair', async t => {

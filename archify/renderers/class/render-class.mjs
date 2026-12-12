@@ -1511,7 +1511,9 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
         const index = rect.relationIndex;
         const path = `/relationships/${index}`;
         const supportedFixes = [];
+        let attemptedVerification = false;
         const repairFits = edit => {
+          attemptedVerification = true;
           if (!canProbeLabel()) return false;
           remainingLabelProbes -= 1;
           // labelAt overrides offsets and segment selection. Leave every field
@@ -1528,8 +1530,9 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
           ? measureLabelObstacleFix(rect, rect.lx, rect.ly, type, 'type', viewBox, labelObstacles, {
             strictObstacles: true, repairFits,
           }) : null;
-        // Exhausting the budget cannot establish that both slots are blocked.
-        const hint = measured && (supportedFixes.length || canProbeLabel()) ? `\n${measured.message}` : '';
+        // Only geometrically clear slots reach repairFits, even if scene verification fails.
+        const hint = measured && (supportedFixes.length > 0 || (!attemptedVerification && canProbeLabel()))
+          ? `\n${measured.message}` : '';
         fail(detail('layout/constraint',
           `Label "${rect.label}" overlaps type "${type.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.${hint}`,
           { path, relationshipIndex: index }, { typeId: type.id }, supportedFixes));
@@ -1918,7 +1921,8 @@ ${renderLegend()}
   const plan = { busPaths, pathFor: routeForPinnedLabel(pathFor, routable), connectionEndpointSide, inferredSides, labelPlacement };
   function repairSceneFits(movedLabelIndex) {
     return [...types.values()].every(({ x, y, width, height }) =>
-      isFinitePoint(x, y, width, height) && x >= 0 && y >= 0 && x + width <= viewBox[0] && y + height <= viewBox[1])
+      isFinitePoint(x, y, width, height) && x >= -EDGE_EPSILON && y >= -EDGE_EPSILON
+      && x + width <= viewBox[0] + EDGE_EPSILON && y + height <= viewBox[1] + EDGE_EPSILON)
       && classRelationshipSceneFits(plan, types, viewBox, movedLabelIndex);
   }
 
