@@ -84,10 +84,57 @@ function edgePriority(edge) {
   return 1;
 }
 
+// Keep each source index attached to its relation through placement, routing
+// and label search. Only the private plan may change order.
+export function connectionPlan(arch, connections, inferredStructure) {
+  const plan = connections.map((relation, relationIndex) => ({ relation, relationIndex }));
+  if (!inferredStructure) return plan;
+
+  const positions = new Map(arch.components.map(({ id }, index) => [id, index]));
+  const compareText = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  const compareIds = (a, b) => (positions.get(a) ?? positions.size) - (positions.get(b) ?? positions.size)
+    || compareText(a, b);
+  const framed = new Set(asArray(arch.boundaries).flatMap(frame => asArray(frame.wraps)));
+  const incoming = new Map();
+  for (const { from, to } of connections) {
+    if (framed.size && (!framed.has(from) || framed.has(to))) continue;
+    incoming.set(to, (incoming.get(to) ?? 0) + 1);
+  }
+
+  // A frame can collapse several sources into one placement vertex. Keep
+  // individual attachments ahead of shared ones, then prefer the target
+  // reached by more frame members.
+  function compareAttachments(a, b) {
+    const left = incoming.get(a.to) ?? 0;
+    const right = incoming.get(b.to) ?? 0;
+    if (left > 1 && right > 1) return right - left;
+    return Number(left > 1) - Number(right > 1);
+  }
+
+  // Reverse postorder puts the last child on the main path. Visit a fork
+  // of independent leaves backwards so its first component continues it.
+  const sources = new Set(connections.map(edge => edge.from));
+  const nonTerminalForks = new Set(connections.filter(({ to }) => sources.has(to) || incoming.get(to) > 1)
+    .map(edge => edge.from));
+  const parallelKey = edge => JSON.stringify([
+    edge.variant, edge.label, edge.width, edge.change, edge.emphasis, edge.id,
+  ]);
+  plan.sort(({ relation: a }, { relation: b }) => {
+    const bySource = (framed.size && compareAttachments(a, b)) || compareIds(a.from, b.from);
+    if (bySource) return bySource;
+    const byTarget = compareIds(a.to, b.to);
+    if (byTarget) return framed.size || nonTerminalForks.has(a.from) ? byTarget : -byTarget;
+    return edgePriority(b) - edgePriority(a) || compareText(parallelKey(a), parallelKey(b));
+  });
+  if (!framed.size) prioritizeReciprocalPairs(plan);
+  return plan;
+}
+
 // A reciprocal pair competes for both ranking direction and the first free port.
 // Plan the stronger direction first. Break ties by following a one-way path
 // before preferring the endpoint fed by a stronger one-way link.
-export function automaticConnectionOrder(connections) {
+function prioritizeReciprocalPairs(plan) {
+  const connections = plan.map(entry => entry.relation);
   const pairs = new Map();
   for (const [index, { from, to }] of connections.entries()) {
     if (from === to) continue;
@@ -110,7 +157,7 @@ export function automaticConnectionOrder(connections) {
       incoming.set(edge.to, Math.max(incoming.get(edge.to) ?? -1, best));
     }
   }
-  if (!reciprocal.length) return connections;
+  if (!reciprocal.length) return;
 
   function hasOneWayPath({ from, to }) {
     // Set iteration includes newly added nodes and visits each one only once.
@@ -124,16 +171,14 @@ export function automaticConnectionOrder(connections) {
     return false;
   }
 
-  const order = connections.slice();
   for (const [i, j] of reciprocal) {
     const first = connections[i];
     const second = connections[j];
     const priority = edgePriority(second) - edgePriority(first)
       || Number(hasOneWayPath(second)) - Number(hasOneWayPath(first))
       || (incoming.get(second.from) ?? -1) - (incoming.get(first.from) ?? -1);
-    if (priority > 0) [order[i], order[j]] = [second, first];
+    if (priority > 0) [plan[i], plan[j]] = [plan[j], plan[i]];
   }
-  return order;
 }
 
 function directedRelationships(items, edges) {
@@ -434,6 +479,16 @@ function chooseIslandLayout(items, edges, incoming, outgoing, vertical, allowAlt
   const allowsAlternatives = allowAlternate && (small || threeNodeCandidate)
     && items.every((item) => !item.children && !item.parent.members);
   const smallUnframed = small && allowsAlternatives;
+  // For an unframed merge, keep the branch nearest the terminal in component
+  // order on the spine when both the column and path weight tie.
+  if (smallUnframed) {
+    for (const target of items) {
+      const parents = incoming.get(target);
+      if (outgoing.get(target).length || parents.length < 2) continue;
+      const distance = edge => Math.abs(edge.from.index - target.index);
+      parents.sort((a, b) => distance(a) - distance(b));
+    }
+  }
   const options = { centerDependency: smallUnframed, balanceFanOut };
   const layout = layOutIsland(items, edges, incoming, outgoing, vertical, options);
   if (allowsAlternatives && threeNodeCandidate) {
