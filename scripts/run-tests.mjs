@@ -18,9 +18,9 @@ const testFiles = fs.readdirSync(testRoot)
 // remaining order follows measured costs; alternating rows avoid CPU clustering.
 const shardFirst = [
   'architecture-dense-crossings', 'architecture-route-regressions', 'visual-check', 'cli',
-  'architecture-delta', 'finalize', 'cli-delivery-lock', 'erd-rendering',
-  'repository-evidence-types', 'story', 'dataflow-automatic-layout', 'i18n',
-  'render-output-checks', 'output-path',
+  'architecture-delta', 'story', 'finalize', 'explainer-renderer',
+  'repository-evidence-types', 'code-analysis-drift', 'cli-delivery-lock', 'skill-installation',
+  'dataflow-automatic-layout', 'i18n', 'erd-rendering', 'render-output-checks', 'output-path',
 ].map(name => path.join('test', `${name}.test.mjs`));
 
 let options;
@@ -28,7 +28,7 @@ try {
   // Node-only files benefit from independent CPU slots. Keep Chrome's lower
   // ceiling when a full run explicitly enables browser cases.
   const parallelism = os.availableParallelism?.() ?? os.cpus().length;
-  const defaultConcurrency = process.env.ARCHIFY_CHROME ? 2 : Math.max(1, Math.min(4, parallelism));
+  const defaultConcurrency = process.env.ARCHIFY_CHROME ? 2 : Math.max(1, Math.min(8, parallelism));
   options = testRunnerOptions(process.argv.slice(2), {
     repoRoot, testFiles, allowRequireFiles: true, defaultConcurrency, allowShards: true, shardFirst, snakeShards: true,
   });

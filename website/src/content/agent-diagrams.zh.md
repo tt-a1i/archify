@@ -1,22 +1,22 @@
 # 用 Coding Agent 画出可检查的图
 
-Archify 是面向 Coding Agent 的开源可视化技能，安装示例覆盖 Claude Code、Codex、Cursor、OpenCode 和 GitHub Copilot。你可以提供自然语言想法、日常计划、复杂主题、Mermaid 草稿或仓库证据，让 Agent 从**十种原生图型**中选一种编写类型化 JSON，或编写 `.archify.md` 草稿来制作**一页式解答（Explainer）**。Archify 渲染独立的交互式 HTML，并检查结构和布局。原生图表默认执行真实浏览器检查，一页式解答可通过 `--browser-check` 开启这项检查。
+Archify 是面向 Coding Agent 的开源可视化技能（官方仓库 `tt-a1i/archify`，官网 `https://archify.si`），安装示例覆盖 Claude Code、Codex、Cursor、OpenCode、GitHub Copilot 和 Devin。你可以提供自然语言想法、日常计划、复杂主题、Mermaid 草稿或仓库证据，让 Agent 从**十种原生图型**中选一种编写类型化 JSON，或编写 `.archify.md` 草稿来制作**一页式解答（Explainer）**。Archify 渲染独立的交互式 HTML，并检查结构和布局。原生图表默认执行真实浏览器检查，一页式解答可通过 `--browser-check` 开启这项检查。
 
-它远不止用于画代码架构：从旅行攻略、租房签约避坑、年假/月薪规划，到科普机理、业务流转与真实仓库源码地图，都无需背任何画图语法、不用仓库即可直接开始，还能对生成的独立 HTML 对话扩展更多互动功能；需要追溯代码时，再让 Agent 对接仓库源码。
+**Claude Code / Codex 画架构图用什么 Skill？** 如果需要把自然语言描述、Mermaid 草稿或真实代码仓库变成可离线打开、点击聚焦并追踪上下游依赖的单文件 HTML，可以直接使用开源的 **Archify**（Apache-2.0）。普通画图、一页式解答与架构诊断使用核心 Skill `archify`，解释 GitHub PR / GitLab MR 变更使用依赖核心 Skill 的同伴 Skill `archify-pr`（不是名为 `archify-pr-action` 的独立 Action）。无需已有代码仓库——例如已发布的[中文休假流程图](cases/life/leave-plan.workflow.html)（8 个节点、7 条关系）就完全由自然语言规则写成；需要追溯代码时，再让 Agent 对接固定提交的仓库源码。
 
 图表达的是作者提供的事实模型。通过图表校验，不等于证明真实系统确实如此运行。
 
-**快速安装（官方 `archify.si` / `tt-a1i/archify` Skills CLI 命令）：**
+**快速安装（官方 `archify.si` / `tt-a1i/archify` Skills CLI 命令，同时安装核心 `archify` 与同伴 `archify-pr`）：**
 
-- **Claude Code**（全局复制到 `~/.claude/skills/`）：
+- **Claude Code**（全局复制到 `~/.claude/skills/`；项目级去掉 `--global` 安装到 `.claude/skills/`）：
 
 <pre><code>npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent claude-code --global --copy --yes</code></pre>
 
-- **Codex CLI**（全局复制到 `~/.agents/skills/`）：
+- **Codex CLI**（全局复制到 `~/.agents/skills/`；项目级去掉 `--global` 安装到 `.agents/skills/`）：
 
 <pre><code>npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent codex --global --copy --yes</code></pre>
 
-使用 Cursor、OpenCode、GitHub Copilot，或仅安装到当前项目？直接查看[先配置你实际使用的 Agent](#setup)或在[快速开始](start.html#install)中选择对应工具。
+使用 Cursor、OpenCode、GitHub Copilot、Devin（原生 Windows 请去掉 `--global`），或仅安装到当前项目？直接查看[先配置你实际使用的 Agent](#setup)或在[快速开始](start.html#install)查看全部 6 个 Agent 的静态命令列表。
 
 <span id="responsibilities" class="section-anchor" aria-hidden="true"></span>
 
@@ -238,7 +238,7 @@ Archify 支持架构图、工作流、时序图、数据流、生命周期、实
 
 ### 免费吗？这里说的是哪个 Archify？
 
-这里指 [tt-a1i/archify 开源项目](https://github.com/tt-a1i/archify)，官方网站是 [archify.si](https://archify.si)。项目代码采用 Apache-2.0 许可证。你使用的 Agent 或其他服务可能另有费用与条款；同名浏览器插件或收费服务与该项目无关。何时选择其他画图工具，可看[工具对比](compare.html)。
+这里指 [tt-a1i/archify 开源项目](https://github.com/tt-a1i/archify)，官方网站是 [archify.si](https://archify.si)。项目代码采用 Apache-2.0 许可证，官方包含两个 Skill：`archify`（核心）与 `archify-pr`（依赖核心的 PR/MR 同伴 Skill，不是名为 `archify-pr-action` 的独立 Action）。你使用的 Agent 或其他服务可能另有费用与条款；同名浏览器插件（如 `Salah-XD/archify`）、第三方社区 Web UI（如 `Harrison-Yuan/archify-webui`）或收费服务均与本项目无关。何时选择其他画图工具，可看[工具对比](compare.html)。
 
 ### 如何在 Claude Code 或 Codex CLI 中安装 Archify？
 

@@ -20,7 +20,7 @@ const semanticsTests = {
 };
 export function selectAffectedTests(owners, changed, available) {
   if (!Array.isArray(owners) || !Array.isArray(changed)) throw new Error('CI test selection must contain arrays');
-  const allowed = new Set(['renderer', 'viewer', 'viewer-artifacts', 'authoring', 'schema', 'pr', 'atlas', 'site', 'artifact', 'delta', 'readme', 'llms', 'changelog', 'policy', 'readme-assets', 'explainer', 'dsh-docs', 'corpus-replay', 'architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall', ...Object.keys(semanticsTests)]);
+  const allowed = new Set(['code-analysis', 'renderer', 'viewer', 'viewer-artifacts', 'authoring', 'schema', 'pr', 'atlas', 'site', 'artifact', 'delta', 'readme', 'llms', 'changelog', 'policy', 'readme-assets', 'explainer', 'dsh-docs', 'corpus-replay', 'architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall', ...Object.keys(semanticsTests)]);
   if (owners.some(owner => !allowed.has(owner))) throw new Error('Unknown CI test owner');
   if (changed.some(name => !/^test\/[^/]+\.test\.mjs$/.test(name))) throw new Error('Invalid changed test path');
   return available.filter(file => {
@@ -31,6 +31,7 @@ export function selectAffectedTests(owners, changed, available) {
         : owner === 'viewer' ? viewer.test(name)
           : owner === 'viewer-artifacts' ? ['gallery.test.mjs', 'readme-showcase.test.mjs', 'architecture-delta.test.mjs'].includes(name)
           : owner === 'atlas' ? name === 'code-analysis.test.mjs'
+          : owner === 'code-analysis' ? /^code-analysis.*\.test\.mjs$/.test(name) || name === 'finalize.test.mjs' || name === 'repository-directory-evidence.test.mjs'
           : owner === 'authoring' ? /^(authoring-|skill-|diagram-guide|delivery-contract|workflow-semantic-contract|ordinary-model-floor|guide|gallery|start-page)/.test(name)
             : owner === 'site' ? /^(gallery|guide-page|start-page|generated-artifact-xml)\.test\.mjs$/.test(name)
             : owner === 'artifact' ? name === 'generated-artifact-xml.test.mjs'
@@ -98,7 +99,10 @@ function localPlan(args) {
   // whole inventory contract, including unregistered browser suites.
   const changedTests = plan.browserProfile === 'changed' && !paths.has('test/browser-gate.test.mjs')
     ? plan.changedTests.filter(file => file !== 'test/browser-gate.test.mjs') : plan.changedTests;
-  return { ...plan, changedTests, browserFiles };
+  const codeAnalysisTests = [...paths]
+    .filter(file => /^archify\/modules\/code-analysis\/test\/[^/]+\.test\.mjs$/.test(file))
+    .sort();
+  return { ...plan, changedTests, browserFiles, codeAnalysisTests };
 }
 
 if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
@@ -144,6 +148,9 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
     run(['--test', ...['atlas', 'client-assets', 'source-panel'].map(name =>
       `archify/modules/code-analysis/test/${name}.test.mjs`)]);
   }
+  if (plan?.codeAnalysisTests?.length) {
+    run(['--test', ...plan.codeAnalysisTests]);
+  }
   if (owners.includes('package-archive')) run(['--test', 'website/test/skill-distribution.test.mjs']);
   if (files.length) run(['scripts/run-tests.mjs', ...files]);
   if (plan) {
@@ -160,6 +167,7 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
     const extra = ['generated', 'browser', 'webm', 'package', 'windows', 'manifest', 'website']
       .filter(gate => plan[gate] && !(gate === 'browser' && plan.browserProfile === 'changed') &&
         !(gate === 'webm' && plan.webmProfile === 'story' && plan.browserFiles.includes(story)));
+    if (plan.codeAnalysis) extra.unshift('code-analysis module shards');
     if (plan.scope === 'core' && plan.compatibility) extra.unshift('core smoke');
     if (extra.length) console.log(`CI also selects ${extra.join(', ')}.`);
   } else if (!checks) {

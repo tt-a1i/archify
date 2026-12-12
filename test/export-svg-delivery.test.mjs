@@ -10,7 +10,7 @@ const helper = path.resolve('archify/bin/export-svg.mjs');
 const input = path.resolve('examples/drilldown-platform.html');
 const run = (args, env = process.env) => spawnSync(process.execPath, [helper, ...args], { encoding: 'utf8', env });
 
-test('SVG delivery exports the offline Viewer and preserves existing output', { skip: !findChrome() }, (t) => {
+test('SVG delivery exports the offline Viewer and preserves existing output', { skip: !(process.env.ARCHIFY_CHROME ? findChrome() : null) }, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-svg-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const output = path.join(dir, 'diagram with spaces.svg');

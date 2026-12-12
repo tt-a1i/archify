@@ -7,6 +7,8 @@ import {
   artifactIdentity,
   checkerDiagnostics,
   checkerOutputLimitDiagnostics,
+  cliConsole,
+  cliCwd,
   extractQualityArgs,
   extractRepoRootArgs,
   formatDiagnostics,
@@ -15,6 +17,7 @@ import {
   rendererPath,
   rejectCliArgument,
   runNode,
+  setCliExitCode,
   skillRoot,
   sourceEvidenceFromArtifact,
 } from './runtime.mjs';
@@ -48,9 +51,9 @@ function reportCompareFailure({ json, stage, error, code = 'delta/internal', det
       supportedFixes: details.supportedFixes || [],
     }],
   };
-  if (json) console.log(JSON.stringify(receipt, null, 2));
-  else console.error(formatDiagnostics(error, receipt.diagnostics));
-  process.exitCode = status;
+  if (json) cliConsole().log(JSON.stringify(receipt, null, 2));
+  else cliConsole().error(formatDiagnostics(error, receipt.diagnostics));
+  setCliExitCode(status);
 }
 
 function extractCompareOptions(args) {
@@ -509,7 +512,7 @@ function renderValidatedArchitecture(inputPath, outputPath, quality, repoRoot, c
   };
 }
 
-async function commandCompare(args) {
+function parseCompareArguments(args) {
   const qualityArgs = extractQualityArgs(args);
   const repoArgs = extractRepoRootArgs(qualityArgs.rest);
   const options = extractCompareOptions(repoArgs.rest);
@@ -527,6 +530,15 @@ async function commandCompare(args) {
       supportedFixes: ['use: archify compare architecture <base.json> <head.json> [output.html] [options]'],
     });
   }
+  return { qualityArgs, repoArgs, options, type, baseInput, headInput, requestedOutput };
+}
+
+async function commandCompare(args, { prepare = false } = {}) {
+  if (prepare) {
+    parseCompareArguments(args);
+    return true;
+  }
+  const { qualityArgs, repoArgs, options, type, baseInput, headInput, requestedOutput } = parseCompareArguments(args);
   await loadSidecarPathRuntime();
   const {
     canonicalFuturePath,
@@ -574,9 +586,9 @@ async function commandCompare(args) {
     validateArchitectureDeltaHtml,
   } = deltaRuntime;
 
-  const basePath = path.resolve(baseInput);
-  const headPath = path.resolve(headInput);
-  const explicitReceiptTarget = options.receipt ? path.resolve(options.receipt) : undefined;
+  const basePath = path.resolve(cliCwd(), baseInput);
+  const headPath = path.resolve(cliCwd(), headInput);
+  const explicitReceiptTarget = options.receipt ? path.resolve(cliCwd(), options.receipt) : undefined;
   const rawOutputTarget = requestedOutput || 'architecture-delta.html';
   const rawOutputExtension = path.extname(rawOutputTarget);
   // Preserve the established alias-first diagnostic for an already-invalid
@@ -584,7 +596,7 @@ async function commandCompare(args) {
   // sidecar namespace for any valid compare output.
   const invalidOutputAliasPreflight = !explicitReceiptTarget
     && rawOutputExtension.toLowerCase() !== '.html'
-    ? path.resolve(rawOutputExtension
+    ? path.resolve(cliCwd(), rawOutputExtension
       ? `${rawOutputTarget.slice(0, -rawOutputExtension.length)}.receipt.json`
       : `${rawOutputTarget}.receipt.json`)
     : undefined;
@@ -1062,11 +1074,11 @@ async function commandCompare(args) {
       fileBindingRuntime,
     });
     stagingOwnership.push(...committed.ownedBackupEntries);
-    if (options.json) console.log(JSON.stringify(finalReceipt, null, 2));
+    if (options.json) cliConsole().log(JSON.stringify(finalReceipt, null, 2));
     else {
-      console.log(`compared architecture ${requestedOutputPath}`);
-      console.log(`${finalReceipt.validation.checksPassed}/${finalReceipt.validation.checkCount} checks; completeness ${finalReceipt.completeness}; ${finalReceipt.proofLevel}; sha256 ${finalReceipt.artifact.sha256.slice(0, 12)}`);
-      console.log(`receipt ${requestedReceiptPath}`);
+      cliConsole().log(`compared architecture ${requestedOutputPath}`);
+      cliConsole().log(`${finalReceipt.validation.checksPassed}/${finalReceipt.validation.checkCount} checks; completeness ${finalReceipt.completeness}; ${finalReceipt.proofLevel}; sha256 ${finalReceipt.artifact.sha256.slice(0, 12)}`);
+      cliConsole().log(`receipt ${requestedReceiptPath}`);
     }
   } catch (error) {
     if (error instanceof ArchitectureDeltaError) {
@@ -1096,7 +1108,7 @@ async function commandCompare(args) {
         releaseOwnedStagingBindings(stagingOwnership, fileBindingRuntime);
       }
     } catch (error) {
-      console.error(`Warning: could not remove compare staging directory: ${error.message}`);
+      cliConsole().error(`Warning: could not remove compare staging directory: ${error.message}`);
     }
   }
 }

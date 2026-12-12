@@ -228,7 +228,7 @@ test('committed publication warnings retain the new output and report cleanup an
 });
 
 test('streamed soundtrack blocks preserve samples and cues across a block boundary',()=>{
-  const context=vm.createContext({});vm.runInContext(fs.readFileSync(path.join(skill,'story/story-audio.js'),'utf8'),context);
+  const context=vm.createContext({Math,Float32Array});vm.runInContext(fs.readFileSync(path.join(skill,'story/story-audio.js'),'utf8'),context);
   const sound=context.StorySound,cues=[{kind:'move',at:3.7,duration:1},{kind:'local',at:3.8,duration:1.1},{kind:'enter',at:4,duration:.5}],duration=4.75;
   const whole=sound.render(duration,cues),next=sound.renderer(duration,cues),parts=[next(4),next(4)];
   for(let channel=0;channel<2;channel++)assert.deepEqual(Buffer.concat(parts.map(part=>Buffer.from(part.channels[channel].buffer))),Buffer.from(whole.channels[channel].buffer));

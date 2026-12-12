@@ -16,6 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       scope: ${{ steps.classify.outputs.scope }}
+      codeAnalysis: ${{ steps.classify.outputs.codeAnalysis }}
       compatibility: ${{ steps.classify.outputs.compatibility }}
       website: ${{ steps.classify.outputs.website }}
       generated: ${{ steps.classify.outputs.generated }}
@@ -76,17 +77,12 @@ jobs:
 
   full-regression:
     needs: scope
-    if: needs.scope.outputs.scope == 'full'
+    if: needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-        include:
-          - shard: analysis-1
-            module-shard: 1
-          - shard: analysis-2
-            module-shard: 2
+        include: ${{ fromJSON(needs.scope.outputs.codeAnalysis == 'true' && '[{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2}]' || '[{"shard":1},{"shard":2},{"shard":3},{"shard":4},{"shard":"analysis-1","module-shard":1},{"shard":"analysis-2","module-shard":2}]') }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -146,11 +142,12 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           CI_SCOPE: ${{ needs.scope.outputs.scope }}
+          CI_CODE_ANALYSIS: ${{ needs.scope.outputs.codeAnalysis }}
           CI_COMPATIBILITY: ${{ needs.scope.outputs.compatibility }}
         shell: bash
         run: |
           test "$SCOPE_RESULT" = success
-          case "$CI_SCOPE:$CI_COMPATIBILITY" in docs:false|core:false|core:true|full:true) ;; *) exit 1 ;; esac
+          case "$CI_SCOPE:$CI_COMPATIBILITY:$CI_CODE_ANALYSIS" in docs:false:false|core:false:false|core:true:false|core:true:true|full:true:false) ;; *) exit 1 ;; esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: needs.scope.outputs.compatibility == 'true'
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -178,18 +175,20 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           CI_SCOPE: ${{ needs.scope.outputs.scope }}
+          CI_CODE_ANALYSIS: ${{ needs.scope.outputs.codeAnalysis }}
         shell: bash
         run: |
           test "$SCOPE_RESULT" = success
-          case "$CI_SCOPE" in docs|core|full) ;; *) exit 1 ;; esac
+          case "$CI_SCOPE:$CI_CODE_ANALYSIS" in docs:false|core:false|core:true|full:false) ;; *) exit 1 ;; esac
       - name: Require complete regression shards
         env:
           CI_SCOPE: ${{ needs.scope.outputs.scope }}
+          CI_CODE_ANALYSIS: ${{ needs.scope.outputs.codeAnalysis }}
           REGRESSION_RESULT: ${{ needs.full-regression.result }}
         shell: bash
         run: |
-          case "$CI_SCOPE:$REGRESSION_RESULT" in
-            full:success|core:skipped|docs:skipped) ;;
+          case "$CI_SCOPE:$CI_CODE_ANALYSIS:$REGRESSION_RESULT" in
+            full:false:success|core:true:success|core:false:skipped|docs:false:skipped) ;;
             *) exit 1 ;;
           esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -316,6 +315,7 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           CI_SCOPE: ${{ needs.scope.outputs.scope }}
+          CI_CODE_ANALYSIS: ${{ needs.scope.outputs.codeAnalysis }}
           CI_BROWSER: ${{ needs.scope.outputs.browser }}
           CI_BROWSER_PROFILE: ${{ needs.scope.outputs.browserProfile }}
           CI_WEBM: ${{ needs.scope.outputs.webm }}
@@ -325,6 +325,10 @@ jobs:
         shell: bash
         run: |
           test "$SCOPE_RESULT" = success
+          case "$CI_CODE_ANALYSIS" in true|false) ;; *) exit 1 ;; esac
+          if [[ "$CI_CODE_ANALYSIS" == true ]]; then
+            test "$CI_SCOPE:$CI_BROWSER:$CI_BROWSER_PROFILE:$CI_WEBM" = core:true:atlas:false
+          fi
           case "$CI_SCOPE:$CI_BROWSER:$CI_BROWSER_PROFILE:$CI_WEBM" in
             docs:false:full:false|full:true:full:*|core:false:full:*|core:true:full:*|core:true:atlas:false|core:true:changed:*) ;;
             *) echo "Invalid media scope $CI_SCOPE/$CI_BROWSER/$CI_BROWSER_PROFILE/$CI_WEBM"; exit 1 ;;
@@ -355,11 +359,12 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           CI_SCOPE: ${{ needs.scope.outputs.scope }}
+          CI_CODE_ANALYSIS: ${{ needs.scope.outputs.codeAnalysis }}
           RUN_PACKAGE: ${{ needs.scope.outputs.package }}
         shell: bash
         run: |
           test "$SCOPE_RESULT" = success
-          case "$CI_SCOPE:$RUN_PACKAGE" in docs:false|core:false|core:true|full:true) ;; *) exit 1 ;; esac
+          case "$CI_SCOPE:$RUN_PACKAGE:$CI_CODE_ANALYSIS" in docs:false:false|core:false:false|core:true:false|core:true:true|full:true:false) ;; *) exit 1 ;; esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: needs.scope.outputs.package == 'true'
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
@@ -405,12 +410,13 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           CI_SCOPE: ${{ needs.scope.outputs.scope }}
+          CI_CODE_ANALYSIS: ${{ needs.scope.outputs.codeAnalysis }}
           RUN_MANIFEST: ${{ needs.scope.outputs.manifest }}
         shell: bash
         run: |
           test "$SCOPE_RESULT" = success
           test "$RUN_MANIFEST" = true
-          case "$CI_SCOPE" in docs|core|full) ;; *) exit 1 ;; esac
+          case "$CI_SCOPE:$CI_CODE_ANALYSIS" in docs:false|core:false|core:true|full:false) ;; *) exit 1 ;; esac
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -483,6 +489,7 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           CI_SCOPE: ${{ needs.scope.outputs.scope }}
+          CI_CODE_ANALYSIS: ${{ needs.scope.outputs.codeAnalysis }}
           RUN_PACKAGE: ${{ needs.scope.outputs.package }}
           ZIP_RESULT: ${{ needs.zip-freshness.result }}
           ARCHIVE_SHA: ${{ needs.zip-freshness.outputs.archive_sha }}
@@ -491,12 +498,13 @@ jobs:
         shell: bash
         run: |
           test "$SCOPE_RESULT" = success
-          case "$CI_SCOPE" in docs|core|full) ;; *) exit 1 ;; esac
+          case "$CI_SCOPE:$CI_CODE_ANALYSIS" in docs:false|core:false|core:true|full:false) ;; *) exit 1 ;; esac
           test "$ZIP_RESULT" = success
           if [[ "$RUN_PACKAGE" == true ]]; then
-            test "$ARCHIVE_SHA" = "$EXPECTED_ARCHIVE_SHA"
-            [[ "$ARCHIVE_SHA256" =~ ^[0-9a-f]{64}$ ]]
+            test "$ARCHIVE_SHA" = "$EXPECTED_ARCHIVE_SHA" || exit 1
+            [[ "$ARCHIVE_SHA256" =~ ^[0-9a-f]{64}$ ]] || exit 1
           fi
+          if [[ "$CI_CODE_ANALYSIS" == true ]]; then test "$RUN_PACKAGE" = true; fi
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: needs.scope.outputs.package == 'true'
         with:
@@ -545,9 +553,9 @@ jobs:
         if: needs.scope.outputs.package == 'true'
         run: node scripts/package-smoke.mjs
       - uses: ./.github/actions/setup-pnpm
-        if: needs.scope.outputs.scope == 'full' || (needs.scope.outputs.windows == 'true' && runner.os != 'Linux')
+        if: needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true' || (needs.scope.outputs.windows == 'true' && runner.os != 'Linux')
       - name: Install repository test dependencies
-        if: needs.scope.outputs.scope == 'full' || (needs.scope.outputs.windows == 'true' && runner.os != 'Linux')
+        if: needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true' || (needs.scope.outputs.windows == 'true' && runner.os != 'Linux')
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Verify delivery-lock ownership with real subprocesses
         if: needs.scope.outputs.windows == 'true' && runner.os != 'Linux'
@@ -565,7 +573,7 @@ jobs:
       # Linux covers the bundled SDK in the complete module suite. Keep both
       # additional SDK versions here, plus the native macOS and Windows runs.
       - name: Verify JS/TS project selection, resolution and calls
-        if: needs.scope.outputs.scope == 'full' && runner.os != 'Linux'
+        if: (needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true') && runner.os != 'Linux'
         run: >-
           node --test
           archify/modules/code-analysis/test/ts-sdk.test.mjs
@@ -579,14 +587,14 @@ jobs:
           archify/modules/code-analysis/test/ts-official-definitions.test.mjs
           archify/modules/code-analysis/test/calls.test.mjs
       - name: Install boundary TypeScript SDKs in temporary directories
-        if: needs.scope.outputs.scope == 'full' && runner.os == 'Linux'
+        if: (needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true') && runner.os == 'Linux'
         shell: bash
         run: |
           for version in 5.6.3 6.0.3; do
             npm install --prefix "$RUNNER_TEMP/archify-ts-$version" --ignore-scripts --no-audit --no-fund --no-save "typescript@$version"
           done
       - name: Compare official engines at supported version boundaries
-        if: needs.scope.outputs.scope == 'full' && runner.os == 'Linux'
+        if: (needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true') && runner.os == 'Linux'
         shell: bash
         run: |
           for version in 5.6.3 6.0.3; do
@@ -711,11 +719,12 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           CI_SCOPE: ${{ needs.scope.outputs.scope }}
+          CI_CODE_ANALYSIS: ${{ needs.scope.outputs.codeAnalysis }}
           RUN_WINDOWS: ${{ needs.scope.outputs.windows }}
         shell: bash
         run: |
           test "$SCOPE_RESULT" = success
-          case "$CI_SCOPE" in docs|core|full) ;; *) exit 1 ;; esac
+          case "$CI_SCOPE:$CI_CODE_ANALYSIS" in docs:false|core:false|core:true|full:false) ;; *) exit 1 ;; esac
           test "$RUN_WINDOWS" = true
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         if: needs.scope.outputs.windows == 'true'

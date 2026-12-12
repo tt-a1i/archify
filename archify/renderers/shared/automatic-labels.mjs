@@ -1,6 +1,7 @@
-import { normalizeRoutePoints, rectsOverlap, segmentRectClearanceWithin } from './geometry.mjs';
-import { createSpatialGrid } from './spatial-grid.mjs';
+import { cachedNormalizedRoutePoints } from './route-shape-cache.mjs';
+import { rectsOverlap, segmentRectClearanceWithin } from './geometry.mjs';
 import { maskCoversArrowhead } from './arrowhead.mjs';
+import { createSpatialGrid } from './spatial-grid.mjs';
 
 export function fallbackLabelRouteDistance(label) {
   return label.height * 2;
@@ -19,7 +20,7 @@ export function placeAutomaticLabels({
   const placed = [...labels];
   const obstacles = [...components, ...titles];
   const segments = routes.flatMap(({ relationIndex, points }) => {
-    const normalized = normalizeRoutePoints(points);
+    const normalized = cachedNormalizedRoutePoints(points);
     return normalized.slice(1).map((end, index) => ({ relationIndex, start: normalized[index], end }));
   });
   const inside = rect => (

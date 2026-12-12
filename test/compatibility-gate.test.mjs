@@ -47,18 +47,23 @@ test('all maintained Node check names remain and publication uses exhaustive ver
   assert.deepEqual(canonical.needs, ['scope', 'full-regression']);
   const packages = ci.jobs['package-smoke'];
   assert.deepEqual(packages.strategy.matrix.os, ['ubuntu-latest', 'macos-latest', 'windows-latest']);
+  const dependencySteps = packages.steps.filter(step => step.uses?.endsWith('/setup-pnpm') || step.name === 'Install repository test dependencies');
+  assert.equal(dependencySteps.length, 2);
+  for (const step of dependencySteps) {
+    assert.equal(step.if, "needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true' || (needs.scope.outputs.windows == 'true' && runner.os != 'Linux')");
+  }
   const nativeSdk = packages.steps.find(step => step.name === 'Verify JS/TS project selection, resolution and calls');
-  assert.equal(nativeSdk.if, "needs.scope.outputs.scope == 'full' && runner.os != 'Linux'");
+  assert.equal(nativeSdk.if, "(needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true') && runner.os != 'Linux'");
   assert.ok(nativeSdk.run.includes('test/ts-official-projects.test.mjs'));
   const boundaries = packages.steps.find(step => step.name === 'Compare official engines at supported version boundaries');
-  assert.equal(boundaries.if, "needs.scope.outputs.scope == 'full' && runner.os == 'Linux'");
+  assert.equal(boundaries.if, "(needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true') && runner.os == 'Linux'");
   assert.match(boundaries.run, /for version in 5\.6\.3 6\.0\.3/);
   assert.ok(canonical.steps.some(step => step.with?.['node-version'] === 22));
   const full = ci.jobs['full-regression'];
-  assert.equal(full.if, "needs.scope.outputs.scope == 'full'");
+  assert.equal(full.if, "needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true'");
   assert.equal(full.strategy['fail-fast'], false);
-  assert.deepEqual(full.strategy.matrix.shard, [1, 2, 3, 4]);
-  assert.deepEqual(full.strategy.matrix.include.map(lane => lane['module-shard']), [1, 2]);
+  assert.equal(full.strategy.matrix.include,
+    "${{ fromJSON(needs.scope.outputs.codeAnalysis == 'true' && '[{\"shard\":\"analysis-1\",\"module-shard\":1},{\"shard\":\"analysis-2\",\"module-shard\":2}]' || '[{\"shard\":1},{\"shard\":2},{\"shard\":3},{\"shard\":4},{\"shard\":\"analysis-1\",\"module-shard\":1},{\"shard\":\"analysis-2\",\"module-shard\":2}]') }}");
   assert.ok(full.steps.some(step => step.with?.['node-version'] === 22));
   const rootSuite = full.steps.find(step => step.run === 'node scripts/run-tests.mjs --shard=${{ matrix.shard }}/4');
   assert.equal(rootSuite?.if, '!matrix.module-shard');
@@ -92,6 +97,10 @@ test('all maintained Node check names remain and publication uses exhaustive ver
     assert.ok(ci.jobs[name].needs.includes('canonical-test'));
   }
   assert.ok(ci.jobs.test.steps.some(step => step.run === 'pnpm run test:compat'));
+  assert.equal(ci.jobs.scope.outputs.codeAnalysis, '${{ steps.classify.outputs.codeAnalysis }}');
+  assert.equal(ci.jobs['canonical-test'].steps.find(step => step.name === 'Core public CLI contracts').if,
+    "needs.scope.outputs.scope == 'core' && needs.scope.outputs.compatibility == 'true'");
+  assert.equal(ci.jobs['full-regression'].needs, 'scope');
   assert.ok(release.jobs.release.steps.some(step => step.run === 'pnpm run test:full'));
   assert.ok(!release.jobs.release.steps.some(step => step.run === 'pnpm test'));
 });

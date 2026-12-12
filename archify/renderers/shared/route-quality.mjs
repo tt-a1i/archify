@@ -22,6 +22,7 @@ const OUTWARD = Object.freeze({
   top: [0, -1],
   bottom: [0, 1],
 });
+const ADJACENCY_ORDER = [1, 0, 3, 2];
 
 function rounded(value) {
   return Math.round(value * 100) / 100;
@@ -394,28 +395,47 @@ export function shortestOrthogonalGridRoute({
       return null;
     }
     remainingGridNodes -= candidateNodeCount;
-    const nodes = new Map();
-    for (const x of orderedX) {
-      for (const y of orderedY) {
+    const yCount = orderedY.length;
+    const nodeCount = candidateNodeCount;
+    const usable = new Uint8Array(nodeCount);
+    const nodeX = new Float64Array(nodeCount);
+    const nodeY = new Float64Array(nodeCount);
+    let usableNodeCount = 0;
+    for (let xi = 0; xi < orderedX.length; xi += 1) {
+      const x = orderedX[xi];
+      for (let yi = 0; yi < yCount; yi += 1) {
+        const y = orderedY[yi];
         const point = [x, y];
         if (!pointBlocked(point, expanded)
             && (allowAvoidedCrossings || !pointOnAvoidedInterior(point, relevantAvoidedSegments))) {
-          nodes.set(pointKey(point), point);
+          const nodeId = xi * yCount + yi;
+          usable[nodeId] = 1;
+          nodeX[nodeId] = x;
+          nodeY[nodeId] = y;
+          usableNodeCount += 1;
         }
       }
     }
-    writeGridMetrics(metrics, { usableNodeCount: (metrics?.usableNodeCount || 0) + nodes.size });
-    if (!nodes.has(pointKey(startStub)) || !nodes.has(pointKey(endStub))) {
+    writeGridMetrics(metrics, { usableNodeCount: (metrics?.usableNodeCount || 0) + usableNodeCount });
+    const nodeIdAt = (point) => orderedX.indexOf(point[0]) * yCount + orderedY.indexOf(point[1]);
+    const sourceNode = nodeIdAt(startStub);
+    const targetNode = nodeIdAt(endStub);
+    if (!usable[sourceNode] || !usable[targetNode]) {
       writeGridMetrics(metrics, { status: 'endpoint-blocked' });
       return null;
     }
 
-    const adjacency = new Map([...nodes.keys()].map((key) => [key, []]));
+    // Each node has at most one outgoing edge per direction. Horizontal lines
+    // are connected first, preserving the historical adjacency and heap order.
+    const adjacencyEdge = new Int32Array(nodeCount * 4).fill(-1);
+    const adjacencyCounts = new Uint8Array(nodeCount);
+    const neighbor = new Int32Array(nodeCount * 4);
+    const weight = new Float64Array(nodeCount * 4);
     let graphEdgeCount = 0;
-    const connectLine = (line, axis) => {
+    const connectLine = (line, direction) => {
       if (line.length < 2) return;
-      const coordIndex = axis === 'h' ? 1 : 0;
-      const coordinate = line[0][coordIndex];
+      const coordIndex = direction < 2 ? 1 : 0;
+      const coordinate = direction < 2 ? nodeY[line[0]] : nodeX[line[0]];
       const spansCoord = (a, b) => !(coordinate < Math.min(a, b) - 0.0001
         || coordinate > Math.max(a, b) + 0.0001);
       const lineObstacles = expanded.filter(rect => coordIndex === 1
@@ -427,8 +447,10 @@ export function shortestOrthogonalGridRoute({
         : relevantAvoidedSegments;
       const lineBorders = relevantBorderSegments.filter(seg => spansCoord(seg.start[coordIndex], seg.end[coordIndex]));
       for (let index = 0; index < line.length - 1; index += 1) {
-        const left = line[index];
-        const right = line[index + 1];
+        const leftId = line[index];
+        const rightId = line[index + 1];
+        const left = [nodeX[leftId], nodeY[leftId]];
+        const right = [nodeX[rightId], nodeY[rightId]];
         if (segmentBlocked(left, right, lineObstacles)) continue;
         if (segmentConflictsWithAvoided(
           left,
@@ -441,18 +463,32 @@ export function shortestOrthogonalGridRoute({
           collinearOverlap(left, right, segment.start, segment.end) > 0.0001
         ))) continue;
         const distance = Math.abs(right[0] - left[0]) + Math.abs(right[1] - left[1]);
-        const leftKey = pointKey(left);
-        const rightKey = pointKey(right);
-        adjacency.get(leftKey).push([rightKey, distance, axis === 'h' ? 'R' : 'D']);
-        adjacency.get(rightKey).push([leftKey, distance, axis === 'h' ? 'L' : 'U']);
+        const leftEdge = leftId * 4 + adjacencyCounts[leftId]++;
+        adjacencyEdge[leftId * 4 + direction] = leftEdge;
+        neighbor[leftEdge] = rightId;
+        weight[leftEdge] = distance;
+        const rightEdge = rightId * 4 + adjacencyCounts[rightId]++;
+        adjacencyEdge[rightId * 4 + (direction ^ 1)] = rightEdge;
+        neighbor[rightEdge] = leftId;
+        weight[rightEdge] = distance;
         graphEdgeCount += 1;
       }
     };
-    for (const y of orderedY) {
-      connectLine(orderedX.map((x) => nodes.get(pointKey([x, y]))).filter(Boolean), 'h');
+    for (let yi = 0; yi < yCount; yi += 1) {
+      const line = [];
+      for (let xi = 0; xi < orderedX.length; xi += 1) {
+        const nodeId = xi * yCount + yi;
+        if (usable[nodeId]) line.push(nodeId);
+      }
+      connectLine(line, 0);
     }
-    for (const x of orderedX) {
-      connectLine(orderedY.map((y) => nodes.get(pointKey([x, y]))).filter(Boolean), 'v');
+    for (let xi = 0; xi < orderedX.length; xi += 1) {
+      const line = [];
+      for (let yi = 0; yi < yCount; yi += 1) {
+        const nodeId = xi * yCount + yi;
+        if (usable[nodeId]) line.push(nodeId);
+      }
+      connectLine(line, 2);
     }
     writeGridMetrics(metrics, { graphEdgeCount: (metrics?.graphEdgeCount || 0) + graphEdgeCount });
 
@@ -461,60 +497,64 @@ export function shortestOrthogonalGridRoute({
     // corner with a staircase of short jogs, while a bend-penalised one takes
     // the same corridor in a few long strokes. The first stub already leaves
     // the endpoint along its side and the last one arrives along the end side.
-    const directionOf = ([dx, dy]) => (dx > 0 ? 'R' : dx < 0 ? 'L' : dy > 0 ? 'D' : 'U');
-    const opposite = { R: 'L', L: 'R', D: 'U', U: 'D' };
-    const stateKey = (key, direction) => `${key}|${direction}`;
-    const sourceAxis = directionOf(OUTWARD[fromSide]);
-    const targetAxis = opposite[directionOf(OUTWARD[toSide])];
-    const source = pointKey(startStub);
-    const target = pointKey(endStub);
-    const sourceState = stateKey(source, sourceAxis);
-    const distances = new Map([[sourceState, 0]]);
-    const previous = new Map();
+    const opposite = [1, 0, 3, 2];
+    const directionOf = (side) => side === 'right' ? 0 : side === 'left' ? 1 : side === 'bottom' ? 2 : 3;
+    const sourceAxis = directionOf(fromSide);
+    const targetAxis = opposite[directionOf(toSide)];
+    const sourceState = sourceNode * 4 + sourceAxis;
+    const distances = new Float64Array(nodeCount * 4).fill(Infinity);
+    const previous = new Int32Array(nodeCount * 4).fill(-1);
+    distances[sourceState] = 0;
     const queue = new MinHeap();
     queue.push(sourceState, 0);
     let visitedNodeCount = 0;
-    let targetState = null;
+    let targetState = -1;
+    let targetDistance = Infinity;
     while (queue.entries.length) {
       const next = queue.pop();
       const current = next.key;
       const currentDistance = next.distance;
-      if (currentDistance !== distances.get(current)) continue;
+      if (currentDistance !== distances[current]) continue;
       visitedNodeCount += 1;
-      const [currentNode, currentAxis] = current.split('|');
-      if (currentNode === target) {
+      const currentNode = Math.floor(current / 4);
+      const currentAxis = current - currentNode * 4;
+      if (currentNode === targetNode) {
         // The end stub is outside the graph: never reverse back onto it.
         if (currentAxis === opposite[targetAxis]) continue;
         // Arriving on the wrong axis costs one final turn onto the end stub.
         const arrival = currentDistance + (currentAxis === targetAxis ? 0 : bendPenaltyPx);
-        if (targetState == null || arrival < targetState.distance) {
-          targetState = { key: current, distance: arrival };
+        if (targetState === -1 || arrival < targetDistance) {
+          targetState = current;
+          targetDistance = arrival;
         }
         if (currentAxis === targetAxis || bendPenaltyPx === 0) break;
         continue;
       }
-      if (targetState && currentDistance >= targetState.distance) break;
-      for (const [neighbor, weight, axis] of adjacency.get(currentNode) || []) {
-        if (axis === opposite[currentAxis]) continue;
-        const candidate = currentDistance + weight + (axis === currentAxis ? 0 : bendPenaltyPx);
-        const neighborState = stateKey(neighbor, axis);
-        if (candidate >= (distances.get(neighborState) ?? Infinity)) continue;
-        distances.set(neighborState, candidate);
-        previous.set(neighborState, current);
+      if (targetState !== -1 && currentDistance >= targetDistance) break;
+      for (const direction of ADJACENCY_ORDER) {
+        if (direction === opposite[currentAxis]) continue;
+        const edge = adjacencyEdge[currentNode * 4 + direction];
+        if (edge === -1) continue;
+        const candidate = currentDistance + weight[edge] + (direction === currentAxis ? 0 : bendPenaltyPx);
+        const neighborNode = neighbor[edge];
+        const neighborState = neighborNode * 4 + direction;
+        if (candidate >= distances[neighborState]) continue;
+        distances[neighborState] = candidate;
+        previous[neighborState] = current;
         queue.push(neighborState, candidate);
       }
     }
     writeGridMetrics(metrics, { visitedNodeCount: (metrics?.visitedNodeCount || 0) + visitedNodeCount });
-    if (!targetState) {
+    if (targetState === -1) {
       writeGridMetrics(metrics, { status: 'no-route' });
       continue;
     }
     const reversed = [];
-    for (let key = targetState.key; key; key = previous.get(key)) {
-      reversed.push(nodes.get(key.split('|')[0]));
-      if (key === sourceState) break;
+    for (let state = targetState; state !== -1; state = previous[state]) {
+      reversed.push([nodeX[Math.floor(state / 4)], nodeY[Math.floor(state / 4)]]);
+      if (state === sourceState) break;
     }
-    if (pointKey(reversed.at(-1)) !== source) {
+    if (reversed.length === 0 || reversed.at(-1)[0] !== startStub[0] || reversed.at(-1)[1] !== startStub[1]) {
       writeGridMetrics(metrics, { status: 'broken-predecessor-chain' });
       return null;
     }
