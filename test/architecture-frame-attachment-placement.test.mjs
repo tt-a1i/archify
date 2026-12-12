@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { rectContains } from '../archify/renderers/architecture/architecture-boundaries.mjs';
+import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
 import { automaticComponentPositions } from '../archify/renderers/architecture/automatic-placement.mjs';
 import { placeFrameAttachments } from '../archify/renderers/architecture/frame-attachment-placement.mjs';
 import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
@@ -28,6 +30,35 @@ for (const reciprocal of [false, true]) {
     if (reciprocal) assert.equal(pathFor(connections.at(-1)).points.length, 2);
   });
 }
+
+test('a lone attachment preserves membership in partially overlapping boundaries', () => {
+  const boundaries = [
+    { kind: 'region', label: 'Platform', wraps: ['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n8'] },
+    { kind: 'security-group', label: 'Internal Services', wraps: ['n2', 'n9'] },
+  ];
+  const components = [
+    ['n1', 146], ['n2', 148], ['n3', 148], ['n4', 148],
+    ['n5', 148], ['n6', 146], ['n8', 240], ['n9', 100],
+  ].map(([id, width]) => ({ id, label: id, type: 'backend', size: [width, 60] }));
+  const connections = [
+    ['n9', 'n8'], ['n4', 'n2'], ['n2', 'n6'], ['n6', 'n8'],
+    ['n2', 'n1'], ['n5', 'n1'], ['n3', 'n8'],
+  ].map(([from, to]) => ({ from, to }));
+  const compiled = compileArchitecture({
+    meta: { title: 'Overlapping boundaries', quality_profile: 'showcase' },
+    layout: { mode: 'auto' }, components, boundaries, connections,
+  });
+
+  // Aligning n9 with n8 would pull Internal Services over n6.
+  compiled.validateArchitecture();
+  const layout = compiled.buildLayoutReport();
+  for (const { label, wraps } of boundaries) {
+    const frame = layout.boundaries.find(boundary => boundary.label === label);
+    assert.deepEqual(frame.wraps, wraps);
+    const enclosed = layout.components.filter(box => rectContains(frame, box)).map(box => box.id);
+    assert.deepEqual(new Set(enclosed), new Set(wraps), label);
+  }
+});
 
 test('a client slides only when it has a clear, unshared approach to one frame member', () => {
   const card = (x, y) => ({ x, y, width: 100, height: 60 });

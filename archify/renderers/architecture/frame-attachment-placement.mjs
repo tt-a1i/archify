@@ -121,7 +121,7 @@ function placeLeavesByAttachment(frames, links, layout, adjustedPeers, axes) {
       const [{ desired }] = leaves;
       const offset = desired - item[across];
       if (!offset || offset < lower || offset > upper || item.hasSelfConnection
-        || !hasClearAttachment(item, links, axes)) continue;
+        || item.hasOmittedBoundary || !hasClearAttachment(item, links, axes)) continue;
 
       // Check the whole slide, even when the destination itself is open.
       const start = Math.min(item[across], desired);
