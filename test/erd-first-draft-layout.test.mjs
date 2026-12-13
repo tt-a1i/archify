@@ -112,6 +112,39 @@ for (const name of ['blog', 'shop', 'warehouse']) {
   });
 }
 
+test('diagonal foreign keys leave the central gap clear without moving a pinned port', async t => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'erd', meta: { title: 'Sales', quality_profile: 'showcase' },
+    layout: { mode: 'grid' },
+    entities: ['invoices', 'offices', 'sales', 'clients'].map((id, index) => ({
+      id, label: id, col: index % 2, row: Math.floor(index / 2), attributes: [{ name: 'id', type: 'int', key: 'pk' }],
+    })),
+    relationships: [
+      { id: 'billing', from: 'invoices', to: 'clients', label: 'bills', fromCardinality: 'many', toCardinality: 'one' },
+      { id: 'sales_region', from: 'offices', to: 'sales', label: 'owns', fromCardinality: 'one', toCardinality: 'many' },
+    ],
+  };
+  const result = await render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.output), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(properCrossings(result.html), []);
+  assertLabelsClear(result.html);
+  const edges = routes(result.html);
+  assert.deepEqual(edges.map(edge => edge.points.length).sort(), [4, 5]);
+
+  diagram.meta.quality_profile = 'standard';
+  diagram.relationships[1].fromSide = 'bottom';
+  diagram.relationships[1].toSide = 'top';
+  const pinned = await render(diagram);
+  t.after(() => fs.rmSync(path.dirname(pinned.output), { recursive: true, force: true }));
+  assert.equal(pinned.status, 0, pinned.stdout + pinned.stderr);
+  const tables = entityBoxes(pinned.html);
+  assert.deepEqual(tables, entityBoxes(result.html));
+  const { points } = routes(pinned.html).find(edge => edge.id === 'sales_region');
+  assert.equal(points[0][1], tables.get('offices').y + tables.get('offices').height);
+  assert.equal(points.at(-1)[1], tables.get('sales').y);
+});
+
 test('aligned peers at different depths approach a shared table face in reading order', async () => {
   const table = (id, row, col) => ({ id, label: id, row, col, attributes: [
     { name: 'id', type: 'bigint', key: 'pk' },

@@ -147,6 +147,26 @@ test('a wide automatic class grid sizes relationship text for the desktop reader
   assert.ok(label.width >= 'records'.length * font * 0.62 + 10, 'mask grows with the text');
 });
 
+test('crossed dependencies keep the two facing links straight and the authored cells in order', async t => {
+  const diagram = gridDiagram('Store access', [
+    ['users', 'Users', 0, 0], ['login', 'Login', 0, 1], ['audit', 'Audit', 1, 0], ['save', 'Save', 1, 1],
+  ], [
+    ['record', 'login', 'audit', 'dependency', 'logs'], ['check', 'save', 'users', 'dependency', 'checks'],
+    ['load', 'login', 'users', 'dependency', 'loads'], ['write', 'save', 'audit', 'dependency', 'writes'],
+  ]);
+  const result = await render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const boxes = typeBoxes(result.html);
+  assert.ok(boxes.get('login').y < boxes.get('save').y && boxes.get('users').x < boxes.get('login').x);
+  const edges = routes(result.html);
+  assert.deepEqual(edges.map(edge => [edge.from, edge.to]).sort(),
+    diagram.relationships.map(edge => [edge.from, edge.to]).sort());
+  assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+  assert.deepEqual(edges.filter(edge => edge.points.length === 2).map(edge => edge.id).sort(), ['load', 'write']);
+  assert.ok(edges.every(edge => edge.points.length <= 5));
+});
+
 test('an automatic route around a single row blocker passes in two bends', async t => {
   const diagram = gridDiagram('Invoice recovery across an archive', [
     ['invoice', 'InvoiceService', 0, 0], ['archive', 'ArchiveSnapshot', 0, 1], ['recover', 'RecoveryWorker', 0, 2],

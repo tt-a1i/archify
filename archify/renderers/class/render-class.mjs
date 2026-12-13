@@ -56,6 +56,7 @@ import {
   segmentIntersectsRect,
 } from '../shared/geometry.mjs';
 import { createRouter, hasAuthoredLabelPlacement } from '../architecture/routing.mjs';
+import { resolveGridCrossings } from '../architecture/grid-crossings.mjs';
 import { fallbackLabelRouteDistance, placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { connectionPath as relationshipPath } from '../shared/layout-report.mjs';
 import { drawnPathRectClearance, drawnPathViolatesClearance, pinnedLabelFitsNewRoute, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
@@ -497,9 +498,10 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       && !relationship.fromSide && !relationship.toSide && !relationship.labelAt;
   }
 
-  function ordinaryRouter(boxes, relations, separateFallbackRoutes) {
+  function ordinaryRouter(boxes, relations, separateFallbackRoutes, reservedSides) {
     return createRouter(boxes, relations, {
       sideFor: (relationship, endpoint) => sideFor(relationship, endpoint, boxes),
+      reservedSides,
       maxPortSpacing: PORT_SPACING,
       distinctAutomaticPorts: separateFallbackRoutes,
       // As for the ERD: re-plan a route against the complete scene when it crosses
@@ -531,7 +533,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       )));
   }
 
-  function buildClassRouter(types) {
+  function buildClassRouter(types, reservedSides) {
     const busPaths = new Map();
     const busGroups = new Map();
     const groups = new Map();
@@ -572,7 +574,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     let separateFallbackRoutes = false;
     let router;
     for (;;) {
-      router = ordinaryRouter(types, routable.filter(relationship => !busPaths.has(relationship)), separateFallbackRoutes);
+      router = ordinaryRouter(types, routable.filter(relationship => !busPaths.has(relationship)), separateFallbackRoutes, reservedSides);
       if (!busPaths.size) break;
       const routes = routable.map((relation) => ({
         relation, points: busPaths.get(relation) || router.pathFor(relation).points,
@@ -731,8 +733,8 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     return points.every(point => point.every((value, axis) => value >= halfStroke && value <= viewBox[axis] - halfStroke));
   }
 
-  function planClassRelationships(types, viewBox) {
-    const { router, busPaths, routeOverrides, pathFor, connectionEndpointSide, inferredSides } = buildClassRouter(types);
+  function planClassRelationships(types, viewBox, reservedSides) {
+    const { router, busPaths, routeOverrides, pathFor, connectionEndpointSide, inferredSides } = buildClassRouter(types, reservedSides);
 
     function acceptsClassRoute(relationship, candidate, sides) {
       const routes = other => other === relationship ? candidate : pathFor(other);
@@ -853,7 +855,14 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     return { busPaths, pathFor, connectionEndpointSide, inferredSides, labelPlacement };
   }
 
-  const { busPaths, pathFor, connectionEndpointSide, inferredSides, labelPlacement } = planClassRelationships(types, viewBox);
+  const initialPlan = planClassRelationships(types, viewBox);
+  const { busPaths, pathFor, connectionEndpointSide, inferredSides, labelPlacement } =
+    cd.meta?.viewBox || routable.length !== relationships.length ? initialPlan : resolveGridCrossings(initialPlan, {
+      relationships, boxes: types,
+      canMove: relation => !GENERALIZATION.has(relation.kind),
+      replan: reservedSides => planClassRelationships(types, viewBox, reservedSides),
+      accepts: candidate => classRelationshipSceneFits(candidate, types, viewBox),
+    });
   const finalLabelRects = new Map(labelPlacement.labels.map(rect => [rect.relation, rect]));
 
   // ---- Validation ----------------------------------------------------------------
@@ -960,7 +969,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
 
   let pinnedLabelClearances;
   function pinnedClassLabelsPreserved(candidate, candidateRelationships = relationships, movedLabelIndex) {
-    const pinned = labelPlacement.labels.filter(({ relation }) => hasAuthoredLabelPlacement(relation));
+    const pinned = initialPlan.labelPlacement.labels.filter(({ relation }) => hasAuthoredLabelPlacement(relation));
     const newPins = candidateRelationships === relationships ? [] : candidateRelationships.flatMap((relation, index) =>
       relation.label && hasAuthoredLabelPlacement(relation) && !renderableRelationship(relationships[index]) ? [index] : []);
     if (!pinned.length && !newPins.length && movedLabelIndex === undefined) return true;

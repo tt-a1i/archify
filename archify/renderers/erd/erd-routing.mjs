@@ -4,6 +4,7 @@ import { legendFootprint, measureLegend } from '../shared/legend.mjs';
 
 import { automaticPortSpread, arrowClassMap, chosenSide, labelPoint, legacyDefaultFromSide, legacyDefaultToSide, properSegmentIntersection, rectsOverlap, roundedPath, roundedPathSegments, routeBudgetMetrics, routePointsValue, segmentIntersectsRect, segmentRectClearance } from '../shared/geometry.mjs';
 import { createRouter } from '../architecture/routing.mjs';
+import { resolveGridCrossings } from '../architecture/grid-crossings.mjs';
 import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 
@@ -196,10 +197,11 @@ export function createErdRouting({ er, layoutState, getValidation, getSvg, getRe
       : `p${Math.round(entity.x || 0)},${Math.round(entity.y || 0)}`
   );
 
-  function planRelationships(scene, { routes: outerRoutes = new Map(), reservedPorts = [] } = {}, portOrderFor = null) {
+  function planRelationships(scene, { routes: outerRoutes = new Map(), reservedPorts = [], reservedSides } = {}, portOrderFor = null) {
     const { entities } = scene;
     const { ports, pathFor, inferredSides, connectionEndpointSide } = createRouter(entities, relationships, {
       sideFor: (relationship, endpoint) => outerRoutes.get(relationship)?.side ?? legacySide(relationship, endpoint, entities),
+      reservedSides,
       portOrderFor,
       preferredCandidates: (context) => {
         const outer = outerRoutes.get(context.conn);
@@ -950,7 +952,15 @@ export function createErdRouting({ er, layoutState, getValidation, getSvg, getRe
   function buildRelationshipPlan(scene) {
     const plan = selectRelationshipPlan(scene);
     if (plan.collapsedRoutes.size) return plan;
-    return shortenCrossingApproach(selectDepthOrder(plan, scene), scene);
+    const baseline = shortenCrossingApproach(selectDepthOrder(plan, scene), scene);
+    if (!autoGridGeometry || !relationships.every(getValidation().renderableRelationship)) return baseline;
+    return resolveGridCrossings(baseline, {
+      relationships, boxes: scene.entities,
+      replan: reservedSides => planRelationships(scene, { reservedSides }),
+      accepts: candidate => relationshipGeometryConflicts(candidate, relationships, scene, { rejectCrossings: false }).next().done
+        && withDiagnosticRecordingSuppressed(() => getValidation().validateEr(candidate, scene, { probe: true }))
+        && measureLegend(erLegendEntries, { ...getSvg().relationshipLegendLayout(candidate, scene), unfit: 'hide' }),
+    });
   }
   return { LANE_STEP, relationshipLabelBox, ERD_PORT_SPACING, PORT_INSET, GLYPH_HALF_HEIGHT, legacySide, depthOrderedPorts, outerRowRoutes, segmentBox, outerWaypoints, outerRail, bandKey, planRelationships, corridorKey, planLaneOffsets, TRUNK_OFFSETS, TRUNK_SNAP, TRUNK_BRIDGE, TRUNK_CAP, TRUNK_LEG, DEFAULT_RELATIONSHIP_STROKE_WIDTH, relationshipStrokeWidth, isHorizontalSide, relationshipAutoRouted, sideAnchor, planTrunkAssignments, trunkCandidateShape, relationshipTrunkRuns, bundledRelationshipD, bundledTrunkPaths, cardinalityGlyphBox, placeRelationshipLabels, channelFallback, laneCandidates, selectRelationshipPlan, shortenCrossingApproach, relationshipInk, hasCrossingAtAlignedPorts, relationshipGeometryStaysClear, relationshipGeometryConflicts, selectDepthOrder, buildRelationshipPlan };
 }
