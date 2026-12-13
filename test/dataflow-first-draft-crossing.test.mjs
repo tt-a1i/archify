@@ -177,6 +177,25 @@ test('two-way reads and writes stay on separate straight tracks beside a longer 
   assert.ok(branch.length <= 4 && bypass.length <= 4);
 });
 
+test('a diagonal between two read/write pairs leaves both rows clear for direct transfers', () => {
+  const [write, read, check, save, load] = routeGrid(
+    [['toggle', 0, 0], ['save', 0, 1], ['stars', 1, 0], ['prompts', 1, 1]],
+    [['toggle', 'stars', 'Save change', { id: 'starWrite' }],
+      ['stars', 'toggle', 'Previous', { id: 'currentStar' }],
+      ['prompts', 'toggle', 'Permission', { id: 'checkStar', variant: 'security' }],
+      ['save', 'prompts', 'Write report', { id: 'saveRow', variant: 'emphasis' }],
+      ['prompts', 'save', 'Previous data', { id: 'existing' }]],
+  );
+  for (const path of [write, read, save, load]) {
+    assert.equal(path.length, 2);
+    assert.equal(path[0][1], path[1][1]);
+  }
+  assert.equal(check.length, 4);
+  assert.equal(check[1][1], check[2][1]);
+  assert.ok(Math.max(write[0][1], read[0][1]) < check[1][1]);
+  assert.ok(Math.min(save[0][1], load[0][1]) > check[1][1]);
+});
+
 test('a fan with coincident vertical shafts separates its elbows in reading order', () => {
   const [outer, inner, incoming] = routeGrid(
     [['feed', 0, 2], ['db', 1, 0], ['store', 1, 1], ['job', 0, 1], ['cache', 1, 2]],

@@ -6,6 +6,40 @@ export function bypassRail(start, end, side) {
   return side === 'top' ? Math.min(start[1], end[1]) - 24 : Math.max(start[1], end[1]) + 24;
 }
 
+// A diagonal between two busy rows can displace both straight handoffs
+// into four-turn bridges. Try the space between rows, once per shared gap.
+// Reserve only free faces and keep all supplied geometry authoritative.
+export function interRowChannels(dataflow, routes) {
+  const nodes = new Map(dataflow.nodes.map(node => [node.id, node]));
+  const horizontal = new Map();
+  const reserved = new Set();
+  const key = (node, other) => node.id + '\0' + other.stage;
+  for (const [flow, route] of routes) {
+    reserved.add(flow.from + '\0' + route.sides.fromSide);
+    reserved.add(flow.to + '\0' + route.sides.toSide);
+    if (hasPinnedFlowGeometry(flow)) continue;
+    const a = nodes.get(flow.from), b = nodes.get(flow.to);
+    if (a.row !== b.row || Math.abs(a.stage - b.stage) !== 1) continue;
+    for (const id of [key(a, b), key(b, a)]) horizontal.set(id, Math.max(horizontal.get(id) ?? 0, route.bends));
+  }
+  const channels = new Map();
+  for (const flow of routes.keys()) {
+    if (hasPinnedFlowGeometry(flow)) continue;
+    const a = nodes.get(flow.from), b = nodes.get(flow.to);
+    if (Math.abs(a.stage - b.stage) !== 1 || Math.abs(a.row - b.row) !== 1) continue;
+    const sourceBends = horizontal.get(key(a, b)), targetBends = horizontal.get(key(b, a));
+    if (sourceBends === undefined || targetBends === undefined || Math.max(sourceBends, targetBends) < 4) continue;
+    const fromSide = a.row < b.row ? 'bottom' : 'top';
+    const toSide = a.row < b.row ? 'top' : 'bottom';
+    const gap = Math.min(a.stage, b.stage) + '/' + Math.min(a.row, b.row);
+    const slots = [gap, a.id + '\0' + fromSide, b.id + '\0' + toSide];
+    if (slots.some(slot => reserved.has(slot))) continue;
+    for (const slot of slots) reserved.add(slot);
+    channels.set(flow, { fromSide, toSide });
+  }
+  return channels;
+}
+
 // Free the horizontal ports needed by adjacent reads and writes. A blocked
 // long flow can use a clear rail above or below its row, leaving short flows
 // on the facing sides. Reserve these exits before spreading any ports.

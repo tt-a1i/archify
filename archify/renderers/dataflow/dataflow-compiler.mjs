@@ -6,6 +6,7 @@ import { assignMissingStageRows, layout, layoutFailure, measureDataflow, rowTops
 
 import { createDataflowRepairs, nodeEditPreservesLabels } from './dataflow-repairs.mjs';
 import { createDataflowRouting } from './dataflow-routing.mjs';
+import { interRowChannels } from './dataflow-tracks.mjs';
 import { createDataflowValidation } from './dataflow-validation.mjs';
 import { createDataflowLabels } from './dataflow-labels.mjs';
 import { createDataflowOutput } from './dataflow-svg.mjs';
@@ -201,7 +202,7 @@ function compileAtRows({
   measurePresentationEdit, measureSpreadLegend,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
-  function build(portPlan, probe, capture) {
+  function build({ mode: portPlan, channels }, probe, capture) {
     // Mirrors the authored minimum in schemas/dataflow.schema.json: a repair that
     // would need a node shorter than the schema allows cannot be offered.
     const minimumNodeHeight = 36;
@@ -270,7 +271,7 @@ function compileAtRows({
 
     if (portPlan === 'rebalance' && !automaticSourceSides.size) return null;
     const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, probe,
-      automaticSourceSides, stageFrame, separateTracks: portPlan === 'separate' });
+      automaticSourceSides, stageFrame, separateTracks: portPlan === 'separate', channels });
     const {
       pathFor, flowSides, automaticPorts, pathCache, routable, related, crossingSegments,
       intersectionCount, crosses, length, foldsBack, supportsAutomaticCrossover,
@@ -336,7 +337,8 @@ function compileAtRows({
       });
   }
 
-  function buildWithBypass(portPlan) {
+  function buildWithBypass(mode, channels) {
+    const portPlan = { mode, channels };
     let baseline = {};
     let svg = attempt(portPlan, null, baseline);
     const tryOptions = (options, withinCrossingBudget) => {
@@ -374,22 +376,31 @@ function compileAtRows({
     return { svg, baseline };
   }
   try {
-    const { svg, baseline } = buildWithBypass('default');
-    // A local detour cannot split a group of overlapping tracks or align
-    // both ends of a return pair. Try one coordinated plan on a contested
-    // gap, retaining the original routes if a label or clearance fails.
-    if (automaticShowcase && (baseline.contested || baseline.mergedTurns)
-      && dataflow.nodes.every(node => node.height === undefined && node.yOffset === undefined)) {
+    let { svg, baseline } = buildWithBypass('default');
+    // Start with separated tracks. If a four-turn bridge still intersects
+    // another link, try at most one additional plan using the gaps between
+    // rows. Compare with the best completed scene, including all captions.
+    function consider(channels) {
       try {
-        const { svg: paired, baseline: candidate } = buildWithBypass('separate');
+        const { svg: paired, baseline: candidate } = buildWithBypass('separate', channels);
         if (fits(candidate, baseline) && candidate.crossings <= baseline.crossings
           && [...candidate.routes].every(([flow, route]) => !hasPinnedFlowGeometry(flow)
             || JSON.stringify(route.points) === JSON.stringify(baseline.routes.get(flow).points))
           && candidate.mergedTurns <= baseline.mergedTurns
           && (candidate.bends < baseline.bends || candidate.crossings < baseline.crossings
-            || candidate.mergedTurns < baseline.mergedTurns)) return paired;
+            || candidate.mergedTurns < baseline.mergedTurns)) {
+          svg = paired;
+          baseline = candidate;
+        }
       } catch (error) {
         if (!layoutFailure(error)) throw error;
+      }
+    }
+    if (automaticShowcase && dataflow.nodes.every(node => node.height === undefined && node.yOffset === undefined)) {
+      if (baseline.contested || baseline.mergedTurns) consider();
+      if (baseline.crossings && baseline.bends >= 4) {
+        const channels = interRowChannels(dataflow, baseline.routes);
+        if (channels.size) consider(channels);
       }
     }
     return svg;

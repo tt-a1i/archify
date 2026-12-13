@@ -6,9 +6,9 @@ import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { flowStrokeWidth, layout, stageX, diagramAreaTop, nodeGap, rowTops, portSpan } from './dataflow-layout.mjs';
 
 export function createDataflowRouting({
-  dataflow, nodes, viewBox, automaticShowcase, probe, automaticSourceSides, stageFrame, separateTracks,
+  dataflow, nodes, viewBox, automaticShowcase, probe, automaticSourceSides, stageFrame, separateTracks, channels,
 }) {
-    const trackSides = new Map();
+    const trackSides = new Map(channels);
     if (separateTracks) reserveBypasses(dataflow.flows, nodes, trackSides, flow => flowSides(flow, null));
     // Seven incoming arrows cannot fit on a 58px box after the corner gutters.
     // Use spare row space around its centre, so clear same-row outputs stay
@@ -59,8 +59,9 @@ export function createDataflowRouting({
       if (flow.via) return flow.via;
       if (trackSides.has(flow)) {
         const { fromSide, toSide } = trackSides.get(flow);
-        const y = fromSide === toSide ? bypassRail(start, end, fromSide)
-          : end[1] - Math.sign(end[1] - start[1]) * 16;
+        const y = channels?.has(flow) ? (start[1] + end[1]) / 2
+          : fromSide === toSide ? bypassRail(start, end, fromSide)
+            : end[1] - Math.sign(end[1] - start[1]) * 16;
         return [[start[0], y], [end[0], y]];
       }
       if (earlyTurns.has(flow)) {
