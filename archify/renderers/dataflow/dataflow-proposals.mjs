@@ -3,7 +3,7 @@ import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs, maskCo
 import { drawnPathRectClearance, drawnPathViolatesClearance, hasNewPinnedLabelCompetitor, pinnedLabelFitsNewRoute, prepareCrossingPath } from '../shared/route-crossings.mjs';
 import { paintedRouteStrokeWidth, prepareRouteInk, routeInkStaysClear } from '../shared/route-proposal-clearance.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
-import { layout, layoutFailure, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth } from './dataflow-layout.mjs';
+import { layout, layoutFailure, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth, nodeGap } from './dataflow-layout.mjs';
 import { NODE_WIDTH_CODES, STAGE_WIDTH_CODE, VERTICAL_BOUNDS_CODES } from './dataflow-validation.mjs';
 import { measureLegend } from '../shared/legend.mjs';
 
@@ -62,7 +62,7 @@ export function createDataflowProposals({
   dataflow, nodes, viewBox, probe, capture, automaticShowcase, verifyNodeRowEdit, measurePresentationEdit,
   measureSpreadLegend, discoverFixes, measureNodeEditGeometry, compareRows, getValidation, template, qualityProfile, ensureAutoLegendFits,
   registerNodeEditGeometry, legendEntries, legendLayout, renderSvg, pathFor, flowSides,
-  automaticPorts, pathCache, routable, intersectionCount, length, intrudesNode,
+  automaticPorts, pathCache, routable, intersectionCount, length, intrudesNode, readingCost,
   resolvedLabelRects, resolvedLabelPoints, resolvedCrossoverFlows, compositionFrames,
   flowLabelMask, flowMarkerId, labelPoint, nodeSteps, changeMarkers,
 }) {
@@ -141,6 +141,56 @@ export function createDataflowProposals({
         }
       }
       return options.sort((a, b) => b.savedCrossings - a.savedCrossings || b.savedLength - a.savedLength).slice(0, 4);
+    }
+
+    // Change just one terminal after other routes settle. Keep the opposite
+    // endpoint and all unrelated ports in their original slots.
+    function terminalBypasses(routes, peers, terminalUses) {
+      const options = [];
+      function offer(flow, fromSide, toSide, points, labelSegment, release = []) {
+        const route = routes.get(flow);
+        if (!routeHonorsEndpointSides(points, fromSide, toSide) || intrudesNode(flow, points)
+          || length(points) > 1.5 * length([points[0], points.at(-1)])
+          || routable.some(peer => flow !== peer && intersectionCount(points, routes.get(peer).points))) return;
+        const saved = readingCost(flow, route.points) - readingCost(flow, points);
+        if (saved > 0) options.push({ flow, sides: { fromSide, toSide }, points, labelSegment, release, saved });
+      }
+      for (const [flow, route] of routes) {
+        if (hasPinnedFlowGeometry(flow)) continue;
+        const from = nodes.get(flow.from), to = nodes.get(flow.to);
+        const direction = to.stage - from.stage;
+        if (Math.abs(direction) !== 1) continue;
+        const facing = direction > 0 ? 'right' : 'left';
+        const back = direction > 0 ? 'left' : 'right';
+        if (route.sides.fromSide !== facing || route.sides.toSide !== back) continue;
+        // A detour already doubling back past the source can start on its
+        // free back face and leave the final horizontal leg for the caption.
+        if (route.bends >= 4 && !terminalUses(from.id, back)) {
+          const start = anchor(from, back), end = route.points.at(-1);
+          const x = start[0] - direction * 16;
+          const points = [start, [x, start[1]], [x, end[1]], end];
+          if (route.points.some(point => direction * (point[0] - start[0]) < 0)
+            && length(points) < route.length) offer(flow, back, back, points, 2);
+        }
+        // Two links at an intervening hub can block the entire near side
+        // of the target. Use the far gutter and enter through the row gap.
+        const crossed = peers.get(flow);
+        if (route.bends !== 2 || !crossed || crossed.length < 2) continue;
+        const down = to.cy > from.cy;
+        const side = down ? 'top' : 'bottom';
+        if (terminalUses(to.id, side)) continue;
+        const hub = [crossed[0].from, crossed[0].to].map(id => nodes.get(id)).find(node =>
+          node.stage === to.stage && node.cy > Math.min(from.cy, to.cy) && node.cy < Math.max(from.cy, to.cy)
+          && crossed.every(other => other.from === node.id || other.to === node.id));
+        if (!hub) continue;
+        const frame = compositionFrames[to.stage];
+        const x = direction > 0 ? (hub.x + hub.width + frame.x + frame.width) / 2 : (hub.x + frame.x) / 2;
+        const y = down ? hub.y + hub.height + nodeGap : hub.y - nodeGap;
+        const start = route.points[0], end = anchor(to, side);
+        offer(flow, facing, side, [start, [x, start[1]], [x, y], [end[0], y], end], 0,
+          crossed.filter(other => !hasPinnedFlowGeometry(other) && routes.get(other).bends === 0));
+      }
+      return options.sort((a, b) => b.saved - a.saved).slice(0, 2);
     }
 
     let markerScales;
@@ -227,7 +277,7 @@ export function createDataflowProposals({
       let crossings = 0;
       let bends = 0;
       const routes = new Map(), crossedPairs = new Map();
-      const crossedFlows = new Set();
+      const crossedFlows = new Map();
       let contested = false, mergedTurns = 0, touchingTurns = 0;
       const pinned = new Set(routable.filter(hasPinnedFlowGeometry));
       const labels = new Map(resolvedLabelRects.map(rect => [rect.relation, rect]));
@@ -250,8 +300,10 @@ export function createDataflowProposals({
           }
           if (count) {
             crossedPairs.set(index * routable.length + index + 1 + otherIndex, count);
-            crossedFlows.add(flow);
-            crossedFlows.add(other);
+            if (!crossedFlows.has(flow)) crossedFlows.set(flow, []);
+            if (!crossedFlows.has(other)) crossedFlows.set(other, []);
+            crossedFlows.get(flow).push(other);
+            crossedFlows.get(other).push(flow);
           }
           crossings += count;
         }
@@ -315,6 +367,7 @@ export function createDataflowProposals({
       }
       const compactOptions = automaticShowcase ? compactBottomBypasses(routes) : [];
       Object.assign(capture, { crossings, crossedPairs, bends, routes, options, compactOptions, contested, mergedTurns, touchingTurns,
+        terminalOptions: () => terminalBypasses(routes, crossedFlows, terminalUses),
         width: viewBox[0], height: viewBox[1] });
     }
     const svg = renderSvg();

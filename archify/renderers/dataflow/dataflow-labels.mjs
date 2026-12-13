@@ -15,6 +15,9 @@ export function createDataflowLabels({
     // On an automatic vertical flow that places the label inside the source.
     // Start in the inter-node corridor; explicit offsets retain their old anchor.
     function labelPoint(flow, points) {
+      if (probe?.flow === flow && probe.labelSegment !== undefined) {
+        return legacyLabelPoint({ ...flow, labelSegment: probe.labelSegment }, points);
+      }
       if (probe?.flow === flow && (probe.side === 'left' || probe.side === 'right')) {
         const { width, height } = flowLabelSize(flow);
         const sign = probe.side === 'left' ? 1 : -1;
@@ -46,7 +49,7 @@ export function createDataflowLabels({
     const twoLineOcclusions = new Set();
     const initialLabelRects = asArray(dataflow.flows).flatMap((flow, relationIndex) => {
       if (!flow.label || !nodes.has(flow.from) || !nodes.has(flow.to)) return [];
-      if (probe && (flow !== probe.flow || probe.side === 'top')) {
+      if (probe && (flow !== probe.flow || probe.side === 'top') && !probe.release?.includes(flow)) {
         const rect = probe.baseline.routes.get(flow)?.rect;
         if (rect) return [{ ...rect, ly: rect.ly - 1 }];
       }
@@ -99,7 +102,7 @@ export function createDataflowLabels({
       placementBottom: viewBox[1] - layout.stageBottomPad,
       maxOwnRouteDistance: MAX_OWN_ROUTE_DISTANCE,
       preferClearOwnerSide: true,
-      canMove: rect => !probe || rect.relation === probe.flow,
+      canMove: rect => !probe || rect.relation === probe.flow || probe.release?.includes(rect.relation),
     }) : initialLabelRects).map(rect => {
       const ownPoints = pathFor(rect.relation).points;
       const nearby = ownPoints.slice(1).some((end, index) => (

@@ -196,6 +196,37 @@ test('a diagonal between two read/write pairs leaves both rows clear for direct 
   assert.ok(Math.min(save[0][1], load[0][1]) > check[1][1]);
 });
 
+test('an intervening read/write hub leaves a free approach to a target above or below it', () => {
+  for (const stage of [0, 1]) for (const row of [0, 2]) {
+    const nodes = [['client', stage, row], ['lookup', stage, 1], ['check', stage, 2 - row],
+      ['store', 1 - stage, 1], ['cache', 1 - stage, 2 - row]];
+    const edges = [['lookup', 'store', 'Lookup'], ['store', 'check', 'Keys'], ['client', 'cache', 'Verify']];
+    const [write, read, bypass] = routeGrid(nodes, edges);
+    assert.equal(write.length, 2);
+    assert.ok(bypass.length <= 5);
+    for (const path of [write, read]) {
+      assert.ok(!path.slice(1).some((end, i) => bypass.slice(1).some((other, j) =>
+        properSegmentIntersection(path[i], end, bypass[j], other))));
+    }
+    assert.equal(bypass.at(-1)[0], bypass.at(-2)[0]);
+    assert.equal(bypass.at(-1)[1] > bypass.at(-2)[1], row === 0);
+    const pinned = routeGrid(nodes, [edges[0], edges[1], [...edges[2], { toSide: stage === 0 ? 'left' : 'right' }]])[2];
+    assert.equal(pinned.at(-1)[1], pinned.at(-2)[1]);
+    assert.equal(pinned.at(-1)[0] > pinned.at(-2)[0], stage === 0);
+  }
+});
+
+test('a detour around a busy stage can start on the free side without doubling back across the source', () => {
+  const [, , draft] = routeGrid(
+    [['login', 0, 0], ['editor', 0, 1], ['browser', 0, 2], ['api', 0, 3],
+      ['access', 1, 0], ['code', 1, 1], ['session', 1, 3], ['clean', 1, 4]],
+    [['login', 'code', 'Lookup'], ['api', 'session', 'Keys'], ['editor', 'clean', 'Draft'],
+      ['browser', 'access', 'Role'], ['api', 'access', 'Request']],
+  );
+  assert.equal(draft.length, 4);
+  assert.ok(draft[0][0] > draft[1][0] && draft[1][0] === draft[2][0] && draft[2][0] < draft[3][0]);
+});
+
 test('successive independent transfers do not form a false junction where their corners meet', () => {
   for (const step of [-1, 1]) {
     const [upper, lower] = routeGrid(

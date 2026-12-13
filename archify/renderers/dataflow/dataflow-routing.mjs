@@ -153,7 +153,7 @@ export function createDataflowRouting({
     function flowSides(flow, bypass = probe) {
       const from = nodes.get(flow.from);
       const to = nodes.get(flow.to);
-      if (bypass?.flow === flow) return { fromSide: bypass.side, toSide: bypass.side };
+      if (bypass?.flow === flow) return bypass.sides ?? { fromSide: bypass.side, toSide: bypass.side };
       if (bypass?.baseline.routes.has(flow)) return bypass.baseline.routes.get(flow).sides;
       if (trackSides.has(flow)) return trackSides.get(flow);
       return {

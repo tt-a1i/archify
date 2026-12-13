@@ -121,8 +121,11 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
   const compile = (rows, compareRows = Boolean(ordered)) => compileAtRows({
     ...compilation, measureSpreadLegend: eligibleSpread, dataflow: { ...options.dataflow, nodes: rows },
   }, geometry, compareRows);
+  // Resolve local caption and terminal details only for the winning rows.
+  // An extra turn around a hub must not disqualify a good global ordering.
+  const finish = result => result.finishRouting ? result.finishRouting() : result;
   try {
-    return compileInferredRows(baseline, ordered, alternative, compile, options.dataflow.flows);
+    return finish(compileInferredRows(baseline, ordered, alternative, compile, options.dataflow.flows));
   } catch (failure) {
     if (!eligibleSpread || !layoutFailure(failure)) throw failure;
     const stages = new Map();
@@ -138,7 +141,7 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
     const spread = nodes.map(node => ({ ...node, row: rowMap.get(node) }));
     const candidate = withIsolatedDiagnosticRecording(() => {
       try {
-        const result = compile(spread, true);
+        const result = finish(compile(spread, true));
         if ((!failure.visibleLegend || result.svg.includes(' data-legend=""'))
           && verifyRenderedSvg(result.svg, options.dataflow, { complete: true })) return result;
       } catch (error) {
@@ -313,7 +316,7 @@ function compileAtRows({
       dataflow, nodes, viewBox, probe, capture, automaticShowcase, verifyNodeRowEdit, measurePresentationEdit,
       measureSpreadLegend, discoverFixes, measureNodeEditGeometry, compareRows, getValidation: () => validation, template, qualityProfile,
       registerNodeEditGeometry, ensureAutoLegendFits, legendEntries, legendLayout, renderSvg, pathFor, flowSides,
-      automaticPorts, pathCache, routable, intersectionCount, length, intrudesNode,
+      automaticPorts, pathCache, routable, intersectionCount, length, intrudesNode, readingCost,
       resolvedLabelRects, resolvedLabelPoints, resolvedCrossoverFlows, compositionFrames,
       flowLabelMask, flowMarkerId, labelPoint, nodeSteps, changeMarkers,
     });
@@ -373,16 +376,44 @@ function compileAtRows({
       if (!tryOptions(baseline.compactOptions, candidate =>
         candidate.crossings <= originalCrossings && candidate.bends < baseline.bends)) break;
     }
-    return { svg, baseline };
+    return { svg, baseline, portPlan };
+  }
+
+  function finishTerminals(svg, baseline, portPlan) {
+    if (baseline.crossings < 2 && ![...baseline.routes.values()].some(route => route.bends >= 4)) return svg;
+    // Regenerate the second option against the accepted first route. The
+    // ordinary proposal checks still verify labels, pins and painted ink.
+    const tried = new Set();
+    while (tried.size < 2) {
+      const option = baseline.terminalOptions().find(({ flow }) => !tried.has(flow));
+      if (!option) break;
+      tried.add(option.flow);
+      const candidate = {};
+      try {
+        const next = attempt(portPlan, { ...option, baseline }, candidate);
+        if (!next || candidate.width > baseline.width || candidate.height > baseline.height
+          || candidate.mergedTurns > baseline.mergedTurns || candidate.touchingTurns > baseline.touchingTurns
+          || candidate.crossings > baseline.crossings
+          || (candidate.bends >= baseline.bends && candidate.crossings > baseline.crossings - 2)) continue;
+        const before = detachedFlowLabels(baseline.routes);
+        if ([...detachedFlowLabels(candidate.routes)].some(flow => !before.has(flow))) continue;
+        svg = next;
+        baseline = candidate;
+      } catch (error) {
+        if (!layoutFailure(error)) throw error;
+      }
+    }
+    return svg;
   }
   try {
-    let { svg, baseline } = buildWithBypass('default');
+    let { svg, baseline, portPlan } = buildWithBypass('default');
+    if (!automaticShowcase || !baseline.routes
+      || dataflow.nodes.some(node => node.height !== undefined || node.yOffset !== undefined)) return svg;
     // Compare completed scenes. A failed caption proposal must not undo
     // a crossing reduction already achieved in the same gap.
-    let selectedChannels;
     function consider({ channels, detached, splitCorners } = {}) {
       try {
-        const { svg: paired, baseline: candidate } = buildWithBypass('separate', channels, splitCorners);
+        const { svg: paired, baseline: candidate, portPlan: plan } = buildWithBypass('separate', channels, splitCorners);
         // Corner clearance is a tie-breaker. Keep the row and crossing
         // decisions made by the previous passes.
         if (splitCorners && (candidate.touchingTurns >= baseline.touchingTurns
@@ -397,7 +428,7 @@ function compileAtRows({
           && candidate.mergedTurns <= baseline.mergedTurns
           && (detached || candidate.bends < baseline.bends || candidate.crossings < baseline.crossings
             || candidate.mergedTurns < baseline.mergedTurns)) {
-          selectedChannels = channels;
+          portPlan = plan;
           svg = paired;
           baseline = candidate;
         }
@@ -405,22 +436,23 @@ function compileAtRows({
         if (!layoutFailure(error)) throw error;
       }
     }
-    if (automaticShowcase && baseline.routes && dataflow.nodes.every(node => node.height === undefined && node.yOffset === undefined)) {
-      if (baseline.contested || baseline.mergedTurns) consider();
-      if (baseline.crossings && baseline.bends >= 4) {
-        const channels = interRowChannels(dataflow, baseline.routes);
-        if (channels.size) consider({ channels });
-      }
+    if (baseline.contested || baseline.mergedTurns) consider();
+    if (baseline.crossings && baseline.bends >= 4) {
+      const channels = interRowChannels(dataflow, baseline.routes);
+      if (channels.size) consider({ channels });
+    }
+    function finishRouting() {
       const detached = detachedFlowLabels(baseline.routes);
       if (detached.size) {
-        const channels = interRowChannels(dataflow, baseline.routes, detached, selectedChannels);
-        if (channels.size > (selectedChannels?.size ?? 0)) consider({ channels, detached });
+        const channels = interRowChannels(dataflow, baseline.routes, detached, portPlan.channels);
+        if (channels.size > (portPlan.channels?.size ?? 0)) consider({ channels, detached });
       }
       if (baseline.touchingTurns) {
-        consider({ channels: selectedChannels, detached: detachedFlowLabels(baseline.routes), splitCorners: true });
+        consider({ channels: portPlan.channels, detached: detachedFlowLabels(baseline.routes), splitCorners: true });
       }
+      return finishTerminals(svg, baseline, portPlan);
     }
-    return svg;
+    return compareRows ? { ...svg, finishRouting } : finishRouting();
   } catch (initial) {
     if (!layoutFailure(initial)) throw initial;
     try {
