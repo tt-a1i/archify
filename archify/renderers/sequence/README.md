@@ -97,6 +97,12 @@ from 62px down to 40px; ordinary canvases keep 62px and the right margin
 remains 40px. Frames too narrow for those margins and gutters fail rather than
 enlarge the authored viewBox.
 
+When even 86px cards with 16px gutters exceed the usual automatic width,
+`showcase` can widen an automatic spread layout without notes. It tries
+the smallest feasible card width first, increasing the sublabel font up to
+10px to keep both rows readable at desktop scale. An explicit viewBox,
+fixed columns and notes that may need 7px text retain their existing limits.
+
 The artifact checker reports `composition.sequenceColumnSpace` from the rendered
 participants, routes and text. A large unused right-hand region in a fixed layout
 can produce an `inspect-sequence-width` recommendation in `finalize`; it is advice,

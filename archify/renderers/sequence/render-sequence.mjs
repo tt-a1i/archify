@@ -85,6 +85,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   const messageLabelWidth = (message) => Math.max(34, textUnits(message.label) * messageUnitWidth + 12) + changeEdgeLabelExtraWidth(message);
   const segmentLabelWidth = (segment) => Math.max(42, textUnits(segment.label) * 5.2 + 14);
   const readableCanvasWidth = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH * participantTextFit.sublabelPreferred / MIN_PROJECTED_NODE_TEXT_PX);
+  const rowWidth = width => 80 + participantCount * width + (participantCount - 1) * 16;
 
   const spreadParticipantWidth = (canvasWidth) => Math.max(86,
     Math.min(190, Math.round((canvasWidth - 124) / participantCount) - 24));
@@ -136,8 +137,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       if (participantCount <= 3) {
         for (const candidate of [560, 640, 720, 800, 920]) {
           const box = spreadParticipantWidth(candidate);
-          const span = participantCount * box + (participantCount - 1) * 16;
-          if (participantsFit(box) && candidate - 80 >= span && timelineLabelsFit(candidate, labels)) return candidate;
+          if (participantsFit(box) && candidate >= rowWidth(box) && timelineLabelsFit(candidate, labels)) return candidate;
         }
       }
     } else {
@@ -159,6 +159,22 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
         && participantsFit(geometry.width, sublabelMinimumAt(candidate))
         && !participantList.some((participant) => brandTopRailProblem(participant, geometry.width, 8, 'Participant'))) return candidate;
     }
+    // Some rows cannot fit even minimum-size cards at the usual 7px
+    // sublabel budget. Grow the type with the canvas, keeping secondary
+    // text below the 11px heading size. Notes still need the original
+    // budget because they may use 7px text in a narrow lifeline gap.
+    if (readableAutomaticSublabel && rowWidth(86) > readableCanvasWidth
+      && !asArray(sequence.messages).some(message => message.note)) {
+      const limit = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH * 10 / MIN_PROJECTED_NODE_TEXT_PX);
+      for (let width = 86; rowWidth(width) <= limit; width += 1) {
+        const candidate = rowWidth(width);
+        const minimum = sublabelMinimumAt(candidate);
+        if (participantsFit(width, minimum)
+          && participantList.every(p => fittedNodeFontSize(p.label, brandLabelFitWidth(p, width), 11, 8) >= minimum
+            && !brandTopRailProblem(p, width, 8, 'Participant'))
+          && timelineLabelsFit(candidate, labels, spreadColumnGeometry(candidate, width))) return candidate;
+      }
+    }
     return participantWidth;
   }
   const automaticWidth = sequence.meta?.viewBox ? null : automaticCanvasWidth();
@@ -170,6 +186,8 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   const readableSublabelPreferred = Math.max(participantTextFit.sublabelPreferred, readableSublabelMinimum);
 
   function participantSpreadGeometry(canvasWidth) {
+    const capacity = Math.floor(Math.min(190, (canvasWidth - 80 - (participantCount - 1) * 16) / participantCount));
+    if (readableAutomaticSublabel && canvasWidth > readableCanvasWidth) return spreadColumnGeometry(canvasWidth, capacity);
     const nominal = spreadColumnGeometry(canvasWidth);
     // Preserve every already-fitting row and all authored/fixed geometry. Only
     // a failed primary label opens this bounded use of spare horizontal room.
@@ -180,7 +198,6 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       participant.sublabel ? minimumNodeTextWidth(participant.sublabel, sublabelMinimumAt(canvasWidth))
         + nominal.width - availableNodeTextWidth(nominal.width) : 0,
     ))));
-    const capacity = Math.floor(Math.min(190, (canvasWidth - 80 - (participantCount - 1) * 16) / participantCount));
     if (required > capacity || participantList.some((participant) => brandTopRailProblem(participant, required, 8, 'Participant'))) return nominal;
     return spreadColumnGeometry(canvasWidth, required);
   }

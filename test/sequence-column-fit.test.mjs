@@ -512,6 +512,34 @@ for (const count of [9, 10]) {
   });
 }
 
+test('a dense participant row can grow with its fonts but respects a supplied width', async () => {
+  const doc = {
+    schema_version: 1, diagram_type: 'sequence',
+    meta: { title: 'Event delivery', quality_profile: 'showcase' },
+    participants: Array.from({ length: 12 }, (_, index) => ({
+      id: `p${index}`, type: 'backend', label: `Step ${index}`, sublabel: index === 6 ? 'Customer records' : 'context',
+    })),
+    messages: [{ from: 'p0', to: 'p11', label: 'Send', y: 200 }],
+  };
+  const html = await render(doc);
+  const width = Number(html.match(/<svg viewBox="0 0 (\d+) /)[1]);
+  const boxes = participantBoxes(html);
+  assert.equal(boxes.length, doc.participants.length);
+  assert.ok(boxes[0].x >= 40 && boxes.at(-1).x + boxes.at(-1).width <= width - 40);
+  for (const [index, box] of boxes.entries()) {
+    if (index) assert.ok(box.x - boxes[index - 1].x - boxes[index - 1].width >= 16);
+    const { label, sublabel } = doc.participants[index];
+    for (const text of [label, sublabel]) {
+      const font = Number(html.match(new RegExp(`font-size="([\\d.]+)"[^>]*>${text}</text>`))[1]);
+      assert.ok(font * 930 / width >= 6);
+      assert.ok(minimumNodeTextWidth(text, font) <= box.width - 8);
+    }
+  }
+  const pinned = await renderOutcome({ ...doc, meta: { ...doc.meta, viewBox: [1085, 640] } });
+  assert.notEqual(pinned.code, 0);
+  assert.match(pinned.stderr, /Participants exceed viewBox width/);
+});
+
 // The Viewer fit declaration is independent of fixed/spread column geometry.
 test('automatic sequence declares width-first fit; authored viewBox does not', async () => {
   for (const columnFit of [undefined, 'fixed', 'spread']) {
