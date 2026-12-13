@@ -35,6 +35,20 @@ function formatErrors(errors, data) {
   }).join('\n');
 }
 
+// Cards can contain evidence limits. Only recommend a move if the complete
+// document validates with all the original cards, including any at the root.
+function misplacedCardsFix(error, data, validate) {
+  if (error.keyword !== 'additionalProperties' || error.instancePath !== '/meta'
+    || error.params.additionalProperty !== 'cards' || !Array.isArray(data.meta.cards)) return;
+  const { cards, ...meta } = data.meta;
+  const append = Object.hasOwn(data, 'cards');
+  if (append && !Array.isArray(data.cards)) return;
+  if (!validate({ ...data, meta, cards: append ? [...data.cards, ...cards] : cards })) return;
+  return append
+    ? 'append the entries from /meta/cards to /cards and remove /meta/cards'
+    : 'move /meta/cards to /cards';
+}
+
 export function validateSchema(diagramType, data, { sourceReferencesOnly = false } = {}) {
   const validate = validators[diagramType];
   if (!validate) {
@@ -45,6 +59,7 @@ export function validateSchema(diagramType, data, { sourceReferencesOnly = false
     // Reuse the same generated source schema without requiring layout fields.
     const errors = sourceReferencesOnly ? validate.errors.filter(error => /^\/components\/\d+\/sources(?:\/|$)/.test(error.instancePath)) : validate.errors;
     if (!errors.length) return;
+    const cardsFix = errors.length === 1 && misplacedCardsFix(errors[0], data, validate);
     const diagnostics = errors.map((error) => {
       const annotated = annotatedPath(error.instancePath, data);
       const subject = {
@@ -58,7 +73,7 @@ export function validateSchema(diagramType, data, { sourceReferencesOnly = false
         ...error.params,
       };
       const supportedFixes = {
-        additionalProperties: [`remove unsupported property ${JSON.stringify(error.params?.additionalProperty)}`],
+        additionalProperties: [cardsFix || `remove unsupported property ${JSON.stringify(error.params?.additionalProperty)}`],
         'false schema': [`remove unsupported value at ${annotated.path}`],
         required: [`add required property ${JSON.stringify(error.params?.missingProperty)}`],
         type: [`use ${JSON.stringify(error.params?.type)} at ${annotated.path}`],

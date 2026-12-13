@@ -74,6 +74,23 @@ test('repair receipt: all five modes identify schema subjects and supported fixe
   }
 });
 
+test('repair receipt: misplaced evidence cards can move without losing existing cards', async () => {
+  const source = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/checkout-request.waterfall.json'), 'utf8'));
+  source.meta.cards = [{ dot: 'amber', title: 'Timing', items: ['Illustrative only'] }];
+  for (const existing of [false, true]) {
+    if (existing) source.cards = [{ dot: 'cyan', title: 'Scope', items: ['Checkout'] }];
+    const input = writeFixture('misplaced-cards.json', source);
+    const result = await runFast(['validate', 'waterfall', input, '--json']);
+    assert.equal(result.status, 1);
+    const [diagnostic] = receipt(result).diagnostics;
+    assert.equal(diagnostic.code, 'schema/additionalProperties');
+    assert.deepEqual(diagnostic.supportedFixes, [existing
+      ? 'append the entries from /meta/cards to /cards and remove /meta/cards'
+      : 'move /meta/cards to /cards']);
+    assert.deepEqual(JSON.parse(fs.readFileSync(input, 'utf8')), source);
+  }
+});
+
 test('repair receipt: human validation formats the same rule without a stack', async () => {
   const source = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/agent-tool-call.workflow.json'), 'utf8'));
   source.nodes[0].unexpected = true;
