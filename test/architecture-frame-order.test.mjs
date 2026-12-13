@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
+import { measuredCrossingPairs } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
+import { frameLanePlacements } from '../archify/renderers/architecture/frame-lane-placement.mjs';
+import { connectionLabelBoxAt } from '../archify/renderers/architecture/routing-geometry.mjs';
+import { roundedPath } from '../archify/renderers/shared/geometry.mjs';
+
+function uncrossedLayout(components, connections, frames) {
+  const input = {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Service groups', quality_profile: 'showcase', output: 'services.html' },
+    components, connections,
+    boundaries: frames.map((wraps, i) => ({ label: 'Group ' + i, kind: 'region', wraps })),
+  };
+  const expected = structuredClone(input);
+  const plan = compileArchitecture(input, { discoverFixes: false });
+  plan.validateArchitecture();
+  const layout = plan.buildLayoutReport();
+  assert.deepEqual(input, expected);
+  assert.deepEqual(layout.connections.map(({ from, to }) => [from, to]), connections.map(({ from, to }) => [from, to]));
+  assert.deepEqual(layout.boundaries.map(frame => frame.wraps), frames);
+  const routes = layout.connections.map(relation => ({ relation, d: roundedPath(relation.points, 8) }));
+  assert.equal(measuredCrossingPairs(routes).length, 0);
+  return layout;
+}
+
+test('two framed groups face their actual neighbors, including both directions of a queue', () => {
+  const components = ['sync', 'files', 'queue', 'agent', 'router', 'writer', 'app', 'storage', 'worker']
+    .map(id => ({ id, label: id, type: 'backend' }));
+  const connections = [
+    ['app', 'sync'], ['agent', 'router'], ['worker', 'storage'], ['writer', 'files'], ['sync', 'queue'],
+    ['router', 'sync'], ['app', 'router'], ['router', 'worker'], ['queue', 'sync'], ['router', 'writer'],
+  ].map(([from, to]) => ({ from, to }));
+  const layout = uncrossedLayout(components, connections, [['router', 'writer', 'worker', 'sync'], ['app', 'agent']]);
+  for (const link of layout.connections.filter(({ from, to }) => ['files', 'storage', 'queue'].includes(to) || from === 'queue')) {
+    assert.equal(link.points.length, 2, link.from + ' to ' + link.to);
+  }
+});
+
+test('a fan with a shared hub leaves an outside lane for a connection that skips the hub', () => {
+  const ids = ['capture', 'tray', 'ui', 'db', 'etl', 'ingest', 'worklog', 'llm', 'pm', 'cli', 'mcp', 'skill',
+    'agents', 'provider', 'trackers'];
+  const widths = [250, 220, 210, 260, 220, 200, 220, 180, 210, 250, 170, 180, 250, 180, 260];
+  const components = ids.map((id, i) => ({ id, label: id, type: 'backend', size: [widths[i], 60] }));
+  const connections = [
+    ['capture', 'db'], ['tray', 'db'], ['ui', 'tray'], ['etl', 'db'], ['ingest', 'agents'], ['ingest', 'db'],
+    ['worklog', 'db'], ['worklog', 'llm'], ['llm', 'provider'], ['pm', 'db'], ['pm', 'trackers'],
+    ['tray', 'pm'], ['cli', 'db'], ['mcp', 'cli'], ['skill', 'cli'],
+  ].map(([from, to]) => ({ from, to, label: from === 'ui' ? 'read and write changes' : 'event' }));
+  const layout = uncrossedLayout(components, connections, [
+    ['capture', 'tray', 'ui'], ['etl', 'ingest', 'worklog', 'llm', 'pm'], ['cli', 'mcp', 'skill'],
+  ]);
+  assert.equal(layout.connections.find(edge => edge.to === 'provider').points.length, 2);
+  assert.equal(layout.labels.length, connections.length);
+});
+
+test('a terminal can sit beside a downward chain with room for its label or continue below it', () => {
+  const boxes = new Map(['entry', 'service', 'store'].map((id, i) => {
+    const y = [220, 340, 610][i];
+    return [id, { id, x: 520, y, width: 140, height: 60, cx: 590, cy: y + 30 }];
+  }));
+  const boundaries = [{ wraps: ['entry', 'service'], x: 490, y: 190, width: 200, height: 240 }];
+  const exit = { from: 'service', to: 'store', label: 'persist the entire transaction' };
+  const moves = frameLanePlacements({ boxes, titles: { boundaries }, viewBox: [1200, 800] },
+    [{ from: 'entry', to: 'service' }, exit], new Set(['store']), () => boundaries);
+  const service = boxes.get('service');
+  const stores = moves.map(candidate => candidate.get('store'));
+  assert.ok(stores.every(store => store.cy >= service.cy));
+  const width = connectionLabelBoxAt(exit, [0, 0]).width;
+  assert.ok(stores.some(store => store.cy === service.cy
+    && Math.abs(store.cx - service.cx) - (service.width + store.width) / 2 >= width));
+});

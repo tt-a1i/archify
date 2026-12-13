@@ -1,5 +1,6 @@
-import { asArray, properSegmentIntersection, rectsOverlap, segmentIntersectsRect } from '../shared/geometry.mjs';
+import { asArray, rectsOverlap } from '../shared/geometry.mjs';
 import { textUnits } from '../shared/utils.mjs';
+import { directRouteInterference, orderFrameRows } from './frame-row-order.mjs';
 import { placeFrameAttachments } from './frame-attachment-placement.mjs';
 import { layOutParallelPaths } from './parallel-path-placement.mjs';
 import { reciprocalPair } from './routing-geometry.mjs';
@@ -181,15 +182,25 @@ function prioritizeReciprocalPairs(plan) {
   }
 }
 
-function directedRelationships(items, edges) {
+function directedRelationships(items, edges, orderFrames) {
   const pairs = new Map();
+  const balance = orderFrames ? new Map() : null;
   for (const edge of edges) {
     if (edge.from === edge.to) continue;
     const a = Math.min(edge.from.index, edge.to.index);
     const b = Math.max(edge.from.index, edge.to.index);
     const key = `${a}:${b}`;
     const previous = pairs.get(key);
-    if (!previous || edgePriority(edge) > edgePriority(previous)) pairs.set(key, edge);
+    if (!previous || edgePriority(edge) > edgePriority(previous)) {
+      pairs.set(key, edge);
+      balance?.set(key, 1);
+    } else if (orderFrames && (edge.from.children || edge.to.children) && edgePriority(edge) === edgePriority(previous)) {
+      // Several distinct attachments can collapse to the same pair of
+      // sibling frames. Rank by the prevailing direction at equal priority.
+      const votes = balance.get(key) + (previous.from === edge.from ? 1 : -1);
+      if (votes < 0) pairs.set(key, edge);
+      balance.set(key, Math.abs(votes));
+    }
   }
 
   const outgoing = new Map(items.map((item) => [item, []]));
@@ -265,7 +276,10 @@ function fitBalancedColumn(column, preferred, crossGap) {
   return true;
 }
 
-function layOutIsland(items, edges, incoming, outgoing, vertical, { alternateTies = false, centerDependency = false, alignExternalSource = false, balanceFanOut = false, orderTerminalSources = false } = {}) {
+function layOutIsland(items, edges, incoming, outgoing, vertical, {
+  alternateTies = false, centerDependency = false, alignExternalSource = false,
+  balanceFanOut = false, orderTerminalSources = false, orderFrames = false,
+} = {}) {
   const { order, backward } = forwardOrder(items, incoming, outgoing);
   const parents = new Map();
   const rank = new Map();
@@ -298,6 +312,18 @@ function layOutIsland(items, edges, incoming, outgoing, vertical, { alternateTie
 
   const spine = new Set();
   for (let item = last; item; item = predecessor.get(item)) spine.add(item);
+  if (orderFrames) {
+    // A source used by just one frame needn't cross every earlier layer.
+    for (const item of [...columns[0]]) {
+      const [edge, next] = outgoing.get(item);
+      if (item.children || spine.has(item) || incoming.get(item).length || !edge?.to.children || next) continue;
+      const target = rank.get(edge.to) - 1;
+      if (target <= 0) continue;
+      columns[0].splice(columns[0].indexOf(item), 1);
+      columns[target].push(item);
+      rank.set(item, target);
+    }
+  }
   const roots = columns[0];
   const terminalTargets = orderTerminalSources && roots.length >= 6
     && roots.every(item => !incoming.get(item).length && outgoing.get(item).length === 1
@@ -419,25 +445,6 @@ function placeSharedDependency(items, edges, spine, rank, width) {
   if (items.every((item) => item === dependency || !rectsOverlap(item, space))) dependency.x = x;
 }
 
-function directRouteInterference(items, edges) {
-  const segments = edges.map(({ from, to }) => ({
-    from, to,
-    start: [from.x + from.width / 2, from.y + from.height / 2],
-    end: [to.x + to.width / 2, to.y + to.height / 2],
-  }));
-  let score = 0;
-  for (const [index, segment] of segments.entries()) {
-    for (const item of items) {
-      if (item !== segment.from && item !== segment.to && segmentIntersectsRect(segment, item)) score++;
-    }
-    for (let i = 0; i < index; i++) {
-      const other = segments[i];
-      if (properSegmentIntersection(segment.start, segment.end, other.start, other.end)) score++;
-    }
-  }
-  return score;
-}
-
 function layOutReciprocalPeers(items, edges, incoming, outgoing, allowedWidth) {
   if (items.some((item) => item.hasSelfConnection)) return;
   const hub = items.find((item) => incoming.get(item).length + outgoing.get(item).length === 2);
@@ -472,7 +479,7 @@ function layOutReciprocalPeers(items, edges, incoming, outgoing, allowedWidth) {
 }
 
 function chooseIslandLayout(items, edges, incoming, outgoing, vertical, allowAlternate, allowedWidth, {
-  balanceFanOut, orderTerminalSources,
+  balanceFanOut, orderTerminalSources, orderFrames,
 }) {
   const small = items.length >= 4 && items.length <= 24 && edges.length <= 36;
   const threeNodeCandidate = !vertical && items.length === 3 && edges.length >= 4 && edges.length <= 6;
@@ -489,7 +496,7 @@ function chooseIslandLayout(items, edges, incoming, outgoing, vertical, allowAlt
       parents.sort((a, b) => distance(a) - distance(b));
     }
   }
-  const options = { centerDependency: smallUnframed, balanceFanOut };
+  const options = { centerDependency: smallUnframed, balanceFanOut, orderFrames };
   const layout = layOutIsland(items, edges, incoming, outgoing, vertical, options);
   if (allowsAlternatives && threeNodeCandidate) {
     const reciprocal = layOutReciprocalPeers(items, edges, incoming, outgoing, allowedWidth);
@@ -517,7 +524,7 @@ function chooseIslandLayout(items, edges, incoming, outgoing, vertical, allowAlt
 
 function layOutSiblings(items, edges, vertical, allowParallel, allowedWidth, options) {
   if (!items.length) return { width: 0, height: 0 };
-  const { outgoing, incoming, neighbors } = directedRelationships(items, edges);
+  const { outgoing, incoming, neighbors } = directedRelationships(items, edges, options.orderFrames);
   const islands = membersOf(items, neighbors).map((group) => ({ group, edges: [] }));
   const islandFor = new Map();
   for (const island of islands) {
@@ -584,6 +591,11 @@ function fitSiblingLayout(items, edges, allowParallel, viewBox, options) {
   const allowedWidth = viewBox ? viewBox[0] - canvasMargin : comfortableWidth;
   const allowedHeight = viewBox ? viewBox[1] - canvasMargin : Infinity;
   const overflow = ({ width, height }) => Math.max(0, width - allowedWidth) + Math.max(0, height - allowedHeight);
+  // A wide fan inside a frame can face its upstream and downstream groups
+  // directly, instead of running a second axis across their attachments.
+  if (options.orderFrames && items[0]?.parent.members && edges.length > 1) {
+    return layOutSiblings(items, edges, true, allowParallel, allowedWidth, options);
+  }
   const horizontal = layOutSiblings(items, edges, false, allowParallel, allowedWidth, options);
   if (!overflow(horizontal)) return horizontal;
 
@@ -748,6 +760,7 @@ function idealPositions(root, { allowParallel, viewBox, relocatesLabels, balance
       child.y += group.y + group.topPad;
     }
   }
+  if (options.orderFrames) orderFrameRows(groups);
 }
 
 // Search the intended column first and then obstacle sides. Within a column,
@@ -961,7 +974,9 @@ function avoidPinnedComponents(byId, connections, boundaries, viewBox, composedT
   }
 }
 
-export function automaticComponentPositions(arch, defaultSize = [defaultComponentWidth, 60], { fixedCanvasRecovery, balanceFanOut = false } = {}) {
+export function automaticComponentPositions(arch, defaultSize = [defaultComponentWidth, 60], {
+  fixedCanvasRecovery, balanceFanOut = false, orderFrames = false,
+} = {}) {
   const byId = new Map(asArray(arch.components).filter(Boolean).map((component, index) => {
     const [width, height] = isPoint(component.size) ? component.size : defaultSize;
     const pin = isPoint(component.pos) ? component.pos : undefined;
@@ -983,8 +998,10 @@ export function automaticComponentPositions(arch, defaultSize = [defaultComponen
     && connections.every(edge => edge?.channelX === undefined && edge?.channelY === undefined);
   const orderTerminalSources = unconstrained && !boundaries.length
     && byId.size >= 24 && byId.size <= 40 && connections.length <= 64;
-  idealPositions(root, { allowParallel, viewBox, balanceFanOut, orderTerminalSources,
-    balanceRegions: unconstrained && boundaries.length > 1 && ![...byId.values()].some(item => item.hasOmittedBoundary),
+  const completeHierarchy = ![...byId.values()].some(item => item.hasOmittedBoundary);
+  const reorder = orderFrames && unconstrained && completeHierarchy && boundaries.length > 0;
+  idealPositions(root, { allowParallel, viewBox, balanceFanOut, orderTerminalSources, orderFrames: reorder,
+    balanceRegions: unconstrained && boundaries.length > 1 && completeHierarchy,
     relocatesLabels: (arch.qualityProfile ?? arch.meta?.quality_profile) === 'showcase' });
   avoidPinnedComponents(byId, connections, boundaries, viewBox, Boolean(arch.meta?.quality_profile),
     viewBox && fixedCanvasRecovery);
