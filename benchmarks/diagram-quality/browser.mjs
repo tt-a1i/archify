@@ -159,17 +159,19 @@ async function inspect(graph) {
     };
     // Adapter verifies the native right-pointing triangular or open-chevron polygon marker only,
     // and allows a symmetric departure port dot (<circle>) on marker-start without treating it as a reverse arrow.
-    const validEndPolygons = new Set([
-      '[[0,0],[10,3.5],[0,7]]',
-      '[[9,3.5],[4.06,0.17],[3.55,0.06],[3.11,0.35],[3.01,0.86],[3.3,1.29],[6.57,3.5],[3.3,5.71],[3.01,6.14],[3.11,6.65],[3.55,6.94],[4.06,6.83]]',
-    ]);
+    const chevronPolygon = '[[9,3.5],[4.06,0.17],[3.55,0.06],[3.11,0.35],[3.01,0.86],[3.3,1.29],[6.57,3.5],[3.3,5.71],[3.01,6.14],[3.11,6.65],[3.55,6.94],[4.06,6.83]]';
+    const trianglePolygon = '[[0,0],[10,3.5],[0,7]]';
+    const markerWidth = marker?.markerWidth?.baseVal?.value ?? 0;
+    const markerHeight = marker?.markerHeight?.baseVal?.value ?? 0;
+    const chevronViewportValid = markerWidth >= 10 && markerHeight >= 7 && !marker?.hasAttribute('viewBox');
     const triangles = marker ? [...marker.querySelectorAll('polygon')].filter(p => {
-      const points = [...p.points].map(q => [Number(q.x.toFixed(2)), Number(q.y.toFixed(2))]);
-      return p.parentElement === marker && validEndPolygons.has(JSON.stringify(points)) && painted(p) && markerVisible(p);
+      const points = JSON.stringify([...p.points].map(q => [Number(q.x.toFixed(2)), Number(q.y.toFixed(2))]));
+      const shapeValid = points === trianglePolygon || (points === chevronPolygon && chevronViewportValid);
+      return p.parentElement === marker && shapeValid && painted(p) && markerVisible(p);
     }) : [];
     const startIsNonDirectional = style.markerStart === 'none'
       || (startMarker?.tagName.toLowerCase() === 'marker' && startMarker.children.length === 1 && startMarker.children[0].tagName.toLowerCase() === 'circle');
-    const directed = startIsNonDirectional && marker?.tagName.toLowerCase() === 'marker' && marker.getAttribute('orient') === 'auto' && marker.markerWidth.baseVal.value > 0 && marker.markerHeight.baseVal.value > 0 && markerVisible(marker) && marker.children.length === 1 && triangles.length === 1;
+    const directed = startIsNonDirectional && marker?.tagName.toLowerCase() === 'marker' && marker.getAttribute('orient') === 'auto' && markerWidth > 0 && markerHeight > 0 && markerVisible(marker) && marker.children.length === 1 && triangles.length === 1;
     if (!directed) unknownReasons.push('Directed arrowhead cannot be verified: ' + from + '->' + to);
     return { from, to, label, visible: visible(e, true, true) && routePainted && directed && a?.visible === true && b?.visible === true && bound, points };
   });
