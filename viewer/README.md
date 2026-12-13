@@ -12,6 +12,7 @@ and legend previews, `route-probe.js` for directed paths and Route Journey,
 `pastel`, `playbook`, and `notebook` presets (and lossless teardown back to the
 engineering/editorial presets; headless `svg-bake` and Story Stage bake the
 matching palettes and Excalifont typography without DOM-rewritten overlays),
+`direct-edit.js` for opt-in selection, movement, text, styling, history and local drafts,
 `export.js` for export menus, serialization, images, cards, clipboard, Excalidraw and WebM,
 `export-cleanup.js` for its private SVG clone cleanup, `css/` for the ordered
 main Viewer stylesheet fragments, `fonts.css` for the licensed embedded WOFF2
@@ -34,7 +35,7 @@ bytes. Rebuild other affected examples and distribution outputs according to
 [Contributing](../CONTRIBUTING.md#packages-and-generated-artifacts).
 
 Assembly inserts JavaScript fragments verbatim at fixed markers. It concatenates
-`css/01-theme.css` through `css/16-explanation.css` in filename order without
+`css/01-theme.css` through `css/17-direct-edit.css` in filename order without
 separators, then reindents the combined stylesheet four spaces inside the
 shell's `<style>` block. `fonts.css` is injected verbatim at `ARCHIFY:FONTS`,
 including its license and embedded font data. These rules preserve the delivered
@@ -46,6 +47,82 @@ and SVG output. All JavaScript fragments retain classic-script scope and
 initialization order.
 Generated output is not a second editing
 surface; release identity changes also belong in `template.source.html`.
+
+## Direct Edit
+
+Select **Edit** in the bottom dock or press **Shift+E** in a standalone Viewer.
+**?** lists the editing shortcuts. **E** opens Export and **S** cycles the
+eight presets. Editing starts off and is unavailable in embeds, comparison
+frames and print. Sequence, timeline and waterfall keep their layout locked.
+
+- Drag a node to align edges or centers within four screen pixels. **Alt/Option**
+  moves freely. **Shift** snaps the grabbed node's offset to an eight-unit grid.
+  When zoomed, drag empty canvas to pan or use **Space+drag** over a node.
+- **Shift+click** toggles membership. **Shift+drag** on blank canvas adds nodes
+  inside the rectangle. Drag a selected node or nudge the selection with arrows
+  (one unit, eight with **Shift**). Align left edges or horizontal or vertical
+  centers. With three or more nodes, distribute the gaps along either axis.
+- Double-click a title, sublabel, frame heading or connection label. **Enter**
+  edits a focused node's title and **Shift+Enter** opens its second line where
+  available. **Tab** commits the title and opens the sublabel. **Shift+Tab**
+  returns. Clearing a sublabel centers the title. Double-click the card to
+  restore the second line. **Enter** or leaving the field saves the text.
+- Select a node to change its color within the current preset. Its semantic
+  type stays intact. Select an edge to edit, hide or show its label and toggle
+  solid or dashed paint. Each selection has its own undoable reset.
+- **Ctrl/⌘+Z** undoes and **Ctrl/⌘+Shift+Z** redoes. A group move, alignment
+  or patch import takes one step. **Escape** cancels an active gesture or field,
+  closes an open menu, or returns to reading. **Done** keeps edits on the page.
+  The dock's **Reset** restores the authored diagram and clears history and draft.
+
+When browser storage is available, committed changes are saved locally for the
+file path and authored diagram. Reading always opens on the original. Enter
+Edit to restore or discard a saved draft. Each tab saves separately. If several
+drafts exist, resolve them one at a time. Restoring applies the patch to your
+current edits, and Undo reverses that restore. Starting new work leaves the offer
+available. **Copy patch** and **Download Patch** work independently of storage.
+On smaller screens the patch actions share a file menu.
+
+**Apply patch** reads a local JSON file of up to 1 MiB. For scripting, call
+`Archify.directEdit.enter()`, then `applyPatch(objectOrJSONString)` on that
+same API. It returns a boolean and validates the version, diagram title, IDs,
+fields, text, tones, offsets and layout restrictions before applying any field.
+It merges the supplied fields into the current view. `patch()` returns the
+differences from the original. A patch for the web app might look like this.
+
+```json
+{
+  "schemaVersion": 1,
+  "diagramTitle": "Sample Web App",
+  "nodes": {
+    "api": { "dx": 16, "dy": -8, "label": "API v2", "sublabel": "", "tone": "cloud" }
+  },
+  "edges": {
+    "api-sql": { "hidden": true, "dashed": true },
+    "cache-read-through": { "label": "GET" }
+  },
+  "groups": {
+    "0": { "label": "Production" }
+  }
+}
+```
+
+Match entries to the source IR by ID. Edges without an authored ID use the
+renderer's `data-edge-key`. Group labels use rendered frame, lane, band or
+segment IDs, or `phase-N` for workflow chips. Each changed node includes its total offset in SVG
+units, independent of zoom. Positive values move right and down. A label-only
+change has zero offsets. The patch describes local adjustments to this layout.
+Applying them to a source diagram depends on that renderer's layout fields.
+
+`Archify.directEdit` indexes nodes and edges on first entry and releases its
+gesture listeners on exit. Each preview uses the original path coordinates.
+Preset changes rebuild sketch passes from the original routes, then reapply
+the current offsets. The controls live outside the SVG. The export clone drops
+the transient SVG overlay containing selection, guides and the marquee.
+Excalidraw flattens node and label translations on its own clone, omits hidden
+label text and applies explicit line styles to the converted arrows.
+`test/direct-edit-browser.test.mjs` exercises offline input and downloads and
+compares SVG, PNG and Excalidraw bytes before editing and after Reset.
 
 ## Export contract
 
