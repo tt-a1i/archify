@@ -144,7 +144,8 @@ export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop
 
   const local = () => orderNeighbours(nodes, flows, baseline, stages, candidates, placed, canPlace);
   if (!compareStages) return local();
-  const ordered = orderStages(nodes, flows, baseline, stages, candidates, new Map(placed), canPlace);
+  const order = distribute => orderStages(nodes, flows, baseline, stages, candidates, new Map(placed), canPlace, distribute);
+  const ordered = order(false);
   if (!ordered) return local();
   // On a crowded grid, neighbouring columns can have a better local
   // solution. Defer that search until the finished global routes need it.
@@ -152,7 +153,7 @@ export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop
     const rows = local().ordered;
     return rows?.some((node, i) => node.row !== ordered[i].row) ? rows : undefined;
   };
-  return { baseline, ordered, alternative };
+  return { baseline, ordered, alternative, distribute: () => order(true) };
 }
 
 function orderNeighbours(nodes, flows, baseline, stages, candidates, placed, canPlace) {
@@ -246,7 +247,7 @@ function orderNeighbours(nodes, flows, baseline, stages, candidates, placed, can
     ? baseline.map((node, i) => rowOf(i) === node.row ? node : { ...node, row: rowOf(i) }) : undefined };
 }
 
-function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlace) {
+function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlace, distribute) {
   // Keep the best prefix ending at each possible assignment of a stage.
   // Five rows bound this to 5! states per stage. Adjacent stages are solved
   // jointly; a longer flow is scored against the actual prefix it traverses.
@@ -279,9 +280,30 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
     const vertical = edges.filter(edge => edge.left === stage && edge.right === stage);
     const tracks = edges.filter(edge => edge.left < stage && edge.right >= stage)
       .map(({ a, b, right }) => [a, right === stage ? b : a]);
+    // Only the congestion retry spends spare rows to separate parallel
+    // approaches. Reserve both sides of a long incoming trunk when it
+    // splits into three or more destinations in this stage.
+    const crowded = distribute && tracks.length > group.length;
+    const fans = new Map();
+    if (distribute) {
+      for (const [a, b] of tracks) {
+        if (nodes[b].stage - nodes[a].stage < 2) continue;
+        if (!fans.has(a)) fans.set(a, new Set());
+        fans.get(a).add(b);
+      }
+    }
+    const branches = [...fans].filter(([, ends]) => ends.size >= 3).map(([a, ends]) => [a, [...ends]]);
 
     function cost(rows) {
       let score = 0;
+      if (crowded) {
+        const occupied = group.map(i => rows[i]);
+        const span = Math.max(...occupied) - Math.min(...occupied);
+        score += crossing * (rowTops.length - 1 - span);
+      }
+      for (const [a, ends] of branches) {
+        if (ends.every(i => rows[i] >= rows[a]) || ends.every(i => rows[i] <= rows[a])) score += 2 * crossing;
+      }
       for (const { a, b, direction } of vertical) {
         const span = Math.abs(rows[a] - rows[b]);
         score += span * pitch;

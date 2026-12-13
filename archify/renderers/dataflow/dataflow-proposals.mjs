@@ -382,7 +382,7 @@ export function createDataflowProposals({
     // proposal search has already measured every pair of paths.
     const { crossings, bends, routes } = capture;
     const paths = [...routes.values()];
-    return { ...result, crossings, bends, distance: paths.reduce((sum, route) => sum + route.length, 0),
+    return { ...result, crossings, bends, routing: capture, distance: paths.reduce((sum, route) => sum + route.length, 0),
       budget: routeBudgetMetrics({ routedRelations: paths }) };
 
     function bypassInkIsClear(routes, labels) {

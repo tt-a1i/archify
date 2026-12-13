@@ -109,15 +109,16 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
   const compilation = { ...options, discoverFixes, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry, measurePresentationEdit };
   const geometry = measureDataflow(options.dataflow, options.qualityProfile);
   if (!nodes.some(node => node.row === undefined)) return compileAtRows(compilation, geometry);
-  const { baseline, ordered, alternative } = assignMissingStageRows(options.dataflow, geometry, {
+  const { baseline, ordered, alternative, distribute } = assignMissingStageRows(options.dataflow, geometry, {
     verifyPlacement: discoverFixes ? (index, edit) => {
       const next = compileNodeEdit(index, edit, options.qualityProfile === 'showcase');
       return Boolean(next && nodeEditPreservesLabels(null, next));
     } : null,
   });
-  const eligibleSpread = geometry.automaticShowcase && Boolean(verifyRenderedSvg) && nodes.length <= 24
+  const automaticRows = geometry.automaticShowcase && nodes.length <= 24
     && options.dataflow.flows.length <= 32 && nodes.every(node => node.row === undefined && node.yOffset === undefined)
     && !options.dataflow.flows.some(hasPinnedFlowGeometry) && !Array.isArray(options.dataflow.meta?.viewBox);
+  const eligibleSpread = automaticRows && Boolean(verifyRenderedSvg);
   const compile = (rows, compareRows = Boolean(ordered)) => compileAtRows({
     ...compilation, measureSpreadLegend: eligibleSpread, dataflow: { ...options.dataflow, nodes: rows },
   }, geometry, compareRows);
@@ -125,7 +126,24 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
   // An extra turn around a hub must not disqualify a good global ordering.
   const finish = result => result.finishRouting ? result.finishRouting() : result;
   try {
-    return finish(compileInferredRows(baseline, ordered, alternative, compile, options.dataflow.flows));
+    const chosen = finish(compileInferredRows(baseline, ordered, alternative, compile, options.dataflow.flows));
+    if (!distribute || !automaticRows || !chosen.routing?.mergedTurns || !chosen.crossings
+      || nodes.some(node => node.height !== undefined)) return chosen;
+    // The shortest rows can stack multiple bends on one shaft. Try one
+    // wider distribution only if the completed routes still have both
+    // coincident turns and crossings. Compare actual paths and labels.
+    const rows = distribute();
+    if (!rows) return chosen;
+    return withIsolatedDiagnosticRecording(() => {
+      try {
+        const next = finish(compile(rows));
+        if (clearsCrowdedTurns(chosen, next)
+          && (!verifyRenderedSvg || verifyRenderedSvg(next.svg, options.dataflow, { complete: true }))) return next;
+      } catch (error) {
+        if (!layoutFailure(error)) throw error;
+      }
+      return chosen;
+    });
   } catch (failure) {
     if (!eligibleSpread || !layoutFailure(failure)) throw failure;
     const stages = new Map();
@@ -153,6 +171,18 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
     if (candidate) return candidate;
     throw failure;
   }
+}
+
+function clearsCrowdedTurns(before, after) {
+  const a = before.routing, b = after.routing;
+  return b && b.mergedTurns < a.mergedTurns && b.touchingTurns <= a.touchingTurns
+    && b.crossings <= a.crossings && b.bends < a.bends
+    && b.width <= a.width && b.height <= a.height + 36
+    && after.distance + 48 * b.bends <= before.distance + 48 * a.bends
+    && after.budget.maxBends <= before.budget.maxBends
+    && after.budget.maxStretch <= Math.max(1.35, before.budget.maxStretch) + 0.0001
+    && detachedFlowLabels(b.routes).size <= detachedFlowLabels(a.routes).size
+    && (!before.svg.includes(' data-legend=""') || after.svg.includes(' data-legend=""'));
 }
 
 function compileInferredRows(baseline, ordered, alternative, compile, flows) {

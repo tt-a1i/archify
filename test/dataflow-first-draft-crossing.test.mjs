@@ -170,6 +170,35 @@ test('a short branch around a sibling can leave the whole output column free of 
   }
 });
 
+test('a long fan with three shared destinations leaves separate tracks for incoming requests', () => {
+  const edges = [
+    ['authForm', 'issue'], ['identity', 'issue'], ['issue', 'identity'], ['issue', 'issued'],
+    ['identity', 'gate'], ['web', 'gate'], ['draft', 'gate', '会话与草稿', { variant: 'emphasis' }], ['client', 'gate'],
+    ['gate', 'save'], ['store', 'save'], ['save', 'store'],
+    ['gate', 'library'], ['store', 'library'], ['gate', 'export'], ['store', 'export', '全部可见行', { variant: 'emphasis' }],
+    ['gate', 'tools'], ['store', 'tools'], ['save', 'tools', '工具写入回执'],
+  ];
+  const paths = routeGrid(
+    [['authForm', 'identity', 'web', 'draft', 'client'], ['issue', 'gate'], ['issued', 'save', 'store'],
+      ['library', 'export', 'tools']].flatMap((ids, stage) => ids.map(id => [id, stage])),
+    edges.map(([from, to, label, props]) => [from, to, label ?? 'Rows', props]),
+    ['Input', 'Access', 'Storage', 'Output'],
+  );
+  assert.deepEqual(collectAmbiguousCorridors({
+    routedRelations: edges.map(([from, to], i) => ({ relation: { from, to }, points: paths[i] })),
+    includeSharedEndpoints: () => true,
+  }), []);
+  let crossings = 0;
+  for (const [i, path] of paths.entries()) {
+    for (const peer of paths.slice(i + 1)) {
+      path.slice(1).forEach((p, k) => peer.slice(1).forEach((q, j) => {
+        if (properSegmentIntersection(path[k], p, peer[j], q)) crossings++;
+      }));
+    }
+  }
+  assert.ok(crossings <= 1, `${crossings} crossings across the fan`);
+});
+
 test('a stage-skipping flow reserves a clear row even with zero adjacent-stage inversions', () => {
   const paths = routeGrid(
     [['raw', 0], ['job', 0], ['clean', 1], ['data', 2], ['copy', 2]],
