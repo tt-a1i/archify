@@ -11845,7 +11845,6 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       Array.prototype.forEach.call(svg.querySelectorAll('[data-tree-toggle]'), function (toggle) {
         toggles[toggle.getAttribute('data-tree-toggle')] = toggle;
       });
-      var tagged = svg.querySelectorAll('[data-tree-ancestors]');
       var expandAll = svg.querySelector('[data-tree-expand-all]');
 
       function ancestors(el) {
@@ -11853,7 +11852,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
 
       function apply() {
-        Array.prototype.forEach.call(tagged, function (el) {
+        Array.prototype.forEach.call(svg.querySelectorAll('[data-tree-ancestors]'), function (el) {
           var hidden = ancestors(el).some(function (id) { return collapsed[id]; });
           if (hidden) el.setAttribute('data-tree-hidden', '');
           else el.removeAttribute('data-tree-hidden');
@@ -18944,7 +18943,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       const files = byId('direct-edit-files');
       const draft = byId('direct-edit-draft');
       const status = byId('direct-edit-status');
-      const compact = matchMedia('(max-width: 720px)');
+      const compact = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width: 720px)') : null;
       const tones = Archify.sketchSurface.tones;
       const nodes = new Map();
       const edges = new Map();
@@ -18962,7 +18961,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       let editing = null;
       let selectedEdge = null;
       let overlay, rings, guides, marquee;
-      let popup, popover, statusTimer, draftKey, pendingDraft;
+      let popup, popover, statusTimer, draftKey, ownKey, pendingDraft;
+      const otherDrafts = [];
       let space = false;
       let positionFrame = 0;
 
@@ -19036,7 +19036,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           const edge = edges.get(hit.dataset.relationshipId || hit.dataset.relationshipHitKey);
           if (edge) edge.hit = hit;
         });
-        trunks = svg.querySelectorAll('path[data-er-trunk]');
+        trunks = Array.from(svg.querySelectorAll('path')).filter(path => path.dataset.erTrunk !== undefined);
         if (trunks.length) edges.forEach(edge => {
           const source = edge.path?.getAttribute('d');
           if (source?.includes(' M ')) branches.push({ edge, source });
@@ -19118,11 +19118,13 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         svg.querySelectorAll('rect[data-composition-frame-id]').forEach(rect => {
           const id = rect.dataset.compositionFrameId;
           frames.set(id, rect);
-          // Workflow lanes and Dataflow stages paint their heading immediately
-          // after the frame. Hand-drawn presets insert decoration in between.
-          if (!['lane', 'exception-lane', 'stage'].includes(rect.dataset.compositionFrameKind)) return;
+          // Workflow headings follow their frame, skipping sketch decoration
+          // and the inset border of an exception lane.
+          if (!['lane', 'group', 'stage'].includes(rect.dataset.compositionFrameKind)) return;
           let next = rect.nextElementSibling;
-          while (next?.hasAttribute('data-sketch-art')) next = next.nextElementSibling;
+          while (next?.matches('[data-sketch-art], rect[data-composition-frame-kind="exception-lane"]')) {
+            next = next.nextElementSibling;
+          }
           if (next?.matches('text')) add(id, next, [rect], rect);
         });
         svg.querySelectorAll('g[data-group-id], g[data-composition-frame-id], g[data-segment-id], g[data-timeline-lane], g[data-domain-band]').forEach(el => {
@@ -19355,7 +19357,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function createEdgeLabel(edge) {
         const part = edge.parts[0];
         const plate = shape('g', { 'data-detail': 'context' });
-        for (const name of ['data-edge-from', 'data-edge-to', 'data-edge-key', 'data-edge-id']) {
+        for (const name of ['data-edge-from', 'data-edge-to', 'data-edge-key', 'data-edge-id', 'data-tree-ancestors']) {
           restore(plate, name, part.getAttribute(name));
         }
         const anchor = edge.anchor = labelAnchor(edge);
@@ -19427,6 +19429,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           else text.remove();
         }
         if (owner.added && value && !owner.plate.isConnected) {
+          restore(owner.plate, 'data-tree-hidden', owner.path.getAttribute('data-tree-hidden'));
           svg.append(owner.plate);
           drawPlate(owner);
         }
@@ -19632,8 +19635,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         finishText(false);
         cancelDrag();
         clearSelection();
-        pendingDraft = null;
-        draft.hidden = true;
+        if (pendingDraft) forgetDraft(pendingDraft);
+        showNextDraft();
         closePopover();
         const all = [...nodes.values(), ...edges.values(), ...groups.values()];
         write(all.filter(edited).map(owner => change(owner, owner.base)), 'after');
@@ -19706,26 +19709,57 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         for (let i = 0; i < source.length; i++) hash = Math.imul(hash ^ source.charCodeAt(i), 16777619);
         return 'archify:direct-edit:1:' + source.length + ':' + (hash >>> 0).toString(36);
       }
+      function showNextDraft() {
+        pendingDraft = otherDrafts.shift();
+        draft.hidden = !pendingDraft;
+        schedulePosition();
+      }
       function offerDraft() {
         if (pendingDraft) draft.hidden = false;
-        if (undoStack.length || redoStack.length) return;
+        if (pendingDraft || undoStack.length || redoStack.length) return;
         try {
-          const data = JSON.parse(localStorage.getItem(draftKey));
-          const saved = data?.pending || data;
-          if (!saved || !readPatch(saved)?.length) return;
-          pendingDraft = saved;
-          draft.hidden = false;
-          // A user can start fresh without first dismissing the offer. Keep
-          // both versions until they explicitly restore, discard or reset.
-          if (data.pending) applyPatch(data.current);
+          // Each open document writes only its own slot, even when two tabs
+          // enter Edit before either saves. Also read the original unsuffixed key.
+          ownKey ??= draftKey + ':' + crypto.getRandomValues(new Uint32Array(4)).join('-');
+          for (const key of Object.keys(localStorage)) {
+            if (key === ownKey || (key !== draftKey && !key.startsWith(draftKey + ':'))) continue;
+            const raw = localStorage.getItem(key);
+            let data;
+            try { data = JSON.parse(raw); } catch (_) { continue; }
+            const saved = data?.pending || data?.current || data;
+            if (!readPatch(saved)?.length) continue;
+            otherDrafts.push({ key, raw, saved, waitingFor: data.waitingFor });
+            if (data.pending && readPatch(data.current)?.length) {
+              otherDrafts.push({ key, raw, saved: data.current, waitingFor: key });
+            }
+          }
+          // Resume work started alongside an unanswered offer. Independent
+          // tabs have no such link and each requires an explicit choice.
+          const [first, second] = otherDrafts;
+          let current;
+          if (otherDrafts.length === 2) {
+            if (second.waitingFor === first.key) current = otherDrafts.pop();
+            else if (first.waitingFor === second.key) current = otherDrafts.shift();
+          }
+          showNextDraft();
+          if (current && applyPatch(current.saved) && current.key !== pendingDraft.key && saveDraft(patch())) {
+            forgetDraft(current);
+          }
         } catch (_) { /* Storage is optional, including for file: URLs. */ }
       }
-      function saveDraft(edits) {
+      function forgetDraft({ key, raw }) {
         try {
-          let saved = hasEdits(edits) ? edits : null;
-          if (pendingDraft) saved = saved ? { pending: pendingDraft, current: saved } : pendingDraft;
-          if (saved) localStorage.setItem(draftKey, JSON.stringify(saved));
-          else localStorage.removeItem(draftKey);
+          if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
+        } catch (_) { /* Another tab may still own this draft. */ }
+      }
+      function saveDraft(edits) {
+        if (!ownKey) return;
+        try {
+          if (hasEdits(edits)) {
+            const saved = pendingDraft ? { waitingFor: pendingDraft.key, current: edits } : edits;
+            localStorage.setItem(ownKey, JSON.stringify(saved));
+          } else localStorage.removeItem(ownKey);
+          return true;
         } catch (_) { /* Copy and download remain available. */ }
       }
       function resolveDraft(restore) {
@@ -19733,13 +19767,14 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         const previous = pendingDraft;
         pendingDraft = null;
         draft.hidden = true;
-        if (restore && !applyPatch(previous)) {
+        if (restore && !applyPatch(previous.saved)) {
           pendingDraft = previous;
           draft.hidden = false;
           notify(message('invalid'));
           return;
         }
-        saveDraft(patch());
+        showNextDraft();
+        if (saveDraft(patch()) || !restore) forgetDraft(previous);
         doneButton.focus({ preventScroll: true });
       }
 
@@ -20106,7 +20141,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           input.style.fontFamily = style.fontFamily;
           input.style.fontWeight = style.fontWeight;
           input.style.fontStyle = style.fontStyle;
-          input.style.fontSize = clamp((parseFloat(style.fontSize) || 12) * Math.hypot(matrix.c, matrix.d), compact.matches ? 16 : 13, 36) + 'px';
+          input.style.fontSize = clamp((parseFloat(style.fontSize) || 12) * Math.hypot(matrix.c, matrix.d), compact?.matches ? 16 : 13, 36) + 'px';
           const minimum = owner.card ? clamp(owner.card.getBoundingClientRect().width - 16, 128, 300) : 128;
           input.style.width = Math.min(right - left, Math.max(minimum, rect.width + 16, textWidth(input, input.value) + 24)) + 'px';
           place(input, rect);
@@ -20169,7 +20204,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function layoutBar() {
         closePopover();
         const trigger = byId('edit-files');
-        const collapse = compact.matches || svg.clientHeight > innerHeight;
+        const collapse = compact?.matches || svg.clientHeight > innerHeight;
         trigger.hidden = !collapse;
         // Use the very same controls and listeners in the mobile file menu.
         if (collapse) files.append(copyButton, patchButton, importButton);
@@ -20334,7 +20369,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (!target.closest('.edit-panel, .diagram-nav, #direct-edit-input, .diagram-container > svg') && !space) clearSelection();
       }
       function enter() {
-        if (active() || button.hidden || window.matchMedia('print').matches) return active();
+        if (active() || button.hidden || (typeof window.matchMedia === 'function' && window.matchMedia('print').matches)) return active();
         const close = { restoreFocus: false, preserveView: true };
         if (Archify.exportMenu.isOpen()) Archify.exportMenu.close(false);
         if (Archify.preset.isOpen()) Archify.preset.close(false);
@@ -20369,7 +20404,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         window.addEventListener('scroll', schedulePosition, capture);
         window.visualViewport?.addEventListener('resize', schedulePosition, capture);
         window.visualViewport?.addEventListener('scroll', schedulePosition, capture);
-        compact.addEventListener('change', layoutBar, capture);
+        compact?.addEventListener?.('change', layoutBar, capture);
         window.addEventListener('blur', () => { releaseSpace(); cancelDrag(); }, { signal: session.signal });
         window.addEventListener('pagehide', () => finishText(true), { signal: session.signal });
         html.dataset.directEdit = fixedLayout ? 'labels' : 'movable';

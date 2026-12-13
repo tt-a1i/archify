@@ -77,7 +77,9 @@ frames and print. Sequence, timeline and waterfall keep their layout locked.
 
 When browser storage is available, committed changes are saved locally for the
 file path and authored diagram. Reading always opens on the original. Enter
-Edit to restore or discard a saved draft. Starting new work leaves the offer
+Edit to restore or discard a saved draft. Each tab saves separately. If several
+drafts exist, resolve them one at a time. Restoring applies the patch to your
+current edits, and Undo reverses that restore. Starting new work leaves the offer
 available. **Copy patch** and **Download Patch** work independently of storage.
 On smaller screens the patch actions share a file menu.
 

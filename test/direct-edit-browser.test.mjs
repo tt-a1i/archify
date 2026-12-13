@@ -19,8 +19,8 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
   t.after(() => browser.close());
   const session = await browser.sessionPromise;
   const send = (method, params = {}) => browser.cdp.send(method, params, session);
-  async function run(expression) {
-    const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  async function run(expression, target = session) {
+    const result = await browser.cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, target);
     assert.equal(result.exceptionDetails, undefined, result.exceptionDetails?.exception?.description);
     return result.result.value;
   }
@@ -452,6 +452,33 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     await open();
     await key('E', shift);
   });
+  await t.test('two tabs can recover independent edits to the same artifact', async () => {
+    const { targetId } = await browser.cdp.send('Target.createTarget', {
+      url: 'about:blank', browserContextId: browser.browserContextId,
+    });
+    try {
+      const { sessionId } = await browser.cdp.send('Target.attachToTarget', { targetId, flatten: true });
+      await browser.cdp.send('Page.enable', {}, sessionId);
+      const loaded = browser.cdp.waitFor('Page.loadEventFired', sessionId);
+      await browser.cdp.send('Page.navigate', { url: pathToFileURL(file).href }, sessionId);
+      await loaded;
+      assert.equal(await run('Archify.directEdit.enter()', sessionId), true);
+      assert.equal(await run('Archify.directEdit.applyPatch({...Archify.directEdit.patch(), nodes: {api: {dx: 4}}})'), true);
+      assert.equal(await run('Archify.directEdit.applyPatch({...Archify.directEdit.patch(), nodes: {db: {dy: -2}}})', sessionId), true);
+    } finally {
+      await browser.cdp.send('Target.closeTarget', { targetId });
+    }
+    await open();
+    await key('E', shift);
+    assert.deepEqual(await edits(), empty);
+    await click('#edit-restore');
+    await click('#edit-restore');
+    assert.deepEqual((await edits()).nodes, { api: { dx: 4, dy: 0 }, db: { dx: 0, dy: -2 } });
+    await click('#edit-reset');
+    await open();
+    await key('E', shift);
+    assert.equal(await run("document.getElementById('direct-edit-draft').hidden"), true);
+  });
   await t.test('a new edge label and a solid override stay attached through sketch repaint and reset', async () => {
     await run("Archify.preset.apply('sketch'); Archify.layoutStability.whenStable()");
     const sketch = await download('svg');
@@ -690,6 +717,22 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
       assert.equal(await content('g[data-node-id="create_order"] > text.t-muted'), 'New detail');
       await key('z', control);
       assert.deepEqual(await download('svg'), original);
+      await click(await screenPoint(340, 151));
+      await key('Enter');
+      await send('Input.insertText', { text: 'Order branch' });
+      await key('Enter');
+      await click('#edit-done');
+      const toggle = '[data-tree-toggle="platform"] .tree-toggle-disc';
+      const plate = 'g[data-edge-from="platform"][data-edge-to="orders"] text';
+      const visible = () => run(`document.querySelector('${plate}').getClientRects().length > 0`);
+      assert.equal(await content(plate), 'Order branch');
+      assert.equal(await visible(), true);
+      const full = await download('svg');
+      await click(toggle);
+      assert.equal(await visible(), false);
+      assert.deepEqual(await download('svg'), full);
+      await click(toggle);
+      assert.equal(await visible(), true);
     } else {
       assert.equal(await run("document.getElementById('edit-locked').checkVisibility()"), true);
       assert.equal(await run(`Archify.directEdit.applyPatch({...Archify.directEdit.patch(), nodes: {'${id}': {dx: 2}}})`), false);
@@ -786,6 +829,16 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
   await click('#edit-done');
   assert.deepEqual(await mode(), [false, false, false], 'edit bar fits the same clearance');
   assert.deepEqual(await run('errors'), []);
+
+  await key('E', shift);
+  for (const [frame, value] of [['group-1', 'Recovery steps'], ['lane-5-exception', 'Recovery']]) {
+    const heading = `rect[data-composition-frame-id="${frame}"] + text`;
+    await run(`document.querySelector('${heading}').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+    await change(heading, value);
+  }
+  assert.deepEqual((await edits()).groups, {
+    'group-1': { label: 'Recovery steps' }, 'lane-5': { label: 'Recovery' },
+  });
 
   // Touch scrolling can cancel a captured pointer starting on the actual
   // text, even when the parent SVG group opts out of touch gestures.
