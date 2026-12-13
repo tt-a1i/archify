@@ -572,6 +572,35 @@ for (const name of ['fixed-canvas-overflow', 'fixed-canvas-false-membership', 'f
   });
 }
 
+test('nested titles leave an authored approach and its arrowhead visible', () => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'architecture',
+    meta: { title: 'Copies', output: 'copies.html', quality_profile: 'showcase' },
+    components: [
+      { id: 'start', type: 'backend', label: 'Origin', pos: [120, 64] },
+      { id: 'end', type: 'database', label: 'Copy', pos: [320, 340], size: [126, 62] },
+    ],
+    connections: [{ from: 'start', to: 'end', route: 'orthogonal-v', label: 'Write', labelAt: [280, 202] }],
+    boundaries: [
+      { kind: 'region', label: 'Secondary region', wraps: ['end'] },
+      { kind: 'security-group', label: 'Private network', wraps: ['end'], pad: 14 },
+    ],
+  };
+  const plan = compileArchitecture(diagram);
+  plan.validateArchitecture();
+  const { boxes, titles, routes, labels } = plan.composition;
+  const [{ points, relation }] = routes;
+  assert.deepEqual(points.at(-1), [383, 340]);
+  const { x, y } = connectionLabelBoxAt(relation, diagram.connections[0].labelAt);
+  assert.deepEqual([labels[0].x, labels[0].y], [x, y]);
+  const marker = arrowheadTriangle(points.at(-1), points.at(-2), routeStrokeWidth(relation));
+  for (const { title } of titles.boundaries) {
+    assert.ok(!maskCoversArrowhead(title, marker));
+    assert.ok(!rectsOverlap(title, boxes.get('end'), 2));
+  }
+  assert.ok(!rectsOverlap(...titles.boundaries.map(frame => frame.title), 2));
+});
+
 test('inferred boundary titles clear the incoming arrowhead as well as its shaft', () => {
   const spec = JSON.parse(readFileSync(new URL('../archify/examples/deployment-auto.architecture.json', import.meta.url)));
   const { composition } = compileArchitecture(spec);

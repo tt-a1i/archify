@@ -1,4 +1,5 @@
 import { asArray, isFinitePoint, segmentIntersectsRect, rectsOverlap } from '../shared/geometry.mjs';
+import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { boundaryInsets } from './automatic-placement.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { legendFootprint } from '../shared/legend.mjs';
@@ -211,7 +212,8 @@ export function createBoundaryLayout({
     if (!allowBottomRail) return;
     // Wide titles sometimes cannot fit on either side of a route on the top
     // rail. Try the unused bottom inset before changing the frame's footprint.
-    const bottomRail = boundary.y + boundary.height - title.height - layout.boundaryLabelFrameInset;
+    // The 20px bottom inset leaves 2px on each side of a 16px title.
+    const bottomRail = boundary.y + boundary.height - title.height - layout.boundaryLabelRailGap;
     const bottomX = [left, (left + right) / 2, right].find(value => clear(value, bottomRail)) ?? gapOnRail(bottomRail);
     if (bottomX !== undefined) {
       title.x = bottomX;
@@ -268,6 +270,16 @@ export function createBoundaryLayout({
         title,
       };
     });
+    // Resolve stacked titles first. Otherwise the parent of a moved
+    // title can take its old slot and obscure exactly the same arrow.
+    if (scene.fixedMarkers?.length) {
+      const retry = { ...scene, allowBottomRail: true, arrowBounds: scene.fixedMarkers.map(marker => marker.bounds) };
+      for (const frame of measuredFrames) {
+        if (scene.fixedMarkers.some(marker => maskCoversArrowhead(frame.title, marker))) {
+          slideTitleOffRoutes(frame, frame.title, placedTitles.filter(title => title !== frame.title), retry);
+        }
+      }
+    }
     return containNestedBoundaryFrames(measuredFrames);
   }
 

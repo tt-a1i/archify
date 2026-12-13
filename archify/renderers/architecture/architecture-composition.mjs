@@ -551,6 +551,9 @@ export function createArchitectureComposition({
       titles ??= resolveBoundaryTitles({
         boxes,
         connectionLabels: labels,
+        fixedMarkers: !whollyInferred && qualityProfile === 'showcase' && measuredBoundaries.length
+          ? routeArrowheads(routes, true).map(({ marker }) => marker).filter(Boolean)
+          : [],
         arrowBounds: whollyInferred ? arrowheads.flatMap(({ marker }) => marker ? [marker.bounds] : []) : [],
         titleRouteSegments: routes.flatMap(({ points }) => polylineSegments(points)),
       }, geometry, measuredBoundaries);
