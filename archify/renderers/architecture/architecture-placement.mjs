@@ -1,3 +1,4 @@
+import { CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS } from '../shared/connector-style.mjs';
 import { hasAuthoredLabelPlacement, connectionLabelBoxAt, routeStrokeWidth } from './routing.mjs';
 import {
   measuredCrossingPairs, compactTerminalPlacement, groupMovePreservesRoutes, strongestLayerOrder,
@@ -408,7 +409,7 @@ export function createPlacementPasses({
           canMove: rect => rect.relation === label.relation, sideOnly: true, requiresSlot,
         } : undefined);
         const placed = candidate.labels[index];
-        const path = cachedCrossingPath(next.points);
+        const path = cachedCrossingPath(next.points, CONNECTOR_CORNER_RADIUS, CONNECTOR_CORNER_CLAMP);
         const halfWidth = routeStrokeWidth(label.relation) / 2;
         if (placed === label || (requiresSlot && !requiresSlot(placed)) || maskCoversArrowhead(placed, ownMarker(candidate, placed))
             || candidate.labels.some(rect => (rect !== placed || blocked || !shorter)
@@ -454,7 +455,7 @@ export function createPlacementPasses({
         ? { ...route, ...updates.get(route.relation).routed } : route);
       const changedRoutes = routes.filter(route => updates.has(route.relation));
       const strokes = changedRoutes.map(({ points, relation }) => ({
-        path: cachedCrossingPath(points), halfWidth: routeStrokeWidth(relation) / 2,
+        path: cachedCrossingPath(points, CONNECTOR_CORNER_RADIUS, CONNECTOR_CORNER_CLAMP), halfWidth: routeStrokeWidth(relation) / 2,
       }));
       const coversStroke = rect => strokes.some(({ path, halfWidth }) => drawnPathRectClearance(path, rect, halfWidth) < halfWidth);
       const arrowheads = routeArrowheads(routes);

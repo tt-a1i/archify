@@ -23,6 +23,12 @@ test('Workflow compiler warns on group caption occlusion using authored group an
     ['incident-response', [['Incident command', 'page'], ['If impact persists', 'escalate']]],
   ]) {
     const workflow = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', `${scene}.workflow.json`), 'utf8'));
+    const original = compileWorkflow({ workflow });
+    assert.ok(original.ok);
+    assert.ok(!original.receipt.diagnostics.some(issue => issue.code === 'workflow/group-caption-obscured'));
+    // A one-column group has no room beside the lane title. Keep testing
+    // the advisory and the authored pointers when the fallback cannot fit.
+    for (const group of workflow.groups) if (expected.some(([label]) => label === group.label)) group.toCol = group.fromCol;
     // Canonical placement sorts independently of authored order.
     workflow.nodes.reverse();
     workflow.groups.reverse();

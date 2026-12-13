@@ -81,7 +81,7 @@ function multiViewFixtures(dir) {
     diagram_type: 'architecture',
     meta: { title: 'Gateway Overview', output: 'arch1.html' },
     components: [
-      { id: 'client', type: 'frontend', label: 'Client', pos: [40, 120], size: [120, 60] },
+      { id: 'client', type: 'frontend', label: 'Client', icon: 'mobile', tag: 'Mobile', pos: [40, 120], size: [120, 60] },
       { id: 'gateway', type: 'backend', label: 'Gateway', sublabel: 'v1 direct', pos: [260, 120], size: [150, 60] },
     ],
     connections: [
@@ -178,7 +178,10 @@ test('standalone multi-view component choreography validates, compiles dual-them
         title: '01 · 入口网关与直连调用',
         body: '客户端先访问 Gateway，随后将其异步状态重标为排队网关。',
         focus: ['client', 'gateway'],
-        relabel: [{ node: 'gateway', label: 'Gateway API', subtitle: 'v2 async' }],
+        relabel: [
+          { node: 'gateway', label: 'Gateway API', subtitle: 'v2 async' },
+          { node: 'client', label: 'Worker 核验读取请求', subtitle: 'Client-side session' },
+        ],
         trace: { edges: ['c_req'], travel: 1.0 },
       },
       {
@@ -186,7 +189,7 @@ test('standalone multi-view component choreography validates, compiles dual-them
         duration: 6.5,
         title: '02 · 跨视图延续 Gateway 并展开队列消费',
         body: 'Gateway 组件平滑延续到时序阶段，依次动态展示 Queue 消息队列、Worker 消费节点与 m_pub/m_run 异步链路，同时在右侧打开 enqueueJob() 的实现源码面板并标注关键调用行。',
-        transition: { from: 'arch', shared: [{ id: 'gateway' }] },
+        transition: { from: 'arch', shared: [{ id: 'gateway', label: 'Async job dispatcher gateway', subtitle: 'Pending validation' }] },
         enter: ['queue', 'worker'],
         connect: ['m_pub', 'm_run'],
         trace: { edges: ['m_pub', 'm_run'], action: 'trace', travel: 1.0 },
@@ -240,6 +243,22 @@ test('standalone multi-view component choreography validates, compiles dual-them
     assert.match(svg, /<svg\b[^>]* data-preset="blueprint"/);
     assert.match(svg, /data-archify-bake="story"/);
     assert.match(svg, /Gateway API/);
+    assert.match(svg, /data-semantic-sigil="mobile"/);
+    const row = text => {
+      const attrs = svg.match(new RegExp(`<text ([^>]+)>${text}</text>`))?.[1];
+      assert.ok(attrs, text);
+      assert.match(attrs, /text-anchor="start"/);
+      return Object.fromEntries([...attrs.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
+    };
+    const title = row('Worker 核验读取请求'), sub = row('Client-side session');
+    assert.equal(title.x, row('Client').x);
+    assert.equal(sub.x, title.x);
+    assert.ok(+title.y < +sub.y && +sub.y < +row('Mobile').y);
+    const transition = row('Async job dispatcher gateway');
+    assert.equal(transition.x, row('Gateway API').x);
+    for (const line of [title, sub, transition]) {
+      assert.ok(+line.textLength > 0 && +line.textLength <= +line['data-card-width'], JSON.stringify(line));
+    }
     assert.match(svg, /Edge Entry/);
     assert.match(svg, /v2 Async/);
     assert.match(svg, /180 → 24/);

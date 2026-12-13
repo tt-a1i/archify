@@ -2,6 +2,7 @@ import { softwareNotices } from '../renderers/shared/software-notices.mjs';
 import {
   applyNodeRelabel,
   attachNodeMetricMarkup,
+  attr,
   boundsOf,
   buildSharedTransitionNode,
   escapeCssAttr,
@@ -9,6 +10,7 @@ import {
   markEdgePathLength,
   prepareStageSvg,
   serializeXmlNode,
+  visitAst,
 } from './component-stage.mjs';
 import { failChoreography, validatePlanAgainstParts } from './choreography-plan.mjs';
 import { highlightSourceLines } from './code-highlight.mjs';
@@ -937,6 +939,7 @@ function applyEnterOps(plan, parts, timeline, staticCss, duration) {
 }
 
 function applyConnectOps(plan, parts, timeline, duration) {
+  const revealed = new Map();
   for (const op of plan.connect) {
     const part = parts[op.view];
     const stagger = op.stagger ?? 0.4;
@@ -946,6 +949,8 @@ function applyConnectOps(plan, parts, timeline, duration) {
       const end = Math.min(duration, start + 1.1);
       const edgeKey = route.id;
       const escapedKey = escapeCssAttr(edgeKey);
+      if (!revealed.has(op.view)) revealed.set(op.view, new Map());
+      if (route.key !== undefined) revealed.get(op.view).set(String(route.key), end);
       markEdgePathLength(part, edgeKey);
       const wrapSel = `#view-${op.view} [data-story-edge-wrap="${escapedKey}"], #view-${op.view} [data-edge-id="${escapedKey}"], #view-${op.view} [data-story-edge-id="${escapedKey}"]`;
       const strokeSel = `#view-${op.view} path[data-story-edge-id="${escapedKey}"]`;
@@ -963,6 +968,23 @@ function applyConnectOps(plan, parts, timeline, duration) {
           { t: duration, styleText: `marker-end:${route.marker}`, easing: 'step-end' },
         ], 'step-end');
       }
+    }
+  }
+  // A connector junction belongs to several routes. It appears once the
+  // last of its drawn members has reached it.
+  for (const [view, ends] of revealed) {
+    const svgNode = parts[view]?.svgNode;
+    if (!svgNode) continue;
+    for (const dot of visitAst(svgNode)) {
+      const keys = dot.tagName === 'circle' && attr(dot, 'data-junction-keys');
+      if (!keys) continue;
+      const at = Math.max(0, ...keys.split(' ').map(key => ends.get(key) ?? 0));
+      if (!at) continue;
+      const sel = `#view-${view} circle[data-junction-keys="${escapeCssAttr(keys)}"]`;
+      timeline.add(sel, 'opacity', [
+        { t: 0, styleText: 'opacity:0' }, { t: at, styleText: 'opacity:0' },
+        { t: Math.min(duration, at + 0.15), styleText: 'opacity:1' }, { t: duration, styleText: 'opacity:1' },
+      ]);
     }
   }
 }

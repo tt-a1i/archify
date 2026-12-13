@@ -687,6 +687,10 @@ test('compare CLI writes a deterministic three-state artifact and complete sidec
   assert.match(firstHtml, /data-node-id="cache"[^>]+data-delta-state="removed"/);
   assert.match(firstHtml, /data-node-id="fraud"[^>]+data-delta-state="added"/);
   assert.match(firstHtml, /data-node-id="queue"[^>]+data-delta-state="moved-from"/);
+  const oldQueue = firstHtml.split('id="delta-base-node-queue"')[1].split('class="delta-node-marker"')[0];
+  assert.match(oldQueue, /<title>Order Events/);
+  assert.match(oldQueue, /class="c-messagebus"/);
+  assert.doesNotMatch(oldQueue, /data-semantic-sigil|<text /, 'the overlapping old position must not leave clipped text or a second tile');
   assert.match(firstHtml, /aria-label="Authored change review"/);
   assert.equal((firstHtml.match(/class="change-row"/g) || []).length, 11);
   assert.match(firstHtml, /data-change-key="component:fraud"/);

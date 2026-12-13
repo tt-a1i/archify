@@ -3627,7 +3627,10 @@ function damageNativeLabels(family, captions) {
   }
   if (!dark) return;
 
-  spill.setAttribute('transform', `translate(${card.x + card.width - spill.getBBox().x + 8} 0)`);
+  // A detail-level CSS transform can override an SVG transform attribute.
+  // Translate the whole title, including any individually positioned tspans.
+  spill.style.transition = 'none';
+  spill.style.transform = `translateX(${card.x + card.width - spill.getBBox().x + 8}px)`;
   const sibling = overlap.cloneNode(true);
   sibling.removeAttribute('data-node-label');
   sibling.setAttribute('data-detail', 'context');
@@ -3800,14 +3803,20 @@ async function workflowCaptions(t) {
     ['release-delivery', [['Blocking checks', 'node:build']]],
     ['incident-response', [['Incident command', 'node:page'], ['If impact persists', 'node:escalate']]],
   ]) {
-    const artifactPath = showcaseCopy(dir, scene, 'workflow', scene);
-    const published = await runBrowserCheck({ artifactPath, chromePath });
+    const published = await runBrowserCheck({ artifactPath: showcaseCopy(dir, scene, 'workflow', scene), chromePath });
     assert.deepEqual(primaryLabelIssues(published.receipt), []);
     assert.equal(published.receipt.readability.status, 'pass');
-    assert.ok(groupCaptionIssues(published.receipt).length);
+    assert.deepEqual(groupCaptionIssues(published.receipt), []);
     assert.ok(published.receipt.diagnostics.filter(issue => issue.severity === 'error')
       .every(issue => issue.code === 'viewer/viewport-overflow'));
-    useWidthFirstReader(artifactPath);
+    // Put the caption back underneath the first card to keep the browser
+    // diagnostic independently covered even as the published examples improve.
+    const artifactPath = useWidthFirstReader(showcaseCopy(dir, scene + '-covered', 'workflow', scene, () => {
+      for (const group of document.querySelectorAll('[data-composition-frame-kind="group"]')) {
+        group.nextElementSibling.setAttribute('x', group.x.baseVal.value + 10);
+        group.nextElementSibling.setAttribute('y', group.y.baseVal.value + 14);
+      }
+    }));
     const { exitCode, receipt } = await runVisualCheck({ artifactPath, chromePath });
     assert.equal(exitCode, 0, JSON.stringify(receipt.diagnostics));
     assert.equal(receipt.ok, true);

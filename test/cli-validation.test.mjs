@@ -208,7 +208,11 @@ test('cli: validation and delivery retain successful Workflow compiler warnings'
     ['release-delivery', ['Blocking checks']],
     ['incident-response', ['Incident command', 'If impact persists']],
   ]) {
-    const input = path.join(skillRoot, 'examples', `${scene}.workflow.json`);
+    const input = path.join(dir, `${scene}.workflow.json`);
+    const spec = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', `${scene}.workflow.json`), 'utf8'));
+    // Reproduce a covered caption with too little header space to move it.
+    for (const group of spec.groups) if (groups.includes(group.label)) group.toCol = group.fromCol;
+    fs.writeFileSync(input, JSON.stringify(spec));
     const validated = run(['validate', 'workflow', input, '--json']);
     const output = path.join(dir, `${scene}.html`);
     const delivered = run(['deliver', 'workflow', input, output, '--no-update-notice', '--json']);

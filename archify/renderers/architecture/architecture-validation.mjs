@@ -1,8 +1,9 @@
+import { connectorPathSegments } from '../shared/connector-style.mjs';
 import { componentBox } from '../shared/layout-report.mjs';
 import {
   asArray, isFinitePoint, formatRect, rectsOverlap, componentSeparationOptions,
   authoredStraightRouteAttrs, polylineSegments, segmentIntersectsRect, cleanEndpointSideProblems,
-  cleanRouteRhythmProblems, cleanFlowProblems, cleanCrossingProblems, roundedPathSegments,
+  cleanRouteRhythmProblems, cleanFlowProblems, cleanCrossingProblems,
   cleanAmbiguousCorridorProblems, collectArrowheadCollisions, cleanBorderRunProblems, labelPoint,
   frameBorderSegments, measureLabelObstacleFix, cleanLabelRouteClearanceProblems,
   cleanLabelCanvasContainmentProblems,
@@ -677,7 +678,7 @@ export function createArchitectureValidator({
       relationCollection: 'connections',
       ...gateProfile,
       includeSharedEndpoints: () => true,
-      visiblePathFor: ({ points }) => prepareCrossingPath(roundedPathSegments(points, 8)),
+      visiblePathFor: ({ points }) => prepareCrossingPath(connectorPathSegments(points)),
       visibleCrossingFor: (left, right) => visibleCrossings(left, right, 1)[0],
       // Automatic architecture routes render with an opaque crossover halo.
       // That makes a proper X visually unambiguous while explicit authored
@@ -796,7 +797,7 @@ export function createArchitectureValidator({
             }
           }
         }
-        const ownPath = probeLabel && prepareCrossingPath(roundedPathSegments(points, 8));
+        const ownPath = probeLabel && prepareCrossingPath(connectorPathSegments(points));
         const minimumOwnClearance = Math.max(2, routeStrokeWidth(relation) / 2);
         const labelCandidateFits = candidate => {
           if (!probeLabel || (labelAtChangesScene && (!probeScene || remainingLabelRouteProbes === 0))) return false;

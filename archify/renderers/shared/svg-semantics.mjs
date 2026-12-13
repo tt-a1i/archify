@@ -159,7 +159,15 @@ export function focusNodeTitle(label, metadata = {}) {
 // and centers the remaining plate on the same text anchor.
 export function readLabelClipAttr({ width, height }, read) {
   const side = Number(((width - read.width) / 2).toFixed(2));
-  return ` style="--archify-read-clip:inset(0px ${side}px ${height - read.height}px round 4px) fill-box"`;
+  return ` style="--archify-read-clip:inset(0px ${side}px ${height - read.height}px round ${read.height / 2}px) fill-box"`;
+}
+
+// A connector pill redraws at the read size instead of being clipped, so its
+// outline stays a complete pill. The clip above remains the fallback.
+export function readLabelPillAttr({ x, y, width, height }, read) {
+  const round = (value) => Number(value.toFixed(2));
+  const side = round((width - read.width) / 2);
+  return ` data-read-pill="" style="--archify-pill-x:${x}px;--archify-pill-y:${y}px;--archify-pill-w:${width}px;--archify-pill-h:${height}px;--archify-read-dx:${side}px;--archify-read-dh:${round(height - read.height)}px"`;
 }
 
 export function focusEdgeAttrs(from, to, label, key, id) {
