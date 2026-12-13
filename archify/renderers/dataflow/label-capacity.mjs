@@ -11,6 +11,13 @@ export function flowLabelSize(flow, lines = [flow.label]) {
   };
 }
 
+let wordSegmenter;
+export function flowLabelSplits(text) {
+  wordSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'word' });
+  return [...wordSegmenter.segment(text)].slice(1)
+    .map(({ index }) => [text.slice(0, index), text.slice(index)]);
+}
+
 // A last capacity repair after routing: two complete text rows can fit beside
 // a short arrow where one wide row cannot. Never move a route or a valid label.
 export function wrapBlockedFlowLabels({ labels, routes, components, titles, viewBox, placementBottom }) {
@@ -22,19 +29,15 @@ export function wrapBlockedFlowLabels({ labels, routes, components, titles, view
     && rect.x + rect.width <= viewBox[0] && rect.y + rect.height <= placementBottom;
   const masks = (segment, rect) => segmentRectClearanceWithin(segment, rect, 4) + 0.0001 < 4;
   const obstacles = [...components, ...titles];
-  let wordSegmenter;
   for (const [index, label] of placed.entries()) {
     if (['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => label.relation[key] !== undefined)) continue;
     if (inside(label) && !components.some(rect => rectsOverlap(label, rect, -2))
       && !titles.some(rect => rectsOverlap(label, rect))
       && !placed.some((rect, i) => i !== index && rectsOverlap(label, rect))
       && !segments.some(segment => segment.relationIndex !== label.relationIndex && masks(segment, label))) continue;
-    const text = label.label;
-    wordSegmenter ||= new Intl.Segmenter(undefined, { granularity: 'word' });
-    const shapes = [...wordSegmenter.segment(text)].slice(1).map(({ index: split }) => {
-      const lines = [text.slice(0, split), text.slice(split)];
-      return { lines, ...flowLabelSize(label.relation, lines) };
-    }).filter(shape => shape.lines.every(line => line.trim()) && shape.width < label.width)
+    const shapes = flowLabelSplits(label.label)
+      .map(lines => ({ lines, ...flowLabelSize(label.relation, lines) }))
+      .filter(shape => shape.lines.every(line => line.trim()) && shape.width < label.width)
       .sort((a, b) => a.width - b.width).slice(0, 8);
     const blockers = [
       ...obstacles.map(rect => ({ rect, gap: 2 })),

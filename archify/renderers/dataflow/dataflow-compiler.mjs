@@ -538,7 +538,8 @@ function compileAtRows({
           consider({ channels, detached: detachedFlowLabels(baseline.routes), exchanges, turn });
         }
       }
-      return svg;
+      const finalDetached = baseline === initial ? detached : detachedFlowLabels(baseline.routes);
+      return finalDetached.size ? { ...svg, ...baseline.finishLabels(finalDetached) } : svg;
     }
     return compareRows ? { ...svg, finishRouting } : finishRouting();
   } catch (initial) {

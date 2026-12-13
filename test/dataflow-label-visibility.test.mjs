@@ -188,6 +188,46 @@ test('a neighboring route cannot push the two-line label back over either connec
   assert.ok(clearRoute(launch.mask, launch.points), JSON.stringify(launch));
   assert.ok(clearRoute(launch.mask, neighbor.points), JSON.stringify({ launch, neighbor }));
 });
+function crowdedCaption(crossing, pin = {}) {
+  const nodes = [['access', 0, 0], ['saved', 0, 1], ['archive', crossing ? 1 : 0, 2], ['library', 1, 1]];
+  const incoming = { fromSide: 'right', toSide: 'left', to: 'library' };
+  const flows = crossing
+    ? [{ id: 'copy', from: 'access', to: 'archive', label: '归档' }]
+    : [{ id: 'read', from: 'access', label: '记录与访问权', ...incoming },
+      { id: 'details', from: 'archive', label: '数据与作者', ...incoming }];
+  flows.push({ id: 'saved-items', from: 'saved', to: 'library', label: crossing ? '原文与时长' : '收藏 ID 与分组', ...pin });
+  const dataflow = {
+    ...fixture, meta: { title: 'Library', output: 'library.html' },
+    nodes: nodes.map(([id, stage, row]) => ({ id, stage, row, label: id, type: 'backend' })), flows,
+  };
+  return compileDataflow({ dataflow, qualityProfile: 'showcase' });
+}
+
+test('the middle inlet keeps its caption on the shaft between the port and arrow', () => {
+  const svg = crowdedCaption(false);
+  const { points, mask } = flow(svg, 'saved-items');
+  assert.equal(points.length, 2);
+  const [[left, y], [right]] = points;
+  assert.ok(mask.y < y && y < mask.y + mask.height);
+  assert.ok(mask.x >= left + 8 && mask.x + mask.width <= right - 16);
+  for (const id of ['read', 'details']) assert.ok(clearRoute(mask, flow(svg, id).points));
+  const pinned = flow(crowdedCaption(false, { labelAt: [150, 233] }), 'saved-items');
+  assert.deepEqual([pinned.mask.x + pinned.mask.width / 2, pinned.mask.y + 11], [150, 233]);
+});
+
+test('a caption beside a crossing keeps the complete words close to the horizontal line', () => {
+  const svg = crowdedCaption(true);
+  const { points, mask } = flow(svg, 'saved-items');
+  const cross = flow(svg, 'copy').points;
+  assert.equal(points.length, 2);
+  assert.ok(cross.some(([x, y], i) => x === cross[i + 1]?.[0] && x > points[0][0] && x < points[1][0]
+    && y < points[0][1] && cross[i + 1][1] > points[0][1]));
+  assert.ok(clearRoute(mask, cross));
+  const distance = segmentRectClearanceWithin({ start: points[0], end: points[1] }, mask, Infinity);
+  assert.ok(distance >= 4 && distance <= 8);
+  assert.match(svg, />原文<\/tspan><tspan[^>]*>与时长<\/tspan>/);
+});
+
 test('automatic Dataflow labels swap sides only when the parallel route is closer', () => {
   function place(otherX) {
     const diagram = structuredClone(fixture);

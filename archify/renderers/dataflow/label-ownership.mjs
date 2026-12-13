@@ -1,0 +1,90 @@
+import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
+import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
+import { connectorPathSegments, CONNECTOR_CORNER_CLAMP } from '../shared/connector-style.mjs';
+import { rectsOverlap, polylineSegments, segmentRectClearanceWithin } from '../shared/geometry.mjs';
+import { drawnPathRectClearance } from '../shared/route-crossings.mjs';
+import { prepareRouteInk } from '../shared/route-proposal-clearance.mjs';
+import { conservativeHeaderTextWidth } from '../shared/text-fit.mjs';
+import { diagramAreaTop, layout } from './dataflow-layout.mjs';
+import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
+import { flowLabelSize, flowLabelSplits } from './label-capacity.mjs';
+
+// Match the 8px font floor and two 3.5px insets used by renderFlowLabel.
+const minimumWidth = text => Math.max(34, Math.ceil(conservativeHeaderTextWidth(text, 8, { bold: true }) + 7));
+
+function* placements(label, [[x, y], [endX, endY]]) {
+  const horizontal = y === endY;
+  if (!horizontal && x !== endX) return;
+  const cx = (x + endX) / 2, cy = (y + endY) / 2;
+  const { width, height } = label;
+  function place(lx, center, gap, shape = label) {
+    const top = center - shape.height / 2;
+    return { gap, rect: { ...label, ...shape, lx, ly: top + 11, x: lx - shape.width / 2, y: top } };
+  }
+  for (const side of [-1, 1]) {
+    if (horizontal) yield place(cx, cy + side * (height / 2 + 6), 6);
+    else yield place(cx + side * (width / 2 + 6), cy, 6);
+  }
+
+  // A single-line plate can interrupt the shaft. Keep the departure dot,
+  // a visible stretch of line and the entire chevron approach at the ends.
+  const departure = 10, approach = CONNECTOR_CORNER_CLAMP.approach;
+  const offset = (approach - departure) / 2;
+  if (!horizontal) {
+    if (Math.abs(endY - y) >= height + departure + approach) yield place(cx, cy - offset * Math.sign(endY - y), 0);
+    return;
+  }
+  const available = Math.min(width, Math.abs(endX - x) - departure - approach);
+  if (available >= minimumWidth(label.label)) {
+    yield place(cx - offset * Math.sign(endX - x), cy, 0, { width: available, height });
+  }
+
+  // A crossing in the middle can leave a pocket on either side. Keep both
+  // words and the crossing legible, even when the line is read in reverse.
+  const shapes = flowLabelSplits(label.label)
+    .filter(lines => lines.every(line => line.trim().length > 1))
+    .map(lines => ({ lines, width: Math.max(...lines.map(minimumWidth)), height: flowLabelSize(label.relation, lines).height }))
+    .filter(shape => shape.width < width && shape.width + 8 <= Math.abs(endX - x))
+    .sort((a, b) => a.width - b.width);
+  for (const shape of shapes.slice(0, 2)) {
+    const inset = 4 + shape.width / 2;
+    for (const side of [-1, 1]) for (const lx of [Math.min(x, endX) + inset, Math.max(x, endX) - inset]) {
+      yield place(lx, cy + side * (shape.height / 2 + 4), 4, shape);
+    }
+  }
+}
+
+// Run only on the chosen routes. Moving labels during row/port selection
+// changes which paths win, sometimes introducing coincident turns.
+export function placeDetachedLabels(detached, routes, nodes, labels, viewBox) {
+  const placed = [...labels];
+  let paths;
+  for (const flow of detached) {
+    const owner = routes.get(flow);
+    if (hasPinnedFlowGeometry(flow) || !owner.rect || owner.rect.lines || flow.classification
+      || changeEdgeLabelExtraWidth(flow) || owner.points.length !== 2) continue;
+    const index = placed.indexOf(owner.rect);
+    paths ??= [...routes.values()].map(route => ({
+      route, raw: polylineSegments(route.points),
+      ...prepareRouteInk(connectorPathSegments(route.points), route.stroke, route.markerScale),
+    }));
+    for (const { rect, gap } of placements(owner.rect, owner.points)) {
+      if (rect.x < 0 || rect.y < diagramAreaTop || rect.x + rect.width > viewBox[0]
+        || rect.y + rect.height > viewBox[1] - layout.stageBottomPad
+        || nodes.some(node => rectsOverlap(node, rect, 4))
+        || placed.some((other, i) => i !== index && rectsOverlap(other, rect, 4))) continue;
+      const padded = { x: rect.x - 1, y: rect.y - 1, width: rect.width + 2, height: rect.height + 2 };
+      const blocked = paths.some(({ route, marker, stroke, path, raw }) => {
+        if (maskCoversArrowhead(padded, marker)) return true;
+        if (route === owner) return false;
+        const clearance = Math.max(gap + 2, 4 + stroke / 2);
+        return drawnPathRectClearance(path, rect, clearance) < clearance
+          || raw.some(segment => segmentRectClearanceWithin(segment, rect, clearance) < clearance);
+      });
+      if (blocked) continue;
+      placed[index] = rect;
+      break;
+    }
+  }
+  return placed;
+}

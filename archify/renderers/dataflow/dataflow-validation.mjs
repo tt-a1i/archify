@@ -19,7 +19,7 @@ export function createDataflowValidation({
   dataflow, nodes, viewBox, qualityProfile, contextFontMinimum, minimumNodeHeight,
   verifyNodeRowEdit, verifyLabelEdit, getNodeEditGeometry, measureStageHeader, pathFor, flowSides, resolvedCrossoverFlows,  getResolvedLabelRects, getCompositionFrames,
 }) {
-    function validateDataflow(referenceLabelGeometry) {
+    function validateDataflow(referenceLabelGeometry, labelRects = getResolvedLabelRects()) {
       const gateProfile = { profile: qualityProfile, profileIsAuthoritative: true };
       const problems = [];
       const diagnostics = [];
@@ -399,7 +399,6 @@ export function createDataflowValidation({
         routeHint: 'adjust route/via or channelX/channelY so each turn uses a clear inter-stage corridor'
       }));
 
-      const labelRects = getResolvedLabelRects();
       let baseline;
       const measureBaseline = () => baseline ??= referenceLabelGeometry();
       for (const rect of labelRects) {

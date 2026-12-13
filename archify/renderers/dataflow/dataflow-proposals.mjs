@@ -6,6 +6,8 @@ import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { layout, layoutFailure, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth, nodeGap } from './dataflow-layout.mjs';
 import { NODE_WIDTH_CODES, STAGE_WIDTH_CODE, VERTICAL_BOUNDS_CODES } from './dataflow-validation.mjs';
 import { measureLegend } from '../shared/legend.mjs';
+import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { placeDetachedLabels } from './label-ownership.mjs';
 
 export function labelEditFits(index, before, after) {
   for (const pair of after.arrowheadMasks) {
@@ -366,7 +368,25 @@ export function createDataflowProposals({
         options.push({ flow, side, rail, points });
       }
       const compactOptions = automaticShowcase ? compactBottomBypasses(routes) : [];
-      Object.assign(capture, { crossings, crossedPairs, bends, routes, options, compactOptions, contested, mergedTurns, touchingTurns,
+      function finishLabels(detached) {
+        const next = placeDetachedLabels(detached, routes, [...nodes.values()], resolvedLabelRects, viewBox);
+        if (next.every((rect, index) => rect === resolvedLabelRects[index])) return;
+        try {
+          withIsolatedDiagnosticRecording(() => getValidation()(referenceLabelGeometry, next));
+        } catch (error) {
+          if (!layoutFailure(error)) throw error;
+          return;
+        }
+        for (const [index, rect] of next.entries()) {
+          if (rect === resolvedLabelRects[index]) continue;
+          resolvedLabelRects[index] = rect;
+          resolvedLabelPoints.set(rect.relation, [rect.lx, rect.ly]);
+          routes.get(rect.relation).rect = rect;
+        }
+        measuredNodeEditGeometry = undefined;
+        return { svg: renderSvg(), nodeEditGeometry: measureNodeEditGeometry ? nodeEditGeometry() : undefined };
+      }
+      Object.assign(capture, { crossings, crossedPairs, bends, routes, options, compactOptions, contested, mergedTurns, touchingTurns, finishLabels,
         terminalOptions: () => terminalBypasses(routes, crossedFlows, terminalUses),
         width: viewBox[0], height: viewBox[1] });
     }
