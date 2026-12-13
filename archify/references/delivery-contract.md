@@ -303,7 +303,8 @@ Complete stage receipts and timings remain available for auditing in
 `<path>-summary.json`. Read the full receipt only when the compact summary is
 truncated and its shown subjects and evidence cannot identify a coherent local
 repair, or when complete audit evidence was explicitly requested. The compact
-receipt reports `visualReview: "not-requested"`. The gate creates no screenshots.
+receipt reports `visualReview: "not-requested"`. The automated gate
+does not create images or require a perceptual reviewer.
 A compact `visualReviewRecommendation` flags crossings and detours for review.
 It leaves the exit code unchanged.
 
