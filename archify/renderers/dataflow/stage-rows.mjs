@@ -271,7 +271,7 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
   const bend = 48, crossing = 160;
   const inversion = 3 * crossing;
   const original = baseline.map(node => node.row);
-  let prefixes = [{ rows: original.slice(), cost: 0 }];
+  let prefixes = [{ rows: original, cost: 0, order: 0 }];
   for (const stage of [...stages.keys()].sort((a, b) => a - b)) {
     const group = stages.get(stage);
     const movable = group.filter(i => candidates[i] && linked.has(i));
@@ -279,55 +279,74 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
     // column, instead of discovering at the target that its lane is blocked.
     const vertical = edges.filter(edge => edge.left === stage && edge.right === stage);
     const tracks = edges.filter(edge => edge.left < stage && edge.right >= stage)
-      .map(({ a, b, right }) => [a, right === stage ? b : a]);
+      .map(({ a, b, right }) => ({ a, b, skip: right !== stage }));
     // Only the congestion retry spends spare rows to separate parallel
     // approaches. Reserve both sides of a long incoming trunk when it
     // splits into three or more destinations in this stage.
     const crowded = distribute && tracks.length > group.length;
     const fans = new Map();
     if (distribute) {
-      for (const [a, b] of tracks) {
-        if (nodes[b].stage - nodes[a].stage < 2) continue;
+      for (const { a, b, skip } of tracks) {
+        if (skip || nodes[b].stage - nodes[a].stage < 2) continue;
         if (!fans.has(a)) fans.set(a, new Set());
         fans.get(a).add(b);
       }
     }
     const branches = [...fans].filter(([, ends]) => ends.size >= 3).map(([a, ends]) => [a, [...ends]]);
 
-    function cost(rows) {
+    // Evaluate cheap prefixes first. Keep their original enumeration
+    // order as the tiebreaker so pruning cannot change the chosen rows.
+    prefixes.sort((a, b) => a.cost - b.cost);
+    const current = original.slice();
+    function stageCost() {
       let score = 0;
       if (crowded) {
-        const occupied = group.map(i => rows[i]);
+        const occupied = group.map(i => current[i]);
         const span = Math.max(...occupied) - Math.min(...occupied);
         score += crossing * (rowTops.length - 1 - span);
       }
-      for (const [a, ends] of branches) {
-        if (ends.every(i => rows[i] >= rows[a]) || ends.every(i => rows[i] <= rows[a])) score += 2 * crossing;
-      }
       for (const { a, b, direction } of vertical) {
-        const span = Math.abs(rows[a] - rows[b]);
+        const span = Math.abs(current[a] - current[b]);
         score += span * pitch;
-        if (!direction && rows[a] > rows[b]) score += bend;
+        if (!direction && current[a] > current[b]) score += bend;
         for (const i of group) {
-          if ((rows[i] - rows[a]) * (rows[i] - rows[b]) < 0) score += inversion;
+          if ((current[i] - current[a]) * (current[i] - current[b]) < 0) score += inversion;
         }
+      }
+      return score;
+    }
+
+    const hasSkips = tracks.some(track => track.skip);
+    function skipCost(row) {
+      let score = 0;
+      if (group.some(i => current[i] === row)) score += 4 * bend + 2 * crossing;
+      if (vertical.some(({ a, b }) => (current[a] - row) * (current[b] - row) < 0)) score += 2 * crossing;
+      return score;
+    }
+
+    function approachCost({ rows, cost }, skipCosts, best) {
+      let score = cost;
+      for (const [a, ends] of branches) {
+        if (ends.every(i => current[i] >= rows[a]) || ends.every(i => current[i] <= rows[a])) score += 2 * crossing;
       }
       for (let i = 0; i < tracks.length; i++) {
-        const [a, b] = tracks[i];
-        if (a === b) {
-          if (group.some(index => rows[index] === rows[a])) score += 4 * bend + 2 * crossing;
-          if (vertical.some(({ a: u, b: v }) => (rows[u] - rows[a]) * (rows[v] - rows[a]) < 0)) score += 2 * crossing;
-        } else if (rows[a] !== rows[b]) {
-          score += Math.abs(rows[a] - rows[b]) * pitch + 2 * bend;
+        if (score > best) break;
+        const { a, b, skip } = tracks[i];
+        const target = skip ? rows[a] : current[b];
+        if (skip) {
+          score += skipCosts[target];
+        } else if (rows[a] !== target) {
+          score += Math.abs(rows[a] - target) * pitch + 2 * bend;
         }
         for (let j = 0; j < i; j++) {
-          const [c, d] = tracks[j];
+          const prior = tracks[j];
           // A flow skipping this stage still uses its source row as a
           // placeholder. On the congestion retry it can turn before the
           // stage. Charge for blocked lanes above, but defer crossings
           // with that placeholder to the finished routes.
-          if (distribute && (a === b || c === d)) continue;
-          if ((rows[a] - rows[c]) * (rows[b] - rows[d]) < 0) score += inversion;
+          if (distribute && (skip || prior.skip)) continue;
+          const previous = prior.skip ? rows[prior.a] : current[prior.b];
+          if ((rows[a] - rows[prior.a]) * (target - previous) < 0) score += inversion;
         }
       }
       return score;
@@ -341,21 +360,27 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
         // the other. Do not spend this stage's best prefix on a reversed pair.
         if (vertical.some(({ a, b, direction }) => direction
           && Math.sign(placed.get(b).row - placed.get(a).row) !== direction)) return;
-        // A prefix doesn't own the current column yet. Reuse those cells
-        // for scoring and copy just the winning predecessor for each state.
+        // Each arrangement pays its own vertical and movement penalties
+        // once, regardless of which preceding column wins.
+        let movement = 0;
+        for (const i of movable) {
+          current[i] = placed.get(i).row;
+          movement += Math.abs(current[i] - original[i]);
+        }
+        const skipCosts = hasSkips ? rowTops.map((_, row) => skipCost(row)) : null;
         let best = Infinity, winner;
-        const movement = movable.reduce((total, i) => total + Math.abs(placed.get(i).row - original[i]), 0);
         for (const prefix of prefixes) {
-          if (prefix.cost >= best) continue;
-          const { rows } = prefix;
-          for (const i of movable) rows[i] = placed.get(i).row;
-          const score = prefix.cost + cost(rows);
-          if (score < best) {
+          // All remaining penalties are nonnegative.
+          if (prefix.cost > best) break;
+          const score = approachCost(prefix, skipCosts, best);
+          if (score < best || (score === best && prefix.order < winner.order)) {
             best = score;
-            winner = rows;
+            winner = prefix;
           }
         }
-        next.push({ rows: winner.slice(), cost: best + movement });
+        const rows = winner.rows.slice();
+        for (const i of movable) rows[i] = current[i];
+        next.push({ rows, cost: best + stageCost() + movement, order: next.length });
         return;
       }
       const i = movable[depth];
