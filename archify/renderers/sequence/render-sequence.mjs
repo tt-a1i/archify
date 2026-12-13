@@ -213,8 +213,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   // messages it cleared at 7px in showcase. Otherwise all notes stay at 7px.
   const NOTE_FONT_SIZE = 8.5;
   const NOTE_FALLBACK_FONT_SIZE = 7;
-  // The line advance and first baseline keep their original values, so a note's
-  // vertical footprint (message.y + 22 per line set) never changes with its size.
+  // Preserve the usual baseline and leading for any note that already fits.
   const NOTE_LINE_HEIGHT = NOTE_FALLBACK_FONT_SIZE + 4;
   const NOTE_BASELINE_OFFSET = 18;
   // The first line keeps its original position: 12px past the arrow start,
@@ -330,9 +329,12 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     return noteTextWidth(text, fontSize) <= maxWidth ? [text] : wrapNoteText(text, maxWidth, fontSize);
   }
 
-  function measureNote(message, geometry, fontSize) {
+  function measureNote(message, geometry, fontSize, compact = false) {
     const lines = noteLines(message.note, geometry.maxWidth, fontSize);
-    const baseline = message.y + NOTE_BASELINE_OFFSET;
+    const baseline = message.y + (compact ? Math.ceil(fontSize * 1.2) + 4 : NOTE_BASELINE_OFFSET);
+    // Chrome's fallback fonts can occupy nearly 12px at 8.5px. Reclaim
+    // outer padding, never the space between the lines.
+    const lineHeight = compact ? Math.ceil(fontSize * 1.5) : NOTE_LINE_HEIGHT;
     return {
       x: geometry.x,
       baseline,
@@ -341,8 +343,22 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       width: Math.max(...lines.map((line) => noteTextWidth(line, fontSize))),
       // Include fallback-font ascent in the same bounds used for title clearance.
       top: baseline - fontSize * 1.2,
-      bottom: message.y + 22 + (lines.length - 1) * NOTE_LINE_HEIGHT,
+      compact, lineHeight,
+      bottom: baseline + 4 + (lines.length - 1) * lineHeight,
     };
+  }
+
+  // A short last line can finish beside the next caption. Only a reflowed
+  // note needs a per-line test. Use the same ascent, descent and clearance
+  // as for its original enclosing rectangle.
+  function noteHits(message, note, rect) {
+    if (!rectsOverlap(noteRect(message, note), rect, 2)) return false;
+    if (!note.compact) return true;
+    return note.lines.some((line, i) => rectsOverlap({
+      x: note.x, y: note.top + i * note.lineHeight,
+      width: noteTextWidth(line, note.fontSize),
+      height: note.bottom - note.top - (note.lines.length - 1) * note.lineHeight,
+    }, rect, 2));
   }
 
   function noteObstacles(message, note = noteRect(message)) {
@@ -397,7 +413,20 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   function noteLayout(message) {
     if (noteLayouts.has(message)) return noteLayouts.get(message);
     const geometry = noteGeometry(message);
-    const result = geometry ? measureNote(message, geometry, noteFontSize) : null;
+    let result = geometry ? measureNote(message, geometry, noteFontSize) : null;
+    // Only reposition a multiline note that reaches a later arrow or caption.
+    // The spare left inset gives the text the same lifeline clearance on both
+    // sides. Keep its font, its own gap and every authored timeline position.
+    if (result && readableMessages && result.lines.length > 1) {
+      const crowded = note => asArray(sequence.messages).some(other => other.y > message.y && other.y < note.bottom + 22
+        && noteObstacles(other, null).some(([, box]) => box && noteHits(message, note, box)));
+      if (crowded(result)) {
+        const extra = NOTE_ARROW_INSET + NOTE_TEXT_INSET - NOTE_LIFELINE_CLEARANCE;
+        const expanded = { x: geometry.x - extra, maxWidth: geometry.maxWidth + extra };
+        const compact = measureNote(message, expanded, noteFontSize, true);
+        if (!crowded(compact)) result = compact;
+      }
+    }
     noteLayouts.set(message, result);
     return result;
   }
@@ -784,8 +813,8 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       // A border inside the reserved padding may still clear the rendered text.
       // Match collectSequenceNoteBorders and textBox for this stationary note.
       if (edge === 'to' && message.y >= segment.from) {
-        const { baseline, lines, fontSize } = noteLayout(message);
-        const bottom = baseline + (lines.length - 1) * NOTE_LINE_HEIGHT + fontSize * 0.25;
+        const { baseline, lines, fontSize, lineHeight } = noteLayout(message);
+        const bottom = baseline + (lines.length - 1) * lineHeight + fontSize * 0.25;
         const crosses = y => message.y < y && baseline - fontSize < y && bottom > y + 0.5;
         if (crosses(value) && !crosses(segment.to)) return false;
       }
@@ -1117,7 +1146,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
         const blocker = messages
           .map((other, otherIndex) => {
             if (otherIndex === messageIndex || typeof other.y !== 'number' || other.y <= message.y) return null;
-            const hit = noteObstacles(other).find(([, rect]) => rect && rectsOverlap(ownRect, rect, 2));
+            const hit = noteObstacles(other).find(([, rect]) => rect && noteHits(message, note, rect));
             return hit ? { message: other, index: otherIndex, kind: hit[0], rect: hit[1] } : null;
           })
           .filter(Boolean)
@@ -1554,7 +1583,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     const dash = message.variant === 'return' ? ' stroke-dasharray="3,5"' : '';
     const noteBox = noteLayout(message);
     const noteContent = noteBox?.lines.length > 1
-      ? noteBox.lines.map((line, lineIndex) => `<tspan x="${noteBox.x}" dy="${lineIndex ? NOTE_LINE_HEIGHT : 0}">${esc(line)}</tspan>`).join('')
+      ? noteBox.lines.map((line, lineIndex) => `<tspan x="${noteBox.x}" dy="${lineIndex ? noteBox.lineHeight : 0}">${esc(line)}</tspan>`).join('')
       : esc(message.note);
     // Notes carry message conditions and already reserve timeline space. Keep
     // them readable at the default depth; Map still hides context without reflow.
