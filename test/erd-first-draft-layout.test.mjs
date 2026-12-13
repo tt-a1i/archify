@@ -190,6 +190,74 @@ const twoTables = (relationship, extra = {}) => ({
   ...extra,
 });
 
+test('coordinate-free ERD packs interleaved domains into solid blocks and preserves every field and edge', async t => {
+  const diagram = twoTables({});
+  delete diagram.layout;
+  diagram.entities = [
+    ['projects', 'Delivery'], ['people', 'Accounts'], ['tasks', 'Delivery'], ['keys', 'Accounts'],
+    ['sessions', 'Accounts'], ['comments', 'Delivery'], ['owners', 'Accounts'], ['notes', 'Delivery'],
+    ['profiles', 'Accounts'], ['logs', 'Delivery'],
+  ].map(([id, tag], i) => ({
+    id, tag, label: id, attributes: [
+      { name: 'id', type: 'bigint', key: 'pk' },
+      ...Array.from({ length: i % 4 }, (_, k) => ({ name: 'text_' + k, type: 'text' })),
+    ],
+  }));
+  diagram.relationships = [
+    ['projects', 'people'], ['tasks', 'projects'], ['comments', 'tasks'], ['keys', 'people'],
+    ['sessions', 'keys'], ['owners', 'profiles'], ['logs', 'notes'],
+  ].map(([from, to]) => ({
+    from, to, id: from + '_' + to, label: 'uses', fromCardinality: 'many', toCardinality: 'one',
+  }));
+  const result = await render(diagram);
+  const input = path.join(path.dirname(result.output), 'candidate.json');
+  t.after(() => fs.rmSync(path.dirname(result.output), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(fs.readFileSync(input, 'utf8'), JSON.stringify(diagram));
+  const inspected = await runRendererInProcess([renderer, input, result.output, '--layout-json']);
+  assert.equal(inspected.status, 0, inspected.stdout + inspected.stderr);
+  const { entities, relationships, viewBox } = JSON.parse(inspected.stdout);
+  assert.deepEqual(entities.map(table => [table.id, table.attributes]),
+    diagram.entities.map(table => [table.id, table.attributes.map(field => field.name)]));
+  const endpoints = ({ from, to, fromCardinality, toCardinality }) => [from, to, fromCardinality, toCardinality];
+  assert.deepEqual(relationships.map(endpoints), diagram.relationships.map(endpoints));
+  assert.deepEqual([...svgOf(result.html).matchAll(/data-domain-band="([^"]+)"/g)].map(match => match[1]),
+    ['Delivery', 'Accounts']);
+  assert.equal(new Set(entities.map(table => table.row + ',' + table.col)).size, entities.length);
+  for (const tag of ['Delivery', 'Accounts']) {
+    const group = entities.filter((_, i) => diagram.entities[i].tag === tag);
+    const span = axis => Math.max(...group.map(box => box[axis])) - Math.min(...group.map(box => box[axis])) + 1;
+    assert.equal(span('row') * span('col'), group.length);
+  }
+  assert.ok(viewBox[0] <= 1395);
+  assert.deepEqual(properCrossings(result.html), []);
+  assertLabelsClear(result.html);
+});
+
+test('unplaced tables of different heights can share a straight horizontal lane', async t => {
+  const diagram = twoTables({ label: 'belongs to' });
+  for (const entity of diagram.entities) {
+    delete entity.row;
+    delete entity.col;
+  }
+  diagram.entities[1].attributes.push(...Array.from({ length: 9 }, (_, i) => ({ name: 'memo_' + i, type: 'text' })));
+  const result = await render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.output), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const [{ points }] = routes(result.html);
+  assert.equal(points.length, 2);
+  assert.equal(points[0][1], points[1][1]);
+  assertLabelsClear(result.html);
+  for (const pin of [d => { d.entities[0].col = 0; }, d => { d.relationships[0].labelDx = 0; }]) {
+    const fixed = structuredClone(diagram);
+    pin(fixed);
+    const missing = await render(fixed);
+    t.after(() => fs.rmSync(path.dirname(missing.output), { recursive: true, force: true }));
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stdout + missing.stderr, /needs pos|row\/col/);
+  }
+});
+
 test('a grid-owned gap widens to hold its label clear of both cardinality glyphs', async () => {
   const result = await render(twoTables({ label: 'settled by invoice' }));
   assert.equal(result.status, 0, result.stdout + result.stderr);

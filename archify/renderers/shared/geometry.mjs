@@ -1649,7 +1649,9 @@ export function portHasCornerClearance(rect, side, point) {
 
 // Reuse the same bounded alignment for facing automatic ports; callers own
 // obstacle and occupied-port checks for their renderer. Spread slots stay fixed.
-export function alignAutomaticFacingPorts(conn, from, to, start, end, fromSide, toSide, ports, { accept } = {}) {
+export function alignAutomaticFacingPorts(conn, from, to, start, end, fromSide, toSide, ports, {
+  accept, useFullFace = false,
+} = {}) {
   const hasExplicitGeometry = (
     conn.via
     || (conn.route && conn.route !== 'auto')
@@ -1679,7 +1681,7 @@ export function alignAutomaticFacingPorts(conn, from, to, start, end, fromSide, 
   const alignmentDelta = horizontallyFacing
     ? Math.abs(start[1] - end[1])
     : Math.abs(start[0] - end[0]);
-  if (alignmentDelta >= 16) return { start, end };
+  if (!useFullFace && alignmentDelta >= 16) return { start, end };
 
   // Keep the shared endpoint's distinct spread slot and move only the
   // relationship's unshared endpoint onto that axis. With no spread endpoint,

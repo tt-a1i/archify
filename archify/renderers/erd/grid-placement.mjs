@@ -2,6 +2,7 @@ import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX } from '../shared/desktop-readability.mjs';
 import { hasAuthoredRouteGeometry } from '../architecture/routing-geometry.mjs';
 import { inspectGridRoutes } from '../architecture/grid-crossings.mjs';
+import { domainOrders } from './domain-placement.mjs';
 
 // The Class and ER schemas admit rows and columns 0 through 12. A partial
 // placement still belongs to the author, including a single coordinate.
@@ -18,26 +19,30 @@ export function needsGridPlacement(diagram, boxes) {
 // the estimated best arrangement still has a problem. If none passes,
 // the ordinary validator reports the best estimate's actual errors.
 export function selectGridPlan(placements, compile) {
-  let best, fewest = Infinity;
+  let best, fewest = Infinity, conflicts = Infinity;
   for (const placement of placements) {
     const candidate = compile(placement);
     if (placements.length === 1) return candidate;
     best ??= candidate;
     if (!candidate.automaticGridFits()) continue;
     const crossings = inspectGridRoutes(candidate.plan, candidate.relationships)?.crossings ?? Infinity;
-    if (crossings < fewest) {
+    if (crossings > fewest) continue;
+    const obstacles = candidate.gridConflicts?.() ?? 0;
+    if (crossings < fewest || obstacles < conflicts) {
       fewest = crossings;
+      conflicts = obstacles;
       best = candidate;
     }
-    if (!crossings) break;
+    if (!fewest && !conflicts) break;
   }
   return best;
 }
 
-function indexedEdges(boxes, relationships) {
+function indexedEdges(boxes, relationships, labelGap) {
   const ids = new Map(boxes.map(({ id }, i) => [id, i]));
-  return relationships.map(({ from, to, kind }) => ({
-    from: ids.get(from), to: ids.get(to), generalization: kind === 'realization' || kind === 'inheritance',
+  return relationships.map(edge => ({
+    from: ids.get(edge.from), to: ids.get(edge.to), gap: labelGap?.(edge),
+    generalization: edge.kind === 'realization' || edge.kind === 'inheritance',
   })).filter(({ from, to }) => from !== undefined && to !== undefined && from !== to);
 }
 
@@ -86,6 +91,7 @@ function initialOrders(count, links) {
 function gridCost(boxes, links, grid, cols, rows, widthLimit, centreHubs = false) {
   const x = [], y = [];
   const widths = Array(cols), heights = Array(rows);
+  const gaps = links.some(link => link.gap) ? Array(cols - 1) : null;
   const degree = boxes.map(() => 0);
   const children = new Map(), independent = [];
   for (const [i, { from, to, generalization }] of links.entries()) {
@@ -119,7 +125,17 @@ function gridCost(boxes, links, grid, cols, rows, widthLimit, centreHubs = false
         cost += (Math.abs(2 * col - cols + 1) + Math.abs(2 * row - rows + 1)) * Math.min(5, degree[i] - 2);
       }
     }
-    const width = grid.origin[0] + 24 + (cols - 1) * grid.gapX + widths.reduce((a, b) => a + b, 0);
+    if (gaps) {
+      gaps.fill(grid.gapX);
+      for (const { from, to, gap } of links) {
+        if (gap && Math.abs(x[from] - x[to]) === 1) {
+          const index = Math.min(x[from], x[to]);
+          gaps[index] = Math.max(gaps[index], gap);
+        }
+      }
+    }
+    const width = grid.origin[0] + 24 + (gaps ? gaps.reduce((a, b) => a + b, 0) : (cols - 1) * grid.gapX)
+      + widths.reduce((a, b) => a + b, 0);
     const height = grid.origin[1] + 58 + (rows - 1) * grid.gapY + heights.reduce((a, b) => a + b, 0);
     cost += Math.max(0, width - widthLimit) * 1.5 + Math.max(0, height - width * 0.76) * 0.035
       + width * height / 90000 + (order.length - boxes.length) * 1.5;
@@ -154,7 +170,7 @@ function gridCost(boxes, links, grid, cols, rows, widthLimit, centreHubs = false
   };
 }
 
-function improve(order, cost) {
+function improve(order, cost, canSwap) {
   const swap = (a, b) => { [order[a], order[b]] = [order[b], order[a]]; };
   let best = cost(order);
   for (let pass = 0; pass < 6; pass++) {
@@ -162,6 +178,7 @@ function improve(order, cost) {
     for (let a = 0; a < order.length; a++) {
       let partner = a;
       for (let b = a + 1; b < order.length; b++) {
+        if (canSwap && !canSwap(order[a], order[b])) continue;
         swap(a, b);
         const next = cost(order);
         swap(a, b);
@@ -207,17 +224,42 @@ function centreParents(cells, links) {
   return cells;
 }
 
-export function placementCandidates(boxes, relationships, grid, minimumFont, maximumFont = minimumFont) {
+function domainCandidates(boxes, links, grid, minCols, maxCols, widthLimit, search) {
+  const candidates = new Map();
+  const canSwap = (a, b) => a >= 0 && b >= 0 && boxes[a].tag === boxes[b].tag;
+  for (const { order, cols } of domainOrders(boxes, minCols, maxCols, bands, search)) {
+    if (!search) return [assignCells(order, cols)];
+    const cost = gridCost(boxes, links, grid, cols, order.length / cols, widthLimit);
+    improve(order, cost, canSwap);
+    const key = cols + ':' + order.join(',');
+    candidates.set(key, { cols, order, value: cost(order) });
+  }
+  const ranked = [...candidates.values()].sort((a, b) => a.value - b.value);
+  const alternate = ranked.find(item => item.cols !== ranked[0].cols);
+  if (alternate && alternate.value <= ranked[0].value + 100) {
+    ranked.splice(1, 0, ...ranked.splice(ranked.indexOf(alternate), 1));
+  }
+  return ranked.slice(0, 8).map(({ order, cols }) => assignCells(order, cols));
+}
+
+export function placementCandidates(boxes, relationships, grid, minimumFont, maximumFont = minimumFont, labelGap) {
   const count = boxes.length;
-  const links = indexedEdges(boxes, relationships);
+  const links = indexedEdges(boxes, relationships, labelGap);
   const seeds = initialOrders(count, links);
   const widths = boxes.map(box => box.width);
   const limit = font => font * DESKTOP_READER_DIAGRAM_WIDTH / MIN_PROJECTED_NODE_TEXT_PX;
   const minCols = Math.ceil(count / bands);
   const maxCols = Math.min(count, 5, Math.ceil(Math.sqrt(count * 1.75)));
+  const search = count <= 28 && links.length <= 36;
+  const tags = boxes.map(box => box.tag).filter(Boolean);
+  if (new Set(tags).size < tags.length) {
+    const placements = domainCandidates(boxes, links, grid, minCols, Math.max(minCols, maxCols),
+      limit(minimumFont), search);
+    if (placements.length) return placements;
+  }
   // Keep pairwise search bounded. Large catalogues retain adjacent components
   // and the same measured grid without paying for a swap search.
-  if (count > 28 || links.length > 36) {
+  if (!search) {
     const cols = Math.max(minCols, Math.min(4, Math.floor((limit(minimumFont) - grid.origin[0] - 24 + grid.gapX)
       / (Math.max(...widths) + grid.gapX))));
     return [assignCells(seeds[1].order, cols)];

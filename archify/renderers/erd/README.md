@@ -33,8 +33,8 @@ ERD JSON files must set:
 }
 ```
 
-An entity carries the table name in `label`, its attributes in `attributes`, and a
-`row`/`col` cell in the banded grid. The box height follows the declared attribute
+An entity carries the table name in `label` and its columns in `attributes`.
+Positions can be automatic. The box height follows the declared attribute
 count, so the layout never needs hand-measured sizes. An attribute's `key` accepts
 `pk`, `fk`, or `uk`, or a list of them: a junction table's column is often part of
 the primary key and a foreign key to the same parent, and stating one role would
@@ -64,13 +64,19 @@ variant still selects the accent for every identifying relationship.
 
 ## Layout and routing
 
-`layout.mode: "grid"` places each entity by `row`/`col`. Every column index
+For a first draft, omit `row`, `col` and `pos` on every table. Leave the canvas,
+routes, sides and label positions unpinned. The renderer measures every table,
+keeps each domain together and tries to put related tables near each other.
+`validate erd input.json --layout-json` reports the computed cells without
+changing your input.
+
+To pin a grid, give every table a `row` and `col`. Every column index
 owns the width of its widest entity and every raw row index owns the height of
 its tallest, so boxes in one band line up without hand measurement and an empty
 index leaves a routing channel. `pos` overrides the cell for a bounded
 exception.
 
-Start with `row`/`col` and omit `layout.entityW` and `entities[].width`. The
+For automatic sizing, omit `layout.entityW` and `entities[].width`. The
 automatic grid starts at 240 units per table and widens individual tables to
 fit their field names, types, and key badges at the normal text size. A table's
 explicit `width` or an inherited `layout.entityW` stays fixed. A fixed view box,

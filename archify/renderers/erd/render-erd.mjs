@@ -8,16 +8,23 @@ import { createErdLayout } from './erd-layout.mjs';
 import { createErdRouting } from './erd-routing.mjs';
 import { createErdSvg } from './erd-svg.mjs';
 import { createErdValidation } from './erd-validation.mjs';
+import { selectGridPlan } from './grid-placement.mjs';
+import { withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
+import { meetsDesktopReadabilityFloor } from '../shared/desktop-readability.mjs';
 
-function compileErd(er, { template, sourceEvidence, discoverFixes = true }) {
-  const layoutState = createErdLayout({ er, template, sourceEvidence, discoverFixes });
+function compileErd(er, { template, sourceEvidence, discoverFixes = true, cells }) {
+  const layoutState = createErdLayout({ er, template, sourceEvidence, discoverFixes, cells });
+  if (layoutState.placements) {
+    return selectGridPlan(layoutState.placements, placement =>
+      compileErd(er, { template, sourceEvidence, discoverFixes, cells: placement }));
+  }
   const { scene, viewBox, layout, entities, relationships, cardinalityOf } = layoutState;
   let routingState;
   let svgState;
   let validationState;
   let relationshipPlan;
   routingState = createErdRouting({
-    er, layoutState,
+    er, layoutState, automaticCells: Boolean(cells),
     getValidation: () => validationState,
     getSvg: () => svgState,
     getRelationshipPlan: () => relationshipPlan,
@@ -36,6 +43,20 @@ function compileErd(er, { template, sourceEvidence, discoverFixes = true }) {
   relationshipPlan = routingState.buildRelationshipPlan(scene);
   const { pathFor, resolvedLabelPoints } = relationshipPlan;
   return {
+    plan: relationshipPlan,
+    relationships,
+    automaticGridFits() {
+      return relationships.every(validationState.renderableRelationship)
+        && meetsDesktopReadabilityFloor(viewBox, layoutState.minimumErSourceTextPx(scene), layoutState.readerMinimumTextPx)
+        && withDiagnosticRecordingSuppressed(() => validationState.validateEr(relationshipPlan, scene, {
+          probe: true, rejectCrossings: layoutState.showcaseQuality,
+        }));
+    },
+    gridConflicts() {
+      // Include glyphs, domain headings and the legend in the tie-break.
+      // Visible crossings are already ranked by selectGridPlan.
+      return [...validationState.sceneGeometryConflicts(relationshipPlan, scene, false)].length;
+    },
     validate: () => validationState.validateEr(relationshipPlan, scene),
     repairSceneFits: validationState.repairSceneFits,
     buildLayoutReport() {

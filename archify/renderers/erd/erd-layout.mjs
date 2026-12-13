@@ -8,9 +8,10 @@ import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeLabelExtraWidth, changeLegendEntries, changeNodeAttrs, changeReviewFor, changeStrokeVar, isChangeMarked } from '../shared/change-marks.mjs';
 
 import { DEFAULT_ER_GRID, bandedLayout, entityHeight, erGridLayout, resolveEntityPos, resolvedEntityWidth } from './grid.mjs';
+import { needsGridPlacement, placementCandidates } from './grid-placement.mjs';
 import { asArray } from '../shared/geometry.mjs';
 
-export function createErdLayout({ er, template, sourceEvidence, discoverFixes }) {
+export function createErdLayout({ er, template, sourceEvidence, discoverFixes, cells }) {
   function renderableRelationship(relationship) {
     return entities.has(relationship.from) && entities.has(relationship.to);
   }
@@ -71,7 +72,9 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes })
     return minimumFont;
   }
 
-  const grid = erGridLayout(er);
+  const inputEntities = asArray(er.entities);
+  const automatic = !cells && needsGridPlacement(er, inputEntities);
+  const grid = erGridLayout(er) ?? (automatic || cells ? DEFAULT_ER_GRID : null);
   const qualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE || er.meta?.quality_profile;
   const showcaseQuality = qualityProfile === 'showcase';
   const readerMinimumTextPx = 7.5;
@@ -169,7 +172,7 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes })
     return layout.padX * 2 + entityDiffGutter(entity) + keyColumnWidth(entity);
   }
 
-  const measuredEntities = asArray(er.entities).map((entity) => {
+  const measuredEntities = inputEntities.map((entity, index) => {
     const attributes = asArray(entity.attributes);
     const baseWidth = resolvedEntityWidth(entity, grid);
     let width = baseWidth;
@@ -179,6 +182,7 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes })
     }
     return {
       ...entity,
+      ...cells?.[index],
       attributes,
       width,
       height: entityHeight({ ...entity, attributes }, grid ?? DEFAULT_ER_GRID),
@@ -204,11 +208,17 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes })
   // position, route, channel, or label point refers to absolute geometry), each
   // such gap widens just enough for its widest label to clear both glyphs.
   const LABEL_GLYPH_CLEARANCE = 24 + 4;
+  const labelGap = edge => edge.label
+    ? Math.ceil(relationshipLabelWidth(edge.label, edge) + LABEL_GLYPH_CLEARANCE * 2) : 0;
+  if (automatic) {
+    const placements = placementCandidates(measuredEntities, asArray(er.relationships), grid,
+      RELATIONSHIP_LABEL_FONT, RELATIONSHIP_LABEL_FONT, labelGap);
+    return { placements };
+  }
   function labelColumnGaps() {
     if (!autoGridGeometry) return null;
-    const rawEntities = asArray(er.entities);
     const rawRelationships = asArray(er.relationships);
-    const byId = new Map(rawEntities.map((entity) => [entity.id, entity]));
+    const byId = new Map(measuredEntities.map((entity) => [entity.id, entity]));
     const gaps = new Map();
     for (const relationship of rawRelationships) {
       if (!relationship.label) continue;
@@ -216,7 +226,7 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes })
       const to = byId.get(relationship.to);
       if (![from?.col, to?.col].every(Number.isInteger) || Math.abs(from.col - to.col) !== 1) continue;
       const gap = Math.min(from.col, to.col);
-      const demand = Math.ceil(relationshipLabelWidth(relationship.label, relationship) + LABEL_GLYPH_CLEARANCE * 2);
+      const demand = labelGap(relationship);
       gaps.set(gap, Math.max(gaps.get(gap) || 0, demand));
     }
     return gaps.size ? gaps : null;

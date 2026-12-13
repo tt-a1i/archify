@@ -8,7 +8,7 @@ import { resolveGridCrossings } from '../architecture/grid-crossings.mjs';
 import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 
-export function createErdRouting({ er, layoutState, getValidation, getSvg, getRelationshipPlan }) {
+export function createErdRouting({ er, layoutState, automaticCells, getValidation, getSvg, getRelationshipPlan }) {
   const { grid, layout, autoGridGeometry, relationshipLabelWidth, entities, relationships, markerStyleOf, MARKER_GLYPH_WIDTH, MARKER_HEIGHT, MARKER_STROKE_WIDTH, erLegendEntries, scene, viewBox } = layoutState;
 
   const LANE_STEP = 12;
@@ -222,6 +222,9 @@ export function createErdRouting({ er, layoutState, getValidation, getSvg, getRe
       // ERD_PORT_SPACING, which the trunk bridge is derived from).
       maxPortSpacing: ERD_PORT_SPACING,
       minimumPortSpacing: Math.ceil(MARKER_HEIGHT + MARKER_STROKE_WIDTH),
+      // Tables share a top edge in their row, so even wildly different
+      // field counts can leave room for one straight horizontal link.
+      alignAcrossFace: automaticCells,
       // Greedy planning routes each relationship against only the earlier ones, so
       // a later route could cross an earlier corridor while an empty side of the
       // table was free. Architecture's bounded readability sweep re-plans one
@@ -308,7 +311,12 @@ export function createErdRouting({ er, layoutState, getValidation, getSvg, getRe
   // anything authored (route/via/labelAt) keeps its own line. The trunk is only
   // a preferred candidate: a route that would break the endpoint contract or
   // clip an entity falls back to the ordinary families and stays unbundled.
-  const TRUNK_OFFSETS = [16, 22, 12, 28];
+  // On an unplaced draft put the bus beyond the 24px cardinality glyph
+  // and its rounded approach. Reserve separate lanes for different hubs.
+  const trunkStart = MARKER_GLYPH_WIDTH + 6;
+  const TRUNK_OFFSETS = automaticCells
+    ? [trunkStart, trunkStart + LANE_STEP, trunkStart + 2 * LANE_STEP, MARKER_GLYPH_WIDTH, 18]
+    : [16, 22, 12, 28];
   const TRUNK_SNAP = LANE_STEP;
   // One port step of uncovered bus is a bus with a gap in it: the branches were
   // spread by ERD_PORT_SPACING, so the gap they leave is exactly that wide. Two
@@ -406,7 +414,7 @@ export function createErdRouting({ er, layoutState, getValidation, getSvg, getRe
       for (const offset of TRUNK_OFFSETS) {
         const candidate = base + outward * offset;
         if (!clearsSpan(candidate)) continue;
-        const near = chosenLines.find((line) => line.axis === group.axis
+        const near = !automaticCells && chosenLines.find((line) => line.axis === group.axis
           && line.styleKey === group.styleKey
           && Math.abs(line.coordinate - candidate) < TRUNK_SNAP);
         // A snapped coordinate serves another group's span; it must clear this
@@ -416,7 +424,7 @@ export function createErdRouting({ er, layoutState, getValidation, getSvg, getRe
         // have to render in one group's dash language, so the next offset is
         // tried until the two lines are a lane apart.
         const clashing = chosenLines.some((line) => line.axis === group.axis
-          && line.styleKey !== group.styleKey
+          && (automaticCells || line.styleKey !== group.styleKey)
           && Math.abs(line.coordinate - candidate) < TRUNK_SNAP);
         if (clashing) continue;
         group.coordinate = near ? near.coordinate : candidate;

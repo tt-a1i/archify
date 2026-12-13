@@ -158,6 +158,8 @@ export function createArchitectureRouter(components, connections, {
  *   without altering authored controls or using a new routing corridor.
  * @param {boolean} [options.countSharedEndpointCrossings = false] include
  *   all route pairs in architecture crossing counts and acceptance checks.
+ * @param {boolean} [options.alignAcrossFace = false] try an unshared port
+ *   anywhere on its clear face when one centre falls on the other face.
  */
 export function createRouter(components, connections = [], {
   frames = [],
@@ -172,6 +174,7 @@ export function createRouter(components, connections = [], {
   portOrderFor = null,
   maxPortSpacing = null,
   minimumPortSpacing = 0,
+  alignAcrossFace = false,
   preferredCandidates = null,
   compositionFloors = true,
   crossingFreeGridFirst = false,
@@ -472,6 +475,7 @@ export function createRouter(components, connections = [], {
 
   function alignFacingPorts(conn, from, to, start, end, fromSide, toSide, ports) {
     return alignAutomaticFacingPorts(conn, from, to, start, end, fromSide, toSide, ports, {
+      useFullFace: alignAcrossFace,
       accept: points => routeClearsEndpointComponents(points, from, to) && routeClearsComponents(conn, points),
     });
   }
