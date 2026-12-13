@@ -74,6 +74,37 @@ test('a rejection branch clears the intervening card without wrapping outside th
   assert.ok(edges.filter(edge => edge.id !== 'error').every(edge => edge.points.length === 2));
 });
 
+test('a labeled vertical bypass leaves the direct continuation clear', () => {
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Queue a report', output: 'report.html' },
+    lanes: ['reader', 'api', 'queue'].map(id => ({ id, label: id })),
+    nodes: [
+      { id: 'read', lane: 'reader', col: 0 },
+      { id: 'notify', lane: 'reader', col: 1 },
+      { id: 'check', lane: 'api', col: 0 },
+      { id: 'save', lane: 'api', col: 1 },
+      { id: 'retry', lane: 'queue', col: 0 },
+    ].map(node => ({ ...node, type: 'backend', label: node.id })),
+    edges: [
+      { id: 'store', from: 'check', to: 'save', role: 'main' },
+      { id: 'defer', from: 'read', to: 'retry', role: 'error', label: 'queue it' },
+      { id: 'post', from: 'read', to: 'notify', role: 'branch', label: 'ping' },
+      { id: 'submit', from: 'read', to: 'check', role: 'main', label: 'validate it' },
+    ],
+  };
+  const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(result.ok, true, result.error);
+  const { edges, labels } = result.receipt;
+  const bypass = edges.find(edge => edge.id === 'defer').points;
+  const direct = edges.find(edge => edge.id === 'submit').points;
+  const label = labels.find(item => item.edge === 'defer');
+  assert.equal(bypass.length, 4);
+  assert.equal(direct.length, 2);
+  assert.ok(Math.abs(label.x - bypass[1][0]) - label.width / 2 <= 8.01);
+  assert.ok(Math.abs(label.x - direct[0][0]) > label.width / 2);
+});
+
 test('automatic counterflows share a gap as two straight arrows with captions on the outside', () => {
   for (const vertical of [false, true]) {
     const workflow = {

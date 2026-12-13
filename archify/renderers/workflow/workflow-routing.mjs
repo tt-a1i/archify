@@ -203,7 +203,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     routeClearsUnrelatedNodes, firstRouteNodeCollision, candidateLabelRect, sceneLabelObstacles,
     readableCandidateIsFeasible, readablePresetRejection, isReadableAutomaticRoute,
     independentAutomaticRoute, readableCandidateCost, readableAutomaticCandidateSet,
-    workflowEdgeLabelPoint, outsideStraightLabel,
+    workflowEdgeLabelPoint, outsideStraightLabel, verticalBypassIsFeasible,
   } = candidates;
 
   // Bind route lookups before port allocation can evaluate any candidate.
@@ -928,15 +928,25 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const midX = (from.cx + to.cx) / 2;
     const lowY = Math.min(from.cy, to.cy);
     const highY = Math.max(from.cy, to.cy);
+    const span = { start: [from.cx, from.cy], end: [to.cx, to.cy] };
+    const blocked = node => node !== from && node !== to && segmentIntersectsRect(span, node);
+    const canSlide = edge.label && !fixedGeometry && !hasAuthoredLabelPlacement(edge) && edge.bias === undefined
+      && [...nodes.values()].some(blocked);
+    const feasible = canSlide ? verticalBypassIsFeasible : readableCandidateIsFeasible;
+    const { endpoint, direct: wide } = HARD_ROUTE_RHYTHM;
     const tracks = [...new Set([...nodes.values()]
       .filter(node => node.y <= highY && node.y + node.height >= lowY)
-      .flatMap(node => [node.x - 8, node.x + node.width + 8]))]
+      .flatMap(node => {
+        const right = node.x + node.width;
+        const near = [node.x - endpoint, right + endpoint];
+        return canSlide && blocked(node) ? [...near, node.x - wide, right + wide] : near;
+      }))]
       .filter(x => x >= layout.laneX + 4 && x <= layout.laneX + layout.laneW - 4)
       .sort((a, b) => Math.abs(a - midX) - Math.abs(b - midX) || a - b).slice(0, 24);
     const plans = [];
     for (const start of starts) for (const end of ends) for (const x of tracks) {
       const points = joinRoutePoints(start, corridorViaX(start, end, fromSide, toSide, x), end);
-      if (!readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)) continue;
+      if (!feasible(edge, points, from, to, fromSide, toSide)) continue;
       plans.push({
         points, fromSide, toSide, family: 'internal-detour',
         cost: readableCandidateCost(edge, points, CANDIDATE_ORDINALS.internalDetourBase + plans.length, naturalFromSide, naturalToSide),
@@ -991,6 +1001,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       }).filter(automaticPortClearance(edge, node, side));
     }
     const direction = Math.sign(b[axis] - a[axis]);
+    const feasible = horizontal ? readableCandidateIsFeasible : verticalBypassIsFeasible;
     const plans = [];
     tracks: for (const [side, track] of tracks) {
       if (track < 0) continue;
@@ -999,7 +1010,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       for (const start of slots(from, side, direction)) {
         for (const end of ends) {
           const points = [start, corner(start), corner(end), end];
-          if (!readableCandidateIsFeasible(edge, points, from, to, side, side)) continue;
+          if (!feasible(edge, points, from, to, side, side)) continue;
           const cost = readableCandidateCost(edge, points, CANDIDATE_ORDINALS.bypassBase + plans.length,
             naturalFromSide, naturalToSide);
           if (cost.properCrossingCount || cost.sharedCorridorPx || cost.unrelatedBendContactCount) continue;
