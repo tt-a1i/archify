@@ -356,14 +356,15 @@ test('a return caption can borrow part of the right margin without clipping the 
   assert.equal(result.check.composition.metrics.rawCrossings, 0);
 });
 
-test('a labelled self-loop leaves adjacent worker states room for direct two-way transitions', async () => {
+test('a labelled self-loop leaves direct two-way transitions and a compact chain below', async () => {
   const mainPath = ['queued', 'submitted', 'reported'];
-  const states = [...mainPath, 'working', 'idle', 'stopped'].map(id => state(id));
+  const states = [...mainPath, 'working', 'idle', 'stopped', 'starting', 'running'].map(id => state(id));
   const transitions = [
     ['queued', 'submitted', '启动就绪，认领成功'], ['submitted', 'reported'],
     ['submitted', 'submitted', '确认序号不符，拒收汇报'], ['submitted', 'queued'],
     ['queued', 'working'], ['working', 'idle'], ['working', 'stopped'],
     ['idle', 'stopped', '终端退出且无替代进程'], ['stopped', 'idle', '启动成功，无未结单'],
+    ['stopped', 'starting', '启动新进程'], ['starting', 'running', '首段有效输出'],
   ].map(([from, to, label], i) => ({ id: 'step' + i, from, to, label }));
   const result = await render(base({ mainPath, states, transitions }));
   assert.equal(result.code, 0, result.stderr);
@@ -372,6 +373,13 @@ test('a labelled self-loop leaves adjacent worker states room for direct two-way
   assert.equal(stop.length, 2);
   assert.equal(start.length, 2);
   assert.notEqual(stop[0][1], start[0][1]);
+  // The two short vertical labels each fit in less than a state height.
+  for (const [from, to] of [['stopped', 'starting'], ['starting', 'running']]) {
+    const upper = box(result.svg, from);
+    const gap = box(result.svg, to).y - upper.y - upper.height;
+    assert.ok(gap > 0 && gap <= upper.height, `unneeded vertical space at ${from}: ${gap}`);
+  }
+  assert.equal(edgeLabels(result.svg).length, transitions.filter(edge => edge.label).length);
   assert.equal(result.check.composition.metrics.rawCrossings, 0);
   assert.deepEqual(renderedArrowheadMasks(result.svg), []);
 });

@@ -64,7 +64,8 @@ const textClass = {
 function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile, discoverFixes = true, fit = 'normal' }) {
   const compactSpine = fit !== 'normal';
   const packed = fit === 'packed';
-  const reflow = fit === 'reflow' || packed;
+  const shortRows = fit === 'shortRows';
+  const reflow = fit === 'reflow' || packed || shortRows;
   const framePad = reflow ? 18 : FRAME_PAD;
   const transitions = asArray(lifecycle.transitions);
   const mainPath = asArray(lifecycle.mainPath);
@@ -234,12 +235,25 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   // Each round tries ports pulled toward their partners and ports spread evenly,
   // and keeps the placed layout with the fewest bends and short jogs.
   const canReflow = !compactSpine && transitions.length <= 80;
+  function fitBranches(maxLength = Infinity) {
+    // With three or more gaps, budgeting for a long vertical caption in
+    // every gap can push a whole row off screen. Try the shorter tracks
+    // first, with the same ink, label and arrowhead checks as full spacing.
+    const modes = rowCount >= 4 ? ['shortRows', 'reflow', 'packed'] : ['reflow', 'packed'];
+    for (const mode of modes) {
+      const fitted = fitCandidate(mode);
+      if (fitted && fitted.length <= maxLength) return fitted;
+    }
+  }
   // Do not widen rows five times when even the minimum spine cannot fit.
   if (canReflow && spineFloorPx > readableWidthBudget) {
-    const fitted = fitCandidate('reflow') || fitCandidate('packed');
+    const fitted = fitBranches();
     if (fitted) return fitted;
   }
-  const baseSpacing = { spineGap: compactSpine ? 40 : 72, rowGap: 44, drop: 58, firstTrack: 34 };
+  const baseSpacing = {
+    spineGap: compactSpine ? 40 : 72, rowGap: 44,
+    drop: shortRows ? STATE_H / 2 : 58, firstTrack: shortRows ? PORT_PAD : 34,
+  };
   let spacing = baseSpacing;
   let geometry;
   let round0Geometry;
@@ -256,7 +270,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     // layout() positions the shared states, so restore the first plan if it won.
     return best === candidates.at(-1) ? best : layout({ ...options, ports: best.ports });
   }
-  for (let round = 0; round < SPACING_ROUNDS; round += 1) {
+  for (let round = 0; round < (shortRows ? 2 : SPACING_ROUNDS); round += 1) {
     geometry = layoutWithPorts(spacing, round === 0);
     if (round === 0) round0Geometry = geometry;
     if (!geometry.unplacedLabels.length) break;
@@ -266,7 +280,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const nextMainPathWidth = MARGIN_X * 2 + mainPathStateWidth
       + minimumSpineGaps.reduce((sum, minimum) => sum + Math.max(nextSpineGap, minimum), 0);
     spacing = { spineGap: nextMainPathWidth > readableWidthBudget ? spacing.spineGap : nextSpineGap,
-      rowGap: spacing.rowGap + 28, drop: spacing.drop + 14, firstTrack: spacing.firstTrack + 6 };
+      rowGap: spacing.rowGap + 28, drop: spacing.drop + 14, firstTrack: spacing.firstTrack + (shortRows ? 0 : 6) };
   }
 
   // More vertical spacing cannot free a caption trapped between parallel
@@ -527,7 +541,6 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       arc.rise + (topSelfLoops.has(arc.transition) ? LABEL_GAP + arc.labelHeight : arc.labelHeight / 2)))
       : MARGIN_TOP + Math.max(0, ...arcs.map(arc => arc.rise)) + (arcs.some(arc => hasLabel(arc.transition)) ? 12 : 0);
 
-    firstTrack += frameClearance;
     const ports = new Map();
     const portOf = (id, side, key) => ports.get(`${id}|${side}`)?.get(key);
     const requestPort = (id, side, key, otherX, order) => {
@@ -697,6 +710,9 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
         state.cy = rowTop[row] + state.height / 2;
       }
       const bottom = rowTop[row] + rowHeights[row];
+      // The compact option reserves frame padding only below the main
+      // path. Lower tracks already reserve the measured caption heights.
+      const inset = firstTrack + (shortRows && row > 0 ? 0 : frameClearance);
       const active = runs.filter(run => run.connector.gap === row);
       const count = assignTracks(active);
       if (clearanceRetry && count) {
@@ -706,7 +722,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
             heights[track] = Math.max(heights[track], labelBox(connector.transition).height);
           }
         }
-        const y = [bottom + Math.max(firstTrack, heights[0] / 2 + CLEARANCE)];
+        const y = [bottom + Math.max(inset, heights[0] / 2 + CLEARANCE)];
         for (let i = 1; i < count; i += 1) {
           y.push(y[i - 1] + Math.max(TRACK_STEP, (heights[i - 1] + heights[i]) / 2 + 4,
             Math.max(heights[i - 1], heights[i]) / 2 + CLEARANCE));
@@ -715,8 +731,8 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
         if (row + 1 < rowCount) rowTop.push(y.at(-1) + Math.max(drop, heights.at(-1) / 2 + CLEARANCE));
         continue;
       }
-      trackY[row] = (track) => bottom + firstTrack + track * TRACK_STEP;
-      if (row + 1 < rowCount) rowTop.push((count ? trackY[row](count - 1) : bottom + firstTrack) + drop);
+      trackY[row] = (track) => bottom + inset + track * TRACK_STEP;
+      if (row + 1 < rowCount) rowTop.push((count ? trackY[row](count - 1) : bottom + inset) + drop);
     }
     const rowBottom = (row) => rowTop[row] + rowHeights[row];
 
@@ -1742,7 +1758,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   }
   if (canReflow && spineFloorPx <= readableWidthBudget
       && (canvasWidth > readableWidthBudget || geometry.unplacedLabels.length)) {
-    const fitted = fitCandidate('reflow') || fitCandidate('packed');
+    const fitted = fitBranches();
     if (fitted) return fitted;
   }
   validateLayout();
@@ -1766,11 +1782,8 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     if (crossings >= 2) {
       // When the original already fits, avoid trading a crossing for a
       // diagram full of long detours. Try tighter rows only when necessary.
-      const limit = routeLength(geometry.routes) * 1.5;
-      for (const mode of ['reflow', 'packed']) {
-        const fitted = fitCandidate(mode);
-        if (fitted && fitted.length <= limit) return fitted;
-      }
+      const fitted = fitBranches(routeLength(geometry.routes) * 1.5);
+      if (fitted) return fitted;
     }
   }
 
