@@ -34,19 +34,22 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
   };
   const length = points => cachedSegments(points).reduce((sum, { start, end }) => sum
     + Math.abs(start[0] - end[0]) + Math.abs(start[1] - end[1]), 0);
-  const distance = (points, rect, limit = 36) => Math.min(...cachedSegments(points)
-    .map(segment => segmentRectClearanceWithin(segment, rect, limit)));
-  const masks = (points, rect) => distance(points, rect, 4) + 0.0001 < 4;
+  function distance(points, rect, limit = 36) {
+    let nearest = Infinity;
+    for (const segment of cachedSegments(points)) {
+      nearest = Math.min(nearest, segmentRectClearanceWithin(segment, rect, limit));
+      if (nearest === 0) break;
+    }
+    return nearest;
+  }
+  const masksAt = gap => gap + 0.0001 < 4;
+  const masks = (points, rect) => masksAt(distance(points, rect, 4));
   const crossingCount = (a, b) => cachedSegments(a).reduce((sum, s) => sum + cachedSegments(b)
     .filter(t => properSegmentIntersection(s.start, s.end, t.start, t.end)).length, 0);
   let currentLabels = labels, currentRoutes = routes;
   let searches = 0;
   const rectangles = [...nodes, ...titles];
   const borderSegments = frames.flatMap(frameBorderSegments);
-  const clearRect = (rect, index) => rect.x >= 0 && rect.y >= 0
-    && rect.x + rect.width <= viewBox[0] && rect.y + rect.height <= placementBottom
-    && !rectangles.some(node => rectsOverlap(rect, node, 2))
-    && !currentLabels.some((other, i) => i !== index && rectsOverlap(rect, other, 2));
   const intrudes = (route, points) => nodes.some(node => cachedSegments(points).some((segment, index) => (
     !((node.id === route.relation.from && index === 0)
       || (node.id === route.relation.to && index === points.length - 2))
@@ -135,11 +138,14 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
     // constraints depend only on the bridge and the obstacles in this search.
     const bridgeClearance = new Map();
     for (const x of xs) {
-      if (x + label.width < minOwnX || x > maxOwnX) continue;
+      if (x < 0 || x + label.width > viewBox[0] || x + label.width < minOwnX || x > maxOwnX) continue;
+      // All slots at this x share the same horizontal clearance.
+      const obstacles = neighbours.filter(rect => rect.x < x + label.width + 2 && x < rect.x + rect.width + 2);
       for (const y of ys) {
-        if (y + label.height < minOwnY || y > maxOwnY) continue;
+        if (y < 0 || y + label.height > placementBottom || y + label.height < minOwnY || y > maxOwnY) continue;
         const rect = { ...label, x, y, lx: x + label.width / 2, ly: y + (label.ly - label.y) };
-        if (!clearRect(rect, labelIndex)) continue;
+        if (obstacles.some(other => rectsOverlap(rect, other, 2))) continue;
+        let blocked, stableDistance;
         for (const points of ownOptions.values()) {
           const ownDistance = distance(points, rect);
           if (!(ownDistance >= 4 && ownDistance <= 36)) continue;
@@ -149,11 +155,21 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
             bridgeClearance.set(points, bridgeClear);
           }
           if (!bridgeClear) continue;
-          const blocked = currentRoutes.filter(route => route !== own && masks(route.points, rect));
-          if (refine && (blocked.length || !refine(rect, ownDistance))) continue;
-          if (blocked.length > 4 || blocked.some(route => hasPinnedFlowGeometry(route.relation))) continue;
-          const stableDistance = Math.min(...currentRoutes.filter(route => route !== own && !blocked.includes(route))
-            .map(route => distance(route.points, rect)));
+          // Each bridge tests the same plate against the same neighbours.
+          // One scan finds both the blockers and the nearest stable route.
+          if (!blocked) {
+            blocked = [];
+            stableDistance = Infinity;
+            for (const route of currentRoutes) {
+              if (route === own) continue;
+              const gap = distance(route.points, rect);
+              if (masksAt(gap)) blocked.push(route);
+              else stableDistance = Math.min(stableDistance, gap);
+            }
+            if (blocked.length > 4 || (refine && blocked.length)
+              || blocked.some(route => hasPinnedFlowGeometry(route.relation))) break;
+          }
+          if (refine && !refine(rect, ownDistance)) continue;
           if (refine ? ownDistance >= stableDistance : ownDistance > stableDistance + 0.0001) continue;
           candidates.push({ rect, points, blocked, ownDistance, move: Math.hypot(x - label.x, y - label.y) });
         }
