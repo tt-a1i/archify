@@ -720,8 +720,6 @@
         finishText(false);
         cancelDrag();
         clearSelection();
-        if (pendingDraft) forgetDraft(pendingDraft);
-        showNextDraft();
         closePopover();
         const all = [...nodes.values(), ...edges.values(), ...groups.values()];
         write(all.filter(edited).map(owner => change(owner, owner.base)), 'after');

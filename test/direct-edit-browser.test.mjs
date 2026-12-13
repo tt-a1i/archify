@@ -472,8 +472,19 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     await key('E', shift);
     assert.deepEqual(await edits(), empty);
     await click('#edit-restore');
+    const first = (await edits()).nodes;
+    const both = { api: { dx: 4, dy: 0 }, db: { dx: 0, dy: -2 } };
+    // Storage enumeration can offer either tab first.
+    assert.deepEqual(first, first.api ? { api: both.api } : { db: both.db });
+    await click('#edit-reset');
+    await open();
+    await key('E', shift);
+    assert.deepEqual(await edits(), empty);
+    assert.equal(await run("document.getElementById('direct-edit-draft').hidden"), false);
+    // Reapply the first edit so Restore must merge the other tab's edit.
+    assert.equal(await run(`Archify.directEdit.applyPatch({...Archify.directEdit.patch(), nodes: ${JSON.stringify(first)}})`), true);
     await click('#edit-restore');
-    assert.deepEqual((await edits()).nodes, { api: { dx: 4, dy: 0 }, db: { dx: 0, dy: -2 } });
+    assert.deepEqual((await edits()).nodes, both);
     await click('#edit-reset');
     await open();
     await key('E', shift);
