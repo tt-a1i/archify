@@ -13,7 +13,7 @@ import { createDataflowOutput } from './dataflow-svg.mjs';
 import { createDataflowProposals, labelEditFits } from './dataflow-proposals.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 
-import { asArray, anchor, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
+import { asArray, anchor, collectAmbiguousCorridors, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
 
 const repairs = createDataflowRepairs({ compileDataflowScene, compileRepairCandidate, measureDataflow });
 
@@ -141,11 +141,12 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
   const finish = result => result.finishRouting ? result.finishRouting() : result;
   try {
     const chosen = finish(compileInferredRows(baseline, ordered, alternative, compile, options.dataflow.flows));
-    if (!distribute || !automaticRows || !chosen.routing?.mergedTurns || !chosen.crossings
+    if (!distribute || !automaticRows || !chosen.crossings || !chosen.routing
+      || (!chosen.routing.mergedTurns && chosen.budget.maxBends < 4)
       || nodes.some(node => node.height !== undefined)) return chosen;
-    // The shortest rows can stack multiple bends on one shaft. Try one
-    // wider distribution only if the completed routes still have both
-    // coincident turns and crossings. Compare actual paths and labels.
+    // A blocked stage can force a long detour or put several bends
+    // along one shaft. Try one wider distribution only when these
+    // routes still cross. Compare actual paths and labels.
     const rows = distribute();
     if (!rows) return chosen;
     return withIsolatedDiagnosticRecording(() => {
@@ -187,14 +188,25 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
   }
 }
 
+// An exchange can share a long segment in opposite directions without
+// the coincident bends counted at a fan-in or fan-out.
+function sharedCorridorCount({ routes }) {
+  return collectAmbiguousCorridors({
+    routedRelations: [...routes].map(([relation, { points }]) => ({ relation, points })),
+    includeSharedEndpoints: () => true,
+  }).length;
+}
+
 function clearsCrowdedTurns(before, after) {
   const a = before.routing, b = after.routing;
-  return b && b.mergedTurns < a.mergedTurns && b.touchingTurns <= a.touchingTurns
+  return b && b.mergedTurns <= a.mergedTurns && b.touchingTurns <= a.touchingTurns
+    && (b.mergedTurns < a.mergedTurns || b.crossings < a.crossings || after.budget.maxBends < before.budget.maxBends)
     && b.crossings <= a.crossings && b.bends < a.bends
     && b.width <= a.width && b.height <= a.height + 36
     && after.distance + 48 * b.bends <= before.distance + 48 * a.bends
     && after.budget.maxBends <= before.budget.maxBends
     && after.budget.maxStretch <= Math.max(1.35, before.budget.maxStretch) + 0.0001
+    && sharedCorridorCount(b) <= sharedCorridorCount(a)
     && detachedFlowLabels(b.routes).size <= detachedFlowLabels(a.routes).size
     && (!before.svg.includes(' data-legend=""') || after.svg.includes(' data-legend=""'));
 }

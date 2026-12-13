@@ -322,6 +322,11 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
         }
         for (let j = 0; j < i; j++) {
           const [c, d] = tracks[j];
+          // A flow skipping this stage still uses its source row as a
+          // placeholder. On the congestion retry it can turn before the
+          // stage. Charge for blocked lanes above, but defer crossings
+          // with that placeholder to the finished routes.
+          if (distribute && (a === b || c === d)) continue;
           if ((rows[a] - rows[c]) * (rows[b] - rows[d]) < 0) score += inversion;
         }
       }

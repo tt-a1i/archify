@@ -136,6 +136,22 @@ function routeGrid(nodes, edges, stages = ['Input', 'Transform', 'Output']) {
   return paths.map(path => path.points);
 }
 
+function assertSeparateTracks(paths, edges) {
+  assert.deepEqual(collectAmbiguousCorridors({
+    routedRelations: edges.map(([from, to], i) => ({ relation: { from, to }, points: paths[i] })),
+    includeSharedEndpoints: () => true,
+  }), []);
+  let crossings = 0;
+  for (const [i, path] of paths.entries()) {
+    for (const peer of paths.slice(i + 1)) {
+      path.slice(1).forEach((p, k) => peer.slice(1).forEach((q, j) => {
+        if (properSegmentIntersection(path[k], p, peer[j], q)) crossings++;
+      }));
+    }
+  }
+  assert.ok(crossings <= 1, `${crossings} crossings in the grid`);
+}
+
 test('a required vertical attachment orders free rows in either direction without locking the other stages', () => {
   for (const down of [true, false]) {
     const [raw, states, cleaned] = routeGrid(
@@ -170,6 +186,22 @@ test('a short branch around a sibling can leave the whole output column free of 
   }
 });
 
+test('a stage-skipping input leaves room for direct requests and replies in the middle stage', () => {
+  const edges = [
+    ['client', 'tasks'], ['setting', 'runner'], ['tasks', 'ledger'], ['bus', 'screen'],
+    ['artifact', 'preview'], ['tasks', 'client'], ['client', 'runner'], ['client', 'bus'],
+    ['start', 'ledger'], ['start', 'client'], ['tasks', 'runner'], ['preview', 'ledger'],
+  ];
+  const paths = routeGrid(
+    [['client', 0], ['start', 0], ['setting', 0], ['tasks', 1], ['bus', 1], ['artifact', 1],
+      ['runner', 1], ['ledger', 2], ['screen', 2], ['preview', 2]],
+    edges.map(([from, to]) => [from, to, 'Value']),
+  );
+  assert.ok(paths.every(path => path.length <= 4));
+  assert.ok(paths.filter(path => path.length === 2).length >= 9);
+  assertSeparateTracks(paths, edges);
+});
+
 test('a long fan with three shared destinations leaves separate tracks for incoming requests', () => {
   const edges = [
     ['authForm', 'issue'], ['identity', 'issue'], ['issue', 'identity'], ['issue', 'issued'],
@@ -184,19 +216,7 @@ test('a long fan with three shared destinations leaves separate tracks for incom
     edges.map(([from, to, label, props]) => [from, to, label ?? 'Rows', props]),
     ['Input', 'Access', 'Storage', 'Output'],
   );
-  assert.deepEqual(collectAmbiguousCorridors({
-    routedRelations: edges.map(([from, to], i) => ({ relation: { from, to }, points: paths[i] })),
-    includeSharedEndpoints: () => true,
-  }), []);
-  let crossings = 0;
-  for (const [i, path] of paths.entries()) {
-    for (const peer of paths.slice(i + 1)) {
-      path.slice(1).forEach((p, k) => peer.slice(1).forEach((q, j) => {
-        if (properSegmentIntersection(path[k], p, peer[j], q)) crossings++;
-      }));
-    }
-  }
-  assert.ok(crossings <= 1, `${crossings} crossings across the fan`);
+  assertSeparateTracks(paths, edges);
 });
 
 test('a stage-skipping flow reserves a clear row even with zero adjacent-stage inversions', () => {
