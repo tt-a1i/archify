@@ -223,6 +223,30 @@ function crowdedQuery(replyY) {
   };
 }
 
+test('Sequence offers one optional schedule when the fixed canvas also overflows', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = {
+    meta: { viewBox: [1360, 1040] },
+    participants: ['api', 'auth', 'cache', 'tasks', 'db'].map(id => ({ id, label: id, type: 'backend' })),
+    segments: [{ label: 'Admission', from: 165, to: 241 }],
+    messages: [
+      { from: 'api', to: 'auth', y: 215, label: 'Renew', note: 'Verify caller and authorize the session' },
+      { from: 'auth', to: 'cache', y: 300, label: 'Read', note: 'Use the latest session key for the current tenant' },
+      { from: 'cache', to: 'auth', y: 330, label: 'Key', variant: 'return' },
+    ],
+  };
+  const issue = failedDiagnostic(await validate(diagram), 'sequence/note-overlap');
+  assert.match(issue.supportedFixes[0], /If the canvas and vertical positions are flexible/);
+  const repaired = applyVerifiedRepair(diagram, issue, 'sequence', 'optional-auto-canvas-schedule', [
+    { op: 'remove', path: '/meta/viewBox' },
+    { op: 'replace', path: '/messages/2/y', value: 355 },
+    // The first note gains a line on the narrower canvas and must stay inside Admission.
+    { op: 'replace', path: '/segments/0/to', value: 248 },
+  ]);
+  assert.equal((await validate(repaired)).ok, true);
+  await diagramCheck(t, 'sequence')(repaired);
+});
+
 test('Sequence note repairs keep the database result before the client reply', async t => {
   const validate = fastShowcase(t, 'sequence');
   const diagram = crowdedQuery(244);

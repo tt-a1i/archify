@@ -1389,7 +1389,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       && !rectsOverlap(messageLabelBox(a), messageLabelBox(b));
   }
 
-  function proposeSchedule(rows, rowGap) {
+  function proposeSchedule(rows, rowGap, originalNotes) {
     const messages = asArray(sequence.messages);
     const ys = messages.map(message => message.y);
     const newY = [...ys];
@@ -1461,7 +1461,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     }
 
     const boundaries = mapScheduleBoundaries(sequence, scheduled.map(i => ys[i]), scheduled.map(i => newY[i]),
-      scheduled.map(i => obstacles[i][2]), readableMessages);
+      scheduled.map(i => obstacles[i][2]), readableMessages, originalNotes);
     if (!boundaries) return null;
     const changes = [];
     const replace = (path, oldValue, value) => {
@@ -1764,7 +1764,7 @@ function preservesMessageRegions(sequence, message, moved, note, movedNote, cand
   return true;
 }
 
-function mapScheduleBoundaries(sequence, ys, newY, notes, showcase) {
+function mapScheduleBoundaries(sequence, ys, newY, notes, showcase, originalNotes) {
   const boundaries = new Map();
   for (const collection of ['segments', 'activations']) {
     const clearance = showcase && collection === 'segments' ? SEGMENT_CLEARANCE : 0;
@@ -1785,7 +1785,11 @@ function mapScheduleBoundaries(sequence, ys, newY, notes, showcase) {
           }
           if (collection !== 'segments' || !notes[i]) continue;
           const note = notes[i];
-          const noteSide = noteSideOfBoundary(note, original - y);
+          // A different canvas can change the line count. Determine membership
+          // on the authored canvas and reserve space for the new line breaks.
+          const noteSide = originalNotes
+            ? noteSideOfBoundary(originalNotes[i], original)
+            : noteSideOfBoundary(note, original - y);
           if (noteSide < 0) range.min = Math.max(range.min, newY[i] + note.y + note.height);
           if (noteSide > 0) range.max = Math.min(range.max, newY[i] + note.y);
         }
@@ -1793,7 +1797,10 @@ function mapScheduleBoundaries(sequence, ys, newY, notes, showcase) {
     }
   }
   const ordered = [...boundaries].sort(([a], [b]) => a - b);
-  const steps = ordered.map(([original], i) => i === 0 ? 1 : Math.min(1, original - ordered[i - 1][0]));
+  // When reflowing onto a flexible canvas, keep a visible gap between
+  // phases instead of squeezing the two borders onto adjacent pixels.
+  const separation = originalNotes ? 2 * SEGMENT_CLEARANCE : 1;
+  const steps = ordered.map(([original], i) => i === 0 ? 1 : Math.min(separation, original - ordered[i - 1][0]));
   for (let i = ordered.length - 1; i >= 0; i--) {
     const [, range] = ordered[i];
     if (i + 1 < ordered.length) range.max = Math.min(range.max, ordered[i + 1][1].max - steps[i + 1]);
@@ -1813,7 +1820,7 @@ function mapScheduleBoundaries(sequence, ys, newY, notes, showcase) {
       const rightShift = newY[right] - ys[right];
       shift = leftShift + (rightShift - leftShift) * (original - ys[left]) / (ys[right] - ys[left]);
     }
-    const y = shift === 0 && original > lower && original >= range.min && original <= range.max
+    const y = shift === 0 && original >= lower + steps[i] && original >= range.min && original <= range.max
       ? original : Math.max(lower + steps[i], range.min, Math.min(range.max, Math.round(original + shift)));
     if (y <= lower || y > range.max) return null;
     range.y = lower = y;
@@ -2093,6 +2100,28 @@ function addVerifiedSchedule(sequence, diagnostics, {
     const { value } = clearSegmentEdge(messageY, edge, borderY);
     const frames = segments.map((frame, i) => i === index ? { ...frame, [edge]: value } : frame);
     if (verify({ ...sequence, segments: frames }).ok) return recordRepair([{ op: 'replace', path, value }]);
+  }
+
+  // No vertical edit alone can fix a canvas that already exceeds the Reader.
+  // Only offer a combined change after checking it against the original scene.
+  const viewBox = sequence.meta?.viewBox;
+  if (qualityProfile === 'showcase' && viewBox && canProbeSceneRepairs(sequence, { template })
+    && diagnostics.every(d => d.subject?.path)
+    && predictedFixedWidthOverflow({ viewBoxWidth: viewBox[0], viewBoxHeight: viewBox[1] })) {
+    const auto = { ...sequence, meta: { ...sequence.meta } };
+    delete auto.meta.viewBox;
+    const measured = evaluateSequence(auto, { qualityProfile });
+    if (measured.error?.archifyDiagnostics.some(({ code }) => !VERTICAL_PROBLEMS.has(code))) return;
+    const trial = measured.svg ? { candidate: auto, changes: [] }
+      : measured.proposeSchedule(rows, preferredRowGap, originalNotes);
+    if (trial && verify(trial.candidate).ok) {
+      addVerifiedSceneRepair(sequence, diagnostics, {
+        kind: 'optional-auto-canvas-schedule',
+        condition: 'If the canvas and vertical positions are flexible, ',
+        changes: [{ op: 'remove', path: '/meta/viewBox' }, ...trial.changes],
+      });
+    }
+    return;
   }
 
   let proposal = proposeSchedule(rows, preferredRowGap);

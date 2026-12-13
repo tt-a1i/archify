@@ -456,8 +456,11 @@ for (const profile of ['standard', 'showcase']) {
       assert.equal(diagnostic.subject.path, '/segments/0/to');
       assert.equal(diagnostic.evidence.borderY, 202);
       assert.equal(diagnostic.evidence.messageY, 200);
-      assert.deepEqual(diagnostic.supportedFixes, [
-        'set /segments/0/to to 204 to leave the message above it',
+      assert.ok(diagnostic.supportedFixes.includes('set /segments/0/to to 204 to leave the message above it'));
+      // The local border edit alone leaves this fixed 920×760 canvas too tall.
+      assert.deepEqual(diagnostic.evidence.verifiedRepair.changes, [
+        { op: 'remove', path: '/meta/viewBox' },
+        { op: 'replace', path: '/segments/0/to', value: 204 },
       ]);
     }
   });
