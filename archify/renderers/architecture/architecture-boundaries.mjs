@@ -186,19 +186,24 @@ export function createBoundaryLayout({
     if (clear(title.x)) return;
     const left = boundary.x + layout.boundaryLabelFrameInset;
     const right = boundary.x + boundary.width - layout.boundaryLabelFrameInset - footprint;
-    const band = titleRouteSegments.filter(({ start, end }) => (
-      Math.max(start[1], end[1]) >= title.y - 2 && Math.min(start[1], end[1]) <= title.y + title.height + 2
-    ));
-    const labelBlockers = [...connectionLabels, ...arrowBounds].filter((label) => (
-      label.y < title.y + title.height && label.y + label.height > title.y
-    ));
-    const x = [right, ...band.flatMap(({ start, end }) => [
-      Math.max(start[0], end[0]) + 8, Math.min(start[0], end[0]) - 8 - footprint,
-    ]), ...labelBlockers.flatMap((label) => [
-      label.x + label.width + 8, label.x - 8 - footprint,
-    ])].filter((value) => value >= left && value <= right)
-      .sort((a, b) => a - b)
-      .find(value => clear(value));
+    // A rail can have a wide clear interval between two outgoing routes
+    // even when the left, centre and right positions are all occupied.
+    function gapOnRail(y) {
+      const band = titleRouteSegments.filter(({ start, end }) => (
+        Math.max(start[1], end[1]) >= y - 2 && Math.min(start[1], end[1]) <= y + title.height + 2
+      ));
+      const labelBlockers = [...connectionLabels, ...arrowBounds].filter((label) => (
+        label.y < y + title.height && label.y + label.height > y
+      ));
+      return [right, ...band.flatMap(({ start, end }) => [
+        Math.max(start[0], end[0]) + 8, Math.min(start[0], end[0]) - 8 - footprint,
+      ]), ...labelBlockers.flatMap((label) => [
+        label.x + label.width + 8, label.x - 8 - footprint,
+      ])].filter((value) => value >= left && value <= right)
+        .sort((a, b) => a - b)
+        .find(value => clear(value, y));
+    }
+    const x = gapOnRail(title.y);
     if (x !== undefined) {
       title.x = x;
       return;
@@ -207,7 +212,7 @@ export function createBoundaryLayout({
     // Wide titles sometimes cannot fit on either side of a route on the top
     // rail. Try the unused bottom inset before changing the frame's footprint.
     const bottomRail = boundary.y + boundary.height - title.height - layout.boundaryLabelFrameInset;
-    const bottomX = [left, (left + right) / 2, right].find(value => clear(value, bottomRail));
+    const bottomX = [left, (left + right) / 2, right].find(value => clear(value, bottomRail)) ?? gapOnRail(bottomRail);
     if (bottomX !== undefined) {
       title.x = bottomX;
       title.y = bottomRail;

@@ -1,25 +1,114 @@
 import { betterScore } from './architecture-composition.mjs';
-import { AUTOMATIC_PORT_CORNER_GUTTER, READABLE_PORT_GAP, horizontalLabelClearance } from './routing-geometry.mjs';
+import { AUTOMATIC_PORT_CORNER_GUTTER, READABLE_PORT_GAP, READABLE_FRAME_GAP, connectionLabelBoxAt, horizontalLabelClearance } from './routing-geometry.mjs';
 import { move } from './structured-subtree-candidates.mjs';
 
-// Several siblings receive from one endpoint and all report back to
-// another. Bring the two endpoints to the same edge of their own frame,
-// then nest the returns around a single stack between them. Each sibling
-// can receive on the right and return on the left without crossing a peer.
-export function stackedFrameReturns({ boxes, titles }, connections) {
-  if (titles.boundaries.length !== 2 || boxes.size > 16) return;
-  const [group, main] = titles.boundaries.slice().sort((a, b) => a.wraps.length - b.wraps.length);
-  if (group.wraps.length < 2 || group.wraps.length > 4 || group.wraps.some(id => main.wraps.includes(id))) return;
+// Siblings all receive from one endpoint and report to another. A
+// reply to the sender is a separate edge from the report. Identify the
+// roles from adjacency, including when both frames have the same size.
+export function* frameReturnPlacements({ boxes, titles }, connections) {
+  const frames = titles.boundaries;
+  if (frames.length !== 2 || boxes.size > 16 || frames[0].wraps.some(id => frames[1].wraps.includes(id))) return;
   const incoming = id => connections.filter(edge => edge.to === id);
   const outgoing = id => connections.filter(edge => edge.from === id);
-  const sender = incoming(group.wraps[0])[0]?.from;
-  const receiver = outgoing(group.wraps[0])[0]?.to;
-  if (!main.wraps.includes(sender) || !main.wraps.includes(receiver) || sender === receiver) return;
-  if (!group.wraps.every(id => incoming(id).length === 1 && incoming(id)[0].from === sender
-    && outgoing(id).length === 1 && outgoing(id)[0].to === receiver)) return;
-
   const neighbors = id => [...incoming(id).map(edge => edge.from), ...outgoing(id).map(edge => edge.to)];
-  const outside = [...boxes.keys()].filter(id => !group.wraps.includes(id) && !main.wraps.includes(id));
+  const clearance = (a, b) => Math.max(0, ...connections.filter(edge =>
+    (edge.from === a && edge.to === b) || (edge.from === b && edge.to === a)).map(horizontalLabelClearance));
+  for (const group of frames) {
+    const main = frames.find(frame => frame !== group);
+    if (group.wraps.length < 2 || group.wraps.length > 4) continue;
+    const sender = incoming(group.wraps[0])[0]?.from;
+    const receiver = outgoing(group.wraps[0]).find(edge => edge.to !== sender)?.to;
+    if (!main.wraps.includes(sender) || !boxes.has(receiver) || group.wraps.includes(receiver)) continue;
+    if (!group.wraps.every(id => {
+      const requests = incoming(id);
+      const reports = outgoing(id);
+      return requests.length === 1 && requests[0].from === sender
+        && reports.filter(edge => edge.to === receiver).length === 1
+        && reports.length <= 2 && reports.every(edge => edge.to === sender || edge.to === receiver);
+    })) continue;
+    const outside = [...boxes.keys()].filter(id => !group.wraps.includes(id) && !main.wraps.includes(id));
+    const replies = group.wraps.filter(id => outgoing(id).length === 2).length;
+    const fan = { boxes, group, main, sender, receiver, outside, neighbors, clearance, replies };
+    if (replies) {
+      // Reports may reach the core through a single outside collector.
+      const relay = outside.includes(receiver) ? receiver : null;
+      if (!relay || (outgoing(relay).length === 1 && incoming(relay).length === group.wraps.length)) {
+        const entry = relay ? outgoing(relay)[0].to : receiver;
+        const beside = adjacentFrameReturns(fan, entry, relay, connections);
+        if (beside) yield beside;
+      }
+    }
+    if (main.wraps.includes(receiver)) {
+      const stacked = stackedFrameReturns(fan);
+      if (stacked) yield stacked;
+    }
+    return;
+  }
+}
+
+// Put reciprocal edges between facing cards. A second row of the core
+// carries their reports back above the fan, leaving the lower title rail
+// free. Place external cards on the side of their own core endpoint.
+function adjacentFrameReturns({ boxes, main, group, sender, outside, neighbors, clearance }, entry, relay, connections) {
+  if (!main.wraps.includes(entry) || entry === sender || main.wraps.length > 3) return;
+  const bridge = main.wraps.find(id => id !== entry && id !== sender);
+  if (bridge && !(neighbors(bridge).includes(sender) && neighbors(bridge).includes(entry))) return;
+  const peers = outside.filter(id => id !== relay);
+  const top = peers.filter(id => neighbors(id).every(peer => peer === entry));
+  const bottom = peers.filter(id => !top.includes(id));
+  if (top.length > 1 || bottom.length > 1 || peers.some(id =>
+    !neighbors(id).length || neighbors(id).some(peer => !main.wraps.includes(peer)))) return;
+  const width = id => boxes.get(id)?.width ?? 0;
+  const height = id => boxes.get(id)?.height ?? 0;
+  const corePad = main.pad ?? 30;
+  const fanPad = group.pad ?? 30;
+  const outerWidth = Math.max(0, ...peers.map(width));
+  const coreWidth = Math.max(width(entry), width(bridge || sender));
+  const outerGap = peers.length ? corePad + Math.max(72,
+    ...peers.flatMap(id => neighbors(id).map(peer => clearance(id, peer)))) : 0;
+  const coreX = outerWidth + outerGap + coreWidth / 2;
+  const hubX = bridge ? coreX + coreWidth / 2 + Math.max(72, clearance(bridge, sender)) + width(sender) / 2 : coreX;
+  const fanWidth = Math.max(...group.wraps.map(width));
+  const inset = Math.max(fanPad, corePad + (bridge ? 0 : (coreWidth - width(sender)) / 2));
+  const labelWidth = Math.max(0, ...connections.filter(edge => edge.label && (
+    (edge.from === sender && group.wraps.includes(edge.to)) || (edge.to === sender && group.wraps.includes(edge.from))
+  )).map(edge => connectionLabelBoxAt(edge, [0, 0]).width));
+  const fanX = hubX + width(sender) / 2 + Math.max(72, labelWidth + 2 * (inset + 4)) + fanWidth / 2;
+  const topHeight = Math.max(height(entry), height(relay), height(top[0]));
+  const rowGap = 2 * READABLE_FRAME_GAP;
+  const stack = group.wraps.reduce((h, id) => h + height(id) + rowGap, -rowGap);
+  // Only a relay occupies the rail directly above the second frame.
+  const topGap = fanPad + (relay ? corePad : READABLE_FRAME_GAP);
+  const lowerY = topHeight + topGap + Math.max(stack, height(bridge), height(sender), height(bottom[0])) / 2;
+  const moved = new Map(boxes);
+  function place(id, cx, cy, minHeight = 0) {
+    if (!id) return;
+    const card = boxes.get(id);
+    const h = card.size ? card.height : Math.max(card.height, minHeight);
+    moved.set(id, move({ ...card, height: h }, cx - card.width / 2, cy - h / 2));
+  }
+  place(top[0], outerWidth / 2, topHeight / 2);
+  place(entry, coreX, topHeight / 2);
+  place(relay, fanX, topHeight / 2);
+  place(bottom[0], outerWidth / 2, lowerY);
+  place(bridge, coreX, lowerY);
+  place(sender, hubX, lowerY, stack);
+  let y = lowerY - stack / 2;
+  for (const id of group.wraps) {
+    place(id, fanX, y + height(id) / 2);
+    y += height(id) + rowGap;
+  }
+  // Keep reports returning to the core on the outside of the stack.
+  // Its left face already carries each request and reply.
+  const sideFor = (edge, end) => {
+    if (end === 'source' && edge.to === entry && group.wraps.includes(edge.from)) return 'right';
+  };
+  return { moved, routingOptions: { sideFor } };
+}
+
+// Nest returns around a single stack between the two core endpoints.
+// Each sibling receives on the right and reports to the left.
+function stackedFrameReturns({ boxes, group, main, sender, receiver, outside, neighbors, clearance, replies }) {
   const entries = new Set(outside.flatMap(neighbors));
   if (!entries.size || entries.has(sender) || [...entries].some(id => !main.wraps.includes(id))) return;
   // Walk up from the two endpoints. Keep the cards that interact with
@@ -38,12 +127,11 @@ export function stackedFrameReturns({ boxes, titles }, connections) {
   if (columns[0].length + columns[1].length !== main.wraps.length) return;
   const width = ids => Math.max(...ids.map(id => boxes.get(id).width));
   const [first, second] = columns.map(width);
-  const clearance = (a, b) => Math.max(0, ...connections.filter(edge =>
-    (edge.from === a && edge.to === b) || (edge.from === b && edge.to === a)).map(horizontalLabelClearance));
   const row = new Map(columns.flatMap(ids => ids.map((id, i) => [id, i])));
   const height = Array.from({ length: Math.max(...columns.map(ids => ids.length)) }, (_, i) =>
     Math.max(...columns.map(ids => boxes.get(ids[i])?.height ?? 0)));
-  const top = height.map((_, i) => height.slice(i + 1).reduce((y, h) => y + h + 68, 0));
+  const rowGap = replies ? 48 : 68;
+  const top = height.map((_, i) => height.slice(i + 1).reduce((y, h) => y + h + rowGap, 0));
   const moved = new Map(boxes);
   function place(id, cx, i) {
     const card = boxes.get(id);
@@ -62,10 +150,15 @@ export function stackedFrameReturns({ boxes, titles }, connections) {
   const gap = Math.max(72, ...columns[0].map((id, i) => clearance(id, columns[1][i])));
   const centers = [edge + first / 2, edge + first + gap + second / 2];
   columns.forEach((ids, side) => ids.forEach((id, i) => place(id, centers[side], i)));
+  // Balance the stack by its number of attachments on each side. A
+  // reciprocal fan needs more room beside the opposite report labels.
+  const reports = group.wraps.length;
+  const requests = reports + replies;
+  const center = (centers[0] * reports + centers[1] * requests) / (reports + requests);
   let y = top[0] + height[0] + 100;
   for (const id of group.wraps) {
     const card = boxes.get(id);
-    moved.set(id, move(card, (centers[0] + centers[1] - card.width) / 2, y));
+    moved.set(id, move(card, center - card.width / 2, y));
     y += card.height + 48;
   }
   return { moved };

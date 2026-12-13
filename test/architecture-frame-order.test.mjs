@@ -87,6 +87,34 @@ test('three sibling callbacks reach a shared receiver without cutting through a 
   assert.equal(layout.connections.find(edge => edge.to === 'store').points.length, 2);
 });
 
+for (const relay of [false, true]) {
+  test(`paired clients keep separate request and reply ports while reporting ${relay ? 'via a proxy' : 'to the gateway'}`, () => {
+    const ids = ['client', 'gateway', relay ? 'proxy' : 'engine', 'broker', 'cache', 'editor', 'viewer'];
+    const components = ids.map(id => ({ id, label: id, type: 'backend' }));
+    const peers = ['editor', 'viewer'];
+    const connections = [
+      ['client', 'gateway', 'Open session'], ['gateway', 'client', 'Session id'],
+      ...(relay ? [['proxy', 'gateway', 'Events'], ['gateway', 'broker', 'Run'], ['broker', 'cache', 'State']]
+        : [['gateway', 'engine', 'Connect'], ['engine', 'broker', 'Run'], ['engine', 'cache', 'State']]),
+      ['broker', 'gateway', 'Output'],
+      ...peers.flatMap(id => [
+        ['broker', id, 'Send command'], [id, 'broker', 'Status'], [id, relay ? 'proxy' : 'gateway', 'Report'],
+      ]),
+    ].map(([from, to, label]) => ({ from, to, label }));
+    const core = relay ? ['gateway', 'broker'] : ['gateway', 'engine', 'broker'];
+    const layout = uncrossedLayout(components, connections, [core, peers]);
+    assert.equal(layout.labels.length, connections.length);
+    for (const id of peers) {
+      const request = layout.connections.find(c => c.from === 'broker' && c.to === id);
+      const reply = layout.connections.find(c => c.from === id && c.to === 'broker');
+      assert.equal(request.points.length, 2);
+      assert.equal(reply.points.length, 2);
+      assert.notDeepEqual(request.points[0], reply.points[1]);
+      assert.notDeepEqual(request.points[1], reply.points[0]);
+    }
+  });
+}
+
 test('a terminal can sit beside a downward chain with room for its label or continue below it', () => {
   const boxes = new Map(['entry', 'service', 'store'].map((id, i) => {
     const y = [220, 340, 610][i];

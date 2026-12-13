@@ -18,7 +18,7 @@ import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { cachedCrossingPath } from '../shared/route-shape-cache.mjs';
 import { drawnPathRectClearance, drawnPathViolatesClearance } from '../shared/route-crossings.mjs';
 import { frameLanePlacements } from './frame-lane-placement.mjs';
-import { frameAttachmentLanes, stackedFrameReturns } from './frame-attachment-lanes.mjs';
+import { frameAttachmentLanes, frameReturnPlacements } from './frame-attachment-lanes.mjs';
 import { labelBesideStraightShaft, facingLabelSpacingCandidate, sideCardPortPreferences } from './label-spacing-placement.mjs';
 import { junctionCandidates, denseTerminalCandidates } from './junction-placement.mjs';
 import { peripheralFramePlacement, sharedFrameTargetPlacements } from './frame-attachment-placement.mjs';
@@ -111,7 +111,7 @@ export function createPlacementPasses({
     const boxes = refitBoxesToMargin(moved, raw);
     const baseline = measureCandidateScene(initial, pairs);
     const checkLabels = candidateLabelCheck(finishAutomaticLabels(initial),
-      placed => drawnLabelProblems(placed, { allowOwnShaftMask: true }));
+      placed => drawnLabelProblems(placed, { allowOwnShaftMask: true, checkTitleStrokes: true }));
     // A rejected frame order must not displace a local repair at the end
     // of the ordinary routing allowance.
     state.routedFrameLaneCandidates += 1;
@@ -146,10 +146,12 @@ export function createPlacementPasses({
     const small = components.size <= 24 && connections.length <= 36;
     const crossings = measuredCrossingPairs(initial.routes);
     if (inferredStructure && crossings.length && connections.length <= 24) {
-      const lanes = state.rawBoundaries.length === 1 ? frameAttachmentLanes(initial, connections)
-        : crossings.length >= 2 && stackedFrameReturns(initial, connections);
-      const ordered = lanes && tryFrameOrder(initial, crossings, lanes);
-      if (ordered) return ordered;
+      const placements = state.rawBoundaries.length === 1 ? [frameAttachmentLanes(initial, connections)]
+        : crossings.length >= 2 ? frameReturnPlacements(initial, connections) : [];
+      for (const lanes of placements) {
+        const ordered = lanes && tryFrameOrder(initial, crossings, lanes);
+        if (ordered) return ordered;
+      }
     }
     if (state.rawBoundaries.length > 1) {
       const ordered = orderedFramePlacement(initial, crossings);
