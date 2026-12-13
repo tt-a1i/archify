@@ -265,7 +265,7 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows) {
 }
 
 function compileAtRows({
-  dataflow, template, sourceEvidence, qualityProfile, discoverFixes, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry,
+  dataflow, template, qualityProfile, discoverFixes, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry,
   measurePresentationEdit, measureSpreadLegend, verticalPairs,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
@@ -363,7 +363,7 @@ function compileAtRows({
     });
     const { labelPoint, resolvedLabelPoints, resolvedLabelRects, compositionFrames } = labelState;
     const output = createDataflowOutput({
-      dataflow, nodes, viewBox, qualityProfile, automaticShowcase, contextFontMinimum, sourceEvidence, compositionFrames,
+      dataflow, nodes, viewBox, qualityProfile, automaticShowcase, contextFontMinimum, compositionFrames,
       pathFor, flowSides, resolvedCrossoverFlows, resolvedLabelPoints, resolvedLabelRects,
       labelPoint, nodeSteps, automaticPorts,
     });

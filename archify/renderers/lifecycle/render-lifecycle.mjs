@@ -96,14 +96,14 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
 
   function stateLabels(state) {
     const icon = state.icon ?? (QUIET_TYPES.has(state.type) ? (isFinal(state) ? 'stop' : 'none') : undefined);
-    return nodeLabelLayout(state, TEXT, { icon, source: sourceEvidence?.nodes?.[state.id]?.length });
+    return nodeLabelLayout(state, TEXT, { icon });
   }
 
   function preferredWidth(state) {
     const { rows } = stateLabels({ ...state, width: STATE_MAX_W, height: STATE_H });
     const need = row => row ? row.preferredWidth + STATE_MAX_W - row.limit : 0;
     // Compact only after normal sizing fails. Use the same space for
-    // the icon, source, and drilldowns as the final card.
+    // the icon, brand and drilldowns as the final card.
     if (reflow) {
       const compact = (row, preferred, minimum) => row
         ? row.preferredWidth * minimum / preferred + STATE_MAX_W - row.limit : 0;

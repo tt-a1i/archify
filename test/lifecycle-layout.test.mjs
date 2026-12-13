@@ -14,7 +14,6 @@ import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mj
 import { nodeLabelLayout } from '../archify/renderers/shared/text-fit.mjs';
 import { polylineSegments, properSegmentIntersection } from '../archify/renderers/shared/geometry.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
-import { SOURCE_BADGE_FOOTPRINT } from '../archify/renderers/shared/utils.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -882,16 +881,20 @@ test('only states a reader should notice get a default icon', async () => {
   });
 });
 
-test('source and brand clearance never moves a card title or its context', () => {
-  const node = { width: 144, height: 64, label: 'Offline mode', sublabel: 'retry' };
+test('evidence in the side panel leaves the title column intact while a visible brand keeps its clearance', () => {
+  const node = { width: 144, height: 64, label: 'Offline mode +', sublabel: 'retry' };
   const fonts = { labelPreferred: 12, labelMinimum: 10, sublabelPreferred: 9, sublabelMinimum: 8 };
   const { rows } = nodeLabelLayout(node, fonts);
+  assert.equal(rows.title.length, null);
   for (const brand of [undefined, 'openai']) {
-    const { rows: { title, sublabel } } = nodeLabelLayout({ ...node, brand }, fonts, { source: true });
+    const plain = nodeLabelLayout({ ...node, brand }, fonts);
+    const sourced = nodeLabelLayout({ ...node, brand, sources: [{ path: 'app.ts', line: 1 }] }, fonts);
+    assert.deepEqual(sourced.rows, plain.rows);
+    const { title, sublabel } = sourced.rows;
     assert.deepEqual([title.x, title.y, sublabel.x, sublabel.y], [rows.title.x, rows.title.y, rows.sublabel.x, rows.sublabel.y]);
-    const right = node.width - SOURCE_BADGE_FOOTPRINT - (brand ? 26 : 0);
+    const right = node.width - (brand ? 26 : 6);
     assert.ok(title.x + title.limit <= right && title.font >= fonts.labelMinimum);
-    assert.ok(title.length > 0 && title.length <= title.limit);
+    if (brand) assert.ok(title.length > 0 && title.length <= title.limit);
   }
 });
 

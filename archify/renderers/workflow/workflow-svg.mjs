@@ -137,7 +137,7 @@ export function groupCaptionAdvisories(scene, captions) {
 
 export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captions) {
   const {
-    sourceEvidence, resolvedQualityProfile, workflow, layout, changeReview,
+    resolvedQualityProfile, workflow, layout, changeReview,
     workflowLegendEntries, nodeContext, laneHeight, laneTop, workflowLegendLayout, nodeTextFit,
     nodes, edgeSteps, nodeStep, phaseSpan, groupSpan,
   } = scene;
@@ -199,7 +199,7 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
       labelMinimum: fittedNodeFontSize(node.label, brandLabelFitWidth(node, node.width), nodeTextFit.labelPreferred, nodeTextFit.labelMinimum),
       sublabelMinimum: fittedNodeFontSize(node.sublabel, node.width, nodeTextFit.sublabelPreferred,
         Math.min(nodeTextFit.sublabelPreferred, readableSublabelMinimum())),
-    }, { source: sourceEvidence?.nodes?.[node.id]?.length });
+    });
     return renderNodeCard(node, labels, {
       meta: workflow.meta, context: nodeContext(node), changeReview, animationStep: nodeStep(node),
     });

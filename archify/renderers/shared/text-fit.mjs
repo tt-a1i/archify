@@ -17,7 +17,7 @@
 // sizes.
 
 import { resolveNodeDrilldowns } from './svg-semantics.mjs';
-import { textUnits, SIGIL_BADGE_SIZE, SOURCE_BADGE_FOOTPRINT } from './utils.mjs';
+import { textUnits, SIGIL_BADGE_SIZE } from './utils.mjs';
 
 // widthFactor: px of advance width per text unit, per px of font size.
 // horizontalPadding: total px reserved inside the box so text never touches
@@ -102,12 +102,14 @@ export function cardLineLayout(height, sublabel, tag) {
 // Fitting a longer string may change its font size, never the origin of
 // any row or the badge.
 export function nodeLabelLayout(node, fonts, {
-  icon = node.icon, drilldowns = resolveNodeDrilldowns(node), source = node.sources?.length,
+  icon = node.icon, drilldowns = resolveNodeDrilldowns(node),
 } = {}) {
   const { width, height, label, sublabel, tag, step, brand } = node;
   const { compact, lines, scale, baselines, fits } = cardLineLayout(height, sublabel, tag);
   const center = height / 2;
-  const topInset = (brand ? 26 : 0) + (source ? SOURCE_BADGE_FOOTPRINT : 0);
+  // Repository references live in the evidence panel. Only a mark
+  // actually drawn on the card needs space beside the title.
+  const topInset = brand ? 26 : 0;
   const drilldownOffset = brand && height < 42 ? 20 : 0;
   const tileScale = Math.min(1, height / 46, Math.max(0.25, (width - 16) / 76));
   const badgeSize = Math.round(SIGIL_BADGE_SIZE * tileScale);
