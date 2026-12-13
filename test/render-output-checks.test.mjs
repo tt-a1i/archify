@@ -906,7 +906,7 @@ test('render output check: independent shared-endpoint crossings still recommend
   assert.equal(result.composition.metrics.routesOverSuggestedBends, 0);
   assert.equal(result.composition.metrics.routesOverSuggestedStretch, 0);
   const summary = compactFinalizeReceipt({ ok: true, stages: { check: { receipt: result } } });
-  assert.deepEqual(summary.visualReviewRecommendation.signals, { resolvedCrossovers: 1 });
+  assert.deepEqual(summary.visualReviewRecommendation.signals, { rawCrossings: 1, resolvedCrossovers: 1 });
   const affected = summary.visualReviewRecommendation.affectedRoutes;
   assert.equal(affected.crossings.length, 1);
   assert.equal(affected.crossings[0].left.id, 'first');
@@ -925,6 +925,26 @@ test('render output check: independent shared-endpoint crossings still recommend
     const legacy = checkHtml(preserved, 'showcase');
     assert.equal(legacy.code, 0, JSON.stringify(legacy.result));
     assert.equal(legacy.result.composition.metrics.resolvedCrossovers, 0);
+    assert.equal(legacy.result.composition.metrics.rawCrossings, 1);
+  }
+});
+
+test('drawn crossings count multiple encounters of the same two paths, including shared endpoints', () => {
+  const markup = automaticArrow('upper', 'a', 'hub', [[20, 70], [200, 70]])
+    + automaticArrow('lower', 'b', 'hub', [[50, 30], [50, 110], [150, 110], [150, 30]]);
+  for (const independent of [true, false]) {
+    const body = independent ? markup : markup.replaceAll(' data-composition-independent="true"', '');
+    const { code, result } = checkHtml(body, 'showcase');
+    assert.equal(code, 0, JSON.stringify(result.composition.issues));
+    const { metrics } = result.composition;
+    assert.equal(metrics.properCrossings, 0);
+    assert.equal(metrics.resolvedCrossovers, Number(independent));
+    assert.equal(metrics.rawCrossings, 2);
+    const { visualReviewRecommendation: review } = compactFinalizeReceipt({ ok: true, stages: { check: { receipt: result } } });
+    assert.equal(review.signals.rawCrossings, 2);
+    assert.equal(review.affectedRoutes.crossings.length, 1);
+    assert.equal(review.affectedRoutes.crossings[0].count, 2);
+    assert.equal(review.affectedRoutes.crossings[0].sharedNode, 'hub');
   }
 });
 

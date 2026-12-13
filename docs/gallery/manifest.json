@@ -70,6 +70,7 @@
           "warnings": 0
         },
         "metrics": {
+          "rawCrossings": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
@@ -205,6 +206,7 @@
           "warnings": 0
         },
         "metrics": {
+          "rawCrossings": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
@@ -336,6 +338,7 @@
           "warnings": 0
         },
         "metrics": {
+          "rawCrossings": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
@@ -470,6 +473,7 @@
           "warnings": 1
         },
         "metrics": {
+          "rawCrossings": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
@@ -610,6 +614,7 @@
           "warnings": 1
         },
         "metrics": {
+          "rawCrossings": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
@@ -796,6 +801,7 @@
           "warnings": 0
         },
         "metrics": {
+          "rawCrossings": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
@@ -918,6 +924,7 @@
           "warnings": 1
         },
         "metrics": {
+          "rawCrossings": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
@@ -1070,6 +1077,7 @@
           "warnings": 0
         },
         "metrics": {
+          "rawCrossings": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
@@ -1204,6 +1212,7 @@
           "warnings": 0
         },
         "metrics": {
+          "rawCrossings": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
@@ -1326,6 +1335,7 @@
           "warnings": 0
         },
         "metrics": {
+          "rawCrossings": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
@@ -1448,6 +1458,7 @@
           "warnings": 0
         },
         "metrics": {
+          "rawCrossings": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
@@ -1579,6 +1590,7 @@
           "warnings": 0
         },
         "metrics": {
+          "rawCrossings": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
@@ -1704,6 +1716,7 @@
           "warnings": 0
         },
         "metrics": {
+          "rawCrossings": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
@@ -1831,6 +1844,7 @@
           "warnings": 0
         },
         "metrics": {
+          "rawCrossings": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
@@ -1956,6 +1970,7 @@
           "warnings": 0
         },
         "metrics": {
+          "rawCrossings": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
@@ -2081,6 +2096,7 @@
           "warnings": 0
         },
         "metrics": {
+          "rawCrossings": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,

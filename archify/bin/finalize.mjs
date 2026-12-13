@@ -798,9 +798,10 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
   };
   const metrics = receipt.stages?.check?.receipt?.composition?.metrics;
   const reviewSignals = Object.fromEntries([
-    'resolvedCrossovers', 'routesOverSuggestedBends', 'routesOverSuggestedStretch', 'coincidentCardinalityPorts',
+    'rawCrossings', 'resolvedCrossovers', 'routesOverSuggestedBends', 'routesOverSuggestedStretch', 'coincidentCardinalityPorts',
   ].filter((key) => Number.isFinite(metrics?.[key]) && metrics[key] > 0)
     .map((key) => [key, metrics[key]]));
+  if (metrics?.rawCrossings === null) reviewSignals.rawCrossingsIncomplete = true;
   if (receipt.ok && Object.keys(reviewSignals).length) {
     const routeReview = receipt.stages?.check?.receipt?.composition?.routeReview;
     const cardinalityPorts = routeReview?.coincidentCardinalityPorts || [];
@@ -820,7 +821,9 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
     compact.visualReviewRecommendation = {
       action: 'inspect-route-readability',
       signals: reviewSignals,
-      reason: cardinalityPorts.length
+      reason: reviewSignals.rawCrossingsIncomplete
+        ? 'The visible crossing count exceeded the review budget. Trace the routes before claiming visual quality.'
+        : cardinalityPorts.length
         ? 'Separate ERD relationships draw cardinality glyphs at the same table port.'
         : 'Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.',
       ...(routeReview ? {

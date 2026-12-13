@@ -303,7 +303,26 @@ Complete stage receipts and timings remain available for auditing in
 `<path>-summary.json`. Read the full receipt only when the compact summary is
 truncated and its shown subjects and evidence cannot identify a coherent local
 repair, or when complete audit evidence was explicitly requested. The compact
-receipt reports `visualReview: "not-requested"`; the automated gate does not create images or require a perceptual reviewer. A compact `visualReviewRecommendation` retains positive crossover and route-detour metrics from the strict check so the author can apply the review escalation below without reading the full receipt. A recommendation does not change the machine exit code or claim that review happened. Its `affectedRoutes` identifies crossing pairs and detours (up to eight of each, with a truncation flag); the full strict-check `composition.routeReview` retains all affected relationships. Use these IDs to trace the routes in the captured default viewport. Detours may include `directCorridorBlockers`, identifying nodes between aligned endpoints. These are geometric review clues, not new validation failures or inferred main-path semantics. For a blocked main path or several tangled routes, follow [Architecture layout repair](architecture-layout-repair.md) and reflow the connected scene before tuning individual sides or labels. Preserve every semantic fact; retain unrelated positions only when their surrounding composition is already accepted.
+receipt reports `visualReview: "not-requested"`. The gate creates no screenshots.
+A compact `visualReviewRecommendation` flags crossings and detours for review.
+It leaves the exit code unchanged.
+
+Read `composition.metrics.rawCrossings` for the number of distinct points at
+which each pair of SVG paths crosses, including repeated crossings of a pair,
+shared-node routes and halos. A shared terminal or a tangency adds nothing.
+If the count exceeds its work budget, the metric is `null` and a passing
+summary flags `rawCrossingsIncomplete`. The compatibility metrics
+`properCrossings` and `resolvedCrossovers` count eligible relationship pairs
+with unresolved and halo-separated crossings respectively.
+
+Trace the IDs in `affectedRoutes` at the default viewport. It lists up to eight
+crossing pairs and eight detours with a truncation flag. The strict check keeps
+`composition.routeReview` with the first crossing point per pair and a `count`
+for repeated crossings. Detours can name `directCorridorBlockers` between aligned
+endpoints. For a blocked main path or several tangled routes, follow
+[Architecture layout repair](architecture-layout-repair.md) and reflow the
+connected scene before tuning sides or labels. Preserve every semantic fact
+and user constraint.
 
 For a measured automatic Architecture with a large unused leading area, the
 compact receipt may include `layoutReviewRecommendation`. Its

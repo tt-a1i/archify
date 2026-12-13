@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SCENARIO_RECIPES } from '../archify/recipes/scenarios.mjs';
+import { CASES, renderCard } from '../website/src/data/gallery-presentation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -21,6 +22,14 @@ function sha256(file) {
 function normalize(text) {
   return text.replace(/\r\n?/g, '\n');
 }
+
+test('gallery cards show the drawn crossing count even when every crossing passes the gate', () => {
+  const entry = { ...CASES[0], artifactSha256: '0'.repeat(64),
+    composition: { profile: 'showcase', status: 'pass', metrics: { properCrossings: 0, rawCrossings: 3 } } };
+  assert.match(renderCard(entry, 0), /title="3 crossings ·/);
+  entry.composition.metrics.rawCrossings = null;
+  assert.match(renderCard(entry, 0), /title="unmeasured crossings ·/);
+});
 
 test('generated proof gallery matches its sources, receipts, and checked-in artifacts', () => {
   const output = execFileSync(process.execPath, [

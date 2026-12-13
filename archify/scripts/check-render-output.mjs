@@ -228,6 +228,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
     status: 'pass',
     summary: { errors: 0, warnings: 0 },
     metrics: {
+      rawCrossings: null,
       properCrossings: 0,
       resolvedCrossovers: 0,
       ambiguousCorridors: 0,
@@ -346,7 +347,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
     // Dataflow exports identify their SVG with the stream choreography marker.
     const dataflow = svgAttrs['data-motion-choreography'] === 'stream';
     const arrows = collectArrows(beforeLegend, {
-      useActualPoints: workflowV2, architecture, dataflow, inspectedPath,
+      useActualPoints: workflowV2, dataflow, inspectedPath,
     });
     const diagonal = arrows.flatMap((arrow) => diagonalStraightSegments(arrow).map((segment) => ({ arrow, ...segment })));
     addCheck(
@@ -371,6 +372,9 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
     const relationshipCrossings = measuredRelationshipCrossings.filter((hit) => (
       !hit.left.crossoverHalo || !hit.right.crossoverHalo
     ));
+    const raw = crossingAnalysis.exhausted || pathDiagnostics.length ? null
+      : architecture && measuredRelationshipCrossings.length === 0 ? { pairs: [], count: 0 }
+        : measureDrawnCrossings(arrows, maxCrossingPairChecks, maxCrossingSegmentPairChecks);
     const compositionFrames = collectCompositionFrames(beforeLegend, inspectedPath);
     const containerBorderRuns = collectBorderRuns({
       routedRelations: arrows
@@ -465,6 +469,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
         warnings: compositionWarnings,
       },
       metrics: {
+        rawCrossings: raw?.count ?? null,
         properCrossings: relationshipCrossings.length,
         resolvedCrossovers: resolvedCrossovers.length,
         ambiguousCorridors: ambiguousCorridors.length,
@@ -484,12 +489,13 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
       // These are review evidence, not new pass/fail thresholds: a short, clear
       // crossover can be preferable to a long crossing-free detour.
       routeReview: {
-        crossings: resolvedCrossovers.map((hit) => {
+        crossings: (raw?.pairs ?? resolvedCrossovers).map((hit) => {
           const shared = [hit.left.from, hit.left.to].find((id) => id && (id === hit.right.from || id === hit.right.to));
           return {
             left: relationshipRecord(hit.left),
             right: relationshipRecord(hit.right),
             point: hit.point,
+            ...(hit.count > 1 ? { count: hit.count } : {}),
             ...(shared ? { sharedNode: shared } : {}),
           };
         }),
@@ -700,7 +706,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
   };
 }
 
-function collectArrows(fragment, { useActualPoints, architecture, dataflow, inspectedPath }) {
+function collectArrows(fragment, { useActualPoints, dataflow, inspectedPath }) {
   const arrows = [];
   if (!/marker-end/i.test(fragment)) return arrows;
   let index = 0;
@@ -774,8 +780,7 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow, insp
       variant: variant.slice(2),
       role: attrs['data-edge-role'],
       segments,
-      ...(architecture ? { visiblePaths: subpaths ? subpaths.map(part => prepareCrossingPath(part.commands))
-        : [prepareCrossingPath(segments)] } : {}),
+      visiblePaths: subpaths ? subpaths.map(part => prepareCrossingPath(part.commands)) : [prepareCrossingPath(segments)],
       ...(dataflow ? { visibleRouteSubpaths: subpaths ? subpaths.flatMap(part => continuousRoutePoints(part.segments))
         : continuousRoutePoints(segments) } : {}),
       borderSegments,
@@ -1050,6 +1055,45 @@ function parseRoutePoints(value) {
   if (!value) return null;
   const points = value.split(';').map((pair) => pair.split(',').map(Number));
   return points.length >= 2 && points.every(isPoint) ? points : null;
+}
+
+// The gate below counts at most one conflict per eligible pair. For
+// readers, count every distinct crossing of the actual strokes, even
+// between siblings or under a halo. A shared terminal or a tangent does
+// not cross. Give this advisory pass its own bounded work allowance so
+// it cannot change a gate result or report a partial count as zero.
+function measureDrawnCrossings(arrows, pairLimit, segmentPairLimit) {
+  const paths = arrows.filter(arrow => arrow.from && arrow.to && arrow.visiblePaths.length);
+  const pairs = [];
+  let count = 0;
+  const consume = () => --segmentPairLimit >= 0;
+  for (let i = 0; i < paths.length; i++) {
+    const left = paths[i];
+    for (let j = i + 1; j < paths.length; j++) {
+      if (--pairLimit < 0) return null;
+      const right = paths[j];
+      const points = [];
+      for (const a of left.visiblePaths) {
+        for (const b of right.visiblePaths) {
+          const before = segmentPairLimit;
+          const intersections = visibleCrossings(a, b, 129, consume);
+          // Disjoint subpaths still consume work, including empty movetos.
+          if (before === segmentPairLimit) consume();
+          if (segmentPairLimit < 0) return null;
+          for (const { point } of intersections) {
+            if (points.some(([x, y]) => Math.abs(point[0] - x) <= 1e-9 && Math.abs(point[1] - y) <= 1e-9)) continue;
+            points.push(point);
+            if (points.length > 128) return null;
+          }
+        }
+      }
+      if (points.length) {
+        pairs.push({ left, right, point: points[0], count: points.length });
+        count += points.length;
+      }
+    }
+  }
+  return { pairs, count };
 }
 
 function collectRelationshipCrossings(

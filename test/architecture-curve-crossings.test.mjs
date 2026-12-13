@@ -46,6 +46,7 @@ for (const [name, paths] of Object.entries(reviewedPaths)) {
     const result = await run(['check', output, '--json']);
     const receipt = JSON.parse(result.stdout);
     assert.equal(receipt.composition.metrics.properCrossings, Number(isCrossing));
+    assert.equal(receipt.composition.metrics.rawCrossings, hits.length);
     assert.equal(result.status, Number(isCrossing), result.stdout);
     if (isCrossing) {
       const capped = await run(['check', output, '--json'], { ARCHIFY_CHECK_MAX_CROSSING_SEGMENT_PAIR_CHECKS: '4' });

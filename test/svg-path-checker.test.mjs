@@ -706,6 +706,19 @@ for (const rootAttrs of ['', 'data-layout-contract="readable-v2"']) {
   });
 }
 
+test('drawn crossings follow complete subpaths without inventing ink at a moveto or a shared terminal', async t => {
+  const first = arrow('M20 20H80M120 20H240', { id: 'a', from: 'first', to: 'hub' });
+  const second = arrow('M100 10V50M240 60V20', { id: 'b', from: 'second', to: 'hub' });
+  const result = await check(t, first + second);
+  assert.equal(result.receipt.composition.metrics.rawCrossings, 0);
+  const crossing = arrow('M170 10V60M170 60V10', { id: 'b', from: 'second', to: 'hub' });
+  const repeated = await check(t, first + crossing);
+  assert.equal(repeated.receipt.composition.metrics.rawCrossings, 1);
+  const capped = await check(t, first + crossing, { env: { ARCHIFY_CHECK_MAX_CROSSING_SEGMENT_PAIR_CHECKS: '1' } });
+  assert.equal(capped.receipt.composition.metrics.rawCrossings, null);
+  assert.equal(capped.code, repeated.code);
+});
+
 test('交叉分析预算耗尽时以失败回执结束，不把未完成检查当作通过', async t => {
   const body = [
     arrow('M20 20H80', { id: 'one', from: 'a', to: 'b' }),
@@ -716,6 +729,7 @@ test('交叉分析预算耗尽时以失败回执结束，不把未完成检查�
     env: { ARCHIFY_CHECK_MAX_CROSSING_PAIR_CHECKS: '1' },
   });
   assert.equal(result.code, 1);
+  assert.equal(result.receipt.composition.metrics.rawCrossings, null);
   const crossingCheck = result.receipt.checks.find(item => item.name === 'relationship_crossings');
   assert.equal(crossingCheck.ok, false);
   assert.match(crossingCheck.details.join('\n'), /crossing-analysis-budget.*limit 1/);

@@ -10,7 +10,7 @@ export const checkerPath = path.join(root, 'scripts/check-render-output.mjs');
 // side effects. Check bytes BEFORE import. Update the corresponding SHA-256
 // after reviewing changes to an entry point (covered by cli-runner.test.mjs).
 const entryHashes = new Map([
-  ['scripts/check-render-output.mjs', '6ccc1440868d0dd6fd10e2918cda165e8043f7d8eb13a125c869d876b55beaac'],
+  ['scripts/check-render-output.mjs', '41be31e74f2a8075256fcc133f80bc6ae2c4c191490d9ac0b9f10bd858cd3add'],
   ['renderers/architecture/render-architecture.mjs', 'b7bc6c8284691ce5515e46eb64fed1eede3a5ab7c10162df3bb76851bb6b194f'],
   ['renderers/class/render-class.mjs', 'd5b99b226fcbbd06749b3c9310d2c4b9eb0fee5f2900b2758df7ea774914c889'],
   ['renderers/dataflow/render-dataflow.mjs', 'f576b535c7b1acad627ba480425f8334d3846a462d632f4cab4ce5036dbe1a1f'],
