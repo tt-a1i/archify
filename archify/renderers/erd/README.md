@@ -264,12 +264,9 @@ The renderer shows ERD attribute rows at the default `read` level, so fields do
 not depend on hover or focus. Use cards only for supplementary constraints,
 inferred relationships, and domain rules; never use them to hide the full table.
 
-Group tables by functional domain before assigning grid cells. Give members of one
-domain the same concise `tag` and keep them in one contiguous, non-interleaved run
-— a row with adjacent columns or a column with adjacent rows; that run is what the
-band is measured from. Give each domain a column of its own when the whole schema
-has to be visible at once: the domain then reads top to bottom, the relationships
-between neighbouring domains run left to right, and the canvas stays wide enough
-for the Reader to show it at full text size. A wide entity is a taller wall for
-the router to get around, and the projected text minimum still applies at
-1440x900, so prefer a compact grouped grid over shrinking or hiding fields.
+Give tables in one functional domain the same concise `tag` and leave placement
+automatic as in [Course registration](../../examples/enrollment.erd.json).
+On an authored grid, fill one rectangle with the members of each domain. Put
+related tables near each other and leave enough space to route between groups.
+At 1440×900 the projected text minimum still applies, so keep the grid compact
+and allow vertical scrolling to preserve field legibility.

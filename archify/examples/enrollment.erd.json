@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Course registration",
+    "locale": "en",
+    "output": "registration.html",
+    "quality_profile": "showcase"
+  },
+  "entities": [
+    {
+      "id": "student", "label": "student", "tag": "Registration",
+      "attributes": [
+        { "name": "id", "type": "bigint", "key": "pk" },
+        { "name": "email", "type": "text", "key": "uk" }
+      ]
+    },
+    {
+      "id": "enrollment", "label": "enrollment", "tag": "Registration",
+      "attributes": [
+        { "name": "student_id", "type": "bigint", "key": ["pk", "fk"], "references": "student.id" },
+        { "name": "section_id", "type": "bigint", "key": ["pk", "fk"], "references": "section.id" },
+        { "name": "enrolled_at", "type": "timestamptz" }
+      ]
+    },
+    {
+      "id": "section", "label": "section", "tag": "Catalog",
+      "attributes": [
+        { "name": "id", "type": "bigint", "key": "pk" },
+        { "name": "course_id", "type": "bigint", "key": "fk", "references": "course.id" },
+        { "name": "term", "type": "text" }
+      ]
+    },
+    {
+      "id": "course", "label": "course", "tag": "Catalog",
+      "attributes": [
+        { "name": "id", "type": "bigint", "key": "pk" },
+        { "name": "title", "type": "text" }
+      ]
+    }
+  ],
+  "relationships": [
+    { "from": "enrollment", "to": "student", "fromCardinality": "many", "fromOptional": true, "toCardinality": "one" },
+    { "from": "enrollment", "to": "section", "fromCardinality": "many", "fromOptional": true, "toCardinality": "one" },
+    { "from": "section", "to": "course", "fromCardinality": "many", "fromOptional": true, "toCardinality": "one", "identifying": false }
+  ]
+}

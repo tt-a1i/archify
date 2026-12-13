@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "diagram_type": "class",
+  "meta": {
+    "title": "Notification delivery",
+    "locale": "en",
+    "output": "notifications.html",
+    "quality_profile": "showcase"
+  },
+  "types": [
+    {
+      "id": "dispatcher", "label": "Dispatcher", "kind": "class",
+      "attributes": [{ "name": "channel", "type": "Channel", "visibility": "private" }],
+      "methods": [{ "name": "notify", "parameters": "text: string", "returns": "void", "visibility": "public" }]
+    },
+    {
+      "id": "channel", "label": "Channel", "kind": "interface",
+      "methods": [{ "name": "send", "parameters": "text: string", "returns": "void" }]
+    },
+    {
+      "id": "email", "label": "EmailChannel", "kind": "class",
+      "methods": [{ "name": "send", "parameters": "text: string", "returns": "void" }]
+    },
+    {
+      "id": "sms", "label": "SmsChannel", "kind": "class",
+      "methods": [{ "name": "send", "parameters": "text: string", "returns": "void" }]
+    }
+  ],
+  "relationships": [
+    { "from": "dispatcher", "to": "channel", "kind": "association" },
+    { "from": "email", "to": "channel", "kind": "realization" },
+    { "from": "sms", "to": "channel", "kind": "realization" }
+  ]
+}

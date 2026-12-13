@@ -396,31 +396,18 @@ the `read` level; do not rely on hover/focus or cards to reveal physical fields.
 Cards may explain constraints, inferred relationships, or domain rules, but never
 replace a field list.
 
-Before placing boxes, classify tables into functional domains using verified table
-names, comments, module paths, and foreign-key meaning. Put the domain name in
-`tag` and give each domain one solid rectangle of grid cells: a single row, a
-single column, or a filled rectangular block — not an L or a diagonal — with
-every cell of the rectangle holding one of its tables.
-All tables with the same tag stay together; do not interleave unrelated tables
-between members. A domain that fills one such rectangle is drawn as a labelled
-band behind its tables, so the
-grouping is visible without reading every box;
-a tag whose tables do not fill one rectangle earns no band, and because the band
-is the only place a domain name is drawn the renderer reports
-`erd/domain-not-drawn` rather than publishing a diagram that cannot name the
-domain. Absolute
-coordinates have no grid cells at all, so a tagged table always needs `row`/`col`.
-Order parent/core tables
-toward the shared boundary and
-place their direct children beside or beneath them. Columns read left to right and
-rows read top to bottom, so a relationship between neighbouring columns is one
-straight corridor. Never place an unrelated entity between two aligned anchors;
-the router can detour around it, but the clear corridor is shorter and reads
-better. A junction table has two parents: put it in a cell beside or between
-both, not beneath one of them with tables stacked between it and the other,
-and keep every table that shares its domain tag in one solid rectangle of cells. A relationship must connect two different entities; a self-reference such as manager_id stays as a foreign-key column (and optionally a card), not an `employees`→`employees` edge.
-Use `row`/`col` for this normal grouped layout, and only use explicit
-`pos`/`via` after a diagnostic identifies a concrete geometry problem.
+Classify tables using verified names, comments, module paths and foreign keys.
+Put the functional domain in `tag`. For automatic placement omit `row`, `col`
+and `pos` on every table, omit `meta.viewBox` and leave routes, sides and label
+positions automatic. The renderer groups tables into labelled rectangular bands.
+See [Course registration](../examples/enrollment.erd.json).
+
+Preserve a supplied grid. If assigning cells, give each table both `row` and
+`col` and fill one rectangle per tag. Gaps, unrelated tables inside the
+rectangle and absolute positions prevent the band from appearing and can
+trigger `erd/domain-not-drawn`. Place junction tables beside their parents.
+A relationship must connect two different entities. Show a self-reference
+such as `manager_id` in the foreign-key column and optionally a card.
 
 State every key role a column carries in `key`, and the real references in
 `references`. A column is often more than one at once — a junction table's
@@ -439,14 +426,13 @@ drawn glyph states the end's maximum, not a direction of travel.
 
 A table side only has room for so many ends: the ports spread at most `(side
 extent - 32) / (ends - 1)` apart, and a cardinality glyph is 14 units tall. More
-relationship ends than that room allows is `layout/marker-capacity`, which names
-the table, the side, and the ways out — add fields so the side is taller, spread
-the relationships, or reduce the fan-in. Never fix it by hiding the cardinality.
+relationship ends than that room allows trigger `layout/marker-capacity`.
+Spread the relationships across sides or give the affected side more room.
+Preserve the actual columns, relationships and cardinalities.
 
-Give the domains a column each when the model has to read completely inside a
-laptop viewport. A tall ERD with an automatic canvas can scroll vertically to keep fields legible. Leave a whole tile of the grid free where a long relationship has to cross
-a domain: a run that crosses an occupied cell forces a jog, and a jog below the
-interior floor is a `composition/short-interior-segment` failure.
+A tall ERD with an automatic canvas can scroll vertically to keep fields legible.
+On a manual grid, leave space for long routes between domains to avoid
+`composition/short-interior-segment` failures.
 
 An automatic canvas is sized so the default legend is always in the generated
 content, and a canvas the author fixes with `meta.viewBox` reports its legend
@@ -495,14 +481,15 @@ hollow diamond at `from`). Realization must target an interface from a
 non-interface; inheritance must not cross the interface boundary; an
 inheritance cycle is rejected.
 
-Place types on the `row`/`col` grid with supertypes above their subtypes. Two
-or more automatic generalizations into one supertype draw as one hierarchy bus
-with a single triangle. Members never truncate: a type grows to its widest
-member up to `layout.typeMaxW` and longer members wrap at parameter boundaries.
+For a fresh grid omit `row`, `col` and `pos` on every type. Leave `meta.viewBox`,
+route geometry, sides and label positions unset, as in
+[Notification delivery](../examples/notifications.class.json). Preserve a supplied
+grid or absolute positions. Two or more automatic generalizations into one
+supertype can share a single triangle. A type grows to its widest member up
+to `layout.typeMaxW` and longer members wrap at parameter boundaries.
 See [`../renderers/class/README.md`](../renderers/class/README.md).
 
-First-draft shape: use `row`/`col` for grid placement or `pos` for supplied coordinates. Fields go in
-`attributes[]`, operations in `methods[]` with `parameters` as one string such as
+Put fields in `attributes[]` and operations in `methods[]` with `parameters` as one string such as
 `"msg: Message"` (not an array of objects). Enum members are attributes with only
 `name`. Relationships need `from`, `to`, and `kind`; `id` is optional.
 

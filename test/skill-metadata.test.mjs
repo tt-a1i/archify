@@ -61,7 +61,7 @@ function automaticDrafts(type) {
       for (const field of fields) assert.ok(!Object.hasOwn(object, field), `${file} must omit ${field}`);
     }
     assertOmitted(diagram.meta, ['viewBox', 'animation', 'visual_preset', 'subtitle']);
-    for (const edge of diagram.connections ?? diagram.edges ?? diagram.flows ?? []) {
+    for (const edge of diagram.connections ?? diagram.edges ?? diagram.flows ?? diagram.relationships ?? []) {
       assertOmitted(edge, [
         'fromSide', 'toSide', 'route', 'via', 'channelX', 'channelY',
         'labelAt', 'labelDx', 'labelDy', 'labelSegment',
@@ -84,6 +84,13 @@ test('Architecture examples in the Type router leave placement and routing autom
 test('Workflow and Dataflow router examples leave the first draft free to fit and route', () => {
   for (const { diagram, assertOmitted } of [...automaticDrafts('workflow'), ...automaticDrafts('dataflow')]) {
     for (const node of diagram.nodes) assertOmitted(node, ['row', 'width', 'height', 'yOffset']);
+  }
+});
+
+test('Class and ERD router examples describe relationships without pre-assigning any cells', () => {
+  for (const { diagram, assertOmitted } of [...automaticDrafts('class'), ...automaticDrafts('erd')]) {
+    assert.ok(diagram.relationships.length > 0);
+    for (const node of diagram.types ?? diagram.entities) assertOmitted(node, ['row', 'col', 'pos', 'width']);
   }
 });
 

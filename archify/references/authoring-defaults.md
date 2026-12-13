@@ -71,7 +71,8 @@ For a schema-first ERD with more than 8 tables or 50 fields, start the complete-
 
 - **Columns.** Show every physical column in `entities[].attributes` with its SQL type and source comment. Never substitute cards for table columns.
 - **Keys.** List every role in `key` as a single role or a list. A junction column can carry `["pk", "fk"]`. Every `fk` column also needs `references`, such as `"orders.id"`.
-- **Domains.** Group tables by function before placement. Give each domain a concise `tag` and every tagged table a `row` and `col`. Fill one solid rectangle of grid cells per domain (a row, a column or a filled block). Try one domain per column. Absolute positions, L shapes and diagonals prevent the renderer from drawing the domain band and trigger `erd/domain-not-drawn`.
+- **Relationships.** For a foreign key from child to parent, give the child end its number of children per parent. Use `fromOptional: true` if a parent can have none. A nullable foreign key can make the parent end optional. Preserve uniqueness. Do not infer a declared foreign key from an `_id` suffix alone.
+- **Domains.** Give tables in one functional group the same concise `tag`. For a fresh draft omit `row`, `col` and `pos` on every table. Leave the canvas, ports, routes and labels unpinned so the renderer can pack the groups. If supplying a grid, assign every cell and fill one solid rectangle per tag. Gaps or absolute positions can trigger `erd/domain-not-drawn`.
 - **Sizing.** For a grid ERD with automatic canvas, placement and routing, omit `layout.entityW` and entity `width` to fit fields. With a fixed view box, pinned table or manual route, size wide tables explicitly. A tall ERD with an automatic canvas can scroll vertically to keep fields legible.
 
 ## Workflow
@@ -126,9 +127,9 @@ If retry creates a new attempt ID, leave the old attempt’s `failed` state with
 
 ## Class
 
-For a fresh Class grid, omit `meta.viewBox` and use three columns, or four when types stay near the 180px default. Aim for a canvas at most 1472px wide to keep desktop text above 6px. Long members can widen types to `layout.typeMaxW` (300px), so add rows before adding columns. Check `layout.gapX` and `layout.typeMaxW` if the grid is too wide.
+For a fresh Class diagram, omit `row`, `col` and `pos` on every type. Leave `meta.viewBox`, ports, routes and label positions unset. The renderer measures the members and places related types together. Preserve any supplied geometry.
 
-Place a protocol or base class and its subtypes in adjacent columns. Keep shared contract types in an outer column so dependencies avoid crossing inheritance routes. Use short relationship labels and omit dependency labels already expressed by typed fields or method signatures.
+Write `from` as the subtype and `to` as its supertype. Use `realization` for a concrete type implementing an interface and `inheritance` for a class extending a class or an interface extending an interface. For `composition` or `aggregation`, the whole is `from`. Use short labels and omit those already expressed by members.
 
 ## Tree
 
