@@ -1046,13 +1046,14 @@ function feedbackFailure(request) {
   return compilerFailure('readable-v2', diagnostics, message);
 }
 
-const ROUTE_ORDER_CODES = new Set(['composition/ambiguous-corridor', 'composition/proper-crossing']);
+const ARROW_COLLISION = 'composition/arrowhead-collision';
+const ROUTE_ORDER_CODES = new Set(['composition/ambiguous-corridor', 'composition/proper-crossing', ARROW_COLLISION]);
 const MAX_ROUTE_ORDER_RETRIES = 3;
 
 // Automatic routes are planned in canonical order, each against those already
 // placed, so an earlier edge can take the only clear corridor of a later one
 // (a long cross-lane branch dropping between two same-lane neighbours). When
-// two automatic edges share a corridor or cross, plan the later edge first
+// two automatic edges share a corridor, cross or crowd an arrow, plan the later edge first
 // and keep the retry only if it removes errors. The document stays unchanged.
 function errorCount(result) {
   return result.ok ? 0 : result.diagnostics.filter((diagnostic) => diagnostic.severity !== 'warning').length;
@@ -1069,6 +1070,8 @@ function routeOrderRetryIndex(result, layoutFeedback, workflow) {
     const indexes = [diagnostic.subject?.index, diagnostic.evidence?.otherRelationship?.index]
       .filter(Number.isInteger);
     if (indexes.length !== 2) continue;
+    if (diagnostic.code === ARROW_COLLISION
+      && indexes.every(index => hasAuthoredRouteAssertions(workflow.edges[index]))) continue;
     // Diagnostic indexes identify the authored array, not routing priority.
     const later = indexes.sort((a, b) => compareWorkflowEdges(workflow.edges[a], workflow.edges[b])).at(-1);
     if (!tried.has(later)) return later;
@@ -1265,8 +1268,7 @@ function compileWithStackExitFeedback(options) {
   const { workflow } = options;
   if (first.ok || workflow?.schema_version !== 2) return first;
   const errors = first.diagnostics.filter(d => d.severity !== 'warning');
-  const arrowCollision = 'composition/arrowhead-collision';
-  if (errors.some(d => !ROUTE_ORDER_CODES.has(d.code) && d.code !== arrowCollision)) return first;
+  if (errors.some(d => !ROUTE_ORDER_CODES.has(d.code))) return first;
   const chain = singleColumnChain(workflow);
   if (!chain || chain.exits.length < 2
     || workflow.edges.some(edge => hasAuthoredRouteAssertions(edge)
@@ -1274,7 +1276,7 @@ function compileWithStackExitFeedback(options) {
 
   // Short exits can crowd out other arrowheads. Retry in canonical order
   // for those collisions, or nest the exits to separate crossing routes.
-  const retry = errors.some(d => d.code === arrowCollision)
+  const retry = errors.some(d => d.code === ARROW_COLLISION)
     ? { canonicalStackExits: true } : { nestStackExits: true };
   const attempt = feedback => withDiagnosticRecordingSuppressed(() => compileWithAutomaticSizing({
     ...options, discoverFixes: false, layoutFeedback: { ...options.layoutFeedback, ...retry, ...feedback },

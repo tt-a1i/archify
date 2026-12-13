@@ -310,6 +310,36 @@ test('fixed-v1 stays outside the automatic workflow routing contract', () => {
   assert.doesNotMatch(result.svg, /data-composition-routing="workflow-v2-auto"/);
 });
 
+test('a straight arrival leaves space for the return arrow on the same face', () => {
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Job dispatch', output: 'dispatch.html' },
+    lanes: ['runtime', 'worker', 'review', 'recover'].map(id => ({ id, label: id })),
+    nodes: [
+      { id: 'queued', lane: 'runtime', col: 0 },
+      { id: 'inject', lane: 'runtime', col: 1 },
+      { id: 'exec', lane: 'worker', col: 1 },
+      { id: 'review', lane: 'review', col: 1 },
+      { id: 'replay', lane: 'recover', col: 0, sublabel: 'Deferred job submission' },
+    ].map(node => ({ ...node, type: 'backend', label: node.id })),
+    edges: [
+      { from: 'exec', to: 'review' },
+      { from: 'inject', to: 'exec' },
+      { from: 'replay', to: 'inject' },
+      { from: 'queued', to: 'inject', label: '认领' },
+    ],
+  };
+  const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  const route = from => result.receipt.edges.find(edge => edge.from === from).points;
+  const direct = route('queued'), replay = route('replay');
+  assert.equal(direct.length, 2);
+  assert.equal(direct[0][1], direct[1][1]);
+  assert.equal(replay.at(-1)[0], direct[1][0]);
+  assert.ok(replay.at(-1)[1] - direct[1][1] >= 7 * 1.4, 'both 7-stroke arrowheads must fit');
+  assert.ok(replay.length <= 4, 'a return in the column gap needs at most two turns');
+});
+
 test('readable-v2 keeps emphasis and wide-arrow fan-in marker bounds disjoint', () => {
   for (const width of [undefined, 6]) {
     const workflow = {

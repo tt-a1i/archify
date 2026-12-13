@@ -1061,8 +1061,15 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
         const points = [aligned.start, aligned.end];
         if ((aligned.start !== preferredStart || aligned.end !== preferredEnd)
           && readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)) {
-          plans.push({ family: 'aligned-facing', points, fromSide, toSide,
-            cost: readableCandidateCost(edge, points, -1, naturalFromSide, naturalToSide) });
+          const cost = readableCandidateCost(edge, points, -1, naturalFromSide, naturalToSide);
+          // On a conflict retry, don't let a centred straight line reclaim
+          // another arrival's space. Prefer the spread target when the free
+          // source can follow it without losing any higher-priority clearance.
+          const centered = plans.at(-1);
+          if (layoutFeedback.routeFirst?.length && primaryPorts.to && !primaryPorts.from
+            && centered?.family === 'aligned-facing'
+            && compareCost({ ...cost, portDisplacementMilli: 0 }, centered.cost) <= 0) plans.pop();
+          plans.push({ family: 'aligned-facing', points, fromSide, toSide, cost });
         }
       }
       const starts = automaticPortCandidates(edge, from, candidateSides.fromSide, preferredStart, to);

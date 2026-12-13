@@ -620,7 +620,7 @@ export function createWorkflowValidation(scene, router, {
       }
     }
     if (workflow.schema_version === 2) {
-      const routedRelations = workflow.edges.map((relation, relationIndex) => ({
+      const routedRelations = authoredEdges.map((relation, relationIndex) => ({
         relation: { ...relation, width: workflowEdgeStrokeWidth(relation) },
         relationIndex, points: pathFor(relation).points,
       }));
@@ -630,8 +630,14 @@ export function createWorkflowValidation(scene, router, {
         const message = `[composition/arrowhead-collision] workflow arrows "${name(hit.left)}" and "${name(hit.right)}" overlap at their destination (clearance ${hit.distance}px; minimum ${hit.minimum}px).`;
         workflowDiagnostics.push({
           code: 'composition/arrowhead-collision', severity, message,
-          subject: { diagramType: 'workflow', edge: name(hit.left), from: hit.left.relation.from, to: hit.left.relation.to },
-          evidence: { otherEdge: name(hit.right), distancePx: hit.distance, minimumPx: hit.minimum },
+          subject: {
+            ...relationshipSubject('workflow', 'edges', hit.left.relationIndex, hit.left.relation),
+            edge: name(hit.left),
+          },
+          evidence: {
+            otherRelationship: relationshipSubject('workflow', 'edges', hit.right.relationIndex, hit.right.relation),
+            otherEdge: name(hit.right), distancePx: hit.distance, minimumPx: hit.minimum,
+          },
           supportedFixes: ['use separate destination sides or ports with clearance for both arrow markers'],
         });
         if (severity === 'error') problems.push(message);
