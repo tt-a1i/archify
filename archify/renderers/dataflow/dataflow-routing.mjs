@@ -15,7 +15,9 @@ export function createDataflowRouting({
       trackSides.delete(turn.out);
       trackSides.delete(turn.back);
     }
-    const captionSpace = layout.labelH + 2 * 4;
+    // A straight read/write caption starts 5px from its shaft. Leave
+    // another 4px beyond its mask for a branch on the same face.
+    const captionSpace = 5 + layout.labelH + 4;
     const portSpacing = 18;
     const returnHeight = 2 * (16 + captionSpace + (returns ? portSpacing / 2 : 0));
     const returnFaces = [];

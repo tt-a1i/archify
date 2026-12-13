@@ -246,6 +246,19 @@ test('two-way reads and writes stay on separate straight tracks beside a longer 
   assert.ok(branch.length <= 4 && bypass.length <= 4);
 });
 
+test('a third port clears the outer read/write caption without sending either arrow around it', () => {
+  const [read, write, branch] = routeGrid(
+    [['client', 0, 1], ['store', 1, 1], ['next', 0, 2]],
+    [['store', 'client', '已有记录'], ['client', 'store', '写入最新结果', { variant: 'emphasis' }],
+      ['store', 'next', '选择项目']],
+  );
+  assert.equal(read.length, 2);
+  assert.equal(write.length, 2);
+  assert.notEqual(read[0][1], write[1][1]);
+  assert.ok(branch.length <= 4);
+  assert.ok(branch[0][1] - Math.max(read[0][1], write[1][1]) >= 25);
+});
+
 test('a diagonal between two read/write pairs leaves both rows clear for direct transfers', () => {
   const [write, read, check, save, load] = routeGrid(
     [['toggle', 0, 0], ['save', 0, 1], ['stars', 1, 0], ['prompts', 1, 1]],
