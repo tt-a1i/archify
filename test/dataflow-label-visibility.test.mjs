@@ -287,6 +287,26 @@ test('automatic Dataflow labels swap sides only when the parallel route is close
   assert.deepEqual(right, { ...left, x: 2 * ownerX - left.x - left.width });
 });
 
+test('opening a crowded fan keeps the write caption closer to its own arrow than the long reader', () => {
+  const groups = [['web', 'client', 'cli'], ['issue', 'check'], ['token', 'save', 'store'],
+    ['list', 'export', 'tools'], ['download']];
+  const edges = [['web', 'issue'], ['client', 'issue'], ['issue', 'client'], ['issue', 'token'],
+    ['client', 'check'], ['cli', 'check'], ['check', 'save'], ['save', 'store', '额度与凭据'], ['store', 'save'],
+    ['check', 'list'], ['store', 'list'], ['check', 'export'], ['store', 'export'], ['save', 'export'],
+    ['export', 'download'], ['check', 'tools'], ['store', 'tools']];
+  const dataflow = {
+    meta: { title: 'Access checks', output: 'diagram.html' },
+    stages: groups.map((_, i) => ({ label: 'Stage ' + i })),
+    nodes: groups.flatMap((ids, stage) => ids.map(id => ({ id, label: id, type: 'backend', stage }))),
+    flows: edges.map(([from, to, label = 'Data']) => ({ id: from + '-' + to, from, to, label })),
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const { mask, points } = flow(svg, 'save-store');
+  const gap = path => Math.min(...path.slice(1).map((end, i) =>
+    segmentRectClearanceWithin({ start: path[i], end }, mask, Infinity)));
+  assert.ok(gap(points) < gap(flow(svg, 'check-export').points));
+});
+
 test('a classified vertical label already beside its own connector retains its placement', async t => {
   const diagram = structuredClone(fixture);
   delete diagram.meta.viewBox;

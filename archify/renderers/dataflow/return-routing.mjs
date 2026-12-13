@@ -67,7 +67,7 @@ function turnContacts(a, b) {
 
 // Rounded corners can touch even when the square elbows don't intersect.
 // Check changed pairs, including neighbours with more than two turns.
-function clearsTurns(before, after) {
+export function clearsTurns(before, after) {
   const paths = [...before.routes].map(([flow, { points }]) => {
     const next = after.routes.get(flow).points;
     const moved = points.length !== next.length || points.some(([x, y], i) => next[i][0] !== x || next[i][1] !== y);

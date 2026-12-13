@@ -13,7 +13,7 @@ import { createDataflowOutput } from './dataflow-svg.mjs';
 import { createDataflowProposals, labelEditFits } from './dataflow-proposals.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { captionBypasses } from './label-ownership.mjs';
-import { separateCounterflows, sharedCorridorCount } from './return-routing.mjs';
+import { clearsTurns, separateCounterflows, sharedCorridorCount } from './return-routing.mjs';
 
 import { asArray, anchor, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
 
@@ -192,11 +192,18 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
 
 function clearsCrowdedTurns(before, after) {
   const a = before.routing, b = after.routing;
+  // Moving one row and one stage farther can untangle a fan. Spend that
+  // distance only when it removes both a crossing and the last ambiguous
+  // caption, including labels just outside the 4px clearance.
+  const untanglesLabels = () => b.crossings < a.crossings
+    && after.distance <= before.distance + layout.colGap + (rowTops[1] - rowTops[0])
+    && detachedFlowLabels(a.routes, 4).size > 0 && !detachedFlowLabels(b.routes, 4).size
+    && clearsTurns(a, b);
   return b && b.mergedTurns <= a.mergedTurns && b.touchingTurns <= a.touchingTurns
     && (b.mergedTurns < a.mergedTurns || b.crossings < a.crossings || after.budget.maxBends < before.budget.maxBends)
     && b.crossings <= a.crossings && b.bends < a.bends
     && b.width <= a.width && b.height <= a.height + 36
-    && after.distance + 48 * b.bends <= before.distance + 48 * a.bends
+    && (after.distance + 48 * b.bends <= before.distance + 48 * a.bends || untanglesLabels())
     && after.budget.maxBends <= before.budget.maxBends
     && after.budget.maxStretch <= Math.max(1.35, before.budget.maxStretch) + 0.0001
     && sharedCorridorCount(b) <= sharedCorridorCount(a)
