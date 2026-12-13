@@ -11,6 +11,8 @@ import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mj
 import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
 import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
 import { collectAmbiguousCorridors, properSegmentIntersection } from '../archify/renderers/shared/geometry.mjs';
+import { connectorPathSegments } from '../archify/renderers/shared/connector-style.mjs';
+import { prepareCrossingPath, visibleCrossings } from '../archify/renderers/shared/route-crossings.mjs';
 import { failedDiagnostic, renderedArrowheadMasks, fastShowcase } from './helpers/showcase-validation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -120,7 +122,7 @@ function properCrossings(html) {
   return crossings;
 }
 
-function routeGrid(nodes, edges, stages = ['Input', 'Transform', 'Output']) {
+function routeGrid(nodes, edges, stages = ['Input', 'Transform', 'Output'], verifyRenderedSvg) {
   const dataflow = {
     schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Grid', output: 'grid.html' },
     stages: stages.map(label => ({ label })),
@@ -128,7 +130,7 @@ function routeGrid(nodes, edges, stages = ['Input', 'Transform', 'Output']) {
     flows: edges.map(([from, to, label, pins], i) => ({ id: 'f' + i, from, to, label, ...pins })),
   };
   const original = structuredClone(dataflow);
-  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase', verifyRenderedSvg });
   assert.deepEqual(dataflow, original);
   const paths = routes(svg);
   assert.deepEqual(paths.map(({ from, to }) => [from, to]), edges.map(([from, to]) => [from, to]));
@@ -178,6 +180,37 @@ test('nearly level shared ports can align without moving the other arrows on eit
     assert.notEqual(pinned[0][1], pinned.at(-1)[1]);
     assert.deepEqual(peers, unchanged);
   }
+});
+
+test('opposing branches clear rounded corners and keep the shared row straight', () => {
+  const edges = [['s', 't', 'data'], ['s', 'v', 'view'], ['s', 'w', 'store'], ['p', 't', 'batch']];
+  for (const row of [0, 2]) {
+    const nodes = [['s', 0, row], ['p', 0, 2 - row], ['t', 1, row], ['v', 1, 1], ['w', 1, 2 - row]];
+    const paths = routeGrid(nodes, edges, ['Input', 'Output']);
+    assertSeparateTracks(paths, edges, 0);
+    const curves = paths.map(path => prepareCrossingPath(connectorPathSegments(path)));
+    for (const [i, curve] of curves.entries()) {
+      for (const peer of curves.slice(i + 1)) assert.equal(visibleCrossings(curve, peer).length, 0);
+    }
+    assert.equal(paths[0].length, 2);
+    assert.ok(paths.reduce((total, path) => total + path.length - 2, 0) <= 7);
+    const pinned = routeGrid(nodes, [...edges.slice(0, 3), [...edges[3], { fromSide: 'right' }]], ['Input', 'Output']);
+    assert.ok(pinned[3][1][0] > pinned[3][0][0]);
+  }
+});
+
+test('rejecting an outside corner still tries the straight shared row', () => {
+  const nodes = [['s', 0, 0], ['p', 0, 2], ['t', 1, 0], ['v', 1, 1], ['w', 1, 2]];
+  const edges = [['s', 't', 'data'], ['s', 'v', 'view'], ['s', 'w', 'store'], ['p', 't', 'batch']];
+  let rejected = false;
+  const paths = routeGrid(nodes, edges, ['Input', 'Output'], svg => {
+    const outside = routes(svg).some(({ points }) => points.length === 5);
+    rejected ||= outside;
+    return !outside;
+  });
+  assert.ok(rejected);
+  assert.equal(paths[0].length, 2);
+  assert.ok(paths.every(path => path.length <= 4));
 });
 
 test('a same-stage fan leaves the through branch on the open side of the hub', () => {

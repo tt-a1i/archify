@@ -4,7 +4,7 @@ import {
   routeBudgetMetrics, polylineSegments as segmentsOf,
 } from '../shared/geometry.mjs';
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs, maskCoversArrowhead } from '../shared/arrowhead.mjs';
-import { drawnPathRectClearance, drawnPathViolatesClearance, hasNewPinnedLabelCompetitor, pinnedLabelFitsNewRoute, prepareCrossingPath } from '../shared/route-crossings.mjs';
+import { drawnPathRectClearance, drawnPathViolatesClearance, hasNewPinnedLabelCompetitor, pinnedLabelFitsNewRoute, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 import { paintedRouteStrokeWidth, prepareRouteInk, routeInkStaysClear } from '../shared/route-proposal-clearance.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { layout, layoutFailure, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth, nodeGap } from './dataflow-layout.mjs';
@@ -12,7 +12,7 @@ import { NODE_WIDTH_CODES, STAGE_WIDTH_CODE, VERTICAL_BOUNDS_CODES } from './dat
 import { measureLegend } from '../shared/legend.mjs';
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { placeDetachedLabels } from './label-ownership.mjs';
-import { connectorPathSegments } from '../shared/connector-style.mjs';
+import { CONNECTOR_CORNER_RADIUS, connectorPathSegments } from '../shared/connector-style.mjs';
 
 export function labelEditFits(index, before, after) {
   for (const pair of after.arrowheadMasks) {
@@ -224,6 +224,44 @@ export function createDataflowProposals({
       return options.sort((a, b) => b.saved - a.saved).slice(0, 2);
     }
 
+    // Opposing elbows can share a short horizontal segment. When rounded
+    // they cross even though the square grid reports no intersection.
+    // Use a free outer corner only if it also clears another crossing.
+    function* cornerBypasses(routes, crossed, terminalUses) {
+      if (!crossed.size) return;
+      const elbows = [...routes].filter(([, { points }]) => points.length === 4 && points[1][0] === points[2][0]);
+      const drawn = points => prepareCrossingPath(connectorPathSegments(points));
+      for (const [flow, route] of elbows) {
+        if (!crossed.has(flow) || hasPinnedFlowGeometry(flow)) continue;
+        const from = nodes.get(flow.from), to = nodes.get(flow.to);
+        if (Math.abs(from.stage - to.stage) !== 1 || from.row === to.row) continue;
+        if (!elbows.some(([other, { points }]) =>
+          ![flow.from, flow.to].some(id => id === other.from || id === other.to)
+          && !crossed.get(flow).includes(other)
+          && Math.abs(route.points[1][0] - points[1][0]) < 2 * CONNECTOR_CORNER_RADIUS
+          && visibleCrossings(drawn(route.points), drawn(points), 1).length)) continue;
+        for (const [outer, tip] of [[from, to], [to, from]]) {
+          const side = outer.cx < tip.cx ? 'left' : 'right', end = outer.cy < tip.cy ? 'bottom' : 'top';
+          if (terminalUses(outer.id, side) || terminalUses(tip.id, end)) continue;
+          const a = anchor(outer, side), b = anchor(tip, end);
+          // The last curve can consume a quarter of the approach. Leave
+          // nine marker widths of straight shaft after the curve.
+          const approach = Math.ceil(12 * route.markerScale);
+          const x = a[0] + (side === 'left' ? -1 : 1) * Math.max(18, outer === to ? approach : 0);
+          const y = b[1] + (end === 'top' ? -1 : 1) * Math.max(20, tip === to ? approach : 0);
+          const frame = compositionFrames[outer.stage];
+          if (x < frame.x + 6 || x > frame.x + frame.width - 6) continue;
+          const points = [a, [x, a[1]], [x, y], [b[0], y], b];
+          const sides = outer === from ? { fromSide: side, toSide: end } : { fromSide: end, toSide: side };
+          if (outer === to) points.reverse();
+          if (length(points) > Math.min(route.length + 2 * layout.stageW, 1.35 * length([a, b]))
+            || intrudesNode(flow, points) || !routeHonorsEndpointSides(points, sides.fromSide, sides.toSide)
+            || routable.some(peer => flow !== peer && intersectionCount(points, routes.get(peer).points))) continue;
+          yield { flow, points, sides, corner: true, labelSegment: outer === from ? 1 : 2 };
+        }
+      }
+    }
+
     let markerScales;
     function markerScaleFor(flow) {
       markerScales ??= fixedArrowheadScales(changeMarkers);
@@ -425,6 +463,7 @@ export function createDataflowProposals({
       const rowPlan = crossings && compareRows ? { rows: dataflow.nodes, flows: routable, crossedFlows, crossings } : null;
       Object.assign(capture, { rowPlan, crossings, crossedPairs, bends, routes, options, compactOptions, contested,
         mergedTurns, touchingTurns, counterflows, finishLabels,
+        cornerOptions: () => cornerBypasses(routes, crossedFlows, terminalUses),
         terminalOptions: straighten => terminalBypasses(routes, crossedFlows, terminalUses, straighten),
         width: viewBox[0], height: viewBox[1] });
     }
@@ -445,7 +484,7 @@ export function createDataflowProposals({
 
     function bypassInkIsClear(routes, labels) {
       const footprint = rect => rect && [rect.lx, rect.ly, rect.width, rect.height, rect.lines];
-      const segments = probe.caption || probe.counterflow ? connectorPathSegments : segmentsOf;
+      const segments = probe.caption || probe.counterflow || probe.corner ? connectorPathSegments : segmentsOf;
       const paths = new Map([...routes].map(([flow, { points, stroke, markerScale }]) =>
         [flow, prepareRouteInk(segments(points), stroke, markerScale)]));
       const components = [...nodes.values()];
@@ -487,18 +526,19 @@ export function createDataflowProposals({
                   || maskCoversArrowhead(ink.marker.bounds, marker)))) return false;
           }
         }
-        // Existing labels may deliberately sit on their own lines. A new
-        // bypass label must stay clear, and no shaft may lose a foreign label.
+        // Only the corner proposal places its own caption on the outer
+        // shaft. Keep all foreign labels and arrowheads clear.
         const checkWholeRoute = inkChanged || labelMoved;
         const checkedLabels = checkWholeRoute ? [...labels] : movedLabels;
         if (!checkWholeRoute && !checkedLabels.length) continue;
         const wasOnRoute = previous.rect && segmentsOf(previous.points).some(segment => segmentIntersectsRect(segment, previous.rect));
+        const onRail = probe.corner && flow === probe.flow && routes.get(flow).rect?.lx === points[probe.labelSegment][0];
         if (!routeInkStaysClear({
           ink: paths.get(flow), from: flow.from, to: flow.to,
           nodes: checkWholeRoute ? components : [], frames: checkWholeRoute ? compositionFrames : [],
           viewBox, requireMarkerStub: routeMoved,
           labels: checkedLabels.map(([owner, label]) => ({
-            rect: label, belongsToRoute: owner === flow, mayInterrupt: wasOnRoute && flow !== probe.flow,
+            rect: label, belongsToRoute: owner === flow, mayInterrupt: flow === probe.flow ? onRail : wasOnRoute,
           })),
         })) return false;
       }

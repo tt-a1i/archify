@@ -73,11 +73,9 @@ function compileDataflowScene(options) {
   // A local shortcut can hide the congestion that triggers a better
   // row assignment. Only straighten the winner of the layout search.
   const scene = compileDataflowRows(options);
-  const direct = scene.straighten?.();
-  if (direct && (!options.verifyRenderedSvg || options.verifyRenderedSvg(direct.svg, options.dataflow, { complete: true }))) {
-    return direct;
-  }
-  return scene;
+  return scene.straighten?.(candidate =>
+    (!scene.svg.includes(' data-legend=""') || candidate.svg.includes(' data-legend=""'))
+    && (!options.verifyRenderedSvg || options.verifyRenderedSvg(candidate.svg, options.dataflow, { complete: true }))) ?? scene;
 }
 
 function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureNodeEditGeometry = false, ...options }) {
@@ -600,9 +598,29 @@ function compileAtRows({
     function finishRouting() {
       const result = finishRoutes();
       if (![...baseline.routes.values()].some(route => route.bends >= 4)) return result;
-      function straighten() {
-        const next = finishTerminals(result, baseline, portPlan, true);
-        if (next.svg !== result) return next.svg;
+      function straighten(verified) {
+        function direct(svg, routing) {
+          const next = finishTerminals(svg, routing, portPlan, true);
+          if (next.svg !== svg && verified(next.svg)) return next.svg;
+        }
+        // Free one terminal before straightening a neighbouring bridge.
+        // If the new corner fails validation, try the original slots.
+        let attempts = 0;
+        for (const option of baseline.cornerOptions()) {
+          if (++attempts > 4) break;
+          const candidate = {};
+          try {
+            const corner = attempt(portPlan, { ...option, baseline }, candidate);
+            if (!corner || candidate.width > baseline.width || candidate.height > baseline.height + 24
+              || candidate.touchingTurns > baseline.touchingTurns || !clearsTurns(baseline, candidate, 2)) continue;
+            const straight = direct(corner, candidate);
+            if (straight) return straight;
+            if (verified(corner)) return corner;
+          } catch (error) {
+            if (!layoutFailure(error)) throw error;
+          }
+        }
+        return direct(result, baseline);
       }
       return { ...result, straighten };
     }
