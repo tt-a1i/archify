@@ -181,9 +181,17 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows) {
   function better(original, next) {
     if (!original || !next) return original || next;
     const fewerConflicts = next.crossings < original.crossings && next.bends < original.bends;
+    // One short branch around a sibling can have the largest stretch
+    // even when the new order removes several longer detours. Allow it
+    // only if fewer routes exceed the target and none doubles back far
+    // enough to cost more than a round trip.
+    const shorterDetours = fewerConflicts && next.distance < original.distance
+      && next.budget.maxBends <= original.budget.maxBends && next.budget.maxStretch <= 2
+      && next.budget.routesOverSuggestedBends <= original.budget.routesOverSuggestedBends
+      && next.budget.routesOverSuggestedStretch < original.budget.routesOverSuggestedStretch;
     return next.crossings <= original.crossings && cost(next) < cost(original)
       && (fewerConflicts || next.budget.routesOverSuggestedBends <= original.budget.routesOverSuggestedBends)
-      && next.budget.maxStretch <= Math.max(1.35, original.budget.maxStretch) + 0.0001
+      && (shorterDetours || next.budget.maxStretch <= Math.max(1.35, original.budget.maxStretch) + 0.0001)
       ? next : original;
   }
   let original;

@@ -120,10 +120,10 @@ function properCrossings(html) {
   return crossings;
 }
 
-function routeGrid(nodes, edges) {
+function routeGrid(nodes, edges, stages = ['Input', 'Transform', 'Output']) {
   const dataflow = {
     schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Grid', output: 'grid.html' },
-    stages: ['Input', 'Transform', 'Output'].map(label => ({ label })),
+    stages: stages.map(label => ({ label })),
     nodes: nodes.map(([id, stage, row]) => ({ id, stage, row, type: 'backend', label: id })),
     flows: edges.map(([from, to, label, pins], i) => ({ id: 'f' + i, from, to, label, ...pins })),
   };
@@ -147,6 +147,26 @@ test('a required vertical attachment orders free rows in either direction withou
     assert.equal(cleaned[0][0], cleaned[1][0]);
     assert.equal(cleaned[0][1] < cleaned[1][1], down);
     assert.equal(raw[0][1] < states[0][1], down);
+  }
+});
+
+test('a short branch around a sibling can leave the whole output column free of crossings', () => {
+  const paths = routeGrid(
+    [['account', 0], ['issue', 1], ['resolve', 1], ['users', 2], ['prompts', 2], ['stars', 2],
+      ['read', 3], ['library', 3], ['exporter', 3], ['rpc', 3], ['results', 4]],
+    [['account', 'issue'], ['issue', 'users'], ['users', 'resolve'], ['resolve', 'read'], ['prompts', 'read'],
+      ['stars', 'library'], ['read', 'library'], ['read', 'exporter'], ['read', 'rpc'], ['library', 'results']]
+      .map(([from, to]) => [from, to, to === 'results' ? '词库与收藏标记' : 'Data', { id: from + '_' + to }]),
+    ['Input', 'Access', 'Storage', 'Service', 'Output'],
+  );
+  for (const [i, path] of paths.entries()) {
+    const distance = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
+    const length = path.slice(1).reduce((sum, p, k) => sum + distance(path[k], p), 0);
+    assert.ok(length <= 2 * distance(path[0], path.at(-1)));
+    for (const peer of paths.slice(i + 1)) {
+      assert.ok(path.slice(1).every((p, k) => peer.slice(1).every((q, j) =>
+        !properSegmentIntersection(path[k], p, peer[j], q))));
+    }
   }
 });
 
