@@ -239,9 +239,9 @@ test('an automatic label stays put when an authored route is just across a grid 
 
 test('gallery labels that already read on their own edge stay put', () => {
   const expected = [
-    ['docs/gallery/sources/incident-response.workflow.json', 'page', { x: 154, y: 156, width: 30 }],
-    ['docs/gallery/sources/release-delivery.workflow.json', 'merge', { x: 260, y: 156, width: 34 }],
-    ['docs/gallery/sources/release-delivery.workflow.json', 'healthy', { x: 625, y: 528, width: 43.6 }],
+    ['docs/gallery/sources/incident-response.workflow.json', 'page', { x: 123, y: 296, width: 30 }],
+    ['docs/gallery/sources/release-delivery.workflow.json', 'merge', { x: 247, y: 158, width: 34 }],
+    ['docs/gallery/sources/release-delivery.workflow.json', 'healthy', { x: 706, y: 569, width: 43.6 }],
     ['docs/gallery/sources/agent-tool-call.workflow.json', 'record result', { x: 748.6, y: 569, width: 72.4 }],
   ];
   for (const [file, text, place] of expected) {

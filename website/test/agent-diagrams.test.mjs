@@ -43,10 +43,12 @@ test('agent guide is readable without JavaScript, honest about examples, and lin
     const structuredArticle = schema['@graph'].find(item => item['@type'] === 'TechArticle');
     assert.equal(structuredArticle.url, `https://archify.si/${prefix}agent-diagrams`);
     assert.equal(structuredArticle.inLanguage, lang === 'zh' ? 'zh-Hans' : 'en');
-    const ids = new Set(all.map(node => attr(node, 'id')).filter(Boolean));
-    for (const id of ['responsibilities', 'diagram-types', 'setup', 'description-workflow', 'mermaid-input', 'cache-scenarios', 'repository-evidence', 'explainer', 'review-and-share', 'questions']) assert.ok(ids.has(id), `${lang}: stable cross-language section ${id}`);
+    const sectionIds = ['responsibilities', 'diagram-types', 'setup', 'description-workflow', 'mermaid-input', 'cache-scenarios', 'repository-evidence', 'explainer', 'review-and-share', 'pr-diff', 'questions'];
+    assert.equal(nodes(article).filter(node => node.tagName === 'h2').length, sectionIds.length);
     const toc = all.find(node => attr(node, 'class') === 'article-toc');
-    for (const link of nodes(toc).filter(node => node.tagName === 'a')) {
+    const tocLinks = nodes(toc).filter(node => node.tagName === 'a');
+    assert.deepEqual(tocLinks.map(link => new URL(attr(link, 'href'), baseUri).hash.slice(1)), sectionIds);
+    for (const link of tocLinks) {
       const destination = new URL(attr(link, 'href'), baseUri);
       assert.equal(destination.origin + destination.pathname, documentUrl.origin + documentUrl.pathname, 'TOC fragments resolve on this page, not the root base');
       const id = decodeURIComponent(destination.hash.slice(1));
@@ -75,6 +77,27 @@ test('agent guide is readable without JavaScript, honest about examples, and lin
           assert.ok(example && text(example).trim() && text(example) !== url, `${lang}: ${type} links to its example`);
         }
       }
+      if (id === 'pr-diff') {
+        const after = siblings.slice(siblings.indexOf(nextElement) + 1);
+        const section = after.slice(0, after.findIndex(node => node.tagName === 'h2'));
+        const body = section.map(text).join('');
+        assert.match(body, /archify-pr.*git merge-base.*baseSha\.\.headSha.*added.*modified.*removed.*SAFE.*LOW RISK.*MERGEABLE/s);
+        assert.match(body, /pr preflight.*ask.*on-demand.*proactive.*pr validate.*pr build.*pr attach --dry-run.*pr attach.*--platform gitlab/s);
+        assert.ok(section.some(node => nodes(node).some(link => attr(link, 'href') === 'https://github.com/tt-a1i/pr-lens-demo/pull/5')));
+        assert.match(body, /e3a00b0.*8bcb443/);
+        const table = section.find(node => node.tagName === 'table');
+        assert.ok(table);
+        for (const row of nodes(table).filter(node => node.tagName === 'tr')) {
+          assert.equal(row.childNodes.filter(cell => ['th', 'td'].includes(cell.tagName)).length, 4);
+        }
+        assert.match(text(table), /HTTP 200.*HTTP 202/s);
+        for (const path of ['src/lib/idempotency.ts', 'src/queue/checkoutQueue.ts']) {
+          const row = nodes(table).find(node => node.tagName === 'tr' && text(node).includes(path));
+          const limit = text(row.childNodes.filter(node => node.tagName === 'td')[3]);
+          assert.match(limit, /placeholder|占位/i);
+          if (path.includes('idempotency')) assert.match(limit, /Redis.*(duplicate charges|防重扣款)/);
+        }
+      }
       if (id === 'questions') {
         const question = lang === 'en'
           ? 'When should I use Architecture Diagnosis vs. PR walkthroughs?'
@@ -89,7 +112,7 @@ test('agent guide is readable without JavaScript, honest about examples, and lin
         assert.deepEqual(nodes(answer).filter(node => node.tagName === 'a')
           .map(node => new URL(attr(node, 'href'), baseUri).href), [
           `${documentUrl.href}#repository-evidence`,
-          `${documentUrl.href}#review-and-share`,
+          `${documentUrl.href}#pr-diff`,
         ]);
       }
     }
@@ -240,5 +263,15 @@ test('setup answers are readable without scripts and distinguish prerequisites f
     const helpLink = nodes(help).find(node => node.tagName === 'a');
     assert.match(text(helpLink), lang === 'en' ? /environment requirements/ : /环境要求/);
     assert.equal(new URL(attr(helpLink, 'href'), base).href, origin + `${prefix}agent-diagrams${cloudflare ? '' : '.html'}#setup`);
+    const matrix = start.find(node => attr(node, 'id') === 'all-agent-commands');
+    assert.ok(matrix, `${prefix}start: static no-JS 6-agent install reference must exist`);
+    const matrixText = text(matrix);
+    for (const agentId of ['claude-code', 'codex', 'cursor', 'opencode', 'github-copilot', 'devin']) {
+      assert.ok(
+        matrixText.includes(`npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent ${agentId} --global --copy --yes`),
+        `${prefix}start: static no-JS reference must include ${agentId}`,
+      );
+    }
+    assert.match(matrixText, /Windows/i, `${prefix}start: native Windows Devin note must appear in static reference`);
   }
 });

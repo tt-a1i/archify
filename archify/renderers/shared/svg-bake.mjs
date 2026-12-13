@@ -9,11 +9,11 @@ const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const templatePath = path.join(skillRoot, 'assets', 'template.html');
 
 export const BAKE_THEMES = ['light', 'dark'];
-export const BAKE_PRESETS = ['classic', 'signal-flow', 'blueprint', 'editorial'];
+export const BAKE_PRESETS = ['classic', 'signal-flow', 'blueprint', 'editorial', 'sketch', 'pastel', 'playbook', 'notebook'];
 export const CAMO_MAX_BYTES = 5 * 1024 * 1024;
 
 const FONT_FALLBACK = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Noto Sans Mono CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', monospace";
-const SVG_RULE_RE = /^(svg\b|\.c-|\.t-|\.a-|\.m-)/;
+const SVG_RULE_RE = /^(svg\b|\.c-|\.t-|\.a-|\.m-|\.sk-)/;
 const CANVAS_SCOPE = '.diagram-container > svg';
 const INTERACTIVE_PSEUDO_RE = /:(hover|focus|focus-visible|focus-within|active)\b/;
 const DROPPED_PROPERTY_RE = /^(transition|animation|cursor|will-change|pointer-events)(-|$)/;

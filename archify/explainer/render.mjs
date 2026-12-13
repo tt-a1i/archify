@@ -57,7 +57,7 @@ export function renderExplainer(document, options = {}) {
   const assets = preparedSources.assets || {};
   const diagrams = preparedDiagrams.diagrams || preparedDiagrams;
   const sourceSha256 = hash(sourceText);
-  const revision = computeExplainerRevision({document,sourceText,preparedSources,preparedDiagrams,dependencies:preparedBundle?.dependencies});
+  let revision = computeExplainerRevision({document,sourceText,preparedSources,preparedDiagrams,dependencies:preparedBundle?.dependencies});
   const footnotes = [];
   const citations = new Map();
   const inline = (text, panelId, blockId) => renderInline(String(text ?? ''), {document,sources,diagrams,panelId,blockId,footnotes,citations});
@@ -149,6 +149,9 @@ export function renderExplainer(document, options = {}) {
   if (!preparedBundle) bundle.digest = hash(JSON.stringify(bundle));
   if (bundle.sourceText !== sourceText || JSON.stringify(bundle.document) !== JSON.stringify(document)) throw new Error('Prepared bundle differs from rendered source or canonical document.');
   const page = portableBundle(bundle, pageDirectory || bundle.baseDir || (bundle.sourcePath && path.dirname(bundle.sourcePath)));
+  revision = computeExplainerRevision(page);
+  manifest.revision = revision;
+  manifest.sourceSha256 = page.source?.sha256 ?? sourceSha256;
   manifest.diagnostics = page.diagnostics;
   manifest.dependencies = (page.dependencies || []).map(({contentBase64,...entry})=>entry);
   const followId = 'explainer-follow-up-';
@@ -211,27 +214,82 @@ function portableChecks(checks) {
   return {...checks,check};
 }
 
-// A page is shared, so the draft it carries names local files relative to the page, never by absolute
-// path: the reader sees no author directories. `patch explainer` resolves them against the page again.
-function portableBundle({inputPath: _executionInput, ...bundle}, directory) {
-  // The child delivery validates this execution-only binding, but a shared page
-  // must retain only the original draft origin for later edits.
-  if (!directory) return _executionInput === undefined ? bundle : {...bundle,digest:hash(JSON.stringify({...bundle,digest:undefined}))};
+// A page is shared, so it carries only what a reader needs to check it: cited
+// excerpts, plotted series and draft-free metadata. The draft itself
+// (sourceText/sourceMap/sourcePath/diagnostics) never leaves the author's
+// machine; `patch explainer` re-reads it from the draft file next to the page.
+export function portableBundle({inputPath: _executionInput, sourceText: _draftText, sourceMap: _draftMap, sourcePath: _draftPath, diagnostics: _draftDiagnostics, ...bundle}, directory) {
+  const page = {...bundle, draftOmitted: true};
+  const charts = page.preparedSources?.charts || {};
+  const sources = page.preparedSources?.sources || {};
+  const rewrittenSources = {...sources};
+  let sourcesChanged = false;
+  const frozenIdentity = text => ({sha256: hash(text), bytes: Buffer.byteLength(text)});
+  page.dependencies = (page.dependencies || []).map(entry => {
+    if (entry?.kind === 'data' && typeof charts[entry.id] === 'string') {
+      // Bind the chart to its plotted series, not the raw data file: the series
+      // already carries every plotted value, and the raw columns (including
+      // unplotted ones) must not travel with the page.
+      const series = charts[entry.id];
+      return {...entry, ...frozenIdentity(series), contentBase64: Buffer.from(series, 'utf8').toString('base64'), series: true};
+    }
+    if (entry?.kind === 'repository' && typeof sources[entry.id]?.text === 'string') {
+      // A dependency frozen from an older prepared bundle may still carry the
+      // whole file; rebind it to the cited excerpt (and keep the prepared
+      // source identity in agreement, since check binds the two).
+      const excerpt = sources[entry.id].text;
+      const frozen = {...frozenIdentity(excerpt), contentBase64: Buffer.from(excerpt, 'utf8').toString('base64')};
+      if (entry.sha256 !== frozen.sha256 || entry.bytes !== frozen.bytes) {
+        rewrittenSources[entry.id] = {...sources[entry.id], sha256: frozen.sha256, bytes: frozen.bytes};
+        sourcesChanged = true;
+      }
+      return {...entry, ...frozen};
+    }
+    return entry;
+  });
+  if (sourcesChanged && page.preparedSources) {
+    page.preparedSources = {...page.preparedSources, sources: rewrittenSources};
+  }
+  if (!directory) {
+    page.digest = hash(JSON.stringify({...page, digest: undefined}));
+    return page;
+  }
   const local = value => {
     if (typeof value !== 'string') return value;
     const paths = path.win32.isAbsolute(value) && !path.posix.isAbsolute(value) ? path.win32 : path;
-    if (!paths.isAbsolute(value)) return value;
-    const relative = paths.relative(directory, value);
+    const absolute = paths.isAbsolute(value) ? value : paths.resolve(directory, value);
+    const relative = paths.relative(directory, absolute);
     // Different Windows volumes have no relative path. Frozen content stays usable;
     // a missing origin must not be mistaken for the output directory during patching.
-    return paths.isAbsolute(relative) ? null : relative || '.';
+    if (paths.isAbsolute(relative)) return null;
+    if (relative.split(paths.sep).includes('..')) {
+      // A path that climbs out of the shared page into an author's home directory
+      // names private directories. Keep normal relative resolution inside the
+      // project; block only escapes into a home the page does not live under.
+      const home = homePrefix(absolute);
+    if (home && !isWithinHome(directory, home)) return null;
+    }
+    return relative || '.';
   };
-  const subject = entry => entry?.subject ? {...entry,subject:{...entry.subject,...('input' in entry.subject ? {input:local(entry.subject.input)} : {}),...('output' in entry.subject ? {output:local(entry.subject.output)} : {})}} : entry;
-  const page = {...bundle,sourcePath:local(bundle.sourcePath),...('baseDir' in bundle ? {baseDir:local(bundle.baseDir)} : {}),
-    preparedDiagrams:{...bundle.preparedDiagrams,diagrams:Object.fromEntries(Object.entries(bundle.preparedDiagrams?.diagrams || {}).map(([id,diagram])=>[id,{...diagram,checks:portableChecks(diagram.checks)}]))},
-    dependencies:(bundle.dependencies || []).map(entry=>entry.path ? {...entry,path:local(entry.path)} : entry),diagnostics:(bundle.diagnostics || []).map(subject)};
-  page.digest = hash(JSON.stringify({...page,digest:undefined}));
-  return page;
+  const page2 = {...page, ...(('baseDir' in page) ? {baseDir: local(page.baseDir)} : {}), preparedDiagrams: {...page.preparedDiagrams, diagrams: Object.fromEntries(Object.entries(page.preparedDiagrams?.diagrams || {}).map(([id, diagram]) => [id, {...diagram, checks: portableChecks(diagram.checks)}]))}, dependencies: (page.dependencies || []).map(entry => entry.path ? {...entry, path: local(entry.path)} : entry)};
+  page2.digest = hash(JSON.stringify({...page2, digest: undefined}));
+  return page2;
+}
+
+// The leading /Users/<name> or /home/<name> (or <drive>:/Users/<name>) of a path, if any.
+export function homePrefix(value) {
+  const posix = value.replace(/\\/g, '/');
+  const match = /^([A-Za-z]:)?(\/(?:Users|home)\/[^/]+)/.exec(posix);
+  if (!match) return null;
+  const volume = match[1] ? match[1].toUpperCase() : '';
+  return volume + match[2];
+}
+
+export function isWithinHome(directory, home) {
+  const backslash = String.fromCharCode(92);
+  const normalized = directory.split(backslash).join('/');
+  const uppercased = normalized.length > 1 && normalized[1] === ':' ? normalized[0].toUpperCase() + ':' + normalized.slice(2) : normalized;
+  return uppercased === home || uppercased.startsWith(home + '/');
 }
 
 // Prefix native SVG identifiers in the preview only. Original native HTML is frozen above.

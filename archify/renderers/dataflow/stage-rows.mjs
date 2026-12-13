@@ -9,6 +9,7 @@ export function stageRowBounds(node, row = node.row) {
 }
 
 const maxSearchStates = 2048;
+const maxPlacementProbes = 4;
 const sameSlot = (a, b) => a.stage === b.stage && a.row === b.row;
 
 function placementGroups(stages, candidates) {
@@ -39,7 +40,7 @@ function placementGroups(stages, candidates) {
   return groups.map(({ indices }) => indices.sort((a, b) => a - b));
 }
 
-export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop, areaBottom }) {
+export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop, areaBottom, verifyPlacement }) {
   const stages = new Map();
   const placed = new Map();
   const candidates = nodes.map((node, i) => {
@@ -96,10 +97,19 @@ export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop
       .map(other => other.row))].sort((a, b) => a - b);
     const supportedFixes = [`Move node "${node.id}" to a stage with a free row and at least ${nodeGap}px of node clearance.`];
     const freeSlot = candidates[index].find(box => !occupiedRows.includes(box.row));
-    if (freeSlot) {
-      const tops = [areaTop, ...others.map(other => other.y + other.height + nodeGap)];
-      const y = tops.find(top => canPlace({ ...freeSlot, y: top }, others));
-      if (y !== undefined) supportedFixes.push(`Set row to ${freeSlot.row} and yOffset to ${y - rowTops[freeSlot.row]} on node "${node.id}".`);
+    if (freeSlot && verifyPlacement) {
+      const { row } = freeSlot;
+      const tops = new Set([areaTop, ...others.map(other => other.y + other.height + nodeGap)]);
+      let probes = 0;
+      for (const y of tops) {
+        if (!canPlace({ ...freeSlot, y }, others)) continue;
+        const yOffset = y - rowTops[row];
+        if (verifyPlacement(index, { row, yOffset })) {
+          supportedFixes.push(`Set row to ${row} and yOffset to ${yOffset} on node "${node.id}".`);
+          break;
+        }
+        if (++probes === maxPlacementProbes) break;
+      }
     }
     const reason = limited ? `Automatic row search reached ${maxSearchStates} states at node "${node.id}" in stage ${node.stage}.`
       : `No free row for node "${node.id}" in stage ${node.stage}.`;

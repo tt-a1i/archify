@@ -1,3 +1,4 @@
+import { rendererEnv } from '../shared/renderer-context.mjs';
 import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, renderBrandMark } from '../shared/brand-marks.mjs';
 import {
   centredTextBox, changeEdgeAttrs, changeFrameAttrs, changeMarkerDefinitions, changeMarkerFor,
@@ -242,7 +243,7 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum) {
     ? ' data-reader-fit="width-first"'
     : '';
   const contract = workflow.schema_version === 2 ? ' data-layout-contract="readable-v2"' : '';
-  return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit}${contract} ${svgRootAttrs(workflow.meta, resolvedQualityProfile, process.env.ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}>
+  return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit}${contract} ${svgRootAttrs(workflow.meta, resolvedQualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}>
 ${svgAccessibleText(workflow.meta, 'workflow')}
 ${renderDefinitions(changeMarkerDefinitions(changeReview))}
 ${nodeCardStyle()}

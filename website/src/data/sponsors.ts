@@ -18,7 +18,7 @@ export interface FeaturedPartner {
 }
 
 export interface SponsorItem {
-  id: 'openlux' | 'packycode' | 'infistar';
+  id: 'openlux' | 'yuzuapi' | 'infistar';
   index: string;
   name: LocalizedText;
   category: LocalizedText;
@@ -67,7 +67,7 @@ export const featuredPartner: FeaturedPartner = {
 /**
  * Strictly ordered to match the README.md / README_ZH.md sponsors table:
  * 1. OpenLux
- * 2. PackyCode
+ * 2. Yuzuapi
  * 3. Infistar.cc
  */
 export const sponsorsList: SponsorItem[] = [
@@ -97,29 +97,29 @@ export const sponsorsList: SponsorItem[] = [
     href: 'https://www.openlux.ai/register?channel=c_qdvanbpc',
   },
   {
-    id: 'packycode',
+    id: 'yuzuapi',
     index: '02',
     name: {
-      en: 'PackyCode',
-      zh: 'PackyCode',
+      en: 'Yuzuapi',
+      zh: '柚子API（Yuzuapi）',
     },
     category: {
-      en: 'UNIFIED API & HIGH-SPEED ROUTES',
-      zh: '统一密钥与智能容灾通道',
+      en: 'API RELAY FOR DEVELOPERS',
+      zh: '为开发而生的 API 中转服务',
     },
     summary: {
-      en: 'Access leading AI models through PackyCode with one API endpoint, one key, automatic failover, and dedicated high-speed routes for Codex and Claude Code.',
-      zh: '提供统一域名、统一密钥和智能容灾切换，一句话接入主流大模型，配备专属 Codex / Claude Code 高速通道。',
+      en: 'Yuzu API: an API relay built for developers, with enterprise-grade reliability and support you can trace back to every request. Claude models start at 0.2x the official price, and Codex models at 0.1x.',
+      zh: '柚子api中转服务，本站主打企业级稳定及可追溯售后，为开发而生。Claude系列低至0.2x，Codex系列低至0.1x。',
     },
     highlight: {
-      en: '$1 free credits · 1st top-up discount',
-      zh: '新用户获 $1 体验额度 · 首充享折扣',
+      en: 'Sign up through Archify to get an exclusive $0.5 trial credit',
+      zh: '由Archify 点击进入独享0.5$体验赠金',
     },
     cta: {
-      en: 'Get started with PackyCode',
-      zh: '立即体验 PackyCode',
+      en: 'Get started with Yuzuapi',
+      zh: '立即体验 Yuzuapi',
     },
-    href: 'https://www.packyapi.ai/register?aff=bN97',
+    href: 'https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF',
   },
   {
     id: 'infistar',
@@ -160,16 +160,16 @@ export const devinAmbassador = {
     zh: 'Devin',
   },
   category: {
-    en: 'DEVIN AMBASSADOR',
-    zh: 'DEVIN AMBASSADOR',
+    en: 'DEVIN',
+    zh: 'DEVIN',
   },
   headline: {
     en: 'Meet Devin, the AI software engineer.',
     zh: '认识 Devin，AI 软件工程师。',
   },
   summary: {
-    en: "Archify’s author is a Devin Ambassador. We feature Devin here on our own initiative, unpaid, to show our support and help more developers discover it.",
-    zh: 'Archify 作者是 Devin Ambassador。我们自发在这里展示 Devin，不收取任何费用，以表示支持，并帮助更多开发者了解它。',
+    en: "Much of Archify’s development and automated PR review runs on Devin, so we feature it here on our own initiative to help more developers discover it.",
+    zh: 'Archify 的很多开发和自动 PR review 都是用 Devin 完成的，我们主动在这里推荐它，帮助更多开发者认识 Devin。',
   },
   highlight: {
     en: 'Added on our own initiative',

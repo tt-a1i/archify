@@ -173,6 +173,10 @@ export function hasAuthoredRouteGeometry(conn) {
 }
 
 export function routeLength(points) {
-  return points.slice(1).reduce((total, point, index) => total
-    + Math.abs(point[0] - points[index][0]) + Math.abs(point[1] - points[index][1]), 0);
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += Math.abs(points[i][0] - points[i - 1][0]);
+    total += Math.abs(points[i][1] - points[i - 1][1]);
+  }
+  return total;
 }

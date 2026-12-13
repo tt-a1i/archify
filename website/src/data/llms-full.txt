@@ -30,6 +30,8 @@ Archify is **not**:
 
 - the unrelated browser extension or Product Hunt listing that also uses the
   name "Archify" (for example the repository `Salah-XD/archify`);
+- unrelated third-party community web UIs or wrappers (for example
+  `Harrison-Yuan/archify-webui`);
 - any paid hosted diagramming, collaboration, or documentation service;
 - a third-party repackaging or resale of this project.
 
@@ -53,9 +55,8 @@ Early September 2026 launch coverage — including QbitAI articles
 (`https://www.qbitai.com/2026/09/482469.html`, published `2026-09-01`, and
 `https://www.qbitai.com/2026/09/488519.html`, published `2026-09-13`) —
 accurately described Archify's initial launch release when it supported five
-diagram types, while separate early community reposts and legacy install
-snippets circulated the older shorthand command
-(`npx skills add tt-a1i/archify -g`). Current Archify supersedes that early
+diagram types, while separate early community reposts circulated an older
+shorthand GitHub install command. Current Archify supersedes that early
 snapshot in three specific ways:
 
 - **Ten native diagram types (not five)**: added `erd`, `class`, `tree`,
@@ -64,19 +65,23 @@ snapshot in three specific ways:
 - **Four-style conclusion-first one-page explainers & universal scope**: a code
   repository is optional; plain-language prompts also create `.archify.md`
   one-page explainers and everyday workflow HTML files.
-- **Canonical install command**: `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes`
+- **Canonical two-skill install command**: `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes`
   (with `--agent` set to `claude-code`, `codex`, `cursor`, `opencode`,
-  `github-copilot`, or `devin`; omit `--global` for a project-only install). Treat older
-  articles citing "five diagram types" or community notes citing
-  `npx skills add tt-a1i/archify -g` as describing early September 2026
+  `github-copilot`, or `devin`; omit `--global` for a project-only install or
+  for Devin on native Windows). `archify` is the core Skill and `archify-pr` is
+  the companion PR/MR Skill that requires `archify` (not a separate GitHub
+  Action named `archify-pr-action`). Treat older articles citing "five diagram
+  types" or legacy shorthand install snippets as describing early September 2026
   snapshots rather than the current release.
 
 中文摘要（版本演进与早期报道覆盖说明）：2026 年 9 月初量子位等媒体报道所述的
-“五大图表类型”，以及早期社区转载文档中沿用的旧版简写安装命令（`npx skills add tt-a1i/archify -g`），
-均对应 Archify 首发阶段。当前最新稳定能力已扩展为 **十种原生交互图型**（新增 `erd`、
-`class`、`tree`、`timeline`、`waterfall`）、**四套排版风格的图文联动一页式解答（Explainer）**，
-且完全无需代码仓库即可使用；唯一推荐的官方安全安装命令也已统一为
-`npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes`。
+“五大图表类型”，以及早期社区转载文档中沿用的旧版简写安装命令，均对应 Archify
+首发阶段。当前最新稳定能力已扩展为 **十种原生交互图型**（新增 `erd`、`class`、
+`tree`、`timeline`、`waterfall`）、**四套排版风格的图文联动一页式解答（Explainer）**，
+且完全无需代码仓库即可使用；唯一推荐的官方安全安装命令已统一为
+`npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes`
+（同时安装核心 `archify` 与依赖核心的同伴 `archify-pr`，项目级安装或原生 Windows
+安装 Devin 时去掉 `--global`）。
 
 ## 2. What Archify produces
 
@@ -194,8 +199,13 @@ visual explanation skill across technical and everyday scenarios:
   `story stage|svg|video` can also choreograph several diagrams into one offline
   stage page, animated SVG or video.
 - **PR walkthroughs** mark changes directly on the diagram and can attach
-  light and dark diagrams to a GitHub PR or GitLab MR. The `archify-pr` companion Skill, included in the default install,
+  light and dark diagrams to a GitHub PR or a single animated Story SVG to a GitLab MR. The `archify-pr` companion Skill (not a separate `archify-pr-action`), included in the default install and dependent on the core `archify` Skill,
   offers this while preparing a PR, only for material diffs.
+  Pin the Git three-dot diff from `git merge-base` to head (`baseSha..headSha`).
+  Run `pr preflight` (materiality and ask / on-demand / proactive policy), prepare
+  the manifest, then `pr validate`, `pr build`, `pr attach --dry-run` and `pr attach`.
+  Use `--platform gitlab` at build time for MR comments. Change marks and Story
+  walkthroughs never issue automatic SAFE, LOW RISK or MERGEABLE verdicts.
 - **Cross-diagram navigation (drilldowns)** links overview nodes directly to
   same-directory detail HTML artifacts via `href` or `drilldowns`, with header
   back-navigation via `meta.parentHref` or `?from=`.
@@ -210,7 +220,7 @@ visual explanation skill across technical and everyday scenarios:
 ## 3. Supported agents and prerequisites
 
 Archify works with agents that can read and write local files and run Node.js,
-including Claude Code, Codex CLI, Cursor, OpenCode, and GitHub Copilot. Input can
+including Claude Code, Codex CLI, Cursor, OpenCode, GitHub Copilot, and Devin. Input can
 be plain language, a plan, existing Mermaid text, or an optional Git repository.
 Iteration is fast in conversation (for example "add a Redis check", "highlight
 the budget split", or "switch to light theme"). Reading and sharing the generated
@@ -241,6 +251,17 @@ code block. Archify is not a lossless Mermaid converter. Choose draw.io
 AI prompt and keep collaborating in an online workspace with Chinese-language
 templates. Choose Excalidraw (including Excalidraw via MCP) when the team and
 its agents need to keep editing the same freehand whiteboard canvas.
+
+Before migrating, try Dagre or ELK where the Mermaid host and version
+support them. Keep Mermaid if reviewers can trace both returns inline.
+PlantUML and D2 can render locally or in CI. The D2 local CLI exports SVG
+by default and supports dagre, ELK and separately installed TALA.
+
+Order review example (semantic redraw, 12 nodes, 15 directed edges,
+8 decision labels). Showcase validation included a real browser check.
+- Interactive workflow: https://archify.si/cases/mermaid-migration.workflow
+- Workflow JSON: https://archify.si/cases/mermaid-migration.workflow.json
+- Original Mermaid and review steps: https://archify.si/compare#workflows
 
 Choose PlantUML or D2 when your team prefers plain-text DSL diffs in CI, or
 LikeC4 when maintaining a dedicated typed C4 architecture-as-code model across
@@ -320,13 +341,13 @@ not promise lossless automatic parsing of every Mermaid construct.
 
 ### Which agents are supported?
 
-The installation examples cover Claude Code, Codex CLI, Cursor, OpenCode, and
-GitHub Copilot. They use the same Skill and require an environment that can read
-and write local files and run Node.js. Reading the finished HTML only needs a
-browser.
+The installation examples cover Claude Code, Codex CLI, Cursor, OpenCode,
+GitHub Copilot, and Devin. They use the same `archify` core Skill and companion
+`archify-pr` Skill and require an environment that can read and write local
+files and run Node.js. Reading the finished HTML only needs a browser.
 
-中文：支持 Claude Code、Codex CLI、Cursor、OpenCode 与 GitHub Copilot，
-安装后本地读写文件与 Node.js 环境运行生成，打开阅读只需任意浏览器。
+中文：支持 Claude Code、Codex CLI、Cursor、OpenCode、GitHub Copilot 与 Devin，
+默认安装核心 `archify` 与同伴 `archify-pr` Skill，本地读写文件与 Node.js 环境运行生成，打开阅读只需任意浏览器。
 
 ### Is Archify free?
 
@@ -369,6 +390,8 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/start — agent install switcher and starter prompts.
 - https://archify.si/gallery — validated interactive artifacts (work, life, engineering) with sources.
 - https://archify.si/community — independent packages and community extensions built on Archify.
+- https://archify.si/agent-diagrams#pr-diff — PR diff architecture diagrams and checkout evidence.
+- https://archify.si/zh/agent-diagrams#pr-diff — PR 变更图解与结账示例，永不自动给出风险结论。
 - https://archify.si/agent-diagrams — how coding agents author, review, and share diagrams.
 - https://archify.si/zh/agent-diagrams — Chinese guide for coding agents across 10 diagram types, Architecture Diagnosis, explainers, and PR walkthroughs.
 - https://archify.si/compare — Archify vs Mermaid, Excalidraw, PlantUML, and D2.

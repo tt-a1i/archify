@@ -112,16 +112,12 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
                 </svg>
               )}
 
-              {sponsor.id === 'packycode' && (
-                <svg class="sponsor-svg" viewBox="0 0 206 42" fill="none" aria-hidden="true">
-                  <g transform="translate(2, 6)">
-                    <path d="M5 24L13 6C14.2 3.4 16.8 2 19.7 2H31C34.8 2 37.2 6 35.4 9.4L30.5 18.5C29.3 20.7 27 22 24.5 22H15.5L12.5 28H6.5C4.8 28 3.9 26 5 24Z" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" class="packy-mark" />
-                    <path d="M11 21L16.5 9.5H27.5L24.5 15.5H16.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" class="packy-mark" />
-                  </g>
-                  <text x="47" y="27.5" class="lockup-wordmark" font-size="21" font-weight="700" font-style="italic" letter-spacing="-0.03em">PackyCode</text>
-                </svg>
+              {sponsor.id === 'yuzuapi' && (
+                <div class="yuzuapi-logo" aria-hidden="true">
+                  <img class="yuzuapi-logo-light" src={`${sponsorAssetBase}/yuzuapi-logo-light.svg`} width="479" height="150" alt="" loading="lazy" decoding="async" />
+                  <img class="yuzuapi-logo-dark" src={`${sponsorAssetBase}/yuzuapi-logo-dark.svg`} width="479" height="150" alt="" loading="lazy" decoding="async" />
+                </div>
               )}
-
 
               {sponsor.id === 'infistar' && lang === 'en' && (
                 <div class="infistar-banner" aria-hidden="true">
@@ -603,6 +599,36 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
   :global(html[data-theme="dark"]) .infistar-banner .infistar-banner-dark {
     display: block;
   }
+  .yuzuapi-logo {
+    display: flex;
+    align-items: center;
+    height: 44px;
+  }
+  .yuzuapi-logo img {
+    display: block;
+    height: 44px;
+    width: auto;
+    max-width: 100%;
+  }
+  .yuzuapi-logo .yuzuapi-logo-dark,
+  :global(html[data-theme="dark"]) .yuzuapi-logo .yuzuapi-logo-light {
+    display: none;
+  }
+  :global(html[data-theme="dark"]) .yuzuapi-logo .yuzuapi-logo-dark {
+    display: block;
+  }
+
+  /* The Yuzuapi perk is a full sentence; stack the footer so the CTA does not cut it off. */
+  .sponsor-card:has(.yuzuapi-logo) .card-bottom {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.6rem;
+  }
+  .sponsor-card:has(.yuzuapi-logo) .card-perk {
+    max-width: 100%;
+    white-space: normal;
+  }
+
   .sponsor-svg {
     height: 38px;
     width: auto;
@@ -628,9 +654,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
   }
   .logo-cutout {
     fill: var(--surface);
-  }
-  .packy-mark {
-    color: var(--text);
   }
   .card-summary {
     flex: 1;

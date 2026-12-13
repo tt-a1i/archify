@@ -1,7 +1,8 @@
+import { rendererEnv } from './renderer-context.mjs';
 import { escapeHtml as esc, resolveLocale, translateMessage } from './i18n.mjs';
 
 // Accessible name for the generated diagram SVG.
-export function svgRootAttrs(meta, explicitQualityProfile, envQualityProfile = process.env.ARCHIFY_QUALITY_PROFILE) {
+export function svgRootAttrs(meta, explicitQualityProfile, envQualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE) {
   // Motion is a Viewer capability for every diagram; Live/Still controls playback.
   const animation = ' data-animation="trace"';
   const preset = ` data-preset="${esc(meta.visual_preset || 'classic')}"`;
@@ -151,6 +152,13 @@ export function focusNodeTitle(label, metadata = {}) {
   const parts = [label, metadata.sublabel, metadata.context, metadata.tag, metadata.brand]
     .filter((value) => value !== undefined && value !== null && String(value).trim() !== '');
   return `<title>${esc(parts.join(' · '))}</title>`;
+}
+
+// Keep one full-size mask for layout and export. Read hides the bottom row
+// and centers the remaining plate on the same text anchor.
+export function readLabelClipAttr({ width, height }, read) {
+  const side = Number(((width - read.width) / 2).toFixed(2));
+  return ` style="--archify-read-clip:inset(0px ${side}px ${height - read.height}px round 4px) fill-box"`;
 }
 
 export function focusEdgeAttrs(from, to, label, key, id) {

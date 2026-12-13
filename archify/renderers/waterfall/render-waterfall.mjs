@@ -1,3 +1,4 @@
+import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, textUnits } from '../shared/utils.mjs';
@@ -692,7 +693,7 @@ export function compileWaterfall(wf, {
   const SOLID_TONES = ['frontend', 'backend', 'database', 'cloud', 'messagebus', 'security', 'external'];
 
   function renderSvg() {
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(wf.meta, qualityProfile, process.env.ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="replay" data-waterfall-ui="" data-waterfall-unit="${esc(unit)}" data-reader-fit="width-first" data-reader-min-text="${READER_MIN_TEXT}">
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(wf.meta, qualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="replay" data-waterfall-ui="" data-waterfall-unit="${esc(unit)}" data-reader-fit="width-first" data-reader-min-text="${READER_MIN_TEXT}">
 ${svgAccessibleText(wf.meta, 'waterfall')}
 ${renderDefinitions()}
         <style>
@@ -761,9 +762,10 @@ ${legendEntries.length ? renderResolvedLegend({ entries: legendEntries, locale, 
   return { renderSvg, buildLayoutReport, hasVisibleLegend: legendEntries.length > 0 && wf.meta?.legend?.mode !== 'hidden' };
 }
 
-if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
-  const layoutJsonMode = process.argv.includes('--layout-json');
-  const cliArgs = process.argv.filter((arg) => arg !== '--layout-json');
+export async function renderFile() {
+  const runtime = rendererContext() ?? process;
+  const layoutJsonMode = runtime.argv.includes('--layout-json');
+  const cliArgs = runtime.argv.filter((arg) => arg !== '--layout-json');
   const { diagram: wf, template, outPath, sourceEvidence } = loadDiagram({
     rendererDir: path.dirname(fileURLToPath(import.meta.url)),
     diagramType: 'waterfall',
@@ -771,12 +773,12 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
     argv: cliArgs,
   });
   const { renderSvg, buildLayoutReport } = compileWaterfall(wf, {
-    template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || wf.meta?.quality_profile,
+    template, sourceEvidence, qualityProfile: rendererEnv().ARCHIFY_QUALITY_PROFILE || wf.meta?.quality_profile,
   });
   if (layoutJsonMode) {
     // No process.exit() here: let the write drain first, since exit would
     // discard the part of the report still buffered for a pipe.
-    process.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
+    runtime.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
   } else {
     writeDiagram({
       outPath,
@@ -789,4 +791,8 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
       layoutReport: buildLayoutReport,
     });
   }
+}
+
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  await renderFile();
 }

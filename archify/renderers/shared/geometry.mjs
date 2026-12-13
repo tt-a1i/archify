@@ -1,3 +1,4 @@
+import { rendererEnv } from './renderer-context.mjs';
 // Geometry helpers shared by all typed renderers. Every function here is
 // pure; renderers own their layout tables and pass measured rects
 // ({x, y, width, height, cx, cy}) in.
@@ -49,6 +50,15 @@ export function segmentIntersectsRect(segment, rect, gap = 0) {
   const x2 = rect.x + rect.width + gap;
   const y2 = rect.y + rect.height + gap;
   const { start: a, end: b } = segment;
+  // For orthogonal segments at least one pixel long, a separating
+  // gap above the orientation tolerance stays above it after multiplying
+  // by either edge length. Keep the original tests near contact and for
+  // tiny or diagonal geometry.
+  if (x2 - x1 >= 1 && y2 - y1 >= 1
+      && ((a[0] === b[0] && Math.abs(a[1] - b[1]) >= 1)
+        || (a[1] === b[1] && Math.abs(a[0] - b[0]) >= 1))
+      && (x1 - Math.max(a[0], b[0]) > NUMERIC_CLEARANCE_PX || Math.min(a[0], b[0]) - x2 > NUMERIC_CLEARANCE_PX
+        || y1 - Math.max(a[1], b[1]) > NUMERIC_CLEARANCE_PX || Math.min(a[1], b[1]) - y2 > NUMERIC_CLEARANCE_PX)) return false;
   if (pointInBox(a, x1, y1, x2, y2) || pointInBox(b, x1, y1, x2, y2)) return true;
   return (
     segmentsIntersect(a, b, [x1, y1], [x2, y1]) ||
@@ -102,6 +112,12 @@ export function segmentRectClearanceWithin(segment, rect, limit) {
   const gapX = Math.max(rect.x - maxX, minX - (rect.x + rect.width));
   const gapY = Math.max(rect.y - maxY, minY - (rect.y + rect.height));
   if (Math.max(gapX, gapY) > limit) return Number.POSITIVE_INFINITY;
+  // An endpoint projecting onto a parallel edge attains the axis lower
+  // bound exactly. Leave corner projections and degenerate cases alone.
+  if (start[0] === end[0] && gapX > 0 && ((start[1] >= rect.y && start[1] <= rect.y + rect.height)
+      || (end[1] >= rect.y && end[1] <= rect.y + rect.height))) return gapX;
+  if (start[1] === end[1] && gapY > 0 && ((start[0] >= rect.x && start[0] <= rect.x + rect.width)
+      || (end[0] >= rect.x && end[0] <= rect.x + rect.width))) return gapY;
   return disjointSegmentRectClearance(start, end, rect);
 }
 
@@ -297,7 +313,7 @@ function sameRelationship(left, right) {
   return Boolean(left.id && right.id && left.id === right.id && left.from === right.from && left.to === right.to);
 }
 
-function relationshipSubject(diagramType, relationCollection, relationIndex, relation) {
+export function relationshipSubject(diagramType, relationCollection, relationIndex, relation) {
   return {
     diagramType,
     collection: relationCollection,
@@ -1178,6 +1194,7 @@ export function cleanLabelRouteClearanceProblems({
   showcaseOnly = true,
   threshold = 4,
   routeHint = 'adjust labelAt, labelDx, labelDy, or labelSegment; otherwise adjust the other relationship route/via/channel',
+  onDiagnostic = recordDiagnostic,
 }) {
   const activeProfile = qualityProfileForGate(profile, profileIsAuthoritative);
   if (showcaseOnly && activeProfile !== 'showcase') return [];
@@ -1199,7 +1216,7 @@ export function cleanLabelRouteClearanceProblems({
       ? [`If the label position is optional, remove labelAt from ${relationCollection}[${hit.labelRelationIndex}] and validate again.`, hint]
       : [hint];
     const message = `[composition/label-route-clearance] ${profileName} ${diagramType} label "${hit.label?.label || hit.labelRelation?.label || ''}" on ${describe(hit.labelRelation, hit.labelRelationIndex)} is ${clearance}px from ${describe(hit.otherRelation, hit.otherRelationIndex)} segment ${hit.segmentIndex} [${from}] -> [${to}] (label rect ${formatRect(hit.rect)}; minimum ${threshold}px) — ${hint}.`;
-    recordDiagnostic({
+    onDiagnostic({
       code: 'composition/label-route-clearance',
       severity: 'error',
       message,
@@ -1329,7 +1346,7 @@ export function cleanLabelCanvasContainmentProblems({
 function qualityProfileForGate(profile, profileIsAuthoritative) {
   return profileIsAuthoritative
     ? profile
-    : process.env.ARCHIFY_QUALITY_PROFILE || profile;
+    : rendererEnv().ARCHIFY_QUALITY_PROFILE || profile;
 }
 
 function collectEligibleRoutedRelations({ relations, endpointIds, pathFor }) {
@@ -1497,6 +1514,36 @@ function mergeBorderOverlaps(overlaps, border) {
     start: horizontal ? [interval.low, fixed] : [fixed, interval.low],
     end: horizontal ? [interval.high, fixed] : [fixed, interval.high],
   }));
+}
+
+export function reversedEntryOverlaps(points, otherPoints) {
+  const route = normalizeRoutePoints(points);
+  const other = normalizeRoutePoints(otherPoints);
+  if (route.length < 2 || other.length < 2) return [];
+  const entryStart = other.at(-2);
+  const entryEnd = other.at(-1);
+  const entryDelta = [entryEnd[0] - entryStart[0], entryEnd[1] - entryStart[1]];
+  const overlaps = [];
+  for (let index = 0; index < route.length - 1; index += 1) {
+    const overlap = collinearAxisOverlap(route[index], route[index + 1], entryStart, entryEnd);
+    if (!overlap) continue;
+    const delta = [route[index + 1][0] - route[index][0], route[index + 1][1] - route[index][1]];
+    if (delta[0] * entryDelta[0] + delta[1] * entryDelta[1] >= 0) continue;
+    overlaps.push({
+      length: overlap.length,
+      start: overlap.start,
+      end: overlap.end,
+    });
+  }
+  return overlaps;
+}
+
+export function sameReversedEntrySpan(a, b) {
+  return Boolean(a && b)
+    && Math.abs(a.start[0] - b.start[0]) <= 0.0001
+    && Math.abs(a.start[1] - b.start[1]) <= 0.0001
+    && Math.abs(a.end[0] - b.end[0]) <= 0.0001
+    && Math.abs(a.end[1] - b.end[1]) <= 0.0001;
 }
 
 function collinearAxisOverlap(a, b, c, d) {
@@ -2078,34 +2125,54 @@ export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
   // single-line rect and lands a 27px two-line rect (dataflow classification,
   // lifecycle note) back on the obstacle it must clear.
   const blockers = obstacles ? [...obstacles] : [obstacle];
+  const clearance = strictObstacles ? 0 : -2;
+  const rectAt = (x, y) => ({ x: x + xOffset, y: y + yOffset, width: labelRect.width, height: labelRect.height });
   const clearsObstacles = (x, y) => {
-    const rect = { x: x + xOffset, y: y + yOffset, width: labelRect.width, height: labelRect.height };
-    return blockers.every((blocker) => !rectsOverlap(rect, blocker, strictObstacles ? 0 : -2));
+    const rect = rectAt(x, y);
+    return blockers.every(blocker => !rectsOverlap(rect, blocker, clearance));
   };
-  const geometric = [
-    { name: 'below', y: Math.round(obstacle.y + obstacle.height + 4 - yOffset) },
-    { name: 'above', y: Math.round(obstacle.y - 4 - labelRect.height - yOffset) },
-  ].filter(({ y }) => anchorX !== null
+  const fitsAt = y => anchorX !== null
     && anchorFitsCanvas(y, yOffset, labelRect.height, canvasHeight)
-    && clearsObstacles(anchorX, y));
+    && clearsObstacles(anchorX, y);
+  const below = (blocker, gap) => blocker.y + blocker.height + gap - yOffset;
+  const above = (blocker, gap) => blocker.y - gap - labelRect.height - yOffset;
+  const padding = 4;
+  const placements = [
+    { name: 'below', y: Math.round(below(obstacle, padding)) },
+    { name: 'above', y: Math.round(above(obstacle, padding)) },
+  ].filter(({ y }) => fitsAt(y));
+  // Padding is a preference for edits. Start flush and move just past any
+  // blockers there, keeping fractional edges for this geometry-only check.
+  const tighterSlotFits = (anchor, farther) => {
+    const flush = anchor(obstacle, clearance);
+    const rect = rectAt(anchorX, flush);
+    let y = flush;
+    for (const blocker of blockers) {
+      if (!rectsOverlap(rect, blocker, clearance)) continue;
+      y = farther(y, anchor(blocker, clearance));
+      if (Math.abs(y - flush) > padding - clearance) return false;
+    }
+    return fitsAt(y);
+  };
   const lines = [
     `  label rect: ${formatRect(labelRect)}`,
     `  ${obstacleKind} "${obstacle.id}" rect: ${formatRect(obstacle)}`,
   ];
-  const unavailable = () => {
+  const unavailable = (unverified) => {
     // Only the vertical slots beside the named obstacle were tried, so an
     // unclaimed spot elsewhere may still exist — never assert that none does.
     lines.push(anchorX === null
       ? `  Suggested fix: the ${Math.round(labelRect.width)}px label rect cannot fit the ${canvasWidth}x${canvasHeight} viewBox at any anchor — shorten the label or enlarge meta.viewBox`
-      : exactOnly
+      : exactOnly || unverified || tighterSlotFits(below, Math.max) || tighterSlotFits(above, Math.min)
         ? `  Suggested fix: move the label to an open area with labelAt and revalidate, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`
         : `  Suggested fix: no placement directly above or below "${obstacle.id}" stays clear inside the ${canvasWidth}x${canvasHeight} viewBox — move the label to an open area with labelAt, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`);
     return { message: lines.join('\n'), placements: [] };
   };
-  const placements = repairFits
-    ? geometric
-    : geometric.filter(({ y }) => !placementFits || placementFits(anchorX, y));
-  if (!placements.length) return unavailable();
+  if (!placements.length) return unavailable(false);
+  // A scene check can reject every edit even when a vertical slot is clear.
+  const candidates = repairFits || !placementFits
+    ? placements
+    : placements.filter(({ y }) => placementFits(anchorX, y));
   const authored = labelRect.relation || {};
   const authoredDx = Number.isFinite(authored.labelDx) ? authored.labelDx : 0;
   const authoredDy = Number.isFinite(authored.labelDy) ? authored.labelDy : 0;
@@ -2134,7 +2201,7 @@ export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     return { edit, text };
   };
   const keptPlacements = [];
-  const hint = placements
+  const hint = candidates
     .flatMap(({ name, y }) => {
       const relative = relativeCandidate(y);
       const showAbsolute = !repairFits || repairFits({ labelAt: [anchorX, y] });
@@ -2147,7 +2214,7 @@ export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
       return parts.length ? [`${parts.join(' or ')} (${name})`] : [];
     })
     .join('; or ');
-  if (!hint) return unavailable();
+  if (!hint) return unavailable(true);
   lines.push(`  Suggested fix: ${hint}`);
   return { message: lines.join('\n'), placements: keptPlacements };
 }

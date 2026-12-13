@@ -1,3 +1,4 @@
+import { runFast, runRendererInProcess } from './helpers/cli.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -35,10 +36,7 @@ console.log(JSON.stringify({
 }
 
 function run(args, cwd) {
-  return spawnSync(process.execPath, [cli, ...args], {
-    cwd,
-    encoding: 'utf8',
-  });
+  return runFast(args, { cwd });
 }
 
 function copyInstalledSkill(target, sourceRoot = skillRoot) {
@@ -94,13 +92,13 @@ test('future-path aliases follow the containing directory case and Unicode seman
   );
 });
 
-test('compare rejects case-only future targets before input work when the directory aliases case', () => {
+test('compare rejects case-only future targets before input work when the directory aliases case', async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-compare-case-'));
   const caseInsensitive = directoryAliasesNames(cwd, 'ArchifyCaseProbe', 'archifycaseprobe');
   const output = path.join(cwd, 'Future.HTML');
   const receiptPath = path.join(cwd, 'future.html');
 
-  const result = run([
+  const result = await run([
     'compare', 'architecture',
     path.join(cwd, 'missing-base.json'),
     path.join(cwd, 'missing-head.json'),
@@ -118,7 +116,7 @@ test('compare rejects case-only future targets before input work when the direct
   assert.equal(receipt.stage, 'prepare');
 });
 
-test('render reports an output symlink cycle as a structured output diagnostic', () => {
+test('render reports an output symlink cycle as a structured output diagnostic', async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-cycle-'));
   const input = path.join(cwd, 'diagram.workflow.json');
   const output = path.join(cwd, 'cycle-a.html');
@@ -127,15 +125,10 @@ test('render reports an output symlink cycle as a structured output diagnostic',
   fs.symlinkSync(otherLink, output, 'file');
   fs.symlinkSync(output, otherLink, 'file');
 
-  const result = spawnSync(
-    process.execPath,
-    [path.join(skillRoot, 'renderers/workflow/render-workflow.mjs'), input, output],
-    {
-      cwd,
-      encoding: 'utf8',
-      env: { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: 'json' },
-    },
-  );
+  const result = await runRendererInProcess([path.join(skillRoot, 'renderers/workflow/render-workflow.mjs'), input, output], {
+    cwd,
+    env: { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: 'json' },
+  });
 
   assert.equal(result.status, 1);
   const failure = JSON.parse(result.stderr);
@@ -144,7 +137,7 @@ test('render reports an output symlink cycle as a structured output diagnostic',
   assert.ok(failure.diagnostics[0].supportedFixes.length > 0);
 });
 
-test('render rejects an output symlink that aliases its JSON input', () => {
+test('render rejects an output symlink that aliases its JSON input', async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-render-'));
   const input = path.join(cwd, 'diagram.workflow.json');
   const output = path.join(cwd, 'diagram.html');
@@ -152,14 +145,14 @@ test('render rejects an output symlink that aliases its JSON input', () => {
   fs.writeFileSync(input, source);
   fs.symlinkSync(input, output, 'file');
 
-  const result = run(['render', 'workflow', input, output], cwd);
+  const result = await run(['render', 'workflow', input, output], cwd);
 
   assert.equal(result.status, 1);
   assert.match(result.stderr, /output must not replace an input/i);
   assert.deepEqual(fs.readFileSync(input), source);
 });
 
-test('render rejects an existing output hard link to its JSON input', () => {
+test('render rejects an existing output hard link to its JSON input', async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-render-hardlink-'));
   const input = path.join(cwd, 'diagram.workflow.json');
   const output = path.join(cwd, 'diagram.html');
@@ -167,14 +160,14 @@ test('render rejects an existing output hard link to its JSON input', () => {
   fs.writeFileSync(input, source);
   fs.linkSync(input, output);
 
-  const result = run(['render', 'workflow', input, output], cwd);
+  const result = await run(['render', 'workflow', input, output], cwd);
 
   assert.equal(result.status, 1);
   assert.match(result.stderr, /output must not replace an input/i);
   assert.deepEqual(fs.readFileSync(input), source);
 });
 
-test('render rejects an absolute meta.output when no CLI output is provided', () => {
+test('render rejects an absolute meta.output when no CLI output is provided', async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-meta-absolute-'));
   const input = path.join(cwd, 'diagram.workflow.json');
   const output = path.join(cwd, 'authored.html');
@@ -182,14 +175,14 @@ test('render rejects an absolute meta.output when no CLI output is provided', ()
   source.meta.output = output;
   fs.writeFileSync(input, JSON.stringify(source));
 
-  const result = run(['render', 'workflow', input], cwd);
+  const result = await run(['render', 'workflow', input], cwd);
 
   assert.equal(result.status, 1);
   assert.match(result.stderr, /meta\.output must be a relative path/i);
   assert.equal(fs.existsSync(output), false);
 });
 
-test('render rejects a parent segment in portable meta.output before filesystem containment', () => {
+test('render rejects a parent segment in portable meta.output before filesystem containment', async () => {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-meta-parent-'));
   const cwd = path.join(parent, 'work');
   fs.mkdirSync(cwd);
@@ -199,7 +192,7 @@ test('render rejects a parent segment in portable meta.output before filesystem 
   source.meta.output = '../escaped.html';
   fs.writeFileSync(input, JSON.stringify(source));
 
-  const result = run(['render', 'workflow', input], cwd);
+  const result = await run(['render', 'workflow', input], cwd);
 
   assert.equal(result.status, 1);
   assert.match(result.stderr, /output\/meta-path-syntax/);
@@ -207,7 +200,7 @@ test('render rejects a parent segment in portable meta.output before filesystem 
   assert.equal(fs.existsSync(output), false);
 });
 
-test('render rejects a meta.output that escapes through a directory symlink', () => {
+test('render rejects a meta.output that escapes through a directory symlink', async () => {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-meta-link-'));
   const cwd = path.join(parent, 'work');
   const outside = path.join(parent, 'outside');
@@ -220,14 +213,14 @@ test('render rejects a meta.output that escapes through a directory symlink', ()
   source.meta.output = 'linked/authored.html';
   fs.writeFileSync(input, JSON.stringify(source));
 
-  const result = run(['render', 'workflow', input], cwd);
+  const result = await run(['render', 'workflow', input], cwd);
 
   assert.equal(result.status, 1);
   assert.match(result.stderr, /meta\.output must stay inside the current working directory/i);
   assert.equal(fs.existsSync(output), false);
 });
 
-test('render requires a meta.output target with an html extension', () => {
+test('render requires a meta.output target with an html extension', async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-meta-extension-'));
   const input = path.join(cwd, 'diagram.workflow.json');
   const output = path.join(cwd, 'authored.json');
@@ -235,14 +228,14 @@ test('render requires a meta.output target with an html extension', () => {
   source.meta.output = 'authored.json';
   fs.writeFileSync(input, JSON.stringify(source));
 
-  const result = run(['render', 'workflow', input], cwd);
+  const result = await run(['render', 'workflow', input], cwd);
 
   assert.equal(result.status, 1);
   assert.match(result.stderr, /meta\.output must target an? \.html file/i);
   assert.equal(fs.existsSync(output), false);
 });
 
-test('render rejects a meta.output symlink that resolves to a non-html target', () => {
+test('render rejects a meta.output symlink that resolves to a non-html target', async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-meta-extension-link-'));
   const input = path.join(cwd, 'diagram.workflow.json');
   const target = path.join(cwd, 'authored.json');
@@ -253,14 +246,14 @@ test('render rejects a meta.output symlink that resolves to a non-html target', 
   fs.writeFileSync(target, 'trusted target');
   fs.symlinkSync(target, output, 'file');
 
-  const result = run(['render', 'workflow', input], cwd);
+  const result = await run(['render', 'workflow', input], cwd);
 
   assert.equal(result.status, 1);
   assert.match(result.stderr, /meta\.output must resolve to an? \.html file/i);
   assert.equal(fs.readFileSync(target, 'utf8'), 'trusted target');
 });
 
-test('deliver rejects a future-path alias of its JSON input with a structured diagnostic', () => {
+test('deliver rejects a future-path alias of its JSON input with a structured diagnostic', async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-deliver-'));
   const realDirectory = path.join(cwd, 'real');
   const linkedDirectory = path.join(cwd, 'linked');
@@ -271,7 +264,7 @@ test('deliver rejects a future-path alias of its JSON input with a structured di
   const source = fs.readFileSync(workflowFixture);
   fs.writeFileSync(input, source);
 
-  const result = run(['deliver', 'workflow', input, output, '--json'], cwd);
+  const result = await run(['deliver', 'workflow', input, output, '--json'], cwd);
 
   assert.equal(result.status, 1);
   const receipt = JSON.parse(result.stdout);
@@ -387,7 +380,7 @@ fs.writeFileSync(output, '<!doctype html><title>verified candidate</title><svg><
   assert.deepEqual(fs.readFileSync(input), source);
 });
 
-test('compare rejects an artifact path that aliases either architecture input', () => {
+test('compare rejects an artifact path that aliases either architecture input', async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-compare-'));
   const realDirectory = path.join(cwd, 'real');
   const linkedDirectory = path.join(cwd, 'linked');
@@ -398,7 +391,7 @@ test('compare rejects an artifact path that aliases either architecture input', 
   const baseSource = fs.readFileSync(baseFixture);
   fs.writeFileSync(base, baseSource);
 
-  const result = run(['compare', 'architecture', base, headFixture, output, '--json'], cwd);
+  const result = await run(['compare', 'architecture', base, headFixture, output, '--json'], cwd);
 
   assert.equal(result.status, 1);
   const receipt = JSON.parse(result.stdout);
@@ -407,14 +400,14 @@ test('compare rejects an artifact path that aliases either architecture input', 
   assert.deepEqual(fs.readFileSync(base), baseSource);
 });
 
-test('compare rejects a receipt path that aliases either architecture input', () => {
+test('compare rejects a receipt path that aliases either architecture input', async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-compare-receipt-'));
   const base = path.join(cwd, 'base.json');
   const output = path.join(cwd, 'delta.html');
   const baseSource = fs.readFileSync(baseFixture);
   fs.writeFileSync(base, baseSource);
 
-  const result = run([
+  const result = await run([
     'compare', 'architecture', base, headFixture, output,
     '--receipt', base, '--json',
   ], cwd);
@@ -427,13 +420,13 @@ test('compare rejects a receipt path that aliases either architecture input', ()
   assert.equal(fs.existsSync(output), false);
 });
 
-test('compare rejects a dangling receipt symlink to the future artifact path', () => {
+test('compare rejects a dangling receipt symlink to the future artifact path', async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-compare-pair-'));
   const output = path.join(cwd, 'delta.html');
   const receiptPath = path.join(cwd, 'delta.receipt.json');
   fs.symlinkSync(output, receiptPath, 'file');
 
-  const result = run([
+  const result = await run([
     'compare', 'architecture', baseFixture, headFixture, output,
     '--receipt', receiptPath, '--json',
   ], cwd);
@@ -446,7 +439,7 @@ test('compare rejects a dangling receipt symlink to the future artifact path', (
   assert.equal(fs.existsSync(output), false);
 });
 
-test('compare preserves dangling output symlinks and commits to their physical targets', () => {
+test('compare preserves dangling output symlinks and commits to their physical targets', async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-compare-links-'));
   const output = path.join(cwd, 'delta.html');
   const receiptPath = path.join(cwd, 'delta.receipt.json');
@@ -455,7 +448,7 @@ test('compare preserves dangling output symlinks and commits to their physical t
   fs.symlinkSync(path.basename(outputTarget), output, 'file');
   fs.symlinkSync(path.basename(receiptTarget), receiptPath, 'file');
 
-  const result = run([
+  const result = await run([
     'compare', 'architecture', baseFixture, headFixture, output,
     '--receipt', receiptPath, '--json',
   ], cwd);
@@ -887,7 +880,7 @@ for (const slot of ['artifact', 'receipt']) {
   });
 }
 
-test('compare preserves the modes of both existing pair targets', { skip: process.platform === 'win32' }, () => {
+test('compare preserves the modes of both existing pair targets', { skip: process.platform === 'win32' }, async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-compare-modes-'));
   const output = path.join(cwd, 'delta.html');
   const receiptPath = path.join(cwd, 'delta.receipt.json');
@@ -896,7 +889,7 @@ test('compare preserves the modes of both existing pair targets', { skip: proces
   fs.chmodSync(output, 0o640);
   fs.chmodSync(receiptPath, 0o600);
 
-  const result = run([
+  const result = await run([
     'compare', 'architecture', baseFixture, headFixture, output,
     '--receipt', receiptPath, '--json',
   ], cwd);
@@ -908,7 +901,7 @@ test('compare preserves the modes of both existing pair targets', { skip: proces
   assert.equal(fs.statSync(receiptPath).nlink, 1);
 });
 
-test('compare rejects a hard-linked pair target before staging either output', (t) => {
+test('compare rejects a hard-linked pair target before staging either output', async (t) => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-output-compare-hardlink-'));
   const output = path.join(cwd, 'delta.html');
   const receiptPath = path.join(cwd, 'delta.receipt.json');
@@ -927,7 +920,7 @@ test('compare rejects a hard-linked pair target before staging either output', (
     throw error;
   }
 
-  const result = run([
+  const result = await run([
     'compare', 'architecture', baseFixture, headFixture, output,
     '--receipt', receiptPath, '--json',
   ], cwd);

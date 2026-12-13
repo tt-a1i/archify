@@ -7,6 +7,8 @@ import {execFileSync,spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import vm from 'node:vm';
 import {ChromeVisualBrowser,findChrome} from '../archify/bin/visual-check.mjs';
+import {buildStory,scanStory} from '../archify/story/tool.mjs';
+import {compileBrief} from '../archify/story/story-plan.mjs';
 import {audioIsComplete,decodeDiagnostics,ffmpegVersion,isFfmpeg80} from './ffmpeg-diagnostics.mjs';
 
 const skill=fileURLToPath(new URL('../archify/',import.meta.url)),chrome=process.env.ARCHIFY_CHROME?findChrome():null;
@@ -114,6 +116,16 @@ test('a public story attaches once, follows native appearance and retains source
   await evaluate('(async()=>{for(let i=0;i<300&&!document.querySelector(".story-panel iframe")?.contentWindow?.storyReady;i++)await new Promise(resolve=>setTimeout(resolve,20));if(!document.querySelector(".story-panel iframe")?.contentWindow?.storyReady)throw Error("Story did not initialize");Archify.story.setSound(false);Archify.story.seek(8);})()',true);
   assert.equal(await evaluate('document.querySelector(".story-notes")===window.nativeNotes'),true);
   assert.equal(await evaluate('[...document.querySelectorAll(".story-panel-controls button,.story-panel-controls input")].some(control=>control.disabled)'),false);
+  await send('Emulation.setDeviceMetricsOverride',{width:320,height:815,deviceScaleFactor:1,mobile:false});
+  const transport=await evaluate(`(()=>{const panel=document.querySelector('.story-panel'),ranges=panel.querySelector('input').getBoundingClientRect();
+    return {width:ranges.width,inside:ranges.right<=panel.getBoundingClientRect().right,
+      ticks:[...panel.querySelectorAll('.timeline-ticks i')].map(tick=>tick.style.left),
+      innerTicks:[...panel.querySelector('iframe').contentDocument.querySelectorAll('.timeline-ticks i')].map(tick=>tick.style.left)};
+  })()`);
+  assert.ok(transport.inside&&transport.width>=100,'the attached player has a usable seek track at 320px');
+  assert.equal(transport.ticks.length,2);
+  assert.deepEqual(transport.ticks,transport.innerTicks,'attached playback shows the same chapter boundaries as its Story');
+  await send('Emulation.setDeviceMetricsOverride',{width:981,height:815,deviceScaleFactor:1,mobile:false});
   const chapters=await evaluate(`(()=>{const win=document.querySelector('.story-panel iframe').contentWindow,read=()=>win.document.querySelector('.chapter').textContent;win.Story.seek(0);const opening=read();win.Story.seek(win.Story.duration-.1);const closing=read();win.Story.seek(8);return {opening,closing,scene:read()};})()`);
   assert.equal(chapters.opening,'01 / 03');assert.equal(chapters.closing,'03 / 03');assert.equal(chapters.scene,'02 / 03 — Read the selected relationship','authored scene labels remain visible');
   assert.equal(await evaluate('document.querySelector(".story-panel iframe").contentDocument.querySelector(".figure-caption").textContent'),'The original endpoints retain their direction.');
@@ -296,6 +308,53 @@ test('flowless guides stay out of the story opening clock',{
   assert.deepEqual(errors,[]);
 });
 
+
+test('standalone Story renders source text as text and exports the highlighted card',{
+  skip:chrome?false:'Set ARCHIFY_CHROME for the standalone Story player.',
+},async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-story-standalone-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const input=path.join(skill,'../examples/workflow-agent-tool-call-rendered.html'),brief=path.join(dir,'brief.json'),output=path.join(dir,'story.html');
+  const facts=scanStory(input),source='  const markup = "</script><i>&";\u000b';
+  const plan=compileBrief({version:2,title:'Source walkthrough',intro:'Overview',outro:'Recap',scenes:[{title:'Inspect',points:[{anchor:facts.nodes[0].id,title:'Selected node',text:'Read the quoted markup as code.'}]}]},facts);
+  plan.shots[1].annotations[0].excerpt={path:'src/markup.js',revision:'abc12345',indent:2,lines:[
+    {number:12,text:source,emphasis:true,tokens:[{start:0,end:5,kind:'keyword'}]},
+  ]};
+  fs.writeFileSync(brief,JSON.stringify(plan));
+  buildStory(input,brief,output,{standalone:true});
+  const browser=new ChromeVisualBrowser(chrome);t.after(()=>browser.close());const session=await browser.sessionPromise;
+  const send=(method,params={})=>browser.cdp.send(method,params,session);
+  const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});assert.equal(result.exceptionDetails,undefined,result.exceptionDetails?.exception?.description);return result.result.value;};
+  await send('Emulation.setDeviceMetricsOverride',{width:320,height:720,deviceScaleFactor:1,mobile:false});
+  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  const loaded=browser.cdp.waitFor('Page.loadEventFired',session);await send('Page.navigate',{url:pathToFileURL(output).href});await loaded;
+  const state=await evaluate(`(async()=>{
+    await document.fonts.ready;Story.seek(8.3);
+    const code=document.querySelector('.code-row code'),slider=document.querySelector('.timeline');
+    return {text:code.textContent,children:[...code.children].map(child=>[child.tagName,child.textContent]),
+      emphasized:code.parentElement.classList.contains('is-emphasis'),
+      overflow:document.documentElement.scrollWidth>innerWidth,seekWidth:slider.getBoundingClientRect().width,
+      transition:getComputedStyle(slider,'::-webkit-slider-thumb').transitionDuration,
+      captionMotion:getComputedStyle(document.querySelector('.subtitle')).transform};
+  })()`);
+  assert.equal(state.text,source.slice(2,-1)+'\uFFFD');
+  assert.deepEqual(state.children,[['SPAN','const']]);
+  assert.equal(state.emphasized,true);
+  assert.equal(state.overflow,false);
+  assert.ok(state.seekWidth>=100);
+  assert.equal(state.transition,'0s');
+  assert.equal(state.captionMotion,'none');
+  await evaluate("Story.setSound(false); document.querySelector('[data-play]').focus()");
+  for(const type of ['keyDown','keyUp'])await send('Input.dispatchKeyEvent',{type,key:' ',code:'Space',windowsVirtualKeyCode:32});
+  assert.equal(await evaluate("Story.metrics().playing && document.querySelector('[data-play]').getAttribute('aria-pressed')==='true'"),true);
+  await send('Emulation.setDeviceMetricsOverride',{width:1920,height:1080,deviceScaleFactor:1,mobile:false});
+  const exportLoaded=browser.cdp.waitFor('Page.loadEventFired',session);await send('Page.navigate',{url:pathToFileURL(output).href+'?export'});await exportLoaded;
+  const png=await evaluate(`(async()=>{
+    await document.fonts.ready;
+    const image=await createImageBitmap(await StoryExport.png({time:8.3}));
+    try{return [image.width,image.height];}finally{image.close();}
+  })()`);
+  assert.deepEqual(png,[1920,1080]);
+});
 
 test('story snapshots preserve appearance across styles, cascade capabilities and authored animations',{
   timeout:120000,skip:chrome?false:'Set ARCHIFY_CHROME for story snapshot compatibility.'

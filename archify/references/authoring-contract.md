@@ -32,10 +32,12 @@ edge labels are never deleted as a spacing repair. Do not change only
 [migration and layout-receipt contract](../renderers/workflow/README.md#migration-and-layout-receipt).
 The complete normative invariants live in the workflow renderer's
 [layout contracts](../renderers/workflow/README.md#layout-contracts).
-For sequential stages stacked in one container, use one v2 lane and group,
-omit `meta.viewBox`, and center nodes around the lane content with symmetric
-`yOffset` values such as `-90 / 0 / 90`. Keep semantic edge labels and act on
-compiler diagnostics.
+
+For a new [vertical chain](../renderers/workflow/README.md#vertical-workflows),
+omit every `yOffset`, even on terminal outcomes. Omit `meta.viewBox`. A group can
+enclose steps that share a container. Use `yOffset` only to fine-tune multiple
+nodes that need manual placement in the same lane and column or to preserve
+existing manual geometry.
 
 ## Legend contract
 
@@ -127,8 +129,9 @@ domain wording, and keep that authored override in the primary language.
 Omit `meta.visual_preset` by default. The renderer then opens the diagram in
 `classic` for both light and dark color modes. Color mode and visual preset are
 independent viewer state: switching Light / Dark must preserve the current
-preset. Author `signal-flow`, `blueprint`, or `editorial` only when the user
-explicitly requests that visual style.
+preset. Author `signal-flow`, `blueprint`, `editorial`, `sketch`, `pastel`,
+`playbook`, or `notebook` only when the user explicitly requests that visual
+style.
 
 ## Engineering profile default
 
@@ -315,12 +318,25 @@ Keep external actors outside the system boundary when that is factually true. A 
 
 ### Workflow
 
-Lanes express responsibility or phase. Columns `0..5` express logical
-progression. Start new workflows on `readable-v2`; retain `fixed-v1` only for
-legacy geometry compatibility. In readable-v2, nodes may share a `(lane, col)`
-when distinct `yOffset` values leave room for their full rectangles, labels and
-connecting routes. Keep the happy path monotonic, preserve semantic edge labels,
-and route retries and exception returns outside the main lane corridor.
+Start new workflows on `readable-v2`. Retain `fixed-v1` for legacy geometry.
+Group steps by responsibility or meaningful phase. Avoid one lane per step.
+Keep steps in the same phase and their local exception exits together where
+ownership allows. Use columns `0..5` for logical progression and keep the
+happy path monotonic.
+
+For an automatic [vertical chain with terminal branches](../renderers/workflow/README.md#vertical-workflows),
+connect the main steps in order in the same lane and column. Place terminal
+outcomes in other lanes, one per column in each lane. Omit all `yOffset`
+values, including those on outcomes, and leave routes automatic. A fork or
+cycle within the chain or an outcome with outgoing edges requires explicit
+placement. Preserve distinct rejection, cancellation, rollback and recovery
+paths and their semantic labels.
+Route retries and exception returns outside the main lane corridor.
+
+If edges conflict, check `evidence.verifiedRepair` before adding route controls.
+Apply the edits together only if the affected positions can change. For manual
+placement in a shared `(lane, col)`, use distinct `yOffset` values with room for
+rectangles, labels and routes.
 
 #### Workflow viewport repair
 
@@ -337,8 +353,10 @@ route or label pins, it measures each lane independently. Other cases retain
 shared-height geometry for compatibility; see the canonical
 [lane measurement contract](../renderers/workflow/README.md#readable-v2).
 
-Where the source's ownership and explicit geometry permit, redistribute steps
-across logical columns and meaningful lanes, keeping the main path monotonic.
+Where ownership and explicit geometry permit, combine single-step lanes that
+belong to the same phase. For an eligible vertical chain, remove all optional
+offsets together. Otherwise, redistribute steps across logical columns and
+meaningful lanes, keeping the main path monotonic.
 Preserve every required node, relationship, label and semantic check. If ownership
 or absolute pins prevent reflow, report that constraint instead of merging lanes
 or moving pins automatically. Validate the changed JSON, deliver a fresh HTML,
@@ -544,8 +562,16 @@ minimum width would exceed the original text readability budget; the final
 width and label-clearance checks still apply.
 
 Keep the main path to the phases a reader follows, at most about six states,
-and keep transition labels short. A recoverable failure needs a real transition
-back to an active state; a card saying “retry” is not topology.
+and keep transition labels short.
+
+Follow one entity’s ID. If the same attempt resumes, draw a transition back
+to an active state. A “retry” card alone leaves the failure terminal.
+
+If retry creates a new attempt ID, keep the old attempt’s `failed` state
+terminal with no outgoing transitions. Any exit, including `failed` → `queued`,
+removes its final border. Branch at the preceding decision to a separate
+terminal handoff outcome if needed. Use a Workflow with separate attempt
+lanes to show both the old attempt’s end and the new attempt’s full path.
 
 Pick each state's `type` by what the reader should notice, since color and the
 corner sigil follow it: `waiting` for a pause on a person, time, or input;

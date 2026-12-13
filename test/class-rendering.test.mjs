@@ -1,6 +1,7 @@
+import { runCliInProcess, runRendererInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
-import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
+import { failedDiagnostic, fastShowcase } from './helpers/showcase-validation.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -22,12 +23,12 @@ const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'payme
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
-function render(diagram) {
+async function render(diagram) {
   const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-class-'));
   const input = path.join(directory, 'candidate.class.json');
   const output = path.join(directory, 'candidate.html');
   fs.writeFileSync(input, JSON.stringify(diagram));
-  const result = spawnSync(process.execPath, [renderer, input, output], { cwd: directory, encoding: 'utf8' });
+  const result = await runRendererInProcess([renderer, input, output], { cwd: directory });
   const html = result.status === 0 ? fs.readFileSync(output, 'utf8') : '';
   return { ...result, input, output, html, svg: html.match(/<svg\b[\s\S]*?<\/svg>/i)?.[0] ?? '' };
 }
@@ -51,8 +52,8 @@ function typeBoxes(svg) {
 }
 
 for (const [name, diagram] of [['small', small], ['large', large]]) {
-  test(`class: ${name} example renders and passes the showcase artifact checks`, () => {
-    const result = render(diagram);
+  test(`class: ${name} example renders and passes the showcase artifact checks`, async () => {
+    const result = await render(diagram);
     assert.equal(result.status, 0, result.stderr);
     const receipt = checkRenderOutputHtml(result.html);
     assert.equal(receipt.ok, true, JSON.stringify(receipt.checks.filter((entry) => !entry.ok)));
@@ -61,8 +62,8 @@ for (const [name, diagram] of [['small', small], ['large', large]]) {
   });
 }
 
-test('class: the suggested separation leaves room for relationships to both neighbors', (t) => {
-  const validate = showcase(t, 'class');
+test('class: the suggested separation leaves room for relationships to both neighbors', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const diagram = {
     schema_version: 1, diagram_type: 'class',
     meta: { title: 'Refund types' },
@@ -76,7 +77,7 @@ test('class: the suggested separation leaves room for relationships to both neig
       { from: 'store', to: 'ledger', kind: 'dependency' },
     ],
   };
-  const issue = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
   for (const suggestion of issue.supportedFixes) {
     const fix = suggestion.match(/^set \/types\/(\d+)\/pos to (\[.*\])$/);
@@ -86,17 +87,17 @@ test('class: the suggested separation leaves room for relationships to both neig
     if (Number(fix[1]) === 1) {
       assert.notDeepEqual(repaired.types[1].pos, [288, 130], 'the right-hand option leaves only 12px to Ledger');
     }
-    const result = validate(repaired);
+    const result = await validate(repaired);
     assert.ok(result.ok, JSON.stringify(result.diagnostics));
   }
 
   diagram.relationships[0].via = [[285, 147]];
-  const pinnedIssue = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const pinnedIssue = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   assert.deepEqual(pinnedIssue.supportedFixes, [], 'a pinned route needs a coordinated layout decision');
 });
 
-test('class: type separation preserves authored relationship sides and route type', (t) => {
-  const validate = showcase(t, 'class');
+test('class: type separation preserves authored relationship sides and route type', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const diagram = {
     types: [
       { id: 'a', label: 'A', kind: 'class', pos: [40, 40], width: 140 },
@@ -110,21 +111,21 @@ test('class: type separation preserves authored relationship sides and route typ
     { route: 'orthogonal-h', fromSide: 'right', toSide: 'left' },
   ]) {
     diagram.relationships = [{ from: 'a', to: 'b', kind: 'association', ...routing }];
-    const issue = failedDiagnostic(validate(diagram), 'class/type-overlap');
+    const issue = failedDiagnostic(await validate(diagram), 'class/type-overlap');
     assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
     for (const suggestion of issue.supportedFixes) {
       const fix = suggestion.match(/^set \/types\/(\d+)\/pos to (\[.*\])$/);
       assert.ok(fix, suggestion);
       const repaired = clone(diagram);
       repaired.types[Number(fix[1])].pos = JSON.parse(fix[2]);
-      const result = validate(repaired);
+      const result = await validate(repaired);
       assert.ok(result.ok, JSON.stringify(result.diagnostics));
     }
   }
 });
 
-test('class: type separation keeps the incident label inside the automatic canvas', (t) => {
-  const validate = showcase(t, 'class');
+test('class: type separation keeps the incident label inside the automatic canvas', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const diagram = {
     types: [
       { id: 'a', label: 'Service', kind: 'class', pos: [80, 100], width: 180 },
@@ -132,20 +133,20 @@ test('class: type separation keeps the incident label inside the automatic canva
     ],
     relationships: [{ from: 'a', to: 'b', kind: 'dependency', label: 'access control membership' }],
   };
-  const issue = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
   for (const suggestion of issue.supportedFixes) {
     const fix = suggestion.match(/^set \/types\/(\d+)\/pos to (\[.*\])$/);
     assert.ok(fix, suggestion);
     const repaired = clone(diagram);
     repaired.types[Number(fix[1])].pos = JSON.parse(fix[2]);
-    const result = validate(repaired);
+    const result = await validate(repaired);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
   }
 });
 
-test('class: type separation leaves room for the change legend on an automatic canvas', (t) => {
-  const validate = showcase(t, 'class');
+test('class: type separation leaves room for the change legend on an automatic canvas', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const diagram = {
     meta: { locale: 'en', translations: { 'legend.change.added': 'A'.repeat(66) } },
     types: [
@@ -154,20 +155,20 @@ test('class: type separation leaves room for the change legend on an automatic c
     ],
     relationships: [],
   };
-  const issue = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
   for (const suggestion of issue.supportedFixes) {
     const edit = suggestion.match(/^set \/types\/(\d+)\/pos to (\[.*\])$/);
     assert.ok(edit, suggestion);
     const candidate = clone(diagram);
     candidate.types[Number(edit[1])].pos = JSON.parse(edit[2]);
-    const repaired = validate(candidate);
+    const repaired = await validate(candidate);
     assert.ok(repaired.ok, `${suggestion}: ${JSON.stringify(repaired.diagnostics)}`);
   }
 });
 
-test('class: type separation preserves a relative relationship label offset', (t) => {
-  const validate = showcase(t, 'class');
+test('class: type separation preserves a relative relationship label offset', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const diagram = {
     types: [
       { id: 'a', label: 'Service', kind: 'class', pos: [40, 40], width: 140 },
@@ -175,20 +176,20 @@ test('class: type separation preserves a relative relationship label offset', (t
     ],
     relationships: [{ from: 'a', to: 'b', kind: 'association', label: 'uses', labelDy: -18 }],
   };
-  const issue = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
   for (const fix of issue.supportedFixes) {
     const edit = fix.match(/^set \/types\/(\d+)\/pos to (\[.*\])$/);
     assert.ok(edit, fix);
     const candidate = clone(diagram);
     candidate.types[Number(edit[1])].pos = JSON.parse(edit[2]);
-    const repaired = validate(candidate);
+    const repaired = await validate(candidate);
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   }
 });
 
-test('class: type separation keeps showcase relationships crossing-free', (t) => {
-  const validate = showcase(t, 'class');
+test('class: type separation keeps showcase relationships crossing-free', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const diagram = {
     types: [
       { id: 'a', label: 'A', kind: 'class', pos: [200, 200], width: 120 },
@@ -202,7 +203,7 @@ test('class: type separation keeps showcase relationships crossing-free', (t) =>
       { from: 'c', to: 'd', kind: 'dependency' },
     ],
   };
-  const original = validate(diagram);
+  const original = await validate(diagram);
   const issue = failedDiagnostic(original, 'class/type-overlap');
   assert.deepEqual(original.diagnostics.map(({ code }) => code), ['class/type-overlap']);
   assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
@@ -211,13 +212,13 @@ test('class: type separation keeps showcase relationships crossing-free', (t) =>
     assert.ok(fix, suggestion);
     const repaired = clone(diagram);
     repaired.types[Number(fix[1])].pos = JSON.parse(fix[2]);
-    const result = validate(repaired);
+    const result = await validate(repaired);
     assert.ok(result.ok, JSON.stringify(result.diagnostics));
   }
 });
 
-test('class: type separation leaves enough room for markers on the shared target', (t) => {
-  const validate = showcase(t, 'class');
+test('class: type separation leaves enough room for markers on the shared target', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const diagram = {
     types: [
       { id: 'a', label: 'A', kind: 'class', pos: [80, 100], width: 120 },
@@ -230,13 +231,13 @@ test('class: type separation leaves enough room for markers on the shared target
       { from: 'd', to: 'c', kind: 'dependency' },
     ],
   };
-  const original = validate(diagram);
+  const original = await validate(diagram);
   const issue = failedDiagnostic(original, 'class/type-overlap');
   assert.deepEqual(original.diagnostics.map(({ code }) => code), ['class/type-overlap']);
 
   const candidate = clone(diagram);
   candidate.types[1].pos = [208, 100];
-  const capacity = failedDiagnostic(validate(candidate), 'layout/marker-capacity');
+  const capacity = failedDiagnostic(await validate(candidate), 'layout/marker-capacity');
   assert.equal(capacity.evidence.spacingPx, 2);
   assert.equal(capacity.evidence.markerHeightPx, 16);
 
@@ -249,13 +250,13 @@ test('class: type separation leaves enough room for markers on the shared target
     if (Number(fix[1]) === 1) {
       assert.notDeepEqual(repaired.types[1].pos, [208, 100], suggestion);
     }
-    const result = validate(repaired);
+    const result = await validate(repaired);
     assert.ok(result.ok, JSON.stringify(result.diagnostics));
   }
 });
 
-test('class: type separation reserves the fixed canvas legend band', (t) => {
-  const validate = showcase(t, 'class');
+test('class: type separation reserves the fixed canvas legend band', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const diagram = {
     meta: { viewBox: [640, 320], legend: { mode: 'all' } },
     types: [
@@ -264,7 +265,7 @@ test('class: type separation reserves the fixed canvas legend band', (t) => {
     ],
     relationships: [],
   };
-  const issue = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
   for (const suggestion of issue.supportedFixes) {
     const fix = suggestion.match(/^set \/types\/(\d+)\/pos to (\[.*\])$/);
@@ -274,15 +275,15 @@ test('class: type separation reserves the fixed canvas legend band', (t) => {
     if (Number(fix[1]) === 1) {
       assert.notDeepEqual(repaired.types[1].pos, [90, 222], suggestion);
     }
-    const result = validate(repaired);
+    const result = await validate(repaired);
     assert.ok(result.ok, JSON.stringify(result.diagnostics));
   }
   diagram.types[1].pos = [90, 222];
-  failedDiagnostic(validate(diagram), 'legend/vertical-overflow');
+  failedDiagnostic(await validate(diagram), 'legend/vertical-overflow');
 });
 
-test('class: type separation preserves a straight relationship between other types', (t) => {
-  const validate = showcase(t, 'class');
+test('class: type separation preserves a straight relationship between other types', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const diagram = {
     meta: { viewBox: [640, 360] },
     types: [
@@ -293,22 +294,22 @@ test('class: type separation preserves a straight relationship between other typ
     ],
     relationships: [{ from: 'c', to: 'd', kind: 'dependency', route: 'straight' }],
   };
-  const issue = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
   for (const suggestion of issue.supportedFixes) {
     const fix = suggestion.match(/^set \/types\/(\d+)\/pos to (\[.*\])$/);
     assert.ok(fix, suggestion);
     const repaired = clone(diagram);
     repaired.types[Number(fix[1])].pos = JSON.parse(fix[2]);
-    const result = validate(repaired);
+    const result = await validate(repaired);
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
   }
   diagram.types[1].pos = [268, 130];
-  failedDiagnostic(validate(diagram), 'clean-flow/edge-through-node');
+  failedDiagnostic(await validate(diagram), 'clean-flow/edge-through-node');
 });
 
-test('class: separating an unlinked type leaves an unrelated pinned relationship label clear', (t) => {
-  const validate = showcase(t, 'class');
+test('class: separating an unlinked type leaves an unrelated pinned relationship label clear', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const diagram = {
     meta: { viewBox: [720, 390] },
     types: [
@@ -319,20 +320,20 @@ test('class: separating an unlinked type leaves an unrelated pinned relationship
     ],
     relationships: [{ from: 'c', to: 'd', kind: 'dependency', label: 'audit', labelAt: [421, 148] }],
   };
-  const issue = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
   for (const suggestion of issue.supportedFixes) {
     const fix = suggestion.match(/^set \/types\/(\d+)\/pos to (\[.*\])$/);
     assert.ok(fix, suggestion);
     const repaired = clone(diagram);
     repaired.types[Number(fix[1])].pos = JSON.parse(fix[2]);
-    const result = validate(repaired);
+    const result = await validate(repaired);
     assert.ok(result.ok, JSON.stringify(result.diagnostics));
   }
 });
 
-test('class: overlap repairs keep an unlabeled inheritance marker clear', (t) => {
-  const validate = showcase(t, 'class');
+test('class: overlap repairs keep an unlabeled inheritance marker clear', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const type = (id, x, y) => ({ id, label: 'Type', kind: 'class', pos: [x, y], width: 120 });
   const diagram = {
     layout: { mode: 'grid', origin: [142, 113] },
@@ -346,14 +347,14 @@ test('class: overlap repairs keep an unlabeled inheritance marker clear', (t) =>
   // This move ends at [390, 147], above the shaft at y=150 but through
   // the hollow triangle whose tip touches the target at [400, 150].
   const coversMarker = 'set /types/1/pos to [270, 113]';
-  const overlap = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const overlap = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   assert.ok(!overlap.supportedFixes.includes(coversMarker), JSON.stringify(overlap));
-  const control = failedDiagnostic(validate({ ...diagram, relationships: [] }), 'class/type-overlap');
+  const control = failedDiagnostic(await validate({ ...diagram, relationships: [] }), 'class/type-overlap');
   assert.ok(control.supportedFixes.includes(coversMarker), JSON.stringify(control));
 });
 
-test('class: separating wide unlinked types keeps the automatic canvas readable', (t) => {
-  const validate = showcase(t, 'class');
+test('class: separating wide unlinked types keeps the automatic canvas readable', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const diagram = {
     types: [
       { id: 'a', label: 'Service', kind: 'class', pos: [40, 100], width: 1600 },
@@ -361,23 +362,23 @@ test('class: separating wide unlinked types keeps the automatic canvas readable'
     ],
     relationships: [],
   };
-  const issue = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
   for (const suggestion of issue.supportedFixes) {
     const fix = suggestion.match(/^set \/types\/(\d+)\/pos to (\[.*\])$/);
     assert.ok(fix, suggestion);
     const repaired = clone(diagram);
     repaired.types[Number(fix[1])].pos = JSON.parse(fix[2]);
-    const result = validate(repaired);
+    const result = await validate(repaired);
     assert.ok(result.ok, JSON.stringify(result.diagnostics));
   }
 
   diagram.types[1].pos = [1648, 100];
-  failedDiagnostic(validate(diagram), 'composition/desktop-readability');
+  failedDiagnostic(await validate(diagram), 'composition/desktop-readability');
 });
 
-test('class: overlap repairs keep member change badges readable', (t) => {
-  const validate = showcase(t, 'class');
+test('class: overlap repairs keep member change badges readable', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const diagram = {
     types: [
       { id: 'a', label: 'Service', kind: 'class', pos: [40, 100], width: 1100 },
@@ -387,7 +388,7 @@ test('class: overlap repairs keep member change badges readable', (t) => {
     })),
     relationships: [],
   };
-  const issue = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
   for (const suggestion of issue.supportedFixes) {
     const fix = suggestion.match(/^set \/types\/(\d+)\/pos to (\[.*\])$/);
@@ -397,16 +398,16 @@ test('class: overlap repairs keep member change badges readable', (t) => {
     if (Number(fix[1]) === 1) {
       assert.notDeepEqual(repaired.types[1].pos, [1148, 100]);
     }
-    const result = validate(repaired);
+    const result = await validate(repaired);
     assert.ok(result.ok, JSON.stringify(result.diagnostics));
   }
 
   diagram.types[1].pos = [1148, 100];
-  failedDiagnostic(validate(diagram), 'composition/desktop-readability');
+  failedDiagnostic(await validate(diagram), 'composition/desktop-readability');
 });
 
-test('class: overlap repairs target the authored position when the other type is grid-placed', (t) => {
-  const validate = showcase(t, 'class');
+test('class: overlap repairs target the authored position when the other type is grid-placed', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const diagram = {
     types: [
       { id: 'a', kind: 'class', label: 'Absolute', pos: [40, 40] },
@@ -414,7 +415,7 @@ test('class: overlap repairs target the authored position when the other type is
     ],
     relationships: [],
   };
-  const issue = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   assert.equal(issue.subject.path, '/types/0/pos');
   assert.equal(issue.subject.typeId, 'a');
   assert.equal(issue.evidence.blockedBy, 'z');
@@ -423,13 +424,13 @@ test('class: overlap repairs target the authored position when the other type is
     const pos = fix.match(/^set \/types\/0\/pos to (\[.*\])$/)?.[1];
     assert.ok(pos, fix);
     diagram.types[0].pos = JSON.parse(pos);
-    const repaired = validate(diagram);
+    const repaired = await validate(diagram);
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   }
 });
 
-test('class: overlap repairs account for text on a fixed showcase canvas', (t) => {
-  const validate = showcase(t, 'class');
+test('class: overlap repairs account for text on a fixed showcase canvas', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const diagram = {
     meta: { viewBox: [2500, 600] },
     types: [
@@ -438,14 +439,14 @@ test('class: overlap repairs account for text on a fixed showcase canvas', (t) =
     ],
     relationships: [],
   };
-  const issue = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   assert.deepEqual(issue.supportedFixes, []);
   diagram.types[1].pos = [320, 40];
-  failedDiagnostic(validate(diagram), 'composition/desktop-readability');
+  failedDiagnostic(await validate(diagram), 'composition/desktop-readability');
 });
 
-test('class: large routed diagrams report all overlaps without probing exact moves', (t) => {
-  const validate = showcase(t, 'class');
+test('class: large routed diagrams report all overlaps without probing exact moves', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const types = [];
   const relationships = [];
   for (let index = 0; index < 130; index += 1) {
@@ -457,15 +458,15 @@ test('class: large routed diagrams report all overlaps without probing exact mov
     );
     relationships.push({ from: `a_${index}`, to: `c_${index}`, kind: 'association' });
   }
-  const receipt = validate({ types, relationships });
+  const receipt = await validate({ types, relationships });
   failedDiagnostic(receipt, 'class/type-overlap');
   const overlaps = receipt.diagnostics.filter(({ code }) => code === 'class/type-overlap');
   assert.equal(overlaps.length, 130);
   assert.ok(overlaps.every(({ supportedFixes }) => supportedFixes.length === 0));
 });
 
-test('class: moving a non-endpoint type keeps a pinned label beside its association', t => {
-  const validate = showcase(t, 'class');
+test('class: moving a non-endpoint type keeps a pinned label beside its association', async t => {
+  const validate = fastShowcase(t, 'class');
   const type = (id, pos, attributes = []) => ({ id, label: 'T', kind: 'class', pos, width: 120, attributes });
   const labelAt = [481.5, 154];
   const diagram = {
@@ -477,16 +478,16 @@ test('class: moving a non-endpoint type keeps a pinned label beside its associat
     ],
     relationships: [{ from: 'source', to: 'target', kind: 'association', label: 'uses', labelAt }],
   };
-  const issue = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
   for (const fix of issue.supportedFixes) {
     const edit = fix.match(/^set \/types\/(\d+)\/pos to (\[.*\])$/);
     assert.ok(edit, fix);
     const repaired = clone(diagram);
     repaired.types[Number(edit[1])].pos = JSON.parse(edit[2]);
-    const receipt = validate(repaired);
+    const receipt = await validate(repaired);
     assert.ok(receipt.ok, JSON.stringify(receipt.diagnostics));
-    const result = render(repaired);
+    const result = await render(repaired);
     assert.equal(result.status, 0, result.stderr);
     const [association] = relationshipPaths(result.svg);
     const points = association['data-composition-points'].split(';').map(point => point.split(',').map(Number));
@@ -495,8 +496,8 @@ test('class: moving a non-endpoint type keeps a pinned label beside its associat
   }
 });
 
-test('class: overlap repairs do not move the association under its pinned label mask', t => {
-  const validate = showcase(t, 'class');
+test('class: overlap repairs do not move the association under its pinned label mask', async t => {
+  const validate = fastShowcase(t, 'class');
   const type = (id, pos, attributes = []) => ({ id, label: 'T', kind: 'class', pos, width: 120, attributes });
   const diagram = {
     meta: { viewBox: [940, 600], legend: { mode: 'hidden' } },
@@ -507,23 +508,21 @@ test('class: overlap repairs do not move the association under its pinned label 
     relationships: [{ from: 'source', to: 'target', kind: 'association', label: 'uses', labelAt: [640, 242] }],
   };
   const maskingMove = 'set /types/3/pos to [300, 327]';
-  const overlap = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const overlap = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   assert.ok(!overlap.supportedFixes.includes(maskingMove), JSON.stringify(overlap));
 
   delete diagram.relationships[0].labelAt;
-  const automatic = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const automatic = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   assert.ok(automatic.supportedFixes.includes(maskingMove), JSON.stringify(automatic));
 });
 
-test('class: overlap repairs keep foreign routes farther from a pinned association label', t => {
+test('class: overlap repairs keep foreign routes farther from a pinned association label', async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-pinned-association-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const input = path.join(directory, 'class.json');
-  const cli = path.join(skillRoot, 'bin', 'archify.mjs');
-  const validate = (diagram, ...options) => {
+  const validate = async (diagram, ...options) => {
     fs.writeFileSync(input, JSON.stringify(diagram));
-    const result = spawnSync(process.execPath, [cli, 'validate', 'class', input, '--quality', 'showcase', ...options],
-      { cwd: directory, encoding: 'utf8' });
+    const result = await runCliInProcess(['validate', 'class', input, '--quality', 'showcase', ...options], { cwd: directory });
     assert.ok(result.stdout, result.stderr);
     const receipt = JSON.parse(result.stdout);
     assert.equal(result.status, receipt.ok ? 0 : 1, result.stdout);
@@ -547,7 +546,7 @@ test('class: overlap repairs keep foreign routes farther from a pinned associati
   const label = { x, y: y - 10, width: 0, height: 14 };
   const gaps = ({ relationships }) => relationships.map(({ points }) =>
     drawnPathRectClearance(prepareCrossingPath(roundedPathSegments(points, 8)), label));
-  const baseline = validate(diagram, '--layout-json');
+  const baseline = await validate(diagram, '--layout-json');
   const issue = failedDiagnostic(baseline, 'class/type-overlap');
   const [beforeOwn, beforeForeign] = gaps(baseline);
   // A 14px plate can be placed up to 28px from its own route.
@@ -555,7 +554,7 @@ test('class: overlap repairs keep foreign routes farther from a pinned associati
 
   const unsafe = clone(diagram);
   unsafe.types[3].pos = [195, 163];
-  const unsafeResult = validate(unsafe, '--json', '--with-layout');
+  const unsafeResult = await validate(unsafe, '--json', '--with-layout');
   assert.ok(unsafeResult.ok, JSON.stringify(unsafeResult.diagnostics));
   const [unsafeOwn, unsafeForeign] = gaps(unsafeResult.layout);
   assert.ok(unsafeForeign < unsafeOwn, JSON.stringify(gaps(unsafeResult.layout)));
@@ -566,15 +565,15 @@ test('class: overlap repairs keep foreign routes farther from a pinned associati
     assert.ok(edit, fix);
     const repaired = clone(diagram);
     repaired.types[Number(edit[1])].pos = JSON.parse(edit[2]);
-    const result = validate(repaired, '--json', '--with-layout');
+    const result = await validate(repaired, '--json', '--with-layout');
     assert.ok(result.ok, JSON.stringify(result.diagnostics));
     const [own, foreign] = gaps(result.layout);
     assert.ok(foreign > own, `${fix}: foreign route ${foreign}px away, own route ${own}px away`);
   }
 });
 
-test('class: dense routed overlaps report relationship-specific gaps without probing moves', (t) => {
-  const validate = showcase(t, 'class');
+test('class: dense routed overlaps report relationship-specific gaps without probing moves', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const overlappingCount = 30;
   const types = Array.from({ length: overlappingCount }, (_, index) => ({
     id: `type${index}`, label: 'Type', kind: 'class', pos: [40, 40], width: 120,
@@ -587,7 +586,7 @@ test('class: dense routed overlaps report relationship-specific gaps without pro
     { from: 'type1', to: 'type0', kind: 'association' },
     ...Array.from({ length: 63 }, () => ({ from: 'source', to: 'target', kind: 'association' })),
   ];
-  const receipt = validate({ types, relationships }, 'standard');
+  const receipt = await validate({ types, relationships }, 'standard');
   failedDiagnostic(receipt, 'class/type-overlap');
   const overlaps = receipt.diagnostics.filter(({ code }) => code === 'class/type-overlap');
   assert.equal(overlaps.length, 256);
@@ -663,8 +662,8 @@ test('class: unrouted overlap repairs cap box probes and summarize omitted overl
   }
 });
 
-test('class: separation keeps a straight relationship orthogonal', (t) => {
-  const validate = showcase(t, 'class');
+test('class: separation keeps a straight relationship orthogonal', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const diagram = {
     types: [
       { id: 'a', label: 'A', kind: 'class', pos: [80, 80], width: 120 },
@@ -672,11 +671,11 @@ test('class: separation keeps a straight relationship orthogonal', (t) => {
     ],
     relationships: [{ from: 'a', to: 'b', kind: 'association', route: 'straight' }],
   };
-  const issue = failedDiagnostic(validate(diagram), 'class/type-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'class/type-overlap');
   for (const pos of [[228, 85], [85, 142]]) {
     const candidate = structuredClone(diagram);
     candidate.types[1].pos = pos;
-    failedDiagnostic(validate(candidate), 'artifact/orthogonal-arrows');
+    failedDiagnostic(await validate(candidate), 'artifact/orthogonal-arrows');
   }
   assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
   for (const fix of issue.supportedFixes) {
@@ -684,13 +683,13 @@ test('class: separation keeps a straight relationship orthogonal', (t) => {
     assert.ok(edit, fix);
     const candidate = structuredClone(diagram);
     candidate.types[Number(edit[1])].pos = JSON.parse(edit[2]);
-    const repaired = validate(candidate);
+    const repaired = await validate(candidate);
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   }
 });
 
-test('class: overlap repair runs at most eight scene probes and reports every pair', (t) => {
-  const validate = showcase(t, 'class');
+test('class: overlap repair runs at most eight scene probes and reports every pair', async (t) => {
+  const validate = fastShowcase(t, 'class');
   const type = (id, x, y) => ({ id, label: 'Type', kind: 'class', pos: [x, y], width: 120 });
   const meta = { viewBox: [940, 560] };
   const lastPair = [type('lastA', 400, 400), type('lastB', 400, 400)];
@@ -699,7 +698,7 @@ test('class: overlap repair runs at most eight scene probes and reports every pa
     { from: 'source', to: 'target', kind: 'association', label: 'audit', labelAt: [228, 57] },
   ];
   const isolated = { meta, types: [...lastPair, ...routeTypes], relationships: [...relationships] };
-  const issue = failedDiagnostic(validate(isolated), 'class/type-overlap');
+  const issue = failedDiagnostic(await validate(isolated), 'class/type-overlap');
   assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
 
   // Adjacent rows and the left canvas edge leave only rightward moves.
@@ -725,10 +724,7 @@ test('class: overlap repair runs at most eight scene probes and reports every pa
     schema_version: 1, diagram_type: 'class', meta: { title: 'Overlap probes', output: 'diagram.html', ...meta },
     types, relationships,
   }));
-  const cli = path.join(skillRoot, 'bin', 'archify.mjs');
-  const result = spawnSync(process.execPath,
-    [cli, 'validate', 'class', input, '--quality', 'showcase', '--layout-json'],
-    { cwd: directory, encoding: 'utf8' });
+  const result = await runCliInProcess(['validate', 'class', input, '--quality', 'showcase', '--layout-json'], { cwd: directory });
   assert.equal(result.status, 1, result.stdout + result.stderr);
   const receipt = JSON.parse(result.stdout);
   assert.ok(Number.isInteger(receipt.routedOverlapProbes) && receipt.routedOverlapProbes > 0
@@ -749,14 +745,14 @@ test('class: overlap repair runs at most eight scene probes and reports every pa
         .filter(entry => pairFor(entry) !== pairFor(diagnostic))
         .map(({ subject, evidence }) => [subject.typeId, evidence.blockedBy].sort()[1]);
       candidate.types = candidate.types.filter(({ id }) => !unrelated.includes(id));
-      const repaired = validate(candidate);
+      const repaired = await validate(candidate);
       assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
     }
   }
 });
 
-test('class: each relationship kind draws its own line and marker', () => {
-  const { svg, status, stderr } = render(large);
+test('class: each relationship kind draws its own line and marker', async () => {
+  const { svg, status, stderr } = await render(large);
   assert.equal(status, 0, stderr);
   const byKind = {};
   for (const path of relationshipPaths(svg)) (byKind[path['data-class-relationship']] ||= []).push(path);
@@ -778,8 +774,8 @@ test('class: each relationship kind draws its own line and marker', () => {
   }
 });
 
-test('class: implementations of one supertype share a hierarchy bus and a single triangle point', () => {
-  const { svg } = render(small);
+test('class: implementations of one supertype share a hierarchy bus and a single triangle point', async () => {
+  const { svg } = await render(small);
   const boxes = typeBoxes(svg);
   const gateway = boxes.get('payment_gateway');
   const realizations = relationshipPaths(svg).filter((path) => path['data-class-relationship'] === 'realization');
@@ -798,7 +794,7 @@ test('class: implementations of one supertype share a hierarchy bus and a single
   assert.ok(Math.abs(centre(gateway) - (centre(boxes.get('card_gateway')) + centre(boxes.get('wallet_gateway'))) / 2) < 0.5);
 });
 
-test('class: half columns remain placeable without occupied integer neighbours', () => {
+test('class: half columns remain placeable without occupied integer neighbours', async () => {
   const grid = { origin: [100, 40], gapX: 128, gapY: 84, entityW: 180 };
   for (const col of [0.5, 1.5, 3.5]) {
     const entity = { row: 0, col, width: 180, height: 60 };
@@ -808,7 +804,7 @@ test('class: half columns remain placeable without occupied integer neighbours',
   const diagram = clone(small);
   diagram.types = [{ id: 'person', label: 'Person', kind: 'interface', row: 0, col: 0.5, width: 300 }];
   diagram.relationships = [];
-  const result = render(diagram);
+  const result = await render(diagram);
   assert.equal(result.status, 0, result.stderr);
   assert.doesNotMatch(result.svg, /NaN|Infinity/);
   const box = typeBoxes(result.svg).get('person');
@@ -824,8 +820,8 @@ test('class: shared grid preserves integer-column positions for ERD callers', ()
   assert.deepEqual(entities.map((entity) => resolveEntityPos(entity, grid, bands)), [[32, 40], [384, 40]]);
 });
 
-test('class: long members wrap inside the box instead of being truncated', () => {
-  const { svg, status, stderr } = render(large);
+test('class: long members wrap inside the box instead of being truncated', async () => {
+  const { svg, status, stderr } = await render(large);
   assert.equal(status, 0, stderr);
   const boxes = typeBoxes(svg);
   const processor = boxes.get('payment_processor');
@@ -844,26 +840,26 @@ test('class: long members wrap inside the box instead of being truncated', () =>
   }
 });
 
-function failure(mutate) {
+async function failure(mutate) {
   const diagram = clone(small);
   mutate(diagram);
-  const result = render(diagram);
+  const result = await render(diagram);
   assert.notEqual(result.status, 0, 'renderer accepted an invalid diagram');
   return result.stderr;
 }
 
-test('class: realization must run from a non-interface to an interface', () => {
-  const stderr = failure((d) => { d.relationships.find((r) => r.id === 'card_implements').to = 'order'; });
+test('class: realization must run from a non-interface to an interface', async () => {
+  const stderr = await failure((d) => { d.relationships.find((r) => r.id === 'card_implements').to = 'order'; });
   assert.match(stderr, /class\/realization-target/);
 });
 
-test('class: inheritance across the interface boundary is rejected', () => {
-  const stderr = failure((d) => { d.relationships.find((r) => r.id === 'card_implements').kind = 'inheritance'; });
+test('class: inheritance across the interface boundary is rejected', async () => {
+  const stderr = await failure((d) => { d.relationships.find((r) => r.id === 'card_implements').kind = 'inheritance'; });
   assert.match(stderr, /class\/inheritance-kind/);
 });
 
-test('class: an inheritance cycle is rejected', () => {
-  const stderr = failure((d) => {
+test('class: an inheritance cycle is rejected', async () => {
+  const stderr = await failure((d) => {
     d.relationships.push(
       { from: 'card_gateway', to: 'wallet_gateway', kind: 'inheritance' },
       { from: 'wallet_gateway', to: 'card_gateway', kind: 'inheritance', fromSide: 'top', toSide: 'top' },
@@ -872,13 +868,13 @@ test('class: an inheritance cycle is rejected', () => {
   assert.match(stderr, /class\/inheritance-cycle/);
 });
 
-test('class: interfaces accept instance property contracts and static constants', () => {
+test('class: interfaces accept instance property contracts and static constants', async () => {
   const diagram = clone(small);
   diagram.types.find((type) => type.id === 'payment_gateway').attributes = [
     { name: 'name', type: 'string' },
     { name: 'VERSION', type: 'string', static: true },
   ];
-  const { status, stderr, svg } = render(diagram);
+  const { status, stderr, svg } = await render(diagram);
   assert.equal(status, 0, stderr);
   const texts = [...svg.matchAll(/<text\b[^>]*>[\s\S]*?<\/text>/g)].map(match => match[0]);
   for (const name of ['name', 'VERSION']) {
@@ -891,8 +887,8 @@ test('class: interfaces accept instance property contracts and static constants'
   }
 });
 
-test('class: duplicate interface properties remain invalid', () => {
-  const stderr = failure((diagram) => {
+test('class: duplicate interface properties remain invalid', async () => {
+  const stderr = await failure((diagram) => {
     diagram.types.find((type) => type.id === 'payment_gateway').attributes = [
       { name: 'name', type: 'string' },
       { name: 'name', type: 'string' },
@@ -901,12 +897,12 @@ test('class: duplicate interface properties remain invalid', () => {
   assert.match(stderr, /declares attribute "name" twice/);
 });
 
-test('class: an authored width too narrow for the title is reported, not clipped', () => {
-  const stderr = failure((d) => { d.types.find((t) => t.id === 'payment_gateway').width = 120; });
+test('class: an authored width too narrow for the title is reported, not clipped', async () => {
+  const stderr = await failure((d) => { d.types.find((t) => t.id === 'payment_gateway').width = 120; });
   assert.match(stderr, /class\/title-text-capacity/);
 });
 
-test('class: unknown endpoints and self-relationships are rejected', () => {
-  assert.match(failure((d) => { d.relationships[0].to = 'missing'; }), /unknown type "missing"/);
-  assert.match(failure((d) => { d.relationships[0].to = d.relationships[0].from; }), /to itself/);
+test('class: unknown endpoints and self-relationships are rejected', async () => {
+  assert.match(await failure((d) => { d.relationships[0].to = 'missing'; }), /unknown type "missing"/);
+  assert.match(await failure((d) => { d.relationships[0].to = d.relationships[0].from; }), /to itself/);
 });

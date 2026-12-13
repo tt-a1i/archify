@@ -992,6 +992,7 @@
               "rust-trait-or-method-dispatch",
               "rust-macro-not-expanded",
               "rust-context-dependent",
+              "rust-resolution-depth-limit",
               "cpp-unbound",
               "cpp-virtual-dispatch",
               "cpp-function-pointer",

@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { ChromeVisualBrowser, findChrome } from '../../archify/bin/visual-check.mjs';
+import { findChrome } from '../../archify/bin/visual-check.mjs';
+import { runWithBrowserPool, startStaticSiteServer } from './helpers/browser-harness.mjs';
 
 const website = fileURLToPath(new URL('../', import.meta.url));
 const enabled = process.env.ARCHIFY_SITE_INTEGRATION === '1';
@@ -20,41 +20,22 @@ test('real Chrome: website copy controls report real outcomes and preserve selec
 }, async () => {
   const chrome = findChrome();
   assert.ok(chrome, 'The requested clipboard gate requires usable Chrome.');
-  const server = http.createServer((request, response) => {
-    const url = new URL(request.url, 'http://127.0.0.1');
-    if (mount && !url.pathname.startsWith(`${mount}/`)) return response.writeHead(404).end();
-    let relative = url.pathname.slice(mount.length).replace(/^\/+/, '') || 'index.html';
-    if (!path.extname(relative)) relative += '.html';
-    const file = path.resolve(root, relative);
-    if (!file.startsWith(`${root}${path.sep}`)) return response.writeHead(404).end();
-    try {
-      const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
-      response.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream');
-      response.end(fs.readFileSync(file));
-    } catch { response.writeHead(404).end(); }
-  });
-  let browser;
+  const server = await startStaticSiteServer({ root, mount });
   const manifest = { target, capturedAt: new Date().toISOString(),
     checkoutSha: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: website, encoding: 'utf8' }).trim(),
     runId: process.env.GITHUB_RUN_ID || null, receipts: [], screenshots: [] };
   fs.mkdirSync(output, { recursive: true });
+  const scenarios = ['en', 'zh'].flatMap(lang => ['index', 'guide', 'start'].map(page => ({ lang, page })));
   try {
-    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    browser = new ChromeVisualBrowser(chrome);
-    const session = await browser.sessionPromise;
-    const evaluate = async expression => {
-      const result = await browser.cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, session);
-      assert.ok(!result.exceptionDetails, JSON.stringify(result.exceptionDetails));
-      return result.result.value;
-    };
-    await browser.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, session);
-    await browser.cdp.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 1000, deviceScaleFactor: 1, mobile: true }, session);
-    for (const lang of ['en', 'zh']) for (const page of ['index', 'guide', 'start']) {
+    const results = await runWithBrowserPool(chrome, scenarios, 2, async (
+      { lang, page },
+      { browser, session, evaluate, navigate, capturePng },
+    ) => {
+      const receipts = [];
+      const screenshots = [];
+      await browser.cdp.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 1000, deviceScaleFactor: 1, mobile: true }, session);
       const route = `${lang === 'zh' ? 'zh/' : ''}${page}.html`.replace('zh/index.html', 'zh.html');
-      const loaded = browser.cdp.waitFor('Page.loadEventFired', session); loaded.catch(() => {});
-      await browser.cdp.send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}${mount}/${route}` }, session);
-      await loaded;
-      await evaluate('document.fonts.ready');
+      await navigate(`http://127.0.0.1:${server.port}${mount}/${route}`);
       const controls = await evaluate(`(() => {
         const page = ${JSON.stringify(page)};
         if (page === 'guide') document.querySelectorAll('[data-recipe]')[1].click();
@@ -101,8 +82,7 @@ test('real Chrome: website copy controls report real outcomes and preserve selec
           const box = status.getBoundingClientRect();
           return { expected, writes, legacy, visible: box.width > 0 && box.height > 0 && box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth, fallbackVisible: heroFallback ? !heroFallback.hidden && heroFallback.textContent === expected : null, status: status.textContent, role: status.getAttribute('role'), live: status.getAttribute('aria-live'), focus: document.activeElement === button, areas: document.querySelectorAll('textarea').length - before.areas, scrollDelta: scrollY - before.scroll, events };
         })()`);
-        manifest.receipts.push({ lang, page, selector, api, fallback, ...receipt });
-        fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify(manifest, null, 2));
+        receipts.push({ lang, page, selector, api, fallback, ...receipt });
         const ok = api === 'success' || fallback === 'true';
         assert.equal(receipt.status, lang === 'zh' ? (ok ? '已复制到剪贴板。' : '复制失败，请手动选择文本。') : (ok ? 'Copied to clipboard.' : 'Copy failed. Select the text manually.'), `${page} ${selector} ${api}/${fallback}`);
         if (selector === '[data-copy-text]') assert.equal(receipt.fallbackVisible, !ok, 'hero prompt fallback must become visible on copy failure');
@@ -156,8 +136,7 @@ test('real Chrome: website copy controls report real outcomes and preserve selec
         assert.deepEqual(lifecycle.typeChanged, [success, success, ''], 'type changes preserve unchanged installation commands');
         assert.deepEqual(lifecycle.agentChanged, ['', '', success], 'agent change invalidates installation but not prompt-only content');
         for (const key of ['starterAgentChanged', 'starterInputChanged', 'starterTypeChanged']) assert.deepEqual(lifecycle[key], ['', '', ''], key);
-        manifest.receipts.push({ lang, page, lifecycle });
-        fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify(manifest, null, 2));
+        receipts.push({ lang, page, lifecycle });
       }
       // Slow responses must not overwrite a newer failure, restore stale focus,
       // or launch a fallback after the selected recipe/tab has been replaced.
@@ -185,7 +164,7 @@ test('real Chrome: website copy controls report real outcomes and preserve selec
       })()`);
       assert.ok(stale.concurrency.latest); assert.equal(stale.concurrency.after, stale.concurrency.latest);
       assert.equal(stale.concurrency.fallbacks, 1); assert.equal(stale.fallbacks, 0); assert.equal(stale.events, 0); assert.equal(stale.focus, true); assert.equal(stale.status, '');
-      manifest.receipts.push({ lang, page, lateOutcome, stale });
+      receipts.push({ lang, page, lateOutcome, stale });
       }
       for (const captureSelector of controls) for (const theme of ['light', 'dark']) {
         const captureStatus = await evaluate(`(async () => {
@@ -210,14 +189,18 @@ test('real Chrome: website copy controls report real outcomes and preserve selec
         })()`);
         assert.equal(captureStatus, lang === 'zh' ? '复制失败，请手动选择文本。' : 'Copy failed. Select the text manually.');
         const file = `${lang}-${page}-${controls.indexOf(captureSelector)}-320-${theme}-failure.png`;
-        const image = await browser.cdp.send('Page.captureScreenshot', { format: 'png' }, session);
+        const image = await capturePng();
         fs.writeFileSync(path.join(output, file), Buffer.from(image.data, 'base64'));
-        manifest.screenshots.push(file);
+        screenshots.push(file);
       }
-      fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify(manifest, null, 2));
+      return { receipts, screenshots };
+    });
+    for (const result of results) {
+      manifest.receipts.push(...result.receipts);
+      manifest.screenshots.push(...result.screenshots);
     }
   } finally {
-    if (browser) await browser.close();
-    await new Promise(resolve => server.close(resolve));
+    fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify(manifest, null, 2));
+    await server.close();
   }
 });

@@ -13,9 +13,9 @@
 <p align="center"><strong>10가지 다이어그램 · 4가지 스타일의 한 페이지 답변 · 아키텍처 진단 · 1080p 영상 Story · PR/MR 변경 설명</strong></p>
 
 <p align="center">
-  <a href="https://tt-a1i.github.io/archify/gallery.html"><strong>라이브 데모</strong></a> &nbsp;·&nbsp;
+  <a href="https://archify.si/gallery"><strong>라이브 데모</strong></a> &nbsp;·&nbsp;
   <a href="#start"><strong>시작하기</strong></a> &nbsp;·&nbsp;
-  <a href="https://tt-a1i.github.io/archify/guide.html"><strong>시나리오 가이드</strong></a> &nbsp;·&nbsp;
+  <a href="https://archify.si/guide"><strong>시나리오 가이드</strong></a> &nbsp;·&nbsp;
   <a href="#community"><strong>커뮤니티</strong></a> &nbsp;·&nbsp;
   <a href="./README.md"><strong>English</strong></a> &nbsp;·&nbsp;
   <a href="./README_ZH.md"><strong>简体中文</strong></a> &nbsp;·&nbsp;
@@ -35,7 +35,7 @@
 
 https://github.com/user-attachments/assets/6a0d6637-e3af-43af-a733-4b4b53da0542
 
-**한 문장으로 저장소를 지도처럼 파악하세요.** [인터랙티브 예제 보기 ↗](https://tt-a1i.github.io/archify/gallery.html)
+**한 문장으로 저장소를 지도처럼 파악하세요.** [인터랙티브 예제 보기 ↗](https://archify.si/gallery)
 
 <a id="start"></a>
 
@@ -64,7 +64,7 @@ API는 Redis를 확인해. 캐시 미스면 PostgreSQL을 조회하고 캐시를
 연결선을 더 늘리는 대신 보조 세부 정보는 카드에 넣어 줘.
 ```
 
-[에이전트 선택하기](https://tt-a1i.github.io/archify/start.html?agent=cursor&type=architecture) · [설치와 업데이트 확인 상세](#빠른-시작)
+[에이전트 선택하기](https://archify.si/start?agent=cursor&type=architecture) · [설치와 업데이트 확인 상세](#빠른-시작)
 
 ## 질문하면 한 페이지로 답합니다
 
@@ -95,7 +95,7 @@ Archify로 한 페이지로 답해 줘: API P99가 80 ms에서 600 ms로 올랐�
 | [![Agent workflow tracing everything the planner drives](docs/assets/archify-demo-reach.png)](https://tt-a1i.github.io/archify/gallery/artifacts/agent-tool-call.workflow.html?theme=dark&present=1#focus=planner&reach=downstream) | [![Cache-miss sequence showing the Web App to Postgres route](docs/assets/archify-demo-route.png)](https://tt-a1i.github.io/archify/gallery/artifacts/cache-miss.sequence.html?theme=dark&present=1#route=web~db) | [![Production architecture comparing backend and database roles](docs/assets/archify-demo-lens.png)](https://tt-a1i.github.io/archify/gallery/artifacts/production-deployment.architecture.html?theme=dark&present=1#lens=backend~database) |
 | 한 단계 이후의 흐름을 모두 따라갑니다. | 웹 앱부터 데이터베이스까지의 경로를 강조합니다. | 작성된 백엔드와 데이터베이스 연결에 집중합니다. |
 
-[Proof Lab](https://tt-a1i.github.io/archify/gallery.html)에는 저장소에 포함된 시나리오와 JSON 소스, 검증 결과가 있습니다.
+[Proof Lab](https://archify.si/gallery)에는 저장소에 포함된 시나리오와 JSON 소스, 검증 결과가 있습니다.
 
 ### 저장소 진단하기
 
@@ -146,7 +146,7 @@ Cursor에만 설치:
 npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent cursor --global --copy --yes
 ```
 
-또는 다섯 에이전트가 모두 필요한 경우에만:
+또는 나열된 모든 에이전트가 필요한 경우에만(네이티브 Windows에서는 Devin을 `--global` 없이 별도 설치하세요):
 
 ```bash
 npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent cursor --agent codex --agent claude-code --agent opencode --agent github-copilot --agent devin --global --copy --yes
@@ -214,7 +214,7 @@ dsh plugin --profile web add @tt-a1i/archify-dsh@1.2.0
 | **Timeline** | 사건 검토, 릴리스 기록처럼 일어난 시점과 순서 | 시간대가 포함된 시점, 이벤트, 출처별 레인, 시간이 관측값인지 예시인지 |
 | **Waterfall** | 한 번의 요청 또는 에이전트 실행에서 시간이 쓰인 곳 | 스팬, 시작 시각과 소요 시간, 중첩 관계, 소요 시간이 실측값인지 예시인지 |
 
-어떤 유형이 맞는지 모르겠다면 [인터랙티브 시나리오 가이드](https://tt-a1i.github.io/archify/guide.html)를 보거나 CLI에 물어보세요.
+어떤 유형이 맞는지 모르겠다면 [인터랙티브 시나리오 가이드](https://archify.si/guide)를 보거나 CLI에 물어보세요.
 
 ```bash
 node archify/bin/archify.mjs guide "Show an API request with Redis cache miss"
@@ -271,6 +271,8 @@ node bin/archify.mjs validate workflow examples/agent-tool-call.workflow.json --
 
 ## 설치 옵션
 
+직접 업로드하려면 [GitHub Releases](https://github.com/tt-a1i/archify/releases)에서 Archify 최신 안정 버전의 `archify.zip` 파일을 다운로드하세요.
+
 | 환경 | 설치 위치 또는 방법 | 기능 |
 |---|---|---|
 | Claude Code | `~/.claude/skills/` 또는 `.claude/skills/` | 전체 렌더러와 검증 워크플로 |
@@ -281,7 +283,7 @@ node bin/archify.mjs validate workflow examples/agent-tool-call.workflow.json --
 ## 참고 자료와 범위
 
 - [스키마 참고](archify/schemas/README.md) · [Skill과 렌더러 계약](archify/SKILL.md) · [예제](archify/examples/) · [Agent 작성 가이드](docs/authoring-cookbook.md)
-- [변경 이력](CHANGELOG.md) · [로드맵](ROADMAP.md) · [생성된 Proof Lab](https://tt-a1i.github.io/archify/gallery.html)
+- [변경 이력](CHANGELOG.md) · [로드맵](ROADMAP.md) · [생성된 Proof Lab](https://archify.si/gallery)
 
 자동 Mermaid 파싱, 호스팅 공유, WYSIWYG 편집기는 현재 범위에 포함되지 않습니다. 아키텍처 다이어그램은 `layout.mode: "auto"`로 자동 배치를 켤 수 있습니다. 다른 다이어그램은 각 렌더러의 배치 규칙을 따릅니다. 예를 들어 트리 다이어그램은 지정한 부모-자식 관계를 바탕으로 노드 위치를 계산합니다.
 
@@ -303,7 +305,7 @@ node bin/archify.mjs validate workflow examples/agent-tool-call.workflow.json --
 
 ## 기여하기
 
-Issue, Pull Request, 실제 사용 사례 다이어그램을 환영합니다. [기여 가이드](CONTRIBUTING.md)에서 시작하세요. 실패는 재현 가능한 버그 양식으로 제보하고, 검증된 다이어그램은 [커뮤니티 Showcase 양식](https://github.com/tt-a1i/archify/issues/new?template=showcase.yml)으로 제출할 수 있습니다.
+Issue, Pull Request, 실제 사용 사례 다이어그램을 환영합니다. [기여 가이드](CONTRIBUTING.md)에서 시작하세요. 실패는 재현 가능한 버그 양식으로 제보하고, 검증된 다이어그램은 [커뮤니티 Showcase 양식](https://github.com/tt-a1i/archify/issues/new?template=showcase.yml)으로 제출할 수 있습니다. 과거 바이너리 이력을 건너뛰고 가볍게 클론하려면 `git clone --filter=blob:none https://github.com/tt-a1i/archify.git`를 권장합니다.
 
 ## Archify 지원하기
 

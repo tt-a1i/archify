@@ -22,7 +22,8 @@ test('class: hierarchy bus motion follows from-to while retaining aligned visual
   const output = path.join(scratch, 'payments.html');
   fs.writeFileSync(input, JSON.stringify(diagram));
   execFileSync(process.execPath, [path.join(skillRoot, 'renderers/class/render-class.mjs'), input, output]);
-  const browser = desktopBrowser(chrome);
+  // MediaRecorder WebM capture needs an uncontested foreground compositor.
+  const browser = desktopBrowser(chrome, { isolatedProcess: true });
   t.after(() => browser.close());
   const session = await browser.sessionPromise;
   const send = (method, params = {}) => browser.cdp.send(method, params, session);
@@ -83,7 +84,7 @@ test('class: hierarchy bus motion follows from-to while retaining aligned visual
       return point;
     };
     try {
-      const blob = await Archify.motion.recordWebm({ duration: 250, fps: 10 });
+      const blob = await Archify.motion.recordWebm({ duration: 600, fps: 10 });
       return { type: blob.type, size: blob.size, samples };
     } finally { SVGGeometryElement.prototype.getPointAtLength = original; }
   })()`);
@@ -119,7 +120,8 @@ test('class: mixed hierarchy fallback keeps dependency notation in focus and SVG
     ],
   }));
   execFileSync(process.execPath, [path.join(skillRoot, 'bin/archify.mjs'), 'render', 'class', input, output, '--quality', 'showcase'], { timeout: 20000 });
-  const browser = desktopBrowser(chrome);
+  // MediaRecorder WebM capture needs an uncontested foreground compositor.
+  const browser = desktopBrowser(chrome, { isolatedProcess: true });
   t.after(() => browser.close());
   const session = await browser.sessionPromise;
   const send = (method, params = {}) => browser.cdp.send(method, params, session);
