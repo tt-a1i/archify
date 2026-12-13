@@ -108,7 +108,7 @@ function gridCost(boxes, links, grid, cols, rows, widthLimit, centreHubs = false
     }
   }
   const turn = (a, b, c) => (x[b] - x[a]) * (y[c] - y[a]) - (y[b] - y[a]) * (x[c] - x[a]);
-  return order => {
+  return (order, cutoff = Infinity) => {
     heights.fill(0);
     widths.fill(0);
     let cost = 0;
@@ -163,8 +163,14 @@ function gridCost(boxes, links, grid, cols, rows, widthLimit, centreHubs = false
       }
       cost += 18 * (last - first) + Math.abs(sum / group.length - x[parent]) * 10;
     }
+    // Crossings can only add cost. During a swap trial skip the remaining
+    // pairs as soon as the candidate cannot beat the best order so far.
+    if (cost >= cutoff) return cost;
     for (const [a, b, c, d] of independent) {
-      if (turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0) cost += 38;
+      if (turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0) {
+        cost += 38;
+        if (cost >= cutoff) return cost;
+      }
     }
     return cost;
   };
@@ -180,7 +186,7 @@ function improve(order, cost, canSwap) {
       for (let b = a + 1; b < order.length; b++) {
         if (canSwap && !canSwap(order[a], order[b])) continue;
         swap(a, b);
-        const next = cost(order);
+        const next = cost(order, best);
         swap(a, b);
         if (next < best - 0.0001) {
           best = next;
