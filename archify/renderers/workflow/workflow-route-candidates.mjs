@@ -808,11 +808,26 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
   // choice with the candidate so later routes see exactly the box we paint.
   const directLabels = new WeakMap();
   const fixedGeometry = preservesWorkflowAbsoluteGeometry(workflow);
+
+  // Keep captions outside the pair. Key them by candidate points so a
+  // rejected plan cannot move a label on any subsequently chosen path.
+  function outsideStraightLabel(edge, points, offset) {
+    if (!edge.label) return;
+    const [[x1, y1], [x2, y2]] = points;
+    if (y1 === y2) {
+      const gap = 6;
+      const y = offset > 0 ? y1 + EDGE_LABEL_ASCENT + gap : y1 - (EDGE_LABEL_HEIGHT - EDGE_LABEL_ASCENT) - gap;
+      directLabels.set(points, [(x1 + x2) / 2, y]);
+    } else {
+      const x = x1 + Math.sign(offset) * (workflowLabelWidth(edge.label, edge) / 2 + 8);
+      directLabels.set(points, [x, (y1 + y2) / 2]);
+    }
+  }
+
   function directLabelPoint(edge, points) {
     const preferred = labelPoint(edge, points);
     if (!edge.label || !isReadableAutomaticRoute(edge) || fixedGeometry
       || points[0][1] !== points[1][1]) return preferred;
-    if (directLabels.has(points)) return directLabels.get(points);
     const width = workflowLabelWidth(edge.label, edge);
     const room = (Math.abs(points[1][0] - points[0][0]) - width) / 2 - 8;
     if (room < TRACK_PITCH_PX) return preferred;
@@ -856,6 +871,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
       if (points[labelSegment][0] === points[labelSegment + 1][0]) point[1] += 10;
       return point;
     }
+    if (directLabels.has(points)) return directLabels.get(points);
     if (!edge.labelAt && !Number.isInteger(edge.labelSegment)
       && edge.labelDx === undefined && edge.labelDy === undefined
       && points.length === 2 && points[0][0] === points[1][0]) {
@@ -1027,6 +1043,6 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     routeClearsUnrelatedNodes, firstRouteNodeCollision, candidateLabelRect,
     sceneLabelObstacles, readableCandidateIsFeasible, readablePresetRejection,
     isReadableAutomaticRoute, independentAutomaticRoute, readableCandidateCost,
-    readableAutomaticCandidateSet, workflowEdgeLabelPoint,
+    readableAutomaticCandidateSet, workflowEdgeLabelPoint, outsideStraightLabel,
   };
 }

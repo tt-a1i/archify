@@ -738,11 +738,12 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
       const edges = layoutFeedback.returnFan
         ? [...workflow.edges].sort((a, b) => Number(vertical(b)) - Number(vertical(a))) : workflow.edges;
       for (const edge of edges) {
-        if (!nodes.has(edge.from) || !nodes.has(edge.to)) continue;
+        if (pathCache.has(edge) || !nodes.has(edge.from) || !nodes.has(edge.to)) continue;
         const plan = clearStraightAutomaticPlan(edge);
         if (!plan) continue;
         validateReadableRouteControls(edge);
         pathFor(edge, plan);
+        if (plan.reverse) pathFor(plan.other, plan.reverse);
       }
     }
     // Routing order feedback: an automatic edge that an earlier automatic edge

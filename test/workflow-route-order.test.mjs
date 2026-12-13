@@ -46,6 +46,37 @@ test('crossing straight corridors leave one direct path and one two-turn bypass 
   }
 });
 
+test('automatic counterflows share a gap as two straight arrows with captions on the outside', () => {
+  for (const vertical of [false, true]) {
+    const workflow = {
+      schema_version: 2, diagram_type: 'workflow', meta: { title: 'Review', output: 'review.html' },
+      lanes: [{ id: 'edit', label: 'Editing' }, ...(vertical ? [{ id: 'check', label: 'Check' }] : [])],
+      nodes: [
+        { id: 'draft', lane: 'edit', col: 1, type: 'frontend', label: 'Edit draft' },
+        { id: 'gate', lane: vertical ? 'check' : 'edit', col: vertical ? 1 : 2, type: 'security', label: 'Review' },
+      ],
+      edges: [
+        { id: 'submit', from: 'draft', to: 'gate', label: 'submit' },
+        { id: 'revise', from: 'gate', to: 'draft', label: 'changes needed', role: 'return' },
+      ],
+    };
+    const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+    assert.equal(result.ok, true, result.error);
+    const { edges, labels } = result.receipt;
+    const axis = vertical ? 0 : 1;
+    const [low, high] = edges.toSorted((a, b) => a.points[0][axis] - b.points[0][axis]);
+    assert.ok(low.points[0][axis] < high.points[0][axis]);
+    for (const edge of [low, high]) {
+      assert.equal(edge.points.length, 2);
+      const slot = edge.points[0][axis];
+      assert.equal(edge.points[1][axis], slot);
+      const label = labels.find(item => item.edge === edge.id);
+      const position = vertical ? label.x : label.y;
+      assert.ok(edge === low ? position < slot : position > slot);
+    }
+  }
+});
+
 test('two returns nest around the last lane and keep incoming arrowheads distinct in either direction', () => {
   for (const mirrored of [false, true]) {
     const workflow = {

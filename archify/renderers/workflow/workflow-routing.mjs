@@ -203,7 +203,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     routeClearsUnrelatedNodes, firstRouteNodeCollision, candidateLabelRect, sceneLabelObstacles,
     readableCandidateIsFeasible, readablePresetRejection, isReadableAutomaticRoute,
     independentAutomaticRoute, readableCandidateCost, readableAutomaticCandidateSet,
-    workflowEdgeLabelPoint,
+    workflowEdgeLabelPoint, outsideStraightLabel,
   } = candidates;
 
   // Bind route lookups before port allocation can evaluate any candidate.
@@ -223,6 +223,44 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     compareCost,
     oneBendCrossLaneVia,
   });
+
+  // Filling the centre first leaves neither side of a 52px node enough
+  // room for the counterflow. Test both paths together before reserving one.
+  function reciprocalStraightPlan(edge, from, to) {
+    if (fixedGeometry || (from.cy !== to.cy && from.cx !== to.cx)) return;
+    const peers = workflow.edges.filter(e => e !== edge && (
+      (e.from === edge.to && e.to === edge.from) || (e.from === edge.from && e.to === edge.to)
+    ));
+    const [other] = peers;
+    if (peers.length !== 1 || other.from !== edge.to || pathCache.has(other) || !independentAutomaticRoute(other)
+      || [edge, other].some(e => e.labelSegment !== undefined || e.bias !== undefined)) return;
+    const horizontal = from.cy === to.cy;
+    const axis = horizontal ? 1 : 0;
+    const direction = Math.sign(horizontal ? to.cx - from.cx : to.cy - from.cy);
+    const gap = Math.max(HARD_ROUTE_RHYTHM.interior,
+      3.5 * (workflowEdgeStrokeWidth(edge) + workflowEdgeStrokeWidth(other)));
+    function plan(relation, a, b, offset) {
+      const fromSide = defaultFromSide(a, b);
+      const toSide = defaultToSide(a, b);
+      const points = [anchor(a, fromSide), anchor(b, toSide)];
+      for (const [index, node, side] of [[0, a, fromSide], [1, b, toSide]]) {
+        const extent = horizontal ? node.height : node.width;
+        if (extent / 2 - Math.abs(offset) < 16) return;
+        points[index][axis] += offset;
+        if (!automaticPortClearance(relation, node, side)(points[index])) return;
+      }
+      outsideStraightLabel(relation, points, offset);
+      if (!readableCandidateIsFeasible(relation, points, a, b, fromSide, toSide)) return;
+      const cost = readableCandidateCost(relation, points, -1, fromSide, toSide);
+      if (cost.properCrossingCount || cost.sharedCorridorPx || cost.unrelatedBendContactCount
+        || cost.labelRouteClearanceDeficit || cost.laterArrivalBlockCount || cost.oppositeParallelDeficit) return;
+      return { points, fromSide, toSide };
+    }
+    const primary = plan(edge, from, to, -direction * gap / 2);
+    if (!primary) return;
+    const reverse = plan(other, to, from, direction * gap / 2);
+    if (reverse) return { ...primary, other, reverse };
+  }
 
   function clearStraightAutomaticPlan(edge) {
     if (!independentAutomaticRoute(edge) || edge.from === edge.to) return null;
@@ -244,6 +282,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const end = anchor(to, defaultToSide(from, to));
     const aligned = Math.abs(start[0] - end[0]) < 0.0001 || Math.abs(start[1] - end[1]) < 0.0001;
     if (!aligned || !routeClearsUnrelatedNodes(edge, [start, end])) return null;
+    const paired = reciprocalStraightPlan(edge, from, to);
+    if (paired) return paired;
     // Facing centres are only a cheap filter. Port selection, labels and route
     // costs can still select a bent route; reserving that route first would let
     // a long branch displace a shorter one. Preview the ordinary planner and
