@@ -906,14 +906,55 @@
       }
       // END bundled excalidrawScene
 
+      // The shared converter consumes absolute SVG geometry and semantic
+      // labels. Flatten session edits only on its detached input.
+      function prepareEditedScene(clone, edits) {
+        if (Object.keys(edits.nodes).length) clone.querySelectorAll('g[data-node-id]').forEach(function (node) {
+          var offset = edits.nodes[node.dataset.nodeId];
+          if (!offset || (!offset.dx && !offset.dy)) return;
+          node.querySelectorAll(':scope > rect, :scope > text').forEach(function (part) {
+            if (part.hasAttribute('x')) part.setAttribute('x', Number(part.getAttribute('x')) + offset.dx);
+            if (part.hasAttribute('y')) part.setAttribute('y', Number(part.getAttribute('y')) + offset.dy);
+          });
+        });
+        if (Object.keys(edits.nodes).length || Object.keys(edits.edges).length) clone.querySelectorAll('[data-edge-from]').forEach(function (part) {
+          // Plates are translated as a unit, including wrapped text runs.
+          // The converter reads absolute label anchors, ignoring transforms.
+          if (part.matches('g[transform]') && !part.querySelector('path')) {
+            var shift = part.transform.baseVal.consolidate().matrix;
+            part.querySelectorAll('text, tspan').forEach(function (el) {
+              if (el.hasAttribute('x')) el.setAttribute('x', Number(el.getAttribute('x')) + shift.e);
+              if (el.hasAttribute('y')) el.setAttribute('y', Number(el.getAttribute('y')) + shift.f);
+            });
+          }
+          var edit = edits.edges[part.dataset.edgeId || part.dataset.edgeKey];
+          if (!edit || (!edit.hidden && edit.label !== '')) return;
+          part.removeAttribute('data-edge-label');
+          part.removeAttribute('data-change');
+          // Keep the empty first label slot so a sequence note stays a caption.
+          part.querySelectorAll('text').forEach(function (text) {
+            if (text.style.opacity === '0') text.textContent = '';
+          });
+        });
+      }
+
       function downloadExcalidraw(base) {
         var clone = document.querySelector('.diagram-container svg').cloneNode(true);
         var canonical = cleanExportClone(clone);
+        var edits = Archify.directEdit && Archify.directEdit.patch();
+        if (edits) prepareEditedScene(clone, edits);
         var root = document.documentElement;
         var colors = getComputedStyle(root);
         var scene = excalidrawScene(clone, {
           preset: root.getAttribute('data-preset') || 'classic',
           variable: function (name) { return colors.getPropertyValue(name); }
+        });
+        // An explicit solid override must also win over semantic defaults
+        // (e.g. security links and returns) without changing their color.
+        if (edits && Object.keys(edits.edges).length) scene.elements.forEach(function (element) {
+          if (element.type !== 'arrow') return;
+          var edit = edits.edges[element.id.replace(/^(edge|route)-/, '')];
+          if (edit && typeof edit.dashed === 'boolean') element.strokeStyle = edit.dashed ? 'dashed' : 'solid';
         });
         var blob = new Blob([JSON.stringify(scene, null, 2) + '\n'], { type: 'application/vnd.excalidraw+json' });
         recordExportReceipt('excalidraw', blob, canonical);
@@ -1647,6 +1688,11 @@
         if (focusTrigger) btn.focus();
       }
       function isOpen() { return menu.classList.contains('open'); }
+
+      document.getElementById('edit-patch').addEventListener('click', function () {
+        var json = JSON.stringify(Archify.directEdit.patch(), null, 2) + '\n';
+        download(new Blob([json], { type: 'application/json' }), diagramFilename() + '.patch.json');
+      });
 
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
