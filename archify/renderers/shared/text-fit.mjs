@@ -112,17 +112,16 @@ export function nodeLabelLayout(node, fonts, {
   // actually drawn on the card needs space beside the title.
   const topInset = brand ? 26 : 0;
   const drilldownOffset = brand && height < 42 ? 20 : 0;
-  const tileScale = Math.min(maxTileScale, height / 46, Math.max(0.25, (width - 16) / 76));
+  // An 18px tile beside the title leaves the whole next line available
+  // for context. Follow the title as the reader hides secondary lines.
+  const stacked = fullWidthContext && sublabel && height >= 56 && !step && !brand && !drilldowns.length;
+  const tileScale = Math.min(maxTileScale, stacked ? 0.75 : 1, height / 46, Math.max(0.25, (width - 16) / 76));
   const badgeSize = Math.round(SIGIL_BADGE_SIZE * tileScale);
   const padding = Math.max(3, Math.round(8 * tileScale));
   const x = icon === 'none' && !step ? Math.min(12, width / 6)
     : Math.max(padding + badgeSize + 3, Math.round(CARD_TEXT_INSET * tileScale));
   const sigil = { icon, badgeSize, x: padding + badgeSize / 6, y: center - badgeSize / 3 };
 
-  // An 18px tile beside the title leaves the whole next line available
-  // for context. Follow the title as the reader hides secondary lines.
-  const stacked = fullWidthContext && sublabel && height >= 56 && badgeSize <= 18
-    && !step && !brand && !drilldowns.length;
   if (stacked) {
     sigil.y = baselines[0] - 4 - badgeSize / 3;
     sigil.titleAnchor = tag ? 'stack' : '';

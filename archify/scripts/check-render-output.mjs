@@ -394,7 +394,8 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
       .map((arrow) => ({ relation: arrow, relationIndex: arrow.index, points: arrow.routePoints }));
     const routedRelationships = routes(arrows);
     const reviewRoutes = drawn.length === arrows.length ? routedRelationships : routes(drawn);
-    const nodeRects = svgAttrs.transform ? [] : collectUntransformedNodeRects(beforeLegend);
+    const { nodeRects, transformedGroup } = svgAttrs.transform
+      ? { nodeRects: [], transformedGroup: true } : collectNodeGeometry(beforeLegend);
     const routeMetrics = subpathBudgetMetrics(reviewRoutes);
     // Architecture marks only one of its two Reader fits with its type.
     const crowdedSides = architecture ? crowdedNodeSides(arrows, nodeRects) : [];
@@ -415,7 +416,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
     const labelArrowheadMasks = architecture ? collectLabelArrowheadMasks([...relationshipLabels, ...frameLabels], arrows, svg) : [];
     const labelOwnership = architecture ? collectLabelOwnership(relationshipLabels, arrows) : [];
     const leadingSpace = collectArchitectureLeadingSpace({
-      svgAttrs, fragment: beforeLegend, nodeRects, frames: compositionFrames,
+      svgAttrs, fragment: beforeLegend, nodeRects, transformedGroup, frames: compositionFrames,
       arrows, labels: relationshipLabels, frameLabels,
     });
     const sequenceColumnSpace = collectSequenceColumnSpace({ svgAttrs, fragment: beforeLegend, nodeRects, arrows });
@@ -1260,15 +1261,24 @@ function relationshipName(arrow) {
 
 // Review evidence only. Mask rectangles are the visible node bounds emitted by
 // our renderers. Skip transformed ancestry rather than mixing coordinate spaces.
-function collectUntransformedNodeRects(fragment) {
+function collectNodeGeometry(fragment) {
   const groups = [];
   const nodes = new Map();
+  let transformedGroup = false;
   for (const token of fragment.matchAll(SVG_TAG_TOKEN)) {
     if (!token[2]) continue;
     const name = token[2].toLowerCase();
     if (name === 'g') {
       if (token[1]) groups.pop();
-      else if (!/\/\s*>$/.test(token[0])) groups.push(parseAttrs(token[0]));
+      else {
+        const attrs = parseAttrs(token[0]);
+        // The icon may sit inside a title anchor. Only the icon moves
+        // in that local coordinate space, leaving the card mask in place.
+        const parent = groups.at(-1);
+        const anchoredIcon = parent?.['data-semantic-sigil'] && Object.hasOwn(parent, 'data-detail-anchor');
+        if (attrs.transform && !attrs['data-semantic-sigil'] && !anchoredIcon) transformedGroup = true;
+        if (!/\/\s*>$/.test(token[0])) groups.push(attrs);
+      }
       continue;
     }
     if (name !== 'rect' || token[1] || groups.some((group) => group.transform)) continue;
@@ -1281,7 +1291,7 @@ function collectUntransformedNodeRects(fragment) {
     // Ambiguous ownership is not reliable evidence for moving a node.
     nodes.set(id, nodes.has(id) ? null : { id, label: owner['data-node-label'] || id, box });
   }
-  return [...nodes.values()].filter(Boolean);
+  return { nodeRects: [...nodes.values()].filter(Boolean), transformedGroup };
 }
 
 function directCorridorBlockers(relation, nodes) {
@@ -1480,13 +1490,11 @@ function collectCompositionFrames(fragment, inspectedPath) {
 
 // Evidence for author review only. Automatic Architecture is identifiable by
 // its intrinsic Reader contract; authored canvases must retain their geometry.
-function collectArchitectureLeadingSpace({ svgAttrs, fragment, nodeRects, frames, arrows, labels, frameLabels }) {
+function collectArchitectureLeadingSpace({ svgAttrs, fragment, nodeRects, transformedGroup, frames, arrows, labels, frameLabels }) {
   const evidence = { measured: false, reviewSuggested: false };
   if (svgAttrs['data-reader-fit'] !== 'intrinsic-height'
       || svgAttrs['data-reader-primary-text'] !== '14'
-      || svgAttrs.transform
-      || [...fragment.matchAll(/<g\b[^>]*\btransform\s*=[^>]*>/gi)]
-        .some((match) => !/\bdata-semantic-sigil=/.test(match[0]))
+      || transformedGroup
       || /<(?:path|line|rect|text)\b[^>]*\btransform\s*=/i.test(fragment)) return evidence;
   const [originX, originY, width, height] = viewBoxRect(svgAttrs);
   if (![originX, originY, width, height].every(Number.isFinite) || width <= 0 || height <= 0) return evidence;

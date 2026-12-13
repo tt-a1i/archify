@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const root = fileURLToPath(new URL('../archify/', import.meta.url));
 const cli = path.join(root, 'bin/archify.mjs');
@@ -25,7 +26,7 @@ function fixture(t, changes = {}) {
     schema_version: 1, diagram_type: 'architecture',
     meta: { title: 'Leading space', quality_profile: 'standard', output: 'diagram.html', ...changes.meta },
     components: [
-      { id: 'a', type: 'backend', label: 'A', pos: [40, 225], size: [120, 60] },
+      { id: 'a', type: 'backend', label: 'A', sublabel: 'Request source', pos: [40, 225], size: [120, 60] },
       { id: 'b', type: 'backend', label: 'B', pos: [300, 225], size: [120, 60] },
     ],
     connections: changes.connections || [{ from: 'a', to: 'b', label: 'request' }],
@@ -80,6 +81,8 @@ test('authored viewBox and transformed SVGs are not suggested for automatic revi
   assert.equal(authored.read().composition.leadingSpace.reviewSuggested, false);
   const automatic = fixture(t);
   let html = fs.readFileSync(automatic.output, 'utf8');
+  const shifted = html.replace(/<svg viewBox=[^>]*>/, '$&<g transform="translate(0 30)"><text>Header</text></g>');
+  assert.equal(checkRenderOutputHtml(shifted).composition.leadingSpace.measured, false);
   html = html.replace('<svg viewBox=', '<svg transform="translate(0 1)" viewBox=');
   fs.writeFileSync(automatic.output, html);
   assert.equal(automatic.read().composition.leadingSpace.reviewSuggested, false);

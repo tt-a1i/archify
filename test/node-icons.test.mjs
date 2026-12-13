@@ -5,8 +5,26 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { componentTextRows } from '../archify/renderers/architecture/architecture-composition.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
+
+test('Architecture context can use the space below an icon without compressing the text', () => {
+  const node = { type: 'external', width: 156, height: 60, label: 'Issue trackers', sublabel: 'Jira · Linear · GitHub' };
+  for (const tag of [undefined, 'Tickets']) {
+    const { rows, sigil } = componentTextRows({ ...node, tag }, []);
+    assert.equal(rows.sublabel.length, null);
+    assert.ok(rows.sublabel.x < rows.title.x);
+    assert.equal(sigil.titleAnchor, tag ? 'stack' : '');
+    if (tag) assert.equal(rows.tag.x, rows.sublabel.x);
+  }
+  for (const variant of [{ height: 36 }, { brand: 'github' }, { href: 'detail.html' }]) {
+    const { rows, sigil } = componentTextRows({ ...node, ...variant });
+    assert.equal(rows.sublabel.x, rows.title.x);
+    assert.equal(sigil.titleAnchor, undefined);
+  }
+});
+
 const cases = {
   architecture: ['web-app.architecture.json', 'components'],
   workflow: ['agent-tool-call.workflow.json', 'nodes'],

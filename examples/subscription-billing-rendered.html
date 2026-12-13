@@ -20257,10 +20257,17 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
       function alignPrimary(node, sublabel) {
         const primary = node.label.text;
+        const tile = node.el.querySelector(':scope > [data-semantic-sigil]:not([transform]) > g[transform]');
+        function alignTile(original, anchor, dy = 0) {
+          if (!tile) return;
+          // Move the inner icon with the title. The reader controls the
+          // outer group's translation when changing detail levels.
+          restore(tile, 'transform', dy ? 'translate(0 ' + dy + ') ' + original : original);
+          restore(tile.parentElement, 'data-detail-anchor', anchor);
+        }
         if (primary.hasAttribute('data-card-width')) {
           const tag = node.el.querySelector(':scope > text[data-detail="fine"]:not([data-node-step])');
-          const tile = node.el.querySelector(':scope > [data-semantic-sigil]:not([transform]) > g[transform]');
-          if (tag || node.sublabel.added || tile) {
+          if (tag || node.sublabel.added) {
             const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
             if (!node.rows) node.rows = { y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'),
               tag: tag?.getAttribute('y'), tile: tile?.getAttribute('transform') };
@@ -20271,12 +20278,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             const anchor = reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : sublabel ? '' : null;
             restore(primary, 'y', y);
             restore(primary, 'data-detail-anchor', anchor);
-            if (tile) {
-              // The tile shares the title baseline. Its outer group still
-              // follows the reader's independent detail-level translation.
-              restore(tile, 'transform', reset ? node.rows.tile : 'translate(0 ' + (y - node.rows.y) + ') ' + node.rows.tile);
-              restore(tile.parentElement, 'data-detail-anchor', anchor);
-            }
+            alignTile(node.rows.tile, anchor, y - node.rows.y);
             if (tag) restore(tag, 'y', reset ? node.rows.tag : center + (sublabel ? 18 : 12) * scale);
             return;
           }
@@ -20289,18 +20291,20 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (node.alignment) {
             restore(primary, 'transform', node.alignment.transform);
             restore(primary, 'data-detail-anchor', node.alignment.anchor);
+            alignTile(node.alignment.tile, node.alignment.anchor);
             node.alignment = null;
           }
           return;
         }
         // Replace the map zoom shift with SVG geometry that also survives export.
         const transform = primary.getAttribute('transform');
-        node.alignment = { transform, anchor: primary.getAttribute('data-detail-anchor') };
+        node.alignment = { transform, anchor: primary.getAttribute('data-detail-anchor'), tile: tile?.getAttribute('transform') };
         primary.removeAttribute('data-detail-anchor');
         const card = (node.el.querySelector(':scope > rect.c-mask') || node.el).getBBox();
         const line = primary.getBBox();
         const dy = round(card.y + card.height / 2 - line.y - line.height / 2);
         primary.setAttribute('transform', 'translate(0 ' + dy + ')' + (transform ? ' ' + transform : ''));
+        alignTile(node.alignment.tile, null, dy);
       }
       function writeLabel(field, value) {
         const { owner, key, text, name, original } = field;

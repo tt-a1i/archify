@@ -7619,11 +7619,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <title>Edge Ingress · CDN / LB · Architecture component</title>
           <rect x="60" y="160" width="140" height="70" rx="8" class="c-mask"/>
           <rect x="60" y="160" width="140" height="70" rx="8" class="c-cloud" data-animate="node" style="--step:0" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(72 187) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" data-detail-anchor=""><g transform="translate(69 180.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="98" y="190.5" class="t-primary" font-size="13.1" font-weight="600" text-anchor="start" data-card-width="96">Edge Ingress</text>
-          <text data-detail="context" x="98" y="207" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="96">CDN / LB</text>
+          </g></g>
+          <text data-node-label="" data-detail-anchor="" x="89" y="190.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="105">Edge Ingress</text>
+          <text data-detail="context" x="66" y="207" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="128">CDN / LB</text>
         </g>
 
         <g id="node-api" data-node-id="api" data-node-label="API Service" tabindex="0" role="button" aria-label="Focus API Service, Drill into child diagrams, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Drill into child diagrams" data-node-tag="drilldown" data-node-context="Architecture component" data-node-drilldowns="[{&quot;href&quot;:&quot;drilldown-api-dataflow.html&quot;,&quot;label&quot;:&quot;API dataflow&quot;,&quot;diagram_type&quot;:&quot;dataflow&quot;},{&quot;href&quot;:&quot;drilldown-api-sequence.html&quot;,&quot;label&quot;:&quot;Cache-miss sequence&quot;,&quot;diagram_type&quot;:&quot;sequence&quot;}]" data-node-card="">
@@ -7646,12 +7646,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <title>Database · PostgreSQL · Architecture component</title>
           <rect x="640" y="160" width="150" height="70" rx="8" class="c-mask"/>
           <rect x="640" y="160" width="150" height="70" rx="8" class="c-database" data-animate="node" style="--step:2" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(652 187) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" data-detail-anchor=""><g transform="translate(649 180.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="678" y="190.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="106">Database</text>
-          <text data-detail="context" x="678" y="207" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="106">PostgreSQL</text>
+          </g></g>
+          <text data-node-label="" data-detail-anchor="" x="669" y="190.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="115">Database</text>
+          <text data-detail="context" x="646" y="207" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="138">PostgreSQL</text>
         </g>
 
         <!-- Connection labels -->
@@ -19622,10 +19622,17 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
       function alignPrimary(node, sublabel) {
         const primary = node.label.text;
+        const tile = node.el.querySelector(':scope > [data-semantic-sigil]:not([transform]) > g[transform]');
+        function alignTile(original, anchor, dy = 0) {
+          if (!tile) return;
+          // Move the inner icon with the title. The reader controls the
+          // outer group's translation when changing detail levels.
+          restore(tile, 'transform', dy ? 'translate(0 ' + dy + ') ' + original : original);
+          restore(tile.parentElement, 'data-detail-anchor', anchor);
+        }
         if (primary.hasAttribute('data-card-width')) {
           const tag = node.el.querySelector(':scope > text[data-detail="fine"]:not([data-node-step])');
-          const tile = node.el.querySelector(':scope > [data-semantic-sigil]:not([transform]) > g[transform]');
-          if (tag || node.sublabel.added || tile) {
+          if (tag || node.sublabel.added) {
             const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
             if (!node.rows) node.rows = { y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'),
               tag: tag?.getAttribute('y'), tile: tile?.getAttribute('transform') };
@@ -19636,12 +19643,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             const anchor = reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : sublabel ? '' : null;
             restore(primary, 'y', y);
             restore(primary, 'data-detail-anchor', anchor);
-            if (tile) {
-              // The tile shares the title baseline. Its outer group still
-              // follows the reader's independent detail-level translation.
-              restore(tile, 'transform', reset ? node.rows.tile : 'translate(0 ' + (y - node.rows.y) + ') ' + node.rows.tile);
-              restore(tile.parentElement, 'data-detail-anchor', anchor);
-            }
+            alignTile(node.rows.tile, anchor, y - node.rows.y);
             if (tag) restore(tag, 'y', reset ? node.rows.tag : center + (sublabel ? 18 : 12) * scale);
             return;
           }
@@ -19654,18 +19656,20 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (node.alignment) {
             restore(primary, 'transform', node.alignment.transform);
             restore(primary, 'data-detail-anchor', node.alignment.anchor);
+            alignTile(node.alignment.tile, node.alignment.anchor);
             node.alignment = null;
           }
           return;
         }
         // Replace the map zoom shift with SVG geometry that also survives export.
         const transform = primary.getAttribute('transform');
-        node.alignment = { transform, anchor: primary.getAttribute('data-detail-anchor') };
+        node.alignment = { transform, anchor: primary.getAttribute('data-detail-anchor'), tile: tile?.getAttribute('transform') };
         primary.removeAttribute('data-detail-anchor');
         const card = (node.el.querySelector(':scope > rect.c-mask') || node.el).getBBox();
         const line = primary.getBBox();
         const dy = round(card.y + card.height / 2 - line.y - line.height / 2);
         primary.setAttribute('transform', 'translate(0 ' + dy + ')' + (transform ? ' ' + transform : ''));
+        alignTile(node.alignment.tile, null, dy);
       }
       function writeLabel(field, value) {
         const { owner, key, text, name, original } = field;
