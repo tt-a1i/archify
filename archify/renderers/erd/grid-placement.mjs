@@ -1,0 +1,264 @@
+import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
+import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX } from '../shared/desktop-readability.mjs';
+import { hasAuthoredRouteGeometry } from '../architecture/routing-geometry.mjs';
+import { inspectGridRoutes } from '../architecture/grid-crossings.mjs';
+
+// The Class and ER schemas admit rows and columns 0 through 12. A partial
+// placement still belongs to the author, including a single coordinate.
+const bands = 13;
+
+export function needsGridPlacement(diagram, boxes) {
+  return !diagram.meta?.viewBox && boxes.length > 0 && boxes.length <= bands * bands
+    && boxes.every(box => box.row === undefined && box.col === undefined && box.pos === undefined)
+    && (diagram.relationships ?? []).every(edge => !hasAuthoredRouteGeometry(edge.via?.length === 0 ? { ...edge, via: undefined } : edge)
+      && !hasAuthoredLabelPlacement(edge) && [edge.fromSide, edge.toSide].every(side => !side || side === 'auto'));
+}
+
+// Compare complete drawings, including markers and labels, only when
+// the estimated best arrangement still has a problem. If none passes,
+// the ordinary validator reports the best estimate's actual errors.
+export function selectGridPlan(placements, compile) {
+  let best, fewest = Infinity;
+  for (const placement of placements) {
+    const candidate = compile(placement);
+    if (placements.length === 1) return candidate;
+    best ??= candidate;
+    if (!candidate.automaticGridFits()) continue;
+    const crossings = inspectGridRoutes(candidate.plan, candidate.relationships)?.crossings ?? Infinity;
+    if (crossings < fewest) {
+      fewest = crossings;
+      best = candidate;
+    }
+    if (!crossings) break;
+  }
+  return best;
+}
+
+function indexedEdges(boxes, relationships) {
+  const ids = new Map(boxes.map(({ id }, i) => [id, i]));
+  return relationships.map(({ from, to, kind }) => ({
+    from: ids.get(from), to: ids.get(to), generalization: kind === 'realization' || kind === 'inheritance',
+  })).filter(({ from, to }) => from !== undefined && to !== undefined && from !== to);
+}
+
+// Stable breadth-first orders put disconnected components together and give
+// hubs a chance to sit on either side of their neighbours.
+function initialOrders(count, links) {
+  const input = Array.from({ length: count }, (_, i) => i);
+  const neighbours = input.map(() => []);
+  for (const { from, to } of links) {
+    neighbours[from].push(to);
+    neighbours[to].push(from);
+  }
+  const byDegree = (a, b) => neighbours[b].length - neighbours[a].length;
+  const seen = new Set();
+  for (const root of [...input].sort(byDegree)) {
+    if (seen.has(root)) continue;
+    const queue = [root];
+    seen.add(root);
+    for (const current of queue) {
+      for (const next of neighbours[current].sort(byDegree)) {
+        if (seen.has(next)) continue;
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  const orders = [input, [...seen], [...seen].reverse()].map(order => ({ order }));
+  if (links.length >= count && count <= 28 && links.length <= 36) {
+    // Depth first keeps chains close when a breadth-first layer is
+    // crowded with unrelated leaves.
+    const visited = new Set();
+    function visit(i) {
+      if (visited.has(i)) return;
+      visited.add(i);
+      for (const next of neighbours[i]) visit(next);
+    }
+    for (const i of seen) visit(i);
+    orders.push({ order: [...visited], centreHubs: true });
+  }
+  return orders;
+}
+
+// Compare cells cheaply before doing actual port, marker and label work.
+// A crossed pair costs more than several diagonal links, and putting a
+// supertype below its children costs more than any one crossing.
+function gridCost(boxes, links, grid, cols, rows, widthLimit, centreHubs = false) {
+  const x = [], y = [];
+  const widths = Array(cols), heights = Array(rows);
+  const degree = boxes.map(() => 0);
+  const children = new Map(), independent = [];
+  for (const [i, { from, to, generalization }] of links.entries()) {
+    degree[from]++;
+    degree[to]++;
+    if (generalization) {
+      if (!children.has(to)) children.set(to, []);
+      children.get(to).push(from);
+    }
+    for (const other of links.slice(0, i)) {
+      if (from !== other.from && from !== other.to && to !== other.from && to !== other.to) {
+        independent.push([from, to, other.from, other.to]);
+      }
+    }
+  }
+  const turn = (a, b, c) => (x[b] - x[a]) * (y[c] - y[a]) - (y[b] - y[a]) * (x[c] - x[a]);
+  return order => {
+    heights.fill(0);
+    widths.fill(0);
+    let cost = 0;
+    for (let slot = 0; slot < order.length; slot++) {
+      const i = order[slot];
+      if (i < 0) continue;
+      const col = slot % cols, row = Math.floor(slot / cols);
+      x[i] = col;
+      y[i] = row;
+      widths[col] = Math.max(widths[col], boxes[i].width);
+      heights[row] = Math.max(heights[row], boxes[i].height);
+      cost += Math.abs(i - slot) * 0.01;
+      if (centreHubs && degree[i] >= 4) {
+        cost += (Math.abs(2 * col - cols + 1) + Math.abs(2 * row - rows + 1)) * Math.min(5, degree[i] - 2);
+      }
+    }
+    const width = grid.origin[0] + 24 + (cols - 1) * grid.gapX + widths.reduce((a, b) => a + b, 0);
+    const height = grid.origin[1] + 58 + (rows - 1) * grid.gapY + heights.reduce((a, b) => a + b, 0);
+    cost += Math.max(0, width - widthLimit) * 1.5 + Math.max(0, height - width * 0.76) * 0.035
+      + width * height / 90000 + (order.length - boxes.length) * 1.5;
+    for (const { from, to, generalization } of links) {
+      const dx = x[to] - x[from], dy = y[to] - y[from];
+      const across = Math.abs(dx), down = Math.abs(dy);
+      const distance = across + down;
+      cost += distance * 2.5 + (across && down ? 5.5 : 0)
+        + 3 * (Math.max(0, across - 1) + Math.max(0, down - 1));
+      if ((!across || !down) && distance > 1) {
+        const step = dx ? Math.sign(dx) : Math.sign(dy) * cols;
+        const start = y[from] * cols + x[from];
+        for (let j = 1; j < distance; j++) if (order[start + j * step] >= 0) cost += 17;
+      }
+      if (generalization) cost += (dy >= 0 ? 110 + dy * 18 : 0) + across * 1.5;
+      else cost += (dx < 0 ? 0.25 : 0) + (dy < 0 ? 0.18 : 0);
+    }
+    for (const [parent, group] of children) {
+      if (group.length < 2) continue;
+      let first = rows, last = 0, sum = 0;
+      for (const child of group) {
+        first = Math.min(y[child], first);
+        last = Math.max(y[child], last);
+        sum += x[child];
+      }
+      cost += 18 * (last - first) + Math.abs(sum / group.length - x[parent]) * 10;
+    }
+    for (const [a, b, c, d] of independent) {
+      if (turn(a, b, c) * turn(a, b, d) < 0 && turn(c, d, a) * turn(c, d, b) < 0) cost += 38;
+    }
+    return cost;
+  };
+}
+
+function improve(order, cost) {
+  const swap = (a, b) => { [order[a], order[b]] = [order[b], order[a]]; };
+  let best = cost(order);
+  for (let pass = 0; pass < 6; pass++) {
+    let changed = false;
+    for (let a = 0; a < order.length; a++) {
+      let partner = a;
+      for (let b = a + 1; b < order.length; b++) {
+        swap(a, b);
+        const next = cost(order);
+        swap(a, b);
+        if (next < best - 0.0001) {
+          best = next;
+          partner = b;
+        }
+      }
+      if (a !== partner) {
+        swap(a, partner);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+}
+
+function assignCells(order, cols) {
+  const cells = [];
+  order.forEach((index, slot) => {
+    if (index >= 0) cells[index] = { row: Math.floor(slot / cols), col: slot % cols };
+  });
+  return cells;
+}
+
+// With an even number of siblings the centre of a hierarchy can be
+// between two columns. Only span columns still empty in the parent row.
+function centreParents(cells, links) {
+  const children = new Map();
+  for (const { from, to, generalization } of links) {
+    if (!generalization) continue;
+    if (!children.has(to)) children.set(to, []);
+    children.get(to).push(cells[from]);
+  }
+  for (const [parent, group] of children) {
+    const cell = cells[parent];
+    if (group.length < 2 || group[0].row <= cell.row || !group.every(c => c.row === group[0].row)) continue;
+    const cols = group.map(child => child.col);
+    const centre = (Math.min(...cols) + Math.max(...cols)) / 2;
+    if (Math.abs(centre - cell.col) === 0.5 && !cells.some(c => c !== cell && c.row === cell.row
+      && Math.floor(c.col) <= Math.ceil(centre) && Math.ceil(c.col) >= Math.floor(centre))) cell.col = centre;
+  }
+  return cells;
+}
+
+export function placementCandidates(boxes, relationships, grid, minimumFont, maximumFont = minimumFont) {
+  const count = boxes.length;
+  const links = indexedEdges(boxes, relationships);
+  const seeds = initialOrders(count, links);
+  const widths = boxes.map(box => box.width);
+  const limit = font => font * DESKTOP_READER_DIAGRAM_WIDTH / MIN_PROJECTED_NODE_TEXT_PX;
+  const minCols = Math.ceil(count / bands);
+  const maxCols = Math.min(count, 5, Math.ceil(Math.sqrt(count * 1.75)));
+  // Keep pairwise search bounded. Large catalogues retain adjacent components
+  // and the same measured grid without paying for a swap search.
+  if (count > 28 || links.length > 36) {
+    const cols = Math.max(minCols, Math.min(4, Math.floor((limit(minimumFont) - grid.origin[0] - 24 + grid.gapX)
+      / (Math.max(...widths) + grid.gapX))));
+    return [assignCells(seeds[1].order, cols)];
+  }
+  const candidates = [];
+  for (let cols = minCols; cols <= maxCols; cols++) {
+    if (cols === 1 && (count > 4 || links.length >= count) && !links.every(link => link.generalization)) continue;
+    const leastWidth = grid.origin[0] + 24 + Math.max(...widths) + (cols - 1) * (grid.gapX + Math.min(...widths));
+    if (cols > Math.max(2, minCols) && leastWidth > limit(maximumFont)) continue;
+    const rowsNeeded = Math.ceil(count / cols);
+    const spareRow = links.length >= count && count % cols === 0;
+    for (let rows = rowsNeeded; rows <= Math.min(bands, rowsNeeded + Number(spareRow)); rows++) {
+      const cost = gridCost(boxes, links, grid, cols, rows, limit(minimumFont));
+      for (const seed of seeds) {
+        const order = [...seed.order, ...Array(rows * cols - count).fill(-1)];
+        // Explore a second objective on the chain order only. Rank the
+        // resulting layout on the same scale as the three other orders.
+        improve(order, seed.centreHubs ? gridCost(boxes, links, grid, cols, rows, limit(minimumFont), true) : cost);
+        const value = cost(order);
+        const cells = centreParents(assignCells(order, cols), links);
+        const inverted = links.filter(link => link.generalization && cells[link.from].row <= cells[link.to].row).length;
+        candidates.push({ cols, value, cells, inverted, centreHubs: seed.centreHubs });
+      }
+    }
+  }
+  candidates.sort((a, b) => a.inverted - b.inverted || a.value - b.value);
+  const unique = [...new Map(candidates.map(item => [JSON.stringify(item.cells), item])).values()];
+  const ranked = unique.filter(item => item.inverted === unique[0].inverted);
+  const ordinary = ranked.filter(item => !item.centreHubs);
+  const best = ordinary[0] ?? ranked[0];
+  const alternate = ordinary.find(item => item.cols !== best.cols);
+  if (alternate) ordinary.splice(1, 0, ...ordinary.splice(ordinary.indexOf(alternate), 1));
+  const balanced = ranked.find(item => item.centreHubs);
+  const choices = ordinary.slice(0, 4);
+  if (balanced) choices.splice(balanced.value < best.value ? 0 : 1, 0, balanced);
+  const options = choices.map(item => item.cells);
+  // Rotating a cyclic or dense grid can expose a free port for the
+  // longest return without changing neighbours. Never invert a hierarchy.
+  if (links.length >= count && !links.some(link => link.generalization)) {
+    const lastRow = Math.max(...best.cells.map(cell => cell.row));
+    options.push(best.cells.map(({ row, col }) => ({ row: lastRow - row, col: best.cols - 1 - col })));
+  }
+  return options;
+}

@@ -2,7 +2,7 @@ import { hasAuthoredLabelPlacement, roundedPathSegments, routeBudgetMetrics } fr
 import { prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 import { hasAuthoredRouteGeometry, relationshipsShareEndpoint, routeLength } from './routing-geometry.mjs';
 
-function inspect(plan, relationships) {
+export function inspectGridRoutes(plan, relationships) {
   const paths = [];
   const pairs = [];
   let length = 0, bends = 0, crossings = 0;
@@ -76,7 +76,7 @@ export function canReplanGridRoutes(relationships, boxes) {
 // a previous plan or move a box to fit a route.
 export function resolveGridCrossings(plan, { relationships, boxes, replan, accepts, canMove = () => true }) {
   if (!canReplanGridRoutes(relationships, boxes)) return plan;
-  const before = inspect(plan, relationships);
+  const before = inspectGridRoutes(plan, relationships);
   if (!before?.pairs.length || before.pairs.length > 4) return plan;
   // Allow the cost of going around a single box even on a two-link grid.
   const corner = Math.max(...before.pairs.flat().flatMap(edge => [boxes.get(edge.from), boxes.get(edge.to)])
@@ -85,7 +85,7 @@ export function resolveGridCrossings(plan, { relationships, boxes, replan, accep
   for (const ports of reservations(before.pairs, boxes, canMove)) {
     if (++attempts > 8) break;
     const candidate = replan(ports);
-    const after = inspect(candidate, relationships);
+    const after = inspectGridRoutes(candidate, relationships);
     if (!after || after.pairs.length || after.crossings >= before.crossings
         || after.bends > before.bends + 2 || after.length > before.length * 1.2 + corner
         || after.maxBends > Math.max(4, before.maxBends) || after.maxStretch > Math.max(1.6, before.maxStretch)

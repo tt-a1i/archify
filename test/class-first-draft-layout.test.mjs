@@ -130,6 +130,74 @@ function gridDiagram(title, cells, relationships) {
   };
 }
 
+test('a class draft without coordinates centres its supertype and keeps replayable cells outside the IR', async t => {
+  const diagram = gridDiagram('Storage adapters', [
+    ['local', 'Local'], ['storage', 'Storage'], ['remote', 'Remote'],
+  ], [
+    ['local_store', 'local', 'storage', 'realization'],
+    ['remote_store', 'remote', 'storage', 'realization'],
+  ]);
+  delete diagram.layout;
+  diagram.types[1].kind = 'interface';
+  const result = await render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const checked = await runCliInProcess(['validate', 'class', result.input, '--quality', 'showcase', '--layout-json']);
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  const { types } = JSON.parse(checked.stdout);
+  assert.deepEqual(types.map(type => type.id), diagram.types.map(type => type.id));
+  const [left, parent, right] = types;
+  assert.ok(parent.row < left.row && left.row === right.row);
+  assert.equal(parent.col, (left.col + right.col) / 2);
+  assert.equal(parent.x + parent.width / 2, (left.x + left.width / 2 + right.x + right.width / 2) / 2);
+  assert.equal(fs.readFileSync(result.input, 'utf8'), JSON.stringify(diagram));
+  const fixed = structuredClone(diagram);
+  for (const [i, { row, col }] of types.entries()) Object.assign(fixed.types[i], { row, col });
+  const replay = await render(fixed);
+  t.after(() => fs.rmSync(path.dirname(replay.input), { recursive: true, force: true }));
+  assert.equal(replay.status, 0, replay.stdout + replay.stderr);
+  assert.deepEqual(typeBoxes(replay.html), typeBoxes(result.html));
+  assert.deepEqual(routes(replay.html), routes(result.html));
+  assert.equal(routes(result.html).length, diagram.relationships.length);
+});
+
+test('partial placements, pinned geometry and inheritance errors still require an author decision', async t => {
+  const diagram = gridDiagram('Tool hierarchy', [['editor', 'Editor'], ['tool', 'Tool']],
+    [['extends', 'editor', 'tool', 'inheritance']]);
+  for (const [mutate, error] of [
+    [d => { d.types[0].row = 1; }, /needs grid row\/col/],
+    [d => { d.relationships[0].fromSide = 'top'; }, /needs grid row\/col/],
+    [d => { d.relationships[0].labelAt = [50, 90]; }, /needs grid row\/col/],
+    [d => { d.meta.viewBox = [1024, 768]; }, /needs grid row\/col/],
+    [d => { d.relationships.push({ from: 'tool', to: 'editor', kind: 'inheritance' }); }, /cycle/i],
+  ]) {
+    const candidate = structuredClone(diagram);
+    mutate(candidate);
+    const result = await render(candidate);
+    t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout + result.stderr, error);
+  }
+});
+
+test('a hierarchy can share a trunk below a taller neighbour without moving it', async t => {
+  const diagram = gridDiagram('Adapters', [
+    ['base', 'Adapter', 0, 0], ['config', 'Settings', 0, 1], ['local', 'Local', 1, 1], ['remote', 'Remote', 1, 2],
+  ], [['one', 'local', 'base', 'inheritance'], ['two', 'remote', 'base', 'inheritance']]);
+  diagram.types[1].attributes = Array.from({ length: 18 }, (_, i) => ({ name: 'field' + i, type: 'string' }));
+  const result = await render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const boxes = typeBoxes(result.html);
+  const neighbour = boxes.get('config');
+  const paths = routes(result.html);
+  assert.equal(paths.length, 2);
+  assert.deepEqual(paths[0].points.slice(-2), paths[1].points.slice(-2));
+  const junctionY = paths[0].points.at(-2)[1];
+  assert.ok(junctionY > neighbour.y + neighbour.height && junctionY < boxes.get('local').y);
+  assert.equal(neighbour.x, boxes.get('local').x);
+});
+
 test('a wide automatic class grid sizes relationship text for the desktop reader', async t => {
   const pipeline = ['order', 'invoice', 'ledger', 'archive', 'queue', 'send', 'receipt', 'retry', 'stop', 'log', 'audit'];
   const diagram = gridDiagram('Delivery pipeline', pipeline.map((id, i) => [id, id, Math.max(i - 4, 0), Math.min(i, 4)]),
