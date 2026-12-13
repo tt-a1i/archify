@@ -55,6 +55,19 @@ Keep a distinct note on its original transition. Do not remove or copy notes to
 make different exits qualify for sharing. The final width and label-clearance
 checks still apply after layout retries.
 
+If a diagram exceeds the desktop text budget or a caption cannot fit, the
+renderer can wrap triggers and notes at word boundaries, keeping each on its
+original transition. The alternate layout reserves the measured height of
+each caption and can route labelled neighbours under their row. Read mode
+keeps the trigger next to its arrow when it hides the note. Full detail,
+focus and export retain the complete text.
+
+When opposite endpoint orders force multiple crossings, up to two connectors
+per row can pass through open gaps and approach their state from below.
+These routes must nest with existing loops and clear the other strokes,
+markers and labels. An unsuccessful layout leaves the original diagnostics
+intact.
+
 ## Legend and state marks
 
 State color follows `states[].type`: active and start are cyan, waiting amber,

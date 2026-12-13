@@ -156,9 +156,10 @@ export function focusNodeTitle(label, metadata = {}) {
 
 // Keep one full-size mask for layout and export. Read hides the bottom row
 // and centers the remaining plate on the same text anchor.
-export function readLabelClipAttr({ width, height }, read) {
+export function readLabelClipAttr({ width, height }, read, offset) {
   const side = Number(((width - read.width) / 2).toFixed(2));
-  return ` style="--archify-read-clip:inset(0px ${side}px ${height - read.height}px round 4px) fill-box"`;
+  const shift = offset ? `;--archify-read-offset:${offset.x}px ${offset.y}px` : '';
+  return ` style="--archify-read-clip:inset(0px ${side}px ${height - read.height}px round 4px) fill-box${shift}"`;
 }
 
 export function focusEdgeAttrs(from, to, label, key, id) {

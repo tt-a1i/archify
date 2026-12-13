@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { nodeLabelLayout } from '../archify/renderers/shared/text-fit.mjs';
+import { polylineSegments, properSegmentIntersection } from '../archify/renderers/shared/geometry.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 import { SOURCE_BADGE_FOOTPRINT } from '../archify/renderers/shared/utils.mjs';
 
@@ -264,9 +265,20 @@ test('a self-loop retry can recover an over-budget layout and preserves failures
   assert.equal(result.check.ok, true, JSON.stringify(result.check.composition.issues));
   assert.ok(Number(result.svg.match(/viewBox="0 0 (\d+) /)[1]) <= 1550);
 
-  // The trial places both loop captions, but the wider spine caption pushes
-  // the canvas past the budget. The original width and failures must survive.
-  doc.transitions[1].label = Array(7).fill('retain').join('lease ');
+  // A breakable caption used to force the entire spine past the budget.
+  doc.transitions[1].id = 'claim';
+  for (const count of [7, 15]) {
+    doc.transitions[1].label = Array(count).fill('retain').join('lease ');
+    const reflowed = await render(doc);
+    assert.equal(reflowed.code, 0, reflowed.stderr);
+    const caption = edgeLabels(reflowed.svg).find(item => item.id === 'claim');
+    const lines = [...caption.markup.matchAll(/<tspan [^>]*>([^<]+)<\/tspan>/g)].map(match => match[1]);
+    assert.ok(lines.length > 1 && lines.length <= 6);
+    assert.equal(lines.join(''), doc.transitions[1].label);
+  }
+
+  // When even the wrapped trial cannot fit, retain the original failure.
+  doc.transitions[1].label = Array(32).fill('retain').join('lease ');
   const validate = fastShowcase(t, 'lifecycle');
   const rejected = await validate(doc);
   const { evidence } = failedDiagnostic(rejected, 'lifecycle/too-wide');
@@ -275,6 +287,53 @@ test('a self-loop retry can recover an over-budget layout and preserves failures
   const unplaced = rejected.diagnostics.filter(issue => issue.code === 'lifecycle/label-unplaced');
   assert.deepEqual(unplaced.map(({ subject }) => [subject.from, subject.to]), [['e', 'e'], ['a', 'a']]);
 });
+
+test('lifecycle reflows each condition on its own route, including parallel exits', async () => {
+  const doc = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/lifecycle-parallel-conditions.json'), 'utf8'));
+  const result = await render(doc);
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(result.check.composition.issues, []);
+  const labels = edgeLabels(result.svg);
+  const parallel = allPoints(result.svg, 'token', 'revoked');
+  assert.equal(new Set(parallel.map(points => JSON.stringify(points))).size, 3);
+  for (const { id, label, note, from, to } of doc.transitions) {
+    const owners = labels.filter(entry => entry.id === id);
+    assert.equal(owners.length, 1);
+    assert.ok(edgePath(result.svg, id).includes(`data-edge-from="${from}" data-edge-to="${to}"`));
+    const { markup } = owners[0];
+    const runs = [...markup.matchAll(/<text [^>]*>([\s\S]*?)<\/text>/g)].map(match => match[1]);
+    const content = run => run.replace(/<[^>]+>/g, '');
+    assert.deepEqual(runs.map(content), note ? [label, note] : [label]);
+    if (note) assert.ok(runs[1].includes('<tspan'));
+    if (id === 'issue') assert.ok(runs[1].includes('auth_session_key'));
+  }
+});
+
+for (const withDrop of [false, true]) {
+  test(`inverted lifecycle branches stay clear of other returns${withDrop ? ' and the next row' : ''}`, async () => {
+    const doc = mainPathDiagram(['a', 'b', 'c', 'd'], [
+      { from: 'a', to: 'x', label: 'Pause' }, { from: 'x', to: 'b', label: 'Resume' },
+      { from: 'b', to: 'z', label: 'Timeout' }, { from: withDrop ? 'a' : 'c', to: 'z', label: 'Fail' },
+      { from: 'a', to: 'y', label: 'Close' }, { from: withDrop ? 'b' : 'c', to: 'y', label: 'Cancel' },
+    ]);
+    doc.states.push(state('x'), state('y'), state('z'));
+    if (withDrop) {
+      doc.states.push(state('end', 'success', 'Done'));
+      doc.transitions.push({ from: 'x', to: 'end', label: 'Stop' });
+    }
+    const result = await render(doc);
+    assert.equal(result.code, 0, result.stderr);
+    const routes = doc.transitions.map(({ from, to }) => polylineSegments(points(result.svg, from, to)));
+    for (const [index, route] of routes.entries()) {
+      for (const peer of routes.slice(0, index)) {
+        assert.ok(route.every(a => peer.every(b => !properSegmentIntersection(a.start, a.end, b.start, b.end))),
+          'no interior crossings, even on halo paths and branches with a common endpoint');
+      }
+    }
+    assert.deepEqual(renderedArrowheadMasks(result.svg), []);
+    assert.deepEqual(result.check.composition.issues, []);
+  });
+}
 
 test('a self-loop retry preserves clear unlabeled loops and shared exit buses', async () => {
   const withUnlabeledLoop = await render(mainPathDiagram(['a', 'b', 'c', 'd', 'e'], [

@@ -325,6 +325,10 @@ svg [data-detail-anchor] {
 @media screen {
   :where(.diagram-container[data-detail-level="read"]) svg g[data-edge-from][data-detail="context"] {
     --archify-active-label-clip: var(--archify-read-clip, none);
+    --archify-active-label-offset: var(--archify-read-offset, none);
+  }
+  svg g[data-edge-from] > :is(rect.c-mask, text:not([data-detail])) {
+    translate: var(--archify-active-label-offset, none);
   }
   svg g[data-edge-from] > rect.c-mask {
     clip-path: var(--archify-active-label-clip, none);
@@ -350,6 +354,7 @@ svg[data-relationship-preview-active] [data-relationship-preview] [data-detail],
 svg [data-node-id]:hover [data-detail],
 svg [data-node-id]:focus-visible [data-detail] {
   --archify-active-label-clip: none;
+  --archify-active-label-offset: none;
   opacity: 1;
   pointer-events: auto;
 }
