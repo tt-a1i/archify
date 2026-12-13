@@ -207,6 +207,33 @@ test('two returns leave room for the report branch, even when a long outer detou
   }
 });
 
+test('a diagonal return leaves the one-bend exit of a review fork free in either direction', () => {
+  for (const [start, end] of [[1, 2], [2, 1]]) {
+    const workflow = {
+      schema_version: 2, diagram_type: 'workflow',
+      meta: { title: 'Approval', output: 'approval.html' },
+      lanes: ['Draft', 'Review', 'Decision'].map(id => ({ id, label: id })),
+      nodes: [
+        ['draft', 'Draft', start], ['summary', 'Draft', end],
+        ['review', 'Review', start], ['edit', 'Review', end], ['approve', 'Decision', end],
+      ].map(([id, lane, col]) => ({ id, lane, col, label: id, type: 'backend' })),
+      edges: [
+        { from: 'draft', to: 'review', label: 'Review' },
+        { from: 'draft', to: 'summary', label: 'Save' },
+        { from: 'review', to: 'edit', role: 'branch' },
+        { from: 'edit', to: 'draft', role: 'return', label: 'Revise draft' },
+        { from: 'review', to: 'approve' },
+      ],
+    };
+    const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+    assert.ok(result.ok, result.error);
+    const route = to => result.receipt.edges.find(edge => edge.to === to).points;
+    assert.equal(route('approve').length, 3);
+    assert.ok(route('draft').length <= 5);
+    for (const id of ['review', 'summary', 'edit']) assert.equal(route(id).length, 2);
+  }
+});
+
 test('a side-pinned exit stays straight by aligning its free port and sliding its label past an arrival', () => {
   const workflow = {
     schema_version: 2, diagram_type: 'workflow', meta: { title: 'Access', output: 'access.html' },

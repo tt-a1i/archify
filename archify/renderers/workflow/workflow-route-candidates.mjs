@@ -601,14 +601,18 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     ), 0);
   }
 
-  // Reserve only a measured, feasible horizontal arrival, not a future whole
-  // route. This preference applies to automatic same-column upward rails only.
+  // Protect a feasible approach to a later port. An upward rail can
+  // cut off a horizontal arrival. A diagonal return can wrap under a
+  // neighboring fork and force its one-bend exit around the entire row.
   const laterArrivalCache = new Map();
   function laterArrivalBlockCount(edge, points) {
     if (!independentAutomaticRoute(edge)
       || edge.labelSegment !== undefined) return 0;
     const from = nodes.get(edge.from), to = nodes.get(edge.to);
-    if (from.col !== to.col || to.cy >= from.cy) return 0;
+    const diagonal = from.col !== to.col;
+    if (diagonal) {
+      if (edge.role !== 'return' || from.cy === to.cy || edge.bias !== undefined || fixedGeometry) return 0;
+    } else if (to.cy >= from.cy) return 0;
     let cached = laterArrivalCache.get(edge);
     if (!cached || cached.routeCount !== pathCache.size) {
       const arrivals = [];
@@ -616,23 +620,27 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
         if (incoming === edge || pathCache.has(incoming) || !independentAutomaticRoute(incoming)
           || incoming.labelSegment !== undefined) return false;
         const source = nodes.get(incoming.from), target = nodes.get(incoming.to);
-        return source && target && target.col === from.col && source.col !== target.col
-          && target.cy > to.cy && target.cy < from.cy;
+        if (!source || !target || source.col === target.col) return false;
+        if (diagonal) return source.cy === from.cy && source.col !== from.col
+          && incoming.bias === undefined && !['return', 'error'].includes(incoming.role)
+          && (target.cy - source.cy) * (to.cy - from.cy) < 0;
+        return target.col === from.col && target.cy > to.cy && target.cy < from.cy;
       });
       // Skip crowded scenes entirely: no order-dependent first-eight choice,
       // and at most eight prospective feasibility probes for this rail/scene.
       for (const incoming of eligible.length <= 8 ? eligible : []) {
         const source = nodes.get(incoming.from), target = nodes.get(incoming.to);
-        const fromSide = source.cx < target.cx ? 'right' : 'left';
+        const fromSide = diagonal ? (target.cy < source.cy ? 'top' : 'bottom')
+          : source.cx < target.cx ? 'right' : 'left';
         const toSide = source.cx < target.cx ? 'left' : 'right';
         const start = anchor(source, fromSide), end = anchor(target, toSide);
-        const prospective = joinRoutePoints(start,
-          corridorViaX(start, end, fromSide, toSide, (start[0] + end[0]) / 2), end);
+        const prospective = diagonal ? [start, [start[0], end[1]], end]
+          : joinRoutePoints(start, corridorViaX(start, end, fromSide, toSide, (start[0] + end[0]) / 2), end);
         if (!readableCandidateIsFeasible(incoming, prospective, source, target, fromSide, toSide)) continue;
         const interaction = routeInteractionMetrics(incoming, prospective);
         if (interaction.properCrossingCount || interaction.unrelatedBendContactCount || interaction.sharedCorridorPx
           || labelRouteClearanceDeficit(incoming, prospective)) continue;
-        arrivals.push([outwardStub(end, toSide), end]);
+        arrivals.push(diagonal ? [start, prospective[1]] : [outwardStub(end, toSide), end]);
       }
       cached = { routeCount: pathCache.size, arrivals };
       laterArrivalCache.set(edge, cached);
