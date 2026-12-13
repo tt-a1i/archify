@@ -32,6 +32,23 @@ function flow(html, id = 'launch') {
 function clearRoute(mask, points) {
   return points.slice(1).every((end, index) => segmentRectClearanceWithin({ start: points[index], end }, mask, 4) >= 4);
 }
+
+test('showcase uses spare space for readable titles, context and captions without widening the route', () => {
+  const diagram = structuredClone(fixture);
+  delete diagram.meta.viewBox;
+  diagram.nodes[0].sublabel = '本地调用';
+  diagram.flows[0].label = '请求参数';
+  delete diagram.flows[0].classification;
+  const render = qualityProfile => compileDataflow({ dataflow: diagram, qualityProfile });
+  const standard = render('standard'), showcase = render('showcase');
+  const font = (svg, text) => Number(svg.match(new RegExp(`<text [^>]*font-size="([^"]+)"[^>]*>${text}</text>`))[1]);
+  assert.deepEqual(flow(showcase), flow(standard));
+  for (const text of ['Adapter', '本地调用', '请求参数']) {
+    assert.ok(font(showcase, text) > font(standard, text), text);
+  }
+  assert.ok(4 * font(showcase, '请求参数') + 6 <= flow(showcase).mask.width);
+});
+
 test('a busy store can put vertical read and write captions outside the pair', () => {
   const dataflow = {
     schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Updates', output: 'updates.html' },

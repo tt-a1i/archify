@@ -363,7 +363,7 @@ function compileAtRows({
     });
     const { labelPoint, resolvedLabelPoints, resolvedLabelRects, compositionFrames } = labelState;
     const output = createDataflowOutput({
-      dataflow, nodes, viewBox, qualityProfile, contextFontMinimum, sourceEvidence, compositionFrames,
+      dataflow, nodes, viewBox, qualityProfile, automaticShowcase, contextFontMinimum, sourceEvidence, compositionFrames,
       pathFor, flowSides, resolvedCrossoverFlows, resolvedLabelPoints, resolvedLabelRects,
       labelPoint, nodeSteps, automaticPorts,
     });

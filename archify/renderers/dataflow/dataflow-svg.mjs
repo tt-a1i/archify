@@ -1,7 +1,7 @@
 import { esc, renderDefinitions, renderSemanticSigil } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, readLabelClipAttr, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
 import { resolveLegend, renderLegend as renderResolvedLegend, legendFootprint } from '../shared/legend.mjs';
-import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
+import { availableNodeTextWidth, conservativeHeaderTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, renderBrandMark } from '../shared/brand-marks.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, changeReviewFor, reviewLegendEntries, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
@@ -12,7 +12,7 @@ import { layout, stageX, nodeTextFit, flowStrokeWidth } from './dataflow-layout.
 let stageHeaderSegmenter;
 
 export function createDataflowOutput({
-  dataflow, nodes, viewBox, qualityProfile, contextFontMinimum, sourceEvidence, compositionFrames,
+  dataflow, nodes, viewBox, qualityProfile, automaticShowcase, contextFontMinimum, sourceEvidence, compositionFrames,
   pathFor, flowSides, resolvedCrossoverFlows, resolvedLabelPoints, resolvedLabelRects,
   labelPoint, nodeSteps, automaticPorts,
 }) {
@@ -24,7 +24,7 @@ export function createDataflowOutput({
     // Include the ordinal in the measured heading and wrap at the legible floor.
     function measureStageHeader(stage, index) {
       const text = `${String(index + 1).padStart(2, '0')} / ${stage.label}`;
-      const font = fittedNodeFontSize(text, layout.stageW, 9, 7);
+      const font = fittedNodeFontSize(text, layout.stageW, automaticShowcase ? 11 : 9, 7);
       const available = availableNodeTextWidth(layout.stageW);
       const fitsSingleLine = minimumNodeTextWidth(text, font) <= available;
       const lines = [];
@@ -73,12 +73,17 @@ export function createDataflowOutput({
       const fill = componentFill[node.type] || 'c-external';
       const accent = componentText[node.type] || 't-muted';
       const hasSub = node.sublabel != null && node.sublabel !== '';
-      const labelFontSize = fittedNodeFontSize(node.label, brandLabelFitWidth(node, node.width), 10, 8);
-      const sublabelFontSize = fittedNodeFontSize(node.sublabel, node.width, Math.max(nodeTextFit.sublabelPreferred, contextFontMinimum), contextFontMinimum);
+      // The default box has room for a larger title and second line.
+      // A third row or a short authored box needs the compact baselines.
+      const roomy = automaticShowcase && node.height >= 58 && !node.tag;
+      const labelFontSize = fittedNodeFontSize(node.label, brandLabelFitWidth(node, node.width), roomy ? 12.5 : 10, 8);
+      const preferred = roomy ? 9.5 : nodeTextFit.sublabelPreferred;
+      const sublabelFontSize = fittedNodeFontSize(node.sublabel, node.width, Math.max(preferred, contextFontMinimum), contextFontMinimum);
       const tagFontSize = fittedNodeFontSize(node.tag, node.width, Math.max(nodeTextFit.tagPreferred, contextFontMinimum), contextFontMinimum);
       const inset = node.autoHeightInset || 0;
-      const textRows = [{ text: node.label, font: labelFontSize, y: 21 + inset }];
-      if (hasSub) textRows.push({ text: node.sublabel, font: sublabelFontSize, y: 37 + inset });
+      const titleY = roomy ? (hasSub ? 24 : 33) : 21;
+      const textRows = [{ text: node.label, font: labelFontSize, y: titleY + inset }];
+      if (hasSub) textRows.push({ text: node.sublabel, font: sublabelFontSize, y: (roomy ? 42 : 37) + inset });
       if (node.tag) textRows.push({ text: node.tag, font: tagFontSize, y: node.height - 11 - inset });
       const labelLayout = nodeLabelLayout({ width: node.width, height: node.height, rows: textRows,
         brand: Boolean(brandMarkFor(node)), source: Boolean(sourceEvidence?.nodes?.[node.id]?.length) });
@@ -135,11 +140,21 @@ ${edge}
       return { x: lx - width / 2, y: ly - 11, width, height, lx, ly };
     }
 
+    function singleLineFontSize(text, width) {
+      // Keep routing and mask dimensions unchanged. Fit the measured
+      // caption between two 3.5px insets, using the existing 8px floor.
+      const advance = conservativeHeaderTextWidth(text, 1, { bold: true });
+      return Math.max(8, Math.min(10, Math.floor((width - 7) * 10 / advance) / 10));
+    }
+
     function renderFlowLabel(flow, index) {
       const rect = resolvedLabelRects.find(rect => rect.relation === flow);
       const { x, y, width, height, lx, ly } = flowLabelMask(flow, rect);
       const lines = rect?.lines;
       const prefix = renderChangeEdgePrefix(flow);
+      const labelSize = automaticShowcase && !prefix && !lines && !flow.classification
+        ? singleLineFontSize(flow.label, width)
+        : 8;
       const text = lines
         ? lines.map((line, i) => `<tspan x="${lx}" dy="${i ? 11 : 0}">${i === 0 ? prefix : ''}${esc(line)}</tspan>`).join('')
         : `${prefix}${esc(flow.label)}`;
@@ -151,7 +166,7 @@ ${edge}
         : '';
       return `        <g data-detail="context" ${focusEdgeAttrs(flow.from, flow.to, flow.label, index, flow.id)}${changeEdgeAttrs(changeReview, flow)}${clip}>
           <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="4" class="c-mask"/>
-          <text x="${lx}" y="${ly}" class="${edgeLabelAccent(flow.variant)}" font-size="8" text-anchor="middle">${text}</text>${classification}
+          <text x="${lx}" y="${ly}" class="${edgeLabelAccent(flow.variant)}" font-size="${labelSize}" text-anchor="middle">${text}</text>${classification}
         </g>`;
     }
 
