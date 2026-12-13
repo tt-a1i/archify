@@ -339,6 +339,33 @@ test('stacked generalizations keep vertical endpoints around an intervening clas
   }
 });
 
+test('a return next to an implementation reaches the other face without crossing it twice', async t => {
+  const type = (id, kind, row, col, width, fields) => ({
+    id, label: id, kind, row, col, width,
+    attributes: Array.from({ length: fields }, (_, i) => ({ name: 'field' + i, type: 'int' })),
+  });
+  const diagram = {
+    schema_version: 1, diagram_type: 'class', meta: { title: 'Service contract', quality_profile: 'showcase' },
+    types: [
+      type('task', 'record', 1, 1, 300, 4), type('contract', 'interface', 0, 1, 300, 10),
+      type('service', 'class', 2, 0, 260, 2), type('read', 'interface', 0, 0, 290, 2),
+      type('result', 'record', 1, 0, 210, 4),
+    ],
+    relationships: [
+      { id: 'implementation', from: 'service', to: 'contract', kind: 'realization' },
+      { id: 'reader', from: 'contract', to: 'read', kind: 'association' },
+      { id: 'returns', from: 'contract', to: 'result', kind: 'dependency', label: 'returns' },
+      { id: 'reads', from: 'read', to: 'result', kind: 'dependency' },
+    ],
+  };
+  const result = await render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(routes(result.html).length, diagram.relationships.length);
+  assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+  assert.ok(routes(result.html).find(route => route.from === 'contract' && route.to === 'result').points.length <= 3);
+});
+
 test('opposite directions keep distinct lanes between offset classes', async t => {
   const diagram = gridDiagram('Nested store references', [
     ['store', 'DocumentStore', 0, 1], ['preview', 'DocumentPreview', 1, 0],

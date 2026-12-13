@@ -2,7 +2,7 @@ import { anchor, properSegmentIntersection, segmentIntersectsRect } from '../sha
 import { closeParallelRuns, portLaneLimits, routeLength } from '../architecture/routing-geometry.mjs';
 
 // Two independent branches can share a first segment or cross even when
-// they share a type. Look for a free straight segment or a two-turn lane;
+// they share a type. Try a straight segment, one elbow or a two-turn lane;
 // keeping the old ports would leave the coincident first segment in place.
 export function* branchCorridors({ from, to, before, peers, boxes, canvas, spacing, clearance }) {
   const candidates = [];
@@ -18,21 +18,28 @@ export function* branchCorridors({ from, to, before, peers, boxes, canvas, spaci
       candidates.push({ points, sides, length });
     }
   };
+  const dimensions = [['x', 'width', 'left', 'right'], ['y', 'height', 'top', 'bottom']];
+  function sideAt(box, axis, lane) {
+    const [position, size, low, high] = dimensions[axis];
+    if (lane <= box[position] - clearance) return low;
+    if (lane >= box[position] + box[size] + clearance) return high;
+    return null;
+  }
+  function slots(box, axis) {
+    const [first, last] = portLaneLimits(box, axis);
+    const middle = (first + last) / 2;
+    return new Set([middle, first, last, middle - spacing, middle + spacing, middle - 2 * spacing, middle + 2 * spacing,
+      first + spacing, last - spacing].filter(value => value >= first && value <= last));
+  }
   for (const axis of [0, 1]) {
-    const [position, size, low, high] = axis ? ['y', 'height', 'top', 'bottom'] : ['x', 'width', 'left', 'right'];
+    const [position, size, low, high] = dimensions[axis];
     const at = (lane, contact) => axis ? [contact, lane] : [lane, contact];
-    const sideAt = (box, lane) => lane <= box[position] - clearance ? low
-      : lane >= box[position] + box[size] + clearance ? high : null;
-    const slots = box => {
-      const [first, last] = portLaneLimits(box, 1 - axis);
-      const middle = (first + last) / 2;
-      return [middle, first, last, middle - spacing, middle + spacing, middle - 2 * spacing, middle + 2 * spacing]
-        .filter(value => value >= first && value <= last);
-    };
+    const starts = slots(from, 1 - axis), finishes = slots(to, 1 - axis);
     const contacts = (box, side, old) => {
       const face = anchor(box, side)[axis];
       const existing = old[axis] === face ? [old[1 - axis]] : [];
-      return [...new Set([...existing, ...slots(box)])].map(value => at(face, value)).filter(point => free(box, point));
+      const options = box === from ? starts : finishes;
+      return [...new Set([...existing, ...options])].map(value => at(face, value)).filter(point => free(box, point));
     };
     const lanes = new Set([before[1][axis], before.at(-2)[axis]]);
     for (const box of [from, to]) {
@@ -50,17 +57,30 @@ export function* branchCorridors({ from, to, before, peers, boxes, canvas, spaci
       const first = Math.max(a, c), last = Math.min(b, d);
       const forward = from[position] < to[position];
       const sides = forward ? { fromSide: high, toSide: low } : { fromSide: low, toSide: high };
-      for (const contact of new Set([(first + last) / 2, first, last, ...slots(from), ...slots(to)])) {
+      for (const contact of new Set([(first + last) / 2, first, last, ...starts, ...finishes])) {
         if (contact < first || contact > last) continue;
         const points = [at(start, contact), at(end, contact)];
         if (!forward) points.reverse();
         if (free(from, points[0]) && free(to, points[1])) add(points, sides);
       }
     }
+    // An elbow can enter the adjacent face before meeting a return. The
+    // two ports fix the corner, so no search along the corridor is needed.
+    for (const lane of slots(to, axis)) {
+      const fromSide = sideAt(from, axis, lane);
+      if (!fromSide) continue;
+      const face = anchor(from, fromSide)[axis];
+      for (const contact of starts) {
+        const toSide = sideAt(to, 1 - axis, contact);
+        if (!toSide) continue;
+        const a = at(face, contact), b = at(lane, anchor(to, toSide)[1 - axis]);
+        if (free(from, a) && free(to, b)) add([a, at(lane, contact), b], { fromSide, toSide });
+      }
+    }
     if (before.length < 4) continue;
     for (const lane of lanes) {
       if (lane < 8 || lane > canvas[axis] - 8) continue;
-      const fromSide = sideAt(from, lane), toSide = sideAt(to, lane);
+      const fromSide = sideAt(from, axis, lane), toSide = sideAt(to, axis, lane);
       if (!fromSide || !toSide) continue;
       const ends = contacts(to, toSide, before.at(-1));
       for (const a of contacts(from, fromSide, before[0])) for (const b of ends) {
