@@ -1,7 +1,7 @@
 import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
-import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
+import { hasPinnedFlowGeometry, hasPinnedFlowPosition } from './joint-label-routing.mjs';
 import { FLOW_LABEL_HEIGHT, flowLabelSize } from './label-capacity.mjs';
 import { assignStageRows, nodeGap, rowTops, stageRowBounds } from './stage-rows.mjs';
 import { asArray, isFinitePoint } from '../shared/geometry.mjs';
@@ -75,7 +75,10 @@ export function measureDataflow(dataflow, qualityProfile) {
 }
 
 export function assignMissingStageRows(dataflow, geometry, {
-  canReorder = !dataflow.flows.some(hasPinnedFlowGeometry), verifyPlacement,
+  // A required face is relative to its node. The compiler can still fit
+  // omitted rows while honoring that face on the completed route.
+  canReorder = !dataflow.flows.some(geometry.automaticShowcase ? hasPinnedFlowPosition : hasPinnedFlowGeometry),
+  verifyPlacement,
 } = {}) {
   return assignStageRows(dataflow.nodes, dataflow.flows, {
     canReorder, verifyPlacement, compareStages: geometry.automaticShowcase,

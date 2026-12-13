@@ -260,7 +260,9 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
     const left = nodes[a].stage, right = nodes[b].stage;
     linked.add(a);
     linked.add(b);
-    edges.push({ a, b, left, right });
+    const up = flow.fromSide === 'top' || flow.toSide === 'bottom';
+    const down = flow.fromSide === 'bottom' || flow.toSide === 'top';
+    edges.push({ a, b, left, right, direction: up === down ? 0 : up ? -1 : 1 });
   }
   const pitch = rowTops[1] - rowTops[0];
   // Use the router's pixel costs. An order inversion is especially costly
@@ -280,10 +282,10 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
 
     function cost(rows) {
       let score = 0;
-      for (const { a, b } of vertical) {
+      for (const { a, b, direction } of vertical) {
         const span = Math.abs(rows[a] - rows[b]);
         score += span * pitch;
-        if (rows[a] > rows[b]) score += bend;
+        if (!direction && rows[a] > rows[b]) score += bend;
         for (const i of group) {
           if ((rows[i] - rows[a]) * (rows[i] - rows[b]) < 0) score += inversion;
         }
@@ -308,6 +310,10 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
     for (const i of movable) placed.delete(i);
     function search(depth) {
       if (depth === movable.length) {
+        // A vertical attachment can determine which end must be above
+        // the other. Do not spend this stage's best prefix on a reversed pair.
+        if (vertical.some(({ a, b, direction }) => direction
+          && Math.sign(placed.get(b).row - placed.get(a).row) !== direction)) return;
         // A prefix doesn't own the current column yet. Reuse those cells
         // for scoring and copy just the winning predecessor for each state.
         let best = Infinity, winner;
@@ -335,6 +341,7 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
     }
     search(0);
     for (const i of movable) placed.set(i, candidates[i][original[i]]);
+    if (!next.length) return;
     prefixes = next;
   }
   const { rows } = prefixes.reduce((a, b) => a.cost <= b.cost ? a : b);

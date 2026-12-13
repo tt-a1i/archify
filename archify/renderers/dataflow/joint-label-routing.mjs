@@ -8,9 +8,11 @@ import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { flowLabelSize } from './label-capacity.mjs';
 
 const related = (a, b) => [a.from, a.to].some(id => id === b.from || id === b.to);
-export const hasPinnedFlowGeometry = flow => Boolean(flow.via || (flow.route && flow.route !== 'auto')
-  || ['fromSide', 'toSide', 'channelX', 'channelY', 'labelAt', 'labelDx', 'labelDy', 'labelSegment']
+export const hasPinnedFlowPosition = flow => Boolean(flow.via || (flow.route && flow.route !== 'auto')
+  || ['channelX', 'channelY', 'labelAt', 'labelDx', 'labelDy', 'labelSegment']
     .some(key => flow[key] !== undefined));
+export const hasPinnedFlowGeometry = flow => flow.fromSide !== undefined || flow.toSide !== undefined
+  || hasPinnedFlowPosition(flow);
 
 // One complete label, its own bridge, and the few routes blocking its slot
 // are a single proposal. Nothing is applied until all the geometry clears.

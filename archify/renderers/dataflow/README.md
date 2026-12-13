@@ -90,7 +90,9 @@ remain authoritative; inactive channel controls do not enlarge the canvas.
 For omitted rows, the renderer keeps up to 120 legal assignments per stage.
 The comparison includes same-stage branches and the space needed by flows
 that skip a stage. The final choice accounts for actual turns, crossings
-and distance. Explicit rows and route or caption pins remain authoritative.
+and distance. In automatic Showcase a side pin constrains how the arrow
+attaches while leaving omitted rows available for ordering. Explicit rows
+and route or caption pins remain authoritative.
 
 Crowded incoming arrows can expand a default node vertically within its row's
 spare space, up to 104px high. Its row centre and text group stay in place, so

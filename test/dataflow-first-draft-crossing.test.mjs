@@ -125,7 +125,7 @@ function routeGrid(nodes, edges) {
     schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Grid', output: 'grid.html' },
     stages: ['Input', 'Transform', 'Output'].map(label => ({ label })),
     nodes: nodes.map(([id, stage, row]) => ({ id, stage, row, type: 'backend', label: id })),
-    flows: edges.map(([from, to, label], i) => ({ id: 'f' + i, from, to, label })),
+    flows: edges.map(([from, to, label, pins], i) => ({ id: 'f' + i, from, to, label, ...pins })),
   };
   const original = structuredClone(dataflow);
   const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
@@ -135,6 +135,20 @@ function routeGrid(nodes, edges) {
   for (const { label } of dataflow.flows) assert.ok(svg.includes(label), label);
   return paths.map(path => path.points);
 }
+
+test('a required vertical attachment orders free rows in either direction without locking the other stages', () => {
+  for (const down of [true, false]) {
+    const [raw, states, cleaned] = routeGrid(
+      [['first', 0], ['second', 0], [down ? 'store' : 'clean', 1], [down ? 'clean' : 'store', 1]],
+      [['first', 'clean', 'Raw'], ['second', 'store', 'States'],
+        ['clean', 'store', 'Rows', { fromSide: down ? 'bottom' : 'top', toSide: down ? 'top' : 'bottom' }]],
+    );
+    for (const path of [raw, states, cleaned]) assert.equal(path.length, 2);
+    assert.equal(cleaned[0][0], cleaned[1][0]);
+    assert.equal(cleaned[0][1] < cleaned[1][1], down);
+    assert.equal(raw[0][1] < states[0][1], down);
+  }
+});
 
 test('a stage-skipping flow reserves a clear row even with zero adjacent-stage inversions', () => {
   const paths = routeGrid(
