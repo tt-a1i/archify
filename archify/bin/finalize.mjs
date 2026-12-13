@@ -800,15 +800,18 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
   const composition = receipt.stages?.check?.receipt?.composition;
   const metrics = composition?.metrics;
   const reviewSignals = Object.fromEntries([
-    'rawCrossings', 'resolvedCrossovers', 'routesOverSuggestedBends', 'routesOverSuggestedStretch', 'coincidentCardinalityPorts', 'arrowheadMasks',
+    'rawCrossings', 'counterflowPairs', 'resolvedCrossovers', 'routesOverSuggestedBends', 'routesOverSuggestedStretch',
+    'coincidentCardinalityPorts', 'arrowheadMasks',
   ].filter((key) => Number.isFinite(metrics?.[key]) && metrics[key] > 0)
     .map((key) => [key, metrics[key]]));
   if (metrics?.rawCrossings === null) reviewSignals.rawCrossingsIncomplete = true;
+  if (metrics?.counterflowPairs === null) reviewSignals.counterflowsIncomplete = true;
   if (receipt.ok && Object.keys(reviewSignals).length) {
     const routeReview = composition?.routeReview;
     const masks = composition?.issues?.filter(issue => issue.code === 'composition/label-arrowhead-mask'
       || issue.code === 'composition/frame-title-arrowhead-mask') || [];
     const cardinalityPorts = routeReview?.coincidentCardinalityPorts || [];
+    const counterflows = routeReview?.counterflows || [];
     // Modes without free node placement cannot act on node-move hints.
     const canMoveNodes = !frozen && (!receipt.type || receipt.type === 'architecture');
     const hints = routeReview && canMoveNodes ? placementHints(routeReview) : [];
@@ -825,22 +828,25 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
     compact.visualReviewRecommendation = {
       action: 'inspect-route-readability',
       signals: reviewSignals,
-      reason: reviewSignals.rawCrossingsIncomplete
+      reason: reviewSignals.rawCrossingsIncomplete || reviewSignals.counterflowsIncomplete
         ? 'Some route geometry was unsupported or exceeded the review budget. Trace the routes before claiming visual quality.'
         : masks.length
         ? 'A label overlaps an arrowhead. Check the direction of each affected relationship at desktop size.'
         : cardinalityPorts.length
         ? 'Separate ERD relationships draw cardinality glyphs at the same table port.'
+        : counterflows.length
+        ? 'Two flows use the same line in opposite directions. Trace both arrowheads and labels.'
         : 'Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.',
       ...(routeReview ? {
         affectedRoutes: {
           crossings: routeReview.crossings.slice(0, 8),
           detours: routeReview.detours.slice(0, 8),
+          ...(counterflows.length ? { counterflows: counterflows.slice(0, 8) } : {}),
           ...(masks.length ? { arrowheadMasks: masks.slice(0, 8) } : {}),
           ...(cardinalityPorts.length ? {
             coincidentCardinalityPorts: cardinalityPorts.slice(0, 8).map((port) => ({ ...port, ends: port.ends.slice(0, 8) })),
           } : {}),
-          truncated: routeReview.crossings.length > 8 || routeReview.detours.length > 8
+          truncated: routeReview.crossings.length > 8 || routeReview.detours.length > 8 || counterflows.length > 8
             || masks.length > 8 || cardinalityPorts.length > 8 || cardinalityPorts.some(port => port.ends.length > 8),
         },
         ...(hints.length ? { hints } : {}),

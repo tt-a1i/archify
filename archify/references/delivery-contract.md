@@ -316,6 +316,12 @@ summary flags `rawCrossingsIncomplete`. The compatibility metrics
 `properCrossings` and `resolvedCrossovers` count eligible relationship pairs
 with unresolved and halo-separated crossings respectively.
 
+For Dataflow, `composition.metrics.counterflowPairs` counts pairs sharing
+at least 8px of a straight stroke in opposite directions, even when they
+have no crossing. Trace both arrows along the longest shared run in
+`affectedRoutes.counterflows`. An incomplete measurement returns `null`
+and sets `counterflowsIncomplete`. These signals do not change pass or fail.
+
 For Architecture, `composition.metrics.arrowheadMasks` counts overlaps between
 foreground labels and arrowheads when detected. Check the named frame title or
 edge label and the direction of `otherRelationship`, even on a straight path.

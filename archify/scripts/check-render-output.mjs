@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sameEntry } from '../renderers/shared/path-semantics.mjs';
-import { collectAmbiguousCorridors, collectArrowheadCollisions, collectBorderRuns, collectLabelCanvasOverflow, collectLabelRouteClearance, collectRouteRhythmIssues, describeLabelCanvasOverflow, formatRect, forwardCollinearAnalysisSegments, minimumLabelRouteClearance, normalizeRoutePoints, polylineSegments, routeBudgetMetrics } from '../renderers/shared/geometry.mjs';
+import { collectAmbiguousCorridors, collectArrowheadCollisions, collectBorderRuns, collectLabelCanvasOverflow, collectLabelRouteClearance, collectRouteRhythmIssues, describeLabelCanvasOverflow, formatRect, forwardCollinearAnalysisSegments, minimumLabelRouteClearance, normalizeRoutePoints, opposingAxisOverlap, polylineSegments, routeBudgetMetrics } from '../renderers/shared/geometry.mjs';
 import {
   DESKTOP_READABILITY_VIEWPORT,
   DESKTOP_READER_DIAGRAM_WIDTH,
@@ -377,6 +377,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
         ? { pairs: [], count: 0 }
         : measureDrawnCrossings(drawn, maxCrossingPairChecks, maxCrossingSegmentPairChecks);
     const crossingRecord = crossingRecords(drawn, maxCrossingSegmentPairChecks);
+    const counterflows = dataflow && raw ? drawnCounterflows(arrows, maxCrossingSegmentPairChecks) : null;
     const { frames: compositionFrames, frameLabels } = collectCompositionFrames(beforeLegend, inspectedPath);
     const containerBorderRuns = collectBorderRuns({
       routedRelations: arrows
@@ -474,6 +475,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
       },
       metrics: {
         rawCrossings: raw?.count ?? null,
+        ...(dataflow ? { counterflowPairs: counterflows?.length ?? null } : {}),
         properCrossings: relationshipCrossings.length,
         resolvedCrossovers: resolvedCrossovers.length,
         ambiguousCorridors: ambiguousCorridors.length,
@@ -494,6 +496,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
       // These are review evidence, not new pass/fail thresholds: a short, clear
       // crossover can be preferable to a long crossing-free detour.
       routeReview: {
+        ...(counterflows?.length ? { counterflows } : {}),
         crossings: (raw?.pairs ?? resolvedCrossovers).map((hit) => {
           const shared = [hit.left.from, hit.left.to].find((id) => id && (id === hit.right.from || id === hit.right.to));
           return {
@@ -531,9 +534,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
           frame: frameRecord(hit.frame),
           side: hit.side,
           segmentIndex: hit.segmentIndex,
-          overlapLength: Math.round(hit.overlapLength * 10) / 10,
-          from: hit.overlapStart.map((value) => Math.round(value * 10) / 10),
-          to: hit.overlapEnd.map((value) => Math.round(value * 10) / 10),
+          ...roundedCorridor(hit.overlapStart, hit.overlapEnd, hit.overlapLength),
         })),
         ...labelRouteClearance.map((hit) => ({
           severity: labelClearanceIsError ? 'error' : 'warning',
@@ -774,12 +775,12 @@ function collectArrows(fragment, { useActualPoints, dataflow, inspectedPath }) {
     }
     const segments = subpaths ? subpaths.flatMap(part => part.segments) : lineSegments(attrs);
     const borderSegments = subpaths ? subpaths.flatMap(part => part.straightSegments) : segments;
-    let routeSubpaths = subpaths ? subpaths.flatMap(part => continuousRoutePoints(part.straightSegments))
+    const straightSubpaths = subpaths ? subpaths.flatMap(part => continuousRoutePoints(part.straightSegments))
       : continuousRoutePoints(segments);
     // Legacy single-path metadata remains supported. It cannot bridge actual moveto boundaries.
     const authoredPoints = arrow && !useActualPoints && (!subpaths || subpaths.length === 1)
       ? parseRoutePoints(attrs['data-composition-points']) : null;
-    if (authoredPoints) routeSubpaths = [authoredPoints];
+    const routeSubpaths = authoredPoints ? [authoredPoints] : straightSubpaths;
     const route = {
       kind: name,
       index: relationshipIndex,
@@ -806,7 +807,7 @@ function collectArrows(fragment, { useActualPoints, dataflow, inspectedPath }) {
       role: attrs['data-edge-role'],
       segments,
       visiblePaths: subpaths ? subpaths.map(part => prepareCrossingPath(part.commands)) : [prepareCrossingPath(segments)],
-      ...(dataflow ? { visibleRouteSubpaths: subpaths ? subpaths.flatMap(part => continuousRoutePoints(part.segments))
+      ...(dataflow ? { straightSubpaths, visibleRouteSubpaths: subpaths ? subpaths.flatMap(part => continuousRoutePoints(part.segments))
         : continuousRoutePoints(segments) } : {}),
       borderSegments,
       ...((useActualPoints || !arrow) && subpaths?.some(part => part.commands.some(command => command.control))
@@ -1069,6 +1070,11 @@ function roundedRect(rect) {
   return Object.fromEntries(Object.entries(rect).map(([key, value]) => [key, Math.round(value * 10) / 10]));
 }
 
+function roundedCorridor(start, end, length) {
+  const round = value => Math.round(value * 10) / 10;
+  return { overlapLength: round(length), from: start.map(round), to: end.map(round) };
+}
+
 function roundedRouteMetrics(metrics) {
   return {
     ...metrics,
@@ -1082,6 +1088,34 @@ function parseRoutePoints(value) {
   if (!value) return null;
   const points = value.split(';').map((pair) => pair.split(',').map(Number));
   return points.length >= 2 && points.every(isPoint) ? points : null;
+}
+
+// A request and its reply may look like one arrow even with zero crossings.
+// Use the drawn subpaths so stale metadata and gaps between strokes cannot
+// create a shared run. The raw crossing pass already bounded the pair count.
+function drawnCounterflows(arrows, budget) {
+  const paths = arrows.filter(arrow => arrow.from && arrow.to && arrow.visiblePaths.length)
+    .map(arrow => ({ arrow, runs: arrow.straightSubpaths.flatMap(points => polylineSegments(normalizeRoutePoints(points))) }));
+  const hits = [];
+  for (const [index, left] of paths.entries()) {
+    for (let i = index + 1; i < paths.length; i++) {
+      const right = paths[i];
+      budget -= left.runs.length * right.runs.length;
+      if (budget < 0) return null;
+      let longest;
+      for (const { start: a, end: b } of left.runs) {
+        for (const { start: c, end: d } of right.runs) {
+          const overlap = opposingAxisOverlap(a, b, c, d);
+          if (overlap && overlap.length >= 8 - 0.0001 && (!longest || overlap.length > longest.length)) longest = overlap;
+        }
+      }
+      if (longest) hits.push({
+        left: relationshipRecord(left.arrow), right: relationshipRecord(right.arrow),
+        ...roundedCorridor(longest.start, longest.end, longest.length),
+      });
+    }
+  }
+  return hits;
 }
 
 // The gate below counts at most one conflict per eligible pair. For

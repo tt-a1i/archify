@@ -948,6 +948,55 @@ test('drawn crossings count multiple encounters of the same two paths, including
   }
 });
 
+test('a Dataflow reply on the request shaft gets a review signal even with zero crossings', () => {
+  const inspect = (out, back) => checkRenderOutputHtml(
+    `<svg viewBox="0 0 400 250" data-motion-choreography="stream" data-quality-profile="showcase">
+      <path data-edge-id="send" data-edge-from="ui" data-edge-to="api" d="${out}"
+        class="a-default" marker-end="url(#arrowhead)" data-composition-points="20,10;240,10"/>
+      <path data-edge-id="reply" data-edge-from="api" data-edge-to="ui" d="${back}"
+        class="a-default" marker-end="url(#arrowhead)" data-composition-points="240,80;20,80"/>
+    </svg>`);
+  const receipt = inspect('M20 40H240', 'M210 40H120H40');
+  assert.equal(receipt.ok, true);
+  assert.equal(receipt.composition.metrics.rawCrossings, 0);
+  assert.equal(receipt.composition.metrics.counterflowPairs, 1);
+  const { visualReviewRecommendation: review } = compactFinalizeReceipt({
+    ok: true, type: 'dataflow', stages: { check: { receipt } },
+  });
+  assert.deepEqual(review.signals, { counterflowPairs: 1 });
+  const [hit] = review.affectedRoutes.counterflows;
+  assert.deepEqual([hit.left.id, hit.right.id, hit.overlapLength], ['send', 'reply', 170]);
+  assert.deepEqual([hit.from, hit.to], [[40, 40], [210, 40]]);
+  assert.match(review.reason, /opposite/);
+  for (const back of ['M40 40H210', 'M210 50H40', 'M27 40H10', 'M240 40H235M25 40H15']) {
+    assert.equal(inspect('M20 40H240', back).composition.metrics.counterflowPairs, 0, back);
+  }
+  assert.equal(inspect('M20 40H240', 'M240 40H236H232').composition.metrics.counterflowPairs, 1);
+  const twice = inspect('M20 40H240V160', 'M240 160V40H20').composition;
+  assert.equal(twice.metrics.counterflowPairs, 1, 'two shared runs still form one ambiguous pair');
+  assert.equal(twice.routeReview.counterflows[0].overlapLength, 220);
+});
+
+test('an incomplete Dataflow counterflow review retains the measured crossing count', () => {
+  const key = 'ARCHIFY_CHECK_MAX_CROSSING_SEGMENT_PAIR_CHECKS';
+  const prior = process.env[key];
+  try {
+    process.env[key] = '1';
+    const receipt = checkRenderOutputHtml(`<svg viewBox="0 0 400 250" data-motion-choreography="stream">
+      <path data-edge-from="ui" data-edge-to="api" d="M20 40H100V80H240" class="a-default" marker-end="url(#arrowhead)"/>
+      <path data-edge-from="api" data-edge-to="ui" d="M240 140H90V180H30" class="a-default" marker-end="url(#arrowhead)"/>
+    </svg>`);
+    assert.equal(receipt.ok, true);
+    assert.equal(receipt.composition.metrics.rawCrossings, 0);
+    assert.equal(receipt.composition.metrics.counterflowPairs, null);
+    const review = compactFinalizeReceipt({ ok: true, type: 'dataflow', stages: { check: { receipt } } });
+    assert.equal(review.visualReviewRecommendation.signals.counterflowsIncomplete, true);
+  } finally {
+    if (prior === undefined) delete process.env[key];
+    else process.env[key] = prior;
+  }
+});
+
 test('render output check: automatic shared destinations do not excuse long merged corridors', () => {
   const markup = automaticArrow('first', 'a', 'hub', [[20, 20], [100, 20], [100, 140]])
     + automaticArrow('second', 'b', 'hub', [[180, 60], [100, 60], [100, 120], [140, 120], [140, 140]]);

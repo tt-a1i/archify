@@ -793,10 +793,11 @@ export function collectAmbiguousCorridors({
       const counterflowOnly = sharedEndpoint && !includeSharedEndpoints(left.relation, right.relation);
       if (counterflowOnly && !includeSharedEndpointCounterflow(left.relation, right.relation)) continue;
 
+      const measureOverlap = counterflowOnly ? opposingAxisOverlap : collinearAxisOverlap;
       let longest = null;
       for (let leftSegment = 0; leftSegment < left.points.length - 1; leftSegment += 1) {
         for (let rightSegment = 0; rightSegment < right.points.length - 1; rightSegment += 1) {
-          const overlap = collinearAxisOverlap(
+          const overlap = measureOverlap(
             left.points[leftSegment],
             left.points[leftSegment + 1],
             right.points[rightSegment],
@@ -813,11 +814,6 @@ export function collectAmbiguousCorridors({
             && Math.abs(left.points[0][1] - right.points[0][1]) < 0.0001;
           if (sharedBus && (Math.abs(overlap.start[1] - overlap.end[1]) < 0.0001
               || left.relation.to === right.relation.to || sharedSourceTick)) continue;
-          if (counterflowOnly) {
-            const leftDelta = left.points[leftSegment + 1].map((value, axis) => value - left.points[leftSegment][axis]);
-            const rightDelta = right.points[rightSegment + 1].map((value, axis) => value - right.points[rightSegment][axis]);
-            if (leftDelta[0] * rightDelta[0] + leftDelta[1] * rightDelta[1] >= 0) continue;
-          }
           if (!longest || overlap.length > longest.overlapLength + 0.0001) {
             longest = {
               left,
@@ -1544,6 +1540,11 @@ export function sameReversedEntrySpan(a, b) {
     && Math.abs(a.start[1] - b.start[1]) <= 0.0001
     && Math.abs(a.end[0] - b.end[0]) <= 0.0001
     && Math.abs(a.end[1] - b.end[1]) <= 0.0001;
+}
+
+export function opposingAxisOverlap(a, b, c, d) {
+  if ((b[0] - a[0]) * (d[0] - c[0]) + (b[1] - a[1]) * (d[1] - c[1]) >= 0) return null;
+  return collinearAxisOverlap(a, b, c, d);
 }
 
 function collinearAxisOverlap(a, b, c, d) {
