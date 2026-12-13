@@ -35,6 +35,7 @@ import {
   preservesWorkflowAbsoluteGeometry,
 } from './workflow-migration-geometry.mjs';
 import { hasAuthoredRouteAssertions } from './workflow-pins.mjs';
+import { blockedReturnBranch, returnFans, sizeReturnFan } from './workflow-return-fan.mjs';
 import {
   cloneWorkflowForRepair, proposeNodeOverlapRepairs, proposeStackExitRepairs,
   proposeWorkflowPlacement, rankedWorkflowPlacement,
@@ -343,7 +344,7 @@ function compileWorkflowInternal({
     && !preservesWorkflowAbsoluteGeometry(workflow)
     && !workflow.edges.some(edge => hasAuthoredRouteAssertions(edge)
       || edge.labelSegment !== undefined || edge.labelDx !== undefined || edge.labelDy !== undefined)
-    ? placeGroupCaptions(workflow, layout.colXs) : new Map();
+    ? placeGroupCaptions(workflow, layout.colXs, layoutFeedback.returnFan) : new Map();
 
   const laneGeometry = createWorkflowLaneGeometry(workflow, layout, legendExtraHeight, minimumCanvasWidth);
   const {
@@ -1120,6 +1121,30 @@ function compileWithRouteOrderFeedback(options) {
         const candidate = compileWorkflowInternal({ ...options, discoverFixes: false,
           layoutFeedback: { ...options.layoutFeedback, reverseSourcePorts: node.id } });
         if (candidate.ok) return candidate;
+      } catch (error) {
+        if (!(error instanceof WorkflowLayoutFeedback)) throw error;
+      }
+    }
+  }
+  // Reordering alone cannot undo straight paths reserved before the retry.
+  // Try at most two implicated return pairs with their shared slots assigned
+  // together. Incomplete geometry must keep the original diagnostics.
+  if (!preservesWorkflowAbsoluteGeometry(options.workflow) && errors.length
+    && errors.every(d => ROUTE_ORDER_CODES.has(d.code)
+      || (d.code === 'workflow/solver-budget-exhausted' && d.subject?.from))) {
+    for (const fan of returnFans(options.workflow, errors)) {
+      try {
+        const sized = { ...options, discoverFixes: false, ...sizeReturnFan(options, fan) };
+        const route = routeFirst => compileWorkflowInternal({
+          ...sized, layoutFeedback: { ...options.layoutFeedback, returnFan: fan, routeFirst },
+        });
+        const candidate = route(fan.order);
+        if (candidate.ok || canRepairAutomaticSublabels(candidate, options)) return candidate;
+        const branch = blockedReturnBranch(options.workflow, fan, candidate.diagnostics);
+        if (branch !== undefined) {
+          const retry = route([...fan.order, branch]);
+          if (retry.ok || canRepairAutomaticSublabels(retry, options)) return retry;
+        }
       } catch (error) {
         if (!(error instanceof WorkflowLayoutFeedback)) throw error;
       }

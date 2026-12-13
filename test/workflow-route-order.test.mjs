@@ -46,6 +46,45 @@ test('crossing straight corridors leave one direct path and one two-turn bypass 
   }
 });
 
+test('two returns nest around the last lane and keep incoming arrowheads distinct in either direction', () => {
+  for (const mirrored of [false, true]) {
+    const workflow = {
+      schema_version: 2, diagram_type: 'workflow',
+      meta: { title: 'Job routing', output: 'jobs.html' },
+      lanes: [
+        { id: 'jobs', label: 'Processing' }, { id: 'route', label: 'Routing' },
+        { id: 'history', label: '运行时调用与回写' }, { id: 'api', label: 'Return' },
+      ],
+      nodes: [
+        { id: 'gate', lane: 'jobs', col: 2, sublabel: 'Access checks and publishing' },
+        { id: 'write', lane: 'jobs', col: 1 },
+        { id: 'hidden', lane: 'route', col: 2 },
+        { id: 'old', lane: 'history', col: 1 },
+        { id: 'client', lane: 'api', col: 4 },
+      ].map(node => ({ ...node, col: mirrored ? 4 - node.col : node.col, type: 'backend', label: node.id })),
+      edges: [
+        { id: 'arrive', from: 'write', to: 'gate' },
+        { id: 'backup', from: 'old', to: 'gate' },
+        { id: 'outer', from: 'client', to: 'write', role: 'return', variant: 'emphasis' },
+        { id: 'inner', from: 'client', to: 'gate', role: 'return', variant: 'emphasis' },
+        { id: 'hide', from: 'gate', to: 'hidden' },
+      ],
+    };
+    if (mirrored) workflow.edges.reverse();
+    const original = structuredClone(workflow);
+    const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+    assert.equal(result.ok, true, result.error);
+    assert.deepEqual(workflow, original);
+    const { edges } = result.receipt;
+    const route = id => edges.find(edge => edge.id === id).points;
+    assert.equal(route('arrive').length, 2);
+    assert.ok(Math.max(...route('outer').map(p => p[1])) > Math.max(...route('inner').map(p => p[1])));
+    const tips = edges.filter(edge => edge.to === 'gate').map(edge => edge.points.at(-1)[1]).sort((a, b) => a - b);
+    assert.equal(tips.length, 3);
+    assert.ok(tips[1] - tips[0] >= 7 * 1.4 && tips[2] - tips[1] >= 3.5 * (1.4 + 1.8));
+  }
+});
+
 test('a side-pinned exit stays straight by aligning its free port and sliding its label past an arrival', () => {
   const workflow = {
     schema_version: 2, diagram_type: 'workflow', meta: { title: 'Access', output: 'access.html' },

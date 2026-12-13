@@ -13,6 +13,7 @@ import {
   workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
+import { nestedReturnPoints } from './workflow-return-fan.mjs';
 import {
   createWorkflowPinChecks, hasAbsoluteRoutePins, presentChannelPins, routeContainsChannelPin,
   routeMatchesPresetFamily,
@@ -655,11 +656,15 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     }
   }
 
+  const { returnFan } = layoutFeedback;
+  const returnRank = edge => returnFan ? returnFan.order.indexOf(sourceIndexes.edges.get(edge)) : -1;
+
   function edgeSides(edge) {
     const from = nodes.get(edge.from);
     const to = nodes.get(edge.to);
     const resolved = workflow.schema_version === 2 ? readableSideCache.get(edge) : null;
     if (resolved) return resolved;
+    if (returnRank(edge) >= 0) return { fromSide: 'bottom', toSide: returnFan.side };
     const oneBendSides = automaticOneBendSides(edge, from, to);
     if (oneBendSides) return oneBendSides;
     if (workflow.schema_version === 2
@@ -696,6 +701,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     // In a stack all sources share an x coordinate. Give the nearest stage
     // the near end of the target's top edge so longer exits can pass outside.
     orderFor(edge, endpoint, side) {
+      // Reverse the two departures so the near path turns inside the far one.
+      if (endpoint === 'source' && returnRank(edge) >= 0) return -nodes.get(edge.to).cx;
       if (!layoutFeedback.nestStackExits || endpoint !== 'target' || side !== 'top') return;
       const from = nodes.get(edge.from), to = nodes.get(edge.to);
       if (from.lane === to.lane || from.cx === to.cx) return;
@@ -1052,6 +1059,13 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       fromSide: selected.fromSide,
       toSide: selected.toSide,
     });
+    const rank = returnRank(edge);
+    if (rank >= 0) {
+      const points = nestedReturnPoints(from, to, primaryPorts, returnFan.side, rank, nodes);
+      if (readableCandidateIsFeasible(edge, points, from, to, 'bottom', returnFan.side)) {
+        return { points, fromSide: 'bottom', toSide: returnFan.side };
+      }
+    }
     const { passage } = layoutFeedback;
     const index = passage && sourceIndexes.edges.get(edge);
     if (passage) {
@@ -1098,8 +1112,13 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       const pairOrdinal = seen.size;
       seen.add(key);
       const primary = pairOrdinal === 0;
-      const preferredStart = primaryPorts?.from && primary
-        ? primaryPorts.from
+      // On a nested return, a straight arrival shares its destination with
+      // the returning arrows. Align the source only if its actual slot is free.
+      const followTarget = returnFan && primary && primaryPorts?.to && from.lane === to.lane
+        && independentAutomaticRoute(edge) && !hasAuthoredLabelPlacement(edge);
+      const ports = followTarget ? { to: primaryPorts.to } : primaryPorts;
+      const preferredStart = ports?.from && primary
+        ? ports.from
         : anchor(from, candidateSides.fromSide);
       const preferredEnd = primaryPorts?.to && primary
         ? primaryPorts.to
@@ -1110,8 +1129,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
         && !fixedGeometry) {
         const { fromSide, toSide } = candidateSides;
         const aligned = alignAutomaticFacingPorts(edge, from, to, preferredStart, preferredEnd,
-          fromSide, toSide, primaryPorts, {
-            accept: ([a, b]) => primaryPorts.from
+          fromSide, toSide, ports, {
+            accept: ([a, b]) => ports.from
               ? automaticPortClearance(edge, to, toSide)(b)
               : automaticPortClearance(edge, from, fromSide)(a),
           });
@@ -1123,7 +1142,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
           // another arrival's space. Prefer the spread target when the free
           // source can follow it without losing any higher-priority clearance.
           const centered = plans.at(-1);
-          if (layoutFeedback.routeFirst?.length && primaryPorts.to && !primaryPorts.from
+          if (layoutFeedback.routeFirst?.length && ports.to && !ports.from
             && centered?.family === 'aligned-facing'
             && compareCost({ ...cost, portDisplacementMilli: 0 }, centered.cost) <= 0) plans.pop();
           plans.push({ family: 'aligned-facing', points, fromSide, toSide, cost });

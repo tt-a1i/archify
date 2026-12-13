@@ -273,7 +273,7 @@ function searchGroupCaptionOrders(labels) {
   return best;
 }
 
-export function placeGroupCaptions(workflow, colXs) {
+export function placeGroupCaptions(workflow, colXs, returnFan) {
   const labelsByLane = new Map();
   for (const group of asArray(workflow.groups)) {
     const span = readableGroupBounds(workflow, group, colXs);
@@ -288,6 +288,17 @@ export function placeGroupCaptions(workflow, colXs) {
   }
   const captionXs = new Map();
   for (const labels of labelsByLane.values()) {
+    // In a mirrored fan a vertical entry through the first rank can land
+    // under the caption. A lone caption can move to the other end safely.
+    if (labels.length === 1 && returnFan?.side === 'right') {
+      const [{ group, width, limit }] = labels;
+      if (!group.change && group.fromCol < group.toCol) {
+        const first = new Set(workflow.nodes.filter(n => n.col === group.fromCol).map(n => n.id));
+        const inside = new Set(workflow.nodes.filter(n => n.lane === group.lane).map(n => n.id));
+        if (workflow.edges.some(e => first.has(e.from) && first.has(e.to)
+          && inside.has(e.from) !== inside.has(e.to))) captionXs.set(group, limit - width);
+      }
+    }
     if (labels.length < 2 || labels.some(({ group }) => group.change)) continue;
     const leftEdgeOrder = (a, b) => a.start - b.start || a.limit - b.limit || stableCompare(a.group.id, b.group.id);
     labels.sort(leftEdgeOrder);
@@ -574,18 +585,19 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   }
   const laneOrder = new Map(asArray(workflow.lanes).map((lane, index) => [lane.id, index]));
   let laneHeaderShift = 0;
+  // The outer return and an entry need separate tracks beyond the lane title.
+  if (layoutFeedback.returnFan?.source.col === 0) {
+    laneHeaderShift = HARD_ROUTE_RHYTHM.interior + HARD_ROUTE_RHYTHM.endpoint;
+  }
   const laneHeaderShiftContributors = new Set();
-  for (const nodeId of unpinnedTopEndpointIds) {
-    const node = nodesById.get(nodeId);
-    if (!node || !Number.isInteger(node.col) || node.col < 0 || node.col >= columnCount) continue;
-    const lanePosition = laneOrder.get(node.lane);
-    const lane = asArray(workflow.lanes)[lanePosition];
-    if (!lane) continue;
+  function clearLaneHeader(lanePosition, routeX, gap) {
+    const lane = workflow.lanes[lanePosition];
+    if (!lane) return;
     const prefix = lane.variant === 'exception'
       ? 'EX'
       : String(lanePosition + 1).padStart(2, '0');
     const laneHeaderRight = LANE_LEFT_MARGIN + 14 + textUnits(`${prefix} / ${lane.label}`) * 6.2;
-    const requiredShift = laneHeaderRight + 2 - colXs[node.col];
+    const requiredShift = laneHeaderRight + gap - routeX;
     if (requiredShift > laneHeaderShift + 0.0001) {
       laneHeaderShift = requiredShift;
       laneHeaderShiftContributors.clear();
@@ -593,6 +605,22 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     } else if (requiredShift > 0 && Math.abs(requiredShift - laneHeaderShift) <= 0.0001) {
       laneHeaderShiftContributors.add(`lane ${lane.id} label width`);
     }
+  }
+  for (const nodeId of unpinnedTopEndpointIds) {
+    const node = nodesById.get(nodeId);
+    if (!node || !Number.isInteger(node.col) || node.col < 0 || node.col >= columnCount) continue;
+    clearLaneHeader(laneOrder.get(node.lane), colXs[node.col], 2);
+  }
+  if (layoutFeedback.returnFan?.side === 'left') {
+    const { far } = layoutFeedback.returnFan;
+    const first = laneOrder.get(far.lane);
+    const column = nodes.filter(node => node.col === far.col && laneOrder.get(node.lane) >= first);
+    const routeX = colXs[far.col] - Math.max(...column.map(node => authoredNodeWidth(node) / 2))
+      - HARD_ROUTE_RHYTHM.interior;
+    for (let i = first + 1; i < workflow.lanes.length; i += 1) {
+      clearLaneHeader(i, routeX, HARD_ROUTE_RHYTHM.endpoint);
+    }
+    laneHeaderShift = Math.ceil(laneHeaderShift);
   }
   if (laneHeaderShift > 0) {
     for (let col = 0; col < colXs.length; col += 1) colXs[col] += laneHeaderShift;
@@ -800,6 +828,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     groupFooterHeights,
     nodeOffsets,
     stackExits,
+    returnGap: layoutFeedback.returnFan ? HARD_ROUTE_RHYTHM.direct : 0,
     compactLaneWidth,
     laneLabelWidth,
     colXs,
@@ -1016,7 +1045,7 @@ export function createWorkflowLaneGeometry(workflow, layout, legendExtraHeight, 
   }
 
   function legendY() {
-    return lastLaneBottom() + 44 + legendExtraHeight;
+    return lastLaneBottom() + 44 + legendExtraHeight + (layout.returnGap ?? 0);
   }
 
   return {
