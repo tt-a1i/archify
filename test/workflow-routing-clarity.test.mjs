@@ -168,7 +168,10 @@ test('readable-v2 keeps clear backward branches straight after provisional port 
 });
 
 test('readable-v2 keeps clear adjacent routes straight without moving nodes or enlarging the canvas', () => {
-  const result = compileWorkflow({ workflow: workflowFixture(), qualityProfile: 'showcase' });
+  // Fix the original narrow columns to isolate route choice from text sizing.
+  const workflow = workflowFixture();
+  for (const node of workflow.nodes) node.width = 92;
+  const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics, null, 2));
 
   // The reproduction already has sufficient room; routing must preserve its layout.
@@ -333,6 +336,7 @@ test('a straight arrival leaves space for the return arrow on the same face', ()
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
   const route = from => result.receipt.edges.find(edge => edge.from === from).points;
   const direct = route('queued'), replay = route('replay');
+  assert.doesNotMatch(result.svg, /<text [^>]*textLength=[^>]*>Deferred job submission<\/text>/);
   assert.equal(direct.length, 2);
   assert.equal(direct[0][1], direct[1][1]);
   assert.equal(replay.at(-1)[0], direct[1][0]);

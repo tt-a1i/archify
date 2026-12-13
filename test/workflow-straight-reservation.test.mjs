@@ -119,8 +119,16 @@ test('a central blocker keeps the cross-lane branch on a clear detour', () => {
   }
 });
 
-test('authored endpoint sides keep their ports without the straight shortcut', () => {
+// Keep the source lane narrow. With roomy cards even the ordinary planner
+// can use a straight route, so it would not detect a lost routing control.
+function narrowFanOut() {
   const workflow = load();
+  for (const node of workflow.nodes) if (node.lane === 'runtime') node.width = 92;
+  return workflow;
+}
+
+test('authored endpoint sides keep their ports without the straight shortcut', () => {
+  const workflow = narrowFanOut();
   Object.assign(workflow.edges[0], { fromSide: 'bottom', toSide: 'top' });
   for (const qualityProfile of ['standard', 'showcase']) {
     const result = compileWorkflow({ workflow, qualityProfile });
@@ -171,7 +179,7 @@ test('labelDx and labelDy leave the same-column cross-lane branch straight', () 
 
 test('bias alone does not straighten the same-column cross-lane branch', () => {
   for (const qualityProfile of ['standard', 'showcase']) {
-    const workflow = load();
+    const workflow = narrowFanOut();
     workflow.edges[0].bias = 0.5;
     const result = compileWorkflow({ workflow, qualityProfile });
     assert.equal(result.ok, true, JSON.stringify(result.diagnostics));

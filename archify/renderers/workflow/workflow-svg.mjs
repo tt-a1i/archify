@@ -25,7 +25,7 @@ import { esc, renderDefinitions } from '../shared/utils.mjs';
 import {
   EDGE_LABEL_ASCENT, EDGE_LABEL_HEIGHT, GROUP_FRAME_BOTTOM_INSET,
   GROUP_FRAME_TOP_INSET, GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, groupFrame, hasVerticalStack, laneFrame,
-  workflowEdgeStrokeWidth, workflowLabelWidth,
+  usesAutomaticCards, workflowCardRows, workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
 
 const WIDTH_FIRST_STACK_HEIGHT_THRESHOLD_PX = 104;
@@ -142,6 +142,8 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
     nodes, edgeSteps, nodeStep, phaseSpan, groupSpan,
   } = scene;
   const { pathFor, labelRectFor, independentAutomaticRoute } = router;
+  const autoCards = usesAutomaticCards(workflow);
+  const minimum = Math.min(nodeTextFit.sublabelPreferred, readableSublabelMinimum());
 
   function renderLane(lane, index) {
     const renderedLaneWidth = scene.renderedLaneWidth;
@@ -194,12 +196,13 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
   }
 
   function renderNode(node) {
-    const labels = nodeLabelLayout(node, {
-      ...nodeTextFit,
-      labelMinimum: fittedNodeFontSize(node.label, brandLabelFitWidth(node, node.width), nodeTextFit.labelPreferred, nodeTextFit.labelMinimum),
-      sublabelMinimum: fittedNodeFontSize(node.sublabel, node.width, nodeTextFit.sublabelPreferred,
-        Math.min(nodeTextFit.sublabelPreferred, readableSublabelMinimum())),
-    });
+    const labels = autoCards
+      ? workflowCardRows(node, { ...nodeTextFit, sublabelMinimum: minimum })
+      : nodeLabelLayout(node, {
+        ...nodeTextFit,
+        labelMinimum: fittedNodeFontSize(node.label, brandLabelFitWidth(node, node.width), nodeTextFit.labelPreferred, nodeTextFit.labelMinimum),
+        sublabelMinimum: fittedNodeFontSize(node.sublabel, node.width, nodeTextFit.sublabelPreferred, minimum),
+      });
     return renderNodeCard(node, labels, {
       meta: workflow.meta, context: nodeContext(node), changeReview, animationStep: nodeStep(node),
     });

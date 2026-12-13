@@ -26,7 +26,7 @@ import {
   GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, GROUP_LABEL_MASK_H,
   HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, canonicalReadableWorkflow,
   compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
-  createWorkflowStepIndexes, documentExemptsInwardGap, hasAbsoluteWorkflowPins,
+  createWorkflowStepIndexes, documentExemptsInwardGap, fitWorkflowCards, hasAbsoluteWorkflowPins,
   hasVerticalStack, measureWorkflowNodes, placeGroupCaptions, readableGroupBounds,
   resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, verticalIntervalsOverlap,
   workflowChangeReview, workflowEdgeStrokeWidth, workflowLabelWidth,
@@ -330,6 +330,10 @@ function compileWorkflowInternal({
     nodes: new Map(asArray(qualityResolvedWorkflow.nodes).map((node, index) => [node, index])),
     edges: new Map(asArray(qualityResolvedWorkflow.edges).map((edge, index) => [edge, index])),
   };
+  fitWorkflowCards(workflow, layoutFeedback.cardProbe);
+  // Defer suggested edits until the compact pass. A relative label offset
+  // needs its original route and failure evidence even when it cannot fit.
+  if (layoutFeedback.cardProbe?.used && !layoutFeedback.cardProbe.labelOffset) discoverFixes = false;
   const layout = workflow.schema_version === 2
     ? createReadableLayout(workflow, layoutFeedback)
     : createLegacyLayout();
@@ -1061,12 +1065,15 @@ const MAX_ROUTE_ORDER_RETRIES = 3;
 function errorCount(result) {
   return result.ok ? 0 : result.diagnostics.filter((diagnostic) => diagnostic.severity !== 'warning').length;
 }
+// Layout cannot change the authored column order. Keep the assertion
+// in the result while retrying independent automatic conflicts.
+function layoutErrors(result) {
+  return result.diagnostics.filter(({ severity, code }) =>
+    severity !== 'warning' && code !== 'workflow/main-path-backward-step');
+}
 function routeOrderRetryIndex(result, layoutFeedback, workflow) {
   if (result.ok || !Array.isArray(result.diagnostics)) return null;
-  // Routing cannot change the authored column order. Keep the assertion
-  // in the result while retrying independent automatic conflicts.
-  const errors = result.diagnostics.filter(({ severity, code }) =>
-    severity !== 'warning' && code !== 'workflow/main-path-backward-step');
+  const errors = layoutErrors(result);
   if (!errors.length || !errors.every((diagnostic) => ROUTE_ORDER_CODES.has(diagnostic.code))) return null;
   const tried = new Set(asArray(layoutFeedback.routeFirst));
   for (const diagnostic of errors) {
@@ -1136,7 +1143,9 @@ function compileWithRouteOrderFeedback(options) {
       || (d.code === 'workflow/solver-budget-exhausted' && d.subject?.from))) {
     for (const fan of returnFans(options.workflow, errors)) {
       try {
-        const sized = { ...options, discoverFixes: false, ...sizeReturnFan(options, fan) };
+        const widthOverrides = options.widthOverrides ?? options.layoutFeedback?.cardProbe?.widths;
+        const sized = { ...options, discoverFixes: false,
+          ...sizeReturnFan({ workflow: options.workflow, widthOverrides }, fan) };
         const route = routeFirst => compileWorkflowInternal({
           ...sized, layoutFeedback: { ...options.layoutFeedback, returnFan: fan, routeFirst },
         });
@@ -1152,10 +1161,13 @@ function compileWithRouteOrderFeedback(options) {
       }
     }
   }
+  // One retry can separate two arrivals on the same face. Reserve the
+  // remaining route-order search for the compact plan.
+  const retries = options.layoutFeedback?.cardProbe?.used ? 1 : MAX_ROUTE_ORDER_RETRIES;
   let best = first;
   let current = first;
   let layoutFeedback = options.layoutFeedback;
-  for (let retry = 0; retry < MAX_ROUTE_ORDER_RETRIES && errorCount(best) > 0; retry += 1) {
+  for (let retry = 0; retry < retries && errorCount(best) > 0; retry += 1) {
     const index = routeOrderRetryIndex(current, layoutFeedback, options.workflow);
     if (index === null) break;
     layoutFeedback = {
@@ -1263,6 +1275,10 @@ function stackExitPassage(workflow, chain) {
 }
 
 function compileWorkflowWithFeedback(options) {
+  return compileWithOptionalProbe(options, 'cardProbe', compileWithBypassFeedback);
+}
+
+function compileWithBypassFeedback(options) {
   // Exhaust ordinary routing feedback before restoring the original tracks
   // and rightward recovery for all bottom bypasses.
   return compileWithOptionalProbe(options, 'bottomBypassProbe', compileWithPortFeedback);
@@ -1280,7 +1296,8 @@ function compileWithOptionalProbe(options, key, compile) {
   const first = withIsolatedDiagnosticRecording(() => compile({
     ...options, layoutFeedback: { ...options.layoutFeedback, [key]: probe },
   }), { diagnostics });
-  if (!first.ok && probe.used) {
+  if (!first.ok && probe.used && !options.layoutFeedback?.cardProbe?.used && layoutErrors(first).length) {
+    if (key === 'cardProbe' && !probe.labelOffset) return compile(options);
     const fallback = withDiagnosticRecordingSuppressed(() => compile({
       ...options, discoverFixes: false,
     }));

@@ -174,6 +174,12 @@ that slot readable, `workflow/sublabel-readability` reports the required font
 and canvas width. Standard quality and explicit canvases retain their previous
 text-fitting behavior and the existing composition/browser quality checks.
 
+For automatic showcase cards, the compiler measures the title, sublabel
+and tag beside the icon and any visible controls. It budgets the six ranks
+before routing. If roomier cards block a needed channel, the compiler can
+retry compact spacing without changing the source. Removing a decorative
+icon releases space inside that card without moving its neighbors.
+
 The compiler applies constraints only to actual related or overlapping
 same-lane nodes, so a wide node in an unrelated lane does not expand every
 rank. Legacy centers are a soft preference after correctness constraints, not

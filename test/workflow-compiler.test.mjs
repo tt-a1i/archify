@@ -768,6 +768,25 @@ test('a readable-v2 node without an authored width grows to fit its label', () =
   assert.equal(width, 104);
 });
 
+test('automatic showcase cards reserve real icon and context space before routing', () => {
+  const workflow = adjacentWorkflow({
+    widths: [undefined, undefined], nodeLabels: ['检查写入权限', '更新文档'],
+  });
+  workflow.nodes[0].sublabel = 'viewer 只读 · editor 可写';
+  workflow.nodes[1].tag = '按分组筛选条目';
+  const before = JSON.stringify(workflow);
+  const { svg, receipt } = compileSuccessfully(workflow, 'showcase');
+  for (const value of workflow.nodes.flatMap(n => [n.label, n.sublabel, n.tag]).filter(Boolean)) {
+    const row = [...svg.matchAll(/<text ([^>]*)>([^<]+)<\/text>/g)].find(([, , text]) => text === value);
+    assert.ok(row, value);
+    assert.doesNotMatch(row[1], /textLength=/, value);
+  }
+  assert.equal(receipt.edges[0].points.length, 2);
+  assert.equal(JSON.stringify(workflow), before);
+  workflow.nodes[0].width = 112;
+  assert.equal(compileSuccessfully(workflow, 'showcase').receipt.nodes[0].width, 112);
+});
+
 test('automatic widths are recomputed after editing the same workflow object', () => {
   const document = adjacentWorkflow({ widths: [undefined, undefined], nodeLabels: ['Start', 'a'.repeat(29)] });
   document.nodes[1].col = 5;
@@ -2160,12 +2179,14 @@ test('CLI validate workflow --layout-json returns only the causal compiler failu
 });
 
 test('a dense automatic first draft routes between columns without crossings', () => {
-  // A generated first draft: five lanes, 150px nodes and no authored routes.
+  // Five lanes with no authored widths or routes.
   const workflow = readJson(path.join(__dirname, 'fixtures', 'workflow-dense-automatic.json'));
   const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics, null, 2));
   assertBottomLabelClearance(result.svg, workflow, 'result-loop');
-  assert.deepEqual(result.receipt.viewBox, [814, 786]);
+  const [width, height] = result.receipt.viewBox;
+  assert.ok(width <= 1240, 'the 8px context row must fit the desktop reading budget');
+  assert.equal(height, 786);
 });
 
 function assertBottomLabelClearance(svg, workflow, edge) {

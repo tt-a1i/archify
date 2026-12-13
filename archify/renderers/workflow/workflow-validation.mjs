@@ -1,6 +1,4 @@
-import {
-  DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX, minimumReadableSourceTextPx,
-} from '../shared/desktop-readability.mjs';
+import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
 import { throwDiagnosticError, throwDiagnosticProblems } from '../shared/diagnostics.mjs';
 import {
   asArray, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanCrossingProblems,
@@ -12,7 +10,7 @@ import {
 import { availableNodeTextWidth, minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import {
-  HARD_ROUTE_RHYTHM, automaticNodeWidth, automaticStackGap, measureWorkflowNodeText,
+  HARD_ROUTE_RHYTHM, SUBLABEL_CANVAS_LIMIT, automaticNodeWidth, automaticStackGap, measureWorkflowNodeText,
   stableCompare, verticalIntervalsOverlap, workflowEdgeName, workflowEdgeStrokeWidth,
   workflowLabelWidth,
 } from './workflow-layout.mjs';
@@ -1067,8 +1065,7 @@ export function createWorkflowValidation(scene, router, {
     const minimum = readableSublabelMinimum();
     for (const node of nodes.values()) {
       if (!node.sublabel) continue;
-      const maximumCanvasWidth = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH
-        * nodeTextFit.sublabelPreferred / MIN_PROJECTED_NODE_TEXT_PX);
+      const maximumCanvasWidth = SUBLABEL_CANVAS_LIMIT;
       const fontBudgetExceeded = minimum > nodeTextFit.sublabelPreferred;
       const minimumW = minimumNodeTextWidth(node.sublabel, minimum);
       if (!fontBudgetExceeded && minimumW <= availableNodeTextWidth(node.width)) continue;

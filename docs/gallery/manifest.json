@@ -19,8 +19,8 @@
       "engineeringProfile": null,
       "nodeCount": 12,
       "edgeCount": 11,
-      "artifactBytes": 1203374,
-      "artifactSha256": "11ce94cbb6040a129a73e4e6b413d11691c18783b5c0ec65c6ce1cec4857e570",
+      "artifactBytes": 1203364,
+      "artifactSha256": "14083c6082976b7c200445aca72633f194f59688c665295e5ede2f979aa3ffba",
       "sourceBytes": 4939,
       "sourceSha256": "d67965d50872c97e4ff3476271e645bf19fab6b3ab44e111bdb44b063e3aa36f",
       "checks": [
@@ -81,7 +81,7 @@
           "minLabelRouteClearance": 29,
           "desktopReadabilityIssues": 0,
           "viewportHeightIssues": 0,
-          "minProjectedNodeTextPx": 6.714801444043322,
+          "minProjectedNodeTextPx": 6.295126353790614,
           "maxBends": 3,
           "routesOverSuggestedBends": 1,
           "maxStretch": 1.184,
@@ -132,10 +132,10 @@
           "hardFloorMet": true,
           "minimumOwner": {
             "kind": "node",
-            "id": "user"
+            "id": "tool"
           },
-          "minimumSourceTextPx": 8,
-          "minimumProjectedTextPx": 6.714801444043322,
+          "minimumSourceTextPx": 7.5,
+          "minimumProjectedTextPx": 6.295126353790614,
           "semanticTextCount": 29
         },
         "issues": []

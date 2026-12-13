@@ -102,7 +102,7 @@ export function cardLineLayout(height, sublabel, tag) {
 // Fitting a longer string may change its font size, never the origin of
 // any row or the badge.
 export function nodeLabelLayout(node, fonts, {
-  icon = node.icon, drilldowns = resolveNodeDrilldowns(node),
+  icon = node.icon, drilldowns = resolveNodeDrilldowns(node), maxTileScale = 1,
 } = {}) {
   const { width, height, label, sublabel, tag, step, brand } = node;
   const { compact, lines, scale, baselines, fits } = cardLineLayout(height, sublabel, tag);
@@ -111,7 +111,7 @@ export function nodeLabelLayout(node, fonts, {
   // actually drawn on the card needs space beside the title.
   const topInset = brand ? 26 : 0;
   const drilldownOffset = brand && height < 42 ? 20 : 0;
-  const tileScale = Math.min(1, height / 46, Math.max(0.25, (width - 16) / 76));
+  const tileScale = Math.min(maxTileScale, height / 46, Math.max(0.25, (width - 16) / 76));
   const badgeSize = Math.round(SIGIL_BADGE_SIZE * tileScale);
   const padding = Math.max(3, Math.round(8 * tileScale));
   const x = icon === 'none' && !step ? Math.min(12, width / 6)

@@ -307,7 +307,14 @@ test('a label that does not fit its preferred stretch moves to a run that clears
   assert.equal(validation.status, 0, validation.stdout + validation.stderr);
   const result = compileWorkflow({ workflow: JSON.parse(fs.readFileSync(incident, 'utf8')) });
   const edge = result.receipt.edges.find((entry) => entry.from === 'triage' && entry.to === 'status');
-  assert.deepEqual(edge.points, [[388.6, 269], [388.6, 491], [455.6, 491]]);
+  const source = result.receipt.nodes.find(node => node.id === 'triage');
+  const target = result.receipt.nodes.find(node => node.id === 'status');
+  assert.equal(edge.points.length, 3, 'one bend, even with the short horizontal run');
+  const [start, turn, end] = edge.points;
+  assert.equal(start[1], source.y + source.height);
+  assert.deepEqual(turn, [start[0], end[1]]);
+  assert.deepEqual(end, [target.x, target.y + target.height / 2]);
+  assert.ok(end[0] - turn[0] < result.receipt.labels.find(label => label.label === 'customer impact').width);
 });
 
 // Two error edges into Denied used to share a 12px port gap (arrowheads

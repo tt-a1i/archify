@@ -65,6 +65,19 @@ test('omitted workflow widths fit sublabels at the final showcase canvas minimum
   assertReadableSublabels(result);
 });
 
+test('six automatic ranks share the width budget before text is compressed', () => {
+  const workflow = cascadeWorkflow();
+  workflow.nodes.forEach((node, i) => {
+    node.label = `归档本月账单第${i + 1}`;
+    node.sublabel = '已确认，可以归档';
+  });
+  for (const edge of workflow.edges) edge.label = '完成后交给下一级';
+  const result = compileSuccessfully(workflow);
+  assertReadableSublabels(result);
+  assert.ok(result.receipt.edges.every(edge => edge.points.length === 2));
+  assert.doesNotMatch(result.svg, /<text [^>]*data-card-width=[^>]*textLength=/);
+});
+
 test('automatic width feedback handles a new sublabel failure caused by the first batch', () => {
   // Original canvas is 976px: n0 needs 6.3px, while n1 still fits. Growing n0
   // crosses the 6.4px boundary and requires n1 to grow in the next epoch.
@@ -210,7 +223,9 @@ test('ordinary authored canvas removal advice can still verify an automatic-widt
   assert.ok(capacity.supportedFixes.includes('omit meta.viewBox so the compiler can use its measured intrinsic canvas'));
   delete authored.meta.viewBox;
   const applied = compileSuccessfully(authored);
-  assert.equal(widthOf(applied, 'verify'), 96);
+  assert.ok(widthOf(applied, 'verify') > 92 && widthOf(applied, 'verify') <= 200);
+  assertReadableSublabels(applied);
+  assert.doesNotMatch(applied.svg, /<text [^>]*textLength=[^>]*>Review borrower records<\/text>/);
 });
 
 test('explicit undersizing, automatic capacity and the fixed text-row ceiling remain failures', () => {

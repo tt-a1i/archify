@@ -2,10 +2,11 @@ import { measureBrandTopRailProblem } from '../shared/brand-marks.mjs';
 import {
   changeEdgeLabelExtraWidth, changeLegendEntries, changeReviewFor, reviewLegendEntries,
 } from '../shared/change-marks.mjs';
+import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX } from '../shared/desktop-readability.mjs';
 import { asArray } from '../shared/geometry.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { legendFootprint, resolveLegend } from '../shared/legend.mjs';
-import { availableNodeTextWidth, minimumNodeTextWidth } from '../shared/text-fit.mjs';
+import { availableNodeTextWidth, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 
@@ -192,6 +193,71 @@ function nodeWidthContributor(node) {
 function authoredNodeHeight(node) {
   if (Number.isFinite(node?.height)) return node.height;
   return node?.tag ? 68 : 52;
+}
+
+const nodeTextFit = Object.freeze({
+  labelPreferred: 11, labelMinimum: 9,
+  sublabelPreferred: 8, sublabelMinimum: 6,
+  tagPreferred: 7, tagMinimum: 6,
+});
+export const SUBLABEL_CANVAS_LIMIT = Math.floor(
+  DESKTOP_READER_DIAGRAM_WIDTH * nodeTextFit.sublabelPreferred / MIN_PROJECTED_NODE_TEXT_PX,
+);
+
+export function usesAutomaticCards(workflow) {
+  return workflow.schema_version === 2 && workflow.meta?.quality_profile === 'showcase'
+    && !preservesWorkflowAbsoluteGeometry(workflow);
+}
+
+// Six ranks share the reader width. Use the same 18px tile during
+// measurement and painting, including the wider insets for corner controls.
+export function workflowCardRows(node, fonts = nodeTextFit) {
+  return nodeLabelLayout(node, fonts, { maxTileScale: 0.75 });
+}
+
+function preferredCardWidths(workflow) {
+  const width = MAXIMUM_AUTOMATIC_NODE_WIDTH_PX;
+  const cards = [];
+  for (const node of workflow.nodes) {
+    if (Number.isFinite(node.width)) continue;
+    // Hiding a decorative icon gives its space back to this card alone.
+    // It must not move a different lane or any of the connectors.
+    const { rows } = workflowCardRows({ ...node, width, height: authoredNodeHeight(node), icon: undefined });
+    const lines = [rows.title, rows.sublabel, rows.tag].filter(Boolean);
+    const required = scale => Math.max(...lines.map(row => width - row.limit + row.preferredWidth * scale));
+    const base = authoredNodeWidth(node);
+    if (base < width && required(1) > base) cards.push({ node, base, required });
+  }
+  if (!cards.length) return new Map();
+
+  // Measure rank constraints before routing. Spend the outside margin
+  // only when the compact plan already needs it. A failed width trial
+  // must never turn into another full route search.
+  const budget = createReadableLayout(workflow).defaultViewBoxWidth > SUBLABEL_CANVAS_LIMIT
+    ? SUBLABEL_CANVAS_LIMIT + SPARE_LANE_MARGIN : SUBLABEL_CANVAS_LIMIT;
+  for (let percent = 100; percent >= 80; percent -= 4) {
+    const sizes = new Map();
+    for (const { node, base, required } of cards) {
+      const target = Math.min(width, Math.ceil(required(percent / 100) / 4) * 4);
+      if (target > base) sizes.set(node.id, target);
+      automaticNodeWidths.set(node, Math.max(base, target));
+    }
+    if (!sizes.size || createReadableLayout(workflow, { cardProbe: { used: true } }).defaultViewBoxWidth <= budget) return sizes;
+  }
+  for (const { node, base } of cards) automaticNodeWidths.set(node, base);
+  return new Map();
+}
+
+export function fitWorkflowCards(workflow, probe) {
+  if (!probe || !usesAutomaticCards(workflow)) return;
+  // Reuse the widths across route-order feedback and sizing clones.
+  probe.widths ??= preferredCardWidths(workflow);
+  probe.used = probe.widths.size > 0;
+  probe.labelOffset ??= workflow.edges.some(edge => edge.labelDx !== undefined || edge.labelDy !== undefined);
+  for (const node of workflow.nodes) {
+    const width = probe.widths.get(node.id);
+    if (width > authoredNodeWidth(node)) automaticNodeWidths.set(node, width);
+  }
 }
 
 export function workflowLabelWidth(label, edge = null) {
@@ -414,12 +480,24 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   for (const edge of asArray(workflow.edges)) {
     const fromNode = nodesById.get(edge.from);
     const toNode = nodesById.get(edge.to);
-    if (!fromNode || !toNode || fromNode.lane !== toNode.lane || fromNode.col === toNode.col) continue;
+    if (!fromNode || !toNode || fromNode.col === toNode.col) continue;
+    if (fromNode.lane !== toNode.lane && !(layoutFeedback.cardProbe?.used
+      && Math.abs(fromNode.col - toNode.col) === 1)) continue;
     if (edge.via || edge.channelX !== undefined || edge.channelY !== undefined
       || !['auto', 'straight'].includes(edge.route || 'auto')) continue;
     if ((Number(fromNode.yOffset) || 0) !== (Number(toNode.yOffset) || 0)) continue;
     const earlier = fromNode.col < toNode.col ? fromNode : toNode;
     const later = earlier === fromNode ? toNode : fromNode;
+    // Wider cards can close the column gap for an arrival from another
+    // lane. Leave a full turn on either side of the vertical segment.
+    if (fromNode.lane !== toNode.lane) {
+      constraints.push({
+        from: earlier.col, to: later.col,
+        minimum: authoredNodeWidth(earlier) / 2 + nodeClearance + authoredNodeWidth(later) / 2,
+        contributors: [nodeWidthContributor(earlier), nodeWidthContributor(later)],
+      });
+      continue;
+    }
     const labeledDirectClearance = edge.label && !edge.labelAt
       ? Math.max(28, workflowLabelWidth(edge.label, edge) + 8)
       : 28;
@@ -1085,16 +1163,6 @@ export function measureWorkflowNodes(workflow, layout, laneGeometry) {
       cy: y + height / 2
     };
   }
-
-  // Font sizes for this renderer's node text; the fitting geometry is shared.
-  const nodeTextFit = {
-    labelPreferred: 11,
-    labelMinimum: 9,
-    sublabelPreferred: 8,
-    sublabelMinimum: 6,
-    tagPreferred: 7,
-    tagMinimum: 6,
-  };
 
   const nodes = new Map(asArray(workflow.nodes).map((node) => [node.id, measureNode(node)]));
 
