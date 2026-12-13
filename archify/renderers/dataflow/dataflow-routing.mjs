@@ -7,7 +7,7 @@ import { splitVerticalReturns } from './return-routing.mjs';
 import { flowStrokeWidth, layout, stageX, diagramAreaTop, nodeGap, rowTops, portSpan } from './dataflow-layout.mjs';
 
 export function createDataflowRouting({
-  dataflow, nodes, viewBox, automaticShowcase, probe, automaticSourceSides, stageFrame, separateTracks, channels, splitCorners, exchanges, turn, returns,
+  dataflow, nodes, viewBox, automaticShowcase, probe, outside, automaticSourceSides, stageFrame, separateTracks, channels, splitCorners, exchanges, turn, returns,
 }) {
     const trackSides = new Map(channels);
     if (separateTracks) reserveBypasses(dataflow.flows, nodes, trackSides, flow => flowSides(flow, null));
@@ -78,6 +78,11 @@ export function createDataflowRouting({
 
     function routeVia(flow, from, to, start, end) {
       if (flow.via) return flow.via;
+      if (!probe && outside?.flow === flow) {
+        const rail = outside.side === 'left' ? Math.min(start[0], end[0]) - portSpacing
+          : Math.max(start[0], end[0]) + portSpacing;
+        return [[rail, start[1]], [rail, end[1]]];
+      }
       if (trackSides.has(flow)) {
         const { fromSide, toSide } = trackSides.get(flow);
         const y = channels?.has(flow) ? (start[1] + end[1]) / 2
@@ -182,6 +187,7 @@ export function createDataflowRouting({
       const to = nodes.get(flow.to);
       if (bypass?.flow === flow) return bypass.sides ?? { fromSide: bypass.side, toSide: bypass.side };
       if (bypass?.baseline.routes.has(flow)) return bypass.baseline.routes.get(flow).sides;
+      if (outside?.flow === flow) return { fromSide: outside.side, toSide: outside.side };
       if (turn?.out === flow) return { fromSide: turn.hubSide, toSide: turn.peerSide };
       if (turn?.back === flow) return { fromSide: turn.peerSide, toSide: turn.hubSide };
       if (trackSides.has(flow)) return trackSides.get(flow);
@@ -197,6 +203,9 @@ export function createDataflowRouting({
     const automaticPorts = automaticPortSpread(dataflow.flows, nodes, {
       sideFor: (flow, endpoint) => flowSides(flow)[endpoint === 'source' ? 'fromSide' : 'toSide'],
       maxSpacing: portSpacing,
+      // A returning branch can share a side with an incoming arrow.
+      // Separate their dot and arrowhead without moving unrelated ports.
+      spacingFor: outside && ((a, b) => a === outside.flow || b === outside.flow ? captionSpace : portSpacing),
       orderFor(flow, end, side) {
         if (!separateTracks || (side !== 'left' && side !== 'right')) return;
         const [node, other] = end === 'source' ? [nodes.get(flow.from), nodes.get(flow.to)]

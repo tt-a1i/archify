@@ -1,0 +1,116 @@
+import { layout, rowTops } from './dataflow-layout.mjs';
+import { detachedFlowLabels } from './dataflow-tracks.mjs';
+import { clearsTurns, sharedCorridorCount } from './return-routing.mjs';
+
+const between = (row, a, b) => (row - a) * (row - b) < 0;
+const outerSide = stage => stage === 0 ? 'left' : 'right';
+
+// A through route can cross a vertical transfer even when the row
+// itself is empty. Exchange its row with either end of that transfer
+// in the two outer columns together. Keep aligned pairs together and
+// let a link that now spans a sibling go around the outside.
+function* edgeRows({ rows, boxes, lastStage, flows }, vertical, peers) {
+  const a = boxes.get(vertical.from), b = boxes.get(vertical.to);
+  if (a.stage === 0 || a.stage === lastStage) {
+    yield { rows, outside: { flow: vertical, side: outerSide(a.stage) } };
+  }
+  for (const peer of peers) {
+    for (const target of [boxes.get(peer.from), boxes.get(peer.to)]) {
+      if (target.stage !== 0 && target.stage !== lastStage) continue;
+      if (Math.abs(target.stage - a.stage) !== 1 || !between(target.row, a.row, b.row)) continue;
+      for (const [end, other] of [[a, b], [b, a]]) {
+        const moved = rows.map(node => {
+          if (node.stage !== a.stage && node.stage !== target.stage) return node;
+          if (node.row === end.row) return { ...node, row: target.row };
+          if (node.row === target.row) return { ...node, row: end.row };
+          return node;
+        });
+        const sibling = rows.find(node => node.stage === target.stage && node.row === other.row);
+        const link = sibling && flows.find(flow => (flow.from === sibling.id && flow.to === target.id)
+          || (flow.to === sibling.id && flow.from === target.id));
+        yield { rows: moved, outside: link && { flow: link, side: outerSide(target.stage) } };
+      }
+    }
+  }
+}
+
+// A branch to the adjacent stage can leave from the back of a busy
+// face. If another route blocks that side, insert the destination row
+// just beyond the source and shift the intervening rows as a block.
+function* branchRows({ rows, boxes, flows }, flow) {
+  const a = boxes.get(flow.from), b = boxes.get(flow.to);
+  for (const [hub, tip] of [[a, b], [b, a]]) {
+    if (rows.some(node => node.row === tip.row && node.stage === hub.stage)) continue;
+    const direction = tip.stage - hub.stage;
+    const outside = { flow, side: direction > 0 ? 'left' : 'right' };
+    const obstructs = (node, other, limit) => node.stage === hub.stage
+      && (other.stage - hub.stage) * direction < 0 && between(node.row, hub.row, limit);
+    const clear = limit => !flows.some(({ from, to }) =>
+      obstructs(boxes.get(from), boxes.get(to), limit) || obstructs(boxes.get(to), boxes.get(from), limit));
+    if (clear(tip.row)) yield { rows, outside };
+    const step = Math.sign(hub.row - tip.row);
+    const last = hub.row + step;
+    if (last < 0 || last >= rowTops.length || !clear(last + step)) continue;
+    const moved = rows.map(node => {
+      if (node.row === tip.row) return { ...node, row: last };
+      if (node.row === last || between(node.row, tip.row, last)) return { ...node, row: node.row - step };
+      return node;
+    });
+    yield { rows: moved, outside };
+  }
+}
+
+// Start with the least tangled of the orders already routed. A bad
+// initial port choice can otherwise discard a good stage assignment.
+export function* rowBypasses(plans) {
+  const seen = new Set();
+  for (const { rows, flows, crossedFlows } of plans.sort((a, b) => a.crossings - b.crossings)) {
+    const boxes = new Map(rows.map(node => [node.id, node]));
+    const grid = { rows, boxes, flows, lastStage: Math.max(...rows.map(node => node.stage)) };
+    for (const [flow, peers] of crossedFlows) {
+      const a = boxes.get(flow.from), b = boxes.get(flow.to);
+      if (Math.abs(a.row - b.row) < 2 || Math.abs(a.stage - b.stage) > 1) continue;
+      const options = a.stage === b.stage ? edgeRows(grid, flow, peers) : branchRows(grid, flow);
+      for (const option of options) {
+        const key = [option.rows.map(node => node.row).join(''),
+          flows.indexOf(option.outside?.flow), option.outside?.side].join('/');
+        if (seen.has(key)) continue;
+        seen.add(key);
+        yield option;
+        if (seen.size === 2) return;
+      }
+    }
+  }
+}
+
+function fitsGrid(before, after) {
+  const a = before.routing, b = after.routing;
+  if (b.width <= a.width && b.height <= a.height
+    && [...b.routes].every(([flow, path]) => path.length <= a.routes.get(flow).length + layout.colGap)) return true;
+  // Spend a spare row only to eliminate multiple crossings outright
+  // with less ink and fewer turns. Limit the longest single connector.
+  const pitch = rowTops[1] - rowTops[0];
+  const longest = plan => Math.max(...[...plan.routes.values()].map(path => path.length));
+  return a.crossings >= 2 && !b.crossings && b.bends < a.bends && after.distance < before.distance
+    && longest(b) <= longest(a) + pitch
+    && b.width <= a.width + layout.labelH && b.height <= a.height + pitch + layout.labelH;
+}
+
+export function clearsRowCrossing(before, after, outside) {
+  const a = before.routing, b = after.routing;
+  if (!b || b.crossings >= a.crossings || b.bends > a.bends + 2 || after.distance > before.distance * 1.08
+    || b.mergedTurns > a.mergedTurns || b.touchingTurns > a.touchingTurns || b.counterflows.length > a.counterflows.length
+    || after.budget.maxBends > Math.max(2, before.budget.maxBends)
+    || after.budget.maxStretch > Math.max(1.35, before.budget.maxStretch) + 0.0001
+    || after.budget.routesOverSuggestedBends > before.budget.routesOverSuggestedBends
+    || after.budget.routesOverSuggestedStretch > before.budget.routesOverSuggestedStretch
+    || [...b.crossedPairs].some(([key, count]) => count > (a.crossedPairs.get(key) ?? 0))
+    || !fitsGrid(before, after) || sharedCorridorCount(b) > sharedCorridorCount(a) || !clearsTurns(a, b)
+    || (before.svg.includes(' data-legend=""') && !after.svg.includes(' data-legend=""'))) return false;
+  if (outside) {
+    const route = b.routes.get(outside.flow);
+    if (!route || route.bends > 2 || route.sides.fromSide !== outside.side || route.sides.toSide !== outside.side) return false;
+  }
+  const prior = detachedFlowLabels(a.routes, 4);
+  return [...detachedFlowLabels(b.routes, 4)].every(flow => prior.has(flow));
+}

@@ -394,7 +394,8 @@ export function createDataflowProposals({
         measuredNodeEditGeometry = undefined;
         return { svg: renderSvg(), nodeEditGeometry: measureNodeEditGeometry ? nodeEditGeometry() : undefined };
       }
-      Object.assign(capture, { crossings, crossedPairs, bends, routes, options, compactOptions, contested,
+      const rowPlan = crossings && compareRows ? { rows: dataflow.nodes, flows: routable, crossedFlows, crossings } : null;
+      Object.assign(capture, { rowPlan, crossings, crossedPairs, bends, routes, options, compactOptions, contested,
         mergedTurns, touchingTurns, counterflows, finishLabels,
         terminalOptions: () => terminalBypasses(routes, crossedFlows, terminalUses),
         width: viewBox[0], height: viewBox[1] });

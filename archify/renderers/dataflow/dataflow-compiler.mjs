@@ -14,6 +14,7 @@ import { createDataflowProposals, labelEditFits } from './dataflow-proposals.mjs
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { captionBypasses } from './label-ownership.mjs';
 import { clearsTurns, separateCounterflows, sharedCorridorCount } from './return-routing.mjs';
+import { rowBypasses, clearsRowCrossing } from './row-bypasses.mjs';
 
 import { asArray, anchor, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
 
@@ -135,32 +136,48 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
     && options.dataflow.flows.length <= 32 && nodes.every(node => node.row === undefined && node.yOffset === undefined)
     && !options.dataflow.flows.some(hasPinnedFlowGeometry) && !Array.isArray(options.dataflow.meta?.viewBox);
   const eligibleSpread = automaticRows && Boolean(verifyRenderedSvg);
-  const compile = (rows, compareRows = Boolean(ordered)) => compileAtRows({
-    ...compilation, measureSpreadLegend: eligibleSpread, dataflow: { ...options.dataflow, nodes: rows },
-  }, geometry, compareRows);
+  const orders = [];
+  const compile = (rows, compareRows = Boolean(ordered), outside) => {
+    const result = compileAtRows({
+      ...compilation, outside, measureSpreadLegend: eligibleSpread, dataflow: { ...options.dataflow, nodes: rows },
+    }, geometry, compareRows);
+    if (automaticRows && rows !== baseline && result.routing?.rowPlan && !outside) orders.push(result.routing.rowPlan);
+    return result;
+  };
   // Resolve local caption and terminal details only for the winning rows.
   // An extra turn around a hub must not disqualify a good global ordering.
   const finish = result => result.finishRouting ? result.finishRouting() : result;
   try {
-    const chosen = finish(compileInferredRows(baseline, ordered, alternative, compile, options.dataflow.flows));
-    if (!distribute || !automaticRows || !chosen.crossings || !chosen.routing
-      || (!chosen.routing.mergedTurns && chosen.budget.maxBends < 4)
+    let chosen = finish(compileInferredRows(baseline, ordered, alternative, compile, options.dataflow.flows));
+    if (!automaticRows || !chosen.crossings || !chosen.routing
       || nodes.some(node => node.height !== undefined)) return chosen;
-    // A blocked stage can force a long detour or put several bends
-    // along one shaft. Try one wider distribution only when these
-    // routes still cross. Compare actual paths and labels.
-    const rows = distribute();
-    if (!rows) return chosen;
-    return withIsolatedDiagnosticRecording(() => {
-      try {
-        const next = finish(compile(rows));
-        if (clearsCrowdedTurns(chosen, next)
-          && (!verifyRenderedSvg || verifyRenderedSvg(next.svg, options.dataflow, { complete: true }))) return next;
-      } catch (error) {
-        if (!layoutFailure(error)) throw error;
-      }
-      return chosen;
-    });
+    function tryRows(rows, accept, outside) {
+      if (!rows) return;
+      return withIsolatedDiagnosticRecording(() => {
+        try {
+          const next = finish(compile(rows, true, outside));
+          if (accept(chosen, next, outside)
+            && (!verifyRenderedSvg || verifyRenderedSvg(next.svg, options.dataflow, { complete: true }))) return next;
+        } catch (error) {
+          if (!layoutFailure(error)) throw error;
+        }
+      });
+    }
+    // Try a wider distribution when a blocked stage forces several
+    // turns along one shaft. Then target any remaining intersections.
+    if (chosen.routing.mergedTurns || chosen.budget.maxBends >= 4) {
+      chosen = tryRows(distribute?.(), clearsCrowdedTurns) ?? chosen;
+    }
+    if (!chosen.routing.rowPlan) return chosen;
+    // Both proposals must beat the same finished diagram. Their extra
+    // bend and distance allowances cannot accumulate.
+    let best = chosen;
+    for (const { rows, outside } of rowBypasses([chosen.routing.rowPlan, ...orders])) {
+      const next = tryRows(rows, clearsRowCrossing, outside);
+      if (next && next.crossings < best.crossings) best = next;
+      if (!best.crossings) break;
+    }
+    return best;
   } catch (failure) {
     if (!eligibleSpread || !layoutFailure(failure)) throw failure;
     const stages = new Map();
@@ -266,7 +283,7 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows) {
 
 function compileAtRows({
   dataflow, template, qualityProfile, discoverFixes, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry,
-  measurePresentationEdit, measureSpreadLegend, verticalPairs,
+  measurePresentationEdit, measureSpreadLegend, verticalPairs, outside,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
   function build({ mode: portPlan, channels, splitCorners, exchanges, turn, returns }, probe, capture) {
@@ -337,7 +354,7 @@ function compileAtRows({
     }
 
     if (portPlan === 'rebalance' && !automaticSourceSides.size) return null;
-    const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, probe,
+    const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, probe, outside,
       automaticSourceSides, stageFrame, separateTracks: portPlan === 'separate', channels, splitCorners, exchanges, turn, returns });
     const {
       pathFor, flowSides, automaticPorts, pathCache, routable, related, crossingSegments,
@@ -356,7 +373,7 @@ function compileAtRows({
     }
 
     const labelState = createDataflowLabels({
-      dataflow, nodes, viewBox, automaticShowcase, probe, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
+      dataflow, nodes, viewBox, automaticShowcase, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
       automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges, verticalPairs,
       sharesCorridor, crossingFlows, supportsAutomaticCrossover, resolvedCrossoverFlows,
       crosses, related, unrelated, length, foldsBack, compactCorridors, pathCache,

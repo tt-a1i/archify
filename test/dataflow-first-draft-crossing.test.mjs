@@ -136,7 +136,7 @@ function routeGrid(nodes, edges, stages = ['Input', 'Transform', 'Output']) {
   return paths.map(path => path.points);
 }
 
-function assertSeparateTracks(paths, edges) {
+function assertSeparateTracks(paths, edges, maxCrossings = 1) {
   assert.deepEqual(collectAmbiguousCorridors({
     routedRelations: edges.map(([from, to], i) => ({ relation: { from, to }, points: paths[i] })),
     includeSharedEndpoints: () => true,
@@ -149,8 +149,38 @@ function assertSeparateTracks(paths, edges) {
       }));
     }
   }
-  assert.ok(crossings <= 1, `${crossings} crossings in the grid`);
+  assert.ok(crossings <= maxCrossings, `${crossings} crossings in the grid`);
 }
+
+test('a through route and a vertical transfer can both reach a terminal fan without crossing', () => {
+  const groups = [['tray', 'capture'], ['etl'], ['sessions', 'plan'], ['hour', 'fold'], ['hours', 'tasks', 'timeline']];
+  const edges = [['tray', 'capture'], ['capture', 'etl'], ['etl', 'sessions'], ['sessions', 'hour'],
+    ['hour', 'hours'], ['hour', 'fold'], ['plan', 'fold'], ['fold', 'tasks'], ['hours', 'timeline'],
+    ['tasks', 'timeline'], ['sessions', 'timeline']];
+  for (const columns of [groups, [...groups].reverse()]) {
+    const paths = routeGrid(columns.flatMap((ids, stage) => ids.map(id => [id, stage])),
+      edges.map(([from, to]) => [from, to, 'Data']), ['A', 'B', 'C', 'D', 'E']);
+    assertSeparateTracks(paths, edges, 0);
+    assert.ok(paths.filter(path => path.length === 2).length >= 9);
+    assert.ok(paths.every(path => path.length <= 4));
+  }
+});
+
+test('an independent branch can move to the other side of a long transfer with no new crossings', () => {
+  const groups = [['pty', 'kick', 'switch'], ['bus', 'runner', 'ops', 'artifact'], ['mirror', 'runs', 'ledger', 'preview']];
+  const edges = [['pty', 'bus'], ['bus', 'mirror'], ['kick', 'ledger'], ['switch', 'runner'],
+    ['pty', 'runner'], ['runner', 'runs'], ['runner', 'ops'], ['pty', 'ops'], ['ops', 'pty'],
+    ['ops', 'ledger'], ['ledger', 'preview'], ['artifact', 'preview']];
+  for (const reverse of [false, true]) {
+    const columns = reverse ? [...groups].reverse() : groups;
+    const flows = reverse ? edges.map(([from, to]) => [to, from]).reverse() : edges;
+    const paths = routeGrid(columns.flatMap((ids, stage) => ids.map(id => [id, stage])),
+      flows.map(([from, to]) => [from, to, 'Data']));
+    assertSeparateTracks(paths, flows, 0);
+    assert.ok(paths.filter(path => path.length === 2).length >= 8);
+    assert.ok(paths.every(path => path.length <= 4));
+  }
+});
 
 test('a required vertical attachment orders free rows in either direction without locking the other stages', () => {
   for (const down of [true, false]) {

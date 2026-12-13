@@ -94,6 +94,14 @@ and distance. In automatic Showcase a side pin constrains how the arrow
 attaches while leaving omitted rows available for ordering. Explicit rows
 and route or caption pins remain authoritative.
 
+If a fully automatic order still has a crossing, the renderer can try
+two more placements using the conflicting arrows. It can swap a pair
+of rows across the last two stages on either side, or move a branch
+around the back of a busy node. It checks the new paths, rounded
+corners and label positions. A spare row can be used to remove multiple
+crossings when the result also has fewer bends and shorter total paths.
+These retries never change the input order, node IDs or flow endpoints.
+
 Crowded incoming arrows can expand a default node vertically within its row's
 spare space, up to 104px high. Its row centre and text group stay in place, so
 clear same-row outputs remain straight. The 16px corner gutters and 10px node

@@ -6,7 +6,7 @@ import { repairLabelRoutes } from './joint-label-routing.mjs';
 import { layout, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth } from './dataflow-layout.mjs';
 
 export function createDataflowLabels({
-  dataflow, nodes, viewBox, automaticShowcase, probe, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
+  dataflow, nodes, viewBox, automaticShowcase, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
   automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges, verticalPairs,
   sharesCorridor, crossingFlows, supportsAutomaticCrossover, resolvedCrossoverFlows,
   crosses, related, unrelated, length, foldsBack, compactCorridors, pathCache,
@@ -18,11 +18,22 @@ export function createDataflowLabels({
       if (probe?.flow === flow && probe.labelSegment !== undefined) {
         return legacyLabelPoint({ ...flow, labelSegment: probe.labelSegment }, points);
       }
-      if (probe?.flow === flow && (probe.side === 'left' || probe.side === 'right')) {
+      const sideProbe = probe?.flow === flow && (probe.side === 'left' || probe.side === 'right');
+      const outerRail = !probe && outside?.flow === flow && nodes.get(flow.from).stage === nodes.get(flow.to).stage
+        && points.length === 4 && points[1][0] === points[2][0];
+      if (sideProbe || outerRail) {
         const { width, height } = flowLabelSize(flow);
-        const sign = probe.side === 'left' ? 1 : -1;
+        const sign = (sideProbe ? probe.side : outside.side) === 'left' ? 1 : -1;
         const gap = Math.max(6, flowStrokeWidth(flow) / 2 + 4);
-        return [probe.rail + sign * (width / 2 + gap), (points[0][1] + points.at(-1)[1] - height) / 2 + 11];
+        let y = (points[0][1] + points.at(-1)[1]) / 2;
+        if (outerRail) {
+          // The middle of a long rail is often beside a sibling. Use
+          // the first open row gap so the plate stays inside the frame.
+          const from = nodes.get(flow.from), to = nodes.get(flow.to);
+          y = from.cy + (to.cy - from.cy) / (2 * Math.abs(to.row - from.row));
+        }
+        const x = outerRail ? points[1][0] : probe.rail;
+        return [x + sign * (width / 2 + gap), y - height / 2 + 11];
       }
       if (automaticShowcase && !flow.classification && points.length === 2 && points[0][0] === points[1][0]
         && !['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => flow[key] !== undefined)) {
