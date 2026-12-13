@@ -141,6 +141,16 @@ export function rendererFailure(error) {
   const attached = Array.isArray(error?.archifyDiagnostics)
     ? error.archifyDiagnostics.map(normalizedDiagnostic)
     : [];
+  // Composition checks record a finding as soon as they measure it. A
+  // verified repair may only be available once the entire scene is known.
+  // Keep the original order and other subjects when the exact finding recurs.
+  const repairs = new Map();
+  for (const entry of attached) {
+    const { verifiedRepair, verifiedRepairAt, verifiedRepairIndex } = entry.evidence;
+    if (verifiedRepair || verifiedRepairAt || Number.isInteger(verifiedRepairIndex)) {
+      repairs.set(diagnosticKey(entry), entry);
+    }
+  }
   // Earlier diagnostics do not classify a later, unrelated implementation error.
   const diagnostics = attached.length
     ? (recorded.length ? recorded.map(rebaseRepairIndex) : attached)
@@ -153,7 +163,8 @@ export function rendererFailure(error) {
     diagnostics,
   };
 
-  function rebaseRepairIndex(diagnostic) {
+  function rebaseRepairIndex(record) {
+    const diagnostic = repairs.size ? repairs.get(diagnosticKey(record)) ?? record : record;
     const originalIndex = diagnostic.evidence.verifiedRepairIndex;
     if (!Number.isInteger(originalIndex)) return diagnostic;
     const primary = attached[originalIndex];

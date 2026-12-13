@@ -259,6 +259,27 @@ test('a recorded layout diagnostic cannot hide a later unclassified exception', 
   assert.deepEqual(JSON.parse(classified.stderr).diagnostics.map(d => d.message), ['earlier layout problem', 'final layout problem']);
 });
 
+test('a late verified repair reaches only its matching recorded subject and keeps the owner index', async () => {
+  const { recordDiagnostic, rendererFailure, withIsolatedDiagnosticRecording } = await import(diagnosticModule);
+  const entry = id => ({ code: 'layout/constraint', severity: 'error', message: 'same problem',
+    subject: { id }, evidence: {}, supportedFixes: [] });
+  withIsolatedDiagnosticRecording(() => {
+    for (const id of ['unrelated', 'owner', 'dependent']) recordDiagnostic(entry(id));
+    const owner = entry('owner');
+    owner.evidence.verifiedRepair = { kind: 'optional-grid-placement' };
+    owner.supportedFixes.push('apply the verified placement');
+    const dependent = entry('dependent');
+    dependent.evidence.verifiedRepairIndex = 0;
+    dependent.supportedFixes.push('apply the verifiedRepair bundle in diagnostics[0]');
+    const { diagnostics } = rendererFailure({ archifyDiagnostics: [owner, dependent] });
+    assert.equal(diagnostics.length, 3);
+    assert.deepEqual(diagnostics[0], entry('unrelated'));
+    assert.deepEqual(diagnostics[1], owner);
+    assert.equal(diagnostics[2].evidence.verifiedRepairIndex, 1);
+    assert.deepEqual(diagnostics[2].supportedFixes, ['apply the verifiedRepair bundle in diagnostics[1]']);
+  }, { capture: true });
+});
+
 test('isolated diagnostic work preserves typed lookup without polluting later failures', async t => {
   const script = `import assert from 'node:assert/strict';
     import { recordDiagnostic, throwDiagnosticProblems, rendererFailure, withIsolatedDiagnosticRecording } from ${JSON.stringify(diagnosticModule)};
