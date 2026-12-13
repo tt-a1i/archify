@@ -6,7 +6,7 @@ import { assignMissingStageRows, layout, layoutFailure, measureDataflow, rowTops
 
 import { createDataflowRepairs, nodeEditPreservesLabels } from './dataflow-repairs.mjs';
 import { createDataflowRouting } from './dataflow-routing.mjs';
-import { crowdedExchanges, detachedFlowLabels, interRowChannels } from './dataflow-tracks.mjs';
+import { crowdedExchanges, detachedFlowLabels, interRowChannels, verticalExchanges } from './dataflow-tracks.mjs';
 import { createDataflowValidation } from './dataflow-validation.mjs';
 import { createDataflowLabels } from './dataflow-labels.mjs';
 import { createDataflowOutput } from './dataflow-svg.mjs';
@@ -34,6 +34,20 @@ export function compileDataflow(input) {
       : compileDataflowScene(options).svg;
   } catch (error) {
     if (layoutFailure(error)) {
+      // Keep row selection independent of the alternate anchors. A grid
+      // rescued early can displace another grid with much clearer routes.
+      const pairs = qualityProfile === 'showcase' && meta?.viewBox === undefined
+        && !nodes.some(node => node.width !== undefined) && verticalExchanges(dataflow);
+      if (pairs?.size) {
+        try {
+          const { svg } = withIsolatedDiagnosticRecording(() =>
+            compileDataflowScene({ ...options, discoverFixes: false, verticalPairs: pairs }));
+          if ((!error.visibleLegend || svg.includes(' data-legend=""'))
+            && (!verifyRenderedSvg || verifyRenderedSvg(svg, dataflow, { complete: true }))) return svg;
+        } catch (retry) {
+          if (!layoutFailure(retry)) throw retry;
+        }
+      }
       if (eligible) repairs.addVerifiedStageRowRepair(error, options);
       if (options.discoverFixes !== false) {
         repairs.addPresentationRepair(error, options);
@@ -240,7 +254,7 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows) {
 
 function compileAtRows({
   dataflow, template, sourceEvidence, qualityProfile, discoverFixes, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry,
-  measurePresentationEdit, measureSpreadLegend,
+  measurePresentationEdit, measureSpreadLegend, verticalPairs,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
   function build({ mode: portPlan, channels, splitCorners, exchanges }, probe, capture) {
@@ -331,7 +345,7 @@ function compileAtRows({
 
     const labelState = createDataflowLabels({
       dataflow, nodes, viewBox, automaticShowcase, probe, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
-      automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges,
+      automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges, verticalPairs,
       sharesCorridor, crossingFlows, supportsAutomaticCrossover, resolvedCrossoverFlows,
       crosses, related, unrelated, length, foldsBack, compactCorridors, pathCache,
     });

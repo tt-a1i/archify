@@ -7,7 +7,7 @@ import { layout, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth } from './dataflow-layo
 
 export function createDataflowLabels({
   dataflow, nodes, viewBox, automaticShowcase, probe, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
-  automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges,
+  automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges, verticalPairs,
   sharesCorridor, crossingFlows, supportsAutomaticCrossover, resolvedCrossoverFlows,
   crosses, related, unrelated, length, foldsBack, compactCorridors, pathCache,
 }) {
@@ -28,6 +28,16 @@ export function createDataflowLabels({
         && !['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => flow[key] !== undefined)) {
         const anchor = [points[0][0], (points[0][1] + points[1][1]) / 2 - 10];
         const { width, height } = flowLabelSize(flow);
+        // Two vertical shafts can be closer together than either label
+        // is wide. Keep each caption on the outside of its own shaft.
+        const reverse = verticalPairs?.get(flow);
+        if (reverse) {
+          const other = pathFor(reverse).points;
+          const side = Math.sign(points[0][0] - other[0][0]);
+          if (side && other.length === 2 && other[0][0] === other[1][0]) {
+            return [points[0][0] + side * (width / 2 + 6), (points[0][1] + points[1][1] - height) / 2 + 11];
+          }
+        }
         const rect = { x: anchor[0] - width / 2, y: anchor[1] - 11, width, height };
         // Sibling flows share a fixed source-side corridor. Keep the old search
         // anchor if a sibling occupies the midpoint; interior routes from other

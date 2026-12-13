@@ -32,6 +32,27 @@ function flow(html, id = 'launch') {
 function clearRoute(mask, points) {
   return points.slice(1).every((end, index) => segmentRectClearanceWithin({ start: points[index], end }, mask, 4) >= 4);
 }
+test('a busy store can put vertical read and write captions outside the pair', () => {
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Updates', output: 'updates.html' },
+    stages: ['Access', 'Storage', 'Outputs'].map(label => ({ label })),
+    nodes: [['check', 0, 2], ['save', 1, 4], ['records', 1, 3], ['report', 2, 4],
+      ['list', 2, 1], ['view', 2, 2], ['copy', 2, 3]]
+      .map(([id, stage, row]) => ({ id, label: id, type: 'backend', stage, row })),
+    flows: [['save', 'records', '提交更新'], ['records', 'save', '读取版本'], ['check', 'report', 'Keys'],
+      ['records', 'report', 'Emit report'], ['records', 'list', 'Rows'], ['records', 'view', 'Rows'], ['records', 'copy', 'Rows']]
+      .map(([from, to, label], i) => ({ id: 'f' + i, from, to, label })),
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const [left, right] = [flow(svg, 'f0'), flow(svg, 'f1')].sort((a, b) => a.points[0][0] - b.points[0][0]);
+  for (const { points } of [left, right]) {
+    assert.equal(points.length, 2);
+    assert.equal(points[0][0], points[1][0]);
+  }
+  assert.ok(left.mask.x + left.mask.width < left.points[0][0]);
+  assert.ok(right.mask.x > right.points[0][0]);
+});
+
 test('facing fans keep each caption by its own shaft and leave daylight between unrelated corners', () => {
   const dataflow = {
     schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Payments', output: 'payments.html' },

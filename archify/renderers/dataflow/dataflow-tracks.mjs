@@ -41,6 +41,19 @@ export function crowdedExchanges(dataflow, routes, detached) {
   return pairs;
 }
 
+export function verticalExchanges({ nodes, flows }) {
+  const pairs = new Map();
+  if (flows.length > 48) return pairs;
+  const stages = new Map(nodes.map(node => [node.id, node.stage]));
+  const free = flows.filter(flow => flow.label && !hasPinnedFlowGeometry(flow)
+    && flow.from !== flow.to && stages.has(flow.from) && stages.get(flow.from) === stages.get(flow.to));
+  for (const flow of free) {
+    const peer = free.find(other => other.from === flow.to && other.to === flow.from);
+    if (peer) pairs.set(flow, peer);
+  }
+  return pairs;
+}
+
 // Free the horizontal faces displaced by a diagonal between busy rows.
 // First restore four-turn bridges, then make room for detached captions.
 export function interRowChannels(dataflow, routes, detached, previous) {
