@@ -41,6 +41,35 @@ export function crowdedExchanges(dataflow, routes, detached) {
   return pairs;
 }
 
+// When two clients share a store, sending one diagonal leg around the
+// corner can bisect the return leg. Turn both together and leave the
+// horizontal face for the same-row transfers. Try at most one free face.
+export function diagonalExchange({ nodes }, routes) {
+  if (routes.size > 48) return;
+  const flows = [...routes.keys()];
+  const boxes = new Map(nodes.map(node => [node.id, node]));
+  const free = flows.filter(flow => !hasPinnedFlowGeometry(flow));
+  for (const out of free) {
+    const hub = boxes.get(out.from), peer = boxes.get(out.to);
+    if (Math.abs(peer.row - hub.row) !== 1 || Math.abs(peer.stage - hub.stage) !== 1) continue;
+    const back = free.find(flow => flow.from === peer.id && flow.to === hub.id);
+    if (!back) continue;
+    const vertical = peer.row > hub.row ? 'bottom' : 'top';
+    if (flows.some(flow => flow !== out && flow !== back && (
+      (flow.from === hub.id && routes.get(flow).sides.fromSide === vertical)
+      || (flow.to === hub.id && routes.get(flow).sides.toSide === vertical)))) continue;
+    const straight = free.filter(flow => {
+      if (flow.from !== hub.id && flow.to !== hub.id) return false;
+      const other = boxes.get(flow.from === hub.id ? flow.to : flow.from);
+      return other.row === hub.row && other.stage === peer.stage;
+    });
+    if (straight.length < 2) continue;
+    const horizontal = peer.stage > hub.stage ? 'left' : 'right';
+    const reverse = (peer.row > hub.row) === (peer.stage > hub.stage);
+    return { out, back, horizontal, vertical, reverse };
+  }
+}
+
 export function verticalExchanges({ nodes, flows }) {
   const pairs = new Map();
   if (flows.length > 48) return pairs;

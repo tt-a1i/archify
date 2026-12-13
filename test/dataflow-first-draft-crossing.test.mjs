@@ -245,6 +245,27 @@ test('a diagonal between two read/write pairs leaves both rows clear for direct 
   assert.ok(Math.min(save[0][1], load[0][1]) > check[1][1]);
 });
 
+test('two clients exchanging data with one store keep separate, traceable round trips', () => {
+  for (const stage of [0, 1]) for (const row of [0, 1]) {
+    const nodes = [['issue', stage, row], ['query', stage, 1 - row], ['vault', 1 - stage, row]];
+    const flows = [['issue', 'vault', 'Write'], ['vault', 'issue', 'Read'],
+      ['query', 'vault', 'Key'], ['vault', 'query', 'Reply']];
+    const [write, read, key, reply] = routeGrid(nodes, flows);
+    assert.equal(write.length, 2);
+    assert.equal(read.length, 2);
+    assert.notEqual(write[0][1], read[0][1]);
+    assert.equal(key.length, 3);
+    assert.equal(reply.length, 3);
+    assert.notEqual(key.at(-1)[0], reply[0][0]);
+    assert.equal(key.at(-1)[1] > key[0][1], row === 1);
+    assert.ok(!key.slice(1).some((end, i) => reply.slice(1).some((other, j) =>
+      properSegmentIntersection(key[i], end, reply[j], other))));
+    const pinned = routeGrid(nodes, [flows[0], flows[1],
+      [...flows[2], { toSide: stage === 0 ? 'left' : 'right' }], flows[3]])[2];
+    assert.equal(pinned.at(-1)[1], pinned.at(-2)[1]);
+  }
+});
+
 test('an intervening read/write hub leaves a free approach to a target above or below it', () => {
   for (const stage of [0, 1]) for (const row of [0, 2]) {
     const nodes = [['client', stage, row], ['lookup', stage, 1], ['check', stage, 2 - row],

@@ -6,10 +6,14 @@ import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { flowStrokeWidth, layout, stageX, diagramAreaTop, nodeGap, rowTops, portSpan } from './dataflow-layout.mjs';
 
 export function createDataflowRouting({
-  dataflow, nodes, viewBox, automaticShowcase, probe, automaticSourceSides, stageFrame, separateTracks, channels, splitCorners, exchanges,
+  dataflow, nodes, viewBox, automaticShowcase, probe, automaticSourceSides, stageFrame, separateTracks, channels, splitCorners, exchanges, turn,
 }) {
     const trackSides = new Map(channels);
     if (separateTracks) reserveBypasses(dataflow.flows, nodes, trackSides, flow => flowSides(flow, null));
+    if (turn) {
+      trackSides.delete(turn.out);
+      trackSides.delete(turn.back);
+    }
     const captionSpace = layout.labelH + 2 * 4;
     const returnHeight = 2 * (16 + captionSpace);
     const returnFaces = [];
@@ -168,6 +172,8 @@ export function createDataflowRouting({
       const to = nodes.get(flow.to);
       if (bypass?.flow === flow) return bypass.sides ?? { fromSide: bypass.side, toSide: bypass.side };
       if (bypass?.baseline.routes.has(flow)) return bypass.baseline.routes.get(flow).sides;
+      if (turn?.out === flow) return { fromSide: turn.vertical, toSide: turn.horizontal };
+      if (turn?.back === flow) return { fromSide: turn.horizontal, toSide: turn.vertical };
       if (trackSides.has(flow)) return trackSides.get(flow);
       return {
         fromSide: chosenSide(flow.fromSide, automaticSourceSides.get(flow) || defaultFromSide(from, to)),
@@ -192,6 +198,12 @@ export function createDataflowRouting({
       },
     });
 
+    // The default port order is by peer and then flow id on both faces.
+    // Mirror one face on the two diagonals where this would cross the pair.
+    if (turn?.reverse) {
+      const a = automaticPorts.get(turn.out)?.from, b = automaticPorts.get(turn.back)?.to;
+      if (a && b) [a[0], b[0]] = [b[0], a[0]];
+    }
     if (channels?.size > 1) separateChannelEnds(channels, nodes, automaticPorts, portSpacing);
     // Keep the pair within reach of the opposite face before mirroring it.
     // Only the outside branch needs the full caption gap.
