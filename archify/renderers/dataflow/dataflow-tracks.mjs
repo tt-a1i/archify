@@ -1,4 +1,4 @@
-import { anchor, polylinePath, polylineSegments as segmentsOf, segmentIntersectsRect } from '../shared/geometry.mjs';
+import { anchor, polylinePath, polylineSegments as segmentsOf, segmentIntersectsRect, segmentRectClearanceWithin } from '../shared/geometry.mjs';
 import { diagramAreaTop, layout, stageX } from './dataflow-layout.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 
@@ -6,38 +6,92 @@ export function bypassRail(start, end, side) {
   return side === 'top' ? Math.min(start[1], end[1]) - 24 : Math.max(start[1], end[1]) + 24;
 }
 
-// A diagonal between two busy rows can displace both straight handoffs
-// into four-turn bridges. Try the space between rows, once per shared gap.
-// Reserve only free faces and keep all supplied geometry authoritative.
-export function interRowChannels(dataflow, routes) {
+// A non-overlapping caption can still read as part of a neighbouring
+// branch. Ignore tight placements and subpixel differences at a tie.
+export function detachedFlowLabels(routes) {
+  const detached = new Set();
+  for (const [flow, { rect, points }] of routes) {
+    if (!rect) continue;
+    const gap = Math.min(...segmentsOf(points).map(segment => segmentRectClearanceWithin(segment, rect, Infinity)));
+    if (gap <= layout.labelH / 2) continue;
+    for (const [peer, route] of routes) {
+      if (flow !== peer && segmentsOf(route.points)
+        .some(segment => segmentRectClearanceWithin(segment, rect, gap) < gap - 1)) {
+        detached.add(flow);
+        break;
+      }
+    }
+  }
+  return detached;
+}
+
+// Free the horizontal faces displaced by a diagonal between busy rows.
+// First restore four-turn bridges, then make room for detached captions.
+export function interRowChannels(dataflow, routes, detached, previous) {
   const nodes = new Map(dataflow.nodes.map(node => [node.id, node]));
   const horizontal = new Map();
   const reserved = new Set();
   const key = (node, other) => node.id + '\0' + other.stage;
+  const gap = (a, b) => Math.min(a.stage, b.stage) + '/' + Math.min(a.row, b.row);
   for (const [flow, route] of routes) {
+    const a = nodes.get(flow.from), b = nodes.get(flow.to);
+    if (previous?.has(flow)) {
+      reserved.add(gap(a, b));
+      continue;
+    }
     reserved.add(flow.from + '\0' + route.sides.fromSide);
     reserved.add(flow.to + '\0' + route.sides.toSide);
     if (hasPinnedFlowGeometry(flow)) continue;
-    const a = nodes.get(flow.from), b = nodes.get(flow.to);
     if (a.row !== b.row || Math.abs(a.stage - b.stage) !== 1) continue;
+    if (detached && !detached.has(flow)) continue;
     for (const id of [key(a, b), key(b, a)]) horizontal.set(id, Math.max(horizontal.get(id) ?? 0, route.bends));
   }
-  const channels = new Map();
+  const channels = new Map(previous);
   for (const flow of routes.keys()) {
     if (hasPinnedFlowGeometry(flow)) continue;
     const a = nodes.get(flow.from), b = nodes.get(flow.to);
     if (Math.abs(a.stage - b.stage) !== 1 || Math.abs(a.row - b.row) !== 1) continue;
     const sourceBends = horizontal.get(key(a, b)), targetBends = horizontal.get(key(b, a));
-    if (sourceBends === undefined || targetBends === undefined || Math.max(sourceBends, targetBends) < 4) continue;
+    if (detached) {
+      if (sourceBends === undefined && targetBends === undefined) continue;
+    } else if (sourceBends === undefined || targetBends === undefined || Math.max(sourceBends, targetBends) < 4) continue;
     const fromSide = a.row < b.row ? 'bottom' : 'top';
     const toSide = a.row < b.row ? 'top' : 'bottom';
-    const gap = Math.min(a.stage, b.stage) + '/' + Math.min(a.row, b.row);
-    const slots = [gap, a.id + '\0' + fromSide, b.id + '\0' + toSide];
+    const slots = [gap(a, b), a.id + '\0' + fromSide, b.id + '\0' + toSide];
     if (slots.some(slot => reserved.has(slot))) continue;
-    for (const slot of slots) reserved.add(slot);
+    // Two branches of a fan may use opposite halves of the same free
+    // face. A single gap between consecutive stages has only one rail.
+    if (detached) reserved.add(slots[0]);
+    else for (const slot of slots) reserved.add(slot);
     channels.set(flow, { fromSide, toSide });
   }
   return channels;
+}
+
+// Rails in adjacent gaps can meet tip to tip even when their endpoints
+// belong to different boxes in the same stage. Split those corners just
+// as the normal port spread splits two arrows on the same face.
+export function separateChannelEnds(channels, nodes, ports, spacing) {
+  const ends = new Map();
+  for (const [flow, { fromSide, toSide }] of channels) {
+    const a = nodes.get(flow.from), b = nodes.get(flow.to);
+    for (const [field, node, other, side] of [['from', a, b, fromSide], ['to', b, a, toSide]]) {
+      const key = node.stage + '/' + Math.min(a.row, b.row);
+      if (!ends.has(key)) ends.set(key, []);
+      ends.get(key).push({ flow, field, node, other, side });
+    }
+  }
+  for (const group of ends.values()) {
+    if (group.length < 2) continue;
+    for (const { flow, field, node, other, side } of group) {
+      const pair = ports.get(flow) ?? {};
+      if (pair[field]) continue;
+      const point = anchor(node, side);
+      point[0] += Math.sign(other.cx - node.cx) * spacing / 2;
+      pair[field] = point;
+      ports.set(flow, pair);
+    }
+  }
 }
 
 // Free the horizontal ports needed by adjacent reads and writes. A blocked

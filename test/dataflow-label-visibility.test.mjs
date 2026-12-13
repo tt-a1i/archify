@@ -32,6 +32,33 @@ function flow(html, id = 'launch') {
 function clearRoute(mask, points) {
   return points.slice(1).every((end, index) => segmentRectClearanceWithin({ start: points[index], end }, mask, 4) >= 4);
 }
+test('facing fans keep each caption by its own shaft and leave daylight between unrelated corners', () => {
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Payments', output: 'payments.html' },
+    stages: ['Input', 'Processing', 'Output'].map(label => ({ label })),
+    nodes: [['up', 0, 0], ['task', 0, 1], ['down', 0, 2], ['top', 1, 0], ['hub', 1, 1], ['lower', 1, 2], ['app', 2, 1]]
+      .map(([id, stage, row]) => ({ id, stage, row, type: 'backend', label: id })),
+    flows: [['hub', 'up', 'Charge'], ['task', 'hub', 'All events'], ['hub', 'down', 'Review'],
+      ['top', 'app', 'Entries'], ['hub', 'app', 'Amount paid'], ['lower', 'app', 'Flag']]
+      .map(([from, to, label], index) => ({ id: 'f' + index, from, to, label })),
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const paths = dataflow.flows.map(({ id }) => flow(svg, id));
+  for (const index of [1, 4]) {
+    const { points, mask } = paths[index];
+    assert.equal(points.length, 2);
+    const distance = path => Math.min(...path.points.slice(1).map((end, i) =>
+      segmentRectClearanceWithin({ start: path.points[i], end }, mask, Infinity)));
+    const own = distance(paths[index]);
+    assert.ok(own <= mask.height / 2);
+    assert.ok(paths.every((path, i) => i === index || distance(path) > own));
+  }
+  for (const [left, right] of [[0, 3], [2, 5]]) {
+    const rightEdge = Math.max(...paths[left].points.map(([x]) => x));
+    const leftEdge = Math.min(...paths[right].points.map(([x]) => x));
+    assert.ok(leftEdge - rightEdge >= 12, 'the branches must not look joined at the middle stage');
+  }
+});
 for (const quality of ['standard', 'showcase']) {
   for (const authoredCanvas of [true, false]) {
     test(`${quality} ${authoredCanvas ? 'authored' : 'automatic'} canvas keeps the entire two-line label above its short connector`, async t => {

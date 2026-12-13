@@ -6,7 +6,7 @@ import { assignMissingStageRows, layout, layoutFailure, measureDataflow, rowTops
 
 import { createDataflowRepairs, nodeEditPreservesLabels } from './dataflow-repairs.mjs';
 import { createDataflowRouting } from './dataflow-routing.mjs';
-import { interRowChannels } from './dataflow-tracks.mjs';
+import { detachedFlowLabels, interRowChannels } from './dataflow-tracks.mjs';
 import { createDataflowValidation } from './dataflow-validation.mjs';
 import { createDataflowLabels } from './dataflow-labels.mjs';
 import { createDataflowOutput } from './dataflow-svg.mjs';
@@ -377,18 +377,23 @@ function compileAtRows({
   }
   try {
     let { svg, baseline } = buildWithBypass('default');
-    // Start with separated tracks. If a four-turn bridge still intersects
-    // another link, try at most one additional plan using the gaps between
-    // rows. Compare with the best completed scene, including all captions.
-    function consider(channels) {
+    // Compare completed scenes. A failed caption proposal must not undo
+    // a crossing reduction already achieved in the same gap.
+    let selectedChannels;
+    function consider(channels, detached) {
       try {
         const { svg: paired, baseline: candidate } = buildWithBypass('separate', channels);
+        if (detached) {
+          const next = detachedFlowLabels(candidate.routes);
+          if (next.size >= detached.size || [...next].some(flow => !detached.has(flow))) return;
+        }
         if (fits(candidate, baseline) && candidate.crossings <= baseline.crossings
           && [...candidate.routes].every(([flow, route]) => !hasPinnedFlowGeometry(flow)
             || JSON.stringify(route.points) === JSON.stringify(baseline.routes.get(flow).points))
           && candidate.mergedTurns <= baseline.mergedTurns
-          && (candidate.bends < baseline.bends || candidate.crossings < baseline.crossings
+          && (detached || candidate.bends < baseline.bends || candidate.crossings < baseline.crossings
             || candidate.mergedTurns < baseline.mergedTurns)) {
+          selectedChannels = channels;
           svg = paired;
           baseline = candidate;
         }
@@ -396,11 +401,16 @@ function compileAtRows({
         if (!layoutFailure(error)) throw error;
       }
     }
-    if (automaticShowcase && dataflow.nodes.every(node => node.height === undefined && node.yOffset === undefined)) {
+    if (automaticShowcase && baseline.routes && dataflow.nodes.every(node => node.height === undefined && node.yOffset === undefined)) {
       if (baseline.contested || baseline.mergedTurns) consider();
       if (baseline.crossings && baseline.bends >= 4) {
         const channels = interRowChannels(dataflow, baseline.routes);
         if (channels.size) consider(channels);
+      }
+      const detached = detachedFlowLabels(baseline.routes);
+      if (detached.size) {
+        const channels = interRowChannels(dataflow, baseline.routes, detached, selectedChannels);
+        if (channels.size > (selectedChannels?.size ?? 0)) consider(channels, detached);
       }
     }
     return svg;

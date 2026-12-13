@@ -1,7 +1,7 @@
 import { asArray, collectAmbiguousCorridors, collectBorderRuns, collectRouteRhythmIssues, anchor, automaticPortSpread, alignAutomaticFacingPorts, automaticPortRhythmBridge, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, polylineSegments as segmentsOf, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide, chosenSide, polylinePath, properSegmentIntersection } from '../shared/geometry.mjs';
 
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
-import { alignReturnTracks, bypassRail, reserveBypasses, separateElbows } from './dataflow-tracks.mjs';
+import { alignReturnTracks, bypassRail, reserveBypasses, separateChannelEnds, separateElbows } from './dataflow-tracks.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { flowStrokeWidth, layout, stageX, diagramAreaTop, nodeGap, rowTops, portSpan } from './dataflow-layout.mjs';
 
@@ -165,9 +165,10 @@ export function createDataflowRouting({
     // The shared default of 14px packs two 10px arrowheads on top of each other.
     // Raise the ceiling so a side that has room spreads them; a short side still
     // clamps to usable/(n-1) and keeps the previous layout.
+    const portSpacing = 18;
     const automaticPorts = automaticPortSpread(dataflow.flows, nodes, {
       sideFor: (flow, endpoint) => flowSides(flow)[endpoint === 'source' ? 'fromSide' : 'toSide'],
-      maxSpacing: 18,
+      maxSpacing: portSpacing,
       orderFor(flow, end, side) {
         if (!separateTracks || (side !== 'left' && side !== 'right')) return;
         const [node, other] = end === 'source' ? [nodes.get(flow.from), nodes.get(flow.to)]
@@ -178,6 +179,7 @@ export function createDataflowRouting({
       },
     });
 
+    if (channels?.size > 1) separateChannelEnds(channels, nodes, automaticPorts, portSpacing);
     const earlyTurns = separateTracks && !probe
       ? alignReturnTracks(dataflow.flows, nodes, automaticPorts, flowSides) : new Set();
 
@@ -205,7 +207,7 @@ export function createDataflowRouting({
                 for (const field of ['from', 'to']) {
                   if (other[field] !== rect.id || flowSides(other)[field === 'from' ? 'fromSide' : 'toSide'] !== side) continue;
                   const occupied = automaticPorts.get(other)?.[field] || anchor(rect, side);
-                  if (Math.hypot(point[0] - occupied[0], point[1] - occupied[1]) < 18 - 0.0001) return false;
+                  if (Math.hypot(point[0] - occupied[0], point[1] - occupied[1]) < portSpacing - 0.0001) return false;
                 }
               }
             }
