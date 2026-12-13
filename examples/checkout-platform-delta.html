@@ -17410,17 +17410,17 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (!canRecordMotion()) {
           return Promise.reject(exportError(&#39;viewer.export.error.webmRequirements&#39;));
         }
-        var duration = Math.max(250, Number(options.duration) || MOTION_DURATION);
         var fps = Math.max(1, Number(options.fps) || MOTION_FPS);
         var svg = document.querySelector(&#39;.diagram-container svg&#39;);
         var durationScale = svg.getAttribute(&#39;data-motion-pace&#39;) === &#39;slow&#39; ? 2 : 1;
+        var duration = Math.max(250, Number(options.duration) || MOTION_DURATION * durationScale);
         var vb = svg.viewBox.baseVal;
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
         var sequence = Archify.motionGovernor &amp;&amp; Archify.motionGovernor.sequenceRecordingPlan
           ? Archify.motionGovernor.sequenceRecordingPlan() : null;
         // Fit the complete Sequence cycle into the recording’s normal timeline.
-        var secondsPerPlanSecond = sequence ? duration / (1000 * sequence.cycle) : 1;
+        var secondsPerPlanSecond = sequence ? duration / (1000 * durationScale * sequence.cycle) : 1;
 
         function createMotionScene(root) {
           var rootMatrix = root.getCTM ? root.getCTM() : null;
@@ -17671,7 +17671,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                     try { if (recorder.state !== &#39;inactive&#39;) recorder.stop(); }
                     catch (error) { finish(error); }
                   }, 120);
-                }, duration * durationScale);
+                }, duration);
               } catch (error) { finish(error); }
             };
             backgroundImage.onerror = function () {
@@ -38362,17 +38362,17 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (!canRecordMotion()) {
           return Promise.reject(exportError(&#39;viewer.export.error.webmRequirements&#39;));
         }
-        var duration = Math.max(250, Number(options.duration) || MOTION_DURATION);
         var fps = Math.max(1, Number(options.fps) || MOTION_FPS);
         var svg = document.querySelector(&#39;.diagram-container svg&#39;);
         var durationScale = svg.getAttribute(&#39;data-motion-pace&#39;) === &#39;slow&#39; ? 2 : 1;
+        var duration = Math.max(250, Number(options.duration) || MOTION_DURATION * durationScale);
         var vb = svg.viewBox.baseVal;
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
         var sequence = Archify.motionGovernor &amp;&amp; Archify.motionGovernor.sequenceRecordingPlan
           ? Archify.motionGovernor.sequenceRecordingPlan() : null;
         // Fit the complete Sequence cycle into the recording’s normal timeline.
-        var secondsPerPlanSecond = sequence ? duration / (1000 * sequence.cycle) : 1;
+        var secondsPerPlanSecond = sequence ? duration / (1000 * durationScale * sequence.cycle) : 1;
 
         function createMotionScene(root) {
           var rootMatrix = root.getCTM ? root.getCTM() : null;
@@ -38623,7 +38623,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                     try { if (recorder.state !== &#39;inactive&#39;) recorder.stop(); }
                     catch (error) { finish(error); }
                   }, 120);
-                }, duration * durationScale);
+                }, duration);
               } catch (error) { finish(error); }
             };
             backgroundImage.onerror = function () {

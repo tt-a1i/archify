@@ -280,7 +280,13 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     }
   });
 
-  for (const [duration, pace] of [[6000, 'normal'], [3300, 'normal'], [3300, 'slow']]) await t.test(`Sequence WebM preserves authored order at ${duration} ms (${pace})`, async () => {
+  const recordings = [
+    { duration: 6000, pace: 'normal', recordingDuration: 6000 },
+    { duration: 3300, pace: 'normal', recordingDuration: 3300 },
+    { duration: 3300, pace: 'slow', recordingDuration: 3300 },
+    { pace: 'slow', recordingDuration: 12000 },
+  ];
+  for (const { duration, pace, recordingDuration } of recordings) await t.test(`Sequence WebM preserves authored order at ${duration ?? 'default'} (${pace})`, async () => {
     await load('sequence');
     const result = await run(`(async () => {
       const svg = document.querySelector('.diagram-container svg');
@@ -331,7 +337,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
           }
           return originalStroke.apply(this, arguments);
         };
-        const video = await Archify.motion.recordWebm({ fps: 24, duration: ${duration} });
+        const video = await Archify.motion.recordWebm(${JSON.stringify({ fps: 24, duration })});
         return { rows, traceRows, seen, peak, last, pulses, cometFrames, participants, elapsed: performance.now() - started, size: video.size, type: video.type };
       } finally {
         canvas.arc = originalArc;
@@ -344,9 +350,8 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     assert.ok(result.size > 1000);
     assert.deepEqual(result.seen, result.rows);
     assert.equal(result.peak, 1);
-    const recordingDuration = duration * (pace === 'slow' ? 2 : 1);
     assert.ok(result.elapsed >= recordingDuration && result.elapsed < recordingDuration + 2200,
-      'recording duration follows the authored pace');
+      `expected a ${recordingDuration} ms capture, got ${Math.round(result.elapsed)} ms including encoder overhead`);
     assert.ok(result.last > recordingDuration * 0.61, 'the final authored message remains animated near the end of the timeline');
     assert.ok(new Set(result.pulses.map(pulse => pulse.id)).size >= 2, 'sender and receiver participants pulse during the recording');
     assert.ok(result.pulses.some(pulse => pulse.id === 'trace'), 'the receive-only trace participant pulses when the message arrives');
