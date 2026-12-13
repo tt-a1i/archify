@@ -78,7 +78,9 @@ For a schema-first ERD with more than 8 tables or 50 fields, start the complete-
 
 For a fresh Workflow use schema v2 and omit `meta.viewBox` so the compiler measures the real footprint. Do not add empty canvas just to satisfy a viewport ratio. Preserve supplied fixed geometry and v1 sources.
 
-Choose lanes by responsibility or meaningful phase. Keep steps in the same phase and their local exception exits in one lane where possible. Avoid one lane per step. Keep rejection, cancellation, rollback and recovery paths distinct.
+Name the exact trigger and branch condition. A button inside a card can run a different action from opening the card. Keep a warning that allows progress on the continuing path. Distinguish rejection, cancellation, rollback and recovery.
+
+Group lanes by responsibility or phase. Avoid one lane per step. Put alternate entries before the step they feed. Keep a local failure beside its cause or in the recovery lane. An empty cell in an unrelated phase can imply a false handoff.
 
 **Default to a left-to-right main path.** Use columns 0–5. Advance one column per step in a lane. For longer paths, reuse a column at a real handoff to another lane, as in `0, 1 → 1, 2, 3, 4, 5`. Keep outcomes in distinct cells. If you include `mainPath`, list the forward node IDs in order and write each connecting edge. Put retries and returns in `edges`.
 
@@ -106,7 +108,7 @@ For fresh placement, budget vertical space for that note before placing the next
 
 For a fresh Dataflow write 2–5 `stages` and give each node a zero-based `stage`. **Omit `row`, `fromSide` and `toSide` by default.** This lets the renderer reorder nodes within each stage and choose where arrows attach to reduce crossings. Pin a row (0–4) only when its position matters. Preserve supplied geometry.
 
-With the [default canvas](authoring-contract.md#dataflow), a flow label has about 100px between adjacent nodes. Aim for 17 text units, counting CJK as two. Keep the payload or condition on the arrow and move supporting detail into a card.
+Trace each result back to its inputs, including any permission check that changes it. For a read, make clear whether the arrow carries a request or the returned data. With the [default canvas](authoring-contract.md#dataflow), a flow label has about 100px between adjacent nodes. Aim for 17 text units, counting CJK as two. Keep the payload or condition on the arrow and move supporting detail into a card.
 
 Keep single-line node sublabels short, especially in the first stage, where automatic Showcase sizing allows at most 152px including padding. Prefer automatic rows or distinct `(stage, row)` slots. When repairing a label, first release optional coordinates and check that readers can still associate it with its own arrow.
 

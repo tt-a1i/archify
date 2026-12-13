@@ -76,10 +76,10 @@ fact has supporting source evidence.
    or subscription. Verify any identifier mappings. Keep identically named
    statuses separate when they describe different objects or scopes.
 
-   For each rejection, cancellation or failure, read the branch that sets or
-   preserves state. A refused request may leave state unchanged, while a
-   failed write may leave partial changes that require rollback. An error
-   message alone does not establish a separate state.
+   Trace the exact command or control to its handler. For a rejection,
+   cancellation or failure, check what changed and what executes next.
+   A warning can leave the normal path running. A refused request can leave
+   state unchanged. A failed write can require rollback of partial changes.
 
    For a shortcut or fallback, read the entire condition at the call site.
    Preserve each clause whose absence would change which path runs. Check the
