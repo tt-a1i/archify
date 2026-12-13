@@ -120,6 +120,61 @@ function properCrossings(html) {
   return crossings;
 }
 
+function routeGrid(nodes, edges) {
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Grid', output: 'grid.html' },
+    stages: ['Input', 'Transform', 'Output'].map(label => ({ label })),
+    nodes: nodes.map(([id, stage, row]) => ({ id, stage, row, type: 'backend', label: id })),
+    flows: edges.map(([from, to, label], i) => ({ id: 'f' + i, from, to, label })),
+  };
+  const original = structuredClone(dataflow);
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  assert.deepEqual(dataflow, original);
+  const paths = routes(svg);
+  assert.deepEqual(paths.map(({ from, to }) => [from, to]), edges.map(([from, to]) => [from, to]));
+  for (const { label } of dataflow.flows) assert.ok(svg.includes(label), label);
+  return paths.map(path => path.points);
+}
+
+test('a stage-skipping flow reserves a clear row even with zero adjacent-stage inversions', () => {
+  const paths = routeGrid(
+    [['raw', 0], ['job', 0], ['clean', 1], ['data', 2], ['copy', 2]],
+    [['raw', 'copy', 'Copy'], ['job', 'clean', 'Tasks'], ['clean', 'data', 'Rows']],
+  );
+  for (const points of paths) {
+    assert.equal(points.length, 2);
+    assert.equal(points[0][1], points[1][1]);
+  }
+  assert.notEqual(paths[0][0][1], paths[1][0][1]);
+});
+
+test('two-way reads and writes stay on separate straight tracks beside a longer branch', () => {
+  const [read, write, branch, , bypass] = routeGrid(
+    [['box', 0, 1], ['rows', 0, 2], ['model', 1, 1], ['draft', 1, 2], ['timeline', 2, 1]],
+    [['box', 'model', 'Data'], ['model', 'box', 'Index'], ['box', 'draft', 'Tasks'],
+      ['draft', 'rows', 'Copy'], ['box', 'timeline', 'Events']],
+  );
+  for (const points of [read, write]) {
+    assert.equal(points.length, 2);
+    assert.equal(points[0][1], points[1][1]);
+  }
+  assert.ok(Math.abs(read[0][1] - write[0][1]) >= 12);
+  assert.ok(read[0][0] < read[1][0] && write[0][0] > write[1][0]);
+  assert.ok(branch.length <= 4 && bypass.length <= 4);
+});
+
+test('a fan with coincident vertical shafts separates its elbows in reading order', () => {
+  const [outer, inner, incoming] = routeGrid(
+    [['feed', 0, 2], ['db', 1, 0], ['store', 1, 1], ['job', 0, 1], ['cache', 1, 2]],
+    [['feed', 'db', 'Rows'], ['feed', 'store', 'Feed'], ['job', 'db', 'Data'], ['feed', 'cache', 'Items']],
+  );
+  for (const points of [outer, inner, incoming]) {
+    assert.equal(points.length, 4);
+    assert.equal(points[1][0], points[2][0]);
+  }
+  assert.ok(incoming[1][0] < outer[1][0] && outer[1][0] < inner[1][0]);
+});
+
 for (const [name, pin] of [['without a crossing', {}], ['with a source side pin', { fromSide: 'right' }],
   ['with a target side pin', { toSide: 'left' }],
   ['with an explicit zero label offset', { labelDx: 0 }]]) {

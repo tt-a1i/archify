@@ -1,0 +1,118 @@
+import { anchor, polylinePath, polylineSegments as segmentsOf, segmentIntersectsRect } from '../shared/geometry.mjs';
+import { diagramAreaTop, layout, stageX } from './dataflow-layout.mjs';
+import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
+
+export function bypassRail(start, end, side) {
+  return side === 'top' ? Math.min(start[1], end[1]) - 24 : Math.max(start[1], end[1]) + 24;
+}
+
+// Free the horizontal ports needed by adjacent reads and writes. A blocked
+// long flow can use a clear rail above or below its row, leaving short flows
+// on the facing sides. Reserve these exits before spreading any ports.
+export function reserveBypasses(flows, nodes, sides, flowSides) {
+  const occupied = (id, side) => flows.some(flow =>
+    (flow.from === id && flowSides(flow).fromSide === side)
+    || (flow.to === id && flowSides(flow).toSide === side));
+  for (const flow of flows) {
+    if (hasPinnedFlowGeometry(flow)) continue;
+    const from = nodes.get(flow.from), to = nodes.get(flow.to);
+    if (!from || !to || from.cy !== to.cy || Math.abs(from.stage - to.stage) < 2) continue;
+    const across = [...nodes.values()].filter(n => n.stage >= Math.min(from.stage, to.stage)
+      && n.stage <= Math.max(from.stage, to.stage));
+    if (!across.some(n => n !== from && n !== to && n.y <= from.cy && n.y + n.height >= from.cy)) continue;
+    const options = ['top', 'bottom'].map(side => {
+      const top = side === 'top';
+      const start = anchor(from, side), end = anchor(to, side);
+      const y = bypassRail(start, end, side);
+      const points = [start, [start[0], y], [end[0], y], end];
+      if (occupied(from.id, side) || occupied(to.id, side) || y < diagramAreaTop
+        || across.some(n => segmentsOf(points).some((s, i) =>
+          !(n === from && i === 0 || n === to && i === 2) && segmentIntersectsRect(s, n, 8)))) return null;
+      const cost = across.filter(n => top ? n.cy < from.cy : n.cy > from.cy).length;
+      return { side, cost };
+    }).filter(Boolean).sort((a, b) => a.cost - b.cost);
+    if (!options.length) continue;
+    const { side } = options[0];
+    sides.set(flow, { fromSide: side, toSide: side });
+    // Fan out on the near side of this rail. The branch to the next
+    // stage takes the inner slot and turns beyond the long connection.
+    const short = flows.find(other => other.from === flow.from && !hasPinnedFlowGeometry(other)
+      && nodes.get(other.to)?.stage === from.stage + Math.sign(to.stage - from.stage)
+      && nodes.get(other.to)?.row === from.row + (side === 'top' ? -1 : 1));
+    const facing = side === 'top' ? 'bottom' : 'top';
+    if (short && !occupied(short.to, facing)) sides.set(short, { fromSide: side, toSide: facing });
+  }
+}
+
+// Two nodes exchanging several flows need one shared set of tracks. When
+// only one face has other branches, its slots encode the required order.
+// Mirror the whole group and turn the extra branch before the captions.
+export function alignReturnTracks(flows, nodes, automaticPorts, flowSides) {
+  const earlyTurns = new Set();
+  const groups = new Map();
+  for (const flow of flows) {
+    const from = nodes.get(flow.from), to = nodes.get(flow.to);
+    if (!from || !to) continue;
+    const { fromSide, toSide } = flowSides(flow);
+    for (const [node, side, field, peer] of [[from, fromSide, 'from', to], [to, toSide, 'to', from]]) {
+      if (side !== 'left' && side !== 'right') continue;
+      const key = node.id + '\0' + side;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ flow, field, node, peer });
+    }
+  }
+  for (const items of groups.values()) {
+    if (items.length < 2) continue;
+    const { node, peer } = items[0];
+    if (Math.abs(node.stage - peer.stage) !== 1 || node.cy !== peer.cy
+      || items.some(item => item.peer !== peer || hasPinnedFlowGeometry(item.flow))) continue;
+    const opposite = groups.get(peer.id + '\0' + (peer.stage < node.stage ? 'right' : 'left'));
+    if (!opposite || opposite.length <= items.length
+      || opposite.some(item => hasPinnedFlowGeometry(item.flow))) continue;
+    const tracks = items.map(({ flow, field }) => {
+      const ports = automaticPorts.get(flow);
+      return ports?.[field === 'from' ? 'to' : 'from']?.[1];
+    });
+    if (tracks.some(y => !Number.isFinite(y) || y < node.y + 16 || y > node.y + node.height - 16)) continue;
+    items.forEach(({ flow, field }, index) => { automaticPorts.get(flow)[field][1] = tracks[index]; });
+    for (const item of opposite) {
+      if (item.field === 'from' && item.peer !== node && item.peer.stage === node.stage
+        && Math.abs(item.peer.cy - node.cy) >= 32) earlyTurns.add(item.flow);
+    }
+  }
+  return earlyTurns;
+}
+
+// Order overlapping elbows from left to right, independent of arrow
+// direction. Rising tracks turn in top-to-bottom order, falling tracks
+// in the reverse order. Reserve at least 8px inside both frame borders.
+export function separateElbows(routable, nodes, pathFor, pathCache) {
+  const bundles = new Map();
+  for (const flow of routable) {
+    if (hasPinnedFlowGeometry(flow)) continue;
+    const from = nodes.get(flow.from), to = nodes.get(flow.to);
+    if (Math.abs(from.stage - to.stage) !== 1) continue;
+    const points = pathFor(flow).points;
+    if (points.length !== 4 || points[1][0] !== points[2][0]) continue;
+    const [left, right] = from.stage < to.stage ? [points[0], points[3]] : [points[3], points[0]];
+    const direction = Math.sign(left[1] - right[1]);
+    const stage = Math.min(from.stage, to.stage);
+    const key = stage * 2 + Number(direction > 0);
+    if (!bundles.has(key)) bundles.set(key, []);
+    bundles.get(key).push({ flow, points, rank: left[1] * direction, stage,
+      low: Math.min(left[1], right[1]), high: Math.max(left[1], right[1]) });
+  }
+  for (const bundle of bundles.values()) {
+    const busy = bundle.filter(a => bundle.some(b => b !== a && Math.min(a.high, b.high) > Math.max(a.low, b.low)));
+    if (busy.length < 2 || busy.length > 4) continue;
+    const center = stageX(busy[0].stage) + layout.colGap / 2;
+    const pitch = Math.min(14, (layout.colGap - layout.stageW - 16) / (busy.length - 1));
+    busy.sort((a, b) => a.rank - b.rank);
+    busy.forEach(({ flow, points: [start, , , end] }, i) => {
+      const x = center + (i - (busy.length - 1) / 2) * pitch;
+      if (Math.min(Math.abs(x - start[0]), Math.abs(x - end[0])) < 16) return;
+      const points = [start, [x, start[1]], [x, end[1]], end];
+      pathCache.set(flow, { points, d: polylinePath(points) });
+    });
+  }
+}

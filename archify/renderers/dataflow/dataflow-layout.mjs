@@ -78,7 +78,7 @@ export function assignMissingStageRows(dataflow, geometry, {
   canReorder = !dataflow.flows.some(hasPinnedFlowGeometry), verifyPlacement,
 } = {}) {
   return assignStageRows(dataflow.nodes, dataflow.flows, {
-    canReorder, verifyPlacement,
+    canReorder, verifyPlacement, compareStages: geometry.automaticShowcase,
     measureNode: geometry.measureNode,
     areaTop: diagramAreaTop,
     areaBottom: geometry.automaticShowcase ? Infinity : geometry.initialViewBox[1] - layout.stageBottomPad,

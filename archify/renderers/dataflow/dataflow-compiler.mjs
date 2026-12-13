@@ -108,7 +108,7 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
   const compilation = { ...options, discoverFixes, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry, measurePresentationEdit };
   const geometry = measureDataflow(options.dataflow, options.qualityProfile);
   if (!nodes.some(node => node.row === undefined)) return compileAtRows(compilation, geometry);
-  const { baseline, ordered } = assignMissingStageRows(options.dataflow, geometry, {
+  const { baseline, ordered, alternative } = assignMissingStageRows(options.dataflow, geometry, {
     verifyPlacement: discoverFixes ? (index, edit) => {
       const next = compileNodeEdit(index, edit, options.qualityProfile === 'showcase');
       return Boolean(next && nodeEditPreservesLabels(null, next));
@@ -121,7 +121,7 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
     ...compilation, measureSpreadLegend: eligibleSpread, dataflow: { ...options.dataflow, nodes: rows },
   }, geometry, compareRows);
   try {
-    return compileInferredRows(baseline, ordered, compile);
+    return compileInferredRows(baseline, ordered, alternative, compile, options.dataflow.flows);
   } catch (failure) {
     if (!eligibleSpread || !layoutFailure(failure)) throw failure;
     const stages = new Map();
@@ -151,27 +151,49 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
   }
 }
 
-function compileInferredRows(baseline, ordered, compile) {
+function compileInferredRows(baseline, ordered, alternative, compile, flows) {
   if (!ordered) return compile(baseline);
-  let original, diagnostic;
+  const tryLayout = rows => {
+    if (!rows) return null;
+    try { return compile(rows); }
+    catch (error) {
+      if (!layoutFailure(error)) throw error;
+      return null;
+    }
+  };
+  // A clean assignment with fewer bends than the original row changes
+  // would require needs no second full routing pass.
+  const candidate = tryLayout(ordered);
+  if (candidate && !candidate.crossings && candidate.budget.maxBends <= 2 && candidate.budget.maxStretch <= 1.35
+    && baseline.every(node => node.yOffset === undefined && node.height === undefined)) {
+    const lookup = new Map(baseline.map(node => [node.id, node]));
+    const changed = flows.filter(flow => {
+      const from = lookup.get(flow.from), to = lookup.get(flow.to);
+      return from && to && from.stage !== to.stage && from.row !== to.row;
+    });
+    if (candidate.bends < changed.length * 2) return candidate;
+  }
+  const cost = layout => layout.distance + layout.bends * 48 + layout.crossings * 160;
+  function better(original, next) {
+    if (!original || !next) return original || next;
+    const fewerConflicts = next.crossings < original.crossings && next.bends < original.bends;
+    return next.crossings <= original.crossings && cost(next) < cost(original)
+      && (fewerConflicts || next.budget.routesOverSuggestedBends <= original.budget.routesOverSuggestedBends)
+      && next.budget.maxStretch <= Math.max(1.35, original.budget.maxStretch) + 0.0001
+      ? next : original;
+  }
+  let original;
   try {
     original = compile(baseline);
-    if (!original.adjacentCrossings) return original;
   } catch (error) {
     if (!layoutFailure(error)) throw error;
-    diagnostic = error;
+    const recovery = candidate ?? tryLayout(alternative?.());
+    if (recovery) return recovery;
+    throw error;
   }
-  try {
-    const candidate = compile(ordered);
-    if (!original || (candidate.adjacentCrossings < original.adjacentCrossings
-      && candidate.crossings <= original.crossings
-      && candidate.budget.routesOverSuggestedBends <= original.budget.routesOverSuggestedBends
-      && candidate.budget.maxStretch <= original.budget.maxStretch + 0.0001)) return candidate;
-  } catch (error) {
-    if (!layoutFailure(error)) throw error;
-    if (!original) throw diagnostic;
-  }
-  return original;
+  const selected = better(original, candidate);
+  if (!alternative || !selected.crossings || selected !== original) return selected;
+  return better(original, tryLayout(alternative()));
 }
 
 function compileAtRows({
@@ -179,7 +201,7 @@ function compileAtRows({
   measurePresentationEdit, measureSpreadLegend,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
-  function build(rebalancePorts, probe = null, capture = null) {
+  function build(portPlan, probe, capture) {
     // Mirrors the authored minimum in schemas/dataflow.schema.json: a repair that
     // would need a node shorter than the schema allows cannot be offered.
     const minimumNodeHeight = 36;
@@ -203,7 +225,7 @@ function compileAtRows({
     // Move one outgoing arrow off a crowded mixed side when its
     // perpendicular exit has capacity and reaches the target with a clear corner.
 
-    if (automaticShowcase && rebalancePorts) {
+    if (automaticShowcase && portPlan === 'rebalance') {
       const flows = asArray(dataflow.flows);
       for (const node of nodes.values()) {
         const authored = dataflow.nodes.find(item => item.id === node.id);
@@ -246,9 +268,9 @@ function compileAtRows({
       }
     }
 
-    if (rebalancePorts && !automaticSourceSides.size) return null;
-    const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, rebalancePorts, probe,
-      getAutomaticSourceSides: () => automaticSourceSides, stageFrame });
+    if (portPlan === 'rebalance' && !automaticSourceSides.size) return null;
+    const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, probe,
+      automaticSourceSides, stageFrame, separateTracks: portPlan === 'separate' });
     const {
       pathFor, flowSides, automaticPorts, pathCache, routable, related, crossingSegments,
       intersectionCount, crosses, length, foldsBack, supportsAutomaticCrossover,
@@ -296,9 +318,9 @@ function compileAtRows({
     });
   }
 
-  function attempt(rebalancePorts, probe, capture) {
+  function attempt(portPlan, probe, capture) {
     return withIsolatedDiagnosticRecording(() => {
-      try { return build(rebalancePorts, probe, capture); }
+      try { return build(portPlan, probe, capture); }
       catch (error) {
         if (error?.archifyDiagnostics) error.archifyDiagnostics = rendererFailure(error).diagnostics;
         throw error;
@@ -306,19 +328,25 @@ function compileAtRows({
     }, { capture: Boolean(template && discoverFixes) });
   }
 
-  function buildWithBypass(rebalancePorts) {
+  function fits(candidate, baseline) {
+    return candidate.width <= baseline.width && candidate.height <= baseline.height + 36
+      && [...candidate.routes].every(([flow, route]) => {
+        const prior = baseline.routes.get(flow);
+        return route.bends <= prior.bends && route.stretch <= Math.max(1.35, prior.stretch) + 0.0001;
+      });
+  }
+
+  function buildWithBypass(portPlan) {
     let baseline = {};
-    let svg = attempt(rebalancePorts, null, baseline);
+    let svg = attempt(portPlan, null, baseline);
     const tryOptions = (options, withinCrossingBudget) => {
       for (const proposal of options ?? []) {
         const candidate = {};
         try {
-          const proposalSvg = attempt(rebalancePorts, { ...proposal, baseline }, candidate);
+          const proposalSvg = attempt(portPlan, { ...proposal, baseline }, candidate);
           if (proposalSvg === null) continue;
           const before = baseline.routes.get(proposal.flow), after = candidate.routes.get(proposal.flow);
-          if (candidate.width <= baseline.width && candidate.height <= baseline.height + 36
-            && [...candidate.routes].every(([flow, route]) => route.bends <= baseline.routes.get(flow).bends
-              && route.stretch <= Math.max(1.35, baseline.routes.get(flow).stretch) + 0.0001)
+          if (fits(candidate, baseline)
             && after.bends <= 2
             && after.length <= before.length * 1.38
             && withinCrossingBudget(candidate)) {
@@ -343,14 +371,32 @@ function compileAtRows({
       if (!tryOptions(baseline.compactOptions, candidate =>
         candidate.crossings <= originalCrossings && candidate.bends < baseline.bends)) break;
     }
-    return svg;
+    return { svg, baseline };
   }
   try {
-    return buildWithBypass(false);
+    const { svg, baseline } = buildWithBypass('default');
+    // A local detour cannot split a group of overlapping tracks or align
+    // both ends of a return pair. Try one coordinated plan on a contested
+    // gap, retaining the original routes if a label or clearance fails.
+    if (automaticShowcase && (baseline.contested || baseline.mergedTurns)
+      && dataflow.nodes.every(node => node.height === undefined && node.yOffset === undefined)) {
+      try {
+        const { svg: paired, baseline: candidate } = buildWithBypass('separate');
+        if (fits(candidate, baseline) && candidate.crossings <= baseline.crossings
+          && [...candidate.routes].every(([flow, route]) => !hasPinnedFlowGeometry(flow)
+            || JSON.stringify(route.points) === JSON.stringify(baseline.routes.get(flow).points))
+          && candidate.mergedTurns <= baseline.mergedTurns
+          && (candidate.bends < baseline.bends || candidate.crossings < baseline.crossings
+            || candidate.mergedTurns < baseline.mergedTurns)) return paired;
+      } catch (error) {
+        if (!layoutFailure(error)) throw error;
+      }
+    }
+    return svg;
   } catch (initial) {
     if (!layoutFailure(initial)) throw initial;
     try {
-      const recovered = buildWithBypass(true);
+      const { svg: recovered } = buildWithBypass('rebalance');
       if (recovered !== null) return recovered;
     } catch (error) {
       // A failed geometry proposal leaves the original actionable diagnosis.

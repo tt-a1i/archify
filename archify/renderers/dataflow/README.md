@@ -87,6 +87,11 @@ follows actual node bounds, routed points and rendered label plates, leaving
 24px below content plus the 74px stage/legend reserve. Rows and authored routes
 remain authoritative; inactive channel controls do not enlarge the canvas.
 
+For omitted rows, the renderer keeps up to 120 legal assignments per stage.
+The comparison includes same-stage branches and the space needed by flows
+that skip a stage. The final choice accounts for actual turns, crossings
+and distance. Explicit rows and route or caption pins remain authoritative.
+
 Crowded incoming arrows can expand a default node vertically within its row's
 spare space, up to 104px high. Its row centre and text group stay in place, so
 clear same-row outputs remain straight. The 16px corner gutters and 10px node
@@ -97,8 +102,10 @@ still leave very dense inputs crowded; no relationship or label is removed.
 For facing automatic ports less than 16px apart across the route axis, an
 unshared endpoint can align with the spread endpoint when the straight path
 is clear. This preserves the shared slots, the 16px corner gutter, occupied
-ports and authored route/label controls. When both ends are spread or the
-direct path is blocked, the existing perpendicular bridge remains.
+ports and authored route/label controls. When both ends are spread, a second plan can align a whole
+return pair, move a long flow to a free side and separate nested turns.
+It runs only on crowded automatic routes. Both plans must pass layout
+validation, and a switch cannot increase bends or crossing counts.
 When obstacle routing reverses a branch's initial travel direction, a shared
 side can reorder its existing slots by the settled routes' first turns. This
 tries at most 16 fully automatic groups of two to eight ports before placing

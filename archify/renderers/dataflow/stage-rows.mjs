@@ -40,7 +40,7 @@ function placementGroups(stages, candidates) {
   return groups.map(({ indices }) => indices.sort((a, b) => a - b));
 }
 
-export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop, areaBottom, verifyPlacement }) {
+export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop, areaBottom, verifyPlacement, compareStages }) {
   const stages = new Map();
   const placed = new Map();
   const candidates = nodes.map((node, i) => {
@@ -140,8 +140,22 @@ export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop
 
   const baseline = nodes.map((node, i) => node.row === undefined ? { ...node, row: placed.get(i).row } : node);
   // Keep the same bounded scene size as the finished-route search.
-  if (!canReorder || flows.length > 48) return { baseline };
+  if (!canReorder || !flows.length || flows.length > 48) return { baseline };
 
+  const local = () => orderNeighbours(nodes, flows, baseline, stages, candidates, placed, canPlace);
+  if (!compareStages) return local();
+  const ordered = orderStages(nodes, flows, baseline, stages, candidates, new Map(placed), canPlace);
+  if (!ordered) return local();
+  // On a crowded grid, neighbouring columns can have a better local
+  // solution. Defer that search until the finished global routes need it.
+  const alternative = () => {
+    const rows = local().ordered;
+    return rows?.some((node, i) => node.row !== ordered[i].row) ? rows : undefined;
+  };
+  return { baseline, ordered, alternative };
+}
+
+function orderNeighbours(nodes, flows, baseline, stages, candidates, placed, canPlace) {
   const rowOf = i => placed.get(i).row;
   const indexOf = new Map(nodes.map((node, i) => [node.id, i]));
   const boundaries = new Map();
@@ -230,4 +244,107 @@ export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop
   }
   return { baseline, ordered: best < initial
     ? baseline.map((node, i) => rowOf(i) === node.row ? node : { ...node, row: rowOf(i) }) : undefined };
+}
+
+function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlace) {
+  // Keep the best prefix ending at each possible assignment of a stage.
+  // Five rows bound this to 5! states per stage. Adjacent stages are solved
+  // jointly; a longer flow is scored against the actual prefix it traverses.
+  const indices = new Map(nodes.map((node, i) => [node.id, i]));
+  const linked = new Set();
+  const edges = [];
+  for (const flow of flows) {
+    const from = indices.get(flow.from), to = indices.get(flow.to);
+    if (from === undefined || to === undefined || from === to) continue;
+    const [a, b] = nodes[from].stage <= nodes[to].stage ? [from, to] : [to, from];
+    const left = nodes[a].stage, right = nodes[b].stage;
+    linked.add(a);
+    linked.add(b);
+    edges.push({ a, b, left, right });
+  }
+  const pitch = rowTops[1] - rowTops[0];
+  // Use the router's pixel costs. An order inversion is especially costly
+  // here: fixing it later may require leaving and re-entering the gap.
+  const bend = 48, crossing = 160;
+  const inversion = 3 * crossing;
+  const original = baseline.map(node => node.row);
+  let prefixes = [{ rows: original.slice(), cost: 0 }];
+  for (const stage of [...stages.keys()].sort((a, b) => a - b)) {
+    const group = stages.get(stage);
+    const movable = group.filter(i => candidates[i] && linked.has(i));
+    // Account for a stage-skipping flow as it passes each intermediate
+    // column, instead of discovering at the target that its lane is blocked.
+    const vertical = edges.filter(edge => edge.left === stage && edge.right === stage);
+    const tracks = edges.filter(edge => edge.left < stage && edge.right >= stage)
+      .map(({ a, b, right }) => [a, right === stage ? b : a]);
+
+    function cost(rows) {
+      let score = 0;
+      for (const { a, b } of vertical) {
+        const span = Math.abs(rows[a] - rows[b]);
+        score += span * pitch;
+        if (rows[a] > rows[b]) score += bend;
+        for (const i of group) {
+          if ((rows[i] - rows[a]) * (rows[i] - rows[b]) < 0) score += inversion;
+        }
+      }
+      for (let i = 0; i < tracks.length; i++) {
+        const [a, b] = tracks[i];
+        if (a === b) {
+          if (group.some(index => rows[index] === rows[a])) score += 4 * bend + 2 * crossing;
+          if (vertical.some(({ a: u, b: v }) => (rows[u] - rows[a]) * (rows[v] - rows[a]) < 0)) score += 2 * crossing;
+        } else if (rows[a] !== rows[b]) {
+          score += Math.abs(rows[a] - rows[b]) * pitch + 2 * bend;
+        }
+        for (let j = 0; j < i; j++) {
+          const [c, d] = tracks[j];
+          if ((rows[a] - rows[c]) * (rows[b] - rows[d]) < 0) score += inversion;
+        }
+      }
+      return score;
+    }
+
+    const next = [];
+    for (const i of movable) placed.delete(i);
+    function search(depth) {
+      if (depth === movable.length) {
+        // A prefix doesn't own the current column yet. Reuse those cells
+        // for scoring and copy just the winning predecessor for each state.
+        let best = Infinity, winner;
+        const movement = movable.reduce((total, i) => total + Math.abs(placed.get(i).row - original[i]), 0);
+        for (const prefix of prefixes) {
+          if (prefix.cost >= best) continue;
+          const { rows } = prefix;
+          for (const i of movable) rows[i] = placed.get(i).row;
+          const score = prefix.cost + cost(rows);
+          if (score < best) {
+            best = score;
+            winner = rows;
+          }
+        }
+        next.push({ rows: winner.slice(), cost: best + movement });
+        return;
+      }
+      const i = movable[depth];
+      for (const box of candidates[i]) {
+        if (!canPlace(box, placed.values())) continue;
+        placed.set(i, box);
+        search(depth + 1);
+        placed.delete(i);
+      }
+    }
+    search(0);
+    for (const i of movable) placed.set(i, candidates[i][original[i]]);
+    prefixes = next;
+  }
+  const { rows } = prefixes.reduce((a, b) => a.cost <= b.cost ? a : b);
+  if (rows.every((row, i) => row === original[i])) return undefined;
+  // Two unusually wide automatic boxes can reach across a stage boundary.
+  const verified = [];
+  for (const [i, row] of rows.entries()) {
+    const box = candidates[i]?.[row] ?? placed.get(i);
+    if (!canPlace(box, verified)) return undefined;
+    verified.push(box);
+  }
+  return baseline.map((node, i) => rows[i] === node.row ? node : { ...node, row: rows[i] });
 }

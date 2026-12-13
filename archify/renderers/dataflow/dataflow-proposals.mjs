@@ -49,6 +49,15 @@ export function labelEditFits(index, before, after) {
   return true;
 }
 
+// A fan can have zero proper intersections while its branches share a
+// vertical shaft. Treat a shared stroke as a reason to try separate turns.
+function sharedTurn(a, b) {
+  if (a.length !== 4 || b.length !== 4 || a[1][0] !== a[2][0] || b[1][0] !== b[2][0]
+    || Math.abs(a[1][0] - b[1][0]) >= 4) return false;
+  return Math.min(Math.max(a[1][1], a[2][1]), Math.max(b[1][1], b[2][1]))
+    - Math.max(Math.min(a[1][1], a[2][1]), Math.min(b[1][1], b[2][1])) >= 8;
+}
+
 export function createDataflowProposals({
   dataflow, nodes, viewBox, probe, capture, automaticShowcase, verifyNodeRowEdit, measurePresentationEdit,
   measureSpreadLegend, discoverFixes, measureNodeEditGeometry, compareRows, getValidation, template, qualityProfile, ensureAutoLegendFits,
@@ -209,7 +218,7 @@ export function createDataflowProposals({
       }
       throw error;
     }
-    if (capture && automaticShowcase && routable.length <= 48) {
+    if (capture && (automaticShowcase || compareRows) && routable.length <= 48) {
       const terminalUses = (node, side) => routable.some(flow => {
         const sides = flowSides(flow);
         return (flow.from === node && sides.fromSide === side) || (flow.to === node && sides.toSide === side);
@@ -219,13 +228,24 @@ export function createDataflowProposals({
       let bends = 0;
       const routes = new Map(), crossedPairs = new Map();
       const crossedFlows = new Set();
+      let contested = false, mergedTurns = 0;
+      const pinned = new Set(routable.filter(hasPinnedFlowGeometry));
       const labels = new Map(resolvedLabelRects.map(rect => [rect.relation, rect]));
       for (const [index, flow] of routable.entries()) {
         const points = pathFor(flow).points;
         const routeBends = Math.max(0, normalizeRoutePoints(points).length - 2);
         bends += routeBends;
         for (const [otherIndex, other] of routable.slice(index + 1).entries()) {
-          const count = intersectionCount(points, pathFor(other).points);
+          const peer = pathFor(other).points;
+          const count = intersectionCount(points, peer);
+          if (!pinned.has(flow) && !pinned.has(other)) {
+            if (flow.from === other.from || flow.to === other.to) {
+              if (count) contested = true;
+              if (sharedTurn(points, peer)) mergedTurns++;
+            }
+            if (flow.from === other.to && flow.to === other.from
+              && (routeBends >= 4 || peer.length >= 6)) contested = true;
+          }
           if (count) {
             crossedPairs.set(index * routable.length + index + 1 + otherIndex, count);
             crossedFlows.add(flow);
@@ -244,7 +264,7 @@ export function createDataflowProposals({
       }
       if (probe && !bypassInkIsClear(routes, labels)) return null;
       for (const [flow, { bends }] of routes) {
-        if (probe || options.length >= 4) break;
+        if (!automaticShowcase || probe || options.length >= 4) break;
         if (hasPinnedFlowGeometry(flow)) continue;
         const from = nodes.get(flow.from), to = nodes.get(flow.to);
         const span = Math.abs(from.stage - to.stage);
@@ -291,8 +311,8 @@ export function createDataflowProposals({
           > (crossedPairs.get(Math.min(index, i) * routable.length + Math.max(index, i)) ?? 0))) return;
         options.push({ flow, side, rail, points });
       }
-      const compactOptions = compactBottomBypasses(routes);
-      Object.assign(capture, { crossings, crossedPairs, bends, routes, options, compactOptions,
+      const compactOptions = automaticShowcase ? compactBottomBypasses(routes) : [];
+      Object.assign(capture, { crossings, crossedPairs, bends, routes, options, compactOptions, contested, mergedTurns,
         width: viewBox[0], height: viewBox[1] });
     }
     const svg = renderSvg();
@@ -302,25 +322,13 @@ export function createDataflowProposals({
       return { points: pathFor(flow).points, ...flowSides(flow) };
     };
     const result = { svg, referenceLabelGeometry, endpointRoute, nodeEditGeometry: repairGeometry };
-    if (!compareRows) return result;
-    // Measure the final routes, including any accepted bypass. A better layer
-    // ordering can still produce exactly the same crossings around labels.
-    let crossings = 0, adjacentCrossings = 0;
-    const boundary = flow => {
-      const from = nodes.get(flow.from).stage, to = nodes.get(flow.to).stage;
-      return Math.abs(from - to) === 1 ? Math.min(from, to) : -1;
-    };
-    for (let i = 0; i < routable.length; i++) {
-      const flow = routable[i], stage = boundary(flow);
-      for (let j = 0; j < i; j++) {
-        const other = routable[j];
-        const count = intersectionCount(pathFor(flow).points, pathFor(other).points);
-        crossings += count;
-        if (stage >= 0 && boundary(other) === stage) adjacentCrossings += count;
-      }
-    }
-    return { ...result, crossings, adjacentCrossings,
-      budget: routeBudgetMetrics({ routedRelations: routable.map(pathFor) }) };
+    if (!compareRows || !capture?.routes) return result;
+    // These are the finished routes, including any accepted bypass. The
+    // proposal search has already measured every pair of paths.
+    const { crossings, bends, routes } = capture;
+    const paths = [...routes.values()];
+    return { ...result, crossings, bends, distance: paths.reduce((sum, route) => sum + route.length, 0),
+      budget: routeBudgetMetrics({ routedRelations: paths }) };
 
     function bypassInkIsClear(routes, labels) {
       const footprint = rect => rect && [rect.lx, rect.ly, rect.width, rect.height, rect.lines];

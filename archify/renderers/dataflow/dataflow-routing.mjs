@@ -1,12 +1,15 @@
 import { asArray, collectAmbiguousCorridors, collectBorderRuns, collectRouteRhythmIssues, anchor, automaticPortSpread, alignAutomaticFacingPorts, automaticPortRhythmBridge, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, polylineSegments as segmentsOf, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide, chosenSide, polylinePath, properSegmentIntersection } from '../shared/geometry.mjs';
 
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
+import { alignReturnTracks, bypassRail, reserveBypasses, separateElbows } from './dataflow-tracks.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { flowStrokeWidth, layout, stageX, diagramAreaTop, nodeGap, rowTops, portSpan } from './dataflow-layout.mjs';
 
 export function createDataflowRouting({
-  dataflow, nodes, viewBox, automaticShowcase, rebalancePorts, probe, getAutomaticSourceSides, stageFrame,
+  dataflow, nodes, viewBox, automaticShowcase, probe, automaticSourceSides, stageFrame, separateTracks,
 }) {
+    const trackSides = new Map();
+    if (separateTracks) reserveBypasses(dataflow.flows, nodes, trackSides, flow => flowSides(flow, null));
     // Seven incoming arrows cannot fit on a 58px box after the corner gutters.
     // Use spare row space around its centre, so clear same-row outputs stay
     // straight. Explicit geometry and incident route/label pins stay authoritative.
@@ -54,6 +57,16 @@ export function createDataflowRouting({
 
     function routeVia(flow, from, to, start, end) {
       if (flow.via) return flow.via;
+      if (trackSides.has(flow)) {
+        const { fromSide, toSide } = trackSides.get(flow);
+        const y = fromSide === toSide ? bypassRail(start, end, fromSide)
+          : end[1] - Math.sign(end[1] - start[1]) * 16;
+        return [[start[0], y], [end[0], y]];
+      }
+      if (earlyTurns.has(flow)) {
+        const x = start[0] + Math.sign(end[0] - start[0]) * 16;
+        return [[x, start[1]], [x, end[1]]];
+      }
       switch (flow.route || 'auto') {
         case 'straight':
           return [];
@@ -141,8 +154,9 @@ export function createDataflowRouting({
       const to = nodes.get(flow.to);
       if (bypass?.flow === flow) return { fromSide: bypass.side, toSide: bypass.side };
       if (bypass?.baseline.routes.has(flow)) return bypass.baseline.routes.get(flow).sides;
+      if (trackSides.has(flow)) return trackSides.get(flow);
       return {
-        fromSide: chosenSide(flow.fromSide, getAutomaticSourceSides().get(flow) || defaultFromSide(from, to)),
+        fromSide: chosenSide(flow.fromSide, automaticSourceSides.get(flow) || defaultFromSide(from, to)),
         toSide: chosenSide(flow.toSide, defaultToSide(from, to)),
       };
     }
@@ -153,7 +167,18 @@ export function createDataflowRouting({
     const automaticPorts = automaticPortSpread(dataflow.flows, nodes, {
       sideFor: (flow, endpoint) => flowSides(flow)[endpoint === 'source' ? 'fromSide' : 'toSide'],
       maxSpacing: 18,
+      orderFor(flow, end, side) {
+        if (!separateTracks || (side !== 'left' && side !== 'right')) return;
+        const [node, other] = end === 'source' ? [nodes.get(flow.from), nodes.get(flow.to)]
+          : [nodes.get(flow.to), nodes.get(flow.from)];
+        // On a tie the nearer destination turns first. With default
+        // rows, at most four stage steps cannot reverse the row order.
+        return other.cy + Math.sign(node.cy - other.cy) * Math.abs(node.stage - other.stage);
+      },
     });
+
+    const earlyTurns = separateTracks && !probe
+      ? alignReturnTracks(dataflow.flows, nodes, automaticPorts, flowSides) : new Set();
 
     function pathFor(flow) {
       if (pathCache.has(flow)) return pathCache.get(flow);
@@ -321,6 +346,8 @@ export function createDataflowRouting({
             includeSharedEndpoints: () => true,
           }).length));
     }
+
+    if (separateTracks && !probe) separateElbows(routable, nodes, pathFor, pathCache);
 
     // Preset paths can cross unrelated flows. Prefer a short clear detour, but
     // give resolved crossings the same finite reading cost as Architecture rather

@@ -1304,8 +1304,13 @@ test('rowless rejected-grid recovery needs a complete Showcase check and keeps i
   assert.deepEqual(dataflow, original);
 });
 
-test('a failed spread of rowless joint-label-routing preserves the compact failure and diagnostic recording', () => {
+test('row inference fits the dense grid and retains the compact diagnostic when all options fail', () => {
   const dataflow = rowlessDataflow('joint-label-routing');
+  // The original rowless case now fits. A wider caption still exhausts
+  // both the inferred layout and the independent spread recovery.
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase', discoverFixes: false });
+  assert.ok(dataflow.flows.every(flow => svg.includes(flow.label)));
+  dataflow.flows.find(flow => flow.id === 'f3').label += ' 记录';
   const options = { dataflow, qualityProfile: 'showcase', discoverFixes: false };
   const compact = dataflowFailure(options);
   assert.ok(compact.failure.diagnostics.some(({ code }) => code === 'composition/label-route-clearance'));
