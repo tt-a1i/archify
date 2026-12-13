@@ -286,6 +286,27 @@ test('two clients exchanging data with one store keep separate, traceable round 
   }
 });
 
+test('a fourth box between two clients and their store leaves separate query and reply lanes', () => {
+  const edges = [
+    ['extra', 'vault', 'Prompt data'], ['query', 'record', 'Reply'],
+    ['query', 'vault', '读取凭据'], ['vault', 'query', 'Prompt data'],
+    ['issue', 'report', 'Log queue'], ['issue', 'vault', '查询结果'], ['vault', 'issue', '读取凭据'],
+  ];
+  const ids = ['sync', 'save', 'check', 'reply', 'summary', 'access', 'answer'];
+  const paths = routeGrid(
+    [['issue', 0, 1], ['vault', 1, 1], ['query', 0, 0], ['record', 1, 0], ['extra', 0, 2], ['report', 2, 1]],
+    edges.map((edge, index) => [...edge, { id: ids[index] }]),
+  );
+  const [, direct, query, reply] = paths;
+  assert.equal(direct.length, 2);
+  for (const path of [query, reply]) {
+    assert.equal(path.length, 4);
+    assert.equal(path[1][1], path[2][1]);
+  }
+  assert.notEqual(query[1][1], reply[1][1]);
+  assertSeparateTracks(paths, edges);
+});
+
 test('an intervening read/write hub leaves a free approach to a target above or below it', () => {
   for (const stage of [0, 1]) for (const row of [0, 2]) {
     const nodes = [['client', stage, row], ['lookup', stage, 1], ['check', stage, 2 - row],

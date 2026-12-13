@@ -443,7 +443,7 @@ function compileAtRows({
   }
 
   function finishTerminals(svg, baseline, portPlan) {
-    if (baseline.crossings < 2 && ![...baseline.routes.values()].some(route => route.bends >= 4)) return svg;
+    if (baseline.crossings < 2 && ![...baseline.routes.values()].some(route => route.bends >= 4)) return { svg, baseline };
     // Regenerate the second option against the accepted first route. The
     // ordinary proposal checks still verify labels, pins and painted ink.
     const tried = new Set();
@@ -466,7 +466,7 @@ function compileAtRows({
         if (!layoutFailure(error)) throw error;
       }
     }
-    return svg;
+    return { svg, baseline };
   }
   try {
     let { svg, baseline, portPlan } = buildWithBypass({ mode: 'default' });
@@ -526,6 +526,9 @@ function compileAtRows({
       if (exchanges.size || baseline.mergedTurns) {
         consider({ channels: portPlan.channels, detached: remaining, exchanges });
       }
+      // Compare paired channels with a fully routed baseline. A single
+      // terminal adjustment can already eliminate several crossings.
+      ({ svg, baseline } = finishTerminals(svg, baseline, portPlan));
       if (baseline.bends >= 4 && (baseline.crossings || baseline.contested || baseline.mergedTurns)) {
         const turn = diagonalExchange(dataflow, baseline.routes);
         if (turn) {
@@ -535,18 +538,25 @@ function compileAtRows({
           consider({ channels, detached: detachedFlowLabels(baseline.routes), exchanges, turn });
         }
       }
-      return finishTerminals(svg, baseline, portPlan);
+      return svg;
     }
     return compareRows ? { ...svg, finishRouting } : finishRouting();
   } catch (initial) {
     if (!layoutFailure(initial)) throw initial;
-    try {
-      const { svg: recovered } = buildWithBypass({ mode: 'rebalance' });
-      if (recovered !== null) return recovered;
-    } catch (error) {
-      // A failed geometry proposal leaves the original actionable diagnosis.
-      // Unexpected implementation errors still escape with their own stack.
-      if (!layoutFailure(error)) throw error;
+    const retries = [{ mode: 'rebalance' }];
+    if (automaticShowcase && !compareRows && !dataflow.flows.some(hasPinnedFlowGeometry)
+      && !dataflow.nodes.some(node => node.height !== undefined || node.yOffset !== undefined)) {
+      const turn = diagonalExchange(dataflow);
+      if (turn) retries.push({ mode: 'separate', turn });
+    }
+    for (const plan of retries) {
+      try {
+        const { svg: recovered } = buildWithBypass(plan);
+        if (recovered !== null) return recovered;
+      } catch (error) {
+        // A failed geometry proposal leaves the original actionable diagnosis.
+        if (!layoutFailure(error)) throw error;
+      }
     }
     throw initial;
   }

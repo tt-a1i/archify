@@ -140,7 +140,13 @@ export function createDataflowRouting({
           }
           if (automaticShowcase && fromVertical && toVertical) {
             if (Math.abs(start[0] - end[0]) < 0.0001) return [];
-            const midY = (start[1] + end[1]) / 2;
+            let midY = (start[1] + end[1]) / 2;
+            if (turn?.parallel && (flow === turn.out || flow === turn.back)) {
+              // The two port pairs have the same left-to-right order.
+              // Turn the inside track first, mirrored on a rising pair.
+              const diagonal = Math.sign((end[1] - start[1]) * (end[0] - start[0]));
+              midY -= diagonal * Math.sign(start[0] - from.cx) * (layout.labelH / 2 + 2);
+            }
             return [[start[0], midY], [end[0], midY]];
           }
           if (Math.abs(start[1] - end[1]) < 4) return [];
@@ -172,8 +178,8 @@ export function createDataflowRouting({
       const to = nodes.get(flow.to);
       if (bypass?.flow === flow) return bypass.sides ?? { fromSide: bypass.side, toSide: bypass.side };
       if (bypass?.baseline.routes.has(flow)) return bypass.baseline.routes.get(flow).sides;
-      if (turn?.out === flow) return { fromSide: turn.vertical, toSide: turn.horizontal };
-      if (turn?.back === flow) return { fromSide: turn.horizontal, toSide: turn.vertical };
+      if (turn?.out === flow) return { fromSide: turn.hubSide, toSide: turn.peerSide };
+      if (turn?.back === flow) return { fromSide: turn.peerSide, toSide: turn.hubSide };
       if (trackSides.has(flow)) return trackSides.get(flow);
       return {
         fromSide: chosenSide(flow.fromSide, automaticSourceSides.get(flow) || defaultFromSide(from, to)),
