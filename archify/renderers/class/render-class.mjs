@@ -26,7 +26,7 @@ import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeItemAttrs, changeLegendEntries, changeNodeAttrs, changeReviewFor, isChangeMarked, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
 import { bandedLayout, resolveEntityPos } from '../erd/grid.mjs';
-import { needsGridPlacement, placementCandidates, selectGridPlan } from '../erd/grid-placement.mjs';
+import { needsGridPlacement, offerGridRepair, placementCandidates, selectGridPlan } from '../erd/grid-placement.mjs';
 import {
   anchor,
   asArray,
@@ -1661,6 +1661,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
           const errors = diagnostics.filter(({ severity }) => severity === 'error');
           if (!finiteTypeGeometry || !canVerifyClassRepair() || !errors.length) return;
           if (!fixedCanvas) {
+            offerGridRepair(cd, 'types', errors, changes => verifyClassChanges(changes).verified);
             if (relationships.length || errors.length > 8 || !errors.every(({ code, subject, evidence }) =>
               code === 'class/type-outside-canvas' && subject.path.endsWith('/pos')
               && (evidence.overflow.left > 0 || evidence.overflow.top > 0)

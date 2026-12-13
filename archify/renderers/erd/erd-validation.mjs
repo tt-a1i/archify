@@ -1,3 +1,4 @@
+import { offerGridRepair } from './grid-placement.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
@@ -834,6 +835,9 @@ export function createErdValidation({ er, template, sourceEvidence, discoverFixe
         diagnostics: [...duplicates, ...canvasDetails, ...headerDetails, ...domainDetails, ...portSpacingDetails, ...attributeDetails, ...overlapDetails, ...referenceDetails],
         enrichDiagnostics(diagnostics) {
           const errors = diagnostics.filter(({ severity }) => severity === 'error');
+          if (offerFixes && finiteEntityGeometry) {
+            offerGridRepair(er, 'entities', errors, changes => sceneProbe(false)(changes, applyRepairChanges));
+          }
           if (!fixedCanvas && canProbe && !relationships.length && errors.length && errors.length <= 8
             && errors.every(({ code, subject, evidence }) =>
               code === 'erd/entity-outside-canvas' && subject.path.endsWith('/pos')

@@ -2,17 +2,42 @@ import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX } from '../shared/desktop-readability.mjs';
 import { hasAuthoredRouteGeometry } from '../architecture/routing-geometry.mjs';
 import { inspectGridRoutes } from '../architecture/grid-crossings.mjs';
+import { addVerifiedSceneRepair } from '../shared/reference-repair.mjs';
 import { domainOrders } from './domain-placement.mjs';
 
 // The Class and ER schemas admit rows and columns 0 through 12. A partial
 // placement still belongs to the author, including a single coordinate.
 const bands = 13;
 
-export function needsGridPlacement(diagram, boxes) {
+function freeGrid(diagram, boxes) {
   return !diagram.meta?.viewBox && boxes.length > 0 && boxes.length <= bands * bands
-    && boxes.every(box => box.row === undefined && box.col === undefined && box.pos === undefined)
+    && boxes.every(box => box.pos === undefined)
     && (diagram.relationships ?? []).every(edge => !hasAuthoredRouteGeometry(edge.via?.length === 0 ? { ...edge, via: undefined } : edge)
       && !hasAuthoredLabelPlacement(edge) && [edge.fromSide, edge.toSide].every(side => !side || side === 'auto'));
+}
+
+export function needsGridPlacement(diagram, boxes) {
+  return boxes.every(box => box.row === undefined && box.col === undefined) && freeGrid(diagram, boxes);
+}
+
+const canSearch = (count, links) => count <= 28 && links.length <= 36;
+
+// The original grid remains authoritative. Offer a single verified alternative
+// only when a full set of cells is the only geometry the author would release.
+export function offerGridRepair(diagram, collection, errors, verify) {
+  const boxes = diagram[collection];
+  if (!canSearch(boxes.length, diagram.relationships ?? []) || !freeGrid(diagram, boxes)
+    || !boxes.every(box => Number.isInteger(box.row) && Number.isInteger(box.col))
+    || errors.some(issue => !issue.code.startsWith('composition/') || issue.evidence.verifiedRepair)) return;
+  const crossing = errors.find(issue => issue.code === 'composition/proper-crossing');
+  if (!crossing) return;
+  const changes = boxes.flatMap((_, index) => ['row', 'col'].map(field =>
+    ({ op: 'remove', path: `/${collection}/${index}/${field}` })));
+  if (!verify(changes)) return;
+  addVerifiedSceneRepair(diagram, [crossing], {
+    kind: 'optional-grid-placement', changes,
+    condition: `If every grid cell is flexible, use automatic placement for all ${collection}. To remove row and col, `,
+  });
 }
 
 // Compare complete drawings, including markers and labels, only when
@@ -256,7 +281,7 @@ export function placementCandidates(boxes, relationships, grid, minimumFont, max
   const limit = font => font * DESKTOP_READER_DIAGRAM_WIDTH / MIN_PROJECTED_NODE_TEXT_PX;
   const minCols = Math.ceil(count / bands);
   const maxCols = Math.min(count, 5, Math.ceil(Math.sqrt(count * 1.75)));
-  const search = count <= 28 && links.length <= 36;
+  const search = canSearch(count, links);
   const tags = boxes.map(box => box.tag).filter(Boolean);
   if (new Set(tags).size < tags.length) {
     const placements = domainCandidates(boxes, links, grid, minCols, Math.max(minCols, maxCols),
