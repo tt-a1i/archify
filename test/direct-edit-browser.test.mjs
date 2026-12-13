@@ -690,6 +690,45 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
   assert.ok(viewport.scale > 1 && viewport.x + viewport.width >= card.x + card.width &&
     viewport.y + viewport.height >= card.y + card.height, 'camera reveals the moved card');
 
+  await t.test('editing a tagged icon card keeps its text column, tone and reset geometry', async () => {
+    const doc = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json')));
+    const input = path.join(tmp, 'tagged.architecture.json');
+    const artifact = path.join(tmp, 'tagged.html');
+    Object.assign(doc.components.find(c => c.id === 'api'),
+      { label: 'API', sublabel: undefined, tag: 'Production', icon: 'gateway', brand: 'github' });
+    fs.writeFileSync(input, JSON.stringify(doc));
+    await renderFixture('architecture', input, artifact);
+    await open('', artifact);
+    const before = await download('svg');
+    await key('E', shift);
+    const colors = () => run(`(() => {
+      const glyph = document.querySelector('${api} [data-semantic-sigil="gateway"]');
+      return [getComputedStyle(glyph).stroke, getComputedStyle(glyph.querySelector('.sigil-badge')).fill];
+    })()`);
+    const initial = await colors();
+    assert.equal(await run(`Archify.directEdit.applyPatch({...Archify.directEdit.patch(), nodes: {api: {
+      label: 'Worker 核验读取请求', sublabel: 'Updated by the review team', tone: 'security'
+    }}})`), true);
+    const changed = await colors();
+    assert.ok(changed.every((color, index) => color !== initial[index]));
+    assert.equal(await run(`(() => {
+      const g = document.querySelector('${api}');
+      const tile = g.querySelector('.sigil-badge').getBoundingClientRect();
+      const brand = g.querySelector('.brand-mark-badge').getBoundingClientRect();
+      const rows = [...g.querySelectorAll(':scope > text')].sort((a,b) => a.getBBox().y - b.getBBox().y);
+      return rows.length === 3 && rows.every((el, i) => {
+        const box = el.getBoundingClientRect();
+        return el.getAttribute('text-anchor') === 'start' && el.getAttribute('x') === rows[0].getAttribute('x')
+          && box.left > tile.right && (box.right < brand.left || box.top > brand.bottom)
+          && el.getComputedTextLength() <= Number(el.dataset.cardWidth) + 0.01
+          && (!i || box.top >= rows[i-1].getBoundingClientRect().bottom);
+      });
+    })()`), true);
+    await click('#edit-reset');
+    assert.deepEqual(await colors(), initial);
+    assert.deepEqual(await download('svg'), before);
+  });
+
   for (const [kind, fixture, id] of [
     ['sequence', 'cache-miss-request', 'api'],
     ['timeline', 'payment-incident', 'deploy'],

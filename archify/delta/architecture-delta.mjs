@@ -1,6 +1,7 @@
 import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
 import { parseRepositoryRemote } from '../renderers/shared/repository-location.mjs';
 import { parse } from '../story/vendor/html-parser.mjs';
+import { rectsOverlap } from '../renderers/shared/geometry.mjs';
 
 const COMPARATOR_VERSION = 1;
 const CANONICAL_VERSION = 1;
@@ -391,13 +392,20 @@ function markerFor(state) {
   return ({ added: '+', removed: '−', changed: '~', moved: '↔', 'moved-from': '↔', rerouted: '↔', 'geometry-changed': '↔', 'evidence-changed': 'E' })[state] || '';
 }
 
+function cardBounds(group) {
+  const box = group.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/);
+  if (!box) return null;
+  const [x, y, width, height] = box.slice(1).map(Number);
+  return { x, y, width, height };
+}
+
 function addNodeMarker(group, state) {
   const symbol = markerFor(state);
   if (!symbol) return group;
-  const box = group.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)"/);
+  const box = cardBounds(group);
   if (!box) return group;
-  const x = Number(box[1]) + Number(box[3]) - 9;
-  const y = Number(box[2]) + 9;
+  const x = box.x + box.width - 9;
+  const y = box.y + 9;
   return group.replace(/<\/g>$/, `\n          <g class="delta-node-marker" aria-hidden="true"><circle cx="${x}" cy="${y}" r="8"/><text x="${x}" y="${y + 3}" text-anchor="middle">${symbol}</text></g>\n        </g>`);
 }
 
@@ -594,7 +602,17 @@ export function buildDeltaSvg(baseSvg, headSvg, receipt) {
 
   for (const change of nodes.values()) {
     if (change.status === 'removed') baseNodePhantoms.push(forceElementState(elementById(baseSvg, 'node', change.id), 'removed', change.classifications));
-    else if (change.classifications.includes('geometry')) baseNodePhantoms.push(forceElementState(elementById(baseSvg, 'node', change.id), 'moved-from', change.classifications));
+    else if (change.classifications.includes('geometry')) {
+      let original = elementById(baseSvg, 'node', change.id);
+      const before = cardBounds(original);
+      const after = cardBounds(elementById(headSvg, 'node', change.id));
+      // A short move would leave a clipped copy of the old title and badge
+      // poking out behind the new card. Keep the old frame, title and marker.
+      if (before && after && rectsOverlap(before, after)) {
+        original = original.replace(/(<rect [^>]*data-animate="node"[^>]*\/>)[\s\S]*<\/g>$/, '$1\n        </g>');
+      }
+      baseNodePhantoms.push(forceElementState(original, 'moved-from', change.classifications));
+    }
   }
   for (const change of edges.values()) {
     if (change.status === 'removed' || change.classifications.includes('topology')) {

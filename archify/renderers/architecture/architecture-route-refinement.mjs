@@ -1,3 +1,4 @@
+import { connectorPathSegments } from '../shared/connector-style.mjs';
 import { junctionBends } from './junction-placement.mjs';
 import {
   measuredCrossingPairs, overBudgetPerpendicularRoutes, crossingPlacementCandidates,
@@ -7,7 +8,6 @@ import {
 import { hasAuthoredLabelPlacement, pinnedLabelClearance, pinnedLabelLaneObstacles } from './routing.mjs';
 import { frameLanePlacements } from './frame-lane-placement.mjs';
 import { prepareCrossingPath, drawnPathViolatesClearance, drawnPathRectClearance } from '../shared/route-crossings.mjs';
-import { roundedPathSegments } from '../shared/geometry.mjs';
 import {
   sceneBudget, exceedsRouteBudget, addsCrossings, hasAutomaticRouteGeometry, measureCandidateScene,
   refitBoxesToMargin, betterScore, pinnedLabelsPreserved, preservesLabels, meetsDesktopTextFloor,
@@ -240,7 +240,7 @@ export function createRouteRefinements({
   function routesObscuringPinnedLabels(scene, pins) {
     return scene.routes.flatMap(({ relation, points }) => {
       if (!hasAutomaticRouteGeometry(relation)) return [];
-      const path = prepareCrossingPath(roundedPathSegments(points, 8));
+      const path = prepareCrossingPath(connectorPathSegments(points));
       const clearance = pinnedLabelClearance(relation);
       const blocked = pins.filter(pin => pin.relation !== relation
         && drawnPathViolatesClearance(path, pin, clearance));
@@ -331,7 +331,7 @@ export function createRouteRefinements({
     // attached to their labels and preserving the rest of the label checks.
     const detachedPins = new Set(pins.filter(pin => {
       const { points } = initialRouter.pathFor(pin.relation);
-      return drawnPathRectClearance(prepareCrossingPath(roundedPathSegments(points, 8)), pin, 20) > 20;
+      return drawnPathRectClearance(prepareCrossingPath(connectorPathSegments(points)), pin, 20) > 20;
     }).map(pin => String(pin.relationIndex)));
     const translationAttemptLimit = 8;
     for (const [dx, dy] of pinnedLabelTranslations(blockedRoutes)) {

@@ -137,7 +137,7 @@ test('a rounded crossing diagnostic cites the original polyline segment', async 
   assert.equal(result.status, 1);
   const report = JSON.parse(result.stdout);
   const { evidence } = report.diagnostics.find(({ code }) => code === 'composition/proper-crossing');
-  assert.deepEqual(evidence.point, [298, 222]);
+  assert.deepEqual(evidence.point, [297, 223]);
   assert.equal(evidence.segmentIndex, 3);
   assert.equal(evidence.otherSegmentIndex, 0);
 });

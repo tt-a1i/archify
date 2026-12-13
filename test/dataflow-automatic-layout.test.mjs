@@ -192,7 +192,7 @@ async function renderedFootprint(t, diagram) {
     html,
     metrics: receipt.composition.metrics,
     width: Number(html.match(/<svg viewBox="0 0 (\d+) /)[1]),
-    plates: [...html.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="16" rx="4" class="c-mask"/g)].map(match => match.slice(1).map(Number)),
+    plates: [...html.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="16" rx="[^"]+" class="c-mask(?: c-pill[^"]*)?"/g)].map(match => match.slice(1).map(Number)),
     nodes: [...html.matchAll(/<rect x="[\d.]+" y="(?:128|242)" width="112" height="58"[^>]*>/g)].map(match => match[0]),
   };
 }
@@ -594,7 +594,7 @@ for (const [name, flow, expectedPoints, expectedHeight] of [
     assert.ok(svg.includes(`data-composition-points="${expectedPoints}"`));
     const contentBottom = expectedHeight - 74 - 24;
     for (const point of expectedPoints.split(';')) assert.ok(Number(point.split(',')[1]) <= contentBottom);
-    const masks = [...svg.matchAll(/<rect\b[^>]*y="([\d.]+)"[^>]*height="([\d.]+)"[^>]*class="c-mask"/g)];
+    const masks = [...svg.matchAll(/<rect\b[^>]*y="([\d.]+)"[^>]*height="([\d.]+)"[^>]*class="c-mask(?: c-pill[^"]*)?"/g)];
     assert.equal(masks.length, 3, 'two node masks and the rendered label plate must be measured');
     for (const match of masks) assert.ok(Number(match[1]) + Number(match[2]) <= contentBottom);
   });
@@ -719,16 +719,13 @@ test('disjoint vertical-channel intervals keep the same default rail', async t =
   assert.deepEqual(paths.lower, [[156, 385], [200, 385], [200, 499], [259, 499]]);
 });
 
-// Frozen public SVG bytes from dev e23fc2c5, with only the legend row
-// re-measured at its rendered font size and the #1554 stage-heading class
-// refreshed (geometry unchanged). The complete HTML/receipt byte
-// comparison is recorded in the PR evidence; SVG isolates renderer behavior
-// from unrelated future Viewer-template changes.
+// Freeze the whole public SVG including icon tiles and text columns. Only
+// motion settings and the surrounding Viewer template are out of scope.
 for (const [name, mutate, expectedSha256] of [
-  ['standard-auto', diagram => { diagram.meta.quality_profile = 'standard'; }, '219cf5509ac42782f00d031aa5e8ebc43bdeb64ed0c71ab3111adfc5b0c62765'],
-  ['explicit-viewbox', diagram => { diagram.meta.viewBox = [1080, 720]; }, '719e377ed47e21db6faa689cfb5337143dfebd85aa1d18fd71471e0f1535bc9d'],
-  ['explicit-one-width', diagram => { diagram.nodes[0].width = 152; }, '95c6514023db0bec8cfcc7b44e2eef09883fffad8be9db04321a5adb3e470fb5'],
-  ['explicit-both', diagram => { diagram.meta.viewBox = [1080, 720]; diagram.nodes[0].width = 152; }, '2cf024b03e1f7413f94640bca138898cfbbe58a99d790fc12f91e628a4bde244'],
+  ['standard-auto', diagram => { diagram.meta.quality_profile = 'standard'; }, 'bcc8660548d4b3db0361c7f3f00c5ad136a38abea4720fa03bd83cdbca3c1025'],
+  ['explicit-viewbox', diagram => { diagram.meta.viewBox = [1080, 720]; }, 'b062d9b72f35d156eddb58b938f2922ef9a14d8d6e6a95b49a12fd0f440ead48'],
+  ['explicit-one-width', diagram => { diagram.nodes[0].width = 152; }, '653315a4834bef6982e06b48cb8a6850442071eaeb0cbc86e1ad7d2adb4cccc4'],
+  ['explicit-both', diagram => { diagram.meta.viewBox = [1080, 720]; diagram.nodes[0].width = 152; }, '4e9af7d3712bc4d026eb0ec0699e28bf7cec35d27fb467f642471bfec7c1a711'],
 ]) {
   test(`dev geometry compatibility outside default motion for ${name}`, async t => {
     const diagram = smallFootprintDiagram({ id: 'f' });
@@ -982,8 +979,11 @@ test('crowded automatic dataflow inputs separate arrowheads while retaining a st
   assert.equal(actual.paths.get('result').points.length, 2, 'a clear same-row output stays straight');
   for (const node of diagram.nodes) assert.ok(actual.html.includes(node.label));
   for (const flow of diagram.flows) assert.ok(actual.html.includes(flow.label));
-  assert.match(actual.html, /y="393"[^>]*>All inputs<\/text>/);
-  assert.match(actual.html, /y="403"[^>]*>Complete<\/text>/);
+  const rows = ['Combine', 'All inputs', 'Complete'].map(label =>
+    actual.html.match(new RegExp(`<text [^>]*x="([\\d.]+)" y="([\\d.]+)"[^>]*>${label}</text>`)).slice(1).map(Number));
+  const center = actual.y + actual.height / 2;
+  assert.ok(rows.every(([x]) => x === rows[0][0] && x > actual.x && x < actual.x + actual.width));
+  assert.deepEqual(rows.map(([, y]) => y - center), [-12, 4.5, 18], 'growth keeps the complete text block centred');
   assert.equal(actual.paths.size, diagram.flows.length);
 });
 
@@ -1200,7 +1200,9 @@ for (const connected of [false, true]) {
   });
 }
 
-for (const [width, warning] of [[1600, 'composition/desktop-readability'], [480, 'composition/viewport-height']]) {
+// The larger card titles remain readable at 1600. Use a canvas wide enough
+// to exercise the same sub-6px projected type failure with the new size.
+for (const [width, warning] of [[1800, 'composition/desktop-readability'], [480, 'composition/viewport-height']]) {
   test(`stage capacity keeps a valid standard repair despite ${warning}`, async t => {
     const diagram = crowdedStage();
     diagram.meta.viewBox = [width, 370];

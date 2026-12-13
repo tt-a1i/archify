@@ -1,5 +1,6 @@
+import { CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS } from '../shared/connector-style.mjs';
 import {
-  roundedPathSegments, arrowClassMap, segmentRectClearanceWithin, labelPoint, polylineSegments,
+  arrowClassMap, segmentRectClearanceWithin, labelPoint, polylineSegments,
   rectsOverlap, collectLabelRouteClearance, frameBorderSegments, routeBudgetMetrics,
 } from '../shared/geometry.mjs';
 import {
@@ -16,12 +17,12 @@ import { cachedCrossingPath, cachedRoundedPathSegments } from '../shared/route-s
 import { measuredCrossingPairs, routeSpanMeasures, compositionImbalance } from './automatic-placement-candidates.mjs';
 import { junctionBends } from './junction-placement.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
+import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
 import {
   MIN_PROJECTED_NODE_TEXT_PX, declaredWideReadabilityBudget, projectedNodeTextPx,
 } from '../shared/desktop-readability.mjs';
 import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
-import { minimumNodeTextWidth, fittedNodeFontSize } from '../shared/text-fit.mjs';
-import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
+import { fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { layout, rectContains, forRouting } from './architecture-boundaries.mjs';
 
 export const componentTextFit = {
@@ -61,7 +62,7 @@ export function routeMarkerScale(points, stroke) {
   // Preserve the marker's aspect ratio. Reserve 60% of the drawn approach
   // for the shaft and limit the full triangle to 24 × 16.8 SVG units.
   if (!lastLeg || lastLeg - 8 >= 25 * maxScale) return maxScale;
-  const last = cachedRoundedPathSegments(points).findLast(({ start, end }) =>
+  const last = cachedRoundedPathSegments(points, CONNECTOR_CORNER_RADIUS, CONNECTOR_CORNER_CLAMP).findLast(({ start, end }) =>
     start[0] !== end[0] || start[1] !== end[1]);
   return Math.min(maxScale, Math.hypot(last.end[0] - last.start[0], last.end[1] - last.start[1]) / 25);
 }
@@ -120,7 +121,7 @@ export function labelFitsShaft(rect, slot) {
 
 export function roundedRoutePaths(routes) {
   return new Map(routes.map(({ relationIndex, points }) =>
-    [relationIndex, cachedCrossingPath(points)]));
+    [relationIndex, cachedCrossingPath(points, CONNECTOR_CORNER_RADIUS, CONNECTOR_CORNER_CLAMP)]));
 }
 
 export function labelProblems({ routes, labels, titles, viewBox, boxes, protectedEndpoints, arrowheads }, ownershipMargin = 0,
@@ -337,7 +338,7 @@ export function pinnedLabelsPreserved(before, after, { preserveOwnership = false
   const pinnedClearanceTolerance = 0.0001;
   const nextLabels = new Map(after.labels.map(label => [label.relation, label]));
   const paths = scene => new Map(scene.routes.map(({ relation, points }) =>
-    [relation, cachedCrossingPath(points)]));
+    [relation, cachedCrossingPath(points, CONNECTOR_CORNER_RADIUS, CONNECTOR_CORNER_CLAMP)]));
   const oldPaths = paths(before);
   const newPaths = paths(after);
   return before.labels.every(label => {
@@ -385,85 +386,19 @@ export function connectionLabelTextFit(conn, width) {
   return { fontSize, fit };
 }
 
-export function componentBrandY(height) {
-  return Math.min(6, Math.max(0, (height - 16) / 2));
-}
-
-// The normal card keeps its authored geometry and familiar baseline spacing.
 export function componentTextRows(c, drilldowns) {
-  const hasSub = Boolean(c.sublabel);
-  const bottom = c.y + c.height;
-  const labelY = hasSub ? c.y + c.height / 2 - 2 : c.y + c.height / 2 + 4;
-  const sublabelY = c.y + c.height / 2 + 14;
-  // Keep the larger sublabel's descenders above the tag or drilldown mark.
-  const sublabelLimit = bottom - (c.tag || drilldowns.length ? 18 : 6);
-  const sublabelPreferred = hasSub && sublabelY + 3.5 <= sublabelLimit && scalableComponentText.test(c.sublabel)
-    ? componentTextFit.sublabelScalable
-    : componentTextFit.sublabelPreferred;
-  const labelWidth = brandLabelFitWidth(c, c.width);
-  const originalFontSize = fittedNodeFontSize(c.label, labelWidth, 11, 8);
-  const titleRoom = labelY - c.y >= 22 && (!c.tag || bottom - 8 - labelY >= 14)
-    && (!drilldowns.length || labelY + 4 <= bottom - 17);
-  // A title close to the top row needs clearance from the corner icons.
-  const titleWidth = labelY - c.y < 38 ? Math.min(labelWidth, c.width - componentTextFit.titleCornerClearance) : labelWidth;
-  const labelFontSize = titleRoom && scalableComponentText.test(c.label)
-    ? Math.max(originalFontSize, fittedNodeFontSize(c.label, titleWidth, 14, 8))
-    : originalFontSize;
-  const rows = [{ key: 'title', text: c.label, y: labelY - c.y, font: labelFontSize, minimum: 8 }];
-  if (hasSub) rows.push({ key: 'sublabel', text: c.sublabel, y: sublabelY - c.y,
-    font: fittedNodeFontSize(c.sublabel, c.width, sublabelPreferred, componentTextFit.sublabelMinimum),
-    minimum: componentTextFit.sublabelMinimum });
-  if (c.tag) rows.push({ key: 'tag', text: c.tag, y: c.height - 8,
-    font: fittedNodeFontSize(c.tag, c.width, componentTextFit.tagPreferred, componentTextFit.tagMinimum),
-    minimum: componentTextFit.tagMinimum });
-  const normal = Object.fromEntries(rows.map(row => [row.key, { ...row, x: c.width / 2 }]));
-  const needsFit = rows.some((row, index) => {
-    const top = row.y - row.font * 0.8;
-    const bottom = row.y + row.font * 0.15;
-    return top < 1 || bottom > c.height - 1
-      || (index > 0 && top < rows[index - 1].y + rows[index - 1].font * 0.15);
-  });
-  if (!needsFit) return { rows: normal, fits: true };
-
-  // Fit a compact stack first, then put both secondary values on one row.
-  // Reserve each corner mark only on lines that pass through it.
-  const brandY = componentBrandY(c.height);
-  for (const fonts of [rows.map(row => row.font), rows.map(row => row.minimum)]) {
-    const entries = rows.map((row, index) => {
-      const font = fonts[index];
-      return { ...row, font, width: minimumNodeTextWidth(row.text, font) };
-    });
-    const stacks = [entries.map(row => [row])];
-    if (entries.length === 3) stacks.push([[entries[0]], entries.slice(1)]);
-    for (const lines of stacks) {
-      const lineFonts = lines.map(line => Math.max(...line.map(row => row.font)));
-      const height = lineFonts.reduce((sum, font) => sum + font * 1.25, lines.length - 1);
-      if (height > c.height - 4) continue;
-      let y = (c.height - height) / 2;
-      const fitted = {};
-      for (const [index, line] of lines.entries()) {
-        const font = lineFonts[index];
-        const lineBottom = y + font * 1.25;
-        const intersects = (top, bottom) => y < bottom && lineBottom > top;
-        const left = c.icon !== 'none' && intersects(4, 19) ? 20 : 4;
-        const rightInset = Math.max(4,
-          labelWidth < c.width && intersects(brandY - 2, brandY + 18) ? 24 : 0,
-          drilldowns.length && intersects(c.height - componentTextFit.drilldownInset, c.height - 3) ? componentTextFit.drilldownInset : 0);
-        const right = c.width - rightInset;
-        const width = line.reduce((sum, row) => sum + row.width, (line.length - 1) * 6);
-        if (width > right - left) break;
-        let x = Math.max(left, Math.min(right - width, (c.width - width) / 2));
-        for (const row of line) {
-          fitted[row.key] = { ...row, x: x + row.width / 2, y: y + font };
-          x += row.width + 6;
-        }
-        y = lineBottom + 1;
-      }
-      if (Object.keys(fitted).length < rows.length) continue;
-      return { rows: fitted, compact: true, fits: true };
-    }
-  }
-  return { rows: normal, fits: false };
+  const sublabelPreferred = scalableComponentText.test(c.sublabel ?? '')
+    ? componentTextFit.sublabelScalable : componentTextFit.sublabelPreferred;
+  // Preserve the desktop reader's primary and context size budgets before
+  // fitting the larger display sizes to the narrower text column.
+  return nodeLabelLayout(c, {
+    ...componentTextFit,
+    labelPreferred: scalableComponentText.test(c.label) ? 14 : 11,
+    labelMinimum: c.height < 46 ? 8 : fittedNodeFontSize(c.label, brandLabelFitWidth(c, c.width), 11, 8),
+    sublabelPreferred,
+    sublabelMinimum: c.height < 46 ? componentTextFit.sublabelMinimum
+      : fittedNodeFontSize(c.sublabel, c.width, sublabelPreferred, componentTextFit.sublabelMinimum),
+  }, { drilldowns });
 }
 
 export function createArchitectureComposition({
@@ -591,7 +526,7 @@ export function createArchitectureComposition({
     const arrowheads = scene.arrowheads.length ? scene.arrowheads : routeArrowheads(scene.routes);
     const frameOutlines = repairFixedCanvas ? forRouting(scene.titles.boundaries).map(frameOutline) : [];
     const strokes = scene.routes.map(({ points, relation, relationIndex }) => {
-      const path = cachedCrossingPath(points);
+      const path = cachedCrossingPath(points, CONNECTOR_CORNER_RADIUS, CONNECTOR_CORNER_CLAMP);
       return { path, relationIndex, corners: { ...path, segments: path.segments.filter(segment => segment.control) },
         halfWidth: routeStrokeWidth(relation) / 2 };
     });
