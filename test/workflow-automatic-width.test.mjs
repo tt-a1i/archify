@@ -78,6 +78,21 @@ test('automatic width feedback handles a new sublabel failure caused by the firs
   assert.equal(JSON.stringify(workflow), before);
 });
 
+test('automatic lanes can spend spare margin before asking for shorter sublabels', () => {
+  const workflow = cascadeWorkflow();
+  for (const node of workflow.nodes) {
+    node.label = 'Step';
+    node.sublabel = 'Check borrower account balance';
+  }
+  for (const edge of workflow.edges) edge.label = 'replace';
+  const before = JSON.stringify(workflow);
+  const result = compileSuccessfully(workflow);
+  assert.equal(JSON.stringify(workflow), before);
+  assertReadableSublabels(result);
+  assert.equal(result.receipt.edges.filter(edge => edge.points.length === 2).length, workflow.edges.length);
+  assert.equal(result.svg.match(/>Check borrower account balance<\/text>/g)?.length, workflow.nodes.length);
+});
+
 test('a mixed document repairs automatic widths and preserves explicit widths and endpoint sides', () => {
   const workflow = lendingWorkflow();
   workflow.nodes[1].width = 108;

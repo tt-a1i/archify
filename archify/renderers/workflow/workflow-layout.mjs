@@ -14,6 +14,9 @@ const FIXED_V1_LANE_HEIGHT_PX = 104;
 const FIXED_V1_CANVAS_WIDTH_PX = 720;
 export const MAXIMUM_AUTOMATIC_NODE_WIDTH_PX = 200;
 const MINIMUM_READABLE_LANE_WIDTH_PX = 640;
+const LANE_LEFT_MARGIN = 40;
+const LANE_RIGHT_MARGIN = 16;
+export const SPARE_LANE_MARGIN = LANE_LEFT_MARGIN - LANE_RIGHT_MARGIN;
 export const BASE_READABLE_LANE_HEIGHT_PX = 104;
 const baselinePitch = 120;
 const AUTO_HEIGHT_ALLOWANCE_PX = 124;
@@ -541,7 +544,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
       leftInset = Math.max(leftInset, 8 + Math.ceil(workflowLabelWidth(edge.label, edge)));
     }
   }
-  const leftShift = Math.max(0, 40 + leftInset + firstExtent - colXs[0]);
+  const leftShift = Math.max(0, LANE_LEFT_MARGIN + leftInset + firstExtent - colXs[0]);
   if (leftShift) {
     for (let col = 0; col < colXs.length; col += 1) colXs[col] += leftShift;
     for (const node of firstRankNodes) {
@@ -581,7 +584,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     const prefix = lane.variant === 'exception'
       ? 'EX'
       : String(lanePosition + 1).padStart(2, '0');
-    const laneHeaderRight = 40 + 14 + textUnits(`${prefix} / ${lane.label}`) * 6.2;
+    const laneHeaderRight = LANE_LEFT_MARGIN + 14 + textUnits(`${prefix} / ${lane.label}`) * 6.2;
     const requiredShift = laneHeaderRight + 2 - colXs[node.col];
     if (requiredShift > laneHeaderShift + 0.0001) {
       laneHeaderShift = requiredShift;
@@ -621,7 +624,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   for (const group of asArray(workflow.groups)) {
     if (!Number.isInteger(group.fromCol) || !Number.isInteger(group.toCol)) continue;
     const bounds = readableGroupBounds(workflow, group, colXs);
-    measuredContentLeftShift = Math.max(measuredContentLeftShift, 44 - bounds.x);
+    measuredContentLeftShift = Math.max(measuredContentLeftShift, LANE_LEFT_MARGIN + 4 - bounds.x);
   }
   if (measuredContentLeftShift > 0) {
     for (let col = 0; col < colXs.length; col += 1) colXs[col] += measuredContentLeftShift;
@@ -672,7 +675,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     return width > widest.width ? { width, lane } : widest;
   }, { width: 0, lane: null });
   const laneLabelWidth = widestLaneLabel.width;
-  const rightmostLaneWidth = Math.ceil(rightmost - 40 + 8);
+  const rightmostLaneWidth = Math.ceil(rightmost - LANE_LEFT_MARGIN + 8);
   if (canPackFirstColumn) {
     for (const edge of workflow.edges) {
       if (edge.label) compactHalfWidth = Math.max(compactHalfWidth, workflowLabelWidth(edge.label, edge) / 2);
@@ -780,11 +783,13 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
       heightContributors.add(contributor);
     }
   }
-  const requiredWidth = 40 + laneW + 16;
+  const laneX = layoutFeedback.balanceMargins && !keepsAbsoluteGeometry ? LANE_RIGHT_MARGIN : LANE_LEFT_MARGIN;
+  if (laneX !== LANE_LEFT_MARGIN) colXs = colXs.map(x => x - SPARE_LANE_MARGIN);
+  const requiredWidth = laneX + laneW + LANE_RIGHT_MARGIN;
 
   return {
     contract: 'readable-v2',
-    laneX: 40,
+    laneX,
     laneY: 52,
     laneW,
     laneH,

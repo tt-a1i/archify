@@ -904,10 +904,21 @@ test('readable-v2 sublabels must fit at the size that stays readable on the fina
   const tooWide = failedDiagnostic(await validate(workflow), 'workflow/sublabel-readability');
   assert.ok(tooWide.evidence.requiredFontPx > tooWide.evidence.maximumSlotFontPx);
   assert.equal(tooWide.evidence.verifiedRepair, undefined);
-  // Two narrower ranks bring the same sublabel into the font budget. The
-  // measured width repair would exceed that budget again.
+  // Two narrower ranks bring the text row into budget. Spending unused
+  // margin now lets the author widen A and keep the detail on its node.
   workflow.nodes[2].width = 132;
   workflow.nodes[3].width = 132;
+  const adjustable = failedDiagnostic(await validate(workflow), 'workflow/sublabel-readability');
+  const wider = structuredClone(workflow);
+  assert.equal(adjustable.evidence.verifiedRepair.kind, 'optional-node-width');
+  applyRepairChanges(wider, adjustable.evidence.verifiedRepair.changes);
+  assert.equal(wider.nodes[0].sublabel, workflow.nodes[0].sublabel);
+  assert.equal((await validate(wider)).ok, true);
+
+  // At the text budget's limit even the balanced margins cannot cover the
+  // required width increase. The card-backed fallback must still work.
+  workflow.nodes[2].width = 138;
+  workflow.nodes[3].width = 138;
   const diagnostic = failedDiagnostic(await validate(workflow), 'workflow/sublabel-readability');
   assert.match(diagnostic.message, /minimum that stays readable on this \d+px canvas/u);
   assert.ok(diagnostic.evidence.requiredFontPx <= diagnostic.evidence.maximumSlotFontPx);

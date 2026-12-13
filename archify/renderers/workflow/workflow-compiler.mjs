@@ -23,7 +23,7 @@ import { validateSchema } from '../shared/validator.mjs';
 import {
   EDGE_LABEL_HEIGHT, GROUP_FRAME_BOTTOM_INSET, GROUP_FRAME_TOP_INSET,
   GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, GROUP_LABEL_MASK_H,
-  HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, canonicalReadableWorkflow,
+  HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, canonicalReadableWorkflow,
   compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
   createWorkflowStepIndexes, documentExemptsInwardGap, hasAbsoluteWorkflowPins,
   hasVerticalStack, measureWorkflowNodes, placeGroupCaptions, readableGroupBounds,
@@ -1268,6 +1268,18 @@ function compileWithStackExitFeedback(options) {
   const { workflow } = options;
   if (first.ok || workflow?.schema_version !== 2) return first;
   const errors = first.diagnostics.filter(d => d.severity !== 'warning');
+  // The wider left margin allows bypasses outside a lane. Only spend it
+  // when it can cover the measured overflow, then revalidate all the routes
+  // and text at the new width. Keep the original failure if a bypass needs it.
+  if (errors.length && errors.every(({ code, evidence }) =>
+    code === 'workflow/sublabel-readability' && evidence.canvasWidthPx > evidence.maximumCanvasWidthPx
+      && evidence.canvasWidthPx - evidence.maximumCanvasWidthPx <= SPARE_LANE_MARGIN)
+    && !preservesWorkflowAbsoluteGeometry(workflow)) {
+    const balanced = withDiagnosticRecordingSuppressed(() => compileWithAutomaticSizing({
+      ...options, discoverFixes: false, layoutFeedback: { ...options.layoutFeedback, balanceMargins: true },
+    }));
+    return balanced.ok ? balanced : first;
+  }
   if (errors.some(d => !ROUTE_ORDER_CODES.has(d.code))) return first;
   const chain = singleColumnChain(workflow);
   if (!chain || chain.exits.length < 2
