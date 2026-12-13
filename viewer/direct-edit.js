@@ -36,6 +36,7 @@
       const labels = new Map();
       const branches = [];
       const composites = [];
+      const junctions = [];
       let trunks, unbundled = false;
       const selection = new Set();
       const undoStack = [];
@@ -78,7 +79,7 @@
           };
           nodes.set(node.id, node);
           registerLabel(node, 'label', el.querySelector(':scope > text[data-node-label]'));
-          registerLabel(node, 'sublabel', el.querySelector(':scope > text.t-muted[data-detail="context"]'));
+          registerLabel(node, 'sublabel', el.querySelector(':scope > text.t-muted[data-detail="context"]:not([data-node-step])'));
           if (!node.sublabel && !el.hasAttribute('data-node-sublabel')) prepareSecondLine(node);
         });
         svg.querySelectorAll('g[data-tree-toggle]').forEach(toggle => {
@@ -128,6 +129,7 @@
         });
         indexGroups();
         indexComposites();
+        indexJunctions();
         for (const collection of [nodes, edges, groups]) collection.forEach(owner => { owner.state = owner.base; });
         draftKey = storageKey();
       }
@@ -159,6 +161,26 @@
             }
           }
         });
+      }
+      // A connector junction dot marks where two routes leave one shared
+      // stem. Once a member route moves the stem no longer exists, so the dot
+      // stays hidden until every member returns to its authored geometry.
+      function indexJunctions() {
+        const byKey = new Map();
+        edges.forEach(edge => edge.parts.forEach(part => {
+          if (part.dataset.edgeKey != null) byKey.set(part.dataset.edgeKey, edge);
+        }));
+        svg.querySelectorAll('circle[data-junction-keys]').forEach(dot => {
+          const members = dot.dataset.junctionKeys.split(' ').map(key => byKey.get(key)).filter(Boolean);
+          if (members.length) junctions.push({ dot, members, visibility: dot.getAttribute('visibility') });
+        });
+      }
+      function syncJunctions() {
+        for (const { dot, members, visibility } of junctions) {
+          const moved = members.some(edge => endpoint(edge.from) !== origin || endpoint(edge.to) !== origin
+            || (edge.frame && edge.frame.offset !== origin));
+          restore(dot, 'visibility', moved ? 'hidden' : visibility);
+        }
       }
       function syncComposites(routes) {
         for (const frame of composites) {
@@ -424,18 +446,26 @@
         if (owner.plate) owner.plateTransform = owner.plate.getAttribute('transform');
       }
       function prepareSecondLine(node) {
-        // A single centered line can take a second line without resizing
-        // its card. Leave table headers, time axes and wrapped titles alone.
+        // Card rows share an origin and a finite text column. Leave table
+        // headers, time axes and wrapped titles alone.
         const title = node.label?.text, card = node.card;
-        if (!title || title.getAttribute('text-anchor') !== 'middle' || title.hasAttribute('transform') ||
+        const column = Number(title?.dataset.cardWidth);
+        if (!title || (!column && title.getAttribute('text-anchor') !== 'middle') || title.hasAttribute('transform') ||
           title.querySelectorAll('tspan[x]').length > 1 || !card.matches('rect') ||
           card.matches('.er-table, .cl-type, .tl-card') || card.height.baseVal.value < 48) return;
+        const tag = title.dataset.detailAnchor === 'tag';
         const text = shape('text', {
-          'data-detail': 'context', 'text-anchor': 'middle', 'font-size': 10.5,
+          'data-detail': 'context', 'text-anchor': column ? 'start' : 'middle', 'font-size': 10.5,
           class: node.el.hasAttribute('data-tree-depth') ? 't-muted tree-sublabel' : 't-muted',
-          x: card.x.baseVal.value + card.width.baseVal.value / 2,
-          y: card.y.baseVal.value + card.height.baseVal.value / 2 + 12
+          x: column ? title.getAttribute('x') : card.x.baseVal.value + card.width.baseVal.value / 2,
+          y: card.y.baseVal.value + card.height.baseVal.value / 2 + (tag ? Math.min(4.5, card.height.baseVal.value / 12) : 12)
         });
+        if (column) {
+          const right = card.x.baseVal.value + card.width.baseVal.value - 20;
+          const limit = node.el.querySelector('.archify-drilldown-mark') ? Math.min(column, right - Number(text.getAttribute('x'))) : column;
+          text.setAttribute('data-card-width', limit);
+          if (tag) text.setAttribute('data-detail-anchor', 'stack');
+        }
         registerLabel(node, 'sublabel', text);
         node.sublabel.added = true;
       }
@@ -447,7 +477,7 @@
         }
         const anchor = edge.anchor = labelAnchor(edge);
         const text = shape('text', { x: anchor.x, y: anchor.y + 3.5, class: 't-edge-default', 'font-size': 10, 'text-anchor': 'middle' });
-        edge.pill = shape('rect', { y: anchor.y - 8, height: 16, rx: 4, class: 'c-mask' });
+        edge.pill = shape('rect', { y: anchor.y - 8, height: 16, rx: 8, class: 'c-mask c-pill c-pill-default' });
         plate.append(edge.pill, text);
         edge.plate = plate;
         edge.parts.push(plate);
@@ -463,17 +493,26 @@
       function fitLabel(field) {
         const { owner, text, length, adjust, key } = field;
         const box = owner.el?.querySelector(':scope > rect.c-mask') || owner.pill || owner.box;
-        let limit = Number(length) || (box && box.width.baseVal.value - (owner.el ? 16 : 8));
+        let limit = Number(text.dataset.cardWidth) || Number(length) || (box && box.width.baseVal.value - (owner.el ? 16 : 8));
         if (owner.el?.hasAttribute('data-waterfall-start')) {
           limit = Number(svg.querySelector('.wf-axis')?.getAttribute('x1')) - Number(text.getAttribute('x')) - 8;
         }
         // Measure independently of the old textLength. Never stretch a shorter replacement.
         if ((owner.added || limit > 0) && owner.state[key] !== field.original) {
+          if (text.hasAttribute('data-card-width')) {
+            text.removeAttribute('textLength');
+            text.removeAttribute('lengthAdjust');
+            if (text.getComputedTextLength() > limit) {
+              text.setAttribute('textLength', limit);
+              text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+            }
+            return;
+          }
           const width = textWidth(text, text.textContent);
           if (owner.added) {
             limit = Math.min(160, Math.max(24, width));
-            owner.pill.setAttribute('x', owner.anchor.x - limit / 2 - 4);
-            owner.pill.setAttribute('width', limit + 8);
+            owner.pill.setAttribute('x', owner.anchor.x - limit / 2 - 7);
+            owner.pill.setAttribute('width', limit + 14);
           }
           if (width && (length || width > limit)) {
             text.setAttribute('textLength', Math.min(width, limit));
@@ -486,6 +525,19 @@
       }
       function alignPrimary(node, sublabel) {
         const primary = node.label.text;
+        if (primary.hasAttribute('data-card-width')) {
+          const tag = node.el.querySelector(':scope > text[data-detail="fine"]:not([data-node-step])');
+          if (tag || node.sublabel.added) {
+            const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
+            if (!node.rows) node.rows = { y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'), tag: tag?.getAttribute('y') };
+            const reset = Boolean(sublabel) === Boolean(node.sublabel.original);
+            const scale = Math.min(1, node.card.height.baseVal.value / (tag && sublabel ? 54 : 38));
+            restore(primary, 'y', reset ? node.rows.y : center + (tag && sublabel ? -12 : -4.5) * scale);
+            restore(primary, 'data-detail-anchor', reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : '');
+            if (tag) restore(tag, 'y', reset ? node.rows.tag : center + (sublabel ? 18 : 12) * scale);
+            return;
+          }
+        }
         if (node.sublabel.added) {
           restore(primary, 'transform', sublabel ? 'translate(0 -8)' : null);
           return;
@@ -662,6 +714,7 @@
         if (branches.length) syncBranches(routes);
         if (composites.length) syncComposites(routes);
         routes.forEach(drawRoute);
+        if (junctions.length && routes.size) syncJunctions();
         if (repaint && Archify.sketchSurface.isHandDrawn(html.dataset.preset)) syncSurface();
       }
       function patch() {
@@ -1224,6 +1277,7 @@
           input.style.fontFamily = style.fontFamily;
           input.style.fontWeight = style.fontWeight;
           input.style.fontStyle = style.fontStyle;
+          input.style.textAlign = text.hasAttribute('data-card-width') ? 'start' : '';
           input.style.fontSize = clamp((parseFloat(style.fontSize) || 12) * Math.hypot(matrix.c, matrix.d), compact?.matches ? 16 : 13, 36) + 'px';
           const minimum = owner.card ? clamp(owner.card.getBoundingClientRect().width - 16, 128, 300) : 128;
           input.style.width = Math.min(right - left, Math.max(minimum, rect.width + 16, textWidth(input, input.value) + 24)) + 'px';

@@ -1,19 +1,24 @@
+import {
+  CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS, JUNCTION_DOT_RADIUS, JUNCTION_HALO_WIDTH, edgeLabelPillAttrs, portDotRoutes,
+  portMarkerAttr,
+} from '../shared/connector-style.mjs';
+import { renderNodeCard } from '../shared/node-card.mjs';
 import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { esc, renderDefinitions, renderSemanticSigil, textUnits, SEMANTIC_SIGIL_FOOTPRINT, SOURCE_BADGE_FOOTPRINT } from '../shared/utils.mjs';
+import { esc, renderDefinitions, textUnits } from '../shared/utils.mjs';
 import { loadDiagramWithBrandMarks, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
-import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, readLabelClipAttr, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
+import { animateAttr, focusEdgeAttrs, readLabelClipAttr, readLabelPillAttr, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointReferenceRepairs, addReferenceBundles, addVerifiedSceneRepair,
   applyRepairChanges, endpointReferenceSearch,
   oneEditAway, referenceProbe, repairOutputIsClean, groupedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { legendFootprint, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
-import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout, nodeTextFit } from '../shared/text-fit.mjs';
-import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, brandTopRailProblem, renderBrandMark } from '../shared/brand-marks.mjs';
+import { availableNodeTextWidth, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
+import { brandMarkFor, brandTopRailProblem } from '../shared/brand-marks.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { layoutReportFromSvg } from '../shared/layout-report.mjs';
-import { changeEdgeAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, changeReviewFor, reviewLegendEntries, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
+import { changeEdgeAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeReviewFor, reviewLegendEntries, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { fixedArrowheadScales, maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX } from '../shared/desktop-readability.mjs';
 import {
@@ -39,7 +44,7 @@ const MARGIN_X = 56;
 const MARGIN_TOP = 28;
 const PORT_PAD = 22;
 const PORT_STEP = 26;
-const CORNER = 12;
+const CORNER = CONNECTOR_CORNER_RADIUS;
 // Leave eight visible pixels on both sides of an inline return caption.
 const inlineReturnSpan = rect => rect.width + 2 * (CORNER + 8);
 const FRAME_PAD = 10;
@@ -54,7 +59,7 @@ const typeClass = {
   start: 'c-frontend', active: 'c-frontend', waiting: 'c-cloud', decision: 'c-database',
   success: 'c-backend', failure: 'c-security', neutral: 'c-external', external: 'c-external',
 };
-// Ordinary states carry no default corner sigil, so the ones a reader should
+// Ordinary states carry no default sigil, so the ones a reader should
 // notice (waiting, decision, outcomes, external) stand out. An ordinary state
 // that ends the lifecycle is still an outcome and gets a stop sigil.
 const QUIET_TYPES = new Set(['start', 'active', 'neutral']);
@@ -83,36 +88,32 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   }));
   const changeReview = changeReviewFor({ nodes: asArray(lifecycle.states), edges: transitions });
   const legendEntries = legendCatalog();
-  const transitionMarkerScales = fixedArrowheadScales(changeMarkerDefinitions(changeReview));
+  const transitionMarkerScales = fixedArrowheadScales(changeMarkerDefinitions(changeReview, { connector: true }));
 
   validateStructure();
 
   // ---------------------------------------------------------------- measure
 
-  function fonts(state, width) {
-    return {
-      label: fittedNodeFontSize(state.label, brandLabelFitWidth(state, width), TEXT.labelPreferred, TEXT.labelMinimum),
-      sublabel: fittedNodeFontSize(state.sublabel, width, TEXT.sublabelPreferred, TEXT.sublabelMinimum),
-      tag: fittedNodeFontSize(state.tag, width, TEXT.tagPreferred, TEXT.tagMinimum),
-    };
+  function stateLabels(state) {
+    const icon = state.icon ?? (QUIET_TYPES.has(state.type) ? (isFinal(state) ? 'stop' : 'none') : undefined);
+    return nodeLabelLayout(state, TEXT, { icon, source: sourceEvidence?.nodes?.[state.id]?.length });
   }
 
-  // Wide enough for every row at its preferred size; the label also clears the
-  // top-rail decorations (sigil or step, brand, source badge) that share its row.
   function preferredWidth(state) {
-    // On a crowded row the title can use the dedicated text rail below
-    // the source badge and sigil. Never scale the label to reclaim room.
+    const { rows } = stateLabels({ ...state, width: STATE_MAX_W, height: STATE_H });
+    const need = row => row ? row.preferredWidth + STATE_MAX_W - row.limit : 0;
+    // Compact only after normal sizing fails. Use the same space for
+    // the icon, source, and drilldowns as the final card.
     if (reflow) {
-      const fit = (text, font) => text ? minimumNodeTextWidth(text, font) + 14 : 0;
+      const compact = (row, preferred, minimum) => row
+        ? row.preferredWidth * minimum / preferred + STATE_MAX_W - row.limit : 0;
       return Math.ceil(Math.min(STATE_MAX_W, Math.max(onSpine(state.id) && !packed ? 124 : 104,
-        fit(state.label, TEXT.labelPreferred), fit(state.sublabel, TEXT.sublabelPreferred), fit(state.tag, TEXT.tagPreferred))));
+        compact(rows.title, TEXT.labelPreferred, TEXT.labelMinimum),
+        compact(rows.sublabel, TEXT.sublabelPreferred, TEXT.sublabelMinimum),
+        compact(rows.tag, TEXT.tagPreferred, TEXT.tagMinimum))));
     }
-    const need = (text, font) => (text ? textUnits(text) * font * nodeTextFit.widthFactor + nodeTextFit.horizontalPadding + 36 : 0);
-    const left = Math.max(SEMANTIC_SIGIL_FOOTPRINT + 2, state.step ? 26 + minimumNodeTextWidth(state.step, TEXT.step) : 0);
-    const right = (brandMarkFor(state) ? 26 : 4) + (sourceEvidence?.nodes?.[state.id]?.length ? SOURCE_BADGE_FOOTPRINT : 0);
-    const label = minimumNodeTextWidth(state.label, TEXT.labelPreferred) + left + right + 4;
     return Math.ceil(Math.min(STATE_MAX_W, Math.max(STATE_MIN_W,
-      label, need(state.sublabel, TEXT.sublabelPreferred), need(state.tag, TEXT.tagPreferred))));
+      need(rows.title), need(rows.sublabel), need(rows.tag))));
   }
 
   for (const state of states.values()) {
@@ -120,8 +121,8 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     state.height = STATE_H;
   }
   const smallestText = Math.min(LABEL_FONT, ...[...states.values()].flatMap((state) => {
-    const fitted = fonts(state, state.width);
-    return [fitted.label, state.sublabel ? fitted.sublabel : Infinity];
+    const { rows } = stateLabels(state);
+    return [rows.title.font, rows.sublabel?.font ?? Infinity];
   }));
   const readableWidthBudget = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH * smallestText / MIN_PROJECTED_NODE_TEXT_PX);
 
@@ -431,7 +432,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const stroke = transitionStrokeWidth(transition);
     const [, marker] = arrowClassMap[variantOf(transition)] || arrowClassMap.default;
     const markerScale = transitionMarkerScales.get(changeMarkerFor(transition, marker, changeReview)) ?? stroke;
-    return prepareRouteInk(roundedPathSegments(points, CORNER), stroke + 4, markerScale);
+    return prepareRouteInk(roundedPathSegments(points, CORNER, CONNECTOR_CORNER_CLAMP), stroke + 4, markerScale);
   }
 
   function routeSceneIsClear(scene, [width, height], paths, changedRoute) {
@@ -1833,55 +1834,16 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   function renderState(state) {
     const fill = typeClass[state.type] || typeClass.neutral;
     const accent = textClass[state.type] || 't-muted';
-    const hasSub = state.sublabel != null && state.sublabel !== '';
-    const { label: labelFont, sublabel: sublabelFont, tag: tagFont } = fonts(state, state.width);
-    // Baselines keep each row's full glyph box (ascent and descent) separate.
-    const [labelY, sublabelY, tagY] = hasSub && state.tag ? [23, 40, 55] : hasSub ? [27, 45] : state.tag ? [29, 0, 50] : [37];
-    const textOffset = (state.height - STATE_H) / 2;
-    const rows = [{ text: state.label, font: labelFont, y: labelY + textOffset }];
-    if (hasSub) rows.push({ text: state.sublabel, font: sublabelFont, y: sublabelY + textOffset });
-    if (state.tag) rows.push({ text: state.tag, font: tagFont, y: tagY + textOffset });
-    const labelLayout = nodeLabelLayout({
-      width: state.width, height: state.height, rows,
-      brand: Boolean(brandMarkFor(state)), source: Boolean(sourceEvidence?.nodes?.[state.id]?.length), side: 'left', step: state.step,
-    });
-    const sub = hasSub
-      ? `\n          <text data-detail="context" x="${state.cx}" y="${state.y + labelLayout.ys[1]}" class="t-muted" font-size="${sublabelFont}" text-anchor="middle">${esc(state.sublabel)}</text>`
-      : '';
-    const tag = state.tag
-      ? `\n          <text data-detail="fine" x="${state.cx}" y="${state.y + labelLayout.ys[hasSub ? 2 : 1]}" class="${accent}" font-size="${tagFont}" text-anchor="middle">${esc(state.tag)}</text>`
-      : '';
-    const icon = state.icon ?? (QUIET_TYPES.has(state.type) ? (isFinal(state) ? 'stop' : 'none') : undefined);
-    const step = state.step
-      ? `\n          <text data-detail="fine" x="${state.x + 23}" y="${state.y + 14}" class="${accent}" font-size="${TEXT.step}" font-weight="700">${esc(state.step)}</text>`
-      : '';
-    const brand = renderBrandMark(state, { x: state.x + state.width - 22, y: state.y + 6 });
     const initial = state.id === mainPath[0]
       ? `\n          <g aria-hidden="true" data-lifecycle-initial-marker="">${initialMarkerShape(state.x - 26, state.x - 1, state.cy)}</g>`
       : '';
     const finalBorder = isFinal(state)
       ? `\n          <rect x="${state.x + 3}" y="${state.y + 3}" width="${state.width - 6}" height="${state.height - 6}" rx="5" class="${fill}" style="fill: none" stroke-width="1"/>`
       : '';
-    const drilldowns = resolveNodeDrilldowns(state);
-    const passport = {
-      drilldowns,
-      href: state.href,
-      kind: state.type,
-      sublabel: state.sublabel,
-      tag: state.tag,
-      context: i18nText(lifecycle.meta.locale, 'node.context.lifecycle'),
-      ...brandMetadataFor(state),
-    };
-    const mark = drilldowns.length ? `\n          ${renderDrilldownMark(state)}` : '';
-    const changeBadge = renderChangeBadge(state, nodeChangeBadgePos(state, { rx: 8, rightInset: brand ? 26 : 0 }));
-    const badge = changeBadge ? `\n          ${changeBadge}` : '';
-    return wrapSingleChildAnchor(`        <g ${focusNodeAttrs(state.id, state.label, passport, lifecycle.meta.locale)}${changeNodeAttrs(changeReview, state)}>
-          ${focusNodeTitle(state.label, passport)}
-          <rect x="${state.x}" y="${state.y}" width="${state.width}" height="${state.height}" rx="8" class="c-mask"/>
-          <rect x="${state.x}" y="${state.y}" width="${state.width}" height="${state.height}" rx="8" class="${fill}"${animateAttr(lifecycle.meta, 'node', stateSteps.get(state.id))} stroke-width="1.5"/>${finalBorder}${initial}
-          ${renderSemanticSigil(state.type, { icon, x: state.x + 6, y: state.y + labelLayout.sigilY, size: labelLayout.sigilSize })}${brand ? `\n          ${brand}` : ''}${step}
-          <text data-node-label=""${hasSub ? ' data-detail-anchor=""' : ''} x="${state.x + labelLayout.x}" y="${state.y + labelLayout.ys[0]}" class="t-primary" font-size="${labelFont}" font-weight="600" text-anchor="middle">${esc(state.label)}</text>${sub}${tag}${mark}${badge}
-        </g>`, drilldowns);
+    return renderNodeCard(state, stateLabels(state), {
+      meta: lifecycle.meta, context: i18nText(lifecycle.meta.locale, 'node.context.lifecycle'),
+      changeReview, animationStep: stateSteps.get(state.id), fill, accent, extra: finalBorder + initial,
+    });
   }
 
   function variantOf(transition) {
@@ -1893,14 +1855,15 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     return variantOf(transition) === 'emphasis' ? 1.8 : 1.2;
   }
 
-  function renderTransition(transition, index) {
+  function renderTransition(transition, index, ports) {
     const route = geometry.routes.get(transition);
     const variant = variantOf(transition);
-    const [cls, marker] = arrowClassMap[variant] || arrowClassMap.default;
+    const [cls, fallback] = arrowClassMap[variant] || arrowClassMap.default;
+    const marker = changeMarkerFor(transition, fallback, changeReview);
     const strokeWidth = transitionStrokeWidth(transition);
-    const d = roundedPath(route.points, CORNER);
+    const d = roundedPath(route.points, CORNER, CONNECTOR_CORNER_CLAMP);
     const junction = route.bracket ? ` data-composition-junction="${esc(route.bracket.key.replaceAll('\u0000', '+'))}"` : '';
-    const edge = `          <path ${focusEdgeAttrs(transition.from, transition.to, transition.label || transition.note, index, transition.id)}${changeEdgeAttrs(changeReview, transition)} data-composition-points="${routePointsValue(route.points)}" data-composition-crossover="halo" data-composition-independent="true"${junction} d="${d}" class="${cls}"${animateAttr(lifecycle.meta, 'edge', index)} stroke-width="${strokeWidth}" marker-end="url(#${changeMarkerFor(transition, marker, changeReview)})"/>`;
+    const edge = `          <path ${focusEdgeAttrs(transition.from, transition.to, transition.label || transition.note, index, transition.id)}${changeEdgeAttrs(changeReview, transition)} data-composition-points="${routePointsValue(route.points)}" data-composition-crossover="halo" data-composition-independent="true"${junction} d="${d}" class="${cls}"${animateAttr(lifecycle.meta, 'edge', index)} stroke-width="${strokeWidth}"${portMarkerAttr(ports, index, marker)} marker-end="url(#${marker})"/>`;
     const underlay = `          <path data-graph-role="automatic-crossover-underlay" d="${d}" fill="none" stroke="var(--mask)" stroke-width="${strokeWidth + 4}" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>`;
     return `        <g data-graph-role="automatic-crossover" style="--step:${index}">\n${underlay}\n${edge}\n        </g>`;
   }
@@ -1921,8 +1884,10 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       : '';
     const clip = labels.length && notes.length
       ? readLabelClipAttr(rect, read, reflow || rect.outsideReturn ? readOffset(geometry.routes.get(transition), rect, read) : null) : '';
+    const readPill = labels.length && notes.length ? readLabelPillAttr(rect, read) : '';
+    const pill = edgeLabelPillAttrs(rect.height, variant);
     return `        <g data-detail="${transition.label ? 'context' : 'fine'}" ${focusEdgeAttrs(transition.from, transition.to, transition.label || transition.note, index, transition.id)}${changeEdgeAttrs(changeReview, transition)}${clip}>
-          <rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" rx="4" class="c-mask"/>${label}${note}
+          <rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" rx="${pill.rx}" class="${pill.className}"${readPill}/>${label}${note}
         </g>`;
   }
 
@@ -1965,13 +1930,14 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   }
 
   function renderSvg() {
-    const junctions = geometry.junctions.map(([x, y]) => `        <circle cx="${x}" cy="${y}" r="2.6" data-lifecycle-junction="" style="fill: var(--arrow)" aria-hidden="true"/>`).join('\n');
+    const junctions = geometry.junctions.map(([x, y]) => `        <circle cx="${x}" cy="${y}" r="${JUNCTION_DOT_RADIUS}" data-lifecycle-junction="" data-connector-junction="branch" class="m-default" stroke="var(--mask)" stroke-width="${JUNCTION_HALO_WIDTH * 2}" paint-order="stroke" aria-hidden="true"/>`).join('\n');
+    const ports = portDotRoutes(transitions.map(transition => geometry.routes.get(transition)));
     const frames = geometry.frames.map((rect) => `        <rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" rx="14" data-lifecycle-frame="" fill="none" stroke="var(--arrow)" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="1.5 3.5" stroke-linecap="round" aria-hidden="true"/>`).join('\n');
     const fitCards = lifecycle.cards?.length ? ' data-reader-fit-cards=""' : '';
     const reading = reflow ? ' data-reader-min-text="8" data-reader-primary-text="11"' : '';
     return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-reader-fit="intrinsic-height"${fitCards}${reading} data-lifecycle-layout="main-path-v3" ${svgRootAttrs(lifecycle.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="walk">
 ${svgAccessibleText(lifecycle.meta, 'lifecycle')}
-${renderDefinitions(changeMarkerDefinitions(changeReview))}
+${renderDefinitions(changeMarkerDefinitions(changeReview, { connector: true }), { connector: true })}
 
         <!-- Background Grid -->
         <rect width="100%" height="100%" fill="url(#grid)" />
@@ -1980,7 +1946,7 @@ ${renderDefinitions(changeMarkerDefinitions(changeReview))}
 ${frames}
 
         <!-- Transition paths -->
-${transitions.map(renderTransition).join('\n')}
+${transitions.map((transition, index) => renderTransition(transition, index, ports)).join('\n')}
 ${junctions}
 
         <!-- States -->

@@ -188,6 +188,32 @@
         return null;
       }
 
+      function fitSketchPills(svg) {
+        Array.prototype.forEach.call(svg.querySelectorAll('rect.c-pill'), function (pill) {
+          var text = pill.nextElementSibling;
+          // A two-row pill takes its geometry from CSS, which already reserves the row.
+          if (pill.hasAttribute('data-read-pill')) return;
+          if (!text || text.tagName.toLowerCase() !== 'text' || text.hasAttribute('textLength')) return;
+          var saved = pill.getAttribute('data-sk-orig-pill');
+          if (saved) {
+            saved = saved.split(' ');
+            if (pill.getAttribute('x') !== saved[2] || pill.getAttribute('width') !== saved[3]) return;
+          }
+          var x = Number(saved ? saved[0] : pill.getAttribute('x'));
+          var width = Number(saved ? saved[1] : pill.getAttribute('width'));
+          var height = Number(pill.getAttribute('height'));
+          var textWidth = 0;
+          try { textWidth = text.getComputedTextLength(); } catch (error) { return; }
+          if (![x, width, height, textWidth].every(Number.isFinite) || textWidth <= 0) return;
+          var need = Math.max(width, textWidth + 2 * Math.max(4, height * 0.4));
+          var fitX = (x + width / 2 - need / 2).toFixed(2);
+          var fitWidth = need.toFixed(2);
+          pill.setAttribute('data-sk-orig-pill', [saved ? saved[0] : pill.getAttribute('x'), saved ? saved[1] : pill.getAttribute('width'), fitX, fitWidth].join(' '));
+          pill.setAttribute('x', fitX);
+          pill.setAttribute('width', fitWidth);
+        });
+      }
+
       function teardown(svg) {
         if (!svg) return;
         Array.prototype.forEach.call(svg.querySelectorAll('[data-sketch-art]'), function (node) {
@@ -202,6 +228,25 @@
         Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-d]'), function (node) {
           node.setAttribute('d', node.getAttribute('data-sk-orig-d'));
           node.removeAttribute('data-sk-orig-d');
+        });
+        Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-cx]'), function (node) {
+          node.setAttribute('cx', node.getAttribute('data-sk-orig-cx'));
+          node.setAttribute('cy', node.getAttribute('data-sk-orig-cy'));
+          node.removeAttribute('data-sk-orig-cx');
+          node.removeAttribute('data-sk-orig-cy');
+        });
+        Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-pill]'), function (node) {
+          var saved = node.getAttribute('data-sk-orig-pill').split(' ');
+          // Leave a pill alone when something else resized it after the fit.
+          if (node.getAttribute('x') === saved[2] && node.getAttribute('width') === saved[3]) {
+            node.setAttribute('x', saved[0]);
+            node.setAttribute('width', saved[1]);
+          }
+          node.removeAttribute('data-sk-orig-pill');
+        });
+        Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-refx]'), function (node) {
+          node.setAttribute('refX', node.getAttribute('data-sk-orig-refx'));
+          node.removeAttribute('data-sk-orig-refx');
         });
         Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-sw]'), function (node) {
           node.setAttribute('stroke-width', node.getAttribute('data-sk-orig-sw'));
@@ -338,8 +383,9 @@
           var h = parseFloat(shapeRect.getAttribute('height') || '0');
           if (w < 10 || h < 10) return;
 
-          // Detect multi-row ERD/Class table cards so we keep inner fields crisp without heavy hatching
-          var isStructuredCard = Boolean(nodeG.querySelector('line')) || nodeG.querySelectorAll('rect:not(.c-mask)').length > 1;
+          // Badge geometry belongs to the icon, not a table compartment.
+          var isStructuredCard = !nodeG.hasAttribute('data-node-card') &&
+            (Boolean(nodeG.querySelector('line')) || nodeG.querySelectorAll('rect:not(.c-mask)').length > 1);
           var id = nodeG.getAttribute('data-node-id') || (x + ',' + y);
           var rand = createRng(hashStr(preset + ':node:' + id + ':' + Math.round(w) + ':' + Math.round(h)));
           var rx = Math.min(cfg.rx, Math.max(4, Math.round(h * 0.22)));
@@ -439,7 +485,10 @@
           }
           // Shared class-hierarchy buses reverse their path and use marker-start;
           // explicit straight routes must preserve their single direct segment.
-          if (edge.hasAttribute('marker-start') || edge.getAttribute('data-composition-route') === 'straight') return;
+          // A connector departure port dot is the only marker-start that keeps
+          // the hand-drawn pass.
+          var startMarker = edge.getAttribute('marker-start');
+          if ((startMarker && !/#edge-port-/.test(startMarker)) || edge.getAttribute('data-composition-route') === 'straight') return;
           var pts = extractPathPoints(edge);
           if (!pts) return;
 
@@ -477,6 +526,41 @@
             }
           }
         });
+
+        // Connector junction dots mark where a branch leaves its shared stem.
+        // The hand-drawn corners are wider, so re-seat each dot on the stem.
+        Array.prototype.forEach.call(svg.querySelectorAll('circle[data-junction-vertex]'), function (dot) {
+          var vertex = (dot.getAttribute('data-junction-vertex') || '').split(' ').map(Number);
+          var back = (dot.getAttribute('data-junction-back') || '').split(' ').map(Number);
+          var limit = Number(dot.getAttribute('data-junction-limit'));
+          if (vertex.length !== 2 || back.length !== 2 || !vertex.concat(back).every(Number.isFinite) || !Number.isFinite(limit)) return;
+          var r = Math.min(cfg.cornerRadius, limit * 0.42);
+          dot.setAttribute('data-sk-orig-cx', dot.getAttribute('cx'));
+          dot.setAttribute('data-sk-orig-cy', dot.getAttribute('cy'));
+          dot.setAttribute('cx', (vertex[0] - back[0] * r).toFixed(2));
+          dot.setAttribute('cy', (vertex[1] - back[1] * r).toFixed(2));
+        });
+
+        // Hand-drawn type runs wider than the renderer's measured label, so
+        // widen each connector pill to keep its outline clear of the text.
+        fitSketchPills(svg);
+        if (document.fonts && document.fonts.status !== 'loaded') {
+          var rendered = preset + ':' + activeTheme;
+          document.fonts.ready.then(function () {
+            if (svg.getAttribute('data-sketch-rendered') === rendered) fitSketchPills(svg);
+          }).catch(function () {});
+        }
+
+        // A hard card shadow would cover the departure dot, so move the dot
+        // outward along the departure by the shadow offset.
+        if (cfg.hardShadow) {
+          Array.prototype.forEach.call(svg.querySelectorAll('marker[data-connector-port]'), function (marker) {
+            var refX = Number(marker.getAttribute('refX'));
+            if (!Number.isFinite(refX)) return;
+            marker.setAttribute('data-sk-orig-refx', marker.getAttribute('refX'));
+            marker.setAttribute('refX', String(refX - Math.max(cfg.hardShadow.dx, cfg.hardShadow.dy)));
+          });
+        }
 
         svg.setAttribute('data-sketch-rendered', preset + ':' + activeTheme);
       }

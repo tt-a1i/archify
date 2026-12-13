@@ -119,7 +119,7 @@ export function renderedArrowheadMasks(svg) {
       const scale = scales.get(markerId) ?? Number(attributes['stroke-width']);
       arrows.push({ key, marker: arrowheadForPath(parsed.subpaths.at(-1)?.commands, scale) });
     } else if (attributes['data-edge-label']) {
-      const mask = node.childNodes.find(child => child.tagName === 'rect' && attrs(child).class === 'c-mask');
+      const mask = node.childNodes.find(child => child.tagName === 'rect' && attrs(child).class?.split(/\s+/).includes('c-mask'));
       assert.ok(mask, `expected a rendered mask for edge ${key}`);
       const box = attrs(mask);
       const rect = { x: Number(box.x), y: Number(box.y), width: Number(box.width), height: Number(box.height) };

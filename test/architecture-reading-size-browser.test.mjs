@@ -44,14 +44,20 @@ test('short architecture cards keep all text inside their authored borders', asy
         const rows = [...card.querySelectorAll(':scope > text')].map(text => {
           const css = getComputedStyle(text);
           ctx.font = css.fontWeight + ' ' + css.fontSize + ' ' + css.fontFamily;
-          ctx.textAlign = 'center';
+          ctx.textAlign = css.textAnchor;
           const ink = ctx.measureText(text.textContent);
+          const scale = text.getComputedTextLength() / ink.width;
           const cx = Number(text.getAttribute('x')), cy = Number(text.getAttribute('y'));
-          return { text: text.textContent, l: cx - ink.actualBoundingBoxLeft, r: cx + ink.actualBoundingBoxRight,
+          return { text: text.textContent, anchor: css.textAnchor, l: cx - scale * ink.actualBoundingBoxLeft, r: cx + scale * ink.actualBoundingBoxRight,
             t: cy - ink.actualBoundingBoxAscent, b: cy + ink.actualBoundingBoxDescent };
         });
-        const badge = card.querySelector(':scope > [data-change-badge] rect')?.getBBox();
-        return { bounds: [x, y, width, height], rows, badge: badge && [badge.x, badge.y, badge.width, badge.height] };
+        const marks = [...card.querySelectorAll('.sigil-badge, .brand-mark-badge, [data-change-badge] rect.c-mask, .archify-drilldown-mark')].map(el => {
+          const rect = el.getBBox();
+          const m = card.getCTM().inverse().multiply(el.getCTM());
+          const { x, y } = new DOMPoint(rect.x, rect.y).matrixTransform(m);
+          return [x, y, rect.width * m.a, rect.height * m.d];
+        });
+        return { bounds: [x, y, width, height], rows, marks };
       }) };
   })()` }, await browser.sessionPromise);
   assert.equal(observed.exceptionDetails, undefined);
@@ -61,13 +67,13 @@ test('short architecture cards keep all text inside their authored borders', asy
   assert.deepEqual(points.split(';'), ['114,82', '145,82', '185,82']);
   assert.ok(marker);
   assert.deepEqual(pin, [150, 68]);
-  assert.ok(cards[0].badge, 'the compact marked card keeps its change badge');
-  for (const { bounds: [x, y, width, height], rows, badge } of cards) rows.forEach((row, index) => {
+  assert.deepEqual(cards.map(card => card.marks.length), [2, 2, 2], 'each icon tile has a companion change, brand or drilldown mark');
+  for (const { bounds: [x, y, width, height], rows, marks } of cards) rows.forEach((row, index) => {
+    assert.equal(row.anchor, 'start');
     assert.ok(row.l >= x && row.r <= x + width && row.t >= y && row.b <= y + height, JSON.stringify(row));
     assert.ok(rows.slice(index + 1).every(other => row.r <= other.l || row.l >= other.r || row.b <= other.t || row.t >= other.b), JSON.stringify(rows));
-    if (badge) {
-      const [left, top, width, height] = badge;
-      assert.ok(row.r <= left || row.l >= left + width || row.b <= top || row.t >= top + height, `change badge covers ${row.text}`);
+    for (const [left, top, width, height] of marks) {
+      assert.ok(row.r <= left || row.l >= left + width || row.b <= top || row.t >= top + height, `mark covers ${row.text}`);
     }
   });
 });

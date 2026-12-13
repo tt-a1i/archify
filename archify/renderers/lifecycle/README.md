@@ -79,12 +79,11 @@ non-interactive `final` entry when a final state exists. Supported
 `meta.legend.entries` keys, in stable order, are `start`, `active`, `waiting`,
 `decision`, `success`, `failure`, `neutral`, and `external`.
 
-State decorations share one top rail: the type sigil and `step` on the left and
-the brand mark at the right corner. Only states a reader should notice get a
-default sigil: `waiting` (hourglass), `decision` (diamond), `success` (check),
-`failure` (cross) and `external`; `start`, `active` and `neutral` states have
-none unless `icon` sets one, except as a final state, which gets a stop sigil
-so every outcome is marked. State width grows from 140px to 220px to fit its
+The icon and optional `step` sit left of the text. The brand mark stays in
+the upper right corner. The `waiting`, `decision`, `success`, `failure` and
+`external` types have default icons. The `start`, `active` and `neutral` types
+show a stop icon only when final. Use `icon` to override the default or
+`icon: "none"` to hide it. State width grows from 140px to 220px to fit its
 text at the preferred size (12px label, 9px sublabel, 8px tag) before the text
 shrinks.
 

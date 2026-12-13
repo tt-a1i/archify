@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connectionLabelBoxAt } from '../archify/renderers/architecture/routing.mjs';
-import { frameBorderSegments, roundedPathSegments, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
+import { frameBorderSegments, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
+import { connectorPathSegments } from '../archify/renderers/shared/connector-style.mjs';
 import { drawnPathRectClearance, prepareCrossingPath } from '../archify/renderers/shared/route-crossings.mjs';
 
 const fixtures = new URL('fixtures/architecture-frame-recovery/', import.meta.url);
@@ -93,7 +94,7 @@ test('a fixed-canvas label clears both the frame border and the routes', async (
   for (const [index, { points }] of connections.entries()) {
     const { width, variant } = input.connections[index];
     const stroke = width || (variant === 'emphasis' ? 1.8 : 1.5);
-    const path = prepareCrossingPath(roundedPathSegments(points, 8));
+    const path = prepareCrossingPath(connectorPathSegments(points));
     assert.ok(drawnPathRectClearance(path, label) >= stroke / 2, `label covers shaft ${index}`);
   }
 });
@@ -124,7 +125,7 @@ test('a route can cross the worker frame while leaving its border and title clea
   const mask = html.match(/<rect data-graph-role="structural-frame-label-mask" x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/);
   assert.ok(mask, 'expected a drawn frame title');
   const [x, y, width, height] = mask.slice(1).map(Number);
-  const path = prepareCrossingPath(roundedPathSegments(points, 8));
+  const path = prepareCrossingPath(connectorPathSegments(points));
   assert.ok(drawnPathRectClearance(path, { x, y, width, height }) >= 0.75, 'frame title covers the route');
 });
 

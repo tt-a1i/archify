@@ -1056,7 +1056,7 @@ test('dataflow: validator and SVG share the 27px CJK/emoji classification mask',
   const html = fs.readFileSync(outPath, 'utf8');
   const group = html.match(/<g data-detail="context"[^>]*data-edge-id="web-clickstream"[^>]*>[\s\S]*?<\/g>/)?.[0] || '';
   assert.match(group, /data-edge-label="写入🚀"/);
-  assert.match(group, /<rect x="[^\"]+" y="[^\"]+" width="41\.4" height="27" rx="4" class="c-mask"\/>/);
+  assert.match(group, /<rect x="[^\"]+" y="[^\"]+" width="41\.4" height="27" rx="13\.5" class="c-mask c-pill c-pill-[a-z-]+" data-read-pill="" style="[^"]*--archify-pill-w:41\.4px;--archify-pill-h:27px;--archify-read-dx:[\d.]+px;--archify-read-dh:11px"\/>/);
   assert.match(group, />机密🔐<\/text>/);
 });
 

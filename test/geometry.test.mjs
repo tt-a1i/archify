@@ -1008,6 +1008,14 @@ test('unknown semantic sigils fail closed to a neutral role stamp', () => {
 
 test('every authored icon has SVG geometry while keeping its node tone and placement', () => {
   const icons = JSON.parse(readFileSync(new URL('../archify/schemas/common.schema.json', import.meta.url), 'utf8')).$defs.nodeIcon.enum;
+  assert.deepEqual(new Set(icons), new Set([
+    'frontend', 'backend', 'database', 'cloud', 'security', 'messagebus', 'external',
+    'start', 'active', 'waiting', 'decision', 'success', 'failure', 'stop', 'neutral',
+    'calendar', 'clock', 'person', 'briefcase', 'flag', 'moon', 'none',
+    'ai', 'bot', 'terminal', 'tool', 'brain',
+    'gateway', 'cache', 'queue', 'search', 'filter', 'bucket', 'key', 'lock', 'sync', 'webhook', 'server', 'globe',
+    'star', 'bookmark', 'edit', 'doc', 'download', 'upload', 'mobile', 'mail', 'bell', 'chart', 'eye',
+  ]));
   for (const icon of icons) {
     const svg = renderSemanticSigil('frontend', { x: 12, y: 18, icon });
     if (icon === 'none') {

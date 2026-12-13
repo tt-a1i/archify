@@ -221,6 +221,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       /* Opaque mask color used behind semi-transparent component fills
          so the arrows drawn underneath are properly hidden. */
       --mask: #0f172a;
+      /* Mix the semantic tone with the card surface for the badge and
+         with text ink for the glyph. Both colors bake into standalone SVG. */
+      --sigil-fill-mix: 25%;
+      --sigil-stroke-mix: 95%;
 
       --frontend-fill:    rgba(8, 51, 68, 0.4);
       --frontend-stroke:  #22d3ee;
@@ -269,6 +273,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --edge-label: var(--text-muted);
 
       --mask: #ffffff;
+      --sigil-fill-mix: 11%;
+      --sigil-stroke-mix: 88%;
 
       --frontend-fill: rgba(34, 211, 238, 0.15);
       --frontend-stroke: #0891b2;
@@ -311,6 +317,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #52667f;
       --text-faint: #7890ad;
       --mask: #07101e;
+      --sigil-fill-mix: 26%;
+      --sigil-stroke-mix: 98%;
       --frontend-fill: rgba(6, 182, 212, 0.14);
       --frontend-stroke: #67e8f9;
       --backend-fill: rgba(16, 185, 129, 0.14);
@@ -347,6 +355,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #8aa2b4;
       --text-faint: #5d778a; /* #1040: was #668397 at 3.99:1 on reader surfaces */
       --mask: #ffffff;
+      --sigil-fill-mix: 13%;
+      --sigil-stroke-mix: 90%;
       --frontend-fill: rgba(6, 182, 212, 0.09);
       --frontend-stroke: #0789a1;
       /* #1040: darker accent for small bold reader text; the diagram stroke above is untouched. */
@@ -388,6 +398,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #557e92;
       --text-faint: #739caf;
       --mask: #0a2031;
+      --sigil-fill-mix: 24%;
+      --sigil-stroke-mix: 96%;
       --frontend-fill: rgba(26, 157, 193, 0.14);
       --frontend-stroke: #66d9ef;
       --backend-fill: rgba(31, 155, 124, 0.13);
@@ -426,6 +438,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #86a6b4;
       --text-faint: #577786; /* #1040: was #668c9d at 3.54:1 on reader surfaces */
       --mask: #f9fdff;
+      --sigil-fill-mix: 13%;
+      --sigil-stroke-mix: 93%;
       --frontend-fill: rgba(8, 145, 178, 0.08);
       --frontend-stroke: #087f9c;
       --backend-fill: rgba(5, 128, 101, 0.08);
@@ -471,6 +485,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #776e60;
       --text-faint: #9d917e;
       --mask: #231f18;
+      --sigil-fill-mix: 23%;
+      --sigil-stroke-mix: 96%;
       --frontend-fill: rgba(43, 133, 142, 0.16);
       --frontend-stroke: #7fc6c7;
       --backend-fill: rgba(63, 132, 92, 0.16);
@@ -509,6 +525,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #a09788;
       --text-faint: #796f60; /* #1040: was #817767 at 4.15:1 on reader surfaces */
       --mask: #fbf8f1;
+      --sigil-fill-mix: 12%;
+      --sigil-stroke-mix: 95%;
       --frontend-fill: rgba(31, 117, 126, 0.09);
       --frontend-stroke: #287e84;
       /* #1040: darker accent for small bold reader text; the diagram stroke above is untouched. */
@@ -554,6 +572,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #8ba195;
       --text-faint: #a7bab0;
       --mask: #162922;
+      --sigil-fill-mix: 22%;
+      --sigil-stroke-mix: 96%;
       --frontend-fill: rgba(125, 226, 235, 0.16);
       --frontend-stroke: #8ce9f0;
       --backend-fill: rgba(134, 239, 172, 0.16);
@@ -601,6 +621,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #6c757d;
       --text-faint: #596068;
       --mask: #ffffff;
+      --sigil-fill-mix: 12%;
+      --sigil-stroke-mix: 96%;
       --frontend-fill: #c5f6fa;
       --frontend-stroke: #0b7285;
       --reader-accent: #0b7285;
@@ -653,6 +675,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #818aa1;
       --text-faint: #9aa3b8;
       --mask: #1b1e27;
+      --sigil-fill-mix: 25%;
+      --sigil-stroke-mix: 95%;
       --frontend-fill: #123640;
       --frontend-stroke: #5eead4;
       --backend-fill: #143626;
@@ -699,6 +723,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #6e7781;
       --text-faint: #57606a;
       --mask: #f7f8fb;
+      --sigil-fill-mix: 15%;
+      --sigil-stroke-mix: 88%;
       --frontend-fill: #e0f7fa;
       --frontend-stroke: #007d8c;
       --reader-accent: #007d8c;
@@ -750,6 +776,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #8a95a8;
       --text-faint: #9ca7ba;
       --mask: #161a23;
+      --sigil-fill-mix: 23%;
+      --sigil-stroke-mix: 98%;
       --frontend-fill: #0f3a4f;
       --frontend-stroke: #7dd3fc;
       --backend-fill: #123d28;
@@ -796,6 +824,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #6b7280;
       --text-faint: #57606a;
       --mask: #fcfcfd;
+      --sigil-fill-mix: 13%;
+      --sigil-stroke-mix: 95%;
       --frontend-fill: #bae6fd;
       --frontend-stroke: #0369a1;
       --reader-accent: #0369a1;
@@ -847,6 +877,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #8d877c;
       --text-faint: #a8a093;
       --mask: #151c27;
+      --sigil-fill-mix: 22%;
+      --sigil-stroke-mix: 97%;
       --frontend-fill: #1b3642;
       --frontend-stroke: #95d5e0;
       --backend-fill: #1d382c;
@@ -893,6 +925,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #847868;
       --text-faint: #665b4e;
       --mask: #faf6ee;
+      --sigil-fill-mix: 11%;
+      --sigil-stroke-mix: 97%;
       --frontend-fill: #cfe8ef;
       --frontend-stroke: #1b6577;
       --reader-accent: #1b6577;
@@ -5632,36 +5666,47 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] [data-node-id] > rect {
       rx: 10px;
     }
-    html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-frontend {
-      fill: color-mix(in srgb, var(--frontend-stroke) 8.5%, var(--mask));
-      stroke: color-mix(in srgb, var(--frontend-stroke) 56%, var(--lane-stroke));
+    svg[data-preset="classic"] [data-node-card] > rect:is(.c-mask, [data-animate="node"]) {
+      rx: 10px;
     }
-    html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-backend {
-      fill: color-mix(in srgb, var(--backend-stroke) 8.5%, var(--mask));
-      stroke: color-mix(in srgb, var(--backend-stroke) 56%, var(--lane-stroke));
+    svg[data-preset="classic"] [data-node-card] > rect[data-animate="node"] { stroke-width: 1.1px; }
+    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-frontend,
+    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-frontend {
+      fill: var(--mask);
+      stroke: color-mix(in srgb, var(--frontend-stroke) 42%, var(--mask));
     }
-    html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-database {
-      fill: color-mix(in srgb, var(--database-stroke) 8.5%, var(--mask));
-      stroke: color-mix(in srgb, var(--database-stroke) 56%, var(--lane-stroke));
+    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-backend,
+    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-backend {
+      fill: var(--mask);
+      stroke: color-mix(in srgb, var(--backend-stroke) 42%, var(--mask));
     }
-    html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-cloud {
-      fill: color-mix(in srgb, var(--cloud-stroke) 8.5%, var(--mask));
-      stroke: color-mix(in srgb, var(--cloud-stroke) 56%, var(--lane-stroke));
+    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-database,
+    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-database {
+      fill: var(--mask);
+      stroke: color-mix(in srgb, var(--database-stroke) 42%, var(--mask));
     }
-    html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-security {
-      fill: color-mix(in srgb, var(--security-stroke) 8.5%, var(--mask));
-      stroke: color-mix(in srgb, var(--security-stroke) 56%, var(--lane-stroke));
+    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-cloud,
+    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-cloud {
+      fill: var(--mask);
+      stroke: color-mix(in srgb, var(--cloud-stroke) 42%, var(--mask));
     }
-    html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-messagebus {
-      fill: color-mix(in srgb, var(--messagebus-stroke) 8.5%, var(--mask));
-      stroke: color-mix(in srgb, var(--messagebus-stroke) 56%, var(--lane-stroke));
+    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-security,
+    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-security {
+      fill: var(--mask);
+      stroke: color-mix(in srgb, var(--security-stroke) 42%, var(--mask));
     }
-    html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-external {
-      fill: color-mix(in srgb, var(--external-stroke) 8.5%, var(--mask));
-      stroke: color-mix(in srgb, var(--external-stroke) 56%, var(--lane-stroke));
+    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-messagebus,
+    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-messagebus {
+      fill: var(--mask);
+      stroke: color-mix(in srgb, var(--messagebus-stroke) 42%, var(--mask));
     }
-    html[data-preset="classic"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask,
-    html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask {
+    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-external,
+    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-external {
+      fill: var(--mask);
+      stroke: color-mix(in srgb, var(--external-stroke) 42%, var(--mask));
+    }
+    html[data-preset="classic"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill),
+    html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill) {
       rx: 6px;
       stroke: none;
     }
@@ -5730,8 +5775,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     }
     svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) g[data-edge-from] > rect.c-mask {
       fill: var(--mask);
-      stroke: none;
       opacity: 0.9;
+    }
+    /* Connector pills keep their authored full radius and hairline in every preset. */
+    svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) g[data-edge-from] > rect.c-mask:not(.c-pill) {
+      stroke: none;
       rx: 6px;
     }
     svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-stroke {
@@ -5749,6 +5797,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     }
     svg:is([data-focus-active], [data-reach-active], [data-route-active], [data-lens-active], [data-legend-preview-active], [data-relationship-direct-active], [data-intent-trace-active], [data-share-route], [data-share-reach]) [data-sketch-edge-pass] {
       opacity: 0;
+    }
+    /* Junction dots belong to several routes. A reader focus on one of them
+       cannot tell which, so they step back with the unfocused ink. */
+    svg:is([data-focus-active], [data-reach-active], [data-route-active], [data-lens-active], [data-legend-preview-active], [data-relationship-direct-active], [data-intent-trace-active], [data-share-route], [data-share-reach]) [data-graph-role="connector-junctions"] {
+      opacity: 0.2;
     }
     svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-fill {
       stroke: none;
@@ -5840,9 +5893,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       transform: translateY(-1.5px);
     }
 
-    /* Semantic Sigils are small authored role stamps, not icons from a brand
-       pack and not viewer controls. Prefix selectors with svg so the canonical
-       export's SVG-only stylesheet collector keeps them automatically. */
+    /* The badge is opaque so the sketch hatching stops under the glyph.
+       Match direct node children only, leaving table and sequence icons alone. */
     svg .semantic-sigil {
       fill: none;
       stroke: currentColor;
@@ -5861,6 +5913,24 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     svg .s-security   { color: var(--security-stroke); }
     svg .s-messagebus { color: var(--messagebus-stroke); }
     svg .s-external   { color: var(--external-stroke); }
+
+    svg [data-node-card] > .semantic-sigil { stroke-width: 1.5; opacity: 1; }
+    svg [data-node-card] > .semantic-sigil > * { vector-effect: none; }
+    svg .semantic-sigil .sigil-badge { stroke: none; }
+    svg [data-node-card] > .s-frontend { color: color-mix(in srgb, var(--frontend-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg .s-frontend .sigil-badge { fill: color-mix(in srgb, var(--frontend-stroke) var(--sigil-fill-mix), var(--mask)); }
+    svg [data-node-card] > .s-backend { color: color-mix(in srgb, var(--backend-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg .s-backend .sigil-badge { fill: color-mix(in srgb, var(--backend-stroke) var(--sigil-fill-mix), var(--mask)); }
+    svg [data-node-card] > .s-database { color: color-mix(in srgb, var(--database-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg .s-database .sigil-badge { fill: color-mix(in srgb, var(--database-stroke) var(--sigil-fill-mix), var(--mask)); }
+    svg [data-node-card] > .s-cloud { color: color-mix(in srgb, var(--cloud-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg .s-cloud .sigil-badge { fill: color-mix(in srgb, var(--cloud-stroke) var(--sigil-fill-mix), var(--mask)); }
+    svg [data-node-card] > .s-security { color: color-mix(in srgb, var(--security-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg .s-security .sigil-badge { fill: color-mix(in srgb, var(--security-stroke) var(--sigil-fill-mix), var(--mask)); }
+    svg [data-node-card] > .s-messagebus { color: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg .s-messagebus .sigil-badge { fill: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-fill-mix), var(--mask)); }
+    svg [data-node-card] > .s-external { color: color-mix(in srgb, var(--external-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg .s-external .sigil-badge { fill: color-mix(in srgb, var(--external-stroke) var(--sigil-fill-mix), var(--mask)); }
 
     /* Brand Marks are authored identity badges. Their color is contained
        inside one neutral plate so vendor color never replaces Archify's
@@ -5899,12 +5969,24 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       opacity: 0;
       pointer-events: none;
     }
-    .diagram-container[data-detail-level="map"] svg [data-detail-anchor] {
+    :where(.diagram-container[data-detail-level="map"]) svg [data-detail-anchor] {
       transform: translateY(8px);
+    }
+    /* Keep visible card lines centred as tags and context disappear. */
+    :where(.diagram-container[data-detail-level="read"]) svg [data-detail-anchor="stack"] {
+      transform: translateY(7.5px);
+    }
+    :where(.diagram-container[data-detail-level="read"]) svg [data-detail-anchor="tag"],
+    :where(.diagram-container[data-detail-level="map"]) svg [data-node-card] [data-detail-anchor] {
+      transform: translateY(8.5px);
+    }
+    :where(.diagram-container[data-detail-level="map"]) svg [data-node-card] [data-detail-anchor="stack"] {
+      transform: translateY(16px);
     }
     @media screen {
       :where(.diagram-container[data-detail-level="read"]) svg g[data-edge-from][data-detail="context"] {
         --archify-active-label-clip: var(--archify-read-clip, none);
+        --archify-read-pill: 1;
         --archify-active-label-offset: var(--archify-read-offset, none);
       }
       svg g[data-edge-from] > :is(rect.c-mask, text:not([data-detail])) {
@@ -5912,6 +5994,17 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
       svg g[data-edge-from] > rect.c-mask {
         clip-path: var(--archify-active-label-clip, none);
+      }
+      /* A two-row connector pill shrinks to its read row as a whole pill. */
+      @supports (x: 1px) {
+        svg g[data-edge-from] > rect.c-pill[data-read-pill] {
+          x: calc(var(--archify-pill-x) + var(--archify-read-dx) * var(--archify-read-pill, 0));
+          y: var(--archify-pill-y);
+          width: calc(var(--archify-pill-w) - 2 * var(--archify-read-dx) * var(--archify-read-pill, 0));
+          height: calc(var(--archify-pill-h) - var(--archify-read-dh) * var(--archify-read-pill, 0));
+          rx: calc((var(--archify-pill-h) - var(--archify-read-dh) * var(--archify-read-pill, 0)) / 2);
+          clip-path: none;
+        }
       }
     }
 
@@ -5935,6 +6028,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     svg [data-node-id]:focus-visible [data-detail] {
       --archify-active-label-clip: none;
       --archify-active-label-offset: none;
+      --archify-read-pill: 0;
       opacity: 1;
       pointer-events: auto;
     }
@@ -5944,6 +6038,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     svg[data-legend-preview-active] [data-legend-preview-match] [data-detail-anchor],
     svg[data-intent-trace-active] [data-intent-trace-match] [data-detail-anchor],
     svg[data-route-active] [data-route-match] [data-detail-anchor],
+    svg[data-relationship-preview-active] [data-relationship-preview] [data-detail-anchor],
     svg [data-node-id]:hover [data-detail-anchor],
     svg [data-node-id]:focus-visible [data-detail-anchor] { transform: none; }
 
@@ -5958,6 +6053,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     .m-emphasis  { fill: var(--arrow-emphasis); }
     .m-security  { fill: var(--arrow-security); }
     .m-dashed    { fill: var(--arrow-dashed); }
+
+    /* Connector edge-label pills: canvas fill with a hairline tinted border. */
+    svg .c-pill { stroke: var(--arrow); stroke-opacity: 0.3; stroke-width: 1px; }
+    svg .c-pill-emphasis { stroke: var(--arrow-emphasis); stroke-opacity: 0.4; }
+    svg .c-pill-security { stroke: var(--arrow-security); stroke-opacity: 0.4; }
+    svg .c-pill-dashed { stroke: var(--arrow-dashed); stroke-opacity: 0.4; }
 
     /* ==========================================================
        CHANGE REVIEW MARKS — authored `change` / `emphasis` on elements.
@@ -7397,16 +7498,28 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-default" />
+            <polygon points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83" class="m-default" />
           </marker>
           <marker id="arrowhead-emphasis" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-emphasis" />
+            <polygon points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83" class="m-emphasis" />
           </marker>
           <marker id="arrowhead-security" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-security" />
+            <polygon points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83" class="m-security" />
           </marker>
           <marker id="arrowhead-dashed" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-dashed" />
+            <polygon points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83" class="m-dashed" />
+          </marker>
+          <marker id="edge-port-default" data-connector-port="" markerUnits="userSpaceOnUse" viewBox="0 0 6 6" markerWidth="6" markerHeight="6" refX="0" refY="3" orient="auto">
+            <circle cx="3" cy="3" r="2.4" class="m-default" />
+          </marker>
+          <marker id="edge-port-emphasis" data-connector-port="" markerUnits="userSpaceOnUse" viewBox="0 0 6 6" markerWidth="6" markerHeight="6" refX="0" refY="3" orient="auto">
+            <circle cx="3" cy="3" r="2.4" class="m-emphasis" />
+          </marker>
+          <marker id="edge-port-security" data-connector-port="" markerUnits="userSpaceOnUse" viewBox="0 0 6 6" markerWidth="6" markerHeight="6" refX="0" refY="3" orient="auto">
+            <circle cx="3" cy="3" r="2.4" class="m-security" />
+          </marker>
+          <marker id="edge-port-dashed" data-connector-port="" markerUnits="userSpaceOnUse" viewBox="0 0 6 6" markerWidth="6" markerHeight="6" refX="0" refY="3" orient="auto">
+            <circle cx="3" cy="3" r="2.4" class="m-dashed" />
           </marker>
           <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
             <path d="M 40 0 L 0 0 0 40" class="c-grid" stroke-width="0.5"/>
@@ -7429,9 +7542,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           svg[data-node-ui] [data-composition-frame-kind="security-group"] > [data-graph-role="structural-frame-label-mask"] { fill: color-mix(in srgb, var(--security-stroke) 9%, var(--mask)); stroke: color-mix(in srgb, var(--security-stroke) 36%, var(--mask)); }
           svg[data-node-ui] .phase-rule { opacity: .5; stroke-dasharray: none; }
           svg[data-node-ui] .phase-chip { stroke: var(--lane-stroke); stroke-width: .75px; }
-          svg[data-node-ui] g[data-edge-from] > rect.c-mask { rx: 7px; stroke: var(--lane-stroke); stroke-width: .75px; }
-          svg[data-node-ui][data-preset="blueprint"] :is([data-graph-role="structural-frame-label-mask"], g[data-edge-from] > rect.c-mask, .phase-chip) { rx: 2px; }
-          svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-frame-label-mask"], g[data-edge-from] > rect.c-mask, .phase-chip) { rx: 3px; }
+          svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill) { rx: 7px; stroke: var(--lane-stroke); stroke-width: .75px; }
+          svg[data-node-ui][data-preset="blueprint"] :is([data-graph-role="structural-frame-label-mask"], g[data-edge-from] > rect.c-mask:not(.c-pill), .phase-chip) { rx: 2px; }
+          svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-frame-label-mask"], g[data-edge-from] > rect.c-mask:not(.c-pill), .phase-chip) { rx: 3px; }
         </style>
 
         <!-- Background Grid -->
@@ -7449,223 +7562,226 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <!-- Connection paths (before components for correct z-order) -->
         <g data-graph-role="automatic-crossover" style="--step:0">
           <path data-graph-role="automatic-crossover-underlay" d="M 160 330 L 230 330" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="clients" data-edge-to="edge" data-edge-label="HTTPS" data-edge-key="0" data-composition-points="160,330;230,330" data-composition-crossover="halo" data-composition-independent="true" d="M 160 330 L 230 330" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-edge-from="clients" data-edge-to="edge" data-edge-label="HTTPS" data-edge-key="0" data-composition-points="160,330;230,330" data-composition-crossover="halo" data-composition-independent="true" d="M 160 330 L 230 330" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:1">
           <path data-graph-role="automatic-crossover-underlay" d="M 356 330 L 430 330" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="edge" data-edge-to="gateway" data-edge-label="mTLS" data-edge-key="1" data-composition-points="356,330;430,330" data-composition-crossover="halo" data-composition-independent="true" d="M 356 330 L 430 330" class="a-security" data-animate="edge" style="--step:1" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+          <path data-edge-from="edge" data-edge-to="gateway" data-edge-label="mTLS" data-edge-key="1" data-composition-points="356,330;430,330" data-composition-crossover="halo" data-composition-independent="true" d="M 356 330 L 430 330" class="a-security" data-animate="edge" style="--step:1" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
-        <path data-edge-from="gateway" data-edge-to="api_a" data-edge-label="VPC route" data-edge-key="2" data-composition-points="558,330;594,330;594,226;630,226" d="M 558 330 L 586 330 Q 594 330 594 322 L 594 234 Q 594 226 602 226 L 630 226" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="gateway" data-edge-to="api_b" data-edge-label="VPC route" data-edge-key="3" data-composition-points="558,330;594,330;594,436;630,436" d="M 558 330 L 586 330 Q 594 330 594 338 L 594 428 Q 594 436 602 436 L 630 436" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="api_a" data-edge-to="redis" data-edge-label="cache" data-edge-key="4" data-composition-points="766,226;840,226" d="M 766 226 L 840 226" class="a-default" data-animate="edge" style="--step:4" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="api_b" data-edge-to="postgres" data-edge-label="SQL" data-edge-key="5" data-composition-points="766,436;840,436" d="M 766 436 L 840 436" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="api_a" data-edge-to="events" data-edge-label="publish" data-edge-key="6" data-composition-points="698,195;698,170;1103,170;1103,300" d="M 698 195 L 698 178 Q 698 170 706 170 L 1095 170 Q 1103 170 1103 178 L 1103 300" class="a-dashed" data-animate="edge" style="--step:6" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="api_b" data-edge-to="events" data-edge-key="7" data-composition-points="698,405;698,380;1103,380;1103,360" d="M 698 405 L 698 388 Q 698 380 706 380 L 1095 380 Q 1103 380 1103 372 L 1103 360" class="a-dashed" data-animate="edge" style="--step:7" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="gateway" data-edge-to="api_a" data-edge-label="VPC route" data-edge-key="2" data-composition-points="558,330;594,330;594,226;630,226" d="M 558 330 L 582 330 Q 594 330 594 318 L 594 238 Q 594 226 606 226 L 630 226" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="gateway" data-edge-to="api_b" data-edge-label="VPC route" data-edge-key="3" data-composition-points="558,330;594,330;594,436;630,436" d="M 558 330 L 582 330 Q 594 330 594 342 L 594 424 Q 594 436 606 436 L 630 436" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="api_a" data-edge-to="redis" data-edge-label="cache" data-edge-key="4" data-composition-points="766,226;840,226" d="M 766 226 L 840 226" class="a-default" data-animate="edge" style="--step:4" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="api_b" data-edge-to="postgres" data-edge-label="SQL" data-edge-key="5" data-composition-points="766,436;840,436" d="M 766 436 L 840 436" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.5" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="api_a" data-edge-to="events" data-edge-label="publish" data-edge-key="6" data-composition-points="698,195;698,170;1103,170;1103,300" d="M 698 195 L 698 182 Q 698 170 710 170 L 1091 170 Q 1103 170 1103 182 L 1103 300" class="a-dashed" data-animate="edge" style="--step:6" stroke-width="1.5" marker-start="url(#edge-port-dashed)" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="api_b" data-edge-to="events" data-edge-key="7" data-composition-points="698,405;698,380;1103,380;1103,360" d="M 698 405 L 698 392 Q 698 380 710 380 L 1098 380 Q 1103 380 1103 375 L 1103 360" class="a-dashed" data-animate="edge" style="--step:7" stroke-width="1.5" marker-start="url(#edge-port-dashed)" marker-end="url(#arrowhead-dashed)"/>
         <g data-graph-role="automatic-crossover" style="--step:8">
           <path data-graph-role="automatic-crossover-underlay" d="M 1166 330 L 1190 330" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="events" data-edge-to="worker" data-edge-key="8" data-composition-points="1166,330;1190,330" data-composition-crossover="halo" data-composition-independent="true" d="M 1166 330 L 1190 330" class="a-emphasis" data-animate="edge" style="--step:8" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-edge-from="events" data-edge-to="worker" data-edge-key="8" data-composition-points="1166,330;1190,330" data-composition-crossover="halo" data-composition-independent="true" d="M 1166 330 L 1190 330" class="a-emphasis" data-animate="edge" style="--step:8" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
-        <path data-edge-from="postgres" data-edge-to="replica" data-edge-label="cross-region WAL" data-edge-key="9" data-composition-points="903,467;903,553.5;1103,553.5;1103,640" d="M 903 467 L 903 545.5 Q 903 553.5 911 553.5 L 1095 553.5 Q 1103 553.5 1103 561.5 L 1103 640" class="a-security" data-animate="edge" style="--step:9" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="postgres" data-edge-to="replica" data-edge-label="cross-region WAL" data-edge-key="9" data-composition-points="903,467;903,553.5;1103,553.5;1103,640" d="M 903 467 L 903 541.5 Q 903 553.5 915 553.5 L 1091 553.5 Q 1103 553.5 1103 565.5 L 1103 640" class="a-security" data-animate="edge" style="--step:9" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         <g data-graph-role="automatic-crossover" style="--step:10">
           <path data-graph-role="automatic-crossover-underlay" d="M 1253 360 L 1253 492" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="worker" data-edge-to="audit" data-edge-label="evidence" data-edge-key="10" data-composition-points="1253,360;1253,492" data-composition-crossover="halo" data-composition-independent="true" d="M 1253 360 L 1253 492" class="a-dashed" data-animate="edge" style="--step:10" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-edge-from="worker" data-edge-to="audit" data-edge-label="evidence" data-edge-key="10" data-composition-points="1253,360;1253,492" data-composition-crossover="halo" data-composition-independent="true" d="M 1253 360 L 1253 492" class="a-dashed" data-animate="edge" style="--step:10" stroke-width="1.5" marker-start="url(#edge-port-dashed)" marker-end="url(#arrowhead-dashed)"/>
         </g>
-        <path data-edge-from="worker" data-edge-to="observability" data-edge-label="OTLP" data-edge-key="11" data-composition-points="1253,300;1253,223.5;1253,223.5;1253,147" d="M 1253 300 L 1253 223.5 L 1253 223.5 L 1253 147" class="a-dashed" data-animate="edge" style="--step:11" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="worker" data-edge-to="observability" data-edge-label="OTLP" data-edge-key="11" data-composition-points="1253,300;1253,223.5;1253,223.5;1253,147" d="M 1253 300 L 1253 223.5 L 1253 223.5 L 1253 147" class="a-dashed" data-animate="edge" style="--step:11" stroke-width="1.5" marker-start="url(#edge-port-dashed)" marker-end="url(#arrowhead-dashed)"/>
+        <g data-graph-role="connector-junctions" aria-hidden="true" pointer-events="none">
+          <circle data-connector-junction="branch" data-junction-keys="2 3" data-junction-vertex="594 330" data-junction-back="1 0" data-junction-limit="36" cx="582" cy="330" r="3.2" class="m-emphasis" stroke="var(--mask)" stroke-width="3.6" paint-order="stroke"/>
+        </g>
 
         <!-- Components -->
-        <g id="node-clients" data-node-id="clients" data-node-label="Customers" tabindex="0" role="button" aria-label="Focus Customers, web + mobile, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="web + mobile" data-node-context="Architecture component">
+        <g id="node-clients" data-node-id="clients" data-node-label="Customers" tabindex="0" role="button" aria-label="Focus Customers, web + mobile, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="web + mobile" data-node-context="Architecture component" data-node-card="">
           <title>Customers · web + mobile · Architecture component</title>
           <rect x="38" y="300" width="122" height="60" rx="8" class="c-mask"/>
           <rect x="38" y="300" width="122" height="60" rx="8" class="c-external" data-animate="node" style="--step:0" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(44 306) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(50 322) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="99" y="328" class="t-primary" font-size="13.7" font-weight="600" text-anchor="middle">Customers</text>
-        <text data-detail="context" x="99" y="344" class="t-muted" font-size="10.5" text-anchor="middle">web + mobile</text>
+          <text data-node-label="" data-detail-anchor="" x="76" y="325.5" class="t-primary" font-size="12.9" font-weight="600" text-anchor="start" data-card-width="78">Customers</text>
+          <text data-detail="context" x="76" y="342" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="78">web + mobile</text>
         </g>
 
-        <g id="node-edge" data-node-id="edge" data-node-label="Global Edge" tabindex="0" role="button" aria-label="Focus Global Edge, CDN + WAF, AWS us-east-1 / production" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="CDN + WAF" data-node-tag="edge team" data-node-context="AWS us-east-1 / production">
+        <g id="node-edge" data-node-id="edge" data-node-label="Global Edge" tabindex="0" role="button" aria-label="Focus Global Edge, CDN + WAF, AWS us-east-1 / production" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="CDN + WAF" data-node-tag="edge team" data-node-context="AWS us-east-1 / production" data-node-card="">
           <title>Global Edge · CDN + WAF · AWS us-east-1 / production · edge team</title>
           <rect x="230" y="300" width="126" height="60" rx="8" class="c-mask"/>
           <rect x="230" y="300" width="126" height="60" rx="8" class="c-cloud" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(236 306) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(242 322) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="293" y="328" class="t-primary" font-size="11.8" font-weight="600" text-anchor="middle">Global Edge</text>
-        <text data-detail="context" x="293" y="344" class="t-muted" font-size="9" text-anchor="middle">CDN + WAF</text>
-        <text data-detail="fine" x="293" y="352" class="t-cloud" font-size="7" text-anchor="middle">edge team</text>
+          <text data-node-label="" data-detail-anchor="stack" x="268" y="318" class="t-primary" font-size="12.2" font-weight="600" text-anchor="start" data-card-width="82">Global Edge</text>
+          <text data-detail="context" data-detail-anchor="stack" x="268" y="334.5" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="82">CDN + WAF</text>
+          <text data-detail="fine" x="268" y="348" class="t-cloud" font-size="7" text-anchor="start" data-card-width="82">edge team</text>
         </g>
 
-        <g id="node-gateway" data-node-id="gateway" data-node-label="API Gateway" tabindex="0" role="button" aria-label="Focus API Gateway, public :443, AWS us-east-1 / production" aria-pressed="false" data-node-kind="security" data-node-sublabel="public :443" data-node-tag="platform" data-node-context="AWS us-east-1 / production">
+        <g id="node-gateway" data-node-id="gateway" data-node-label="API Gateway" tabindex="0" role="button" aria-label="Focus API Gateway, public :443, AWS us-east-1 / production" aria-pressed="false" data-node-kind="security" data-node-sublabel="public :443" data-node-tag="platform" data-node-context="AWS us-east-1 / production" data-node-card="">
           <title>API Gateway · public :443 · AWS us-east-1 / production · platform</title>
           <rect x="430" y="300" width="128" height="60" rx="8" class="c-mask"/>
           <rect x="430" y="300" width="128" height="60" rx="8" class="c-security" data-animate="node" style="--step:2" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(436 306) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(442 322) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="494" y="328" class="t-primary" font-size="12.1" font-weight="600" text-anchor="middle">API Gateway</text>
-        <text data-detail="context" x="494" y="344" class="t-muted" font-size="9" text-anchor="middle">public :443</text>
-        <text data-detail="fine" x="494" y="352" class="t-security" font-size="7" text-anchor="middle">platform</text>
+          <text data-node-label="" data-detail-anchor="stack" x="468" y="318" class="t-primary" font-size="11.3" font-weight="600" text-anchor="start" data-card-width="84">API Gateway</text>
+          <text data-detail="context" data-detail-anchor="stack" x="468" y="334.5" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="84">public :443</text>
+          <text data-detail="fine" x="468" y="348" class="t-security" font-size="7" text-anchor="start" data-card-width="84">platform</text>
         </g>
 
-        <g id="node-api_a" data-node-id="api_a" data-node-label="API Pods / AZ-a" tabindex="0" role="button" aria-label="Focus API Pods / AZ-a, private subnet, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="backend" data-node-sublabel="private subnet" data-node-tag="app team" data-node-context="AWS us-east-1 / production › private application network">
+        <g id="node-api_a" data-node-id="api_a" data-node-label="API Pods / AZ-a" tabindex="0" role="button" aria-label="Focus API Pods / AZ-a, private subnet, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="backend" data-node-sublabel="private subnet" data-node-tag="app team" data-node-context="AWS us-east-1 / production › private application network" data-node-card="">
           <title>API Pods / AZ-a · private subnet · AWS us-east-1 / production › private application network · app team</title>
           <rect x="630" y="195" width="136" height="62" rx="8" class="c-mask"/>
           <rect x="630" y="195" width="136" height="62" rx="8" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(636 201) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(642 218) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="698" y="224" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">API Pods / AZ-a</text>
-        <text data-detail="context" x="698" y="240" class="t-muted" font-size="9" text-anchor="middle">private subnet</text>
-        <text data-detail="fine" x="698" y="249" class="t-backend" font-size="7" text-anchor="middle">app team</text>
+          <text data-node-label="" data-detail-anchor="stack" x="668" y="214" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="92" textLength="92" lengthAdjust="spacingAndGlyphs">API Pods / AZ-a</text>
+          <text data-detail="context" data-detail-anchor="stack" x="668" y="230.5" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="92">private subnet</text>
+          <text data-detail="fine" x="668" y="244" class="t-backend" font-size="7" text-anchor="start" data-card-width="92">app team</text>
         </g>
 
-        <g id="node-api_b" data-node-id="api_b" data-node-label="API Pods / AZ-b" tabindex="0" role="button" aria-label="Focus API Pods / AZ-b, private subnet, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="backend" data-node-sublabel="private subnet" data-node-tag="app team" data-node-context="AWS us-east-1 / production › private application network">
+        <g id="node-api_b" data-node-id="api_b" data-node-label="API Pods / AZ-b" tabindex="0" role="button" aria-label="Focus API Pods / AZ-b, private subnet, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="backend" data-node-sublabel="private subnet" data-node-tag="app team" data-node-context="AWS us-east-1 / production › private application network" data-node-card="">
           <title>API Pods / AZ-b · private subnet · AWS us-east-1 / production › private application network · app team</title>
           <rect x="630" y="405" width="136" height="62" rx="8" class="c-mask"/>
           <rect x="630" y="405" width="136" height="62" rx="8" class="c-backend" data-animate="node" style="--step:4" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(636 411) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(642 428) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="698" y="434" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">API Pods / AZ-b</text>
-        <text data-detail="context" x="698" y="450" class="t-muted" font-size="9" text-anchor="middle">private subnet</text>
-        <text data-detail="fine" x="698" y="459" class="t-backend" font-size="7" text-anchor="middle">app team</text>
+          <text data-node-label="" data-detail-anchor="stack" x="668" y="424" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="92" textLength="92" lengthAdjust="spacingAndGlyphs">API Pods / AZ-b</text>
+          <text data-detail="context" data-detail-anchor="stack" x="668" y="440.5" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="92">private subnet</text>
+          <text data-detail="fine" x="668" y="454" class="t-backend" font-size="7" text-anchor="start" data-card-width="92">app team</text>
         </g>
 
-        <g id="node-redis" data-node-id="redis" data-node-label="Redis" tabindex="0" role="button" aria-label="Focus Redis, multi-AZ cache, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="database" data-node-sublabel="multi-AZ cache" data-node-tag="platform" data-node-context="AWS us-east-1 / production › private application network">
+        <g id="node-redis" data-node-id="redis" data-node-label="Redis" tabindex="0" role="button" aria-label="Focus Redis, multi-AZ cache, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="database" data-node-sublabel="multi-AZ cache" data-node-tag="platform" data-node-context="AWS us-east-1 / production › private application network" data-node-card="">
           <title>Redis · multi-AZ cache · AWS us-east-1 / production › private application network · platform</title>
           <rect x="840" y="195" width="126" height="62" rx="8" class="c-mask"/>
           <rect x="840" y="195" width="126" height="62" rx="8" class="c-database" data-animate="node" style="--step:5" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(846 201) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(852 218) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="903" y="224" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Redis</text>
-        <text data-detail="context" x="903" y="240" class="t-muted" font-size="9" text-anchor="middle">multi-AZ cache</text>
-        <text data-detail="fine" x="903" y="249" class="t-database" font-size="7" text-anchor="middle">platform</text>
+          <text data-node-label="" data-detail-anchor="stack" x="878" y="214" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="82">Redis</text>
+          <text data-detail="context" data-detail-anchor="stack" x="878" y="230.5" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="82" textLength="82" lengthAdjust="spacingAndGlyphs">multi-AZ cache</text>
+          <text data-detail="fine" x="878" y="244" class="t-database" font-size="7" text-anchor="start" data-card-width="82">platform</text>
         </g>
 
-        <g id="node-postgres" data-node-id="postgres" data-node-label="PostgreSQL" tabindex="0" role="button" aria-label="Focus PostgreSQL, primary / encrypted, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="database" data-node-sublabel="primary / encrypted" data-node-tag="data team" data-node-context="AWS us-east-1 / production › private application network">
+        <g id="node-postgres" data-node-id="postgres" data-node-label="PostgreSQL" tabindex="0" role="button" aria-label="Focus PostgreSQL, primary / encrypted, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="database" data-node-sublabel="primary / encrypted" data-node-tag="data team" data-node-context="AWS us-east-1 / production › private application network" data-node-card="">
           <title>PostgreSQL · primary / encrypted · AWS us-east-1 / production › private application network · data team</title>
           <rect x="840" y="405" width="126" height="62" rx="8" class="c-mask"/>
           <rect x="840" y="405" width="126" height="62" rx="8" class="c-database" data-animate="node" style="--step:6" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(846 411) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(852 428) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="903" y="434" class="t-primary" font-size="13" font-weight="600" text-anchor="middle">PostgreSQL</text>
-        <text data-detail="context" x="903" y="450" class="t-muted" font-size="9" text-anchor="middle">primary / encrypted</text>
-        <text data-detail="fine" x="903" y="459" class="t-database" font-size="7" text-anchor="middle">data team</text>
+          <text data-node-label="" data-detail-anchor="stack" x="878" y="424" class="t-primary" font-size="12.3" font-weight="600" text-anchor="start" data-card-width="82">PostgreSQL</text>
+          <text data-detail="context" data-detail-anchor="stack" x="878" y="440.5" class="t-muted" font-size="10.3" text-anchor="start" data-card-width="82" textLength="82" lengthAdjust="spacingAndGlyphs">primary / encrypted</text>
+          <text data-detail="fine" x="878" y="454" class="t-database" font-size="7" text-anchor="start" data-card-width="82">data team</text>
         </g>
 
-        <g id="node-events" data-node-id="events" data-node-label="Event Bus" tabindex="0" role="button" aria-label="Focus Event Bus, orders.v1, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="orders.v1" data-node-tag="platform" data-node-context="AWS us-east-1 / production › private application network">
+        <g id="node-events" data-node-id="events" data-node-label="Event Bus" tabindex="0" role="button" aria-label="Focus Event Bus, orders.v1, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="orders.v1" data-node-tag="platform" data-node-context="AWS us-east-1 / production › private application network" data-node-card="">
           <title>Event Bus · orders.v1 · AWS us-east-1 / production › private application network · platform</title>
           <rect x="1040" y="300" width="126" height="60" rx="8" class="c-mask"/>
           <rect x="1040" y="300" width="126" height="60" rx="8" class="c-messagebus" data-animate="node" style="--step:7" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(1046 306) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(1052 322) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1103" y="328" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Event Bus</text>
-        <text data-detail="context" x="1103" y="344" class="t-muted" font-size="9" text-anchor="middle">orders.v1</text>
-        <text data-detail="fine" x="1103" y="352" class="t-messagebus" font-size="7" text-anchor="middle">platform</text>
+          <text data-node-label="" data-detail-anchor="stack" x="1078" y="318" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="82">Event Bus</text>
+          <text data-detail="context" data-detail-anchor="stack" x="1078" y="334.5" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="82">orders.v1</text>
+          <text data-detail="fine" x="1078" y="348" class="t-messagebus" font-size="7" text-anchor="start" data-card-width="82">platform</text>
         </g>
 
-        <g id="node-worker" data-node-id="worker" data-node-label="Workers" tabindex="0" role="button" aria-label="Focus Workers, private workload, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="backend" data-node-sublabel="private workload" data-node-tag="app team" data-node-context="AWS us-east-1 / production › private application network">
+        <g id="node-worker" data-node-id="worker" data-node-label="Workers" tabindex="0" role="button" aria-label="Focus Workers, private workload, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="backend" data-node-sublabel="private workload" data-node-tag="app team" data-node-context="AWS us-east-1 / production › private application network" data-node-card="">
           <title>Workers · private workload · AWS us-east-1 / production › private application network · app team</title>
           <rect x="1190" y="300" width="126" height="60" rx="8" class="c-mask"/>
           <rect x="1190" y="300" width="126" height="60" rx="8" class="c-backend" data-animate="node" style="--step:9" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1196 306) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1202 322) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1253" y="328" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Workers</text>
-        <text data-detail="context" x="1253" y="344" class="t-muted" font-size="9" text-anchor="middle">private workload</text>
-        <text data-detail="fine" x="1253" y="352" class="t-backend" font-size="7" text-anchor="middle">app team</text>
+          <text data-node-label="" data-detail-anchor="stack" x="1228" y="318" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="82">Workers</text>
+          <text data-detail="context" data-detail-anchor="stack" x="1228" y="334.5" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="82" textLength="82" lengthAdjust="spacingAndGlyphs">private workload</text>
+          <text data-detail="fine" x="1228" y="348" class="t-backend" font-size="7" text-anchor="start" data-card-width="82">app team</text>
         </g>
 
-        <g id="node-replica" data-node-id="replica" data-node-label="DR Replica" tabindex="0" role="button" aria-label="Focus DR Replica, eu-west-1, AWS eu-west-1 / disaster recovery › DR private subnet" aria-pressed="false" data-node-kind="database" data-node-sublabel="eu-west-1" data-node-tag="data team" data-node-context="AWS eu-west-1 / disaster recovery › DR private subnet">
+        <g id="node-replica" data-node-id="replica" data-node-label="DR Replica" tabindex="0" role="button" aria-label="Focus DR Replica, eu-west-1, AWS eu-west-1 / disaster recovery › DR private subnet" aria-pressed="false" data-node-kind="database" data-node-sublabel="eu-west-1" data-node-tag="data team" data-node-context="AWS eu-west-1 / disaster recovery › DR private subnet" data-node-card="">
           <title>DR Replica · eu-west-1 · AWS eu-west-1 / disaster recovery › DR private subnet · data team</title>
           <rect x="1040" y="640" width="126" height="62" rx="8" class="c-mask"/>
           <rect x="1040" y="640" width="126" height="62" rx="8" class="c-database" data-animate="node" style="--step:10" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(1046 646) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(1052 663) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1103" y="669" class="t-primary" font-size="13" font-weight="600" text-anchor="middle">DR Replica</text>
-        <text data-detail="context" x="1103" y="685" class="t-muted" font-size="9" text-anchor="middle">eu-west-1</text>
-        <text data-detail="fine" x="1103" y="694" class="t-database" font-size="7" text-anchor="middle">data team</text>
+          <text data-node-label="" data-detail-anchor="stack" x="1078" y="659" class="t-primary" font-size="13.4" font-weight="600" text-anchor="start" data-card-width="82">DR Replica</text>
+          <text data-detail="context" data-detail-anchor="stack" x="1078" y="675.5" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="82">eu-west-1</text>
+          <text data-detail="fine" x="1078" y="689" class="t-database" font-size="7" text-anchor="start" data-card-width="82">data team</text>
         </g>
 
-        <g id="node-audit" data-node-id="audit" data-node-label="Audit Archive" tabindex="0" role="button" aria-label="Focus Audit Archive, immutable objects, AWS us-east-1 / production" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="immutable objects" data-node-tag="security" data-node-context="AWS us-east-1 / production">
+        <g id="node-audit" data-node-id="audit" data-node-label="Audit Archive" tabindex="0" role="button" aria-label="Focus Audit Archive, immutable objects, AWS us-east-1 / production" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="immutable objects" data-node-tag="security" data-node-context="AWS us-east-1 / production" data-node-card="">
           <title>Audit Archive · immutable objects · AWS us-east-1 / production · security</title>
           <rect x="1190" y="492" width="126" height="62" rx="8" class="c-mask"/>
           <rect x="1190" y="492" width="126" height="62" rx="8" class="c-cloud" data-animate="node" style="--step:11" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(1196 498) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(1202 515) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1253" y="521" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Audit Archive</text>
-        <text data-detail="context" x="1253" y="537" class="t-muted" font-size="9" text-anchor="middle">immutable objects</text>
-        <text data-detail="fine" x="1253" y="546" class="t-cloud" font-size="7" text-anchor="middle">security</text>
+          <text data-node-label="" data-detail-anchor="stack" x="1228" y="511" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="82" textLength="82" lengthAdjust="spacingAndGlyphs">Audit Archive</text>
+          <text data-detail="context" data-detail-anchor="stack" x="1228" y="527.5" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="82" textLength="82" lengthAdjust="spacingAndGlyphs">immutable objects</text>
+          <text data-detail="fine" x="1228" y="541" class="t-cloud" font-size="7" text-anchor="start" data-card-width="82">security</text>
         </g>
 
-        <g id="node-observability" data-node-id="observability" data-node-label="Observability" tabindex="0" role="button" aria-label="Focus Observability, metrics + traces, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="metrics + traces" data-node-tag="SRE" data-node-context="Architecture component">
+        <g id="node-observability" data-node-id="observability" data-node-label="Observability" tabindex="0" role="button" aria-label="Focus Observability, metrics + traces, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="metrics + traces" data-node-tag="SRE" data-node-context="Architecture component" data-node-card="">
           <title>Observability · metrics + traces · Architecture component · SRE</title>
           <rect x="1190" y="85" width="126" height="62" rx="8" class="c-mask"/>
           <rect x="1190" y="85" width="126" height="62" rx="8" class="c-external" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(1196 91) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(1202 108) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1253" y="114" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Observability</text>
-        <text data-detail="context" x="1253" y="130" class="t-muted" font-size="9" text-anchor="middle">metrics + traces</text>
-        <text data-detail="fine" x="1253" y="139" class="t-external" font-size="7" text-anchor="middle">SRE</text>
+          <text data-node-label="" data-detail-anchor="stack" x="1228" y="104" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="82" textLength="82" lengthAdjust="spacingAndGlyphs">Observability</text>
+          <text data-detail="context" data-detail-anchor="stack" x="1228" y="120.5" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="82" textLength="82" lengthAdjust="spacingAndGlyphs">metrics + traces</text>
+          <text data-detail="fine" x="1228" y="134" class="t-external" font-size="7" text-anchor="start" data-card-width="82">SRE</text>
         </g>
 
         <!-- Connection labels -->
         <g data-detail="context" data-edge-from="clients" data-edge-to="edge" data-edge-label="HTTPS" data-edge-key="0">
-          <rect x="178" y="310" width="34" height="14" rx="3" class="c-mask"/>
+          <rect x="178" y="310" width="34" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>
           <text x="195" y="320" class="t-edge-emphasis" font-size="10" font-weight="500" text-anchor="middle">HTTPS</text>
         </g>
         <g data-detail="context" data-edge-from="edge" data-edge-to="gateway" data-edge-label="mTLS" data-edge-key="1">
-          <rect x="378" y="310" width="30" height="14" rx="3" class="c-mask"/>
+          <rect x="378" y="310" width="30" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
           <text x="393" y="320" class="t-edge-security" font-size="10" font-weight="500" text-anchor="middle">mTLS</text>
         </g>
         <g data-detail="context" data-edge-from="gateway" data-edge-to="api_a" data-edge-label="VPC route" data-edge-key="2">
-          <rect x="567.4" y="265" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <rect x="567.4" y="265" width="53.199999999999996" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>
           <text x="594" y="275" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="49.199999999999996" lengthAdjust="spacingAndGlyphs" text-anchor="middle">VPC route</text>
         </g>
         <g data-detail="context" data-edge-from="gateway" data-edge-to="api_b" data-edge-label="VPC route" data-edge-key="3">
-          <rect x="567.4" y="375" width="53.199999999999996" height="14" rx="3" class="c-mask"/>
+          <rect x="567.4" y="375" width="53.199999999999996" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>
           <text x="594" y="385" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="49.199999999999996" lengthAdjust="spacingAndGlyphs" text-anchor="middle">VPC route</text>
         </g>
         <g data-detail="context" data-edge-from="api_a" data-edge-to="redis" data-edge-label="cache" data-edge-key="4">
-          <rect x="786" y="206" width="34" height="14" rx="3" class="c-mask"/>
+          <rect x="786" y="206" width="34" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
           <text x="803" y="216" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">cache</text>
         </g>
         <g data-detail="context" data-edge-from="api_b" data-edge-to="postgres" data-edge-label="SQL" data-edge-key="5">
-          <rect x="788" y="416" width="30" height="14" rx="3" class="c-mask"/>
+          <rect x="788" y="416" width="30" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
           <text x="803" y="426" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">SQL</text>
         </g>
         <g data-detail="context" data-edge-from="api_a" data-edge-to="events" data-edge-label="publish" data-edge-key="6">
-          <rect x="878.7" y="150" width="43.6" height="14" rx="3" class="c-mask"/>
+          <rect x="878.7" y="150" width="43.6" height="14" rx="7" class="c-mask c-pill c-pill-dashed"/>
           <text x="900.5" y="160" class="t-edge-dashed" font-size="10" font-weight="500" textLength="39.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">publish</text>
         </g>
 
 
         <g data-detail="context" data-edge-from="postgres" data-edge-to="replica" data-edge-label="cross-region WAL" data-edge-key="9">
-          <rect x="959.6" y="519" width="86.8" height="14" rx="3" class="c-mask"/>
+          <rect x="959.6" y="519" width="86.8" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
           <text x="1003" y="529" class="t-edge-security" font-size="10" font-weight="500" textLength="82.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">cross-region WAL</text>
         </g>
         <g data-detail="context" data-edge-from="worker" data-edge-to="audit" data-edge-label="evidence" data-edge-key="10">
-          <rect x="1228.8" y="398" width="48.4" height="14" rx="3" class="c-mask"/>
+          <rect x="1228.8" y="398" width="48.4" height="14" rx="7" class="c-mask c-pill c-pill-dashed"/>
           <text x="1253" y="408" class="t-edge-dashed" font-size="10" font-weight="500" textLength="44.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">evidence</text>
         </g>
         <g data-detail="context" data-edge-from="worker" data-edge-to="observability" data-edge-label="OTLP" data-edge-key="11">
-          <rect x="1238" y="203.5" width="30" height="14" rx="3" class="c-mask"/>
+          <rect x="1238" y="203.5" width="30" height="14" rx="7" class="c-mask c-pill c-pill-dashed"/>
           <text x="1253" y="213.5" class="t-edge-dashed" font-size="10" font-weight="500" text-anchor="middle">OTLP</text>
         </g>
 
@@ -8479,6 +8595,32 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         return null;
       }
 
+      function fitSketchPills(svg) {
+        Array.prototype.forEach.call(svg.querySelectorAll('rect.c-pill'), function (pill) {
+          var text = pill.nextElementSibling;
+          // A two-row pill takes its geometry from CSS, which already reserves the row.
+          if (pill.hasAttribute('data-read-pill')) return;
+          if (!text || text.tagName.toLowerCase() !== 'text' || text.hasAttribute('textLength')) return;
+          var saved = pill.getAttribute('data-sk-orig-pill');
+          if (saved) {
+            saved = saved.split(' ');
+            if (pill.getAttribute('x') !== saved[2] || pill.getAttribute('width') !== saved[3]) return;
+          }
+          var x = Number(saved ? saved[0] : pill.getAttribute('x'));
+          var width = Number(saved ? saved[1] : pill.getAttribute('width'));
+          var height = Number(pill.getAttribute('height'));
+          var textWidth = 0;
+          try { textWidth = text.getComputedTextLength(); } catch (error) { return; }
+          if (![x, width, height, textWidth].every(Number.isFinite) || textWidth <= 0) return;
+          var need = Math.max(width, textWidth + 2 * Math.max(4, height * 0.4));
+          var fitX = (x + width / 2 - need / 2).toFixed(2);
+          var fitWidth = need.toFixed(2);
+          pill.setAttribute('data-sk-orig-pill', [saved ? saved[0] : pill.getAttribute('x'), saved ? saved[1] : pill.getAttribute('width'), fitX, fitWidth].join(' '));
+          pill.setAttribute('x', fitX);
+          pill.setAttribute('width', fitWidth);
+        });
+      }
+
       function teardown(svg) {
         if (!svg) return;
         Array.prototype.forEach.call(svg.querySelectorAll('[data-sketch-art]'), function (node) {
@@ -8493,6 +8635,25 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-d]'), function (node) {
           node.setAttribute('d', node.getAttribute('data-sk-orig-d'));
           node.removeAttribute('data-sk-orig-d');
+        });
+        Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-cx]'), function (node) {
+          node.setAttribute('cx', node.getAttribute('data-sk-orig-cx'));
+          node.setAttribute('cy', node.getAttribute('data-sk-orig-cy'));
+          node.removeAttribute('data-sk-orig-cx');
+          node.removeAttribute('data-sk-orig-cy');
+        });
+        Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-pill]'), function (node) {
+          var saved = node.getAttribute('data-sk-orig-pill').split(' ');
+          // Leave a pill alone when something else resized it after the fit.
+          if (node.getAttribute('x') === saved[2] && node.getAttribute('width') === saved[3]) {
+            node.setAttribute('x', saved[0]);
+            node.setAttribute('width', saved[1]);
+          }
+          node.removeAttribute('data-sk-orig-pill');
+        });
+        Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-refx]'), function (node) {
+          node.setAttribute('refX', node.getAttribute('data-sk-orig-refx'));
+          node.removeAttribute('data-sk-orig-refx');
         });
         Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-sw]'), function (node) {
           node.setAttribute('stroke-width', node.getAttribute('data-sk-orig-sw'));
@@ -8629,8 +8790,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           var h = parseFloat(shapeRect.getAttribute('height') || '0');
           if (w < 10 || h < 10) return;
 
-          // Detect multi-row ERD/Class table cards so we keep inner fields crisp without heavy hatching
-          var isStructuredCard = Boolean(nodeG.querySelector('line')) || nodeG.querySelectorAll('rect:not(.c-mask)').length > 1;
+          // Badge geometry belongs to the icon, not a table compartment.
+          var isStructuredCard = !nodeG.hasAttribute('data-node-card') &&
+            (Boolean(nodeG.querySelector('line')) || nodeG.querySelectorAll('rect:not(.c-mask)').length > 1);
           var id = nodeG.getAttribute('data-node-id') || (x + ',' + y);
           var rand = createRng(hashStr(preset + ':node:' + id + ':' + Math.round(w) + ':' + Math.round(h)));
           var rx = Math.min(cfg.rx, Math.max(4, Math.round(h * 0.22)));
@@ -8730,7 +8892,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           }
           // Shared class-hierarchy buses reverse their path and use marker-start;
           // explicit straight routes must preserve their single direct segment.
-          if (edge.hasAttribute('marker-start') || edge.getAttribute('data-composition-route') === 'straight') return;
+          // A connector departure port dot is the only marker-start that keeps
+          // the hand-drawn pass.
+          var startMarker = edge.getAttribute('marker-start');
+          if ((startMarker && !/#edge-port-/.test(startMarker)) || edge.getAttribute('data-composition-route') === 'straight') return;
           var pts = extractPathPoints(edge);
           if (!pts) return;
 
@@ -8768,6 +8933,41 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             }
           }
         });
+
+        // Connector junction dots mark where a branch leaves its shared stem.
+        // The hand-drawn corners are wider, so re-seat each dot on the stem.
+        Array.prototype.forEach.call(svg.querySelectorAll('circle[data-junction-vertex]'), function (dot) {
+          var vertex = (dot.getAttribute('data-junction-vertex') || '').split(' ').map(Number);
+          var back = (dot.getAttribute('data-junction-back') || '').split(' ').map(Number);
+          var limit = Number(dot.getAttribute('data-junction-limit'));
+          if (vertex.length !== 2 || back.length !== 2 || !vertex.concat(back).every(Number.isFinite) || !Number.isFinite(limit)) return;
+          var r = Math.min(cfg.cornerRadius, limit * 0.42);
+          dot.setAttribute('data-sk-orig-cx', dot.getAttribute('cx'));
+          dot.setAttribute('data-sk-orig-cy', dot.getAttribute('cy'));
+          dot.setAttribute('cx', (vertex[0] - back[0] * r).toFixed(2));
+          dot.setAttribute('cy', (vertex[1] - back[1] * r).toFixed(2));
+        });
+
+        // Hand-drawn type runs wider than the renderer's measured label, so
+        // widen each connector pill to keep its outline clear of the text.
+        fitSketchPills(svg);
+        if (document.fonts && document.fonts.status !== 'loaded') {
+          var rendered = preset + ':' + activeTheme;
+          document.fonts.ready.then(function () {
+            if (svg.getAttribute('data-sketch-rendered') === rendered) fitSketchPills(svg);
+          }).catch(function () {});
+        }
+
+        // A hard card shadow would cover the departure dot, so move the dot
+        // outward along the departure by the shadow offset.
+        if (cfg.hardShadow) {
+          Array.prototype.forEach.call(svg.querySelectorAll('marker[data-connector-port]'), function (marker) {
+            var refX = Number(marker.getAttribute('refX'));
+            if (!Number.isFinite(refX)) return;
+            marker.setAttribute('data-sk-orig-refx', marker.getAttribute('refX'));
+            marker.setAttribute('refX', String(refX - Math.max(cfg.hardShadow.dx, cfg.hardShadow.dy)));
+          });
+        }
 
         svg.setAttribute('data-sketch-rendered', preset + ':' + activeTheme);
       }
@@ -9833,7 +10033,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           const heading = labels.find(el => attr(el, 'data-node-label') !== null) || labels[0];
           const label = changeLabel(attr(group, 'data-change'), attr(group, 'data-node-label'), heading);
           const sublabel = attr(group, 'data-node-sublabel') || content(labels.find(el =>
-            el !== heading && (has(el, 't-muted') || !attr(el, 'class'))));
+            el !== heading && attr(el, 'data-node-step') === null && (has(el, 't-muted') || !attr(el, 'class'))));
           const size = finite(attr(heading, 'font-size') || 14);
           // A Waterfall bar encodes duration and can be narrower than one glyph.
           // Bind the name in its own column and group it with the unscaled bar
@@ -9870,7 +10070,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             }
             lines.push(...rows.values());
           }
-          text(lines.join('\n'), card.x + card.width / 2, card.y + card.height / 2, size, color('text'), 'center', card);
+          // Keep one editable bound label. Decorative SVG badges stay out of the
+          // element list, so the label can use the rectangle's whole padded width.
+          const left = attr(group, 'data-node-card') !== null && attr(heading, 'text-anchor') === 'start';
+          text(lines.join('\n'), card.x + (left ? 6 : card.width / 2), card.y + card.height / 2,
+            size, color('text'), left ? 'left' : 'center', card);
         }
 
         // Archify's composition points are the route before corner rounding and
@@ -9903,6 +10107,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
         function arrowhead(marker) {
           if (!marker || marker === 'none') return null;
+          // A connector departure dot is decoration, not an Excalidraw arrowhead.
+          if (marker.includes('#edge-port-')) return null;
           if (marker.includes('#cl-triangle')) return 'triangle_outline';
           if (marker.includes('#cl-diamond')) return marker.includes('hollow') ? 'diamond_outline' : 'diamond';
           if (marker.includes('#er-many')) return marker.includes('optional') ? 'cardinality_zero_or_many' : 'cardinality_many';
@@ -19069,6 +19275,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       const labels = new Map();
       const branches = [];
       const composites = [];
+      const junctions = [];
       let trunks, unbundled = false;
       const selection = new Set();
       const undoStack = [];
@@ -19111,7 +19318,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           };
           nodes.set(node.id, node);
           registerLabel(node, 'label', el.querySelector(':scope > text[data-node-label]'));
-          registerLabel(node, 'sublabel', el.querySelector(':scope > text.t-muted[data-detail="context"]'));
+          registerLabel(node, 'sublabel', el.querySelector(':scope > text.t-muted[data-detail="context"]:not([data-node-step])'));
           if (!node.sublabel && !el.hasAttribute('data-node-sublabel')) prepareSecondLine(node);
         });
         svg.querySelectorAll('g[data-tree-toggle]').forEach(toggle => {
@@ -19161,6 +19368,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         });
         indexGroups();
         indexComposites();
+        indexJunctions();
         for (const collection of [nodes, edges, groups]) collection.forEach(owner => { owner.state = owner.base; });
         draftKey = storageKey();
       }
@@ -19192,6 +19400,26 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             }
           }
         });
+      }
+      // A connector junction dot marks where two routes leave one shared
+      // stem. Once a member route moves the stem no longer exists, so the dot
+      // stays hidden until every member returns to its authored geometry.
+      function indexJunctions() {
+        const byKey = new Map();
+        edges.forEach(edge => edge.parts.forEach(part => {
+          if (part.dataset.edgeKey != null) byKey.set(part.dataset.edgeKey, edge);
+        }));
+        svg.querySelectorAll('circle[data-junction-keys]').forEach(dot => {
+          const members = dot.dataset.junctionKeys.split(' ').map(key => byKey.get(key)).filter(Boolean);
+          if (members.length) junctions.push({ dot, members, visibility: dot.getAttribute('visibility') });
+        });
+      }
+      function syncJunctions() {
+        for (const { dot, members, visibility } of junctions) {
+          const moved = members.some(edge => endpoint(edge.from) !== origin || endpoint(edge.to) !== origin
+            || (edge.frame && edge.frame.offset !== origin));
+          restore(dot, 'visibility', moved ? 'hidden' : visibility);
+        }
       }
       function syncComposites(routes) {
         for (const frame of composites) {
@@ -19457,18 +19685,26 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (owner.plate) owner.plateTransform = owner.plate.getAttribute('transform');
       }
       function prepareSecondLine(node) {
-        // A single centered line can take a second line without resizing
-        // its card. Leave table headers, time axes and wrapped titles alone.
+        // Card rows share an origin and a finite text column. Leave table
+        // headers, time axes and wrapped titles alone.
         const title = node.label?.text, card = node.card;
-        if (!title || title.getAttribute('text-anchor') !== 'middle' || title.hasAttribute('transform') ||
+        const column = Number(title?.dataset.cardWidth);
+        if (!title || (!column && title.getAttribute('text-anchor') !== 'middle') || title.hasAttribute('transform') ||
           title.querySelectorAll('tspan[x]').length > 1 || !card.matches('rect') ||
           card.matches('.er-table, .cl-type, .tl-card') || card.height.baseVal.value < 48) return;
+        const tag = title.dataset.detailAnchor === 'tag';
         const text = shape('text', {
-          'data-detail': 'context', 'text-anchor': 'middle', 'font-size': 10.5,
+          'data-detail': 'context', 'text-anchor': column ? 'start' : 'middle', 'font-size': 10.5,
           class: node.el.hasAttribute('data-tree-depth') ? 't-muted tree-sublabel' : 't-muted',
-          x: card.x.baseVal.value + card.width.baseVal.value / 2,
-          y: card.y.baseVal.value + card.height.baseVal.value / 2 + 12
+          x: column ? title.getAttribute('x') : card.x.baseVal.value + card.width.baseVal.value / 2,
+          y: card.y.baseVal.value + card.height.baseVal.value / 2 + (tag ? Math.min(4.5, card.height.baseVal.value / 12) : 12)
         });
+        if (column) {
+          const right = card.x.baseVal.value + card.width.baseVal.value - 20;
+          const limit = node.el.querySelector('.archify-drilldown-mark') ? Math.min(column, right - Number(text.getAttribute('x'))) : column;
+          text.setAttribute('data-card-width', limit);
+          if (tag) text.setAttribute('data-detail-anchor', 'stack');
+        }
         registerLabel(node, 'sublabel', text);
         node.sublabel.added = true;
       }
@@ -19480,7 +19716,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
         const anchor = edge.anchor = labelAnchor(edge);
         const text = shape('text', { x: anchor.x, y: anchor.y + 3.5, class: 't-edge-default', 'font-size': 10, 'text-anchor': 'middle' });
-        edge.pill = shape('rect', { y: anchor.y - 8, height: 16, rx: 4, class: 'c-mask' });
+        edge.pill = shape('rect', { y: anchor.y - 8, height: 16, rx: 8, class: 'c-mask c-pill c-pill-default' });
         plate.append(edge.pill, text);
         edge.plate = plate;
         edge.parts.push(plate);
@@ -19496,17 +19732,26 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function fitLabel(field) {
         const { owner, text, length, adjust, key } = field;
         const box = owner.el?.querySelector(':scope > rect.c-mask') || owner.pill || owner.box;
-        let limit = Number(length) || (box && box.width.baseVal.value - (owner.el ? 16 : 8));
+        let limit = Number(text.dataset.cardWidth) || Number(length) || (box && box.width.baseVal.value - (owner.el ? 16 : 8));
         if (owner.el?.hasAttribute('data-waterfall-start')) {
           limit = Number(svg.querySelector('.wf-axis')?.getAttribute('x1')) - Number(text.getAttribute('x')) - 8;
         }
         // Measure independently of the old textLength. Never stretch a shorter replacement.
         if ((owner.added || limit > 0) && owner.state[key] !== field.original) {
+          if (text.hasAttribute('data-card-width')) {
+            text.removeAttribute('textLength');
+            text.removeAttribute('lengthAdjust');
+            if (text.getComputedTextLength() > limit) {
+              text.setAttribute('textLength', limit);
+              text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+            }
+            return;
+          }
           const width = textWidth(text, text.textContent);
           if (owner.added) {
             limit = Math.min(160, Math.max(24, width));
-            owner.pill.setAttribute('x', owner.anchor.x - limit / 2 - 4);
-            owner.pill.setAttribute('width', limit + 8);
+            owner.pill.setAttribute('x', owner.anchor.x - limit / 2 - 7);
+            owner.pill.setAttribute('width', limit + 14);
           }
           if (width && (length || width > limit)) {
             text.setAttribute('textLength', Math.min(width, limit));
@@ -19519,6 +19764,19 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
       function alignPrimary(node, sublabel) {
         const primary = node.label.text;
+        if (primary.hasAttribute('data-card-width')) {
+          const tag = node.el.querySelector(':scope > text[data-detail="fine"]:not([data-node-step])');
+          if (tag || node.sublabel.added) {
+            const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
+            if (!node.rows) node.rows = { y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'), tag: tag?.getAttribute('y') };
+            const reset = Boolean(sublabel) === Boolean(node.sublabel.original);
+            const scale = Math.min(1, node.card.height.baseVal.value / (tag && sublabel ? 54 : 38));
+            restore(primary, 'y', reset ? node.rows.y : center + (tag && sublabel ? -12 : -4.5) * scale);
+            restore(primary, 'data-detail-anchor', reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : '');
+            if (tag) restore(tag, 'y', reset ? node.rows.tag : center + (sublabel ? 18 : 12) * scale);
+            return;
+          }
+        }
         if (node.sublabel.added) {
           restore(primary, 'transform', sublabel ? 'translate(0 -8)' : null);
           return;
@@ -19695,6 +19953,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (branches.length) syncBranches(routes);
         if (composites.length) syncComposites(routes);
         routes.forEach(drawRoute);
+        if (junctions.length && routes.size) syncJunctions();
         if (repaint && Archify.sketchSurface.isHandDrawn(html.dataset.preset)) syncSurface();
       }
       function patch() {
@@ -20257,6 +20516,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           input.style.fontFamily = style.fontFamily;
           input.style.fontWeight = style.fontWeight;
           input.style.fontStyle = style.fontStyle;
+          input.style.textAlign = text.hasAttribute('data-card-width') ? 'start' : '';
           input.style.fontSize = clamp((parseFloat(style.fontSize) || 12) * Math.hypot(matrix.c, matrix.d), compact?.matches ? 16 : 13, 36) + 'px';
           const minimum = owner.card ? clamp(owner.card.getBoundingClientRect().width - 16, 128, 300) : 128;
           input.style.width = Math.min(right - left, Math.max(minimum, rect.width + 16, textWidth(input, input.value) + 24)) + 'px';

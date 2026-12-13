@@ -27,6 +27,7 @@ import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { reservedLabelRect } from '../shared/automatic-labels.mjs';
 import { drawnPathViolatesClearance, visibleCrossings } from '../shared/route-crossings.mjs';
 import { cachedCrossingPath, cachedPolylinesBounds } from '../shared/route-shape-cache.mjs';
+import { CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS } from '../shared/connector-style.mjs';
 
 import {
   AUTOMATIC_PORT_CORNER_GUTTER,
@@ -73,6 +74,8 @@ export function createArchitectureRouter(components, connections, {
   portOrderFor = null, compactFanOutChannels = false, moveLoopsFromSpine = false,
 } = {}) {
   return createRouter(components, connections, {
+    cornerRadius: CONNECTOR_CORNER_RADIUS,
+    cornerClamp: CONNECTOR_CORNER_CLAMP,
     distinctAutomaticPorts: true,
     countSharedEndpointCrossings: true,
     preferReadableRoutes: true,
@@ -189,7 +192,11 @@ export function createRouter(components, connections = [], {
   compactFanOutChannels = false,
   moveLoopsFromSpine = false,
   acceptSimplification = null,
+  cornerRadius = 8,
+  cornerClamp = 0.5,
 } = {}) {
+  // Every planned and serialized route uses the renderer's drawn corner shape.
+  const roundedRoute = points => roundedPath(points, cornerRadius, cornerClamp);
   const frameBorders = frames.flatMap((frame) => frameBorderSegments(frame));
   // Labels of already-routed relationships, reserved while planning the rest.
   const state = {
@@ -1152,7 +1159,7 @@ export function createRouter(components, connections = [], {
   function cachePath(conn, routed, sides) {
     // Trial routes are measured from their points. Serialize only the
     // ones that become part of a plan, preserving the public key order.
-    if (routed.d === undefined) routed = { d: roundedPath(routed.points, 8), ...routed };
+    if (routed.d === undefined) routed = { d: roundedRoute(routed.points), ...routed };
     pathCache.set(conn, routed);
     selectedSides.set(conn, { fromSide: sides.fromSide, toSide: sides.toSide });
     return routed;
@@ -1200,7 +1207,7 @@ export function createRouter(components, connections = [], {
   }
 
   function crossingPath(points) {
-    return cachedCrossingPath(points);
+    return cachedCrossingPath(points, cornerRadius, cornerClamp);
   }
 
   function roundedPathClearsComponents({ conn, points }) {
@@ -1375,7 +1382,7 @@ export function createRouter(components, connections = [], {
         operations: {
           routeClearsReservedLabels, routeMeetsCompositionFloors, portSpacing, inferredConnectionSides,
           connectionGeometry, routedForGeometry, cachePath, candidateSidePairs, routeIsClear, crossingPoints,
-          crossingCount, readabilityCost, endpointSlotsClear,
+          crossingCount, readabilityCost, endpointSlotsClear, roundedRoute,
         },
       });
     }
@@ -1512,7 +1519,7 @@ export function createRouter(components, connections = [], {
             || !endpointSlotsClear([next], others, other => connectionSides(other), { points: before, sides })
             || !routeIsClear(conn, next, { from, to, ...sides }, others, [])
             || !roundedPathClearsComponents(next)) continue;
-        yield { points, d: roundedPath(points, 8) };
+        yield { points, d: roundedRoute(points) };
       }
     }
   }
@@ -1526,7 +1533,7 @@ export function createRouter(components, connections = [], {
     components, interiorSegmentPx, microSegmentPx, pathCache, selectedSides, incidentEndpoints,
     portSpacing, inferredSides, connectionGeometry, cachePath, candidateSidePairs, routeIsClear,
     routeClearsComponents, routeOverlapsResolved, roundedPathClearsComponents, crossingPoints,
-    routedEntries, endpointSlotsClear, routedForGeometryWithoutGrid, pathFor,
+    routedEntries, endpointSlotsClear, routedForGeometryWithoutGrid, pathFor, roundedRoute,
   });
 
   return { ports: automaticPorts, pathFor, connectionSides, inferredSides, connectionEndpointSide, routingMetrics,
