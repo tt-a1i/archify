@@ -18,6 +18,7 @@ import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { cachedCrossingPath } from '../shared/route-shape-cache.mjs';
 import { drawnPathRectClearance, drawnPathViolatesClearance } from '../shared/route-crossings.mjs';
 import { frameLanePlacements } from './frame-lane-placement.mjs';
+import { frameAttachmentLanes } from './frame-attachment-lanes.mjs';
 import { labelBesideStraightShaft, facingLabelSpacingCandidate, sideCardPortPreferences } from './label-spacing-placement.mjs';
 import { junctionCandidates, denseTerminalCandidates } from './junction-placement.mjs';
 import { peripheralFramePlacement, sharedFrameTargetPlacements } from './frame-attachment-placement.mjs';
@@ -99,6 +100,10 @@ export function createPlacementPasses({
     const positions = automaticComponentPositions(placementInput, undefined, { orderFrames: true });
     const moved = new Map(sizedComponents.map(([component, size]) =>
       [component.id, measureComponent(component, size, positions)]));
+    return tryFrameOrder(initial, pairs, { moved });
+  }
+
+  function tryFrameOrder(initial, pairs, { moved, routingOptions }) {
     if ([...moved].every(([id, box]) => Math.abs(box.x - components.get(id).x) < 1
         && Math.abs(box.y - components.get(id).y) < 1)) return;
     const raw = boundsFor(moved);
@@ -111,7 +116,7 @@ export function createPlacementPasses({
     // of the ordinary routing allowance.
     state.routedFrameLaneCandidates += 1;
     const proposal = evaluateCandidateScene(boxes, {
-      checkLabels, checkEnclosures: true,
+      routingOptions, checkLabels, checkEnclosures: true,
       earlyReject: true, checkDesktopFloor: true, tryIncidentRepairs: true,
     });
     if (!proposal || proposal.crossings.length || proposal.bends > baseline.bends
@@ -140,6 +145,11 @@ export function createPlacementPasses({
     const sharedNeighborAttemptLimit = 4;
     const small = components.size <= 24 && connections.length <= 36;
     const crossings = measuredCrossingPairs(initial.routes);
+    if (inferredStructure && state.rawBoundaries.length === 1 && crossings.length && connections.length <= 24) {
+      const lanes = frameAttachmentLanes(initial, connections);
+      const ordered = lanes && tryFrameOrder(initial, crossings, lanes);
+      if (ordered) return ordered;
+    }
     if (state.rawBoundaries.length > 1) {
       const ordered = orderedFramePlacement(initial, crossings);
       if (ordered) return ordered;

@@ -55,6 +55,22 @@ test('a fan with a shared hub leaves an outside lane for a connection that skips
   assert.equal(layout.labels.length, connections.length);
 });
 
+test('reciprocal peers can switch flanks while a terminal stays below its producers', () => {
+  const components = ['client', 'api', 'events', 'dispatch', 'runtime', 'store', 'coordinator', 'workers']
+    .map(id => ({ id, label: id, type: 'backend', size: [180, 60] }));
+  const connections = [
+    ['client', 'api'], ['api', 'client'], ['client', 'events'], ['events', 'client'],
+    ['coordinator', 'api'], ['workers', 'api'], ['api', 'coordinator'], ['dispatch', 'workers'],
+    ['runtime', 'coordinator'], ['runtime', 'workers'], ['coordinator', 'runtime'], ['workers', 'runtime'],
+    ['runtime', 'events'], ['dispatch', 'store'], ['runtime', 'store'],
+  ].map(([from, to]) => ({ from, to, label: 'events' }));
+  const layout = uncrossedLayout(components, connections, [['api', 'events', 'dispatch', 'runtime']]);
+  const byId = new Map(layout.components.map(card => [card.id, card]));
+  const store = byId.get('store');
+  for (const id of ['runtime', 'dispatch']) assert.ok(store.y > byId.get(id).y);
+  assert.ok(layout.connections.every(edge => edge.points.length <= 4));
+});
+
 test('a terminal can sit beside a downward chain with room for its label or continue below it', () => {
   const boxes = new Map(['entry', 'service', 'store'].map((id, i) => {
     const y = [220, 340, 610][i];
