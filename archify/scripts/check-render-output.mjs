@@ -779,6 +779,8 @@ function collectArrows(fragment, { useActualPoints, architecture, dataflow, insp
       ...(dataflow ? { visibleRouteSubpaths: subpaths ? subpaths.flatMap(part => continuousRoutePoints(part.segments))
         : continuousRoutePoints(segments) } : {}),
       borderSegments,
+      ...(useActualPoints && subpaths?.some(part => part.commands.some(command => command.control))
+        ? { budgetPaths: subpaths.flatMap(workflowBudgetPaths) } : {}),
       routePoints: routeSubpaths.length === 1 ? routeSubpaths[0] : [],
       routeSubpaths,
       from: attrs['data-edge-from'] || attrs['data-composition-edge-from'],
@@ -847,6 +849,23 @@ function collectLabelArrowheadMasks(labels, arrows, svg) {
   )));
 }
 
+// For review metrics only, recover an orthogonal turn from its two SVG
+// tangents. Collision, rhythm and label checks still inspect the painted
+// segments. Never bridge a moveto or an unrelated curve with a virtual line.
+function workflowBudgetPaths({ commands, straightSegments }) {
+  if (!commands.length) return continuousRoutePoints(straightSegments);
+  const points = [commands[0].start];
+  for (const { start, control, end } of commands) {
+    if (control) {
+      if ((start[0] === control[0] && control[1] === end[1])
+        || (start[1] === control[1] && control[0] === end[0])) points.push(control);
+      else return continuousRoutePoints(straightSegments);
+    }
+    points.push(end);
+  }
+  return [normalizeRoutePoints(points)];
+}
+
 function continuousRoutePoints(segments) {
   const parts = [];
   for (const { start, end } of segments) {
@@ -876,7 +895,19 @@ function routeParts(entry) {
   });
 }
 
-function subpathBudgetMetrics(entries) {
+function subpathBudgetMetrics(routed) {
+  const visible = measureSubpaths(routed);
+  if (!routed.some(entry => entry.relation.budgetPaths)) return visible;
+  // A fillet shortens the painted segments. Keep their length and rhythm
+  // metrics, using the tangent intersections only for turns and stretch.
+  const { maxBends, routesOverSuggestedBends, maxStretch, routesOverSuggestedStretch } = measureSubpaths(routed.map(entry => {
+    const paths = entry.relation.budgetPaths;
+    return paths ? { ...entry, points: paths[0], relation: { ...entry.relation, routeSubpaths: paths } } : entry;
+  }));
+  return { ...visible, maxBends, routesOverSuggestedBends, maxStretch, routesOverSuggestedStretch };
+}
+
+function measureSubpaths(entries) {
   if (entries.every(entry => entry.relation.routeSubpaths.length <= 1)) {
     return routeBudgetMetrics({ routedRelations: entries });
   }

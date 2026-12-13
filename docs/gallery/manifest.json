@@ -81,9 +81,9 @@
           "desktopReadabilityIssues": 0,
           "viewportHeightIssues": 0,
           "minProjectedNodeTextPx": 6.714801444043322,
-          "maxBends": 0,
-          "routesOverSuggestedBends": 0,
-          "maxStretch": 1,
+          "maxBends": 3,
+          "routesOverSuggestedBends": 1,
+          "maxStretch": 1.184,
           "routesOverSuggestedStretch": 0,
           "minSegmentPx": 8,
           "minInteriorSegmentPx": null,
@@ -100,7 +100,20 @@
         },
         "routeReview": {
           "crossings": [],
-          "detours": []
+          "detours": [
+            {
+              "relationship": {
+                "id": "approval-check",
+                "from": "router",
+                "to": "approval",
+                "label": "needs approval?",
+                "collectionIndex": 0,
+                "artifactIndex": 1
+              },
+              "bends": 3,
+              "stretch": 1.184
+            }
+          ]
         },
         "leadingSpace": {
           "measured": false,

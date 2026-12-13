@@ -209,9 +209,21 @@ test('readable-v2 的圆角前后直线不生成虚假跨越，采样点不成�
   const metrics = result.receipt.composition.metrics;
   assert.equal(metrics.properCrossings, 0);
   assert.equal(metrics.labelRouteClearanceIssues, 0);
-  assert.equal(metrics.maxBends, 0);
+  assert.equal(metrics.maxBends, 1, 'a rounded right angle is still one visible turn');
   assert.equal(metrics.minSegmentPx, 46);
   assert.equal(metrics.microSegmentCount, 0);
+});
+
+test('rounded Workflow detours are measured from the painted path, ignoring stale points', () => {
+  const path = 'M20 30H52Q60 30 60 38V92Q60 100 68 100H132Q140 100 140 92V38Q140 30 148 30H180';
+  const edge = arrow(path, { extra: 'data-composition-points="20,30;180,30"' });
+  const { composition } = checkRenderOutputHtml(`<svg viewBox="0 0 400 250" data-layout-contract="readable-v2">${edge}</svg>`);
+  assert.equal(composition.metrics.maxBends, 4);
+  assert.equal(composition.metrics.routesOverSuggestedBends, 1);
+  assert.equal(composition.metrics.maxStretch, 1.875);
+  assert.equal(composition.metrics.minSegmentPx, 32, 'segment lengths still use the visible straight portions');
+  assert.equal(composition.metrics.microSegmentCount, 0);
+  assert.deepEqual(composition.routeReview.detours.map(item => item.bends), [4]);
 });
 
 test('readable-v2 仍检出圆角后可见直线上的真实交叉', async t => {
