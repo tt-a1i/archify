@@ -7,7 +7,8 @@ import { splitVerticalReturns } from './return-routing.mjs';
 import { flowStrokeWidth, layout, stageX, diagramAreaTop, nodeGap, rowTops, portSpan } from './dataflow-layout.mjs';
 
 export function createDataflowRouting({
-  dataflow, nodes, viewBox, automaticShowcase, probe, outside, automaticSourceSides, stageFrame, separateTracks, channels, splitCorners, exchanges, turn, returns,
+  dataflow, nodes, viewBox, automaticShowcase, probe, outside, compareTies,
+  automaticSourceSides, stageFrame, separateTracks, channels, splitCorners, exchanges, turn, returns,
 }) {
     const trackSides = new Map(channels);
     if (separateTracks) reserveBypasses(dataflow.flows, nodes, trackSides, flow => flowSides(flow, null));
@@ -203,6 +204,7 @@ export function createDataflowRouting({
     const automaticPorts = automaticPortSpread(dataflow.flows, nodes, {
       sideFor: (flow, endpoint) => flowSides(flow)[endpoint === 'source' ? 'fromSide' : 'toSide'],
       maxSpacing: portSpacing,
+      compareTies,
       // A returning branch can share a side with an incoming arrow.
       // Separate their dot and arrowhead without moving unrelated ports.
       spacingFor: outside && ((a, b) => a === outside.flow || b === outside.flow ? captionSpace : portSpacing),

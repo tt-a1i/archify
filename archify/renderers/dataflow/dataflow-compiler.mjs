@@ -137,11 +137,11 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
     && !options.dataflow.flows.some(hasPinnedFlowGeometry) && !Array.isArray(options.dataflow.meta?.viewBox);
   const eligibleSpread = automaticRows && Boolean(verifyRenderedSvg);
   const orders = [];
-  const compile = (rows, compareRows = Boolean(ordered), outside) => {
+  const compile = (rows, compareRows = Boolean(ordered), routing) => {
     const result = compileAtRows({
-      ...compilation, outside, measureSpreadLegend: eligibleSpread, dataflow: { ...options.dataflow, nodes: rows },
+      ...compilation, ...routing, measureSpreadLegend: eligibleSpread, dataflow: { ...options.dataflow, nodes: rows },
     }, geometry, compareRows);
-    if (automaticRows && rows !== baseline && result.routing?.rowPlan && !outside) orders.push(result.routing.rowPlan);
+    if (automaticRows && rows !== baseline && result.routing?.rowPlan && !routing) orders.push(result.routing.rowPlan);
     return result;
   };
   // Resolve local caption and terminal details only for the winning rows.
@@ -151,12 +151,12 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
     let chosen = finish(compileInferredRows(baseline, ordered, alternative, compile, options.dataflow.flows));
     if (!automaticRows || !chosen.crossings || !chosen.routing
       || nodes.some(node => node.height !== undefined)) return chosen;
-    function tryRows(rows, accept, outside) {
+    function tryRows(rows, accept, routing) {
       if (!rows) return;
       return withIsolatedDiagnosticRecording(() => {
         try {
-          const next = finish(compile(rows, true, outside));
-          if (accept(chosen, next, outside)
+          const next = finish(compile(rows, true, routing));
+          if (accept(chosen, next, routing?.outside)
             && (!verifyRenderedSvg || verifyRenderedSvg(next.svg, options.dataflow, { complete: true }))) return next;
         } catch (error) {
           if (!layoutFailure(error)) throw error;
@@ -169,11 +169,11 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
       chosen = tryRows(distribute?.(), clearsCrowdedTurns) ?? chosen;
     }
     if (!chosen.routing.rowPlan) return chosen;
-    // Both proposals must beat the same finished diagram. Their extra
+    // All proposals must beat the same finished diagram. Their extra
     // bend and distance allowances cannot accumulate.
     let best = chosen;
-    for (const { rows, outside } of rowBypasses([chosen.routing.rowPlan, ...orders])) {
-      const next = tryRows(rows, clearsRowCrossing, outside);
+    for (const { rows, ...routing } of rowBypasses([chosen.routing.rowPlan, ...orders])) {
+      const next = tryRows(rows, clearsRowCrossing, routing);
       if (next && next.crossings < best.crossings) best = next;
       if (!best.crossings) break;
     }
@@ -283,7 +283,7 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows) {
 
 function compileAtRows({
   dataflow, template, qualityProfile, discoverFixes, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry,
-  measurePresentationEdit, measureSpreadLegend, verticalPairs, outside,
+  measurePresentationEdit, measureSpreadLegend, verticalPairs, outside, compareTies,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
   function build({ mode: portPlan, channels, splitCorners, exchanges, turn, returns }, probe, capture) {
@@ -354,7 +354,7 @@ function compileAtRows({
     }
 
     if (portPlan === 'rebalance' && !automaticSourceSides.size) return null;
-    const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, probe, outside,
+    const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, probe, outside, compareTies,
       automaticSourceSides, stageFrame, separateTracks: portPlan === 'separate', channels, splitCorners, exchanges, turn, returns });
     const {
       pathFor, flowSides, automaticPorts, pathCache, routable, related, crossingSegments,

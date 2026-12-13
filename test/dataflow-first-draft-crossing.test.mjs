@@ -329,6 +329,26 @@ test('two clients exchanging data with one store keep separate, traceable round 
   }
 });
 
+test('renaming a round trip cannot tangle it with another client on the same store', () => {
+  const nodes = [['issue', 0], ['route', 0], ['credentials', 1], ['extras', 1], ['prompts', 1], ['visible', 2]];
+  const flows = [['issue', 'credentials'], ['credentials', 'issue'], ['route', 'credentials'],
+    ['credentials', 'route'], ['route', 'visible'], ['prompts', 'visible'], ['extras', 'visible']];
+  for (const ids of ['abcdefg', 'gfedcba', 'badcfeg']) {
+    const edges = flows.map(([from, to], i) => [from, to, 'Data', { id: ids[i] }]);
+    const paths = routeGrid(nodes, edges);
+    assertSeparateTracks(paths, edges, 0);
+    assert.ok(paths.every(path => path.length <= 4));
+  }
+});
+
+test('a near and a far transfer sharing a column stay apart when an outside writer joins the fan', () => {
+  const nodes = [['save', 0], ['stars', 1], ['read', 2], ['library', 2], ['exporter', 2], ['rpc', 2], ['file', 3]];
+  const edges = [['stars', 'library'], ['read', 'library'], ['read', 'exporter'], ['read', 'rpc'],
+    ['save', 'rpc'], ['exporter', 'file']].map(([from, to], i) => [from, to, 'Data', { id: 'f' + (6 - i) }]);
+  const paths = routeGrid(nodes, edges, ['Save', 'Store', 'Read', 'Export']);
+  assertSeparateTracks(paths, edges, 0);
+});
+
 test('a fourth box between two clients and their store leaves separate query and reply lanes', () => {
   const edges = [
     ['extra', 'vault', 'Prompt data'], ['query', 'record', 'Reply'],

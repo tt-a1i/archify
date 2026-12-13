@@ -62,7 +62,7 @@ function* branchRows({ rows, boxes, flows }, flow) {
 
 // Start with the least tangled of the orders already routed. A bad
 // initial port choice can otherwise discard a good stage assignment.
-export function* rowBypasses(plans) {
+function* alternateRows(plans) {
   const seen = new Set();
   for (const { rows, flows, crossedFlows } of plans.sort((a, b) => a.crossings - b.crossings)) {
     const boxes = new Map(rows.map(node => [node.id, node]));
@@ -81,6 +81,26 @@ export function* rowBypasses(plans) {
       }
     }
   }
+}
+
+export function* rowBypasses(plans) {
+  const { rows, crossedFlows } = plans[0];
+  yield* alternateRows(plans);
+  // One last trial for intersecting branches on a common node. When
+  // their peer coordinates tie, try the farther transfer first, then
+  // the forward request before the reply. IDs can otherwise decide
+  // which route gets trapped between two ports.
+  const boxes = new Map(rows.map(node => [node.id, node]));
+  const span = flow => Math.abs(boxes.get(flow.to).row - boxes.get(flow.from).row);
+  const direction = flow => Math.sign(boxes.get(flow.to).stage - boxes.get(flow.from).stage);
+  const compareTies = (a, b) => span(b) - span(a) || direction(b) - direction(a);
+  function canReorder(a, b) {
+    const shared = [a.from, a.to].find(id => id === b.from || id === b.to);
+    if (!shared || !compareTies(a, b)) return false;
+    const peer = flow => boxes.get(flow.from === shared ? flow.to : flow.from);
+    return peer(a).stage === peer(b).stage || peer(a).row === peer(b).row;
+  }
+  if ([...crossedFlows].some(([a, peers]) => peers.some(b => canReorder(a, b)))) yield { rows, compareTies };
 }
 
 function fitsGrid(before, after) {
