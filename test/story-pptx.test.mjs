@@ -506,7 +506,7 @@ test('PowerPoint export retains a wrapped two-line card subtitle when single-lin
   }));
   const exported = await runFast(['story', 'pptx', storyPath, pptxPath, '--json'], { cwd });
   assert.equal(exported.status, 0, exported.stdout + exported.stderr);
-  const files = readZip(fs.readFileSync(pptxPath));
+  const files = unzip(fs.readFileSync(pptxPath));
   const slideXml = files.get('ppt/slides/slide1.xml').toString('utf8');
   assert.match(slideXml, /SYNC CHECKPOINT REPLICATION/, 'wrapped card subtitle must remain in PowerPoint slide XML');
 });
