@@ -221,6 +221,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       /* Opaque mask color used behind semi-transparent component fills
          so the arrows drawn underneath are properly hidden. */
       --mask: #0f172a;
+      /* Mix the semantic tone with the card surface for the badge and
+         with text ink for the glyph. Both colors bake into standalone SVG. */
+      --sigil-fill-mix: 25%;
+      --sigil-stroke-mix: 95%;
 
       --frontend-fill:    rgba(8, 51, 68, 0.4);
       --frontend-stroke:  #22d3ee;
@@ -269,6 +273,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --edge-label: var(--text-muted);
 
       --mask: #ffffff;
+      --sigil-fill-mix: 11%;
+      --sigil-stroke-mix: 88%;
 
       --frontend-fill: rgba(34, 211, 238, 0.15);
       --frontend-stroke: #0891b2;
@@ -311,6 +317,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #52667f;
       --text-faint: #7890ad;
       --mask: #07101e;
+      --sigil-fill-mix: 26%;
+      --sigil-stroke-mix: 98%;
       --frontend-fill: rgba(6, 182, 212, 0.14);
       --frontend-stroke: #67e8f9;
       --backend-fill: rgba(16, 185, 129, 0.14);
@@ -347,6 +355,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #8aa2b4;
       --text-faint: #5d778a; /* #1040: was #668397 at 3.99:1 on reader surfaces */
       --mask: #ffffff;
+      --sigil-fill-mix: 13%;
+      --sigil-stroke-mix: 90%;
       --frontend-fill: rgba(6, 182, 212, 0.09);
       --frontend-stroke: #0789a1;
       /* #1040: darker accent for small bold reader text; the diagram stroke above is untouched. */
@@ -388,6 +398,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #557e92;
       --text-faint: #739caf;
       --mask: #0a2031;
+      --sigil-fill-mix: 24%;
+      --sigil-stroke-mix: 96%;
       --frontend-fill: rgba(26, 157, 193, 0.14);
       --frontend-stroke: #66d9ef;
       --backend-fill: rgba(31, 155, 124, 0.13);
@@ -426,6 +438,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #86a6b4;
       --text-faint: #577786; /* #1040: was #668c9d at 3.54:1 on reader surfaces */
       --mask: #f9fdff;
+      --sigil-fill-mix: 13%;
+      --sigil-stroke-mix: 93%;
       --frontend-fill: rgba(8, 145, 178, 0.08);
       --frontend-stroke: #087f9c;
       --backend-fill: rgba(5, 128, 101, 0.08);
@@ -471,6 +485,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #776e60;
       --text-faint: #9d917e;
       --mask: #231f18;
+      --sigil-fill-mix: 23%;
+      --sigil-stroke-mix: 96%;
       --frontend-fill: rgba(43, 133, 142, 0.16);
       --frontend-stroke: #7fc6c7;
       --backend-fill: rgba(63, 132, 92, 0.16);
@@ -509,6 +525,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #a09788;
       --text-faint: #796f60; /* #1040: was #817767 at 4.15:1 on reader surfaces */
       --mask: #fbf8f1;
+      --sigil-fill-mix: 12%;
+      --sigil-stroke-mix: 95%;
       --frontend-fill: rgba(31, 117, 126, 0.09);
       --frontend-stroke: #287e84;
       /* #1040: darker accent for small bold reader text; the diagram stroke above is untouched. */
@@ -554,6 +572,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #8ba195;
       --text-faint: #a7bab0;
       --mask: #162922;
+      --sigil-fill-mix: 22%;
+      --sigil-stroke-mix: 96%;
       --frontend-fill: rgba(125, 226, 235, 0.16);
       --frontend-stroke: #8ce9f0;
       --backend-fill: rgba(134, 239, 172, 0.16);
@@ -601,6 +621,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #6c757d;
       --text-faint: #596068;
       --mask: #ffffff;
+      --sigil-fill-mix: 12%;
+      --sigil-stroke-mix: 96%;
       --frontend-fill: #c5f6fa;
       --frontend-stroke: #0b7285;
       --reader-accent: #0b7285;
@@ -653,6 +675,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #818aa1;
       --text-faint: #9aa3b8;
       --mask: #1b1e27;
+      --sigil-fill-mix: 25%;
+      --sigil-stroke-mix: 95%;
       --frontend-fill: #123640;
       --frontend-stroke: #5eead4;
       --backend-fill: #143626;
@@ -699,6 +723,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #6e7781;
       --text-faint: #57606a;
       --mask: #f7f8fb;
+      --sigil-fill-mix: 15%;
+      --sigil-stroke-mix: 88%;
       --frontend-fill: #e0f7fa;
       --frontend-stroke: #007d8c;
       --reader-accent: #007d8c;
@@ -750,6 +776,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #8a95a8;
       --text-faint: #9ca7ba;
       --mask: #161a23;
+      --sigil-fill-mix: 23%;
+      --sigil-stroke-mix: 98%;
       --frontend-fill: #0f3a4f;
       --frontend-stroke: #7dd3fc;
       --backend-fill: #123d28;
@@ -796,6 +824,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #6b7280;
       --text-faint: #57606a;
       --mask: #fcfcfd;
+      --sigil-fill-mix: 13%;
+      --sigil-stroke-mix: 95%;
       --frontend-fill: #bae6fd;
       --frontend-stroke: #0369a1;
       --reader-accent: #0369a1;
@@ -847,6 +877,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #8d877c;
       --text-faint: #a8a093;
       --mask: #151c27;
+      --sigil-fill-mix: 22%;
+      --sigil-stroke-mix: 97%;
       --frontend-fill: #1b3642;
       --frontend-stroke: #95d5e0;
       --backend-fill: #1d382c;
@@ -893,6 +925,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --text-dim: #847868;
       --text-faint: #665b4e;
       --mask: #faf6ee;
+      --sigil-fill-mix: 11%;
+      --sigil-stroke-mix: 97%;
       --frontend-fill: #cfe8ef;
       --frontend-stroke: #1b6577;
       --reader-accent: #1b6577;
@@ -5632,33 +5666,44 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] [data-node-id] > rect {
       rx: 10px;
     }
-    html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-frontend {
-      fill: color-mix(in srgb, var(--frontend-stroke) 8.5%, var(--mask));
-      stroke: color-mix(in srgb, var(--frontend-stroke) 56%, var(--lane-stroke));
+    svg[data-preset="classic"] [data-node-card] > rect:is(.c-mask, [data-animate="node"]) {
+      rx: 10px;
     }
-    html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-backend {
-      fill: color-mix(in srgb, var(--backend-stroke) 8.5%, var(--mask));
-      stroke: color-mix(in srgb, var(--backend-stroke) 56%, var(--lane-stroke));
+    svg[data-preset="classic"] [data-node-card] > rect[data-animate="node"] { stroke-width: 1.1px; }
+    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-frontend,
+    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-frontend {
+      fill: var(--mask);
+      stroke: color-mix(in srgb, var(--frontend-stroke) 42%, var(--mask));
     }
-    html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-database {
-      fill: color-mix(in srgb, var(--database-stroke) 8.5%, var(--mask));
-      stroke: color-mix(in srgb, var(--database-stroke) 56%, var(--lane-stroke));
+    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-backend,
+    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-backend {
+      fill: var(--mask);
+      stroke: color-mix(in srgb, var(--backend-stroke) 42%, var(--mask));
     }
-    html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-cloud {
-      fill: color-mix(in srgb, var(--cloud-stroke) 8.5%, var(--mask));
-      stroke: color-mix(in srgb, var(--cloud-stroke) 56%, var(--lane-stroke));
+    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-database,
+    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-database {
+      fill: var(--mask);
+      stroke: color-mix(in srgb, var(--database-stroke) 42%, var(--mask));
     }
-    html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-security {
-      fill: color-mix(in srgb, var(--security-stroke) 8.5%, var(--mask));
-      stroke: color-mix(in srgb, var(--security-stroke) 56%, var(--lane-stroke));
+    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-cloud,
+    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-cloud {
+      fill: var(--mask);
+      stroke: color-mix(in srgb, var(--cloud-stroke) 42%, var(--mask));
     }
-    html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-messagebus {
-      fill: color-mix(in srgb, var(--messagebus-stroke) 8.5%, var(--mask));
-      stroke: color-mix(in srgb, var(--messagebus-stroke) 56%, var(--lane-stroke));
+    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-security,
+    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-security {
+      fill: var(--mask);
+      stroke: color-mix(in srgb, var(--security-stroke) 42%, var(--mask));
     }
-    html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-external {
-      fill: color-mix(in srgb, var(--external-stroke) 8.5%, var(--mask));
-      stroke: color-mix(in srgb, var(--external-stroke) 56%, var(--lane-stroke));
+    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-messagebus,
+    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-messagebus {
+      fill: var(--mask);
+      stroke: color-mix(in srgb, var(--messagebus-stroke) 42%, var(--mask));
+    }
+    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-external,
+    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-external {
+      fill: var(--mask);
+      stroke: color-mix(in srgb, var(--external-stroke) 42%, var(--mask));
     }
     html[data-preset="classic"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask,
     html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask {
@@ -5840,9 +5885,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       transform: translateY(-1.5px);
     }
 
-    /* Semantic Sigils are small authored role stamps, not icons from a brand
-       pack and not viewer controls. Prefix selectors with svg so the canonical
-       export's SVG-only stylesheet collector keeps them automatically. */
+    /* The badge is opaque so the sketch hatching stops under the glyph.
+       Match direct node children only, leaving table and sequence icons alone. */
     svg .semantic-sigil {
       fill: none;
       stroke: currentColor;
@@ -5861,6 +5905,24 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     svg .s-security   { color: var(--security-stroke); }
     svg .s-messagebus { color: var(--messagebus-stroke); }
     svg .s-external   { color: var(--external-stroke); }
+
+    svg [data-node-card] > .semantic-sigil { stroke-width: 1.5; opacity: 1; }
+    svg [data-node-card] > .semantic-sigil > * { vector-effect: none; }
+    svg .semantic-sigil .sigil-badge { stroke: none; }
+    svg [data-node-card] > .s-frontend { color: color-mix(in srgb, var(--frontend-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg .s-frontend .sigil-badge { fill: color-mix(in srgb, var(--frontend-stroke) var(--sigil-fill-mix), var(--mask)); }
+    svg [data-node-card] > .s-backend { color: color-mix(in srgb, var(--backend-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg .s-backend .sigil-badge { fill: color-mix(in srgb, var(--backend-stroke) var(--sigil-fill-mix), var(--mask)); }
+    svg [data-node-card] > .s-database { color: color-mix(in srgb, var(--database-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg .s-database .sigil-badge { fill: color-mix(in srgb, var(--database-stroke) var(--sigil-fill-mix), var(--mask)); }
+    svg [data-node-card] > .s-cloud { color: color-mix(in srgb, var(--cloud-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg .s-cloud .sigil-badge { fill: color-mix(in srgb, var(--cloud-stroke) var(--sigil-fill-mix), var(--mask)); }
+    svg [data-node-card] > .s-security { color: color-mix(in srgb, var(--security-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg .s-security .sigil-badge { fill: color-mix(in srgb, var(--security-stroke) var(--sigil-fill-mix), var(--mask)); }
+    svg [data-node-card] > .s-messagebus { color: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg .s-messagebus .sigil-badge { fill: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-fill-mix), var(--mask)); }
+    svg [data-node-card] > .s-external { color: color-mix(in srgb, var(--external-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg .s-external .sigil-badge { fill: color-mix(in srgb, var(--external-stroke) var(--sigil-fill-mix), var(--mask)); }
 
     /* Brand Marks are authored identity badges. Their color is contained
        inside one neutral plate so vendor color never replaces Archify's
@@ -5899,8 +5961,19 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       opacity: 0;
       pointer-events: none;
     }
-    .diagram-container[data-detail-level="map"] svg [data-detail-anchor] {
+    :where(.diagram-container[data-detail-level="map"]) svg [data-detail-anchor] {
       transform: translateY(8px);
+    }
+    /* Keep visible card lines centred as tags and context disappear. */
+    :where(.diagram-container[data-detail-level="read"]) svg [data-detail-anchor="stack"] {
+      transform: translateY(7.5px);
+    }
+    :where(.diagram-container[data-detail-level="read"]) svg [data-detail-anchor="tag"],
+    :where(.diagram-container[data-detail-level="map"]) svg [data-node-card] [data-detail-anchor] {
+      transform: translateY(8.5px);
+    }
+    :where(.diagram-container[data-detail-level="map"]) svg [data-node-card] [data-detail-anchor="stack"] {
+      transform: translateY(16px);
     }
     @media screen {
       :where(.diagram-container[data-detail-level="read"]) svg g[data-edge-from][data-detail="context"] {
@@ -5939,6 +6012,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     svg[data-legend-preview-active] [data-legend-preview-match] [data-detail-anchor],
     svg[data-intent-trace-active] [data-intent-trace-match] [data-detail-anchor],
     svg[data-route-active] [data-route-match] [data-detail-anchor],
+    svg[data-relationship-preview-active] [data-relationship-preview] [data-detail-anchor],
     svg [data-node-id]:hover [data-detail-anchor],
     svg [data-node-id]:focus-visible [data-detail-anchor] { transform: none; }
 
@@ -7442,164 +7516,164 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <path data-edge-from="dlq" data-edge-to="replay" data-edge-label="approved replay" data-edge-key="11" data-composition-points="801,549;960,549;960,558" d="M 801 549 L 960 549 L 960 558" class="a-dashed" data-animate="edge" style="--step:11" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
 
         <!-- Nodes -->
-        <g id="node-checkout" data-node-id="checkout" data-node-label="Checkout API" tabindex="0" role="button" aria-label="Focus Checkout API, order producer, 01 / Producers" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="order producer" data-node-tag="team commerce" data-node-context="01 / Producers">
+        <g id="node-checkout" data-node-id="checkout" data-node-label="Checkout API" tabindex="0" role="button" aria-label="Focus Checkout API, order producer, 01 / Producers" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="order producer" data-node-tag="team commerce" data-node-context="01 / Producers" data-node-card="">
           <title>Checkout API · order producer · 01 / Producers · team commerce</title>
           <rect x="44" y="356" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="44" y="356" width="112" height="58" rx="6" class="c-frontend" data-animate="node" style="--step:0" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(50 362) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(56 377) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="100" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Checkout API</text>
-          <text data-detail="context" x="100" y="393" class="t-muted" font-size="7" text-anchor="middle">order producer</text>
-        <text data-detail="fine" x="100" y="403" class="t-frontend" font-size="7" text-anchor="middle">team commerce</text>
+          <text data-node-label="" data-detail-anchor="stack" x="82" y="373" class="t-primary" font-size="8.9" font-weight="600" text-anchor="start" data-card-width="68">Checkout API</text>
+          <text data-detail="context" data-detail-anchor="stack" x="82" y="389.5" class="t-muted" font-size="7.9" text-anchor="start" data-card-width="68">order producer</text>
+          <text data-detail="fine" x="82" y="403" class="t-frontend" font-size="7" text-anchor="start" data-card-width="68">team commerce</text>
         </g>
 
-        <g id="node-billing" data-node-id="billing" data-node-label="Billing API" tabindex="0" role="button" aria-label="Focus Billing API, payment producer, 01 / Producers" aria-pressed="false" data-node-kind="backend" data-node-sublabel="payment producer" data-node-tag="team money" data-node-context="01 / Producers">
+        <g id="node-billing" data-node-id="billing" data-node-label="Billing API" tabindex="0" role="button" aria-label="Focus Billing API, payment producer, 01 / Producers" aria-pressed="false" data-node-kind="backend" data-node-sublabel="payment producer" data-node-tag="team money" data-node-context="01 / Producers" data-node-card="">
           <title>Billing API · payment producer · 01 / Producers · team money</title>
           <rect x="44" y="128" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="44" y="128" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(50 134) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(56 149) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="100" y="149" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Billing API</text>
-          <text data-detail="context" x="100" y="165" class="t-muted" font-size="7" text-anchor="middle">payment producer</text>
-        <text data-detail="fine" x="100" y="175" class="t-backend" font-size="7" text-anchor="middle">team money</text>
+          <text data-node-label="" data-detail-anchor="stack" x="82" y="145" class="t-primary" font-size="10.1" font-weight="600" text-anchor="start" data-card-width="68">Billing API</text>
+          <text data-detail="context" data-detail-anchor="stack" x="82" y="161.5" class="t-muted" font-size="7" text-anchor="start" data-card-width="68" textLength="68" lengthAdjust="spacingAndGlyphs">payment producer</text>
+          <text data-detail="fine" x="82" y="175" class="t-backend" font-size="7" text-anchor="start" data-card-width="68">team money</text>
         </g>
 
-        <g id="node-orders" data-node-id="orders" data-node-label="orders.v1" tabindex="0" role="button" aria-label="Focus orders.v1, 12 partitions, 02 / Transit" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="12 partitions" data-node-tag="key: order_id" data-node-context="02 / Transit">
+        <g id="node-orders" data-node-id="orders" data-node-label="orders.v1" tabindex="0" role="button" aria-label="Focus orders.v1, 12 partitions, 02 / Transit" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="12 partitions" data-node-tag="key: order_id" data-node-context="02 / Transit" data-node-card="">
           <title>orders.v1 · 12 partitions · 02 / Transit · key: order_id</title>
           <rect x="259" y="356" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="259" y="356" width="112" height="58" rx="6" class="c-messagebus" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(265 362) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(271 377) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="315" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">orders.v1</text>
-          <text data-detail="context" x="315" y="393" class="t-muted" font-size="7" text-anchor="middle">12 partitions</text>
-        <text data-detail="fine" x="315" y="403" class="t-messagebus" font-size="7" text-anchor="middle">key: order_id</text>
+          <text data-node-label="" data-detail-anchor="stack" x="297" y="373" class="t-primary" font-size="11.5" font-weight="600" text-anchor="start" data-card-width="68">orders.v1</text>
+          <text data-detail="context" data-detail-anchor="stack" x="297" y="389.5" class="t-muted" font-size="8.5" text-anchor="start" data-card-width="68">12 partitions</text>
+          <text data-detail="fine" x="297" y="403" class="t-messagebus" font-size="7" text-anchor="start" data-card-width="68">key: order_id</text>
         </g>
 
-        <g id="node-payments" data-node-id="payments" data-node-label="payments.v2" tabindex="0" role="button" aria-label="Focus payments.v2, 8 partitions, 02 / Transit" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="8 partitions" data-node-tag="key: order_id" data-node-context="02 / Transit">
+        <g id="node-payments" data-node-id="payments" data-node-label="payments.v2" tabindex="0" role="button" aria-label="Focus payments.v2, 8 partitions, 02 / Transit" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="8 partitions" data-node-tag="key: order_id" data-node-context="02 / Transit" data-node-card="">
           <title>payments.v2 · 8 partitions · 02 / Transit · key: order_id</title>
           <rect x="259" y="128" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="259" y="128" width="112" height="58" rx="6" class="c-messagebus" data-animate="node" style="--step:2" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(265 134) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(271 149) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="315" y="149" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">payments.v2</text>
-          <text data-detail="context" x="315" y="165" class="t-muted" font-size="7" text-anchor="middle">8 partitions</text>
-        <text data-detail="fine" x="315" y="175" class="t-messagebus" font-size="7" text-anchor="middle">key: order_id</text>
+          <text data-node-label="" data-detail-anchor="stack" x="297" y="145" class="t-primary" font-size="9.9" font-weight="600" text-anchor="start" data-card-width="68">payments.v2</text>
+          <text data-detail="context" data-detail-anchor="stack" x="297" y="161.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="68">8 partitions</text>
+          <text data-detail="fine" x="297" y="175" class="t-messagebus" font-size="7" text-anchor="start" data-card-width="68">key: order_id</text>
         </g>
 
-        <g id="node-validate" data-node-id="validate" data-node-label="Order Validate" tabindex="0" role="button" aria-label="Focus Order Validate, group fulfillment, 03 / Processors" aria-pressed="false" data-node-kind="backend" data-node-sublabel="group fulfillment" data-node-tag="ordered" data-node-context="03 / Processors">
+        <g id="node-validate" data-node-id="validate" data-node-label="Order Validate" tabindex="0" role="button" aria-label="Focus Order Validate, group fulfillment, 03 / Processors" aria-pressed="false" data-node-kind="backend" data-node-sublabel="group fulfillment" data-node-tag="ordered" data-node-context="03 / Processors" data-node-card="">
           <title>Order Validate · group fulfillment · 03 / Processors · ordered</title>
           <rect x="474" y="356" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="474" y="356" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(480 362) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(486 377) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="535" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Order Validate</text>
-          <text data-detail="context" x="530" y="393" class="t-muted" font-size="7" text-anchor="middle">group fulfillment</text>
-        <text data-detail="fine" x="530" y="403" class="t-backend" font-size="7" text-anchor="middle">ordered</text>
+          <text data-node-label="" data-detail-anchor="stack" x="512" y="373" class="t-primary" font-size="8" font-weight="600" text-anchor="start" data-card-width="68" textLength="68" lengthAdjust="spacingAndGlyphs">Order Validate</text>
+          <text data-detail="context" data-detail-anchor="stack" x="512" y="389.5" class="t-muted" font-size="7" text-anchor="start" data-card-width="68" textLength="68" lengthAdjust="spacingAndGlyphs">group fulfillment</text>
+          <text data-detail="fine" x="512" y="403" class="t-backend" font-size="7" text-anchor="start" data-card-width="68">ordered</text>
         </g>
 
-        <g id="node-enrich" data-node-id="enrich" data-node-label="Payment Enrich" tabindex="0" role="button" aria-label="Focus Payment Enrich, group analytics, 03 / Processors" aria-pressed="false" data-node-kind="backend" data-node-sublabel="group analytics" data-node-tag="at-least-once" data-node-context="03 / Processors">
+        <g id="node-enrich" data-node-id="enrich" data-node-label="Payment Enrich" tabindex="0" role="button" aria-label="Focus Payment Enrich, group analytics, 03 / Processors" aria-pressed="false" data-node-kind="backend" data-node-sublabel="group analytics" data-node-tag="at-least-once" data-node-context="03 / Processors" data-node-card="">
           <title>Payment Enrich · group analytics · 03 / Processors · at-least-once</title>
           <rect x="474" y="128" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="474" y="128" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:4" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(480 134) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(486 149) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="535" y="149" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Payment Enrich</text>
-          <text data-detail="context" x="530" y="165" class="t-muted" font-size="7" text-anchor="middle">group analytics</text>
-        <text data-detail="fine" x="530" y="175" class="t-backend" font-size="7" text-anchor="middle">at-least-once</text>
+          <text data-node-label="" data-detail-anchor="stack" x="512" y="145" class="t-primary" font-size="8" font-weight="600" text-anchor="start" data-card-width="68" textLength="68" lengthAdjust="spacingAndGlyphs">Payment Enrich</text>
+          <text data-detail="context" data-detail-anchor="stack" x="512" y="161.5" class="t-muted" font-size="7.4" text-anchor="start" data-card-width="68">group analytics</text>
+          <text data-detail="fine" x="512" y="175" class="t-backend" font-size="7" text-anchor="start" data-card-width="68">at-least-once</text>
         </g>
 
-        <g id="node-state" data-node-id="state" data-node-label="Order State" tabindex="0" role="button" aria-label="Focus Order State, materialized view, 04 / State + recovery" aria-pressed="false" data-node-kind="database" data-node-sublabel="materialized view" data-node-tag="idempotent" data-node-context="04 / State + recovery">
+        <g id="node-state" data-node-id="state" data-node-label="Order State" tabindex="0" role="button" aria-label="Focus Order State, materialized view, 04 / State + recovery" aria-pressed="false" data-node-kind="database" data-node-sublabel="materialized view" data-node-tag="idempotent" data-node-context="04 / State + recovery" data-node-card="">
           <title>Order State · materialized view · 04 / State + recovery · idempotent</title>
           <rect x="689" y="242" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="689" y="242" width="112" height="58" rx="6" class="c-database" data-animate="node" style="--step:5" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(695 248) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(701 263) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="745" y="263" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Order State</text>
-          <text data-detail="context" x="745" y="279" class="t-muted" font-size="7" text-anchor="middle">materialized view</text>
-        <text data-detail="fine" x="745" y="289" class="t-database" font-size="7" text-anchor="middle">idempotent</text>
+          <text data-node-label="" data-detail-anchor="stack" x="727" y="259" class="t-primary" font-size="10.1" font-weight="600" text-anchor="start" data-card-width="68">Order State</text>
+          <text data-detail="context" data-detail-anchor="stack" x="727" y="275.5" class="t-muted" font-size="7" text-anchor="start" data-card-width="68" textLength="68" lengthAdjust="spacingAndGlyphs">materialized view</text>
+          <text data-detail="fine" x="727" y="289" class="t-database" font-size="7" text-anchor="start" data-card-width="68">idempotent</text>
         </g>
 
-        <g id="node-dlq" data-node-id="dlq" data-node-label="events.dlq" tabindex="0" role="button" aria-label="Focus events.dlq, poison events, 04 / State + recovery" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="poison events" data-node-tag="7-day retention" data-node-context="04 / State + recovery">
+        <g id="node-dlq" data-node-id="dlq" data-node-label="events.dlq" tabindex="0" role="button" aria-label="Focus events.dlq, poison events, 04 / State + recovery" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="poison events" data-node-tag="7-day retention" data-node-context="04 / State + recovery" data-node-card="">
           <title>events.dlq · poison events · 04 / State + recovery · 7-day retention</title>
           <rect x="689" y="511" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="689" y="511" width="112" height="58" rx="6" class="c-messagebus" data-animate="node" style="--step:9" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(695 517) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(701 532) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="745" y="532" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">events.dlq</text>
-          <text data-detail="context" x="745" y="548" class="t-muted" font-size="7" text-anchor="middle">poison events</text>
-        <text data-detail="fine" x="745" y="558" class="t-messagebus" font-size="7" text-anchor="middle">7-day retention</text>
+          <text data-node-label="" data-detail-anchor="stack" x="727" y="528" class="t-primary" font-size="11.1" font-weight="600" text-anchor="start" data-card-width="68">events.dlq</text>
+          <text data-detail="context" data-detail-anchor="stack" x="727" y="544.5" class="t-muted" font-size="8.5" text-anchor="start" data-card-width="68">poison events</text>
+          <text data-detail="fine" x="727" y="558" class="t-messagebus" font-size="7" text-anchor="start" data-card-width="68">7-day retention</text>
         </g>
 
-        <g id="node-fulfillment" data-node-id="fulfillment" data-node-label="Fulfillment" tabindex="0" role="button" aria-label="Focus Fulfillment, shipping workflow, 05 / Consumers" aria-pressed="false" data-node-kind="backend" data-node-sublabel="shipping workflow" data-node-tag="consumer" data-node-context="05 / Consumers">
+        <g id="node-fulfillment" data-node-id="fulfillment" data-node-label="Fulfillment" tabindex="0" role="button" aria-label="Focus Fulfillment, shipping workflow, 05 / Consumers" aria-pressed="false" data-node-kind="backend" data-node-sublabel="shipping workflow" data-node-tag="consumer" data-node-context="05 / Consumers" data-node-card="">
           <title>Fulfillment · shipping workflow · 05 / Consumers · consumer</title>
           <rect x="904" y="196" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="904" y="196" width="112" height="58" rx="6" class="c-backend" data-animate="node" style="--step:7" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(910 202) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(916 217) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="960" y="217" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Fulfillment</text>
-          <text data-detail="context" x="960" y="233" class="t-muted" font-size="7" text-anchor="middle">shipping workflow</text>
-        <text data-detail="fine" x="960" y="243" class="t-backend" font-size="7" text-anchor="middle">consumer</text>
+          <text data-node-label="" data-detail-anchor="stack" x="942" y="213" class="t-primary" font-size="10.1" font-weight="600" text-anchor="start" data-card-width="68">Fulfillment</text>
+          <text data-detail="context" data-detail-anchor="stack" x="942" y="229.5" class="t-muted" font-size="7" text-anchor="start" data-card-width="68" textLength="68" lengthAdjust="spacingAndGlyphs">shipping workflow</text>
+          <text data-detail="fine" x="942" y="243" class="t-backend" font-size="7" text-anchor="start" data-card-width="68">consumer</text>
         </g>
 
-        <g id="node-analytics" data-node-id="analytics" data-node-label="Analytics" tabindex="0" role="button" aria-label="Focus Analytics, streaming facts, 05 / Consumers" aria-pressed="false" data-node-kind="database" data-node-sublabel="streaming facts" data-node-tag="consumer" data-node-context="05 / Consumers">
+        <g id="node-analytics" data-node-id="analytics" data-node-label="Analytics" tabindex="0" role="button" aria-label="Focus Analytics, streaming facts, 05 / Consumers" aria-pressed="false" data-node-kind="database" data-node-sublabel="streaming facts" data-node-tag="consumer" data-node-context="05 / Consumers" data-node-card="">
           <title>Analytics · streaming facts · 05 / Consumers · consumer</title>
           <rect x="904" y="356" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="904" y="356" width="112" height="58" rx="6" class="c-database" data-animate="node" style="--step:8" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(910 362) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(916 377) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="960" y="377" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Analytics</text>
-          <text data-detail="context" x="960" y="393" class="t-muted" font-size="7" text-anchor="middle">streaming facts</text>
-        <text data-detail="fine" x="960" y="403" class="t-database" font-size="7" text-anchor="middle">consumer</text>
+          <text data-node-label="" data-detail-anchor="stack" x="942" y="373" class="t-primary" font-size="11.5" font-weight="600" text-anchor="start" data-card-width="68">Analytics</text>
+          <text data-detail="context" data-detail-anchor="stack" x="942" y="389.5" class="t-muted" font-size="7.4" text-anchor="start" data-card-width="68">streaming facts</text>
+          <text data-detail="fine" x="942" y="403" class="t-database" font-size="7" text-anchor="start" data-card-width="68">consumer</text>
         </g>
 
-        <g id="node-replay" data-node-id="replay" data-node-label="Replay Tool" tabindex="0" role="button" aria-label="Focus Replay Tool, approved batch, 05 / Consumers" aria-pressed="false" data-node-kind="security" data-node-sublabel="approved batch" data-node-tag="operator gate" data-node-context="05 / Consumers">
+        <g id="node-replay" data-node-id="replay" data-node-label="Replay Tool" tabindex="0" role="button" aria-label="Focus Replay Tool, approved batch, 05 / Consumers" aria-pressed="false" data-node-kind="security" data-node-sublabel="approved batch" data-node-tag="operator gate" data-node-context="05 / Consumers" data-node-card="">
           <title>Replay Tool · approved batch · 05 / Consumers · operator gate</title>
           <rect x="904" y="558" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="904" y="558" width="112" height="58" rx="6" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(910 564) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(916 579) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="960" y="579" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Replay Tool</text>
-          <text data-detail="context" x="960" y="595" class="t-muted" font-size="7" text-anchor="middle">approved batch</text>
-        <text data-detail="fine" x="960" y="605" class="t-security" font-size="7" text-anchor="middle">operator gate</text>
+          <text data-node-label="" data-detail-anchor="stack" x="942" y="575" class="t-primary" font-size="10.1" font-weight="600" text-anchor="start" data-card-width="68">Replay Tool</text>
+          <text data-detail="context" data-detail-anchor="stack" x="942" y="591.5" class="t-muted" font-size="7.9" text-anchor="start" data-card-width="68">approved batch</text>
+          <text data-detail="fine" x="942" y="605" class="t-security" font-size="7" text-anchor="start" data-card-width="68">operator gate</text>
         </g>
 
-        <g id="node-ops" data-node-id="ops" data-node-label="On-call" tabindex="0" role="button" aria-label="Focus On-call, DLQ owner, 05 / Consumers" aria-pressed="false" data-node-kind="external" data-node-sublabel="DLQ owner" data-node-tag="SRE" data-node-context="05 / Consumers">
+        <g id="node-ops" data-node-id="ops" data-node-label="On-call" tabindex="0" role="button" aria-label="Focus On-call, DLQ owner, 05 / Consumers" aria-pressed="false" data-node-kind="external" data-node-sublabel="DLQ owner" data-node-tag="SRE" data-node-context="05 / Consumers" data-node-card="">
           <title>On-call · DLQ owner · 05 / Consumers · SRE</title>
           <rect x="904" y="452" width="112" height="58" rx="6" class="c-mask"/>
           <rect x="904" y="452" width="112" height="58" rx="6" class="c-external" data-animate="node" style="--step:11" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(910 458) scale(0.6875)">
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(916 473) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="960" y="473" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">On-call</text>
-          <text data-detail="context" x="960" y="489" class="t-muted" font-size="7" text-anchor="middle">DLQ owner</text>
-        <text data-detail="fine" x="960" y="499" class="t-external" font-size="7" text-anchor="middle">SRE</text>
+          <text data-node-label="" data-detail-anchor="stack" x="942" y="469" class="t-primary" font-size="11.5" font-weight="600" text-anchor="start" data-card-width="68">On-call</text>
+          <text data-detail="context" data-detail-anchor="stack" x="942" y="485.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="68">DLQ owner</text>
+          <text data-detail="fine" x="942" y="499" class="t-external" font-size="7" text-anchor="start" data-card-width="68">SRE</text>
         </g>
 
         <!-- Flow labels -->
@@ -8599,8 +8673,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           var h = parseFloat(shapeRect.getAttribute('height') || '0');
           if (w < 10 || h < 10) return;
 
-          // Detect multi-row ERD/Class table cards so we keep inner fields crisp without heavy hatching
-          var isStructuredCard = Boolean(nodeG.querySelector('line')) || nodeG.querySelectorAll('rect:not(.c-mask)').length > 1;
+          // Badge geometry belongs to the icon, not a table compartment.
+          var isStructuredCard = !nodeG.hasAttribute('data-node-card') &&
+            (Boolean(nodeG.querySelector('line')) || nodeG.querySelectorAll('rect:not(.c-mask)').length > 1);
           var id = nodeG.getAttribute('data-node-id') || (x + ',' + y);
           var rand = createRng(hashStr(preset + ':node:' + id + ':' + Math.round(w) + ':' + Math.round(h)));
           var rx = Math.min(cfg.rx, Math.max(4, Math.round(h * 0.22)));
@@ -9803,7 +9878,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           const heading = labels.find(el => attr(el, 'data-node-label') !== null) || labels[0];
           const label = changeLabel(attr(group, 'data-change'), attr(group, 'data-node-label'), heading);
           const sublabel = attr(group, 'data-node-sublabel') || content(labels.find(el =>
-            el !== heading && (has(el, 't-muted') || !attr(el, 'class'))));
+            el !== heading && attr(el, 'data-node-step') === null && (has(el, 't-muted') || !attr(el, 'class'))));
           const size = finite(attr(heading, 'font-size') || 14);
           // A Waterfall bar encodes duration and can be narrower than one glyph.
           // Bind the name in its own column and group it with the unscaled bar
@@ -9840,7 +9915,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             }
             lines.push(...rows.values());
           }
-          text(lines.join('\n'), card.x + card.width / 2, card.y + card.height / 2, size, color('text'), 'center', card);
+          // Keep one editable bound label. Decorative SVG badges stay out of the
+          // element list, so the label can use the rectangle's whole padded width.
+          const left = attr(group, 'data-node-card') !== null && attr(heading, 'text-anchor') === 'start';
+          text(lines.join('\n'), card.x + (left ? 6 : card.width / 2), card.y + card.height / 2,
+            size, color('text'), left ? 'left' : 'center', card);
         }
 
         // Archify's composition points are the route before corner rounding and
@@ -19079,7 +19158,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           };
           nodes.set(node.id, node);
           registerLabel(node, 'label', el.querySelector(':scope > text[data-node-label]'));
-          registerLabel(node, 'sublabel', el.querySelector(':scope > text.t-muted[data-detail="context"]'));
+          registerLabel(node, 'sublabel', el.querySelector(':scope > text.t-muted[data-detail="context"]:not([data-node-step])'));
           if (!node.sublabel && !el.hasAttribute('data-node-sublabel')) prepareSecondLine(node);
         });
         svg.querySelectorAll('g[data-tree-toggle]').forEach(toggle => {
@@ -19425,18 +19504,26 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (owner.plate) owner.plateTransform = owner.plate.getAttribute('transform');
       }
       function prepareSecondLine(node) {
-        // A single centered line can take a second line without resizing
-        // its card. Leave table headers, time axes and wrapped titles alone.
+        // Card rows share an origin and a finite text column. Leave table
+        // headers, time axes and wrapped titles alone.
         const title = node.label?.text, card = node.card;
-        if (!title || title.getAttribute('text-anchor') !== 'middle' || title.hasAttribute('transform') ||
+        const column = Number(title?.dataset.cardWidth);
+        if (!title || (!column && title.getAttribute('text-anchor') !== 'middle') || title.hasAttribute('transform') ||
           title.querySelectorAll('tspan[x]').length > 1 || !card.matches('rect') ||
           card.matches('.er-table, .cl-type, .tl-card') || card.height.baseVal.value < 48) return;
+        const tag = title.dataset.detailAnchor === 'tag';
         const text = shape('text', {
-          'data-detail': 'context', 'text-anchor': 'middle', 'font-size': 10.5,
+          'data-detail': 'context', 'text-anchor': column ? 'start' : 'middle', 'font-size': 10.5,
           class: node.el.hasAttribute('data-tree-depth') ? 't-muted tree-sublabel' : 't-muted',
-          x: card.x.baseVal.value + card.width.baseVal.value / 2,
-          y: card.y.baseVal.value + card.height.baseVal.value / 2 + 12
+          x: column ? title.getAttribute('x') : card.x.baseVal.value + card.width.baseVal.value / 2,
+          y: card.y.baseVal.value + card.height.baseVal.value / 2 + (tag ? Math.min(4.5, card.height.baseVal.value / 12) : 12)
         });
+        if (column) {
+          const right = card.x.baseVal.value + card.width.baseVal.value - 20;
+          const limit = node.el.querySelector('.archify-drilldown-mark') ? Math.min(column, right - Number(text.getAttribute('x'))) : column;
+          text.setAttribute('data-card-width', limit);
+          if (tag) text.setAttribute('data-detail-anchor', 'stack');
+        }
         registerLabel(node, 'sublabel', text);
         node.sublabel.added = true;
       }
@@ -19464,12 +19551,21 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function fitLabel(field) {
         const { owner, text, length, adjust, key } = field;
         const box = owner.el?.querySelector(':scope > rect.c-mask') || owner.pill || owner.box;
-        let limit = Number(length) || (box && box.width.baseVal.value - (owner.el ? 16 : 8));
+        let limit = Number(text.dataset.cardWidth) || Number(length) || (box && box.width.baseVal.value - (owner.el ? 16 : 8));
         if (owner.el?.hasAttribute('data-waterfall-start')) {
           limit = Number(svg.querySelector('.wf-axis')?.getAttribute('x1')) - Number(text.getAttribute('x')) - 8;
         }
         // Measure independently of the old textLength. Never stretch a shorter replacement.
         if ((owner.added || limit > 0) && owner.state[key] !== field.original) {
+          if (text.hasAttribute('data-card-width')) {
+            text.removeAttribute('textLength');
+            text.removeAttribute('lengthAdjust');
+            if (text.getComputedTextLength() > limit) {
+              text.setAttribute('textLength', limit);
+              text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+            }
+            return;
+          }
           const width = textWidth(text, text.textContent);
           if (owner.added) {
             limit = Math.min(160, Math.max(24, width));
@@ -19487,6 +19583,19 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
       function alignPrimary(node, sublabel) {
         const primary = node.label.text;
+        if (primary.hasAttribute('data-card-width')) {
+          const tag = node.el.querySelector(':scope > text[data-detail="fine"]:not([data-node-step])');
+          if (tag || node.sublabel.added) {
+            const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
+            if (!node.rows) node.rows = { y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'), tag: tag?.getAttribute('y') };
+            const reset = Boolean(sublabel) === Boolean(node.sublabel.original);
+            const scale = Math.min(1, node.card.height.baseVal.value / (tag && sublabel ? 54 : 38));
+            restore(primary, 'y', reset ? node.rows.y : center + (tag && sublabel ? -12 : -4.5) * scale);
+            restore(primary, 'data-detail-anchor', reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : '');
+            if (tag) restore(tag, 'y', reset ? node.rows.tag : center + (sublabel ? 18 : 12) * scale);
+            return;
+          }
+        }
         if (node.sublabel.added) {
           restore(primary, 'transform', sublabel ? 'translate(0 -8)' : null);
           return;
@@ -20225,6 +20334,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           input.style.fontFamily = style.fontFamily;
           input.style.fontWeight = style.fontWeight;
           input.style.fontStyle = style.fontStyle;
+          input.style.textAlign = text.hasAttribute('data-card-width') ? 'start' : '';
           input.style.fontSize = clamp((parseFloat(style.fontSize) || 12) * Math.hypot(matrix.c, matrix.d), compact?.matches ? 16 : 13, 36) + 'px';
           const minimum = owner.card ? clamp(owner.card.getBoundingClientRect().width - 16, 128, 300) : 128;
           input.style.width = Math.min(right - left, Math.max(minimum, rect.width + 16, textWidth(input, input.value) + 24)) + 'px';

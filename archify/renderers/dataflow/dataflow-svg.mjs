@@ -1,10 +1,10 @@
-import { esc, renderDefinitions, renderSemanticSigil } from '../shared/utils.mjs';
-import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, readLabelClipAttr, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
+import { renderNodeCard } from '../shared/node-card.mjs';
+import { esc, renderDefinitions } from '../shared/utils.mjs';
+import { animateAttr, focusEdgeAttrs, readLabelClipAttr, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
 import { resolveLegend, renderLegend as renderResolvedLegend, legendFootprint } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
-import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, renderBrandMark } from '../shared/brand-marks.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
-import { changeEdgeAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeNodeAttrs, changeReviewFor, reviewLegendEntries, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
+import { changeEdgeAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeReviewFor, reviewLegendEntries, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { arrowClassMap, asArray, routePointsValue, authoredStraightRouteAttrs, edgeLabelAccent } from '../shared/geometry.mjs';
 import { flowLabelSize } from './label-capacity.mjs';
 import { layout, stageX, nodeTextFit, flowStrokeWidth } from './dataflow-layout.mjs';
@@ -70,41 +70,19 @@ export function createDataflowOutput({
     }
 
     function renderNode(node) {
-      const fill = componentFill[node.type] || 'c-external';
-      const accent = componentText[node.type] || 't-muted';
-      const hasSub = node.sublabel != null && node.sublabel !== '';
-      const labelFontSize = fittedNodeFontSize(node.label, brandLabelFitWidth(node, node.width), 10, 8);
-      const sublabelFontSize = fittedNodeFontSize(node.sublabel, node.width, Math.max(nodeTextFit.sublabelPreferred, contextFontMinimum), contextFontMinimum);
-      const tagFontSize = fittedNodeFontSize(node.tag, node.width, Math.max(nodeTextFit.tagPreferred, contextFontMinimum), contextFontMinimum);
-      const inset = node.autoHeightInset || 0;
-      const textRows = [{ text: node.label, font: labelFontSize, y: 21 + inset }];
-      if (hasSub) textRows.push({ text: node.sublabel, font: sublabelFontSize, y: 37 + inset });
-      if (node.tag) textRows.push({ text: node.tag, font: tagFontSize, y: node.height - 11 - inset });
-      const labelLayout = nodeLabelLayout({ width: node.width, height: node.height, rows: textRows,
-        brand: Boolean(brandMarkFor(node)), source: Boolean(sourceEvidence?.nodes?.[node.id]?.length) });
-      const sub = hasSub
-        ? `\n          <text data-detail="context" x="${node.cx}" y="${node.y + labelLayout.ys[1]}" class="t-muted" font-size="${sublabelFontSize}" text-anchor="middle">${esc(node.sublabel)}</text>`
-        : '';
-      const tag = node.tag
-        ? `\n        <text data-detail="fine" x="${node.cx}" y="${node.y + labelLayout.ys[hasSub ? 2 : 1]}" class="${accent}" font-size="${tagFontSize}" text-anchor="middle">${esc(node.tag)}</text>`
-        : '';
+      const labels = nodeLabelLayout(node, {
+        labelPreferred: 11.5, labelMinimum: 8,
+        sublabelPreferred: Math.max(9, contextFontMinimum),
+        sublabelMinimum: fittedNodeFontSize(node.sublabel, node.width, nodeTextFit.sublabelPreferred, contextFontMinimum),
+        tagPreferred: Math.max(nodeTextFit.tagPreferred, contextFontMinimum), tagMinimum: contextFontMinimum,
+      }, { source: sourceEvidence?.nodes?.[node.id]?.length });
       const stage = asArray(dataflow.stages)[node.stage];
       const context = stage
         ? `${String(node.stage + 1).padStart(2, '0')} / ${stage.label}`
         : i18nText(dataflow.meta.locale, 'node.context.dataflow');
-      const brand = renderBrandMark(node, { x: node.x + node.width - 22, y: node.y + 6 });
-      const drilldowns = resolveNodeDrilldowns(node);
-      const passport = { drilldowns, href: node.href, kind: node.type, sublabel: node.sublabel, tag: node.tag, context, ...brandMetadataFor(node) };
-      const mark = drilldowns.length ? `\n          ${renderDrilldownMark(node)}` : '';
-      const changeBadge = renderChangeBadge(node, nodeChangeBadgePos(node, { rx: 6, rightInset: brand ? 26 : 0 }));
-      const badge = changeBadge ? `\n          ${changeBadge}` : '';
-      return wrapSingleChildAnchor(`        <g ${focusNodeAttrs(node.id, node.label, passport, dataflow.meta.locale)}${changeNodeAttrs(changeReview, node)}>
-          ${focusNodeTitle(node.label, passport)}
-          <rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="6" class="c-mask"/>
-          <rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="6" class="${fill}"${animateAttr(dataflow.meta, 'node', nodeSteps.get(node.id))} stroke-width="1.5"/>
-          ${renderSemanticSigil(node.type, { icon: node.icon, x: node.x + 6, y: node.y + labelLayout.sigilY, size: labelLayout.sigilSize })}${brand ? `\n          ${brand}` : ''}
-          <text data-node-label=""${hasSub ? ' data-detail-anchor=""' : ''} x="${node.x + labelLayout.x}" y="${node.y + labelLayout.ys[0]}" class="t-primary" font-size="${labelFontSize}" font-weight="600" text-anchor="middle">${esc(node.label)}</text>${sub}${tag}${mark}${badge}
-        </g>`, drilldowns);
+      return renderNodeCard(node, labels, {
+        meta: dataflow.meta, context, changeReview, animationStep: nodeSteps.get(node.id), rx: 6,
+      });
     }
 
     function flowStrokeWidth(flow) {
@@ -247,6 +225,3 @@ ${renderLegend()}
     }
   return { renderSvg, ensureAutoLegendFits, legendEntries, legendLayout, flowLabelMask, flowMarkerId, changeReview, changeMarkers, measureStageHeader };
 }
-
-import { componentFill } from '../shared/geometry.mjs';
-import { componentText } from '../shared/geometry.mjs';

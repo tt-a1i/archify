@@ -338,8 +338,9 @@
           var h = parseFloat(shapeRect.getAttribute('height') || '0');
           if (w < 10 || h < 10) return;
 
-          // Detect multi-row ERD/Class table cards so we keep inner fields crisp without heavy hatching
-          var isStructuredCard = Boolean(nodeG.querySelector('line')) || nodeG.querySelectorAll('rect:not(.c-mask)').length > 1;
+          // Badge geometry belongs to the icon, not a table compartment.
+          var isStructuredCard = !nodeG.hasAttribute('data-node-card') &&
+            (Boolean(nodeG.querySelector('line')) || nodeG.querySelectorAll('rect:not(.c-mask)').length > 1);
           var id = nodeG.getAttribute('data-node-id') || (x + ',' + y);
           var rand = createRng(hashStr(preset + ':node:' + id + ':' + Math.round(w) + ':' + Math.round(h)));
           var rx = Math.min(cfg.rx, Math.max(4, Math.round(h * 0.22)));

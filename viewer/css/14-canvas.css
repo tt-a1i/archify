@@ -52,33 +52,44 @@ html[data-preset="classic"] .diagram-container > svg[data-node-ui] [data-node-id
 html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] [data-node-id] > rect {
   rx: 10px;
 }
-html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-frontend {
-  fill: color-mix(in srgb, var(--frontend-stroke) 8.5%, var(--mask));
-  stroke: color-mix(in srgb, var(--frontend-stroke) 56%, var(--lane-stroke));
+svg[data-preset="classic"] [data-node-card] > rect:is(.c-mask, [data-animate="node"]) {
+  rx: 10px;
 }
-html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-backend {
-  fill: color-mix(in srgb, var(--backend-stroke) 8.5%, var(--mask));
-  stroke: color-mix(in srgb, var(--backend-stroke) 56%, var(--lane-stroke));
+svg[data-preset="classic"] [data-node-card] > rect[data-animate="node"] { stroke-width: 1.1px; }
+[data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-frontend,
+svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-frontend {
+  fill: var(--mask);
+  stroke: color-mix(in srgb, var(--frontend-stroke) 42%, var(--mask));
 }
-html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-database {
-  fill: color-mix(in srgb, var(--database-stroke) 8.5%, var(--mask));
-  stroke: color-mix(in srgb, var(--database-stroke) 56%, var(--lane-stroke));
+[data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-backend,
+svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-backend {
+  fill: var(--mask);
+  stroke: color-mix(in srgb, var(--backend-stroke) 42%, var(--mask));
 }
-html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-cloud {
-  fill: color-mix(in srgb, var(--cloud-stroke) 8.5%, var(--mask));
-  stroke: color-mix(in srgb, var(--cloud-stroke) 56%, var(--lane-stroke));
+[data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-database,
+svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-database {
+  fill: var(--mask);
+  stroke: color-mix(in srgb, var(--database-stroke) 42%, var(--mask));
 }
-html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-security {
-  fill: color-mix(in srgb, var(--security-stroke) 8.5%, var(--mask));
-  stroke: color-mix(in srgb, var(--security-stroke) 56%, var(--lane-stroke));
+[data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-cloud,
+svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-cloud {
+  fill: var(--mask);
+  stroke: color-mix(in srgb, var(--cloud-stroke) 42%, var(--mask));
 }
-html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-messagebus {
-  fill: color-mix(in srgb, var(--messagebus-stroke) 8.5%, var(--mask));
-  stroke: color-mix(in srgb, var(--messagebus-stroke) 56%, var(--lane-stroke));
+[data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-security,
+svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-security {
+  fill: var(--mask);
+  stroke: color-mix(in srgb, var(--security-stroke) 42%, var(--mask));
 }
-html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-external {
-  fill: color-mix(in srgb, var(--external-stroke) 8.5%, var(--mask));
-  stroke: color-mix(in srgb, var(--external-stroke) 56%, var(--lane-stroke));
+[data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-messagebus,
+svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-messagebus {
+  fill: var(--mask);
+  stroke: color-mix(in srgb, var(--messagebus-stroke) 42%, var(--mask));
+}
+[data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-external,
+svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-external {
+  fill: var(--mask);
+  stroke: color-mix(in srgb, var(--external-stroke) 42%, var(--mask));
 }
 html[data-preset="classic"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask,
 html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask {
@@ -260,9 +271,8 @@ html:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"]
   transform: translateY(-1.5px);
 }
 
-/* Semantic Sigils are small authored role stamps, not icons from a brand
-   pack and not viewer controls. Prefix selectors with svg so the canonical
-   export's SVG-only stylesheet collector keeps them automatically. */
+/* The badge is opaque so the sketch hatching stops under the glyph.
+   Match direct node children only, leaving table and sequence icons alone. */
 svg .semantic-sigil {
   fill: none;
   stroke: currentColor;
@@ -281,6 +291,24 @@ svg .s-cloud      { color: var(--cloud-stroke); }
 svg .s-security   { color: var(--security-stroke); }
 svg .s-messagebus { color: var(--messagebus-stroke); }
 svg .s-external   { color: var(--external-stroke); }
+
+svg [data-node-card] > .semantic-sigil { stroke-width: 1.5; opacity: 1; }
+svg [data-node-card] > .semantic-sigil > * { vector-effect: none; }
+svg .semantic-sigil .sigil-badge { stroke: none; }
+svg [data-node-card] > .s-frontend { color: color-mix(in srgb, var(--frontend-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg .s-frontend .sigil-badge { fill: color-mix(in srgb, var(--frontend-stroke) var(--sigil-fill-mix), var(--mask)); }
+svg [data-node-card] > .s-backend { color: color-mix(in srgb, var(--backend-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg .s-backend .sigil-badge { fill: color-mix(in srgb, var(--backend-stroke) var(--sigil-fill-mix), var(--mask)); }
+svg [data-node-card] > .s-database { color: color-mix(in srgb, var(--database-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg .s-database .sigil-badge { fill: color-mix(in srgb, var(--database-stroke) var(--sigil-fill-mix), var(--mask)); }
+svg [data-node-card] > .s-cloud { color: color-mix(in srgb, var(--cloud-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg .s-cloud .sigil-badge { fill: color-mix(in srgb, var(--cloud-stroke) var(--sigil-fill-mix), var(--mask)); }
+svg [data-node-card] > .s-security { color: color-mix(in srgb, var(--security-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg .s-security .sigil-badge { fill: color-mix(in srgb, var(--security-stroke) var(--sigil-fill-mix), var(--mask)); }
+svg [data-node-card] > .s-messagebus { color: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg .s-messagebus .sigil-badge { fill: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-fill-mix), var(--mask)); }
+svg [data-node-card] > .s-external { color: color-mix(in srgb, var(--external-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg .s-external .sigil-badge { fill: color-mix(in srgb, var(--external-stroke) var(--sigil-fill-mix), var(--mask)); }
 
 /* Brand Marks are authored identity badges. Their color is contained
    inside one neutral plate so vendor color never replaces Archify's
@@ -319,8 +347,19 @@ svg [data-detail-anchor] {
   opacity: 0;
   pointer-events: none;
 }
-.diagram-container[data-detail-level="map"] svg [data-detail-anchor] {
+:where(.diagram-container[data-detail-level="map"]) svg [data-detail-anchor] {
   transform: translateY(8px);
+}
+/* Keep visible card lines centred as tags and context disappear. */
+:where(.diagram-container[data-detail-level="read"]) svg [data-detail-anchor="stack"] {
+  transform: translateY(7.5px);
+}
+:where(.diagram-container[data-detail-level="read"]) svg [data-detail-anchor="tag"],
+:where(.diagram-container[data-detail-level="map"]) svg [data-node-card] [data-detail-anchor] {
+  transform: translateY(8.5px);
+}
+:where(.diagram-container[data-detail-level="map"]) svg [data-node-card] [data-detail-anchor="stack"] {
+  transform: translateY(16px);
 }
 @media screen {
   :where(.diagram-container[data-detail-level="read"]) svg g[data-edge-from][data-detail="context"] {
@@ -359,6 +398,7 @@ svg[data-lens-active] [data-lens-match] [data-detail-anchor],
 svg[data-legend-preview-active] [data-legend-preview-match] [data-detail-anchor],
 svg[data-intent-trace-active] [data-intent-trace-match] [data-detail-anchor],
 svg[data-route-active] [data-route-match] [data-detail-anchor],
+svg[data-relationship-preview-active] [data-relationship-preview] [data-detail-anchor],
 svg [data-node-id]:hover [data-detail-anchor],
 svg [data-node-id]:focus-visible [data-detail-anchor] { transform: none; }
 

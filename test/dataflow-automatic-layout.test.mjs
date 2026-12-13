@@ -719,16 +719,13 @@ test('disjoint vertical-channel intervals keep the same default rail', async t =
   assert.deepEqual(paths.lower, [[156, 385], [200, 385], [200, 499], [259, 499]]);
 });
 
-// Frozen public SVG bytes from dev e23fc2c5, with only the legend row
-// re-measured at its rendered font size and the #1554 stage-heading class
-// refreshed (geometry unchanged). The complete HTML/receipt byte
-// comparison is recorded in the PR evidence; SVG isolates renderer behavior
-// from unrelated future Viewer-template changes.
+// Freeze the whole public SVG including icon tiles and text columns. Only
+// motion settings and the surrounding Viewer template are out of scope.
 for (const [name, mutate, expectedSha256] of [
-  ['standard-auto', diagram => { diagram.meta.quality_profile = 'standard'; }, '219cf5509ac42782f00d031aa5e8ebc43bdeb64ed0c71ab3111adfc5b0c62765'],
-  ['explicit-viewbox', diagram => { diagram.meta.viewBox = [1080, 720]; }, '719e377ed47e21db6faa689cfb5337143dfebd85aa1d18fd71471e0f1535bc9d'],
-  ['explicit-one-width', diagram => { diagram.nodes[0].width = 152; }, '95c6514023db0bec8cfcc7b44e2eef09883fffad8be9db04321a5adb3e470fb5'],
-  ['explicit-both', diagram => { diagram.meta.viewBox = [1080, 720]; diagram.nodes[0].width = 152; }, '2cf024b03e1f7413f94640bca138898cfbbe58a99d790fc12f91e628a4bde244'],
+  ['standard-auto', diagram => { diagram.meta.quality_profile = 'standard'; }, '9598eebe68f61546aedcb0ab8737eb6cebc6a73979302f4d3ab68ea6fcb1ea5c'],
+  ['explicit-viewbox', diagram => { diagram.meta.viewBox = [1080, 720]; }, 'f2b08d804fd2beca66556065078041a2438eda3d9694d96b0e3b4b7f30c0f679'],
+  ['explicit-one-width', diagram => { diagram.nodes[0].width = 152; }, 'fe3b401cd76289301f6e00f308654d40b3a0df04ba2da1950cf33e5d726c4c2c'],
+  ['explicit-both', diagram => { diagram.meta.viewBox = [1080, 720]; diagram.nodes[0].width = 152; }, '84a3626344f2548d8b779ae50b87b4f822404d5c7424feb09b57d3d5dc8d8aaa'],
 ]) {
   test(`dev geometry compatibility outside default motion for ${name}`, async t => {
     const diagram = smallFootprintDiagram({ id: 'f' });
@@ -982,8 +979,11 @@ test('crowded automatic dataflow inputs separate arrowheads while retaining a st
   assert.equal(actual.paths.get('result').points.length, 2, 'a clear same-row output stays straight');
   for (const node of diagram.nodes) assert.ok(actual.html.includes(node.label));
   for (const flow of diagram.flows) assert.ok(actual.html.includes(flow.label));
-  assert.match(actual.html, /y="393"[^>]*>All inputs<\/text>/);
-  assert.match(actual.html, /y="403"[^>]*>Complete<\/text>/);
+  const rows = ['Combine', 'All inputs', 'Complete'].map(label =>
+    actual.html.match(new RegExp(`<text [^>]*x="([\\d.]+)" y="([\\d.]+)"[^>]*>${label}</text>`)).slice(1).map(Number));
+  const center = actual.y + actual.height / 2;
+  assert.ok(rows.every(([x]) => x === rows[0][0] && x > actual.x && x < actual.x + actual.width));
+  assert.deepEqual(rows.map(([, y]) => y - center), [-12, 4.5, 18], 'growth keeps the complete text block centred');
   assert.equal(actual.paths.size, diagram.flows.length);
 });
 
@@ -1200,7 +1200,9 @@ for (const connected of [false, true]) {
   });
 }
 
-for (const [width, warning] of [[1600, 'composition/desktop-readability'], [480, 'composition/viewport-height']]) {
+// The larger card titles remain readable at 1600. Use a canvas wide enough
+// to exercise the same sub-6px projected type failure with the new size.
+for (const [width, warning] of [[1800, 'composition/desktop-readability'], [480, 'composition/viewport-height']]) {
   test(`stage capacity keeps a valid standard repair despite ${warning}`, async t => {
     const diagram = crowdedStage();
     diagram.meta.viewBox = [width, 370];

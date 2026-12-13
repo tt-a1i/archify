@@ -1,26 +1,21 @@
+import { renderNodeCard } from '../shared/node-card.mjs';
 import { rendererEnv } from '../shared/renderer-context.mjs';
 import { layout } from './architecture-boundaries.mjs';
 import {
   readerMinimumTextPx, minimumArchitectureSourceTextPx, hasAutomaticRouteGeometry, routeMarkerScale,
-  connectionLabelTextFit, componentBrandY, componentTextRows,
+  connectionLabelTextFit, componentTextRows,
 } from './architecture-composition.mjs';
-import { esc, renderDefinitions, renderSemanticSigil } from '../shared/utils.mjs';
+import { esc, renderDefinitions } from '../shared/utils.mjs';
 import { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
 import {
   animateAttr,
   focusEdgeAttrs,
-  focusNodeAttrs,
-  focusNodeTitle,
-  renderDrilldownMark,
-  resolveNodeDrilldowns,
-  wrapSingleChildAnchor,
   svgAccessibleText,
   svgRootAttrs,
 } from '../shared/svg-semantics.mjs';
 import { componentBox, boundaryBox, connectionPath } from '../shared/layout-report.mjs';
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { relationshipLegendObstacles, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
-import { brandMetadataFor, renderBrandMark } from '../shared/brand-marks.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import {
   changeEdgeAttrs,
@@ -28,8 +23,6 @@ import {
   changeMarkerDefinitions,
   changeMarkerFor,
   changeMarkerTone,
-  changeNodeAttrs,
-  centredTextBox,
   frameChangeBadgePos,
   nodeChangeBadgePos,
   renderChangeBadge,
@@ -42,7 +35,6 @@ import {
   routePointsValue,
   authoredStraightRouteAttrs,
   componentFill,
-  componentText,
   arrowClassMap,
   edgeLabelAccent,
 } from '../shared/geometry.mjs';
@@ -161,42 +153,9 @@ export function createArchitectureOutput({
   }
 
   function renderComponent(c) {
-    const fill = componentFill[c.type] || 'c-external';
-    const accent = componentText[c.type] || 't-muted';
-    const drilldowns = resolveNodeDrilldowns(c);
-    const { rows, compact } = componentTextRows(c, drilldowns);
-    const hasSub = Boolean(rows.sublabel);
-    const sub = hasSub
-      ? `\n        <text data-detail="context" x="${c.x + rows.sublabel.x}" y="${c.y + rows.sublabel.y}" class="t-muted" font-size="${rows.sublabel.font}" text-anchor="middle">${esc(c.sublabel)}</text>`
-      : '';
-    const tag = rows.tag
-      ? `\n        <text data-detail="fine" x="${c.x + rows.tag.x}" y="${c.y + rows.tag.y}" class="${accent}" font-size="${rows.tag.font}" text-anchor="middle">${esc(c.tag)}</text>`
-      : '';
-    const brandYInset = componentBrandY(c.height);
-    const brand = renderBrandMark(c, { x: c.x + c.width - 22, y: c.y + brandYInset });
-    // drilldowns / href 简写一并解析：单目标会包 <a> + 角标，多目标只写 Passport 属性
-    const passport = { kind: c.type, sublabel: c.sublabel, tag: c.tag, context: componentContext(c), drilldowns, href: c.href, ...brandMetadataFor(c) };
-    const mark = drilldowns.length ? `\n          ${renderDrilldownMark(c)}` : '';
-    // Compact rows can reach the top edge. Leave room for the badge outside
-    // the card, including the taller labeled version used in PR exports.
-    let badgeY = c.y;
-    if (compact && c.y >= 20) badgeY -= 9;
-    else if (compact && c.y + c.height + 20 <= viewBox[1]) badgeY += c.height + 9;
-    const textBoxes = [
-      centredTextBox(c.x + rows.title.x, c.y + rows.title.y, rows.title.font, c.label),
-      hasSub && centredTextBox(c.x + rows.sublabel.x, c.y + rows.sublabel.y, rows.sublabel.font, c.sublabel),
-      rows.tag && centredTextBox(c.x + rows.tag.x, c.y + rows.tag.y, rows.tag.font, c.tag),
-    ];
-    const badgePosition = nodeChangeBadgePos({ ...c, y: badgeY }, { rx: 8, rightInset: brand ? 26 : 0, avoid: badgeY === c.y ? textBoxes : null });
-    const changeBadge = renderChangeBadge(c, badgePosition);
-    const badge = changeBadge ? `\n          ${changeBadge}` : '';
-    return wrapSingleChildAnchor(`        <g ${focusNodeAttrs(c.id, c.label, passport, arch.meta.locale)}${changeNodeAttrs(changeReview, c)}>
-          ${focusNodeTitle(c.label, passport)}
-          <rect x="${c.x}" y="${c.y}" width="${c.width}" height="${c.height}" rx="8" class="c-mask"/>
-          <rect x="${c.x}" y="${c.y}" width="${c.width}" height="${c.height}" rx="8" class="${fill}"${animateAttr(arch.meta, 'node', componentSteps.get(c.id))} stroke-width="1.5"/>
-          ${renderSemanticSigil(c.type, { icon: c.icon, x: c.x + 6, y: c.y + 6 })}${brand ? `\n          ${brand}` : ''}
-          <text data-node-label=""${hasSub && !compact ? ' data-detail-anchor=""' : ''} x="${c.x + rows.title.x}" y="${c.y + rows.title.y}" class="t-primary" font-size="${rows.title.font}" font-weight="600" text-anchor="middle">${esc(c.label)}</text>${sub}${tag}${mark}${badge}
-        </g>`, drilldowns);
+    return renderNodeCard(c, componentTextRows(c), {
+      meta: arch.meta, context: componentContext(c), changeReview, animationStep: componentSteps.get(c.id),
+    });
   }
 
   function renderLegend(onFixedLegendFailure) {

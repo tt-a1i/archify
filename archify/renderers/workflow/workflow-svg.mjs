@@ -1,26 +1,26 @@
+import { renderNodeCard } from '../shared/node-card.mjs';
+import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
 import { rendererEnv } from '../shared/renderer-context.mjs';
-import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, renderBrandMark } from '../shared/brand-marks.mjs';
 import {
-  centredTextBox, changeEdgeAttrs, changeFrameAttrs, changeMarkerDefinitions, changeMarkerFor,
-  changeNodeAttrs, frameChangeBadgePos, frameTitleBox, nodeChangeBadgePos, renderChangeBadge,
+  changeEdgeAttrs, changeFrameAttrs, changeFrameBadgeWidth, changeMarkerDefinitions, changeMarkerFor,
+  frameChangeBadgePos, frameTitleBox, nodeChangeBadgePos, renderChangeBadge,
   renderChangeEdgePrefix, renderChangeLegendSwatch,
 } from '../shared/change-marks.mjs';
 import {
-  animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark,
-  resolveNodeDrilldowns, svgAccessibleText, svgRootAttrs, wrapSingleChildAnchor,
+  animateAttr, focusEdgeAttrs, svgAccessibleText, svgRootAttrs,
 } from '../shared/svg-semantics.mjs';
 import { predictedFixedWidthOverflow } from '../shared/desktop-readability.mjs';
 import {
-  arrowClassMap, asArray, componentFill, componentText, edgeLabelAccent, roundedPath,
+  arrowClassMap, asArray, componentFill, edgeLabelAccent, polylineSegments, rectsOverlap, roundedPath, segmentRectClearanceWithin,
   routePointsValue, variantAccent,
 } from '../shared/geometry.mjs';
 import { relationshipLegendObstacles, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
 import { fittedNodeFontSize, nodeLabelLayout } from '../shared/text-fit.mjs';
-import { esc, renderDefinitions, renderSemanticSigil } from '../shared/utils.mjs';
+import { esc, renderDefinitions } from '../shared/utils.mjs';
 import {
   EDGE_LABEL_ASCENT, EDGE_LABEL_HEIGHT, GROUP_FRAME_BOTTOM_INSET,
-  GROUP_FRAME_TOP_INSET, GROUP_LABEL_BASELINE_OFFSET, groupFrame, hasVerticalStack, laneFrame,
+  GROUP_FRAME_TOP_INSET, GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, groupFrame, hasVerticalStack, laneFrame,
   workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
 
@@ -67,17 +67,49 @@ export function workflowCornerRadius(points) {
   return radius;
 }
 
-export function groupCaptionAdvisories(scene) {
-  const {
-    qualityResolvedWorkflow, workflow, layout, laneTop, nodes, groupSpan, groupCaptionBox,
-  } = scene;
+// Fixed v1 frames can start underneath a card or an existing connector.
+// Try free space in the lane header without moving the card or its routes.
+export function layoutGroupCaptions(scene, router) {
+  const { workflow, layout, laneTop, nodes, groupSpan, groupCaptionBox } = scene;
+  const placed = [];
+  const cards = [...nodes.values()];
+  function obstructed(box) {
+    return cards.some(node => rectsOverlap(box, node, 2)) || workflow.edges.some((edge, i) => {
+      const label = router.labelRectFor(edge, i);
+      return (label && rectsOverlap(box, label, 3)) || polylineSegments(router.pathFor(edge).points)
+        .some(segment => segmentRectClearanceWithin(segment, box, 6) < 6);
+    });
+  }
+  function caption(group) {
+    const span = groupSpan(group);
+    const top = laneTop(group.lane);
+    const frameY = top + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
+    const baseline = frameY + (workflow.schema_version === 2 ? GROUP_LABEL_BASELINE_OFFSET : 14);
+    const original = groupCaptionBox(group, span, baseline);
+    if (workflow.schema_version === 2 || !obstructed(original)) return original;
+    const lane = workflow.lanes.find(lane => lane.id === group.lane);
+    const title = frameTitleBox(layout.laneX + 14, top + 22, 10, '00 / ' + lane.label);
+    title.width += changeFrameBadgeWidth(lane);
+    const width = original.width + changeFrameBadgeWidth(group);
+    if (width + 2 * GROUP_LABEL_INSET > span.width) return original;
+    for (const x of [span.cx - width / 2, span.x + span.width - width - GROUP_LABEL_INSET, original.x]) {
+      const candidate = { ...groupCaptionBox(group, span, top + 22, x), width };
+      if (!rectsOverlap(candidate, title, 6) && !placed.some(other => rectsOverlap(candidate, other, 6))
+        && !obstructed(candidate)) return candidate;
+    }
+    return original;
+  }
+  for (const group of asArray(workflow.groups)) placed.push(caption(group));
+  return placed;
+}
+
+export function groupCaptionAdvisories(scene, captions) {
+  const { qualityResolvedWorkflow, nodes } = scene;
   const groups = asArray(qualityResolvedWorkflow.groups);
   if (!groups.length) return [];
   const nodeIndexes = new Map(qualityResolvedWorkflow.nodes.map(({ id }, index) => [id, index]));
   return groups.flatMap((group, index) => {
-    const frameY = laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
-    const baseline = frameY + (workflow.schema_version === 2 ? GROUP_LABEL_BASELINE_OFFSET : 14);
-    const caption = groupCaptionBox(group, groupSpan(group), baseline);
+    const caption = captions[index];
     const obscuringNodes = [];
     // Node cards are painted after group captions.
     for (const node of nodes.values()) {
@@ -99,11 +131,11 @@ export function groupCaptionAdvisories(scene) {
   });
 }
 
-export function renderWorkflowSvg(scene, router, readableSublabelMinimum) {
+export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captions) {
   const {
     sourceEvidence, resolvedQualityProfile, workflow, layout, changeReview,
     workflowLegendEntries, nodeContext, laneHeight, laneTop, workflowLegendLayout, nodeTextFit,
-    nodes, edgeSteps, nodeStep, phaseSpan, groupSpan, groupCaptionBox,
+    nodes, edgeSteps, nodeStep, phaseSpan, groupSpan,
   } = scene;
   const { pathFor, labelRectFor, independentAutomaticRoute } = router;
 
@@ -146,8 +178,8 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum) {
       : layout.laneH - layout.laneTitleH - 16;
     const cls = group.variant === 'security' ? 'c-security-group' : 'c-lane';
     const textClass = variantAccent(group.variant);
-    const labelY = workflow.schema_version === 2 ? y + GROUP_LABEL_BASELINE_OFFSET : y + 14;
-    const { x: labelX } = groupCaptionBox(group, span, labelY);
+    const { x: labelX, y: labelTop } = captions[index];
+    const labelY = labelTop + GROUP_LABEL_MASK_ASCENT;
     const changeAttrs = changeFrameAttrs(changeReview, groupFrame(workflow, group));
     const badge = renderChangeBadge(group, frameChangeBadgePos(
       frameTitleBox(labelX, labelY, 7, group.label),
@@ -158,43 +190,15 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum) {
   }
 
   function renderNode(node) {
-    const fill = componentFill[node.type] || 'c-external';
-    const accent = componentText[node.type] || 't-muted';
-    const hasSub = node.sublabel != null && node.sublabel !== '';
-    const labelFontSize = fittedNodeFontSize(node.label, brandLabelFitWidth(node, node.width), nodeTextFit.labelPreferred, nodeTextFit.labelMinimum);
-    const sublabelMinimum = Math.min(nodeTextFit.sublabelPreferred, readableSublabelMinimum());
-    const sublabelFontSize = fittedNodeFontSize(node.sublabel, node.width, nodeTextFit.sublabelPreferred, sublabelMinimum);
-    const tagFontSize = fittedNodeFontSize(node.tag, node.width, nodeTextFit.tagPreferred, nodeTextFit.tagMinimum);
-    const textRows = [{ text: node.label, font: labelFontSize, y: 21 }];
-    if (hasSub) textRows.push({ text: node.sublabel, font: sublabelFontSize, y: 38 });
-    if (node.tag) textRows.push({ text: node.tag, font: tagFontSize, y: node.height - 12 });
-    const labelLayout = nodeLabelLayout({ width: node.width, height: node.height, rows: textRows,
-      brand: Boolean(brandMarkFor(node)), source: Boolean(sourceEvidence?.nodes?.[node.id]?.length) });
-    const sub = hasSub
-      ? `\n          <text data-detail="context" x="${node.cx}" y="${node.y + labelLayout.ys[1]}" class="t-muted" font-size="${sublabelFontSize}" text-anchor="middle">${esc(node.sublabel)}</text>`
-      : '';
-    const tag = node.tag
-      ? `\n        <text data-detail="fine" x="${node.cx}" y="${node.y + labelLayout.ys[hasSub ? 2 : 1]}" class="${accent}" font-size="${tagFontSize}" text-anchor="middle">${esc(node.tag)}</text>`
-      : '';
-    const brand = renderBrandMark(node, { x: node.x + node.width - 22, y: node.y + 6 });
-    // drilldowns / href 简写一并解析：单目标会包 <a> + 角标，多目标只写 Passport 属性
-    const drilldowns = resolveNodeDrilldowns(node);
-    const passport = { kind: node.type, sublabel: node.sublabel, tag: node.tag, context: nodeContext(node), drilldowns, href: node.href, ...brandMetadataFor(node) };
-    const mark = drilldowns.length ? `\n          ${renderDrilldownMark(node)}` : '';
-    const textBoxes = [
-      centredTextBox(node.x + labelLayout.x, node.y + labelLayout.ys[0], labelFontSize, node.label),
-      hasSub && centredTextBox(node.cx, node.y + labelLayout.ys[1], sublabelFontSize, node.sublabel),
-      node.tag && centredTextBox(node.cx, node.y + labelLayout.ys[hasSub ? 2 : 1], tagFontSize, node.tag),
-    ];
-    const changeBadge = renderChangeBadge(node, nodeChangeBadgePos(node, { rx: 8, rightInset: brand ? 26 : 0, avoid: textBoxes }));
-    const badge = changeBadge ? `\n          ${changeBadge}` : '';
-    return wrapSingleChildAnchor(`        <g ${focusNodeAttrs(node.id, node.label, passport, workflow.meta.locale)}${changeNodeAttrs(changeReview, node)}>
-          ${focusNodeTitle(node.label, passport)}
-          <rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="8" class="c-mask"/>
-          <rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="8" class="${fill}"${animateAttr(workflow.meta, 'node', nodeStep(node))} stroke-width="1.5"/>
-          ${renderSemanticSigil(node.type, { icon: node.icon, x: node.x + 6, y: node.y + labelLayout.sigilY, size: labelLayout.sigilSize })}${brand ? `\n          ${brand}` : ''}
-          <text data-node-label=""${hasSub ? ' data-detail-anchor=""' : ''} x="${node.x + labelLayout.x}" y="${node.y + labelLayout.ys[0]}" class="t-primary" font-size="${labelFontSize}" font-weight="600" text-anchor="middle">${esc(node.label)}</text>${sub}${tag}${mark}${badge}
-        </g>`, drilldowns);
+    const labels = nodeLabelLayout(node, {
+      ...nodeTextFit,
+      labelMinimum: fittedNodeFontSize(node.label, brandLabelFitWidth(node, node.width), nodeTextFit.labelPreferred, nodeTextFit.labelMinimum),
+      sublabelMinimum: fittedNodeFontSize(node.sublabel, node.width, nodeTextFit.sublabelPreferred,
+        Math.min(nodeTextFit.sublabelPreferred, readableSublabelMinimum())),
+    }, { source: sourceEvidence?.nodes?.[node.id]?.length });
+    return renderNodeCard(node, labels, {
+      meta: workflow.meta, context: nodeContext(node), changeReview, animationStep: nodeStep(node),
+    });
   }
 
   function renderEdgePath(edge, index) {

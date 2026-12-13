@@ -194,7 +194,17 @@ test('each Story shot becomes a deterministic editable slide with full notes in 
       assert.ok(shapeFor(slide, plan.shots[i].caption));
       assert.ok(notes.includes(plan.shots[i].caption));
       assert.ok(shapeFor(slide, 'AWS Region: us-west-2'));
-      for (const node of facts.nodes) assert.ok(shapeFor(slide, node.label), node.label);
+      const https = shapeFor(slide, 'HTTPS');
+      const points = Number(all(https, 'a:rPr')[0].attrs.sz) / 100;
+      const available = Number(all(https, 'a:ext')[0].attrs.cx) / 12700;
+      assert.ok(points >= 4 && points * 3.3 < available, 'HTTPS fits the native text box on a single line');
+      for (const node of facts.nodes) {
+        const card = shapeFor(slide, node.label);
+        assert.ok(card, node.label);
+        const { lIns, rIns, anchor } = all(card, 'a:bodyPr')[0].attrs;
+        assert.ok(+lIns > 0 && lIns === rIns && anchor === 'ctr', node.label);
+        assert.ok(all(card, 'a:pPr').every(p => p.attrs.algn === 'l'), node.label);
+      }
       const lines = all(slide, 'p:cxnSp');
       assert.equal(lines.length, main.edges.reduce((n, edge) => n + edge.points.length - 1, 0));
       assert.equal(all(slide, 'a:tailEnd').length, facts.edges.length, 'only one arrow per routed edge');
@@ -332,12 +342,24 @@ test('slide topology follows entrances, connections and removals across shots', 
   }
 });
 
-function exampleSlides(name) {
-  const { canonical, type, facts } = readStoryView(fileURLToPath(new URL('../examples/' + name + '-rendered.html', import.meta.url)));
+function exampleSlides(name, family) {
+  const file = family ? `../docs/gallery/artifacts/${name}.${family}.html` : `../examples/${name}-rendered.html`;
+  const { canonical, type, facts } = readStoryView(fileURLToPath(new URL(file, import.meta.url)));
   const main = prepareStageSvg({ view: { id: 'main', type }, rawSvg: canonical });
   const plan = { shots: [{ headline: 'Overview' }] };
   return [main, facts].map(part => checkDeck(buildStoryPptx({ plan, parts: { main: part } }), 1)[0].slide);
 }
+
+test('editable cards leave space for workflow captions and keep distinct lifecycle outcomes', () => {
+  const [workflow] = exampleSlides('release-delivery', 'workflow');
+  const checks = shapeFor(workflow, 'Blocking checks'), build = shapeFor(workflow, 'Build');
+  const top = shape => Number(all(shape, 'a:off')[0].attrs.y);
+  assert.ok(top(checks) + Number(all(checks, 'a:ext')[0].attrs.cy) <= top(build));
+
+  const [lifecycle] = exampleSlides('agent-run', 'lifecycle');
+  const tones = ['Reviewing', 'Failed', 'Completed'].map(label => color(stroke(shapeFor(lifecycle, label))));
+  assert.equal(new Set(tones).size, 3);
+});
 
 test('editable ER rows and optional payment cardinality survive export', () => {
   for (const slide of exampleSlides('erd-orders')) {

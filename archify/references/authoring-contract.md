@@ -573,11 +573,11 @@ removes its final border. Branch at the preceding decision to a separate
 terminal handoff outcome if needed. Use a Workflow with separate attempt
 lanes to show both the old attempt’s end and the new attempt’s full path.
 
-Pick each state's `type` by what the reader should notice, since color and the
-corner sigil follow it: `waiting` for a pause on a person, time, or input;
-`decision` for a review or branch point; `success` or `failure` for a good or
-bad outcome; `neutral` for parked states and outcomes that are neither;
-`external` when an outside party holds the work; `active` otherwise. From a
+Pick each state's `type` by what the reader should notice. It sets the color
+and default icon. Use `waiting` for a pause on a person, time, or input,
+`decision` for a review or branch point, and `success` or `failure` for a good
+or bad outcome. Use `neutral` for parked states and other outcomes,
+`external` when an outside party holds the work, and `active` otherwise. From a
 Mermaid `stateDiagram`, `[*] -->` names the first `mainPath` state, a state
 with `--> [*]` is an outcome (`success`, `failure`, or `neutral`; it is drawn as
 final when it has no other outgoing transition), and `<<choice>>` becomes a
@@ -682,16 +682,19 @@ Use only when no renderer can run. Start from `assets/template.html`, keep seman
 ## Node icons
 
 For domain-specific diagrams, set an optional `icon` on architecture components,
-workflow/dataflow nodes, sequence participants, or lifecycle states. Choose
-`calendar`, `clock`, `person`, `briefcase`, `flag`, or `moon` for everyday concepts;
-the complete catalog (including existing technical and lifecycle symbols) is
-`common.schema.json#/$defs/nodeIcon`. Use `icon: "none"` to hide the corner symbol.
-Omitting `icon` keeps the type-based default; lifecycle `start`, `active`, and
-`neutral` states default to no symbol. These inline SVG symbols are
-renderer-owned and export with the diagram; URLs and raw SVG are not accepted.
+workflow/dataflow nodes, sequence participants, or lifecycle states. The
+[icon catalog](../schemas/common.schema.json#/$defs/nodeIcon) includes `bot`,
+`terminal` and `tool` for agents, `gateway`, `cache` and `queue` for services,
+and `bookmark`, `edit` and `search` for product actions.
 
-Icon selection changes only the corner symbol. The node's type still determines
-color and semantic grouping; brand marks remain independent. For a holiday
+On cards, the icon sits to the left of the title, optional sublabel and tag.
+Use `icon: "none"` to give that space back to the text. Omit `icon` to keep
+the type default. Lifecycle `start`, `active` and `neutral` states have no
+default icon unless they are final, when they get a stop icon. The renderer
+embeds the symbol in the SVG and accepts only catalog names.
+
+The node's type still determines color and semantic grouping. Brand marks
+remain independent. For a holiday
 workflow, pair `type: "backend", icon: "calendar"` with
 `meta.legend.entries.backend.label: "假期"`, and use `icon: "briefcase"` plus
 an appropriate legend label for make-up work. Keep the node label meaningful:

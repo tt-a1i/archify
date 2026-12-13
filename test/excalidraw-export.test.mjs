@@ -16,7 +16,7 @@ test('the standalone Viewer bundles the same converter as the installed CLI', ()
   assert.ok(source.includes(bundled), 'Refresh the excalidrawScene block in viewer/export.js before generating the Viewer.');
 });
 
-function checkScene(scene) {
+function checkScene(scene, leftAlignedCards = false) {
   assert.equal(scene.type, 'excalidraw');
   assert.equal(scene.version, 2);
   assert.equal(scene.source, 'https://archify.si');
@@ -45,11 +45,15 @@ function checkScene(scene) {
         assert.ok(container && ['rectangle', 'arrow'].includes(container.type));
         assert.deepEqual(container.boundElements, [{ type: 'text', id: el.id }]);
         if (container.type === 'rectangle') {
-          assert.equal(el.textAlign, 'center');
+          const left = leftAlignedCards && container.id.startsWith('node-');
+          assert.equal(el.textAlign, left ? 'left' : 'center');
           assert.equal(el.verticalAlign, 'middle');
           for (const [axis, span] of [['x', 'width'], ['y', 'height']]) {
             assert.ok(el[span] <= container[span]);
-            assert.ok(Math.abs((el[axis] - container[axis]) * 2 + el[span] - container[span]) < 1e-6);
+            if (left && axis === 'x') {
+              assert.equal(el.x, container.x + 6);
+              assert.ok(el.x + el.width <= container.x + container.width - 6 + 1e-6);
+            } else assert.ok(Math.abs((el[axis] - container[axis]) * 2 + el[span] - container[span]) < 1e-6);
           }
         }
       }
@@ -83,7 +87,7 @@ for (const [type, inputName, nodes, edges] of [
     assert.equal(result.status, 0, result.stderr || result.stdout);
     const receipt = JSON.parse(result.stdout);
     const scene = JSON.parse(fs.readFileSync(output, 'utf8'));
-    checkScene(scene);
+    checkScene(scene, ['architecture', 'workflow', 'lifecycle'].includes(type));
     assert.equal(receipt.ok, true);
     assert.equal(receipt.schemaVersion, 1);
     assert.equal(receipt.command, 'export-excalidraw');
@@ -168,13 +172,27 @@ test('the same SVG and offline artifact preserve full routed geometry, decoded l
   assert.deepEqual(ofType(scene, 'arrow')[1].points, [[0, 0], [-30, 0], [-30, 30]]);
 });
 
+test('a card exports as one editable box without icon rectangles or an ordinal masquerading as a subtitle', () => {
+  const scene = svgToExcalidraw(`<svg viewBox="0 0 240 100">
+    <g data-node-card="" data-node-id="api" data-node-label="Gateway">
+      <rect x="20" y="20" width="140" height="60" class="c-backend"/>
+      <g data-semantic-sigil="gateway"><rect class="sigil-badge" x="28" y="38" width="24" height="24"/></g>
+      <text data-node-step="" class="t-muted" x="28" y="34">01</text>
+      <text data-node-label="" x="58" y="54" text-anchor="start">Gateway</text>
+    </g></svg>`);
+  checkScene(scene, true);
+  assert.equal(ofType(scene, 'rectangle').length, 1);
+  assert.equal(labeled(scene, 'Gateway').id, 'node-api');
+  assert.deepEqual(ofType(scene, 'text').map(el => el.originalText), ['Gateway']);
+});
+
 test('checkout ledger changes stay visible in bound node and edge labels', async () => {
   const input = path.join(skillRoot, 'examples/checkout-ledger.architecture.json');
   const output = path.join(tmp, 'ledger.excalidraw');
   const result = await runCli(['export-excalidraw', 'architecture', input, output], { capture: true });
   assert.equal(result.status, 0, result.stderr);
   const scene = JSON.parse(fs.readFileSync(output, 'utf8'));
-  checkScene(scene);
+  checkScene(scene, true);
   for (const value of ['+ Ledger service', '− Audit service', '~ Checkout API']) {
     assert.equal(labeled(scene, value).type, 'rectangle');
   }
@@ -223,7 +241,7 @@ test('remaining renderers preserve diagram-specific text and routes without inte
     ['waterfall-checkout-request-rendered', 'POST /checkout', 5],
   ]) {
     const scene = svgToExcalidraw(extractCanonicalSvg(diagram(name)));
-    checkScene(scene);
+    checkScene(scene, name.startsWith('dataflow'));
     const texts = ofType(scene, 'text');
     assert.ok(texts.some(el => el.originalText.includes(label)), name);
     assert.ok(!texts.some(el => el.text === 'Expand all'));

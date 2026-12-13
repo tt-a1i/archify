@@ -101,6 +101,12 @@ export function renderChangeEdgePrefix(item) {
 // toggles), and the top edge of the viewport.
 export const CHANGE_BADGE_INSET = 5;
 const CHANGE_BADGE_TEXT_CLEARANCE = 2;
+// Keep the same safety margin when fitting editable text and positioning
+// the badge against existing text.
+export const NODE_BADGE_CLEARANCE = Object.freeze({
+  x: CHANGE_BADGE_SIZES.node.width / 2 + CHANGE_BADGE_TEXT_CLEARANCE,
+  y: CHANGE_BADGE_SIZES.node.height / 2 + CHANGE_BADGE_TEXT_CLEARANCE,
+});
 
 export function nodeChangeBadgePos(rect, { rx = 8, rightInset = 0, minTop = 2, avoid = null } = {}) {
   const { width, height } = CHANGE_BADGE_SIZES.node;
@@ -117,10 +123,10 @@ export function nodeChangeBadgePos(rect, { rx = 8, rightInset = 0, minTop = 2, a
   };
   if (Array.isArray(avoid) && rect.height >= height * 2 + CHANGE_BADGE_INSET * 2) {
     const inside = place(true);
-    const pad = CHANGE_BADGE_TEXT_CLEARANCE;
+    const { x, y } = NODE_BADGE_CLEARANCE;
     const clear = avoid.every((box) => !box
-      || inside.x + halfW + pad <= box.x || box.x + box.width <= inside.x - halfW - pad
-      || inside.y + halfH + pad <= box.y || box.y + box.height <= inside.y - halfH - pad);
+      || inside.x + x <= box.x || box.x + box.width <= inside.x - x
+      || inside.y + y <= box.y || box.y + box.height <= inside.y - y);
     if (clear) return inside;
   }
   return place(false);
