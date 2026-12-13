@@ -5340,9 +5340,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         max-width: 100%;
         margin-left: auto;
         margin-bottom: 1rem;
+        flex-wrap: wrap;
       }
-      .toolbar:has(> #code-analysis-info),
-      .toolbar:has(> #btn-return) { flex-wrap: wrap; }
       .header { margin-bottom: 1.25rem; padding-right: 0; }
       html[data-preset="signal-flow"] .header,
       html[data-preset="blueprint"] .header,
@@ -5408,6 +5407,30 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
       .diagram-nav [data-view="reset"] { min-width: 3.75rem; }
       .diagram-nav [data-view="reset"][data-detail-visible] { min-width: 4.35rem; }
+      /* Keep the zoom stepper visible when selecting a node adds the radar
+         button. Each tool already has an icon, accessible name and title. */
+      html:not([data-direct-edit]) .diagram-nav {
+        width: min(27rem, calc(100% - 1rem));
+        max-width: calc(100% - 1rem);
+        gap: 0;
+      }
+      html:not([data-direct-edit]) .diagram-nav > button {
+        flex: 1 1 0;
+        min-width: 1.5rem;
+        padding-inline: 0;
+      }
+      html:not([data-direct-edit]) .diagram-nav > button:is(#btn-route-probe, #btn-semantic-lens, #btn-overview-map) {
+        min-width: 1.5rem;
+        font-size: 0;
+        justify-content: center;
+        gap: 0;
+        padding: 0;
+      }
+      html:not([data-direct-edit]) .diagram-nav > button[data-view="reset"] {
+        flex: 0 0 3.125rem;
+        min-width: 3.125rem;
+      }
+      html:not([data-direct-edit]) .diagram-nav [data-view-detail] { display: none; }
       .overview-map {
         right: 0.5rem;
         bottom: 3.7rem;
@@ -5438,6 +5461,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         top: 0.5rem;
         width: calc(100% - 1rem);
         max-width: none;
+      }
+      .focus-chip[data-below-diagram] {
+        position: relative;
+        inset: auto;
+        margin-top: 0.75rem;
+        width: 100%;
       }
       .relationship-lens-head { padding-top: 0.7rem; }
       .relationship-lens-drag-handle { display: none; }
@@ -5608,8 +5637,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     @media (max-width: 360px) {
       .toolbar { gap: 0.25rem; }
       .toolbar button { padding-right: 0.58rem; padding-left: 0.58rem; }
-      .toolbar #btn-motion { min-width: 4.4rem; padding-right: 0.58rem; padding-left: 0.58rem; }
-      #theme-label, #preset-label, #present-label { display: none; }
+      .toolbar #btn-motion, .toolbar #btn-preset { min-width: 2.5rem; justify-content: center; }
+      #motion-label, #preset-label { display: none; }
     }
 
     /* ==========================================================
@@ -12864,6 +12893,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var available = Math.max(0, Math.min(rect.bottom - padding, window.innerHeight - padding)
           - Math.max(rect.top + padding, padding));
         if (compactPassportViewport()) available = compactPassportHeight();
+        if (chip.hasAttribute('data-below-diagram')) available = window.innerHeight * 0.6;
         var needed = explanationFace.scrollHeight - explanationBody.clientHeight + explanationBody.scrollHeight + 2;
         chip.style.height = Math.ceil(Math.min(available, Math.max(explanationBaseHeight, needed))) + 'px';
       }
@@ -13831,10 +13861,24 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           lensFrame = 0;
         }
         if (chip.hidden || activeIds.length !== 1) return;
+        // A short phone diagram can be smaller than the Passport itself.
+        // Leave space for the panel in page flow, so even a long evidence
+        // list can scroll with the page without covering the selected node.
+        var below = window.innerWidth <= 720 && window.innerHeight > 480
+          && svg.clientHeight <= window.innerHeight * 0.56
+          && !document.documentElement.matches('[data-embed="true"], [data-present="true"]');
+        chip.toggleAttribute('data-below-diagram', below);
         if (compactPassportViewport()) compactPassportHeight();
         else {
           chip.style.removeProperty('--passport-viewport-top');
           chip.scrollTop = 0;
+        }
+        if (below) {
+          chip.removeAttribute('data-manual-placement');
+          chip.style.removeProperty('top');
+          chip.style.removeProperty('left');
+          fitExplanation();
+          return;
         }
         var node = svg.querySelector('[data-node-id="' + activeIds[0] + '"]');
         if (!node) return;
@@ -15993,9 +16037,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           .map(diagramBounds)
           .filter(Boolean);
       }
-      function frameDesktop(ids, options) {
+      function frameNodes(ids, options, phone) {
         options = options || {};
-        var boxes = boxesFor(ids, options.includeNeighbors === true);
+        var boxes = boxesFor(ids, !phone && options.includeNeighbors === true);
         if (!boxes.length || !viewBox || viewBox.width <= 0 || viewBox.height <= 0) return false;
         var svgWidth = svg.clientWidth || 1;
         var svgHeight = svg.clientHeight || 1;
@@ -16012,20 +16056,21 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           width: Math.max(1, (maxX - minX) * contentScale),
           height: Math.max(1, (maxY - minY) * contentScale)
         };
-        var padding = options.padding || 48;
+        var padding = options.padding || (phone ? 16 : 48);
+        var bottomPadding = phone ? padding : Math.max(padding, 72);
         var left = padding;
         var right = svgWidth - padding;
         var top = padding;
-        var bottom = svgHeight - Math.max(padding, 72);
+        var bottom = svgHeight - bottomPadding;
         var containerRect = container.getBoundingClientRect();
         var visibleTop = Math.max(0, -containerRect.top);
         var visibleBottom = Math.min(svgHeight, window.innerHeight - containerRect.top);
         if (visibleBottom - visibleTop >= 240) {
           top = Math.max(top, visibleTop + padding);
-          bottom = Math.min(bottom, visibleBottom - Math.max(padding, 72));
+          bottom = Math.min(bottom, visibleBottom - bottomPadding);
         }
         var chip = document.getElementById('focus-chip');
-        if (chip && !chip.hidden) {
+        if (!phone && chip && !chip.hidden) {
           var lensEnd = chip.offsetLeft + chip.offsetWidth + 24 - (svg.offsetLeft || 0);
           left = Math.max(left, Math.min(svgWidth * 0.42, lensEnd));
         }
@@ -16037,7 +16082,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           else bottom = Math.min(bottom, receiptTop - 24);
         }
         if (right <= left || bottom <= top) return false;
-        var maxScale = options.maxScale || (options.includeNeighbors ? 1.9 : 2.15);
+        var maxScale = phone ? Math.min(maximumZoom, options.maxScale || maximumZoom, 1 / contentScale)
+          : options.maxScale || (options.includeNeighbors ? 1.9 : 2.15);
         var targetScale = Math.min((right - left) / bounds.width, (bottom - top) / bounds.height) * 0.9;
         targetScale = Math.max(1, Math.min(maxScale, targetScale));
         if (targetScale < 1.08) targetScale = 1;
@@ -16095,7 +16141,16 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
       function reveal(ids, options) {
         options = options || {};
-        if (window.innerWidth > 720) return frameDesktop(ids, options);
+        if (window.innerWidth > 720) return frameNodes(ids, options);
+        // A single selected node can be read at source size when the
+        // details are below the drawing. Keep wide scroll and group views.
+        var chip = document.getElementById('focus-chip');
+        if (chip && !chip.hidden && chip.hasAttribute('data-below-diagram')
+          && !container.hasAttribute('data-wide-diagram') && ids && ids.length === 1
+          && options.includeNeighbors && ordinaryPage()) {
+          var framed = frameNodes(ids, options, true);
+          if (framed) return framed;
+        }
         stopCameraMotion('replaced', false);
         state.scale = 1;
         state.x = 0;

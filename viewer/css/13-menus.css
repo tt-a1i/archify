@@ -785,9 +785,8 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
     max-width: 100%;
     margin-left: auto;
     margin-bottom: 1rem;
+    flex-wrap: wrap;
   }
-  .toolbar:has(> #code-analysis-info),
-  .toolbar:has(> #btn-return) { flex-wrap: wrap; }
   .header { margin-bottom: 1.25rem; padding-right: 0; }
   html[data-preset="signal-flow"] .header,
   html[data-preset="blueprint"] .header,
@@ -853,6 +852,30 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
   }
   .diagram-nav [data-view="reset"] { min-width: 3.75rem; }
   .diagram-nav [data-view="reset"][data-detail-visible] { min-width: 4.35rem; }
+  /* Keep the zoom stepper visible when selecting a node adds the radar
+     button. Each tool already has an icon, accessible name and title. */
+  html:not([data-direct-edit]) .diagram-nav {
+    width: min(27rem, calc(100% - 1rem));
+    max-width: calc(100% - 1rem);
+    gap: 0;
+  }
+  html:not([data-direct-edit]) .diagram-nav > button {
+    flex: 1 1 0;
+    min-width: 1.5rem;
+    padding-inline: 0;
+  }
+  html:not([data-direct-edit]) .diagram-nav > button:is(#btn-route-probe, #btn-semantic-lens, #btn-overview-map) {
+    min-width: 1.5rem;
+    font-size: 0;
+    justify-content: center;
+    gap: 0;
+    padding: 0;
+  }
+  html:not([data-direct-edit]) .diagram-nav > button[data-view="reset"] {
+    flex: 0 0 3.125rem;
+    min-width: 3.125rem;
+  }
+  html:not([data-direct-edit]) .diagram-nav [data-view-detail] { display: none; }
   .overview-map {
     right: 0.5rem;
     bottom: 3.7rem;
@@ -883,6 +906,12 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
     top: 0.5rem;
     width: calc(100% - 1rem);
     max-width: none;
+  }
+  .focus-chip[data-below-diagram] {
+    position: relative;
+    inset: auto;
+    margin-top: 0.75rem;
+    width: 100%;
   }
   .relationship-lens-head { padding-top: 0.7rem; }
   .relationship-lens-drag-handle { display: none; }
@@ -1053,7 +1082,7 @@ html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner])
 @media (max-width: 360px) {
   .toolbar { gap: 0.25rem; }
   .toolbar button { padding-right: 0.58rem; padding-left: 0.58rem; }
-  .toolbar #btn-motion { min-width: 4.4rem; padding-right: 0.58rem; padding-left: 0.58rem; }
-  #theme-label, #preset-label, #present-label { display: none; }
+  .toolbar #btn-motion, .toolbar #btn-preset { min-width: 2.5rem; justify-content: center; }
+  #motion-label, #preset-label { display: none; }
 }
 

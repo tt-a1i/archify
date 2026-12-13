@@ -581,6 +581,7 @@
         var available = Math.max(0, Math.min(rect.bottom - padding, window.innerHeight - padding)
           - Math.max(rect.top + padding, padding));
         if (compactPassportViewport()) available = compactPassportHeight();
+        if (chip.hasAttribute('data-below-diagram')) available = window.innerHeight * 0.6;
         var needed = explanationFace.scrollHeight - explanationBody.clientHeight + explanationBody.scrollHeight + 2;
         chip.style.height = Math.ceil(Math.min(available, Math.max(explanationBaseHeight, needed))) + 'px';
       }
@@ -1548,10 +1549,24 @@
           lensFrame = 0;
         }
         if (chip.hidden || activeIds.length !== 1) return;
+        // A short phone diagram can be smaller than the Passport itself.
+        // Leave space for the panel in page flow, so even a long evidence
+        // list can scroll with the page without covering the selected node.
+        var below = window.innerWidth <= 720 && window.innerHeight > 480
+          && svg.clientHeight <= window.innerHeight * 0.56
+          && !document.documentElement.matches('[data-embed="true"], [data-present="true"]');
+        chip.toggleAttribute('data-below-diagram', below);
         if (compactPassportViewport()) compactPassportHeight();
         else {
           chip.style.removeProperty('--passport-viewport-top');
           chip.scrollTop = 0;
+        }
+        if (below) {
+          chip.removeAttribute('data-manual-placement');
+          chip.style.removeProperty('top');
+          chip.style.removeProperty('left');
+          fitExplanation();
+          return;
         }
         var node = svg.querySelector('[data-node-id="' + activeIds[0] + '"]');
         if (!node) return;

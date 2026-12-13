@@ -114,6 +114,11 @@ test('Camera preserves transactions, rendered state and real caller handoffs', {
   fs.writeFileSync(path.join(scratch, 'mobile-wide.json'), JSON.stringify(mobileWide));
   files.mobileWide = path.join(scratch, 'mobile-wide.html');
   await renderFixture('architecture', path.join(scratch, 'mobile-wide.json'), files.mobileWide);
+  const phoneFlow = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', cases.dataflow), 'utf8'));
+  phoneFlow.meta.viewBox = [1080, 820];
+  fs.writeFileSync(path.join(scratch, 'phone-flow.json'), JSON.stringify(phoneFlow));
+  files.phoneFlow = path.join(scratch, 'phone-flow.html');
+  await renderFixture('dataflow', path.join(scratch, 'phone-flow.json'), files.phoneFlow);
   const browser = new ChromeVisualBrowser(chrome);
   t.after(() => browser.close());
   const session = await browser.sessionPromise;
@@ -555,6 +560,32 @@ test('Camera preserves transactions, rendered state and real caller handoffs', {
     }
     records.push({ label: 'transaction-results', results });
     await stable();
+  });
+
+  await t.test('a phone can read a focused node without losing its diagram, details or zoom controls', async () => {
+    for (const width of [320, 390]) {
+      await load('phoneFlow', { width, height: 844, reduced: true });
+      const measure = () => run(`(() => {
+        const c = document.querySelector('.diagram-container'), n = c.querySelector('[data-node-id="web"]');
+        const nav = c.querySelector('.diagram-nav'), chip = c.querySelector('#focus-chip');
+        const label = n.querySelector('text[data-node-label]'), tile = n.getBoundingClientRect();
+        const panel = chip.getBoundingClientRect(), dock = nav.getBoundingClientRect();
+        const theme = document.getElementById('btn-theme').getBoundingClientRect();
+        return { font: parseFloat(getComputedStyle(label).fontSize) * label.getScreenCTM().a,
+          nodeVisible: tile.left >= 0 && tile.right <= innerWidth && tile.top >= 0 && tile.bottom < panel.top,
+          controlsVisible: theme.left >= 0 && nav.scrollWidth <= nav.clientWidth + 1,
+          separate: panel.height > 0 && panel.bottom < dock.top && panel.right <= innerWidth };
+      })()`);
+      const before = await measure();
+      await run(`document.querySelector('[data-node-id="web"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
+      await stable();
+      const focused = await measure();
+      assert.ok(focused.font >= before.font * 2 && focused.nodeVisible, JSON.stringify(focused));
+      assert.ok(focused.separate && focused.controlsVisible && before.controlsVisible, JSON.stringify({ before, focused }));
+      await run("document.getElementById('btn-focus-clear').click()");
+      await stable();
+      assert.equal((await measure()).font, before.font);
+    }
   });
 
   await t.test('mobile branches, automatic scroll guard and scrollTo fallback stay distinct', async () => {

@@ -408,9 +408,9 @@
           .map(diagramBounds)
           .filter(Boolean);
       }
-      function frameDesktop(ids, options) {
+      function frameNodes(ids, options, phone) {
         options = options || {};
-        var boxes = boxesFor(ids, options.includeNeighbors === true);
+        var boxes = boxesFor(ids, !phone && options.includeNeighbors === true);
         if (!boxes.length || !viewBox || viewBox.width <= 0 || viewBox.height <= 0) return false;
         var svgWidth = svg.clientWidth || 1;
         var svgHeight = svg.clientHeight || 1;
@@ -427,20 +427,21 @@
           width: Math.max(1, (maxX - minX) * contentScale),
           height: Math.max(1, (maxY - minY) * contentScale)
         };
-        var padding = options.padding || 48;
+        var padding = options.padding || (phone ? 16 : 48);
+        var bottomPadding = phone ? padding : Math.max(padding, 72);
         var left = padding;
         var right = svgWidth - padding;
         var top = padding;
-        var bottom = svgHeight - Math.max(padding, 72);
+        var bottom = svgHeight - bottomPadding;
         var containerRect = container.getBoundingClientRect();
         var visibleTop = Math.max(0, -containerRect.top);
         var visibleBottom = Math.min(svgHeight, window.innerHeight - containerRect.top);
         if (visibleBottom - visibleTop >= 240) {
           top = Math.max(top, visibleTop + padding);
-          bottom = Math.min(bottom, visibleBottom - Math.max(padding, 72));
+          bottom = Math.min(bottom, visibleBottom - bottomPadding);
         }
         var chip = document.getElementById('focus-chip');
-        if (chip && !chip.hidden) {
+        if (!phone && chip && !chip.hidden) {
           var lensEnd = chip.offsetLeft + chip.offsetWidth + 24 - (svg.offsetLeft || 0);
           left = Math.max(left, Math.min(svgWidth * 0.42, lensEnd));
         }
@@ -452,7 +453,8 @@
           else bottom = Math.min(bottom, receiptTop - 24);
         }
         if (right <= left || bottom <= top) return false;
-        var maxScale = options.maxScale || (options.includeNeighbors ? 1.9 : 2.15);
+        var maxScale = phone ? Math.min(maximumZoom, options.maxScale || maximumZoom, 1 / contentScale)
+          : options.maxScale || (options.includeNeighbors ? 1.9 : 2.15);
         var targetScale = Math.min((right - left) / bounds.width, (bottom - top) / bounds.height) * 0.9;
         targetScale = Math.max(1, Math.min(maxScale, targetScale));
         if (targetScale < 1.08) targetScale = 1;
@@ -510,7 +512,16 @@
       }
       function reveal(ids, options) {
         options = options || {};
-        if (window.innerWidth > 720) return frameDesktop(ids, options);
+        if (window.innerWidth > 720) return frameNodes(ids, options);
+        // A single selected node can be read at source size when the
+        // details are below the drawing. Keep wide scroll and group views.
+        var chip = document.getElementById('focus-chip');
+        if (chip && !chip.hidden && chip.hasAttribute('data-below-diagram')
+          && !container.hasAttribute('data-wide-diagram') && ids && ids.length === 1
+          && options.includeNeighbors && ordinaryPage()) {
+          var framed = frameNodes(ids, options, true);
+          if (framed) return framed;
+        }
         stopCameraMotion('replaced', false);
         state.scale = 1;
         state.x = 0;
