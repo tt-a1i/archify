@@ -19714,13 +19714,24 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         const primary = node.label.text;
         if (primary.hasAttribute('data-card-width')) {
           const tag = node.el.querySelector(':scope > text[data-detail="fine"]:not([data-node-step])');
-          if (tag || node.sublabel.added) {
+          const tile = node.el.querySelector(':scope > [data-semantic-sigil]:not([transform]) > g[transform]');
+          if (tag || node.sublabel.added || tile) {
             const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
-            if (!node.rows) node.rows = { y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'), tag: tag?.getAttribute('y') };
+            if (!node.rows) node.rows = { y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'),
+              tag: tag?.getAttribute('y'), tile: tile?.getAttribute('transform') };
             const reset = Boolean(sublabel) === Boolean(node.sublabel.original);
             const scale = Math.min(1, node.card.height.baseVal.value / (tag && sublabel ? 54 : 38));
-            restore(primary, 'y', reset ? node.rows.y : center + (tag && sublabel ? -12 : -4.5) * scale);
-            restore(primary, 'data-detail-anchor', reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : '');
+            const offset = tag && sublabel ? -12 : tag || sublabel ? -4.5 : 4;
+            const y = reset ? node.rows.y : center + offset * scale;
+            const anchor = reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : sublabel ? '' : null;
+            restore(primary, 'y', y);
+            restore(primary, 'data-detail-anchor', anchor);
+            if (tile) {
+              // The tile shares the title baseline. Its outer group still
+              // follows the reader's independent detail-level translation.
+              restore(tile, 'transform', reset ? node.rows.tile : 'translate(0 ' + (y - node.rows.y) + ') ' + node.rows.tile);
+              restore(tile.parentElement, 'data-detail-anchor', anchor);
+            }
             if (tag) restore(tag, 'y', reset ? node.rows.tag : center + (sublabel ? 18 : 12) * scale);
             return;
           }

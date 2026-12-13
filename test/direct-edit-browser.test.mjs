@@ -729,6 +729,43 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     assert.deepEqual(await download('svg'), before);
   });
 
+  await t.test('data-flow title icons follow detail changes, subtitle deletion and reset', async () => {
+    const input = path.join(tmp, 'stacked.dataflow.json');
+    const artifact = path.join(tmp, 'stacked.html');
+    fs.writeFileSync(input, JSON.stringify({
+      schema_version: 1, diagram_type: 'dataflow',
+      meta: { title: 'Gateway', output: 'stacked.html', quality_profile: 'showcase' },
+      stages: [{ label: 'In' }, { label: 'Out' }],
+      nodes: [
+        { id: 'client', type: 'frontend', stage: 0, label: 'Client', sublabel: 'Web application' },
+        { id: 'host', type: 'backend', stage: 1, label: 'Host', sublabel: 'spawn · stdin · stdout', tag: 'Runtime' },
+      ],
+      flows: [{ from: 'client', to: 'host', label: 'Read' }],
+    }));
+    await renderFixture('dataflow', input, artifact);
+    await open('', artifact);
+    const before = await download('svg');
+    const aligned = () => run(`[...document.querySelectorAll('g[data-node-card]')].map(g => {
+      const tile = g.querySelector('.sigil-badge').getBoundingClientRect();
+      const title = g.querySelector('text[data-node-label]');
+      const m = title.getScreenCTM();
+      const baseline = new DOMPoint(0, Number(title.getAttribute('y'))).matrixTransform(m).y;
+      return Math.abs(baseline - tile.top - tile.height / 2 - 4 * m.d) < 0.1;
+    })`);
+    assert.deepEqual(await aligned(), [true, true]);
+    await run('Archify.view.zoomOut(); Archify.layoutStability.whenStable()');
+    assert.equal(await run('document.querySelector(".diagram-container").dataset.detailLevel'), 'map');
+    assert.deepEqual(await aligned(), [true, true]);
+    await run('Archify.view.reset(); Archify.layoutStability.whenStable()');
+    await key('E', shift);
+    assert.equal(await run(`Archify.directEdit.applyPatch({...Archify.directEdit.patch(),
+      nodes: {client: {sublabel: ''}, host: {sublabel: ''}}})`), true);
+    assert.deepEqual(await aligned(), [true, true]);
+    await click('#edit-reset');
+    assert.deepEqual(await aligned(), [true, true]);
+    assert.deepEqual(await download('svg'), before);
+  });
+
   for (const [kind, fixture, id] of [
     ['sequence', 'cache-miss-request', 'api'],
     ['timeline', 'payment-incident', 'deploy'],

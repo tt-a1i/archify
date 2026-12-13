@@ -125,16 +125,24 @@ const SIGIL_SHAPE = {
 export const SEMANTIC_SIGIL_SIZE = 11;
 export const SIGIL_BADGE_SIZE = 24;
 
-export function renderSemanticSigil(kind, { x, y, size = SEMANTIC_SIGIL_SIZE, icon, badgeSize } = {}) {
+export function renderSemanticSigil(kind, { x, y, size = SEMANTIC_SIGIL_SIZE, icon, badgeSize, titleAnchor } = {}) {
   if (icon === 'none') return '';
   const selected = icon ?? kind;
   const normalized = Object.hasOwn(SIGIL_SHAPE, selected) ? selected : 'neutral';
   const tone = SIGIL_TONE[kind] || 'external';
   const scale = badgeSize ? badgeSize / SIGIL_BADGE_SIZE : size / 16;
   const tile = badgeSize ? '<rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>' : '';
-  return `<g aria-hidden="true" data-semantic-sigil="${esc(normalized)}" class="semantic-sigil s-${tone}" transform="translate(${x} ${y}) scale(${scale})">${tile}
+  const attrs = `aria-hidden="true" data-semantic-sigil="${esc(normalized)}" class="semantic-sigil s-${tone}"`;
+  const transform = `transform="translate(${x} ${y}) scale(${scale})"`;
+  const glyph = `${tile}
             ${SIGIL_SHAPE[normalized]}
-          </g>`;
+          `;
+  // The reader applies its own transform to the title row. Keep the
+  // original tile geometry separate from that translation.
+  if (titleAnchor !== undefined) {
+    return `<g ${attrs} data-detail-anchor="${esc(titleAnchor)}"><g ${transform}>${glyph}</g></g>`;
+  }
+  return `<g ${attrs} ${transform}>${glyph}</g>`;
 }
 
 export function renderCards(cards) {

@@ -419,6 +419,21 @@ function smallFootprintDiagram(flow) {
   };
 }
 
+test('showcase fits a full line of context beneath the title without moving data-flow tracks', () => {
+  const dataflow = smallFootprintDiagram({ id: 'read' });
+  const render = () => compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const track = svg => svg.match(/data-composition-points="([^"]+)"/)[1];
+  const before = track(render());
+  for (const tag of [undefined, 'Runtime']) {
+    Object.assign(dataflow.nodes[0], { label: 'Gateway', sublabel: 'spawn · stdin · stdout', tag });
+    const svg = render();
+    assert.equal(track(svg), before);
+    const context = svg.match(/<text [^>]+>spawn · stdin · stdout<\/text>/u)[0];
+    assert.doesNotMatch(context, /textLength=/);
+    assert.match(svg, new RegExp(`data-semantic-sigil="[^"]+"[^>]*data-detail-anchor="${tag ? 'stack' : ''}"`));
+  }
+});
+
 for (const [authored, qualityProfile, environment, expected] of [
   ['standard', 'showcase', undefined, 'showcase'],
   ['showcase', 'standard', undefined, 'standard'],
@@ -982,7 +997,9 @@ test('crowded automatic dataflow inputs separate arrowheads while retaining a st
   const rows = ['Combine', 'All inputs', 'Complete'].map(label =>
     actual.html.match(new RegExp(`<text [^>]*x="([\\d.]+)" y="([\\d.]+)"[^>]*>${label}</text>`)).slice(1).map(Number));
   const center = actual.y + actual.height / 2;
-  assert.ok(rows.every(([x]) => x === rows[0][0] && x > actual.x && x < actual.x + actual.width));
+  assert.ok(rows.every(([x]) => x > actual.x && x < actual.x + actual.width));
+  assert.equal(rows[1][0], rows[2][0], 'both context lines start at the same inset');
+  assert.ok(rows[1][0] < rows[0][0], 'only the title reserves space for its icon');
   assert.deepEqual(rows.map(([, y]) => y - center), [-12, 4.5, 18], 'growth keeps the complete text block centred');
   assert.equal(actual.paths.size, diagram.flows.length);
 });

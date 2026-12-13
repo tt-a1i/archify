@@ -103,6 +103,7 @@ export function cardLineLayout(height, sublabel, tag) {
 // any row or the badge.
 export function nodeLabelLayout(node, fonts, {
   icon = node.icon, drilldowns = resolveNodeDrilldowns(node), maxTileScale = 1,
+  fullWidthContext = false,
 } = {}) {
   const { width, height, label, sublabel, tag, step, brand } = node;
   const { compact, lines, scale, baselines, fits } = cardLineLayout(height, sublabel, tag);
@@ -118,8 +119,18 @@ export function nodeLabelLayout(node, fonts, {
     : Math.max(padding + badgeSize + 3, Math.round(CARD_TEXT_INSET * tileScale));
   const sigil = { icon, badgeSize, x: padding + badgeSize / 6, y: center - badgeSize / 3 };
 
+  // An 18px tile beside the title leaves the whole next line available
+  // for context. Follow the title as the reader hides secondary lines.
+  const stacked = fullWidthContext && sublabel && height >= 56 && badgeSize <= 18
+    && !step && !brand && !drilldowns.length;
+  if (stacked) {
+    sigil.y = baselines[0] - 4 - badgeSize / 3;
+    sigil.titleAnchor = tag ? 'stack' : '';
+  }
+
   function row(text, preferred, minimum, index, isTag = false) {
     const y = baselines[index];
+    const origin = stacked && index ? padding : x;
     const cap = Math.max(minimum, preferred * scale);
     const top = y - cap * 1.1;
     // A detail-level change can re-centre the title or the title + context.
@@ -129,10 +140,10 @@ export function nodeLabelLayout(node, fonts, {
       index === 0 || top < 24 ? topInset : 0,
       drilldowns.length && bottom > height - 19 ? 20 + drilldownOffset : 0,
     );
-    const available = Math.max(1, width - right - x);
+    const available = Math.max(1, width - right - origin);
     const paired = compact && index === 1;
     const limit = paired ? Math.max(1, (available - 4) / 2) : available;
-    const left = paired && isTag ? x + limit + 4 : x;
+    const left = paired && isTag ? origin + limit + 4 : origin;
     return { x: left, y, ...fitCardText(text, limit, cap, minimum) };
   }
   const rows = { title: row(label, fonts.labelPreferred, fonts.labelMinimum, 0) };

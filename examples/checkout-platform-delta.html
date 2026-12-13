@@ -26804,13 +26804,24 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         const primary = node.label.text;
         if (primary.hasAttribute(&#39;data-card-width&#39;)) {
           const tag = node.el.querySelector(&#39;:scope &gt; text[data-detail=&quot;fine&quot;]:not([data-node-step])&#39;);
-          if (tag || node.sublabel.added) {
+          const tile = node.el.querySelector(&#39;:scope &gt; [data-semantic-sigil]:not([transform]) &gt; g[transform]&#39;);
+          if (tag || node.sublabel.added || tile) {
             const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
-            if (!node.rows) node.rows = { y: primary.getAttribute(&#39;y&#39;), anchor: primary.getAttribute(&#39;data-detail-anchor&#39;), tag: tag?.getAttribute(&#39;y&#39;) };
+            if (!node.rows) node.rows = { y: primary.getAttribute(&#39;y&#39;), anchor: primary.getAttribute(&#39;data-detail-anchor&#39;),
+              tag: tag?.getAttribute(&#39;y&#39;), tile: tile?.getAttribute(&#39;transform&#39;) };
             const reset = Boolean(sublabel) === Boolean(node.sublabel.original);
             const scale = Math.min(1, node.card.height.baseVal.value / (tag &amp;&amp; sublabel ? 54 : 38));
-            restore(primary, &#39;y&#39;, reset ? node.rows.y : center + (tag &amp;&amp; sublabel ? -12 : -4.5) * scale);
-            restore(primary, &#39;data-detail-anchor&#39;, reset ? node.rows.anchor : tag ? (sublabel ? &#39;stack&#39; : &#39;tag&#39;) : &#39;&#39;);
+            const offset = tag &amp;&amp; sublabel ? -12 : tag || sublabel ? -4.5 : 4;
+            const y = reset ? node.rows.y : center + offset * scale;
+            const anchor = reset ? node.rows.anchor : tag ? (sublabel ? &#39;stack&#39; : &#39;tag&#39;) : sublabel ? &#39;&#39; : null;
+            restore(primary, &#39;y&#39;, y);
+            restore(primary, &#39;data-detail-anchor&#39;, anchor);
+            if (tile) {
+              // The tile shares the title baseline. Its outer group still
+              // follows the reader&#39;s independent detail-level translation.
+              restore(tile, &#39;transform&#39;, reset ? node.rows.tile : &#39;translate(0 &#39; + (y - node.rows.y) + &#39;) &#39; + node.rows.tile);
+              restore(tile.parentElement, &#39;data-detail-anchor&#39;, anchor);
+            }
             if (tag) restore(tag, &#39;y&#39;, reset ? node.rows.tag : center + (sublabel ? 18 : 12) * scale);
             return;
           }
@@ -48034,13 +48045,24 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         const primary = node.label.text;
         if (primary.hasAttribute(&#39;data-card-width&#39;)) {
           const tag = node.el.querySelector(&#39;:scope &gt; text[data-detail=&quot;fine&quot;]:not([data-node-step])&#39;);
-          if (tag || node.sublabel.added) {
+          const tile = node.el.querySelector(&#39;:scope &gt; [data-semantic-sigil]:not([transform]) &gt; g[transform]&#39;);
+          if (tag || node.sublabel.added || tile) {
             const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
-            if (!node.rows) node.rows = { y: primary.getAttribute(&#39;y&#39;), anchor: primary.getAttribute(&#39;data-detail-anchor&#39;), tag: tag?.getAttribute(&#39;y&#39;) };
+            if (!node.rows) node.rows = { y: primary.getAttribute(&#39;y&#39;), anchor: primary.getAttribute(&#39;data-detail-anchor&#39;),
+              tag: tag?.getAttribute(&#39;y&#39;), tile: tile?.getAttribute(&#39;transform&#39;) };
             const reset = Boolean(sublabel) === Boolean(node.sublabel.original);
             const scale = Math.min(1, node.card.height.baseVal.value / (tag &amp;&amp; sublabel ? 54 : 38));
-            restore(primary, &#39;y&#39;, reset ? node.rows.y : center + (tag &amp;&amp; sublabel ? -12 : -4.5) * scale);
-            restore(primary, &#39;data-detail-anchor&#39;, reset ? node.rows.anchor : tag ? (sublabel ? &#39;stack&#39; : &#39;tag&#39;) : &#39;&#39;);
+            const offset = tag &amp;&amp; sublabel ? -12 : tag || sublabel ? -4.5 : 4;
+            const y = reset ? node.rows.y : center + offset * scale;
+            const anchor = reset ? node.rows.anchor : tag ? (sublabel ? &#39;stack&#39; : &#39;tag&#39;) : sublabel ? &#39;&#39; : null;
+            restore(primary, &#39;y&#39;, y);
+            restore(primary, &#39;data-detail-anchor&#39;, anchor);
+            if (tile) {
+              // The tile shares the title baseline. Its outer group still
+              // follows the reader&#39;s independent detail-level translation.
+              restore(tile, &#39;transform&#39;, reset ? node.rows.tile : &#39;translate(0 &#39; + (y - node.rows.y) + &#39;) &#39; + node.rows.tile);
+              restore(tile.parentElement, &#39;data-detail-anchor&#39;, anchor);
+            }
             if (tag) restore(tag, &#39;y&#39;, reset ? node.rows.tag : center + (sublabel ? 18 : 12) * scale);
             return;
           }
