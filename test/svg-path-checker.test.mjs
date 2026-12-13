@@ -327,6 +327,27 @@ test('architecture checking flags a label over a neighboring arrowhead without r
   assert.equal(issue?.otherRelationship.id, 'route');
 });
 
+test('foreground frame titles identify the covered arrowhead without inventing an edge label', () => {
+  const title = '<g data-graph-role="structural-frame-label" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="Workers">';
+  const mask = '<rect data-graph-role="structural-frame-label-mask" x="86" y="92" width="34" height="16"/>';
+  const inspect = group => checkRenderOutputHtml(
+    `<svg viewBox="0 0 400 250" data-diagram-type="architecture">${arrow('M20 100H100')}${group}</svg>`,
+  ).composition;
+  const { metrics, issues } = inspect(title + mask + '</g>');
+  assert.equal(metrics.arrowheadMasks, 1);
+  const issue = issues.find(item => item.code === 'composition/frame-title-arrowhead-mask');
+  assert.deepEqual(issue.frame, { kind: 'region', id: '0' });
+  assert.equal(issue.label, 'Workers');
+  assert.equal(issue.otherRelationship.id, 'route');
+  assert.equal('labelRelationship' in issue, false);
+  const behind = checkRenderOutputHtml(
+    `<svg viewBox="0 0 400 250" data-diagram-type="architecture">${title}${mask}</g>${arrow('M20 100H100')}</svg>`,
+  ).composition;
+  assert.equal(behind.metrics.arrowheadMasks, undefined);
+  assert.equal(inspect(title + '</g><g>' + mask + '</g>').metrics.arrowheadMasks, undefined);
+  assert.equal(inspect(title + mask.replace('y="92"', 'y="120"') + '</g>').metrics.arrowheadMasks, undefined);
+});
+
 test('arrowhead mask checks read scales from SVG marker elements', () => {
   const route = arrow('M 10 30 L 100 30');
   const another = arrow('M 60 145 H 160', { id: 'other', from: 'c', to: 'd', extra: 'data-edge-key="1"' });

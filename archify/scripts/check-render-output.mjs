@@ -377,7 +377,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
         ? { pairs: [], count: 0 }
         : measureDrawnCrossings(drawn, maxCrossingPairChecks, maxCrossingSegmentPairChecks);
     const crossingRecord = crossingRecords(drawn, maxCrossingSegmentPairChecks);
-    const compositionFrames = collectCompositionFrames(beforeLegend, inspectedPath);
+    const { frames: compositionFrames, frameLabels } = collectCompositionFrames(beforeLegend, inspectedPath);
     const containerBorderRuns = collectBorderRuns({
       routedRelations: arrows
         .filter((arrow) => arrow.from && arrow.to && arrow.borderSegments.length)
@@ -411,11 +411,11 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
     });
     const cardinalityPorts = svgAttrs['data-erd-ui'] ? coincidentCardinalityPorts(arrows) : [];
     const relationshipLabels = collectRelationshipLabelMasks(beforeLegend, arrows);
-    const labelArrowheadMasks = architecture ? collectLabelArrowheadMasks(relationshipLabels, arrows, svg) : [];
+    const labelArrowheadMasks = architecture ? collectLabelArrowheadMasks([...relationshipLabels, ...frameLabels], arrows, svg) : [];
     const labelOwnership = architecture ? collectLabelOwnership(relationshipLabels, arrows) : [];
     const leadingSpace = collectArchitectureLeadingSpace({
       svgAttrs, fragment: beforeLegend, nodeRects, frames: compositionFrames,
-      arrows, labels: relationshipLabels,
+      arrows, labels: relationshipLabels, frameLabels,
     });
     const sequenceColumnSpace = collectSequenceColumnSpace({ svgAttrs, fragment: beforeLegend, nodeRects, arrows });
     const sequenceNoteBorders = collectSequenceNoteBorders({
@@ -478,6 +478,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
         resolvedCrossovers: resolvedCrossovers.length,
         ambiguousCorridors: ambiguousCorridors.length,
         arrowheadCollisions: arrowheadCollisions.length,
+        ...(labelArrowheadMasks.length ? { arrowheadMasks: labelArrowheadMasks.length } : {}),
         ...(cardinalityPorts.length ? { coincidentCardinalityPorts: cardinalityPorts.length } : {}),
         containerBorderRuns: containerBorderRuns.length,
         labelRouteClearanceIssues: labelRouteClearance.length,
@@ -867,15 +868,15 @@ function collectLabelArrowheadMasks(labels, arrows, svg) {
     const marker = arrowheadTriangle(end.end, end.start, stroke, definitions.get(id));
     return marker ? [{ arrow, marker }] : [];
   });
-  return labels.flatMap(({ rect, label, relation }) => markers.flatMap(({ arrow, marker }) => (
-    maskCoversArrowhead(rect, marker) ? [{
+  return labels.flatMap(({ rect, label, relation, frame, offset }) => markers.flatMap(({ arrow, marker }) => (
+    (!frame || arrow.offset < offset) && rect.width > 0 && rect.height > 0 && maskCoversArrowhead(rect, marker) ? [{
       severity: 'info',
-      code: 'composition/label-arrowhead-mask',
+      code: frame ? 'composition/frame-title-arrowhead-mask' : 'composition/label-arrowhead-mask',
       label,
-      labelRelationship: relationshipRecord(relation),
+      ...(frame ? { frame } : { labelRelationship: relationshipRecord(relation) }),
       otherRelationship: relationshipRecord(arrow),
       labelRect: roundedRect(rect),
-      detail: `Label "${label}" covers an arrowhead of ${relationshipName(arrow)}.`,
+      detail: `${frame ? 'Frame title' : 'Label'} "${label}" covers an arrowhead of ${relationshipName(arrow)}.`,
     }] : []
   )));
 }
@@ -1375,13 +1376,39 @@ function relationshipRecord(arrow) {
 
 function collectCompositionFrames(fragment, inspectedPath) {
   const frames = [];
+  const frameLabels = [];
+  let title;
   const kindAttribute = 'data-composition-frame-kind';
   const kindMarker = /data-composition-frame-kind/i;
-  if (!kindMarker.test(fragment)) return frames;
+  if (!kindMarker.test(fragment) && !fragment.includes('structural-frame-label-mask')) return { frames, frameLabels };
   let pathIndex = 0;
   for (const match of fragment.matchAll(SVG_TAG_TOKEN)) {
     const name = match[2]?.toLowerCase();
-    if (match[1] || !['rect', 'path', 'line'].includes(name)) continue;
+    if (!name) continue;
+    // Frame title masks are painted above routes. Associate the first
+    // element of the title group with its frame, never a nearby edge.
+    const group = title;
+    title = undefined;
+    if (match[1]) continue;
+    if (name === 'g' && match[0].includes('structural-frame-label')) {
+      const attrs = parseHtmlSvgAttrs(match[0]);
+      if (attrs['data-graph-role'] === 'structural-frame-label' && !isSelfClosingTag(match[0])) title = attrs;
+    }
+    if (group && name === 'rect') {
+      const attrs = parseHtmlSvgAttrs(match[0]);
+      if (attrs['data-graph-role'] === 'structural-frame-label-mask') {
+        frameLabels.push({
+          offset: match.index,
+          frame: { kind: group[kindAttribute], id: group['data-composition-frame-id'] },
+          label: group['data-composition-frame-label'] || '',
+          rect: {
+            x: numberAttr(attrs, 'x'), y: numberAttr(attrs, 'y'),
+            width: numberAttr(attrs, 'width'), height: numberAttr(attrs, 'height'),
+          },
+        });
+      }
+    }
+    if (!['rect', 'path', 'line'].includes(name)) continue;
     if (name === 'path') pathIndex += 1;
     if (!kindMarker.test(match[0])) continue;
     const attrs = parseHtmlSvgAttrs(match[0]);
@@ -1414,12 +1441,12 @@ function collectCompositionFrames(fragment, inspectedPath) {
       });
     }
   }
-  return frames;
+  return { frames, frameLabels };
 }
 
 // Evidence for author review only. Automatic Architecture is identifiable by
 // its intrinsic Reader contract; authored canvases must retain their geometry.
-function collectArchitectureLeadingSpace({ svgAttrs, fragment, nodeRects, frames, arrows, labels }) {
+function collectArchitectureLeadingSpace({ svgAttrs, fragment, nodeRects, frames, arrows, labels, frameLabels }) {
   const evidence = { measured: false, reviewSuggested: false };
   if (svgAttrs['data-reader-fit'] !== 'intrinsic-height'
       || svgAttrs['data-reader-primary-text'] !== '14'
@@ -1442,12 +1469,7 @@ function collectArchitectureLeadingSpace({ svgAttrs, fragment, nodeRects, frames
     occupied.push(top);
   }
   // Boundary titles can protrude above their structural frame.
-  for (const match of fragment.matchAll(/<g\b[^>]*\bdata-graph-role="structural-frame-label"[^>]*>[\s\S]*?<rect\b[^>]*\bdata-graph-role="structural-frame-label-mask"[^>]*>/gi)) {
-    const rect = parseAttrs(match[0].match(/<rect\b[^>]*>/i)?.[0] || '');
-    const y = numberAttr(rect, 'y');
-    if (!Number.isFinite(y)) return evidence;
-    occupied.push(y);
-  }
+  for (const { rect } of frameLabels) occupied.push(rect.y);
   for (const arrow of semanticArrows) {
     for (const points of arrow.routeSubpaths) for (const point of points) occupied.push(point[1]);
   }

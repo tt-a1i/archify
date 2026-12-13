@@ -305,7 +305,7 @@ truncated and its shown subjects and evidence cannot identify a coherent local
 repair, or when complete audit evidence was explicitly requested. The compact
 receipt reports `visualReview: "not-requested"`. The automated gate
 does not create images or require a perceptual reviewer.
-A compact `visualReviewRecommendation` flags crossings and detours for review.
+A compact `visualReviewRecommendation` flags crossings, detours and covered arrowheads for review.
 It leaves the exit code unchanged.
 
 Read `composition.metrics.rawCrossings` for the number of distinct points at
@@ -316,8 +316,12 @@ summary flags `rawCrossingsIncomplete`. The compatibility metrics
 `properCrossings` and `resolvedCrossovers` count eligible relationship pairs
 with unresolved and halo-separated crossings respectively.
 
+For Architecture, `composition.metrics.arrowheadMasks` counts overlaps between
+foreground labels and arrowheads when detected. Check the named frame title or
+edge label and the direction of `otherRelationship`, even on a straight path.
+
 Trace the IDs in `affectedRoutes` at the default viewport. It lists up to eight
-crossing pairs and eight detours with a truncation flag. The strict check keeps
+items per category with a truncation flag. The strict check keeps
 `composition.routeReview` with the first crossing point per pair and a `count`
 for repeated crossings. A shared ERD line names its SVG path and, when known,
 the `members` using that stretch at the reported point. A bridge between two

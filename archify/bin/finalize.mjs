@@ -797,14 +797,17 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
     durationMs: receipt.durationMs,
     ...(receipt.browserCheck ? {browserCheck:receipt.browserCheck} : {}),
   };
-  const metrics = receipt.stages?.check?.receipt?.composition?.metrics;
+  const composition = receipt.stages?.check?.receipt?.composition;
+  const metrics = composition?.metrics;
   const reviewSignals = Object.fromEntries([
-    'rawCrossings', 'resolvedCrossovers', 'routesOverSuggestedBends', 'routesOverSuggestedStretch', 'coincidentCardinalityPorts',
+    'rawCrossings', 'resolvedCrossovers', 'routesOverSuggestedBends', 'routesOverSuggestedStretch', 'coincidentCardinalityPorts', 'arrowheadMasks',
   ].filter((key) => Number.isFinite(metrics?.[key]) && metrics[key] > 0)
     .map((key) => [key, metrics[key]]));
   if (metrics?.rawCrossings === null) reviewSignals.rawCrossingsIncomplete = true;
   if (receipt.ok && Object.keys(reviewSignals).length) {
-    const routeReview = receipt.stages?.check?.receipt?.composition?.routeReview;
+    const routeReview = composition?.routeReview;
+    const masks = composition?.issues?.filter(issue => issue.code === 'composition/label-arrowhead-mask'
+      || issue.code === 'composition/frame-title-arrowhead-mask') || [];
     const cardinalityPorts = routeReview?.coincidentCardinalityPorts || [];
     // Modes without free node placement cannot act on node-move hints.
     const canMoveNodes = !frozen && (!receipt.type || receipt.type === 'architecture');
@@ -824,6 +827,8 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
       signals: reviewSignals,
       reason: reviewSignals.rawCrossingsIncomplete
         ? 'Some route geometry was unsupported or exceeded the review budget. Trace the routes before claiming visual quality.'
+        : masks.length
+        ? 'A label overlaps an arrowhead. Check the direction of each affected relationship at desktop size.'
         : cardinalityPorts.length
         ? 'Separate ERD relationships draw cardinality glyphs at the same table port.'
         : 'Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.',
@@ -831,11 +836,12 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
         affectedRoutes: {
           crossings: routeReview.crossings.slice(0, 8),
           detours: routeReview.detours.slice(0, 8),
+          ...(masks.length ? { arrowheadMasks: masks.slice(0, 8) } : {}),
           ...(cardinalityPorts.length ? {
             coincidentCardinalityPorts: cardinalityPorts.slice(0, 8).map((port) => ({ ...port, ends: port.ends.slice(0, 8) })),
           } : {}),
           truncated: routeReview.crossings.length > 8 || routeReview.detours.length > 8
-            || cardinalityPorts.length > 8 || cardinalityPorts.some(port => port.ends.length > 8),
+            || masks.length > 8 || cardinalityPorts.length > 8 || cardinalityPorts.some(port => port.ends.length > 8),
         },
         ...(hints.length ? { hints } : {}),
         repair,

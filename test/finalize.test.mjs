@@ -516,6 +516,19 @@ test('compact success bounds review context and preserves relationship identity'
   assert.match(frozen.repair, /unchanged/);
 });
 
+test('a covered arrowhead gets a compact review signal even on a single straight edge', () => {
+  const hit = { code: 'composition/frame-title-arrowhead-mask', label: 'Workers', otherRelationship: { id: 'submit' } };
+  const composition = {
+    metrics: { arrowheadMasks: 1 }, issues: [{ code: 'composition/label-ownership' }, hit],
+    routeReview: { crossings: [], detours: [] },
+  };
+  const compact = compactFinalizeReceipt({ ok: true, stages: { check: { receipt: { composition } } } });
+  const review = compact.visualReviewRecommendation;
+  assert.deepEqual(review.signals, { arrowheadMasks: 1 });
+  assert.deepEqual(review.affectedRoutes.arrowheadMasks, [hit]);
+  assert.match(review.reason, /arrowhead/);
+});
+
 test('compact success turns route evidence into node-move hints that keep relationships', () => {
   const routeReview = {
     crossings: [

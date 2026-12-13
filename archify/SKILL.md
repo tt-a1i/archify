@@ -94,7 +94,7 @@ Use the `finalize` command above for the first candidate and after a repair.
 
 `finalize` stops at the first non-passing gate. Its compact stdout and `<output-stem>.finalize-summary.json` are ordinary evidence. A passing run creates no screenshots and reports `visualReview: "not-requested"`.
 
-When `visualReviewRecommendation.signals.rawCrossings` is positive, trace the named `affectedRoutes` to their arrowheads. It counts actual intersections, including those with halos or shared nodes. Keep clear paths, frozen inputs and user-fixed geometry. For an editable Architecture where a crossover obscures who sends what to whom, try [one placement repair](references/architecture-layout-repair.md#passing-architecture-with-crossovers). Hints about extra bends alone are optional.
+Trace the named `affectedRoutes` when `visualReviewRecommendation.signals.rawCrossings` (including halos and shared nodes) or `arrowheadMasks` is positive. Check direction where titles or labels cover arrowheads. Keep clear paths, frozen inputs and user-fixed geometry. If an editable Architecture obscures who sends what to whom, try [one placement repair](references/architecture-layout-repair.md#passing-architecture-with-crossovers). Hints about extra bends alone are optional.
 
 When `layoutReviewRecommendation.action` is `inspect-sequence-width`, follow [Sequence width review](references/delivery-contract.md#sequence-width-review) before handing off a newly authored Sequence.
 
