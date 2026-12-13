@@ -9,16 +9,32 @@ import { createErdRouting } from './erd-routing.mjs';
 import { createErdSvg } from './erd-svg.mjs';
 import { createErdValidation } from './erd-validation.mjs';
 import { selectGridPlan } from './grid-placement.mjs';
+import { fanGrids } from './fan-grid.mjs';
+import { hasAmbiguousRuns } from './branch-lanes.mjs';
+import { inspectGridRoutes } from '../architecture/grid-crossings.mjs';
 import { withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
 import { meetsDesktopReadabilityFloor } from '../shared/desktop-readability.mjs';
 
-function compileErd(er, { template, sourceEvidence, discoverFixes = true, cells }) {
-  const layoutState = createErdLayout({ er, template, sourceEvidence, discoverFixes, cells });
+function compileErd(er, { template, sourceEvidence, discoverFixes = true, fan, cells = fan?.cells }) {
+  const layoutState = createErdLayout({ er, template, sourceEvidence, discoverFixes, cells, fan });
   if (layoutState.placements) {
     const selected = selectGridPlan(layoutState.placements, placement =>
       compileErd(er, { template, sourceEvidence, discoverFixes, cells: placement }));
     selected.refineApproaches();
-    return selected;
+    const alternatives = [...fanGrids(er.entities, selected.relationships, er.layout?.entityW)];
+    if (!alternatives.length || Number.isFinite(selected.fanCost())) return selected;
+    let best = selected;
+    let bestCost = Infinity;
+    for (const alternative of alternatives) {
+      const spread = compileErd(er, { template, sourceEvidence, discoverFixes, fan: alternative });
+      // A failed alternate must not replace the original diagnostic.
+      const cost = spread.fanCost();
+      if (cost < bestCost) {
+        best = spread;
+        bestCost = cost;
+      }
+    }
+    return best;
   }
   const { scene, viewBox, layout, entities, relationships, cardinalityOf } = layoutState;
   let routingState;
@@ -42,7 +58,7 @@ function compileErd(er, { template, sourceEvidence, discoverFixes = true, cells 
     getRelationshipPlan: () => relationshipPlan,
     compileErd,
   });
-  relationshipPlan = routingState.buildRelationshipPlan(scene);
+  relationshipPlan = routingState.buildRelationshipPlan(scene, fan?.reservedSides);
   return {
     get plan() { return relationshipPlan; },
     refineApproaches() {
@@ -55,6 +71,14 @@ function compileErd(er, { template, sourceEvidence, discoverFixes = true, cells 
         && withDiagnosticRecordingSuppressed(() => validationState.validateEr(relationshipPlan, scene, {
           probe: true, rejectCrossings: layoutState.showcaseQuality,
         }));
+    },
+    fanCost() {
+      if (!this.automaticGridFits() || hasAmbiguousRuns(relationshipPlan, relationships, layoutState.markerStyleOf)
+          || !validationState.sceneGeometryConflicts(relationshipPlan, scene, true).next().done) return Infinity;
+      const routes = inspectGridRoutes(relationshipPlan, relationships);
+      // Include crossings between links sharing an endpoint. Among
+      // clear candidates minimize canvas height plus mean route length.
+      return routes?.crossings === 0 ? viewBox[1] + routes.length / relationships.length : Infinity;
     },
     gridConflicts() {
       // Include glyphs, domain headings and the legend in the tie-break.

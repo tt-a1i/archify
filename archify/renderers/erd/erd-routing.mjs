@@ -1,4 +1,5 @@
 import { hasAmbiguousRuns, nestBranchLanes } from './branch-lanes.mjs';
+import { ERD_PORT_SPACING, PORT_INSET, GLYPH_HALF_HEIGHT } from './grid.mjs';
 import { meetsDesktopReadabilityFloor } from '../shared/desktop-readability.mjs';
 import { closeParallelRuns } from '../architecture/routing-geometry.mjs';
 import { withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
@@ -20,13 +21,6 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
     const width = relationshipLabelWidth(relationship.label, relationship);
     return { x: lx - width / 2, y: ly - 10, width, height: 14 };
   }
-
-  // A cardinality glyph is 14 units tall, so two relationships leaving the same
-  // table side must sit at least this far apart: the shared 14px spread put them
-  // close enough to read as one shape. The trunk bridge below is derived from it.
-  const ERD_PORT_SPACING = 24;
-  const PORT_INSET = 16;
-  const GLYPH_HALF_HEIGHT = 10;
 
   // The shared router defaults to dominant-axis inference. ERDs use horizontal
   // faces for tables in different columns so their fan-in shares one face.
@@ -200,7 +194,7 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
       : `p${Math.round(entity.x || 0)},${Math.round(entity.y || 0)}`
   );
 
-  function planRelationships(scene, { routes: outerRoutes = new Map(), reservedPorts = [], reservedSides, spread = automaticCells } = {}, portOrderFor = null) {
+  function planRelationships(scene, { routes: outerRoutes = new Map(), reservedPorts = [], reservedSides, spread = automaticCells, fan = false } = {}, portOrderFor = null) {
     const { entities } = scene;
     const { ports, pathFor, inferredSides, connectionEndpointSide } = createRouter(entities, relationships, {
       sideFor: (relationship, endpoint) => outerRoutes.get(relationship)?.side ?? legacySide(relationship, endpoint, entities),
@@ -247,6 +241,7 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
     for (const [relationship, endpoints] of reservedPorts) {
       ports.set(relationship, { ...ports.get(relationship), ...endpoints });
     }
+    if (fan) clearFanCaptions(scene, ports, inferredSides);
     const laneOffsets = planLaneOffsets(inferredSides, entities);
     const trunkAssignments = planTrunkAssignments(inferredSides, ports, entities, spread);
     return finishPlan(scene, { pathFor, inferredSides, connectionEndpointSide, trunkAssignments });
@@ -1038,7 +1033,34 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
     return ok ? candidate : plan;
   }
 
-  function buildRelationshipPlan(scene) {
+  // A long domain name can cover the top port of the first table.
+  // Shift both ends of an aligned link together to keep it straight.
+  function clearFanCaptions({ entities, domainGroups, domainCaptions }, ports, inferredSides) {
+    for (const edge of relationships) {
+      const { fromSide, toSide } = inferredSides(edge);
+      if (fromSide !== 'top' && toSide !== 'top') continue;
+      const end = fromSide === 'top' ? 'from' : 'to';
+      const other = end === 'from' ? 'to' : 'from';
+      const table = entities.get(edge[end]);
+      const caption = domainCaptions[domainGroups.findIndex(group => group.tag === table.tag)];
+      if (!caption || caption.y + caption.height < table.y - MARKER_GLYPH_WIDTH) continue;
+      const x = caption.x + caption.width + GLYPH_HALF_HEIGHT + 2;
+      const current = ports.get(edge);
+      if (x <= (current?.[end]?.[0] ?? table.cx) || x > table.x + table.width - PORT_INSET) continue;
+      const pair = { ...current, [end]: [x, table.y] };
+      const peer = entities.get(edge[other]);
+      if ((end === 'from' ? toSide : fromSide) === 'bottom' && peer.col === table.col
+          && x >= peer.x + PORT_INSET && x <= peer.x + peer.width - PORT_INSET) {
+        pair[other] = [x, peer.y + peer.height];
+      }
+      ports.set(edge, pair);
+    }
+  }
+
+  function buildRelationshipPlan(scene, reservedSides) {
+    if (reservedSides) {
+      return planRelationships(scene, { reservedSides, fan: true }, depthOrderedPorts(scene.entities));
+    }
     const plan = selectRelationshipPlan(scene);
     if (plan.collapsedRoutes.size) return plan;
     const baseline = shortenCrossingApproach(selectDepthOrder(plan, scene), scene);

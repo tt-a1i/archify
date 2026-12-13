@@ -113,6 +113,73 @@ for (const name of ['blog', 'shop', 'warehouse']) {
   });
 }
 
+for (const [purpose, count, width] of [
+  ['a cross-domain foreign key', 7],
+  ['a narrow table with twelve references', 12, 211],
+]) {
+  test(`a short ERD hub keeps ${purpose} readable without authored cells`, async t => {
+    const peers = ['teams', 'members', 'invoices', 'orders', 'sessions', 'refunds', 'profiles',
+      'files', 'notes', 'keys', 'tokens', 'jobs'].slice(0, count);
+    const accounts = { id: 'accounts', label: 'Accounts', tag: 'Customer records', width,
+      attributes: [{ name: 'id', type: 'INT', key: 'pk' }] };
+    const tables = peers.map((id, i) => ({
+      id, label: id, tag: !width && i < 4 ? accounts.tag : 'Account activities',
+      attributes: [
+        { name: 'id', type: 'INT', key: 'pk' },
+        { name: 'account_id', type: 'INT', key: 'fk', references: 'accounts.id' },
+      ],
+    }));
+    const relationships = peers.map((id, i) => ({
+      id: 'ref_' + id, identifying: i % 2 === 0,
+      ...(i % 3 === 0
+        ? { from: 'accounts', to: id, fromCardinality: 'one', toCardinality: 'many', label: 'has' }
+        : { from: id, to: 'accounts', fromCardinality: 'many', toCardinality: 'one', label: 'owned by' }),
+    }));
+    if (!width) {
+      tables.find(table => table.id === 'orders').attributes.push(
+        { name: 'session_id', type: 'INT', key: 'fk', references: 'sessions.id' });
+      relationships.push({ id: 'session', from: 'orders', to: 'sessions', label: 'placed in',
+        fromCardinality: 'many', toCardinality: 'one' });
+    }
+    const entities = [accounts, ...tables];
+    const result = await render({
+      schema_version: 1, diagram_type: 'erd',
+      meta: { title: 'Account data', quality_profile: 'showcase', output: 'accounts.html' },
+      entities, relationships,
+    });
+    t.after(() => fs.rmSync(path.dirname(result.output), { recursive: true, force: true }));
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const boxes = entityBoxes(result.html);
+    const edges = routes(result.html);
+    assert.deepEqual(edges.map(({ id, from, to }) => [id, from, to]),
+      relationships.map(({ id, from, to }) => [id, from, to]));
+    assert.equal(boxes.size, entities.length);
+    if (width) assert.equal(boxes.get(accounts.id).width, width);
+    assert.ok(new Set([...boxes.values()].map(box => box.y)).size <= Math.ceil(count / 2) + 1,
+      'the peers fit in two columns instead of one long stack');
+    assertLabelsClear(result.html);
+    assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+    const glyphs = edges.flatMap(edge => [
+      glyphBox(edge.points[0], boxes.get(edge.from)), glyphBox(edge.points.at(-1), boxes.get(edge.to)),
+    ]);
+    for (const [i, glyph] of glyphs.entries()) {
+      assert.ok(!glyphs.slice(0, i).some(other => rectsOverlap(glyph, other)), 'cardinalities stay distinct');
+    }
+    const bands = [...svgOf(result.html).matchAll(/data-domain-band="([^"]+)"[^>]*>\s*<rect ([^>]+)>\s*<rect ([^>]+)>/g)];
+    assert.equal(bands.length, 2);
+    for (const [, tag, band, pill] of bands) {
+      const [domain, caption] = [band, pill].map(text => {
+        const { x, y, width, height } = attrs(text);
+        return { x: +x, y: +y, width: +width, height: +height };
+      });
+      for (const table of entities) assert.equal(rectsOverlap(domain, boxes.get(table.id)), tag === table.tag);
+      for (const glyph of glyphs) assert.ok(!rectsOverlap(glyph, caption), 'a domain title must not hide a marker');
+    }
+    const check = await runRendererInProcess([checker, result.output]);
+    assert.equal(check.status, 0, check.stdout);
+  });
+}
+
 test('shared ERD ports keep identifying relationships separate from a dashed trunk', async t => {
   const tables = ['accounts', 'billing', 'teams', 'orders', 'sessions', 'prefs'];
   const diagram = {

@@ -7,11 +7,14 @@ import { nodeTextFit, fittedNodeFontSize } from '../shared/text-fit.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeLabelExtraWidth, changeLegendEntries, changeNodeAttrs, changeReviewFor, changeStrokeVar, isChangeMarked } from '../shared/change-marks.mjs';
 
-import { DEFAULT_ER_GRID, bandedLayout, entityHeight, erGridLayout, resolveEntityPos, resolvedEntityWidth } from './grid.mjs';
+import {
+  DEFAULT_ER_GRID, ERD_PORT_SPACING, GLYPH_HALF_HEIGHT, MARKER_GLYPH_WIDTH, PORT_INSET,
+  bandedLayout, entityHeight, erGridLayout, resolveEntityPos, resolvedEntityWidth,
+} from './grid.mjs';
 import { needsGridPlacement, placementCandidates } from './grid-placement.mjs';
 import { asArray } from '../shared/geometry.mjs';
 
-export function createErdLayout({ er, template, sourceEvidence, discoverFixes, cells }) {
+export function createErdLayout({ er, template, sourceEvidence, discoverFixes, cells, fan }) {
   function renderableRelationship(relationship) {
     return entities.has(relationship.from) && entities.has(relationship.to);
   }
@@ -74,7 +77,9 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
 
   const inputEntities = asArray(er.entities);
   const automatic = !cells && needsGridPlacement(er, inputEntities);
-  const grid = erGridLayout(er) ?? (automatic || cells ? DEFAULT_ER_GRID : null);
+  const baseGrid = erGridLayout(er) ?? (automatic || cells ? DEFAULT_ER_GRID : null);
+  // A direct link between adjacent peers needs room for two glyphs.
+  const grid = fan?.extra ? { ...baseGrid, gapY: Math.max(baseGrid.gapY, 2 * MARKER_GLYPH_WIDTH + 8) } : baseGrid;
   const qualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE || er.meta?.quality_profile;
   const showcaseQuality = qualityProfile === 'showcase';
   const readerMinimumTextPx = 7.5;
@@ -102,6 +107,7 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
   const KEY_BADGE_GAP = 3;
   const KEY_BADGE_INSET = 2;
   const DOMAIN_CAPTION_FONT = 9;
+  const domainCaptionWidth = tag => Math.ceil(textUnits(tag) * (DOMAIN_CAPTION_FONT * nodeTextFit.widthFactor + 0.8) + 14);
   const ROW_CHANGE_BADGE_FONT = 9;
 
   // A column can carry more than one key role: a junction table's tenant_id is
@@ -179,6 +185,13 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
     if (autoGridGeometry && er.layout?.entityW === undefined && entity.width === undefined) {
       const widestRow = attributes.reduce((max, attribute) => Math.max(max, rowTextWidth(attribute)), 0);
       width = Math.max(baseWidth, Math.ceil(widestRow + rowInsets(entity)));
+      if (entity === fan?.hub) {
+        width = Math.max(width, 2 * PORT_INSET + (fan.portCount - 1) * (2 * GLYPH_HALF_HEIGHT + 1));
+        if (fan.besideCaption) {
+          const inset = domainCaptionWidth(entity.tag) + GLYPH_HALF_HEIGHT;
+          width = Math.max(width, 2 * inset + (fan.besideCaption - 1) * ERD_PORT_SPACING);
+        }
+      }
     }
     return {
       ...entity,
@@ -207,7 +220,7 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
   // label drawn over a table. When the grid owns every coordinate (no pinned
   // position, route, channel, or label point refers to absolute geometry), each
   // such gap widens just enough for its widest label to clear both glyphs.
-  const LABEL_GLYPH_CLEARANCE = 24 + 4;
+  const LABEL_GLYPH_CLEARANCE = MARKER_GLYPH_WIDTH + 4;
   const labelGap = edge => edge.label
     ? Math.ceil(relationshipLabelWidth(edge.label, edge) + LABEL_GLYPH_CLEARANCE * 2) : 0;
   if (automatic) {
@@ -218,6 +231,19 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
   function labelColumnGaps() {
     if (!autoGridGeometry) return null;
     const rawRelationships = asArray(er.relationships);
+    if (fan) {
+      // The innermost lanes carry the farthest peers. Leave room for a
+      // label between either table and the nearest lane on its side.
+      const reach = Math.max(2 * MARKER_GLYPH_WIDTH + 2, ...rawRelationships.map(labelGap));
+      let gap = 2 * reach + (fan.portCount - 1) * ERD_PORT_SPACING;
+      if (fan.partner) {
+        const direct = rawRelationships.find(edge => edge !== fan.extra
+          && (edge.from === fan.partner.id || edge.to === fan.partner.id));
+        const hub = measuredEntities.find(table => table.id === fan.hub.id);
+        gap = Math.max(gap, hub.width + 2 * labelGap(direct));
+      }
+      return new Map([[0, gap]]);
+    }
     const byId = new Map(measuredEntities.map((entity) => [entity.id, entity]));
     const gaps = new Map();
     for (const relationship of rawRelationships) {
@@ -236,7 +262,11 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
 
   function placeEntities(tables, bands) {
     return new Map(tables.map((entity) => {
-      const [x, y] = resolveEntityPos(entity, grid, bands);
+      // An automatic spanning row has one cell covering both columns.
+      // Reuse the midpoint calculation without authoring a half-column.
+      const centered = fan && (fan.spans.has(entity.row) || fan.hub.id === entity.id);
+      const placement = centered ? { ...entity, col: 0.5 } : entity;
+      const [x, y] = resolveEntityPos(placement, grid, bands);
       return [entity.id, { ...entity, x, y, cx: x + entity.width / 2, cy: y + entity.height / 2 }];
     }));
   }
@@ -268,7 +298,9 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
     const cells = new Set(members.map((entity) => `${entity.row}:${entity.col}`));
     if (cells.size !== members.length) return false;
     const box = (Math.max(...cols) - Math.min(...cols) + 1) * (Math.max(...rows) - Math.min(...rows) + 1);
-    return cells.size === box;
+    const spans = fan && Math.min(...cols) !== Math.max(...cols)
+      ? members.filter(member => fan.spans.has(member.row)).length : 0;
+    return cells.size + spans === box;
   }
 
   // A band is measured from grid cells, so it can only follow a table that is
@@ -346,7 +378,7 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
     return {
       x: domainBandCaption(box).x - 2,
       y: box.y - 7,
-      width: Math.ceil(textUnits(tag) * (DOMAIN_CAPTION_FONT * nodeTextFit.widthFactor + 0.8) + 14),
+      width: domainCaptionWidth(tag),
       height: 15,
     };
   }
@@ -439,7 +471,6 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
   // facts are about the same end, so a ring centred on the foot would be
   // bisected by its middle toe and read as one muddy shape instead of
   // "zero or many".
-  const MARKER_GLYPH_WIDTH = 24;
   const MARKER_TOE_X = 22;
   const MARKER_APEX_X = 8;
   const MARKER_CIRCLE_X = 3.5;
