@@ -40,7 +40,6 @@ const TEXT = { labelPreferred: 12, labelMinimum: 10, sublabelPreferred: 9, subla
 const STATE_H = 64;
 const STATE_MIN_W = 140;
 const STATE_MAX_W = 220;
-const MARGIN_X = 56;
 const MARGIN_TOP = 28;
 const PORT_PAD = 22;
 const PORT_STEP = 26;
@@ -72,7 +71,9 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   const compactSpine = fit !== 'normal';
   const packed = fit === 'packed';
   const shortRows = fit === 'shortRows';
-  const reflow = fit === 'reflow' || packed || shortRows;
+  const fullContext = fit === 'fullContext';
+  const reflow = fit === 'reflow' || fullContext || packed || shortRows;
+  const MARGIN_X = fullContext ? 40 : 56;
   const framePad = reflow ? 18 : FRAME_PAD;
   const transitions = asArray(lifecycle.transitions);
   const mainPath = asArray(lifecycle.mainPath);
@@ -107,9 +108,13 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     if (reflow) {
       const compact = (row, preferred, minimum) => row
         ? row.preferredWidth * minimum / preferred + STATE_MAX_W - row.limit : 0;
-      return Math.ceil(Math.min(STATE_MAX_W, Math.max(onSpine(state.id) && !packed ? 124 : 104,
+      // Shrinking one sublabel lowers the readable width budget for the
+      // whole diagram. Try trading spare padding for its full line first.
+      const maxWidth = fullContext ? STATE_MAX_W + rows.title.x : STATE_MAX_W;
+      const minWidth = onSpine(state.id) && !packed && !fullContext ? 124 : 104;
+      return Math.ceil(Math.min(maxWidth, Math.max(minWidth,
         compact(rows.title, TEXT.labelPreferred, TEXT.labelMinimum),
-        compact(rows.sublabel, TEXT.sublabelPreferred, TEXT.sublabelMinimum),
+        fullContext ? need(rows.sublabel) : compact(rows.sublabel, TEXT.sublabelPreferred, TEXT.sublabelMinimum),
         compact(rows.tag, TEXT.tagPreferred, TEXT.tagMinimum))));
     }
     return Math.ceil(Math.min(STATE_MAX_W, Math.max(STATE_MIN_W,
@@ -242,7 +247,10 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     // With three or more gaps, budgeting for a long vertical caption in
     // every gap can push a whole row off screen. Try the shorter tracks
     // first, with the same ink, label and arrowhead checks as full spacing.
-    const modes = rowCount >= 4 ? ['shortRows', 'reflow', 'packed'] : ['reflow', 'packed'];
+    const modes = [];
+    if (rowCount >= 4) modes.push('shortRows');
+    if (asArray(lifecycle.states).some(state => state.sublabel)) modes.push('fullContext');
+    modes.push('reflow', 'packed');
     for (const mode of modes) {
       const fitted = fitCandidate(mode);
       if (fitted && fitted.length <= maxLength) return fitted;
@@ -273,7 +281,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     // layout() positions the shared states, so restore the first plan if it won.
     return best === candidates.at(-1) ? best : layout({ ...options, ports: best.ports });
   }
-  for (let round = 0; round < (shortRows ? 2 : SPACING_ROUNDS); round += 1) {
+  for (let round = 0; round < (shortRows ? 3 : SPACING_ROUNDS); round += 1) {
     geometry = layoutWithPorts(spacing, round === 0);
     if (round === 0) round0Geometry = geometry;
     if (!geometry.unplacedLabels.length) break;

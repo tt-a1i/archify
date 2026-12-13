@@ -898,6 +898,24 @@ test('evidence in the side panel leaves the title column intact while a visible 
   }
 });
 
+test('a long sublabel gets its full line beside the icon on a crowded main path', async () => {
+  const mainPath = ['created', 'ready', 'queued', 'running', 'reported', 'saved'];
+  const labels = ['validate', 'enqueue', 'start worker', 'return result', 'save record'];
+  const detail = 'status = submitted · worker = working';
+  const result = await render(base({
+    mainPath,
+    states: mainPath.map(id => ({
+      ...state(id, 'waiting'), sublabel: id === 'running' ? detail : 'state = ' + id,
+    })),
+    transitions: labels.map((label, i) => ({ from: mainPath[i], to: mainPath[i + 1], label })),
+  }));
+  assert.equal(result.code, 0, result.stderr);
+  const row = [...result.svg.matchAll(/<text ([^>]*)>([^<]+)<\/text>/g)].find(([, , text]) => text === detail);
+  assert.ok(row);
+  assert.doesNotMatch(row[1], /textLength=/);
+  for (const [i, label] of labels.entries()) assert.equal(points(result.svg, mainPath[i], mainPath[i + 1]).length, 2, label);
+});
+
 test('dense automatic exit notes pass public readability validation without losing authored content', async () => {
   const fixture = path.join(__dirname, 'fixtures/lifecycle-dense-exit-notes.json');
   const bytes = fs.readFileSync(fixture, 'utf8');
