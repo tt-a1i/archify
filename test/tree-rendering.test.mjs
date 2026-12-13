@@ -252,9 +252,12 @@ for (const [name, diagram] of [['small', small], ['large', large]]) {
       (bands.get(node.depth) || bands.set(node.depth, new Set()).get(node.depth)).add(key);
     }
     for (const [depth, keys] of bands) assert.equal(keys.size, 1, `generation ${depth} is not aligned`);
-    // Every link starts at its parent and ends at its child.
+    // Every link starts at the shared parent stem and ends at its child.
+    const stems = new Map();
     for (const edge of report.edges) {
       const [start, end] = [edge.points[0], edge.points.at(-1)];
+      if (stems.has(edge.from)) assert.deepEqual(start, stems.get(edge.from));
+      stems.set(edge.from, start);
       const parent = byId.get(edge.from);
       const child = byId.get(edge.to);
       if (down) {
@@ -265,6 +268,21 @@ for (const [name, diagram] of [['small', small], ['large', large]]) {
     }
   });
 }
+
+test('tree: a straight middle child shares the exact parent stem with both siblings', () => {
+  const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8');
+  const diagram = {
+    schema_version: 1, diagram_type: 'tree', meta: { title: 'Files' }, layout: { direction: 'right' },
+    nodes: [{ id: 'root', label: 'Files' }, ...['api', 'lib', 'test'].map(id => ({ id, label: id, parent: 'root' }))],
+  };
+  const { edges, nodes } = compileTree(diagram, { template }).buildLayoutReport();
+  const root = nodes.find(node => node.id === 'root');
+  const origin = [root.x + root.width, root.y + root.height / 2];
+  for (const edge of edges) assert.deepEqual(edge.points[0], origin);
+  const middle = edges.find(edge => edge.to === 'lib');
+  assert.equal(middle.points.length, 2);
+  assert.equal(middle.points[1][1], origin[1]);
+});
 
 test('tree: an unbalanced tree places a parent over its own children only', async () => {
   const report = await layoutOf(small);

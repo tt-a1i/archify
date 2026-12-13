@@ -719,6 +719,43 @@ test('drawn crossings follow complete subpaths without inventing ink at a moveto
   assert.equal(capped.code, repeated.code);
 });
 
+test('drawn review follows markerless ER trunks without counting a branch junction or inventing an endpoint', () => {
+  const erd = body => checkRenderOutputHtml(`<svg data-erd-ui="cards" viewBox="0 0 400 250">${body}</svg>`);
+  const trunk = '<path data-er-trunk="" class="a-default" d="M120 10V200" data-composition-points="10,10;10,200"/>';
+  const branch = arrow('M40 80H120M120 140H230', { id: 'branch' });
+  const crossing = arrow('M40 100H230', { id: 'crossing', from: 'c', to: 'd' });
+  assert.equal(erd(trunk + branch).composition.metrics.rawCrossings, 0);
+  const { composition, ok } = erd(trunk + branch + crossing);
+  assert.equal(ok, true);
+  assert.equal(composition.metrics.properCrossings, 0);
+  assert.equal(composition.metrics.rawCrossings, 1);
+  const [hit] = composition.routeReview.crossings;
+  assert.deepEqual(hit.point, [120, 100]);
+  assert.deepEqual(hit.left, { kind: 'erd-trunk', artifactPathIndex: 1 });
+  assert.equal(hit.right.id, 'crossing');
+  assert.equal(hit.right.collectionIndex, 1);
+  const broken = erd(trunk.replace('M120 10V200', 'M120 10C30 40 20 10 10 200') + crossing);
+  assert.equal(broken.composition.metrics.rawCrossings, null);
+});
+
+test('Class start markers and unmarked Tree edges contribute to review geometry, decorative paths do not', () => {
+  const path = (d, attrs, from, key) =>
+    `<path class="a-default" data-edge-from="${from}" data-edge-to="hub" data-edge-key="${key}" ${attrs} d="${d}"/>`;
+  for (const attributes of ['data-class-relationship="composition" marker-start="url(#diamond)"', 'data-tree-ancestors="root"']) {
+    const body = path('M10 120H220', attributes, 'a', 3) + path('M50 40V180H170V40', attributes, 'b', 5)
+      + '<path class="a-default" d="M130 40V200"/>';
+    const { composition, ok } = checkRenderOutputHtml(`<svg viewBox="0 0 400 250">${body}</svg>`);
+    assert.equal(ok, true);
+    assert.equal(composition.metrics.rawCrossings, 2);
+    assert.equal(composition.metrics.maxBends, 2);
+    const [hit] = composition.routeReview.crossings;
+    assert.deepEqual([hit.left.collectionIndex, hit.right.collectionIndex, hit.sharedNode], [3, 5, 'hub']);
+    const mixed = checkRenderOutputHtml(`<svg viewBox="0 0 400 250">${path('M10 120H220', attributes, 'a', 3)}${arrow('M50 20V180', { from: 'x', to: 'y' })}</svg>`);
+    const [pair] = mixed.composition.routeReview.crossings;
+    assert.deepEqual([pair.left.artifactIndex, pair.right.artifactIndex], [1, 2]);
+  }
+});
+
 test('交叉分析预算耗尽时以失败回执结束，不把未完成检查当作通过', async t => {
   const body = [
     arrow('M20 20H80', { id: 'one', from: 'a', to: 'b' }),

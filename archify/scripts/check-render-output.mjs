@@ -346,7 +346,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
     const architecture = svgAttrs['data-diagram-type'] === 'architecture' || svgAttrs['data-reader-primary-text'] === '14';
     // Dataflow exports identify their SVG with the stream choreography marker.
     const dataflow = svgAttrs['data-motion-choreography'] === 'stream';
-    const arrows = collectArrows(beforeLegend, {
+    const { arrows, drawn, incomplete } = collectArrows(beforeLegend, {
       useActualPoints: workflowV2, dataflow, inspectedPath,
     });
     const diagonal = arrows.flatMap((arrow) => diagonalStraightSegments(arrow).map((segment) => ({ arrow, ...segment })));
@@ -372,9 +372,10 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
     const relationshipCrossings = measuredRelationshipCrossings.filter((hit) => (
       !hit.left.crossoverHalo || !hit.right.crossoverHalo
     ));
-    const raw = crossingAnalysis.exhausted || pathDiagnostics.length ? null
-      : architecture && measuredRelationshipCrossings.length === 0 ? { pairs: [], count: 0 }
-        : measureDrawnCrossings(arrows, maxCrossingPairChecks, maxCrossingSegmentPairChecks);
+    const raw = crossingAnalysis.exhausted || pathDiagnostics.length || incomplete ? null
+      : architecture && drawn.length === arrows.length && measuredRelationshipCrossings.length === 0
+        ? { pairs: [], count: 0 }
+        : measureDrawnCrossings(drawn, maxCrossingPairChecks, maxCrossingSegmentPairChecks);
     const compositionFrames = collectCompositionFrames(beforeLegend, inspectedPath);
     const containerBorderRuns = collectBorderRuns({
       routedRelations: arrows
@@ -386,11 +387,13 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
         })),
       frames: compositionFrames,
     });
-    const routedRelationships = arrows
+    const routes = paths => paths
       .filter((arrow) => arrow.from && arrow.to && arrow.routeSubpaths.some(points => points.length > 1))
       .map((arrow) => ({ relation: arrow, relationIndex: arrow.index, points: arrow.routePoints }));
+    const routedRelationships = routes(arrows);
+    const reviewRoutes = drawn.length === arrows.length ? routedRelationships : routes(drawn);
     const nodeRects = svgAttrs.transform ? [] : collectUntransformedNodeRects(beforeLegend);
-    const routeMetrics = subpathBudgetMetrics(routedRelationships);
+    const routeMetrics = subpathBudgetMetrics(reviewRoutes);
     // Architecture marks only one of its two Reader fits with its type.
     const crowdedSides = architecture ? crowdedNodeSides(arrows, nodeRects) : [];
     const routeRhythmIssues = subpathRhythmIssues(routedRelationships);
@@ -501,7 +504,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
         }),
         ...(crowdedSides.length ? { crowdedSides } : {}),
         ...(cardinalityPorts.length ? { coincidentCardinalityPorts: cardinalityPorts } : {}),
-        detours: routedRelationships.flatMap((entry) => {
+        detours: reviewRoutes.flatMap((entry) => {
           const metrics = subpathBudgetMetrics([entry]);
           const blockers = directCorridorBlockers(entry.relation, nodeRects);
           return metrics.routesOverSuggestedBends || metrics.routesOverSuggestedStretch ? [{
@@ -708,9 +711,12 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
 
 function collectArrows(fragment, { useActualPoints, dataflow, inspectedPath }) {
   const arrows = [];
-  if (!/marker-end/i.test(fragment)) return arrows;
-  let index = 0;
+  const drawn = [];
+  let incomplete = false;
+  const routeTag = /marker-end|data-(?:er-trunk|class-relationship|tree-ancestors)/i;
+  if (!routeTag.test(fragment)) return { arrows, drawn, incomplete };
   let pathIndex = 0;
+  let relationshipIndex = 0;
   let previousTag = null;
   let previousTagEnd = 0;
 
@@ -729,13 +735,20 @@ function collectArrows(fragment, { useActualPoints, dataflow, inspectedPath }) {
       ? parseHtmlSvgAttrs(raw) : null;
     previousTag = { name, underlayAttrs: underlay?.['data-graph-role'] === 'automatic-crossover-underlay' ? underlay : null };
     previousTagEnd = tagStart + raw.length;
-    if (!/marker-end/i.test(raw)) continue;
+    if (!routeTag.test(raw)) continue;
     const attrs = parseHtmlSvgAttrs(raw);
-    if (!Object.hasOwn(attrs, 'marker-end')) continue;
+    const arrow = Object.hasOwn(attrs, 'marker-end');
+    const trunk = !arrow && name === 'path' && Object.hasOwn(attrs, 'data-er-trunk');
+    // Keep marker-based gates and their indices stable. The reader also
+    // sees separate ER buses, UML diamonds/triangles at the start of a
+    // path and Tree branches with no end marker at all.
+    if (!arrow && !trunk && !(attrs['data-edge-from'] && attrs['data-edge-to']
+      && (Object.hasOwn(attrs, 'data-class-relationship') || Object.hasOwn(attrs, 'data-tree-ancestors')))) continue;
     const variant = decodeNumericReferences((attrs.class || '').replaceAll('&Tab;', '\t').replaceAll('&NewLine;', '\n'))
       .split(/[ \t\r\n\f]+/)
       .find(token => RELATIONSHIP_CLASSES.has(token));
     if (!variant) continue;
+    if (!trunk) relationshipIndex += 1;
     const strokeWidthPercentageBasis = Math.hypot(...viewport) / Math.SQRT2;
     const routeStrokeWidth = parseSvgLength(attrs['stroke-width'], strokeWidthPercentageBasis);
     const underlayStrokeWidth = parseSvgLength(precedingUnderlay?.['stroke-width'], strokeWidthPercentageBasis);
@@ -747,18 +760,28 @@ function collectArrows(fragment, { useActualPoints, dataflow, inspectedPath }) {
       && Number.isFinite(routeStrokeWidth)
       && Number.isFinite(underlayStrokeWidth)
       && underlayStrokeWidth >= routeStrokeWidth + 3;
-    const subpaths = name === 'path' ? inspectedPath(attrs, tag.index, pathIndex, 'relationship').subpaths : null;
+    let subpaths = null;
+    if (name === 'path') {
+      const analysis = arrow ? inspectedPath(attrs, tag.index, pathIndex, 'relationship')
+        : analyzeSvgPath(decodeNumericReferences(attrs.d || ''));
+      if (!arrow && !analysis.ok) {
+        incomplete = true;
+        continue;
+      }
+      subpaths = analysis.subpaths;
+    }
     const segments = subpaths ? subpaths.flatMap(part => part.segments) : lineSegments(attrs);
     const borderSegments = subpaths ? subpaths.flatMap(part => part.straightSegments) : segments;
     let routeSubpaths = subpaths ? subpaths.flatMap(part => continuousRoutePoints(part.straightSegments))
       : continuousRoutePoints(segments);
     // Legacy single-path metadata remains supported. It cannot bridge actual moveto boundaries.
-    const authoredPoints = !useActualPoints && (!subpaths || subpaths.length === 1)
+    const authoredPoints = arrow && !useActualPoints && (!subpaths || subpaths.length === 1)
       ? parseRoutePoints(attrs['data-composition-points']) : null;
     if (authoredPoints) routeSubpaths = [authoredPoints];
-    arrows.push({
+    const route = {
       kind: name,
-      index: index += 1,
+      index: relationshipIndex,
+      ...(trunk ? { trunkPathIndex: pathIndex } : {}),
       raw,
       // Trust route intent only for a semantic edge with one visible direct
       // segment. A stale marker on bent/curved geometry cannot waive the gate.
@@ -784,7 +807,7 @@ function collectArrows(fragment, { useActualPoints, dataflow, inspectedPath }) {
       ...(dataflow ? { visibleRouteSubpaths: subpaths ? subpaths.flatMap(part => continuousRoutePoints(part.segments))
         : continuousRoutePoints(segments) } : {}),
       borderSegments,
-      ...(useActualPoints && subpaths?.some(part => part.commands.some(command => command.control))
+      ...((useActualPoints || !arrow) && subpaths?.some(part => part.commands.some(command => command.control))
         ? { budgetPaths: subpaths.flatMap(workflowBudgetPaths) } : {}),
       routePoints: routeSubpaths.length === 1 ? routeSubpaths[0] : [],
       routeSubpaths,
@@ -794,10 +817,12 @@ function collectArrows(fragment, { useActualPoints, dataflow, inspectedPath }) {
       key: attrs['data-edge-key'],
       label: attrs['data-edge-label'],
       offset: tag.index,
-    });
+    };
+    if (arrow) arrows.push(relationshipIndex === arrows.length + 1 ? route : { ...route, index: arrows.length + 1 });
+    drawn.push(route);
   }
 
-  return arrows;
+  return { arrows, drawn, incomplete };
 }
 
 function collectLabelOwnership(labels, arrows) {
@@ -1063,7 +1088,7 @@ function parseRoutePoints(value) {
 // not cross. Give this advisory pass its own bounded work allowance so
 // it cannot change a gate result or report a partial count as zero.
 function measureDrawnCrossings(arrows, pairLimit, segmentPairLimit) {
-  const paths = arrows.filter(arrow => arrow.from && arrow.to && arrow.visiblePaths.length);
+  const paths = arrows.filter(arrow => (arrow.trunkPathIndex || (arrow.from && arrow.to)) && arrow.visiblePaths.length);
   const pairs = [];
   let count = 0;
   const consume = () => --segmentPairLimit >= 0;
@@ -1302,6 +1327,7 @@ function coincidentCardinalityPorts(arrows) {
 }
 
 function relationshipRecord(arrow) {
+  if (arrow.trunkPathIndex) return { kind: 'erd-trunk', artifactPathIndex: arrow.trunkPathIndex };
   const stableIndex = Number(arrow.key);
   return {
     id: arrow.id,

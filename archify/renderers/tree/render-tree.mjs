@@ -562,36 +562,39 @@ export function compileTree(tree, {
   // the midpoint of the generation gap, and into the child. Siblings share the
   // stem and the crossbar, which is how a containment tree is read. A stacked
   // child is reached along its run's spine and enters from the left.
+  // Round-off can put the centre of the child just off the parent's.
+  // Align the entire stem (including the toggle) with that child's centre.
+  const stemX = new Map();
+  if (down) for (const { from, to } of edges) {
+    const parent = placed.get(from);
+    const child = placed.get(to);
+    if (child.stacked) continue;
+    const x = child.x + child.width / 2;
+    if (Math.abs(parent.x + parent.width / 2 - x) < 2) stemX.set(from, x);
+  }
   function edgeStart(parent) {
     if (!down) return [parent.x + parent.width, parent.y + parent.height / 2];
-    return [parent.toggleAt ?? parent.x + parent.width / 2, parent.y + parent.height];
+    return [parent.toggleAt ?? stemX.get(parent.id) ?? parent.x + parent.width / 2, parent.y + parent.height];
   }
   function edgePoints(parent, child) {
     const start = edgeStart(parent);
     if (down && child.stacked) {
       const spine = stackOf.get(child.id).spine;
       const end = [child.x, child.y + child.height / 2];
-      if (parent.toggleAt !== null) return [start, [spine, end[1]], end];
+      if (parent.toggleAt !== null) return [start, [start[0], end[1]], end];
       const midY = bandStart[child.depth] - depthGap / 2;
       return [start, [start[0], midY], [spine, midY], [spine, end[1]], end];
     }
     if (down) {
       const end = [child.x + child.width / 2, child.y];
       const midY = bandStart[child.depth] - depthGap / 2;
-      // Rounded parent/child centres can differ by ~1px and draw a useless
-      // elbow. Snap near-aligned stems to a shared x so they stay straight.
-      if (Math.abs(start[0] - end[0]) < 2) {
-        const x = Math.round((start[0] + end[0]) / 2);
-        return [[x, start[1]], [x, end[1]]];
-      }
+      if (start[0] === end[0]) return [start, end];
       return [start, [start[0], midY], [end[0], midY], end];
     }
     const end = [child.x, child.y + child.height / 2];
     const midX = bandStart[child.depth] - depthGap / 2;
-    if (Math.abs(start[1] - end[1]) < 2) {
-      const y = Math.round((start[1] + end[1]) / 2);
-      return [[start[0], y], [end[0], y]];
-    }
+    // Rounding just the straight branch would cut across the crossbar.
+    if (Math.abs(start[1] - end[1]) < 2) return [start, [end[0], start[1]]];
     return [start, [midX, start[1]], [midX, end[1]], end];
   }
 

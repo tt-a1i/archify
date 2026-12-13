@@ -643,7 +643,8 @@ function reservedFinalizePaths({ input, output, outDir, deliveryPaths, inputPath
 
 // Review the measured crossings and detours without changing relationships.
 function placementHints({ crossings = [], detours = [], crowdedSides = [] }) {
-  const name = (relation) => `${relation.from} → ${relation.to}`;
+  const name = (relation) => relation.kind === 'erd-trunk'
+    ? `ERD trunk (SVG path ${relation.artifactPathIndex})` : `${relation.from} → ${relation.to}`;
   const other = (relation, shared) => (relation.from === shared ? relation.to : relation.from);
   const hints = [];
   for (const side of crowdedSides) {
@@ -822,7 +823,7 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
       action: 'inspect-route-readability',
       signals: reviewSignals,
       reason: reviewSignals.rawCrossingsIncomplete
-        ? 'The visible crossing count exceeded the review budget. Trace the routes before claiming visual quality.'
+        ? 'Some route geometry was unsupported or exceeded the review budget. Trace the routes before claiming visual quality.'
         : cardinalityPorts.length
         ? 'Separate ERD relationships draw cardinality glyphs at the same table port.'
         : 'Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.',
