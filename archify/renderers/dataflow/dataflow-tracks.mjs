@@ -174,7 +174,7 @@ export function alignReturnTracks(flows, nodes, automaticPorts, flowSides) {
 // Order overlapping elbows from left to right, independent of arrow
 // direction. Rising tracks turn in top-to-bottom order, falling tracks
 // in the reverse order. Reserve at least 8px inside both frame borders.
-export function separateElbows(routable, nodes, pathFor, pathCache) {
+export function separateElbows(routable, nodes, pathFor, pathCache, clearance = 0) {
   const bundles = new Map();
   for (const flow of routable) {
     if (hasPinnedFlowGeometry(flow)) continue;
@@ -191,7 +191,7 @@ export function separateElbows(routable, nodes, pathFor, pathCache) {
       low: Math.min(left[1], right[1]), high: Math.max(left[1], right[1]) });
   }
   for (const bundle of bundles.values()) {
-    const busy = bundle.filter(a => bundle.some(b => b !== a && Math.min(a.high, b.high) > Math.max(a.low, b.low)));
+    const busy = bundle.filter(a => bundle.some(b => b !== a && Math.min(a.high, b.high) > Math.max(a.low, b.low) - clearance));
     if (busy.length < 2 || busy.length > 4) continue;
     const center = stageX(busy[0].stage) + layout.colGap / 2;
     const pitch = Math.min(14, (layout.colGap - layout.stageW - 16) / (busy.length - 1));

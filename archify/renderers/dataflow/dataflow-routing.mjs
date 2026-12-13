@@ -6,7 +6,7 @@ import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { flowStrokeWidth, layout, stageX, diagramAreaTop, nodeGap, rowTops, portSpan } from './dataflow-layout.mjs';
 
 export function createDataflowRouting({
-  dataflow, nodes, viewBox, automaticShowcase, probe, automaticSourceSides, stageFrame, separateTracks, channels,
+  dataflow, nodes, viewBox, automaticShowcase, probe, automaticSourceSides, stageFrame, separateTracks, channels, splitCorners,
 }) {
     const trackSides = new Map(channels);
     if (separateTracks) reserveBypasses(dataflow.flows, nodes, trackSides, flow => flowSides(flow, null));
@@ -350,7 +350,7 @@ export function createDataflowRouting({
           }).length));
     }
 
-    if (separateTracks && !probe) separateElbows(routable, nodes, pathFor, pathCache);
+    if (separateTracks && !probe) separateElbows(routable, nodes, pathFor, pathCache, splitCorners ? 4 : 0);
 
     // Preset paths can cross unrelated flows. Prefer a short clear detour, but
     // give resolved crossings the same finite reading cost as Architecture rather

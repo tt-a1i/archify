@@ -202,7 +202,7 @@ function compileAtRows({
   measurePresentationEdit, measureSpreadLegend,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
-  function build({ mode: portPlan, channels }, probe, capture) {
+  function build({ mode: portPlan, channels, splitCorners }, probe, capture) {
     // Mirrors the authored minimum in schemas/dataflow.schema.json: a repair that
     // would need a node shorter than the schema allows cannot be offered.
     const minimumNodeHeight = 36;
@@ -271,7 +271,7 @@ function compileAtRows({
 
     if (portPlan === 'rebalance' && !automaticSourceSides.size) return null;
     const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, probe,
-      automaticSourceSides, stageFrame, separateTracks: portPlan === 'separate', channels });
+      automaticSourceSides, stageFrame, separateTracks: portPlan === 'separate', channels, splitCorners });
     const {
       pathFor, flowSides, automaticPorts, pathCache, routable, related, crossingSegments,
       intersectionCount, crosses, length, foldsBack, supportsAutomaticCrossover,
@@ -337,8 +337,8 @@ function compileAtRows({
       });
   }
 
-  function buildWithBypass(mode, channels) {
-    const portPlan = { mode, channels };
+  function buildWithBypass(mode, channels, splitCorners) {
+    const portPlan = { mode, channels, splitCorners };
     let baseline = {};
     let svg = attempt(portPlan, null, baseline);
     const tryOptions = (options, withinCrossingBudget) => {
@@ -380,12 +380,16 @@ function compileAtRows({
     // Compare completed scenes. A failed caption proposal must not undo
     // a crossing reduction already achieved in the same gap.
     let selectedChannels;
-    function consider(channels, detached) {
+    function consider({ channels, detached, splitCorners } = {}) {
       try {
-        const { svg: paired, baseline: candidate } = buildWithBypass('separate', channels);
+        const { svg: paired, baseline: candidate } = buildWithBypass('separate', channels, splitCorners);
+        // Corner clearance is a tie-breaker. Keep the row and crossing
+        // decisions made by the previous passes.
+        if (splitCorners && (candidate.touchingTurns >= baseline.touchingTurns
+          || candidate.crossings !== baseline.crossings || candidate.bends !== baseline.bends)) return;
         if (detached) {
           const next = detachedFlowLabels(candidate.routes);
-          if (next.size >= detached.size || [...next].some(flow => !detached.has(flow))) return;
+          if ((!splitCorners && next.size >= detached.size) || [...next].some(flow => !detached.has(flow))) return;
         }
         if (fits(candidate, baseline) && candidate.crossings <= baseline.crossings
           && [...candidate.routes].every(([flow, route]) => !hasPinnedFlowGeometry(flow)
@@ -405,12 +409,15 @@ function compileAtRows({
       if (baseline.contested || baseline.mergedTurns) consider();
       if (baseline.crossings && baseline.bends >= 4) {
         const channels = interRowChannels(dataflow, baseline.routes);
-        if (channels.size) consider(channels);
+        if (channels.size) consider({ channels });
       }
       const detached = detachedFlowLabels(baseline.routes);
       if (detached.size) {
         const channels = interRowChannels(dataflow, baseline.routes, detached, selectedChannels);
-        if (channels.size > (selectedChannels?.size ?? 0)) consider(channels, detached);
+        if (channels.size > (selectedChannels?.size ?? 0)) consider({ channels, detached });
+      }
+      if (baseline.touchingTurns) {
+        consider({ channels: selectedChannels, detached: detachedFlowLabels(baseline.routes), splitCorners: true });
       }
     }
     return svg;

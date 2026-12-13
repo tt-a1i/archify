@@ -196,6 +196,21 @@ test('a diagonal between two read/write pairs leaves both rows clear for direct 
   assert.ok(Math.min(save[0][1], load[0][1]) > check[1][1]);
 });
 
+test('successive independent transfers do not form a false junction where their corners meet', () => {
+  for (const step of [-1, 1]) {
+    const [upper, lower] = routeGrid(
+      [['a', 0, 1 - step], ['b', 1, 1], ['c', 0, 1], ['d', 1, 1 + step]],
+      [['a', 'b', 'Rows'], ['c', 'd', 'Events']],
+    );
+    for (const path of [upper, lower]) {
+      assert.equal(path.length, 4);
+      assert.equal(path[1][0], path[2][0]);
+    }
+    assert.equal(lower[0][1], upper.at(-1)[1]);
+    assert.ok(upper[2][0] - lower[1][0] >= 8, 'the arriving and departing lines have a visible gap');
+  }
+});
+
 test('a fan with coincident vertical shafts separates its elbows in reading order', () => {
   const [outer, inner, incoming] = routeGrid(
     [['feed', 0, 2], ['db', 1, 0], ['store', 1, 1], ['job', 0, 1], ['cache', 1, 2]],

@@ -49,13 +49,13 @@ export function labelEditFits(index, before, after) {
   return true;
 }
 
-// A fan can have zero proper intersections while its branches share a
-// vertical shaft. Treat a shared stroke as a reason to try separate turns.
-function sharedTurn(a, b) {
+// A positive span is a shared shaft. At zero, two unrelated paths can
+// look joined at their corners without a proper crossing or shared run.
+function turnOverlap(a, b) {
   if (a.length !== 4 || b.length !== 4 || a[1][0] !== a[2][0] || b[1][0] !== b[2][0]
-    || Math.abs(a[1][0] - b[1][0]) >= 4) return false;
+    || Math.abs(a[1][0] - b[1][0]) >= 4) return -Infinity;
   return Math.min(Math.max(a[1][1], a[2][1]), Math.max(b[1][1], b[2][1]))
-    - Math.max(Math.min(a[1][1], a[2][1]), Math.min(b[1][1], b[2][1])) >= 8;
+    - Math.max(Math.min(a[1][1], a[2][1]), Math.min(b[1][1], b[2][1]));
 }
 
 export function createDataflowProposals({
@@ -228,7 +228,7 @@ export function createDataflowProposals({
       let bends = 0;
       const routes = new Map(), crossedPairs = new Map();
       const crossedFlows = new Set();
-      let contested = false, mergedTurns = 0;
+      let contested = false, mergedTurns = 0, touchingTurns = 0;
       const pinned = new Set(routable.filter(hasPinnedFlowGeometry));
       const labels = new Map(resolvedLabelRects.map(rect => [rect.relation, rect]));
       for (const [index, flow] of routable.entries()) {
@@ -239,9 +239,11 @@ export function createDataflowProposals({
           const peer = pathFor(other).points;
           const count = intersectionCount(points, peer);
           if (!pinned.has(flow) && !pinned.has(other)) {
+            const overlap = turnOverlap(points, peer);
+            if (Math.abs(overlap) < 4) touchingTurns++;
             if (flow.from === other.from || flow.to === other.to) {
               if (count) contested = true;
-              if (sharedTurn(points, peer)) mergedTurns++;
+              if (overlap >= 8) mergedTurns++;
             }
             if (flow.from === other.to && flow.to === other.from
               && (routeBends >= 4 || peer.length >= 6)) contested = true;
@@ -312,7 +314,7 @@ export function createDataflowProposals({
         options.push({ flow, side, rail, points });
       }
       const compactOptions = automaticShowcase ? compactBottomBypasses(routes) : [];
-      Object.assign(capture, { crossings, crossedPairs, bends, routes, options, compactOptions, contested, mergedTurns,
+      Object.assign(capture, { crossings, crossedPairs, bends, routes, options, compactOptions, contested, mergedTurns, touchingTurns,
         width: viewBox[0], height: viewBox[1] });
     }
     const svg = renderSvg();
