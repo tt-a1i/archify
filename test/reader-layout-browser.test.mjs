@@ -573,6 +573,36 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       assert.deepEqual(capped.geometry, initial.geometry);
     });
 
+    check('tall Class and ERD grids use available reading width once vertical scrolling is unavoidable', async ({ scratch, load, evaluate, snapshot, viewport, stable }) => {
+      for (const type of ['class', 'erd']) {
+        const attributes = Array.from({ length: 7 }, (_, i) => ({ name: 'field' + i, type: 'text' }));
+        const boxes = Array.from({ length: 24 }, (_, i) => ({
+          id: 'item' + i, label: 'Item' + i, row: Math.floor(i / 3), col: i % 3, attributes,
+          ...(type === 'class' ? { kind: 'record' } : {}),
+        }));
+        const input = path.join(scratch, type + '.json');
+        const output = path.join(scratch, type + '.html');
+        fs.writeFileSync(input, JSON.stringify({
+          schema_version: 1, diagram_type: type, meta: { title: 'Inventory' },
+          [type === 'class' ? 'types' : 'entities']: boxes,
+        }));
+        await renderFixture(type, input, output);
+        await load(output);
+        const initial = await snapshot(type + '-scroll');
+        assert.equal(initial.overflow, 'authored');
+        const scale = () => evaluate("document.querySelector('.diagram-container > svg').getScreenCTM().a");
+        assert.ok(Math.abs(await scale() - 1) < 0.005, type + ' has room for source-size fields');
+        await viewport(1024, 2200);
+        await stable();
+        // Supplementary cards can remain below a fully visible diagram.
+        assert.equal((await snapshot(type + '-fit')).overflow, null);
+        assert.ok(await evaluate("document.querySelector('.diagram-container > svg').getBoundingClientRect().bottom <= innerHeight"));
+        await viewport(1440, 900);
+        await stable();
+        assert.deepEqual((await snapshot(type + '-return')).geometry, initial.geometry);
+        assert.ok(Math.abs(await scale() - 1) < 0.005);
+      }
+    });
     check('automatic width-first content favors reading width while small canvases cap enlargement', async ({ scratch, send, evaluate, stable, snapshot, load, inactive }) => {
       function readerFixture(name, width, height, attributes) {
         const original = fs.readFileSync(artifacts.architecture, 'utf8');

@@ -678,6 +678,10 @@ The source split narrows maintenance scope while preserving runtime dependencies
   `data-reader-fit="width-first"` selects available desktop reading width;
   `data-reader-fit="intrinsic-height"` selects height fitting. Both declare
   automatic canvases and share the existing readability and enlargement limits.
+  Automatic Class and ERD canvases also request `data-reader-scroll-fit="source"`.
+  When the diagram already needs vertical scrolling at the text floor, the
+  Reader uses spare width to move back toward source-size fields. It caps that
+  increase at the viewport and applies it gradually near a one-screen fit.
   Automatic Sequence and Waterfall canvases, and intrinsic v2 Workflow canvases
   with expanded vertical stacks, declare `width-first`. A compact automatic
   Sequence can fit the first screen while preserving authored text sizes;

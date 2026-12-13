@@ -14227,6 +14227,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       var readerFit = svg && svg.getAttribute('data-reader-fit');
       var fitCards = svg && svg.hasAttribute('data-reader-fit-cards');
       var widthFirstReading = readerFit === 'width-first';
+      var scrollAtSourceSize = readerFit === 'intrinsic-height' && svg.getAttribute('data-reader-scroll-fit') === 'source';
       var automaticSequence = widthFirstReading && svg.hasAttribute('data-sequence-column-fit');
       var readingScroll = widthFirstReading;
       var measuredHeightFit = readerFit === 'intrinsic-height' || widthFirstReading;
@@ -14594,9 +14595,18 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         // a late header reflow can select an enlarged, scrolling diagram
         // even though its original size still fits the screen.
         var fitFloor = Math.max(readableWidth, primaryWidth + chrome.diagramX) + (docked ? railExtra : 0);
-        readingScroll = widthFirstReading && Math.min(desiredWidth + SAFE_BOTTOM_GAP * ratio, maxWidth) < fitFloor;
+        var availableWidth = desiredWidth + SAFE_BOTTOM_GAP * ratio;
+        readingScroll = widthFirstReading && Math.min(availableWidth, maxWidth) < fitFloor;
         if (readingScroll) {
           desiredWidth = maxWidth;
+          settledCap = 0;
+        } else if (scrollAtSourceSize && availableWidth < fitFloor) {
+          // Dense field lists already need page scroll. Restore one pixel of
+          // reading width per pixel of shortfall, up to the original scale.
+          // This avoids a jump when just one row slips below the fold.
+          readingScroll = true;
+          var sourceWidth = viewBox.width + chrome.diagramX + (docked ? railExtra : 0);
+          desiredWidth = Math.min(sourceWidth, fitFloor + (fitFloor - availableWidth));
           settledCap = 0;
         }
         // Only a binding enlargement cap needs a separate normal reader area.

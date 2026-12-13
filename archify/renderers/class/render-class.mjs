@@ -1947,7 +1947,7 @@ ${renderMembers(type)}${changeBadge ? `\n          ${changeBadge}` : ''}
   function renderSvg() {
     // Like the ERD, an automatic canvas lets the reader scroll a tall model
     // instead of shrinking member rows past legibility.
-    const readerFit = cd.meta?.viewBox ? '' : ` data-reader-fit="intrinsic-height" data-reader-min-text="${readerMinimumTextPx}"`;
+    const readerFit = cd.meta?.viewBox ? '' : ` data-reader-fit="intrinsic-height" data-reader-min-text="${readerMinimumTextPx}" data-reader-scroll-fit="source"`;
     return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(cd.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-class-ui=""${readerFit}>
 ${svgAccessibleText(cd.meta, 'class')}
 ${renderDefinitions(renderMarkerDefs())}

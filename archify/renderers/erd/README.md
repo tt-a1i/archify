@@ -203,12 +203,12 @@ outlines the matching badges; a relationship end recolours that glyph wherever
 it is drawn and fades routes that do not carry it. Static exports keep the plain
 legend.
 
-A canvas taller than one screen is a normal schema, not a defect. An automatic
-canvas declares `data-reader-fit="intrinsic-height"` and
-`data-reader-min-text="7.5"`, which is the Reader's permission to narrow a tall
-schema down to the point where the page fits — never below that declared minimum,
-so the field rows stay readable and anything taller than that scrolls; an
-authored `meta.viewBox` keeps the authored fit contract. Field rows, their types,
+An automatic canvas declares `data-reader-fit="intrinsic-height"` and
+`data-reader-min-text="7.5"` so the Reader can fit a schema to the page.
+When it already needs vertical scrolling at the text floor,
+`data-reader-scroll-fit="source"` lets field rows use more desktop width
+up to their original scale. An authored `meta.viewBox` keeps its fit contract.
+Field rows, their types,
 and the key glyph carry `data-detail="context"` on the text itself, because the
 Reader sizes the diagram from the texts that declare a level — a field that is
 only context inside a row group would be shrunk past the readable floor on a tall

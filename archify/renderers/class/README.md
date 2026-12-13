@@ -124,8 +124,9 @@ vertical one. `labelAt`, `labelDx`/`labelDy`, and `labelSegment` override it.
 ## Reader and export
 
 An automatic canvas declares `data-reader-fit="intrinsic-height"` and a 7.5px
-reader text floor, like the ERD, so a tall model scrolls instead of shrinking
-members past legibility. The legend lists the relationship kinds present, drawn
+reader text floor. If the model still needs scrolling at that floor,
+`data-reader-scroll-fit="source"` uses available desktop width to show
+members closer to their original size. The legend lists the relationship kinds present, drawn
 in their own notation; hovering or focusing an entry dims the other kinds. Every
 type is a focusable node whose passport shows its kind and `sublabel`; supplied
 `sources` appear as repository evidence. The notation lives in the SVG's own

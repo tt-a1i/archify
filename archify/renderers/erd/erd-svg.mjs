@@ -204,7 +204,7 @@ ${rows}${changeBadge ? `\n          ${changeBadge}` : ''}
     // canvas declares its height as intrinsic so the desktop reader scrolls
     // instead of shrinking the tables. An authored meta.viewBox stays
     // authoritative and keeps the established Viewer contract.
-    const readerFit = er.meta?.viewBox ? '' : ' data-reader-fit="intrinsic-height"';
+    const readerFit = er.meta?.viewBox ? '' : ' data-reader-fit="intrinsic-height" data-reader-scroll-fit="source"';
     const readerMinimumText = er.meta?.viewBox ? '' : ` data-reader-min-text="${readerMinimumTextPx}"`;
     return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(er.meta)} data-erd-ui="cards"${readerFit}${readerMinimumText}>
 ${svgAccessibleText(er.meta, 'erd')}
