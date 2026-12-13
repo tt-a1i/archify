@@ -306,7 +306,8 @@ export function excalidrawScene(svg, { preset, style, variable }) {
         const y = attr(run, 'y');
         rows.set(y, [rows.get(y), content(run)].filter(Boolean).join(' '));
       }
-      lines.push(...rows.values());
+      const change = attr(section, 'data-er-row') !== null ? attr(section, 'data-change') : null;
+      for (const row of rows.values()) lines.push(changeLabel(change, row));
     }
     text(lines.join('\n'), card.x + card.width / 2, card.y + card.height / 2, size, color('text'), 'center', card);
   }

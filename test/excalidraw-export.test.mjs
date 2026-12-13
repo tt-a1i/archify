@@ -168,6 +168,20 @@ test('the same SVG and offline artifact preserve full routed geometry, decoded l
   assert.deepEqual(ofType(scene, 'arrow')[1].points, [[0, 0], [-30, 0], [-30, 30]]);
 });
 
+test('checkout ledger ERD exports the change marker on the editable field', async () => {
+  const input = path.join(skillRoot, 'examples/checkout-ledger.erd.json');
+  const output = path.join(tmp, 'ledger-erd.excalidraw');
+  const result = await runCli(['export-excalidraw', 'erd', input, output], { capture: true });
+  assert.equal(result.status, 0, result.stderr);
+  const scene = JSON.parse(fs.readFileSync(output, 'utf8'));
+  const label = scene.elements.find(el => el.containerId === 'node-orders' && el.type === 'text');
+  for (const value of [label.text, label.originalText]) {
+    const lines = value.split('\n');
+    assert.deepEqual(lines.filter(line => line.includes('ledger_ref')), ['+ ledger_ref uuid']);
+    assert.ok(lines.includes('status varchar(32)'));
+  }
+});
+
 test('checkout ledger changes stay visible in bound node and edge labels', async () => {
   const input = path.join(skillRoot, 'examples/checkout-ledger.architecture.json');
   const output = path.join(tmp, 'ledger.excalidraw');
