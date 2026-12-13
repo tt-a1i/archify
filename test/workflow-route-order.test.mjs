@@ -16,6 +16,36 @@ const cli = path.resolve(__dirname, '..', 'archify', 'bin', 'archify.mjs');
 const fixture = path.join(__dirname, 'fixtures', 'workflow-first-draft', 'agent-tool-call.workflow.json');
 const load = () => JSON.parse(fs.readFileSync(fixture, 'utf8'));
 
+test('a side-pinned exit stays straight by aligning its free port and sliding its label past an arrival', () => {
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow', meta: { title: 'Access', output: 'access.html' },
+    lanes: [{ id: 'ui', label: 'Share' }, { id: 'api', label: 'Access' }],
+    nodes: [
+      { id: 'link', type: 'frontend', label: 'Share', lane: 'ui', col: 1 },
+      { id: 'gate', type: 'backend', label: 'Access', lane: 'api', col: 0 },
+      { id: 'download', type: 'backend', label: 'Download', lane: 'api', col: 2 },
+    ],
+    edges: [
+      { id: 'arrival', from: 'link', to: 'gate', fromSide: 'bottom', toSide: 'right', label: 'Shared link' },
+      { id: 'exit', from: 'gate', to: 'download', fromSide: 'right', toSide: 'left', label: 'Export' },
+    ],
+  };
+  const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(result.ok, true, result.error);
+  const { edges, nodes, labels } = result.receipt;
+  const arrival = edges.find(edge => edge.id === 'arrival').points;
+  const exit = edges.find(edge => edge.id === 'exit').points;
+  const gate = nodes.find(node => node.id === 'gate');
+  assert.equal(exit.length, 2, 'a small port offset should not force a U-shaped route');
+  assert.equal(exit[0][1], exit[1][1]);
+  assert.equal(exit[0][0], gate.x + gate.width);
+  assert.equal(exit[1][0], nodes.find(node => node.id === 'download').x);
+  assert.equal(exit[0][0], arrival.at(-1)[0]);
+  assert.ok(Math.abs(exit[0][1] - arrival.at(-1)[1]) >= 14, 'keep the shared ports distinct');
+  const label = labels.find(entry => entry.label === 'Export');
+  assert.ok(label.x - label.width / 2 > arrival[0][0] + 4, 'keep the label clear of the vertical arrival');
+});
+
 test('automatic exception routes find free space without moving nodes out of their authored lanes and columns', () => {
   // Reduced synthetic failure: a lower exception and a normal arrival occupy
   // the fixed offset tracks. Neither dropping the branch nor changing its

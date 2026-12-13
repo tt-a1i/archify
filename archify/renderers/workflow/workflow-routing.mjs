@@ -1,6 +1,6 @@
 import { throwDiagnosticError, withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
 import {
-  anchor, automaticPortSpread, chosenSide, collectAmbiguousCorridors,
+  alignAutomaticFacingPorts, anchor, automaticPortSpread, chosenSide, collectAmbiguousCorridors,
   collectArrowheadCollisions, hasAuthoredLabelPlacement, isFinitePoint, joinRoutePoints, labelPoint,
   legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide,
   normalizeRoutePoints, polylineBendContacts, polylinePath, rectsOverlap,
@@ -178,6 +178,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     edgeIndexByEdge, gapYBetween,
   } = scene;
 
+  const fixedGeometry = preservesWorkflowAbsoluteGeometry(workflow);
   const obstacleGrid = createSpatialGrid(OBSTACLE_CELL);
   let leftmostNodeEdge = Infinity;
   let rightmostNodeEdge = 0;
@@ -298,7 +299,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       if (lx - label.width / 2 !== label.x || ly - EDGE_LABEL_ASCENT !== label.y) continue;
 
       const delta = Math.max(0, lastLaneBottom + 4 - label.y);
-      if (!delta || preservesWorkflowAbsoluteGeometry(workflow)) return null;
+      if (!delta || fixedGeometry) return null;
       const shifted = points.slice();
       shifted[i] = [x, y + delta];
       shifted[i + 1] = [endX, y + delta];
@@ -1046,6 +1047,24 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       const preferredEnd = primaryPorts?.to && primary
         ? primaryPorts.to
         : anchor(to, candidateSides.toSide);
+      // A side pin selects a face, not its midpoint. Keep the shared slot
+      // and let the free end meet it instead of detouring around a tiny offset.
+      if (primary && primaryPorts && !hasAuthoredLabelPlacement(edge)
+        && !fixedGeometry) {
+        const { fromSide, toSide } = candidateSides;
+        const aligned = alignAutomaticFacingPorts(edge, from, to, preferredStart, preferredEnd,
+          fromSide, toSide, primaryPorts, {
+            accept: ([a, b]) => primaryPorts.from
+              ? automaticPortClearance(edge, to, toSide)(b)
+              : automaticPortClearance(edge, from, fromSide)(a),
+          });
+        const points = [aligned.start, aligned.end];
+        if ((aligned.start !== preferredStart || aligned.end !== preferredEnd)
+          && readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)) {
+          plans.push({ family: 'aligned-facing', points, fromSide, toSide,
+            cost: readableCandidateCost(edge, points, -1, naturalFromSide, naturalToSide) });
+        }
+      }
       const starts = automaticPortCandidates(edge, from, candidateSides.fromSide, preferredStart, to);
       const ends = automaticPortCandidates(edge, to, candidateSides.toSide, preferredEnd, from);
       const [start] = starts;

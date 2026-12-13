@@ -804,6 +804,35 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     return { rawCandidates, candidates, outsideRight };
   }
 
+  // Fit a direct caption in the clear part of its own span. Remember the
+  // choice with the candidate so later routes see exactly the box we paint.
+  const directLabels = new WeakMap();
+  const fixedGeometry = preservesWorkflowAbsoluteGeometry(workflow);
+  function directLabelPoint(edge, points) {
+    const preferred = labelPoint(edge, points);
+    if (!edge.label || !isReadableAutomaticRoute(edge) || fixedGeometry
+      || points[0][1] !== points[1][1]) return preferred;
+    if (directLabels.has(points)) return directLabels.get(points);
+    const width = workflowLabelWidth(edge.label, edge);
+    const room = (Math.abs(points[1][0] - points[0][0]) - width) / 2 - 8;
+    if (room < TRACK_PITCH_PX) return preferred;
+    const [cx, y] = preferred;
+    for (const offset of symmetricTrackOffsets(TRACK_PITCH_PX, Math.min(6, Math.floor(room / TRACK_PITCH_PX)))) {
+      const x = cx + offset;
+      // The overlap check adds 4px. Reserve the remaining 4px of the
+      // preferred 8px clearance before comparing against bent alternatives.
+      const rect = {
+        x: x - width / 2 - 4, y: y - EDGE_LABEL_ASCENT - 4,
+        width: width + 8, height: EDGE_LABEL_HEIGHT + 8,
+      };
+      if (!routeClearsPlacedLabels(edge, points, rect) || !routeLabelClearsNodes(rect)
+        || !routeClearsSceneLabelObstacles(points, rect)) continue;
+      directLabels.set(points, [x, y]);
+      return [x, y];
+    }
+    return preferred;
+  }
+
   function workflowEdgeLabelPoint(edge, points, slide = false, chosen = null) {
     // Offsets move the label after its automatic position is chosen. An
     // explicit zero stays on that position. labelAt remains the absolute point.
@@ -834,7 +863,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
       // by the caller above, after this position is chosen.
       const x = points[0][0];
       let labelSide = 0;
-      if (layoutFeedback.fanInLabelClearance && !preservesWorkflowAbsoluteGeometry(workflow)) {
+      if (layoutFeedback.fanInLabelClearance && !fixedGeometry) {
         // On a failed-route retry, leave the shared arrival side open. The
         // label stays beside its own straight edge, with an 8px mask gap;
         // normal node, route, label and frame checks still decide feasibility.
@@ -846,6 +875,9 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
       }
       return [x + labelSide * (workflowLabelWidth(edge.label, edge) / 2 + 8),
         (points[0][1] + points[1][1]) / 2];
+    }
+    if (!edge.labelAt && !Number.isInteger(edge.labelSegment) && points.length === 2) {
+      return directLabelPoint(edge, points);
     }
     if (edge.labelAt || Number.isInteger(edge.labelSegment) || points.length <= 2) {
       return labelPoint(edge, points);
