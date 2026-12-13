@@ -4,7 +4,7 @@ import {
   collectArrowheadCollisions, hasAuthoredLabelPlacement, isFinitePoint, joinRoutePoints, labelPoint,
   legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide,
   normalizeRoutePoints, polylineBendContacts, polylinePath, rectsOverlap,
-  routeHonorsEndpointSides, segmentRectClearance,
+  routeHonorsEndpointSides, segmentIntersectsRect, segmentRectClearance,
 } from '../shared/geometry.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { createSpatialGrid } from '../shared/spatial-grid.mjs';
@@ -945,9 +945,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     return plans;
   }
 
-  // A straight route through the middle of an aligned pair can extend far
-  // beyond the pair's own lane. Try the two tracks beyond its terminal boxes
-  // before searching a grid. Each face has at most five legal port probes.
+  // For an aligned pair, try two tracks around the crossing route or the
+  // intervening cards. Each face has at most five legal port probes.
   function crossingBypasses(edge, selected, from, to, naturalFromSide, naturalToSide) {
     const horizontal = from.cy === to.cy;
     const { properCrossingCount, sharedCorridorPx, unrelatedBendContactCount } = selected.cost;
@@ -960,14 +959,25 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       if (points.length !== 2 || !properAxisCrossing(a, b, points[0], points[1])) continue;
       blockers.push(nodes.get(other.from), nodes.get(other.to));
     }
-    if (!blockers.length) return [];
     const { direct, interior } = HARD_ROUTE_RHYTHM;
+    let gap = direct;
+    if (!blockers.length) {
+      const span = { start: a, end: b };
+      for (const node of nodes.values()) {
+        if (node !== from && node !== to && segmentIntersectsRect(span, node)) blockers.push(node);
+      }
+      if (!blockers.length) return [];
+      // Clear all the cards, including both endpoint stubs, without
+      // overshooting into a phase heading or the next lane.
+      blockers.push(from, to);
+      gap = interior;
+    }
     const tracks = horizontal ? [
-      ['bottom', Math.max(...blockers.map(n => n.y + n.height)) + direct],
-      ['top', Math.min(...blockers.map(n => n.y)) - direct],
+      ['bottom', Math.max(...blockers.map(n => n.y + n.height)) + gap],
+      ['top', Math.min(...blockers.map(n => n.y)) - gap],
     ] : [
-      ['right', Math.max(...blockers.map(n => n.x + n.width)) + direct],
-      ['left', Math.min(...blockers.map(n => n.x)) - direct],
+      ['right', Math.max(...blockers.map(n => n.x + n.width)) + gap],
+      ['left', Math.min(...blockers.map(n => n.x)) - gap],
     ];
     const axis = horizontal ? 0 : 1;
     function slots(node, side, direction) {

@@ -46,6 +46,34 @@ test('crossing straight corridors leave one direct path and one two-turn bypass 
   }
 });
 
+test('a rejection branch clears the intervening card without wrapping outside the phase', () => {
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Publish a document', output: 'review.html' },
+    lanes: [{ id: 'app', label: 'Editor' }, { id: 'db', label: 'Storage' }],
+    phases: [{ id: 'gate', label: 'Publish', fromCol: 0, toCol: 2 }],
+    nodes: [
+      { id: 'start', lane: 'app', col: 0 },
+      { id: 'check', lane: 'app', col: 1 },
+      { id: 'denied', lane: 'app', col: 2 },
+      { id: 'save', lane: 'db', col: 1 },
+    ].map(node => ({ ...node, type: 'backend', label: node.id })),
+    edges: [
+      { id: 'submit', from: 'start', to: 'check', role: 'main' },
+      { id: 'commit', from: 'check', to: 'save', role: 'main' },
+      { id: 'error', from: 'start', to: 'denied', role: 'error', label: 'forbidden' },
+    ],
+  };
+  const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(result.ok, true, result.error);
+  const { nodes, edges } = result.receipt;
+  const check = nodes.find(node => node.id === 'check');
+  const bypass = edges.find(edge => edge.id === 'error').points;
+  assert.equal(bypass.length, 4);
+  assert.ok(bypass[1][1] < check.y && bypass[2][1] < check.y);
+  assert.ok(edges.filter(edge => edge.id !== 'error').every(edge => edge.points.length === 2));
+});
+
 test('automatic counterflows share a gap as two straight arrows with captions on the outside', () => {
   for (const vertical of [false, true]) {
     const workflow = {
