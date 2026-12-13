@@ -323,7 +323,8 @@
           if (nodeG.hasAttribute('data-change') || nodeG.hasAttribute('data-change-context') || nodeG.closest('[data-change], [data-change-context]')) return;
           if (nodeG.hasAttribute('data-waterfall-start')) return;
           var rawKind = nodeG.getAttribute('data-node-kind') || '';
-          var shapeRect = (TONES.indexOf(rawKind) >= 0 && nodeG.querySelector(':scope > rect.c-' + rawKind)) || nodeG.querySelector(':scope > rect:not(.c-mask)');
+          var shapeRect = (TONES.indexOf(rawKind) >= 0 && nodeG.querySelector(':scope > rect.c-' + rawKind)) ||
+            nodeG.querySelector(':scope > rect:not(.c-mask):not([data-tree-stack])');
           if (!shapeRect) return;
           if (shapeRect.classList.contains('wf-open') || shapeRect.classList.contains('wf-span') || shapeRect.classList.contains('wf-solid')) return;
           var kind = '';
@@ -455,6 +456,9 @@
             (computedDash && computedDash !== 'none') ||
             edge.classList.contains('cl-dashed') ||
             edge.classList.contains('a-security') || edge.classList.contains('a-dashed');
+          // A direct line-style override wins over the original semantic
+          // class, including on a detached, theme-locked export clone.
+          if (edge.style.strokeDasharray) isDashedEdge = edge.style.strokeDasharray !== 'none';
           var isTreeBranch = edge.classList.contains('tree-edge') || edge.hasAttribute('data-tree-ancestors');
           if (cfg.edgeDoublePass && !isChangeEdge && !isDashedEdge && !isTreeBranch) {
             var suffix = edge.classList.contains('a-emphasis') ? 'emphasis' : 'default';
@@ -485,5 +489,5 @@
         applyToSvg(svg, preset, theme);
       }
 
-      return { isHandDrawn: isHandDrawn, applyToSvg: applyToSvg, teardown: teardown, sync: sync };
+      return { tones: TONES.slice(), isHandDrawn: isHandDrawn, applyToSvg: applyToSvg, teardown: teardown, sync: sync };
     })();
