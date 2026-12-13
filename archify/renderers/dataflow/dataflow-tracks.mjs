@@ -187,10 +187,23 @@ export function alignReturnTracks(flows, nodes, automaticPorts, flowSides) {
   return earlyTurns;
 }
 
+// A pair above a gap can use the same tracks as a second pair below it.
+// Group by connected vertical spans, including the required corner gap.
+function elbowBands(bundle, clearance) {
+  const bands = [];
+  let bottom = -Infinity;
+  for (const entry of bundle.sort((a, b) => a.low - b.low)) {
+    if (entry.low >= bottom + clearance) bands.push([]);
+    bands.at(-1).push(entry);
+    bottom = Math.max(bottom, entry.high);
+  }
+  return bands;
+}
+
 // Order overlapping elbows from left to right, independent of arrow
 // direction. Rising tracks turn in top-to-bottom order, falling tracks
 // in the reverse order. Reserve at least 8px inside both frame borders.
-export function separateElbows(routable, nodes, pathFor, pathCache, clearance = 0) {
+export function separateElbows(routable, nodes, pathFor, pathCache, clearance = 0, splitBands = false) {
   const bundles = new Map();
   for (const flow of routable) {
     if (hasPinnedFlowGeometry(flow)) continue;
@@ -207,8 +220,14 @@ export function separateElbows(routable, nodes, pathFor, pathCache, clearance = 
       low: Math.min(left[1], right[1]), high: Math.max(left[1], right[1]) });
   }
   for (const bundle of bundles.values()) {
-    const busy = bundle.filter(a => bundle.some(b => b !== a && Math.min(a.high, b.high) > Math.max(a.low, b.low) - clearance));
-    if (busy.length < 2 || busy.length > 4) continue;
+    if (splitBands) {
+      for (const band of elbowBands(bundle, clearance)) spread(band);
+    } else {
+      spread(bundle.filter(a => bundle.some(b => b !== a && Math.min(a.high, b.high) > Math.max(a.low, b.low) - clearance)));
+    }
+  }
+  function spread(busy) {
+    if (busy.length < 2 || busy.length > 4) return;
     const center = stageX(busy[0].stage) + layout.colGap / 2;
     const pitch = Math.min(14, (layout.colGap - layout.stageW - 16) / (busy.length - 1));
     busy.sort((a, b) => a.rank - b.rank);

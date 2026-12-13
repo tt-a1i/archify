@@ -262,6 +262,21 @@ test('successive independent transfers do not form a false junction where their 
   }
 });
 
+test('separate pairs of returns in one gap can reuse clear vertical tracks', () => {
+  const paths = routeGrid(
+    [['input', 0, 0], ['feed', 0, 2], ['draft', 0, 3], ['copy', 0, 4], ['auth', 1, 1], ['db', 1, 4]],
+    [['input', 'auth', 'Code'], ['auth', 'input', 'Keys'],
+      ['draft', 'db', 'Save'], ['copy', 'db', 'Copy'], ['db', 'draft', 'Rows'], ['feed', 'db', 'Data']],
+  );
+  // Both directions in each pair used to share a shaft for nearly a row.
+  for (const [i, j] of [[0, 1], [2, 4]]) {
+    const [a, b] = [paths[i], paths[j]];
+    assert.equal(a.length, 4);
+    assert.equal(b.length, 4);
+    assert.ok(Math.abs(a[1][0] - b[1][0]) >= 8);
+  }
+});
+
 test('a fan with coincident vertical shafts separates its elbows in reading order', () => {
   const [outer, inner, incoming] = routeGrid(
     [['feed', 0, 2], ['db', 1, 0], ['store', 1, 1], ['job', 0, 1], ['cache', 1, 2]],

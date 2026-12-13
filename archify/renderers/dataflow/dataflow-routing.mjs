@@ -372,7 +372,9 @@ export function createDataflowRouting({
           }).length));
     }
 
-    if (separateTracks && !probe) separateElbows(routable, nodes, pathFor, pathCache, splitCorners ? 4 : 0);
+    // Only the final caption retry compares label ownership as well as
+    // crossings. Wait for that check before reusing disjoint tracks.
+    if (separateTracks && !probe) separateElbows(routable, nodes, pathFor, pathCache, splitCorners ? 4 : 0, Boolean(exchanges));
 
     // Preset paths can cross unrelated flows. Prefer a short clear detour, but
     // give resolved crossings the same finite reading cost as Architecture rather
