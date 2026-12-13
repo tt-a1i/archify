@@ -145,6 +145,33 @@ test('band search uses the shared clearance tolerance at a fractional obstacle e
   }
 });
 
+test('a clear slot beside a route and a frame survives whole-row pruning', () => {
+  // The only permitted slot is exactly four pixels from the other shaft
+  // and two from the border, up to the shared clearance tolerance.
+  const scene = bandScene();
+  scene.clearanceBorders = [{ start: [0, 56.5], end: [110, 56.5] }];
+  for (const intrusion of [0.00005, 0.0002]) {
+    const x = 41 + intrusion;
+    scene.routes[1] = { relationIndex: 1, points: [[x, 0], [x, 100]] };
+    const search = pureBandChecks => {
+      let checks = 0;
+      const [placed] = placeAutomaticLabels({
+        ...scene, pureBandChecks,
+        allowsPlacement: rect => {
+          checks++;
+          return rect.x === 45 && rect.y === 46.5;
+        },
+      });
+      return { placed, checks };
+    };
+    const full = search(false);
+    const pruned = search(true);
+    assert.deepEqual(pruned.placed, full.placed);
+    assert.equal(pruned.placed === scene.labels[0], intrusion > 0.0001);
+    assert.ok(pruned.checks < full.checks);
+  }
+});
+
 test('a fractional band keeps blockers that overlap its last station after rounding', () => {
   const scene = bandScene();
   const [label] = scene.labels;

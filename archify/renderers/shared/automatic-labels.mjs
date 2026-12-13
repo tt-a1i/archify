@@ -7,6 +7,13 @@ export function fallbackLabelRouteDistance(label) {
   return label.height * 2;
 }
 
+// A plate overlapping this strip cannot clear the actual straight segment.
+// Keep endpoint caps and diagonals for the exact distance check.
+function clearanceStrip({ start: [x, y], end: [ex, ey] }, clearance) {
+  if (x === ex) return { x: x - clearance, y: Math.min(y, ey), width: 2 * clearance, height: Math.abs(y - ey) };
+  if (y === ey) return { x: Math.min(x, ex), y: y - clearance, width: Math.abs(x - ex), height: 2 * clearance };
+}
+
 // A bounded fallback for an unpinned label whose usual position collides.
 // It never routes an edge, moves a node, expands the canvas, or rewrites input.
 export function placeAutomaticLabels({
@@ -227,7 +234,18 @@ export function placeAutomaticLabels({
     // shaft always fails the exact stroke test. Use just its centerline
     // here. The full stroke and rounded corners are still checked below.
     const shafts = blockedShafts?.get(label.relationIndex) ?? [];
-    const zones = protectedEndpoints.get(label.relationIndex) ?? [];
+    const zones = [...(protectedEndpoints.get(label.relationIndex) ?? []), ...shafts];
+    if (pureBandChecks) {
+      for (const other of segments) {
+        if (other.relationIndex === label.relationIndex) continue;
+        const strip = clearanceStrip(other, 4 - 0.0001);
+        if (strip) zones.push(strip);
+      }
+      for (const border of clearanceBorders) {
+        const strip = clearanceStrip(border, 2 - 0.0001);
+        if (strip) zones.push(strip);
+      }
+    }
     const perSegment = Math.max(1, Math.floor(24_000 / ownSegments.length));
     for (const segment of ownSegments) {
       const { start, end } = segment;
@@ -276,6 +294,24 @@ export function placeAutomaticLabels({
       const sample = { ...label };
       const straight = preferShaftAttachment && ownSegments.length === 1
         && Math.abs(end[axis] - start[axis]) >= 1 && thickness >= 1 && span >= 1;
+      // Reject distant geometry once per segment, before walking its
+      // parallel rows. Round the far edge outward as for bandSpan above.
+      const first = Math.min(...offsets);
+      const extentAcross = Math.max(...offsets) + thickness;
+      const depth = extentAcross - first + 2 * Number.EPSILON * extentAcross;
+      const sweep = horizontal
+        ? { x: low, y: first, width: bandSpan, height: depth }
+        : { x: first, y: low, width: depth, height: bandSpan };
+      const sweepZones = zones.filter(zone => rectsOverlap(sweep, zone));
+      const sweepBlockers = blockers.filter(obstacle => rectsOverlap(sweep, obstacle, 2));
+      const sweepMarkers = arrowheads.filter(({ marker }) => marker && rectsOverlap(sweep, marker.bounds));
+      // Overlap with a rectangle excludes one continuous interval along
+      // the row. Charge the entire run if both ends are blocked by it.
+      const blocksRow = (obstacle, margin) => {
+        const start = horizontal ? obstacle.x : obstacle.y;
+        const end = start + (horizontal ? obstacle.width : obstacle.height);
+        return low + span + margin > start + 0.0001 && end + margin > high + 0.0001;
+      };
       for (const offset of offsets) {
         const across = offset + thickness / 2 - (horizontal ? anchorY : anchorX);
         const acrossSquared = across * across;
@@ -293,10 +329,14 @@ export function placeAutomaticLabels({
         const band = horizontal
           ? { x: low, y: offset, width: bandSpan, height: thickness }
           : { x: offset, y: low, width: thickness, height: bandSpan };
-        const markers = arrowheads.filter(({ marker }) => marker && rectsOverlap(band, marker.bounds));
-        const nearZones = zones.filter(zone => rectsOverlap(band, zone));
-        for (const shaft of shafts) if (rectsOverlap(band, shaft)) nearZones.push(shaft);
-        const nearby = blockers.filter(obstacle => rectsOverlap(band, obstacle, 2));
+        const markers = sweepMarkers.filter(({ marker }) => rectsOverlap(band, marker.bounds));
+        const nearZones = sweepZones.filter(zone => rectsOverlap(band, zone));
+        const nearby = sweepBlockers.filter(obstacle => rectsOverlap(band, obstacle, 2));
+        if (nearby.some(obstacle => blocksRow(obstacle, 2)) || nearZones.some(zone => blocksRow(zone, 0))) {
+          remainingBandProbes -= Math.min(remainingBandProbes, run.length);
+          if (!remainingBandProbes) return best;
+          continue;
+        }
         stationsInRow: for (const position of run) {
           if (!remainingBandProbes) return best;
           remainingBandProbes -= 1;
@@ -634,6 +674,8 @@ export function reservedLabelRect({
   label, points, routes = [], labels = [], components, viewBox = [Infinity, Infinity], placementBottom = Infinity,
 }) {
   const [rect] = placeAutomaticLabels({
+    // Earlier reservations are obstacles, with no route to relabel here.
+    canMove: rect => rect.relationIndex === -1,
     labels: [{ ...label, relationIndex: -1 }, ...labels.map(other => ({ ...other, relationIndex: -2 }))],
     routes: [{ relationIndex: -1, points }, ...routes],
     components,
