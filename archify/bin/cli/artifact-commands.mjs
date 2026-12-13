@@ -58,41 +58,44 @@ async function commandRender(args) {
   if (result.status !== 0) exitFrom(result);
 }
 
-async function commandExportSvg(args) {
+async function commandExport(command, args) {
   const qualityArgs = extractQualityArgs(args);
   const repoArgs = extractRepoRootArgs(qualityArgs.rest);
+  const excalidraw = command === 'export-excalidraw';
   const positional = [];
-  let theme = 'both';
-  let preset;
-  let animateFlow = false;
+  const options = {};
   let json = false;
   const rest = repoArgs.rest;
   for (let index = 0; index < rest.length; index += 1) {
     const arg = rest[index];
+    const option = arg.split('=', 1)[0];
     if (arg === '--json') json = true;
-    else if (arg === '--animate-flow') animateFlow = true;
-    else if (arg === '--theme' || arg === '--preset') {
-      const value = rest[index + 1];
-      if (value === undefined || value.startsWith('--')) {
-        rejectCliArgument(`${arg} requires a value.`, { code: 'cli/missing-option-value', subject: { command: 'export-svg', option: arg } });
+    else if (!excalidraw && arg === '--animate-flow') options.animateFlow = true;
+    else if (option === '--theme' || option === '--preset' || (excalidraw && option === '--style')) {
+      const value = arg === option ? rest[++index] : arg.slice(option.length + 1);
+      if (arg === option && (value === undefined || value.startsWith('--'))) {
+        rejectCliArgument(`${option} requires a value.`, { code: 'cli/missing-option-value', subject: { command, option } });
       }
-      if (arg === '--theme') theme = value; else preset = value;
-      index += 1;
-    } else if (arg.startsWith('--theme=')) theme = arg.slice('--theme='.length);
-    else if (arg.startsWith('--preset=')) preset = arg.slice('--preset='.length);
-    else if (arg.startsWith('--')) {
-      rejectCliArgument(`Unknown export-svg option "${arg}".`, { code: 'cli/unsupported-option', subject: { command: 'export-svg', option: arg } });
+      options[option.slice(2)] = value;
+    } else if (arg.startsWith('--')) {
+      rejectCliArgument(`Unknown ${command} option "${arg}".`, { code: 'cli/unsupported-option', subject: { command, option: arg } });
     } else positional.push(arg);
   }
-  const [type, input, output] = positional;
-  if (!type || !input || !output || positional.length > 3) {
-    rejectCliArgument(`export-svg expects <type> <input.json> <output.svg|stem>.\n\n${usage()}`, { code: 'cli/invalid-arguments', subject: { command: 'export-svg' } });
+  const { EXPORT_TYPES, exportSvgArtifacts, SvgExportError } = await import('../../renderers/shared/svg-export.mjs');
+  const artifact = excalidraw && positional.length === 2 && !EXPORT_TYPES.includes(positional[0]);
+  const [type, source, target] = artifact ? [undefined, ...positional] : positional;
+  if ((!artifact && !type) || !source || !target || positional.length > 3) {
+    const expected = excalidraw ? '<type> <input.json> <output.excalidraw> or <artifact.html> <output.excalidraw>' : '<type> <input.json> <output.svg|stem>';
+    rejectCliArgument(`${command} expects ${expected}.\n\n${usage()}`, { code: 'cli/invalid-arguments', subject: { command } });
   }
-  const { exportSvgArtifacts, SvgExportError } = await import('../../renderers/shared/svg-export.mjs');
+  const input = path.resolve(cliCwd(), source);
+  const output = path.resolve(cliCwd(), target);
+  const exportArtifact = excalidraw
+    ? (await import('../../renderers/shared/excalidraw-export.mjs')).exportExcalidrawArtifact
+    : exportSvgArtifacts;
   try {
-    const receipt = await exportSvgArtifacts({
-      type, input: path.resolve(cliCwd(), input), output: path.resolve(cliCwd(), output),
-      theme, preset, animateFlow, env: rendererEnv(qualityArgs.quality, repoArgs.repoRoot),
+    const receipt = await exportArtifact({
+      type, input, output, ...options, env: rendererEnv(qualityArgs.quality, repoArgs.repoRoot),
     });
     if (json) cliConsole().log(JSON.stringify(receipt, null, 2));
     else for (const entry of receipt.outputs) cliConsole().log(entry.path);
@@ -100,17 +103,10 @@ async function commandExportSvg(args) {
     if (!(error instanceof SvgExportError)) throw error;
     const diagnostics = error.diagnostics.length
       ? error.diagnostics
-      : [diagnostic({ code: error.code || 'export/failed', message: error.message, subject: { command: 'export-svg', type } })];
+      : [diagnostic({ code: error.code || 'export/failed', message: error.message, subject: { command, type } })];
     reportArtifactFailure({
-      command: 'export-svg',
-      json,
-      stage: error.stage || 'export',
-      type,
-      input: path.resolve(cliCwd(), input),
-      output: path.resolve(cliCwd(), output),
-      error: error.message,
-      diagnostics,
-      status: error.stage === 'arguments' ? 2 : 1,
+      command, json, stage: error.stage || 'export', type, input, output,
+      error: error.message, diagnostics, status: error.stage === 'arguments' ? 2 : 1,
     });
   }
 }
@@ -619,4 +615,4 @@ async function commandValidate(args, invocation = {}) {
   if (exitCode !== 0) setCliExitCode(exitCode);
 }
 
-export { commandRender, commandExportSvg, commandPatch, commandPreview, commandCheck, commandValidate };
+export { commandRender, commandExport, commandPatch, commandPreview, commandCheck, commandValidate };

@@ -154,6 +154,35 @@ export function textContent(node) {
   return (node.childNodes || []).map((child) => textContent(child)).join('');
 }
 
+// Native diagrams and draft source maps share the same editable row content.
+export function memberRows(group) {
+  const rows = [];
+  for (const container of visitAst(group)) {
+    if (attr(container, 'data-er-row') === undefined && attr(container, 'data-class-compartment') === undefined) continue;
+    const lines = new Map();
+    for (const el of visitAst(container)) {
+      if (el.tagName !== 'text') continue;
+      const y = attr(el, 'y');
+      if (!lines.has(y)) lines.set(y, []);
+      lines.get(y).push(textContent(el).trim());
+    }
+    rows.push(...lines.values());
+  }
+  return rows;
+}
+
+// data-er-ends lists distinct legend roles, so only the markers tell us
+// which endpoint is optional (or whether both have the same cardinality).
+export function erCardinality(path) {
+  const ends = ['marker-start', 'marker-end'].map(key => {
+    const match = attr(path, key)?.match(/er-(one|many)(-optional)?-(?:start|end)/);
+    if (!match) return;
+    if (match[1] === 'many') return match[2] ? '0..*' : '1..*';
+    return match[2] ? '0..1' : '1';
+  });
+  if (ends.every(Boolean)) return ends;
+}
+
 export function cloneAst(node, parent = null) {
   const copy = { ...node };
   if (parent !== null) copy.parentNode = parent;

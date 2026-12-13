@@ -1066,6 +1066,40 @@ test('Chrome Layout preserves scheduling, mode restoration and Reader handoffs',
       }
     });
 
+    await t.test('a CJK title uses the space up to the toolbar and stacks on narrow desktops', async () => {
+      const titled = variant('cjk-title', `
+        document.querySelector('.header h1').textContent = 'Agent Insight 会话日志到复盘报告的数据流';
+        // Offset the toolbar from the header edge so its width alone cannot predict the overlap.
+        document.querySelector('.toolbar').style.right = '1rem';`);
+      const placement = () => run(`(() => {
+        const header = document.querySelector('.header');
+        const row = header.querySelector('.header-row');
+        const bounds = row.getBoundingClientRect();
+        const title = row.querySelector('h1');
+        const tools = document.querySelector('.toolbar').getBoundingClientRect();
+        const padding = parseFloat(getComputedStyle(header).paddingRight);
+        return {
+          lines: title.getBoundingClientRect().height / parseFloat(getComputedStyle(title).lineHeight),
+          below: bounds.top >= tools.bottom,
+          clear: bounds.right <= tools.left,
+          clearance: tools.left - (header.getBoundingClientRect().right - padding),
+          gap: parseFloat(getComputedStyle(row).columnGap),
+          padding
+        };
+      })()`);
+      await load(browser, titled, { width: 960 });
+      const wide = await placement();
+      assert.equal(wide.lines, 1, 'the full title fits beside the toolbar');
+      assert.ok(!wide.below && wide.clear);
+      assert.ok(wide.clearance >= wide.gap && wide.clearance < wide.gap + 1, JSON.stringify(wide));
+
+      // At 800px the measured space would allow twelve em, but the fallback budget would not.
+      await resize(800);
+      const narrow = await placement();
+      assert.ok(narrow.below);
+      assert.equal(narrow.padding, 0);
+    });
+
     await t.test('automatic observer callbacks handle navigation size, visibility and content changes', async () => {
       await load(browser, file);
       const initial = await state('observer-initial');

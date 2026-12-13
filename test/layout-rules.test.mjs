@@ -2258,7 +2258,8 @@ test('class: obstacle hints keep label masks inside the canvas and clear of mark
   assert.match(failure.stderr, /overlaps type "right"/);
   await assertLabelAtRepair('class', diagram, failure.stderr);
 
-  diagram.types.push(type('below', [610, 281], 160));
+  // Leave only 13px below the type, too little for the 14px label even without padding.
+  diagram.types.push(type('below', [610, 277], 160));
   const blocked = await render('class', diagram);
   assert.match(blocked.stderr, /no placement directly above or below "right" stays clear inside the 800x500 viewBox/);
   assert.deepEqual(suggestedLabelAts(blocked.stderr), []);
@@ -2332,7 +2333,8 @@ test('ERD: obstacle hints keep label masks inside the canvas and clear of domain
   assert.match(failure.stderr, /overlaps entity "right"/);
   await assertLabelAtRepair('erd', diagram, failure.stderr);
 
-  diagram.entities.push(table('below', { pos: [600, 249] }));
+  // Leave only 13px below the entity, too little for the 14px label even without padding.
+  diagram.entities.push(table('below', { pos: [600, 245] }));
   const blocked = await render('erd', diagram);
   assert.match(blocked.stderr, /no placement directly above or below "right" stays clear inside the 800x500 viewBox/);
   assert.deepEqual(suggestedLabelAts(blocked.stderr), []);

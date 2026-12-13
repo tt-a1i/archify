@@ -4,8 +4,9 @@ import crypto from 'node:crypto';
 import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
 import { hasPinnedFlowGeometry } from '../archify/renderers/dataflow/joint-label-routing.mjs';
 import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
+import { withRendererContext } from '../archify/renderers/shared/renderer-context.mjs';
 import { recordDiagnostic, withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
-import { labelPoint, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
+import { collectArrowheadCollisions, labelPoint, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { renderedArrowheadMasks } from './helpers/showcase-validation.mjs';
 import fs from 'node:fs';
@@ -417,6 +418,53 @@ function smallFootprintDiagram(flow) {
     flows: [{ from: 'a', to: 'b', label: 'data', ...flow }],
   };
 }
+
+for (const [authored, qualityProfile, environment, expected] of [
+  ['standard', 'showcase', undefined, 'showcase'],
+  ['showcase', 'standard', undefined, 'standard'],
+  [undefined, 'showcase', undefined, 'showcase'],
+  [undefined, undefined, undefined, undefined],
+  ['showcase', undefined, undefined, 'showcase'],
+  ['standard', undefined, 'showcase', 'showcase'],
+  ['standard', 'showcase', 'standard', 'showcase'],
+  ['showcase', 'standard', 'showcase', 'standard'],
+]) {
+  test(`compileDataflow quality (JSON ${authored}, option ${qualityProfile}, env ${environment})`, () => {
+    const dataflow = smallFootprintDiagram();
+    if (authored === undefined) delete dataflow.meta.quality_profile;
+    else dataflow.meta.quality_profile = authored;
+    const env = environment ? { ARCHIFY_QUALITY_PROFILE: environment } : {};
+    const compile = () => withRendererContext({ env }, () => compileDataflow({ dataflow, qualityProfile }));
+    const original = structuredClone(dataflow);
+    const svg = compile();
+    const root = svg.match(/<svg\b[^>]*>/)[0];
+    assert.equal(root.match(/data-quality-profile="([^"]+)"/)[1], expected ?? 'standard');
+    assert.equal(root.match(/data-quality-gates="([^"]*)"/)?.[1], expected === undefined ? 'advisory' : undefined);
+    if (qualityProfile === undefined && expected) {
+      assert.equal(svg, compileDataflow({ dataflow, qualityProfile: expected }), 'inherited quality must also select the same layout');
+    }
+    assert.deepEqual(dataflow, original);
+
+    // Pin the first label across the vertical route to the archive.
+    dataflow.nodes.push({ id: 'archive', type: 'database', label: 'Archive', stage: 0, row: 2 });
+    dataflow.flows.push({ from: 'a', to: 'archive', label: 'Logs', fromSide: 'bottom', toSide: 'top', labelAt: [100, 270] });
+    dataflow.flows[0].labelAt = [100, 201];
+    const pinned = structuredClone(dataflow);
+    if (expected === 'showcase') assert.throws(compile, /\[composition\/label-route-clearance\] showcase dataflow/);
+    else assert.doesNotThrow(compile);
+    assert.deepEqual(dataflow, pinned);
+  });
+}
+
+test('compileDataflow enforces stage border runs only for a declared profile', () => {
+  const dataflow = smallFootprintDiagram({ via: [[184, 157], [184, 271]] });
+  delete dataflow.meta.quality_profile;
+  dataflow.nodes[1].row = 1;
+  withRendererContext({ env: {} }, () => {
+    assert.doesNotThrow(() => compileDataflow({ dataflow }));
+    assert.throws(() => compileDataflow({ dataflow, qualityProfile: 'standard' }), /\[composition\/container-border-run\]/);
+  });
+});
 
 async function footprintSvg(t, diagram, options) {
   const { result, input, output, env, qualityArgs } = await inspect(t, diagram, options);
@@ -877,6 +925,49 @@ async function renderedInputGeometry(t, diagram) {
   return { html, group, x, y, width, height, paths };
 }
 
+function crowdedOutputDiagram() {
+  const diagram = crowdedInputDiagram();
+  diagram.stages.unshift({ label: 'Source' }, { label: 'Collect' });
+  for (const node of diagram.nodes) node.stage = node.stage === 0 ? 3 : 4;
+  diagram.nodes.at(-1).row = 3;
+  diagram.nodes.push({ id: 'report', type: 'backend', label: 'Report', stage: 4, row: 1 });
+  diagram.flows.push({ id: 'markdown', from: 'combine', to: 'report', label: 'report-markdown' });
+  return diagram;
+}
+
+test('Dataflow omits absolute and relative obstacle hints that hit the adjacent output', async t => {
+  const diagram = crowdedOutputDiagram();
+  diagram.flows[5].label = 'reportTransactionDetails';
+  diagram.flows.push({ id: 'summary', from: 'combine', to: 'output', label: 'downloadFinancialSummary' });
+  const { receipt } = await inspect(t, diagram);
+  const issue = receipt.diagnostics.find(({ message }) => message.includes('Label "reportTransactionDetails" overlaps node "combine"'));
+  assert.ok(issue);
+  for (const edit of [{ labelAt: [951, 330] }, { labelDy: -91 }]) {
+    const applied = structuredClone(diagram);
+    Object.assign(applied.flows[5], edit);
+    const { receipt: failed } = await inspect(t, applied);
+    assert.ok(failed.diagnostics.some(({ code, evidence }) => code === 'composition/label-route-clearance'
+      && evidence.otherRelationship.id === 'markdown' && evidence.clearancePx === 0));
+  }
+  assert.doesNotMatch(issue.message, /labelAt\s*\[|labelD[xy]\s+-?\d/);
+  assert.deepEqual(issue.supportedFixes, []);
+});
+
+test('Dataflow rejects a label pin that compresses five incoming arrows even when layout validation succeeds', async t => {
+  const diagram = crowdedOutputDiagram();
+  diagram.nodes.find(node => node.id === 'output').yOffset = -3;
+  diagram.flows[5].label = 'ConsolidatedTransactionSummaryForRegionalReportingExports';
+  const { receipt } = await inspect(t, diagram);
+  const issue = receipt.diagnostics.find(({ message }) => message.includes('overlaps node "combine"'));
+  assert.ok(issue);
+  diagram.flows[5].labelAt = [960, 446];
+  const { paths, height } = await renderedInputGeometry(t, diagram);
+  assert.equal(height, 58);
+  const routedRelations = diagram.flows.map(relation => ({ relation, points: paths.get(relation.id).points }));
+  assert.equal(collectArrowheadCollisions({ routedRelations }).length, 4);
+  assert.doesNotMatch([issue.message, ...issue.supportedFixes].join(' '), /\[960,\s*446\]/);
+});
+
 test('crowded automatic dataflow inputs separate arrowheads while retaining a straight output and complete text', async t => {
   const diagram = crowdedInputDiagram();
   const actual = await renderedInputGeometry(t, diagram);
@@ -1048,6 +1139,123 @@ function dataflowFailure(options) {
   });
   return { failure, diagnostics };
 }
+
+function crowdedStage() {
+  return {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Stage capacity', output: 'diagram.html', viewBox: [800, 370] },
+    stages: [{ label: 'Input' }, { label: 'Output' }],
+    nodes: [
+      { id: 'a', label: 'A', type: 'backend', stage: 0, row: 0 },
+      { id: 'c', label: 'C', type: 'backend', stage: 0 },
+    ],
+    flows: [],
+  };
+}
+
+function assertMoveOnly(issue) {
+  assert.equal(issue.code, 'dataflow/stage-capacity');
+  assert.deepEqual(issue.supportedFixes, ['Move node "c" to a stage with a free row and at least 10px of node clearance.']);
+  assert.ok(issue.message.includes(issue.supportedFixes[0]));
+  assert.doesNotMatch(issue.message, /Set row|yOffset|-46/);
+}
+
+test('stage capacity filters an offset that leaves a short flow and an overlapping label', async t => {
+  const diagram = crowdedStage();
+  diagram.flows.push({ from: 'a', to: 'c', label: 'Logs' });
+  const { receipt } = await inspect(t, diagram);
+  assertMoveOnly(receipt.diagnostics[0]);
+  Object.assign(diagram.nodes[1], { row: 1, yOffset: -46 });
+  const { receipt: rejected } = await inspect(t, diagram);
+  assert.ok(rejected.diagnostics.some(({ message }) => /too short \(10px; minimum 34px\)/.test(message)));
+  assert.ok(rejected.diagnostics.some(({ message }) => /Label "Logs" overlaps node "a"/.test(message)));
+});
+
+async function applyStageRepair(t, diagram, expectedOffset, options) {
+  const { receipt } = await inspect(t, diagram, options);
+  const issue = receipt.diagnostics.find(d => d.code === 'dataflow/stage-capacity');
+  const fix = issue.supportedFixes[1];
+  assert.equal(fix, `Set row to 1 and yOffset to ${expectedOffset} on node "c".`);
+  assert.ok(issue.message.includes(fix));
+  const [row, yOffset] = fix.match(/-?\d+/g).map(Number);
+  Object.assign(diagram.nodes[1], { row, yOffset });
+  const repaired = await inspect(t, diagram, options);
+  assert.equal(repaired.result.status, 0, JSON.stringify(repaired.receipt.diagnostics));
+  assert.equal(repaired.receipt.ok, true);
+  const { input, output, qualityArgs, env } = repaired;
+  const rendered = await runCliInProcess(['render', 'dataflow', input, output, ...qualityArgs], { env });
+  assert.equal(rendered.status, 0, rendered.stderr);
+  return repaired.receipt;
+}
+
+for (const connected of [false, true]) {
+  test(`stage capacity offers a row and offset that validate and render ${connected ? 'after a rejected slot' : 'without flows'}`, async t => {
+    const diagram = crowdedStage();
+    if (connected) {
+      // The taller neighbor supplies a second candidate with room for the flow.
+      diagram.nodes.push({ id: 'b', label: 'B', type: 'backend', stage: 1, row: 0, height: 96 });
+      diagram.flows.push({ from: 'a', to: 'c', label: 'Logs', labelDy: 30 });
+    }
+    await applyStageRepair(t, diagram, connected ? -8 : -46);
+  });
+}
+
+for (const [width, warning] of [[1600, 'composition/desktop-readability'], [480, 'composition/viewport-height']]) {
+  test(`stage capacity keeps a valid standard repair despite ${warning}`, async t => {
+    const diagram = crowdedStage();
+    diagram.meta.viewBox = [width, 370];
+    diagram.meta.quality_profile = 'showcase';
+    assertMoveOnly((await inspect(t, diagram)).receipt.diagnostics[0]);
+    const repaired = await applyStageRepair(t, diagram, -46, { quality: 'standard' });
+    assert.ok(repaired.composition.issues.some(({ code, severity }) => code === warning && severity === 'warning'));
+  });
+}
+
+test('standard stage capacity requires 4px between a relative label and another route', () => {
+  const dataflow = crowdedStage();
+  dataflow.nodes.push({ id: 'b', label: 'B', type: 'backend', stage: 1, row: 0 },
+    { id: 'd', label: 'D', type: 'backend', stage: 1, row: 1, yOffset: -46 });
+  dataflow.flows = [{ from: 'a', to: 'b', label: 'A' }, { from: 'c', to: 'd', label: 'C' }];
+  const capacity = gap => {
+    // The upper mask starts at y=136 and the repaired lower route runs at y=225.
+    dataflow.flows[0].labelDy = 225 - 136 + gap;
+    return dataflowFailure({ dataflow, qualityProfile: 'standard' }).failure.diagnostics[0];
+  };
+  assertMoveOnly(capacity(0));
+  assertMoveOnly(capacity(3));
+  assert.ok(capacity(4).supportedFixes[1]);
+});
+
+test('standard stage capacity rejects overlapping incoming arrowheads', () => {
+  const dataflow = crowdedStage();
+  // Keep the upper route's interior segment above the 16px Showcase floor.
+  const target = { id: 'b', label: 'B', type: 'backend', stage: 1, row: 0, yOffset: -6, height: 40 };
+  dataflow.nodes.push(target);
+  dataflow.flows = [{ from: 'a', to: 'b', label: 'A' }, { from: 'c', to: 'b', label: 'C' }];
+  const capacity = () => dataflowFailure({ dataflow, qualityProfile: 'standard' }).failure.diagnostics[0];
+  // Only 8px between the tips for two 9.8px arrowheads.
+  assertMoveOnly(capacity());
+  target.height = 50;
+  assert.ok(capacity().supportedFixes[1]);
+});
+
+test('stage capacity checks the whole diagram even without an SVG verifier', () => {
+  const dataflow = crowdedStage();
+  const capacity = options => dataflowFailure({ dataflow, ...options }).failure.diagnostics[0];
+  assertMoveOnly(capacity({ discoverFixes: false }));
+  assertMoveOnly(capacity({ qualityProfile: 'standard', verifyRenderedSvg: () => false }));
+  assertMoveOnly(capacity({ qualityProfile: 'showcase', verifyRenderedSvg: (_svg, _diagram, { complete }) => !complete }));
+  assert.equal(capacity().supportedFixes[1], 'Set row to 1 and yOffset to -46 on node "c".');
+  dataflow.nodes.push({ id: 'b', label: 'B', type: 'backend', stage: 1, row: 0 });
+  // Both pins compile, but one covers the arrowhead and the other is detached.
+  for (const labelAt of [[239, 170], [208, 238]]) {
+    dataflow.flows = [{ from: 'a', to: 'b', label: 'Logs', labelAt }];
+    assertMoveOnly(capacity());
+  }
+  dataflow.flows = [];
+  dataflow.nodes.push({ id: 'd', label: 'D', type: 'backend', stage: 1, row: 0 });
+  assertMoveOnly(capacity());
+});
 
 test('rowless rejected-grid recovery needs a complete Showcase check and keeps inferred rows off the input', async t => {
   const dataflow = rowlessDataflow('rejected-grid-recovery');

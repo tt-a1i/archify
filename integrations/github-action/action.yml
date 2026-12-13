@@ -1,0 +1,91 @@
+name: archify-action
+description: Compare Architecture JSON, check changes in source dependencies and complexity, and update a pull request report.
+
+inputs:
+  mode:
+    description: 'auto, compare, or code-analysis'
+    default: auto
+  base-diagram:
+    description: Workspace-relative base Architecture JSON file. Use with head-diagram.
+  head-diagram:
+    description: Workspace-relative head Architecture JSON file. Use with base-diagram.
+  diagram-path:
+    description: Tracked Architecture JSON path to read from Git. In code-analysis mode, use the head diagram for JS/TS drift.
+  base-ref:
+    description: Local base commit or ref. Defaults to the PR merge base, push before SHA, or the parent of head.
+  head-ref:
+    description: Local head commit or ref. Defaults to the PR head SHA, push after SHA, or HEAD.
+  analysis-path:
+    description: Source directory in Git. Enables Code Analysis in auto mode. Defaults to . in code-analysis mode.
+  language:
+    description: 'Bundled Code Analysis adapter (ts for JavaScript and TypeScript, py, java, or kotlin).'
+    default: ts
+  preset:
+    description: 'SVG preset (classic, signal-flow, blueprint, editorial, sketch, pastel, playbook, notebook).'
+    default: classic
+  theme:
+    description: 'SVG theme (light, dark, or both).'
+    default: both
+  preview-base-url:
+    description: Optional public HTTPS directory URL where the generated SVGs will be hosted.
+  comment-pr:
+    description: Create or update a sticky comment on a same-repository pull request.
+    default: 'true'
+  comment-id:
+    description: Stable identifier for this report. Use different IDs for independent jobs.
+    default: architecture
+  fail-on-drift:
+    description: Fail after reporting diagram regressions, new warnings or errors, or undeclared dependencies.
+    default: 'false'
+  artifact-dir:
+    description: Dedicated workspace-relative output directory.
+    default: .archify-action
+  github-token:
+    description: Optional GitHub Actions token with pull-requests write permission. Leave empty for a dry run.
+
+outputs:
+  summary-markdown:
+    description: Markdown report, also saved as comment.md.
+    value: ${{ steps.archify.outputs.summary-markdown }}
+  artifact-html:
+    description: Workspace-relative path to the first three-state delta HTML, if available.
+    value: ${{ steps.archify.outputs.artifact-html }}
+  svg-light:
+    description: Workspace-relative path to the first light head SVG, if generated.
+    value: ${{ steps.archify.outputs.svg-light }}
+  svg-dark:
+    description: Workspace-relative path to the first dark head SVG, if generated.
+    value: ${{ steps.archify.outputs.svg-dark }}
+  receipt-json:
+    description: Workspace-relative path to the JSON report and verification receipts.
+    value: ${{ steps.archify.outputs.receipt-json }}
+  has-changes:
+    description: 'true if a diagram or selected source changed, otherwise false.'
+    value: ${{ steps.archify.outputs.has-changes }}
+  drift-status:
+    description: 'clean, drift, skipped, or error.'
+    value: ${{ steps.archify.outputs.drift-status }}
+
+runs:
+  using: composite
+  steps:
+    - id: archify
+      shell: bash
+      env:
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_BASE_DIAGRAM: ${{ inputs.base-diagram }}
+        INPUT_HEAD_DIAGRAM: ${{ inputs.head-diagram }}
+        INPUT_DIAGRAM_PATH: ${{ inputs.diagram-path }}
+        INPUT_BASE_REF: ${{ inputs.base-ref }}
+        INPUT_HEAD_REF: ${{ inputs.head-ref }}
+        INPUT_ANALYSIS_PATH: ${{ inputs.analysis-path }}
+        INPUT_LANGUAGE: ${{ inputs.language }}
+        INPUT_PRESET: ${{ inputs.preset }}
+        INPUT_THEME: ${{ inputs.theme }}
+        INPUT_PREVIEW_BASE_URL: ${{ inputs.preview-base-url }}
+        INPUT_COMMENT_PR: ${{ inputs.comment-pr }}
+        INPUT_COMMENT_ID: ${{ inputs.comment-id }}
+        INPUT_FAIL_ON_DRIFT: ${{ inputs.fail-on-drift }}
+        INPUT_ARTIFACT_DIR: ${{ inputs.artifact-dir }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: node "$GITHUB_ACTION_PATH/run.mjs"

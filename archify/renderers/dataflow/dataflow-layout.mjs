@@ -74,9 +74,11 @@ export function measureDataflow(dataflow, qualityProfile) {
   return { automaticShowcase, initialViewBox, contextFontMinimum, measureNode };
 }
 
-export function assignMissingStageRows(dataflow, geometry, { canReorder = !dataflow.flows.some(hasPinnedFlowGeometry) } = {}) {
+export function assignMissingStageRows(dataflow, geometry, {
+  canReorder = !dataflow.flows.some(hasPinnedFlowGeometry), verifyPlacement,
+} = {}) {
   return assignStageRows(dataflow.nodes, dataflow.flows, {
-    canReorder,
+    canReorder, verifyPlacement,
     measureNode: geometry.measureNode,
     areaTop: diagramAreaTop,
     areaBottom: geometry.automaticShowcase ? Infinity : geometry.initialViewBox[1] - layout.stageBottomPad,

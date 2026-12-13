@@ -615,6 +615,7 @@ test('note-only transitions keep their text', async () => {
   }));
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.svg, /data-detail="fine"[^>]*>审批 &lt;通过&gt; &amp; &quot;复核&quot;<\/text>/);
+  assert.doesNotMatch(result.svg, /--archify-read-clip/);
 });
 
 test('structure errors are typed diagnostics with fixes', async () => {
@@ -753,6 +754,8 @@ test('dense automatic exit notes pass public readability validation without losi
     if (!transition.note) continue;
     const owned = labels.filter(({ id }) => id === transition.id);
     assert.equal(owned.length, 1, `one note owner for ${transition.id}`);
+    assert.equal(owned[0].markup.match(/<rect\b/g)?.length, 1);
+    assert.match(owned[0].markup, /--archify-read-clip:/);
     assert.ok(owned[0].markup.includes(`>${transition.note}</text>`));
   }
   assert.equal(fs.readFileSync(fixture, 'utf8'), bytes);

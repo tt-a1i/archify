@@ -11,7 +11,7 @@ import { legendFootprint, measureLegend } from '../shared/legend.mjs';
 
 import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
 import { bandedLayout, validateErGridPlacement } from './grid.mjs';
-import { asArray, cleanAmbiguousCorridorProblems, cleanCrossingProblems, cleanEndpointSideProblems, cleanFlowProblems, cleanLabelRouteClearanceProblems, cleanRouteRhythmProblems, collectLabelCanvasOverflow, isFinitePoint, rectsOverlap, suggestComponentSeparation, suggestLabelObstacleFix } from '../shared/geometry.mjs';
+import { asArray, cleanAmbiguousCorridorProblems, cleanCrossingProblems, cleanEndpointSideProblems, cleanFlowProblems, cleanLabelRouteClearanceProblems, cleanRouteRhythmProblems, collectLabelCanvasOverflow, isFinitePoint, measureLabelObstacleFix, rectsOverlap, relationshipSubject, suggestComponentSeparation } from '../shared/geometry.mjs';
 import { hasAuthoredLabelPlacement } from '../architecture/routing.mjs';
 import { drawnPathRectClearance, hasNewPinnedLabelCompetitor, pinnedLabelFitsNewRoute } from '../shared/route-crossings.mjs';
 import { fallbackLabelRouteDistance } from '../shared/automatic-labels.mjs';
@@ -128,20 +128,22 @@ export function createErdValidation({ er, template, sourceEvidence, discoverFixe
     return { paths, halfStrokes, labels };
   }
 
-  function pinnedLabelsStayClear(before, after) {
+  function pinnedLabelsStayClear(before, after, movedLabelIndex) {
     for (const index of before.labels.keys()) {
       if (!after.labels.has(index)) return false;
     }
     for (const [index, label] of after.labels) {
       const previous = before.labels.get(index);
       const limit = fallbackLabelRouteDistance(label.rect);
-      if (previous) {
-        const allowedDistance = previous.distance <= limit
-          ? Math.min(limit, Math.max(previous.distance + 2, 14))
-          : previous.distance + 0.0001;
-        if (label.distance > allowedDistance) return false;
-      } else if (!pinnedLabelFitsNewRoute(index, { ...label, paths: after.paths }, after.halfStrokes.get(index), limit)) {
-        return false;
+      if (index !== movedLabelIndex) {
+        if (previous) {
+          const allowedDistance = previous.distance <= limit
+            ? Math.min(limit, Math.max(previous.distance + 2, 14))
+            : previous.distance + 0.0001;
+          if (label.distance > allowedDistance) return false;
+        } else if (!pinnedLabelFitsNewRoute(index, { ...label, paths: after.paths }, after.halfStrokes.get(index), limit)) {
+          return false;
+        }
       }
 
       for (const [route, path] of after.paths) {
@@ -300,7 +302,7 @@ export function createErdValidation({ er, template, sourceEvidence, discoverFixe
 
   function validateEr(plan, scene, {
     probe = false, discoverFixes: offerFixes = discoverFixes && !probe,
-    rejectCrossings = probe, resizedEntityId, geometryConflicts,
+    rejectCrossings = probe, resizedEntityId, geometryConflicts, movedLabelIndex,
   } = {}) {
     const { pathFor, connectionEndpointSide, erLabelPoint, collapsedRoutes } = plan;
     const { measuredEntities, bands, entities, domainGroups, domainCaptions, viewBox } = scene;
@@ -721,22 +723,45 @@ export function createErdValidation({ er, template, sourceEvidence, discoverFixe
       });
     }
     const labelObstacles = [...entities.values(), ...domainCaptions];
+    let remainingLabelProbes = canProbe ? 4 : 0;
     for (const rect of labelRects) {
+      let verifyLabel;
       for (const entity of entities.values()) {
         if (!rectsOverlap(rect, entity, -2)) continue;
-        const hint = finiteEntityGeometry
-          ? `\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, entity, 'entity', viewBox, labelObstacles, {
+        const supportedFixes = [];
+        const measured = remainingLabelProbes
+          ? measureLabelObstacleFix(rect, rect.lx, rect.ly, entity, 'entity', viewBox, labelObstacles, {
             strictObstacles: true,
-          })}` : '';
-        addGeometryProblems(
-          [`Label "${rect.label}" overlaps entity "${entity.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.${hint}`],
-          [rect.relationIndex, rectGeometry(rect), rectGeometry(entity)],
-        );
+            repairFits(edit) {
+              if (!remainingLabelProbes) return false;
+              remainingLabelProbes -= 1;
+              verifyLabel ??= sceneProbe(false, rect.relationIndex);
+              const changes = Object.entries(edit).map(([field, value]) => ({
+                op: Object.hasOwn(rect.relation, field) ? 'replace' : 'add',
+                path: `/relationships/${rect.relationIndex}/${field}`, value,
+              }));
+              if (!verifyLabel(changes, applyRepairChanges)) return false;
+              supportedFixes.push(changes.map(({ path, value }) => `set ${path} to ${JSON.stringify(value)}`).join(' and '));
+              return true;
+            },
+          }) : null;
+        const hint = measured ? `\n${measured.message}` : '';
+        const message = `Label "${rect.label}" overlaps entity "${entity.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.${hint}`;
+        addGeometryProblems([message], [rect.relationIndex, rectGeometry(rect), rectGeometry(entity)]);
+        if (!probe) overlapDetails.push({
+          code: 'layout/constraint', severity: 'error', message,
+          subject: relationshipSubject('erd', 'relationships', rect.relationIndex, rect.relation),
+          supportedFixes,
+        });
       }
     }
+    // Standard still needs a clear slot for the edited label, without imposing
+    // showcase clearance on every other label in the diagram.
     addGeometryProblems(cleanLabelRouteClearanceProblems({
       relations: routableRelationships,
-      labels: labelRects,
+      labels: movedLabelIndex !== undefined && !showcaseQuality
+        ? labelRects.filter(rect => rect.relationIndex === movedLabelIndex) : labelRects,
+      showcaseOnly: movedLabelIndex === undefined,
       endpointIds: new Set(entities.keys()),
       pathFor,
       diagramType: 'erd',
@@ -882,14 +907,15 @@ export function createErdValidation({ er, template, sourceEvidence, discoverFixe
   }
 
   let baselineGeometry;
-  function sceneProbe(includeExactResult) {
+  function sceneProbe(includeExactResult, movedLabelIndex) {
     return referenceProbe(er, 'relationships', (diagram, options) => {
       const candidate = compileErd(diagram, options);
-      if (candidate.repairSceneFits(baselineGeometry ??= relationshipRepairGeometry(getRelationshipPlan()))) return candidate;
+      baselineGeometry ??= relationshipRepairGeometry(getRelationshipPlan());
+      if (candidate.repairSceneFits(baselineGeometry, movedLabelIndex)) return candidate;
     }, { template, sourceEvidence, qualityProfile, hasVisibleLegend: erLegendEntries.length > 0, includeExactResult });
   }
 
-  function repairSceneFits(previousGeometry) {
+  function repairSceneFits(previousGeometry, movedLabelIndex) {
     const glyphBoxes = relationships.filter(renderableRelationship).flatMap(relationship => {
       const { points } = getRelationshipPlan().pathFor(relationship);
       return points.length < 2 ? [] : [
@@ -898,9 +924,10 @@ export function createErdValidation({ er, template, sourceEvidence, discoverFixe
       ];
     });
     return !collectLabelCanvasOverflow({ labels: glyphBoxes, viewBox: scene.viewBox, tolerance: 0 }).length
-      && validateEr(getRelationshipPlan(), scene, { probe: true, rejectCrossings: showcaseQuality })
+      && validateEr(getRelationshipPlan(), scene, { probe: true, rejectCrossings: showcaseQuality, movedLabelIndex })
       && sceneGeometryConflicts(getRelationshipPlan(), scene, showcaseQuality).next().done
-      && pinnedLabelsStayClear(previousGeometry, relationshipRepairGeometry(getRelationshipPlan()));
+      // A deliberate label move may take it farther from its own route.
+      && pinnedLabelsStayClear(previousGeometry, relationshipRepairGeometry(getRelationshipPlan()), movedLabelIndex);
   }
   return { renderableRelationship, rebuildScene, bandGridRepair, captionGapX, referenceCandidates, relationshipRepairGeometry, pinnedLabelsStayClear, entityResizeResult, rectGeometry, canvasOverflow, sceneGeometryConflicts, relationshipPathIsOrthogonal, crowdedMarkerPorts, withinSceneRepairBudget, validateEr, sceneProbe, repairSceneFits };
 }

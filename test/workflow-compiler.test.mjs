@@ -562,6 +562,11 @@ test('readable-v2 separates approval branches in the checked-in workflow example
   assert.notDeepEqual(denied[0], approved[0], 'approval outcomes need distinct exits');
   assert.equal(result.receipt.edges.length, workflow.edges.length);
   assert.equal(result.receipt.labels.find(({ edge }) => edge === 'approval-denied').label, 'denied');
+  // The authored bottom-channel and its label segment must stay put.
+  assert.deepEqual(edgePoints(result.svg, 'record-result'), [
+    [1002, 547], [1002, 579], [495.2, 579], [495.2, 547],
+  ]);
+  assert.equal(edgeLabelRect(result.svg, 'record-result').y, 559);
 });
 
 test('fixed-v1 keeps valid phase and group spans independent of label measurement', () => {
@@ -2088,6 +2093,102 @@ test('a dense automatic first draft routes between columns without crossings', (
   const workflow = readJson(path.join(__dirname, 'fixtures', 'workflow-dense-automatic.json'));
   const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics, null, 2));
+  assertBottomLabelClearance(result.svg, workflow, 'result-loop');
+  assert.deepEqual(result.receipt.viewBox, [814, 786]);
+});
+
+function assertBottomLabelClearance(svg, workflow, edge) {
+  const lane = laneFrameRect(svg, workflow.lanes.length - 1);
+  const mask = edgeLabelRect(svg, edge);
+  assert.equal(mask.y - (lane.y + lane.height), 4, edge);
+}
+
+function deliveryWorkflow() {
+  return {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Delivery', output: 'delivery.html' },
+    lanes: ['input', 'process', 'output'].map(id => ({ id, label: id })),
+    mainPath: ['authorize', 'dispatch'],
+    nodes: [
+      { id: 'authorize', lane: 'input', col: 5, width: 92 },
+      { id: 'dispatch', lane: 'process', col: 5, width: 92 },
+      { id: 'email', lane: 'output', col: 3, width: 190 },
+      { id: 'print', lane: 'output', col: 4, width: 190 },
+      { id: 'store', lane: 'output', col: 5, width: 190 },
+    ].map(node => ({ ...node, type: 'backend', label: node.id, sublabel: 'Delivery' })),
+    edges: [
+      { from: 'authorize', to: 'dispatch', role: 'main', label: 'Approved' },
+      { id: 'send', from: 'dispatch', to: 'email', role: 'branch', label: 'Email to each recipient' },
+      { id: 'copy', from: 'dispatch', to: 'print', role: 'branch', label: 'Batch report' },
+      { id: 'save', from: 'dispatch', to: 'store', role: 'branch', label: 'Internal document archive' },
+    ],
+  };
+}
+
+test('an outside-right branch clears the output lane before widening the canvas', () => {
+  // The middle output blocks the label of the far branch. Expanding right
+  // until it clears all three outputs made every sublabel too small to read.
+  const workflow = deliveryWorkflow();
+  const { svg, receipt } = compileSuccessfully(workflow, 'showcase');
+  assert.equal(receipt.edges.length, workflow.edges.length);
+  assertBottomLabelClearance(svg, workflow, 'send');
+});
+
+test('outside-right recovery can expand when lowering send crosses the print return', () => {
+  const workflow = deliveryWorkflow();
+  workflow.meta.legend = { mode: 'hidden' };
+  const placement = {
+    authorize: { col: 4 },
+    email: { width: 174, yOffset: 8 },
+    print: { width: 160, yOffset: 7 },
+    store: { width: 150, yOffset: 2 },
+  };
+  workflow.nodes = workflow.nodes.map(({ sublabel, ...node }) => ({ ...node, ...placement[node.id] }));
+  workflow.edges.push(
+    { id: 'store-print', from: 'store', to: 'print', role: 'return', label: 'Retry' },
+    { id: 'print-authorize', from: 'print', to: 'authorize', role: 'return', label: 'Record status' },
+  );
+  const { receipt } = compileSuccessfully(workflow, 'showcase');
+  assert.equal(receipt.edges.length, workflow.edges.length);
+  assert.equal(receipt.labels.find(({ edge }) => edge === 'print-authorize').label, 'Record status');
+});
+
+test('a bottom bypass can keep its track when lowering it forces a later shared corridor', () => {
+  const workflow = readJson(path.join(__dirname, 'fixtures', 'workflow-dense-automatic.json'));
+  workflow.edges.push({ id: 'extra', from: 'stream', to: 'native', role: 'branch', label: 'Record status' });
+  const { receipt } = compileSuccessfully(workflow, 'showcase');
+  assert.equal(receipt.edges.length, workflow.edges.length);
+  assert.equal(receipt.labels.find(({ edge }) => edge === 'extra').label, 'Record status');
+});
+
+test('a selected bottom bypass moves only its label track and respects authored controls', () => {
+  const workflow = readJson(path.join(__dirname, 'fixtures', 'workflow-viewport', 'order-reflow.workflow.json'));
+  const id = 'ship_to_manual';
+  const { svg, receipt } = compileSuccessfully(workflow);
+  assertBottomLabelClearance(svg, workflow, id);
+  const shifted = edgePoints(svg, id);
+  for (const control of [{ labelSegment: 1 }, { labelDx: 0 }, { labelDy: 0 }, { bias: 0.5 }]) {
+    const pinned = structuredClone(workflow);
+    Object.assign(pinned.edges.find(edge => edge.id === id), control);
+    const original = compileSuccessfully(pinned);
+    assert.deepEqual(receipt.viewBox, original.receipt.viewBox);
+    const points = edgePoints(original.svg, id);
+    // The unshifted mask overlaps the lane by 4px, so both bends need 8px.
+    points[1][1] += 8;
+    points[2][1] += 8;
+    assert.deepEqual(shifted, points, JSON.stringify(control));
+  }
+});
+
+test('a bottom bypass keeps its original track when lowering it would hit the legend title', () => {
+  const workflow = readJson(path.join(__dirname, 'fixtures', 'workflow-first-draft', 'agent-tool-call.workflow.json'));
+  const { svg } = compileSuccessfully(workflow);
+  assert.match(svg, /data-legend=""/);
+  assert.equal(edgePoints(svg, 'e_auto').at(-2)[1], 533);
+  assert.equal(edgeLabelRect(svg, 'e_auto').y, 513);
+
+  workflow.meta.legend = { mode: 'hidden' };
+  assertBottomLabelClearance(compileSuccessfully(workflow).svg, workflow, 'e_auto');
 });
 
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));

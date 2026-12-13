@@ -127,6 +127,124 @@ test('abutting segment labels stay in their own phase and clear of the participa
   }
 });
 
+test('titles across 10px gaps move inside their own frames even without a message above them', () => {
+  const diagram = {
+    meta: { quality_profile: 'showcase' },
+    participants: ['client', 'api', 'route', 'store', 'db'].map(id => ({ id, type: 'backend', label: id })),
+    messages: [
+      { from: 'client', to: 'api', y: 160, label: 'Reject invalid request' },
+      { from: 'client', to: 'api', y: 350, label: 'Create a note with valid title and content' },
+      { from: 'client', to: 'api', y: 660, label: 'List notes' },
+    ],
+    segments: [
+      { from: 150, to: 320, label: 'Reject invalid' },
+      { from: 330, to: 630, label: 'Create note', change: 'modified' },
+      { from: 640, to: 925, label: 'Read notes' },
+    ],
+  };
+  const svg = renderSequence(diagram);
+  const placed = labels(svg);
+  assert.equal(placed.length, diagram.segments.length);
+  for (const { index, y, height } of placed) {
+    const { from, to, label } = diagram.segments[index];
+    assert.ok(y >= from && y + height <= to, `${label} at ${y}..${y + height} should be inside ${from}..${to}`);
+  }
+  const [, badge] = markedSegmentRects(svg, 1);
+  assert.ok(badge.y >= placed[1].y && badge.y + badge.height <= placed[1].y + placed[1].height);
+});
+
+test('adjacent phase titles stay in their own frames regardless of declaration order', () => {
+  const setup = { from: 150, to: 300, label: 'Setup' };
+  const sync = { from: 310, to: 350, label: 'Sync' };
+  const wrap = { from: 350, to: 500, label: 'Wrap-up' };
+
+  function titlePositions(segments) {
+    const placed = labels(renderSequence({
+      meta: { quality_profile: 'showcase' },
+      participants: ['a', 'b'].map(id => ({ id, type: 'backend', label: id })),
+      messages: [{ from: 'a', to: 'b', y: 420, label: 'Done' }],
+      segments: [...segments],
+    }));
+    assert.deepEqual(placed.map(title => title.index), [0, 1, 2], 'draw titles in declaration order');
+    return Object.fromEntries(placed.map(({ index, y, height }) => {
+      const { from, to, label } = segments[index];
+      if (segments[index] !== setup) {
+        assert.ok(y >= from && y + height <= to, `${label} at ${y}..${y + height} should be inside ${from}..${to}`);
+      }
+      return [label, y];
+    }));
+  }
+
+  const chronological = titlePositions([setup, sync, wrap]);
+  assert.deepEqual(titlePositions([setup, wrap, sync]), chronological);
+  assert.deepEqual(titlePositions([wrap, sync, setup]), chronological);
+});
+
+test('overlapping phases leave the shorter phase its only interior title slot', () => {
+  const diagram = headerDraft();
+  diagram.segments = [
+    { from: 290, to: 306, label: 'Setup' },
+    { from: 306, to: 332, label: 'Sync' },
+    { from: 312, to: 376, label: 'Transfer' },
+  ];
+  const placed = labels(renderSequence(diagram));
+  assert.deepEqual(placed.map(title => title.index), [0, 1, 2]);
+  const [setup, sync, transfer] = placed;
+  assert.ok(setup.y + setup.height <= diagram.segments[0].from);
+  for (const title of [sync, transfer]) {
+    const { from, to, label } = diagram.segments[title.index];
+    assert.ok(title.y >= from && title.y + title.height <= to, `${label} should stay inside its frame`);
+  }
+  assert.ok(!rectOverlaps(sync, transfer));
+});
+
+function nestedTransfer() {
+  return {
+    meta: { viewBox: [920, 760], quality_profile: 'showcase' },
+    participants: ['a', 'b', 'c'].map(id => ({ id, type: 'backend', label: id })),
+    messages: [{ from: 'a', to: 'b', y: 321, label: 'Transfer' }],
+    segments: [
+      { from: 150, to: 300, label: 'Setup' },
+      { from: 310, to: 550, label: 'Sync' },
+      { from: 330, to: 500, label: 'Transfer the batch and then acknowledge the messages to their sender' },
+    ],
+  };
+}
+
+test('an adjacent phase title clears a nested title moved inside by a message', () => {
+  const diagram = nestedTransfer();
+  const placed = labels(renderSequence(diagram));
+  assert.equal(placed.length, diagram.segments.length);
+  const [, sync, nested] = placed;
+  for (const title of [sync, nested]) {
+    const { from, to, label } = diagram.segments[title.index];
+    assert.ok(title.y >= from && title.y + title.height <= to, `${label} should stay inside its frame`);
+  }
+  assert.ok(!rectOverlaps(sync, nested), 'Sync must clear the relocated nested title');
+});
+
+test('an adjacent title tries later slots and keeps its prior position when none fit', () => {
+  const diagram = nestedTransfer();
+  const [, sync, nested] = diagram.segments;
+  // The relocated title now blocks both of Sync's first two inside slots.
+  nested.from = 327;
+  nested.to = 355;
+  const [, later, inner] = labels(renderSequence(diagram));
+  assert.ok(later.y >= inner.y + inner.height + 2 && later.y + later.height <= sync.to);
+
+  sync.to = 357;
+  const [, fallback, retained] = labels(renderSequence(diagram));
+  assert.ok(fallback.y + fallback.height <= sync.from, 'the clear above-frame title remains available');
+  assert.deepEqual(retained, inner, 'the nested title keeps its message clearance');
+});
+
+test('a title overlapping the preceding frame by exactly half its height stays above its own frame', () => {
+  const diagram = headerDraft();
+  diagram.segments = [{ from: 150, to: 317, label: 'First' }, { from: 330, to: 520, label: 'Next' }];
+  const [, title] = labels(renderSequence(diagram));
+  assert.equal(diagram.segments[0].to - title.y, title.height / 2);
+});
+
 test('a label that fits above a spaced frame keeps its place above it', async () => {
   const diagram = spacedScanToPay();
   diagram.segments = [{ from: 330, to: 520, label: 'pay' }];
@@ -170,7 +288,9 @@ test('a segment edge running along a message arrow is reported with the move tha
   diagram.segments[1].from = 302;
   const result = await render(diagram);
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr + result.stdout, /Segment "Create" bottom edge at y 298 runs along message "PATCH chunk 1\.\.n" \(arrow at y 300\) — move the edge to at least 304/);
+  // The arrow is in the gap between phases. Keep it outside both.
+  assert.match(result.stderr + result.stdout, /Segment "Create" bottom edge at y 298 runs along message "PATCH chunk 1\.\.n" \(arrow at y 300\) — move the edge to 296/);
+  assert.match(result.stderr + result.stdout, /top edge at y 302 runs along message "PATCH chunk 1\.\.n" \(arrow at y 300\) — move the edge to 304/);
 });
 
 test('inside title candidates stay below low participant headers', async () => {
@@ -303,8 +423,7 @@ for (const profile of ['standard', 'showcase']) {
       assert.equal(diagnostic.evidence.borderY, 202);
       assert.equal(diagnostic.evidence.messageY, 200);
       assert.deepEqual(diagnostic.supportedFixes, [
-        'set /segments/0/to to at least 204 to leave the message above it',
-        'set /segments/0/to to at most 196 to leave the message below it',
+        'set /segments/0/to to 204 to leave the message above it',
       ]);
     }
   });
@@ -393,6 +512,30 @@ function independentRequests() {
     ],
   };
 }
+
+test('shortening a phase cannot send its title behind a participant header', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = independentRequests();
+  diagram.meta.viewBox = [1080, 480];
+  const [request, , fetch] = diagram.messages;
+  diagram.messages = [{ ...request, y: 160 }, { ...fetch, y: 200 }];
+  diagram.segments = [{ label: 'A'.repeat(24), from: 129, to: 198 }];
+  const issue = failedDiagnostic(await validate(diagram), 'sequence/segment-message-border-run');
+  assert.deepEqual(issue.supportedFixes, []);
+  assert.doesNotMatch(issue.message, /196/);
+  assert.equal(issue.evidence.verifiedRepair, undefined);
+
+  // Clear the arrow independently to compare both title slots.
+  diagram.messages[1].y = 202;
+  assert.ok(labels((await render(diagram)).html)[0].y >= PARTICIPANT_BOTTOM);
+  diagram.segments[0].to = 196;
+  assert.ok(labels((await render(diagram)).html)[0].y < PARTICIPANT_BOTTOM);
+
+  // An unchanged header overlap does not block an otherwise safe edit.
+  diagram.messages[1].y = 198;
+  const existing = failedDiagnostic(await validate(diagram), issue.code);
+  assert.deepEqual(existing.evidence.verifiedRepair?.changes, [{ op: 'replace', path: '/segments/0/to', value: 194 }]);
+});
 
 test('a verified schedule cannot move a forward ahead of its request', async () => {
   const diagram = independentRequests();
@@ -804,8 +947,8 @@ function badgeClearanceDraft() {
   return diagram;
 }
 
-function markedSegmentRects(html) {
-  const markup = html.match(/data-segment-id="0"[^>]*>[\s\S]*?<\/g>/)?.[0] ?? '';
+function markedSegmentRects(html, index = 0) {
+  const markup = html.match(new RegExp(`data-segment-id="${index}"[^>]*>[\\s\\S]*?</g>`))?.[0] ?? '';
   return maskRects(markup);
 }
 

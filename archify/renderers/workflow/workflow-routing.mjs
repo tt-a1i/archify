@@ -1,7 +1,7 @@
 import { throwDiagnosticError, withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
 import {
   anchor, automaticPortSpread, chosenSide, collectAmbiguousCorridors,
-  collectArrowheadCollisions, isFinitePoint, joinRoutePoints,
+  collectArrowheadCollisions, hasAuthoredLabelPlacement, isFinitePoint, joinRoutePoints, labelPoint,
   legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide,
   normalizeRoutePoints, polylineBendContacts, polylinePath, rectsOverlap,
   routeHonorsEndpointSides, segmentRectClearance,
@@ -12,6 +12,7 @@ import {
   EDGE_LABEL_ASCENT, EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, stableValueKey, workflowEdgeName,
   workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
+import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 import {
   createWorkflowPinChecks, hasAbsoluteRoutePins, presentChannelPins, routeContainsChannelPin,
   routeMatchesPresetFamily,
@@ -281,6 +282,43 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     return points.slice(1, -1);
   }
 
+  // Only lower the two bends carrying the automatic label. A different
+  // horizontal run (including a lane gap) must keep its original track.
+  function lowerBottomBypass(edge, from, to, { points, fromSide, toSide, cost }) {
+    if (!layoutFeedback.bottomBypassProbe || !edge.label || points.length < 4 || !independentAutomaticRoute(edge)
+      || hasAuthoredLabelPlacement(edge) || edge.bias !== undefined) return null;
+    const lastLane = workflow.lanes.at(-1).id;
+    const lastLaneBottom = scene.laneTop(lastLane) + scene.laneHeight(lastLane);
+    for (let i = 1; i < points.length - 2; i += 1) {
+      const [x, y] = points[i];
+      const [endX, endY] = points[i + 1];
+      if (y <= lastLaneBottom || y !== endY || points[i - 1][1] >= y || points[i + 2][1] >= y) continue;
+      const label = candidateLabelRect(edge, points);
+      const [lx, ly] = labelPoint({ labelSegment: i }, points);
+      if (lx - label.width / 2 !== label.x || ly - EDGE_LABEL_ASCENT !== label.y) continue;
+
+      const delta = Math.max(0, lastLaneBottom + 4 - label.y);
+      if (!delta || preservesWorkflowAbsoluteGeometry(workflow)) return null;
+      const shifted = points.slice();
+      shifted[i] = [x, y + delta];
+      shifted[i + 1] = [endX, y + delta];
+      if (candidateLabelRect(edge, shifted).y < lastLaneBottom + 4
+        || !readableCandidateIsFeasible(edge, shifted, from, to, fromSide, toSide)) return null;
+
+      // Extra length is intentional. Protect each interaction independently
+      // so a gain on one metric cannot hide a regression on another.
+      const before = cost ?? readableCandidateCost(edge, points, 0, fromSide, toSide);
+      const after = readableCandidateCost(edge, shifted, 0, fromSide, toSide);
+      if (after.properCrossingCount > before.properCrossingCount
+        || after.sharedCorridorPx > before.sharedCorridorPx
+        || after.unrelatedBendContactCount > before.unrelatedBendContactCount
+        || after.labelRouteClearanceDeficit > before.labelRouteClearanceDeficit) return null;
+      layoutFeedback.bottomBypassProbe.used = true;
+      return shifted;
+    }
+    return null;
+  }
+
   function readableAutomaticVia(edge, from, to, start, end, fromSide, toSide) {
     const { rawCandidates, candidates, outsideRight } = readableAutomaticCandidateSet(
       edge,
@@ -295,7 +333,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     if (candidates.length) return candidates[0].points.slice(1, -1);
     const outsideRightCandidate = rawCandidates.find(({ family }) => family === 'outside-right');
     if (outsideRightCandidate) {
-      const currentPoints = normalizeRoutePoints([start, ...outsideRightCandidate.via, end]);
+      const currentPoints = outsideRightCandidate.points;
       const labelRect = candidateLabelRect(edge, currentPoints);
       let outsideRightMinX = outsideRight;
       if (labelRect) {
@@ -332,6 +370,14 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
               }
             }
           }
+        }
+        // Before expanding right, try the space below a last-lane arrival
+        // whose label straddles the target's bottom edge.
+        if (outsideRightMinX > outsideRight && fromSide === 'right' && toSide === 'bottom'
+          && to.lane === workflow.lanes.at(-1).id
+          && labelRect.y < end[1] && labelRect.y + labelRect.height > end[1]) {
+          const shifted = lowerBottomBypass(edge, from, to, { points: currentPoints, fromSide, toSide });
+          if (shifted) return shifted.slice(1, -1);
         }
       }
       outsideRightMinX = Math.ceil(outsideRightMinX * ROUTE_COORDINATE_SCALE) / ROUTE_COORDINATE_SCALE;
@@ -690,7 +736,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
   }
 
   function automaticPortCandidates(edge, node, side, preferred, counterpart) {
-    if ((!independentAutomaticRoute(edge) && !layoutFeedback.reverseSourcePorts)
+    const independent = independentAutomaticRoute(edge);
+    if ((!independent && !layoutFeedback.reverseSourcePorts)
       || !isReadableAutomaticRoute(edge) || edge.labelAt) return [preferred];
     const clear = automaticPortClearance(edge, node, side);
     if (clear(preferred)) return [preferred];
@@ -699,14 +746,25 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const center = anchor(node, side);
     const candidates = [];
     const extent = verticalSide ? node.height : node.width;
+    const cornerGutter = 16;
+    const limit = extent / 2 - cornerGutter;
     const direction = (verticalSide ? counterpart.cy : counterpart.cx) >= center[axis] ? 1 : -1;
-    for (let offset = 0; offset <= extent / 2 - 16; offset += TRACK_PITCH_PX) {
+    function tryOffset(offset) {
       for (const sign of [direction, -direction]) {
         const point = [...center];
         point[axis] += sign * offset;
         if (clear(point) && !candidates.some((candidate) => candidate[axis] === point[axis])) candidates.push(point);
       }
+    }
+    for (let offset = 0; offset <= limit; offset += TRACK_PITCH_PX) {
+      tryOffset(offset);
       if (candidates.length >= 2) return candidates.slice(0, 2);
+    }
+    // A clear slot can lie entirely between the last pitch and the corner gutter.
+    if (layoutFeedback.portProbe && !candidates.length && limit > 0 && limit % TRACK_PITCH_PX !== 0
+      && independent && !hasAuthoredLabelPlacement(edge)) {
+      tryOffset(limit);
+      if (candidates.length) layoutFeedback.portProbe.used = true;
     }
     return candidates.length ? candidates : [preferred];
   }
@@ -928,11 +986,19 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
   }
 
   function readableAutomaticRoute(edge, from, to, primarySides, primaryPorts) {
+    // Recovery already considered bottom clearance before expanding right.
+    // Keep its fallback intact, including when a label offset is present.
+    const finish = selected => ({
+      points: selected.family === 'outside-right-recovery'
+        ? selected.points : lowerBottomBypass(edge, from, to, selected) ?? selected.points,
+      fromSide: selected.fromSide,
+      toSide: selected.toSide,
+    });
     const { passage } = layoutFeedback;
     const index = passage && sourceIndexes.edges.get(edge);
     if (passage) {
       const plan = stackExitPlan(edge, from, to, index, passage);
-      if (plan) return plan;
+      if (plan) return finish(plan);
     }
     const authoredFrom = edge.fromSide && edge.fromSide !== 'auto' ? edge.fromSide : null;
     const authoredTo = edge.toSide && edge.toSide !== 'auto' ? edge.toSide : null;
@@ -1021,7 +1087,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
               ));
               const points = joinRoutePoints(alternativeStart, via, alternativeEnd);
               plans.push({
-                points, ...candidateSides,
+                family: 'outside-right-recovery', points, ...candidateSides,
                 cost: readableCandidateCost(edge, points, pairOrdinal * CANDIDATE_ORDINALS.sidePairStride + portOrdinal * CANDIDATE_ORDINALS.portStride + 6, naturalFromSide, naturalToSide),
               });
             } catch (error) {
@@ -1048,7 +1114,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
         ));
         const ordinal = pairOrdinal * CANDIDATE_ORDINALS.sidePairStride + Math.max(0, outsideRightOrdinal);
         plans.push({
-          family: 'outside-right',
+          family: 'outside-right-recovery',
           ordinal,
           points: expandedPoints,
           cost: readableCandidateCost(
@@ -1126,7 +1192,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       // Use the best existing wrap on the opposite side for this retry.
       if (passage?.outer.includes(index)) {
         const wrap = plans.find(plan => plan.fromSide === 'right' && plan.toSide === 'bottom');
-        if (wrap) return wrap;
+        if (wrap) return finish(wrap);
       }
       let selected = plans[0];
       if (independentAutomaticRoute(edge) && selected.points.length > 4
@@ -1151,11 +1217,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
           if (compareCost(cost, selected.cost) < 0) selected = { points, fromSide, toSide, cost };
         }
       }
-      return {
-        points: selected.points,
-        fromSide: selected.fromSide,
-        toSide: selected.toSide,
-      };
+      return finish(selected);
     }
 
     const feedbackPriority = {

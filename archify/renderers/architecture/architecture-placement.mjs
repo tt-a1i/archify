@@ -23,7 +23,7 @@ import { junctionCandidates, denseTerminalCandidates } from './junction-placemen
 import { sharedFrameTargetPlacements } from './frame-attachment-placement.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import {
-  hasAutomaticRouteGeometry, frameEnclosures, meetsDesktopTextFloor, labelProblems,
+  hasAutomaticRouteGeometry, frameEnclosures, frameConflicts, meetsDesktopTextFloor, labelProblems,
   measureCandidateScene, spacingDebt, corridorMeasures, preservesLabels, refitBoxesToMargin,
   placementOrigin, labelShaftSlots, labelFitsShaft, endpointLabelZones, frameOutline,
   roundedRoutePaths, addsCrossings, sceneBudget, exceedsRouteBudget, betterScore,
@@ -124,6 +124,8 @@ export function createPlacementPasses({
     function consider(moved, enclosureLimit = 0, kind = '', routingOptions) {
       if (!state.remainingPlacementRoutes || !preservesDirectedColumns(moved)) return;
       const bounds = boundsFor(moved);
+      // Only enclosure recovery may need several moves to clear all scopes.
+      if (!enclosureLimit && frameConflicts(moved, bounds)) return;
       if (kind === 'fold') {
         const { height, area } = minimumFinalViewBox(moved, bounds);
         if (!fitsFold(height, area)) return;
@@ -174,7 +176,8 @@ export function createPlacementPasses({
             || !fitsFold(scene.viewBox[1], next.area) || !meetsDesktopTextFloor(scene)) return;
       } else if (order >= 0 || nextCrossings.length >= crossings.length || next.length > baseline.length + routeLengthTolerance
           || scene.viewBox.some((size, axis) => size > initial.viewBox[axis])) return;
-      if ((kind === 'fan-out' && frameEnclosures(moved, scene.titles.boundaries).length)
+      // Fitting readable titles can extend the frames beyond their routing bounds.
+      if ((!nextEnclosures.length && frameConflicts(moved, scene.titles.boundaries))
           || !candidate.planIsClear(scene.viewBox, { checkProvisionalLabels: false })
           || !keepsLabels(scene, kind)) return;
       if (!validatesCandidateScene(scene, candidate, d => nextEnclosures.length
@@ -566,6 +569,7 @@ export function createPlacementPasses({
     const crossings = measuredCrossingPairs(next.routes, { countAll: countAllCrossings });
     return { candidate, next, ...measureCandidateScene(next, crossings), isValid: () =>
       preservesDirectedColumns(boxes)
+      && (!whollyInferred || !frameConflicts(boxes, next.titles.boundaries))
       && (!checkDesktopFloor || meetsDesktopTextFloor(next, undefined, desktopFloorBaseline))
       && candidate.planIsClear(next.viewBox, { checkProvisionalLabels: false, checkRoundedComponents })
       && (!checkEnclosures || !frameEnclosures(boxes, next.titles.boundaries).length)
