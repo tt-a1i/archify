@@ -120,18 +120,26 @@ test('AI task reader: evidence first, live validation, clipboard fallback, downl
   const stopCollectingProgress = browser.cdp.subscribe((message) => {
     if (message.method === 'Page.downloadProgress' && message.sessionId === session) downloadProgressEvents.push(message.params);
   });
-  const downloadBegun = browser.cdp.waitFor('Page.downloadWillBegin', session, 5000);
-  await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
-  await run("document.querySelector('#bauify-detail .task-download').click()");
-  await wait("/Download requested/.test(document.querySelector('#bauify-detail .task-status').textContent)");
-  const { guid } = await downloadBegun;
-  const downloadDeadline = Date.now() + 15000;
-  let progress = downloadProgressEvents.find(event => event.guid === guid && event.state === 'completed');
-  while (!progress && Date.now() < downloadDeadline) {
-    await new Promise(resolve => setTimeout(resolve, 50));
-    progress = downloadProgressEvents.find(event => event.guid === guid && event.state === 'completed');
+  let progress;
+  let guid;
+  try {
+    const downloadBegun = browser.cdp.waitFor('Page.downloadWillBegin', session, 5000);
+    await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+    await run("document.querySelector('#bauify-detail .task-download').click()");
+    await wait("/Download requested/.test(document.querySelector('#bauify-detail .task-status').textContent)");
+    guid = (await downloadBegun).guid;
+    const downloadDeadline = Date.now() + 15000;
+    // A canceled download never completes, so stop waiting as soon as it reports that state
+    // and let the assertion below fail on the real state instead of on a generic timeout.
+    const settled = () => downloadProgressEvents.find(event => event.guid === guid && (event.state === 'completed' || event.state === 'canceled'));
+    progress = settled();
+    while (!progress && Date.now() < downloadDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      progress = settled();
+    }
+  } finally {
+    stopCollectingProgress();
   }
-  stopCollectingProgress();
   assert.ok(progress, 'download did not complete');
   assert.equal(progress.state, 'completed');
   assert.equal(progress.guid, guid);
