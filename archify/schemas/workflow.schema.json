@@ -175,6 +175,7 @@
     },
     "phases": {
       "type": "array",
+      "description": "Optional, disjoint column ranges. Both endpoints count. Use fromCol = toCol for a single column. After columns 0..1, the next phase starts at 2 or later.",
       "items": {
         "type": "object",
         "additionalProperties": false,

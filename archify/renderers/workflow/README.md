@@ -133,7 +133,7 @@ backed by rendered nodes receive Semantic Legend controls.
 | Lane frame | x 40, width 640, height 104, gap 20; first lane top at y 52 |
 | Lane title strip | top 30px of each lane; node boxes must stay below it |
 | Column centers (`col` 0–5) | x = 88, 220, 300, 430, 500, 625 |
-| Phase headers | Optional `phases[]` render above the first lane, spanning `fromCol..toCol` |
+| Phase headers | Optional `phases[]` above the first lane include both `fromCol` and `toCol`. Each column can belong to one phase at most. Use equal endpoints for a single column. |
 | Lane groups | Optional `groups[]` frame parallel work or branch work inside one lane |
 | Exception lanes | Set `lane.variant: "exception"` for retry, denial, fallback, or failure paths |
 | Main path lint | Optional `mainPath[]` checks that happy-path steps have matching edges and do not move backward |

@@ -205,6 +205,22 @@ test('two returns leave room for the report branch, even when a long outer detou
     for (const edge of edges) assert.ok(edge.points.length <= (edge.from === 'log' ? 3 : 5),
       `${edge.from}->${edge.to} took ${edge.points.length - 2} bends`);
   }
+
+  // The header error is real. The renderer can still fix the reversed entries
+  // without sending the author back to edit the process or pin either route.
+  workflow.phases = [
+    { id: 'initial', label: 'Initial', fromCol: 1, toCol: 2 },
+    { id: 'final', label: 'Final', fromCol: 2, toCol: 4 },
+  ];
+  const failed = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(failed.ok, false);
+  assert.deepEqual(failed.diagnostics.filter(d => d.severity !== 'warning').map(d => d.code),
+    ['workflow/phase-overlap']);
+  assert.equal(failed.receipt.edges.length, workflow.edges.length);
+  workflow.phases[0].toCol = 1;
+  const corrected = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.ok(corrected.ok, corrected.error);
+  assert.deepEqual(failed.receipt.edges.map(d => d.points), corrected.receipt.edges.map(d => d.points));
 });
 
 test('a diagonal return leaves the one-bend exit of a review fork free in either direction', () => {

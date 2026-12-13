@@ -1065,11 +1065,14 @@ const MAX_ROUTE_ORDER_RETRIES = 3;
 function errorCount(result) {
   return result.ok ? 0 : result.diagnostics.filter((diagnostic) => diagnostic.severity !== 'warning').length;
 }
-// Layout cannot change the authored column order. Keep the assertion
-// in the result while retrying independent automatic conflicts.
+// Routing cannot change column order or phase membership. Leave those
+// errors in the result, but don't let them prevent automatic route retries.
 function layoutErrors(result) {
   return result.diagnostics.filter(({ severity, code }) =>
-    severity !== 'warning' && code !== 'workflow/main-path-backward-step');
+    severity !== 'warning' && code !== 'workflow/main-path-backward-step' && code !== 'workflow/phase-overlap');
+}
+function routesResolved(result) {
+  return result.ok || (Array.isArray(result.receipt?.edges) && !layoutErrors(result).length);
 }
 function routeOrderRetryIndex(result, layoutFeedback, workflow) {
   if (result.ok || !Array.isArray(result.diagnostics)) return null;
@@ -1123,9 +1126,8 @@ function compileWithRouteOrderFeedback(options) {
   }
   // A relative drop preset leaves endpoint positions to the renderer. When
   // ordinary routing fails, test the other ordering at most four times.
-  // Keep an alternative only after the complete compile passes unchanged
-  // validation; successful scenes and absolute authored geometry stay intact.
-  const errors = first.diagnostics.filter(d => d.severity !== 'warning');
+  // Keep the measured result with any independent errors still attached.
+  const errors = layoutErrors(first);
   if (errors.length && errors.every(d => ROUTE_ORDER_CODES.has(d.code)
     || d.code === 'workflow/explicit-pin-conflict' || d.code === 'workflow/route-preset-conflict')
     && !preservesWorkflowAbsoluteGeometry(options.workflow)) {
@@ -1138,7 +1140,7 @@ function compileWithRouteOrderFeedback(options) {
       try {
         const candidate = compileWorkflowInternal({ ...options, discoverFixes: false,
           layoutFeedback: { ...options.layoutFeedback, reverseSourcePorts: node.id } });
-        if (candidate.ok) return candidate;
+        if (routesResolved(candidate)) return candidate;
       } catch (error) {
         if (!(error instanceof WorkflowLayoutFeedback)) throw error;
       }
@@ -1197,11 +1199,11 @@ function tryReturnFans(options, affected, original) {
         if (candidate.ok && shorterReturnPlan(original.receipt.edges, candidate.receipt.edges)) return candidate;
         continue;
       }
-      if (candidate.ok || canRepairAutomaticSublabels(candidate, options)) return candidate;
+      if (routesResolved(candidate) || canRepairAutomaticSublabels(candidate, options)) return candidate;
       const branch = blockedReturnBranch(options.workflow, fan, candidate.diagnostics);
       if (branch !== undefined) {
         const retry = route([...fan.order, branch]);
-        if (retry.ok || canRepairAutomaticSublabels(retry, options)) return retry;
+        if (routesResolved(retry) || canRepairAutomaticSublabels(retry, options)) return retry;
       }
     } catch (error) {
       if (!(error instanceof WorkflowLayoutFeedback)) throw error;
@@ -1320,7 +1322,7 @@ function compileWithOptionalProbe(options, key, compile) {
     const fallback = withDiagnosticRecordingSuppressed(() => compile({
       ...options, discoverFixes: false,
     }));
-    if (fallback.ok) return fallback;
+    if (routesResolved(fallback)) return fallback;
   }
   for (const diagnostic of diagnostics) recordDiagnostic(diagnostic);
   return first;
@@ -1330,11 +1332,12 @@ function compileWithStackExitFeedback(options) {
   const first = compileWithAutomaticSizing(options);
   const { workflow } = options;
   if (first.ok || workflow?.schema_version !== 2) return first;
-  const errors = first.diagnostics.filter(d => d.severity !== 'warning');
+  const errors = layoutErrors(first);
+  if (!errors.length) return first;
   // The wider left margin allows bypasses outside a lane. Only spend it
   // when it can cover the measured overflow, then revalidate all the routes
   // and text at the new width. Keep the original failure if a bypass needs it.
-  if (errors.length && errors.every(({ code, evidence }) =>
+  if (errors.every(({ code, evidence }) =>
     code === 'workflow/sublabel-readability' && evidence.canvasWidthPx > evidence.maximumCanvasWidthPx
       && evidence.canvasWidthPx - evidence.maximumCanvasWidthPx <= SPARE_LANE_MARGIN)
     && !preservesWorkflowAbsoluteGeometry(workflow)) {
@@ -1357,14 +1360,14 @@ function compileWithStackExitFeedback(options) {
     ...options, discoverFixes: false, layoutFeedback: { ...options.layoutFeedback, ...retry, ...feedback },
   }));
   const candidate = attempt();
-  if (candidate.ok) return candidate;
+  if (routesResolved(candidate)) return candidate;
   const passage = retry.nestStackExits && stackExitPassage(workflow, chain);
   if (!passage) return first;
   // A direct run leaves room for the horizontal label above each track
   // (10px baseline offset + 10px ascent) and an endpoint's worth of clearance.
   const laneGapMin = (passage.fan.length + 1) * HARD_ROUTE_RHYTHM.direct + HARD_ROUTE_RHYTHM.endpoint;
   const alternate = attempt({ passage, laneGapMin });
-  return alternate.ok ? alternate : first;
+  return routesResolved(alternate) ? alternate : first;
 }
 
 function compileWithAutomaticSizing(options) {
