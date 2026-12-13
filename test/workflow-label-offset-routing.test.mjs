@@ -456,12 +456,77 @@ function assertRepairsCompile(baseOffset, result, qualityProfile, build = phaseW
   const repairs = suggestedRepairs(message);
   assert.ok(repairs.length > 0, message);
   for (const repair of repairs) {
-    const offset = repair.labelAt ? repair : { ...baseOffset, ...repair };
+    const offset = { ...baseOffset, ...repair };
     const repaired = compileWorkflow({ workflow: build(offset), qualityProfile });
     assert.equal(repaired.ok, true, `${JSON.stringify(offset)} ${JSON.stringify(diagnosticsOf(repaired))}`);
   }
   return message;
 }
+
+test('v1 node repairs keep the label clear of a competing drop even under standard', () => {
+  const build = (offset) => {
+    const workflow = twoRowWorkflow(offset);
+    workflow.schema_version = 1;
+    workflow.nodes[1].col = 2;
+    workflow.nodes.pop();
+    workflow.edges[1] = { id: 'lower', from: 'u0', to: 'l0' };
+    return workflow;
+  };
+  // The drop runs at x=88. The 30px label crosses it at x=100 and misses by 3px at x=106.
+  for (const [x, clearance] of [[100, 0], [106, 3], [107, 4]]) {
+    const below = build({ labelAt: [x, 159] });
+    const checked = compileWorkflow({ workflow: below, qualityProfile: 'showcase' });
+    if (clearance < 4) assertRouteClearance(checked, clearance);
+    else assert.equal(checked.ok, true);
+    for (const qualityProfile of ['standard', 'showcase']) {
+      const offset = { labelAt: [x, 114] };
+      const shifted = compileWorkflow({ workflow: build(offset), qualityProfile });
+      const message = assertRepairsCompile(offset, shifted, qualityProfile, build);
+      assert.match(message, /overlaps node "u0"/);
+      assert.equal(message.includes(`set labelAt [${x}, 159]`), clearance === 4, message);
+    }
+  }
+});
+
+test('v2 node repairs recompile absolute and relative edits independently with labelDx intact', () => {
+  const offset = { labelDx: -60 };
+  const verified = [];
+  const shifted = compileWorkflow({
+    workflow: headingWorkflow(offset),
+    qualityProfile: 'standard',
+    verifyRenderedSvg(svg, { diagram }) {
+      verified.push(diagram.edges[0]);
+      return true;
+    },
+  });
+  const message = assertRepairsCompile(offset, shifted, 'standard', headingWorkflow);
+  assert.match(message, /overlaps node "a"/);
+  assert.match(message, /set labelDy /);
+  const absolute = suggestedRepairs(message).find(edit => edit.labelAt);
+  assert.ok(absolute, message);
+  assert.ok(verified.some(edge => edge.labelDx === offset.labelDx
+    && edge.labelAt?.every((value, index) => value === absolute.labelAt[index])));
+});
+
+test('same-text node repairs clear only the intended authored edge while another error remains', () => {
+  const offset = { labelDx: -60 };
+  const workflow = twoHeadingWorkflow(offset, offset, 'next', 'next');
+  workflow.edges.reverse();
+  const shifted = compileWorkflow({ workflow, qualityProfile: 'standard' });
+  assert.equal(shifted.diagnostics.length, 2);
+  for (const [index, edge] of workflow.edges.entries()) {
+    const diagnostic = shifted.diagnostics.find(d => d.message.includes(`overlaps node "${edge.from}"`));
+    const repairs = suggestedRepairs(diagnostic.message);
+    assert.ok(repairs.some(edit => 'labelDy' in edit), diagnostic.message);
+    for (const repair of repairs) {
+      const candidate = structuredClone(workflow);
+      Object.assign(candidate.edges[index], repair);
+      const result = compileWorkflow({ workflow: candidate, qualityProfile: 'standard' });
+      assert.equal(result.diagnostics.length, 1, JSON.stringify(result.diagnostics));
+      assert.ok(result.diagnostics[0].message.includes(`overlaps node "${workflow.edges[1 - index].from}"`));
+    }
+  }
+});
 
 function narrowPhaseWorkflow(offset = {}, extras = {}) {
   const lanes = [

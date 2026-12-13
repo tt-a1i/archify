@@ -1537,10 +1537,10 @@ test('a connection label repair stays clear of the explicit legend', async t => 
     },
     components: [
       { id: 'a', type: 'backend', label: 'Release', pos: [70, 172], size: [100, 80] },
-      { id: 'b', type: 'backend', label: 'Authorize', pos: [194, 172], size: [100, 80] },
+      { id: 'b', type: 'backend', label: 'Authorize', pos: [210, 172], size: [100, 80] },
     ],
     connections: [{
-      from: 'a', to: 'b', fromSide: 'bottom', toSide: 'bottom', via: [[120, 356], [244, 356]],
+      from: 'a', to: 'b', fromSide: 'bottom', toSide: 'bottom', via: [[120, 356], [260, 356]],
       label: 'production release authorization', labelAt: [124, 210],
     }],
   };
@@ -1554,7 +1554,7 @@ test('a connection label repair stays clear of the explicit legend', async t => 
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   }
 
-  diagram.connections[0].labelAt = [182, 346];
+  diagram.connections[0].labelAt = [190, 346];
   failedDiagnostic(await validate(diagram), 'legend/content-overlap');
 
   diagram.connections[0].labelAt = [120, 270];

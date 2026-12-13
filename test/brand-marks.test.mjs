@@ -1,3 +1,4 @@
+import { runFast, runRendererInProcess } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -7,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
+import { failedDiagnostic, fastShowcase } from './helpers/showcase-validation.mjs';
 import { BRAND_MARKS } from '../archify/renderers/shared/generated-brand-marks.mjs';
 import { isPrivateBrandAddress, prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
 import {
@@ -56,17 +57,13 @@ function writeFixture(type, name, brand, customize) {
   return file;
 }
 
-function renderSync(type, input, name, env = {}) {
+async function renderBundled(type, input, name, env = {}) {
   const output = path.join(tmp, `${name}.html`);
-  const result = spawnSync(process.execPath, [
+  const result = await runRendererInProcess([
     path.join(skillRoot, `renderers/${type}/render-${type}.mjs`),
     input,
     output,
-  ], {
-    cwd: skillRoot,
-    encoding: 'utf8',
-    env: { ...process.env, ...env },
-  });
+  ], { cwd: skillRoot, env: { ...process.env, ...env } });
   return { result, output, html: fs.existsSync(output) ? fs.readFileSync(output, 'utf8') : '' };
 }
 
@@ -141,17 +138,14 @@ test('generated catalog exposes a substantial, unique, provenance-backed preset 
   }
 });
 
-test('brand discovery resolves model names, aliases, domains, and Chinese channel aliases', () => {
+test('brand discovery resolves model names, aliases, domains, and Chinese channel aliases', async () => {
   for (const [query, expected] of [
     ['GPT', 'openai'],
     ['Gemini', 'google-gemini'],
     ['github.com', 'github'],
     ['微信', 'wechat'],
   ]) {
-    const result = spawnSync(process.execPath, [cli, 'brands', query, '--json'], {
-      cwd: skillRoot,
-      encoding: 'utf8',
-    });
+    const result = await runFast(['brands', query, '--json'], { cwd: skillRoot });
     assert.equal(result.status, 0, result.stderr);
     const receipt = JSON.parse(result.stdout);
     assert.equal(receipt.ok, true);
@@ -159,12 +153,12 @@ test('brand discovery resolves model names, aliases, domains, and Chinese channe
   }
 });
 
-test('all five renderers keep the semantic sigil and add one export-safe brand badge', () => {
+test('all five renderers keep the semantic sigil and add one export-safe brand badge', async () => {
   for (const type of Object.keys(cases)) {
     const input = writeFixture(type, `preset-${type}`, 'openai', (_diagram, node) => {
       if (type === 'lifecycle') Object.assign(node, { step: node.step || '01', icon: 'start' });
     });
-    const { result, html } = renderSync(type, input, `preset-${type}`);
+    const { result, html } = await renderBundled(type, input, `preset-${type}`);
     assert.equal(result.status, 0, `${type}: ${result.stderr || result.stdout}`);
     assert.match(html, /data-node-brand="OpenAI"/i, type);
     assert.match(html, /data-brand-mark="openai"[^>]+data-brand-status="preset"/i, type);
@@ -191,7 +185,7 @@ test('all five renderers keep the semantic sigil and add one export-safe brand b
   }
 });
 
-test('compact architecture centers the existing 16px badge without resizing the node', () => {
+test('compact architecture centers the existing 16px badge without resizing the node', async () => {
   for (const height of [23, 24, 28]) {
     const name = `centered-brand-${height}`;
     const input = writeFixture('architecture', name, 'openai', (_diagram, node) => {
@@ -199,7 +193,7 @@ test('compact architecture centers the existing 16px badge without resizing the 
       delete node.sublabel;
       delete node.tag;
     });
-    const { result, html } = renderSync('architecture', input, name);
+    const { result, html } = await renderBundled('architecture', input, name);
     assert.equal(result.status, 0, result.stderr || result.stdout);
     const id = JSON.parse(fs.readFileSync(input, 'utf8')).components[0].id;
     const block = nodeBlock(html, id);
@@ -217,20 +211,20 @@ test('compact architecture centers the existing 16px badge without resizing the 
   }
 });
 
-test('a branded node fails before its semantic sigil, label, and brand badge can overlap', () => {
+test('a branded node fails before its semantic sigil, label, and brand badge can overlap', async () => {
   const input = writeFixture('workflow', 'narrow-brand-rail', 'openai', (_diagram, node) => {
     node.label = 'A';
     delete node.sublabel;
     node.width = 32;
   });
-  const { result, html } = renderSync('workflow', input, 'narrow-brand-rail');
+  const { result, html } = await renderBundled('workflow', input, 'narrow-brand-rail');
 
   assert.equal(result.status, 1, result.stderr || result.stdout);
   assert.match(result.stderr, /brand top rail/i);
   assert.equal(html, '');
 });
 
-test('every renderer enforces the same collision-free brand top rail', () => {
+test('every renderer enforces the same collision-free brand top rail', async () => {
   // Lifecycle sizes states to their text, so it has no narrow-box case.
   for (const type of ['architecture', 'sequence', 'dataflow']) {
     const input = writeFixture(type, `narrow-brand-rail-${type}`, 'openai', (diagram, node) => {
@@ -241,18 +235,18 @@ test('every renderer enforces the same collision-free brand top rail', () => {
       if (type === 'sequence') diagram.meta.column_fit = 'fixed';
       if (type === 'dataflow') node.width = 48;
     });
-    const { result, html } = renderSync(type, input, `narrow-brand-rail-${type}`);
+    const { result, html } = await renderBundled(type, input, `narrow-brand-rail-${type}`);
     assert.equal(result.status, 1, `${type}: ${result.stderr || result.stdout}`);
     assert.match(result.stderr, /brand top rail/i, type);
     assert.equal(html, '', type);
   }
 });
 
-test('branded lifecycle states move the semantic stamp left and keep the brand at upper right', () => {
+test('branded lifecycle states move the semantic stamp left and keep the brand at upper right', async () => {
   const input = writeFixture('lifecycle', 'lifecycle-placement', 'openai', (_diagram, node) => {
     Object.assign(node, { step: '01', icon: 'start' });
   });
-  const { result, html } = renderSync('lifecycle', input, 'lifecycle-placement');
+  const { result, html } = await renderBundled('lifecycle', input, 'lifecycle-placement');
   assert.equal(result.status, 0, result.stderr || result.stdout);
   const id = JSON.parse(fs.readFileSync(input, 'utf8')).states[0].id;
   const block = nodeBlock(html, id);
@@ -262,7 +256,7 @@ test('branded lifecycle states move the semantic stamp left and keep the brand a
   assert.match(block, /data-detail="fine"[^>]+>01<\/text>/);
 });
 
-test('known-brand URLs use the bundled vector instead of the network', () => {
+test('known-brand URLs use the bundled vector instead of the network', async () => {
   const moduleUrl = new URL('../archify/renderers/shared/brand-marks.mjs', import.meta.url);
   const cold = spawnSync(process.execPath, ['--input-type=module', '--eval', `
     const { findBrandMark } = await import(${JSON.stringify(moduleUrl.href)});
@@ -274,18 +268,15 @@ test('known-brand URLs use the bundled vector instead of the network', () => {
   assert.deepEqual(JSON.parse(cold.stdout), []);
 
   const input = writeFixture('architecture', 'known-domain', 'https://github.com/tt-a1i/archify');
-  const { result, html } = renderSync('architecture', input, 'known-domain');
+  const { result, html } = await renderBundled('architecture', input, 'known-domain');
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.match(html, /data-brand-mark="github"[^>]+data-brand-status="preset"/);
   assert.doesNotMatch(html, /data-brand-status="captured"/);
 });
 
-test('unknown URL strings fail closed until an exact captured digest is authored', () => {
+test('unknown URL strings fail closed until an exact captured digest is authored', async () => {
   const input = writeFixture('architecture', 'unpinned-link', 'https://brand.example.invalid/');
-  const result = spawnSync(process.execPath, [cli, 'validate', 'architecture', input, '--json'], {
-    cwd: skillRoot,
-    encoding: 'utf8',
-  });
+  const result = await runFast(['validate', 'architecture', input, '--json'], { cwd: skillRoot });
 
   assert.equal(result.status, 1, result.stderr || result.stdout);
   const receipt = JSON.parse(result.stdout);
@@ -813,12 +804,9 @@ test('capture rejects a truncated PNG that contains only its signature', async (
   }
 });
 
-test('unknown preset names fail with a repairable public CLI diagnostic', () => {
+test('unknown preset names fail with a repairable public CLI diagnostic', async () => {
   const input = writeFixture('architecture', 'unknown-preset', 'open-aii');
-  const result = spawnSync(process.execPath, [cli, 'validate', 'architecture', input, '--json'], {
-    cwd: skillRoot,
-    encoding: 'utf8',
-  });
+  const result = await runFast(['validate', 'architecture', input, '--json'], { cwd: skillRoot });
   assert.equal(result.status, 1, result.stderr || result.stdout);
   const receipt = JSON.parse(result.stdout);
   assert.equal(receipt.ok, false);
@@ -836,15 +824,14 @@ test('viewer exposes brand identity to Passport and Finder with sources in the F
 
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 
-test('Workflow and Dataflow publish an exact branded label width only if it recompiles', t => {
+test('Workflow and Dataflow publish an exact branded label width only if it recompiles', async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-brand-width-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  function validate(document) {
+  async function validate(document) {
     const input = path.join(directory, `${document.diagram_type}.json`);
     fs.writeFileSync(input, JSON.stringify(document));
-    const result = spawnSync(process.execPath, [
-      cli, 'validate', document.diagram_type, input, '--json', '--quality', 'showcase',
-    ], { cwd: directory, encoding: 'utf8' });
+    const result = await runFast(['validate', document.diagram_type, input, '--json', '--quality', 'showcase',
+    ], { cwd: directory });
     assert.equal(result.stderr, '', result.stderr);
     return JSON.parse(result.stdout);
   }
@@ -872,7 +859,7 @@ test('Workflow and Dataflow publish an exact branded label width only if it reco
       width: workflow ? 122 : 105,
       label: workflow ? 'GitHub release job' : '客服事件日誌處理',
     });
-    const result = validate(original);
+    const result = await validate(original);
     assert.equal(result.ok, false, type);
     const rail = result.diagnostics.find(({ code }) => code === 'layout/brand-top-rail');
     assert.deepEqual(rail?.subject, { diagramType: type, node: 'publish', path: '/nodes/1/width' });
@@ -880,22 +867,22 @@ test('Workflow and Dataflow publish an exact branded label width only if it reco
     assert.ok(width > original.nodes[1].width, JSON.stringify(rail));
     const repaired = structuredClone(original);
     repaired.nodes[1].width = width;
-    const verified = validate(repaired);
+    const verified = await validate(repaired);
     assert.equal(verified.ok, true, JSON.stringify(verified.diagnostics));
 
     original.nodes[2].label = 'Unrelated destination label width problem '.repeat(3);
     original.nodes[2].width = 48;
-    const competing = validate(original);
+    const competing = await validate(original);
     const blocked = competing.diagnostics.find(({ code }) => code === 'layout/brand-top-rail');
     assert.deepEqual(blocked?.supportedFixes, [], type);
 
     if (!workflow) {
       Object.assign(repaired.nodes[0], { brand: 'github', width: 148, label: '客服事件日誌與查詢處理器' });
-      const outside = validate(repaired).diagnostics.find(({ code }) => code === 'layout/brand-top-rail');
+      const outside = (await validate(repaired)).diagnostics.find(({ code }) => code === 'layout/brand-top-rail');
       assert.equal(outside?.subject.path, '/nodes/0/width');
       assert.deepEqual(outside.supportedFixes, []);
       repaired.nodes[0].width = outside.evidence.minimumWidthPx;
-      const applied = validate(repaired);
+      const applied = await validate(repaired);
       assert.equal(applied.ok, false);
       assert.ok(applied.diagnostics.some(({ message }) => /exceeds the horizontal bounds/.test(message)));
     }
@@ -903,8 +890,8 @@ test('Workflow and Dataflow publish an exact branded label width only if it reco
 });
 
 for (const [type, width] of [['dataflow', 335], ['workflow', 368]]) {
-  test(`${type}: a brand width repair also fits the ordinary node label`, t => {
-    const validate = showcase(t, type);
+  test(`${type}: a brand width repair also fits the ordinary node label`, async t => {
+    const validate = fastShowcase(t, type);
     const workflow = type === 'workflow';
     const diagram = {
       schema_version: workflow ? 2 : 1,
@@ -918,17 +905,17 @@ for (const [type, width] of [['dataflow', 335], ['workflow', 368]]) {
           ...(workflow ? { lane: 'team', col: 1 } : { stage: 1, row: 0 }) },
       ],
     };
-    const rail = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
+    const rail = failedDiagnostic(await validate(diagram), 'layout/brand-top-rail');
     assert.equal(rail.evidence.minimumWidthPx, width);
     assert.ok(rail.supportedFixes.includes(`set /nodes/1/width to ${width}`));
     diagram.nodes[1].width = width;
-    const repaired = validate(diagram);
+    const repaired = await validate(diagram);
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   });
 }
 
-test('Dataflow withholds a brand width that makes another node unreadable in showcase', t => {
-  const validate = showcase(t, 'dataflow');
+test('Dataflow withholds a brand width that makes another node unreadable in showcase', async t => {
+  const validate = fastShowcase(t, 'dataflow');
   const diagram = {
     stages: ['Collect', 'Ingest', 'Process', 'Index', 'Serve'].map(label => ({ label })),
     nodes: [
@@ -940,17 +927,17 @@ test('Dataflow withholds a brand width that makes another node unreadable in sho
     ],
     flows: [],
   };
-  const rail = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
+  const rail = failedDiagnostic(await validate(diagram), 'layout/brand-top-rail');
   assert.equal(rail.subject.path, '/nodes/1/width');
   assert.deepEqual(rail.supportedFixes, []);
   diagram.nodes[1].width = rail.evidence.minimumWidthPx;
-  const readability = failedDiagnostic(validate(diagram), 'composition/desktop-readability');
+  const readability = failedDiagnostic(await validate(diagram), 'composition/desktop-readability');
   assert.equal(readability.subject.nodeId, 'process');
   assert.ok(readability.evidence.projectedFontPx < 6, JSON.stringify(readability));
 });
 
-test('Workflow withholds a brand width that fails desktop readability in showcase', t => {
-  const validate = showcase(t, 'workflow');
+test('Workflow withholds a brand width that fails desktop readability in showcase', async t => {
+  const validate = fastShowcase(t, 'workflow');
   const diagram = {
     schema_version: 2,
     meta: { viewBox: [1420, 600] },
@@ -960,23 +947,23 @@ test('Workflow withholds a brand width that fails desktop readability in showcas
     ],
     edges: [],
   };
-  const rail = failedDiagnostic(validate(diagram), 'layout/brand-top-rail');
+  const rail = failedDiagnostic(await validate(diagram), 'layout/brand-top-rail');
   assert.equal(rail.evidence.minimumWidthPx, 146);
   assert.deepEqual(rail.supportedFixes, []);
   diagram.nodes[0].width = rail.evidence.minimumWidthPx;
-  failedDiagnostic(validate(diagram), 'composition/desktop-readability');
+  failedDiagnostic(await validate(diagram), 'composition/desktop-readability');
 
   diagram.nodes[0].width = 80;
   diagram.nodes[0].sublabel = 'Preserve every source record across staging and production';
-  const combined = validate(diagram);
+  const combined = await validate(diagram);
   const combinedRail = failedDiagnostic(combined, 'layout/brand-top-rail');
   assert.match(combined.error, /Sublabel "Preserve every source record/);
   assert.match(combinedRail.message, /Sublabel "Preserve every source record/);
 });
 
-test('Workflow attributes a duplicate node’s branded width to the last declaration', t => {
-  const validate = showcase(t, 'workflow');
-  const result = validate({
+test('Workflow attributes a duplicate node’s branded width to the last declaration', async t => {
+  const validate = fastShowcase(t, 'workflow');
+  const result = await validate({
     lanes: [{ id: 'team', label: 'Team' }],
     nodes: [
       { id: 'publish', label: 'Publish', type: 'backend', lane: 'team', col: 0 },
@@ -990,9 +977,9 @@ test('Workflow attributes a duplicate node’s branded width to the last declara
   assert.ok(result.diagnostics.some(({ message }) => /Node ids must be unique/.test(message)));
 });
 
-test('Dataflow attributes a duplicate node’s branded width to the last declaration', t => {
-  const validate = showcase(t, 'dataflow');
-  const result = validate({
+test('Dataflow attributes a duplicate node’s branded width to the last declaration', async t => {
+  const validate = fastShowcase(t, 'dataflow');
+  const result = await validate({
     stages: [{ label: 'Collect' }, { label: 'Store' }],
     nodes: [
       { id: 'collector', label: 'Collector', type: 'backend', stage: 0, row: 0 },

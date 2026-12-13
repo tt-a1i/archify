@@ -1,5 +1,5 @@
+import { runFast } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,15 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(here, '..', 'archify');
-const cli = path.join(skillRoot, 'bin/archify.mjs');
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-repair-receipt-'));
-
-function run(args) {
-  return spawnSync(process.execPath, [cli, ...args], {
-    cwd: skillRoot,
-    encoding: 'utf8',
-  });
-}
 
 function writeFixture(name, source) {
   const file = path.join(tmp, name);
@@ -30,11 +22,11 @@ function receipt(result) {
   return JSON.parse(result.stdout);
 }
 
-test('repair receipt: malformed JSON is one clean machine object without a Node stack', () => {
+test('repair receipt: malformed JSON is one clean machine object without a Node stack', async () => {
   const input = path.join(tmp, 'malformed.workflow.json');
   fs.writeFileSync(input, '{broken json');
 
-  const result = run(['validate', 'workflow', input, '--json']);
+  const result = await runFast(['validate', 'workflow', input, '--json']);
   assert.equal(result.status, 1);
   assert.equal(result.stderr, '');
   const failure = receipt(result);
@@ -51,7 +43,7 @@ test('repair receipt: malformed JSON is one clean machine object without a Node 
   assert.doesNotMatch(result.stdout, /\n\s+at\s|file:\/\//);
 });
 
-test('repair receipt: all five modes identify schema subjects and supported fixes', () => {
+test('repair receipt: all five modes identify schema subjects and supported fixes', async () => {
   const cases = {
     architecture: ['web-app.architecture.json', 'components'],
     workflow: ['agent-tool-call.workflow.json', 'nodes'],
@@ -65,7 +57,7 @@ test('repair receipt: all five modes identify schema subjects and supported fixe
     source[collection][0].unexpected = true;
     const identity = source[collection][0].id;
     const input = writeFixture(`schema-${type}.json`, source);
-    const result = run(['validate', type, input, '--json']);
+    const result = await runFast(['validate', type, input, '--json']);
 
     assert.equal(result.status, 1, `${type}: ${result.stderr || result.stdout}`);
     assert.equal(result.stderr, '', type);
@@ -82,11 +74,11 @@ test('repair receipt: all five modes identify schema subjects and supported fixe
   }
 });
 
-test('repair receipt: human validation formats the same rule without a stack', () => {
+test('repair receipt: human validation formats the same rule without a stack', async () => {
   const source = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/agent-tool-call.workflow.json'), 'utf8'));
   source.nodes[0].unexpected = true;
   const input = writeFixture('human-schema.workflow.json', source);
-  const result = run(['validate', 'workflow', input]);
+  const result = await runFast(['validate', 'workflow', input]);
 
   assert.equal(result.status, 1);
   assert.equal(result.stdout, '');
@@ -95,7 +87,7 @@ test('repair receipt: human validation formats the same rule without a stack', (
   assert.doesNotMatch(result.stderr, /\n\s+at\s|file:\/\//);
 });
 
-test('repair receipt: validate and deliver share exact Clean Flow evidence while delivery preserves the trusted artifact', () => {
+test('repair receipt: validate and deliver share exact Clean Flow evidence while delivery preserves the trusted artifact', async () => {
   const source = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json'), 'utf8'));
   source.connections[0] = {
     ...source.connections[0],
@@ -108,8 +100,8 @@ test('repair receipt: validate and deliver share exact Clean Flow evidence while
   const trusted = '<!doctype html><title>trusted prior artifact</title>\n';
   fs.writeFileSync(output, trusted);
 
-  const validated = run(['validate', 'architecture', input, '--quality', 'showcase', '--json']);
-  const delivered = run(['deliver', 'architecture', input, output, '--quality', 'showcase', '--json']);
+  const validated = await runFast(['validate', 'architecture', input, '--quality', 'showcase', '--json']);
+  const delivered = await runFast(['deliver', 'architecture', input, output, '--quality', 'showcase', '--json']);
   assert.equal(validated.status, 1, validated.stderr || validated.stdout);
   assert.equal(delivered.status, 1, delivered.stderr || delivered.stdout);
   assert.equal(validated.stderr, '');
@@ -129,7 +121,7 @@ test('repair receipt: validate and deliver share exact Clean Flow evidence while
   assert.deepEqual(fs.readdirSync(tmp).filter((name) => name.startsWith('.archify-delivery-')), []);
 });
 
-test('repair receipt: repository evidence failures retain a stable rule and exact repair', () => {
+test('repair receipt: repository evidence failures retain a stable rule and exact repair', async () => {
   const source = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json'), 'utf8'));
   source.meta.repository = {
     url: 'https://github.com/example/repository',
@@ -137,7 +129,7 @@ test('repair receipt: repository evidence failures retain a stable rule and exac
   };
   source.components[0].sources = [{ path: 'src/index.js', line: 1 }];
   const input = writeFixture('evidence-root-required.architecture.json', source);
-  const result = run(['validate', 'architecture', input, '--json']);
+  const result = await runFast(['validate', 'architecture', input, '--json']);
 
   assert.equal(result.status, 1);
   assert.equal(result.stderr, '');
@@ -147,7 +139,7 @@ test('repair receipt: repository evidence failures retain a stable rule and exac
   assert.deepEqual(repair.supportedFixes, ['pass --repo-root with the matching local Git checkout']);
 });
 
-test('repair receipt: public validate reports borderline desktop readability with a supported fix', () => {
+test('repair receipt: public validate reports borderline desktop readability with a supported fix', async () => {
   const input = writeFixture('borderline-readability.architecture.json', {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -166,7 +158,7 @@ test('repair receipt: public validate reports borderline desktop readability wit
     }],
     connections: [],
   });
-  const result = run(['validate', 'architecture', input, '--quality', 'showcase', '--json']);
+  const result = await runFast(['validate', 'architecture', input, '--quality', 'showcase', '--json']);
 
   assert.equal(result.status, 1, result.stderr || result.stdout);
   assert.equal(result.stderr, '');
@@ -184,7 +176,7 @@ test('repair receipt: public validate reports borderline desktop readability wit
 
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 
-test('repair receipt: readability identifies the failing node despite repeated copy', () => {
+test('repair receipt: readability identifies the failing node despite repeated copy', async () => {
   for (const command of ['validate', 'deliver']) {
     for (const failingIndex of [0, 1]) {
       const ids = ['billing-worker', 'email-worker'];
@@ -198,7 +190,7 @@ test('repair receipt: readability identifies the failing node despite repeated c
         connections: [],
       });
       const output = path.join(tmp, `readability-${command}-${failingIndex}.html`);
-      const result = run([command, 'architecture', input,
+      const result = await runFast([command, 'architecture', input,
         ...(command === 'deliver' ? [output] : []), '--quality', 'showcase', '--json']);
       assert.equal(result.status, 1);
       const failure = receipt(result);
@@ -213,7 +205,7 @@ test('repair receipt: readability identifies the failing node despite repeated c
   }
 });
 
-test('repair receipt: edge readability advises a projection-changing reflow, not label positioning', () => {
+test('repair receipt: edge readability advises a projection-changing reflow, not label positioning', async () => {
   const input = writeFixture('edge-readability.architecture.json', {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -224,7 +216,7 @@ test('repair receipt: edge readability advises a projection-changing reflow, not
     ],
     connections: [{ id: 'request', from: 'listener', to: 'handler', label: 'method path body' }],
   });
-  const result = run(['validate', 'architecture', input, '--quality', 'showcase', '--json']);
+  const result = await runFast(['validate', 'architecture', input, '--quality', 'showcase', '--json']);
   assert.equal(result.status, 1, result.stderr || result.stdout);
   const repair = receipt(result).diagnostics.find((entry) => entry.code === 'composition/desktop-readability');
   assert.ok(repair);
@@ -244,6 +236,6 @@ test('repair receipt: edge readability advises a projection-changing reflow, not
   const revised = JSON.parse(fs.readFileSync(input, 'utf8'));
   revised.meta.viewBox[0] = usableWidth;
   const readable = writeFixture('edge-readable.architecture.json', revised);
-  const retry = run(['validate', 'architecture', readable, '--quality', 'showcase', '--json']);
+  const retry = await runFast(['validate', 'architecture', readable, '--quality', 'showcase', '--json']);
   assert.equal(retry.status, 0, retry.stderr || retry.stdout);
 });

@@ -50,6 +50,52 @@ test('route-order feedback is deterministic and leaves the document untouched', 
   assert.deepEqual(first.receipt.edges, second.receipt.edges);
 });
 
+test('a row reset in mainPath does not force the author to reroute a recoverable branch', () => {
+  const apply = ['confirm', 'checks', 'paths', 'write', 'receipt'];
+  const undo = ['undoask', 'undoconfirm', 'undocheck', 'reverse', 'undone'];
+  const mainPath = [...apply, ...undo];
+  const row = (lane, ids) => ids.map((id, col) => ({ id, lane, col, type: 'backend', label: id }));
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Approval', output: 'approval.html', quality_profile: 'showcase', legend: { mode: 'hidden' } },
+    lanes: [{ id: 'apply', label: 'Apply' }, { id: 'failure', label: 'Failure', variant: 'exception' }, { id: 'undo', label: 'Undo' }],
+    mainPath,
+    nodes: [
+      ...row('apply', apply), ...row('undo', [...undo, 'recover']),
+      { id: 'stop', label: 'Stop', type: 'backend', lane: 'failure', col: 1 },
+      { id: 'rollback', label: 'Rollback', type: 'backend', lane: 'failure', col: 3 },
+    ],
+    edges: [
+      ...mainPath.slice(1).map((to, i) => ({ from: mainPath[i], to })),
+      { from: 'checks', to: 'stop', label: 'stale', role: 'error' },
+      { from: 'paths', to: 'stop', label: 'conflict', role: 'error' },
+      { from: 'write', to: 'rollback', label: 'failure', role: 'error' },
+      { from: 'reverse', to: 'recover', label: 'conflict', role: 'error' },
+    ],
+  };
+  const before = structuredClone(workflow);
+  const result = compileWorkflow({ workflow });
+  assert.equal(result.ok, false);
+  assert.deepEqual(workflow, before);
+  assert.deepEqual(result.diagnostics.map(d => d.code), ['workflow/main-path-backward-step']);
+  assert.deepEqual(result.diagnostics[0].subject, {
+    diagramType: 'workflow', from: 'receipt', to: 'undoask', path: '/mainPath/5',
+  });
+  assert.deepEqual(result.diagnostics[0].evidence, {
+    fromPath: '/mainPath/4', toPath: '/mainPath/5', fromCol: 4, toCol: 0,
+  });
+  const corrected = compileWorkflow({ workflow: { ...workflow, mainPath: apply } });
+  assert.ok(corrected.ok, corrected.error);
+  assert.deepEqual(result.receipt.edges, corrected.receipt.edges);
+
+  workflow.nodes.push({ id: 'duplicate', lane: 'apply', col: 0, type: 'backend', label: 'Duplicate' });
+  workflow.edges.splice(4, 1);
+  const overlapping = compileWorkflow({ workflow });
+  assert.deepEqual(overlapping.diagnostics.map(d => d.code).sort(), [
+    'workflow/main-path-backward-step', 'workflow/main-path-missing-edge', 'workflow/node-overlap',
+  ]);
+});
+
 test('pinned geometry keeps its own diagnostic: only automatic edges are re-ordered', () => {
   const workflow = load();
   workflow.edges.find((edge) => edge.id === 'e_auto').via = [[480.8, 243], [480.8, 449], [539.2, 449]];

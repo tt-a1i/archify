@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { minimumReadableSourceTextPx } from '../archify/renderers/shared/desktop-readability.mjs';
 import { segmentRectClearanceWithin, segmentIntersectsRect } from '../archify/renderers/shared/geometry.mjs';
 
@@ -1965,11 +1966,31 @@ test('architecture: automatic reciprocal adjacent routes keep the showcase inter
   }
 });
 
-test('architecture: container border run is blocking in standard and showcase', async () => {
+test('architecture: a container border run is advisory until a quality profile is requested', async () => {
+  const d = load('architecture');
+  delete d.meta.quality_profile;
+  d.connections.find((connection) => connection.id === 'jwt-verification').via = [[620, 142], [620, 270], [670, 270]];
+
+  const rendered = await render('architecture', d);
+  assert.equal(rendered.code, 0, rendered.stderr);
+  const html = fs.readFileSync(rendered.outPath, 'utf8');
+  assert.match(html, /data-quality-gates="advisory"/);
+  const receipt = checkRenderOutputHtml(html, { file: rendered.outPath });
+  assert.equal(receipt.ok, true, JSON.stringify(receipt.checks.filter(check => !check.ok)));
+  assert.equal(receipt.composition.profile, 'standard');
+  const issue = receipt.composition.issues.find(item => item.code === 'composition/container-border-run'
+    && item.relationship.id === 'jwt-verification');
+  assert.equal(issue?.severity, 'warning');
+
+  for (const source of [undefined, 'showcase']) {
+    d.meta.quality_profile = source;
+    const explicit = await validateCli('architecture', d, 'standard');
+    assert.equal(explicit.code, 1);
+    assert.ok(explicit.result.diagnostics.some(item => item.code === 'composition/container-border-run'));
+  }
+
   for (const profile of ['standard', 'showcase']) {
-    const d = load('architecture');
     d.meta.quality_profile = profile;
-    d.connections.find((connection) => connection.id === 'jwt-verification').via = [[620, 142], [620, 270], [735, 270]];
     const { code, stderr } = await render('architecture', d);
     assert.notEqual(code, 0, `expected ${profile} to reject a border run`);
     assert.match(stderr, /\[composition\/container-border-run\] architecture connections\[1\] id "jwt-verification"/);
@@ -2237,7 +2258,8 @@ test('class: obstacle hints keep label masks inside the canvas and clear of mark
   assert.match(failure.stderr, /overlaps type "right"/);
   await assertLabelAtRepair('class', diagram, failure.stderr);
 
-  diagram.types.push(type('below', [610, 281], 160));
+  // Leave only 13px below the type, too little for the 14px label even without padding.
+  diagram.types.push(type('below', [610, 277], 160));
   const blocked = await render('class', diagram);
   assert.match(blocked.stderr, /no placement directly above or below "right" stays clear inside the 800x500 viewBox/);
   assert.deepEqual(suggestedLabelAts(blocked.stderr), []);
@@ -2311,7 +2333,8 @@ test('ERD: obstacle hints keep label masks inside the canvas and clear of domain
   assert.match(failure.stderr, /overlaps entity "right"/);
   await assertLabelAtRepair('erd', diagram, failure.stderr);
 
-  diagram.entities.push(table('below', { pos: [600, 249] }));
+  // Leave only 13px below the entity, too little for the 14px label even without padding.
+  diagram.entities.push(table('below', { pos: [600, 245] }));
   const blocked = await render('erd', diagram);
   assert.match(blocked.stderr, /no placement directly above or below "right" stays clear inside the 800x500 viewBox/);
   assert.deepEqual(suggestedLabelAts(blocked.stderr), []);

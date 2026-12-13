@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { TRACK_PITCH_PX } from '../archify/renderers/workflow/workflow-route-candidates.mjs';
+import { hasAuthoredLabelPlacement } from '../archify/renderers/shared/geometry.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -22,20 +24,22 @@ test('occupied wide-node centers retain distinct clear automatic ports', () => {
   const strokeWidthEnd = layoutSource.indexOf('\n}', strokeWidthStart) + 2;
   assert.ok(strokeWidthStart >= 0 && strokeWidthEnd > strokeWidthStart);
   const strokeWidth = layoutSource.slice(strokeWidthStart, strokeWidthEnd);
-  for (const [coordinate, width, neighbours = [], edgeWidth = 1.4, side = 'bottom'] of [[0, 128], [1.5e17, 128], [-1.5e17, 128],
+  for (const [coordinate, width, neighbours = [], edgeWidth = 1.4, side = 'bottom', portProbe = false] of [[0, 128], [1.5e17, 128], [-1.5e17, 128],
     [5e17, 104], [-5e17, 104], [2 ** 1000, 2 ** 951],
     [1e30, 1e16, [1e30 - 2 ** 47, 1e30 + 2 ** 47]],
     [5e29, 1e30, [], 1e25], [-5e29, 1e30, [], 1e25],
     [5e29, 1e30, [], 1e25, 'right'],
-    [-72057594037927940, 80, [-72057594037927920]]]) {
+    [-72057594037927940, 80, [-72057594037927920]], [0, 68, [], 1.4, 'bottom', true]]) {
     const axis = side === 'right' ? 1 : 0;
     const center = axis ? [0, coordinate] : [coordinate, 0];
     const node = { id: 'wide', width: axis ? 80 : width, height: axis ? width : 80 };
     const edge = { from: 'wide', to: 'target', ...(edgeWidth === 1.4 ? {} : { width: edgeWidth }) };
     const occupied = [coordinate, ...neighbours];
+    const layoutFeedback = portProbe ? { portProbe: {} } : {};
     const context = {
+      TRACK_PITCH_PX, hasAuthoredLabelPlacement,
       independentAutomaticRoute: () => true, isReadableAutomaticRoute: () => true,
-      layoutFeedback: {}, anchor: () => [...center],
+      layoutFeedback, anchor: () => [...center],
       nodeRoutes: new Map([['wide', new Map(occupied.map((position, index) => [
         { from: 'wide', to: 'previous-' + index }, { points: axis ? [[0, position], [100, position]] : [[position, 0], [position, 100]] },
       ]))]]),
@@ -46,6 +50,10 @@ test('occupied wide-node centers retain distinct clear automatic ports', () => {
     assert.ok(ports.every(point => occupied.every(position => Math.abs(point[axis] - position) >= Math.max(16, 3.5 * (edgeWidth + 1.4)) - 0.0001)),
       `center ${coordinate} reused the occupied center: ${JSON.stringify(ports)}`);
     assert.notEqual(ports[0][axis], ports[1][axis]);
+    if (portProbe) {
+      assert.deepEqual(Array.from(ports, point => point[axis]), [18, -18]);
+      assert.equal(layoutFeedback.portProbe.used, true);
+    }
   }
 });
 

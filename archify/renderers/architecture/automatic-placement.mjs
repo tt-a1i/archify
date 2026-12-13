@@ -2,6 +2,7 @@ import { asArray, properSegmentIntersection, rectsOverlap, segmentIntersectsRect
 import { textUnits } from '../shared/utils.mjs';
 import { placeFrameAttachments } from './frame-attachment-placement.mjs';
 import { layOutParallelPaths } from './parallel-path-placement.mjs';
+import { reciprocalPair } from './routing-geometry.mjs';
 import { connectionLabelBoxAt, createArchitectureRouter, horizontalLabelClearance } from './routing.mjs';
 import { straightChainPlacementDirection } from './straight-chain-placement.mjs';
 
@@ -81,6 +82,103 @@ function edgePriority(edge) {
   if (edge.variant === 'emphasis') return emphasisPriority;
   if (edge.variant === 'dashed') return 0;
   return 1;
+}
+
+// Keep each source index attached to its relation through placement, routing
+// and label search. Only the private plan may change order.
+export function connectionPlan(arch, connections, inferredStructure) {
+  const plan = connections.map((relation, relationIndex) => ({ relation, relationIndex }));
+  if (!inferredStructure) return plan;
+
+  const positions = new Map(arch.components.map(({ id }, index) => [id, index]));
+  const compareText = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  const compareIds = (a, b) => (positions.get(a) ?? positions.size) - (positions.get(b) ?? positions.size)
+    || compareText(a, b);
+  const framed = new Set(asArray(arch.boundaries).flatMap(frame => asArray(frame.wraps)));
+  const incoming = new Map();
+  for (const { from, to } of connections) {
+    if (framed.size && (!framed.has(from) || framed.has(to))) continue;
+    incoming.set(to, (incoming.get(to) ?? 0) + 1);
+  }
+
+  // A frame can collapse several sources into one placement vertex. Keep
+  // individual attachments ahead of shared ones, then prefer the target
+  // reached by more frame members.
+  function compareAttachments(a, b) {
+    const left = incoming.get(a.to) ?? 0;
+    const right = incoming.get(b.to) ?? 0;
+    if (left > 1 && right > 1) return right - left;
+    return Number(left > 1) - Number(right > 1);
+  }
+
+  // Reverse postorder puts the last child on the main path. Visit a fork
+  // of independent leaves backwards so its first component continues it.
+  const sources = new Set(connections.map(edge => edge.from));
+  const nonTerminalForks = new Set(connections.filter(({ to }) => sources.has(to) || incoming.get(to) > 1)
+    .map(edge => edge.from));
+  const parallelKey = edge => JSON.stringify([
+    edge.variant, edge.label, edge.width, edge.change, edge.emphasis, edge.id,
+  ]);
+  plan.sort(({ relation: a }, { relation: b }) => {
+    const bySource = (framed.size && compareAttachments(a, b)) || compareIds(a.from, b.from);
+    if (bySource) return bySource;
+    const byTarget = compareIds(a.to, b.to);
+    if (byTarget) return framed.size || nonTerminalForks.has(a.from) ? byTarget : -byTarget;
+    return edgePriority(b) - edgePriority(a) || compareText(parallelKey(a), parallelKey(b));
+  });
+  if (!framed.size) prioritizeReciprocalPairs(plan);
+  return plan;
+}
+
+// A reciprocal pair competes for both ranking direction and the first free port.
+// Plan the stronger direction first. Break ties by following a one-way path
+// before preferring the endpoint fed by a stronger one-way link.
+function prioritizeReciprocalPairs(plan) {
+  const connections = plan.map(entry => entry.relation);
+  const pairs = new Map();
+  for (const [index, { from, to }] of connections.entries()) {
+    if (from === to) continue;
+    const key = JSON.stringify([from, to].sort());
+    if (!pairs.has(key)) pairs.set(key, []);
+    pairs.get(key).push(index);
+  }
+  const incoming = new Map();
+  const oneWay = new Map();
+  const reciprocal = [];
+  for (const indices of pairs.values()) {
+    const [i, j] = indices;
+    if (indices.length === 2 && reciprocalPair(connections[i], connections[j])) {
+      reciprocal.push(indices);
+    } else if (indices.every(index => connections[index].from === connections[i].from)) {
+      const edge = connections[i];
+      if (!oneWay.has(edge.from)) oneWay.set(edge.from, []);
+      oneWay.get(edge.from).push(edge.to);
+      const best = Math.max(...indices.map(index => edgePriority(connections[index])));
+      incoming.set(edge.to, Math.max(incoming.get(edge.to) ?? -1, best));
+    }
+  }
+  if (!reciprocal.length) return;
+
+  function hasOneWayPath({ from, to }) {
+    // Set iteration includes newly added nodes and visits each one only once.
+    const visited = new Set([from]);
+    for (const id of visited) {
+      for (const next of oneWay.get(id) ?? []) {
+        if (next === to) return true;
+        visited.add(next);
+      }
+    }
+    return false;
+  }
+
+  for (const [i, j] of reciprocal) {
+    const first = connections[i];
+    const second = connections[j];
+    const priority = edgePriority(second) - edgePriority(first)
+      || Number(hasOneWayPath(second)) - Number(hasOneWayPath(first))
+      || (incoming.get(second.from) ?? -1) - (incoming.get(first.from) ?? -1);
+    if (priority > 0) [plan[i], plan[j]] = [plan[j], plan[i]];
+  }
 }
 
 function directedRelationships(items, edges) {
@@ -381,6 +479,16 @@ function chooseIslandLayout(items, edges, incoming, outgoing, vertical, allowAlt
   const allowsAlternatives = allowAlternate && (small || threeNodeCandidate)
     && items.every((item) => !item.children && !item.parent.members);
   const smallUnframed = small && allowsAlternatives;
+  // For an unframed merge, keep the branch nearest the terminal in component
+  // order on the spine when both the column and path weight tie.
+  if (smallUnframed) {
+    for (const target of items) {
+      const parents = incoming.get(target);
+      if (outgoing.get(target).length || parents.length < 2) continue;
+      const distance = edge => Math.abs(edge.from.index - target.index);
+      parents.sort((a, b) => distance(a) - distance(b));
+    }
+  }
   const options = { centerDependency: smallUnframed, balanceFanOut };
   const layout = layOutIsland(items, edges, incoming, outgoing, vertical, options);
   if (allowsAlternatives && threeNodeCandidate) {
@@ -492,6 +600,7 @@ function fitSiblingLayout(items, edges, allowParallel, viewBox, options) {
 function boundaryHierarchy(boundaries, byId) {
   const root = { children: [], edges: [], pad: 0, topPad: 0, titleWidth: 0 };
   const groups = boundaries.map((boundary) => ({
+    kind: boundary.kind ?? 'region',
     members: new Set(asArray(boundary.wraps).map((id) => byId.get(id)).filter(Boolean)),
     children: [],
     edges: [],
@@ -504,7 +613,11 @@ function boundaryHierarchy(boundaries, byId) {
   for (const group of groups) {
     const first = group.members.values().next().value;
     const parent = owners.get(first) ?? root;
-    if ([...group.members].some((item) => (owners.get(item) ?? root) !== parent)) continue;
+    if ([...group.members].some((item) => (owners.get(item) ?? root) !== parent)) {
+      // Moving a member can still expand the rendered boundary around a non-member.
+      for (const item of group.members) item.hasOmittedBoundary = true;
+      continue;
+    }
     if (parent.members?.size === group.members.size) {
       parent.pad = Math.max(parent.pad, group.pad);
       parent.topPad = Math.max(parent.pad, 24);
@@ -587,7 +700,17 @@ function placeParallelPeer(group) {
   };
 }
 
-function idealPositions(root, { allowParallel, viewBox, relocatesLabels, ...options }) {
+// Sibling regions in the packing tree are disjoint. Anchoring the spine
+// on another target can push the upstream center outside the downstream span.
+function regionsOutOfProjection(edges) {
+  return edges.some(({ from, to }) => {
+    if (from.kind !== 'region' || to.kind !== 'region' || from.y + from.height > to.y) return false;
+    const center = from.x + from.width / 2;
+    return center < to.x || center > to.x + to.width;
+  });
+}
+
+function idealPositions(root, { allowParallel, viewBox, relocatesLabels, balanceRegions, ...options }) {
   const groups = [root];
   for (const group of groups) {
     for (const child of group.children) {
@@ -596,7 +719,17 @@ function idealPositions(root, { allowParallel, viewBox, relocatesLabels, ...opti
   }
   for (const group of [...groups].reverse()) {
     group.children.sort((a, b) => a.index - b.index);
-    const layout = fitSiblingLayout(group.children, group.edges, allowParallel, viewBox, options);
+    let layout = fitSiblingLayout(group.children, group.edges, allowParallel, viewBox, options);
+    if (group === root && balanceRegions && layout.vertical && regionsOutOfProjection(group.edges)) {
+      const positions = group.children.map(({ x, y }) => [x, y]);
+      const balanced = fitSiblingLayout(group.children, group.edges, allowParallel, viewBox,
+        { ...options, balanceFanOut: true });
+      if (balanced.width < layout.width && balanced.height <= layout.height && !regionsOutOfProjection(group.edges)) {
+        layout = balanced;
+      } else {
+        for (const [index, item] of group.children.entries()) [item.x, item.y] = positions[index];
+      }
+    }
     group.parallel = layout.parallel;
     group.vertical = layout.vertical;
     const parallelPeer = placeParallelPeer(group);
@@ -846,11 +979,13 @@ export function automaticComponentPositions(arch, defaultSize = [defaultComponen
       && !edge?.labelAt && edge?.labelDx == null && edge?.labelDy == null && edge?.labelSegment == null
       && (!edge?.route || edge.route === 'auto'));
   const viewBox = isPoint(arch.meta?.viewBox) ? arch.meta.viewBox : undefined;
-  const orderTerminalSources = allowParallel && !boundaries.length && !balanceFanOut
-    && byId.size >= 24 && byId.size <= 40 && connections.length <= 64
+  const unconstrained = allowParallel && !balanceFanOut
     && connections.every(edge => edge?.channelX === undefined && edge?.channelY === undefined);
+  const orderTerminalSources = unconstrained && !boundaries.length
+    && byId.size >= 24 && byId.size <= 40 && connections.length <= 64;
   idealPositions(root, { allowParallel, viewBox, balanceFanOut, orderTerminalSources,
-    relocatesLabels: arch.meta?.quality_profile === 'showcase' });
+    balanceRegions: unconstrained && boundaries.length > 1 && ![...byId.values()].some(item => item.hasOmittedBoundary),
+    relocatesLabels: (arch.qualityProfile ?? arch.meta?.quality_profile) === 'showcase' });
   avoidPinnedComponents(byId, connections, boundaries, viewBox, Boolean(arch.meta?.quality_profile),
     viewBox && fixedCanvasRecovery);
   return new Map([...byId].map(([id, item]) => [id, item.pin ?? [item.x, item.y]]));

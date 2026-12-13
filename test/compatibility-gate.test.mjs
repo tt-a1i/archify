@@ -64,7 +64,7 @@ test('all maintained Node check names remain and publication uses exhaustive ver
   assert.equal(full.if, "needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true'");
   assert.equal(full.strategy['fail-fast'], false);
   const selection = full.strategy.matrix.include.match(/^\$\{\{ fromJSON\(needs\.scope\.outputs\.codeAnalysis == 'true' && '([^']+)' \|\| '([^']+)'\) \}\}$/);
-  const analysis = [1, 2].map(index => ({ shard: `analysis-${index}`, 'module-shard': index }));
+  const analysis = [1, 2, 3, 4].map(index => ({ shard: `analysis-${index}`, 'module-shard': index }));
   assert.deepEqual(JSON.parse(selection[1]), analysis);
   assert.deepEqual(JSON.parse(selection[2]), [...[1, 2, 3, 4, 5, 6].map(shard => ({ shard })), ...analysis]);
   assert.ok(full.steps.some(step => step.with?.['node-version'] === 22));
@@ -76,7 +76,7 @@ test('all maintained Node check names remain and publication uses exhaustive ver
   assert.equal(hermes.if, 'matrix.shard == 2');
   const moduleSuite = full.steps.find(step => step.name === 'Code Analysis module suite');
   assert.equal(moduleSuite.if, 'matrix.module-shard');
-  assert.equal(moduleSuite.run, 'node --test --test-shard=${{ matrix.module-shard }}/2 test/*.test.mjs');
+  assert.equal(moduleSuite.run, 'node ../../../scripts/run-code-analysis-tests.mjs --shard=${{ matrix.module-shard }}/4');
   assert.equal(moduleSuite['working-directory'], 'archify/modules/code-analysis');
   const python = full.steps.find(step => step.run === 'pnpm run check:python');
   assert.equal(python.if, 'matrix.module-shard == 1');
@@ -93,7 +93,11 @@ test('all maintained Node check names remain and publication uses exhaustive ver
   const coreGenerated = canonical.steps.find(step => step.run === 'pnpm run test:generated');
   assert.equal(coreGenerated.if, "needs.scope.outputs.scope == 'core' && needs.scope.outputs.generated == 'true'");
   for (const step of canonical.steps.filter(step => step.uses || step.name === 'Install renderer dependencies')) {
-    assert.equal(step.if, "needs.scope.outputs.scope == 'core'", 'full aggregation must not bootstrap another runtime');
+    if (step.uses?.startsWith('actions/cache@')) {
+      assert.ok(step.if?.startsWith("needs.scope.outputs.scope == 'core' && "), 'full aggregation must not restore test cache');
+    } else {
+      assert.equal(step.if, "needs.scope.outputs.scope == 'core'", 'full aggregation must not bootstrap another runtime');
+    }
   }
   for (const name of ['deploy-pages', 'deploy-cloudflare']) {
     assert.ok(ci.jobs[name].needs.includes('test'));

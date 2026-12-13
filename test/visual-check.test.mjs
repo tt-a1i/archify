@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -23,6 +23,7 @@ import {
   sidecarPaths,
   summarizeBrowserEvidence,
 } from '../archify/bin/visual-check.mjs';
+import { runRendererInProcess } from './helpers/cli.mjs';
 import { sameLocation } from '../archify/renderers/shared/path-semantics.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -402,16 +403,23 @@ test('findChrome discovers Edge in each standard Windows installation root', () 
   }
 });
 
-test('findChrome finds a real Windows filesystem Edge entry with mixed-case environment names', {
-  skip: process.platform !== 'win32',
-}, () => {
+test('findChrome finds a real Windows filesystem Edge entry with mixed-case environment names', () => {
   const root = fs.mkdtempSync(path.join(tmp, 'Edge Install '));
   const installed = path.join(root, 'Microsoft', 'Edge', 'Application', 'msedge.exe');
   fs.mkdirSync(path.dirname(installed), { recursive: true });
   fs.writeFileSync(installed, 'discovery fixture only; not a browser');
   try {
-    assert.equal(findChrome({ env: { 'ProgramFiles(x86)': root } }), installed);
-    assert.equal(findChrome({ env: { Path: path.dirname(installed), PathExt: '.EXE' } }).toLowerCase(), installed.toLowerCase());
+    // Keep native discovery on Windows. On POSIX translate only the Windows
+    // separators and extension case before looking up the same on-disk fixture.
+    const host = process.platform === 'win32' ? {} : {
+      platform: 'win32',
+      resolveExecutable(candidate) {
+        const file = candidate.replaceAll('\\', '/').replace(/\.EXE$/, '.exe');
+        return fs.existsSync(file) ? file : null;
+      },
+    };
+    assert.equal(findChrome({ ...host, env: { 'ProgramFiles(x86)': root } }), installed);
+    assert.equal(findChrome({ ...host, env: { Path: path.dirname(installed), PathExt: '.EXE' } }).toLowerCase(), installed.toLowerCase());
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -3450,11 +3458,13 @@ test('visual-check fails Showcase readability for a dark-only primary label coll
   }
 });
 
-test('real Chrome checks computed Showcase text size in light and dark themes', async t => {
+async function computedTextSize(t) {
   const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
+  const dir = fs.mkdtempSync(path.join(tmp, 'computed-size-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const golden = fs.readFileSync(path.join(skillRoot, '..', 'examples', 'tree-payment-platform-rendered.html'), 'utf8');
-  const controlPath = artifact('showcase-font-control.html');
+  const controlPath = path.join(dir, 'showcase-font-control.html');
   fs.writeFileSync(controlPath, golden);
   const control = await runBrowserCheck({ artifactPath: controlPath, chromePath });
   assert.equal(control.exitCode, 0, JSON.stringify(control.receipt.diagnostics));
@@ -3473,7 +3483,7 @@ test('real Chrome checks computed Showcase text size in light and dark themes', 
     ['dark', runBrowserCheck, 'text[data-node-label] tspan'],
   ]) {
     const tag = selector.includes('tspan') ? 'tspan' : 'text';
-    const artifactPath = artifact('showcase-font-' + theme + '-' + check.name + '-' + tag + '.html');
+    const artifactPath = path.join(dir, 'showcase-font-' + theme + '-' + check.name + '-' + tag + '.html');
     const style = '<style>html[data-theme="' + theme + '"] svg g[data-node-id="platform"] ' + selector + ' { font-size: 2px !important; }</style>';
     fs.writeFileSync(artifactPath, golden.replace('</head>', style + '</head>'));
     const { exitCode, receipt } = await check({ artifactPath, chromePath });
@@ -3493,15 +3503,15 @@ test('real Chrome checks computed Showcase text size in light and dark themes', 
     }
   }
 
-  const overriddenSpanPath = artifact('showcase-font-parent-2px-span-readable.html');
+  const overriddenSpanPath = path.join(dir, 'showcase-font-parent-2px-span-readable.html');
   const spanReadableStyle = '<style>svg g[data-node-id="platform"] text[data-node-label] { font-size: 2px !important; } svg g[data-node-id="platform"] text[data-node-label] tspan { font-size: 14.5px !important; }</style>';
   fs.writeFileSync(overriddenSpanPath, golden.replace('</head>', spanReadableStyle + '</head>'));
   const spanReadable = await runBrowserCheck({ artifactPath: overriddenSpanPath, chromePath });
   assert.equal(spanReadable.exitCode, 0, JSON.stringify(spanReadable.receipt.diagnostics));
   assert.equal(spanReadable.receipt.readability.status, 'pass');
-});
+}
 
-test('visual-check detects a Showcase Waterfall label overlapping an incomplete timing bar in real Chrome', async t => {
+async function waterfallOverlap(t) {
   const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
   const dir = fs.mkdtempSync(path.join(tmp, 'waterfall-open-'));
@@ -3519,8 +3529,8 @@ test('visual-check detects a Showcase Waterfall label overlapping an incomplete 
         { id: 'recorded', name: 'Recorded span', start: 0, end: 100 },
       ],
     }));
-    const rendered = spawnSync(process.execPath, [renderer, source, output], {
-      encoding: 'utf8', env: { ...process.env, ARCHIFY_QUALITY_PROFILE: 'showcase' },
+    const rendered = await runRendererInProcess([renderer, source, output], {
+      env: { ...process.env, ARCHIFY_QUALITY_PROFILE: 'showcase' },
     });
     assert.equal(rendered.status, 0, rendered.stdout + rendered.stderr);
     // The renderer sizes the column from the name before CSS tracking. Add
@@ -3546,7 +3556,7 @@ test('visual-check detects a Showcase Waterfall label overlapping an incomplete 
   assert.equal(repaired.exitCode, 0, JSON.stringify(repaired.receipt.diagnostics));
   assert.equal(repaired.receipt.readability.status, 'pass');
   assert.ok(!repaired.receipt.diagnostics.some(entry => entry.code === 'viewer/primary-label-collision'));
-});
+}
 
 const nativeShowcase = [
   ['architecture', 'web-app', [['text[data-boundary-label]', 'architecture-boundary', 'own-label-mask']]],
@@ -3631,51 +3641,65 @@ function damageNativeLabels(family, captions) {
   }
 }
 
-for (const [family, scene, captions] of nativeShowcase) {
-  test(`real Chrome checks Showcase ${family} card containment, visible marks, and sibling rows`, async t => {
-    const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
-    if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
-    const dir = fs.mkdtempSync(path.join(tmp, `${family}-labels-`));
-    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    const check = artifactPath => runVisualCheck({ artifactPath, chromePath });
-    const clean = await check(showcaseCopy(dir, 'published', family, scene));
-    assert.equal(clean.exitCode, 0, JSON.stringify(clean.receipt.diagnostics));
-    assert.equal(clean.receipt.status, 'pass');
-    assert.deepEqual(primaryLabelIssues(clean.receipt), []);
-    assert.ok(clean.receipt.readability.viewports.every(entry =>
-      entry.diagramType === family && entry.primaryLabelCheckStatus === 'checked'));
+// Only these independent real-browser fixtures can overlap. Fault injection
+// elsewhere in this file mutates process-wide filesystem and launch hooks.
+describe('Showcase browser checks', { concurrency: 3 }, () => {
+  test('real Chrome checks computed Showcase text size in light and dark themes', computedTextSize);
+  test('visual-check detects a Showcase Waterfall label overlapping an incomplete timing bar in real Chrome', waterfallOverlap);
+  for (const [family, scene, captions] of nativeShowcase) {
+    test(`real Chrome checks Showcase ${family} card containment, visible marks, and sibling rows`,
+      t => checkFamily(t, family, scene, captions));
+  }
+  test('real Chrome detects wrapped Tree title rows sharing a baseline', wrappedTitle);
+  test('real Chrome detects a Timeline lane label under a later event card inside its lane', timelineLane);
+  test('real Chrome reports unavailable when no primary-label geometry was measured', missingGeometry);
+  test('real Chrome identifies frame-free Dataflow and reports unavailable for unknown or ambiguous signatures', dataflowFrame);
+  test('real Chrome warns about the published Workflow group captions only when cards paint over them', workflowCaptions);
+});
 
-    const damaged = await check(showcaseCopy(dir, 'damaged', family, scene, damageNativeLabels, [family, captions]));
-    const issues = primaryLabelIssues(damaged.receipt);
-    assert.equal(damaged.exitCode, 1, JSON.stringify(damaged.receipt.diagnostics));
-    assert.equal(damaged.receipt.readability.status, 'fail');
-    assert.ok(issues.length);
-    for (const issue of issues) {
-      assert.equal(issue.severity, 'error');
-      assert.equal(issue.subject.diagramType, family);
-      assert.equal(issue.subject.viewport.theme, 'dark', JSON.stringify(issue));
-      assert.ok(issue.evidence.label && issue.evidence.role && issue.evidence.owner !== null);
-      assert.ok(issue.evidence.collisions.every(collision => collision.coordinateUnit === 'svg' && collision.line > 0));
-      assert.match(issue.supportedFixes[0], /deliver the updated source/);
-      if (issue.evidence.role === 'node-title') assert.match(issue.supportedFixes[0], nodeFixFields[family]);
-    }
-    assert.ok(damaged.receipt.readability.viewports.some(entry => entry.theme === 'dark' && !entry.readabilityOk));
-    const hasCollision = (role, competitor, kind) => issues.some(issue => issue.evidence.role === role
-      && issue.evidence.collisions.some(collision => collision.competitor === competitor && collision.kind === kind));
-    assert.ok(hasCollision('node-title', 'own-card', 'spill'));
-    assert.ok(hasCollision('node-title', '[data-change-badge]', 'overlap'));
-    assert.ok(hasCollision('node-context', 'node-title', 'overlap'));
-    for (const [, role, competitor] of captions) assert.ok(hasCollision(role, competitor, 'spill'), role);
-    if (family === 'tree') assert.ok(issues.every(issue => issue.evidence.owner !== 'card_payment'));
-    if (family === 'sequence') {
-      assert.ok(hasCollision('sequence-note', 'node:user', 'overlap'));
-      assert.ok(issues.filter(issue => issue.evidence.role === 'sequence-note')
-        .every(issue => issue.evidence.collisions.every(collision => collision.competitor === 'node:user')));
-    }
-  });
+async function checkFamily(t, family, scene, captions) {
+  const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
+  if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
+  const dir = fs.mkdtempSync(path.join(tmp, `${family}-labels-`));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const check = artifactPath => runVisualCheck({ artifactPath, chromePath });
+  const clean = await check(showcaseCopy(dir, 'published', family, scene));
+  assert.equal(clean.exitCode, 0, JSON.stringify(clean.receipt.diagnostics));
+  assert.equal(clean.receipt.status, 'pass');
+  assert.deepEqual(primaryLabelIssues(clean.receipt), []);
+  assert.ok(clean.receipt.readability.viewports.every(entry =>
+    entry.diagramType === family && entry.primaryLabelCheckStatus === 'checked'));
+
+  const damaged = await check(showcaseCopy(dir, 'damaged', family, scene, damageNativeLabels, [family, captions]));
+  const issues = primaryLabelIssues(damaged.receipt);
+  assert.equal(damaged.exitCode, 1, JSON.stringify(damaged.receipt.diagnostics));
+  assert.equal(damaged.receipt.readability.status, 'fail');
+  assert.ok(issues.length);
+  for (const issue of issues) {
+    assert.equal(issue.severity, 'error');
+    assert.equal(issue.subject.diagramType, family);
+    assert.equal(issue.subject.viewport.theme, 'dark', JSON.stringify(issue));
+    assert.ok(issue.evidence.label && issue.evidence.role && issue.evidence.owner !== null);
+    assert.ok(issue.evidence.collisions.every(collision => collision.coordinateUnit === 'svg' && collision.line > 0));
+    assert.match(issue.supportedFixes[0], /deliver the updated source/);
+    if (issue.evidence.role === 'node-title') assert.match(issue.supportedFixes[0], nodeFixFields[family]);
+  }
+  assert.ok(damaged.receipt.readability.viewports.some(entry => entry.theme === 'dark' && !entry.readabilityOk));
+  const hasCollision = (role, competitor, kind) => issues.some(issue => issue.evidence.role === role
+    && issue.evidence.collisions.some(collision => collision.competitor === competitor && collision.kind === kind));
+  assert.ok(hasCollision('node-title', 'own-card', 'spill'));
+  assert.ok(hasCollision('node-title', '[data-change-badge]', 'overlap'));
+  assert.ok(hasCollision('node-context', 'node-title', 'overlap'));
+  for (const [, role, competitor] of captions) assert.ok(hasCollision(role, competitor, 'spill'), role);
+  if (family === 'tree') assert.ok(issues.every(issue => issue.evidence.owner !== 'card_payment'));
+  if (family === 'sequence') {
+    assert.ok(hasCollision('sequence-note', 'node:user', 'overlap'));
+    assert.ok(issues.filter(issue => issue.evidence.role === 'sequence-note')
+      .every(issue => issue.evidence.collisions.every(collision => collision.competitor === 'node:user')));
+  }
 }
 
-test('real Chrome detects wrapped Tree title rows sharing a baseline', async t => {
+async function wrappedTitle(t) {
   const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
   const dir = fs.mkdtempSync(path.join(tmp, 'tree-own-line-'));
@@ -3693,9 +3717,9 @@ test('real Chrome detects wrapped Tree title rows sharing a baseline', async t =
   assert.equal(overlap.competitorLine, 1);
   assert.equal(overlap.competitorLabel, issue.evidence.label);
   assert.ok(overlap.overlapWidth > 2 && overlap.overlapHeight > 2);
-});
+}
 
-test('real Chrome detects a Timeline lane label under a later event card inside its lane', async t => {
+async function timelineLane(t) {
   const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
   const dir = fs.mkdtempSync(path.join(tmp, 'timeline-lane-card-'));
@@ -3714,9 +3738,9 @@ test('real Chrome detects a Timeline lane label under a later event card inside 
   assert.equal(issue?.evidence.owner, 'release');
   assert.deepEqual(issue.evidence.collisions.map(({ competitor }) => competitor), ['node:deploy']);
   assert.match(issue.supportedFixes[0], /lane label or increase layout\.width/u);
-});
+}
 
-test('real Chrome reports unavailable when no primary-label geometry was measured', async t => {
+async function missingGeometry(t) {
   const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
   const dir = fs.mkdtempSync(path.join(tmp, 'labels-unmeasurable-'));
@@ -3734,9 +3758,9 @@ test('real Chrome reports unavailable when no primary-label geometry was measure
     assert.ok(receipt.readability.viewports.every(entry =>
       entry.diagramType === family && entry.primaryLabelCheckStatus === 'unavailable'), family);
   }
-});
+}
 
-test('real Chrome identifies frame-free Dataflow and reports unavailable for unknown or ambiguous signatures', async t => {
+async function dataflowFrame(t) {
   const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
   const dir = fs.mkdtempSync(path.join(tmp, 'dataflow-dispatch-'));
@@ -3756,9 +3780,9 @@ test('real Chrome identifies frame-free Dataflow and reports unavailable for unk
     assert.ok(receipt.readability.viewports.every(entry => entry.primaryLabelCheckStatus === status));
     assert.deepEqual(primaryLabelIssues(receipt), []);
   }
-});
+}
 
-test('real Chrome warns about the published Workflow group captions only when cards paint over them', async t => {
+async function workflowCaptions(t) {
   const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
   const dir = fs.mkdtempSync(path.join(tmp, 'workflow-caption-'));
@@ -3802,7 +3826,7 @@ test('real Chrome warns about the published Workflow group captions only when ca
   const { exitCode, receipt } = await runBrowserCheck({ artifactPath, chromePath });
   assert.equal(exitCode, 0, JSON.stringify(receipt.diagnostics));
   assert.deepEqual(groupCaptionIssues(receipt), []);
-});
+}
 
 test('visual-check returns 1 when the navigation dock obscures the SVG legend', async () => {
   const input = artifact('viewer-chrome-collision.html');

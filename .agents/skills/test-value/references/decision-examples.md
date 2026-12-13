@@ -40,15 +40,22 @@ Compare with the baseline in the same environment to separate existing failures 
 
 **Situation:** an asynchronous test fails intermittently and turns green on retry.
 
-Prefer real readiness signals and inspect ownership and cleanup. Distinguish a product race from a test timing assumption. Timeouts should reflect the protected deadline and execution environment: an unreasonable test timeout can be widened, while a contractual product deadline still needs coverage. Quarantine needs a reason, replacement protection and a clear restoration condition; it is not a pass.
+Prefer real readiness signals and inspect ownership and cleanup. Distinguish a product race from a test timing assumption. Fixed sleeps and fixed animation-frame counts (such as waiting two `requestAnimationFrame` ticks) can still race under load when scrolling or resizing triggers asynchronous layout adjustments; wait for the component's actual settlement or animation completion signal, and reproduce the failure with an injected delay where practical before trusting the fix. Timeouts should reflect the protected deadline and execution environment: an unreasonable test timeout can be widened, while a contractual product deadline still needs coverage. Quarantine needs a reason, replacement protection and a clear restoration condition; it is not a pass.
 
-**Situation:** sharing a browser page or extracted package reduces setup time.
+**Situation:** sharing a browser process, page or extracted package reduces setup time.
 
-Check storage, globals, timers, network, files and cleanup for isolation. Start rejection cases from clean inputs. Reuse must not conceal leaks when cleanup is part of the behavior under test. A faster case does not establish a faster parallel pipeline.
+Check storage, globals, timers, network, files and cleanup for isolation. Start rejection cases from clean inputs. Reuse must not conceal leaks when cleanup is part of the behavior under test. Watch for hidden process-level contention in shared browser daemons:
+
+- **Foreground focus:** concurrent tabs in one browser can steal window activation and break cross-frame `Tab` or keyboard navigation; enable per-target focus emulation rather than weakening assertions.
+- **Compositor and media capture:** real-time frame checks such as `MediaRecorder` capture or animation sampling can starve under shared compositor load and emit empty output; run them in an isolated browser process and cap shared browser concurrency below CPU count.
+- **IPC trust boundary:** multiplex a shared local browser daemon over a private named pipe or owner-only Unix socket with constant-time token checks rather than an unauthenticated localhost TCP port.
+- **Measurement parity:** running two browser shards simultaneously on one developer machine can hide multi-runner CI gains behind local CPU/compositor contention, while tuning for CI shards can still slow an unsharded local run; measure single-shard, multi-runner CI and unsharded local commands separately. A faster case does not establish a faster parallel pipeline.
 
 ## Test doubles and test layers
 
 Cheap, controllable tests suit pure rules and fault injection. Packaged relative paths, filesystem casing, browser layout and real process lifecycles need corresponding environments. Preserve necessary integration paths without sending every rule through the UI or public CLI.
+
+When many integration suites repeatedly spawn the same CLI, an in-process dispatch helper can remove cold-start overhead while exercising the same stage code—provided real subprocess contracts still cover entrypoint startup, signals, exit codes, byte-accurate output buffers, and cwd/environment isolation, and the helper falls back to a real subprocess for custom environments, replacement entrypoints or unsupported flags. Keep startup, crash and process-isolation tests on real subprocesses.
 
 Mocked filesystem success does not establish Windows support; skipped Chrome tests do not establish browser acceptance; generated screenshots do not establish readability. Report these as separate claims.
 

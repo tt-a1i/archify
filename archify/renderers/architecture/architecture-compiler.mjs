@@ -5,10 +5,10 @@ import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
 import { minimumNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
 import {
-  asArray, isFinitePoint, rectsOverlap, routeBudgetMetrics, roundedPathSegments,
+  asArray, isFinitePoint, routeBudgetMetrics, roundedPathSegments,
   collectLabelRouteClearance, normalizeRoutePoints,
 } from '../shared/geometry.mjs';
-import { automaticComponentPositions, directedColumns } from './automatic-placement.mjs';
+import { automaticComponentPositions, connectionPlan, directedColumns } from './automatic-placement.mjs';
 import { isChangeMarked, changeReviewFor, reviewLegendEntries, changeLegendEntries } from '../shared/change-marks.mjs';
 import { resolveLegend } from '../shared/legend.mjs';
 import {
@@ -24,7 +24,7 @@ import { createArchitectureOutput } from './architecture-output.mjs';
 import {
   scalableComponentText, componentTextFit, hasAutomaticRouteGeometry, labelProblems, preservesLabels,
   componentTextRows, meetsDesktopTextFloor, roundedRoutePaths, frameEnclosures, readerMinimumTextPx,
-  createArchitectureComposition,
+  createArchitectureComposition, refitBoxesToMargin, frameConflicts,
 } from './architecture-composition.mjs';
 import { layout, forRouting, rectContains, createBoundaryLayout } from './architecture-boundaries.mjs';
 import { createPlacementPasses } from './architecture-placement.mjs';
@@ -69,12 +69,21 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
   const whollyInferred = auto && !arch.meta?.viewBox && arch.components.every(component => !component.pos);
   const automaticLabelOwnershipMargin = 4;
   const requiresNestedBoundaryMembership = arch.meta?.engineering_profile === 'deployment-ownership';
-  const fitInferredBoundaryNesting = auto && requiresNestedBoundaryMembership && !arch.meta?.viewBox
-    && arch.components.every(c => !c.pos);
   const sizedComponents = asArray(arch.components).map(c => [
     c, c.size ?? (auto ? automaticComponentSize(c) : [layout.defaultW, layout.defaultH]),
   ]);
-  const placementInput = auto ? { ...arch, components: sizedComponents.map(([c, size]) => ({ ...c, size })) } : null;
+  const connections = asArray(arch.connections);
+  const inferredStructure = whollyInferred && connections.every(conn => hasAutomaticRouteGeometry(conn)
+    && ['fromSide', 'toSide'].every(key => !conn[key] || conn[key] === 'auto')
+    && !hasAuthoredLabelPlacement(conn));
+  // Keep authored order for animation, diagnostics and output.
+  const plan = connectionPlan(arch, connections, inferredStructure);
+  const planningOrder = inferredStructure ? plan.map(entry => entry.relation) : connections;
+  // Retries and repair probes reuse this input. Keep the effective profile
+  // separate from the authored metadata that selects legacy boundary geometry.
+  const placementInput = auto ? {
+    ...arch, qualityProfile, connections: planningOrder, components: sizedComponents.map(([c, size]) => ({ ...c, size })),
+  } : null;
   const automaticPositions = placementInput ? automaticComponentPositions(placementInput) : null;
 
   // ---- Measure components from resolved coordinates ----------------------------
@@ -83,7 +92,7 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
     return { ...c, x, y, width: w, height: h, cx: x + w / 2, cy: y + h / 2 };
   }
 
-  const components = new Map(sizedComponents.map(([c, size]) => [c.id, measureComponent(c, size)]));
+  const initialComponents = new Map(sizedComponents.map(([c, size]) => [c.id, measureComponent(c, size)]));
   const enforcesBoundaryTitleComposition = Boolean(arch.meta?.quality_profile);
 
   // Change-marked reviews also keep routes off boundary titles (and their change
@@ -109,41 +118,43 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
     ...reviewLegendEntries(changeReview, resolveLegend(
       arch.meta?.legend,
       LEGEND_CATALOG,
-      new Set([...components.values()].map((component) => component.type)),
+      new Set([...initialComponents.values()].map((component) => component.type)),
     ), arch.meta?.legend, LEGEND_CATALOG.map((entry) => entry.kind)),
     ...changeLegendEntries(changeReview, arch.meta?.legend, arch.meta.locale),
   ];
 
   const boundaryLayout = createBoundaryLayout({
-    enforcesBoundaryTitleComposition, fitInferredBoundaryNesting, architectureLegendEntries, arch,
+    enforcesBoundaryTitleComposition, requiresNestedBoundaryMembership, architectureLegendEntries, arch,
     whollyInferred, changeMarkedDiagram,
   });
   const { boundsFor } = boundaryLayout;
 
-  const state = { components, rawBoundaries: boundsFor(components) };
+  // Nested frames can extend past the padding reserved for individual scopes.
+  // Shift only overflowing axes before routing against the remeasured frames.
+  const initialBounds = boundsFor(initialComponents);
+  const components = inferredStructure && initialBounds.length > 1
+    ? refitBoxesToMargin(initialComponents, initialBounds, { margin: [0, 0], maximumShift: 0 })
+    : initialComponents;
+  const state = { components, rawBoundaries: components === initialComponents ? initialBounds : boundsFor(components) };
   const routingFrames = forRouting(state.rawBoundaries);
-  const connections = asArray(arch.connections);
 
   const sceneTools = createArchitectureComposition({
-    changeReview, qualityProfile, connections, arch, whollyInferred, auto,
+    changeReview, qualityProfile, connections, plan, arch, whollyInferred, auto,
     automaticLabelOwnershipMargin, architectureLegendEntries, boundaryLayout,
   });
   const {
     resolveConnectionComposition, finishAutomaticLabels, legendFits, routeArrowheads,
     drawnLabelProblems, architectureLegendLayout,
   } = sceneTools;
-  const inferredStructure = whollyInferred && connections.every(conn => hasAutomaticRouteGeometry(conn)
-    && ['fromSide', 'toSide'].every(key => !conn[key] || conn[key] === 'auto')
-    && !hasAuthoredLabelPlacement(conn));
   const inferredBoxes = inferredStructure ? new Map(components) : null;
-  const columnGroups = inferredBoxes && !state.rawBoundaries.length ? directedColumns(inferredBoxes, connections) : [];
+  const columnGroups = inferredBoxes && !state.rawBoundaries.length ? directedColumns(inferredBoxes, planningOrder) : [];
   const sharedSinks = columnGroups.flatMap(group => group.sharedSinks);
   function preservesDirectedColumns(boxes) {
     return sharedSinks.every(({ id, parents }) => [...parents].some(parent => boxes.get(parent).cx <= boxes.get(id).cx));
   }
   const makeRouter = (boxes, boundaries = state.rawBoundaries, routingOptions = {}) => {
     let acceptedProblems;
-    return createArchitectureRouter(boxes, connections, {
+    return createArchitectureRouter(boxes, planningOrder, {
       automaticPlacement: Boolean(automaticPositions),
       ...routingOptions,
       fixedCanvas: Boolean(arch.meta?.viewBox),
@@ -177,8 +188,8 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
     return makeRouter(boxes, bounds, options);
   }
   if (automaticPositions && !arch.meta?.viewBox) {
-    const leaf = placeCrossedLeaf(routable, connections, routingFrames, state.router, routePlacement);
-    const sinks = placeCrossedSinks(routable, connections, routingFrames, state.router, routePlacement,
+    const leaf = placeCrossedLeaf(routable, planningOrder, routingFrames, state.router, routePlacement);
+    const sinks = placeCrossedSinks(routable, planningOrder, routingFrames, state.router, routePlacement,
       (boxes, before, after) => preservesDirectedColumns(boxes) && preservesLabels(
         labelProblems(resolveConnectionComposition(routable, before)),
         labelProblems(resolveConnectionComposition(boxes, after)),
@@ -190,13 +201,14 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
     } else if (routingFrames.length === 2) {
       const right = Math.max(...routingFrames.map(frame => frame.x + frame.width),
         ...[...routable.values()].map(box => box.x + box.width));
-      for (const moved of facingFramePlacements(routable, connections, routingFrames, right)) {
+      for (const moved of facingFramePlacements(routable, planningOrder, routingFrames, right)) {
         const bounds = boundsFor(moved);
-        if (bounds.some(frame => [...moved.values()].some(box => !frame.wraps.includes(box.id) && rectsOverlap(frame, box)))) continue;
+        if (frameConflicts(moved, bounds)) continue;
         const candidate = routePlacement(moved, bounds);
         if (!candidate) break;
         const previous = resolveConnectionComposition(routable, state.router.pathFor);
         const next = resolveConnectionComposition(moved, candidate.pathFor, bounds);
+        if (frameConflicts(moved, next.titles.boundaries)) continue;
         const before = routeBudgetMetrics({ routedRelations: previous.routes });
         const after = routeBudgetMetrics({ routedRelations: next.routes });
         if (candidate.crossingPairs().length < state.router.crossingPairs().length
@@ -235,7 +247,7 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
 
   const routing = { canRoute, pathFor, makeRouter, routePlacement, routedEndpointIds };
   const placement = createPlacementPasses({
-    auto, arch, connections, largeScene, preservesDirectedColumns, validatesCandidateScene,
+    auto, arch, connections: planningOrder, largeScene, preservesDirectedColumns, validatesCandidateScene,
     sceneValidationDiagnostics, automaticLabelOwnershipMargin, qualityProfile, whollyInferred,
     inferredStructure, columnGroups, inferredBoxes, state, sceneTools, boundaryLayout, measurements,
     routing,
@@ -248,7 +260,7 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
   } = placement;
 
   const validateScene = createArchitectureValidator({
-    discoverFixes, arch, auto, connections, architectureLegendEntries, sceneValidationDiagnostics,
+    discoverFixes, arch, auto, qualityProfile, connections, architectureLegendEntries, sceneValidationDiagnostics,
     enforcesBoundaryTitleComposition, requiresNestedBoundaryMembership, compileArchitecture,
     sceneTools, boundaryLayout, placement, measurements, routing,
   });
@@ -297,7 +309,16 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
 
   const refinedFaces = refineAuthoredFaceOrder(finished);
   const refinedRoutes = auto ? retryCompactFanOut(refinedFaces) : refinedFaces;
-  const { next: composition, candidate: finishedRouter } = clearPinnedLabelRoutes(refinedRoutes);
+  const { next: planned, candidate: finishedRouter } = clearPinnedLabelRoutes(refinedRoutes);
+  // Diagnostics, repair paths and serialized output use declaration order.
+  const inDeclarationOrder = items => inferredStructure
+    ? items.slice().sort((a, b) => a.relationIndex - b.relationIndex) : items;
+  const composition = inferredStructure ? {
+    ...planned,
+    routes: inDeclarationOrder(planned.routes),
+    labels: inDeclarationOrder(planned.labels),
+    arrowheads: inDeclarationOrder(planned.arrowheads),
+  } : planned;
   state.router = finishedRouter;
   for (const [id, box] of composition.boxes) components.set(id, box);
   const {
@@ -458,8 +479,8 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
     repairDiagnostics: () => sceneValidationDiagnostics(composition, state.router),
     enclosures: () => frameEnclosures(composition.boxes, composition.titles.boundaries),
     predictedEnclosures: boxes => frameEnclosures(boxes, boundsFor(boxes)).length,
-    finishedLabels: () => finishAutomaticLabels(composition, true, {
+    finishedLabels: () => inDeclarationOrder(finishAutomaticLabels(planned, true, {
       sideOnly: true, canMove: label => !hasAuthoredLabelPlacement(label.relation),
-    }).labels,
+    }).labels),
   };
 }

@@ -98,6 +98,7 @@ export function createDataflowLabels({
       viewBox,
       placementBottom: viewBox[1] - layout.stageBottomPad,
       maxOwnRouteDistance: MAX_OWN_ROUTE_DISTANCE,
+      preferClearOwnerSide: true,
       canMove: rect => !probe || rect.relation === probe.flow,
     }) : initialLabelRects).map(rect => {
       const ownPoints = pathFor(rect.relation).points;
@@ -146,6 +147,7 @@ export function createDataflowLabels({
         placementBottom: viewBox[1] - layout.stageBottomPad,
         keepFallbackNearRoute: true,
         maxOwnRouteDistance: MAX_OWN_ROUTE_DISTANCE,
+        preferClearOwnerSide: true,
       })[index];
       // An exhausted shared search returns its supplied preferred rect. That is
       // not proof of a safe replacement: preserve the previously accepted label

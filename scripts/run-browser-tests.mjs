@@ -37,12 +37,21 @@ try {
   options = testRunnerOptions(process.argv.slice(2), {
     repoRoot, testFiles: testFiles.map(file => path.join('test', file)), allowShards: true,
     defaultConcurrency: daemonEnabled() ? daemonConcurrency : 2,
-    // Filtering changes modulo positions. Spread the slow renderer checks again.
-    shardFirst: profile === 'changed' ? [
-      'visual-check', 'desktop-reader-browser', 'reader-layout-browser', 'packaged-examples-browser',
-      'motion-governor-browser', 'viewer-camera-browser', 'export-browser',
-    ].map(name => path.join('test', `${name}.test.mjs`)) : undefined,
-    snakeShards: profile === 'changed',
+    // Filter before snake filling. Keep the two locale and two Explainer
+    // suites on separate full shards, with lighter checks alongside Atlas review.
+    shardFirst: [
+      'explainer-browser', 'i18n-browser', 'visual-check',
+      'code-analysis-review-browser', 'packaged-examples-browser', 'desktop-reader-browser',
+      'i18n-locales-browser', 'code-analysis-workbench-browser', 'reader-layout-settle-browser',
+      'explainer-embeds-browser', 'focus-browser', 'diagram-quality-e2e-browser',
+      'viewer-chrome-layout', 'reader-layout-browser', 'code-analysis-task-browser',
+      'compact-header-clearance', 'viewer-camera-browser', 'joint-layout-browser',
+      'finalize-browser', 'route-probe-browser', 'intent-trace-browser',
+      'motion-governor-browser', 'semantic-lens-browser', 'tree-timeline-showcase-layout',
+      'export-cleanup-browser', 'sequence-width-default-browser', 'code-analysis-browser',
+      'semantic-radar', 'export-browser', 'code-analysis-standalone-browser',
+    ].map(name => path.join('test', `${name}.test.mjs`)),
+    snakeShards: true,
   });
 } catch (error) {
   console.error(error.message);

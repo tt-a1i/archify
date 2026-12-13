@@ -9,6 +9,7 @@ import {excerptTokenSpans} from './code-highlight.mjs';
 import {resolveOutputPath} from '../renderers/shared/output-path.mjs';
 import {writeStoryOutput,rollbackStoryOutput} from './output.mjs';
 import {parse,serializeOuter} from './vendor/html-parser.mjs';
+import {erCardinality,memberRows} from './component-stage.mjs';
 import {attachStory} from './story-attachment.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
@@ -46,6 +47,7 @@ function factsOf(source){
   for(const node of source.elements.filter(node=>attr(node,'data-edge-id'))){
     const id=attr(node,'data-edge-id'),values={id,key:attr(node,'data-edge-key'),from:attr(node,'data-edge-from'),to:attr(node,'data-edge-to'),label:attr(node,'data-edge-label'),ends:attr(node,'data-er-ends'),kind:attr(node,'data-class-relationship')};
     if(walk(node).some(part=>attr(part,'data-animate')==='edge'))values.animated=true;
+    if(values.ends && node.tagName==='path')values.cardinality=erCardinality(node);
     const previous=edgeMap.get(id);
     for(const key of ['key','from','to','label','ends','kind'])if(values[key]!==undefined&&previous?.[key]!==undefined&&values[key]!==previous[key])throw Error('Conflicting source connection '+id+' ('+key+').');
     edgeMap.set(id,{...previous,...Object.fromEntries(Object.entries(values).filter(([,value])=>value!==undefined))});
@@ -57,6 +59,7 @@ function factsOf(source){
     const id=attr(node,'data-node-id');
     return {id,label:attr(node,'data-node-label'),kind:attr(node,'data-node-kind'),sublabel:attr(node,'data-node-sublabel'),
       tag:attr(node,'data-node-tag'),context:attr(node,'data-node-context'),
+      ...(['erd','class'].includes(structure)?{rows:memberRows(node)}:{}),
       details:walk(node).filter(child=>child.tagName==='text').map(child=>text(child)).filter(Boolean),
       incoming:edges.filter(edge=>edge.to===id).map(edge=>edge.id),outgoing:edges.filter(edge=>edge.from===id).map(edge=>edge.id),
       ...(attr(node,'data-timeline-at')!==undefined?{at:attr(node,'data-timeline-at'),timeMs:Number(attr(node,'data-timeline-ms'))}:{}),

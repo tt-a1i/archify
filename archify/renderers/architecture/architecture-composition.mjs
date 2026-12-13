@@ -16,7 +16,9 @@ import { cachedCrossingPath, cachedRoundedPathSegments } from '../shared/route-s
 import { measuredCrossingPairs, routeSpanMeasures, compositionImbalance } from './automatic-placement-candidates.mjs';
 import { junctionBends } from './junction-placement.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
-import { declaredWideReadabilityBudget, minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
+import {
+  MIN_PROJECTED_NODE_TEXT_PX, declaredWideReadabilityBudget, projectedNodeTextPx,
+} from '../shared/desktop-readability.mjs';
 import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
 import { minimumNodeTextWidth, fittedNodeFontSize } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
@@ -32,7 +34,13 @@ export const componentTextFit = {
   tagMinimum: 6,
 };
 
-export const scalableComponentText = /^[ -~·←↑→↓、。！？：；「」，“”\p{Unified_Ideograph}\u3041-\u3096\u30A1-\u30FA\uAC00-\uD7A3]+$/u;
+// Keep the extra punctuation local to edge labels. Component text also
+// determines automatic card widths and can change the entire layout.
+const scalableCharacters = String.raw` -~·←↑→↓、。！？：；「」，“”\p{Unified_Ideograph}\u3041-\u3096\u30A1-\u30FA\uAC00-\uD7A3`;
+export const scalableComponentText = new RegExp(`^[${scalableCharacters}]+$`, 'u');
+const scalableConnectionText = new RegExp(
+  `^[${scalableCharacters}\\p{P}\\u3000-\\u303F\\uFF01-\\uFF60\\uFFE0-\\uFFE6]+$`, 'u',
+);
 
 export const readerMinimumTextPx = 7.5;
 
@@ -177,6 +185,22 @@ export function frameEnclosures(boxes, boundaries) {
     .map(box => ({ frame, box })));
 }
 
+// A placement can expand a frame across a card without enclosing it.
+// Nested and partially shared scopes may overlap each other by design.
+export function frameConflicts(boxes, frames) {
+  for (const [index, frame] of frames.entries()) {
+    const members = new Set(frame.wraps);
+    for (const box of boxes.values()) {
+      if (!members.has(box.id) && rectsOverlap(frame, box)) return true;
+    }
+    for (let i = 0; i < index; i++) {
+      const other = frames[i];
+      if (rectsOverlap(frame, other) && !other.wraps.some(id => members.has(id))) return true;
+    }
+  }
+  return false;
+}
+
 export function spacingDebt({ routes, boxes, titles }) {
   const ports = new Map();
   const directed = new Map();
@@ -236,11 +260,11 @@ export function placementOrigin(boxes, boundaries = []) {
 }
 
 export function refitBoxesToMargin(boxes, boundaries, {
-  margin = [layout.margin, layout.margin], axes = [0, 1], minimumShift = -Infinity,
+  margin = [layout.margin, layout.margin], axes = [0, 1], minimumShift = -Infinity, maximumShift = Infinity,
 } = {}) {
   const [dx, dy] = placementOrigin(boxes, boundaries).map((start, axis) => {
     const shift = start - margin[axis];
-    return axes.includes(axis) && shift >= minimumShift ? shift : 0;
+    return axes.includes(axis) && shift >= minimumShift && shift <= maximumShift ? shift : 0;
   });
   return dx || dy ? new Map([...boxes].map(([id, box]) => [id, {
     ...box, x: box.x - dx, y: box.y - dy, cx: box.cx - dx, cy: box.cy - dy,
@@ -283,13 +307,20 @@ export function minimumArchitectureSourceTextPx({ boxes, labels, titles }) {
   return minimumFont;
 }
 
-export function meetsDesktopTextFloor(scene, requestedMinimumTextPx = readerMinimumTextPx) {
+function projectedArchitectureTextPx(scene, requestedMinimumTextPx) {
   const [width, height] = scene.viewBox;
   const minimumFont = minimumArchitectureSourceTextPx(scene);
   const declared = declaredWideReadabilityBudget({
     viewBoxWidth: width, viewBoxHeight: height, minimumSourceTextPx: minimumFont, requestedMinimumTextPx,
   });
-  return declared?.hardFloorMet ?? (minimumFont >= minimumReadableSourceTextPx(width));
+  return declared?.projectedMinimumTextPx ?? projectedNodeTextPx(minimumFont, width);
+}
+
+export function meetsDesktopTextFloor(scene, requestedMinimumTextPx = readerMinimumTextPx, baselineScene) {
+  const projected = projectedArchitectureTextPx(scene, requestedMinimumTextPx);
+  if (projected >= MIN_PROJECTED_NODE_TEXT_PX) return true;
+  if (!baselineScene) return false;
+  return projected + 1e-9 >= projectedArchitectureTextPx(baselineScene, requestedMinimumTextPx);
 }
 
 export function exceedsRouteBudget(before, after) {
@@ -341,7 +372,7 @@ export function connectionLabelTextFit(conn, width) {
   // Fit the bundled monospace glyphs to the existing mask. Keep CJK glyphs at
   // their natural proportions and leave other fallback text at its old size.
   let fontSize = mono ? preferredSize : 8;
-  if (!mono && /^[ -~·←↑→↓、。！？：「」，“”\p{Unified_Ideograph}\u3041-\u3096\u30A1-\u30FA\uAC00-\uD7A3]+$/u.test(label)) {
+  if (!mono && scalableConnectionText.test(label)) {
     // East Asian fallback glyphs typically use a full em. Leave extra room
     // for platform font differences and round the fitted size down.
     const lastLatin1CodePoint = 0xff;
@@ -436,7 +467,7 @@ export function componentTextRows(c, drilldowns) {
 }
 
 export function createArchitectureComposition({
-  changeReview, qualityProfile, connections, arch, whollyInferred, auto, automaticLabelOwnershipMargin,
+  changeReview, qualityProfile, connections, plan, arch, whollyInferred, auto, automaticLabelOwnershipMargin,
   architectureLegendEntries, boundaryLayout,
 }) {
   const { boundsFor, resolveBoundaryTitles, autoViewBoxFor } = boundaryLayout;
@@ -499,7 +530,9 @@ export function createArchitectureComposition({
   // Run the same title, canvas and label placement for a route proposal and
   // for the SVG. The router's provisional label reservations only prune probes.
   function resolveConnectionComposition(boxes, routeFor, measuredBoundaries = boundsFor(boxes), fixedScene) {
-    const routes = connections.flatMap((relation, relationIndex) => {
+    // A successful label takes a slot away from its neighbors. Keep both
+    // label passes and the candidate generators in the same planning order.
+    const routes = plan.flatMap(({ relation, relationIndex }) => {
       if (!boxes.has(relation.from) || !boxes.has(relation.to)) return [];
       const routed = routeFor(relation);
       if (routed.points.length < 2) return [];
@@ -526,7 +559,7 @@ export function createArchitectureComposition({
       .filter(({ relation }) => relation.label && hasAutomaticRouteGeometry(relation))
       .map(route => [route.relationIndex, endpointLabelZones(route)]) : []);
     const arrowheads = auto && !arch.meta?.viewBox ? routeArrowheads(routes) : [];
-    const showcase = arch.meta?.quality_profile === 'showcase';
+    const showcase = qualityProfile === 'showcase';
     const hitEndpoint = !showcase && labels.some(label => protectedEndpoints.get(label.relationIndex)
       ?.some(zone => rectsOverlap(label, zone)) || arrowheads.some(({ marker }) => maskCoversArrowhead(label, marker)));
     const placed = showcase || hitEndpoint ? placeAutomaticLabels({
@@ -652,7 +685,7 @@ export function createArchitectureComposition({
     return {
       x: layout.margin,
       fixedViewBox: arch.meta?.viewBox,
-      qualityProfile: arch.meta?.quality_profile,
+      qualityProfile,
       baselineY: viewBox[1] - 16,
       width: viewBox[0] - layout.margin * 2,
       minTitleY: contentBottom + 8,

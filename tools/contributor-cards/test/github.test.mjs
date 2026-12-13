@@ -127,6 +127,26 @@ test('finds the existing bot reply beyond the first comment page',async()=>{
    if(route.includes('/comments?') && route.endsWith('page=2')) return state.comments;
    return api(route,args);
  };
- await publishCard(wrapped,record,png,options);
+ const result = await publishCard(wrapped,record,png,options);
  assert.equal(state.posts,1);assert.equal(state.updates,0);
+ assert.equal(result.storageRepository, 'tt-a1i/archify');
+});
+
+test('publishes card blobs to an external storage repository while commenting on the PR repository', async () => {
+  const { api: prApi, state: prState } = mock();
+  const storage = mock();
+  const storageApi = (route, args) => storage.api(route.replace('/repos/tt-a1i/archify-assets', '/repos/tt-a1i/archify'), args);
+  const result = await publishCard(prApi, record, png, {
+    ...options,
+    cardPage: contributorPage,
+    storageApi,
+    storageRepository: 'tt-a1i/archify-assets',
+  });
+  assert.equal(prState.refWrites, 0, 'the PR repository must not receive card commits');
+  assert.equal(prState.posts, 1, 'the thank-you reply must be posted on the PR repository');
+  assert.equal(storage.state.refWrites, 1, 'the external storage repository receives the card commit');
+  assert.equal(storage.state.posts, 0, 'the external storage repository must not receive PR comments');
+  assert.equal(result.storageRepository, 'tt-a1i/archify-assets');
+  assert.match(result.imageUrl, /^https:\/\/raw\.githubusercontent\.com\/tt-a1i\/archify-assets\/[0-9a-f]{40}\/cards\/pr-394\.png$/);
+  assert.ok(prState.comments[0].body.includes(result.imageUrl));
 });

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolvePackageArchive } from '../scripts/package-archive.mjs';
+import { packageArchiveForTest } from '../scripts/package-archive.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -51,12 +51,12 @@ test('Cursor onboarding stays explicit, bilingual, and backed by the same Skill'
   assert.doesNotMatch(start, /vendor-specific (?:renderer|schema|skill)/i);
 });
 
-test('the zero-dependency archive works from the canonical Cursor-visible agent path', () => {
+test('the zero-dependency archive works from the canonical Cursor-visible agent path', (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-cursor-package-'));
   const agentSkills = path.join(tmp, '.agents', 'skills');
   try {
     fs.mkdirSync(agentSkills, { recursive: true });
-    const archive = resolvePackageArchive(repoRoot);
+    const archive = packageArchiveForTest(t, repoRoot);
     if (process.platform === 'win32') execFileSync('tar', ['-xf', archive, '-C', agentSkills]);
     else execFileSync('unzip', ['-q', archive, '-d', agentSkills]);
     const installed = path.join(agentSkills, 'archify');

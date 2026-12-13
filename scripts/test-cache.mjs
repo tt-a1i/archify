@@ -7,6 +7,8 @@ import { containedBy } from '../archify/renderers/shared/path-semantics.mjs';
 import { createTestGraph } from './test-dep-graph.mjs';
 
 const currentUid = typeof process.getuid === 'function' ? process.getuid() : null;
+const MAX_CACHE_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 2000;
 
 function defaultCacheBase() {
   const leaf = currentUid === null ? 'archify-test-cache' : `archify-test-cache-${currentUid}`;
@@ -73,9 +75,14 @@ function hit(base, directory, fingerprint, test) {
     const stat = fs.lstatSync(file, { throwIfNoEntry: false });
     if (!stat?.isFile() || !isTrustedOwnerAndMode(stat)) return false;
     const entry = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return entry.file === test && entry.fingerprint === fingerprint && entry.exitCode === 0 && entry.skipped === 0
+    const valid = entry.file === test && entry.fingerprint === fingerprint && entry.exitCode === 0 && entry.skipped === 0
       && Number.isSafeInteger(entry.pass) && entry.pass > 0
       && Number.isFinite(entry.durationMs) && entry.durationMs >= 0 && Number.isSafeInteger(entry.timestamp);
+    if (valid && Date.now() - stat.mtimeMs > 3600_000) {
+      const now = new Date();
+      try { fs.utimesSync(file, now, now); } catch {}
+    }
+    return valid;
   } catch {
     return false;
   }
@@ -92,6 +99,39 @@ function save(base, directory, entry) {
   } finally {
     fs.rmSync(temp, { force: true });
   }
+}
+
+function pruneCache(base, directory, { maxAgeMs = MAX_CACHE_AGE_MS, maxEntries = MAX_CACHE_ENTRIES, now = Date.now() } = {}) {
+  if (!fs.existsSync(directory)) return 0;
+  ensureTrustedCacheTree(base, directory);
+  const active = [];
+  let removed = 0;
+  for (const entryName of fs.readdirSync(directory)) {
+    if (!/^[a-f0-9]{64}\.json$/.test(entryName)) continue;
+    const entryLocation = path.join(directory, entryName);
+    const stat = fs.lstatSync(entryLocation, { throwIfNoEntry: false });
+    if (!stat || stat.isSymbolicLink() || !stat.isFile()) continue;
+    if (currentUid !== null && stat.uid !== currentUid) continue;
+    if (now - stat.mtimeMs > maxAgeMs) {
+      fs.unlinkSync(entryLocation);
+      removed += 1;
+    } else {
+      active.push({ entryLocation, mtimeMs: stat.mtimeMs });
+    }
+  }
+  if (active.length > maxEntries) {
+    active.sort((left, right) => right.mtimeMs - left.mtimeMs);
+    for (const stale of active.slice(maxEntries)) {
+      fs.unlinkSync(stale.entryLocation);
+      removed += 1;
+    }
+  }
+  return removed;
+}
+
+export function pruneTestCache(root, options) {
+  const { base, directory } = cacheDirectory(root);
+  return pruneCache(base, directory, options);
 }
 
 function runFile(file, root, env) {
@@ -143,6 +183,7 @@ export async function runWithTestCache(root, { files, concurrency }, env) {
   for (const entry of completed) {
     if (after.fingerprint(entry.file) === entry.fingerprint) save(base, directory, entry);
   }
+  if (cached > 0 || completed.length > 0) pruneCache(base, directory);
   console.error(`cached: ${cached} files skipped (hit rate ${Math.round(cached * 100 / files.length)}%), ran: ${pending.length} files`);
   return { status };
 }

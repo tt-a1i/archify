@@ -18,7 +18,8 @@ const semanticsTests = {
   'svg-semantics': ['drilldown-navigation.test.mjs', 'settled-flow.test.mjs'],
   'diagram-semantics': ['explainer-validation.test.mjs', 'passport-explanation.test.mjs',
     'relationship-permalink.test.mjs', 'reference-bundle-repairs.test.mjs'],
-  'package-archive': ['package-archive.test.mjs', 'skill-installation.test.mjs', 'cursor-onboarding.test.mjs'],
+  'package-archive': ['package-archive.test.mjs', 'skill-installation.test.mjs', 'cursor-onboarding.test.mjs',
+    'release-package-gates.test.mjs'],
 };
 export function selectAffectedTests(owners, changed, available) {
   if (!Array.isArray(owners) || !Array.isArray(changed)) throw new Error('CI test selection must contain arrays');
@@ -44,7 +45,7 @@ export function selectAffectedTests(owners, changed, available) {
             : owner === 'schema' ? /^(generate-validators|base-input-|v1-|workflow-migration)/.test(name)
             : owner === 'readme' ? /^(readme-showcase|readme-support|cursor-onboarding|llms-txt|skill-metadata|preview-contract|community-proof-intake|real-repository-proof)\.test\.mjs$/.test(name)
             : owner === 'llms' ? name === 'llms-txt.test.mjs'
-            : owner === 'explainer' ? name.startsWith('explainer-') && name !== 'explainer-browser.test.mjs'
+            : owner === 'explainer' ? name.startsWith('explainer-') && !browserTestFiles.includes(name)
             : owner === 'changelog' || owner === 'dsh-docs' ? false
             : owner === 'policy' ? name === 'community-proof-intake.test.mjs'
             : owner === 'readme-assets' ? name === 'readme-showcase.test.mjs'

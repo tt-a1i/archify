@@ -171,17 +171,58 @@ test('an inferred relationship label keeps the marker on its short final approac
   }
 });
 
-test('a tall inferred chain folds once while keeping the sequence of links', async t => {
-  const components = Array.from({ length: 7 }, (_, index) => ({
+function stageChain(length, longEdges = []) {
+  const components = Array.from({ length }, (_, index) => ({
     id: `card${index}`, type: 'frontend', label: `Stage ${index + 1}`, size: [180, 70],
   }));
   const connections = components.slice(1).map(({ id }, index) => ({
-    from: components[index].id, to: id, label: '下一步',
+    from: components[index].id, to: id,
+    label: longEdges.includes(index + 1) ? 'writeObject（本地路径字符串）' : '下一步',
   }));
+  return { components, connections };
+}
+
+test('a tall inferred chain folds once while keeping the sequence of links', async t => {
+  const { components, connections } = stageChain(7);
   const layout = await inferredLayout(t, components, connections);
   assert.ok(layout.viewBox[1] <= 650, JSON.stringify(layout.viewBox));
   assert.equal(new Set(layout.components.map(({ x }) => x)).size, 2);
   assert.deepEqual(layout.connections.map(({ from, to }) => [from, to]), connections.map(({ from, to }) => [from, to]));
+});
+
+test('a wide middle label can stay on a vertical link while a neighboring link turns the chain', async t => {
+  const { components, connections } = stageChain(7, [4]);
+  const layout = await inferredLayout(t, components, connections);
+  assert.ok(layout.viewBox[1] <= 650, JSON.stringify(layout.viewBox));
+  assert.equal(new Set(layout.components.map(({ x }) => x)).size, 2);
+  assert.deepEqual(layout.components.map(card => card.label), components.map(card => card.label));
+  assert.deepEqual(layout.connections.map(({ from, to, label }) => ({ from, to, label })), connections);
+  assert.deepEqual(layout.labels.map(label => label.text), connections.map(link => link.label));
+  for (const { points } of layout.connections) {
+    assert.equal(points.length, 2);
+    assert.ok(points[0][0] === points[1][0] || points[0][1] === points[1][1]);
+  }
+  const turns = layout.connections.filter(({ points: [a, b] }) => a[1] === b[1]);
+  assert.deepEqual(turns.map(link => link.label), ['下一步']);
+  const routes = layout.connections.map(relation => ({ relation, d: roundedPath(relation.points, 8) }));
+  assert.equal(measuredCrossingPairs(routes).length, 0);
+  assert.ok(layout.routedPlacementCandidates <= 3);
+});
+
+test('a wide label keeps its midpoint turn when the fold fits the area budget', async t => {
+  const { components, connections } = stageChain(8, [4]);
+  const layout = await inferredLayout(t, components, connections);
+  const [a, b] = layout.connections[3].points;
+  assert.equal(a[1], b[1]);
+  assert.equal(layout.routedPlacementCandidates, 1);
+});
+
+test('six stages and chains with no affordable turn keep a single column', async t => {
+  for (const { components, connections } of [stageChain(6, [4]), stageChain(7, [3, 4, 5])]) {
+    const layout = await inferredLayout(t, components, connections);
+    assert.equal(new Set(layout.components.map(({ x }) => x)).size, 1);
+    assert.deepEqual(layout.labels.map(label => label.text), connections.map(link => link.label));
+  }
 });
 
 test('two close arrivals get room between their arrowheads on the same face', async t => {
@@ -282,6 +323,16 @@ test('automatic Queue Gateway places the service frame above the worker and pres
   const input = join(directory, 'queue.json');
   const positions = automaticComponentPositions(spec);
   const pinned = { ...spec, components: spec.components.map(box => ({ ...box, pos: positions.get(box.id) })) };
+  writeFileSync(input, JSON.stringify(pinned));
+  const downgraded = await validate(input, 'standard', '--layout-json');
+  writeFileSync(input, JSON.stringify({ ...pinned, meta: { ...pinned.meta, quality_profile: 'standard' } }));
+  const standard = await validate(input, 'standard', '--layout-json');
+  assert.equal(downgraded.status, standard.status);
+  assert.deepEqual(downgraded.receipt.labels, standard.receipt.labels);
+
+  // Standard leaves the default token label overlapping auth. Use the open
+  // horizontal segment for the pinned layout, keeping the automatic input intact.
+  pinned.connections = spec.connections.map(edge => edge.id === 'token' ? { ...edge, labelSegment: 3 } : edge);
   writeFileSync(input, JSON.stringify(pinned));
   const recovered = await validate(input, 'standard', '--layout-json');
   assert.equal(recovered.status, 0, JSON.stringify(recovered.receipt.diagnostics));
@@ -622,6 +673,30 @@ test('an inferred frame can compact its members to clear two falsely enclosed ca
   for (const { x, y, width, height } of receipt.components.filter(box => ['b', 'e'].includes(box.id))) {
     assert.ok(x >= frame.x + frame.width || x + width <= frame.x || y >= frame.y + frame.height || y + height <= frame.y);
   }
+});
+
+test('enclosure recovery follows the effective CLI quality profile when it overrides meta.quality_profile', async t => {
+  const source = load('two-frame-outsiders');
+  const dir = mkdtempSync(join(tmpdir(), 'archify-effective-profile-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const standardDraft = join(dir, 'standard.json');
+  writeFileSync(standardDraft, JSON.stringify({ ...source, meta: { ...source.meta, quality_profile: 'standard' } }));
+  const showcaseDraft = join(dir, 'showcase.json');
+  writeFileSync(showcaseDraft, JSON.stringify({ ...source, meta: { ...source.meta, quality_profile: 'showcase' } }));
+
+  const upgraded = await validate(standardDraft, 'showcase', '--layout-json');
+  assert.equal(upgraded.status, 0, JSON.stringify(upgraded.receipt.diagnostics));
+  assert.deepEqual(upgraded.receipt.boundaries.map(frame => frame.wraps), source.boundaries.map(frame => frame.wraps));
+  const support = upgraded.receipt.boundaries.find(frame => frame.label === 'Support');
+  for (const { x, y, width, height } of upgraded.receipt.components.filter(box => ['b', 'e'].includes(box.id))) {
+    assert.ok(x >= support.x + support.width || x + width <= support.x
+      || y >= support.y + support.height || y + height <= support.y);
+  }
+
+  const downgraded = await validate(showcaseDraft, 'standard', '--layout-json');
+  const baselineStandard = await validate(standardDraft, 'standard', '--layout-json');
+  assert.equal(downgraded.status, baselineStandard.status);
+  assert.deepEqual(downgraded.receipt.components, baselineStandard.receipt.components);
 });
 
 test('automatic enclosure recovery can keep a partial improvement and fix another scope next', async t => {

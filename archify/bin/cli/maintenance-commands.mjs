@@ -350,7 +350,7 @@ async function commandMigrate(args) {
   let migrationSourceDocument = sourceDocument;
   if (options.output !== undefined) {
     try {
-      validateAuthoredOutputPath(options.output);
+      validateAuthoredOutputPath(options.output, { cwd: cliCwd() });
     } catch (error) {
       reportMigrationFailure({
         preExistingDiagnostics: migrationPathDiagnostics(error, sourcePath, destinationPath),
@@ -366,7 +366,7 @@ async function commandMigrate(args) {
   }
   if (migrationSourceDocument?.meta?.output !== undefined) {
     try {
-      validateAuthoredOutputPath(migrationSourceDocument.meta.output);
+      validateAuthoredOutputPath(migrationSourceDocument.meta.output, { cwd: cliCwd() });
     } catch (error) {
       reportMigrationFailure({
         preExistingDiagnostics: migrationPathDiagnostics(error, sourcePath, destinationPath),

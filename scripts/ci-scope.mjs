@@ -12,12 +12,12 @@ const rendererBrowser = {
   architecture: [...desktopBrowser, 'architecture-reading-size-browser', 'edge-label-contrast-browser',
     'compact-header-clearance', 'joint-layout-browser', 'reader-readability-maintained-browser',
     'reader-layout-settle-browser', 'reader-cards-overflow-browser', 'semantic-passport-move-browser',
-    'crossover-state-browser', 'svg-export-img-browser', 'finalize-browser', 'explainer-browser'],
+    'crossover-state-browser', 'svg-export-img-browser', 'finalize-browser', 'explainer-embeds-browser'],
   workflow: [...desktopBrowser, 'workflow-edge-label-contrast-browser', 'diagram-quality-e2e-browser',
-    'explainer-browser', 'story-browser'],
+    'explainer-embeds-browser', 'story-browser'],
   sequence: [...desktopBrowser, 'sequence-width-default-browser', 'sequence-header-clearance',
     'sequence-segment-contrast-browser', 'sequence-note-export-browser', 'viewer-radar-scroll-browser',
-    'svg-export-img-browser', 'explainer-browser'],
+    'svg-export-img-browser', 'explainer-embeds-browser'],
   dataflow: [...desktopBrowser, 'dataflow-label-visibility-browser', 'crossover-state-browser'],
   lifecycle: [...desktopBrowser, 'lifecycle-note-contrast-browser'],
   erd: ['semantic-passport-move-browser', 'svg-export-img-browser'],
@@ -46,7 +46,7 @@ const storyTest = `test/${storyMediaBrowserTest}`;
 const viewerTemplate = 'archify/assets/template.html';
 const atlasBrowserTest = name => name.startsWith('test/code-analysis-') && maintainedBrowserTests.has(name);
 const sharedSvgBaker = 'archify/renderers/shared/svg-bake.mjs';
-const explainerBrowserTest = 'test/explainer-browser.test.mjs';
+const explainerBrowser = ['explainer-browser', 'explainer-embeds-browser'];
 const explainerPresentation = /^archify\/explainer\/(?:browser-check\.mjs|diagrams\.mjs|layout\.mjs|reader\.(?:css|js)|render\.mjs|writing\.mjs)$/;
 const dshDocs = new Set([
   'integrations/deepseek-harness/README.md', 'integrations/deepseek-harness/test/docs-contract.test.mjs',
@@ -75,12 +75,12 @@ const storyGoldenFixtures = new Set([
 
 function viewerRebuildCompanion(name) {
   return viewerInteraction.test(name) || viewerWithoutMedia.has(name) ||
-    name === viewerTemplate || name === 'archify.zip' || name === 'CHANGELOG.md' ||
+    name === viewerTemplate || name === 'CHANGELOG.md' ||
     rootTest.test(name) || /^(docs\/|examples\/|archify\/examples\/[^/]+\.html$)/.test(name);
 }
 
 function explainerPresentationCompanion(name) {
-  return explainerPresentation.test(name) || name === 'archify.zip' || name === 'CHANGELOG.md' ||
+  return explainerPresentation.test(name) || name === 'CHANGELOG.md' ||
     name === 'archify/references/explainer-authoring.md' || name.startsWith('docs/cases/explainer/') ||
     name === 'test/skill-metadata.test.mjs' ||
     (/^test\/explainer-[^/]+\.test\.mjs$/.test(name) &&
@@ -104,18 +104,16 @@ export function classifyPaths(paths, onFullPath) {
   const explainerPresentationOnly = paths.some(name => explainerPresentation.test(name)) &&
     paths.every(explainerPresentationCompanion);
   let sharedRenderChanged = false;
-  let archiveChanged = false;
   let requireFull = false;
   for (const name of paths) {
     if (/^(docs|examples|archify\/examples)\/.*\.(html|svg)$/.test(name) && !name.startsWith('docs/assets/community/')) own('artifact');
     if (/^examples\/checkout-platform-delta\.(html|receipt\.json)$/.test(name)) own('delta');
-    if (name === 'archify.zip') { archiveChanged = true; plan.package = true; continue; }
     if (viewerMediaFixtures.has(name)) media.add('viewer');
     if (name === 'archify/examples/agent-tool-call.workflow.json') media.add('full');
     if (name === 'archify/examples/checkout-request.waterfall.json' ||
         (storyGoldenFixtures.has(name) && !viewerRebuild)) media.add('story');
     if (name === 'scripts/package-archive.mjs') {
-      // This resolver is shared by the installation, Cursor and website tests.
+      // Installation, Cursor, website and release tests share the temporary ZIP builder.
       own('package-archive'); plan.windows = true;
       continue;
     }
@@ -141,6 +139,7 @@ export function classifyPaths(paths, onFullPath) {
       continue;
     }
     if (/^docs\/assets\/community\/[^/]+\.(png|svg)$/.test(name)) { own('readme-assets'); continue; }
+    if (/^docs\/evidence\//.test(name)) { own('policy'); continue; }
     if (/^(website\/|docs\/)/.test(name)) {
       plan.website = true;
       if (/^docs\/(gallery(?:\/|\.html$)|guide\.html$|start\.html$)/.test(name)) own('site');
@@ -239,16 +238,13 @@ export function classifyPaths(paths, onFullPath) {
     requireFull = true;
     onFullPath?.(name);
   }
-  const unownedArchive = archiveChanged && !plan.owners.some(owner => ['renderer', 'viewer', 'authoring', 'schema', 'pr', 'atlas', 'code-analysis', 'explainer', 'cli', 'maintenance', ...modes].includes(owner));
-  if (unownedArchive) onFullPath?.('archify.zip');
   if (requireFull) return full(!paths.every(independentMediaPath));
-  if (unownedArchive) return full();
   const browserTestsOnly = paths.every(name => maintainedBrowserTests.has(name));
-  const atlasOnlyCompanion = name => atlasClient.test(name) || name === atlasGuide || name === 'archify.zip' || atlasBrowserTest(name);
+  const atlasOnlyCompanion = name => atlasClient.test(name) || name === atlasGuide || atlasBrowserTest(name);
   const codeAnalysisSource = name => (name.startsWith(codeAnalysisRoot) &&
     !name.startsWith('archify/modules/code-analysis/overlay/client/') && name !== atlasGuide) || javaBindingBenchmark.test(name);
   const codeAnalysisCompanion = name => name.startsWith(codeAnalysisRoot) || javaBindingBenchmark.test(name) || codeAnalysisTest.test(name) ||
-    name === 'archify.zip' || name === 'CHANGELOG.md';
+    name === 'CHANGELOG.md';
   const mixedCodeAnalysis = !browserTestsOnly && paths.find(name => (paths.some(codeAnalysisSource) || paths.some(testName => codeAnalysisTest.test(testName))) &&
     !codeAnalysisCompanion(name));
   if (mixedCodeAnalysis) {
@@ -269,12 +265,12 @@ export function classifyPaths(paths, onFullPath) {
   if (media.size === 1 && !sharedRenderChanged) [plan.webmProfile] = media;
   const families = plan.owners.filter(owner => Object.hasOwn(rendererBrowser, owner));
   const focused = paths.every(name => rendererPath.test(name) || name === dispatch || name === maintenance ||
-    name === 'archify.zip' || name === 'CHANGELOG.md' || (rootTest.test(name) &&
+    name === 'CHANGELOG.md' || (rootTest.test(name) &&
       (!name.endsWith('-browser.test.mjs') || maintainedBrowserTests.has(name))));
   if (focused && (families.length || plan.owners.includes('cli'))) {
     const suites = families.length ? [...commonBrowser, ...families.flatMap(owner => rendererBrowser[owner])] : [];
     if (plan.owners.includes('cli')) suites.push('visual-check', 'finalize-browser', 'diagram-quality-e2e-browser',
-      'explainer-browser', 'story-browser', 'code-analysis-task-browser', 'export-svg-delivery');
+      ...explainerBrowser, 'story-browser', 'code-analysis-task-browser', 'export-svg-delivery');
     const selected = new Set([...suites.map(name => `test/${name}.test.mjs`), ...paths.filter(name => maintainedBrowserTests.has(name))]);
     if (plan.webm) selected.delete(storyTest);
     plan.browserProfile = 'changed';
@@ -282,7 +278,8 @@ export function classifyPaths(paths, onFullPath) {
     plan.changedTests = plan.changedTests.filter(name => !maintainedBrowserTests.has(name));
   } else if (explainerPresentationOnly) {
     plan.browserProfile = 'changed';
-    plan.browserTests = [...new Set([explainerBrowserTest, ...paths.filter(name => maintainedBrowserTests.has(name))])];
+    const suites = explainerBrowser.map(name => `test/${name}.test.mjs`);
+    plan.browserTests = [...new Set([...suites, ...paths.filter(name => maintainedBrowserTests.has(name))])];
     plan.changedTests = plan.changedTests.filter(name => !plan.browserTests.includes(name));
   } else if (!plan.codeAnalysis && paths.every(name => maintainedBrowserTests.has(name))) {
     // These suites also run their Node-only cases with Chrome available.
@@ -291,7 +288,7 @@ export function classifyPaths(paths, onFullPath) {
     plan.browser = plan.browserTests.length > 0;
     if (plan.browser) plan.browserProfile = 'changed';
   } else if (paths.some(name => atlasClient.test(name)) &&
-      paths.every(name => atlasClient.test(name) || name === atlasGuide || name === 'archify.zip' || atlasBrowserTest(name))) {
+      paths.every(atlasOnlyCompanion)) {
     plan.browserProfile = 'atlas';
   }
   if (plan.owners.every(owner => ['readme', 'llms', 'changelog', 'policy', 'readme-assets', 'dsh-docs'].includes(owner)) && !plan.changedTests.length && !gates.some(name => plan[name])) plan.scope = 'docs';
@@ -328,6 +325,13 @@ const cloudflareInputs = [
 
 function matrixPlan(paths, { tiered, forceFull } = {}) {
   const plan = classifyPaths(forceFull ? [] : paths);
+  let browserJobs = plan.browserProfile === 'full' ? 6 : 4;
+  if (plan.browserProfile === 'changed') {
+    // Keep small selections on one runner, then aim for three files per job.
+    const files = plan.browserTests.length;
+    browserJobs = files <= 4 ? 1 : Math.min(4, Math.ceil(files / 3));
+  }
+  plan.browserShards = Array.from({ length: browserJobs }, (_, index) => index + 1);
   if (!tiered) return { ...plan, nodeMatrix: plan.compatibility, nativePackage: true, cloudflare: plan.website };
 
   // Unknown inputs retain complete Node and media coverage. Native and

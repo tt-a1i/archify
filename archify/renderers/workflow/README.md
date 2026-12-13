@@ -158,8 +158,8 @@ a verified migration-to-v2 repair; v1 never falls through to adaptive layout.
 | Automatic route rhythm | direct segment ≥28px; endpoint stub ≥8px; interior turn segment ≥16px |
 | Implicit viewBox | intrinsic content bounds plus contract padding |
 | Explicit viewBox | containment capacity; too-small input reports exact `requiredViewBox` and contributors |
-| Lane measurement | A same-column vertical stack (two or more distinct `yOffset` values) opts an implicit, unpinned workflow into per-lane measurement. Explicit `meta.viewBox`, `via`, `labelAt`, `channelX`, or `channelY`, and workflows without a stack retain shared-height v2 geometry for compatibility. |
-| Automatic vertical chain | In one lane and column, a single directed chain with no canvas or route controls can omit every `yOffset`. Layout follows edge order and measures each gap. |
+| Lane measurement | An automatic vertical chain or a same-column stack with distinct `yOffset` values enables per-lane measurement. Explicit `meta.viewBox`, `via`, `labelAt`, `channelX`, or `channelY`, and workflows without a stack retain shared-height v2 geometry for compatibility. |
+| Automatic vertical chain | A single directed chain in one lane and column can lead to terminal outcomes in other lanes. Omit every `yOffset` to measure the gaps between stages automatically. |
 
 Unpinned v2 drafts reserve 32px between overlapping same-lane nodes for routes,
 and omitted node widths may grow from 92px to 200px to fit their text. Documents
@@ -198,7 +198,12 @@ each node's height and leaves space for the arrow shafts, arrowheads and edge
 labels. A group can enclose the chain when the steps run inside a shared
 container.
 
-Use `col: 0` for the default centered stack. In a chain with no phase headers
+For branches that end in other lanes, put one outcome per column in each
+of those lanes. Several stages can lead to the same outcome. Leave every
+`yOffset` unset, including on the outcomes. A fork or cycle within the chain
+or an outcome with an outgoing edge requires explicit placement.
+
+Without branches, use `col: 0` for the default centered stack. With no phase headers
 and groups confined to that column, the lane fits the node and label widths
 and allows the legend to wrap. The compiler keeps the established width when
 centering around a long heading or legend would make the canvas wider. A
@@ -230,8 +235,26 @@ the lane to the stack and preserves the distances between steps. For
 too short for straight arrows. Omit every `yOffset` to let the compiler
 measure spacing, or adjust the offsets to leave each connection's reported
 `requiredGapPx` between node borders after accounting for each node's height.
-Labeled connections can need more space to keep the arrowhead clear of the label. Branching workflows and workflows with explicit canvas
-or route controls retain their established placement behavior.
+Labeled connections may need more room for the arrowhead. An explicit canvas,
+absolute pins or route controls between stages keep the existing placement.
+A port or route preset on an exit still controls that exit.
+If automatic exits still cross or overlap after routing shorter exits first,
+the compiler can separate turns, order ports by distance and remeasure
+sublabels. It keeps this retry only if the entire diagram passes validation.
+
+If branches still cross or share a corridor at `showcase` quality, check
+`evidence.verifiedRepair` before pinning individual routes. For a vertical
+chain with terminal branches, the compiler can suggest either of these edits.
+
+- `optional-stack-spacing` removes every manual `yOffset` together, including
+  offsets on the outcomes. The compiler then measures the gaps automatically.
+- `optional-node-placement` can swap the columns of two conflicting outcomes
+  in the same lane. This swap is unavailable with groups or phases.
+
+The renderer offers these edits only after a copy passes compilation and
+rendered output checks with every branch intact. The input stays unchanged.
+If the positions are flexible, apply all listed edits together, rerun
+`finalize` and review the result.
 
 An implicit readable-v2 vertical stack whose measured lane height exceeds the
 104px baseline declares `data-reader-fit="width-first"`, as does any implicit
@@ -265,7 +288,11 @@ at the active quality profile.
 - Use groups for parallel checks, branch handling, or bounded work within a lane; every group must contain at least one node.
 - For sequential stages stacked inside one container, use the [vertical workflow recipe](#vertical-workflows). In other layouts, `yOffset` is relative to the center of the lane's content area.
 - Use `lane.variant: "exception"` for human wait, denial, retry, fallback, and failure lanes instead of mixing those paths into the happy path.
-- Set `mainPath` when the diagram has a clear happy path; the renderer validates that consecutive ids have matching edges and move left-to-right.
+- Each consecutive pair in the optional `mainPath` needs a direct edge.
+  Columns can stay the same or increase, even across lanes. A leftward step
+  reports `workflow/main-path-backward-step` with both array positions and
+  columns. If the flow wraps left, keep the edge and limit `mainPath` to a
+  continuous forward section. The compiler still retries independent route conflicts.
 - Place nodes with lane IDs and `col` indexes in `0..5`, not raw SVG coordinates.
 - Preserve semantic edge labels. Readable v2 allocates measured label clearance;
   when a label does not fit, repair the reported capacity or route constraint

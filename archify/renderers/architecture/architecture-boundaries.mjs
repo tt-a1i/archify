@@ -68,7 +68,7 @@ export const forRouting = boundaries => boundaries.map(boundary => ({
 }));
 
 export function createBoundaryLayout({
-  enforcesBoundaryTitleComposition, fitInferredBoundaryNesting, architectureLegendEntries, arch,
+  enforcesBoundaryTitleComposition, requiresNestedBoundaryMembership, architectureLegendEntries, arch,
   whollyInferred, changeMarkedDiagram,
 }) {
   // ---- Boundaries computed from the `wraps` id list ---------------------------
@@ -97,23 +97,27 @@ export function createBoundaryLayout({
   }
 
   function containNestedBoundaryFrames(boundaries) {
-    if (!fitInferredBoundaryNesting) return boundaries;
+    if (!whollyInferred || boundaries.length < 2) return boundaries;
+    const gap = 2 * layout.boundaryLabelFrameInset;
+    const titleSpace = layout.boundaryLabelFrameInset + layout.boundaryLabelMaskHeight + layout.boundaryLabelClearance;
     const entries = boundaries.map(boundary => ({ boundary, members: new Set(boundary.wraps) }));
     const innerFirst = [...entries].sort((a, b) => a.members.size - b.members.size);
     for (const child of innerFirst) {
       for (const parent of entries) {
-        if (child.members.size >= parent.members.size || rectContains(parent.boundary, child.boundary)) continue;
+        if (child.members.size >= parent.members.size) continue;
         if (![...child.members].every(id => parent.members.has(id))) continue;
-        // The child may request more padding than its parent. Leave a visible
-        // gap between the frames without moving any inferred component.
-        const gap = 8;
         const outer = parent.boundary;
         const inner = child.boundary;
+        // Explicit padding keeps the deployment profile's existing overflow repair only.
+        const autoPad = outer.pad === undefined;
+        if (!autoPad && (!requiresNestedBoundaryMembership || rectContains(outer, inner))) continue;
+        // Treat the child frame as content so the parent's title clears its top edge.
+        const memberTop = autoPad ? Math.min(outer.memberTop, inner.y) : outer.memberTop;
         const x = Math.min(outer.x, inner.x - gap);
-        const y = Math.min(outer.y, inner.y - gap);
+        const y = Math.min(outer.y, inner.y - (autoPad ? titleSpace : gap));
         const right = Math.max(outer.x + outer.width, inner.x + inner.width + gap);
         const bottom = Math.max(outer.y + outer.height, inner.y + inner.height + gap);
-        parent.boundary = { ...outer, x, y, width: right - x, height: bottom - y };
+        parent.boundary = { ...outer, x, y, width: right - x, height: bottom - y, memberTop };
       }
     }
     return entries.map(entry => entry.boundary);

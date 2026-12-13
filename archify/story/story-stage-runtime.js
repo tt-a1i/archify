@@ -21,6 +21,12 @@
   const labels = meta.labels || {};
   const playBtn = document.getElementById('stage-play');
   const replayBtn = document.getElementById('stage-replay');
+  const shell = document.querySelector('.shell');
+  const canvasWrap = document.querySelector('.canvas-wrap');
+  const presentBtn = document.getElementById('stage-present');
+  const prevBtn = document.getElementById('stage-prev');
+  const nextBtn = document.getElementById('stage-next');
+  const shotCount = document.getElementById('stage-shot-count');
   const themeBtn = document.getElementById('stage-theme');
   const themeLabel = document.getElementById('stage-theme-label');
   const presetBtn = document.getElementById('stage-preset');
@@ -51,6 +57,9 @@
   let currentPreset = meta.preset;
   let playing = true;
   let currentTime = 0;
+  let heldCaptionTime;
+  let presenterMode = false;
+  let returnFocus;
   let activeJob = null;
   let openControl = null;
   let savingPng = false;
@@ -71,7 +80,7 @@
   function resolveActiveStepIndex(wrappedTime) {
     let activeStep = 0;
     for (let i = 0; i < meta.steps.length; i += 1) {
-      if (wrappedTime >= meta.steps[i].at - 0.05) activeStep = i;
+      if (wrappedTime >= meta.steps[i].at - (heldCaptionTime == null ? 0.05 : 0)) activeStep = i;
     }
     return activeStep;
   }
@@ -86,15 +95,22 @@
     clock.textContent = `${wrapped.toFixed(1)}s / ${meta.duration.toFixed(1)}s`;
     const activeStep = resolveActiveStepIndex(wrapped);
     stepButtons.forEach((btn, idx) => btn.classList.toggle('is-active', idx === activeStep));
+    const count = `${activeStep + 1} / ${meta.steps.length}`;
+    if (shotCount.textContent !== count) shotCount.textContent = count;
+    if (!activeJob) {
+      prevBtn.disabled = activeStep === 0;
+      nextBtn.disabled = activeStep === meta.steps.length - 1;
+    }
     playBtn.textContent = playing ? labels.pause : labels.play;
     playBtn.setAttribute('aria-pressed', String(playing));
   }
 
-  function applyTime(time, shouldPlay) {
+  function applyTime(time, shouldPlay, captionTime) {
+    heldCaptionTime = captionTime;
     const clamped = Math.max(0, Math.min(meta.duration, time));
     const ms = clamped * 1000;
     for (const anim of allAnims(activeSvg())) {
-      anim.currentTime = ms;
+      anim.currentTime = captionTime != null && anim.effect.target.matches('.story-caption') ? captionTime * 1000 : ms;
       if (shouldPlay) anim.play();
       else anim.pause();
     }
@@ -109,9 +125,68 @@
     requestAnimationFrame(tick);
   }
 
-  function play() { playing = true; applyTime(currentTime, true); }
-  function pause() { playing = false; applyTime(currentTime, false); }
+  function play() { setPresenterMode(false); playing = true; applyTime(currentTime, true); }
+  function pause() { playing = false; applyTime(currentTime, false, heldCaptionTime); }
   function seek(seconds) { applyTime(seconds, playing); }
+
+  function stepShot(delta) {
+    if (activeJob) return;
+    const index = Math.max(0, Math.min(meta.steps.length - 1, resolveActiveStepIndex(currentTime) + delta));
+    const { at, tEnd } = meta.steps[index];
+    // Keep the caption on its plateau while late entrances and strokes settle.
+    // Read the rendered tracks so stagger and easing stay owned by the SVG.
+    const captionTime = Math.max((at + tEnd) / 2, tEnd - 0.6);
+    let pose = captionTime;
+    for (const { effect } of allAnims(activeSvg())) {
+      if (!effect.target.matches('[data-node-id], [data-story-edge-id]')) continue;
+      for (const frame of effect.getKeyframes()) {
+        if (frame.opacity == null && frame.strokeDashoffset == null) continue;
+        const time = frame.computedOffset * meta.duration;
+        if (time > pose && time < tEnd) pose = time;
+      }
+    }
+    playing = false;
+    applyTime(pose, false, captionTime);
+  }
+
+  function setPresenterMode(enabled) {
+    if ((activeJob && enabled) || Boolean(enabled) === presenterMode) return;
+    presenterMode = Boolean(enabled);
+    if (presenterMode) returnFocus = openControl?.button || document.activeElement;
+    closeMenu();
+    document.body.classList.toggle('is-presenting', presenterMode);
+    presentBtn.setAttribute('aria-pressed', String(presenterMode));
+    presentBtn.textContent = presenterMode ? labels.exit : labels.present;
+    presentBtn.title = presenterMode ? labels.exit + ' (Esc)' : labels.present + ' (P)';
+    if (presenterMode) {
+      stepShot(0);
+      canvasWrap.focus({ preventScroll: true });
+    } else {
+      // A delayed exit event must not cancel a subsequent presentation.
+      shell.removeEventListener('fullscreenchange', onFullscreenChange);
+      if (document.fullscreenElement === shell) document.exitFullscreen().catch(() => {});
+      if (returnFocus === document.body) document.activeElement.blur();
+      else (returnFocus?.disabled ? presentBtn : returnFocus)?.focus({ preventScroll: true });
+      returnFocus = null;
+    }
+  }
+
+  function onFullscreenChange() {
+    if (document.fullscreenElement !== shell) setPresenterMode(false);
+  }
+
+  function togglePresenter(event) {
+    setPresenterMode(!presenterMode);
+    // The viewport layout also works in embeds that disallow fullscreen.
+    if (presenterMode && event.isTrusted && document.fullscreenEnabled && !document.fullscreenElement) {
+      shell.requestFullscreen().then(() => {
+        // Escape can arrive before the browser finishes entering fullscreen.
+        if (document.fullscreenElement !== shell) return;
+        if (!presenterMode) return document.exitFullscreen();
+        shell.addEventListener('fullscreenchange', onFullscreenChange);
+      }).catch(() => {});
+    }
+  }
 
   function syncThemeButton() {
     themeLabel.textContent = currentTheme === 'dark' ? labels.themeDark : labels.themeLight;
@@ -126,7 +201,7 @@
     if (!switchableSvg) {
       panes.light.classList.toggle('is-active', theme === 'light');
       panes.dark.classList.toggle('is-active', theme === 'dark');
-      applyTime(currentTime, playing);
+      applyTime(currentTime, playing, heldCaptionTime);
     }
     syncThemeButton();
   }
@@ -277,7 +352,7 @@
     return copy;
   }
 
-  function createStageCapturer() {
+  function createStageCapturer(captionTime) {
     const serializer = new XMLSerializer();
     const scale = Math.min(WIDTH / 960, HEIGHT / 560);
     const drawW = Math.round(960 * scale);
@@ -288,7 +363,7 @@
 
     return async (targetCanvas, timeSec, offsetY = 0) => {
       const svg = activeSvg();
-      applyTime(timeSec, false);
+      applyTime(timeSec, false, captionTime);
       const background = svg.querySelector(':scope > rect[fill]');
       const fill = background ? getComputedStyle(background).fill : getComputedStyle(document.body).backgroundColor;
       const copy = freezeSvgClone(svg, support, drawW, drawH);
@@ -312,7 +387,7 @@
     playing = false;
     const canvas = makeCanvas(1);
     try {
-      await createStageCapturer()(canvas, time, 0);
+      await createStageCapturer(time === currentTime ? heldCaptionTime : undefined)(canvas, time, 0);
       abortCheck(signal);
       return await new Promise((resolve, reject) => {
         canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Failed to encode PNG.'))), 'image/png');
@@ -421,6 +496,7 @@
     abortCheck(signal);
     const wasPlaying = playing;
     const savedTime = currentTime;
+    const savedCaptionTime = heldCaptionTime;
     const controls = [playBtn, replayBtn, range, ...stepButtons];
     const disabledStates = controls.map(control => control.disabled);
     let target, encoder, mux, failure, wake;
@@ -476,7 +552,7 @@
         if (target) target.width = target.height = 1;
         controls.forEach((control, i) => { control.disabled = disabledStates[i]; });
         playing = wasPlaying;
-        applyTime(savedTime, wasPlaying);
+        applyTime(savedTime, wasPlaying, savedCaptionTime);
       }
     }
   }
@@ -507,7 +583,7 @@
     const controller = new AbortController();
     activeJob = controller;
     closeMenu();
-    const controls = [...toolbarButtons, ...exportOptions];
+    const controls = [...toolbarButtons, ...exportOptions, prevBtn, nextBtn, presentBtn];
     const disabledStates = controls.map(control => control.disabled && !(control === pngBtn && savingPng));
     for (const control of controls) control.disabled = true;
     const abortFromCaller = () => controller.abort(callerSignal.reason);
@@ -518,6 +594,7 @@
     } finally {
       activeJob = null;
       controls.forEach((control, i) => { control.disabled = disabledStates[i] || (control === pngBtn && savingPng); });
+      syncUi(currentTime);
       callerSignal?.removeEventListener('abort', abortFromCaller);
     }
   }
@@ -555,10 +632,18 @@
   }
 
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) pause();
+  else syncUi(0);
   syncThemeButton();
   requestAnimationFrame(tick);
   playBtn.addEventListener('click', () => (playing ? pause() : play()));
   replayBtn.addEventListener('click', () => { playing = true; applyTime(0, true); });
+  for (const button of [prevBtn, nextBtn]) {
+    button.addEventListener('click', event => {
+      stepShot(button === prevBtn ? -1 : 1);
+      if (presenterMode && event.detail > 0) canvasWrap.focus({ preventScroll: true });
+    });
+  }
+  presentBtn.addEventListener('click', togglePresenter);
   themeBtn.addEventListener('click', () => setTheme(currentTheme === 'dark' ? 'light' : 'dark'));
   if (presetControl) {
     setPreset(currentPreset);
@@ -584,14 +669,37 @@
       closeMenu(true);
       return;
     }
+    if (event.key === 'Escape' && presenterMode) {
+      event.preventDefault();
+      setPresenterMode(false);
+      return;
+    }
     if (event.key === 'Tab') closeMenu(true);
     const target = event.target instanceof Element ? event.target : document.activeElement;
-    if (target?.isContentEditable || target?.closest('input,textarea,select')) return;
+    if (target?.isContentEditable || (target !== range && target?.closest('input,textarea,select'))) return;
+    const canStep = !activeJob && !openControl && !target?.closest('[data-feedback-menu]');
+    if (canStep && (event.key === 'p' || event.key === 'P')) {
+      event.preventDefault();
+      if (!event.repeat) togglePresenter(event);
+      return;
+    }
+    if (target === range) return;
     const buttonFocused = target?.closest('button');
     if (!activeJob && !event.shiftKey && ['e', 'E'].includes(event.key)) {
       event.preventDefault();
+      setPresenterMode(false);
       toggleMenu(exportControl);
       return;
+    }
+    if (canStep) {
+      const forward = event.key === 'ArrowRight' || event.key === 'PageDown';
+      const back = event.key === 'ArrowLeft' || event.key === 'PageUp';
+      const advance = presenterMode && !buttonFocused && (event.code === 'Space' || event.key === ' ');
+      if (!event.shiftKey && (forward || back || advance)) {
+        event.preventDefault();
+        if (!event.repeat) stepShot(back ? -1 : 1);
+        return;
+      }
     }
     if (!activeJob && ['t', 'T'].includes(event.key)) {
       event.preventDefault();
@@ -633,6 +741,9 @@
     play,
     pause,
     seek,
+    nextShot: () => stepShot(1),
+    prevShot: () => stepShot(-1),
+    setPresenterMode,
     setTheme,
     setPreset,
     exportPNG,
@@ -641,7 +752,10 @@
     cancelExport: () => activeJob?.abort(),
     duration: meta.duration,
     defaults: { width: WIDTH, height: HEIGHT, fps: DEFAULT_FPS, format: 'webm' },
-    state: () => ({ theme: currentTheme, preset: currentPreset, playing, time: currentTime, duration: meta.duration, steps: meta.steps }),
+    state: () => ({
+      theme: currentTheme, preset: currentPreset, playing, time: currentTime, duration: meta.duration,
+      steps: meta.steps, presenterMode, shotIndex: resolveActiveStepIndex(currentTime),
+    }),
   };
   window.ArchifyStoryStage = api;
   window.StoryStage = api;

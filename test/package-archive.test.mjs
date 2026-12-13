@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolvePackageArchive } from '../scripts/package-archive.mjs';
+import { packageArchiveForTest, resolvePackageArchive } from '../scripts/package-archive.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -23,28 +23,23 @@ function runConsumer(relative, archive, pattern) {
   });
 }
 
-test('package archive resolution preserves the default and trims explicit paths', (t) => {
-  const { ARCHIFY_PACKAGE_ARCHIVE } = process.env;
-  delete process.env.ARCHIFY_PACKAGE_ARCHIVE;
-  t.after(() => {
-    if (ARCHIFY_PACKAGE_ARCHIVE !== undefined) process.env.ARCHIFY_PACKAGE_ARCHIVE = ARCHIFY_PACKAGE_ARCHIVE;
-  });
-  const committed = path.join(repoRoot, 'archify.zip');
-  assert.equal(resolvePackageArchive(repoRoot), committed);
-  assert.equal(resolvePackageArchive(repoRoot, ''), committed);
-  assert.equal(resolvePackageArchive(repoRoot, '   '), committed);
-  assert.equal(resolvePackageArchive(repoRoot, `  ${path.relative(process.cwd(), committed)}  `), committed);
+test('content tests build outside the checkout and explicit paths are trimmed', (t) => {
+  const archive = packageArchiveForTest(t, repoRoot, '');
+  assert.notEqual(archive, path.join(repoRoot, 'archify.zip'));
+  assert.ok(fs.statSync(archive).isFile());
+  assert.equal(resolvePackageArchive(`  ${path.relative(process.cwd(), archive)}  `), archive);
+  assert.throws(() => resolvePackageArchive('   '), /Provide --archive or ARCHIFY_PACKAGE_ARCHIVE/);
 });
 
 test('package archive resolution rejects a missing override without falling back', () => {
   const missing = path.join(os.tmpdir(), `missing-archify-${process.pid}.zip`);
-  assert.throws(() => resolvePackageArchive(repoRoot, missing), (error) => (
+  assert.throws(() => resolvePackageArchive(missing), (error) => (
     error.message === `Package archive does not exist: ${missing}`
   ));
 });
 
 test('package archive resolution rejects a directory without falling back', () => {
-  assert.throws(() => resolvePackageArchive(repoRoot, repoRoot), (error) => (
+  assert.throws(() => resolvePackageArchive(repoRoot), (error) => (
     error.message === `Package archive is not a file: ${repoRoot}`
   ));
 });
@@ -53,7 +48,7 @@ test('installation and Cursor consumers accept a temporary candidate copy', (t) 
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-candidate-consumers-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   const archive = path.join(scratch, 'candidate.zip');
-  fs.copyFileSync(path.join(repoRoot, 'archify.zip'), archive);
+  fs.copyFileSync(packageArchiveForTest(t, repoRoot), archive);
   for (const [file, pattern] of [
     ['test/skill-installation.test.mjs', 'distributed ZIP carries'],
     ['test/cursor-onboarding.test.mjs', 'zero-dependency archive works'],
