@@ -1,3 +1,4 @@
+import { connectorPath, connectorPathSegments } from '../archify/renderers/shared/connector-style.mjs';
 import { runCliInProcess, runRendererInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +13,7 @@ import { arrowheadTriangle, maskCoversArrowhead } from '../archify/renderers/sha
 import { drawnPathRectClearance, prepareCrossingPath } from '../archify/renderers/shared/route-crossings.mjs';
 import { measuredCrossingPairs, routeSpanMeasures, sharedNeighborCandidates } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
 import { connectionLabelBoxAt, createArchitectureRouter, parallelRunMeasures } from '../archify/renderers/architecture/routing.mjs';
-import { frameBorderSegments, properSegmentIntersection, rectsOverlap, roundedPath, roundedPathSegments, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
+import { frameBorderSegments, properSegmentIntersection, rectsOverlap, roundedPath, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
 
 const fixtureUrl = name => new URL(`fixtures/architecture-route-regressions/${name}.json`, import.meta.url);
 const load = name => JSON.parse(readFileSync(fixtureUrl(name), 'utf8'));
@@ -80,7 +81,7 @@ test('short connections between facing cards keep a wide label beside a straight
     const along = horizontal ? 0 : 1;
     assert.equal(points[0][1 - along], points[1][1 - along]);
     assert.equal(points[1][along] - points[0][along], gap);
-    const mask = html.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" rx="3" class="c-mask"\/>\s*<text [^>]*>Fetch current metadata<\/text>/);
+    const mask = html.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" rx="[^"]+" class="c-mask(?: c-pill[^"]*)?"\/>\s*<text [^>]*>Fetch current metadata<\/text>/);
     assert.ok(mask, 'the relationship mask is rendered');
     const [x, y, width, height] = mask.slice(1).map(Number);
     const rect = { x, y, width, height };
@@ -97,7 +98,7 @@ test('a side label in a short gap stays closer to its own shaft than to a neighb
   const label = 'Fetch current metadata';
   const { html, points } = await renderFacingCards(t, { gap: 32, connection: { label }, peer: true });
   assert.equal(points.length, 2);
-  const mask = html.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" rx="3" class="c-mask"\/>\s*<text [^>]*>Fetch current metadata<\/text>/);
+  const mask = html.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" rx="[^"]+" class="c-mask(?: c-pill[^"]*)?"\/>\s*<text [^>]*>Fetch current metadata<\/text>/);
   assert.ok(mask, 'the relationship mask is rendered');
   const [x, y, width, height] = mask.slice(1).map(Number);
   const rect = { x, y, width, height };
@@ -132,7 +133,7 @@ test('wide architecture markers respect absolute and final approach bounds', asy
     assert.ok(Math.abs(width - length * 0.7) < 0.0001, marker);
   }
   const { edge } = await renderFacingCards(t, { gap: 70, connection: {} });
-  assert.match(edge, /stroke-width="1.5" marker-end="url\(#arrowhead\)"/);
+  assert.match(edge, /stroke-width="1.5"(?: marker-start="url\(#edge-port-default\)")? marker-end="url\(#arrowhead\)"/);
 });
 
 test('an inferred input with a deep consumer approaches from an adjacent slot', async t => {
@@ -204,7 +205,7 @@ test('a wide middle label can stay on a vertical link while a neighboring link t
   }
   const turns = layout.connections.filter(({ points: [a, b] }) => a[1] === b[1]);
   assert.deepEqual(turns.map(link => link.label), ['下一步']);
-  const routes = layout.connections.map(relation => ({ relation, d: roundedPath(relation.points, 8) }));
+  const routes = layout.connections.map(relation => ({ relation, d: connectorPath(relation.points) }));
   assert.equal(measuredCrossingPairs(routes).length, 0);
   assert.ok(layout.routedPlacementCandidates <= 3);
 });
@@ -398,7 +399,7 @@ test('a wide automatic shaft leaves clearance beside a foreign pinned label', as
   assert.deepEqual(owner.labelAt, pinned.labelAt);
   assert.equal(route.points.length, 2);
   const clearance = 4 + peer.width / 2;
-  const path = prepareCrossingPath(roundedPathSegments(route.points, 8));
+  const path = prepareCrossingPath(connectorPathSegments(route.points));
   assert.ok(drawnPathRectClearance(path, connectionLabelBoxAt(pinned, owner.labelAt), clearance) >= clearance);
 });
 
@@ -416,7 +417,7 @@ function twoPinnedLabels(pinY = 68) {
 }
 
 function assertPinnedLabelClearance(connections, before, after) {
-  const pathFor = ({ points }) => prepareCrossingPath(roundedPathSegments(points, 8));
+  const pathFor = ({ points }) => prepareCrossingPath(connectorPathSegments(points));
   for (const owner of [2, 3]) {
     const pin = connections[owner];
     assert.deepEqual(after.connections[owner].labelAt, pin.labelAt);
@@ -460,7 +461,7 @@ test('clearing a pinned label keeps a previously farther route from competing fo
   const plate = connectionLabelBoxAt(pin, pin.labelAt);
   const centerlineGap = ({ points }) => Math.min(...points.slice(1).map((end, index) =>
     segmentRectClearance({ start: points[index], end }, plate)));
-  const drawnGap = ({ points }) => drawnPathRectClearance(prepareCrossingPath(roundedPathSegments(points, 8)), plate);
+  const drawnGap = ({ points }) => drawnPathRectClearance(prepareCrossingPath(connectorPathSegments(points)), plate);
   assert.ok(centerlineGap(routes[3]) > centerlineGap(routes[0]), 'A stays closer to its own centerline');
   assert.ok(drawnGap(routes[3]) > drawnGap(routes[0]), 'A stays closer to its own drawn route');
 });
@@ -475,7 +476,7 @@ test('a local repair cannot create an ownership tie for another pinned label', a
   const plate = connectionLabelBoxAt(pin, pin.labelAt);
   const centerlineGap = ({ points }) => Math.min(...points.slice(1).map((end, index) =>
     segmentRectClearance({ start: points[index], end }, plate)));
-  const drawnGap = ({ points }) => drawnPathRectClearance(prepareCrossingPath(roundedPathSegments(points, 8)), plate);
+  const drawnGap = ({ points }) => drawnPathRectClearance(prepareCrossingPath(connectorPathSegments(points)), plate);
   for (const gap of [centerlineGap, drawnGap]) {
     const foreign = gap(routes[0]);
     const own = gap(routes[2]);
@@ -612,7 +613,7 @@ test('large automatic terminal branches stay readable within the placement routi
     const { status, receipt } = await validate(input, 'standard', '--json', '--with-layout');
     assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
     const { connections, routedPlacementCandidates } = receipt.layout;
-    const routes = connections.map(relation => ({ relation, d: roundedPath(relation.points, 8) }));
+    const routes = connections.map(relation => ({ relation, d: connectorPath(relation.points) }));
     assert.equal(measuredCrossingPairs(routes).length, 0, order);
     assert.equal(receipt.composition.metrics.desktopReadabilityIssues, 0, order);
     assert.ok(routedPlacementCandidates > 0 && routedPlacementCandidates <= 4,
@@ -625,7 +626,7 @@ test('already crossing-free terminal branches retain their compact routes', asyn
   const documentOrder = [...components.slice(0, 8), ...components.slice(8, 16).reverse(), ...components.slice(16)];
   const unlabelled = connections.map(({ label, ...edge }) => edge.from === 'n23' ? { ...edge, to: 'n6' } : edge);
   const layout = await inferredLayout(t, documentOrder, unlabelled, undefined, 'standard');
-  const routes = layout.connections.map(relation => ({ relation, points: relation.points, d: roundedPath(relation.points, 8) }));
+  const routes = layout.connections.map(relation => ({ relation, points: relation.points, d: connectorPath(relation.points) }));
   const boxes = new Map(layout.components.map(box => [box.id, {
     cx: box.x + box.width / 2, cy: box.y + box.height / 2,
   }]));
@@ -858,13 +859,13 @@ test('an inferred return label keeps its elbows and competing shafts visible', a
   assert.equal(status, 0, JSON.stringify(receipt.diagnostics));
   const label = receipt.labels.find(({ text }) => text === 'first passing candidate');
   const owner = receipt.connections.find(({ from, to }) => from === 'judge' && to === 'runner');
-  const ownPath = prepareCrossingPath(roundedPathSegments(owner.points, 8));
+  const ownPath = prepareCrossingPath(connectorPathSegments(owner.points));
   const corners = { ...ownPath, segments: ownPath.segments.filter(segment => segment.control) };
   assert.ok(drawnPathRectClearance(corners, label) >= 0.75);
   const ownDistance = drawnPathRectClearance(ownPath, label);
   for (const route of receipt.connections) {
     if (route === owner) continue;
-    const path = prepareCrossingPath(roundedPathSegments(route.points, 8));
+    const path = prepareCrossingPath(connectorPathSegments(route.points));
     assert.ok(drawnPathRectClearance(path, label) >= ownDistance + 4);
   }
 });
@@ -899,7 +900,7 @@ for (const [name, text] of [
     assert.ok(mask, `missing rendered mask for ${text}`);
     const [x, y, width, height] = mask.slice(2).map(Number);
     const label = { x, y, width, height };
-    const paths = points.map(route => prepareCrossingPath(roundedPathSegments(route, 8)));
+    const paths = points.map(route => prepareCrossingPath(connectorPathSegments(route)));
     const own = drawnPathRectClearance(paths[ownerIndex], label);
     for (const [index, route] of points.entries()) {
       const { width, variant } = input.connections[index];
@@ -932,7 +933,7 @@ for (const [fixture, texts] of [
         const marker = arrowheadTriangle(points.at(-1), points.at(-2), stroke);
         assert.ok(marker, `connection ${index} has a measurable arrowhead`);
         assert.equal(maskCoversArrowhead(label, marker), false, `${text} covers arrowhead ${index}`);
-        const path = prepareCrossingPath(roundedPathSegments(points, 8));
+        const path = prepareCrossingPath(connectorPathSegments(points));
         assert.ok(drawnPathRectClearance(path, label) >= stroke / 2, `${text} covers shaft ${index}`);
       }
     }

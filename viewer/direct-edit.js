@@ -36,6 +36,7 @@
       const labels = new Map();
       const branches = [];
       const composites = [];
+      const junctions = [];
       let trunks, unbundled = false;
       const selection = new Set();
       const undoStack = [];
@@ -128,6 +129,7 @@
         });
         indexGroups();
         indexComposites();
+        indexJunctions();
         for (const collection of [nodes, edges, groups]) collection.forEach(owner => { owner.state = owner.base; });
         draftKey = storageKey();
       }
@@ -159,6 +161,26 @@
             }
           }
         });
+      }
+      // A connector junction dot marks where two routes leave one shared
+      // stem. Once a member route moves the stem no longer exists, so the dot
+      // stays hidden until every member returns to its authored geometry.
+      function indexJunctions() {
+        const byKey = new Map();
+        edges.forEach(edge => edge.parts.forEach(part => {
+          if (part.dataset.edgeKey != null) byKey.set(part.dataset.edgeKey, edge);
+        }));
+        svg.querySelectorAll('circle[data-junction-keys]').forEach(dot => {
+          const members = dot.dataset.junctionKeys.split(' ').map(key => byKey.get(key)).filter(Boolean);
+          if (members.length) junctions.push({ dot, members, visibility: dot.getAttribute('visibility') });
+        });
+      }
+      function syncJunctions() {
+        for (const { dot, members, visibility } of junctions) {
+          const moved = members.some(edge => endpoint(edge.from) !== origin || endpoint(edge.to) !== origin
+            || (edge.frame && edge.frame.offset !== origin));
+          restore(dot, 'visibility', moved ? 'hidden' : visibility);
+        }
       }
       function syncComposites(routes) {
         for (const frame of composites) {
@@ -455,7 +477,7 @@
         }
         const anchor = edge.anchor = labelAnchor(edge);
         const text = shape('text', { x: anchor.x, y: anchor.y + 3.5, class: 't-edge-default', 'font-size': 10, 'text-anchor': 'middle' });
-        edge.pill = shape('rect', { y: anchor.y - 8, height: 16, rx: 4, class: 'c-mask' });
+        edge.pill = shape('rect', { y: anchor.y - 8, height: 16, rx: 8, class: 'c-mask c-pill c-pill-default' });
         plate.append(edge.pill, text);
         edge.plate = plate;
         edge.parts.push(plate);
@@ -489,8 +511,8 @@
           const width = textWidth(text, text.textContent);
           if (owner.added) {
             limit = Math.min(160, Math.max(24, width));
-            owner.pill.setAttribute('x', owner.anchor.x - limit / 2 - 4);
-            owner.pill.setAttribute('width', limit + 8);
+            owner.pill.setAttribute('x', owner.anchor.x - limit / 2 - 7);
+            owner.pill.setAttribute('width', limit + 14);
           }
           if (width && (length || width > limit)) {
             text.setAttribute('textLength', Math.min(width, limit));
@@ -692,6 +714,7 @@
         if (branches.length) syncBranches(routes);
         if (composites.length) syncComposites(routes);
         routes.forEach(drawRoute);
+        if (junctions.length && routes.size) syncJunctions();
         if (repaint && Archify.sketchSurface.isHandDrawn(html.dataset.preset)) syncSurface();
       }
       function patch() {

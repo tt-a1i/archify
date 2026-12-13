@@ -1,4 +1,5 @@
 import { esc, textUnits } from './utils.mjs';
+import { chevronMarkerShape, portMarkerDefinitions } from './connector-style.mjs';
 import { translateMessage } from './i18n.mjs';
 
 export const CHANGE_STATES = Object.freeze(['added', 'modified', 'removed', 'unchanged']);
@@ -234,19 +235,22 @@ const FIXED_FALLBACK_TONES = Object.freeze({
   'arrowhead-dashed': 'dashed',
 });
 
-function fixedMarker(id, tone) {
+function fixedMarker(id, tone, connector) {
   return `
           <marker id="${id}" markerUnits="userSpaceOnUse" viewBox="0 0 10 7" markerWidth="${FIXED_MARKER_WIDTH}" markerHeight="${FIXED_MARKER_HEIGHT}" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-${tone}" />
+            ${connector ? chevronMarkerShape(tone) : `<polygon points="0 0, 10 3.5, 0 7" class="m-${tone}" />`}
           </marker>`;
 }
 
-export function changeMarkerDefinitions(review) {
+// Connector families draw chevrons and also need change-toned port dots.
+export function changeMarkerDefinitions(review, { connector = false } = {}) {
+  const states = ['added', 'modified', 'removed'];
   const change = review.active
-    ? ['added', 'modified', 'removed'].map((state) => fixedMarker(`arrowhead-change-${state}`, `change-${state}`)).join('')
+    ? states.map((state) => fixedMarker(`arrowhead-change-${state}`, `change-${state}`, connector)).join('')
+      + (connector ? portMarkerDefinitions(states.map(state => `change-${state}`)) : '')
     : '';
   const emphasis = review.fixedEmphasisMarkers
-    ? Object.entries(FIXED_FALLBACK_TONES).map(([id, tone]) => fixedMarker(`${id}-fixed`, tone)).join('')
+    ? Object.entries(FIXED_FALLBACK_TONES).map(([id, tone]) => fixedMarker(`${id}-fixed`, tone, connector)).join('')
     : '';
   return change + emphasis;
 }

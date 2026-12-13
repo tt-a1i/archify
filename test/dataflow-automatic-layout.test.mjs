@@ -192,7 +192,7 @@ async function renderedFootprint(t, diagram) {
     html,
     metrics: receipt.composition.metrics,
     width: Number(html.match(/<svg viewBox="0 0 (\d+) /)[1]),
-    plates: [...html.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="16" rx="4" class="c-mask"/g)].map(match => match.slice(1).map(Number)),
+    plates: [...html.matchAll(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="16" rx="[^"]+" class="c-mask(?: c-pill[^"]*)?"/g)].map(match => match.slice(1).map(Number)),
     nodes: [...html.matchAll(/<rect x="[\d.]+" y="(?:128|242)" width="112" height="58"[^>]*>/g)].map(match => match[0]),
   };
 }
@@ -594,7 +594,7 @@ for (const [name, flow, expectedPoints, expectedHeight] of [
     assert.ok(svg.includes(`data-composition-points="${expectedPoints}"`));
     const contentBottom = expectedHeight - 74 - 24;
     for (const point of expectedPoints.split(';')) assert.ok(Number(point.split(',')[1]) <= contentBottom);
-    const masks = [...svg.matchAll(/<rect\b[^>]*y="([\d.]+)"[^>]*height="([\d.]+)"[^>]*class="c-mask"/g)];
+    const masks = [...svg.matchAll(/<rect\b[^>]*y="([\d.]+)"[^>]*height="([\d.]+)"[^>]*class="c-mask(?: c-pill[^"]*)?"/g)];
     assert.equal(masks.length, 3, 'two node masks and the rendered label plate must be measured');
     for (const match of masks) assert.ok(Number(match[1]) + Number(match[2]) <= contentBottom);
   });
@@ -722,10 +722,10 @@ test('disjoint vertical-channel intervals keep the same default rail', async t =
 // Freeze the whole public SVG including icon tiles and text columns. Only
 // motion settings and the surrounding Viewer template are out of scope.
 for (const [name, mutate, expectedSha256] of [
-  ['standard-auto', diagram => { diagram.meta.quality_profile = 'standard'; }, '9598eebe68f61546aedcb0ab8737eb6cebc6a73979302f4d3ab68ea6fcb1ea5c'],
-  ['explicit-viewbox', diagram => { diagram.meta.viewBox = [1080, 720]; }, 'f2b08d804fd2beca66556065078041a2438eda3d9694d96b0e3b4b7f30c0f679'],
-  ['explicit-one-width', diagram => { diagram.nodes[0].width = 152; }, 'fe3b401cd76289301f6e00f308654d40b3a0df04ba2da1950cf33e5d726c4c2c'],
-  ['explicit-both', diagram => { diagram.meta.viewBox = [1080, 720]; diagram.nodes[0].width = 152; }, '84a3626344f2548d8b779ae50b87b4f822404d5c7424feb09b57d3d5dc8d8aaa'],
+  ['standard-auto', diagram => { diagram.meta.quality_profile = 'standard'; }, 'bcc8660548d4b3db0361c7f3f00c5ad136a38abea4720fa03bd83cdbca3c1025'],
+  ['explicit-viewbox', diagram => { diagram.meta.viewBox = [1080, 720]; }, 'b062d9b72f35d156eddb58b938f2922ef9a14d8d6e6a95b49a12fd0f440ead48'],
+  ['explicit-one-width', diagram => { diagram.nodes[0].width = 152; }, '653315a4834bef6982e06b48cb8a6850442071eaeb0cbc86e1ad7d2adb4cccc4'],
+  ['explicit-both', diagram => { diagram.meta.viewBox = [1080, 720]; diagram.nodes[0].width = 152; }, '4e9af7d3712bc4d026eb0ec0699e28bf7cec35d27fb467f642471bfec7c1a711'],
 ]) {
   test(`dev geometry compatibility outside default motion for ${name}`, async t => {
     const diagram = smallFootprintDiagram({ id: 'f' });

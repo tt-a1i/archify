@@ -81,7 +81,7 @@ test('dataflow classification plates preserve their own connector in Read and De
           assert.ok(observed.strokeOpacity > 0);
           assert.notEqual(observed.mask.fill, 'none');
           assert.equal(observed.mask.opacity, 1);
-          if (mode === 'read') await checkReadLabelClip(browser, 'launch', 'inset(0px 0px 11px round 4px) fill-box');
+          if (mode === 'read') await checkReadLabelClip(browser, 'launch', 'inset(0px 0px 11px round 8px) fill-box');
           else assert.equal(observed.clip, 'none');
           const classification = observed.labels.find(({ fine }) => fine);
           assert.equal(classification.opacity, mode === 'read' ? 0 : 1, 'Read hides classification; Detail reveals it');

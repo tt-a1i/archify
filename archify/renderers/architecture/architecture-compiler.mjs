@@ -1,3 +1,4 @@
+import { connectorPathSegments } from '../shared/connector-style.mjs';
 import { rendererEnv } from '../shared/renderer-context.mjs';
 import { gridLayout, resolveComponentPos } from './grid.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
@@ -5,7 +6,7 @@ import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
 import { minimumNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
 import {
-  asArray, isFinitePoint, routeBudgetMetrics, roundedPathSegments,
+  asArray, isFinitePoint, routeBudgetMetrics,
   collectLabelRouteClearance, normalizeRoutePoints,
 } from '../shared/geometry.mjs';
 import { automaticComponentPositions, connectionPlan, directedColumns } from './automatic-placement.mjs';
@@ -363,7 +364,7 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
     if (!label || !rectContains(canvas, label)) return null;
     const ownPoints = pathFor(relation).points;
     if (ownPoints.length < 2 || !ownPoints.every(([x, y]) => isFinitePoint(x, y))) return null;
-    const ownFinalPath = prepareCrossingPath(roundedPathSegments(ownPoints, 8));
+    const ownFinalPath = prepareCrossingPath(connectorPathSegments(ownPoints));
     const ownDistance = drawnPathRectClearance(ownFinalPath, label, 20);
     if (!(ownDistance >= Math.max(2, routeStrokeWidth(relation) / 2) && ownDistance <= 20)) return null;
     if (!connections.every((other, i) => i === index || !canRoute(other)
@@ -464,7 +465,7 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
         const route = composition.routes.find(entry => entry.relationIndex === index);
         if (!route) return false;
         const points = normalizeRoutePoints(route.points);
-        const corners = prepareCrossingPath(roundedPathSegments(points, 8).filter(segment => segment.control));
+        const corners = prepareCrossingPath(connectorPathSegments(points).filter(segment => segment.control));
         if (corners.segments.length && drawnPathRectClearance(corners, rect, halfStroke) < halfStroke) return true;
         return points.slice(1, -1).some(([x, y], turnIndex) => {
           const prev = points[turnIndex];

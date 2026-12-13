@@ -14,6 +14,10 @@ import {
   arrowClassMap, asArray, componentFill, edgeLabelAccent, polylineSegments, rectsOverlap, roundedPath, segmentRectClearanceWithin,
   routePointsValue, variantAccent,
 } from '../shared/geometry.mjs';
+import {
+  CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS, connectorJunctions, edgeLabelPillAttrs, markerTone, portDotRoutes,
+  portMarkerAttr, renderConnectorJunctions,
+} from '../shared/connector-style.mjs';
 import { relationshipLegendObstacles, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
 import { fittedNodeFontSize, nodeLabelLayout } from '../shared/text-fit.mjs';
@@ -58,7 +62,7 @@ export function phasePaint(phase, span, labelWidth) {
 // Rounded corners must leave every visible straight segment above the
 // artifact check's 8px floor, including short arrow attachment stubs.
 export function workflowCornerRadius(points) {
-  let radius = 8;
+  let radius = CONNECTOR_CORNER_RADIUS;
   for (let index = 1; index < points.length; index += 1) {
     const length = Math.hypot(points[index][0] - points[index - 1][0], points[index][1] - points[index - 1][1]);
     const corners = (index > 1 ? 1 : 0) + (index < points.length - 1 ? 1 : 0);
@@ -201,13 +205,24 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
     });
   }
 
-  function renderEdgePath(edge, index) {
-    const [cls, marker] = arrowClassMap[edge.variant || 'default'] || arrowClassMap.default;
+  function renderEdgePath(edge, index, ports) {
+    const [cls, fallback] = arrowClassMap[edge.variant || 'default'] || arrowClassMap.default;
+    const marker = changeMarkerFor(edge, fallback, changeReview);
     const routed = pathFor(edge);
     const strokeWidth = workflowEdgeStrokeWidth(edge);
     const routing = independentAutomaticRoute(edge) ? ' data-composition-routing="workflow-v2-auto"' : '';
     const role = workflow.schema_version === 2 ? ` data-edge-role="${esc(edge.role || '')}"` : '';
-    return `        <path ${focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id)}${changeEdgeAttrs(changeReview, edge)}${routing}${role} data-composition-points="${routePointsValue(routed.points)}" d="${roundedPath(routed.points, workflowCornerRadius(routed.points))}" class="${cls}"${animateAttr(workflow.meta, 'edge', edgeSteps.get(edge))} stroke-width="${strokeWidth}" marker-end="url(#${changeMarkerFor(edge, marker, changeReview)})"/>`;
+    return `        <path ${focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id)}${changeEdgeAttrs(changeReview, edge)}${routing}${role} data-composition-points="${routePointsValue(routed.points)}" d="${roundedPath(routed.points, workflowCornerRadius(routed.points), CONNECTOR_CORNER_CLAMP)}" class="${cls}"${animateAttr(workflow.meta, 'edge', edgeSteps.get(edge))} stroke-width="${strokeWidth}"${portMarkerAttr(ports, index, marker)} marker-end="url(#${marker})"/>`;
+  }
+
+  function renderEdgePaths() {
+    const routes = workflow.edges.map(edge => pathFor(edge));
+    const ports = portDotRoutes(routes);
+    const junctions = renderConnectorJunctions(connectorJunctions(workflow.edges.map((edge, index) => ({
+      key: index, points: routes[index].points, radius: workflowCornerRadius(routes[index].points),
+      tone: markerTone(changeMarkerFor(edge, (arrowClassMap[edge.variant || 'default'] || arrowClassMap.default)[1], changeReview)),
+    }))));
+    return workflow.edges.map((edge, index) => renderEdgePath(edge, index, ports)).join('\n') + (junctions ? `\n${junctions}` : '');
   }
 
   function renderEdgeLabel(edge, index) {
@@ -215,8 +230,9 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
     const rect = labelRectFor(edge, workflow.edges.indexOf(edge));
     if (!rect) return '';
     const { lx, ly, width: labelW } = rect;
+    const pill = edgeLabelPillAttrs(EDGE_LABEL_HEIGHT, edge.variant);
     return `        <g data-detail="context" ${focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id)}${changeEdgeAttrs(changeReview, edge)}>
-          <rect x="${lx - labelW / 2}" y="${ly - EDGE_LABEL_ASCENT}" width="${labelW}" height="${EDGE_LABEL_HEIGHT}" rx="3" class="c-mask"/>
+          <rect x="${lx - labelW / 2}" y="${ly - EDGE_LABEL_ASCENT}" width="${labelW}" height="${EDGE_LABEL_HEIGHT}" rx="${pill.rx}" class="${pill.className}"/>
           <text x="${lx}" y="${ly}" class="${!edge.variant || edge.variant === 'default' ? 't-muted' : edgeLabelAccent(edge.variant)}" font-size="8" text-anchor="middle">${renderChangeEdgePrefix(edge)}${esc(edge.label)}</text>
         </g>`;
   }
@@ -249,7 +265,7 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
   const contract = workflow.schema_version === 2 ? ' data-layout-contract="readable-v2"' : '';
   return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit}${contract} ${svgRootAttrs(workflow.meta, resolvedQualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}>
 ${svgAccessibleText(workflow.meta, 'workflow')}
-${renderDefinitions(changeMarkerDefinitions(changeReview))}
+${renderDefinitions(changeMarkerDefinitions(changeReview, { connector: true }), { connector: true })}
 ${nodeCardStyle()}
 
         <!-- Background Grid -->
@@ -265,7 +281,7 @@ ${asArray(workflow.phases).map(renderPhase).join('\n')}
 ${asArray(workflow.groups).map(renderGroup).join('\n')}
 
         <!-- Edge paths -->
-${workflow.edges.map(renderEdgePath).join('\n')}
+${renderEdgePaths()}
 
         <!-- Nodes -->
 ${[...nodes.values()].map(renderNode).join('\n\n')}

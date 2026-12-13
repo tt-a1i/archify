@@ -1,10 +1,14 @@
+import {
+  CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS, JUNCTION_DOT_RADIUS, JUNCTION_HALO_WIDTH, edgeLabelPillAttrs, portDotRoutes,
+  portMarkerAttr,
+} from '../shared/connector-style.mjs';
 import { renderNodeCard } from '../shared/node-card.mjs';
 import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, textUnits } from '../shared/utils.mjs';
 import { loadDiagramWithBrandMarks, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
-import { animateAttr, focusEdgeAttrs, readLabelClipAttr, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
+import { animateAttr, focusEdgeAttrs, readLabelClipAttr, readLabelPillAttr, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointReferenceRepairs, addReferenceBundles, addVerifiedSceneRepair,
   applyRepairChanges, endpointReferenceSearch,
@@ -40,7 +44,7 @@ const MARGIN_X = 56;
 const MARGIN_TOP = 28;
 const PORT_PAD = 22;
 const PORT_STEP = 26;
-const CORNER = 12;
+const CORNER = CONNECTOR_CORNER_RADIUS;
 const FRAME_PAD = 10;
 const ARC_BASE = 30;
 const ARC_STEP = 24;
@@ -77,7 +81,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   }));
   const changeReview = changeReviewFor({ nodes: asArray(lifecycle.states), edges: transitions });
   const legendEntries = legendCatalog();
-  const transitionMarkerScales = fixedArrowheadScales(changeMarkerDefinitions(changeReview));
+  const transitionMarkerScales = fixedArrowheadScales(changeMarkerDefinitions(changeReview, { connector: true }));
 
   validateStructure();
 
@@ -371,7 +375,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const stroke = transitionStrokeWidth(transition);
     const [, marker] = arrowClassMap[variantOf(transition)] || arrowClassMap.default;
     const markerScale = transitionMarkerScales.get(changeMarkerFor(transition, marker, changeReview)) ?? stroke;
-    return prepareRouteInk(roundedPathSegments(points, CORNER), stroke + 4, markerScale);
+    return prepareRouteInk(roundedPathSegments(points, CORNER, CONNECTOR_CORNER_CLAMP), stroke + 4, markerScale);
   }
 
   function routeSceneIsClear(scene, [width, height], paths, changedRoute) {
@@ -1570,14 +1574,15 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     return variantOf(transition) === 'emphasis' ? 1.8 : 1.2;
   }
 
-  function renderTransition(transition, index) {
+  function renderTransition(transition, index, ports) {
     const route = geometry.routes.get(transition);
     const variant = variantOf(transition);
-    const [cls, marker] = arrowClassMap[variant] || arrowClassMap.default;
+    const [cls, fallback] = arrowClassMap[variant] || arrowClassMap.default;
+    const marker = changeMarkerFor(transition, fallback, changeReview);
     const strokeWidth = transitionStrokeWidth(transition);
-    const d = roundedPath(route.points, CORNER);
+    const d = roundedPath(route.points, CORNER, CONNECTOR_CORNER_CLAMP);
     const junction = route.bracket ? ` data-composition-junction="${esc(route.bracket.key.replaceAll('\u0000', '+'))}"` : '';
-    const edge = `          <path ${focusEdgeAttrs(transition.from, transition.to, transition.label || transition.note, index, transition.id)}${changeEdgeAttrs(changeReview, transition)} data-composition-points="${routePointsValue(route.points)}" data-composition-crossover="halo" data-composition-independent="true"${junction} d="${d}" class="${cls}"${animateAttr(lifecycle.meta, 'edge', index)} stroke-width="${strokeWidth}" marker-end="url(#${changeMarkerFor(transition, marker, changeReview)})"/>`;
+    const edge = `          <path ${focusEdgeAttrs(transition.from, transition.to, transition.label || transition.note, index, transition.id)}${changeEdgeAttrs(changeReview, transition)} data-composition-points="${routePointsValue(route.points)}" data-composition-crossover="halo" data-composition-independent="true"${junction} d="${d}" class="${cls}"${animateAttr(lifecycle.meta, 'edge', index)} stroke-width="${strokeWidth}"${portMarkerAttr(ports, index, marker)} marker-end="url(#${marker})"/>`;
     const underlay = `          <path data-graph-role="automatic-crossover-underlay" d="${d}" fill="none" stroke="var(--mask)" stroke-width="${strokeWidth + 4}" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>`;
     return `        <g data-graph-role="automatic-crossover" style="--step:${index}">\n${underlay}\n${edge}\n        </g>`;
   }
@@ -1595,11 +1600,12 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const note = transition.note
       ? `\n          <text data-detail="fine" x="${rect.cx}" y="${baseline + (transition.label ? 12 : 0)}" class="t-muted" font-size="${NOTE_FONT}" text-anchor="middle">${!transition.label ? prefix : ''}${esc(transition.note)}</text>`
       : '';
-    const clip = transition.label && transition.note
-      ? readLabelClipAttr(rect, labelBox({ ...transition, note: '' }))
-      : '';
+    const read = transition.label && transition.note ? labelBox({ ...transition, note: '' }) : null;
+    const clip = read ? readLabelClipAttr(rect, read) : '';
+    const readPill = read ? readLabelPillAttr(rect, read) : '';
+    const pill = edgeLabelPillAttrs(rect.height, variant);
     return `        <g data-detail="${transition.label ? 'context' : 'fine'}" ${focusEdgeAttrs(transition.from, transition.to, transition.label || transition.note, index, transition.id)}${changeEdgeAttrs(changeReview, transition)}${clip}>
-          <rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" rx="4" class="c-mask"/>${label}${note}
+          <rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" rx="${pill.rx}" class="${pill.className}"${readPill}/>${label}${note}
         </g>`;
   }
 
@@ -1634,12 +1640,13 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   }
 
   function renderSvg() {
-    const junctions = geometry.junctions.map(([x, y]) => `        <circle cx="${x}" cy="${y}" r="2.6" data-lifecycle-junction="" style="fill: var(--arrow)" aria-hidden="true"/>`).join('\n');
+    const junctions = geometry.junctions.map(([x, y]) => `        <circle cx="${x}" cy="${y}" r="${JUNCTION_DOT_RADIUS}" data-lifecycle-junction="" data-connector-junction="branch" class="m-default" stroke="var(--mask)" stroke-width="${JUNCTION_HALO_WIDTH * 2}" paint-order="stroke" aria-hidden="true"/>`).join('\n');
+    const ports = portDotRoutes(transitions.map(transition => geometry.routes.get(transition)));
     const frames = geometry.frames.map((rect) => `        <rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" rx="14" data-lifecycle-frame="" fill="none" stroke="var(--arrow)" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="1.5 3.5" stroke-linecap="round" aria-hidden="true"/>`).join('\n');
     const fitCards = lifecycle.cards?.length ? ' data-reader-fit-cards=""' : '';
     return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-reader-fit="intrinsic-height"${fitCards} data-lifecycle-layout="main-path-v3" ${svgRootAttrs(lifecycle.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="walk">
 ${svgAccessibleText(lifecycle.meta, 'lifecycle')}
-${renderDefinitions(changeMarkerDefinitions(changeReview))}
+${renderDefinitions(changeMarkerDefinitions(changeReview, { connector: true }), { connector: true })}
 
         <!-- Background Grid -->
         <rect width="100%" height="100%" fill="url(#grid)" />
@@ -1648,7 +1655,7 @@ ${renderDefinitions(changeMarkerDefinitions(changeReview))}
 ${frames}
 
         <!-- Transition paths -->
-${transitions.map(renderTransition).join('\n')}
+${transitions.map((transition, index) => renderTransition(transition, index, ports)).join('\n')}
 ${junctions}
 
         <!-- States -->

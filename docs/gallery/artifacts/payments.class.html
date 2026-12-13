@@ -5705,8 +5705,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       fill: var(--mask);
       stroke: color-mix(in srgb, var(--external-stroke) 42%, var(--mask));
     }
-    html[data-preset="classic"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask,
-    html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask {
+    html[data-preset="classic"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill),
+    html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill) {
       rx: 6px;
       stroke: none;
     }
@@ -5775,8 +5775,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     }
     svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) g[data-edge-from] > rect.c-mask {
       fill: var(--mask);
-      stroke: none;
       opacity: 0.9;
+    }
+    /* Connector pills keep their authored full radius and hairline in every preset. */
+    svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) g[data-edge-from] > rect.c-mask:not(.c-pill) {
+      stroke: none;
       rx: 6px;
     }
     svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-stroke {
@@ -5794,6 +5797,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     }
     svg:is([data-focus-active], [data-reach-active], [data-route-active], [data-lens-active], [data-legend-preview-active], [data-relationship-direct-active], [data-intent-trace-active], [data-share-route], [data-share-reach]) [data-sketch-edge-pass] {
       opacity: 0;
+    }
+    /* Junction dots belong to several routes. A reader focus on one of them
+       cannot tell which, so they step back with the unfocused ink. */
+    svg:is([data-focus-active], [data-reach-active], [data-route-active], [data-lens-active], [data-legend-preview-active], [data-relationship-direct-active], [data-intent-trace-active], [data-share-route], [data-share-reach]) [data-graph-role="connector-junctions"] {
+      opacity: 0.2;
     }
     svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-fill {
       stroke: none;
@@ -5978,9 +5986,21 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     @media screen {
       :where(.diagram-container[data-detail-level="read"]) svg g[data-edge-from][data-detail="context"] {
         --archify-active-label-clip: var(--archify-read-clip, none);
+        --archify-read-pill: 1;
       }
       svg g[data-edge-from] > rect.c-mask {
         clip-path: var(--archify-active-label-clip, none);
+      }
+      /* A two-row connector pill shrinks to its read row as a whole pill. */
+      @supports (x: 1px) {
+        svg g[data-edge-from] > rect.c-pill[data-read-pill] {
+          x: calc(var(--archify-pill-x) + var(--archify-read-dx) * var(--archify-read-pill, 0));
+          y: var(--archify-pill-y);
+          width: calc(var(--archify-pill-w) - 2 * var(--archify-read-dx) * var(--archify-read-pill, 0));
+          height: calc(var(--archify-pill-h) - var(--archify-read-dh) * var(--archify-read-pill, 0));
+          rx: calc((var(--archify-pill-h) - var(--archify-read-dh) * var(--archify-read-pill, 0)) / 2);
+          clip-path: none;
+        }
       }
     }
 
@@ -6003,6 +6023,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     svg [data-node-id]:hover [data-detail],
     svg [data-node-id]:focus-visible [data-detail] {
       --archify-active-label-clip: none;
+      --archify-read-pill: 0;
       opacity: 1;
       pointer-events: auto;
     }
@@ -6027,6 +6048,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     .m-emphasis  { fill: var(--arrow-emphasis); }
     .m-security  { fill: var(--arrow-security); }
     .m-dashed    { fill: var(--arrow-dashed); }
+
+    /* Connector edge-label pills: canvas fill with a hairline tinted border. */
+    svg .c-pill { stroke: var(--arrow); stroke-opacity: 0.3; stroke-width: 1px; }
+    svg .c-pill-emphasis { stroke: var(--arrow-emphasis); stroke-opacity: 0.4; }
+    svg .c-pill-security { stroke: var(--arrow-security); stroke-opacity: 0.4; }
+    svg .c-pill-dashed { stroke: var(--arrow-dashed); stroke-opacity: 0.4; }
 
     /* ==========================================================
        CHANGE REVIEW MARKS — authored `change` / `emphasis` on elements.
@@ -8392,6 +8419,32 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         return null;
       }
 
+      function fitSketchPills(svg) {
+        Array.prototype.forEach.call(svg.querySelectorAll('rect.c-pill'), function (pill) {
+          var text = pill.nextElementSibling;
+          // A two-row pill takes its geometry from CSS, which already reserves the row.
+          if (pill.hasAttribute('data-read-pill')) return;
+          if (!text || text.tagName.toLowerCase() !== 'text' || text.hasAttribute('textLength')) return;
+          var saved = pill.getAttribute('data-sk-orig-pill');
+          if (saved) {
+            saved = saved.split(' ');
+            if (pill.getAttribute('x') !== saved[2] || pill.getAttribute('width') !== saved[3]) return;
+          }
+          var x = Number(saved ? saved[0] : pill.getAttribute('x'));
+          var width = Number(saved ? saved[1] : pill.getAttribute('width'));
+          var height = Number(pill.getAttribute('height'));
+          var textWidth = 0;
+          try { textWidth = text.getComputedTextLength(); } catch (error) { return; }
+          if (![x, width, height, textWidth].every(Number.isFinite) || textWidth <= 0) return;
+          var need = Math.max(width, textWidth + 2 * Math.max(4, height * 0.4));
+          var fitX = (x + width / 2 - need / 2).toFixed(2);
+          var fitWidth = need.toFixed(2);
+          pill.setAttribute('data-sk-orig-pill', [saved ? saved[0] : pill.getAttribute('x'), saved ? saved[1] : pill.getAttribute('width'), fitX, fitWidth].join(' '));
+          pill.setAttribute('x', fitX);
+          pill.setAttribute('width', fitWidth);
+        });
+      }
+
       function teardown(svg) {
         if (!svg) return;
         Array.prototype.forEach.call(svg.querySelectorAll('[data-sketch-art]'), function (node) {
@@ -8406,6 +8459,25 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-d]'), function (node) {
           node.setAttribute('d', node.getAttribute('data-sk-orig-d'));
           node.removeAttribute('data-sk-orig-d');
+        });
+        Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-cx]'), function (node) {
+          node.setAttribute('cx', node.getAttribute('data-sk-orig-cx'));
+          node.setAttribute('cy', node.getAttribute('data-sk-orig-cy'));
+          node.removeAttribute('data-sk-orig-cx');
+          node.removeAttribute('data-sk-orig-cy');
+        });
+        Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-pill]'), function (node) {
+          var saved = node.getAttribute('data-sk-orig-pill').split(' ');
+          // Leave a pill alone when something else resized it after the fit.
+          if (node.getAttribute('x') === saved[2] && node.getAttribute('width') === saved[3]) {
+            node.setAttribute('x', saved[0]);
+            node.setAttribute('width', saved[1]);
+          }
+          node.removeAttribute('data-sk-orig-pill');
+        });
+        Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-refx]'), function (node) {
+          node.setAttribute('refX', node.getAttribute('data-sk-orig-refx'));
+          node.removeAttribute('data-sk-orig-refx');
         });
         Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-sw]'), function (node) {
           node.setAttribute('stroke-width', node.getAttribute('data-sk-orig-sw'));
@@ -8644,7 +8716,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           }
           // Shared class-hierarchy buses reverse their path and use marker-start;
           // explicit straight routes must preserve their single direct segment.
-          if (edge.hasAttribute('marker-start') || edge.getAttribute('data-composition-route') === 'straight') return;
+          // A connector departure port dot is the only marker-start that keeps
+          // the hand-drawn pass.
+          var startMarker = edge.getAttribute('marker-start');
+          if ((startMarker && !/#edge-port-/.test(startMarker)) || edge.getAttribute('data-composition-route') === 'straight') return;
           var pts = extractPathPoints(edge);
           if (!pts) return;
 
@@ -8682,6 +8757,41 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             }
           }
         });
+
+        // Connector junction dots mark where a branch leaves its shared stem.
+        // The hand-drawn corners are wider, so re-seat each dot on the stem.
+        Array.prototype.forEach.call(svg.querySelectorAll('circle[data-junction-vertex]'), function (dot) {
+          var vertex = (dot.getAttribute('data-junction-vertex') || '').split(' ').map(Number);
+          var back = (dot.getAttribute('data-junction-back') || '').split(' ').map(Number);
+          var limit = Number(dot.getAttribute('data-junction-limit'));
+          if (vertex.length !== 2 || back.length !== 2 || !vertex.concat(back).every(Number.isFinite) || !Number.isFinite(limit)) return;
+          var r = Math.min(cfg.cornerRadius, limit * 0.42);
+          dot.setAttribute('data-sk-orig-cx', dot.getAttribute('cx'));
+          dot.setAttribute('data-sk-orig-cy', dot.getAttribute('cy'));
+          dot.setAttribute('cx', (vertex[0] - back[0] * r).toFixed(2));
+          dot.setAttribute('cy', (vertex[1] - back[1] * r).toFixed(2));
+        });
+
+        // Hand-drawn type runs wider than the renderer's measured label, so
+        // widen each connector pill to keep its outline clear of the text.
+        fitSketchPills(svg);
+        if (document.fonts && document.fonts.status !== 'loaded') {
+          var rendered = preset + ':' + activeTheme;
+          document.fonts.ready.then(function () {
+            if (svg.getAttribute('data-sketch-rendered') === rendered) fitSketchPills(svg);
+          }).catch(function () {});
+        }
+
+        // A hard card shadow would cover the departure dot, so move the dot
+        // outward along the departure by the shadow offset.
+        if (cfg.hardShadow) {
+          Array.prototype.forEach.call(svg.querySelectorAll('marker[data-connector-port]'), function (marker) {
+            var refX = Number(marker.getAttribute('refX'));
+            if (!Number.isFinite(refX)) return;
+            marker.setAttribute('data-sk-orig-refx', marker.getAttribute('refX'));
+            marker.setAttribute('refX', String(refX - Math.max(cfg.hardShadow.dx, cfg.hardShadow.dy)));
+          });
+        }
 
         svg.setAttribute('data-sketch-rendered', preset + ':' + activeTheme);
       }
@@ -9821,6 +9931,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
         function arrowhead(marker) {
           if (!marker || marker === 'none') return null;
+          // A connector departure dot is decoration, not an Excalidraw arrowhead.
+          if (marker.includes('#edge-port-')) return null;
           if (marker.includes('#cl-triangle')) return 'triangle_outline';
           if (marker.includes('#cl-diamond')) return marker.includes('hollow') ? 'diamond_outline' : 'diamond';
           if (marker.includes('#er-many')) return marker.includes('optional') ? 'cardinality_zero_or_many' : 'cardinality_many';
@@ -18985,6 +19097,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       const labels = new Map();
       const branches = [];
       const composites = [];
+      const junctions = [];
       let trunks, unbundled = false;
       const selection = new Set();
       const undoStack = [];
@@ -19077,6 +19190,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         });
         indexGroups();
         indexComposites();
+        indexJunctions();
         for (const collection of [nodes, edges, groups]) collection.forEach(owner => { owner.state = owner.base; });
         draftKey = storageKey();
       }
@@ -19108,6 +19222,26 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             }
           }
         });
+      }
+      // A connector junction dot marks where two routes leave one shared
+      // stem. Once a member route moves the stem no longer exists, so the dot
+      // stays hidden until every member returns to its authored geometry.
+      function indexJunctions() {
+        const byKey = new Map();
+        edges.forEach(edge => edge.parts.forEach(part => {
+          if (part.dataset.edgeKey != null) byKey.set(part.dataset.edgeKey, edge);
+        }));
+        svg.querySelectorAll('circle[data-junction-keys]').forEach(dot => {
+          const members = dot.dataset.junctionKeys.split(' ').map(key => byKey.get(key)).filter(Boolean);
+          if (members.length) junctions.push({ dot, members, visibility: dot.getAttribute('visibility') });
+        });
+      }
+      function syncJunctions() {
+        for (const { dot, members, visibility } of junctions) {
+          const moved = members.some(edge => endpoint(edge.from) !== origin || endpoint(edge.to) !== origin
+            || (edge.frame && edge.frame.offset !== origin));
+          restore(dot, 'visibility', moved ? 'hidden' : visibility);
+        }
       }
       function syncComposites(routes) {
         for (const frame of composites) {
@@ -19404,7 +19538,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
         const anchor = edge.anchor = labelAnchor(edge);
         const text = shape('text', { x: anchor.x, y: anchor.y + 3.5, class: 't-edge-default', 'font-size': 10, 'text-anchor': 'middle' });
-        edge.pill = shape('rect', { y: anchor.y - 8, height: 16, rx: 4, class: 'c-mask' });
+        edge.pill = shape('rect', { y: anchor.y - 8, height: 16, rx: 8, class: 'c-mask c-pill c-pill-default' });
         plate.append(edge.pill, text);
         edge.plate = plate;
         edge.parts.push(plate);
@@ -19438,8 +19572,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           const width = textWidth(text, text.textContent);
           if (owner.added) {
             limit = Math.min(160, Math.max(24, width));
-            owner.pill.setAttribute('x', owner.anchor.x - limit / 2 - 4);
-            owner.pill.setAttribute('width', limit + 8);
+            owner.pill.setAttribute('x', owner.anchor.x - limit / 2 - 7);
+            owner.pill.setAttribute('width', limit + 14);
           }
           if (width && (length || width > limit)) {
             text.setAttribute('textLength', Math.min(width, limit));
@@ -19641,6 +19775,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (branches.length) syncBranches(routes);
         if (composites.length) syncComposites(routes);
         routes.forEach(drawRoute);
+        if (junctions.length && routes.size) syncJunctions();
         if (repaint && Archify.sketchSurface.isHandDrawn(html.dataset.preset)) syncSurface();
       }
       function patch() {

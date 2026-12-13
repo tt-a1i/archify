@@ -32,7 +32,7 @@
   "review2/bounds-330x250": {
     "file": "review2-bounds-330x250.json",
     "passes": true,
-    "round5Svg": "34ac65331efee72a0c0f6a9a3b970b9586e5fe1594810ffd087e23f924ccf28c"
+    "round5Svg": "8bbff25b886154da6e3150e746ebaf1afa3c37c07cd8b5e8fdd23646d3873d4f"
   },
   "review2/bounds-385x170": {
     "file": "review2-bounds-385x170.json",
@@ -42,22 +42,22 @@
   "review2/frame-feasible": {
     "file": "review2-frame-feasible.json",
     "passes": true,
-    "round5Svg": "34ac65331efee72a0c0f6a9a3b970b9586e5fe1594810ffd087e23f924ccf28c"
+    "round5Svg": "8bbff25b886154da6e3150e746ebaf1afa3c37c07cd8b5e8fdd23646d3873d4f"
   },
   "review2/frame-full-auto": {
     "file": "../architecture-route-regressions/frame-full-auto.json",
     "passes": true,
-    "round5Svg": "34ac65331efee72a0c0f6a9a3b970b9586e5fe1594810ffd087e23f924ccf28c"
+    "round5Svg": "8bbff25b886154da6e3150e746ebaf1afa3c37c07cd8b5e8fdd23646d3873d4f"
   },
   "review2/frame-label-anchor": {
     "file": "review2-frame-label-anchor.json",
     "passes": true,
-    "round5Svg": "c26b1ad8a238a22fbd9d59f12b8277ca8b263812251cffd4cb888c3ecaba06d0"
+    "round5Svg": "3d851a7c82ab5627de9444e5aa6bf2cc2b1e01f77d816b13460b2b40094d4663"
   },
   "review2/frame-pinned": {
     "file": "review2-frame-pinned.json",
     "passes": true,
-    "round5Svg": "80411dab075d8d87bdd529145ee49431ee01fce722e8b1941b4a0351b604d32a"
+    "round5Svg": "bd0a063fadefb29df9460d696f9781c16559714194ac3e301126b1d8a20d78ec"
   },
   "review2/missing-frame": {
     "file": "../architecture-route-regressions/missing-frame.json",
@@ -71,12 +71,12 @@
   "review3/review3-tight-fixed-frame": {
     "file": "../architecture-route-regressions/tight-fixed-frame.json",
     "passes": true,
-    "round5Svg": "a996e14e7e05f9c7b0d2f4775ff119d413feaa9b38d82ea4a34deef7d4d7d9db"
+    "round5Svg": "ff43673f67fc8cb0bc166f2099fb6d9c4d15805f669c15983a2689287e5ac0de"
   },
   "review3/review3-tight-fixed-frame-control": {
     "file": "review3-tight-fixed-frame-control.json",
     "passes": true,
-    "round5Svg": "d1ea609338b200ff0d615e9917475d18410e458a53520af59befe40e2b3b51a7"
+    "round5Svg": "a1717b8fe7181eca538f6dfe96fbe51e141ea6c7eb7d35caf3cf104ad5f6bb31"
   },
   "review3/review3-two-frame-outsiders": {
     "file": "../architecture-route-regressions/two-frame-outsiders.json",
@@ -101,17 +101,17 @@
   "review6/fixed-canvas-label-regression": {
     "file": "review6-fixed-canvas-label-regression.json",
     "passes": true,
-    "round5Svg": "3cb0e79220b92ab1d1523ee20cbfd2f29f1cc9c33edbab6170013bea5f6ac706"
+    "round5Svg": "32c982bb2d959dce99c60f0bec0f3b2a7f14b58f11a50e74f1c76fa8297c04f7"
   },
   "review6/fixed-canvas-overflow-regression": {
     "file": "review6-fixed-canvas-overflow-regression.json",
     "passes": true,
-    "round5Svg": "429634985db9f09dff65a8a5f8dd5eabb4e156e6dda6b404c5f1da53fdb77a77"
+    "round5Svg": "6313e6668f1664c16ad294c54448a97a4490e2138ac5c46efdb0c294aaa363fb"
   },
   "fixture/bounded-frame": {
     "file": "../architecture-route-regressions/bounded-frame.json",
     "passes": true,
-    "round5Svg": "99a4e83efbbbe757830a83032a11f4e3685a5bcd6e29a3709feecbbd4e0250e2"
+    "round5Svg": "2fbf7960d803076d9fa4681e5d0e702231d6c12ea65dbeb1d67c38803745ef7a"
   },
   "fixture/overlapping-frames": {
     "file": "../architecture-route-regressions/overlapping-frames.json",
@@ -124,7 +124,7 @@
   "fixture/tight-fixed-frame": {
     "file": "../architecture-route-regressions/tight-fixed-frame.json",
     "passes": true,
-    "round5Svg": "a996e14e7e05f9c7b0d2f4775ff119d413feaa9b38d82ea4a34deef7d4d7d9db"
+    "round5Svg": "ff43673f67fc8cb0bc166f2099fb6d9c4d15805f669c15983a2689287e5ac0de"
   },
   "fixture/two-frame-outsiders": {
     "file": "../architecture-route-regressions/two-frame-outsiders.json",
@@ -133,7 +133,7 @@
   "fixture/frame-full-auto": {
     "file": "../architecture-route-regressions/frame-full-auto.json",
     "passes": true,
-    "round5Svg": "34ac65331efee72a0c0f6a9a3b970b9586e5fe1594810ffd087e23f924ccf28c"
+    "round5Svg": "8bbff25b886154da6e3150e746ebaf1afa3c37c07cd8b5e8fdd23646d3873d4f"
   },
   "fixture/layers-with-dashed-branch": {
     "file": "../architecture-route-regressions/layers-with-dashed-branch.json",
@@ -150,7 +150,7 @@
   "review8/frame-recovery": {
     "file": "review8-frame-recovery.json",
     "passes": true,
-    "round11Svg": "1b35eb2eadd21d2328838350daa4f1dcffab14c3e81679e37c1f7caf55ded9cb"
+    "round11Svg": "c4d57f7d182f45d8e24b74411beb1d6050d742464e5962dd99123506cfbadbe8"
   },
   "review8/frame-recovery-second": {
     "file": "review8-frame-recovery-second.json",
@@ -175,7 +175,7 @@
   "fixture/pinned-canvas-label-clearance": {
     "file": "pinned-canvas-label-clearance.json",
     "passes": true,
-    "round8Svg": "ce4a943fbad7df44692ebe1ce87b43577944d73b4d94ba4a41086bdc38a1ef6b"
+    "round8Svg": "daada370519cef345926541b716055ffdc32d01371051b4fc290a247dcdf773a"
   },
   "review9/fixed-096": {
     "file": "review9-fixed-096.json",

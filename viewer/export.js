@@ -747,6 +747,8 @@
         }
         function arrowhead(marker) {
           if (!marker || marker === 'none') return null;
+          // A connector departure dot is decoration, not an Excalidraw arrowhead.
+          if (marker.includes('#edge-port-')) return null;
           if (marker.includes('#cl-triangle')) return 'triangle_outline';
           if (marker.includes('#cl-diamond')) return marker.includes('hollow') ? 'diamond_outline' : 'diamond';
           if (marker.includes('#er-many')) return marker.includes('optional') ? 'cardinality_zero_or_many' : 'cardinality_many';

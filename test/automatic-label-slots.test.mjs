@@ -166,7 +166,7 @@ test('band search checks the rotated marker shape, ignores null markers and resp
   const [label] = scene.labels;
   const marker = arrowheadTriangle([52, 53], [41, 41], 2);
   const center = { ...label, x: 45, y: 46.5 };
-  const beside = { ...label, x: 40, y: 53.5 };
+  const beside = { ...label, x: 38, y: 53.5 };
   assert.equal(maskCoversArrowhead(center, marker), true);
   assert.equal(rectsOverlap(beside, marker.bounds), true);
   assert.equal(maskCoversArrowhead(beside, marker), false);

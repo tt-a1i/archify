@@ -1,12 +1,15 @@
 import { renderNodeCard } from '../shared/node-card.mjs';
 import { esc, renderDefinitions } from '../shared/utils.mjs';
-import { animateAttr, focusEdgeAttrs, readLabelClipAttr, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
+import { animateAttr, focusEdgeAttrs, readLabelClipAttr, readLabelPillAttr, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
 import { resolveLegend, renderLegend as renderResolvedLegend, legendFootprint } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeReviewFor, reviewLegendEntries, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { arrowClassMap, asArray, routePointsValue, authoredStraightRouteAttrs, edgeLabelAccent } from '../shared/geometry.mjs';
 import { flowLabelSize } from './label-capacity.mjs';
+import {
+  connectorJunctions, connectorPath, edgeLabelPillAttrs, markerTone, portDotRoutes, portMarkerAttr, renderConnectorJunctions,
+} from '../shared/connector-style.mjs';
 import { layout, stageX, nodeTextFit, flowStrokeWidth } from './dataflow-layout.mjs';
 
 let stageHeaderSegmenter;
@@ -94,15 +97,17 @@ export function createDataflowOutput({
       return changeMarkerFor(flow, marker, changeReview);
     }
 
-    function renderFlowPath(flow, index) {
+    function renderFlowPath(flow, index, ports) {
       const [cls] = arrowClassMap[flow.variant || 'default'] || arrowClassMap.default;
       const routed = pathFor(flow);
+      const d = connectorPath(routed.points);
       const strokeWidth = flowStrokeWidth(flow);
       const automatic = resolvedCrossoverFlows.has(flow);
-      const edge = `        <path ${focusEdgeAttrs(flow.from, flow.to, flow.label, index, flow.id)}${changeEdgeAttrs(changeReview, flow)} data-composition-points="${routePointsValue(routed.points)}"${automatic ? ' data-composition-crossover="halo"' : ''}${authoredStraightRouteAttrs(flow, routed.points)} d="${routed.d}" class="${cls}"${animateAttr(dataflow.meta, 'edge', index)} stroke-width="${strokeWidth}" marker-end="url(#${flowMarkerId(flow)})"/>`;
+      const marker = flowMarkerId(flow);
+      const edge = `        <path ${focusEdgeAttrs(flow.from, flow.to, flow.label, index, flow.id)}${changeEdgeAttrs(changeReview, flow)} data-composition-points="${routePointsValue(routed.points)}"${automatic ? ' data-composition-crossover="halo"' : ''}${authoredStraightRouteAttrs(flow, routed.points)} d="${d}" class="${cls}"${animateAttr(dataflow.meta, 'edge', index)} stroke-width="${strokeWidth}"${portMarkerAttr(ports, index, marker)} marker-end="url(#${marker})"/>`;
       if (!automatic) return edge;
       return `        <g data-graph-role="automatic-crossover" style="--step:${index}">
-          <path data-graph-role="automatic-crossover-underlay" d="${routed.d}" fill="none" stroke="var(--mask)" stroke-width="${strokeWidth + 4}" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-graph-role="automatic-crossover-underlay" d="${d}" fill="none" stroke="var(--mask)" stroke-width="${strokeWidth + 4}" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
 ${edge}
         </g>`;
     }
@@ -124,11 +129,12 @@ ${edge}
       const classification = flow.classification
         ? `\n        <text data-detail="fine" x="${lx}" y="${ly + 11 * (lines?.length || 1)}" class="t-dim" font-size="7" text-anchor="middle">${esc(flow.classification)}</text>`
         : '';
-      const clip = flow.classification
-        ? readLabelClipAttr({ width, height }, flowLabelSize({ ...flow, classification: '' }, lines))
-        : '';
+      const read = flow.classification ? flowLabelSize({ ...flow, classification: '' }, lines) : null;
+      const clip = read ? readLabelClipAttr({ width, height }, read) : '';
+      const readPill = read ? readLabelPillAttr({ x, y, width, height }, read) : '';
+      const pill = edgeLabelPillAttrs(height, flow.variant);
       return `        <g data-detail="context" ${focusEdgeAttrs(flow.from, flow.to, flow.label, index, flow.id)}${changeEdgeAttrs(changeReview, flow)}${clip}>
-          <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="4" class="c-mask"/>
+          <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${pill.rx}" class="${pill.className}"${readPill}/>
           <text x="${lx}" y="${ly}" class="${edgeLabelAccent(flow.variant)}" font-size="8" text-anchor="middle">${text}</text>${classification}
         </g>`;
     }
@@ -145,7 +151,7 @@ ${edge}
     }));
 
     const changeReview = changeReviewFor({ nodes: asArray(dataflow.nodes), edges: asArray(dataflow.flows) });
-    const changeMarkers = changeMarkerDefinitions(changeReview);
+    const changeMarkers = changeMarkerDefinitions(changeReview, { connector: true });
 
     function legendEntries() {
       const presentKinds = new Set(asArray(dataflow.flows).map((flow) => flow.variant || 'default'));
@@ -194,6 +200,16 @@ ${edge}
       viewBox[0] = width;
     }
 
+    function renderFlowPaths() {
+      const flows = asArray(dataflow.flows);
+      const routes = flows.map(flow => pathFor(flow));
+      const ports = portDotRoutes(routes);
+      const junctions = renderConnectorJunctions(connectorJunctions(flows.map((flow, index) => ({
+        key: index, points: routes[index].points, tone: markerTone(flowMarkerId(flow)),
+      }))));
+      return flows.map((flow, index) => renderFlowPath(flow, index, ports)).join('\n') + (junctions ? `\n${junctions}` : '');
+    }
+
     function renderSvg() {
       ensureAutoLegendFits();
       // Same default-canvas contract as lifecycle: 940x720 is below the 1.55 wide
@@ -202,7 +218,7 @@ ${edge}
       const readerFit = dataflow.meta?.viewBox ? '' : ' data-reader-fit="intrinsic-height"';
       return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit} ${svgRootAttrs(dataflow.meta, qualityProfile)} data-motion-choreography="stream">
 ${svgAccessibleText(dataflow.meta, 'dataflow')}
-${renderDefinitions(changeMarkers)}
+${renderDefinitions(changeMarkers, { connector: true })}
 
         <!-- Background Grid -->
         <rect width="100%" height="100%" fill="url(#grid)" />
@@ -211,7 +227,7 @@ ${renderDefinitions(changeMarkers)}
 ${dataflow.stages.map(renderStage).join('\n\n')}
 
         <!-- Flow paths -->
-${asArray(dataflow.flows).map(renderFlowPath).join('\n')}
+${renderFlowPaths()}
 
         <!-- Nodes -->
 ${[...nodes.values()].map(renderNode).join('\n\n')}

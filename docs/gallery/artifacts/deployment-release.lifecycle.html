@@ -5705,8 +5705,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       fill: var(--mask);
       stroke: color-mix(in srgb, var(--external-stroke) 42%, var(--mask));
     }
-    html[data-preset="classic"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask,
-    html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask {
+    html[data-preset="classic"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill),
+    html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill) {
       rx: 6px;
       stroke: none;
     }
@@ -5775,8 +5775,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     }
     svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) g[data-edge-from] > rect.c-mask {
       fill: var(--mask);
-      stroke: none;
       opacity: 0.9;
+    }
+    /* Connector pills keep their authored full radius and hairline in every preset. */
+    svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) g[data-edge-from] > rect.c-mask:not(.c-pill) {
+      stroke: none;
       rx: 6px;
     }
     svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-stroke {
@@ -5794,6 +5797,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     }
     svg:is([data-focus-active], [data-reach-active], [data-route-active], [data-lens-active], [data-legend-preview-active], [data-relationship-direct-active], [data-intent-trace-active], [data-share-route], [data-share-reach]) [data-sketch-edge-pass] {
       opacity: 0;
+    }
+    /* Junction dots belong to several routes. A reader focus on one of them
+       cannot tell which, so they step back with the unfocused ink. */
+    svg:is([data-focus-active], [data-reach-active], [data-route-active], [data-lens-active], [data-legend-preview-active], [data-relationship-direct-active], [data-intent-trace-active], [data-share-route], [data-share-reach]) [data-graph-role="connector-junctions"] {
+      opacity: 0.2;
     }
     svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-fill {
       stroke: none;
@@ -5978,9 +5986,21 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     @media screen {
       :where(.diagram-container[data-detail-level="read"]) svg g[data-edge-from][data-detail="context"] {
         --archify-active-label-clip: var(--archify-read-clip, none);
+        --archify-read-pill: 1;
       }
       svg g[data-edge-from] > rect.c-mask {
         clip-path: var(--archify-active-label-clip, none);
+      }
+      /* A two-row connector pill shrinks to its read row as a whole pill. */
+      @supports (x: 1px) {
+        svg g[data-edge-from] > rect.c-pill[data-read-pill] {
+          x: calc(var(--archify-pill-x) + var(--archify-read-dx) * var(--archify-read-pill, 0));
+          y: var(--archify-pill-y);
+          width: calc(var(--archify-pill-w) - 2 * var(--archify-read-dx) * var(--archify-read-pill, 0));
+          height: calc(var(--archify-pill-h) - var(--archify-read-dh) * var(--archify-read-pill, 0));
+          rx: calc((var(--archify-pill-h) - var(--archify-read-dh) * var(--archify-read-pill, 0)) / 2);
+          clip-path: none;
+        }
       }
     }
 
@@ -6003,6 +6023,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     svg [data-node-id]:hover [data-detail],
     svg [data-node-id]:focus-visible [data-detail] {
       --archify-active-label-clip: none;
+      --archify-read-pill: 0;
       opacity: 1;
       pointer-events: auto;
     }
@@ -6027,6 +6048,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     .m-emphasis  { fill: var(--arrow-emphasis); }
     .m-security  { fill: var(--arrow-security); }
     .m-dashed    { fill: var(--arrow-dashed); }
+
+    /* Connector edge-label pills: canvas fill with a hairline tinted border. */
+    svg .c-pill { stroke: var(--arrow); stroke-opacity: 0.3; stroke-width: 1px; }
+    svg .c-pill-emphasis { stroke: var(--arrow-emphasis); stroke-opacity: 0.4; }
+    svg .c-pill-security { stroke: var(--arrow-security); stroke-opacity: 0.4; }
+    svg .c-pill-dashed { stroke: var(--arrow-dashed); stroke-opacity: 0.4; }
 
     /* ==========================================================
        CHANGE REVIEW MARKS — authored `change` / `emphasis` on elements.
@@ -7466,16 +7493,28 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-default" />
+            <polygon points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83" class="m-default" />
           </marker>
           <marker id="arrowhead-emphasis" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-emphasis" />
+            <polygon points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83" class="m-emphasis" />
           </marker>
           <marker id="arrowhead-security" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-security" />
+            <polygon points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83" class="m-security" />
           </marker>
           <marker id="arrowhead-dashed" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-dashed" />
+            <polygon points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83" class="m-dashed" />
+          </marker>
+          <marker id="edge-port-default" data-connector-port="" markerUnits="userSpaceOnUse" viewBox="0 0 6 6" markerWidth="6" markerHeight="6" refX="0" refY="3" orient="auto">
+            <circle cx="3" cy="3" r="2.4" class="m-default" />
+          </marker>
+          <marker id="edge-port-emphasis" data-connector-port="" markerUnits="userSpaceOnUse" viewBox="0 0 6 6" markerWidth="6" markerHeight="6" refX="0" refY="3" orient="auto">
+            <circle cx="3" cy="3" r="2.4" class="m-emphasis" />
+          </marker>
+          <marker id="edge-port-security" data-connector-port="" markerUnits="userSpaceOnUse" viewBox="0 0 6 6" markerWidth="6" markerHeight="6" refX="0" refY="3" orient="auto">
+            <circle cx="3" cy="3" r="2.4" class="m-security" />
+          </marker>
+          <marker id="edge-port-dashed" data-connector-port="" markerUnits="userSpaceOnUse" viewBox="0 0 6 6" markerWidth="6" markerHeight="6" refX="0" refY="3" orient="auto">
+            <circle cx="3" cy="3" r="2.4" class="m-dashed" />
           </marker>
           <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
             <path d="M 40 0 L 0 0 0 40" class="c-grid" stroke-width="0.5"/>
@@ -7491,63 +7530,63 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <!-- Transition paths -->
         <g data-graph-role="automatic-crossover" style="--step:0">
           <path data-graph-role="automatic-crossover-underlay" d="M 196 102 L 276 102" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="queued" data-edge-to="building" data-edge-label="pick up" data-edge-key="0" data-edge-id="queued-building" data-composition-points="196,102;276,102" data-composition-crossover="halo" data-composition-independent="true" d="M 196 102 L 276 102" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-edge-from="queued" data-edge-to="building" data-edge-label="pick up" data-edge-key="0" data-edge-id="queued-building" data-composition-points="196,102;276,102" data-composition-crossover="halo" data-composition-independent="true" d="M 196 102 L 276 102" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:1">
           <path data-graph-role="automatic-crossover-underlay" d="M 416 102 L 520 102" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="building" data-edge-to="verifying" data-edge-label="image built" data-edge-key="1" data-edge-id="building-verifying" data-composition-points="416,102;520,102" data-composition-crossover="halo" data-composition-independent="true" d="M 416 102 L 520 102" class="a-emphasis" data-animate="edge" style="--step:1" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-edge-from="building" data-edge-to="verifying" data-edge-label="image built" data-edge-key="1" data-edge-id="building-verifying" data-composition-points="416,102;520,102" data-composition-crossover="halo" data-composition-independent="true" d="M 416 102 L 520 102" class="a-emphasis" data-animate="edge" style="--step:1" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:2">
           <path data-graph-role="automatic-crossover-underlay" d="M 660 102 L 764 102" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="verifying" data-edge-to="ready" data-edge-label="checks pass" data-edge-key="2" data-edge-id="verifying-ready" data-composition-points="660,102;764,102" data-composition-crossover="halo" data-composition-independent="true" d="M 660 102 L 764 102" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-edge-from="verifying" data-edge-to="ready" data-edge-label="checks pass" data-edge-key="2" data-edge-id="verifying-ready" data-composition-points="660,102;764,102" data-composition-crossover="halo" data-composition-independent="true" d="M 660 102 L 764 102" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:3">
           <path data-graph-role="automatic-crossover-underlay" d="M 904 102 L 984 102" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="ready" data-edge-to="live" data-edge-label="promote" data-edge-key="3" data-edge-id="ready-live" data-composition-points="904,102;984,102" data-composition-crossover="halo" data-composition-independent="true" d="M 904 102 L 984 102" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-edge-from="ready" data-edge-to="live" data-edge-label="promote" data-edge-key="3" data-edge-id="ready-live" data-composition-points="904,102;984,102" data-composition-crossover="halo" data-composition-independent="true" d="M 904 102 L 984 102" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:4">
-          <path data-graph-role="automatic-crossover-underlay" d="M 590 70 L 590 52 Q 590 40 578 40 L 358 40 Q 346 40 346 52 L 346 70" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="verifying" data-edge-to="building" data-edge-label="tests fail" data-edge-key="4" data-edge-id="verifying-building" data-composition-points="590,70;590,40;346,40;346,70" data-composition-crossover="halo" data-composition-independent="true" d="M 590 70 L 590 52 Q 590 40 578 40 L 358 40 Q 346 40 346 52 L 346 70" class="a-default" data-animate="edge" style="--step:4" stroke-width="1.2" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 590 70 L 590 52 Q 590 40 578 40 L 356 40 Q 346 40 346 50 L 346 70" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="verifying" data-edge-to="building" data-edge-label="tests fail" data-edge-key="4" data-edge-id="verifying-building" data-composition-points="590,70;590,40;346,40;346,70" data-composition-crossover="halo" data-composition-independent="true" d="M 590 70 L 590 52 Q 590 40 578 40 L 356 40 Q 346 40 346 50 L 346 70" class="a-default" data-animate="edge" style="--step:4" stroke-width="1.2" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
           <path data-graph-role="automatic-crossover-underlay" d="M 590 134 L 590 156 Q 590 168 602 168 L 687 168 Q 699 168 699 180 L 699 226" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="verifying" data-edge-to="approval" data-edge-label="needs sign-off" data-edge-key="5" data-edge-id="verifying-approval" data-composition-points="590,134;590,168;699,168;699,226" data-composition-crossover="halo" data-composition-independent="true" d="M 590 134 L 590 156 Q 590 168 602 168 L 687 168 Q 699 168 699 180 L 699 226" class="a-security" data-animate="edge" style="--step:5" stroke-width="1.2" marker-end="url(#arrowhead-security)"/>
+          <path data-edge-from="verifying" data-edge-to="approval" data-edge-label="needs sign-off" data-edge-key="5" data-edge-id="verifying-approval" data-composition-points="590,134;590,168;699,168;699,226" data-composition-crossover="halo" data-composition-independent="true" d="M 590 134 L 590 156 Q 590 168 602 168 L 687 168 Q 699 168 699 180 L 699 226" class="a-security" data-animate="edge" style="--step:5" stroke-width="1.2" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:6">
           <path data-graph-role="automatic-crossover-underlay" d="M 725 226 L 725 180 Q 725 168 737 168 L 822 168 Q 834 168 834 156 L 834 134" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="approval" data-edge-to="ready" data-edge-label="approved" data-edge-key="6" data-edge-id="approval-ready" data-composition-points="725,226;725,168;834,168;834,134" data-composition-crossover="halo" data-composition-independent="true" d="M 725 226 L 725 180 Q 725 168 737 168 L 822 168 Q 834 168 834 156 L 834 134" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.2" marker-end="url(#arrowhead)"/>
+          <path data-edge-from="approval" data-edge-to="ready" data-edge-label="approved" data-edge-key="6" data-edge-id="approval-ready" data-composition-points="725,226;725,168;834,168;834,134" data-composition-crossover="halo" data-composition-independent="true" d="M 725 226 L 725 180 Q 725 168 737 168 L 822 168 Q 834 168 834 156 L 834 134" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.2" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:7">
           <path data-graph-role="automatic-crossover-underlay" d="M 712 290 L 712 382" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="approval" data-edge-to="cancelled" data-edge-label="denied" data-edge-key="7" data-edge-id="approval-cancelled" data-composition-points="712,290;712,382" data-composition-crossover="halo" data-composition-independent="true" d="M 712 290 L 712 382" class="a-security" data-animate="edge" style="--step:7" stroke-width="1.2" marker-end="url(#arrowhead-security)"/>
+          <path data-edge-from="approval" data-edge-to="cancelled" data-edge-label="denied" data-edge-key="7" data-edge-id="approval-cancelled" data-composition-points="712,290;712,382" data-composition-crossover="halo" data-composition-independent="true" d="M 712 290 L 712 382" class="a-security" data-animate="edge" style="--step:7" stroke-width="1.2" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:8">
           <path data-graph-role="automatic-crossover-underlay" d="M 1042.5 134 L 1042.5 226" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="live" data-edge-to="paused" data-edge-label="SLO alert" data-edge-key="8" data-edge-id="live-paused" data-composition-points="1042.5,134;1042.5,226" data-composition-crossover="halo" data-composition-independent="true" d="M 1042.5 134 L 1042.5 226" class="a-dashed" data-animate="edge" style="--step:8" stroke-width="1.2" marker-end="url(#arrowhead-dashed)"/>
+          <path data-edge-from="live" data-edge-to="paused" data-edge-label="SLO alert" data-edge-key="8" data-edge-id="live-paused" data-composition-points="1042.5,134;1042.5,226" data-composition-crossover="halo" data-composition-independent="true" d="M 1042.5 134 L 1042.5 226" class="a-dashed" data-animate="edge" style="--step:8" stroke-width="1.2" marker-start="url(#edge-port-dashed)" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:9">
           <path data-graph-role="automatic-crossover-underlay" d="M 1068.5 226 L 1068.5 134" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="paused" data-edge-to="live" data-edge-label="recovered" data-edge-key="9" data-edge-id="paused-live" data-composition-points="1068.5,226;1068.5,134" data-composition-crossover="halo" data-composition-independent="true" d="M 1068.5 226 L 1068.5 134" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.2" marker-end="url(#arrowhead)"/>
+          <path data-edge-from="paused" data-edge-to="live" data-edge-label="recovered" data-edge-key="9" data-edge-id="paused-live" data-composition-points="1068.5,226;1068.5,134" data-composition-crossover="halo" data-composition-independent="true" d="M 1068.5 226 L 1068.5 134" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.2" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:10">
           <path data-graph-role="automatic-crossover-underlay" d="M 1055.5 290 L 1055.5 382" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="paused" data-edge-to="rollback" data-edge-label="breach persists" data-edge-key="10" data-edge-id="paused-rollback" data-composition-points="1055.5,290;1055.5,382" data-composition-crossover="halo" data-composition-independent="true" d="M 1055.5 290 L 1055.5 382" class="a-security" data-animate="edge" style="--step:10" stroke-width="1.2" marker-end="url(#arrowhead-security)"/>
+          <path data-edge-from="paused" data-edge-to="rollback" data-edge-label="breach persists" data-edge-key="10" data-edge-id="paused-rollback" data-composition-points="1055.5,290;1055.5,382" data-composition-crossover="halo" data-composition-independent="true" d="M 1055.5 290 L 1055.5 382" class="a-security" data-animate="edge" style="--step:10" stroke-width="1.2" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:11">
           <path data-graph-role="automatic-crossover-underlay" d="M 1042.5 446 L 1042.5 468 Q 1042.5 480 1030.5 480 L 986.5 480 Q 974.5 480 974.5 492 L 974.5 538" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="rollback" data-edge-to="rolled_back" data-edge-label="restored" data-edge-key="11" data-edge-id="rollback-rolled-back" data-composition-points="1042.5,446;1042.5,480;974.5,480;974.5,538" data-composition-crossover="halo" data-composition-independent="true" d="M 1042.5 446 L 1042.5 468 Q 1042.5 480 1030.5 480 L 986.5 480 Q 974.5 480 974.5 492 L 974.5 538" class="a-emphasis" data-animate="edge" style="--step:11" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-edge-from="rollback" data-edge-to="rolled_back" data-edge-label="restored" data-edge-key="11" data-edge-id="rollback-rolled-back" data-composition-points="1042.5,446;1042.5,480;974.5,480;974.5,538" data-composition-crossover="halo" data-composition-independent="true" d="M 1042.5 446 L 1042.5 468 Q 1042.5 480 1030.5 480 L 986.5 480 Q 974.5 480 974.5 492 L 974.5 538" class="a-emphasis" data-animate="edge" style="--step:11" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:12">
           <path data-graph-role="automatic-crossover-underlay" d="M 1068.5 446 L 1068.5 468 Q 1068.5 480 1080.5 480 L 1146.5 480 Q 1158.5 480 1158.5 492 L 1158.5 538" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="rollback" data-edge-to="failed" data-edge-label="rollback error" data-edge-key="12" data-edge-id="rollback-failed" data-composition-points="1068.5,446;1068.5,480;1158.5,480;1158.5,538" data-composition-crossover="halo" data-composition-independent="true" d="M 1068.5 446 L 1068.5 468 Q 1068.5 480 1080.5 480 L 1146.5 480 Q 1158.5 480 1158.5 492 L 1158.5 538" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.2" marker-end="url(#arrowhead-security)"/>
+          <path data-edge-from="rollback" data-edge-to="failed" data-edge-label="rollback error" data-edge-key="12" data-edge-id="rollback-failed" data-composition-points="1068.5,446;1068.5,480;1158.5,480;1158.5,538" data-composition-crossover="halo" data-composition-independent="true" d="M 1068.5 446 L 1068.5 468 Q 1068.5 480 1080.5 480 L 1146.5 480 Q 1158.5 480 1158.5 492 L 1158.5 538" class="a-security" data-animate="edge" style="--step:12" stroke-width="1.2" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:13">
           <path data-graph-role="automatic-crossover-underlay" d="M 468 144 L 468 226" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="building" data-edge-to="aborted" data-edge-label="abort" data-edge-key="13" data-edge-id="building-aborted" data-composition-points="468,144;468,226" data-composition-crossover="halo" data-composition-independent="true" data-composition-junction="building+verifying" d="M 468 144 L 468 226" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.2" marker-end="url(#arrowhead)"/>
+          <path data-edge-from="building" data-edge-to="aborted" data-edge-label="abort" data-edge-key="13" data-edge-id="building-aborted" data-composition-points="468,144;468,226" data-composition-crossover="halo" data-composition-independent="true" data-composition-junction="building+verifying" d="M 468 144 L 468 226" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.2" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:14">
           <path data-graph-role="automatic-crossover-underlay" d="M 468 144 L 468 226" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="verifying" data-edge-to="aborted" data-edge-label="abort" data-edge-key="14" data-edge-id="verifying-aborted" data-composition-points="468,144;468,226" data-composition-crossover="halo" data-composition-independent="true" data-composition-junction="building+verifying" d="M 468 144 L 468 226" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.2" marker-end="url(#arrowhead)"/>
+          <path data-edge-from="verifying" data-edge-to="aborted" data-edge-label="abort" data-edge-key="14" data-edge-id="verifying-aborted" data-composition-points="468,144;468,226" data-composition-crossover="halo" data-composition-independent="true" data-composition-junction="building+verifying" d="M 468 144 L 468 226" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.2" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
 
 
@@ -7704,59 +7743,59 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
 
         <!-- Transition labels -->
         <g data-detail="context" data-edge-from="queued" data-edge-to="building" data-edge-label="pick up" data-edge-key="0" data-edge-id="queued-building">
-          <rect x="209" y="80" width="54" height="16" rx="4" class="c-mask"/>
+          <rect x="209" y="80" width="54" height="16" rx="8" class="c-mask c-pill c-pill-emphasis"/>
           <text x="236" y="91.5" class="t-edge-emphasis" font-size="10" text-anchor="middle">pick up</text>
         </g>
         <g data-detail="context" data-edge-from="building" data-edge-to="verifying" data-edge-label="image built" data-edge-key="1" data-edge-id="building-verifying">
-          <rect x="429" y="80" width="78" height="16" rx="4" class="c-mask"/>
+          <rect x="429" y="80" width="78" height="16" rx="8" class="c-mask c-pill c-pill-emphasis"/>
           <text x="468" y="91.5" class="t-edge-emphasis" font-size="10" text-anchor="middle">image built</text>
         </g>
         <g data-detail="context" data-edge-from="verifying" data-edge-to="ready" data-edge-label="checks pass" data-edge-key="2" data-edge-id="verifying-ready">
-          <rect x="673" y="80" width="78" height="16" rx="4" class="c-mask"/>
+          <rect x="673" y="80" width="78" height="16" rx="8" class="c-mask c-pill c-pill-emphasis"/>
           <text x="712" y="91.5" class="t-edge-emphasis" font-size="10" text-anchor="middle">checks pass</text>
         </g>
         <g data-detail="context" data-edge-from="ready" data-edge-to="live" data-edge-label="promote" data-edge-key="3" data-edge-id="ready-live">
-          <rect x="917" y="80" width="54" height="16" rx="4" class="c-mask"/>
+          <rect x="917" y="80" width="54" height="16" rx="8" class="c-mask c-pill c-pill-emphasis"/>
           <text x="944" y="91.5" class="t-edge-emphasis" font-size="10" text-anchor="middle">promote</text>
         </g>
         <g data-detail="context" data-edge-from="verifying" data-edge-to="building" data-edge-label="tests fail" data-edge-key="4" data-edge-id="verifying-building">
-          <rect x="432" y="32" width="72" height="16" rx="4" class="c-mask"/>
+          <rect x="432" y="32" width="72" height="16" rx="8" class="c-mask c-pill c-pill-default"/>
           <text x="468" y="43.5" class="t-muted" font-size="10" text-anchor="middle">tests fail</text>
         </g>
         <g data-detail="context" data-edge-from="verifying" data-edge-to="approval" data-edge-label="needs sign-off" data-edge-key="5" data-edge-id="verifying-approval">
-          <rect x="597" y="189" width="96" height="16" rx="4" class="c-mask"/>
+          <rect x="597" y="189" width="96" height="16" rx="8" class="c-mask c-pill c-pill-security"/>
           <text x="645" y="200.5" class="t-edge-security" font-size="10" text-anchor="middle">needs sign-off</text>
         </g>
         <g data-detail="context" data-edge-from="approval" data-edge-to="ready" data-edge-label="approved" data-edge-key="6" data-edge-id="approval-ready">
-          <rect x="731" y="189" width="60" height="16" rx="4" class="c-mask"/>
+          <rect x="731" y="189" width="60" height="16" rx="8" class="c-mask c-pill c-pill-default"/>
           <text x="761" y="200.5" class="t-muted" font-size="10" text-anchor="middle">approved</text>
         </g>
         <g data-detail="context" data-edge-from="approval" data-edge-to="cancelled" data-edge-label="denied" data-edge-key="7" data-edge-id="approval-cancelled">
-          <rect x="658" y="328" width="48" height="16" rx="4" class="c-mask"/>
+          <rect x="658" y="328" width="48" height="16" rx="8" class="c-mask c-pill c-pill-security"/>
           <text x="682" y="339.5" class="t-edge-security" font-size="10" text-anchor="middle">denied</text>
         </g>
         <g data-detail="context" data-edge-from="live" data-edge-to="paused" data-edge-label="SLO alert" data-edge-key="8" data-edge-id="live-paused">
-          <rect x="970.5" y="172" width="66" height="16" rx="4" class="c-mask"/>
+          <rect x="970.5" y="172" width="66" height="16" rx="8" class="c-mask c-pill c-pill-dashed"/>
           <text x="1003.5" y="183.5" class="t-edge-dashed" font-size="10" text-anchor="middle">SLO alert</text>
         </g>
         <g data-detail="context" data-edge-from="paused" data-edge-to="live" data-edge-label="recovered" data-edge-key="9" data-edge-id="paused-live">
-          <rect x="1074.5" y="172" width="66" height="16" rx="4" class="c-mask"/>
+          <rect x="1074.5" y="172" width="66" height="16" rx="8" class="c-mask c-pill c-pill-default"/>
           <text x="1107.5" y="183.5" class="t-muted" font-size="10" text-anchor="middle">recovered</text>
         </g>
         <g data-detail="context" data-edge-from="paused" data-edge-to="rollback" data-edge-label="breach persists" data-edge-key="10" data-edge-id="paused-rollback">
-          <rect x="947.5" y="328" width="102" height="16" rx="4" class="c-mask"/>
+          <rect x="947.5" y="328" width="102" height="16" rx="8" class="c-mask c-pill c-pill-security"/>
           <text x="998.5" y="339.5" class="t-edge-security" font-size="10" text-anchor="middle">breach persists</text>
         </g>
         <g data-detail="context" data-edge-from="rollback" data-edge-to="rolled_back" data-edge-label="restored" data-edge-key="11" data-edge-id="rollback-rolled-back">
-          <rect x="908.5" y="501" width="60" height="16" rx="4" class="c-mask"/>
+          <rect x="908.5" y="501" width="60" height="16" rx="8" class="c-mask c-pill c-pill-emphasis"/>
           <text x="938.5" y="512.5" class="t-edge-emphasis" font-size="10" text-anchor="middle">restored</text>
         </g>
         <g data-detail="context" data-edge-from="rollback" data-edge-to="failed" data-edge-label="rollback error" data-edge-key="12" data-edge-id="rollback-failed">
-          <rect x="1056.5" y="501" width="96" height="16" rx="4" class="c-mask"/>
+          <rect x="1056.5" y="501" width="96" height="16" rx="8" class="c-mask c-pill c-pill-security"/>
           <text x="1104.5" y="512.5" class="t-edge-security" font-size="10" text-anchor="middle">rollback error</text>
         </g>
         <g data-detail="context" data-edge-from="building" data-edge-to="aborted" data-edge-label="abort" data-edge-key="13" data-edge-id="building-aborted">
-          <rect x="420" y="177" width="42" height="16" rx="4" class="c-mask"/>
+          <rect x="420" y="177" width="42" height="16" rx="8" class="c-mask c-pill c-pill-default"/>
           <text x="441" y="188.5" class="t-muted" font-size="10" text-anchor="middle">abort</text>
         </g>
 
@@ -8557,6 +8596,32 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         return null;
       }
 
+      function fitSketchPills(svg) {
+        Array.prototype.forEach.call(svg.querySelectorAll('rect.c-pill'), function (pill) {
+          var text = pill.nextElementSibling;
+          // A two-row pill takes its geometry from CSS, which already reserves the row.
+          if (pill.hasAttribute('data-read-pill')) return;
+          if (!text || text.tagName.toLowerCase() !== 'text' || text.hasAttribute('textLength')) return;
+          var saved = pill.getAttribute('data-sk-orig-pill');
+          if (saved) {
+            saved = saved.split(' ');
+            if (pill.getAttribute('x') !== saved[2] || pill.getAttribute('width') !== saved[3]) return;
+          }
+          var x = Number(saved ? saved[0] : pill.getAttribute('x'));
+          var width = Number(saved ? saved[1] : pill.getAttribute('width'));
+          var height = Number(pill.getAttribute('height'));
+          var textWidth = 0;
+          try { textWidth = text.getComputedTextLength(); } catch (error) { return; }
+          if (![x, width, height, textWidth].every(Number.isFinite) || textWidth <= 0) return;
+          var need = Math.max(width, textWidth + 2 * Math.max(4, height * 0.4));
+          var fitX = (x + width / 2 - need / 2).toFixed(2);
+          var fitWidth = need.toFixed(2);
+          pill.setAttribute('data-sk-orig-pill', [saved ? saved[0] : pill.getAttribute('x'), saved ? saved[1] : pill.getAttribute('width'), fitX, fitWidth].join(' '));
+          pill.setAttribute('x', fitX);
+          pill.setAttribute('width', fitWidth);
+        });
+      }
+
       function teardown(svg) {
         if (!svg) return;
         Array.prototype.forEach.call(svg.querySelectorAll('[data-sketch-art]'), function (node) {
@@ -8571,6 +8636,25 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-d]'), function (node) {
           node.setAttribute('d', node.getAttribute('data-sk-orig-d'));
           node.removeAttribute('data-sk-orig-d');
+        });
+        Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-cx]'), function (node) {
+          node.setAttribute('cx', node.getAttribute('data-sk-orig-cx'));
+          node.setAttribute('cy', node.getAttribute('data-sk-orig-cy'));
+          node.removeAttribute('data-sk-orig-cx');
+          node.removeAttribute('data-sk-orig-cy');
+        });
+        Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-pill]'), function (node) {
+          var saved = node.getAttribute('data-sk-orig-pill').split(' ');
+          // Leave a pill alone when something else resized it after the fit.
+          if (node.getAttribute('x') === saved[2] && node.getAttribute('width') === saved[3]) {
+            node.setAttribute('x', saved[0]);
+            node.setAttribute('width', saved[1]);
+          }
+          node.removeAttribute('data-sk-orig-pill');
+        });
+        Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-refx]'), function (node) {
+          node.setAttribute('refX', node.getAttribute('data-sk-orig-refx'));
+          node.removeAttribute('data-sk-orig-refx');
         });
         Array.prototype.forEach.call(svg.querySelectorAll('[data-sk-orig-sw]'), function (node) {
           node.setAttribute('stroke-width', node.getAttribute('data-sk-orig-sw'));
@@ -8809,7 +8893,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           }
           // Shared class-hierarchy buses reverse their path and use marker-start;
           // explicit straight routes must preserve their single direct segment.
-          if (edge.hasAttribute('marker-start') || edge.getAttribute('data-composition-route') === 'straight') return;
+          // A connector departure port dot is the only marker-start that keeps
+          // the hand-drawn pass.
+          var startMarker = edge.getAttribute('marker-start');
+          if ((startMarker && !/#edge-port-/.test(startMarker)) || edge.getAttribute('data-composition-route') === 'straight') return;
           var pts = extractPathPoints(edge);
           if (!pts) return;
 
@@ -8847,6 +8934,41 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             }
           }
         });
+
+        // Connector junction dots mark where a branch leaves its shared stem.
+        // The hand-drawn corners are wider, so re-seat each dot on the stem.
+        Array.prototype.forEach.call(svg.querySelectorAll('circle[data-junction-vertex]'), function (dot) {
+          var vertex = (dot.getAttribute('data-junction-vertex') || '').split(' ').map(Number);
+          var back = (dot.getAttribute('data-junction-back') || '').split(' ').map(Number);
+          var limit = Number(dot.getAttribute('data-junction-limit'));
+          if (vertex.length !== 2 || back.length !== 2 || !vertex.concat(back).every(Number.isFinite) || !Number.isFinite(limit)) return;
+          var r = Math.min(cfg.cornerRadius, limit * 0.42);
+          dot.setAttribute('data-sk-orig-cx', dot.getAttribute('cx'));
+          dot.setAttribute('data-sk-orig-cy', dot.getAttribute('cy'));
+          dot.setAttribute('cx', (vertex[0] - back[0] * r).toFixed(2));
+          dot.setAttribute('cy', (vertex[1] - back[1] * r).toFixed(2));
+        });
+
+        // Hand-drawn type runs wider than the renderer's measured label, so
+        // widen each connector pill to keep its outline clear of the text.
+        fitSketchPills(svg);
+        if (document.fonts && document.fonts.status !== 'loaded') {
+          var rendered = preset + ':' + activeTheme;
+          document.fonts.ready.then(function () {
+            if (svg.getAttribute('data-sketch-rendered') === rendered) fitSketchPills(svg);
+          }).catch(function () {});
+        }
+
+        // A hard card shadow would cover the departure dot, so move the dot
+        // outward along the departure by the shadow offset.
+        if (cfg.hardShadow) {
+          Array.prototype.forEach.call(svg.querySelectorAll('marker[data-connector-port]'), function (marker) {
+            var refX = Number(marker.getAttribute('refX'));
+            if (!Number.isFinite(refX)) return;
+            marker.setAttribute('data-sk-orig-refx', marker.getAttribute('refX'));
+            marker.setAttribute('refX', String(refX - Math.max(cfg.hardShadow.dx, cfg.hardShadow.dy)));
+          });
+        }
 
         svg.setAttribute('data-sketch-rendered', preset + ':' + activeTheme);
       }
@@ -9986,6 +10108,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
         function arrowhead(marker) {
           if (!marker || marker === 'none') return null;
+          // A connector departure dot is decoration, not an Excalidraw arrowhead.
+          if (marker.includes('#edge-port-')) return null;
           if (marker.includes('#cl-triangle')) return 'triangle_outline';
           if (marker.includes('#cl-diamond')) return marker.includes('hollow') ? 'diamond_outline' : 'diamond';
           if (marker.includes('#er-many')) return marker.includes('optional') ? 'cardinality_zero_or_many' : 'cardinality_many';
@@ -19150,6 +19274,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       const labels = new Map();
       const branches = [];
       const composites = [];
+      const junctions = [];
       let trunks, unbundled = false;
       const selection = new Set();
       const undoStack = [];
@@ -19242,6 +19367,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         });
         indexGroups();
         indexComposites();
+        indexJunctions();
         for (const collection of [nodes, edges, groups]) collection.forEach(owner => { owner.state = owner.base; });
         draftKey = storageKey();
       }
@@ -19273,6 +19399,26 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             }
           }
         });
+      }
+      // A connector junction dot marks where two routes leave one shared
+      // stem. Once a member route moves the stem no longer exists, so the dot
+      // stays hidden until every member returns to its authored geometry.
+      function indexJunctions() {
+        const byKey = new Map();
+        edges.forEach(edge => edge.parts.forEach(part => {
+          if (part.dataset.edgeKey != null) byKey.set(part.dataset.edgeKey, edge);
+        }));
+        svg.querySelectorAll('circle[data-junction-keys]').forEach(dot => {
+          const members = dot.dataset.junctionKeys.split(' ').map(key => byKey.get(key)).filter(Boolean);
+          if (members.length) junctions.push({ dot, members, visibility: dot.getAttribute('visibility') });
+        });
+      }
+      function syncJunctions() {
+        for (const { dot, members, visibility } of junctions) {
+          const moved = members.some(edge => endpoint(edge.from) !== origin || endpoint(edge.to) !== origin
+            || (edge.frame && edge.frame.offset !== origin));
+          restore(dot, 'visibility', moved ? 'hidden' : visibility);
+        }
       }
       function syncComposites(routes) {
         for (const frame of composites) {
@@ -19569,7 +19715,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
         const anchor = edge.anchor = labelAnchor(edge);
         const text = shape('text', { x: anchor.x, y: anchor.y + 3.5, class: 't-edge-default', 'font-size': 10, 'text-anchor': 'middle' });
-        edge.pill = shape('rect', { y: anchor.y - 8, height: 16, rx: 4, class: 'c-mask' });
+        edge.pill = shape('rect', { y: anchor.y - 8, height: 16, rx: 8, class: 'c-mask c-pill c-pill-default' });
         plate.append(edge.pill, text);
         edge.plate = plate;
         edge.parts.push(plate);
@@ -19603,8 +19749,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           const width = textWidth(text, text.textContent);
           if (owner.added) {
             limit = Math.min(160, Math.max(24, width));
-            owner.pill.setAttribute('x', owner.anchor.x - limit / 2 - 4);
-            owner.pill.setAttribute('width', limit + 8);
+            owner.pill.setAttribute('x', owner.anchor.x - limit / 2 - 7);
+            owner.pill.setAttribute('width', limit + 14);
           }
           if (width && (length || width > limit)) {
             text.setAttribute('textLength', Math.min(width, limit));
@@ -19806,6 +19952,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (branches.length) syncBranches(routes);
         if (composites.length) syncComposites(routes);
         routes.forEach(drawRoute);
+        if (junctions.length && routes.size) syncJunctions();
         if (repaint && Archify.sketchSurface.isHandDrawn(html.dataset.preset)) syncSurface();
       }
       function patch() {

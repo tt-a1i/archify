@@ -1,3 +1,4 @@
+import { CONNECTOR_CORNER_CLAMP } from '../shared/connector-style.mjs';
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
 import { changeMarkerDefinitions, changeMarkerFor } from '../shared/change-marks.mjs';
 import { validateCrossCollectionContracts } from '../shared/diagram-semantics.mjs';
@@ -871,7 +872,7 @@ function compileWorkflowInternal({
     const markerScales = fixedArrowheadScales(changeMarkerDefinitions(changeReview));
     const arrowheads = Array.from(pathCache, ([edge, { points }]) => {
       const index = sourceIndexes.edges.get(edge);
-      const segments = roundedPathSegments(points, workflowCornerRadius(points));
+      const segments = roundedPathSegments(points, workflowCornerRadius(points), CONNECTOR_CORNER_CLAMP);
       if (pinnedLabels.size) paths.set(index, prepareCrossingPath(segments));
       const [, fallback] = arrowClassMap[edge.variant || 'default'] || arrowClassMap.default;
       const scale = markerScales.get(changeMarkerFor(edge, fallback, changeReview)) ?? workflowEdgeStrokeWidth(edge);

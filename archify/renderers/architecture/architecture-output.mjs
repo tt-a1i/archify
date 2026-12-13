@@ -6,6 +6,10 @@ import {
   connectionLabelTextFit, componentTextRows,
 } from './architecture-composition.mjs';
 import { esc, renderDefinitions } from '../shared/utils.mjs';
+import {
+  chevronMarkerShape, connectorJunctions, edgeLabelPillAttrs, markerTone, portDotRoutes, portMarkerAttr,
+  renderConnectorJunctions,
+} from '../shared/connector-style.mjs';
 import { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
 import {
   animateAttr,
@@ -118,12 +122,12 @@ export function createArchitectureOutput({
     const tone = changeMarkerTone(marker);
     definitions.push(`
           <marker id="${id}" markerUnits="userSpaceOnUse" viewBox="0 0 10 7" markerWidth="${10 * scale}" markerHeight="${7 * scale}" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-${tone}" />
+            ${chevronMarkerShape(tone)}
           </marker>`);
     return id;
   }
 
-  function renderConnectionPath(conn, index, marker) {
+  function renderConnectionPath(conn, index, marker, ports) {
     const [cls] = arrowClassMap[conn.variant || 'default'] || arrowClassMap.default;
     const routed = pathFor(conn);
     const strokeWidth = routeStrokeWidth(conn);
@@ -133,7 +137,7 @@ export function createArchitectureOutput({
       : '';
     const crossover = automaticRoute
       ? ` data-composition-crossover="halo"${conn.labelAt ? '' : ' data-composition-independent="true"'}` : '';
-    const edge = `        <path ${focusEdgeAttrs(conn.from, conn.to, conn.label, index, conn.id)}${changeEdgeAttrs(changeReview, conn)} data-composition-points="${routePointsValue(routed.points)}"${crossover}${authoredStraightRouteAttrs(conn, routed.points)} d="${routed.d}" class="${cls}"${animateAttr(arch.meta, 'edge', index)} stroke-width="${strokeWidth}" marker-end="url(#${marker})"/>`;
+    const edge = `        <path ${focusEdgeAttrs(conn.from, conn.to, conn.label, index, conn.id)}${changeEdgeAttrs(changeReview, conn)} data-composition-points="${routePointsValue(routed.points)}"${crossover}${authoredStraightRouteAttrs(conn, routed.points)} d="${routed.d}" class="${cls}"${animateAttr(arch.meta, 'edge', index)} stroke-width="${strokeWidth}"${portMarkerAttr(ports, index, changeMarkerFor(conn, (arrowClassMap[conn.variant || 'default'] || arrowClassMap.default)[1], changeReview))} marker-end="url(#${marker})"/>`;
     if (!automaticRoute) return edge;
     // The wrapper is presentation-only: viewer state remains on the one semantic
     // edge, while CSS can keep its preceding mask underlay at the same opacity.
@@ -146,8 +150,9 @@ export function createArchitectureOutput({
     const label = conn.label;
     const { fontSize, fit } = connectionLabelTextFit(conn, box.width);
     const weight = fontSize > 8 ? ' font-weight="500"' : '';
+    const pill = edgeLabelPillAttrs(box.height, conn.variant);
     return `        <g data-detail="context" ${focusEdgeAttrs(conn.from, conn.to, conn.label, index, conn.id)}${changeEdgeAttrs(changeReview, conn)}>
-          <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="3" class="c-mask"/>
+          <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="${pill.rx}" class="${pill.className}"/>
           <text x="${box.lx}" y="${box.ly}" class="${edgeLabelAccent(conn.variant)}" font-size="${fontSize}"${weight}${fit} text-anchor="middle">${renderChangeEdgePrefix(conn)}${esc(label)}</text>
         </g>`;
   }
@@ -197,9 +202,15 @@ export function createArchitectureOutput({
   }
 
   function renderSvg(onFixedLegendFailure) {
-    const markerDefinitions = [changeMarkerDefinitions(changeReview)];
+    const markerDefinitions = [changeMarkerDefinitions(changeReview, { connector: true })];
+    const routes = connections.map(conn => pathFor(conn));
+    const ports = portDotRoutes(routes);
     const paths = connections.map((conn, index) =>
-      renderConnectionPath(conn, index, connectionMarker(conn, index, markerDefinitions)));
+      renderConnectionPath(conn, index, connectionMarker(conn, index, markerDefinitions), ports));
+    const junctions = renderConnectorJunctions(connectorJunctions(connections.map((conn, index) => ({
+      key: index, points: routes[index].points,
+      tone: markerTone(changeMarkerFor(conn, (arrowClassMap[conn.variant || 'default'] || arrowClassMap.default)[1], changeReview)),
+    }))));
     // An automatic architecture canvas is compiler-measured geometry. Let the
     // Reader spend the real desktop height budget on it, including when an
     // outer route makes the canvas taller than the ordinary wide-diagram
@@ -215,7 +226,7 @@ export function createArchitectureOutput({
     const readerPrimaryText = arch.meta?.viewBox ? '' : ' data-reader-primary-text="14"';
     return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}>
 ${svgAccessibleText(arch.meta, 'architecture')}
-${renderDefinitions(markerDefinitions.join(''))}
+${renderDefinitions(markerDefinitions.join(''), { connector: true })}
 ${nodeCardStyle()}
 
         <!-- Background Grid -->
@@ -225,7 +236,7 @@ ${nodeCardStyle()}
 ${boundaries.map(renderBoundaryFrame).join('\n\n')}
 
         <!-- Connection paths (before components for correct z-order) -->
-${paths.join('\n')}
+${paths.join('\n')}${junctions ? `\n${junctions}` : ''}
 
         <!-- Components -->
 ${[...components.values()].map(renderComponent).join('\n\n')}
