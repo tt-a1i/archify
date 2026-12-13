@@ -376,6 +376,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
       : architecture && drawn.length === arrows.length && measuredRelationshipCrossings.length === 0
         ? { pairs: [], count: 0 }
         : measureDrawnCrossings(drawn, maxCrossingPairChecks, maxCrossingSegmentPairChecks);
+    const crossingRecord = crossingRecords(drawn, maxCrossingSegmentPairChecks);
     const compositionFrames = collectCompositionFrames(beforeLegend, inspectedPath);
     const containerBorderRuns = collectBorderRuns({
       routedRelations: arrows
@@ -495,8 +496,8 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
         crossings: (raw?.pairs ?? resolvedCrossovers).map((hit) => {
           const shared = [hit.left.from, hit.left.to].find((id) => id && (id === hit.right.from || id === hit.right.to));
           return {
-            left: relationshipRecord(hit.left),
-            right: relationshipRecord(hit.right),
+            left: crossingRecord(hit.left, hit.point),
+            right: crossingRecord(hit.right, hit.point),
             point: hit.point,
             ...(hit.count > 1 ? { count: hit.count } : {}),
             ...(shared ? { sharedNode: shared } : {}),
@@ -1326,8 +1327,41 @@ function coincidentCardinalityPorts(arrows) {
   return [...ports.values()].filter((port) => port.ends.length > 1);
 }
 
+// ERD renders each shared stretch once and splits its branches at the
+// junctions. Name only the branches spanning the reported crossing. A
+// short bridge can connect two runs without belonging to either one.
+function crossingRecords(drawn, budget) {
+  const branches = drawn.filter(route => route.erMarkers && route.from && route.to && route.visiblePaths.length > 1);
+  return (route, point) => {
+    if (!route.trunkPathIndex) return relationshipRecord(route);
+    const record = { kind: 'erd-trunk', artifactPathIndex: route.trunkPathIndex };
+    if (!point || route.segments.length !== 1) return record;
+    const { start, end } = route.segments[0];
+    const axis = start[0] === end[0] ? 0 : 1;
+    if (start[axis] !== end[axis]) return record;
+    const along = 1 - axis;
+    const members = [];
+    for (const branch of branches) {
+      if (--budget < 0) return record;
+      if (branch.variant !== route.variant) continue;
+      for (let i = 1; i < branch.visiblePaths.length; i++) {
+        if (--budget < 0) return record;
+        const a = branch.visiblePaths[i - 1].segments.at(-1)?.end;
+        const b = branch.visiblePaths[i].segments[0]?.start;
+        if (!a || !b || Math.abs(a[axis] - start[axis]) > 0.5 || Math.abs(b[axis] - start[axis]) > 0.5) continue;
+        const low = Math.min(a[along], b[along]), high = Math.max(a[along], b[along]);
+        if (low < Math.min(start[along], end[along]) || high > Math.max(start[along], end[along])
+          || high - low < 1 || point[along] < low || point[along] > high) continue;
+        if (members.length === 8) return { ...record, members, truncated: true };
+        members.push(relationshipRecord(branch));
+        break;
+      }
+    }
+    return members.length ? { ...record, members } : record;
+  };
+}
+
 function relationshipRecord(arrow) {
-  if (arrow.trunkPathIndex) return { kind: 'erd-trunk', artifactPathIndex: arrow.trunkPathIndex };
   const stableIndex = Number(arrow.key);
   return {
     id: arrow.id,

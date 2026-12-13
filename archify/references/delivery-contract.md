@@ -319,7 +319,9 @@ with unresolved and halo-separated crossings respectively.
 Trace the IDs in `affectedRoutes` at the default viewport. It lists up to eight
 crossing pairs and eight detours with a truncation flag. The strict check keeps
 `composition.routeReview` with the first crossing point per pair and a `count`
-for repeated crossings. Detours can name `directCorridorBlockers` between aligned
+for repeated crossings. A shared ERD line names its SVG path and, when known,
+the `members` using that stretch at the reported point. A bridge between two
+branches can have no member there. Detours can name `directCorridorBlockers` between aligned
 endpoints. For a blocked main path or several tangled routes, follow
 [Architecture layout repair](architecture-layout-repair.md) and reflow the
 connected scene before tuning sides or labels. Preserve every semantic fact

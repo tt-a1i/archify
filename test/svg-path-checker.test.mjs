@@ -736,6 +736,15 @@ test('drawn review follows markerless ER trunks without counting a branch juncti
   assert.equal(hit.right.collectionIndex, 1);
   const broken = erd(trunk.replace('M120 10V200', 'M120 10C30 40 20 10 10 200') + crossing);
   assert.equal(broken.composition.metrics.rawCrossings, null);
+  const member = (id, start, end) => arrow(`M40 ${start}H120M120 ${end}H230`, {
+    id, from: 'orders', to: id, extra: 'data-er-ends="many one" marker-start="url(#many)"',
+  });
+  const bundled = trunk + member('account', 20, 70) + member('invoice', 160, 90);
+  const trace = erd(bundled + crossing).composition.routeReview.crossings[0];
+  assert.deepEqual(trace.left.members.map(({ id, from, to, collectionIndex }) => [id, from, to, collectionIndex]),
+    [['invoice', 'orders', 'invoice', 1]]);
+  const bridge = erd(bundled + crossing.replace('M40 100', 'M40 80')).composition.routeReview.crossings[0];
+  assert.equal(bridge.left.members, undefined, 'the short bridge between separate branches has no relationship of its own');
 });
 
 test('Class start markers and unmarked Tree edges contribute to review geometry, decorative paths do not', () => {
