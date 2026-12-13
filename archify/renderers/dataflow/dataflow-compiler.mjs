@@ -69,7 +69,18 @@ function compileRepairCandidate(dataflow, options) {
   return { renderSvg: () => svg, referenceLabelGeometry, endpointRoute };
 }
 
-function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measureNodeEditGeometry = false, ...options }) {
+function compileDataflowScene(options) {
+  // A local shortcut can hide the congestion that triggers a better
+  // row assignment. Only straighten the winner of the layout search.
+  const scene = compileDataflowRows(options);
+  const direct = scene.straighten?.();
+  if (direct && (!options.verifyRenderedSvg || options.verifyRenderedSvg(direct.svg, options.dataflow, { complete: true }))) {
+    return direct;
+  }
+  return scene;
+}
+
+function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureNodeEditGeometry = false, ...options }) {
   const { nodes } = options.dataflow;
   function compileNodeEdit(index, edit, complete) {
     const dataflow = {
@@ -459,13 +470,13 @@ function compileAtRows({
     return { svg, baseline, portPlan };
   }
 
-  function finishTerminals(svg, baseline, portPlan) {
+  function finishTerminals(svg, baseline, portPlan, straighten = false) {
     if (baseline.crossings < 2 && ![...baseline.routes.values()].some(route => route.bends >= 4)) return { svg, baseline };
     // Regenerate the second option against the accepted first route. The
     // ordinary proposal checks still verify labels, pins and painted ink.
     const tried = new Set();
     while (tried.size < 2) {
-      const option = baseline.terminalOptions().find(({ flow }) => !tried.has(flow));
+      const option = baseline.terminalOptions(straighten).find(({ flow }) => !tried.has(flow));
       if (!option) break;
       tried.add(option.flow);
       const candidate = {};
@@ -475,8 +486,10 @@ function compileAtRows({
           || candidate.mergedTurns > baseline.mergedTurns || candidate.touchingTurns > baseline.touchingTurns
           || candidate.crossings > baseline.crossings
           || (candidate.bends >= baseline.bends && candidate.crossings > baseline.crossings - 2)) continue;
-        const before = detachedFlowLabels(baseline.routes);
-        if ([...detachedFlowLabels(candidate.routes)].some(flow => !before.has(flow))) continue;
+        if (straighten && (candidate.counterflows.length > baseline.counterflows.length || !clearsTurns(baseline, candidate))) continue;
+        const gap = straighten ? 0 : undefined;
+        const before = detachedFlowLabels(baseline.routes, gap);
+        if ([...detachedFlowLabels(candidate.routes, gap)].some(flow => !before.has(flow))) continue;
         svg = next;
         baseline = candidate;
       } catch (error) {
@@ -526,7 +539,7 @@ function compileAtRows({
       const channels = interRowChannels(dataflow, baseline.routes);
       if (channels.size) consider({ channels });
     }
-    function finishRouting() {
+    function finishRoutes() {
       const initial = baseline;
       const detached = detachedFlowLabels(baseline.routes);
       if (detached.size) {
@@ -574,12 +587,24 @@ function compileAtRows({
             || candidate.touchingTurns > baseline.touchingTurns || candidate.mergedTurns > baseline.mergedTurns
             || [...candidate.crossedPairs].some(([pair, count]) => count > (baseline.crossedPairs.get(pair) ?? 0))) continue;
           const unresolved = detachedFlowLabels(candidate.routes);
-          if (unresolved.size < pending.size && [...unresolved].every(flow => pending.has(flow))) return next;
+          if (unresolved.size < pending.size && [...unresolved].every(flow => pending.has(flow))) {
+            baseline = candidate;
+            return next;
+          }
         } catch (error) {
           if (!layoutFailure(error)) throw error;
         }
       }
       return finished;
+    }
+    function finishRouting() {
+      const result = finishRoutes();
+      if (![...baseline.routes.values()].some(route => route.bends >= 4)) return result;
+      function straighten() {
+        const next = finishTerminals(result, baseline, portPlan, true);
+        if (next.svg !== result) return next.svg;
+      }
+      return { ...result, straighten };
     }
     return compareRows ? { ...svg, finishRouting } : finishRouting();
   } catch (initial) {

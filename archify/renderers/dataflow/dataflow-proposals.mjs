@@ -1,4 +1,8 @@
-import { collectArrowheadCollisions, rectsOverlap, collectAmbiguousCorridors, collectBorderRuns, anchor, segmentIntersectsRect, segmentRectClearanceWithin, routeHonorsEndpointSides, normalizeRoutePoints, routeBudgetMetrics, polylineSegments as segmentsOf } from '../shared/geometry.mjs';
+import {
+  collectArrowheadCollisions, rectsOverlap, collectAmbiguousCorridors, collectBorderRuns, anchor, segmentIntersectsRect,
+  segmentRectClearanceWithin, routeHonorsEndpointSides, normalizeRoutePoints, portHasCornerClearance,
+  routeBudgetMetrics, polylineSegments as segmentsOf,
+} from '../shared/geometry.mjs';
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs, maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { drawnPathRectClearance, drawnPathViolatesClearance, hasNewPinnedLabelCompetitor, pinnedLabelFitsNewRoute, prepareCrossingPath } from '../shared/route-crossings.mjs';
 import { paintedRouteStrokeWidth, prepareRouteInk, routeInkStaysClear } from '../shared/route-proposal-clearance.mjs';
@@ -148,24 +152,48 @@ export function createDataflowProposals({
 
     // Change just one terminal after other routes settle. Keep the opposite
     // endpoint and all unrelated ports in their original slots.
-    function terminalBypasses(routes, peers, terminalUses) {
+    function terminalBypasses(routes, peers, terminalUses, straighten) {
       const options = [];
       function offer(flow, fromSide, toSide, points, labelSegment, release = []) {
         const route = routes.get(flow);
         if (!routeHonorsEndpointSides(points, fromSide, toSide) || intrudesNode(flow, points)
           || length(points) > 1.5 * length([points[0], points.at(-1)])
-          || routable.some(peer => flow !== peer && intersectionCount(points, routes.get(peer).points))) return;
+          || routable.some(peer => flow !== peer && intersectionCount(points, routes.get(peer).points)
+            > (straighten ? intersectionCount(route.points, routes.get(peer).points) : 0))) return;
         const saved = readingCost(flow, route.points) - readingCost(flow, points);
         if (saved > 0) options.push({ flow, sides: { fromSide, toSide }, points, labelSegment, release, saved });
+      }
+      function freeSlot(flow, node, side, point) {
+        if (!portHasCornerClearance(node, side, point)) return false;
+        const close = port => Math.abs(point[1] - port[1]) < layout.labelH;
+        for (const [other, route] of routes) {
+          if (other === flow) continue;
+          if (other.from === node.id && route.sides.fromSide === side && close(route.points[0])) return false;
+          if (other.to === node.id && route.sides.toSide === side && close(route.points.at(-1))) return false;
+        }
+        return true;
       }
       for (const [flow, route] of routes) {
         if (hasPinnedFlowGeometry(flow)) continue;
         const from = nodes.get(flow.from), to = nodes.get(flow.to);
         const direction = to.stage - from.stage;
-        if (Math.abs(direction) !== 1) continue;
         const facing = direction > 0 ? 'right' : 'left';
         const back = direction > 0 ? 'left' : 'right';
         if (route.sides.fromSide !== facing || route.sides.toSide !== back) continue;
+        if (straighten) {
+          // Two spread faces can force a four-turn bridge for a tiny
+          // height difference. Now all occupied slots are known. Move
+          // only one end, leaving a full label height to either neighbour.
+          if (route.bends < 4 || !direction || from.cy !== to.cy) continue;
+          const start = route.points[0], end = route.points.at(-1);
+          const delta = Math.abs(start[1] - end[1]);
+          if (!delta || delta >= layout.labelH) continue;
+          const target = [end[0], start[1]], source = [start[0], end[1]];
+          if (freeSlot(flow, to, back, target)) offer(flow, facing, back, [start, target], 0);
+          else if (freeSlot(flow, from, facing, source)) offer(flow, facing, back, [source, end], 0);
+          continue;
+        }
+        if (Math.abs(direction) !== 1) continue;
         // A detour already doubling back past the source can start on its
         // free back face and leave the final horizontal leg for the caption.
         if (route.bends >= 4 && !terminalUses(from.id, back)) {
@@ -397,7 +425,7 @@ export function createDataflowProposals({
       const rowPlan = crossings && compareRows ? { rows: dataflow.nodes, flows: routable, crossedFlows, crossings } : null;
       Object.assign(capture, { rowPlan, crossings, crossedPairs, bends, routes, options, compactOptions, contested,
         mergedTurns, touchingTurns, counterflows, finishLabels,
-        terminalOptions: () => terminalBypasses(routes, crossedFlows, terminalUses),
+        terminalOptions: straighten => terminalBypasses(routes, crossedFlows, terminalUses, straighten),
         width: viewBox[0], height: viewBox[1] });
     }
     const svg = renderSvg();

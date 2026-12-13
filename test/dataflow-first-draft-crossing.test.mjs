@@ -166,6 +166,20 @@ test('a through route and a vertical transfer can both reach a terminal fan with
   }
 });
 
+test('nearly level shared ports can align without moving the other arrows on either face', () => {
+  const nodes = [['s', 0, 0], ['p', 0, 2], ['t', 1, 0], ['v', 1, 1], ['w', 1, 2]];
+  const flows = [['s', 't'], ['s', 'v'], ['s', 'w'], ['p', 't']];
+  for (const reverse of [false, true]) {
+    const edges = flows.map(([a, b]) => reverse ? [b, a, 'data'] : [a, b, 'data']);
+    const [direct, ...peers] = routeGrid(nodes, edges);
+    assert.equal(direct.length, 2);
+    assert.equal(direct[0][1], direct[1][1]);
+    const [pinned, ...unchanged] = routeGrid(nodes, [[...edges[0], { labelDx: 0 }], ...edges.slice(1)]);
+    assert.notEqual(pinned[0][1], pinned.at(-1)[1]);
+    assert.deepEqual(peers, unchanged);
+  }
+});
+
 test('a same-stage fan leaves the through branch on the open side of the hub', () => {
   const nodes = [['resolve', 0], ['save', 0], ['read', 1], ['library', 1], ['exporter', 1], ['rpc', 1], ['reply', 2]];
   const edges = [['resolve', 'save'], ['read', 'library'], ['read', 'exporter'],
