@@ -36,7 +36,7 @@ import {
   preservesWorkflowAbsoluteGeometry,
 } from './workflow-migration-geometry.mjs';
 import { hasAuthoredRouteAssertions } from './workflow-pins.mjs';
-import { blockedReturnBranch, returnFans, sizeReturnFan } from './workflow-return-fan.mjs';
+import { blockedReturnBranch, returnFans, shorterReturnPlan, sizeReturnFan } from './workflow-return-fan.mjs';
 import {
   cloneWorkflowForRepair, proposeNodeOverlapRepairs, proposeStackExitRepairs,
   proposeWorkflowPlacement, rankedWorkflowPlacement,
@@ -1111,7 +1111,16 @@ function canRepairAutomaticSublabels(result, { workflow, qualityProfile }) {
 
 function compileWithRouteOrderFeedback(options) {
   const first = compileWorkflowInternal(options);
-  if (first.ok || options.workflow?.schema_version !== 2 || options.layoutFeedback?.nestStackExits) return first;
+  if (options.workflow?.schema_version !== 2 || options.layoutFeedback?.nestStackExits) return first;
+  if (first.ok) {
+    // A valid path with six or more bends can be trapped behind two returns.
+    // Do not replan ordinary scenes or disturb explicit geometry.
+    if ((options.qualityProfile || options.workflow.meta?.quality_profile) !== 'showcase'
+      || preservesWorkflowAbsoluteGeometry(options.workflow)) return first;
+    const detours = first.receipt.edges.filter(edge => edge.points.length >= 8);
+    if (!detours.length) return first;
+    return withDiagnosticRecordingSuppressed(() => tryReturnFans(options, detours, first)) ?? first;
+  }
   // A relative drop preset leaves endpoint positions to the renderer. When
   // ordinary routing fails, test the other ordering at most four times.
   // Keep an alternative only after the complete compile passes unchanged
@@ -1139,27 +1148,11 @@ function compileWithRouteOrderFeedback(options) {
   // Try at most two implicated return pairs with their shared slots assigned
   // together. Incomplete geometry must keep the original diagnostics.
   if (!preservesWorkflowAbsoluteGeometry(options.workflow) && errors.length
-    && errors.every(d => ROUTE_ORDER_CODES.has(d.code)
+    && errors.every(d => ROUTE_ORDER_CODES.has(d.code) || d.code === 'composition/reversed-entry-overlap'
       || (d.code === 'workflow/solver-budget-exhausted' && d.subject?.from))) {
-    for (const fan of returnFans(options.workflow, errors)) {
-      try {
-        const widthOverrides = options.widthOverrides ?? options.layoutFeedback?.cardProbe?.widths;
-        const sized = { ...options, discoverFixes: false,
-          ...sizeReturnFan({ workflow: options.workflow, widthOverrides }, fan) };
-        const route = routeFirst => compileWorkflowInternal({
-          ...sized, layoutFeedback: { ...options.layoutFeedback, returnFan: fan, routeFirst },
-        });
-        const candidate = route(fan.order);
-        if (candidate.ok || canRepairAutomaticSublabels(candidate, options)) return candidate;
-        const branch = blockedReturnBranch(options.workflow, fan, candidate.diagnostics);
-        if (branch !== undefined) {
-          const retry = route([...fan.order, branch]);
-          if (retry.ok || canRepairAutomaticSublabels(retry, options)) return retry;
-        }
-      } catch (error) {
-        if (!(error instanceof WorkflowLayoutFeedback)) throw error;
-      }
-    }
+    const affected = errors.flatMap(d => [d.subject, d.evidence?.otherRelationship]).filter(Boolean);
+    const candidate = tryReturnFans(options, affected);
+    if (candidate) return candidate;
   }
   // One retry can separate two arrivals on the same face. Reserve the
   // remaining route-order search for the compact plan.
@@ -1188,6 +1181,32 @@ function compileWithRouteOrderFeedback(options) {
       || canRepairAutomaticSublabels(current, options)) best = current;
   }
   return best;
+}
+
+function tryReturnFans(options, affected, original) {
+  const widthOverrides = options.widthOverrides ?? options.layoutFeedback?.cardProbe?.widths;
+  for (const fan of returnFans(options.workflow, affected)) {
+    try {
+      const sizing = sizeReturnFan({ workflow: options.workflow, widthOverrides }, fan);
+      const route = routeFirst => compileWorkflowInternal({
+        ...options, ...sizing, discoverFixes: false,
+        layoutFeedback: { ...options.layoutFeedback, returnFan: fan, routeFirst },
+      });
+      const candidate = route(fan.order);
+      if (original) {
+        if (candidate.ok && shorterReturnPlan(original.receipt.edges, candidate.receipt.edges)) return candidate;
+        continue;
+      }
+      if (candidate.ok || canRepairAutomaticSublabels(candidate, options)) return candidate;
+      const branch = blockedReturnBranch(options.workflow, fan, candidate.diagnostics);
+      if (branch !== undefined) {
+        const retry = route([...fan.order, branch]);
+        if (retry.ok || canRepairAutomaticSublabels(retry, options)) return retry;
+      }
+    } catch (error) {
+      if (!(error instanceof WorkflowLayoutFeedback)) throw error;
+    }
+  }
 }
 
 function compileWithLayoutFeedback(options) {

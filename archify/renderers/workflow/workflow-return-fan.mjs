@@ -7,16 +7,8 @@ import { hasAuthoredRouteAssertions } from './workflow-pins.mjs';
 // Two returns from the last lane to successive stages can be nested below
 // the source. The inner path leaves first, while the longer one wraps around
 // it. Keep authored indexes across canonical sorting and text-sizing clones.
-export function returnFans(workflow, errors) {
-  const affected = new Set();
-  for (const { subject, evidence } of errors) {
-    for (const edge of [subject, evidence?.otherRelationship]) {
-      if (edge) {
-        affected.add(edge.from);
-        affected.add(edge.to);
-      }
-    }
-  }
+export function returnFans(workflow, relationships) {
+  const affected = new Set(relationships.flatMap(edge => [edge.from, edge.to]));
   // The reported crossing can be one link downstream of a blocked return.
   const endpoints = new Set(affected);
   for (const { from, to } of workflow.edges) {
@@ -46,6 +38,25 @@ export function returnFans(workflow, errors) {
     });
   }
   return fans.sort((a, b) => stableCompare(a.source.id, b.source.id)).slice(0, 2);
+}
+
+// A different return order can free the direct approach for a third edge.
+// Require an improvement across the whole diagram before replacing a valid plan.
+export function shorterReturnPlan(original, candidate) {
+  function totals(edges) {
+    let bends = 0, maxBends = 0, length = 0;
+    for (const { points } of edges) {
+      bends += points.length - 2;
+      maxBends = Math.max(maxBends, points.length - 2);
+      for (let i = 1; i < points.length; i++) {
+        length += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
+      }
+    }
+    return { bends, maxBends, length };
+  }
+  const before = totals(original);
+  const after = totals(candidate);
+  return after.maxBends < before.maxBends && after.bends < before.bends && after.length <= before.length;
 }
 
 // A branch across intervening columns may need both bottom ports before

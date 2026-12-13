@@ -175,6 +175,38 @@ test('two returns nest around the last lane and keep incoming arrowheads distinc
   }
 });
 
+test('two returns leave room for the report branch, even when a long outer detour would pass', () => {
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Notifications', output: 'notify.html' },
+    lanes: ['Processing', 'Routing', 'Report', 'Return'].map(label => ({ id: label.toLowerCase(), label })),
+    nodes: [
+      { id: 'read', lane: 'processing', col: 4 },
+      { id: 'gate', lane: 'processing', col: 2, width: 152 },
+      { id: 'write', lane: 'processing', col: 1 },
+      { id: 'log', lane: 'report', col: 3 },
+      { id: 'api', lane: 'return', col: 4 },
+      { id: 'hidden', lane: 'routing', col: 2 },
+      { id: 'share', lane: 'routing', col: 3 },
+    ].map(node => ({ ...node, type: 'backend', label: node.id })),
+    edges: [
+      { from: 'api', to: 'gate' }, { id: 'report-read', from: 'log', to: 'read' },
+      { from: 'api', to: 'write' }, { id: 'report-api', from: 'log', to: 'api' },
+    ],
+  };
+  for (const busy of [false, true]) {
+    // The extra arrivals turn a six-bend detour into a reversed entry overlap.
+    if (busy) workflow.edges.push({ from: 'write', to: 'gate' },
+      { from: 'gate', to: 'hidden' }, { from: 'share', to: 'hidden' });
+    const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+    assert.ok(result.ok, result.error);
+    const { edges } = result.receipt;
+    assert.equal(edges.length, workflow.edges.length);
+    for (const edge of edges) assert.ok(edge.points.length <= (edge.from === 'log' ? 3 : 5),
+      `${edge.from}->${edge.to} took ${edge.points.length - 2} bends`);
+  }
+});
+
 test('a side-pinned exit stays straight by aligning its free port and sliding its label past an arrival', () => {
   const workflow = {
     schema_version: 2, diagram_type: 'workflow', meta: { title: 'Access', output: 'access.html' },
