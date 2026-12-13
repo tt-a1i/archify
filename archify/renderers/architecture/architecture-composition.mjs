@@ -185,6 +185,22 @@ export function frameEnclosures(boxes, boundaries) {
     .map(box => ({ frame, box })));
 }
 
+// A placement can expand a frame across a card without enclosing it.
+// Nested and partially shared scopes may overlap each other by design.
+export function frameConflicts(boxes, frames) {
+  for (const [index, frame] of frames.entries()) {
+    const members = new Set(frame.wraps);
+    for (const box of boxes.values()) {
+      if (!members.has(box.id) && rectsOverlap(frame, box)) return true;
+    }
+    for (let i = 0; i < index; i++) {
+      const other = frames[i];
+      if (rectsOverlap(frame, other) && !other.wraps.some(id => members.has(id))) return true;
+    }
+  }
+  return false;
+}
+
 export function spacingDebt({ routes, boxes, titles }) {
   const ports = new Map();
   const directed = new Map();

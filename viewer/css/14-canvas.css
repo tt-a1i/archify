@@ -322,6 +322,14 @@ svg [data-detail-anchor] {
 .diagram-container[data-detail-level="map"] svg [data-detail-anchor] {
   transform: translateY(8px);
 }
+@media screen {
+  :where(.diagram-container[data-detail-level="read"]) svg g[data-edge-from][data-detail="context"] {
+    --archify-active-label-clip: var(--archify-read-clip, none);
+  }
+  svg g[data-edge-from] > rect.c-mask {
+    clip-path: var(--archify-active-label-clip, none);
+  }
+}
 
 /* Focus, lens, preview, route, and story states are stronger reader intent than
    the global zoom level. Reveal only their exact semantic matches. */
@@ -341,6 +349,7 @@ svg[data-relationship-preview-active] [data-relationship-preview][data-detail],
 svg[data-relationship-preview-active] [data-relationship-preview] [data-detail],
 svg [data-node-id]:hover [data-detail],
 svg [data-node-id]:focus-visible [data-detail] {
+  --archify-active-label-clip: none;
   opacity: 1;
   pointer-events: auto;
 }

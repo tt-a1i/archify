@@ -2125,34 +2125,54 @@ export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
   // single-line rect and lands a 27px two-line rect (dataflow classification,
   // lifecycle note) back on the obstacle it must clear.
   const blockers = obstacles ? [...obstacles] : [obstacle];
+  const clearance = strictObstacles ? 0 : -2;
+  const rectAt = (x, y) => ({ x: x + xOffset, y: y + yOffset, width: labelRect.width, height: labelRect.height });
   const clearsObstacles = (x, y) => {
-    const rect = { x: x + xOffset, y: y + yOffset, width: labelRect.width, height: labelRect.height };
-    return blockers.every((blocker) => !rectsOverlap(rect, blocker, strictObstacles ? 0 : -2));
+    const rect = rectAt(x, y);
+    return blockers.every(blocker => !rectsOverlap(rect, blocker, clearance));
   };
-  const geometric = [
-    { name: 'below', y: Math.round(obstacle.y + obstacle.height + 4 - yOffset) },
-    { name: 'above', y: Math.round(obstacle.y - 4 - labelRect.height - yOffset) },
-  ].filter(({ y }) => anchorX !== null
+  const fitsAt = y => anchorX !== null
     && anchorFitsCanvas(y, yOffset, labelRect.height, canvasHeight)
-    && clearsObstacles(anchorX, y));
+    && clearsObstacles(anchorX, y);
+  const below = (blocker, gap) => blocker.y + blocker.height + gap - yOffset;
+  const above = (blocker, gap) => blocker.y - gap - labelRect.height - yOffset;
+  const padding = 4;
+  const placements = [
+    { name: 'below', y: Math.round(below(obstacle, padding)) },
+    { name: 'above', y: Math.round(above(obstacle, padding)) },
+  ].filter(({ y }) => fitsAt(y));
+  // Padding is a preference for edits. Start flush and move just past any
+  // blockers there, keeping fractional edges for this geometry-only check.
+  const tighterSlotFits = (anchor, farther) => {
+    const flush = anchor(obstacle, clearance);
+    const rect = rectAt(anchorX, flush);
+    let y = flush;
+    for (const blocker of blockers) {
+      if (!rectsOverlap(rect, blocker, clearance)) continue;
+      y = farther(y, anchor(blocker, clearance));
+      if (Math.abs(y - flush) > padding - clearance) return false;
+    }
+    return fitsAt(y);
+  };
   const lines = [
     `  label rect: ${formatRect(labelRect)}`,
     `  ${obstacleKind} "${obstacle.id}" rect: ${formatRect(obstacle)}`,
   ];
-  const unavailable = () => {
+  const unavailable = (unverified) => {
     // Only the vertical slots beside the named obstacle were tried, so an
     // unclaimed spot elsewhere may still exist — never assert that none does.
     lines.push(anchorX === null
       ? `  Suggested fix: the ${Math.round(labelRect.width)}px label rect cannot fit the ${canvasWidth}x${canvasHeight} viewBox at any anchor — shorten the label or enlarge meta.viewBox`
-      : exactOnly
+      : exactOnly || unverified || tighterSlotFits(below, Math.max) || tighterSlotFits(above, Math.min)
         ? `  Suggested fix: move the label to an open area with labelAt and revalidate, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`
         : `  Suggested fix: no placement directly above or below "${obstacle.id}" stays clear inside the ${canvasWidth}x${canvasHeight} viewBox — move the label to an open area with labelAt, shorten the label, move the ${obstacleKind}, or enlarge meta.viewBox`);
     return { message: lines.join('\n'), placements: [] };
   };
-  const placements = repairFits
-    ? geometric
-    : geometric.filter(({ y }) => !placementFits || placementFits(anchorX, y));
-  if (!placements.length) return unavailable();
+  if (!placements.length) return unavailable(false);
+  // A scene check can reject every edit even when a vertical slot is clear.
+  const candidates = repairFits || !placementFits
+    ? placements
+    : placements.filter(({ y }) => placementFits(anchorX, y));
   const authored = labelRect.relation || {};
   const authoredDx = Number.isFinite(authored.labelDx) ? authored.labelDx : 0;
   const authoredDy = Number.isFinite(authored.labelDy) ? authored.labelDy : 0;
@@ -2181,7 +2201,7 @@ export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
     return { edit, text };
   };
   const keptPlacements = [];
-  const hint = placements
+  const hint = candidates
     .flatMap(({ name, y }) => {
       const relative = relativeCandidate(y);
       const showAbsolute = !repairFits || repairFits({ labelAt: [anchorX, y] });
@@ -2194,7 +2214,7 @@ export function measureLabelObstacleFix(labelRect, lx, ly, obstacle, obstacleKin
       return parts.length ? [`${parts.join(' or ')} (${name})`] : [];
     })
     .join('; or ');
-  if (!hint) return unavailable();
+  if (!hint) return unavailable(true);
   lines.push(`  Suggested fix: ${hint}`);
   return { message: lines.join('\n'), placements: keptPlacements };
 }

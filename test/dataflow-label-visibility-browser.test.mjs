@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
+import { checkReadLabelClip } from './helpers/edge-label-clip.mjs';
 
 const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
 const fixture = fileURLToPath(new URL('./fixtures/dataflow-label-visibility.json', import.meta.url));
@@ -60,6 +61,7 @@ test('dataflow classification plates preserve their own connector in Read and De
                 stroke: stroke.stroke, strokeOpacity: Number(stroke.strokeOpacity),
                 mask: { box: maskBox, fill: getComputedStyle(mask).fill, opacity: Number(getComputedStyle(mask).opacity) },
                 coveredSamples: covered.length,
+                clip: getComputedStyle(mask).clipPath,
                 labels: [...label.querySelectorAll('text')].map(text => ({
                   value: text.textContent, box: rect(text), fine: text.dataset.detail === 'fine',
                   opacity: Number(getComputedStyle(text).opacity), fill: getComputedStyle(text).fill,
@@ -79,6 +81,8 @@ test('dataflow classification plates preserve their own connector in Read and De
           assert.ok(observed.strokeOpacity > 0);
           assert.notEqual(observed.mask.fill, 'none');
           assert.equal(observed.mask.opacity, 1);
+          if (mode === 'read') await checkReadLabelClip(browser, 'launch', 'inset(0px 0px 11px round 4px) fill-box');
+          else assert.equal(observed.clip, 'none');
           const classification = observed.labels.find(({ fine }) => fine);
           assert.equal(classification.opacity, mode === 'read' ? 0 : 1, 'Read hides classification; Detail reveals it');
           for (const label of observed.labels.filter(({ opacity }) => opacity > 0)) {

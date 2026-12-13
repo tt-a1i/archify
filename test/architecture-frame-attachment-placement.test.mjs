@@ -2,10 +2,52 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { rectContains } from '../archify/renderers/architecture/architecture-boundaries.mjs';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
+import { frameConflicts, frameEnclosures } from '../archify/renderers/architecture/architecture-composition.mjs';
 import { automaticComponentPositions } from '../archify/renderers/architecture/automatic-placement.mjs';
 import { placeFrameAttachments } from '../archify/renderers/architecture/frame-attachment-placement.mjs';
 import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
 import { rectsOverlap } from '../archify/renderers/shared/geometry.mjs';
+
+test('shared and nested frames may overlap but still protect nonmembers at their borders', () => {
+  const boxes = new Map(['a', 'b', 'c'].map((id, index) =>
+    [id, { id, x: 100 * index, y: 20, width: 80, height: 40 }]));
+  const left = { wraps: ['a', 'b'], x: 0, y: 0, width: 200, height: 80 };
+  const right = { wraps: ['b', 'c'], x: 80, y: 0, width: 200, height: 80 };
+  const parent = { wraps: ['a', 'b', 'c'], x: 0, y: 0, width: 280, height: 80 };
+  assert.equal(frameConflicts(boxes, [parent, left, right]), false);
+  const expanded = { ...left, width: left.width + 1 };
+  assert.equal(frameEnclosures(boxes, [expanded]).length, 0);
+  assert.equal(frameConflicts(boxes, [parent, expanded, right]), true);
+});
+
+for (const [defect, order, source] of [
+  ['overlapping disjoint frames', ['a', 'b', 'c', 'd', 'store'], 'a'],
+  ['a frame slicing the shared store', ['a', 'b', 'store', 'c', 'd'], 'b'],
+]) {
+  test(`crossing reduction avoids ${defect}`, () => {
+    const compiled = compileArchitecture({
+      meta: { title: 'Shared store', quality_profile: 'showcase' },
+      layout: { mode: 'auto' },
+      components: order.map(id => ({ id, label: id, type: 'backend', size: [166, 60] })),
+      boundaries: [
+        { kind: 'region', label: 'Sources', wraps: ['a', 'b'] },
+        { kind: 'region', label: 'Workers', wraps: ['c', 'd'] },
+      ],
+      connections: [
+        { from: 'a', to: 'c' }, { from: 'b', to: 'c' }, { from: source, to: 'd' },
+        { from: 'a', to: 'store' }, { from: 'b', to: 'store' },
+      ],
+    });
+    compiled.validateArchitecture();
+    const { components, boundaries } = compiled.buildLayoutReport();
+    assert.ok(!rectsOverlap(boundaries[0], boundaries[1]));
+    for (const frame of boundaries) {
+      for (const box of components) {
+        if (!frame.wraps.includes(box.id)) assert.ok(!rectsOverlap(frame, box), `${frame.label} cuts ${box.id}`);
+      }
+    }
+  });
+}
 
 for (const reciprocal of [false, true]) {
   test(`a lone client faces its gateway for a ${reciprocal ? 'round trip' : 'one-way request'}`, () => {
