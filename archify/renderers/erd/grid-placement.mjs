@@ -1,7 +1,7 @@
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX } from '../shared/desktop-readability.mjs';
 import { hasAuthoredRouteGeometry } from '../architecture/routing-geometry.mjs';
-import { inspectGridRoutes } from '../architecture/grid-crossings.mjs';
+import { canSearchGrid, inspectGridRoutes } from '../architecture/grid-crossings.mjs';
 import { addVerifiedSceneRepair } from '../shared/reference-repair.mjs';
 import { domainOrders } from './domain-placement.mjs';
 
@@ -20,13 +20,11 @@ export function needsGridPlacement(diagram, boxes) {
   return boxes.every(box => box.row === undefined && box.col === undefined) && freeGrid(diagram, boxes);
 }
 
-const canSearch = (count, links) => count <= 28 && links.length <= 36;
-
 // The original grid remains authoritative. Offer a single verified alternative
 // only when a full set of cells is the only geometry the author would release.
 export function offerGridRepair(diagram, collection, errors, verify) {
   const boxes = diagram[collection];
-  if (!canSearch(boxes.length, diagram.relationships ?? []) || !freeGrid(diagram, boxes)
+  if (!canSearchGrid(boxes.length, diagram.relationships ?? []) || !freeGrid(diagram, boxes)
     || !boxes.every(box => Number.isInteger(box.row) && Number.isInteger(box.col))
     || errors.some(issue => !issue.code.startsWith('composition/') || issue.evidence.verifiedRepair)) return;
   const crossing = errors.find(issue => issue.code === 'composition/proper-crossing');
@@ -95,7 +93,7 @@ function initialOrders(count, links) {
     }
   }
   const orders = [input, [...seen], [...seen].reverse()].map(order => ({ order }));
-  if (links.length >= count && count <= 28 && links.length <= 36) {
+  if (links.length >= count && canSearchGrid(count, links)) {
     // Depth first keeps chains close when a breadth-first layer is
     // crowded with unrelated leaves.
     const visited = new Set();
@@ -281,7 +279,7 @@ export function placementCandidates(boxes, relationships, grid, minimumFont, max
   const limit = font => font * DESKTOP_READER_DIAGRAM_WIDTH / MIN_PROJECTED_NODE_TEXT_PX;
   const minCols = Math.ceil(count / bands);
   const maxCols = Math.min(count, 5, Math.ceil(Math.sqrt(count * 1.75)));
-  const search = canSearch(count, links);
+  const search = canSearchGrid(count, links);
   const tags = boxes.map(box => box.tag).filter(Boolean);
   if (new Set(tags).size < tags.length) {
     const placements = domainCandidates(boxes, links, grid, minCols, Math.max(minCols, maxCols),

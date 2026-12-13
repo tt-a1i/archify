@@ -23,10 +23,31 @@ export function inspectGridRoutes(plan, relationships) {
   return { length, bends, crossings, pairs, maxBends, maxStretch };
 }
 
+// Several branches on the same side of a hub may all cross a second
+// trunk. Moving any one of them leaves the others in its way.
+function* sharedDetours(pairs, boxes, canMove) {
+  for (const end of ['from', 'to']) {
+    for (const first of pairs[0]) {
+      const hub = first[end];
+      const group = new Set(pairs.map(pair => pair.find(edge => edge[end] === hub)));
+      if (group.size < 2 || group.has(undefined)) continue;
+      const edges = [...group];
+      if (!edges.every(canMove)) continue;
+      const peers = edges.map(edge => boxes.get(edge[end === 'from' ? 'to' : 'from']));
+      const box = boxes.get(hub);
+      const sides = peers.every(peer => peer.col === box.col) ? ['left', 'right']
+        : peers.every(peer => peer.row === box.row) ? ['top', 'bottom'] : [];
+      for (const side of sides) yield new Map(edges.map(edge => [edge, { fromSide: side, toSide: side }]));
+    }
+  }
+}
+
 // When two links between the same columns run in reverse row order, a
 // one-at-a-time sweep can leave each one blocking the other's exit. Give
 // both a way around the outer column, keeping their endpoints distinct.
-function* reservations(pairs, boxes, canMove) {
+function* reservations(pairs, boxes, canMove, retry) {
+  if (retry && pairs.length > 1) yield* sharedDetours(pairs, boxes, canMove);
+  if (pairs.length > 4) return;
   for (const pair of pairs) {
     if (!pair.every(canMove)) continue;
     const [[a, b], [c, d]] = pair.map(edge => [boxes.get(edge.from), boxes.get(edge.to)]);
@@ -64,8 +85,10 @@ function improves(candidate, best) {
   return candidate.length < best.length;
 }
 
+export const canSearchGrid = (count, links) => count <= 28 && links.length <= 36;
+
 export function canReplanGridRoutes(relationships, boxes) {
-  return relationships.length >= 2 && relationships.length <= 24 && boxes.size <= 24
+  return relationships.length >= 2 && canSearchGrid(boxes.size, relationships)
     && relationships.every(edge => edge.from !== edge.to && [edge.fromSide, edge.toSide].every(side => !side || side === 'auto')
       && !hasAuthoredRouteGeometry(edge) && !hasAuthoredLabelPlacement(edge))
     && [...boxes.values()].every(box => !box.pos && Number.isInteger(box.row) && Number.isFinite(box.col));
@@ -74,25 +97,29 @@ export function canReplanGridRoutes(relationships, boxes) {
 // A different port changes the spread on both faces, glyphs and automatic
 // labels. Retry a small number of complete plans, never splice a path into
 // a previous plan or move a box to fit a route.
-export function resolveGridCrossings(plan, { relationships, boxes, replan, accepts, canMove = () => true }) {
+export function resolveGridCrossings(plan, { relationships, boxes, replan, accepts, retry, canMove = () => true }) {
   if (!canReplanGridRoutes(relationships, boxes)) return plan;
   const before = inspectGridRoutes(plan, relationships);
-  if (!before?.pairs.length || before.pairs.length > 4) return plan;
+  if (!before?.pairs.length) return plan;
   // Allow the cost of going around a single box even on a two-link grid.
   const corner = Math.max(...before.pairs.flat().flatMap(edge => [boxes.get(edge.from), boxes.get(edge.to)])
     .map(box => box.width + box.height));
-  let best = before, chosen = plan, attempts = 0;
-  for (const ports of reservations(before.pairs, boxes, canMove)) {
-    if (++attempts > 8) break;
-    const candidate = replan(ports);
-    const after = inspectGridRoutes(candidate, relationships);
-    if (!after || after.pairs.length || after.crossings >= before.crossings
-        || after.bends > before.bends + 2 || after.length > before.length * 1.2 + corner
-        || after.maxBends > Math.max(4, before.maxBends) || after.maxStretch > Math.max(1.6, before.maxStretch)
-        || !improves(after, best) || !accepts(candidate)) continue;
-    chosen = candidate;
-    best = after;
-    if (!after.crossings && after.bends <= before.bends) break;
+  function search(build, secondPass) {
+    let best = before, chosen = plan, attempts = 0;
+    for (const ports of reservations(before.pairs, boxes, canMove, secondPass)) {
+      if (++attempts > 8) break;
+      const candidate = build(ports);
+      const after = inspectGridRoutes(candidate, relationships);
+      if (!after || after.pairs.length || after.crossings >= before.crossings
+          || after.bends > before.bends + 2 || after.length > before.length * 1.2 + corner
+          || after.maxBends > Math.max(4, before.maxBends) || after.maxStretch > Math.max(1.6, before.maxStretch)
+          || !improves(after, best) || !accepts(candidate, secondPass)) continue;
+      chosen = candidate;
+      best = after;
+      if (!after.crossings && after.bends <= before.bends) break;
+    }
+    return chosen;
   }
-  return chosen;
+  const selected = search(replan, false);
+  return retry && selected === plan ? search(retry, true) : selected;
 }

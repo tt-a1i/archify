@@ -144,6 +144,42 @@ test('shared ERD ports keep identifying relationships separate from a dashed tru
   }
 });
 
+for (const tall of [false, true]) {
+  test(`solid and dashed keys stay distinct ${tall ? 'around intervening tables' : 'when a pair of branches must move together'}`, async t => {
+    const parents = tall ? ['members', 'projects'] : ['projects', 'members'];
+    const leaves = ['orders', 'reports', 'notes', 'events'];
+    const diagram = {
+      schema_version: 1, diagram_type: 'erd',
+      meta: { title: 'Activity', quality_profile: 'showcase', output: 'activity.html' },
+      layout: { mode: 'grid' },
+      entities: ['projects', 'members', ...leaves].map((id, i) => ({
+        id, label: id, row: i < 2 ? 0 : i - 1, col: i < 2 ? i : Number(!tall),
+        attributes: [
+          { name: 'id', type: 'INT', key: 'pk' },
+          ...(i < 2 ? [] : [{ name: 'parent_id', type: 'INT', key: 'fk', references: parents[i % 2] + '.id' }]),
+          ...(tall ? ['name', 'owner', 'region', 'status', 'date'].map(name => ({ name, type: 'TEXT' })) : []),
+        ],
+      })),
+      relationships: leaves.map((from, i) => ({
+        id: 'ref_' + from, from, to: parents[i % 2], identifying: i < 2, fromCardinality: 'many', toCardinality: 'one',
+      })),
+    };
+    const result = await render(diagram);
+    t.after(() => fs.rmSync(path.dirname(result.output), { recursive: true, force: true }));
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const boxes = entityBoxes(result.html);
+    const column = boxes.get(tall ? 'projects' : 'members').x;
+    for (const id of leaves) assert.equal(boxes.get(id).x, column);
+    const edges = routes(result.html);
+    assert.equal(edges.length, leaves.length);
+    assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+    for (const parent of parents) {
+      const [solid, dashed] = edges.filter(edge => edge.to === parent);
+      assert.deepEqual([...closeParallelRuns(solid.points, dashed.points, 8)], []);
+    }
+  });
+}
+
 test('diagonal foreign keys leave the central gap clear without moving a pinned port', async t => {
   const diagram = {
     schema_version: 1, diagram_type: 'erd', meta: { title: 'Sales', quality_profile: 'showcase' },

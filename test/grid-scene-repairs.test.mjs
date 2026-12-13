@@ -12,7 +12,9 @@ for (const [type, collection] of [['class', 'types'], ['erd', 'entities']]) {
         id, label: id, row: Math.floor(i / 3), col: i % 3,
         ...(type === 'class' ? { kind: 'class' } : { attributes: [{ name: 'id', type: 'int', key: 'pk' }] }),
       })),
-      relationships: [[0, 1], [1, 4], [5, 1], [2, 4], [3, 4]].map(([from, to], index) => ({
+      // The contacts-to-addresses diagonal blocks the free outer route
+      // that lets the five other links coexist on the original grid.
+      relationships: [[0, 1], [1, 4], [5, 1], [2, 4], [3, 4], [2, 3]].map(([from, to], index) => ({
         id: 'r' + index, from: ids[from], to: ids[to],
         ...(type === 'class' ? { kind: 'dependency' } : { fromCardinality: 'many', toCardinality: 'one', identifying: false }),
       })),

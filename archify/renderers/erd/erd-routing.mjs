@@ -1,3 +1,5 @@
+import { hasAmbiguousRuns, nestBranchLanes } from './branch-lanes.mjs';
+import { meetsDesktopReadabilityFloor } from '../shared/desktop-readability.mjs';
 import { closeParallelRuns } from '../architecture/routing-geometry.mjs';
 import { withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
 
@@ -5,7 +7,7 @@ import { legendFootprint, measureLegend } from '../shared/legend.mjs';
 
 import { automaticPortSpread, arrowClassMap, chosenSide, labelPoint, legacyDefaultFromSide, legacyDefaultToSide, properSegmentIntersection, rectsOverlap, roundedPath, roundedPathSegments, routeBudgetMetrics, routePointsValue, segmentIntersectsRect, segmentRectClearance } from '../shared/geometry.mjs';
 import { createRouter } from '../architecture/routing.mjs';
-import { resolveGridCrossings } from '../architecture/grid-crossings.mjs';
+import { canReplanGridRoutes, resolveGridCrossings } from '../architecture/grid-crossings.mjs';
 import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 
@@ -198,7 +200,7 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
       : `p${Math.round(entity.x || 0)},${Math.round(entity.y || 0)}`
   );
 
-  function planRelationships(scene, { routes: outerRoutes = new Map(), reservedPorts = [], reservedSides } = {}, portOrderFor = null) {
+  function planRelationships(scene, { routes: outerRoutes = new Map(), reservedPorts = [], reservedSides, spread = automaticCells } = {}, portOrderFor = null) {
     const { entities } = scene;
     const { ports, pathFor, inferredSides, connectionEndpointSide } = createRouter(entities, relationships, {
       sideFor: (relationship, endpoint) => outerRoutes.get(relationship)?.side ?? legacySide(relationship, endpoint, entities),
@@ -225,7 +227,7 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
       minimumPortSpacing: Math.ceil(MARKER_HEIGHT + MARKER_STROKE_WIDTH),
       // Tables share a top edge in their row, so even wildly different
       // field counts can leave room for one straight horizontal link.
-      alignAcrossFace: automaticCells,
+      alignAcrossFace: spread,
       // Greedy planning routes each relationship against only the earlier ones, so
       // a later route could cross an earlier corridor while an empty side of the
       // table was free. Architecture's bounded readability sweep re-plans one
@@ -246,7 +248,7 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
       ports.set(relationship, { ...ports.get(relationship), ...endpoints });
     }
     const laneOffsets = planLaneOffsets(inferredSides, entities);
-    const trunkAssignments = planTrunkAssignments(inferredSides, ports, entities);
+    const trunkAssignments = planTrunkAssignments(inferredSides, ports, entities, spread);
     return finishPlan(scene, { pathFor, inferredSides, connectionEndpointSide, trunkAssignments });
   }
 
@@ -316,12 +318,11 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
   // anything authored (route/via/labelAt) keeps its own line. The trunk is only
   // a preferred candidate: a route that would break the endpoint contract or
   // clip an entity falls back to the ordinary families and stays unbundled.
-  // On an unplaced draft put the bus beyond the 24px cardinality glyph
-  // and its rounded approach. Reserve separate lanes for different hubs.
+  // Automatic placement and the second crossing pass need room for the
+  // cardinality glyph, its rounded approach and a lane per hub.
   const trunkStart = MARKER_GLYPH_WIDTH + 6;
-  const TRUNK_OFFSETS = automaticCells
-    ? [trunkStart, trunkStart + LANE_STEP, trunkStart + 2 * LANE_STEP, MARKER_GLYPH_WIDTH, 18]
-    : [16, 22, 12, 28];
+  const SPREAD_OFFSETS = [trunkStart, trunkStart + LANE_STEP, trunkStart + 2 * LANE_STEP, MARKER_GLYPH_WIDTH, 18];
+  const TRUNK_OFFSETS = automaticCells ? SPREAD_OFFSETS : [16, 22, 12, 28];
   const TRUNK_SNAP = LANE_STEP;
   // One port step of uncovered bus is a bus with a gap in it: the branches were
   // spread by ERD_PORT_SPACING, so the gap they leave is exactly that wide. Two
@@ -353,7 +354,7 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
     return [entity.cx, entity.y + entity.height];
   }
 
-  function planTrunkAssignments(inferredSides, ports, entities) {
+  function planTrunkAssignments(inferredSides, ports, entities, spread) {
     const trunkGroups = [];
     const trunkAssignments = new Map();
     const fanIn = new Map();
@@ -416,10 +417,10 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
         ? (group.side === 'left' ? group.entity.x : group.entity.x + group.entity.width)
         : (group.side === 'top' ? group.entity.y : group.entity.y + group.entity.height);
       const outward = group.side === 'left' || group.side === 'top' ? -1 : 1;
-      for (const offset of TRUNK_OFFSETS) {
+      for (const offset of spread ? SPREAD_OFFSETS : TRUNK_OFFSETS) {
         const candidate = base + outward * offset;
         if (!clearsSpan(candidate)) continue;
-        const near = !automaticCells && chosenLines.find((line) => line.axis === group.axis
+        const near = !spread && chosenLines.find((line) => line.axis === group.axis
           && line.styleKey === group.styleKey
           && Math.abs(line.coordinate - candidate) < TRUNK_SNAP);
         // A snapped coordinate serves another group's span; it must clear this
@@ -429,7 +430,7 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
         // have to render in one group's dash language, so the next offset is
         // tried until the two lines are a lane apart.
         const clashing = chosenLines.some((line) => line.axis === group.axis
-          && (automaticCells || line.styleKey !== group.styleKey)
+          && (spread || line.styleKey !== group.styleKey)
           && Math.abs(line.coordinate - candidate) < TRUNK_SNAP);
         if (clashing) continue;
         group.coordinate = near ? near.coordinate : candidate;
@@ -1041,14 +1042,60 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
     const plan = selectRelationshipPlan(scene);
     if (plan.collapsedRoutes.size) return plan;
     const baseline = shortenCrossingApproach(selectDepthOrder(plan, scene), scene);
-    if (!autoGridGeometry || !relationships.every(getValidation().renderableRelationship)) return baseline;
-    return resolveGridCrossings(baseline, {
+    if (!autoGridGeometry || !relationships.every(getValidation().renderableRelationship)
+        || !canReplanGridRoutes(relationships, scene.entities)) return baseline;
+
+    const { showcaseQuality, minimumErSourceTextPx, readerMinimumTextPx } = layoutState;
+    const [width, height] = scene.viewBox;
+    function canvasFor(candidate) {
+      const right = Math.max(...relationships.flatMap(edge =>
+        candidate.pathFor(edge).points.map(([x]) => x + relationshipStrokeWidth(edge) / 2)));
+      if (right <= width) return scene;
+      // The rightmost branch can need another lane outside the margin.
+      const nextWidth = Math.ceil(right + 8);
+      if (nextWidth <= width + 3 * LANE_STEP) return { ...scene, viewBox: [nextWidth, height] };
+    }
+    function fits(candidate, trial, rejectCrossings) {
+      return relationshipGeometryConflicts(candidate, relationships, trial, { rejectCrossings }).next().done
+        && withDiagnosticRecordingSuppressed(() => getValidation().validateEr(candidate, trial, { probe: true }))
+        && measureLegend(erLegendEntries, { ...getSvg().relationshipLegendLayout(candidate, trial), unfit: 'hide' });
+    }
+    function spreadFits(candidate, trial, rejectCrossings) {
+      return trial && !hasAmbiguousRuns(candidate, relationships, markerStyleOf)
+        && (!showcaseQuality || meetsDesktopReadabilityFloor(trial.viewBox, minimumErSourceTextPx(trial), readerMinimumTextPx))
+        && fits(candidate, trial, rejectCrossings);
+    }
+    function nest(candidate) {
+      const branches = nestBranchLanes(candidate, relationships, {
+        styleOf: markerStyleOf, glyph: MARKER_GLYPH_WIDTH, step: LANE_STEP,
+      });
+      return branches ? finishPlan(scene, { ...candidate, ...branches }) : candidate;
+    }
+    let outer;
+    const selected = resolveGridCrossings(baseline, {
       relationships, boxes: scene.entities,
+      accepts: (candidate, spread) => spread
+        ? spreadFits(candidate, canvasFor(candidate), false) : fits(candidate, scene, false),
       replan: reservedSides => planRelationships(scene, { reservedSides }),
-      accepts: candidate => relationshipGeometryConflicts(candidate, relationships, scene, { rejectCrossings: false }).next().done
-        && withDiagnosticRecordingSuppressed(() => getValidation().validateEr(candidate, scene, { probe: true }))
-        && measureLegend(erLegendEntries, { ...getSvg().relationshipLegendLayout(candidate, scene), unfit: 'hide' }),
+      retry(reservedSides) {
+        // Keep unrelated outer routes clear of intervening domain titles.
+        outer ??= outerRowRoutes(scene);
+        const clash = [...reservedSides.keys()].some(edge => outer.reservedPorts.has(edge));
+        return nest(planRelationships(scene, { ...(!clash && outer), reservedSides, spread: true }));
+      },
     });
+    // A passing plan can still cross at a shared table or obscure a dash.
+    // A final branch-only change must clear every crossing in the scene.
+    const nested = nest(selected);
+    if (nested !== selected) {
+      const trial = canvasFor(nested);
+      if (spreadFits(nested, trial, true)) {
+        scene.viewBox[0] = trial.viewBox[0];
+        return nested;
+      }
+    }
+    if (selected !== baseline) scene.viewBox[0] = canvasFor(selected).viewBox[0];
+    return selected;
   }
   return { separateCrossedBranches, LANE_STEP, relationshipLabelBox, ERD_PORT_SPACING, PORT_INSET, GLYPH_HALF_HEIGHT, legacySide, depthOrderedPorts, outerRowRoutes, segmentBox, outerWaypoints, outerRail, bandKey, planRelationships, corridorKey, planLaneOffsets, TRUNK_OFFSETS, TRUNK_SNAP, TRUNK_BRIDGE, TRUNK_CAP, TRUNK_LEG, DEFAULT_RELATIONSHIP_STROKE_WIDTH, relationshipStrokeWidth, isHorizontalSide, relationshipAutoRouted, sideAnchor, planTrunkAssignments, trunkCandidateShape, relationshipTrunkRuns, bundledRelationshipD, bundledTrunkPaths, cardinalityGlyphBox, placeRelationshipLabels, channelFallback, laneCandidates, selectRelationshipPlan, shortenCrossingApproach, relationshipInk, hasCrossingAtAlignedPorts, relationshipGeometryStaysClear, relationshipGeometryConflicts, selectDepthOrder, buildRelationshipPlan };
 }
