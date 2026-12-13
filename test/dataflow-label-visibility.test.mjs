@@ -59,6 +59,35 @@ test('facing fans keep each caption by its own shaft and leave daylight between 
     assert.ok(leftEdge - rightEdge >= 12, 'the branches must not look joined at the middle stage');
   }
 });
+test('a third branch leaves read and write captions outside the two straight tracks', () => {
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Draft review', output: 'review.html' },
+    stages: ['Processing', 'Records', 'Review'].map(label => ({ label })),
+    nodes: [['client', 0, 3], ['store', 1, 3], ['next', 0, 2], ['source', 1, 4], ['extra', 0, 4], ['sink', 1, 2]]
+      .map(([id, stage, row]) => ({ id, stage, row, type: 'backend', label: id })),
+    flows: [
+      { id: 'read', from: 'store', to: 'client', label: '已有记录' },
+      { id: 'write', from: 'client', to: 'store', label: '写入最新结果', variant: 'emphasis' },
+      { id: 'more', from: 'store', to: 'next', label: '选择项目' },
+      { id: 'input', from: 'source', to: 'client', label: '有效输入' },
+      { id: 'join', from: 'extra', to: 'client', label: 'Join' },
+      { id: 'also', from: 'extra', to: 'source', label: '输出' },
+      { id: 'record', from: 'next', to: 'sink', label: '审核记录' },
+    ],
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const pair = ['read', 'write'].map(id => flow(svg, id)).sort((a, b) => a.points[0][1] - b.points[0][1]);
+  const [upper, lower] = pair;
+  for (const { points, mask } of pair) {
+    assert.equal(points.length, 2);
+    assert.equal(points[0][1], points[1][1]);
+    assert.ok(clearRoute(mask, flow(svg, 'input').points));
+  }
+  assert.ok(upper.points[0][1] < lower.points[0][1]);
+  assert.ok(upper.mask.y + upper.mask.height < upper.points[0][1]);
+  assert.ok(lower.mask.y > lower.points[0][1]);
+});
+
 for (const quality of ['standard', 'showcase']) {
   for (const authoredCanvas of [true, false]) {
     test(`${quality} ${authoredCanvas ? 'authored' : 'automatic'} canvas keeps the entire two-line label above its short connector`, async t => {

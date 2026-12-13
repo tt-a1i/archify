@@ -6,10 +6,13 @@ import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { flowStrokeWidth, layout, stageX, diagramAreaTop, nodeGap, rowTops, portSpan } from './dataflow-layout.mjs';
 
 export function createDataflowRouting({
-  dataflow, nodes, viewBox, automaticShowcase, probe, automaticSourceSides, stageFrame, separateTracks, channels, splitCorners,
+  dataflow, nodes, viewBox, automaticShowcase, probe, automaticSourceSides, stageFrame, separateTracks, channels, splitCorners, exchanges,
 }) {
     const trackSides = new Map(channels);
     if (separateTracks) reserveBypasses(dataflow.flows, nodes, trackSides, flow => flowSides(flow, null));
+    const captionSpace = layout.labelH + 2 * 4;
+    const returnHeight = 2 * (16 + captionSpace);
+    const returnFaces = [];
     // Seven incoming arrows cannot fit on a 58px box after the corner gutters.
     // Use spare row space around its centre, so clear same-row outputs stay
     // straight. Explicit geometry and incident route/label pins stay authoritative.
@@ -28,14 +31,21 @@ export function createDataflowRouting({
           // A finished-route bypass may redistribute ports on these boxes.
           // Use the original sides when measuring the boxes themselves.
           const { fromSide, toSide } = flowSides(flow, null);
-          if (flow.from === node.id) sides[fromSide]?.push({ incoming: false, width: flowStrokeWidth(flow) });
-          if (flow.to === node.id) sides[toSide]?.push({ incoming: true, width: flowStrokeWidth(flow) });
+          if (flow.from === node.id) sides[fromSide]?.push({ flow, incoming: false, width: flowStrokeWidth(flow) });
+          if (flow.to === node.id) sides[toSide]?.push({ flow, incoming: true, width: flowStrokeWidth(flow) });
         }
+        // A third branch on a read/write face needs a caption and two
+        // clearances between its port and the nearer of the paired ports.
+        const crowded = exchanges?.size ? Object.values(sides).filter(items => {
+          if (items.length !== 3) return false;
+          const pair = items.filter(item => exchanges.has(item.flow));
+          return pair.length === 2 && exchanges.get(pair[0].flow) === pair[1].flow;
+        }) : [];
         const desired = Math.max(node.height, ...Object.values(sides)
           .filter(items => items.some(item => item.incoming)).map(portSpan));
         const neighbours = originalBoxes.filter(other => other.id !== node.id
           && other.x < node.x + node.width + nodeGap && other.x + other.width + nodeGap > node.x);
-        const height = Math.min(desired, rowBudget,
+        const height = Math.min(crowded.length ? Math.max(desired, returnHeight) : desired, rowBudget,
           2 * (node.cy - diagramAreaTop),
           ...neighbours.map(other => {
             const distance = Math.abs(other.cy - node.cy);
@@ -43,6 +53,9 @@ export function createDataflowRouting({
             // taller authored neighbour. Use original bounds for stable ordering.
             return Math.min(distance - nodeGap, 2 * distance - other.height - 2 * nodeGap);
           }));
+        if (height >= returnHeight) {
+          for (const items of crowded) returnFaces.push({ items, node, pitch: (node.height - 32) / 2 });
+        }
         if (height > node.height) {
           node.autoHeightInset = (height - node.height) / 2;
           node.y -= node.autoHeightInset;
@@ -180,6 +193,15 @@ export function createDataflowRouting({
     });
 
     if (channels?.size > 1) separateChannelEnds(channels, nodes, automaticPorts, portSpacing);
+    // Keep the pair within reach of the opposite face before mirroring it.
+    // Only the outside branch needs the full caption gap.
+    for (const { items, node, pitch } of returnFaces) {
+      for (const { flow, incoming } of items) {
+        const point = automaticPorts.get(flow)?.[incoming ? 'to' : 'from'];
+        if (point) point[1] = node.cy + Math.sign(point[1] - node.cy)
+          * (exchanges.has(flow) ? Math.min(portSpacing, pitch) : captionSpace);
+      }
+    }
     const earlyTurns = separateTracks && !probe
       ? alignReturnTracks(dataflow.flows, nodes, automaticPorts, flowSides) : new Set();
 

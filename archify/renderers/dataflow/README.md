@@ -108,6 +108,10 @@ ports and authored route/label controls. When both ends are spread, a second pla
 return pair, move a long flow to a free side and separate nested turns.
 It runs only on crowded automatic routes. Both plans must pass layout
 validation, and a switch cannot increase bends or crossing counts.
+After row selection, a crowded read/write pair can retry with captions
+on the outer sides of its parallel tracks. A third branch on the same
+face can use spare vertical space to clear those captions. The retry
+keeps explicit geometry and rejects new detached captions.
 When obstacle routing reverses a branch's initial travel direction, a shared
 side can reorder its existing slots by the settled routes' first turns. This
 tries at most 16 fully automatic groups of two to eight ports before placing

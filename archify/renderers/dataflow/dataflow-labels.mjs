@@ -7,7 +7,7 @@ import { layout, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth } from './dataflow-layo
 
 export function createDataflowLabels({
   dataflow, nodes, viewBox, automaticShowcase, probe, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
-  automaticPorts, routable, intersectionCount, readingCost, intrudesNode,
+  automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges,
   sharesCorridor, crossingFlows, supportsAutomaticCrossover, resolvedCrossoverFlows,
   crosses, related, unrelated, length, foldsBack, compactCorridors, pathCache,
 }) {
@@ -34,6 +34,15 @@ export function createDataflowLabels({
         // nodes can still move during the later label/corridor repair.
         if (routable.every(other => other === flow || other.from !== flow.from || segmentsOf(pathFor(other).points)
           .every(segment => segmentRectClearanceWithin(segment, rect, 4) + 0.0001 >= 4))) return anchor;
+      }
+      // The ordinary anchor sits above the line. Put the lower caption
+      // below its own shaft before considering a detour around a label.
+      const peer = exchanges?.get(flow);
+      if (peer && points.length === 2 && points[0][1] === points[1][1]) {
+        const opposite = pathFor(peer).points;
+        if (opposite.length === 2 && opposite[0][1] < points[0][1]) {
+          return [(points[0][0] + points[1][0]) / 2, points[0][1] + 16];
+        }
       }
       return legacyLabelPoint(flow, points);
     }
@@ -224,7 +233,14 @@ export function createDataflowLabels({
             const axis = start[0] === end[0] ? 0 : start[1] === end[1] ? 1 : -1;
             if (axis === -1) continue;
             const [low, size] = axis === 0 ? [rect.x, rect.width] : [rect.y, rect.height];
-            for (const coordinate of [low - labelGap, low + size + labelGap]) {
+            const coordinates = [low - labelGap, low + size + labelGap];
+            // Two sibling turns pushed against the same label can merge
+            // into one long shaft. Leave a second lane on the final retry.
+            if (exchanges && axis === 0 && current.length === 4 && routable.some(other =>
+              other !== flow && related(flow, other) && pathFor(other).points.length === 4)) {
+              coordinates.unshift(coordinates[0] - 6, coordinates[1] + 6);
+            }
+            for (const coordinate of coordinates) {
               const points = current.map(point => [...point]);
               points[index][axis] = points[index + 1][axis] = coordinate;
               // Do not reverse either neighbouring segment into a doubled-back

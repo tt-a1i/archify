@@ -25,6 +25,22 @@ export function detachedFlowLabels(routes) {
   return detached;
 }
 
+// An otherwise straight read/write pair can grow a four-turn detour
+// just to leave room for two captions on the same side.
+export function crowdedExchanges(dataflow, routes, detached) {
+  const pairs = new Map();
+  for (const [flow, route] of routes) {
+    if (!flow.label || hasPinnedFlowGeometry(flow) || (route.bends < 4 && !detached.has(flow))) continue;
+    const peer = dataflow.flows.find(other => other.from === flow.to && other.to === flow.from
+      && other.label && !hasPinnedFlowGeometry(other));
+    if (!peer) continue;
+    const a = dataflow.nodes.find(node => node.id === flow.from);
+    const b = dataflow.nodes.find(node => node.id === flow.to);
+    if (a.row === b.row && Math.abs(a.stage - b.stage) === 1) pairs.set(flow, peer).set(peer, flow);
+  }
+  return pairs;
+}
+
 // Free the horizontal faces displaced by a diagonal between busy rows.
 // First restore four-turn bridges, then make room for detached captions.
 export function interRowChannels(dataflow, routes, detached, previous) {
