@@ -40,6 +40,8 @@ const MARGIN_TOP = 28;
 const PORT_PAD = 22;
 const PORT_STEP = 26;
 const CORNER = 12;
+// Leave eight visible pixels on both sides of an inline return caption.
+const inlineReturnSpan = rect => rect.width + 2 * (CORNER + 8);
 const FRAME_PAD = 10;
 const ARC_BASE = 30;
 const ARC_STEP = 24;
@@ -537,10 +539,12 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       labelBox(edge).height + LABEL_GAP - STATE_H / 2)) : 0;
     const frameClearance = reflow && frameSpans.length ? framePad : 0;
     for (const arc of arcs) arc.rise += spineClearance + frameClearance;
-    const spineTop = reflow ? MARGIN_TOP + Math.max(spineClearance, ...arcs.map(arc =>
+    const minSpineTop = reflow ? MARGIN_TOP + Math.max(spineClearance, ...arcs.map(arc =>
       arc.rise + (topSelfLoops.has(arc.transition) ? LABEL_GAP + arc.labelHeight : arc.labelHeight / 2)))
       : MARGIN_TOP + Math.max(0, ...arcs.map(arc => arc.rise)) + (arcs.some(arc => hasLabel(arc.transition)) ? 12 : 0);
 
+    const spineTop = Math.max(minSpineTop, ...arcs.filter(arc => arc.short)
+      .map(arc => arc.rise + arc.labelHeight + LABEL_GAP + 4));
     const ports = new Map();
     const portOf = (id, side, key) => ports.get(`${id}|${side}`)?.get(key);
     const requestPort = (id, side, key, otherX, order) => {
@@ -1079,11 +1083,17 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
           || (clearanceRetry && ((other.lo === other.hi && !isRaised(other) && arc.lo <= other.lo && other.lo <= arc.hi)
             || ((other.hi === arc.lo || arc.hi === other.lo) && hasLabel(other.transition) && hasLabel(arc.transition))))));
       arc.labelHeight = hasLabel(arc.transition) ? labelBox(arc.transition).height : 0;
+      // Ports can slide towards one another. Reserve vertical room
+      // when even an adjacent return might need its caption outside.
+      const from = states.get(arc.transition.from), to = states.get(arc.transition.to);
+      const minimum = Math.abs(from.cx - to.cx) - (from.width + to.width) / 2 + 2 * PORT_PAD;
+      arc.short = arc.labelHeight > 0 && !isRaised(arc) && minimum < inlineReturnSpan(labelBox(arc.transition));
       arc.rise = Math.max(ARC_BASE, reflow ? arc.labelHeight / 2 + CORNER : 0, ...blocking.map((other) => {
         const centeredClearance = (other.labelHeight + arc.labelHeight) / 2 + 4;
         // A raised loop reserves its entire mask above the lower rail.
         const aboveClearance = loopLanes && isRaised(other) ? LABEL_GAP + other.labelHeight + arc.labelHeight / 2 + CORNER : 0;
-        return other.rise + Math.max(ARC_STEP, centeredClearance, aboveClearance);
+        const outside = other.short ? LABEL_GAP + other.labelHeight + Math.max(7, arc.labelHeight / 2 + 4) : 0;
+        return other.rise + Math.max(ARC_STEP, centeredClearance, aboveClearance, outside);
       }));
     }
     return arcs;
@@ -1626,7 +1636,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       const b = spineIndex.get(edge.to);
       if (kindOf.get(edge) !== 'arc' || route.labelMode !== 'on' || !hasLabel(edge) || Math.abs(a - b) !== 1) continue;
       const [, p, q] = route.points;
-      const shortfall = Math.ceil(labelBox(edge).width + CORNER * 2 + 16 - Math.abs(q[0] - p[0]));
+      const shortfall = Math.ceil(inlineReturnSpan(labelBox(edge)) - Math.abs(q[0] - p[0]));
       if (shortfall <= 0) continue;
       const gap = Math.min(a, b);
       const baselineGap = Math.max(baseSpacing.spineGap, minimumSpineGaps[gap]);
@@ -1666,7 +1676,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
           if (kindOf.get(edge) !== 'arc' || !hasLabel(edge) || Math.abs(from - to) !== 1) continue;
           const gap = Math.min(from, to);
           const [, start, end] = route.points;
-          const deficit = Math.ceil(labelBox(edge).width + 2 * CORNER + 16 - Math.abs(start[0] - end[0]));
+          const deficit = Math.ceil(inlineReturnSpan(labelBox(edge)) - Math.abs(start[0] - end[0]));
           nextGaps[gap] = Math.max(nextGaps[gap], options.spineGaps[gap] + deficit);
         }
       }
@@ -1738,6 +1748,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
           viewBox = [width, height(geometry.contentBottom)];
           const paths = new Map([...geometry.routes].map(([edge, route]) => [edge, drawnTransition(edge, route.points)]));
           if (!routeSceneIsClear(geometry, viewBox, paths)) return null;
+          exposeReturnRails(height);
           const svg = renderSvg();
           if (legendEntries.length && !svg.includes(' data-legend=""')) return null;
           if (template && !repairOutputIsClean(renderDiagramHtml({
@@ -1784,6 +1795,36 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       // diagram full of long detours. Try tighter rows only when necessary.
       const fitted = fitBranches(routeLength(geometry.routes) * 1.5);
       if (fitted) return fitted;
+    }
+  }
+
+  // Apply these moves last. Allocating space for a long retry label
+  // first can push another caption out of an otherwise clear scene.
+  exposeReturnRails(heightFor);
+
+  function exposeReturnRails(heightForBottom) {
+    const { placedLabels, routes } = geometry;
+    let paths;
+    for (const [edge, rect] of placedLabels) {
+      if (!rect.onRoute) continue;
+      const { points, segment } = routes.get(edge);
+      if (points.length !== 4 || segment !== 1) continue;
+      const [a, b, c, d] = points;
+      const side = Math.sign(b[1] - a[1]);
+      if (!side || side !== Math.sign(c[1] - d[1])
+        || Math.abs(b[0] - c[0]) >= inlineReturnSpan(rect)) continue;
+      const cy = b[1] + side * (LABEL_GAP + rect.height / 2);
+      const next = { ...rect, cy, y: cy - rect.height / 2, onRoute: false, outsideReturn: true };
+      if (next.y < 4 || [...states.values(), ...geometry.frames].some(box => rectsOverlap(next, box, 4))
+        || [...placedLabels.values()].some(box => box !== rect && rectsOverlap(next, box, 4))) continue;
+      paths ??= [...routes].map(([owner, route]) => drawnTransition(owner, route.points));
+      if (paths.some(({ path, marker }) => maskCoversArrowhead(next, marker)
+        || drawnPathRectClearance(path, next, LABEL_GAP) < LABEL_GAP - 0.0001)) continue;
+      placedLabels.set(edge, next);
+      if (next.y + next.height > geometry.contentBottom) {
+        geometry.contentBottom = next.y + next.height;
+        viewBox = [viewBox[0], heightForBottom(geometry.contentBottom)];
+      }
     }
   }
 
@@ -1879,7 +1920,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       ? `\n          <text data-detail="fine" x="${rect.cx}" y="${baseline + labels.length * LINE_STEP}" class="t-muted" font-size="${NOTE_FONT}" text-anchor="middle">${captionRuns(notes, rect.cx, labels.length ? '' : prefix)}</text>`
       : '';
     const clip = labels.length && notes.length
-      ? readLabelClipAttr(rect, read, reflow ? readOffset(geometry.routes.get(transition), rect, read) : null) : '';
+      ? readLabelClipAttr(rect, read, reflow || rect.outsideReturn ? readOffset(geometry.routes.get(transition), rect, read) : null) : '';
     return `        <g data-detail="${transition.label ? 'context' : 'fine'}" ${focusEdgeAttrs(transition.from, transition.to, transition.label || transition.note, index, transition.id)}${changeEdgeAttrs(changeReview, transition)}${clip}>
           <rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" rx="4" class="c-mask"/>${label}${note}
         </g>`;
@@ -1889,7 +1930,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   // the stroke. The read plate always remains inside the full measured box.
   function readOffset(route, rect, read) {
     const dy = rect.height - read.height;
-    if (route.labelMode === 'above') return { x: 0, y: rect.cy < route.points[route.segment][1] ? dy : 0 };
+    if (route.labelMode === 'above' || rect.outsideReturn) return { x: 0, y: rect.cy < route.points[route.segment][1] ? dy : 0 };
     return { x: -(rect.side || 0) * (rect.width - read.width) / 2, y: dy / 2 };
   }
 

@@ -156,6 +156,36 @@ test('parallel backward transitions reserve enough vertical space for both notes
   assert.equal(result.check.composition.metrics.resolvedCrossovers, 0);
 });
 
+test('a long retry condition leaves the return stroke visible between both corners', async () => {
+  const label = '首次写收件箱失败或重放写失败（就绪超时除外）';
+  const result = await render(mainPathDiagram(['a', 'b'], [{ id: 'retry', from: 'b', to: 'a', label }]));
+  assert.equal(result.code, 0, result.stderr);
+  const [, start, end] = points(result.svg, 'b', 'a');
+  const caption = edgeLabels(result.svg).find(placed => placed.id === 'retry');
+  assert.ok(caption.markup.includes(label));
+  const rect = labelRect(caption.markup);
+  assert.equal(start[1], end[1]);
+  assert.ok(rect.y + rect.height <= start[1] - 4, 'the mask must clear the horizontal stroke');
+});
+
+test('nested retries and a lower self-loop keep their strokes clear of adjacent captions', async () => {
+  const loops = [
+    { id: 'again', from: 'b', to: 'b', label: 'Retry pending items' },
+    { id: 'wait', from: 'b', to: 'b', label: 'Wait for changes' },
+    { id: 'recheck', from: 'hold', to: 'hold', label: 'Review pending files' },
+  ];
+  const doc = mainPathDiagram(['a', 'b'], [{ from: 'a', to: 'hold', label: 'Defer' }, ...loops]);
+  doc.states.push(state('hold', 'waiting'));
+  const result = await render(doc);
+  assert.equal(result.code, 0, result.stderr);
+  const captions = edgeLabels(result.svg);
+  for (const { id, from } of loops) {
+    const railY = Number(edgePath(result.svg, id).match(/data-composition-points="[^;]+;[^,]+,([^;]+);/)[1]);
+    const rect = labelRect(captions.find(placed => placed.id === id).markup);
+    assert.ok(from === 'hold' ? rect.y >= railY + 4 : rect.y + rect.height <= railY - 4, id);
+  }
+});
+
 test('parallel return labels share the width needed by their main-path gap', async () => {
   const returns = [
     { id: 'revise', from: 'b', to: 'a', label: 'Revise after review '.repeat(4) },
