@@ -69,7 +69,7 @@ export function createDataflowLabels({
     const initialLabelRects = asArray(dataflow.flows).flatMap((flow, relationIndex) => {
       if (!flow.label || !nodes.has(flow.from) || !nodes.has(flow.to)) return [];
       if (probe && (flow !== probe.flow || probe.side === 'top') && !probe.release?.includes(flow)) {
-        const rect = probe.baseline.routes.get(flow)?.rect;
+        const rect = probe.caption?.relation === flow ? probe.caption : probe.baseline.routes.get(flow)?.rect;
         if (rect) return [{ ...rect, ly: rect.ly - 1 }];
       }
       const [lx, ly] = labelPoint(flow, pathFor(flow).points);

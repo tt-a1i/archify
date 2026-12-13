@@ -188,14 +188,14 @@ test('a neighboring route cannot push the two-line label back over either connec
   assert.ok(clearRoute(launch.mask, launch.points), JSON.stringify(launch));
   assert.ok(clearRoute(launch.mask, neighbor.points), JSON.stringify({ launch, neighbor }));
 });
-function crowdedCaption(crossing, pin = {}) {
+function crowdedCaption({ crossing = false, label = crossing ? '原文与时长' : '收藏 ID 与分组', pin, crossPin } = {}) {
   const nodes = [['access', 0, 0], ['saved', 0, 1], ['archive', crossing ? 1 : 0, 2], ['library', 1, 1]];
   const incoming = { fromSide: 'right', toSide: 'left', to: 'library' };
   const flows = crossing
-    ? [{ id: 'copy', from: 'access', to: 'archive', label: '归档' }]
+    ? [{ id: 'copy', from: 'access', to: 'archive', label: '归档', ...crossPin }]
     : [{ id: 'read', from: 'access', label: '记录与访问权', ...incoming },
       { id: 'details', from: 'archive', label: '数据与作者', ...incoming }];
-  flows.push({ id: 'saved-items', from: 'saved', to: 'library', label: crossing ? '原文与时长' : '收藏 ID 与分组', ...pin });
+  flows.push({ id: 'saved-items', from: 'saved', to: 'library', label, ...pin });
   const dataflow = {
     ...fixture, meta: { title: 'Library', output: 'library.html' },
     nodes: nodes.map(([id, stage, row]) => ({ id, stage, row, label: id, type: 'backend' })), flows,
@@ -204,19 +204,19 @@ function crowdedCaption(crossing, pin = {}) {
 }
 
 test('the middle inlet keeps its caption on the shaft between the port and arrow', () => {
-  const svg = crowdedCaption(false);
+  const svg = crowdedCaption();
   const { points, mask } = flow(svg, 'saved-items');
   assert.equal(points.length, 2);
   const [[left, y], [right]] = points;
   assert.ok(mask.y < y && y < mask.y + mask.height);
   assert.ok(mask.x >= left + 8 && mask.x + mask.width <= right - 16);
   for (const id of ['read', 'details']) assert.ok(clearRoute(mask, flow(svg, id).points));
-  const pinned = flow(crowdedCaption(false, { labelAt: [150, 233] }), 'saved-items');
+  const pinned = flow(crowdedCaption({ pin: { labelAt: [150, 233] } }), 'saved-items');
   assert.deepEqual([pinned.mask.x + pinned.mask.width / 2, pinned.mask.y + 11], [150, 233]);
 });
 
 test('a caption beside a crossing keeps the complete words close to the horizontal line', () => {
-  const svg = crowdedCaption(true);
+  const svg = crowdedCaption({ crossing: true });
   const { points, mask } = flow(svg, 'saved-items');
   const cross = flow(svg, 'copy').points;
   assert.equal(points.length, 2);
@@ -226,6 +226,22 @@ test('a caption beside a crossing keeps the complete words close to the horizont
   const distance = segmentRectClearanceWithin({ start: points[0], end: points[1] }, mask, Infinity);
   assert.ok(distance >= 4 && distance <= 8);
   assert.match(svg, />原文<\/tspan><tspan[^>]*>与时长<\/tspan>/);
+});
+
+test('a wide caption can shift the crossing along its legs while keeping both endpoints', () => {
+  const crossing = { crossing: true, label: 'Recent changes' };
+  const svg = crowdedCaption(crossing);
+  const { points, mask } = flow(svg, 'saved-items');
+  const legs = flow(svg, 'copy').points;
+  const pinned = flow(crowdedCaption({ ...crossing, crossPin: { fromSide: 'right' } }), 'copy').points;
+  assert.equal(legs.length, 4);
+  assert.deepEqual([legs[0], legs.at(-1)], [pinned[0], pinned.at(-1)]);
+  const mid = (points[0][0] + points[1][0]) / 2;
+  assert.equal(pinned[1][0], mid);
+  assert.notEqual(legs[1][0], mid);
+  assert.ok(legs[1][0] > points[0][0] && legs[1][0] < points[1][0]);
+  assert.ok(clearRoute(mask, legs));
+  assert.ok(segmentRectClearanceWithin({ start: points[0], end: points[1] }, mask, Infinity) <= 8);
 });
 
 test('automatic Dataflow labels swap sides only when the parallel route is closer', () => {

@@ -113,7 +113,9 @@ For a fresh Dataflow write 2–5 `stages` and give each node a zero-based `stage
 
 Trace each result back to its inputs, including any permission check that changes it. For a read, make clear whether the arrow carries a request or the returned data. With the [default canvas](authoring-contract.md#dataflow), a flow label has about 100px between adjacent nodes. Aim for 17 text units, counting CJK as two. Keep the payload or condition on the arrow and move supporting detail into a card.
 
-Keep single-line node sublabels short, especially in the first stage, where automatic Showcase sizing allows at most 152px including padding. Prefer automatic rows or distinct `(stage, row)` slots. When repairing a label, first release optional coordinates and check that readers can still associate it with its own arrow.
+Keep single-line node sublabels short, especially in the first stage, where automatic Showcase sizing allows at most 152px including padding. Prefer automatic rows or distinct `(stage, row)` slots.
+
+Leave `labelAt`, `labelDx`, `labelDy` and `labelSegment` unset for automatic placement. Even a zero offset pins the label. When repairing a label, first release optional coordinates and check that readers can still associate it with its own arrow.
 
 For Dataflow lineage, work backward from every requested output to the values its producer actually consumes. A transformation that combines a raw payload with derived configuration receives a separate labelled input for each; each upstream node may forward only values it actually outputs. Use `database` for an evidenced storage endpoint, naming the file or store. Represent a computed in-memory result through its producing `backend` operation and name the resulting fields in its label or sublabel.
 

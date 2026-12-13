@@ -1,6 +1,6 @@
 import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
-import { connectorPathSegments, CONNECTOR_CORNER_CLAMP } from '../shared/connector-style.mjs';
+import { connectorPathSegments, CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS } from '../shared/connector-style.mjs';
 import { rectsOverlap, polylineSegments, segmentRectClearanceWithin } from '../shared/geometry.mjs';
 import { drawnPathRectClearance } from '../shared/route-crossings.mjs';
 import { prepareRouteInk } from '../shared/route-proposal-clearance.mjs';
@@ -11,6 +11,8 @@ import { flowLabelSize, flowLabelSplits } from './label-capacity.mjs';
 
 // Match the 8px font floor and two 3.5px insets used by renderFlowLabel.
 const minimumWidth = text => Math.max(34, Math.ceil(conservativeHeaderTextWidth(text, 8, { bold: true }) + 7));
+const movable = (flow, route) => route.points.length === 2 && route.rect && !route.rect.lines
+  && !flow.classification && !changeEdgeLabelExtraWidth(flow) && !hasPinnedFlowGeometry(flow);
 
 function* placements(label, [[x, y], [endX, endY]]) {
   const horizontal = y === endY;
@@ -42,7 +44,7 @@ function* placements(label, [[x, y], [endX, endY]]) {
   // A crossing in the middle can leave a pocket on either side. Keep both
   // words and the crossing legible, even when the line is read in reverse.
   const shapes = flowLabelSplits(label.label)
-    .filter(lines => lines.every(line => line.trim().length > 1))
+    .filter(lines => lines.every(line => line.trim().length > 1) && !/^[、，,.:;。：；！？)）]/u.test(lines[1].trimStart()))
     .map(lines => ({ lines, width: Math.max(...lines.map(minimumWidth)), height: flowLabelSize(label.relation, lines).height }))
     .filter(shape => shape.width < width && shape.width + 8 <= Math.abs(endX - x))
     .sort((a, b) => a.width - b.width);
@@ -61,8 +63,7 @@ export function placeDetachedLabels(detached, routes, nodes, labels, viewBox) {
   let paths;
   for (const flow of detached) {
     const owner = routes.get(flow);
-    if (hasPinnedFlowGeometry(flow) || !owner.rect || owner.rect.lines || flow.classification
-      || changeEdgeLabelExtraWidth(flow) || owner.points.length !== 2) continue;
+    if (!movable(flow, owner)) continue;
     const index = placed.indexOf(owner.rect);
     paths ??= [...routes.values()].map(route => ({
       route, raw: polylineSegments(route.points),
@@ -87,4 +88,35 @@ export function placeDetachedLabels(detached, routes, nodes, labels, viewBox) {
     }
   }
   return placed;
+}
+
+// If the middle of a two-turn route splits the usable space in half, slide
+// that segment along its existing legs. Submit the label and the shift as
+// one bypass so the ordinary path, pin, ink and crossing checks still run.
+export function* captionBypasses(detached, routes) {
+  const stub = CONNECTOR_CORNER_RADIUS + CONNECTOR_CORNER_CLAMP.approach;
+  for (const flow of detached) {
+    const route = routes.get(flow);
+    if (!movable(flow, route)) continue;
+    const [[x, y], [endX, endY]] = route.points;
+    if (y !== endY) continue;
+    const left = Math.min(x, endX), right = Math.max(x, endX);
+    let captions;
+    for (const [peer, { points, sides, stroke }] of routes) {
+      if (points.length !== 4 || hasPinnedFlowGeometry(peer)) continue;
+      const [start, [rail, a], [other, b], end] = points;
+      if (rail !== other || rail <= left || rail >= right || (a - y) * (b - y) >= 0
+        || (rail - start[0]) * (rail - end[0]) >= 0) continue;
+      captions ??= [...placements(route.rect, route.points)].filter(({ rect }) => rect.lines);
+      const margin = Math.max(6, Math.ceil(4 + stroke / 2));
+      for (const { rect } of captions) {
+        const moveRight = rect.lx < (left + right) / 2;
+        const next = moveRight ? rect.x + rect.width + margin : rect.x - margin;
+        if ((moveRight ? next <= rail : next >= rail) || Math.abs(next - rail) > 2 * CONNECTOR_CORNER_RADIUS) continue;
+        // Leave a full corner at either end and the straight arrow approach.
+        if (next < Math.min(start[0], end[0]) + stub || next > Math.max(start[0], end[0]) - stub) continue;
+        yield { flow: peer, sides, points: [start, [next, a], [next, b], end], caption: rect };
+      }
+    }
+  }
 }

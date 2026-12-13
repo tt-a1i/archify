@@ -12,6 +12,7 @@ import { createDataflowLabels } from './dataflow-labels.mjs';
 import { createDataflowOutput } from './dataflow-svg.mjs';
 import { createDataflowProposals, labelEditFits } from './dataflow-proposals.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
+import { captionBypasses } from './label-ownership.mjs';
 
 import { asArray, anchor, collectAmbiguousCorridors, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
 
@@ -539,7 +540,27 @@ function compileAtRows({
         }
       }
       const finalDetached = baseline === initial ? detached : detachedFlowLabels(baseline.routes);
-      return finalDetached.size ? { ...svg, ...baseline.finishLabels(finalDetached) } : svg;
+      if (!finalDetached.size) return svg;
+      const placement = baseline.finishLabels(finalDetached);
+      const finished = placement ? { ...svg, ...placement } : svg;
+      if (!baseline.crossings) return finished;
+      const pending = placement ? detachedFlowLabels(baseline.routes) : finalDetached;
+      let attempts = 0;
+      for (const proposal of captionBypasses(pending, baseline.routes)) {
+        if (++attempts > 4) break;
+        try {
+          const candidate = {};
+          const next = attempt(portPlan, { ...proposal, baseline }, candidate);
+          if (!next || !fits(candidate, baseline) || candidate.height > baseline.height
+            || candidate.touchingTurns > baseline.touchingTurns || candidate.mergedTurns > baseline.mergedTurns
+            || [...candidate.crossedPairs].some(([pair, count]) => count > (baseline.crossedPairs.get(pair) ?? 0))) continue;
+          const unresolved = detachedFlowLabels(candidate.routes);
+          if (unresolved.size < pending.size && [...unresolved].every(flow => pending.has(flow))) return next;
+        } catch (error) {
+          if (!layoutFailure(error)) throw error;
+        }
+      }
+      return finished;
     }
     return compareRows ? { ...svg, finishRouting } : finishRouting();
   } catch (initial) {

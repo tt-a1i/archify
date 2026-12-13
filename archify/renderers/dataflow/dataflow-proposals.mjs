@@ -8,6 +8,7 @@ import { NODE_WIDTH_CODES, STAGE_WIDTH_CODE, VERTICAL_BOUNDS_CODES } from './dat
 import { measureLegend } from '../shared/legend.mjs';
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { placeDetachedLabels } from './label-ownership.mjs';
+import { connectorPathSegments } from '../shared/connector-style.mjs';
 
 export function labelEditFits(index, before, after) {
   for (const pair of after.arrowheadMasks) {
@@ -407,8 +408,9 @@ export function createDataflowProposals({
 
     function bypassInkIsClear(routes, labels) {
       const footprint = rect => rect && [rect.lx, rect.ly, rect.width, rect.height, rect.lines];
+      const segments = probe.caption ? connectorPathSegments : segmentsOf;
       const paths = new Map([...routes].map(([flow, { points, stroke, markerScale }]) =>
-        [flow, prepareRouteInk(segmentsOf(points), stroke, markerScale)]));
+        [flow, prepareRouteInk(segments(points), stroke, markerScale)]));
       const components = [...nodes.values()];
       const movedLabels = [...labels].filter(([flow, rect]) =>
         !geometryMatches(footprint(probe.baseline.routes.get(flow).rect), footprint(rect)));
