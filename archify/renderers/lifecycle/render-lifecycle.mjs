@@ -564,14 +564,26 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     }
     // Neighbours in one lower row connect side to side; others loop underneath.
     const rowOrder = rows.map((list) => [...list].sort((a, b) => a.x - b.x).map((state) => state.id));
-    const adjacent = (transition) => !(reflow && hasLabel(transition)) && transition.from !== transition.to
-      && Math.abs(rowOrder[depthOf(transition.from)].indexOf(transition.from) - rowOrder[depthOf(transition.from)].indexOf(transition.to)) === 1;
-    const sides = ofKind('same').filter(adjacent);
+    const adjacent = transition => {
+      const order = rowOrder[depthOf(transition.from)];
+      if (Math.abs(order.indexOf(transition.from) - order.indexOf(transition.to)) !== 1) return false;
+      if (!reflow || !hasLabel(transition)) return true;
+      // A compact row can still have room between two neighbours.
+      // Keeping both directions on their facing sides avoids interleaved
+      // loops and leaves the bottom ports free for the next row.
+      const a = states.get(transition.from), b = states.get(transition.to);
+      const gap = Math.abs(a.cx - b.cx) - (a.width + b.width) / 2;
+      return gap >= labelBox(transition).width + 2 * CORNER;
+    };
     // Side labels ride on the line for groups of three or more. Reserve their
     // actual height before placing rows: horizontal gap growth cannot clear a
     // label trapped between two full-width parallel strokes.
     const sideGroups = new Map();
-    for (const transition of sides) {
+    for (const transition of ofKind('same')) {
+      if (!adjacent(transition)) {
+        connectors.push({ kind: 'loop', transition, gap: depthOf(transition.from), order: transitions.indexOf(transition) });
+        continue;
+      }
       const key = [transition.from, transition.to].sort().join('\u0000');
       if (!sideGroups.has(key)) sideGroups.set(key, []);
       sideGroups.get(key).push(transition);
@@ -601,10 +613,6 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       }
       sideLanes.push({ ordered, step });
     }
-    for (const transition of ofKind('same').filter((transition) => !adjacent(transition))) {
-      connectors.push({ kind: 'loop', transition, gap: depthOf(transition.from), order: transitions.indexOf(transition) });
-    }
-
     if (reflow) {
       for (let row = 1; row < rowCount; row++) {
         planUnderpasses(connectors, rows[row], row, states, readableWidthBudget, MARGIN_X);

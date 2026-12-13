@@ -356,6 +356,26 @@ test('a return caption can borrow part of the right margin without clipping the 
   assert.equal(result.check.composition.metrics.rawCrossings, 0);
 });
 
+test('a labelled self-loop leaves adjacent worker states room for direct two-way transitions', async () => {
+  const mainPath = ['queued', 'submitted', 'reported'];
+  const states = [...mainPath, 'working', 'idle', 'stopped'].map(id => state(id));
+  const transitions = [
+    ['queued', 'submitted', '启动就绪，认领成功'], ['submitted', 'reported'],
+    ['submitted', 'submitted', '确认序号不符，拒收汇报'], ['submitted', 'queued'],
+    ['queued', 'working'], ['working', 'idle'], ['working', 'stopped'],
+    ['idle', 'stopped', '终端退出且无替代进程'], ['stopped', 'idle', '启动成功，无未结单'],
+  ].map(([from, to, label], i) => ({ id: 'step' + i, from, to, label }));
+  const result = await render(base({ mainPath, states, transitions }));
+  assert.equal(result.code, 0, result.stderr);
+  const stop = points(result.svg, 'idle', 'stopped');
+  const start = points(result.svg, 'stopped', 'idle');
+  assert.equal(stop.length, 2);
+  assert.equal(start.length, 2);
+  assert.notEqual(stop[0][1], start[0][1]);
+  assert.equal(result.check.composition.metrics.rawCrossings, 0);
+  assert.deepEqual(renderedArrowheadMasks(result.svg), []);
+});
+
 test('a shared cancellation exit leaves a separate return lane for the interrupted state', async () => {
   const mainPath = ['stopped', 'idle', 'queued', 'submitted', 'review', 'reported'];
   const doc = base({
