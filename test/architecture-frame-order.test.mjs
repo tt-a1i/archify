@@ -71,6 +71,22 @@ test('reciprocal peers can switch flanks while a terminal stays below its produc
   assert.ok(layout.connections.every(edge => edge.points.length <= 4));
 });
 
+test('three sibling callbacks reach a shared receiver without cutting through a storage branch', () => {
+  const ids = ['store', 'core', 'input', 'editor', 'sender', 'reader', 'socket', 'queue', 'writer', 'api'];
+  const widths = [220, 160, 200, 220, 220, 200, 180, 220, 220, 220];
+  const components = ids.map((id, i) => ({ id, label: id, type: 'backend', size: [widths[i], 60] }));
+  const connections = [
+    ['writer', 'api'], ['core', 'sender'], ['input', 'socket'], ['sender', 'writer'], ['input', 'api'],
+    ['sender', 'socket'], ['core', 'queue'], ['reader', 'api'], ['api', 'core'], ['queue', 'sender'],
+    ['core', 'store'], ['socket', 'core'], ['sender', 'reader'], ['editor', 'api'], ['sender', 'editor'],
+  ].map(([from, to], i) => ({ from, to, label: ['events', 'update', '投递队列', 'process', 'read only'][i % 5] }));
+  const layout = uncrossedLayout(components, connections, [
+    ['core', 'sender', 'socket', 'queue', 'api'], ['editor', 'reader', 'writer'],
+  ]);
+  assert.equal(layout.labels.length, connections.length);
+  assert.equal(layout.connections.find(edge => edge.to === 'store').points.length, 2);
+});
+
 test('a terminal can sit beside a downward chain with room for its label or continue below it', () => {
   const boxes = new Map(['entry', 'service', 'store'].map((id, i) => {
     const y = [220, 340, 610][i];

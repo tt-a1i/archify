@@ -2,6 +2,75 @@ import { betterScore } from './architecture-composition.mjs';
 import { AUTOMATIC_PORT_CORNER_GUTTER, READABLE_PORT_GAP, horizontalLabelClearance } from './routing-geometry.mjs';
 import { move } from './structured-subtree-candidates.mjs';
 
+// Several siblings receive from one endpoint and all report back to
+// another. Bring the two endpoints to the same edge of their own frame,
+// then nest the returns around a single stack between them. Each sibling
+// can receive on the right and return on the left without crossing a peer.
+export function stackedFrameReturns({ boxes, titles }, connections) {
+  if (titles.boundaries.length !== 2 || boxes.size > 16) return;
+  const [group, main] = titles.boundaries.slice().sort((a, b) => a.wraps.length - b.wraps.length);
+  if (group.wraps.length < 2 || group.wraps.length > 4 || group.wraps.some(id => main.wraps.includes(id))) return;
+  const incoming = id => connections.filter(edge => edge.to === id);
+  const outgoing = id => connections.filter(edge => edge.from === id);
+  const sender = incoming(group.wraps[0])[0]?.from;
+  const receiver = outgoing(group.wraps[0])[0]?.to;
+  if (!main.wraps.includes(sender) || !main.wraps.includes(receiver) || sender === receiver) return;
+  if (!group.wraps.every(id => incoming(id).length === 1 && incoming(id)[0].from === sender
+    && outgoing(id).length === 1 && outgoing(id)[0].to === receiver)) return;
+
+  const neighbors = id => [...incoming(id).map(edge => edge.from), ...outgoing(id).map(edge => edge.to)];
+  const outside = [...boxes.keys()].filter(id => !group.wraps.includes(id) && !main.wraps.includes(id));
+  const entries = new Set(outside.flatMap(neighbors));
+  if (!entries.size || entries.has(sender) || [...entries].some(id => !main.wraps.includes(id))) return;
+  // Walk up from the two endpoints. Keep the cards that interact with
+  // outsiders on the exposed flank and the private continuation opposite.
+  const left = new Set([receiver, ...entries, ...neighbors(receiver).filter(id => main.wraps.includes(id) && id !== sender)]);
+  const column = (start, exposed) => {
+    const seen = new Set([start]);
+    for (const id of seen) {
+      for (const peer of neighbors(id)) {
+        if (main.wraps.includes(peer) && left.has(peer) === exposed) seen.add(peer);
+      }
+    }
+    return [...seen];
+  };
+  const columns = [column(receiver, true), column(sender, false)];
+  if (columns[0].length + columns[1].length !== main.wraps.length) return;
+  const width = ids => Math.max(...ids.map(id => boxes.get(id).width));
+  const [first, second] = columns.map(width);
+  const clearance = (a, b) => Math.max(0, ...connections.filter(edge =>
+    (edge.from === a && edge.to === b) || (edge.from === b && edge.to === a)).map(horizontalLabelClearance));
+  const row = new Map(columns.flatMap(ids => ids.map((id, i) => [id, i])));
+  const height = Array.from({ length: Math.max(...columns.map(ids => ids.length)) }, (_, i) =>
+    Math.max(...columns.map(ids => boxes.get(ids[i])?.height ?? 0)));
+  const top = height.map((_, i) => height.slice(i + 1).reduce((y, h) => y + h + 68, 0));
+  const moved = new Map(boxes);
+  function place(id, cx, i) {
+    const card = boxes.get(id);
+    moved.set(id, move(card, cx - card.width / 2, top[i] + (height[i] - card.height) / 2));
+  }
+  let edge = 0;
+  for (const id of outside) {
+    const peers = neighbors(id);
+    if (!peers.length) return;
+    const i = Math.max(...peers.map(peer => row.get(peer)));
+    // Indent short branches so the longer approach can pass behind them.
+    const inset = peers.length === 1 ? 48 : 0;
+    place(id, inset + boxes.get(id).width / 2, i);
+    edge = Math.max(edge, inset + boxes.get(id).width + Math.max(72, ...peers.map(peer => clearance(id, peer))));
+  }
+  const gap = Math.max(72, ...columns[0].map((id, i) => clearance(id, columns[1][i])));
+  const centers = [edge + first / 2, edge + first + gap + second / 2];
+  columns.forEach((ids, side) => ids.forEach((id, i) => place(id, centers[side], i)));
+  let y = top[0] + height[0] + 100;
+  for (const id of group.wraps) {
+    const card = boxes.get(id);
+    moved.set(id, move(card, (centers[0] + centers[1] - card.width) / 2, y));
+    y += card.height + 48;
+  }
+  return { moved };
+}
+
 function* rowOrders(cards) {
   if (cards.length <= 1) yield cards;
   else for (const card of cards) {

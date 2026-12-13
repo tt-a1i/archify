@@ -18,7 +18,7 @@ import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { cachedCrossingPath } from '../shared/route-shape-cache.mjs';
 import { drawnPathRectClearance, drawnPathViolatesClearance } from '../shared/route-crossings.mjs';
 import { frameLanePlacements } from './frame-lane-placement.mjs';
-import { frameAttachmentLanes } from './frame-attachment-lanes.mjs';
+import { frameAttachmentLanes, stackedFrameReturns } from './frame-attachment-lanes.mjs';
 import { labelBesideStraightShaft, facingLabelSpacingCandidate, sideCardPortPreferences } from './label-spacing-placement.mjs';
 import { junctionCandidates, denseTerminalCandidates } from './junction-placement.mjs';
 import { peripheralFramePlacement, sharedFrameTargetPlacements } from './frame-attachment-placement.mjs';
@@ -145,8 +145,9 @@ export function createPlacementPasses({
     const sharedNeighborAttemptLimit = 4;
     const small = components.size <= 24 && connections.length <= 36;
     const crossings = measuredCrossingPairs(initial.routes);
-    if (inferredStructure && state.rawBoundaries.length === 1 && crossings.length && connections.length <= 24) {
-      const lanes = frameAttachmentLanes(initial, connections);
+    if (inferredStructure && crossings.length && connections.length <= 24) {
+      const lanes = state.rawBoundaries.length === 1 ? frameAttachmentLanes(initial, connections)
+        : crossings.length >= 2 && stackedFrameReturns(initial, connections);
       const ordered = lanes && tryFrameOrder(initial, crossings, lanes);
       if (ordered) return ordered;
     }
