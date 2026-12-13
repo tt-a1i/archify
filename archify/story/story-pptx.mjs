@@ -685,7 +685,10 @@ function drawDiagram(shapes, diagram, shot, colors, area) {
     const width = node.card ? (column - Math.min(box.width, box.height) * 0.1) * 0.98 : column;
     const size = measure(label || node.id, width, box.height * (showSub ? 0.52 : 0.86), Math.min(19, 17 * scale));
     const text = paragraph(label || node.id, size, ink, { align, bold: !dim });
-    const sub = showSub && measure(sublabel, width, box.height * 0.4, Math.min(13, size * 0.82));
+    const subLimit = Math.min(13, size * 0.82);
+    const subHeight = box.height * 0.4;
+    const singleSub = showSub ? measure(sublabel, width, subHeight, subLimit) : 0;
+    const sub = singleSub >= 6 ? singleSub : (showSub && node.card ? fit(sublabel, width, subHeight, subLimit) : singleSub);
     add(`Node ${node.id}`, box, {
       ...style, pad,
       text: text + (sub >= 6 ? paragraph(sublabel, sub, colors.color('text-muted', opacity), { align }) : ''),

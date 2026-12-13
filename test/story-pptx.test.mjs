@@ -480,3 +480,33 @@ test('choreography resolves views, timed focus, relabels, and only cited source 
   assert.equal(fs.readFileSync(cited, 'utf8'), code);
   assert.ok(!fs.readdirSync(cwd).some(name => name.startsWith('.archify-story-')));
 });
+
+test('PowerPoint export retains a wrapped two-line card subtitle when single-line fit falls below 6pt', async t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-pptx-wrap-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const archPath = path.join(cwd, 'wide.architecture.json');
+  const htmlPath = path.join(cwd, 'wide.html');
+  const storyPath = path.join(cwd, 'story.json');
+  const pptxPath = path.join(cwd, 'deck.pptx');
+  fs.writeFileSync(archPath, JSON.stringify({
+    schema_version: 1,
+    diagram_type: 'architecture',
+    meta: { title: 'Wide Sync', output: 'wide.html' },
+    components: [
+      { id: 'api', type: 'backend', label: 'API', sublabel: 'SYNC CHECKPOINT REPLICATION', pos: [50, 50], size: [128, 100] },
+      { id: 'replica', type: 'database', label: 'Replica', sublabel: 'standby', pos: [970, 50], size: [128, 100] },
+    ],
+    connections: [{ id: 'sync', from: 'api', to: 'replica', label: 'WAL' }],
+  }));
+  assert.equal((await runFast(['render', 'architecture', archPath, htmlPath], { cwd })).status, 0);
+  fs.writeFileSync(storyPath, JSON.stringify({
+    schema_version: 1,
+    views: [{ id: 'arch', type: 'architecture', input: 'wide.html' }],
+    steps: [{ view: 'arch', duration: 4, title: 'Overview', body: 'Wide architecture with tall cards.' }],
+  }));
+  const exported = await runFast(['story', 'pptx', storyPath, pptxPath, '--json'], { cwd });
+  assert.equal(exported.status, 0, exported.stdout + exported.stderr);
+  const files = readZip(fs.readFileSync(pptxPath));
+  const slideXml = files.get('ppt/slides/slide1.xml').toString('utf8');
+  assert.match(slideXml, /SYNC CHECKPOINT REPLICATION/, 'wrapped card subtitle must remain in PowerPoint slide XML');
+});
