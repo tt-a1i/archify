@@ -56,7 +56,9 @@ import {
   segmentIntersectsRect,
 } from '../shared/geometry.mjs';
 import { createRouter, hasAuthoredLabelPlacement } from '../architecture/routing.mjs';
-import { resolveGridCrossings } from '../architecture/grid-crossings.mjs';
+import { canReplanGridRoutes, resolveGridCrossings } from '../architecture/grid-crossings.mjs';
+import { labelFollowsRoute, relationshipsShareEndpoint } from '../architecture/routing-geometry.mjs';
+import { branchCorridors } from './branch-corridors.mjs';
 import { fallbackLabelRouteDistance, placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { connectionPath as relationshipPath } from '../shared/layout-report.mjs';
 import { drawnPathRectClearance, drawnPathViolatesClearance, pinnedLabelFitsNewRoute, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
@@ -736,7 +738,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
   function planClassRelationships(types, viewBox, reservedSides) {
     const { router, busPaths, routeOverrides, pathFor, connectionEndpointSide, inferredSides } = buildClassRouter(types, reservedSides);
 
-    function acceptsClassRoute(relationship, candidate, sides) {
+    function acceptsClassRoute(relationship, candidate, sides, reflow = false) {
       const routes = other => other === relationship ? candidate : pathFor(other);
       const endpoints = (other, end) => other === relationship
         ? sides[end === 'source' ? 'fromSide' : 'toSide'] : connectionEndpointSide(other, end);
@@ -761,7 +763,11 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       }
       const placement = placeRelationshipLabels(routes, endpoints, types, viewBox);
       const { labels, markers } = placement;
-      if (labels.some((rect, index) => rect.relation !== relationship
+      if (reflow) {
+        const follows = (rect, route) => labelFollowsRoute(rect, route(rect.relation).points,
+          routable.filter(other => other !== rect.relation).map(route));
+        if (labels.some((rect, index) => !follows(rect, routes) && follows(labelPlacement.labels[index], pathFor))) return false;
+      } else if (labels.some((rect, index) => rect.relation !== relationship
           && (rect.lx !== labelPlacement.labels[index].lx || rect.ly !== labelPlacement.labels[index].ly))) return false;
       const obstacles = [...types.values(), ...markers];
       const ownLabel = labels.find(rect => rect.relation === relationship);
@@ -852,17 +858,53 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       }
     }
     improveClassCorridors();
-    return { busPaths, pathFor, connectionEndpointSide, inferredSides, labelPlacement };
+    const result = { busPaths, pathFor, connectionEndpointSide, inferredSides, labelPlacement, separateBranches };
+
+    // Only the selected grid needs this pass. Leave hierarchy buses intact.
+    function separateBranches() {
+      const maxProbes = 48;
+      const previous = new Map(routeOverrides);
+      let probes = 0;
+      for (const relation of routable) {
+        if (GENERALIZATION.has(relation.kind)) continue;
+        const { points } = pathFor(relation);
+        if (points.length <= 2 || !routable.some(other => other !== relation && relationshipsShareEndpoint(relation, other)
+          && classRoutesConflict({ relation, points }, { relation: other, points: pathFor(other).points }))) continue;
+        const candidates = branchCorridors({
+          from: types.get(relation.from), to: types.get(relation.to), before: points,
+          peers: routable.filter(other => other !== relation).map(other => ({ relation: other, points: pathFor(other).points })),
+          boxes: [...types.values()], canvas: viewBox, spacing: PORT_SPACING, clearance: MARKER_HEIGHT,
+        });
+        for (const { points: trial, sides } of candidates) {
+          if (++probes > maxProbes) break;
+          const routed = { points: trial, d: roundedPath(trial, 8) };
+          if (!acceptsClassRoute(relation, routed, sides, true)) continue;
+          routeOverrides.set(relation, { routed, sides });
+          break;
+        }
+        if (probes >= maxProbes) break;
+      }
+      if (result.labelPlacement === labelPlacement) return;
+      if (classRelationshipSceneFits({ ...result, labelPlacement }, types, viewBox)) {
+        result.labelPlacement = labelPlacement;
+      } else {
+        routeOverrides.clear();
+        for (const [relation, route] of previous) routeOverrides.set(relation, route);
+      }
+    }
+    return result;
   }
 
   const initialPlan = planClassRelationships(types, viewBox);
-  const { busPaths, pathFor, connectionEndpointSide, inferredSides, labelPlacement } =
-    cd.meta?.viewBox || routable.length !== relationships.length ? initialPlan : resolveGridCrossings(initialPlan, {
-      relationships, boxes: types,
-      canMove: relation => !GENERALIZATION.has(relation.kind),
-      replan: reservedSides => planClassRelationships(types, viewBox, reservedSides),
-      accepts: candidate => classRelationshipSceneFits(candidate, types, viewBox),
-    });
+  const automaticGrid = !cd.meta?.viewBox && routable.length === relationships.length && canReplanGridRoutes(relationships, types);
+  const selected = automaticGrid ? resolveGridCrossings(initialPlan, {
+    relationships, boxes: types,
+    canMove: relation => !GENERALIZATION.has(relation.kind),
+    replan: reservedSides => planClassRelationships(types, viewBox, reservedSides),
+    accepts: candidate => classRelationshipSceneFits(candidate, types, viewBox),
+  }) : initialPlan;
+  if (automaticGrid) selected.separateBranches();
+  const { busPaths, pathFor, connectionEndpointSide, inferredSides, labelPlacement } = selected;
   const finalLabelRects = new Map(labelPlacement.labels.map(rect => [rect.relation, rect]));
 
   // ---- Validation ----------------------------------------------------------------

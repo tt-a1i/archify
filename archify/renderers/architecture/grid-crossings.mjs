@@ -64,14 +64,18 @@ function improves(candidate, best) {
   return candidate.length < best.length;
 }
 
+export function canReplanGridRoutes(relationships, boxes) {
+  return relationships.length >= 2 && relationships.length <= 24 && boxes.size <= 24
+    && relationships.every(edge => edge.from !== edge.to && [edge.fromSide, edge.toSide].every(side => !side || side === 'auto')
+      && !hasAuthoredRouteGeometry(edge) && !hasAuthoredLabelPlacement(edge))
+    && [...boxes.values()].every(box => !box.pos && Number.isInteger(box.row) && Number.isFinite(box.col));
+}
+
 // A different port changes the spread on both faces, glyphs and automatic
 // labels. Retry a small number of complete plans, never splice a path into
 // a previous plan or move a box to fit a route.
 export function resolveGridCrossings(plan, { relationships, boxes, replan, accepts, canMove = () => true }) {
-  if (relationships.length < 2 || relationships.length > 24 || boxes.size > 24
-      || relationships.some(edge => edge.from === edge.to || [edge.fromSide, edge.toSide].some(side => side && side !== 'auto')
-        || hasAuthoredRouteGeometry(edge) || hasAuthoredLabelPlacement(edge))
-      || [...boxes.values()].some(box => box.pos || !Number.isInteger(box.row) || !Number.isFinite(box.col))) return plan;
+  if (!canReplanGridRoutes(relationships, boxes)) return plan;
   const before = inspect(plan, relationships);
   if (!before?.pairs.length || before.pairs.length > 4) return plan;
   // Allow the cost of going around a single box even on a two-link grid.

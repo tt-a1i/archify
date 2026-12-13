@@ -167,6 +167,26 @@ test('crossed dependencies keep the two facing links straight and the authored c
   assert.ok(edges.every(edge => edge.points.length <= 5));
 });
 
+test('a class branch around an intervening type separates from the incoming arrows at each end', async t => {
+  const diagram = gridDiagram('Store notifications', [
+    ['cache', 'Cache', 0, 0], ['store', 'Store', 0, 1], ['jobs', 'Jobs', 1, 0],
+    ['log', 'Logger', 1, 1], ['writer', 'Writer', 2, 0], ['events', 'Events', 2, 1],
+  ], [
+    ['reads', 'jobs', 'store', 'dependency', 'reads'], ['calls', 'writer', 'events', 'dependency', 'calls'],
+    ['uses', 'cache', 'store', 'dependency', 'uses'], ['notifies', 'store', 'events', 'dependency', 'notifies'],
+    ['sends', 'log', 'events', 'dependency', 'sends'],
+  ]);
+  const result = await render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+  const edges = routes(result.html);
+  const ends = edges.filter(edge => edge.to === 'events').map(edge => edge.points.at(-1).join(','));
+  assert.equal(new Set(ends).size, 3, 'the three incoming arrows have separate tips');
+  assert.equal(edges.find(edge => edge.id === 'notifies').points.length, 4);
+  assert.deepEqual(routeHugs(edges, typeBoxes(result.html)), []);
+});
+
 test('an automatic route around a single row blocker passes in two bends', async t => {
   const diagram = gridDiagram('Invoice recovery across an archive', [
     ['invoice', 'InvoiceService', 0, 0], ['archive', 'ArchiveSnapshot', 0, 1], ['recover', 'RecoveryWorker', 0, 2],
