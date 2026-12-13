@@ -16798,7 +16798,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
               const y = attr(run, &#39;y&#39;);
               rows.set(y, [rows.get(y), content(run)].filter(Boolean).join(&#39; &#39;));
             }
-            lines.push(...rows.values());
+            const change = attr(section, &#39;data-er-row&#39;) !== null ? attr(section, &#39;data-change&#39;) : null;
+            for (const row of rows.values()) lines.push(changeLabel(change, row));
           }
           text(lines.join(&#39;\n&#39;), card.x + card.width / 2, card.y + card.height / 2, size, color(&#39;text&#39;), &#39;center&#39;, card);
         }
@@ -37748,7 +37749,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
               const y = attr(run, &#39;y&#39;);
               rows.set(y, [rows.get(y), content(run)].filter(Boolean).join(&#39; &#39;));
             }
-            lines.push(...rows.values());
+            const change = attr(section, &#39;data-er-row&#39;) !== null ? attr(section, &#39;data-change&#39;) : null;
+            for (const row of rows.values()) lines.push(changeLabel(change, row));
           }
           text(lines.join(&#39;\n&#39;), card.x + card.width / 2, card.y + card.height / 2, size, color(&#39;text&#39;), &#39;center&#39;, card);
         }
