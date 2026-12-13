@@ -626,7 +626,11 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     return { router, busPaths, routeOverrides, pathFor, connectionEndpointSide, inferredSides };
   }
 
-  const RELATIONSHIP_LABEL_FONT = 9.5;
+  // Use the spare height in the 14px mask when a tall grid would shrink
+  // captions below the desktop floor. Measure placement with the same font.
+  const RELATIONSHIP_LABEL_FONT = qualityProfile === 'showcase' && !cd.meta?.viewBox
+    && !meetsDesktopReadabilityFloor(viewBox, 9.5, readerMinimumTextPx)
+    && meetsDesktopReadabilityFloor(viewBox, 10, readerMinimumTextPx) ? 10 : 9.5;
   const RELATIONSHIP_LABEL_ADVANCE = 0.62;
   const NEW_PINNED_LABEL_ROUTE_DISTANCE = 20;
   function relationshipLabelWidth(relationship) {

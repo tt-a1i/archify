@@ -130,6 +130,23 @@ function gridDiagram(title, cells, relationships) {
   };
 }
 
+test('a wide automatic class grid sizes relationship text for the desktop reader', async t => {
+  const pipeline = ['order', 'invoice', 'ledger', 'archive', 'queue', 'send', 'receipt', 'retry', 'stop', 'log', 'audit'];
+  const diagram = gridDiagram('Delivery pipeline', pipeline.map((id, i) => [id, id, Math.max(i - 4, 0), Math.min(i, 4)]),
+    [['records', 'invoice', 'ledger', 'dependency', 'records']]);
+  diagram.layout.gapX = 132;
+  const result = await render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const checked = await runCliInProcess(['check', result.output, '--json']);
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  const boxes = [...typeBoxes(result.html).values()];
+  assert.equal(boxes[1].x - boxes[0].x - boxes[0].width, diagram.layout.gapX);
+  const font = Number(svgOf(result.html).match(/font-size="([\d.]+)"[^>]*>records<\/text>/)[1]);
+  const [label] = labelBoxes(result.html);
+  assert.ok(label.width >= 'records'.length * font * 0.62 + 10, 'mask grows with the text');
+});
+
 test('an automatic route around a single row blocker passes in two bends', async t => {
   const diagram = gridDiagram('Invoice recovery across an archive', [
     ['invoice', 'InvoiceService', 0, 0], ['archive', 'ArchiveSnapshot', 0, 1], ['recover', 'RecoveryWorker', 0, 2],
