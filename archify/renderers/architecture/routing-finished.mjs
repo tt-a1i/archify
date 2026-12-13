@@ -1,6 +1,6 @@
 import {
   anchor, hasAuthoredLabelPlacement, normalizeRoutePoints,
-  normalizeRoutePointsTransient, portHasCornerClearance, roundedPath, routeBudgetMetrics, routeHonorsEndpointSides,
+  normalizeRoutePointsTransient, portHasCornerClearance, routeBudgetMetrics, routeHonorsEndpointSides,
 } from '../shared/geometry.mjs';
 import {
   AUTOMATIC_PORT_CORNER_GUTTER, READABLE_FRAME_GAP, SIDE_ORDER, closeParallelRuns, facingPortCorridor,
@@ -26,7 +26,7 @@ export function createFinishedRouteRepairs({
   components, interiorSegmentPx, microSegmentPx, pathCache, selectedSides, incidentEndpoints,
   portSpacing, inferredSides, connectionGeometry, cachePath, candidateSidePairs, routeIsClear,
   routeClearsComponents, routeOverlapsResolved, roundedPathClearsComponents, crossingPoints,
-  routedEntries, endpointSlotsClear, routedForGeometryWithoutGrid, pathFor,
+  routedEntries, endpointSlotsClear, routedForGeometryWithoutGrid, pathFor, roundedRoute,
 }) {
   // Work on the finished plan. Changing a port during the greedy pass can
   // steal a later route's corridor or change an authored route's fallback.
@@ -153,7 +153,7 @@ export function createFinishedRouteRepairs({
               || [...closeParallelRuns(next, other.points, 3)].some(run => run.overlap >= 8))) continue;
         attempts -= 1;
         compositions -= 1;
-        const routed = { points: next, d: roundedPath(next, 8) };
+        const routed = { points: next, d: roundedRoute(next) };
         if (!accept(conn, routed, sides, runs.length > 0, Boolean(detached))) continue;
         cachePath(conn, routed, sides);
         entry.points = next;
@@ -389,7 +389,7 @@ export function createFinishedRouteRepairs({
     function install(candidates) {
       if (!compositions) return false;
       compositions -= 1;
-      const changes = candidates.map(({ conn, points, sides }) => ({ conn, sides, routed: { points, d: roundedPath(points, 8) } }));
+      const changes = candidates.map(({ conn, points, sides }) => ({ conn, sides, routed: { points, d: roundedRoute(points) } }));
       if (!accept(changes)) return false;
       for (const [index, { conn, sides, routed }] of changes.entries()) {
         cachePath(conn, routed, sides);
@@ -575,7 +575,7 @@ export function createFinishedRouteRepairs({
           || others.some((other, index) => crossingPoints(points, other) > crossingCounts[index])) continue;
       if (!remainingCompositions) break;
       remainingCompositions -= 1;
-      const routed = { points, d: roundedPath(points, 8) };
+      const routed = { points, d: roundedRoute(points) };
       if (!accept(routed, sides, length < currentLength)) continue;
       cachePath(conn, routed, sides);
       return true;

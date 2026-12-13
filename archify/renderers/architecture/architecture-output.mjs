@@ -1,26 +1,25 @@
+import { renderNodeCard } from '../shared/node-card.mjs';
 import { rendererEnv } from '../shared/renderer-context.mjs';
 import { layout } from './architecture-boundaries.mjs';
 import {
   readerMinimumTextPx, minimumArchitectureSourceTextPx, hasAutomaticRouteGeometry, routeMarkerScale,
-  connectionLabelTextFit, componentBrandY, componentTextRows,
+  connectionLabelTextFit, componentTextRows,
 } from './architecture-composition.mjs';
-import { esc, renderDefinitions, renderSemanticSigil } from '../shared/utils.mjs';
+import { esc, renderDefinitions } from '../shared/utils.mjs';
+import {
+  chevronMarkerShape, connectorJunctions, edgeLabelPillAttrs, markerTone, portDotRoutes, portMarkerAttr,
+  renderConnectorJunctions,
+} from '../shared/connector-style.mjs';
 import { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
 import {
   animateAttr,
   focusEdgeAttrs,
-  focusNodeAttrs,
-  focusNodeTitle,
-  renderDrilldownMark,
-  resolveNodeDrilldowns,
-  wrapSingleChildAnchor,
   svgAccessibleText,
   svgRootAttrs,
 } from '../shared/svg-semantics.mjs';
 import { componentBox, boundaryBox, connectionPath } from '../shared/layout-report.mjs';
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { relationshipLegendObstacles, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
-import { brandMetadataFor, renderBrandMark } from '../shared/brand-marks.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import {
   changeEdgeAttrs,
@@ -28,8 +27,6 @@ import {
   changeMarkerDefinitions,
   changeMarkerFor,
   changeMarkerTone,
-  changeNodeAttrs,
-  centredTextBox,
   frameChangeBadgePos,
   nodeChangeBadgePos,
   renderChangeBadge,
@@ -42,7 +39,6 @@ import {
   routePointsValue,
   authoredStraightRouteAttrs,
   componentFill,
-  componentText,
   arrowClassMap,
   edgeLabelAccent,
 } from '../shared/geometry.mjs';
@@ -126,12 +122,12 @@ export function createArchitectureOutput({
     const tone = changeMarkerTone(marker);
     definitions.push(`
           <marker id="${id}" markerUnits="userSpaceOnUse" viewBox="0 0 10 7" markerWidth="${10 * scale}" markerHeight="${7 * scale}" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-${tone}" />
+            ${chevronMarkerShape(tone)}
           </marker>`);
     return id;
   }
 
-  function renderConnectionPath(conn, index, marker) {
+  function renderConnectionPath(conn, index, marker, ports) {
     const [cls] = arrowClassMap[conn.variant || 'default'] || arrowClassMap.default;
     const routed = pathFor(conn);
     const strokeWidth = routeStrokeWidth(conn);
@@ -141,7 +137,7 @@ export function createArchitectureOutput({
       : '';
     const crossover = automaticRoute
       ? ` data-composition-crossover="halo"${conn.labelAt ? '' : ' data-composition-independent="true"'}` : '';
-    const edge = `        <path ${focusEdgeAttrs(conn.from, conn.to, conn.label, index, conn.id)}${changeEdgeAttrs(changeReview, conn)} data-composition-points="${routePointsValue(routed.points)}"${crossover}${authoredStraightRouteAttrs(conn, routed.points)} d="${routed.d}" class="${cls}"${animateAttr(arch.meta, 'edge', index)} stroke-width="${strokeWidth}" marker-end="url(#${marker})"/>`;
+    const edge = `        <path ${focusEdgeAttrs(conn.from, conn.to, conn.label, index, conn.id)}${changeEdgeAttrs(changeReview, conn)} data-composition-points="${routePointsValue(routed.points)}"${crossover}${authoredStraightRouteAttrs(conn, routed.points)} d="${routed.d}" class="${cls}"${animateAttr(arch.meta, 'edge', index)} stroke-width="${strokeWidth}"${portMarkerAttr(ports, index, changeMarkerFor(conn, (arrowClassMap[conn.variant || 'default'] || arrowClassMap.default)[1], changeReview))} marker-end="url(#${marker})"/>`;
     if (!automaticRoute) return edge;
     // The wrapper is presentation-only: viewer state remains on the one semantic
     // edge, while CSS can keep its preceding mask underlay at the same opacity.
@@ -154,49 +150,17 @@ export function createArchitectureOutput({
     const label = conn.label;
     const { fontSize, fit } = connectionLabelTextFit(conn, box.width);
     const weight = fontSize > 8 ? ' font-weight="500"' : '';
+    const pill = edgeLabelPillAttrs(box.height, conn.variant);
     return `        <g data-detail="context" ${focusEdgeAttrs(conn.from, conn.to, conn.label, index, conn.id)}${changeEdgeAttrs(changeReview, conn)}>
-          <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="3" class="c-mask"/>
+          <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="${pill.rx}" class="${pill.className}"/>
           <text x="${box.lx}" y="${box.ly}" class="${edgeLabelAccent(conn.variant)}" font-size="${fontSize}"${weight}${fit} text-anchor="middle">${renderChangeEdgePrefix(conn)}${esc(label)}</text>
         </g>`;
   }
 
   function renderComponent(c) {
-    const fill = componentFill[c.type] || 'c-external';
-    const accent = componentText[c.type] || 't-muted';
-    const drilldowns = resolveNodeDrilldowns(c);
-    const { rows, compact } = componentTextRows(c, drilldowns);
-    const hasSub = Boolean(rows.sublabel);
-    const sub = hasSub
-      ? `\n        <text data-detail="context" x="${c.x + rows.sublabel.x}" y="${c.y + rows.sublabel.y}" class="t-muted" font-size="${rows.sublabel.font}" text-anchor="middle">${esc(c.sublabel)}</text>`
-      : '';
-    const tag = rows.tag
-      ? `\n        <text data-detail="fine" x="${c.x + rows.tag.x}" y="${c.y + rows.tag.y}" class="${accent}" font-size="${rows.tag.font}" text-anchor="middle">${esc(c.tag)}</text>`
-      : '';
-    const brandYInset = componentBrandY(c.height);
-    const brand = renderBrandMark(c, { x: c.x + c.width - 22, y: c.y + brandYInset });
-    // drilldowns / href 简写一并解析：单目标会包 <a> + 角标，多目标只写 Passport 属性
-    const passport = { kind: c.type, sublabel: c.sublabel, tag: c.tag, context: componentContext(c), drilldowns, href: c.href, ...brandMetadataFor(c) };
-    const mark = drilldowns.length ? `\n          ${renderDrilldownMark(c)}` : '';
-    // Compact rows can reach the top edge. Leave room for the badge outside
-    // the card, including the taller labeled version used in PR exports.
-    let badgeY = c.y;
-    if (compact && c.y >= 20) badgeY -= 9;
-    else if (compact && c.y + c.height + 20 <= viewBox[1]) badgeY += c.height + 9;
-    const textBoxes = [
-      centredTextBox(c.x + rows.title.x, c.y + rows.title.y, rows.title.font, c.label),
-      hasSub && centredTextBox(c.x + rows.sublabel.x, c.y + rows.sublabel.y, rows.sublabel.font, c.sublabel),
-      rows.tag && centredTextBox(c.x + rows.tag.x, c.y + rows.tag.y, rows.tag.font, c.tag),
-    ];
-    const badgePosition = nodeChangeBadgePos({ ...c, y: badgeY }, { rx: 8, rightInset: brand ? 26 : 0, avoid: badgeY === c.y ? textBoxes : null });
-    const changeBadge = renderChangeBadge(c, badgePosition);
-    const badge = changeBadge ? `\n          ${changeBadge}` : '';
-    return wrapSingleChildAnchor(`        <g ${focusNodeAttrs(c.id, c.label, passport, arch.meta.locale)}${changeNodeAttrs(changeReview, c)}>
-          ${focusNodeTitle(c.label, passport)}
-          <rect x="${c.x}" y="${c.y}" width="${c.width}" height="${c.height}" rx="8" class="c-mask"/>
-          <rect x="${c.x}" y="${c.y}" width="${c.width}" height="${c.height}" rx="8" class="${fill}"${animateAttr(arch.meta, 'node', componentSteps.get(c.id))} stroke-width="1.5"/>
-          ${renderSemanticSigil(c.type, { icon: c.icon, x: c.x + 6, y: c.y + 6 })}${brand ? `\n          ${brand}` : ''}
-          <text data-node-label=""${hasSub && !compact ? ' data-detail-anchor=""' : ''} x="${c.x + rows.title.x}" y="${c.y + rows.title.y}" class="t-primary" font-size="${rows.title.font}" font-weight="600" text-anchor="middle">${esc(c.label)}</text>${sub}${tag}${mark}${badge}
-        </g>`, drilldowns);
+    return renderNodeCard(c, componentTextRows(c), {
+      meta: arch.meta, context: componentContext(c), changeReview, animationStep: componentSteps.get(c.id),
+    });
   }
 
   function renderLegend(onFixedLegendFailure) {
@@ -238,9 +202,15 @@ export function createArchitectureOutput({
   }
 
   function renderSvg(onFixedLegendFailure) {
-    const markerDefinitions = [changeMarkerDefinitions(changeReview)];
+    const markerDefinitions = [changeMarkerDefinitions(changeReview, { connector: true })];
+    const routes = connections.map(conn => pathFor(conn));
+    const ports = portDotRoutes(routes);
     const paths = connections.map((conn, index) =>
-      renderConnectionPath(conn, index, connectionMarker(conn, index, markerDefinitions)));
+      renderConnectionPath(conn, index, connectionMarker(conn, index, markerDefinitions), ports));
+    const junctions = renderConnectorJunctions(connectorJunctions(connections.map((conn, index) => ({
+      key: index, points: routes[index].points,
+      tone: markerTone(changeMarkerFor(conn, (arrowClassMap[conn.variant || 'default'] || arrowClassMap.default)[1], changeReview)),
+    }))));
     // An automatic architecture canvas is compiler-measured geometry. Let the
     // Reader spend the real desktop height budget on it, including when an
     // outer route makes the canvas taller than the ordinary wide-diagram
@@ -256,7 +226,7 @@ export function createArchitectureOutput({
     const readerPrimaryText = arch.meta?.viewBox ? '' : ' data-reader-primary-text="14"';
     return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}>
 ${svgAccessibleText(arch.meta, 'architecture')}
-${renderDefinitions(markerDefinitions.join(''))}
+${renderDefinitions(markerDefinitions.join(''), { connector: true })}
 ${nodeCardStyle()}
 
         <!-- Background Grid -->
@@ -266,7 +236,7 @@ ${nodeCardStyle()}
 ${boundaries.map(renderBoundaryFrame).join('\n\n')}
 
         <!-- Connection paths (before components for correct z-order) -->
-${paths.join('\n')}
+${paths.join('\n')}${junctions ? `\n${junctions}` : ''}
 
         <!-- Components -->
 ${[...components.values()].map(renderComponent).join('\n\n')}

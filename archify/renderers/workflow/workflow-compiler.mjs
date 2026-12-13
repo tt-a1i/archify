@@ -1,3 +1,4 @@
+import { CONNECTOR_CORNER_CLAMP } from '../shared/connector-style.mjs';
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
 import { changeMarkerDefinitions, changeMarkerFor } from '../shared/change-marks.mjs';
 import { validateCrossCollectionContracts } from '../shared/diagram-semantics.mjs';
@@ -40,7 +41,7 @@ import {
   separateWorkflowCellPeers,
 } from './workflow-placement-repair.mjs';
 import { WorkflowLayoutFeedback, createWorkflowRouter } from './workflow-routing.mjs';
-import { groupCaptionAdvisories, renderWorkflowSvg, workflowCornerRadius } from './workflow-svg.mjs';
+import { groupCaptionAdvisories, layoutGroupCaptions, renderWorkflowSvg, workflowCornerRadius } from './workflow-svg.mjs';
 import {
   createWorkflowValidation, semanticContractDiagnostics, unusedWorkflowId,
 } from './workflow-validation.mjs';
@@ -871,7 +872,7 @@ function compileWorkflowInternal({
     const markerScales = fixedArrowheadScales(changeMarkerDefinitions(changeReview));
     const arrowheads = Array.from(pathCache, ([edge, { points }]) => {
       const index = sourceIndexes.edges.get(edge);
-      const segments = roundedPathSegments(points, workflowCornerRadius(points));
+      const segments = roundedPathSegments(points, workflowCornerRadius(points), CONNECTOR_CORNER_CLAMP);
       if (pinnedLabels.size) paths.set(index, prepareCrossingPath(segments));
       const [, fallback] = arrowClassMap[edge.variant || 'default'] || arrowClassMap.default;
       const scale = markerScales.get(changeMarkerFor(edge, fallback, changeReview)) ?? workflowEdgeStrokeWidth(edge);
@@ -991,8 +992,9 @@ function compileWorkflowInternal({
     validateReadableNodeText();
     // A rendering failure is not a measured validation rejection.
     scene.measuredPlanReady = false;
-    const svg = renderWorkflowSvg(scene, router, readableSublabelMinimum);
-    const receipt = measuredPlanReceipt([...workflowDiagnostics, ...groupCaptionAdvisories(scene)], scene.requiredViewBox);
+    const captions = layoutGroupCaptions(scene, router);
+    const svg = renderWorkflowSvg(scene, router, readableSublabelMinimum, captions);
+    const receipt = measuredPlanReceipt([...workflowDiagnostics, ...groupCaptionAdvisories(scene, captions)], scene.requiredViewBox);
     return { ok: true, svg, receipt, measureRepairGeometry: routedRepairGeometry };
   } catch (error) {
     if (!Array.isArray(error?.archifyDiagnostics)) throw error;

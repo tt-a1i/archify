@@ -8,8 +8,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { validateSchema } from '../renderers/shared/validator.mjs';
 import { malformedTextDiagnostics } from '../renderers/shared/engineering-profiles.mjs';
-import { textUnits, SEMANTIC_SIGIL_FOOTPRINT } from '../renderers/shared/utils.mjs';
-import { minimumNodeTextWidth } from '../renderers/shared/text-fit.mjs';
+import { textUnits } from '../renderers/shared/utils.mjs';
+import { CARD_TEXT_INSET, minimumNodeTextWidth } from '../renderers/shared/text-fit.mjs';
 import { recordDiagnostic, throwDiagnosticError, withIsolatedDiagnosticRecording } from '../renderers/shared/diagnostics.mjs';
 import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directory.mjs';
 import { jointEditList } from '../renderers/shared/repair-text.mjs';
@@ -274,9 +274,8 @@ export function compileExplainerDiagram(diagramType, rows, {
         else expect(entry, 2, 3, 'api | API | backend');
         rowMap[`/${diagramType === 'architecture' ? 'components' : 'nodes'}/${nodes.length}`] = entry.context.line;
         const node = { id: safeId(entry.parts[0], entry.context), label: entry.parts[1], type: entry.parts[2] || 'backend' };
-        // Wide enough that the label stays centred between the corner icon and the opposite edge;
-        // a narrower node drops the label below the icon, out of line with its neighbours.
-        const labelWidth = Math.ceil(Math.max(textUnits(node.label) * 6.8 + 12, minimumNodeTextWidth(node.label, 11) + 2 * (SEMANTIC_SIGIL_FOOTPRINT + 2)));
+        // Reserve the same leading column as the native workflow card.
+        const labelWidth = Math.ceil(Math.max(textUnits(node.label) * 6.8 + 12, minimumNodeTextWidth(node.label, 11) + CARD_TEXT_INSET));
         if (diagramType === 'workflow' && labelWidth > 92) node.width = labelWidth;
         // A question is a decision point: the native decision mark tells it apart from a step.
         if (diagramType === 'workflow' && /[?？]$/u.test(node.label)) node.icon = 'decision';

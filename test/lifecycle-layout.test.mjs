@@ -690,7 +690,7 @@ test('Lifecycle verifies transition and main-path typos only when the corrected 
   assert.deepEqual(failedDiagnostic(await validate(draft), 'lifecycle/unknown-main-path-state').evidence.candidates, []);
 });
 
-test('only states a reader should notice get a default corner sigil', async () => {
+test('only states a reader should notice get a default icon', async () => {
   const types = ['start', 'active', 'waiting', 'decision', 'success', 'failure', 'neutral', 'external'];
   const states = types.map((type) => ({ ...state(type, type), step: '01' }));
   states.push({ ...state('flagged', 'active'), icon: 'flag' }, state('parked', 'neutral'));
@@ -714,15 +714,17 @@ test('only states a reader should notice get a default corner sigil', async () =
   });
 });
 
-test('nodeLabelLayout reserves the source badge footprint on the right rail', () => {
-  const rows = [{ text: 'Offline mode', font: 10, y: 21 }];
-  const without = nodeLabelLayout({ width: 144, height: 64, rows });
-  assert.deepEqual([without.x, without.ys[0]], [72, 21]);
-  const withSource = nodeLabelLayout({ width: 144, height: 64, rows, source: true });
-  const labelRight = withSource.x + (rows[0].text.length * 10 * 0.6) / 2;
-  assert.ok(withSource.ys[0] > rows[0].y || labelRight <= 144 - 4 - SOURCE_BADGE_FOOTPRINT);
-  const both = nodeLabelLayout({ width: 120, height: 64, rows, brand: true, source: true });
-  assert.ok(both.ys[0] >= 19 + 2);
+test('source and brand clearance never moves a card title or its context', () => {
+  const node = { width: 144, height: 64, label: 'Offline mode', sublabel: 'retry' };
+  const fonts = { labelPreferred: 12, labelMinimum: 10, sublabelPreferred: 9, sublabelMinimum: 8 };
+  const { rows } = nodeLabelLayout(node, fonts);
+  for (const brand of [undefined, 'openai']) {
+    const { rows: { title, sublabel } } = nodeLabelLayout({ ...node, brand }, fonts, { source: true });
+    assert.deepEqual([title.x, title.y, sublabel.x, sublabel.y], [rows.title.x, rows.title.y, rows.sublabel.x, rows.sublabel.y]);
+    const right = node.width - SOURCE_BADGE_FOOTPRINT - (brand ? 26 : 0);
+    assert.ok(title.x + title.limit <= right && title.font >= fonts.labelMinimum);
+    assert.ok(title.length > 0 && title.length <= title.limit);
+  }
 });
 
 test('dense automatic exit notes pass public readability validation without losing authored content', async () => {
