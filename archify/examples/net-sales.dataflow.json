@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "Daily net sales by region",
+    "locale": "en",
+    "output": "sales.html",
+    "quality_profile": "showcase"
+  },
+  "stages": [
+    { "label": "Sources" },
+    { "label": "Daily totals" },
+    { "label": "Reconciliation" },
+    { "label": "Reporting" }
+  ],
+  "nodes": [
+    { "id": "orders", "stage": 0, "type": "database", "label": "Paid orders" },
+    { "id": "refunds", "stage": 0, "type": "database", "label": "Refund ledger" },
+    { "id": "gross", "stage": 1, "type": "backend", "label": "Sum payments" },
+    { "id": "returns", "stage": 1, "type": "backend", "label": "Sum refunds" },
+    { "id": "net", "stage": 2, "type": "backend", "label": "Net sales", "sublabel": "gross − refunds" },
+    { "id": "report", "stage": 3, "type": "frontend", "label": "Dashboard" },
+    { "id": "archive", "stage": 3, "type": "database", "label": "Sales history" }
+  ],
+  "flows": [
+    { "id": "paid", "from": "orders", "to": "gross", "label": "payments" },
+    { "id": "refunded", "from": "refunds", "to": "returns", "label": "refunds" },
+    { "id": "add", "from": "gross", "to": "net", "label": "regional gross" },
+    { "id": "subtract", "from": "returns", "to": "net", "label": "refund totals" },
+    { "id": "display", "from": "net", "to": "report", "label": "regional sales" },
+    { "id": "persist", "from": "net", "to": "archive", "label": "daily snapshot" }
+  ]
+}

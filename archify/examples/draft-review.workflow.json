@@ -1,0 +1,32 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Publishing a draft",
+    "locale": "en",
+    "output": "publish.html",
+    "legend": { "entries": { "backend": { "label": "Publishing service" } } },
+    "quality_profile": "showcase"
+  },
+  "lanes": [
+    { "id": "editor", "label": "Editorial review" },
+    { "id": "site", "label": "Publication" }
+  ],
+  "mainPath": ["draft", "review", "approve", "build", "publish"],
+  "nodes": [
+    { "id": "draft", "lane": "editor", "col": 0, "type": "frontend", "label": "Edit draft" },
+    { "id": "review", "lane": "editor", "col": 1, "type": "frontend", "label": "Review" },
+    { "id": "approve", "lane": "editor", "col": 2, "type": "security", "label": "Approve" },
+    { "id": "build", "lane": "site", "col": 2, "type": "backend", "label": "Build page" },
+    { "id": "publish", "lane": "site", "col": 3, "type": "backend", "label": "Publish" },
+    { "id": "failed", "lane": "site", "col": 1, "type": "backend", "label": "Keep old page" }
+  ],
+  "edges": [
+    { "id": "submit", "from": "draft", "to": "review", "label": "submit", "role": "main" },
+    { "id": "revise", "from": "review", "to": "draft", "label": "changes needed", "role": "return" },
+    { "id": "accept", "from": "review", "to": "approve", "label": "accepted", "role": "main" },
+    { "id": "start", "from": "approve", "to": "build", "label": "signed draft", "role": "main" },
+    { "id": "deploy", "from": "build", "to": "publish", "label": "success", "role": "main" },
+    { "id": "stop", "from": "build", "to": "failed", "label": "failure", "role": "error" }
+  ]
+}

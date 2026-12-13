@@ -64,9 +64,9 @@ Before the first candidate, use the authoring references and relevant repository
 | Type | Use for | Schema | Example |
 |---|---|---|---|
 | `architecture` | Components, services, cloud/security boundaries, infrastructure; what something everyday is made of | `schemas/architecture.schema.json` | System descriptions, services, libraries, and CLI repos: `examples/web-app-auto.architecture.json`; deployment repos: `examples/deployment-auto.architecture.json` |
-| `workflow` | Processes, approval gates, tool calls, runbooks, CI/CD; plans and step-by-step life processes | `schemas/workflow.schema.json` | `examples/agent-tool-call.workflow.json` |
+| `workflow` | Processes, approval gates, tool calls, runbooks, CI/CD, plans and step-by-step life processes | `schemas/workflow.schema.json` | `examples/draft-review.workflow.json` |
 | `sequence` | API call chains, request lifecycles, async traces, returns; back-and-forth between people | `schemas/sequence.schema.json` | `examples/cache-miss-request.sequence.json` |
-| `dataflow` | Pipelines, ETL/ELT, lineage, governance, consumers; where money or documents go | `schemas/dataflow.schema.json` | `examples/product-analytics.dataflow.json` |
+| `dataflow` | Pipelines, ETL/ELT, lineage, governance, consumers, where money or documents go | `schemas/dataflow.schema.json` | `examples/net-sales.dataflow.json` |
 | `lifecycle` | State/status transitions, retries, waiting and terminal states; where an application or order stands | `schemas/lifecycle.schema.json` | `examples/deployment-release.lifecycle.json` |
 | `erd` | Tables/entities, attributes, primary/foreign/unique keys, cardinality between them | `schemas/erd.schema.json` | `examples/orders.erd.json` |
 | `tree` | Single-parent containment: repository/module trees, capability or feature breakdowns, org-style decomposition | `schemas/tree.schema.json` | `examples/payment-platform.tree.json` |

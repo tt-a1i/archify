@@ -80,9 +80,11 @@ For a fresh Workflow use schema v2 and omit `meta.viewBox` so the compiler measu
 
 Choose lanes by responsibility or meaningful phase. Keep steps in the same phase and their local exception exits in one lane where possible. Avoid one lane per step. Keep rejection, cancellation, rollback and recovery paths distinct.
 
-**Default to a left-to-right main path.** Use columns 0–5. Advance one column per step in the same lane. A handoff to a lower lane may reuse the preceding column. For example, two steps in one lane followed by five in the next can use `0, 1 → 1, 2, 3, 4, 5`. Keep branch outcomes in distinct cells and preserve every outcome.
+**Default to a left-to-right main path.** Use columns 0–5. Advance one column per step in a lane. For longer paths, reuse a column at a real handoff to another lane, as in `0, 1 → 1, 2, 3, 4, 5`. Keep outcomes in distinct cells. If you include `mainPath`, list the forward node IDs in order and write each connecting edge. Put retries and returns in `edges`.
 
-For an automatic [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), connect the main steps in order in the same lane and column. Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic so the compiler can space the steps and arrows.
+Use optional `phases` only for distinct groups of columns. Both endpoints count. For example, `fromCol: 0, toCol: 1` covers columns 0 and 1, so the next phase starts at 2 or later.
+
+For a long linear path, connect the main steps in order in the same lane and column for an automatic [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows). Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic. A fork or loop within the chain or an outcome with outgoing edges needs distinct positions.
 
 If edges conflict, check `evidence.verifiedRepair` before adding route controls. Apply the suggested edits together only if the affected positions can change.
 
@@ -102,7 +104,9 @@ For fresh placement, budget vertical space for that note before placing the next
 
 ## Dataflow
 
-For a fresh Dataflow assign each node to one of 2 to 5 stages. Omit `row` for automatic placement or pin a row (0–4) for a required order. Follow the [Dataflow canvas and showcase defaults](authoring-contract.md#dataflow). Adjacent stage centres sit 215px apart and default nodes are 112px wide, leaving about 100px between them, so keep a flow label within about 17 text units, counting CJK as two, and move further detail into a card; add dimensions or route controls for supplied geometry or a measured constraint.
+For a fresh Dataflow write 2–5 `stages` and give each node a zero-based `stage`. **Omit `row`, `fromSide` and `toSide` by default.** This lets the renderer reorder nodes within each stage and choose where arrows attach to reduce crossings. Pin a row (0–4) only when its position matters. Preserve supplied geometry.
+
+With the [default canvas](authoring-contract.md#dataflow), a flow label has about 100px between adjacent nodes. Aim for 17 text units, counting CJK as two. Keep the payload or condition on the arrow and move supporting detail into a card.
 
 Keep single-line node sublabels short, especially in the first stage, where automatic Showcase sizing allows at most 152px including padding. Prefer automatic rows or distinct `(stage, row)` slots. When repairing a label, first release optional coordinates and check that readers can still associate it with its own arrow.
 

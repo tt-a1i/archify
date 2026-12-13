@@ -49,28 +49,41 @@ test('literal packaged-skill path references resolve inside the installed skill 
   }
 });
 
-test('Architecture examples in the Type router leave placement and routing automatic', () => {
+function automaticDrafts(type) {
   const router = skill.split(/^## Type router\r?$/m)[1]?.split(/^## /m)[0] ?? '';
-  const row = router.match(/^\|\s*`architecture`\s*\|.*$/m)?.[0] ?? '';
+  const row = router.split('\n').find(line => line.split('|')[1]?.trim() === '`' + type + '`') ?? '';
   const examples = new Set(row.match(/examples\/[^\s`|]+\.json/g));
-  assert.ok(examples.size >= 2, 'expected system and deployment examples in the Architecture row');
-
-  for (const file of examples) {
+  assert.ok(examples.size > 0, `expected an example for ${type}`);
+  return [...examples].map(file => {
     const diagram = JSON.parse(readFileSync(path.join(skillRoot, file), 'utf8'));
-    assert.equal(diagram.diagram_type, 'architecture', file);
-    assert.deepEqual(diagram.layout, { mode: 'auto' }, file);
+    assert.equal(diagram.diagram_type, type, file);
     function assertOmitted(object, fields) {
       for (const field of fields) assert.ok(!Object.hasOwn(object, field), `${file} must omit ${field}`);
     }
     assertOmitted(diagram.meta, ['viewBox', 'animation', 'visual_preset', 'subtitle']);
-    for (const node of diagram.components) assertOmitted(node, ['pos', 'row', 'col', 'size']);
-    for (const boundary of diagram.boundaries ?? []) assertOmitted(boundary, ['pad']);
-    for (const edge of diagram.connections ?? []) {
+    for (const edge of diagram.connections ?? diagram.edges ?? diagram.flows ?? []) {
       assertOmitted(edge, [
         'fromSide', 'toSide', 'route', 'via', 'channelX', 'channelY',
         'labelAt', 'labelDx', 'labelDy', 'labelSegment',
       ]);
     }
+    return { diagram, file, assertOmitted };
+  });
+}
+
+test('Architecture examples in the Type router leave placement and routing automatic', () => {
+  const examples = automaticDrafts('architecture');
+  assert.ok(examples.length >= 2, 'expected system and deployment examples in the Architecture row');
+  for (const { diagram, file, assertOmitted } of examples) {
+    assert.deepEqual(diagram.layout, { mode: 'auto' }, file);
+    for (const node of diagram.components) assertOmitted(node, ['pos', 'row', 'col', 'size']);
+    for (const boundary of diagram.boundaries ?? []) assertOmitted(boundary, ['pad']);
+  }
+});
+
+test('Workflow and Dataflow router examples leave the first draft free to fit and route', () => {
+  for (const { diagram, assertOmitted } of [...automaticDrafts('workflow'), ...automaticDrafts('dataflow')]) {
+    for (const node of diagram.nodes) assertOmitted(node, ['row', 'width', 'height', 'yOffset']);
   }
 });
 
