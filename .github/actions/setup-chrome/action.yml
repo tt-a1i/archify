@@ -1,0 +1,31 @@
+name: Set up Chrome
+description: Use the Ubuntu image's Chrome when available, with a pinned installer as fallback
+outputs:
+  chrome-path:
+    description: Executable for browser checks
+    value: ${{ steps.system.outputs.path || steps.fallback.outputs.chrome-path }}
+  system:
+    description: Path of the preinstalled browser, if selected
+    value: ${{ steps.system.outputs.path }}
+runs:
+  using: composite
+  steps:
+    - id: system
+      shell: bash
+      run: |
+        chrome="$(command -v google-chrome || echo /usr/bin/google-chrome)"
+        if [[ -x "$chrome" ]] && version="$("$chrome" --version)" &&
+           [[ "$version" =~ ^Google\ Chrome\ ([0-9]+)\. ]] && (( BASH_REMATCH[1] >= 120 )); then
+          profile="$(mktemp -d)"
+          trap 'rm -rf "$profile"' EXIT
+          if timeout 15 "$chrome" --headless=new --disable-gpu --user-data-dir="$profile" --dump-dom about:blank >/dev/null; then
+            echo "Using $version"
+            echo "path=$chrome" >> "$GITHUB_OUTPUT"
+          fi
+        fi
+    - id: fallback
+      if: steps.system.outputs.path == ''
+      uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+      with:
+        chrome-version: stable
+        install-dependencies: true

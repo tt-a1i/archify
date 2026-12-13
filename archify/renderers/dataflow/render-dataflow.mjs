@@ -1,3 +1,4 @@
+import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
@@ -7,7 +8,8 @@ import { layoutReportFromSvg } from '../shared/layout-report.mjs';
 import { compileDataflow } from './dataflow-compiler.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
 
-if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+export async function renderFile() {
+  const runtime = rendererContext() ?? process;
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const { diagram: dataflow, template, outPath, sourceEvidence } = await loadDiagramWithBrandMarks({
     rendererDir: __dirname,
@@ -19,7 +21,7 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
     template, diagramType: 'dataflow', meta: dataflow.meta,
     cards: dataflow.cards, sourceEvidence, diagram: dataflow,
   };
-  const qualityProfile = process.env.ARCHIFY_QUALITY_PROFILE || dataflow.meta?.quality_profile;
+  const qualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE || dataflow.meta?.quality_profile;
   let svg;
   try {
     svg = compileDataflow({
@@ -41,9 +43,13 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
     for (const diagnostic of error?.archifyDiagnostics || []) recordDiagnostic(diagnostic);
     throw error;
   }
-  if (process.argv.includes('--layout-json')) {
-    console.log(JSON.stringify(layoutReportFromSvg(svg, 'dataflow'), null, 2));
+  if (runtime.argv.includes('--layout-json')) {
+    runtime.stdout.write(JSON.stringify(layoutReportFromSvg(svg, 'dataflow'), null, 2) + '\n');
   } else {
     writeDiagram({ ...artifact, outPath, svg, layoutReport: () => layoutReportFromSvg(svg, 'dataflow') });
   }
+}
+
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  await renderFile();
 }

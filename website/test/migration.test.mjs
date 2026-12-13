@@ -155,7 +155,10 @@ test('all existing non-page public URLs retain exact bytes outside the declared 
   function visit(dir, rel = '') {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const file = path.join(rel, entry.name);
-      if (entry.isDirectory()) visit(path.join(dir, entry.name), file);
+      if (entry.isDirectory()) {
+        if (file === 'evidence') assert.equal(fs.existsSync(path.join(dist, file)), false, 'internal docs/evidence must stay out of website dist');
+        else visit(path.join(dir, entry.name), file);
+      }
       else if (!pages.includes(file)) assert.deepEqual(publishedBytes(file), fs.readFileSync(path.join(docs, file)), file);
     }
   }

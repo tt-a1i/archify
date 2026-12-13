@@ -1,5 +1,5 @@
 import { esc, renderDefinitions, renderSemanticSigil } from '../shared/utils.mjs';
-import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
+import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, readLabelClipAttr, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
 import { resolveLegend, renderLegend as renderResolvedLegend, legendFootprint } from '../shared/legend.mjs';
 import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, renderBrandMark } from '../shared/brand-marks.mjs';
@@ -12,7 +12,7 @@ import { layout, stageX, nodeTextFit, flowStrokeWidth } from './dataflow-layout.
 let stageHeaderSegmenter;
 
 export function createDataflowOutput({
-  dataflow, nodes, viewBox, contextFontMinimum, sourceEvidence, compositionFrames,
+  dataflow, nodes, viewBox, qualityProfile, contextFontMinimum, sourceEvidence, compositionFrames,
   pathFor, flowSides, resolvedCrossoverFlows, resolvedLabelPoints, resolvedLabelRects,
   labelPoint, nodeSteps, automaticPorts,
 }) {
@@ -146,7 +146,10 @@ ${edge}
       const classification = flow.classification
         ? `\n        <text data-detail="fine" x="${lx}" y="${ly + 11 * (lines?.length || 1)}" class="t-dim" font-size="7" text-anchor="middle">${esc(flow.classification)}</text>`
         : '';
-      return `        <g data-detail="context" ${focusEdgeAttrs(flow.from, flow.to, flow.label, index, flow.id)}${changeEdgeAttrs(changeReview, flow)}>
+      const clip = flow.classification
+        ? readLabelClipAttr({ width, height }, flowLabelSize({ ...flow, classification: '' }, lines))
+        : '';
+      return `        <g data-detail="context" ${focusEdgeAttrs(flow.from, flow.to, flow.label, index, flow.id)}${changeEdgeAttrs(changeReview, flow)}${clip}>
           <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="4" class="c-mask"/>
           <text x="${lx}" y="${ly}" class="${edgeLabelAccent(flow.variant)}" font-size="8" text-anchor="middle">${text}</text>${classification}
         </g>`;
@@ -219,7 +222,7 @@ ${edge}
       // ratio, so without intrinsic-height the desktop Reader can neither narrow
       // nor scroll it and every default dataflow fails the browser gate.
       const readerFit = dataflow.meta?.viewBox ? '' : ' data-reader-fit="intrinsic-height"';
-      return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit} ${svgRootAttrs(dataflow.meta)} data-motion-choreography="stream">
+      return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit} ${svgRootAttrs(dataflow.meta, qualityProfile)} data-motion-choreography="stream">
 ${svgAccessibleText(dataflow.meta, 'dataflow')}
 ${renderDefinitions(changeMarkers)}
 

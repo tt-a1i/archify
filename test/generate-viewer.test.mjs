@@ -25,7 +25,8 @@ const intentMarker = '/* ARCHIFY:INTENT_TRACE */';
 const lensMarker = '/* ARCHIFY:SEMANTIC_LENS */';
 const routeMarker = '/* ARCHIFY:ROUTE_PROBE */';
 const focusMarker = '/* ARCHIFY:FOCUS */';
-const fragments = { fonts: fontsMarker, viewerCss: viewerCssMarker, analysisEntry: analysisEntryMarker, export: exportMarker, reader: marker, cleanup: cleanupMarker, chrome: chromeMarker, camera: cameraMarker, radar: radarMarker, motion: motionMarker, finder: finderMarker, outline: outlineMarker, tree: treeMarker, intent: intentMarker, lens: lensMarker, route: routeMarker, focus: focusMarker };
+const sketchMarker = '/* ARCHIFY:SKETCH_SURFACE */';
+const fragments = { fonts: fontsMarker, viewerCss: viewerCssMarker, analysisEntry: analysisEntryMarker, export: exportMarker, reader: marker, cleanup: cleanupMarker, chrome: chromeMarker, camera: cameraMarker, radar: radarMarker, motion: motionMarker, finder: finderMarker, outline: outlineMarker, tree: treeMarker, intent: intentMarker, lens: lensMarker, route: routeMarker, focus: focusMarker, sketch: sketchMarker };
 const fragmentFiles = (f, name) => Array.isArray(f[name]) ? f[name] : [f[name]];
 
 function fixture(t) {
@@ -67,6 +68,7 @@ function fixture(t) {
     lens: path.join(root, 'viewer/semantic-lens.js'),
     route: path.join(root, 'viewer/route-probe.js'),
     focus: path.join(root, 'viewer/focus.js'),
+    sketch: path.join(root, 'viewer/sketch-surface.js'),
     run: (...args) => spawnSync(process.execPath, [path.join(root, 'scripts/generate-viewer.mjs'), ...args], {
       cwd: os.tmpdir(), encoding: 'utf8',
     }),
@@ -242,12 +244,13 @@ test('assembly preserves literal replacement tokens, Unicode and source line end
   const tokens = "/* $& $' $` $$ 中文 */\r\n";
   const fonts = tokens + '/* === FONT TOKENS === */\r\n@font-face { src: url(data:font/woff2;base64,AA==); }\r\n';
   const cssSources = f.viewerCss.map((_, index) => `${tokens}\r\n:root { --index: ${index}; }\r\n`);
-  fs.writeFileSync(f.shell, `<style id="archify-fonts">\r\n${fontsMarker}\r\n</style><style>${viewerCssMarker}\r\n</style><style>${analysisEntryMarker}\n</style><script>\r\n${focusMarker}${routeMarker}${lensMarker}${intentMarker}${finderMarker}${outlineMarker}${treeMarker}${motionMarker}${radarMarker}${cameraMarker}${chromeMarker}${exportMarker}${marker}</script>\n`);
+  fs.writeFileSync(f.shell, `<style id="archify-fonts">\r\n${fontsMarker}\r\n</style><style>${viewerCssMarker}\r\n</style><style>${analysisEntryMarker}\n</style><script>\r\n${focusMarker}${routeMarker}${lensMarker}${intentMarker}${finderMarker}${outlineMarker}${treeMarker}${motionMarker}${radarMarker}${cameraMarker}${chromeMarker}${sketchMarker}${exportMarker}${marker}</script>\n`);
   f.viewerCss.forEach((file, index) => fs.writeFileSync(file, cssSources[index]));
   fs.writeFileSync(f.fonts, fonts);
   fs.writeFileSync(f.analysisEntry, css);
   fs.writeFileSync(f.export, reader + cleanupMarker);
   fs.writeFileSync(f.cleanup, reader);
+  fs.writeFileSync(f.sketch, reader);
   fs.writeFileSync(f.chrome, reader);
   fs.writeFileSync(f.camera, reader);
   fs.writeFileSync(f.radar, reader);
@@ -268,7 +271,7 @@ test('assembly preserves literal replacement tokens, Unicode and source line end
   const indentedEntry = '    /* === TOKENS === */\r\n    :root { --x: 1; }';
   assert.equal(
     fs.readFileSync(f.output, 'utf8'),
-    `<style id="archify-fonts">\r\n${fonts}</style><style>${indentedCss}</style><style>${indentedEntry}\n</style><script>\r\n${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}${reader}</script>\n`,
+    `<style id="archify-fonts">\r\n${fonts}</style><style>${indentedCss}</style><style>${indentedEntry}\n</style><script>\r\n${reader.repeat(15)}</script>\n`,
   );
   assert.equal(f.run('--check').status, 0);
 });

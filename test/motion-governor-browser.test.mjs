@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { once } from 'node:events';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { renderFixture } from './helpers/cli.mjs';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
@@ -36,26 +35,19 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     const input = path.join(scratch, mode + '.json');
     fs.writeFileSync(input, JSON.stringify(doc));
     files[mode] = path.join(scratch, mode + '.html');
-    execFileSync(process.execPath, [path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`), input, files[mode]]);
+    await renderFixture(mode, input, files[mode]);
     if (mode === 'tree') {
       doc.nodes.find(n=>n.id==='orders').collapsed=true;
       fs.writeFileSync(input, JSON.stringify(doc));
       files.treeCollapsed = path.join(scratch, 'tree-collapsed.html');
-      execFileSync(process.execPath, [path.join(skillRoot, 'renderers/tree/render-tree.mjs'), input, files.treeCollapsed]);
+      await renderFixture(mode, input, files.treeCollapsed);
     }
   }
   // Old standalone static HTML still has an inert Governor. New renders default to motion.
   files.static = path.join(scratch, 'static.html');
   fs.writeFileSync(files.static, fs.readFileSync(files.architecture, 'utf8').replace(' data-animation="trace"', ''));
   const browser = new ChromeVisualBrowser(chrome);
-  t.after(async () => {
-    if (browser.child.exitCode === null && browser.child.signalCode === null) {
-      const exited = once(browser.child, 'exit', { signal: AbortSignal.timeout(5000) }).catch(() => {});
-      await Promise.race([browser.cdp.send('Browser.close').catch(() => {}), exited]);
-      await exited;
-    }
-    await browser.close();
-  });
+  t.after(() => browser.close());
   await browser.sessionPromise;
   let session;
   let browserContextId;
@@ -207,8 +199,12 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
               overlays.every(o=>o.style.getPropertyValue('--flow-delay')!=='');
           }),
           nodeAnims:Array.from(document.querySelectorAll('[data-animate="node"]'), e=>e.getAnimations().map(a=>a.animationName))})`);
+        // The head rests at zero between relays. A busy renderer can finish
+        // the geometry probe above after landing, so sample during travel.
         const movement = await run(`(async () => {
-          const flow=document.querySelector('.ambient-flow-head'), before=parseFloat(getComputedStyle(flow).strokeDashoffset), start=performance.now();
+          const flow=document.querySelector('.ambient-flow-head');
+          await motionWait(()=>parseFloat(getComputedStyle(flow).strokeDashoffset)>0);
+          const before=parseFloat(getComputedStyle(flow).strokeDashoffset), start=performance.now();
           await motionWait(()=>performance.now()-start>150);
           return {before,after:parseFloat(getComputedStyle(flow).strokeDashoffset)};
         })()`);

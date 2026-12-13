@@ -1,3 +1,4 @@
+import { rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadDiagram, writeDiagram } from '../shared/cli.mjs';
@@ -57,10 +58,11 @@ function compileErd(er, { template, sourceEvidence, discoverFixes = true }) {
   };
 }
 
-if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+export async function renderFile() {
+  const runtime = rendererContext() ?? process;
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const layoutJsonMode = process.argv.includes('--layout-json');
-  const cliArgs = process.argv.filter((arg) => arg !== '--layout-json');
+  const layoutJsonMode = runtime.argv.includes('--layout-json');
+  const cliArgs = runtime.argv.filter((arg) => arg !== '--layout-json');
   const { diagram, template, outPath, sourceEvidence } = loadDiagram({
     rendererDir: __dirname,
     diagramType: 'erd',
@@ -73,7 +75,7 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
   if (layoutJsonMode) {
     // No process.exit() here: let the write drain first, since exit would
     // discard the part of the report still buffered for a pipe.
-    process.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
+    runtime.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
   } else {
     writeDiagram({
       outPath,
@@ -86,4 +88,8 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
       layoutReport: buildLayoutReport,
     });
   }
+}
+
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  await renderFile();
 }

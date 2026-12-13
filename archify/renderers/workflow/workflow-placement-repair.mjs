@@ -1,4 +1,5 @@
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
+import { hasVerticalStack, singleColumnChain } from './workflow-layout.mjs';
 
 // One optional placement proposal for a failed readable workflow.
 // Never applied to the authored input; the compiler verifies the complete result.
@@ -153,6 +154,65 @@ export function separateWorkflowCellPeers(input, overlaps) {
     value: yOffset,
   }]);
   return { proposed, changes };
+}
+
+// Enough to cover every pair of five outcomes without an unbounded compile loop.
+const MAX_STACK_EXIT_SWAP_PROBES = 10;
+
+export function* proposeStackExitRepairs(input, conflicts) {
+  if (input.lanes.length < 2 || input.nodes.length > 64) return;
+  if (hasVerticalStack(input)) {
+    const proposed = cloneWorkflowForRepair(input);
+    const changes = [];
+    for (const [index, node] of proposed.nodes.entries()) {
+      if (node.yOffset === undefined) continue;
+      delete node.yOffset;
+      changes.push({ op: 'remove', path: `/nodes/${index}/yOffset` });
+    }
+    if (!singleColumnChain(proposed)?.exits.length) return;
+    yield {
+      proposed, changes, kind: 'optional-stack-spacing',
+      instruction: 'If all row offsets are flexible, omit yOffset from every node together.',
+    };
+    return;
+  }
+
+  if (input.groups?.length || input.phases?.length) return;
+  const chain = singleColumnChain(input);
+  if (!chain?.exits.length) return;
+  const terminalIds = new Set(chain.exits.map(edge => edge.to));
+  const terminals = input.nodes.filter(node => terminalIds.has(node.id))
+    .sort((a, b) => a.lane.localeCompare(b.lane) || a.col - b.col || a.id.localeCompare(b.id));
+
+  // Diagnostic indexes follow authored edge order. Converging exits can
+  // implicate just one outcome even when swapping two others clears the route.
+  const pairKey = (a, b) => JSON.stringify([a, b].sort());
+  const implicated = new Set();
+  for (const { subject, evidence } of conflicts) {
+    const a = input.edges[subject?.index]?.to;
+    const b = input.edges[evidence?.otherRelationship?.index]?.to;
+    if (a && b && a !== b) implicated.add(pairKey(a, b));
+  }
+
+  const priority = [], remaining = [];
+  for (const [index, left] of terminals.entries()) {
+    for (const right of terminals.slice(index + 1)) {
+      if (left.lane !== right.lane || left.col === right.col) continue;
+      const pairs = implicated.has(pairKey(left.id, right.id)) ? priority : remaining;
+      pairs.push([left, right]);
+    }
+  }
+  for (const [left, right] of [...priority, ...remaining].slice(0, MAX_STACK_EXIT_SWAP_PROBES)) {
+    const i = input.nodes.indexOf(left), j = input.nodes.indexOf(right);
+    const proposed = cloneWorkflowForRepair(input);
+    proposed.nodes[i].col = right.col;
+    proposed.nodes[j].col = left.col;
+    yield {
+      proposed, kind: 'optional-node-placement',
+      changes: [i, j].map(index => ({ op: 'replace', path: `/nodes/${index}/col`, value: proposed.nodes[index].col })),
+      instruction: `If the terminal columns are flexible, swap the columns of "${left.id}" and "${right.id}".`,
+    };
+  }
 }
 
 export function rankedWorkflowPlacement(input, { resetMovedOffsets = false } = {}) {

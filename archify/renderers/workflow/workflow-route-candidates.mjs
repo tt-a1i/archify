@@ -12,6 +12,21 @@ import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry
 import { routeMatchesPresetFamily } from './workflow-pins.mjs';
 
 const COST_MILLI_SCALE = 1000;
+export const TRACK_PITCH_PX = 12;
+const MAX_STACK_WRAP_TRACKS = 5; // Bound the search per port pair on dense stacks.
+
+function* symmetricTrackOffsets(pitch, levels) {
+  yield 0;
+  for (let rank = 1; rank <= levels; rank++) {
+    yield -rank * pitch;
+    yield rank * pitch;
+  }
+}
+
+const STACK_GAP_OFFSETS = [...symmetricTrackOffsets(TRACK_PITCH_PX, 1)];
+// Both ordinary gap centers already have candidates.
+const EXTRA_GAP_OFFSETS = [...symmetricTrackOffsets(TRACK_PITCH_PX, 2)].slice(1);
+
 const READABLE_CANDIDATE_COST_PRIORITY = Object.freeze([
   'properCrossingCount',
   'unrelatedBendContactCount',
@@ -57,7 +72,7 @@ const OUTWARD_SIDE_VECTOR = Object.freeze({
   bottom: [0, 1],
 });
 
-function outwardStub(point, side, distance = 16) {
+function outwardStub(point, side, distance = HARD_ROUTE_RHYTHM.interior) {
   const [dx, dy] = OUTWARD_SIDE_VECTOR[side] || [0, 0];
   return [point[0] + dx * distance, point[1] + dy * distance];
 }
@@ -79,7 +94,7 @@ function corridorViaY(start, end, fromSide, toSide, y) {
   return [startStub, [startStub[0], y], [endStub[0], y], endStub];
 }
 
-export function corridorViaX(start, end, fromSide, toSide, x, stub = 16) {
+export function corridorViaX(start, end, fromSide, toSide, x, stub = HARD_ROUTE_RHYTHM.interior) {
   const startStub = outwardStub(start, fromSide, stub);
   const endStub = outwardStub(end, toSide, stub);
   return [startStub, [x, startStub[1]], [x, endStub[1]], endStub];
@@ -134,7 +149,7 @@ export function compareCost(left, right) {
   return 0;
 }
 
-export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }) {
+export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, leftmostNodeEdge, rightmostNodeEdge }) {
   const {
     layoutFeedback, workflow, sourceIndexes, layout, workflowLegendEntries, minimumCanvasWidth,
     autoHeight, laneHeight, laneTop, workflowLegendRects, nodes, workflowCompositionFrames,
@@ -723,22 +738,42 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
       { family: 'outside-right', via: corridorViaX(start, end, fromSide, toSide, outsideRight) },
       { family: 'top-corridor', via: corridorViaY(start, end, fromSide, toSide, topY) },
       { family: 'bottom-corridor', via: corridorViaY(start, end, fromSide, toSide, bottomY) },
+    ];
+    if (layout.stackExits.length && from.lane !== to.lane) {
+      // Keep the original outside-right first for the canvas expansion fallback.
+      const { interior, endpoint: wrapPitch } = HARD_ROUTE_RHYTHM;
+      const firstX = rightmostNodeEdge + interior;
+      const trackCount = Math.min(layout.stackExits.length, MAX_STACK_WRAP_TRACKS);
+      for (let rank = 0; rank < trackCount; rank++) {
+        const x = firstX + rank * wrapPitch;
+        if (x >= outsideRight) break;
+        // Match the bottom clearance to the wrap so adjacent turns stay separate.
+        const stub = layoutFeedback.nestStackExits && toSide === 'bottom' ? x - rightmostNodeEdge : interior;
+        rawCandidates.push({ family: 'outside-right', via: corridorViaX(start, end, fromSide, toSide, x, stub) });
+      }
+      // Turn clear of the widest stage before entering the biased lane gap.
+      if (fromSide === 'left' && (toSide === 'top' || toSide === 'bottom')) {
+        const x = leftmostNodeEdge - interior;
+        for (const offset of STACK_GAP_OFFSETS) {
+          const y = laneGapY + offset;
+          rawCandidates.push({ family: 'lane-gap-corridor', via: [[x, start[1]], [x, y], [end[0], y]] });
+        }
+      }
+    }
+    rawCandidates.push(
       // A full 16px stub may put a cross-lane arrival through a lane title.
       // Try the existing hard minimum too; the same feasibility and route
       // interaction checks decide whether this opens a clear outer corridor.
       ...(layoutFeedback.reverseSourcePorts ? [{ family: 'outside-left-short-stubs', via: corridorViaX(start, end, fromSide, toSide, outsideLeft, HARD_ROUTE_RHYTHM.endpoint) },
       { family: 'outside-right-short-stubs', via: corridorViaX(start, end, fromSide, toSide, outsideRight, HARD_ROUTE_RHYTHM.endpoint) }] : []),
       // Offset tracks let several routes through one gap run side by side.
-      ...[-12, 12, -24, 24].flatMap((offset) => [
+      ...EXTRA_GAP_OFFSETS.flatMap((offset) => [
         { family: 'lane-gap-corridor', via: corridorViaY(start, end, fromSide, toSide, laneGapY + offset) },
         { family: 'column-gap-corridor', via: corridorViaX(start, end, fromSide, toSide, midX + offset) },
       ]),
-    ].map((candidate) => ({
-      ...candidate,
-      // Failed-route diagnostics also inspect rejected candidates. Keep their
-      // complete geometry before filtering for feasible routes.
-      points: joinRoutePoints(start, candidate.via, end),
-    }));
+    );
+    // Diagnostics also inspect the geometry of rejected candidates.
+    for (const candidate of rawCandidates) candidate.points = joinRoutePoints(start, candidate.via, end);
     const candidates = rawCandidates.map((candidate, ordinal) => ({
       ...candidate,
       ordinal: ordinalOffset + ordinal,

@@ -51,3 +51,29 @@
 .copy-status { margin:0; font-size:.85rem; color:var(--text-2); }
 .copy-status:empty { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 @media(max-width:520px) { .task-evidence { grid-template-columns:1fr; } }
+
+.case-quick-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem 1.5rem; margin:1.25rem 0; padding:1rem; background:var(--surface); border:1px solid var(--line-hi); border-radius:12px; font-size:.92rem; }
+.case-quick-actions > * { min-width:0; }
+@media(max-width:640px) {
+  /* Pair the original column headings with the first row, then repeat labels on later rows. */
+  .article-body > p:has(#pr-diff) ~ table {
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    & thead, & tbody, & tr { display:contents; }
+    & th, & td { min-width:0; }
+    & th:first-child { grid-row:1; }
+    & th:nth-child(2) { grid-row:3; }
+    & th:nth-child(3) { grid-row:5; }
+    & th:nth-child(4) { grid-row:7; }
+    & tr + tr td:first-child { margin-top:1rem; }
+    & tr + tr td::before { display:block; font-weight:600; }
+    & tr + tr td:first-child::before { content:'Before'; }
+    & tr + tr td:nth-child(2)::before { content:'After'; }
+    & tr + tr td:nth-child(3)::before { content:'Source'; }
+    & tr + tr td:last-child::before { content:'Unproven'; }
+    &:lang(zh) tr + tr td:first-child::before { content:'变更前'; }
+    &:lang(zh) tr + tr td:nth-child(2)::before { content:'变更后'; }
+    &:lang(zh) tr + tr td:nth-child(3)::before { content:'源码位置'; }
+    &:lang(zh) tr + tr td:last-child::before { content:'尚未证明'; }
+  }
+}

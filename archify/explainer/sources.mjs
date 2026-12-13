@@ -211,16 +211,19 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
     }
   }
 
-  // Reuse the base64 payload already kept by dependencies without retaining a second full-file buffer.
+  // The pinned file is read once per object (and credential-scanned in full
+  // before any excerpt is taken), but only the cited line range is frozen:
+  // a shared page must never carry whole unreferenced source files.
   const frozenFiles = new Map();
   function readPinnedBytes(object, index) {
-    const frozen = frozenFiles.get(object);
-    return frozen ? Buffer.from(frozen.contentBase64, 'base64')
-      : gitBytes(context, repoRoot, ['show', object], `/sources/${index}`);
-  }
-  function freezePinnedBytes(object, bytes) {
-    if (!frozenFiles.has(object)) frozenFiles.set(object, digest(bytes));
+    if (!frozenFiles.has(object)) frozenFiles.set(object, gitBytes(context, repoRoot, ['show', object], `/sources/${index}`));
     return frozenFiles.get(object);
+  }
+  const frozenExcerpts = new Map();
+  function freezeExcerpt(object, lines, excerpt) {
+    const key = `${object}:${lines[0]}-${lines[1]}`;
+    if (!frozenExcerpts.has(key)) frozenExcerpts.set(key, digest(Buffer.from(excerpt, 'utf8')));
+    return frozenExcerpts.get(key);
   }
 
   let repository = null;
@@ -270,7 +273,7 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
         if (text.includes('\0') || containsExplainerSecret(text, entry.path)) fail(context, `/sources/${index}`, 'code', 'secret-content',
           'This source cannot be displayed because it contains sensitive or binary content.', 'Use a public source file without secrets.');
         result.text = text.split(/\r\n|\n|\r/).slice(entry.lines[0] - 1, entry.lines[1]).join('\n');
-        const frozen = freezePinnedBytes(object, bytes);
+  const frozen = freezeExcerpt(object, entry.lines, result.text);
         Object.assign(result, { sha256: frozen.sha256, bytes: frozen.bytes });
         dependencies.push(Object.freeze({ kind: 'repository', id: entry.id, path: entry.path, revision: repository.revision, ...frozen }));
       }
@@ -293,9 +296,10 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
         const bytes = readPinnedBytes(object, index);
         const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
         if (text.includes('\0') || containsExplainerSecret(text, entry.path)) continue;
-        const frozen = freezePinnedBytes(object, bytes);
+      const excerpt = text.split(/\r\n|\n|\r/).slice(entry.lines[0] - 1, entry.lines[1]).join('\n');
+      const frozen = freezeExcerpt(object, entry.lines, excerpt);
         sources[entry.id] = Object.freeze({ id: entry.id, ...(entry.title === undefined ? {} : { title: entry.title }), revision: verified.repository.revision, path: reference.path,
-          lines: Object.freeze([...entry.lines]), ...(reference.href ? { url: reference.href } : {}), text: text.split(/\r\n|\n|\r/).slice(entry.lines[0] - 1, entry.lines[1]).join('\n'), sha256: frozen.sha256, bytes: frozen.bytes });
+          lines: Object.freeze([...entry.lines]), ...(reference.href ? { url: reference.href } : {}), text: excerpt, sha256: frozen.sha256, bytes: frozen.bytes });
         dependencies.push(Object.freeze({ kind: 'repository', id: entry.id, path: entry.path, revision: verified.repository.revision, ...frozen }));
         repository ||= Object.freeze({ ...verified.repository });
       } catch {}
@@ -356,9 +360,16 @@ export function validateRetainedExplainerCharts(document, {
     }
     const bytes = Buffer.from(frozen.contentBase64, 'base64');
     const relative = frozen.path || block.data.path;
-    let built;
-    try { built = chartFromData(bytes, relative, block.data, { quality }); } catch { built = { error: 'The data file is not UTF-8 text.' }; }
-    const chart = built.error ? built : compileExplainerChart(built.text);
+    let chart;
+    if (frozen.series === true) {
+      // A trimmed page binds the chart to its plotted series, not the raw
+      // data file: the frozen bytes are already the Mermaid series text.
+      chart = compileExplainerChart(bytes.toString('utf8'));
+    } else {
+      let built;
+      try { built = chartFromData(bytes, relative, block.data, { quality }); } catch { built = { error: 'The data file is not UTF-8 text.' }; }
+      chart = built.error ? built : compileExplainerChart(built.text);
+    }
     if (chart.error) {
       try {
         fail(context, pointer, 'chart', 'chart-data', chart.error, chart.fix || CHART_EXAMPLE);

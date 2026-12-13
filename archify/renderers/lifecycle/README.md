@@ -99,6 +99,11 @@ remain subject to the corridor check.
 - Treat the main path as the story: about six phases at most.
 - Put interruptions, waits and exits off the main path; the renderer places them.
 - Give an exit shared by several phases one label, such as “cancel”.
-- A recoverable failure needs a real transition back.
+- If the same attempt resumes, draw a transition back to an active state.
+  A “retry” card alone leaves the failure terminal.
+- If retry creates a new attempt ID, give the old attempt’s `failed` state no
+  outgoing transitions. Even `failed` → `queued` removes its final border.
+  Branch before `failed` to a separate terminal handoff outcome, or use a
+  Workflow with separate attempt lanes to show both attempts in full.
 - Use `success` for completion, `failure` for failure exits, `waiting` for
   pauses, and `decision` for quality gates.

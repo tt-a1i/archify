@@ -24,10 +24,24 @@ Agent 会在极短时间内帮你选定最贴合问题的结构——覆盖**十
 | 排版美感与防乱 | 确定性路由+浏览器检查+双主题 | 节点多易连线交叉 | 取决于手工或画布微调 | 自动静态排版 |
 | 阅读交互体验 | 聚焦/链路高亮/图文同步亮/导出 | 多为静态 SVG | 导出后为静态图 | 多为静态图 |
 | 一页式解答能力 | 结论+图+表+步骤+溯源并排 | 不支持 | 不支持 | 不支持 |
-| 交付与扩展性 | 独立 HTML，可对话继续加功能 | 依赖宿主 Markdown | 云端/画布文件 | 依赖渲染服务 |
+| 交付与扩展性 | 独立 HTML，可对话继续加功能 | 依赖宿主 Markdown | 云端/画布文件 | 本地 CLI 或 CI 导出静态图 |
 | 最适合的场景 | 高颜值快速讲透复杂万物 | GitHub 小型示意图 | 多人实时涂鸦讨论 | 纯文本 CI 版本流 |
 
 这张表对比的是默认定位与强项。熟练作者同样可以把 Mermaid 写得很干净，几分钟的 Excalidraw 草图也常比正式图表更适合即时对齐——选型只需围绕读者的使用方式。
+
+### 订单流程变更时，工程团队怎么选
+
+| 评审问题 | Mermaid | draw.io | D2 | Archify | ProcessOn |
+| --- | --- | --- | --- | --- | --- |
+| 源文件与 Git diff | Markdown 或 .mmd，逐行比对连线 | .drawio XML，坐标或压缩会干扰比对 | .d2 文本，逐行比对关系 | 结构化 JSON，核对 ID 和边 | 云端文档，通常查看版本记录 |
+| 连线重叠 | 宿主支持时试 Dagre 或 ELK | 手动拖拽折点和端点 | 本地 CLI 可选 dagre、ELK 或另装 TALA | 确定性路由，原生图做真实浏览器检查 | 在画布上手动调整 |
+| 生成后能拖拽吗 | 改文本再渲染 | 能，重开源文件 | 改文本再渲染 | 改 JSON 再生成，阅读器用于追踪 | 能，需编辑权限 |
+| 创作与离线阅读 | 本地工具免账号，导出图片离线读 | 桌面版免登录读写本地文件 | 本地 CLI 和离线 SVG 均无需云账号 | Agent 账号依环境而定，本地用 Node.js 生成，离线读 HTML 免登录 | 在线协作通常需账号，导出图片可离线读 |
+| GitHub README 原生渲染 | 支持 mermaid 代码块 | 嵌入导出图 | 嵌入导出图 | 嵌图并链接 HTML | 嵌图或分享链接 |
+| 架构变更与 PR 溯源 | 将改动的边链接到代码 | 对照前后图，标注提交 | 对照文本差异、CI 图片与代码 | 比对 JSON，沿节点核查已附的文件和提交 | 在评审中附版本快照和代码链接 |
+| 谁核实事实 | 作者核对条件 | 设计者核对交接 | 维护者核对依赖 | 评审者对照指定提交核实 | 流程负责人确认规则 |
+
+PlantUML 和 D2 都能在本地或 CI 静态出图。[D2 本地 CLI](https://www.d2lang.com/tour/exports/) 执行 `d2 order.d2` 默认导出 SVG 文件 `order.svg`。先用 `d2 layout` 查看[已安装的布局引擎](https://d2lang.com/tour/layouts/)，再比较走线。
 
 <span id="boundaries" class="section-anchor" aria-hidden="true"></span>
 
@@ -39,11 +53,16 @@ Agent 会在极短时间内帮你选定最贴合问题的结构——覆盖**十
 - **选 PlantUML 或 D2**：团队已将纯文本图表接入 CI 流水线，追求文本行级 diff 或高密度形式化 UML 记号。
 - **选 LikeC4**：团队需要专门面向 C4 架构分层的强类型 Architecture-as-Code DSL，并在代码库中持续维护模型关系。
 - **选 BI 或可观测性工具**：需要监控实时在线指标、告警大盘或实时链路采样；Archify 交付的是创作好的静态 HTML 成品，而非监控后端。
-- **选云端托管协作平台（如 Eraser.io）**：需要账号权限体系与多人同时编辑同一张云端画布；Archify 主打本地、免登录、无依赖交付。
 
 对比**开源 Coding Agent 画图 Skill** 时，如果需要按官网配色和字体制作品牌化的编辑级图稿，选支持 50+ 图表类型的 [Diagram Design](https://github.com/cathrynlavery/diagram-design)。如果需要团队在 diagrams.net 里继续拖动图形微调、在源数据更新后保留人工排版，或在 CI 中审查基础设施 `.drawio` 图的变更，选 [drawio-skill](https://github.com/Agents365-ai/drawio-skill)。如果需要风格化的技术 SVG 或经过校验的循环 GIF，并希望同一图表模型能与 Draw.io 和 Excalidraw 互换，选 [Fireworks Tech Graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph)。如果需要评审者双击打开零依赖的离线 HTML 图，搜索定位并追踪受影响的上下游链路，再按固定提交核对仓库静态诊断发现或 PR 代码变更导览背后的源码，选 **Archify**（例如[结账队列 Demo PR](https://github.com/tt-a1i/pr-lens-demo/pull/5)）。
 
-同时，Archify 也不承诺无损解析全部 Mermaid 高级语法、无需引导就自动看懂任意超大型仓库，或仅靠结构校验替现实业务的真实性背书——工具保证排版干净与渲染可信，事实把关仍属于创作者。
+### 同一套订单系统，谁来处理支付失败？
+
+用 **Excalidraw** 开设计会，大家一起拖动人工审核节点，讨论由哪个团队负责。规则定下来后，用 **Mermaid** 把重试条件写进代码旁的 README。评审者需要离线单独追踪失败路径、反查责任方时，再用 **Archify** 交付可点选的 HTML。
+
+迁移前先缩短标签，对比 `flowchart LR` 和 `flowchart TD`。宿主版本和配置允许时，再试 [Dagre 与 ELK](https://mermaid.js.org/config/layouts)。回到实际 README 预览，如果能分清退回补件和银行重试，也能找到放行和取消两个出口，就保留 Mermaid。本地预览与宿主渲染可能不同。
+
+需要在同一份文档里保留评论、管理权限和多人同时编辑时，选 **Eraser.io** 或 **ProcessOn**。分享前确认访客能否打开。离线导出只保留当时的版本，后续修改不会同步。
 
 <span id="workflows" class="section-anchor" aria-hidden="true"></span>
 
@@ -55,7 +74,48 @@ Agent 会在极短时间内帮你选定最贴合问题的结构——覆盖**十
 
 ### 2. 把越画越乱的 Mermaid 草稿快速“挽救成成品”
 
-如果手头的 Mermaid 已经节点密密麻麻、连线四处穿模，直接把源码贴给配置好的 Agent，让它用 Archify 重新理清逻辑并产出带聚焦和高亮追踪的 HTML。详见 [Mermaid 输入指南](agent-diagrams.html#mermaid-input)。注意这**不是无损转换**：Agent 会理解图中的真实关系并重写出干净的 JSON，而不会机械保留原草稿里的样式指令或前端回调。
+这份订单示例有两条容易混淆的回路。风控把可疑订单升级给人工审核，缺材料就补件后重审。银行临时失败且还有重试额度才退避重试，拒付或额度耗尽则取消订单。
+
+```mermaid
+flowchart LR
+  subgraph Review
+    proof[Collect proof]
+    review{Manual review}
+    deny[Record denial]
+    cancel[Cancel order]
+  end
+  subgraph Checkout
+    submit[Submit order]
+    risk{Risk screen}
+    pay[Request payment]
+    ship[Release order]
+  end
+  subgraph Payments
+    wait[Back off]
+    result{Bank response}
+    fail[Log failure]
+    receipt[Issue receipt]
+  end
+  submit --> risk
+  risk -->|Clear| pay
+  pay --> result
+  result -->|Paid| receipt
+  receipt --> ship
+  risk -->|Escalate| review
+  review -->|Approve| pay
+  review -->|Reject| deny
+  deny --> cancel
+  review -->|Incomplete| proof
+  proof -->|Resubmit| review
+  result -->|Retryable| wait
+  wait -->|Retry| pay
+  result -->|Final| fail
+  fail --> cancel
+```
+
+并排打开[已校验的交互成品](cases/mermaid-migration.workflow.html)和 [workflow JSON 源文件](cases/mermaid-migration.workflow.json)，按名称把三个子图对应到泳道。重绘保留了 12 个节点、15 条有向边以及 3 个判断点的全部 8 个分支标签。沿 `Incomplete` 经 `proof` 回到 `review`，再沿 `Retryable` 经 `wait` 回到 `pay`。最后确认 `Final` 走向取消，不再发起扣款。
+
+按 [Mermaid 输入指南](agent-diagrams.html#mermaid-input)让 Agent 按语义重绘。这不是无损转换器，不保留 Mermaid 的 `classDef` 样式、`click` 回调或宿主特定布局参数。此例已通过 `finalize --quality showcase` 的结构校验、交付检查、成品检查和真实浏览器检查。重试规则仍需订单负责人核实。
 
 ### 3. 一张图讲不完的问题：用 Explainer 图文联动一页讲透
 

@@ -1,11 +1,11 @@
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { renderFixture, runFast } from './helpers/cli.mjs';
 import { ChromeVisualBrowser, findChrome, runVisualCheck } from '../archify/bin/visual-check.mjs';
 import { isolatedVisualBrowser } from './helpers/isolated-visual-browser.mjs';
 import { DESKTOP_READABILITY_VIEWPORT, MIN_PROJECTED_NODE_TEXT_PX } from '../archify/renderers/shared/desktop-readability.mjs';
@@ -14,9 +14,28 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
 
-test('waterfall axis labels stay distinct and inside the SVG at nonzero origins', {
-  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
-}, async (t) => {
+async function build(args) {
+  const result = await runFast(args);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+}
+
+describe('desktop reader artifacts', { concurrency: 2 }, () => {
+  const options = { skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.' };
+  test('waterfall axis labels stay distinct and inside the SVG at nonzero origins', options, waterfallLabels);
+  test('default sequence and dataflow canvases fit the real desktop reader without changing explicit geometry', options, defaultCanvases);
+  test('a compact lifecycle shows its transition card on the first desktop screen', options, lifecycleCard);
+  test('visual-check collects nested ID-less semantic edge text for every renderer family', options, nestedEdgeText);
+  test('production showcase is readable in the real 1440 by 900 adaptive reader', options, productionShowcase);
+  test('route-expanded intrinsic architecture preserves reading size with ordinary page scroll', options, expandedArchitecture);
+  test('extreme intrinsic architecture keeps readable page scroll below first-screen fit', options, extremeArchitecture);
+  test('offline intrinsic workflows fit while authored overflow still identifies lane frames', options, offlineWorkflows);
+  test('a 1px width-first remainder is declared instead of failing browser containment', options, widthRemainder);
+  test('issue #250 tall intrinsic workflow uses reading width and permits readable page scroll', options, tallWorkflow);
+  test('issue #250 five-stage stack retains reading scale within the automatic enlargement cap', options, fiveStageWorkflow);
+  test('authored Architecture canvas keeps its scale and accepts readable document scrolling', options, authoredArchitecture);
+});
+
+async function waterfallLabels(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-axis-labels-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const browser = new ChromeVisualBrowser(chromePath);
@@ -31,7 +50,7 @@ test('waterfall axis labels stay distinct and inside the SVG at nonzero origins'
       fs.writeFileSync(input, JSON.stringify({ schema_version: 1, diagram_type: 'waterfall',
         meta: { title: 'Recorded range', evidence: 'illustrative', unit: 'ms' }, layout,
         spans: [{ id: 'request', name: 'Request', ...timing }] }));
-      execFileSync(process.execPath, [path.join(skillRoot, 'renderers/waterfall/render-waterfall.mjs'), input, artifactPath]);
+      await renderFixture('waterfall', input, artifactPath);
       for (const theme of ['light', 'dark']) {
         await browser.inspect({ artifactPath, width: 1280, height: 900, theme });
         const session = await browser.sessionPromise;
@@ -56,11 +75,9 @@ test('waterfall axis labels stay distinct and inside the SVG at nonzero origins'
   } finally {
     await browser.close();
   }
-});
+}
 
-test('default sequence and dataflow canvases fit the real desktop reader without changing explicit geometry', {
-  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
-}, async () => {
+async function defaultCanvases() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-default-reader-'));
   const cases = [
     ['sequence', {
@@ -88,7 +105,7 @@ test('default sequence and dataflow canvases fit the real desktop reader without
         const candidate = structuredClone(doc);
         if (authored) candidate.meta.viewBox = viewBox;
         fs.writeFileSync(input, JSON.stringify(candidate));
-        execFileSync(process.execPath, [path.join(skillRoot, 'bin/archify.mjs'), 'render', type, input, artifact]);
+        await build(['render', type, input, artifact]);
         const result = await runVisualCheck({ artifactPath: artifact, chromePath });
         if (authored) {
           assert.equal(result.exitCode, 1, `${type}: explicit narrow canvas still requires repair`);
@@ -106,11 +123,9 @@ test('default sequence and dataflow canvases fit the real desktop reader without
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-});
+}
 
-test('a compact lifecycle shows its transition card on the first desktop screen', {
-  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
-}, async (t) => {
+async function lifecycleCard(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-lifecycle-card-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const input = path.join(directory, 'input.json');
@@ -137,7 +152,7 @@ test('a compact lifecycle shows its transition card on the first desktop screen'
   }));
   const deployment = path.join(directory, 'deployment-release.html');
   for (const [source, output] of [[input, compact], [path.join(skillRoot, 'examples/deployment-release.lifecycle.json'), deployment]]) {
-    execFileSync(process.execPath, [path.join(skillRoot, 'bin/archify.mjs'), 'render', 'lifecycle', source, output]);
+    await build(['render', 'lifecycle', source, output]);
   }
   const browser = new ChromeVisualBrowser(chromePath);
   try {
@@ -168,11 +183,9 @@ test('a compact lifecycle shows its transition card on the first desktop screen'
   } finally {
     await browser.close();
   }
-});
+}
 
-test('visual-check collects nested ID-less semantic edge text for every renderer family', {
-  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
-}, async () => {
+async function nestedEdgeText() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-visual-edge-collector-'));
   const browser = new ChromeVisualBrowser(chromePath);
   const cases = [
@@ -186,10 +199,9 @@ test('visual-check collects nested ID-less semantic edge text for every renderer
     await browser.sessionPromise;
     for (const [index, [type, input]] of cases.entries()) {
       const artifact = path.join(tmp, `${type}.html`);
-      execFileSync(process.execPath, [
-        path.join(skillRoot, 'bin', 'archify.mjs'), 'render', type,
+      await build(['render', type,
         path.join(skillRoot, input), artifact, '--quality', 'showcase',
-      ], { cwd: skillRoot, encoding: 'utf8' });
+      ]);
       const edge = index % 2
         ? `<g data-edge-from="collector-${type}" data-edge-to="reader-${type}"><g data-detail="context"><text x="1" y="1" font-size="5">nested semantic edge</text><text data-detail="fine" x="1" y="2" font-size="1">fine edge annotation</text></g></g>`
         : `<g data-edge-from="collector-${type}" data-edge-to="reader-${type}" data-detail="context"><text x="1" y="1" font-size="5">same-group semantic edge</text><g data-detail="fine"><text x="1" y="2" font-size="1">fine nested annotation</text></g></g>`;
@@ -214,7 +226,7 @@ test('visual-check collects nested ID-less semantic edge text for every renderer
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   }
-});
+}
 
 const issue250TallGroup = {
   schema_version: 2,
@@ -259,21 +271,18 @@ const issue250FiveStageGroup = {
   ],
 };
 
-test('production showcase is readable in the real 1440 by 900 adaptive reader', {
-  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
-}, async () => {
+async function productionShowcase() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-desktop-reader-'));
   const artifact = path.join(tmp, 'production-deployment.html');
   try {
-    execFileSync(process.execPath, [
-      path.join(skillRoot, 'bin', 'archify.mjs'),
+    await build([
       'render',
       'architecture',
       path.join(skillRoot, 'examples', 'production-deployment.architecture.json'),
       artifact,
       '--quality',
       'showcase',
-    ], { cwd: skillRoot, encoding: 'utf8' });
+    ]);
 
     const artifactSource = fs.readFileSync(artifact, 'utf8');
     const svgRoot = artifactSource.match(/<svg\b[^>]*>/)?.[0];
@@ -326,11 +335,9 @@ test('production showcase is readable in the real 1440 by 900 adaptive reader', 
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-});
+}
 
-test('route-expanded intrinsic architecture preserves reading size with ordinary page scroll', {
-  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
-}, async () => {
+async function expandedArchitecture() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-route-expanded-reader-'));
   const input = path.join(
     skillRoot, '..',
@@ -338,8 +345,7 @@ test('route-expanded intrinsic architecture preserves reading size with ordinary
   );
   const artifact = path.join(tmp, 'route-expanded-worldscope.html');
   try {
-    execFileSync(process.execPath, [
-      path.join(skillRoot, 'bin', 'archify.mjs'),
+    await build([
       'deliver',
       'architecture',
       input,
@@ -347,7 +353,7 @@ test('route-expanded intrinsic architecture preserves reading size with ordinary
       '--quality',
       'showcase',
       '--json',
-    ], { cwd: skillRoot, encoding: 'utf8' });
+    ]);
 
     const html = fs.readFileSync(artifact, 'utf8');
     const svgRoot = html.match(/<svg\b[^>]*>/)?.[0];
@@ -384,11 +390,9 @@ test('route-expanded intrinsic architecture preserves reading size with ordinary
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-});
+}
 
-test('extreme intrinsic architecture keeps readable page scroll below first-screen fit', {
-  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
-}, async () => {
+async function extremeArchitecture() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-readable-scroll-reader-'));
   const input = path.join(
     skillRoot, '..',
@@ -396,8 +400,7 @@ test('extreme intrinsic architecture keeps readable page scroll below first-scre
   );
   const artifact = path.join(tmp, 'readable-scroll-worldscope.html');
   try {
-    execFileSync(process.execPath, [
-      path.join(skillRoot, 'bin', 'archify.mjs'),
+    await build([
       'deliver',
       'architecture',
       input,
@@ -405,7 +408,7 @@ test('extreme intrinsic architecture keeps readable page scroll below first-scre
       '--quality',
       'showcase',
       '--json',
-    ], { cwd: skillRoot, encoding: 'utf8' });
+    ]);
 
     const html = fs.readFileSync(artifact, 'utf8');
     const svgRoot = html.match(/<svg\b[^>]*>/)?.[0];
@@ -450,11 +453,9 @@ test('extreme intrinsic architecture keeps readable page scroll below first-scre
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-});
+}
 
-test('offline intrinsic workflows fit while authored overflow still identifies lane frames', {
-  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
-}, async () => {
+async function offlineWorkflows() {
   const fixtureRoot = path.join(skillRoot, '..', 'test', 'fixtures/workflow-viewport');
   const failed = JSON.parse(fs.readFileSync(path.join(fixtureRoot, 'order-overflow.workflow.json'), 'utf8'));
   const repaired = JSON.parse(fs.readFileSync(path.join(fixtureRoot, 'order-reflow.workflow.json'), 'utf8'));
@@ -477,8 +478,8 @@ test('offline intrinsic workflows fit while authored overflow still identifies l
         fs.writeFileSync(input, JSON.stringify(pinned));
       }
       const artifact = path.join(tmp, `${name}.html`);
-      execFileSync(process.execPath, [path.join(skillRoot, 'bin/archify.mjs'), 'deliver', 'workflow',
-        input, artifact, '--quality', 'showcase', '--json'], { cwd: skillRoot });
+      await build(['deliver', 'workflow',
+        input, artifact, '--quality', 'showcase', '--json']);
       const result = await runVisualCheck({
         artifactPath: artifact, chromePath,
         browserFactory: async (executable) => {
@@ -509,20 +510,18 @@ test('offline intrinsic workflows fit while authored overflow still identifies l
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-});
+}
 
 // The Reader used to ignore a 1px remainder that failed browser containment.
 // Exercise that boundary at the diagram's observed height so empty canvas
 // space and browser font metrics do not determine whether the case overflows.
-test('a 1px width-first remainder is declared instead of failing browser containment', {
-  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
-}, async () => {
+async function widthRemainder() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-reader-remainder-'));
   try {
     const artifact = path.join(tmp, 'three-lane-remainder.html');
-    execFileSync(process.execPath, [path.join(skillRoot, 'bin/archify.mjs'), 'deliver', 'workflow',
+    await build(['deliver', 'workflow',
       path.join(skillRoot, '..', 'test', 'fixtures/workflow-viewport/three-lane-remainder.workflow.json'),
-      artifact, '--quality', 'showcase', '--json'], { cwd: skillRoot });
+      artifact, '--quality', 'showcase', '--json']);
     const result = await runVisualCheck({
       artifactPath: artifact, chromePath,
       browserFactory: (executable) => {
@@ -551,25 +550,22 @@ test('a 1px width-first remainder is declared instead of failing browser contain
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-});
+}
 
-test('issue #250 tall intrinsic workflow uses reading width and permits readable page scroll', {
-  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
-}, async () => {
+async function tallWorkflow() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-issue-250-reader-'));
   const input = path.join(tmp, 'issue-250.workflow.json');
   const artifact = path.join(tmp, 'issue-250.html');
   try {
     fs.writeFileSync(input, `${JSON.stringify(issue250TallGroup, null, 2)}\n`);
-    execFileSync(process.execPath, [
-      path.join(skillRoot, 'bin', 'archify.mjs'),
+    await build([
       'render',
       'workflow',
       input,
       artifact,
       '--quality',
       'showcase',
-    ], { cwd: skillRoot, encoding: 'utf8' });
+    ]);
 
     const result = await runVisualCheck({ artifactPath: artifact, chromePath });
     assert.equal(result.exitCode, 0, JSON.stringify(result.receipt, null, 2));
@@ -599,25 +595,22 @@ test('issue #250 tall intrinsic workflow uses reading width and permits readable
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-});
+}
 
-test('issue #250 five-stage stack retains reading scale within the automatic enlargement cap', {
-  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
-}, async () => {
+async function fiveStageWorkflow() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-issue-250-five-stage-'));
   const input = path.join(tmp, 'issue-250-five-stage.workflow.json');
   const artifact = path.join(tmp, 'issue-250-five-stage.html');
   try {
     fs.writeFileSync(input, `${JSON.stringify(issue250FiveStageGroup, null, 2)}\n`);
-    execFileSync(process.execPath, [
-      path.join(skillRoot, 'bin', 'archify.mjs'),
+    await build([
       'render',
       'workflow',
       input,
       artifact,
       '--quality',
       'showcase',
-    ], { cwd: skillRoot, encoding: 'utf8' });
+    ]);
 
     const result = await runVisualCheck({ artifactPath: artifact, chromePath });
     assert.equal(result.exitCode, 0, JSON.stringify(result.receipt, null, 2));
@@ -637,11 +630,9 @@ test('issue #250 five-stage stack retains reading scale within the automatic enl
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
-});
+}
 
-test('authored Architecture canvas keeps its scale and accepts readable document scrolling', {
-  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
-}, async t => {
+async function authoredArchitecture(t) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-authored-reader-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const input = path.join(tmp, 'fixed.json');
@@ -657,7 +648,7 @@ test('authored Architecture canvas keeps its scale and accepts readable document
     connections: [{ from: 'client', to: 'api', label: 'request' }, { from: 'api', to: 'store', label: 'persist' }],
   };
   fs.writeFileSync(input, JSON.stringify(doc));
-  execFileSync(process.execPath, [path.join(skillRoot, 'bin/archify.mjs'), 'render', 'architecture', input, artifact]);
+  await build(['render', 'architecture', input, artifact]);
   const html = fs.readFileSync(artifact, 'utf8');
   assert.match(html, /viewBox="0 0 1040 700"/);
   assert.match(html, /<rect x="300" y="470" width="140" height="64"/);
@@ -683,4 +674,4 @@ test('authored Architecture canvas keeps its scale and accepts readable document
     assert.equal(failed.exitCode, 1);
     assert.ok(failed.receipt.diagnostics.some(d => d.code === 'viewer/diagram-clipped'), JSON.stringify(failed.receipt.diagnostics));
   }
-});
+}

@@ -1,3 +1,4 @@
+import { runCliInProcess, runRendererInProcess } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -15,14 +16,14 @@ import { inlineDiagramDiagnostic } from '../archify/explainer/diagrams.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const root = fileURLToPath(new URL('../archify/', import.meta.url));
-const cli = path.join(root, 'bin/archify.mjs');
 const renderer = path.join(root, 'renderers/architecture/render-architecture.mjs');
 
 function showcaseArchitecture(t) {
-  return showcase(t, 'architecture', (_type, input, cwd, quality) => {
+  return showcase(t, 'architecture', async (_type, input, cwd, quality) => {
     const output = path.join(cwd, 'rendered.html');
-    const result = spawnSync(process.execPath, [renderer, input, output], {
-      cwd, encoding: 'utf8', env: {
+    const result = await runRendererInProcess([renderer, input, output], {
+      cwd,
+      env: {
         ...process.env, ARCHIFY_QUALITY_PROFILE: quality, ARCHIFY_DIAGNOSTIC_FORMAT: 'json', NODE_NO_WARNINGS: '1',
       },
     });
@@ -47,14 +48,14 @@ function positionSuggestions(diagnostic) {
   return suggestions;
 }
 
-test('Architecture matches connection and boundary member typos before ranking, then verifies the complete scene', t => {
+test('Architecture matches connection and boundary member typos before ranking, then verifies the complete scene', async t => {
   const validate = showcaseArchitecture(t);
   const good = JSON.parse(fs.readFileSync(new URL('../archify/examples/web-app.architecture.json', import.meta.url), 'utf8'));
-  assert.equal(validate(good).ok, true);
+  assert.equal((await validate(good)).ok, true);
   for (const [field, typo, id] of [['from', 'usersx', 'users'], ['to', 'cdnx', 'cdn']]) {
     const draft = structuredClone(good);
     draft.connections[0][field] = typo;
-    const receipt = validate(draft);
+    const receipt = await validate(draft);
     const issue = failedDiagnostic(receipt, 'architecture/unknown-endpoint');
     assert.deepEqual(receipt.diagnostics.map(({ code }) => code), ['architecture/unknown-endpoint']);
     const path = `/connections/0/${field}`;
@@ -67,7 +68,7 @@ test('Architecture matches connection and boundary member typos before ranking, 
       issue.supportedFixes[0].replace(path, `/blocks/0/spec${path}`));
 
     draft.components[1].pos = draft.components[0].pos;
-    const broken = validate(draft);
+    const broken = await validate(draft);
     failedDiagnostic(broken, 'layout/component-overlap');
     const blocked = failedDiagnostic(broken, 'architecture/unknown-endpoint');
     assert.deepEqual(blocked.evidence.candidates, [id]);
@@ -77,12 +78,12 @@ test('Architecture matches connection and boundary member typos before ranking, 
 
   const shaftDraft = structuredClone(good);
   shaftDraft.connections[3].to = 's3x';
-  assert.equal(failedDiagnostic(validate(shaftDraft), 'architecture/unknown-endpoint').evidence.verifiedNodeId, 's3');
+  assert.equal(failedDiagnostic(await validate(shaftDraft), 'architecture/unknown-endpoint').evidence.verifiedNodeId, 's3');
 
   const draft = structuredClone(good);
   draft.boundaries[1].wraps[1] = 'aip';
   const code = 'architecture/unknown-boundary-member';
-  const issue = failedDiagnostic(validate(draft), code);
+  const issue = failedDiagnostic(await validate(draft), code);
   const path = '/boundaries/1/wraps/1';
   assert.deepEqual(issue.subject, { diagramType: 'architecture', boundary: 'sg-api :443/:8000', path });
   assert.deepEqual(issue.evidence.candidates, ['api']);
@@ -94,19 +95,19 @@ test('Architecture matches connection and boundary member typos before ranking, 
 
   const withoutConnections = structuredClone(draft);
   delete withoutConnections.connections;
-  assert.equal(failedDiagnostic(validate(withoutConnections), code).evidence.verifiedComponentId, 'api');
+  assert.equal(failedDiagnostic(await validate(withoutConnections), code).evidence.verifiedComponentId, 'api');
 
   draft.components[1].pos = draft.components[0].pos;
-  const blocked = failedDiagnostic(validate(draft), code);
+  const blocked = failedDiagnostic(await validate(draft), code);
   assert.deepEqual(blocked.evidence.candidates, ['api']);
   assert.equal(blocked.evidence.verifiedComponentId, undefined);
   assert.doesNotMatch(blocked.supportedFixes.join(' '), /set \//);
 
   draft.boundaries[1].wraps[1] = 'lbx';
-  assert.deepEqual(failedDiagnostic(validate(draft), code).evidence.candidates, []);
+  assert.deepEqual(failedDiagnostic(await validate(draft), code).evidence.candidates, []);
 });
 
-test('Architecture withholds endpoint repairs that leave an authored label detached or masking an arrowhead', t => {
+test('Architecture withholds endpoint repairs that leave an authored label detached or masking an arrowhead', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [640, 420] },
@@ -116,11 +117,11 @@ test('Architecture withholds endpoint repairs that leave an authored label detac
     ],
     connections: [{ from: 'client', to: 'orders', label: 'fetch', labelAt: [295, 332] }],
   };
-  assert.equal(validate(diagram, 'standard').ok, true);
+  assert.equal((await validate(diagram, 'standard')).ok, true);
   for (const labelAt of [[295, 332], [398, 94]]) {
     diagram.connections[0].labelAt = labelAt;
     diagram.connections[0].to = 'ordres';
-    const issue = failedDiagnostic(validate(diagram, 'standard'), 'architecture/unknown-endpoint');
+    const issue = failedDiagnostic(await validate(diagram, 'standard'), 'architecture/unknown-endpoint');
     assert.deepEqual(issue.evidence.candidates, ['orders']);
     assert.equal(issue.evidence.verifiedNodeId, undefined);
     assert.doesNotMatch(issue.supportedFixes.join(' '), /set \/connections/);
@@ -147,8 +148,8 @@ function setup(t, components, viewBox = [640, 360]) {
   return { cwd, input, diagram };
 }
 
-function validate(input, cwd, ...options) {
-  const result = spawnSync(process.execPath, [cli, 'validate', 'architecture', input, '--json', ...options], { cwd, encoding: 'utf8' });
+async function validate(input, cwd, ...options) {
+  const result = await runCliInProcess(['validate', 'architecture', input, '--json', ...options], { cwd });
   assert.equal(result.stderr, '', result.stderr);
   return JSON.parse(result.stdout);
 }
@@ -157,14 +158,14 @@ function rewrite(input, diagram) {
   fs.writeFileSync(input, JSON.stringify(diagram, null, 2));
 }
 
-test('Architecture verifies one authored size for all overflowing text rows', t => {
+test('Architecture verifies one authored size for all overflowing text rows', async t => {
   const validate = showcaseArchitecture(t);
   const component = {
     id: 'approval', type: 'backend', label: 'Customer approval service', pos: [70, 70], size: [80, 76],
     sublabel: 'S'.repeat(47), tag: 'T'.repeat(67),
   };
   const diagram = { components: [component], connections: [] };
-  const receipt = validate(diagram);
+  const receipt = await validate(diagram);
   const primary = failedDiagnostic(receipt, 'architecture/component-label-overflow');
   const repair = primary.evidence.verifiedRepair;
   assert.equal(repair?.kind, 'optional-component-size', JSON.stringify(receipt.diagnostics));
@@ -181,15 +182,15 @@ test('Architecture verifies one authored size for all overflowing text rows', t 
     assert.equal(diagnostic.evidence.verifiedRepairAt, '/components/0/label');
   }
   component.size = [157, 76];
-  failedDiagnostic(validate(diagram), 'architecture/component-sublabel-overflow');
+  failedDiagnostic(await validate(diagram), 'architecture/component-sublabel-overflow');
   component.size = repair.changes[0].value;
-  assert.equal(validate(diagram).ok, true);
+  assert.equal((await validate(diagram)).ok, true);
 
   const neighbor = { id: 'fixed', type: 'backend', label: 'Fixed', pos: [230, 70], size: [100, 64] };
   diagram.components.push(neighbor);
-  failedDiagnostic(validate(diagram), 'layout/component-overlap');
+  failedDiagnostic(await validate(diagram), 'layout/component-overlap');
   component.size = [80, 76];
-  const blocked = failedDiagnostic(validate(diagram), 'architecture/component-label-overflow');
+  const blocked = failedDiagnostic(await validate(diagram), 'architecture/component-label-overflow');
   assert.equal(blocked.evidence.verifiedRepair, undefined);
 
   diagram.components = [
@@ -198,19 +199,19 @@ test('Architecture verifies one authored size for all overflowing text rows', t 
   ];
   component.pos = [20, 70];
   diagram.boundaries = [{ kind: 'region', label: 'Inner', wraps: ['member'], pad: 40 }];
-  const straddling = validate(diagram);
+  const straddling = await validate(diagram);
   failedDiagnostic(straddling, 'architecture/component-label-overflow');
   assert.ok(straddling.diagnostics.every(({ code }) => code !== 'internal/unclassified'));
 });
 
-test('Architecture also grows height when the widened card cannot fit its rows', t => {
+test('Architecture also grows height when the widened card cannot fit its rows', async t => {
   const validate = showcaseArchitecture(t);
   const component = {
     id: 'approval', type: 'backend', label: 'Customer approval service', pos: [70, 70], size: [80, 16],
     sublabel: 'S'.repeat(47), tag: 'T'.repeat(67),
   };
   const diagram = { components: [component], connections: [] };
-  const receipt = validate(diagram);
+  const receipt = await validate(diagram);
   failedDiagnostic(receipt, 'architecture/component-text-height');
   const primary = failedDiagnostic(receipt, 'architecture/component-label-overflow');
   assert.equal(primary.evidence.verifiedRepair?.kind, 'optional-component-size', JSON.stringify(receipt.diagnostics));
@@ -219,17 +220,17 @@ test('Architecture also grows height when the widened card cannot fit its rows',
   assert.ok(change.value[0] > component.size[0]);
   assert.ok(change.value[1] > component.size[1]);
   component.size = change.value;
-  assert.equal(validate(diagram).ok, true);
+  assert.equal((await validate(diagram)).ok, true);
 });
 
-test('Architecture verifies an authored size for each isolated overflowing row', t => {
+test('Architecture verifies an authored size for each isolated overflowing row', async t => {
   const validate = showcaseArchitecture(t);
   for (const [field, text] of [
     ['label', 'Customer approval service'], ['sublabel', 'S'.repeat(47)], ['tag', 'T'.repeat(67)],
   ]) {
     const component = { id: 'approval', type: 'backend', label: 'Approval', pos: [70, 70], size: [80, 76], [field]: text };
     const diagram = { components: [component], connections: [] };
-    const receipt = validate(diagram);
+    const receipt = await validate(diagram);
     assert.equal(receipt.diagnostics.filter(({ severity }) => severity === 'error').length, 1);
     const issue = failedDiagnostic(receipt, `architecture/component-${field}-overflow`);
     assert.equal(issue.subject.path, `/components/0/${field}`);
@@ -240,17 +241,17 @@ test('Architecture verifies an authored size for each isolated overflowing row',
       { op: 'replace', path: '/components/0/size', value: change.value },
     ]);
     assert.equal(repaired.components[0][field], text);
-    assert.equal(validate(repaired).ok, true);
+    assert.equal((await validate(repaired)).ok, true);
   }
 });
 
-test('Architecture keeps the full label in a card when widening would cut a frame', t => {
+test('Architecture keeps the full label in a card when widening would cut a frame', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = JSON.parse(fs.readFileSync(new URL('../archify/examples/web-app.architecture.json', import.meta.url)));
   const auth = diagram.components[1];
   const label = 'Quarterly Cross-Regional Compliance Reconciliation And Settlement Orchestration Service';
   auth.label = label;
-  const issue = failedDiagnostic(validate(diagram), 'architecture/component-label-overflow');
+  const issue = failedDiagnostic(await validate(diagram), 'architecture/component-label-overflow');
   assert.equal(issue.subject.path, '/components/1/label');
 
   const widen = issue.supportedFixes.find(fix => fix.startsWith('or widen component "auth"'));
@@ -264,10 +265,10 @@ test('Architecture keeps the full label in a card when widening would cut a fram
     { op: 'add', path: '/cards/3', value: { dot: 'slate', title: 'auth', items: [label] } },
   ]);
   assert.deepEqual(repaired.components[1].size, auth.size);
-  assert.equal(validate(repaired).ok, true);
+  assert.equal((await validate(repaired)).ok, true);
 });
 
-test('Architecture moves overflowing automatic card text verbatim when the card title is available', t => {
+test('Architecture moves overflowing automatic card text verbatim when the card title is available', async t => {
   const validate = showcaseArchitecture(t);
   const text = 'Long reconciliation details '.repeat(5).trimEnd();
   for (const field of ['label', 'sublabel']) {
@@ -277,7 +278,7 @@ test('Architecture moves overflowing automatic card text verbatim when the card 
       connections: [],
     };
     const code = `architecture/component-${field}-overflow`;
-    const issue = failedDiagnostic(validate(diagram), code);
+    const issue = failedDiagnostic(await validate(diagram), code);
     const path = `/components/0/${field}`;
     assert.equal(issue.subject.path, path);
     const title = field === 'label' ? 'api' : 'API service';
@@ -285,24 +286,24 @@ test('Architecture moves overflowing automatic card text verbatim when the card 
       field === 'label' ? { op: 'replace', path, value: title } : { op: 'remove', path },
       { op: 'add', path: '/cards', value: [{ dot: 'slate', title, items: [text] }] },
     ]);
-    assert.equal(validate(repaired).ok, true);
+    assert.equal((await validate(repaired)).ok, true);
 
     diagram.cards = [{ dot: 'slate', title, items: ['Existing card'] }];
-    const blocked = failedDiagnostic(validate(diagram), code);
+    const blocked = failedDiagnostic(await validate(diagram), code);
     assert.equal(blocked.evidence.verifiedRepair, undefined);
     assert.equal(blocked.subject.path, path);
   }
 });
 
-test('explicit showcase quality diagnoses unreadable card height and gives an executable repair', t => {
+test('explicit showcase quality diagnoses unreadable card height and gives an executable repair', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'short', type: 'backend', label: 'UI', sublabel: 'API', tag: 'R', pos: [30, 70], size: [84, 16] },
   ]);
   delete diagram.meta.quality_profile;
   rewrite(input, diagram);
-  const standard = spawnSync(process.execPath, [cli, 'render', 'architecture', input, path.join(cwd, 'standard.html'), '--quality', 'standard'], { cwd, encoding: 'utf8' });
+  const standard = await runCliInProcess(['render', 'architecture', input, path.join(cwd, 'standard.html'), '--quality', 'standard'], { cwd });
   assert.equal(standard.status, 0, standard.stdout + standard.stderr);
-  const result = spawnSync(process.execPath, [cli, 'validate', 'architecture', input, '--json', '--quality', 'showcase'], { cwd, encoding: 'utf8' });
+  const result = await runCliInProcess(['validate', 'architecture', input, '--json', '--quality', 'showcase'], { cwd });
   assert.equal(result.status, 1, result.stdout + result.stderr);
   const receipt = JSON.parse(result.stdout);
   const diagnostic = receipt.diagnostics.find(item => item.code === 'architecture/component-text-height');
@@ -318,11 +319,11 @@ test('explicit showcase quality diagnoses unreadable card height and gives an ex
     { op: 'replace', path: '/components/0/size', value: change.value },
   ]);
   rewrite(input, repaired);
-  const delivered = spawnSync(process.execPath, [cli, 'deliver', 'architecture', input, path.join(cwd, 'fixed.html'), '--json', '--quality', 'showcase'], { cwd, encoding: 'utf8' });
+  const delivered = await runCliInProcess(['deliver', 'architecture', input, path.join(cwd, 'fixed.html'), '--json', '--quality', 'showcase'], { cwd });
   assert.equal(delivered.status, 0, delivered.stdout + delivered.stderr);
 });
 
-test('explicit showcase quality keeps overlap repairs from enclosing a boundary non-member', t => {
+test('explicit showcase quality keeps overlap repairs from enclosing a boundary non-member', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'left', type: 'backend', label: 'Left', pos: [100, 150], size: [100, 64] },
     { id: 'outside', type: 'backend', label: 'Outside', pos: [65, 150], size: [100, 64] },
@@ -332,7 +333,7 @@ test('explicit showcase quality keeps overlap repairs from enclosing a boundary 
   diagram.boundaries = [{ kind: 'region', label: 'Region', wraps: ['left', 'right'] }];
   rewrite(input, diagram);
 
-  const receipt = validate(input, cwd, '--quality', 'showcase');
+  const receipt = await validate(input, cwd, '--quality', 'showcase');
   const overlap = failedDiagnostic(receipt, 'layout/component-overlap');
   assert.ok(overlap.supportedFixes.length, 'a move outside the frame is available');
   for (const fix of positionSuggestions(overlap)) {
@@ -346,7 +347,7 @@ test('explicit showcase quality keeps overlap repairs from enclosing a boundary 
         ? { ...component, pos: move.slice(2).map(Number) } : component),
     };
     rewrite(input, edited);
-    const repaired = validate(input, cwd, '--quality', 'showcase');
+    const repaired = await validate(input, cwd, '--quality', 'showcase');
     assert.equal(repaired.ok, true, JSON.stringify({ fix, diagnostics: repaired.diagnostics }));
   }
 });
@@ -358,7 +359,7 @@ const handPlacedFixture = () => [
   { id: 'narrow', type: 'backend', label: 'A Deliberately Long Label', pos: [40, 180], size: [56, 80], sublabel: 'A very long sublabel that cannot possibly fit' },
 ];
 
-test('missing component geometry preserves overlap diagnostics without probing repairs', t => {
+test('missing component geometry preserves overlap diagnostics without probing repairs', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'a', type: 'backend', label: 'A', pos: [40, 40] },
     { id: 'b', type: 'backend', label: 'B', pos: [80, 45] },
@@ -367,7 +368,7 @@ test('missing component geometry preserves overlap diagnostics without probing r
   diagram.connections = [{ from: 'b', to: 'unplaced', label: 'audit' }];
   rewrite(input, diagram);
 
-  const receipt = validate(input, cwd, '--quality', 'showcase');
+  const receipt = await validate(input, cwd, '--quality', 'showcase');
   const missing = failedDiagnostic(receipt, 'architecture/non-finite-component-geometry');
   assert.deepEqual(missing.subject, { diagramType: 'architecture', nodeId: 'unplaced', path: '/components/2' });
   assert.match(missing.message, /must include pos/);
@@ -380,7 +381,7 @@ test('missing component geometry preserves overlap diagnostics without probing r
   diagram.components.push({ id: 'placed', type: 'backend', label: 'Placed', pos: [400, 40] });
   diagram.connections.push({ from: 'a', to: 'placed', label: 'lookup', labelAt: [100, 70] });
   rewrite(input, diagram);
-  const labelReceipt = validate(input, cwd);
+  const labelReceipt = await validate(input, cwd);
   const label = failedDiagnostic(labelReceipt, 'architecture/connection-label-overlap');
   assert.equal(label.subject.path, '/connections/1/labelAt');
   assert.deepEqual(label.supportedFixes, []);
@@ -415,9 +416,9 @@ test('renderer geometry diagnostics point to the field on the last declared comp
   }
 });
 
-test('component-level failures carry structured, actionable diagnostics', t => {
+test('component-level failures carry structured, actionable diagnostics', async t => {
   const { cwd, input } = setup(t, handPlacedFixture());
-  const receipt = validate(input, cwd);
+  const receipt = await validate(input, cwd);
   assert.equal(receipt.ok, false);
   const byCode = new Map(receipt.diagnostics.map(d => [d.code, d]));
 
@@ -456,9 +457,9 @@ test('component-level failures carry structured, actionable diagnostics', t => {
   assert.ok(!receipt.diagnostics.some(d => d.code === 'layout/constraint'));
 });
 
-test('the offered repairs clear their own diagnostics', t => {
+test('the offered repairs clear their own diagnostics', async t => {
   const { cwd, input, diagram } = setup(t, handPlacedFixture());
-  const receipt = validate(input, cwd);
+  const receipt = await validate(input, cwd);
   const overlap = receipt.diagnostics.find(d => d.code === 'layout/component-overlap');
   const outOfBounds = receipt.diagnostics.find(d => d.code === 'layout/component-out-of-bounds');
   const narrow = diagram.components.find(c => c.id === 'narrow');
@@ -477,15 +478,15 @@ test('the offered repairs clear their own diagnostics', t => {
   narrow.sublabel = 'fits';
 
   rewrite(input, diagram);
-  const repaired = validate(input, cwd);
+  const repaired = await validate(input, cwd);
   assert.equal(repaired.ok, true, JSON.stringify(repaired.diagnostics));
 });
 
-test('tag overflow reports and its widen fix clears it', t => {
+test('tag overflow reports and its widen fix clears it', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'narrow', type: 'backend', label: 'Narrow', pos: [40, 40], size: [56, 80], tag: 'A very long tag value' },
   ]);
-  const receipt = validate(input, cwd);
+  const receipt = await validate(input, cwd);
   const tag = receipt.diagnostics.find(d => d.code === 'architecture/component-tag-overflow');
   assert.ok(tag, JSON.stringify(receipt.diagnostics.map(d => d.code)));
   assert.equal(tag.evidence.minimumFontPx, 6);
@@ -498,35 +499,35 @@ test('tag overflow reports and its widen fix clears it', t => {
   const horizontalPadding = 56 - tag.evidence.availableWidthPx;
   diagram.components[0].size = [Number(widen[1]) + horizontalPadding, 80];
   rewrite(input, diagram);
-  assert.equal(validate(input, cwd).ok, true);
+  assert.equal((await validate(input, cwd)).ok, true);
 });
 
-test('the label widen branch clears the label diagnostic', t => {
+test('the label widen branch clears the label diagnostic', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'narrow', type: 'backend', label: 'A Deliberately Long Label', pos: [40, 40], size: [56, 80] },
   ]);
-  const label = validate(input, cwd).diagnostics.find(d => d.code === 'architecture/component-label-overflow');
+  const label = (await validate(input, cwd)).diagnostics.find(d => d.code === 'architecture/component-label-overflow');
   const widen = label.supportedFixes.join('\n').match(/widen component "narrow" to at least (\d+)px/);
   assert.ok(widen, JSON.stringify(label.supportedFixes));
   diagram.components[0].size = [Number(widen[1]), 80];
   rewrite(input, diagram);
-  assert.equal(validate(input, cwd).ok, true);
+  assert.equal((await validate(input, cwd)).ok, true);
 });
 
-test('the second overlap placement clears the overlap diagnostic', t => {
+test('the second overlap placement clears the overlap diagnostic', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'left', type: 'backend', label: 'Left', pos: [40, 40], size: [200, 80] },
     { id: 'right', type: 'backend', label: 'Right', pos: [244, 40], size: [200, 80] },
   ]);
-  const overlap = validate(input, cwd).diagnostics.find(d => d.code === 'layout/component-overlap');
+  const overlap = (await validate(input, cwd)).diagnostics.find(d => d.code === 'layout/component-overlap');
   const below = overlap.supportedFixes[1].match(/pos to \[(\d+), (\d+)\]/);
   assert.ok(below, overlap.supportedFixes[1]);
   diagram.components[1].pos = [Number(below[1]), Number(below[2])];
   rewrite(input, diagram);
-  assert.equal(validate(input, cwd).ok, true);
+  assert.equal((await validate(input, cwd)).ok, true);
 });
 
-test('overlap repair preserves a visible automatic legend', t => {
+test('overlap repair preserves a visible automatic legend', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'app', type: 'backend', label: 'App', pos: [40, 155], size: [120, 58] },
     { id: 'db', type: 'database', label: 'DB', pos: [40, 155], size: [120, 58] },
@@ -534,7 +535,7 @@ test('overlap repair preserves a visible automatic legend', t => {
   diagram.layout = { mode: 'grid' };
   rewrite(input, diagram);
 
-  const issue = failedDiagnostic(validate(input, cwd), 'layout/component-overlap');
+  const issue = failedDiagnostic(await validate(input, cwd), 'layout/component-overlap');
   assert.ok(issue.supportedFixes.length >= 1);
   assert.ok(!issue.supportedFixes.some(fix => fix.includes('[40, 221]')), issue.supportedFixes.join('\n'));
 
@@ -549,9 +550,9 @@ test('overlap repair preserves a visible automatic legend', t => {
     component.pos = JSON.parse(coordinates);
     rewrite(input, repaired);
 
-    const receipt = validate(input, cwd);
+    const receipt = await validate(input, cwd);
     assert.equal(receipt.ok, true, `${fix}\n${JSON.stringify(receipt.diagnostics)}`);
-    const render = spawnSync(process.execPath, [cli, 'render', 'architecture', input, output], { cwd, encoding: 'utf8' });
+    const render = await runCliInProcess(['render', 'architecture', input, output], { cwd });
     assert.equal(render.status, 0, `${fix}\n${render.stdout}${render.stderr}`);
     const svg = fs.readFileSync(output, 'utf8').match(/<svg\b[^>]*>[\s\S]*?<\/svg>/)?.[0];
     assert.ok(svg, `expected the repaired diagram SVG for ${fix}`);
@@ -560,7 +561,7 @@ test('overlap repair preserves a visible automatic legend', t => {
   }
 });
 
-test('several components of the same failure kind keep distinct subjects', t => {
+test('several components of the same failure kind keep distinct subjects', async t => {
   const { cwd, input } = setup(t, [
     { id: 'a', type: 'backend', label: 'A', pos: [40, 40], size: [200, 80] },
     { id: 'b', type: 'backend', label: 'B', pos: [244, 40], size: [200, 80] },
@@ -568,7 +569,7 @@ test('several components of the same failure kind keep distinct subjects', t => 
     { id: 'd', type: 'database', label: 'D', pos: [520, 300], size: [200, 80] },
     { id: 'e', type: 'database', label: 'E', pos: [760, 300], size: [200, 80] },
   ]);
-  const receipt = validate(input, cwd);
+  const receipt = await validate(input, cwd);
   const bounds = receipt.diagnostics.filter(d => d.code === 'layout/component-out-of-bounds');
   assert.deepEqual(bounds.map(d => d.subject.nodeId).sort(), ['c', 'd', 'e']);
   const overlaps = receipt.diagnostics.filter(d => d.code === 'layout/component-overlap');
@@ -576,22 +577,22 @@ test('several components of the same failure kind keep distinct subjects', t => 
   assert.ok(!receipt.diagnostics.some(d => d.code === 'layout/constraint'));
 });
 
-test('dense component placement reports a bounded set of overlap pairs', t => {
+test('dense component placement reports a bounded set of overlap pairs', async t => {
   const { cwd, input } = setup(t, Array.from({ length: 24 }, (_, index) => ({
     id: `node-${index}`, type: 'backend', label: 'Node', pos: [40, 40], size: [120, 60],
   })));
-  const receipt = validate(input, cwd);
+  const receipt = await validate(input, cwd);
   const summary = failedDiagnostic(receipt, 'layout/component-overlap-summary');
   assert.equal(receipt.diagnostics.length, 257);
   assert.equal(receipt.diagnostics.filter(({ code }) => code === 'layout/component-overlap').length, 256);
   assert.deepEqual(summary.evidence, { totalOverlaps: 276, omittedOverlapPairs: 20 });
 });
 
-test('left/top overflow offers a directional move instead of a viewBox enlargement', t => {
+test('left/top overflow offers a directional move instead of a viewBox enlargement', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'neg', type: 'backend', label: 'Neg', pos: [-40, -20], size: [120, 60] },
   ]);
-  const receipt = validate(input, cwd);
+  const receipt = await validate(input, cwd);
   const outOfBounds = receipt.diagnostics.find(d => d.code === 'layout/component-out-of-bounds');
   assert.equal(outOfBounds.evidence.overflow.left, 40);
   assert.equal(outOfBounds.evidence.overflow.top, 20);
@@ -607,14 +608,14 @@ test('left/top overflow offers a directional move instead of a viewBox enlargeme
   });
   applyRepairChanges(diagram, repair.changes);
   rewrite(input, diagram);
-  assert.equal(validate(input, cwd).ok, true);
+  assert.equal((await validate(input, cwd)).ok, true);
 });
 
 function overflowComponent(id, pos, size) {
   return { id, label: id, type: 'backend', pos, ...(size ? { size } : {}) };
 }
 
-test('Architecture verifies directional canvas growth with a distinct pointer for every overflowing component', t => {
+test('Architecture verifies directional canvas growth with a distinct pointer for every overflowing component', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [640, 360] },
@@ -623,7 +624,7 @@ test('Architecture verifies directional canvas growth with a distinct pointer fo
   };
   for (const [components, value] of [[diagram.components.slice(0, 1), [670, 360]], [diagram.components, [670, 391]]]) {
     const candidate = { ...structuredClone(diagram), components };
-    const failed = validate(candidate);
+    const failed = await validate(candidate);
     const primary = failedDiagnostic(failed, 'layout/component-out-of-bounds');
     assert.equal(primary.subject.path, '/components/0');
     const repair = primary.evidence.verifiedRepair;
@@ -639,17 +640,17 @@ test('Architecture verifies directional canvas growth with a distinct pointer fo
       assert.equal(sibling.evidence.verifiedRepairIndex, undefined);
     }
     applyRepairChanges(candidate, repair.changes);
-    assert.equal(validate(candidate).ok, true);
+    assert.equal((await validate(candidate)).ok, true);
   }
 });
 
-test('Architecture clamps only negative coordinates and keeps the other fractional coordinates', t => {
+test('Architecture clamps only negative coordinates and keeps the other fractional coordinates', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = {
     components: [overflowComponent('left', [-32.5, 100.25]), overflowComponent('top', [300.75, -12.5])],
     connections: [],
   };
-  const failed = validate(diagram);
+  const failed = await validate(diagram);
   const primary = failedDiagnostic(failed, 'layout/component-out-of-bounds');
   const repair = primary.evidence.verifiedRepair;
   assert.equal(repair?.kind, 'optional-component-position');
@@ -659,10 +660,10 @@ test('Architecture clamps only negative coordinates and keeps the other fraction
   ]);
   assert.equal(failed.diagnostics[1].evidence.verifiedRepairAt, '/components/0/pos');
   applyRepairChanges(diagram, repair.changes);
-  assert.equal(validate(diagram).ok, true);
+  assert.equal((await validate(diagram)).ok, true);
 });
 
-test('Architecture withholds bounds repairs for mixed directions, new collisions, waypoints, detached labels, and unreadable growth', t => {
+test('Architecture withholds bounds repairs for mixed directions, new collisions, waypoints, detached labels, and unreadable growth', async t => {
   const validateShowcase = showcaseArchitecture(t);
   const mixed = { components: [overflowComponent('worker', [-5, 70], [660, 60])] };
   const neighbor = { components: [overflowComponent('worker', [-90, 70]), overflowComponent('client', [100, 70])] };
@@ -678,37 +679,37 @@ test('Architecture withholds bounds repairs for mixed directions, new collisions
   const wide = { components: [overflowComponent('worker', [3200, 70])] };
   const canvas = { viewBox: [640, 360] };
   for (const spec of [mixed, neighbor, via, detached, wide]) {
-    const receipt = validateShowcase({ connections: [], meta: canvas, ...spec });
+    const receipt = await validateShowcase({ connections: [], meta: canvas, ...spec });
     const diagnostic = failedDiagnostic(receipt, 'layout/component-out-of-bounds');
     assert.deepEqual(receipt.diagnostics, [diagnostic]);
     assert.equal(diagnostic.evidence.verifiedRepair, undefined);
   }
   neighbor.components[0].pos[0] = 0;
-  failedDiagnostic(validateShowcase({ connections: [], meta: canvas, ...neighbor }), 'layout/component-overlap');
+  failedDiagnostic(await validateShowcase({ connections: [], meta: canvas, ...neighbor }), 'layout/component-overlap');
   via.components[0].pos[0] = 0;
-  assert.equal(validateShowcase({ meta: canvas, ...via }).ok, true, 'a valid replay still leaves the authored waypoint outside the position repair');
+  assert.equal((await validateShowcase({ meta: canvas, ...via })).ok, true, 'a valid replay still leaves the authored waypoint outside the position repair');
 
   const { cwd, input, diagram } = setup(t, detached.components);
   diagram.connections = detached.connections;
-  const labelDistance = () => {
+  const labelDistance = async () => {
     rewrite(input, diagram);
-    const { connections, labels } = validate(input, cwd, '--quality', 'showcase', '--layout-json');
+    const { connections, labels } = await validate(input, cwd, '--quality', 'showcase', '--layout-json');
     const route = prepareCrossingPath(roundedPathSegments(connections[0].points, 8));
     return drawnPathRectClearance(route, labels[0]);
   };
-  assert.equal(labelDistance(), 8);
+  assert.equal(await labelDistance(), 8);
   detached.components[0].pos[0] = 0;
-  assert.equal(labelDistance(), 58);
-  assert.equal(validateShowcase({ meta: canvas, ...detached }).ok, true, 'the HTML gate alone accepts the detached label');
-  failedDiagnostic(validateShowcase({ connections: [], meta: { viewBox: [3320, 360] }, ...wide }), 'composition/desktop-readability');
+  assert.equal(await labelDistance(), 58);
+  assert.equal((await validateShowcase({ meta: canvas, ...detached })).ok, true, 'the HTML gate alone accepts the detached label');
+  failedDiagnostic(await validateShowcase({ connections: [], meta: { viewBox: [3320, 360] }, ...wide }), 'composition/desktop-readability');
 });
 
-test('fractional geometry gets a separation coordinate that clears the minimum gap', t => {
+test('fractional geometry gets a separation coordinate that clears the minimum gap', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'a', type: 'backend', label: 'A', pos: [10.4, 10.25], size: [10, 20] },
     { id: 'b', type: 'backend', label: 'B', pos: [21.15, 10.25], size: [10, 20] },
   ], [400, 260]);
-  const overlap = validate(input, cwd).diagnostics.find(d => d.code === 'layout/component-overlap');
+  const overlap = (await validate(input, cwd)).diagnostics.find(d => d.code === 'layout/component-overlap');
   assert.ok(overlap, 'fractional coordinates still report the overlap');
   assert.deepEqual(overlap.evidence.boxes.map(({ x, y, pos }) => ({ x, y, pos })), [
     { x: 10.4, y: 10.25, pos: [10.4, 10.25] },
@@ -718,14 +719,14 @@ test('fractional geometry gets a separation coordinate that clears the minimum g
   assert.ok(move, overlap.supportedFixes[0]);
   diagram.components[1].pos = [Number(move[1]), Number(move[2])];
   rewrite(input, diagram);
-  assert.equal(validate(input, cwd).ok, true, 'a rounded-away fraction must not leave the gap under 8px');
+  assert.equal((await validate(input, cwd)).ok, true, 'a rounded-away fraction must not leave the gap under 8px');
 });
 
-test('a component wider than the canvas gets a repair that also shrinks it', t => {
+test('a component wider than the canvas gets a repair that also shrinks it', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'wide', type: 'backend', label: 'Wide', pos: [-50, 40], size: [800, 80] },
   ]);
-  const outOfBounds = validate(input, cwd).diagnostics.find(d => d.code === 'layout/component-out-of-bounds');
+  const outOfBounds = (await validate(input, cwd)).diagnostics.find(d => d.code === 'layout/component-out-of-bounds');
   assert.equal(outOfBounds.evidence.overflow.left, 50);
   assert.equal(outOfBounds.evidence.overflow.right, 110);
   const fixText = outOfBounds.supportedFixes.join(' ');
@@ -735,14 +736,14 @@ test('a component wider than the canvas gets a repair that also shrinks it', t =
   diagram.components[0].pos = [-50 + Number(move[1]), 40];
   diagram.components[0].size = [800 - Number(shrink[1]), 80];
   rewrite(input, diagram);
-  assert.equal(validate(input, cwd).ok, true, 'the only offered repair must clear its own diagnostic');
+  assert.equal((await validate(input, cwd)).ok, true, 'the only offered repair must clear its own diagnostic');
 });
 
-test('a fractional edge overflow moves by the exact overflow, not a rounded pixel', t => {
+test('a fractional edge overflow moves by the exact overflow, not a rounded pixel', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'frac', type: 'backend', label: 'F', pos: [-10.44, 20], size: [320, 40] },
   ], [320, 240]);
-  const outOfBounds = validate(input, cwd).diagnostics.find(d => d.code === 'layout/component-out-of-bounds');
+  const outOfBounds = (await validate(input, cwd)).diagnostics.find(d => d.code === 'layout/component-out-of-bounds');
   assert.equal(outOfBounds.evidence.overflow.left, 10.44);
   assert.equal(outOfBounds.evidence.bounds.x, -10.44);
   assert.deepEqual(outOfBounds.evidence.bounds.pos, [-10.44, 20]);
@@ -754,16 +755,16 @@ test('a fractional edge overflow moves by the exact overflow, not a rounded pixe
   assert.deepEqual(repair.changes, [{ op: 'replace', path: '/components/0/pos', value: [0, 20] }]);
   applyRepairChanges(diagram, repair.changes);
   rewrite(input, diagram);
-  assert.equal(validate(input, cwd).ok, true);
+  assert.equal((await validate(input, cwd)).ok, true);
 });
 
-test('grid components without placement report typed geometry instead of the untyped default', t => {
+test('grid components without placement report typed geometry instead of the untyped default', async t => {
   for (const extra of [{}, { size: [120, 60] }]) {
     const { cwd, input } = setup(t, [{ id: 'x', type: 'backend', label: 'X', ...extra }]);
     const diagram = JSON.parse(fs.readFileSync(input, 'utf8'));
     diagram.layout = { mode: 'grid', cols: 4 };
     rewrite(input, diagram);
-    const receipt = validate(input, cwd);
+    const receipt = await validate(input, cwd);
     const geometry = receipt.diagnostics.find(d => d.code === 'architecture/non-finite-component-geometry');
     assert.ok(geometry, JSON.stringify(receipt.diagnostics.map(d => d.code)));
     assert.deepEqual(geometry.subject, { diagramType: 'architecture', nodeId: 'x', path: '/components/0' });
@@ -772,11 +773,11 @@ test('grid components without placement report typed geometry instead of the unt
   }
 });
 
-test('a component taller than the canvas gets a repair that also shrinks its height', t => {
+test('a component taller than the canvas gets a repair that also shrinks its height', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'tall', type: 'backend', label: 'T', pos: [40, -20], size: [120, 800] },
   ]);
-  const outOfBounds = validate(input, cwd).diagnostics.find(d => d.code === 'layout/component-out-of-bounds');
+  const outOfBounds = (await validate(input, cwd)).diagnostics.find(d => d.code === 'layout/component-out-of-bounds');
   const fixText = outOfBounds.supportedFixes.join(' ');
   const move = fixText.match(/down by ([\d.]+)px/);
   const shrink = fixText.match(/shrink its height by at least ([\d.]+)px/);
@@ -784,17 +785,17 @@ test('a component taller than the canvas gets a repair that also shrinks its hei
   diagram.components[0].pos = [40, -20 + Number(move[1])];
   diagram.components[0].size = [120, 800 - Number(shrink[1])];
   rewrite(input, diagram);
-  assert.equal(validate(input, cwd).ok, true);
+  assert.equal((await validate(input, cwd)).ok, true);
 });
 
-test('inferred cards accept titles that fit at the rendered font and reject oversized titles', t => {
+test('inferred cards accept titles that fit at the rendered font and reject oversized titles', async t => {
   const label = 'a'.repeat(41);
   const { cwd, input, diagram } = setup(t, [{ id: 'card', type: 'backend', label }]);
   diagram.layout = { mode: 'auto' };
   delete diagram.meta.viewBox;
   rewrite(input, diagram);
   const output = path.join(cwd, 'auto.html');
-  const render = spawnSync(process.execPath, [cli, 'render', 'architecture', input, output], { cwd, encoding: 'utf8' });
+  const render = await runCliInProcess(['render', 'architecture', input, output], { cwd });
   assert.equal(render.status, 0, render.stdout + render.stderr);
   const html = fs.readFileSync(output, 'utf8');
   const title = html.match(/<text data-node-label=""[^>]*font-size="([\d.]+)"[^>]*>(a+)<\/text>/);
@@ -807,14 +808,14 @@ test('inferred cards accept titles that fit at the rendered font and reject over
     diagram.components[0].brand = brand;
     delete diagram.components[0].size;
     rewrite(input, diagram);
-    const oversized = validate(input, cwd);
+    const oversized = await validate(input, cwd);
     const diagnostic = oversized.diagnostics.find(d => d.code === 'architecture/component-label-overflow');
     assert.ok(diagnostic, 'an oversized inferred title is rejected');
     const suggestedSize = diagnostic.supportedFixes.join('\n').match(/size to \[(\d+), (\d+)\]/);
     assert.ok(suggestedSize, JSON.stringify(diagnostic.supportedFixes));
     diagram.components[0].size = suggestedSize.slice(1).map(Number);
     rewrite(input, diagram);
-    const repaired = validate(input, cwd);
+    const repaired = await validate(input, cwd);
     assert.equal(repaired.ok, true, JSON.stringify(repaired.diagnostics));
   }
 
@@ -822,17 +823,17 @@ test('inferred cards accept titles that fit at the rendered font and reject over
   diagram.components[0].label = label;
   diagram.components[0].size = [256, 60];
   rewrite(input, diagram);
-  const authored = validate(input, cwd);
+  const authored = await validate(input, cwd);
   assert.ok(authored.diagnostics.some(d => d.code === 'architecture/component-label-overflow'), 'authored sizes retain the existing validation contract');
 });
 
-test('overlap repair avoids the canvas edge and a third component', t => {
+test('overlap repair avoids the canvas edge and a third component', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'primary', type: 'backend', label: 'Primary', pos: [505, 170], size: [120, 80] },
     { id: 'mirror', type: 'database', label: 'Mirror', pos: [510, 170], size: [120, 80] },
     { id: 'audit', type: 'database', label: 'Audit', pos: [510, 275], size: [120, 80] },
   ], [720, 390]);
-  const diagnosis = validate(input, cwd).diagnostics.find(d => d.code === 'layout/component-overlap');
+  const diagnosis = (await validate(input, cwd)).diagnostics.find(d => d.code === 'layout/component-overlap');
   assert.ok(diagnosis.supportedFixes.length);
   for (const fix of positionSuggestions(diagnosis)) {
     const edit = fix.match(/^move component "([^"]+)" pos to (\[\d+, \d+\])/);
@@ -840,12 +841,12 @@ test('overlap repair avoids the canvas edge and a third component', t => {
     const candidate = structuredClone(diagram);
     candidate.components.find(({ id }) => id === edit[1]).pos = JSON.parse(edit[2]);
     rewrite(input, candidate);
-    const repaired = validate(input, cwd);
+    const repaired = await validate(input, cwd);
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   }
 });
 
-test('overlap repair leaves enough port clearance to a third connected component', t => {
+test('overlap repair leaves enough port clearance to a third connected component', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'primary', type: 'backend', label: 'Primary', pos: [80, 80], size: [120, 80] },
     { id: 'mirror', type: 'backend', label: 'Mirror', pos: [85, 80], size: [120, 80] },
@@ -853,7 +854,7 @@ test('overlap repair leaves enough port clearance to a third connected component
   ]);
   diagram.connections = [{ from: 'mirror', to: 'audit' }];
   rewrite(input, diagram);
-  const issue = validate(input, cwd).diagnostics.find(d => d.code === 'layout/component-overlap');
+  const issue = (await validate(input, cwd)).diagnostics.find(d => d.code === 'layout/component-overlap');
   assert.ok(issue?.supportedFixes.length);
   for (const fix of positionSuggestions(issue)) {
     const edit = fix.match(/^move component "mirror" pos to (\[\d+, \d+\])/);
@@ -862,12 +863,12 @@ test('overlap repair leaves enough port clearance to a third connected component
     assert.notDeepEqual(pos, [208, 80], 'the right-hand option leaves only 12px to Audit');
     diagram.components[1].pos = pos;
     rewrite(input, diagram);
-    const repaired = validate(input, cwd);
+    const repaired = await validate(input, cwd);
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   }
 });
 
-test('overlap repair leaves room for the connection label', t => {
+test('overlap repair leaves room for the connection label', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'source', type: 'backend', label: 'Source', pos: [80, 80], size: [120, 80] },
     { id: 'target', type: 'database', label: 'Target', pos: [90, 80], size: [120, 80] },
@@ -875,7 +876,7 @@ test('overlap repair leaves room for the connection label', t => {
   diagram.meta.quality_profile = 'showcase';
   diagram.connections = [{ from: 'source', to: 'target', label: 'Copy incoming records' }];
   rewrite(input, diagram);
-  const issue = validate(input, cwd).diagnostics.find(d => d.code === 'layout/component-overlap');
+  const issue = (await validate(input, cwd)).diagnostics.find(d => d.code === 'layout/component-overlap');
   assert.ok(issue, 'the starting components overlap');
   assert.ok(issue.supportedFixes.length > 0, JSON.stringify(issue));
   for (const fix of positionSuggestions(issue)) {
@@ -884,7 +885,7 @@ test('overlap repair leaves room for the connection label', t => {
     const components = diagram.components.map(component =>
       component.id === edit[1] ? { ...component, pos: JSON.parse(edit[2]) } : component);
     rewrite(input, { ...diagram, components });
-    const repaired = validate(input, cwd);
+    const repaired = await validate(input, cwd);
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   }
 });
@@ -955,20 +956,20 @@ for (const { name, viewBox, components, connections = [], boundaries, legend, re
     code: 'legend/vertical-overflow',
   },
 ]) {
-  test(`overlap repair ${name}`, t => {
+  test(`overlap repair ${name}`, async t => {
     const validate = showcaseArchitecture(t);
     const diagram = {
       meta: { viewBox, legend },
       components, connections, boundaries,
     };
-    const original = validate(diagram);
+    const original = await validate(diagram);
     const overlap = failedDiagnostic(original, 'layout/component-overlap');
     if (legend || code === 'composition/proper-crossing') {
       assert.deepEqual(original.diagnostics.map(({ code }) => code), ['layout/component-overlap']);
     }
     const rejectedCandidate = structuredClone(diagram);
     rejectedCandidate.components[1].pos = rejected;
-    failedDiagnostic(validate(rejectedCandidate), code);
+    failedDiagnostic(await validate(rejectedCandidate), code);
     assert.ok(overlap.supportedFixes.length, JSON.stringify(overlap));
     for (const fix of positionSuggestions(overlap)) {
       const edit = fix.match(/^move component "([^"]+)" pos to (\[\d+, \d+\])/);
@@ -977,13 +978,13 @@ for (const { name, viewBox, components, connections = [], boundaries, legend, re
       const pos = JSON.parse(edit[2]);
       if (edit[1] === 'b') assert.notDeepEqual(pos, rejected, fix);
       candidate.components.find(({ id }) => id === edit[1]).pos = pos;
-      const repaired = validate(candidate);
+      const repaired = await validate(candidate);
       assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
     }
   });
 }
 
-test('overlap repair keeps a pinned label beside its connection', t => {
+test('overlap repair keeps a pinned label beside its connection', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [660, 380] },
@@ -994,12 +995,12 @@ test('overlap repair keeps a pinned label beside its connection', t => {
     ],
     connections: [{ from: 'b', to: 'c', label: 'reads', labelAt: [465, 315] }],
   };
-  const issue = failedDiagnostic(validate(diagram, 'standard'), 'layout/component-overlap');
+  const issue = failedDiagnostic(await validate(diagram, 'standard'), 'layout/component-overlap');
   assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
   assert.ok(issue.supportedFixes.every(fix => !fix.startsWith('move component "b" pos to [510, 192]')), JSON.stringify(issue));
 });
 
-test('Architecture overlap repairs do not put an arrowhead under a label', t => {
+test('Architecture overlap repairs do not put an arrowhead under a label', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [640, 360] },
@@ -1011,10 +1012,10 @@ test('Architecture overlap repairs do not put an arrowhead under a label', t => 
     connections: [{ from: 'c', to: 'b', label: 'data', labelAt: [343, 145] }],
   };
   const arrowheadMasks = receipt => receipt.composition.issues.filter(({ code }) => code === 'composition/label-arrowhead-mask');
-  const issue = failedDiagnostic(validate(diagram, 'standard'), 'layout/component-overlap');
+  const issue = failedDiagnostic(await validate(diagram, 'standard'), 'layout/component-overlap');
   const masked = structuredClone(diagram);
   masked.components[1].pos = [208, 100];
-  const maskedResult = validate(masked, 'standard');
+  const maskedResult = await validate(masked, 'standard');
   assert.ok(maskedResult.ok, JSON.stringify(maskedResult.diagnostics));
   assert.equal(arrowheadMasks(maskedResult).length, 1);
 
@@ -1025,13 +1026,13 @@ test('Architecture overlap repairs do not put an arrowhead under a label', t => 
     assert.ok(edit, fix);
     const repaired = structuredClone(diagram);
     repaired.components.find(({ id }) => id === edit[1]).pos = JSON.parse(edit[2]);
-    const result = validate(repaired, 'standard');
+    const result = await validate(repaired, 'standard');
     assert.ok(result.ok, JSON.stringify(result.diagnostics));
     assert.deepEqual(arrowheadMasks(result), [], fix);
   }
 });
 
-test('grid overlap repair moves only the component with an explicit position', t => {
+test('grid overlap repair moves only the component with an explicit position', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [640, 360] },
@@ -1042,19 +1043,19 @@ test('grid overlap repair moves only the component with an explicit position', t
     ],
     connections: [],
   };
-  const overlap = failedDiagnostic(validate(diagram), 'layout/component-overlap');
+  const overlap = failedDiagnostic(await validate(diagram), 'layout/component-overlap');
   assert.ok(overlap.supportedFixes.length > 0);
   for (const fix of positionSuggestions(overlap)) {
     const edit = fix.match(/^move component "explicit" pos to (\[\d+, \d+\])/);
     assert.ok(edit, fix);
     const candidate = structuredClone(diagram);
     candidate.components[1].pos = JSON.parse(edit[1]);
-    const repaired = validate(candidate);
+    const repaired = await validate(candidate);
     assert.equal(repaired.ok, true, JSON.stringify(repaired.diagnostics));
   }
 });
 
-test('auto overlap repair can move explicitly positioned components', t => {
+test('auto overlap repair can move explicitly positioned components', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = {
     layout: { mode: 'auto' },
@@ -1064,19 +1065,19 @@ test('auto overlap repair can move explicitly positioned components', t => {
     ],
     connections: [],
   };
-  const overlap = failedDiagnostic(validate(diagram), 'layout/component-overlap');
+  const overlap = failedDiagnostic(await validate(diagram), 'layout/component-overlap');
   assert.ok(overlap.supportedFixes.length > 0, JSON.stringify(overlap));
   for (const fix of positionSuggestions(overlap)) {
     const edit = fix.match(/^move component "([^"]+)" pos to (\[\d+, \d+\])/);
     assert.ok(edit, fix);
     const candidate = structuredClone(diagram);
     candidate.components.find(({ id }) => id === edit[1]).pos = JSON.parse(edit[2]);
-    const repaired = validate(candidate);
+    const repaired = await validate(candidate);
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   }
 });
 
-test('showcase overlap repairs resolve independent pairs in one verified bundle', t => {
+test('showcase overlap repairs resolve independent pairs in one verified bundle', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [640, 480] },
@@ -1088,7 +1089,7 @@ test('showcase overlap repairs resolve independent pairs in one verified bundle'
     ],
     connections: [],
   };
-  const original = validate(diagram);
+  const original = await validate(diagram);
   assert.equal(original.ok, false);
   assert.deepEqual(original.diagnostics.map(({ code, subject, evidence }) =>
     [code, subject.nodeId, subject.path, evidence.otherId]), [
@@ -1104,11 +1105,11 @@ test('showcase overlap repairs resolve independent pairs in one verified bundle'
   assert.match(edits[1].path, /^\/components\/[23]\/pos$/);
   const partial = structuredClone(diagram);
   applyRepairChanges(partial, edits.slice(0, 1));
-  assert.equal(failedDiagnostic(validate(partial), 'layout/component-overlap').subject.nodeId, 'a2');
-  assert.equal(validate(applyVerifiedRepair(diagram, primary, 'architecture', 'optional-component-position', edits)).ok, true);
+  assert.equal(failedDiagnostic(await validate(partial), 'layout/component-overlap').subject.nodeId, 'a2');
+  assert.equal((await validate(applyVerifiedRepair(diagram, primary, 'architecture', 'optional-component-position', edits))).ok, true);
 });
 
-test('overlap repair coalesces shared candidate moves, preserves nodeId subject paths, and withholds conflicting moves', t => {
+test('overlap repair coalesces shared candidate moves, preserves nodeId subject paths, and withholds conflicting moves', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [640, 360] },
@@ -1118,7 +1119,7 @@ test('overlap repair coalesces shared candidate moves, preserves nodeId subject 
   };
   for (const width of [640, 390]) {
     diagram.meta.viewBox[0] = width;
-    const coalesced = validate(diagram, 'standard');
+    const coalesced = await validate(diagram, 'standard');
     const [primary, sibling] = coalesced.diagnostics;
     assert.equal(primary.subject.nodeId, 'left');
     assert.equal(primary.subject.path, '/components/0/pos');
@@ -1130,7 +1131,7 @@ test('overlap repair coalesces shared candidate moves, preserves nodeId subject 
     assert.equal(changes.length, 1);
     assert.equal(changes[0].path, '/components/2/pos');
     const candidate = applyVerifiedRepair(diagram, primary, 'architecture', 'optional-component-position', changes);
-    assert.equal(validate(candidate, 'standard').ok, true);
+    assert.equal((await validate(candidate, 'standard')).ok, true);
   }
 
   const conflicting = {
@@ -1142,7 +1143,7 @@ test('overlap repair coalesces shared candidate moves, preserves nodeId subject 
     ],
     connections: [],
   };
-  const rejected = validate(conflicting, 'standard');
+  const rejected = await validate(conflicting, 'standard');
   assert.equal(rejected.diagnostics.filter(({ code }) => code === 'layout/component-overlap').length, 2);
   for (const { evidence } of rejected.diagnostics) {
     assert.equal(evidence.verifiedRepair, undefined);
@@ -1150,7 +1151,7 @@ test('overlap repair coalesces shared candidate moves, preserves nodeId subject 
   }
 });
 
-test('Architecture moves the farther endpoint only for an isolated short direct label gap', t => {
+test('Architecture moves the farther endpoint only for an isolated short direct label gap', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'client', type: 'frontend', label: 'Client', pos: [45, 55], size: [180, 72] },
     { id: 'gateway', type: 'cloud', label: 'Gateway', pos: [310, 55], size: [220, 72] },
@@ -1159,7 +1160,7 @@ test('Architecture moves the farther endpoint only for an isolated short direct 
   diagram.meta.quality_profile = 'showcase';
   diagram.connections = [{ from: 'client', to: 'gateway', label: '登录 · 配对 · 加密帧', id: 'login' }];
   rewrite(input, diagram);
-  const issue = failedDiagnostic(validate(input, cwd), 'composition/label-gap');
+  const issue = failedDiagnostic(await validate(input, cwd), 'composition/label-gap');
   assert.equal(issue.evidence.clearGapPx, 85);
   assert.equal(issue.evidence.minimumGapPx, 122);
   const candidate = applyVerifiedRepair(diagram, issue, 'architecture', 'optional-component-position', [
@@ -1167,8 +1168,8 @@ test('Architecture moves the farther endpoint only for an isolated short direct 
   ]);
   assert.deepEqual(candidate.connections, diagram.connections);
   rewrite(input, candidate);
-  assert.equal(validate(input, cwd).ok, true);
-  const layout = spawnSync(process.execPath, [cli, 'validate', 'architecture', input, '--layout-json'], { cwd, encoding: 'utf8' });
+  assert.equal((await validate(input, cwd)).ok, true);
+  const layout = await runCliInProcess(['validate', 'architecture', input, '--layout-json'], { cwd });
   assert.equal(layout.status, 0, layout.stdout + layout.stderr);
   const { points } = JSON.parse(layout.stdout).connections[0];
   assert.equal(points.length, 2);
@@ -1176,11 +1177,11 @@ test('Architecture moves the farther endpoint only for an isolated short direct 
 
   diagram.meta.viewBox = [550, 320];
   rewrite(input, diagram);
-  const pinned = failedDiagnostic(validate(input, cwd), 'composition/label-gap');
+  const pinned = failedDiagnostic(await validate(input, cwd), 'composition/label-gap');
   assert.equal(pinned.evidence.verifiedRepair, undefined);
 });
 
-test('standard overlap repair keeps deployment ownership regions disjoint', t => {
+test('standard overlap repair keeps deployment ownership regions disjoint', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [640, 360], engineering_profile: 'deployment-ownership' },
@@ -1196,13 +1197,13 @@ test('standard overlap repair keeps deployment ownership regions disjoint', t =>
     ],
     connections: [],
   };
-  const original = validate(diagram, 'standard');
+  const original = await validate(diagram, 'standard');
   const overlap = failedDiagnostic(original, 'layout/component-overlap');
   assert.deepEqual(original.diagnostics.map(({ code }) => code), ['layout/component-overlap']);
 
   const rightwardCandidate = structuredClone(diagram);
   rightwardCandidate.components[1].pos = [208, 80];
-  const rightward = validate(rightwardCandidate, 'standard');
+  const rightward = await validate(rightwardCandidate, 'standard');
   assert.equal(rightward.ok, false);
   assert.ok(rightward.diagnostics.some(({ message }) =>
     /"West" and boundary "East" final frames partially overlap/.test(message)), JSON.stringify(rightward.diagnostics));
@@ -1213,12 +1214,12 @@ test('standard overlap repair keeps deployment ownership regions disjoint', t =>
     assert.ok(edit, fix);
     const candidate = structuredClone(diagram);
     candidate.components.find(({ id }) => id === edit[1]).pos = JSON.parse(edit[2]);
-    const repaired = validate(candidate, 'standard');
+    const repaired = await validate(candidate, 'standard');
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   }
 });
 
-test('overlap repair leaves an unrelated pinned connection label clear and respects the scene probe limit', t => {
+test('overlap repair leaves an unrelated pinned connection label clear and respects the scene probe limit', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'source', type: 'backend', label: 'Source', pos: [80, 100], size: [120, 80] },
     { id: 'target', type: 'backend', label: 'Target', pos: [90, 100], size: [120, 80] },
@@ -1227,7 +1228,7 @@ test('overlap repair leaves an unrelated pinned connection label clear and respe
   ]);
   diagram.connections = [{ from: 'log', to: 'audit', label: 'Audit', labelAt: [318, 139] }];
   rewrite(input, diagram);
-  const result = validate(input, cwd, '--quality', 'showcase');
+  const result = await validate(input, cwd, '--quality', 'showcase');
   const issue = result.diagnostics.find(({ code }) => code === 'layout/component-overlap');
   assert.ok(issue?.supportedFixes.length, JSON.stringify(result.diagnostics));
   for (const fix of positionSuggestions(issue)) {
@@ -1236,7 +1237,7 @@ test('overlap repair leaves an unrelated pinned connection label clear and respe
     const components = diagram.components.map(component =>
       component.id === edit[1] ? { ...component, pos: JSON.parse(edit[2]) } : component);
     rewrite(input, { ...diagram, components });
-    const repaired = validate(input, cwd, '--quality', 'showcase');
+    const repaired = await validate(input, cwd, '--quality', 'showcase');
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   }
 
@@ -1248,16 +1249,16 @@ test('overlap repair leaves an unrelated pinned connection label clear and respe
     });
   }
   rewrite(input, diagram);
-  const large = failedDiagnostic(validate(input, cwd, '--quality', 'showcase'), 'layout/component-overlap');
+  const large = failedDiagnostic(await validate(input, cwd, '--quality', 'showcase'), 'layout/component-overlap');
   assert.deepEqual(large.supportedFixes, []);
 
   diagram.components[1].pos = [208, 100];
   rewrite(input, diagram);
-  const blocked = validate(input, cwd, '--quality', 'showcase');
+  const blocked = await validate(input, cwd, '--quality', 'showcase');
   assert.ok(blocked.diagnostics.some(({ code }) => code === 'architecture/connection-label-overlap'));
 });
 
-test('a label pinned onto its destination gets a source-addressed repair beside the connection', t => {
+test('a label pinned onto its destination gets a source-addressed repair beside the connection', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'query', type: 'frontend', label: 'Audit console', pos: [60, 140], size: [120, 80] },
     { id: 'db', type: 'database', label: 'Audit database', pos: [335, 140], size: [120, 80] },
@@ -1267,7 +1268,7 @@ test('a label pinned onto its destination gets a source-addressed repair beside 
     id: 'query-db', from: 'query', to: 'db', label: 'audit reference', labelAt: [385, 172], labelDy: 120,
   }];
   rewrite(input, diagram);
-  const diagnosis = validate(input, cwd).diagnostics.find(d => d.code === 'architecture/connection-label-overlap');
+  const diagnosis = (await validate(input, cwd)).diagnostics.find(d => d.code === 'architecture/connection-label-overlap');
   assert.equal(diagnosis?.subject.id, 'query-db');
   assert.equal(diagnosis.subject.index, 0);
   assert.equal(diagnosis.evidence.verifiedRepair, undefined, 'labelDy keeps this anchor pinned');
@@ -1277,10 +1278,10 @@ test('a label pinned onto its destination gets a source-addressed repair beside 
   assert.ok(x > 180 && x < 335 && Math.abs(y - 180) <= 14, 'the label stays close to its connection');
   diagram.connections[0].labelAt = [x, y];
   rewrite(input, diagram);
-  assert.ok(validate(input, cwd).ok);
+  assert.ok((await validate(input, cwd)).ok);
 });
 
-test('connection label overlap guidance stays clear of an unrelated route', t => {
+test('connection label overlap guidance stays clear of an unrelated route', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [710, 340] },
@@ -1297,9 +1298,9 @@ test('connection label overlap guidance stays clear of an unrelated route', t =>
   };
   const blocked = structuredClone(diagram);
   blocked.connections[0].labelAt = [385, 234];
-  failedDiagnostic(validate(blocked), 'composition/label-route-clearance');
+  failedDiagnostic(await validate(blocked), 'composition/label-route-clearance');
 
-  const issue = failedDiagnostic(validate(diagram), 'architecture/connection-label-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'architecture/connection-label-overlap');
   assert.match(issue.message, /label rect: \[/);
   assert.match(issue.message, /component "db" rect: \[/);
   assert.doesNotMatch(issue.message, /\[385, 234\]/);
@@ -1312,12 +1313,12 @@ test('connection label overlap guidance stays clear of an unrelated route', t =>
   assert.deepEqual(prose[0], structured[0]);
   for (const labelAt of [...prose, ...structured.slice(1)]) {
     diagram.connections[0].labelAt = labelAt;
-    const repaired = validate(diagram);
+    const repaired = await validate(diagram);
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   }
 });
 
-test('a label pinned onto its destination can move beside a downward connection', t => {
+test('a label pinned onto its destination can move beside a downward connection', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [500, 440] },
@@ -1329,7 +1330,7 @@ test('a label pinned onto its destination can move beside a downward connection'
       from: 'a', to: 'b', fromSide: 'bottom', toSide: 'top', label: 'audit', labelAt: [140, 340],
     }],
   };
-  const issue = failedDiagnostic(validate(diagram), 'architecture/connection-label-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'architecture/connection-label-overlap');
   const move = issue.supportedFixes.map(fix => fix.match(/^set \/connections\/0\/labelAt to (\[[^\]]+\])$/)).find(Boolean);
   assert.ok(move, JSON.stringify(issue));
   const inline = inlineDiagramDiagnostic(issue, '/panels/0/blocks/0', diagram);
@@ -1338,12 +1339,12 @@ test('a label pinned onto its destination can move beside a downward connection'
   const relative = structuredClone(diagram);
   delete relative.connections[0].labelAt;
   relative.connections[0].labelDy = 230;
-  const relativeIssue = failedDiagnostic(validate(relative), 'architecture/connection-label-overlap');
+  const relativeIssue = failedDiagnostic(await validate(relative), 'architecture/connection-label-overlap');
   assert.equal(relativeIssue.subject.path, '/connections/0');
   const [x, y] = JSON.parse(move[1]);
   assert.ok(x !== 140 && y > 120 && y < 300, 'the label stays beside the vertical segment');
   diagram.connections[0].labelAt = [x, y];
-  const repaired = validate(diagram);
+  const repaired = await validate(diagram);
   assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
 });
 
@@ -1371,14 +1372,14 @@ test('connection label overlap fixes account for routes that change when the lab
     ['automatic placement with an inferred component', automatic],
     ['automatic placement on a fixed canvas with no initial pin', fixedCanvas],
   ]) {
-    await t.test(name, () => {
-      const issue = failedDiagnostic(validate(input), 'architecture/connection-label-overlap');
+    await t.test(name, async () => {
+      const issue = failedDiagnostic(await validate(input), 'architecture/connection-label-overlap');
       const fixes = [issue.message, ...issue.supportedFixes].flatMap(text =>
         [...text.matchAll(/set (?:\/connections\/0\/)?labelAt (?:to )?(\[[^\]]+\])/g)].map(([, point]) => point));
       for (const point of new Set(fixes)) {
         const edited = structuredClone(input);
         edited.connections[0].labelAt = JSON.parse(point);
-        const repaired = validate(edited);
+        const repaired = await validate(edited);
         assert.ok(repaired.ok, `${point}: ${JSON.stringify(repaired.diagnostics)}`);
       }
       if (!fixes.length) {
@@ -1389,7 +1390,7 @@ test('connection label overlap fixes account for routes that change when the lab
   }
 });
 
-test('an automatic architecture label repair rejects a pin detached by rerouting', t => {
+test('an automatic architecture label repair rejects a pin detached by rerouting', async t => {
   const { cwd, input, diagram } = setup(t, [
     [84, 66], undefined, [92, 230], [320, 222],
   ].map((pos, index) => ({
@@ -1405,7 +1406,7 @@ test('an automatic architecture label repair rejects a pin detached by rerouting
     { id: 'e3', from: 'n3', to: 'n2', label: 'e3' },
   ];
   rewrite(input, diagram);
-  const original = validate(input, cwd, '--quality', 'showcase', '--layout-json');
+  const original = await validate(input, cwd, '--quality', 'showcase', '--layout-json');
   const issue = failedDiagnostic(original, 'architecture/connection-label-overlap');
   const coordinates = text => [...text.matchAll(/set (?:\/connections\/0\/)?labelAt (?:to )?(\[[^\]]+\])/g)]
     .map(([, point]) => JSON.parse(point));
@@ -1423,7 +1424,7 @@ test('an automatic architecture label repair rejects a pin detached by rerouting
   for (const [x, y] of suggested) {
     diagram.connections[0].labelAt = [x, y];
     rewrite(input, diagram);
-    const pinned = validate(input, cwd, '--quality', 'showcase', '--layout-json');
+    const pinned = await validate(input, cwd, '--quality', 'showcase', '--layout-json');
     assert.notEqual(pinned.ok, false, JSON.stringify(pinned.diagnostics));
     const route = prepareCrossingPath(roundedPathSegments(pinned.connections[0].points, 8));
     const clearance = drawnPathRectClearance(route, pinned.labels[0]);
@@ -1431,7 +1432,7 @@ test('an automatic architecture label repair rejects a pin detached by rerouting
   }
 });
 
-test('an architecture label blocked at the route midpoint gets a verified obstacle placement', t => {
+test('an architecture label blocked at the route midpoint gets a verified obstacle placement', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'a', pos: [40, 120], size: [110, 50] },
     { id: 'b', pos: [500, 120], size: [110, 50] },
@@ -1441,7 +1442,7 @@ test('an architecture label blocked at the route midpoint gets a verified obstac
   ].map(component => ({ ...component, label: component.id, type: 'backend' })), [680, 380]);
   diagram.connections = [{ id: 'ab', from: 'a', to: 'b', label: 'uses', route: 'straight', labelAt: [230, 190] }];
   rewrite(input, diagram);
-  const issue = failedDiagnostic(validate(input, cwd, '--quality', 'showcase'), 'architecture/connection-label-overlap');
+  const issue = failedDiagnostic(await validate(input, cwd, '--quality', 'showcase'), 'architecture/connection-label-overlap');
   const points = [...issue.message.matchAll(/set labelAt (\[[^\]]+\])/g)].map(([, point]) => point);
   assert.ok(points.length >= 1, issue.message);
   assert.deepEqual(issue.supportedFixes.filter(fix => fix.startsWith('set /connections/0/labelAt to ')),
@@ -1449,7 +1450,7 @@ test('an architecture label blocked at the route midpoint gets a verified obstac
   for (const point of points) {
     diagram.connections[0].labelAt = JSON.parse(point);
     rewrite(input, diagram);
-    const repaired = validate(input, cwd, '--quality', 'showcase', '--with-layout');
+    const repaired = await validate(input, cwd, '--quality', 'showcase', '--with-layout');
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
     const { connections, labels, components } = repaired.layout;
     const connection = connections.find(({ from, to }) => from === 'a' && to === 'b');
@@ -1465,7 +1466,7 @@ test('an architecture label blocked at the route midpoint gets a verified obstac
   }
 });
 
-test('an architecture label repair stays beside the vertical run of an elbow route', t => {
+test('an architecture label repair stays beside the vertical run of an elbow route', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [800, 480] },
@@ -1478,7 +1479,7 @@ test('an architecture label repair stays beside the vertical run of an elbow rou
       label: 'audit', labelAt: [450, 320],
     }],
   };
-  const issue = failedDiagnostic(validate(diagram), 'architecture/connection-label-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'architecture/connection-label-overlap');
   assert.match(issue.supportedFixes[0], /^set \/connections\/0\/labelAt to /);
   const coordinates = text => [...text.matchAll(/set (?:\/connections\/0\/)?labelAt (?:to )?(\[[^\]]+\])/g)]
     .map(([, point]) => JSON.parse(point));
@@ -1487,12 +1488,12 @@ test('an architecture label repair stays beside the vertical run of an elbow rou
     const gap = Math.abs(x - 300) - issue.evidence.labelRect.width / 2;
     assert.ok(gap >= 2 && gap <= 20 && y > 150 && y < 310, `[${x}, ${y}] should clear the vertical stroke`);
     diagram.connections[0].labelAt = [x, y];
-    const repaired = validate(diagram);
+    const repaired = await validate(diagram);
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   }
 });
 
-test('a connection label repair stays clear of its arrowhead', t => {
+test('a connection label repair stays clear of its arrowhead', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [640, 360] },
@@ -1502,16 +1503,16 @@ test('a connection label repair stays clear of its arrowhead', t => {
     ],
     connections: [{ from: 'a', to: 'b', width: 2.4, label: 'sample label', labelAt: [320, 160] }],
   };
-  const issue = failedDiagnostic(validate(diagram), 'architecture/connection-label-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'architecture/connection-label-overlap');
   assert.ok(!issue.supportedFixes.includes('set /connections/0/labelAt to [233, 160]'), JSON.stringify(issue));
   diagram.connections[0].labelAt = [233, 160];
-  const masked = validate(diagram);
+  const masked = await validate(diagram);
   assert.ok(masked.ok, JSON.stringify(masked.diagnostics));
   assert.ok(masked.composition.issues.some(({ code }) => code === 'composition/label-arrowhead-mask'),
     JSON.stringify(masked.composition.issues));
 });
 
-test('architecture overlap repairs account for text on a fixed showcase canvas', t => {
+test('architecture overlap repairs account for text on a fixed showcase canvas', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = {
     meta: { viewBox: [2800, 600] },
@@ -1521,13 +1522,13 @@ test('architecture overlap repairs account for text on a fixed showcase canvas',
     ],
     connections: [],
   };
-  const issue = failedDiagnostic(validate(diagram), 'layout/component-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'layout/component-overlap');
   assert.deepEqual(issue.supportedFixes, []);
   diagram.components[1].pos = [320, 40];
-  failedDiagnostic(validate(diagram), 'composition/desktop-readability');
+  failedDiagnostic(await validate(diagram), 'composition/desktop-readability');
 });
 
-test('a connection label repair stays clear of the explicit legend', t => {
+test('a connection label repair stays clear of the explicit legend', async t => {
   const validate = showcaseArchitecture(t);
   const diagram = {
     meta: {
@@ -1536,32 +1537,32 @@ test('a connection label repair stays clear of the explicit legend', t => {
     },
     components: [
       { id: 'a', type: 'backend', label: 'Release', pos: [70, 172], size: [100, 80] },
-      { id: 'b', type: 'backend', label: 'Authorize', pos: [194, 172], size: [100, 80] },
+      { id: 'b', type: 'backend', label: 'Authorize', pos: [210, 172], size: [100, 80] },
     ],
     connections: [{
-      from: 'a', to: 'b', fromSide: 'bottom', toSide: 'bottom', via: [[120, 356], [244, 356]],
+      from: 'a', to: 'b', fromSide: 'bottom', toSide: 'bottom', via: [[120, 356], [260, 356]],
       label: 'production release authorization', labelAt: [124, 210],
     }],
   };
-  const issue = failedDiagnostic(validate(diagram), 'architecture/connection-label-overlap');
+  const issue = failedDiagnostic(await validate(diagram), 'architecture/connection-label-overlap');
   assert.ok(issue.supportedFixes.length, JSON.stringify(issue));
   for (const fix of issue.supportedFixes) {
     const edit = fix.match(/^set \/connections\/0\/labelAt to (\[[^\]]+\])$/);
     assert.ok(edit, fix);
     diagram.connections[0].labelAt = JSON.parse(edit[1]);
-    const repaired = validate(diagram);
+    const repaired = await validate(diagram);
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   }
 
-  diagram.connections[0].labelAt = [182, 346];
-  failedDiagnostic(validate(diagram), 'legend/content-overlap');
+  diagram.connections[0].labelAt = [190, 346];
+  failedDiagnostic(await validate(diagram), 'legend/content-overlap');
 
   diagram.connections[0].labelAt = [120, 270];
-  const repaired = validate(diagram);
+  const repaired = await validate(diagram);
   assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
 });
 
-test('overlap repair can grow the automatic canvas and keeps the result readable', t => {
+test('overlap repair can grow the automatic canvas and keeps the result readable', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'a', type: 'backend', label: 'Source', pos: [10, 10], size: [200, 140] },
     { id: 'b', type: 'backend', label: 'Destination', pos: [12, 12], size: [200, 140] },
@@ -1569,24 +1570,24 @@ test('overlap repair can grow the automatic canvas and keeps the result readable
   delete diagram.meta.viewBox;
   diagram.meta.quality_profile = 'showcase';
   rewrite(input, diagram);
-  const issue = validate(input, cwd).diagnostics.find(({ code }) => code === 'layout/component-overlap');
+  const issue = (await validate(input, cwd)).diagnostics.find(({ code }) => code === 'layout/component-overlap');
   const move = positionSuggestions(issue)[0].match(/^move component "([^"]+)" pos to (\[.*?\])/);
   assert.ok(move, JSON.stringify(issue));
   const component = diagram.components.find(({ id }) => id === move[1]);
   assert.ok(component, move[0]);
   rewrite(input, { ...diagram, components: [diagram.components[1]] });
-  const baseline = validate(input, cwd, '--with-layout');
+  const baseline = await validate(input, cwd, '--with-layout');
   assert.ok(baseline.ok, JSON.stringify(baseline.diagnostics));
 
   component.pos = JSON.parse(move[2]);
   rewrite(input, diagram);
-  const repaired = validate(input, cwd, '--with-layout');
+  const repaired = await validate(input, cwd, '--with-layout');
   assert.equal(repaired.ok, true, JSON.stringify(repaired.diagnostics));
   assert.equal(rectsOverlap(...repaired.layout.components, 8), false);
   assert.ok(repaired.layout.viewBox.some((size, axis) => size > baseline.layout.viewBox[axis]));
 });
 
-test('overlap diagnostics do not recommend moving an endpoint of a pinned waypoint route', t => {
+test('overlap diagnostics do not recommend moving an endpoint of a pinned waypoint route', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'a', type: 'backend', label: 'A', pos: [40, 40], size: [120, 80] },
     { id: 'b', type: 'backend', label: 'B', pos: [40, 40], size: [120, 80] },
@@ -1595,14 +1596,14 @@ test('overlap diagnostics do not recommend moving an endpoint of a pinned waypoi
   diagram.meta.quality_profile = 'showcase';
   diagram.connections = [{ from: 'b', to: 'c', fromSide: 'bottom', toSide: 'left', via: [[100, 180]] }];
   rewrite(input, diagram);
-  const diagnosis = validate(input, cwd).diagnostics.find(d => d.code === 'layout/component-overlap');
+  const diagnosis = (await validate(input, cwd)).diagnostics.find(d => d.code === 'layout/component-overlap');
   assert.ok(diagnosis?.supportedFixes.length, JSON.stringify(diagnosis));
   for (const fix of positionSuggestions(diagnosis)) {
     const edit = fix.match(/^move component "a" pos to (\[.*?\])/);
     assert.ok(edit, fix);
     diagram.components[0].pos = JSON.parse(edit[1]);
     rewrite(input, diagram);
-    const repaired = validate(input, cwd, '--with-layout');
+    const repaired = await validate(input, cwd, '--with-layout');
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
     assert.deepEqual(repaired.layout.components.find(({ id }) => id === 'b').pos, [40, 40]);
     assert.ok(repaired.layout.connections[0].points.some(([x, y]) => x === 100 && y === 180));
@@ -1611,12 +1612,12 @@ test('overlap diagnostics do not recommend moving an endpoint of a pinned waypoi
   diagram.components[0].pos = [40, 40];
   diagram.connections.push({ from: 'a', to: 'c', fromSide: 'right', toSide: 'top', via: [[420, 80]] });
   rewrite(input, diagram);
-  const pinned = validate(input, cwd).diagnostics.find(d => d.code === 'layout/component-overlap');
+  const pinned = (await validate(input, cwd)).diagnostics.find(d => d.code === 'layout/component-overlap');
   assert.deepEqual(pinned?.supportedFixes, []);
   assert.match(pinned.message, /pinned routes/);
 });
 
-test('overlap repair can move the other component without blocking a pinned route', t => {
+test('overlap repair can move the other component without blocking a pinned route', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'a', type: 'backend', label: 'A', pos: [240, 180], size: [120, 80] },
     { id: 'b', type: 'backend', label: 'B', pos: [240, 180], size: [120, 80] },
@@ -1624,7 +1625,7 @@ test('overlap repair can move the other component without blocking a pinned rout
   ]);
   diagram.connections = [{ from: 'b', to: 'c', fromSide: 'top', toSide: 'left', via: [[300, 70]] }];
   rewrite(input, diagram);
-  const issue = validate(input, cwd).diagnostics.find(d => d.code === 'layout/component-overlap');
+  const issue = (await validate(input, cwd)).diagnostics.find(d => d.code === 'layout/component-overlap');
   assert.ok(issue?.supportedFixes.length);
   for (const fix of positionSuggestions(issue)) {
     const edit = fix.match(/^move component "a" pos to (\[\d+, \d+\])/);
@@ -1633,12 +1634,12 @@ test('overlap repair can move the other component without blocking a pinned rout
     assert.notDeepEqual(pos, [240, 92], 'the upper option crosses the route from B to C');
     diagram.components[0].pos = pos;
     rewrite(input, diagram);
-    const repaired = validate(input, cwd);
+    const repaired = await validate(input, cwd);
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
   }
 });
 
-test('when moving the later component exposes a short route, a bounded fallback can move the other endpoint', t => {
+test('when moving the later component exposes a short route, a bounded fallback can move the other endpoint', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'source', type: 'database', label: 'Source ledger', pos: [55, 170], size: [120, 80] },
     { id: 'export', type: 'backend', label: 'Archive export', pos: [505, 170], size: [120, 80] },
@@ -1652,11 +1653,11 @@ test('when moving the later component exposes a short route, a bounded fallback 
     { from: 'export', to: 'audit' },
   ];
   rewrite(input, diagram);
-  const diagnosis = validate(input, cwd).diagnostics.find(d => d.code === 'layout/component-overlap');
+  const diagnosis = (await validate(input, cwd)).diagnostics.find(d => d.code === 'layout/component-overlap');
   const edit = positionSuggestions(diagnosis)[0].match(/^move component "export" pos to (\[[^\]]+\])/);
   assert.ok(edit, JSON.stringify(diagnosis));
   diagram.components[1].pos = JSON.parse(edit[1]);
   rewrite(input, diagram);
-  const repaired = validate(input, cwd);
+  const repaired = await validate(input, cwd);
   assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
 });

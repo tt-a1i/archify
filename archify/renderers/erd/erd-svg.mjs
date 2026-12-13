@@ -1,3 +1,4 @@
+import { rendererEnv } from '../shared/renderer-context.mjs';
 import { esc, renderDefinitions, renderSemanticSigil } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
 import { withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
@@ -172,7 +173,7 @@ ${rows}${changeBadge ? `\n          ${changeBadge}` : ''}
       return Boolean(measureLegend(erLegendEntries, {
         ...legendLayout(...autoCanvas, { obstacles: erLegendObstacles(autoPlan), contentBottom, unfit: 'hide' }),
         fixedViewBox: undefined,
-      })) && ((process.env.ARCHIFY_QUALITY_PROFILE || er.meta?.quality_profile) !== 'showcase'
+      })) && ((rendererEnv().ARCHIFY_QUALITY_PROFILE || er.meta?.quality_profile) !== 'showcase'
         || meetsDesktopReadabilityFloor(autoCanvas, minimumErSourceTextPx(autoScene), readerMinimumTextPx));
     });
     return legendLayout(...viewBox, { obstacles: relationshipObstacles, contentBottom, canRemoveViewBox });

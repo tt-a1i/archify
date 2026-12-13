@@ -40,7 +40,8 @@ test('real Chrome: Guide native keyboard activation retains focus and exposes se
   fs.mkdirSync(output, { recursive: true });
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    browser = new ChromeVisualBrowser(chrome);
+    // Compositor-driven smooth scroll settling needs an uncontested Chrome process.
+    browser = new ChromeVisualBrowser(chrome, { isolatedProcess: true });
     const session = await browser.sessionPromise;
     const evaluate = async expression => {
       const result = await browser.cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, session);
@@ -87,7 +88,6 @@ test('real Chrome: Guide native keyboard activation retains focus and exposes se
       const receipt = await evaluate('window.guidePointerReceipt');
       manifest.pointerEvents ??= [];
       manifest.pointerEvents.push(receipt);
-      fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify(manifest, null, 2));
       assert.deepEqual(receipt.events.map(event => event.type), ['mousedown', 'mouseup', 'click'], 'native pointer dispatch produces the complete activation sequence');
       assert.ok(receipt.events.every(event => event.intended), 'native pointer events must hit the intended control: ' + JSON.stringify(receipt));
     };
@@ -103,7 +103,7 @@ test('real Chrome: Guide native keyboard activation retains focus and exposes se
           pageWidth:document.documentElement.scrollWidth, lang:document.documentElement.lang };
       })()`);
       const file = `${lang}-${width}-${theme}-${region}.png`;
-      const image = await browser.cdp.send('Page.captureScreenshot', { format: 'png' }, session);
+      const image = await browser.cdp.send('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true }, session);
       fs.writeFileSync(path.join(output, file), Buffer.from(image.data, 'base64'));
       manifest.screenshots.push({ file, receipt });
       assert.ok(receipt.focusVisible && receipt.outline !== 'none' && parseFloat(receipt.outlineWidth) >= 2, `${file}: visible focus`);
@@ -118,7 +118,9 @@ test('real Chrome: Guide native keyboard activation retains focus and exposes se
       await evaluate(`document.fonts.ready`);
       await evaluate(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`);
       // Let existing theme transitions settle before taking visual evidence.
-      await evaluate('new Promise(resolve => setTimeout(resolve, 300))');
+      await evaluate(`Promise.all(document.getAnimations()
+        .filter(animation => animation instanceof CSSTransition && Number.isFinite(animation.effect.getComputedTiming().endTime))
+        .map(animation => animation.finished))`);
       // Pointer smoke is separate from the native keyboard regressions below.
       await click('[data-filter="workflow"]');
       assert.equal(await active(), 'workflow');
@@ -170,11 +172,12 @@ test('real Chrome: Guide native keyboard activation retains focus and exposes se
         await press('Tab'); assert.equal(await active(), expected.next, 'Tab continues into the selected result');
         await focus('#result-title'); await press('Tab', true); assert.equal(await active(), 'clear', 'Shift+Tab returns to preceding controls');
         manifest.receipts.push({ lang, width, theme, key, filters, result: expected });
-        fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify(manifest, null, 2));
       }
     }
   } finally {
+    fs.writeFileSync(path.join(output, 'manifest.json'), JSON.stringify(manifest, null, 2));
     if (browser) await browser.close();
-    await new Promise(resolve => server.close(resolve));
+    server.closeAllConnections?.();
+    if (server.listening) await new Promise(resolve => server.close(resolve));
   }
 });

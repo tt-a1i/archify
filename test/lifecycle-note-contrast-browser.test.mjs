@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
+import { checkReadLabelClip } from './helpers/edge-label-clip.mjs';
 
 const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
 const fixture = fileURLToPath(new URL('./fixtures/lifecycle-dense-exit-notes.json', import.meta.url));
@@ -78,6 +79,7 @@ test('Lifecycle notes retain their content and reading depth with readable Full-
         })) };
       })()`);
       assert.equal(read.detail, 'read');
+      await checkReadLabelClip(browser, 'cancel-2', 'inset(0px 58px 12px round 4px) fill-box');
       assertPrimaryLabel(read.primary);
       assert.deepEqual(read.notes.map(({ id, label, note }) => ({ id, label, note })), expected);
       for (const note of read.notes) {
@@ -110,7 +112,7 @@ test('Lifecycle notes retain their content and reading depth with readable Full-
             const inkAlpha = foreground[3] * Number(ink.fillOpacity);
             const rendered = foreground.slice(0, 3).map((c, i) => c * inkAlpha + background[i] * (1 - inkAlpha));
             const a = luminance(rendered), b = luminance(background);
-            return { id: group.dataset.edgeId, note: note.textContent,
+            return { id: group.dataset.edgeId, note: note.textContent, clip: plate.clipPath,
               label: group.querySelector('text:not([data-detail="fine"])').textContent,
               ancestors, maskOpacity: Number(plate.opacity), maskVisibility: plate.visibility, maskDisplay: plate.display,
               maskAlpha: background[3] * Number(plate.fillOpacity), inkAlpha,
@@ -130,6 +132,7 @@ test('Lifecycle notes retain their content and reading depth with readable Full-
           assert.notEqual(ancestor.display, 'none');
         }
         assert.equal(note.maskOpacity, 1);
+        assert.equal(note.clip, 'none');
         assert.equal(note.maskAlpha, 1, 'the same-group plate supplies an opaque background');
         assert.notEqual(note.maskVisibility, 'hidden');
         assert.notEqual(note.maskDisplay, 'none');

@@ -1,3 +1,4 @@
+import { rendererEnv, rendererContext } from './renderer-context.mjs';
 import { softwareNoticesHtml } from './software-notices.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -30,7 +31,8 @@ import {
 export * from './svg-semantics.mjs';
 export * from './diagram-semantics.mjs';
 
-const outputPathGuards = new Map();
+const defaultOutputGuards = new Map();
+const outputPathGuards = () => rendererContext()?.outputGuards ?? defaultOutputGuards;
 let renderCandidateSequence = 0;
 
 // meta.locale is renderer-owned Viewer UI, not authored content. Each message
@@ -44,8 +46,8 @@ function applyLocaleTranslations(diagramType, diagram) {
   registerLocale(locale, diagram.meta.translations);
   for (const diagnostic of localeDiagnostics(diagramType, diagram.meta)) {
     recordDiagnostic(diagnostic);
-    if (process.env.ARCHIFY_DIAGNOSTIC_FORMAT !== 'json') {
-      console.warn(`archify: ${diagnostic.message}`);
+    if (rendererEnv().ARCHIFY_DIAGNOSTIC_FORMAT !== 'json') {
+      (rendererContext() ?? process).stderr.write(`archify: ${diagnostic.message}\n`);
     }
   }
 }
@@ -54,8 +56,8 @@ function applyLocaleTranslations(diagramType, diagram) {
 // Keep this synchronous because callers also use it to establish the guarded
 // output path before testing a last-moment filesystem alias change.
 export function loadDiagram({
-  rendererDir, diagramType, defaultExample, argv = process.argv,
-  cwd = process.cwd(), installProcessBoundary = true, qualityProfile,
+  rendererDir, diagramType, defaultExample, argv = rendererContext()?.argv ?? process.argv,
+  cwd = rendererContext()?.cwd() ?? process.cwd(), installProcessBoundary = !rendererContext(), qualityProfile,
 }) {
   if (installProcessBoundary) installRendererDiagnosticBoundary();
   const skillRoot = path.resolve(rendererDir, '../..');
@@ -94,7 +96,7 @@ export function loadDiagram({
   validateCrossCollectionContracts(diagramType, diagram);
   validateReturnLink(diagramType, diagram);
   validateEngineeringProfile(diagramType, diagram);
-  const sourceEvidence = verifyRepositoryEvidence(diagramType, diagram, process.env.ARCHIFY_REPO_ROOT);
+  const sourceEvidence = verifyRepositoryEvidence(diagramType, diagram, rendererEnv().ARCHIFY_REPO_ROOT);
   const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8').replace('</head>', `${softwareNoticesHtml}\n</head>`);
   const outputRequest = {
     requestedOutput: argv[3],
@@ -109,7 +111,7 @@ export function loadDiagram({
   } catch (error) {
     throwOutputError(error, path.resolve(cwd, outputRequest.requestedOutput || outputRequest.authoredOutput || outputRequest.defaultOutput));
   }
-  outputPathGuards.set(outPath, outputRequest);
+  outputPathGuards().set(outPath, outputRequest);
   return { diagram, template, outPath, sourceEvidence };
 }
 
@@ -263,18 +265,18 @@ export function writeDiagram({ outPath, layoutReport = null, ...content }) {
   if (!START_TYPES.has(content.diagramType)) throw new Error(`writeDiagram: unknown diagram type ${JSON.stringify(content.diagramType)}`);
   publishOutputAtomically(outPath, renderDiagramHtml(content));
   // The CLI supplies this private path only for an owned validation directory.
-  const layoutReportPath = process.env.ARCHIFY_LAYOUT_REPORT_PATH;
+  const layoutReportPath = rendererEnv().ARCHIFY_LAYOUT_REPORT_PATH;
   if (layoutReportPath) {
     if (typeof layoutReport !== 'function') throw new Error(`writeDiagram: ${content.diagramType} provides no layout report`);
     fs.writeFileSync(layoutReportPath, `${JSON.stringify(layoutReport(), null, 2)}\n`, { flag: 'wx' });
   }
-  console.log(outPath);
+  (rendererContext() ?? process).stdout.write(`${outPath}\n`);
 }
 
 // Publishes any text artifact (HTML, SVG, receipts) through the same
 // alias-safe staging and commit sequence the renderers use.
 export function publishOutputAtomically(outPath, content) {
-  const outputGuard = outputPathGuards.get(outPath);
+  const outputGuard = outputPathGuards().get(outPath);
   let candidatePath;
   let candidateIdentity;
   let candidateBinding;
@@ -322,7 +324,7 @@ export function publishOutputAtomically(outPath, content) {
   } catch (error) {
     throwOutputError(error, outPath);
   } finally {
-    outputPathGuards.delete(outPath);
+    outputPathGuards().delete(outPath);
     if (candidateBinding) releaseRegularFileBinding(candidateBinding);
     if (candidatePath && candidateIdentity) {
       const cleanup = removeOwnedRegularFile(candidatePath, candidateIdentity);

@@ -100,30 +100,39 @@ export function automaticStackGap(edge) {
   return Math.ceil(2 * Math.max(EDGE_LABEL_ASCENT + visibleStem, labelDescent + arrowheadLength + 2));
 }
 
-// Only an auto-routed chain without bias or labelSegment pins has an
-// unambiguous vertical order. Leave branches and manual route geometry to the
-// usual layout.
-function singleColumnChain(workflow) {
+// A terminal exit in another lane does not participate in the stack's order.
+// The entire source lane must still be one unambiguous, auto-routed chain.
+export function singleColumnChain(workflow, byId = new Map(workflow.nodes.map(node => [node.id, node]))) {
   const { lanes, nodes, edges } = workflow;
-  if (lanes.length !== 1 || nodes.length < 2 || edges.length !== nodes.length - 1
-    || preservesWorkflowAbsoluteGeometry(workflow)
-    || nodes.some(node => node.lane !== lanes[0].id || node.col !== nodes[0].col)) return null;
-
-  const byId = new Map(nodes.map(node => [node.id, node]));
+  if (nodes.length < 2 || !edges.length || preservesWorkflowAbsoluteGeometry(workflow)) return null;
+  const lane = byId.get(edges[0].from)?.lane;
+  if (!lanes.some(item => item.id === lane)) return null;
+  const stages = nodes.filter(node => node.lane === lane);
+  if (stages.length < 2 || stages.some(node => node.col !== stages[0].col)
+    || (lanes.length > 1 && nodes.some(node => node.yOffset !== undefined))) return null;
   const next = new Map();
   const incoming = new Set();
+  const exits = [];
   for (const edge of edges) {
     const { from, to, route = 'auto', fromSide = 'auto', toSide = 'auto' } = edge;
+    if (byId.get(from)?.lane !== lane || !byId.has(to)) return null;
+    if (byId.get(to).lane !== lane) {
+      // A relative preset on an exit still constrains that route, but it
+      // does not set the distance between two stages in the chain.
+      exits.push(edge);
+      continue;
+    }
     if (route !== 'auto' || fromSide !== 'auto' || toSide !== 'auto'
       || ['bias', 'labelSegment'].some(field => edge[field] !== undefined)
-      || !byId.has(from) || !byId.has(to) || next.has(from) || incoming.has(to)) return null;
+      || next.has(from) || incoming.has(to)) return null;
     next.set(from, edge);
     incoming.add(to);
   }
+  if (next.size !== stages.length - 1 || (lanes.length > 1 && !exits.length)) return null;
   const ordered = [];
-  let id = nodes.find(node => !incoming.has(node.id))?.id;
-  for (; id !== undefined && ordered.length < nodes.length; id = next.get(id)?.to) ordered.push(byId.get(id));
-  return ordered.length === nodes.length && id === undefined ? { nodes: ordered, next } : null;
+  let id = stages.find(node => !incoming.has(node.id))?.id;
+  for (; id !== undefined && ordered.length < stages.length; id = next.get(id)?.to) ordered.push(byId.get(id));
+  return ordered.length === stages.length && id === undefined ? { nodes: ordered, next, exits } : null;
 }
 
 function singleColumnOffsets(chain) {
@@ -314,7 +323,7 @@ export function documentExemptsInwardGap(workflow, layoutFeedback = {}) {
     || preservesWorkflowAbsoluteGeometry(workflow)
     || layoutFeedback.keepLaneTitleShift) return false;
   const nodesById = new Map(asArray(workflow.nodes).map((node) => [node.id, node]));
-  const offsets = singleColumnOffsets(singleColumnChain(workflow));
+  const offsets = singleColumnOffsets(singleColumnChain(workflow, nodesById));
   const center = (node) => offsets?.get(node.id) ?? (Number(node.yOffset) || 0);
   return asArray(workflow.edges).some((edge) => (
     !(Array.isArray(edge.via) || edge.channelX !== undefined)
@@ -334,8 +343,10 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   const heightContributors = new Set();
   const nodes = asArray(workflow.nodes);
   const nodesById = new Map(nodes.map((node) => [node.id, node]));
-  const nodeOffsets = singleColumnOffsets(singleColumnChain(workflow));
-  const canPackFirstColumn = Boolean(nodeOffsets) && nodes[0].col === 0
+  const chain = singleColumnChain(workflow, nodesById);
+  const nodeOffsets = singleColumnOffsets(chain);
+  const stackExits = chain?.exits ?? [];
+  const canPackFirstColumn = Boolean(nodeOffsets) && !stackExits.length && nodes[0].col === 0
     && !asArray(workflow.phases).length
     && asArray(workflow.groups).every(group => group.fromCol === 0 && group.toCol === 0)
     && !workflow.edges.some(edge => {
@@ -523,7 +534,13 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     (maximum, node) => Math.max(maximum, authoredNodeWidth(node) / 2),
     46,
   );
-  const leftInset = 8;
+  // Leave room for the horizontal label of an exit around the first column.
+  let leftInset = 8;
+  for (const edge of stackExits) {
+    if (edge.label && nodesById.get(edge.from).col === 0 && nodesById.get(edge.to).col === 0) {
+      leftInset = Math.max(leftInset, 8 + Math.ceil(workflowLabelWidth(edge.label, edge)));
+    }
+  }
   const leftShift = Math.max(0, 40 + leftInset + firstExtent - colXs[0]);
   if (leftShift) {
     for (let col = 0; col < colXs.length; col += 1) colXs[col] += leftShift;
@@ -777,6 +794,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     groupHeaderHeights,
     groupFooterHeights,
     nodeOffsets,
+    stackExits,
     compactLaneWidth,
     laneLabelWidth,
     colXs,

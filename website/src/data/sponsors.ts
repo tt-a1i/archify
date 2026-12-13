@@ -18,7 +18,7 @@ export interface FeaturedPartner {
 }
 
 export interface SponsorItem {
-  id: 'openlux' | 'packycode' | 'infistar';
+  id: 'openlux' | 'yuzuapi' | 'infistar';
   index: string;
   name: LocalizedText;
   category: LocalizedText;
@@ -67,7 +67,7 @@ export const featuredPartner: FeaturedPartner = {
 /**
  * Strictly ordered to match the README.md / README_ZH.md sponsors table:
  * 1. OpenLux
- * 2. PackyCode
+ * 2. Yuzuapi
  * 3. Infistar.cc
  */
 export const sponsorsList: SponsorItem[] = [
@@ -97,29 +97,29 @@ export const sponsorsList: SponsorItem[] = [
     href: 'https://www.openlux.ai/register?channel=c_qdvanbpc',
   },
   {
-    id: 'packycode',
+    id: 'yuzuapi',
     index: '02',
     name: {
-      en: 'PackyCode',
-      zh: 'PackyCode',
+      en: 'Yuzuapi',
+      zh: '柚子API（Yuzuapi）',
     },
     category: {
-      en: 'UNIFIED API & HIGH-SPEED ROUTES',
-      zh: '统一密钥与智能容灾通道',
+      en: 'API RELAY FOR DEVELOPERS',
+      zh: '为开发而生的 API 中转服务',
     },
     summary: {
-      en: 'Access leading AI models through PackyCode with one API endpoint, one key, automatic failover, and dedicated high-speed routes for Codex and Claude Code.',
-      zh: '提供统一域名、统一密钥和智能容灾切换，一句话接入主流大模型，配备专属 Codex / Claude Code 高速通道。',
+      en: 'Yuzu API: an API relay built for developers, with enterprise-grade reliability and support you can trace back to every request. Claude models start at 0.2x the official price, and Codex models at 0.1x.',
+      zh: '柚子api中转服务，本站主打企业级稳定及可追溯售后，为开发而生。Claude系列低至0.2x，Codex系列低至0.1x。',
     },
     highlight: {
-      en: '$1 free credits · 1st top-up discount',
-      zh: '新用户获 $1 体验额度 · 首充享折扣',
+      en: 'Sign up through Archify to get an exclusive $0.5 trial credit',
+      zh: '由Archify 点击进入独享0.5$体验赠金',
     },
     cta: {
-      en: 'Get started with PackyCode',
-      zh: '立即体验 PackyCode',
+      en: 'Get started with Yuzuapi',
+      zh: '立即体验 Yuzuapi',
     },
-    href: 'https://www.packyapi.ai/register?aff=bN97',
+    href: 'https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF',
   },
   {
     id: 'infistar',
