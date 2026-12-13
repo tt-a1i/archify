@@ -2,6 +2,92 @@ import { betterScore } from './architecture-composition.mjs';
 import { AUTOMATIC_PORT_CORNER_GUTTER, READABLE_PORT_GAP, READABLE_FRAME_GAP, connectionLabelBoxAt, horizontalLabelClearance } from './routing-geometry.mjs';
 import { move } from './structured-subtree-candidates.mjs';
 
+// Two independent frames share a service. Putting that service beyond
+// either frame sends the other frame's connections through unrelated
+// components. Put it between the groups and face their leaves outwards.
+export function sharedHubPlacement({ boxes, titles }, connections) {
+  const frames = titles.boundaries;
+  if (frames.length !== 2 || boxes.size > 18 || connections.length !== boxes.size - 1
+      || frames.some(frame => frame.wraps.length > 4)) return;
+  const members = new Set(frames.flatMap(frame => frame.wraps));
+  if (members.size !== frames[0].wraps.length + frames[1].wraps.length || [...members].some(id => !boxes.has(id))) return;
+  const links = new Map([...boxes.keys()].map(id => [id, []]));
+  for (const { from, to } of connections) {
+    if (!links.has(from) || !links.has(to) || from === to) return;
+    links.get(from).push(to);
+    links.get(to).push(from);
+  }
+  const hubs = [...links.keys()].filter(id => !members.has(id) && frames.every(frame =>
+    frame.wraps.filter(peer => links.get(id).includes(peer)).length >= 2));
+  if (hubs.length !== 1) return;
+  const hub = hubs[0];
+  const arms = links.get(hub);
+  const outside = arms.filter(id => !members.has(id));
+  const leaves = id => links.get(id).filter(peer => peer !== hub);
+  // Only move a complete two-level tree. A bare star already has a
+  // shorter placement, and a cross-link may need a different order.
+  if (outside.length > 1 || arms.length === connections.length || new Set(arms).size !== arms.length
+      || arms.some(id => leaves(id).length > 2 || leaves(id).some(peer => links.get(peer).length !== 1))
+      || arms.length + arms.flatMap(leaves).length !== connections.length) return;
+
+  const width = id => boxes.get(id).width;
+  const height = id => boxes.get(id).height;
+  const external = id => leaves(id).filter(peer => !members.has(peer));
+  const attached = frame => frame.wraps.filter(id => arms.includes(id));
+  const outerCount = frame => attached(frame).flatMap(external).length;
+  const gap = 36;
+  const span = ids => ids.reduce((sum, id, i) => sum + width(id) + (i ? gap : 0), 0);
+  const moved = new Map();
+  function place(id, x, y) {
+    moved.set(id, move(boxes.get(id), x - width(id) / 2, y - height(id) / 2));
+  }
+  place(hub, 0, 0);
+  const ordered = [...frames].sort((a, b) => outerCount(a) - outerCount(b));
+  for (const [index, frame] of ordered.entries()) {
+    // Put the two largest branches on opposite ends. Align the middle
+    // member (or gap between members) with the shared service.
+    const row = attached(frame).sort((a, b) => leaves(b).length - leaves(a).length);
+    if (row.length > 2) row.push(...row.splice(1, 1));
+    const centers = [0];
+    for (let j = 1; j < row.length; j++) {
+      const a = row[j - 1], b = row[j];
+      centers.push(centers.at(-1) + gap + Math.max(width(a) + width(b), span(external(a)) + span(external(b))) / 2);
+    }
+    const mid = (centers[Math.floor((row.length - 1) / 2)] + centers[Math.floor(row.length / 2)]) / 2;
+    const sign = index ? 1 : -1;
+    const half = Math.max(...frame.wraps.map(height)) / 2 + (frame.pad ?? 30);
+    const y = sign * (height(hub) / 2 + half + 72);
+    for (const [j, id] of row.entries()) {
+      const x = centers[j] - mid;
+      place(id, x, y);
+      const inner = leaves(id).filter(peer => members.has(peer));
+      if (inner.length) {
+        const [peer] = inner;
+        if (inner.length > 1 || !frame.wraps.includes(peer) || (j && j !== row.length - 1)) return;
+        const edge = connections.find(link => link.from === peer || link.to === peer);
+        const offset = (width(id) + width(peer)) / 2 + Math.max(56, horizontalLabelClearance(edge));
+        place(peer, x + (j ? offset : -offset), y);
+      }
+      const extras = external(id);
+      let left = x - span(extras) / 2;
+      for (const peer of extras) {
+        place(peer, left + width(peer) / 2, y + sign * (half + height(peer) / 2 + 48));
+        left += width(peer) + gap;
+      }
+    }
+  }
+  // An independent branch uses the free side of the hub.
+  if (outside.length) {
+    const [id] = outside;
+    const ends = external(id);
+    const right = Math.max(...[...moved.values()].map(box => box.x + box.width));
+    const x = right + 72 + Math.max(width(id), ...ends.map(width)) / 2;
+    place(id, x, 0);
+    ends.forEach((peer, i) => place(peer, x, (i ? 1 : -1) * ((height(id) + height(peer)) / 2 + 72)));
+  }
+  if (moved.size === boxes.size) return { moved };
+}
+
 // Siblings all receive from one endpoint and report to another. A
 // reply to the sender is a separate edge from the report. Identify the
 // roles from adjacency, including when both frames have the same size.

@@ -38,6 +38,24 @@ test('two framed groups face their actual neighbors, including both directions o
   }
 });
 
+test('two frames can reach their common service without routing through one another', () => {
+  const components = ['capture', 'store', 'index', 'events', 'import', 'sync', 'api', 'cli',
+    'reader', 'timeline', 'query', 'reports', 'tool'].map(id => ({ id, label: id, type: 'backend' }));
+  const connections = [
+    ['capture', 'store'], ['index', 'store'], ['import', 'events'], ['import', 'store'],
+    ['sync', 'store'], ['sync', 'api'], ['sync', 'cli'], ['timeline', 'reader'],
+    ['reader', 'store'], ['reports', 'query'], ['tool', 'query'], ['query', 'store'],
+  ].map(([from, to]) => ({ from, to, label: 'Event' }));
+  const layout = uncrossedLayout(components, connections, [['capture', 'reader', 'timeline'], ['index', 'import', 'sync']]);
+  const [upper, lower] = [...layout.boundaries].sort((a, b) => a.y - b.y);
+  const store = layout.components.find(box => box.id === 'store');
+  assert.ok(upper.y + upper.height < store.y && store.y + store.height < lower.y);
+  assert.equal(layout.labels.length, connections.length);
+  for (const link of layout.connections) {
+    assert.ok(link.points.length <= 3, `${link.from} to ${link.to} should need at most one turn`);
+  }
+});
+
 test('a fan with a shared hub leaves an outside lane for a connection that skips the hub', () => {
   const ids = ['capture', 'tray', 'ui', 'db', 'etl', 'ingest', 'worklog', 'llm', 'pm', 'cli', 'mcp', 'skill',
     'agents', 'provider', 'trackers'];
