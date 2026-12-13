@@ -150,6 +150,14 @@ export function createPlacementPasses({
       const lanes = sharedHubPlacement(initial, connections);
       const ordered = lanes && tryFrameOrder(initial, crossings, lanes);
       if (ordered) return ordered;
+      // With branches on both sides, the middle row can exceed the area
+      // budget or place a label between two parallel runs. Try a tighter
+      // row before sending either branch around the entire frame.
+      if (lanes?.paired) {
+        const compact = sharedHubPlacement(initial, connections, { compact: true });
+        const fitted = compact && tryFrameOrder(initial, crossings, compact);
+        if (fitted) return fitted;
+      }
     }
     if (inferredStructure && crossings.length && connections.length <= 24) {
       const placements = state.rawBoundaries.length === 1 ? [frameAttachmentLanes(initial, connections)]

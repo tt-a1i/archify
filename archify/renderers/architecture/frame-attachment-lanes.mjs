@@ -5,7 +5,7 @@ import { move } from './structured-subtree-candidates.mjs';
 // Two independent frames share a service. Putting that service beyond
 // either frame sends the other frame's connections through unrelated
 // components. Put it between the groups and face their leaves outwards.
-export function sharedHubPlacement({ boxes, titles }, connections) {
+export function sharedHubPlacement({ boxes, titles }, connections, { compact = false } = {}) {
   const frames = titles.boundaries;
   if (frames.length !== 2 || boxes.size > 18 || connections.length !== boxes.size - 1
       || frames.some(frame => frame.wraps.length > 4)) return;
@@ -26,7 +26,7 @@ export function sharedHubPlacement({ boxes, titles }, connections) {
   const leaves = id => links.get(id).filter(peer => peer !== hub);
   // Only move a complete two-level tree. A bare star already has a
   // shorter placement, and a cross-link may need a different order.
-  if (outside.length > 1 || arms.length === connections.length || new Set(arms).size !== arms.length
+  if (outside.length > 2 || arms.length === connections.length || new Set(arms).size !== arms.length
       || arms.some(id => leaves(id).length > 2 || leaves(id).some(peer => links.get(peer).length !== 1))
       || arms.length + arms.flatMap(leaves).length !== connections.length) return;
 
@@ -35,19 +35,37 @@ export function sharedHubPlacement({ boxes, titles }, connections) {
   const external = id => leaves(id).filter(peer => !members.has(peer));
   const attached = frame => frame.wraps.filter(id => arms.includes(id));
   const outerCount = frame => attached(frame).flatMap(external).length;
-  const gap = 36;
+  const paired = outside.length === 2;
+  const frameGap = compact ? 60 : 72;
+  const leafGap = compact ? 40 : 48;
+  const gap = compact ? 24 : 36;
+  // When both frames fill four slots, keep the full side lanes for
+  // captions between the upper and lower elbow on each side.
+  const sideGap = compact && frames.some(frame => attached(frame).length < 4) ? 48 : 72;
   const span = ids => ids.reduce((sum, id, i) => sum + width(id) + (i ? gap : 0), 0);
+  function horizontalPitch(a, b) {
+    const edge = connections.find(({ from, to }) => (from === a && to === b) || (from === b && to === a));
+    return (width(a) + width(b)) / 2 + Math.max(56, horizontalLabelClearance(edge));
+  }
   const moved = new Map();
   function place(id, x, y) {
     moved.set(id, move(boxes.get(id), x - width(id) / 2, y - height(id) / 2));
   }
   place(hub, 0, 0);
+  const wideFan = paired && frames.some(frame => attached(frame).length > 3);
+  const flanks = new Map();
   const ordered = [...frames].sort((a, b) => outerCount(a) - outerCount(b));
   for (const [index, frame] of ordered.entries()) {
     // Put the two largest branches on opposite ends. Align the middle
     // member (or gap between members) with the shared service.
     const row = attached(frame).sort((a, b) => leaves(b).length - leaves(a).length);
     if (row.length > 2) row.push(...row.splice(1, 1));
+    // A wide row needs the top or bottom ports for its middle members.
+    // Approach the service from the sides for the two outermost members.
+    if (wideFan && row.length >= 3) {
+      flanks.set(row[0], 'left');
+      flanks.set(row.at(-1), 'right');
+    }
     const centers = [0];
     for (let j = 1; j < row.length; j++) {
       const a = row[j - 1], b = row[j];
@@ -56,7 +74,7 @@ export function sharedHubPlacement({ boxes, titles }, connections) {
     const mid = (centers[Math.floor((row.length - 1) / 2)] + centers[Math.floor(row.length / 2)]) / 2;
     const sign = index ? 1 : -1;
     const half = Math.max(...frame.wraps.map(height)) / 2 + (frame.pad ?? 30);
-    const y = sign * (height(hub) / 2 + half + 72);
+    const y = sign * (height(hub) / 2 + half + frameGap);
     for (const [j, id] of row.entries()) {
       const x = centers[j] - mid;
       place(id, x, y);
@@ -64,28 +82,42 @@ export function sharedHubPlacement({ boxes, titles }, connections) {
       if (inner.length) {
         const [peer] = inner;
         if (inner.length > 1 || !frame.wraps.includes(peer) || (j && j !== row.length - 1)) return;
-        const edge = connections.find(link => link.from === peer || link.to === peer);
-        const offset = (width(id) + width(peer)) / 2 + Math.max(56, horizontalLabelClearance(edge));
-        place(peer, x + (j ? offset : -offset), y);
+        place(peer, x + (j ? 1 : -1) * horizontalPitch(id, peer), y);
       }
       const extras = external(id);
       let left = x - span(extras) / 2;
       for (const peer of extras) {
-        place(peer, left + width(peer) / 2, y + sign * (half + height(peer) / 2 + 48));
+        place(peer, left + width(peer) / 2, y + sign * (half + height(peer) / 2 + leafGap));
         left += width(peer) + gap;
       }
     }
   }
-  // An independent branch uses the free side of the hub.
-  if (outside.length) {
-    const [id] = outside;
+  // Two independent branches can read straight through the service.
+  // Put the input first when only one is upstream of the shared node.
+  const incoming = id => connections.some(edge => edge.from === id && edge.to === hub);
+  if (paired && incoming(outside[1]) && !incoming(outside[0])) outside.reverse();
+  for (const [i, id] of outside.entries()) {
+    const sign = paired && i === 0 ? -1 : 1;
     const ends = external(id);
-    const right = Math.max(...[...moved.values()].map(box => box.x + box.width));
-    const x = right + 72 + Math.max(width(id), ...ends.map(width)) / 2;
+    if (paired && !wideFan && ends.length <= 1) {
+      const x = sign * horizontalPitch(hub, id);
+      place(id, x, 0);
+      for (const peer of ends) place(peer, x + sign * horizontalPitch(id, peer), 0);
+      continue;
+    }
+    // Leave the approach to the service open for wider fans.
+    const extent = Math.max(...[...moved.values()].map(box => sign * box.cx + box.width / 2));
+    const x = sign * (extent + sideGap + Math.max(width(id), ...ends.map(width)) / 2);
     place(id, x, 0);
-    ends.forEach((peer, i) => place(peer, x, (i ? 1 : -1) * ((height(id) + height(peer)) / 2 + 72)));
+    ends.forEach((peer, index) => place(peer, x, (index ? 1 : -1) * ((height(id) + height(peer)) / 2 + 72)));
   }
-  if (moved.size === boxes.size) return { moved };
+  if (moved.size !== boxes.size) return;
+  if (!flanks.size) return { moved, paired };
+  const sideFor = (edge, end) => {
+    if (end === 'source' && edge.from === hub) return flanks.get(edge.to);
+    if (end === 'target' && edge.to === hub) return flanks.get(edge.from);
+  };
+  return { moved, paired, routingOptions: { sideFor } };
 }
 
 // Siblings all receive from one endpoint and report to another. A

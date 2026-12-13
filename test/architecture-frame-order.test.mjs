@@ -56,6 +56,42 @@ test('two frames can reach their common service without routing through one anot
   }
 });
 
+test('two independent branches read through the shared service between frames', () => {
+  const components = ['capture', 'store', 'index', 'import', 'reader', 'publish', 'query', 'archive', 'cli']
+    .map(id => ({ id, label: id, type: 'backend' }));
+  const connections = [
+    ['capture', 'store'], ['index', 'store'], ['import', 'store'], ['reader', 'store'],
+    ['store', 'publish'], ['query', 'store'], ['publish', 'archive'], ['cli', 'query'],
+  ].map(([from, to]) => ({ from, to, label: 'Event' }));
+  const frames = [['capture', 'reader'], ['index', 'import']];
+  for (const links of [connections, [...connections].reverse()]) {
+    const layout = uncrossedLayout(components, links, frames);
+    const box = id => layout.components.find(node => node.id === id);
+    const [upper, lower] = [...layout.boundaries].sort((a, b) => a.y - b.y);
+    const row = ['cli', 'query', 'store', 'publish', 'archive'].map(box);
+    for (const [i, node] of row.entries()) {
+      assert.ok(node.y > upper.y + upper.height && node.y + node.height < lower.y);
+      if (i) assert.ok(row[i - 1].x + row[i - 1].width < node.x, node.id);
+    }
+    assert.equal(layout.labels.length, connections.length);
+    for (const link of layout.connections) assert.equal(link.points.length, 2, link.from + ' to ' + link.to);
+  }
+});
+
+test('wide fans leave the side branches clear without wrapping the outer members', () => {
+  for (const lower of [['read', 'post', 'send'], ['read', 'post', 'send', 'batch']]) {
+    const frames = [['app', 'site', 'api', 'jobs'], lower];
+    const peers = [...frames.flat(), 'query', 'publish'];
+    const components = [...peers, 'store', 'cli', 'archive'].map(id => ({ id, label: id, type: 'backend' }));
+    const leaves = lower.length === 3 ? [['query', 'cli'], ['publish', 'archive']] : [['app', 'cli'], ['read', 'archive']];
+    const connections = [...peers.map(id => ['store', id]), ...leaves]
+      .map(([from, to]) => ({ from, to, label: 'Event' }));
+    const layout = uncrossedLayout(components, connections, frames);
+    assert.equal(layout.labels.length, connections.length);
+    for (const link of layout.connections) assert.ok(link.points.length <= 3, link.from + ' to ' + link.to);
+  }
+});
+
 test('a fan with a shared hub leaves an outside lane for a connection that skips the hub', () => {
   const ids = ['capture', 'tray', 'ui', 'db', 'etl', 'ingest', 'worklog', 'llm', 'pm', 'cli', 'mcp', 'skill',
     'agents', 'provider', 'trackers'];
