@@ -50,7 +50,7 @@ function executeStartPage(html) {
 
   const types = ['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd']
     .map((type) => new FakeElement({ dataset: { type } }));
-  const agents = ['cursor', 'codex', 'claude-code', 'opencode', 'github-copilot']
+  const agents = ['cursor', 'codex', 'claude-code', 'opencode', 'github-copilot', 'devin']
     .map((agent) => new FakeElement({ textContent: agent === 'codex' ? 'Codex' : agent, dataset: { agent } }));
   const inputs = ['description', 'repository']
     .map((input) => new FakeElement({ dataset: { input } }));
@@ -158,9 +158,9 @@ test('start page: every gallery case type resolves to a start entry', () => {
 test('start page: offers ten bounded bilingual starts without ingesting source content', () => {
   const html = fs.readFileSync(path.join(repoRoot, 'docs/start.html'), 'utf8');
   assert.doesNotMatch(html, /\[\[[A-Z0-9_]+\]\]/);
-  assert.match(html, /npx -y skills add tt-a1i\/archify --skill archify --agent codex --global --copy --yes/);
-  assert.match(html, /npx -y skills add tt-a1i\/archify --skill archify --agent codex --copy --yes/);
-  for (const agent of ['cursor', 'codex', 'claude-code', 'opencode', 'github-copilot']) {
+  assert.match(html, /npx -y skills add tt-a1i\/archify --skill archify --skill archify-pr --agent codex --global --copy --yes/);
+  assert.match(html, /npx -y skills add tt-a1i\/archify --skill archify --skill archify-pr --agent codex --copy --yes/);
+  for (const agent of ['cursor', 'codex', 'claude-code', 'opencode', 'github-copilot', 'devin']) {
     assert.match(html, new RegExp(`role="tab" data-agent="${agent}"`));
   }
   assert.match(html, /data-en="Describe it\."/);

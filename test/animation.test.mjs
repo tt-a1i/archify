@@ -1,6 +1,6 @@
+import { runRendererInProcess, successfulStdout } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,7 +26,7 @@ const NODE_COLLECTION = {
   lifecycle: 'states',
 };
 
-function render(mode, example, animation = 'trace', visualPreset) {
+async function render(mode, example, animation = 'trace', visualPreset) {
   const doc = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', example), 'utf8'));
   if (animation) doc.meta = { ...doc.meta, animation };
   else delete doc.meta.animation;
@@ -36,9 +36,7 @@ function render(mode, example, animation = 'trace', visualPreset) {
   const input = path.join(tmp, `${mode}-${suffix}.json`);
   const output = path.join(tmp, `${mode}-${suffix}.html`);
   fs.writeFileSync(input, JSON.stringify(doc));
-  execFileSync('node', [path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`), input, output], {
-    stdio: ['ignore', 'ignore', 'pipe'],
-  });
+  successfulStdout(await runRendererInProcess([path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`), input, output]));
   return fs.readFileSync(output, 'utf8');
 }
 
@@ -46,28 +44,28 @@ function svgBlock(html) {
   return html.match(/<svg\b[\s\S]*?<\/svg>/)?.[0] || '';
 }
 
-test('all ten diagram modes enable motion without an authoring switch', () => {
+test('all ten diagram modes enable motion without an authoring switch', async () => {
   const examples = { ...CASES, erd: 'orders.erd.json', class: 'payments.class.json',
     tree: 'payment-platform.tree.json', timeline: 'payment-incident.timeline.json',
     waterfall: 'checkout-request.waterfall.json' };
   for (const [mode, example] of Object.entries(examples)) {
-    const defaultSvg = svgBlock(render(mode, example, null, null));
+    const defaultSvg = svgBlock(await render(mode, example, null, null));
     assert.match(defaultSvg, /data-animation="trace"/, mode);
     assert.match(defaultSvg, /data-animate="node"/, mode);
-    assert.equal(defaultSvg, svgBlock(render(mode, example, 'trace', null)), `${mode}: unchanged geometry`);
-    assert.equal(defaultSvg, svgBlock(render(mode, example, 'none', null)), `${mode}: legacy input remains accepted`);
+    assert.equal(defaultSvg, svgBlock(await render(mode, example, 'trace', null)), `${mode}: unchanged geometry`);
+    assert.equal(defaultSvg, svgBlock(await render(mode, example, 'none', null)), `${mode}: legacy input remains accepted`);
   }
 });
 
-test('classic preset remains the default for existing diagrams', () => {
-  const html = render('architecture', CASES.architecture, null, null);
+test('classic preset remains the default for existing diagrams', async () => {
+  const html = await render('architecture', CASES.architecture, null, null);
   assert.match(html, /<html lang="en" data-theme="dark" data-preset="classic">/);
   assert.match(svgBlock(html), /data-preset="classic"/);
   assert.match(html, /svg\[data-preset="classic"\] \.c-grid/);
 });
 
-test('signal-flow preset reaches the page, SVG, and motion export surface', () => {
-  const html = render('workflow', CASES.workflow, 'trace', 'signal-flow');
+test('signal-flow preset reaches the page, SVG, and motion export surface', async () => {
+  const html = await render('workflow', CASES.workflow, 'trace', 'signal-flow');
   assert.match(html, /<html lang="en" data-theme="dark" data-preset="signal-flow">/);
   assert.match(svgBlock(html), /data-preset="signal-flow"/);
   assert.match(html, /content: attr\(data-preset-badge-signal-flow\)/);
@@ -90,8 +88,8 @@ test('signal-flow preset reaches the page, SVG, and motion export surface', () =
   assert.match(html, /recordExportReceipt\('svg', blob, d\.canonicalStateClean\)/);
 });
 
-test('webm renders an explicit time-varying canvas scene instead of replaying one cached SVG bitmap', () => {
-  const html = render('architecture', CASES.architecture, 'trace', 'signal-flow');
+test('webm renders an explicit time-varying canvas scene instead of replaying one cached SVG bitmap', async () => {
+  const html = await render('architecture', CASES.architecture, 'trace', 'signal-flow');
   const recordBlock = html.match(/function recordWebm\(options\) \{[\s\S]*?\n      var menu =/)?.[0] || '';
 
   assert.match(recordBlock, /var motionScene = createMotionScene\(svg\)/);
@@ -104,8 +102,8 @@ test('webm renders an explicit time-varying canvas scene instead of replaying on
   );
 });
 
-test('blueprint preset reaches every visual surface without changing the default', () => {
-  const html = render('architecture', CASES.architecture, null, 'blueprint');
+test('blueprint preset reaches every visual surface without changing the default', async () => {
+  const html = await render('architecture', CASES.architecture, null, 'blueprint');
   assert.match(html, /<html lang="en" data-theme="dark" data-preset="blueprint">/);
   assert.match(svgBlock(html), /data-preset="blueprint"/);
   assert.match(html, /content: attr\(data-preset-badge-blueprint\)/);
@@ -115,17 +113,17 @@ test('blueprint preset reaches every visual surface without changing the default
   assert.match(html, /html\[data-preset="blueprint"\] \.card/);
 });
 
-test('blueprint preset is accepted by all five typed renderers', () => {
+test('blueprint preset is accepted by all five typed renderers', async () => {
   for (const [mode, example] of Object.entries(CASES)) {
-    const html = render(mode, example, null, 'blueprint');
+    const html = await render(mode, example, null, 'blueprint');
     assert.match(html, /data-preset="blueprint"/, mode);
     assert.match(svgBlock(html), /data-preset="blueprint"/, mode);
   }
 });
 
-test('editorial preset reaches every visual surface and all five typed renderers', () => {
+test('editorial preset reaches every visual surface and all five typed renderers', async () => {
   for (const [mode, example] of Object.entries(CASES)) {
-    const html = render(mode, example, null, 'editorial');
+    const html = await render(mode, example, null, 'editorial');
     assert.match(html, /<html lang="en" data-theme="dark" data-preset="editorial">/, mode);
     assert.match(svgBlock(html), /data-preset="editorial"/, mode);
     assert.match(html, /content: attr\(data-preset-badge-editorial\)/, mode);
@@ -137,15 +135,15 @@ test('editorial preset reaches every visual surface and all five typed renderers
   }
 });
 
-test('all five renderers add one geometry-neutral semantic sigil per sigil-bearing node', () => {
+test('all five renderers add one geometry-neutral semantic sigil per sigil-bearing node', async () => {
   for (const [mode, example] of Object.entries(CASES)) {
     const source = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', example), 'utf8'));
     // Lifecycle start, active and neutral states have no default sigil unless final.
     const outgoing = new Set((source.transitions || []).map((transition) => transition.from));
     const expected = source[NODE_COLLECTION[mode]].filter((node) => mode !== 'lifecycle' || node.icon
       || !['start', 'active', 'neutral'].includes(node.type) || !outgoing.has(node.id)).length;
-    const staticHtml = render(mode, example, null, 'classic');
-    const traceHtml = render(mode, example, 'trace', 'classic');
+    const staticHtml = await render(mode, example, null, 'classic');
+    const traceHtml = await render(mode, example, 'trace', 'classic');
     const staticSvg = svgBlock(staticHtml);
     const traceSvg = svgBlock(traceHtml);
     const sigils = (svg) => [...svg.matchAll(/<g aria-hidden="true" data-semantic-sigil="[^"]+"[\s\S]*?<\/g>/g)].map((match) => match[0]);
@@ -157,16 +155,16 @@ test('all five renderers add one geometry-neutral semantic sigil per sigil-beari
   }
 });
 
-test('unknown visual presets are rejected by schema validation', () => {
-  assert.throws(
-    () => render('architecture', CASES.architecture, null, 'hologram'),
+test('unknown visual presets are rejected by schema validation', async () => {
+  await assert.rejects(
+    render('architecture', CASES.architecture, null, 'hologram'),
     /visual_preset/,
   );
 });
 
 for (const [mode, example] of Object.entries(CASES)) {
-  test(`${mode}: trace animation annotates svg, edges, and nodes`, () => {
-    const svg = svgBlock(render(mode, example));
+  test(`${mode}: trace animation annotates svg, edges, and nodes`, async () => {
+    const svg = svgBlock(await render(mode, example));
     assert.match(svg, /<svg[^>]+data-animation="trace"/);
     assert.match(svg, /data-animate="edge" style="--step:0"/);
     assert.match(svg, /data-animate="node" style="--step:0"/);
@@ -178,15 +176,15 @@ for (const [mode, example] of Object.entries(CASES)) {
   });
 }
 
-test('semantic SVG identity is deterministic for unchanged input', () => {
-  const first = svgBlock(render('workflow', CASES.workflow));
-  const second = svgBlock(render('workflow', CASES.workflow));
+test('semantic SVG identity is deterministic for unchanged input', async () => {
+  const first = svgBlock(await render('workflow', CASES.workflow));
+  const second = svgBlock(await render('workflow', CASES.workflow));
   const hooks = (svg) => [...svg.matchAll(/(?:id="node-|data-edge-from=")[^>]+/g)].map((match) => match[0]);
   assert.deepEqual(hooks(first), hooks(second));
 });
 
-test('Live relay ships comet layers whose timing the Motion Governor plans', () => {
-  const html = render('architecture', CASES.architecture);
+test('Live relay ships comet layers whose timing the Motion Governor plans', async () => {
+  const html = await render('architecture', CASES.architecture);
   for (const layer of ['wake', 'glow', 'halo', 'tail', 'head', 'ripple']) {
     assert.match(html, new RegExp(`\\.ambient-flow-${layer} \\{`));
   }

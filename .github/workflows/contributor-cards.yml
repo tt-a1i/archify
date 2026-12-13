@@ -12,7 +12,7 @@ on:
       - '.github/workflows/contributor-cards.yml'
   pull_request_target:
     types: [closed]
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
     inputs:
       pr:
@@ -38,6 +38,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
+          package-manager-cache: false
           node-version: 22
       - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2
         id: chrome
@@ -58,6 +59,7 @@ jobs:
       (github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'pull_request_target' &&
       github.event.pull_request.merged == true &&
+      github.event.pull_request.user.login != github.repository_owner &&
       github.event.pull_request.user.type == 'User'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -75,6 +77,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
+          package-manager-cache: false
           node-version: 22
       - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2
         id: chrome
@@ -86,6 +89,8 @@ jobs:
       - name: Render card and optionally publish
         env:
           GH_TOKEN: ${{ github.token }}
+          CONTRIBUTOR_CARDS_REPO: ${{ vars.CONTRIBUTOR_CARDS_REPO }}
+          CONTRIBUTOR_CARDS_TOKEN: ${{ secrets.CONTRIBUTOR_CARDS_TOKEN }}
           CARD_PR: ${{ github.event.pull_request.number || inputs.pr }}
           CARD_PUBLISH: ${{ github.event_name == 'pull_request_target' || inputs.publish }}
           ARCHIFY_CHROME: ${{ steps.chrome.outputs.chrome-path }}

@@ -1,6 +1,6 @@
+import { runRendererInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,12 +18,12 @@ const fixtures = path.join(__dirname, 'fixtures', 'erd-first-draft');
 const GLYPH_REACH = 24;
 const GLYPH_HALF = 8;
 
-function render(diagram) {
+async function render(diagram) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-erd-first-draft-'));
   const input = path.join(directory, 'candidate.json');
   const output = path.join(directory, 'candidate.html');
   fs.writeFileSync(input, JSON.stringify(diagram));
-  const result = spawnSync(process.execPath, [renderer, input, output], { cwd: directory, encoding: 'utf8' });
+  const result = await runRendererInProcess([renderer, input, output], { cwd: directory });
   return { ...result, output, html: result.status === 0 ? fs.readFileSync(output, 'utf8') : '' };
 }
 
@@ -63,12 +63,12 @@ function glyphBox([x, y], box) {
   return { x: x - GLYPH_HALF, y, width: GLYPH_HALF * 2, height: GLYPH_REACH };
 }
 
-function properCrossings(html) {
+function properCrossings(html, { includeSharedEndpoints = false } = {}) {
   const all = routes(html);
   const crossings = [];
   for (const [index, left] of all.entries()) {
     for (const right of all.slice(index + 1)) {
-      if ([left.from, left.to].some((id) => id === right.from || id === right.to)) continue;
+      if (!includeSharedEndpoints && [left.from, left.to].some((id) => id === right.from || id === right.to)) continue;
       const crosses = left.points.slice(1).some((end, i) => right.points.slice(1).some((otherEnd, j) => (
         properSegmentIntersection(left.points[i], end, right.points[j], otherEnd))));
       if (crosses) crossings.push([left.id, right.id]);
@@ -92,20 +92,57 @@ function assertLabelsClear(html) {
 }
 
 for (const name of ['blog', 'shop', 'warehouse']) {
-  test(`unpinned ERD first draft "${name}" renders at showcase with clear labels and no crossings`, () => {
+  test(`unpinned ERD first draft "${name}" renders at showcase with clear labels and no crossings`, async () => {
     const diagram = JSON.parse(fs.readFileSync(path.join(fixtures, `${name}.erd.json`), 'utf8'));
     assert.equal(diagram.meta.quality_profile, 'showcase');
-    const result = render(diagram);
+    const result = await render(diagram);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assertLabelsClear(result.html);
-    assert.deepEqual(properCrossings(result.html), []);
+    assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: name === 'warehouse' }), []);
+    const drawnRoutes = routes(result.html);
+    if (name === 'warehouse') {
+      const delivery = drawnRoutes.find(({ id }) => id === 'purchase_orders_warehouses');
+      assert.ok(delivery.points.length - 2 <= 3, 'the bypass drops its extra approach bend');
+    }
     // A detour keeps a readable gap from the tables it passes (warehouse used
     // to run 3 units along the products table for its full width).
-    assert.deepEqual(routeHugs(routes(result.html), entityBoxes(result.html)), []);
-    const check = spawnSync(process.execPath, [checker, result.output], { encoding: 'utf8' });
+    assert.deepEqual(routeHugs(drawnRoutes, entityBoxes(result.html)), []);
+    const check = await runRendererInProcess([checker, result.output]);
     assert.equal(check.status, 0, check.stdout);
   });
 }
+
+test('aligned peers at different depths approach a shared table face in reading order', async () => {
+  const table = (id, row, col) => ({ id, label: id, row, col, attributes: [
+    { name: 'id', type: 'bigint', key: 'pk' },
+    { name: 'name', type: 'text' },
+    { name: 'status', type: 'text' },
+    { name: 'created', type: 'date' },
+  ] });
+  const diagram = {
+    schema_version: 1,
+    diagram_type: 'erd',
+    meta: { title: 'Shared table face', locale: 'en', quality_profile: 'showcase' },
+    layout: { mode: 'grid' },
+    entities: [table('hub', 1, 0), table('near', 0, 1), table('far', 0, 2)],
+    relationships: [
+      { id: 'a_far', from: 'hub', to: 'far', fromCardinality: 'one', toCardinality: 'many', identifying: false, label: 'far link' },
+      { id: 'z_near', from: 'near', to: 'hub', fromCardinality: 'many', toCardinality: 'one', identifying: true, label: 'near link' },
+    ],
+  };
+  for (const relationships of [diagram.relationships, [...diagram.relationships].reverse()]) {
+    const result = await render({ ...diagram, relationships });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const hub = entityBoxes(result.html).get('hub');
+    const [farX, farY] = routes(result.html).find(({ id }) => id === 'a_far').points[0];
+    const [nearX, nearY] = routes(result.html).find(({ id }) => id === 'z_near').points.at(-1);
+    assert.equal(farX, hub.x + hub.width);
+    assert.equal(nearX, farX);
+    assert.ok(farY - nearY >= 16, 'the nearer peer uses the port toward its row with room between glyphs');
+    assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+    assertLabelsClear(result.html);
+  }
+});
 
 const twoTables = (relationship, extra = {}) => ({
   schema_version: 1,
@@ -120,8 +157,8 @@ const twoTables = (relationship, extra = {}) => ({
   ...extra,
 });
 
-test('a grid-owned gap widens to hold its label clear of both cardinality glyphs', () => {
-  const result = render(twoTables({ label: 'settled by invoice' }));
+test('a grid-owned gap widens to hold its label clear of both cardinality glyphs', async () => {
+  const result = await render(twoTables({ label: 'settled by invoice' }));
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const boxes = entityBoxes(result.html);
   const [label] = labelBoxes(result.html);
@@ -130,19 +167,19 @@ test('a grid-owned gap widens to hold its label clear of both cardinality glyphs
   assertLabelsClear(result.html);
 });
 
-test('an unlabelled grid keeps the authored gap', () => {
-  const result = render(twoTables({}));
+test('an unlabelled grid keeps the authored gap', async () => {
+  const result = await render(twoTables({}));
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const boxes = entityBoxes(result.html);
   assert.equal(boxes.get('right').x - (boxes.get('left').x + boxes.get('left').width), 56);
 });
 
-test('absolute geometry keeps the authored gap so pinned coordinates stay meaningful', () => {
+test('absolute geometry keeps the authored gap so pinned coordinates stay meaningful', async () => {
   const pinned = twoTables({ label: 'settled by invoice', labelDx: 0 });
   pinned.relationships.push({ id: 'left_self', from: 'left', to: 'right', fromCardinality: 'one', toCardinality: 'many', via: [[300, 20]] });
   pinned.relationships.pop();
   pinned.entities[1].pos = [328, 40];
-  const result = render(pinned);
+  const result = await render(pinned);
   // The 56-unit corridor cannot hold the pinned label, so the author still
   // gets the overlap diagnostic instead of a silently moved table.
   assert.notEqual(result.status, 0);

@@ -1,5 +1,6 @@
+import { runFast } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +11,6 @@ import { validateSchema } from '../archify/renderers/shared/validator.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(here, '..', 'archify');
-const cli = path.join(skillRoot, 'bin', 'archify.mjs');
 
 // One table for the whole file: every diagram type names its node array
 // differently, and repository evidence must behave identically across all of
@@ -31,10 +31,6 @@ const TYPES = [
 
 function git(repo, ...args) {
   return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8' }).trim();
-}
-
-function run(args) {
-  return spawnSync(process.execPath, [cli, ...args], { cwd: skillRoot, encoding: 'utf8' });
 }
 
 function evidencePayload(html) {
@@ -98,31 +94,31 @@ function fixture(t, { type, collection, example, first }) {
 
 // All renderers enter the same repository verifier through loadDiagram. Keep
 // the full rejection matrix once; the type loop below owns each mode's wiring.
-test('shared repository evidence rejects invalid roots, revisions, paths and lines without replacing output', (t) => {
+test('shared repository evidence rejects invalid roots, revisions, paths and lines without replacing output', async (t) => {
   const shape = TYPES.find(({ type }) => type === 'architecture');
   const { type } = shape;
   const data = fixture(t, shape);
   const output = path.join(data.root, `must-stay.${type}.html`);
   fs.writeFileSync(output, 'trusted previous artifact');
-  const deliver = (...args) => {
-    const result = run(['deliver', type, data.input, output, ...args, '--json']);
+  const deliver = async (...args) => {
+    const result = await runFast(['deliver', type, data.input, output, ...args, '--json']);
     assert.equal(fs.readFileSync(output, 'utf8'), 'trusted previous artifact');
     return result;
   };
 
   // No --repo-root at all.
-  let result = deliver();
+  let result = await deliver();
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).error, /Pass --repo-root/);
 
   // Not the Git top-level directory.
-  result = deliver('--repo-root', path.join(data.root, 'src'));
+  result = await deliver('--repo-root', path.join(data.root, 'src'));
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).error, /must be the Git top-level directory/);
 
   // Origin does not match the authored repository.
   git(data.root, 'remote', 'set-url', 'origin', 'https://github.com/example/other-repo.git');
-  result = deliver('--repo-root', data.root);
+  result = await deliver('--repo-root', data.root);
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).error, /does not match/);
   git(data.root, 'remote', 'set-url', 'origin', 'git@github.com:example/evidence-repo.git');
@@ -131,7 +127,7 @@ test('shared repository evidence rejects invalid roots, revisions, paths and lin
   const pinned = data.diagram.meta.repository.revision;
   data.diagram.meta.repository.revision = '0'.repeat(40);
   data.write();
-  result = deliver('--repo-root', data.root);
+  result = await deliver('--repo-root', data.root);
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).error, /is not available in the local repository/);
   data.diagram.meta.repository.revision = pinned;
@@ -139,42 +135,42 @@ test('shared repository evidence rejects invalid roots, revisions, paths and lin
   // Path escape.
   data.node.sources = [{ path: '../outside.js' }];
   data.write();
-  result = deliver('--repo-root', data.root);
+  result = await deliver('--repo-root', data.root);
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).error, /must stay inside the repository/);
 
   // Non-POSIX / control-character path.
   data.node.sources = [{ path: 'src/router.js\n' }];
   data.write();
-  result = deliver('--repo-root', data.root);
+  result = await deliver('--repo-root', data.root);
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).error, /repo-relative POSIX path/);
 
   // Blob does not exist at the pinned revision.
   data.node.sources = [{ path: 'src/missing.js' }];
   data.write();
-  result = deliver('--repo-root', data.root);
+  result = await deliver('--repo-root', data.root);
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).error, /does not identify a file/);
 
   // Line range beyond the pinned blob.
   data.node.sources = [{ path: 'src/router.js', line: 4 }];
   data.write();
-  result = deliver('--repo-root', data.root);
+  result = await deliver('--repo-root', data.root);
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).error, /has 3 lines/);
 
   // Inverted line range.
   data.node.sources = [{ path: 'src/router.js', line: 3, end_line: 2 }];
   data.write();
-  result = deliver('--repo-root', data.root);
+  result = await deliver('--repo-root', data.root);
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).error, /must be greater than or equal to line/);
 
   // end_line without line.
   data.node.sources = [{ path: 'src/router.js', end_line: 2 }];
   data.write();
-  result = deliver('--repo-root', data.root);
+  result = await deliver('--repo-root', data.root);
   assert.equal(result.status, 1);
   assert.match(JSON.parse(result.stdout).error, /requires line/);
 
@@ -183,10 +179,10 @@ test('shared repository evidence rejects invalid roots, revisions, paths and lin
 for (const [typeIndex, shape] of TYPES.entries()) {
   const { type, collection, first } = shape;
 
-  test(`${type} repository evidence is revision-verified, receipt-backed, and keyed by node id`, (t) => {
+  test(`${type} repository evidence is revision-verified, receipt-backed, and keyed by node id`, async (t) => {
     const data = fixture(t, shape);
     const output = path.join(data.root, `verified.${type}.html`);
-    const result = run(['deliver', type, data.input, output, '--repo-root', data.root, '--json']);
+    const result = await runFast(['deliver', type, data.input, output, '--repo-root', data.root, '--json']);
     assert.equal(result.status, 0, result.stderr || result.stdout);
 
     assert.deepEqual(JSON.parse(result.stdout).evidence, {
@@ -217,7 +213,7 @@ for (const [typeIndex, shape] of TYPES.entries()) {
     assert.doesNotMatch(svg, /src\/router\.js|github\.com\/example\/evidence-repo|source-evidence/);
   });
 
-  test(`${type} duplicate evidence node IDs cannot replace a trusted artifact`, (t) => {
+  test(`${type} duplicate evidence node IDs cannot replace a trusted artifact`, async (t) => {
     const data = fixture(t, shape);
     const duplicate = structuredClone(data.node);
     duplicate.sources = [{ path: 'src/store.js', line: 1 }];
@@ -229,7 +225,7 @@ for (const [typeIndex, shape] of TYPES.entries()) {
       ['validate', type, data.input, '--repo-root', data.root, '--json'],
       ['deliver', type, data.input, output, '--repo-root', data.root, '--json'],
     ]) {
-      const result = run(args);
+      const result = await runFast(args);
       assert.equal(result.status, 1, type);
       const receipt = JSON.parse(result.stdout);
       assert.equal(receipt.ok, false, type);
@@ -258,7 +254,7 @@ for (const [typeIndex, shape] of TYPES.entries()) {
   // origin and rejection matrix lives in repository-evidence.test.mjs, using
   // the same verifier. Each type also proves one alternate configuration is
   // threaded through its schema, delivery receipt and embedded payload.
-  test(`${type} repository evidence preserves alternate provider settings`, (t) => {
+  test(`${type} repository evidence preserves alternate provider settings`, async (t) => {
     const data = fixture(t, shape);
     const output = path.join(data.root, `provider.${type}.html`);
     const providers = [
@@ -283,7 +279,7 @@ for (const [typeIndex, shape] of TYPES.entries()) {
     data.diagram.meta.repository = { ...provider.repository, revision: data.revision };
     data.write();
     git(data.root, 'remote', 'set-url', 'origin', provider.origin);
-    const result = run(['deliver', type, data.input, output, '--repo-root', data.root, '--json']);
+    const result = await runFast(['deliver', type, data.input, output, '--repo-root', data.root, '--json']);
     assert.equal(result.status, 0, result.stderr || result.stdout);
     const receipt = JSON.parse(result.stdout);
     assert.equal(receipt.evidence.verified, true);
@@ -301,13 +297,13 @@ for (const [typeIndex, shape] of TYPES.entries()) {
     }
   });
 
-  test(`${type} failed evidence delivery identifies its node collection and preserves output`, (t) => {
+  test(`${type} failed evidence delivery identifies its node collection and preserves output`, async (t) => {
     const data = fixture(t, shape);
     data.node.sources = [{ path: 'src/missing.js' }];
     data.write();
     const output = path.join(data.root, 'trusted.html');
     fs.writeFileSync(output, 'trusted previous artifact');
-    const result = run(['deliver', type, data.input, output, '--repo-root', data.root, '--json']);
+    const result = await runFast(['deliver', type, data.input, output, '--repo-root', data.root, '--json']);
     assert.equal(result.status, 1);
     const receipt = JSON.parse(result.stdout);
     const diagnostic = receipt.diagnostics.find((entry) => entry.code === 'repository-evidence/file-missing');
@@ -319,7 +315,7 @@ for (const [typeIndex, shape] of TYPES.entries()) {
     assert.equal(fs.readFileSync(output, 'utf8'), 'trusted previous artifact');
   });
 
-  test(`${type} sources stay bounded by the shared schema shape`, (t) => {
+  test(`${type} sources stay bounded by the shared schema shape`, async (t) => {
     // These failures occur before Git verification. Exercise each generated
     // type validator directly; one CLI witness retains exit/diagnostic wiring.
     const diagram = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', shape.example), 'utf8'));
@@ -345,29 +341,29 @@ for (const [typeIndex, shape] of TYPES.entries()) {
       if (cliData) {
         cliData.node.sources = sources;
         cliData.write();
-        const result = run(['validate', type, cliData.input, '--repo-root', cliData.root]);
+        const result = await runFast(['validate', type, cliData.input, '--repo-root', cliData.root]);
         assert.equal(result.status, 1);
         assert.match(result.stderr, pattern);
       }
     }
   });
 
-  test(`${type} node sources require pinned repository metadata`, (t) => {
+  test(`${type} node sources require pinned repository metadata`, async (t) => {
     const data = fixture(t, shape);
     delete data.diagram.meta.repository;
     data.write();
-    const result = run(['validate', type, data.input, '--repo-root', data.root, '--json']);
+    const result = await runFast(['validate', type, data.input, '--repo-root', data.root, '--json']);
     assert.equal(result.status, 1);
     assert.ok(JSON.parse(result.stdout).diagnostics.some(
       (entry) => entry.code === 'repository-evidence/repository-required',
     ));
   });
 
-  test(`${type} repository metadata requires at least one verified source`, (t) => {
+  test(`${type} repository metadata requires at least one verified source`, async (t) => {
     const data = fixture(t, shape);
     delete data.node.sources;
     data.write();
-    const result = run(['validate', type, data.input, '--repo-root', data.root, '--json']);
+    const result = await runFast(['validate', type, data.input, '--repo-root', data.root, '--json']);
     assert.equal(result.status, 1);
     assert.ok(JSON.parse(result.stdout).diagnostics.some(
       (entry) => entry.code === 'repository-evidence/source-required',
@@ -377,17 +373,17 @@ for (const [typeIndex, shape] of TYPES.entries()) {
 
 // The issue's own reproduction: --repo-root must be accepted by every typed
 // command, including for a diagram that carries no evidence at all.
-test('--repo-root is accepted for every diagram type', () => {
+test('--repo-root is accepted for every diagram type', async () => {
   for (const { type, example } of TYPES) {
-    const result = run(['validate', type, path.join(skillRoot, 'examples', example), '--repo-root', '.']);
+    const result = await runFast(['validate', type, path.join(skillRoot, 'examples', example), '--repo-root', '.']);
     assert.equal(result.status, 0, `${type}: ${result.stderr || result.stdout}`);
   }
 });
 
-test('ordinary typed artifacts still carry no repository evidence', (t) => {
+test('ordinary typed artifacts still carry no repository evidence', async (t) => {
   for (const { type, example } of TYPES) {
     const output = path.join(temporaryDirectory(t, 'archify-no-evidence-types-'), `${type}.html`);
-    const result = run(['render', type, path.join(skillRoot, 'examples', example), output]);
+    const result = await runFast(['render', type, path.join(skillRoot, 'examples', example), output]);
     assert.equal(result.status, 0, result.stderr);
     const html = fs.readFileSync(output, 'utf8');
     assert.doesNotMatch(html, /id="archify-source-evidence-data"/);
@@ -430,7 +426,7 @@ test('live preview publishes verified evidence for a non-architecture type', { t
   }
 });
 
-test('workflow migration verifies and preserves pinned source evidence before replacement', (t) => {
+test('workflow migration verifies and preserves pinned source evidence before replacement', async (t) => {
   const data = fixture(t, TYPES.find(shape => shape.type === 'workflow'));
   const repository = data.diagram.meta.repository;
   const legacy = JSON.parse(fs.readFileSync(path.join(skillRoot, '..', 'test', 'fixtures/v1-workflow-explicit-coordinates.workflow.json'), 'utf8'));
@@ -441,23 +437,23 @@ test('workflow migration verifies and preserves pinned source evidence before re
   const output = path.join(data.root, 'migrated.json');
   fs.writeFileSync(output, 'trusted prior migration');
   const args = ['migrate', 'workflow', data.input, output, '--to-schema', '2', '--json'];
-  const missing = run(args);
+  const missing = await runFast(args);
   assert.equal(missing.status, 1);
   assert.match(missing.stdout, /repository-evidence\/root-required/);
   assert.equal(fs.readFileSync(output, 'utf8'), 'trusted prior migration');
-  const migrated = run([...args, '--repo-root', data.root]);
+  const migrated = await runFast([...args, '--repo-root', data.root]);
   assert.equal(migrated.status, 0, migrated.stdout || migrated.stderr);
   const doc = JSON.parse(fs.readFileSync(output, 'utf8'));
   assert.equal(doc.schema_version, 2);
   assert.deepEqual(doc.meta.repository, repository);
   assert.deepEqual(doc.nodes.find(n => n.id === legacy.nodes[0].id).sources, legacy.nodes[0].sources);
   assert.equal(fs.readFileSync(data.input, 'utf8'), sourceBytes);
-  assert.equal(run(['validate', 'workflow', output, '--repo-root', data.root, '--json']).status, 0);
+  assert.equal((await runFast(['validate', 'workflow', output, '--repo-root', data.root, '--json'])).status, 0);
   const trusted = fs.readFileSync(output);
   legacy.nodes[0].sources[0].line = 999;
   delete legacy.nodes[0].sources[0].end_line;
   fs.writeFileSync(data.input, JSON.stringify(legacy));
-  const invalid = run([...args, '--repo-root', data.root]);
+  const invalid = await runFast([...args, '--repo-root', data.root]);
   assert.equal(invalid.status, 1);
   assert.match(invalid.stdout, /repository-evidence\/line-out-of-range/);
   assert.deepEqual(fs.readFileSync(output), trusted);

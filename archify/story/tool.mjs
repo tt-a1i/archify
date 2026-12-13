@@ -4,10 +4,12 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
-import {compileBrief,draftBrief,nativeMotions,openingModes} from './story-plan.mjs';
+import {compileBrief,draftBrief,nativeMotions,openingModes,MAX_BRIEF_EXCERPT_LINES} from './story-plan.mjs';
+import {excerptTokenSpans} from './code-highlight.mjs';
 import {resolveOutputPath} from '../renderers/shared/output-path.mjs';
 import {writeStoryOutput,rollbackStoryOutput} from './output.mjs';
 import {parse,serializeOuter} from './vendor/html-parser.mjs';
+import {erCardinality,memberRows} from './component-stage.mjs';
 import {attachStory} from './story-attachment.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
@@ -17,8 +19,8 @@ const walk=node=>[node,...(node.childNodes||[]).flatMap(walk)];
 const text=node=>(node?.childNodes||[]).map(child=>child.value||text(child)).join('').trim();
 const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-function read(file){
-  const html=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(fs.readFileSync(file)),tree=walk(parse(html));
+function read(file, parseOptions){
+  const html=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(fs.readFileSync(file)),tree=walk(parse(html, parseOptions));
   const diagrams=tree.filter(node=>node.tagName==='svg'&&attr(node,'data-quality-profile'));
   if(diagrams.length!==1)throw Error('Story needs exactly one Archify native diagram in the HTML.');
   const [svg]=diagrams;
@@ -33,6 +35,11 @@ function read(file){
   return {html,tree,svg,elements};
 }
 
+function structuralViewType(svg, edges) {
+  return ['class', 'tree', 'timeline', 'waterfall'].find(type => attr(svg, `data-${type}-ui`) !== undefined)
+    || (attr(svg, 'data-erd-ui') !== undefined || edges.some(edge => edge.ends) ? 'erd' : null);
+}
+
 function factsOf(source){
   const evidenceNode=source.tree.find(node=>node.tagName==='script'&&attr(node,'id')==='archify-source-evidence-data');
   const evidence=evidenceNode?JSON.parse(text(evidenceNode)):null;
@@ -40,18 +47,19 @@ function factsOf(source){
   for(const node of source.elements.filter(node=>attr(node,'data-edge-id'))){
     const id=attr(node,'data-edge-id'),values={id,key:attr(node,'data-edge-key'),from:attr(node,'data-edge-from'),to:attr(node,'data-edge-to'),label:attr(node,'data-edge-label'),ends:attr(node,'data-er-ends'),kind:attr(node,'data-class-relationship')};
     if(walk(node).some(part=>attr(part,'data-animate')==='edge'))values.animated=true;
+    if(values.ends && node.tagName==='path')values.cardinality=erCardinality(node);
     const previous=edgeMap.get(id);
     for(const key of ['key','from','to','label','ends','kind'])if(values[key]!==undefined&&previous?.[key]!==undefined&&values[key]!==previous[key])throw Error('Conflicting source connection '+id+' ('+key+').');
     edgeMap.set(id,{...previous,...Object.fromEntries(Object.entries(values).filter(([,value])=>value!==undefined))});
   }
   const edges=[...edgeMap.values()];
   for(const edge of edges)edge.animated=!!edge.animated;
-  const structure=['class','tree','timeline','waterfall'].find(type=>attr(source.svg,'data-'+type+'-ui')!==undefined)
-    ||(attr(source.svg,'data-erd-ui')!==undefined||edges.some(edge=>edge.ends)?'erd':null);
+  const structure=structuralViewType(source.svg, edges);
   const nodes=source.elements.filter(node=>attr(node,'data-node-id')).map(node=>{
     const id=attr(node,'data-node-id');
     return {id,label:attr(node,'data-node-label'),kind:attr(node,'data-node-kind'),sublabel:attr(node,'data-node-sublabel'),
       tag:attr(node,'data-node-tag'),context:attr(node,'data-node-context'),
+      ...(['erd','class'].includes(structure)?{rows:memberRows(node)}:{}),
       details:walk(node).filter(child=>child.tagName==='text').map(child=>text(child)).filter(Boolean),
       incoming:edges.filter(edge=>edge.to===id).map(edge=>edge.id),outgoing:edges.filter(edge=>edge.from===id).map(edge=>edge.id),
       ...(attr(node,'data-timeline-at')!==undefined?{at:attr(node,'data-timeline-at'),timeMs:Number(attr(node,'data-timeline-ms'))}:{}),
@@ -88,8 +96,14 @@ function excerpt(spec,anchor,facts,repoRoot){
   if(content.includes('\0'))throw Error('Code excerpts require text files.');
   const lines=content.split(/\r?\n/),first=source.line||1,last=source.endLine||lines.length;
   const from=spec.fromLine??first,to=spec.toLine??Math.min(last,from+13);
-  if(!Number.isInteger(from)||!Number.isInteger(to)||from<first||to>last||to<from||to-from>=20)throw Error('Code excerpt must fit its source range and contain at most 20 lines.');
-  return {path:source.path,revision,line:from,endLine:to,lines:lines.slice(from-1,to).map((value,index)=>({number:from+index,text:value,emphasis:(spec.emphasis||[]).includes(from+index)}))};
+  if(!Number.isInteger(from)||!Number.isInteger(to)||from<first||to>Math.min(last,lines.length)||to<from||to-from>=MAX_BRIEF_EXCERPT_LINES)throw Error(`Code excerpt must fit its source range and contain at most ${MAX_BRIEF_EXCERPT_LINES} lines.`);
+  // Tabs become two spaces so the presentation and its token offsets agree.
+  const shown=lines.slice(from-1,to).map(value=>value.replace(/\t/g,'  '));
+  const indents=shown.filter(value=>value.trim()).map(value=>/^\s*/.exec(value)[0].length);
+  const indent=indents.length?Math.min(...indents):0;
+  const numbers=shown.map((_,index)=>from+index);
+  const spans=excerptTokenSpans(source.path,lines,numbers,indent);
+  return {path:source.path,revision,line:from,endLine:to,indent,lines:shown.map((value,index)=>({number:numbers[index],text:value,emphasis:(spec.emphasis||[]).includes(numbers[index]),tokens:spans.get(numbers[index])||[]}))};
 }
 
 export function buildStory(file,planFile,out,{standalone=false,repoRoot}={}){
@@ -147,15 +161,58 @@ export function buildStory(file,planFile,out,{standalone=false,repoRoot}={}){
     const motion=source.svg.attrs.find(attribute=>attribute.name==='data-motion-choreography');
     if(motion)motion.value=plan.motion;else source.svg.attrs.push({name:'data-motion-choreography',value:plan.motion});
   }
+  // Feedback and star links follow the source page: a diagram whose author turned them off stays without them.
+  const storyZh=/^zh/i.test(attr(source.tree.find(node=>node.tagName==='html'),'lang')||'');
+  const fb=storyZh?{label:'反馈与支持',tagline:'把你想理解、规划或分享的事，变成可以互动的可视化作品。',trigger:'反馈',issue:'提交 Issue',issueHint:'反馈问题或功能建议',email:'发邮件反馈',copyEmail:'复制邮箱地址',copied:'已复制',starPrompt:'如果 Archify 帮到了你',star:'点个 Star',starLabel:'在 GitHub 给 Archify 点 Star',starTitle:'在 GitHub 支持 Archify',starBody:'你的每一颗 Star，都是我们持续开源打磨的最大动力。'}:{label:'Feedback and support',tagline:'Turn anything you want to understand, plan, or share into an interactive visual.',trigger:'Feedback',issue:'Open an issue',issueHint:'Bug report or suggestion',email:'Send email',copyEmail:'Copy email address',copied:'Copied',starPrompt:'If Archify helped you',star:'Star',starLabel:'Star Archify on GitHub',starTitle:'Support Archify on GitHub',starBody:'Every star helps us keep building and sharing it openly.'};
+  const feedbackLine=source.html.includes('class="page-feedback')?`<footer class="story-feedback" lang="${storyZh?'zh-CN':'en'}" aria-label="${fb.label}"><a class="story-feedback-brand" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener noreferrer"><span class="story-feedback-mark" aria-hidden="true"></span><span class="story-feedback-words"><span class="story-feedback-name">Archify</span><span class="story-feedback-tagline">${fb.tagline}</span></span></a><span class="story-star-wrap"><a class="story-star" href="https://github.com/tt-a1i/archify" target="_blank" rel="noopener noreferrer" aria-label="${fb.starLabel}" aria-describedby="story-star-tip"><span class="story-gh" aria-hidden="true"></span><span class="story-star-prompt">${fb.starPrompt}</span><span class="story-star-pill"><span class="story-star-icon" aria-hidden="true"></span><span>${fb.star}</span><span class="story-star-arrow" aria-hidden="true">&#8599;</span></span></a><span class="story-star-tip" id="story-star-tip" role="tooltip"><strong>${fb.starTitle}</strong><span>${fb.starBody}</span></span></span><details class="story-feedback-menu" data-feedback-menu><summary class="story-feedback-btn"><span class="story-feedback-icon" data-icon="chat" aria-hidden="true"></span><span>${fb.trigger}</span></summary><div class="story-feedback-popover" role="menu" aria-label="${fb.trigger}"><a class="story-feedback-item" role="menuitem" href="https://github.com/tt-a1i/archify/issues/new/choose" target="_blank" rel="noopener noreferrer"><span class="story-feedback-item-icon" data-icon="issue" aria-hidden="true"></span><span class="story-feedback-item-copy"><strong>${fb.issue}</strong><span>${fb.issueHint}</span></span></a><a class="story-feedback-item" role="menuitem" href="mailto:2801884530@qq.com?subject=Archify%20feedback"><span class="story-feedback-item-icon" data-icon="mail" aria-hidden="true"></span><span class="story-feedback-item-copy"><strong>${fb.email}</strong><span>2801884530@qq.com</span></span></a><div class="story-feedback-divider" role="separator"></div><button class="story-feedback-item story-feedback-copy" type="button" role="menuitem" data-copy-email="2801884530@qq.com" data-copied-text="${fb.copied}"><span class="story-feedback-item-icon" data-icon="copy" aria-hidden="true"></span><span class="story-feedback-item-copy"><strong data-copy-label>${fb.copyEmail}</strong></span></button></div></details></footer>`:'';
   const storyHtml=`<!doctype html><html lang="${esc(attr(source.tree.find(node=>node.tagName==='html'),'lang')||'en')}" data-theme="light" style="--accent:${esc(plan.accent||'#477bbe')}"><head><meta charset="utf-8">${softwareNoticesHtml}<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(plan.title)} · Archify Story Studio</title><style>${styles}</style><style id="story-style">${fs.readFileSync(path.join(here,'story.css'),'utf8')}</style></head><body>
 <div class="lab"><header class="lab-head" lang="en"><b>Archify · Story Studio / Detailed walkthrough</b><nav><a data-mode="explain" aria-current="page">Detailed walkthrough</a><a href="${esc(scriptRef)}">Story brief ↗</a></nav></header>
 <main class="stage"><div class="ambient"></div><div class="mast"><div class="brand"><img src="${brandRef}" alt="">Archify<span>STORY STUDIO</span></div><div class="chapter"></div></div><div class="heading"><div class="eyebrow">${esc(plan.eyebrow)}</div><div class="headlines"><div class="headline-old" aria-hidden="true"></div><h1>${esc(plan.title)}</h1></div></div><div class="phase-rail"></div><div class="plot-safe-area" aria-hidden="true"></div><div class="viewport"><div class="art diagram-container">${serializeOuter(source.svg)}</div></div><div class="callouts"></div><div class="subtitle-wrap"><div class="subtitle"></div></div><div class="transition-light"></div></main>
-<div class="controls" lang="en"><button data-play>Play</button><button data-replay>Replay</button><input class="timeline" aria-label="Story playback position" type="range" min="0" max="30" step="0.01" value="0"><span class="clock"></span><button data-sound aria-pressed="true">Sound on</button></div><p class="notes" lang="en">Native node entrances, connections and sound share the story timeline. Space to play or pause.</p></div><div hidden><button id="btn-motion"><span id="motion-label"></span></button></div>
-<script type="application/json" id="story-data">${data}</script><script>if(new URLSearchParams(location.search).has('export'))document.body.classList.add('export');window.Archify={};function viewerText(key){return key;}</script><script>${nativeMotion}</script><script>${fs.readFileSync(path.join(here,'story-audio.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'scope-field.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'story.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'story-webm.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'story-export.js'),'utf8')}</script></body></html>`;
+<div class="controls" lang="en"><button data-play aria-pressed="false">Play</button><button data-replay>Replay</button><div class="timeline-track"><div class="timeline-ticks" aria-hidden="true"></div><input class="timeline" aria-label="Story playback position" type="range" min="0" max="30" step="0.01" value="0"></div><span class="clock"></span><button data-sound aria-pressed="true">Sound on</button></div><p class="notes" lang="en">Native node entrances, connections and sound share the story timeline. Space to play or pause.</p>${feedbackLine}</div><div hidden><button id="btn-motion"><span id="motion-label"></span></button></div>
+<script type="application/json" id="story-data">${data}</script><script>if(new URLSearchParams(location.search).has('export'))document.body.classList.add('export');window.Archify={};function viewerText(key){return key;}</script><script>${nativeMotion}</script><script>${fs.readFileSync(path.join(here,'story-audio.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'scope-field.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'story.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'story-container.js'),'utf8')}</script><script>${fs.readFileSync(path.join(here,'story-export.js'),'utf8')}</script></body></html>`;
   const html=attach?attachStory(source.html,storyHtml):storyHtml;
   writeStoryOutput(out,html,()=>resolveOutputPath(outputGuard));
   return {output:out,bytes:Buffer.byteLength(html),duration:plan.shots.reduce((sum,shot)=>sum+(plan.defaultMode==='explain'?shot.explain?.duration??shot.duration:shot.duration),0),source:facts.title,nodes:facts.nodes.length,edges:facts.edges.length,
     briefCharacters:[...JSON.stringify(input)].length,planCharacters:[...JSON.stringify(plan)].length};
+}
+
+const KNOWN_VIEW_TYPES = new Set([
+  'architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle',
+  'erd', 'tree', 'class', 'timeline', 'waterfall',
+]);
+
+function markedViewType(svg, { edges, lanes }) {
+  const structural = structuralViewType(svg, edges);
+  if (structural) return structural;
+  if (attr(svg, 'data-lifecycle-layout') !== undefined) return 'lifecycle';
+  if (attr(svg, 'data-sequence-column-fit') !== undefined) return 'sequence';
+  if (attr(svg, 'data-layout-contract') === 'readable-v2' || lanes.length) return 'workflow';
+  if (attr(svg, 'data-reader-primary-text') !== undefined && attr(svg, 'data-node-ui') !== undefined) return 'architecture';
+  const explicit = attr(svg, 'data-diagram-type');
+  if (KNOWN_VIEW_TYPES.has(explicit)) return explicit;
+  const motion = attr(svg, 'data-motion-choreography');
+  if (motion === 'walk') return 'lifecycle';
+  if (motion === 'sequence') return 'sequence';
+  if (motion === 'stream') return 'dataflow';
+  return null;
+}
+
+export function readStoryView(file, { inferLegacyType = false } = {}) {
+  const source = read(file, { sourceCodeLocationInfo: true });
+  const facts = factsOf(source);
+  const { html, svg } = source;
+  // Bake the same native SVG that supplied the type and source facts.
+  const { startOffset, endTag } = svg.sourceCodeLocation;
+  if (!endTag) throw new Error('svg-bake: canonical <svg> is not closed');
+  const canonical = html.slice(startOffset, endTag.endOffset);
+  let type = markedViewType(svg, facts);
+  if (!type && inferLegacyType) {
+    // Single-HTML briefs have no manifest declaration. Preserve their historic
+    // fallback for exports from older Viewers.
+    type = /render-workflow|data-workflow-/.test(html) || attr(svg, 'data-node-ui') === undefined
+      ? 'workflow' : 'architecture';
+  }
+  return { html, canonical, facts, type };
 }
 
 export function scanStory(file){return factsOf(read(file));}

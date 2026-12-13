@@ -14,13 +14,37 @@ const testFiles = fs.readdirSync(testRoot)
   .sort()
   .map((entry) => path.join('test', entry));
 
+// Spread expensive suites across the six root shards. Alternating rows
+// avoid clustering the remaining CPU-heavy suites on the same runners.
+const shardFirst = [
+  'cli-delivery-lock', 'architecture-compare-recovery', 'architecture-delta',
+  'cli', 'architecture-route-regressions', 'architecture-dense-crossings',
+  'explainer-patch', 'cli-validation', 'explainer-cli',
+  'cli-delivery', 'finalize', 'code-analysis-drift',
+  'class-bus-routing', 'output-path', 'release-package-gates',
+  'explainer-diagrams', 'delivery-sidecar-path', 'offline-self-containment',
+  'architecture-reflow', 'ordinary-model-floor', 'architecture-delta-literals',
+  'story-choreography', 'waterfall-rendering', 'repository-evidence-replacement',
+  'architecture-junction-placement', 'story', 'explainer-check',
+  'repair-rounds', 'architecture-component-diagnostics', 'explainer-chart-data',
+  'update-notifier', 'architecture-first-draft', 'preview',
+  'generate-viewer', 'sequence-width-review', 'skill-installation',
+  'visual-check', 'repository-evidence',
+].map(name => path.join('test', `${name}.test.mjs`));
+
+const argv = process.argv.slice(2);
+const clear = argv.includes('--clear-cache');
+const cache = !argv.includes('--no-cache') && (argv.includes('--cache') || process.env.ARCHIFY_TEST_CACHE === '1');
+const args = argv.filter(arg => !['--cache', '--no-cache', '--clear-cache'].includes(arg));
 let options;
 try {
   // Node-only files benefit from independent CPU slots. Keep Chrome's lower
   // ceiling when a full run explicitly enables browser cases.
   const parallelism = os.availableParallelism?.() ?? os.cpus().length;
-  const defaultConcurrency = process.env.ARCHIFY_CHROME ? 2 : Math.max(1, Math.min(4, parallelism));
-  options = testRunnerOptions(process.argv.slice(2), { repoRoot, testFiles, allowRequireFiles: true, defaultConcurrency, allowShards: true });
+  const defaultConcurrency = process.env.ARCHIFY_CHROME ? 2 : Math.max(1, Math.min(8, parallelism));
+  options = testRunnerOptions(args, {
+    repoRoot, testFiles, allowRequireFiles: true, defaultConcurrency, allowShards: true, shardFirst, snakeShards: true,
+  });
 } catch (error) {
   console.error(error.message);
   process.exit(1);
@@ -29,17 +53,41 @@ if (options.list) {
   console.log(options.files.join('\n'));
   process.exit(0);
 }
+if (clear) {
+  const { clearTestCache } = await import('./test-cache.mjs');
+  clearTestCache(repoRoot);
+  console.error('Cleared repository test cache.');
+  if (!args.length && !argv.includes('--cache')) process.exit(0);
+}
+const ciCacheOptIn = process.env.ARCHIFY_TEST_CACHE_CI === '1';
+const useCache = cache && (!options.shard || ciCacheOptIn) && !args.some(arg => arg.startsWith('--test-name-pattern='))
+  && !process.env.ARCHIFY_CHROME && (!process.env.CI || ciCacheOptIn) && !process.env.NODE_V8_COVERAGE
+  && !process.env.NODE_OPTIONS && options.concurrency !== 'Node default';
+if (cache && !useCache) console.error('Test cache bypassed for filtered, sharded, browser, CI or instrumented runs, or unsupported Node.');
 console.error(`Repository tests: ${options.files.length} files, concurrency ${options.concurrency}${options.shard ? `, shard ${options.shard.index}/${options.shard.count}` : ''}`);
+if (options.files.length === 1 && options.files[0] === path.join('test', 'core-smoke.test.mjs')) {
+  console.error('Scope: core CLI smoke only. For local changes use pnpm run test:changed; for the complete Node suite use pnpm run test:full.');
+}
 
 // Delivery commands check for updates; keep that state out of the user's cache.
 const updateCache = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'archify-test-update-')));
 let result;
 try {
-  result = spawnSync(process.execPath, options.args, {
-    cwd: repoRoot,
-    stdio: 'inherit',
-    env: { ...process.env, ARCHIFY_UPDATE_CACHE_DIRECTORY: updateCache },
-  });
+  const env = { ...process.env, ARCHIFY_UPDATE_CACHE_DIRECTORY: updateCache };
+  // The CLI subprocesses repeatedly import the same renderer modules. Share
+  // compiled code within this run. V8 coverage needs fresh compilation.
+  if (!env.NODE_V8_COVERAGE && !env.NODE_OPTIONS?.includes('--experimental-test-coverage')) {
+    env.NODE_COMPILE_CACHE ??= path.join(updateCache, 'compile');
+  }
+  // Nested runner calls (including contract probes) must opt in independently.
+  delete env.ARCHIFY_TEST_CACHE;
+  delete env.ARCHIFY_TEST_CACHE_CI;
+  if (useCache) {
+    const { runWithTestCache } = await import('./test-cache.mjs');
+    result = await runWithTestCache(repoRoot, options, env);
+  } else {
+    result = spawnSync(process.execPath, options.args, { cwd: repoRoot, stdio: 'inherit', env });
+  }
 } finally {
   fs.rmSync(updateCache, { recursive: true, force: true });
 }

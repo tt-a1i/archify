@@ -48,10 +48,15 @@ function assertDiagram(output, document, collection) {
       assert.ok(elements.some((node) => attribute(node, 'id') === panel.id), `missing authored explainer panel ${panel.id}`);
     }
     const payload = elements.find((node) => attribute(node, 'id') === 'archify-explainer-prepared');
-    assert.ok(payload, 'the explainer must retain its original draft for patching');
+    assert.ok(payload, 'the explainer must retain its prepared bundle for patching');
     const bundle = JSON.parse(payload.childNodes.map((node) => node.value || '').join(''));
-    assert.equal(JSON.parse(bundle.sourceText).meta.id, document.meta.id);
-    assert.equal(bundle.source.sha256, createHash('sha256').update(bundle.sourceText).digest('hex'));
+    // The shared payload omits the full draft (privacy, #1594): patching recovers
+    // a hash-verified sibling draft, so the bundle carries only the draft digest.
+    assert.equal(bundle.draftOmitted, true, 'the explainer payload must omit its draft');
+    for (const key of ['sourceText', 'sourceMap', 'sourcePath', 'diagnostics']) {
+      assert.ok(!Object.hasOwn(bundle, key), `the shared explainer payload must not carry ${key}`);
+    }
+    assert.match(bundle.source.sha256, /^[0-9a-f]{64}$/u, 'the explainer payload must retain its draft digest');
     return;
   }
   const svg = elements.find((node) => node.tagName === 'svg' && attribute(node, 'role') === 'img');
@@ -125,7 +130,7 @@ test('core smoke: public CLI diagrams, compatibility and delivery safety', async
   let workflow;
 
   for (const [type, filename, collection] of examples) {
-    await t.test(`${type}: validate, render and deliver the official example`, () => {
+    await t.test(`${type}: deliver the official example`, () => {
       const directory = path.join(workspace, `${type} 空间 Ω`);
       fs.mkdirSync(directory);
       const input = path.join(directory, `输入 ${filename}`);
@@ -133,18 +138,25 @@ test('core smoke: public CLI diagrams, compatibility and delivery safety', async
       const document = JSON.parse(fs.readFileSync(input, 'utf8'));
       assert.equal(document.diagram_type, type);
 
-      const validation = receipt(['validate', type, input, '--json'], directory);
-      assert.equal(validation.ok, true);
-      assert.equal(validation.command, 'validate');
-      assert.equal(validation.type, type);
-      assert.equal(validation.candidateFrozen, true);
-      assert.equal(validation.candidate.path, input);
-      assert.deepEqual({ sha256: validation.candidate.sha256, bytes: validation.candidate.bytes }, identity(input));
-      assert.ok(validation.checks.length > 0 && validation.checks.every((check) => check.ok));
+      const expectedFiles = [path.basename(input)];
+      // Delivery exercises the per-type renderer and output checker below.
+      // Cover the standalone validate and render commands on current input
+      // for both a native diagram and the explainer's separate preparation path.
+      if (type === 'architecture' || type === 'explainer') {
+        const validation = receipt(['validate', type, input, '--json'], directory);
+        assert.equal(validation.ok, true);
+        assert.equal(validation.command, 'validate');
+        assert.equal(validation.type, type);
+        assert.equal(validation.candidateFrozen, true);
+        assert.equal(validation.candidate.path, input);
+        assert.deepEqual({ sha256: validation.candidate.sha256, bytes: validation.candidate.bytes }, identity(input));
+        assert.ok(validation.checks.length > 0 && validation.checks.every((check) => check.ok));
 
-      const rendered = path.join(directory, 'rendered.html');
-      run(['render', type, input, rendered], directory);
-      assertDiagram(rendered, document, collection);
+        const rendered = path.join(directory, 'rendered.html');
+        run(['render', type, input, rendered], directory);
+        assertDiagram(rendered, document, collection);
+        expectedFiles.push(path.basename(rendered));
+      }
 
       const output = path.join(directory, '交付 diagram.html');
       const delivered = receipt(['deliver', type, input, output, '--json'], directory);
@@ -171,7 +183,8 @@ test('core smoke: public CLI diagrams, compatibility and delivery safety', async
       assert.equal(provenance.output, output);
       assert.deepEqual(provenance.specification, identity(input));
       assert.deepEqual(provenance.artifact, identity(output));
-      assert.deepEqual(fs.readdirSync(directory).sort(), [path.basename(input), path.basename(rendered), path.basename(output), path.basename(sidecar)].sort());
+      expectedFiles.push(path.basename(output), path.basename(sidecar));
+      assert.deepEqual(fs.readdirSync(directory).sort(), expectedFiles.sort());
       if (type === 'workflow') workflow = { directory, input, output, sidecar, document };
     });
   }

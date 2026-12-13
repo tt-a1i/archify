@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "generator": "scripts/build-gallery.mjs",
-  "archifyVersion": "3.2.1-dev.1",
+  "archifyVersion": "3.3.6-dev.1",
   "entryCount": 16,
   "checkCount": 144,
   "entries": [
@@ -19,8 +19,8 @@
       "engineeringProfile": null,
       "nodeCount": 12,
       "edgeCount": 11,
-      "artifactBytes": 882061,
-      "artifactSha256": "77187c109a9460f918a45b778f6ddae7ed13eb77730353e0a4d15d79e42c35c0",
+      "artifactBytes": 1075185,
+      "artifactSha256": "1f9ec32cc439e19f966da5008f54b9ecad02cd024a9cf2173bf1e6e80b436606",
       "sourceBytes": 4939,
       "sourceSha256": "d67965d50872c97e4ff3476271e645bf19fab6b3ab44e111bdb44b063e3aa36f",
       "checks": [
@@ -141,8 +141,8 @@
       "engineeringProfile": "deployment-ownership",
       "nodeCount": 12,
       "edgeCount": 12,
-      "artifactBytes": 884439,
-      "artifactSha256": "9be9100931a129ab53a1f8e55ca590c477b6aa4e9671d6eccabfc73d15c9a653",
+      "artifactBytes": 1078034,
+      "artifactSha256": "12261373aace7383cd13bb0ee00913abaa3acb118ecee0eb28705b34c06c8c7a",
       "sourceBytes": 4734,
       "sourceSha256": "610a5614667e8f108bdcf1769c9d7af5c3ce0fb62be3ea50550b10eb752e4bda",
       "checks": [
@@ -237,10 +237,10 @@
         "desktopReadability": {
           "budgetBasis": "recognized-declared-wide",
           "readerContract": "declared-wide-v1",
-          "availableDiagramWidth": 1290,
-          "actualBudgetPx": 1290,
-          "actualReaderWidth": 1320,
-          "desiredReaderWidth": 1320,
+          "availableDiagramWidth": 1162.4998690497969,
+          "actualBudgetPx": 1162.4998690497969,
+          "actualReaderWidth": 1192.4998690497969,
+          "desiredReaderWidth": 1192.4998690497969,
           "viewportCap": 1376,
           "limit": "source-size",
           "requestedTargetPx": 7.5,
@@ -248,12 +248,10 @@
           "hardFloorPx": 6,
           "hardFloorMet": true,
           "minimumOwner": {
-            "kind": "edge",
-            "id": null,
-            "from": "clients",
-            "to": "edge"
+            "kind": "boundary",
+            "id": null
           },
-          "minimumSourceTextPx": 8,
+          "minimumSourceTextPx": 8.877420354838709,
           "minimumProjectedTextPx": 7.5,
           "semanticTextCount": 38
         },
@@ -274,8 +272,8 @@
       "engineeringProfile": null,
       "nodeCount": 7,
       "edgeCount": 12,
-      "artifactBytes": 872349,
-      "artifactSha256": "4442097c2c35a82c2311760b8f3bf85afdbc0bb2774071635cfe400ab0d142f8",
+      "artifactBytes": 1065467,
+      "artifactSha256": "eba3dd4f53e4f341cdecc952a04fed7974b77888d87be1a4accda232338e3916",
       "sourceBytes": 3805,
       "sourceSha256": "f8486daa803fff6c295cecca4604c561fbbf9acb2e83326022b5a87639e8afe6",
       "checks": [
@@ -408,8 +406,8 @@
       "engineeringProfile": null,
       "nodeCount": 10,
       "edgeCount": 10,
-      "artifactBytes": 877621,
-      "artifactSha256": "c6dd8d5ddc7a998aba6ad64c12f70dab18ca3a1317acff9bac8ea27df16797d0",
+      "artifactBytes": 1070749,
+      "artifactSha256": "47e558f77d459c8025f39fe86055d3535a5de9345c30984f2d278e42941c1e8c",
       "sourceBytes": 4510,
       "sourceSha256": "dbd5c174af66296caec372e7214cf4df7158b50a563508e16826b95ab8d1cd6c",
       "checks": [
@@ -548,8 +546,8 @@
       "engineeringProfile": null,
       "nodeCount": 11,
       "edgeCount": 10,
-      "artifactBytes": 875021,
-      "artifactSha256": "8801b53d6dbe84fbe155ccd4ee0d26ebff32b58dea18b5129408595a5873bd62",
+      "artifactBytes": 1068149,
+      "artifactSha256": "7e36b356b24589338304453b25a35f07e9fdc53f9d783a2723c4535d7520d85f",
       "sourceBytes": 4723,
       "sourceSha256": "630be98449925d2716ecb8439f404b2bff5fe65ba905b0ad0baea6d96890c526",
       "checks": [
@@ -734,10 +732,10 @@
       "engineeringProfile": null,
       "nodeCount": 10,
       "edgeCount": 10,
-      "artifactBytes": 874636,
-      "artifactSha256": "c714ce01f44001f9c5bdfa7f2c16fdd52d893a3b538fa2ec50a3f8ed52ed5ae1",
-      "sourceBytes": 5035,
-      "sourceSha256": "8a635db9e51a5b1a8d2955b9d66f5b9a450e0a298432ce8f2e2f0be11f372e05",
+      "artifactBytes": 1068397,
+      "artifactSha256": "6dfcc938d1c3b9c44299166c586edaebc9458aff175d1ebefa69b924f0c16439",
+      "sourceBytes": 5001,
+      "sourceSha256": "87fc96f3e821e1700e886a3b2cf14ca2e2afd190419f93f4d3bffce8d71647ea",
       "checks": [
         {
           "name": "single_svg",
@@ -796,12 +794,12 @@
           "desktopReadabilityIssues": 0,
           "viewportHeightIssues": 0,
           "minProjectedNodeTextPx": 6.027777777777779,
-          "maxBends": 3,
-          "routesOverSuggestedBends": 1,
-          "maxStretch": 1.369,
-          "routesOverSuggestedStretch": 1,
-          "minSegmentPx": 24,
-          "minInteriorSegmentPx": 45,
+          "maxBends": 2,
+          "routesOverSuggestedBends": 0,
+          "maxStretch": 1,
+          "routesOverSuggestedStretch": 0,
+          "minSegmentPx": 49,
+          "minInteriorSegmentPx": 114,
           "shortSegmentCount": 0,
           "shortEndpointSegmentCount": 0,
           "shortInteriorSegmentCount": 0,
@@ -815,20 +813,7 @@
         },
         "routeReview": {
           "crossings": [],
-          "detours": [
-            {
-              "relationship": {
-                "id": "consent-enrichment",
-                "from": "edge",
-                "to": "consent",
-                "label": "identity + consent",
-                "collectionIndex": 2,
-                "artifactIndex": 3
-              },
-              "bends": 3,
-              "stretch": 1.369
-            }
-          ]
+          "detours": []
         },
         "leadingSpace": {
           "measured": false,
@@ -869,8 +854,8 @@
       "engineeringProfile": null,
       "nodeCount": 7,
       "edgeCount": 14,
-      "artifactBytes": 872695,
-      "artifactSha256": "a628c89632bbc408324df6eb245d77811c97e7b5bde657dff25b04264b374fd5",
+      "artifactBytes": 1065813,
+      "artifactSha256": "fcebe62d7fb06522c4a5209bdb6d265b70c5ba570451fd65cc2b254c107c376b",
       "sourceBytes": 3766,
       "sourceSha256": "b8c6c52f1763ede2933c77deb8da59b3e06917bc41d27e66df896136456b859a",
       "checks": [
@@ -1021,10 +1006,10 @@
       "engineeringProfile": null,
       "nodeCount": 12,
       "edgeCount": 12,
-      "artifactBytes": 878556,
-      "artifactSha256": "5f0223e5f2a2d128603a64378c350d4052727c89d3090eaf61e80601e52d0568",
-      "sourceBytes": 4769,
-      "sourceSha256": "3bdd77674282009c7c68d588cf8a3c495bc98a3be1b9c45327fd1801a6f83a23",
+      "artifactBytes": 1072449,
+      "artifactSha256": "c1935bc863c94fd3dcbbe0bf599acdfb4983b86bf5fc957b9d2c75e7dcdae1cb",
+      "sourceBytes": 4907,
+      "sourceSha256": "801a28b8a4f592295e05d963ffb5dde842784e3eeb2e4ec1652b9f3be52c527f",
       "checks": [
         {
           "name": "single_svg",
@@ -1069,7 +1054,7 @@
         "status": "pass",
         "summary": {
           "errors": 0,
-          "warnings": 1
+          "warnings": 0
         },
         "metrics": {
           "properCrossings": 0,
@@ -1079,18 +1064,18 @@
           "containerBorderRuns": 0,
           "labelRouteClearanceIssues": 0,
           "labelCanvasOverflowIssues": 0,
-          "minLabelRouteClearance": 9,
+          "minLabelRouteClearance": 13.5,
           "desktopReadabilityIssues": 0,
-          "viewportHeightIssues": 1,
+          "viewportHeightIssues": 0,
           "minProjectedNodeTextPx": 6.027777777777779,
-          "maxBends": 4,
-          "routesOverSuggestedBends": 1,
-          "maxStretch": 2.663,
+          "maxBends": 2,
+          "routesOverSuggestedBends": 0,
+          "maxStretch": 1.773,
           "routesOverSuggestedStretch": 1,
-          "minSegmentPx": 34,
-          "minInteriorSegmentPx": 103,
-          "shortSegmentCount": 0,
-          "shortEndpointSegmentCount": 0,
+          "minSegmentPx": 9,
+          "minInteriorSegmentPx": 46,
+          "shortSegmentCount": 1,
+          "shortEndpointSegmentCount": 1,
           "shortInteriorSegmentCount": 0,
           "microSegmentCount": 0
         },
@@ -1105,14 +1090,14 @@
           "detours": [
             {
               "relationship": {
-                "from": "validate",
+                "from": "enrich",
                 "to": "dlq",
-                "label": "invalid event",
-                "collectionIndex": 8,
-                "artifactIndex": 9
+                "label": "poison event",
+                "collectionIndex": 9,
+                "artifactIndex": 10
               },
-              "bends": 4,
-              "stretch": 2.663
+              "bends": 2,
+              "stretch": 1.773
             }
           ]
         },
@@ -1138,25 +1123,7 @@
           "minimumProjectedTextPx": 6.027777777777779,
           "semanticTextCount": 36
         },
-        "issues": [
-          {
-            "severity": "warning",
-            "code": "composition/viewport-height",
-            "readerFit": null,
-            "viewBoxWidth": 1080,
-            "viewBoxHeight": 780,
-            "viewportWidth": 1440,
-            "viewportHeight": 900,
-            "ratio": 1.38,
-            "wideRatio": 1.55,
-            "svgWidthPx": 1346,
-            "svgHeightPx": 972,
-            "fixedChromePx": 126,
-            "pageHeightPx": 1098,
-            "overflowPx": 198,
-            "detail": "[composition/viewport-height] Preserve every node, relationship, and label. This 1080x780 canvas (ratio 1.38) declares no intrinsic-height fit and is below the 1.55 wide ratio, so the desktop Reader can neither narrow it nor accept vertical scroll: it renders 972px tall at the full 1346px width and the page reaches 1098px before cards against 900px, a certain visual-check failure. Either compact vertical spacing so meta.viewBox height is at most 696 at this width, or spread content sideways so the width is at least 1209 at this height; for architecture and readable-v2 workflow, omitting meta.viewBox lets the renderer size the canvas and declare the fit."
-          }
-        ]
+        "issues": []
       }
     },
     {
@@ -1173,8 +1140,8 @@
       "engineeringProfile": null,
       "nodeCount": 10,
       "edgeCount": 12,
-      "artifactBytes": 878444,
-      "artifactSha256": "7048172056b4adebb2622e03cc251385c9f3d6bb64853380bcf440affbdcadb2",
+      "artifactBytes": 1071587,
+      "artifactSha256": "e9ce1c4cff9c02c251968fd977ae861e7a1939591b1ec4cbec4f6c46fc205226",
       "sourceBytes": 3260,
       "sourceSha256": "5ba36f5ce91ed428cb48b599e275424916d82b619b9a3231cbd1bbc3966fc54b",
       "checks": [
@@ -1295,8 +1262,8 @@
       "engineeringProfile": null,
       "nodeCount": 12,
       "edgeCount": 15,
-      "artifactBytes": 885469,
-      "artifactSha256": "6c6f5ed3d957714dc9127e06111bfc93a37c327758d89eabb6a14208cbed7c41",
+      "artifactBytes": 1078612,
+      "artifactSha256": "ad3d8d49ac066f552ea068b792cc1d6ba0cb6504f807f17df53d5ad6ca41351b",
       "sourceBytes": 4155,
       "sourceSha256": "e3dc105d03c1c9881160006cdace23cb5d8533803e337caf0ec287c64e775275",
       "checks": [
@@ -1417,10 +1384,10 @@
       "engineeringProfile": null,
       "nodeCount": 10,
       "edgeCount": 9,
-      "artifactBytes": 876978,
-      "artifactSha256": "e96c729a720152528b6cb9d7c180f5669e47a61c8ecfafab545860c5dccce684",
-      "sourceBytes": 3197,
-      "sourceSha256": "95e051b27a9e4a3307e194c0f666fca4af51470be7e2228d400ff48aea5b353b",
+      "artifactBytes": 1070838,
+      "artifactSha256": "72ac7b3154f8ed0264608241e60727c4d7ed19dd10b1b586f986ded8b8984bb5",
+      "sourceBytes": 3135,
+      "sourceSha256": "490b72be25ad2377ae1285b74eb411b0e7e83bc9d037210443d10e5c615d6b52",
       "checks": [
         {
           "name": "single_svg",
@@ -1475,16 +1442,16 @@
           "containerBorderRuns": 0,
           "labelRouteClearanceIssues": 0,
           "labelCanvasOverflowIssues": 0,
-          "minLabelRouteClearance": 20,
+          "minLabelRouteClearance": 55.2,
           "desktopReadabilityIssues": 0,
           "viewportHeightIssues": 0,
-          "minProjectedNodeTextPx": 7.5,
-          "maxBends": 3,
-          "routesOverSuggestedBends": 1,
+          "minProjectedNodeTextPx": 7.75,
+          "maxBends": 2,
+          "routesOverSuggestedBends": 0,
           "maxStretch": 1,
           "routesOverSuggestedStretch": 0,
-          "minSegmentPx": 54,
-          "minInteriorSegmentPx": 104,
+          "minSegmentPx": 24,
+          "minInteriorSegmentPx": 181,
           "shortSegmentCount": 0,
           "shortEndpointSegmentCount": 0,
           "shortInteriorSegmentCount": 0,
@@ -1498,20 +1465,7 @@
         },
         "routeReview": {
           "crossings": [],
-          "detours": [
-            {
-              "relationship": {
-                "id": "jwt-verification",
-                "from": "auth",
-                "to": "api",
-                "label": "verify JWT",
-                "collectionIndex": 1,
-                "artifactIndex": 2
-              },
-              "bends": 3,
-              "stretch": 1
-            }
-          ]
+          "detours": []
         },
         "leadingSpace": {
           "measured": true,
@@ -1526,10 +1480,10 @@
         "desktopReadability": {
           "budgetBasis": "recognized-declared-wide",
           "readerContract": "declared-wide-v1",
-          "availableDiagramWidth": 1012.5,
-          "actualBudgetPx": 1012.5,
-          "actualReaderWidth": 1042.5,
-          "desiredReaderWidth": 1042.5,
+          "availableDiagramWidth": 930,
+          "actualBudgetPx": 930,
+          "actualReaderWidth": 960,
+          "desiredReaderWidth": 960,
           "viewportCap": 1376,
           "limit": "source-size",
           "requestedTargetPx": 7.5,
@@ -1537,13 +1491,11 @@
           "hardFloorPx": 6,
           "hardFloorMet": true,
           "minimumOwner": {
-            "kind": "edge",
-            "id": "users-to-cdn",
-            "from": "users",
-            "to": "cdn"
+            "kind": "node",
+            "id": "auth"
           },
-          "minimumSourceTextPx": 8,
-          "minimumProjectedTextPx": 7.5,
+          "minimumSourceTextPx": 9,
+          "minimumProjectedTextPx": 7.75,
           "semanticTextCount": 28
         },
         "issues": []
@@ -1563,8 +1515,8 @@
       "engineeringProfile": null,
       "nodeCount": 6,
       "edgeCount": 5,
-      "artifactBytes": 892040,
-      "artifactSha256": "d1863a53049ab67edf4725d167a932404f47c01461b72eeb7de66480c76baf22",
+      "artifactBytes": 1085158,
+      "artifactSha256": "70f8236f803c2505ae5763f1de463856f58e610a876aa7cc9ddc8d3693df7392",
       "sourceBytes": 7321,
       "sourceSha256": "1777a374647084466f4d7ce3a968004be6ab70ac9cf82459b96bed7c556cdfdd",
       "checks": [
@@ -1688,8 +1640,8 @@
       "engineeringProfile": null,
       "nodeCount": 5,
       "edgeCount": 4,
-      "artifactBytes": 871556,
-      "artifactSha256": "e71e849f5a45d3ad6d95e49e285b150f05517bbdcafaf5b412d14f4210688509",
+      "artifactBytes": 1064784,
+      "artifactSha256": "e2d6beef45505a2a665d5c442d53ba6a15ca37794f9ddb91f1f214206bd893f7",
       "sourceBytes": 2828,
       "sourceSha256": "afba837f97a041e14687cbe8893523232c4afad7afd922d9b128606d1b3f12c8",
       "checks": [
@@ -1815,8 +1767,8 @@
       "engineeringProfile": null,
       "nodeCount": 10,
       "edgeCount": 9,
-      "artifactBytes": 870500,
-      "artifactSha256": "27ffa3ce35b171abc38c877e8380b1a4066c2b85ea7281f74880f74749056f6a",
+      "artifactBytes": 1063742,
+      "artifactSha256": "0ff93fd2dceb7a9f918c905b135a71986a87ed659e1f77575469ca5eb4d250e2",
       "sourceBytes": 1214,
       "sourceSha256": "1e99f37b3845d67fa97c9a2ff33109981c23bfdb0d03ba05b7d92944dcdfc61f",
       "checks": [
@@ -1876,7 +1828,7 @@
           "minLabelRouteClearance": null,
           "desktopReadabilityIssues": 0,
           "viewportHeightIssues": 0,
-          "minProjectedNodeTextPx": 9.569691300280637,
+          "minProjectedNodeTextPx": 10,
           "maxBends": 0,
           "routesOverSuggestedBends": 0,
           "maxStretch": null,
@@ -1905,13 +1857,13 @@
         "desktopReadability": {
           "budgetBasis": "recognized-declared-wide",
           "readerContract": "declared-wide-v1",
-          "availableDiagramWidth": 930,
-          "actualBudgetPx": 930,
-          "actualReaderWidth": 960,
-          "desiredReaderWidth": 960,
+          "availableDiagramWidth": 971.8181818181818,
+          "actualBudgetPx": 971.8181818181818,
+          "actualReaderWidth": 1001.8181818181818,
+          "desiredReaderWidth": 1001.8181818181818,
           "viewportCap": 1376,
           "limit": "source-size",
-          "requestedTargetPx": 7.5,
+          "requestedTargetPx": 10,
           "requestedTargetMet": true,
           "hardFloorPx": 6,
           "hardFloorMet": true,
@@ -1920,7 +1872,7 @@
             "id": "platform"
           },
           "minimumSourceTextPx": 11,
-          "minimumProjectedTextPx": 9.569691300280637,
+          "minimumProjectedTextPx": 10,
           "semanticTextCount": 14
         },
         "issues": []
@@ -1940,8 +1892,8 @@
       "engineeringProfile": null,
       "nodeCount": 5,
       "edgeCount": 0,
-      "artifactBytes": 864878,
-      "artifactSha256": "90a4fe34565715d47ac07e2b6fd37be4644eddd3b2bb809aa9137ea2f282d582",
+      "artifactBytes": 1058219,
+      "artifactSha256": "2d5e5b9c943536971012d5d2f20b98c24152b176c34a5e61d3c39b30c88849ca",
       "sourceBytes": 1445,
       "sourceSha256": "c1f535b3cc915ddd47ecd7df4e3ef02c441c8c3191daced5cf4422cff8dec95f",
       "checks": [
@@ -2065,8 +2017,8 @@
       "engineeringProfile": null,
       "nodeCount": 6,
       "edgeCount": 5,
-      "artifactBytes": 864167,
-      "artifactSha256": "daf3d54e9b81d7c577c0210b36dbe08066d135df0c048cfa8c059527be55405a",
+      "artifactBytes": 1057408,
+      "artifactSha256": "ac0647883c84bb0b02ee46f7edc5d045f9395b378b234235e73331e919db0c7b",
       "sourceBytes": 1209,
       "sourceSha256": "55a5f74699a0f0e44018a4a000556d43c90430b95f39accac6141af8318b5133",
       "checks": [

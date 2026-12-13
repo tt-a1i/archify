@@ -20,7 +20,7 @@ const skillRoot = path.resolve(here, '..', 'archify');
 const checkerPath = path.join(skillRoot, 'scripts', 'check-update.mjs');
 const contractPath = path.join(skillRoot, 'scripts', 'update-contract.mjs');
 const expectedRepository = 'https://github.com/tt-a1i/archify';
-const expectedManifestUrl = 'https://tt-a1i.github.io/archify/skill-updates/archify/stable.json';
+const expectedManifestUrl = 'https://archify.si/skill-updates/archify/stable.json';
 const baseTime = Date.parse('2026-08-28T08:00:00Z');
 const childCheckTimeoutMs = 2_000;
 const parentCheckTimeoutMs = 5_000;
@@ -466,7 +466,7 @@ function assertUnsafeCacheStateIsIgnored(testFixture) {
   });
 }
 
-test('production manifest URL is a fixed trusted GitHub Pages resource', () => {
+test('production manifest URL is a fixed trusted official-domain resource', () => {
   assert.equal(DEFAULT_MANIFEST_URL, expectedManifestUrl);
   const local = JSON.parse(fs.readFileSync(path.join(skillRoot, 'skill-release.json'), 'utf8'));
   assert.equal(local.updateManifestUrl, expectedManifestUrl);
@@ -589,8 +589,10 @@ test('opaque response validators are neither persisted nor replayed after the ch
   const testFixture = fixture();
   t.after(() => fs.rmSync(testFixture.root, { recursive: true, force: true }));
   let requests = 0;
-  const fetchImpl = async (_url, init) => {
+  const fetchImpl = async (url, init) => {
     requests += 1;
+    assert.equal(url, expectedManifestUrl);
+    assert.equal(init.redirect, 'error');
     assert.equal(init.headers['if-none-match'], undefined);
     return response(remoteRelease(), { etag: `"per-client-${requests}"` });
   };
@@ -1744,7 +1746,8 @@ test('concurrent checks use one writer and leave a valid cache', async (t) => {
     return new Promise((resolve) => { releaseFetch = resolve; });
   };
 
-  const firstCheck = checkForUpdate(options(testFixture, fetchImpl));
+  // The test holds this mocked fetch open until the overlapping check finishes.
+  const firstCheck = checkForUpdate(options(testFixture, fetchImpl, { timeoutMs: 2_000 }));
   await started;
   const overlapping = await checkForUpdate(options(testFixture, fetchImpl));
   assert.deepEqual(overlapping, { status: 'silent', reason: 'check-in-progress' });
@@ -2189,7 +2192,7 @@ test('preference retry budget uses a monotonic clock', async (t) => {
     async () => response(remoteRelease()),
   ));
   writePendingOperation(testFixture, { generation: 2n });
-  const ticks = [100, 1_301];
+  const ticks = [100, 7_101];
   const started = Date.now();
 
   assert.deepEqual(await setUpdatePreference({
@@ -2197,7 +2200,7 @@ test('preference retry budget uses a monotonic clock', async (t) => {
     cacheDirectory: testFixture.cacheDirectory,
     eventKey: offered.eventKey,
     mode: 'snooze',
-    monotonicNow: () => ticks.shift() ?? 1_301,
+    monotonicNow: () => ticks.shift() ?? 7_101,
   }), { status: 'silent', reason: 'check-in-progress' });
   assert.ok(Date.now() - started < 200, 'an exhausted monotonic budget should not sleep on wall time');
 });

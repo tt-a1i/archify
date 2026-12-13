@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { renderFixture } from './helpers/cli.mjs';
 import { findChrome } from '../archify/bin/visual-check.mjs';
 import { desktopBrowser, desktopPointerCheck } from './helpers/desktop-browser.mjs';
 
@@ -24,7 +24,7 @@ test('Focus preserves semantic selection, relationships, reachability and shared
   const files = {};
   for (const [mode, example] of Object.entries(cases)) {
     files[mode] = path.join(scratch, mode + '.html');
-    execFileSync(process.execPath, [path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`), path.join(skillRoot, 'examples', example), files[mode]]);
+    await renderFixture(mode, path.join(skillRoot, 'examples', example), files[mode]);
   }
   // The graph fixture deliberately exercises DOM fragment contracts outside IR validation.
   const graph = `<g data-edge-key="a" data-edge-id="edge-a" data-edge-from="users" data-edge-to="cdn"></g>
@@ -124,6 +124,17 @@ test('Focus preserves semantic selection, relationships, reachability and shared
     await run(`Archify.routeProbe.begin({source:'users'});Archify.focus.set('api',{preserveRoute:true,updateUrl:false})`);assert.notEqual(await run('Archify.routeProbe.active()'),null);
     await run(`Archify.routeProbe.clear();Archify.focus.set('api',{toggle:false});Archify.focus.clear({restoreFocus:true,updateUrl:false,preserveView:true})`);assert.equal(await run('document.activeElement.dataset.nodeId'),'api');assert.equal(await run('Archify.focus.active()'),null);
     await run('Archify.focus.clear();Archify.focus.clear()');assert.equal((await snapshot('repeated-clear')).hash,'');
+  });
+  await t.test('diagram nav keeps the selection while zooming and starting a route',async()=>{
+    await load();await click(node('api'));assert.equal((await snapshot('nav-selected')).active,'api');
+    await click('[data-view="reset"]');assert.equal(await run(`document.querySelector('[data-view-percent]').textContent`),'100%');assert.equal(await run('Archify.focus.active()'),'api');
+    await click('[data-view="in"]');assert.equal(await run(`document.querySelector('[data-view-percent]').textContent`),'125%');assert.equal(await run('Archify.focus.active()'),'api');
+    await click('[data-view="out"]');assert.equal(await run(`document.querySelector('[data-view-percent]').textContent`),'100%');assert.equal(await run('Archify.focus.active()'),'api');
+    await click('.header-row');assert.equal(await run('Archify.focus.active()'),null);
+    await click(node('api'));assert.equal(await run('Archify.focus.active()'),'api');
+    await click('#btn-route-probe');assert.equal(await run('Archify.routeProbe.active()'),'target');
+    await click(node('db'));const route=await run('Archify.routeProbe.result()');assert.equal(route.source,'api');assert.equal(route.target,'db');
+    await snapshot('nav-route-result');
   });
   await t.test('Passport rows preserve keyboard navigation, missing metadata and no-neighbor state',async()=>{
     await load();await select('cdn');await focus('#btn-focus-relations');await key('Enter','Enter',13);

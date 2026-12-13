@@ -3,6 +3,21 @@ const NUMBER = /[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/y;
 const COMMANDS = /^[MLHVQZACSTmlhvqzacst]$/;
 const ARITY = { M: 2, L: 2, H: 1, V: 1, Q: 4 };
 
+export function isDiagonalSegment({ start, end }) {
+  return Math.abs(start[0] - end[0]) > 0.01 && Math.abs(start[1] - end[1]) > 0.01;
+}
+
+export function isDirectStraightPath(d) {
+  return /^\s*M\s+[-+\d.eE]+\s+[-+\d.eE]+\s+L\s+[-+\d.eE]+\s+[-+\d.eE]+\s*$/.test(d);
+}
+
+export function svgPathIsOrthogonal(d, { authoredStraight = false } = {}) {
+  const parsed = analyzeSvgPath(d);
+  return parsed.ok && ((authoredStraight && isDirectStraightPath(d))
+    || parsed.subpaths.every(({ straightSegments }) =>
+      straightSegments.every(segment => !isDiagonalSegment(segment))));
+}
+
 function failure(tokenOffset, reason, command, unsupported = false) {
   return { ok: false, error: {
     code: unsupported ? 'artifact/svg-path-unsupported' : 'artifact/svg-path-malformed',
@@ -54,11 +69,12 @@ export function analyzeSvgPath(source) {
 
   function move(point) {
     current = point;
-    subpath = { points: [point], segments: [], straightSegments: [], closed: false };
+    subpath = { points: [point], segments: [], straightSegments: [], commands: [], closed: false };
     subpaths.push(subpath);
   }
   function line(point) {
     const segment = { start: current, end: point };
+    subpath.commands.push(segment);
     subpath.segments.push(segment);
     subpath.straightSegments.push(segment);
     subpath.points.push(point);
@@ -116,6 +132,7 @@ export function analyzeSvgPath(source) {
     if (upper !== 'Q') { line(end); continue; }
 
     const start = current;
+    subpath.commands.push({ start, end, control });
     const cross = (control[0] - start[0]) * (end[1] - start[1]) - (control[1] - start[1]) * (end[0] - start[0]);
     if (Math.abs(cross) <= 1e-9) subpath.straightSegments.push({ start, end });
     // 保留既有八步 Q 采样；非共线曲线不冒充结构框的直线边界。

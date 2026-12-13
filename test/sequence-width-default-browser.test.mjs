@@ -6,8 +6,48 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
+
+function finalizeSequence(dir, spec) {
+  const input = path.join(dir, 'source.json');
+  const output = path.join(dir, 'diagram.html');
+  fs.writeFileSync(input, JSON.stringify(spec));
+  const stdout = execFileSync(process.execPath, [cli, 'finalize', 'sequence', input, output, '--quality', 'showcase', '--json'],
+    { cwd: dir, encoding: 'utf8' });
+  const receipt = JSON.parse(stdout);
+  assert.equal(receipt.ok, true, stdout);
+  assert.equal(receipt.gates['browser-check'], 'pass', stdout);
+  assert.equal(receipt.browserCheck.ran, true, stdout);
+  const html = fs.readFileSync(output, 'utf8');
+  assert.equal(checkRenderOutputHtml(html).ok, true);
+  return html;
+}
+
+test('the payment draft finalizes in Chrome after applying the offered schedule once', t => {
+  if (!Object.hasOwn(process.env, 'ARCHIFY_CHROME')) return t.skip('Set ARCHIFY_CHROME for real browser checks');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-sequence-payment-schedule-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const fixture = new URL('./fixtures/sequence-first-draft/scan-to-pay.sequence.json', import.meta.url);
+  const spec = JSON.parse(fs.readFileSync(fixture, 'utf8'));
+  const input = path.join(dir, 'source.json');
+  fs.writeFileSync(input, JSON.stringify(spec));
+  assert.throws(() => execFileSync(process.execPath, [cli, 'validate', 'sequence', input, '--quality', 'showcase', '--json'],
+    { cwd: dir, encoding: 'utf8' }), error => {
+    assert.equal(error.status, 1);
+    const { diagnostics } = JSON.parse(error.stdout);
+    const repair = diagnostics.find(diagnostic => diagnostic.evidence?.verifiedRepair)?.evidence.verifiedRepair;
+    assert.equal(repair?.kind, 'optional-vertical-schedule', error.stdout);
+    for (const { path, value } of repair.changes) {
+      assert.match(path, /^\/messages\/\d+\/y$/);
+      spec.messages[Number(path.split('/')[2])].y = value;
+    }
+    return true;
+  });
+  const html = finalizeSequence(dir, spec);
+  assert.match(html, /需验签，并按订单号幂等处理/);
+});
 
 const contains = (outer, inner) => inner.left >= outer.left - 0.1 && inner.right <= outer.right + 0.1
   && inner.top >= outer.top - 0.1 && inner.bottom <= outer.bottom + 0.1;

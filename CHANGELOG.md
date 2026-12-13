@@ -4,15 +4,189 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ## [Unreleased]
 
-> Development identity: `v3.2.1-dev.1`. Not a stable release.
+> Development identity: `v3.3.6-dev.1`. Not a stable release.
 
 ### Added
+
+- **Bundled Brazilian Portuguese Viewer catalog.** Set `meta.locale: "pt-BR"` to localize all 542 Viewer messages without `meta.translations`. Authored diagram content stays unchanged.
+
+### Fixed
+
+- **Workflow diagnostics.** A backward `mainPath` step now identifies both columns and allows independent route retries. Verified layout suggestions can remove manual row offsets or swap two terminal columns while preserving every branch.
+- **Workflow controls.** Desktop controls stay below the diagram if they would cover a step, label or route on first view. Scroll down to reach them.
+- **Workflow vertical chains.** Automatic layout now spaces stages with branches that end in other lanes and separates routes that converge on a shared outcome.
+- **Automatic Architecture layout.** Tall chains can now fold at a neighboring link when a wide label at the midpoint would make the diagram too large.
+- **Architecture edge labels.** Mixed CJK labels with common punctuation such as `（）` and `；` now fit the available space. Automatic spacing keeps the fitted text readable on desktop.
+- **Desktop diagram titles.** In reading and presentation modes, titles move below the toolbar when localized controls such as Code Analysis and Return leave too little room.
+- **Architecture quality-profile override.** Automatic boundary enclosure recovery now follows the effective CLI `--quality` override instead of only reading `meta.quality_profile`, keeping placement aligned with validation.
+- **Delivery guidance.** `finalize --candidate-sha256` reports an out-of-range citation without rewriting the input and keeps layout advice read-only. Omit the digest on an editable draft to allow the existing end-line correction. An unreadable input no longer prompts an in-place edit.
+- **Architecture crossover review guidance.** A passing crossover advisory now asks authors to trace the affected arrows before moving nodes, avoiding unnecessary edits on already clear layouts.
+- **Automatic Architecture layout.** For an unframed diagram with automatic placement and routing, declaring a reply first is less likely to disrupt the request path. The renderer keeps the original direction and order of every relationship.
+- **Automatic nested Architecture boundaries.** In pure-auto Architecture diagrams without explicit outer `pad`, an enclosing boundary now leaves clear inset spacing and title clearance around strictly nested inner boundaries instead of coinciding with their borders.
+- **Architecture frame alignment.** Automatic layout now aligns a lone external component with its only neighbor inside a frame when the path is clear, including when requests and replies share that neighbor.
+- **Architecture automatic layout.** Independent branches can spread along both sides of the main chain, keeping two-way connections close to their external endpoints and reducing crossings and long detours.
+- **Workflow reversed entry overlap (#1406).** A reversed run shorter than 8px along another edge's entry is counted in the corridor cost and reported on its own. A longer overlap on that same entry does not hide a shorter one. The reported segment is the saved segment that contains the span. A pinned overlap is an error. An unpinned overlap is an error in showcase and a warning in standard.
+- **Workflow label offsets (#1405).** `labelDx` and `labelDy` on an automatic edge now move only that edge's label. They no longer reroute unrelated edges or collapse automatic vertical-stack spacing. An offset is measured from that edge's automatic label position, so an explicit zero matches an omitted field. On schema 2, clearance still rejects a shifted label that lands on a node, another label, or a lane, group, or phase heading. A phase heading is the painted title chip and the phase rule, so a label in the empty span stays accepted. A suggested repair is kept when applying it compiles, or when it clears this label and every remaining new error is another label covering a heading. A `labelAt` that clears the phase span after the pin narrows the columns is still offered. A same-column cross-lane straighten is no longer skipped just because `labelDx` or `labelDy` is present. `labelSegment` and `bias` still participate.
+- **Workflow label clearance (#1406).** An automatic edge label that sits against a node other than its own ends slides along that same edge to a clear spot when the run leaves room. The slide is chosen after every route is fixed, and the authored-route clearance check reads that settled position. A spot that would cover another label or heading, or crowd another edge's route within 4px, stays unused. The routing grid keeps the unslid label box. Routes and labels with `labelAt`, `labelSegment`, `labelDx`, or `labelDy` stay unchanged.
+
+### Changed
+
+- **Architecture examples.** The Skill's Type router now points to system and deployment examples that use automatic layout and routing.
+- **Diagram first drafts.** The Skill now leads with automatic Architecture layout and deployment ownership checks. ERD rules and manual placement formulas have separate sections.
+- **Diagram authoring.** The Skill clarifies how to verify recipients, failure states and legend labels, distinguish source and output paths, and find relevant Architecture schema fields.
+- **Workflow standard route clearance.** On schema 2, a label that covers another route fails at `standard` as well as `showcase`. The route stays put. Schema 1 standard still accepts that label. The diagnostic code is `composition/label-route-clearance`, and the edge, clearance, and repair hint are in the structured fields.
+- **Devin agent-switcher target (#1634, #1635).** The homepage quick start, Start page switcher, `llms.txt` install brief, and README quick starts add `devin` (installed by the Skills CLI to `.devin/skills`); the homepage "Works with" row leads with Devin, and the nav CTA reads "Install".
+
+## [3.3.5] — 2026-12-06
+
+### Fixed
+
+- **macOS Chrome `code_sign_clone` disk leak in `visual-check` and showcase scripts (#1577, #1578, #1625).** Request graceful Chrome shutdown via CDP `Browser.close` and wait for exit before falling back to signals, fixing the ~1.5 GB per-run `code_sign_clone` leak on macOS caused by premature `SIGKILL`. Hardened `PipeCdp` pipe-EOF handling and deduplicated `stopChromeProcess` across `visual-check`, `build-readme-showcase`, and `refresh-contributors`. Thanks to [@sx4im](https://github.com/sx4im).
+- **Explainer CSS `image-set()` and SVG reference validation (#1601, #1605).** Handle CSS `image-set()` and SVG resource references cleanly in static Explainer verification.
+
+### Performance
+
+- **Byte-identical Architecture routing and label-solver speedup (#1622).** Reduce render time by ~27–28% on dense unpinned Architecture graphs (including `dense-186` and large real-repository diagrams) with zero byte differences in rendered output.
+- **Explainer pinned-source file read reuse (#1592).** Avoid redundant disk reads when citing pinned source files in Explainer pages. Thanks to [@CaoYuhaoCarl](https://github.com/CaoYuhaoCarl).
+
+### Added
+
+- **Bundled Thai (`th`) Viewer locale catalog (#1513).** `meta.locale: "th"` selects a complete bundled Thai Viewer catalog without `meta.translations`. Thanks to [@thititongumpun](https://github.com/thititongumpun).
+- **In-repo deterministic corpus replay tool (#1626).** `scripts/replay-corpus.mjs` compares rendered HTML/SVG hashes, exit codes, diagnostics, quality metrics, and durations across Git revisions.
+
+### Changed
+
+- **Ten-family diagram layout, verified one-turn repair, and Code Analysis performance (#1588).** Planarize unpinned layouts and corridor routing across native diagram renderers while keeping shared Viewer and card styles unchanged, add verified machine-readable repair edits for deterministic one-turn convergence, and optimize Code Analysis and validation hot paths.
+- **Self-contained Light-DOM Explainer contract (#1593, #1595, #1596).** Keep single-file Explainer pages lightweight (`~146 KB` smaller inline reader per page) and strictly offline. Hand-modified pages that declare `<template shadowrootmode="open|closed">`, load external stylesheets, or reference external/file URLs in CSS (`url()`, `@import`, `image-set()`) or SVG resource links now fail static verification (`explainer/unsupported-shadow-dom`, `explainer/external-style`, `explainer/unresolved-reference`); embed fonts and images as `data:` URLs instead.
+- **Documentation, CLI help, and portable Skill references (#1533, #1544, #1564, #1565, #1600, #1615).** Add `--pr`/`--repository` usage lines and C/C++ help to `code-analysis`, fix link verification and website dev URL docs, and make Skill documentation paths portable across agents. Thanks to [@Jay1023CN](https://github.com/Jay1023CN) and [@Carlo1911](https://github.com/Carlo1911).
+- **Website, contributor wall, and source-verified cases (#1582–#1590, #1620–#1624, #1628–#1637).** Poll the update manifest from `https://archify.si` (24-hour TTL), launch ranked flip-card contributor wall, and publish task-answer and pinned-commit source cases.
+- **Internal modularization and CI balance (#1602, #1603, #1606, #1607, #1610–#1613, #1616, #1617).** Split large renderer, CLI, `visual-check`, and Viewer CSS files with zero behavior change, balance CI test shards, and verify candidate `archify.zip` artifacts in CI smoke jobs.
+
+### Diagram output changes since v3.3.4 (`scripts/replay-corpus.mjs --base v3.3.4`)
+
+Across 176 replayed JSON inputs (39 checked-in examples across all 11 types + 137 test fixtures; 21 identical rejections, 0 errors):
+
+- **SVG geometry changed in 14 of 155 rendered diagrams** (1 of 39 checked-in examples: `archify/examples/subscription-billing.erd.json`; and 13 of 116 rendered test fixtures across architecture, class, dataflow, ERD, lifecycle, and workflow — all from `#1588`). Every changed metric improved with zero regressions:
+  - `resolvedCrossovers`: `118 → 74` (`-44`)
+  - `routesOverSuggestedBends`: `53 → 45` (`-8`)
+  - `routesOverSuggestedStretch`: `17 → 12` (`-5`)
+  - `desktopReadabilityIssues`: `2 → 1` (`-1`)
+- **Diagnostics-only changes (SVG byte-identical) in 5 diagrams** (2 examples + 3 fixtures), surfacing stricter `#1588` checks (`workflow/group-caption-obscured`, `workflow/main-path-missing-edge`, `workflow/phase-overlap`, and specific `architecture/connection-label-overlap`).
+- **Remaining 136 rendered diagrams** kept byte-identical SVG geometry; HTML diffs come only from the Viewer version (`3.3.5`), Thai locale catalog, and Light-DOM Explainer runtime.
+
+### Release follow-up
+
+- `docs/skill-updates/archify/stable.json` remains on `v3.3.4` until the `v3.3.5` GitHub Release asset is published and verified.
+- `archify-dsh` synchronization is deferred to its own release cycle (published DSH bundle remains `1.2.0`).
+
+## [3.3.4] — 2026-12-01
+
+### Changed
+
+- **Explainer defaults to lightweight `offer` mode (#1549).** The agent answers in text first and may offer an offline, shareable Archify Explainer at most once per conversation for eligible complex, structured answers. Explicit requests generate the page directly. Use `[archify explainer: proactive]` to generate pages automatically for eligible complex answers and `[archify explainer: on-demand]` to silence offers. `[archify explainer: always-on]` remains opt-in.
+- **Contributor card replies on `dev` and `main` (#1547, #1548).** External PRs merged into either branch receive a thank-you card linking to the contributor's bilingual interactive card at `archify.si/c/<slug>` or to `archify.si/contributors` for newcomers. The workflow skips automatic owner PRs.
+
+### Release follow-up
+
+- `docs/skill-updates/archify/stable.json` remains on `v3.3.3` until the `v3.3.4` GitHub Release asset is published and verified.
+
+## [3.3.3] — 2026-11-30
+
+### Added
+
+- **Validation verdict and layout in one run (#1420, #1469).** `validate <type> <input.json> --json --with-layout` adds a `layout` report to the passing JSON verdict for all ten native diagram types. Failed validations keep the ordinary failure receipt. Thanks to [@HengYangDS](https://github.com/HengYangDS).
+- **Atlas import evidence and source availability (#1421).** Inspect directed imports between files and see whether their source is available.
+
+### Changed
+
+- **Website and search (#1497, #1498, #1503–#1505, #1515–#1518, #1528, #1529, #1536, #1538–#1540).** Refresh the site and localized READMEs, redesign contributor cards with shareable links, refine search metadata and comparison pages, and add English Infistar sponsor banners.
+
+### Fixed
+
+- **Workflow lane-title clearance (#1404, #1526).** Keep inward-facing ports clear of lane titles while preserving authored positions.
+- **Sequence WebM export (#1481, #1514).** Preserve participant pulses during export and refresh the gallery and showcase proof.
+- **Code Analysis output publication (#1471, #1472, #1506).** Recover interrupted output publication and preserve existing output lock paths on Windows.
+- **Code Analysis review and verification (#1483, #1484).** Keep pinned reviews conservative when offline evidence is incomplete and retain the prior baseline during safe task verification.
+- **Desktop re-analysis (#1452).** Restore the analysis context when refreshing a repository.
+- **Lifecycle legend (#1494).** Retain an explicitly visible final legend key.
+- **Skill test fixtures (#1485).** Isolate copied Skill fixtures from repository package metadata.
+
+### Release follow-up
+
+- `docs/skill-updates/archify/stable.json` intentionally remains on `v3.3.2` until the `v3.3.3` GitHub Release asset is published and verified.
+- `archify-dsh` remains on `1.2.0` until the next DSH bundle cycle.
+
+## [3.3.2] — 2026-11-25
+
+### Added
+
+- **In-page update notice (#1489).** Delivered diagrams show a cached update reminder in the Viewer header when there is room. Narrow or crowded diagrams and Explainers show it in the footer. The dismissible notice includes a one-click copy button for a localized Agent update prompt and a link to the official release notes. It works offline and stays out of embeds, print, and exports.
+- **Offline PR architecture drift review (#1443).** Use `--base` and `--head` to review pinned local commits against an authored architecture and inspect newly observed dependencies without contacting the PR host.
+
+### Changed
+
+- **Default install includes `archify-pr` (#1488).** The canonical install from `archify.si` installs both Skills. The companion offers diagrams for material PR diffs. Set `[archify pr: on-demand]` to disable offers.
+- **PR change diagrams (#1490, #1491).** Use lighter visual weights, aligned arrowheads, in-corner badges, and larger notes. Color highlights changed elements, and dotted outlines and lines identify removals.
+- **Website, search, and READMEs (#1477, #1478, #1480).** Refresh the website and localized READMEs, improve search metadata and indexing, and update the product and installation guidance.
+- **Release checklist (#1479).** Add an optional release video step.
+
+### Fixed
+
+- **Update reminders on slow networks (#1486, #1487).** Delivery waits up to about one second. A slow response can still refresh the cache in the background for the next delivery, while a previously found update remains available.
+- **Sequence WebM export (#1444).** Preserve Live playback order for message handoffs and participant pulses, and fit the complete sequence into the requested export.
+- **Story timeline seeking (#1439).** Keep the playback timeline usable on narrow screens.
+
+### Release follow-up
+
+- `docs/skill-updates/archify/stable.json` intentionally remains on `v3.3.1` until the `v3.3.2` GitHub Release asset is published and verified.
+- `archify-dsh` remains on `1.2.0` until the next DSH bundle cycle.
+
+## [3.3.1] — 2026-11-24
+
+### Changed
+- **Automatic Architecture layout, label ownership, and visual polish (#1473).**
+  - Inferred vertical columns (`layout.mode: "auto"`, up to 24 unpinned cards) harmonize card widths to flush left/right edges with comfortable sublabel breathing room.
+  - Unframed 1-bridge lateral pendant subtrees compact and lift into open vertical space alongside the main spine instead of trailing in lower corners.
+  - Multi-step vertical spines keep relationship labels on the cleaner side, reciprocal horizontal shafts place labels on their outer sides instead of between parallel lines, and parallel/vertical chain corridors reserve space for relationship labels.
+  - Dense unpinned graphs (9–12 cards) and framed topologies reduce avoidable crossings, fan-out hubs balance across recipients, shortcuts straighten past clear corridors, and blocked sink slots compact cleanly.
+  - Classic and Signal-Flow cards use `10px` corner radii, softened Classic light-mode semantic fills and strokes, borderless `6px` pill masks on edge labels, and unified `--arrow-security` / `--arrow-dashed` palette variables across strokes, markers, and labels.
+- **Explainer repeated-file deduplication (#1426, #1470).** Store each cited source file once per Explainer page rather than repeating identical file payloads across multiple citations.
+- **DeepSeek Harness 1.2.0 alignment (#1464, #1466, #1467).** Recorded and synchronized published `archify-dsh` `1.2.0` (bundling Archify `3.3.0` for DSH `0.2.2-rc.5`).
+
+### Release follow-up
+- The stable update manifest (`docs/skill-updates/archify/stable.json`) remains on `v3.3.0` until the `v3.3.1` GitHub Release is published and its `archify.zip` digest is verified.
+- The separately versioned DSH plugin (`integrations/deepseek-harness/release.json`, currently `1.2.0`) is explicitly deferred and remains on `1.2.0` until the next DSH bundle cycle.
+
+## [3.3.0] — 2026-11-23
+
+### Release highlights
+- **Architecture Diagnosis and Code Analysis.** Point Archify at a repository to get a dependency star map, a rotatable 3D model, ranked findings (cycles, coupling, complexity hotspots, layer rules) and issue counts on the components of your architecture diagram. JS/TS, Python, Java, Go, Rust, C and C++ are supported, and nothing extra needs installing.
+- **Story walkthroughs and video.** Add a guided story to any native diagram and export it as a 1080p, 60 fps video, or choreograph components across several diagrams into SVG, an offline stage page, MP4 or WebM.
+- **PR change walkthroughs.** Mark what a pull request changed directly on the diagram and attach dual-theme diagrams to GitHub PRs or GitLab MRs. The optional `archify-pr` companion Skill offers this only for material diffs.
+- **Automatic architecture placement.** `layout.mode: "auto"` places components from their relationships, straightens routes and cuts crossings; positions and routes you author stay fixed.
+- **Lighter install.** Installing from `https://archify.si` fetches a Skill-only archive, and the Skill no longer ships pre-rendered example HTML.
+
+### Added
+- **Code Analysis in the core Skill (#998, #1435, #1445, #1449).** `archify code-analysis prepare <repo> --out <dir>` writes an offline `repo.analysis.html`, and `start <repo>` serves it live. The workbench ranks findings (dependency cycles, coupling, complexity hotspots, layer rules) with copyable fix tasks for your agent, beside the interactive Atlas: a radial dependency star map and a 3D model. One language adapter runs per analysis: JS/TS, Python, Java, Go (Go 1.18+ and a root `go.mod`), Rust (Cargo 1.71+ and a root `Cargo.toml`), or C/C++ (`compile_commands.json` and libclang); Java needs no JDK. When one language holds at least 90% of eligible files it is chosen automatically, and `--language` still overrides. JS/TS follows the project's `tsconfig.json`/`jsconfig.json` and project references; `{"typescript":{"sdk":"auto"}}` in `--config` loads the project's own TypeScript 5.6–6.0, a trusted-project opt-in because it runs checkout code. An invalid `tsconfig` names the file and the unresolved target. Parser and schema packages ship vendored, so the first analysis needs no `npm ci` or network access. See the [Code Analysis guide](archify/modules/code-analysis/docs/USAGE.md). Thanks to [@yijiez666-alt](https://github.com/yijiez666-alt).
+- **Atlas sector focus (#1372).** Selecting a module expands its arc and dims unrelated modules. Thanks to [@Momoyeyu](https://github.com/Momoyeyu).
+- **Architecture Diagnosis offer (#1446, #1454).** After a repository-backed architecture diagram passes `finalize … --repo-root`, the agent ends its summary with an “Also available: Architecture Diagnosis” section, once per repository. Diagnosis runs only if you say yes; finalize never runs or installs anything itself. Standalone architecture diagrams that set `meta.repository` get a **Code Analysis** toolbar button that opens an offline card with a copyable prompt for the reader's own project; the button is left out of exports. See the [delivery contract](archify/references/delivery-contract.md#architecture-diagnosis-offer).
+- **Pinned architecture drift review.** Compare two local JS/TS commits against one authored architecture and mapping; inspect newly observed component imports on the existing diagram, open source at the captured revision, and download a bounded review.
+- **JS/TS function source positions.** Current measurements record the implementation's exact UTF-16 range and digest. The Atlas side panel shows that captured position and states that it does not prove a runtime call. Historical measurements without the range remain readable.
+- **Atlas Map and Files tabs.** The relationship map stays selected by default. Files replaces it with a searchable captured-file list instead of adding another column or a lower scrolling region. File, module and finding selections replace each other; returning from a finding restores the prior tab, query and selection. Tabs support keyboard navigation and Chinese labels. The right panel previews/downloads captured file navigation as Markdown, explicitly without source content or full task evidence.
+- **Story walkthroughs and video export (#1036).** Ask your agent to add a guided story to an existing native diagram. It runs `story scan`, `draft` and `attach` from a short scene brief that it writes; Archify does not infer the explanation. The page gains a Story mode with a draggable timeline, captions and a synthesized soundtrack, and **Export → Story video** records 1920×1080 at 60 fps (WebM by default, MP4 with H.264/AAC from the menu). Works for all ten diagram types, every theme and preset, and the bundled locales. Thanks to [@goatliamia](https://github.com/goatliamia).
+- **Story component choreography (#1398).** `story validate | svg | stage | video` choreographs components across one or more native diagrams into dual-theme animated and still SVG, an offline `.stage.html` player, and headless 1080p MP4 or WebM video (stage video has no audio). See [Story authoring](archify/references/story-authoring.md).
+- **PR change visualization and the `archify-pr` companion Skill (#1434).** All ten renderers draw native change marks; `pr preflight | validate | build | attach` builds payload diffs and PR story walkthroughs and attaches dual-theme diagrams to GitHub PRs or, with `--platform gitlab`, to GitLab MRs as static views. The optional `archify-pr` Skill wraps these commands and needs core `archify`. Its default `ask` mode offers a diagram only for material diffs; `[archify pr: on-demand]` disables offers and `[archify pr: proactive]` is opt-in. See [PR review](archify/references/pr-review.md).
+- **Automatic architecture placement (#1415, #1442, #1451).** With `layout.mode: "auto"`, the renderer places components from their relationships, using hub-and-peer placement, layer ordering, endpoint slot swaps and label lanes for shared corridors. Cards with one neighbour sit beside it, parallel lines keep a minimum gap and labels stay clear of arrowheads. Authored positions and routes remain constraints. Placement, router and checker now share one definition of a crossing, so `check` is stricter about crossings it previously missed. Tall tree roots come into view, single-column workflows lose unused space, ERD tables fit their field text and coincident cardinality marks are reported.
+- **Feedback and GitHub Star footer (#1455, #1456, #1457).** Diagram, Explainer and Story pages end with a footer bar: the Archify mark, a Star link and a Feedback menu (GitHub Issue, email, copy email). It is left out of exports, print, embeds and the Presentation Stage. Set `meta.feedback_links: false`, or `@meta feedback_links=false` in Explainer shorthand, to hide it. The bottom node index now lines up in even grid columns.
+- **Agent-first installation from archify.si (#1167, #1168).** `npx -y skills@latest add https://archify.si --skill archify …` installs from a Skill-only archive, about 83% smaller than a git clone. READMEs and the website lead with “Install Archify for me by reading …/llms.txt” and list terminal commands second. Website installs have their own source identity; existing installs are not migrated.
+- **Bundled Russian Viewer catalog (#1385).** `meta.locale: "ru"` selects a complete 542-message catalog without `meta.translations`. The reusable catalog moved from `archify/examples/locales/ru.json` to `archify/locales/ru.json`. Counted messages use singular `.one` forms and count-neutral `.other` labels. Thanks to [@id-2](https://github.com/id-2).
+- **Authored node explanations in the Semantic Passport (#398).** Architecture, Workflow, Sequence, Dataflow and Lifecycle nodes may carry optional plain-text explanations up to 1200 characters. Explain opens a viewport-bounded reading face with scrollable prose and a reachable Back action; Escape restores the Passport. Prose remains outside canonical SVG and visual exports, and existing diagram geometry is preserved. Thanks to [@cilladev](https://github.com/cilladev).
+- **Cross-diagram navigation (#281).** Nodes may list sibling `.html` targets via `drilldowns` or a one-entry `href` shorthand. One child uses a native SVG link and visible mark (click follows, Alt-click focuses). Several children keep click-to-focus, with Passport listing every target and Ctrl/double-click opening the first. Child pages can author `meta.parentHref` for header Back; the Viewer also accepts `?from=`. Thanks to [@brick-banzhuan](https://github.com/brick-banzhuan).
 - **Visible support entry on the website and READMEs (#1340).** Every built page now has a ☕ Support / ☕ 支持 tag in the site header, in addition to the footer link, pointing at the homepage #support section with the existing WeChat Pay and Alipay QR codes. Each README language also has a top Support badge that jumps to that file's support section.
-- **Authored node explanations in the Semantic Passport.** Architecture, Workflow, Sequence, Dataflow and Lifecycle nodes may carry optional plain-text explanations up to1200 characters. Explain opens a viewport-bounded reading face with scrollable prose and a reachable Back action; Escape restores the Passport. Prose remains outside canonical SVG and visual exports, and existing diagram geometry is preserved.
-- **Cross-diagram navigation.** Nodes may list sibling `.html` targets via `drilldowns` or a one-entry `href` shorthand. One child uses a native SVG link and visible mark (click follows, Alt-click focuses). Several children keep click-to-focus, with Passport listing every target and Ctrl/double-click opening the first. Child pages can author `meta.parentHref` for header Back; the Viewer also accepts `?from=`.
 - **Explainer diagram domain role naming (`role <type> | <label>`).** `@architecture`, `@workflow` and `@sequence` shorthands accept plain-text `role <type> | <label>` rows to rename node roles in Viewer filter lenses and legends (`architecture`/`workflow`), drop infrastructure corner icons from nodes of those roles (keeping workflow `?` decision marks), and default Viewer lens prompts to case-insensitive localized group comparison labels (inheriting the page's default locale when `@meta locale` is omitted).
 
 ### Changed
+- **Smaller installed Skill (#1453).** The Skill no longer ships the 20 pre-rendered example HTML files (about 17 MB, roughly 39 MB → 22 MB installed). The example JSON inputs remain, `archify examples` still renders the HTML locally on demand, and the rendered copies stay in the repository's `examples/` directory.
 - **Explainer pages are proactive by default (#1299).** Like Answer me with HTML, the agent now also makes a one-page explainer unasked when an answer is a complex flow, a diagnosis, a comparison, a test or review report or a plan that needs structure. The reply keeps a short, directly readable conclusion and ends with a descriptive link to the page. Short answers, routine status updates, text-only or no-page requests and failed pages get no page or link. `[archify explainer: on-demand]` in the agent's global rules file restores request-only pages; `always-on` stays opt-in. The one-line offer to enable proactive mode after a requested page is removed.
 - **Explainer authoring guidance and public cases refined for reader clarity.** Updated `explainer-authoring.md` (plain-language mechanism-first openings, complementary diagram/step/table layers, consistent English chart-data guidance, `role <type> | <label>` usage, narrow-screen 2–3 column table bounds, redundant edge-label omission) and refreshed all four showcase explainers in `docs/cases/explainer/`.
 - **Guided diagram panels default to full-width side-by-side rows and Explainer lints/diagnostics refined.** Shared `isGuidedPanel` layout detection gives panels combining a native diagram with targeting `@steps` a full-width 12-column row (with `:has(.reasons)` guarding the two-column wide `.answer-panel` grid when reasons are omitted); `writing.mjs` splits `sentence-length` checks on semicolons (`;` / `；`) without inflating sentence counts and adds bilingual Chinese patterns to `plain-word`; and `browser-check.mjs` includes rendered text snippets and actionable repair hints for `readability` and `diagram-fit` failures.
@@ -20,6 +194,8 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 - **Explainer writing checks relaxed (#1302).** The `qualification` rule (“示例”, “未实测”, “illustrative”, “not measured” outside scope) and the chained-「的」 rule are removed. A local assumption, exception or uncertainty may now sit next to the claim it qualifies in the body; page-wide conditions still belong in scope. Drafts that previously failed `--writing strict` only for these rules now pass.
 
 ### Upgrade notes
+- **License: Apache-2.0 (#1098).** Archify is now licensed under Apache-2.0. Earlier grants under MIT remain in force and are preserved in `LICENSE-MIT` and `NOTICE`; the DSH wrapper stays MIT. Generated HTML and SVG carry a non-visible license notice.
+- **许可证改为 Apache-2.0（#1098）。** 此前以 MIT 授出的权利继续有效，保留在 `LICENSE-MIT` 与 `NOTICE` 中；DSH 封装仍为 MIT。生成的 HTML 与 SVG 带有不可见的许可证声明。
 - **Default explainer behavior changed: pages are now proactive (#1299).** After upgrading, the agent may make an explainer page you did not ask for when an answer needs structure, and the reply ends with a link to it. To keep the previous request-only behavior, add `[archify explainer: on-demand]` to your agent's global rules file (for example `~/.codex/AGENTS.md` or `~/.claude/CLAUDE.md`), or tell the agent "only make pages when I ask". Remove the line to return to the default. `always-on` is never enabled automatically.
 - **默认行为变化：解释页面改为主动生成（#1299）。** 升级后，遇到需要结构化说明的回答，agent 可能会主动生成解释页面，并在回复最后附上链接。如果想保持以前「只在要求时生成」的行为，请在 agent 的全局规则文件（例如 `~/.codex/AGENTS.md`、`~/.claude/CLAUDE.md`）里加一行 `[archify explainer: on-demand]`，或直接对 agent 说「只在我要求时做页面」。删掉这一行即恢复默认。`always-on` 永远不会被自动开启。
 
@@ -31,6 +207,15 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 - **Explainer chart data (#1008, #1011).** Preserve quotes and backslashes in labels, parse quoted multiline CSV records, and normalize ordinary display whitespace without rewriting source data. Malformed records, missing values and unsupported control characters still fail before replacing an existing delivery.
 
+- **Readable light presets (#1042, #1055).** Default relationship labels, Passport, Finder and Figure index text meet the 4.5:1 contrast floor in light presets and print. Thanks to [@hachi-008](https://github.com/hachi-008) and [@sx4im](https://github.com/sx4im).
+- **Bounded and complete checks (#876, #1031).** `check` fails closed with the setting to rerun when crossing analysis exhausts its budget, and scans the whole root SVG, including nested `<svg>` and comments. Thanks to [@outlier27-cell](https://github.com/outlier27-cell) and [@sx4im](https://github.com/sx4im).
+- **Workflow branch routing (#1086).** Workflows whose branches cross no longer fail delivery on routing. Thanks to [@Momoyeyu](https://github.com/Momoyeyu).
+- **Explainer cyclic flows (#997).** Flows with cycles are placed correctly, and nodes can reuse a paragraph with `block:<id>`. Thanks to [@goatliamia](https://github.com/goatliamia).
+- **Source evidence (#1100, #1147, #1148).** Finalize repairs citations whose end line runs past the end of the file, GitHub Markdown evidence links use `?plain=1` so line anchors work, and revisions that are not commits are rejected. Thanks to [@BlueboxC](https://github.com/BlueboxC).
+- **Diagram polish (#1117, #1137, #1173, #1447).** Standalone SVG exports hide the classic grid; 16px brand badges sit centered in short Architecture nodes; Sequence participant headers are centered; Lifecycle summary cards fit the first desktop screen. Thanks to [@vedantb7](https://github.com/vedantb7).
+- **Machine-readable output (#991, #1131, #1192).** The preview's needs-fix header names the revision actually loaded, piped Explainer check receipts are no longer cut off, and Node warnings no longer corrupt renderer JSON diagnostics. Thanks to [@sx4im](https://github.com/sx4im) and [@Moonhyeseong](https://github.com/Moonhyeseong).
+- **Safer browser checks and Explainer reader (#1373, #1310).** Headless browser checks deny downloads, and the Explainer reader escapes `</body>` in embedded content. Thanks to [@sx4im](https://github.com/sx4im).
+- **Windows sandbox paths (#1245).** Verified sandbox ancestor identities are preserved. Thanks to [@BlueboxC](https://github.com/BlueboxC).
 - Viewer toolbar arrow-key and Home/End navigation includes visible Style and Export triggers (#899).
 - Finder and Semantic Lens preserve input-method composition before handling navigation shortcuts (#928).
 - **Explainer narrow-screen tools (#1302).** On narrow screens the reader toolbar wraps so every control stays reachable; on a phone, a diagram too wide for readable text scrolls locally (swipe, or focus it and use the arrow keys) instead of shrinking. Desktop keeps the complete-fit warning.
@@ -44,6 +229,12 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 - **README motion proof refreshed after Sequence header centering (#1293).** The README animation and its receipt are rebuilt from the current gallery artifacts, so the freshness check passes again. Thanks to [@BlueboxC](https://github.com/BlueboxC), who first identified the stale proof and recaptured it in [#1174](https://github.com/tt-a1i/archify/pull/1174); #1293 follows the same approach.
 - **Explainer-hosted Viewer hides standalone preset badges (#1196, #1195).** The Viewer an explainer opens keeps the page-selected preset and its tools, and hides the standalone title badges and the editorial plate. Standalone presentation is unchanged. Thanks to [@HengYangDS](https://github.com/HengYangDS).
 - **Export filenames use the diagram's own title (#1024).** Viewer downloads are named from the page heading, so locale decorations of the browser tab title (Diagram, Diagrama, 다이어그램, مخطّط) no longer enter the filename. Words such as Architecture or Diagram are no longer stripped: a diagram titled “Payments Architecture” downloads as `payments-architecture`, not `payments`, and a page without a heading falls back to its complete title, so “Checkout Diagram” stays `checkout-diagram`. Thanks to [@BlueboxC](https://github.com/BlueboxC), who proposed and verified this policy with real browser downloads.
+- **Explainer wrapped colophon alignment (#1456).** Keep `.colophon-aside` and `.colophon-facts` right-aligned on desktop when metadata facts wrap onto two lines, without a dangling vertical divider on the second row.
+- **Bottom Node Index uniform grid columns (#1457).** Switch the desktop bottom Node Index from `flex-wrap` to a uniform CSS grid with explicit title/sublabel line heights so wrapped rows, multiple groups, and mixed CJK/Latin labels share identical column edges and vertical baselines.
+
+### Release follow-up
+- The stable update manifest (`docs/skill-updates/archify/stable.json`) remains on `v3.2.0` until the `v3.3.0` GitHub Release is published and its `archify.zip` digest is verified.
+- The separately versioned DSH plugin (`integrations/deepseek-harness/release.json`) is explicitly deferred and will be synchronized in a dedicated follow-up after `v3.3.0` is published on `main`.
 
 ## [3.2.0] — 2026-10-18
 

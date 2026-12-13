@@ -51,7 +51,7 @@ test('shared release constants identify the only trusted updater source', () => 
   assert.equal(EXPECTED_REPOSITORY, 'https://github.com/tt-a1i/archify');
   assert.equal(
     DEFAULT_MANIFEST_URL,
-    'https://tt-a1i.github.io/archify/skill-updates/archify/stable.json',
+    'https://archify.si/skill-updates/archify/stable.json',
   );
 });
 
@@ -99,6 +99,12 @@ test('local release identity is exact and channel-consistent', () => {
   })), UpdateContractError);
   assert.throws(() => validateLocalRelease(localRelease({ channel: 'development' })), UpdateContractError);
   assert.throws(() => validateLocalRelease(localRelease({ version: '02.16.0' })), UpdateContractError);
+  for (const updateManifestUrl of [
+    'https://tt-a1i.github.io/archify/skill-updates/archify/stable.json',
+    'https://archify.si/skill-updates/archify/stable.json?fallback=1',
+  ]) {
+    assert.throws(() => validateLocalRelease(localRelease({ updateManifestUrl })), UpdateContractError);
+  }
 });
 
 test('publication timestamps are canonical UTC seconds with real calendar dates', () => {

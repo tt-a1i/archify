@@ -1,0 +1,9 @@
+---
+import ContributorPage from '../../components/ContributorPage.astro';
+import { people, type Contributor } from '../../data/contributors';
+export function getStaticPaths() {
+  return people.map(person => ({ params: { slug: person.slug }, props: { person } }));
+}
+const { person } = Astro.props as { person: Contributor };
+---
+<ContributorPage person={person} lang="en" />

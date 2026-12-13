@@ -5,11 +5,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { packageArchiveForTest } from '../scripts/package-archive.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 const repoRoot = path.resolve(skillRoot, '..');
-const cursorCommand = 'npx -y skills@latest add https://archify.si --skill archify --agent cursor --global --copy --yes';
+const cursorCommand = 'npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent cursor --global --copy --yes';
 
 test('Cursor onboarding stays explicit, bilingual, and backed by the same Skill', () => {
   const english = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
@@ -27,7 +28,7 @@ test('Cursor onboarding stays explicit, bilingual, and backed by the same Skill'
   }
   for (const surface of [english, chinese, japanese]) assert.ok(surface.includes(cursorCommand));
   // The legacy static landing page keeps its original GitHub install source.
-  assert.ok(landing.includes('npx -y skills add tt-a1i/archify --skill archify --agent cursor --global --copy --yes'));
+  assert.ok(landing.includes('npx -y skills add tt-a1i/archify --skill archify --skill archify-pr --agent cursor --global --copy --yes'));
   for (const surface of [english, chinese, japanese, start, landing]) {
     assert.doesNotMatch(surface, /skills use[^\n<]*--agent cursor/);
     assert.doesNotMatch(surface, /~\/\.cursor\/skills\/archify/);
@@ -40,6 +41,7 @@ test('Cursor onboarding stays explicit, bilingual, and backed by the same Skill'
     ['claude-code', 'Claude Code'],
     ['opencode', 'OpenCode'],
     ['github-copilot', 'GitHub Copilot'],
+    ['devin', 'Devin'],
   ]) {
     assert.match(start, new RegExp(`data-agent="${id}">${label}<\\/button>`));
   }
@@ -49,12 +51,14 @@ test('Cursor onboarding stays explicit, bilingual, and backed by the same Skill'
   assert.doesNotMatch(start, /vendor-specific (?:renderer|schema|skill)/i);
 });
 
-test('the zero-dependency archive works from the canonical Cursor-visible agent path', () => {
+test('the zero-dependency archive works from the canonical Cursor-visible agent path', (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-cursor-package-'));
   const agentSkills = path.join(tmp, '.agents', 'skills');
   try {
     fs.mkdirSync(agentSkills, { recursive: true });
-    execFileSync('unzip', ['-q', path.join(repoRoot, 'archify.zip'), '-d', agentSkills]);
+    const archive = packageArchiveForTest(t, repoRoot);
+    if (process.platform === 'win32') execFileSync('tar', ['-xf', archive, '-C', agentSkills]);
+    else execFileSync('unzip', ['-q', archive, '-d', agentSkills]);
     const installed = path.join(agentSkills, 'archify');
     const cli = path.join(installed, 'bin', 'archify.mjs');
     const doctor = execFileSync(process.execPath, [cli, 'doctor'], { encoding: 'utf8' });

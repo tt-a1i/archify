@@ -8,13 +8,20 @@ Use Node.js 22.12 or newer (CI uses Node 22).
 
 ```sh
 cd website
-npm ci
-npm run dev
-# Open the printed local URL with /archify/ appended.
-npm run check
-npm run build
-npm test
-npm run preview
+pnpm install --frozen-lockfile
+pnpm run dev
+```
+
+For the default GitHub Pages target, open `http://localhost:4321/archify/`.
+If Astro reports a different port, use that port with the same `/archify/` path.
+
+Run the checks from `website/` in another terminal or after stopping the dev server.
+
+```sh
+pnpm run check
+pnpm run build
+pnpm test
+pnpm run preview
 ```
 
 TypeScript stays on the supported 6.x line because the Astro checker currently requires its programmatic API.
@@ -33,33 +40,35 @@ TypeScript stays on the supported 6.x line because the Astro checker currently r
 
 ## Validation and publishing
 
-`npm test` compares the built DOM, original CSS, text, scripts and accessibility attributes with the migration baseline and verifies byte-identical preservation of every existing non-page public file. Generated recipe JSON is compared semantically.
+`pnpm test` compares the built DOM, original CSS, text, scripts and accessibility attributes with the migration baseline and verifies byte-identical preservation of every existing non-page public file. Generated recipe JSON is compared semantically.
 
 The existing real Chrome integration suite can run against the built site, including its `/archify` deployment prefix:
 
 ```sh
 ARCHIFY_SITE_ROOT="$PWD/dist" ARCHIFY_SITE_INTEGRATION=1 \
 ARCHIFY_CHROME="/path/to/chrome" \
-npm run test:browser
+pnpm run test:browser
 ```
 
-CI builds/tests the website when website inputs change and on every main push. It uploads `website-dist`; the existing protected Pages deployment downloads that exact verified artifact. Build output, caches and staged assets are ignored by Git. Existing GitHub required checks and obsolete-deployment protection remain in place.
+Use `pnpm run test:browser --list` to inspect the inventory without Chrome. Append `--shard=1/2` or `--shard=2/2` to the list command or the integration command above to select one half. Omitting the shard runs the full inventory.
+
+CI runs the Pages checks and both browser shards in separate workspaces at the same commit. The `website` gate compares SHA-256 manifests for every built file and combines the screenshots into `website-homepage-evidence`. The protected Pages deployment downloads `website-dist` from the checks workspace only after all checks pass and the builds match. Build output, caches and staged assets are ignored by Git.
 
 ## Cloudflare Pages migration
 
 The same source can build a second static site for `https://archify.si/`:
 
 ```sh
-ARCHIFY_SITE_TARGET=cloudflare npm run build
+ARCHIFY_SITE_TARGET=cloudflare pnpm run build
 ARCHIFY_SITE_TARGET=cloudflare node --test test/deployment-target.test.mjs
 node scripts/check-cloudflare-output.mjs
 ARCHIFY_SITE_ROOT="$PWD/dist-cloudflare" ARCHIFY_SITE_BASE='' \
-ARCHIFY_SITE_INTEGRATION=1 ARCHIFY_CHROME="/path/to/chrome" npm run test:browser
+ARCHIFY_SITE_INTEGRATION=1 ARCHIFY_CHROME="/path/to/chrome" pnpm run test:browser
 ```
 
 This writes `dist-cloudflare/`; the default build still writes `dist/` for GitHub Pages. Cloudflare uses root asset paths, formal-domain sharing/canonical URLs, and a top-level `404.html` so unknown URLs do not silently return the homepage. Keep file-format pages: changing to directory-format pages would change the base used by relative proof and asset links. Pages redirects `.html` routes to extensionless routes; verify the actual Pages preview, especially `/gallery`, `/gallery.html`, `/gallery/`, standalone diagrams, query strings and fragments.
 
-The `website` CI job verifies both artifacts. The optional `deploy-cloudflare` job runs only on `main` after the same test/package/manifest gates as GitHub Pages, rejects an obsolete source revision, and uploads the verified `website-cloudflare-dist` artifact. Enable it with repository variables `CLOUDFLARE_PAGES_PROJECT` and `CLOUDFLARE_ACCOUNT_ID`, plus secret `CLOUDFLARE_API_TOKEN` restricted to **Account / Cloudflare Pages / Edit** on the selected account. Never commit the token or put it in build artifacts.
+When Cloudflare is selected, both browser shards also verify that target. The `website` gate requires their builds to match before deployment. The optional `deploy-cloudflare` job runs only on `main` after the same test/package/manifest gates as GitHub Pages, rejects an obsolete source revision, and uploads the verified `website-cloudflare-dist` artifact. Enable it with repository variables `CLOUDFLARE_PAGES_PROJECT` and `CLOUDFLARE_ACCOUNT_ID`, plus secret `CLOUDFLARE_API_TOKEN` restricted to **Account / Cloudflare Pages / Edit** on the selected account. Never commit the token or put it in build artifacts.
 
 When using a Git-connected Pages project, disable automatic production and preview deployments before enabling CI uploads, so Cloudflare does not publish an unchecked parallel build. A Direct Upload project can also receive these GitHub Actions uploads, but cannot later be converted to Git integration. Both approaches retain GitHub as the source and provide automatic deployment from the gated workflow. See [Git integration](https://developers.cloudflare.com/pages/get-started/git-integration/) and [CI uploads](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/).
 
@@ -75,6 +84,14 @@ Cut over in this order:
 
 For rollback, disable the Cloudflare deployment variable and roll back to the last verified Pages deployment; keep the old GitHub site available. Record DNS before any cutover so changes can be reversed deliberately. Removing a project is not a rollback: first detach custom domains and their DNS records to avoid dangling destinations.
 
+### Retiring GitHub Pages
+
+The update manifest moved first: new Skill versions poll `https://archify.si/skill-updates/archify/stable.json`, while already-published versions still poll `https://tt-a1i.github.io/archify/skill-updates/archify/stable.json`. Retire GitHub Pages in this order:
+
+1. Keep the current Pages build and `docs/skill-updates/archify/stable.json` publication unchanged during the manifest URL cutover.
+2. After enough users have upgraded, reduce Pages to only the update manifest and redirects to `archify.si`; keep the manifest available for older installed Skills.
+3. Once old Skills no longer need the manifest, remove the GitHub Pages build target and `deploy-pages` workflow.
+
 The migration visual receipt is in `test/evidence/visual-parity.json`. Full-page comparisons use identical browser/viewports and wait for fonts. Animation is frozen and iframe pixels are hidden in both versions; iframe files are instead verified byte-for-byte, and unmasked pages are inspected separately.
 
 ## Search and AI discovery
@@ -83,32 +100,36 @@ The ten main language pages contain their translated body text, metadata and rec
 
 `src/data/site-urls.mjs` defines the preferred `https://archify.si` URLs for both hosts. Each language has its own canonical and reciprocal `en`/`zh-Hans`/`x-default` links. GitHub Pages retains its `/archify` resource paths while pointing search engines to the official domain. Release identity and recipes come from this checkout: stable and development builds must not advertise each other's capabilities.
 
-The build produces `robots.txt` and `sitemap.xml` from the ten pages and the curated gallery inventory. It checks each advertised artifact's original manifest hashes before adding an explicitly marked metadata block in the deployed HTML head; exported source files, SVG, scripts and updater bytes retain their existing contracts. Source JSON remains accessible and receives `X-Robots-Tag: noindex` on Cloudflare. GitHub Pages cannot set that response header. Robots rules allow crawling these evidence URLs so their indexing headers can be read.
+The build produces `robots.txt` and `sitemap.xml` from the ten pages and the curated gallery inventory. It checks each advertised artifact's original manifest hashes before adding an explicitly marked metadata block in the deployed HTML head; exported source files, SVG, scripts and updater bytes retain their existing contracts. Source JSON remains accessible and receives `X-Robots-Tag: noindex` on Cloudflare. GitHub Pages cannot set that response header. Robots rules allow crawling these evidence URLs so their indexing headers can be read. `robots.txt` disallows only the synthetic RFC 6901 JSON Pointer prefixes (`/panels/`, `/answer/`, `/answer$`, `/meta/`, `/meta$`, `/sources/`) extracted from embedded Explainer source maps while leaving `/gallery/sources/` and `/cases/` crawlable so their `X-Robots-Tag: noindex` headers can be read.
 
 After publication, verify the actual Cloudflare response, including any managed robots rules, redirects, sitemap URLs and headers. Submit the deployed sitemap to verified Google Search Console and Bing Webmaster Tools properties, then inspect real crawl and index results. Google AI controls, search impressions and Bing AI citation reports are separate account observations; successful builds and submissions do not establish rankings or AI citations. Avoid fabricated ratings, install statistics or daily sitemap modification dates. Search access and AI training permissions are independent decisions.
 ## Lightweight Skill distribution
 
 The website build generates `/.well-known/agent-skills/index.json` and a
-content-addressed ZIP beside it. Both GitHub Pages (under `/archify`) and
-Cloudflare use relative archive URLs. The package comes from the same
-tracked-only `stage-clean-skill.mjs` selection used by the canonical ZIP and DSH;
-it contains `SKILL.md` at the archive root, as required by discovery schema 0.2.0.
-The original `archify.zip` format and GitHub installation source are unchanged.
+content-addressed ZIP for each published Skill beside it. Both GitHub Pages
+(under `/archify`) and Cloudflare use relative archive URLs. The core package
+comes from the same tracked-only `stage-clean-skill.mjs` selection used by the
+canonical ZIP and DSH; the `archify-pr` companion comes from
+`stage-clean-companion-skill.mjs`. Each archive contains `SKILL.md` at the root,
+as required by discovery schema 0.2.0. The original `archify.zip` format and
+GitHub installation source are unchanged.
 
 After deploying and verifying the endpoint, the lightweight source is:
 
 ```sh
 npx -y skills@latest add https://archify.si --list --full-depth
-npx -y skills@latest add https://archify.si --skill archify --agent codex --copy
+npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent codex --copy
 ```
 
-The second command selects a project installation; global installation requires
-an explicit `--global`. Skills CLI 1.7.4 is the validation baseline. It downloads
-the Skill archive instead of cloning the development repository, verifies its
-SHA-256 digest, and records the website source in its lock file. A project can
-apply subsequent updates with `npx -y skills@latest update archify --project`.
-An update replaces the installed Skill directory. Move any unmanaged files out
-of `.agents/skills/archify` before updating; this is not a read-only check.
+The second command selects a project installation of both `/archify` and
+`/archify-pr`; global installation requires an explicit `--global`. Skills CLI
+1.7.4 is the validation baseline. It downloads each Skill archive instead of
+cloning the development repository, verifies its SHA-256 digest, and records
+the website source in its lock file. A project can apply subsequent updates with
+`npx -y skills@latest update archify archify-pr --project`. An update replaces
+the installed Skill directory. Move any unmanaged files out of
+`.agents/skills/archify` and `.agents/skills/archify-pr` before updating; this
+is not a read-only check.
 Existing GitHub-source installations keep their original update source; a new
 website endpoint does not silently migrate them. Bare ZIP URLs are not a
 substitute for the discovery source because their update tracking differs.
@@ -124,3 +145,20 @@ install counts or audit links will be combined with that listing.
 No new server, installer, manually maintained Skill copy, or npm package is
 required. Roll back the complete website deployment to roll back the index and
 its archive together. Keep the existing GitHub source available as a fallback.
+
+## Contributor cards
+
+`/c/<login>` and `/zh/c/<login>` give every external contributor a flippable, shareable card, and `/contributors` lists them all. The pages, sitemap entries and Cloudflare checks are generated from the committed `src/data/contributors.json`; each card's social preview is `public/assets/contributors/<login>.jpg`. The build never calls GitHub.
+
+Refresh both after merging contributor PRs (needs an authenticated `gh`, release tags and Chrome; set `ARCHIFY_CHROME` if it is not found):
+
+```sh
+git fetch origin --tags
+cd website
+node scripts/refresh-contributors.mjs --images
+git add src/data/contributors.json public/assets/contributors
+```
+
+The data covers merged PRs to `tt-a1i/archify` by anyone except the maintainer and bot accounts. Contributors are matched by GitHub account id, so card numbers and card URLs never change, even after a username change (the card then shows the new name). New contributors are numbered after everyone else in order of their first merge; if a newcomer's username is a slug another account already published, the refresh stops for a maintainer decision. A card's title comes from the module its contributor changed most (`scripts/refresh-contributors.mjs` documents the weighting), and `src/data/contributor-card.mjs` owns the card faces.
+
+The same refresh writes the maintainer's card as `author` (No. 0000, homepage only, no card page). Its PR count and modules use the same classification; its release facts describe the project (first stable tag, number of stable tags, first commit), because the project predates merged PRs. The homepage band shows it on top of two contributor cards, and its search form submits to `/contributors?q=<login>`.

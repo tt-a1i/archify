@@ -7,7 +7,7 @@ import { recordFromPull, cardHtml, renderCard, prNumber, validRepository } from 
 export const pull = {
   number: 394, title: 'chore(review): reduce repeated CodeRabbit evidence requests',
   merged: true, merged_at: '2026-09-12T02:23:34Z', merge_commit_sha: '6db72a9aea3d0f67a6a034e41f8a5491476a11c1',
-  user: { login: 'tt-a1i', type: 'User' }, base: { repo: { full_name: 'tt-a1i/archify' } },
+  user: { login: 'tt-a1i', type: 'User' }, base: { ref: 'main', repo: { full_name: 'tt-a1i/archify' } },
 };
 
 test('only authentic merged records are accepted; metadata is not inferred from example text', () => {
@@ -17,6 +17,15 @@ test('only authentic merged records are accepted; metadata is not inferred from 
   }
   for (const value of ['0','-1','1; echo bad','1/2','01','1\n']) assert.throws(()=>prNumber(value));
   for (const value of ['../repo','https://github.com/x/y','x/y/z']) assert.throws(()=>validRepository(value));
+});
+
+test('accepts the repository default branch and dev, and rejects other bases', () => {
+  const withBase = ref => ({ ...pull, base: { ...pull.base, ref } });
+  const mainRecord = recordFromPull(pull, 'tt-a1i/archify', 'main');
+  assert.deepEqual(recordFromPull(withBase('dev'), 'tt-a1i/archify', 'main'), mainRecord);
+  assert.deepEqual(recordFromPull(withBase('trunk'), 'tt-a1i/archify', 'trunk'), mainRecord);
+  assert.throws(() => recordFromPull(pull, 'tt-a1i/archify', 'trunk'), /default branch or dev/);
+  assert.throws(() => recordFromPull(withBase('feature'), 'tt-a1i/archify', 'main'), /default branch or dev/);
 });
 
 test('untrusted PR text is escaped, assets are embedded, and no false verified status is emitted', async () => {

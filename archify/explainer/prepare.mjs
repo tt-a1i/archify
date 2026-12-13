@@ -4,9 +4,11 @@ import { createHash } from 'node:crypto';
 import { parseExplainer } from './parse.mjs';
 import { validateExplainer } from './validate.mjs';
 import { resolveExplainerSources } from './sources.mjs';
-import { parseInline } from './inline.mjs';
-import { prepareExplainerDiagrams, validateExplainerDiagramTarget } from './diagrams.mjs';
-import { throwDiagnosticError } from '../renderers/shared/diagnostics.mjs';
+import { prepareExplainerDiagrams, validateExplainerDiagramTarget, visitExplainerDiagramTargets } from './diagrams.mjs';
+import { renderExplainer } from './render.mjs';
+import { checkExplainerHtml } from './check.mjs';
+import { throwDiagnosticError, withAsyncDiagnosticSuppression, withIsolatedDiagnosticRecording } from '../renderers/shared/diagnostics.mjs';
+import { addVerifiedSceneRepair } from '../renderers/shared/reference-repair.mjs';
 
 const MAX_BUNDLE_BYTES = 64 * 1024 * 1024;
 const MAX_SOURCE_BYTES = 16 * 1024 * 1024;
@@ -16,27 +18,64 @@ function fail(code, message, input, reason, example = 'Retry from the unchanged 
   throwDiagnosticError(message, [{ code: `explainer/${code}`, severity: 'error', message,
     subject: { input, line: 1, component: 'document' }, evidence: { reason, example }, supportedFixes: [example] }]);
 }
+export function assertExplainerSourceBudget(sourceText, inputPath) {
+  if (Buffer.byteLength(sourceText) > MAX_SOURCE_BYTES) fail('source-limit', 'Explainer draft exceeds the 16 MiB source budget.', inputPath, 'source-byte-limit',
+    'Reduce the draft below 16 MiB and use relative native diagram sources for large specifications.');
+}
+
+export function replacementDiagnostic(entry, span) {
+  // Native schema diagnostics already use the replacement's source map.
+  if (!span || (entry.subject.input === span.sourcePath && entry.evidence?.assembledPath)) return entry;
+  const { startLine, endLine, firstLineColumnOffset = 0, sourcePath, pointerPrefix, panelId, format } = span;
+  const { path, line, column, panelId: subjectPanelId } = entry.subject;
+  if (subjectPanelId && panelId && subjectPanelId !== panelId) return entry;
+  const inPanel = path === pointerPrefix || path?.startsWith(`${pointerPrefix}/`);
+  if (path && path !== '/' && !inPanel) return entry;
+  const matchedPanel = inPanel || Boolean(subjectPanelId && subjectPanelId === panelId);
+  const inSpan = number => (matchedPanel || format !== 'json') && number >= startLine && number <= endLine;
+  if (!matchedPanel && !inSpan(line)) return entry;
+  return { ...entry,
+    subject: { ...entry.subject, input: sourcePath, line: Math.max(1, line - startLine + 1),
+      ...(inPanel ? { path: path.slice(pointerPrefix.length) || '/' } : {}),
+      ...(line === startLine && column ? { column: Math.max(1, column - firstLineColumnOffset) } : {}) },
+    ...(inPanel ? { evidence: { ...entry.evidence, assembledPath: path } } : {}),
+    supportedFixes: entry.supportedFixes.map(fix => fix.replace(/\bline (\d+)\b/gu, (mention, number) =>
+      inSpan(Number(number)) ? `line ${Number(number) - startLine + 1}` : mention)) };
+}
+
 export function parseValidatedExplainer(sourceText, options = {}) {
-  if (Buffer.byteLength(sourceText) > MAX_SOURCE_BYTES) fail('source-limit', 'Explainer draft exceeds the 16 MiB source budget.', options.inputPath, 'source-byte-limit', 'Reduce the draft below 16 MiB and use relative native diagram sources for large specifications.');
+  assertExplainerSourceBudget(sourceText, options.inputPath);
+  const locateDiagnostic = entry => replacementDiagnostic(entry, options.replacementSpan);
   const parsed = parseExplainer(sourceText, { inputPath: options.inputPath, output: options.output });
   if (!parsed.document || parsed.diagnostics.some(entry => entry.severity !== 'warning')) {
-    throwDiagnosticError('Explainer draft could not be parsed.', parsed.diagnostics);
+    throwDiagnosticError('Explainer draft could not be parsed.', parsed.diagnostics.map(locateDiagnostic));
   }
-  const validated = validateExplainer(parsed.document, { sourceMap: parsed.sourceMap, inputPath: options.inputPath, writingMode: options.writingMode });
-  if (!validated.ok) throwDiagnosticError('Explainer draft is invalid.', validated.diagnostics);
-  return { ...parsed, diagnostics: [...parsed.diagnostics, ...validated.diagnostics] };
+  const validated = validateExplainer(parsed.document, { sourceMap: parsed.sourceMap, inputPath: options.inputPath,
+    writingMode: options.writingMode, diagramOrigins: options.diagramOrigins, quality: options.quality });
+  if (!validated.ok) throwDiagnosticError('Explainer draft is invalid.', validated.diagnostics.map(locateDiagnostic));
+  return { ...parsed, diagnostics: [...parsed.diagnostics, ...validated.diagnostics].map(locateDiagnostic) };
 }
 
 // Discover declared inputs before reading their contents: failed preparation
 // must not overwrite the very JSON resource that made preparation fail.
-export function declaredExplainerInputPaths(sourceText, inputPath) {
-  if (Buffer.byteLength(sourceText) > MAX_SOURCE_BYTES) fail('source-limit', 'Explainer draft exceeds the 16 MiB source budget.', inputPath, 'source-byte-limit');
+export function declaredExplainerInputPaths(sourceBytesOrText, inputPath) {
+  let sourceText = sourceBytesOrText;
+  if (Buffer.isBuffer(sourceBytesOrText)) {
+    sourceText = sourceBytesOrText.toString('utf8');
+    if (!Buffer.from(sourceText, 'utf8').equals(sourceBytesOrText)) {
+      fail('source-encoding', 'Explainer draft must contain valid UTF-8 bytes.', inputPath, 'invalid-utf8',
+        'Save the original draft as UTF-8 text.');
+    }
+  }
+  assertExplainerSourceBudget(sourceText, inputPath);
   const parsed = parseExplainer(sourceText, { inputPath });
   if (!parsed.document || parsed.diagnostics.some(entry => entry.severity !== 'warning')) throwDiagnosticError('Explainer inputs could not be inspected.', parsed.diagnostics);
   const inputs = [path.resolve(inputPath)];
   for (const panel of Array.isArray(parsed.document.panels) ? parsed.document.panels : []) {
     for (const block of Array.isArray(panel?.blocks) ? panel.blocks : []) {
-      const reference = block?.type === 'chart' ? block.data?.path : block?.type === 'diagram' ? block.source : undefined;
+      const reference = block?.type === 'chart' ? block.data?.path
+        : block?.type === 'diagram' ? block.source
+          : block?.type === 'image' ? block.path : undefined;
       if (typeof reference === 'string') inputs.push(path.resolve(path.dirname(inputPath), reference));
     }
   }
@@ -45,7 +84,16 @@ export function declaredExplainerInputPaths(sourceText, inputPath) {
 
 export async function prepareExplainer(sourceText, options = {}) {
   const inputPath = path.resolve(options.inputPath);
-  const parsed = parseValidatedExplainer(sourceText, { ...options, inputPath });
+  let parsed;
+  try {
+    parsed = withIsolatedDiagnosticRecording(() => parseValidatedExplainer(sourceText, { ...options, inputPath }));
+  } catch (error) {
+    if (!error.archifyDiagnostics?.length) throw error;
+    if (options.discoverFixes !== false) {
+      await addVerifiedStepEdgeDeduplication(sourceText, error.archifyDiagnostics, { ...options, inputPath });
+    }
+    throwDiagnosticError(error.message, error.archifyDiagnostics);
+  }
   const baseDir = options.baseDir || path.dirname(inputPath);
   const quality = options.quality || parsed.document.meta?.quality_profile || 'standard';
   const common = { repoRoot: options.repoRoot, baseDir, sourceMap: parsed.sourceMap, sourcePath: inputPath, quality };
@@ -61,6 +109,83 @@ export async function prepareExplainer(sourceText, options = {}) {
   bundle.digest = digest(bundle);
   assertPreparedDependencies(bundle);
   return bundle;
+}
+
+export async function addVerifiedStepEdgeDeduplication(sourceText, diagnostics, options) {
+  const errors = diagnostics.filter(({ severity }) => severity === 'error');
+  const { replacementSpan } = options;
+  const edgesPath = ({ subject, evidence }) => {
+    const pointer = replacementSpan ? evidence?.assembledPath : subject.path;
+    if (replacementSpan && (subject.input !== replacementSpan.sourcePath || !pointer?.startsWith(replacementSpan.pointerPrefix + '/'))) return;
+    return pointer?.match(/^(\/panels\/\d+\/blocks\/\d+\/items\/\d+\/target\/edges)\/\d+$/u)?.[1];
+  };
+  if (!errors.length || !errors.every(entry => entry.code === 'explainer/duplicate-reference' && edgesPath(entry))) return;
+  const uniquePaths = [...new Set(errors.map(edgesPath))];
+  if (uniquePaths.length > 8) return;
+
+  const { document, format, sourceMap } = parseExplainer(sourceText, options);
+  if (format === 'markdown' && uniquePaths.length !== 1) return;
+  if (uniquePaths.some(pointer => !sourceMap[pointer])) return;
+  const changes = uniquePaths.map(path => {
+    const edges = path.slice(1).split('/').reduce((value, key) => value[key], document);
+    return { op: 'replace', path, value: [...new Set(edges)] };
+  });
+  let candidate = sourceText;
+  if (format === 'markdown') {
+    const [{ path, value }] = changes;
+    const { start, end } = sourceMap[path];
+    // The source map covers the step row. Edge IDs occupy its final cell.
+    const row = sourceText.slice(start, end);
+    const lastCell = /(?<prefix>\|[ \t]*)(?<edges>[^|\r\n]*?)(?<suffix>[ \t]*\|?[ \t]*(?:\r?\n)?$)/u;
+    if (!lastCell.test(row)) return;
+    const replacement = row.replace(lastCell, (_, prefix, _edges, suffix) => prefix + value.join(', ') + suffix);
+    candidate = sourceText.slice(0, start) + replacement + sourceText.slice(end);
+  } else {
+    const replacements = changes.map(({ path, value }) => ({ ...sourceMap[path], value }))
+      .sort((a, b) => b.start - a.start);
+    let boundary = sourceText.length;
+    for (const { start, end, value } of replacements) {
+      if (end > boundary) return;
+      candidate = candidate.slice(0, start) + JSON.stringify(value) + candidate.slice(end);
+      boundary = start;
+    }
+  }
+  const verified = await withAsyncDiagnosticSuppression(async () => {
+    try {
+      const prepared = options.prepareCandidate
+        ? await options.prepareCandidate(candidate)
+        : await prepareExplainer(candidate, { ...options, discoverFixes: false });
+      if (!prepared || Buffer.byteLength(JSON.stringify(prepared)) > MAX_BUNDLE_BYTES) return false;
+      for (const child of Object.values(prepared.preparedDiagrams.diagrams)) {
+        const receipt = child.checks?.check;
+        const { issues, metrics } = receipt?.composition || {};
+        if (!receipt?.ok || receipt.artifact?.sha256 !== child.sha256
+          || receipt.composition?.profile !== prepared.quality
+          || (prepared.quality === 'showcase'
+            && (issues?.length !== 0 || metrics?.desktopReadabilityIssues !== 0 || metrics?.viewportHeightIssues !== 0))) {
+          return false;
+        }
+      }
+      const html = renderExplainer(prepared.document, { ...prepared, preparedBundle: prepared });
+      return checkExplainerHtml(html, { checkNative: false }).ok;
+    } catch (error) {
+      if (!error.archifyDiagnostics?.length) throw error;
+      return false;
+    }
+  });
+  if (!verified) return;
+  const panelPrefix = replacementSpan?.pointerPrefix;
+  const repairRoot = panelPrefix
+    ? { ...document.panels[Number(panelPrefix.split('/').at(-1))], diagram_type: document.diagram_type }
+    : document;
+  const authoredChanges = panelPrefix ? changes.map(({ path, ...change }) => ({ ...change, path: path.slice(panelPrefix.length) })) : changes;
+  addVerifiedSceneRepair(repairRoot, diagnostics, {
+    affected: errors, kind: 'optional-step-edge-dedup', changes: authoredChanges, condition: 'To keep each selected edge once in its original order, ',
+  });
+  if (format === 'markdown') {
+    const primary = errors.find(({ evidence }) => evidence.verifiedRepair);
+    primary.supportedFixes.push(`Set the edge IDs cell on line ${primary.subject.line} to ${changes[0].value.join(', ')}.`);
+  }
 }
 export function assertPreparedDependencies(bundle) {
   for (const dependency of bundle.dependencies || []) {
@@ -81,6 +206,13 @@ export function assertPreparedDependencies(bundle) {
     }
   }
 }
+export function explainerDeliveryEvidence(bundle) {
+  return {
+    preparedSha256: bundle.digest,
+    dependencies: bundle.dependencies.map(({ contentBase64, ...identity }) => identity),
+  };
+}
+
 export function writePreparedBundle(directory, bundle) {
   const file = path.join(directory, 'explainer.prepared.json');
   const bytes = Buffer.from(JSON.stringify(bundle));
@@ -106,7 +238,9 @@ export function readPreparedBundle(file, sourceText, inputPath, { checkDependenc
   }
   if (quality && quality !== bundle.quality) fail('prepared-mismatch', 'Prepared explainer uses a different quality profile.', inputPath, 'quality-profile-mismatch', 'Prepare the original draft again under the requested quality profile.');
   if (writingMode && writingMode !== (bundle.writingMode || 'warn')) fail('prepared-mismatch', 'Prepared explainer uses a different writing check mode.', inputPath, 'writing-mode-mismatch', 'Prepare the original draft again under the requested writing check mode.');
-  const parsed = parseValidatedExplainer(sourceText, { inputPath: bundle.sourcePath, writingMode: bundle.writingMode || 'warn' });
+  const parsed = parseValidatedExplainer(sourceText, {
+    inputPath: bundle.sourcePath, writingMode: bundle.writingMode || 'warn', quality: bundle.quality,
+  });
   if (JSON.stringify(parsed.document) !== JSON.stringify(bundle.document)) fail('prepared-mismatch', 'Prepared document differs from the authored draft.', inputPath, 'normalized-document-mismatch');
   if (checkDependencies) assertPreparedDependencies(bundle);
   return bundle;
@@ -118,33 +252,8 @@ export function rebindPreparedBundle(bundle, parsed) {
 }
 
 export function validatePreparedTargets(document, diagrams, options = {}) {
-  const visit = (value, pointer, panelId, component) => {
-    if (typeof value === 'string') {
-      const location = options.sourceMap?.[pointer] || {};
-      const inline = parseInline(value, { line: location.line || 1, input: options.sourcePath, panelId, component });
-      for (const reference of inline.references) {
-        if (!['node','route'].includes(reference.kind)) continue;
-        const target = reference.kind === 'node' ? {diagram:reference.diagram,node:reference.node} : {diagram:reference.diagram,route:[reference.from,reference.to]};
-        const line = (location.line || 1) + (value.slice(0,reference.offset).match(/\n/g)?.length || 0);
-        validateExplainerDiagramTarget(diagrams,target,{...options,pointer,line});
-      }
-    } else if (Array.isArray(value)) value.forEach((entry,index)=>visit(entry,`${pointer}/${index}`,panelId,component));
-    else if (value && typeof value === 'object') for(const [key,entry] of Object.entries(value)) {
-      if (['spec','source','path','language','target','changes'].includes(key) || (['diff','snippet'].includes(component) && key==='text')) continue;
-      visit(entry,`${pointer}/${key}`,panelId,component);
-    }
-  };
-  visit(document.meta?.title,'/meta/title',undefined,'title');
-  visit(document.answer,'/answer',undefined,'answer');
-  document.panels.forEach((panel,index)=>{
-    visit(panel.title,`/panels/${index}/title`,panel.id,'panel');
-    panel.blocks.forEach((block,blockIndex)=>{
-      const pointer=`/panels/${index}/blocks/${blockIndex}`;
-      visit(block,pointer,panel.id,block.type);
-      if(block.type==='diagram')for(const key of ['nodeSources','nodeBlocks'])for(const node of Object.keys(block[key]||{}))validateExplainerDiagramTarget(diagrams,{diagram:block.id,node},{...options,pointer:`${pointer}/${key}/${node}`,line:options.sourceMap?.[`${pointer}/${key}/${node}`]?.line || options.sourceMap?.[pointer]?.line || 1});
-      if(block.type==='steps') block.items.forEach((item,itemIndex)=>{
-        if(item.target)validateExplainerDiagramTarget(diagrams,item.target,{...options,pointer:`${pointer}/items/${itemIndex}/target`,line:options.sourceMap?.[`${pointer}/items/${itemIndex}`]?.line || options.sourceMap?.[pointer]?.line || 1});
-      });
-    });
+  visitExplainerDiagramTargets(document, (target, pointer, prefix, linePointer = pointer, fallbackPointer) => {
+    const line = (options.sourceMap?.[linePointer]?.line || options.sourceMap?.[fallbackPointer]?.line || 1) + (prefix.match(/\n/g)?.length || 0);
+    validateExplainerDiagramTarget(diagrams, target, { ...options, pointer, line });
   });
 }

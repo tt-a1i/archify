@@ -7,6 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const compilerUrl = new URL('../archify/renderers/workflow/workflow-compiler.mjs', import.meta.url).href;
+const sequenceUrl = new URL('../archify/renderers/sequence/render-sequence.mjs', import.meta.url).href;
 const skillRoot = fileURLToPath(new URL('../archify/', import.meta.url));
 
 function workspace(t) {
@@ -22,7 +23,7 @@ function run(args, cwd, format) {
 }
 
 for (const format of ['human', 'json']) {
-  test(`workflow compiler import preserves host state outside the repository (${format})`, t => {
+  test(`workflow compiler and sequence renderer imports preserve host state outside the repository (${format})`, t => {
     const cwd = workspace(t);
     const script = `
       import assert from 'node:assert/strict';
@@ -32,16 +33,18 @@ for (const format of ['human', 'json']) {
       const argv = [...process.argv];
       const env = { ...process.env };
       process.exitCode = 23;
-      await import(process.argv[1]);
-      for (const [index, event] of events.entries()) {
-        assert.deepEqual(process.rawListeners(event), listeners[index], event);
+      for (const url of process.argv.slice(1)) {
+        await import(url);
+        for (const [index, event] of events.entries()) {
+          assert.deepEqual(process.rawListeners(event), listeners[index], event);
+        }
+        assert.deepEqual(process.argv, argv);
+        assert.deepEqual({ ...process.env }, env);
+        assert.equal(process.exitCode, 23);
       }
-      assert.deepEqual(process.argv, argv);
-      assert.deepEqual({ ...process.env }, env);
-      assert.equal(process.exitCode, 23);
       process.stdout.write('import complete');
     `;
-    const child = run(['--input-type=module', '--eval', script, compilerUrl], cwd, format);
+    const child = run(['--input-type=module', '--eval', script, compilerUrl, sequenceUrl], cwd, format);
     assert.equal(child.status, 23, child.stderr || child.error?.message);
     assert.equal(child.stdout, 'import complete');
     assert.equal(child.stderr, '');

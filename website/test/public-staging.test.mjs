@@ -15,6 +15,7 @@ test('public staging excludes untracked files and rejects external symlinks and 
     git('init', '-q');
     write('docs/index.html', 'legacy page');
     write('docs/cases/demo.html', 'interactive artifact');
+    write('docs/evidence/review/shot.png', 'internal review screenshot');
     write('website/public/new.svg', '<svg/>');
     git('add', '.');
     write('docs/private-note.txt', 'not for publication');
@@ -22,6 +23,7 @@ test('public staging excludes untracked files and rejects external symlinks and 
     assert.equal(fs.readFileSync(path.join(output, 'cases/demo.html'), 'utf8'), 'interactive artifact');
     assert.equal(fs.existsSync(path.join(output, 'new.svg')), true);
     assert.equal(fs.existsSync(path.join(output, 'index.html')), false);
+    assert.equal(fs.existsSync(path.join(output, 'evidence/review/shot.png')), false);
     assert.equal(fs.existsSync(path.join(output, 'private-note.txt')), false);
     fs.symlinkSync(path.join(root, 'docs/private-note.txt'), path.join(root, 'docs/link.txt'));
     git('add', 'docs/link.txt');

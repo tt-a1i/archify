@@ -32,10 +32,12 @@ edge labels are never deleted as a spacing repair. Do not change only
 [migration and layout-receipt contract](../renderers/workflow/README.md#migration-and-layout-receipt).
 The complete normative invariants live in the workflow renderer's
 [layout contracts](../renderers/workflow/README.md#layout-contracts).
-For sequential stages stacked in one container, use one v2 lane and group,
-omit `meta.viewBox`, and center nodes around the lane content with symmetric
-`yOffset` values such as `-90 / 0 / 90`. Keep semantic edge labels and act on
-compiler diagnostics.
+
+For a new [vertical chain](../renderers/workflow/README.md#vertical-workflows),
+omit every `yOffset`, even on terminal outcomes. Omit `meta.viewBox`. A group can
+enclose steps that share a container. Use `yOffset` only to fine-tune multiple
+nodes that need manual placement in the same lane and column or to preserve
+existing manual geometry.
 
 ## Legend contract
 
@@ -80,7 +82,7 @@ chooses one primary locale for the Viewer; follow an explicit primary-language
 request, then prompt order or conversation dominance.
 
 Bundled Viewer catalogs are enrolled in `locales/manifest.json`: currently
-`en`, `zh-CN`, `zh-TW`, `es`, `ko`, and `ar`. For these, `meta.locale` alone selects the full
+`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`, `ja`, and `pt-BR`. For these, `meta.locale` alone selects the full
 catalog. Tags match case-insensitively (`zh-cn` selects `zh-CN`), but region
 and script variants are distinct: `zh-Hant`, `es-MX`, or `ko-KR` select no
 bundled catalog.
@@ -127,8 +129,9 @@ domain wording, and keep that authored override in the primary language.
 Omit `meta.visual_preset` by default. The renderer then opens the diagram in
 `classic` for both light and dark color modes. Color mode and visual preset are
 independent viewer state: switching Light / Dark must preserve the current
-preset. Author `signal-flow`, `blueprint`, or `editorial` only when the user
-explicitly requests that visual style.
+preset. Author `signal-flow`, `blueprint`, `editorial`, `sketch`, `pastel`,
+`playbook`, or `notebook` only when the user explicitly requests that visual
+style.
 
 ## Engineering profile default
 
@@ -234,9 +237,10 @@ semantic authoring choice, not a spacing repair. In workflow v2, let the compile
 allocate its measured mask before applying a diagnosed `labelAt`,
 `labelDx`/`labelDy`, or `labelSegment`. Apply one diagnosed geometry control at
 a time unless several edges share a constrained channel. In that case, plan the smallest coupled change from measured geometry and
-validate it together. Architecture/workflow provide layout evidence through
-`validate <type> <candidate.json> --layout-json`; for other types, use validation
-diagnostics and the rendered SVG geometry.
+validate it together. Architecture, workflow, sequence, dataflow, and lifecycle
+provide layout evidence through `validate <type> <candidate.json> --layout-json`
+(sequence/dataflow/lifecycle report node boxes and edge route points); for other
+types, use validation diagnostics and the rendered SVG geometry.
 Before adding manual routes, check whether unnecessary agent-added controls
 disable automatic port spread; preserve user-required route intent. Use the
 measured clearance rules above rather than guessing coordinates.
@@ -249,6 +253,16 @@ A measurable rejected layout also returns these fields, with `ok: false`,
 `contract: "archify-architecture-layout-v1"`, diagnostics, and exit 1. This is
 repair evidence, not artifact acceptance; it writes no HTML. Malformed input or
 an implementation failure retains the ordinary failure receipt without layout.
+Every native diagram type accepts `validate <type> <input.json> --layout-json`;
+each report carries `ok`, `diagram_type`, `viewBox`, and the measured element
+geometry for that type (nodes and edge routes for workflow, sequence, dataflow,
+and lifecycle; entities, types, segments, or bars for the remaining types).
+A tool that needs both answers for a candidate can run
+`validate <type> <input.json> --json --with-layout`: a passing receipt is the
+`--json` verdict plus the same report under `layout`, from one render. A failing
+candidate returns the ordinary failure receipt without `layout`; use
+`--layout-json` alone for rejected-layout evidence. Explainer documents have no
+layout report and reject the option.
 
 Use the measured failing side for `layout/boundary-out-of-bounds`. Left/top
 negative coordinates need an inward move; increasing viewBox width/height only
@@ -277,22 +291,52 @@ Compare diagnostics by code, subject, and stage instead of total count alone.
 
 After every edit, rerun the complete `finalize` as the delivery contract requires; use `validate` only for focused diagnosis between finalize runs. Consume `diagnostics[]` by stable `code`, exact `subject`, measured `evidence`, and `supportedFixes`. If the diagnostic gives `labelAt`, use that point instead of estimating another offset.
 
+If a diagnostic supplies `evidence.verifiedRepair`, read its condition before editing. Confirm reference changes against the source. Apply all listed changes together, in order, to the indicated document; sibling diagnostics can point to the same repair by path (`verifiedRepairAt`) or diagnostic index (`verifiedRepairIndex`). A successful candidate check does not establish author intent or replace finalization. Without a bundle, use the measured evidence and supported advice; do not assume every suggestion passes the whole diagram.
+
 ## Mode placement
 
 ### Architecture
 
 Choose overview or mechanism detail using [Composition and meaning](authoring-defaults.md#composition-and-meaning). Use one obvious primary reading path, which may step across meaningful rows when the requested topology needs room. Keep the overview readable at its chosen abstraction; expand implementation details when they answer the reader's question. Group only real ownership, trust, process, or deployment boundaries. Boundaries do not replace relationships.
 
-Grid placement is preferred when the schema supports it. Free positions are appropriate for a bounded exception, not for prose-level coordinate planning. Keep external actors outside the system boundary when that is factually true. A boundary is drawn as the padded box around all of its members, so place them as one compact axis-aligned cluster (no empty bay that lets a non-member sit inside the padded frame) and keep every non-member outside that box; `layout/boundary-encloses-non-member` reports a component the box swallows in showcase quality. Standard retains its existing acceptance behavior.
+For a fresh Architecture, set `"layout": {"mode": "auto"}` at the top level. Supply the real components and directed connections. The renderer computes positions for components without a `pos` and measures cards with no `size` from their text. Let it fit the canvas by omitting `meta.viewBox`. For example, these top-level fields place the two endpoints of a relationship:
+
+```json
+{
+  "layout": {"mode": "auto"},
+  "components": [
+    {"id": "client", "type": "frontend", "label": "Client"},
+    {"id": "api", "type": "backend", "label": "API"}
+  ],
+  "connections": [{"from": "client", "to": "api", "label": "HTTP"}]
+}
+```
+
+Keep a supplied absolute location in the component’s `pos`. Explicit sizes, connection sides, waypoints and label positions continue to constrain the drawing. Use `mode: "grid"` for row/column assignments. A document that omits the layout mode keeps its existing coordinate contract. Inspect resolved component boxes and connection paths with `validate architecture <source.json> --layout-json` when a branch is hard to follow.
+
+Keep external actors outside the system boundary when that is factually true. A boundary is drawn as the padded box around all of its members, so place them as one compact axis-aligned cluster (no empty bay that lets a non-member sit inside the padded frame) and keep every non-member outside that box; `layout/boundary-encloses-non-member` reports a component the box swallows in showcase quality. Standard retains its existing acceptance behavior.
 
 ### Workflow
 
-Lanes express responsibility or phase. Columns `0..5` express logical
-progression. Start new workflows on `readable-v2`; retain `fixed-v1` only for
-legacy geometry compatibility. In readable-v2, nodes may share a `(lane, col)`
-when distinct `yOffset` values leave room for their full rectangles, labels and
-connecting routes. Keep the happy path monotonic, preserve semantic edge labels,
-and route retries and exception returns outside the main lane corridor.
+Start new workflows on `readable-v2`. Retain `fixed-v1` for legacy geometry.
+Group steps by responsibility or meaningful phase. Avoid one lane per step.
+Keep steps in the same phase and their local exception exits together where
+ownership allows. Use columns `0..5` for logical progression and keep the
+happy path monotonic.
+
+For an automatic [vertical chain with terminal branches](../renderers/workflow/README.md#vertical-workflows),
+connect the main steps in order in the same lane and column. Place terminal
+outcomes in other lanes, one per column in each lane. Omit all `yOffset`
+values, including those on outcomes, and leave routes automatic. A fork or
+cycle within the chain or an outcome with outgoing edges requires explicit
+placement. Preserve distinct rejection, cancellation, rollback and recovery
+paths and their semantic labels.
+Route retries and exception returns outside the main lane corridor.
+
+If edges conflict, check `evidence.verifiedRepair` before adding route controls.
+Apply the edits together only if the affected positions can change. For manual
+placement in a shared `(lane, col)`, use distinct `yOffset` values with room for
+rectangles, labels and routes.
 
 #### Workflow viewport repair
 
@@ -309,8 +353,10 @@ route or label pins, it measures each lane independently. Other cases retain
 shared-height geometry for compatibility; see the canonical
 [lane measurement contract](../renderers/workflow/README.md#readable-v2).
 
-Where the source's ownership and explicit geometry permit, redistribute steps
-across logical columns and meaningful lanes, keeping the main path monotonic.
+Where ownership and explicit geometry permit, combine single-step lanes that
+belong to the same phase. For an eligible vertical chain, remove all optional
+offsets together. Otherwise, redistribute steps across logical columns and
+meaningful lanes, keeping the main path monotonic.
 Preserve every required node, relationship, label and semantic check. If ownership
 or absolute pins prevent reflow, report that constraint instead of merging lanes
 or moving pins automatically. Validate the changed JSON, deliver a fresh HTML,
@@ -321,13 +367,13 @@ not settle viewport fit. These are repair directions, not guaranteed coordinates
 
 Participants are ordered by conversation role. Messages own their vertical order. Use return/async/security variants for meaning, not decoration; sequence does not use Automatic Port Spread. A segment's `from`/`to` edges must stay at least 4px off every message arrow (`message.y`): an edge along an arrow leaves the reader unable to tell which phase the message belongs to, and showcase quality reports `sequence/segment-message-border-run`. Standard retains its existing acceptance behavior.
 
-First-draft shape: every message needs an `id`, `from`, `to`, `label`, and integer `y` at least 160. `from` and `to` must be different participants — self-messages are unsupported (`sequence/self-message-unsupported`). Optional phase bands are `segments[]` with only `from`, `to`, and `label` (no segment `id`). Inventing `pos`/`size` on participants fails schema validation — order alone places them. Omit `meta.viewBox` so automatic height fits the timeline + legend (minimum 327px readable band) instead of a fixed 760px floor, and so 2–3 participant spreads pack below the 920px default when labels fit (4+ stay at 920px; long labels still widen).
+First-draft shape: every message needs `from`, `to`, `label`, and numeric `y` of at least 160. A message with `payload` also needs an `id`. `from` and `to` must be different participants — self-messages are unsupported (`sequence/self-message-unsupported`). Optional phase bands are `segments[]` with required `from`, `to`, and `label` (no segment `id`). Inventing `pos`/`size` on participants fails schema validation — order alone places them. Omit `meta.viewBox` so automatic height fits the timeline + legend (minimum 327px readable band) instead of a fixed 760px floor, and so 2–3 participant spreads pack below the 920px default when labels fit (4+ stay at 920px; long labels still widen).
 
 ### Dataflow
 
 Stages express transformation or custody. Rows separate parallel streams. Give every flow a concise data-contract or movement label; choose its visual convention using the required [Dataflow authoring defaults](authoring-defaults.md#presentation-and-modes).
 
-First-draft shape: declare `stages[]` (each a `{label}`), then place every node with integer `stage` and `row` — not `pos`/`size`. Flows are `flows[]` with required `from`, `to`, and non-empty `label`.
+First-draft shape: declare `stages[]` (each a `{label}`), then give every node an integer `stage`. An optional `row` (0–4) pins its slot. Omitted rows use the free slots in that stage and can change order to reduce crossings. Flows are `flows[]` with required `from`, `to`, and non-empty `label`.
 
 Omit `meta.viewBox` to fit canvas width to all stages and nodes in either quality
 profile, including explicit node widths. Width uses content + 24px right padding
@@ -398,10 +444,7 @@ the table, the side, and the ways out — add fields so the side is taller, spre
 the relationships, or reduce the fan-in. Never fix it by hiding the cardinality.
 
 Give the domains a column each when the model has to read completely inside a
-laptop viewport. The Reader scales a wide canvas up to the reader width and
-narrows a tall one until the whole page fits, so the same eleven tables cost text
-size when they are stacked as four horizontal domains instead of four vertical
-ones. Leave a whole tile of the grid free where a long relationship has to cross
+laptop viewport. A tall ERD with an automatic canvas can scroll vertically to keep fields legible. Leave a whole tile of the grid free where a long relationship has to cross
 a domain: a run that crosses an occupied cell forces a jog, and a jog below the
 interior floor is a `composition/short-interior-segment` failure.
 
@@ -420,13 +463,17 @@ parent (`tree/missing-parent`), zero or several roots (`tree/root-count`), a
 parent cycle (`tree/cycle`, which also covers every node stranded beneath it),
 and duplicate ids are refused. Children read in declaration order.
 
-Use `layout.direction: "down"` (default) for a shallow, balanced breakdown and
-`"right"` for a deep or leaf-heavy tree such as a repository layout; a rightward
-tree aligns each parent with its first child and scrolls vertically in the
-reader. Labels wrap between words. `collapsed: true` makes a branch start
-collapsed in the Viewer; it never removes content from the artifact, and every
-export is the complete tree. For a real codebase, ground each node in the
-observed path and attach `sources`. See
+Use `layout.direction: "down"` (default) for a shallow breakdown and `"right"`
+for a deep or leaf-heavy tree such as a repository layout. A rightward tree
+whose automatic canvas is taller than it is wide starts near the root and
+scrolls vertically in the reader. Labels wrap between words. `collapsed: true`
+makes a branch start collapsed in the Viewer. Every export contains the
+complete tree. For a real codebase, ground each node in the observed path and
+attach `sources`.
+
+When a user asks for a decision tree, use Tree if each outcome has exactly one
+parent and the conditions fit in the child labels. Use Workflow for labeled
+transitions, joins, or loops. See
 [`../renderers/tree/README.md`](../renderers/tree/README.md).
 
 ### Class
@@ -454,10 +501,10 @@ with a single triangle. Members never truncate: a type grows to its widest
 member up to `layout.typeMaxW` and longer members wrap at parameter boundaries.
 See [`../renderers/class/README.md`](../renderers/class/README.md).
 
-First-draft shape: types use `row`/`col` (not `pos`/`size`), fields go in
+First-draft shape: use `row`/`col` for grid placement or `pos` for supplied coordinates. Fields go in
 `attributes[]`, operations in `methods[]` with `parameters` as one string such as
 `"msg: Message"` (not an array of objects). Enum members are attributes with only
-`name`. Relationships need an `id`, `from`, `to`, and `kind`.
+`name`. Relationships need `from`, `to`, and `kind`; `id` is optional.
 
 ### Timeline
 
@@ -515,8 +562,16 @@ minimum width would exceed the original text readability budget; the final
 width and label-clearance checks still apply.
 
 Keep the main path to the phases a reader follows, at most about six states,
-and keep transition labels short. A recoverable failure needs a real transition
-back to an active state; a card saying “retry” is not topology.
+and keep transition labels short.
+
+Follow one entity’s ID. If the same attempt resumes, draw a transition back
+to an active state. A “retry” card alone leaves the failure terminal.
+
+If retry creates a new attempt ID, keep the old attempt’s `failed` state
+terminal with no outgoing transitions. Any exit, including `failed` → `queued`,
+removes its final border. Branch at the preceding decision to a separate
+terminal handoff outcome if needed. Use a Workflow with separate attempt
+lanes to show both the old attempt’s end and the new attempt’s full path.
 
 Pick each state's `type` by what the reader should notice, since color and the
 corner sigil follow it: `waiting` for a pause on a person, time, or input;

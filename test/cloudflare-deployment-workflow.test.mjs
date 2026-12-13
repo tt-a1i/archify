@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parse } from 'yaml';
 
@@ -25,24 +27,80 @@ test('Cloudflare publishes only the checked artifact at the current main SHA', (
   assert.equal(download.with.path, 'website/dist-cloudflare');
   assert.ok(steps.indexOf(gate) > steps.indexOf(download));
   assert.ok(steps.indexOf(deployment) > steps.indexOf(gate));
-  assert.match(gate.run, /current_main.*gh api/);
-  assert.match(gate.run, /"\$current_main" == "\$GITHUB_SHA"/);
   assert.equal(deployment.if, "steps.deployment-head.outputs.current == 'true'");
   assert.match(deployment.with.command, /^pages deploy website\/dist-cloudflare /);
   assert.match(deployment.with.command, /--branch=main --commit-hash=\$\{\{ github.sha \}\}/);
   assert.equal(deployment.with.apiToken, '${{ secrets.CLOUDFLARE_API_TOKEN }}');
   assert.match(deployment.with.wranglerVersion, /^\d+\.\d+\.\d+$/);
-  assert.ok(!steps.some(step => /npm (?:run build|ci)/.test(step.run ?? '')), 'deployment must not rebuild');
-  const build = workflow.jobs.website.steps.find(step => step.env?.ARCHIFY_SITE_TARGET === 'cloudflare');
-  assert.match(build.run, /npm run build && node scripts\/check-cloudflare-output.mjs/);
-  assert.match(build.run, /node --test test\/deployment-target.test.mjs/);
-  const browser = workflow.jobs.website.steps.find(step => step.env?.ARCHIFY_SITE_ROOT?.endsWith('/website/dist-cloudflare'));
+  assert.ok(!steps.some(step => /\b(?:pnpm|npm) (?:run build|install|ci)/.test(step.run ?? '')), 'deployment must not rebuild');
+  const verify = workflow.jobs['website-verify'];
+  const [build, validate] = verify.steps.filter(step => step.env?.ARCHIFY_SITE_TARGET === 'cloudflare');
+  assert.equal(build.if, "matrix.target == 'cloudflare'");
+  assert.equal(build.run, 'pnpm run build');
+  assert.equal(validate.run, 'node scripts/check-cloudflare-output.mjs && node --test test/deployment-target.test.mjs');
+  const browser = verify.steps.find(step => step.env?.ARCHIFY_SITE_ROOT?.endsWith('/website/dist-cloudflare'));
+  assert.equal(browser.if, build.if);
   assert.equal(browser.env.ARCHIFY_SITE_BASE, '');
   assert.equal(browser.env.ARCHIFY_SITE_INTEGRATION, '1');
-  assert.equal(browser.run, 'npm run test:browser');
-  const upload = workflow.jobs.website.steps.find(step => step.with?.name === download.with.name);
+  assert.equal(browser.run, 'pnpm run test:browser --shard=${{ matrix.shard }}/2');
+  assert.equal(verify.if, "needs.scope.outputs.website == 'true'");
+  assert.equal(workflow.jobs.website.strategy.matrix.target,
+    `\${{ fromJSON(needs.scope.outputs.cloudflare == 'false' && '["pages"]' || '["pages","cloudflare"]') }}`);
+  const upload = verify.steps.find(step => step.with?.name === download.with.name);
+  assert.equal(upload.if, "matrix.target == 'cloudflare' && matrix.shard == 1");
+  assert.equal(validate.if, upload.if);
+  assert.ok(verify.steps.indexOf(validate) < verify.steps.indexOf(browser));
+  assert.ok(verify.steps.indexOf(browser) < verify.steps.indexOf(upload));
   assert.equal(upload.with.path, download.with.path);
   assert.equal(upload.with['if-no-files-found'], 'error');
+});
+
+test('both deployments require successful shards testing identical website files', t => {
+  assert.ok(cloudflare.needs.includes('website'));
+  const gate = workflow.jobs.website;
+  assert.deepEqual(gate.needs, ['scope', 'website-verify']);
+  const step = gate.steps.find(step => step.env?.VERIFY_RESULT);
+  assert.equal(step.env.VERIFY_RESULT, '${{ needs.website-verify.result }}');
+  assert.equal(step.env.TARGET, '${{ matrix.target }}');
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-website-gate-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const run = (target, result = 'success') => spawnSync('bash', ['-e', '-c', step.run], {
+    cwd, env: { ...process.env, TARGET: target, VERIFY_RESULT: result },
+  }).status;
+  const write = (shard, content) => fs.writeFileSync(path.join(cwd, `${shard}.sha256`), content);
+  write(1, 'build A');
+  assert.notEqual(run('cloudflare'), 0);
+  write(2, 'build B');
+  assert.notEqual(run('cloudflare'), 0);
+  write(2, 'build A');
+  assert.equal(run('cloudflare'), 0);
+  assert.notEqual(run('pages'), 0);
+  write('checks', 'build B');
+  assert.notEqual(run('pages'), 0);
+  write('checks', 'build A');
+  assert.equal(run('pages'), 0);
+  for (const result of ['failure', 'skipped', 'cancelled', '']) assert.notEqual(run('pages', result), 0);
+});
+
+test('Cloudflare marks only the current main commit as deployable', t => {
+  const gate = cloudflare.steps.find(step => step.id === 'deployment-head');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-deployment-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const output = path.join(root, 'output');
+  const script = `gh() {
+    [[ "$1" == api && "$2" == repos/example/project/git/ref/heads/main && "$3" == --jq && "$4" == .object.sha ]] || return 1
+    echo "$MAIN_SHA"
+  }
+  ${gate.run}`;
+  for (const [main, expected] of [['candidate', 'true'], ['newer', 'false']]) {
+    fs.writeFileSync(output, '');
+    const run = spawnSync('bash', ['-e', '-c', script], {
+      encoding: 'utf8',
+      env: { ...process.env, GITHUB_REPOSITORY: 'example/project', GITHUB_SHA: 'candidate', MAIN_SHA: main, GITHUB_OUTPUT: output },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(fs.readFileSync(output, 'utf8').trim(), `current=${expected}`);
+  }
 });
 
 test('Cloudflare destination rejects invalid values without evaluating them as shell code', () => {

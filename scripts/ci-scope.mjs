@@ -2,93 +2,377 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { browserTestFiles } from './browser-test-inventory.mjs';
+import { browserTestFiles, storyMediaBrowserTest } from './browser-test-inventory.mjs';
 
-const modes = 'architecture|workflow|sequence|dataflow|lifecycle|erd|class|tree|timeline|waterfall';
-const rendererPath = new RegExp(`^archify/(?:renderers/(${modes})/|schemas/(${modes})\\.schema\\.json$)`);
-const renderShared = /^(geometry|utils|i18n|route-quality|diagnostics|brand-marks|generated-validators|legend|layout-report|engineering-profiles|validator|generated-brand-marks|desktop-readability|text-fit|svg-path-analysis|automatic-labels|spatial-grid)\.mjs$/;
+// Renderer-local checks exercise the output, layout and export surfaces. Shared
+// Viewer interactions and unrelated products stay in the full browser inventory.
+const commonBrowser = ['packaged-examples-browser', 'visual-check', 'reader-layout-browser', 'motion-governor-browser'];
+const desktopBrowser = ['desktop-reader-browser', 'export-browser', 'viewer-camera-browser', 'route-probe-browser'];
+const rendererBrowser = {
+  architecture: [...desktopBrowser, 'architecture-reading-size-browser', 'edge-label-contrast-browser',
+    'compact-header-clearance', 'joint-layout-browser', 'reader-readability-maintained-browser',
+    'reader-layout-settle-browser', 'reader-cards-overflow-browser', 'semantic-passport-move-browser',
+    'crossover-state-browser', 'svg-export-img-browser', 'finalize-browser', 'explainer-embeds-browser'],
+  workflow: [...desktopBrowser, 'workflow-edge-label-contrast-browser', 'diagram-quality-e2e-browser',
+    'explainer-embeds-browser', 'story-browser'],
+  sequence: [...desktopBrowser, 'sequence-width-default-browser', 'sequence-header-clearance',
+    'sequence-segment-contrast-browser', 'sequence-note-export-browser', 'viewer-radar-scroll-browser',
+    'svg-export-img-browser', 'explainer-embeds-browser'],
+  dataflow: [...desktopBrowser, 'dataflow-label-visibility-browser', 'crossover-state-browser'],
+  lifecycle: [...desktopBrowser, 'lifecycle-note-contrast-browser'],
+  erd: ['semantic-passport-move-browser', 'svg-export-img-browser'],
+  class: ['class-motion-browser', 'svg-export-img-browser'],
+  tree: ['tree-branches-browser', 'tree-timeline-showcase-layout', 'svg-export-img-browser'],
+  timeline: ['tree-timeline-showcase-layout', 'svg-export-img-browser'],
+  waterfall: ['desktop-reader-browser', 'svg-export-img-browser'],
+};
+const modes = Object.keys(rendererBrowser);
+const rendererPath = new RegExp(`^archify/(?:renderers/(${modes.join('|')})/|schemas/(${modes.join('|')})\\.schema\\.json$)`);
+const dispatch = 'archify/bin/cli/dispatch.mjs';
+const maintenance = 'archify/bin/cli/maintenance-commands.mjs';
+const renderShared = /^(geometry|utils|i18n|route-quality|diagnostics|brand-marks|generated-validators|legend|layout-report|engineering-profiles|validator|generated-brand-marks|desktop-readability|text-fit|svg-path-analysis|automatic-labels|spatial-grid|change-marks|svg-semantics|diagram-semantics)\.mjs$/;
+// Review export and PR pack code renders through the Viewer styles and ships in the package.
+const reviewExport = /^(archify\/renderers\/shared\/svg-(?:bake|export)\.mjs|archify\/pr\/[^/]+\.mjs)$/;
+const atlasClient = /^archify\/modules\/code-analysis\/overlay\/client\/atlas\.(?:js|css)$/;
+const atlasGuide = 'archify/modules/code-analysis/docs/USAGE.md';
+const codeAnalysisRoot = 'archify/modules/code-analysis/';
+const javaBindingBenchmark = /^benchmarks\/java-binding-probe\//;
+const codeAnalysisTest = /^test\/code-analysis[^/]*\.test\.mjs$/;
+const independentCodeAnalysisExtractor = /^archify\/modules\/code-analysis\/extract\/(?:py|rust|go|cpp|c)\//;
+const rootTest = /^test\/[^/]+\.test\.mjs$/;
+const maintainedBrowserTests = new Set(browserTestFiles.map(name => `test/${name}`));
+const browserGateTest = 'test/browser-gate.test.mjs';
+const storyTest = `test/${storyMediaBrowserTest}`;
+const viewerTemplate = 'archify/assets/template.html';
+const atlasBrowserTest = name => name.startsWith('test/code-analysis-') && maintainedBrowserTests.has(name);
+const sharedSvgBaker = 'archify/renderers/shared/svg-bake.mjs';
+const explainerBrowser = ['explainer-browser', 'explainer-embeds-browser'];
+const explainerPresentation = /^archify\/explainer\/(?:browser-check\.mjs|diagrams\.mjs|layout\.mjs|reader\.(?:css|js)|render\.mjs|writing\.mjs)$/;
+const dshDocs = new Set([
+  'integrations/deepseek-harness/README.md', 'integrations/deepseek-harness/test/docs-contract.test.mjs',
+]);
 const gates = ['generated', 'browser', 'webm', 'package', 'windows', 'manifest', 'website'];
-export function classifyPaths(paths) {
-  const plan = { scope: 'core', owners: [], changedTests: [], ...Object.fromEntries(gates.map(name => [name, false])) };
-  const full = () => ({ ...plan, scope: 'full', ...Object.fromEntries(gates.map(name => [name, true])) });
+const storyPresentationFiles = new Set([
+  'component-stage.mjs', 'story-svg.mjs', 'svg-bake.mjs', 'story-stage-html.mjs', 'story-plan.mjs',
+  'story.js', 'story.css', 'story-attachment.js', 'story-attachment.css', 'story-audio.js',
+  'story-container.js', 'story-export.js', 'story-stage-runtime.js', 'native-motion.js',
+]);
+// Story's offline renderer uses authored SVG, styles and the motion governor.
+// Native reader interactions are still tested by the ordinary Story browser
+// suite when only the Viewer recording and artifact checks need FFmpeg.
+const viewerInteraction = /^viewer\/(?:focus|intent-trace|node-finder|node-outline|route-probe|semantic-lens)\.js$/;
+const viewerWithoutMedia = new Set(['viewer/README.md', 'viewer/tree-branches.js']);
+const viewerMediaFixtures = new Set([
+  'docs/gallery/artifacts/production-deployment.architecture.html', 'examples/checkout-platform-delta.html',
+  'archify/examples/web-app.architecture.json', 'archify/examples/cache-miss-request.sequence.json',
+  'archify/examples/product-analytics.dataflow.json', 'archify/examples/agent-run.lifecycle.json',
+]);
+// Both committed Story HTML fixtures are compared against the current renderer
+// and their input in test:generated, even when this job only runs Viewer media.
+const storyGoldenFixtures = new Set([
+  'examples/waterfall-checkout-request-rendered.html', 'examples/workflow-agent-tool-call-rendered.html',
+]);
+
+function viewerRebuildCompanion(name) {
+  return viewerInteraction.test(name) || viewerWithoutMedia.has(name) ||
+    name === viewerTemplate || name === 'CHANGELOG.md' ||
+    rootTest.test(name) || /^(docs\/|examples\/|archify\/examples\/[^/]+\.html$)/.test(name);
+}
+
+function explainerPresentationCompanion(name) {
+  return explainerPresentation.test(name) || name === 'CHANGELOG.md' ||
+    name === 'archify/references/explainer-authoring.md' || name.startsWith('docs/cases/explainer/') ||
+    name === 'test/skill-metadata.test.mjs' ||
+    (/^test\/explainer-[^/]+\.test\.mjs$/.test(name) &&
+      (!name.endsWith('-browser.test.mjs') || maintainedBrowserTests.has(name)));
+}
+
+function independentMediaPath(name) {
+  return explainerPresentationCompanion(name) || dshDocs.has(name) ||
+    /^archify\/(?:modules\/code-analysis|explainer)\//.test(name) ||
+    /^test\/(?:code-analysis(?:-[^/]+)?|explainer-[^/]+)\.test\.mjs$/.test(name);
+}
+
+export function classifyPaths(paths, onFullPath) {
+  const plan = { scope: 'core', codeAnalysis: false, browserProfile: 'full', browserTests: [], webmProfile: 'full', owners: [], changedTests: [], ...Object.fromEntries(gates.map(name => [name, false])) };
+  const full = (webm = true) => ({ ...plan, scope: 'full', ...Object.fromEntries(gates.map(name => [name, true])), webm, compatibility: true });
   if (!paths.length) return full();
   const own = owner => { if (!plan.owners.includes(owner)) plan.owners.push(owner); };
-  let archiveChanged = false;
+  const media = new Set();
+  const viewerRebuild = paths.some(name => viewerInteraction.test(name) || name === 'viewer/tree-branches.js') &&
+    paths.every(viewerRebuildCompanion);
+  const explainerPresentationOnly = paths.some(name => explainerPresentation.test(name)) &&
+    paths.every(explainerPresentationCompanion);
+  let sharedRenderChanged = false;
   let requireFull = false;
   for (const name of paths) {
     if (/^(docs|examples|archify\/examples)\/.*\.(html|svg)$/.test(name) && !name.startsWith('docs/assets/community/')) own('artifact');
     if (/^examples\/checkout-platform-delta\.(html|receipt\.json)$/.test(name)) own('delta');
-    if (name === 'archify.zip') { archiveChanged = true; plan.package = true; continue; }
-    if (/^test\/[^/]+\.test\.mjs$/.test(name)) {
+    if (viewerMediaFixtures.has(name)) media.add('viewer');
+    if (name === 'archify/examples/agent-tool-call.workflow.json') media.add('full');
+    if (name === 'archify/examples/checkout-request.waterfall.json' ||
+        (storyGoldenFixtures.has(name) && !viewerRebuild)) media.add('story');
+    if (name === 'scripts/package-archive.mjs') {
+      // Installation, Cursor, website and release tests share the temporary ZIP builder.
+      own('package-archive'); plan.windows = true;
+      continue;
+    }
+    if (rootTest.test(name)) {
       plan.changedTests.push(name);
-      if (name === 'test/repository-evidence-replacement.test.mjs') plan.windows = true;
-      if (browserTestFiles.includes(name.slice(5)) || name.endsWith('-browser.test.mjs')) {
+      if (name === 'test/repository-evidence-replacement.test.mjs' || name === 'test/cli-delivery-lock.test.mjs') plan.windows = true;
+      if (name === storyTest) media.add('story');
+      if (name === 'test/site-language-continuity.test.mjs') plan.website = true;
+      if (maintainedBrowserTests.has(name) || name.endsWith('-browser.test.mjs')) {
         plan.browser = true;
-        if (!plan.changedTests.includes('test/browser-gate.test.mjs')) plan.changedTests.push('test/browser-gate.test.mjs');
+        if (!plan.changedTests.includes(browserGateTest)) plan.changedTests.push(browserGateTest);
       }
       continue;
     }
-    if (/^README(?:_EN|_ZH)?\.md$/.test(name)) { own('readme'); continue; }
-    if (/^(CONTRIBUTING|REVIEWING|AGENTS|CODE_OF_CONDUCT|SECURITY)\.md$/.test(name)) continue;
-    if (/^docs\/assets\/community\/[^/]+\.(png|svg)$/.test(name)) continue;
+    if (/^README(?:_EN|_ZH|_JA|_KO)?\.md$/.test(name)) { own('readme'); continue; }
+    if (name === 'CHANGELOG.md') { own('changelog'); continue; }
+    if (dshDocs.has(name)) { own('dsh-docs'); continue; }
+    if (/^(CONTRIBUTING|REVIEWING|AGENTS|CODE_OF_CONDUCT|SECURITY|SECURITY_MODEL)\.md$/.test(name)) { own('policy'); continue; }
+    if (/^journal\/geo-[^/]+\/[^/]+\.md$/.test(name)) continue;
+    if (name === 'llms.txt' || name === 'docs/llms.txt') {
+      own('llms');
+      if (name.startsWith('docs/')) plan.website = true;
+      continue;
+    }
+    if (/^docs\/assets\/community\/[^/]+\.(png|svg)$/.test(name)) { own('readme-assets'); continue; }
+    if (/^docs\/evidence\//.test(name)) { own('policy'); continue; }
     if (/^(website\/|docs\/)/.test(name)) {
       plan.website = true;
       if (/^docs\/(gallery(?:\/|\.html$)|guide\.html$|start\.html$)/.test(name)) own('site');
       if (/^docs\/skill-updates\//.test(name)) plan.manifest = true;
       continue;
     }
+    if (javaBindingBenchmark.test(name)) {
+      own('code-analysis'); plan.windows = true;
+      continue;
+    }
+    if (name.startsWith(codeAnalysisRoot) && !name.startsWith('archify/modules/code-analysis/overlay/client/') && name !== atlasGuide) {
+      own('code-analysis'); plan.package = true;
+      if (!independentCodeAnalysisExtractor.test(name)) plan.windows = true;
+      continue;
+    }
+    if (atlasClient.test(name) || name === atlasGuide) {
+      own('atlas'); plan.package = true;
+      if (atlasClient.test(name)) plan.browser = true;
+      continue;
+    }
+    if (explainerPresentationOnly && explainerPresentation.test(name)) {
+      own('explainer');
+      plan.browser = plan.package = true;
+      continue;
+    }
+    if (name === dispatch || name === maintenance) {
+      own(name === dispatch ? 'cli' : 'maintenance');
+      plan.package = true;
+      if (name === dispatch) plan.browser = true;
+      continue;
+    }
     const renderer = name.match(rendererPath);
     if (renderer) {
+      sharedRenderChanged = true;
       own(renderer[1] || renderer[2]);
       // These mode-local helpers also serve other renderers directly.
       if (name === 'archify/renderers/erd/grid.mjs') own('class');
-      if (name === 'archify/renderers/architecture/routing.mjs') {
+      if (['routing.mjs', 'routing-geometry.mjs', 'routing-readability.mjs', 'routing-finished.mjs']
+        .some(file => name === `archify/renderers/architecture/${file}`)) {
         own('erd'); own('class');
       }
       if (renderer[2]) own('schema');
       plan.generated = plan.browser = plan.package = true;
       continue;
     }
+    if (name === 'archify/schemas/story-choreography.schema.json') {
+      media.add('story');
+      own('schema'); plan.generated = plan.browser = plan.package = true; continue;
+    }
+    if (name.startsWith('archify/story/') && storyPresentationFiles.has(name.slice('archify/story/'.length))) {
+      media.add('story');
+      own('viewer'); plan.generated = plan.browser = plan.package = true; continue;
+    }
     if (name.startsWith('archify/renderers/shared/') && renderShared.test(name.slice('archify/renderers/shared/'.length))) {
+      if (name === 'archify/renderers/shared/svg-semantics.mjs') {
+        own('svg-semantics'); own('pr'); own('viewer');
+        media.add('full'); // Trace timing and link markup reach both Viewer and Story exports.
+      }
+      if (name === 'archify/renderers/shared/diagram-semantics.mjs') own('diagram-semantics');
+      sharedRenderChanged = true;
       own('renderer'); plan.generated = plan.browser = plan.package = true; continue;
     }
+    if (reviewExport.test(name)) {
+      own('pr'); plan.browser = plan.package = true;
+      if (name === sharedSvgBaker) {
+        media.add('story');
+        own('viewer'); plan.generated = true;
+      }
+      continue;
+    }
     if (/^(viewer\/|archify\/assets\/)/.test(name)) {
-      own('viewer'); plan.generated = plan.browser = plan.webm = plan.package = true; continue;
+      if (viewerInteraction.test(name)) {
+        media.add('viewer');
+      } else if (!viewerWithoutMedia.has(name) && (name !== viewerTemplate || !viewerRebuild)) {
+        media.add('full');
+      }
+      own('viewer');
+      // Checked-in gallery, showcase, and checkout delta embed this CSS and template, not the README.
+      if ((name.startsWith('viewer/') && name !== 'viewer/README.md') || name === viewerTemplate) own('viewer-artifacts');
+      plan.generated = plan.browser = plan.package = true; continue;
+    }
+    // The companion PR Skill ships outside archify.zip, so it needs the PR
+    // authoring suites and release-identity check without packaging gates.
+    if (name.startsWith('archify-pr/')) {
+      own('pr'); own('authoring'); plan.generated = true; continue;
     }
     if (/^archify\/(SKILL\.md$|references\/|recipes\/|examples\/)/.test(name)) {
       own('authoring'); plan.generated = plan.package = true;
       if (name.startsWith('archify/recipes/')) plan.website = true;
       continue;
     }
+    if (name === 'scripts/replay-corpus.mjs') { own('corpus-replay'); continue; }
     if (/^examples\//.test(name)) { plan.generated = true; continue; }
     // Build inputs, dependencies, workflow/runner changes, filesystem/CLI helpers,
     // test fixtures and every unknown path require the complete gates.
     requireFull = true;
+    onFullPath?.(name);
   }
-  if (requireFull) return full();
-  if (archiveChanged && !plan.owners.some(owner => ['renderer', 'viewer', 'authoring', 'schema', ...modes.split('|')].includes(owner))) return full();
-  if (plan.owners.every(owner => owner === 'readme') && !plan.changedTests.length && !gates.some(name => plan[name])) plan.scope = 'docs';
+  if (requireFull) return full(!paths.every(independentMediaPath));
+  const browserTestsOnly = paths.every(name => maintainedBrowserTests.has(name));
+  const atlasOnlyCompanion = name => atlasClient.test(name) || name === atlasGuide || atlasBrowserTest(name);
+  const codeAnalysisSource = name => (name.startsWith(codeAnalysisRoot) &&
+    !name.startsWith('archify/modules/code-analysis/overlay/client/') && name !== atlasGuide) || javaBindingBenchmark.test(name);
+  const codeAnalysisCompanion = name => name.startsWith(codeAnalysisRoot) || javaBindingBenchmark.test(name) || codeAnalysisTest.test(name) ||
+    name === 'CHANGELOG.md';
+  const mixedCodeAnalysis = !browserTestsOnly && paths.find(name => (paths.some(codeAnalysisSource) || paths.some(testName => codeAnalysisTest.test(testName))) &&
+    !codeAnalysisCompanion(name));
+  if (mixedCodeAnalysis) {
+    onFullPath?.(mixedCodeAnalysis);
+    return full(!paths.every(independentMediaPath));
+  }
+  const atlasOnlyScope = paths.some(name => atlasClient.test(name) || name === atlasGuide) && paths.every(atlasOnlyCompanion);
+  plan.codeAnalysis = !browserTestsOnly && (paths.some(codeAnalysisSource) ||
+    (paths.some(name => codeAnalysisTest.test(name)) && !atlasOnlyScope)) && paths.every(codeAnalysisCompanion);
+  if (plan.codeAnalysis) {
+    own('code-analysis');
+    plan.browser = plan.package = plan.compatibility = true;
+    plan.browserProfile = 'atlas';
+    if (paths.some(name => codeAnalysisTest.test(name))) plan.windows = true;
+    plan.changedTests = plan.changedTests.filter(name => !maintainedBrowserTests.has(name));
+  }
+  plan.webm = media.size > 0;
+  if (media.size === 1 && !sharedRenderChanged) [plan.webmProfile] = media;
+  const families = plan.owners.filter(owner => Object.hasOwn(rendererBrowser, owner));
+  const focused = paths.every(name => rendererPath.test(name) || name === dispatch || name === maintenance ||
+    name === 'CHANGELOG.md' || (rootTest.test(name) &&
+      (!name.endsWith('-browser.test.mjs') || maintainedBrowserTests.has(name))));
+  if (focused && (families.length || plan.owners.includes('cli'))) {
+    const suites = families.length ? [...commonBrowser, ...families.flatMap(owner => rendererBrowser[owner])] : [];
+    if (plan.owners.includes('cli')) suites.push('visual-check', 'finalize-browser', 'diagram-quality-e2e-browser',
+      ...explainerBrowser, 'story-browser', 'code-analysis-task-browser', 'export-svg-delivery');
+    const selected = new Set([...suites.map(name => `test/${name}.test.mjs`), ...paths.filter(name => maintainedBrowserTests.has(name))]);
+    if (plan.webm) selected.delete(storyTest);
+    plan.browserProfile = 'changed';
+    plan.browserTests = [...selected];
+    plan.changedTests = plan.changedTests.filter(name => !maintainedBrowserTests.has(name));
+  } else if (explainerPresentationOnly) {
+    plan.browserProfile = 'changed';
+    const suites = explainerBrowser.map(name => `test/${name}.test.mjs`);
+    plan.browserTests = [...new Set([...suites, ...paths.filter(name => maintainedBrowserTests.has(name))])];
+    plan.changedTests = plan.changedTests.filter(name => !plan.browserTests.includes(name));
+  } else if (!plan.codeAnalysis && paths.every(name => maintainedBrowserTests.has(name))) {
+    // These suites also run their Node-only cases with Chrome available.
+    plan.changedTests = [browserGateTest];
+    plan.browserTests = paths.filter(name => name !== storyTest); // test:webm runs Story with FFmpeg.
+    plan.browser = plan.browserTests.length > 0;
+    if (plan.browser) plan.browserProfile = 'changed';
+  } else if (paths.some(name => atlasClient.test(name)) &&
+      paths.every(atlasOnlyCompanion)) {
+    plan.browserProfile = 'atlas';
+  }
+  if (plan.owners.every(owner => ['readme', 'llms', 'changelog', 'policy', 'readme-assets', 'dsh-docs'].includes(owner)) && !plan.changedTests.length && !gates.some(name => plan[name])) plan.scope = 'docs';
+  // These inputs cannot change the public CLI or its compatibility smoke.
+  // A change to the smoke itself must still exercise every supported runtime.
+  plan.compatibility = plan.codeAnalysis || (plan.scope !== 'docs' && paths.some(name =>
+    name === 'test/core-smoke.test.mjs' ||
+    !(name === 'scripts/package-archive.mjs' || name === 'scripts/replay-corpus.mjs' || rootTest.test(name) || /^(website\/|docs\/|journal\/geo-)/.test(name) ||
+      name === 'llms.txt' || /^[^/]+\.md$/.test(name))));
   return plan;
 }
 
-export function comparisonPlan({ event, ref, base }, git = args => execFileSync('git', args, { encoding: 'utf8' })) {
-  if (event === 'workflow_dispatch' || (event === 'push' && ref === 'refs/heads/main')) return classifyPaths([]);
-  if (!['pull_request', 'push'].includes(event)) return classifyPaths([]);
+const nodeInputs = new Set(['package.json', 'pnpm-lock.yaml', 'archify/package.json', 'test/core-smoke.test.mjs']);
+const nativePaths = [
+  /^archify\/renderers\/shared\/(?:path-semantics|portable-path|output-path|sidecar-path|atomic-output)\.mjs$/,
+  /^archify\/bin\/(?:cli\/(?:delivery-[^/]+|staging|finalize-command)|preview|visual-check-(?:paths|transaction)|open-artifact|recover-output)\.mjs$/,
+  /^scripts\/(?:run-windows-path-tests|windows-path-fixtures|package-archive|stage-clean-skill|build-zip)\./,
+  /^test\/(?:cli-delivery-lock|repository-evidence-replacement|(?:native-|portable-|output-|sidecar-|delivery-sidecar-)?path(?:-[^/]+)?|atomic-output-recovery|renderer-atomic-write|open-artifact)\.test\.mjs$/,
+];
+const windowsInputs = [
+  /^\.github\/(?:workflows\/(?:ci|nightly|release)\.yml|actions\/setup-pnpm\/)/,
+  /^scripts\/(?:ci-scope|run-tests|run-affected-tests|test-runner-options)\.mjs$/,
+  /^archify\/modules\/code-analysis\/(?:extract\/(?:java|kotlin)\/|bin\/task\.|lib\/task(?:-command)?\.|test\/(?:java-|task-command))/,
+  /^archify\/(?:bin\/(?:archify|cli\/(?:runtime|maintenance-commands))\.mjs|story\/(?:output|cli|tool)\.mjs|scripts\/check-update\.mjs)/,
+  /(?:^|[-/])(?:windows|shell)(?:[-./]|$)|\.(?:cmd|ps1|bat|sh|java)$/,
+  javaBindingBenchmark,
+];
+const cloudflareInputs = [
+  /(?:^|\/)cloudflare\//,
+  /(?:^|\/)(?:[^/]*cloudflare[^/]*|wrangler\.[^/]+|_headers|_redirects|_routes\.json)$/,
+  /^website\/(?:astro\.config\.mjs|scripts\/(?:site-target|publish-seo)\.mjs|src\/(?:data\/(?:site-urls|localize-html)\.mjs|layouts\/SiteLayout\.astro|scripts\/site-language\.js)|test\/deployment-target\.test\.mjs)$/,
+  /^\.github\/workflows\/ci\.yml$/,
+];
+
+function matrixPlan(paths, { tiered, forceFull } = {}) {
+  const plan = classifyPaths(forceFull ? [] : paths);
+  let browserJobs = plan.browserProfile === 'full' ? 6 : 4;
+  if (plan.browserProfile === 'changed') {
+    // Keep small selections on one runner, then aim for three files per job.
+    const files = plan.browserTests.length;
+    browserJobs = files <= 4 ? 1 : Math.min(4, Math.ceil(files / 3));
+  }
+  plan.browserShards = Array.from({ length: browserJobs }, (_, index) => index + 1);
+  if (!tiered) return { ...plan, nodeMatrix: plan.compatibility, nativePackage: true, cloudflare: plan.website };
+
+  // Unknown inputs retain complete Node and media coverage. Native and
+  // compatibility runners are independently selected by their actual inputs.
+  const touches = patterns => paths.some(name => patterns.some(pattern => pattern.test(name)));
+  plan.nodeMatrix = paths.some(name => nodeInputs.has(name));
+  plan.nativePackage = touches(nativePaths);
+  plan.windows = plan.nativePackage || touches(windowsInputs);
+  plan.cloudflare = touches(cloudflareInputs);
+  if (plan.cloudflare) plan.website = true;
+  return plan;
+}
+
+export function comparisonPlan({ event, ref, base, baseRef, fullCi }, git = args => execFileSync('git', args, { encoding: 'utf8' })) {
+  const pr = event === 'pull_request';
+  const devPush = event === 'push' && ref === 'refs/heads/dev';
+  if ((!pr && !devPush) || baseRef === 'main' || fullCi) return matrixPlan([]);
   if (!/^[0-9a-f]{40}$/.test(base || '') || /^0+$/.test(base)) {
-    if (event === 'push') return classifyPaths([]);
+    if (!pr) return matrixPlan([]);
     throw new Error('Missing or invalid PR base SHA');
   }
   try {
     // Renames retain both source and destination owners; compare trees, not merge-base.
-    return classifyPaths(git(['diff', '--no-renames', '--name-only', '-z', base, 'HEAD']).split('\0').filter(Boolean));
+    const changes = git(['diff', '--no-renames', '--name-status', '-z', base, 'HEAD']).split('\0');
+    const paths = [];
+    let forceFull = false;
+    for (let index = 0; index < changes.length - 1; index += 2) {
+      const [status, name] = changes.slice(index, index + 2);
+      if (status === 'T' || (rootTest.test(name) && status === 'D')) forceFull = true;
+      paths.push(name);
+    }
+    return matrixPlan(paths, { tiered: pr && baseRef === 'dev', forceFull });
   } catch (error) {
-    if (event === 'push') return classifyPaths([]);
+    if (!pr) return matrixPlan([]);
     throw error;
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const plan = comparisonPlan({ event: process.env.CI_EVENT_NAME, ref: process.env.CI_REF, base: process.env.CI_BASE_SHA });
+  const plan = comparisonPlan({ event: process.env.CI_EVENT_NAME, ref: process.env.CI_REF, base: process.env.CI_BASE_SHA,
+    baseRef: process.env.CI_BASE_REF, fullCi: process.env.CI_FULL === 'true' });
   console.log(`CI plan: ${JSON.stringify(plan)}`);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT,
     Object.entries(plan).map(([name, value]) => `${name}=${Array.isArray(value) ? JSON.stringify(value) : value}\n`).join(''));

@@ -77,12 +77,11 @@ test('Chrome close releases inherited process pipes after the main process exits
   const browser = browserFor(child);
   child.exitCode = 0;
   child.emit('exit', 0, null);
-  const session = assert.rejects(browser.sessionPromise, /visual-check finished/);
+  await assert.rejects(browser.sessionPromise, { transportStage: 'process exit', method: 'Target.getTargets' });
   const first = browser.close();
   const second = browser.close();
   assert.strictEqual(second, first);
   await first;
-  await session;
   assert.equal(child.stderr.destroyed, true);
   assert.equal(child.stdio[3].destroyed, true);
   assert.equal(child.stdio[4].destroyed, true);

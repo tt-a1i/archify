@@ -13,6 +13,7 @@ export function stagePublic(repo, target) {
   for (const file of files) {
     const isDocs = file.startsWith('docs/');
     const relative = file.slice(isDocs ? 'docs/'.length : 'website/public/'.length);
+    if (isDocs && relative.startsWith('evidence/')) continue;
     if (pages.has(relative)) {
       if (!isDocs) throw new Error(`Public asset shadows an Astro page: ${file}`);
       continue;
@@ -34,5 +35,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const root = fileURLToPath(new URL('../', import.meta.url));
   stagePublic(path.resolve(root, '..'), path.join(root, '.public'));
   stageSkillDistribution(path.resolve(root, '..'), path.join(root, '.public'));
-  console.log('Staged tracked public URLs; four pages are rendered by Astro.');
+  console.log('Staged tracked public URLs; Astro renders the localized site pages.');
 }

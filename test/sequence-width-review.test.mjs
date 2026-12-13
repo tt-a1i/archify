@@ -152,6 +152,26 @@ test('participant brand marks retain width advice while unrelated transforms rem
   }
 });
 
+test('a participant drilldown mark preserves width advice only with an in-card translation', t => {
+  const spec = sequence();
+  spec.meta.column_fit = 'fixed';
+  spec.participants[5].href = 'child.html';
+  const { output, html } = render(t, spec);
+  assert.match(html, /href="child\.html"/);
+  const mark = /(<g class="archify-drilldown-mark"[^>]* transform=")translate\([^)]*\)/;
+  assert.match(html, mark);
+  const { report, exitCode } = check(output);
+  assert.equal(exitCode, 0);
+  const { measured, occupiedRight, emptyRightPx, reviewSuggested } = report.composition.sequenceColumnSpace;
+  assert.deepEqual({ measured, occupiedRight, emptyRightPx, reviewSuggested },
+    { measured: true, occupiedRight: 645, emptyRightPx: 435, reviewSuggested: true });
+  for (const transform of ['translate(645 121)', 'scale(1)', 'rotate(10)', 'translate(634 121) rotate(10)']) {
+    fs.writeFileSync(output, html.replace(mark, `$1${transform}`));
+    assert.deepEqual(check(output).report.composition.sequenceColumnSpace,
+      { measured: false, reviewSuggested: false, columnFit: 'fixed' }, transform);
+  }
+});
+
 test('small conversations and a compact fixed canvas are not advised to stretch', t => {
   for (const count of [2, 3]) {
     const { output } = render(t, sequence(count));

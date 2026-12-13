@@ -6,10 +6,18 @@
        ============================================================ */
     Archify.viewerChromeLayout = (function () {
       var html = document.documentElement;
+      var toolbar = document.querySelector('.toolbar');
+      var header = document.querySelector('.container > .header');
+      var row = header && header.querySelector('.header-row');
+      var title = row && row.querySelector('h1');
       var container = document.querySelector('.diagram-container');
       var svg = container && container.querySelector(':scope > svg');
       var nav = container && container.querySelector('.diagram-nav');
       var legend = svg && svg.querySelector('[data-legend]');
+      var diagramType = svg && svg.dataset.diagramType;
+      var architecture = diagramType === 'architecture' || (svg && !diagramType && svg.dataset.readerPrimaryText === '14');
+      var workflow = diagramType === 'workflow' || (svg && !diagramType && !architecture &&
+        Boolean(svg.querySelector('[data-composition-frame-kind="lane"]')));
       var frame = 0;
       var settleFrame = 0;
       var reserve = 0;
@@ -22,6 +30,29 @@
       var probeFallbackReserve = 0;
       var lastReceipt = null;
       var SAFE_GAP = 10;
+      // 13-menus.css switches to the mobile toolbar at max-width: 720px.
+      var MOBILE_MAX_WIDTH = 720;
+      // Keep room for a line of twelve full-width characters before stacking.
+      var MIN_TITLE_EM = 12;
+
+      function fitHeader() {
+        if (!toolbar || !title || window.innerWidth <= MOBILE_MAX_WIDTH) return;
+        var tools = toolbar.getBoundingClientRect();
+        if (!usable(tools)) return;
+        var headerRect = header.getBoundingClientRect();
+        var gap = parseFloat(window.getComputedStyle(row).columnGap);
+        var space = Math.max(0, Math.ceil(headerRect.right - tools.left + gap));
+        // Keep the CSS fallback as a floor for stacking, even when the toolbar is above the title.
+        var defaultSpace = Number(window.getComputedStyle(header).getPropertyValue('--archify-toolbar-reserve-rem'))
+          * parseFloat(window.getComputedStyle(html).fontSize);
+        // The fit-content row includes the dot, gaps and any localized preset badge.
+        var extras = row.getBoundingClientRect().width - title.getBoundingClientRect().width;
+        var minimum = MIN_TITLE_EM * parseFloat(window.getComputedStyle(title).fontSize) + extras;
+        var stack = header.clientWidth - Math.max(defaultSpace, space) < minimum;
+        header.style.setProperty('--archify-toolbar-space', space + 'px');
+        header.style.setProperty('--archify-toolbar-height', tools.height + 'px');
+        header.toggleAttribute('data-toolbar-above', stack);
+      }
 
       function visible(element) {
         if (!element || element.hidden) return false;
@@ -82,7 +113,7 @@
       function eligible() {
         return Boolean(
           container && svg && nav &&
-          window.innerWidth > 720 &&
+          window.innerWidth > MOBILE_MAX_WIDTH &&
           html.getAttribute('data-embed') !== 'true' &&
           (!window.matchMedia || !window.matchMedia('print').matches) &&
           visible(nav)
@@ -152,6 +183,72 @@
         if (!lift) return rect;
         return { x: rect.x, y: rect.y + lift, left: rect.left, right: rect.right, top: rect.top + lift, bottom: rect.bottom + lift, width: rect.width, height: rect.height };
       }
+      function segmentReachesDock(start, end, rect, margin) {
+        var entry = 0;
+        var exit = 1;
+        var limits = [[rect.left, rect.right], [rect.top, rect.bottom]];
+        for (var axis = 0; axis < 2; axis += 1) {
+          var lo = limits[axis][0] - margin;
+          var hi = limits[axis][1] + margin;
+          var change = end[axis] - start[axis];
+          if (!change) {
+            if (start[axis] < lo || start[axis] > hi) return false;
+            continue;
+          }
+          var a = (lo - start[axis]) / change;
+          var b = (hi - start[axis]) / change;
+          entry = Math.max(entry, Math.min(a, b));
+          exit = Math.min(exit, Math.max(a, b));
+          if (entry > exit) return false;
+        }
+        return true;
+      }
+      function visibleWorkflowContent(element) {
+        // Detail levels can hide the entire label group while its children still have bounds.
+        for (var part = element; part; part = part.parentElement) {
+          var style = window.getComputedStyle(part);
+          if (part.hasAttribute('hidden') || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+          if (part === svg) break;
+        }
+        return true;
+      }
+      function coversDiagram(dock, amount) {
+        if (window.scrollY > 1 || (!architecture && !workflow)) return false;
+        var lifted = { left: dock.left, right: dock.right, top: dock.top - amount, bottom: dock.bottom - amount };
+        if (!intersectionArea(lifted, protectedStageRect())) return false;
+        // Measure step bodies and individual labels, leaving empty lane space available.
+        var content = svg.querySelectorAll(workflow
+          ? 'g[data-node-id] > rect, g[data-edge-from] > rect, text'
+          : 'g[data-node-id], g[data-edge-from] > rect, [data-boundary-label]');
+        if (Array.from(content).some(function (element) {
+          return intersectionArea(lifted, element.getBoundingClientRect()) > 0 && (!workflow || visibleWorkflowContent(element));
+        })) return true;
+        // Transparent hit targets copy the route points but omit data-edge-from.
+        var routes = svg.querySelectorAll(workflow
+          ? 'path[data-edge-from][data-composition-points]'
+          : 'path[data-composition-points]');
+        return Array.from(routes).some(function (edge) {
+          var matrix = edge.getScreenCTM();
+          if (!matrix) return false;
+          var scale = Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d));
+          var stroke = Number(edge.getAttribute('stroke-width')) || 1.5;
+          var pad = Math.max(8, stroke / 2) * scale;
+          var points = edge.dataset.compositionPoints.split(';').map(function (point) {
+            var coords = point.split(',').map(Number);
+            return [matrix.a * coords[0] + matrix.c * coords[1] + matrix.e, matrix.b * coords[0] + matrix.d * coords[1] + matrix.f];
+          });
+          var reachesDock = points.slice(1).some(function (end, index) {
+            var start = points[index];
+            // On short approaches a wide arrowhead can extend past the
+            // last corner. Include that overhang as well as the stroke.
+            var margin = index === points.length - 2 && edge.hasAttribute('marker-end')
+              ? Math.max(pad, 3.5 * stroke * scale, 9 * stroke * scale - Math.hypot(end[0] - start[0], end[1] - start[1]))
+              : pad;
+            return segmentReachesDock(start, end, lifted, margin);
+          });
+          return reachesDock && (!workflow || visibleWorkflowContent(edge));
+        });
+      }
       function updateLift() {
         liftFrame = 0;
         var next = 0;
@@ -159,6 +256,7 @@
           var rest = restingNavRect();
           var box = container.getBoundingClientRect();
           next = Math.round(Math.max(0, Math.min(rest.bottom - (window.innerHeight - 16), rest.top - box.top - 16)));
+          if (next && coversDiagram(rest, next)) next = 0;
         }
         if (next === lift) return;
         lift = next;
@@ -170,6 +268,7 @@
       }
       function measure() {
         frame = 0;
+        fitHeader();
         scheduleLift();
         if (probingBaseline) return null;
         if (!eligible()) return clear({ preserveBaseline: !cameraAtBaseline() });
@@ -315,7 +414,7 @@
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(reprobe).catch(function () {});
       if (typeof ResizeObserver === 'function') {
         var resizeObserver = new ResizeObserver(schedule);
-        [nav, svg, legend].forEach(function (element) { if (element) resizeObserver.observe(element); });
+        [toolbar, header, nav, svg, legend].forEach(function (element) { if (element) resizeObserver.observe(element); });
         // Camera zoom changes outer page flow without changing intrinsic SVG
         // size. Follow that box for dock placement, independently of scrolling
         // and the baseline stage-rail measurement.

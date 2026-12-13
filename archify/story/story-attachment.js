@@ -28,9 +28,11 @@
     const appearanceObserver=new MutationObserver(syncAppearance);
     appearanceObserver.observe(root,{attributes:true,attributeFilter:['data-theme','data-preset','style','class']});
     if(diagram.querySelector('svg'))appearanceObserver.observe(diagram.querySelector('svg'),{attributes:true,attributeFilter:['data-theme','data-preset','style','class']});
-    const controls=element('div','story-panel-controls'),play=element('button','','Play'),range=element('input'),clock=element('span','story-panel-clock','0:00'),sound=element('button','','Sound on');
+    const controls=element('div','story-panel-controls'),play=element('button','','Play'),track=element('div','story-panel-track'),range=element('input'),clock=element('span','story-panel-clock','00:00 / 00:00'),sound=element('button','','Sound on');
     range.type='range';range.min=0;range.step=1/60;range.value=0;range.setAttribute('aria-label','Story playback position');
-    play.type=sound.type='button';sound.setAttribute('aria-pressed','true');controls.append(play,range,clock,sound);panel.append(controls);
+    play.type=sound.type='button';
+    play.setAttribute('aria-pressed','false');sound.setAttribute('aria-pressed','true');
+    track.append(range);controls.append(play,track,clock,sound);panel.append(controls);
     for(const control of [play,range,sound])control.disabled=true;
     const modes=Archify.motionGovernor.capable?['live','still','story']:['still','story'];
     const selectedMode=()=>view==='story'?'story':Archify.motionGovernor.mode();
@@ -61,7 +63,13 @@
     async function ensurePlayer(){
       if(loading)return loading;
       player=element('iframe');player.title='Diagram story';player.allow='autoplay';loading=loadFrame(player);panel.prepend(player);
-      try{const win=await loading;range.max=win.Story.duration;for(const control of [play,range,sound])control.disabled=false;return win;}catch(error){player.remove();player=undefined;loading=undefined;throw error;}
+      try{
+        const win=await loading;
+        range.max=win.Story.duration;
+        track.prepend(win.document.querySelector('.timeline-ticks').cloneNode(true));
+        for(const control of [play,range,sound])control.disabled=false;
+        return win;
+      }catch(error){player.remove();player=undefined;loading=undefined;throw error;}
     }
     async function setView(next,{persist=false}={}){
       if(!['live','still','story'].includes(next))throw Error('Unknown Viewer mode.');
@@ -77,15 +85,27 @@
       }
       return state();
     }
-    const format=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+    const format=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0');
     function state(){const story=player?.contentWindow?.Story,metrics=story?.metrics();return {view,playing:!!metrics?.playing,time:metrics?.audioTime||0,duration:story?.duration||0,sound:metrics?.sound??true};}
     function tick(){
-      if(view==='story'&&player?.contentWindow?.storyReady){const s=state();if(!scrubbing)range.value=s.time;play.textContent=s.playing?'Pause':'Play';clock.textContent=format(s.time)+' / '+format(s.duration);sound.textContent=s.sound?'Sound on':'Sound off';sound.setAttribute('aria-pressed',String(s.sound));}
+      if(view==='story'&&player?.contentWindow?.storyReady){
+        const s=state(),time=Math.min(s.time,s.duration);
+        if(!scrubbing)range.value=time;
+        if(s.duration>0)range.style.setProperty('--progress',(range.valueAsNumber/s.duration*100).toFixed(2)+'%');
+        const timeLabel=format(time)+' / '+format(s.duration);
+        if(clock.textContent!==timeLabel)clock.textContent=timeLabel;
+        if(play.getAttribute('aria-pressed')!==String(s.playing)){
+          play.textContent=s.playing?'Pause':'Play';play.setAttribute('aria-pressed',String(s.playing));
+        }
+        if(sound.getAttribute('aria-pressed')!==String(s.sound)){
+          sound.textContent=s.sound?'Sound on':'Sound off';sound.setAttribute('aria-pressed',String(s.sound));
+        }
+      }
       if(view==='story')controlFrame=requestAnimationFrame(tick);
     }
     play.onclick=async()=>{try{const win=await ensurePlayer();if(win.Story.metrics().playing)win.Story.pause();else await win.Story.play();}catch(error){showError(error);}};
     const beginScrub=()=>{if(scrubbing)return;scrubbing=true;wasPlaying=state().playing;player?.contentWindow?.Story?.pause();};
-    range.onpointerdown=beginScrub;range.oninput=()=>{beginScrub();player?.contentWindow?.Story?.seek(Number(range.value));};
+    range.oninput=()=>{beginScrub();player?.contentWindow?.Story?.seek(range.valueAsNumber);};
     range.onchange=()=>{scrubbing=false;if(wasPlaying)player.contentWindow.Story.play();wasPlaying=false;};
     range.onpointercancel=()=>{scrubbing=false;wasPlaying=false;};
     sound.onclick=()=>{const story=player.contentWindow.Story;story.setSound(!story.metrics().sound);};
@@ -95,31 +115,49 @@
       if(['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();event.stopImmediatePropagation();const story=player?.contentWindow?.Story;story?.pause();story?.seek(state().time+(event.key==='ArrowLeft'?-2:2));}
     },true);
     document.querySelector('#btn-present')?.addEventListener('click',event=>{if(view!=='story')return;event.preventDefault();event.stopImmediatePropagation();(document.fullscreenElement?document.exitFullscreen():panel.requestFullscreen()).catch(showError);},true);
-    const section=element('div','export-menu-section'),videoButton=element('button'),videoCopy=element('span','export-item-copy');
-    section.lang='en';section.setAttribute('role','group');section.setAttribute('aria-label','Story');videoButton.type='button';videoButton.dataset.action='story-video';videoButton.setAttribute('role','menuitem');videoButton.tabIndex=-1;
-    videoCopy.append(element('strong','','Story video'),element('small','hint','1080p · 60 fps'));videoButton.append(videoCopy);section.append(videoButton);exportMenu.append(section);
-    const nativeVideo=exportMenu.querySelector('[data-format="webm"]');if(nativeVideo)videoButton.style.setProperty('--story-export-icon',getComputedStyle(nativeVideo,'::before').maskImage);
+    const defaultFormat='webm',section=element('div','export-menu-section');
+    section.lang='en';section.setAttribute('role','group');section.setAttribute('aria-label','Story');
+    const nativeVideo=exportMenu.querySelector('[data-format="webm"]');
+    const videoButtons=[[defaultFormat,'WebM'],['mp4','MP4']].map(([format,label])=>{
+      const button=element('button'),copy=element('span','export-item-copy');
+      button.type='button';button.dataset.action='story-video';button.dataset.storyFormat=format;button.setAttribute('role','menuitem');button.tabIndex=-1;
+      copy.append(element('strong','','Story video · '+label),element('small','hint','1080p · 60 fps'));button.append(copy);
+      if(nativeVideo)button.style.setProperty('--story-export-icon',getComputedStyle(nativeVideo,'::before').maskImage);
+      button.onclick=()=>{if(!button.disabled)downloadVideo(format).catch(showError);};
+      section.append(button);return button;
+    });
+    exportMenu.append(section);
     const status=element('div','story-export-status'),statusText=element('span'),cancel=element('button','','Cancel');status.lang='en';status.setAttribute('role','status');status.hidden=true;cancel.type='button';status.append(statusText,cancel);document.body.append(status);cancel.onclick=()=>job?.abort();
     function message(text,cancellable=false){clearTimeout(statusTimer);status.hidden=false;statusText.textContent=text;cancel.hidden=!cancellable;if(!cancellable)statusTimer=setTimeout(()=>status.hidden=true,6000);}
     function showError(error){message(error.name==='AbortError'?'Export cancelled.':error.message||String(error));}
     async function render(kind,options={}){
-      if(job)throw Error('A story export is already running.');job=new AbortController();const controller=job,frame=element('iframe','story-render-frame');frame.title='Story export';frame.setAttribute('aria-hidden','true');
-      videoButton.disabled=true;message(kind==='video'?'Preparing story video · 1080p · 60 fps…':'Exporting story image…',true);
+      const writer=kind==='video'?options.writer:undefined;
+      if(job){try{await writer?.abort();}catch{}throw Error('A story export is already running.');}job=new AbortController();const controller=job,frame=element('iframe','story-render-frame');frame.title='Story export';frame.setAttribute('aria-hidden','true');
+      videoButtons.forEach(button=>{button.disabled=true;});message(kind==='video'?'Preparing story video · 1080p · 60 fps…':'Exporting story image…',true);
       const sourceTime=options.time??state().time,ready=loadFrame(frame,appearance(),true);document.body.append(frame);
       try{
         const win=await ready;win.Story.setSound(false);
-        const blob=kind==='video'?await win.StoryExport.video({...options,signal:controller.signal,onProgress:event=>{message('Exporting story video · '+Math.round(event.fraction*100)+'% · 1080p · 60 fps',true);options.onProgress?.(event);}}):await win.StoryExport.image({time:sourceTime,signal:controller.signal,format:kind});
-        root.dataset.lastStoryExportFormat=kind==='video'?'webm':kind;root.dataset.lastStoryExportWidth='1920';root.dataset.lastStoryExportHeight='1080';root.dataset.lastStoryExportFps=kind==='video'?'60':'0';root.dataset.lastStoryExportBytes=blob.size;
-        message('Story '+(kind==='video'?'video':'image')+' exported.');return new Blob([blob],{type:blob.type});
-      }catch(error){showError(error);throw error;}
-      finally{frame.remove();job=undefined;videoButton.disabled=false;}
+        const format=options.format??defaultFormat;
+        const videoOptions={...options,format,signal:controller.signal,onProgress:event=>{message('Exporting story video · '+Math.round(event.fraction*100)+'% · '+format.toUpperCase()+' · 1080p · 60 fps',true);options.onProgress?.(event);}};
+        const blob=kind==='video'?(writer?await win.StoryExport.writeVideo(writer,videoOptions):await win.StoryExport.video(videoOptions)):await win.StoryExport.image({time:sourceTime,signal:controller.signal,format:kind});
+        if(controller.signal.aborted)throw new DOMException('Export cancelled.','AbortError');
+        if(writer)await writer.close();
+        root.dataset.lastStoryExportFormat=kind==='video'?format:kind;root.dataset.lastStoryExportWidth='1920';root.dataset.lastStoryExportHeight='1080';root.dataset.lastStoryExportFps=kind==='video'?'60':'0';root.dataset.lastStoryExportBytes=blob.size;
+        message('Story '+(kind==='video'?'video':'image')+' exported.');return writer?blob:new Blob([blob],{type:blob.type});
+      }catch(error){try{await writer?.abort(error);}catch{}showError(error);throw error;}
+      finally{frame.remove();job=undefined;videoButtons.forEach(button=>{button.disabled=false;});}
     }
-    async function downloadVideo(){
-      Archify.exportMenu.close(true);const blob=await render('video'),url=URL.createObjectURL(blob),link=element('a');
-      link.href=url;link.download=document.title.replace(/[<>:"/\\|?*]/g,'-').slice(0,80)+'-story.webm';link.hidden=true;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);return blob;
+    async function downloadVideo(format){
+      Archify.exportMenu.close(true);
+      const ext='.'+format,filename=document.title.replace(/[<>:"/\\|?*]/g,'-').slice(0,80)+'-story'+ext;
+      if(typeof showSaveFilePicker==='function'){
+        const handle=await showSaveFilePicker({suggestedName:filename,types:[{description:(format==='webm'?'WebM':'MP4')+' video',accept:{['video/'+format]:[ext]}}]});
+        const writer=await handle.createWritable();return render('video',{writer,format});
+      }
+      const blob=await render('video',{format}),url=URL.createObjectURL(blob),link=element('a');
+      link.href=url;link.download=filename;link.hidden=true;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);return blob;
     }
-    videoButton.onclick=()=>{if(!videoButton.disabled)downloadVideo().catch(showError);};
-    Archify.story={setView,state,seek:time=>player?.contentWindow?.Story?.seek(time),play:async()=>{await setView('story');if(view==='story')return player.contentWindow.Story.play();},pause:()=>player?.contentWindow?.Story?.pause(),setSound:on=>player?.contentWindow?.Story?.setSound(on),exportVideo:options=>render('video',options),exportPNG:options=>render('png',options),cancelExport:()=>job?.abort(),defaults:{width:1920,height:1080,fps:60}};
+    Archify.story={setView,state,seek:time=>player?.contentWindow?.Story?.seek(time),play:async()=>{await setView('story');if(view==='story')return player.contentWindow.Story.play();},pause:()=>player?.contentWindow?.Story?.pause(),setSound:on=>player?.contentWindow?.Story?.setSound(on),exportVideo:options=>render('video',options),exportPNG:options=>render('png',options),cancelExport:()=>job?.abort(),defaults:{width:1920,height:1080,fps:60,format:defaultFormat}};
     refresh();
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',start,{once:true});else start();

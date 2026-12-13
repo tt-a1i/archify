@@ -129,7 +129,7 @@ per blocked label. If neither row fits, the original diagnostic remains.
 
 - Use stages for data lifecycle boundaries: source, ingest, process, store,
   consume.
-- Place nodes by stage index and row index; do not hand-place raw SVG for the
+- Place nodes by stage index. Omit row indices for automatic ordering or pin them to keep a specific reading order. Do not hand-place raw SVG for the
   common case.
 - Use flow labels to name the data asset, not the transport primitive:
   `clickstream`, `identity map`, `normalized facts`, `feature vectors`.

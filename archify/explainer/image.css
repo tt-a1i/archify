@@ -1,0 +1,6 @@
+*,*::before,*::after{animation:none!important;transition:none!important}
+[data-export-table-scroll],[data-export-table-ancestor]{width:auto!important;inline-size:auto!important;max-width:none!important;max-inline-size:none!important;flex-basis:auto!important;height:auto!important;max-height:none!important;block-size:auto!important;max-block-size:none!important;overflow:visible!important}
+[data-export-table-scroll]{overflow-x:auto!important}
+[data-export-wrap-ancestor],.export-code,.export-diff{height:auto!important;max-height:none!important;block-size:auto!important;max-block-size:none!important;overflow-y:visible!important}
+.export-code,.export-diff{overflow:visible!important}
+.export-code,.export-code *,.export-diff code,.export-diff code *{white-space:pre-wrap!important;overflow-wrap:anywhere!important}

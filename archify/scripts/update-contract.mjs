@@ -1,6 +1,6 @@
 export const SKILL_ID = 'archify';
 export const EXPECTED_REPOSITORY = 'https://github.com/tt-a1i/archify';
-export const DEFAULT_MANIFEST_URL = 'https://tt-a1i.github.io/archify/skill-updates/archify/stable.json';
+export const DEFAULT_MANIFEST_URL = 'https://archify.si/skill-updates/archify/stable.json';
 
 const CONTROL_OR_BIDI = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
 const HEX_40 = /^[a-f0-9]{40}$/;

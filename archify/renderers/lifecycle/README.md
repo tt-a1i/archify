@@ -44,7 +44,7 @@ The geometry follows from the structure alone:
 | Main path | One left-to-right row. Each gap fits its transition label. The first state receives the UML initial marker. |
 | Loops and skips | A transition between two non-consecutive main-path states (or back to an earlier one, or a self-transition) is an arc above the row. Shorter arcs nest inside longer ones; ports order so an outer riser never crosses an inner arc. |
 | Other states | One row per distance from the main path. A state starts under the states it connects to in the row above; overlapping states pack side by side. |
-| Between rows | Orthogonal routes through a shared gap. Horizontal runs take separate tracks, chosen to minimise crossings; near-vertical routes snap straight or widen to a readable jog. |
+| Between rows | Orthogonal routes through a shared gap. Horizontal runs take separate tracks, chosen to minimise crossings; near-vertical routes snap straight or widen to a readable jog. A crowded return from the last row to the initial state can use the outside margin when its route and label fit there. |
 | Shared exits | A target with exactly one group of identical label, note and variant from at least two main-path phases shares an exit: consecutive phases receive a dashed composite frame, as in a UML superstate; non-consecutive phases share a bus with junction dots. Other exits keep separate connectors and their own labels. If several groups qualify for the same target, all exits stay separate. |
 | Same lower row | Neighbours connect side to side, parallel transitions fanning out around the shared edge (at most five per pair of states). Dense parallel labels and notes increase their lane spacing and the height of that lower row to keep clear; other pairs loop under the row. |
 | Labels | Above main-path arrows, on arc and loop runs, otherwise beside the segment next to the lower state. Every label keeps clear of other routes, states and labels; if one cannot, lower-row and route spacing grow and layout repeats, for at most five rounds. Main-path gaps stop growing before their minimum row width exceeds the text readability budget; gaps still fit their transition text. |
@@ -99,6 +99,11 @@ remain subject to the corridor check.
 - Treat the main path as the story: about six phases at most.
 - Put interruptions, waits and exits off the main path; the renderer places them.
 - Give an exit shared by several phases one label, such as “cancel”.
-- A recoverable failure needs a real transition back.
+- If the same attempt resumes, draw a transition back to an active state.
+  A “retry” card alone leaves the failure terminal.
+- If retry creates a new attempt ID, give the old attempt’s `failed` state no
+  outgoing transitions. Even `failed` → `queued` removes its final border.
+  Branch before `failed` to a separate terminal handoff outcome, or use a
+  Workflow with separate attempt lanes to show both attempts in full.
 - Use `success` for completion, `failure` for failure exits, `waiting` for
   pauses, and `decision` for quality gates.

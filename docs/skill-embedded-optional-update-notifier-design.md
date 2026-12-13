@@ -112,9 +112,11 @@ archify/
 外部组件：
 
 ```text
-https://tt-a1i.github.io/archify/skill-updates/archify/stable.json
+https://archify.si/skill-updates/archify/stable.json
 <system-cache-dir>/archify-skill/version-<version-sha256-prefix>/committed-<generation>/state.json
 ```
+
+迁移说明：新版本使用 `https://archify.si/skill-updates/archify/stable.json`，已发布的旧版本仍读取 `https://tt-a1i.github.io/archify/skill-updates/archify/stable.json`；GitHub Pages 需在过渡期内继续提供该文件，不增加回退逻辑。
 
 职责划分：
 
@@ -173,7 +175,7 @@ flowchart TD
   "source": {
     "repository": "https://github.com/tt-a1i/archify"
   },
-  "updateManifestUrl": "https://tt-a1i.github.io/archify/skill-updates/archify/stable.json"
+  "updateManifestUrl": "https://archify.si/skill-updates/archify/stable.json"
 }
 ```
 
@@ -346,7 +348,7 @@ Agent 只在提醒已经对用户可见后运行 `--ack "<eventKey>"`。成功 s
 
 | 参数 | 默认值 |
 |---|---:|
-| 正常检查 TTL | 72 小时 |
+| 正常检查 TTL | 24 小时 |
 | 随机 jitter | ±20% |
 | HTTP 总超时 | 1000 毫秒 |
 | 单次检查重试 | 0 |
@@ -420,7 +422,7 @@ v0.1 只实现“忽略”和“查看变更”。Snooze/Skip 不预留运行时
 
 ### 15.1 最小网络披露
 
-检查器在成功检查后的 72 小时 ±20% TTL 到期时，才会再次向固定的 `https://tt-a1i.github.io/archify/skill-updates/archify/stable.json` 执行静态无条件 `GET`；失败后若 Skill 再次被激活，则在首次 6 小时、后续 24 小时退避到期时允许重试。它不回传服务端 `ETag`，也不上传：
+检查器在成功检查后的 24 小时 ±20% TTL 到期时，才会再次向固定的 `https://archify.si/skill-updates/archify/stable.json` 执行静态无条件 `GET`；失败后若 Skill 再次被激活，则在首次 6 小时、后续 24 小时退避到期时允许重试。它不回传服务端 `ETag`，也不上传：
 
 - 本地安装版本。
 - Agent 宿主名称。
@@ -537,10 +539,10 @@ v0.1 达到以下条件后可进入小范围发布：
 
 本仓库原先由 `main:/docs` 直接发布；该模式不会等待普通 CI，因此不能承载 manifest 的发布门禁。启用本方案前，仓库管理员必须在 **Settings → Pages → Build and deployment → Source** 将来源一次性切换为 **GitHub Actions**。仓库内的 `deploy-pages` job 只在 `main` push 上运行，并显式依赖全部测试、ZIP freshness、包内 smoke 与 published-manifest 门禁；切换前不得发布新的 stable manifest。稳定版必须按以下顺序发布：
 
-1. 发布准备提交更新包版本、Changelog 与确定性 `archify.zip`，但 `docs/skill-updates/archify/stable.json` 仍保留紧邻的上一稳定版。
-2. stable tag 工作流拒绝任何已经等于或高于待发布版本的公共 manifest，然后烟测并创建带 `archify.zip` 资产的 GitHub Release。
+1. 发布准备提交更新包版本和 Changelog，根目录不再追踪 `archify.zip`， `docs/skill-updates/archify/stable.json` 仍保留紧邻的上一稳定版。
+2. stable tag 工作流拒绝任何已经等于或高于待发布版本的公共 manifest，然后从 tag 独立构建两次，逐字节比对通过后解压烟测，再将同一份 `archify.zip` 上传到 GitHub Release。
 3. Release 成功后，单独提交 manifest 跟进变更，填入该 tag 的 `archify` tree SHA、最终 Release 资产 SHA-256，以及 annotated tag 的 canonical UTC tagger time。GitHub Release `published_at` 只作为运营观测值，不进入 v0.1 运行时身份。
-4. 后续 commit 更新 `stable.json`。CI 通过 GitHub API 要求 manifest 精确等于当前 latest stable Release（不是任意历史 Release），确认目标非 draft、非 prerelease，下载其中的 `archify.zip`，并要求它逐字节等于目标 tag 根目录提交的 `archify.zip`。从首个携带确定性构建器的 v2.16.0 起，CI 还会在独立 worktree 从该 tag 重建 ZIP，并再次逐字节比较；仅历史 bootstrap v2.15.0 允许以 tagged blob 作为闭环。最后再把资产 SHA-256 与 manifest、目标 tag 的 `archify` tree 同时核对。该门禁证明的是 manifest 部署时点的 Release 资产、tagged ZIP、确定性重建结果与 manifest 一致；如果仓库尚未启用 GitHub immutable releases，资产在部署后替换不会自动触发复验，Release 页面因而可能暴露与 manifest digest 不同的字节。v0.1 将其列为发布运营残余风险：维护者不得替换已发布资产，任何资产变更都必须使用新版本、新 tag 和新 manifest；公开启用前应优先启用并验证 immutable release。发布准备阶段可暂时保留上一版，而新 Release 建立后的下一次 `main` push 必须完成 manifest 跟进，不能无限期滞后。
+4. 后续 commit 更新 `stable.json`。CI 通过 GitHub API 要求 manifest 精确等于当前 latest stable Release（不是任意历史 Release），确认目标非 draft、非 prerelease，下载其中的 `archify.zip`。CI 在独立 worktree 从 tag 确定性重建 ZIP，要求与发布资产逐字节一致。v3.3.5 及更早的版本还必须与 tag 根目录的 `archify.zip` 一致，仅 v2.15.0 免于重建。v3.3.5 之后的 tag 必须不含根目录 `archify.zip`。CI 同时核对 manifest 中的资产 SHA-256、Skill tree SHA 和 annotated tag 时间。该门禁证明的是 manifest 部署时点的资产与对应版本的发布契约一致；如果仓库尚未启用 GitHub immutable releases，资产在部署后替换不会自动触发复验，Release 页面因而可能暴露与 manifest digest 不同的字节。v0.1 将其列为发布运营残余风险：维护者不得替换已发布资产，任何资产变更都必须使用新版本、新 tag 和新 manifest；公开启用前应优先启用并验证 immutable release。发布准备阶段可暂时保留上一版，而新 Release 建立后的下一次 `main` push 必须完成 manifest 跟进，不能无限期滞后。
 5. 只有全部 CI job 成功，`deploy-pages` 才上传 `docs/` artifact 并公开新候选；部署前还会确认本次 `GITHUB_SHA` 仍是远端 `main`，因此完成较晚的旧 workflow run 不能把站点回滚。PR、失败或已过时的 `main` push 与分支发布源都没有部署路径。
 
 release identity 只允许公共 manifest 等于最新稳定版，或在稳定版发布准备窗口中暂时等于紧邻的上一稳定版；更旧版本不能借两阶段流程长期滞后。工作流失败时，公共 manifest 仍指向上一条完整 Release，不会提醒用户访问尚不存在的发布说明。
@@ -568,7 +570,7 @@ release identity 只允许公共 manifest 等于最新稳定版，或在稳定�
 - 本地 `skill-release.json`。
 - 远端 `stable.json`。
 - 无依赖检查脚本。
-- 72 小时 TTL、无条件 GET、1 秒超时、失败静默。
+- 24 小时 TTL、无条件 GET、1 秒超时、失败静默。
 - SemVer 更新资格判断、digest 事件身份和确认后去重。
 - Agent 提醒后继续原任务。
 - 只提供发布说明，不执行更新。
@@ -594,7 +596,7 @@ release identity 只允许公共 manifest 等于最新稳定版，或在稳定�
 实现分支为便于代码评审，先采用以下可撤销决策：
 
 1. 纯 Skill 激活增加一次本地检查器调用；网络频率由缓存限制。
-2. 正常 TTL 为 72 小时，带随机 ±20% jitter。
+2. 正常 TTL 为 24 小时，带随机 ±20% jitter。
 3. 采用 offered/acknowledged 两阶段确认，只有可见提醒之后才去重。
 4. 同一安装版本下，相同 ZIP digest 确认后不再提醒；不同安装版本状态分片。
 5. v0.1 不实现或预留 Snooze/Skip 状态字段。

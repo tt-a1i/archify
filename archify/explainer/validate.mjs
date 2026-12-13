@@ -1,29 +1,49 @@
 import { explainer as validateGenerated } from '../renderers/shared/generated-validators.mjs';
+import { malformedTextDiagnostics } from '../renderers/shared/engineering-profiles.mjs';
+import { NODE_COLLECTIONS } from '../renderers/shared/node-collections.mjs';
 import { validateSchema } from '../renderers/shared/validator.mjs';
 import { parseInline } from './inline.mjs';
 import { lintExplainerWriting } from './writing.mjs';
 import { parseExplainerDiff } from './diff.mjs';
 import { compileExplainerChart } from './charts.mjs';
+import { inlineDiagramDiagnostic, shorthandLineFor } from './diagrams.mjs';
 
 const ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
-const READER_IDS = new Set(['board','diagram-dialog','diagram-dialog-title','toast']);
-const NODE_KEYS = {architecture:'components',sequence:'participants',lifecycle:'states',erd:'entities',class:'types',timeline:'events',waterfall:'spans',workflow:'nodes',dataflow:'nodes',tree:'nodes'};
-const EDGE_KEYS = {architecture:'connections',sequence:'messages',lifecycle:'transitions',erd:'relationships',class:'relationships',workflow:'edges',dataflow:'edges'};
+const READER_IDS = new Set(['board','diagram-dialog','diagram-dialog-title','toast','archify-explainer-prepared']);
+const EDGE_KEYS = {architecture:'connections',sequence:'messages',lifecycle:'transitions',erd:'relationships',class:'relationships',workflow:'edges',dataflow:'flows'};
 const at = (document,pointer) => pointer.split('/').slice(1).reduce((value,key)=>value?.[key.replaceAll('~1','/').replaceAll('~0','~')],document);
 
 /** Structural and semantic author validation; resource preparation owns byte and Git verification.
  * Deferred references into external native files are checked after prepareExplainerDiagrams.
  */
-export function validateExplainer(document, {sourceMap = {}, inputPath, writingMode = 'warn'} = {}) {
+export function validateExplainer(document, {sourceMap = {}, inputPath, writingMode = 'warn', diagramOrigins, quality} = {}) {
   const diagnostics = [], entries = [];
-  function location(pointer,component,panelId) {
+  function location(pointer,component,panelId,{sourceMap:map=sourceMap,sourcePath:input=inputPath}={}) {
     let key=pointer, value;
-    while(value===undefined) { value=sourceMap instanceof Map?sourceMap.get(key):sourceMap[key]; if(!key)break;key=key.slice(0,key.lastIndexOf('/')); }
-    return {line:value?.line || 1,column:value?.column || 1,component,path:pointer,...(panelId?{panelId}:{}),...(inputPath?{input:inputPath}:{})};
+    while(value===undefined) { value=map instanceof Map?map.get(key):map[key]; if(!key)break;key=key.slice(0,key.lastIndexOf('/')); }
+    return {line:value?.line || 1,column:value?.column || 1,component,path:pointer,...(panelId?{panelId}:{}),...(input?{input}:{})};
   }
   function fail(code,pointer,component,reason,example,panelId) {
     diagnostics.push({code:`explainer/${code}`,severity:'error',message:reason,subject:location(pointer,component,panelId),
       evidence:{reason,example},supportedFixes:[`Use a valid form, for example: ${example}`]});
+  }
+  if ((quality || document?.meta?.quality_profile) === 'showcase') {
+    const malformed = malformedTextDiagnostics(document, 'explainer/malformed-text', pointer => {
+      const panelPath = pointer.match(/^\/panels\/\d+/u)?.[0];
+      const blockPath = pointer.match(/^\/panels\/\d+\/blocks\/\d+/u)?.[0];
+      const component = blockPath ? at(document, blockPath)?.type || 'block'
+        : panelPath ? 'panel' : pointer.startsWith('/answer/') ? 'answer' : pointer.startsWith('/sources/') ? 'source' : 'document';
+      return location(pointer, component, panelPath ? at(document, panelPath)?.id : undefined);
+    }).map(entry => {
+      const match = entry.subject.path.match(/^(\/panels\/\d+\/blocks\/\d+)\/spec(\/.*)$/u);
+      if (!match) return entry;
+      const [, blockPath, nativePath] = match;
+      const line = shorthandLineFor(at(document, blockPath)?.spec, nativePath);
+      if (line === undefined) return entry;
+      return { ...entry, subject: { ...location(blockPath, entry.subject.component, entry.subject.panelId), line, column: 1 },
+        supportedFixes: [`Edit the diagram shorthand on line ${line} to remove or replace the malformed character, then rerun validation.`] };
+    });
+    if (malformed.length) return { ok: false, diagnostics: malformed };
   }
   if(!validateGenerated(document)) {
     const seen=new Set();
@@ -58,7 +78,7 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
     if(!ID.test(value)||value.length>100)fail('id',pointer,component,'IDs require an ASCII letter followed by letters, digits, hyphens or underscores.','id=request-path',panelId);
     if(registry.has(value))fail('duplicate-id',pointer,component,'This identity is already used. Use an explicit distinct ID.','id=request-path-branch',panelId);
     registry.set(value,{pointer,component,panelId});
-    if(registry===targets&&(value.startsWith('explainer-')||READER_IDS.has(value)))fail('reserved-id',pointer,component,'This identity is reserved for reader controls or generated footnotes.','id=request-path',panelId);
+    if(registry===targets&&(value.startsWith('explainer-')||READER_IDS.has(value)||(value==='colophon-star-tip'&&document.meta?.feedback_links!==false)))fail('reserved-id',pointer,component,'This identity is reserved for reader controls or generated footnotes.','id=request-path',panelId);
   }
   for(const [si,source]of document.sources.entries())id(source.id,`/sources/${si}/id`,'source',undefined,sourceIds);
   for(const [pi,panel]of document.panels.entries()) {
@@ -71,7 +91,13 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
           if(block.spec.diagram_type!==block.diagramType)fail('diagram-type',`${bp}/spec/diagram_type`,block.type,'The native specification must match the declared diagram type.','@sequence source=request.sequence.json',panel.id);
           try{validateSchema(block.diagramType,block.spec);}catch(error){
             invalidNative.add(block);
-            for(const entry of error.archifyDiagnostics||[])diagnostics.push({...entry,code:`explainer/native-${entry.code}`,subject:location(`${bp}/spec${entry.subject?.path==='/'?'':entry.subject?.path||''}`,block.type,panel.id),evidence:{...entry.evidence,reason:entry.message,example:`Use valid native ${block.diagramType} JSON.`}});
+            const origin=diagramOrigins?.get(bp);
+            for(const entry of error.archifyDiagnostics||[]){
+              const {pointer,supportedFixes}=inlineDiagramDiagnostic(entry,origin?.pointer || bp,block.spec);
+              diagnostics.push({...entry,code:`explainer/native-${entry.code}`,subject:location(pointer,block.type,panel.id,origin),
+                evidence:{...entry.evidence,reason:entry.message,example:`Use valid native ${block.diagramType} JSON.`,native:entry,
+                  ...(origin && origin.pointer !== bp ? {assembledPath:bp + pointer.slice(origin.pointer.length)} : {})},supportedFixes});
+            }
           }
         }
       }
@@ -85,14 +111,24 @@ export function validateExplainer(document, {sourceMap = {}, inputPath, writingM
     if(!registry.has(value))fail('unresolved-reference',pointer,component,'The referenced identity does not exist or has the wrong component type.',example,panelId);
   }
   function references(values,pointer,component,panelId,registry,example) {
-    const seen=new Set();for(const [i,value]of (values||[]).entries()) {reference(value,`${pointer}/${i}`,component,panelId,registry,example);if(seen.has(value))fail('duplicate-reference',`${pointer}/${i}`,component,'Each reference may occur only once.','Use each ID once.',panelId);seen.add(value);}
+    const seen = new Set();
+    for (const [i, value] of (values || []).entries()) {
+      if (registry) reference(value, `${pointer}/${i}`, component, panelId, registry, example);
+      if (seen.has(value)) fail('duplicate-reference', `${pointer}/${i}`, component, 'Each reference may occur only once.', 'Use each ID once.', panelId);
+      seen.add(value);
+    }
   }
   function diagramTarget(target,pointer,component,panelId) {
     if (target.node !== undefined && target.route !== undefined) fail('diagram-target-exclusive',pointer,component,'A diagram target cannot select a node and a route at the same time.','{"diagram":"request-path","node":"api"} or {"diagram":"request-path","route":["api","redis"]}',panelId);
     reference(target.diagram,`${pointer}/diagram`,component,panelId,diagrams,'Use the ID of a diagram block, such as request-path.');
-    const diagram=diagrams.get(target.diagram);if(!diagram?.block.spec||invalidNative.has(diagram.block))return;
+    const diagram=diagrams.get(target.diagram);
+    if (!diagram?.block.spec || invalidNative.has(diagram.block)) {
+      // External edge IDs are resolved against the prepared diagram.
+      if (target.edges) references(target.edges, `${pointer}/edges`, component, panelId);
+      return;
+    }
     const spec=diagram.block.spec;
-    const nodes=new Set((spec[NODE_KEYS[diagram.block.diagramType]]||[]).map(node=>node.id));
+    const nodes=new Set((spec[NODE_COLLECTIONS[diagram.block.diagramType]]||[]).map(node=>node.id));
     const edges=spec[EDGE_KEYS[diagram.block.diagramType]]||[];
     if(target.node!==undefined&&!nodes.has(target.node))fail('diagram-node',`${pointer}/node`,component,'The node does not exist in the authored native diagram.','node=api',panelId);
     for(const node of target.route||[])if(!nodes.has(node))fail('diagram-route',`${pointer}/route`,component,'A route endpoint does not exist in the authored native diagram.','route=api~redis',panelId);

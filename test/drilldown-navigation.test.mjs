@@ -6,13 +6,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { architecture as validateArchitecture } from '../archify/renderers/shared/generated-validators.mjs';
+import { svgRootAttrs as legacySvgRootAttrs } from '../archify/renderers/shared/cli.mjs';
 import {
   isSiblingHtmlHref,
   normalizeDrilldowns,
   resolveNodeDrilldowns,
   focusNodeAttrs,
   svgRootAttrs,
-} from '../archify/renderers/shared/cli.mjs';
+} from '../archify/renderers/shared/svg-semantics.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -107,6 +108,23 @@ test('focusNodeAttrs and svgRootAttrs emit drilldown hooks', () => {
   assert.match(root, /data-parent-href="overview\.html"/);
   const rejected = svgRootAttrs({ title: 'Child', parentHref: '../escape.html' });
   assert.doesNotMatch(rejected, /data-parent-href=/);
+});
+
+test('both svgRootAttrs entry points honor the quality profile precedence', (t) => {
+  assert.equal(legacySvgRootAttrs, svgRootAttrs);
+  const previous = process.env.ARCHIFY_QUALITY_PROFILE;
+  t.after(() => {
+    if (previous === undefined) delete process.env.ARCHIFY_QUALITY_PROFILE;
+    else process.env.ARCHIFY_QUALITY_PROFILE = previous;
+  });
+  process.env.ARCHIFY_QUALITY_PROFILE = 'showcase';
+  const fromEnv = svgRootAttrs({ quality_profile: 'standard' });
+  assert.match(fromEnv, /data-quality-profile="showcase"/);
+  assert.doesNotMatch(fromEnv, /data-quality-gates=/);
+  assert.match(svgRootAttrs({}, 'standard'), /data-quality-profile="standard"/);
+  delete process.env.ARCHIFY_QUALITY_PROFILE;
+  assert.match(svgRootAttrs({ quality_profile: 'showcase' }), /data-quality-profile="showcase"/);
+  assert.match(svgRootAttrs({}), /data-quality-profile="standard" data-quality-gates="advisory"/);
 });
 
 test('architecture render includes drilldown viewer surfaces', () => {

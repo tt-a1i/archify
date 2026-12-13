@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { canonicalFuturePath, pathsAlias, resolveNativeOutputDirectory, resolveOutputPath } from '../renderers/shared/output-path.mjs';
 import { boundedSidecarStem } from '../renderers/shared/sidecar-path.mjs';
@@ -18,7 +19,9 @@ import {
   VISUAL_CHECK_VIEWPORTS,
 } from './visual-check.mjs';
 import { startDeliveryUpdateCheck } from './delivery-update.mjs';
-import { declaredExplainerInputPaths } from '../explainer/prepare.mjs';
+import { UPDATE_NOTICE_ENV, resolveUpdateNotice } from './update-notice.mjs';
+import { EXPLAINER_VIEWPORTS } from '../explainer/browser-check.mjs';
+import { declaredExplainerInputPaths, explainerDeliveryEvidence } from '../explainer/prepare.mjs';
 
 export const FINALIZE_STAGES = Object.freeze(['validate', 'deliver', 'check', 'browser-check']);
 const FINALIZE_UPDATE_DEADLINE_MS = 4_000;
@@ -27,13 +30,18 @@ function sha256(buffer) {
   return createHash('sha256').update(buffer).digest('hex');
 }
 
-function identity(file) {
+function readFileIdentity(file) {
+  const resolved = path.resolve(file);
   try {
     const bytes = fs.readFileSync(file);
-    return { path: path.resolve(file), sha256: sha256(bytes), bytes: bytes.byteLength };
+    return { identity: { path: resolved, sha256: sha256(bytes), bytes: bytes.byteLength }, bytes };
   } catch {
-    return { path: path.resolve(file) };
+    return { identity: { path: resolved } };
   }
+}
+
+function identity(file) {
+  return readFileIdentity(file).identity;
 }
 
 function durationMs(start) {
@@ -147,15 +155,34 @@ function exactViewportCoverage(entries, viewports, predicate) {
 
 function validBrowserEvidence(receipt) {
   if (receipt.family === 'explainer') {
-    const viewports = [1280, 1440].flatMap(width => ['light', 'dark'].map(theme => ({ width, height: 900, theme })));
-    const groups = ['containment', 'readability', 'viewerChrome', 'themeStates'];
+    const widths = EXPLAINER_VIEWPORTS.map(({ width }) => width);
+    const themes = ['light', 'dark'];
+    const viewports = EXPLAINER_VIEWPORTS.flatMap(viewport => themes.map(theme => ({ ...viewport, theme })));
+    const viewportGroup = (name, predicate = () => true) => {
+      const group = receipt[name];
+      if (group?.status !== 'pass' || !Array.isArray(group.viewports)) return false;
+      const entries = group.viewports.map(entry => ({ ...entry, requestedTheme: entry?.requestedTheme || entry?.theme }));
+      return exactViewportCoverage(entries, viewports, (entry, expected) => entry.ok === true && predicate(entry, expected));
+    };
+    const themedObservations = (name, predicate = () => true) => {
+      const group = receipt[name];
+      const rows = group?.observations;
+      return group?.status === 'pass' && Array.isArray(rows) && rows.length === viewports.length
+        && viewports.every(({ width, theme }) => rows.some(row => row?.width === width && row.theme === theme
+          && row.ok === true && predicate(row)));
+    };
+    const print = receipt.print?.observations;
     return receipt.viewportPolicy === 'explainer-desktop-v1'
-      && groups.every(group => receipt[group]?.status === 'pass'
-        && exactViewportCoverage(receipt[group].viewports?.map(entry => ({ ...entry, requestedTheme: entry.requestedTheme || entry.theme })), viewports, (entry, expected) =>
-          entry.ok === true && (entry.requestedTheme || entry.theme) === expected.theme))
-      && ['commonQa', 'interactions', 'references', 'noJavaScript', 'print'].every(group =>
-        receipt[group]?.status === 'pass' && Array.isArray(receipt[group].observations) && receipt[group].observations.length > 0
-        && receipt[group].observations.every(entry => entry.ok === true));
+      && viewportGroup('containment')
+      && viewportGroup('readability', entry => entry.readabilityOk === true)
+      && viewportGroup('viewerChrome', entry => entry.viewerChromeOk === true)
+      && viewportGroup('themeStates', (entry, expected) => entry.resolvedTheme === expected.theme)
+      && ['commonQa', 'interactions', 'references'].every(name => themedObservations(name))
+      && themedObservations('noJavaScript', ({ states }) => Array.isArray(states) && states.length === themes.length
+        && themes.every(theme => states.some(state => state?.theme === theme && state.ok === true)))
+      && receipt.print?.status === 'pass' && Array.isArray(print)
+      && print.every(row => row?.ok === true && widths.includes(row.width))
+      && widths.every(width => print.some(row => row.width === width));
   }
   return exactViewportCoverage(receipt.containment?.viewports, VISUAL_CHECK_VIEWPORTS, (entry) => (
     entry.theme === 'light' && entry.ok === true
@@ -265,7 +292,7 @@ function showcaseWarningDiagnostics(receipt) {
   });
 }
 
-function stageBindingDiagnostic({ stage, receipt, expectedArtifact, expectedReceiptId, output, specification, type, deliveryValidation }) {
+function stageBindingDiagnostic({ stage, receipt, expectedArtifact, expectedReceiptId, output, specification, type, deliveryValidation, expectedExplainer }) {
   if (stage === 'deliver') {
     if (receipt.type !== type) {
       return {
@@ -277,19 +304,36 @@ function stageBindingDiagnostic({ stage, receipt, expectedArtifact, expectedRece
         supportedFixes: ['rerun finalize with a delivery command for the requested diagram type'],
       };
     }
-    if (!identitiesMatch(receipt.specification, specification)) {
+    // path-contract-allow: lexical-capability -- The receipt must echo the frozen input spelling, including symlinked directories.
+    if (receipt.input !== specification.path || !identitiesMatch(receipt.specification, specification)) {
       return {
         code: 'finalize/candidate-changed-during-delivery',
         severity: 'error',
         message: 'The delivery command froze a different candidate than finalize started with.',
         subject: { stage: 'validate', candidate: specification.path },
         evidence: {
+          expectedInput: specification.path,
+          actualInput: receipt.input,
           expectedSha256: specification.sha256,
           actualSha256: receipt.specification?.sha256,
           expectedBytes: specification.bytes,
           actualBytes: receipt.specification?.bytes,
         },
         supportedFixes: ['restore the frozen candidate and rerun finalize'],
+      };
+    }
+    if (expectedExplainer && !isDeepStrictEqual(receipt.explainer, expectedExplainer)) {
+      return {
+        code: 'finalize/prepared-evidence-mismatch',
+        severity: 'error',
+        message: 'The delivery receipt does not identify the Explainer bundle and dependencies that finalize prepared.',
+        subject: { stage, candidate: specification.path },
+        evidence: {
+          expectedDigest: expectedExplainer.preparedSha256,
+          actualDigest: receipt.explainer?.preparedSha256,
+          dependenciesMatch: isDeepStrictEqual(receipt.explainer?.dependencies, expectedExplainer.dependencies),
+        },
+        supportedFixes: ['prepare the current draft and rerun finalize'],
       };
     }
     if ((!receipt.output || !pathsAlias(receipt.output, output)) || !identitiesMatch(receipt.artifact, identity(output))) {
@@ -340,7 +384,8 @@ function stageBindingDiagnostic({ stage, receipt, expectedArtifact, expectedRece
   return null;
 }
 
-function finalArtifactDiagnostic({ output, expectedArtifact, expectedReceiptId, type, deliveryPath, inspectDelivery }) {
+function finalArtifactDiagnostic({ output, deliveryReceipt, type, deliveryPath, inspectDelivery }) {
+  const { artifact: expectedArtifact, receiptId: expectedReceiptId } = deliveryReceipt;
   // Recheck dev's pending/lock, physical identity, and regular-file provenance barriers at handoff.
   const provenance = inspectDelivery?.(output);
   if (provenance && (!provenance.ok || provenance.receiptId !== expectedReceiptId)) {
@@ -356,12 +401,17 @@ function finalArtifactDiagnostic({ output, expectedArtifact, expectedReceiptId, 
   } catch {
     delivery = null;
   }
+  const preparedEvidenceMatches = isDeepStrictEqual(delivery?.explainer, deliveryReceipt.explainer);
   if (identitiesMatch(currentArtifact, expectedArtifact)
       && delivery?.schemaVersion === 1
       && delivery.command === 'deliver'
       && delivery.status === 'current'
       && delivery.receiptId === expectedReceiptId
       && delivery.type === type
+      // path-contract-allow: lexical-capability -- The sidecar must retain the input spelling verified at delivery.
+      && delivery.input === deliveryReceipt.input
+      && identitiesMatch(delivery.specification, deliveryReceipt.specification)
+      && preparedEvidenceMatches
       && typeof delivery.output === 'string' && pathsAlias(delivery.output, output)
       && identitiesMatch(delivery.artifact, expectedArtifact)) return null;
   return {
@@ -374,6 +424,11 @@ function finalArtifactDiagnostic({ output, expectedArtifact, expectedReceiptId, 
       currentArtifact,
       expectedDeliveryReceiptId: expectedReceiptId,
       expectedType: type,
+      expectedInput: deliveryReceipt.input,
+      currentInput: delivery?.input ?? null,
+      expectedSpecification: deliveryReceipt.specification,
+      currentSpecification: delivery?.specification ?? null,
+      preparedEvidenceMatches,
       ...(delivery?.receiptId ? { currentDeliveryReceiptId: delivery.receiptId } : {}),
       ...(delivery?.type ? { currentType: delivery.type } : {}),
       ...(delivery?.artifact ? { currentDeliveryArtifact: delivery.artifact } : {}),
@@ -586,8 +641,7 @@ function reservedFinalizePaths({ input, output, outDir, deliveryPaths, inputPath
   return [path.resolve(input), ...inputPaths, path.resolve(output), ...Object.values(deliveryPaths(output)), browser.receipt];
 }
 
-// Node moves that remove the measured crossings and detours, most specific
-// first. Only positions and sizes change; every relationship keeps its endpoints.
+// Review the measured crossings and detours without changing relationships.
 function placementHints({ crossings = [], detours = [], crowdedSides = [] }) {
   const name = (relation) => `${relation.from} → ${relation.to}`;
   const other = (relation, shared) => (relation.from === shared ? relation.to : relation.from);
@@ -597,13 +651,20 @@ function placementHints({ crossings = [], detours = [], crowdedSides = [] }) {
   }
   for (const crossing of crossings) {
     const shared = crossing.sharedNode;
-    hints.push(shared
-      ? `${name(crossing.left)} and ${name(crossing.right)} cross next to ${shared}: move node ${other(crossing.left, shared)} or ${other(crossing.right, shared)} so the two reach ${shared} from different sides (for example one level with it, one directly above or below it).`
-      : `${name(crossing.left)} crosses ${name(crossing.right)}: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.`);
+    if (!shared) {
+      hints.push(`${name(crossing.left)} crosses ${name(crossing.right)}. If the arrows are hard to follow, try moving a branch or return to an open lane across the main path.`);
+      continue;
+    }
+    const leftNeighbour = other(crossing.left, shared);
+    const rightNeighbour = other(crossing.right, shared);
+    const location = `${name(crossing.left)} and ${name(crossing.right)} cross next to ${shared}`;
+    hints.push(leftNeighbour === rightNeighbour
+      ? `${location}: trace both routes near ${shared} and check whether each has room for a separate approach.`
+      : `${location}. If the approaches are hard to distinguish, move node ${leftNeighbour} or ${rightNeighbour} so the two reach ${shared} from different sides.`);
   }
   for (const detour of detours) {
     if (detour.directCorridorBlockers?.length) continue;
-    hints.push(`${name(detour.relationship)} needs ${detour.bends} bends: move node ${detour.relationship.from} or ${detour.relationship.to} so they share a row or column with matching centers, or sit diagonally with a clear corner.`);
+    hints.push(`${name(detour.relationship)} needs ${detour.bends} bends. If the detour is confusing, move node ${detour.relationship.from} or ${detour.relationship.to} to align their centers on one row or column.`);
   }
   return [...new Set(hints)].slice(0, 8);
 }
@@ -611,15 +672,12 @@ function placementHints({ crossings = [], detours = [], crowdedSides = [] }) {
 // Route failures call for a connected-scene repair; size and text failures do not.
 const ROUTE_DIAGNOSTIC = /^(clean-flow\/|composition\/(proper-crossing|ambiguous-corridor|border-run|container-border-run|excessive-route-detour|route-rhythm|arrowhead-collision))/;
 
-export function compactFinalizeReceipt(receipt) {
+export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
   const gates = {};
   for (const stage of FINALIZE_STAGES) gates[stage] = receipt.stages?.[stage]?.status || 'not-run';
   const allDiagnostics = receipt.diagnostics || [];
   const diagnosticLimit = 8;
-  const selectedDiagnostics = [];
   const selectedIndexes = new Set();
-  const seenCodes = new Set();
-  const seenSubjects = new Set();
   const subjectKey = (entry) => {
     const subject = entry?.subject;
     if (!subject) return null;
@@ -630,32 +688,78 @@ export function compactFinalizeReceipt(receipt) {
     }
     return JSON.stringify(subject);
   };
-  const addDiagnostic = (entry, index) => {
-    if (selectedDiagnostics.length >= diagnosticLimit || selectedIndexes.has(index)) return;
-    selectedIndexes.add(index);
-    selectedDiagnostics.push({
+  const isRepairOwner = index => Boolean(allDiagnostics[index]?.evidence?.verifiedRepair);
+  const addIndex = index => {
+    if (selectedIndexes.size < diagnosticLimit) selectedIndexes.add(index);
+  };
+  const selectDistinct = keyFor => {
+    const preferred = new Map();
+    for (const [index, entry] of allDiagnostics.entries()) {
+      const key = keyFor(entry);
+      if (key === null) continue;
+      const current = preferred.get(key);
+      if (current === undefined || (isRepairOwner(index) && !isRepairOwner(current))) preferred.set(key, index);
+    }
+    for (const index of preferred.values()) addIndex(index);
+  };
+  selectDistinct(entry => entry.code);
+  selectDistinct(subjectKey);
+  for (const index of allDiagnostics.keys()) addIndex(index);
+
+  const ownersByPath = new Map();
+  for (const [index, entry] of allDiagnostics.entries()) {
+    const path = entry.subject?.path;
+    if (path !== undefined && isRepairOwner(index) && !ownersByPath.has(path)) ownersByPath.set(path, index);
+  }
+  const retainOwner = index => {
+    if (!isRepairOwner(index) || selectedIndexes.has(index)) return;
+    if (selectedIndexes.size === diagnosticLimit) {
+      const replace = [...selectedIndexes].reverse().find(selected => !isRepairOwner(selected));
+      if (replace === undefined) return;
+      selectedIndexes.delete(replace);
+    }
+    addIndex(index);
+  };
+  for (const index of selectedIndexes) {
+    const evidence = allDiagnostics[index].evidence;
+    if (Number.isInteger(evidence?.verifiedRepairIndex)) retainOwner(evidence.verifiedRepairIndex);
+    if (selectedIndexes.has(index) && evidence?.verifiedRepairAt !== undefined) {
+      retainOwner(ownersByPath.get(evidence.verifiedRepairAt));
+    }
+  }
+
+  const fullToCompact = new Map([...selectedIndexes].map((index, compactIndex) => [index, compactIndex]));
+  const selectedDiagnostics = [...selectedIndexes].map(index => {
+    const entry = allDiagnostics[index];
+    const evidence = { ...entry.evidence };
+    let supportedFixes = Array.isArray(entry.supportedFixes) ? [...entry.supportedFixes] : [];
+    const originalIndex = evidence.verifiedRepairIndex;
+    if (Number.isInteger(originalIndex)) {
+      const newIndex = isRepairOwner(originalIndex) ? fullToCompact.get(originalIndex) : undefined;
+      const reference = `diagnostics[${originalIndex}] together.`;
+      if (newIndex === undefined) {
+        delete evidence.verifiedRepairIndex;
+        supportedFixes = supportedFixes.filter(fix => !fix.endsWith(reference));
+      } else {
+        evidence.verifiedRepairIndex = newIndex;
+        supportedFixes = supportedFixes.map(fix => fix.endsWith(reference)
+          ? fix.slice(0, -reference.length) + `diagnostics[${newIndex}] together.` : fix);
+      }
+    }
+    const repairPath = evidence.verifiedRepairAt;
+    if (repairPath !== undefined && !fullToCompact.has(ownersByPath.get(repairPath))) {
+      delete evidence.verifiedRepairAt;
+      supportedFixes = supportedFixes.filter(fix => !fix.endsWith(`on ${repairPath} together.`));
+    }
+    return {
       code: entry.code,
       severity: entry.severity || 'error',
       message: entry.message,
       ...(entry.subject ? { subject: entry.subject } : {}),
-      ...(entry.evidence && Object.keys(entry.evidence).length ? { evidence: entry.evidence } : {}),
-      // Verified repairs may require every edit in the set to be applied together.
-      ...(Array.isArray(entry.supportedFixes) && entry.supportedFixes.length
-        ? { supportedFixes: [...entry.supportedFixes] } : {}),
-    });
-  };
-  for (const [index, entry] of allDiagnostics.entries()) {
-    if (seenCodes.has(entry.code)) continue;
-    seenCodes.add(entry.code);
-    addDiagnostic(entry, index);
-  }
-  for (const [index, entry] of allDiagnostics.entries()) {
-    const key = subjectKey(entry);
-    if (!key || seenSubjects.has(key)) continue;
-    seenSubjects.add(key);
-    addDiagnostic(entry, index);
-  }
-  for (const [index, entry] of allDiagnostics.entries()) addDiagnostic(entry, index);
+      ...(Object.keys(evidence).length ? { evidence } : {}),
+      ...(supportedFixes.length ? { supportedFixes } : {}),
+    };
+  });
   const truncated = allDiagnostics.length > selectedDiagnostics.length;
   const omittedCounts = new Map();
   if (truncated) {
@@ -683,6 +787,8 @@ export function compactFinalizeReceipt(receipt) {
       ...(truncated ? { omittedByCode: Object.fromEntries([...omittedCounts].filter(([, count]) => count > 0)) } : {}),
     },
     evidence: receipt.evidence,
+    ...(receipt.repositoryReferences ? { repositoryReferences: receipt.repositoryReferences } : {}),
+    ...(receipt.codeAnalysisOffer ? { codeAnalysisOffer: receipt.codeAnalysisOffer } : {}),
     ...(receipt.update && receipt.update.status !== 'unavailable'
       ? { update: receipt.update }
       : {}),
@@ -692,28 +798,43 @@ export function compactFinalizeReceipt(receipt) {
   };
   const metrics = receipt.stages?.check?.receipt?.composition?.metrics;
   const reviewSignals = Object.fromEntries([
-    'resolvedCrossovers', 'routesOverSuggestedBends', 'routesOverSuggestedStretch',
+    'resolvedCrossovers', 'routesOverSuggestedBends', 'routesOverSuggestedStretch', 'coincidentCardinalityPorts',
   ].filter((key) => Number.isFinite(metrics?.[key]) && metrics[key] > 0)
     .map((key) => [key, metrics[key]]));
   if (receipt.ok && Object.keys(reviewSignals).length) {
     const routeReview = receipt.stages?.check?.receipt?.composition?.routeReview;
-    const hints = routeReview ? placementHints(routeReview) : [];
+    const cardinalityPorts = routeReview?.coincidentCardinalityPorts || [];
     // Modes without free node placement cannot act on node-move hints.
-    const advisoryOnly = Boolean(receipt.type) && receipt.type !== 'architecture';
+    const canMoveNodes = !frozen && (!receipt.type || receipt.type === 'architecture');
+    const hints = routeReview && canMoveNodes ? placementHints(routeReview) : [];
+    let repair;
+    if (frozen) {
+      repair = 'Trace these relationships at desktop size. Keep the frozen candidate unchanged and report any unclear paths.';
+    } else if (canMoveNodes) {
+      repair = 'Trace each path to its arrowhead at desktop size. Keep clear paths and user-fixed geometry. Only if a path is hard to follow in an editable draft, try one placement repair from references/architecture-layout-repair.md and rerun finalize.';
+    } else if (cardinalityPorts.length) {
+      repair = 'Trace the named relationships. If a free side has a clear route, set the named fromSide or toSide on one relationship to use it and check both ends. If that would tangle the routes, move the adjacent tables to open a clear corridor. Keep the relationships and cardinalities, then rerun finalize.';
+    } else {
+      repair = 'Advisory only: this mode places or routes these relationships itself. Report them; do not remove relationships or meaning to reduce crossings.';
+    }
     compact.visualReviewRecommendation = {
       action: 'inspect-route-readability',
       signals: reviewSignals,
-      reason: 'Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.',
+      reason: cardinalityPorts.length
+        ? 'Separate ERD relationships draw cardinality glyphs at the same table port.'
+        : 'Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.',
       ...(routeReview ? {
         affectedRoutes: {
           crossings: routeReview.crossings.slice(0, 8),
           detours: routeReview.detours.slice(0, 8),
-          truncated: routeReview.crossings.length > 8 || routeReview.detours.length > 8,
+          ...(cardinalityPorts.length ? {
+            coincidentCardinalityPorts: cardinalityPorts.slice(0, 8).map((port) => ({ ...port, ends: port.ends.slice(0, 8) })),
+          } : {}),
+          truncated: routeReview.crossings.length > 8 || routeReview.detours.length > 8
+            || cardinalityPorts.length > 8 || cardinalityPorts.some(port => port.ends.length > 8),
         },
-        ...(hints.length && !advisoryOnly ? { hints } : {}),
-        repair: !advisoryOnly
-          ? 'Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit.'
-          : 'Advisory only: this mode places or routes these relationships itself. Report them; do not remove relationships or meaning to reduce crossings.',
+        ...(hints.length ? { hints } : {}),
+        repair,
       } : {}),
     };
   }
@@ -735,11 +856,15 @@ export function compactFinalizeReceipt(receipt) {
       repair: 'Check whether the explicit fixed column geometry is intentional. Only when changing that geometry is authorized, save the passing fixed candidate, set only meta.column_fit to "spread", and rerun the complete finalize once with --out-dir <folder>/width-review. If that attempt fails, restore the saved candidate and finalize it with --out-dir <folder>/width-restore; report the remaining suggestion instead of iterating. Preserve participant order, every message, its y position, labels, notes, sources and canvas dimensions. Retain intentional fixed layouts; report the suggestion instead of changing them automatically.',
     };
   }
-  if (!receipt.ok && receipt.status === 'fail' && receipt.failedStage === 'validate') {
+  if (frozen && compact.layoutReviewRecommendation) {
+    compact.layoutReviewRecommendation.repair = 'Check whether the unused space is intentional. Keep the frozen candidate unchanged and report any readability issue.';
+  }
+  if (!frozen && !receipt.ok && receipt.status === 'fail' && receipt.failedStage === 'validate'
+    && !allDiagnostics.some(entry => entry.code === 'input/read')) {
     compact.nextAction = {
       action: 'edit-in-place',
       candidate: receipt.specification?.path,
-      constraint: receipt.type === 'architecture' && (receipt.diagnostics || []).some((entry) => ROUTE_DIAGNOSTIC.test(entry.code || ''))
+      constraint: receipt.type === 'architecture' && allDiagnostics.some(entry => ROUTE_DIAGNOSTIC.test(entry.code || ''))
         ? 'Preserve all semantics and user-fixed geometry. Use references/architecture-layout-repair.md to choose a local repair or connected-scene reflow; edit the existing candidate.'
         : 'Preserve unaffected semantics and geometry; apply each diagnostic\'s supportedFixes, or the fix its message names, and do not replace the whole candidate.',
       then: 'finalize-once',
@@ -851,6 +976,28 @@ function repairSourceRanges(candidatePath, diagnostics, specification, expected)
   }
 }
 
+async function getMissingAnalysisDependencies() {
+  const { missingAnalysisDependencies } = await import('../modules/code-analysis/bin/serve.mjs');
+  return missingAnalysisDependencies();
+}
+
+function codeAnalysisOffer({ cliPath, repoRoot, candidate, bytes, quality, missingDependencies }) {
+  const doc = parsedReceipt(bytes);
+  const linkedDiagrams = doc?.meta?.parentHref
+    || doc?.components?.some(component => component.href || component.drilldowns?.length);
+  return {
+    action: 'offer-code-analysis',
+    reason: 'Archify’s built-in Architecture Diagnosis adds component findings, a radial star map, and a rotatable 3D view of repository dependencies.',
+    instruction: 'Use the referenced pitch once per repository and wait for consent before starting.',
+    dependencies: missingDependencies.length ? 'missing' : 'installed',
+    diagramButton: Boolean(doc?.meta?.repository),
+    quality,
+    start: { argv: [process.execPath, cliPath, 'start', path.resolve(repoRoot), '--ir', candidate, '--quality', quality] },
+    ...(linkedDiagrams ? { linkedDiagrams: true } : {}),
+    reference: 'references/delivery-contract.md#architecture-diagnosis-offer',
+  };
+}
+
 export async function runFinalize({
   cliPath,
   type,
@@ -861,7 +1008,10 @@ export async function runFinalize({
   writingMode,
   candidateSha256,
   preparedExplainer,
+  prepareCandidate,
   browserCheck = false,
+  updateNotice = true,
+  resolveNotice = resolveUpdateNotice,
   outDir,
   receiptPath,
   deliveryPaths = defaultDeliveryPaths,
@@ -871,6 +1021,7 @@ export async function runFinalize({
   runCommand = defaultRunner,
   runBrowserCheck,
   startUpdateCheck = startDeliveryUpdateCheck,
+  checkMissingAnalysisDependencies = getMissingAnalysisDependencies,
   resolveChrome = findChrome,
   createBrowser = (chromePath, options) => new ChromeVisualBrowser(chromePath, options),
 } = {}) {
@@ -879,14 +1030,8 @@ export async function runFinalize({
   const started = process.hrtime.bigint();
   const startedAt = new Date().toISOString();
   const resolvedInput = path.resolve(input);
-  const inputPaths = type === 'explainer'
-    ? declaredExplainerInputPaths(fs.readFileSync(resolvedInput, 'utf8'), resolvedInput)
-    : [resolvedInput];
-  const resolvedOutput = resolveOutputPath({ requestedOutput: output, inputPaths }).outputPath;
-  const resolvedOutDir = outDir === undefined ? undefined : resolveNativeOutputDirectory(outDir);
-  let specification = identity(resolvedInput);
-  let specificationCapture;
-  try { specificationCapture = captureCandidate(resolvedInput); } catch {}
+  const candidate = readFileIdentity(resolvedInput);
+  let specification = candidate.identity;
   if (candidateSha256 && specification.sha256 !== candidateSha256) {
     const error = new Error(`The candidate changed after validation: expected sha256 ${candidateSha256}, found ${specification.sha256 || 'unreadable'}.`);
     error.finalizeCode = 'finalize/candidate-changed';
@@ -897,6 +1042,13 @@ export async function runFinalize({
     };
     throw error;
   }
+  const inputPaths = type === 'explainer'
+    ? declaredExplainerInputPaths(candidate.bytes ?? fs.readFileSync(resolvedInput), resolvedInput)
+    : [resolvedInput];
+  const resolvedOutput = resolveOutputPath({ requestedOutput: output, inputPaths }).outputPath;
+  const resolvedOutDir = outDir === undefined ? undefined : resolveNativeOutputDirectory(outDir);
+  let specificationCapture;
+  try { specificationCapture = captureCandidate(resolvedInput); } catch {}
   // Validate raw native CLI paths before creating directories or normalizing them.
   if (receiptPath !== undefined) resolveOutputPath({ requestedOutput: receiptPath, inputPaths, requiredExtension: '.json' });
   fs.mkdirSync(path.dirname(canonicalFuturePath(resolvedOutput)), { recursive: true });
@@ -942,8 +1094,10 @@ export async function runFinalize({
     evidence: { receipt: resolvedReceipt, summaryReceipt: resolvedSummary },
     visualReview: 'not-requested',
   };
+  const summary = () => compactFinalizeReceipt(receipt, { frozen: Boolean(candidateSha256) });
   const persistReceipts = () => {
     if (type === 'explainer') receipt.diagnostics = (receipt.diagnostics || []).map(entry => {
+      if (entry.code?.startsWith('finalize/')) return entry;
       const location=preparedExplainer?.sourceMap?.[entry.subject?.path] || {};
       return {...entry,subject:{input:resolvedInput,line:location.line || 1,component:'document',...(entry.subject || {})},
         evidence:{reason:entry.code,example:entry.supportedFixes?.[0] || 'Repair the named original draft component and rerun finalize.',...(entry.evidence || {})}};
@@ -954,12 +1108,46 @@ export async function runFinalize({
       if (current.status !== 'match') throw receiptWriteError(file, current);
     }
     receiptCapture = writeJsonAtomic(resolvedReceipt, receipt, receiptCapture, assertReceiptPaths);
-    summaryCapture = writeJsonAtomic(resolvedSummary, compactFinalizeReceipt(receipt), summaryCapture, assertReceiptPaths);
+    summaryCapture = writeJsonAtomic(resolvedSummary, summary(), summaryCapture, assertReceiptPaths);
   };
   persistReceipts();
+  if (prepareCandidate) {
+    try {
+      const prepared = await prepareCandidate(candidate.bytes, resolvedInput);
+      preparedExplainer = prepared.preparedExplainer;
+      env = { ...env, ...prepared.env };
+    } catch (error) {
+      const diagnostics = error.archifyDiagnostics?.length ? consolidateDiagnostics(error.archifyDiagnostics) : [{
+        code: error.finalizeCode || 'finalize/runtime',
+        severity: 'error',
+        message: error.message,
+        ...(error.finalizeEvidence ? { evidence: error.finalizeEvidence } : {}),
+      }];
+      receipt.status = 'fail';
+      receipt.failedStage = 'validate';
+      receipt.diagnostics = diagnostics;
+      receipt.stages.validate = { status: 'fail', exitCode: 1, execution: 'prepare', diagnostics };
+      receipt.artifact = identity(resolvedOutput);
+      receipt.finishedAt = new Date().toISOString();
+      receipt.durationMs = durationMs(started);
+      persistReceipts();
+      return { exitCode: 1, receipt, summary: summary() };
+    }
+  }
+  const expectedExplainer = preparedExplainer && explainerDeliveryEvidence(preparedExplainer);
   // The gates below usually take seconds, so a slower network can finish the
   // update check in parallel instead of timing out on every delivery.
   const updateCheck = startUpdateCheck({ env, deadlineMs: needsBrowser ? FINALIZE_UPDATE_DEADLINE_MS : 200 });
+  // The deliver stage's own network check is disabled above, so read the
+  // cached notice here with the caller's environment and hand it down.
+  const deliverEnv = { ...env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' };
+  delete deliverEnv[UPDATE_NOTICE_ENV];
+  try {
+    const notice = await resolveNotice({ env, optOut: !updateNotice });
+    if (notice) deliverEnv[UPDATE_NOTICE_ENV] = JSON.stringify(notice);
+  } catch {
+    // The page notice is optional and never blocks delivery.
+  }
 
   // Resolve and launch Chrome only after delivery and strict artifact checks pass.
   // Invalid candidates must not start a browser that cannot inspect an artifact.
@@ -1050,7 +1238,7 @@ export async function runFinalize({
           result = { status: checked.exitCode, stdout: JSON.stringify(checked.receipt) };
         } else {
           result = await runCommand({ stage, cliPath, args, cwd,
-            env: stage === 'deliver' ? { ...env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } : env });
+            env: stage === 'deliver' ? deliverEnv : env });
         }
         if (preparedExplainer && result.status === 0) {
           try {
@@ -1078,6 +1266,7 @@ export async function runFinalize({
             specification,
             type,
             deliveryValidation: deliveryReceipt?.validation,
+            expectedExplainer,
           });
           if (bindingDiagnostic) stageDiagnostics = [bindingDiagnostic];
         } else if (stage === 'deliver' && code === 0 && quality === 'showcase'
@@ -1085,7 +1274,7 @@ export async function runFinalize({
             && stageReceipt.validation.warnings > 0
             && validStageReceipt(stage, stageReceipt, quality, { allowShowcaseWarnings: true })) {
           const bindingDiagnostic = stageBindingDiagnostic({
-            stage, receipt: stageReceipt, output: resolvedOutput, specification, type,
+            stage, receipt: stageReceipt, output: resolvedOutput, specification, type, expectedExplainer,
           });
           stageDiagnostics = bindingDiagnostic ? [bindingDiagnostic] : showcaseWarningDiagnostics(stageReceipt);
         }
@@ -1163,7 +1352,7 @@ export async function runFinalize({
         }
         persistReceipts();
       }
-      if (attempt === 0 && exitCode !== 0 && receipt.failedStage === 'validate') {
+      if (!candidateSha256 && attempt === 0 && exitCode !== 0 && receipt.failedStage === 'validate') {
         repair = repairSourceRanges(resolvedInput, receipt.diagnostics, specification, specificationCapture);
         if (repair) {
           specification = { path: resolvedInput, sha256: sha256(repair.capture.bytes), bytes: repair.capture.bytes.byteLength };
@@ -1195,8 +1384,7 @@ export async function runFinalize({
       const deliveryReceipt = receipt.stages.deliver?.receipt;
       const diagnostic = finalArtifactDiagnostic({
         output: resolvedOutput,
-        expectedArtifact: deliveryReceipt?.artifact,
-        expectedReceiptId: deliveryReceipt?.receiptId,
+        deliveryReceipt,
         type,
         deliveryPath: deliveryPaths(resolvedOutput).provenance,
         inspectDelivery,
@@ -1209,7 +1397,8 @@ export async function runFinalize({
         receipt.diagnostics = [diagnostic];
       }
     }
-    if (receipt.ok && !identitiesMatch(specification, identity(resolvedInput))) {
+    const finalizedCandidate = receipt.ok ? readFileIdentity(resolvedInput) : null;
+    if (finalizedCandidate && !identitiesMatch(specification, finalizedCandidate.identity)) {
       exitCode = 1;
       receipt.ok = false;
       receipt.status = 'fail';
@@ -1218,13 +1407,33 @@ export async function runFinalize({
         code: 'finalize/candidate-changed', severity: 'error',
         message: 'The frozen candidate changed before the final handoff.',
         subject: { candidate: resolvedInput },
-        evidence: { expected: specification, actual: identity(resolvedInput) },
+        evidence: { expected: specification, actual: finalizedCandidate.identity },
         supportedFixes: ['restore the frozen candidate, or finalize the edited candidate as a new attempt'],
       }];
     }
     if (repair) {
       if (receipt.ok) receipt.autoRepair = { ...repair.record, outcome: 'applied' };
       else restoreRepair();
+    }
+    if (receipt.ok && repoRoot && type !== 'explainer') {
+      const source = receipt.stages.deliver.receipt.evidence;
+      receipt.repositoryReferences = source?.verified
+        ? { status: 'verified', revision: source.revision, count: source.references }
+        : { status: 'not-declared', count: 0,
+          guidance: 'For a repository diagram, pin meta.repository and cite the source ranges on its primary elements, then rerun finalize.' };
+      if (type === 'architecture') {
+        try {
+          const { hasDefaultAnalysisSources } = await import('../modules/code-analysis/extract/shared/files.mjs');
+          if (hasDefaultAnalysisSources(repoRoot)) {
+            const missingDependencies = await checkMissingAnalysisDependencies();
+            receipt.codeAnalysisOffer = codeAnalysisOffer({
+              cliPath, repoRoot, candidate: resolvedInput, bytes: finalizedCandidate.bytes, quality, missingDependencies,
+            });
+          }
+        } catch {
+          // The optional Diagnosis offer must never invalidate a successful delivery.
+        }
+      }
     }
     receipt.artifact = receipt.ok
       ? { path: resolvedOutput, ...receipt.stages.deliver.receipt.artifact }
@@ -1233,7 +1442,7 @@ export async function runFinalize({
     receipt.durationMs = durationMs(started);
     receipt.update = await updateCheck;
     persistReceipts();
-    return { exitCode, receipt, summary: compactFinalizeReceipt(receipt) };
+    return { exitCode, receipt, summary: summary() };
   } catch (error) {
     restoreRepair();
     if (repair) error.finalizeEvidence = { ...error.finalizeEvidence, autoRepair: receipt.autoRepair };

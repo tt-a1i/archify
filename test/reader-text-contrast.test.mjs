@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { viewerCssSources } from '../scripts/generate-viewer.mjs';
 
 // Static regression for tt-a1i/archify#1040: Passport, Finder and Figure-index
 // reader text must meet WCAG 2.2 SC 1.4.3 (4.5:1) in every light preset.
@@ -11,7 +12,9 @@ import assert from 'node:assert/strict';
 // surfaces) so the floor is enforced without a browser.
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const css = fs.readFileSync(path.resolve(here, '..', 'viewer', 'viewer.css'), 'utf8');
+const css = viewerCssSources
+  .map((file) => fs.readFileSync(path.resolve(here, '..', 'viewer', file), 'utf8'))
+  .join('');
 
 const FLOOR = 4.5;
 
@@ -82,6 +85,10 @@ const PRESETS = [
   { name: 'signal-flow', block: '[data-preset="signal-flow"][data-theme="light"]' },
   { name: 'blueprint', block: '[data-preset="blueprint"][data-theme="light"]' },
   { name: 'editorial', block: '[data-preset="editorial"][data-theme="light"]' },
+  { name: 'sketch', block: '[data-preset="sketch"][data-theme="light"]' },
+  { name: 'pastel', block: '[data-preset="pastel"][data-theme="light"]' },
+  { name: 'playbook', block: '[data-preset="playbook"][data-theme="light"]' },
+  { name: 'notebook', block: '[data-preset="notebook"][data-theme="light"]' },
 ];
 
 for (const preset of PRESETS) {
@@ -122,6 +129,10 @@ for (const preset of PRESETS) {
     'signal-flow': [253, 254, 254],
     blueprint: [248, 253, 255],
     editorial: [251, 247, 240],
+    sketch: [255, 255, 255],
+    pastel: [247, 248, 251],
+    playbook: [252, 252, 253],
+    notebook: [250, 246, 238],
   };
   const outlineBg = OUTLINE_BG[preset.name].map((c) => c / 255);
 

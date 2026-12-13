@@ -107,8 +107,11 @@ function attributeDiagnostics(defects, diagnostics) {
   const used = new Set();
   const unattributed = [];
   for (const diagnostic of diagnostics || []) {
+    // Legacy duplicate diagnostics share a code with unrelated layout errors.
     const index = defects.findIndex(
-      (defect, i) => !used.has(i) && defect.expectedCodes.includes(diagnostic.code),
+      (defect, i) => !used.has(i) && defect.expectedCodes.includes(diagnostic.code)
+        && (defect.class !== 'node-duplicate-id' || diagnostic.code !== 'layout/constraint'
+          || Boolean(diagnostic.evidence?.duplicatePath)),
     );
     if (index >= 0) {
       used.add(index);

@@ -1,25 +1,28 @@
 # Viewer source
 
 Edit `reader-layout.js` for Adaptive Reader Layout, `viewer-chrome-layout.js`
-for navigation clearance, `viewer-camera.js` for camera interactions and
+for desktop title and navigation clearance, `viewer-camera.js` for camera interactions and
 transactions, `semantic-radar.js` for the overview map, `motion-governor.js` for
 motion mode and ownership, `node-finder.js` for node search and endpoint picking,
 `intent-trace.js` for hover/focus previews, `semantic-lens.js` for type selection
 and legend previews, `route-probe.js` for directed paths and Route Journey,
 `focus.js` for semantic selection, relationships, reachability and shared flow tokens,
 `tree-branches.js` for hierarchy expand/collapse (active only on tree diagrams),
-`export.js` for export menus, serialization, images, cards, clipboard and WebM,
-`export-cleanup.js` for its private SVG clone cleanup, `viewer.css` for the
-main Viewer stylesheet, and `template.source.html` for the remaining shell.
-`viewer.css` owns the complete main `<style>` block; the font-face block remains
-in the shell because it carries its license notice and embedded font data.
+`sketch-surface.js` for deterministic hand-drawn SVG decoration on `sketch`,
+`pastel`, `playbook`, and `notebook` presets (and lossless teardown back to the
+engineering/editorial presets; headless `svg-bake` and Story Stage bake the
+matching palettes and Excalifont typography without DOM-rewritten overlays),
+`export.js` for export menus, serialization, images, cards, clipboard, Excalidraw and WebM,
+`export-cleanup.js` for its private SVG clone cleanup, `css/` for the ordered
+main Viewer stylesheet fragments, `fonts.css` for the licensed embedded WOFF2
+subsets, and `template.source.html` for the remaining shell.
 `archify/assets/template.html` is the committed generated artifact, consumed
 unchanged by all ten renderers and the installed Skill. These maintainer
 sources live outside the packaged `archify/` directory.
 
-From `archify/`, run `npm run generate:viewer` after editing any source.
-`npm run check:viewer` verifies freshness without writing; root
-`npm run test:generated` and `npm run test:full` include that check. Shared Viewer changes also require rebuilding the checked-in
+From `archify/`, run `pnpm run generate:viewer` after editing any source.
+`pnpm run check:viewer` verifies freshness without writing; root
+`pnpm run test:generated` and `pnpm run test:full` include that check. Shared Viewer changes also require rebuilding the checked-in
 Checkout comparison from its tracked snapshots. From the repository root, run:
 
 ```sh
@@ -30,10 +33,12 @@ node archify/bin/archify.mjs compare architecture archify/examples/checkout-plat
 bytes. Rebuild other affected examples and distribution outputs according to
 [Contributing](../CONTRIBUTING.md#packages-and-generated-artifacts).
 
-Assembly inserts JavaScript fragments verbatim at fixed markers.
-The CSS fragment is authored at column zero and reindented four spaces when it
-is inserted into the shell's `<style>` block; this preserves the delivered
-template bytes while keeping the standalone source easy to edit.
+Assembly inserts JavaScript fragments verbatim at fixed markers. It concatenates
+`css/01-theme.css` through `css/16-explanation.css` in filename order without
+separators, then reindents the combined stylesheet four spaces inside the
+shell's `<style>` block. `fonts.css` is injected verbatim at `ARCHIFY:FONTS`,
+including its license and embedded font data. These rules preserve the delivered
+template bytes while keeping the standalone sources easy to edit.
 Reader, Chrome Layout, Camera, Radar, Motion Governor, Finder, Intent Trace, Semantic Lens, Route Probe, Focus and Export
 extractions preserve delivered HTML bytes. Export cleanup adds a
 private function and a call, changing script bytes but preserving cleanup order
@@ -96,6 +101,14 @@ are part of the interface, not normalized by the extraction.
   cross-origin cssRules catches, embedded fonts and temporary theme probes stay
   unchanged. Moving CSS can change export output even when the live page looks
   similar; styles remain in the main template.
+- **Excalidraw (.excalidraw)** saves editable shapes, routed arrows and bound
+  text from the cleaned SVG in the active preset and theme. It runs offline.
+  The standalone script embeds `excalidrawScene` from
+  [the shared converter](../archify/renderers/shared/excalidraw-export.mjs).
+  When editing that function, copy its declaration without `export` into the
+  marked block in `export.js` with six spaces of indentation. Run
+  `node --test test/excalidraw-export.test.mjs` from the repository root to
+  check parity before generating the Viewer.
 - Cleanup affects the clone. Canonical output excludes transient camera/focus/
   preview/route state; semantic cards intentionally apply their own share
   markers and styles afterwards. This does not promise that menu-driven focus
@@ -135,7 +148,9 @@ paths; it does not add universal recovery from arbitrary browser API exceptions.
 auto-open/themes, real semantic cards, clipboard call order/fallback, raster
 failures/retry, synchronous serialization failure, real WebM decode and recorder
 failure cleanup. It intercepts download and clipboard boundaries without changing
-production serialization. `export-cleanup-browser.test.mjs` supplies five-mode
+production serialization. `excalidraw-export-browser.test.mjs` compares offline
+downloads against the CLI after theme, preset and focus changes.
+`export-cleanup-browser.test.mjs` supplies five-mode
 canonical SVG and real raster/theme coverage. Existing share-card and WebM smoke
 checks retain their broader artifact contracts. Set ARCHIFY_CHROME for browser
 checks; ARCHIFY_EXPORT_RUNTIME_EVIDENCE optionally saves runtime observations,
@@ -651,15 +666,26 @@ probing or arranging follow-up work; `receipt` may measure if no receipt exists.
 | Probe fallback and pending Promise | If Camera changes during a probe, retain the prior reserve for recovery. They settle through the existing Reader Promise chain. |
 | Measurement frame, follow-up frame, receipt, event/observer subscriptions | Page lifetime. There is no unmount/destroy; leaving eligibility is a layout state change, not module disposal. |
 
-Eligibility requires the container, direct-child SVG, visible navigation, width
+On desktop, the header reserves at least the toolbar width plus the title row
+gap. When the remaining space cannot fit 12em of title text alongside the dot
+and optional preset badge, the header moves below the measured toolbar.
+Mobile and print keep their own CSS layouts.
+
+Navigation eligibility requires the container, direct-child SVG, visible navigation, width
 above 720px, no embed mode and no print media. This differs from Reader's 1024px
 threshold. Presentation is eligible when its navigation is visible. A hidden or
 absent legend does not disable protection of the SVG stage. `stageRect` removes
 camera scale/translation from measured geometry; it never rewrites SVG geometry.
 
-Resize, load, print, font readiness and the existing observers retain their
-original roles. ResizeObserver watches navigation/SVG/legend size; a separate
-container-size observation updates dock lift when Camera changes page flow,
+On the first screen of an Architecture or Workflow diagram, the desktop dock
+stays below the stage if lifting it would cover a node, label or route.
+Empty swimlane space and hidden Workflow content leave room for the dock to
+float. Scrolling brings the controls into view.
+
+ResizeObserver watches the toolbar, header, navigation, SVG and legend.
+The observer schedules measurement for the next animation frame so the
+header can move below the toolbar without changing layout in the callback.
+A separate container-size observation updates dock lift when Camera changes page flow,
 without remeasuring the baseline rail. The stability waiter includes that lift
 frame and its final value.
 MutationObserver watches legend content and the root embed/presentation/preset/
@@ -895,9 +921,10 @@ authored geometry/IDs and line styles.
 
 ## Export cleanup contract
 
-`cleanExportClone(clone)` lives inside the Export closure. Its sole caller is
-`serializeSvg`: clone the live SVG, clean it, apply an explicitly requested
-Route/Reach snapshot, then add dimensions, theme/font styles and serialize.
+`cleanExportClone(clone)` lives inside the Export closure. Both `serializeSvg`
+and `downloadExcalidraw` call it on a detached copy of the live SVG.
+`serializeSvg` then applies any requested Route/Reach snapshot and adds
+dimensions and theme/font styles before serialization.
 It mutates only the supplied SVG clone and returns the existing
 `canonicalStateClean` boolean. It neither reads live selection nor calls a
 Viewer capability or changes the live DOM. No new `Archify` interface is exposed.

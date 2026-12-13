@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { repairFromDiagnostics } from '../benchmarks/repair-rounds/repairs.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(here, '..', 'archify');
@@ -155,8 +156,9 @@ test('reports diagnostics the manifest cannot attribute to an injected defect', 
   const result = run(['run', '--manifest', file, '--command', 'validate']);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   const receipt = JSON.parse(result.stdout.split('\n')[0]);
+  assert.deepEqual(receipt.rounds[0].attributions, [{ defect: 0, code: 'layout/constraint' }]);
   assert.deepEqual(receipt.rounds[0].unattributed.map((d) => d.code),
-    ['architecture/unknown-endpoint', 'layout/constraint']);
+    ['architecture/unknown-endpoint']);
   const resultsFile = path.join(tmp, 'unattributed-results.jsonl');
   fs.writeFileSync(resultsFile, `${JSON.stringify(receipt)}\n`);
   const report = run(['report', '--results', resultsFile]);
@@ -165,6 +167,103 @@ test('reports diagnostics the manifest cannot attribute to an injected defect', 
   const expectedUnattributed = receipt.rounds
     .reduce((total, round) => total + (round.unattributed || []).length, 0);
   assert.equal(summary.overall.diagnostics.unattributed, expectedUnattributed);
+});
+
+test('verified endpoint suggestions repair the dangling-edge fixtures in one round', () => {
+  const expected = new Map([
+    ['arch-dangling-edge', 'set /connections/0/to to "cdn"'],
+    ['seq-dangling-edge', 'set /messages/0/to to "web"'],
+    ['df-dangling-edge', 'set /flows/0/to to "edge"'],
+    ['lc-dangling-edge', 'set /transitions/0/to to "building"'],
+  ]);
+  const result = run(['run', '--manifest', manifest, '--command', 'validate',
+    ...[...expected.keys()].flatMap(id => ['--case', id])]);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const receipts = result.stdout.trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(receipts.length, expected.size);
+  for (const receipt of receipts) {
+    assert.deepEqual(receipt.rounds.map(round => round.ok), [false, true], receipt.caseId);
+    assert.deepEqual(receipt.rounds[0].repairs.applied.map(repair => repair.detail), [expected.get(receipt.caseId)], receipt.caseId);
+  }
+});
+
+test('rules apply verified lossless label repairs after the relevant diagnostic surfaces', () => {
+  const expected = new Map([
+    ['arch-long-label', [1, 'architecture/component-label-overflow']],
+    ['flow-long-label', [1, 'workflow/node-label-overflow']],
+    ['seq-long-label', [1, 'sequence/participant-label-overflow']],
+    ['df-long-label', [1, 'dataflow/node-label-overflow']],
+    ['lc-long-label', [1, 'lifecycle/state-text-too-long']],
+    ['seq-mixed-staged', [2, 'sequence/participant-label-overflow']],
+  ]);
+  const workDir = path.join(tmp, 'lossless-labels');
+  const result = run(['run', '--manifest', manifest, '--command', 'validate', '--work-dir', workDir,
+    ...[...expected.keys()].flatMap(id => ['--case', id])]);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const receipts = result.stdout.trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(receipts.length, expected.size);
+  for (const receipt of receipts) {
+    const [firstSeenRound, code] = expected.get(receipt.caseId);
+    const label = receipt.defects.find(defect => defect.class === 'node-long-label');
+    assert.equal(label.firstSeenRound, firstSeenRound, receipt.caseId);
+    assert.equal(receipt.passed, true, receipt.caseId);
+    assert.equal(receipt.totals.rounds, firstSeenRound + 1, receipt.caseId);
+    const round = receipt.rounds[firstSeenRound - 1];
+    assert.ok(round.diagnostics.some(d => d.code === code && d.evidenceKeys.includes('verifiedRepair')));
+    assert.deepEqual(round.repairs.applied.map(repair => repair.code), [code]);
+    if (receipt.caseId === 'arch-long-label' || receipt.caseId === 'flow-long-label') {
+      assert.deepEqual(receipt.rounds.map(({ ok }) => ok), [false, true]);
+      assert.equal(receipt.totals.unactionable, 0);
+      const candidate = JSON.parse(fs.readFileSync(path.join(workDir, receipt.caseId, 'candidate.json'), 'utf8'));
+      const original = JSON.parse(fs.readFileSync(path.join(repoRoot, receipt.fixture), 'utf8'));
+      const collection = receipt.caseId === 'flow-long-label' ? 'nodes' : 'components';
+      const title = collection === 'nodes' ? 'chat' : 'auth';
+      original[collection][1].label = title;
+      const card = {
+        dot: 'slate', title,
+        items: ['Quarterly Cross-Regional Compliance Reconciliation And Settlement Orchestration Service'],
+      };
+      original.cards.push(card);
+      if (collection === 'nodes') assert.deepEqual(candidate.cards[2], card);
+      assert.deepEqual(candidate, original);
+    }
+    if (receipt.caseId === 'df-long-label') assert.equal(receipt.totals.unactionable, 0);
+  }
+});
+
+test('rules apply each joint repair once and leave the input intact if an edit cannot be applied', () => {
+  const doc = { messages: [{ from: 'weeb', to: 'api' }, { from: 'api', to: 'weeb' }], participants: [{ label: 'Long label' }] };
+  const repair = (code, kind, changes) => ({ code, evidence: { verifiedRepair: { kind, changes } } });
+  const refs = {
+    subject: { path: '/messages/0/from' },
+    ...repair('sequence/unknown-endpoint', 'optional-reference-bundle', [
+      { op: 'replace', path: '/messages/0/from', value: 'web' },
+      { op: 'replace', path: '/messages/1/to', value: 'web' },
+    ]),
+  };
+  const siblingRef = {
+    code: 'sequence/unknown-endpoint',
+    subject: { path: '/messages/1/to' },
+    evidence: { verifiedRepairAt: '/messages/0/from' },
+  };
+  const newCards = [{ dot: 'slate', title: 'web', items: ['Long label'] }];
+  const label = repair('sequence/participant-label-overflow', 'optional-card-backed-label', [
+    { op: 'replace', path: '/participants/0/label', value: 'web' },
+    { op: 'add', path: '/cards', value: newCards },
+  ]);
+  const context = { type: 'sequence', nodes: 'participants' };
+  const result = repairFromDiagnostics(doc, [refs, siblingRef, structuredClone(refs), label], context);
+  assert.deepEqual(result.applied.map(({ code }) => code), [refs.code, label.code]);
+  assert.deepEqual(result.unactionable, []);
+  assert.deepEqual(doc, {
+    messages: [{ from: 'web', to: 'api' }, { from: 'api', to: 'web' }],
+    participants: [{ label: 'web' }], cards: newCards,
+  });
+  const before = structuredClone(doc);
+  label.evidence.verifiedRepair.changes[0].value = 'Stale edit';
+  const blocked = repairFromDiagnostics(doc, [label], context);
+  assert.equal(blocked.applied.length, 0);
+  assert.deepEqual(doc, before);
 });
 
 test('a staged second defect surfaces only after the first is repaired', () => {
@@ -209,14 +308,34 @@ test('advertised fixes repoint every reference verification rewrote', () => {
   assert.equal(receipt.rounds[0].repairs.applied[0].detail.includes('/mainPath/0'), true);
 });
 
-test('diagnostics the rules cannot map are counted as unactionable and stall the loop', () => {
-  const file = miniManifest('arch-duplicate-id', 'architecture', [{ class: 'node-duplicate-id' }]);
-  const result = run(['run', '--manifest', file, '--command', 'validate']);
-  assert.equal(result.status, 0, result.stderr || result.stdout);
-  const receipt = JSON.parse(result.stdout.split('\n')[0]);
-  assert.equal(receipt.stalled, true);
-  assert.equal(receipt.passed, false);
-  assert.equal(receipt.totals.unactionable > 0, true);
+test('duplicate declarations stall without rule edits and pass when the oracle restores the source ID', () => {
+  const duplicateCases = ['arch-duplicate-id', 'flow-duplicate-id', 'seq-duplicate-id', 'df-duplicate-id', 'lc-duplicate-id'];
+  // This staged case also starts with a duplicate declaration.
+  const blocked = new Set([...duplicateCases, 'df-mixed-staged']);
+  const validate = (mode, cases = []) => {
+    const result = run(['run', '--manifest', manifest, '--command', 'validate', '--repair', mode,
+      ...cases.flatMap(id => ['--case', id])]);
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    return result.stdout.trim().split('\n').map(line => JSON.parse(line));
+  };
+  const rules = validate('rules', [...blocked]);
+  assert.equal(rules.length, blocked.size);
+  for (const receipt of rules) {
+    assert.equal(receipt.stalled, true, receipt.caseId);
+    assert.deepEqual(receipt.rounds.map(({ ok }) => ok), [false], receipt.caseId);
+    assert.deepEqual(receipt.rounds[0].repairs.applied, [], receipt.caseId);
+    assert.equal(receipt.defects.find(({ class: kind }) => kind === 'node-duplicate-id')?.detected, true, receipt.caseId);
+    assert.ok(receipt.totals.unactionable > 0, receipt.caseId);
+    assert.ok(receipt.rounds[0].diagnostics.every(entry => !entry.evidenceKeys.includes('verifiedRepair')), receipt.caseId);
+  }
+  const oracle = validate('oracle', [...blocked]);
+  assert.equal(oracle.length, blocked.size);
+  for (const receipt of oracle) {
+    assert.equal(receipt.passed, true, receipt.caseId);
+    if (!duplicateCases.includes(receipt.caseId)) continue;
+    assert.deepEqual(receipt.rounds.map(({ ok }) => ok), [false, true], receipt.caseId);
+    assert.deepEqual(receipt.rounds[0].repairs.applied, [{ defect: 'node-duplicate-id' }], receipt.caseId);
+  }
 });
 
 test('a header overflow is detected at the browser-check gate, where measurement is authoritative', { skip: !chromeAvailable }, () => {

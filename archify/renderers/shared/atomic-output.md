@@ -4,8 +4,8 @@
 `finalize`, `deliver`, `compare`, and `migrate` operation depends on. It
 provides the shared publication and quarantine primitives those workflows
 use. Other CLI and tooling code (`bin/archify.mjs`, `bin/preview.mjs`,
-`bin/visual-check.mjs`, `bin/recover-output.mjs`, `scripts/copy-site-assets.mjs`,
-`scripts/write-deterministic-zip.mjs`, examples and golden tests) also calls
+`bin/visual-check.mjs`, `bin/recover-output.mjs`, [copy-site-assets.mjs](https://github.com/tt-a1i/archify/blob/main/scripts/copy-site-assets.mjs),
+[write-deterministic-zip.mjs](https://github.com/tt-a1i/archify/blob/main/scripts/write-deterministic-zip.mjs), examples and golden tests) also calls
 `fs.linkSync` and `fs.renameSync` for recovery paths, atomic writes, and
 probes; the difference is that `atomic-output.mjs` is the layer that pins
 the contract those callers depend on.

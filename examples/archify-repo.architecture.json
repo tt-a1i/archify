@@ -122,7 +122,8 @@
       "from": "agents",
       "to": "ir",
       "label": "write IR",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "labelDy": -16
     },
     {
       "from": "ir",
@@ -150,7 +151,8 @@
       "from": "checker",
       "to": "html",
       "label": "deliver",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "labelDy": -16
     },
     {
       "from": "renderers",

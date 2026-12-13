@@ -9,6 +9,67 @@ import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs
 
 const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
 
+test('peer and nested Workflow group captions stay apart and inside their frames in Chrome', async t => {
+  if (!process.env.ARCHIFY_CHROME) return t.skip('Set ARCHIFY_CHROME for real browser checks');
+  const chrome = findChrome();
+  assert.ok(chrome, 'The configured browser regression requires Chrome');
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-workflow-group-captions-'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const input = path.join(scratch, 'workflow.json');
+  const artifact = path.join(scratch, 'workflow.html');
+  const browser = new ChromeVisualBrowser(chrome);
+  t.after(() => browser.close());
+  const session = await browser.sessionPromise;
+  const build = { id: 'build', label: 'Build checks', lane: 'delivery', fromCol: 0, toCol: 0 };
+  const release = { id: 'release', label: 'Release approval', lane: 'delivery', fromCol: 0, toCol: 2 };
+  const inner = { id: 'inner', label: 'Review', lane: 'delivery', fromCol: 1, toCol: 1 };
+  const outer = { id: 'outer', label: 'A wide group covering the whole delivery flow', lane: 'delivery', fromCol: 0, toCol: 5 };
+  for (const [name, groups, minimumGap] of [
+    ['peer groups beginning at rank 0', [build, release], 20],
+    ['inner group at rank 1 nested in ranks 0 through 5', [inner, outer], 0],
+  ]) {
+    await t.test(name, async t => {
+      const captions = groups.map(group => group.label);
+      fs.writeFileSync(input, JSON.stringify({
+        schema_version: 2, diagram_type: 'workflow',
+        meta: { title: 'Build and publish', output: 'workflow.html', locale: 'en' },
+        lanes: [{ id: 'delivery', label: 'Delivery' }],
+        groups,
+        nodes: ['build', 'review', 'publish'].map((id, col) => ({
+          id, col, lane: 'delivery', type: 'backend', label: id,
+        })),
+        edges: [{ from: 'build', to: 'review' }, { from: 'review', to: 'publish' }],
+        mainPath: ['build', 'review', 'publish'],
+      }));
+      execFileSync(process.execPath, [cli, 'render', 'workflow', input, artifact, '--quality', 'showcase']);
+      await browser.inspect({ artifactPath: artifact, width: 1440, height: 900, theme: 'light' });
+      const evaluated = await browser.cdp.send('Runtime.evaluate', {
+        awaitPromise: true, returnByValue: true,
+        expression: `(async () => {
+          await document.fonts.ready;
+          const texts = [...document.querySelectorAll('svg text')];
+          return ${JSON.stringify(captions)}.map(label => {
+            const text = texts.find(node => node.textContent === label);
+            const { x, y, width } = text.getBBox();
+            const frame = text.previousElementSibling;
+            return { x, y, width, frameX: frame.x.baseVal.value, frameWidth: frame.width.baseVal.value };
+          });
+        })()`,
+      }, session);
+      assert.equal(evaluated.exceptionDetails, undefined, evaluated.exceptionDetails?.exception?.description);
+      const [first, second] = evaluated.result.value;
+      assert.equal(first.y, second.y);
+      for (const box of [first, second]) {
+        assert.ok(box.width > 0);
+        assert.ok(box.x >= box.frameX && box.x + box.width <= box.frameX + box.frameWidth);
+      }
+      const gap = second.x - (first.x + first.width);
+      t.diagnostic(`Chrome measured a ${gap.toFixed(2)} SVG-pixel gap between captions`);
+      assert.ok(gap >= minimumGap, `caption gap was ${gap}`);
+    });
+  }
+});
+
 test('workflow default labels and lane headings remain readable without recoloring semantic ink', async (t) => {
   if (!Object.hasOwn(process.env, 'ARCHIFY_CHROME')) return t.skip('Set ARCHIFY_CHROME for real browser checks');
   const chrome = findChrome();
@@ -52,6 +113,15 @@ test('workflow default labels and lane headings remain readable without recolori
           const panel = document.querySelector('.diagram-container');
           await Promise.all(panel.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {})));
           const rgba = value => {
+            // Derived colors (color-mix) serialize as color(srgb r g b) with
+            // 0-1 channels; scale those to the 0-255 range rgb() uses.
+            const colorFn = value.match(/^color\\(srgb\\s+(-?[\\d.]+%?)\\s+(-?[\\d.]+%?)\\s+(-?[\\d.]+%?)(?:\\s*\\/\\s*([\\d.]+%?))?\\)$/);
+            if (colorFn) {
+              const channel = part => part.endsWith('%') ? Number(part.slice(0, -1)) * 2.55 : Number(part) * 255;
+              const alpha = colorFn[4] === undefined ? 1
+                : colorFn[4].endsWith('%') ? Number(colorFn[4].slice(0, -1)) / 100 : Number(colorFn[4]);
+              return [channel(colorFn[1]), channel(colorFn[2]), channel(colorFn[3]), alpha];
+            }
             const parts = value.match(/[\\d.]+/g).map(Number);
             return [...parts.slice(0, 3), parts[3] ?? 1];
           };

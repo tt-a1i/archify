@@ -1,0 +1,27 @@
+---
+// The front of a contributor's mini card, shared by the wall and the hero fan.
+import { DOMAINS } from '../data/contributor-card.mjs';
+import type { Contributor } from '../data/contributors';
+interface Props {
+  person: Contributor; isAuthor: boolean; title: string; lead: string; digits: string;
+  domains: [keyof typeof DOMAINS, number][]; eager?: boolean;
+  t: { kind: string; authorKind: string; no: string; prs: (n: number) => string };
+}
+const { person, isAuthor, title, lead, digits, domains, eager = false, t } = Astro.props;
+const avatar = (login: string, size: number) => `https://avatars.githubusercontent.com/${encodeURIComponent(login)}?s=${size}`;
+---
+<span class="cw-grid-bg"></span>
+<span class="cw-glow"></span>
+<span class="cw-head"><span class="cw-brand"><svg viewBox="0 0 400 360" aria-hidden="true"><use href="#cw-mark"></use></svg>archify</span><span class="cw-kind">{isAuthor ? t.authorKind : t.kind}</span></span>
+<span class="cw-no"><small>{t.no}</small><span class="cw-num">{lead && <i>{lead}</i>}<span class="cw-foil">{digits}</span></span></span>
+<span class="cw-login">{person.login}</span>
+<span class="cw-title"><i></i>{title}</span>
+<span class="cw-actor">
+  <span class="cw-ring"></span>
+  <img src={avatar(person.login, isAuthor ? 240 : 120)} alt="" width="60" height="60" loading={eager ? 'eager' : 'lazy'} decoding="async" />
+</span>
+<span class="cw-foot">
+  <span class="cw-bar">{domains.map(([key, count]) => <span style={`--c:${DOMAINS[key].color};flex-grow:${count}`}></span>)}</span>
+  <span class="cw-meta"><b>{t.prs(person.prs)}</b><span>{person.since}</span></span>
+</span>
+<span class="cw-shine"></span>
