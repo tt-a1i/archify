@@ -281,6 +281,7 @@ export function createDataflowProposals({
       let bends = 0;
       const routes = new Map(), crossedPairs = new Map();
       const crossedFlows = new Map();
+      const counterflows = [];
       let contested = false, mergedTurns = 0, touchingTurns = 0;
       const pinned = new Set(routable.filter(hasPinnedFlowGeometry));
       const labels = new Map(resolvedLabelRects.map(rect => [rect.relation, rect]));
@@ -298,8 +299,14 @@ export function createDataflowProposals({
               if (count) contested = true;
               if (overlap >= 8) mergedTurns++;
             }
-            if (flow.from === other.to && flow.to === other.from
-              && (routeBends >= 4 || peer.length >= 6)) contested = true;
+            if (flow.from === other.to && flow.to === other.from) {
+              const detour = routeBends >= 4 || peer.length >= 6;
+              if (detour) contested = true;
+              if (collectAmbiguousCorridors({
+                routedRelations: [{ relation: flow, points }, { relation: other, points: peer }],
+                includeSharedEndpointCounterflow: () => true,
+              }).length) counterflows.push([flow, other]);
+            }
           }
           if (count) {
             crossedPairs.set(index * routable.length + index + 1 + otherIndex, count);
@@ -387,7 +394,8 @@ export function createDataflowProposals({
         measuredNodeEditGeometry = undefined;
         return { svg: renderSvg(), nodeEditGeometry: measureNodeEditGeometry ? nodeEditGeometry() : undefined };
       }
-      Object.assign(capture, { crossings, crossedPairs, bends, routes, options, compactOptions, contested, mergedTurns, touchingTurns, finishLabels,
+      Object.assign(capture, { crossings, crossedPairs, bends, routes, options, compactOptions, contested,
+        mergedTurns, touchingTurns, counterflows, finishLabels,
         terminalOptions: () => terminalBypasses(routes, crossedFlows, terminalUses),
         width: viewBox[0], height: viewBox[1] });
     }
@@ -408,7 +416,7 @@ export function createDataflowProposals({
 
     function bypassInkIsClear(routes, labels) {
       const footprint = rect => rect && [rect.lx, rect.ly, rect.width, rect.height, rect.lines];
-      const segments = probe.caption ? connectorPathSegments : segmentsOf;
+      const segments = probe.caption || probe.counterflow ? connectorPathSegments : segmentsOf;
       const paths = new Map([...routes].map(([flow, { points, stroke, markerScale }]) =>
         [flow, prepareRouteInk(segments(points), stroke, markerScale)]));
       const components = [...nodes.values()];

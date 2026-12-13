@@ -11,21 +11,26 @@ import { flowLabelSize, flowLabelSplits } from './label-capacity.mjs';
 
 // Match the 8px font floor and two 3.5px insets used by renderFlowLabel.
 const minimumWidth = text => Math.max(34, Math.ceil(conservativeHeaderTextWidth(text, 8, { bold: true }) + 7));
-const movable = (flow, route) => route.points.length === 2 && route.rect && !route.rect.lines
+const movable = (flow, route) => route.rect && !route.rect.lines
   && !flow.classification && !changeEdgeLabelExtraWidth(flow) && !hasPinnedFlowGeometry(flow);
 
-function* placements(label, [[x, y], [endX, endY]]) {
+function* placements(label, [[x, y], [endX, endY]], terminal = false) {
   const horizontal = y === endY;
-  if (!horizontal && x !== endX) return;
+  if (!horizontal && (terminal || x !== endX)) return;
   const cx = (x + endX) / 2, cy = (y + endY) / 2;
   const { width, height } = label;
   function place(lx, center, gap, shape = label) {
     const top = center - shape.height / 2;
     return { gap, rect: { ...label, ...shape, lx, ly: top + 11, x: lx - shape.width / 2, y: top } };
   }
-  for (const side of [-1, 1]) {
-    if (horizontal) yield place(cx, cy + side * (height / 2 + 6), 6);
-    else yield place(cx + side * (width / 2 + 6), cy, 6);
+  if (!horizontal) {
+    for (const side of [-1, 1]) yield place(cx + side * (width / 2 + 6), cy, 6);
+  } else {
+    const gap = terminal ? 5 : 6;
+    const span = terminal ? Math.min(width, Math.abs(endX - x) - 8) : width;
+    if (!terminal || span >= minimumWidth(label.label)) {
+      for (const side of [-1, 1]) yield place(cx, cy + side * (height / 2 + gap), gap, { width: span, height });
+    }
   }
 
   // A single-line plate can interrupt the shaft. Keep the departure dot,
@@ -37,7 +42,7 @@ function* placements(label, [[x, y], [endX, endY]]) {
     return;
   }
   const available = Math.min(width, Math.abs(endX - x) - departure - approach);
-  if (available >= minimumWidth(label.label)) {
+  if (!terminal && available >= minimumWidth(label.label)) {
     yield place(cx - offset * Math.sign(endX - x), cy, 0, { width: available, height });
   }
 
@@ -56,6 +61,16 @@ function* placements(label, [[x, y], [endX, endY]]) {
   }
 }
 
+function* ownerPlacements({ rect, points }) {
+  if (points.length === 2) yield* placements(rect, points);
+  else if (points.length === 4 && points[1][0] === points[2][0]) {
+    // On a crowded vertical track, use a free horizontal end. A caption
+    // beside a bend must leave the whole rounded turn visible.
+    yield* placements(rect, points.slice(0, 2), true);
+    yield* placements(rect, points.slice(2), true);
+  }
+}
+
 // Run only on the chosen routes. Moving labels during row/port selection
 // changes which paths win, sometimes introducing coincident turns.
 export function placeDetachedLabels(detached, routes, nodes, labels, viewBox) {
@@ -65,20 +80,20 @@ export function placeDetachedLabels(detached, routes, nodes, labels, viewBox) {
     const owner = routes.get(flow);
     if (!movable(flow, owner)) continue;
     const index = placed.indexOf(owner.rect);
-    paths ??= [...routes.values()].map(route => ({
-      route, raw: polylineSegments(route.points),
-      ...prepareRouteInk(connectorPathSegments(route.points), route.stroke, route.markerScale),
-    }));
-    for (const { rect, gap } of placements(owner.rect, owner.points)) {
+    for (const { rect, gap } of ownerPlacements(owner)) {
       if (rect.x < 0 || rect.y < diagramAreaTop || rect.x + rect.width > viewBox[0]
         || rect.y + rect.height > viewBox[1] - layout.stageBottomPad
         || nodes.some(node => rectsOverlap(node, rect, 4))
         || placed.some((other, i) => i !== index && rectsOverlap(other, rect, 4))) continue;
+      paths ??= [...routes.values()].map(route => ({
+        route, raw: polylineSegments(route.points),
+        ...prepareRouteInk(connectorPathSegments(route.points), route.stroke, route.markerScale),
+      }));
       const padded = { x: rect.x - 1, y: rect.y - 1, width: rect.width + 2, height: rect.height + 2 };
       const blocked = paths.some(({ route, marker, stroke, path, raw }) => {
         if (maskCoversArrowhead(padded, marker)) return true;
-        if (route === owner) return false;
-        const clearance = Math.max(gap + 2, 4 + stroke / 2);
+        if (route === owner && owner.points.length === 2) return false;
+        const clearance = route === owner ? 4 : Math.max(gap + 2, 4 + stroke / 2);
         return drawnPathRectClearance(path, rect, clearance) < clearance
           || raw.some(segment => segmentRectClearanceWithin(segment, rect, clearance) < clearance);
       });
@@ -97,7 +112,7 @@ export function* captionBypasses(detached, routes) {
   const stub = CONNECTOR_CORNER_RADIUS + CONNECTOR_CORNER_CLAMP.approach;
   for (const flow of detached) {
     const route = routes.get(flow);
-    if (!movable(flow, route)) continue;
+    if (route.points.length !== 2 || !movable(flow, route)) continue;
     const [[x, y], [endX, endY]] = route.points;
     if (y !== endY) continue;
     const left = Math.min(x, endX), right = Math.max(x, endX);

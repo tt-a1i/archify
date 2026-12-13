@@ -13,8 +13,9 @@ import { createDataflowOutput } from './dataflow-svg.mjs';
 import { createDataflowProposals, labelEditFits } from './dataflow-proposals.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { captionBypasses } from './label-ownership.mjs';
+import { separateCounterflows, sharedCorridorCount } from './return-routing.mjs';
 
-import { asArray, anchor, collectAmbiguousCorridors, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
+import { asArray, anchor, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
 
 const repairs = createDataflowRepairs({ compileDataflowScene, compileRepairCandidate, measureDataflow });
 
@@ -189,15 +190,6 @@ function compileDataflowScene({ verifyRenderedSvg, discoverFixes = true, measure
   }
 }
 
-// An exchange can share a long segment in opposite directions without
-// the coincident bends counted at a fan-in or fan-out.
-function sharedCorridorCount({ routes }) {
-  return collectAmbiguousCorridors({
-    routedRelations: [...routes].map(([relation, { points }]) => ({ relation, points })),
-    includeSharedEndpoints: () => true,
-  }).length;
-}
-
 function clearsCrowdedTurns(before, after) {
   const a = before.routing, b = after.routing;
   return b && b.mergedTurns <= a.mergedTurns && b.touchingTurns <= a.touchingTurns
@@ -270,7 +262,7 @@ function compileAtRows({
   measurePresentationEdit, measureSpreadLegend, verticalPairs,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
-  function build({ mode: portPlan, channels, splitCorners, exchanges, turn }, probe, capture) {
+  function build({ mode: portPlan, channels, splitCorners, exchanges, turn, returns }, probe, capture) {
     // Mirrors the authored minimum in schemas/dataflow.schema.json: a repair that
     // would need a node shorter than the schema allows cannot be offered.
     const minimumNodeHeight = 36;
@@ -339,7 +331,7 @@ function compileAtRows({
 
     if (portPlan === 'rebalance' && !automaticSourceSides.size) return null;
     const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, probe,
-      automaticSourceSides, stageFrame, separateTracks: portPlan === 'separate', channels, splitCorners, exchanges, turn });
+      automaticSourceSides, stageFrame, separateTracks: portPlan === 'separate', channels, splitCorners, exchanges, turn, returns });
     const {
       pathFor, flowSides, automaticPorts, pathCache, routable, related, crossingSegments,
       intersectionCount, crosses, length, foldsBack, supportsAutomaticCrossover,
@@ -538,6 +530,9 @@ function compileAtRows({
           channels.delete(turn.back);
           consider({ channels, detached: detachedFlowLabels(baseline.routes), exchanges, turn });
         }
+      }
+      if (baseline.counterflows.length) {
+        ({ svg, baseline, portPlan } = separateCounterflows({ svg, baseline, portPlan, exchanges, buildWithBypass, attempt, fits }));
       }
       const finalDetached = baseline === initial ? detached : detachedFlowLabels(baseline.routes);
       if (!finalDetached.size) return svg;

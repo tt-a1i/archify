@@ -112,6 +112,14 @@ After row selection, a crowded read/write pair can retry with captions
 on the outer sides of its parallel tracks. A third branch on the same
 face can use spare vertical space to clear those captions. The retry
 keeps explicit geometry and rejects new detached captions.
+
+If a request and reply still share at least 8px in opposite directions,
+the renderer can align their ports between up to two other branches, or
+send them around opposite sides of an intervening card. For up to four
+remaining pairs it can slide one elbow onto a free track. These retries
+must reduce shared corridors without adding bends, visible crossings or
+close corner contacts. They leave authored routes and captions in place.
+
 When obstacle routing reverses a branch's initial travel direction, a shared
 side can reorder its existing slots by the settled routes' first turns. This
 tries at most 16 fully automatic groups of two to eight ports before placing
@@ -129,7 +137,13 @@ a bounded joint repair can shift that route and place the label again. It
 checks at most 16 label slots and 16 route candidates without adding bends
 or crossings. Unresolved placements keep their collision diagnostic.
 Explicit `labelAt`, `labelDx`, `labelDy` and `labelSegment` remain authoritative,
-including zero offsets. Existing valid labels are retained.
+including zero offsets.
+
+Once the routes settle, an automatic caption closer to another shaft can
+move beside its own route. If the middle turn crowds out the caption, the
+renderer can slide that turn along the same two legs and check the caption
+and route together. The original placement remains available when the
+alternative would collide with another label, arrowhead, card or route.
 
 If a complete automatic label still collides after routing, its text can wrap
 to two rows beside a horizontal segment. The font size, wording, classification

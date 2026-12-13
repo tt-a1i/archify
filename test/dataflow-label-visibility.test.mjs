@@ -244,6 +244,23 @@ test('a wide caption can shift the crossing along its legs while keeping both en
   assert.ok(segmentRectClearanceWithin({ start: points[0], end: points[1] }, mask, Infinity) <= 8);
 });
 
+test('a middle return caption can wrap beside the horizontal end without masking a bend', () => {
+  const dataflow = {
+    ...fixture, meta: { title: 'Accounts', output: 'accounts.html' },
+    nodes: [['source', 0, 0], ['user', 0, 1], ['batch', 0, 2], ['report', 0, 4], ['auth', 1, 0], ['rows', 1, 3]]
+      .map(([id, stage, row]) => ({ id, label: id, type: 'backend', stage, row })),
+    flows: [['source', 'auth', '版本'], ['user', 'auth', 'Update'], ['auth', 'user', '额度与凭据'],
+      ['batch', 'auth', 'records'], ['report', 'rows', 'route'], ['rows', 'report', 'Update']]
+      .map(([from, to, label], i) => ({ id: 'f' + i, from, to, label })),
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const { points, mask } = flow(svg, 'f2');
+  assert.match(svg, />额度<\/tspan><tspan[^>]*>与凭据<\/tspan>/);
+  assert.ok(Math.abs(points[1][0] - flow(svg, 'f1').points[1][0]) >= 8);
+  for (const { id } of dataflow.flows) assert.ok(clearRoute(mask, flow(svg, id).points));
+  assert.ok(segmentRectClearanceWithin({ start: points.at(-2), end: points.at(-1) }, mask, Infinity) <= 6);
+});
+
 test('automatic Dataflow labels swap sides only when the parallel route is closer', () => {
   function place(otherX) {
     const diagram = structuredClone(fixture);

@@ -368,6 +368,52 @@ test('separate pairs of returns in one gap can reuse clear vertical tracks', () 
   }
 });
 
+test('read and write stay straight with an extra branch above one face and below the other', () => {
+  const edges = [['store', 'client', 'Pending edits'], ['client', 'store', 'Save draft'],
+    ['store', 'next', '选择项目'], ['source', 'client', '有效输入']];
+  const paths = routeGrid([['client', 1, 2], ['store', 2, 2], ['next', 1, 3], ['source', 2, 1]], edges);
+  assertSeparateTracks(paths, edges);
+  const [read, write] = paths;
+  for (const points of [read, write]) assert.equal(points.length, 2);
+  assert.ok(Math.abs(read[0][1] - write[0][1]) >= 16);
+});
+
+test('an intervening card separates the two directions of a vertical round trip', () => {
+  const edges = [['terminal', 'bus', 'PTY 输出块'], ['bus', 'mirror', '订阅输出块'],
+    ['runner', 'team', '步骤派单'], ['team', 'runner', '步骤汇报']];
+  const [input, output, request, reply] = routeGrid(
+    [['terminal', 1, 2], ['bus', 2, 2], ['runner', 2, 1], ['team', 2, 3], ['mirror', 3, 2]],
+    edges, ['User', 'Session', 'Runtime', 'Display']);
+  assertSeparateTracks([request, reply], edges.slice(2));
+  for (const line of [input, output]) assert.equal(line.length, 2);
+  const rails = [request, reply].map(points => points.find(([x, y], i) => points[i + 1]?.[0] === x
+    && (y - input[0][1]) * (points[i + 1][1] - input[0][1]) < 0)?.[0]).sort((a, b) => a - b);
+  assert.ok(rails[0] < input.at(-1)[0] && rails[1] > output[0][0]);
+});
+
+test('a reply in a crowded fan can slide a single elbow without moving the direct middle inlet', () => {
+  const edges = [['client', 'store', 'Rows'], ['job', 'store', 'Report'],
+    ['store', 'job', 'Token'], ['store', 'audit', 'Report']];
+  const paths = routeGrid([['audit', 0, 2], ['client', 0, 1], ['job', 0, 0], ['store', 1, 1]], edges);
+  assert.equal(paths[0].length, 2);
+  assertSeparateTracks(paths, edges);
+  assert.ok(Math.abs(paths[1][1][0] - paths[2][1][0]) >= 8);
+});
+
+test('splitting a reply keeps the corners of neighbouring short and long paths distinct', () => {
+  const paths = routeGrid([
+    ['api', 1, 2], ['seed', 0, 2], ['load', 1, 0], ['report', 2, 3], ['auth', 2, 1],
+    ['sync', 0, 3], ['log', 2, 2], ['events', 1, 3], ['read', 0, 1], ['edit', 1, 1],
+  ], [
+    ['log', 'api', 'Status', { labelDx: 0 }], ['api', 'log', 'Logs'], ['auth', 'api', 'Pass'],
+    ['log', 'events', 'Feed'], ['api', 'auth', 'Data'], ['edit', 'events', 'Push'],
+    ['api', 'load', 'Read'], ['seed', 'sync', 'Keys'], ['report', 'read', 'Audit'],
+  ]);
+  for (const [x, y] of paths[3].slice(1, -1)) {
+    for (const [u, v] of paths[8].slice(1, -1)) assert.ok(Math.hypot(x - u, y - v) >= 4);
+  }
+});
+
 test('a fan with coincident vertical shafts separates its elbows in reading order', () => {
   const [outer, inner, incoming] = routeGrid(
     [['feed', 0, 2], ['db', 1, 0], ['store', 1, 1], ['job', 0, 1], ['cache', 1, 2]],
