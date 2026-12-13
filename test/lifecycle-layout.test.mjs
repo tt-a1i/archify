@@ -335,6 +335,57 @@ for (const withDrop of [false, true]) {
   });
 }
 
+test('a return caption can borrow part of the right margin without clipping the scene', async () => {
+  const mainPath = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const states = [...mainPath, 'x', 'y', 'z', 'done'].map(id => state(id));
+  states[1].sublabel = 'waiting for status';
+  const transitions = [
+    ['a', 'b', '服务中断但可恢复'], ['b', 'c', '超时且尚未结束'],
+    ['c', 'd', 'After restart'], ['d', 'e', 'After restart'], ['e', 'f'],
+    ['e', 'x'], ['x', 'e'], ['e', 'y', 'After restart'], ['y', 'e'],
+    ['e', 'z'], ['z', 'e', 'Verify result'], ['d', 'done'],
+  ].map(([from, to, label], i) => ({ id: 'step' + i, from, to, label }));
+  const result = await render(base({ mainPath, states, transitions }));
+  assert.equal(result.code, 0, result.stderr);
+  const width = Number(result.svg.match(/viewBox="0 0 (\d+) /)[1]);
+  const labels = edgeLabels(result.svg);
+  assert.equal(labels.length, transitions.filter(edge => edge.label).length);
+  for (const { x, width: w } of [...states.map(s => box(result.svg, s.id)), ...labels.map(l => labelRect(l.markup))]) {
+    assert.ok(x >= 0 && x + w <= width - 28, 'keep at least half the outer margin');
+  }
+  assert.equal(result.check.composition.metrics.rawCrossings, 0);
+});
+
+test('a shared cancellation exit leaves a separate return lane for the interrupted state', async () => {
+  const mainPath = ['stopped', 'idle', 'queued', 'submitted', 'review', 'reported'];
+  const doc = base({
+    mainPath,
+    states: [...mainPath, 'question', 'interrupted', 'cancelled'].map(id => state(id)),
+    transitions: [
+      ['stopped', 'idle'], ['idle', 'queued'], ['queued', 'submitted', '就绪并认领'],
+      ['submitted', 'review'], ['review', 'reported'], ['submitted', 'question'],
+      ['submitted', 'interrupted'], ['interrupted', 'submitted', '重启且已有投递记录'],
+      ['interrupted', 'queued'], ['queued', 'cancelled'], ['submitted', 'cancelled', '协调者取消'],
+      ['queued', 'cancelled', '初投等待启动失败'], ['submitted', 'cancelled'],
+    ].map(([from, to, label], i) => ({ id: 'step' + i, from, to, label })),
+  });
+  const result = await render(doc);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.check.composition.metrics.rawCrossings, 0);
+  assert.deepEqual(renderedArrowheadMasks(result.svg), []);
+  const queued = allPoints(result.svg, 'queued', 'cancelled');
+  const submitted = allPoints(result.svg, 'submitted', 'cancelled');
+  assert.equal(queued.length, 2);
+  assert.equal(submitted.length, 2);
+  assert.deepEqual(queued[0], submitted[1], 'only the equivalent exits share the frame route');
+  assert.notDeepEqual(queued[1], submitted[0]);
+  const labels = edgeLabels(result.svg);
+  for (const { id, label } of doc.transitions.filter(edge => edge.label)) {
+    const { markup } = labels.find(entry => entry.id === id);
+    assert.equal(markup.replace(/<[^>]*>|\s/g, ''), label);
+  }
+});
+
 test('a self-loop retry preserves clear unlabeled loops and shared exit buses', async () => {
   const withUnlabeledLoop = await render(mainPathDiagram(['a', 'b', 'c', 'd', 'e'], [
     reviewReturn, reviewLoop, { from: 'e', to: 'c' }, { from: 'd', to: 'd' },

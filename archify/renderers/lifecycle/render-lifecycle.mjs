@@ -245,18 +245,21 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   let round0Geometry;
   // Labels that could not be placed at tighter spacing and prompted retries.
   const spacingWideners = new Set();
-  for (let round = 0; round < SPACING_ROUNDS; round += 1) {
-    const candidates = ['partner', 'even'].map((ports) => ({ ports, ...layout({ ...spacing, ports }) }));
+  function layoutWithPorts(options, recordBlockers = false) {
+    const candidates = ['partner', 'even'].map((ports) => ({ ports, ...layout({ ...options, ports }) }));
     const placed = candidates.filter((candidate) => !candidate.unplacedLabels.length);
     const best = placed.sort((a, b) => routeCost(a.routes) - routeCost(b.routes))[0] || candidates[0];
-    // layout() positions the shared states, so the winner is laid out again.
-    geometry = best === candidates.at(-1) ? best : layout({ ...spacing, ports: best.ports });
-    if (round === 0) round0Geometry = geometry;
-    if (placed.length) break;
-    if (round === 0) {
+    if (recordBlockers && !placed.length) {
       const closest = [...candidates].sort((a, b) => a.unplacedLabels.length - b.unplacedLabels.length)[0];
       for (const transition of closest.unplacedLabels) spacingWideners.add(transition);
     }
+    // layout() positions the shared states, so restore the first plan if it won.
+    return best === candidates.at(-1) ? best : layout({ ...options, ports: best.ports });
+  }
+  for (let round = 0; round < SPACING_ROUNDS; round += 1) {
+    geometry = layoutWithPorts(spacing, round === 0);
+    if (round === 0) round0Geometry = geometry;
+    if (!geometry.unplacedLabels.length) break;
     const nextSpineGap = spacing.spineGap + 28;
     // The canvas includes this whole row. Widening beyond its text budget
     // cannot succeed; keep its current gaps while other spacing still grows.
@@ -264,6 +267,13 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       + minimumSpineGaps.reduce((sum, minimum) => sum + Math.max(nextSpineGap, minimum), 0);
     spacing = { spineGap: nextMainPathWidth > readableWidthBudget ? spacing.spineGap : nextSpineGap,
       rowGap: spacing.rowGap + 28, drop: spacing.drop + 14, firstTrack: spacing.firstTrack + 6 };
+  }
+
+  // More vertical spacing cannot free a caption trapped between parallel
+  // legs. Before discarding a compact layout, offset just those branches
+  // at the original row spacing. The full scene still has to pass below.
+  if (reflow && geometry.unplacedLabels.some(edge => kindOf.get(edge) === 'between')) {
+    geometry = layoutWithPorts({ ...baseSpacing, blocked: new Set(geometry.unplacedLabels) });
   }
 
   if (!reflow && geometry.unplacedLabels.length) {
@@ -480,7 +490,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   function layout({
     spineGap, rowGap, drop, firstTrack, ports: portMode,
     spineGaps = minimumSpineGaps, clearanceRetry = false, topSelfLoops = null,
-    loopLanes = false, leftPad = 0, rightPad = 0,
+    loopLanes = false, leftPad = 0, rightPad = 0, blocked,
   }) {
     // Main-path x positions: each gap fits its row label.
     let cursor = MARGIN_X;
@@ -490,7 +500,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       state.cx = cursor + state.width / 2;
       cursor += state.width + Math.max(spineGap, spineGaps[index] ?? 26);
     });
-    for (let row = 1; row < rowCount; row += 1) placeRow(row, rowGap);
+    for (let row = 1; row < rowCount; row += 1) placeRow(row, rowGap, blocked);
 
     // Shift horizontally so the leftmost element keeps the margin.
     const minX = Math.min(...[...states.values()].map((state) => state.x));
@@ -871,12 +881,21 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
           connector.exitX = [target.x, exitX + Math.sign(exitX - target.x || 1) * (16 - delta)].find(free) ?? exitX;
         }
       }
+      // The exit now has a real x, which can be on the other side of
+      // a single transition from the same group. Match the existing
+      // receiving ports to that order without changing their spacing.
+      if (reflow) {
+        const group = [...ports.get(`${connector.lowerId}|top`).values()];
+        const source = ({ key }) => key === connector ? connector.exitX : portOf(key.upperId, 'bottom', key).x;
+        const xs = group.map(port => port.x).sort((a, b) => a - b);
+        group.sort((a, b) => source(a) - source(b)).forEach((port, i) => { port.x = xs[i]; });
+      }
     }
   }
 
   // Each lower row starts every state under the states it connects to in the
   // row above; overlapping blocks merge and centre on their combined ideal.
-  function placeRow(row, rowGap) {
+  function placeRow(row, rowGap, blocked) {
     const members = rows[row];
     const ideal = new Map();
     for (const state of members) {
@@ -957,13 +976,17 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
         parallel.get(key).edges.push(edge);
       }
       for (const { upper, lower, edges } of parallel.values()) {
-        if (edges.length < 3) continue;
-        const span = Math.max(...edges.map(t => labelBox(t).width)) + 2 * CORNER + PORT_STEP * (edges.length + 1);
+        const pair = edges.length === 2 && blocked && edges.some(edge => blocked.has(edge));
+        if (!pair && edges.length < 3) continue;
+        const span = Math.max(...edges.map(t => labelBox(t).width))
+          + (pair ? 2 * PORT_STEP : 2 * CORNER + PORT_STEP * (edges.length + 1));
         const member = states.get(lower);
         const index = ordered.indexOf(member);
         const center = states.get(upper).cx - member.offset - member.width / 2;
         const high = readableWidthBudget - MARGIN_X - width;
-        if (packed && center - MARGIN_X < span && high - center > center - MARGIN_X) {
+        const moreRoomOnRight = center - MARGIN_X < span && high - center > center - MARGIN_X;
+        const shiftRight = (pair && positions[index] >= center) || ((packed || pair) && moreRoomOnRight);
+        if (shiftRight) {
           const right = Math.min(center + span, high);
           for (let i = index; i < positions.length; i++) positions[i] = Math.max(positions[i], right);
         } else {
@@ -1590,7 +1613,12 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   }
 
   function widthFor(scene) {
-    return Math.max(640, Math.ceil(scene.contentRight + MARGIN_X));
+    const width = Math.max(640, Math.ceil(scene.contentRight + MARGIN_X));
+    if (!reflow || width <= readableWidthBudget) return width;
+    // An outer caption can extend past the last state. Keep at least
+    // half the right margin instead of widening past the desktop limit
+    // for empty space alone. The complete ink still has to fit.
+    return Math.max(readableWidthBudget, Math.ceil(scene.contentRight + MARGIN_X / 2));
   }
   function layoutLoopLanes(ports, failedLoops) {
     const failedStates = new Set(failedLoops.map(edge => edge.from));
