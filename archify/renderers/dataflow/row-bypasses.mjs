@@ -5,6 +5,31 @@ import { clearsTurns, sharedCorridorCount } from './return-routing.mjs';
 const between = (row, a, b) => (row - a) * (row - b) < 0;
 const outerSide = stage => stage === 0 ? 'left' : 'right';
 
+function portOrder(boxes) {
+  const span = flow => Math.abs(boxes.get(flow.to).row - boxes.get(flow.from).row);
+  const direction = flow => Math.sign(boxes.get(flow.to).stage - boxes.get(flow.from).stage);
+  return (a, b) => span(b) - span(a) || direction(b) - direction(a);
+}
+
+// A transfer passing a sibling can run into an incoming connection
+// on that sibling. Try the branch on the opposite side of the hub in
+// its place. Move both rows as units to preserve straight runs.
+function swapBranches(rows, flows, a, b, peers) {
+  if (Math.abs(a.row - b.row) !== 2) return;
+  const at = row => rows.find(node => node.stage === a.stage && node.row === row);
+  const middle = at((a.row + b.row) / 2);
+  if (!middle || !peers.some(flow => flow.from === middle.id || flow.to === middle.id)) return;
+  for (const hub of [a, b]) {
+    const peer = at(2 * hub.row - middle.row);
+    const linked = node => flows.some(flow => (flow.from === hub.id && flow.to === node.id)
+      || (flow.to === hub.id && flow.from === node.id));
+    if (!peer || !linked(peer) || !linked(middle)) continue;
+    const moved = rows.map(node => (node.row === peer.row || node.row === middle.row)
+      ? { ...node, row: 2 * hub.row - node.row } : node);
+    return { rows: moved, compareTies: portOrder(new Map(moved.map(node => [node.id, node]))) };
+  }
+}
+
 // A through route can cross a vertical transfer even when the row
 // itself is empty. Exchange its row with either end of that transfer
 // in the two outer columns together. Keep aligned pairs together and
@@ -84,16 +109,25 @@ function* alternateRows(plans) {
 }
 
 export function* rowBypasses(plans) {
-  const { rows, crossedFlows } = plans[0];
+  const { rows, flows, crossedFlows } = plans[0];
   yield* alternateRows(plans);
+  // Keep both existing row proposals available. Only try one branch
+  // exchange if the chosen order still has an obstruction.
+  const boxes = new Map(rows.map(node => [node.id, node]));
+  for (const [flow, peers] of crossedFlows) {
+    const a = boxes.get(flow.from), b = boxes.get(flow.to);
+    if (a.stage !== b.stage) continue;
+    const swap = swapBranches(rows, flows, a, b, peers);
+    if (swap) {
+      yield swap;
+      break;
+    }
+  }
   // One last trial for intersecting branches on a common node. When
   // their peer coordinates tie, try the farther transfer first, then
   // the forward request before the reply. IDs can otherwise decide
   // which route gets trapped between two ports.
-  const boxes = new Map(rows.map(node => [node.id, node]));
-  const span = flow => Math.abs(boxes.get(flow.to).row - boxes.get(flow.from).row);
-  const direction = flow => Math.sign(boxes.get(flow.to).stage - boxes.get(flow.from).stage);
-  const compareTies = (a, b) => span(b) - span(a) || direction(b) - direction(a);
+  const compareTies = portOrder(boxes);
   function canReorder(a, b) {
     const shared = [a.from, a.to].find(id => id === b.from || id === b.to);
     if (!shared || !compareTies(a, b)) return false;

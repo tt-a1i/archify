@@ -166,6 +166,15 @@ test('a through route and a vertical transfer can both reach a terminal fan with
   }
 });
 
+test('a same-stage fan leaves the through branch on the open side of the hub', () => {
+  const nodes = [['resolve', 0], ['save', 0], ['read', 1], ['library', 1], ['exporter', 1], ['rpc', 1], ['reply', 2]];
+  const edges = [['resolve', 'save'], ['read', 'library'], ['read', 'exporter'],
+    ['read', 'rpc'], ['save', 'rpc'], ['rpc', 'reply']].map(([from, to]) => [from, to, 'Data']);
+  const paths = routeGrid(nodes, edges);
+  assertSeparateTracks(paths, edges, 0);
+  assert.ok(paths.filter(path => path.length === 2).length >= 5);
+});
+
 test('an independent branch can move to the other side of a long transfer with no new crossings', () => {
   const groups = [['pty', 'kick', 'switch'], ['bus', 'runner', 'ops', 'artifact'], ['mirror', 'runs', 'ledger', 'preview']];
   const edges = [['pty', 'bus'], ['bus', 'mirror'], ['kick', 'ledger'], ['switch', 'runner'],
