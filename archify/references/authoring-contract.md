@@ -237,10 +237,8 @@ semantic authoring choice, not a spacing repair. In workflow v2, let the compile
 allocate its measured mask before applying a diagnosed `labelAt`,
 `labelDx`/`labelDy`, or `labelSegment`. Apply one diagnosed geometry control at
 a time unless several edges share a constrained channel. In that case, plan the smallest coupled change from measured geometry and
-validate it together. Architecture, workflow, sequence, dataflow, and lifecycle
-provide layout evidence through `validate <type> <candidate.json> --layout-json`
-(sequence/dataflow/lifecycle report node boxes and edge route points); for other
-types, use validation diagnostics and the rendered SVG geometry.
+validate it together. Every native diagram type provides
+[measured geometry](#repair-evidence) through `validate <type> <candidate.json> --layout-json`.
 Before adding manual routes, check whether unnecessary agent-added controls
 disable automatic port spread; preserve user-required route intent. Use the
 measured clearance rules above rather than guessing coordinates.

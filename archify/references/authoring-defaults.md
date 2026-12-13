@@ -69,8 +69,8 @@ Use only the defaults for your diagram type. [Architecture](#architecture) is ab
 
 For a schema-first ERD with more than 8 tables or 50 fields, start the complete-field pass at `standard`. Upgrade to `showcase` only when the full layout stays legible.
 
-- **Columns.** Show every physical column in `entities[].attributes` with its SQL type and source comment. Never substitute cards for table columns.
-- **Keys.** List every role in `key` as a single role or a list. A junction column can carry `["pk", "fk"]`. Every `fk` column also needs `references`, such as `"orders.id"`.
+- **Columns.** Show every physical column in `entities[].attributes`. Keep its SQL type in `type`. Append an existing column comment there as `SQL_TYPE｜comment`. Never substitute cards for table columns.
+- **Keys.** List every role in `key` as a single role or a list. A junction column can carry `["pk", "fk"]`. Every `fk` column also needs `references`, such as `"orders.id"`. For a composite unique key, identify the column group together in a card so the badges cannot imply separate uniqueness.
 - **Relationships.** For a foreign key from child to parent, give the child end its number of children per parent. Use `fromOptional: true` if a parent can have none. A nullable foreign key can make the parent end optional. Preserve uniqueness. Do not infer a declared foreign key from an `_id` suffix alone.
 - **Domains.** Give tables in one functional group the same concise `tag`. For a fresh draft omit `row`, `col` and `pos` on every table. Leave the canvas, ports, routes and labels unpinned so the renderer can pack the groups. If supplying a grid, assign every cell and fill one solid rectangle per tag. Gaps or absolute positions can trigger `erd/domain-not-drawn`.
 - **Sizing.** For a grid ERD with automatic canvas, placement and routing, omit `layout.entityW` and entity `width` to fit fields. With a fixed view box, pinned table or manual route, size wide tables explicitly. A tall ERD with an automatic canvas can scroll vertically to keep fields legible.
@@ -129,7 +129,7 @@ If retry creates a new attempt ID, leave the old attempt’s `failed` state with
 
 For a fresh Class diagram, omit `row`, `col` and `pos` on every type. Leave `meta.viewBox`, ports, routes and label positions unset. The renderer measures the members and places related types together. Preserve any supplied geometry.
 
-Write `from` as the subtype and `to` as its supertype. Use `realization` for a concrete type implementing an interface and `inheritance` for a class extending a class or an interface extending an interface. For `composition` or `aggregation`, the whole is `from`. Use short labels and omit those already expressed by members.
+Use `realization` from an implementing type to its interface. Use `inheritance` from a class to a base class or an interface to a base interface. For `composition` or `aggregation`, the whole is `from`. Keep essential facts in names, members or short relationship labels. A type's `sublabel` appears in its detail panel.
 
 ## Tree
 
