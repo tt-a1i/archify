@@ -100,7 +100,7 @@ export function corridorViaX(start, end, fromSide, toSide, x, stub = HARD_ROUTE_
   return [startStub, [x, startStub[1]], [x, endStub[1]], endStub];
 }
 
-function properAxisCrossing(a, b, c, d) {
+export function properAxisCrossing(a, b, c, d) {
   const firstHorizontal = Math.abs(a[1] - b[1]) <= 0.0001;
   const secondHorizontal = Math.abs(c[1] - d[1]) <= 0.0001;
   if (firstHorizontal === secondHorizontal) return false;

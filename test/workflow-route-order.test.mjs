@@ -16,6 +16,36 @@ const cli = path.resolve(__dirname, '..', 'archify', 'bin', 'archify.mjs');
 const fixture = path.join(__dirname, 'fixtures', 'workflow-first-draft', 'agent-tool-call.workflow.json');
 const load = () => JSON.parse(fs.readFileSync(fixture, 'utf8'));
 
+test('crossing straight corridors leave one direct path and one two-turn bypass in either priority order', () => {
+  for (const verticalFirst of [true, false]) {
+    const workflow = {
+      schema_version: 2, diagram_type: 'workflow',
+      meta: { title: 'Independent tasks', output: 'tasks.html' },
+      lanes: ['input', 'queue', 'output'].map(id => ({ id, label: id })),
+      nodes: [
+        { id: 'start', lane: 'input', col: 2 },
+        { id: 'finish', lane: 'output', col: 2 },
+        { id: 'send', lane: 'queue', col: 1 },
+        { id: 'receive', lane: 'queue', col: 3 },
+      ].map(node => ({ ...node, type: 'backend', label: node.id })),
+      edges: [
+        { id: 'horizontal', from: 'send', to: 'receive', label: 'dispatch' },
+        { id: verticalFirst ? 'first' : 'last', from: 'start', to: 'finish', label: 'save' },
+      ],
+    };
+    const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+    assert.equal(result.ok, true, result.error);
+    const [direct, bypass] = result.receipt.edges.map(edge => edge.points).sort((a, b) => a.length - b.length);
+    assert.equal(direct.length, 2);
+    assert.equal(bypass.length, 4);
+    const axis = direct[0][0] === direct[1][0] ? 1 : 0;
+    assert.equal(bypass[1][axis], bypass[2][axis]);
+    const ends = direct.map(point => point[axis]);
+    assert.ok(bypass[1][axis] < Math.min(...ends) || bypass[1][axis] > Math.max(...ends),
+      'the bypass must clear the full span of the other relationship');
+  }
+});
+
 test('a side-pinned exit stays straight by aligning its free port and sliding its label past an arrival', () => {
   const workflow = {
     schema_version: 2, diagram_type: 'workflow', meta: { title: 'Access', output: 'access.html' },

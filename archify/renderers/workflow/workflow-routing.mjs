@@ -18,7 +18,7 @@ import {
   routeMatchesPresetFamily,
 } from './workflow-pins.mjs';
 import {
-  TRACK_PITCH_PX, compareCost, corridorViaX, createWorkflowRouteCandidates, rectToBounds, routeBounds,
+  TRACK_PITCH_PX, compareCost, corridorViaX, createWorkflowRouteCandidates, properAxisCrossing, rectToBounds, routeBounds,
 } from './workflow-route-candidates.mjs';
 
 const ROUTE_COORDINATE_SCALE = 1000;
@@ -27,6 +27,7 @@ const CANDIDATE_ORDINALS = Object.freeze({
   portStride: 144,
   internalDetourBase: 10000,
   freeSpaceBase: 20000,
+  bypassBase: 30000,
 });
 const FREE_SPACE_SEARCH_BUDGET = Object.freeze({ maximumObstacleCount: 200, maximumGridNodes: 25600 });
 const OBSTACLE_CELL = 160;
@@ -897,6 +898,62 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     return plans;
   }
 
+  // A straight route through the middle of an aligned pair can extend far
+  // beyond the pair's own lane. Try the two tracks beyond its terminal boxes
+  // before searching a grid. Each face has at most five legal port probes.
+  function crossingBypasses(edge, selected, from, to, naturalFromSide, naturalToSide) {
+    const horizontal = from.cy === to.cy;
+    const { properCrossingCount, sharedCorridorPx, unrelatedBendContactCount } = selected.cost;
+    if (fixedGeometry || (!horizontal && from.cx !== to.cx)
+      || !independentAutomaticRoute(edge) || hasAuthoredLabelPlacement(edge) || edge.bias !== undefined
+      || (selected.points.length < 6 && !properCrossingCount && !sharedCorridorPx && !unrelatedBendContactCount)) return [];
+    const a = [from.cx, from.cy], b = [to.cx, to.cy];
+    const blockers = [];
+    for (const [other, { points }] of pathCache) {
+      if (points.length !== 2 || !properAxisCrossing(a, b, points[0], points[1])) continue;
+      blockers.push(nodes.get(other.from), nodes.get(other.to));
+    }
+    if (!blockers.length) return [];
+    const { direct, interior } = HARD_ROUTE_RHYTHM;
+    const tracks = horizontal ? [
+      ['bottom', Math.max(...blockers.map(n => n.y + n.height)) + direct],
+      ['top', Math.min(...blockers.map(n => n.y)) - direct],
+    ] : [
+      ['right', Math.max(...blockers.map(n => n.x + n.width)) + direct],
+      ['left', Math.min(...blockers.map(n => n.x)) - direct],
+    ];
+    const axis = horizontal ? 0 : 1;
+    function slots(node, side, direction) {
+      const center = anchor(node, side);
+      const limit = Math.max(0, (horizontal ? node.width : node.height) / 2 - interior);
+      const near = direction * Math.min(2 * TRACK_PITCH_PX, limit);
+      return [...new Set([0, near, -near, -limit, limit])].map(offset => {
+        const point = [...center];
+        point[axis] += offset;
+        return point;
+      }).filter(automaticPortClearance(edge, node, side));
+    }
+    const direction = Math.sign(b[axis] - a[axis]);
+    const plans = [];
+    tracks: for (const [side, track] of tracks) {
+      if (track < 0) continue;
+      const corner = point => horizontal ? [point[0], track] : [track, point[1]];
+      const ends = slots(to, side, -direction);
+      for (const start of slots(from, side, direction)) {
+        for (const end of ends) {
+          const points = [start, corner(start), corner(end), end];
+          if (!readableCandidateIsFeasible(edge, points, from, to, side, side)) continue;
+          const cost = readableCandidateCost(edge, points, CANDIDATE_ORDINALS.bypassBase + plans.length,
+            naturalFromSide, naturalToSide);
+          if (cost.properCrossingCount || cost.sharedCorridorPx || cost.unrelatedBendContactCount) continue;
+          plans.push({ points, fromSide: side, toSide: side, cost });
+          if (!cost.labelRouteClearanceDeficit && !cost.oppositeParallelDeficit) continue tracks;
+        }
+      }
+    }
+    return plans;
+  }
+
   // Fixed offset tracks can miss a free corridor around several occupied rows.
   // Search only after the cheaper automatic plans still collide; explicit route
   // pins, labelAt, labelSegment and bias keep their existing paths. Four side
@@ -1210,6 +1267,11 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       // stroke/arrow footprints and every route/label feasibility check.
       if (plans[0].cost.sharedCorridorPx > 0) {
         plans.push(...automaticEndpointRepairs(edge, plans[0], from, to, naturalFromSide, naturalToSide, true));
+        plans.sort((a, b) => compareCost(a.cost, b.cost));
+      }
+      const bypasses = crossingBypasses(edge, plans[0], from, to, naturalFromSide, naturalToSide);
+      if (bypasses.length) {
+        plans.push(...bypasses);
         plans.sort((a, b) => compareCost(a.cost, b.cost));
       }
       plans.push(...readableFreeSpacePlans(edge, plans[0], from, to, naturalFromSide, naturalToSide));
