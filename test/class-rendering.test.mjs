@@ -233,7 +233,12 @@ test('class: type separation leaves enough room for markers on the shared target
   };
   const original = await validate(diagram);
   const issue = failedDiagnostic(original, 'class/type-overlap');
-  assert.deepEqual(original.diagnostics.map(({ code }) => code), ['class/type-overlap']);
+  // The overlap blocks b's direct path. Both arrows then enter c from
+  // the right, even though b originally faced its top edge.
+  assert.deepEqual(original.diagnostics.map(({ code }) => code), ['class/type-overlap', 'layout/marker-capacity']);
+  const shared = failedDiagnostic(original, 'layout/marker-capacity');
+  assert.equal(shared.evidence.type, 'c');
+  assert.equal(shared.evidence.side, 'right');
 
   const candidate = clone(diagram);
   candidate.types[1].pos = [208, 100];

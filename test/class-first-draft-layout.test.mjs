@@ -198,6 +198,47 @@ test('a hierarchy can share a trunk below a taller neighbour without moving it',
   assert.equal(neighbour.x, boxes.get('local').x);
 });
 
+test('Class marker capacity uses the resolved sides after a branch changes direction', async t => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'class', meta: { title: 'Subscriptions', quality_profile: 'showcase' },
+    types: [
+      { id: 'event', kind: 'record', label: 'Event', row: 0, col: 0 },
+      { id: 'listener', kind: 'interface', label: 'Listener', row: 0, col: 1 },
+      { id: 'queue', kind: 'class', label: 'Queue', row: 1, col: 0 },
+    ],
+    relationships: [
+      { from: 'event', to: 'listener', kind: 'dependency' },
+      { from: 'queue', to: 'event', kind: 'composition' },
+      { from: 'listener', to: 'queue', kind: 'composition' },
+    ],
+  };
+  const result = await render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const target = typeBoxes(result.html).get('listener');
+  const [incoming, , outgoing] = routes(result.html);
+  assert.equal(incoming.points.at(-1)[0], target.x);
+  assert.equal(outgoing.points[0][1], target.y + target.height);
+});
+
+test('a header-only Class hub leaves separate ports for all clients without inventing members', async t => {
+  const clients = Array.from({ length: 9 }, (_, i) => ({ id: 'client' + i, label: 'Client' + i, kind: 'class' }));
+  const diagram = {
+    schema_version: 1, diagram_type: 'class', meta: { title: 'Clients', quality_profile: 'showcase' },
+    types: [{ id: 'api', label: 'API', kind: 'interface' }, ...clients],
+    relationships: clients.map(({ id }) => ({ from: id, to: 'api', kind: 'dependency' })),
+  };
+  const result = await render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const ports = routes(result.html).map(entry => entry.points.at(-1));
+  assert.equal(ports.length, clients.length);
+  for (const [i, [x, y]] of ports.entries()) {
+    for (const [a, b] of ports.slice(i + 1)) assert.ok(Math.hypot(x - a, y - b) >= 16);
+  }
+  assert.equal(fs.readFileSync(result.input, 'utf8'), JSON.stringify(diagram));
+});
+
 test('a wide automatic class grid sizes relationship text for the desktop reader', async t => {
   const pipeline = ['order', 'invoice', 'ledger', 'archive', 'queue', 'send', 'receipt', 'retry', 'stop', 'log', 'audit'];
   const diagram = gridDiagram('Delivery pipeline', pipeline.map((id, i) => [id, id, Math.max(i - 4, 0), Math.min(i, 4)]),

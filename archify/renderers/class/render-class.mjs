@@ -70,7 +70,7 @@ import { sameEntry } from '../shared/path-semantics.mjs';
 
 let graphemeSegmenter;
 
-function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cells }) {
+function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cells, headerGrowth }) {
   const locale = cd.meta.locale;
   const qualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE || cd.meta?.quality_profile;
   const readerMinimumTextPx = 7.5;
@@ -236,7 +236,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
   }
 
   function headerHeight(type) {
-    return STEREOTYPE[type.kind] ? layout.headerH : layout.headerPlainH;
+    return (STEREOTYPE[type.kind] ? layout.headerH : layout.headerPlainH) + (headerGrowth?.get(type.id) ?? 0);
   }
 
   // Header badge (a lettered kind marker) reserves room on the left of the name.
@@ -376,6 +376,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
   // The tallest glyph; ports on one side closer than this would draw overlapping
   // markers that read as one shape.
   const MARKER_HEIGHT = 16;
+  const PORT_INSET = 16;
   const PORT_SPACING = 26;
 
   function renderMarkerDefs() {
@@ -530,6 +531,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       sideFor: (relationship, endpoint) => sideFor(relationship, endpoint, boxes),
       reservedSides,
       maxPortSpacing: PORT_SPACING,
+      minimumPortSpacing: headerGrowth ? MARKER_HEIGHT : 0,
       distinctAutomaticPorts: separateFallbackRoutes,
       // As for the ERD: re-plan a route against the complete scene when it crosses
       // or bends needlessly, and look for a detour that crosses nothing before the
@@ -658,13 +660,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       if (busPaths.has(relationship)) return endpoint === 'source' ? 'top' : 'bottom';
       return router.connectionEndpointSide(relationship, endpoint);
     }
-    function inferredSides(relationship) {
-      const override = routeOverrides.get(relationship);
-      if (override) return override.sides;
-      if (busPaths.has(relationship)) return { fromSide: 'top', toSide: 'bottom' };
-      return router.inferredSides(relationship);
-    }
-    return { router, busPaths, routeOverrides, pathFor, connectionEndpointSide, inferredSides };
+    return { router, busPaths, routeOverrides, pathFor, connectionEndpointSide };
   }
 
   // Use the spare height in the 14px mask when a tall grid would shrink
@@ -778,7 +774,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
   }
 
   function planClassRelationships(types, viewBox, reservedSides) {
-    const { router, busPaths, routeOverrides, pathFor, connectionEndpointSide, inferredSides } = buildClassRouter(types, reservedSides);
+    const { router, busPaths, routeOverrides, pathFor, connectionEndpointSide } = buildClassRouter(types, reservedSides);
 
     function acceptsClassRoute(relationship, candidate, sides, reflow = false) {
       const routes = other => other === relationship ? candidate : pathFor(other);
@@ -900,7 +896,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       }
     }
     improveClassCorridors();
-    const result = { busPaths, pathFor, connectionEndpointSide, inferredSides, labelPlacement, separateBranches };
+    const result = { busPaths, pathFor, connectionEndpointSide, labelPlacement, separateBranches };
 
     // Only the selected grid needs this pass. Leave hierarchy buses intact.
     function separateBranches() {
@@ -946,7 +942,18 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     accepts: candidate => classRelationshipSceneFits(candidate, types, viewBox),
   }) : initialPlan;
   if (automaticGrid) selected.separateBranches();
-  const { busPaths, pathFor, connectionEndpointSide, inferredSides, labelPlacement } = selected;
+  const { busPaths, pathFor, connectionEndpointSide, labelPlacement } = selected;
+  // An unplaced header-only type can be shorter than two marker slots.
+  // Re-measure the band once, using the actual port demand on each face.
+  if (cells && !headerGrowth) {
+    const growth = new Map();
+    hasMarkerCapacityViolation(types, selected, ({ typeId, side, count, extent }) => {
+      if (side !== 'left' && side !== 'right') return;
+      const needed = PORT_INSET * 2 + (count - 1) * MARKER_HEIGHT;
+      growth.set(typeId, Math.max(growth.get(typeId) ?? 0, needed - extent));
+    });
+    if (growth.size) return compileClass(cd, { template, sourceEvidence, discoverFixes, cells, headerGrowth: growth });
+  }
   const finalLabelRects = new Map(labelPlacement.labels.map(rect => [rect.relation, rect]));
 
   // ---- Validation ----------------------------------------------------------------
@@ -985,20 +992,26 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
 
   // Busy sides can leave less room than a marker is tall. A bus uses a
   // shared trunk, so only ordinary relationship ends count separately.
-  function hasMarkerCapacityViolation(boxes, sideLookup, activeBusPaths, reportViolation) {
-    const ordinary = routable.filter(relationship => !activeBusPaths.has(relationship));
+  function hasMarkerCapacityViolation(boxes, { connectionEndpointSide, busPaths }, reportViolation) {
+    // A route can change sides after the initial placement. Count where it
+    // actually meets the type, including any subsequent branch override.
+    const counts = new Map();
+    function add(id, side) {
+      if (!counts.has(id)) counts.set(id, new Map());
+      const sides = counts.get(id);
+      sides.set(side, (sides.get(side) ?? 0) + 1);
+    }
+    for (const relationship of routable) {
+      if (busPaths.has(relationship)) continue;
+      add(relationship.from, connectionEndpointSide(relationship, 'source'));
+      add(relationship.to, connectionEndpointSide(relationship, 'target'));
+    }
     let violation = false;
     for (const [typeId, type] of boxes) {
-      const sides = new Map();
-      for (const relationship of ordinary) {
-        const { fromSide, toSide } = sideLookup(relationship);
-        if (relationship.from === typeId) sides.set(fromSide, (sides.get(fromSide) || 0) + 1);
-        if (relationship.to === typeId) sides.set(toSide, (sides.get(toSide) || 0) + 1);
-      }
-      for (const [side, count] of sides) {
+      for (const [side, count] of counts.get(typeId) ?? []) {
         if (count < 2) continue;
         const extent = side === 'left' || side === 'right' ? type.height : type.width;
-        const spacing = Math.min(PORT_SPACING, Math.max(0, extent - 32) / (count - 1));
+        const spacing = Math.min(PORT_SPACING, Math.max(0, extent - PORT_INSET * 2) / (count - 1));
         if (spacing >= MARKER_HEIGHT) continue;
         if (!reportViolation) return true;
         reportViolation({ typeId, side, count, spacing, extent });
@@ -1131,7 +1144,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
 
   function classRelationshipSceneFits(candidate, boxes, canvas, movedLabelIndex) {
     const { pathFor, connectionEndpointSide, labelPlacement: { labels, markers } } = candidate;
-    if (hasMarkerCapacityViolation(boxes, candidate.inferredSides, candidate.busPaths)) return false;
+    if (hasMarkerCapacityViolation(boxes, candidate)) return false;
     for (const relationship of routable) {
       const { points, d } = pathFor(relationship);
       if (points.length < 2 || !routeFitsCanvas(points, canvas) || !svgPathIsOrthogonal(d)) return false;
@@ -1569,7 +1582,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
         ['Remove or reverse one inheritance relationship in the cycle.']));
     }
 
-    hasMarkerCapacityViolation(types, inferredSides, busPaths, ({ typeId, side, count, spacing, extent }) => {
+    hasMarkerCapacityViolation(types, selected, ({ typeId, side, count, spacing, extent }) => {
       fail(detail('layout/marker-capacity',
         `Type "${typeId}" shares its ${side} side with ${count} relationship ends ${Math.round(spacing)}px apart, under the ${MARKER_HEIGHT}px a relationship marker needs, so the markers overlap. Spread the relationships across sides or place the related types so they arrive from different directions.`,
         { path: `/types/${typeId}` },
@@ -1830,9 +1843,10 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     const kindLabel = i18nText(locale, `node.context.class.${type.kind}`);
     const passport = { kind: type.kind, sublabel: type.sublabel, context: kindLabel };
     const cx = type.x + type.width / 2;
-    const nameY = stereotype ? type.y + 34 : type.y + 22;
+    const headerTop = type.y + (headerGrowth?.get(type.id) ?? 0) / 2;
+    const nameY = headerTop + (stereotype ? 34 : 22);
     const badgeX = type.x + layout.padX;
-    const badgeY = type.y + (stereotype ? 14 : 9);
+    const badgeY = headerTop + (stereotype ? 14 : 9);
     const italic = type.kind === 'abstract' ? ' font-style="italic"' : '';
     const r = 8;
     const changeBadge = renderChangeBadge(type, nodeChangeBadgePos(type, {
@@ -1849,7 +1863,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
             <rect x="${badgeX}" y="${badgeY}" width="${BADGE_SIZE}" height="${BADGE_SIZE}" rx="${BADGE_SIZE * 0.3}" class="cl-badge-chip"/>
             <text x="${badgeX + BADGE_SIZE / 2}" y="${badgeY + BADGE_SIZE / 2 + 3.5}" class="t-${tone} cl-badge-letter" font-size="10" font-weight="800" text-anchor="middle">${esc(type.kind[0].toUpperCase())}</text>
           </g>
-          ${stereotype ? `<text x="${cx}" y="${type.y + 16}" class="t-muted cl-stereotype" font-size="${layout.stereotypeFont}" text-anchor="middle">${esc(stereotype)}</text>` : ''}
+          ${stereotype ? `<text x="${cx}" y="${headerTop + 16}" class="t-muted cl-stereotype" font-size="${layout.stereotypeFont}" text-anchor="middle">${esc(stereotype)}</text>` : ''}
           <text data-node-label="" x="${cx}" y="${nameY}" class="t-primary" font-size="${layout.nameFont}" font-weight="700" text-anchor="middle"${italic}>${esc(type.label)}</text>
 ${renderMembers(type)}${changeBadge ? `\n          ${changeBadge}` : ''}
         </g>`;
@@ -2015,7 +2029,7 @@ ${renderLegend()}
       </svg>`;
   }
 
-  const plan = { busPaths, pathFor: routeForPinnedLabel(pathFor, routable), connectionEndpointSide, inferredSides, labelPlacement };
+  const plan = { busPaths, pathFor: routeForPinnedLabel(pathFor, routable), connectionEndpointSide, labelPlacement };
   function repairSceneFits(movedLabelIndex) {
     return [...types.values()].every(({ x, y, width, height }) =>
       isFinitePoint(x, y, width, height) && x >= -EDGE_EPSILON && y >= -EDGE_EPSILON
