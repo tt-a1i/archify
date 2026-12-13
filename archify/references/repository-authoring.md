@@ -24,19 +24,17 @@ fact has supporting source evidence.
    present uncommitted bytes as evidence for `HEAD`; `local-only` does not record
    a verifiable snapshot of those bytes.
 
-2. **Map the slice.** Use project instructions, manifests, entry points,
-   registrations, and deployment configuration to locate candidate runtime
-   units. Read the entry, configuration, and modules relevant to the request.
-   Follow imports and call sites
-   until the requested responsibility reaches its actual input, output, or
-   side effect. Read a small connected slice instead of scanning the repository
-   for a convenient label. When a dispatcher selects between runtimes, follow
-   each supported branch that the diagram groups under the same node. If those
-   branches execute in different places or reach the outside world through
-   different components, show where each runs. When the reader asks about
-   process or machine boundaries, trace the default path and any optional path
-   that crosses the requested boundary. Label the optional path with its
-   enabling condition and connect it to the component that actually handles it.
+2. **Map the slice.** Locate the relevant entry points in project instructions,
+   manifests, registrations and deployment configuration. Follow the caller
+   through each requested branch to its input, output or side effect. Check
+   which interface real clients use. A registered API may have no UI caller.
+
+   For each process or machine boundary in scope, check where the caller
+   runs, who receives the payload and where processing occurs. A local CLI
+   or SDK can send content to a hosted provider. Follow the adapter to the
+   selected endpoint and check what leaves the machine before claiming local
+   processing. Show the default and optional paths with their enabling
+   conditions, including handoffs through different runtimes.
 
 3. **Trace ownership.** Derive runtime and I/O relationships from the observed
    actor, operation, and target at their call sites; deployment and trust
@@ -46,26 +44,22 @@ fact has supporting source evidence.
    caller. Show who runs the check, who uses it to select or accept the result,
    and when the result is recorded. Preserve any condition that reuses a prior
    check if drawing an unconditional step would change the answer.
-   For a requested stored value, trace both the write that creates it and
-   the read that supplies its consumer. A responsibility such as “maintains
-   tasks” does not prove direct I/O. Keep these facts with the source locations while reading, without
-   a separate planning artifact. Choose which distinctions need separate
-   nodes using [Composition and meaning](authoring-defaults.md#composition-and-meaning);
-   discovering an implementation role does not automatically add it to the overview.
-   A configured provider, an injected adapter, a local stub, and a durable
-   service are different claims; label the one the source supports.
+   For each requested data item, trace who creates it, which representation
+   reaches storage and who reads it. A credential issuer may return a secret
+   once and persist only a hash. Check for writes behind screens that mainly
+   display data. Keep these facts with their source locations as you read.
+   Use [Composition and meaning](authoring-defaults.md#composition-and-meaning)
+   to decide which roles need separate nodes.
    For queued messages, trace the consumer through delivery to its recipient.
    An inbox can live entirely within one process.
 
 4. **Record evidence while reading.** Keep exact repository-relative paths and
    inclusive line ranges for each component and meaningful relationship. Follow
-   actual branches, retries, fallbacks, and error handling. Check the loaded
-   flag defaults, what the client actually sends and what the handler accepts.
-   Trace calls before including an exported capability on the normal path.
-   Label opt-in paths with their condition. For a claim about authoritative
-   state change or control ownership, trace to the actual write or execution
-   site and the conditions that permit it; an upstream caller alone does not
-   establish those conditions.
+   actual branches, retries, fallbacks, and error handling. Check loaded flag
+   defaults, what the client sends and what the handler accepts. For a state
+   change, verify the actual write or execution site and the conditions that
+   permit it. Check what happens on failure and whether success means the
+   request was accepted or processing finished.
 
    Trace requests and replies separately. For each update, follow the
    recipient's read or subscription back through any relay to the writer.
@@ -93,11 +87,10 @@ fact has supporting source evidence.
    and distinguish defaults from limits, ordered pairs from sets, and declared
    fields from returned values.
 
-5. **Name uncertainty.** Write unresolved questions beside the claim they
-   affect: for example, “`writeFile` is called here; durability is unknown.”
-   Resolve a question by reading the next relevant source range or preserve it
-   as an explicit unknown. Never turn a label, package description, or config
-   value into an unobserved service or behavior.
+5. **Name uncertainty.** Resolve open questions in the next relevant source
+   range or qualify the claim where it appears. For example, “Calls
+   `writeFile` here. Durability is unknown.” A package name or config value
+   alone cannot establish what runs.
 
 Stop exploring when every requested responsibility, relationship, and boundary
 has supporting source entailment and the remaining unknowns cannot change that
