@@ -43,7 +43,11 @@ export function renderNodeCard(node, layout, {
       ? Math.max(1, Math.min(row.limit, change.x - gap.x - x - row.x)) : row.limit;
     const fit = row.length || row.advance > limit ? ` textLength="${limit}" lengthAdjust="spacingAndGlyphs"` : '';
     const bold = weight ? ` font-weight="${weight}"` : '';
-    return `<text ${role} x="${x + row.x}" y="${y + row.y}" class="${cls}" font-size="${row.font}"${bold} text-anchor="start" data-card-width="${limit}"${fit}>${esc(row.text)}</text>`;
+    // Symmetric offsets leave the parent baseline ready for a single
+    // replacement line in Direct Edit and Story.
+    const content = row.parts ? row.parts.map((part, i) =>
+      `<tspan x="${x + row.x}" dy="${i ? 17 : -8.5}">${esc(part)}</tspan>`).join('') : esc(row.text);
+    return `<text ${role} x="${x + row.x}" y="${y + row.y}" class="${cls}" font-size="${row.font}"${bold} text-anchor="start" data-card-width="${limit}"${fit}>${content}</text>`;
   }
 
   const anchor = lines === 3 ? ' data-detail-anchor="stack"'

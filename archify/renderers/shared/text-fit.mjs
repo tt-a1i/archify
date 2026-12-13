@@ -1,7 +1,7 @@
-// Single-line node text fitting, shared by every renderer.
+// Node text fitting, shared by every renderer.
 //
-// Node text (`label`, `sublabel`, `tag`) renders as one <text> element and
-// is never wrapped. Left unmeasured, an over-long
+// Each field (`label`, `sublabel`, `tag`) renders as one <text> element.
+// Most fields fit on a single line. Left unmeasured, an over-long
 // value silently spills across its neighbours while validation still reports
 // a clean receipt — the failure mode this module exists to close.
 //
@@ -99,11 +99,10 @@ export function cardLineLayout(height, sublabel, tag) {
   return { compact, lines, scale, baselines, fits: height >= metrics.minimum };
 }
 
-// Fitting a longer string may change its font size, never the origin of
-// any row or the badge.
+// Anchor the title and badge together through detail and editing changes.
 export function nodeLabelLayout(node, fonts, {
   icon = node.icon, drilldowns = resolveNodeDrilldowns(node), maxTileScale = 1,
-  fullWidthContext = false,
+  fullWidthContext = false, wrapTitle = false,
 } = {}) {
   const { width, height, label, sublabel, tag, step, brand } = node;
   const { compact, lines, scale, baselines, fits } = cardLineLayout(height, sublabel, tag);
@@ -147,6 +146,13 @@ export function nodeLabelLayout(node, fonts, {
   }
   const rows = { title: row(label, fonts.labelPreferred, fonts.labelMinimum, 0) };
   if (sublabel) rows.sublabel = row(sublabel, fonts.sublabelPreferred, fonts.sublabelMinimum, 1);
+  if (wrapTitle && stacked && !tag && !node.change && height >= 58 && rows.title.font < 9.5) {
+    const wrapped = twoLineTitle(rows.title, fonts.labelPreferred);
+    if (wrapped) {
+      rows.title = wrapped;
+      rows.sublabel.y = center + 19;
+    }
+  }
   if (tag) rows.tag = row(tag, fonts.tagPreferred, fonts.tagMinimum, lines - 1, true);
   if (step) {
     const ordinal = icon === 'none';
@@ -155,6 +161,25 @@ export function nodeLabelLayout(node, fonts, {
       ...fitCardText(step, badgeSize, size, size) };
   }
   return { rows, sigil, lines, fits, drilldowns, drilldownOffset, topInset };
+}
+
+// Use two whole words or phrases only if both fit without compression.
+// Keep the space in the first span so search, editing and export see
+// exactly the authored string. Bound the search even for very long labels.
+function twoLineTitle(title, preferred) {
+  const minimum = 10.5;
+  if (title.preferredWidth * minimum > 2 * title.limit * preferred) return;
+  let best;
+  for (const gap of title.text.matchAll(/\s+/gu)) {
+    const at = gap.index + gap[0].length;
+    const parts = [title.text.slice(0, at), title.text.slice(at)];
+    if (/^\p{P}/u.test(parts[1]) || parts.some(part => textUnits(part.trim()) <= 2)) continue;
+    const [a, b] = parts.map(part => fitCardText(part, title.limit, 11.5, minimum));
+    const longer = a.preferredWidth >= b.preferredWidth ? a : b;
+    if (longer.length || (best && longer.preferredWidth >= best.preferredWidth)) continue;
+    best = { ...title, ...longer, text: title.text, parts };
+  }
+  return best;
 }
 
 // Use the wider of the monospaced and proportional advances. A fixed box

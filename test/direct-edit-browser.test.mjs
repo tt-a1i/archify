@@ -737,7 +737,7 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
       meta: { title: 'Gateway', output: 'stacked.html', quality_profile: 'showcase' },
       stages: [{ label: 'In' }, { label: 'Out' }],
       nodes: [
-        { id: 'client', type: 'frontend', stage: 0, label: 'Client', sublabel: 'Web application' },
+        { id: 'client', type: 'frontend', stage: 0, label: 'Browser session state', sublabel: 'Web application' },
         { id: 'host', type: 'backend', stage: 1, label: 'Host', sublabel: 'spawn · stdin · stdout', tag: 'Runtime' },
       ],
       flows: [{ from: 'client', to: 'host', label: 'Read' }],
@@ -748,6 +748,13 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     const aligned = () => run(`[...document.querySelectorAll('g[data-node-card]')].map(g => {
       const tile = g.querySelector('.sigil-badge').getBoundingClientRect();
       const title = g.querySelector('text[data-node-label]');
+      const lines = [...title.querySelectorAll('tspan')].map(line => line.getBoundingClientRect());
+      if (lines.length === 2) {
+        const context = g.querySelector('text[data-detail="context"]');
+        if (lines[0].bottom > lines[1].top || lines[0].top < g.querySelector('rect').getBoundingClientRect().top ||
+          (context?.textContent && getComputedStyle(context).opacity !== '0' &&
+            lines[1].bottom > context.getBoundingClientRect().top)) return false;
+      }
       const m = title.getScreenCTM();
       const baseline = new DOMPoint(0, Number(title.getAttribute('y'))).matrixTransform(m).y;
       return Math.abs(baseline - tile.top - tile.height / 2 - 4 * m.d) < 0.1;
@@ -758,6 +765,18 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     assert.deepEqual(await aligned(), [true, true]);
     await run('Archify.view.reset(); Archify.layoutStability.whenStable()');
     await key('E', shift);
+    const clientTitle = 'g[data-node-id="client"] > text[data-node-label]';
+    const heading = () => run(`(() => {
+      const text = document.querySelector('${clientTitle}');
+      return [text.textContent, text.querySelectorAll('tspan').length];
+    })()`);
+    assert.deepEqual(await heading(), ['Browser session state', 2]);
+    assert.equal(await run(`Archify.directEdit.applyPatch({...Archify.directEdit.patch(),
+      nodes: {client: {label: 'Client'}}})`), true);
+    assert.deepEqual(await heading(), ['Client', 0]);
+    assert.deepEqual(await aligned(), [true, true]);
+    await click('#edit-undo');
+    assert.deepEqual(await heading(), ['Browser session state', 2]);
     assert.equal(await run(`Archify.directEdit.applyPatch({...Archify.directEdit.patch(),
       nodes: {client: {sublabel: ''}, host: {sublabel: ''}}})`), true);
     assert.deepEqual(await aligned(), [true, true]);

@@ -419,6 +419,25 @@ function smallFootprintDiagram(flow) {
   };
 }
 
+test('a cramped heading can use two intact words above the context on an automatic card', () => {
+  const dataflow = smallFootprintDiagram({ id: 'read' });
+  const node = dataflow.nodes[0];
+  Object.assign(node, { label: 'SQLite · app_state', sublabel: 'Workflow settings' });
+  function title() {
+    const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+    return svg.match(/<text data-node-label=""[^>]*>([\s\S]*?)<\/text>/u)[0];
+  }
+  const wrapped = title();
+  assert.equal(wrapped.replace(/<[^>]+>/g, ''), node.label);
+  assert.equal(wrapped.match(/<tspan /g)?.length, 2);
+  assert.ok(Number(wrapped.match(/font-size="([\d.]+)"/)[1]) >= 10.5);
+  assert.doesNotMatch(wrapped, /textLength=/);
+  for (const extra of [{ tag: 'Config' }, { height: 48 }, { change: 'modified' }, { label: 'day_task_worklogs' }]) {
+    dataflow.nodes[0] = { ...node, ...extra };
+    assert.doesNotMatch(title(), /<tspan/);
+  }
+});
+
 test('showcase fits a full line of context beneath the title without moving data-flow tracks', () => {
   const dataflow = smallFootprintDiagram({ id: 'read' });
   const render = () => compileDataflow({ dataflow, qualityProfile: 'showcase' });
