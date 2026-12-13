@@ -15,8 +15,10 @@ import { meetsDesktopReadabilityFloor } from '../shared/desktop-readability.mjs'
 function compileErd(er, { template, sourceEvidence, discoverFixes = true, cells }) {
   const layoutState = createErdLayout({ er, template, sourceEvidence, discoverFixes, cells });
   if (layoutState.placements) {
-    return selectGridPlan(layoutState.placements, placement =>
+    const selected = selectGridPlan(layoutState.placements, placement =>
       compileErd(er, { template, sourceEvidence, discoverFixes, cells: placement }));
+    selected.refineApproaches();
+    return selected;
   }
   const { scene, viewBox, layout, entities, relationships, cardinalityOf } = layoutState;
   let routingState;
@@ -41,9 +43,11 @@ function compileErd(er, { template, sourceEvidence, discoverFixes = true, cells 
     compileErd,
   });
   relationshipPlan = routingState.buildRelationshipPlan(scene);
-  const { pathFor, resolvedLabelPoints } = relationshipPlan;
   return {
-    plan: relationshipPlan,
+    get plan() { return relationshipPlan; },
+    refineApproaches() {
+      relationshipPlan = routingState.separateCrossedBranches(relationshipPlan, scene);
+    },
     relationships,
     automaticGridFits() {
       return relationships.every(validationState.renderableRelationship)
@@ -60,6 +64,7 @@ function compileErd(er, { template, sourceEvidence, discoverFixes = true, cells 
     validate: () => validationState.validateEr(relationshipPlan, scene),
     repairSceneFits: validationState.repairSceneFits,
     buildLayoutReport() {
+      const { pathFor, resolvedLabelPoints } = relationshipPlan;
       return {
         ok: true,
         diagram_type: 'erd',

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { properSegmentIntersection, rectsOverlap } from '../archify/renderers/shared/geometry.mjs';
+import { closeParallelRuns } from '../archify/renderers/architecture/routing-geometry.mjs';
 import { routeHugs } from './helpers/route-hugs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -111,6 +112,37 @@ for (const name of ['blog', 'shop', 'warehouse']) {
     assert.equal(check.status, 0, check.stdout);
   });
 }
+
+test('shared ERD ports keep identifying relationships separate from a dashed trunk', async t => {
+  const tables = ['accounts', 'billing', 'teams', 'orders', 'sessions', 'prefs'];
+  const diagram = {
+    schema_version: 1, diagram_type: 'erd',
+    meta: { title: 'Account data', quality_profile: 'showcase', output: 'accounts.html' },
+    entities: tables.map(id => ({
+      id, label: id, tag: id === 'accounts' ? 'Users' : 'Account data',
+      attributes: [
+        { name: 'id', type: 'INT', key: 'pk' },
+        ...(id === 'accounts'
+          ? ['name', 'email', 'locale', 'status', 'address'].map(name => ({ name, type: 'TEXT' }))
+          : [{ name: 'account_id', type: 'INT', key: 'fk', references: 'accounts.id' }]),
+      ],
+    })),
+    relationships: ['prefs', 'teams', 'orders', 'billing', 'sessions'].map((from, index) => ({
+      id: 'ref_' + from, from, to: 'accounts', identifying: from === 'orders',
+      fromCardinality: 'many', toCardinality: 'one', label: ['has', 'for', 'owns', 'owns', 'owns'][index],
+    })),
+  };
+  const result = await render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.output), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assertLabelsClear(result.html);
+  assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+  const edges = routes(result.html);
+  const solid = edges.find(edge => edge.from === 'orders');
+  for (const dashed of edges.filter(edge => edge !== solid)) {
+    assert.deepEqual([...closeParallelRuns(solid.points, dashed.points, 8)], []);
+  }
+});
 
 test('diagonal foreign keys leave the central gap clear without moving a pinned port', async t => {
   const diagram = {
