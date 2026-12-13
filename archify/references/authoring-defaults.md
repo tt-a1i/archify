@@ -25,7 +25,7 @@ For a README Architecture diagram, size the layout for the document column. When
 
 For Architecture, default to a system overview led by the main user journey unless the user asks for a narrower mechanism, module map, or deployment topology. Group cooperating roles in accurately named subsystems when that still explains the requested interaction. Separate roles when grouping would hide control ownership, a trust or persistence boundary, lifecycle behavior, or another distinction the reader asked about. Keep secondary and opt-in capabilities in concise sourced notes unless their path matters to the requested question. Name a deliberately narrower scope in the title.
 
-Preserve every requested responsibility, relationship direction, protocol, and behavior-changing condition. Show approval, authorization, and state-transition gates on the affected node or relationship. Even a detailed card alone cannot qualify an otherwise unconditional arrow. Keep source evidence with each asserted claim.
+Preserve every requested responsibility, relationship direction, protocol, and behavior-changing condition. Put approval, permission and transition guards in the affected label or sublabel. Architecture, Workflow, Dataflow and Lifecycle hide node `tag` in the default Read view. Even a detailed card alone cannot qualify an otherwise unconditional arrow. Keep source evidence with each asserted claim.
 
 Boundaries express real isolation, ownership, runtime, or persistence facts. When one view covers both local and remote configurations of a component, omit the machine outline. Put the location on each relevant node, including the configurable one. A machine outline fits a single named deployment or separately drawn deployment alternatives. In either case, the box and the labels must agree about where each component runs.
 
@@ -122,6 +122,8 @@ Dataflow requires a non-empty `label` on every flow. Choose `variant` by the mea
 ## Lifecycle
 
 For Lifecycle use schema v3: list the happy path in `mainPath` and author every transition, including the main path; the renderer places all other states and routes. Preserve each exit's label, note and variant; [eligible equivalent exits](../renderers/lifecycle/README.md#layout) share routing automatically. Keep transition labels short. Keep behavior-changing guards in the transition label. Notes can widen the same label box and are hidden in the default Read view.
+
+Follow one object's identifier along `mainPath`. Keep concurrent lifecycles separate and label any cross-object effect. A paid order can still have a delayed shipment. Distinguish stored states from waiting conditions and message outcomes. If a status comes from a count, show what changes it.
 
 Before drawing a retry loop, check which identifier survives. If the same attempt resumes, a recoverable failure needs a real transition back to an active state. A “retry” card alone leaves the failure terminal.
 

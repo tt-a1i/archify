@@ -46,22 +46,23 @@ fact has supporting source evidence.
    caller. Show who runs the check, who uses it to select or accept the result,
    and when the result is recorded. Preserve any condition that reuses a prior
    check if drawing an unconditional step would change the answer.
-   For a file or database edge, the source must identify its actual reader or
-   writer; a responsibility statement such as “maintains tasks” does not prove
-   direct I/O. Keep these facts with the source locations while reading, without
+   For a requested stored value, trace both the write that creates it and
+   the read that supplies its consumer. A responsibility such as “maintains
+   tasks” does not prove direct I/O. Keep these facts with the source locations while reading, without
    a separate planning artifact. Choose which distinctions need separate
    nodes using [Composition and meaning](authoring-defaults.md#composition-and-meaning);
    discovering an implementation role does not automatically add it to the overview.
    A configured provider, an injected adapter, a local stub, and a durable
    service are different claims; label the one the source supports.
-   Check where messages are queued and consumed before drawing a separate
-   message service. An inbox can live entirely within one process.
+   For queued messages, trace the consumer through delivery to its recipient.
+   An inbox can live entirely within one process.
 
 4. **Record evidence while reading.** Keep exact repository-relative paths and
    inclusive line ranges for each component and meaningful relationship. Follow
-   actual branches, retries, fallbacks, and error handling. A function that is
-   exported or configured but never called by the normal path is an optional
-   capability, not a required runtime edge. For a claim about authoritative
+   actual branches, retries, fallbacks, and error handling. Check the loaded
+   flag defaults, what the client actually sends and what the handler accepts.
+   Trace calls before including an exported capability on the normal path.
+   Label opt-in paths with their condition. For a claim about authoritative
    state change or control ownership, trace to the actual write or execution
    site and the conditions that permit it; an upstream caller alone does not
    establish those conditions.
