@@ -573,7 +573,8 @@ test('Camera preserves transactions, rendered state and real caller handoffs', {
         const theme = document.getElementById('btn-theme').getBoundingClientRect();
         return { font: parseFloat(getComputedStyle(label).fontSize) * label.getScreenCTM().a,
           nodeVisible: tile.left >= 0 && tile.right <= innerWidth && tile.top >= 0 && tile.bottom < panel.top,
-          controlsVisible: theme.left >= 0 && nav.scrollWidth <= nav.clientWidth + 1,
+          controlsVisible: theme.left >= 0 && nav.scrollWidth <= nav.clientWidth + 1 &&
+            [...nav.querySelectorAll('button')].every(b => !b.offsetWidth || (b.offsetWidth >= 44 && b.offsetHeight >= 44)),
           separate: panel.height > 0 && panel.bottom < dock.top && panel.right <= innerWidth };
       })()`);
       const before = await measure();

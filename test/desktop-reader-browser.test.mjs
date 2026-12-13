@@ -529,7 +529,10 @@ async function widthRemainder() {
         return {
           async inspect(options) {
             if (options.width !== 1600 || options.height !== 1000) return browser.inspect(options);
-            const measure = await browser.inspect({ ...options, height: 800 });
+            // At 800px the wider automatic cards can shrink to fit. Start
+            // below the fitted height, in the same desktop layout mode.
+            const measure = await browser.inspect({ ...options, height: 720 });
+            assert.ok(measure.scrollHeight > measure.innerHeight, 'the probe must reach the reader width floor');
             return browser.inspect({ ...options, height: measure.scrollHeight - 1 });
           },
           close: () => browser.close(),

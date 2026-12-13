@@ -5379,7 +5379,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         border-radius: 0.75rem;
       }
       html:not([data-embed="true"]) .diagram-container {
-        padding: 0.75rem 0.75rem 4.25rem;
+        padding: 0.75rem 0.75rem calc(4.25rem + var(--phone-stepper, 0px));
       }
       html:not([data-embed="true"]) .diagram-container[data-wide-diagram="true"] {
         overflow-x: auto;
@@ -5416,11 +5416,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
       html:not([data-direct-edit]) .diagram-nav > button {
         flex: 1 1 0;
-        min-width: 1.5rem;
+        min-width: 2.75rem;
         padding-inline: 0;
       }
       html:not([data-direct-edit]) .diagram-nav > button:is(#btn-route-probe, #btn-semantic-lens, #btn-overview-map) {
-        min-width: 1.5rem;
+        min-width: 2.75rem;
         font-size: 0;
         justify-content: center;
         gap: 0;
@@ -5433,7 +5433,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       html:not([data-direct-edit]) .diagram-nav [data-view-detail] { display: none; }
       .overview-map {
         right: 0.5rem;
-        bottom: 3.7rem;
+        bottom: calc(3.7rem + var(--phone-stepper, 0px));
         width: min(10.25rem, calc(100% - 1rem));
       }
       .overview-map[data-docked="true"] {
@@ -5447,12 +5447,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         left: var(--archify-radar-left, 0.5rem);
       }
       .overview-map-surface { height: 4rem; }
-      .overview-map-feedback { right: 0.5rem; bottom: 3.7rem; }
+      .overview-map-feedback { right: 0.5rem; bottom: calc(3.7rem + var(--phone-stepper, 0px)); }
       .semantic-lens {
         right: 0.5rem;
-        bottom: 3.7rem;
+        bottom: calc(3.7rem + var(--phone-stepper, 0px));
         width: calc(100% - 1rem);
-        max-height: calc(100% - 4.2rem);
+        max-height: calc(100% - 4.2rem - var(--phone-stepper, 0px));
       }
       .semantic-lens[data-dock-side] { left: auto; right: 0.5rem; }
       .semantic-lens-kinds { max-height: min(12rem, 34vh); }
@@ -5467,7 +5467,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         inset: auto;
         margin-top: 0.75rem;
         width: 100%;
+        overflow-y: auto;
+        scrollbar-width: thin;
       }
+      .focus-chip[data-below-diagram][data-explaining] { overflow: hidden; }
       .relationship-lens-head { padding-top: 0.7rem; }
       .relationship-lens-drag-handle { display: none; }
       .relationship-lens-list { max-height: min(12rem, 38vh); }
@@ -5530,7 +5533,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       .node-finder-results { max-height: min(16rem, 38vh); }
       .route-probe {
         left: 0.5rem;
-        bottom: 3.7rem;
+        bottom: calc(3.7rem + var(--phone-stepper, 0px));
         width: calc(100% - 1rem);
         min-width: 0;
       }
@@ -5613,12 +5616,30 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         white-space: nowrap;
       }
       
-      html[data-present="true"]:not([data-embed="true"]) .diagram-container { padding: 0.5rem 0.5rem 3.75rem; }
+      html[data-present="true"]:not([data-embed="true"]) .diagram-container { padding: 0.5rem 0.5rem calc(3.75rem + var(--phone-stepper, 0px)); }
       html[data-present="true"]:not([data-embed="true"]) .diagram-container[data-wide-diagram="true"] > svg {
         width: 720px;
         height: auto;
         min-width: 720px;
       }
+    }
+
+    @media screen and (max-width: 480px) {
+      /* A row of nine 44px touch targets will not fit. Keep zoom controls
+         together on a second line even when the radar button is hidden. */
+      html:not([data-direct-edit]) .diagram-container { --phone-stepper: 2.75rem; }
+      html:not([data-direct-edit]) .diagram-nav {
+        right: 0.25rem;
+        width: calc(100% - 0.5rem);
+        max-width: calc(100% - 0.5rem);
+        flex-wrap: wrap;
+      }
+      html:not([data-direct-edit]) .diagram-nav > :is(button[data-view], #btn-node-finder) {
+        margin-left: 0;
+      }
+      html:not([data-direct-edit]) .diagram-nav > button[data-view] { flex-basis: 30%; }
+      html:not([data-direct-edit]) .diagram-nav > button[data-view="reset"] { flex-basis: 40%; }
+      html:not([data-direct-edit]) .diagram-nav [data-view-detail]:not([hidden]) { display: inline; }
     }
 
     @media (max-width: 420px) {
@@ -12707,7 +12728,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var available = Math.max(0, Math.min(rect.bottom - padding, window.innerHeight - padding)
           - Math.max(rect.top + padding, padding));
         if (compactPassportViewport()) available = compactPassportHeight();
-        if (chip.hasAttribute('data-below-diagram')) available = window.innerHeight * 0.6;
+        if (chip.hasAttribute('data-below-diagram')) available = parseFloat(chip.style.maxHeight);
         var needed = explanationFace.scrollHeight - explanationBody.clientHeight + explanationBody.scrollHeight + 2;
         chip.style.height = Math.ceil(Math.min(available, Math.max(explanationBaseHeight, needed))) + 'px';
       }
@@ -13678,19 +13699,25 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         // A short phone diagram can be smaller than the Passport itself.
         // Leave space for the panel in page flow, so even a long evidence
         // list can scroll with the page without covering the selected node.
-        var below = window.innerWidth <= 720 && window.innerHeight > 480
+        var belowDiagram = window.innerWidth <= 720 && window.innerHeight > 480
           && svg.clientHeight <= window.innerHeight * 0.56
           && !document.documentElement.matches('[data-embed="true"], [data-present="true"]');
-        chip.toggleAttribute('data-below-diagram', below);
+        chip.toggleAttribute('data-below-diagram', belowDiagram);
+        if (!belowDiagram) chip.style.removeProperty('max-height');
         if (compactPassportViewport()) compactPassportHeight();
         else {
           chip.style.removeProperty('--passport-viewport-top');
-          chip.scrollTop = 0;
+          if (!belowDiagram) chip.scrollTop = 0;
         }
-        if (below) {
+        if (belowDiagram) {
           chip.removeAttribute('data-manual-placement');
           chip.style.removeProperty('top');
           chip.style.removeProperty('left');
+          // Measure from the page origin so scrolling can't repeatedly
+          // resize the panel. The frame's bottom padding holds the dock.
+          var bottom = parseFloat(getComputedStyle(container).paddingBottom);
+          var available = window.innerHeight - window.scrollY - chip.getBoundingClientRect().top - bottom - 8;
+          chip.style.maxHeight = Math.max(168, Math.floor(available)) + 'px';
           fitExplanation();
           return;
         }
@@ -13914,6 +13941,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         label.textContent = options.label || defaultLabel;
         chip.hidden = options.hideChip === true || normalized.length !== 1 || selectionMode;
         if (!chip.hidden) {
+          chip.scrollTop = 0;
           renderRelationshipLens(normalized[0], byId);
           placeRelationshipLens();
         }

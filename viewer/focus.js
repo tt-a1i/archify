@@ -581,7 +581,7 @@
         var available = Math.max(0, Math.min(rect.bottom - padding, window.innerHeight - padding)
           - Math.max(rect.top + padding, padding));
         if (compactPassportViewport()) available = compactPassportHeight();
-        if (chip.hasAttribute('data-below-diagram')) available = window.innerHeight * 0.6;
+        if (chip.hasAttribute('data-below-diagram')) available = parseFloat(chip.style.maxHeight);
         var needed = explanationFace.scrollHeight - explanationBody.clientHeight + explanationBody.scrollHeight + 2;
         chip.style.height = Math.ceil(Math.min(available, Math.max(explanationBaseHeight, needed))) + 'px';
       }
@@ -1552,19 +1552,25 @@
         // A short phone diagram can be smaller than the Passport itself.
         // Leave space for the panel in page flow, so even a long evidence
         // list can scroll with the page without covering the selected node.
-        var below = window.innerWidth <= 720 && window.innerHeight > 480
+        var belowDiagram = window.innerWidth <= 720 && window.innerHeight > 480
           && svg.clientHeight <= window.innerHeight * 0.56
           && !document.documentElement.matches('[data-embed="true"], [data-present="true"]');
-        chip.toggleAttribute('data-below-diagram', below);
+        chip.toggleAttribute('data-below-diagram', belowDiagram);
+        if (!belowDiagram) chip.style.removeProperty('max-height');
         if (compactPassportViewport()) compactPassportHeight();
         else {
           chip.style.removeProperty('--passport-viewport-top');
-          chip.scrollTop = 0;
+          if (!belowDiagram) chip.scrollTop = 0;
         }
-        if (below) {
+        if (belowDiagram) {
           chip.removeAttribute('data-manual-placement');
           chip.style.removeProperty('top');
           chip.style.removeProperty('left');
+          // Measure from the page origin so scrolling can't repeatedly
+          // resize the panel. The frame's bottom padding holds the dock.
+          var bottom = parseFloat(getComputedStyle(container).paddingBottom);
+          var available = window.innerHeight - window.scrollY - chip.getBoundingClientRect().top - bottom - 8;
+          chip.style.maxHeight = Math.max(168, Math.floor(available)) + 'px';
           fitExplanation();
           return;
         }
@@ -1788,6 +1794,7 @@
         label.textContent = options.label || defaultLabel;
         chip.hidden = options.hideChip === true || normalized.length !== 1 || selectionMode;
         if (!chip.hidden) {
+          chip.scrollTop = 0;
           renderRelationshipLens(normalized[0], byId);
           placeRelationshipLens();
         }
