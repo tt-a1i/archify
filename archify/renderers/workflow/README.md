@@ -369,6 +369,11 @@ crossings and overlapping independent arrowheads are not exempt. Pins are
 preserved, not silently repaired; unresolved v2 corridor/arrowhead collisions
 warn in `standard` and fail in `showcase`.
 
+On an automatic v2 canvas, a caption that covers an arrowhead can move
+alongside its route after routing. A straight edge first tries to keep
+the caption on the same side. Authored label positions stay fixed.
+The output check flags remaining masks for visual review in both profiles.
+
 V2 permits a same-direction shared terminal stub of at most 24 SVG units only
 when both relationships share the actual source or target port, effective
 variant, stroke width and role. A nonterminal overlap is never such a stub;

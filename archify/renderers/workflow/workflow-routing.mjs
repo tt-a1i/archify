@@ -1,3 +1,5 @@
+import { chevronArrowhead, maskCoversArrowhead } from '../shared/arrowhead.mjs';
+import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { throwDiagnosticError, withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
 import {
   alignAutomaticFacingPorts, anchor, automaticPortSpread, chosenSide, collectAmbiguousCorridors,
@@ -1670,6 +1672,41 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       chosen.set(edge, workflowEdgeLabelPoint(edge, pathCache.get(edge).points, true, chosen));
     }
     settledSlides = chosen;
+    if (chosen.size && !workflow.meta?.viewBox) clearLabelArrowheads(chosen);
+  }
+
+  // A label can clear every other route and still hide the arrow on
+  // its own last turn. Once all paths are known, keep those paths fixed.
+  function clearLabelArrowheads(chosen) {
+    const labels = [...chosen.keys()].map(edge => labelRectFor(edge, edgeIndexByEdge.get(edge)));
+    const routes = Array.from(pathCache, ([edge, { points }]) => ({
+      relationIndex: edgeIndexByEdge.get(edge), points,
+      marker: chevronArrowhead(points.at(-1), points.at(-2), scene.markerScaleFor(edge)),
+    }));
+    if (!labels.some(label => routes.some(({ marker }) => maskCoversArrowhead(label, marker)))) return;
+    const adjusted = placeAutomaticLabels({
+      labels, routes, components: [...nodes.values()],
+      titles: [...sceneLabelObstacles(), ...scene.workflowLegendRects()],
+      viewBox: scene.viewBox, arrowheads: routes, onlyProtectedEndpoints: true,
+      maxOwnRouteDistance: EDGE_LABEL_HEIGHT, ownershipMargin: 2, fallbackRing: false,
+      canMove: label => independentAutomaticRoute(label.relation),
+      preferredPositions({ relationIndex, lx, ly }) {
+        // On a straight run, keep the caption centered on its original
+        // side if the marker and the pill's half-pixel border fit.
+        const { points, marker } = routes.find(route => route.relationIndex === relationIndex);
+        if (!marker || points.length !== 2 || points[0][1] !== points[1][1]) return;
+        const y = points[0][1];
+        const gap = Math.max(8, Math.ceil(marker.bounds.height / 2 + 0.5));
+        const above = [lx, y - gap - (EDGE_LABEL_HEIGHT - EDGE_LABEL_ASCENT)];
+        const below = [lx, y + gap + EDGE_LABEL_ASCENT];
+        return ly < y ? [above, below] : [below, above];
+      },
+    });
+    for (const [i, label] of adjusted.entries()) {
+      if (label === labels[i]) continue;
+      chosen.set(label.relation, [label.lx, label.ly]);
+      LABEL_RECT_CACHE.set(pathCache.get(label.relation), label);
+    }
   }
 
   return {

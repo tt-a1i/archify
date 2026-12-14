@@ -339,6 +339,14 @@ function compileWorkflowInternal({
     : createLegacyLayout();
 
   const changeReview = workflowChangeReview(workflow);
+  let markerScales;
+  function markerScaleFor(edge) {
+    const stroke = workflowEdgeStrokeWidth(edge);
+    if (!changeReview.active && !changeReview.fixedEmphasisMarkers) return stroke;
+    markerScales ??= fixedArrowheadScales(changeMarkerDefinitions(changeReview));
+    const [, fallback] = arrowClassMap[edge.variant || 'default'] || arrowClassMap.default;
+    return markerScales.get(changeMarkerFor(edge, fallback, changeReview)) ?? stroke;
+  }
   const {
     workflowLegendEntries,
     legendPackingWidth,
@@ -483,7 +491,7 @@ function compileWorkflowInternal({
     laneTop, laneHeight, laneGroupHeaderH, gapYBetween, phaseSpan, groupSpan, groupCaptionBox,
     workflowCompositionFrames, workflowSceneLabelObstacles,
     workflowLegendEntries, workflowLegendLayout, workflowLegendRects, legendY,
-    changeReview, edgeIndexByEdge, edgeSteps, nodeStep,
+    changeReview, markerScaleFor, edgeIndexByEdge, edgeSteps, nodeStep,
     viewBox: laneGeometry.initialViewBox,
     requiredViewBox: [...laneGeometry.initialViewBox],
     renderedLaneWidth: layout.laneW,
@@ -874,14 +882,11 @@ function compileWorkflowInternal({
     }
     const geometry = { arrowheadMasks: new Set(), pinnedLabels, paths };
     if (!labels.length) return geometry;
-    const markerScales = fixedArrowheadScales(changeMarkerDefinitions(changeReview));
     const arrowheads = Array.from(pathCache, ([edge, { points }]) => {
       const index = sourceIndexes.edges.get(edge);
       const segments = roundedPathSegments(points, workflowCornerRadius(points), CONNECTOR_CORNER_CLAMP);
       if (pinnedLabels.size) paths.set(index, prepareCrossingPath(segments));
-      const [, fallback] = arrowClassMap[edge.variant || 'default'] || arrowClassMap.default;
-      const scale = markerScales.get(changeMarkerFor(edge, fallback, changeReview)) ?? workflowEdgeStrokeWidth(edge);
-      return { relationIndex: index, marker: arrowheadForPath(segments, scale) };
+      return { relationIndex: index, marker: arrowheadForPath(segments, markerScaleFor(edge)) };
     });
     for (const [index, label] of pinnedLabels) {
       label.distance = drawnPathRectClearance(paths.get(index), label.rect);

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { renderedArrowheadMasks } from './helpers/showcase-validation.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -38,6 +39,33 @@ function labelBox(label) {
     right: label.x + label.width / 2,
   };
 }
+
+test('automatic captions clear the arrow on a short final turn and a wide straight stroke', () => {
+  for (const straight of [false, true]) {
+    const workflow = {
+      ...labelOwnership,
+      lanes: [{ id: 'web', label: 'Web' }, { id: 'library', label: 'Library' }].slice(0, straight ? 1 : 2),
+      nodes: [
+        { id: 'login', lane: straight ? 'web' : 'library', col: 0, type: 'backend', label: 'Login' },
+        { id: 'new', lane: 'web', col: straight ? 1 : 0, type: 'backend', label: 'New' },
+      ],
+      edges: [{
+        id: 'author', from: 'login', to: 'new',
+        ...(straight ? { label: 'OK', width: 3.5 } : { label: 'Editor access' }),
+      }],
+    };
+    const clear = compile(workflow);
+    assert.ok(clear.ok);
+    assert.deepEqual(renderedArrowheadMasks(clear.svg), []);
+    // An authored zero offset still pins the caption. Report the conflict
+    // without using a different path to make the label fit.
+    workflow.edges[0].labelDy = 0;
+    const pinned = compile(workflow);
+    assert.ok(pinned.ok);
+    assert.deepEqual(clear.receipt.edges, pinned.receipt.edges);
+    assert.equal(renderedArrowheadMasks(pinned.svg).length, 1);
+  }
+});
 
 test('an automatic label slides along its edge until it clears an unrelated node', () => {
   const result = compile(labelOwnership);

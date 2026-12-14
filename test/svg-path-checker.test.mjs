@@ -327,6 +327,21 @@ test('architecture checking flags a label over a neighboring arrowhead without r
   assert.equal(issue?.otherRelationship.id, 'route');
 });
 
+test('a workflow caption can hide the arrow on its own short final turn', () => {
+  const inspect = x => checkRenderOutputHtml(
+    '<svg data-layout-contract="readable-v2" viewBox="0 0 240 200">'
+    + arrow('M160 120H100V100', { extra: 'data-edge-key="1"' })
+    + '<g data-edge-key="1" data-edge-from="a" data-edge-to="b" data-edge-label="Approve">'
+    + `<rect x="${x}" y="101" width="76" height="14" class="c-mask c-pill"/></g></svg>`,
+  ).composition;
+  const masked = inspect(92);
+  assert.equal(masked.metrics.arrowheadMasks, 1);
+  const issue = masked.issues.find(item => item.code === 'composition/label-arrowhead-mask');
+  assert.equal(issue.labelRelationship.id, 'route');
+  assert.equal(issue.otherRelationship.id, 'route');
+  assert.equal(inspect(112).metrics.arrowheadMasks, undefined);
+});
+
 test('foreground frame titles identify the covered arrowhead without inventing an edge label', () => {
   const title = '<g data-graph-role="structural-frame-label" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="Workers">';
   const mask = '<rect data-graph-role="structural-frame-label-mask" x="86" y="92" width="34" height="16"/>';

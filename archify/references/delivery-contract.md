@@ -322,9 +322,10 @@ have no crossing. Trace both arrows along the longest shared run in
 `affectedRoutes.counterflows`. An incomplete measurement returns `null`
 and sets `counterflowsIncomplete`. These signals do not change pass or fail.
 
-For Architecture, `composition.metrics.arrowheadMasks` counts overlaps between
-foreground labels and arrowheads when detected. Check the named frame title or
-edge label and the direction of `otherRelationship`, even on a straight path.
+For Architecture and Workflow v2, `composition.metrics.arrowheadMasks` counts
+detected overlaps between foreground labels and arrowheads. Check the named
+frame title or edge label and the direction of `otherRelationship`. A label can
+cover the arrow on its own route, especially after a short final turn.
 
 Trace the IDs in `affectedRoutes` at the default viewport. It lists up to eight
 items per category with a truncation flag. The strict check keeps

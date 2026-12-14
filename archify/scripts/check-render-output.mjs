@@ -413,7 +413,8 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
     });
     const cardinalityPorts = svgAttrs['data-erd-ui'] ? coincidentCardinalityPorts(arrows) : [];
     const relationshipLabels = collectRelationshipLabelMasks(beforeLegend, arrows);
-    const labelArrowheadMasks = architecture ? collectLabelArrowheadMasks([...relationshipLabels, ...frameLabels], arrows, svg) : [];
+    const labelArrowheadMasks = architecture || workflowV2
+      ? collectLabelArrowheadMasks([...relationshipLabels, ...frameLabels], arrows, svg) : [];
     const labelOwnership = architecture ? collectLabelOwnership(relationshipLabels, arrows) : [];
     const leadingSpace = collectArchitectureLeadingSpace({
       svgAttrs, fragment: beforeLegend, nodeRects, transformedGroup, frames: compositionFrames,
