@@ -5103,7 +5103,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
        with the wave it controls. Motion Governor mirrors the planned cycle from
        the diagram SVG onto the document. */
     html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner]):not([data-embed]):not([data-share-playback]):not([data-document-hidden]) #btn-motion .motion-control-dot {
-      animation: archify-motion-dot-breathe var(--flow-cycle-chrome, 6.4s) ease-in-out infinite;
+      animation: archify-motion-dot-breathe var(--flow-cycle-chrome, 11.64s) ease-in-out infinite;
     }
     @keyframes archify-motion-dot-breathe {
       0%, 100% { opacity: 1; transform: scale(1); }
@@ -6672,7 +6672,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
        Original line language and markers remain static. Node entry is bounded to
        one pass per document. */
     svg[data-animation="trace"] {
-      --flow-cycle: 6.4s;
+      --flow-cycle: 11.64s;
       --flow-halo-peak: 0.17;
       --flow-glow-peak: 0.5;
       --flow-tail-peak: 0.42;
@@ -6724,7 +6724,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner]):not([data-embed]):not([data-share-playback]):not([data-document-hidden]) .ambient-edge-flow {
       display: inline;
       animation-name: var(--flow-name, none);
-      animation-duration: var(--flow-cycle, 6.4s);
+      animation-duration: var(--flow-cycle, 11.64s);
       animation-timing-function: linear;
       animation-iteration-count: infinite;
       animation-delay: var(--flow-delay, 0s);
@@ -6804,25 +6804,25 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
        During the bounded entrance all three animations run; the entrance pulse is
        listed after the repeating glow and wins on filter until it completes. */
     html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner]):not([data-embed]):not([data-share-playback]):not([data-document-hidden]) svg[data-animation="trace"] [data-animate="node"] {
-      animation: var(--flow-node-name, none) var(--flow-cycle, 6.4s) linear infinite;
+      animation: var(--flow-node-name, none) var(--flow-cycle, 11.64s) linear infinite;
     }
     html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner]):not([data-embed]):not([data-share-playback]):not([data-document-hidden])[data-ambient-entry="running"] svg[data-animation="trace"] [data-animate="node"] {
-      animation: var(--flow-node-name, none) var(--flow-cycle, 6.4s) linear infinite,
+      animation: var(--flow-node-name, none) var(--flow-cycle, 11.64s) linear infinite,
         archify-node-pulse 3.6s ease-in-out 1 calc(var(--step, 0) * 160ms),
         archify-node-enter 0.9s cubic-bezier(0.22, 1, 0.36, 1) backwards calc(var(--step, 0) * 160ms);
     }
     html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner]):not([data-embed]):not([data-share-playback]):not([data-document-hidden])[data-ambient-entry="running"] svg[data-preset="signal-flow"][data-animation="trace"] [data-animate="node"] {
-      animation: var(--flow-node-name, none) var(--flow-cycle, 6.4s) linear infinite,
+      animation: var(--flow-node-name, none) var(--flow-cycle, 11.64s) linear infinite,
         archify-node-pulse 3.1s ease-in-out 1 calc(var(--step, 0) * 160ms),
         archify-node-enter 0.9s cubic-bezier(0.22, 1, 0.36, 1) backwards calc(var(--step, 0) * 160ms);
     }
     html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner]):not([data-embed]):not([data-share-playback]):not([data-document-hidden])[data-ambient-entry="running"] svg[data-preset="blueprint"][data-animation="trace"] [data-animate="node"] {
-      animation: var(--flow-node-name, none) var(--flow-cycle, 6.4s) linear infinite,
+      animation: var(--flow-node-name, none) var(--flow-cycle, 11.64s) linear infinite,
         archify-blueprint-node-pulse 3.8s ease-in-out 1 calc(var(--step, 0) * 160ms),
         archify-node-enter 0.9s cubic-bezier(0.22, 1, 0.36, 1) backwards calc(var(--step, 0) * 160ms);
     }
     html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner]):not([data-embed]):not([data-share-playback]):not([data-document-hidden])[data-ambient-entry="running"] svg[data-preset="editorial"][data-animation="trace"] [data-animate="node"] {
-      animation: var(--flow-node-name, none) var(--flow-cycle, 6.4s) linear infinite,
+      animation: var(--flow-node-name, none) var(--flow-cycle, 11.64s) linear infinite,
         archify-editorial-node-pulse 3.5s ease-in-out 1 calc(var(--step, 0) * 160ms),
         archify-node-enter 0.9s cubic-bezier(0.22, 1, 0.36, 1) backwards calc(var(--step, 0) * 160ms);
     }
@@ -10641,17 +10641,20 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (!canRecordMotion()) {
           return Promise.reject(exportError('viewer.export.error.webmRequirements'));
         }
-        var duration = Math.max(250, Number(options.duration) || MOTION_DURATION);
         var fps = Math.max(1, Number(options.fps) || MOTION_FPS);
         var svg = document.querySelector('.diagram-container svg');
         var vb = svg.viewBox.baseVal;
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
-        var sequence = Archify.motionGovernor && Archify.motionGovernor.sequenceRecordingPlan
-          ? Archify.motionGovernor.sequenceRecordingPlan() : null;
-        // Keep the requested WebM duration. Scale the complete live Sequence
-        // cycle into it so handoffs and the final arrival remain visible.
+        var governor = Archify.motionGovernor;
+        var sequence = governor && governor.sequenceRecordingPlan ? governor.sequenceRecordingPlan() : null;
+        var timeScale = (governor && governor.timeScale) || 1;
+        // Without a caller duration, capture the scaled Sequence cycle or the
+        // scaled default length. A caller duration stays exact; a Sequence
+        // cycle is fitted into it so handoffs and the final arrival stay visible.
+        var duration = Math.max(250, Number(options.duration) || (sequence ? sequence.cycle * 1000 : MOTION_DURATION) * timeScale);
         var secondsPerPlanSecond = sequence ? duration / (1000 * sequence.cycle) : 1;
+        var clockScale = sequence ? 1 : timeScale;
 
         function createMotionScene(root) {
           var rootMatrix = root.getCTM ? root.getCTM() : null;
@@ -10869,7 +10872,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                   if (settled) return;
                   try {
                     var elapsed = Math.max(0, ((Number(now) || performance.now()) - startedAt) / 1000);
-                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed);
+                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed / clockScale);
                     raf = requestAnimationFrame(draw);
                   } catch (error) { finish(error); }
                 }
@@ -11318,6 +11321,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       var entryPending = new Set();
       var flowCount = 0;
       var sequencePlan = null;
+      // The authored plan runs at 1x; CSS times are stretched to the default 0.55x ambient pace.
+      var AMBIENT_TIME_SCALE = 1 / 0.55;
 
       // Runtime decoration carries geometry and tree visibility only. Keep each
       // flow beside its authored edge so transforms, clipping and crossover
@@ -11762,21 +11767,22 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           };
         }
         writeKeyframes(active, windows, extras, cycle);
-        svg.style.setProperty('--flow-cycle', cycle.toFixed(3) + 's');
-        html.style.setProperty('--flow-cycle-chrome', cycle.toFixed(3) + 's');
+        var duration = (cycle * AMBIENT_TIME_SCALE).toFixed(3) + 's';
+        svg.style.setProperty('--flow-cycle', duration);
+        html.style.setProperty('--flow-cycle-chrome', duration);
         active.forEach(function (record) {
           var gap = Math.min(0.22, record.travel * 0.28);
           record.layers.forEach(function (layer) {
             var flow = layer.flow;
             flow.style.setProperty('--flow-len', record.len.toFixed(1) + 'px');
-            flow.style.setProperty('--flow-delay', (record.depart + (layer.packet || 0) * gap).toFixed(3) + 's');
+            flow.style.setProperty('--flow-delay', ((record.depart + (layer.packet || 0) * gap) * AMBIENT_TIME_SCALE).toFixed(3) + 's');
             flow.style.setProperty('--flow-dash', layer.dash.toFixed(1) + 'px');
             flow.style.setProperty('--flow-shift', layer.shift.toFixed(1) + 'px');
             flow.style.setProperty('--flow-name', 'archify-relay-' + layer.kind + '-' + record.index);
             if (layer.dasharray) flow.style.setProperty('--flow-dasharray', layer.dasharray);
           });
           if (record.ripple) {
-            record.ripple.style.setProperty('--flow-delay', (record.depart + record.travel).toFixed(3) + 's');
+            record.ripple.style.setProperty('--flow-delay', ((record.depart + record.travel) * AMBIENT_TIME_SCALE).toFixed(3) + 's');
             record.ripple.style.setProperty('--flow-name', 'archify-relay-ripple');
           }
         });
@@ -12004,6 +12010,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
 
       return {
         capable: true,
+        timeScale: AMBIENT_TIME_SCALE,
         sequenceRecordingPlan: function () { return sequencePlan; },
         pause: function () { return setPaused(true); },
         resume: function () { return setPaused(false); },

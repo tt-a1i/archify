@@ -548,7 +548,7 @@ html[data-preset="editorial"] .node-finder {
    with the wave it controls. Motion Governor mirrors the planned cycle from
    the diagram SVG onto the document. */
 html[data-ambient-motion="running"][data-motion="live"]:not([data-motion-owner]):not([data-embed]):not([data-share-playback]):not([data-document-hidden]) #btn-motion .motion-control-dot {
-  animation: archify-motion-dot-breathe var(--flow-cycle-chrome, 6.4s) ease-in-out infinite;
+  animation: archify-motion-dot-breathe var(--flow-cycle-chrome, 11.64s) ease-in-out infinite;
 }
 @keyframes archify-motion-dot-breathe {
   0%, 100% { opacity: 1; transform: scale(1); }
