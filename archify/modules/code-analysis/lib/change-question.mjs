@@ -71,13 +71,20 @@ function inspectSide(capture, side, other) {
   }
   const inputs = [];
   let resolutionFresh = true;
+  // A first output lookup can inspect build configs on only one side.
+  // Compare these reads only where both captures observed the path.
+  const otherReads = resolution.predictionOnly?.size
+    ? new Set([...other.resolution.reads.keys()].map(file => normalize(file, other.root))) : null;
   for (const [file, text] of resolution.reads || []) {
     // Includes absent reads for freshness, but only actual content contributes
     // to the settings digest: adding an import may probe new absent paths.
     const javaInput = capture.language === 'java' ? readInside(root,path.relative(root,file).split(path.sep).join('/')) : null;
     const status = (capture.language === 'java' ? javaInput.status === 'ok' && javaInput.text === text : ts.sys.readFile(file) === text) ? 'valid' : 'changed';
     if (status !== 'valid') resolutionFresh = false;
-    if (text !== undefined) inputs.push({ file: normalize(file, root), sha256: digest(text) });
+    if (text === undefined) continue;
+    const name = normalize(file, root);
+    if (resolution.predictionOnly?.has(file) && !otherReads.has(name)) continue;
+    inputs.push({ file: name, sha256: digest(text) });
   }
   for (const [link, target] of resolution.realpaths || []) {
     if (ts.sys.realpath(link) !== target) resolutionFresh = false;

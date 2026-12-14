@@ -69,9 +69,12 @@ export function extract(root, config, { onCapture, capturedOnly = false } = {}) 
     return { ...segment, facts };
   });
   for (const { prepared } of segments) prepared.inputs.assertUnchanged();
-  const reads = new Map();
+  const reads = new Map(), predictionOnly = new Set();
   for (const { prepared } of segments) for (const [file, value] of prepared.inputs.reads) {
     if (reads.has(file) && reads.get(file) !== value) fail('extract/source-changed', 'A TypeScript resolution input changed between project captures.', { subject: { file } });
+    // An ordinary read by any SDK takes precedence over prediction.
+    if (!prepared.inputs.predictionOnly.has(file)) predictionOnly.delete(file);
+    else if (!reads.has(file)) predictionOnly.add(file);
     reads.set(file, value);
   }
   const sdkRecord = sdk => {
@@ -88,7 +91,7 @@ export function extract(root, config, { onCapture, capturedOnly = false } = {}) 
     projects.sort((a, b) => compareText(a.config ?? '', b.config ?? '')
       || compareText(JSON.stringify(a.sdk), JSON.stringify(b.sdk)));
     const realpaths = new Map(segments.flatMap(({ prepared }) => [...prepared.inputs.realpaths]));
-    onCapture({ realpaths, options: results.length === 1 && projects.length === 1 ? projects[0].options : projects, reads });
+    onCapture({ realpaths, predictionOnly, options: results.length === 1 && projects.length === 1 ? projects[0].options : projects, reads });
     for (const { prepared } of segments) prepared.inputs.assertUnchanged();
   }
   const base = results[0].facts;
@@ -148,7 +151,11 @@ function compiledOutputs(fileSet, ignoreCase, predict) {
     // Other configurations can only make an indexed output ambiguous. One
     // whose layout is unknown could claim any of them.
     if (index.size) {
-      for (const { output, source, unknown } of predict(true)) {
+      for (const { output, source, unknown, mayEmit } of predict(true)) {
+        if (mayEmit) {
+          for (const [file, claim] of index) if (mayEmit(file)) claim.ambiguous = true;
+          continue;
+        }
         if (unknown) { blocked = true; continue; }
         const claim = index.get(key(output));
         if (claim && claim.source !== source) claim.ambiguous = true;
@@ -489,14 +496,14 @@ function outputInputs(root, config, inputs, snapshot, key) {
   // Such a project can only contest claims, never supply a target.
   const incomplete = !options.noResolve && fileNames.some(file => SOURCE_EXT.test(file) && !/\.d\.[cm]?ts$/.test(file)
     && !snapshot.contents.has(toPosix(path.relative(root, file))));
-  if (incomplete) {
+  if (incomplete && (options.rootDir || options.composite || !options.outDir)) {
     for (const name of snapshot.names) {
       if (!SOURCE_EXT.test(name) || (/\.[cm]?jsx?$/.test(name) && !(options.allowJs ?? options.checkJs))) continue;
       const file = toPosix(path.join(root, name));
       if (!inputPaths.has(key(file))) fileNames.push(file);
     }
   }
-  return { fileNames, inputPaths, incomplete, known: files };
+  return { fileNames, inputPaths, incomplete };
 }
 
 // Output paths of emitting Programs, including transitive imports: first the loaded
@@ -506,7 +513,8 @@ function outputInputs(root, config, inputs, snapshot, key) {
 // the configuration directory, so both layouts count. All roots claim
 // outputs, so an excluded source can make an output ambiguous. Only a claim
 // for a source inside the effective rootDir is eligible.
-function* predictedOutputs(root, { configs, configFiles, inputs, snapshot }, ambiguity) {
+function* predictedOutputs(root, { configs, configFiles, inputs: host, snapshot }, ambiguity) {
+  const inputs = { ...host, readFile: host.readForPrediction };
   const ignoreCase = !ts.sys.useCaseSensitiveFileNames;
   const fixed = ({ options }) => Boolean(options.rootDir || options.composite);
   const selected = ambiguity ? [...configs.filter(config => !fixed(config)), ...markerConfigs(root, configs, configFiles, inputs)]
@@ -516,21 +524,28 @@ function* predictedOutputs(root, { configs, configFiles, inputs, snapshot }, amb
     const { options, marker, unknown } = config;
     if (unknown) { yield { unknown }; continue; }
     if (options.noEmit || options.outFile) continue;
-    const { fileNames, inputPaths, incomplete, known } = outputInputs(root, config, inputs, snapshot, key);
+    const { fileNames, inputPaths, incomplete } = outputInputs(root, config, inputs, snapshot, key);
     const configDir = path.dirname(options.configFilePath);
     const explicit = fixed({ options });
     // Without outDir or declarationDir, outputs sit beside their inputs in any layout.
     const relocated = options.outDir || options.declarationDir;
     const rootDirs = new Set([options.rootDir ?? configDir]);
     if (!explicit && relocated) {
-      // An unseen import can move the inferred root up from the common
-      // directory of known inputs, never down into a sibling directory.
-      let directory = commonDirectory(known, ignoreCase);
-      if (incomplete && (!directory || !contains(root, directory))) { yield { unknown: true }; continue; }
-      while (directory) {
-        rootDirs.add(directory);
-        if (!incomplete || !path.relative(root, directory)) break;
-        directory = toPosix(path.dirname(directory));
+      if (incomplete) {
+        // An excluded entry can import a sibling outside the inventory.
+        // The inferred emit root may be any ancestor, so only the output
+        // directories bound these claims. Keep in-place predictions below.
+        yield { mayEmit(output) {
+          const declaration = /\.d\.[cm]?ts$/.test(output);
+          if (declaration ? !options.declaration : options.emitDeclarationOnly) return false;
+          const dir = declaration ? options.declarationDir ?? options.outDir : options.outDir;
+          const file = key(toPosix(path.resolve(root, output)));
+          return dir && contains(key(toPosix(dir)), file) && !inputPaths.has(file);
+        } };
+        if (options.outDir) continue;
+      } else {
+        const directory = commonDirectory(fileNames, ignoreCase);
+        if (directory) rootDirs.add(directory);
       }
     }
     for (const rootDir of rootDirs) {

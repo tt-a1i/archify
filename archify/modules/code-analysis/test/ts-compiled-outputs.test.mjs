@@ -198,6 +198,22 @@ test('an excluded entry can block only outputs its project could emit', t => {
   }
 });
 
+test('an excluded entry can move the inferred emit root above the analysis root', t => {
+  const parent = workspace(t, { 'shared/helper.ts': 'export const helper = 1;' });
+  const root = write(path.join(parent, 'repo'), {
+    ...built,
+    'packages/lib/package.json': { name: '@demo/lib', type: 'module', exports: { './greet': './dist/repo/tools/ignored.d.ts' } },
+    'packages/lib/src/repo/tools/ignored.ts': 'export const greet = 1;',
+    'packages/lib/dist/repo/tools/ignored.d.ts': 'export declare const greet = 1;',
+    'tools/ignored.ts': 'export { helper as greet } from "../../shared/helper.js";',
+    'tools/tsconfig.build.json': { extends: '../tsconfig.base.json', compilerOptions: { outDir: '../packages/lib/dist' }, files: ['ignored.ts'] },
+  }, linked);
+  const options = { ...config, exclude: [...config.exclude, 'tools/ignored.ts'] };
+  assert.equal(edge(analyze(root, options), MAIN, '@demo/lib/greet').resolved, false);
+  fs.rmSync(path.join(root, 'tools/tsconfig.build.json'));
+  assert.equal(edge(analyze(root, options), MAIN, '@demo/lib/greet').to, 'packages/lib/src/repo/tools/ignored.ts');
+});
+
 test('ambiguous, ineligible or unsupported output correspondences stay unresolved', async t => {
   const libConfig = compilerOptions => ({ extends: '../../tsconfig.base.json', compilerOptions, include: ['src'] });
   const cases = [
@@ -439,6 +455,26 @@ test('adding an import of an existing output preserves binding attribution', t =
   const result = buildChangeQuestion({ question: 'What changed?', entry: MAIN, config,
     base: side(''), head: side('import "@demo/lib/run";') });
   assert.equal(result.comparison.bindingAttribution, 'same-observed-settings');
+});
+
+test('the first missing output probe checks build configs for freshness without inventing a settings change', t => {
+  const marker = 'tools/tsconfig.build.json';
+  const side = (probe, noEmit = true) => captureChangeSide(workspace(t, {
+    ...unbuilt,
+    'packages/lib/package.json': { name: '@demo/lib', type: 'module',
+      exports: { './direct': './src/greet/index.ts', './greet': './dist/greet/index.d.ts' } },
+    [MAIN]: 'import "@demo/lib/direct";' + (probe ? 'import "@demo/lib/greet";' : ''),
+    [marker]: { compilerOptions: { noEmit } },
+  }, linked), config);
+  const baseSide = side(false), head = side(true);
+  const compare = base => buildChangeQuestion({ question: 'What changed?', entry: MAIN, config, base, head }).comparison;
+  assert.equal(baseSide.facts.languageScope.compiledOutputs, undefined);
+  assert.ok(head.facts.languageScope.compiledOutputs.some(output => output.path === DECLARATION && !output.present));
+  assert.equal(compare(baseSide).bindingAttribution, 'same-observed-settings');
+  assert.equal(compare(baseSide).resolutionChanges.inputChanges.total, 0);
+  assert.ok(compare(side(true, false)).resolutionChanges.inputChanges.items.some(item => item.file === '<root>/' + marker));
+  write(head.root, { [marker]: { compilerOptions: { noEmit: false } } });
+  assert.ok(compare(baseSide).reasons.some(reason => reason.code === 'resolution-input-changed' && reason.side === 'head'));
 });
 
 test('a build-only configuration can invalidate an otherwise unchanged finding comparison', t => {
