@@ -237,8 +237,8 @@ semantic authoring choice, not a spacing repair. In workflow v2, let the compile
 allocate its measured mask before applying a diagnosed `labelAt`,
 `labelDx`/`labelDy`, or `labelSegment`. Apply one diagnosed geometry control at
 a time unless several edges share a constrained channel. In that case, plan the smallest coupled change from measured geometry and
-validate it together. Every native diagram type provides
-[measured geometry](#repair-evidence) through `validate <type> <candidate.json> --layout-json`.
+validate it together. If diagnostics lack a needed measurement, check which
+[layout reports](#repair-evidence) are available before running another command.
 Before adding manual routes, check whether unnecessary agent-added controls
 disable automatic port spread; preserve user-required route intent. Use the
 measured clearance rules above rather than guessing coordinates.
@@ -251,16 +251,23 @@ A measurable rejected layout also returns these fields, with `ok: false`,
 `contract: "archify-architecture-layout-v1"`, diagnostics, and exit 1. This is
 repair evidence, not artifact acceptance; it writes no HTML. Malformed input or
 an implementation failure retains the ordinary failure receipt without layout.
-Every native diagram type accepts `validate <type> <input.json> --layout-json`;
-each report carries `ok`, `diagram_type`, `viewBox`, and the measured element
+For Dataflow, `--layout-json` can also report a rejected layout when all nodes
+and flows are measurable. The failure report includes the original diagnostics,
+node boxes, edge points and label boxes keyed by zero-based flow `index`.
+It returns `ok: false` and exits 1. A missing endpoint leaves the route
+incomplete. Fix that reference first.
+
+Every native diagram type accepts `validate <type> <input.json> --layout-json`.
+A successful report carries `ok`, `diagram_type`, `viewBox`, and the measured element
 geometry for that type (nodes and edge routes for workflow, sequence, dataflow,
 and lifecycle; entities, types, segments, or bars for the remaining types).
 A tool that needs both answers for a candidate can run
 `validate <type> <input.json> --json --with-layout`: a passing receipt is the
 `--json` verdict plus the same report under `layout`, from one render. A failing
-candidate returns the ordinary failure receipt without `layout`; use
-`--layout-json` alone for rejected-layout evidence. Explainer documents have no
-layout report and reject the option.
+candidate returns the ordinary failure receipt without `layout`. For measurements
+on rejection use `--layout-json` alone where supported. Workflow provides
+its compiler receipt. Other failures may provide only diagnostics. Keep
+`--repo-root` for repository-backed work. Explainer documents have no layout report.
 
 Use the measured failing side for `layout/boundary-out-of-bounds`. Left/top
 negative coordinates need an inward move; increasing viewBox width/height only

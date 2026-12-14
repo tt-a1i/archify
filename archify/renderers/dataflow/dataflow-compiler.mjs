@@ -313,7 +313,7 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows) {
 }
 
 function compileAtRows({
-  dataflow, template, qualityProfile, discoverFixes, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry,
+  dataflow, template, qualityProfile, discoverFixes, inspectLayout, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry,
   measurePresentationEdit, measureSpreadLegend, verticalPairs: retryPairs, outside: rowBypass, compareTies, initialChannels,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
@@ -428,7 +428,7 @@ function compileAtRows({
     });
     return createDataflowProposals({
       dataflow, nodes, viewBox, probe, capture, automaticShowcase, verifyNodeRowEdit, measurePresentationEdit,
-      measureSpreadLegend, discoverFixes, measureNodeEditGeometry, compareRows, getValidation: () => validation, template, qualityProfile,
+      measureSpreadLegend, discoverFixes, inspectLayout, measureNodeEditGeometry, compareRows, getValidation: () => validation, template, qualityProfile,
       registerNodeEditGeometry, ensureAutoLegendFits, legendEntries, legendLayout, renderSvg, pathFor, flowSides,
       automaticPorts, pathCache, routable, intersectionCount, length, intrudesNode, readingCost,
       resolvedLabelRects, resolvedLabelPoints, resolvedCrossoverFlows, compositionFrames,

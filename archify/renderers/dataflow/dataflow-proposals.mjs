@@ -67,7 +67,7 @@ function turnOverlap(a, b) {
 
 export function createDataflowProposals({
   dataflow, nodes, viewBox, probe, capture, automaticShowcase, verifyNodeRowEdit, measurePresentationEdit,
-  measureSpreadLegend, discoverFixes, measureNodeEditGeometry, compareRows, getValidation, template, qualityProfile, ensureAutoLegendFits,
+  measureSpreadLegend, discoverFixes, inspectLayout, measureNodeEditGeometry, compareRows, getValidation, template, qualityProfile, ensureAutoLegendFits,
   registerNodeEditGeometry, legendEntries, legendLayout, renderSvg, pathFor, flowSides,
   automaticPorts, pathCache, routable, intersectionCount, length, intrudesNode, readingCost,
   resolvedLabelRects, resolvedLabelPoints, resolvedCrossoverFlows, compositionFrames,
@@ -323,6 +323,17 @@ export function createDataflowProposals({
     try {
       getValidation()(referenceLabelGeometry);
     } catch (error) {
+      // Bind measurements to this failure. Row and port retries can fail
+      // on a different plan, or succeed and need no failure report at all.
+      if (inspectLayout && !probe && layoutFailure(error)
+        && nodes.size === dataflow.nodes.length && routable.length === dataflow.flows.length) {
+        error.measureRejectedLayout = () => ({
+          svg: renderSvg(),
+          labels: resolvedLabelRects.map(rect => ({
+            index: rect.relationIndex, ...flowLabelMask(rect.relation, rect),
+          })),
+        });
+      }
       const measureEdit = (verifyNodeRowEdit && qualityProfile === 'showcase')
         || (measurePresentationEdit && error.archifyDiagnostics?.some(({ code }) =>
           NODE_WIDTH_CODES.has(code) || code === STAGE_WIDTH_CODE || VERTICAL_BOUNDS_CODES.has(code)));

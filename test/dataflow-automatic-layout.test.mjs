@@ -65,6 +65,43 @@ function pipeline() {
   };
 }
 
+test('Dataflow layout inspection returns measured geometry for a rejected route without accepting it', async t => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Storage', output: 'diagram.html', quality_profile: 'showcase' },
+    stages: [{ label: 'Input' }, { label: 'Store' }],
+    nodes: [
+      { id: 'client', type: 'frontend', label: 'Send', stage: 0, row: 0 },
+      { id: 'store', type: 'database', label: 'Save', stage: 1, row: 0 },
+    ],
+    flows: [{ id: 'save', from: 'client', to: 'store', label: 'Record', labelAt: [100, 157] }],
+  };
+  const { result, input, output, receipt } = await inspect(t, diagram, { withLayout: true });
+  assert.equal(result.status, 1);
+  assert.equal(receipt.layout, undefined);
+  const measured = await runCliInProcess(['validate', 'dataflow', input, '--layout-json']);
+  assert.equal(measured.status, 1);
+  assert.equal(measured.stderr, '');
+  const layout = JSON.parse(measured.stdout);
+  assert.equal(layout.ok, false);
+  assert.equal(layout.contract, 'archify-dataflow-layout-v1');
+  assert.deepEqual(layout.diagnostics, receipt.diagnostics);
+  assert.equal(layout.edges[0].id, 'save');
+  assert.ok(layout.edges[0].points.length >= 2);
+  const client = layout.nodes.find(node => node.id === 'client');
+  const label = layout.labels.find(item => item.index === 0);
+  assert.deepEqual([label.lx, label.ly], diagram.flows[0].labelAt);
+  assert.ok(label.x < client.x + client.width && client.x < label.x + label.width);
+  assert.ok(label.y < client.y + client.height && client.y < label.y + label.height);
+  assert.equal(fs.existsSync(output), false);
+
+  diagram.flows[0].to = 'missing';
+  const broken = await inspect(t, diagram);
+  const incomplete = await runCliInProcess(['validate', 'dataflow', broken.input, '--layout-json', '--json']);
+  assert.equal(incomplete.status, 1);
+  assert.deepEqual(JSON.parse(incomplete.stdout), broken.receipt);
+});
+
 test('Showcase requires a packed stage heading to fit above its nodes', async t => {
   const label = '客戶交易對帳與後續處理'.repeat(6);
   const diagram = {
