@@ -272,45 +272,53 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
 
   state.automaticComposition = chooseAutomaticPlacement();
 
-  const placedComposition = state.automaticComposition ? finishAutomaticLabels(state.automaticComposition)
-    : repairFixedCanvasLabels(fixedCanvasComposition(resolveConnectionComposition(components, pathFor, state.rawBoundaries)));
+  function refinePlacement() {
+    const placedComposition = state.automaticComposition ? finishAutomaticLabels(state.automaticComposition)
+      : repairFixedCanvasLabels(fixedCanvasComposition(resolveConnectionComposition(components, pathFor, state.rawBoundaries)));
 
-  const compactedComposition = compactLateralSubtrees(compactJunctions(reserveFacingLabelSpace(improveFrameLanes(
-    alignNearlyFacingCards(simplifyFinishedComposition(placedComposition)),
-  ))));
-  const structuredReflow = reflowSmallDiagrams(compactedComposition);
-  const directReflow = reflowSmallDiagrams(structuredReflow, { direct: true });
+    const compactedComposition = compactLateralSubtrees(compactJunctions(reserveFacingLabelSpace(improveFrameLanes(
+      alignNearlyFacingCards(simplifyFinishedComposition(placedComposition)),
+    ))));
+    const structuredReflow = reflowSmallDiagrams(compactedComposition);
+    const directReflow = reflowSmallDiagrams(structuredReflow, { direct: true });
 
-  // Keep a coordinated column or fold intact. A direct shortcut only protects
-  // the links it straightened and the number of remaining blocked links.
-  const settledComposition = structuredReflow === compactedComposition
-    ? balanceFanOutPlacement(directReflow,
-      reduceDenseCrossings(directReflow, directReflow !== structuredReflow ? structuredReflow : undefined))
-    : { next: directReflow, candidate: state.router };
+    // Keep a coordinated column or fold intact. A direct shortcut only protects
+    // the links it straightened and the number of remaining blocked links.
+    const settledComposition = structuredReflow === compactedComposition
+      ? balanceFanOutPlacement(directReflow,
+        reduceDenseCrossings(directReflow, directReflow !== structuredReflow ? structuredReflow : undefined))
+      : { next: directReflow, candidate: state.router };
 
-  const refinements = createRouteRefinements({
-    whollyInferred, connections, auto, sceneValidationDiagnostics, validatesCandidateScene, state,
-    placement, sceneTools, boundaryLayout, measurements, routing,
-  });
-  const {
-    freeLoopSpine, refineAuthoredSidePlacement, reducePinnedLabelCrossings, refineAuthoredFaceOrder,
-    retryCompactFanOut, clearPinnedLabelRoutes,
-  } = refinements;
+    const refinements = createRouteRefinements({
+      whollyInferred, connections, auto, sceneValidationDiagnostics, validatesCandidateScene, state,
+      placement, sceneTools, boundaryLayout, measurements, routing,
+    });
+    const {
+      freeLoopSpine, refineAuthoredSidePlacement, reducePinnedLabelCrossings, refineAuthoredFaceOrder,
+      retryCompactFanOut, clearPinnedLabelRoutes,
+    } = refinements;
 
-  const structuredPlacement = freeLoopSpine(refineStructuredPlacement(harmonizeColumnWidths(settledComposition)));
-  const authoredSides = refineAuthoredSidePlacement(structuredPlacement.next, structuredPlacement.candidate);
-  const { next: placedRoutes, candidate: compositionRouter } = reducePinnedLabelCrossings(authoredSides.next, authoredSides.candidate);
+    const structuredPlacement = freeLoopSpine(refineStructuredPlacement(harmonizeColumnWidths(settledComposition)));
+    const authoredSides = refineAuthoredSidePlacement(structuredPlacement.next, structuredPlacement.candidate);
+    const { next: placedRoutes, candidate: compositionRouter } = reducePinnedLabelCrossings(authoredSides.next, authoredSides.candidate);
 
-  // Preserve the routing contract of manually placed diagrams.
-  // Run incident repairs after placement so they cannot change how boxes are ranked.
-  const finishedRoutes = auto
-    ? simplifyFinishedComposition(placedRoutes, compositionRouter, { tryIncidentRepairs: true })
-    : placedRoutes;
-  const finished = { next: finishedRoutes, candidate: compositionRouter };
+    // Preserve the routing contract of manually placed diagrams.
+    // Run incident repairs after placement so they cannot change how boxes are ranked.
+    const finishedRoutes = auto
+      ? simplifyFinishedComposition(placedRoutes, compositionRouter, { tryIncidentRepairs: true })
+      : placedRoutes;
+    const finished = { next: finishedRoutes, candidate: compositionRouter };
 
-  const refinedFaces = refineAuthoredFaceOrder(finished);
-  const refinedRoutes = auto ? retryCompactFanOut(refinedFaces) : refinedFaces;
-  const { next: planned, candidate: finishedRouter } = clearPinnedLabelRoutes(refinedRoutes);
+    const refinedFaces = refineAuthoredFaceOrder(finished);
+    const refinedRoutes = auto ? retryCompactFanOut(refinedFaces) : refinedFaces;
+    return clearPinnedLabelRoutes(refinedRoutes);
+  }
+
+  // A joint frame placement already includes its final labels, rounded
+  // connectors and incident repairs. Keep the certified port assignment.
+  const { next: planned, candidate: finishedRouter } = state.fittedFrames
+    ? { next: state.automaticComposition, candidate: state.router }
+    : refinePlacement();
   // The caption is automatic even when a card or port has a fixed position.
   if (auto && !arch.meta?.viewBox && enforcesBoundaryTitleComposition && !changeMarkedDiagram) {
     sceneTools.finishFrameTitles(planned);

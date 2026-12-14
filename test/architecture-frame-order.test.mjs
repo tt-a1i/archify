@@ -35,7 +35,7 @@ test('moving the last service away from the top row reclaims its empty space', (
   assert.equal(routes.length, links.length);
 });
 
-function uncrossedLayout(components, connections, frames) {
+function checkedFrameLayout(components, connections, frames, crossingLimit) {
   const input = {
     schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
     meta: { title: 'Service groups', quality_profile: 'showcase', output: 'services.html' },
@@ -50,9 +50,53 @@ function uncrossedLayout(components, connections, frames) {
   assert.deepEqual(layout.connections.map(({ from, to }) => [from, to]), connections.map(({ from, to }) => [from, to]));
   assert.deepEqual(layout.boundaries.map(frame => frame.wraps), frames);
   const routes = layout.connections.map(relation => ({ relation, d: roundedPath(relation.points, 8) }));
-  assert.equal(measuredCrossingPairs(routes).length, 0);
+  const crossings = measuredCrossingPairs(routes, { countAll: true }).reduce((sum, pair) => sum + pair[2], 0);
+  assert.ok(crossings <= crossingLimit, `${crossings} crossings`);
   return layout;
 }
+
+function uncrossedLayout(components, connections, frames) {
+  return checkedFrameLayout(components, connections, frames, 0);
+}
+
+test('several client frames can face a shared subsystem without stretching its internal links', () => {
+  const services = ['app', 'edit', 'main', 'thumb', 'prefs', 'flow', 'icon', 'read',
+    'check', 'formats', 'view', 'query', 'config', 'input', 'file'];
+  const types = { app: 'frontend', view: 'frontend', check: 'security', input: 'external',
+    config: 'database', file: 'database' };
+  const links = [
+    ['input', 'main'], ['input', 'thumb'], ['main', 'prefs'], ['thumb', 'prefs'],
+    ['edit', 'config'], ['prefs', 'config'], ['main', 'flow'], ['thumb', 'icon'],
+    ['app', 'flow'], ['flow', 'read'], ['icon', 'read'], ['read', 'file'],
+    ['flow', 'check'], ['icon', 'check'], ['flow', 'formats'], ['formats', 'query'],
+    ['flow', 'view'], ['view', 'main'], ['view', 'app'],
+  ];
+  const layout = checkedFrameLayout(
+    services.map(id => ({ id, type: types[id] || 'backend', label: id, size: [152, 60] })),
+    links.map(([from, to], i) => ({ id: 'c' + i, from, to, label: 'Read files' })),
+    [['app', 'edit'], ['main'], ['thumb'], services.slice(4, 12)], 2,
+  );
+  assert.ok(layout.viewBox[1] < 900);
+  assert.ok(layout.connections.filter(edge => edge.points.length === 2).length >= 8);
+});
+
+test('a tall pipeline can fold at frame boundaries while keeping its final branches clear', () => {
+  const services = ['docs', 'source', 'issues', 'fetch', 'cache', 'load', 'build', 'dist', 'host', 'web', 'detail'];
+  const types = { source: 'external', issues: 'external', cache: 'database', dist: 'database',
+    host: 'cloud', web: 'frontend', detail: 'frontend' };
+  const links = [
+    ['source', 'fetch'], ['issues', 'fetch'], ['fetch', 'cache'], ['docs', 'build'],
+    ['cache', 'load'], ['load', 'build'], ['build', 'dist'], ['dist', 'host'],
+    ['host', 'web'], ['host', 'detail'], ['web', 'detail'],
+  ];
+  const layout = uncrossedLayout(
+    services.map(id => ({ id, type: types[id] || 'backend', label: id })),
+    links.map(([from, to], i) => ({ id: 'c' + i, from, to, label: 'Read files' })),
+    [['load', 'build'], ['web', 'detail']],
+  );
+  assert.ok(layout.viewBox[1] < 750);
+  assert.ok(layout.connections.filter(edge => edge.points.length === 2).length >= 9);
+});
 
 test('two framed groups face their actual neighbors, including both directions of a queue', () => {
   const components = ['sync', 'files', 'queue', 'agent', 'router', 'writer', 'app', 'storage', 'worker']

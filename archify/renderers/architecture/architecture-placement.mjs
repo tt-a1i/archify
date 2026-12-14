@@ -1,3 +1,4 @@
+import { frameBandPlacements, improvesFrameBands } from './banded-frames.mjs';
 import { CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS } from '../shared/connector-style.mjs';
 import { hasAuthoredLabelPlacement, connectionLabelBoxAt, routeStrokeWidth } from './routing.mjs';
 import {
@@ -113,14 +114,28 @@ export function createPlacementPasses({
       && polylineSegments(points).some(segment => segmentIntersectsRect(segment, frame, -CONNECTOR_CORNER_RADIUS))));
   }
 
-  function tryFrameOrder(initial, pairs, { moved, routingOptions, avoidTransit }) {
-    if ([...moved].every(([id, box]) => Math.abs(box.x - components.get(id).x) < 1
-        && Math.abs(box.y - components.get(id).y) < 1)) return;
+  function frameLayout(moved, maxArea) {
     const raw = boundsFor(moved);
     if (frameConflicts(moved, raw) || !cardsHaveClearance(moved)) return;
     const boxes = refitBoxesToMargin(moved, raw);
     const bounds = boundsFor(boxes);
-    if (minimumFinalViewBox(boxes, bounds).area > initial.viewBox[0] * initial.viewBox[1]) return;
+    if (minimumFinalViewBox(boxes, bounds).area > maxArea) return;
+    return { boxes, bounds };
+  }
+
+  function adoptFrameLayout({ boxes, bounds, candidate, next }) {
+    state.router = candidate;
+    state.rawBoundaries = bounds;
+    for (const [id, box] of boxes) components.set(id, box);
+    return next;
+  }
+
+  function tryFrameOrder(initial, pairs, { moved, routingOptions, avoidTransit }) {
+    if ([...moved].every(([id, box]) => Math.abs(box.x - components.get(id).x) < 1
+        && Math.abs(box.y - components.get(id).y) < 1)) return;
+    const frame = frameLayout(moved, initial.viewBox[0] * initial.viewBox[1]);
+    if (!frame) return;
+    const { boxes, bounds } = frame;
     const baseline = measureCandidateScene(initial, pairs);
     const checkLabels = candidateLabelCheck(finishAutomaticLabels(initial),
       placed => drawnLabelProblems(placed, { allowOwnShaftMask: true, checkTitleStrokes: true }));
@@ -135,10 +150,42 @@ export function createPlacementPasses({
         || (avoidTransit && crossesUnrelatedFrame(proposal.next))
         || proposal.spans.length > baseline.spans.length * 0.95 || proposal.area > baseline.area
         || exceedsRouteBudget(baseline.budget, proposal.budget) || !proposal.isValid()) return;
-    state.router = proposal.candidate;
-    state.rawBoundaries = bounds;
-    for (const [id, box] of boxes) components.set(id, box);
-    return proposal.next;
+    return adoptFrameLayout({ ...frame, ...proposal });
+  }
+
+  // Use the same frame and card clearances as the two-frame order pass.
+  // Explore a few complete routings without consuming local repair slots.
+  function fitFrameBands(initial, pairs) {
+    if (!state.rawBoundaries.length || components.size > 20 || connections.length > 28
+      || (pairs.length < 4 && initial.viewBox[1] <= 880)) return;
+    const baseline = measureCandidateScene(initial, pairs);
+    const checkLabels = next => !drawnLabelProblems(next, {
+      allowOwnShaftMask: true, checkDrawnOwnership: true, checkTitleStrokes: true,
+    }).size;
+    let best, attempts = 0;
+    for (const { moved, routingOptions, fold } of frameBandPlacements(initial, connections)) {
+      const frame = frameLayout(moved, baseline.area * (fold ? 1.25 : 1));
+      if (!frame) continue;
+      if (++attempts > 6) break;
+      state.routedFrameLaneCandidates++;
+      const proposal = evaluateCandidateScene(frame.boxes, {
+        bounds: frame.bounds, routingOptions, checkLabels, checkEnclosures: true, checkRoundedComponents: true,
+        earlyReject: true, checkDesktopFloor: true, tryIncidentRepairs: true, countAllCrossings: true,
+      });
+      if (!proposal) continue;
+      const count = proposal.crossings.reduce((sum, pair) => sum + pair[2], 0);
+      if (!improvesFrameBands(proposal, baseline, count, fold, initial.viewBox[1])) continue;
+      const score = [count, Number(crossesUnrelatedFrame(proposal.next)), proposal.budget.maxBends,
+        proposal.bends, -proposal.next.routes.filter(route => route.points.length === 2).length, proposal.spans.length];
+      if (best && !betterScore(score, best.score)) continue;
+      if (!checkLabels(proposal.next)) sceneTools.finishFrameTitles(proposal.next);
+      if (!proposal.isValid()) continue;
+      best = { ...proposal, score, ...frame };
+      if (!count && !fold) break;
+    }
+    if (!best) return;
+    state.fittedFrames = true;
+    return adoptFrameLayout(best);
   }
 
   function chooseAutomaticPlacement() {
@@ -158,6 +205,8 @@ export function createPlacementPasses({
     const sharedNeighborAttemptLimit = 4;
     const small = components.size <= 24 && connections.length <= 36;
     const crossings = measuredCrossingPairs(initial.routes);
+    const fitted = inferredStructure && fitFrameBands(initial, crossings);
+    if (fitted) return fitted;
     if (inferredStructure && state.rawBoundaries.length === 2) {
       const lanes = sharedHubPlacement(initial, connections);
       const ordered = lanes && tryFrameOrder(initial, crossings, lanes);

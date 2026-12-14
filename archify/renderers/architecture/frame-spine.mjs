@@ -131,7 +131,7 @@ function placeBand(available, column, row, edges, owner, intervals) {
   return true;
 }
 
-function centers(boxes, positions, dimension, gap) {
+export function centers(boxes, positions, dimension, gap) {
   const sizes = new Map();
   for (const [id, i] of positions) sizes.set(i, Math.max(sizes.get(i) || 0, boxes.get(id)[dimension]));
   let offset = 48;
