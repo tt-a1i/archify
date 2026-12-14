@@ -87,6 +87,7 @@ export function observation({ width, height, theme, metrics }) {
     ok: containmentOk,
     readerWidth: Number(metrics.readerWidth) || null,
     diagramWidth: Number(metrics.diagramWidth) || null,
+    ...(metrics.firstScreen ? { firstScreen: metrics.firstScreen } : {}),
     ...(metrics.pageComposition ? { pageComposition: metrics.pageComposition } : {}),
     viewBoxWidth: Number(metrics.viewBoxWidth) || null,
     ...(metrics.workflowLanes?.length ? { workflowLanes: metrics.workflowLanes } : {}),

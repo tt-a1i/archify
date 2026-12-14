@@ -285,3 +285,30 @@ export function inspectNativePrimaryLabels(svg, container, showcase, visible) {
     workflowGroupCaptionAdvisories,
   };
 }
+
+// Serialized into Chromium. Include visible fine text and nested font changes
+// independently of the projected-text gate.
+export function displayedTextByRole(svg, visible) {
+  const minima = { nodeTitle: null, sublabel: null, tag: null, edgeLabel: null, region: null, legend: null };
+  const region = [
+    '[data-boundary-label]', '[data-domain-label]', '[data-graph-role="structural-frame-label"]',
+    '[data-graph-role="segment-label"]', '[data-timeline-lane] > text', '[data-graph-role="structural-frame"] + text',
+  ].join(', ');
+  for (const run of svg.querySelectorAll('text, tspan')) {
+    if (![...run.childNodes].some(child => child.nodeType === 3 && child.nodeValue.trim())) continue;
+    const text = run.closest('text');
+    if (!text || text.matches('[data-node-step]') || !visible(run, svg)) continue;
+    const role = text.closest('[data-legend]') ? 'legend'
+      : text.closest('[data-edge-from][data-edge-to]') ? 'edgeLabel'
+      : text.matches('[data-node-label]') ? 'nodeTitle'
+      : text.closest(region) ? 'region'
+      : text.closest('[data-node-id]') ? (text.closest('[data-detail="fine"]') ? 'tag' : 'sublabel')
+      : null;
+    if (!role) continue;
+    const matrix = run.getScreenCTM();
+    if (!matrix) continue;
+    const px = parseFloat(getComputedStyle(run).fontSize) * Math.hypot(matrix.c, matrix.d);
+    if (px > 0 && Number.isFinite(px)) minima[role] = Math.min(minima[role] ?? Infinity, px);
+  }
+  return minima;
+}

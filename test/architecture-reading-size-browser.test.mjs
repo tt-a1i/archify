@@ -273,3 +273,33 @@ test('a first-screen fit never pushes relationship labels below the 6px floor', 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('first screen reports transformed text including fine runs and partial canvas coverage', async t => {
+  if (!Object.hasOwn(process.env, 'ARCHIFY_CHROME')) return t.skip('Set ARCHIFY_CHROME for real browser checks');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-first-screen-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const artifactPath = path.join(dir, 'index.html');
+  fs.writeFileSync(artifactPath, `<!doctype html><body style="margin:0">
+    <div class="diagram-container"><svg width="720" height="1800" viewBox="0 0 1440 3600">
+      <g data-node-id="a">
+        <text data-node-label="" font-size="24">Title</text>
+        <text font-size="20">Sub</text>
+        <text data-detail="fine"><tspan font-size="14">Tag</tspan></text>
+        <text display="none" font-size="1">Hidden</text>
+      </g>
+      <g data-edge-from="a" data-edge-to="b"><text font-size="18">Edge</text></g>
+      <text data-boundary-label="" font-size="22">Region</text>
+      <g data-legend=""><text font-size="16">Legend</text></g>
+    </svg></div>`);
+  const browser = await pool.acquire();
+  try {
+    const { firstScreen } = await browser.inspect({ artifactPath, width: 1440, height: 900, theme: 'light' });
+    assert.equal(firstScreen.coverage, 0.5);
+    assert.equal(firstScreen.canvasFill, 0.5);
+    assert.deepEqual(firstScreen.minimumDisplayedPx, {
+      nodeTitle: 12, sublabel: 10, tag: 7, edgeLabel: 9, region: 11, legend: 8,
+    });
+  } finally {
+    await browser.close();
+  }
+});

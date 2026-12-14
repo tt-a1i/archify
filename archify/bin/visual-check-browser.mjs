@@ -10,7 +10,7 @@ import {
   CHROME_NO_SANDBOX_ENV,
   CHROME_STARTUP_TIMEOUT_MS,
 } from './visual-check-constants.mjs';
-import { inspectNativePrimaryLabels, visibleInDiagram } from './visual-check-metrics.mjs';
+import { displayedTextByRole, inspectNativePrimaryLabels, visibleInDiagram } from './visual-check-metrics.mjs';
 
 function executable(file, platform = process.platform) {
   if (!file) return null;
@@ -905,6 +905,9 @@ export class ChromeVisualBrowser {
         viewBoxHeight: viewBox ? viewBox.height : 0
       };
       var svgRect = svg && svg.getBoundingClientRect();
+      var visibleCanvasArea = intersectionArea(svgRect, {
+        left: 0, top: 0, right: innerWidth, bottom: innerHeight, width: innerWidth, height: innerHeight
+      });
       var diagramRect = diagram && diagram.getBoundingClientRect();
       var documentScrollUnclipped = Boolean(svgRect && diagramRect
         && svgRect.top >= diagramRect.top - 1 && svgRect.left >= diagramRect.left - 1
@@ -937,6 +940,11 @@ export class ChromeVisualBrowser {
         readerWidth: reader ? reader.getBoundingClientRect().width : 0,
         diagramWidth: diagramWidth,
         viewBoxWidth: viewBoxWidth,
+        firstScreen: svgRect && svgRect.width && svgRect.height ? {
+          minimumDisplayedPx: (${displayedTextByRole})(svg, visible),
+          coverage: visibleCanvasArea / (svgRect.width * svgRect.height),
+          canvasFill: visibleCanvasArea / (innerWidth * innerHeight)
+        } : null,
         workflowLanes: workflowLanes,
         minimumProjectedNodeTextPx: minimum ? minimum.projectedFontPx : null,
         minimumProjectedNonEdgeTextPx: minimumNonEdge ? minimumNonEdge.projectedFontPx : null,
