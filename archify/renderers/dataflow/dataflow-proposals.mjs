@@ -11,6 +11,7 @@ import { layout, layoutFailure, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth, nodeGap
 import { NODE_WIDTH_CODES, STAGE_WIDTH_CODE, VERTICAL_BOUNDS_CODES } from './dataflow-validation.mjs';
 import { measureLegend } from '../shared/legend.mjs';
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { sharedCorridorCount } from './return-routing.mjs';
 import { placeDetachedLabels } from './label-ownership.mjs';
 import { CONNECTOR_CORNER_RADIUS, connectorPathSegments } from '../shared/connector-style.mjs';
 
@@ -442,15 +443,19 @@ export function createDataflowProposals({
         const from = nodes.get(flow.from), to = nodes.get(flow.to);
         const span = Math.abs(from.stage - to.stage);
         const unoccupied = side => !terminalUses(from.id, side) && !terminalUses(to.id, side);
-        // Facing points on free top sides keep a shallow bypass short.
+        // At a long span the two center ports can make an otherwise
+        // clear bypass too long. Keep space at the corners of both cards.
+        const facing = (side, rail) => {
+          const sign = Math.sign(to.cx - from.cx);
+          const point = (node, direction) => [
+            node.cx + direction * Math.max(0, node.width / 2 - 16),
+            side === 'top' ? node.y : node.y + node.height,
+          ];
+          addBypass(flow, side, rail, point(from, sign), point(to, -sign));
+        };
         if (span > 0 && bends >= 4 && unoccupied('top')) {
           const rail = Math.min(from.y, to.y) - Math.max(8, Math.ceil(9 * flowStrokeWidth(flow)));
-          if (rail >= layout.stageY + layout.stageH + 4) {
-            const direction = Math.sign(to.cx - from.cx);
-            const start = [from.cx + direction * Math.max(0, from.width / 2 - 16), from.y];
-            const end = [to.cx - direction * Math.max(0, to.width / 2 - 16), to.y];
-            addBypass(flow, 'top', rail, start, end);
-          }
+          if (rail >= layout.stageY + layout.stageH + 4) facing('top', rail);
         }
         if (options.length >= 4) break;
         if (span > 1 && (crossedFlows.has(flow) || bends >= 4) && unoccupied('bottom')) {
@@ -458,7 +463,10 @@ export function createDataflowProposals({
           const lastStage = Math.max(from.stage, to.stage);
           const rail = Math.max(...[...nodes.values()].filter(node => node.stage >= firstStage && node.stage <= lastStage)
             .map(node => node.y + node.height)) + 24;
-          addBypass(flow, 'bottom', rail);
+          // If other routes still coincide, leave room for the row search
+          // to separate them before spending a bypass on a single transfer.
+          if (!addBypass(flow, 'bottom', rail) && bends >= 4 && crossedFlows.has(flow)
+            && !sharedCorridorCount({ routes })) facing('bottom', rail);
         }
         if (span === 0 && bends >= 4 && [...nodes.values()].some(node => node.stage === from.stage
           && node.cy > Math.min(from.cy, to.cy) && node.cy < Math.max(from.cy, to.cy))) {
@@ -483,6 +491,7 @@ export function createDataflowProposals({
         if (routable.some((other, i) => other !== flow && intersectionCount(points, routes.get(other).points)
           > (crossedPairs.get(Math.min(index, i) * routable.length + Math.max(index, i)) ?? 0))) return;
         options.push({ flow, side, rail, points });
+        return true;
       }
       const compactOptions = automaticShowcase ? compactBottomBypasses(routes) : [];
       function finishLabels(detached, channels) {

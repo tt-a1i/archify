@@ -624,6 +624,14 @@ function compileAtRows({
       if (detached.size) {
         const channels = interRowChannels(dataflow, baseline.routes, detached, portPlan.channels);
         if (channels.size > (portPlan.channels?.size ?? 0)) consider({ channels, detached });
+        // Two diagonals can flank the same caption. If moving both
+        // crosses a longer transfer, try freeing just one side.
+        if (automaticTracks && baseline === initial && !baseline.crossings && channels.size === 2 && !portPlan.channels?.size) {
+          for (const item of channels) {
+            consider({ channels: new Map([item]), detached });
+            if (baseline !== initial) break;
+          }
+        }
       }
       if (baseline.touchingTurns) {
         consider({ channels: portPlan.channels, detached: detachedFlowLabels(baseline.routes), splitCorners: true });
@@ -651,10 +659,11 @@ function compileAtRows({
         ({ svg, baseline, portPlan } = separateCounterflows({ svg, baseline, portPlan, exchanges, buildWithBypass, attempt, fits }));
       }
       const finalDetached = baseline === initial ? detached : detachedFlowLabels(baseline.routes);
-      // A plate inside a narrow crossing can be close to both shafts.
-      // Try a label-only move without reopening the route search.
-      const labels = !finalDetached.size && automaticTracks && baseline.crossings
-        ? detachedFlowLabels(baseline.routes, 0) : finalDetached;
+      // At an isolated crossing a plate can be close to both shafts.
+      // Try a label-only move for that pair without reopening routing.
+      const labels = !finalDetached.size && automaticTracks && baseline.crossings === 1 && baseline.rowPlan
+        ? new Set([...detachedFlowLabels(baseline.routes, 0)].filter(flow => baseline.rowPlan.crossedFlows.has(flow)))
+        : finalDetached;
       if (!labels.size) return svg;
       const placement = baseline.finishLabels(labels);
       const finished = placement ? { ...svg, ...placement } : svg;

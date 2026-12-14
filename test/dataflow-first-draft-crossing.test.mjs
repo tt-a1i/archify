@@ -168,6 +168,23 @@ test('a through route and a vertical transfer can both reach a terminal fan with
   }
 });
 
+test('a long file transfer clears a busy output column without crowding the preview label', () => {
+  const groups = [['launch', 'child'], ['accepted', 'snapshot', 'files'],
+    ['observe', 'preview', 'dispatch', 'records'], ['wait', 'automatic', 'longtext', 'evidence']];
+  const edges = [['launch', 'child', '准入后启动'], ['launch', 'accepted', '成功返回编号'],
+    ['child', 'snapshot', '工具、进度、结算'], ['child', 'files', '按条件留存'],
+    ['snapshot', 'observe', '订阅后读快照'], ['snapshot', 'preview', '状态与文本预览'],
+    ['snapshot', 'dispatch', '输出与完成摘要'], ['snapshot', 'records', '扩展追加记录'],
+    ['dispatch', 'wait', '显式领取'], ['dispatch', 'automatic', '空闲或回合结束'],
+    ['dispatch', 'longtext', '超限存原文'], ['records', 'evidence', '分支与代次绑定'],
+    ['files', 'evidence', '获准读取的内容']];
+  const paths = routeGrid(groups.flatMap((ids, stage) => ids.map(id => [id, stage])), edges, ['A', 'B', 'C', 'D']);
+  assertSeparateTracks(paths, edges, 0);
+  assert.ok(paths.every(path => path.length <= 4));
+  assert.equal(paths[5].length, 2);
+  assert.equal(paths[4][0][0], paths[4][1][0], 'the subscription leaves space above the preview');
+});
+
 test('paired readers cross in open space instead of joining two rounded corners', () => {
   const groups = [['view', 'find', 'init'], ['save', 'open']];
   const edges = [['view', 'save', '引用所选内容'], ['view', 'open', '请求文件预览'],
