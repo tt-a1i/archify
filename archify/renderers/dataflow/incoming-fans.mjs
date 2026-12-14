@@ -4,17 +4,17 @@ import { detachedFlowLabels } from './dataflow-tracks.mjs';
 import { clearsTurns, sharedCorridorCount } from './return-routing.mjs';
 import { throughLaneOrders } from './through-lanes.mjs';
 
-// Only fully automatic grids participate. Several stages can feed the same
-// face, even though none of their individual stage pairs looks congested.
-export function incomingFans(nodes, flows) {
+// Several stages can feed the same face even if no individual stage
+// pair looks congested. Fixed rows have fewer ways to split three inputs.
+export function incomingFans(nodes, flows, minimum) {
   const stages = new Map(nodes.map(node => [node.id, node.stage]));
   const fans = [];
   for (const { id, stage } of nodes) {
     const inputs = flows.filter(flow => flow.to === id);
-    if (inputs.length < 4) continue;
+    if (inputs.length < minimum) continue;
     for (const direction of [1, -1]) {
       const branches = inputs.filter(flow => (stage - stages.get(flow.from)) * direction > 0);
-      if (branches.length >= 4 && branches.length <= 8) fans.push({ stage, direction, branches });
+      if (branches.length >= minimum && branches.length <= 8) fans.push({ stage, direction, branches });
     }
   }
   return fans.length ? fans : undefined;
@@ -22,8 +22,12 @@ export function incomingFans(nodes, flows) {
 
 // Mirror the busiest receiving stage within its occupied rows. This keeps
 // vertical chains intact and lets the hub face the shorter through lanes.
-function* fanOrders({ fans, rows, alternate, dataflow }, reorder) {
-  const { stage } = fans.reduce((a, b) => a.branches.length >= b.branches.length ? a : b);
+function* fanOrders({ fans, rows, alternate, dataflow, pinnedRows }, reorder) {
+  if (pinnedRows) {
+    yield rows;
+    return;
+  }
+  const { stage, branches } = fans.reduce((a, b) => a.branches.length >= b.branches.length ? a : b);
   const used = rows.filter(node => node.stage === stage).map(node => node.row);
   const sum = Math.min(...used) + Math.max(...used);
   const reflected = rows.map(node => node.stage === stage ? { ...node, row: sum - node.row } : node);
@@ -31,7 +35,16 @@ function* fanOrders({ fans, rows, alternate, dataflow }, reorder) {
   yield rows;
   // A new order may need separate incoming lanes before it beats the
   // old order. Price both changes together on congested grids.
-  if (reorder) yield* throughLaneOrders(rows, dataflow);
+  if (reorder) {
+    if (used.length === 2 && Math.abs(used[0] - used[1]) > 1) {
+      // A spread fallback pushes two peers to opposite ends of the
+      // stage. Try the most connected node at the centre as well.
+      const target = branches[0].to;
+      const mid = Math.floor(rowTops.length / 2);
+      yield rows.map(node => node.stage === stage ? { ...node, row: node.id === target ? mid : mid + 1 } : node);
+    }
+    yield* throughLaneOrders(rows, dataflow);
+  }
   if (alternate?.some((node, i) => node.row !== rows[i].row)
     && alternate.some((node, i) => node.row !== reflected[i].row)) yield alternate;
 }
@@ -173,7 +186,7 @@ function measureFan({ routing }) {
 
 export function chooseFanLayout(before, seeds, render) {
   const prev = before && measureFan(before);
-  if (prev && !prev.overlaps && before.crossings < 3) return;
+  if (prev && !prev.overlaps && (seeds.pinnedRows || before.crossings < 3)) return;
   let best, score = Infinity;
   const reorder = prev?.overlaps > 1 && before.crossings >= 4;
   for (const rows of fanOrders(seeds, reorder)) {

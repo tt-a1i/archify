@@ -436,6 +436,30 @@ test('a stage-skipping input leaves room for direct requests and replies in the 
   assertSeparateTracks(paths, edges);
 });
 
+test('a spread fallback still separates the near and distant sources of an eight-way merge', () => {
+  const groups = [['query', 'flags'], ['a', 'b', 'c', 'd', 'e'], ['extra', 'index'], ['filter', 'kept', 'other']];
+  const edges = [
+    ...groups.flat().slice(0, 8).map(from => [from, 'index']),
+    ['index', 'filter'], ['filter', 'kept'], ['filter', 'other'],
+  ];
+  const paths = routeGrid(groups.flatMap((ids, stage) => ids.map(id => [id, stage])),
+    edges.map(([from, to]) => [from, to, 'Data']), ['A', 'B', 'C', 'D'], () => true);
+  assertSeparateTracks(paths, edges, 0);
+});
+
+test('authoring row numbers leaves room to split coincident shafts without moving their endpoints', () => {
+  const inputs = ['a', 'b', 'c', 'd', 'e'];
+  const edges = inputs.map(from => [from, 'index', 'Data']);
+  for (const row of [0, 4]) {
+    const nodes = [...inputs.map((id, i) => [id, 0, i]), ['index', 1, row]];
+    const draw = verify => routeGrid(nodes, edges, ['A', 'B'], verify);
+    const endpoints = paths => paths.map(points => [points[0], points.at(-1)]);
+    const split = draw(() => true);
+    assertSeparateTracks(split, edges, 0);
+    assert.deepEqual(endpoints(split), endpoints(draw()));
+  }
+});
+
 test('a second fan can open its incoming tracks by moving the through lanes with them', () => {
   const groups = [
     ['api', 'files', 'logs', 'queue'], ['ingest', 'parse', 'links'], ['scope', 'tree', 'time', 'tags'],

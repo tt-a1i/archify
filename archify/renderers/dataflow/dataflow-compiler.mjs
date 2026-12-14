@@ -166,22 +166,29 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
   const measurePresentationEdit = Boolean(verifyRenderedSvg && canProbeSceneRepairs(options.dataflow, { ...options, discoverFixes }));
   const compilation = { ...options, discoverFixes, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry, measurePresentationEdit };
   const geometry = measureDataflow(options.dataflow, options.qualityProfile);
-  if (!nodes.some(node => node.row === undefined)) return compileAtRows(compilation, geometry);
-  const { baseline, ordered, alternative, distribute } = assignMissingStageRows(options.dataflow, geometry, {
+  // Row assignments do not pin connector geometry. A fixed or mixed
+  // grid may spread its ports, but only with the same finished boxes.
+  const pinnedRows = nodes.some(node => node.row !== undefined);
+  const freeTracks = geometry.automaticShowcase && options.dataflow.flows.length <= 32
+    && nodes.every(node => node.yOffset === undefined) && !options.dataflow.flows.some(hasPinnedFlowGeometry);
+  const fans = freeTracks && verifyRenderedSvg && nodes.length <= 24 && nodes.every(node => node.height === undefined)
+    && incomingFans(nodes, options.dataflow.flows, pinnedRows ? 3 : 4);
+  const fixed = pinnedRows && nodes.every(node => node.row !== undefined);
+  if (fixed && !fans) return compileAtRows(compilation, geometry);
+  const { baseline, ordered, alternative, distribute } = fixed ? { baseline: nodes } : assignMissingStageRows(options.dataflow, geometry, {
     verifyPlacement: discoverFixes ? (index, edit) => {
       const next = compileNodeEdit(index, edit, options.qualityProfile === 'showcase');
       return Boolean(next && nodeEditPreservesLabels(null, next));
     } : null,
   });
-  const automaticTracks = geometry.automaticShowcase && options.dataflow.flows.length <= 32
-    && nodes.every(node => node.row === undefined && node.yOffset === undefined)
-    && !options.dataflow.flows.some(hasPinnedFlowGeometry) && !Array.isArray(options.dataflow.meta?.viewBox);
+  const automaticTracks = freeTracks && !pinnedRows;
   const automaticRows = automaticTracks && nodes.length <= 24;
   const eligibleSpread = automaticRows && Boolean(verifyRenderedSvg);
   const orders = [];
   const compile = (rows, compareRows = Boolean(ordered), routing) => {
     const result = compileAtRows({
-      ...compilation, ...routing, automaticTracks, measureSpreadLegend: eligibleSpread, dataflow: { ...options.dataflow, nodes: rows },
+      ...compilation, ...routing, automaticTracks, measureFans: pinnedRows && Boolean(fans),
+      measureSpreadLegend: eligibleSpread, dataflow: { ...options.dataflow, nodes: rows },
     }, geometry, compareRows);
     if (automaticRows && rows !== baseline && result.routing?.rowPlan && !routing) orders.push(result.routing.rowPlan);
     return result;
@@ -203,14 +210,17 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
     });
   }
   const flexible = automaticRows && nodes.every(node => node.height === undefined);
-  const fans = flexible && eligibleSpread && incomingFans(nodes, options.dataflow.flows);
   function tryFans(before, legend = before?.svg.includes(' data-legend=""')) {
     if (!fans || (before && !before.routing)) return;
     const rows = before ? nodes.map(node => ({ ...node, row: before.routing.boxes.get(node.id).row })) : ordered ?? baseline;
-    const seeds = { fans, rows, alternate: before ? ordered : distribute?.(), dataflow: options.dataflow };
+    const seeds = { fans, rows, pinnedRows, alternate: before ? ordered : distribute?.(), dataflow: options.dataflow };
     return chooseFanLayout(before, seeds, seed => checkedRows(seed, { fans }, scene => {
       const { straighten, clearTracks, ...next } = finishLayout(scene, verified) ?? scene;
       if (!next.routing || (legend && !next.svg.includes(' data-legend=""'))) return;
+      if (pinnedRows && rows.some(({ id }) => {
+        const a = before.routing.boxes.get(id), b = next.routing.boxes.get(id);
+        return a.y !== b.y || a.x !== b.x || a.height !== b.height || a.width !== b.width;
+      })) return;
       const loose = detachedFlowLabels(next.routing.routes, 0, 14);
       const labels = loose.size && next.routing.finishLabels(loose);
       return labels ? { ...next, ...labels } : next;
@@ -317,7 +327,9 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
     const spread = nodes.map(node => ({ ...node, row: rowMap.get(node) }));
     const candidate = checkedRows(spread, undefined, scene =>
       !failure.visibleLegend || scene.svg.includes(' data-legend=""') ? scene : undefined);
-    if (candidate) return candidate;
+    // A spread that recovers validation can still collapse several
+    // incoming arrows onto the same shaft.
+    if (candidate) return fans ? { ...candidate, tryFans } : candidate;
     // A vertical read/write pair has its own alternate anchors. Give
     // those a chance before selecting a fallback without a comparison.
     const recovered = fans && (options.verticalPairs || !verticalExchanges(options.dataflow).size)
@@ -403,7 +415,7 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows) {
 
 function compileAtRows({
   dataflow, template, qualityProfile, discoverFixes, inspectLayout, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry,
-  measurePresentationEdit, measureSpreadLegend, automaticTracks, verticalPairs: retryPairs, outside: rowBypass, compareTies, initialChannels, fans,
+  measurePresentationEdit, measureSpreadLegend, automaticTracks, verticalPairs: retryPairs, outside: rowBypass, compareTies, initialChannels, fans, measureFans,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
   function build({
@@ -517,7 +529,8 @@ function compileAtRows({
     });
     return createDataflowProposals({
       dataflow, nodes, viewBox, probe, capture, automaticShowcase, verifyNodeRowEdit, measurePresentationEdit,
-      measureSpreadLegend, discoverFixes, inspectLayout, measureNodeEditGeometry, compareRows, getValidation: () => validation, template, qualityProfile,
+      measureSpreadLegend, discoverFixes, inspectLayout, measureNodeEditGeometry, compareRows: compareRows || measureFans,
+      getValidation: () => validation, template, qualityProfile,
       registerNodeEditGeometry, ensureAutoLegendFits, legendEntries, legendLayout, renderSvg, pathFor, flowSides,
       automaticPorts, pathCache, routable, intersectionCount, length, intrudesNode, readingCost,
       resolvedLabelRects, resolvedLabelPoints, resolvedCrossoverFlows, compositionFrames,
