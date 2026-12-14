@@ -305,13 +305,26 @@ export function placeAutomaticLabels({
       const sweepZones = zones.filter(zone => rectsOverlap(sweep, zone));
       const sweepBlockers = blockers.filter(obstacle => rectsOverlap(sweep, obstacle, 2));
       const sweepMarkers = arrowheads.filter(({ marker }) => marker && rectsOverlap(sweep, marker.bounds));
-      // Overlap with a rectangle excludes one continuous interval along
-      // the row. Charge the entire run if both ends are blocked by it.
-      const blocksRow = (obstacle, margin) => {
-        const start = horizontal ? obstacle.x : obstacle.y;
-        const end = start + (horizontal ? obstacle.width : obstacle.height);
-        return low + span + margin > start + 0.0001 && end + margin > high + 0.0001;
-      };
+      // The same stations recur on every row. Project each obstacle once
+      // onto the run, then union just the masks touching the current row.
+      // Use the same overlap predicate (including its numeric tolerance).
+      const words = Math.ceil(run.length / 32);
+      const blocked = new Uint32Array(words);
+      const strips = [];
+      function project(box, gap) {
+        const mask = new Uint32Array(words);
+        const strip = { ...sweep };
+        if (horizontal) strip.width = span;
+        else strip.height = span;
+        for (let i = 0; i < run.length; i++) {
+          if (horizontal) strip.x = run[i];
+          else strip.y = run[i];
+          if (rectsOverlap(strip, box, gap)) mask[i >>> 5] |= 1 << (i & 31);
+        }
+        strips.push({ box, gap, mask });
+      }
+      for (const box of sweepBlockers) project(box, 2);
+      for (const zone of sweepZones) project(zone, 0);
       for (const offset of offsets) {
         const across = offset + thickness / 2 - (horizontal ? anchorY : anchorX);
         const acrossSquared = across * across;
@@ -330,16 +343,16 @@ export function placeAutomaticLabels({
           ? { x: low, y: offset, width: bandSpan, height: thickness }
           : { x: offset, y: low, width: thickness, height: bandSpan };
         const markers = sweepMarkers.filter(({ marker }) => rectsOverlap(band, marker.bounds));
-        const nearZones = sweepZones.filter(zone => rectsOverlap(band, zone));
-        const nearby = sweepBlockers.filter(obstacle => rectsOverlap(band, obstacle, 2));
-        if (nearby.some(obstacle => blocksRow(obstacle, 2)) || nearZones.some(zone => blocksRow(zone, 0))) {
-          remainingBandProbes -= Math.min(remainingBandProbes, run.length);
-          if (!remainingBandProbes) return best;
-          continue;
+        blocked.fill(0);
+        for (const { box, gap, mask } of strips) {
+          if (!rectsOverlap(band, box, gap)) continue;
+          for (let w = 0; w < words; w++) blocked[w] |= mask[w];
         }
-        stationsInRow: for (const position of run) {
+        stationsInRow: for (let i = 0; i < run.length; i++) {
           if (!remainingBandProbes) return best;
           remainingBandProbes -= 1;
+          if (blocked[i >>> 5] & (1 << (i & 31))) continue;
+          const position = run[i];
           if (pureBandChecks && !bestMasksShaft && bestGap === 0 && bestCardGap === 0) {
             const along = position + span / 2 - (horizontal ? anchorX : anchorY);
             if (along * along + acrossSquared >= bestDistance) continue;
@@ -347,12 +360,6 @@ export function placeAutomaticLabels({
           sample.x = horizontal ? position : offset;
           sample.y = horizontal ? offset : position;
           if (!inside(sample) || sample.y + sample.height > placementBottom) continue;
-          for (const obstacle of nearby) {
-            if (rectsOverlap(sample, obstacle, 2)) continue stationsInRow;
-          }
-          for (const zone of nearZones) {
-            if (rectsOverlap(sample, zone)) continue stationsInRow;
-          }
           for (const { marker } of markers) {
             if (maskCoversArrowhead(sample, marker)) continue stationsInRow;
           }

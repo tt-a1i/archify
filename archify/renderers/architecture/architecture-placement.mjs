@@ -210,7 +210,7 @@ export function createPlacementPasses({
       if (!count && !fold && !fitWidth) break;
     }
     if (!best) return;
-    if (!fitWidth) state.fittedFrames = true;
+    if (!fitWidth) state.placementSettled = true;
     return adoptFrameLayout(best);
   }
 
@@ -238,6 +238,15 @@ export function createPlacementPasses({
     const sharedNeighborAttemptLimit = 4;
     const small = components.size <= 24 && connections.length <= 36;
     const crossings = measuredCrossingPairs(initial.routes);
+    // Bound speculative work on congested multi-frame plans. Once each
+    // edge averages over four crossing peers, rerouting every column for
+    // cosmetic width changes is expensive. Finish the original labels
+    // and let validation report any remaining conflicts.
+    if (inferredStructure && state.rawBoundaries.length > 1 && connections.length > 24
+        && crossings.length > 2 * connections.length && labelProblems(initial).size > 3) {
+      state.placementSettled = true;
+      return finishAutomaticLabels(initial);
+    }
     const fitted = inferredStructure && fitFrameBands(initial, crossings);
     if (fitted) return fitted;
     if (inferredStructure && state.rawBoundaries.length === 2) {

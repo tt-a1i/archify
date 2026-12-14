@@ -333,3 +333,18 @@ test('a ranked diagonal band skips obstacle scans for non-improving plates', () 
   placeAutomaticLabels(diagonal);
   assert.ok(obstacleReads < 20_000, `expected non-improving diagonal stations to skip obstacle scans, got ${obstacleReads}`);
 });
+
+test('a distant band slot survives overlapping blockers across multiple 32-station words', () => {
+  const scene = bandScene();
+  // The closest candidates around x=45 and both ends are blocked. Only
+  // the left outer portion of this row can hold the full label.
+  scene.components = [
+    { x: 32, y: 0, width: 42, height: 100 },
+    { x: 68, y: 0, width: 42, height: 100 },
+    { x: 0, y: 0, width: 14, height: 100 },
+  ];
+  const [placed] = placeAutomaticLabels(scene);
+  assert.notEqual(placed, scene.labels[0]);
+  assert.equal(placed.x, 19);
+  assert.ok(scene.components.every(box => !rectsOverlap(placed, box, 2)));
+});

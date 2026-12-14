@@ -319,9 +319,8 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     return placement.recoverWideFrames(resolved.next) ?? resolved;
   }
 
-  // A joint frame placement already includes its final labels, rounded
-  // connectors and incident repairs. Keep the certified port assignment.
-  const { next: planned, candidate: finishedRouter } = state.fittedFrames
+  // Settled frame plans own their ports and labels. Always run validation.
+  const { next: planned, candidate: finishedRouter } = state.placementSettled
     ? { next: state.automaticComposition, candidate: state.router }
     : refinePlacement();
   // The caption is automatic even when a card or port has a fixed position.
