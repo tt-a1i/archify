@@ -49,7 +49,7 @@ Read only applicable sections. Before drafting, use authoring references and pro
 
    A pass covers `validate`, `deliver`, strict `check` and real `browser-check`. Use standalone commands only for a separate request or focused failure diagnosis. On `codeAnalysisOffer`, close a passing Architecture handoff with the [diagnosis offer](references/delivery-contract.md#architecture-diagnosis-offer) in the user's language once per repo, unless already requested or declined. Wait for acceptance.
 
-5. A non-zero exit is never success. Read stdout or `evidence.summaryReceipt`. Follow [repair limits](references/delivery-contract.md#failed-finalize-and-candidate-repair), [tangled Architecture routes](references/architecture-layout-repair.md) or [field and geometry diagnostics](references/authoring-contract.md) as needed. Edit connected items together and repeat step 4. Preserve meaning and evidence. Keep distinct inputs, outputs and conditions when fixing layout. Removing a dependency to clear its line changes the answer.
+5. A non-zero exit is never success. Read all diagnostics in stdout or `evidence.summaryReceipt`. Follow [repair limits](references/delivery-contract.md#failed-finalize-and-candidate-repair), [tangled Architecture routes](references/architecture-layout-repair.md) or [field and geometry diagnostics](references/authoring-contract.md) as needed. Apply related fixes together. Check that each reported field actually changed before repeating step 4. Preserve meaning and evidence. For a width failure, shorten repeated text first. Keep distinct producers, consumers, outputs and conditions.
 
 ## Update awareness
 
@@ -76,7 +76,7 @@ Translate [Mermaid input](references/authoring-contract.md#mermaid-input) by mea
 
 ## Delivery
 
-`finalize` stops at the first failing gate. Use compact stdout or `<output-stem>.finalize-summary.json` in the receipt directory. A pass creates no screenshots (`visualReview: "not-requested"`). Save a passing draft before refining it. Batch the factual and layout fixes from one inspection. If clarity declines, restore the better input and rerun `finalize`.
+`finalize` stops at the first failing gate. Use compact stdout or `<output-stem>.finalize-summary.json` in the receipt directory. A pass creates no screenshots (`visualReview: "not-requested"`). Save a passing draft before refining it. Trace the main path, branches and labels once. If the facts and paths are clear, finish. For a real defect, batch corrections from that inspection. If a layout change makes the diagram harder to follow, return to the clearer layout, keep factual corrections and rerun `finalize`. Stop experimenting with pins. Disclose any remaining ambiguity.
 
 `visualReviewRecommendation` is advisory. Follow `affectedRoutes` for `visualReviewRecommendation.signals.rawCrossings` (including halos and shared nodes), `counterflowPairs`, `sharedFlowPairs`, `arrowheadMasks` and `frameTitleMasks`. Trace shared lines from label to arrowhead. Check behind titles. Preserve clear paths, frozen inputs and fixed geometry. For unclear direction in editable Architecture diagrams, try [one placement repair](references/architecture-layout-repair.md#passing-architecture-with-crossovers). Bend hints alone are optional.
 

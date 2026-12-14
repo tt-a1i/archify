@@ -4,11 +4,11 @@ For a fresh candidate, read the shared rules from [Composition and meaning](#com
 
 ## First draft checks
 
-Write one complete JSON document using the example for field shapes. Choose fresh IDs and wording in the reader's language. Use `meta.locale`, a portable relative `.html` path in `meta.output`, and `meta.quality_profile` matching the request (default `showcase`). Start with automatic positions where supported. Omit optional geometry, animation, visual presets and legend overrides unless the request or meaning requires them. Preserve supplied constraints.
+Write one complete JSON document using the example for field shapes. Choose fresh IDs and wording in the reader's language. Set `meta.locale` explicitly. For Chinese use `zh-CN` or `zh-TW` as appropriate. Bare `zh` has no bundled viewer translation. Use a portable relative `.html` path in `meta.output` and the requested `meta.quality_profile` (default `showcase`). Start with automatic positions where supported. Omit optional geometry, animation, visual presets and legend overrides unless the request or meaning requires them. Preserve supplied constraints.
 
 Trace the default path with optional features off. Branch independent actions from the input each reads. Keep the direction clear, including request versus response. Put conditions in visible labels or sublabels. Keep required relationships on the canvas. Use cards for details. Check qualifiers in cards too, including per-call versus global limits and defaults versus exceptions.
 
-For repository diagrams include `meta.repository` with a credential-free origin URL and 40-character revision. Put one to three inspected `sources` on each primary element. Cite the owner of each action with repository-relative `path`, `line` and optional `end_line`. Keep sources off edges and cards. Pass `--repo-root` to `finalize`.
+For repository diagrams include `meta.repository` with a credential-free origin URL and 40-character revision. Put one to three inspected `sources` on each primary element. Cite the owner of each action with repository-relative `path` and `line`. Copy numbers from the pinned file, e.g. `git show <revision>:<path> | nl -ba`. Add `end_line` only for a range whose last line you saw. The end requested from a tool can exceed the file. Keep sources off edges and cards. Pass `--repo-root` to `finalize`.
 
 `guide --draft <type>` includes the type schema and selected common definitions. Read any additional referenced definition you use in `schemas/common.schema.json`. Resolve reference links from `references/authoring-defaults.md`. Run `finalize` directly after writing the complete candidate.
 
@@ -95,7 +95,7 @@ Name the exact trigger and branch condition. A button inside a card can run a di
 
 If using `semanticChecks`, derive `allowedRoots` and `allowedTerminals` from all edges. Include every intentional entry without an incoming edge and exit without an outgoing edge, including side branches. Check for missing transitions before declaring an exit.
 
-Group lanes by responsibility or phase. Avoid one lane per step. Put alternate entries before the step they feed. Keep a local failure beside its cause or in the recovery lane. An empty cell in an unrelated phase can imply a false handoff.
+Group lanes by responsibility or phase. Avoid one lane per step. Before drafting, check the lane names. Several commands run by one actor can share a lane. For example, put checks and planning on one row, authorized changes and undo on a second, and failure outcomes on a third. Use separate lanes for genuine handoffs. Put alternate entries before the step they feed. Keep a local failure beside its cause or in the recovery lane. An empty cell in an unrelated phase can imply a false handoff.
 
 **Default to a left-to-right main path.** Use columns 0–5. Advance one column per step in a lane. For longer paths, reuse a column at a real handoff to another lane, as in `0, 1 → 1, 2, 3, 4, 5`. Keep outcomes in distinct cells. If you include `mainPath`, list the forward node IDs in order and write each connecting edge. Put retries and returns in `edges`.
 
