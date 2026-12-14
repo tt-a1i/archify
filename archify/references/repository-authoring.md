@@ -88,6 +88,14 @@ fact has supporting source evidence.
    and distinguish defaults from limits, ordered pairs from sets, and declared
    fields from returned values.
 
+   Before writing a rule in a label or card, try one counterexample in the
+   code you read. If two subscribers exist, does the first slow one pause
+   the producer or must both be slow? For a grouping rule, keep the primary
+   key fixed and vary a secondary field. Follow errors through the outer
+   handler. A rejected operation may reach the caller as an error field in
+   a successful response. Keep the verified condition beside its action
+   and omit unsupported extra detail.
+
 5. **Name uncertainty.** Resolve open questions in the next relevant source
    range or qualify the claim where it appears. For example, “Calls
    `writeFile` here. Durability is unknown.” A package name or config value

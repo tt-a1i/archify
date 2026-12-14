@@ -11,7 +11,7 @@ metadata:
 
 Run commands from the working directory. Replace `bin/archify.mjs` with the absolute or relative CLI path inside the selected Skill. Unless directed otherwise, create `.archify/<type>-<slug>-<YYYYMMDD-HHMMSS>/` per artifact request (local time, chosen once). Keep `candidate.json` and `<slug>.html` there through repairs. Resolve paths, including native `meta.output`, from the working directory. Explainers may use `candidate.archify.md` and a portable filename.
 
-For a native codebase diagram, follow [Repository authoring](references/repository-authoring.md). Trace key arrows to their callers. Who reads or writes what, under which condition, and what remains after failure? Check the default path with optional features off. Put conditions beside arrows. Verify limits for each caller, including claims in cards.
+For native codebase diagrams, follow [Repository authoring](references/repository-authoring.md). Trace each key read or write to its caller with optional features off. Label its conditions and what survives failure. Check each card claim against one exception and the result the caller sees. Omit unsupported details.
 
 ## Choose the artifact
 
