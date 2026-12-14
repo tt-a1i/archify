@@ -311,7 +311,8 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
 
     const refinedFaces = refineAuthoredFaceOrder(finished);
     const refinedRoutes = auto ? retryCompactFanOut(refinedFaces) : refinedFaces;
-    return clearPinnedLabelRoutes(refinedRoutes);
+    const resolved = clearPinnedLabelRoutes(refinedRoutes);
+    return placement.recoverWideFrames(resolved.next) ?? resolved;
   }
 
   // A joint frame placement already includes its final labels, rounded

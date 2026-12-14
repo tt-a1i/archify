@@ -80,6 +80,35 @@ test('several client frames can face a shared subsystem without stretching its i
   assert.ok(layout.connections.filter(edge => edge.points.length === 2).length >= 8);
 });
 
+test('staggered frame rows share the reader width without dropping the external publisher', () => {
+  const frames = [
+    ['catalog', 'widgets', 'pages'], ['upstream', 'issues', 'fetch', 'cache'],
+    ['load', 'build'], ['posts', 'history', 'detail', 'script'],
+  ];
+  const services = [...frames.flat(), 'host'];
+  const types = { pages: 'frontend', upstream: 'external', issues: 'external', cache: 'database',
+    posts: 'frontend', history: 'frontend', detail: 'frontend', script: 'frontend', host: 'cloud' };
+  const links = [
+    ['catalog', 'pages'], ['widgets', 'pages'], ['pages', 'build'], ['build', 'posts'],
+    ['upstream', 'fetch'], ['issues', 'fetch'], ['fetch', 'cache'], ['cache', 'load'],
+    ['load', 'build'], ['build', 'history'], ['build', 'detail'], ['history', 'script'],
+    ['script', 'history'], ['build', 'host'],
+  ];
+  // The narrower cards fit by translating whole rows. The wider case
+  // needs less space between columns while retaining the actual card size.
+  for (const width of [180, 208]) {
+    const layout = uncrossedLayout(
+      services.map(id => ({ id, type: types[id] || 'backend', label: id, size: [width, 60] })),
+      links.map(([from, to], i) => ({ id: 'c' + i, from, to, label: 'Read files' })),
+      frames,
+    );
+    assert.ok(layout.viewBox[0] <= (width === 180 ? 1600 : 2200));
+    assert.deepEqual(layout.components.map(box => box.id), services);
+    assert.ok(layout.components.every(box => box.width === width && box.height === 60));
+    assert.ok(layout.connections.filter(edge => edge.points.length === 2).length >= 7);
+  }
+});
+
 test('a tall pipeline can fold at frame boundaries while keeping its final branches clear', () => {
   const services = ['docs', 'source', 'issues', 'fetch', 'cache', 'load', 'build', 'dist', 'host', 'web', 'detail'];
   const types = { source: 'external', issues: 'external', cache: 'database', dist: 'database',
