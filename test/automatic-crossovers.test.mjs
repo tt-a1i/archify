@@ -88,3 +88,20 @@ for (const directory of ['test/fixtures', 'archify/examples']) {
     });
   }
 }
+
+test('paired hubs keep foreign-key labels clear of tables and private branches', async t => {
+  const sizes = { orders: 16, teams: 7, lines: 5, parts: 6, sales: 3, regions: 8, returns: 6, comments: 4, notes: 1 };
+  const diagram = bipartite('', '');
+  diagram.entities = Object.entries(sizes).map(([id, size]) => ({
+    id, label: id, attributes: Array.from({ length: size }, (_, i) => ({ name: 'field' + i })),
+  }));
+  const link = (from, to) => ({
+    from, to, fromCardinality: 'many', toCardinality: 'one', label: 'references the parent record',
+  });
+  diagram.relationships = [link('orders', 'teams'),
+    ...Object.keys(sizes).slice(2, -2).flatMap(id => [link(id, 'orders'), link(id, 'teams')]),
+    link('comments', 'orders'), link('notes', 'comments')];
+  const { html, metrics } = await draw(t, diagram);
+  assert.equal(metrics.rawCrossings, 0);
+  assert.equal(html.match(/>references the parent record<\/text>/g).length, diagram.relationships.length);
+});

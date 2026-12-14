@@ -364,6 +364,41 @@ function domainCandidates(boxes, links, grid, minCols, maxCols, widthLimit, sear
   return ranked.slice(0, 8).map(({ order, cols }) => assignCells(order, cols));
 }
 
+// Two hubs with many shared peers need a channel on each side of the
+// peers. Keep their own row clear for a direct relationship. Private
+// branches stay in their hub's column, outside the shared corridors.
+function* pairedHubGrids(count, links) {
+  if (count > bands || links.length < count) return;
+  const neighbours = Array.from({ length: count }, () => new Set());
+  for (const { from, to } of links) {
+    neighbours[from].add(to);
+    neighbours[to].add(from);
+  }
+  const hubs = [...neighbours.keys()].sort((a, b) => neighbours[b].size - neighbours[a].size).slice(0, 2);
+  const shared = [...neighbours.keys()].filter(i => hubs.every(h => neighbours[h].has(i)));
+  if (shared.length < 3) return;
+  const row = Math.ceil(shared.length / 2);
+  const cells = Array(count);
+  shared.forEach((id, i) => { cells[id] = { col: 1, row: i < row ? i : i + 1 }; });
+  hubs.forEach((id, i) => { cells[id] = { col: i * 2, row }; });
+  for (const direction of [1, -1]) {
+    const grid = cells.slice();
+    for (const hub of hubs) {
+      const queue = [hub];
+      let next = row;
+      for (const parent of queue) {
+        for (const id of neighbours[parent]) {
+          if (grid[id]) continue;
+          next += direction;
+          grid[id] = { col: cells[hub].col, row: next };
+          queue.push(id);
+        }
+      }
+    }
+    if (!grid.includes(undefined) && grid.every(cell => cell.row >= 0 && cell.row < bands)) yield grid;
+  }
+}
+
 export function placementCandidates(boxes, relationships, grid, minimumFont, maximumFont = minimumFont, labelGap) {
   const count = boxes.length;
   const links = indexedEdges(boxes, relationships, labelGap);
@@ -418,6 +453,7 @@ export function placementCandidates(boxes, relationships, grid, minimumFont, max
   const choices = ordinary.slice(0, 4);
   if (balanced) choices.splice(balanced.value < best.value ? 0 : 1, 0, balanced);
   const options = choices.map(item => item.cells);
+  if (labelGap) options.push(...pairedHubGrids(count, links));
   // Rotating a cyclic or dense grid can expose a free port for the
   // longest return without changing neighbours. Never invert a hierarchy.
   if (links.length >= count && !links.some(link => link.generalization)) {
