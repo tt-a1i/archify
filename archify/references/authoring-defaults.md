@@ -81,7 +81,7 @@ For a schema-first ERD with more than 8 tables or 50 fields, start the complete-
 
 For a fresh Workflow use schema v2 and omit `meta.viewBox` so the compiler measures the real footprint. Do not add empty canvas just to satisfy a viewport ratio. Preserve supplied fixed geometry and v1 sources.
 
-Name the exact trigger and branch condition. A button inside a card can run a different action from opening the card. Keep a warning that allows progress on the continuing path. Distinguish rejection, cancellation, rollback and recovery.
+Name the exact trigger and branch condition. A button inside a card can run a different action from opening the card. When an action sends a request, trace what actually marks the task complete. Show who triggers that change and when rollback still applies. Keep a warning that allows progress on the continuing path. Distinguish rejection, cancellation, rollback and recovery.
 
 Group lanes by responsibility or phase. Avoid one lane per step. Put alternate entries before the step they feed. Keep a local failure beside its cause or in the recovery lane. An empty cell in an unrelated phase can imply a false handoff.
 
@@ -111,7 +111,7 @@ For fresh placement, budget vertical space for that note before placing the next
 
 Write 2–5 `stages` with **at most five nodes per stage**, even with automatic rows. Count the nodes in each stage before writing flows. Split a crowded stage by responsibility and check that the stage names still describe their contents. Give each node a zero-based `stage`. **Omit `row`, `fromSide` and `toSide` by default.** The renderer can then reorder nodes and spread arrows. Pin a row (0–4) only when its position matters. Preserve supplied geometry.
 
-Trace each requested output back through its producer's reads, joins and permission checks. For each arrow, find where the sender gets the fields the receiver needs. A filter using a decoded key belongs after decoding. Follow each requested input or metric all the way to the output it contributes to. Check for direct reads that bypass a store, such as a report combining saved summaries with live samples. Show separate inputs for raw data and derived configuration. Label optional inputs with their conditions. Distinguish a read request from the returned data.
+Trace each requested output back through its producer's reads, joins and permission checks. For each arrow, find where the sender gets the fields the receiver needs. A filter using a decoded key belongs after decoding. Follow each requested input or metric to its output. Hide optional branches mentally and trace the default outputs again. A report combining saved summaries with live samples needs both inputs. Show separate inputs for raw data and derived configuration. Label optional inputs with their conditions. Distinguish a read request from the returned data.
 
 With the [default canvas](authoring-contract.md#dataflow), a flow label has about 100px between adjacent nodes. Aim for 17 text units, counting CJK as two. Keep the payload or condition on the arrow and move supporting detail into a card.
 
@@ -136,6 +136,8 @@ If retry creates a new attempt ID, leave the old attempt’s `failed` state with
 ## Class
 
 For a fresh Class diagram, omit `row`, `col` and `pos` on every type. Leave `meta.viewBox`, ports, routes and label positions unset. The renderer measures the members and places related types together. Preserve any supplied geometry.
+
+If you group free functions in a box, name the module in its visible label. Trace who produces and who reads each key result. Returning a result and consuming it are distinct dependencies. Keep both when shortening crowded labels.
 
 Check both endpoint kinds. Use `realization` only from a non-interface implementation to an interface. A factory can return an object typed by an interface. Draw the object as the implementation when the source supports it. Matching method signatures alone do not establish inheritance. Use `inheritance` from a class to its base class or an interface to its base interface. For `composition` or `aggregation`, the whole is `from`. Keep essential facts in names, members or short relationship labels. A type's `sublabel` appears in its detail panel.
 
