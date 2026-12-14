@@ -153,6 +153,34 @@ test('dense dependencies leave both supertype families above their children with
   assert.ok(routes(result.html).every(route => route.points.length <= 4));
 });
 
+test('a scheduler and its runner keep their shared inputs and results without a crossing', async t => {
+  const names = ['Scheduler', 'Runner', 'Worker', 'Local', 'Request', 'Handle', 'Status', 'Reply', 'Part', 'Endpoint'];
+  const dependencies = [
+    ['Scheduler', 'Runner', 'selects'], ['Scheduler', 'Request', 'creates request'],
+    ['Scheduler', 'Status', 'checks status'], ['Scheduler', 'Reply', 'collects results'],
+    ['Runner', 'Request', 'submit'], ['Runner', 'Handle', 'starts'],
+    ['Runner', 'Status', 'reports'], ['Runner', 'Reply', 'returns reply'],
+  ];
+  const diagram = gridDiagram('Task scheduling', names.map(id => [id, id]), [
+    ...dependencies.map(([from, to, label]) => [from + to, from, to, 'dependency', label]),
+    ['implements', 'Worker', 'Runner', 'realization'],
+    ['extends', 'Local', 'Worker', 'inheritance'],
+    ['calls', 'Worker', 'Endpoint', 'dependency'],
+    ['parts', 'Reply', 'Part', 'composition'],
+  ]);
+  diagram.types[1].kind = 'interface';
+  const result = await render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const links = routes(result.html);
+  assert.equal(links.length, diagram.relationships.length);
+  assert.equal(labelBoxes(result.html).length, dependencies.length);
+  assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+  assert.ok(links.every(link => link.points.length <= 4));
+  const boxes = typeBoxes(result.html);
+  assert.ok(boxes.get('Runner').y < boxes.get('Worker').y && boxes.get('Worker').y < boxes.get('Local').y);
+});
+
 test('a class draft without coordinates centres its supertype and keeps replayable cells outside the IR', async t => {
   const diagram = gridDiagram('Storage adapters', [
     ['local', 'Local'], ['storage', 'Storage'], ['remote', 'Remote'],

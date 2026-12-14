@@ -287,13 +287,14 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     const edges = asArray(cd.relationships);
     const placements = placementCandidates(measuredTypes, edges, grid, 9.5, 10);
     const compile = (cells, compactGap) => compileClass(cd, { template, sourceEvidence, discoverFixes, cells, compactGap });
-    return selectGridPlan(placements, compile, () => {
+    function compact(options) {
       if (cd.layout?.gapX !== undefined) return;
       // Keep measured label gaps even on the tighter grid.
       const gapX = grid.gapX / 2;
-      const alternate = compactGridPlacement(measuredTypes, edges, { ...grid, gapX }, 9.5);
+      const alternate = compactGridPlacement(measuredTypes, edges, { ...grid, gapX }, 9.5, options);
       if (alternate) return compile(alternate, gapX);
-    });
+    }
+    return selectGridPlan(placements, compile, compact, () => compact({ clusterHubs: true }));
   }
   function labelColumnGaps() {
     if (!cells || cd.layout?.gapX !== undefined) return null;

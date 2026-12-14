@@ -8,6 +8,7 @@ import { domainOrders } from './domain-placement.mjs';
 // The Class and ER schemas admit rows and columns 0 through 12. A partial
 // placement still belongs to the author, including a single coordinate.
 const bands = 13;
+const hubDegree = 4;
 
 function freeGrid(diagram, boxes) {
   return !diagram.meta?.viewBox && boxes.length > 0 && boxes.length <= bands * bands
@@ -41,11 +42,10 @@ export function offerGridRepair(diagram, collection, errors, verify) {
 // Compare complete drawings, including markers and labels, only when
 // the estimated best arrangement still has a problem. If none passes,
 // the ordinary validator reports the best estimate's actual errors.
-export function selectGridPlan(placements, compile, retry) {
+export function selectGridPlan(placements, compile, retry, fallback) {
   let best, fewest = Infinity, conflicts = Infinity;
-  function tryAlternate() {
-    const next = retry?.();
-    retry = undefined;
+  function tryAlternate(build) {
+    const next = build?.();
     if (!next?.automaticGridFits()) return;
     // Count all visible crossings, even at branches with a common end.
     const routes = inspectGridRoutes(next.plan, next.relationships);
@@ -58,7 +58,8 @@ export function selectGridPlan(placements, compile, retry) {
     // If both leading estimates fail, try a different search before
     // routing more permutations of the same grid.
     if (index === 2 && retry && fewest === Infinity) {
-      const alternate = tryAlternate();
+      const alternate = tryAlternate(retry);
+      retry = undefined;
       if (alternate) return alternate;
     }
     const candidate = compile(placement);
@@ -75,7 +76,8 @@ export function selectGridPlan(placements, compile, retry) {
     }
     if (!fewest && !conflicts) break;
   }
-  return fewest ? tryAlternate() ?? best : best;
+  // Reserve the narrower grid for layouts that still fail or cross.
+  return fewest ? tryAlternate(retry) ?? tryAlternate(fallback) ?? best : best;
 }
 
 function indexedEdges(boxes, relationships, labelGap) {
@@ -128,7 +130,7 @@ function initialOrders(count, links) {
 // Compare cells cheaply before doing actual port, marker and label work.
 // A crossed pair costs more than several diagonal links, and putting a
 // supertype below its children costs more than any one crossing.
-function gridCost(boxes, links, grid, cols, rows, widthLimit, { centreHubs, sameRowPenalty = 110 } = {}) {
+function gridCost(boxes, links, grid, cols, rows, widthLimit, { centreHubs, sameRowPenalty = 110, clusterHubs } = {}) {
   const x = [], y = [];
   const widths = Array(cols), heights = Array(rows);
   const gaps = links.some(link => link.gap) ? Array(cols - 1) : null;
@@ -148,6 +150,8 @@ function gridCost(boxes, links, grid, cols, rows, widthLimit, { centreHubs, same
     }
   }
   const turn = (a, b, c) => (x[b] - x[a]) * (y[c] - y[a]) - (y[b] - y[a]) * (x[c] - x[a]);
+  const stepCost = clusterHubs ? 4 : 2.5;
+  const turnCost = clusterHubs ? 10 : 5.5;
   return (order, cutoff = Infinity) => {
     heights.fill(0);
     widths.fill(0);
@@ -183,7 +187,10 @@ function gridCost(boxes, links, grid, cols, rows, widthLimit, { centreHubs, same
       const dx = x[to] - x[from], dy = y[to] - y[from];
       const across = Math.abs(dx), down = Math.abs(dy);
       const distance = across + down;
-      cost += distance * 2.5 + (across && down ? 5.5 : 0)
+      // A long connection between two busy types competes with the
+      // branches at both ends. Prefer short links and direct approaches.
+      if (clusterHubs && degree[from] >= hubDegree && degree[to] >= hubDegree) cost += 2 * stepCost * distance;
+      cost += distance * stepCost + (across && down ? turnCost : 0)
         + 3 * (Math.max(0, across - 1) + Math.max(0, down - 1));
       if ((!across || !down) && distance > 1) {
         const step = dx ? Math.sign(dx) : Math.sign(dy) * cols;
@@ -285,7 +292,7 @@ function exploreSwaps(order, cost) {
   return best;
 }
 
-export function compactGridPlacement(boxes, relationships, grid, minimumFont) {
+export function compactGridPlacement(boxes, relationships, grid, minimumFont, { clusterHubs = false } = {}) {
   const count = boxes.length;
   if (relationships.length < count || !canSearchGrid(count, relationships)) return;
   const degree = new Map(boxes.map(box => [box.id, { total: 0, outgoing: 0 }]));
@@ -296,19 +303,24 @@ export function compactGridPlacement(boxes, relationships, grid, minimumFont) {
     degree.get(to).total++;
     degree.get(from).outgoing++;
   }
+  // Long labels can crowd out the fourth column between two hubs.
+  // Only explore a narrower arrangement if a link joins two busy types.
+  const columns = Math.min(4, Math.ceil(Math.sqrt(count)));
+  if (clusterHubs && (columns <= 3 || !relationships.some(({ from, to }) =>
+    degree.get(from).total >= hubDegree && degree.get(to).total >= hubDegree))) return;
   // Put hubs and the largest types first so declaration order doesn't
   // choose which side of a busy corridor gets the most space.
   const sorted = boxes.slice().sort((a, b) => degree.get(b.id).total - degree.get(a.id).total
     || degree.get(b.id).outgoing - degree.get(a.id).outgoing || b.height - a.height || b.width - a.width);
   const links = indexedEdges(sorted, relationships).sort((a, b) => a.from - b.from || a.to - b.to);
-  const cols = Math.min(4, Math.ceil(Math.sqrt(count)));
+  const cols = clusterHubs ? 3 : columns;
   const rows = Math.floor(count / cols) + 1; // leave at least one empty slot
   const order = initialOrders(count, links)[1].order;
   while (order.length < rows * cols) order.push(-1);
   const limit = minimumFont * DESKTOP_READER_DIAGRAM_WIDTH / MIN_PROJECTED_NODE_TEXT_PX;
   // A subtype may temporarily pass beside its parent during a swap,
   // but the finished plan must still have every parent above its children.
-  const cost = gridCost(sorted, links, grid, cols, rows, limit, { centreHubs: true, sameRowPenalty: 8 });
+  const cost = gridCost(sorted, links, grid, cols, rows, limit, { centreHubs: true, sameRowPenalty: 8, clusterHubs });
   const cells = centreParents(assignCells(exploreSwaps(order, cost), cols), links);
   if (links.some(link => link.generalization && cells[link.from].row <= cells[link.to].row)) return;
   return boxes.map(box => cells[sorted.indexOf(box)]);
