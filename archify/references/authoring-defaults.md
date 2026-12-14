@@ -109,9 +109,9 @@ For fresh placement, budget vertical space for that note before placing the next
 
 ## Dataflow
 
-For a fresh Dataflow write 2–5 `stages` and give each node a zero-based `stage`. **Omit `row`, `fromSide` and `toSide` by default.** This lets the renderer reorder nodes within each stage and choose where arrows attach to reduce crossings. Pin a row (0–4) only when its position matters. Preserve supplied geometry.
+Write 2–5 `stages` with **at most five nodes per stage**, even with automatic rows. Count the nodes in each stage before writing flows. Split a crowded stage by responsibility and check that the stage names still describe their contents. Give each node a zero-based `stage`. **Omit `row`, `fromSide` and `toSide` by default.** The renderer can then reorder nodes and spread arrows. Pin a row (0–4) only when its position matters. Preserve supplied geometry.
 
-Trace each requested output back through its producer's reads, joins and permission checks. Show separate inputs for a raw payload and derived configuration. Check for a direct read that bypasses an intermediate store, such as a report combining saved summaries with live samples. Label optional inputs with their condition. Distinguish a read request from the returned data.
+Trace each requested output back through its producer's reads, joins and permission checks. For each arrow, find where the sender gets the fields the receiver needs. A filter using a decoded key belongs after decoding. Follow each requested input or metric all the way to the output it contributes to. Check for direct reads that bypass a store, such as a report combining saved summaries with live samples. Show separate inputs for raw data and derived configuration. Label optional inputs with their conditions. Distinguish a read request from the returned data.
 
 With the [default canvas](authoring-contract.md#dataflow), a flow label has about 100px between adjacent nodes. Aim for 17 text units, counting CJK as two. Keep the payload or condition on the arrow and move supporting detail into a card.
 

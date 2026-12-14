@@ -36,7 +36,7 @@ When the user supplies a frozen candidate, run `finalize` first as one CLI invoc
 
 ## Native diagram authoring
 
-Use this path for ordinary generation. Read branch references only when their stated trigger applies.
+Use this path for ordinary generation. The normal `finalize` and optional screenshot commands are here. Read only the linked section of a branch reference when its trigger applies.
 
 1. Choose `architecture`, `workflow`, `sequence`, `dataflow`, `lifecycle`, `erd`, `class`, `tree`, `timeline`, or `waterfall` from the question.
 2. Use the exact schema and example paths in the Type router without listing their directories. Read the shared and matching mode sections of [Authoring defaults](references/authoring-defaults.md) with the example in a bounded batch separate from project documents and complete schemas. If truncated, recover any missing section before writing. For modes other than Architecture, also read the mode and common schemas. Check the schema before using a new field, enum, or constrained text.
@@ -90,7 +90,7 @@ Read Mermaid for topology and meaning, then author fresh Archify JSON; do not me
 
 ## Delivery
 
-Use the `finalize` command above for the first candidate and after a repair.
+Use the `finalize` command above for the first candidate and after a repair. Before optional refinements, keep a copy of the passing draft. Compare the same paths in both results. If a change makes them harder to follow, restore the better input and rerun `finalize` for the handoff.
 
 `finalize` stops at the first non-passing gate. Its compact stdout and `<output-stem>.finalize-summary.json` are ordinary evidence. A passing run creates no screenshots and reports `visualReview: "not-requested"`.
 
@@ -102,7 +102,7 @@ For a project README, deliver a static SVG by default. Follow an explicit reques
 
 For a README or project document, inspect the delivered diagram at its intended reading size. Follow the arrows from the starting point through each return or branch needed to answer the request. Verify conditional steps, fields and checks against the source, and name the condition where the reader sees the claim. Repair a broken reading path and inspect the result. For multiple runtimes or conditional handoffs, use the [reader check](references/repository-authoring.md#check-the-readers-answer).
 
-Perceptual review is optional for ordinary generation. Use [Optional capture evidence](references/delivery-contract.md#optional-capture-evidence), with `--out-dir <folder>/visual-check`, for a reproducible review or a concrete route/browser concern. `visualReviewRecommendation` is advisory. Inspect captures before claiming visual quality; qualify any check claim as automated when perceptual review has not occurred.
+Perceptual review is optional for ordinary generation. For a requested review or a concrete route/browser concern, run `node bin/archify.mjs visual-check <output.html> --summary --require-provenance --out-dir <folder>/visual-check` after a passing `finalize`. Open the relevant PNGs listed in the summary. For sidecar details see [Optional capture evidence](references/delivery-contract.md#optional-capture-evidence). `visualReviewRecommendation` is advisory. Inspect captures before claiming visual quality; qualify any check claim as automated when perceptual review has not occurred.
 
 Read [Delivery contract](references/delivery-contract.md) for failed gates, standalone commands, provenance/recovery, repeated delivery, exports, or opening. Native diagram recovery follows `deliver` → strict provenance `check` → `browser-check`; captures require strict provenance. Explainer delivery uses validate, deliver and check as described in its authoring guide.
 
