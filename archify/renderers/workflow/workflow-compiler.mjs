@@ -336,7 +336,11 @@ function compileWorkflowInternal({
     edges: new Map(asArray(qualityResolvedWorkflow.edges).map((edge, index) => [edge, index])),
   };
   if (layoutFeedback.channels) {
-    workflow.nodes = workflow.nodes.map(measureChannelCard);
+    workflow.nodes = workflow.nodes.map(node => {
+      const card = measureChannelCard(node);
+      sourceIndexes.nodes.set(card, sourceIndexes.nodes.get(node));
+      return card;
+    });
   }
   fitWorkflowCards(workflow, layoutFeedback.cardProbe);
   // Defer suggested edits until the compact pass. A relative label offset
@@ -1317,18 +1321,19 @@ function compileWorkflowWithFeedback(options) {
   const open = withDiagnosticRecordingSuppressed(() => tryLaneEntries(original, options));
   if (open) return open;
   const input = options.workflow;
-  if (!original.ok && input?.schema_version === 2 && input.edges?.length
-      && layoutErrors(original).some(d => d.code === 'composition/proper-crossing')
-      && usesAutomaticLayout({ ...input, layout: undefined })
-      && input.layout?.mode === 'auto') {
+  // Required workflow columns do not pin routes. Inspect authored edge
+  // controls even when semantic placement would discard them in auto mode.
+  const automatic = !original.ok && input?.schema_version === 2 && input.edges?.length
+    && usesAutomaticLayout({ ...input, layout: undefined });
+  if (automatic
+      && layoutErrors(original).some(d => d.code === 'composition/proper-crossing')) {
     const resolved = withDiagnosticRecordingSuppressed(() => compileWithBypassFeedback({
       ...options, layoutFeedback: { ...options.layoutFeedback, allowCrossovers: true },
     }));
     if (resolved.ok) return resolved;
   }
-  if (!original.ok && input?.schema_version === 2 && input.edges?.length
+  if (automatic && !options.embedded
       && !input.groups?.length && !input.phases?.length
-      && usesAutomaticLayout({ ...input, layout: undefined })
       && input.edges.every(e => e.from !== e.to)
       && layoutErrors(original).some(d => ['workflow/solver-budget-exhausted', 'composition/ambiguous-corridor'].includes(d.code))) {
     const resolved = withDiagnosticRecordingSuppressed(() => compileWorkflowInternal({
@@ -1732,8 +1737,8 @@ function addVerifiedWorkflowPresentationRepair(result, options) {
   }
 }
 
-export function compileWorkflow({ workflow, qualityProfile, sourceEvidence, verifyRenderedSvg } = {}) {
-  const options = { workflow, qualityProfile, sourceEvidence, verifyRenderedSvg, fixResults: new Map() };
+export function compileWorkflow({ workflow, embedded = false, qualityProfile, sourceEvidence, verifyRenderedSvg } = {}) {
+  const options = { workflow, embedded, qualityProfile, sourceEvidence, verifyRenderedSvg, fixResults: new Map() };
   const result = addVerifiedPlacementRepair(addVerifiedCrossingRepair(compileWorkflowWithFeedback(options), options), options);
   addVerifiedWorkflowPresentationRepair(result, options);
   if (result.ok) {

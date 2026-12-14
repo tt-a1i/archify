@@ -735,7 +735,7 @@ export class ChromeVisualBrowser {
             || !style.stroke.startsWith('rgb(') || Number(style.strokeOpacity) !== 1
             || style.visibility !== 'visible' || style.strokeDasharray !== 'none'
             || parseFloat(style.strokeWidth) < parseFloat(getComputedStyle(edge).strokeWidth) + 3) {
-          throw new Error('Missing or transparent crossover halo '+[style.stroke,style.strokeOpacity,style.visibility,style.strokeDasharray,style.strokeWidth,getComputedStyle(edge).strokeWidth]);
+          throw new Error('Missing or transparent crossover halo');
         }
         for (let layer = mask; layer; layer = layer.parentElement) {
           const paint = getComputedStyle(layer);

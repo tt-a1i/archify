@@ -24,6 +24,7 @@ export async function renderFile() {
   try {
     compiled = withIsolatedDiagnosticRecording(() => compileWorkflow({
       workflow,
+      embedded: rendererEnv().ARCHIFY_EMBEDDED_WORKFLOW === '1',
       qualityProfile: rendererEnv().ARCHIFY_QUALITY_PROFILE || workflow.meta?.quality_profile,
       sourceEvidence,
       verifyRenderedSvg(candidateSvg, { complete = false, diagram = workflow } = {}) {

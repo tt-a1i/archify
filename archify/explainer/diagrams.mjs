@@ -865,6 +865,9 @@ async function nativeDiagram(type, input, output, { repoRoot, quality, cwd }, ch
   const renderer = path.join(skillRoot, 'renderers', type, `render-${type}.mjs`);
   const env = { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: 'json', ARCHIFY_QUALITY_PROFILE: quality,
     ...(repoRoot ? { ARCHIFY_REPO_ROOT: path.resolve(repoRoot) } : {}) };
+  // Embedded workflows own their ordered placement alternatives. Keep
+  // each trial in its requested columns instead of folding it vertically.
+  if (type === 'workflow') env.ARCHIFY_EMBEDDED_WORKFLOW = '1';
   const options = { cwd, maxBuffer: MAX_DIAGRAM_BYTES, timeout: NATIVE_TIMEOUT, env };
   try {
     let rendered = false;
