@@ -35,6 +35,21 @@ const CANDIDATE_ORDINALS = Object.freeze({
 const FREE_SPACE_SEARCH_BUDGET = Object.freeze({ maximumObstacleCount: 200, maximumGridNodes: 25600 });
 const OBSTACLE_CELL = 160;
 
+function nodeGrid(nodes) {
+  const grid = createSpatialGrid(OBSTACLE_CELL);
+  for (const node of nodes.values()) {
+    const bounds = rectToBounds(node);
+    grid.insert(bounds, { kind: 'node', node, bounds });
+  }
+  return grid;
+}
+
+function indexRoute(grid, edge, routed, sequence, rect) {
+  const bounds = routeBounds(routed.points);
+  grid.insert(bounds, { kind: 'route', edge, routed, sequence, bounds });
+  if (rect) grid.insert(rectToBounds(rect), { kind: 'label', edge, rect, sequence });
+}
+
 export class WorkflowLayoutFeedback extends Error {
   constructor(request) {
     super(`Workflow layout requires ${request.kind} feedback.`);
@@ -183,11 +198,10 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
   } = scene;
 
   const fixedGeometry = preservesWorkflowAbsoluteGeometry(workflow);
-  const obstacleGrid = createSpatialGrid(OBSTACLE_CELL);
+  const obstacleGrid = nodeGrid(nodes);
   let leftmostNodeEdge = Infinity;
   let rightmostNodeEdge = 0;
   for (const node of nodes.values()) {
-    obstacleGrid.insert(rectToBounds(node), { kind: 'node', node, bounds: rectToBounds(node) });
     leftmostNodeEdge = Math.min(leftmostNodeEdge, node.x);
     rightmostNodeEdge = Math.max(rightmostNodeEdge, node.x + node.width);
   }
@@ -1566,9 +1580,12 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
   let obstacleSequence = 0;
   function registerRouted(edge, routed) {
     pathCache.set(edge, routed);
-    const sequence = obstacleSequence++;
-    const routeExtent = routeBounds(routed.points);
-    obstacleGrid.insert(routeExtent, { kind: 'route', edge, routed, sequence, bounds: routeExtent });
+    // Repair suggestions need the rendered label even on a partial plan.
+    // Publish only the offset-free box that routing measured.
+    const index = edgeIndexByEdge.get(edge);
+    const label = index === undefined ? null : labelRectFor(edge, index);
+    const published = label && candidateLabelRect(edge, routed.points);
+    indexRoute(obstacleGrid, edge, routed, obstacleSequence++, published);
     for (const [x] of routed.points) rightmostRoutedEdge = Math.max(rightmostRoutedEdge, x);
     for (const end of ['from', 'to']) {
       const nodeId = edge[end];
@@ -1577,13 +1594,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       if (!byEdge) { byEdge = new Map(); nodeRoutes.set(nodeId, byEdge); }
       byEdge.set(edge, routed);
     }
-    const index = edgeIndexByEdge.get(edge);
-    const label = index === undefined ? null : labelRectFor(edge, index);
-    if (label) {
-      // Publish the offset-free box that routing measured. The rendered label
-      // keeps labelDx/labelDy, and validation compares that one.
-      const published = candidateLabelRect(edge, routed.points);
-      obstacleGrid.insert(rectToBounds(published), { kind: 'label', edge, rect: published, sequence });
+    if (published) {
       rightmostRoutedEdge = Math.max(rightmostRoutedEdge, published.x + published.width);
     }
     return routed;
@@ -1672,7 +1683,44 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       chosen.set(edge, workflowEdgeLabelPoint(edge, pathCache.get(edge).points, true, chosen));
     }
     settledSlides = chosen;
+    if (!fixedGeometry) simplifyLaneChanges(chosen);
     if (chosen.size && !workflow.meta?.viewBox) clearLabelArrowheads(chosen);
+  }
+
+  // Wait until every other edge has a route. Taking a shorter turn during
+  // initial placement can force a later edge to go around a whole lane.
+  function simplifyLaneChanges(chosen) {
+    for (const [edge, { points }] of pathCache) {
+      if (points.length !== 6 || !independentAutomaticRoute(edge)
+        || edge.labelSegment !== undefined || edge.bias !== undefined) continue;
+      const [start, first, , , last, end] = points;
+      // Two horizontal steps with no reversal on either axis. Keep return
+      // paths and detours around obstacles out of this pass.
+      if (start[0] !== first[0] || end[0] !== last[0]) continue;
+      const dx = end[0] - start[0], dy = end[1] - start[1];
+      if (!dx || !dy || points.some(([x, y], i) => i && (
+        (x - points[i - 1][0]) * dx < 0 || (y - points[i - 1][1]) * dy < 0
+      ))) continue;
+
+      // The routing grid contains the old path and pre-slide captions. Use
+      // the actual positions of the other paths and their settled captions.
+      const grid = nodeGrid(nodes);
+      for (const [other, routed] of pathCache) {
+        if (other === edge) continue;
+        const index = edgeIndexByEdge.get(other);
+        indexRoute(grid, other, routed, index, labelRectFor(other, index));
+      }
+      const trial = createWorkflowRouteCandidates(scene, {
+        obstacleGrid: grid, pathCache, leftmostNodeEdge, rightmostNodeEdge,
+      });
+      const simpler = trial.singleLaneChange(edge, points, edgeSides(edge));
+      if (!simpler) continue;
+      pathCache.set(edge, { points: simpler, d: polylinePath(simpler) });
+      if (edge.label) {
+        chosen.set(edge, trial.workflowEdgeLabelPoint(edge, simpler));
+        labelRectFor(edge, edgeIndexByEdge.get(edge));
+      }
+    }
   }
 
   // A label can clear every other route and still hide the arrow on

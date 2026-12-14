@@ -859,6 +859,33 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     }
   }
 
+  // Keep both ports and try each existing horizontal track. Prefer the
+  // caption on the open side of the track, away from the nearer card.
+  function singleLaneChange(edge, [start, first, , , last, end], { fromSide, toSide }) {
+    const from = nodes.get(edge.from), to = nodes.get(edge.to);
+    const x = (start[0] + end[0]) / 2;
+    if (edge.label && workflowLabelWidth(edge.label, edge) + 8 > Math.abs(end[0] - start[0])) return null;
+    for (const y of [first[1], last[1]]) {
+      const points = [start, [start[0], y], [end[0], y], end];
+      const above = y - EDGE_LABEL_HEIGHT + EDGE_LABEL_ASCENT - 8;
+      const below = y + EDGE_LABEL_ASCENT + 8;
+      const positions = y < (start[1] + end[1]) / 2 ? [below, above] : [above, below];
+      for (const baseline of edge.label ? positions : [null]) {
+        if (edge.label) {
+          candidateLabels.set(points, [x, baseline]);
+          const rect = candidateLabelRect(edge, points);
+          if ([...nodes.values()].some(node => rectsOverlap(node, rect, 4))) continue;
+        }
+        if (!readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)
+          || labelRouteClearanceDeficit(edge, points)) continue;
+        const interaction = routeInteractionMetrics(edge, points);
+        if (!interaction.properCrossingCount && !interaction.unrelatedBendContactCount
+          && !interaction.sharedCorridorPx && !interaction.oppositeParallelDeficit) return points;
+      }
+    }
+    return null;
+  }
+
   function directLabelPoint(edge, points) {
     const preferred = labelPoint(edge, points);
     if (!edge.label || !isReadableAutomaticRoute(edge) || fixedGeometry
@@ -1078,6 +1105,6 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     routeClearsUnrelatedNodes, firstRouteNodeCollision, candidateLabelRect,
     sceneLabelObstacles, readableCandidateIsFeasible, readablePresetRejection,
     isReadableAutomaticRoute, independentAutomaticRoute, readableCandidateCost,
-    readableAutomaticCandidateSet, workflowEdgeLabelPoint, outsideStraightLabel, verticalBypassIsFeasible,
+    readableAutomaticCandidateSet, workflowEdgeLabelPoint, outsideStraightLabel, verticalBypassIsFeasible, singleLaneChange,
   };
 }
