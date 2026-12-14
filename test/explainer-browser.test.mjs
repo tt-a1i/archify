@@ -1383,6 +1383,7 @@ async function chartSeriesEmphasis(artifact){
    line:opacity('.pele-line[data-chart-series="1"]'),
    legend:opacity('.pele-legend-item[data-chart-series="1"]'),
    pie:opacity('.pele-slice[data-chart-series="0"]'),
+   pieLarge:opacity('.pele-slice[data-chart-series="1"]'),
    unnamed:document.querySelector('svg.pele-xychart:not(:has([data-chart-series])) [data-chart-series]')===null,
   };
  })()`);
@@ -1412,7 +1413,7 @@ async function chartSeriesEmphasis(artifact){
   assert.deepEqual(metrics.keyboardIssues,[],JSON.stringify(metrics.keyboardIssues));
   assert.equal(metrics.keyboardTraversal.ok,true,JSON.stringify(metrics.keyboardTraversal.missing));
   assert.deepEqual(metrics.consoleErrors,[]);
-  const full={bars:'1',barsLegend:'1',line:'1',legend:'1',pie:'1',unnamed:true};
+  const full={bars:'1',barsLegend:'1',line:'1',legend:'1',pie:'1',pieLarge:'1',unnamed:true};
   assert.deepEqual(await read(),full);
   await point('.pele-legend-item[data-chart-series="1"] text');
   assert.deepEqual(await read(),{...full,bars:'0.34',barsLegend:'0.34'});
@@ -1424,7 +1425,19 @@ async function chartSeriesEmphasis(artifact){
   assert.deepEqual(await read(),full);
   assert.equal(await pageValue(browser,`(()=>{const legend=document.querySelector('.pele-legend-item[data-chart-series="1"]');legend.focus({focusVisible:true});return document.activeElement===legend;})()`),true);
   assert.deepEqual(await read(),{...full,bars:'0.34',barsLegend:'0.34'});
+  await point('.pele-bars[data-chart-series="0"] rect');
+  assert.equal(await pageValue(browser,`document.activeElement.matches('.pele-legend-item[data-chart-series="1"]:focus-visible')`),true);
+  assert.deepEqual(await read(),{...full,bars:'0.34',barsLegend:'0.34'});
   assert.equal(await pageValue(browser,'(()=>{document.activeElement.blur();return document.activeElement===document.body;})()'),true);
+  await point('.pele-slice[data-chart-series="1"]');
+  assert.deepEqual(await read(),{...full,pie:'0.34'});
+  const share=await pageValue(browser,`(()=>{const labels=[...document.querySelectorAll('.pele-slice-labels text')].filter(item=>item.textContent.includes('%'));const pie=document.querySelector('.pele-slice[data-chart-series="1"]');pie?.scrollIntoView({block:'center'});for(const node of labels){const rect=node.getBoundingClientRect();const x=rect.x+rect.width/2,y=rect.y+rect.height/2;if(document.elementFromPoint(x,y)?.closest('.pele-slice')?.getAttribute('data-chart-series')==='1')return {x,y,text:node.textContent};}return null;})()`);
+  assert.ok(share, 'pie share label');
+  await browser.cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:share.x,y:share.y,button:'none'},await session());
+  await pageValue(browser,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  assert.equal(await pageValue(browser,`document.elementFromPoint(${share.x},${share.y})?.closest('.pele-slice')?.getAttribute('data-chart-series')`),'1');
+  assert.deepEqual(await read(),{...full,pie:'0.34'});
+  await point('h1');
   assert.deepEqual(await read(),full);
   await point('.pele-legend-item[data-chart-series="1"] text');
   const hoveredExport=await pixels();

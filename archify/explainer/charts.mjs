@@ -318,7 +318,12 @@ function annotateChartSeries(svg) {
     edits.push([legend.tag.start, legend.tag.raw, ` data-chart-series="${index}" tabindex="0" role="button"`]);
   }
   if (!paired.size || !rootEnd) return svg;
-  const selectors = [...paired.values()].map(index => `svg:has([data-chart-series="${index}"]:is(:hover,:focus-visible)) [data-chart-series="${index}"]`);
+  // Hover restores its own index only while the chart has no keyboard focus. A focused legend
+  // otherwise stays bright together with whatever series is under the pointer.
+  const selectors = [...paired.values()].flatMap(index => [
+    `svg:not(:has([data-chart-series]:focus-visible)):has([data-chart-series="${index}"]:hover) [data-chart-series="${index}"]`,
+    `svg:has([data-chart-series="${index}"]:focus-visible) [data-chart-series="${index}"]`,
+  ]);
   let next = svg.slice(0, rootEnd) + `<style>@media screen{${selectors.join(',')}{opacity:1}}</style>` + svg.slice(rootEnd);
   const shift = next.length - svg.length;
   for (const [start, raw, extra] of edits.sort((left, right) => right[0] - left[0])) {

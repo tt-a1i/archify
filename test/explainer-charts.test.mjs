@@ -554,7 +554,9 @@ test('named chart series share a legend index and unnamed series stay inert', as
   assert.match(named, /data-id="latency"[^>]*data-chart-series="1"/);
   assert.match(named, /pele-legend-item" data-id="throughput"[^>]*data-chart-series="0" tabindex="0" role="button"/);
   assert.equal([...named.matchAll(/<(?:g|path)\b[^>]*data-chart-series="0"/g)].length, 2);
-  assert.match(named, /svg:has\(\[data-chart-series="1"\]:is\(:hover,:focus-visible\)\) \[data-chart-series="1"\]/);
+  assert.match(named, /svg:not\(:has\(\[data-chart-series\]:focus-visible\)\):has\(\[data-chart-series="1"\]:hover\) \[data-chart-series="1"\]/);
+  assert.match(named, /svg:has\(\[data-chart-series="1"\]:focus-visible\) \[data-chart-series="1"\]/);
+  assert.doesNotMatch(named, /data-chart-series="1"\]:is\(:hover,:focus-visible\)/);
   const unnamed = compileExplainerChart('xychart-beta\n  x-axis ["A", "B"]\n  bar [10, 20]').svg;
   assert.doesNotMatch(unnamed, /data-chart-series|tabindex/);
   const pie = compileExplainerChart('pie\n  "A & B" : 20\n  "字体" : 80').svg;
@@ -562,7 +564,8 @@ test('named chart series share a legend index and unnamed series stay inert', as
   assert.match(pie, /pele-legend-item" data-id="字体 · 80（80%）"[^>]*data-chart-series="1" tabindex="0" role="button"/);
   const many = compileExplainerChart(`pie\n${Array.from({ length: 13 }, (_, index) => `  "S${index}" : ${index + 1}`).join('\n')}`).svg;
   assert.equal([...many.matchAll(/<(?:g|path)\b[^>]*data-chart-series="12"/g)].length, 2);
-  assert.match(many, /\[data-chart-series="12"\]:is\(:hover,:focus-visible\)/);
+  assert.match(many, /\[data-chart-series="12"\]:focus-visible/);
+  assert.doesNotMatch(many, /data-chart-series="12"\]:is\(:hover,:focus-visible\)/);
   const radar = compileExplainerChart('radar-beta\n  axis a["A"], b["B"], c["C"]\n  curve one["One"]{1, 2, 3}\n  curve two["Two"]{3, 2, 1}\n  max 3\n  showLegend true').svg;
   assert.match(radar, /pele-curve" data-id="one"[^>]*data-chart-series="0"/);
   assert.doesNotMatch(radar, /pele-axis-label" data-id="a"[^>]*data-chart-series/);
@@ -575,8 +578,11 @@ test('named chart series share a legend index and unnamed series stay inert', as
   const css = fs.readFileSync(new URL('../archify/explainer/reader.css', import.meta.url), 'utf8');
   const image = fs.readFileSync(new URL('../archify/explainer/image.css', import.meta.url), 'utf8');
   assert.match(css, /svg:has\(\[data-chart-series\]:is\(:hover,:focus-visible\)\) \[data-chart-series\]\{opacity:\.34\}/);
-  assert.match(css, /\[data-chart-series\]:is\(:hover,:focus-visible\)\{opacity:1\}/);
+  assert.match(css, /svg:not\(:has\(\[data-chart-series\]:focus-visible\)\):has\(\[data-chart-series\]:hover\) \[data-chart-series\]:hover\{opacity:1\}/);
+  assert.match(css, /svg:has\(\[data-chart-series\]:focus-visible\) \[data-chart-series\]:focus-visible\{opacity:1\}/);
+  assert.doesNotMatch(css, /\[data-chart-series\]:is\(:hover,:focus-visible\)\{opacity:1\}/);
   assert.match(css, /@media print\{[\s\S]*\.chart \[data-chart-series\]\{opacity:1!important\}/);
   assert.match(css, /\.chart \.pele-curve\{pointer-events:stroke\}/);
+  assert.match(css, /\.chart \.pele-slice-labels\{pointer-events:none\}/);
   assert.match(image, /\.chart \[data-chart-series\]\{opacity:1!important\}/);
 });
