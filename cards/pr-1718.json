@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1718,
+  "author": "sx4im",
+  "title": "fix(code-analysis): join Python receiver rebindings at loop exits",
+  "mergedAt": "2026-12-14T13:33:43Z",
+  "mergeCommit": "9732fc36983af017ad6de252527dee561bdd85a2",
+  "url": "https://github.com/tt-a1i/archify/pull/1718"
+}
