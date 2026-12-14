@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1708,
+  "author": "humingyu234",
+  "title": "fix(explainer): restore readable xychart category labels (#1674)",
+  "mergedAt": "2026-12-14T04:40:14Z",
+  "mergeCommit": "b9cabe22941c9baaaaa39bc0058b5cb025013bce",
+  "url": "https://github.com/tt-a1i/archify/pull/1708"
+}
