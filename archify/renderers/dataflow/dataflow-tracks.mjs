@@ -88,6 +88,37 @@ export function verticalExchanges({ nodes, flows }) {
   return pairs;
 }
 
+// A third flow reaching past a read/write pair can displace both of
+// its ports. Try taking that flow around the outside of the column,
+// keeping its caption in the gap furthest from the two short arrows.
+export function* verticalReturnPlans({ nodes, flows }, routes, retryPairs, outside) {
+  const verticalPairs = retryPairs ?? verticalExchanges({ nodes, flows });
+  if (!verticalPairs.size) return;
+  const boxes = new Map(nodes.map(node => [node.id, node]));
+  const occupied = new Map();
+  for (const [flow, reverse] of verticalPairs) {
+    const a = boxes.get(flow.from), b = boxes.get(flow.to);
+    if (Math.abs(a.row - b.row) !== 1) continue;
+    if (retryPairs || routes.get(flow)?.bends >= 4 || routes.get(reverse)?.bends >= 4) {
+      occupied.set(a, b);
+    }
+  }
+  if (!occupied.size) return;
+  if (!outside) {
+    const skipsPeer = (a, b) => a.stage === b.stage && occupied.has(a)
+      && (occupied.get(a).row - a.row) * (b.row - a.row) > 1;
+    for (const flow of flows) {
+      if (hasPinnedFlowGeometry(flow)) continue;
+      const a = boxes.get(flow.from), b = boxes.get(flow.to);
+      if (!skipsPeer(a, b) && !skipsPeer(b, a)) continue;
+      const pairedEnd = skipsPeer(a, b) ? 'from' : 'to';
+      for (const side of ['left', 'right']) yield { verticalPairs, outside: { flow, side, pairedEnd } };
+      break;
+    }
+  }
+  if (!retryPairs) yield { verticalPairs };
+}
+
 // Free the horizontal faces displaced by a diagonal between busy rows.
 // First restore four-turn bridges, then make room for detached captions.
 export function interRowChannels(dataflow, routes, detached, previous) {
@@ -198,7 +229,7 @@ export function reserveBypasses(flows, nodes, sides, flowSides) {
 // Two nodes exchanging several flows need one shared set of tracks. When
 // only one face has other branches, its slots encode the required order.
 // Mirror the whole group and turn the extra branch before the captions.
-export function alignReturnTracks(flows, nodes, automaticPorts, flowSides) {
+export function alignReturnTracks(flows, nodes, automaticPorts, flowSides, { horizontal, verticalPairs }) {
   const earlyTurns = new Set();
   const groups = new Map();
   for (const flow of flows) {
@@ -206,26 +237,35 @@ export function alignReturnTracks(flows, nodes, automaticPorts, flowSides) {
     if (!from || !to) continue;
     const { fromSide, toSide } = flowSides(flow);
     for (const [node, side, field, peer] of [[from, fromSide, 'from', to], [to, toSide, 'to', from]]) {
-      if (side !== 'left' && side !== 'right') continue;
+      const vertical = side === 'top' || side === 'bottom';
+      if (vertical ? !verticalPairs : !horizontal) continue;
       const key = node.id + '\0' + side;
       if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push({ flow, field, node, peer });
+      groups.get(key).push({ flow, field, node, peer, vertical });
     }
   }
   for (const items of groups.values()) {
     if (items.length < 2) continue;
-    const { node, peer } = items[0];
-    if (Math.abs(node.stage - peer.stage) !== 1 || node.cy !== peer.cy
-      || items.some(item => item.peer !== peer || hasPinnedFlowGeometry(item.flow))) continue;
-    const opposite = groups.get(peer.id + '\0' + (peer.stage < node.stage ? 'right' : 'left'));
+    const { node, peer, vertical } = items[0];
+    if (items.some(item => item.peer !== peer || hasPinnedFlowGeometry(item.flow))) continue;
+    if (vertical) {
+      if (items.length !== 2 || verticalPairs.get(items[0].flow) !== items[1].flow
+        || node.stage !== peer.stage || Math.abs(node.row - peer.row) !== 1) continue;
+    } else if (Math.abs(node.stage - peer.stage) !== 1 || node.cy !== peer.cy) continue;
+    const face = vertical ? (peer.cy < node.cy ? 'bottom' : 'top') : (peer.stage < node.stage ? 'right' : 'left');
+    const opposite = groups.get(peer.id + '\0' + face);
     if (!opposite || opposite.length <= items.length
       || opposite.some(item => hasPinnedFlowGeometry(item.flow))) continue;
+    const axis = vertical ? 0 : 1;
+    const start = vertical ? node.x : node.y;
+    const end = start + (vertical ? node.width : node.height);
     const tracks = items.map(({ flow, field }) => {
       const ports = automaticPorts.get(flow);
-      return ports?.[field === 'from' ? 'to' : 'from']?.[1];
+      return ports?.[field === 'from' ? 'to' : 'from']?.[axis];
     });
-    if (tracks.some(y => !Number.isFinite(y) || y < node.y + 16 || y > node.y + node.height - 16)) continue;
-    items.forEach(({ flow, field }, index) => { automaticPorts.get(flow)[field][1] = tracks[index]; });
+    if (tracks.some(v => !Number.isFinite(v) || v < start + 16 || v > end - 16)) continue;
+    items.forEach(({ flow, field }, index) => { automaticPorts.get(flow)[field][axis] = tracks[index]; });
+    if (vertical) continue;
     for (const item of opposite) {
       if (item.field === 'from' && item.peer !== node && item.peer.stage === node.stage
         && Math.abs(item.peer.cy - node.cy) >= 32) earlyTurns.add(item.flow);

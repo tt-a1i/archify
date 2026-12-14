@@ -6,7 +6,7 @@ import { assignMissingStageRows, layout, layoutFailure, measureDataflow, rowTops
 
 import { createDataflowRepairs, nodeEditPreservesLabels } from './dataflow-repairs.mjs';
 import { createDataflowRouting } from './dataflow-routing.mjs';
-import { crowdedExchanges, detachedFlowLabels, diagonalExchange, interRowChannels, verticalExchanges } from './dataflow-tracks.mjs';
+import { crowdedExchanges, detachedFlowLabels, diagonalExchange, interRowChannels, verticalExchanges, verticalReturnPlans } from './dataflow-tracks.mjs';
 import { createDataflowValidation } from './dataflow-validation.mjs';
 import { createDataflowLabels } from './dataflow-labels.mjs';
 import { createDataflowOutput } from './dataflow-svg.mjs';
@@ -43,10 +43,9 @@ export function compileDataflow(input) {
         && !nodes.some(node => node.width !== undefined) && verticalExchanges(dataflow);
       if (pairs?.size) {
         try {
-          const { svg } = withIsolatedDiagnosticRecording(() =>
-            compileDataflowScene({ ...options, discoverFixes: false, verticalPairs: pairs }));
-          if ((!error.visibleLegend || svg.includes(' data-legend=""'))
-            && (!verifyRenderedSvg || verifyRenderedSvg(svg, dataflow, { complete: true }))) return svg;
+          const retry = withIsolatedDiagnosticRecording(() =>
+            compileDataflowScene({ ...options, discoverFixes: false, verticalPairs: pairs }, { verifyBase: true }));
+          if (retry && (!error.visibleLegend || retry.svg.includes(' data-legend=""'))) return retry.svg;
         } catch (retry) {
           if (!layoutFailure(retry)) throw retry;
         }
@@ -69,13 +68,18 @@ function compileRepairCandidate(dataflow, options) {
   return { renderSvg: () => svg, referenceLabelGeometry, endpointRoute };
 }
 
-function compileDataflowScene(options) {
+function compileDataflowScene(options, { verifyBase = false } = {}) {
   // A local shortcut can hide the congestion that triggers a better
   // row assignment. Only straighten the winner of the layout search.
   const scene = compileDataflowRows(options);
-  return scene.straighten?.(candidate =>
-    (!scene.svg.includes(' data-legend=""') || candidate.svg.includes(' data-legend=""'))
-    && (!options.verifyRenderedSvg || options.verifyRenderedSvg(candidate.svg, options.dataflow, { complete: true }))) ?? scene;
+  const verified = candidate => !options.verifyRenderedSvg
+    || options.verifyRenderedSvg(candidate.svg, options.dataflow, { complete: true });
+  const straight = scene.straighten?.(candidate =>
+    (!scene.svg.includes(' data-legend=""') || candidate.svg.includes(' data-legend=""')) && verified(candidate));
+  // The shortcut already passed a complete check. Verify the original
+  // retry only when it is the scene we are actually about to return.
+  if (straight) return straight;
+  return verifyBase && !verified(scene) ? null : scene;
 }
 
 function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureNodeEditGeometry = false, ...options }) {
@@ -292,10 +296,12 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows) {
 
 function compileAtRows({
   dataflow, template, qualityProfile, discoverFixes, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry,
-  measurePresentationEdit, measureSpreadLegend, verticalPairs, outside, compareTies,
+  measurePresentationEdit, measureSpreadLegend, verticalPairs: retryPairs, outside: rowBypass, compareTies,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
-  function build({ mode: portPlan, channels, splitCorners, exchanges, turn, returns }, probe, capture) {
+  function build({
+    mode: portPlan, channels, splitCorners, exchanges, turn, returns, verticalPairs = retryPairs, outside = rowBypass,
+  }, probe, capture) {
     // Mirrors the authored minimum in schemas/dataflow.schema.json: a repair that
     // would need a node shorter than the schema allows cannot be offered.
     const minimumNodeHeight = 36;
@@ -363,7 +369,7 @@ function compileAtRows({
     }
 
     if (portPlan === 'rebalance' && !automaticSourceSides.size) return null;
-    const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, probe, outside, compareTies,
+    const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, probe, outside, compareTies, verticalPairs,
       automaticSourceSides, stageFrame, separateTracks: portPlan === 'separate', channels, splitCorners, exchanges, turn, returns });
     const {
       pathFor, flowSides, automaticPorts, pathCache, routable, related, crossingSegments,
@@ -620,7 +626,21 @@ function compileAtRows({
             if (!layoutFailure(error)) throw error;
           }
         }
-        return direct(result, baseline);
+        const terminal = direct(result, baseline);
+        if (terminal) return terminal;
+        for (const plan of verticalReturnPlans(dataflow, baseline.routes, retryPairs, rowBypass)) {
+          try {
+            const { svg: next, baseline: candidate } = buildWithBypass({ ...portPlan, ...plan });
+            if (!next || candidate.bends >= baseline.bends || candidate.crossings > baseline.crossings
+              || candidate.touchingTurns > baseline.touchingTurns || candidate.mergedTurns > baseline.mergedTurns
+              || !fits(candidate, baseline) || sharedCorridorCount(candidate) > sharedCorridorCount(baseline)
+              || !clearsTurns(baseline, candidate)) continue;
+            const previous = detachedFlowLabels(baseline.routes, 0);
+            if ([...detachedFlowLabels(candidate.routes, 0)].every(flow => previous.has(flow)) && verified(next)) return next;
+          } catch (error) {
+            if (!layoutFailure(error)) throw error;
+          }
+        }
       }
       return { ...result, straighten };
     }

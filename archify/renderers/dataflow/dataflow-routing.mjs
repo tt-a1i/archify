@@ -7,7 +7,7 @@ import { splitVerticalReturns } from './return-routing.mjs';
 import { flowStrokeWidth, layout, stageX, diagramAreaTop, nodeGap, rowTops, portSpan } from './dataflow-layout.mjs';
 
 export function createDataflowRouting({
-  dataflow, nodes, viewBox, automaticShowcase, probe, outside, compareTies,
+  dataflow, nodes, viewBox, automaticShowcase, probe, outside, compareTies, verticalPairs,
   automaticSourceSides, stageFrame, separateTracks, channels, splitCorners, exchanges, turn, returns,
 }) {
     const trackSides = new Map(channels);
@@ -247,8 +247,9 @@ export function createDataflowRouting({
           * (exchanges.has(flow) ? Math.min(portSpacing, pitch) : captionSpace);
       }
     }
-    const earlyTurns = separateTracks && !probe
-      ? alignReturnTracks(dataflow.flows, nodes, automaticPorts, flowSides) : new Set();
+    const earlyTurns = !probe && (separateTracks || verticalPairs)
+      ? alignReturnTracks(dataflow.flows, nodes, automaticPorts, flowSides, { horizontal: separateTracks, verticalPairs })
+      : new Set();
 
     function pathFor(flow) {
       if (pathCache.has(flow)) return pathCache.get(flow);

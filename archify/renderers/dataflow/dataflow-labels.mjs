@@ -29,8 +29,9 @@ export function createDataflowLabels({
         if (outerRail) {
           // The middle of a long rail is often beside a sibling. Use
           // the first open row gap so the plate stays inside the frame.
-          const from = nodes.get(flow.from), to = nodes.get(flow.to);
-          y = from.cy + (to.cy - from.cy) / (2 * Math.abs(to.row - from.row));
+          const near = nodes.get(outside.pairedEnd === 'from' ? flow.to : flow.from);
+          const far = nodes.get(outside.pairedEnd === 'from' ? flow.from : flow.to);
+          y = near.cy + (far.cy - near.cy) / (2 * Math.abs(near.row - far.row));
         }
         const x = outerRail ? points[1][0] : probe.rail;
         return [x + sign * (width / 2 + gap), y - height / 2 + 11];
@@ -210,7 +211,9 @@ export function createDataflowLabels({
     // authoritative, and every accepted route clears all final foreign labels.
     if (automaticShowcase && !probe) {
       const titles = compositionFrames.map(frame => ({ ...frame, height: layout.stageH }));
-      const labelGap = 4;
+      // Keep an outside rail farther from the two captions than their
+      // own shafts (6px), even when both pass the collision check.
+      const labelGap = outside?.pairedEnd ? 8 : 4;
       // Bound the complete candidate checks, including rejected geometry, across
       // the diagram. Each accepted move clears one route's label collisions.
       let attempts = 0;

@@ -497,6 +497,26 @@ test('read and write stay straight with an extra branch above one face and below
   assert.ok(Math.abs(read[0][1] - write[0][1]) >= 16);
 });
 
+test('a long transfer leaves adjacent vertical read and write arrows straight in either direction', () => {
+  for (const reversed of [false, true]) {
+    const nodes = ['plan', 'fold', 'day'].map((id, row) => [id, 1, reversed ? 2 - row : row]);
+    const edges = [['plan', 'day', '已确认本地计划'], ['fold', 'day', '此前任务摘要'], ['day', 'fold', '校验后更新任务']]
+      .map(([from, to, label]) => reversed ? [to, from, label] : [from, to, label]);
+    const paths = routeGrid(nodes, edges);
+    assertSeparateTracks(paths, edges, 0);
+    assert.deepEqual(paths.map(points => points.length), [4, 2, 2]);
+    assert.ok(Math.abs(paths[1][0][0] - paths[2][0][0]) >= 12);
+  }
+});
+
+test('a long transfer with a specified face keeps its side next to two short vertical arrows', () => {
+  const [outer] = routeGrid([['plan', 1, 0], ['fold', 1, 1], ['day', 1, 2]], [
+    ['plan', 'day', '已确认本地计划', { fromSide: 'right', toSide: 'right' }],
+    ['fold', 'day', '此前任务摘要'], ['day', 'fold', '校验后更新任务'],
+  ]);
+  assert.ok(outer[1][0] > outer[0][0] && outer.at(-2)[0] > outer.at(-1)[0]);
+});
+
 test('an intervening card separates the two directions of a vertical round trip', () => {
   const edges = [['terminal', 'bus', 'PTY 输出块'], ['bus', 'mirror', '订阅输出块'],
     ['runner', 'team', '步骤派单'], ['team', 'runner', '步骤汇报']];
