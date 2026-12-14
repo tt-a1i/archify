@@ -1,3 +1,4 @@
+import { automaticCrossovers } from '../shared/automatic-crossovers.mjs';
 import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -272,6 +273,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
   }
 
   const inputTypes = asArray(cd.types);
+  const crossovers = automaticCrossovers(Boolean(cells));
   const placedTypes = cells ? inputTypes.map((type, i) => ({ ...type, ...cells[i] })) : inputTypes;
   const measuredTypes = placedTypes.map((type) => {
     const width = resolvedWidth(type);
@@ -1151,7 +1153,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     });
   }
 
-  function classRelationshipSceneFits(candidate, boxes, canvas, movedLabelIndex) {
+  function classRelationshipSceneFits(candidate, boxes, canvas, movedLabelIndex, rankCrossings = false) {
     const { pathFor, connectionEndpointSide, labelPlacement: { labels, markers } } = candidate;
     if (hasMarkerCapacityViolation(boxes, candidate)) return false;
     for (const relationship of routable) {
@@ -1190,8 +1192,8 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
         toSideFor: relationship => connectionEndpointSide(relationship, 'target'),
       }).length
       || cleanFlowProblems({ ...shared, obstacles: boxes.values(), obstacleKind: 'type' }).length
-      || cleanCrossingProblems(shared).length
-      || cleanCrossingProblems({
+      || !rankCrossings && cleanCrossingProblems(shared).length
+      || !rankCrossings && cleanCrossingProblems({
         ...shared,
         visiblePathFor: ({ points }) => prepareCrossingPath(roundedPathSegments(points, 8)),
         visibleCrossingFor: (left, right) => visibleCrossings(left, right, 1)[0],
@@ -1622,7 +1624,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       obstacleKind: 'type',
       routeHint: 'adjust fromSide/toSide, set route/via, or move the type',
     }));
-    problems.push(...cleanCrossingProblems({ ...shared, routeHint: 'move the types so unrelated relationships use separate corridors' }));
+    problems.push(...cleanCrossingProblems({ ...shared, crossingResolved: crossovers.resolve, routeHint: 'move the types so unrelated relationships use separate corridors' }));
     problems.push(...cleanAmbiguousCorridorProblems({ ...shared, routeHint: 'give the relationships different sides, or move a type so their corridors differ' }));
     problems.push(...cleanRouteRhythmProblems({ ...shared, routeHint: 'widen layout.gapX/gapY so every turn has room to read' }));
 
@@ -1899,7 +1901,8 @@ ${renderMembers(type)}${changeBadge ? `\n          ${changeBadge}` : ''}
     const reversed = busPaths.has(relationship);
     const d = reversed ? roundedPath([...routed.points].reverse(), 8) : routed.d;
     const bus = reversed ? ` data-class-bus="${esc(relationship.to)}" data-motion-path="${esc(routed.d)}"` : '';
-    return `        <path ${focusEdgeAttrs(relationship.from, relationship.to, relationship.label, index, relationship.id)}${changeEdgeAttrs(changeReview, relationship)} data-class-relationship="${relationship.kind}"${bus} data-composition-points="${routePointsValue(routed.points)}" d="${d}" class="${relationshipClass(relationship.kind)}"${animateAttr(cd.meta, 'edge', index)} stroke-width="${RELATIONSHIP_STROKE_WIDTH}"${markerAttrs(relationship, { reversed })}/>`;
+    const path = `        <path ${focusEdgeAttrs(relationship.from, relationship.to, relationship.label, index, relationship.id)}${changeEdgeAttrs(changeReview, relationship)} data-class-relationship="${relationship.kind}"${bus} data-composition-points="${routePointsValue(routed.points)}" d="${d}" class="${relationshipClass(relationship.kind)}"${animateAttr(cd.meta, 'edge', index)} stroke-width="${RELATIONSHIP_STROKE_WIDTH}"${markerAttrs(relationship, { reversed })}/>`;
+    return crossovers.paint(relationship, index, d, RELATIONSHIP_STROKE_WIDTH, path);
   }
 
   function renderRelationshipLabel(relationship, index) {
@@ -2040,17 +2043,17 @@ ${renderLegend()}
   }
 
   const plan = { busPaths, pathFor: routeForPinnedLabel(pathFor, routable), connectionEndpointSide, labelPlacement };
-  function repairSceneFits(movedLabelIndex) {
+  function repairSceneFits(movedLabelIndex, rankCrossings) {
     return [...types.values()].every(({ x, y, width, height }) =>
       isFinitePoint(x, y, width, height) && x >= -EDGE_EPSILON && y >= -EDGE_EPSILON
       && x + width <= viewBox[0] + EDGE_EPSILON && y + height <= viewBox[1] + EDGE_EPSILON)
-      && classRelationshipSceneFits(plan, types, viewBox, movedLabelIndex);
+      && classRelationshipSceneFits(plan, types, viewBox, movedLabelIndex, rankCrossings);
   }
 
-  function automaticGridFits() {
+  function automaticGridFits({ rankCrossings = false } = {}) {
     return routable.length === relationships.length
       && meetsDesktopReadabilityFloor(viewBox, minimumClassSourceTextPx(labelPlacement.labels), readerMinimumTextPx)
-      && repairSceneFits();
+      && repairSceneFits(undefined, rankCrossings);
   }
   return { validateClassDiagram, buildLayoutReport, renderSvg, repairSceneFits, plan, relationships, automaticGridFits };
 }

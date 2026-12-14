@@ -550,6 +550,7 @@ export function createWorkflowValidation(scene, router, {
       routeHint: 'adjust fromSide/toSide, set route/via or channel coordinates, or move the node to a clearer lane/column'
     }));
     problems.push(...cleanCrossingProblems({
+      crossingResolved: scene.crossovers.resolve,
       relations: authoredEdges,
       endpointIds: new Set(nodes.keys()),
       pathFor,

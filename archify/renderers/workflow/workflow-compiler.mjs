@@ -1,3 +1,5 @@
+import { automaticCrossovers } from '../shared/automatic-crossovers.mjs';
+import { usesAutomaticLayout } from '../shared/automatic-layout.mjs';
 import { semanticWorkflow } from './semantic-placement.mjs';
 import { CONNECTOR_CORNER_CLAMP } from '../shared/connector-style.mjs';
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
@@ -488,6 +490,7 @@ function compileWorkflowInternal({
   // Each routing or sizing retry owns its measured scene and final canvas.
   const scene = {
     workflow, qualityResolvedWorkflow, resolvedQualityProfile, sourceEvidence, sourceIndexes,
+    crossovers: automaticCrossovers(layoutFeedback.allowCrossovers),
     discoverFixes, labelRepairIndex, layoutFeedback, workflowDiagnostics,
     layout, nodes, nodeTextFit, nodeContext, minimumCanvasWidth, autoHeight,
     laneTop, laneHeight, laneGroupHeaderH, gapYBetween, phaseSpan, groupSpan, groupCaptionBox,
@@ -1308,6 +1311,16 @@ function compileWorkflowWithFeedback(options) {
     compileWithOptionalProbe(options, 'cardProbe', compileWithBypassFeedback), { diagnostics });
   const open = withDiagnosticRecordingSuppressed(() => tryLaneEntries(original, options));
   if (open) return open;
+  const input = options.workflow;
+  if (!original.ok && input?.schema_version === 2 && input.edges?.length
+      && layoutErrors(original).some(d => d.code === 'composition/proper-crossing')
+      && usesAutomaticLayout({ ...input, layout: undefined })
+      && input.layout?.mode === 'auto') {
+    const resolved = withDiagnosticRecordingSuppressed(() => compileWithBypassFeedback({
+      ...options, layoutFeedback: { ...options.layoutFeedback, allowCrossovers: true },
+    }));
+    if (resolved.ok) return resolved;
+  }
   for (const diagnostic of diagnostics) recordDiagnostic(diagnostic);
   return original;
 }

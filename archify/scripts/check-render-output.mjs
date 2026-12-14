@@ -479,6 +479,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
       metrics: {
         rawCrossings: raw?.count ?? null,
         ...(dataflow ? { counterflowPairs: flows?.counterflows.length ?? null, sharedFlowPairs: flows?.shared.length ?? null } : {}),
+        properCrossingPairs: measuredRelationshipCrossings.length,
         properCrossings: relationshipCrossings.length,
         resolvedCrossovers: resolvedCrossovers.length,
         ambiguousCorridors: ambiguousCorridors.length,
@@ -763,6 +764,8 @@ function collectArrows(fragment, { useActualPoints, dataflow, inspectedPath }) {
     const underlayStrokeWidth = parseSvgLength(precedingUnderlay?.['stroke-width'], strokeWidthPercentageBasis);
     const verifiedCrossoverHalo = attrs['data-composition-crossover'] === 'halo'
       && precedingUnderlay?.d === attrs.d
+      && ['opacity', 'stroke-opacity'].every(key => Number(precedingUnderlay[key] ?? 1) === 1)
+      && !['style', 'class', 'display', 'visibility', 'filter', 'mask', 'transform', 'clip-path', 'stroke-dasharray'].some(key => Object.hasOwn(precedingUnderlay, key))
       && precedingUnderlay?.fill === 'none'
       && precedingUnderlay?.stroke === 'var(--mask)'
       && precedingUnderlay?.['pointer-events'] === 'none'

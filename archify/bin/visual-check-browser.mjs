@@ -727,6 +727,23 @@ export class ChromeVisualBrowser {
       var diagramType = svg ? (svg.getAttribute('data-diagram-type')
         || ['erd', 'class', 'waterfall'].find(function (type) { return svg.hasAttribute('data-' + type + '-ui'); })
         || null) : null;
+      if (svg) for (const edge of svg.querySelectorAll('[data-composition-crossover="halo"][data-edge-from]')) {
+        const mask = edge.previousElementSibling;
+        const style = mask && getComputedStyle(mask);
+        if (!mask?.matches('path[data-graph-role="automatic-crossover-underlay"]')
+            || mask.getAttribute('d') !== edge.getAttribute('d')
+            || !style.stroke.startsWith('rgb(') || Number(style.strokeOpacity) !== 1
+            || style.visibility !== 'visible' || style.strokeDasharray !== 'none'
+            || parseFloat(style.strokeWidth) < parseFloat(getComputedStyle(edge).strokeWidth) + 3) {
+          throw new Error('Missing or transparent crossover halo '+[style.stroke,style.strokeOpacity,style.visibility,style.strokeDasharray,style.strokeWidth,getComputedStyle(edge).strokeWidth]);
+        }
+        for (let layer = mask; layer; layer = layer.parentElement) {
+          const paint = getComputedStyle(layer);
+          if (Number(paint.opacity) !== 1 || paint.display === 'none' || paint.filter !== 'none')
+            throw new Error('Hidden crossover halo');
+          if (layer === svg) break;
+        }
+      }
       var primaryLabelCollisions = [];
       var measuredPrimaryLabels = 0;
       var visible = (${visibleInDiagram});

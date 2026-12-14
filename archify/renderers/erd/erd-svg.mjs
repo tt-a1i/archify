@@ -76,7 +76,8 @@ ${rows}${changeBadge ? `\n          ${changeBadge}` : ''}
     const routed = getRelationshipPlan().pathFor(relationship);
     const d = getRouting().bundledRelationshipD(routed, getRelationshipPlan().trunkRunsFor(relationship));
     const strokeWidth = getRouting().relationshipStrokeWidth(relationship);
-    return `        <path ${focusEdgeAttrs(relationship.from, relationship.to, relationship.label, index, relationship.id)}${changeEdgeAttrs(changeReview, relationship)} data-er-ends="${relationshipEnds(relationship).join(' ')}" data-composition-points="${routePointsValue(routed.points)}" d="${d}" class="${cls}"${animateAttr(er.meta, 'edge', index)} stroke-width="${strokeWidth}" marker-start="url(#${cardinalityMarkerId(relationship, 'from')})" marker-end="url(#${cardinalityMarkerId(relationship, 'to')})"/>`;
+    const path = `        <path ${focusEdgeAttrs(relationship.from, relationship.to, relationship.label, index, relationship.id)}${changeEdgeAttrs(changeReview, relationship)} data-er-ends="${relationshipEnds(relationship).join(' ')}" data-composition-points="${routePointsValue(routed.points)}" d="${d}" class="${cls}"${animateAttr(er.meta, 'edge', index)} stroke-width="${strokeWidth}" marker-start="url(#${cardinalityMarkerId(relationship, 'from')})" marker-end="url(#${cardinalityMarkerId(relationship, 'to')})"/>`;
+    return getValidation().crossovers.paint(relationship, index, d, strokeWidth, path);
   }
 
   function renderRelationshipLabel(relationship, index) {

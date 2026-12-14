@@ -803,3 +803,19 @@ status.
 Opening, preview status, Share Cards, and other viewer exports are not validation claims.
 
 Finalize receipt publication uses the same identity-bound, no-clobber publisher and explicit recovery records described above. The full and summary receipts must be distinct from the candidate, artifact, delivery metadata, and browser receipt. Their targets must be absent or single-link regular files; symlink receipt entries and hardlinked targets fail closed. A later claimant or changed parent stops publication and remains untouched. Default receipt names share the physical artifact namespace and are bounded for the host filename limit. The two receipts are published individually, not as a crash-atomic pair; only a completed passing command is a successful handoff.
+
+### Automatic crossover halos
+
+For Showcase Workflow v2, ERD and Class diagrams, automatic placement and
+routing search for crossing-free paths first. When the search still needs
+a crossing between engine-owned routes, both paths receive matching opaque
+underlays. The HTML check requires the same path geometry and a mask stroke
+at least three SVG units wider than the route. Browser checks verify the
+painted masks in light and dark themes. Explicit routes cannot use this
+exception. Corridor, label, clearance and readability checks still apply.
+
+In the full check receipt, `composition.metrics.properCrossingPairs` counts
+eligible pairs before halo resolution. `resolvedCrossovers` counts pairs
+with verified halos and `properCrossings` counts unresolved pairs, which
+fail Showcase. `rawCrossings` counts individual visible intersections,
+including repeated crossings and shared-endpoint paths.

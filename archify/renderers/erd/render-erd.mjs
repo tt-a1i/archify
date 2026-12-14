@@ -87,11 +87,11 @@ export function compileErd(er, { template, sourceEvidence, discoverFixes = true,
       relationshipPlan = routingState.separateCrossedBranches(relationshipPlan, scene);
     },
     relationships,
-    automaticGridFits() {
+    automaticGridFits({ rankCrossings = false } = {}) {
       return relationships.every(validationState.renderableRelationship)
         && meetsDesktopReadabilityFloor(viewBox, layoutState.minimumErSourceTextPx(scene), layoutState.readerMinimumTextPx)
         && withDiagnosticRecordingSuppressed(() => validationState.validateEr(relationshipPlan, scene, {
-          probe: true, rejectCrossings: layoutState.showcaseQuality,
+          probe: true, rankCrossings, rejectCrossings: layoutState.showcaseQuality,
         }));
     },
     fanCost() {

@@ -1,4 +1,5 @@
-import { offerGridRepair } from './grid-placement.mjs';
+import { automaticCrossovers } from '../shared/automatic-crossovers.mjs';
+import { needsGridPlacement, offerGridRepair } from './grid-placement.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, oneEditAway, referenceProbe } from '../shared/reference-repair.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
@@ -18,6 +19,7 @@ import { drawnPathRectClearance, hasNewPinnedLabelCompetitor, pinnedLabelFitsNew
 import { fallbackLabelRouteDistance } from '../shared/automatic-labels.mjs';
 
 export function createErdValidation({ er, template, sourceEvidence, discoverFixes, layoutState, routingState, svgState, getRelationshipPlan, compileErd }) {
+  const crossovers = automaticCrossovers(needsGridPlacement(er, er.entities));
   const { grid, qualityProfile, showcaseQuality, readerMinimumTextPx, ENTITY_OVERLAP_PADDING, layout, keyColumnWidth, metrics, autoGridGeometry, rowTextWidth, rowInsets, measuredEntities, labelColumnGaps, bands, placeEntities, entities, relationships, DOMAIN_PAD_X, DOMAIN_PAD_TOP, DOMAIN_PAD_BOTTOM, DOMAIN_CAPTION_GAP, domainGroups, unlabelableDomains, domainBandBox, domainBandCaption, rectContains, MARKER_HEIGHT, relationshipEnds, LEGEND_BASELINE_GAP, erLegendEntries, layoutScene, scene, viewBox, entityHeader, minimumErSourceTextPx, renderableRelationship } = layoutState;
 
   const { relationshipLabelBox, ERD_PORT_SPACING, PORT_INSET, GLYPH_HALF_HEIGHT, relationshipStrokeWidth, isHorizontalSide, relationshipAutoRouted, bundledRelationshipD, cardinalityGlyphBox, relationshipInk, relationshipGeometryConflicts, buildRelationshipPlan } = routingState;
@@ -303,7 +305,7 @@ export function createErdValidation({ er, template, sourceEvidence, discoverFixe
 
   function validateEr(plan, scene, {
     probe = false, discoverFixes: offerFixes = discoverFixes && !probe,
-    rejectCrossings = probe, resizedEntityId, geometryConflicts, movedLabelIndex,
+    rankCrossings = false, rejectCrossings = probe, resizedEntityId, geometryConflicts, movedLabelIndex,
   } = {}) {
     const { pathFor, connectionEndpointSide, erLabelPoint, collapsedRoutes } = plan;
     const { measuredEntities, bands, entities, domainGroups, domainCaptions, viewBox } = scene;
@@ -690,6 +692,7 @@ export function createErdValidation({ er, template, sourceEvidence, discoverFixe
       relationCollection: 'relationships',
       profile: rejectCrossings ? 'showcase' : er.meta?.quality_profile,
       profileIsAuthoritative: rejectCrossings,
+      crossingResolved: rankCrossings ? () => true : probe ? undefined : crossovers.resolve,
       routeHint: 'move the entities so unrelated relationships use separate corridors — put a junction beside both parents inside one solid domain rectangle',
     }));
     addGeometryProblems(cleanAmbiguousCorridorProblems({
@@ -934,5 +937,5 @@ export function createErdValidation({ er, template, sourceEvidence, discoverFixe
       // A deliberate label move may take it farther from its own route.
       && pinnedLabelsStayClear(previousGeometry, relationshipRepairGeometry(getRelationshipPlan()), movedLabelIndex);
   }
-  return { renderableRelationship, rebuildScene, bandGridRepair, captionGapX, referenceCandidates, relationshipRepairGeometry, pinnedLabelsStayClear, entityResizeResult, rectGeometry, canvasOverflow, sceneGeometryConflicts, relationshipPathIsOrthogonal, crowdedMarkerPorts, withinSceneRepairBudget, validateEr, sceneProbe, repairSceneFits };
+  return { crossovers, renderableRelationship, rebuildScene, bandGridRepair, captionGapX, referenceCandidates, relationshipRepairGeometry, pinnedLabelsStayClear, entityResizeResult, rectGeometry, canvasOverflow, sceneGeometryConflicts, relationshipPathIsOrthogonal, crowdedMarkerPorts, withinSceneRepairBudget, validateEr, sceneProbe, repairSceneFits };
 }

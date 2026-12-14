@@ -65,7 +65,7 @@ export function selectGridPlan(placements, compile, retry, fallback) {
     const candidate = compile(placement);
     if (placements.length === 1) return candidate;
     best ??= candidate;
-    if (!candidate.automaticGridFits()) continue;
+    if (!candidate.automaticGridFits({ rankCrossings: true })) continue;
     const crossings = inspectGridRoutes(candidate.plan, candidate.relationships)?.crossings ?? Infinity;
     if (crossings > fewest) continue;
     const obstacles = candidate.gridConflicts?.() ?? 0;
@@ -423,6 +423,18 @@ export function placementCandidates(boxes, relationships, grid, minimumFont, max
   if (links.length >= count && !links.some(link => link.generalization)) {
     const lastRow = Math.max(...best.cells.map(cell => cell.row));
     options.push(best.cells.map(({ row, col }) => ({ row: lastRow - row, col: best.cols - 1 - col })));
+  }
+  // A wide middle channel gives dense two-bank graphs an alternative to
+  // weaving through intermediate tables. Fold each bank's last peer onto
+  // the opposite side so the long return links can use the outside faces.
+  if (count % 2 === 0 && count >= 4 && links.length >= count && !links.some(link => link.generalization)) {
+    const half = count / 2;
+    const bank = widths.slice(0, half).map((_, i) => Math.max(widths[i], widths[count - i - 1]));
+    if (bank.reduce((sum, w) => sum + w + grid.gapX, grid.origin[0]) <= limit(maximumFont)) {
+      const cells = boxes.map((_, i) => i < half ? { row: 0, col: i } : { row: 2, col: count - i - 1 });
+      [cells[half - 1], cells[half]] = [cells[half], cells[half - 1]];
+      options.push(cells);
+    }
   }
   return options;
 }
