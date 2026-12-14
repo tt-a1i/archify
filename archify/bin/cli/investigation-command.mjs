@@ -15,9 +15,12 @@ const types = ['architecture', 'workflow', 'tree', 'class', 'erd', 'timeline', '
 
 function options(command, args) {
   const result = { cover: [], resolve: [] };
+  const drafting = command === 'draft';
+  if (drafting) result.terms = [];
   const build = command === 'build';
   const resume = args.includes('--session');
-  const allowed = build ? ['session', 'answers', 'out-dir'] : resume ? ['session', 'resolve'] : ['repo-root', 'question', 'cover', 'out-dir'];
+  const allowed = drafting ? ['repo-root', 'brief', 'scope', 'terms', 'out-dir']
+    : build ? ['session', 'answers', 'patch', 'out-dir'] : resume ? ['session', 'resolve'] : ['repo-root', 'question', 'cover', 'out-dir'];
   const rest = args.filter(arg => arg !== '--json');
   if (!build && !resume) {
     result.type = rest.shift();
@@ -34,7 +37,13 @@ function options(command, args) {
     else if (Object.hasOwn(result, key)) throw new Error('Repeated option: ' + arg);
     else result[key] = value;
   }
-  if (build && (!result.session || !result.answers)) throw new Error('Supply --session and --answers.');
+  if (drafting) {
+    if (!result.brief || !result['repo-root']) throw new Error('Supply --repo-root and --brief.');
+    return result;
+  }
+  if (build && (!result.session || Boolean(result.answers) === Boolean(result.patch))) {
+    throw new Error('Supply --session and exactly one of --answers or --patch.');
+  }
   if (!build && (resume ? !result.resolve.length : !result.question || !result['repo-root'])) {
     throw new Error('Supply --repo-root and --question, or --session and --resolve.');
   }
@@ -64,9 +73,23 @@ async function investigate(opts) {
     ...identity(absolute(opts['repo-root'])), type: opts.type, question: opts.question,
     coverage: coverage(opts.question, opts.cover), searches: [], roles: [], facts: [], evidence: [],
   };
+  if (session.draft) throw new Error('Use committed path:start-end citations in --patch.');
   if (!session.coverage.length) throw new Error('Describe at least one required behavior.');
   await inspect(session, opts.session ? opts.resolve : [opts.question]);
   const folder = opts.session ? path.dirname(absolute(opts.session)) : directory(absolute(opts['out-dir'] || '.archify'), session.type);
+  return describeSession(session, save(session, folder));
+}
+
+async function propose(opts) {
+  const { draft, pack } = await import('../investigation/draft.mjs');
+  const file = absolute(opts.brief);
+  const question = fs.existsSync(file) && fs.statSync(file).isFile() ? fs.readFileSync(file, 'utf8') : opts.brief;
+  const session = await draft(identity(absolute(opts['repo-root'])), { ...opts, question });
+  const folder = directory(absolute(opts['out-dir'] || '.archify'), session.type);
+  return pack(session, save(session, folder));
+}
+
+function save(session, folder) {
   const bytes = JSON.stringify(session);
   const file = path.join(folder, 'session-' + hash(bytes) + '.json');
   try {
@@ -74,7 +97,7 @@ async function investigate(opts) {
   } catch (error) {
     if (error.code !== 'EEXIST' || !fs.lstatSync(file).isFile() || fs.readFileSync(file, 'utf8') !== bytes) throw error;
   }
-  return describeSession(session, file);
+  return file;
 }
 
 function describeSession(session, file) {
@@ -96,6 +119,13 @@ function describeSession(session, file) {
 
 async function build(opts) {
   const session = load(opts.session);
+  if (opts.patch) {
+    const { compilePatch } = await import('../investigation/patch.mjs');
+    const patch = JSON.parse(fs.readFileSync(absolute(opts.patch), 'utf8'));
+    const { candidate, ...ledger } = await compilePatch(session, patch);
+    return deliver(opts, session, candidate, { patch, ...ledger });
+  }
+  if (session.draft) throw new Error('Use --patch with a draft session.');
   if (evidenceOnly.includes(session.type)) throw new Error('Evidence only for this type. Use the native guide and finalize.');
   const answers = JSON.parse(fs.readFileSync(absolute(opts.answers), 'utf8'));
   if (session.inventory) {
@@ -105,11 +135,14 @@ async function build(opts) {
       throw new Error('Extracted inventory changed. Inspect again before selecting items.');
     }
   }
-  const candidate = compileAnswers(session, answers);
+  return deliver(opts, session, compileAnswers(session, answers), { answers });
+}
+
+async function deliver(opts, session, candidate, details) {
   const folder = directory(opts['out-dir'] ? absolute(opts['out-dir']) : path.dirname(absolute(opts.session)), 'build');
   const input = path.join(folder, 'candidate.json');
   const ledger = path.join(folder, 'facts.json');
-  publishOutputAtomically(ledger, JSON.stringify({ session: absolute(opts.session), coverage: session.coverage, inventory: session.inventory, answers }, null, 2));
+  publishOutputAtomically(ledger, JSON.stringify({ session: absolute(opts.session), coverage: session.coverage, inventory: session.inventory, ...details }, null, 2));
   publishOutputAtomically(input, JSON.stringify(candidate, null, 2) + '\n');
   const { runCli } = await import('./dispatch.mjs');
   const result = await runCli(['finalize', session.type, input, path.join(folder, candidate.meta.output),
@@ -117,15 +150,16 @@ async function build(opts) {
   const summary = JSON.parse(result.stdout);
   setCliExitCode(result.status);
   if (summary.nextAction?.action === 'edit-in-place') {
-    summary.nextAction = { action: 'correct-answers', answers: absolute(opts.answers), then: 'build-once' };
+    summary.nextAction = opts.patch ? { action: 'correct-patch', patch: absolute(opts.patch), then: 'build-once' }
+      : { action: 'correct-answers', answers: absolute(opts.answers), then: 'build-once' };
   }
-  return { ...summary, command: 'build', ledger, revision: session.revision };
+  return { ...summary, command: 'build', ledger, omitted: details.omitted, revision: session.revision };
 }
 
 export async function commandInvestigation(command, args) {
   try {
     const opts = options(command, args);
-    const result = command === 'build' ? await build(opts) : await investigate(opts);
+    const result = command === 'draft' ? await propose(opts) : command === 'build' ? await build(opts) : await investigate(opts);
     cliConsole().log(JSON.stringify(result));
   } catch (error) {
     setCliExitCode(1);

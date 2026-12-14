@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { runGit } from '../../renderers/shared/repository-evidence.mjs';
-import { readSources, words } from './snapshot.mjs';
+import { excluded, readSources, words } from './snapshot.mjs';
 
 function directories(files, session, add) {
   const paths = new Set(['.']);
@@ -32,6 +32,7 @@ function directories(files, session, add) {
 }
 
 function releases(sources, session, add) {
+  const limit = session.draft ? Infinity : 40;
   const result = runGit(session.root, ['for-each-ref', '--merged=' + session.revision, '--sort=-creatordate',
     '--format=%(refname:strip=2)%09%(objectname)%09%(creatordate:iso-strict)', 'refs/tags']);
   if (result.status) throw new Error('Cannot inspect reachable Git tags.');
@@ -49,11 +50,11 @@ function releases(sources, session, add) {
       seen.add(version);
       add({ title: version, at: day + 'T12:00:00Z', detail: 'Date only · noon UTC' },
         { path: source.path, line: index + 1, end_line: index + 1, text, ...(tags.has(version) ? { tag: tags.get(version) } : {}) });
-      if (seen.size >= 40) break;
+      if (seen.size >= limit) break;
     }
   }
   for (const [version, tag] of tags) {
-    if (seen.size >= 40) break;
+    if (seen.size >= limit) break;
     if (seen.has(version)) continue;
     seen.add(version);
     add({ title: tag.name, at: tag.at, detail: 'Git tag · creator date' }, { path: '.', tag });
@@ -81,24 +82,25 @@ function timings(sources, add) {
   }
 }
 
-async function classes(sources, add, link) {
+async function classes(sources, add, link, strict = false) {
   const { default: ts } = await import('../../modules/code-analysis/vendor/typescript.cjs');
   const names = new Map();
   const pending = [];
+  if (strict && sources.length > 12) return null;
   for (const file of sources.slice(0, 12)) {
     const source = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true);
-    if (source.parseDiagnostics.length) continue;
+    if (source.parseDiagnostics.length) { if (strict) return null; continue; }
     for (const node of source.statements) {
       if (!(ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node)) || !node.name) continue;
       const start = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
       const end = source.getLineAndCharacterOfPosition(node.end).line + 1;
       const text = node.getText(source);
-      if (text.length > 6000 || end - start >= 100 || pending.length >= 24) continue;
+      if (text.length > 6000 || end - start >= 100 || pending.length >= 24) { if (strict) return null; continue; }
       const kind = ts.isInterfaceDeclaration(node) ? 'interface' : node.modifiers?.some(m => m.kind === ts.SyntaxKind.AbstractKeyword) ? 'abstract' : 'class';
       const item = { kind, label: node.name.text, attributes: [], methods: [] };
       for (const member of node.members) {
         const name = member.name?.getText(source) || (ts.isConstructorDeclaration(member) ? 'constructor' : null);
-        if (!name) continue;
+        if (!name) { if (strict) return null; continue; }
         const flags = ts.getCombinedModifierFlags(member);
         const data = { name: name + (member.questionToken ? '?' : '') };
         if (flags & ts.ModifierFlags.Static) data.static = true;
@@ -112,7 +114,7 @@ async function classes(sources, add, link) {
           data.parameters = member.parameters.map(p => p.getText(source)).join(', ');
           if (member.type) data.returns = member.type.getText(source);
           item.methods.push(data);
-        }
+        } else if (strict) return null;
       }
       const id = add(item, { path: file.path, line: start, end_line: end, text });
       // Avoid name-only cross-module bindings.
@@ -124,6 +126,7 @@ async function classes(sources, add, link) {
     for (const clause of clauses || []) {
       for (const type of clause.types) {
         const to = names.get(file + ':' + type.expression.getText());
+        if (!to && strict) return null;
         if (to) link({ from: id, to, kind: clause.token === ts.SyntaxKind.ImplementsKeyword ? 'realization' : 'inheritance' });
       }
     }
@@ -147,14 +150,17 @@ export async function inventory(session, files) {
     items.push({ id, ...item, evidence: [evidence] });
     return id;
   }
+  const link = relation => links.push({ ...relation, evidence: items.find(item => item.id === relation.from).evidence });
   let extraction;
-  if (session.type === 'tree') extraction = directories(files, session, add);
+  if (session.draft) {
+    extraction = await draftInventory(session, files, add, link);
+    if (!extraction) return null;
+  } else if (session.type === 'tree') extraction = directories(files, session, add);
   else {
     const candidates = files.filter(file => filters[session.type].test(file.path));
     const { ranked } = readSources(session, candidates, session.coverage.map(q => q.text).join(' '));
     // Incomplete migration history can make the original CREATE disagree with the effective schema.
     if (session.type === 'erd' && ranked.length !== candidates.length) return null;
-    const link = relation => links.push({ ...relation, evidence: items.find(item => item.id === relation.from).evidence });
     if (session.type === 'timeline') extraction = releases(ranked, session, add);
     if (session.type === 'waterfall') extraction = timings(ranked, add);
     if (session.type === 'class') extraction = await classes(ranked, add, link);
@@ -165,4 +171,71 @@ export async function inventory(session, files) {
   }
   if (!items.length) return null;
   return { extraction, items, links };
+}
+
+function fileTree(files, session, add) {
+  const root = session.scope || '.';
+  const ids = new Map();
+  function directory(dir) {
+    if (ids.has(dir)) return ids.get(dir);
+    // path-contract-allow: git-path -- Stop at the scope key in the Git tree.
+    const parent = dir === root ? null : directory(path.posix.dirname(dir));
+    const label = dir === '.' ? path.basename(session.root) : path.posix.basename(dir);
+    const id = add({ label, ...(parent ? { parent } : {}) }, { path: dir, kind: 'directory' });
+    ids.set(dir, id);
+    return id;
+  }
+  for (const file of files) {
+    const parent = directory(path.posix.dirname(file.path));
+    add({ label: path.posix.basename(file.path), parent }, { path: file.path, oid: file.oid });
+  }
+  return { source: 'Git files and directories', files: files.length };
+}
+
+function releaseRange(ranked, session, add) {
+  const rows = [];
+  const extraction = releases(ranked, session, (item, source) => rows.push({ item, source }));
+  rows.sort((a, b) => Date.parse(a.item.at) - Date.parse(b.item.at));
+  const range = /\bv?(\d+\.\d+(?:\.\d+)?)\s*(?:\.\.|-|–|—|to|through|至|到)\s*v?(\d+\.\d+(?:\.\d+)?)/i.exec(session.question);
+  let selected = rows;
+  if (range) {
+    const versions = rows.map(row => row.item.title.replace(/^v/, ''));
+    const bounds = range.slice(1).map(v => versions.indexOf(v));
+    if (bounds.includes(-1)) throw new Error('Missing release range endpoint in tags and CHANGELOG.');
+    // A tag can be backfilled or share a creator date with another tag.
+    const compare = (a, b) => a.localeCompare(b, 'en', { numeric: true });
+    const [first, last] = range.slice(1).sort(compare);
+    selected = rows.filter((_, i) => compare(versions[i], first) >= 0 && compare(versions[i], last) <= 0);
+  }
+  for (const { item, source } of selected) add(item, source);
+  return extraction;
+}
+
+async function draftInventory(session, files, add, link) {
+  const { type, question } = session;
+  const eligible = files.filter(f => !excluded.test(f.path) && !/(?:^|\/)(?:testdata\/|tests?\.)/.test(f.path));
+  if (type === 'tree') return fileTree(eligible, session, add);
+  const pattern = { class: /\.(?:[cm]?[jt]sx?|go|py)$/i, erd: /\.(?:sql|prisma|py)$/i }[type] || filters[type];
+  let candidates = eligible.filter(file => pattern.test(file.path));
+  const explicit = (type === 'waterfall' ? files : candidates).filter(f => pattern.test(f.path) && question.includes(f.path));
+  if (explicit.length) candidates = explicit;
+  const { ranked } = readSources(session, candidates, question, explicit.length === 1 ? explicit[0].path : undefined);
+  if (ranked.length !== candidates.length) return null;
+  if (type === 'timeline') return releaseRange(ranked, session, add);
+  if (type === 'waterfall') {
+    const { traceInventory } = await import('./traces.mjs');
+    return traceInventory(ranked, add);
+  }
+  const languages = new Set(ranked.map(s => s.path.match(/\.(py|go|prisma|sql)$/)?.[1] || 'ts'));
+  if (languages.size !== 1) return null;
+  if (languages.has('ts')) return classes(ranked, add, link, true);
+  if (languages.has('py') || languages.has('go')) {
+    const { pythonTypes, goTypes, pythonModels } = await import('./models.mjs');
+    if (type === 'erd') return pythonModels(ranked, add, link);
+    return languages.has('go') ? goTypes(ranked, add) : pythonTypes(ranked, add, link);
+  }
+  if (languages.has('prisma') && ranked.some(s =>
+    (s.text.match(/\bmodel\s+\w+/g) || []).length !== (s.text.match(/^\s*model\s+\w+\s*\{[^{}]*\}/gm) || []).length)) return null;
+  const { tables } = await import('./tables.mjs');
+  return tables(ranked, add, link);
 }

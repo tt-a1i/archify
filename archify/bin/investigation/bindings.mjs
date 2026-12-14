@@ -7,7 +7,7 @@ import { indexIncoming, questionIncoming } from '../../modules/code-analysis/lib
 
 // The adapter sees a private, bounded projection of the commit. No checkout
 // tsconfig, installed SDK, build script or target node_modules is loaded.
-export async function boundCalls(sources) {
+export async function analyze(sources, language = 'ts') {
   const temporary = createOwnedTempDirectory('archify-inspect-');
   try {
     for (const { path: name, text } of sources) {
@@ -15,7 +15,10 @@ export async function boundCalls(sources) {
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(file, text, { flag: 'wx' });
     }
-    const facts = extract(temporary.path, { include: ['**'], roles: {}, typescript: { sdk: 'bundled' } }, { capturedOnly: true });
+    const adapter = language === 'ts' ? extract : language === 'py'
+      ? (await import('../../modules/code-analysis/extract/py/index.mjs')).extract
+      : (await import('../../modules/code-analysis/extract/go/index.mjs')).extract;
+    const facts = adapter(temporary.path, { include: ['**'], roles: {}, go: { stdlib: false }, typescript: { sdk: 'bundled' } }, { capturedOnly: true });
     const errors = new Map((facts.parse_errors || []).map(error => [error.path, [error]]));
     const inspect = file => ({ file, factsStatus: 'valid', parseErrors: errors.get(file) || [] });
     const index = indexIncoming(facts);
@@ -30,8 +33,13 @@ export async function boundCalls(sources) {
         bindings.set(record.factIndex, { file, line, resolution, target: record.targetNavigation.location });
       }
     }
-    return [...bindings.values()];
+    return { calls: [...bindings.values()], imports: facts.imports.filter(edge => edge.resolved && edge.to),
+      declarations: [...facts.functions, ...facts.symbols].filter(row => !errors.has(row.file)) };
   } finally {
     await temporary.cleanup();
   }
+}
+
+export async function boundCalls(sources) {
+  return (await analyze(sources)).calls;
 }

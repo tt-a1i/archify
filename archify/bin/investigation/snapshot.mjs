@@ -40,25 +40,36 @@ export function tree({ root, revision }) {
   return files;
 }
 
-const source = /\.(?:[cm]?[jt]sx?|go|py|rs|java|cs|kt|cpp|cc|c|h|php|rb|swift|scala|ex|sh|sql|prisma|vue|svelte|proto|graphql|toml|ya?ml|md|json|csv|jsonl|txt|xml|conf)$/i;
-const excluded = /(?:^|\/)(?:vendor|node_modules|tests?|fixtures|dist|build|coverage|generated|__tests__|third_party)\/|(?:^|\/)(?:generated-|package-lock\.)|[._-](?:test|spec|min)\./i;
+const source = /(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|run|finish|compose|go\.mod)$|\.(?:[cm]?[jt]sx?|go|py|rs|java|cs|kt|cpp|cc|c|h|php|rb|swift|scala|ex|sh|sql|prisma|vue|svelte|proto|graphql|toml|ya?ml|md|json|csv|jsonl|txt|xml|conf)$/i;
+export const excluded = /\.pb\.go$|_pb2\.py$|(?:^|\/)(?:proto|\.github)\/|(?:^|\/)test_|(?:^|\/)(?:vendor|node_modules|tests?|fixtures|dist|build|coverage|generated|__tests__|third_party)\/|(?:^|\/)(?:generated-|package-lock\.)|[._-](?:test|spec|min)\./i;
 
 export function words(query) {
-  return [...new Set(query.toLowerCase().match(/[a-z_$][\w$]{2,}|[\p{Script=Han}]{2,}/gu))]
-    .filter(term => !/^(?:the|and|for|with|how|from|what|does|this|that|show|when|are)$/.test(term)).slice(0, 24);
+  const glossary = {
+    入口: 'main entry handler', 服务: 'service server', 路由: 'route router', 请求: 'request handler',
+    处理: 'handle process', 存储: 'storage store', 保存: 'save insert', 写入: 'write insert update',
+    数据库: 'database db', 队列: 'queue enqueue', 任务: 'task job worker', 失败: 'failure error',
+    重试: 'retry', 返回: 'return response', 认证: 'auth login', 缓存: 'cache', 启动: 'start init',
+    订阅: 'feed subscribe', 抓取: 'fetch crawl', 调度: 'schedule scheduler', 配置: 'config',
+  };
+  const aliases = Object.entries(glossary).filter(([key]) => query.includes(key)).map(([, value]) => value);
+  query = [query, ...aliases, query.replace(/([a-z])([A-Z])/g, '$1 $2').replaceAll('_', ' ')].join(' ');
+  return [...new Set(query.toLowerCase().match(/[a-z_$][\w$]{1,}|[\p{Script=Han}]{2,}/gu))]
+    .filter(term => !/^(?:to|in|of|is|on|as|by|or|the|and|for|with|how|from|what|does|this|that|show|when|are)$/.test(term)).slice(0, 24);
 }
 
 export function readSources(session, files, query, exact) {
   const terms = words(query);
-  const hits = text => terms.filter(term => text.includes(term)).length;
+  const clauses = query.split(/[\n,;，；、。！？!?]+/u).filter(Boolean).slice(0, 32).map(words);
+  const hits = (text, keys = terms) => keys.filter(term => text.includes(term)).length;
   const candidates = files.filter(file => exact ? file.path === exact
     : source.test(file.path) && !excluded.test(file.path) && file.size <= 256 * 1024);
   if (exact && (!candidates.length || candidates[0].size > 2 * 1024 * 1024 || !source.test(exact))) {
     throw new Error('Requested path is not an available pinned text source (2 MiB limit).');
   }
   for (const file of candidates) {
-    // path-contract-allow: git-path -- score literal search terms against Git names only.
-    file.score = hits(file.path.toLowerCase()) * 3 + Number(/(?:^|\/)(?:main|index|server|app|cli|handler)\./i.test(file.path));
+    file.explicit = query.includes(file.path);
+    // path-contract-allow: git-path -- search names without changing Git entry identity.
+    file.score = Number(file.explicit) * 1000 + hits(file.path.toLowerCase()) * 3 + Number(/(?:^|\/)(?:main|index|server|app|cli|handler)\./i.test(file.path));
     if (/\.(?:json|md)$/i.test(file.path)) file.score -= 2;
   }
   candidates.sort((a, b) => b.score - a.score);
@@ -76,8 +87,15 @@ export function readSources(session, files, query, exact) {
     if (!text || /[\0\ufffd]/u.test(text)) continue;
     const lower = text.toLowerCase();
     const score = file.score + hits(lower) * 2;
-    ranked.push({ path: file.path, score, text });
+    // path-contract-allow: git-path -- score each clause against a Git tree name.
+    const scores = clauses.map(keys => hits(lower, keys) * 2 + hits(file.path.toLowerCase(), keys) * 3);
+    ranked.push({ path: file.path, score, scores, explicit: file.explicit, text });
   }
   ranked.sort((a, b) => b.score - a.score);
-  return { ranked, terms, scanned: ranked.length, eligible: candidates.length };
+  const priority = new Set(ranked.filter(s => s.explicit));
+  const lists = clauses.map((_, i) => ranked.filter(s => s.scores[i]).sort((a, b) => b.scores[i] - a.scores[i]));
+  for (let index = 0; index < 3; index++) {
+    for (const list of lists) if (list[index]) priority.add(list[index]);
+  }
+  return { ranked: [...new Set([...priority, ...ranked])], terms, scanned: ranked.length, eligible: candidates.length };
 }

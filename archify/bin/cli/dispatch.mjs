@@ -159,9 +159,10 @@ async function executeCommand(command, args) {
     case 'migrate':
       await commandMigrate(args);
       return;
+    case 'draft':
     case 'build':
     case 'inspect':
-      if (command === 'build' || args.includes('--question') || args.includes('--session')) {
+      if (command !== 'inspect' || args.includes('--question') || args.includes('--session')) {
         const { commandInvestigation } = await import('./investigation-command.mjs');
         return commandInvestigation(command, args);
       }

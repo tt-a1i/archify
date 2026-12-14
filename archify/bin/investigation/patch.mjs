@@ -1,0 +1,218 @@
+import { isDeepStrictEqual } from 'node:util';
+import { compileAnswers, fields, list, verifyCoverage } from './answers.mjs';
+import { draft, graphs, defaults } from './draft.mjs';
+import { excerpt } from './inspect.mjs';
+import { identity, tree, readSources } from './snapshot.mjs';
+import { validateSchema } from '../../renderers/shared/validator.mjs';
+
+function check(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+function symbolCheck(value, sources, where) {
+  const names = [...value.matchAll(/`([^`]+)`/g)].map(m => m[1]);
+  for (const name of names) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp('(?<![\\w$])' + escaped + '(?![\\w$])');
+    check(sources.some(e => pattern.test(e.text || '') || e.path === name), where + ' needs cited evidence for ' + name);
+  }
+}
+
+function citations(session) {
+  let files;
+  const originalIds = new Set(session.evidence.map(e => e.id));
+  return (refs, row) => {
+    const sources = list(refs, row.id + ' evidence').map(ref => {
+      check(typeof ref === 'string', 'Use evidence IDs or path:start-end.');
+      const range = /^(.+):(\d+)-(\d+)$/.exec(ref);
+      if (range) {
+        files ??= tree(session);
+        const { ranked } = readSources(session, files, '', range[1]);
+        check(ranked.length, 'Unreadable source ' + ref);
+        ref = excerpt(session, ranked[0], Number(range[2]), Number(range[3]));
+      } else check(originalIds.has(ref), 'Unknown evidence ' + ref);
+      const source = session.evidence.find(e => e.id === ref);
+      check(source, 'Unknown evidence ' + ref);
+      return source;
+    });
+    const where = row.id ?? 'group';
+    symbolCheck(JSON.stringify(row), sources, where);
+    for (const item of [...(row.attributes || []), ...(row.methods || [])]) {
+      symbolCheck('`' + item.name + '`', sources, where);
+    }
+    const identifiers = [row.label, row.sublabel, row.name, row.detail, row.title].filter(Boolean).join(' ');
+    for (const name of identifiers.match(/\b(?:[A-Za-z]*[a-z][A-Z]\w*|[A-Za-z]*_\w+)\b/g) || []) {
+      symbolCheck('`' + name + '`', sources, row.id);
+    }
+    if (row.symbols) {
+      for (const name of list(row.symbols, 'symbols')) {
+        check(typeof name === 'string' && name.trim() && !name.includes('`'), 'Use literal symbol names.');
+        symbolCheck('`' + name + '`', sources, where);
+      }
+    }
+    return [...new Set(sources.map(e => e.id))];
+  };
+}
+
+function nativeGraph(session, answers) {
+  const { type, repository } = session;
+  check(repository, 'A supported origin is required.');
+  const nodes = answers.roles.map(row => {
+    fields(row, ['id', 'label', 'type', 'sublabel', 'evidence', ...(type === 'dataflow' ? ['lane'] : [])], 'node');
+    const { evidence, ...node } = row;
+    const sources = evidence.map(id => {
+      const { path, line, end_line } = session.evidence.find(e => e.id === id);
+      return { path, ...(line ? { line, end_line } : {}) };
+    });
+    return { type: type === 'lifecycle' ? 'active' : 'backend', ...node, sources };
+  });
+  const edges = answers.facts.map(row => {
+    fields(row, ['id', 'label', 'from', 'to', 'variant', 'evidence'], 'fact');
+    const { evidence, ...edge } = row;
+    return edge;
+  });
+  const meta = { title: answers.title, locale: answers.locale, output: type + '.html', quality_profile: 'showcase', repository };
+  const base = { schema_version: 1, diagram_type: type, meta };
+  if (type === 'sequence') return { ...base, participants: nodes, messages: edges.map((e, i) => ({ ...e, y: 180 + i * 96 })) };
+  if (type === 'lifecycle') return { ...base, schema_version: 3, states: nodes, transitions: edges,
+    mainPath: answers.mainPath ?? nodes.map(n => n.id) };
+  const lanes = [...new Set(nodes.map(n => n.lane ?? n.label))];
+  return { ...base, stages: lanes.map(label => ({ label })),
+    nodes: nodes.map(({ lane, ...n }) => ({ ...n, stage: lanes.indexOf(lane ?? n.label) })), flows: edges };
+}
+
+export async function compilePatch(original, patch) {
+  check(original.draft, 'Use --patch with a draft session.');
+  const session = await draft(identity(original.root), original);
+  check(isDeepStrictEqual(JSON.parse(JSON.stringify(session)), original), 'Draft or committed evidence changed. Draft again.');
+  fields(patch, ['title', 'locale', 'accept', 'change', 'reject', 'add', 'split', 'group', 'order', 'coverage', 'mainPath', 'unit', 'evidence'], 'patch');
+  const { type, extraction } = session;
+  if (patch.mainPath) check(['lifecycle', 'workflow'].includes(type), 'Unsupported mainPath.');
+  if (patch.unit) check(type === 'waterfall' && !extraction, 'Timing units come from the trace.');
+  if (patch.evidence) check(['waterfall', 'timeline'].includes(type) && !extraction, 'Unexpected timing evidence.');
+  const graph = graphs.includes(type);
+  const cite = citations(session);
+  const rows = new Map([...session.candidate.nodes, ...session.candidate.facts].map(row => [row.id, row]));
+  const touched = new Set();
+  const confirmed = new Set();
+  const boundaries = [];
+  function existing(id) {
+    check(rows.has(id) && !touched.has(id), 'Unknown or repeated ID ' + id);
+    touched.add(id);
+    return rows.get(id);
+  }
+  function edit(row, previous = {}) {
+    const { id, evidence, symbols, ...changes } = row;
+    check(/^[NF][1-9]\d*$/.test(id) && typeof id === 'string', 'Use N# or F# IDs.');
+    check(!Object.hasOwn(changes, 'unverified') && !Object.hasOwn(changes, 'provenance'), 'Provenance is engine-owned.');
+    const result = { ...previous, ...changes, id };
+    const name = previous.unverified && previous.label === result.label ? previous.label.replace(/^calls /, '') : '';
+    const names = /^[A-Za-z_$][\w$]*$/.test(name) && name !== 'imports' ? [name, ...(symbols ?? [])] : symbols;
+    result.evidence = cite(evidence, { ...result, symbols: names });
+    if (previous.unverified && !Object.keys(changes).length) {
+      check(previous.evidence.some(ref => result.evidence.includes(ref))
+        || result.evidence.some(ref => !original.evidence.some(e => e.id === ref)),
+      'Confirm ' + id + ' with its own evidence or a verified source range.');
+    }
+    result.unverified = false;
+    result.provenance = 'confirmed';
+    rows.set(id, result);
+    confirmed.add(id);
+  }
+  function add(row) {
+    check(!rows.has(row.id) && !touched.has(row.id), 'Duplicate ID ' + row.id);
+    edit(row);
+    touched.add(row.id);
+  }
+  for (const entry of patch.accept ?? []) {
+    const row = typeof entry === 'string' ? { id: entry } : entry;
+    fields(row, ['id', 'evidence', 'symbols'], 'accept');
+    const item = existing(row.id);
+    if (item.unverified || row.evidence || row.symbols) edit(row, item);
+  }
+  for (const row of patch.change ?? []) edit(row, existing(row.id));
+  for (const row of patch.reject ?? []) {
+    fields(row, ['id', 'reason', 'evidence'], 'reject');
+    existing(row.id);
+    check(row.reason?.trim(), 'Supply a rejection reason.');
+    cite(row.evidence, row);
+    rows.delete(row.id);
+  }
+  for (const row of patch.split ?? []) {
+    fields(row, ['id', 'into'], 'split');
+    existing(row.id);
+    check(row.into?.length >= 2, 'Split needs at least two sourced replacements.');
+    rows.delete(row.id);
+    for (const replacement of row.into) add(replacement);
+  }
+  for (const row of patch.add ?? []) add(row);
+  const omitted = [];
+  for (const [id, row] of rows) {
+    if (row.unverified) { omitted.push(id); rows.delete(id); }
+  }
+  for (const group of patch.group ?? []) {
+    fields(group, ['ids', 'label', 'evidence'], 'group');
+    check(['architecture', 'workflow', 'dataflow'].includes(type), 'Unsupported grouping for ' + type);
+    const evidence = cite(group.evidence, group);
+    for (const id of list(group.ids, 'group IDs')) {
+      check(rows.has(id) && id.startsWith('N'), 'Unknown group member ' + id);
+      if (type !== 'architecture') Object.assign(rows.get(id), { lane: group.label,
+        evidence: [...new Set([...rows.get(id).evidence, ...evidence])] });
+    }
+    if (type === 'architecture') boundaries.push({ kind: 'region', label: group.label, wraps: group.ids });
+  }
+  const order = patch.order ?? [];
+  check(Array.isArray(order) && new Set(order).size === order.length && order.every(id => rows.has(id)), 'Order needs distinct delivered IDs.');
+  const ordered = [...new Set([...order, ...rows.keys()])];
+  const collect = prefix => ordered.filter(id => id.startsWith(prefix)).map(id => {
+    const { unverified, provenance, ...row } = rows.get(id);
+    return row;
+  });
+  const nodes = collect('N'), facts = collect('F');
+  const nodeIds = new Set(nodes.map(row => row.id));
+  for (const row of nodes) if (row.parent) check(nodeIds.has(row.parent), 'Missing parent ' + row.parent);
+  for (const fact of facts) check(nodeIds.has(fact.from) && nodeIds.has(fact.to), 'Missing endpoint for ' + fact.id);
+  if (graph && !facts.length) throw new Error('Supply a delivered fact with evidence. Unconfirmed items were omitted: ' + omitted.join(', '));
+  const coverage = patch.coverage ?? (extraction && Object.fromEntries(session.coverage.map(q => [q.id, q.candidates.filter(id => rows.has(id))])));
+  verifyCoverage(session.coverage, coverage, graph ? new Set(facts.map(f => f.id)) : nodeIds);
+  for (const q of session.coverage) {
+    if (q.text.includes('`')) {
+      const evidence = new Set(coverage[q.id].flatMap(id => rows.get(id).evidence));
+      symbolCheck(q.text, session.evidence.filter(e => evidence.has(e.id)), q.id);
+    }
+  }
+  const { title, locale } = { ...defaults(session), ...patch };
+  const answers = { title, locale, revision: session.revision, coverage };
+  if (graph) {
+    // Native edges cannot carry sources. Keep the caller declaration and
+    // surface its delivered static call sites within the three-source limit.
+    const sources = new Map(session.evidence.map(e => [e.id, e]));
+    for (const fact of facts) {
+      const originalFact = session.candidate.facts.find(row => row.id === fact.id);
+      if (originalFact?.provenance !== 'resolved-static-call' || touched.has(fact.from)) continue;
+      const caller = nodes.find(n => n.id === fact.from);
+      const declaration = sources.get(caller.evidence[0]);
+      const target = session.candidate.nodes.find(n => n.id === originalFact.to);
+      const targetSource = target.evidence[0];
+      for (const id of fact.evidence) {
+        if (caller.evidence.length >= 3) break;
+        if (id === targetSource && id !== fact.evidence[0]) continue;
+        // path-contract-allow: git-path -- only cite sites from the caller's own Git entry.
+        if (sources.get(id).path === declaration.path && !caller.evidence.includes(id)) caller.evidence.push(id);
+      }
+    }
+    Object.assign(answers, { roles: nodes, facts });
+    if (patch.mainPath) answers.mainPath = patch.mainPath;
+  } else {
+    answers.items = nodes;
+    if (['erd', 'class'].includes(type)) answers.relationships = facts;
+    else check(!facts.length, 'This type has no relationships.');
+    if (type === 'timeline') answers.evidence = extraction ? 'observed' : patch.evidence;
+    if (type === 'waterfall') Object.assign(answers, { evidence: extraction?.evidence ?? patch.evidence, unit: extraction?.unit ?? patch.unit });
+  }
+  const candidate = ['sequence', 'dataflow', 'lifecycle'].includes(type) ? nativeGraph(session, answers)
+    : compileAnswers({ ...session, facts: [] }, answers);
+  if (boundaries.length) candidate.boundaries = boundaries;
+  validateSchema(type, candidate);
+  return { candidate, answers, omitted, confirmed: [...confirmed], evidence: session.evidence };
+}

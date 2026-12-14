@@ -18,7 +18,7 @@ function sourceLines(source) {
   return source.lines ??= source.text.replace(/(?:\r\n|\r|\n)$/, '').split(/\r\n?|\n/);
 }
 
-function excerpt(session, source, start, end) {
+export function excerpt(session, source, start, end) {
   const lines = sourceLines(source);
   if (start < 1 || end < start || end > lines.length || end - start >= 100) {
     throw new Error(`Use 1–100 lines within ${source.path} (1–${lines.length}).`);
@@ -143,7 +143,7 @@ async function investigate(session, files, query) {
 
 // Pin unique, explicitly named inventory entries. An arbitrary other selected
 // item cannot satisfy a request that names a particular table or class.
-function protectNamedItems(session) {
+export function protectNamedItems(session) {
   const byName = new Map();
   for (const item of session.inventory.items) {
     const name = (item.label ?? item.name ?? item.title).toLowerCase();

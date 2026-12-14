@@ -77,6 +77,10 @@ export function tables(sources, add, link) {
     row.columns = prisma ? prismaColumns(row.body, records) : sqlColumns(row.body);
     if (!row.columns?.length) return null;
   }
+  return emitTables(records, add, link, prisma ? 'Prisma models' : 'Simple SQL CREATE TABLE statements');
+}
+
+export function emitTables(records, add, link, source) {
   const links = [];
   for (const row of records.values()) {
     row.attributes = [];
@@ -96,5 +100,5 @@ export function tables(sources, add, link) {
   }
   for (const { label, attributes, evidence } of records.values()) add({ label, attributes }, evidence);
   for (const relation of links) link(relation);
-  return { source: prisma ? 'Prisma models' : 'Simple SQL CREATE TABLE statements' };
+  return { source };
 }

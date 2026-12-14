@@ -261,3 +261,200 @@ test('workflow answers can rank seven steps in one lane and retain conditions an
   assert.deepEqual(candidate.phases, answers.phases);
   assert.equal(candidate.edges[0].condition, 'Valid');
 });
+
+test('draft retrieval ranks bilingual clauses, service files and bound calls above generated hits', async t => {
+  const { root } = project(t, {
+    'svc.py': 'def saveEntry():\n    persist()\ndef persist(): pass\n',
+    'proto/fake.py': 'def saveEntry(): pass',
+    'fake.pb.go': 'package fake',
+    'Dockerfile': 'FROM scratch',
+    's6/run': 'exec server',
+  });
+  const { graphDraft } = await import('../archify/bin/investigation/graph-draft.mjs');
+  const { tree, identity } = await import('../archify/bin/investigation/snapshot.mjs');
+  const session = { ...identity(root), type: 'architecture', question: '保存 saveEntry，Dockerfile，s6/run，order',
+    evidence: [], terms: [], coverageGaps: [] };
+  const { nodes, facts } = await graphDraft(session, tree(session));
+  assert.ok(facts.some(f => !f.unverified && nodes.find(n => n.id === f.to).label === 'persist'));
+  assert.ok(facts.some(f => f.label === 'calls save'));
+  for (const file of ['Dockerfile', 's6/run']) assert.ok(session.evidence.some(e => e.path === file));
+  assert.ok(session.evidence.every(e => !/proto|pb\.go/.test(e.path)));
+});
+
+async function proposal(t, type, brief, extra, ...options) {
+  const projectApi = project(t, extra);
+  const { invoke, root, cwd } = projectApi;
+  const pack = await invoke('draft', type, '--repo-root', root, '--brief', brief, ...options);
+  assert.equal(pack.ok, true, JSON.stringify(pack.diagnostics));
+  const { compilePatch } = await import('../archify/bin/investigation/patch.mjs');
+  const session = JSON.parse(fs.readFileSync(pack.session));
+  const compile = patch => compilePatch(session, patch);
+  const buildPatch = patch => {
+    fs.writeFileSync(path.join(cwd, 'patch.json'), JSON.stringify(patch));
+    return invoke('build', '--session', pack.session, '--patch', 'patch.json');
+  };
+  return { ...projectApi, pack, session, compile, buildPatch };
+}
+
+test('patch confirms only witnessed IDs, checks committed ranges and protects named coverage', async t => {
+  const { root, pack, session, compile, buildPatch } = await proposal(t, 'workflow', 'order calls `save`');
+  const call = pack.candidate.facts.find(f => f.label === 'calls save');
+  const coverage = { Q1: [call.id] };
+  assert.equal(call.unverified, true);
+  fs.writeFileSync(path.join(root, 'store.ts'), 'function dirtyWrite() {}');
+  await assert.rejects(compile({ coverage }), /delivered fact/);
+  await assert.rejects(compile({ coverage, accept: [call.id] }), /evidence/);
+  for (const [evidence, label, message] of [
+    [['store.ts:1-1'], 'dirtyWrite', /dirtyWrite/], [['main.ts:2-2'], 'Write', /save/],
+    [['store.ts:1-2'], 'Write', /lines/], [['E999'], 'Write', /evidence/],
+  ]) {
+    const result = await buildPatch({ coverage, change: [{ id: call.id, evidence, label }] });
+    assert.equal(result.ok, false);
+    assert.match(result.diagnostics[0].message, message);
+  }
+  const result = await compile({ coverage, accept: [{ id: call.id, evidence: call.evidence }] });
+  assert.deepEqual(result.candidate.edges.map(e => e.id), [call.id]);
+  assert.ok(result.omitted.length);
+  session.candidate.facts[0].unverified = false;
+  await assert.rejects(compile({ coverage }), /changed/);
+});
+
+test('patch split, group, order and rejection preserve delivered facts and native sources', async t => {
+  const { pack, compile } = await proposal(t, 'architecture', 'order calls save');
+  const call = pack.candidate.facts.find(f => f.label === 'calls save');
+  const { from, to, evidence } = call;
+  const result = await compile({
+    split: [{ id: call.id, into: [{ id: 'F90', label: 'save', from, to, evidence },
+      { id: 'F91', label: 'return', from: to, to: from, evidence }] }],
+    reject: pack.candidate.facts.filter(f => f.id !== call.id).map(f => ({ id: f.id, reason: 'Outside request', evidence: f.evidence })),
+    group: [{ label: 'Order', ids: [from, to], evidence }], order: ['F91', 'F90'], coverage: { Q1: ['F90', 'F91'] },
+  });
+  assert.deepEqual(result.candidate.connections.map(e => e.id), ['F91', 'F90']);
+  assert.deepEqual(result.candidate.boundaries[0].wraps, [from, to]);
+  assert.ok(result.candidate.components.every(n => n.sources.length));
+});
+
+for (const type of ['sequence', 'lifecycle', 'dataflow']) {
+  test(type + ' requires explicit semantics before compiling static calls', async t => {
+    const { pack, compile } = await proposal(t, type, 'order calls save');
+    const call = pack.candidate.facts.find(f => f.label === 'calls save');
+    const coverage = { Q1: [call.id] };
+    await assert.rejects(compile({ coverage }), /delivered fact/);
+    const accept = [call, ...pack.candidate.nodes.filter(n => n.unverified)].map(({ id, evidence }) => ({ id, evidence }));
+    const { candidate } = await compile({ coverage, accept });
+    assert.equal(candidate.diagram_type, type);
+    assert.equal((candidate.messages ?? candidate.transitions ?? candidate.flows).length, 1);
+  });
+}
+
+test('scoped tree keeps committed files, excludes tests and bounds even a large response', async t => {
+  const files = Object.fromEntries(Array.from({ length: 170 }, (_, i) => ['src/sub/f' + i + '.go', 'package app']));
+  const { pack, compile } = await proposal(t, 'tree', '列出所有文件', { ...files, 'src/test_x.py': '', 'src/a_test.go': '' }, '--scope', 'src');
+  assert.ok(Buffer.byteLength(JSON.stringify(pack)) < 24000);
+  assert.ok(pack.truncated);
+  const { candidate } = await compile({});
+  assert.equal(candidate.nodes.length, 172);
+  assert.equal(candidate.nodes[0].label, 'src');
+  assert.equal(candidate.nodes.at(-1).parent, candidate.nodes[1].id);
+});
+
+test('timeline range is inclusive across dated releases and rechecks tag evidence', async t => {
+  const { compile, git } = await proposal(t, 'timeline', '1.0.0 through 1.1.0', {
+    'CHANGELOG.md': '## 1.2.0 - 2026-03-01\n## 1.1.0 - 2026-02-01\n## 1.0.0 - 2026-01-01',
+  });
+  assert.deepEqual((await compile({})).candidate.events.map(e => e.title), ['1.0.0', '1.1.0']);
+  git('tag', 'v1.0.0');
+  await assert.rejects(compile({}), /changed/);
+});
+
+test('OTLP and exported spans retain microsecond offsets, status, service and parents', async t => {
+  const otlp = { resourceSpans: [{ resource: { attributes: [{ key: 'service.name', value: { stringValue: 'Store' } }] },
+    scopeSpans: [{ spans: [
+      { name: 'Root', spanId: 'a', startTimeUnixNano: '1700000000000000000', endTimeUnixNano: '1700000000000100000' },
+      { name: 'SQL', spanId: 'b', parentSpanId: 'a', startTimeUnixNano: '1700000000000001000', endTimeUnixNano: '1700000000000003000', status: { code: 2 } },
+    ] }] }] };
+  const exported = { data: [{ processes: { p: { serviceName: 'Store' } }, spans: [
+    { operationName: 'Root', spanID: 'a', startTime: 0, duration: 100 },
+    { operationName: 'SQL', spanID: 'b', references: [{ refType: 'CHILD_OF', spanID: 'a' }], startTime: 1,
+      duration: 2, tags: [{ key: 'error', value: true }], processID: 'p' },
+  ] }] };
+  for (const data of [otlp, exported]) {
+    const { compile } = await proposal(t, 'waterfall', 'SQL', { 'trace.json': JSON.stringify(data) });
+    const { candidate } = await compile({});
+    const [, span] = candidate.spans;
+    assert.deepEqual([candidate.meta.unit, span.start, span.status, span.service, span.parent], ['us', 1, 'error', 'Store', 'N1']);
+  }
+});
+
+test('simple class and model declarations retain members, inheritance and keys', async t => {
+  for (const [type, file, text] of [
+    ['class', 'items.py', 'class Base:\n    id: int\nclass Item(Base):\n    def get(self) -> int: return self.id'],
+    ['class', 'items.ts', 'class Base { id: number; }\nclass Item extends Base { get(): number {return this.id;} }'],
+    ['class', 'items.go', 'package shop\ntype Item struct { id int }\nfunc (i Item) Get() int { return i.id }'],
+    ['erd', 'models.py', 'class User(models.Model):\n id = models.AutoField(primary_key=True)\nclass Item(models.Model):\n id = models.AutoField(primary_key=True)\n owner = models.ForeignKey(User, on_delete=models.CASCADE)'],
+    ['erd', 'db.py', "class User(Base):\n __tablename__ = 'users'\n id = Column(Integer, primary_key=True)\nclass Item(Base):\n id = Column(Integer, primary_key=True)\n owner = Column(Integer, ForeignKey('users.id'))"],
+    ['erd', 'schema.sql', 'CREATE TABLE users (id INT PRIMARY KEY);\nCREATE TABLE items (owner INT REFERENCES users(id));'],
+    ['erd', 'schema.prisma', 'model User {\n id Int @id\n items Item[]\n}\nmodel Item {\n owner Int\n user User @relation(fields: [owner], references: [id])\n}'],
+  ]) {
+    t.diagnostic(file);
+    const { compile } = await proposal(t, type, file, { [file]: text });
+    const { candidate } = await compile({});
+    if (type === 'class') {
+      assert.equal(candidate.types[0].attributes[0].name, 'id');
+      assert.equal(candidate.types.at(-1).methods[0].name.toLowerCase(), 'get');
+      if (!file.endsWith('.go')) assert.equal(candidate.relationships[0].kind, 'inheritance');
+    } else {
+      assert.equal(candidate.entities[1].attributes.at(-1).references, 'N1.id');
+      assert.equal(candidate.relationships[0].to, 'N1');
+    }
+  }
+});
+
+test('draft patch delivers the exact scoped files through showcase finalize', { skip: !process.env.ARCHIFY_CHROME }, async t => {
+  const { buildPatch } = await proposal(t, 'tree', 'Show src', { 'src/a.py': 'pass', 'src/b.py': 'pass' }, '--scope', 'src');
+  const result = await buildPatch({});
+  assert.ok(result.ok, JSON.stringify(result.diagnostics));
+  const candidate = JSON.parse(fs.readFileSync(path.join(path.dirname(result.ledger), 'candidate.json')));
+  assert.deepEqual(candidate.nodes.map(n => n.label), ['src', 'a.py', 'b.py']);
+  assert.equal(candidate.meta.quality_profile, 'showcase');
+});
+
+test('draft accepts a brief file and a sourced addition but rejects unwitnessed members and stale HEAD', async t => {
+  const { cwd, root, git, invoke } = project(t, { 'app.py': 'class Account:\n    def close(self): pass\n' });
+  fs.writeFileSync(path.join(cwd, 'brief.md'), 'Show Account in app.py');
+  const pack = await invoke('draft', 'class', '--repo-root', root, '--brief', 'brief.md', '--terms', 'close');
+  assert.equal(pack.candidate.nodes[0].label, 'Account');
+  const { compilePatch } = await import('../archify/bin/investigation/patch.mjs');
+  const session = JSON.parse(fs.readFileSync(pack.session));
+  const add = [{ id: 'N8', label: 'Store', kind: 'class', methods: [{ name: 'invented' }], evidence: ['app.py:1-2'] }];
+  await assert.rejects(compilePatch(session, { add }), /invented/);
+  const patch = { change: [{ id: 'N1', sublabel: 'Close account', evidence: ['app.py:1-2'], symbols: ['close'] }] };
+  assert.equal((await compilePatch(session, patch)).candidate.types[0].methods[0].name, 'close');
+  git('commit', '--allow-empty', '-qm', 'new revision');
+  fs.writeFileSync(path.join(cwd, 'patch.json'), '{}');
+  const stale = await invoke('build', '--session', pack.session, '--patch', 'patch.json');
+  assert.match(stale.diagnostics[0].message, /HEAD/);
+});
+
+test('incomplete model scope cannot silently compile a partial inventory', async t => {
+  const { pack, compile } = await proposal(t, 'erd', 'Show models.py', {
+    'models.py': 'class Owner(models.Model):\n id = models.AutoField(primary_key=True)\nclass Item(models.Model):\n owner = models.ForeignKey(Owner, on_delete=models.CASCADE)',
+  });
+  assert.ok(pack.coverageGaps.length);
+  assert.equal(pack.candidate.nodes.length, 0);
+  await assert.rejects(compile({}), /coverage/);
+  const add = [{ id: 'N1', label: 'Owner', attributes: [{ name: 'id', key: 'pk' }], evidence: ['models.py:1-2'] },
+    { id: 'N2', label: 'Item', attributes: [{ name: 'owner' }], evidence: ['models.py:3-4'] }];
+  const result = await compile({ add, coverage: { Q1: ['N1', 'N2'] } });
+  assert.equal(result.candidate.entities[1].sources[0].line, 3);
+});
+
+test('delivered caller sources reach a distant static call site', async t => {
+  const { pack, compile } = await proposal(t, 'architecture', 'startJob in job.py', {
+    'job.py': 'def startJob():\n' + '    # wait\n'.repeat(48) + '    return persist()\n\ndef persist(): return True',
+  });
+  const call = pack.candidate.facts.find(f => f.label === 'calls persist');
+  const { candidate } = await compile({ coverage: { Q1: [call.id] } });
+  const caller = candidate.components.find(n => n.id === call.from);
+  assert.ok(caller.sources.some(s => s.line <= 50 && s.end_line >= 50));
+});
