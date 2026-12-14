@@ -4,11 +4,12 @@ import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { alignReturnTracks, bypassRail, reserveBypasses, separateChannelEnds, separateElbows } from './dataflow-tracks.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { splitVerticalReturns } from './return-routing.mjs';
+import { reserveVerticalGaps, spreadIncoming } from './incoming-fans.mjs';
 import { flowStrokeWidth, layout, stageX, diagramAreaTop, nodeGap, rowTops, portSpan } from './dataflow-layout.mjs';
 
 export function createDataflowRouting({
   dataflow, nodes, viewBox, automaticShowcase, probe, outside, compareTies, verticalPairs,
-  automaticSourceSides, stageFrame, trackMode, channels, splitCorners, exchanges, turn, returns,
+  automaticSourceSides, stageFrame, trackMode, channels, splitCorners, exchanges, turn, returns, fans,
 }) {
     const trackSides = new Map(channels);
     const separateTracks = trackMode === 'separate' || trackMode === 'compact';
@@ -73,6 +74,7 @@ export function createDataflowRouting({
         }
       }
     }
+    if (fans) reserveVerticalGaps(nodes, dataflow.flows);
     function supportsAutomaticCrossover(flow) {
       return automaticShowcase && !flow.via && (!flow.route || flow.route === 'auto')
         && flow.channelX === undefined && flow.channelY === undefined;
@@ -422,7 +424,7 @@ export function createDataflowRouting({
     // Only the final caption retry compares label ownership as well as
     // crossings. Wait for that check before reusing disjoint tracks.
     if (separateTracks && !probe) separateElbows(routable, nodes, pathFor, pathCache, {
-      clearance: splitCorners ? 4 : 0, splitBands: Boolean(exchanges), compact: trackMode === 'compact',
+      clearance: splitCorners ? 4 : 0, splitBands: Boolean(exchanges), compact: Boolean(fans) || trackMode === 'compact',
     });
 
     // Preset paths can cross unrelated flows. Prefer a short clear detour, but
@@ -630,6 +632,7 @@ export function createDataflowRouting({
         }
       }
     }
+    if (fans && !probe) spreadIncoming(fans, { routable, nodes, pathFor, pathCache, flowSides, intrudesNode, viewBox, length });
   return {
     pathFor, flowSides, automaticPorts, pathCache, routable, related,
     crossingSegments, intersectionCount, crosses, length, foldsBack,

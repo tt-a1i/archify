@@ -302,7 +302,7 @@ export function createDataflowValidation({
           const routed = pathFor(flow);
           const [start, end] = [routed.points[0], routed.points[routed.points.length - 1]];
           const distance = Math.hypot(end[0] - start[0], end[1] - start[1]);
-          if (distance < 34) problems.push(`Flow "${flow.label}" is too short (${Math.round(distance)}px; minimum 34px) — route it through a channel or spread its nodes.`);
+          if (distance < layout.minimumFlowLength) problems.push(`Flow "${flow.label}" is too short (${Math.round(distance)}px; minimum ${layout.minimumFlowLength}px) — route it through a channel or spread its nodes.`);
           if (Array.isArray(flow.via)) {
             let viaIndexByPoint;
             for (let segmentIndex = 0; segmentIndex < routed.points.length - 1; segmentIndex += 1) {

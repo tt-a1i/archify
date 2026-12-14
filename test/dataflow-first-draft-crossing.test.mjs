@@ -154,6 +154,34 @@ function assertSeparateTracks(paths, edges, maxCrossings = 1) {
   assert.ok(crossings <= maxCrossings, `${crossings} crossings in the grid`);
 }
 
+test('a growing input face leaves room for both vertical outputs without merging incoming tracks', () => {
+  const groups = [['a', 'b', 'c'], ['d', 'e', 'f', 'g'], ['merge', 'save', 'index', 'show']];
+  const edges = [
+    ...groups.slice(0, 2).flat().map(id => [id, 'merge', 'Data']),
+    ['merge', 'save', 'Data'], ['merge', 'index', 'Data'], ['save', 'show', 'Data'],
+  ];
+  for (const columns of [groups, [...groups].reverse()]) {
+    const nodes = columns.flatMap((ids, stage) => ids.map(id => [id, stage]));
+    const draw = verify => routeGrid(nodes, edges, undefined, verify);
+    const paths = draw(() => true);
+    assertSeparateTracks(paths, edges, 0);
+    for (const path of paths.slice(-3)) {
+      assert.equal(path.length, 2);
+      assert.ok(Math.abs(path[1][1] - path[0][1]) >= 34);
+    }
+    assert.throws(() => draw(() => false), /too short/);
+  }
+});
+
+test('incoming arrows can separate a shared stem even without a proper crossing', () => {
+  const nodes = [['a', 0], ['b', 0], ['c', 0], ['d', 1], ['merge', 2], ['save', 2], ['index', 2]];
+  const edges = [...['a', 'b', 'c', 'd'].map(id => [id, 'merge', 'Data']),
+    ['merge', 'save', 'Data'], ['merge', 'index', 'Data']];
+  const paths = routeGrid(nodes, edges, undefined, () => true);
+  assertSeparateTracks(paths, edges, 0);
+  assert.ok(paths.every(points => points.length <= 4));
+});
+
 test('a through route and a vertical transfer can both reach a terminal fan without crossing', () => {
   const groups = [['tray', 'capture'], ['etl'], ['sessions', 'plan'], ['hour', 'fold'], ['hours', 'tasks', 'timeline']];
   const edges = [['tray', 'capture'], ['capture', 'etl'], ['etl', 'sessions'], ['sessions', 'hour'],

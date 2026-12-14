@@ -25,6 +25,7 @@ export const layout = {
   stageW: 168,
   nodeW: 112,
   labelH: FLOW_LABEL_HEIGHT,
+  minimumFlowLength: 34,
 };
 export const diagramAreaTop = layout.stageY + layout.stageH + 22;
 export const stageX = index => layout.leftX + index * layout.colGap;

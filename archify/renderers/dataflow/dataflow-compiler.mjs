@@ -17,6 +17,7 @@ import { clearsTurns, separateCounterflows, sharedCorridorCount } from './return
 import { rowBypasses, clearsRowCrossing, compactColumn, crowdedRowOptions, clearerGrid } from './row-bypasses.mjs';
 import { clearCrowdedTracks } from './crowded-tracks.mjs';
 import { throughLaneOrders } from './through-lanes.mjs';
+import { chooseFanLayout, fanOrders, incomingFans } from './incoming-fans.mjs';
 
 import { asArray, anchor, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
 
@@ -102,9 +103,10 @@ function compileDataflowScene(options, { verifyBase = false } = {}) {
   }
   const scene = compileDataflowRows(options, verified);
   const finished = finishLayout(scene, verified);
-  const reordered = scene.untangle?.(finished ?? scene);
-  if (reordered) return reordered;
-  if (finished) return finished;
+  const chosen = scene.untangle?.(finished ?? scene) ?? finished ?? scene;
+  const improved = scene.tryFans?.(chosen);
+  if (improved) return improved;
+  if (chosen !== scene) return chosen;
   return verifyBase && !verified(scene) ? null : scene;
 }
 
@@ -201,6 +203,19 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
     });
   }
   const flexible = automaticRows && nodes.every(node => node.height === undefined);
+  const fans = flexible && eligibleSpread && incomingFans(nodes, options.dataflow.flows);
+  function tryFans(before, legend = before?.svg.includes(' data-legend=""')) {
+    if (!fans || (before && !before.routing)) return;
+    const rows = before ? nodes.map(node => ({ ...node, row: before.routing.boxes.get(node.id).row })) : ordered ?? baseline;
+    const seeds = fanOrders(fans, rows, before ? ordered : distribute?.());
+    return chooseFanLayout(before, seeds, seed => checkedRows(seed, { fans }, scene => {
+      const { straighten, clearTracks, ...next } = finishLayout(scene, verified) ?? scene;
+      if (!next.routing || (legend && !next.svg.includes(' data-legend=""'))) return;
+      const loose = detachedFlowLabels(next.routing.routes, 0, 14);
+      const labels = loose.size && next.routing.finishLabels(loose);
+      return labels ? { ...next, ...labels } : next;
+    }));
+  }
   // Compare a compact read/write column with the inferred layout. It
   // can also recover a failed layout without displacing a visible key.
   function compactExchange() {
@@ -217,7 +232,7 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
       if (!detachedFlowLabels(plan.routes).size) return labels ? { ...next, ...labels } : next;
     });
   }
-  try {
+  function chooseGrid() {
     let chosen = finish(compileInferredRows(baseline, ordered, alternative, compile, options.dataflow.flows));
     if (!flexible || !chosen.crossings || !chosen.routing) return chosen;
     const compact = compactExchange();
@@ -280,6 +295,10 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
       return result;
     }
     return best.crossings ? { ...best, improveRows, alternatives, untangle } : best;
+  }
+  try {
+    const scene = chooseGrid();
+    return fans ? { ...scene, tryFans } : scene;
   } catch (failure) {
     if (!layoutFailure(failure)) throw failure;
     const compact = compactExchange();
@@ -299,6 +318,11 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
     const candidate = checkedRows(spread, undefined, scene =>
       !failure.visibleLegend || scene.svg.includes(' data-legend=""') ? scene : undefined);
     if (candidate) return candidate;
+    // A vertical read/write pair has its own alternate anchors. Give
+    // those a chance before selecting a fallback without a comparison.
+    const recovered = fans && (options.verticalPairs || !verticalExchanges(options.dataflow).size)
+      && tryFans(undefined, failure.visibleLegend);
+    if (recovered) return recovered;
     throw failure;
   }
 }
@@ -379,7 +403,7 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows) {
 
 function compileAtRows({
   dataflow, template, qualityProfile, discoverFixes, inspectLayout, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry,
-  measurePresentationEdit, measureSpreadLegend, automaticTracks, verticalPairs: retryPairs, outside: rowBypass, compareTies, initialChannels,
+  measurePresentationEdit, measureSpreadLegend, automaticTracks, verticalPairs: retryPairs, outside: rowBypass, compareTies, initialChannels, fans,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
   function build({
@@ -453,7 +477,7 @@ function compileAtRows({
 
     if (portPlan === 'rebalance' && !automaticSourceSides.size) return null;
     const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, probe, outside, compareTies, verticalPairs,
-      automaticSourceSides, stageFrame, trackMode: portPlan, channels, splitCorners, exchanges, turn, returns });
+      automaticSourceSides, stageFrame, trackMode: portPlan, channels, splitCorners, exchanges, turn, returns, fans });
     const {
       pathFor, flowSides, automaticPorts, pathCache, routable, related, crossingSegments,
       intersectionCount, crosses, length, foldsBack, supportsAutomaticCrossover,

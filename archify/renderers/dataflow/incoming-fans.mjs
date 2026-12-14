@@ -1,0 +1,192 @@
+import { normalizeRoutePoints, polylinePath, routeHonorsEndpointSides } from '../shared/geometry.mjs';
+import { diagramAreaTop, layout, rowTops, stageX } from './dataflow-layout.mjs';
+import { detachedFlowLabels } from './dataflow-tracks.mjs';
+import { clearsTurns, sharedCorridorCount } from './return-routing.mjs';
+
+// Only fully automatic grids participate. Several stages can feed the same
+// face, even though none of their individual stage pairs looks congested.
+export function incomingFans(nodes, flows) {
+  const stages = new Map(nodes.map(node => [node.id, node.stage]));
+  const fans = [];
+  for (const { id, stage } of nodes) {
+    const inputs = flows.filter(flow => flow.to === id);
+    if (inputs.length < 4) continue;
+    for (const direction of [1, -1]) {
+      const branches = inputs.filter(flow => (stage - stages.get(flow.from)) * direction > 0);
+      if (branches.length >= 4 && branches.length <= 8) fans.push({ stage, direction, branches });
+    }
+  }
+  return fans.length ? fans : undefined;
+}
+
+// Mirror the busiest receiving stage within its occupied rows. This keeps
+// vertical chains intact and lets the hub face the shorter through lanes.
+export function* fanOrders(fans, rows, alternate) {
+  const { stage } = fans.reduce((a, b) => a.branches.length >= b.branches.length ? a : b);
+  const used = rows.filter(node => node.stage === stage).map(node => node.row);
+  const sum = Math.min(...used) + Math.max(...used);
+  const reflected = rows.map(node => node.stage === stage ? { ...node, row: sum - node.row } : node);
+  if (used.length > 1) yield reflected;
+  yield rows;
+  if (alternate?.some((node, i) => node.row !== rows[i].row)
+    && alternate.some((node, i) => node.row !== reflected[i].row)) yield alternate;
+}
+
+// Growing a face around its centre can shorten the arrows immediately
+// above and below. Shift whole rows before computing any port coordinates.
+export function reserveVerticalGaps(nodes, flows) {
+  const gaps = rowTops.map(() => 0);
+  for (const { from, to } of flows) {
+    const a = nodes.get(from), b = nodes.get(to);
+    if (!a || !b || a.stage !== b.stage || Math.abs(a.row - b.row) !== 1) continue;
+    const [top, bottom] = a.row < b.row ? [a, b] : [b, a];
+    const available = bottom.y - top.y - top.height;
+    // Leave a pixel at either end for rounding.
+    gaps[bottom.row] = Math.max(gaps[bottom.row], Math.ceil(layout.minimumFlowLength + 2 - available));
+  }
+  for (let i = 1; i < gaps.length; i++) gaps[i] += gaps[i - 1];
+  for (const node of nodes.values()) {
+    node.y += gaps[node.row];
+    node.cy += gaps[node.row];
+  }
+}
+
+// Orthogonal projections are used only to rank paths. Every completed
+// proposal still goes through the normal rounded-ink and label checks.
+function spans(points) {
+  return points.slice(1).map(([x, y], i) => {
+    const [a, b] = points[i], vertical = a === x;
+    const lo = vertical ? Math.min(b, y) : Math.min(a, x);
+    const hi = vertical ? Math.max(b, y) : Math.max(a, x);
+    return { vertical, at: vertical ? x : y, lo, hi };
+  });
+}
+
+// A crossing in open space is easier to read than contact at a bend.
+// Running along another shaft costs more than either kind of crossing.
+function conflictCost(one, other) {
+  let cost = 0;
+  for (const a of one) for (const b of other) {
+    if (a.vertical === b.vertical) {
+      const overlap = Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo);
+      if (overlap >= 5 && Math.abs(a.at - b.at) < 7) cost += a.at === b.at ? 12 : 4;
+    } else {
+      const depth = Math.min(a.at - b.lo, b.hi - a.at, b.at - a.lo, a.hi - b.at);
+      if (depth >= -4) cost += depth >= 7 ? 3 : depth > 0 ? 4 : 5;
+    }
+  }
+  return cost;
+}
+
+function openLanes(nodes, stage, direction, viewBox) {
+  const slots = new Set();
+  const bottom = Math.max(viewBox[1] - layout.stageBottomPad - 8,
+    ...[...nodes.values()].map(node => node.y + node.height + 28));
+  for (const node of nodes.values()) {
+    if ((stage - node.stage) * direction <= 0) continue;
+    for (let gap = 16; gap < 56; gap += 12) {
+      if (node.y - gap >= diagramAreaTop + 8) slots.add(node.y - gap);
+      const y = node.y + node.height + gap;
+      if (y <= bottom) slots.add(y);
+    }
+  }
+  for (const node of nodes.values()) slots.add(node.cy);
+  return slots;
+}
+
+function routeFan({ stage, branches, direction }, {
+  routable, nodes, pathFor, pathCache, flowSides, intrudesNode, viewBox, length,
+}) {
+  const fromSide = direction === 1 ? 'right' : 'left', toSide = direction === 1 ? 'left' : 'right';
+  const group = branches.filter(flow => flowSides(flow).fromSide === fromSide && flowSides(flow).toSide === toSide);
+  if (group.length < 3) return;
+  const atGap = col => stageX(col) + direction * layout.colGap / 2;
+  const last = atGap(stage - direction);
+  const slots = openLanes(nodes, stage, direction, viewBox);
+  const fixed = routable.filter(flow => !group.includes(flow)).map(flow => spans(pathFor(flow).points));
+  const plans = group.map(flow => {
+    const { points } = pathFor(flow);
+    return { flow, points, start: points[0], end: points.at(-1) };
+  }).sort((a, b) => a.end[1] - b.end[1]);
+
+  // Follow the order of the receiving ports. Keep alternative prefixes so
+  // an early branch cannot greedily take the only clear lane of a later one.
+  let beam = [{ cost: 0, routes: [] }];
+  for (const [i, { flow, points, start, end }] of plans.entries()) {
+    const first = atGap(nodes.get(flow.from).stage);
+    const [x0, y0] = start, y3 = end[1];
+    const choices = [];
+    function add(path) {
+      const segments = spans(path);
+      if (segments.some((span, i) => span.hi - span.lo < (i === segments.length - 1 || !i ? 17 : 16))
+        || !routeHonorsEndpointSides(path, fromSide, toSide) || intrudesNode(flow, path)) return;
+      let cost = length(path) + 48 * (path.length - 2);
+      for (const peer of fixed) cost += 72 * conflictCost(segments, peer);
+      choices.push({ flow, points: path, segments, cost });
+    }
+    add(points);
+    if (first === last) {
+      for (let x = first - 30; x <= first + 30; x += 10) add(normalizeRoutePoints([start, [x, y0], [x, y3], end]));
+    } else {
+      const pitch = Math.min(10, 56 / (group.length - 1));
+      const inset = ((group.length - 1) / 2 - i) * pitch * direction;
+      for (const y of [...slots, y0, y3]) {
+        const x1 = first + Math.sign(y - y0) * inset;
+        const x2 = last + Math.sign(y3 - y) * inset;
+        // Turn early if a neighbouring column already uses the middle.
+        for (const x of [x1, x0 + 24 * direction]) {
+          add(normalizeRoutePoints([start, [x, y0], [x, y], [x2, y], [x2, y3], end]));
+        }
+      }
+    }
+    if (!choices.length) return;
+    const next = [];
+    choices.sort((a, b) => a.cost - b.cost);
+    for (const state of beam) for (const choice of choices) {
+      let cost = state.cost + choice.cost;
+      // Branches meeting the same box are harder to distinguish at a
+      // crossing than unrelated traffic. Prefer to separate them first.
+      for (const peer of state.routes) cost += 80 * conflictCost(choice.segments, peer.segments);
+      next.push({ cost, routes: state.routes.concat(choice) });
+    }
+    beam = next.sort((a, b) => a.cost - b.cost).slice(0, 16);
+  }
+  for (const { flow, points } of beam[0].routes) pathCache.set(flow, { points, d: polylinePath(points) });
+}
+
+export function spreadIncoming(fans, routing) {
+  for (const fan of fans) routeFan(fan, routing);
+}
+
+function measureFan({ routing }) {
+  return {
+    overlaps: sharedCorridorCount(routing),
+    loose: detachedFlowLabels(routing.routes, 0, 14).size,
+    turns: routing.mergedTurns + routing.touchingTurns,
+    straight: [...routing.routes.values()].filter(route => !route.bends).length,
+  };
+}
+
+export function chooseFanLayout(before, orders, render) {
+  const prev = before && measureFan(before);
+  if (prev && !prev.overlaps && before.crossings < 3) return;
+  let best, score = Infinity;
+  for (const rows of orders) {
+    const next = render(rows);
+    if (!next) continue;
+    const q = measureFan(next);
+    // A pair of branches can merge, split and merge again. If the fan
+    // still shares shafts, it must at least disentangle a whole pair.
+    if (prev && (next.crossings > before.crossings || (q.overlaps && q.overlaps >= prev.overlaps)
+      || next.routing.counterflows.length > before.routing.counterflows.length
+      || (!prev.overlaps && next.crossings === before.crossings)
+      || next.bends > before.bends + 2 || next.budget.maxBends > before.budget.maxBends
+      || next.distance > before.distance * 1.08 || q.straight < prev.straight
+      || q.loose > prev.loose || q.turns > prev.turns || next.routing.height > before.routing.height + 24
+      || !clearsTurns(before.routing, next.routing))) continue;
+    const value = next.distance + next.bends * 48 + next.crossings * 240 + q.overlaps * 480 + (q.turns + q.loose) * 320;
+    if (value < score) { best = next; score = value; }
+    if (!q.overlaps && !q.loose && !q.turns && !next.crossings) break;
+  }
+  return best;
+}
