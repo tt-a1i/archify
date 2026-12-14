@@ -318,14 +318,22 @@ with unresolved and halo-separated crossings respectively.
 
 For Dataflow, `composition.metrics.counterflowPairs` counts pairs sharing
 at least 8px of a straight stroke in opposite directions, even when they
-have no crossing. Trace both arrows along the longest shared run in
-`affectedRoutes.counterflows`. An incomplete measurement returns `null`
-and sets `counterflowsIncomplete`. These signals do not change pass or fail.
+have no crossing. `sharedFlowPairs` counts pairs sharing at least 8px in
+the same direction only. Trace the longest shared run for each pair in
+`affectedRoutes.counterflows` or `affectedRoutes.sharedFlows`. A pair with
+both kinds of overlap appears only under counterflows. Incomplete measurement
+returns `null` for both counts and sets `counterflowsIncomplete`. These signals
+do not change pass or fail.
 
 For Architecture and Workflow v2, `composition.metrics.arrowheadMasks` counts
 detected overlaps between foreground labels and arrowheads. Check the named
 frame title or edge label and the direction of `otherRelationship`. A label can
 cover the arrow on its own route, especially after a short final turn.
+
+An Architecture frame title can also hide a straight stretch or bend while
+the arrowhead remains visible. `frameTitleMasks` counts title and route pairs
+where the drawn path enters the foreground mask by at least 2px. Follow
+`affectedRoutes.frameTitleMasks` to the frame and the affected relationship.
 
 Trace the IDs in `affectedRoutes` at the default viewport. It lists up to eight
 items per category with a truncation flag. The strict check keeps

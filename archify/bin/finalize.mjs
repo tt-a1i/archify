@@ -801,7 +801,7 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
   const metrics = composition?.metrics;
   const reviewSignals = Object.fromEntries([
     'rawCrossings', 'counterflowPairs', 'resolvedCrossovers', 'routesOverSuggestedBends', 'routesOverSuggestedStretch',
-    'coincidentCardinalityPorts', 'arrowheadMasks',
+    'coincidentCardinalityPorts', 'arrowheadMasks', 'frameTitleMasks', 'sharedFlowPairs',
   ].filter((key) => Number.isFinite(metrics?.[key]) && metrics[key] > 0)
     .map((key) => [key, metrics[key]]));
   if (metrics?.rawCrossings === null) reviewSignals.rawCrossingsIncomplete = true;
@@ -812,6 +812,8 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
       || issue.code === 'composition/frame-title-arrowhead-mask') || [];
     const cardinalityPorts = routeReview?.coincidentCardinalityPorts || [];
     const counterflows = routeReview?.counterflows || [];
+    const sharedFlows = routeReview?.sharedFlows || [];
+    const frameTitleMasks = routeReview?.frameTitleMasks || [];
     // Modes without free node placement cannot act on node-move hints.
     const canMoveNodes = !frozen && (!receipt.type || receipt.type === 'architecture');
     const hints = routeReview && canMoveNodes ? placementHints(routeReview) : [];
@@ -832,21 +834,28 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
         ? 'Some route geometry was unsupported or exceeded the review budget. Trace the routes before claiming visual quality.'
         : masks.length
         ? 'A label overlaps an arrowhead. Check the direction of each affected relationship at desktop size.'
+        : frameTitleMasks.length
+        ? 'A frame title hides part of a connector. Trace the listed routes through the frame.'
         : cardinalityPorts.length
         ? 'Separate ERD relationships draw cardinality glyphs at the same table port.'
         : counterflows.length
         ? 'Two flows use the same line in opposite directions. Trace both arrowheads and labels.'
+        : sharedFlows.length
+        ? 'Separate flows share a stroke. Check which labels and arrowheads belong to each path.'
         : 'Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.',
       ...(routeReview ? {
         affectedRoutes: {
           crossings: routeReview.crossings.slice(0, 8),
           detours: routeReview.detours.slice(0, 8),
           ...(counterflows.length ? { counterflows: counterflows.slice(0, 8) } : {}),
+          ...(sharedFlows.length ? { sharedFlows: sharedFlows.slice(0, 8) } : {}),
+          ...(frameTitleMasks.length ? { frameTitleMasks: frameTitleMasks.slice(0, 8) } : {}),
           ...(masks.length ? { arrowheadMasks: masks.slice(0, 8) } : {}),
           ...(cardinalityPorts.length ? {
             coincidentCardinalityPorts: cardinalityPorts.slice(0, 8).map((port) => ({ ...port, ends: port.ends.slice(0, 8) })),
           } : {}),
           truncated: routeReview.crossings.length > 8 || routeReview.detours.length > 8 || counterflows.length > 8
+            || sharedFlows.length > 8 || frameTitleMasks.length > 8
             || masks.length > 8 || cardinalityPorts.length > 8 || cardinalityPorts.some(port => port.ends.length > 8),
         },
         ...(hints.length ? { hints } : {}),

@@ -948,6 +948,31 @@ test('drawn crossings count multiple encounters of the same two paths, including
   }
 });
 
+test('a foreground Architecture title names a hidden stroke even when its arrowhead is clear', () => {
+  const frame = `<g data-graph-role="structural-frame-label" data-composition-frame-kind="region"
+    data-composition-frame-id="0" data-composition-frame-label="Workers">
+    <rect data-graph-role="structural-frame-label-mask" x="100" y="40" width="80" height="16"/></g>`;
+  const inspect = (d, behind = false) => {
+    const arrow = `<path data-edge-id="read" data-edge-from="api" data-edge-to="db" d="${d}"
+      class="a-default" marker-end="url(#arrowhead)" data-composition-points="20,10;240,10"/>`;
+    return checkRenderOutputHtml(`<svg viewBox="0 0 400 250" data-diagram-type="architecture">
+      ${behind ? frame + arrow : arrow + frame}</svg>`);
+  };
+  const receipt = inspect('M20 48H240');
+  assert.equal(receipt.ok, true);
+  assert.equal(receipt.composition.metrics.arrowheadMasks, undefined);
+  const { visualReviewRecommendation: review } = compactFinalizeReceipt({
+    ok: true, type: 'architecture', stages: { check: { receipt } },
+  });
+  assert.deepEqual(review.signals, { frameTitleMasks: 1 });
+  const [hit] = review.affectedRoutes.frameTitleMasks;
+  assert.equal(hit.label, 'Workers');
+  assert.equal(hit.relationship.id, 'read');
+  assert.equal(inspect('M20 48H240', true).composition.metrics.frameTitleMasks, undefined);
+  assert.equal(inspect('M20 40H240').composition.metrics.frameTitleMasks, undefined);
+  assert.equal(inspect('M20 48H90M190 48H240').composition.metrics.frameTitleMasks, undefined);
+});
+
 test('a Dataflow reply on the request shaft gets a review signal even with zero crossings', () => {
   const inspect = (out, back) => checkRenderOutputHtml(
     `<svg viewBox="0 0 400 250" data-motion-choreography="stream" data-quality-profile="showcase">
@@ -972,6 +997,14 @@ test('a Dataflow reply on the request shaft gets a review signal even with zero 
     assert.equal(inspect('M20 40H240', back).composition.metrics.counterflowPairs, 0, back);
   }
   assert.equal(inspect('M20 40H240', 'M240 40H236H232').composition.metrics.counterflowPairs, 1);
+  const together = inspect('M20 40H240', 'M40 40H130H210');
+  assert.equal(together.composition.metrics.counterflowPairs, 0);
+  const same = compactFinalizeReceipt({ ok: true, type: 'dataflow', stages: { check: { receipt: together } } });
+  assert.deepEqual(same.visualReviewRecommendation.signals, { sharedFlowPairs: 1 });
+  const [shared] = same.visualReviewRecommendation.affectedRoutes.sharedFlows;
+  assert.deepEqual([shared.left.id, shared.right.id, shared.overlapLength], ['send', 'reply', 170]);
+  assert.equal(inspect('M20 40H240', 'M40 40H47').composition.metrics.sharedFlowPairs, 0);
+  assert.equal(inspect('M20 40H240', 'M40 40H150M210 40H190').composition.metrics.sharedFlowPairs, 0);
   const twice = inspect('M20 40H240V160', 'M240 160V40H20').composition;
   assert.equal(twice.metrics.counterflowPairs, 1, 'two shared runs still form one ambiguous pair');
   assert.equal(twice.routeReview.counterflows[0].overlapLength, 220);
@@ -989,6 +1022,7 @@ test('an incomplete Dataflow counterflow review retains the measured crossing co
     assert.equal(receipt.ok, true);
     assert.equal(receipt.composition.metrics.rawCrossings, 0);
     assert.equal(receipt.composition.metrics.counterflowPairs, null);
+    assert.equal(receipt.composition.metrics.sharedFlowPairs, null);
     const review = compactFinalizeReceipt({ ok: true, type: 'dataflow', stages: { check: { receipt } } });
     assert.equal(review.visualReviewRecommendation.signals.counterflowsIncomplete, true);
   } finally {

@@ -377,7 +377,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
         ? { pairs: [], count: 0 }
         : measureDrawnCrossings(drawn, maxCrossingPairChecks, maxCrossingSegmentPairChecks);
     const crossingRecord = crossingRecords(drawn, maxCrossingSegmentPairChecks);
-    const counterflows = dataflow && raw ? drawnCounterflows(arrows, maxCrossingSegmentPairChecks) : null;
+    const flows = dataflow && raw ? drawnFlowOverlaps(arrows, maxCrossingSegmentPairChecks) : null;
     const { frames: compositionFrames, frameLabels } = collectCompositionFrames(beforeLegend, inspectedPath);
     const containerBorderRuns = collectBorderRuns({
       routedRelations: arrows
@@ -415,6 +415,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
     const relationshipLabels = collectRelationshipLabelMasks(beforeLegend, arrows);
     const labelArrowheadMasks = architecture || workflowV2
       ? collectLabelArrowheadMasks([...relationshipLabels, ...frameLabels], arrows, svg) : [];
+    const frameTitleMasks = architecture ? coveredFrameRoutes(frameLabels, arrows) : [];
     const labelOwnership = architecture ? collectLabelOwnership(relationshipLabels, arrows) : [];
     const leadingSpace = collectArchitectureLeadingSpace({
       svgAttrs, fragment: beforeLegend, nodeRects, transformedGroup, frames: compositionFrames,
@@ -477,12 +478,13 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
       },
       metrics: {
         rawCrossings: raw?.count ?? null,
-        ...(dataflow ? { counterflowPairs: counterflows?.length ?? null } : {}),
+        ...(dataflow ? { counterflowPairs: flows?.counterflows.length ?? null, sharedFlowPairs: flows?.shared.length ?? null } : {}),
         properCrossings: relationshipCrossings.length,
         resolvedCrossovers: resolvedCrossovers.length,
         ambiguousCorridors: ambiguousCorridors.length,
         arrowheadCollisions: arrowheadCollisions.length,
         ...(labelArrowheadMasks.length ? { arrowheadMasks: labelArrowheadMasks.length } : {}),
+        ...(frameTitleMasks.length ? { frameTitleMasks: frameTitleMasks.length } : {}),
         ...(cardinalityPorts.length ? { coincidentCardinalityPorts: cardinalityPorts.length } : {}),
         containerBorderRuns: containerBorderRuns.length,
         labelRouteClearanceIssues: labelRouteClearance.length,
@@ -498,7 +500,9 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
       // These are review evidence, not new pass/fail thresholds: a short, clear
       // crossover can be preferable to a long crossing-free detour.
       routeReview: {
-        ...(counterflows?.length ? { counterflows } : {}),
+        ...(flows?.counterflows.length ? { counterflows: flows.counterflows } : {}),
+        ...(flows?.shared.length ? { sharedFlows: flows.shared } : {}),
+        ...(frameTitleMasks.length ? { frameTitleMasks } : {}),
         crossings: (raw?.pairs ?? resolvedCrossovers).map((hit) => {
           const shared = [hit.left.from, hit.left.to].find((id) => id && (id === hit.right.from || id === hit.right.to));
           return {
@@ -860,6 +864,18 @@ function collectLabelOwnership(labels, arrows) {
   });
 }
 
+// Inspect the painted subpaths, not the route metadata. A stroke must
+// enter the mask's interior; a tangent at a rounded corner is harmless.
+function coveredFrameRoutes(labels, arrows) {
+  return labels.flatMap(({ rect, label, frame, offset }) => {
+    const inner = { x: rect.x + 2, y: rect.y + 2, width: rect.width - 4, height: rect.height - 4 };
+    if (!(inner.width > 0 && inner.height > 0)) return [];
+    return arrows.filter(arrow => arrow.offset < offset
+      && arrow.visiblePaths.some(path => drawnPathRectClearance(path, inner, 0) === 0))
+      .map(arrow => ({ frame, label, relationship: relationshipRecord(arrow), labelRect: roundedRect(rect) }));
+  });
+}
+
 function collectLabelArrowheadMasks(labels, arrows, svg) {
   if (!labels.length) return [];
   const definitions = arrowheadMarkerDefinitions(svg);
@@ -1095,29 +1111,37 @@ function parseRoutePoints(value) {
 // A request and its reply may look like one arrow even with zero crossings.
 // Use the drawn subpaths so stale metadata and gaps between strokes cannot
 // create a shared run. The raw crossing pass already bounded the pair count.
-function drawnCounterflows(arrows, budget) {
+function drawnFlowOverlaps(arrows, budget) {
   const paths = arrows.filter(arrow => arrow.from && arrow.to && arrow.visiblePaths.length)
     .map(arrow => ({ arrow, runs: arrow.straightSubpaths.flatMap(points => polylineSegments(normalizeRoutePoints(points))) }));
-  const hits = [];
+  const counterflows = [], shared = [];
   for (const [index, left] of paths.entries()) {
     for (let i = index + 1; i < paths.length; i++) {
       const right = paths[i];
       budget -= left.runs.length * right.runs.length;
       if (budget < 0) return null;
-      let longest;
+      let opposite, same;
       for (const { start: a, end: b } of left.runs) {
         for (const { start: c, end: d } of right.runs) {
           const overlap = opposingAxisOverlap(a, b, c, d);
-          if (overlap && overlap.length >= 8 - 0.0001 && (!longest || overlap.length > longest.length)) longest = overlap;
+          if (overlap) {
+            if (overlap.length >= 8 - 0.0001 && (!opposite || overlap.length > opposite.length)) opposite = overlap;
+          } else if (!opposite) {
+            // Reversing one segment tests for travel in the same direction.
+            const aligned = opposingAxisOverlap(a, b, d, c);
+            if (aligned && aligned.length >= 8 - 0.0001 && (!same || aligned.length > same.length)) same = aligned;
+          }
         }
       }
-      if (longest) hits.push({
+      // Count each pair once. An opposing run is the more ambiguous case.
+      const longest = opposite ?? same;
+      if (longest) (opposite ? counterflows : shared).push({
         left: relationshipRecord(left.arrow), right: relationshipRecord(right.arrow),
         ...roundedCorridor(longest.start, longest.end, longest.length),
       });
     }
   }
-  return hits;
+  return { counterflows, shared };
 }
 
 // The gate below counts at most one conflict per eligible pair. For
