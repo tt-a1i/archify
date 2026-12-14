@@ -6,22 +6,45 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: star-history
   cancel-in-progress: true
 
 jobs:
-  update:
+  render:
     runs-on: ubuntu-latest
     steps:
+      # The third-party action runs with a read-only token and no persisted git credentials.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       # Upstream PR #6: Node 24 migration, before v1.0.6's chart-rendering changes.
       - uses: narayann7/star-history-action@00dfada13f106e4114ee46728aa415857078e76c
         with:
           output-dir: assets
           update-readme: 'false'
           commit: 'false'
+      - uses: actions/upload-artifact@65462800fd760344b1a7b4382951275a0abb4808 # v4.3.3
+        with:
+          name: star-history-charts
+          path: |
+            assets/star-history-light.svg
+            assets/star-history-dark.svg
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: render
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: star-history-charts
+          path: assets
       - name: Publish charts with linear history
         run: bash scripts/publish-star-history.sh star-history

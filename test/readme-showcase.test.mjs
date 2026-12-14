@@ -478,7 +478,10 @@ test('all README languages end with the self-hosted star history chart', () => {
     assert.equal(readme.trimEnd().endsWith('</p>'), true, `${filename}: Star History must remain the final section`);
   }
 
-  assert.match(workflow, /permissions:\n  contents: write/);
+  assert.match(workflow, /^permissions:\n  contents: read/m);
+  assert.equal((workflow.match(/contents: write/g) || []).length, 1);
+  assert.match(workflow, /publish:[\s\S]*permissions:\n      contents: write/);
+  assert.match(workflow, /persist-credentials: false/);
   assert.match(workflow, /narayann7\/star-history-action@[0-9a-f]{40}/);
   // Upstream PR #6 migrates setup-node to Node 24 without the v1.0.6 chart changes.
   assert.match(workflow, /narayann7\/star-history-action@00dfada13f106e4114ee46728aa415857078e76c\s/);
