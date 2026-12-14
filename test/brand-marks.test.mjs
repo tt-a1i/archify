@@ -587,6 +587,13 @@ test('address classification blocks exact reserved ranges without rejecting adja
   }
 });
 
+test('IPv6 address classification blocks link-local and deprecated site-local ranges', () => {
+  for (const address of ['fe80::1', 'febf::1', 'fec0::1', 'fedf::1', 'feff::1']) {
+    assert.equal(isPrivateBrandAddress(address), true, address);
+  }
+  assert.equal(isPrivateBrandAddress('2606:4700:4700::1111'), false);
+});
+
 test('capture requires the standard port for the selected web protocol', async () => {
   for (const url of [
     'http://brand.example.invalid:443/',

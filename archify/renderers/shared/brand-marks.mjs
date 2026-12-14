@@ -104,7 +104,7 @@ function ipv4Private(address) {
 function ipv6Private(address) {
   const normalized = address.toLocaleLowerCase('en-US').split('%')[0];
   if (normalized === '::' || normalized === '::1') return true;
-  if (normalized.startsWith('fc') || normalized.startsWith('fd') || normalized.startsWith('ff') || /^fe[89ab]/.test(normalized)) return true;
+  if (normalized.startsWith('fc') || normalized.startsWith('fd') || normalized.startsWith('ff') || /^fe[89abcdef]/.test(normalized)) return true;
   if (normalized.startsWith('64:ff9b:') || normalized.startsWith('100:')
     || normalized.startsWith('2001:db8:') || normalized.startsWith('2002:')) return true;
   const mappedDotted = normalized.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
