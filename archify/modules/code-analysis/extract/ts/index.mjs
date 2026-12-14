@@ -92,17 +92,15 @@ export function extract(root, config, { onCapture, capturedOnly = false } = {}) 
   }
   const base = results[0].facts;
   const projects = results.flatMap(({ facts, sdk }, sdkIndex) => facts.languageScope.projects.map(project => ({ ...project, sdkIndex, sdkVersion: sdk.version })));
-  const evidence = outputs.evidence();
   const combined = { ...base,
     repository: { ...base.repository, adapter: results.length === 1 ? base.repository.adapter : 'typescript@multi' },
     languageScope: { language: 'ts', sdk: results.length === 1 ? base.languageScope.sdk : { version: 'multi', source: 'multi', status: 'matched' },
       sdks: results.map(({ sdk }) => sdkRecord(sdk)), projects,
       excludedByProject: [],
-      ...(evidence.length ? { compiledOutputs: evidence } : {}),
       limitations: [...new Set([...results.flatMap(({ sdk }) => sdk.limitations), ...(projects.length > 1
         ? ['Call targets follow captured members of the caller Program. Cross-SDK targets and forwarding paths that disagree with recorded owner imports remain unresolved.'] : []),
       ...(outputs.mapped() ? ['A package import that resolves to a compiled output links to the one captured source that a project configuration predicts for that output. This is path correspondence, not build provenance.'] : []),
-      ...(outputs.withheld() ? ['An in-root TypeScript configuration could not be read or its extended configuration is missing, so package imports do not link through compiled outputs.'] : [])])] },
+      ...(outputs.withheld() ? ['An in-root TypeScript configuration or its full set of source inputs could not be read, so package imports do not link through compiled outputs.'] : [])])] },
     files: results.flatMap(({ facts }) => facts.files).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
     imports: results.flatMap(({ facts }) => facts.imports).sort((a, b) => a.from < b.from ? -1 : a.from > b.from ? 1 : a.line - b.line),
     functions: results.flatMap(({ facts }) => facts.functions).sort((a, b) => a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line),
@@ -125,19 +123,17 @@ function compareText(a, b) {
 }
 
 // Compiled outputs of workspace packages, mapped back to captured sources.
-// The index is built on first use: only when a package import selects or
-// probes an in-root .js/.d.ts path outside the captured sources. An output
-// links to a source only when every configuration that predicts it names the
-// same captured source and at least one of them does so eligibly.
-// Presence of the outputs consulted is recorded: a build or clean between runs
-// changes results without any source change.
+// The index is built only when a package selects an in-root output
+// outside the captured sources. Every claim must name the same captured
+// source and at least one claim must be eligible.
 function compiledOutputs(fileSet, ignoreCase, predict) {
   const key = file => ignoreCase ? file.toLowerCase() : file;
   let index, blocked = false;
   const claims = () => {
     if (index) return index;
     index = new Map();
-    for (const { output, source, eligible } of predict(false)) {
+    for (const { output, source, eligible, unknown } of predict(false)) {
+      if (unknown) { blocked = true; continue; }
       const claim = index.get(key(output));
       if (!claim) index.set(key(output), { source, eligible: eligible && fileSet.has(source) });
       else if (claim.source !== source) claim.ambiguous = true;
@@ -154,30 +150,17 @@ function compiledOutputs(fileSet, ignoreCase, predict) {
     }
     return index;
   };
-  const observed = new Map();
-  let mapped = 0, withheld = 0;
+  let mapped = false, withheld = false;
   return {
-    // Package directory links (node_modules entries) and their real paths.
-    links: new Map(),
-    // A package lookup probed this path; a build or clean can change the result.
-    probed(file, present) {
-      if (claims().has(key(file))) observed.set(file, present);
-    },
-    // The resolver selected this in-root file, outside the captured sources.
-    // A refused link still records presence: a build or clean can change the
-    // selected file.
-    source(file, present, refused) {
+    source(file) {
       const claim = claims().get(key(file));
-      if (!claim) return null;
-      observed.set(file, present);
-      if (refused || !present || claim.ambiguous || !claim.eligible) return null;
-      if (blocked) { withheld += 1; return null; }
-      mapped += 1;
+      if (blocked) { withheld = true; return null; }
+      if (!claim?.eligible || claim.ambiguous) return null;
+      mapped = true;
       return claim.source;
     },
     mapped: () => mapped,
     withheld: () => withheld,
-    evidence: () => [...observed].sort(([a], [b]) => compareText(a, b)).map(([path, present]) => ({ path, present })),
   };
 }
 
@@ -200,12 +183,12 @@ const COMPILER_OPTIONS = {
 function prepare(root, files, snapshot, { capturedOnly, mixedSdks }) {
   const inputs = snapshotHost(root, snapshot, { capturedOnly });
   const configFiles = snapshot.names.filter(name => CONFIG_NAME.test(path.posix.basename(name)) && !name.split('/').includes('node_modules'));
-  return { inputs, configFiles, ...configuredProjects(root, files, inputs, snapshot, { mixedSdks, capturedOnly }) };
+  return { inputs, snapshot, configFiles, ...configuredProjects(root, files, inputs, snapshot, { mixedSdks, capturedOnly }) };
 }
 
 // Both project membership and lexical extraction read the same captured source
 // bytes. External metadata can resolve a module, but cannot add source facts.
-function sourceProgram(root, files, options, inputs, snapshot) {
+function sourceProgram(root, files, options, inputs, snapshot, missing) {
   const programOptions = { ...options, noLib: true, types: [] };
   const host = ts.createCompilerHost(programOptions);
   host.readFile = file => {
@@ -219,7 +202,8 @@ function sourceProgram(root, files, options, inputs, snapshot) {
   host.realpath = inputs.realpath;
   host.getSourceFile = (file, version) => {
     const text = host.readFile(file);
-    return text === undefined ? undefined : ts.createSourceFile(file, text, version, true);
+    if (text === undefined) missing?.(file);
+    else return ts.createSourceFile(file, text, version, true);
   };
   return ts.createProgram(files.map(file => path.join(root, file)), programOptions, host);
 }
@@ -405,13 +389,15 @@ function configuredProjects(root, files, inputs, snapshot, { mixedSdks, captured
     // include/exclude selects roots, not the complete project. Let this SDK
     // follow imports and references; only captured source bytes are available.
     const members = new Set(roots);
+    let missing;
     // Expansion cannot add facts when every captured candidate is already a
     // root. Avoid a second parse of that common case and explicit noResolve.
     if (!options.noResolve && files.some(name => !members.has(name))) {
-      const program = sourceProgram(root, roots, options, inputs, snapshot);
+      missing = new Set();
+      const program = sourceProgram(root, roots, options, inputs, snapshot, file => missing.add(file));
       for (const source of program.getSourceFiles()) members.add(toPosix(path.relative(root, source.fileName)));
     }
-    const project = { config: relative, options, members, selectionDigest, fileNames: result.fileNames };
+    const project = { config: relative, options, members, missing, selectionDigest, fileNames: result.fileNames };
     parsed.set(relative, project);
     followReferences(result.projectReferences);
     return project;
@@ -460,21 +446,57 @@ function configuredProjects(root, files, inputs, snapshot, { mixedSdks, captured
   return { projects: [...groups.values()], configs: [...parsed.values()].filter(Boolean) };
 }
 
-// Output paths of emitting configurations' source roots: first the loaded
+function outputInputs(root, config, inputs, snapshot, key) {
+  // Include uncaptured inputs for TS5055. Reuse membership when the loaded
+  // project already ran a Program. Otherwise expand even when all captured
+  // files are roots, since imports can still name excluded declarations.
+  const { options, fileNames: roots, missing = new Set() } = config;
+  const files = new Set(roots.map(toPosix));
+  if (config.missing) {
+    for (const name of config.members) files.add(toPosix(path.join(root, name)));
+  } else if (!options.noResolve && roots.length) {
+    const program = sourceProgram(root, roots.map(file => path.relative(root, file)), options, inputs, snapshot, file => missing.add(file));
+    for (const source of program.getSourceFiles()) files.add(toPosix(source.fileName));
+  }
+  for (const file of missing) if (contains(root, file) && inputs.fileExists(file)) files.add(toPosix(file));
+  const fileNames = [...files];
+  const inputPaths = new Set(fileNames.map(key));
+  // An excluded implementation may import further emitters we cannot see.
+  if (!options.noResolve && fileNames.some(file => SOURCE_EXT.test(file) && !/\.d\.[cm]?ts$/.test(file)
+    && !snapshot.contents.has(toPosix(path.relative(root, file))))) {
+    if (!config.marker || options.outDir || options.declarationDir) {
+      return null;
+    }
+    // In-place marker outputs can only compete with a sibling. Bound the
+    // possible imports by the inventory without reading excluded sources.
+    for (const name of snapshot.names) {
+      const file = toPosix(path.join(root, name));
+      if (SOURCE_EXT.test(name) && !inputPaths.has(key(file))) fileNames.push(file);
+    }
+  }
+  return { fileNames, inputPaths };
+}
+
+// Output paths of emitting Programs, including transitive imports: first the loaded
 // configurations with an explicit rootDir or composite, the only layout every
 // supported SDK predicts alike, then the others, which only mark a path
 // ambiguous. Without that layout, 5.x uses the common source directory and 6.0
 // the configuration directory, so both layouts count. All roots claim
 // outputs, so an excluded source can make an output ambiguous. Only a claim
 // for a source inside the effective rootDir is eligible.
-function* predictedOutputs(root, { configs, configFiles, inputs }, ambiguity) {
+function* predictedOutputs(root, { configs, configFiles, inputs, snapshot }, ambiguity) {
   const ignoreCase = !ts.sys.useCaseSensitiveFileNames;
   const fixed = ({ options }) => Boolean(options.rootDir || options.composite);
   const selected = ambiguity ? [...configs.filter(config => !fixed(config)), ...markerConfigs(root, configs, configFiles, inputs)]
     : configs.filter(fixed);
-  for (const { options, fileNames, marker, unknown } of selected) {
+  const key = file => ignoreCase ? file.toLowerCase() : file;
+  for (const config of selected) {
+    const { options, marker, unknown } = config;
     if (unknown) { yield { unknown }; continue; }
     if (options.noEmit || options.outFile) continue;
+    const members = outputInputs(root, config, inputs, snapshot, key);
+    if (!members) { yield { unknown: true }; continue; }
+    const { fileNames, inputPaths } = members;
     const configDir = path.dirname(options.configFilePath);
     const explicit = fixed({ options });
     // Without outDir or declarationDir, outputs sit beside their inputs in any layout.
@@ -489,7 +511,7 @@ function* predictedOutputs(root, { configs, configFiles, inputs }, ambiguity) {
         // outputs, so a single-file command line avoids a linear root lookup.
         for (const output of ts.getOutputFileNames({ options: layout, fileNames: [file] }, file, ignoreCase)) {
           // TypeScript never overwrites an input, such as an included JavaScript output.
-          if (!OUTPUT_EXT.test(output) || (ignoreCase ? output.toLowerCase() === file.toLowerCase() : output === file)) continue;
+          if (!OUTPUT_EXT.test(output) || inputPaths.has(key(output))) continue;
           const eligible = !marker && explicit && contains(rootDir, file);
           yield { output: toPosix(path.relative(root, output)), source, eligible };
         }
@@ -626,7 +648,7 @@ function resolve(record, containingFile, absRoot, fileSet, options, inputs, reso
   if (correction && correction.status !== 'selected') return { reason: 'unknown' };
   const result = correction ? null : ts.resolveModuleName(specifier, containingFile, options, inputs, undefined, undefined, resolutionMode);
   inputs.recordFailedLookups(result?.failedLookupLocations);
-  if (!isPathLike) probeOutputs(result?.failedLookupLocations, absRoot, inputs, outputs);
+  let lookupOptions = options, lookupHost = inputs;
   const resolvedFile = correction?.file || result?.resolvedModule?.resolvedFileName;
   if (!resolvedFile) return { reason: isPathLike ? 'unknown' : 'external' };
   if (resolvedFile.split(path.sep).join('/').includes('/node_modules/')) return { reason: 'external' };
@@ -644,10 +666,10 @@ function resolve(record, containingFile, absRoot, fileSet, options, inputs, reso
     // Resolve once more with a captured host that exposes only JS candidates.
     // Type declarations and TS substitutions cannot become runtime edges;
     // excluded-file boundaries remain checked against the captured file set.
-    const runtimeHost = { ...inputs, fileExists: file => !/\.[cm]?tsx?$/.test(file) && inputs.fileExists(file) };
-    const runtimeResult = ts.resolveModuleName(specifier, containingFile, { ...options, noDtsResolution: true }, runtimeHost, undefined, undefined, resolutionMode);
+    lookupHost = { ...inputs, fileExists: file => !/\.[cm]?tsx?$/.test(file) && inputs.fileExists(file) };
+    lookupOptions = { ...options, noDtsResolution: true };
+    const runtimeResult = ts.resolveModuleName(specifier, containingFile, lookupOptions, lookupHost, undefined, undefined, resolutionMode);
     inputs.recordFailedLookups(runtimeResult.failedLookupLocations);
-    if (!isPathLike) probeOutputs(runtimeResult.failedLookupLocations, absRoot, inputs, outputs);
     const runtime = runtimeResult.resolvedModule;
     const file = runtime?.resolvedFileName;
     if (!file || !/\.[cm]?js$/.test(file)) return { reason: 'unknown' };
@@ -660,9 +682,29 @@ function resolve(record, containingFile, absRoot, fileSet, options, inputs, reso
   // that package. Relative paths and aliases name the file itself and keep their
   // existing result; a JavaScript importer never links through a declaration.
   const declarationForJs = /\.d\.[cm]?ts$/.test(rel) && /\.[cm]?jsx?$/.test(containingFile);
-  const source = isPathLike ? null : outputs.source(rel, inputs.fileExists(path.join(absRoot, rel)),
-    declarationForJs || !namesEnclosingPackage(specifier, path.join(absRoot, rel), absRoot, inputs));
+  const file = path.join(absRoot, rel);
+  if (isPathLike || declarationForJs || !OUTPUT_EXT.test(rel) || !inputs.fileExists(file)
+    || !namesEnclosingPackage(specifier, file, absRoot, inputs)
+    || aliasSelected(specifier, containingFile, lookupOptions, lookupHost, resolutionMode, absRoot, rel)) {
+    return { reason: 'unknown' };
+  }
+  const source = outputs.source(rel);
   return source ? { to: source } : { reason: 'unknown' };
+}
+
+// Ask the same SDK whether the alias lookup alone selects this file. Hide
+// node_modules and self exports so a missed alias can still fall back to
+// package resolution, including when both routes would select the same file.
+function aliasSelected(specifier, containingFile, options, host, mode, root, rel) {
+  if (!options.paths && !options.baseUrl) return false;
+  const local = file => !toPosix(file).split('/').includes('node_modules');
+  const aliasHost = { ...host,
+    directoryExists: dir => local(dir) && host.directoryExists(dir),
+    fileExists: file => local(file) && host.fileExists(file),
+  };
+  const result = ts.resolveModuleName(specifier, containingFile, { ...options, resolvePackageJsonExports: false },
+    aliasHost, undefined, undefined, mode).resolvedModule;
+  return result && toPosix(path.relative(root, result.resolvedFileName)) === rel;
 }
 
 // Whether the specifier names the package whose package.json encloses the file.
@@ -679,28 +721,6 @@ function namesEnclosingPackage(specifier, file, absRoot, inputs) {
     if (dir === absRoot) break;
   }
   return false;
-}
-
-// Failed package lookups name paths below the importer's node_modules link.
-// Follow only that package directory link, and only to in-root real paths.
-function probeOutputs(locations, absRoot, inputs, outputs) {
-  for (const location of locations ?? []) {
-    if (!OUTPUT_EXT.test(location)) continue;
-    const parts = path.resolve(location).split(path.sep);
-    const at = parts.lastIndexOf('node_modules');
-    let file = parts.join(path.sep);
-    if (at >= 0) {
-      const end = at + (parts[at + 1]?.startsWith('@') ? 3 : 2);
-      if (end >= parts.length) continue;
-      const link = parts.slice(0, end).join(path.sep);
-      if (!outputs.links.has(link)) outputs.links.set(link, inputs.directoryExists(link) ? inputs.realpath(link) : null);
-      if (!outputs.links.get(link)) continue;
-      file = path.join(outputs.links.get(link), ...parts.slice(end));
-    }
-    const rel = path.relative(absRoot, file);
-    if (!contains(absRoot, file) || rel.split(path.sep).includes('node_modules')) continue;
-    outputs.probed(toPosix(rel), inputs.fileExists(file));
-  }
 }
 
 // TypeScript can prefer a declaration even for a runtime require. Check only

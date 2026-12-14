@@ -243,9 +243,6 @@ export function comparability(before, after, { beforeRepository = null, afterRep
     && JSON.stringify(before.tsSdks?.map(typescriptSdkIdentity).sort()) !== JSON.stringify(after.tsSdks?.map(typescriptSdkIdentity).sort())) {
     add('typescript-sdk-scope-changed', 'The selected TypeScript SDK packages or their provenance changed.');
   }
-  if (before.language === 'ts' && after.language === 'ts' && compiledOutputsChanged(before.tsCompiledOutputs, after.tsCompiledOutputs)) {
-    add('typescript-compiled-outputs-changed', 'A compiled output that package imports resolve through was built or removed between the runs.');
-  }
   if (before.language === 'go' && after.language === 'go') {
     const left = before.goBuildScope, right = after.goBuildScope;
     if (!left || !right) add('go-build-scope-missing', 'At least one Go run recorded no effective build scope; platform and build-tag selection cannot be compared.');
@@ -281,14 +278,6 @@ export function comparability(before, after, { beforeRepository = null, afterRep
   if (newParseErrors.length) add('parse-errors', `${newParseErrors.length} file${newParseErrors.length === 1 ? '' : 's'} failed to parse this time: ${newParseErrors.slice(0, 5).join(', ')}${newParseErrors.length > 5 ? ', …' : ''}.`);
   reasons.push(...externalComparisonReasons(before.external, after.external));
   return { comparable: reasons.some((r) => r.code !== 'go-build-scope-missing') ? false : reasons.length ? null : true, reasons };
-}
-
-// Imports consult different outputs as they change, like any resolution
-// input. Only an output both runs consulted with a different presence is a
-// build-state change rather than a code change.
-function compiledOutputsChanged(before = [], after = []) {
-  const present = new Map(before.map(output => [output.path, output.present]));
-  return after.some(output => present.has(output.path) && present.get(output.path) !== output.present);
 }
 
 const typescriptSdkIdentity = sdk => JSON.stringify([sdk?.version, sdk?.source, sdk?.status, sdk?.packagePath]);

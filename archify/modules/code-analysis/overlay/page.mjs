@@ -13,7 +13,7 @@ import { assertFactsMatch, documentDigest, factsSnapshotId } from '../lib/snapsh
 import { matchingPreviousPullRequest, retainVerificationBaselines, sameVerificationRepository, verificationContexts } from '../lib/verification-history.mjs';
 import { buildOverlay } from './inject.mjs';
 import { capturedSourceWriter } from '../lib/output.mjs';
-import { addCompiledOutputInputs, driftResolutionInputs } from '../lib/architecture-drift.mjs';
+import { driftResolutionInputs } from '../lib/architecture-drift.mjs';
 import { buildPullRequestView } from './pull-request.mjs';
 
 // Stage 4: delivered HTML + authored IR + graph → a new HTML with the analysis layer.
@@ -89,7 +89,6 @@ export function analyzeRepository({ root, ir = null, html = null, out, locale = 
     language, config, capturedOnly: source?.sourceKind === 'git-tree', onCapture,
   });
   onStage('facts');
-  if (resolutionInputs) addCompiledOutputInputs(resolutionInputs, facts);
   if (source) {
     facts.repository = { ...facts.repository, ...source };
     facts.repository.snapshotId = factsSnapshotId(facts);

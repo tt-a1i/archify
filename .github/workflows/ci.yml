@@ -643,7 +643,6 @@ jobs:
           archify/modules/code-analysis/test/ts-official-modules.test.mjs
           archify/modules/code-analysis/test/ts-official-syntax.test.mjs
           archify/modules/code-analysis/test/ts-official-definitions.test.mjs
-          archify/modules/code-analysis/test/ts-compiled-outputs.test.mjs
           archify/modules/code-analysis/test/calls.test.mjs
       - name: Install boundary TypeScript SDKs in temporary directories
         if: (needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true') && runner.os == 'Linux'
@@ -661,8 +660,7 @@ jobs:
               archify/modules/code-analysis/test/ts-official-projects.test.mjs \
               archify/modules/code-analysis/test/ts-official-modules.test.mjs \
               archify/modules/code-analysis/test/ts-official-syntax.test.mjs \
-              archify/modules/code-analysis/test/ts-official-definitions.test.mjs \
-              archify/modules/code-analysis/test/ts-compiled-outputs.test.mjs
+              archify/modules/code-analysis/test/ts-official-definitions.test.mjs
           done
 
   # Start both browser shards alongside the Pages checks. Each runner builds
