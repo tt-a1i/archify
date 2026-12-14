@@ -211,6 +211,7 @@
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
           "arrowheadCollisions": 0,
+          "frameTitleMasks": 1,
           "containerBorderRuns": 0,
           "labelRouteClearanceIssues": 0,
           "labelCanvasOverflowIssues": 0,
@@ -236,6 +237,28 @@
           "microSegmentPx": 8
         },
         "routeReview": {
+          "frameTitleMasks": [
+            {
+              "frame": {
+                "kind": "region",
+                "id": "2"
+              },
+              "label": "AWS eu-west-1 / disaster recovery",
+              "relationship": {
+                "from": "postgres",
+                "to": "replica",
+                "label": "cross-region WAL",
+                "collectionIndex": 9,
+                "artifactIndex": 10
+              },
+              "labelRect": {
+                "x": 1010.1,
+                "y": 602,
+                "width": 185.8,
+                "height": 16
+              }
+            }
+          ],
           "crossings": [],
           "detours": []
         },
@@ -803,6 +826,7 @@
         "metrics": {
           "rawCrossings": 0,
           "counterflowPairs": 0,
+          "sharedFlowPairs": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
@@ -1080,6 +1104,7 @@
         "metrics": {
           "rawCrossings": 0,
           "counterflowPairs": 0,
+          "sharedFlowPairs": 0,
           "properCrossings": 0,
           "resolvedCrossovers": 0,
           "ambiguousCorridors": 0,
