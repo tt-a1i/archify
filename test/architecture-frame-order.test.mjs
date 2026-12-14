@@ -80,6 +80,22 @@ test('several client frames can face a shared subsystem without stretching its i
   assert.ok(layout.connections.filter(edge => edge.points.length === 2).length >= 8);
 });
 
+test('clients with callbacks face the service row and leave the far side for storage', () => {
+  const frames = [['app'], ['api', 'stream', 'queue', 'pool'], ['indexer', 'checker'], ['runs', 'files']];
+  const types = { app: 'frontend', indexer: 'external', checker: 'external', runs: 'database', files: 'database' };
+  const links = [
+    ['app', 'api'], ['app', 'stream'], ['api', 'queue'], ['queue', 'pool'],
+    ['stream', 'pool'], ['pool', 'stream'], ['pool', 'indexer'], ['pool', 'checker'],
+    ['indexer', 'api'], ['checker', 'api'], ['queue', 'runs'], ['pool', 'runs'], ['api', 'files'],
+  ];
+  const layout = checkedFrameLayout(
+    frames.flat().map(id => ({ id, type: types[id] || 'backend', label: id })),
+    links.map(([from, to], i) => ({ id: 'c' + i, from, to, label: 'Data' })), frames, 2,
+  );
+  assert.ok(layout.connections.filter(edge => edge.points.length === 2).length >= 8);
+  assert.ok(layout.connections.every(edge => edge.points.length <= 4));
+});
+
 test('staggered frame rows share the reader width without dropping the external publisher', () => {
   const frames = [
     ['catalog', 'widgets', 'pages'], ['upstream', 'issues', 'fetch', 'cache'],

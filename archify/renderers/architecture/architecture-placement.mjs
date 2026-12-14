@@ -165,7 +165,8 @@ export function createPlacementPasses({
     }).size;
     let best, attempts = 0;
     const plans = fitWidth ? alignFrameRows(initial, connections) : frameBandPlacements(initial, connections);
-    for (const { moved, routingOptions, fold } of plans) {
+    for (const plan of plans) {
+      const { moved, routingOptions, fold } = plan;
       const frame = frameLayout(moved, baseline.area * (fold ? 1.25 : 1));
       if (!frame) continue;
       if (++attempts > 6) break;
@@ -181,7 +182,7 @@ export function createPlacementPasses({
         // never add crossings or sprawl onto a larger canvas.
         if (count > pairs.length || proposal.bends > baseline.bends + 4
           || proposal.spans.length > baseline.spans.length * 1.2 || proposal.area > baseline.area) continue;
-      } else if (!improvesFrameBands(proposal, baseline, count, fold, initial.viewBox[1])) continue;
+      } else if (!improvesFrameBands(proposal, baseline, count, plan, initial.viewBox[1])) continue;
       const score = [count, Number(crossesUnrelatedFrame(proposal.next)), proposal.budget.maxBends,
         proposal.bends, -proposal.next.routes.filter(route => route.points.length === 2).length, proposal.spans.length];
       if (best && !betterScore(score, best.score)) continue;

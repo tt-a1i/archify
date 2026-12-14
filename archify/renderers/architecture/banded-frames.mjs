@@ -2,8 +2,10 @@ import { move } from './structured-subtree-candidates.mjs';
 import { READABLE_FRAME_GAP, horizontalLabelClearance } from './routing-geometry.mjs';
 import { centers } from './frame-spine.mjs';
 
-// Disjoint frames admit two useful layouts. Fold a tall chain of small
-// frames into a grid, or align several clients above their shared frame.
+const crossingCost = 46;
+
+// Fold a tall chain of disjoint frames into a grid, or line up clients
+// and downstream groups on opposite sides of their shared frame.
 // Leave nested frames and authored geometry to the existing placement.
 function frameBands({ boxes, titles, viewBox: [widthPx, heightPx] }, connections) {
   const groups = titles.boundaries.map(frame => frame.wraps).sort((a, b) => b.length - a.length);
@@ -25,8 +27,21 @@ function frameBands({ boxes, titles, viewBox: [widthPx, heightPx] }, connections
   const [core, ...peers] = groups;
   const front = peers.flat();
   const width = Math.max(front.length, Math.ceil(Math.sqrt(1.2 * core.length)));
-  if (width > 5 || core.length <= width) return;
   if (peers.some(group => !group.some(id => core.some(to => adjacent.get(id).has(to))))) return;
+  if (core.length <= width) {
+    // The outer groups would dictate the width. A group that calls back
+    // into the service needs access to the client side of the row.
+    if (core.length > 5 || members.length !== boxes.size) return;
+    const clients = [], sinks = [];
+    for (const group of peers) {
+      const emits = connections.some(({ from, to }) => group.includes(from) && !group.includes(to));
+      (emits ? clients : sinks).push(group);
+    }
+    const below = sinks.flat();
+    if (!below.length || !clients.length || Math.max(below.length, clients.flat().length) > core.length) return;
+    return { core, peers: clients, below, sinks, above: [], width: core.length, adjacent };
+  }
+  if (width > 5) return;
   const above = [], below = [];
   for (const id of boxes.keys()) {
     if (front.includes(id) || core.includes(id)) continue;
@@ -60,7 +75,7 @@ function gridCost(cells, edges, fold) {
     }
     for (let j = 0; j < i; j++) {
       const [p, q] = edges[j];
-      if (side(a, b, p) * side(a, b, q) < 0 && side(p, q, a) * side(p, q, b) < 0) result += 46;
+      if (side(a, b, p) * side(a, b, q) < 0 && side(p, q, a) * side(p, q, b) < 0) result += crossingCost;
     }
   }
   return result;
@@ -69,15 +84,18 @@ function gridCost(cells, edges, fold) {
 // Swap cells within a band, including its empty slots. Try both orientations
 // and rotate the initial degree order to escape local minima. Keep client
 // frames contiguous. Only the cheapest distinct grids reach the router.
-function orders({ above, peers, core, below, width, adjacent, fold }, connections) {
+function orders({ above, peers, core, below, width, adjacent, fold, sinks }, connections) {
   const cells = new Map([...adjacent.keys()].map(id => [id, { id }]));
   const edges = connections.map(c => [cells.get(c.from), cells.get(c.to)]);
-  const groups = (fold || peers).filter(group => group.length > 1).map(group => group.map(id => cells.get(id)));
+  const front = peers.flat();
+  const runs = sinks ? [...peers, ...sinks, front, below] : fold || peers;
+  const groups = runs.filter(group => group.length > 1).map(group => group.map(id => cells.get(id)));
   const all = [...cells.values()];
+  const entries = sinks ? all.filter(c => !edges.some(([, to]) => to === c)) : [];
   const variants = new Map();
   const layer = list => Array.from({ length: Math.ceil(list.length / width) * width },
     (_, i) => cells.get(list[i]) ?? {});
-  const bands = [layer(above), layer(peers.flat()), layer(core), layer(below)];
+  const bands = [layer(above), layer(front), layer(core), layer(below)];
   const swaps = bands.flatMap(row => row.flatMap((a, i) => row.slice(i + 1).map(b => [a, b])));
   function exchange(a, b) {
     [a.x, b.x] = [b.x, a.x];
@@ -85,6 +103,8 @@ function orders({ above, peers, core, below, width, adjacent, fold }, connection
   }
   const cost = () => {
     let penalty = 0;
+    // Favor a left-hand entry, charging one crossing per displaced column.
+    for (const entry of entries) penalty += crossingCost * entry.x;
     for (const group of groups) {
       if (fold) {
         const [a, b] = group;
@@ -135,10 +155,9 @@ function orders({ above, peers, core, below, width, adjacent, fold }, connection
   return [...variants.values()].sort((a, b) => a.score - b.score);
 }
 
-function foldFrames(boxes, positions, connections) {
-  const gap = Math.min(112, Math.max(88, ...connections.map(horizontalLabelClearance)));
-  const x = centers(boxes, new Map([...positions].map(([id, c]) => [id, c.x])), 'width', gap);
-  const y = centers(boxes, new Map([...positions].map(([id, c]) => [id, c.y])), 'height', 84);
+function packGrid(boxes, positions, gapX, gapY) {
+  const x = centers(boxes, new Map([...positions].map(([id, c]) => [id, c.x])), 'width', gapX);
+  const y = centers(boxes, new Map([...positions].map(([id, c]) => [id, c.y])), 'height', gapY);
   return new Map([...boxes].map(([id, box]) => {
     const cell = positions.get(id);
     return [id, move(box, x.get(cell.x) - box.width / 2, y.get(cell.y) - box.height / 2)];
@@ -165,9 +184,11 @@ export function* frameBandPlacements(scene, connections) {
   if (!plan) return;
   const { boxes } = scene;
   const candidates = orders(plan, connections);
-  if (plan.fold) {
+  if (plan.fold || plan.sinks) {
+    const split = Boolean(plan.sinks);
+    const gap = split ? 8 * READABLE_FRAME_GAP : Math.min(112, Math.max(88, ...connections.map(horizontalLabelClearance)));
     for (const { pos } of candidates.slice(0, 24)) {
-      yield { moved: foldFrames(boxes, pos, connections), fold: true };
+      yield { moved: packGrid(boxes, pos, gap, split ? gap : 84), fold: Boolean(plan.fold), split };
     }
     return;
   }
@@ -200,8 +221,11 @@ export function* frameBandPlacements(scene, connections) {
 // A fold is useful only if it substantially reduces scrolling and keeps
 // every path clear. For a busy shared frame, require less ink as well as
 // fewer crossings, even if one more route needs a third or fourth bend.
-export function improvesFrameBands(proposal, baseline, crossings, fold, originalHeight) {
+export function improvesFrameBands(proposal, baseline, crossings, { fold, split }, originalHeight) {
   if (proposal.bends > baseline.bends + 2) return false;
+  // A single service row can use facing ports on both sides. Reject a
+  // compact grid if it needs a perimeter route or leaves a busy junction.
+  if (split && (crossings > 2 || proposal.budget.maxBends > 2 || proposal.bends > baseline.bends)) return false;
   if (fold) {
     return crossings === 0 && proposal.budget.maxBends <= 2
       && proposal.next.viewBox[1] <= originalHeight * 0.75
