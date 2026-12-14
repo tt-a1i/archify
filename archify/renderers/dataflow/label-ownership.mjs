@@ -25,12 +25,14 @@ function* placements(label, [[x, y], [endX, endY]], terminal = false) {
   }
   if (!horizontal) {
     for (const side of [-1, 1]) yield place(cx + side * (width / 2 + 6), cy, 6);
-    // A nearby turn can occupy the midpoint. Retain the existing height
-    // along the shaft and trim only the spare width of the label plate.
+    // A nearby turn can occupy the midpoint. Slide the plate towards
+    // its own shaft at the existing height before trimming spare width.
     const center = label.y + height / 2;
-    const span = Math.max(minimumWidth(label.label), width - 4);
-    if (span < width && center >= Math.min(y, endY) && center <= Math.max(y, endY)) {
-      yield place(cx + Math.sign(label.lx - cx) * (span / 2 + 5), center, 5, { width: span, height });
+    const side = Math.sign(label.lx - cx);
+    if (side && center >= Math.min(y, endY) && center <= Math.max(y, endY)) {
+      if (center !== cy) yield place(cx + side * (width / 2 + 6), center, 6);
+      const span = Math.max(minimumWidth(label.label), width - 4);
+      if (span < width) yield place(cx + side * (span / 2 + 5), center, 5, { width: span, height });
     }
   } else {
     const gap = terminal ? 5 : 6;

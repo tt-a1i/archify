@@ -236,6 +236,36 @@ function fitsGrid(before, after) {
     && b.width <= a.width + layout.labelH && b.height <= a.height + pitch + layout.labelH;
 }
 
+function routeLengths({ routes }) {
+  let direct = 0, longest = 0, longestDetour = 0, totalDetour = 0;
+  for (const { length, stretch, bends } of routes.values()) {
+    if (!bends) direct++;
+    const extra = length - length / stretch;
+    longest = Math.max(longest, length);
+    longestDetour = Math.max(longestDetour, extra);
+    totalDetour += extra;
+  }
+  return { direct, longest, longestDetour, totalDetour };
+}
+
+// A short connector around a neighbour can have a large stretch ratio.
+// Assess the extra distance in pixels. Allow up to one more row for a
+// grid that reduces both crossings and bends without adding total ink.
+export function clearerGrid(before, after) {
+  const a = before.routing, b = after.routing;
+  const pitch = rowTops[1] - rowTops[0];
+  if (!a || !b || b.crossings >= a.crossings || b.bends >= a.bends || after.distance > before.distance
+    || b.width > a.width + layout.labelH || b.height > a.height + pitch + layout.labelH
+    || b.mergedTurns > a.mergedTurns || b.touchingTurns > a.touchingTurns
+    || after.budget.maxBends > before.budget.maxBends) return false;
+  const prev = routeLengths(a), next = routeLengths(b);
+  return next.direct >= prev.direct && next.longest <= prev.longest + layout.colGap
+    && next.longestDetour <= prev.longestDetour + pitch && next.totalDetour <= prev.totalDetour + layout.colGap
+    && sharedCorridorCount(b) <= sharedCorridorCount(a)
+    && detachedFlowLabels(b.routes, 0).size <= detachedFlowLabels(a.routes, 0).size
+    && clearsTurns(a, b, 1);
+}
+
 export function clearsRowCrossing(before, after, outside) {
   const a = before.routing, b = after.routing;
   if (!b || b.crossings >= a.crossings || b.bends > a.bends + 2 || after.distance > before.distance * 1.08

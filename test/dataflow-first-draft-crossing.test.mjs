@@ -168,6 +168,28 @@ test('a through route and a vertical transfer can both reach a terminal fan with
   }
 });
 
+test('an already routed grid can remove crossings even when it changes which pair crosses', () => {
+  const groups = [['check', 'plan'], ['input', 'change', 'commit'], ['sync'], ['browse'], ['queue', 'store', 'view', 'log']];
+  const edges = [['queue', 'view', '加入计划并确认'], ['view', 'queue'], ['store', 'view'], ['queue', 'store'],
+    ['log', 'store', '审核记录'], ['queue', 'log', 'Event'], ['check', 'commit'], ['input', 'plan'], ['plan', 'change'],
+    ['commit', 'sync'], ['input', 'sync'], ['view', 'browse'], ['browse', 'log'], ['check', 'store']];
+  const draw = verify => routeGrid(groups.flatMap((ids, stage) => ids.map(id => [id, stage])),
+    edges.map(([from, to, label = 'Data']) => [from, to, label]), ['A', 'B', 'C', 'D', 'E'], verify);
+  const verified = new Set();
+  const paths = draw((svg, _, { complete } = {}) => {
+    if (complete) {
+      assert.ok(!verified.has(svg), 'check each unchanged SVG only once');
+      verified.add(svg);
+    }
+    return true;
+  });
+  assert.ok([...verified].some(svg => JSON.stringify(routes(svg).map(path => path.points)) === JSON.stringify(paths)));
+  assertSeparateTracks(paths, edges, 1);
+  assert.ok(paths.reduce((sum, path) => sum + path.length - 2, 0) <= 18);
+  assert.ok(paths.filter(path => path.length === 2).length >= 7);
+  assert.deepEqual(draw(() => false), draw(), 'reject the alternative when the final check is unavailable or fails');
+});
+
 test('a shorter gap route cannot displace a row order with separate tracks', () => {
   const groups = [['item0', 'item1', 'item2', 'item3', 'item4'], ['issue', 'check'], ['signed', 'records'],
     ['part0', 'part1', 'part2'], ['out0', 'out1', 'out2']];

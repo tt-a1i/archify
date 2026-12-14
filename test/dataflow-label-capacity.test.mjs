@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { repairLabelRoutes } from '../archify/renderers/dataflow/joint-label-routing.mjs';
 import { flowLabelSize, wrapBlockedFlowLabels } from '../archify/renderers/dataflow/label-capacity.mjs';
+import { placeDetachedLabels } from '../archify/renderers/dataflow/label-ownership.mjs';
 import { rectsOverlap, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 
 function fixture(text = '保存 / 复制结果') {
@@ -59,6 +60,21 @@ test('classification retains its own full row and an unavailable slot remains a 
   assert.equal(result.lines.join(''), classified.labels[0].label);
   const blocked = fixture(); blocked.components.push({ x: 205, y: 0, width: 92, height: 300 });
   assert.deepEqual(wrapBlockedFlowLabels(blocked), blocked.labels, 'do not silently clip or drop text when capacity is exhausted');
+});
+
+test('a short caption can approach a vertical arrow above a crossing without shrinking', () => {
+  const relation = { from: 'session', to: 'reader', label: 'Read' };
+  const label = { relation, label: relation.label, ...flowLabelSize(relation), x: 258, y: 307, lx: 275, ly: 318 };
+  const own = [[306, 356], [306, 300]], peer = [[530, 332], [100, 332]];
+  const routes = new Map([
+    [relation, { points: own, stroke: 1.4, rect: label }],
+    [{ from: 'source', to: 'sink' }, { points: peer, stroke: 1.4 }],
+  ]);
+  const [moved] = placeDetachedLabels(new Set([relation]), routes, [], [label], [640, 480]);
+  const gap = ([start, end]) => segmentRectClearanceWithin({ start, end }, moved, Infinity);
+  assert.ok(gap(own) < gap(peer) && gap(own) >= 4);
+  assert.equal(moved.y, label.y);
+  assert.equal(moved.width, label.width);
 });
 
 test('a classified label moves closer to its own fixed route in both Full and Read', () => {

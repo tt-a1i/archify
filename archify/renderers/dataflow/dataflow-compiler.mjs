@@ -14,7 +14,7 @@ import { createDataflowProposals, labelEditFits } from './dataflow-proposals.mjs
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { captionBypasses } from './label-ownership.mjs';
 import { clearsTurns, separateCounterflows, sharedCorridorCount } from './return-routing.mjs';
-import { rowBypasses, clearsRowCrossing, compactColumn, crowdedRowOptions } from './row-bypasses.mjs';
+import { rowBypasses, clearsRowCrossing, compactColumn, crowdedRowOptions, clearerGrid } from './row-bypasses.mjs';
 import { clearCrowdedTracks } from './crowded-tracks.mjs';
 
 import { asArray, anchor, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
@@ -75,12 +75,30 @@ function finishLayout(scene, verified) {
   // A shorter local detour can hide the congestion that triggers a much
   // better row order. Keep gap routes until after the whole-grid search.
   const straight = scene.straighten?.(accept);
-  return scene.improveRows?.(straight ?? scene) ?? straight ?? scene.clearTracks?.(accept);
+  const finished = scene.improveRows?.(straight ?? scene) ?? straight ?? scene.clearTracks?.(accept);
+  const chosen = finished ?? scene;
+  // A local edit must not move a crossing to another pair. When whole
+  // columns move, compare the finished grids, including rounded corners.
+  if (chosen.crossings && scene.alternatives?.length) {
+    scene.alternatives.sort((a, b) => a.crossings - b.crossings || a.bends - b.bends);
+    for (const next of scene.alternatives) {
+      if (next.crossings >= chosen.crossings) break;
+      if (clearerGrid(chosen, next) && accept(next)) return next;
+    }
+  }
+  return finished;
 }
 
 function compileDataflowScene(options, { verifyBase = false } = {}) {
-  const verified = candidate => !options.verifyRenderedSvg
-    || options.verifyRenderedSvg(candidate.svg, options.dataflow, { complete: true });
+  // A candidate may win a local comparison and then a global one.
+  // Recheck after any change to the SVG, including label-only edits.
+  const approved = new Set();
+  function verified({ svg }) {
+    if (!options.verifyRenderedSvg || approved.has(svg)) return true;
+    if (!options.verifyRenderedSvg(svg, options.dataflow, { complete: true })) return false;
+    approved.add(svg);
+    return true;
+  }
   const scene = compileDataflowRows(options, verified);
   const finished = finishLayout(scene, verified);
   if (finished) return finished;
@@ -203,8 +221,14 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
     if (compact && compact.crossings < chosen.crossings && compact.bends <= chosen.bends
       && compact.budget.maxBends <= chosen.budget.maxBends && compact.distance <= chosen.distance * 1.08
       && (!chosen.svg.includes(' data-legend=""') || compact.svg.includes(' data-legend=""'))) return compact;
+    // Keep already-routed alternatives for a final comparison. Do not
+    // repeat the row search or route any additional diagrams.
+    const alternatives = [];
     function tryRows(rows, accept, routing) {
-      return checkedRows(rows, routing, next => accept(chosen, next, routing?.outside) ? next : undefined);
+      return checkedRows(rows, routing, next => {
+        if (verifyRenderedSvg && next.routing && next.crossings < chosen.crossings) alternatives.push(next);
+        return accept(chosen, next, routing?.outside) ? next : undefined;
+      });
     }
     // Try a wider distribution when a blocked stage forces several
     // turns along one shaft. Then target any remaining intersections.
@@ -234,7 +258,7 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
       }
       return result;
     }
-    return best.crossings ? { ...best, improveRows } : best;
+    return best.crossings ? { ...best, improveRows, alternatives } : best;
   } catch (failure) {
     if (!layoutFailure(failure)) throw failure;
     const compact = compactExchange();
