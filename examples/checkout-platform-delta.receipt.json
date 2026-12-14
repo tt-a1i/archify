@@ -219,8 +219,8 @@
     "Boundary identity is conservatively derived from kind + label."
   ],
   "artifact": {
-    "sha256": "405a4207dcd5c773d3e49a6274905530848edcc9b9ace49dfb088edd64f868e4",
-    "bytes": 3354604
+    "sha256": "c1ef53253c8db009aebb5e74c06a313cb9b228c33f1762eb65b584d991990d40",
+    "bytes": 3354990
   },
   "validation": {
     "checksPassed": 28,

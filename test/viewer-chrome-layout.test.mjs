@@ -190,6 +190,8 @@ async function finalGeometry(browser, sessionId) {
       minimumProjectedNodeTextPx: minimumProjectedNodeTextPx,
       stageGap: navRect && stageRect ? navRect.top - stageRect.bottom : null,
       dockStageIntersectionArea: stageDockIntersectionArea,
+      legendItemOverlaps: Array.from(svg.querySelectorAll('[data-legend-semantic-kind]'))
+        .filter(item => area(item.getBoundingClientRect(), navRect) > 0).map(item => item.textContent),
       legendDockIntersectionArea: stageDockIntersectionArea > 0 ? area(legendRect, navRect) : 0,
       semanticDockIntersectionArea: semanticDockIntersectionArea,
       legendLensIntersectionArea: area(legendRect, lensRect),
@@ -367,6 +369,7 @@ test('Dock Safe Rail resolves a forced Legend collision across the shared diagra
       await waitForLayout(browser, sessionId);
       const receipt = await finalGeometry(browser, sessionId);
       assert.ok(receipt.reserve > 0, `${mode}: ${JSON.stringify(receipt)}`);
+      assert.deepEqual(receipt.legendItemOverlaps, [], mode);
       assert.equal(receipt.legendDockIntersectionArea, 0, `${mode}: ${JSON.stringify(receipt)}`);
       assert.ok(receipt.stageGap >= 9, `${mode}: ${JSON.stringify(receipt)}`);
     }
@@ -1304,3 +1307,25 @@ test('theme switches repaint the page and diagram without dropping the desktop r
 });
 
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
+
+test('the lifted desktop toolbar leaves every lifecycle legend item exposed', {
+  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
+}, async t => {
+  const browser = await pool.acquire();
+  t.after(() => browser.close());
+  const session = await load(browser, render('lifecycle', CASES.lifecycle), { width: 1440, height: 900 });
+  // Put the last item at the viewport floor where the toolbar would float.
+  await evaluate(browser, session, `(() => {
+    const panel = document.querySelector('.diagram-container');
+    const nav = panel.querySelector('.diagram-nav');
+    const last = [...panel.querySelectorAll('[data-legend-semantic-kind]')].at(-1).getBoundingClientRect();
+    panel.style.transform = 'translateY(' + (innerHeight - 40 - last.top) + 'px)';
+    nav.style.right = 'auto';
+    nav.style.left = (last.left - panel.getBoundingClientRect().left) + 'px';
+    window.dispatchEvent(new Event('resize'));
+  })()`);
+  await waitForLayout(browser, session);
+  const receipt = await finalGeometry(browser, session);
+  assert.deepEqual(receipt.legendItemOverlaps, []);
+  assert.ok(receipt.navBottom > 900, 'toolbar stays below the legend until scrolled into view');
+});

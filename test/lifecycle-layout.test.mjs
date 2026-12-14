@@ -1231,3 +1231,23 @@ test('a wide terminal fan keeps its complete paths and readable text in a multi-
   }
   assert.ok(Number(svg.match(/viewBox="0 0 (\d+) /)[1]) <= 1346);
 });
+
+test('a branch descends beside a tall terminal fan without an empty row', async () => {
+  const exits = ['fail', 'cancel', 'retry', 'expire', 'stop', 'finish', 'close'];
+  const doc = base({
+    mainPath: ['start', 'work', 'done'],
+    states: ['start', 'work', 'done', 'hold', 'replay', ...exits].map(id => state(id)),
+    transitions: [
+      { from: 'start', to: 'work' }, { from: 'work', to: 'done' },
+      { from: 'work', to: 'hold' }, { from: 'hold', to: 'replay' },
+      ...exits.map(to => ({ from: 'work', to })),
+    ],
+  });
+  const { svg, code, stderr } = await render(doc);
+  assert.equal(code, 0, stderr);
+  assert.match(svg, /data-terminal-flow=/);
+  const hold = box(svg, 'hold');
+  const gap = box(svg, 'replay').y - hold.y - hold.height;
+  assert.ok(gap > 0 && gap <= hold.height, String(gap));
+  assert.ok(points(svg, 'hold', 'replay').length >= 2);
+});

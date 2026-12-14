@@ -855,6 +855,11 @@ export class ChromeVisualBrowser {
         : window.Archify && Archify.viewerChromeLayout && typeof Archify.viewerChromeLayout.dockRect === 'function'
           ? Archify.viewerChromeLayout.dockRect()
           : navigationDock.getBoundingClientRect();
+      var displayedDock = navigationDock && navigationDock.getBoundingClientRect();
+      var itemOverlap = legend ? Array.from(legend.querySelectorAll('[data-legend-semantic-kind]'))
+        .reduce(function (area, item) {
+          return Math.max(area, intersectionArea(item.getBoundingClientRect(), displayedDock));
+        }, 0) : 0;
       var stageDockIntersectionArea = intersectionArea(stageRect, navigationDockRect);
       var viewerChromeReceipt = window.Archify && Archify.viewerChromeLayout
         && typeof Archify.viewerChromeLayout.receipt === 'function'
@@ -954,9 +959,8 @@ export class ChromeVisualBrowser {
         minimumProjectedNodeTextOwner: minimum ? minimum.owner : null,
         hasLegend: Boolean(legendRect && legendRect.width && legendRect.height),
         hasNavigationDock: Boolean(navigationDockRect && navigationDockRect.width && navigationDockRect.height),
-        legendDockIntersectionArea: stageDockIntersectionArea > 0
-          ? intersectionArea(legendRect, navigationDockRect)
-          : 0,
+        legendDockIntersectionArea: Math.max(itemOverlap, stageDockIntersectionArea > 0
+          ? intersectionArea(legendRect, navigationDockRect) : 0),
         dockStageIntersectionArea: stageDockIntersectionArea,
         dockStageGap: stageRect && navigationDockRect ? navigationDockRect.top - stageRect.bottom : null,
         viewerChromeRequiredGap: viewerChromeReceipt ? viewerChromeReceipt.gap : null,

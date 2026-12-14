@@ -289,7 +289,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const fitted = fitBranches();
     if (fitted) return fitted;
   }
-  const tightRows = shortRows || (rowCount >= 4 && lifecycle.cards?.length);
+  const tightRows = grid || shortRows || (rowCount >= 4 && lifecycle.cards?.length);
   const baseSpacing = {
     spineGap: compactSpine ? 40 : 72, rowGap: ROW_GAP,
     drop: tightRows ? STATE_H / 2 : 58, firstTrack: tightRows ? PORT_PAD : 34,
@@ -754,7 +754,16 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
         state.height = rowHeights[row];
         state.cy = state.y + state.height / 2;
       }
-      const bottom = rowTop[row] + Math.max(rowHeights[row], row === 1 && grid ? grid.height : 0);
+      // A separate branch can descend beside a terminal fan. Keep the full
+      // frame clearance if a state or a horizontal track enters its columns.
+      const besideFan = row === 1 && grid && rowCount === 3 && (() => {
+        const left = grid.slots[0].state.x - grid.slots[0].x - framePad;
+        const right = left + grid.width + 2 * framePad;
+        const outside = (lo, hi) => hi + CLEARANCE <= left || lo - CLEARANCE >= right;
+        return rows[2].every(state => outside(state.x, state.x + state.width))
+          && runs.every(run => run.connector.gap < 1 || outside(run.lo, run.hi));
+      })();
+      const bottom = rowTop[row] + Math.max(rowHeights[row], row === 1 && grid && !besideFan ? grid.height : 0);
       // The compact option reserves frame padding only below the main
       // path. Lower tracks already reserve the measured caption heights.
       const inset = firstTrack + (shortRows && row > 0 ? 0 : frameClearance);
@@ -883,6 +892,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const boxes = [...states.values(), ...placed.placedLabels.values()];
     const contentBottom = Math.max(
       ...boxes.map((box) => box.y + box.height),
+      ...(grid ? frames.map(frame => frame.y + frame.height) : []),
       ...[...routes.values()].flatMap((route) => route.points.map((point) => point[1])),
     );
     const contentRight = Math.max(...boxes.map((box) => box.x + box.width));
