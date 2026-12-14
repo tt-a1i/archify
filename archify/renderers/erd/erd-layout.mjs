@@ -11,10 +11,11 @@ import {
   DEFAULT_ER_GRID, ERD_PORT_SPACING, GLYPH_HALF_HEIGHT, MARKER_GLYPH_WIDTH, PORT_INSET,
   bandedLayout, entityHeight, erGridLayout, resolveEntityPos, resolvedEntityWidth,
 } from './grid.mjs';
+import { flowDomainTops } from './domain-placement.mjs';
 import { needsGridPlacement, placementCandidates } from './grid-placement.mjs';
 import { asArray } from '../shared/geometry.mjs';
 
-export function createErdLayout({ er, template, sourceEvidence, discoverFixes, cells, fan }) {
+export function createErdLayout({ er, template, sourceEvidence, discoverFixes, cells, fan, flow }) {
   function renderableRelationship(relationship) {
     return entities.has(relationship.from) && entities.has(relationship.to);
   }
@@ -246,27 +247,33 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
     }
     const byId = new Map(measuredEntities.map((entity) => [entity.id, entity]));
     const gaps = new Map();
+    const tracks = new Map();
     for (const relationship of rawRelationships) {
       if (!relationship.label) continue;
       const from = byId.get(relationship.from);
       const to = byId.get(relationship.to);
       if (![from?.col, to?.col].every(Number.isInteger) || Math.abs(from.col - to.col) !== 1) continue;
       const gap = Math.min(from.col, to.col);
+      // Offset rows need independent tracks for bent, labelled links.
+      if (flow && from.row !== to.row) tracks.set(gap, (tracks.get(gap) ?? 0) + 1);
       const demand = labelGap(relationship);
       gaps.set(gap, Math.max(gaps.get(gap) || 0, demand));
     }
+    for (const [gap, count] of tracks) gaps.set(gap, gaps.get(gap) + (count - 1) * ERD_PORT_SPACING);
     return gaps.size ? gaps : null;
   }
 
   const bands = grid ? bandedLayout(measuredEntities, grid, { columnGaps: labelColumnGaps() }) : null;
 
   function placeEntities(tables, bands) {
+    const tops = flow && flowDomainTops(tables, grid);
     return new Map(tables.map((entity) => {
       // An automatic spanning row has one cell covering both columns.
       // Reuse the midpoint calculation without authoring a half-column.
-      const centered = fan && (fan.spans.has(entity.row) || fan.hub.id === entity.id);
+      const centered = (flow && entity.span === 2) || fan && (fan.spans.has(entity.row) || fan.hub.id === entity.id);
       const placement = centered ? { ...entity, col: 0.5 } : entity;
-      const [x, y] = resolveEntityPos(placement, grid, bands);
+      const [x, baseline] = resolveEntityPos(placement, grid, bands);
+      const y = flow ? tops.get(entity.id) : baseline;
       return [entity.id, { ...entity, x, y, cx: x + entity.width / 2, cy: y + entity.height / 2 }];
     }));
   }
@@ -297,6 +304,14 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
     const rows = members.map((entity) => entity.row);
     const cells = new Set(members.map((entity) => `${entity.row}:${entity.col}`));
     if (cells.size !== members.length) return false;
+    if (flow) {
+      for (const entity of members) {
+        if (entity.span !== 2) continue;
+        if (cells.has(`${entity.row}:1`)) return false;
+        cols.push(1);
+        cells.add(`${entity.row}:1`);
+      }
+    }
     const box = (Math.max(...cols) - Math.min(...cols) + 1) * (Math.max(...rows) - Math.min(...rows) + 1);
     const spans = fan && Math.min(...cols) !== Math.max(...cols)
       ? members.filter(member => fan.spans.has(member.row)).length : 0;

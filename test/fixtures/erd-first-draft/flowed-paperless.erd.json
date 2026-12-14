@@ -1,0 +1,1041 @@
+{
+  "schema_version": 1,
+  "diagram_type": "erd",
+  "meta": {
+    "title": "Paperless-ngx 文档核心 ER 模型",
+    "subtitle": "基于 src/documents/models.py 与当前迁移；提交 8afd3d5a56d6e254d46444c28c9fb8ed3e0def40",
+    "locale": "zh-CN",
+    "output": "output.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/paperless-ngx/paperless-ngx.git",
+      "provider": "github",
+      "revision": "8afd3d5a56d6e254d46444c28c9fb8ed3e0def40"
+    }
+  },
+  "layout": {
+    "mode": "grid",
+    "gapY": 80
+  },
+  "entities": [
+    {
+      "id": "document",
+      "label": "documents_document",
+      "sublabel": "Document",
+      "tag": "文档主表",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "integer",
+          "key": "pk"
+        },
+        {
+          "name": "title",
+          "type": "varchar(128)"
+        },
+        {
+          "name": "correspondent_id",
+          "type": "integer",
+          "key": "fk",
+          "references": "correspondent.id"
+        },
+        {
+          "name": "document_type_id",
+          "type": "integer",
+          "key": "fk",
+          "references": "document_type.id"
+        },
+        {
+          "name": "storage_path_id",
+          "type": "integer",
+          "key": "fk",
+          "references": "storage_path.id"
+        },
+        {
+          "name": "owner_id",
+          "type": "integer",
+          "key": "fk",
+          "references": "user.id"
+        },
+        {
+          "name": "root_document_id",
+          "type": "integer",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "document.id"
+        },
+        {
+          "name": "version_index",
+          "type": "integer unsigned",
+          "key": "uk"
+        },
+        {
+          "name": "version_label",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "content",
+          "type": "text"
+        },
+        {
+          "name": "content_length",
+          "type": "integer unsigned｜生成 length(content)"
+        },
+        {
+          "name": "mime_type",
+          "type": "varchar(256)"
+        },
+        {
+          "name": "checksum",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "archive_checksum",
+          "type": "varchar(64)"
+        },
+        {
+          "name": "page_count",
+          "type": "integer unsigned"
+        },
+        {
+          "name": "created",
+          "type": "date"
+        },
+        {
+          "name": "modified",
+          "type": "datetime"
+        },
+        {
+          "name": "added",
+          "type": "datetime"
+        },
+        {
+          "name": "filename",
+          "type": "varchar(1024)",
+          "key": "uk"
+        },
+        {
+          "name": "archive_filename",
+          "type": "varchar(1024)",
+          "key": "uk"
+        },
+        {
+          "name": "original_filename",
+          "type": "varchar(1024)"
+        },
+        {
+          "name": "archive_serial_number",
+          "type": "integer unsigned",
+          "key": "uk"
+        },
+        {
+          "name": "deleted_at",
+          "type": "datetime"
+        },
+        {
+          "name": "restored_at",
+          "type": "datetime"
+        },
+        {
+          "name": "transaction_id",
+          "type": "char(32)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/documents/models.py",
+          "line": 213,
+          "end_line": 419,
+          "label": "当前模型定义"
+        },
+        {
+          "path": "src/documents/migrations/0001_squashed.py",
+          "line": 704,
+          "end_line": 922,
+          "label": "初始建表与 tags M2M"
+        },
+        {
+          "path": "src/documents/migrations/0015_document_version_index_and_more.py",
+          "line": 15,
+          "end_line": 36,
+          "label": "版本索引与部分唯一约束"
+        }
+      ]
+    },
+    {
+      "id": "correspondent",
+      "label": "documents_correspondent",
+      "sublabel": "Correspondent",
+      "tag": "分类目录",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "integer",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "varchar(128)",
+          "key": "uk"
+        },
+        {
+          "name": "match",
+          "type": "varchar(256)"
+        },
+        {
+          "name": "matching_algorithm",
+          "type": "smallint unsigned"
+        },
+        {
+          "name": "is_insensitive",
+          "type": "bool"
+        },
+        {
+          "name": "owner_id",
+          "type": "integer",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "user.id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/documents/models.py",
+          "line": 51,
+          "end_line": 104,
+          "label": "匹配基类与当前定义"
+        },
+        {
+          "path": "src/documents/migrations/0001_squashed.py",
+          "line": 333,
+          "end_line": 388,
+          "label": "初始建表"
+        },
+        {
+          "path": "src/documents/migrations/0002_squashed.py",
+          "line": 54,
+          "end_line": 68,
+          "label": "名称唯一约束"
+        }
+      ]
+    },
+    {
+      "id": "document_type",
+      "label": "documents_documenttype",
+      "sublabel": "DocumentType",
+      "tag": "分类目录",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "integer",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "varchar(128)",
+          "key": "uk"
+        },
+        {
+          "name": "match",
+          "type": "varchar(256)"
+        },
+        {
+          "name": "matching_algorithm",
+          "type": "smallint unsigned"
+        },
+        {
+          "name": "is_insensitive",
+          "type": "bool"
+        },
+        {
+          "name": "owner_id",
+          "type": "integer",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "user.id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/documents/models.py",
+          "line": 197,
+          "end_line": 200,
+          "label": "当前模型定义"
+        },
+        {
+          "path": "src/documents/migrations/0001_squashed.py",
+          "line": 389,
+          "end_line": 444,
+          "label": "初始建表"
+        },
+        {
+          "path": "src/documents/migrations/0002_squashed.py",
+          "line": 76,
+          "end_line": 90,
+          "label": "名称唯一约束"
+        }
+      ]
+    },
+    {
+      "id": "storage_path",
+      "label": "documents_storagepath",
+      "sublabel": "StoragePath",
+      "tag": "分类目录",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "integer",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "varchar(128)",
+          "key": "uk"
+        },
+        {
+          "name": "match",
+          "type": "varchar(256)"
+        },
+        {
+          "name": "matching_algorithm",
+          "type": "smallint unsigned"
+        },
+        {
+          "name": "is_insensitive",
+          "type": "bool"
+        },
+        {
+          "name": "path",
+          "type": "text"
+        },
+        {
+          "name": "owner_id",
+          "type": "integer",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "user.id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/documents/models.py",
+          "line": 203,
+          "end_line": 210,
+          "label": "当前模型定义"
+        },
+        {
+          "path": "src/documents/migrations/0001_squashed.py",
+          "line": 445,
+          "end_line": 501,
+          "label": "初始建表"
+        },
+        {
+          "path": "src/documents/migrations/0002_squashed.py",
+          "line": 91,
+          "end_line": 105,
+          "label": "名称唯一约束"
+        }
+      ]
+    },
+    {
+      "id": "tag",
+      "label": "documents_tag",
+      "sublabel": "Tag",
+      "tag": "分类目录",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "integer",
+          "key": "pk"
+        },
+        {
+          "name": "name",
+          "type": "varchar(128)",
+          "key": "uk"
+        },
+        {
+          "name": "match",
+          "type": "varchar(256)"
+        },
+        {
+          "name": "matching_algorithm",
+          "type": "smallint unsigned"
+        },
+        {
+          "name": "is_insensitive",
+          "type": "bool"
+        },
+        {
+          "name": "tn_parent_id",
+          "type": "integer",
+          "key": "fk",
+          "references": "tag.id"
+        },
+        {
+          "name": "color",
+          "type": "varchar(7)"
+        },
+        {
+          "name": "is_inbox_tag",
+          "type": "bool"
+        },
+        {
+          "name": "owner_id",
+          "type": "integer",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "user.id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/documents/models.py",
+          "line": 51,
+          "end_line": 194,
+          "label": "基类约束、层级字段与校验"
+        },
+        {
+          "path": "src/documents/migrations/0001_squashed.py",
+          "line": 502,
+          "end_line": 703,
+          "label": "初始建表"
+        },
+        {
+          "path": "src/documents/migrations/0028_replace_tag_tree_fields.py",
+          "line": 11,
+          "end_line": 63,
+          "label": "移除旧树字段"
+        }
+      ]
+    },
+    {
+      "id": "custom_field",
+      "label": "documents_customfield",
+      "sublabel": "CustomField",
+      "tag": "自定义字段",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "integer",
+          "key": "pk"
+        },
+        {
+          "name": "created",
+          "type": "datetime"
+        },
+        {
+          "name": "name",
+          "type": "varchar(128)",
+          "key": "uk"
+        },
+        {
+          "name": "data_type",
+          "type": "varchar(50)"
+        },
+        {
+          "name": "extra_data",
+          "type": "text（JSON）"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/documents/models.py",
+          "line": 1346,
+          "end_line": 1401,
+          "label": "当前模型与唯一约束"
+        },
+        {
+          "path": "src/documents/migrations/0001_squashed.py",
+          "line": 983,
+          "end_line": 1046,
+          "label": "初始建表"
+        }
+      ]
+    },
+    {
+      "id": "custom_field_instance",
+      "label": "documents_customfieldinstance",
+      "sublabel": "CustomFieldInstance",
+      "tag": "自定义字段",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "integer",
+          "key": "pk"
+        },
+        {
+          "name": "deleted_at",
+          "type": "datetime"
+        },
+        {
+          "name": "restored_at",
+          "type": "datetime"
+        },
+        {
+          "name": "transaction_id",
+          "type": "char(32)"
+        },
+        {
+          "name": "created",
+          "type": "datetime"
+        },
+        {
+          "name": "document_id",
+          "type": "integer",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "document.id"
+        },
+        {
+          "name": "field_id",
+          "type": "integer",
+          "key": [
+            "fk",
+            "uk"
+          ],
+          "references": "custom_field.id"
+        },
+        {
+          "name": "value_text",
+          "type": "varchar(128)"
+        },
+        {
+          "name": "value_bool",
+          "type": "bool"
+        },
+        {
+          "name": "value_url",
+          "type": "varchar(200)"
+        },
+        {
+          "name": "value_date",
+          "type": "date"
+        },
+        {
+          "name": "value_int",
+          "type": "integer"
+        },
+        {
+          "name": "value_float",
+          "type": "real"
+        },
+        {
+          "name": "value_monetary",
+          "type": "varchar(128)"
+        },
+        {
+          "name": "value_monetary_amount",
+          "type": "decimal｜生成，来源 value_monetary"
+        },
+        {
+          "name": "value_document_ids",
+          "type": "text（JSON）"
+        },
+        {
+          "name": "value_select",
+          "type": "varchar(16)"
+        },
+        {
+          "name": "value_long_text",
+          "type": "text"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/documents/models.py",
+          "line": 1403,
+          "end_line": 1504,
+          "label": "当前模型、生成列与索引"
+        },
+        {
+          "path": "src/documents/migrations/0001_squashed.py",
+          "line": 1047,
+          "end_line": 1144,
+          "label": "初始建表"
+        },
+        {
+          "path": "src/documents/migrations/0002_squashed.py",
+          "line": 69,
+          "end_line": 75,
+          "label": "文档+字段唯一约束"
+        }
+      ]
+    },
+    {
+      "id": "note",
+      "label": "documents_note",
+      "sublabel": "Note",
+      "tag": "内容与分享",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "integer",
+          "key": "pk"
+        },
+        {
+          "name": "deleted_at",
+          "type": "datetime"
+        },
+        {
+          "name": "restored_at",
+          "type": "datetime"
+        },
+        {
+          "name": "transaction_id",
+          "type": "char(32)"
+        },
+        {
+          "name": "note",
+          "type": "text"
+        },
+        {
+          "name": "format",
+          "type": "varchar(16)"
+        },
+        {
+          "name": "created",
+          "type": "datetime"
+        },
+        {
+          "name": "document_id",
+          "type": "integer",
+          "key": "fk",
+          "references": "document.id"
+        },
+        {
+          "name": "user_id",
+          "type": "integer",
+          "key": "fk",
+          "references": "user.id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/documents/models.py",
+          "line": 1036,
+          "end_line": 1081,
+          "label": "当前模型定义"
+        },
+        {
+          "path": "src/documents/migrations/0001_squashed.py",
+          "line": 923,
+          "end_line": 982,
+          "label": "初始建表"
+        },
+        {
+          "path": "src/documents/migrations/0030_note_format.py",
+          "line": 12,
+          "end_line": 22,
+          "label": "新增 format 字段"
+        }
+      ]
+    },
+    {
+      "id": "document_barcode",
+      "label": "documents_documentbarcode",
+      "sublabel": "DocumentBarcode",
+      "tag": "内容与分享",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "integer",
+          "key": "pk"
+        },
+        {
+          "name": "document_id",
+          "type": "integer",
+          "key": "fk",
+          "references": "document.id"
+        },
+        {
+          "name": "page",
+          "type": "integer unsigned"
+        },
+        {
+          "name": "value",
+          "type": "text"
+        },
+        {
+          "name": "format",
+          "type": "varchar(32)"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/documents/models.py",
+          "line": 1087,
+          "end_line": 1162,
+          "label": "当前模型定义"
+        },
+        {
+          "path": "src/documents/migrations/0027_documentbarcode.py",
+          "line": 14,
+          "end_line": 101,
+          "label": "新增条码表"
+        }
+      ]
+    },
+    {
+      "id": "share_link",
+      "label": "documents_sharelink",
+      "sublabel": "ShareLink",
+      "tag": "内容与分享",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "integer",
+          "key": "pk"
+        },
+        {
+          "name": "deleted_at",
+          "type": "datetime"
+        },
+        {
+          "name": "restored_at",
+          "type": "datetime"
+        },
+        {
+          "name": "transaction_id",
+          "type": "char(32)"
+        },
+        {
+          "name": "created",
+          "type": "datetime"
+        },
+        {
+          "name": "expiration",
+          "type": "datetime"
+        },
+        {
+          "name": "slug",
+          "type": "varchar(50)",
+          "key": "uk"
+        },
+        {
+          "name": "document_id",
+          "type": "integer",
+          "key": "fk",
+          "references": "document.id"
+        },
+        {
+          "name": "file_version",
+          "type": "varchar(50)"
+        },
+        {
+          "name": "owner_id",
+          "type": "integer",
+          "key": "fk",
+          "references": "user.id"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src/documents/models.py",
+          "line": 1168,
+          "end_line": 1222,
+          "label": "当前模型定义"
+        },
+        {
+          "path": "src/documents/migrations/0001_squashed.py",
+          "line": 1457,
+          "end_line": 1535,
+          "label": "初始建表"
+        }
+      ]
+    },
+    {
+      "id": "user",
+      "label": "auth_user",
+      "sublabel": "Django User",
+      "tag": "用户",
+      "attributes": [
+        {
+          "name": "id",
+          "type": "integer",
+          "key": "pk"
+        },
+        {
+          "name": "password",
+          "type": "varchar(128)"
+        },
+        {
+          "name": "last_login",
+          "type": "datetime"
+        },
+        {
+          "name": "is_superuser",
+          "type": "bool"
+        },
+        {
+          "name": "username",
+          "type": "varchar(150)",
+          "key": "uk"
+        },
+        {
+          "name": "first_name",
+          "type": "varchar(150)"
+        },
+        {
+          "name": "last_name",
+          "type": "varchar(150)"
+        },
+        {
+          "name": "email",
+          "type": "varchar(254)"
+        },
+        {
+          "name": "is_staff",
+          "type": "bool"
+        },
+        {
+          "name": "is_active",
+          "type": "bool"
+        },
+        {
+          "name": "date_joined",
+          "type": "datetime"
+        }
+      ],
+      "sources": [
+        {
+          "path": "src-ui/src/app/data/user.ts",
+          "line": 3,
+          "end_line": 15,
+          "label": "前端 User 字段"
+        },
+        {
+          "path": "pyproject.toml",
+          "line": 30,
+          "end_line": 30,
+          "label": "Django ~= 5.2.19"
+        },
+        {
+          "path": "src/documents/migrations/0001_squashed.py",
+          "line": 19,
+          "end_line": 22,
+          "label": "auth 0012 依赖与可替换用户模型"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "document_correspondent",
+      "from": "document",
+      "to": "correspondent",
+      "label": "correspondent_id · SET NULL",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "toOptional": true
+    },
+    {
+      "id": "document_document_type",
+      "from": "document",
+      "to": "document_type",
+      "label": "document_type_id · SET NULL",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "toOptional": true
+    },
+    {
+      "id": "document_storage_path",
+      "from": "document",
+      "to": "storage_path",
+      "label": "storage_path_id · SET NULL",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "toOptional": true
+    },
+    {
+      "id": "document_owner",
+      "from": "document",
+      "to": "user",
+      "label": "owner_id · SET NULL",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "toOptional": true
+    },
+    {
+      "id": "document_tags",
+      "from": "document",
+      "to": "tag",
+      "label": "tags · M2M",
+      "fromCardinality": "many",
+      "toCardinality": "many",
+      "fromOptional": true,
+      "toOptional": true
+    },
+    {
+      "id": "correspondent_owner",
+      "from": "correspondent",
+      "to": "user",
+      "label": "owner_id · SET NULL",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "toOptional": true
+    },
+    {
+      "id": "document_type_owner",
+      "from": "document_type",
+      "to": "user",
+      "label": "owner_id · SET NULL",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "toOptional": true
+    },
+    {
+      "id": "storage_path_owner",
+      "from": "storage_path",
+      "to": "user",
+      "label": "owner_id · SET NULL",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "toOptional": true
+    },
+    {
+      "id": "tag_owner",
+      "from": "tag",
+      "to": "user",
+      "label": "owner_id · SET NULL",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "toOptional": true
+    },
+    {
+      "id": "custom_field_instance_document",
+      "from": "custom_field_instance",
+      "to": "document",
+      "label": "document_id · CASCADE",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true
+    },
+    {
+      "id": "custom_field_instance_field",
+      "from": "custom_field_instance",
+      "to": "custom_field",
+      "label": "field_id · CASCADE",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true
+    },
+    {
+      "id": "note_document",
+      "from": "note",
+      "to": "document",
+      "label": "document_id · CASCADE",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "toOptional": true
+    },
+    {
+      "id": "note_user",
+      "from": "note",
+      "to": "user",
+      "label": "user_id · SET NULL",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "toOptional": true
+    },
+    {
+      "id": "document_barcode_document",
+      "from": "document_barcode",
+      "to": "document",
+      "label": "CASCADE",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true
+    },
+    {
+      "id": "share_link_document",
+      "from": "share_link",
+      "to": "document",
+      "label": "document_id · CASCADE",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true
+    },
+    {
+      "id": "share_link_owner",
+      "from": "share_link",
+      "to": "user",
+      "label": "owner_id · SET NULL",
+      "fromCardinality": "many",
+      "toCardinality": "one",
+      "fromOptional": true,
+      "toOptional": true
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "范围与物理基线",
+      "items": [
+        "固定提交 8afd3d5a56d6e254d46444c28c9fb8ed3e0def40；documents 应用迁移从 0001_squashed 到 0031，当前共 11 张表、111 个物理列。",
+        "默认数据库为 SQLite（docs/configuration.md:63-77），类型按 SQLite DDL 展示：PostgreSQL/MariaDB 会改用各自类型；所有 id 为 AutoField（src/paperless/settings/__init__.py:587）。",
+        "auth_user 来自 Django 5.2.19（pyproject.toml:30、uv.lock:818-819）；password/last_login/email 等为 Django 内置 auth 表列。这里只列 User 直接相关字段，不展开 auth_group/auth_permission 关联表。",
+        "关系标签中的 CASCADE/SET NULL 是模型字段声明的 on_delete（ORM 行为），迁移未创建数据库触发器或物理 ON DELETE 动作。"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "唯一约束与索引",
+      "items": [
+        "Correspondent/DocumentType/StoragePath/Tag 各有两条名称约束：UNIQUE(name, owner_id) 与仅 owner_id IS NULL 时生效的 UNIQUE(name)（0002_squashed.py:54-121）；uk 徽标按组读取，不是每列各自独立唯一。",
+        "CustomField.name 单列唯一（documents_customfield_unique_name）；CustomFieldInstance 对 (document_id, field_id) 唯一（documents_customfieldinstance_unique_document_field）。",
+        "Document 的 filename、archive_filename、archive_serial_number 各自唯一且可空（多个 NULL 不冲突）；部分唯一 (root_document_id, version_index) 仅在两者都非空时生效（models.py:410-418）。",
+        "checksum 自 0005 起不再唯一，0016 扩到 varchar(64)，0022 建普通索引；archive_checksum 可空并建索引；另有 Document(owner, created) 与 CFI(field, value_date/int/float/monetary_amount) 非唯一索引。"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "多对多与连接表",
+      "items": [
+        "Document.tags 与 Tag 为多对多（models.py:273-278；0001_squashed.py:913-922）；Django 自动连接表为 documents_document_tags：id PK、document_id FK CASCADE、tag_id FK CASCADE，并有 UNIQUE(document_id, tag_id)。",
+        "连接表未单独画成实体，避免把 Django 隐式表算进本章 11 张显式模型表；删除任一端时由 ORM 清除对应连接行。",
+        "auth_user 的 groups 与 user_permissions 也是 Django 隐式多对多，目标表位于 auth 应用，不在本图范围。"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "自引用与层级",
+      "items": [
+        "Document.root_document_id 可空自引用 document.id（on_delete=CASCADE）：版本行指向根文档；模型 delete() 在根文档删除时先带同一 transaction_id 删除全部版本，再删除根文档（models.py:633-651），使用文档说明根删除会把版本一起移入回收站（docs/usage.md:105）。",
+        "Tag.tn_parent_id 可空自引用 tag.id（on_delete=CASCADE）；应用层 clean() 拒绝把自己设为父、把后代设为父及深度超过 5（根计 1）（models.py:182-193），这不是数据库约束。",
+        "两条自引用关系保留在字段 references 与本卡片中，不另画自环关系线。"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "软删除与删除行为",
+      "items": [
+        "Document、Note、ShareLink、CustomFieldInstance 继承 SoftDeleteModel，含 deleted_at/restored_at/transaction_id；首次删除为移入回收站，清空回收站后才物理删除（docs/usage.md:948-953）。",
+        "声明的 on_delete：root_document、tn_parent、CFI.document、CFI.field、DocumentBarcode.document、Note.document、ShareLink.document 为 CASCADE；Document.correspondent/storage_path/document_type/owner、Correspondent/DocumentType/StoragePath/Tag.owner、Note.user、ShareLink.owner 为 SET NULL。",
+        "Note.document 与所有 owner 外键可空；CFI、DocumentBarcode、ShareLink 的 document_id 及 CFI.field_id 非空；ShareLink.document 虽 blank=True 但 null=False。",
+        "Django 的 CASCADE/SET NULL 在 SoftDeleteModel 模型上的实际执行由 django-soft-delete 与删除入口决定；箭头和标签表达字段声明，不代表数据库触发器。"
+      ]
+    }
+  ]
+}

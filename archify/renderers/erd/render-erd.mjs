@@ -9,18 +9,39 @@ import { createErdRouting } from './erd-routing.mjs';
 import { createErdSvg } from './erd-svg.mjs';
 import { createErdValidation } from './erd-validation.mjs';
 import { selectGridPlan } from './grid-placement.mjs';
+import { foldDomains } from './domain-placement.mjs';
 import { fanGrids } from './fan-grid.mjs';
 import { hasAmbiguousRuns } from './branch-lanes.mjs';
 import { inspectGridRoutes } from '../architecture/grid-crossings.mjs';
 import { withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
 import { meetsDesktopReadabilityFloor } from '../shared/desktop-readability.mjs';
 
-function compileErd(er, { template, sourceEvidence, discoverFixes = true, fan, cells = fan?.cells }) {
-  const layoutState = createErdLayout({ er, template, sourceEvidence, discoverFixes, cells, fan });
+// Compare complete routed drawings. A failed probe must never replace
+// the original layout or its diagnostic.
+function preferFlowedDomains(tables, selected, compile) {
+  if (!tables.some(table => table.tag) || selected.canvas[1] <= selected.canvas[0]
+      || !selected.automaticGridFits()) return selected;
+  const cells = selected.cells.every(cell => cell.col === 0)
+    ? foldDomains(tables, selected.cells) : selected.cells;
+  if (!cells) return selected;
+
+  const flowed = compile(cells);
+  const distance = ([w, h]) => Math.abs(Math.log(w / h / 1.5));
+  if (flowed.canvas[1] >= selected.canvas[1] || distance(flowed.canvas) >= distance(selected.canvas)) return selected;
+  flowed.refineApproaches();
+  if (!flowed.automaticGridFits() || flowed.gridConflicts() > selected.gridConflicts()) return selected;
+  const crossings = candidate => inspectGridRoutes(candidate.plan, candidate.relationships)?.crossings;
+  return crossings(flowed) <= crossings(selected) ? flowed : selected;
+}
+
+export function compileErd(er, { template, sourceEvidence, discoverFixes = true, fan, flow, cells = fan?.cells }) {
+  const layoutState = createErdLayout({ er, template, sourceEvidence, discoverFixes, cells, fan, flow });
   if (layoutState.placements) {
-    const selected = selectGridPlan(layoutState.placements, placement =>
+    let selected = selectGridPlan(layoutState.placements, placement =>
       compileErd(er, { template, sourceEvidence, discoverFixes, cells: placement }));
     selected.refineApproaches();
+    selected = preferFlowedDomains(er.entities, selected, cells =>
+      compileErd(er, { template, sourceEvidence, discoverFixes, cells, flow: true }));
     const alternatives = [...fanGrids(er.entities, selected.relationships, er.layout?.entityW)];
     if (!alternatives.length || Number.isFinite(selected.fanCost())) return selected;
     let best = selected;
@@ -60,6 +81,7 @@ function compileErd(er, { template, sourceEvidence, discoverFixes = true, fan, c
   });
   relationshipPlan = routingState.buildRelationshipPlan(scene, fan?.reservedSides);
   return {
+    cells, canvas: viewBox,
     get plan() { return relationshipPlan; },
     refineApproaches() {
       relationshipPlan = routingState.separateCrossedBranches(relationshipPlan, scene);

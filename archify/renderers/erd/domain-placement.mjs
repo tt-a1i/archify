@@ -54,3 +54,46 @@ export function* domainOrders(boxes, minCols, maxCols, maxRows, search) {
     }
   }
 }
+
+// A tall domain need not factor into a whole number of rows. Fold the
+// single column into pairs, reserving the full last row for an odd member.
+export function foldDomains(tables, cells) {
+  const ordered = cells.map((cell, index) => ({ ...cell, index, tag: tables[index].tag }))
+    .sort((a, b) => a.row - b.row);
+  const folded = [];
+  let row = 0;
+  for (let i = 0; i < ordered.length; row++) {
+    const first = ordered[i++];
+    const pair = first.tag && first.tag === ordered[i]?.tag;
+    folded[first.index] = pair ? { row, col: 0 } : { row, col: 0, span: 2 };
+    if (pair) folded[ordered[i++].index] = { row, col: 1 };
+  }
+  return row < cells.length ? folded : null;
+}
+
+// Each domain starts below every column it uses. Within a domain, short
+// tables can flow upward without pulling a neighbouring column with them.
+export function flowDomainTops(tables, grid) {
+  const groups = new Map();
+  for (const table of [...tables].sort((a, b) => a.row - b.row)) {
+    const key = table.tag || table;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(table);
+  }
+  const tops = new Map(), next = new Map();
+  for (const members of groups.values()) {
+    const cols = new Set(members.flatMap(t => t.span === 2 ? [0, 1] : [t.col]));
+    const bottom = () => Math.max(...[...cols].map(col => next.get(col) ?? grid.origin[1]));
+    const start = bottom();
+    for (const col of cols) next.set(col, start);
+    for (const table of members) {
+      const y = table.span === 2 ? bottom() : next.get(table.col);
+      tops.set(table.id, y);
+      next.set(table.col, y + table.height + grid.gapY);
+      if (table.span === 2) next.set(1, next.get(table.col));
+    }
+    const end = bottom();
+    for (const col of cols) next.set(col, end);
+  }
+  return tops;
+}
