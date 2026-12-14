@@ -9,7 +9,7 @@ import {
 import {
   animateAttr, focusEdgeAttrs, svgAccessibleText, svgRootAttrs,
 } from '../shared/svg-semantics.mjs';
-import { predictedFixedWidthOverflow } from '../shared/desktop-readability.mjs';
+import { DESKTOP_READER_DIAGRAM_WIDTH, predictedFixedWidthOverflow } from '../shared/desktop-readability.mjs';
 import {
   arrowClassMap, asArray, componentFill, edgeLabelAccent, polylineSegments, rectsOverlap, roundedPath, segmentRectClearanceWithin,
   routePointsValue, variantAccent,
@@ -257,14 +257,20 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
   }
 
   const viewBox = scene.viewBox;
-  // A renderer-sized canvas that would overflow the desktop page at full
-  // width reads at page width with vertical scroll, like a tall stack.
-  const readerFit = workflow.schema_version === 2
-    && !workflow.meta?.viewBox
-    && (((layout.nodeOffsets || hasVerticalStack(workflow)) && asArray(layout.laneHeights).some((height) => height > WIDTH_FIRST_STACK_HEIGHT_THRESHOLD_PX))
-      || predictedFixedWidthOverflow({ viewBoxWidth: viewBox[0], viewBoxHeight: viewBox[1], diagramType: 'workflow' }))
-    ? ' data-reader-fit="width-first"'
-    : '';
+  let readerFit = '';
+  if (workflow.schema_version === 2 && !workflow.meta?.viewBox) {
+    const stacked = (layout.nodeOffsets || hasVerticalStack(workflow))
+      && asArray(layout.laneHeights).some(height => height > WIDTH_FIRST_STACK_HEIGHT_THRESHOLD_PX);
+    const [width, height] = viewBox;
+    if (stacked || predictedFixedWidthOverflow({ viewBoxWidth: width, viewBoxHeight: height, diagramType: 'workflow' })) {
+      // A landscape workflow can spill below the fold only because the
+      // reader enlarged it. Give up enlargement before hiding the last
+      // lane. Tall stacks and narrow chains still read at page width.
+      readerFit = !stacked && autoCards && width >= Math.max(height, DESKTOP_READER_DIAGRAM_WIDTH)
+        ? ' data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="10"'
+        : ' data-reader-fit="width-first"';
+    }
+  }
   const contract = workflow.schema_version === 2 ? ' data-layout-contract="readable-v2"' : '';
   return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit}${contract} ${svgRootAttrs(workflow.meta, resolvedQualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}>
 ${svgAccessibleText(workflow.meta, 'workflow')}

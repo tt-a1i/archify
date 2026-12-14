@@ -985,6 +985,21 @@ test('an automatic readable-v2 canvas too tall for the desktop page reads at pag
   assert.equal(attribute(svgRoot, 'data-reader-fit'), 'width-first');
 });
 
+test('wide automatic cards fit the last lane before enlarging past the desktop page', () => {
+  const workflow = adjacentWorkflow();
+  workflow.meta.quality_profile = 'showcase';
+  workflow.lanes = Array.from({ length: 5 }, (_, i) => ({ id: `lane-${i}`, label: `Lane ${i}` }));
+  workflow.nodes = Array.from({ length: 10 }, (_, i) => ({
+    id: `n${i}`, lane: workflow.lanes[Math.max(0, i - 5)].id, col: Math.min(i, 5),
+    type: 'backend', label: `Step ${i}`, width: 144,
+  }));
+  workflow.edges = workflow.nodes.slice(1).map((node, i) => ({ id: `e${i}`, from: workflow.nodes[i].id, to: node.id }));
+  const svgRoot = compileSuccessfully(workflow, 'showcase').svg.match(/<svg\b[^>]*>/)?.[0];
+  assert.equal(attribute(svgRoot, 'data-reader-fit'), 'intrinsic-height');
+  assert.equal(attribute(svgRoot, 'data-reader-min-text'), '7.5');
+  assert.equal(attribute(svgRoot, 'data-reader-primary-text'), '10');
+});
+
 test('stack reader fitting stays off for authored canvases, fixed-v1, and workflows without a vertical stack', () => {
   const authoredCanvas = stackedGroupWorkflow({ schemaVersion: 2, offsets: [-90, 0, 90] });
   authoredCanvas.meta.viewBox = [768, 452];

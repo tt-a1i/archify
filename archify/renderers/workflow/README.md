@@ -263,13 +263,16 @@ If the positions are flexible, apply all listed edits together, rerun
 `finalize` and review the result.
 
 An implicit readable-v2 vertical stack whose measured lane height exceeds the
-104px baseline declares `data-reader-fit="width-first"`, as does any implicit
-readable-v2 canvas that would otherwise overflow the 1440×900 desktop page at
-full width. The desktop Viewer uses
-available reading width and normal page scrolling to keep tall stages readable,
-with the existing 1.5× automatic enlargement cap. This changes only displayed
-size: canonical SVG geometry and explicit `meta.viewBox` workflows retain their
-authored contracts. Embed, Present, and print retain their existing fitting modes.
+104px baseline declares `data-reader-fit="width-first"`. Most automatic canvases
+that would overflow a 1440×900 desktop page at full width also use page width
+and vertical scrolling, with the 1.5× enlargement cap.
+
+On an unstacked landscape canvas at least as wide as the desktop reading area,
+automatic showcase cards use `intrinsic-height` if full-width display would
+overflow. The Viewer fits the last lane when it can keep primary text at 10px
+and smaller text at 7.5px. Otherwise the page scrolls. This changes only the
+display size. Canonical SVG geometry, explicit `meta.viewBox` workflows, Embed,
+Present, and print retain their existing contracts.
 `visual-check` still checks readability, horizontal containment, and clipping;
 the declaration does not weaken node or route validation.
 
