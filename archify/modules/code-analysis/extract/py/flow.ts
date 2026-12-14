@@ -95,7 +95,9 @@ export function reachingBindings(scope: Scope, name: string, at: number): State 
                     return arm.d.guardExpr ? opaqueStores(bound, arm.d.guardExpr, limit, true) : bound;
                 };
                 // Cases run in order: a pattern capture or guard store survives a
-                // failed guard into later cases and the no-match path.
+                // failed guard into later cases and the no-match path. An
+                // unguarded pattern that fails binds nothing, so its capture
+                // must not reach the fallback.
                 let next: State = subject;
                 const suites: (State | undefined)[] = [];
                 for (const arm of d.cases) {
@@ -103,7 +105,7 @@ export function reachingBindings(scope: Scope, name: string, at: number): State 
                     if (inside && limit >= arm.start && limit <= endOf(arm))
                         return limit >= arm.d.suite.start ? scan(body(arm.d.suite), armEntry, limit, exits) : armEntry;
                     if (!inside) suites.push(scan(body(arm.d.suite), armEntry, Infinity, exits));
-                    next = merge([next, armEntry])!;
+                    if (arm.d.guardExpr) next = merge([next, armEntry])!;
                 }
                 if (inside) return next;
                 state = merge([next, ...suites]);

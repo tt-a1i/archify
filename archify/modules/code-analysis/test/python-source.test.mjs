@@ -939,13 +939,21 @@ def chosen(flag, ctx):
         case True if (item := Other()) is None:
             pass
     item.work() # site: match-guard-walrus-after
+    item = Item()
+    match flag:
+        case None as item:
+            return
+        case _:
+            item.work() # site: match-unguarded-capture-fallback
+    item.work() # site: match-unguarded-capture-after
 `;
   const { facts } = fixture(t, { 'entry.py': text });
   assert.deepEqual(markedTargets(facts, text), { 'for-break-conflict': null, 'for-break-agreeing': 'Item.work', 'while-break-conflict': null,
     'while-continue-conflict': null, 'for-continue-conflict': null, 'while-continue-agreeing': 'Item.work', 'break-no-rebind': 'Item.work',
     'conditional-break': null, 'nested-inner-break': null, 'nested-after-outer': null, 'loop-else-outer-break': null,
     'break-skips-else': null, 'finally-after-break': 'Item.work', 'with-break': null, 'match-break-skips-else': null,
-    'match-guard-failed-capture': null, 'match-guard-walrus-after': null });
+    'match-guard-failed-capture': null, 'match-guard-walrus-after': null,
+    'match-unguarded-capture-fallback': 'Item.work', 'match-unguarded-capture-after': 'Item.work' });
 });
 
 test('Python typed iteration, generator send, awaited returns and source super calls retain their static declarations', t => {

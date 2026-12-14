@@ -13805,7 +13805,7 @@ function reachingBindings(scope, name, at) {
           if (inside && limit >= arm.start && limit <= endOf(arm))
             return limit >= arm.d.suite.start ? scan(body(arm.d.suite), armEntry, limit, exits) : armEntry;
           if (!inside) suites.push(scan(body(arm.d.suite), armEntry, Infinity, exits));
-          next = merge([next, armEntry]);
+          if (arm.d.guardExpr) next = merge([next, armEntry]);
         }
         if (inside) return next;
         state = merge([next, ...suites]);
