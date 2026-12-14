@@ -485,8 +485,8 @@ export function createDataflowProposals({
         options.push({ flow, side, rail, points });
       }
       const compactOptions = automaticShowcase ? compactBottomBypasses(routes) : [];
-      function finishLabels(detached) {
-        const next = placeDetachedLabels(detached, routes, [...nodes.values()], resolvedLabelRects, viewBox);
+      function finishLabels(detached, channels) {
+        const next = placeDetachedLabels(detached, routes, [...nodes.values()], resolvedLabelRects, viewBox, channels);
         if (next.every((rect, index) => rect === resolvedLabelRects[index])) return;
         try {
           withIsolatedDiagnosticRecording(() => getValidation()(referenceLabelGeometry, next));

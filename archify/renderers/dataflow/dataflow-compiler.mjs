@@ -6,7 +6,7 @@ import { assignMissingStageRows, layout, layoutFailure, measureDataflow, rowTops
 
 import { createDataflowRepairs, nodeEditPreservesLabels } from './dataflow-repairs.mjs';
 import { createDataflowRouting } from './dataflow-routing.mjs';
-import { crowdedExchanges, detachedFlowLabels, diagonalExchange, interRowChannels, verticalExchanges, verticalReturnPlans } from './dataflow-tracks.mjs';
+import { crossingChannel, crowdedExchanges, detachedFlowLabels, diagonalExchange, interRowChannels, verticalExchanges, verticalReturnPlans } from './dataflow-tracks.mjs';
 import { createDataflowValidation } from './dataflow-validation.mjs';
 import { createDataflowLabels } from './dataflow-labels.mjs';
 import { createDataflowOutput } from './dataflow-svg.mjs';
@@ -572,11 +572,11 @@ function compileAtRows({
       || dataflow.nodes.some(node => node.height !== undefined || node.yOffset !== undefined)) return svg;
     // Compare completed scenes. A failed caption proposal must not undo
     // a crossing reduction already achieved in the same gap.
-    function consider({ channels, detached, splitCorners, exchanges, turn } = {}) {
+    function consider({ channels, detached, splitCorners, exchanges, turn, crossing } = {}) {
       try {
-        const { svg: paired, baseline: candidate, portPlan: plan } = buildWithBypass({
-          mode: 'separate', channels, splitCorners, exchanges, turn,
-        });
+        const { svg: paired, baseline: candidate, portPlan: plan } = buildWithBypass(crossing
+          ? { ...portPlan, mode: 'separate', channels: crossing }
+          : { mode: 'separate', channels, splitCorners, exchanges, turn });
         // Corner clearance is a tie-breaker. Keep the row and crossing
         // decisions made by the previous passes.
         if (splitCorners && (candidate.touchingTurns >= baseline.touchingTurns
@@ -594,8 +594,17 @@ function compileAtRows({
             || JSON.stringify(route.points) === JSON.stringify(baseline.routes.get(flow).points))
           && candidate.mergedTurns <= baseline.mergedTurns
           && (detached || improved)) {
+          // Compare the shorter diagonal before selecting a row order.
+          // Keep labels on their own side of the crossing.
+          let placement;
+          if (crossing) {
+            if (candidate.bends >= baseline.bends || candidate.touchingTurns > baseline.touchingTurns
+              || sharedCorridorCount(candidate) > sharedCorridorCount(baseline) || !clearsTurns(baseline, candidate)) return;
+            placement = candidate.finishLabels(detachedFlowLabels(candidate.routes, 0), crossing);
+            if (detachedFlowLabels(candidate.routes, 0).size) return;
+          }
           portPlan = plan;
-          svg = paired;
+          svg = placement ? { ...paired, ...placement } : paired;
           baseline = candidate;
         }
       } catch (error) {
@@ -606,6 +615,8 @@ function compileAtRows({
     if (baseline.crossings && baseline.bends >= 4) {
       const channels = interRowChannels(dataflow, baseline.routes);
       if (channels.size) consider({ channels });
+      const crossing = automaticTracks && crossingChannel(baseline, portPlan.channels);
+      if (crossing) consider({ crossing });
     }
     function finishRoutes() {
       const initial = baseline;
@@ -640,10 +651,14 @@ function compileAtRows({
         ({ svg, baseline, portPlan } = separateCounterflows({ svg, baseline, portPlan, exchanges, buildWithBypass, attempt, fits }));
       }
       const finalDetached = baseline === initial ? detached : detachedFlowLabels(baseline.routes);
-      if (!finalDetached.size) return svg;
-      const placement = baseline.finishLabels(finalDetached);
+      // A plate inside a narrow crossing can be close to both shafts.
+      // Try a label-only move without reopening the route search.
+      const labels = !finalDetached.size && automaticTracks && baseline.crossings
+        ? detachedFlowLabels(baseline.routes, 0) : finalDetached;
+      if (!labels.size) return svg;
+      const placement = baseline.finishLabels(labels);
       const finished = placement ? { ...svg, ...placement } : svg;
-      if (!baseline.crossings) return finished;
+      if (!finalDetached.size || !baseline.crossings) return finished;
       const pending = placement ? detachedFlowLabels(baseline.routes) : finalDetached;
       let attempts = 0;
       for (const proposal of captionBypasses(pending, baseline.routes)) {

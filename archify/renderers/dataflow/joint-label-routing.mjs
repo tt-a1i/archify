@@ -4,6 +4,8 @@ import {
   properSegmentIntersection, rectsOverlap, routeHonorsEndpointSides,
   segmentIntersectsRect, segmentRectClearanceWithin,
 } from '../shared/geometry.mjs';
+import { connectorPathSegments } from '../shared/connector-style.mjs';
+import { prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { flowLabelSize } from './label-capacity.mjs';
 
@@ -46,6 +48,16 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
   const masks = (points, rect) => masksAt(distance(points, rect, 4));
   const crossingCount = (a, b) => cachedSegments(a).reduce((sum, s) => sum + cachedSegments(b)
     .filter(t => properSegmentIntersection(s.start, s.end, t.start, t.end)).length, 0);
+  const curves = new WeakMap();
+  const drawn = points => {
+    if (!curves.has(points)) curves.set(points, prepareCrossingPath(connectorPathSegments(points)));
+    return curves.get(points);
+  };
+  function crossesAtBend({ points, relation }, other) {
+    return points.length > 2 && other.points.length > 2 && !related(relation, other.relation)
+      && !crossingCount(points, other.points)
+      && visibleCrossings(drawn(points), drawn(other.points), 1).length > 0;
+  }
   let currentLabels = labels, currentRoutes = routes;
   let searches = 0;
   const rectangles = [...nodes, ...titles];
@@ -228,6 +240,10 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
       // The original label is invalid. A collision-free repair may need a longer
       // corridor; never rank that invalid geometry above a valid proposal.
       if (candidate.ownDistance > foreignDistance + 0.0001) continue;
+      // Moving a track for a caption can merge two elbows. Test only
+      // changed paths, after all the cheaper placement checks.
+      if (nextRoutes.some((route, i) => route !== currentRoutes[i]
+        && nextRoutes.some(other => other !== route && crossesAtBend(route, other)))) continue;
       accepted = { labels: nextLabels, routes: nextRoutes }; break;
     }
     if (accepted) { currentLabels = accepted.labels; currentRoutes = accepted.routes; }

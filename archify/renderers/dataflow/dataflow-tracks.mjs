@@ -123,6 +123,28 @@ export function* verticalReturnPlans({ nodes, flows }, routes, retryPairs, outsi
   if (!retryPairs) yield { verticalPairs };
 }
 
+const linked = (flows, a, b) => flows.some(({ from, to }) =>
+  (a.id === from && b.id === to) || (b.id === from && a.id === to));
+
+// When both inputs feed both outputs, swapping rows simply moves the
+// crossing. Keep the straight connections and move the longer diagonal
+// into the gap between the rows. Independent pairs can still reorder.
+export function crossingChannel({ rowPlan, boxes, routes }, previous) {
+  if (!rowPlan) return;
+  for (const [flow, peers] of rowPlan.crossedFlows) {
+    if (routes.get(flow).bends < 4 || previous?.has(flow)) continue;
+    const a = boxes.get(flow.from), b = boxes.get(flow.to);
+    if (Math.abs(a.stage - b.stage) !== 1 || Math.abs(a.row - b.row) !== 1) continue;
+    const opposite = peers.some(other => {
+      const c = boxes.get(other.from), d = boxes.get(other.to);
+      return c.stage === a.stage && d.stage === b.stage && c.row === b.row && d.row === a.row
+        && linked(rowPlan.flows, a, d) && linked(rowPlan.flows, c, b);
+    });
+    if (opposite) return new Map(previous).set(flow, a.row < b.row
+      ? { fromSide: 'bottom', toSide: 'top' } : { fromSide: 'top', toSide: 'bottom' });
+  }
+}
+
 // Free the horizontal faces displaced by a diagonal between busy rows.
 // First restore four-turn bridges, then make room for detached captions.
 export function interRowChannels(dataflow, routes, detached, previous) {
@@ -302,13 +324,15 @@ export function separateElbows(routable, nodes, pathFor, pathCache, clearance = 
     if (Math.abs(from.stage - to.stage) !== 1) continue;
     const points = pathFor(flow).points;
     if (points.length !== 4 || points[1][0] !== points[2][0]) continue;
-    const [left, right] = from.stage < to.stage ? [points[0], points[3]] : [points[3], points[0]];
-    const direction = Math.sign(left[1] - right[1]);
-    const stage = Math.min(from.stage, to.stage);
+    const forward = from.stage < to.stage;
+    const [west, east] = forward ? [from, to] : [to, from];
+    const [left, right] = forward ? [points[0][1], points[3][1]] : [points[3][1], points[0][1]];
+    const direction = Math.sign(left - right);
+    const stage = west.stage;
     const key = stage * 2 + Number(direction > 0);
     if (!bundles.has(key)) bundles.set(key, []);
-    bundles.get(key).push({ flow, points, rank: left[1] * direction, stage,
-      low: Math.min(left[1], right[1]), high: Math.max(left[1], right[1]) });
+    bundles.get(key).push({ flow, points, west, east, left, right, rank: left * direction, stage,
+      low: Math.min(left, right), high: Math.max(left, right) });
   }
   for (const bundle of bundles.values()) {
     if (splitBands) {
@@ -320,8 +344,22 @@ export function separateElbows(routable, nodes, pathFor, pathCache, clearance = 
   function spread(busy) {
     if (busy.length < 2 || busy.length > 4) return;
     const center = stageX(busy[0].stage) + layout.colGap / 2;
-    const pitch = Math.min(14, (layout.colGap - layout.stageW - 16) / (busy.length - 1));
     busy.sort((a, b) => a.rank - b.rank);
+    // A third elbow can meet the fan at the same height from the
+    // opposite column. Reserve an outside track for it so the two
+    // rounded ends stay separate and cross only on straight segments.
+    if (busy.length === 2) {
+      const [a, b] = busy;
+      const opposite = bundles.get(a.stage * 2 + Number(a.left < a.right));
+      if (opposite?.length === 1) {
+        const [other] = opposite;
+        if (other.left === a.right && a.west === b.west && other.east === b.east
+          && linked(routable, other.west, a.east)) busy.unshift(other);
+        else if (other.right === b.left && a.east === b.east && other.west === a.west
+          && linked(routable, b.west, other.east)) busy.push(other);
+      }
+    }
+    const pitch = Math.min(14, (layout.colGap - layout.stageW - 16) / (busy.length - 1));
     busy.forEach(({ flow, points: [start, , , end] }, i) => {
       const x = center + (i - (busy.length - 1) / 2) * pitch;
       if (Math.min(Math.abs(x - start[0]), Math.abs(x - end[0])) < 16) return;

@@ -168,6 +168,27 @@ test('a through route and a vertical transfer can both reach a terminal fan with
   }
 });
 
+test('paired readers cross in open space instead of joining two rounded corners', () => {
+  const groups = [['view', 'find', 'init'], ['save', 'open']];
+  const edges = [['view', 'save', '引用所选内容'], ['view', 'open', '请求文件预览'],
+    ['init', 'open', '打开文件所在行'], ['init', 'save', 'Selected text'],
+    ['init', 'view', 'Current value'], ['view', 'find', 'Search phrase']];
+  for (const columns of [groups, [...groups].reverse()]) {
+    const paths = routeGrid(columns.flatMap((ids, stage) => ids.map(id => [id, stage])), edges, ['A', 'B']);
+    assertSeparateTracks(paths, edges);
+    const curves = paths.map(path => prepareCrossingPath(connectorPathSegments(path)));
+    for (const [i, curve] of curves.entries()) {
+      for (let j = 0; j < i; j++) {
+        if (!visibleCrossings(curve, curves[j]).length) continue;
+        assert.ok(paths[i].slice(1).some((end, a) => paths[j].slice(1).some((other, b) =>
+          properSegmentIntersection(paths[i][a], end, paths[j][b], other))), 'the two bends must stay separate');
+      }
+    }
+    assert.ok(paths.filter(path => path.length === 2).length >= 4);
+    assert.ok(paths.every(path => path.length <= 4));
+  }
+});
+
 test('an already routed grid can remove crossings even when it changes which pair crosses', () => {
   const groups = [['check', 'plan'], ['input', 'change', 'commit'], ['sync'], ['browse'], ['queue', 'store', 'view', 'log']];
   const edges = [['queue', 'view', '加入计划并确认'], ['view', 'queue'], ['store', 'view'], ['queue', 'store'],
