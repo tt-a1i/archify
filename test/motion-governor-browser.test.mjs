@@ -366,6 +366,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     const live = await run(`(() => {
       const svg = document.querySelector('.diagram-container svg');
       return { scale: Archify.motionGovernor.timeScale, planCycle: Archify.motionGovernor.sequenceRecordingPlan()?.cycle,
+        departs: [...(Archify.motionGovernor.sequenceRecordingPlan()?.edges.values() || [])].map(edge => edge.depart),
         cycle: parseFloat(svg.style.getPropertyValue('--flow-cycle')),
         chrome: parseFloat(document.documentElement.style.getPropertyValue('--flow-cycle-chrome')),
         delays: [...svg.querySelectorAll('[style*="--flow-delay"]')].map(el => parseFloat(el.style.getPropertyValue('--flow-delay'))) };
@@ -377,6 +378,10 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     if (mode === 'sequence') near(live.cycle, live.planCycle);
     assert.ok(live.delays.length >= plan.delays.length);
     plan.delays.forEach((delay, index) => near(live.delays[index], delay));
+    if (mode === 'sequence') {
+      assert.ok(live.departs.some(depart => depart > 0.1), 'fixture has a non-zero authored departure');
+      for (const depart of live.departs) assert.ok(live.delays.some(delay => Math.abs(delay - depart * live.scale) <= 0.003), `a --flow-delay should be ${depart} x ${live.scale}`);
+    }
   });
 
   await t.test('a default Sequence WebM lasts the scaled cycle and an explicit duration stays exact', async () => {
@@ -397,6 +402,26 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     })();
     assert.ok(lengths.byDefault >= lengths.scaled && lengths.byDefault < lengths.scaled + 2200, `default capture ${lengths.byDefault} ms vs scaled cycle ${lengths.scaled} ms`);
     assert.ok(lengths.explicit >= 2000 && lengths.explicit < 4200, `explicit capture ${lengths.explicit} ms`);
+  });
+
+  await t.test('a default non-Sequence WebM lasts the 6 s default times the pace', async () => {
+    await load('workflow');
+    await run(`(() => {
+      window.recordings = { scale: Archify.motionGovernor.timeScale };
+      const started = performance.now();
+      Archify.motion.recordWebm({ fps: 24 }).then(() => { recordings.byDefault = performance.now() - started; }).catch(error => { recordings.error = String(error); });
+    })()`);
+    const lengths = await (async () => {
+      for (let waited = 0; waited < 40000; waited += 250) {
+        const value = await run('window.recordings');
+        assert.equal(value.error, undefined);
+        if (value.byDefault !== undefined) return value;
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      assert.fail('default WebM did not finish');
+    })();
+    const expected = 6000 * lengths.scale;
+    assert.ok(lengths.byDefault >= expected && lengths.byDefault < expected + 2200, `default capture ${lengths.byDefault} ms vs ${expected} ms`);
   });
 
   await t.test('settled Live node glow preserves Classic card depth across themes', async () => {

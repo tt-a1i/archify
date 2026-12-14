@@ -2,6 +2,7 @@
   const {plan,facts}=JSON.parse(document.querySelector('#story-data').textContent);
   const mode='explain';
   const reducedMotion=Archify.motionGovernor.reducedMotion;
+  const landingScale=Archify.motionGovernor.timeScale||1;
   const $=s=>document.querySelector(s),stage=$('.stage'),viewport=$('.viewport'),svg=$('.art svg');
   const headline=$('h1'),oldHeadline=$('.headline-old'),subtitle=$('.subtitle'),rail=$('.phase-rail');
   const playButton=$('[data-play]'),range=$('.timeline'),clock=$('.clock'),soundButton=$('[data-sound]');
@@ -61,7 +62,7 @@
     edgePaths.set(edge.dataset.edgeId,{id:edge.dataset.edgeId,flows,nativeOpening:flows.length>0,underlays,box:measure(path),depart:Number.isFinite(depart)?depart:0,travel:Number.isFinite(arrival)?arrival-depart:Math.min(2.73,Math.max(.76,length/154)),authored:paths,labels:labelGroups.length?labelGroups:[...edge.querySelectorAll('text')]});
   }
   // Guides without a native transfer are not opening events, so they cannot stretch or invalidate that clock.
-  const wireSpan=Math.max(0,...[...edgePaths.values()].filter(record=>record.nativeOpening).map(record=>Math.max(record.depart,...record.flows.filter(flow=>!flow.classList.contains('ambient-flow-ripple')).map(flow=>parseFloat(flow.style.getPropertyValue('--flow-delay'))||0))+record.travel+.9));
+  const wireSpan=Math.max(0,...[...edgePaths.values()].filter(record=>record.nativeOpening).map(record=>Math.max(record.depart,...record.flows.filter(flow=>!flow.classList.contains('ambient-flow-ripple')).map(flow=>parseFloat(flow.style.getPropertyValue('--flow-delay'))||0))+record.travel+.9*landingScale));
   // Native ambient playback may omit branches that a local explanation selects.
   const requested=new Set(plan.shots.flatMap(base=>{const shot={...base,...base.explain};return (shot.edges||[]).filter(id=>shot.edgeModes?.[id]!=='relation');}));
   const template=[...edgePaths.values()].find(record=>record.flows.length);
@@ -223,7 +224,7 @@
     }
     for(const record of edgePaths.values()){
       const action=shot.motion.edges.get(record.id),edgeClock=action?action.depart+(t-action.start)*action.rate:-1;
-      for(const flow of record.flows){const delay=parseFloat(flow.style.getPropertyValue('--flow-delay'))||0;flow.style.visibility=action&&action.kind!=='relation'&&t>=action.start&&edgeClock>=delay&&t<action.end+.9/action.rate?'visible':'hidden';}
+      for(const flow of record.flows){const delay=parseFloat(flow.style.getPropertyValue('--flow-delay'))||0;flow.style.visibility=action&&action.kind!=='relation'&&t>=action.start&&edgeClock>=delay&&t<action.end+.9*landingScale/action.rate?'visible':'hidden';}
       for(const shape of record.authored)shape.style.opacity=intro?ease((wireClock-record.depart-record.travel+.1)/.3):'';
       for(const shape of record.underlays)shape.style.opacity=intro?ease((wireClock-record.depart-record.travel+.1)/.3):'';
       for(const label of record.labels)label.style.opacity=intro?ease((wireClock-record.depart-record.travel)/.3):'';
