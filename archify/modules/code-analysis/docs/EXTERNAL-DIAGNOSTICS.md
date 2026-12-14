@@ -40,6 +40,7 @@ Viewer source choices include this id alongside the tool/version, so reports fro
 | `file` | Required report path, resolved relative to the analyzed repository root. |
 | `pathBase` | Optional base for relative paths reported by the producer, relative to the analyzed root; defaults to `.`. |
 | `pathMappings` | Optional explicit producer-root mappings, such as `[{"from":"C:/agent/repo","to":"."}]`. The longest matching root wins; filenames are never matched by basename. |
+| `relatedLocations` | Optional: what SARIF related locations mean for component ownership. `"owner"` (default) counts a finding on every component its primary and related locations touch, as for a duplicate whose copies are both owned. `"reference"` counts it only on the components of its primary locations, as for a dependency rule whose related location is the forbidden target. Related locations remain context in the finding and its tasks either way. A finding without a primary location keeps all its locations. |
 | `tool` | Optional display name override. The source tool's original rule identifier is stored separately from Archify's rule code. |
 | `manifest` | Optional generation-time manifest object or a JSON file path relative to the analyzed root. |
 | `author` | For `github-review`, select root review comments by GitHub login. Replies by other authors remain discussion context. |

@@ -34,6 +34,7 @@ export function importExternal({ root, config = {}, facts = null }) {
     if (source.tool !== undefined && (typeof source.tool !== 'string' || !source.tool.trim())) configError('External tool must be a non-empty string.', source.id);
     if (source.author !== undefined && (typeof source.author !== 'string' || !source.author.trim())) configError('GitHub review author must be a non-empty login string.', source.id);
     if (source.pathMappings !== undefined && (!Array.isArray(source.pathMappings) || source.pathMappings.some(m => !object(m) || typeof m.from !== 'string' || !m.from || typeof m.to !== 'string'))) configError('External pathMappings must be an array of { from, to } path strings.', source.id);
+    if (source.relatedLocations !== undefined && !['owner', 'reference'].includes(source.relatedLocations)) configError('External relatedLocations must be "owner" or "reference".', source.id);
   }
   let absRoot;
   try { absRoot = fs.realpathSync(root); } catch { configError('External imports require a readable analysis root.'); }
@@ -214,6 +215,8 @@ export function importExternal({ root, config = {}, facts = null }) {
           reportPointer: record.pointer, identityRevision: context.identityRevision, fingerprint,
           binding: recordBinding,
           ...(comparisonLineSha256 ? { comparisonLineSha256 } : {}),
+          // Ownership only: identity and review digests ignore it, so accepted findings stay accepted.
+          ...(source.relatedLocations === 'reference' ? { relatedLocations: 'reference' } : {}),
           reviewDigest: sha256(JSON.stringify([tool, context.toolVersion, context.configDigest, context.adapterRevision, context.identityRevision, importSettingsDigest, record.ruleId, record.message, record.originalSeverity, severity, record.helpUri, record.suggestions, reviewOrigin(record.origin), ...(source.format === 'sarif' ? [locations] : []), ...(component?.identityAmbiguous ? [context.reportSha256] : [])])),
           locations,
           origin: { ...(record.origin || {}), nativeLocations: record.locations },

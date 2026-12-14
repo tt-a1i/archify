@@ -233,6 +233,29 @@ test('SARIF resolves runs, ruleIndex, message templates, URI bases and source su
   assert.equal(reordered.diagnostics[0].id, d.id);
 });
 
+test('SARIF relatedLocations reference marks ownership without changing identity or review state', t => {
+  const caller = 'class OrderController { void get() { repository.findById(); } }\n';
+  const callee = 'class OrderRepository { void findById() {} }\n';
+  const w = workspace(t, { 'src/OrderController.java': caller, 'src/OrderRepository.java': callee });
+  const report = { version: '2.1.0', runs: [{
+    tool: { driver: { name: 'ArchUnit', rules: [{ id: 'LAYER-01' }] } },
+    results: [{ ruleId: 'LAYER-01', level: 'error', message: { text: 'LAYER-01: Method OrderController.get() calls method OrderRepository.findById()' },
+      locations: [{ physicalLocation: { artifactLocation: { uri: 'src/OrderController.java' }, region: { startLine: 1 } } }],
+      relatedLocations: [{ id: 1, physicalLocation: { artifactLocation: { uri: 'src/OrderRepository.java' }, region: { startLine: 1 } } }] }],
+  }] };
+  const owner = w.load('sarif', report).diagnostics[0];
+  assert.equal(owner.external.relatedLocations, undefined, 'owner is the default and adds no field');
+  const explicitOwner = w.load('sarif', report, { source: { relatedLocations: 'owner' } }).diagnostics[0];
+  assert.deepEqual(explicitOwner, owner);
+  const reference = w.load('sarif', report, { source: { relatedLocations: 'reference' } }).diagnostics[0];
+  assert.equal(reference.external.relatedLocations, 'reference');
+  assert.equal(reference.id, owner.id);
+  assert.equal(reference.external.reviewDigest, owner.external.reviewDigest);
+  assert.deepEqual(reference.external.locations.map(l => [l.file, l.role]), [['src/OrderController.java', 'primary'], ['src/OrderRepository.java', 'related']]);
+  assert.throws(() => w.load('sarif', report, { source: { relatedLocations: 'primary' } }),
+    e => e instanceof DiagnosticError && e.diagnostics[0].code === 'external/config-invalid');
+});
+
 test('GitHub review imports preserve old diff coordinates and replies without claiming current source evidence', t => {
   const w = workspace(t, { 'app.py': 'pass\n' });
   const head = 'a'.repeat(40);

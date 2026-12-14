@@ -79,3 +79,29 @@ test('external atlas: all mapped related files are projected without inventing s
   assert.deepEqual(atlas.edges, []);
   assert.equal(atlas.findings.length, 3);
 });
+
+test('external map: a source that marks related locations as references counts findings only on the primary owner', () => {
+  // An ArchUnit-style dependency rule: the caller breaks the rule, the callee is only its target.
+  const locations = [{ file: 'app/a.py', line: 1 }, { file: 'lib/b.py', line: 1, role: 'related' }];
+  const dependency = relatedLocations => {
+    const f = finding({ locations });
+    f.subject.locations = locations;
+    if (relatedLocations) f.external.relatedLocations = relatedLocations;
+    return f;
+  };
+  const fileModule = new Map(Object.entries(graph.fileModules));
+  assert.deepEqual(findingModules(dependency(), fileModule), ['app', 'lib'], 'owner remains the default');
+  const reference = dependency('reference');
+  assert.deepEqual(findingModules(reference, fileModule), ['app']);
+  const data = overlay([reference]);
+  assert.deepEqual(data.findings[0].componentIds, ['app']);
+  assert.equal(data.components.find(component => component.id === 'app').indicators.status, 'red');
+  const lib = data.components.find(component => component.id === 'lib');
+  assert.equal(lib.indicators.status, 'green');
+  assert.equal(lib.findings.length, 0);
+
+  const relatedOnly = finding({ locations: [{ file: 'lib/b.py', line: 1, role: 'related' }] });
+  relatedOnly.subject = { locations: relatedOnly.external.locations };
+  relatedOnly.external.relatedLocations = 'reference';
+  assert.deepEqual(findingModules(relatedOnly, fileModule), ['lib'], 'a finding without a primary location keeps its related owners');
+});

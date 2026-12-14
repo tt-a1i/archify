@@ -189,14 +189,22 @@ function boundaryFiles(f) {
 }
 
 // Subject files and source-tool related locations refer to the same owned
-// files. Supplemental captured text supplies evidence, never graph ownership.
+// files, unless the source marks related locations as references (for
+// example the target of a forbidden dependency): then only primary locations
+// own the finding. A finding with no primary location keeps all of them.
+// Supplemental captured text supplies evidence, never graph ownership.
 function findingFiles(f) {
   const subject = f.subject || {};
+  const owned = locations => {
+    const list = Array.isArray(locations) ? locations : [];
+    const primary = list.filter(location => location.role !== 'related');
+    return f.external?.relatedLocations === 'reference' && primary.length ? primary : list;
+  };
   return [...new Set([
     ...(typeof subject.file === 'string' ? [subject.file] : []),
     ...(Array.isArray(subject.files) ? subject.files : []),
-    ...(Array.isArray(subject.locations) ? subject.locations : []).map(location => location.file),
-    ...(f.external?.locations || []).map(location => location.file),
+    ...owned(subject.locations).map(location => location.file),
+    ...owned(f.external?.locations).map(location => location.file),
     ...boundaryFiles(f),
   ].filter(file => typeof file === 'string'))];
 }
