@@ -2,6 +2,16 @@
 
 For a fresh candidate, read the shared rules from [Composition and meaning](#composition-and-meaning) through [Presentation and modes](#presentation-and-modes), plus your diagram type's section if listed. A frozen candidate going straight to `finalize` needs these rules only if a repair changes its authorship.
 
+## First draft checks
+
+Write one complete JSON document using the example for field shapes. Choose fresh IDs and wording in the reader's language. Use `meta.locale`, a portable relative `.html` path in `meta.output`, and `meta.quality_profile` matching the request (default `showcase`). Start with automatic positions where supported. Omit optional geometry, animation, visual presets and legend overrides unless the request or meaning requires them. Preserve supplied constraints.
+
+Trace the default path with optional features off. Branch independent actions from the input each reads. Keep the direction clear, including request versus response. Put conditions in visible labels or sublabels. Keep required relationships on the canvas. Use cards for details. Check qualifiers in cards too, including per-call versus global limits and defaults versus exceptions.
+
+For repository diagrams include `meta.repository` with a credential-free origin URL and 40-character revision. Put one to three inspected `sources` on each primary element. Cite the owner of each action with repository-relative `path`, `line` and optional `end_line`. Keep sources off edges and cards. Pass `--repo-root` to `finalize`.
+
+`guide --draft <type>` includes the type schema and selected common definitions. Read any additional referenced definition you use in `schemas/common.schema.json`. Resolve reference links from `references/authoring-defaults.md`. Run `finalize` directly after writing the complete candidate.
+
 ## Architecture
 
 Start a fresh Architecture with top-level `"layout": {"mode": "auto"}`. Use the matching showcase example for component and relationship fields. Write the components, relationships and real boundary memberships.
@@ -81,7 +91,9 @@ For a schema-first ERD with more than 8 tables or 50 fields, start the complete-
 
 For a fresh Workflow use schema v2 and omit `meta.viewBox` so the compiler measures the real footprint. Do not add empty canvas just to satisfy a viewport ratio. Preserve supplied fixed geometry and v1 sources.
 
-Name the exact trigger and branch condition. A button inside a card can run a different action from opening the card. When an action sends a request, trace what actually marks the task complete. Show who triggers that change and when rollback still applies. Keep a warning that allows progress on the continuing path. Distinguish rejection, cancellation, rollback and recovery.
+Name the exact trigger and branch condition. A button inside a card can run a different action from opening the card. When an action sends a request, trace who marks it complete. Show when rollback still applies, what survives and who can retry. If retry resumes the same job, return to its start step, never to job creation. Keep a warning that allows progress on the continuing path. Distinguish rejection, cancellation, rollback and recovery.
+
+If using `semanticChecks`, derive `allowedRoots` and `allowedTerminals` from all edges. Include every intentional entry without an incoming edge and exit without an outgoing edge, including side branches. Check for missing transitions before declaring an exit.
 
 Group lanes by responsibility or phase. Avoid one lane per step. Put alternate entries before the step they feed. Keep a local failure beside its cause or in the recovery lane. An empty cell in an unrelated phase can imply a false handoff.
 
@@ -111,7 +123,7 @@ For fresh placement, budget vertical space for that note before placing the next
 
 Write 2–5 `stages` with **at most five nodes per stage**, even with automatic rows. Count the nodes in each stage before writing flows. Split a crowded stage by responsibility and check that the stage names still describe their contents. Give each node a zero-based `stage`. **Omit `row`, `fromSide` and `toSide` by default.** The renderer can then reorder nodes and spread arrows. Pin a row (0–4) only when its position matters. Preserve supplied geometry.
 
-Trace each requested output back through its producer's reads, joins and permission checks. For each arrow, find where the sender gets the fields the receiver needs. A filter using a decoded key belongs after decoding. Follow each requested input or metric to its output. Hide optional branches mentally and trace the default outputs again. A report combining saved summaries with live samples needs both inputs. Show separate inputs for raw data and derived configuration. Label optional inputs with their conditions. Distinguish a read request from the returned data.
+Trace each requested output back through its producer's reads, joins and permission checks. For each arrow, find where the sender gets the fields the receiver needs. A byte prefilter may run before decoding. A filter using a decoded key belongs after decoding. If preview and export each load the selected record, branch from the record. Connect preview to export only if export consumes the preview. Hide optional branches and trace the default outputs again. A report combining saved summaries with live samples needs both inputs. Show separate inputs for raw data and derived configuration. Label optional inputs with their conditions. Distinguish a read request from the returned data.
 
 With the [default canvas](authoring-contract.md#dataflow), a flow label has about 100px between adjacent nodes. Aim for 17 text units, counting CJK as two. Keep the payload or condition on the arrow and move supporting detail into a card.
 
@@ -121,7 +133,7 @@ Leave `labelAt`, `labelDx`, `labelDy` and `labelSegment` unset for automatic pla
 
 Use `database` for an evidenced file or store. Show who writes it, unless it enters the system as an external input. Represent computed in-memory values through the producing `backend` operation. Name the fields it actually returns.
 
-Dataflow requires a non-empty `label` on every flow. Choose `variant` by the meaning its default legend tells the reader: omitted/`default` is ordinary data flow, `emphasis` is primary data, `security` is policy/PII, and `dashed` is async batch. Use `default` for an ordinary dependency, return or fallback; use `security` or `dashed` only when the source supports that meaning. If the user requests a different visual convention, give the affected `meta.legend.entries.<variant>.label` wording that truthfully describes every flow using that variant, following the [legend contract](authoring-contract.md#legend-contract).
+Dataflow requires a non-empty `label` on every flow. Omit `meta.legend` for standard meanings. An omitted `variant` or `default` means ordinary data flow, including returns and fallbacks. Use `emphasis` for primary data, `security` for policy/PII and `dashed` only for async batch. For a different convention, `meta.legend.entries` accepts these four keys plus `database`. Other node types such as `external` are invalid there. Each override must describe every matching item. See the [legend contract](authoring-contract.md#legend-contract).
 
 ## Lifecycle
 
@@ -144,6 +156,14 @@ Check both endpoint kinds. Use `realization` only from a non-interface implement
 ## Tree
 
 For a repository or directory Tree set `layout.direction: "right"`; keep the default `"down"` for a shallow, balanced breakdown.
+
+## Timeline
+
+Use an explicit offset or `Z` in every event's ISO 8601 `at`. Write visible event text in `title`. When using lanes, assign every event to one. Mark recorded times `meta.evidence: "observed"` and explanatory timelines `"illustrative"`. For repository history, trace dates to the pinned history and cite the file that records the event. See [Timeline](authoring-contract.md#timeline).
+
+## Waterfall
+
+Supply each span's `start` and `end` or `duration` in the same `meta.unit`. Resolve parent IDs and preserve overlaps. Use `meta.evidence: "measured"` only with recorded timing. Label illustrative durations explicitly. Source structure alone cannot establish elapsed time. See [Waterfall](authoring-contract.md#waterfall).
 
 ## Layout and routing
 

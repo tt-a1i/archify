@@ -50,7 +50,7 @@ const COMMAND_USAGE = {
   check: '<output.html> [--json] [--require-provenance]',
   'browser-check': '<output.html> [--json|--summary] [--require-provenance] [--out-dir <dir>]',
   'visual-check': '<output.html> [--json|--summary] [--require-provenance] [--out-dir <dir>]',
-  guide: '[scenario or question] [--json] [--lang en|zh]',
+  guide: '[scenario or question] [--json] [--lang en|zh] | --draft <native-type> [--json]',
   brands: ['[name, alias, domain, or category] [--json]', 'capture <url> [--json]'],
   examples: '',
   doctor: '',

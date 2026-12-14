@@ -11,7 +11,7 @@ metadata:
 
 Run commands from the working directory. Replace `bin/archify.mjs` with the absolute or relative CLI path inside the selected Skill. Unless directed otherwise, create `.archify/<type>-<slug>-<YYYYMMDD-HHMMSS>/` per artifact request (local time, chosen once). Keep `candidate.json` and `<slug>.html` there through repairs. Resolve paths, including native `meta.output`, from the working directory. Explainers may use `candidate.archify.md` and a portable filename.
 
-For a native codebase diagram, follow [Repository authoring](references/repository-authoring.md). Trace key arrows to their callers. Who reads or writes what, under which condition, and what remains after failure? Trace the default path with optional features off. Every output still needs its inputs. Check each caller's limits. Put conditions beside arrows.
+For a native codebase diagram, follow [Repository authoring](references/repository-authoring.md). Trace key arrows to their callers. Who reads or writes what, under which condition, and what remains after failure? Check the default path with optional features off. Put conditions beside arrows. Verify limits for each caller, including claims in cards.
 
 ## Choose the artifact
 
@@ -37,15 +37,15 @@ When the user supplies a frozen candidate, run `finalize` first as one CLI invoc
 Read only applicable sections. Before drafting, use authoring references and project sources. Inspect Archify implementation only if focused repairs leave an unclear diagnostic.
 
 1. Choose a type from the Type router below. For repository views, check each key input, its producer and its consumer before writing. Batch relevant source excerpts with line numbers. Reuse verified ranges and stop when the requested paths are supported.
-2. Use the exact schema and example paths in the Type router without listing their directories. Read the shared and matching sections of [Authoring defaults](references/authoring-defaults.md) with the example in a bounded batch separate from project documents and complete schemas. If truncated, recover any missing section before writing. Read mode and common schemas except for Architecture. Check new fields, enums and text limits against the schema.
+2. Run `node bin/archify.mjs guide --draft <type>` alone. It returns the type's instructions, example, schema and common definitions in one read. Reuse them. Check new fields, enums and text limits there. Look up only missing definitions or special cases. If truncated, recover any missing section before writing. For file fallback, use the exact schema and example paths in the Type router without listing their directories. Read the relevant [Authoring defaults](references/authoring-defaults.md) and example in a bounded batch separate from project documents and complete schemas.
 3. With scope and source evidence ready, write the complete candidate directly without planning coordinates in prose. Preserve supplied geometry. Start with automatic routes. Set `meta.quality_profile` to `"showcase"` by default, `"standard"` on request. See [ERD rules](references/authoring-defaults.md#erd) for dense schemas.
 4. Once the complete first candidate is written, run `finalize` directly. Its first gate is showcase validation; successful first drafts need no separate pre-validation. Keep the candidate unchanged while the command runs:
 
    ```bash
-   node bin/archify.mjs finalize <type> <candidate.json> <output.html> --quality showcase --json
+   node bin/archify.mjs finalize <type> <candidate.json> <output.html> --quality showcase --json --out-dir <folder>/review-1
    ```
 
-   Include evidence in the first repository draft. Use `node bin/archify.mjs finalize <type> <candidate.json> <output.html> --repo-root <repo-root> --quality showcase --json`. When writing elsewhere, pass the checkout's absolute path. Match `--quality` to `meta.quality_profile`. After reaching `browser-check`, use a fresh `--out-dir <folder>/review-<n>` for every rerun at the same output.
+   Include evidence in the first repository draft. Use `node bin/archify.mjs finalize <type> <candidate.json> <output.html> --repo-root <repo-root> --quality showcase --json --out-dir <folder>/review-1`. When writing elsewhere, pass the checkout's absolute path. Match `--quality` to `meta.quality_profile`. Keep the HTML path. For each rerun use a fresh `--out-dir` (`review-2`, `review-3`, …) to preserve earlier browser evidence.
 
    A pass covers `validate`, `deliver`, strict `check` and real `browser-check`. Use standalone commands only for a separate request or focused failure diagnosis. On `codeAnalysisOffer`, close a passing Architecture handoff with the [diagnosis offer](references/delivery-contract.md#architecture-diagnosis-offer) in the user's language once per repo, unless already requested or declined. Wait for acceptance.
 
@@ -76,7 +76,7 @@ Translate [Mermaid input](references/authoring-contract.md#mermaid-input) by mea
 
 ## Delivery
 
-`finalize` stops at the first failing gate. Use compact stdout or `<output-stem>.finalize-summary.json`. A pass creates no screenshots (`visualReview: "not-requested"`). Save a passing draft before refining it. Compare the same paths. If clarity declines, restore the better input and rerun `finalize`.
+`finalize` stops at the first failing gate. Use compact stdout or `<output-stem>.finalize-summary.json` in the receipt directory. A pass creates no screenshots (`visualReview: "not-requested"`). Save a passing draft before refining it. Batch the factual and layout fixes from one inspection. If clarity declines, restore the better input and rerun `finalize`.
 
 `visualReviewRecommendation` is advisory. Follow `affectedRoutes` for `visualReviewRecommendation.signals.rawCrossings` (including halos and shared nodes), `counterflowPairs`, `sharedFlowPairs`, `arrowheadMasks` and `frameTitleMasks`. Trace shared lines from label to arrowhead. Check behind titles. Preserve clear paths, frozen inputs and fixed geometry. For unclear direction in editable Architecture diagrams, try [one placement repair](references/architecture-layout-repair.md#passing-architecture-with-crossovers). Bend hints alone are optional.
 

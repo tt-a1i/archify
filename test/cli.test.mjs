@@ -252,6 +252,40 @@ test('cli: argument-free commands reject trailing arguments', async () => {
   }
 });
 
+test('cli: each native draft guide fits one read and matches the packaged schema and example', async () => {
+  const read = file => fs.readFileSync(path.join(skillRoot, file), 'utf8');
+  const common = JSON.parse(read('schemas/common.schema.json')).$defs;
+  const router = read('SKILL.md').split('## Type router')[1].split('## Delivery')[0];
+  const rows = [...router.matchAll(/^\| `(\w+)` .*?`(examples\/[^\s`]+\.json)`/gm)];
+  assert.equal(rows.length, 10);
+  for (const [, type, example] of rows) {
+    const guide = await runFast(['guide', '--draft', type, '--json']);
+    assert.equal(guide.status, 0, guide.stderr);
+    const data = JSON.parse(guide.stdout);
+    assert.equal(data.examplePath, example);
+    assert.deepEqual(data.example, JSON.parse(read(example)));
+    assert.deepEqual(data.schema, JSON.parse(read(`schemas/${type}.schema.json`)));
+    assert.deepEqual(data.definitions.repository, common.repository);
+    assert.deepEqual(data.definitions.sourceReferences, common.sourceReferences);
+    assert.ok(data.instructions.trim().length > 0, type);
+    const text = await runFast(['guide', '--draft', type]);
+    assert.equal(text.status, 0, text.stderr);
+    assert.ok(Buffer.byteLength(text.stdout) < 16384, type);
+    assert.ok(text.stdout.includes(data.instructions) && text.stdout.includes(JSON.stringify(data.example)), type);
+    assert.ok(text.stdout.includes(JSON.stringify(data.schema)), type);
+    assert.ok(text.stdout.endsWith(JSON.stringify(data.definitions) + '\n'), type);
+  }
+});
+
+test('cli: guide keeps native draft types separate from scenario names and paths', async () => {
+  for (const args of [[], ['../workflow'], ['constructor'], ['explainer'], ['workflow', 'refund'],
+    ['class', '--draft', 'erd'], ['--json']]) {
+    const result = await runFast(['guide', '--draft', ...args]);
+    assert.equal(result.status, 2, args.join(' '));
+    assert.match(result.stderr, /guide --draft/);
+  }
+});
+
 test('cli: guide lists all scenario recipes by diagram type', async () => {
   const result = await runFast(['guide']);
 

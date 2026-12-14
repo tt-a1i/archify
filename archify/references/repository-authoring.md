@@ -163,7 +163,8 @@ input and review the resulting diagram after the next complete finalize.
 
 ## Choose an example by structure
 
-Select the main example in the [Type router](../SKILL.md#type-router) before
+Use the example returned by `guide --draft <type>` once. For direct file access,
+select the main example in the [Type router](../SKILL.md#type-router) before
 loading its content, using the request and repository metadata already needed
 for source inspection. Selection fits the existing read batch and needs no extra
 message, command, or repository-wide scan. For mixed or unclear tasks, use the
@@ -185,7 +186,7 @@ the source shows a separate responsibility.
 
 Follow [Evidence and schema](authoring-defaults.md#evidence-and-schema) for
 field checks. For `meta.repository` and `sources`, inspect the `repository`
-and `sourceReferences` definitions in [common.schema.json](../schemas/common.schema.json).
+and `sourceReferences` definitions in the draft guide or [common.schema.json](../schemas/common.schema.json).
 Use repository-relative `path`, `line` and optional `end_line` for code evidence.
 
 Attribute file I/O to the code that reads or writes the file. A pure in-memory
