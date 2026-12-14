@@ -87,16 +87,19 @@ export function extract(root, config, { onCapture, capturedOnly = false } = {}) 
     })));
     projects.sort((a, b) => compareText(a.config ?? '', b.config ?? '')
       || compareText(JSON.stringify(a.sdk), JSON.stringify(b.sdk)));
-    onCapture({ options: results.length === 1 && projects.length === 1 ? projects[0].options : projects, reads });
+    const realpaths = new Map(segments.flatMap(({ prepared }) => [...prepared.inputs.realpaths]));
+    onCapture({ realpaths, options: results.length === 1 && projects.length === 1 ? projects[0].options : projects, reads });
     for (const { prepared } of segments) prepared.inputs.assertUnchanged();
   }
   const base = results[0].facts;
   const projects = results.flatMap(({ facts, sdk }, sdkIndex) => facts.languageScope.projects.map(project => ({ ...project, sdkIndex, sdkVersion: sdk.version })));
+  const evidence = outputs.evidence();
   const combined = { ...base,
     repository: { ...base.repository, adapter: results.length === 1 ? base.repository.adapter : 'typescript@multi' },
     languageScope: { language: 'ts', sdk: results.length === 1 ? base.languageScope.sdk : { version: 'multi', source: 'multi', status: 'matched' },
       sdks: results.map(({ sdk }) => sdkRecord(sdk)), projects,
       excludedByProject: [],
+      ...(evidence.length ? { compiledOutputs: evidence } : {}),
       limitations: [...new Set([...results.flatMap(({ sdk }) => sdk.limitations), ...(projects.length > 1
         ? ['Call targets follow captured members of the caller Program. Cross-SDK targets and forwarding paths that disagree with recorded owner imports remain unresolved.'] : []),
       ...(outputs.mapped() ? ['A package import that resolves to a compiled output links to the one captured source that a project configuration predicts for that output. This is path correspondence, not build provenance.'] : []),
@@ -123,9 +126,12 @@ function compareText(a, b) {
 }
 
 // Compiled outputs of workspace packages, mapped back to captured sources.
-// The index is built only when a package selects an in-root output
-// outside the captured sources. Every claim must name the same captured
-// source and at least one claim must be eligible.
+// The index is built on first use: only when a package import selects or
+// probes an in-root .js/.d.ts path outside the captured sources. An output
+// links to a source only when every configuration that predicts it names the
+// same captured source and at least one of them does so eligibly.
+// Presence of the outputs consulted is recorded: a build or clean between runs
+// changes results without any source change.
 function compiledOutputs(fileSet, ignoreCase, predict) {
   const key = file => ignoreCase ? file.toLowerCase() : file;
   let index, blocked = false;
@@ -150,17 +156,34 @@ function compiledOutputs(fileSet, ignoreCase, predict) {
     }
     return index;
   };
-  let mapped = false, withheld = false;
+  const observed = new Map();
+  let mapped = 0, withheld = 0;
   return {
-    source(file) {
+    // Package directory links (node_modules entries) and their real paths.
+    links: new Map(),
+    // A package lookup probed this path; a build or clean can change the result.
+    probed(file, present) {
+      if (claims().has(key(file))) observed.set(file, present);
+    },
+    // The resolver selected this in-root file, outside the captured sources.
+    // A refused link still records presence: a build or clean can change the
+    // selected file.
+    source(file, present, refused) {
       const claim = claims().get(key(file));
-      if (blocked) { withheld = true; return null; }
-      if (!claim?.eligible || claim.ambiguous) return null;
-      mapped = true;
+      if (!claim) return null;
+      observed.set(file, present);
+      if (refused || !present || claim.ambiguous || !claim.eligible) return null;
+      if (blocked) { withheld += 1; return null; }
+      mapped += 1;
       return claim.source;
     },
     mapped: () => mapped,
     withheld: () => withheld,
+    evidence: () => [...observed].sort(([a], [b]) => compareText(a, b)).map(([path, present]) => {
+      const claim = index.get(key(path));
+      const unique = present && !blocked && claim.eligible && !claim.ambiguous;
+      return { path, present, ...(unique ? { source: claim.source } : {}) };
+    }),
   };
 }
 
@@ -655,6 +678,7 @@ function resolve(record, containingFile, absRoot, fileSet, options, inputs, reso
   if (correction && correction.status !== 'selected') return { reason: 'unknown' };
   const result = correction ? null : ts.resolveModuleName(specifier, containingFile, options, inputs, undefined, undefined, resolutionMode);
   inputs.recordFailedLookups(result?.failedLookupLocations);
+  if (!isPathLike) probeOutputs(result?.failedLookupLocations, absRoot, inputs, outputs);
   let lookupOptions = options, lookupHost = inputs;
   const resolvedFile = correction?.file || result?.resolvedModule?.resolvedFileName;
   if (!resolvedFile) return { reason: isPathLike ? 'unknown' : 'external' };
@@ -677,6 +701,7 @@ function resolve(record, containingFile, absRoot, fileSet, options, inputs, reso
     lookupOptions = { ...options, noDtsResolution: true };
     const runtimeResult = ts.resolveModuleName(specifier, containingFile, lookupOptions, lookupHost, undefined, undefined, resolutionMode);
     inputs.recordFailedLookups(runtimeResult.failedLookupLocations);
+    if (!isPathLike) probeOutputs(runtimeResult.failedLookupLocations, absRoot, inputs, outputs);
     const runtime = runtimeResult.resolvedModule;
     const file = runtime?.resolvedFileName;
     if (!file || !/\.[cm]?js$/.test(file)) return { reason: 'unknown' };
@@ -689,13 +714,9 @@ function resolve(record, containingFile, absRoot, fileSet, options, inputs, reso
   // that package. Relative paths and aliases name the file itself and keep their
   // existing result; a JavaScript importer never links through a declaration.
   const declarationForJs = /\.d\.[cm]?ts$/.test(rel) && /\.[cm]?jsx?$/.test(containingFile);
-  const file = path.join(absRoot, rel);
-  if (isPathLike || declarationForJs || !OUTPUT_EXT.test(rel) || !inputs.fileExists(file)
-    || !namesEnclosingPackage(specifier, file, absRoot, inputs)
-    || aliasSelected(specifier, containingFile, lookupOptions, lookupHost, resolutionMode, absRoot, rel)) {
-    return { reason: 'unknown' };
-  }
-  const source = outputs.source(rel);
+  const source = isPathLike ? null : outputs.source(rel, inputs.fileExists(path.join(absRoot, rel)),
+    declarationForJs || !namesEnclosingPackage(specifier, path.join(absRoot, rel), absRoot, inputs)
+      || aliasSelected(specifier, containingFile, lookupOptions, lookupHost, resolutionMode, absRoot, rel));
   return source ? { to: source } : { reason: 'unknown' };
 }
 
@@ -728,6 +749,28 @@ function namesEnclosingPackage(specifier, file, absRoot, inputs) {
     if (dir === absRoot) break;
   }
   return false;
+}
+
+// Failed package lookups name paths below the importer's node_modules link.
+// Follow only that package directory link, and only to in-root real paths.
+function probeOutputs(locations, absRoot, inputs, outputs) {
+  for (const location of locations ?? []) {
+    if (!OUTPUT_EXT.test(location)) continue;
+    const parts = path.resolve(location).split(path.sep);
+    const at = parts.lastIndexOf('node_modules');
+    let file = parts.join(path.sep);
+    if (at >= 0) {
+      const end = at + (parts[at + 1]?.startsWith('@') ? 3 : 2);
+      if (end >= parts.length) continue;
+      const link = parts.slice(0, end).join(path.sep);
+      if (!outputs.links.has(link)) outputs.links.set(link, inputs.directoryExists(link) ? inputs.realpath(link) : null);
+      if (!outputs.links.get(link)) continue;
+      file = path.join(outputs.links.get(link), ...parts.slice(end));
+    }
+    const rel = path.relative(absRoot, file);
+    if (!contains(absRoot, file) || rel.split(path.sep).includes('node_modules')) continue;
+    outputs.probed(toPosix(rel), inputs.fileExists(file));
+  }
 }
 
 // TypeScript can prefer a declaration even for a runtime require. Check only

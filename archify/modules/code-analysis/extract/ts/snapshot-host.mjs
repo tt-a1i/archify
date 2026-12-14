@@ -38,7 +38,7 @@ function snapshotHost(root, { contents, names, assertFileUnchanged }, { captured
     return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
       && !relative.split(path.sep).some(part => part === 'node_modules' || part === '.git');
   };
-  const observed = new Map();
+  const observed = new Map(), realpaths = new Map();
   const uncaptured = new Set();
   const live = (method, file) => {
     if (capturedOnly && !captured(file)) return method === 'getDirectories' ? [] : undefined;
@@ -60,7 +60,7 @@ function snapshotHost(root, { contents, names, assertFileUnchanged }, { captured
     return live('readFile', file);
   };
   return {
-    reads,
+    reads, realpaths,
     recordFailedLookups(locations) {
       if (!capturedOnly) return;
       // TypeScript can skip host probes for directories outside the snapshot.
@@ -88,7 +88,12 @@ function snapshotHost(root, { contents, names, assertFileUnchanged }, { captured
       reads.set(path.resolve(file), text);
       return text;
     },
-    realpath: file => captured(file) ? path.resolve(file) : live('realpath', file),
+    realpath(file) {
+      if (captured(file)) return path.resolve(file);
+      const target = live('realpath', file);
+      if (target && captured(target)) realpaths.set(file, target);
+      return target;
+    },
     // Let TypeScript apply its own include/exclude rules to the frozen inventory.
     readDirectory(dir, extensions, excludes, includes, depth) {
       return ts.matchFiles(dir, extensions, excludes, includes, ts.sys.useCaseSensitiveFileNames,
