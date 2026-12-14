@@ -210,3 +210,36 @@ test('a different delivered item or unrelated citation cannot replace a named re
   assert.throws(() => compileAnswers(s, { ...a, facts: [{ ...a.facts[0], evidence: [unrelated.id] }] }), /missing/);
   assert.equal(compileAnswers(s, a).connections.length, 1);
 });
+
+test('a branched handler keeps all outcomes in one responsibility lane and passes native validation', async t => {
+  const { root, inspect, invoke, cwd } = project(t, {
+    'handler.go': `package api
+func processRequest(id int) {
+  if id == 0 { invalid(); return }
+  exists, err := lookup(id)
+  if err != nil { failed(); return }
+  if !exists { missing(); return }
+  if err := handle(id); err != nil { failed(); return }
+  success()
+}`,
+  });
+  const session = await inspect('workflow', 'processRequest');
+  const evidence = [session.evidence.find(e => e.text.includes('func processRequest') && e.text.includes('success()')).id];
+  const roles = [
+    { id: 'route', lane: 'HTTP' }, { id: 'parse', lane: 'API' }, { id: 'lookup', lane: 'Store' }, { id: 'handle', lane: 'Service' },
+    ...['success', 'invalid', 'missing', 'failed'].map(id => ({ id, lane: 'HTTP' })),
+  ].map(node => ({ ...node, label: node.id, evidence }));
+  const facts = [
+    { from: 'route', to: 'parse', label: 'Request' }, { from: 'parse', to: 'lookup', label: 'Nonzero ID' },
+    { from: 'lookup', to: 'handle', label: 'Found' }, { from: 'handle', to: 'success', label: 'Success' },
+    { from: 'parse', to: 'invalid', label: 'ID = 0' }, { from: 'lookup', to: 'missing', label: 'Absent' },
+    { from: 'lookup', to: 'failed', label: 'Lookup error' }, { from: 'handle', to: 'failed', label: 'Service error' },
+  ].map((edge, i) => ({ ...edge, id: 'f' + i, role: i < 4 ? 'main' : 'error', evidence }));
+  const candidate = compileAnswers(session, { revision: session.revision, title: 'Handle a request', roles, facts,
+    mainPath: ['route', 'parse', 'lookup', 'handle', 'success'], coverage: { Q1: facts.map(f => f.id) } });
+  assert.deepEqual(candidate.edges.map(e => e.label), facts.map(f => f.label));
+  assert.ok(candidate.nodes.every(node => !Object.hasOwn(node, 'yOffset')));
+  fs.writeFileSync(path.join(cwd, 'workflow.json'), JSON.stringify(candidate));
+  const result = await invoke('validate', 'workflow', 'workflow.json', '--repo-root', root, '--quality', 'showcase', '--json');
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+});

@@ -16,7 +16,8 @@ export async function boundCalls(sources) {
       fs.writeFileSync(file, text, { flag: 'wx' });
     }
     const facts = extract(temporary.path, { include: ['**'], roles: {}, typescript: { sdk: 'bundled' } }, { capturedOnly: true });
-    const inspect = file => ({ file, factsStatus: 'valid', parseErrors: (facts.parse_errors || []).filter(e => e.path === file) });
+    const errors = new Map((facts.parse_errors || []).map(error => [error.path, [error]]));
+    const inspect = file => ({ file, factsStatus: 'valid', parseErrors: errors.get(file) || [] });
     const index = indexIncoming(facts);
     const bindings = new Map();
     for (const source of sources) {

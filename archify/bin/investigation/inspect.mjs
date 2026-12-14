@@ -23,6 +23,7 @@ function excerpt(session, source, start, end) {
   if (start < 1 || end < start || end > lines.length || end - start >= 100) {
     throw new Error(`Use 1–100 lines within ${source.path} (1–${lines.length}).`);
   }
+  // path-contract-allow: git-path -- excerpt keys are case-sensitive Git tree paths at one revision.
   const existing = session.evidence.find(e => e.path === source.path && e.line === start && e.end_line === end);
   if (existing) return existing.id;
   const text = lines.slice(start - 1, end).join('\n');
@@ -34,6 +35,7 @@ function excerpt(session, source, start, end) {
 
 function addRole(session, label, evidence) {
   const { path } = session.evidence.find(e => e.id === evidence);
+  // path-contract-allow: git-path -- distinguish declarations in different Git tree entries.
   const previous = session.roles.find(role => role.label === label && role.path === path);
   if (previous) {
     if (!previous.evidence.includes(evidence)) previous.evidence.push(evidence);
@@ -106,6 +108,19 @@ async function investigate(session, files, query) {
     }
   }
   candidates.sort((a, b) => b.score - a.score);
+  // Preserve the body around the best entry match, even when generic error
+  // handling in other files scores higher than a nearby guard or return.
+  const entry = candidates.find(c => behaviors[0].pattern.test(c.text) && relevant(c.text));
+  if (entry) {
+    const { source, line } = entry;
+    const lines = sourceLines(source);
+    const end = Math.min(line + 31, lines.length);
+    if (end > line + 4 && lines.slice(line - 1, end).join('\n').length <= 3500) {
+      const evidence = excerpt(session, source, line, end);
+      const owner = addRole(session, source.path, evidence);
+      addFact(session, { behavior: 'entry', owner, line, clue: entry.text.trim().slice(0, 180), evidence: [evidence] });
+    }
+  }
   for (const { id, pattern } of behaviors) {
     const matches = candidates.filter(c => pattern.test(c.text));
     for (const candidate of matches.slice(0, 2)) {
@@ -116,8 +131,9 @@ async function investigate(session, files, query) {
       addFact(session, { behavior: id, owner, line, clue: text.trim().slice(0, 180), evidence: [evidence] });
     }
   }
+  const excerpted = new Set(session.evidence.map(e => e.path));
   for (const source of selected.slice(0, 5)) {
-    if (session.evidence.some(e => e.path === source.path)) continue;
+    if (excerpted.has(source.path)) continue;
     const line = candidates.find(c => c.source === source)?.line || 1;
     const evidence = around(source, line);
     if (evidence) addRole(session, source.path, evidence);

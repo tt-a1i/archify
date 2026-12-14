@@ -12,10 +12,9 @@ function directories(files, session, add) {
     }
   }
   const terms = words(session.coverage.map(q => q.text).join(' '));
-  const ranked = [...paths].sort((a, b) => {
-    const score = dir => Number(terms.some(term => dir.toLowerCase().includes(term))) * 10 - dir.split('/').length;
-    return score(b) - score(a);
-  });
+  // path-contract-allow: git-path -- case-insensitive search ranks tree names without folding directory identity.
+  const score = dir => Number(terms.some(term => dir.toLowerCase().includes(term))) * 10 - dir.split('/').length;
+  const ranked = [...paths].sort((a, b) => score(b) - score(a));
   const ids = new Map();
   function include(dir) {
     if (ids.has(dir)) return ids.get(dir);

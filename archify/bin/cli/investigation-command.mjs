@@ -44,7 +44,8 @@ function options(command, args) {
 function load(name) {
   const file = absolute(name);
   const bytes = fs.readFileSync(file);
-  if (path.basename(file) !== 'session-' + hash(bytes) + '.json') throw new Error('Session changed. Use the original inspect result.');
+  const digest = /^session-([a-f0-9]{64})\.json$/.exec(path.basename(file))?.[1];
+  if (digest !== hash(bytes)) throw new Error('Session changed. Use the original inspect result.');
   const session = JSON.parse(bytes);
   const current = identity(session.root);
   if (current.revision !== session.revision || !isDeepStrictEqual(current.repository, session.repository)) {

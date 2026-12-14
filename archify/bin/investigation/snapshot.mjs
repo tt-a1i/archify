@@ -57,6 +57,7 @@ export function readSources(session, files, query, exact) {
     throw new Error('Requested path is not an available pinned text source (2 MiB limit).');
   }
   for (const file of candidates) {
+    // path-contract-allow: git-path -- score literal search terms against Git names only.
     file.score = hits(file.path.toLowerCase()) * 3 + Number(/(?:^|\/)(?:main|index|server|app|cli|handler)\./i.test(file.path));
     if (/\.(?:json|md)$/i.test(file.path)) file.score -= 2;
   }

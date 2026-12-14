@@ -1,4 +1,5 @@
 import { NODE_COLLECTIONS } from '../../renderers/shared/node-collections.mjs';
+import { rankedWorkflowPlacement } from '../../renderers/workflow/workflow-placement-repair.mjs';
 import { validateSchema } from '../../renderers/shared/validator.mjs';
 
 function check(condition, message) {
@@ -40,6 +41,29 @@ function verifyCoverage(required, coverage, ids) {
   }
 }
 
+// Prefer dependency ranks. For cycles and longer chains fall back to first
+// appearance in the ordered facts. Keep the native input free of position pins.
+function workflowColumns(workflow) {
+  const { nodes, edges } = workflow;
+  const { proposed } = rankedWorkflowPlacement({ ...workflow, schema_version: 2 });
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const ranks = new Map(proposed?.nodes.map(node => [node.id, node.col]));
+  const order = new Set([...edges.flatMap(edge => [edge.from, edge.to]), ...byId.keys()]);
+  const occupied = new Map();
+  let index = 0;
+  for (const id of order) {
+    const node = byId.get(id);
+    const target = ranks.get(id) ?? Math.floor(index * Math.min(order.size, 6) / order.size);
+    const used = occupied.get(node.lane) ?? new Set();
+    const available = [0, 1, 2, 3, 4, 5].filter(col => !used.has(col));
+    available.sort((a, b) => Math.abs(a - target) - Math.abs(b - target) || b - a);
+    node.col = available[0] ?? target;
+    used.add(node.col);
+    occupied.set(node.lane, used);
+    index++;
+  }
+}
+
 function graph(session, answers, references, evidenceById) {
   const workflow = session.type === 'workflow';
   fields(answers, ['title', 'locale', 'revision', 'roles', 'facts', 'coverage', 'rejected', ...(workflow ? ['mainPath'] : [])], 'answer');
@@ -74,14 +98,13 @@ function graph(session, answers, references, evidenceById) {
       const supported = answers.facts.some(fact => answers.coverage[question.id].includes(fact.id)
         && fact.evidence.some(id => {
           const source = evidenceById.get(id);
+          // path-contract-allow: git-path -- search the Git path and excerpt for a requested symbol.
           return source.path.includes(symbol) || source.text.includes(symbol);
         }));
       check(supported, `${question.id} needs cited evidence for ${symbol}.`);
     }
   }
   const lanes = new Map();
-  // First appearance in the ordered facts establishes the step order, including branches.
-  const order = [...new Set([...edges.flatMap(edge => [edge.from, edge.to]), ...roles])];
   const nodes = answers.roles.map(entry => {
     fields(entry, ['id', 'label', 'type', 'sublabel', 'tag', 'evidence', ...(workflow ? ['lane'] : [])], 'role');
     const { lane, evidence, ...role } = entry;
@@ -93,12 +116,13 @@ function graph(session, answers, references, evidenceById) {
       text(lane, 'responsibility lane');
       if (!lanes.has(lane)) lanes.set(lane, { id: 'lane' + (lanes.size + 1), label: lane });
       node.lane = lanes.get(lane).id;
-      node.col = Math.floor(order.indexOf(role.id) * Math.min(order.length, 6) / order.length);
     }
     return node;
   });
   if (!workflow) return { layout: { mode: 'auto' }, components: nodes, connections: edges };
-  return { lanes: [...lanes.values()], nodes, edges, ...(answers.mainPath !== undefined ? { mainPath: answers.mainPath } : {}) };
+  const flow = { lanes: [...lanes.values()], nodes, edges, ...(answers.mainPath !== undefined ? { mainPath: answers.mainPath } : {}) };
+  workflowColumns(flow);
+  return flow;
 }
 
 const itemFields = {
