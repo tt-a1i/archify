@@ -44,7 +44,8 @@ test('automatic captions clear the arrow on a short final turn and a wide straig
   for (const straight of [false, true]) {
     const workflow = {
       ...labelOwnership,
-      lanes: [{ id: 'web', label: 'Web' }, { id: 'library', label: 'Library' }].slice(0, straight ? 1 : 2),
+      // A long heading keeps the first-column detour in the compact plan.
+      lanes: [{ id: 'web', label: 'Web' }, { id: 'library', label: 'Group assignments' }].slice(0, straight ? 1 : 2),
       nodes: [
         { id: 'login', lane: straight ? 'web' : 'library', col: 0, type: 'backend', label: 'Login' },
         { id: 'new', lane: 'web', col: straight ? 1 : 0, type: 'backend', label: 'New' },
@@ -56,6 +57,7 @@ test('automatic captions clear the arrow on a short final turn and a wide straig
     };
     const clear = compile(workflow);
     assert.ok(clear.ok);
+    assert.equal(clear.receipt.edges[0].points.length === 2, straight);
     assert.deepEqual(renderedArrowheadMasks(clear.svg), []);
     // An authored zero offset still pins the caption. Report the conflict
     // without using a different path to make the label fit.

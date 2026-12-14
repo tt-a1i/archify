@@ -42,21 +42,25 @@ export function returnFans(workflow, relationships) {
 
 // A different return order can free the direct approach for a third edge.
 // Require an improvement across the whole diagram before replacing a valid plan.
-export function shorterReturnPlan(original, candidate) {
+export function shorterWorkflowPlan(original, candidate, { straighten = false } = {}) {
   function totals(edges) {
-    let bends = 0, maxBends = 0, length = 0;
+    let bends = 0, maxBends = 0, length = 0, direct = 0;
     for (const { points } of edges) {
+      if (points.length === 2) direct++;
       bends += points.length - 2;
       maxBends = Math.max(maxBends, points.length - 2);
       for (let i = 1; i < points.length; i++) {
         length += Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
       }
     }
-    return { bends, maxBends, length };
+    return { bends, maxBends, length, direct };
   }
   const before = totals(original);
   const after = totals(candidate);
-  return after.maxBends < before.maxBends && after.bends < before.bends && after.length <= before.length;
+  if (after.bends >= before.bends || after.maxBends > before.maxBends) return false;
+  return straighten
+    ? after.direct > before.direct && after.length < before.length
+    : after.maxBends < before.maxBends && after.length <= before.length;
 }
 
 // A branch across intervening columns may need both bottom ports before

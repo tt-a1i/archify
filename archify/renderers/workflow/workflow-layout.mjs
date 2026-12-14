@@ -411,6 +411,29 @@ export function documentExemptsInwardGap(workflow, layoutFeedback = {}) {
   ));
 }
 
+export function laneHeaderWidth(lane, index) {
+  const prefix = lane.variant === 'exception' ? 'EX' : String(index + 1).padStart(2, '0');
+  return textUnits(`${prefix} / ${lane.label}`) * 6.2;
+}
+
+// A straight handoff between neighbouring lanes crosses the lower
+// lane's heading. Only consider the first column and actual detours.
+// A failed router may have stopped before it could report any paths.
+export function blockedLaneEntries(workflow, receipt) {
+  const order = new Map(workflow.lanes.map((lane, index) => [lane.id, index]));
+  const first = new Map(workflow.nodes.filter(node => node.col === 0).map(node => [node.id, order.get(node.lane)]));
+  const entries = new Set();
+  for (const { from, to, points } of receipt?.edges ?? workflow.edges) {
+    if (points?.length === 2 || !first.has(from) || !first.has(to)) continue;
+    const a = first.get(from), b = first.get(to);
+    if (Math.abs(a - b) !== 1) continue;
+    const index = Math.max(a, b);
+    const right = LANE_LEFT_MARGIN + 14 + laneHeaderWidth(workflow.lanes[index], index);
+    if (!receipt || right + HARD_ROUTE_RHYTHM.endpoint > receipt.columns[0]) entries.add(index);
+  }
+  return entries;
+}
+
 export function createReadableLayout(workflow, layoutFeedback = {}) {
   const columnCount = 6;
   const columnStart = 94;
@@ -671,10 +694,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   function clearLaneHeader(lanePosition, routeX, gap) {
     const lane = workflow.lanes[lanePosition];
     if (!lane) return;
-    const prefix = lane.variant === 'exception'
-      ? 'EX'
-      : String(lanePosition + 1).padStart(2, '0');
-    const laneHeaderRight = LANE_LEFT_MARGIN + 14 + textUnits(`${prefix} / ${lane.label}`) * 6.2;
+    const laneHeaderRight = LANE_LEFT_MARGIN + 14 + laneHeaderWidth(lane, lanePosition);
     const requiredShift = laneHeaderRight + gap - routeX;
     if (requiredShift > laneHeaderShift + 0.0001) {
       laneHeaderShift = requiredShift;
@@ -700,6 +720,10 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     }
     laneHeaderShift = Math.ceil(laneHeaderShift);
   }
+  for (const lane of layoutFeedback.entryLanes ?? []) {
+    clearLaneHeader(lane, colXs[0], HARD_ROUTE_RHYTHM.endpoint);
+  }
+  if (layoutFeedback.entryLanes) laneHeaderShift = Math.ceil(laneHeaderShift);
   if (laneHeaderShift > 0) {
     for (let col = 0; col < colXs.length; col += 1) colXs[col] += laneHeaderShift;
     for (const provenance of colProvenance) {
