@@ -164,24 +164,92 @@ function forceVerticalHeader(text) {
   return text.slice(0, frontMatter) + rewritten;
 }
 
-function chartDrawnHorizontal(svg, model, text) {
-  if (model?.orientation === 'horizontal') return true;
-  if (model?.orientation === 'vertical') return false;
+// `unknown` means the header could not be checked. That still skips the vertical fitter, and it
+// does not count as a horizontal chart that should grow.
+function chartDirection(svg, model, text) {
+  if (model?.orientation === 'horizontal') return 'horizontal';
+  if (model?.orientation === 'vertical') return 'vertical';
   const pinned = forceVerticalHeader(text);
-  if (pinned === text) return true;
+  if (pinned === text) return 'unknown';
   try {
-    return uprightCjkAxisTitle(render(pinned, CHART_RENDER_OPTIONS).svg) !== svg;
+    return uprightCjkAxisTitle(render(pinned, CHART_RENDER_OPTIONS).svg) !== svg ? 'horizontal' : 'vertical';
   } catch (error) {
     // A rewritten header that no longer parses leaves the direction unknown, so leave the chart alone.
     if (!(error instanceof PeleError)) throw error;
-    return true;
+    return 'unknown';
   }
+}
+
+function horizontalCategoryLabels(svg) {
+  const group = /<g class="pele-axis-labels"[^>]*>[\s\S]*?<\/g>/u.exec(svg);
+  if (!group) return [];
+  return [...group[0].matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/gu)].flatMap(match => {
+    const lines = [...match[2].matchAll(/<tspan\b[^>]*>([^<]*)<\/tspan>/gu)].map(line => line[1]);
+    if (lines.length) return [lines.join('')];
+    return /\btext-anchor="end"/u.test(match[1]) ? [match[2]] : [];
+  });
+}
+
+// Pele wraps a long label at spaces into tspan lines, so wrapped and authored lines only match
+// once all whitespace is ignored.
+const labelKey = text => text.replace(/\s+/gu, '');
+
+function horizontalCategoriesFit(svg, categories) {
+  const fontSize = Number(/<g class="pele-axis-labels"[^>]*\bfont-size="([\d.]+)"/u.exec(svg)?.[1]);
+  if (!fontSize) return true;
+  const counts = new Map();
+  for (const label of horizontalCategoryLabels(svg)) {
+    const key = labelKey(label);
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  for (const category of categories) {
+    const mark = labelKey(labelLines(category, fontSize).map(line => xmlText(line.text)).join(''));
+    if (!mark) continue;
+    const have = counts.get(mark) ?? 0;
+    if (have < 1) return false;
+    counts.set(mark, have - 1);
+  }
+  return true;
+}
+
+function chartOptions(height, width) {
+  return {
+    ...CHART_RENDER_OPTIONS,
+    config: { ...CHART_RENDER_OPTIONS.config, xyChart: { ...CHART_RENDER_OPTIONS.config.xyChart, width, height } },
+  };
+}
+
+// Pele drops every Rth category once a row is shorter than the label. Its stride test uses the
+// whole plot, so R times that plot is much taller than the names need. Search the shortest height
+// that puts every name back. The shared 260px chart size stays in place for charts that already fit.
+function renderHorizontalRoom(text, svg, categories) {
+  const axis = /<path class="pele-axis" d="M[\d.-]+,([\d.-]+)V([\d.-]+)/u.exec(svg);
+  const height = Number(/<svg\b[^>]*\sheight="([\d.]+)"/u.exec(svg)?.[1]);
+  const width = Number(/<svg\b[^>]*\swidth="([\d.]+)"/u.exec(svg)?.[1]);
+  const drawn = horizontalCategoryLabels(svg).length;
+  if (!axis || !Number.isFinite(height) || !Number.isFinite(width) || drawn < 1) return null;
+  const plot = Number(axis[2]) - Number(axis[1]);
+  const stride = Math.ceil(categories.length / drawn);
+  if (stride < 2 || !(plot > 0)) return null;
+  let low = Math.ceil(height) + 1;
+  let high = Math.ceil(height + (stride - 1) * plot);
+  let best = null;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const attempt = render(text, chartOptions(mid, width));
+    const next = uprightCjkAxisTitle(attempt.svg);
+    if (horizontalCategoriesFit(next, categories)) {
+      best = { svg: next, width: attempt.width, height: attempt.height };
+      high = mid - 1;
+    } else low = mid + 1;
+  }
+  return best;
 }
 
 // Wide CJK names stand upright so each character stays readable; wide Latin names hang away from
 // the plot. The viewBox grows downward, and grows left when a diagonal would cross the left edge.
-function fitXychartCategoryLabels(svg, model, text) {
-  if (model?.xAxis?.type !== 'band' || !model.xAxis.categories?.length || chartDrawnHorizontal(svg, model, text)) return null;
+function fitXychartCategoryLabels(svg, model, text, direction = chartDirection(svg, model, text)) {
+  if (model?.xAxis?.type !== 'band' || !model.xAxis.categories?.length || direction !== 'vertical') return null;
   const group = /<g class="pele-axis-labels"[^>]*>[\s\S]*?<\/g>/u.exec(svg);
   const axis = /<path class="pele-axis" d="M([\d.-]+),[\d.-]+V([\d.-]+)M[\d.-]+,([\d.-]+)H([\d.-]+)/u.exec(svg);
   const box = /viewBox="([\d.-]+) ([\d.-]+) ([\d.-]+) ([\d.-]+)"/u.exec(svg);
@@ -268,10 +336,21 @@ export function compileExplainerChart(text) {
     const input = type === 'pie' ? pieLegend(parse(pieInput(text))) : text;
     const result = render(input, CHART_RENDER_OPTIONS);
     // A rotated CJK axis title lies on its side; vertical writing keeps the characters upright.
-    const svg = uprightCjkAxisTitle(result.svg);
-    // The parsed model is read only here: rendering it instead of the text changes the layout.
-    const fitted = type === 'xychart' ? fitXychartCategoryLabels(svg, parse(text), text) : null;
-    return { svg: fitted?.svg ?? svg, width: fitted?.width ?? result.width, height: fitted?.height ?? result.height, type: result.type };
+    let svg = uprightCjkAxisTitle(result.svg);
+    let width = result.width, height = result.height;
+    if (type === 'xychart') {
+      // The parsed model is read only here: rendering it instead of the text changes the layout.
+      const model = parse(text);
+      const categories = model?.xAxis?.type === 'band' ? model.xAxis.categories : null;
+      const direction = categories?.length ? chartDirection(svg, model, text) : 'vertical';
+      if (direction === 'horizontal' && !horizontalCategoriesFit(svg, categories)) {
+        const room = renderHorizontalRoom(text, svg, categories);
+        if (room) ({ svg, width, height } = room);
+      }
+      const fitted = direction === 'vertical' ? fitXychartCategoryLabels(svg, model, text, direction) : null;
+      if (fitted) ({ svg, width, height } = fitted);
+    }
+    return { svg, width, height, type: result.type };
   } catch (error) {
     if (!(error instanceof PeleError)) throw error;
     const supported = 'pie, xychart-beta (bar and line), quadrantChart, sankey-beta, radar-beta or venn-beta';

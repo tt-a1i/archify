@@ -254,6 +254,57 @@ test('short xychart categories and horizontal xycharts keep their existing label
   assert.match(horizontal.svg, /viewBox="0 0 480 260"/);
 });
 
+test('a crowded horizontal chart grows tall enough to keep every category name', async () => {
+  const { chartFromData, compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const names = Array.from({ length: 20 }, (_, index) => `N${String(index + 1).padStart(2, '0')}`);
+  const rows = names.map((name, index) => `${name},${index + 1}`).join('\n');
+  const built = chartFromData(Buffer.from(`name,latency\n${rows}\n`), 'latency.csv', {
+    kind: 'bar', x: 'name', y: ['latency'], orientation: 'horizontal',
+  });
+  assert.equal(built.error, undefined);
+  const chart = compileExplainerChart(built.text);
+  assert.equal(chart.error, undefined);
+  for (const name of names) assert.equal([...chart.svg.matchAll(new RegExp(`>${name}</text>`, 'g'))].length, 1, name);
+  const fontSize = Number(chart.svg.match(/class="pele-axis-labels" font-size="([\d.]+)"/)[1]);
+  const ys = [...chart.svg.matchAll(/<text\b[^>]* y="([\d.]+)" text-anchor="end">N\d{2}<\/text>/g)].map(match => Number(match[1]));
+  assert.equal(ys.length, names.length);
+  const gap = Math.min(...ys.slice(1).map((y, index) => y - ys[index]));
+  assert.ok(gap + 1e-6 >= fontSize, `names stay a line apart (${gap}px, font ${fontSize}px)`);
+  const height = Number(chart.svg.match(/viewBox="0 0 480 ([\d.]+)"/)[1]);
+  assert.ok(height > 260 && height < 460, `only this chart grows, height ${height}`);
+  assert.equal(chart.height, height);
+  assert.match(chart.svg, />latency<\/text>/);
+  assert.doesNotMatch(chart.svg, /writing-mode|rotate\(-45/);
+  const roomy = compileExplainerChart(`xychart-beta horizontal\n  x-axis [${names.slice(0, 12).map(name => JSON.stringify(name)).join(', ')}]\n  bar [${names.slice(0, 12).map((_, index) => index + 1).join(', ')}]\n`);
+  assert.match(roomy.svg, /viewBox="0 0 480 260"/);
+  for (const name of names.slice(0, 12)) assert.equal([...roomy.svg.matchAll(new RegExp(`>${name}</text>`, 'g'))].length, 1, name);
+  const vertical = compileExplainerChart(`xychart-beta\n  x-axis [${names.map(name => JSON.stringify(name)).join(', ')}]\n  bar [${names.map((_, index) => index + 1).join(', ')}]\n`);
+  for (const name of names) assert.equal([...vertical.svg.matchAll(new RegExp(`>${name}</text>`, 'g'))].length, 1, name);
+  const verticalHeight = Number(vertical.svg.match(/viewBox="0 0 480 ([\d.]+)"/)[1]);
+  assert.ok(verticalHeight < 300, `a vertical chart does not take the horizontal height, ${verticalHeight}`);
+  const wrapped = chartFromData(Buffer.from('name,latency\n"North\ncampus",1\nWest,2\nEast,3\nSouth,4\n'), 'latency.csv', {
+    kind: 'bar', x: 'name', y: ['latency'], orientation: 'horizontal',
+  });
+  const wrappedChart = compileExplainerChart(wrapped.text);
+  assert.equal(wrappedChart.error, undefined);
+  assert.match(wrappedChart.svg, /viewBox="0 0 480 260"/);
+  assert.match(wrappedChart.svg, />North</);
+  assert.match(wrappedChart.svg, />campus</);
+  const longNames = names.slice();
+  longNames[3] = 'A much longer category name that has to wrap';
+  const mixedWrap = chartFromData(Buffer.from(`name,latency\n${longNames.map((name, index) => `${name},${index + 1}`).join('\n')}\n`), 'latency.csv', {
+    kind: 'bar', x: 'name', y: ['latency'], orientation: 'horizontal',
+  });
+  const mixedWrapChart = compileExplainerChart(mixedWrap.text);
+  assert.equal(mixedWrapChart.error, undefined);
+  for (const name of [...names.slice(0, 3), ...names.slice(4)]) {
+    assert.equal([...mixedWrapChart.svg.matchAll(new RegExp(`>${name}</text>`, 'g'))].length, 1, name);
+  }
+  assert.match(mixedWrapChart.svg, />A much longer category<\/tspan>/);
+  assert.match(mixedWrapChart.svg, />name that has to wrap<\/tspan>/);
+  assert.ok(Number(mixedWrapChart.svg.match(/viewBox="0 0 480 ([\d.]+)"/)[1]) > 260);
+});
+
 test('a crowded label keeps dollar signs instead of treating them as replacements', async () => {
   const { chartFromData, compileExplainerChart } = await import('../archify/explainer/charts.mjs');
   const built = chartFromData(Buffer.from([
