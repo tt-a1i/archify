@@ -5,6 +5,41 @@ import { clearsTurns, sharedCorridorCount } from './return-routing.mjs';
 const between = (row, a, b) => (row - a) * (row - b) < 0;
 const outerSide = stage => stage === 0 ? 'left' : 'right';
 
+// Diagonals meeting the same box from opposite columns can each use
+// half of a row gap. Free both side faces together so that read/write
+// pairs have matching horizontal ports.
+function oppositeBranches(rows, flows) {
+  const boxes = new Map(rows.map(node => [node.id, node]));
+  const branches = new Map();
+  for (const flow of flows) {
+    const a = boxes.get(flow.from), b = boxes.get(flow.to);
+    if (Math.abs(a.stage - b.stage) !== 1 || Math.abs(a.row - b.row) !== 1) continue;
+    const sides = a.row < b.row ? { fromSide: 'bottom', toSide: 'top' } : { fromSide: 'top', toSide: 'bottom' };
+    for (const [hub, peer] of [[a, b], [b, a]]) {
+      const key = hub.id + '\0' + peer.row;
+      const branch = branches.get(key);
+      if (branch && branch.peer.stage !== peer.stage) return new Map([[branch.flow, branch.sides], [flow, sides]]);
+      branches.set(key, { flow, peer, sides });
+    }
+  }
+}
+
+// A row order and its reflection have the same inversion count. Port
+// order, labels and long bypasses can break that tie. Try at most one
+// change of ports and one reflection, only on fully automatic grids.
+export function* crowdedRowOptions(current, spread) {
+  const plan = current.routing?.rowPlan;
+  if (!plan) return;
+  const { rows, flows } = plan;
+  const channels = oppositeBranches(rows, flows);
+  if (channels) yield { rows, channels };
+  if (!spread || current.crossings < 2) return;
+  const reflected = spread.map(node => ({ ...node, row: rowTops.length - 1 - node.row }));
+  if (reflected.some((node, i) => node.row !== rows[i].row)) {
+    yield { rows: reflected, channels: oppositeBranches(reflected, flows) };
+  }
+}
+
 function portOrder(boxes) {
   const span = flow => Math.abs(boxes.get(flow.to).row - boxes.get(flow.from).row);
   const direction = flow => Math.sign(boxes.get(flow.to).stage - boxes.get(flow.from).stage);

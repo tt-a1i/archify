@@ -497,6 +497,37 @@ test('read and write stay straight with an extra branch above one face and below
   assert.ok(Math.abs(read[0][1] - write[0][1]) >= 16);
 });
 
+test('diagonal inputs can share a row gap without crossing reads and writes on either side', () => {
+  const edges = [
+    ['db', 'hub', '更新任务列表'], ['hub', 'db', '更新任务列表'], ['api', 'save', 'Head'],
+    ['api', 'hub', '写入'], ['web', 'hub', 'Open'], ['hub', 'save', '用户范围'],
+    ['hub', 'web', 'Head'], ['save', 'form', '更新任务列表'], ['hub', 'form', 'Head'],
+  ];
+  for (const [left, right] of [[0, 2], [2, 0]]) {
+    const paths = routeGrid([
+      ['api', right], ['form', left], ['db', right], ['hub', 1], ['web', left], ['save', 1],
+    ], edges);
+    assertSeparateTracks(paths, edges, 0);
+    assert.equal(paths.filter(points => points.length === 2).length, 7);
+    assert.ok(paths.every(points => points.length <= 4));
+  }
+});
+
+test('reflected rows leave space for long returns beside two pairs of horizontal reads and writes', () => {
+  const stages = [['mail', 'web', 'form'], ['zip', 'hub', 'save', 'logs', 'users'], ['queue', 'reply', 'query', 'audit', 'owner']];
+  const edges = [
+    ['hub', 'form', 'Cache keys'], ['web', 'hub', 'Data'], ['hub', 'web', '校验后更新'],
+    ['save', 'form', 'Data'], ['hub', 'query', 'Data'], ['reply', 'hub', 'Data'], ['hub', 'reply', 'Data'],
+    ['query', 'save', 'Data'], ['users', 'owner', 'Data'], ['logs', 'audit', 'Data'], ['form', 'save', '用户范围'],
+    ['save', 'query', 'Data'], ['mail', 'zip', 'Data'], ['zip', 'queue', 'Data'], ['reply', 'form', 'Data'],
+    ['reply', 'owner', 'Data'], ['users', 'query', 'Data'],
+  ];
+  const paths = routeGrid([2, 1, 0].flatMap(stage => stages[stage].map(id => [id, stage])), edges);
+  assertSeparateTracks(paths, edges, 5);
+  assert.ok(paths.filter(points => points.length === 2).length >= 12);
+  assert.ok(paths.reduce((sum, points) => sum + points.length - 2, 0) <= 12);
+});
+
 test('a long transfer leaves adjacent vertical read and write arrows straight in either direction', () => {
   for (const reversed of [false, true]) {
     const nodes = ['plan', 'fold', 'day'].map((id, row) => [id, 1, reversed ? 2 - row : row]);

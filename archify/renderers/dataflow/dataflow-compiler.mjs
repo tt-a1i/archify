@@ -14,7 +14,7 @@ import { createDataflowProposals, labelEditFits } from './dataflow-proposals.mjs
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { captionBypasses } from './label-ownership.mjs';
 import { clearsTurns, separateCounterflows, sharedCorridorCount } from './return-routing.mjs';
-import { rowBypasses, clearsRowCrossing } from './row-bypasses.mjs';
+import { rowBypasses, clearsRowCrossing, crowdedRowOptions } from './row-bypasses.mjs';
 
 import { asArray, anchor, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
 
@@ -76,6 +76,10 @@ function compileDataflowScene(options, { verifyBase = false } = {}) {
     || options.verifyRenderedSvg(candidate.svg, options.dataflow, { complete: true });
   const straight = scene.straighten?.(candidate =>
     (!scene.svg.includes(' data-legend=""') || candidate.svg.includes(' data-legend=""')) && verified(candidate));
+  // Compare congested grids against the best finished route. Comparing
+  // against the earlier grid could discard a successful shortcut.
+  const improved = scene.improveRows?.(straight ?? scene);
+  if (improved) return improved;
   // The shortcut already passed a complete check. Verify the original
   // retry only when it is the scene we are actually about to return.
   if (straight) return straight;
@@ -178,8 +182,10 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
     }
     // Try a wider distribution when a blocked stage forces several
     // turns along one shaft. Then target any remaining intersections.
+    let spread;
     if (chosen.routing.mergedTurns || chosen.budget.maxBends >= 4) {
-      chosen = tryRows(distribute?.(), clearsCrowdedTurns) ?? chosen;
+      spread = distribute?.();
+      chosen = tryRows(spread, clearsCrowdedTurns) ?? chosen;
     }
     if (!chosen.routing.rowPlan) return chosen;
     // All proposals must beat the same finished diagram. Their extra
@@ -190,7 +196,19 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
       if (next && next.crossings < best.crossings) best = next;
       if (!best.crossings) break;
     }
-    return best;
+    function improveRows(current) {
+      let result;
+      const improves = (_, next) => (!result || next.crossings < result.crossings)
+        && clearsCrowdedTurns(current, next)
+        && detachedFlowLabels(next.routing.routes, 0).size <= detachedFlowLabels(current.routing.routes, 0).size
+        && clearsTurns(current.routing, next.routing);
+      for (const { rows, channels } of crowdedRowOptions(current, spread)) {
+        result = tryRows(rows, improves, { initialChannels: channels }) ?? result;
+        if (result && !result.crossings) break;
+      }
+      return result;
+    }
+    return best.crossings ? { ...best, improveRows } : best;
   } catch (failure) {
     if (!eligibleSpread || !layoutFailure(failure)) throw failure;
     const stages = new Map();
@@ -296,7 +314,7 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows) {
 
 function compileAtRows({
   dataflow, template, qualityProfile, discoverFixes, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry,
-  measurePresentationEdit, measureSpreadLegend, verticalPairs: retryPairs, outside: rowBypass, compareTies,
+  measurePresentationEdit, measureSpreadLegend, verticalPairs: retryPairs, outside: rowBypass, compareTies, initialChannels,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
   function build({
@@ -503,7 +521,8 @@ function compileAtRows({
     return { svg, baseline };
   }
   try {
-    let { svg, baseline, portPlan } = buildWithBypass({ mode: 'default' });
+    let { svg, baseline, portPlan } = buildWithBypass(initialChannels
+      ? { mode: 'separate', channels: initialChannels } : { mode: 'default' });
     if (!automaticShowcase || !baseline.routes
       || dataflow.nodes.some(node => node.height !== undefined || node.yOffset !== undefined)) return svg;
     // Compare completed scenes. A failed caption proposal must not undo
