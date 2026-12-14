@@ -149,14 +149,15 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
       return Boolean(next && nodeEditPreservesLabels(null, next));
     } : null,
   });
-  const automaticRows = geometry.automaticShowcase && nodes.length <= 24
-    && options.dataflow.flows.length <= 32 && nodes.every(node => node.row === undefined && node.yOffset === undefined)
+  const automaticTracks = geometry.automaticShowcase && options.dataflow.flows.length <= 32
+    && nodes.every(node => node.row === undefined && node.yOffset === undefined)
     && !options.dataflow.flows.some(hasPinnedFlowGeometry) && !Array.isArray(options.dataflow.meta?.viewBox);
+  const automaticRows = automaticTracks && nodes.length <= 24;
   const eligibleSpread = automaticRows && Boolean(verifyRenderedSvg);
   const orders = [];
   const compile = (rows, compareRows = Boolean(ordered), routing) => {
     const result = compileAtRows({
-      ...compilation, ...routing, measureSpreadLegend: eligibleSpread, dataflow: { ...options.dataflow, nodes: rows },
+      ...compilation, ...routing, automaticTracks, measureSpreadLegend: eligibleSpread, dataflow: { ...options.dataflow, nodes: rows },
     }, geometry, compareRows);
     if (automaticRows && rows !== baseline && result.routing?.rowPlan && !routing) orders.push(result.routing.rowPlan);
     return result;
@@ -314,7 +315,7 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows) {
 
 function compileAtRows({
   dataflow, template, qualityProfile, discoverFixes, inspectLayout, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry,
-  measurePresentationEdit, measureSpreadLegend, verticalPairs: retryPairs, outside: rowBypass, compareTies, initialChannels,
+  measurePresentationEdit, measureSpreadLegend, automaticTracks, verticalPairs: retryPairs, outside: rowBypass, compareTies, initialChannels,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
   function build({
@@ -498,7 +499,7 @@ function compileAtRows({
     // ordinary proposal checks still verify labels, pins and painted ink.
     const tried = new Set();
     while (tried.size < 2) {
-      const option = baseline.terminalOptions(straighten).find(({ flow }) => !tried.has(flow));
+      const option = baseline.terminalOptions(straighten, automaticTracks).find(({ flow }) => !tried.has(flow));
       if (!option) break;
       tried.add(option.flow);
       const candidate = {};

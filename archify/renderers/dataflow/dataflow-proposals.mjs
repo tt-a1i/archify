@@ -7,7 +7,7 @@ import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs, maskCo
 import { drawnPathRectClearance, drawnPathViolatesClearance, hasNewPinnedLabelCompetitor, pinnedLabelFitsNewRoute, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 import { paintedRouteStrokeWidth, prepareRouteInk, routeInkStaysClear } from '../shared/route-proposal-clearance.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
-import { layout, layoutFailure, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth, nodeGap } from './dataflow-layout.mjs';
+import { layout, layoutFailure, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth, nodeGap, rowTops } from './dataflow-layout.mjs';
 import { NODE_WIDTH_CODES, STAGE_WIDTH_CODE, VERTICAL_BOUNDS_CODES } from './dataflow-validation.mjs';
 import { measureLegend } from '../shared/legend.mjs';
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
@@ -152,10 +152,15 @@ export function createDataflowProposals({
 
     // Change just one terminal after other routes settle. Keep the opposite
     // endpoint and all unrelated ports in their original slots.
-    function terminalBypasses(routes, peers, terminalUses, straighten) {
+    function terminalBypasses(routes, peers, terminalUses, straighten, automaticTracks) {
       const options = [];
+      let extraLength;
       function offer(flow, fromSide, toSide, points, labelSegment, release = []) {
         const route = routes.get(flow);
+        if (straighten && points.length > 2) {
+          extraLength ??= Math.min(layout.colGap, 0.08 * [...routes.values()].reduce((sum, r) => sum + r.length, 0));
+          if (length(points) > route.length + extraLength || length(points) > 1.35 * length([points[0], points.at(-1)])) return;
+        }
         if (!routeHonorsEndpointSides(points, fromSide, toSide) || intrudesNode(flow, points)
           || length(points) > 1.5 * length([points[0], points.at(-1)])
           || routable.some(peer => flow !== peer && intersectionCount(points, routes.get(peer).points)
@@ -181,6 +186,30 @@ export function createDataflowProposals({
         const back = direction > 0 ? 'left' : 'right';
         if (route.sides.fromSide !== facing || route.sides.toSide !== back) continue;
         if (straighten) {
+          // A free top or bottom port can reach a gap between rows
+          // directly. Try the horizontal run with either or both ends
+          // vertical, preserving the existing slot at any busy end.
+          if (automaticTracks && route.bends >= 4 && Math.abs(direction) >= 2) {
+            const gaps = rowTops.map((y, i) => i ? (y + rowTops[i - 1] + from.height) / 2 : y - 18);
+            gaps.push(Math.max(...[...nodes.values()].map(node => node.y + node.height)) + 18);
+            const offset = Math.sign(direction) * (layout.stageW / 2 + 16);
+            for (const y of gaps) {
+              if (y > viewBox[1] - layout.stageBottomPad - 6) continue;
+              const start = y < from.y ? 'top' : 'bottom', end = y < to.y ? 'top' : 'bottom';
+              const a = anchor(from, start), b = anchor(to, end);
+              const freeStart = Math.abs(y - a[1]) >= 18 && !terminalUses(from.id, start);
+              const freeEnd = Math.abs(y - b[1]) >= 18 && !terminalUses(to.id, end);
+              if (freeStart && freeEnd) offer(flow, start, end, [a, [a[0], y], [b[0], y], b], 1);
+              if (freeStart) {
+                const x = to.cx - offset, tip = route.points.at(-1);
+                offer(flow, start, back, [a, [a[0], y], [x, y], [x, tip[1]], tip], 1);
+              }
+              if (freeEnd) {
+                const x = from.cx + offset, tail = route.points[0];
+                offer(flow, facing, end, [tail, [x, tail[1]], [x, y], [b[0], y], b], 2);
+              }
+            }
+          }
           // Two spread faces can force a four-turn bridge for a tiny
           // height difference. Now all occupied slots are known. Move
           // only one end, leaving a full label height to either neighbour.
@@ -475,7 +504,7 @@ export function createDataflowProposals({
       Object.assign(capture, { rowPlan, crossings, crossedPairs, bends, routes, options, compactOptions, contested,
         mergedTurns, touchingTurns, counterflows, finishLabels,
         cornerOptions: () => cornerBypasses(routes, crossedFlows, terminalUses),
-        terminalOptions: straighten => terminalBypasses(routes, crossedFlows, terminalUses, straighten),
+        terminalOptions: (straighten, automaticTracks) => terminalBypasses(routes, crossedFlows, terminalUses, straighten, automaticTracks),
         width: viewBox[0], height: viewBox[1] });
     }
     const svg = renderSvg();

@@ -168,6 +168,16 @@ test('a through route and a vertical transfer can both reach a terminal fan with
   }
 });
 
+test('a flow crossing several stages can use an open row gap without crossing the short branches', () => {
+  const groups = [['a', 'b'], ['c', 'd', 'e', 'f'], ['g'], ['h', 'i'], ['j', 'k']];
+  const edges = [['b', 'd'], ['a', 'd'], ['a', 'b'], ['k', 'a'], ['i', 'k'], ['c', 'd']];
+  const paths = routeGrid(groups.flatMap((ids, stage) => ids.map(id => [id, stage])),
+    edges.map(([from, to]) => [from, to, 'Data']), ['A', 'B', 'C', 'D', 'E']);
+  assertSeparateTracks(paths, edges, 0);
+  assert.ok(paths[3].length <= 5, 'the long transfer needs at most three turns');
+  assert.ok(paths.filter(path => path.length === 2).length >= 4);
+});
+
 test('nearly level shared ports can align without moving the other arrows on either face', () => {
   const nodes = [['s', 0, 0], ['p', 0, 2], ['t', 1, 0], ['v', 1, 1], ['w', 1, 2]];
   const flows = [['s', 't'], ['s', 'v'], ['s', 'w'], ['p', 't']];
