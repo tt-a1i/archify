@@ -1336,6 +1336,27 @@
                 }
               }
             },
+            "compiledOutputs": {
+              "type": "array",
+              "description": "Compiler-predicted outputs that package import resolution selected or probed, with their presence at capture. A build or clean that changes one of them can change resolved imports without a source change. Omitted when none was consulted.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "present"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "present": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
             "excludedByProject": {
               "type": "array",
               "items": {

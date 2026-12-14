@@ -79,11 +79,18 @@ function inspectSide(capture, side) {
     if (status !== 'valid') resolutionFresh = false;
     if (text !== undefined) inputs.push({ file: normalize(file, root), sha256: digest(text) });
   }
+  // A build or clean after capture changes package resolution without
+  // touching a configuration read. Present outputs join the settings digest.
+  const compiledOutputs = [];
+  for (const output of facts.languageScope?.compiledOutputs || []) {
+    if (ts.sys.fileExists(path.join(root, output.path)) !== output.present) resolutionFresh = false;
+    if (output.present) compiledOutputs.push(output.path);
+  }
   for (const declaration of facts.languageScope?.declarations || []) {
     for (const file of declaration.files) inputs.push({ file: `@python-declarations/${declaration.module}/${file.file}`, sha256: file.sha256 });
   }
   inputs.sort((a, b) => a.file.localeCompare(b.file));
-  const settings = { options: normalize(resolution.options || {}, root), inputs };
+  const settings = { options: normalize(resolution.options || {}, root), inputs, ...(compiledOutputs.length ? { compiledOutputs } : {}) };
   const unavailable = [...files.values()].filter(file => file.status !== 'valid').map(file => ({ file: file.path, status: file.status, ...(file.parseError ? { parseError: file.parseError } : {}) }));
   const evidence = facts.languageScope?.interfaceEvidence || null;
   const summary = {
@@ -465,14 +472,14 @@ export function buildChangeQuestion({ question, entry, base, head, config }) {
   const reasons = [];
   for (const [name, side] of Object.entries(sides)) {
     if (side.summary.unavailableFiles.total) reasons.push({ code: 'source-regions-unavailable', side: name, count: side.summary.unavailableFiles.total, message: 'Some captured source regions failed parsing or freshness checks; other valid regions remain available.' });
-    if (!side.resolutionFresh) reasons.push({ code: 'resolution-input-changed', side: name, message: 'A configuration/package input changed after capture; call and dependency navigation for this side is unavailable.' });
+    if (!side.resolutionFresh) reasons.push({ code: 'resolution-input-changed', side: name, message: 'A configuration/package input or compiled package output changed after capture; call and dependency navigation for this side is unavailable.' });
     if (language === 'go' && !side.hasInterfaceEvidence) reasons.push({ code: 'interface-implementation-evidence-unavailable', side: name, message: 'This capture has no interface implementation edges. Direct references remain available; interface-mediated candidates are unavailable, not zero.' });
   }
   const settingsEqual = sides.base.summary.resolution.digest === sides.head.summary.resolution.digest;
   const bindingAttribution = language !== 'ts' ? 'source-import-model-only' : settingsEqual && sides.base.resolutionFresh && sides.head.resolutionFresh ? 'same-observed-settings' : 'limited';
   for (const side of Object.values(sides)) side.bindingAttribution = bindingAttribution;
   const resolutionChanges = compareSettings(sides.base.settings, sides.head.settings);
-  if (!settingsEqual) reasons.push({ code: 'resolution-settings-differ', message: 'Observed compiler options or configuration/package input contents differ. Binding differences cannot be attributed to source text alone.' });
+  if (!settingsEqual) reasons.push({ code: 'resolution-settings-differ', message: 'Observed compiler options, configuration/package input contents or compiled package outputs differ. Binding differences cannot be attributed to source text alone.' });
   if (!sides.base.files.has(entry) && !sides.head.files.has(entry)) reasons.push({ code: 'entry-not-captured', file: entry, message: 'The entry was not captured on either side; check source path and filters.' });
   const fileChanges = [];
   for (const file of [...new Set([...sides.base.files.keys(), ...sides.head.files.keys()])].sort()) {

@@ -234,7 +234,8 @@ Read the orientation before following locations:
 - For JS/TS, each side records source freshness, parse failures, compiler options and a
   digest of actually read configuration/package inputs. Root-relative options
   are normalized for comparison; extended configs and package metadata are
-  included. `comparison.resolutionChanges` lists changed options with their values
+  included, as is the presence of compiled package outputs that resolution
+  consulted (a build or clean counts; rebuilt contents do not). `comparison.resolutionChanges` lists changed options with their values
   and changed configuration/package paths with per-side hashes, separately from
   source-file changes. Differences set `bindingAttribution: limited`: explain them before
   attributing changed bindings to source alone. Even irrelevant config-text edits
