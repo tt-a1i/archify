@@ -944,6 +944,7 @@ describe('Explainer export and responsive layout',{concurrency:2},()=>{
  documentTest('wide answer panel without reasons spans cleanly while reasons sit side-by-side at 1440px', answerPanel);
  documentTest('metric rows fit wide and narrow Explainers while preserving each style in print', metricRows);
  documentTest('static chart grid and slice rules stay readable in Chrome, print and image exports', staticCharts);
+ documentTest('hovering or focusing one chart series dims only its siblings', chartSeriesEmphasis);
 });
 
 async function completeTable(artifact){
@@ -1359,6 +1360,80 @@ async function metricRows(artifact){
    const {rail,shadow,scheme}=await appearance();
    assert.deepEqual({rail,shadow,scheme},{rail:false,shadow:'none',scheme:'light'},style);
   }
+ }finally{await browser.close();}
+}
+
+async function chartSeriesEmphasis(artifact){
+ const {renderExplainer}=await import('../archify/explainer/render.mjs');
+ const doc=formalDocument();
+ doc.sources=[];
+ doc.panels=[{id:'results',title:'Measured delays',span:12,blocks:[
+  {id:'named',type:'chart',text:'xychart-beta\n  x-axis ["结账", "搜索", "上传", "推荐"]\n  y-axis "数量" 0 --> 150\n  bar "吞吐量" [80, 140, 60, 110]\n  line "耗时" [30, 90, 20, 70]'},
+  {id:'plain',type:'chart',text:'xychart-beta\n  x-axis ["A", "B"]\n  bar [10, 20]'},
+  {id:'share',type:'chart',text:'pie\n  "Cache" : 3\n  "Database" : 8'},
+ ]}];
+ const file=artifact('chart-series-emphasis',renderExplainer(doc));
+ const browser=await pool.acquire();
+ const session=()=>browser.sessionPromise;
+ const read=()=>pageValue(browser,`(()=>{
+  const opacity=selector=>{const node=document.querySelector(selector);return node?getComputedStyle(node).opacity:null;};
+  return {
+   bars:opacity('.pele-bars[data-chart-series="0"]'),
+   barsLegend:opacity('.pele-legend-item[data-chart-series="0"]'),
+   line:opacity('.pele-line[data-chart-series="1"]'),
+   legend:opacity('.pele-legend-item[data-chart-series="1"]'),
+   pie:opacity('.pele-slice[data-chart-series="0"]'),
+   unnamed:document.querySelector('svg.pele-xychart:not(:has([data-chart-series])) [data-chart-series]')===null,
+  };
+ })()`);
+ const point=async selector=>{
+  const box=await pageValue(browser,`(()=>{const node=document.querySelector(${JSON.stringify(selector)});if(!node)return null;node.scrollIntoView({block:'center'});const rect=node.getBoundingClientRect();return {x:rect.x+rect.width/2,y:rect.y+rect.height/2,tag:node.tagName};})()`);
+  assert.ok(box,selector);
+  await browser.cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:box.x,y:box.y,button:'none'},await session());
+  await pageValue(browser,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  return box;
+ };
+ const pixels=()=>pageValue(browser,`(async()=>{
+  const blob=await window.ArchifyExplainer.pageImage('png');
+  const bitmap=await createImageBitmap(blob);
+  try{
+   const canvas=document.createElement('canvas');
+   canvas.width=bitmap.width;canvas.height=bitmap.height;
+   const context=canvas.getContext('2d');
+   context.drawImage(bitmap,0,0);
+   const data=context.getImageData(0,0,canvas.width,canvas.height).data;
+   let hash=2166136261;
+   for(let i=0;i<data.length;i+=4)hash=Math.imul(hash^data[i]^data[i+1]^data[i+2],16777619);
+   return hash>>>0;
+  }finally{bitmap.close();}
+ })()`);
+ try{
+  const metrics=await inspectPublicHtml(browser,{artifactPath:file,width:1100,height:900,theme:'light',keyboard:true});
+  assert.deepEqual(metrics.keyboardIssues,[],JSON.stringify(metrics.keyboardIssues));
+  assert.equal(metrics.keyboardTraversal.ok,true,JSON.stringify(metrics.keyboardTraversal.missing));
+  assert.deepEqual(metrics.consoleErrors,[]);
+  const full={bars:'1',barsLegend:'1',line:'1',legend:'1',pie:'1',unnamed:true};
+  assert.deepEqual(await read(),full);
+  await point('.pele-legend-item[data-chart-series="1"] text');
+  assert.deepEqual(await read(),{...full,bars:'0.34',barsLegend:'0.34'});
+  await point('h1');
+  assert.deepEqual(await read(),full);
+  await point('.pele-bars[data-chart-series="0"] rect');
+  assert.deepEqual(await read(),{...full,line:'0.34',legend:'0.34'});
+  await point('svg.pele-xychart:not(:has([data-chart-series])) .pele-bars rect');
+  assert.deepEqual(await read(),full);
+  assert.equal(await pageValue(browser,`(()=>{const legend=document.querySelector('.pele-legend-item[data-chart-series="1"]');legend.focus({focusVisible:true});return document.activeElement===legend;})()`),true);
+  assert.deepEqual(await read(),{...full,bars:'0.34',barsLegend:'0.34'});
+  assert.equal(await pageValue(browser,'(()=>{document.activeElement.blur();return document.activeElement===document.body;})()'),true);
+  assert.deepEqual(await read(),full);
+  await point('.pele-legend-item[data-chart-series="1"] text');
+  const hoveredExport=await pixels();
+  await point('h1');
+  const restedExport=await pixels();
+  assert.equal(hoveredExport,restedExport);
+  await browser.cdp.send('Emulation.setEmulatedMedia',{media:'print',features:[{name:'prefers-color-scheme',value:'light'}]},await session());
+  await point('.pele-legend-item[data-chart-series="1"] text');
+  assert.deepEqual(await read(),full);
  }finally{await browser.close();}
 }
 

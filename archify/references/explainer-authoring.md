@@ -201,7 +201,7 @@ For an inline diagram, edit the reported spec path; for an editable source file,
 
 ## Charts
 
-A ```` ```mermaid ```` fence draws a chart from numbers: `pie`, `xychart-beta` (bar and line), `quadrantChart`, `sankey-beta`, `radar-beta` or `venn-beta`. The page renders it to static SVG in the page theme. An optional `title="..."` becomes the caption.
+A ```` ```mermaid ```` fence draws a chart from numbers: `pie`, `xychart-beta` (bar and line), `quadrantChart`, `sankey-beta`, `radar-beta` or `venn-beta`. The page renders it to SVG in the page theme. On a pie, xy, or radar chart, hovering or focusing a legend item keeps that series bright and softens the others; hovering the series does the same. A series with no legend is left alone. Print and PNG, WebP, and JPEG export stay fully lit. An optional `title="..."` becomes the caption.
 
 ````md
 ```mermaid title="Latency before and after the release (ms)"
