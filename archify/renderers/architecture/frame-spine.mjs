@@ -18,16 +18,16 @@ function framePaths(boxes, edges, owner, frameCount) {
     targets.set(to, targets.get(to) || variant === 'emphasis');
   }
   const candidates = [];
-  function extend(path, frames, focus, pairs) {
-    const last = path.at(-1);
-    if (path.length >= 3 && frames.size === frameCount) candidates.push({ path, focus, pairs });
-    if (path.length >= maxColumns) return;
+  function extend(chain, frames, focus, pairs) {
+    const last = chain.at(-1);
+    if (chain.length >= 3 && frames.size === frameCount) candidates.push({ path: chain, focus, pairs });
+    if (chain.length >= maxColumns) return;
     for (const [peer, strong] of links.get(last)) {
-      if (path.includes(peer)) continue;
+      if (chain.includes(peer)) continue;
       const frame = owner.get(peer);
       if (frame && frame !== owner.get(last) && frames.has(frame)) continue;
       const covered = frame ? new Set(frames).add(frame) : frames;
-      extend([...path, peer], covered, focus + Number(strong), pairs + Number(links.get(peer).has(last)));
+      extend([...chain, peer], covered, focus + Number(strong), pairs + Number(links.get(peer).has(last)));
     }
   }
   for (const id of boxes.keys()) extend([id], new Set(owner.has(id) ? [owner.get(id)] : []), 0, 0);
