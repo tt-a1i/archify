@@ -645,7 +645,11 @@ export function createPlacementPasses({
       || (checkDesktopFloor && !meetsDesktopTextFloor(composed, undefined, desktopFloorBaseline))
       || (canFinish && !canFinish(composed))
     )) return null;
-    const placed = finishAutomaticLabels(composed, repairFixedCanvas, labelOptions?.(composed));
+    let placed = finishAutomaticLabels(composed, repairFixedCanvas, labelOptions?.(composed));
+    // Keep the reserved ports while trying the opposite side of a crowded shaft.
+    if (routingOptions?.reservedSides && !checkLabels(placed)) {
+      placed = finishAutomaticLabels(placed, repairFixedCanvas, { sideOnly: true });
+    }
     const next = { ...simplifyFinishedComposition(placed, candidate, { tryIncidentRepairs }), routingOptions };
     const crossings = measuredCrossingPairs(next.routes, { countAll: countAllCrossings });
     return { candidate, next, ...measureCandidateScene(next, crossings), isValid: () =>

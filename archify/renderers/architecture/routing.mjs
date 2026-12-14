@@ -72,6 +72,7 @@ export function createArchitectureRouter(components, connections, {
   frames = [], fixedCanvas = false, automaticPlacement = false, acceptSimplification,
   readablePorts = false, spreadLanes = false, frameClearance = 0, separateRuns = false, sideFor = null,
   portOrderFor = null, compactFanOutChannels = false, moveLoopsFromSpine = false,
+  preferredCandidates, reservedSides,
 } = {}) {
   return createRouter(components, connections, {
     cornerRadius: CONNECTOR_CORNER_RADIUS,
@@ -87,6 +88,8 @@ export function createArchitectureRouter(components, connections, {
     compactFanOutChannels,
     moveLoopsFromSpine,
     sideFor,
+    preferredCandidates,
+    reservedSides,
     portOrderFor,
     acceptSimplification,
     // Intrinsic canvases can use one outward stub without shrinking their text.

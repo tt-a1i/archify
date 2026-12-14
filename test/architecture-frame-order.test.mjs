@@ -125,6 +125,23 @@ test('reciprocal peers can switch flanks while a terminal stays below its produc
   assert.ok(layout.connections.every(edge => edge.points.length <= 4));
 });
 
+test('two peers can reply and report independently beside a shared store', () => {
+  const components = ['client', 'api', 'runtime', 'coordinator', 'worker', 'dispatch', 'store']
+    .map(id => ({ id, label: id, type: 'backend', sublabel: 'Local service' }));
+  const connections = [
+    ['client', 'api'], ['api', 'client'], ['api', 'runtime'], ['runtime', 'api'],
+    ['runtime', 'coordinator'], ['coordinator', 'runtime'], ['coordinator', 'dispatch'],
+    ['dispatch', 'runtime'], ['runtime', 'worker'], ['worker', 'runtime'],
+    ['worker', 'dispatch'], ['dispatch', 'store'], ['runtime', 'store'],
+  ].map(([from, to], i) => ({ from, to, label: ['Request', 'Reply', 'Start process', 'Publish updates'][i % 4] }));
+  const layout = uncrossedLayout(components, connections, [['api', 'runtime', 'dispatch'], ['coordinator', 'worker']]);
+  assert.equal(layout.labels.length, connections.length);
+  assert.ok(layout.connections.filter(edge => edge.points.length === 2).length >= 9);
+  assert.ok(layout.connections.every(edge => edge.points.length <= 4));
+  const byId = new Map(layout.components.map(card => [card.id, card]));
+  assert.ok(byId.get('store').y > byId.get('runtime').y);
+});
+
 test('three sibling callbacks reach a shared receiver without cutting through a storage branch', () => {
   const ids = ['store', 'core', 'input', 'editor', 'sender', 'reader', 'socket', 'queue', 'writer', 'api'];
   const widths = [220, 160, 200, 220, 220, 200, 180, 220, 220, 220];

@@ -148,6 +148,8 @@ export function* frameReturnPlacements({ boxes, titles }, connections) {
     const replies = group.wraps.filter(id => outgoing(id).length === 2).length;
     const fan = { boxes, group, main, sender, receiver, outside, neighbors, clearance, replies };
     if (replies) {
+      const shared = sharedReturnPlacement(fan, connections);
+      if (shared) yield shared;
       // Reports may reach the core through a single outside collector.
       const relay = outside.includes(receiver) ? receiver : null;
       if (!relay || (outgoing(relay).length === 1 && incoming(relay).length === group.wraps.length)) {
@@ -162,6 +164,80 @@ export function* frameReturnPlacements({ boxes, titles }, connections) {
     }
     return;
   }
+}
+
+// Stack the entry, sender and collector between the outside dependency
+// and the two peers. Stagger the peers so the upper one's report can
+// pass the lower card and reach the collector underneath both frames.
+function sharedReturnPlacement({ boxes, main, group, sender, receiver, outside, neighbors }, connections) {
+  if (group.wraps.length !== 2 || !main.wraps.includes(receiver) || main.wraps.length !== 3) return;
+  const shared = outside.find(id => neighbors(id).includes(sender) && neighbors(id).includes(receiver));
+  if (!shared || outside.length > 2 || neighbors(shared).some(id => id !== sender && id !== receiver)) return;
+  const entry = main.wraps.find(id => id !== sender && id !== receiver);
+  const source = outside.find(id => id !== shared);
+  if (!neighbors(entry).includes(sender)) return;
+  if (source && (!neighbors(source).length || neighbors(source).some(id => id !== entry))) return;
+
+  const width = id => boxes.get(id)?.width ?? 0;
+  const height = id => boxes.get(id)?.height ?? 0;
+  const [first, last] = [...group.wraps].sort((a, b) => width(b) - width(a));
+  const pad = main.pad ?? 30;
+  const labelWidth = (a, b) => Math.max(0, ...connections.filter(edge => edge.label && (
+    (edge.from === a && edge.to === b) || (edge.from === b && edge.to === a)
+  )).map(edge => connectionLabelBoxAt(edge, [0, 0]).width));
+  // Allow captions on both sides of the vertical request/reply pair.
+  const entryWidth = boxes.get(entry).size ? width(entry) : Math.max(width(entry),
+    Math.ceil(2 * (labelWidth(entry, sender) + AUTOMATIC_PORT_CORNER_GUTTER - pad)));
+  const core = Math.max(width(sender), width(receiver), entryWidth);
+  const reach = (id, peer) => width(id) / 2 + Math.max(72, labelWidth(id, peer) + 20);
+  const x = core / 2 + pad + Math.max(reach(source, entry), reach(shared, receiver));
+  const fanPad = group.pad ?? 30;
+  const caption = Math.max(labelWidth(sender, first), labelWidth(receiver, last));
+  const gap = pad + fanPad + Math.max(72, caption + AUTOMATIC_PORT_CORNER_GUTTER);
+  const fanX = x + gap + (core + width(last)) / 2;
+  const offset = width(last) / 2 + AUTOMATIC_PORT_CORNER_GUTTER;
+  const rowGap = 2 * AUTOMATIC_PORT_CORNER_GUTTER + READABLE_PORT_GAP;
+  const upper = Math.max(height(sender), height(first));
+  const lower = Math.max(height(receiver), height(last));
+  const top = (Math.max(height(source), height(entry)) + upper) / 2 + rowGap;
+  const bottom = top + (upper + lower) / 2 + rowGap + READABLE_FRAME_GAP;
+  const moved = new Map(boxes);
+  function place(id, cx, cy) {
+    const box = moved.get(id);
+    moved.set(id, move(box, cx - box.width / 2, cy - box.height / 2));
+  }
+  if (source) place(source, 0, 0);
+  moved.set(entry, { ...boxes.get(entry), width: entryWidth });
+  place(entry, x, 0);
+  place(sender, x, top);
+  place(first, fanX + offset, top);
+  place(receiver, x, bottom);
+  place(last, fanX, bottom);
+  place(shared, 0, bottom);
+  // Reserve facing ports for horizontal transfers. Between rows,
+  // requests and replies share the middle, and the remaining report
+  // passes beyond the two frame borders.
+  const reservedSides = new Map();
+  function reserve(a, b, fromSide, toSide) {
+    for (const edge of connections) {
+      if (edge.from === a && edge.to === b) reservedSides.set(edge, { fromSide, toSide });
+      if (edge.from === b && edge.to === a) reservedSides.set(edge, { fromSide: toSide, toSide: fromSide });
+    }
+  }
+  if (source) reserve(source, entry, 'right', 'left');
+  reserve(entry, sender, 'bottom', 'top');
+  reserve(shared, receiver, 'right', 'left');
+  reserve(sender, shared, 'left', 'top');
+  reserve(sender, first, 'right', 'left');
+  reserve(receiver, last, 'right', 'left');
+  reserve(sender, last, 'bottom', 'top');
+  reserve(first, receiver, 'bottom', 'bottom');
+  const preferredCandidates = ({ conn, to, start, end }) => {
+    if (conn.from !== first || conn.to !== receiver) return;
+    const y = to.cy + lower / 2 + Math.max(pad, fanPad) + READABLE_FRAME_GAP;
+    return [[[start[0], y], [end[0], y]]];
+  };
+  return { moved, routingOptions: { reservedSides, preferredCandidates } };
 }
 
 // Put reciprocal edges between facing cards. A second row of the core
