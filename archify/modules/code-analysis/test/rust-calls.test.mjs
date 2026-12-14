@@ -11,6 +11,7 @@ import { buildQuestion } from '../lib/explain.mjs';
 import { captureChangeSide, buildChangeQuestion } from '../lib/change-question.mjs';
 import { buildTask } from '../lib/task.mjs';
 import { schemaErrors } from '../extract/shared/schema.mjs';
+import { helperCacheDirectory } from '../extract/rust/index.mjs';
 
 // All fixtures use the same installed toolchain and locked parser. Let Cargo
 // build and run it on the first capture, then feed each new input directly to
@@ -1916,4 +1917,20 @@ test('Rust keeps a macro argument only when the active cfg keeps its use', t => 
  const stillDeleted = active.find(c => c.line === 6);
  assert.equal(stillDeleted.resolution, 'unresolved');
  assert.equal(stillDeleted.macroEvidence, undefined);
+});
+
+test('the Rust helper cache is private to the current user', { skip: typeof process.getuid !== 'function' }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-rust-cache-test-'));
+  const previous = process.env.TMPDIR;
+  process.env.TMPDIR = tmp;
+  try {
+    const cache = helperCacheDirectory('digest');
+    assert.equal(fs.statSync(cache).mode & 0o077, 0);
+    assert.equal(fs.statSync(path.dirname(cache)).mode & 0o077, 0);
+    fs.chmodSync(path.dirname(cache), 0o777);
+    assert.throws(() => helperCacheDirectory('digest'), error => error.diagnostics?.[0]?.code === 'extract/rust-cache-unsafe');
+  } finally {
+    if (previous === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = previous;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

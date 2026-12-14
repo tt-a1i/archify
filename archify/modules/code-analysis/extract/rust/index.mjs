@@ -65,6 +65,24 @@ function localProfiles(packages, options) {
   return profiles;
 }
 
+// The helper cache holds an executable that `cargo run` later launches, so it must
+// not live in a location another local user can pre-create or write to.
+export function helperCacheDirectory(digest) {
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+  const base = path.join(os.tmpdir(), uid === null ? 'archify-rust-cache' : `archify-rust-cache-${uid}`);
+  fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+  if (uid !== null) {
+    const stat = fs.lstatSync(base);
+    if (!stat.isDirectory() || stat.uid !== uid || (stat.mode & 0o077) !== 0) fail('extract/rust-cache-unsafe', 'The Rust helper cache directory is not private to the current user.', {
+      subject: { path: base }, evidence: { directory: stat.isDirectory(), owner: stat.uid, mode: (stat.mode & 0o777).toString(8) },
+      supportedFixes: ['remove the directory or set TMPDIR to a directory owned by the current user'],
+    });
+  }
+  const cache = path.join(base, `source-target-${digest}`);
+  fs.mkdirSync(cache, { recursive: true, mode: 0o700 });
+  return cache;
+}
+
 export function extract(root, config, { onCapture } = {}) {
   const rust = config.rust || {};
   if ((rust.features !== undefined && (!rust.features || Array.isArray(rust.features) || typeof rust.features !== 'object' || !Object.values(rust.features).every(v => Array.isArray(v) && v.every(x => typeof x === 'string'))))
@@ -81,7 +99,7 @@ export function extract(root, config, { onCapture } = {}) {
   // while allowing identical source and extracted packages to share builds.
   const helperDigest = createHash('sha256');
   for (const file of ['Cargo.toml', 'Cargo.lock', 'src/main.rs']) helperDigest.update(fs.readFileSync(path.join(path.dirname(manifest), file)));
-  const cache = path.join(os.tmpdir(), `archify-rust-source-target-${helperDigest.digest('hex')}`); fs.mkdirSync(cache, { recursive: true });
+  const cache = helperCacheDirectory(helperDigest.digest('hex'));
   const cfg = command(rustc, ['--print', 'cfg', ...(rust.target ? ['--target', rust.target] : [])], { cwd: cache, env }, 'extract/rust-cfg-failed').trim().split(/\r?\n/);
   const cargoVersion = command(cargo, ['--version'], { cwd: cache, env }, 'extract/rust-unavailable').trim();
   const verboseToolchain = command(rustc, ['--version', '--verbose'], { cwd: cache, env }, 'extract/rust-unavailable').trim();
