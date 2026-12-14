@@ -253,6 +253,20 @@ test('stage-skipping flows reserve a clear lane through several occupied columns
   assert.deepEqual(draw(() => false), draw(), 'a rejected grid must keep the original routes');
 });
 
+test('a three-way vertical fork leaves separate tracks for the flows skipping its stage', () => {
+  const groups = [['a', 'b'], ['c', 'd'], ['e', 'f', 'g', 'h', 'i'], ['j', 'k', 'l', 'm'], ['n', 'o']];
+  const edges = [
+    ['a', 'c'], ['b', 'd'], ['c', 'e'], ['c', 'f'], ['d', 'f'], ['f', 'k'],
+    ['j', 'k'], ['k', 'f'], ['f', 'l'], ['j', 'l'], ['l', 'g'], ['l', 'h'],
+    ['h', 'm'], ['j', 'm'], ['m', 'i'], ['f', 'n'], ['g', 'n'], ['i', 'o'],
+  ];
+  const paths = routeGrid(groups.flatMap((ids, stage) => ids.map(id => [id, stage])),
+    edges.map(([from, to]) => [from, to, 'Result set']), ['A', 'B', 'C', 'D', 'E'], () => true);
+  assertSeparateTracks(paths, edges, 3);
+  assert.ok(paths.reduce((sum, path) => sum + path.length - 2, 0) <= 20);
+  assert.ok(paths.filter(path => path.length === 2).length >= 9);
+});
+
 test('an already routed grid can remove crossings even when it changes which pair crosses', () => {
   const groups = [['check', 'plan'], ['input', 'change', 'commit'], ['sync'], ['browse'], ['queue', 'store', 'view', 'log']];
   const edges = [['queue', 'view', '加入计划并确认'], ['view', 'queue'], ['store', 'view'], ['queue', 'store'],

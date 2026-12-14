@@ -290,19 +290,21 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
       if (!verifyRenderedSvg || !current.routing || current.crossings < 4) return;
       const seed = spread ?? distribute?.();
       if (!seed) return;
-      // Only route the best estimated layout and its reflection. Compare
-      // actual ink and caption ownership against the finished winner.
-      let result;
-      for (const rows of throughLaneOrders(seed, options.dataflow)) {
-        result = checkedRows(rows, {}, scene => {
-          const next = finishLayout(scene, verified) ?? scene;
-          if (result && next.crossings >= result.crossings) return;
-          if (next.routing && next.routing.counterflows.length <= current.routing.counterflows.length
-            && (!current.svg.includes(' data-legend=""') || next.svg.includes(' data-legend=""'))
-            && clearerGrid(current, next)) return next;
-        }) ?? result;
+      // Try one order and its reflection. If neither works, check
+      // whether a vertical fork needs the inter-row tracks to itself.
+      for (const reserve of [false, true]) {
+        let result;
+        for (const rows of throughLaneOrders(seed, options.dataflow, { reserve })) {
+          result = checkedRows(rows, {}, scene => {
+            const next = finishLayout(scene, verified) ?? scene;
+            if (result && next.crossings >= result.crossings) return;
+            if (next.routing && next.routing.counterflows.length <= current.routing.counterflows.length
+              && (!current.svg.includes(' data-legend=""') || next.svg.includes(' data-legend=""'))
+              && clearerGrid(current, next)) return next;
+          }) ?? result;
+        }
+        if (result) return result;
       }
-      return result;
     }
     return best.crossings ? { ...best, improveRows, alternatives, untangle } : best;
   }

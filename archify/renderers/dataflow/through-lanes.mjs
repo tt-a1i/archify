@@ -10,16 +10,24 @@ const lastRow = rowTops.length - 1;
 // The stage solver sees the prefix on the left. Once both ends are
 // known, price a long flow on each free row or half-row it could use
 // all the way across. Account for the crossings on entry and exit too.
-function laneCost(edge, rows) {
+function laneCost(edge, rows, reserve) {
   const { from, to, left, right, obstacles, vertical, earlier } = edge;
   const a = rows[from], b = rows[to];
   let best = Infinity;
   for (let lane = -0.5; lane <= lastRow + 0.5; lane += 0.5) {
     const turns = (lane === a ? 0 : 2) + (lane === b ? 0 : 2);
     let cost = (Math.abs(a - lane) + Math.abs(b - lane)) * pitch + turns * turn;
+    // A vertical fork consumes the half-row tracks at its branches.
+    // Prefer an empty row or the outer gutters for passing traffic.
+    if (reserve) {
+      const between = !Number.isInteger(lane);
+      if (between && lane > 0 && lane < lastRow) continue;
+      if (earlier.some(other => other.lane === lane)) continue;
+      if (between && a !== b) cost += crossing;
+    }
     if (cost >= best || obstacles.some(i => rows[i] === lane)) continue;
     for (const side of vertical) {
-      if ((rows[side.from] - lane) * (rows[side.to] - lane) < 0) cost += inversion;
+      if ((rows[side.from] - lane) * (rows[side.to] - lane) < 0) cost += reserve ? crossing : inversion;
     }
     for (const other of earlier) {
       if (other.lane === lane) cost += 2 * crossing;
@@ -40,7 +48,25 @@ function laneCost(edge, rows) {
   return best;
 }
 
-function scoreGrid(groups, vertical, adjacent, long) {
+function crowdedFork(vertical, long) {
+  if (vertical.length < 3 || long.length < 2) return false;
+  const branches = new Map();
+  for (const { from, to, left } of vertical) {
+    if (!branches.has(from)) branches.set(from, new Set());
+    const targets = branches.get(from);
+    targets.add(to);
+    if (targets.size >= 3 && long.filter(edge => edge.left < left && left < edge.right).length >= 2) return true;
+  }
+  return false;
+}
+
+function scoreGrid(groups, vertical, adjacent, long, reserve) {
+  // An aligned transfer beside the fork must share a face with a
+  // through path departing from (or arriving at) the same card.
+  const branches = new Set(vertical.flatMap(v => [v.from, v.to]));
+  const shared = reserve ? adjacent.filter(({ from, to }) =>
+    (branches.has(to) && long.some(e => e.from === from))
+    || (branches.has(from) && long.some(e => e.to === to))) : [];
   const pairs = [];
   for (const [i, a] of adjacent.entries()) {
     for (const b of adjacent.slice(0, i)) if (a.left === b.left) pairs.push([a, b]);
@@ -62,6 +88,9 @@ function scoreGrid(groups, vertical, adjacent, long) {
       const span = Math.abs(rows[from] - rows[to]);
       if (span) cost += span * pitch + 2 * turn;
     }
+    for (const { from, to } of shared) {
+      if (rows[from] === rows[to]) cost += 2 * crossing;
+    }
     for (const [a, b] of pairs) {
       const x = rows[a.from], y = rows[a.to], u = rows[b.from], v = rows[b.to];
       if ((x - u) * (y - v) < 0) cost += inversion;
@@ -69,7 +98,7 @@ function scoreGrid(groups, vertical, adjacent, long) {
     }
     for (const edge of long) {
       if (cost >= limit) break;
-      cost += laneCost(edge, rows);
+      cost += laneCost(edge, rows, reserve);
     }
     return cost;
   };
@@ -119,7 +148,7 @@ function explore(rows, groups, score) {
   return order;
 }
 
-export function* throughLaneOrders(nodes, { stages, flows }) {
+export function* throughLaneOrders(nodes, { stages, flows }, { reserve = false } = {}) {
   const groups = stages.map(() => []);
   const index = new Map();
   nodes.forEach(({ id, stage }, i) => {
@@ -136,7 +165,9 @@ export function* throughLaneOrders(nodes, { stages, flows }) {
     edges.push({ from, to, left, right });
   }
   if (!long.length) return;
-  const plan = explore(nodes.map(node => node.row), groups, scoreGrid(groups, vertical, adjacent, long));
+  if (reserve && !crowdedFork(vertical, long)) return;
+  const score = scoreGrid(groups, vertical, adjacent, long, reserve);
+  const plan = explore(nodes.map(node => node.row), groups, score);
   if (!plan) return;
   // End slots, label clearance, and rounded turns break mirror symmetry.
   yield nodes.map((node, i) => ({ ...node, row: plan[i] }));
