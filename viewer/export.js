@@ -12,7 +12,7 @@
        ============================================================ */
     (function () {
       var RASTER_SCALE = 4;
-      var MOTION_DURATION = 6000;
+      var MOTION_DURATION = 10900;
       var MOTION_FPS = 30;
       var SHARE_CARD_WIDTH = 1200;
       var SHARE_CARD_HEIGHT = 630;
@@ -1326,17 +1326,17 @@
         if (!canRecordMotion()) {
           return Promise.reject(exportError('viewer.export.error.webmRequirements'));
         }
+        var duration = Math.max(250, Number(options.duration) || MOTION_DURATION);
         var fps = Math.max(1, Number(options.fps) || MOTION_FPS);
         var svg = document.querySelector('.diagram-container svg');
-        var durationScale = svg.getAttribute('data-motion-pace') === 'slow' ? 2 : 1;
-        var duration = Math.max(250, Number(options.duration) || MOTION_DURATION * durationScale);
         var vb = svg.viewBox.baseVal;
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
         var sequence = Archify.motionGovernor && Archify.motionGovernor.sequenceRecordingPlan
           ? Archify.motionGovernor.sequenceRecordingPlan() : null;
-        // Fit the complete Sequence cycle into the recording’s normal timeline.
-        var secondsPerPlanSecond = sequence ? duration / (1000 * durationScale * sequence.cycle) : 1;
+        // Keep the requested WebM duration. Scale the complete live Sequence
+        // cycle into it so handoffs and the final arrival remain visible.
+        var secondsPerPlanSecond = sequence ? duration / (1000 * sequence.cycle) : 1;
 
         function createMotionScene(root) {
           var rootMatrix = root.getCTM ? root.getCTM() : null;
@@ -1554,7 +1554,7 @@
                   if (settled) return;
                   try {
                     var elapsed = Math.max(0, ((Number(now) || performance.now()) - startedAt) / 1000);
-                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed / durationScale);
+                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed);
                     raf = requestAnimationFrame(draw);
                   } catch (error) { finish(error); }
                 }

@@ -16222,7 +16222,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
        ============================================================ */
     (function () {
       var RASTER_SCALE = 4;
-      var MOTION_DURATION = 6000;
+      var MOTION_DURATION = 10900;
       var MOTION_FPS = 30;
       var SHARE_CARD_WIDTH = 1200;
       var SHARE_CARD_HEIGHT = 630;
@@ -17714,17 +17714,17 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (!canRecordMotion()) {
           return Promise.reject(exportError(&#39;viewer.export.error.webmRequirements&#39;));
         }
+        var duration = Math.max(250, Number(options.duration) || MOTION_DURATION);
         var fps = Math.max(1, Number(options.fps) || MOTION_FPS);
         var svg = document.querySelector(&#39;.diagram-container svg&#39;);
-        var durationScale = svg.getAttribute(&#39;data-motion-pace&#39;) === &#39;slow&#39; ? 2 : 1;
-        var duration = Math.max(250, Number(options.duration) || MOTION_DURATION * durationScale);
         var vb = svg.viewBox.baseVal;
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
         var sequence = Archify.motionGovernor &amp;&amp; Archify.motionGovernor.sequenceRecordingPlan
           ? Archify.motionGovernor.sequenceRecordingPlan() : null;
-        // Fit the complete Sequence cycle into the recording’s normal timeline.
-        var secondsPerPlanSecond = sequence ? duration / (1000 * durationScale * sequence.cycle) : 1;
+        // Keep the requested WebM duration. Scale the complete live Sequence
+        // cycle into it so handoffs and the final arrival remain visible.
+        var secondsPerPlanSecond = sequence ? duration / (1000 * sequence.cycle) : 1;
 
         function createMotionScene(root) {
           var rootMatrix = root.getCTM ? root.getCTM() : null;
@@ -17942,7 +17942,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                   if (settled) return;
                   try {
                     var elapsed = Math.max(0, ((Number(now) || performance.now()) - startedAt) / 1000);
-                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed / durationScale);
+                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed);
                     raf = requestAnimationFrame(draw);
                   } catch (error) { finish(error); }
                 }
@@ -18405,15 +18405,15 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       var SVG_NS = &#39;http://www.w3.org/2000/svg&#39;;
       var choreography = svg ? (svg.getAttribute(&#39;data-motion-choreography&#39;) || &#39;relay&#39;) : &#39;relay&#39;;
       var RELAY = {
-        speed: 280,
-        minTravel: 0.42,
-        maxTravel: 1.5,
-        handoff: 0.1,
-        dwell: 0.55,
-        maxSpan: 9,
-        land: 0.9,
-        rest: 1.4,
-        minCycle: 3.6
+        speed: 154,
+        minTravel: 0.76,
+        maxTravel: 2.73,
+        handoff: 0.18,
+        dwell: 1,
+        maxSpan: 16.4,
+        land: 1.64,
+        rest: 2.55,
+        minCycle: 6.55
       };
       function stepOf(element, fallback) {
         var step = parseFloat(element &amp;&amp; element.style ? element.style.getPropertyValue(&#39;--step&#39;) : &#39;&#39;);
@@ -18835,23 +18835,21 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           };
         }
         writeKeyframes(active, windows, extras, cycle);
-        var durationScale = svg.getAttribute(&#39;data-motion-pace&#39;) === &#39;slow&#39; ? 2 : 1;
-        var duration = (cycle * durationScale).toFixed(3) + &#39;s&#39;;
-        svg.style.setProperty(&#39;--flow-cycle&#39;, duration);
-        html.style.setProperty(&#39;--flow-cycle-chrome&#39;, duration);
+        svg.style.setProperty(&#39;--flow-cycle&#39;, cycle.toFixed(3) + &#39;s&#39;);
+        html.style.setProperty(&#39;--flow-cycle-chrome&#39;, cycle.toFixed(3) + &#39;s&#39;);
         active.forEach(function (record) {
           var gap = Math.min(0.22, record.travel * 0.28);
           record.layers.forEach(function (layer) {
             var flow = layer.flow;
             flow.style.setProperty(&#39;--flow-len&#39;, record.len.toFixed(1) + &#39;px&#39;);
-            flow.style.setProperty(&#39;--flow-delay&#39;, ((record.depart + (layer.packet || 0) * gap) * durationScale).toFixed(3) + &#39;s&#39;);
+            flow.style.setProperty(&#39;--flow-delay&#39;, (record.depart + (layer.packet || 0) * gap).toFixed(3) + &#39;s&#39;);
             flow.style.setProperty(&#39;--flow-dash&#39;, layer.dash.toFixed(1) + &#39;px&#39;);
             flow.style.setProperty(&#39;--flow-shift&#39;, layer.shift.toFixed(1) + &#39;px&#39;);
             flow.style.setProperty(&#39;--flow-name&#39;, &#39;archify-relay-&#39; + layer.kind + &#39;-&#39; + record.index);
             if (layer.dasharray) flow.style.setProperty(&#39;--flow-dasharray&#39;, layer.dasharray);
           });
           if (record.ripple) {
-            record.ripple.style.setProperty(&#39;--flow-delay&#39;, ((record.depart + record.travel) * durationScale).toFixed(3) + &#39;s&#39;);
+            record.ripple.style.setProperty(&#39;--flow-delay&#39;, (record.depart + record.travel).toFixed(3) + &#39;s&#39;);
             record.ripple.style.setProperty(&#39;--flow-name&#39;, &#39;archify-relay-ripple&#39;);
           }
         });
@@ -37447,7 +37445,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
        ============================================================ */
     (function () {
       var RASTER_SCALE = 4;
-      var MOTION_DURATION = 6000;
+      var MOTION_DURATION = 10900;
       var MOTION_FPS = 30;
       var SHARE_CARD_WIDTH = 1200;
       var SHARE_CARD_HEIGHT = 630;
@@ -38939,17 +38937,17 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (!canRecordMotion()) {
           return Promise.reject(exportError(&#39;viewer.export.error.webmRequirements&#39;));
         }
+        var duration = Math.max(250, Number(options.duration) || MOTION_DURATION);
         var fps = Math.max(1, Number(options.fps) || MOTION_FPS);
         var svg = document.querySelector(&#39;.diagram-container svg&#39;);
-        var durationScale = svg.getAttribute(&#39;data-motion-pace&#39;) === &#39;slow&#39; ? 2 : 1;
-        var duration = Math.max(250, Number(options.duration) || MOTION_DURATION * durationScale);
         var vb = svg.viewBox.baseVal;
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
         var sequence = Archify.motionGovernor &amp;&amp; Archify.motionGovernor.sequenceRecordingPlan
           ? Archify.motionGovernor.sequenceRecordingPlan() : null;
-        // Fit the complete Sequence cycle into the recording’s normal timeline.
-        var secondsPerPlanSecond = sequence ? duration / (1000 * durationScale * sequence.cycle) : 1;
+        // Keep the requested WebM duration. Scale the complete live Sequence
+        // cycle into it so handoffs and the final arrival remain visible.
+        var secondsPerPlanSecond = sequence ? duration / (1000 * sequence.cycle) : 1;
 
         function createMotionScene(root) {
           var rootMatrix = root.getCTM ? root.getCTM() : null;
@@ -39167,7 +39165,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
                   if (settled) return;
                   try {
                     var elapsed = Math.max(0, ((Number(now) || performance.now()) - startedAt) / 1000);
-                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed / durationScale);
+                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed);
                     raf = requestAnimationFrame(draw);
                   } catch (error) { finish(error); }
                 }
@@ -39630,15 +39628,15 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       var SVG_NS = &#39;http://www.w3.org/2000/svg&#39;;
       var choreography = svg ? (svg.getAttribute(&#39;data-motion-choreography&#39;) || &#39;relay&#39;) : &#39;relay&#39;;
       var RELAY = {
-        speed: 280,
-        minTravel: 0.42,
-        maxTravel: 1.5,
-        handoff: 0.1,
-        dwell: 0.55,
-        maxSpan: 9,
-        land: 0.9,
-        rest: 1.4,
-        minCycle: 3.6
+        speed: 154,
+        minTravel: 0.76,
+        maxTravel: 2.73,
+        handoff: 0.18,
+        dwell: 1,
+        maxSpan: 16.4,
+        land: 1.64,
+        rest: 2.55,
+        minCycle: 6.55
       };
       function stepOf(element, fallback) {
         var step = parseFloat(element &amp;&amp; element.style ? element.style.getPropertyValue(&#39;--step&#39;) : &#39;&#39;);
@@ -40060,23 +40058,21 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           };
         }
         writeKeyframes(active, windows, extras, cycle);
-        var durationScale = svg.getAttribute(&#39;data-motion-pace&#39;) === &#39;slow&#39; ? 2 : 1;
-        var duration = (cycle * durationScale).toFixed(3) + &#39;s&#39;;
-        svg.style.setProperty(&#39;--flow-cycle&#39;, duration);
-        html.style.setProperty(&#39;--flow-cycle-chrome&#39;, duration);
+        svg.style.setProperty(&#39;--flow-cycle&#39;, cycle.toFixed(3) + &#39;s&#39;);
+        html.style.setProperty(&#39;--flow-cycle-chrome&#39;, cycle.toFixed(3) + &#39;s&#39;);
         active.forEach(function (record) {
           var gap = Math.min(0.22, record.travel * 0.28);
           record.layers.forEach(function (layer) {
             var flow = layer.flow;
             flow.style.setProperty(&#39;--flow-len&#39;, record.len.toFixed(1) + &#39;px&#39;);
-            flow.style.setProperty(&#39;--flow-delay&#39;, ((record.depart + (layer.packet || 0) * gap) * durationScale).toFixed(3) + &#39;s&#39;);
+            flow.style.setProperty(&#39;--flow-delay&#39;, (record.depart + (layer.packet || 0) * gap).toFixed(3) + &#39;s&#39;);
             flow.style.setProperty(&#39;--flow-dash&#39;, layer.dash.toFixed(1) + &#39;px&#39;);
             flow.style.setProperty(&#39;--flow-shift&#39;, layer.shift.toFixed(1) + &#39;px&#39;);
             flow.style.setProperty(&#39;--flow-name&#39;, &#39;archify-relay-&#39; + layer.kind + &#39;-&#39; + record.index);
             if (layer.dasharray) flow.style.setProperty(&#39;--flow-dasharray&#39;, layer.dasharray);
           });
           if (record.ripple) {
-            record.ripple.style.setProperty(&#39;--flow-delay&#39;, ((record.depart + record.travel) * durationScale).toFixed(3) + &#39;s&#39;);
+            record.ripple.style.setProperty(&#39;--flow-delay&#39;, (record.depart + record.travel).toFixed(3) + &#39;s&#39;);
             record.ripple.style.setProperty(&#39;--flow-name&#39;, &#39;archify-relay-ripple&#39;);
           }
         });

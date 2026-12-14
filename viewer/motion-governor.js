@@ -51,15 +51,15 @@
       var SVG_NS = 'http://www.w3.org/2000/svg';
       var choreography = svg ? (svg.getAttribute('data-motion-choreography') || 'relay') : 'relay';
       var RELAY = {
-        speed: 280,
-        minTravel: 0.42,
-        maxTravel: 1.5,
-        handoff: 0.1,
-        dwell: 0.55,
-        maxSpan: 9,
-        land: 0.9,
-        rest: 1.4,
-        minCycle: 3.6
+        speed: 154,
+        minTravel: 0.76,
+        maxTravel: 2.73,
+        handoff: 0.18,
+        dwell: 1,
+        maxSpan: 16.4,
+        land: 1.64,
+        rest: 2.55,
+        minCycle: 6.55
       };
       function stepOf(element, fallback) {
         var step = parseFloat(element && element.style ? element.style.getPropertyValue('--step') : '');
@@ -481,23 +481,21 @@
           };
         }
         writeKeyframes(active, windows, extras, cycle);
-        var durationScale = svg.getAttribute('data-motion-pace') === 'slow' ? 2 : 1;
-        var duration = (cycle * durationScale).toFixed(3) + 's';
-        svg.style.setProperty('--flow-cycle', duration);
-        html.style.setProperty('--flow-cycle-chrome', duration);
+        svg.style.setProperty('--flow-cycle', cycle.toFixed(3) + 's');
+        html.style.setProperty('--flow-cycle-chrome', cycle.toFixed(3) + 's');
         active.forEach(function (record) {
           var gap = Math.min(0.22, record.travel * 0.28);
           record.layers.forEach(function (layer) {
             var flow = layer.flow;
             flow.style.setProperty('--flow-len', record.len.toFixed(1) + 'px');
-            flow.style.setProperty('--flow-delay', ((record.depart + (layer.packet || 0) * gap) * durationScale).toFixed(3) + 's');
+            flow.style.setProperty('--flow-delay', (record.depart + (layer.packet || 0) * gap).toFixed(3) + 's');
             flow.style.setProperty('--flow-dash', layer.dash.toFixed(1) + 'px');
             flow.style.setProperty('--flow-shift', layer.shift.toFixed(1) + 'px');
             flow.style.setProperty('--flow-name', 'archify-relay-' + layer.kind + '-' + record.index);
             if (layer.dasharray) flow.style.setProperty('--flow-dasharray', layer.dasharray);
           });
           if (record.ripple) {
-            record.ripple.style.setProperty('--flow-delay', ((record.depart + record.travel) * durationScale).toFixed(3) + 's');
+            record.ripple.style.setProperty('--flow-delay', (record.depart + record.travel).toFixed(3) + 's');
             record.ripple.style.setProperty('--flow-name', 'archify-relay-ripple');
           }
         });
