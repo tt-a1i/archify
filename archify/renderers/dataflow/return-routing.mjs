@@ -6,11 +6,15 @@ import { detachedFlowLabels } from './dataflow-tracks.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 
 // A transfer and its reply can share a shaft without a proper crossing.
-export function sharedCorridorCount({ routes }) {
+export function sharedCorridors({ routes }) {
   return collectAmbiguousCorridors({
     routedRelations: [...routes].map(([relation, { points }]) => ({ relation, points })),
     includeSharedEndpoints: () => true,
-  }).length;
+  });
+}
+
+export function sharedCorridorCount(plan) {
+  return sharedCorridors(plan).length;
 }
 
 // The two grid paths around a card in the same stage sometimes both choose

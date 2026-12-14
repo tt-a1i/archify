@@ -168,6 +168,37 @@ test('a through route and a vertical transfer can both reach a terminal fan with
   }
 });
 
+test('a shorter gap route cannot displace a row order with separate tracks', () => {
+  const groups = [['item0', 'item1', 'item2', 'item3', 'item4'], ['issue', 'check'], ['signed', 'records'],
+    ['part0', 'part1', 'part2'], ['out0', 'out1', 'out2']];
+  const edges = [['item0', 'issue'], ['item1', 'issue'], ['issue', 'item1'], ['issue', 'signed'],
+    ['item1', 'check'], ['item2', 'check'], ['item3', 'check'], ['item4', 'check'], ['check', 'records', '发起读取'],
+    ['check', 'part0'], ['records', 'part0'], ['part0', 'out0'], ['check', 'part1'], ['part1', 'out1'],
+    ['check', 'part2'], ['records', 'part2'], ['part2', 'out2']];
+  const paths = routeGrid(groups.flatMap((ids, stage) => ids.map(id => [id, stage])),
+    edges.map(([from, to, label = 'Data']) => [from, to, label]), ['A', 'B', 'C', 'D', 'E']);
+  assertSeparateTracks(paths, edges, 3);
+  assert.ok(paths.filter(path => path.length === 2).length >= 7);
+});
+
+test('vertical exchanges keep their tracks and port order when only the flow IDs change', () => {
+  const groups = [['capture'], ['etl', 'sessions', 'summarise', 'summary'], ['compose', 'report', 'hours'],
+    ['fold', 'day', 'plans', 'draft', 'preview'], ['timeline', 'logs', 'editor', 'progress']];
+  const nodes = groups.flatMap((ids, stage) => ids.map(id => [id, stage]));
+  const edges = [['capture', 'etl'], ['etl', 'sessions'], ['sessions', 'summarise'], ['sessions', 'compose'],
+    ['summary', 'compose'], ['compose', 'report'], ['compose', 'hours'], ['report', 'hours'], ['report', 'fold'],
+    ['hours', 'fold'], ['plans', 'fold', '已确认本地计划'], ['day', 'fold', '此前任务摘要'], ['fold', 'day'],
+    ['day', 'timeline'], ['hours', 'timeline'], ['sessions', 'timeline'], ['day', 'draft'], ['plans', 'draft'],
+    ['draft', 'logs'], ['logs', 'editor'], ['day', 'preview'], ['plans', 'preview'], ['preview', 'editor'], ['editor', 'progress']];
+  const draw = id => routeGrid(nodes, edges.map(([from, to, label = 'Data'], i) => [from, to, label, { id: id(i) }]),
+    ['A', 'B', 'C', 'D', 'E']);
+  const paths = draw(i => 'f' + i);
+  assertSeparateTracks(paths, edges, 1);
+  assert.ok(paths.filter(path => path.length === 2).length >= 15);
+  assert.ok(paths.every(path => path.length <= 6));
+  assert.deepEqual(draw(i => 'branch' + (100 - i)), paths);
+});
+
 test('a flow crossing several stages can use an open row gap without crossing the short branches', () => {
   const groups = [['a', 'b'], ['c', 'd', 'e', 'f'], ['g'], ['h', 'i'], ['j', 'k']];
   const edges = [['b', 'd'], ['a', 'd'], ['a', 'b'], ['k', 'a'], ['i', 'k'], ['c', 'd']];

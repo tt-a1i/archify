@@ -179,7 +179,7 @@ export function createDataflowRouting({
     // A free side can be tried against the finished diagram. Preserve other
     // port slots and labels so an alternative cannot restart crowded routing.
     const pathCache = new Map(probe ? [...probe.baseline.routes].map(([flow, route]) => {
-      const points = flow === probe.flow ? probe.points : route.points;
+      const points = flow === probe.flow ? probe.points : probe.moves?.get(flow) ?? route.points;
       return [flow, { points, d: polylinePath(points) }];
     }) : []);
 

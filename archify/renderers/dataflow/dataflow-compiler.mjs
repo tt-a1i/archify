@@ -14,7 +14,8 @@ import { createDataflowProposals, labelEditFits } from './dataflow-proposals.mjs
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { captionBypasses } from './label-ownership.mjs';
 import { clearsTurns, separateCounterflows, sharedCorridorCount } from './return-routing.mjs';
-import { rowBypasses, clearsRowCrossing, crowdedRowOptions } from './row-bypasses.mjs';
+import { rowBypasses, clearsRowCrossing, compactColumn, crowdedRowOptions } from './row-bypasses.mjs';
+import { clearCrowdedTracks } from './crowded-tracks.mjs';
 
 import { asArray, anchor, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
 
@@ -68,25 +69,25 @@ function compileRepairCandidate(dataflow, options) {
   return { renderSvg: () => svg, referenceLabelGeometry, endpointRoute };
 }
 
+function finishLayout(scene, verified) {
+  const accept = candidate => (!scene.svg.includes(' data-legend=""') || candidate.svg.includes(' data-legend=""'))
+    && verified(candidate);
+  // A shorter local detour can hide the congestion that triggers a much
+  // better row order. Keep gap routes until after the whole-grid search.
+  const straight = scene.straighten?.(accept);
+  return scene.improveRows?.(straight ?? scene) ?? straight ?? scene.clearTracks?.(accept);
+}
+
 function compileDataflowScene(options, { verifyBase = false } = {}) {
-  // A local shortcut can hide the congestion that triggers a better
-  // row assignment. Only straighten the winner of the layout search.
-  const scene = compileDataflowRows(options);
   const verified = candidate => !options.verifyRenderedSvg
     || options.verifyRenderedSvg(candidate.svg, options.dataflow, { complete: true });
-  const straight = scene.straighten?.(candidate =>
-    (!scene.svg.includes(' data-legend=""') || candidate.svg.includes(' data-legend=""')) && verified(candidate));
-  // Compare congested grids against the best finished route. Comparing
-  // against the earlier grid could discard a successful shortcut.
-  const improved = scene.improveRows?.(straight ?? scene);
-  if (improved) return improved;
-  // The shortcut already passed a complete check. Verify the original
-  // retry only when it is the scene we are actually about to return.
-  if (straight) return straight;
+  const scene = compileDataflowRows(options, verified);
+  const finished = finishLayout(scene, verified);
+  if (finished) return finished;
   return verifyBase && !verified(scene) ? null : scene;
 }
 
-function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureNodeEditGeometry = false, ...options }) {
+function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureNodeEditGeometry = false, ...options }, verified) {
   const { nodes } = options.dataflow;
   function compileNodeEdit(index, edit, complete) {
     const dataflow = {
@@ -165,21 +166,45 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
   // Resolve local caption and terminal details only for the winning rows.
   // An extra turn around a hub must not disqualify a good global ordering.
   const finish = result => result.finishRouting ? result.finishRouting() : result;
+  // Speculative layouts must pass the complete check. Discard diagnostics
+  // from a rejected trial so the original failure remains actionable.
+  function checkedRows(rows, routing, select) {
+    if (!rows) return;
+    return withIsolatedDiagnosticRecording(() => {
+      try {
+        const scene = select(finish(compile(rows, true, routing)));
+        if (scene && verified(scene)) return scene;
+      } catch (error) {
+        if (!layoutFailure(error)) throw error;
+      }
+    });
+  }
+  const flexible = automaticRows && nodes.every(node => node.height === undefined);
+  // Compare a compact read/write column with the inferred layout. It
+  // can also recover a failed layout without displacing a visible key.
+  function compactExchange() {
+    if (!flexible || !ordered || !distribute || options.verticalPairs) return;
+    const compact = compactColumn(ordered, options.dataflow, distribute);
+    return compact && checkedRows(compact.rows, compact.routing, scene => {
+      const { straighten, clearTracks, ...next } = finishLayout(scene, verified) ?? scene;
+      const plan = next.routing;
+      if (!plan || next.crossings > 1 || next.budget.maxBends > 4 || next.budget.maxStretch > 2
+        || plan.mergedTurns || plan.touchingTurns || sharedCorridorCount(plan)
+        || [...plan.routes.values()].filter(route => !route.bends).length * 2 < plan.routes.size) return;
+      const loose = detachedFlowLabels(plan.routes, 0, 14);
+      const labels = loose.size && plan.finishLabels(loose);
+      if (!detachedFlowLabels(plan.routes).size) return labels ? { ...next, ...labels } : next;
+    });
+  }
   try {
     let chosen = finish(compileInferredRows(baseline, ordered, alternative, compile, options.dataflow.flows));
-    if (!automaticRows || !chosen.crossings || !chosen.routing
-      || nodes.some(node => node.height !== undefined)) return chosen;
+    if (!flexible || !chosen.crossings || !chosen.routing) return chosen;
+    const compact = compactExchange();
+    if (compact && compact.crossings < chosen.crossings && compact.bends <= chosen.bends
+      && compact.budget.maxBends <= chosen.budget.maxBends && compact.distance <= chosen.distance * 1.08
+      && (!chosen.svg.includes(' data-legend=""') || compact.svg.includes(' data-legend=""'))) return compact;
     function tryRows(rows, accept, routing) {
-      if (!rows) return;
-      return withIsolatedDiagnosticRecording(() => {
-        try {
-          const next = finish(compile(rows, true, routing));
-          if (accept(chosen, next, routing?.outside)
-            && (!verifyRenderedSvg || verifyRenderedSvg(next.svg, options.dataflow, { complete: true }))) return next;
-        } catch (error) {
-          if (!layoutFailure(error)) throw error;
-        }
-      });
+      return checkedRows(rows, routing, next => accept(chosen, next, routing?.outside) ? next : undefined);
     }
     // Try a wider distribution when a blocked stage forces several
     // turns along one shaft. Then target any remaining intersections.
@@ -211,7 +236,10 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
     }
     return best.crossings ? { ...best, improveRows } : best;
   } catch (failure) {
-    if (!eligibleSpread || !layoutFailure(failure)) throw failure;
+    if (!layoutFailure(failure)) throw failure;
+    const compact = compactExchange();
+    if (compact && (!failure.visibleLegend || compact.svg.includes(' data-legend=""'))) return compact;
+    if (!eligibleSpread) throw failure;
     const stages = new Map();
     for (const node of nodes) {
       if (!stages.has(node.stage)) stages.set(node.stage, []);
@@ -223,17 +251,8 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
         group.length === 1 ? 2 : Math.round(4 * index / (group.length - 1))));
     }
     const spread = nodes.map(node => ({ ...node, row: rowMap.get(node) }));
-    const candidate = withIsolatedDiagnosticRecording(() => {
-      try {
-        const result = finish(compile(spread, true));
-        if ((!failure.visibleLegend || result.svg.includes(' data-legend=""'))
-          && verifyRenderedSvg(result.svg, options.dataflow, { complete: true })) return result;
-      } catch (error) {
-        // A failed speculative layout leaves the original diagnostic intact.
-        if (!layoutFailure(error)) throw error;
-      }
-      return null;
-    });
+    const candidate = checkedRows(spread, undefined, scene =>
+      !failure.visibleLegend || scene.svg.includes(' data-legend=""') ? scene : undefined);
     if (candidate) return candidate;
     throw failure;
   }
@@ -493,13 +512,14 @@ function compileAtRows({
     return { svg, baseline, portPlan };
   }
 
-  function finishTerminals(svg, baseline, portPlan, straighten = false) {
+  function finishTerminals(svg, baseline, portPlan, mode = 'bypass') {
+    const straighten = mode !== 'bypass';
     if (baseline.crossings < 2 && ![...baseline.routes.values()].some(route => route.bends >= 4)) return { svg, baseline };
     // Regenerate the second option against the accepted first route. The
     // ordinary proposal checks still verify labels, pins and painted ink.
     const tried = new Set();
     while (tried.size < 2) {
-      const option = baseline.terminalOptions(straighten, automaticTracks).find(({ flow }) => !tried.has(flow));
+      const option = baseline.terminalOptions(mode).find(({ flow }) => !tried.has(flow));
       if (!option) break;
       tried.add(option.flow);
       const candidate = {};
@@ -626,7 +646,7 @@ function compileAtRows({
       if (![...baseline.routes.values()].some(route => route.bends >= 4)) return result;
       function straighten(verified) {
         function direct(svg, routing) {
-          const next = finishTerminals(svg, routing, portPlan, true);
+          const next = finishTerminals(svg, routing, portPlan, 'straight');
           if (next.svg !== svg && verified(next.svg)) return next.svg;
         }
         // Free one terminal before straightening a neighbouring bridge.
@@ -662,7 +682,14 @@ function compileAtRows({
           }
         }
       }
-      return { ...result, straighten };
+      function clearTracks(verified) {
+        if (!automaticTracks) return;
+        const next = finishTerminals(result, baseline, portPlan, 'gap');
+        if (next.svg !== result && verified(next.svg)) return next.svg;
+        return clearCrowdedTracks(baseline, dataflow.stages.length - 1,
+          (probe, capture) => attempt(portPlan, probe, capture), verified);
+      }
+      return { ...result, straighten, clearTracks };
     }
     return compareRows ? { ...svg, finishRouting } : finishRouting();
   } catch (initial) {

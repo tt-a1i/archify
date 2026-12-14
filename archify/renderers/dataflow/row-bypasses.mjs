@@ -1,5 +1,5 @@
 import { layout, rowTops } from './dataflow-layout.mjs';
-import { detachedFlowLabels } from './dataflow-tracks.mjs';
+import { detachedFlowLabels, verticalExchanges } from './dataflow-tracks.mjs';
 import { clearsTurns, sharedCorridorCount } from './return-routing.mjs';
 
 const between = (row, a, b) => (row - a) * (row - b) < 0;
@@ -22,6 +22,57 @@ function oppositeBranches(rows, flows) {
       branches.set(key, { flow, peer, sides });
     }
   }
+}
+
+// A stage containing both directions of a transfer can force unrelated
+// flows around several cards. Keep aligned rows elsewhere and borrow only
+// the column where spreading removes the most intermediate rows.
+export function compactColumn(rows, dataflow, distribute) {
+  const verticalPairs = verticalExchanges(dataflow);
+  if (!verticalPairs.size) return;
+  const index = new Map(rows.map((node, i) => [node.id, i]));
+  if (dataflow.flows.some(flow => !index.has(flow.from) || !index.has(flow.to))) return;
+  const stages = new Set([...verticalPairs.keys()].map(flow => rows[index.get(flow.from)].stage));
+  function skipped(grid, stage) {
+    let total = 0;
+    for (const flow of dataflow.flows) {
+      const from = grid[index.get(flow.from)], to = grid[index.get(flow.to)];
+      if (from?.stage === stage && to?.stage === stage) total += Math.max(0, Math.abs(from.row - to.row) - 1);
+    }
+    return total;
+  }
+  let best, spread, saved = 0;
+  for (const stage of stages) {
+    const before = skipped(rows, stage);
+    if (before < 2) continue;
+    spread ??= distribute();
+    if (!spread) return;
+    const improvement = before - skipped(spread, stage);
+    if (improvement > saved) {
+      best = stage;
+      saved = improvement;
+    }
+  }
+  if (!saved) return;
+  const compact = rows.map((node, i) => node.stage === best ? spread[i] : node);
+  const source = flow => compact[index.get(flow.from)];
+  const target = flow => compact[index.get(flow.to)];
+  const distance = flow => Math.abs(source(flow).stage - target(flow).stage);
+  const reach = flow => Math.abs(source(flow).row - target(flow).row);
+  // The fast path is for mostly straight pipelines. Skip a full routing
+  // trial if even the grid cannot align half of the transfers.
+  const aligned = dataflow.flows.filter(flow => distance(flow) + reach(flow) === 1);
+  if (aligned.length * 2 < dataflow.flows.length) return;
+  // Keep both ends of shared transfers in the same order. For an
+  // aligned fan, the longer branch leaves on the outside. A flow ID
+  // should never decide which branch crosses the shorter one.
+  function compareTies(a, b) {
+    const rank = distance(a) || distance(b)
+      ? distance(a) - distance(b) || source(b).stage - source(a).stage
+      : source(a).row - source(b).row || reach(b) - reach(a);
+    return rank || dataflow.flows.indexOf(a) - dataflow.flows.indexOf(b);
+  }
+  return { rows: compact, routing: { verticalPairs, compareTies } };
 }
 
 // A row order and its reflection have the same inversion count. Port

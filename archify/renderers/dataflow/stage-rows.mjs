@@ -153,7 +153,8 @@ export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop
     const rows = local().ordered;
     return rows?.some((node, i) => node.row !== ordered[i].row) ? rows : undefined;
   };
-  return { baseline, ordered, alternative, distribute: () => order(true) };
+  let spread;
+  return { baseline, ordered, alternative, distribute: () => (spread ??= order(true)) };
 }
 
 function orderNeighbours(nodes, flows, baseline, stages, candidates, placed, canPlace) {

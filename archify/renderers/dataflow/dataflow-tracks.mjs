@@ -8,13 +8,17 @@ export function bypassRail(start, end, side) {
 
 // A non-overlapping caption can still read as part of a neighbouring
 // branch. Ignore tight placements and subpixel differences at a tie.
-export function detachedFlowLabels(routes, minimumGap = layout.labelH / 2) {
+export function detachedFlowLabels(routes, minimumGap = layout.labelH / 2, maxStraightGap = Infinity) {
   const detached = new Set();
   const paths = [...routes].map(([flow, { rect, points }]) => ({ flow, rect, segments: segmentsOf(points) }));
   for (const { flow, rect, segments } of paths) {
     if (!rect) continue;
     const gap = Math.min(...segments.map(segment => segmentRectClearanceWithin(segment, rect, Infinity)));
     if (gap <= minimumGap) continue;
+    if (segments.length === 1 && gap > maxStraightGap) {
+      detached.add(flow);
+      continue;
+    }
     for (const peer of paths) {
       if (flow !== peer.flow && peer.segments
         .some(segment => segmentRectClearanceWithin(segment, rect, gap) < gap - 1)) {

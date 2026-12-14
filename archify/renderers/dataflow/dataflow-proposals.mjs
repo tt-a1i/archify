@@ -152,7 +152,8 @@ export function createDataflowProposals({
 
     // Change just one terminal after other routes settle. Keep the opposite
     // endpoint and all unrelated ports in their original slots.
-    function terminalBypasses(routes, peers, terminalUses, straighten, automaticTracks) {
+    function terminalBypasses(routes, peers, terminalUses, mode) {
+      const straighten = mode !== 'bypass';
       const options = [];
       let extraLength;
       function offer(flow, fromSide, toSide, points, labelSegment, release = []) {
@@ -189,7 +190,8 @@ export function createDataflowProposals({
           // A free top or bottom port can reach a gap between rows
           // directly. Try the horizontal run with either or both ends
           // vertical, preserving the existing slot at any busy end.
-          if (automaticTracks && route.bends >= 4 && Math.abs(direction) >= 2) {
+          if (mode === 'gap') {
+            if (route.bends < 4 || Math.abs(direction) < 2) continue;
             const gaps = rowTops.map((y, i) => i ? (y + rowTops[i - 1] + from.height) / 2 : y - 18);
             gaps.push(Math.max(...[...nodes.values()].map(node => node.y + node.height)) + 18);
             const offset = Math.sign(direction) * (layout.stageW / 2 + 16);
@@ -209,6 +211,7 @@ export function createDataflowProposals({
                 offer(flow, facing, end, [tail, [x, tail[1]], [x, y], [b[0], y], b], 2);
               }
             }
+            continue;
           }
           // Two spread faces can force a four-turn bridge for a tiny
           // height difference. Now all occupied slots are known. Move
@@ -501,10 +504,10 @@ export function createDataflowProposals({
         return { svg: renderSvg(), nodeEditGeometry: measureNodeEditGeometry ? nodeEditGeometry() : undefined };
       }
       const rowPlan = crossings && compareRows ? { rows: dataflow.nodes, flows: routable, crossedFlows, crossings } : null;
-      Object.assign(capture, { rowPlan, crossings, crossedPairs, bends, routes, options, compactOptions, contested,
+      Object.assign(capture, { rowPlan, boxes: nodes, crossings, crossedPairs, bends, routes, options, compactOptions, contested,
         mergedTurns, touchingTurns, counterflows, finishLabels,
         cornerOptions: () => cornerBypasses(routes, crossedFlows, terminalUses),
-        terminalOptions: (straighten, automaticTracks) => terminalBypasses(routes, crossedFlows, terminalUses, straighten, automaticTracks),
+        terminalOptions: mode => terminalBypasses(routes, crossedFlows, terminalUses, mode),
         width: viewBox[0], height: viewBox[1] });
     }
     const svg = renderSvg();
