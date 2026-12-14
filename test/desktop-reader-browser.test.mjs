@@ -295,7 +295,7 @@ async function productionShowcase() {
     assert.ok(viewBox, svgRoot);
     assert.equal(Number(viewBox[1]), 1376);
     assert.match(svgRoot, /data-reader-fit="intrinsic-height"/);
-    assert.match(svgRoot, /data-reader-min-text="7\.5"/);
+    assert.match(svgRoot, /data-reader-min-text="10"/);
 
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const result = await runVisualCheck({ artifactPath: artifact, chromePath });
@@ -360,7 +360,7 @@ async function expandedArchitecture() {
     assert.ok(svgRoot, 'expected an SVG root');
     assert.match(svgRoot, /viewBox="0 0 980 678"/);
     assert.match(svgRoot, /data-reader-fit="intrinsic-height"/);
-    assert.match(svgRoot, /data-reader-min-text="7\.5"/);
+    assert.match(svgRoot, /data-reader-min-text="10"/);
 
     const result = await runVisualCheck({ artifactPath: artifact, chromePath });
     assert.equal(result.exitCode, 0, JSON.stringify(result.receipt, null, 2));
@@ -415,7 +415,7 @@ async function extremeArchitecture() {
     assert.ok(svgRoot, 'expected an SVG root');
     assert.match(svgRoot, /viewBox="0 0 980 1188"/);
     assert.match(svgRoot, /data-reader-fit="intrinsic-height"/);
-    assert.match(svgRoot, /data-reader-min-text="7\.5"/);
+    assert.match(svgRoot, /data-reader-min-text="10"/);
 
     const result = await runVisualCheck({ artifactPath: artifact, chromePath });
     assert.equal(result.exitCode, 0, JSON.stringify(result.receipt, null, 2));

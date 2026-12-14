@@ -365,7 +365,7 @@ export function pinnedLabelsPreserved(before, after, { preserveOwnership = false
   });
 }
 
-export function connectionLabelTextFit(conn, width) {
+export function connectionLabelTextFit(conn, width, floor = 0) {
   const label = conn.label;
   const mono = /^[!-~·]+(?: [!-~·]+)*$/u.test(label);
   const availableWidth = width - 4 - changeEdgeLabelExtraWidth(conn);
@@ -380,7 +380,8 @@ export function connectionLabelTextFit(conn, width) {
     const widthInEms = [...label].reduce((sum, glyph) => sum + (glyph.codePointAt(0) <= lastLatin1CodePoint ? 0.6 : 1.1), 0);
     fontSize = Math.max(8, Math.min(preferredSize, Math.floor(10 * availableWidth / widthInEms) / 10));
   }
-  const fit = mono && minimumNodeTextWidth(label, preferredSize) > availableWidth
+  fontSize = Math.max(floor, fontSize);
+  const fit = (mono || floor) && minimumNodeTextWidth(label, fontSize) > availableWidth
     ? ` textLength="${availableWidth}" lengthAdjust="spacingAndGlyphs"`
     : '';
   return { fontSize, fit };

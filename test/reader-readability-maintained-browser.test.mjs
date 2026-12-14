@@ -134,7 +134,7 @@ test('declared wide synthetic reader preserves geometry and reaches edge/node re
           assert.equal(state.active, true);
           assert.equal(state.layout, 'adaptive');
           assert.equal(state.readerFit, 'intrinsic-height');
-          assert.equal(state.minText, '7.5');
+          assert.equal(state.minText, '10');
           assert.equal(state.edgeCount, 15, JSON.stringify(state));
           assert.ok(state.nodeCount > 0, JSON.stringify(state));
           assert.equal(state.edgeFinite, true, JSON.stringify(state));

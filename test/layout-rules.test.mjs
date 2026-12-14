@@ -674,9 +674,44 @@ test('lifecycle wraps long state details at a readable size inside the card', as
   }
 });
 
+test('architecture wraps long component details at a readable size inside the card', async () => {
+  for (const [field, value] of [
+    ['sublabel', 'Browser and mobile apps'],
+    ['tag', 'owner: platform operations team'],
+  ]) {
+    const doc = load('architecture');
+    const component = doc.components[0];
+    component[field] = value;
+    const { code, stderr, outPath } = await render('architecture', doc);
+    assert.equal(code, 0, stderr);
+    const svg = fs.readFileSync(outPath, 'utf8').match(/<svg\b[\s\S]*?<\/svg>/)[0];
+    const card = svg.split(`data-node-id="${component.id}"`)[1].split('data-node-id=')[0];
+    const [, x, y, width, height] = card.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"[^>]+class="c-mask"/).map(Number);
+    const text = [...card.matchAll(/<text ([^>]+)>([\s\S]*?)<\/text>/g)]
+      .find(([, , content]) => content.replace(/<[^>]+>/g, '') === value);
+    assert.ok(text, field);
+    assert.doesNotMatch(text[0], /textLength=/);
+    const font = Number(text[1].match(/font-size="([^"]+)"/)[1]);
+    assert.ok(font >= 10);
+    for (const [, size] of text[0].matchAll(/font-size="([^"]+)"/g)) assert.ok(Number(size) >= 10);
+    let baseline = Number(text[1].match(/ y="([^"]+)"/)[1]);
+    const lines = [...text[2].matchAll(/<tspan x="([^"]+)" dy="([^"]+)">([^<]+)<\/tspan>/g)];
+    assert.equal(lines.length, 2);
+    assert.equal(lines.map(line => line[3]).join(''), value);
+    for (const [, left, dy, line] of lines) {
+      baseline += Number(dy);
+      assert.ok(Number(left) >= x && Number(left) + line.length * font * 0.61 <= x + width);
+      assert.ok(baseline - font >= y && baseline + font * 0.35 <= y + height);
+    }
+    component[field] = 'W'.repeat(90);
+    const rejected = await validateCli('architecture', doc);
+    assert.notEqual(rejected.code, 0);
+    assert.ok(rejected.result.diagnostics.some(d => d.code === `architecture/component-${field}-overflow`));
+  }
+});
+
 const SHRINK_CASES = [
   // [mode, mutate(doc), preferredFontSize, selector for the sublabel <text>]
-  ['architecture', (d) => { d.components[0].sublabel = 'Browser and mobile apps'; }, 9],
   ['sequence', (d) => {
     // On a wider canvas 7px is already the smallest size that reads on desktop.
     d.meta.column_fit = 'fixed';
@@ -706,7 +741,6 @@ for (const [mode, mutate, preferred] of SHRINK_CASES) {
 
 const TAG_SHRINK_CASES = [
   // [mode, collection, tag, preferredFontSize]
-  ['architecture', 'components', 'owner: platform operations team', 7],
   ['dataflow', 'nodes', 'owner: analytics platform', 7],
   ['workflow', 'nodes', 'owner: runtime execution squad A', 7],
 ];
@@ -1376,7 +1410,7 @@ test('architecture: measured auto canvases opt into height-aware reader fitting'
   const automaticSvg = fs.readFileSync(rendered.outPath, 'utf8').match(/<svg\b[^>]*>/)?.[0];
   assert.ok(automaticSvg, 'expected an SVG root for the automatic canvas');
   assert.match(automaticSvg, /data-reader-fit="intrinsic-height"/);
-  assert.match(automaticSvg, /data-reader-min-text="7\.5"/);
+  assert.match(automaticSvg, /data-reader-min-text="10"/);
 
   const authored = structuredClone(automatic);
   authored.meta.viewBox = [1080, 620];

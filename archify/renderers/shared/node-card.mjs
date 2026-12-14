@@ -45,8 +45,9 @@ export function renderNodeCard(node, layout, {
     const bold = weight ? ` font-weight="${weight}"` : '';
     // Symmetric offsets leave the parent baseline ready for a single
     // replacement line in Direct Edit and Story.
+    const leading = row.leading ?? 17;
     const content = row.parts ? row.parts.map((part, i) =>
-      `<tspan x="${x + row.x}" dy="${i ? 17 : -8.5}">${esc(part)}</tspan>`).join('') : esc(row.text);
+      `<tspan x="${x + row.x}" dy="${i ? leading : -leading / 2}">${esc(part)}</tspan>`).join('') : esc(row.text);
     return `<text ${role} x="${x + row.x}" y="${y + row.y}" class="${cls}" font-size="${row.font}"${bold} text-anchor="start" data-card-width="${limit}"${fit}>${content}</text>`;
   }
 

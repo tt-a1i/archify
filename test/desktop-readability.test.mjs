@@ -24,3 +24,17 @@ test('lifecycle desktop floor checks displayed roles even above the legacy proje
   assert.equal(inspect(11.99, 10).readabilityOk, false);
   assert.equal(inspect(12, 9.99).readabilityOk, false);
 });
+
+test('architecture checks every displayed role at the desktop reading width', async () => {
+  const { observation } = await import('../archify/bin/visual-check-observation.mjs');
+  for (const role of ['nodeTitle', 'sublabel', 'tag', 'region', 'edgeLabel', 'legend']) {
+    const floor = role === 'nodeTitle' ? 12 : 10;
+    const inspect = value => observation({
+      width: 1440, height: 900, theme: 'light',
+      metrics: { diagramType: 'architecture', minimumProjectedNodeTextPx: 10,
+        firstScreen: { minimumDisplayedPx: { [role]: value } } },
+    });
+    assert.equal(inspect(floor).readabilityOk, true);
+    assert.equal(inspect(floor - 0.01).readabilityOk, false);
+  }
+});

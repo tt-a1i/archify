@@ -1,8 +1,11 @@
+import { fitCardText } from '../shared/text-fit.mjs';
+import { readingCard, readingFonts } from './architecture-reading.mjs';
+import { ARCHITECTURE_TEXT_FLOOR } from '../shared/desktop-readability.mjs';
 import { renderNodeCard } from '../shared/node-card.mjs';
 import { rendererEnv } from '../shared/renderer-context.mjs';
 import { layout } from './architecture-boundaries.mjs';
 import {
-  readerMinimumTextPx, minimumArchitectureSourceTextPx, hasAutomaticRouteGeometry, routeMarkerScale,
+  meetsDesktopTextFloor, minimumArchitectureSourceTextPx, hasAutomaticRouteGeometry, routeMarkerScale,
   connectionLabelTextFit, componentTextRows,
 } from './architecture-composition.mjs';
 import { esc, renderDefinitions } from '../shared/utils.mjs';
@@ -50,6 +53,12 @@ export function createArchitectureOutput({
   compileArchitecture, architectureLegendLayout,
 }) {
   const { titles: { boundaries }, labels: connectionLabels, viewBox } = composition;
+
+  // Keep failing authored geometry intact for the projection diagnostic
+  // and its repair receipt, including the exact text owner and advance.
+  const fixed = Boolean(arch.meta?.viewBox);
+  const fonts = fixed && !meetsDesktopTextFloor(composition, null)
+    ? null : readingFonts(viewBox, { fixed, hasCards: arch.cards?.length });
 
   function connectionLabelBox(conn) {
     return labelBoxes.get(conn);
@@ -107,12 +116,23 @@ export function createArchitectureOutput({
       fallback: nodeChangeBadgePos(b, { rx }),
     }));
     const x = b.title.x + 4;
+    const font = Math.max(b.title.fontSize, fonts?.region ?? 0);
+    const leading = fonts ? Math.ceil(font * 1.3) : b.title.lineHeight;
+    const height = fonts ? Math.max(b.title.height, leading * (b.title.lines?.length ?? 1)) : b.title.height;
+    const top = b.title.y - (height - b.title.height) / 2;
+    const baseline = fonts ? top + (height - leading * (b.title.lines ? 1 : 0)) / 2 + font * 0.35
+      : top + b.title.baselineOffset;
+    const fit = text => {
+      if (font === b.title.fontSize) return '';
+      const { length } = fitCardText(text, b.title.width - 8, font, font);
+      return length ? ` textLength="${length}" lengthAdjust="spacingAndGlyphs"` : '';
+    };
     const label = b.title.lines
-      ? b.title.lines.map((line, i) => `<tspan x="${x}" dy="${i ? b.title.lineHeight : 0}">${esc(line)}</tspan>`).join('')
+      ? b.title.lines.map((line, i) => `<tspan x="${x}" dy="${i ? leading : 0}"${fit(line)}>${esc(line)}</tspan>`).join('')
       : esc(b.label);
     return `        <g data-graph-role="structural-frame-label" data-composition-frame-id="${index}" data-composition-frame-kind="${esc(b.kind || 'boundary')}" data-composition-frame-label="${esc(b.label)}"${changeFrameAttrs(changeReview, b)}>
-          <rect data-graph-role="structural-frame-label-mask" x="${b.title.x}" y="${b.title.y}" width="${b.title.width}" height="${b.title.height}" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="${x}" y="${b.title.y + b.title.baselineOffset}" class="${labelCls}" font-size="${b.title.fontSize}" font-weight="600">${label}</text>${badge ? `\n          ${badge}` : ''}
+          <rect data-graph-role="structural-frame-label-mask" x="${b.title.x}" y="${top}" width="${b.title.width}" height="${height}" rx="3" class="c-mask"/>
+          <text data-boundary-label="" x="${x}" y="${baseline}" class="${labelCls}" font-size="${font}"${b.title.lines ? '' : fit(b.label)} font-weight="600">${label}</text>${badge ? `\n          ${badge}` : ''}
         </g>`;
   }
 
@@ -152,7 +172,7 @@ export function createArchitectureOutput({
     const box = connectionLabelBox(conn);
     if (!box) return '';
     const label = conn.label;
-    const { fontSize, fit } = connectionLabelTextFit(conn, box.width);
+    const { fontSize, fit } = connectionLabelTextFit(conn, box.width, fonts?.edge);
     const weight = fontSize > 8 ? ' font-weight="500"' : '';
     const pill = edgeLabelPillAttrs(box.height, conn.variant);
     return `        <g data-detail="context" ${focusEdgeAttrs(conn.from, conn.to, conn.label, index, conn.id)}${changeEdgeAttrs(changeReview, conn)}>
@@ -162,7 +182,8 @@ export function createArchitectureOutput({
   }
 
   function renderComponent(c) {
-    return renderNodeCard(c, componentTextRows(c), {
+    const card = componentTextRows(c);
+    return renderNodeCard(c, fonts ? readingCard(c, card, fonts) : card, {
       meta: arch.meta, context: componentContext(c), changeReview, animationStep: componentSteps.get(c.id),
     });
   }
@@ -226,12 +247,13 @@ export function createArchitectureOutput({
     // A complete repository architecture is allowed to use normal page scroll;
     // keep its common-desktop text at a comfortable reading size instead of
     // shrinking a semantically rich graph to the universal emergency floor.
-    const readerMinimumText = arch.meta?.viewBox ? '' : ` data-reader-min-text="${composition.trunks ? 8 : readerMinimumTextPx}"`;
+    const readerMinimumText = arch.meta?.viewBox ? '' : ` data-reader-min-text="${ARCHITECTURE_TEXT_FLOOR.detail}"`;
     const readerPrimaryText = arch.meta?.viewBox ? '' : ' data-reader-primary-text="14"';
     return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}>
 ${svgAccessibleText(arch.meta, 'architecture')}
 ${renderDefinitions(markerDefinitions.join(''), { connector: true })}
-${nodeCardStyle()}
+${nodeCardStyle()}${fonts ? `
+        <style>svg[data-node-ui] [data-legend] text { font-size: ${fonts.detail}px } svg[data-node-ui] [data-legend] > text { font-size: ${Math.max(fonts.detail, 12)}px }</style>` : ''}
 
         <!-- Background Grid -->
         <rect width="100%" height="100%" fill="url(#grid)" />
