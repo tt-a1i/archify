@@ -175,15 +175,13 @@
     },
     "phases": {
       "type": "array",
-      "description": "Optional, disjoint column ranges. Both endpoints count. Use fromCol = toCol for a single column. After columns 0..1, the next phase starts at 2 or later.",
+      "description": "Disjoint column ranges (inclusive) or, in automatic workflows, ordered phases with nodeIds.",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": [
           "id",
-          "label",
-          "fromCol",
-          "toCol"
+          "label"
         ],
         "properties": {
           "id": {
@@ -195,13 +193,11 @@
           },
           "fromCol": {
             "type": "integer",
-            "minimum": 0,
-            "maximum": 5
+            "minimum": 0
           },
           "toCol": {
             "type": "integer",
-            "minimum": 0,
-            "maximum": 5
+            "minimum": 0
           },
           "variant": {
             "enum": [
@@ -210,6 +206,13 @@
               "security",
               "dashed"
             ]
+          },
+          "nodeIds": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "$ref": "common.schema.json#/$defs/id"
+            }
           }
         }
       }
@@ -311,7 +314,6 @@
         "required": [
           "id",
           "lane",
-          "col",
           "type",
           "label"
         ],
@@ -330,8 +332,7 @@
           },
           "col": {
             "type": "integer",
-            "minimum": 0,
-            "maximum": 5
+            "minimum": 0
           },
           "type": {
             "$ref": "common.schema.json#/$defs/componentType"
@@ -470,12 +471,28 @@
           "width": {
             "type": "number",
             "minimum": 0.5
+          },
+          "condition": {
+            "type": "string",
+            "minLength": 1
           }
         }
       }
     },
     "cards": {
       "$ref": "common.schema.json#/$defs/cards"
+    },
+    "layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode"
+      ],
+      "properties": {
+        "mode": {
+          "const": "auto"
+        }
+      }
     }
   },
   "$defs": {
@@ -502,6 +519,102 @@
         "top",
         "bottom"
       ]
+    }
+  },
+  "if": {
+    "required": [
+      "layout"
+    ],
+    "properties": {
+      "layout": true
+    }
+  },
+  "then": {
+    "properties": {
+      "schema_version": {
+        "const": 2
+      },
+      "groups": false,
+      "meta": {
+        "type": "object",
+        "properties": {
+          "viewBox": false
+        }
+      },
+      "nodes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "width": false,
+            "height": false,
+            "yOffset": false
+          }
+        }
+      },
+      "phases": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "nodeIds": true,
+            "fromCol": false,
+            "toCol": false
+          },
+          "required": [
+            "nodeIds"
+          ]
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "phases": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "fromCol": {
+              "type": "integer",
+              "maximum": 5
+            },
+            "toCol": {
+              "type": "integer",
+              "maximum": 5
+            },
+            "nodeIds": false
+          },
+          "required": [
+            "fromCol",
+            "toCol"
+          ]
+        }
+      },
+      "nodes": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "col": {
+              "type": "integer",
+              "maximum": 5
+            }
+          },
+          "required": [
+            "col"
+          ]
+        }
+      },
+      "edges": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "condition": false
+          }
+        }
+      }
     }
   }
 }

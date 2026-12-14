@@ -11,6 +11,7 @@ export function usesAutomaticLayout(diagram) {
     if (any(nodes, node => specified(node, ['pos', 'size', 'width', 'height', 'yOffset', 'row'])
         || (diagram.diagram_type !== 'workflow' && node?.col !== undefined))) return false;
   }
+  if (diagram.diagram_type === 'workflow' && diagram.layout?.mode === 'auto') return true;
   for (const edges of [diagram.connections, diagram.edges, diagram.flows, diagram.relationships]) {
     if (any(edges, edge => specified(edge, ['via', 'channelX', 'channelY', 'bias', 'width',
       'labelAt', 'labelDx', 'labelDy', 'labelSegment'])

@@ -13,6 +13,15 @@ with the bundled standalone validator. No dependency installation is required.
 If `output.html` is omitted, the renderer uses the required `meta.output` value
 from the JSON file.
 
+For semantic placement, use schema version 2 and `"layout": {"mode": "auto"}`.
+Specify lanes, node lane membership, the ordered `mainPath`, edge roles and
+optional edge `condition` text. Each ordered phase lists its `nodeIds` once.
+Unassigned nodes follow the phases. The engine derives columns and wraps
+measured card text before routing. It ignores legacy edge geometry and
+recomputes any generated node columns. Omit canvas, node size and offset
+pins, column ranges and groups. Without this opt-in, native column limits
+and route pins still apply.
+
 After rendering, run the artifact checker:
 
 ```bash

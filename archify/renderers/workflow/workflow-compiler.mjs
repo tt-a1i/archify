@@ -1,3 +1,4 @@
+import { semanticWorkflow } from './semantic-placement.mjs';
 import { CONNECTOR_CORNER_CLAMP } from '../shared/connector-style.mjs';
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
 import { changeMarkerDefinitions, changeMarkerFor } from '../shared/change-marks.mjs';
@@ -289,13 +290,14 @@ function compileWorkflowInternal({
   }
   const resolvedQualityProfile = qualityProfile || inputWorkflow.meta?.quality_profile;
   const authoredQualityProfile = inputWorkflow.meta?.quality_profile;
-  const qualityResolvedWorkflow = resolvedQualityProfile && resolvedQualityProfile !== inputWorkflow.meta?.quality_profile
+  let qualityResolvedWorkflow = resolvedQualityProfile && resolvedQualityProfile !== inputWorkflow.meta?.quality_profile
     ? { ...inputWorkflow, meta: { ...inputWorkflow.meta, quality_profile: resolvedQualityProfile } }
     : inputWorkflow;
   let inputDiagnostics = [];
   try {
     validateSchema('workflow', qualityResolvedWorkflow);
     validateCrossCollectionContracts('workflow', qualityResolvedWorkflow);
+    if (qualityResolvedWorkflow.layout?.mode === 'auto') qualityResolvedWorkflow = semanticWorkflow(qualityResolvedWorkflow);
   } catch (error) {
     inputDiagnostics = Array.isArray(error?.archifyDiagnostics)
       ? error.archifyDiagnostics.map((diagnostic) => ({

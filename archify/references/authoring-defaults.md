@@ -92,25 +92,19 @@ For a schema-first ERD with more than 8 tables or 50 fields, start the complete-
 
 ## Workflow
 
-For a fresh Workflow use schema v2 and omit `meta.viewBox` so the compiler measures the real footprint. Do not add empty canvas just to satisfy a viewport ratio. Preserve supplied fixed geometry and v1 sources.
+Use schema v2 with `layout.mode` set to `auto`. Omit `meta.viewBox`, positions, widths and route controls. The engine measures cards from 92px to 200px, wraps text and ignores legacy edge pins. Preserve supplied fixed geometry and v1 sources in native mode.
 
-Name the exact trigger and branch condition. A button inside a card can run a different action from opening the card. When an action sends a request, trace who marks it complete. Show when rollback still applies, what survives and who can retry. If retry resumes the same job, return to its start step, never to job creation. Keep a warning that allows progress on the continuing path. Distinguish rejection, cancellation, rollback and recovery.
+Name the exact trigger and branch condition. A card and its button may run different actions. Trace who completes each request, when rollback applies, what survives and who retries. Resume the same job at its start step, never at creation. Keep nonblocking warnings on the continuing path. Distinguish rejection, cancellation, rollback and recovery.
 
-If using `semanticChecks`, derive `allowedRoots` and `allowedTerminals` from all edges. Include every intentional entry without an incoming edge and exit without an outgoing edge, including side branches. Check for missing transitions before declaring an exit.
+For `semanticChecks`, derive `allowedRoots` and `allowedTerminals` from every edge, including branches. Check missing transitions before declaring entries without incoming edges and exits without outgoing edges.
 
-Group lanes by responsibility or phase. Avoid one lane per step. Before drafting, check the lane names. Several commands run by one actor can share a lane. For example, put checks and planning on one row, authorized changes and undo on a second, and failure outcomes on a third. Use separate lanes for genuine handoffs. Put alternate entries before the step they feed. Keep a local failure beside its cause or in the recovery lane. An empty cell in an unrelated phase can imply a false handoff.
+Group lanes by responsibility or phase. Avoid one lane per step. Use separate lanes for real handoffs. Put alternate entries before their destination and failures near their cause or in recovery. List forward node IDs in `mainPath`. Write each connecting edge, including returns and retries in `edges`. Give branches a `role` and a `condition`. Ordered automatic `phases` list disjoint `nodeIds`.
 
-**Default to a left-to-right main path.** Use columns 0–5. Advance one column per step in a lane. For longer paths, reuse a column at a real handoff to another lane, as in `0, 1 → 1, 2, 3, 4, 5`. Keep outcomes in distinct cells. If you include `mainPath`, list the forward node IDs in order and write each connecting edge. Put retries and returns in `edges`.
+In native mode advance left to right through columns 0–5, reusing a column at handoffs. Reserve distinct outcomes and clear approaches from every cause. Native phase ranges are inclusive and disjoint. After `fromCol: 0, toCol: 1` start at 2 or later.
 
-When several steps share an exit, consider all its incoming edges before placing other outcomes. Leave a clear approach from each cause. For a fresh branch or failure, use `role` and a condition label. Omit `route`, `fromSide` and `toSide` unless supplied.
+For a native [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), connect steps in order in the same lane and column. Put terminal outcomes in other lanes, one per column per lane. Omit all `yOffset`, including on outcomes, and leave routes automatic. Forks, loops and nonterminal outcomes need distinct positions.
 
-Use optional `phases` only for distinct groups of columns. Both endpoints count. For example, `fromCol: 0, toCol: 1` covers columns 0 and 1, so the next phase starts at 2 or later.
-
-For a long linear path, connect the main steps in order in the same lane and column for an automatic [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows). Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic. A fork or loop within the chain or an outcome with outgoing edges needs distinct positions.
-
-Only for an existing manual layout with conflicting edges, check `evidence.verifiedRepair` before adding route controls. Apply the suggested edits together only if the affected positions can change.
-
-In an unpinned draft, omit node `width`. A node starts at 92px and grows to fit its label, sublabel and tag up to 200px. Explicit canvases and absolute route or label pins retain the previous geometry contract. See the [layout contracts](../renderers/workflow/README.md#layout-contracts) for lane and group geometry.
+For existing manual conflicts check `evidence.verifiedRepair` before adding route controls. Apply edits together only if affected positions can change. Explicit canvases and absolute pins retain native [layout contracts](../renderers/workflow/README.md#layout-contracts).
 
 ## Sequence
 

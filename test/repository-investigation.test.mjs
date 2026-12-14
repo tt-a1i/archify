@@ -243,3 +243,21 @@ func processRequest(id int) {
   const result = await invoke('validate', 'workflow', 'workflow.json', '--repo-root', root, '--quality', 'showcase', '--json');
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
 });
+
+test('workflow answers can rank seven steps in one lane and retain conditions and phase membership', async t => {
+  const { inspect } = project(t);
+  const session = await inspect('workflow');
+  const answers = answer(session);
+  answers.roles = Array.from({ length: 7 }, (_, i) => ({ ...answers.roles[0], id: 'task' + i, label: 'Task ' + i }));
+  answers.mainPath = answers.roles.map(role => role.id);
+  answers.phases = [{ id: 'save', label: 'Save order', nodeIds: answers.mainPath }];
+  answers.facts = answers.mainPath.slice(1).map((to, i) => ({
+    id: 'step' + i, from: answers.mainPath[i], to, label: 'Save', condition: 'Valid',
+    evidence: answers.facts[0].evidence,
+  }));
+  answers.coverage = { Q1: ['step0'], Q2: ['step1'] };
+  const candidate = compileAnswers(session, answers);
+  assert.deepEqual(candidate.nodes.map(n => n.col), [0, 1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(candidate.phases, answers.phases);
+  assert.equal(candidate.edges[0].condition, 'Valid');
+});

@@ -1,5 +1,5 @@
 import { NODE_COLLECTIONS } from '../../renderers/shared/node-collections.mjs';
-import { rankedWorkflowPlacement } from '../../renderers/workflow/workflow-placement-repair.mjs';
+import { rankWorkflow } from '../../renderers/workflow/semantic-placement.mjs';
 import { validateSchema } from '../../renderers/shared/validator.mjs';
 
 function check(condition, message) {
@@ -43,36 +43,15 @@ function verifyCoverage(required, coverage, ids) {
 
 // Prefer dependency ranks. For cycles and longer chains fall back to first
 // appearance in the ordered facts. Keep the native input free of position pins.
-function workflowColumns(workflow) {
-  const { nodes, edges } = workflow;
-  const { proposed } = rankedWorkflowPlacement({ ...workflow, schema_version: 2 });
-  const byId = new Map(nodes.map(node => [node.id, node]));
-  const ranks = new Map(proposed?.nodes.map(node => [node.id, node.col]));
-  const order = new Set([...edges.flatMap(edge => [edge.from, edge.to]), ...byId.keys()]);
-  const occupied = new Map();
-  let index = 0;
-  for (const id of order) {
-    const node = byId.get(id);
-    const target = ranks.get(id) ?? Math.floor(index * Math.min(order.size, 6) / order.size);
-    const used = occupied.get(node.lane) ?? new Set();
-    const available = [0, 1, 2, 3, 4, 5].filter(col => !used.has(col));
-    available.sort((a, b) => Math.abs(a - target) - Math.abs(b - target) || b - a);
-    node.col = available[0] ?? target;
-    used.add(node.col);
-    occupied.set(node.lane, used);
-    index++;
-  }
-}
-
 function graph(session, answers, references, evidenceById) {
   const workflow = session.type === 'workflow';
-  fields(answers, ['title', 'locale', 'revision', 'roles', 'facts', 'coverage', 'rejected', ...(workflow ? ['mainPath'] : [])], 'answer');
+  fields(answers, ['title', 'locale', 'revision', 'roles', 'facts', 'coverage', 'rejected', ...(workflow ? ['mainPath', 'phases'] : [])], 'answer');
   const roles = identified(answers.roles, 'roles');
   const facts = identified(answers.facts, 'facts');
   const candidates = new Set(session.facts.map(f => f.id));
   const accepted = new Set();
   const edges = answers.facts.map(entry => {
-    fields(entry, ['id', 'from', 'to', 'label', 'variant', 'candidate', 'evidence', ...(workflow ? ['role'] : [])], 'fact');
+    fields(entry, ['id', 'from', 'to', 'label', 'variant', 'candidate', 'evidence', ...(workflow ? ['role', 'condition'] : [])], 'fact');
     const { candidate, evidence, ...edge } = entry;
     text(edge.label, 'fact label');
     check(roles.has(edge.from) && roles.has(edge.to), `Unknown endpoint in ${edge.id}. Reference roles by id.`);
@@ -121,8 +100,14 @@ function graph(session, answers, references, evidenceById) {
   });
   if (!workflow) return { layout: { mode: 'auto' }, components: nodes, connections: edges };
   const flow = { lanes: [...lanes.values()], nodes, edges, ...(answers.mainPath !== undefined ? { mainPath: answers.mainPath } : {}) };
-  workflowColumns(flow);
-  return flow;
+  if (answers.phases !== undefined) {
+    for (const phase of list(answers.phases, 'phases')) {
+      fields(phase, ['id', 'label', 'nodeIds', 'variant'], 'phase');
+      list(phase.nodeIds, 'phase members');
+    }
+    flow.phases = answers.phases;
+  }
+  return { ...flow, layout: { mode: 'auto' }, nodes: rankWorkflow(flow) };
 }
 
 const itemFields = {

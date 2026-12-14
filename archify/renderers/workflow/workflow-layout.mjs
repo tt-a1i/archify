@@ -6,7 +6,7 @@ import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX } from '../sha
 import { asArray } from '../shared/geometry.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { legendFootprint, resolveLegend } from '../shared/legend.mjs';
-import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
+import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout, twoLineText } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 
@@ -205,13 +205,43 @@ export const SUBLABEL_CANVAS_LIMIT = Math.floor(
 );
 
 export function usesAutomaticCards(workflow) {
+  if (workflow.layout?.mode === 'auto') return true;
   return workflow.schema_version === 2 && workflow.meta?.quality_profile === 'showcase'
     && !preservesWorkflowAbsoluteGeometry(workflow);
+}
+
+// Measure the same rows we paint, before lane heights and ports are fixed.
+// A split consumes one extra baseline. Keep word spaces in the first span.
+const semanticRows = Symbol('measured workflow rows');
+export function measureSemanticCard(node) {
+  const baseHeight = authoredNodeHeight(node);
+  const fonts = { ...nodeTextFit, labelMinimum: 11, sublabelMinimum: 8, tagMinimum: 7 };
+  const max = MAXIMUM_AUTOMATIC_NODE_WIDTH_PX;
+  for (let width = automaticNodeWidth(node) ?? 92; width <= max; width += 4) {
+    const layout = nodeLabelLayout({ ...node, width, height: baseHeight }, fonts,
+      { maxTileScale: 0.75, fullWidthContext: true });
+    let extra = 0;
+    for (const [key, row] of Object.entries(layout.rows)) {
+      row.y += extra;
+      if (!row.length) continue;
+      const split = twoLineText(row, row.font, row.font, row.font, /\s+|[，。、；：]|(?<=\p{Script=Han})(?=\p{Script=Han})/gu);
+      if (!split) continue;
+      split.y += 8.5;
+      layout.rows[key] = split;
+      extra += 17;
+    }
+    const titleLines = layout.rows.title.parts ?? [node.label];
+    if (width < max && (Object.values(layout.rows).some(row => row.length)
+        || titleLines.some(line => textUnits(line) * 6.8 > width + 6))) continue;
+    if (layout.sigil.titleAnchor !== undefined && layout.rows.title.parts) layout.sigil.y += 8.5;
+    return { ...node, width, height: baseHeight + extra, [semanticRows]: layout };
+  }
 }
 
 // Six ranks share the reader width. Use the same 18px tile during
 // measurement and painting, including the wider insets for corner controls.
 export function workflowCardRows(node, fonts = nodeTextFit) {
+  if (node[semanticRows]) return node[semanticRows];
   const standard = nodeLabelLayout(node, fonts, { maxTileScale: 0.75 });
   const context = standard.rows.sublabel;
   if (!context?.length) return standard;
@@ -442,7 +472,8 @@ export function blockedLaneEntries(workflow, receipt) {
 }
 
 export function createReadableLayout(workflow, layoutFeedback = {}) {
-  const columnCount = 6;
+  const columnCount = workflow.layout?.mode === 'auto'
+    ? Math.max(1, ...workflow.nodes.map(node => node.col + 1)) : 6;
   const columnStart = 94;
   const maxLayoutIterations = 3;
   const channelDetourBudgetPx = 4 * 28;
@@ -1204,11 +1235,17 @@ export function measureWorkflowNodes(workflow, layout, laneGeometry) {
   return { nodeTextFit, nodes };
 }
 
+export function workflowTextLines(node, key) {
+  return node[semanticRows]?.rows[key]?.parts ?? [key === 'title' ? node.label : node[key]];
+}
+
 export function measureWorkflowNodeText(node, nodeTextFit) {
   const problems = [];
   const secondaryProblems = [];
   const overflows = [];
-  const estLabelW = textUnits(node.label) * 6.8;
+  const rows = node[semanticRows]?.rows;
+  const estLabelW = Math.max(...workflowTextLines(node, 'title').map(line => textUnits(line) * 6.8),
+    rows ? rows.title.preferredWidth + node.width - rows.title.limit + 6 : 0);
   let ordinaryRequiredWidthPx = estLabelW - 6;
   const brandRail = measureBrandTopRailProblem(node, node.width, nodeTextFit.labelMinimum);
   if (brandRail) {
@@ -1224,7 +1261,9 @@ export function measureWorkflowNodeText(node, nodeTextFit) {
     ['Tag', node.tag, nodeTextFit.tagMinimum],
   ]) {
     if (!value) continue;
-    const minimumW = minimumNodeTextWidth(value, minimum);
+    const row = rows?.[field.toLowerCase()];
+    const minimumW = Math.max(...workflowTextLines(node, field.toLowerCase()).map(line => minimumNodeTextWidth(line, minimum)),
+      row ? row.preferredWidth + availableTextW - row.limit : 0);
     if (minimumW > availableTextW) {
       const requiredWidth = minimumW + (node.width - availableTextW);
       ordinaryRequiredWidthPx = Math.max(ordinaryRequiredWidthPx, requiredWidth);

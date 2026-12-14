@@ -10,7 +10,7 @@ import {
 import { availableNodeTextWidth, minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import {
-  HARD_ROUTE_RHYTHM, SUBLABEL_CANVAS_LIMIT, automaticNodeWidth, automaticStackGap, measureWorkflowNodeText,
+  HARD_ROUTE_RHYTHM, SUBLABEL_CANVAS_LIMIT, automaticNodeWidth, automaticStackGap, measureWorkflowNodeText, workflowTextLines,
   stableCompare, verticalIntervalsOverlap, workflowEdgeName, workflowEdgeStrokeWidth,
   workflowLabelWidth,
 } from './workflow-layout.mjs';
@@ -1067,7 +1067,7 @@ export function createWorkflowValidation(scene, router, {
       if (!node.sublabel) continue;
       const maximumCanvasWidth = SUBLABEL_CANVAS_LIMIT;
       const fontBudgetExceeded = minimum > nodeTextFit.sublabelPreferred;
-      const minimumW = minimumNodeTextWidth(node.sublabel, minimum);
+      const minimumW = Math.max(...workflowTextLines(node, 'sublabel').map(line => minimumNodeTextWidth(line, minimum)));
       if (!fontBudgetExceeded && minimumW <= availableNodeTextWidth(node.width)) continue;
       const message = fontBudgetExceeded
         ? `Sublabel "${node.sublabel}" needs a ${minimum}px minimum that stays readable on this ${scene.viewBox[0]}px canvas, above the supported ${nodeTextFit.sublabelPreferred}px text row — compact the column spacing or node widths so the canvas is at most ${maximumCanvasWidth}px wide; preserve the sublabel's role or protocol.`
