@@ -182,6 +182,22 @@ test('a marker cannot compete with an output that would overwrite its own declar
   assert.equal(edge(facts, MAIN, '@demo/lib/greet').to, GREET);
 });
 
+test('an excluded entry can block only outputs its project could emit', t => {
+  const root = workspace(t, {
+    ...built,
+    'tools/tsconfig.json': { extends: '../tsconfig.base.json',
+      compilerOptions: { rootDir: 'src', outDir: 'dist' }, files: ['src/ignored.ts'] },
+    'tools/src/ignored.ts': 'export * from "./greet/index.js";',
+    'tools/src/greet/index.ts': 'export const greet = 1;',
+  }, linked);
+  const options = { ...config, exclude: [...config.exclude, 'tools/src/ignored.ts'] };
+  assert.equal(edge(analyze(root, options), MAIN, '@demo/lib/greet').to, GREET);
+  for (const compilerOptions of [{ outDir: 'dist' }, { outDir: '../packages/lib/dist' }, { rootDir: 'src', outDir: '../packages/lib/dist' }]) {
+    write(root, { 'tools/tsconfig.json': { extends: '../tsconfig.base.json', compilerOptions, files: ['src/ignored.ts'] } });
+    assert.equal(edge(analyze(root, options), MAIN, '@demo/lib/greet').resolved, compilerOptions.outDir === 'dist');
+  }
+});
+
 test('ambiguous, ineligible or unsupported output correspondences stay unresolved', async t => {
   const libConfig = compilerOptions => ({ extends: '../../tsconfig.base.json', compilerOptions, include: ['src'] });
   const cases = [
