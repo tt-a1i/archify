@@ -461,20 +461,19 @@ function outputInputs(root, config, inputs, snapshot, key) {
   for (const file of missing) if (contains(root, file) && inputs.fileExists(file)) files.add(toPosix(file));
   const fileNames = [...files];
   const inputPaths = new Set(fileNames.map(key));
-  // An excluded implementation may import further emitters we cannot see.
-  if (!options.noResolve && fileNames.some(file => SOURCE_EXT.test(file) && !/\.d\.[cm]?ts$/.test(file)
-    && !snapshot.contents.has(toPosix(path.relative(root, file))))) {
-    if (!config.marker || options.outDir || options.declarationDir) {
-      return null;
-    }
-    // In-place marker outputs can only compete with a sibling. Bound the
-    // possible imports by the inventory without reading excluded sources.
+  // An excluded implementation may import more emitters. Bound the
+  // possibilities by inventory, without reading excluded source text.
+  // Such a project can only contest claims, never supply a target.
+  const incomplete = !options.noResolve && fileNames.some(file => SOURCE_EXT.test(file) && !/\.d\.[cm]?ts$/.test(file)
+    && !snapshot.contents.has(toPosix(path.relative(root, file))));
+  if (incomplete) {
     for (const name of snapshot.names) {
+      if (!SOURCE_EXT.test(name) || (/\.[cm]?jsx?$/.test(name) && !(options.allowJs ?? options.checkJs))) continue;
       const file = toPosix(path.join(root, name));
-      if (SOURCE_EXT.test(name) && !inputPaths.has(key(file))) fileNames.push(file);
+      if (!inputPaths.has(key(file))) fileNames.push(file);
     }
   }
-  return { fileNames, inputPaths };
+  return { fileNames, inputPaths, incomplete, known: files };
 }
 
 // Output paths of emitting Programs, including transitive imports: first the loaded
@@ -494,15 +493,23 @@ function* predictedOutputs(root, { configs, configFiles, inputs, snapshot }, amb
     const { options, marker, unknown } = config;
     if (unknown) { yield { unknown }; continue; }
     if (options.noEmit || options.outFile) continue;
-    const members = outputInputs(root, config, inputs, snapshot, key);
-    if (!members) { yield { unknown: true }; continue; }
-    const { fileNames, inputPaths } = members;
+    const { fileNames, inputPaths, incomplete, known } = outputInputs(root, config, inputs, snapshot, key);
     const configDir = path.dirname(options.configFilePath);
     const explicit = fixed({ options });
     // Without outDir or declarationDir, outputs sit beside their inputs in any layout.
     const relocated = options.outDir || options.declarationDir;
-    const rootDirs = explicit || !relocated ? [options.rootDir ?? configDir]
-      : [...new Set([configDir, commonDirectory(fileNames, ignoreCase)])].filter(Boolean);
+    const rootDirs = new Set([options.rootDir ?? configDir]);
+    if (!explicit && relocated) {
+      // An unseen import can move the inferred root up from the common
+      // directory of known inputs, never down into a sibling directory.
+      let directory = commonDirectory(known, ignoreCase);
+      if (incomplete && (!directory || !contains(root, directory))) { yield { unknown: true }; continue; }
+      while (directory) {
+        rootDirs.add(directory);
+        if (!incomplete || !path.relative(root, directory)) break;
+        directory = toPosix(path.dirname(directory));
+      }
+    }
     for (const rootDir of rootDirs) {
       const layout = explicit ? options : { ...options, rootDir };
       for (const file of fileNames) {
@@ -512,7 +519,7 @@ function* predictedOutputs(root, { configs, configFiles, inputs, snapshot }, amb
         for (const output of ts.getOutputFileNames({ options: layout, fileNames: [file] }, file, ignoreCase)) {
           // TypeScript never overwrites an input, such as an included JavaScript output.
           if (!OUTPUT_EXT.test(output) || inputPaths.has(key(output))) continue;
-          const eligible = !marker && explicit && contains(rootDir, file);
+          const eligible = !incomplete && !marker && explicit && contains(rootDir, file);
           yield { output: toPosix(path.relative(root, output)), source, eligible };
         }
       }
