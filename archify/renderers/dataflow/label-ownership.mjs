@@ -4,7 +4,7 @@ import { connectorPathSegments, CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS 
 import { rectsOverlap, polylineSegments, segmentRectClearanceWithin } from '../shared/geometry.mjs';
 import { drawnPathRectClearance } from '../shared/route-crossings.mjs';
 import { prepareRouteInk } from '../shared/route-proposal-clearance.mjs';
-import { conservativeHeaderTextWidth } from '../shared/text-fit.mjs';
+import { conservativeHeaderTextWidth, fitCardText } from '../shared/text-fit.mjs';
 import { diagramAreaTop, layout } from './dataflow-layout.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { flowLabelSize, flowLabelSplits } from './label-capacity.mjs';
@@ -71,10 +71,16 @@ function* placements(label, [[x, y], [endX, endY]], part = 'straight') {
 
   // A crossing in the middle can leave a pocket on either side. Keep both
   // words and the crossing legible, even when the line is read in reverse.
+  // At an elbow the free end of the plate can extend past the turn.
+  // Use the same mono/proportional estimate as card text. Check the
+  // whole mask against the rounded path before accepting either side.
+  const lineWidth = terminal
+    ? line => Math.max(34, Math.ceil(fitCardText(line, Infinity, 8, 8).advance + 7))
+    : minimumWidth;
   const shapes = flowLabelSplits(label.label)
     .filter(lines => lines.every(line => line.trim().length > 1) && !/^[、，,.:;。：；！？)）]/u.test(lines[1].trimStart()))
-    .map(lines => ({ lines, width: Math.max(...lines.map(minimumWidth)), height: flowLabelSize(label.relation, lines).height }))
-    .filter(shape => shape.width < width && shape.width + 8 <= Math.abs(endX - x))
+    .map(lines => ({ lines, width: Math.max(...lines.map(lineWidth)), height: flowLabelSize(label.relation, lines).height }))
+    .filter(shape => shape.width < width && shape.width + (terminal ? 0 : 8) <= Math.abs(endX - x))
     .sort((a, b) => a.width - b.width);
   for (const shape of shapes.slice(0, 2)) {
     const inset = 4 + shape.width / 2;

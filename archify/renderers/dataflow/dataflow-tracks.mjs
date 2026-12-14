@@ -316,7 +316,7 @@ function elbowBands(bundle, clearance) {
 // Order overlapping elbows from left to right, independent of arrow
 // direction. Rising tracks turn in top-to-bottom order, falling tracks
 // in the reverse order. Reserve at least 8px inside both frame borders.
-export function separateElbows(routable, nodes, pathFor, pathCache, clearance = 0, splitBands = false) {
+export function separateElbows(routable, nodes, pathFor, pathCache, { clearance = 0, splitBands, compact } = {}) {
   const bundles = new Map();
   for (const flow of routable) {
     if (hasPinnedFlowGeometry(flow)) continue;
@@ -343,7 +343,8 @@ export function separateElbows(routable, nodes, pathFor, pathCache, clearance = 
   }
   function spread(busy) {
     if (busy.length < 2 || busy.length > 4) return;
-    const center = stageX(busy[0].stage) + layout.colGap / 2;
+    const mid = stageX(busy[0].stage) + layout.colGap / 2;
+    const center = compact ? Math.round(mid) : mid;
     busy.sort((a, b) => a.rank - b.rank);
     // A third elbow can meet the fan at the same height from the
     // opposite column. Reserve an outside track for it so the two
@@ -359,7 +360,7 @@ export function separateElbows(routable, nodes, pathFor, pathCache, clearance = 
           && linked(routable, b.west, other.east)) busy.push(other);
       }
     }
-    const pitch = Math.min(14, (layout.colGap - layout.stageW - 16) / (busy.length - 1));
+    const pitch = Math.min(compact ? 8 : 14, (layout.colGap - layout.stageW - 16) / (busy.length - 1));
     busy.forEach(({ flow, points: [start, , , end] }, i) => {
       const x = center + (i - (busy.length - 1) / 2) * pitch;
       if (Math.min(Math.abs(x - start[0]), Math.abs(x - end[0])) < 16) return;

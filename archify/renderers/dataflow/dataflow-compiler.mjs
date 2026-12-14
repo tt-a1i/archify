@@ -432,7 +432,7 @@ function compileAtRows({
 
     if (portPlan === 'rebalance' && !automaticSourceSides.size) return null;
     const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, probe, outside, compareTies, verticalPairs,
-      automaticSourceSides, stageFrame, separateTracks: portPlan === 'separate', channels, splitCorners, exchanges, turn, returns });
+      automaticSourceSides, stageFrame, trackMode: portPlan, channels, splitCorners, exchanges, turn, returns });
     const {
       pathFor, flowSides, automaticPorts, pathCache, routable, related, crossingSegments,
       intersectionCount, crosses, length, foldsBack, supportsAutomaticCrossover,
@@ -691,7 +691,28 @@ function compileAtRows({
     }
     function finishRouting() {
       const result = finishRoutes();
-      if (![...baseline.routes.values()].some(route => route.bends >= 4)) return result;
+      // Try a tighter bundle only on the final grid. Changing the pitch
+      // during row selection can move crossings or displace a good caption.
+      function splitFans(verified) {
+        if (!automaticTracks || !baseline.mergedTurns) return;
+        try {
+          const { svg: next, baseline: candidate } = buildWithBypass({ ...portPlan, mode: 'compact' });
+          if (!next || candidate.mergedTurns >= baseline.mergedTurns || candidate.touchingTurns > baseline.touchingTurns
+            || candidate.counterflows.length > baseline.counterflows.length || candidate.crossings > baseline.crossings
+            || !fits(candidate, baseline) || next.distance > result.distance
+            || sharedCorridorCount(candidate) >= sharedCorridorCount(baseline) || !clearsTurns(baseline, candidate)) return;
+          const loose = detachedFlowLabels(candidate.routes, 0);
+          const placement = loose.size && candidate.finishLabels(loose);
+          if (loose.size && (!placement || detachedFlowLabels(candidate.routes, 0).size)) return;
+          const scene = placement ? { ...next, ...placement } : next;
+          if (verified(scene)) return scene;
+        } catch (error) {
+          if (!layoutFailure(error)) throw error;
+        }
+      }
+      if (![...baseline.routes.values()].some(route => route.bends >= 4)) {
+        return automaticTracks && baseline.mergedTurns ? { ...result, clearTracks: splitFans } : result;
+      }
       function straighten(verified) {
         function direct(svg, routing) {
           const next = finishTerminals(svg, routing, portPlan, 'straight');
@@ -735,7 +756,7 @@ function compileAtRows({
         const next = finishTerminals(result, baseline, portPlan, 'gap');
         if (next.svg !== result && verified(next.svg)) return next.svg;
         return clearCrowdedTracks(baseline, dataflow.stages.length - 1,
-          (probe, capture) => attempt(portPlan, probe, capture), verified);
+          (probe, capture) => attempt(portPlan, probe, capture), verified) ?? splitFans(verified);
       }
       return { ...result, straighten, clearTracks };
     }

@@ -698,6 +698,29 @@ async function inspectVerticalChannelPaths(t, diagram) {
   return { paths, receipt };
 }
 
+test('two automatic fans in one gutter keep their turns distinct without adding detours', async t => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Activity reports', output: 'diagram.html', quality_profile: 'showcase' },
+    stages: [{ label: 'Activity' }, { label: 'Delivery' }],
+    nodes: ['Saved reports', 'Report cache', 'Activity feed', 'Event filter', 'Daily digest', 'Email preview']
+      .map((label, i) => ({ id: 'abcdef'[i], label, type: 'backend', stage: i < 4 ? 0 : 1 })),
+    flows: [
+      ['e', 'f', 'Daily summary'], ['d', 'a', '筛选的事件'], ['a', 'b', 'Current value'],
+      ['c', 'f', '全部活动的明细'], ['d', 'f', 'Filtered data'], ['c', 'e', '当日活动记录'],
+      ['d', 'e', '筛选规则'], ['c', 'd', '最近的活动列表'],
+    ].map(([from, to, label], i) => ({ id: `g${i}`, from, to, label })),
+  };
+  const { result, receipt } = await inspect(t, diagram, { withLayout: true });
+  assert.equal(result.status, 0, JSON.stringify(receipt));
+  const { metrics } = receipt.composition;
+  assert.equal(metrics.sharedFlowPairs, 0);
+  assert.equal(metrics.counterflowPairs, 0);
+  assert.ok(metrics.rawCrossings <= 1);
+  assert.equal(receipt.layout.edges.length, diagram.flows.length);
+  assert.ok(receipt.layout.edges.every(edge => edge.points.length <= 4));
+});
+
 test('overlapping vertical-channel presets separate in their stage gutter regardless of flow order', async t => {
   const diagram = verticalChannelDiagram();
   const { paths, receipt } = await inspectVerticalChannelPaths(t, diagram);

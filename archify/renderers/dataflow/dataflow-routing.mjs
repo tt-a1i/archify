@@ -8,9 +8,10 @@ import { flowStrokeWidth, layout, stageX, diagramAreaTop, nodeGap, rowTops, port
 
 export function createDataflowRouting({
   dataflow, nodes, viewBox, automaticShowcase, probe, outside, compareTies, verticalPairs,
-  automaticSourceSides, stageFrame, separateTracks, channels, splitCorners, exchanges, turn, returns,
+  automaticSourceSides, stageFrame, trackMode, channels, splitCorners, exchanges, turn, returns,
 }) {
     const trackSides = new Map(channels);
+    const separateTracks = trackMode === 'separate' || trackMode === 'compact';
     if (separateTracks) reserveBypasses(dataflow.flows, nodes, trackSides, flow => flowSides(flow, null));
     if (turn) {
       trackSides.delete(turn.out);
@@ -420,7 +421,9 @@ export function createDataflowRouting({
 
     // Only the final caption retry compares label ownership as well as
     // crossings. Wait for that check before reusing disjoint tracks.
-    if (separateTracks && !probe) separateElbows(routable, nodes, pathFor, pathCache, splitCorners ? 4 : 0, Boolean(exchanges));
+    if (separateTracks && !probe) separateElbows(routable, nodes, pathFor, pathCache, {
+      clearance: splitCorners ? 4 : 0, splitBands: Boolean(exchanges), compact: trackMode === 'compact',
+    });
 
     // Preset paths can cross unrelated flows. Prefer a short clear detour, but
     // give resolved crossings the same finite reading cost as Architecture rather
