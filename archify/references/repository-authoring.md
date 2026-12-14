@@ -128,6 +128,13 @@ that history is not citable. Say either in a card. A Waterfall without a
 recorded trace uses `meta.evidence: "illustrative"` and keeps its durations
 labelled as such; do not run the project only to time it.
 
+For a physical ERD, identify the target database version and whether it is
+fresh or upgraded. Follow the initialization entry point through reachable
+migrations. A version stamp can skip an old migration, and later steps can
+drop or rename columns. Check the complete column and key lists against that
+effective schema. If using a schema probe, use an isolated disposable database
+and keep it separate from user data.
+
 When finalizing a native diagram with `--repo-root`, read
 `repositoryReferences` in the summary. Its revision and count identify
 the pinned source ranges Archify checked. If it reports `not-declared`,
