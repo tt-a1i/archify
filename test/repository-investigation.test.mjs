@@ -243,3 +243,22 @@ func processRequest(id int) {
   const result = await invoke('validate', 'workflow', 'workflow.json', '--repo-root', root, '--quality', 'showcase', '--json');
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
 });
+
+test('draft retrieval ranks bilingual clauses, service files and bound calls above generated hits', async t => {
+  const { root } = project(t, {
+    'svc.py': 'def saveEntry():\n    persist()\ndef persist(): pass\n',
+    'proto/fake.py': 'def saveEntry(): pass',
+    'fake.pb.go': 'package fake',
+    'Dockerfile': 'FROM scratch',
+    's6/run': 'exec server',
+  });
+  const { graphDraft } = await import('../archify/bin/investigation/graph-draft.mjs');
+  const { tree, identity } = await import('../archify/bin/investigation/snapshot.mjs');
+  const session = { ...identity(root), type: 'architecture', question: '保存 saveEntry，Dockerfile，s6/run，order',
+    evidence: [], terms: [], coverageGaps: [] };
+  const { nodes, facts } = await graphDraft(session, tree(session));
+  assert.ok(facts.some(f => !f.unverified && nodes.find(n => n.id === f.to).label === 'persist'));
+  assert.ok(facts.some(f => f.label === 'calls save'));
+  for (const file of ['Dockerfile', 's6/run']) assert.ok(session.evidence.some(e => e.path === file));
+  assert.ok(session.evidence.every(e => !/proto|pb\.go/.test(e.path)));
+});
