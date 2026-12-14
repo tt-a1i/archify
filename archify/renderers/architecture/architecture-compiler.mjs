@@ -1,3 +1,4 @@
+import { hubTrunks } from './hub-trunks.mjs';
 import { connectorPathSegments } from '../shared/connector-style.mjs';
 import { rendererEnv } from '../shared/renderer-context.mjs';
 import { gridLayout, resolveComponentPos } from './grid.mjs';
@@ -74,9 +75,10 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     c, c.size ?? (auto ? automaticComponentSize(c) : [layout.defaultW, layout.defaultH]),
   ]);
   const connections = asArray(arch.connections);
-  const inferredStructure = whollyInferred && connections.every(conn => hasAutomaticRouteGeometry(conn)
+  const automaticRoutes = connections.every(conn => hasAutomaticRouteGeometry(conn)
     && ['fromSide', 'toSide'].every(key => !conn[key] || conn[key] === 'auto')
     && !hasAuthoredLabelPlacement(conn));
+  const inferredStructure = whollyInferred && automaticRoutes;
   // Retries and repair probes reuse this input. Keep the effective profile
   // separate from the authored metadata that selects legacy boundary geometry.
   const placementInput = auto ? {
@@ -274,7 +276,19 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     return validateScene(originalScene, candidate, options);
   }
 
-  state.automaticComposition = chooseAutomaticPlacement();
+  function tryHubTrunks() {
+    if (!auto || arch.meta?.viewBox || !automaticRoutes || connections.length > 64
+        || !connections.every(canRoute) || components.size !== arch.components.length) return;
+    const fan = hubTrunks(components, state.rawBoundaries, connections, state.router);
+    if (!fan) return;
+    const scene = finishAutomaticLabels(resolveConnectionComposition(fan.boxes, fan.router.pathFor));
+    if (enforcesBoundaryTitleComposition && !changeMarkedDiagram) sceneTools.finishFrameTitles(scene);
+    if (frameConflicts(fan.boxes, scene.titles.boundaries) || !validatesCandidateScene(scene, fan.router)) return;
+    state.router = fan.router;
+    state.placementSettled = true;
+    return { ...scene, trunks: true };
+  }
+  state.automaticComposition = tryHubTrunks() ?? chooseAutomaticPlacement();
 
   function refinePlacement() {
     const placedComposition = state.automaticComposition ? finishAutomaticLabels(state.automaticComposition)
@@ -324,7 +338,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     ? { next: state.automaticComposition, candidate: state.router }
     : refinePlacement();
   // The caption is automatic even when a card or port has a fixed position.
-  if (auto && !arch.meta?.viewBox && enforcesBoundaryTitleComposition && !changeMarkedDiagram) {
+  if (!planned.trunks && auto && !arch.meta?.viewBox && enforcesBoundaryTitleComposition && !changeMarkedDiagram) {
     sceneTools.finishFrameTitles(planned);
   }
   // Diagnostics, repair paths and serialized output use declaration order.
