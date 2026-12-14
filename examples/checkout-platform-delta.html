@@ -17096,7 +17096,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
               const y = attr(run, &#39;y&#39;);
               rows.set(y, [rows.get(y), content(run)].filter(Boolean).join(&#39; &#39;));
             }
-            lines.push(...rows.values());
+            const change = attr(section, &#39;data-er-row&#39;) !== null ? attr(section, &#39;data-change&#39;) : null;
+            for (const row of rows.values()) lines.push(changeLabel(change, row));
           }
           // Keep one editable bound label. Decorative SVG badges stay out of the
           // element list, so the label can use the rectangle&#39;s whole padded width.
@@ -38326,7 +38327,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
               const y = attr(run, &#39;y&#39;);
               rows.set(y, [rows.get(y), content(run)].filter(Boolean).join(&#39; &#39;));
             }
-            lines.push(...rows.values());
+            const change = attr(section, &#39;data-er-row&#39;) !== null ? attr(section, &#39;data-change&#39;) : null;
+            for (const row of rows.values()) lines.push(changeLabel(change, row));
           }
           // Keep one editable bound label. Decorative SVG badges stay out of the
           // element list, so the label can use the rectangle&#39;s whole padded width.

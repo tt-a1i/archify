@@ -186,6 +186,20 @@ test('a card exports as one editable box without icon rectangles or an ordinal m
   assert.deepEqual(ofType(scene, 'text').map(el => el.originalText), ['Gateway']);
 });
 
+test('checkout ledger ERD exports the change marker on the editable field', async () => {
+  const input = path.join(skillRoot, 'examples/checkout-ledger.erd.json');
+  const output = path.join(tmp, 'ledger-erd.excalidraw');
+  const result = await runCli(['export-excalidraw', 'erd', input, output], { capture: true });
+  assert.equal(result.status, 0, result.stderr);
+  const scene = JSON.parse(fs.readFileSync(output, 'utf8'));
+  const label = scene.elements.find(el => el.containerId === 'node-orders' && el.type === 'text');
+  for (const value of [label.text, label.originalText]) {
+    const lines = value.split('\n');
+    assert.deepEqual(lines.filter(line => line.includes('ledger_ref')), ['+ ledger_ref uuid']);
+    assert.ok(lines.includes('status varchar(32)'));
+  }
+});
+
 test('checkout ledger changes stay visible in bound node and edge labels', async () => {
   const input = path.join(skillRoot, 'examples/checkout-ledger.architecture.json');
   const output = path.join(tmp, 'ledger.excalidraw');
