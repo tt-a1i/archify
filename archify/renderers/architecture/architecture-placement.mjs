@@ -11,7 +11,7 @@ import {
 } from './automatic-placement-candidates.mjs';
 import {
   routeBudgetMetrics, rectsOverlap, labelPoint, frameBorderSegments,
-  segmentRectClearanceWithin, polylineSegments, asArray, isFinitePoint,
+  segmentRectClearanceWithin, segmentIntersectsRect, polylineSegments, asArray, isFinitePoint,
 } from '../shared/geometry.mjs';
 import { sharedFrameFanCandidates, spineFanOutCandidates } from './structured-subtree-candidates.mjs';
 import { automaticComponentPositions } from './automatic-placement.mjs';
@@ -19,6 +19,7 @@ import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { cachedCrossingPath } from '../shared/route-shape-cache.mjs';
 import { drawnPathRectClearance, drawnPathViolatesClearance } from '../shared/route-crossings.mjs';
 import { frameLanePlacements } from './frame-lane-placement.mjs';
+import { frameSpinePlacement } from './frame-spine.mjs';
 import { frameAttachmentLanes, frameReturnPlacements, sharedHubPlacement } from './frame-attachment-lanes.mjs';
 import { labelBesideStraightShaft, facingLabelSpacingCandidate, sideCardPortPreferences } from './label-spacing-placement.mjs';
 import { junctionCandidates, denseTerminalCandidates } from './junction-placement.mjs';
@@ -104,12 +105,22 @@ export function createPlacementPasses({
     return tryFrameOrder(initial, pairs, { moved });
   }
 
-  function tryFrameOrder(initial, pairs, { moved, routingOptions }) {
+  // A path may miss every component but still run through a group it
+  // never visits. Ignore contacts within the rounded border of the frame.
+  function crossesUnrelatedFrame({ routes, titles }) {
+    return routes.some(({ relation: { from, to }, points }) => titles.boundaries.some(frame =>
+      !frame.wraps.includes(from) && !frame.wraps.includes(to)
+      && polylineSegments(points).some(segment => segmentIntersectsRect(segment, frame, -CONNECTOR_CORNER_RADIUS))));
+  }
+
+  function tryFrameOrder(initial, pairs, { moved, routingOptions, avoidTransit }) {
     if ([...moved].every(([id, box]) => Math.abs(box.x - components.get(id).x) < 1
         && Math.abs(box.y - components.get(id).y) < 1)) return;
     const raw = boundsFor(moved);
     if (frameConflicts(moved, raw) || !cardsHaveClearance(moved)) return;
     const boxes = refitBoxesToMargin(moved, raw);
+    const bounds = boundsFor(boxes);
+    if (minimumFinalViewBox(boxes, bounds).area > initial.viewBox[0] * initial.viewBox[1]) return;
     const baseline = measureCandidateScene(initial, pairs);
     const checkLabels = candidateLabelCheck(finishAutomaticLabels(initial),
       placed => drawnLabelProblems(placed, { allowOwnShaftMask: true, checkTitleStrokes: true }));
@@ -117,14 +128,15 @@ export function createPlacementPasses({
     // of the ordinary routing allowance.
     state.routedFrameLaneCandidates += 1;
     const proposal = evaluateCandidateScene(boxes, {
-      routingOptions, checkLabels, checkEnclosures: true,
+      bounds, routingOptions, checkLabels, checkEnclosures: true,
       earlyReject: true, checkDesktopFloor: true, tryIncidentRepairs: true,
     });
     if (!proposal || proposal.crossings.length || proposal.bends > baseline.bends
+        || (avoidTransit && crossesUnrelatedFrame(proposal.next))
         || proposal.spans.length > baseline.spans.length * 0.95 || proposal.area > baseline.area
         || exceedsRouteBudget(baseline.budget, proposal.budget) || !proposal.isValid()) return;
     state.router = proposal.candidate;
-    state.rawBoundaries = boundsFor(boxes);
+    state.rawBoundaries = bounds;
     for (const [id, box] of boxes) components.set(id, box);
     return proposal.next;
   }
@@ -170,6 +182,12 @@ export function createPlacementPasses({
     if (state.rawBoundaries.length > 1) {
       const ordered = orderedFramePlacement(initial, crossings);
       if (ordered) return ordered;
+      if (small && inferredStructure && state.rawBoundaries.length <= 3
+          && (crossings.length || initial.routes.some(route => route.points.length > 3))) {
+        const axis = frameSpinePlacement(initial, connections);
+        const packed = axis && tryFrameOrder(initial, crossings, axis);
+        if (packed) return packed;
+      }
     }
     const canShorten = small && !enclosures.length;
     const compactTerminals = largeScene && !state.rawBoundaries.length && !meetsDesktopTextFloor(initial)

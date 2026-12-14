@@ -38,6 +38,24 @@ test('two framed groups face their actual neighbors, including both directions o
   }
 });
 
+test('a shared client can reach both services without a marked main path', () => {
+  const components = ['api', 'worker', 'queue', 'boot', 'cache', 'files', 'client', 'profile', 'monitor', 'dispatch', 'db']
+    .map(id => ({ id, type: 'backend', label: id }));
+  const connections = [
+    ['api', 'worker'], ['api', 'cache'], ['worker', 'dispatch'], ['worker', 'queue'], ['queue', 'worker'],
+    ['boot', 'api'], ['cache', 'files'], ['client', 'worker'], ['client', 'boot'], ['client', 'profile'],
+    ['monitor', 'worker'], ['monitor', 'queue'], ['dispatch', 'db'],
+  ].map(([from, to]) => ({ from, to, label: 'Load' }));
+  const groups = [['api', 'boot', 'cache'], ['worker', 'queue', 'monitor', 'dispatch']];
+  for (const reverse of [false, true]) {
+    const order = list => reverse ? [...list].reverse() : list;
+    const layout = uncrossedLayout(order(components), order(connections), groups);
+    const direct = layout.connections.filter(edge => edge.points.length === 2);
+    assert.ok(direct.length >= connections.length - 1);
+    assert.equal(direct.filter(edge => edge.from === 'client').length, 3);
+  }
+});
+
 test('two frames can reach their common service without routing through one another', () => {
   const components = ['capture', 'store', 'index', 'events', 'import', 'sync', 'api', 'cli',
     'reader', 'timeline', 'query', 'reports', 'tool'].map(id => ({ id, label: id, type: 'backend' }));
