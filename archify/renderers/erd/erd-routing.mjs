@@ -179,7 +179,7 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
 
   function planRelationships(scene, { routes: outerRoutes = new Map(), reservedPorts = [], reservedSides, spread = automaticCells, fan = false } = {}, portOrderFor = null) {
     const { entities } = scene;
-    const { ports, pathFor, inferredSides, connectionEndpointSide } = createRouter(entities, relationships, {
+    const { ports, pathFor, inferredSides, connectionEndpointSide } = createRouter(entities, relationships.filter(getValidation().renderableRelationship), {
       sideFor: (relationship, endpoint) => outerRoutes.get(relationship)?.side ?? legacySide(relationship, endpoint, entities),
       reservedSides,
       portOrderFor,

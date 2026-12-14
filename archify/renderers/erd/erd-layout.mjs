@@ -17,7 +17,12 @@ import { asArray } from '../shared/geometry.mjs';
 
 export function createErdLayout({ er, template, sourceEvidence, discoverFixes, cells, fan, flow }) {
   function renderableRelationship(relationship) {
-    return entities.has(relationship.from) && entities.has(relationship.to);
+    // A geometry pin can disable automatic placement, including in a repair
+    // probe. Keep unplaced tables for validation, but never route through NaN.
+    const from = entities.get(relationship.from);
+    const to = entities.get(relationship.to);
+    return Number.isFinite(from?.x) && Number.isFinite(from.y)
+      && Number.isFinite(to?.x) && Number.isFinite(to.y);
   }
 
   function attributeTypeText(attribute) {

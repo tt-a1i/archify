@@ -317,7 +317,7 @@ export function createErdValidation({ er, template, sourceEvidence, discoverFixe
     // Report self-relationships and collapsed routes below. The other route
     // checks need a drawable line.
     const routableRelationships = relationships.map((relationship) => (
-      relationship.from === relationship.to || collapsedRoutes.has(relationship) ? null : relationship));
+      !renderableRelationship(relationship) || relationship.from === relationship.to || collapsedRoutes.has(relationship) ? null : relationship));
     const headerDetails = [];
     const domainDetails = [];
     const attributeDetails = [];
@@ -599,6 +599,7 @@ export function createErdValidation({ er, template, sourceEvidence, discoverFixe
         problems.push(`Relationship ${index}${id} connects entity "${relationship.from}" to itself — draw it between two entities or describe the self-reference in a card.`);
         continue;
       }
+      if (!renderableRelationship(relationship)) continue;
       const routed = pathFor(relationship);
       const [start, end] = [routed.points[0], routed.points[routed.points.length - 1]];
       const distance = collapsedRoutes.has(relationship) ? 0 : Math.hypot(end[0] - start[0], end[1] - start[1]);
