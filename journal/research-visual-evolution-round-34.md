@@ -110,14 +110,14 @@ export removes preview attributes and runtime overlays, while CSS changes only
 opacity, filter, and stroke emphasis rather than coordinates or transforms
 ([preview and pulse implementation](../archify/assets/template.html),
 [export-clean regression tests](../test/export-cleanup-browser.test.mjs),
-[pulse regression tests](../archify/test/relationship-pulse.test.mjs)).
+[pulse regression tests](https://github.com/tt-a1i/archify/blob/e8a12d54943126daffa4c3db6205932743dded44/archify/test/relationship-pulse.test.mjs)).
 
 The Motion Governor already recognizes `data-relationship-preview-active` as the
 `relationship` owner, after higher-priority story, chapter, and route states. A
 new direct pin should reuse that owner rather than introduce another animation
 channel
 ([Motion Governor implementation](../archify/assets/template.html),
-[Motion Governor tests](../archify/test/motion-governor.test.mjs)).
+[Motion Governor tests](https://github.com/tt-a1i/archify/blob/e8a12d54943126daffa4c3db6205932743dded44/archify/test/motion-governor.test.mjs)).
 
 ### Current URL state has one semantic owner, but relationships lack durable IDs
 
