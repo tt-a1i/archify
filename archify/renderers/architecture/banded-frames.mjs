@@ -77,7 +77,7 @@ function side(a, b, p) {
 // Approximate the cost before routing. Count a blocked straight shot
 // separately from a true crossing. A detour around a third box has to
 // spend two extra turns even when it crosses no other connector.
-function gridCost(cells, edges, fold) {
+export function gridCost(cells, edges, fold) {
   let result = 0;
   for (let i = 0; i < edges.length; i++) {
     const [a, b] = edges[i];
@@ -100,6 +100,39 @@ function gridCost(cells, edges, fold) {
   return result;
 }
 
+// Compare complete orders without routing every swap. Consecutive moves
+// may cross a local minimum. Only expose new bests to the caller.
+export function* improveGrid(bands, cost, limit = 22) {
+  const swaps = bands.flatMap(row => row.flatMap((a, i) => row.slice(i + 1).map(b => [a, b])));
+  function exchange(a, b) {
+    [a.x, b.x] = [b.x, a.x];
+    [a.y, b.y] = [b.y, a.y];
+  }
+  const recent = [];
+  let best = Infinity;
+  for (let step = 0; step < limit; step++) {
+    let low = Infinity, chosen;
+    for (const pair of swaps) {
+      const [a, b] = pair;
+      if (!a.id && !b.id) continue;
+      exchange(a, b);
+      const score = cost();
+      exchange(a, b);
+      if (score < low && (score < best || !recent.includes(pair))) {
+        low = score;
+        chosen = pair;
+      }
+    }
+    if (!chosen) break;
+    exchange(...chosen);
+    recent.push(chosen);
+    if (recent.length > 5) recent.shift();
+    if (low > best + 0.001) continue;
+    best = low;
+    yield low;
+  }
+}
+
 // Swap cells within a band, including its empty slots. Try both orientations
 // and rotate the initial degree order to escape local minima. Keep client
 // frames contiguous. Only the cheapest distinct grids reach the router.
@@ -120,11 +153,6 @@ function orders({ above, peers, core, below, width, adjacent, fold, sinks, sides
   sides?.forEach((id, i) => {
     Object.assign(cells.get(id), { x: i ? width : -1, y: 2 + (bands[2].length / width - 1) / 2 });
   });
-  const swaps = bands.flatMap(row => row.flatMap((a, i) => row.slice(i + 1).map(b => [a, b])));
-  function exchange(a, b) {
-    [a.x, b.x] = [b.x, a.x];
-    [a.y, b.y] = [b.y, a.y];
-  }
   const cost = () => {
     let penalty = 0;
     // Favor a left-hand entry, charging one crossing per displaced column.
@@ -151,35 +179,15 @@ function orders({ above, peers, core, below, width, adjacent, fold, sinks, sides
         c.y = index + Math.floor(i / width) + (index === 3 ? bands[2].length / width - 1 : 0);
       }
     }
-    const recent = [];
-    let best = Infinity;
-    for (let step = 0; step < 22; step++) {
-      let low = Infinity, chosen;
-      for (const pair of swaps) {
-        const [a, b] = pair;
-        if (!a.id && !b.id) continue;
-        exchange(a, b);
-        const score = cost();
-        exchange(a, b);
-        if (score < low && (score < best || !recent.includes(pair))) {
-          low = score;
-          chosen = pair;
-        }
-      }
-      if (!chosen) break;
-      exchange(...chosen);
-      recent.push(chosen);
-      if (recent.length > 5) recent.shift();
-      if (low > best + 0.001) continue;
-      best = low;
+    for (const score of improveGrid(bands, cost)) {
       const key = all.map(c => c.x + c.y * width).join(',');
-      if (!variants.has(key)) variants.set(key, { score: low, pos: new Map(all.map(c => [c.id, { ...c }])) });
+      if (!variants.has(key)) variants.set(key, { score, pos: new Map(all.map(c => [c.id, { ...c }])) });
     }
   }
   return [...variants.values()].sort((a, b) => a.score - b.score);
 }
 
-function packGrid(boxes, positions, gapX, gapY) {
+export function packGrid(boxes, positions, gapX, gapY) {
   const x = centers(boxes, new Map([...positions].map(([id, c]) => [id, c.x])), 'width', gapX);
   const y = centers(boxes, new Map([...positions].map(([id, c]) => [id, c.y])), 'height', gapY);
   return new Map([...boxes].map(([id, box]) => {

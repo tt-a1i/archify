@@ -9,7 +9,7 @@ import {
   asArray, isFinitePoint, routeBudgetMetrics,
   collectLabelRouteClearance, normalizeRoutePoints,
 } from '../shared/geometry.mjs';
-import { automaticComponentPositions, connectionPlan, directedColumns } from './automatic-placement.mjs';
+import { automaticComponentPositions, connectionPlan, directedColumns, frameComponentOrder } from './automatic-placement.mjs';
 import { isChangeMarked, changeReviewFor, reviewLegendEntries, changeLegendEntries } from '../shared/change-marks.mjs';
 import { resolveLegend } from '../shared/legend.mjs';
 import {
@@ -77,14 +77,18 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
   const inferredStructure = whollyInferred && connections.every(conn => hasAutomaticRouteGeometry(conn)
     && ['fromSide', 'toSide'].every(key => !conn[key] || conn[key] === 'auto')
     && !hasAuthoredLabelPlacement(conn));
-  // Keep authored order for animation, diagnostics and output.
-  const plan = connectionPlan(arch, connections, inferredStructure);
-  const planningOrder = inferredStructure ? plan.map(entry => entry.relation) : connections;
   // Retries and repair probes reuse this input. Keep the effective profile
   // separate from the authored metadata that selects legacy boundary geometry.
   const placementInput = auto ? {
-    ...arch, qualityProfile, connections: planningOrder, components: sizedComponents.map(([c, size]) => ({ ...c, size })),
+    ...arch, qualityProfile, components: sizedComponents.map(([c, size]) => ({ ...c, size })),
   } : null;
+  // Keep authored order for animation, diagnostics and output.
+  if (inferredStructure && qualityProfile === 'showcase') {
+    placementInput.components = frameComponentOrder(placementInput, connections);
+  }
+  const plan = connectionPlan(placementInput ?? arch, connections, inferredStructure);
+  const planningOrder = inferredStructure ? plan.map(entry => entry.relation) : connections;
+  if (placementInput) placementInput.connections = planningOrder;
   const automaticPositions = placementInput ? automaticComponentPositions(placementInput) : null;
 
   // ---- Measure components from resolved coordinates ----------------------------

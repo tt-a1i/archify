@@ -1,5 +1,6 @@
-import { alignFrameRows } from './compress-frames.mjs';
+import { alignFrameRows, stackFrames } from './compress-frames.mjs';
 import { frameBandPlacements, improvesFrameBands } from './banded-frames.mjs';
+import { reciprocalPair } from './routing-geometry.mjs';
 import { CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS } from '../shared/connector-style.mjs';
 import { hasAuthoredLabelPlacement, connectionLabelBoxAt, routeStrokeWidth } from './routing.mjs';
 import {
@@ -164,8 +165,25 @@ export function createPlacementPasses({
       allowOwnShaftMask: true, checkDrawnOwnership: true, checkTitleStrokes: true,
     }).size;
     let best, attempts = 0;
-    const plans = fitWidth ? alignFrameRows(initial, connections) : frameBandPlacements(initial, connections);
-    for (const plan of plans) {
+    function* plans() {
+      if (fitWidth) return yield* alignFrameRows(initial, connections);
+      yield* frameBandPlacements(initial, connections);
+      if (qualityProfile !== 'showcase' || pairs.length < 4) return;
+      let retried = false;
+      for (const plan of stackFrames(initial, connections, placementInput.components)) {
+        const previous = best;
+        yield plan;
+        // A return path may detour around an already straight request.
+        // Try separating the pair only on a validated layout, and keep
+        // the original candidate if moving the ports hurts another route.
+        if (!retried && best !== previous && best.next.routes.some(({ relation, points }) =>
+          points.length > 2 && connections.some(c => reciprocalPair(c, relation)))) {
+          retried = true;
+          yield { ...plan, routingOptions: { separateRuns: true } };
+        }
+      }
+    }
+    for (const plan of plans()) {
       const { moved, routingOptions, fold } = plan;
       const frame = frameLayout(moved, baseline.area * (fold || plan.sides ? 1.25 : 1));
       if (!frame) continue;

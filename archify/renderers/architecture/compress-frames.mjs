@@ -3,13 +3,16 @@ import {
   MIN_PROJECTED_NODE_TEXT_PX, maxWideReaderCanvasWidth,
 } from '../shared/desktop-readability.mjs';
 import { minimumArchitectureSourceTextPx } from './architecture-composition.mjs';
+import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
+import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { directRouteInterference } from './frame-row-order.mjs';
 import { move } from './structured-subtree-candidates.mjs';
+import { gridCost, improveGrid, packGrid } from './banded-frames.mjs';
+import { READABLE_FRAME_GAP, horizontalLabelClearance } from './routing-geometry.mjs';
 
 // Keep a frame and anything alongside it in a single horizontal band.
 // Shared or nested frames do not form independent rows.
-function frameRows({ boxes, titles }) {
-  const frames = titles.boundaries;
+function frameRows(boxes, frames) {
   const members = frames.flatMap(frame => frame.wraps);
   const inside = new Set(members);
   if (inside.size !== members.length || members.some(id => !boxes.has(id))) return [];
@@ -20,15 +23,78 @@ function frameRows({ boxes, titles }) {
   const rows = [];
   for (const block of blocks.sort((a, b) => a.y - b.y)) {
     if (!rows.length || block.y >= rows.at(-1).bottom) {
-      rows.push({ bottom: 0, left: Infinity, right: -Infinity, ids: new Set() });
+      rows.push({ bottom: 0, left: Infinity, right: -Infinity, ids: new Set(), groups: [] });
     }
     const row = rows.at(-1);
     row.left = Math.min(row.left, block.x);
     row.right = Math.max(row.right, block.x + block.width);
     row.bottom = Math.max(row.bottom, block.y + block.height);
+    row.groups.push(block.wraps);
     for (const id of block.wraps) row.ids.add(id);
   }
   return rows;
+}
+
+// A wide row may be two unrelated frames placed side by side. Turn the
+// smaller one into a column beside the stack. Keep all other groups in
+// their original vertical order and compare both ends of each row.
+export function* stackFrames({ boxes, titles }, connections, components) {
+  if (titles.boundaries.length < 4 || titles.boundaries.length > 6) return;
+  const rank = new Map(components.map((c, i) => [c.id, i]));
+  const frames = titles.boundaries.map(frame => ({
+    ...frame, wraps: [...frame.wraps].sort((a, b) => rank.get(a) - rank.get(b)),
+  }));
+  const rows = frameRows(boxes, frames);
+  const shared = rows.filter(row => row.groups.length > 1);
+  if (rows.length < 3 || shared.length !== 1 || shared[0].groups.length !== 2
+    || titles.boundaries.length !== rows.length + 1) return;
+  const [column, main] = [...shared[0].groups].sort((a, b) => a.length - b.length);
+  const stack = rows.map(row => row === shared[0] ? main : row.groups[0]);
+  const width = Math.max(...stack.map(group => group.length));
+  if (width > 6 || column.length > stack.length || column.length < 2) return;
+  const top = Math.min(rows.indexOf(shared[0]), rows.length - column.length);
+  const beside = y => y >= top && y < top + column.length;
+  if (stack.some((group, y) => beside(y) && group.length >= width)) return;
+
+  const compact = new Map();
+  for (const [id, box] of boxes) {
+    if (box.size || box.tag || box.change || box.brand || !box.sublabel || resolveNodeDrilldowns(box).length) {
+      compact.set(id, box);
+      continue;
+    }
+    // Use whole-pixel centers for facing ports. Budget two full text lines
+    // and measure the actual phrase breaks when checking the final scene.
+    const target = Math.max(160, minimumNodeTextWidth(box.label, 11) + 44,
+      minimumNodeTextWidth(box.sublabel, 9.5) / 2 + 12);
+    compact.set(id, { ...box, width: Math.min(box.width, 4 * Math.ceil(target / 4)), height: 74, wrapContext: true });
+  }
+  const groups = frames.map(frame => frame.wraps);
+  const variants = [];
+  for (const right of [false, true]) {
+    for (const align of [0.5, 0, 1]) {
+      const cells = new Map();
+      column.forEach((id, i) => cells.set(id, { id, x: right ? width - 1 : 0, y: top + i }));
+      stack.forEach((group, y) => {
+        const slack = width - group.length - Number(beside(y));
+        const left = Number(beside(y) && !right) + Math.round(slack * align);
+        group.forEach((id, i) => cells.set(id, { id, x: left + i, y }));
+      });
+      const bands = groups.map(group => group.map(id => cells.get(id)));
+      const edges = connections.map(c => [cells.get(c.from), cells.get(c.to)]);
+      const all = [...cells.values()];
+      let best;
+      // There are no holes in these rows. A permutation of n members
+      // needs at most n - 1 exchanges, so cap the search at one such pass.
+      for (const score of improveGrid(bands, () => gridCost(all, edges), boxes.size - groups.length)) {
+        if (!best || score < best.score) best = { score, positions: new Map(all.map(c => [c.id, { ...c }])) };
+      }
+      if (best) variants.push(best);
+    }
+  }
+  const gap = Math.min(14 * READABLE_FRAME_GAP, Math.max(96, ...connections.map(horizontalLabelClearance)));
+  for (const { positions } of variants.sort((a, b) => a.score - b.score)) {
+    yield { moved: packGrid(compact, positions, gap, 10 * READABLE_FRAME_GAP) };
+  }
 }
 
 // Estimate the spacing available between the outermost card centers.
@@ -56,7 +122,7 @@ function* fitWidth(boxes, width, limit) {
 // Keep vertical ranks and try to line up linked cards across rows.
 export function* alignFrameRows(scene, connections) {
   const { boxes, viewBox } = scene;
-  const rows = frameRows(scene);
+  const rows = frameRows(boxes, scene.titles.boundaries);
   if (!rows.length || rows.length > 6 || connections.some(({ from, to }) => !boxes.has(from) || !boxes.has(to))) return;
   const font = minimumArchitectureSourceTextPx(scene);
   const limit = width => width / viewBox[1] >= DECLARED_WIDE_READER_RATIO

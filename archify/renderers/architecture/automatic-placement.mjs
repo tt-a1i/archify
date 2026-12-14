@@ -85,6 +85,24 @@ function edgePriority(edge) {
   return 1;
 }
 
+// When the frames partition the graph they give us a second reading order.
+// Prefer the one with fewer backward links. Preserve ties and leave nested
+// or partial frames to the normal ranking pass.
+export function frameComponentOrder({ components, boundaries }, connections) {
+  if (!boundaries || boundaries.length < 4 || boundaries.length > 6
+    || components.length > 20 || connections.length > 28) return components;
+  const ids = boundaries.flatMap(frame => asArray(frame.wraps));
+  if (ids.length !== components.length || new Set(ids).size !== ids.length) return components;
+  const byId = new Map(components.map(c => [c.id, c]));
+  const grouped = ids.map(id => byId.get(id));
+  if (grouped.some(c => !c)) return components;
+  function backward(order) {
+    const rank = new Map(order.map((c, i) => [c.id, i]));
+    return connections.filter(({ from, to }) => rank.get(from) > rank.get(to)).length;
+  }
+  return backward(grouped) < backward(components) ? grouped : components;
+}
+
 // Keep each source index attached to its relation through placement, routing
 // and label search. Only the private plan may change order.
 export function connectionPlan(arch, connections, inferredStructure) {

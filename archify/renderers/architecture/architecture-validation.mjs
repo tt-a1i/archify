@@ -199,7 +199,8 @@ export function createArchitectureValidator({
       }
       const brandRailProblem = brandTopRailProblem(c, c.width, 8, 'Component');
       if (brandRailProblem) problems.push(brandRailProblem);
-      if (showcase && !componentTextRows(c, resolveNodeDrilldowns(c)).fits) {
+      const textLayout = showcase ? componentTextRows(c, resolveNodeDrilldowns(c)) : null;
+      if (textLayout && !textLayout.fits) {
         const minimumHeight = Math.max(Math.ceil(c.height + 1), 60);
         const message = `Component "${c.id}" cannot fit its text legibly in its ${c.width} × ${c.height}px card — increase its height to ${minimumHeight}px and leave room around its routes.`;
         problems.push(message);
@@ -210,15 +211,15 @@ export function createArchitectureValidator({
           supportedFixes: [`set component "${c.id}" size to [${c.width}, ${minimumHeight}]`],
         });
       }
-      // sublabel and tag render as single unwrapped <text> elements; shrink-to-fit
-      // handles the ordinary case, this rejects what it cannot rescue.
+      // Check the actual lines, including every part of a wrapped sublabel.
       const availableTextW = availableNodeTextWidth(c.width);
       for (const [field, value, minimum] of [
         ['Sublabel', c.sublabel, componentTextFit.sublabelMinimum],
         ['Tag', c.tag, componentTextFit.tagMinimum],
       ]) {
         if (!value) continue;
-        const minimumW = minimumNodeTextWidth(value, minimum);
+        const parts = textLayout?.rows[field.toLowerCase()]?.parts ?? [value];
+        const minimumW = Math.max(...parts.map(part => minimumNodeTextWidth(part, minimum)));
         if (minimumW > availableTextW) {
           const fieldKey = field.toLowerCase();
           const message = `${field} "${value}" needs ~${Math.ceil(minimumW)}px at the ${minimum}px legible minimum, but component "${c.id}" provides ${availableTextW}px — shorten the ${fieldKey} or widen size.`;

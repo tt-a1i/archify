@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
+import { componentTextRows } from '../archify/renderers/architecture/architecture-composition.mjs';
 import { measuredCrossingPairs } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
 import { frameLanePlacements } from '../archify/renderers/architecture/frame-lane-placement.mjs';
 import { connectionLabelBoxAt } from '../archify/renderers/architecture/routing-geometry.mjs';
@@ -74,6 +75,44 @@ test('independent paths inside a frame can reach shared targets without a perime
   );
   assert.ok(layout.connections.every(route => route.points.length <= 3));
   assert.ok(layout.connections.filter(route => route.points.length === 2).length >= links.length / 2);
+});
+
+test('a small side frame can span two rows without stretching the service stack', () => {
+  const frames = [
+    ['web', 'cli', 'sdk'], ['api', 'realtime', 'relay', 'gateway', 'scheduler'], ['db', 'artifacts'],
+    ['host', 'runner', 'harness', 'workspace'], ['provider', 'tools', 'sandbox'],
+  ];
+  const links = [
+    ['web', 'api'], ['cli', 'api'], ['sdk', 'api'], ['api', 'db'], ['api', 'artifacts'],
+    ['api', 'runner'], ['runner', 'relay'], ['relay', 'db'], ['relay', 'realtime'],
+    ['realtime', 'web'], ['realtime', 'cli'], ['realtime', 'sdk'], ['host', 'gateway'],
+    ['runner', 'gateway'], ['scheduler', 'host'], ['scheduler', 'sandbox'], ['host', 'runner'],
+    ['runner', 'harness'], ['runner', 'workspace'], ['harness', 'provider'], ['runner', 'tools'],
+  ];
+  // The component list is in reverse order relative to the group outline.
+  const components = frames.flat().reverse().map(id => ({
+    id, type: 'backend', label: id, sublabel: 'Record attributes from a single request',
+  }));
+  const layout = checkedFrameLayout(components,
+    links.map(([from, to], i) => ({ id: 'e' + i, from, to, label: 'Data flow' })), frames, 5);
+  assert.deepEqual(layout.components.map(c => c.id), components.map(c => c.id));
+  assert.equal(layout.labels.length, links.length);
+  assert.ok(layout.viewBox[1] <= 900, 'the storage group should not need its own full row');
+  assert.ok(layout.connections.every(route => route.points.length <= 6), 'avoid long perimeter detours');
+});
+
+test('compact context breaks at phrases and preserves the complete authored string', () => {
+  const box = { label: 'Service', width: 160, height: 74, wrapContext: true };
+  const rows = (sublabel, extra) => componentTextRows({ ...box, sublabel, ...extra }, []).rows;
+  for (const text of ['按需合并事件，提交结果并记录会话状态', 'Record attributes from a single request']) {
+    const { sublabel } = rows(text);
+    assert.equal(sublabel.parts?.length, 2);
+    assert.equal(sublabel.parts.join(''), text);
+    assert.match(sublabel.parts[0], /[， ]$/);
+    assert.ok(sublabel.font >= 8);
+    assert.equal(rows(text, { wrapContext: false }).sublabel.parts, undefined);
+  }
+  assert.equal(rows('SingleUnbrokenServiceIdentifier').sublabel.parts, undefined);
 });
 
 test('several client frames can face a shared subsystem without stretching its internal links', () => {

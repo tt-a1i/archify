@@ -102,7 +102,7 @@ export function cardLineLayout(height, sublabel, tag) {
 // Anchor the title and badge together through detail and editing changes.
 export function nodeLabelLayout(node, fonts, {
   icon = node.icon, drilldowns = resolveNodeDrilldowns(node), maxTileScale = 1,
-  fullWidthContext = false, wrapTitle = false,
+  fullWidthContext = false, wrapTitle = false, wrapContext = false,
 } = {}) {
   const { width, height, label, sublabel, tag, step, brand } = node;
   const { compact, lines, scale, baselines, fits } = cardLineLayout(height, sublabel, tag);
@@ -149,10 +149,20 @@ export function nodeLabelLayout(node, fonts, {
   const rows = { title: row(label, fonts.labelPreferred, fonts.labelMinimum, 0) };
   if (sublabel) rows.sublabel = row(sublabel, fonts.sublabelPreferred, fonts.sublabelMinimum, 1);
   if (wrapTitle && stacked && !tag && !node.change && height >= 58 && rows.title.font < 9.5) {
-    const wrapped = twoLineTitle(rows.title, fonts.labelPreferred);
+    const wrapped = twoLineText(rows.title, fonts.labelPreferred, 10.5, 11.5, /\s+/gu);
     if (wrapped) {
       rows.title = wrapped;
       rows.sublabel.y = center + 19;
+    }
+  } else if (wrapContext && stacked && !tag && !node.change && height >= 72
+      && rows.sublabel.preferredWidth > rows.sublabel.limit) {
+    // Leave the two context lines symmetric about the normal edit baseline.
+    // The title and badge move together and still share their detail anchor.
+    const wrapped = twoLineText(rows.sublabel, fonts.sublabelPreferred, 8, 10, /[，。、；：]\s*|\s+/gu);
+    if (wrapped) {
+      rows.sublabel = wrapped;
+      rows.title.y -= 10;
+      sigil.y -= 10;
     }
   }
   if (tag) rows.tag = row(tag, fonts.tagPreferred, fonts.tagMinimum, lines - 1, true);
@@ -168,18 +178,17 @@ export function nodeLabelLayout(node, fonts, {
 // Use two whole words or phrases only if both fit without compression.
 // Keep the space in the first span so search, editing and export see
 // exactly the authored string. Bound the search even for very long labels.
-function twoLineTitle(title, preferred) {
-  const minimum = 10.5;
-  if (title.preferredWidth * minimum > 2 * title.limit * preferred) return;
+function twoLineText(row, preferred, minimum, cap, breaks) {
+  if (row.preferredWidth * minimum > 2 * row.limit * preferred) return;
   let best;
-  for (const gap of title.text.matchAll(/\s+/gu)) {
+  for (const gap of row.text.matchAll(breaks)) {
     const at = gap.index + gap[0].length;
-    const parts = [title.text.slice(0, at), title.text.slice(at)];
+    const parts = [row.text.slice(0, at), row.text.slice(at)];
     if (/^\p{P}/u.test(parts[1]) || parts.some(part => textUnits(part.trim()) <= 2)) continue;
-    const [a, b] = parts.map(part => fitCardText(part, title.limit, 11.5, minimum));
+    const [a, b] = parts.map(part => fitCardText(part, row.limit, cap, minimum));
     const longer = a.preferredWidth >= b.preferredWidth ? a : b;
     if (longer.length || (best && longer.preferredWidth >= best.preferredWidth)) continue;
-    best = { ...title, ...longer, text: title.text, parts };
+    best = { ...row, ...longer, text: row.text, parts };
   }
   return best;
 }

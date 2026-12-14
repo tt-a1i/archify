@@ -398,7 +398,7 @@ export function componentTextRows(c, drilldowns) {
     sublabelPreferred,
     sublabelMinimum: c.height < 46 ? componentTextFit.sublabelMinimum
       : fittedNodeFontSize(c.sublabel, c.width, sublabelPreferred, componentTextFit.sublabelMinimum),
-  }, { drilldowns, fullWidthContext: true });
+  }, { drilldowns, fullWidthContext: true, wrapContext: c.wrapContext });
 }
 
 export function createArchitectureComposition({
