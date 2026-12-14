@@ -12,7 +12,7 @@
        ============================================================ */
     (function () {
       var RASTER_SCALE = 4;
-      var MOTION_DURATION = 10900;
+      var MOTION_DURATION = 6000;
       var MOTION_FPS = 30;
       var SHARE_CARD_WIDTH = 1200;
       var SHARE_CARD_HEIGHT = 630;
@@ -1326,17 +1326,20 @@
         if (!canRecordMotion()) {
           return Promise.reject(exportError('viewer.export.error.webmRequirements'));
         }
-        var duration = Math.max(250, Number(options.duration) || MOTION_DURATION);
         var fps = Math.max(1, Number(options.fps) || MOTION_FPS);
         var svg = document.querySelector('.diagram-container svg');
         var vb = svg.viewBox.baseVal;
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
-        var sequence = Archify.motionGovernor && Archify.motionGovernor.sequenceRecordingPlan
-          ? Archify.motionGovernor.sequenceRecordingPlan() : null;
-        // Keep the requested WebM duration. Scale the complete live Sequence
-        // cycle into it so handoffs and the final arrival remain visible.
+        var governor = Archify.motionGovernor;
+        var sequence = governor && governor.sequenceRecordingPlan ? governor.sequenceRecordingPlan() : null;
+        var timeScale = (governor && governor.timeScale) || 1;
+        // Without a caller duration, capture the scaled Sequence cycle or the
+        // scaled default length. A caller duration stays exact; a Sequence
+        // cycle is fitted into it so handoffs and the final arrival stay visible.
+        var duration = Math.max(250, Number(options.duration) || (sequence ? sequence.cycle * 1000 : MOTION_DURATION) * timeScale);
         var secondsPerPlanSecond = sequence ? duration / (1000 * sequence.cycle) : 1;
+        var clockScale = sequence ? 1 : timeScale;
 
         function createMotionScene(root) {
           var rootMatrix = root.getCTM ? root.getCTM() : null;
@@ -1554,7 +1557,7 @@
                   if (settled) return;
                   try {
                     var elapsed = Math.max(0, ((Number(now) || performance.now()) - startedAt) / 1000);
-                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed);
+                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed / clockScale);
                     raf = requestAnimationFrame(draw);
                   } catch (error) { finish(error); }
                 }

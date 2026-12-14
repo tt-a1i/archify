@@ -58,7 +58,7 @@
     const arrival=parseFloat(ripple?.style.getPropertyValue('--flow-delay'));
     const underlays=paths.flatMap(shape=>shape.parentElement.matches('[data-graph-role="automatic-crossover"]')?[...shape.parentElement.querySelectorAll('[data-graph-role="automatic-crossover-underlay"]')]:[]);
     const labelGroups=[...edge.querySelectorAll('[data-detail="context"]')];
-    edgePaths.set(edge.dataset.edgeId,{id:edge.dataset.edgeId,flows,nativeOpening:flows.length>0,underlays,box:measure(path),depart:Number.isFinite(depart)?depart:0,travel:Number.isFinite(arrival)?arrival-depart:Math.min(1.5,Math.max(.42,length/280)),authored:paths,labels:labelGroups.length?labelGroups:[...edge.querySelectorAll('text')]});
+    edgePaths.set(edge.dataset.edgeId,{id:edge.dataset.edgeId,flows,nativeOpening:flows.length>0,underlays,box:measure(path),depart:Number.isFinite(depart)?depart:0,travel:Number.isFinite(arrival)?arrival-depart:Math.min(2.73,Math.max(.76,length/154)),authored:paths,labels:labelGroups.length?labelGroups:[...edge.querySelectorAll('text')]});
   }
   // Guides without a native transfer are not opening events, so they cannot stretch or invalidate that clock.
   const wireSpan=Math.max(0,...[...edgePaths.values()].filter(record=>record.nativeOpening).map(record=>Math.max(record.depart,...record.flows.filter(flow=>!flow.classList.contains('ambient-flow-ripple')).map(flow=>parseFloat(flow.style.getPropertyValue('--flow-delay'))||0))+record.travel+.9));
@@ -106,7 +106,7 @@
   const phases=plan.phases||facts.phases;
   const phaseEls=phases.map((phase,i)=>{const n=el('div','phase');n.append(el('i','',String(i+1).padStart(2,'0')),el('span','',phase.label));rail.append(n);return n;});rail.style.gridTemplateColumns=`repeat(${phases.length},1fr)`;
   let cursor=0;const shots=plan.shots.map(base=>{const s={...base,...base.explain};if(s.preset==='establish')s.duration=Math.min(6,s.duration);return {...s,start:(cursor+=s.duration)-s.duration,end:cursor};}),total=cursor;
-  const cameraDuration=plan.timing?.camera??1.4,cycle=parseFloat(getComputedStyle(svg).getPropertyValue('--flow-cycle'))||6.4;
+  const cameraDuration=plan.timing?.camera??1.4,cycle=parseFloat(getComputedStyle(svg).getPropertyValue('--flow-cycle'))||11.64;
   const openingSpan=Math.max(nodeEnd+wireSpan,...[...entryTiming.values()].map(entry=>entry.pulseEnd));
   const actions=[],audioCues=[];
   for(const [index,shot] of shots.entries()){
