@@ -17,7 +17,7 @@ import { clearsTurns, separateCounterflows, sharedCorridorCount } from './return
 import { rowBypasses, clearsRowCrossing, compactColumn, crowdedRowOptions, clearerGrid } from './row-bypasses.mjs';
 import { clearCrowdedTracks } from './crowded-tracks.mjs';
 import { throughLaneOrders } from './through-lanes.mjs';
-import { chooseFanLayout, fanOrders, incomingFans } from './incoming-fans.mjs';
+import { chooseFanLayout, incomingFans } from './incoming-fans.mjs';
 
 import { asArray, anchor, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
 
@@ -207,7 +207,7 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
   function tryFans(before, legend = before?.svg.includes(' data-legend=""')) {
     if (!fans || (before && !before.routing)) return;
     const rows = before ? nodes.map(node => ({ ...node, row: before.routing.boxes.get(node.id).row })) : ordered ?? baseline;
-    const seeds = fanOrders(fans, rows, before ? ordered : distribute?.());
+    const seeds = { fans, rows, alternate: before ? ordered : distribute?.(), dataflow: options.dataflow };
     return chooseFanLayout(before, seeds, seed => checkedRows(seed, { fans }, scene => {
       const { straighten, clearTracks, ...next } = finishLayout(scene, verified) ?? scene;
       if (!next.routing || (legend && !next.svg.includes(' data-legend=""'))) return;

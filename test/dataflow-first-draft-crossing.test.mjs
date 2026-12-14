@@ -436,6 +436,25 @@ test('a stage-skipping input leaves room for direct requests and replies in the 
   assertSeparateTracks(paths, edges);
 });
 
+test('a second fan can open its incoming tracks by moving the through lanes with them', () => {
+  const groups = [
+    ['api', 'files', 'logs', 'queue'], ['ingest', 'parse', 'links'], ['scope', 'tree', 'time', 'tags'],
+    ['plan', 'run', 'check', 'save'], ['report', 'audit', 'bundle', 'push', 'index'],
+  ];
+  const edges = [
+    ['api', 'ingest'], ['files', 'ingest'], ['logs', 'ingest'], ['queue', 'ingest'],
+    ['ingest', 'parse'], ['ingest', 'links'], ['parse', 'scope'], ['parse', 'time'],
+    ['scope', 'tree'], ['scope', 'tags'], ['scope', 'plan'], ['plan', 'save'],
+    ['plan', 'run'], ['run', 'check'], ['check', 'save'], ['links', 'report'],
+    ['save', 'report'], ['save', 'audit'], ['tree', 'report'], ['tags', 'report'],
+    ['report', 'bundle'], ['audit', 'bundle'], ['bundle', 'push'], ['bundle', 'index'],
+  ];
+  const paths = routeGrid(groups.flatMap((ids, stage) => ids.map(id => [id, stage])),
+    edges.map(([from, to]) => [from, to, 'Data']), ['A', 'B', 'C', 'D', 'E'], () => true);
+  assertSeparateTracks(paths, edges, 4);
+  assert.ok(paths.reduce((sum, path) => sum + path.length - 2, 0) <= 32);
+});
+
 test('a long fan with three shared destinations leaves separate tracks for incoming requests', () => {
   const edges = [
     ['authForm', 'issue'], ['identity', 'issue'], ['issue', 'identity'], ['issue', 'issued'],

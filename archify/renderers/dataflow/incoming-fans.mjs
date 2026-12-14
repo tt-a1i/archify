@@ -2,6 +2,7 @@ import { normalizeRoutePoints, polylinePath, routeHonorsEndpointSides } from '..
 import { diagramAreaTop, layout, rowTops, stageX } from './dataflow-layout.mjs';
 import { detachedFlowLabels } from './dataflow-tracks.mjs';
 import { clearsTurns, sharedCorridorCount } from './return-routing.mjs';
+import { throughLaneOrders } from './through-lanes.mjs';
 
 // Only fully automatic grids participate. Several stages can feed the same
 // face, even though none of their individual stage pairs looks congested.
@@ -21,13 +22,16 @@ export function incomingFans(nodes, flows) {
 
 // Mirror the busiest receiving stage within its occupied rows. This keeps
 // vertical chains intact and lets the hub face the shorter through lanes.
-export function* fanOrders(fans, rows, alternate) {
+function* fanOrders({ fans, rows, alternate, dataflow }, reorder) {
   const { stage } = fans.reduce((a, b) => a.branches.length >= b.branches.length ? a : b);
   const used = rows.filter(node => node.stage === stage).map(node => node.row);
   const sum = Math.min(...used) + Math.max(...used);
   const reflected = rows.map(node => node.stage === stage ? { ...node, row: sum - node.row } : node);
   if (used.length > 1) yield reflected;
   yield rows;
+  // A new order may need separate incoming lanes before it beats the
+  // old order. Price both changes together on congested grids.
+  if (reorder) yield* throughLaneOrders(rows, dataflow);
   if (alternate?.some((node, i) => node.row !== rows[i].row)
     && alternate.some((node, i) => node.row !== reflected[i].row)) yield alternate;
 }
@@ -167,14 +171,16 @@ function measureFan({ routing }) {
   };
 }
 
-export function chooseFanLayout(before, orders, render) {
+export function chooseFanLayout(before, seeds, render) {
   const prev = before && measureFan(before);
   if (prev && !prev.overlaps && before.crossings < 3) return;
   let best, score = Infinity;
-  for (const rows of orders) {
+  const reorder = prev?.overlaps > 1 && before.crossings >= 4;
+  for (const rows of fanOrders(seeds, reorder)) {
     const next = render(rows);
     if (!next) continue;
     const q = measureFan(next);
+    const heightAllowance = reorder && !q.overlaps ? 36 : 24;
     // A pair of branches can merge, split and merge again. If the fan
     // still shares shafts, it must at least disentangle a whole pair.
     if (prev && (next.crossings > before.crossings || (q.overlaps && q.overlaps >= prev.overlaps)
@@ -182,7 +188,7 @@ export function chooseFanLayout(before, orders, render) {
       || (!prev.overlaps && next.crossings === before.crossings)
       || next.bends > before.bends + 2 || next.budget.maxBends > before.budget.maxBends
       || next.distance > before.distance * 1.08 || q.straight < prev.straight
-      || q.loose > prev.loose || q.turns > prev.turns || next.routing.height > before.routing.height + 24
+      || q.loose > prev.loose || q.turns > prev.turns || next.routing.height > before.routing.height + heightAllowance
       || !clearsTurns(before.routing, next.routing))) continue;
     const value = next.distance + next.bends * 48 + next.crossings * 240 + q.overlaps * 480 + (q.turns + q.loose) * 320;
     if (value < score) { best = next; score = value; }
