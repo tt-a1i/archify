@@ -1,0 +1,36 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createOwnedTempDirectory } from '../../renderers/shared/owned-temp-directory.mjs';
+import { extract } from '../../modules/code-analysis/extract/ts/index.mjs';
+import { questionCalls } from '../../modules/code-analysis/lib/question-calls.mjs';
+import { indexIncoming, questionIncoming } from '../../modules/code-analysis/lib/question-incoming.mjs';
+
+// The adapter sees a private, bounded projection of the commit. No checkout
+// tsconfig, installed SDK, build script or target node_modules is loaded.
+export async function boundCalls(sources) {
+  const temporary = createOwnedTempDirectory('archify-inspect-');
+  try {
+    for (const { path: name, text } of sources) {
+      const file = path.join(temporary.path, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text, { flag: 'wx' });
+    }
+    const facts = extract(temporary.path, { include: ['**'], roles: {}, typescript: { sdk: 'bundled' } }, { capturedOnly: true });
+    const inspect = file => ({ file, factsStatus: 'valid', parseErrors: (facts.parse_errors || []).filter(e => e.path === file) });
+    const index = indexIncoming(facts);
+    const bindings = new Map();
+    for (const source of sources) {
+      const entry = inspect(source.path);
+      const calls = questionCalls({ facts, inspect, entry, text: source.text });
+      const { callers } = questionIncoming({ facts, inspect, entry, calls, index });
+      for (const record of [...calls.records, ...callers.records]) {
+        if (record.targetNavigation.status !== 'valid' || inspect(record.fact.file).parseErrors.length) continue;
+        const { file, line, resolution } = record.fact;
+        bindings.set(record.factIndex, { file, line, resolution, target: record.targetNavigation.location });
+      }
+    }
+    return [...bindings.values()];
+  } finally {
+    await temporary.cleanup();
+  }
+}
