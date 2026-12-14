@@ -5,7 +5,7 @@ import { loadDiagramWithBrandMarks, writeDiagram } from '../shared/cli.mjs';
 import { recordDiagnostic, rendererFailure, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { isLayoutDiagnostic, usesAutomaticLayout } from '../shared/automatic-layout.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
-import { compileArchitecture } from './architecture-compiler.mjs';
+import { compileArchitecture, compileForRender } from './architecture-compiler.mjs';
 import { validateWithRepairs } from './architecture-repairs.mjs';
 
 export async function renderFile() {
@@ -20,12 +20,12 @@ export async function renderFile() {
     argv: cliArgs,
   });
 
-  let compiled = compileArchitecture(arch);
+  let { compiled, external } = await compileForRender(arch, runtime.env.ARCHIFY_LAYOUT_ENGINE);
   const validatePlan = compiled => validateWithRepairs({
     arch, compiled, template, sourceEvidence, layoutJsonMode, compileArchitecture,
   });
   function validate() {
-    if (arch.layout?.mode !== 'auto' || !usesAutomaticLayout(arch)
+    if (external || arch.layout?.mode !== 'auto' || !usesAutomaticLayout(arch)
         || arch.components.length > 40 || arch.connections?.length > 64) return validatePlan(compiled);
     // One alternate packing, with the same input, routing and validation.
     // Discard speculative diagnostics and keep the original failure on exhaustion.

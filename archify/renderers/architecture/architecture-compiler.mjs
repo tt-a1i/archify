@@ -32,19 +32,7 @@ import { createPlacementPasses } from './architecture-placement.mjs';
 import { createRouteRefinements } from './architecture-route-refinement.mjs';
 import { createArchitectureValidator } from './architecture-validation.mjs';
 
-export function compileArchitecture(arch, { discoverFixes = true, alternateAxis = false } = {}) {
-  const grid = gridLayout(arch);
-
-  const LEGEND_CATALOG = [
-    'frontend',
-    'backend',
-    'database',
-    'cloud',
-    'security',
-    'messagebus',
-    'external',
-  ].map((kind) => ({ kind, label: i18nText(arch.meta.locale, `legend.architecture.${kind}`) }));
-
+function measureComponents(arch, auto) {
   function automaticComponentSize(c) {
     const hasDrilldown = resolveNodeDrilldowns(c).length > 0;
     const titleFont = scalableComponentText.test(c.label) ? 12 : 11;
@@ -65,18 +53,58 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     return [Math.min(width, maxAutomaticComponentWidth), c.sublabel && (c.tag || hasDrilldown) ? 72 : layout.defaultH];
   }
 
+  return asArray(arch.components).map(c => [
+    c, c.size ?? (auto ? automaticComponentSize(c) : [layout.defaultW, layout.defaultH]),
+  ]);
+}
+
+function inferredRoutes(connections) {
+  return connections.every(conn => hasAutomaticRouteGeometry(conn)
+    && ['fromSide', 'toSide'].every(key => !conn[key] || conn[key] === 'auto')
+    && !hasAuthoredLabelPlacement(conn));
+}
+
+// Limit the experiment to unpinned auto inputs. The native validator owns
+// diagnostics for duplicate nodes and missing endpoint references.
+function eligibleForElk(arch) {
+  if (arch.layout?.mode !== 'auto' || arch.meta.viewBox || arch.components.some(c => c.pos)) return false;
+  const ids = new Set(arch.components.map(c => c.id));
+  const edges = asArray(arch.connections);
+  return ids.size === arch.components.length && inferredRoutes(edges)
+    && edges.every(edge => ids.has(edge.from) && ids.has(edge.to));
+}
+
+export async function compileForRender(arch, engine) {
+  if ((engine === 'elk' || engine === 'elk-placement') && eligibleForElk(arch)) {
+    const { layoutWithElk } = await import('./elk-layout.mjs');
+    const sized = measureComponents(arch, true);
+    const external = await layoutWithElk(arch, sized, engine === 'elk');
+    return { compiled: compileArchitecture(arch, { external, sized }), external: true };
+  }
+  return { compiled: compileArchitecture(arch) };
+}
+
+export function compileArchitecture(arch, { discoverFixes = true, alternateAxis = false, external, sized } = {}) {
+  const grid = gridLayout(arch);
+
+  const LEGEND_CATALOG = [
+    'frontend',
+    'backend',
+    'database',
+    'cloud',
+    'security',
+    'messagebus',
+    'external',
+  ].map((kind) => ({ kind, label: i18nText(arch.meta.locale, `legend.architecture.${kind}`) }));
+
   const auto = arch.layout?.mode === 'auto';
   const qualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile;
   const whollyInferred = auto && !arch.meta?.viewBox && arch.components.every(component => !component.pos);
   const automaticLabelOwnershipMargin = 4;
   const requiresNestedBoundaryMembership = arch.meta?.engineering_profile === 'deployment-ownership';
-  const sizedComponents = asArray(arch.components).map(c => [
-    c, c.size ?? (auto ? automaticComponentSize(c) : [layout.defaultW, layout.defaultH]),
-  ]);
+  const sizedComponents = sized ?? measureComponents(arch, auto);
   const connections = asArray(arch.connections);
-  const inferredStructure = whollyInferred && connections.every(conn => hasAutomaticRouteGeometry(conn)
-    && ['fromSide', 'toSide'].every(key => !conn[key] || conn[key] === 'auto')
-    && !hasAuthoredLabelPlacement(conn));
+  const inferredStructure = whollyInferred && inferredRoutes(connections);
   // Retries and repair probes reuse this input. Keep the effective profile
   // separate from the authored metadata that selects legacy boundary geometry.
   const placementInput = auto ? {
@@ -89,7 +117,8 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   const plan = connectionPlan(placementInput ?? arch, connections, inferredStructure);
   const planningOrder = inferredStructure ? plan.map(entry => entry.relation) : connections;
   if (placementInput) placementInput.connections = planningOrder;
-  const automaticPositions = placementInput ? automaticComponentPositions(placementInput, undefined, { alternateAxis }) : null;
+  const automaticPositions = external?.positions
+    ?? (placementInput ? automaticComponentPositions(placementInput, undefined, { alternateAxis }) : null);
 
   // ---- Measure components from resolved coordinates ----------------------------
   function measureComponent(c, [w, h], positions = automaticPositions) {
@@ -137,7 +166,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   // Nested frames can extend past the padding reserved for individual scopes.
   // Shift only overflowing axes before routing against the remeasured frames.
   const initialBounds = boundsFor(initialComponents);
-  const components = inferredStructure && initialBounds.length > 1
+  const components = !external && inferredStructure && initialBounds.length > 1
     ? refitBoxesToMargin(initialComponents, initialBounds, { margin: [0, 0], maximumShift: 0 })
     : initialComponents;
   const state = { components, rawBoundaries: components === initialComponents ? initialBounds : boundsFor(components) };
@@ -174,7 +203,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     });
   };
   const routable = new Map([...components].filter(([, box]) => isFinitePoint(box.x, box.y, box.width, box.height)));
-  state.router = makeRouter(routable);
+  state.router = external?.router ?? makeRouter(routable);
 
   // The ordinary placement passes share this allowance. Larger scenes
   // already spend more on each routing call.
@@ -192,7 +221,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     state.remainingPlacementRoutes -= 1;
     return makeRouter(boxes, bounds, options);
   }
-  if (automaticPositions && !arch.meta?.viewBox) {
+  if (!external && automaticPositions && !arch.meta?.viewBox) {
     const leaf = placeCrossedLeaf(routable, planningOrder, routingFrames, state.router, routePlacement);
     const sinks = placeCrossedSinks(routable, planningOrder, routingFrames, state.router, routePlacement,
       (boxes, before, after) => preservesDirectedColumns(boxes) && preservesLabels(
@@ -274,7 +303,11 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     return validateScene(originalScene, candidate, options);
   }
 
-  state.automaticComposition = chooseAutomaticPlacement();
+  // Compare the same fixed ELK boxes with both routers. Keep the shared
+  // label placement, composition and validation paths.
+  state.automaticComposition = external
+    ? finishAutomaticLabels(resolveConnectionComposition(components, pathFor, state.rawBoundaries))
+    : chooseAutomaticPlacement();
 
   function refinePlacement() {
     const placedComposition = state.automaticComposition ? finishAutomaticLabels(state.automaticComposition)
@@ -321,7 +354,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
 
   // A joint frame placement already includes its final labels, rounded
   // connectors and incident repairs. Keep the certified port assignment.
-  const { next: planned, candidate: finishedRouter } = state.fittedFrames
+  const { next: planned, candidate: finishedRouter } = external || state.fittedFrames
     ? { next: state.automaticComposition, candidate: state.router }
     : refinePlacement();
   // The caption is automatic even when a card or port has a fixed position.
