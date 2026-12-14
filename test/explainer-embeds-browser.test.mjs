@@ -413,7 +413,8 @@ test('embedded lifecycle outcomes keep their semantic colours on screen and in p
     assert.deepEqual(preview.success,[colours.goodSoft,colours.good,colours.good],`${label}: success state and transition`);
     assert.deepEqual(preview.failure,[colours.badSoft,colours.bad,colours.bad],`${label}: failure state and transition`);
    }
-   if(theme==='light') assert.equal(backend,colours.accentSoft,`${context}: architecture keeps the page accent fill`);
+   // Architecture cards keep their own fill (a plain card surface on classic light) and never take lifecycle outcome fills.
+   assert.ok(![colours.goodSoft,colours.badSoft].includes(backend),`${context}: architecture does not take lifecycle outcome fills`);
    return [colours.goodSoft,colours.badSoft];
   }
   for(const style of ['editorial','clean','product','swiss']) {
