@@ -1,3 +1,4 @@
+import { needsTextChannels, textChannels } from './architecture-channels.mjs';
 import { hubTrunks } from './hub-trunks.mjs';
 import { connectorPathSegments } from '../shared/connector-style.mjs';
 import { rendererEnv } from '../shared/renderer-context.mjs';
@@ -334,9 +335,16 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   }
 
   // Settled frame plans own their ports and labels. Always run validation.
-  const { next: planned, candidate: finishedRouter } = state.placementSettled
+  let finished = state.placementSettled
     ? { next: state.automaticComposition, candidate: state.router }
     : refinePlacement();
+  if (inferredStructure && qualityProfile === 'showcase' && !arch.boundaries?.length
+      && !arch.components.some(c => c.size) && connections.length > 0 && connections.length <= 64 && connections.every(canRoute)
+      && connections.every(c => c.from !== c.to) && needsTextChannels(finished.next)) {
+    const stacked = textChannels(arch.components, connections, resolveConnectionComposition);
+    if (stacked && validatesCandidateScene(stacked.next, stacked.candidate)) finished = stacked;
+  }
+  const { next: planned, candidate: finishedRouter } = finished;
   // The caption is automatic even when a card or port has a fixed position.
   if (!planned.trunks && auto && !arch.meta?.viewBox && enforcesBoundaryTitleComposition && !changeMarkedDiagram) {
     sceneTools.finishFrameTitles(planned);

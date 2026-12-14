@@ -127,3 +127,19 @@ test('workflow channel fallback preserves long captions and return edges', async
   assert.equal(labels.filter(l => l === label).length, 5);
   assert.equal(labels.filter(l => l === 'retry').length, 4);
 });
+
+test('long automatic architecture captions keep their complete text on measured rows', async t => {
+  const sublabel = 'Reconcile open invoices, then queue another attempt if the customer has credit. '.repeat(2).trim();
+  const label = 'Publish the reconciliation only after every pending payment has a recorded outcome. '.repeat(2).trim();
+  const diagram = {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Settlement', output: 'output.html', quality_profile: 'showcase' },
+    components: ['api', 'ledger', 'queue'].map(id => ({ id, label: id, sublabel, type: 'backend' })),
+    connections: ['ledger', 'queue'].map(to => ({ from: 'api', to, label })),
+  };
+  const { html, metrics } = await draw(t, diagram);
+  const captions = [...html.matchAll(/<text [^>]*>(.*?)<\/text>/g)].map(m => m[1].replace(/<[^>]+>/g, ''));
+  assert.equal(captions.filter(text => text === label).length, 2);
+  assert.equal(captions.filter(text => text === sublabel).length, 3);
+  assert.equal(metrics.labelRouteClearanceIssues, 0);
+});

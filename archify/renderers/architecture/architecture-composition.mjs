@@ -388,6 +388,7 @@ export function connectionLabelTextFit(conn, width, floor = 0) {
 }
 
 export function componentTextRows(c, drilldowns) {
+  if (c.channelRows) return c.channelRows;
   const sublabelPreferred = scalableComponentText.test(c.sublabel ?? '')
     ? componentTextFit.sublabelScalable : componentTextFit.sublabelPreferred;
   // Preserve the desktop reader's primary and context size budgets before
@@ -474,9 +475,9 @@ export function createArchitectureComposition({
       if (routed.points.length < 2) return [];
       return [{ relation, relationIndex, ...routed }];
     });
-    const labels = routes.flatMap(({ relation, relationIndex, points, labelAt }) => relation.label ? [{
+    const labels = routes.flatMap(({ relation, relationIndex, points, labelAt, station }) => relation.label ? [{
       relation, relationIndex, label: relation.label,
-      ...connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points)),
+      ...(station ?? connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points))),
     }] : []);
     const arrowheads = auto && !arch.meta?.viewBox ? routeArrowheads(routes) : [];
     let { titles, viewBox } = fixedScene ?? {};

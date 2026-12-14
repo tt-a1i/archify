@@ -78,7 +78,7 @@ export function createArchitectureOutput({
       x: Math.round(rect.x),
       y: Math.round(rect.y),
       width: Math.round(rect.width),
-      height: 14,
+      height: rect.height,
       labelAt: [Math.round(rect.lx), Math.round(rect.ly)],
     }));
     return {
@@ -172,12 +172,14 @@ export function createArchitectureOutput({
     const box = connectionLabelBox(conn);
     if (!box) return '';
     const label = conn.label;
-    const { fontSize, fit } = connectionLabelTextFit(conn, box.width, fonts?.edge);
+    const { fontSize, fit } = box.parts ? { fontSize: 11, fit: '' } : connectionLabelTextFit(conn, box.width, fonts?.edge);
+    const content = box.parts ? box.parts.map((part, i) =>
+      `<tspan x="${box.lx}" dy="${i ? 16 : -(box.parts.length - 1) * 8}">${esc(part)}</tspan>`).join('') : esc(label);
     const weight = fontSize > 8 ? ' font-weight="500"' : '';
     const pill = edgeLabelPillAttrs(box.height, conn.variant);
     return `        <g data-detail="context" ${focusEdgeAttrs(conn.from, conn.to, conn.label, index, conn.id)}${changeEdgeAttrs(changeReview, conn)}>
           <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="${pill.rx}" class="${pill.className}"/>
-          <text x="${box.lx}" y="${box.ly}" class="${edgeLabelAccent(conn.variant)}" font-size="${fontSize}"${weight}${fit} text-anchor="middle">${renderChangeEdgePrefix(conn)}${esc(label)}</text>
+          <text x="${box.lx}" y="${box.ly}" class="${edgeLabelAccent(conn.variant)}" font-size="${fontSize}"${weight}${fit} text-anchor="middle">${renderChangeEdgePrefix(conn)}${content}</text>
         </g>`;
   }
 
@@ -253,7 +255,7 @@ export function createArchitectureOutput({
 ${svgAccessibleText(arch.meta, 'architecture')}
 ${renderDefinitions(markerDefinitions.join(''), { connector: true })}
 ${nodeCardStyle()}${fonts ? `
-        <style>svg[data-node-ui] [data-legend] text { font-size: ${fonts.detail}px } svg[data-node-ui] [data-legend] > text { font-size: ${Math.max(fonts.detail, 12)}px }</style>` : ''}
+        <style>svg[data-node-ui] [data-legend] text { font-size: ${composition.channelFont ?? fonts.detail}px } svg[data-node-ui] [data-legend] > text { font-size: ${Math.max(fonts.detail, 12)}px }</style>` : ''}
 
         <!-- Background Grid -->
         <rect width="100%" height="100%" fill="url(#grid)" />
