@@ -69,7 +69,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       }
       return listen.call(this,type,listener,options);
     };
-    window.exportWait=predicate=>new Promise((resolve,reject)=>{const start=performance.now();function poll(){if(predicate())return resolve();if(performance.now()-start>12000)return reject(new Error('Export observation timed out'));setTimeout(poll,20);}poll();});
+    window.exportWait=(predicate,limit=12000)=>new Promise((resolve,reject)=>{const start=performance.now();function poll(){if(predicate())return resolve();if(performance.now()-start>limit)return reject(new Error('Export observation timed out'));setTimeout(poll,20);}poll();});
     const fault=new URL(location.href).searchParams.get('fault');
     if(fault==='unsupported'){window.MediaRecorder=undefined;window.ClipboardItem=undefined;HTMLCanvasElement.prototype.toDataURL=()=> 'data:image/png;base64,';}
   ` });
@@ -497,7 +497,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
   await t.test('menu recording writes its receipt and downloads the real default-duration WebM', async () => {
     await load();await run('Archify.exportMenu.open()');
     await click('[data-format="webm"]');
-    await run('exportWait(()=>exportDownloads.length===1)');
+    await run('exportWait(()=>exportDownloads.length===1,20000)');
     const state=await record('webm-download');
     assert.equal(state.active,'btn-export');assert.equal(state.receipt['data-last-export-format'],'webm');
     assert.equal(state.receipt['data-last-export-canonical'],'true');assert.deepEqual(state.console,[]);

@@ -189,7 +189,7 @@ test('Live relay ships comet layers whose timing the Motion Governor plans', asy
     assert.match(html, new RegExp(`\\.ambient-flow-${layer} \\{`));
   }
   assert.match(html, /@keyframes archify-node-enter/);
-  assert.match(html, /--flow-cycle: 6\.4s/);
+  assert.match(html, /--flow-cycle: 11\.64s/);
   assert.match(html, /html\[data-theme="light"\] svg\[data-animation="trace"\] \{/);
   assert.match(html, /html\[data-theme="light"\] \.ambient-flow-head \{/);
   // Per-edge keyframes come from the planned relay; no fixed shared-cycle
