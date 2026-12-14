@@ -206,6 +206,25 @@ test('paired readers cross in open space instead of joining two rounded corners'
   }
 });
 
+test('stage-skipping flows reserve a clear lane through several occupied columns', () => {
+  const groups = [['client', 'poll'], ['broker', 'feed'], ['index', 'store'],
+    ['sync', 'merge', 'send'], ['queue', 'ack', 'view', 'log']];
+  const edges = [
+    ['store', 'index'], ['index', 'send'], ['client', 'broker'], ['sync', 'log'],
+    ['index', 'merge'], ['sync', 'queue'], ['send', 'ack'], ['poll', 'feed'],
+    ['sync', 'store'], ['queue', 'broker'], ['store', 'queue'], ['poll', 'client'],
+    ['ack', 'send'], ['ack', 'store'], ['poll', 'index'], ['feed', 'broker'],
+    ['index', 'store'], ['merge', 'view'], ['send', 'merge'], ['feed', 'index'], ['broker', 'store'],
+  ];
+  const draw = verify => routeGrid(groups.flatMap((ids, stage) => ids.map(id => [id, stage])),
+    edges.map(([from, to]) => [from, to, 'Data']), ['A', 'B', 'C', 'D', 'E'], verify);
+  const paths = draw(() => true);
+  assertSeparateTracks(paths, edges, 0);
+  assert.ok(paths.filter(points => points.length === 2).length >= 15);
+  assert.ok(paths.reduce((sum, points) => sum + points.length - 2, 0) <= 14);
+  assert.deepEqual(draw(() => false), draw(), 'a rejected grid must keep the original routes');
+});
+
 test('an already routed grid can remove crossings even when it changes which pair crosses', () => {
   const groups = [['check', 'plan'], ['input', 'change', 'commit'], ['sync'], ['browse'], ['queue', 'store', 'view', 'log']];
   const edges = [['queue', 'view', '加入计划并确认'], ['view', 'queue'], ['store', 'view'], ['queue', 'store'],

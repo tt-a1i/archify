@@ -16,6 +16,7 @@ import { captionBypasses } from './label-ownership.mjs';
 import { clearsTurns, separateCounterflows, sharedCorridorCount } from './return-routing.mjs';
 import { rowBypasses, clearsRowCrossing, compactColumn, crowdedRowOptions, clearerGrid } from './row-bypasses.mjs';
 import { clearCrowdedTracks } from './crowded-tracks.mjs';
+import { throughLaneOrders } from './through-lanes.mjs';
 
 import { asArray, anchor, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
 
@@ -101,6 +102,8 @@ function compileDataflowScene(options, { verifyBase = false } = {}) {
   }
   const scene = compileDataflowRows(options, verified);
   const finished = finishLayout(scene, verified);
+  const reordered = scene.untangle?.(finished ?? scene);
+  if (reordered) return reordered;
   if (finished) return finished;
   return verifyBase && !verified(scene) ? null : scene;
 }
@@ -258,7 +261,25 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
       }
       return result;
     }
-    return best.crossings ? { ...best, improveRows, alternatives } : best;
+    function untangle(current) {
+      if (!verifyRenderedSvg || !current.routing || current.crossings < 4) return;
+      const seed = spread ?? distribute?.();
+      if (!seed) return;
+      // Only route the best estimated layout and its reflection. Compare
+      // actual ink and caption ownership against the finished winner.
+      let result;
+      for (const rows of throughLaneOrders(seed, options.dataflow)) {
+        result = checkedRows(rows, {}, scene => {
+          const next = finishLayout(scene, verified) ?? scene;
+          if (result && next.crossings >= result.crossings) return;
+          if (next.routing && next.routing.counterflows.length <= current.routing.counterflows.length
+            && (!current.svg.includes(' data-legend=""') || next.svg.includes(' data-legend=""'))
+            && clearerGrid(current, next)) return next;
+        }) ?? result;
+      }
+      return result;
+    }
+    return best.crossings ? { ...best, improveRows, alternatives, untangle } : best;
   } catch (failure) {
     if (!layoutFailure(failure)) throw failure;
     const compact = compactExchange();
