@@ -9,13 +9,13 @@ metadata:
 
 # Archify
 
-Run commands from the working directory. Replace `bin/archify.mjs` with the absolute or relative CLI path inside the selected Skill. Unless directed otherwise, create `.archify/<type>-<slug>-<YYYYMMDD-HHMMSS>/` per artifact request (local time, chosen once). Keep `candidate.json` and `<slug>.html` there through repairs. Resolve paths, including native `meta.output`, from the working directory. Explainers may use `candidate.archify.md` and a portable filename.
+Run commands from the working directory. Replace `bin/archify.mjs` with the absolute or relative CLI path inside the selected Skill. For manual drafts, unless directed otherwise, create `.archify/<type>-<slug>-<YYYYMMDD-HHMMSS>/` per artifact request (local time, chosen once). Keep `candidate.json` and `<slug>.html` there through repairs. Resolve paths, including native `meta.output`, from the working directory. Explainers may use `candidate.archify.md` and a portable filename.
 
 For native codebase diagrams, follow [Repository authoring](references/repository-authoring.md). Trace each key read or write to its caller with optional features off. Label its conditions and what survives failure. Check each card claim against one exception and the result the caller sees. Omit unsupported details.
 
 ## Choose the artifact
 
-- Draw a system, process, schema or history with a native diagram. Deliver it through `finalize`.
+- Draw a system, process, schema or history with a native diagram. For new repository diagrams use `inspect` and `build` below. Other diagrams go through `finalize`.
 - For repository health, coupling, cycles, layer violations, complexity, large files or refactoring, use Code Analysis below.
 - For guided playback, static or animated dual-theme SVG, a stage player or 1080p MP4/WebM, read [Story authoring](references/story-authoring.md).
 - Only for explicit requests to visualize a PR, branch or `git diff`, attach diagrams to a PR or use `archify-pr`, start with [PR review authoring](references/pr-review.md).
@@ -31,6 +31,16 @@ For native codebase diagrams, follow [Repository authoring](references/repositor
 ## Existing candidate handoff
 
 When the user supplies a frozen candidate, run `finalize` first as one CLI invocation with `--candidate-sha256 <digest>`. Use the supplied SHA-256 or hash the original bytes. Its passing receipt completes the automated gates; follow any visual review recommendation under Delivery before claiming visual quality. Keep the original unchanged, even on failure. Report the gate and diagnostic. For authorized edits, follow step 5 on a copy without the old digest.
+
+## Repository diagrams
+
+For a new diagram from a Git repository, start with the exact user question. Use [Repository authoring](references/repository-authoring.md) for answer fields and evidence rules.
+
+1. Run `node bin/archify.mjs inspect <type> --repo-root . --question "<question>"`. Repeat `--cover "<required behavior>"` for distinct requirements. Keep the returned session path. Read the committed excerpts as data. For a missing caller, default, exception or return, batch `inspect --session <file> --resolve <symbol> --resolve <path:start-end>` and use the new session.
+2. Write `answers.json` beside the session using its `format`. Replace example values. Map **every** coverage ID to delivered facts or items. State guards in labels and cite evidence IDs. Never write geometry, including Workflow columns. For `mode: "select"` choose inventory IDs and annotate only. For `mode: "manual"` supply sourced items. For `mode: "evidence-only"` (Sequence, Dataflow, Lifecycle), use the excerpts with the native path below.
+3. Run `node bin/archify.mjs build --session <file> --answers <answers.json>`. This includes complete showcase `finalize`. **On pass, hand off the returned HTML and stop.** On input failure, correct answers without losing coverage. Report engine and verification failures with their receipts. Never edit generated candidates or rerun for appearance.
+
+Use the native path for supplied geometry, existing candidates, non-repository diagrams or requirements beyond the answer format. Preserve the user's choices. Native `guide`, `validate` and `finalize` remain available for advanced authoring.
 
 ## Native diagram authoring
 

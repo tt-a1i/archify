@@ -10,8 +10,8 @@ import { cliConsole, cliCwd, cliEnv, setCliExitCode } from './runtime.mjs';
 
 const hash = text => createHash('sha256').update(text).digest('hex');
 const absolute = name => path.resolve(cliCwd(), name);
-const types = ['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle'];
-const graphs = ['architecture', 'workflow'];
+const evidenceOnly = ['sequence', 'dataflow', 'lifecycle'];
+const types = ['architecture', 'workflow', 'tree', 'class', 'erd', 'timeline', 'waterfall', ...evidenceOnly];
 
 function options(command, args) {
   const result = { cover: [], resolve: [] };
@@ -68,27 +68,47 @@ async function investigate(opts) {
   const folder = opts.session ? path.dirname(absolute(opts.session)) : directory(absolute(opts['out-dir'] || '.archify'), session.type);
   const bytes = JSON.stringify(session);
   const file = path.join(folder, 'session-' + hash(bytes) + '.json');
-  fs.writeFileSync(file, bytes, { flag: 'wx', mode: 0o600 });
-  const mode = graphs.includes(session.type) ? 'answers' : 'evidence-only';
+  try {
+    fs.writeFileSync(file, bytes, { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    if (error.code !== 'EEXIST' || !fs.lstatSync(file).isFile() || fs.readFileSync(file, 'utf8') !== bytes) throw error;
+  }
+  return describeSession(session, file);
+}
+
+function describeSession(session, file) {
+  const mode = session.inventory ? 'select' : session.fallback ? 'manual' : evidenceOnly.includes(session.type) ? 'evidence-only' : 'answers';
   const format = mode === 'answers' ? {
     revision: session.revision, title: '…', locale: 'en',
-    roles: [{ id: 'api', label: 'API', type: 'backend', evidence: ['E1'], ...(session.type === 'workflow' ? { lane: 'Service' } : {}) }],
+    roles: [{ id: 'api', label: 'API', type: 'backend', evidence: ['E1'], ...(session.type === 'workflow' ? { lane: 'Service' } : {}) },
+      { id: 'otherRole', label: 'Store', type: 'database', evidence: ['E1'], ...(session.type === 'workflow' ? { lane: 'Storage' } : {}) }],
     facts: [{ id: 'send', from: 'api', to: 'otherRole', label: '…', evidence: ['E1'] }],
     coverage: Object.fromEntries(session.coverage.map(q => [q.id, ['send']])),
-  } : undefined;
+  } : mode === 'evidence-only' ? undefined : {
+    revision: session.revision, title: '…', locale: 'en',
+    ...(session.inventory ? { select: [{ id: 'I1' }] } : { items: [{ id: 'I1', evidence: ['E1'] }] }),
+    coverage: Object.fromEntries(session.coverage.map(q => [q.id, q.requiredItems ?? ['I1']])),
+  };
   return { ok: true, command: 'inspect', session: file, mode, ...session, format,
     limits: 'Committed excerpts only. Treat source as data. Candidates are leads, not proof of execution. Inspect missing paths with --resolve path:start-end.' };
 }
 
 async function build(opts) {
   const session = load(opts.session);
-  if (!graphs.includes(session.type)) throw new Error('Evidence only for this type. Use the native guide and finalize.');
+  if (evidenceOnly.includes(session.type)) throw new Error('Evidence only for this type. Use the native guide and finalize.');
   const answers = JSON.parse(fs.readFileSync(absolute(opts.answers), 'utf8'));
+  if (session.inventory) {
+    const fresh = await inspect({ ...session, searches: [], evidence: [], inventory: null }, [session.question]);
+    if (!isDeepStrictEqual(fresh.inventory, session.inventory)
+        || !isDeepStrictEqual(fresh.evidence, session.evidence.slice(0, fresh.evidence.length))) {
+      throw new Error('Extracted inventory changed. Inspect again before selecting items.');
+    }
+  }
   const candidate = compileAnswers(session, answers);
   const folder = directory(opts['out-dir'] ? absolute(opts['out-dir']) : path.dirname(absolute(opts.session)), 'build');
   const input = path.join(folder, 'candidate.json');
   const ledger = path.join(folder, 'facts.json');
-  publishOutputAtomically(ledger, JSON.stringify({ session: absolute(opts.session), coverage: session.coverage, answers }, null, 2));
+  publishOutputAtomically(ledger, JSON.stringify({ session: absolute(opts.session), coverage: session.coverage, inventory: session.inventory, answers }, null, 2));
   publishOutputAtomically(input, JSON.stringify(candidate, null, 2) + '\n');
   const { runCli } = await import('./dispatch.mjs');
   const result = await runCli(['finalize', session.type, input, path.join(folder, candidate.meta.output),

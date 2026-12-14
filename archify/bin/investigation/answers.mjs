@@ -1,3 +1,4 @@
+import { NODE_COLLECTIONS } from '../../renderers/shared/node-collections.mjs';
 import { validateSchema } from '../../renderers/shared/validator.mjs';
 
 function check(condition, message) {
@@ -31,14 +32,15 @@ function identified(rows, where) {
 
 function verifyCoverage(required, coverage, ids) {
   fields(coverage, required.map(q => q.id), 'coverage');
-  for (const { id, text } of required) {
+  for (const { id, text, requiredItems = [] } of required) {
     for (const ref of list(coverage[id], `coverage.${id} (${text})`)) {
       check(ids.has(ref), `${id} must reference a delivered fact, unknown id ${ref}.`);
     }
+    for (const item of requiredItems) check(coverage[id].includes(item), `${id} requires named item ${item} (${text}).`);
   }
 }
 
-function graph(session, answers, references) {
+function graph(session, answers, references, evidenceById) {
   const workflow = session.type === 'workflow';
   fields(answers, ['title', 'locale', 'revision', 'roles', 'facts', 'coverage', 'rejected', ...(workflow ? ['mainPath'] : [])], 'answer');
   const roles = identified(answers.roles, 'roles');
@@ -66,6 +68,17 @@ function graph(session, answers, references) {
     references(entry.evidence);
   }
   verifyCoverage(session.coverage, answers.coverage, facts);
+  // Backticks mark concrete symbols whose evidence must survive substitutions.
+  for (const question of session.coverage) {
+    for (const [, symbol] of question.text.matchAll(/`([^`]+)`/g)) {
+      const supported = answers.facts.some(fact => answers.coverage[question.id].includes(fact.id)
+        && fact.evidence.some(id => {
+          const source = evidenceById.get(id);
+          return source.path.includes(symbol) || source.text.includes(symbol);
+        }));
+      check(supported, `${question.id} needs cited evidence for ${symbol}.`);
+    }
+  }
   const lanes = new Map();
   // First appearance in the ordered facts establishes the step order, including branches.
   const order = [...new Set([...edges.flatMap(edge => [edge.from, edge.to]), ...roles])];
@@ -88,6 +101,66 @@ function graph(session, answers, references) {
   return { lanes: [...lanes.values()], nodes, edges, ...(answers.mainPath !== undefined ? { mainPath: answers.mainPath } : {}) };
 }
 
+const itemFields = {
+  tree: ['label', 'parent', 'sublabel'],
+  erd: ['label', 'attributes', 'sublabel'],
+  class: ['label', 'kind', 'attributes', 'methods', 'sublabel'],
+  timeline: ['at', 'title', 'detail', 'kind'],
+  waterfall: ['name', 'start', 'end', 'duration', 'service', 'parent', 'detail'],
+};
+
+function inventoryBody(session, answers, references, meta) {
+  const { type, inventory } = session;
+  const relations = type === 'erd' || type === 'class';
+  const timing = type === 'waterfall' || type === 'timeline';
+  const allowed = inventory ? ['select'] : ['items', ...(relations ? ['relationships'] : []),
+    ...(timing ? ['evidence'] : []), ...(type === 'waterfall' ? ['unit'] : [])];
+  fields(answers, ['revision', 'title', 'locale', 'coverage', ...allowed], 'answer');
+  const ids = identified(inventory ? answers.select : answers.items, inventory ? 'select' : 'items');
+  let items, links;
+  if (inventory) {
+    items = answers.select.map(selection => {
+      fields(selection, ['id', 'note'], 'selection');
+      const item = inventory.items.find(i => i.id === selection.id);
+      check(item, 'Unknown inventory id ' + selection.id);
+      const copy = { ...item };
+      if (selection.note !== undefined) {
+        const key = timing ? 'detail' : 'sublabel';
+        copy[key] = [copy[key], text(selection.note, 'note')].filter(Boolean).join(' · ');
+      }
+      return copy;
+    });
+    links = inventory.links.filter(link => ids.has(link.from));
+    for (const item of items) {
+      if (item.parent) check(ids.has(item.parent), `Include parent ${item.parent} of ${item.id}.`);
+    }
+    for (const link of links) check(ids.has(link.to), `Include target ${link.to} of ${link.from}.`);
+  } else {
+    items = answers.items;
+    for (const item of items) fields(item, ['id', 'evidence', ...itemFields[type]], 'item');
+    links = answers.relationships ?? [];
+    check(Array.isArray(links), 'relationships must be a list.');
+    const properties = type === 'erd' ? ['fromCardinality', 'toCardinality', 'fromOptional', 'toOptional'] : ['kind'];
+    for (const link of links) {
+      fields(link, ['id', 'from', 'to', 'label', 'evidence', ...properties], 'relationship');
+      check(ids.has(link.from) && ids.has(link.to), 'Relationship has an unknown endpoint.');
+    }
+  }
+  verifyCoverage(session.coverage, answers.coverage, ids);
+  if (type === 'timeline') meta.evidence = inventory ? 'observed' : answers.evidence;
+  if (type === 'waterfall') {
+    const timingSource = inventory ? inventory.extraction : answers;
+    meta.evidence = timingSource.evidence;
+    meta.unit = timingSource.unit;
+  }
+  const body = { [NODE_COLLECTIONS[type]]: items.map(({ evidence, ...item }) => ({ ...item, sources: references(evidence) })) };
+  if (relations) body.relationships = links.map(({ evidence, ...link }) => {
+    references(evidence);
+    return link;
+  });
+  return body;
+}
+
 export function compileAnswers(session, answers) {
   check(answers?.revision === session.revision, 'Missing or stale answers.revision. Use the full inspected revision.');
   check(session.repository, 'Native delivery requires a supported origin for verification.');
@@ -101,7 +174,8 @@ export function compileAnswers(session, answers) {
   const type = session.type;
   const meta = { title: text(answers.title, 'title'), locale: answers.locale ?? 'en', output: type + '.html',
     repository: session.repository, quality_profile: 'showcase' };
-  const body = graph(session, answers, references);
+  const body = Object.hasOwn(itemFields, type) ? inventoryBody(session, answers, references, meta)
+    : graph(session, answers, references, evidence);
   const candidate = { schema_version: type === 'workflow' ? 2 : 1, diagram_type: type, meta, ...body };
   validateSchema(type, candidate);
   return candidate;
