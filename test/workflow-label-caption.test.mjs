@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { renderedArrowheadMasks } from './helpers/showcase-validation.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -185,6 +186,9 @@ function assertSlidClearOf(via, toSide, blockingX, routePoints) {
       `${profile} slid label meets the authored route at ${order.x - order.width / 2}`);
     assert.deepEqual(blocking.points, routePoints, profile);
     assert.deepEqual(gatewayOrders.points, [[224, 145], [224, 166], [32, 166], [32, 243], [48, 243]], profile);
+    assert.match(result.svg, /data-legend=""/);
+    const check = checkRenderOutputHtml(result.svg);
+    assert.ok(check.ok, JSON.stringify(check.checks.filter(item => !item.ok)));
   }
 }
 

@@ -1146,8 +1146,12 @@ export function createWorkflowLaneGeometry(workflow, layout, legendExtraHeight, 
       + (workflow.lanes.length - 1) * layout.laneGap;
   }
 
+  // Keep the original space for pinned tracks above an automatic legend.
+  // Its checked heading starts 14px above the baseline (previously 10px).
+  const legendGap = workflow.schema_version === 2 && !workflow.meta?.viewBox && hasAbsoluteWorkflowPins(workflow)
+    ? 48 : 44;
   function legendY() {
-    return lastLaneBottom() + 44 + legendExtraHeight + (layout.returnGap ?? 0);
+    return lastLaneBottom() + legendGap + legendExtraHeight + (layout.returnGap ?? 0);
   }
 
   return {

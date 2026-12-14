@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const cli = path.resolve(__dirname, '..', 'archify', 'bin', 'archify.mjs');
@@ -116,6 +117,50 @@ function jobWorkflow(nodes, edges) {
     edges: edges.map(([from, to, role, label]) => ({ id: `${from}-${to}`, from, to, role, ...(label && { label }) })),
   };
 }
+
+function changeWorkflow({ mirrored = false } = {}) {
+  return {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { quality_profile: 'showcase', title: 'Change control', output: 'changes.html' },
+    lanes: ['plan', 'write', 'undo', 'recovery'].map(id => ({
+      id, label: id, ...(id === 'recovery' ? { variant: 'exception' } : {}),
+    })),
+    nodes: [
+      ['plan', 'plan', 1], ['confirm', 'write', 2], ['apply', 'write', 3], ['undo', 'undo', 4],
+      ['aborted', 'recovery', 1], ['rolled', 'recovery', 2], ['recover', 'recovery', 3],
+    ].map(([id, lane, col]) => ({
+      id, lane, col: mirrored ? 4 - col : col, label: id, type: 'backend', tag: 'Report',
+    })),
+    edges: [
+      ['ready', 'plan', 'confirm', 'main'], ['confirm', 'confirm', 'apply', 'main'],
+      ['undo', 'apply', 'undo', 'return'], ['precheck', 'apply', 'aborted', 'error'],
+      ['fail', 'apply', 'rolled', 'error'], ['compfail', 'apply', 'recover', 'error'],
+      ['undofail', 'undo', 'recover', 'error'],
+    ].map(([id, from, to, role], i) => ({
+      from, to, role, ...(mirrored ? { id: `f${i}` } : { id, label: 'status' }),
+    })),
+  };
+}
+
+test('a straight exit and its two siblings fit between the fork and the recovery row', () => {
+  const result = compileWorkflow({ workflow: changeWorkflow(), qualityProfile: 'showcase' });
+  assert.equal(result.ok, true, result.error);
+  const pathFor = to => result.receipt.edges.find(edge => edge.from === 'apply' && edge.to === to).points;
+  assert.equal(pathFor('recover').length, 2);
+  for (const target of ['aborted', 'rolled']) {
+    const points = pathFor(target);
+    assert.ok(points.every(([, y]) => y >= points[0][1] && y <= points.at(-1)[1]), JSON.stringify(points));
+  }
+});
+
+test('a mirrored fork at the left margin clears the rendered legend heading', () => {
+  const workflow = changeWorkflow({ mirrored: true });
+  const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(result.ok, true, result.error);
+  assert.match(result.svg, />Legend<\/text>/);
+  const check = checkRenderOutputHtml(result.svg);
+  assert.ok(check.ok, JSON.stringify(check.checks.filter(item => !item.ok)));
+});
 
 test('a branch that skips a check leaves the one-turn approach to that check open', () => {
   const workflow = jobWorkflow([

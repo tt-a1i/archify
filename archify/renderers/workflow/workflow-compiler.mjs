@@ -9,7 +9,7 @@ import { validateEngineeringProfile } from '../shared/engineering-profiles.mjs';
 import {
   arrowClassMap, asArray, hasAuthoredLabelPlacement, isFinitePoint, rectsOverlap, roundedPathSegments,
 } from '../shared/geometry.mjs';
-import { measureLegend } from '../shared/legend.mjs';
+import { legendTitleRoutingRect, measureLegend } from '../shared/legend.mjs';
 import {
   addCardBackedLabelRepair, addCardBackedSublabelRepair, addReferenceBundles,
   addVerifiedSceneRepair, applyRepairChanges,
@@ -394,7 +394,9 @@ function compileWorkflowInternal({
     if (legendRectsByLayout.has(key)) return legendRectsByLayout.get(key);
     const measured = measureLegend(workflowLegendEntries, legendLayout);
     const rects = measured ? [
-      { kind: 'title', x, y: measured.titleY - 10, width: 48, height: 14 },
+      workflow.schema_version === 2
+        ? legendTitleRoutingRect(x, measured.titleY, workflow.meta.locale)
+        : { kind: 'title', x, y: measured.titleY - 10, width: 48, height: 14 },
       ...measured.entries.map((entry) => ({
         kind: entry.kind,
         x: entry.x,

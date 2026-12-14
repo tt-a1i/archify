@@ -613,6 +613,51 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     }
   }
 
+  function fanOuterTurn(from, to, start, end, side) {
+    const x = start[0] + Math.sign(to.cx - from.cx) * HARD_ROUTE_RHYTHM.interior;
+    const y = from.y + from.height + HARD_ROUTE_RHYTHM.direct;
+    if (side === 'top') return [[x, start[1]], [x, y], [end[0], y]];
+    const exit = outwardStub(end, side);
+    return [[x, start[1]], [x, y], [exit[0], y], exit];
+  }
+
+  // Candidate scoring and port search use the same routed siblings.
+  // Inspect them once for this edge, until another path is committed.
+  let lastExit;
+  function hasStraightExit(edge, from, to) {
+    if (from.cy >= to.cy || from.col === to.col || from.lane === to.lane || fixedGeometry) return false;
+    if (lastExit?.edge !== edge || lastExit.routeCount !== pathCache.size) {
+      const found = edge.bias === undefined && !hasAuthoredLabelPlacement(edge)
+        && workflow.edges.some(other => other.from === edge.from && nodes.get(other.to)?.cy === to.cy
+          && pathCache.get(other)?.points.length === 2);
+      lastExit = { edge, routeCount: pathCache.size, found };
+    }
+    return lastExit.found;
+  }
+
+  function arrivalApproach(source, target, { fan, stage, diagonal, flank }) {
+    const rightward = source.cx < target.cx;
+    const horizontal = rightward ? 'right' : 'left';
+    const vertical = target.cy < source.cy ? 'top' : 'bottom';
+    const fromSide = diagonal && !fan ? vertical : horizontal;
+    const toSide = fan && !flank ? 'top' : rightward ? 'left' : 'right';
+    const start = anchor(source, fromSide), end = anchor(target, toSide);
+    if (fan) {
+      // Leave the gap below the fork for the outer branch, including
+      // the turn off the card. Its inner sibling can turn lower down.
+      const gap = HARD_ROUTE_RHYTHM.interior;
+      start[1] += Math.max(0, Math.min(gap, source.height / 2 - gap));
+      const via = fanOuterTurn(source, target, start, end, toSide);
+      return { fromSide, toSide, points: [start, ...via, end], approach: [[start[0], via[1][1]], via[2]] };
+    }
+    if (diagonal) {
+      const turn = [start[0], end[1]];
+      return { fromSide, toSide, points: [start, turn, end], approach: stage ? [turn, end] : [start, turn] };
+    }
+    const via = corridorViaX(start, end, fromSide, toSide, (start[0] + end[0]) / 2);
+    return { fromSide, toSide, points: joinRoutePoints(start, via, end), approach: [outwardStub(end, toSide), end] };
+  }
+
   // Protect a feasible approach to a later port. An upward rail can
   // cut off a horizontal arrival. A diagonal return can wrap under a
   // neighboring fork and force its one-bend exit around the entire row.
@@ -625,15 +670,19 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     let cached = laterArrivalCache.get(edge);
     if (!cached || cached.routeCount !== pathCache.size) {
       const stage = diagonal && bypassedStage(edge, from, to);
-      if (diagonal && !stage) {
+      const fan = diagonal && hasStraightExit(edge, from, to);
+      if (diagonal && !stage && !fan) {
         if (edge.role !== 'return' || from.cy === to.cy || edge.bias !== undefined || fixedGeometry) return 0;
-      } else if (to.cy >= from.cy) return 0;
+      } else if (!diagonal && to.cy >= from.cy) return 0;
       const arrivals = [];
       const eligible = workflow.edges.filter(incoming => {
         if (incoming === edge || pathCache.has(incoming) || !independentAutomaticRoute(incoming)
           || incoming.labelSegment !== undefined) return false;
         const source = nodes.get(incoming.from), target = nodes.get(incoming.to);
         if (!source || !target || source.col === target.col) return false;
+        if (fan) return incoming.from === edge.from && target.cy === to.cy
+          && (target.cx - to.cx) * (to.cx - from.cx) > 0 && incoming.bias === undefined
+          && !hasAuthoredLabelPlacement(incoming);
         if (stage) return target === stage && source.col === from.col && stage.cy < source.cy && source.cy < from.cy
           && incoming.bias === undefined;
         if (diagonal) return source.cy === from.cy && source.col !== from.col
@@ -645,18 +694,17 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
       // and at most eight prospective feasibility probes for this rail/scene.
       for (const incoming of eligible.length <= 8 ? eligible : []) {
         const source = nodes.get(incoming.from), target = nodes.get(incoming.to);
-        const fromSide = diagonal ? (target.cy < source.cy ? 'top' : 'bottom')
-          : source.cx < target.cx ? 'right' : 'left';
-        const toSide = source.cx < target.cx ? 'left' : 'right';
-        const start = anchor(source, fromSide), end = anchor(target, toSide);
-        const prospective = diagonal ? [start, [start[0], end[1]], end]
-          : joinRoutePoints(start, corridorViaX(start, end, fromSide, toSide, (start[0] + end[0]) / 2), end);
-        if (!readableCandidateIsFeasible(incoming, prospective, source, target, fromSide, toSide)) continue;
-        const interaction = routeInteractionMetrics(incoming, prospective);
+        const feasible = plan => readableCandidateIsFeasible(incoming, plan.points, source, target, plan.fromSide, plan.toSide);
+        let plan = arrivalApproach(source, target, { fan, stage, diagonal });
+        if (!feasible(plan)) {
+          if (!fan) continue;
+          plan = arrivalApproach(source, target, { fan, stage, diagonal, flank: true });
+          if (!feasible(plan)) continue;
+        }
+        const interaction = routeInteractionMetrics(incoming, plan.points);
         if (interaction.properCrossingCount || interaction.unrelatedBendContactCount || interaction.sharedCorridorPx
-          || labelRouteClearanceDeficit(incoming, prospective)) continue;
-        if (stage) arrivals.push([prospective[1], end]);
-        else arrivals.push(diagonal ? [start, prospective[1]] : [outwardStub(end, toSide), end]);
+          || labelRouteClearanceDeficit(incoming, plan.points)) continue;
+        arrivals.push(plan.approach);
       }
       cached = { routeCount: pathCache.size, arrivals };
       laterArrivalCache.set(edge, cached);
@@ -705,6 +753,18 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
       + Math.abs(points.at(-1)[1] - naturalEnd[1]);
     const legacyCoordinateDisplacement = Math.abs(from.cx - LEGACY_COLUMN_CENTERS[from.col])
       + Math.abs(to.cx - LEGACY_COLUMN_CENTERS[to.col]);
+    // A long excursion to save one bend hurts a short same-column
+    // connection. At a fork, prefer staying between the two rows.
+    let excessiveVerticalTravelPx = 0;
+    if (independentAutomaticRoute(edge)) {
+      if (from.col === to.col && from.cy !== to.cy) {
+        excessiveVerticalTravelPx = Math.max(0, routeLength - 2 * Math.abs(to.cy - from.cy));
+      } else if (hasStraightExit(edge, from, to)) {
+        // If both choices leave the rows, keep bend count decisive.
+        const excursion = Math.max(0, from.cy - minY, maxY - to.cy);
+        excessiveVerticalTravelPx = Math.min(HARD_ROUTE_RHYTHM.interior, excursion);
+      }
+    }
     return {
       automaticForwardReversePx: automaticForwardReversePx(edge, points),
       properCrossingCount: interaction.properCrossingCount,
@@ -714,10 +774,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
       labelRouteClearanceDeficit: labelRouteClearanceDeficit(edge, points),
       oppositeParallelDeficit: interaction.oppositeParallelDeficit,
       interiorPreferred28Deficit,
-      // Keep bend count first for ordinary routes; avoid a many-fold outer trip
-      // solely to save a corner when the endpoints share a column.
-      excessiveVerticalTravelPx: independentAutomaticRoute(edge) && from.col === to.col && from.cy !== to.cy
-        ? Math.max(0, routeLength - 2 * Math.abs(to.cy - from.cy)) : 0,
+      excessiveVerticalTravelPx,
       bendCount: Math.max(0, points.length - 2),
       stretchMilli: Math.round((directLength > 0 ? routeLength / directLength : 1) * COST_MILLI_SCALE),
       canvasGrowthPx,
@@ -746,6 +803,10 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
       const x = Math.min(right + gap, (right + next) / 2);
       const y = end[1] + gap;
       return { family, via: [[x, start[1]], [x, y], [end[0], y]] };
+    }
+    if ((toSide === 'top' || toSide === (to.cx < from.cx ? 'right' : 'left'))
+      && fromSide === (to.cx < from.cx ? 'left' : 'right') && hasStraightExit(edge, from, to)) {
+      return { family, via: fanOuterTurn(from, to, start, end, toSide) };
     }
     if (from.col !== to.col) return;
     if (fromSide === 'right' && toSide === 'top' && from.cy < to.cy
