@@ -113,7 +113,9 @@ export function nodeLabelLayout(node, fonts, {
   const drilldownOffset = brand && height < 42 ? 20 : 0;
   // An 18px tile beside the title leaves the whole next line available
   // for context. Follow the title as the reader hides secondary lines.
-  const stacked = fullWidthContext && sublabel && height >= 56 && !step && !brand && !drilldowns.length;
+  // A two-line card has enough space below the title's 18px badge
+  // at 52px. A third row brings the title closer to the top edge.
+  const stacked = fullWidthContext && sublabel && height >= (tag ? 56 : 52) && !step && !brand && !drilldowns.length;
   const tileScale = Math.min(maxTileScale, stacked ? 0.75 : 1, height / 46, Math.max(0.25, (width - 16) / 76));
   const badgeSize = Math.round(SIGIL_BADGE_SIZE * tileScale);
   const padding = Math.max(3, Math.round(8 * tileScale));

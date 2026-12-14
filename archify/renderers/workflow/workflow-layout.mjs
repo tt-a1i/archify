@@ -6,7 +6,7 @@ import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX } from '../sha
 import { asArray } from '../shared/geometry.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { legendFootprint, resolveLegend } from '../shared/legend.mjs';
-import { availableNodeTextWidth, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
+import { availableNodeTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 
@@ -212,7 +212,14 @@ export function usesAutomaticCards(workflow) {
 // Six ranks share the reader width. Use the same 18px tile during
 // measurement and painting, including the wider insets for corner controls.
 export function workflowCardRows(node, fonts = nodeTextFit) {
-  return nodeLabelLayout(node, fonts, { maxTileScale: 0.75 });
+  const standard = nodeLabelLayout(node, fonts, { maxTileScale: 0.75 });
+  const context = standard.rows.sublabel;
+  if (!context?.length) return standard;
+  // Before squeezing a long subtitle beside the icon, give it the row
+  // below the title. Never move a card or change the connector layout.
+  const sublabelMinimum = fittedNodeFontSize(node.sublabel, node.width, fonts.sublabelPreferred, fonts.sublabelMinimum);
+  const stacked = nodeLabelLayout(node, { ...fonts, sublabelMinimum }, { maxTileScale: 0.75, fullWidthContext: true });
+  return stacked.rows.sublabel.limit > context.limit ? stacked : standard;
 }
 
 function preferredCardWidths(workflow) {

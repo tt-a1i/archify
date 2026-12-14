@@ -949,7 +949,13 @@ test('workflow: bounded font fitting keeps an ordinary long sublabel inside its 
   const { code, stderr, outPath } = await render('workflow', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
-  assert.match(html, /font-size="7\.3"[^>]*>shell\/browser \/ MCP<\/text>/);
+  const context = html.match(/<text data-detail="context"[^>]*>shell\/browser \/ MCP<\/text>/)?.[0];
+  assert.ok(context);
+  assert.match(context, /font-size="7\.3"/);
+  // The subtitle gets its own line beneath the badge, with 6px insets.
+  // A nominal 7.3px squeezed into the 57px title slot is too small.
+  assert.match(context, /data-card-width="80"/);
+  assert.match(context, /textLength="80"/);
 });
 
 test('workflow: edge crossing a non-endpoint node is rejected', async () => {
