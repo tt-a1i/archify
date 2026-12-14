@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1723,
+  "author": "lgaudez",
+  "title": "feat(viewer): slow default ambient motion to 0.55x",
+  "mergedAt": "2026-12-14T13:33:56Z",
+  "mergeCommit": "f20d380c1bd3aa4bd76936104712ef6ca3bbfa53",
+  "url": "https://github.com/tt-a1i/archify/pull/1723"
+}
