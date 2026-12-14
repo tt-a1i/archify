@@ -59,6 +59,23 @@ function uncrossedLayout(components, connections, frames) {
   return checkedFrameLayout(components, connections, frames, 0);
 }
 
+test('independent paths inside a frame can reach shared targets without a perimeter detour', () => {
+  const services = ['desktop', 'mobile', 'gateway', 'render', 'auth', 'store', 'timer', 'batch',
+    'update', 'objects', 'notify'];
+  const links = [
+    ['desktop', 'gateway'], ['mobile', 'gateway'], ['gateway', 'render'], ['gateway', 'auth'],
+    ['render', 'store'], ['auth', 'store'], ['timer', 'store'], ['timer', 'batch'], ['batch', 'update'],
+    ['update', 'objects'], ['update', 'store'], ['update', 'notify'], ['render', 'objects'], ['timer', 'notify'],
+  ];
+  const layout = uncrossedLayout(
+    services.map(id => ({ id, type: 'backend', label: id, size: [144, 60] })),
+    links.map(([from, to], i) => ({ id: 'c' + i, from, to, label: 'Fetch data' })),
+    [['gateway', 'render', 'auth', 'timer', 'batch', 'update']],
+  );
+  assert.ok(layout.connections.every(route => route.points.length <= 3));
+  assert.ok(layout.connections.filter(route => route.points.length === 2).length >= links.length / 2);
+});
+
 test('several client frames can face a shared subsystem without stretching its internal links', () => {
   const services = ['app', 'edit', 'main', 'thumb', 'prefs', 'flow', 'icon', 'read',
     'check', 'formats', 'view', 'query', 'config', 'input', 'file'];

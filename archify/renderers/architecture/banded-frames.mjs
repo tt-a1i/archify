@@ -17,6 +17,25 @@ function frameBands({ boxes, titles, viewBox: [widthPx, heightPx] }, connections
     adjacent.get(from).add(to);
     adjacent.get(to).add(from);
   }
+  if (groups.length === 1 && groups[0].length >= 4 && groups[0].length <= 10) {
+    // Rank the inside of the frame together with its clients and stores.
+    // Contracting it to a single vertex hides which paths share a sink.
+    const [core] = groups;
+    const clients = [], targets = [];
+    for (const [id, peers] of adjacent) {
+      if (core.includes(id)) continue;
+      if (!peers.size || [...peers].some(peer => !core.includes(peer))) return;
+      const receives = connections.some(c => c.to === id);
+      if (receives && connections.some(c => c.from === id)) return;
+      (receives ? targets : clients).push(id);
+    }
+    const sides = targets.filter(id => adjacent.get(id).size > 1)
+      .sort((a, b) => adjacent.get(b).size - adjacent.get(a).size).slice(0, 2);
+    const below = targets.filter(id => !sides.includes(id));
+    const width = Math.max(clients.length, below.length, Math.ceil(Math.sqrt(core.length)));
+    if (!clients.length || !sides.length || width > 4 || width >= core.length) return;
+    return { core, above: [], peers: clients.map(id => [id]), below, width, adjacent, sides };
+  }
   if (groups[0].length <= 2 && heightPx > 880 && heightPx > widthPx * 1.35
     && boxes.size >= 7 && boxes.size <= 14 && connections.length <= boxes.size + 3) {
     return { width: Math.ceil(Math.sqrt(boxes.size)), core: [...boxes.keys()],
@@ -84,7 +103,7 @@ function gridCost(cells, edges, fold) {
 // Swap cells within a band, including its empty slots. Try both orientations
 // and rotate the initial degree order to escape local minima. Keep client
 // frames contiguous. Only the cheapest distinct grids reach the router.
-function orders({ above, peers, core, below, width, adjacent, fold, sinks }, connections) {
+function orders({ above, peers, core, below, width, adjacent, fold, sinks, sides }, connections) {
   const cells = new Map([...adjacent.keys()].map(id => [id, { id }]));
   const edges = connections.map(c => [cells.get(c.from), cells.get(c.to)]);
   const front = peers.flat();
@@ -96,6 +115,11 @@ function orders({ above, peers, core, below, width, adjacent, fold, sinks }, con
   const layer = list => Array.from({ length: Math.ceil(list.length / width) * width },
     (_, i) => cells.get(list[i]) ?? {});
   const bands = [layer(above), layer(front), layer(core), layer(below)];
+  // Reserve the sides of the frame for the most heavily shared targets.
+  // The paths inside the frame are free to approach them from either row.
+  sides?.forEach((id, i) => {
+    Object.assign(cells.get(id), { x: i ? width : -1, y: 2 + (bands[2].length / width - 1) / 2 });
+  });
   const swaps = bands.flatMap(row => row.flatMap((a, i) => row.slice(i + 1).map(b => [a, b])));
   function exchange(a, b) {
     [a.x, b.x] = [b.x, a.x];
@@ -164,6 +188,38 @@ function packGrid(boxes, positions, gapX, gapY) {
   }));
 }
 
+function packSharedTargets(boxes, pos, { sides, core, peers, below, adjacent }) {
+  const inner = new Map([...boxes].filter(([id]) => !sides.includes(id)));
+  const cells = new Map([...pos].filter(([id]) => inner.has(id)));
+  const lane = 88;
+  const moved = packGrid(inner, cells, 8 * READABLE_FRAME_GAP, lane);
+  const cards = core.map(id => moved.get(id));
+  const left = Math.min(...cards.map(b => b.x));
+  const right = Math.max(...cards.map(b => b.x + b.width));
+  const ys = cards.map(b => b.cy);
+  const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  sides.forEach((id, i) => {
+    const box = boxes.get(id);
+    moved.set(id, move(box, i ? right + lane : left - lane - box.width, cy - box.height / 2));
+  });
+  // Peers with one common endpoint can face separate ports on that card.
+  for (const row of [peers.flat(), below]) {
+    if (row.length < 2) continue;
+    const anchors = new Set(row.flatMap(id => [...adjacent.get(id)]));
+    if (anchors.size !== 1) continue;
+    const [anchor] = anchors;
+    const gap = 4 * READABLE_FRAME_GAP;
+    const width = row.reduce((sum, id) => sum + moved.get(id).width + gap, -gap);
+    let x = moved.get(anchor).cx - width / 2;
+    for (const id of row) {
+      const box = moved.get(id);
+      moved.set(id, move(box, x, box.y));
+      x += box.width + gap;
+    }
+  }
+  return moved;
+}
+
 // A single caller may face a side port instead of going through a title.
 function reserveClientPorts(connections, moved, above, singles) {
   const reservedSides = new Map();
@@ -184,6 +240,20 @@ export function* frameBandPlacements(scene, connections) {
   if (!plan) return;
   const { boxes } = scene;
   const candidates = orders(plan, connections);
+  const seen = new Set();
+  function repeated(moved) {
+    const key = [...moved.values()].map(box => box.cx + ',' + box.cy).join('|');
+    if (seen.has(key)) return true;
+    seen.add(key);
+    return false;
+  }
+  if (plan.sides) {
+    for (const { pos } of candidates.slice(0, 24)) {
+      const moved = packSharedTargets(boxes, pos, plan);
+      if (!repeated(moved)) yield { moved, sides: true };
+    }
+    return;
+  }
   if (plan.fold || plan.sinks) {
     const split = Boolean(plan.sinks);
     const gap = split ? 8 * READABLE_FRAME_GAP : Math.min(112, Math.max(88, ...connections.map(horizontalLabelClearance)));
@@ -197,7 +267,6 @@ export function* frameBandPlacements(scene, connections) {
   const pitch = Math.max(...[...boxes.values()].map(b => b.width)) + 5 * READABLE_FRAME_GAP;
   const gap = Math.max(...[...boxes.values()].map(b => b.height)) + 9 * READABLE_FRAME_GAP;
   const singles = new Set(peers.filter(group => group.length === 1).flat());
-  const seen = new Set();
   for (const { pos } of candidates.slice(0, 8)) {
     for (const inset of [false, true]) {
       const moved = new Map();
@@ -210,9 +279,7 @@ export function* frameBandPlacements(scene, connections) {
         }
         moved.set(id, move(box, x * pitch - box.width / 2, y * gap - box.height / 2));
       }
-      const key = [...moved.values()].map(box => box.cx + ',' + box.cy).join('|');
-      if (seen.has(key)) continue;
-      seen.add(key);
+      if (repeated(moved)) continue;
       yield { moved, routingOptions: reserveClientPorts(connections, moved, above, singles) };
     }
   }
@@ -221,11 +288,17 @@ export function* frameBandPlacements(scene, connections) {
 // A fold is useful only if it substantially reduces scrolling and keeps
 // every path clear. For a busy shared frame, require less ink as well as
 // fewer crossings, even if one more route needs a third or fourth bend.
-export function improvesFrameBands(proposal, baseline, crossings, { fold, split }, originalHeight) {
+export function improvesFrameBands(proposal, baseline, crossings, { fold, split, sides }, originalHeight) {
   if (proposal.bends > baseline.bends + 2) return false;
   // A single service row can use facing ports on both sides. Reject a
   // compact grid if it needs a perimeter route or leaves a busy junction.
   if (split && (crossings > 2 || proposal.budget.maxBends > 2 || proposal.bends > baseline.bends)) return false;
+  // Spend extra width only for a clear, shorter drawing with no long detours.
+  if (sides && proposal.area > baseline.area) {
+    return baseline.crossings.length >= 4 && crossings === 0 && proposal.budget.maxBends <= 2
+      && proposal.bends < baseline.bends && proposal.spans.length <= baseline.spans.length * 0.8
+      && proposal.next.viewBox[1] <= originalHeight && proposal.area <= baseline.area * 1.25;
+  }
   if (fold) {
     return crossings === 0 && proposal.budget.maxBends <= 2
       && proposal.next.viewBox[1] <= originalHeight * 0.75

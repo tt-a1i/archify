@@ -167,7 +167,7 @@ export function createPlacementPasses({
     const plans = fitWidth ? alignFrameRows(initial, connections) : frameBandPlacements(initial, connections);
     for (const plan of plans) {
       const { moved, routingOptions, fold } = plan;
-      const frame = frameLayout(moved, baseline.area * (fold ? 1.25 : 1));
+      const frame = frameLayout(moved, baseline.area * (fold || plan.sides ? 1.25 : 1));
       if (!frame) continue;
       if (++attempts > 6) break;
       state.routedFrameLaneCandidates++;
