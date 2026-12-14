@@ -6,7 +6,7 @@ For a fresh candidate, read the shared rules from [Composition and meaning](#com
 
 Write one complete JSON document using the example for field shapes. Choose fresh IDs and wording in the reader's language. Set `meta.locale` explicitly. For Chinese use `zh-CN` or `zh-TW` as appropriate. Bare `zh` has no bundled viewer translation. Use a portable relative `.html` path in `meta.output` and the requested `meta.quality_profile` (default `showcase`). Start with automatic positions where supported. Omit optional geometry, animation, visual presets and legend overrides unless the request or meaning requires them. Preserve supplied constraints.
 
-Trace defaults with optional features off. Branch actions from the input each reads. Show required links, request and response directions, and guards on the canvas. For cards too, test one exception. Does one or every input trigger it? Is the limit per call? Follow errors through handlers to the caller's result. Omit unverified extras.
+Trace defaults with optional features off. Branch actions from the input each reads. Show required links, request and response directions, and guards on the canvas. Test one exception, including in cards. Does one or every input trigger it? Is the limit per call? Check “only” and “always” against bypass flags and alternate callers. For streams, distinguish what is sent immediately, buffered and finally stored. Follow errors through handlers to the caller's result. Omit unverified extras.
 
 For repository diagrams include `meta.repository` with a credential-free origin URL and 40-character revision. Put one to three inspected `sources` on each primary element. Cite the owner of each action with repository-relative `path` and `line`. Copy numbers from the pinned file, e.g. `git show <revision>:<path> | nl -ba`. Add `end_line` only for a range whose last line you saw. The end requested from a tool can exceed the file. Keep sources off edges and cards. Pass `--repo-root` to `finalize`.
 
@@ -16,6 +16,7 @@ For repository diagrams include `meta.repository` with a credential-free origin 
 
 Start a fresh Architecture with top-level `"layout": {"mode": "auto"}`. Use the matching showcase example for component and relationship fields. Write the components, relationships and real boundary memberships.
 
+- Label each component by its role. Use the sublabel for one distinguishing responsibility. Put long lists of providers, flags and implementation details in cards unless the reader needs them to follow a connection.
 - Omit `pos`, `row`, `col` and `size` on unplaced components so the renderer fits ordinary text and arranges the components. Omit `meta.viewBox` for intrinsic height and boundary `pad` for automatic spacing unless the user supplied them; preserve any user-supplied `meta.viewBox` or `pad` as written.
 - Preserve supplied positions in `pos` and use `mode: "grid"` for supplied row/column assignments. For manual positions or a measured conflict, see [Layout and routing](#layout-and-routing).
 - Leave adjacent request/reply directions automatic when no required side constraint prevents parallel straight lines. Preserve supplied side pins.
@@ -98,6 +99,8 @@ If using `semanticChecks`, derive `allowedRoots` and `allowedTerminals` from all
 Group lanes by responsibility or phase. Avoid one lane per step. Before drafting, check the lane names. Several commands run by one actor can share a lane. For example, put checks and planning on one row, authorized changes and undo on a second, and failure outcomes on a third. Use separate lanes for genuine handoffs. Put alternate entries before the step they feed. Keep a local failure beside its cause or in the recovery lane. An empty cell in an unrelated phase can imply a false handoff.
 
 **Default to a left-to-right main path.** Use columns 0–5. Advance one column per step in a lane. For longer paths, reuse a column at a real handoff to another lane, as in `0, 1 → 1, 2, 3, 4, 5`. Keep outcomes in distinct cells. If you include `mainPath`, list the forward node IDs in order and write each connecting edge. Put retries and returns in `edges`.
+
+When several steps share an exit, consider all its incoming edges before placing other outcomes. Leave a clear approach from each cause. For a fresh branch or failure, use `role` and a condition label. Omit `route`, `fromSide` and `toSide` unless supplied or needed for a measured conflict.
 
 Use optional `phases` only for distinct groups of columns. Both endpoints count. For example, `fromCol: 0, toCol: 1` covers columns 0 and 1, so the next phase starts at 2 or later.
 
