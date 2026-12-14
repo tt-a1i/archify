@@ -26,7 +26,7 @@ import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeItemAttrs, changeLegendEntries, changeNodeAttrs, changeReviewFor, isChangeMarked, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
 import { bandedLayout, resolveEntityPos } from '../erd/grid.mjs';
-import { needsGridPlacement, offerGridRepair, placementCandidates, selectGridPlan } from '../erd/grid-placement.mjs';
+import { compactGridPlacement, needsGridPlacement, offerGridRepair, placementCandidates, selectGridPlan } from '../erd/grid-placement.mjs';
 import {
   anchor,
   asArray,
@@ -57,7 +57,7 @@ import {
   segmentIntersectsRect,
 } from '../shared/geometry.mjs';
 import { createRouter, hasAuthoredLabelPlacement } from '../architecture/routing.mjs';
-import { canReplanGridRoutes, resolveGridCrossings } from '../architecture/grid-crossings.mjs';
+import { canReplanGridRoutes, depthOrderedPorts, resolveGridCrossings } from '../architecture/grid-crossings.mjs';
 import { labelFollowsRoute, relationshipsShareEndpoint } from '../architecture/routing-geometry.mjs';
 import { branchCorridors } from './branch-corridors.mjs';
 import { fallbackLabelRouteDistance, placeAutomaticLabels } from '../shared/automatic-labels.mjs';
@@ -70,7 +70,7 @@ import { sameEntry } from '../shared/path-semantics.mjs';
 
 let graphemeSegmenter;
 
-function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cells, headerGrowth }) {
+function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cells, headerGrowth, compactGap }) {
   const locale = cd.meta.locale;
   const qualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE || cd.meta?.quality_profile;
   const readerMinimumTextPx = 7.5;
@@ -81,7 +81,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
   // at one end and usually a label, and both need a corridor to sit in.
   const grid = {
     origin: [32, 40],
-    gapX: 128,
+    gapX: compactGap ?? 128,
     gapY: 84,
     typeW: 180,
     typeMaxW: 300,
@@ -284,9 +284,16 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
   // Only the measured copy receives cells. The diagram used for evidence,
   // source edits and repair probes remains exactly the author's input.
   if (!cells && needsGridPlacement(cd, inputTypes)) {
-    const placements = placementCandidates(measuredTypes, asArray(cd.relationships), grid, 9.5, 10);
-    return selectGridPlan(placements, placement =>
-      compileClass(cd, { template, sourceEvidence, discoverFixes, cells: placement }));
+    const edges = asArray(cd.relationships);
+    const placements = placementCandidates(measuredTypes, edges, grid, 9.5, 10);
+    const compile = (cells, compactGap) => compileClass(cd, { template, sourceEvidence, discoverFixes, cells, compactGap });
+    return selectGridPlan(placements, compile, () => {
+      if (cd.layout?.gapX !== undefined) return;
+      // Keep measured label gaps even on the tighter grid.
+      const gapX = grid.gapX / 2;
+      const alternate = compactGridPlacement(measuredTypes, edges, { ...grid, gapX }, 9.5);
+      if (alternate) return compile(alternate, gapX);
+    });
   }
   function labelColumnGaps() {
     if (!cells || cd.layout?.gapX !== undefined) return null;
@@ -531,6 +538,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       sideFor: (relationship, endpoint) => sideFor(relationship, endpoint, boxes),
       reservedSides,
       maxPortSpacing: PORT_SPACING,
+      portOrderFor: compactGap ? depthOrderedPorts(boxes) : null,
       minimumPortSpacing: headerGrowth ? MARKER_HEIGHT : 0,
       distinctAutomaticPorts: separateFallbackRoutes,
       // As for the ERD: re-plan a route against the complete scene when it crosses
@@ -952,7 +960,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       const needed = PORT_INSET * 2 + (count - 1) * MARKER_HEIGHT;
       growth.set(typeId, Math.max(growth.get(typeId) ?? 0, needed - extent));
     });
-    if (growth.size) return compileClass(cd, { template, sourceEvidence, discoverFixes, cells, headerGrowth: growth });
+    if (growth.size) return compileClass(cd, { template, sourceEvidence, discoverFixes, cells, headerGrowth: growth, compactGap });
   }
   const finalLabelRects = new Map(labelPlacement.labels.map(rect => [rect.relation, rect]));
 

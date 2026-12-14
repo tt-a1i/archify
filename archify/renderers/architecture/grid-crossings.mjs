@@ -2,6 +2,23 @@ import { hasAuthoredLabelPlacement, roundedPathSegments, routeBudgetMetrics } fr
 import { prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 import { hasAuthoredRouteGeometry, relationshipsShareEndpoint, routeLength } from './routing-geometry.mjs';
 
+export function depthOrderedPorts(boxes) {
+  const ranks = Object.fromEntries(['cx', 'cy'].map(axis => {
+    const coordinates = [...new Set([...boxes.values()].map(box => box[axis]))].sort((a, b) => a - b);
+    return [axis, new Map(coordinates.map((value, rank) => [value, rank]))];
+  }));
+  return (relationship, endpoint, side) => {
+    const box = boxes.get(endpoint === 'source' ? relationship.from : relationship.to);
+    const peer = boxes.get(endpoint === 'source' ? relationship.to : relationship.from);
+    const [along, depth] = (side === 'left' || side === 'right') ? ['cy', 'cx'] : ['cx', 'cy'];
+    const position = ranks[along].get(peer[along]);
+    const separation = Math.abs(ranks[depth].get(peer[depth]) - ranks[depth].get(box[depth]));
+    // The closer peer needs the port toward that row or column when two peers
+    // align. Leave the primary order intact for peers that do not align.
+    return position * (2 * boxes.size) - Math.sign(peer[along] - box[along]) * separation;
+  };
+}
+
 export function inspectGridRoutes(plan, relationships) {
   const paths = [];
   const pairs = [];

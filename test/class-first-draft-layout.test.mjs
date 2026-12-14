@@ -130,6 +130,29 @@ function gridDiagram(title, cells, relationships) {
   };
 }
 
+test('dense dependencies leave both supertype families above their children without crossing', async t => {
+  const names = ['Port', 'Service', 'Cache', 'Worker', 'Registry', 'History',
+    'Client', 'Controller', 'Provider', 'Index', 'Config'];
+  const inheritance = [['Service', 'Port'], ['Cache', 'Port'], ['Registry', 'Worker']];
+  const dependencies = [
+    ['Worker', 'Service'], ['Cache', 'History'], ['History', 'Client'], ['Service', 'Controller'],
+    ['Client', 'Provider'], ['Index', 'Service'], ['Config', 'Cache'], ['Provider', 'Service'],
+    ['History', 'Worker'], ['Client', 'Registry'],
+  ];
+  const diagram = gridDiagram('Task coordination', names.map(id => [id, id]), [
+    ...inheritance.map(([from, to]) => [from + to, from, to, 'inheritance']),
+    ...dependencies.map(([from, to]) => [from + to, from, to, 'dependency']),
+  ]);
+  const result = await render(diagram);
+  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const boxes = typeBoxes(result.html);
+  for (const [child, parent] of inheritance) assert.ok(boxes.get(child).y > boxes.get(parent).y);
+  assert.equal(routes(result.html).length, diagram.relationships.length);
+  assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+  assert.ok(routes(result.html).every(route => route.points.length <= 4));
+});
+
 test('a class draft without coordinates centres its supertype and keeps replayable cells outside the IR', async t => {
   const diagram = gridDiagram('Storage adapters', [
     ['local', 'Local'], ['storage', 'Storage'], ['remote', 'Remote'],

@@ -8,7 +8,7 @@ import { legendFootprint, measureLegend } from '../shared/legend.mjs';
 
 import { automaticPortSpread, arrowClassMap, chosenSide, labelPoint, legacyDefaultFromSide, legacyDefaultToSide, properSegmentIntersection, rectsOverlap, roundedPath, roundedPathSegments, routeBudgetMetrics, routePointsValue, segmentIntersectsRect, segmentRectClearance } from '../shared/geometry.mjs';
 import { createRouter } from '../architecture/routing.mjs';
-import { canReplanGridRoutes, resolveGridCrossings } from '../architecture/grid-crossings.mjs';
+import { canReplanGridRoutes, depthOrderedPorts, resolveGridCrossings } from '../architecture/grid-crossings.mjs';
 import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 
@@ -29,23 +29,6 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
     const to = entities.get(relationship.to);
     if (!from || !to) return undefined;
     return endpoint === 'source' ? legacyDefaultFromSide(from, to) : legacyDefaultToSide(from, to);
-  }
-
-  function depthOrderedPorts(entities) {
-    const ranks = Object.fromEntries(['cx', 'cy'].map(axis => {
-      const coordinates = [...new Set([...entities.values()].map(table => table[axis]))].sort((a, b) => a - b);
-      return [axis, new Map(coordinates.map((value, rank) => [value, rank]))];
-    }));
-    return (relationship, endpoint, side) => {
-      const table = entities.get(endpoint === 'source' ? relationship.from : relationship.to);
-      const peer = entities.get(endpoint === 'source' ? relationship.to : relationship.from);
-      const [along, depth] = isHorizontalSide(side) ? ['cy', 'cx'] : ['cx', 'cy'];
-      const position = ranks[along].get(peer[along]);
-      const separation = Math.abs(ranks[depth].get(peer[depth]) - ranks[depth].get(table[depth]));
-      // The closer peer needs the port toward that row or column when two peers
-      // align. Leave the primary order intact for peers that do not align.
-      return position * (2 * entities.size) - Math.sign(peer[along] - table[along]) * separation;
-    };
   }
 
   function outerRowRoutes({ entities, domainCaptions, viewBox }, portOrderFor) {

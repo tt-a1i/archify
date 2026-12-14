@@ -41,9 +41,26 @@ export function offerGridRepair(diagram, collection, errors, verify) {
 // Compare complete drawings, including markers and labels, only when
 // the estimated best arrangement still has a problem. If none passes,
 // the ordinary validator reports the best estimate's actual errors.
-export function selectGridPlan(placements, compile) {
+export function selectGridPlan(placements, compile, retry) {
   let best, fewest = Infinity, conflicts = Infinity;
-  for (const placement of placements) {
+  function tryAlternate() {
+    const next = retry?.();
+    retry = undefined;
+    if (!next?.automaticGridFits()) return;
+    // Count all visible crossings, even at branches with a common end.
+    const routes = inspectGridRoutes(next.plan, next.relationships);
+    if (routes?.crossings !== 0) return;
+    if (fewest === Infinity) return next;
+    const previous = inspectGridRoutes(best.plan, best.relationships);
+    if (routes.bends <= previous.bends && routes.maxBends <= previous.maxBends) return next;
+  }
+  for (const [index, placement] of placements.entries()) {
+    // If both leading estimates fail, try a different search before
+    // routing more permutations of the same grid.
+    if (index === 2 && retry && fewest === Infinity) {
+      const alternate = tryAlternate();
+      if (alternate) return alternate;
+    }
     const candidate = compile(placement);
     if (placements.length === 1) return candidate;
     best ??= candidate;
@@ -58,7 +75,7 @@ export function selectGridPlan(placements, compile) {
     }
     if (!fewest && !conflicts) break;
   }
-  return best;
+  return fewest ? tryAlternate() ?? best : best;
 }
 
 function indexedEdges(boxes, relationships, labelGap) {
@@ -111,7 +128,7 @@ function initialOrders(count, links) {
 // Compare cells cheaply before doing actual port, marker and label work.
 // A crossed pair costs more than several diagonal links, and putting a
 // supertype below its children costs more than any one crossing.
-function gridCost(boxes, links, grid, cols, rows, widthLimit, centreHubs = false) {
+function gridCost(boxes, links, grid, cols, rows, widthLimit, { centreHubs, sameRowPenalty = 110 } = {}) {
   const x = [], y = [];
   const widths = Array(cols), heights = Array(rows);
   const gaps = links.some(link => link.gap) ? Array(cols - 1) : null;
@@ -173,7 +190,7 @@ function gridCost(boxes, links, grid, cols, rows, widthLimit, centreHubs = false
         const start = y[from] * cols + x[from];
         for (let j = 1; j < distance; j++) if (order[start + j * step] >= 0) cost += 17;
       }
-      if (generalization) cost += (dy >= 0 ? 110 + dy * 18 : 0) + across * 1.5;
+      if (generalization) cost += (dy > 0 ? 110 + dy * 18 : dy === 0 ? sameRowPenalty : 0) + across * 1.5;
       else cost += (dx < 0 ? 0.25 : 0) + (dy < 0 ? 0.18 : 0);
     }
     for (const [parent, group] of children) {
@@ -231,6 +248,70 @@ function assignCells(order, cols) {
     if (index >= 0) cells[index] = { row: Math.floor(slot / cols), col: slot % cols };
   });
   return cells;
+}
+
+// A greedy swap can't free two occupied lanes if the first move costs
+// more than it saves. Use a short tabu search: allow uphill moves, but
+// keep the two moved types in place for the next two steps.
+function exploreSwaps(order, cost) {
+  const freeAt = [];
+  const swap = (a, b) => { [order[a], order[b]] = [order[b], order[a]]; };
+  let best = order.slice(), lowest = cost(order);
+  for (let step = 0; step < 64; step++) {
+    let left, right, value = Infinity;
+    for (let a = 0; a < order.length; a++) {
+      if (freeAt[order[a]] > step) continue;
+      for (let b = a + 1; b < order.length; b++) {
+        if (order[a] === order[b] || freeAt[order[b]] > step) continue;
+        swap(a, b);
+        const next = cost(order, value);
+        swap(a, b);
+        if (next < value - 0.0001) {
+          left = a;
+          right = b;
+          value = next;
+        }
+      }
+    }
+    if (left === undefined) break;
+    for (const i of [order[left], order[right]]) if (i >= 0) freeAt[i] = step + 3;
+    swap(left, right);
+    if (value < lowest) {
+      lowest = value;
+      best = order.slice();
+    }
+  }
+  improve(best, cost);
+  return best;
+}
+
+export function compactGridPlacement(boxes, relationships, grid, minimumFont) {
+  const count = boxes.length;
+  if (relationships.length < count || !canSearchGrid(count, relationships)) return;
+  const degree = new Map(boxes.map(box => [box.id, { total: 0, outgoing: 0 }]));
+  if (degree.size !== count) return;
+  for (const { from, to } of relationships) {
+    if (from === to || !degree.has(from) || !degree.has(to)) return;
+    degree.get(from).total++;
+    degree.get(to).total++;
+    degree.get(from).outgoing++;
+  }
+  // Put hubs and the largest types first so declaration order doesn't
+  // choose which side of a busy corridor gets the most space.
+  const sorted = boxes.slice().sort((a, b) => degree.get(b.id).total - degree.get(a.id).total
+    || degree.get(b.id).outgoing - degree.get(a.id).outgoing || b.height - a.height || b.width - a.width);
+  const links = indexedEdges(sorted, relationships).sort((a, b) => a.from - b.from || a.to - b.to);
+  const cols = Math.min(4, Math.ceil(Math.sqrt(count)));
+  const rows = Math.floor(count / cols) + 1; // leave at least one empty slot
+  const order = initialOrders(count, links)[1].order;
+  while (order.length < rows * cols) order.push(-1);
+  const limit = minimumFont * DESKTOP_READER_DIAGRAM_WIDTH / MIN_PROJECTED_NODE_TEXT_PX;
+  // A subtype may temporarily pass beside its parent during a swap,
+  // but the finished plan must still have every parent above its children.
+  const cost = gridCost(sorted, links, grid, cols, rows, limit, { centreHubs: true, sameRowPenalty: 8 });
+  const cells = centreParents(assignCells(exploreSwaps(order, cost), cols), links);
+  if (links.some(link => link.generalization && cells[link.from].row <= cells[link.to].row)) return;
+  return boxes.map(box => cells[sorted.indexOf(box)]);
 }
 
 // With an even number of siblings the centre of a hierarchy can be
@@ -306,7 +387,7 @@ export function placementCandidates(boxes, relationships, grid, minimumFont, max
         const order = [...seed.order, ...Array(rows * cols - count).fill(-1)];
         // Explore a second objective on the chain order only. Rank the
         // resulting layout on the same scale as the three other orders.
-        improve(order, seed.centreHubs ? gridCost(boxes, links, grid, cols, rows, limit(minimumFont), true) : cost);
+        improve(order, seed.centreHubs ? gridCost(boxes, links, grid, cols, rows, limit(minimumFont), seed) : cost);
         const value = cost(order);
         const cells = centreParents(assignCells(order, cols), links);
         const inverted = links.filter(link => link.generalization && cells[link.from].row <= cells[link.to].row).length;
