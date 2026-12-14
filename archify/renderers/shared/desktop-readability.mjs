@@ -2,6 +2,7 @@ export const DESKTOP_READABILITY_VIEWPORT = Object.freeze({ width: 1440, height:
 export const DESKTOP_READER_MIN_WIDTH = 960;
 export const DESKTOP_READER_HORIZONTAL_CHROME = 30;
 export const DESKTOP_READER_DIAGRAM_WIDTH = DESKTOP_READER_MIN_WIDTH - DESKTOP_READER_HORIZONTAL_CHROME;
+export const LIFECYCLE_TEXT_FLOOR = Object.freeze({ title: 12, detail: 10 });
 export const MIN_PROJECTED_NODE_TEXT_PX = 6;
 export const DECLARED_WIDE_READER_CONTRACT = 'declared-wide-v1';
 export const DECLARED_WIDE_READER_RATIO = 1.55;

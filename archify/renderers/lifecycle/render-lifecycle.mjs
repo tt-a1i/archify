@@ -14,30 +14,31 @@ import { addCardBackedLabelRepair, addCardBackedSublabelRepair, addEndpointRefer
   applyRepairChanges, endpointReferenceSearch,
   oneEditAway, referenceProbe, repairOutputIsClean, groupedReferenceDiagnostics } from '../shared/reference-repair.mjs';
 import { legendFootprint, resolveLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
-import { availableNodeTextWidth, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
+import { availableNodeTextWidth, minimumNodeTextWidth, nodeLabelLayout, twoLineText } from '../shared/text-fit.mjs';
 import { brandMarkFor, brandTopRailProblem } from '../shared/brand-marks.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { layoutReportFromSvg } from '../shared/layout-report.mjs';
 import { changeEdgeAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeReviewFor, reviewLegendEntries, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { fixedArrowheadScales, maskCoversArrowhead } from '../shared/arrowhead.mjs';
-import { DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX } from '../shared/desktop-readability.mjs';
+import { LIFECYCLE_TEXT_FLOOR, DESKTOP_READABILITY_VIEWPORT, DECLARED_WIDE_REFERENCE_BODY_HORIZONTAL_PX, DECLARED_WIDE_REFERENCE_DIAGRAM_HORIZONTAL_PX } from '../shared/desktop-readability.mjs';
 import {
   asArray, collectAmbiguousCorridors, collectRouteRhythmIssues, rectsOverlap, properSegmentIntersection,
   segmentRectClearance, polylineSegments, roundedPath, roundedPathSegments, routePointsValue, arrowClassMap, edgeLabelAccent,
 } from '../shared/geometry.mjs';
 import { drawnPathRectClearance, visibleCrossings } from '../shared/route-crossings.mjs';
 import { prepareRouteInk, routeInkStaysClear } from '../shared/route-proposal-clearance.mjs';
+import { terminalGrid } from './terminal-grid.mjs';
 import { planUnderpasses } from './lifecycle-underpasses.mjs';
 import { captionRuns, LABEL_FONT, LINE_STEP, measureCaption, NOTE_FONT } from './lifecycle-captions.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
 
 // Lifecycle v3 draws one shape: the main path as a left-to-right row, loops
 // back to earlier phases as arcs above it, and every other state (exits,
-// waiting or recovery states) in one row below the phase it branches from.
+// waiting or recovery states) below its source, packing wide terminal fans into a grid.
 // Geometry is derived from that structure alone; there are no routing controls.
 
-const TEXT = { labelPreferred: 12, labelMinimum: 10, sublabelPreferred: 9, sublabelMinimum: 8, tagPreferred: 8, tagMinimum: 7, step: 8 };
-const STATE_H = 64;
+const TEXT = { labelPreferred: 12, labelMinimum: 12, sublabelPreferred: 10, sublabelMinimum: 10, tagPreferred: 10, tagMinimum: 10, step: 10 };
+const BASE_STATE_HEIGHT = 64;
 const STATE_MIN_W = 140;
 const STATE_MAX_W = 220;
 const MARGIN_TOP = 28;
@@ -50,6 +51,7 @@ const FRAME_PAD = 10;
 const ARC_BASE = 30;
 const ARC_STEP = 24;
 const TRACK_STEP = 18;
+const ROW_GAP = 44;
 const LABEL_GAP = 6;
 const CLEARANCE = 5;
 const SPACING_ROUNDS = 5;
@@ -91,36 +93,56 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   const legendEntries = legendCatalog();
   const transitionMarkerScales = fixedArrowheadScales(changeMarkerDefinitions(changeReview, { connector: true }));
 
+  let STATE_H = BASE_STATE_HEIGHT;
+  const wrapped = new Map();
   validateStructure();
 
   // ---------------------------------------------------------------- measure
 
   function stateLabels(state) {
     const icon = state.icon ?? (QUIET_TYPES.has(state.type) ? (isFinal(state) ? 'stop' : 'none') : undefined);
-    return nodeLabelLayout(state, TEXT, { icon });
+    const layout = nodeLabelLayout(state, TEXT, { icon, fullWidthContext: fullContext });
+    const lines = wrapped.get(state.id);
+    if (lines) {
+      let offset = -lines.size * 8.5;
+      for (const key of ['title', 'sublabel', 'tag']) {
+        if (!layout.rows[key]) continue;
+        if (lines.has(key)) {
+          const { parts, preferredWidth, advance } = lines.get(key);
+          Object.assign(layout.rows[key], { parts, preferredWidth, advance, length: null });
+          layout.rows[key].y += 8.5;
+        }
+        layout.rows[key].y += offset;
+        if (lines.has(key)) offset += 17;
+      }
+    }
+    return layout;
   }
 
   function preferredWidth(state) {
     const { rows } = stateLabels({ ...state, width: STATE_MAX_W, height: STATE_H });
     const need = row => row ? row.preferredWidth + STATE_MAX_W - row.limit : 0;
-    // Compact only after normal sizing fails. Use the same space for
-    // the icon, brand and drilldowns as the final card.
-    if (reflow) {
-      const compact = (row, preferred, minimum) => row
-        ? row.preferredWidth * minimum / preferred + STATE_MAX_W - row.limit : 0;
-      // Shrinking one sublabel lowers the readable width budget for the
-      // whole diagram. Try trading spare padding for its full line first.
-      const maxWidth = fullContext ? STATE_MAX_W + rows.title.x : STATE_MAX_W;
-      const minWidth = onSpine(state.id) && !packed && !fullContext ? 124 : 104;
-      return Math.ceil(Math.min(maxWidth, Math.max(minWidth,
-        compact(rows.title, TEXT.labelPreferred, TEXT.labelMinimum),
-        fullContext ? need(rows.sublabel) : compact(rows.sublabel, TEXT.sublabelPreferred, TEXT.sublabelMinimum),
-        compact(rows.tag, TEXT.tagPreferred, TEXT.tagMinimum))));
-    }
-    return Math.ceil(Math.min(STATE_MAX_W, Math.max(STATE_MIN_W,
-      need(rows.title), need(rows.sublabel), need(rows.tag))));
+    const minWidth = !reflow ? STATE_MIN_W : onSpine(state.id) && !packed && !fullContext ? 124 : 104;
+    return Math.ceil(Math.max(minWidth, need(rows.title), need(rows.sublabel), need(rows.tag)));
   }
 
+  // Keep three-row cards within their usual width by wrapping details at
+  // whole words. Reserve the extra baselines before computing any ports.
+  for (const state of states.values()) {
+    if (!state.tag) continue;
+    const { rows } = stateLabels({ ...state, width: STATE_MAX_W, height: BASE_STATE_HEIGHT });
+    const lines = new Map();
+    for (const key of ['sublabel', 'tag']) {
+      const row = rows[key];
+      if (!row?.length) continue;
+      const split = twoLineText(row, row.font, row.font, row.font, /\s+/gu);
+      if (split) lines.set(key, split);
+    }
+    if (lines.size) {
+      wrapped.set(state.id, lines);
+      STATE_H = Math.max(STATE_H, BASE_STATE_HEIGHT + 17 * lines.size);
+    }
+  }
   for (const state of states.values()) {
     state.width = preferredWidth(state);
     state.height = STATE_H;
@@ -129,7 +151,9 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const { rows } = stateLabels(state);
     return [rows.title.font, rows.sublabel?.font ?? Infinity];
   }));
-  const readableWidthBudget = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH * smallestText / MIN_PROJECTED_NODE_TEXT_PX);
+  const desktopWidth = DESKTOP_READABILITY_VIEWPORT.width - DECLARED_WIDE_REFERENCE_BODY_HORIZONTAL_PX
+    - DECLARED_WIDE_REFERENCE_DIAGRAM_HORIZONTAL_PX;
+  const readableWidthBudget = Math.floor(desktopWidth * Math.min(smallestText / LIFECYCLE_TEXT_FLOOR.detail, TEXT.labelMinimum / LIFECYCLE_TEXT_FLOOR.title));
 
   const hasLabel = (transition) => Boolean(transition.label || transition.note);
 
@@ -183,6 +207,10 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     ? mainPath.map((id) => states.get(id))
     : [...states.values()].filter((state) => depthOf(state.id) === row)));
   const offStates = rows.slice(1).flat();
+  const lowerBudget = readableWidthBudget - 2 * MARGIN_X;
+  const grid = !compactSpine && rows[1]?.reduce((w, state) => w + state.width + ROW_GAP, -ROW_GAP) > lowerBudget
+    ? terminalGrid(rows[1], transitions, lowerBudget, ROW_GAP, STATE_H) : null;
+  const slots = new Map(grid?.slots.map(slot => [slot.state.id, slot]));
 
   const kindOf = new Map(transitions.map((transition) => {
     const [from, to] = [depthOf(transition.from), depthOf(transition.to)];
@@ -261,9 +289,10 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const fitted = fitBranches();
     if (fitted) return fitted;
   }
+  const tightRows = shortRows || (rowCount >= 4 && lifecycle.cards?.length);
   const baseSpacing = {
-    spineGap: compactSpine ? 40 : 72, rowGap: 44,
-    drop: shortRows ? STATE_H / 2 : 58, firstTrack: shortRows ? PORT_PAD : 34,
+    spineGap: compactSpine ? 40 : 72, rowGap: ROW_GAP,
+    drop: tightRows ? STATE_H / 2 : 58, firstTrack: tightRows ? PORT_PAD : 34,
   };
   let spacing = baseSpacing;
   let geometry;
@@ -649,7 +678,9 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
         requestPort(connector.upperId, 'bottom', connector, connector.underpass.x, connector.order);
         requestPort(connector.lowerId, 'bottom', connector, connector.underpass.x, connector.order);
       } else if (connector.kind === 'single') {
-        requestPort(connector.upperId, 'bottom', connector, cx(connector.lowerId), connector.order);
+        const slot = slots.get(connector.lowerId);
+        const destination = slot?.row ? slot.state.x - slot.inset : cx(connector.lowerId);
+        requestPort(connector.upperId, 'bottom', connector, destination, connector.order);
         requestPort(connector.lowerId, 'top', connector, cx(connector.upperId), connector.order);
       } else if (connector.kind === 'frame') {
         requestPort(connector.lowerId, 'top', connector, connector.rect.x + connector.rect.width / 2, connector.order);
@@ -703,7 +734,8 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
         pass.x = Math.max(pass.low, Math.min(pass.high, top));
         if (pass.x !== top && Math.abs(pass.x - top) < 16) pass.x = Math.max(pass.low, Math.min(pass.high, top + Math.sign(pass.x - top) * 16));
       }
-      const bottom = pass ? pass.x : portOf(connector.lowerId, 'top', connector).x;
+      const slot = slots.get(connector.lowerId);
+      const bottom = slot?.row ? slot.state.x - slot.inset : pass ? pass.x : portOf(connector.lowerId, 'top', connector).x;
       return { connector, tops: [top], bottoms: [bottom], lo: Math.min(top, bottom), hi: Math.max(top, bottom), straight: Math.abs(top - bottom) < 0.5 };
     });
     for (const connector of connectors.filter(c => c.underpass)) {
@@ -718,11 +750,11 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const trackY = [];
     for (let row = 0; row < rowCount; row += 1) {
       for (const state of rows[row]) {
-        state.y = rowTop[row];
+        state.y = rowTop[row] + (slots.get(state.id)?.y ?? 0);
         state.height = rowHeights[row];
-        state.cy = rowTop[row] + state.height / 2;
+        state.cy = state.y + state.height / 2;
       }
-      const bottom = rowTop[row] + rowHeights[row];
+      const bottom = rowTop[row] + Math.max(rowHeights[row], row === 1 && grid ? grid.height : 0);
       // The compact option reserves frame padding only below the main
       // path. Lower tracks already reserve the measured caption heights.
       const inset = firstTrack + (shortRows && row > 0 ? 0 : frameClearance);
@@ -746,6 +778,11 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       }
       trackY[row] = (track) => bottom + inset + track * TRACK_STEP;
       if (row + 1 < rowCount) rowTop.push((count ? trackY[row](count - 1) : bottom + inset) + drop);
+    }
+    if (grid) {
+      const first = grid.slots[0].state;
+      frames.push({ x: first.x - grid.slots[0].x - framePad, y: first.y - framePad,
+        width: grid.width + 2 * framePad, height: grid.height + 2 * framePad, direction: grid.direction });
     }
     const rowBottom = (row) => rowTop[row] + rowHeights[row];
 
@@ -786,7 +823,12 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
         const [bottom] = run.bottoms;
         const start = connector.kind === 'frame' ? connector.rect.y + connector.rect.height : upper;
         const down = run.straight ? [[top, start], [top, lower]] : [[top, start], [top, y], [bottom, y], [bottom, lower]];
-        if (connector.underpass) {
+        const slot = slots.get(connector.lowerId);
+        if (slot?.row) {
+          down.pop();
+          down.push([bottom, slot.state.cy], [slot.state.x, slot.state.cy]);
+          routes.set(connector.transition, { points: down, segment: down.length - 3, labelMode: 'beside' });
+        } else if (connector.underpass) {
           const last = connector.underpass.run;
           const [, endX] = last.tops;
           const railY = trackY[gap + 1](last.track);
@@ -933,7 +975,12 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   // Each lower row starts every state under the states it connects to in the
   // row above; overlapping blocks merge and centre on their combined ideal.
   function placeRow(row, rowGap, blocked) {
-    const members = rows[row];
+    const members = rows[row].filter(state => !slots.has(state.id));
+    if (grid && row === 1) {
+      // Lay out the frame as one block alongside its neighbours.
+      const first = grid.slots[0].state;
+      members.push({ id: first.id, width: grid.width });
+    }
     const ideal = new Map();
     for (const state of members) {
       const xs = transitions.flatMap((transition) => {
@@ -1057,6 +1104,12 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
           member.x = x - width / 2 + member.offset;
           member.cx = member.x + member.width / 2;
         }
+      }
+    }
+    if (grid && row === 1) {
+      for (const slot of grid.slots) {
+        slot.state.x = members.at(-1).x + slot.x;
+        slot.state.cx = slot.state.x + slot.state.width / 2;
       }
     }
   }
@@ -1200,6 +1253,22 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       const state = states.get(lowerId);
       const targets = group.map((port) => port.key?.kind === 'single'
         ? ports.get(`${port.key.upperId}|bottom`)?.get(port.key)?.x : undefined);
+      // Move a complete bundle within the overlap of both cards before
+      // introducing bends. Keep the upper ports clear of unrelated exits.
+      if (group.length > 1 && targets.every(Number.isFinite) && group.every(p => p.key.upperId === group[0].key.upperId)) {
+        const upperId = group[0].key.upperId;
+        const shift = Math.max(state.x + PORT_PAD - targets[0],
+          Math.min(0, state.x + state.width - PORT_PAD - targets.at(-1)));
+        const upperPorts = ports.get(`${upperId}|bottom`);
+        const upper = states.get(upperId);
+        if (shift && targets.every((x, i) => x + shift >= upper.x + PORT_PAD && x + shift <= upper.x + upper.width - PORT_PAD
+            && x + shift >= state.x + PORT_PAD && x + shift <= state.x + state.width - PORT_PAD
+            && [...upperPorts.keys()].every(key => group.some(p => p.key === key) || Math.abs(upperPorts.get(key).x - x - shift) >= 12)
+            && (!i || x - targets[i - 1] >= 12))) {
+          group.forEach((port, i) => { port.x = upperPorts.get(port.key).x = targets[i] + shift; });
+          continue;
+        }
+      }
       if (targets.every((x, index) => Number.isFinite(x)
         && x >= state.x + PORT_PAD - 8 && x <= state.x + state.width - PORT_PAD + 8
         && (index === 0 || x - targets[index - 1] >= 12))) {
@@ -1453,7 +1522,8 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     authoredStates.forEach((state, index) => {
       const brandRail = brandTopRailProblem(state, preferredWidth(state), TEXT.labelMinimum, 'State');
       if (brandRail) problems.push(brandRail);
-      for (const [field, name, minimum] of [['label', 'Label', TEXT.labelMinimum], ['sublabel', 'Sublabel', TEXT.sublabelMinimum], ['tag', 'Tag', TEXT.tagMinimum]]) {
+      // Preserve the v3 input limits independently of the larger rendered cards.
+      for (const [field, name, minimum] of [['label', 'Label', 10], ['sublabel', 'Sublabel', 8], ['tag', 'Tag', 7]]) {
         const value = state[field];
         const needed = Math.ceil(minimumNodeTextWidth(value || '', minimum));
         const available = availableNodeTextWidth(STATE_MAX_W) - (field === 'label' && brandMarkFor(state) ? 26 : 0);
@@ -1940,10 +2010,11 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   function renderSvg() {
     const junctions = geometry.junctions.map(([x, y]) => `        <circle cx="${x}" cy="${y}" r="${JUNCTION_DOT_RADIUS}" data-lifecycle-junction="" data-connector-junction="branch" class="m-default" stroke="var(--mask)" stroke-width="${JUNCTION_HALO_WIDTH * 2}" paint-order="stroke" aria-hidden="true"/>`).join('\n');
     const ports = portDotRoutes(transitions.map(transition => geometry.routes.get(transition)));
-    const frames = geometry.frames.map((rect) => `        <rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" rx="14" data-lifecycle-frame="" fill="none" stroke="var(--arrow)" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="1.5 3.5" stroke-linecap="round" aria-hidden="true"/>`).join('\n');
-    const fitCards = lifecycle.cards?.length ? ' data-reader-fit-cards=""' : '';
-    const reading = reflow ? ' data-reader-min-text="8" data-reader-primary-text="11"' : '';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-reader-fit="intrinsic-height"${fitCards}${reading} data-lifecycle-layout="main-path-v3" ${svgRootAttrs(lifecycle.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="walk">
+    const frames = geometry.frames.map((rect) => `        <rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" rx="14" data-lifecycle-frame=""${rect.direction ? ` data-terminal-flow="${rect.direction}"` : ''} fill="none" stroke="var(--arrow)" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="1.5 3.5" stroke-linecap="round" aria-hidden="true"/>`).join('\n');
+    const fitCards = !grid && lifecycle.cards?.length ? ' data-reader-fit-cards=""' : '';
+    const reading = ` data-reader-min-text="${LIFECYCLE_TEXT_FLOOR.detail}" data-reader-primary-text="${LIFECYCLE_TEXT_FLOOR.title}"`;
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-reader-fit="width-first"${fitCards}${reading} data-lifecycle-layout="main-path-v3" ${svgRootAttrs(lifecycle.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="walk">
+${legendEntries.length ? '        <style>svg[data-lifecycle-layout] [data-legend-count-badge] text { font-size: 10px }</style>' : ''}
 ${svgAccessibleText(lifecycle.meta, 'lifecycle')}
 ${renderDefinitions(changeMarkerDefinitions(changeReview, { connector: true }), { connector: true })}
 

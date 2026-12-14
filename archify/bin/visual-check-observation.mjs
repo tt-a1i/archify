@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
-import { MIN_PROJECTED_NODE_TEXT_PX } from '../renderers/shared/desktop-readability.mjs';
+import { DESKTOP_READABILITY_VIEWPORT, LIFECYCLE_TEXT_FLOOR, MIN_PROJECTED_NODE_TEXT_PX } from '../renderers/shared/desktop-readability.mjs';
 import { publishedBrowserEvidenceReceipts } from './visual-check-state.mjs';
 import { failureDiagnostic, viewportSubject } from './visual-check-diagnostics.mjs';
 
@@ -26,11 +26,19 @@ export function observation({ width, height, theme, metrics }) {
   const minimumProjectedEdgeTextPx = metrics.minimumProjectedEdgeTextPx == null
     ? null
     : Number(metrics.minimumProjectedEdgeTextPx);
+  const lifecycleFailures = [];
+  if (metrics.diagramType === 'lifecycle' && width === DESKTOP_READABILITY_VIEWPORT.width
+      && height === DESKTOP_READABILITY_VIEWPORT.height) {
+    for (const [role, displayedPx] of Object.entries(metrics.firstScreen?.minimumDisplayedPx ?? {})) {
+      const requiredPx = role === 'nodeTitle' ? LIFECYCLE_TEXT_FLOOR.title : LIFECYCLE_TEXT_FLOOR.detail;
+      if (displayedPx != null && displayedPx < requiredPx) lifecycleFailures.push({ role, displayedPx, requiredPx });
+    }
+  }
   const projectedReadabilityOk = minimumProjectedNodeTextPx == null
     || minimumProjectedNodeTextPx >= MIN_PROJECTED_NODE_TEXT_PX;
   const { qualityProfile, primaryLabelCollisions = [] } = metrics;
   const showcase = qualityProfile === 'showcase';
-  const readabilityOk = projectedReadabilityOk && (!showcase || primaryLabelCollisions.length === 0);
+  const readabilityOk = projectedReadabilityOk && !lifecycleFailures.length && (!showcase || primaryLabelCollisions.length === 0);
   const readerLayout = metrics.readerLayout || null;
   const readerOverflow = metrics.readerOverflow || null;
   const readerFit = metrics.readerFit || null;
@@ -98,6 +106,7 @@ export function observation({ width, height, theme, metrics }) {
     minimumProjectedNodeTextDetail: metrics.minimumProjectedNodeTextDetail || null,
     minimumProjectedNodeTextOwner: metrics.minimumProjectedNodeTextOwner || null,
     minimumRequiredNodeTextPx: MIN_PROJECTED_NODE_TEXT_PX,
+    ...(lifecycleFailures.length ? { lifecycleFailures } : {}),
     readabilityOk,
     hasLegend: Boolean(metrics.hasLegend),
     hasNavigationDock: Boolean(metrics.hasNavigationDock),
@@ -348,6 +357,15 @@ export function observationDiagnostics({ artifact, allObservations, readabilityO
     }
   }
   for (const entry of readabilityObservations) {
+    for (const failure of entry.lifecycleFailures ?? []) {
+      diagnostics.push(failureDiagnostic({
+        code: 'viewer/projected-text-readability',
+        message: `Lifecycle ${failure.role} displays below ${failure.requiredPx}px at ${entry.width}x${entry.height}.`,
+        subject: viewportSubject(artifact, entry),
+        evidence: failure,
+        supportedFixes: [`Reflow the lifecycle at its source text sizes, then rerun ${command}`],
+      }));
+    }
     if (entry.minimumProjectedNodeTextPx == null || entry.minimumProjectedNodeTextPx >= entry.minimumRequiredNodeTextPx) continue;
     diagnostics.push(failureDiagnostic({
       code: 'viewer/projected-text-readability',

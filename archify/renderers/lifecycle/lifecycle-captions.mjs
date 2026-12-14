@@ -2,7 +2,7 @@ import { esc, textUnits } from '../shared/utils.mjs';
 import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
 
 export const LABEL_FONT = 10;
-export const NOTE_FONT = 9;
+export const NOTE_FONT = 10;
 export const LINE_STEP = 12;
 const MAX_LINES = 6;
 const MAX_WRAP_WIDTH = 320;
@@ -55,7 +55,9 @@ export function measureCaption(edge, maxWidth = Infinity) {
     return measureCaption(edge, wider);
   }
   const labelWidth = Math.ceil(padding + Math.max(0, ...labels.map(line => textUnits(line) * LABEL_FONT * 0.6)));
-  const width = Math.max(labelWidth, Math.ceil(padding + Math.max(0, ...notes.map(line => textUnits(line) * NOTE_FONT * 0.6))));
+  // Reserve 0.4em for spaces in proportional notes, 0.6em per other unit.
+  const noteWidth = line => (textUnits(line) * 0.6 - (line.match(/ /g)?.length ?? 0) * 0.2) * NOTE_FONT;
+  const width = Math.max(labelWidth, Math.ceil(padding + Math.max(0, ...notes.map(noteWidth))));
   const height = count => 16 + Math.max(0, count - 1) * LINE_STEP;
   return { width, height: height(labels.length + notes.length), labels, notes, read: { width: labelWidth, height: height(labels.length) } };
 }

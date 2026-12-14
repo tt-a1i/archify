@@ -79,7 +79,7 @@ test('Lifecycle notes retain their content and reading depth with readable Full-
         })) };
       })()`);
       assert.equal(read.detail, 'read');
-      await checkReadLabelClip(browser, 'cancel-2', 'inset(0px 58px 12px round 8px) fill-box');
+      await checkReadLabelClip(browser, 'cancel-2', 'inset(0px 64.5px 12px round 8px) fill-box');
       assertPrimaryLabel(read.primary);
       assert.deepEqual(read.notes.map(({ id, label, note }) => ({ id, label, note })), expected);
       for (const note of read.notes) {

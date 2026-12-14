@@ -311,7 +311,7 @@ test('a self-loop retry can recover an over-budget layout and preserves failures
   const validate = fastShowcase(t, 'lifecycle');
   const rejected = await validate(doc);
   const { evidence } = failedDiagnostic(rejected, 'lifecycle/too-wide');
-  assert.equal(evidence.budgetPx, 1550);
+  assert.equal(evidence.budgetPx, 1346);
   assert.ok(evidence.viewBoxWidth > evidence.budgetPx);
   const unplaced = rejected.diagnostics.filter(issue => issue.code === 'lifecycle/label-unplaced');
   assert.deepEqual(unplaced.map(({ subject }) => [subject.from, subject.to]), [['e', 'e'], ['a', 'a']]);
@@ -1047,7 +1047,7 @@ test('an inherently too-wide lifecycle reports its budget and bounded spacing ad
   assert.ok(diagnostic, result.stdout);
   assert.ok(diagnostic.evidence.viewBoxWidth > diagnostic.evidence.budgetPx);
   assert.equal(diagnostic.evidence.spineFloorPx, 1400);
-  assert.equal(diagnostic.evidence.budgetPx, 1395);
+  assert.equal(diagnostic.evidence.budgetPx, 1346);
   assert.ok(diagnostic.evidence.spacingWideners.length > 0);
   assert.match(diagnostic.supportedFixes[0], /main-path gap growth is bounded by the text readability budget/);
   assert.match(diagnostic.supportedFixes[0], /identical labels, notes and variants/);
@@ -1201,4 +1201,33 @@ test('lifecycle: dual loops on the first state of a seven-state path use an in-b
     ],
   };
   assert.equal((await validate(diagram)).ok, true);
+});
+
+test('a wide terminal fan keeps its complete paths and readable text in a multi-row frame', async () => {
+  const terminals = Array.from({ length: 7 }, (_, i) => 'exit' + i);
+  const doc = base({
+    mainPath: ['start', 'work', 'done'],
+    states: ['start', 'work', 'done', 'hold', ...terminals].map(id => ({
+      ...state(id), sublabel: 'status ' + id, tag: 'phase ' + id,
+    })),
+    transitions: [
+      { from: 'start', to: 'work', label: 'begin' }, { from: 'work', to: 'done' },
+      { from: 'work', to: 'hold' }, { from: 'hold', to: 'work' },
+      ...terminals.map(to => ({ from: 'work', to })),
+    ],
+  });
+  const { svg, code, stderr } = await render(doc);
+  assert.equal(code, 0, stderr);
+  assert.match(svg, /data-terminal-flow="(?:RIGHT|DOWN)"/);
+  assert.ok(new Set(terminals.map(id => box(svg, id).y)).size > 1);
+  for (const { from, to } of doc.transitions) assert.ok(points(svg, from, to).length >= 2);
+  for (const { id, sublabel, tag } of doc.states) {
+    assert.ok(box(svg, id));
+    assert.ok(svg.includes('>' + sublabel + '</text>'));
+    assert.ok(svg.includes('>' + tag + '</text>'));
+  }
+  for (const [, attrs, size] of svg.matchAll(/<text ([^>]*?)font-size="([\d.]+)"/g)) {
+    assert.ok(Number(size) >= (attrs.includes('data-node-label') ? 12 : 10));
+  }
+  assert.ok(Number(svg.match(/viewBox="0 0 (\d+) /)[1]) <= 1346);
 });

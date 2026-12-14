@@ -178,7 +178,7 @@ export function nodeLabelLayout(node, fonts, {
 // Use two whole words or phrases only if both fit without compression.
 // Keep the space in the first span so search, editing and export see
 // exactly the authored string. Bound the search even for very long labels.
-function twoLineText(row, preferred, minimum, cap, breaks) {
+export function twoLineText(row, preferred, minimum, cap, breaks) {
   if (row.preferredWidth * minimum > 2 * row.limit * preferred) return;
   let best;
   for (const gap of row.text.matchAll(breaks)) {
