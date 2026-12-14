@@ -105,6 +105,58 @@ test('a labeled vertical bypass leaves the direct continuation clear', () => {
   assert.ok(Math.abs(label.x - direct[0][0]) > label.width / 2);
 });
 
+function jobWorkflow(nodes, edges) {
+  return {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Work queue', output: 'jobs.html' },
+    lanes: ['app', 'ops', 'worker', 'terminal', 'error'].map(id => ({
+      id, label: id, ...(id === 'error' ? { variant: 'exception' } : {}),
+    })),
+    nodes: nodes.map(([id, lane, col]) => ({ id, lane, col, label: id, type: 'backend' })),
+    edges: edges.map(([from, to, role, label]) => ({ id: `${from}-${to}`, from, to, role, ...(label && { label }) })),
+  };
+}
+
+test('a branch that skips a check leaves the one-turn approach to that check open', () => {
+  const workflow = jobWorkflow([
+    ['review', 'app', 1], ['check', 'ops', 1], ['work', 'worker', 0],
+    ['terminal', 'terminal', 0], ['abort', 'error', 0],
+  ], [
+    ['work', 'check', 'main'], ['check', 'review', 'main'], ['abort', 'review', 'branch'],
+    ['work', 'terminal', 'branch', 'Log'], ['work', 'abort', 'error', 'Failed'],
+  ]);
+  const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(result.ok, true, result.error);
+  const pathFor = id => result.receipt.edges.find(edge => edge.id === id).points;
+  assert.equal(pathFor('work-check').length, 3);
+  assert.equal(pathFor('check-review').length, 2);
+  const check = result.receipt.nodes.find(node => node.id === 'check');
+  assert.ok(pathFor('abort-review').some(([x]) => x > check.x + check.width));
+});
+
+test('a labeled retry clears both failure inputs and stays on the left of the first column', () => {
+  const workflow = jobWorkflow([
+    ['enter', 'app', 0], ['submit', 'app', 1], ['review', 'app', 3],
+    ['prepare', 'ops', 1], ['check', 'ops', 3], ['build', 'worker', 1],
+    ['work', 'worker', 2], ['merge', 'worker', 4], ['terminal', 'terminal', 2], ['failed', 'error', 0],
+  ], [
+    ['enter', 'submit', 'main', 'Send job'], ['submit', 'prepare', 'main'], ['prepare', 'build', 'main'],
+    ['build', 'work', 'main'], ['work', 'check', 'main'], ['check', 'review', 'main'], ['review', 'merge', 'main'],
+    ['prepare', 'failed', 'error', 'Rejected'], ['build', 'failed', 'error'],
+    ['failed', 'enter', 'return', 'Try again'], ['work', 'terminal', 'branch', 'Send job'],
+  ]);
+  const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(result.ok, true, result.error);
+  const { edges, nodes, labels } = result.receipt;
+  assert.equal(edges.length, workflow.edges.length);
+  const retry = edges.find(edge => edge.id === 'failed-enter').points;
+  assert.equal(retry.length, 4);
+  assert.equal(retry[1][0], retry[2][0]);
+  assert.ok(retry[1][0] < Math.min(...nodes.map(node => node.x)));
+  const caption = labels.find(label => label.edge === 'failed-enter');
+  assert.ok(caption.x - caption.width / 2 > retry[1][0]);
+});
+
 test('automatic counterflows share a gap as two straight arrows with captions on the outside', () => {
   for (const vertical of [false, true]) {
     const workflow = {

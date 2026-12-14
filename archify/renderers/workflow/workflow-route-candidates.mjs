@@ -1,5 +1,5 @@
 import {
-  anchor, asArray, collectAmbiguousCorridors, collectBorderRuns, isFinitePoint,
+  anchor, asArray, collectAmbiguousCorridors, collectBorderRuns, hasAuthoredLabelPlacement, isFinitePoint,
   reversedEntryOverlaps, sameReversedEntrySpan,
   joinRoutePoints, labelPoint, normalizeRoutePoints, polylineBendContacts, rectsOverlap,
   routeHonorsEndpointSides, segmentIntersectsRect, segmentRectClearance,
@@ -31,9 +31,9 @@ const READABLE_CANDIDATE_COST_PRIORITY = Object.freeze([
   'properCrossingCount',
   'unrelatedBendContactCount',
   'sharedCorridorPx',
+  'laterArrivalBlockCount',
   'automaticForwardReversePx',
   'labelRouteClearanceDeficit',
-  'laterArrivalBlockCount',
   'oppositeParallelDeficit',
   'interiorPreferred28Deficit',
   'excessiveVerticalTravelPx',
@@ -601,6 +601,18 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     ), 0);
   }
 
+  // A branch can skip a stage and rejoin the main path just above it.
+  // The last straight input identifies the card whose approach to protect.
+  function bypassedStage(edge, from, to) {
+    if (from.col >= to.col || from.cy <= to.cy || edge.bias !== undefined
+      || fixedGeometry || !independentAutomaticRoute(edge) || hasAuthoredLabelPlacement(edge)) return;
+    for (const link of workflow.edges) {
+      if (link.to !== edge.to || pathCache.get(link)?.points.length !== 2) continue;
+      const step = nodes.get(link.from);
+      if (step?.col === to.col && step.cy > to.cy && step.cy < from.cy) return step;
+    }
+  }
+
   // Protect a feasible approach to a later port. An upward rail can
   // cut off a horizontal arrival. A diagonal return can wrap under a
   // neighboring fork and force its one-bend exit around the entire row.
@@ -610,17 +622,20 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
       || edge.labelSegment !== undefined) return 0;
     const from = nodes.get(edge.from), to = nodes.get(edge.to);
     const diagonal = from.col !== to.col;
-    if (diagonal) {
-      if (edge.role !== 'return' || from.cy === to.cy || edge.bias !== undefined || fixedGeometry) return 0;
-    } else if (to.cy >= from.cy) return 0;
     let cached = laterArrivalCache.get(edge);
     if (!cached || cached.routeCount !== pathCache.size) {
+      const stage = diagonal && bypassedStage(edge, from, to);
+      if (diagonal && !stage) {
+        if (edge.role !== 'return' || from.cy === to.cy || edge.bias !== undefined || fixedGeometry) return 0;
+      } else if (to.cy >= from.cy) return 0;
       const arrivals = [];
       const eligible = workflow.edges.filter(incoming => {
         if (incoming === edge || pathCache.has(incoming) || !independentAutomaticRoute(incoming)
           || incoming.labelSegment !== undefined) return false;
         const source = nodes.get(incoming.from), target = nodes.get(incoming.to);
         if (!source || !target || source.col === target.col) return false;
+        if (stage) return target === stage && source.col === from.col && stage.cy < source.cy && source.cy < from.cy
+          && incoming.bias === undefined;
         if (diagonal) return source.cy === from.cy && source.col !== from.col
           && incoming.bias === undefined && !['return', 'error'].includes(incoming.role)
           && (target.cy - source.cy) * (to.cy - from.cy) < 0;
@@ -640,7 +655,8 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
         const interaction = routeInteractionMetrics(incoming, prospective);
         if (interaction.properCrossingCount || interaction.unrelatedBendContactCount || interaction.sharedCorridorPx
           || labelRouteClearanceDeficit(incoming, prospective)) continue;
-        arrivals.push(diagonal ? [start, prospective[1]] : [outwardStub(end, toSide), end]);
+        if (stage) arrivals.push([prospective[1], end]);
+        else arrivals.push(diagonal ? [start, prospective[1]] : [outwardStub(end, toSide), end]);
       }
       cached = { routeCount: pathCache.size, arrivals };
       laterArrivalCache.set(edge, cached);
@@ -709,6 +725,47 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
       legacyCoordinateDisplacement,
       stableCandidateOrdinal: ordinal,
     };
+  }
+
+  function columnBypass(edge, from, to, fromSide, toSide, start, end) {
+    if (from.lane === to.lane || (fromSide !== 'right' && fromSide !== 'left')
+      || edge.bias !== undefined || fixedGeometry || !independentAutomaticRoute(edge)
+      || hasAuthoredLabelPlacement(edge)) return;
+    const family = 'column-gap-corridor';
+    const gap = HARD_ROUTE_RHYTHM.interior;
+    let via;
+    if (fromSide === 'right' && toSide === 'bottom' && bypassedStage(edge, from, to)) {
+      // Use the first gutter past the destination column. Turn just
+      // below the target, above the label on the straight input.
+      let right = to.x + to.width;
+      let next = Infinity;
+      for (const node of nodes.values()) {
+        if (node.col === to.col && node.cy > to.cy && node.cy < from.cy) right = Math.max(right, node.x + node.width);
+        if (node.col > to.col) next = Math.min(next, node.x);
+      }
+      const x = Math.min(right + gap, (right + next) / 2);
+      const y = end[1] + gap;
+      return { family, via: [[x, start[1]], [x, y], [end[0], y]] };
+    }
+    if (from.col !== to.col) return;
+    if (fromSide === 'right' && toSide === 'top' && from.cy < to.cy
+      && workflow.edges.some(link => link.from === edge.to && nodes.get(link.to)?.cy < from.cy
+        && pathCache.get(link)?.points[0][0] >= to.x + to.width)) {
+      // Enter from above when an upward return already leaves on the right.
+      const x = Math.max(start[0], to.x + to.width) + gap;
+      const y = end[1] - HARD_ROUTE_RHYTHM.direct;
+      via = [[x, start[1]], [x, y], [end[0], y]];
+    } else if (from.col === 0 && from.cy > to.cy && edge.label && fromSide === 'left' && toSide === 'left'
+      && workflow.edges.some(link => link.to === edge.from && link.from !== edge.to)) {
+      // Keep the return clear of the inputs on the other side of its source.
+      const x = leftmostNodeEdge - gap;
+      via = [[x, start[1]], [x, end[1]]];
+    } else return;
+    // Beside the vertical leg the caption clears the lane title and
+    // stays inside the canvas even on a left-margin return.
+    const points = [start, ...via, end];
+    outsideStraightLabel(edge, points, 1, 1);
+    return { family, via, points };
   }
 
   function readableAutomaticCandidateSet(
@@ -792,8 +849,10 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
         rawCandidates.push({ family: 'interior-row-corridor', via: corridorViaY(start, end, fromSide, toSide, y) });
       }
     }
+    const bypass = columnBypass(edge, from, to, fromSide, toSide, start, end);
+    if (bypass) rawCandidates.push(bypass);
     // Diagnostics also inspect the geometry of rejected candidates.
-    for (const candidate of rawCandidates) candidate.points = joinRoutePoints(start, candidate.via, end);
+    for (const candidate of rawCandidates) candidate.points ??= joinRoutePoints(start, candidate.via, end);
     const candidates = rawCandidates.map((candidate, ordinal) => ({
       ...candidate,
       ordinal: ordinalOffset + ordinal,
@@ -844,11 +903,11 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     return false;
   }
 
-  // Keep captions outside the pair. Key them by candidate points so a
+  // Place captions beside a segment. Key them by candidate points so a
   // rejected plan cannot move a label on any subsequently chosen path.
-  function outsideStraightLabel(edge, points, offset) {
+  function outsideStraightLabel(edge, points, offset, segment = 0) {
     if (!edge.label) return;
-    const [[x1, y1], [x2, y2]] = points;
+    const [x1, y1] = points[segment], [x2, y2] = points[segment + 1];
     if (y1 === y2) {
       const gap = 6;
       const y = offset > 0 ? y1 + EDGE_LABEL_ASCENT + gap : y1 - (EDGE_LABEL_HEIGHT - EDGE_LABEL_ASCENT) - gap;
