@@ -311,6 +311,10 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
   const refinedFaces = refineAuthoredFaceOrder(finished);
   const refinedRoutes = auto ? retryCompactFanOut(refinedFaces) : refinedFaces;
   const { next: planned, candidate: finishedRouter } = clearPinnedLabelRoutes(refinedRoutes);
+  // The caption is automatic even when a card or port has a fixed position.
+  if (auto && !arch.meta?.viewBox && enforcesBoundaryTitleComposition && !changeMarkedDiagram) {
+    sceneTools.finishFrameTitles(planned);
+  }
   // Diagnostics, repair paths and serialized output use declaration order.
   const inDeclarationOrder = items => inferredStructure
     ? items.slice().sort((a, b) => a.relationIndex - b.relationIndex) : items;

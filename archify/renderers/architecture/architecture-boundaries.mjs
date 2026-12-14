@@ -2,6 +2,7 @@ import { asArray, isFinitePoint, segmentIntersectsRect, rectsOverlap } from '../
 import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { boundaryInsets } from './automatic-placement.mjs';
 import { textUnits } from '../shared/utils.mjs';
+import { fitCardText } from '../shared/text-fit.mjs';
 import { legendFootprint } from '../shared/legend.mjs';
 import { changeFrameBadgeWidth } from '../shared/change-marks.mjs';
 import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
@@ -57,6 +58,30 @@ function measureBoundaryTitle(boundary, minimumFontSize) {
     availableWidth,
     minimumWidth: boundaryLabelWidth(boundary.label, minimumFontSize),
   };
+}
+
+let titleWords;
+
+// A centred entrance and exits can divide both title rails. Keep the
+// font size and fit two complete lines in the existing top inset.
+function wrappedTitle(boundary, title) {
+  const { fontSize } = title;
+  const lineHeight = Math.ceil(fontSize + 2);
+  const height = 2 * lineHeight + 2;
+  const y = boundary.memberTop - layout.boundaryLabelClearance - height;
+  if (!Number.isFinite(y) || y < boundary.y + layout.boundaryLabelRailGap || !boundary.label) return;
+  const measure = line => fitCardText(line, Infinity, fontSize, fontSize).advance;
+  if (measure(boundary.label) > 2 * (title.width - 10)) return;
+  titleWords ??= new Intl.Segmenter(undefined, { granularity: 'word' });
+  let best;
+  for (const { index } of titleWords.segment(boundary.label)) {
+    const lines = [boundary.label.slice(0, index), boundary.label.slice(index)];
+    if (lines.some(line => textUnits(line.trim()) <= 2) || /^\p{P}/u.test(lines[1].trimStart())) continue;
+    const width = Math.max(30, Math.ceil(Math.max(...lines.map(measure))) + 10);
+    if (width >= (best?.width ?? title.width)) continue;
+    best = { ...title, y, width, height, lines, lineHeight, baselineOffset: lineHeight };
+  }
+  return best;
 }
 
 function horizontalOverlap(left, right) {
@@ -175,26 +200,31 @@ export function createBoundaryLayout({
   // along its rail to the nearest clear position inside the frame.
   function slideTitleOffRoutes(boundary, title, placedTitles, {
     titleRouteSegments, boxes, connectionLabels, arrowBounds = [], allowBottomRail = whollyInferred || changeMarkedDiagram,
+    clearsInk,
   }) {
     if (!enforcesBoundaryTitleComposition && !changeMarkedDiagram) return;
-    const footprint = title.width + changeFrameBadgeWidth(boundary);
-    const clear = (x, y = title.y) => {
-      const rect = { ...title, x, y, width: footprint };
+    const badgeWidth = changeFrameBadgeWidth(boundary);
+    const obstacles = [...placedTitles, ...boxes.values(), ...connectionLabels];
+    const clear = (x, y = title.y, shape = title) => {
+      const rect = { x, y, width: shape.width + badgeWidth, height: shape.height };
       return !titleRouteSegments.some((segment) => segmentIntersectsRect(segment, rect, 2))
         && !arrowBounds.some(bounds => rectsOverlap(rect, bounds, layout.boundaryLabelClearance))
-        && ![...placedTitles, ...boxes.values(), ...connectionLabels].some((other) => rectsOverlap(rect, other));
+        && !obstacles.some((other) => rectsOverlap(rect, other))
+        && (!clearsInk || clearsInk(rect));
     };
     if (clear(title.x)) return;
     const left = boundary.x + layout.boundaryLabelFrameInset;
-    const right = boundary.x + boundary.width - layout.boundaryLabelFrameInset - footprint;
+    const endOfRail = boundary.x + boundary.width - layout.boundaryLabelFrameInset - badgeWidth;
     // A rail can have a wide clear interval between two outgoing routes
     // even when the left, centre and right positions are all occupied.
-    function gapOnRail(y) {
+    function gapOnRail(y, shape = title) {
+      const footprint = shape.width + badgeWidth;
+      const right = endOfRail - shape.width;
       const band = titleRouteSegments.filter(({ start, end }) => (
-        Math.max(start[1], end[1]) >= y - 2 && Math.min(start[1], end[1]) <= y + title.height + 2
+        Math.max(start[1], end[1]) >= y - 2 && Math.min(start[1], end[1]) <= y + shape.height + 2
       ));
       const labelBlockers = [...connectionLabels, ...arrowBounds].filter((label) => (
-        label.y < y + title.height && label.y + label.height > y
+        label.y < y + shape.height && label.y + label.height > y
       ));
       return [right, ...band.flatMap(({ start, end }) => [
         Math.max(start[0], end[0]) + 8, Math.min(start[0], end[0]) - 8 - footprint,
@@ -202,7 +232,7 @@ export function createBoundaryLayout({
         label.x + label.width + 8, label.x - 8 - footprint,
       ])].filter((value) => value >= left && value <= right)
         .sort((a, b) => a - b)
-        .find(value => clear(value, y));
+        .find(value => clear(value, y, shape));
     }
     const x = gapOnRail(title.y);
     if (x !== undefined) {
@@ -214,11 +244,18 @@ export function createBoundaryLayout({
     // rail. Try the unused bottom inset before changing the frame's footprint.
     // The 20px bottom inset leaves 2px on each side of a 16px title.
     const bottomRail = boundary.y + boundary.height - title.height - layout.boundaryLabelRailGap;
+    const right = endOfRail - title.width;
     const bottomX = [left, (left + right) / 2, right].find(value => clear(value, bottomRail)) ?? gapOnRail(bottomRail);
     if (bottomX !== undefined) {
       title.x = bottomX;
       title.y = bottomRail;
+      return;
     }
+    if (!clearsInk || changeMarkedDiagram) return;
+    const wrapped = wrappedTitle(boundary, title);
+    if (!wrapped) return;
+    const wrappedX = clear(left, wrapped.y, wrapped) ? left : gapOnRail(wrapped.y, wrapped);
+    if (wrappedX !== undefined) Object.assign(title, wrapped, { x: wrappedX });
   }
 
   function layoutBoundaryTitles(rawBoundaries, minimumFontSize, scene) {

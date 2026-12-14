@@ -6,6 +6,35 @@ import { frameLanePlacements } from '../archify/renderers/architecture/frame-lan
 import { connectionLabelBoxAt } from '../archify/renderers/architecture/routing-geometry.mjs';
 import { roundedPath } from '../archify/renderers/shared/geometry.mjs';
 
+test('moving the last service away from the top row reclaims its empty space', () => {
+  const services = { system: 192, host: 120, preview: 236, icon: 256, read: 192,
+    display: 256, card: 200, settings: 192, storage: 128, prefs: 120 };
+  const links = [
+    ['system', 'preview'], ['system', 'icon'], ['preview', 'read'], ['preview', 'display'],
+    ['read', 'display', 'content → 视图'], ['icon', 'card', 'DocumentCard.read(url)'], ['card', 'read'],
+    ['host', 'read'], ['host', 'display'], ['host', 'card'], ['read', 'storage'],
+    ['host', 'prefs', '写 revision'], ['settings', 'prefs'],
+    ['preview', 'settings', 'extensionSnapshot()'], ['icon', 'settings', 'extensionSnapshot()'],
+  ];
+  const type = { system: 'external', host: 'frontend', prefs: 'database' };
+  const plan = compileArchitecture({
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Document services', quality_profile: 'showcase' },
+    components: Object.entries(services).map(([id, width]) => ({
+      id, label: id, type: type[id] || 'backend', size: [width, 60],
+    })),
+    connections: links.map(([from, to, label], i) => ({ id: 'c' + i, from, to, label })),
+    boundaries: ['host', 'preview', 'icon'].map(id => ({
+      kind: 'region', label: id === 'host' ? '宿主进程 · App Sandbox（可写共享域）' : 'Worker', wraps: [id],
+    })),
+  }, { discoverFixes: false });
+  plan.validateArchitecture();
+  const { boxes, titles, routes } = plan.composition;
+  const top = Math.min(...[...boxes.values(), ...titles.boundaries].map(box => box.y));
+  assert.ok(top >= 0 && top <= 80, `first card or frame starts at ${top}`);
+  assert.equal(routes.length, links.length);
+});
+
 function uncrossedLayout(components, connections, frames) {
   const input = {
     schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },

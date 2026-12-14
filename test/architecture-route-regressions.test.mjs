@@ -602,6 +602,28 @@ test('nested titles leave an authored approach and its arrowhead visible', () =>
   assert.ok(!rectsOverlap(...titles.boundaries.map(frame => frame.title), 2));
 });
 
+test('a narrow frame keeps its full caption visible beside a through route', () => {
+  const ids = ['collect', 'preview', 'publish', 'notify'];
+  const label = 'Document preview and indexing';
+  const plan = compileArchitecture({
+    meta: { title: 'Publishing', quality_profile: 'showcase' },
+    layout: { mode: 'auto' },
+    components: ids.map(id => ({ id, type: 'backend', label: id, size: [200, 60] })),
+    connections: ids.slice(1).map((to, i) => ({ from: ids[i], to })),
+    boundaries: [{ label, kind: 'region', wraps: ['preview'] }],
+  }, { discoverFixes: false });
+  plan.validateArchitecture();
+  const { routes, titles } = plan.composition;
+  const { title } = titles.boundaries[0];
+  for (const route of routes) {
+    const path = prepareCrossingPath(connectorPathSegments(route.points));
+    assert.ok(drawnPathRectClearance(path, title) > 2, 'caption mask covers a connector');
+  }
+  const caption = plan.renderSvg().match(/<text data-boundary-label[^>]*>(.*?)<\/text>/s)[1];
+  assert.equal(caption.replace(/<[^>]+>/g, ''), label);
+  assert.ok(title.fontSize >= 9);
+});
+
 test('inferred boundary titles clear the incoming arrowhead as well as its shaft', () => {
   const spec = JSON.parse(readFileSync(new URL('../archify/examples/deployment-auto.architecture.json', import.meta.url)));
   const { composition } = compileArchitecture(spec);

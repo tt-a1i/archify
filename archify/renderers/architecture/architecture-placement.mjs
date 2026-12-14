@@ -750,7 +750,12 @@ export function createPlacementPasses({
     let score = [pairs.length, baseline.routesOverSuggestedBends, before.length];
     const checkLabels = candidateLabelCheck(initial, labelProblems);
     // Keep a separate routing allowance for small framed scenes.
-    for (const boxes of frameLanePlacements(initial, connections, affected, boundsFor).slice(0, frameLaneAttemptLimit)) {
+    // Moving the last card out of the first row can leave that entire
+    // row empty. Reclaim the space before routing and checking the move.
+    const margin = placementOrigin(initial.boxes, frames);
+    for (const moved of frameLanePlacements(initial, connections, affected, boundsFor).slice(0, frameLaneAttemptLimit)) {
+      const boxes = inferredStructure
+        ? refitBoxesToMargin(moved, boundsFor(moved), { margin, minimumShift: layout.margin }) : moved;
       state.routedFrameLaneCandidates += 1;
       const evaluated = evaluateCandidateScene(boxes, {
         repairFixedCanvas: false, checkEnclosures: true, checkLabels, earlyReject: true,

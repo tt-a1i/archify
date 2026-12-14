@@ -106,9 +106,13 @@ export function createArchitectureOutput({
       maxRight: b.x + b.width - layout.boundaryLabelFrameInset,
       fallback: nodeChangeBadgePos(b, { rx }),
     }));
+    const x = b.title.x + 4;
+    const label = b.title.lines
+      ? b.title.lines.map((line, i) => `<tspan x="${x}" dy="${i ? b.title.lineHeight : 0}">${esc(line)}</tspan>`).join('')
+      : esc(b.label);
     return `        <g data-graph-role="structural-frame-label" data-composition-frame-id="${index}" data-composition-frame-kind="${esc(b.kind || 'boundary')}" data-composition-frame-label="${esc(b.label)}"${changeFrameAttrs(changeReview, b)}>
           <rect data-graph-role="structural-frame-label-mask" x="${b.title.x}" y="${b.title.y}" width="${b.title.width}" height="${b.title.height}" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="${b.title.x + 4}" y="${b.title.y + b.title.baselineOffset}" class="${labelCls}" font-size="${b.title.fontSize}" font-weight="600">${esc(b.label)}</text>${badge ? `\n          ${badge}` : ''}
+          <text data-boundary-label="" x="${x}" y="${b.title.y + b.title.baselineOffset}" class="${labelCls}" font-size="${b.title.fontSize}" font-weight="600">${label}</text>${badge ? `\n          ${badge}` : ''}
         </g>`;
   }
 

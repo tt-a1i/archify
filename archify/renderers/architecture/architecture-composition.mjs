@@ -581,6 +581,26 @@ export function createArchitectureComposition({
     return repairFixedCanvas || labels.some((label, index) => label !== scene.labels[index]) ? { ...scene, arrowheads, labels } : scene;
   }
 
+  // Provisional connection labels may have occupied the only clear slot
+  // when the frames were measured. Recheck against the final painted paths.
+  function finishFrameTitles({ boxes, titles, routes, arrowheads, labels }) {
+    if (!titles.boundaries.length) return;
+    const paths = roundedRoutePaths(routes);
+    const scene = {
+      boxes, connectionLabels: labels, allowBottomRail: true,
+      arrowBounds: arrowheads.flatMap(({ marker }) => marker ? [marker.bounds] : []),
+      titleRouteSegments: routes.flatMap(({ points }) => polylineSegments(points)),
+      clearsInk: rect => routes.every(({ relation, relationIndex }) => {
+        const gap = routeStrokeWidth(relation) / 2 + 2;
+        return drawnPathRectClearance(paths.get(relationIndex), rect, gap) >= gap;
+      }),
+    };
+    for (const frame of titles.boundaries) {
+      const others = titles.boundaries.filter(other => other !== frame).map(other => other.title);
+      boundaryLayout.slideTitleOffRoutes(frame, frame.title, others, scene);
+    }
+  }
+
   function drawnLabelProblems(scene, {
     allowOwnShaftMask = false, checkDrawnOwnership = false, checkTitleStrokes = false, pinnedOwnershipTieTolerance,
   } = {}) {
@@ -647,7 +667,7 @@ export function createArchitectureComposition({
   }
 
   return {
-    routeArrowheads, resolveConnectionComposition, finishAutomaticLabels, drawnLabelProblems,
+    routeArrowheads, resolveConnectionComposition, finishAutomaticLabels, finishFrameTitles, drawnLabelProblems,
     architectureLegendLayout, legendFits,
   };
 }
