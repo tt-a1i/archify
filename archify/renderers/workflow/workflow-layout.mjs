@@ -1,3 +1,4 @@
+import { stackCardRows } from '../shared/wrapped-lines.mjs';
 import { measureBrandTopRailProblem } from '../shared/brand-marks.mjs';
 import {
   changeEdgeLabelExtraWidth, changeLegendEntries, changeReviewFor, reviewLegendEntries,
@@ -213,6 +214,14 @@ export function usesAutomaticCards(workflow) {
 // Measure the same rows we paint, before lane heights and ports are fixed.
 // A split consumes one extra baseline. Keep word spaces in the first span.
 const semanticRows = Symbol('measured workflow rows');
+export function measureChannelCard(node) {
+  const card = { ...node, width: 280, height: node.tag ? 86 : 72 };
+  const rows = nodeLabelLayout(card, nodeTextFit, { maxTileScale: 0.75, fullWidthContext: true });
+  card.height = Math.max(card.height, stackCardRows(rows, card.height, 11, 8));
+  card[semanticRows] = rows;
+  return card;
+}
+
 export function measureSemanticCard(node) {
   const baseHeight = authoredNodeHeight(node);
   const fonts = { ...nodeTextFit, labelMinimum: 11, sublabelMinimum: 8, tagMinimum: 7 };

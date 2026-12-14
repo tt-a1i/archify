@@ -1,3 +1,4 @@
+import { channelRoute } from '../shared/side-channels.mjs';
 import { chevronArrowhead, maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { throwDiagnosticError, withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
@@ -1604,6 +1605,11 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     if (pathCache.has(edge)) return pathCache.get(edge);
     const from = nodes.get(edge.from);
     const to = nodes.get(edge.to);
+    if (layout.channels) {
+      const plan = channelRoute(layout.channels.get(edge), from, to);
+      readableSideCache.set(edge, { fromSide: plan.fromSide, toSide: plan.toSide });
+      return registerRouted(edge, { d: polylinePath(plan.points), points: plan.points, label: plan.label });
+    }
     if (isReadableControlledRoute(edge)) {
       const planned = readableControlledRoute(edge, from, to);
       if (planned) {
@@ -1665,12 +1671,14 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       height: EDGE_LABEL_HEIGHT,
       lx,
       ly,
+      ...routed.label,
     };
     LABEL_RECT_CACHE.set(routed, rect);
     return rect;
   }
 
   function settleLabelSlides() {
+    if (layout.channels) return;
     const chosen = new Map();
     for (const edge of workflow.edges) {
       if (!edge.label || !nodes.has(edge.from) || !nodes.has(edge.to)) continue;

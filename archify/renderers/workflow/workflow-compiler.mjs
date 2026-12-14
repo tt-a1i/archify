@@ -1,3 +1,4 @@
+import { laneChannels } from './lane-channels.mjs';
 import { automaticCrossovers } from '../shared/automatic-crossovers.mjs';
 import { usesAutomaticLayout } from '../shared/automatic-layout.mjs';
 import { semanticWorkflow } from './semantic-placement.mjs';
@@ -30,7 +31,7 @@ import {
   HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, canonicalReadableWorkflow,
   blockedLaneEntries, compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
   createWorkflowStepIndexes, documentExemptsInwardGap, fitWorkflowCards, hasAbsoluteWorkflowPins,
-  hasVerticalStack, laneHeaderWidth, measureWorkflowNodes, placeGroupCaptions, readableGroupBounds,
+  hasVerticalStack, laneHeaderWidth, measureChannelCard, measureWorkflowNodes, placeGroupCaptions, readableGroupBounds,
   resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, verticalIntervalsOverlap,
   workflowChangeReview, workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
@@ -334,6 +335,9 @@ function compileWorkflowInternal({
     nodes: new Map(asArray(qualityResolvedWorkflow.nodes).map((node, index) => [node, index])),
     edges: new Map(asArray(qualityResolvedWorkflow.edges).map((edge, index) => [edge, index])),
   };
+  if (layoutFeedback.channels) {
+    workflow.nodes = workflow.nodes.map(measureChannelCard);
+  }
   fitWorkflowCards(workflow, layoutFeedback.cardProbe);
   // Defer suggested edits until the compact pass. A relative label offset
   // needs its original route and failure evidence even when it cannot fit.
@@ -342,6 +346,7 @@ function compileWorkflowInternal({
     ? createReadableLayout(workflow, layoutFeedback)
     : createLegacyLayout();
 
+  if (layoutFeedback.channels) laneChannels(workflow, layout);
   const changeReview = workflowChangeReview(workflow);
   let markerScales;
   function markerScaleFor(edge) {
@@ -961,8 +966,8 @@ function compileWorkflowInternal({
       })),
       labels: workflow.edges.flatMap((edge) => {
         if (!edge.label || !nodes.has(edge.from) || !nodes.has(edge.to)) return [];
-        const { lx: x, ly: y } = LABEL_RECT_CACHE.get(pathCache.get(edge));
-        return [{ edge: edge.id ?? null, label: edge.label, x, y, width: workflowLabelWidth(edge.label, edge), height: EDGE_LABEL_HEIGHT }];
+        const { lx: x, ly: y, width, height } = LABEL_RECT_CACHE.get(pathCache.get(edge));
+        return [{ edge: edge.id ?? null, label: edge.label, x, y, width, height }];
       }),
       diagnostics,
     };
@@ -1318,6 +1323,16 @@ function compileWorkflowWithFeedback(options) {
       && input.layout?.mode === 'auto') {
     const resolved = withDiagnosticRecordingSuppressed(() => compileWithBypassFeedback({
       ...options, layoutFeedback: { ...options.layoutFeedback, allowCrossovers: true },
+    }));
+    if (resolved.ok) return resolved;
+  }
+  if (!original.ok && input?.schema_version === 2 && input.edges?.length
+      && !input.groups?.length && !input.phases?.length
+      && usesAutomaticLayout({ ...input, layout: undefined })
+      && input.edges.every(e => e.from !== e.to)
+      && layoutErrors(original).some(d => ['workflow/solver-budget-exhausted', 'composition/ambiguous-corridor'].includes(d.code))) {
+    const resolved = withDiagnosticRecordingSuppressed(() => compileWorkflowInternal({
+      ...options, discoverFixes: false, layoutFeedback: { allowCrossovers: true, channels: true },
     }));
     if (resolved.ok) return resolved;
   }

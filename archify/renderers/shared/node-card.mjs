@@ -47,7 +47,7 @@ export function renderNodeCard(node, layout, {
     // replacement line in Direct Edit and Story.
     const leading = row.leading ?? 17;
     const content = row.parts ? row.parts.map((part, i) =>
-      `<tspan x="${x + row.x}" dy="${i ? leading : -leading / 2}">${esc(part)}</tspan>`).join('') : esc(row.text);
+      `<tspan x="${x + row.x}" dy="${i ? leading : -(row.parts.length - 1) * leading / 2}">${esc(part)}</tspan>`).join('') : esc(row.text);
     return `<text ${role} x="${x + row.x}" y="${y + row.y}" class="${cls}" font-size="${row.font}"${bold} text-anchor="start" data-card-width="${limit}"${fit}>${content}</text>`;
   }
 

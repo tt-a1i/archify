@@ -1,0 +1,51 @@
+import { fitCardText } from './text-fit.mjs';
+import { textUnits } from './utils.mjs';
+
+// Preserve the separator on the preceding line so the text content remains
+// identical for copy, search and export. Prefer breaks between words.
+export function wrappedLines(text, width, font) {
+  const lines = [];
+  let line = '';
+  for (const token of text.match(/\s+|[\p{Letter}\p{Number}_]+|./gu) ?? []) {
+    if (textUnits(line + token) * font * 0.63 <= width) {
+      line += token;
+      continue;
+    }
+    if (line && textUnits(token) * font * 0.63 <= width) {
+      lines.push(line);
+      line = '';
+    }
+    for (const glyph of token) {
+      if (line && textUnits(line + glyph) * font * 0.63 > width) {
+        lines.push(line);
+        line = '';
+      }
+      line += glyph;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+// Lay out whole text rows at their display budget before routing. Keep
+// wrapped rows centred about their original single-line edit anchor.
+export function stackCardRows(layout, height, title, detail) {
+  let y = 8;
+  for (const [key, row] of Object.entries(layout.rows)) {
+    if (key === 'step') continue;
+    const font = key === 'title' ? title : detail;
+    const parts = wrappedLines(row.text, row.limit - 4, font);
+    const leading = Math.ceil(font * 1.45);
+    const width = Math.max(...parts.map(line => fitCardText(line, row.limit, font, font).preferredWidth));
+    y += Math.max(leading, key === 'title' ? 20 : 15);
+    row.y = y + (parts.length - 1) * leading / 2;
+    Object.assign(row, { font, leading, preferredWidth: width, advance: width,
+      length: width > row.limit ? row.limit : null, parts: parts.length > 1 ? parts : undefined });
+    y += (parts.length - 1) * leading;
+  }
+  const required = y + 12;
+  const shift = Math.max(0, height - required) / 2;
+  for (const row of Object.values(layout.rows)) row.y += shift;
+  layout.sigil.y = layout.rows.title.y - 4 - layout.sigil.badgeSize / 3;
+  return required;
+}

@@ -105,3 +105,25 @@ test('paired hubs keep foreign-key labels clear of tables and private branches',
   assert.equal(metrics.rawCrossings, 0);
   assert.equal(html.match(/>references the parent record<\/text>/g).length, diagram.relationships.length);
 });
+
+test('workflow channel fallback preserves long captions and return edges', async t => {
+  const nodes = Array.from({ length: 6 }, (_, i) => ({
+    id: 'n' + i, label: 'Step ' + i, col: i % 5, lane: i < 5 ? 'one' : 'two',
+    type: 'backend', sublabel: 'Persist event and publish status',
+  }));
+  const label = 'Save a complete audit record '.repeat(7).trim();
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Long links', output: 'output.html', quality_profile: 'showcase' },
+    lanes: [{ id: 'one', label: 'Queue' }, { id: 'two', label: 'Storage' }], nodes,
+    edges: nodes.slice(1).flatMap(({ id }, i) => [
+      { id: 'edge' + i, from: 'n' + i, to: id, label },
+      ...(i ? [{ id: 'retry' + i, from: id, to: 'n0', label: 'retry' }] : []),
+    ]),
+  };
+  const { html, metrics } = await draw(t, workflow);
+  assert.equal(metrics.ambiguousCorridors, 0);
+  const labels = [...html.matchAll(/<text [^>]*>(.*?)<\/text>/g)].map(m => m[1].replace(/<[^>]+>/g, ''));
+  assert.equal(labels.filter(l => l === label).length, 5);
+  assert.equal(labels.filter(l => l === 'retry').length, 4);
+});
