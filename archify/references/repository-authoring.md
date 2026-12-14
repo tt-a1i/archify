@@ -44,14 +44,15 @@ fact has supporting source evidence.
    caller. Show who runs the check, who uses it to select or accept the result,
    and when the result is recorded. Preserve any condition that reuses a prior
    check if drawing an unconditional step would change the answer.
-   For each requested data item, trace who creates it, which representation
-   reaches storage and who reads it. A credential issuer may return a secret
-   once and persist only a hash. Check for writes behind screens that mainly
-   display data. Keep these facts with their source locations as you read.
+   For each requested data item, trace its producer, stored representation,
+   readers and invalidation. A service can issue a secret once, persist a
+   hash and revoke sessions in a different table. Attach each write to
+   the store it actually changes. Check for writes behind read-heavy screens.
    Use [Composition and meaning](authoring-defaults.md#composition-and-meaning)
    to decide which roles need separate nodes.
-   For queued messages, trace the consumer through delivery to its recipient.
-   An inbox can live entirely within one process.
+   For a message, check what survives if the recipient goes offline. Show
+   any durable queue and the condition for delivery. An in-process inbox
+   may have no backing store.
 
 4. **Record evidence while reading.** Keep exact repository-relative paths and
    inclusive line ranges for each component and meaningful relationship. Follow
@@ -71,10 +72,10 @@ fact has supporting source evidence.
    or subscription. Verify any identifier mappings. Keep identically named
    statuses separate when they describe different objects or scopes.
 
-   Trace the exact command or control to its handler. For a rejection,
-   cancellation or failure, check what changed and what executes next.
-   A warning can leave the normal path running. A refused request can leave
-   state unchanged. A failed write can require rollback of partial changes.
+   Trace each command to its handler. For cancellation, failure or retry,
+   check all writers of the status, including timeouts and restart recovery.
+   Compare initial delivery with replay. The same failure can cancel one
+   attempt and requeue the other. A refused request can leave state unchanged.
 
    For a shortcut or fallback, read the entire condition at the call site.
    Preserve each clause whose absence would change which path runs. Check the

@@ -111,13 +111,15 @@ For fresh placement, budget vertical space for that note before placing the next
 
 For a fresh Dataflow write 2–5 `stages` and give each node a zero-based `stage`. **Omit `row`, `fromSide` and `toSide` by default.** This lets the renderer reorder nodes within each stage and choose where arrows attach to reduce crossings. Pin a row (0–4) only when its position matters. Preserve supplied geometry.
 
-Trace each result back to its inputs, including any permission check that changes it. For a read, make clear whether the arrow carries a request or the returned data. With the [default canvas](authoring-contract.md#dataflow), a flow label has about 100px between adjacent nodes. Aim for 17 text units, counting CJK as two. Keep the payload or condition on the arrow and move supporting detail into a card.
+Trace each requested output back through its producer's reads, joins and permission checks. Show separate inputs for a raw payload and derived configuration. Check for a direct read that bypasses an intermediate store, such as a report combining saved summaries with live samples. Label optional inputs with their condition. Distinguish a read request from the returned data.
+
+With the [default canvas](authoring-contract.md#dataflow), a flow label has about 100px between adjacent nodes. Aim for 17 text units, counting CJK as two. Keep the payload or condition on the arrow and move supporting detail into a card.
 
 Keep single-line node sublabels short, especially in the first stage, where automatic Showcase sizing allows at most 152px including padding. Prefer automatic rows or distinct `(stage, row)` slots.
 
 Leave `labelAt`, `labelDx`, `labelDy` and `labelSegment` unset for automatic placement. Even a zero offset pins the label. When repairing a label, first release optional coordinates and check that readers can still associate it with its own arrow.
 
-For Dataflow lineage, work backward from every requested output to the values its producer actually consumes. A transformation that combines a raw payload with derived configuration receives a separate labelled input for each; each upstream node may forward only values it actually outputs. Use `database` for an evidenced storage endpoint, naming the file or store. Represent a computed in-memory result through its producing `backend` operation and name the resulting fields in its label or sublabel.
+Use `database` for an evidenced file or store. Show who writes it, unless it enters the system as an external input. Represent computed in-memory values through the producing `backend` operation. Name the fields it actually returns.
 
 Dataflow requires a non-empty `label` on every flow. Choose `variant` by the meaning its default legend tells the reader: omitted/`default` is ordinary data flow, `emphasis` is primary data, `security` is policy/PII, and `dashed` is async batch. Use `default` for an ordinary dependency, return or fallback; use `security` or `dashed` only when the source supports that meaning. If the user requests a different visual convention, give the affected `meta.legend.entries.<variant>.label` wording that truthfully describes every flow using that variant, following the [legend contract](authoring-contract.md#legend-contract).
 
@@ -125,7 +127,7 @@ Dataflow requires a non-empty `label` on every flow. Choose `variant` by the mea
 
 For Lifecycle use schema v3: list the happy path in `mainPath` and author every transition, including the main path; the renderer places all other states and routes. Preserve each exit's label, note and variant; [eligible equivalent exits](../renderers/lifecycle/README.md#layout) share routing automatically. Keep transition labels short. Keep behavior-changing guards in the transition label. Notes can widen the same label box and are hidden in the default Read view.
 
-Follow one object's identifier along `mainPath`. Keep concurrent lifecycles separate and label any cross-object effect. A paid order can still have a delayed shipment. Distinguish stored states from waiting conditions and message outcomes. If a status comes from a count, show what changes it.
+Follow one object's identifier along `mainPath`. For each transition, check which object's status changes. Can a job finish while a reply is pending? If so, show the wait on the message or in a note and keep the job's direct path to completion. Keep concurrent lifecycles separate. Label cross-object effects, including when a count changes but the worker stays stopped.
 
 Before drawing a retry loop, check which identifier survives. If the same attempt resumes, a recoverable failure needs a real transition back to an active state. A “retry” card alone leaves the failure terminal.
 
