@@ -6,7 +6,7 @@ function check(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-function fields(value, keys, where) {
+export function fields(value, keys, where) {
   check(value && typeof value === 'object' && !Array.isArray(value), `${where} must be an object with named fields.`);
   for (const key of Object.keys(value)) check(keys.includes(key), `Unsupported ${where} field: ${key}.`);
 }
@@ -16,7 +16,7 @@ function text(value, where) {
   return value;
 }
 
-function list(value, where) {
+export function list(value, where) {
   check(Array.isArray(value) && value.length, `Provide a non-empty ${where} list.`);
   return value;
 }
@@ -31,7 +31,7 @@ function identified(rows, where) {
   return ids;
 }
 
-function verifyCoverage(required, coverage, ids) {
+export function verifyCoverage(required, coverage, ids) {
   fields(coverage, required.map(q => q.id), 'coverage');
   for (const { id, text, requiredItems = [] } of required) {
     for (const ref of list(coverage[id], `coverage.${id} (${text})`)) {
@@ -161,7 +161,7 @@ function inventoryBody(session, answers, references, meta) {
     for (const link of links) check(ids.has(link.to), `Include target ${link.to} of ${link.from}.`);
   } else {
     items = answers.items;
-    for (const item of items) fields(item, ['id', 'evidence', ...itemFields[type]], 'item');
+    for (const item of items) fields(item, ['id', 'evidence', ...itemFields[type], ...(session.draft && type === 'waterfall' ? ['status'] : [])], 'item');
     links = answers.relationships ?? [];
     check(Array.isArray(links), 'relationships must be a list.');
     const properties = type === 'erd' ? ['fromCardinality', 'toCardinality', 'fromOptional', 'toOptional'] : ['kind'];
