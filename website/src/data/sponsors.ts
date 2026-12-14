@@ -18,7 +18,7 @@ export interface FeaturedPartner {
 }
 
 export interface SponsorItem {
-  id: 'openlux' | 'yuzuapi' | 'infistar';
+  id: 'openlux' | 'yuzuapi';
   index: string;
   name: LocalizedText;
   category: LocalizedText;
@@ -68,7 +68,6 @@ export const featuredPartner: FeaturedPartner = {
  * Strictly ordered to match the README.md / README_ZH.md sponsors table:
  * 1. OpenLux
  * 2. Yuzuapi
- * 3. Infistar.cc
  */
 export const sponsorsList: SponsorItem[] = [
   {
@@ -121,36 +120,11 @@ export const sponsorsList: SponsorItem[] = [
     },
     href: 'https://yuzuapi.com/auth.html?ref=TB69UI5JJ0CF',
   },
-  {
-    id: 'infistar',
-    index: '03',
-    name: {
-      en: 'Infistar.cc',
-      zh: 'Infistar.cc 无限星河',
-    },
-    category: {
-      en: 'MULTIMODAL CREATION API',
-      zh: '全模态创作与大模型 API',
-    },
-    summary: {
-      en: 'Infistar provides access to Claude, GPT, Gemini and DeepSeek with one API key for text, image and video creation. Model API pricing starts at 1% of official rates.',
-      zh: 'Infistar 用一个 API Key 接入 Claude、GPT、Gemini 和 DeepSeek，支持文本、图像和视频创作。模型 API 价格低至官方的 1%。',
-    },
-    highlight: {
-      en: 'CNY 5 in trial credit when signing up through this link',
-      zh: '通过此链接注册可获得 5 元人民币试用额度',
-    },
-    cta: {
-      en: 'Try Infistar',
-      zh: '试用 Infistar',
-    },
-    href: 'https://www.infistar.cc/register?aff=9N89LEMV&ref_source=link',
-  },
 ];
 
 /**
  * Unpaid Devin Ambassador mark. Shown in the sponsors section, but not a
- * paid sponsor — keep it out of sponsorsList so the paid 01–03 list stays intact
+ * paid sponsor — keep it out of sponsorsList so the paid 01–02 list stays intact
  * and paid cards can keep rel="sponsored".
  */
 export const devinAmbassador = {
