@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1809,
+  "author": "Edson-Edwin",
+  "title": "Fix missing ERD field change markers in Excalidraw exports",
+  "mergedAt": "2026-12-14T13:57:02Z",
+  "mergeCommit": "646bf96346d9dc4bc2011ea05200a56b679f8bcf",
+  "url": "https://github.com/tt-a1i/archify/pull/1809"
+}
