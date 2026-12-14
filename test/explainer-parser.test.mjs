@@ -235,6 +235,31 @@ test('answer width accepts exact authored columns and locates invalid widths',()
  assert.equal(invalid.document,null);
 });
 
+test('comparison row labels reject assessment tags with a repairable row diagnostic',()=>{
+ const tokens=['{good:Ready}','{caution:Delayed}','{bad:Blocked}','{good}','{caution}','{bad}'];
+ for(const header of ['| Status | Fulfillment |\n| --- | --- |','@comparison columns="Fulfillment"']) {
+   const rows=tokens.map((token,i)=>`| Status ${token} {#status-${i}} | Packed |`);
+   const source=draft([header,...rows].join('\n'));
+   const result=parseExplainer(source,{inputPath:'answer.md'});
+   assert.equal(result.document,null);
+   assert.equal(result.diagnostics.length,tokens.length);
+   result.diagnostics.forEach((issue,i)=>{
+     assert.equal(issue.code,'explainer/parse-comparison');
+     assert.equal(issue.severity,'error');
+     assert.equal(issue.subject.input,'answer.md');
+     assert.equal(issue.subject.line,source.split('\n').indexOf(rows[i])+1);
+     assert.match(issue.message,/column 0.*row label.*columns 1\+/i);
+     assert.ok(issue.supportedFixes.length);
+     assert.match(issue.evidence.example,/\|[^{}]+\|[^|]*\{good:/);
+   });
+   const repaired=parse(draft([header,...tokens.map((token,i)=>`| Status {#status-${i}} | Packed ${token} |`)].join('\n')));
+   const comparison=repaired.document.panels[0].blocks[0];
+   assert.deepEqual(comparison.rows.map(row=>row.id),tokens.map((_,i)=>`status-${i}`));
+   assert.deepEqual(comparison.rows.map(row=>row.cells[0].assessment),['good','caution','bad','good','caution','bad']);
+   assert.equal(validateExplainer(repaired.document).ok,true);
+ }
+});
+
 test('comparison row IDs stay stable',()=>{
  const result=parse(draft('@comparison columns="A,B"\nCost {#cost-row} | Low {good} | High {bad}'));
  assert.equal(result.document.panels[0].blocks[0].rows[0].id,'cost-row');assert.equal(validateExplainer(result.document).ok,true);

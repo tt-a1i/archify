@@ -283,7 +283,7 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
         case 'diff':block.text=literal??rows.map(r=>r.cells.join(' | ')).join('\n');Object.assign(block,select(a,['caption']));break;
         case 'image':Object.assign(block,select(a,['path','alt','caption']));break;
         case 'chart':{if(!a.data||!a.x||!a.y)fail(at+1,type,'A data chart names its file, label column and value columns.','@chart type=bar data=latency.csv x=day y=p50,p99');if(a.type!==undefined&&!['bar','line','pie'].includes(a.type))fail(at+1,type,'A data chart is a bar, line or pie chart.','@chart type=line data=latency.csv x=day y=p99');Object.assign(block,select(a,['title']),{data:{path:a.data,kind:a.type||'bar',x:a.x,y:csv(a.y),...(a.unit?{unit:a.unit}:{})}});break;}
-        case 'comparison':rowWidth(rows,2,500,type);if(a.label)block.labelColumn=a.label;block.columns=csv(a.columns);block.rows=rows.map(r=>({...rowLabel(r.cells[0]),cells:r.cells.slice(1).map(assessment)}));break;
+        case 'comparison':rowWidth(rows,2,500,type);if(a.label)block.labelColumn=a.label;block.columns=csv(a.columns);block.rows=rows.map(comparisonRow);break;
       }
       if (['metric','code','image','chart'].includes(type)&&rows.length)fail(at+1,type,'This component accepts header arguments only.',`@${type} ${allowed.filter(k=>k!=='id').map(k=>`${k}=...`).join(' ')}`);
       if(type!=='diff')for(const row of rows)for(const text of row.cells)unsupported(text,row.line+1,type);
@@ -293,6 +293,13 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
         const pointer=`/panels/${panelIndex}/blocks/${panel.blocks.length-1}/text`;
         sourceMap[pointer]=literalStart!==undefined?locate(starts[literalStart]??sourceText.length,(starts[literalStart]??sourceText.length)+literal.length):descriptor(rows[0]?.line??at,cursor);
       }
+    }
+    function comparisonRow({cells,line}) {
+      const label = rowLabel(cells[0]);
+      if (/\{(?:good|caution|bad)(?::[^}]+)?\}/u.test(label.label)) {
+        fail(line+1,'comparison','Column 0 is the row label column; assessment tags belong in comparison columns 1+.','| Status | Ready {good:On time} |');
+      }
+      return {...label,cells:cells.slice(1).map(assessment)};
     }
     function assessment(text) {
       // Citations may follow the assessment; they stay with the cell text.
@@ -330,7 +337,7 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
         const rows=[];while(cursor<lines.length&&lines[cursor].trim().startsWith('|')){rows.push({cells:cells(lines[cursor],cursor),line:cursor});cursor++;}
         if(rows.length<3||!rows[1].cells.every(cell=>/^:?-{3,}:?$/u.test(cell)))fail(at+1,'comparison','A Markdown table needs a header, separator and data rows.','| Criterion | A | B |\n| --- | --- | --- |\n| Cost | Low {good} | High {bad} |');
         const columns=rows[0]?.cells.slice(1)||[];const data=rows.slice(2);for(const r of data)if(r.cells.length!==columns.length+1)fail(r.line+1,'comparison','All table rows must match the header width.','| Cost | Low {good} | High {bad} |');
-        addBlock({type:'comparison',...(rows[0]?.cells[0]?{labelColumn:rows[0].cells[0]}:{}),columns,rows:data.map(r=>({...rowLabel(r.cells[0]),cells:r.cells.slice(1).map(assessment)}))},at,cursor,data);continue;
+        addBlock({type:'comparison',...(rows[0]?.cells[0]?{labelColumn:rows[0].cells[0]}:{}),columns,rows:data.map(comparisonRow)},at,cursor,data);continue;
       }
       const list=trimmed.match(/^(?:([-*+])|(\d+)\.)\s+(.+)$/u);
       if(list) {

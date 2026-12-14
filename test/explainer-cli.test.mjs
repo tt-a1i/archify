@@ -23,6 +23,24 @@ function temporary(t) {const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-e
 function write(dir,document=fixture()) {const input=path.join(dir,'author-draft.json');fs.writeFileSync(input,JSON.stringify(document,null,2)+'\n');return input;}
 function bundle(file) {const scripts=scanHtml(fs.readFileSync(file,'utf8')).scripts;return JSON.parse(scripts.find(script=>script.attrs.id==='archify-explainer-prepared').text);}
 
+test('explainer validate and render reject assessment tags in comparison row labels', async t => {
+  const dir = temporary(t);
+  const input = path.join(dir, 'status.md');
+  const output = path.join(dir, 'status.html');
+  fs.writeFileSync(input, '# Order checks\n\nCheck orders before dispatch.\n\n## Status comparison\n\n| Status | Fulfillment |\n| --- | --- |\n| {good:Ready} | Packed {good:On time} |\n| {caution:Delayed} | Held {caution:Waiting} |\n| {bad:Blocked} | Stopped {bad:Cancelled} |\n');
+  const checked = await run(['validate', 'explainer', input, '--json']);
+  assert.equal(checked.status, 1, checked.stdout + checked.stderr);
+  const receipt = JSON.parse(checked.stdout);
+  assert.equal(receipt.ok, false);
+  assert.deepEqual(receipt.diagnostics.map(issue => [issue.code, issue.subject.line]), [
+    ['explainer/parse-comparison', 9], ['explainer/parse-comparison', 10], ['explainer/parse-comparison', 11],
+  ]);
+  assert.ok(receipt.diagnostics.every(issue => /row label.*columns 1\+/i.test(issue.message)));
+  const rendered = await run(['render', 'explainer', input, output]);
+  assert.notEqual(rendered.status, 0, rendered.stdout + rendered.stderr);
+  assert.equal(fs.existsSync(output), false);
+});
+
 test('explainer rejects layout receipts before reading input or creating temporary HTML', async t => {
   const dir = temporary(t);
   const input = write(dir);
