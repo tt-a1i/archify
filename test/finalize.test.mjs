@@ -1980,3 +1980,99 @@ test('finalize preserves a same-inode sidecar edit during repair rollback', asyn
   assert.equal(finalized.summary.autoRepair.outcome, 'restore-failed');
   assert.equal(JSON.parse(fs.readFileSync(sidecar, 'utf8')).receiptId, foreignId);
 });
+
+test('automatic handoff keeps layout signals in the full check and stops even with crossings and unused space', async t => {
+  const directory = workspace(t);
+  const input = path.join(directory, 'candidate.json');
+  const output = path.join(directory, 'diagram.html');
+  const source = fs.readFileSync(new URL('../archify/examples/web-app-auto.architecture.json', import.meta.url), 'utf8');
+  fs.writeFileSync(input, source);
+  const delivery = passingDelivery({ input, output, source });
+  const bound = { output, artifact: delivery.artifact, deliveryReceiptId: delivery.receiptId };
+  const check = passingCheck(bound);
+  Object.assign(check.composition, {
+    metrics: { rawCrossings: 1, routesOverSuggestedBends: 2 },
+    routeReview: { crossings: [{ left: { id: 'checkout' }, right: { id: 'prices' } }], detours: [] },
+    leadingSpace: { reviewSuggested: true },
+  });
+  const stages = { deliver: delivery, check, 'browser-check': passingBrowserCheck({ ...bound, outDir: directory }) };
+  const { exitCode, summary } = await runFinalize({
+    cliPath: '/fake/archify.mjs', input, output, type: 'architecture',
+    runCommand: ({ stage }) => result(stages[stage]),
+  });
+  assert.equal(exitCode, 0);
+  assert.match(summary.delivery, /complete/i);
+  assert.equal(summary.visualReview, 'not-requested');
+  assert.equal(summary.visualReviewRecommendation, undefined);
+  assert.equal(summary.layoutReviewRecommendation, undefined);
+  assert.equal(summary.nextAction, undefined);
+  assert.deepEqual(JSON.parse(fs.readFileSync(summary.evidence.summaryReceipt)), summary);
+  const full = JSON.parse(fs.readFileSync(summary.evidence.receipt));
+  assert.deepEqual(full.stages.check.receipt.composition, check.composition);
+  assert.deepEqual(compactFinalizeReceipt(full), summary);
+});
+
+test('automatic layout failure keeps the gate closed and reports only input errors when mixed', async t => {
+  const directory = workspace(t);
+  const input = path.join(directory, 'candidate.json');
+  const output = path.join(directory, 'diagram.html');
+  const spec = JSON.parse(fs.readFileSync(new URL('../archify/examples/web-app-auto.architecture.json', import.meta.url)));
+  spec.components[0].label = 'An extremely long component title that cannot possibly fit into any automatic component box';
+  for (const missing of [false, true]) {
+    if (missing) spec.connections[0].to = 'missing';
+    const source = JSON.stringify(spec);
+    fs.writeFileSync(input, source);
+    const { exitCode, summary, receipt } = await runFinalize({
+      cliPath: fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url)),
+      input, output, type: 'architecture',
+    });
+    assert.equal(exitCode, 1);
+    assert.equal(summary.failedStage, 'validate');
+    assert.equal(summary.gates.deliver, 'not-run');
+    assert.equal(fs.readFileSync(input, 'utf8'), source);
+    assert.ok(receipt.diagnostics.some(d => d.code === 'architecture/component-label-overflow'));
+    assert.deepEqual(summary.diagnostics.map(d => d.code), [missing ? 'architecture/unknown-endpoint' : 'engine/layout-defect']);
+    if (missing) {
+      assert.equal(summary.diagnostics[0].subject.path, '/connections/0/to');
+      assert.equal(summary.nextAction.action, 'edit-in-place');
+    } else {
+      assert.equal(summary.nextAction, undefined);
+      assert.equal(summary.diagnostics[0].evidence.candidateSha256, artifactIdentity(source).sha256);
+      assert.equal(summary.diagnostics[0].evidence.receipt, summary.evidence.receipt);
+    }
+  }
+});
+
+test('required ordering fields keep layout automatic while optional geometry retains repair diagnostics', async t => {
+  const directory = workspace(t);
+  const input = path.join(directory, 'candidate.json');
+  const output = path.join(directory, 'diagram.html');
+  const failure = { code: 'composition/label-route-clearance', severity: 'error',
+    message: 'Label covers a route.', supportedFixes: ['adjust labelAt'] };
+  for (const [type, fields, automatic] of [
+    ['workflow', { nodes: [{ col: 2 }], edges: [{ route: 'auto' }] }, true],
+    ['sequence', { messages: [{ y: 160 }] }, true],
+    ['dataflow', { nodes: [{ stage: 1 }], flows: [{ fromSide: 'auto' }] }, true],
+    ['architecture', { components: [{ size: [100, 60] }] }, false],
+    ['architecture', { components: [{ pos: [0, 0] }] }, false],
+    ['architecture', { connections: [{ toSide: 'top' }] }, false],
+    ['workflow', { edges: [{ labelDx: 0 }] }, false],
+    ['dataflow', { flows: [{ via: [[0, 2]] }] }, false],
+    ['class', { relationships: [{ route: 'straight' }] }, false],
+    ['erd', { entities: [{ row: 0, col: 0 }] }, false],
+    ['sequence', { meta: { column_fit: 'fixed' } }, false],
+  ]) {
+    fs.writeFileSync(input, JSON.stringify({ diagram_type: type, ...fields }));
+    const { summary } = await runFinalize({
+      cliPath: '/fake/archify.mjs', type, input, output,
+      runCommand: () => result({ ok: false, command: 'deliver', stage: 'render', diagnostics: [failure] }, 1),
+    });
+    if (automatic) {
+      assert.equal(summary.diagnostics[0].code, 'engine/layout-defect', type);
+      assert.equal(summary.nextAction, undefined);
+    } else {
+      assert.deepEqual(summary.diagnostics, [failure], JSON.stringify(fields));
+      assert.equal(summary.nextAction.action, 'edit-in-place');
+    }
+  }
+});

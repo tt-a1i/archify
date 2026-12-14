@@ -615,11 +615,11 @@ function fitSiblingLayout(items, edges, allowParallel, viewBox, options) {
     return layOutSiblings(items, edges, true, allowParallel, allowedWidth, options);
   }
   const horizontal = layOutSiblings(items, edges, false, allowParallel, allowedWidth, options);
-  if (!overflow(horizontal)) return horizontal;
+  if (!overflow(horizontal) && !options.alternateAxis) return horizontal;
 
   const positions = items.map(({ x, y }) => [x, y]);
   const vertical = layOutSiblings(items, edges, true, allowParallel, allowedWidth, options);
-  if (overflow(vertical) < overflow(horizontal)) return vertical;
+  if ((overflow(vertical) < overflow(horizontal)) !== Boolean(options.alternateAxis)) return vertical;
   for (const [index, item] of items.entries()) [item.x, item.y] = positions[index];
   return horizontal;
 }
@@ -993,7 +993,7 @@ function avoidPinnedComponents(byId, connections, boundaries, viewBox, composedT
 }
 
 export function automaticComponentPositions(arch, defaultSize = [defaultComponentWidth, 60], {
-  fixedCanvasRecovery, balanceFanOut = false, orderFrames = false,
+  fixedCanvasRecovery, balanceFanOut = false, orderFrames = false, alternateAxis = false,
 } = {}) {
   const byId = new Map(asArray(arch.components).filter(Boolean).map((component, index) => {
     const [width, height] = isPoint(component.size) ? component.size : defaultSize;
@@ -1018,7 +1018,7 @@ export function automaticComponentPositions(arch, defaultSize = [defaultComponen
     && byId.size >= 24 && byId.size <= 40 && connections.length <= 64;
   const completeHierarchy = ![...byId.values()].some(item => item.hasOmittedBoundary);
   const reorder = orderFrames && unconstrained && completeHierarchy && boundaries.length > 0;
-  idealPositions(root, { allowParallel, viewBox, balanceFanOut, orderTerminalSources, orderFrames: reorder,
+  idealPositions(root, { allowParallel, viewBox, balanceFanOut, orderTerminalSources, orderFrames: reorder, alternateAxis,
     balanceRegions: unconstrained && boundaries.length > 1 && completeHierarchy,
     relocatesLabels: (arch.qualityProfile ?? arch.meta?.quality_profile) === 'showcase' });
   avoidPinnedComponents(byId, connections, boundaries, viewBox, Boolean(arch.meta?.quality_profile),

@@ -32,7 +32,7 @@ import { createPlacementPasses } from './architecture-placement.mjs';
 import { createRouteRefinements } from './architecture-route-refinement.mjs';
 import { createArchitectureValidator } from './architecture-validation.mjs';
 
-export function compileArchitecture(arch, { discoverFixes = true } = {}) {
+export function compileArchitecture(arch, { discoverFixes = true, alternateAxis = false } = {}) {
   const grid = gridLayout(arch);
 
   const LEGEND_CATALOG = [
@@ -89,7 +89,7 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
   const plan = connectionPlan(placementInput ?? arch, connections, inferredStructure);
   const planningOrder = inferredStructure ? plan.map(entry => entry.relation) : connections;
   if (placementInput) placementInput.connections = planningOrder;
-  const automaticPositions = placementInput ? automaticComponentPositions(placementInput) : null;
+  const automaticPositions = placementInput ? automaticComponentPositions(placementInput, undefined, { alternateAxis }) : null;
 
   // ---- Measure components from resolved coordinates ----------------------------
   function measureComponent(c, [w, h], positions = automaticPositions) {

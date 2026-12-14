@@ -1,5 +1,7 @@
 # Architecture layout repair
 
+Use these instructions only for diagrams with explicit geometry. An automatic layout pass completes delivery. Leave the diagram unchanged. If `finalize` reports `engine/layout-defect`, stop and report the failure with the original candidate and full receipt.
+
 ## Passing Architecture with crossovers
 
 Use `affectedRoutes` and any `hints` to find the crossing. Trace each line from its source to its arrowhead at the intended reading size. If both paths read clearly, keep the passing result. A recommendation alone never authorizes editing a frozen input.

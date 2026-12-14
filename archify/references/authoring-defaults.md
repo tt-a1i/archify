@@ -4,13 +4,13 @@ For a fresh candidate, read the shared rules from [Composition and meaning](#com
 
 ## First draft checks
 
-Write one complete JSON document using the example for field shapes. Choose fresh IDs and wording in the reader's language. Set `meta.locale` explicitly. For Chinese use `zh-CN` or `zh-TW` as appropriate. Bare `zh` has no bundled viewer translation. Use a portable relative `.html` path in `meta.output` and the requested `meta.quality_profile` (default `showcase`). Start with automatic positions where supported. Omit optional geometry, animation, visual presets and legend overrides unless the request or meaning requires them. Preserve supplied constraints.
+Write one complete JSON document using the example for field shapes. Choose fresh IDs and wording in the reader's language. Set `meta.locale` explicitly. For Chinese use `zh-CN` or `zh-TW` as appropriate. Bare `zh` has no bundled viewer translation. Use a portable relative `.html` path in `meta.output` and the requested `meta.quality_profile` (default `showcase`). Preserve supplied geometry. Otherwise omit optional positions, sizes, ports, routes, label offsets and canvas dimensions, even when present in an example. Supply required Workflow `col` and Sequence `y` for ordering only. Omit animation, visual presets and legend overrides unless requested or needed for meaning.
 
 Trace defaults with optional features off. Branch actions from the input each reads. Show required links, request and response directions, and guards on the canvas. Test one exception, including in cards. Does one or every input trigger it? Is the limit per call? Check “only” and “always” against bypass flags and alternate callers. For streams, distinguish what is sent immediately, buffered and finally stored. Follow errors through handlers to the caller's result. Omit unverified extras.
 
 For repository diagrams include `meta.repository` with a credential-free origin URL and 40-character revision. Put one to three inspected `sources` on each primary element. Cite the owner of each action with repository-relative `path` and `line`. Copy numbers from the pinned file, e.g. `git show <revision>:<path> | nl -ba`. Add `end_line` only for a range whose last line you saw. The end requested from a tool can exceed the file. Keep sources off edges and cards. Pass `--repo-root` to `finalize`.
 
-`guide --draft <type>` includes the type schema and selected common definitions. Read any additional referenced definition you use in `schemas/common.schema.json`. Resolve reference links from `references/authoring-defaults.md`. Run `finalize` directly after writing the complete candidate.
+`guide --draft <type>` includes the type schema and selected common definitions. Read any additional referenced definition you use in `schemas/common.schema.json`. Resolve reference links from `references/authoring-defaults.md`. Run `finalize` directly after writing the complete candidate. For automatic layout, stop on pass and deliver. Correct only reported input errors. On `engine/layout-defect`, report the failure and receipt with the unchanged candidate. Never add geometry, adjust ordering for appearance or delete facts to pass.
 
 ## Architecture
 
@@ -18,7 +18,7 @@ Start a fresh Architecture with top-level `"layout": {"mode": "auto"}`. Use the 
 
 - Label each component by its role. Use the sublabel for one distinguishing responsibility. Put long lists of providers, flags and implementation details in cards unless the reader needs them to follow a connection.
 - Omit `pos`, `row`, `col` and `size` on unplaced components so the renderer fits ordinary text and arranges the components. Omit `meta.viewBox` for intrinsic height and boundary `pad` for automatic spacing unless the user supplied them; preserve any user-supplied `meta.viewBox` or `pad` as written.
-- Preserve supplied positions in `pos` and use `mode: "grid"` for supplied row/column assignments. For manual positions or a measured conflict, see [Layout and routing](#layout-and-routing).
+- Preserve supplied positions in `pos` and use `mode: "grid"` for supplied row/column assignments. For existing manual placement, see [Layout and routing](#layout-and-routing).
 - Leave adjacent request/reply directions automatic when no required side constraint prevents parallel straight lines. Preserve supplied side pins.
 
 ### Deployment ownership
@@ -30,7 +30,7 @@ Omit `meta.engineering_profile` for an ordinary system overview. Enable the [eng
 
 ### README diagrams
 
-For a README Architecture diagram, size the layout for the document column. When comparing two passing layouts, open both SVGs at the same column width and follow the requested path. A wide candidate can make its arrow labels smaller even when it removes a bend. Keep the candidate the reader can follow. Put connected components close enough to read their labels together. A long protocol description between two components can force the entire drawing to shrink. Keep the action or payload on its arrow, move supporting detail into an adjacent caption, or put a branch below its owner. Inspect the exported image with the document’s normal width limit. If a reader must enlarge it to follow the primary handoff, revise the arrangement.
+For a README Architecture diagram, keep the action or payload on its arrow and put supporting detail in an adjacent caption. Inspect the export at the document’s normal column width. Report any difficulty following the primary handoff. Preserve automatic layout.
 
 ## Composition and meaning
 
@@ -42,9 +42,11 @@ Boundaries express real isolation, ownership, runtime, or persistence facts. Whe
 
 Cards answer additional reader questions. Keep required topology visible in the diagram. There is no node, edge, source, card, or boundary quota. Let the requested scope determine the number of views. If an authored overview needs regrouping after failure, use [Composition repair](authoring-contract.md#composition-repair). Keep user-supplied or agreed topology fixed.
 
-Relationship labels carry meaning. Give them clear space and preserve action, protocol, direction, async behavior, or cross-boundary meaning. Where the mode schema permits an absent label, omit it only when both endpoints already fully imply it; a collision calls for spacing or routing repair. See [Label repair](authoring-contract.md#label-repair) when measured evidence reports a collision.
+Relationship labels carry meaning. Give them clear space and preserve action, protocol, direction, async behavior, or cross-boundary meaning. Where the mode schema permits an absent label, omit it only when both endpoints already fully imply it; preserve it on collision. For explicit geometry see [Label repair](authoring-contract.md#label-repair) when measured evidence reports a collision.
 
-Start with automatic routes and endpoint sides. Pin a side only for a necessary branch, return, or supplied geometry. Reserve `via`, `channelX`, `channelY`, and label coordinates for measured defects. Do not trade readability or meaning for fewer crossings.
+Start with automatic routes and endpoint sides. Leave them automatic throughout delivery.
+
+For diagrams with explicit geometry, follow the supplied constraints. Pin a side only for a necessary branch, return, or supplied geometry. Reserve `via`, `channelX`, `channelY`, and label coordinates for measured defects in editable manual layouts. Do not trade readability or meaning for fewer crossings.
 
 ## Evidence and schema
 
@@ -100,13 +102,13 @@ Group lanes by responsibility or phase. Avoid one lane per step. Before drafting
 
 **Default to a left-to-right main path.** Use columns 0–5. Advance one column per step in a lane. For longer paths, reuse a column at a real handoff to another lane, as in `0, 1 → 1, 2, 3, 4, 5`. Keep outcomes in distinct cells. If you include `mainPath`, list the forward node IDs in order and write each connecting edge. Put retries and returns in `edges`.
 
-When several steps share an exit, consider all its incoming edges before placing other outcomes. Leave a clear approach from each cause. For a fresh branch or failure, use `role` and a condition label. Omit `route`, `fromSide` and `toSide` unless supplied or needed for a measured conflict.
+When several steps share an exit, consider all its incoming edges before placing other outcomes. Leave a clear approach from each cause. For a fresh branch or failure, use `role` and a condition label. Omit `route`, `fromSide` and `toSide` unless supplied.
 
 Use optional `phases` only for distinct groups of columns. Both endpoints count. For example, `fromCol: 0, toCol: 1` covers columns 0 and 1, so the next phase starts at 2 or later.
 
 For a long linear path, connect the main steps in order in the same lane and column for an automatic [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows). Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic. A fork or loop within the chain or an outcome with outgoing edges needs distinct positions.
 
-If edges conflict, check `evidence.verifiedRepair` before adding route controls. Apply the suggested edits together only if the affected positions can change.
+Only for an existing manual layout with conflicting edges, check `evidence.verifiedRepair` before adding route controls. Apply the suggested edits together only if the affected positions can change.
 
 In an unpinned draft, omit node `width`. A node starts at 92px and grows to fit its label, sublabel and tag up to 200px. Explicit canvases and absolute route or label pins retain the previous geometry contract. See the [layout contracts](../renderers/workflow/README.md#layout-contracts) for lane and group geometry.
 
@@ -116,15 +118,15 @@ Give every message a numeric `y` of at least `160`. For an interior segment titl
 
 Keep each participant sublabel to a short role, module or protocol. Move URLs and other details to cards or messages.
 
-For a fresh Sequence omit `meta.viewBox` and `meta.column_fit`: automatic height fits the timeline (no 760px floor), 2–3 short-label participants pack below 920px when labels fit, and the canvas still widens for crowded labels up to its readable width; preserve an authored `meta.viewBox`. Set `meta.column_fit: "fixed"` explicitly when historical fixed coordinates are required; use `spread` when a wide viewBox leaves unused horizontal space or meaningful labels need width.
+For a fresh Sequence omit `meta.viewBox` and `meta.column_fit`: automatic height fits the timeline (no 760px floor), 2–3 short-label participants pack below 920px when labels fit, and the canvas still widens for crowded labels up to its readable width; preserve an authored `meta.viewBox`. Keep explicit `meta.column_fit: "fixed"` for historical fixed coordinates. Only for an authorized change to existing fixed columns, use `spread` when a wide viewBox leaves unused horizontal space or meaningful labels need width.
 
 Describe a participant's internal action in a note on its surrounding real cross-participant message, preserving its meaning and order; Sequence self-message loops are not supported.
 
-For fresh placement, budget vertical space for that note before placing the next message: 28px is the basic spacing for messages without notes, not a note budget. A note extends below its message; allow at least 44px for one rendered line, 55px for two, or 66px for three before the next message sharing that space (for example, a three-line note at y=200 needs the next message at y=266 or later). Wrapping depends on the final lane width, so leave more room for longer notes and preserve every note's meaning rather than deleting it. These gaps do not guarantee clearance from segment titles, other notes or activations. Supplied fixed y values remain authoritative; in an agent-authored fresh draft, adjust later messages, segment bounds and activation bounds together as needed, preserving order and meaning, and use `sequence/note-overlap` evidence for repairs within those constraints.
+For fresh placement, budget vertical space for that note before placing the next message: 28px is the basic spacing for messages without notes, not a note budget. A note extends below its message; allow at least 44px for one rendered line, 55px for two, or 66px for three before the next message sharing that space (for example, a three-line note at y=200 needs the next message at y=266 or later). Wrapping depends on the final lane width, so leave more room for longer notes and preserve every note's meaning rather than deleting it. These gaps do not guarantee clearance from segment titles, other notes or activations. Preserve supplied times. Do not adjust message positions after a pass.
 
 ## Dataflow
 
-Write 2–5 `stages` with **at most five nodes per stage**, even with automatic rows. Count the nodes in each stage before writing flows. Split a crowded stage by responsibility and check that the stage names still describe their contents. Give each node a zero-based `stage`. **Omit `row`, `fromSide` and `toSide` by default.** The renderer can then reorder nodes and spread arrows. Pin a row (0–4) only when its position matters. Preserve supplied geometry.
+Write 2–5 `stages` with **at most five nodes per stage**, even with automatic rows. Count the nodes in each stage before writing flows. Split a crowded stage by responsibility and check that the stage names still describe their contents. Give each node a zero-based `stage`. **Omit `row`, `fromSide` and `toSide` by default.** The renderer can then reorder nodes and spread arrows. Retain a supplied row (0–4). Preserve supplied geometry.
 
 Trace each requested output back through its producer's reads, joins and permission checks. For each arrow, find where the sender gets the fields the receiver needs. A byte prefilter may run before decoding. A filter using a decoded key belongs after decoding. If preview and export each load the selected record, branch from the record. Connect preview to export only if export consumes the preview. Hide optional branches and trace the default outputs again. A report combining saved summaries with live samples needs both inputs. Show separate inputs for raw data and derived configuration. Label optional inputs with their conditions. Distinguish a read request from the returned data.
 
@@ -132,7 +134,7 @@ With the [default canvas](authoring-contract.md#dataflow), a flow label has abou
 
 Keep single-line node sublabels short, especially in the first stage, where automatic Showcase sizing allows at most 152px including padding. Prefer automatic rows or distinct `(stage, row)` slots.
 
-Leave `labelAt`, `labelDx`, `labelDy` and `labelSegment` unset for automatic placement. Even a zero offset pins the label. When repairing a label, first release optional coordinates and check that readers can still associate it with its own arrow.
+Leave `labelAt`, `labelDx`, `labelDy` and `labelSegment` unset for automatic placement. Even a zero offset pins the label. In an editable manual layout only, when repairing a label, first release optional coordinates and check that readers can still associate it with its own arrow.
 
 Use `database` for an evidenced file or store. Show who writes it, unless it enters the system as an external input. Represent computed in-memory values through the producing `backend` operation. Name the fields it actually returns.
 
@@ -172,7 +174,7 @@ Supply each span's `start` and `end` or `duration` in the same `meta.unit`. Reso
 
 ### Manual Architecture placement and measured repairs
 
-Read this section only when placing components manually or repairing a measured layout defect. Keep supplied fixed geometry authoritative. Use the actual relationships to choose positions.
+Read this section only for explicit geometry. Never switch an automatic draft to manual placement for repair. Keep supplied fixed geometry authoritative. Use the actual relationships to choose positions.
 
 - **Main path**: the reader's main journey, neighbors adjacent in reading order. Let a medium path step through meaningful rows instead of making a shallow horizontal strip.
 - **Branch or store**: directly above or below the node that owns, reads, or writes it, centered on that node so the edge is one straight segment. Keep all stores and branches of one row on the same side of it.

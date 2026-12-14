@@ -1040,3 +1040,13 @@ test('external readers face their own frame members without crossing a separate 
   assert.equal(metrics.routesOverSuggestedBends, 0);
   assert.equal(metrics.routesOverSuggestedStretch, 0);
 });
+
+test('automatic layout finds room for a long handoff label without changing the authored chain', async t => {
+  const components = ['Source', 'Dispatcher', 'Worker', 'Archive']
+    .map((label, i) => ({ id: 'n' + i, type: 'backend', label }));
+  const connections = [
+    'Verify the payment reference and confirm the original amount before dispatch', 'Payload', 'Receipt',
+  ].map((label, i) => ({ from: components[i].id, to: components[i + 1].id, label }));
+  const layout = await inferredLayout(t, components, connections);
+  assert.deepEqual(layout.connections.map(({ from, to, label }) => ({ from, to, label })), connections);
+});

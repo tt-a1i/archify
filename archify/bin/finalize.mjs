@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { canonicalFuturePath, pathsAlias, resolveNativeOutputDirectory, resolveOutputPath } from '../renderers/shared/output-path.mjs';
 import { boundedSidecarStem } from '../renderers/shared/sidecar-path.mjs';
+import { isLayoutDiagnostic, usesAutomaticLayout } from '../renderers/shared/automatic-layout.mjs';
 import {
   captureAtomicOutput, captureRegularFileBinding, publishRegularFileBinding,
   releaseRegularFileBinding, removeOwnedRegularFile, quarantineRemoveRegularFileBinding, verifyAtomicOutput,
@@ -673,10 +674,50 @@ function placementHints({ crossings = [], detours = [], crowdedSides = [] }) {
 // Route failures call for a connected-scene repair; size and text failures do not.
 const ROUTE_DIAGNOSTIC = /^(clean-flow\/|composition\/(proper-crossing|ambiguous-corridor|border-run|container-border-run|excessive-route-detour|route-rhythm|arrowhead-collision))/;
 
+function automaticCandidate(type, bytes) {
+  if (!bytes || type === 'explainer') return false;
+  let diagram;
+  try { diagram = JSON.parse(bytes); } catch { return false; } // The input gate owns parse errors.
+  return diagram?.diagram_type === type && usesAutomaticLayout(diagram);
+}
+
+function authorDiagnostics(receipt) {
+  // Keep the original indexes for verifiedRepairIndex until compact selection.
+  const entries = new Map((receipt.diagnostics || []).entries());
+  if (receipt.layoutMode !== 'automatic') return entries;
+  const layoutCodes = new Set();
+  let missingModeIndex;
+  for (const [index, entry] of entries) {
+    if (isLayoutDiagnostic(entry)) {
+      entries.delete(index);
+      if (entry.severity !== 'warning') layoutCodes.add(entry.code);
+    } else if (entry.code === 'architecture/non-finite-component-geometry') {
+      entries.delete(index);
+      missingModeIndex ??= index;
+    }
+  }
+  if (missingModeIndex !== undefined) {
+    entries.set(missingModeIndex, {
+      code: 'architecture/missing-auto-layout', severity: 'error', subject: { path: '/layout' },
+      message: 'Unplaced components require automatic layout.',
+      supportedFixes: ['Set layout to {"mode":"auto"}.'],
+    });
+  } else if (receipt.status === 'fail' && layoutCodes.size && ![...entries.values()].some(d => d.severity !== 'warning')) {
+    entries.clear();
+    entries.set(0, {
+      code: 'engine/layout-defect', severity: 'error',
+      message: 'Automatic layout failed (engine layout defect). Stop and report the failure with the unchanged candidate and full receipt.',
+      subject: { stage: receipt.failedStage, diagramType: receipt.type },
+      evidence: { codes: [...layoutCodes], candidateSha256: receipt.specification?.sha256, receipt: receipt.evidence?.receipt },
+    });
+  }
+  return entries;
+}
+
 export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
   const gates = {};
   for (const stage of FINALIZE_STAGES) gates[stage] = receipt.stages?.[stage]?.status || 'not-run';
-  const allDiagnostics = receipt.diagnostics || [];
+  const allDiagnostics = authorDiagnostics(receipt);
   const diagnosticLimit = 8;
   const selectedIndexes = new Set();
   const subjectKey = (entry) => {
@@ -689,7 +730,7 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
     }
     return JSON.stringify(subject);
   };
-  const isRepairOwner = index => Boolean(allDiagnostics[index]?.evidence?.verifiedRepair);
+  const isRepairOwner = index => Boolean(allDiagnostics.get(index)?.evidence?.verifiedRepair);
   const addIndex = index => {
     if (selectedIndexes.size < diagnosticLimit) selectedIndexes.add(index);
   };
@@ -722,7 +763,7 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
     addIndex(index);
   };
   for (const index of selectedIndexes) {
-    const evidence = allDiagnostics[index].evidence;
+    const evidence = allDiagnostics.get(index).evidence;
     if (Number.isInteger(evidence?.verifiedRepairIndex)) retainOwner(evidence.verifiedRepairIndex);
     if (selectedIndexes.has(index) && evidence?.verifiedRepairAt !== undefined) {
       retainOwner(ownersByPath.get(evidence.verifiedRepairAt));
@@ -731,7 +772,7 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
 
   const fullToCompact = new Map([...selectedIndexes].map((index, compactIndex) => [index, compactIndex]));
   const selectedDiagnostics = [...selectedIndexes].map(index => {
-    const entry = allDiagnostics[index];
+    const entry = allDiagnostics.get(index);
     const evidence = { ...entry.evidence };
     let supportedFixes = Array.isArray(entry.supportedFixes) ? [...entry.supportedFixes] : [];
     const originalIndex = evidence.verifiedRepairIndex;
@@ -761,7 +802,7 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
       ...(supportedFixes.length ? { supportedFixes } : {}),
     };
   });
-  const truncated = allDiagnostics.length > selectedDiagnostics.length;
+  const truncated = allDiagnostics.size > selectedDiagnostics.length;
   const omittedCounts = new Map();
   if (truncated) {
     for (const [index, entry] of allDiagnostics.entries()) {
@@ -782,7 +823,7 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
     ...(receipt.autoRepair ? { autoRepair: receipt.autoRepair } : {}),
     diagnostics: selectedDiagnostics,
     diagnosticSummary: {
-      total: allDiagnostics.length,
+      total: allDiagnostics.size,
       shown: selectedDiagnostics.length,
       truncated,
       ...(truncated ? { omittedByCode: Object.fromEntries([...omittedCounts].filter(([, count]) => count > 0)) } : {}),
@@ -797,6 +838,13 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
     durationMs: receipt.durationMs,
     ...(receipt.browserCheck ? {browserCheck:receipt.browserCheck} : {}),
   };
+  if (receipt.layoutMode === 'automatic') {
+    compact.layoutMode = receipt.layoutMode;
+    if (receipt.ok) {
+      compact.delivery = 'Complete. Hand off the artifact now. No layout edits or reruns are needed.';
+      return compact; // Measurements stay in the full check receipt.
+    }
+  }
   const composition = receipt.stages?.check?.receipt?.composition;
   const metrics = composition?.metrics;
   const reviewSignals = Object.fromEntries([
@@ -884,12 +932,16 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
   if (frozen && compact.layoutReviewRecommendation) {
     compact.layoutReviewRecommendation.repair = 'Check whether the unused space is intentional. Keep the frozen candidate unchanged and report any readability issue.';
   }
-  if (!frozen && !receipt.ok && receipt.status === 'fail' && receipt.failedStage === 'validate'
-    && !allDiagnostics.some(entry => entry.code === 'input/read')) {
+  if (!frozen && !receipt.ok && receipt.status === 'fail' && receipt.failedStage === 'validate') {
+    const codes = [...allDiagnostics.values()].map(entry => entry.code);
+    if (codes.includes('input/read') || codes.includes('engine/layout-defect')) return compact;
+    const routeRepair = receipt.type === 'architecture' && codes.some(code => ROUTE_DIAGNOSTIC.test(code));
     compact.nextAction = {
       action: 'edit-in-place',
       candidate: receipt.specification?.path,
-      constraint: receipt.type === 'architecture' && allDiagnostics.some(entry => ROUTE_DIAGNOSTIC.test(entry.code || ''))
+      constraint: receipt.layoutMode === 'automatic'
+        ? 'Correct only the reported input problems. Preserve facts, evidence and automatic layout.'
+        : routeRepair
         ? 'Preserve all semantics and user-fixed geometry. Use references/architecture-layout-repair.md to choose a local repair or connected-scene reflow; edit the existing candidate.'
         : 'Preserve unaffected semantics and geometry; apply each diagnostic\'s supportedFixes, or the fix its message names, and do not replace the whole candidate.',
       then: 'finalize-once',
@@ -1112,6 +1164,7 @@ export async function runFinalize({
     quality,
     startedAt,
     specification,
+    ...(automaticCandidate(type, candidate.bytes) ? { layoutMode: 'automatic' } : {}),
     artifact: { path: resolvedOutput },
     stages: needsBrowser ? {} : {'browser-check':{status:'not-run',execution:'not-requested'}},
     browserCheck: {requested:needsBrowser,ran:false},

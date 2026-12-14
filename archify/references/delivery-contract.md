@@ -4,6 +4,10 @@
 
 `finalize` stops at the first non-passing gate. Use compact stdout or `evidence.summaryReceipt`; read its full sidecar only when the summary lacks evidence needed for a coherent repair. A receipt with four artifact checks is basic validation, not showcase acceptance: require all nine checks, zero composition errors, and zero warnings. Fix `meta.quality_profile` and schema errors before geometry. A dense full-schema ERD may keep `standard` for its first complete-field pass: require zero structural errors, no edge-through-node failures, complete field rows, and a readable grouped grid, and record composition warnings instead of spending unbounded time on them.
 
+For `layoutMode: "automatic"`, a pass completes delivery. Hand off the artifact immediately. Leave optional geometry unset. Required Workflow columns and Sequence message times alone keep layout automatic. Fix reported schema, reference and fact errors in editable input without changing the layout. Preserve every node, relationship, condition and citation.
+
+For `engine/layout-defect`, the gate failed. Stop, keep the candidate unchanged and report the failed stage, quality, candidate path and SHA-256, diagnostic codes and full receipt path. The engine owns layout retries. The full receipt retains raw diagnostics for investigation. Do not apply geometry fixes from it or repeat delivery. Manual placement and route repairs below apply only to existing explicit geometry.
+
 With `--candidate-sha256`, `finalize` checks the supplied digest and leaves the candidate unchanged. A validation failure returns the diagnostic without an automatic edit or an instruction to edit in place. Keep a user-frozen input intact. Apply any authorized correction to a new copy and omit the previous digest.
 
 For an editable candidate without that flag, when every diagnostic from the first embedded validation is
@@ -29,7 +33,7 @@ receipt at an earlier stage; only a completed passing command is a handoff.
 
 For `input/read`, check the reported path against the working directory and locate the readable input before retrying. Keep its contents unchanged. The `--repo-root` flag locates source evidence only.
 
-For a validation failure in an editable draft, edit the existing JSON in the connected neighborhood named by diagnostics before rerunning a command. Preserve requested semantics, meaningful labels, source evidence, and fixed or agreed topology. Several routes sharing nodes call for one placement repair. Read [Architecture layout repair](architecture-layout-repair.md) for that case. Reflow a blocked main path rather than nudging unrelated labels. Keep unrelated geometry when its composition already reads clearly. Use `--layout-json` before editing only when compact evidence lacks needed measurements. Workflow v2 uses its stable compiler receipt, not solver internals, as authoring evidence.
+For a validation failure in an editable draft, edit the existing JSON in the connected neighborhood named by diagnostics before rerunning a command. Preserve requested semantics, meaningful labels, source evidence, and fixed or agreed topology. For explicit geometry, several routes sharing nodes call for one placement repair. Read [Architecture layout repair](architecture-layout-repair.md) for that case. Reflow a blocked main path rather than nudging unrelated labels. Keep unrelated geometry when its composition already reads clearly. Use `--layout-json` before editing only when compact evidence lacks needed measurements. Workflow v2 uses its stable compiler receipt, not solver internals, as authoring evidence.
 
 Keep the best candidate that cleared route checks before a viewport repair. If that repair introduces new route collisions, restore the measured layout and address its remaining canvas or text constraint.
 
@@ -305,7 +309,9 @@ truncated and its shown subjects and evidence cannot identify a coherent local
 repair, or when complete audit evidence was explicitly requested. The compact
 receipt reports `visualReview: "not-requested"`. The automated gate
 does not create images or require a perceptual reviewer.
-A compact `visualReviewRecommendation` flags crossings, detours and covered arrowheads for review.
+Automatic layouts retain measurements in `stages.check.receipt.composition` in the full receipt. Its metrics, route review and spacing measurements are telemetry only. The following review actions apply to explicit geometry.
+
+For explicit geometry, a compact `visualReviewRecommendation` flags crossings, detours and covered arrowheads for review.
 It leaves the exit code unchanged.
 
 Read `composition.metrics.rawCrossings` for the number of distinct points at
@@ -346,7 +352,7 @@ endpoints. For a blocked main path or several tangled routes, follow
 connected scene before tuning sides or labels. Preserve every semantic fact
 and user constraint.
 
-For a measured automatic Architecture with a large unused leading area, the
+For Architecture with explicit geometry and a large unused leading area, the
 compact receipt may include `layoutReviewRecommendation`. Its
 `composition.leadingSpace` evidence accounts for nodes, boundary titles,
 routes and labels. Check whether that space is intentional; if not, reposition
@@ -622,7 +628,7 @@ Both browser commands inspect the exact delivered HTML without modifying or rere
 
 ## Sequence width review
 
-A passing `finalize` may report `layoutReviewRecommendation.action: "inspect-sequence-width"`. Its `evidence` measures the fixed participant columns' unused right-hand space after accounting for message labels, notes and segment titles. This advice adds no warning, failure, screenshot requirement or automatic geometry change.
+For explicit fixed columns, a passing `finalize` may report `layoutReviewRecommendation.action: "inspect-sequence-width"`. Its `evidence` measures the fixed participant columns' unused right-hand space after accounting for message labels, notes and segment titles. This advice adds no warning, failure, screenshot requirement or automatic geometry change.
 
 A passing `validate --json`, `deliver`, or `finalize` receipt may carry `diagnostics[]` entries with `severity: "warning"` for Viewer locale fallbacks (`i18n/*`). They fail no gate. When the artifact should be fully localized, repair the listed keys from their `evidence` and rerun `finalize`.
 
@@ -741,7 +747,7 @@ intended reading size and follow the path that answers the reader's question.
 For a project README, deliver a static SVG by default unless the user specifically asks for a link or interactive HTML. For other project documents, deliver an SVG when a static image is requested. Run `node <skill-dir>/bin/export-svg.mjs <diagram.html> <image.svg> [auto|light|dark]`. This uses the standalone Viewer’s SVG export and requires Chrome or Chromium (`ARCHIFY_CHROME` can select its executable). It refuses to replace an existing output. Inspect the exported image in a document column using its natural size and a maximum width of 100%. When an answer depends on small labels or Viewer cards, supply a paste-ready Markdown image followed by a short caption. State the requested names, outcomes, or conditions in ordinary document text. Reasons to capture
 screenshots for a reproducible visual review include:
 
-- the compact finalizer includes `visualReviewRecommendation` for crossings or detours (advisory, not a delivery gate);
+- a diagram with explicit geometry has a compact `visualReviewRecommendation` for crossings or detours (advisory, not a delivery gate);
 - the user explicitly requests an aesthetic or visual review;
 - a template, renderer, or Viewer change needs visual regression evidence;
 - a novel layout or browser diagnostic leaves low confidence;
@@ -764,7 +770,7 @@ status:
 - `visual_review: skipped (image reader unavailable)` — a requested or triggered review could not run.
 - `visual_review: failed` — with the concrete visible defect.
 
-For an escalated review, use `correction_rounds: 0`, `correction_rounds: 1`, or
+Report visible defects in automatic layouts without editing geometry. For an escalated review, use `correction_rounds: 0`, `correction_rounds: 1`, or
 `correction_rounds: 2`; never exceed two focused correction rounds. When review
 is not requested, use `correction_rounds: 0`. Never report
 `visual_review: passed` without inspecting the artifact. If perceptual review

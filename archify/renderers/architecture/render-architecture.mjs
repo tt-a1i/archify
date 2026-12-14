@@ -2,7 +2,8 @@ import { rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadDiagramWithBrandMarks, writeDiagram } from '../shared/cli.mjs';
-import { rendererFailure } from '../shared/diagnostics.mjs';
+import { recordDiagnostic, rendererFailure, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
+import { isLayoutDiagnostic, usesAutomaticLayout } from '../shared/automatic-layout.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
 import { compileArchitecture } from './architecture-compiler.mjs';
 import { validateWithRepairs } from './architecture-repairs.mjs';
@@ -19,11 +20,35 @@ export async function renderFile() {
     argv: cliArgs,
   });
 
-  const compiled = compileArchitecture(arch);
-  const { buildLayoutReport } = compiled;
-  const validate = () => validateWithRepairs({
+  let compiled = compileArchitecture(arch);
+  const validatePlan = compiled => validateWithRepairs({
     arch, compiled, template, sourceEvidence, layoutJsonMode, compileArchitecture,
   });
+  function validate() {
+    if (arch.layout?.mode !== 'auto' || !usesAutomaticLayout(arch)
+        || arch.components.length > 40 || arch.connections?.length > 64) return validatePlan(compiled);
+    // One alternate packing, with the same input, routing and validation.
+    // Discard speculative diagnostics and keep the original failure on exhaustion.
+    try {
+      return withIsolatedDiagnosticRecording(() => validatePlan(compiled), { capture: true });
+    } catch (original) {
+      if (original.archifyDiagnostics?.length && original.archifyDiagnostics.every(isLayoutDiagnostic)) {
+        try {
+          return withIsolatedDiagnosticRecording(() => {
+            const alternate = compileArchitecture(arch, { alternateAxis: true });
+            const svg = validatePlan(alternate);
+            compiled = alternate;
+            return svg;
+          }, { capture: true });
+        } catch (error) {
+          if (!error.archifyDiagnostics?.length || !error.archifyDiagnostics.every(isLayoutDiagnostic)) throw error;
+        }
+      }
+      for (const entry of original.archifyDiagnostics ?? []) recordDiagnostic(entry);
+      throw original;
+    }
+  }
+  const buildLayoutReport = () => compiled.buildLayoutReport();
 
   if (layoutJsonMode) {
     try {

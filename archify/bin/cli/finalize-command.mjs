@@ -197,9 +197,15 @@ async function commandFinalize(rawArgs, cliPath) {
     cliConsole().log(`gates ${Object.entries(result.summary.gates).map(([stage, status]) => `${stage}:${status}`).join(' ')}`);
     cliConsole().log(`receipt ${result.summary.evidence.receipt}`);
     cliConsole().log(`perceptual visual review ${result.summary.visualReview}`);
+    if (result.summary.delivery) cliConsole().log(result.summary.delivery);
     const errors = (result.summary.diagnostics || []).filter((entry) => entry.severity !== 'warning');
     if (errors.length) {
       cliConsole().error(formatDiagnostics('finalize failed', errors));
+      const defect = errors.find(entry => entry.code === 'engine/layout-defect');
+      if (defect) {
+        const { specification, quality, failedStage } = result.summary;
+        cliConsole().error(`${type} ${quality} ${failedStage} (${defect.evidence.codes.join(', ')}) — ${specification.path} sha256 ${specification.sha256}`);
+      }
     }
     for (const entry of result.summary.diagnostics || []) {
       if (entry.severity === 'warning') cliConsole().error(`warning [${entry.code}] ${entry.message}`);

@@ -2,13 +2,15 @@
 
 Read this reference only after Native diagram authoring calls for more detail. The schemas and examples remain authoritative.
 
+Use automatic layout unless geometry was supplied. Preserve required Workflow `col` and Sequence `y`. After a pass, deliver the automatic diagram unchanged. On failure, follow the [compact receipt](delivery-contract.md#failed-finalize-and-candidate-repair). All manual geometry repairs below apply only to diagrams with explicit geometry.
+
 ## Composition repair
 
 When correcting an authored overview's abstraction, map every affected role, relationship direction, protocol, boundary, condition, and source reference to its surviving node or relationship before regrouping. A startup citation does not prove a message protocol. Preserve each claim's inspected evidence. Keep user-supplied or agreed topology fixed; fewer routes alone do not justify merging. A boundary around one node requires an explicit isolation fact and must not merely repeat its label.
 
 ## Label repair
 
-When a relationship label collides, move the label, adjust the route or spacing, then shorten the wording while preserving meaning. Omit wording only when both endpoints fully imply it and it conveys no protocol, action, direction, synchronous or asynchronous behavior, or cross-boundary mechanism. Spacing means clear gap rather than center distance; measured mask width takes precedence. The first-draft gap budget is in [Layout and routing](authoring-defaults.md#layout-and-routing).
+For explicit geometry, when a relationship label collides, move the label, adjust the route or spacing, then shorten the wording while preserving meaning. Omit wording only when both endpoints fully imply it and it conveys no protocol, action, direction, synchronous or asynchronous behavior, or cross-boundary mechanism. Spacing means clear gap rather than center distance; measured mask width takes precedence. The first-draft gap budget is in [Layout and routing](authoring-defaults.md#layout-and-routing).
 
 For a disproportionate sublabel, keep its exact role or protocol concise and place the supplementary fact in a note or card. Preserve every required responsibility, protocol, and boundary fact. Use the first-draft node-width budget in [Layout and routing](authoring-defaults.md#layout-and-routing).
 
@@ -287,6 +289,8 @@ Compare diagnostics by code, subject, and stage instead of total count alone.
 
 ### Repair order
 
+Use this order for editable manual geometry only.
+
 1. Fix missing/invalid `meta.quality_profile` and schema errors.
 2. Fix node overlap or out-of-range placement.
 3. Fix edge-through-node and endpoint-direction errors.
@@ -336,14 +340,16 @@ values, including those on outcomes, and leave routes automatic. A fork or
 cycle within the chain or an outcome with outgoing edges requires explicit
 placement. Preserve distinct rejection, cancellation, rollback and recovery
 paths and their semantic labels.
-Route retries and exception returns outside the main lane corridor.
+Identify retries and exception returns with their actual endpoints and roles.
 
-If edges conflict, check `evidence.verifiedRepair` before adding route controls.
+In an editable manual layout, if edges conflict, check `evidence.verifiedRepair` before adding route controls.
 Apply the edits together only if the affected positions can change. For manual
 placement in a shared `(lane, col)`, use distinct `yOffset` values with room for
 rectangles, labels and routes.
 
 #### Workflow viewport repair
+
+This section applies only to explicitly positioned or sized diagrams.
 
 When `viewer/viewport-overflow` includes `workflowLanes`, inspect the tallest
 rendered frames and their node span before changing the source. Measurements
