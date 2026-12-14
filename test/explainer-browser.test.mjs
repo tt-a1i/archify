@@ -1,8 +1,10 @@
 import { describe, test } from 'node:test';
 import { createServer } from 'node:http';
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { runBrowserCheck } from '../archify/bin/visual-check.mjs';
 import { forEachBrowserCase } from './helpers/isolated-visual-browser.mjs';
@@ -944,6 +946,7 @@ describe('Explainer export and responsive layout',{concurrency:2},()=>{
  documentTest('wide answer panel without reasons spans cleanly while reasons sit side-by-side at 1440px', answerPanel);
  documentTest('metric rows fit wide and narrow Explainers while preserving each style in print', metricRows);
  documentTest('static chart grid and slice rules stay readable in Chrome, print and image exports', staticCharts);
+ documentTest('horizontal data chart keeps category labels upright inside the svg', horizontalDataChart);
 });
 
 async function completeTable(artifact){
@@ -1410,6 +1413,51 @@ async function staticCharts(artifact){
   const pdf=await browser.cdp.send('Page.printToPDF',{printBackground:true},await browser.sessionPromise);
   assert.equal(Buffer.from(pdf.data,'base64').subarray(0,5).toString(),'%PDF-');
  }finally{await browser.close();}
+}
+
+async function horizontalDataChart(_artifact, directory) {
+  const labels = ['周一早高峰的接口超时毫秒', '缓存命中后直接返回结果值'];
+  for (const label of labels) assert.equal([...label].length, 12, label);
+  fs.writeFileSync(path.join(directory, 'latency.csv'), `name,latency\n${labels[0]},42\n${labels[1]},18\n`);
+  const input = path.join(directory, 'draft.md');
+  const output = path.join(directory, 'page.html');
+  fs.writeFileSync(input, '# Why is the morning slow?\n\nThe morning calls wait longer.\n\n@meta locale=en\n\n## Where does the time go? {#wait}\n\n@chart type=bar data=latency.csv x=name y=latency orientation=horizontal title="Wait"\n');
+  const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
+  const run = spawnSync(process.execPath, [cli, 'finalize', 'explainer', input, output, '--json'], {
+    encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 20_000,
+    env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' },
+  });
+  assert.equal(run.status, 0, (run.stdout || '') + (run.stderr || ''));
+  const browser = await pool.acquire();
+  try {
+    await inspectPublicHtml(browser, { artifactPath: output, width: 1440, keyboard: false });
+    const measured = await pageValue(browser, `(() => {
+      const svg = document.querySelector('.chart svg');
+      const box = svg.getBoundingClientRect();
+      const wanted = new Set(${JSON.stringify(labels)});
+      return [...svg.querySelectorAll('text')].filter(node => wanted.has(node.textContent)).map(node => {
+        const rect = node.getBoundingClientRect();
+        let rotated = false;
+        for (let current = node; current && current !== svg; current = current.parentElement) {
+          const transform = current.getAttribute('transform') || '';
+          const mode = current.getAttribute('writing-mode') || getComputedStyle(current).writingMode || '';
+          if (transform.includes('rotate(') || mode.includes('vertical')) rotated = true;
+        }
+        return {
+          text: node.textContent,
+          rotated,
+          inside: rect.width > 0 && rect.height > 0 && rect.left >= box.left - 1 && rect.right <= box.right + 1 && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1,
+        };
+      });
+    })()`);
+    assert.deepEqual(measured.map(item => item.text).sort(), labels.slice().sort());
+    for (const item of measured) {
+      assert.equal(item.rotated, false, item.text);
+      assert.equal(item.inside, true, JSON.stringify(item));
+    }
+  } finally {
+    await browser.close();
+  }
 }
 
 test('browser diagnostics include snippet context and specific repair guidance for readability and diagram-fit',()=>{

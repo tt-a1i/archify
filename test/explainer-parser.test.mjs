@@ -437,6 +437,32 @@ test('workflow shorthand uses final page locale without moving its source locati
  assert.equal(late.sourceMap['/meta/locale'].start,source.indexOf('@meta'));
 });
 
+test('a data chart stores horizontal orientation and a series for each value column',()=>{
+  const chart='@chart type=bar data=latency.csv x=day y=p50,p99 orientation=horizontal series=bar,line';
+  const result=parse(draft(chart));
+  assert.deepEqual(result.document.panels[0].blocks[0].data,{
+    path:'latency.csv',kind:'bar',x:'day',y:['p50','p99'],orientation:'horizontal',series:['bar','line'],
+  });
+  const plain=parse(draft('@chart type=bar data=latency.csv x=day y=p50,p99'));
+  assert.deepEqual(plain.document.panels[0].blocks[0].data,{path:'latency.csv',kind:'bar',x:'day',y:['p50','p99']});
+});
+
+test('a data chart rejects orientation and series that do not match the columns',()=>{
+  const cases=[
+    ['@chart type=bar data=latency.csv x=day y=p50,p99 series=bar','series= names 1 kind(s) but y= selects 2 column(s); give one kind per value column.'],
+    ['@chart type=bar data=latency.csv x=day y=p50,p99 series=bar,pie','Each series= entry must be bar or line.'],
+    ['@chart type=bar data=latency.csv x=day y=p50,p99 series=bar,,line','series= has an empty entry. Give one bar or line per value column, with no blank items.'],
+    ['@chart type=bar data=latency.csv x=day y=p50 orientation=vertical','orientation= is horizontal. Omit it for a vertical chart.'],
+    ['@chart type=pie data=latency.csv x=day y=p50 orientation=horizontal','orientation=horizontal applies to bar and line charts, not pie.'],
+    ['@chart type=pie data=latency.csv x=day y=p50 series=bar','A pie chart plots one value column; series= applies to bar and line charts.'],
+  ];
+  for(const [content,message] of cases){
+    const result=parseExplainer(draft(content),{inputPath:'answer.md'});
+    assert.equal(result.document,null,content);
+    assert.deepEqual(result.diagnostics.map(item=>[item.code,item.message]),[['explainer/parse-chart',message]],content);
+  }
+});
+
 test('the meta line turns the feedback footer off and on, and refuses another value',()=>{
   assert.equal(parse(draft('@meta locale=en feedback_links=false')).document.meta.feedback_links,false);
   assert.equal(parse(draft('@meta feedback_links=true')).document.meta.feedback_links,true);

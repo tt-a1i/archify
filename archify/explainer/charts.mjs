@@ -1,3 +1,4 @@
+import { chartSeriesPlan } from './chart-series.mjs';
 import { PeleError, detectType, parse, register, render } from './vendor/pele/core.js';
 import pie from './vendor/pele/diagrams/pie.js';
 import xychart from './vendor/pele/diagrams/xychart.js';
@@ -409,7 +410,7 @@ function losesPlotPrecision(rawLexeme, parsedNumber) {
 
 // A data file becomes chart text: CSV with a header row, or JSON as an array of objects. Labels come
 // from column x and one series from each column in y; a pie takes the first y column as its values.
-export function chartFromData(bytes, filePath, { kind, x, y, unit }, { quality } = {}) {
+export function chartFromData(bytes, filePath, { kind, x, y, unit, orientation, series }, { quality } = {}) {
   let rows;
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/u, '');
   const isJson = /\.json$/iu.test(filePath);
@@ -476,11 +477,13 @@ export function chartFromData(bytes, filePath, { kind, x, y, unit }, { quality }
       firstRows.set(text, row);
     }
   }
+  const plan = chartSeriesPlan({ kind, y, orientation, series });
+  if (!plan.ok) return { error: plan.message, fix: plan.example };
   if (kind === 'pie') { const values = numbers(y[0]); return { text: `pie\n${labels.map((label, index) => `  ${label.text} : ${values[index]}`).join('\n')}` }; }
-  const series = y.map(column => dataLabel(column, `Series column ${JSON.stringify(column)}`));
-  const invalidSeries = series.find(label => label.error);
-  if (invalidSeries) return invalidSeries;
+  const names = y.map(column => dataLabel(column, `Series column ${JSON.stringify(column)}`));
+  const invalidName = names.find(label => label.error);
+  if (invalidName) return invalidName;
   const axis = unit ? dataLabel(unit, 'Chart unit') : null;
   if (axis?.error) return axis;
-  return { text: `xychart-beta\n  x-axis [${labels.map(label => label.text).join(', ')}]\n${axis ? `  y-axis ${axis.text}\n` : ''}${y.map((column, index) => `  ${kind} ${series[index].text} [${numbers(column).join(', ')}]`).join('\n')}` };
+  return { text: `xychart-beta${plan.horizontal ? ' horizontal' : ''}\n  x-axis [${labels.map(label => label.text).join(', ')}]\n${axis ? `  y-axis ${axis.text}\n` : ''}${y.map((column, index) => `  ${plan.kinds[index]} ${names[index].text} [${numbers(column).join(', ')}]`).join('\n')}` };
 }
