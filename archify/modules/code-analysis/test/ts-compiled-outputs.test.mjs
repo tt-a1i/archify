@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { buildGraph, extractFacts, loadConfig } from '../lib/analysis.mjs';
+import { buildGraph, evaluateGraph, extractFacts, loadConfig } from '../lib/analysis.mjs';
+import { buildChangeQuestion, captureChangeSide } from '../lib/change-question.mjs';
+import { comparability } from '../lib/review.mjs';
 
 // ARCHIFY_TEST_TYPESCRIPT_SDK selects a boundary SDK; the bundled SDK is the default.
 const sdk = process.env.ARCHIFY_TEST_TYPESCRIPT_SDK;
@@ -71,6 +73,7 @@ test('a built workspace package import resolves through its compiled exports to 
   assert.equal(edge(facts, MAIN, './banner.js').to, 'apps/cli/src/banner.ts', 'relative imports are unchanged');
   assert.equal(edge(facts, MAIN, 'zod').resolved, false, 'an installed third-party package stays external');
   assert.deepEqual(facts.unresolved, { external: 1, outside: 0, unknown: 0, opaque: 0 });
+  assert.deepEqual(facts.languageScope.compiledOutputs, [{ path: DECLARATION, present: true, source: GREET }]);
   assert.ok(correspondence(facts), 'the facts state that the link is correspondence, not provenance');
   const graph = buildGraph(facts, config);
   const owner = file => graph.fileModules[file];
@@ -79,10 +82,12 @@ test('a built workspace package import resolves through its compiled exports to 
     'the module graph links the two workspace packages');
 });
 
-test('an unbuilt workspace package keeps its external classification', t => {
+test('an unbuilt workspace package keeps its external classification and records the missing output', t => {
   const facts = analyze(workspace(t, unbuilt, linked));
   assert.equal(edge(facts, MAIN, '@demo/lib/greet').resolved, false);
   assert.deepEqual(facts.unresolved, { external: 2, outside: 0, unknown: 0, opaque: 0 });
+  assert.ok(facts.languageScope.compiledOutputs.some(output => output.path === DECLARATION && output.present === false),
+    'a later build of this probed output can be detected');
   assert.equal(correspondence(facts), false);
 });
 
@@ -106,6 +111,8 @@ test('composite layouts, explicit subpaths and agreeing configurations map TypeS
   const facts = analyze(root, { ...config, exclude: [...config.exclude, '**/out/**'] });
   assert.equal(edge(facts, 'apps/cli/src/main.ts', 'util-kit/format').to, 'packages/util/lib/format.ts', 'the declaration output maps to its source');
   assert.equal(edge(facts, 'apps/web/src/main.mjs', 'util-kit/format').to, 'packages/util/lib/format.ts', 'the runtime JavaScript output maps to its source');
+  assert.deepEqual(facts.languageScope.compiledOutputs.filter(output => output.present).map(output => output.path),
+    ['packages/util/out/js/lib/format.js', 'packages/util/out/types/lib/format.d.ts']);
 });
 
 test('a declaration-only output links a TypeScript consumer but never becomes a JavaScript runtime edge', t => {
@@ -141,13 +148,14 @@ test('conditional exports keep their selected target: ESM maps the emitted outpu
   assert.equal(edge(facts, 'apps/web/src/main.cjs', '@demo/lib').resolved, false, 'the require condition is not substituted');
 });
 
-test('a package that exports its sources directly keeps the direct edge', t => {
+test('a package that exports its sources directly keeps the direct edge and records no compiled output', t => {
   const facts = analyze(workspace(t, {
     ...built,
     'packages/lib/package.json': { name: '@demo/lib', type: 'module',
       exports: { './*': { types: './src/*/index.ts', import: './dist/*/index.js' } } },
   }, linked));
   assert.equal(edge(facts, MAIN, '@demo/lib/greet').to, GREET);
+  assert.equal(facts.languageScope.compiledOutputs, undefined);
   assert.equal(correspondence(facts), false);
 });
 
@@ -254,6 +262,7 @@ test('ambiguous, ineligible or unsupported output correspondences stay unresolve
   await t.test('relative path to an output', t => {
     const facts = analyze(workspace(t, { ...built, 'apps/cli/src/main.ts': 'import "../../../packages/lib/dist/greet/index.js";\n' }, linked));
     assert.equal(edge(facts, MAIN, '../../../packages/lib/dist/greet/index.js').resolved, false, 'a path names the output file itself');
+    assert.equal(facts.languageScope.compiledOutputs, undefined);
   });
   await t.test('excluded source', t => {
     // Another captured source keeps the package config in the analysis.
@@ -293,7 +302,16 @@ test('ambiguous, ineligible or unsupported output correspondences stay unresolve
     const facts = analyze(path.join(workspace(t, built, linked), 'apps/cli'));
     assert.equal(edge(facts, 'src/main.ts', '@demo/lib/greet').resolved, false);
     assert.equal(facts.unresolved.external, 2, 'a linked package outside the root keeps its external classification');
+    assert.equal(facts.languageScope.compiledOutputs, undefined);
   });
+});
+
+test('a JSX importer refused a declaration still records the output it selected', t => {
+  const facts = analyze(workspace(t, { ...built, 'apps/cli/src/main.ts': 'export {};\n',
+    'apps/cli/src/view.jsx': 'import { greet } from "@demo/lib/greet";\nexport const View = () => greet("jsx");\n' }, linked));
+  assert.equal(edge(facts, 'apps/cli/src/view.jsx', '@demo/lib/greet').resolved, false);
+  assert.deepEqual(facts.languageScope.compiledOutputs, [{ path: DECLARATION, present: true, source: GREET }],
+    'removing only the declaration would let the runtime output link');
 });
 
 // NodeNext JavaScript self-references next to a null condition take the
@@ -307,6 +325,7 @@ test('a selected runtime package target links only when its predicted output exi
   };
   const missing = analyze(workspace(t, files));
   assert.equal(edge(missing, 'packages/lib/scripts/use.mjs', '@demo/lib').resolved, false);
+  assert.deepEqual(missing.languageScope.compiledOutputs, [{ path: 'packages/lib/dist/greet/index.js', present: false }]);
   const present = analyze(workspace(t, { ...files, ...dist }));
   assert.equal(edge(present, 'packages/lib/scripts/use.mjs', '@demo/lib').to, GREET);
 });
@@ -327,8 +346,93 @@ test('a shared inherited outDir makes the root output ambiguous', t => {
   const facts = analyze(root);
   const result = edge(facts, 'tools/use.ts', '@demo/all/greet');
   assert.equal(result.resolved, false);
+  assert.deepEqual(facts.languageScope.compiledOutputs, [{ path: 'dist/greet.d.ts', present: true }]);
   // Excluding the competing project hides its sources, not its configuration's claim.
   const excluded = analyze(root, { ...config, exclude: [...config.exclude, 'packages/b/**'] });
   assert.ok(excluded.files.every(file => !file.path.startsWith('packages/b/')));
   assert.equal(edge(excluded, 'tools/use.ts', '@demo/all/greet').resolved, false, 'the excluded project still makes the output ambiguous');
+});
+
+test('change questions detect builds, cleans and workspace link changes after capture, but not rebuilt contents', t => {
+  const dir = temporary(t);
+  const sides = files => ['base', 'head'].map(side => write(path.join(dir, side), files, linked));
+  const ask = () => {
+    const [baseRoot, root] = [path.join(dir, 'base'), path.join(dir, 'head')];
+    return { question: 'What changed?', entry: MAIN, config, base: captureChangeSide(baseRoot, config), head: captureChangeSide(root, config) };
+  };
+  const stale = captured => buildChangeQuestion(captured).comparison.reasons.filter(reason => reason.code === 'resolution-input-changed').map(reason => reason.side);
+  sides(built);
+  let captured = ask();
+  assert.deepEqual(stale(captured), []);
+  fs.writeFileSync(path.join(dir, 'base', DECLARATION), 'export declare function greet(name?: string): string;\n');
+  assert.deepEqual(stale(captured), [], 'rebuilt output contents do not change the resolution');
+  fs.rmSync(path.join(dir, 'base/packages/lib/dist'), { recursive: true });
+  assert.deepEqual(stale(captured), ['base'], 'a clean after capture is detected');
+  captured = ask();
+  assert.equal(buildChangeQuestion(captured).comparison.reasons.some(reason => reason.code === 'resolution-settings-differ'), true,
+    'a built and an unbuilt side do not share resolution settings');
+  assert.ok(buildChangeQuestion(captured).comparison.resolutionChanges.inputChanges.items.some(item => item.file === '<root>/' + DECLARATION));
+  write(path.join(dir, 'base'), dist);
+  assert.deepEqual(stale(captured), ['base'], 'a build after capture is detected');
+  captured = ask();
+  fs.rmSync(path.join(dir, 'head/apps/cli/node_modules/@demo/lib'));
+  assert.deepEqual(stale(captured), ['head'], 'removing the workspace link is detected through the recorded package read');
+});
+
+test('report comparisons distinguish a build-state change from a rebuilt output or a code change', t => {
+  const context = root => {
+    const { facts } = extractFacts(root, { language: 'ts', config });
+    return evaluateGraph(buildGraph(facts, config), config, facts, { root }).analysis;
+  };
+  const root = workspace(t, built, linked);
+  const before = context(root);
+  fs.writeFileSync(path.join(root, DECLARATION), 'export declare function greet(name?: string): string;\n');
+  write(root, { 'packages/lib/src/extra/index.ts': 'export const extra = 1;\n', 'apps/cli/src/extra.ts': 'import "@demo/lib/extra";\n' });
+  const changed = context(root);
+  assert.ok(changed.tsCompiledOutputs.some(output => output.path === 'packages/lib/dist/extra/index.d.ts' && !output.present));
+  assert.deepEqual(comparability(before, changed), { comparable: true, reasons: [] },
+    'rebuilt contents and a new import probing an unbuilt output remain comparable');
+  fs.rmSync(path.join(root, 'packages/lib/dist'), { recursive: true });
+  const cleaned = comparability(before, context(root));
+  assert.equal(cleaned.comparable, false);
+  assert.deepEqual(cleaned.reasons.map(reason => reason.code), ['typescript-compiled-outputs-changed']);
+  fs.writeFileSync(path.join(root, 'packages/lib/tsconfig.json'), JSON.stringify({ extends: '../../tsconfig.base.json', compilerOptions: { rootDir: 'src', outDir: 'build' }, include: ['src'] }));
+  assert.ok(comparability(before, context(root)).reasons.some(reason => reason.code === 'typescript-project-scope-changed'),
+    'an effective compiler configuration change keeps its existing reason');
+});
+
+test('a workspace link retargeted to an identical package invalidates navigation', t => {
+  const root = workspace(t, built, linked);
+  fs.cpSync(path.join(root, 'packages/lib'), path.join(root, 'packages/copy'), { recursive: true });
+  const baseSide = captureChangeSide(root, config);
+  fs.rmSync(path.join(root, 'apps/cli/node_modules/@demo/lib'));
+  write(root, {}, { 'apps/cli/node_modules/@demo/lib': 'packages/copy' });
+  const head = captureChangeSide(root, config);
+  assert.equal(edge(baseSide.facts, MAIN, '@demo/lib/greet').to, GREET);
+  assert.equal(edge(head.facts, MAIN, '@demo/lib/greet').to, 'packages/copy/src/greet/index.ts');
+  const result = buildChangeQuestion({ question: 'What changed?', entry: MAIN, config, base: baseSide, head });
+  assert.deepEqual(result.comparison.reasons.filter(r => r.code === 'resolution-input-changed').map(r => r.side), ['base']);
+});
+
+test('adding an import of an existing output preserves binding attribution', t => {
+  const side = suffix => captureChangeSide(workspace(t, {
+    ...built, [MAIN]: built[MAIN] + suffix,
+    'packages/lib/src/run/index.ts': 'export const run = 1;',
+    'packages/lib/dist/run/index.d.ts': 'export declare const run = 1;',
+  }, linked), config);
+  const result = buildChangeQuestion({ question: 'What changed?', entry: MAIN, config,
+    base: side(''), head: side('import "@demo/lib/run";') });
+  assert.equal(result.comparison.bindingAttribution, 'same-observed-settings');
+});
+
+test('a build-only configuration can invalidate an otherwise unchanged finding comparison', t => {
+  const root = workspace(t, { ...built, 'packages/lib/legacy/greet/index.ts': 'export const greet = 1;' }, linked);
+  const context = facts => evaluateGraph(buildGraph(facts, config), config, facts, { root }).analysis;
+  const before = analyze(root);
+  write(root, { 'packages/lib/tsconfig.build.json': { extends: '../../tsconfig.base.json',
+    compilerOptions: { rootDir: 'legacy', outDir: 'dist' }, include: ['legacy'] } });
+  const after = analyze(root);
+  assert.equal(edge(before, MAIN, '@demo/lib/greet').to, GREET);
+  assert.equal(edge(after, MAIN, '@demo/lib/greet').resolved, false);
+  assert.equal(comparability(context(before), context(after)).comparable, false);
 });
