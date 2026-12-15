@@ -473,3 +473,18 @@ test('large packs fold only identified evidence text and preserve every edit and
   assert.deepEqual(result.evidence, evidence.map(({ text, ...ref }) =>
     result.folded.evidenceText.includes(ref.id) ? ref : { ...ref, text }));
 });
+
+test('large Go sources resolve across a whole package and show numbered function context', async t => {
+  const files = Object.fromEntries(Array.from({ length: 42 }, (_, i) => ['pkg/a' + i + '.go', 'package pkg']));
+  const { pack } = await proposal(t, 'architecture', 'pkg/server.go Process', {
+    ...files, 'go.mod': 'module example.org/shop\ngo 1.20\n',
+    'pkg/server.go': 'package pkg\n//' + 'x'.repeat(400000) + '\nfunc Process() int {\n' +
+      '  // padding\n'.repeat(65) + '  if ready() {\n    return 1\n  }\n  return 0\n}\n',
+    'pkg/z.go': 'package pkg\nfunc ready() bool {\n  return true\n}\n',
+  });
+  const call = pack.candidate.facts.find(f => f.label === 'calls ready');
+  assert.ok(call && !call.unverified, JSON.stringify(pack.coverageGaps));
+  const [caller, target] = call.evidence.map(id => pack.evidence.find(e => e.id === id));
+  assert.match(caller.text, /3: func Process.*omitted 4-68.*69: +if ready.*72: +return 0/s);
+  assert.equal(target.text, 'func ready() bool {\n  return true\n}');
+});

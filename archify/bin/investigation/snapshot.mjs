@@ -62,9 +62,9 @@ export function readSources(session, files, query, exact) {
   const clauses = query.split(/[\n,;，；、。！？!?]+/u).filter(Boolean).slice(0, 32).map(words);
   const hits = (text, keys = terms) => keys.filter(term => text.includes(term)).length;
   const candidates = files.filter(file => exact ? file.path === exact
-    : source.test(file.path) && !excluded.test(file.path) && file.size <= 256 * 1024);
-  if (exact && (!candidates.length || candidates[0].size > 2 * 1024 * 1024 || !source.test(exact))) {
-    throw new Error('Requested path is not an available pinned text source (2 MiB limit).');
+    : source.test(file.path) && !excluded.test(file.path));
+  if (exact && (!candidates.length || candidates[0].size > 16 * 1024 * 1024 || !source.test(exact))) {
+    throw new Error('Requested path is not an available pinned text source (16 MiB limit).');
   }
   for (const file of candidates) {
     file.explicit = query.includes(file.path);
@@ -73,9 +73,13 @@ export function readSources(session, files, query, exact) {
     if (/\.(?:json|md)$/i.test(file.path)) file.score -= 2;
   }
   candidates.sort((a, b) => b.score - a.score);
-  let budget = 20 * 1024 * 1024;
-  const selected = candidates.slice(0, 5000).filter(file => {
-    if (file.size > budget) return false;
+  // Leave room for framing below cat-file's 64 MiB batch limit.
+  let budget = 48 * 1024 * 1024;
+  const selected = candidates.filter((file, i) => {
+    if (file.size > 16 * 1024 * 1024 || file.size > budget || i >= 5000) {
+      session.coverageGaps?.push(file.path + ': excluded by ' + (i >= 5000 ? 'file count' : 'size') + ' budget');
+      return false;
+    }
     budget -= file.size;
     return true;
   });
@@ -84,7 +88,10 @@ export function readSources(session, files, query, exact) {
   const ranked = [];
   for (const file of selected) {
     const text = blobs.get(file.oid)?.content;
-    if (!text || /[\0\ufffd]/u.test(text)) continue;
+    if (!text || /[\0\ufffd]/u.test(text)) {
+      session.coverageGaps?.push(file.path + ': empty or unsupported encoding');
+      continue;
+    }
     const lower = text.toLowerCase();
     const score = file.score + hits(lower) * 2;
     // path-contract-allow: git-path -- score each clause against a Git tree name.

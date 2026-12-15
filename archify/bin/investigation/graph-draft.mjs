@@ -1,13 +1,36 @@
+import path from 'node:path';
 import { analyze } from './bindings.mjs';
 import { excerpt } from './inspect.mjs';
 import { readSources, words } from './snapshot.mjs';
+
+function goPackages(matches) {
+  const packages = new Map();
+  for (const source of matches) {
+    const dir = path.posix.dirname(source.path);
+    if (!packages.has(dir)) packages.set(dir, []);
+    packages.get(dir).push(source);
+  }
+  const selected = [];
+  let budget = 2 * 1024 * 1024;
+  for (const group of packages.values()) {
+    if (budget <= 0 && !group.some(s => s.explicit)) continue;
+    selected.push(...group);
+    for (const source of group) budget -= source.text.length;
+  }
+  return selected;
+}
 
 async function analyzeRanked(ranked, gaps) {
   const calls = [], declarations = [], imports = [];
   for (const [lang, pattern] of [['go', /\.go$/], ['py', /\.py$/], ['ts', /\.[cm]?[jt]sx?$/]]) {
     let budget = 500000;
-    const sources = ranked.filter(s => pattern.test(s.path)).slice(0, 40).filter(s => {
-      if (s.text.length > budget) return false;
+    const matches = ranked.filter(s => pattern.test(s.path));
+    const sources = lang === 'go' ? goPackages(matches) : matches.slice(0, 40).filter(s => {
+      if (s.explicit) return true;
+      if (s.text.length > budget) {
+        gaps.push(s.path + ': binding size budget (text searched)');
+        return false;
+      }
       budget -= s.text.length;
       return true;
     });
@@ -36,23 +59,31 @@ export async function graphDraft(session, files) {
   const query = [question, ...terms].join('\n');
   const { ranked, scanned, eligible } = readSources(session, files, query);
   session.search = { scanned, eligible };
-  if (scanned < eligible) coverageGaps.push('Source budget or unsupported encoding excluded files.');
+
   const { calls, declarations, imports } = await analyzeRanked(ranked, coverageGaps);
   const sources = new Map(ranked.map(s => [s.path, s]));
   const keys = words(query);
   const score = text => keys.filter(key => text.toLowerCase().includes(key)).length;
   const nodes = [], facts = [];
+  session.symbols = [...new Set(declarations.map(d => d.name).filter(Boolean))];
   const ids = new Map();
   function cite(file, line) {
     const source = sources.get(file);
     if (!source || !line) return;
     const lines = source.lines ??= source.text.replace(/(?:\r\n|\r|\n)$/, '').split(/\r\n?|\n/);
     if (lines[line - 1] === undefined || lines[line - 1].length > 4000) return;
-    const existing = session.evidence.find(e => sameSource(e.path, file) && line >= e.line && line <= e.end_line);
-    if (existing) return existing.id;
-    const size = session.evidence.length < 4 ? 35 : 9;
-    const start = Math.max(1, Math.min(lines.length - size + 1, line - 3));
-    const end = Math.min(lines.length, start + size - 1);
+    const fn = owner(file, line);
+    if (fn && fn.endLine <= lines.length) {
+      let entry = session.evidence.find(e => sameSource(e.path, file) && e.line === fn.line && e.end_line === fn.endLine);
+      if (!entry) {
+        entry = { id: 'E' + (session.evidence.length + 1), path: file, line: fn.line, end_line: fn.endLine,
+          text: lines.slice(fn.line - 1, fn.endLine).join('\n') };
+        session.evidence.push(entry);
+      }
+      if (fn.endLine - fn.line >= 60) (entry.hits ??= []).push(line);
+      return entry.id;
+    }
+    const start = Math.max(1, line - 4), end = Math.min(lines.length, line + 4);
     if (lines.slice(start - 1, end).join('\n').length > 4500) return excerpt(session, source, line, line);
     return excerpt(session, source, start, end);
   }
@@ -74,8 +105,12 @@ export async function graphDraft(session, files) {
     facts.push({ id: 'F' + (facts.length + 1), from, to, label, evidence: [...new Set(evidence)],
       provenance: resolved ? 'resolved-static-call' : 'inferred', unverified });
   }
-  const owners = declarations.filter(d => d.endLine).sort((a, b) => b.line - a.line);
-  const owner = (file, line) => owners.find(d => sameSource(d.file, file) && d.line <= line && d.endLine >= line);
+  const owners = new Map();
+  for (const d of declarations.filter(d => d.endLine).sort((a, b) => b.line - a.line)) {
+    if (!owners.has(d.file)) owners.set(d.file, []);
+    owners.get(d.file).push(d);
+  }
+  const owner = (file, line) => owners.get(file)?.find(d => d.line <= line && d.endLine >= line);
   function caller(file, line) {
     const d = owner(file, line);
     return d ? node(file, d.line, d.name) : node(file, 1, file);
