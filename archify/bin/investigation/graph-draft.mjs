@@ -142,6 +142,13 @@ export async function graphDraft(session) {
     crossingIds.push(row.id);
     session.evidence.push(row);
   }
+  let printed;
+  if (map) {
+    const { assembly } = await import('./assembly.mjs');
+    const { plan, visible } = assembly(session, index, results, admit, citations);
+    map.plan.assembly = plan;
+    printed = visible;
+  }
   const dispatch = [], completeness = [];
   for (const [id, e] of citations) {
     const d = docs[id];
@@ -171,9 +178,10 @@ export async function graphDraft(session) {
     }
     if (!d.name || completeness.length >= 8) continue;
     const callers = (d.callers ?? []).filter(([caller]) => allowed[docs[caller].file]);
-    const included = callers.filter(([caller, line]) => linesById.get(caller)?.has(line));
+    const included = callers.map(([caller, line]) => linesById.get(caller)?.has(line) ? citations.get(caller).id
+      : printed?.get(paths[docs[caller].file].path + ':' + line)).filter(Boolean);
     completeness.push({ symbol: d.qualified || d.name, definition: e.id, sameName: names.get(d.name).length,
-      staticSites: callers.length, included: included.length, callers: [...new Set(included.map(([caller]) => citations.get(caller).id))] });
+      staticSites: callers.length, included: included.length, callers: [...new Set(included)] });
     for (const [caller] of callers) if (!citations.has(caller)) defer(caller, 'caller');
   }
   const clauses = {};
@@ -196,7 +204,6 @@ export async function graphDraft(session) {
       to: citations.get(to).id, targetLine: line ?? docs[to].line, unverified: true });
     if (handoffs.length >= 6) break;
   }
-  if (map) map.plan.assembly = (await import('./assembly.mjs')).assembly(session, index, results, admit);
   session.dossier = { clauses, handoffs, sites, architecture: map?.plan, possibleBoundaries: crossingIds, completeness, scope: 'Indexed static sites only. Runtime bindings, configuration and external writers are not established.' };
   const pending = [...unresolved.values()];
   const leads = pending.filter(row => row.reason !== 'additional match');

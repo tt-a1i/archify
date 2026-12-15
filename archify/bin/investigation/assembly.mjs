@@ -81,12 +81,47 @@ export function assemblySource(path) {
   return code.test(path) || manifest.test(path) && (proxy.test(path) || deploy.test(path) || settings.test(path));
 }
 
+// Follow calls back to the code assembling a subsystem. Where receivers
+// are unresolved, rare class and method names are lexical leads only.
+function references({ docs, paths, postings }, citations, allowed) {
+  const files = new Map();
+  const covered = new Set([...citations.keys()].map(id => docs[id].file));
+  const uses = file => {
+    const { path } = paths[file];
+    if (!files.has(path)) files.set(path, { calls: new Set(), names: new Set() });
+    return files.get(path);
+  };
+  const visited = new Set();
+  for (const id of citations.keys()) {
+    const d = docs[id];
+    for (const [caller, line] of d.callers ?? []) {
+      const { file } = docs[caller];
+      if (allowed[file] && !covered.has(file)) uses(file).calls.add(line);
+    }
+    for (const name of [d.name, d.qualified?.split('.')[0].replace(/^\*/, '')]) {
+      if (!name || name.length < 6 || visited.has(name) || !/[a-z][_A-Z]|^[A-Z]/.test(name)) continue;
+      visited.add(name);
+      const key = name.toLowerCase();
+      if (!Object.hasOwn(postings, key)) continue;
+      const mentions = postings[key].split(',', 129);
+      if (mentions.length > 128) continue;
+      for (const code of mentions) {
+        const { file } = docs[code >>> 8];
+        if ((code & 63) && allowed[file] && !covered.has(file)) uses(file).names.add(name);
+      }
+    }
+  }
+  return files;
+}
+
 // Scan beyond the query-refined AST sample. Keep separate sites for
 // distant branches and share a separate excerpt budget across roles.
-export function assembly(session, index, { terms, anchors, exclude, ranked, focused, subjects, compose, natural }, admit) {
+export function assembly(session, index, results, admit, citations) {
+  const { terms, anchors, exclude, ranked, focused, subjects, compose, natural } = results;
   const rules = natural ? naturalRoles : roles;
   const signal = natural ? naturalSignal : anchoredSignal;
   const topical = focused && subjects;
+  const refs = topical ? references(index, citations, results.allowed) : new Map();
   const neighbors = new Set(ranked.slice(0, 40).map(id => index.paths[index.docs[id].file].path));
   const folders = new Set([...neighbors].map(p => p.slice(0, p.lastIndexOf('/') + 1)).filter(folder => folder.length > 4));
   const symbols = new Set(ranked.slice(0, 30).map(id => index.docs[id].name?.toLowerCase()).filter(s => s?.length >= 6));
@@ -99,22 +134,25 @@ export function assembly(session, index, { terms, anchors, exclude, ranked, focu
     const candidatePath = manifest.test(path) ? path.replace(/^dist\//, '') : path;
     if (!inSubtree(file, session.scope ?? '.') || excluded.test(candidatePath) ||
         /(?:^|\/)(?:\.devcontainer|spec|mocks?|testdata|migrations?|locales?)\//i.test(path)) continue;
-    const config = settings.test(path), nginx = proxy.test(path), deployment = manifest.test(path) && deploy.test(path);
+    const config = settings.test(path), nginx = proxy.test(path), deployment = manifest.test(path) && deploy.test(path) && !(natural && code.test(path));
     if (!assemblySource(path)) continue;
     if (compose && /compose.*ya?ml$/i.test(path) && compose !== path) continue;
     if (tokens(path).some(t => exclude.has(t))) continue;
     const near = neighbors.has(path);
     const parent = folders.has(path.slice(0, path.lastIndexOf('/') + 1));
     const overlap = relevance(path);
+    const uses = refs.get(path);
+    const links = uses ? Math.min(12, Math.log2(1 + uses.calls.size) * 2 + uses.names.size * 2) : 0;
     const priority = natural ? (wiring.test(path) ? 4 : 0) + (near ? 4 : parent ? 3 : 0)
       - (auxiliary.test(path) || /\.[jt]sx$|(?:^|\/)(?:web[_/]src|src[-_]ui)\//i.test(path) ? 15 : 0) : 0;
     const score = priority + overlap + (focused && near ? 8 : 0)
       + (boot.test(path) ? 5 : 0) + (config ? 2 : 0) + (nginx || deployment ? 4 : 0);
     const related = near || parent || overlap >= 3;
-    candidates.push({ ...file, score, config, nginx, deployment, related });
+    candidates.push({ ...file, score, config, nginx, deployment, related, uses, links });
   }
-  candidates.sort((a, b) => b.score - a.score);
+  candidates.sort((a, b) => (b.score + b.links) - (a.score + a.links));
   const pools = rules.map(([name]) => ({ name, hits: [] }));
+  const crossFile = [];
   const [count, mb, budget] = topical ? [600, 4, 5400] : natural ? [1400, 8, 14000] : [3000, 16, 14000];
   let bytes = mb << 20;
   const selected = [];
@@ -129,11 +167,21 @@ export function assembly(session, index, { terms, anchors, exclude, ranked, focu
     const best = rules.map(() => []);
     const initializer = /(?:^|\/)(?:init\.|initializers\/)/i.test(file.path);
     const lines = file.text.replace(/(?:\r\n|\r|\n)$/, '').split(/\r\n?|\n/);
+    let reference;
     for (const [i, row] of lines.entries()) {
       if (natural && /^\s*(?:import|from|using)\s+/.test(row)) continue;
-      if (row.length > 500 || !row.trim() || (!file.deployment && !signal.test(row))) continue;
+      if (row.length > 500 || !row.trim()) continue;
       if (/^\s*(?:# |\/\/|\*)/.test(row) && !/go:build|\+build/.test(row)) continue;
       let overlap;
+      if (file.uses) {
+        const bound = file.uses.calls.has(i + 1);
+        if (bound || row.match(/\b\w+(?=\s*[.(])/g)?.some(word => file.uses.names.has(word))) {
+          overlap = relevance(row);
+          const score = file.score + file.links + overlap + (bound ? 16 : 8) + (/\bnew\s+/.test(row) ? 20 : 0);
+          if (!reference || score > reference.score) reference = { path: file.path, i, lines, score, related: true };
+        }
+      }
+      if (!file.deployment && !signal.test(row)) continue;
       for (const [j, [name, pattern, primary]] of rules.entries()) {
         if (!pattern.test(row)) continue;
         if (name === 'Reverse proxy' && !file.nginx) continue;
@@ -141,6 +189,7 @@ export function assembly(session, index, { terms, anchors, exclude, ranked, focu
         if (name === 'Settings validation' && !file.config && !settings.test(row)) continue;
         if (natural && name === 'Registration and DI' && /(?:\.|::)(?:init|bind)\(/i.test(row) && !primary.test(row)) continue;
         const score = file.score + (overlap ??= relevance(row)) + (primary.test(row) ? 10 : 0)
+          + (name === 'Registration and DI' ? file.links : 0)
           + (initializer && /init|configure|register/i.test(row) ? 6 : 0)
           + (/^(?:\s*func main|.*proxy_pass\s|.*go:build)/i.test(row) ? 6 : 0)
           + (/ENV|environ|getenv/i.test(row) && /worker|sidekiq|celery|server|puma|boot/i.test(file.path + row) ? 5 : 0);
@@ -153,6 +202,7 @@ export function assembly(session, index, { terms, anchors, exclude, ranked, focu
         else if (score > previous.score) sites[sites.length - 1] = hit;
       }
     }
+    if (reference) crossFile.push(reference);
     for (const [j, sites] of best.entries()) {
       sites.sort((a, b) => b.score - a.score);
       for (const [k, site] of sites.slice(0, 4).entries()) {
@@ -161,6 +211,7 @@ export function assembly(session, index, { terms, anchors, exclude, ranked, focu
       }
     }
   }
+  if (crossFile.length) pools.unshift({ name: 'Cross-file references', hits: crossFile });
   return excerpts(session, pools, sources.length, candidates.length, budget, natural, admit);
 }
 
@@ -218,5 +269,5 @@ function excerpts(session, pools, scanned, eligible, budget, natural, admit) {
     }
     return { name, matches: hits.length, refs, expand: refs.length < 2 ? expand : undefined };
   });
-  return { scanned, eligible, added, roles };
+  return { plan: { scanned, eligible, added, roles }, visible };
 }

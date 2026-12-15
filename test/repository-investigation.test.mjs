@@ -1005,6 +1005,29 @@ test('a generic global hint keeps the Chinese subject and respects an excluded t
   assert.doesNotMatch(markdown, /files\.persist\(\)/);
 });
 
+test('a focused request shows a call from another module even when the subject fills the primary budget', async t => {
+  const caller = 'app/inbox.ts';
+  const { root, invoke } = project(t, {
+    'app/payment.ts': [
+      'export function acceptPayment(amount: number) {',
+      '  if (amount > 0) return bank.credit(amount);',
+      '  throw Error("amount");',
+      '}',
+      ...Array.from({ length: 100 }, (_, i) => 'export function payment' + i + '() { return bank.lookup(' + i + '); }'),
+    ].join('\n'),
+    [caller]: "import { acceptPayment } from './payment';\nexport function receive() {\n  return acceptPayment(invoice.total);\n}",
+    'old/inbox.ts': "import { acceptPayment } from '../app/payment';\nexport function retry() { return acceptPayment(retired); }",
+  });
+  fs.writeFileSync(path.join(root, caller), 'dirty');
+  const result = await invoke('draft', 'architecture', '--repo-root', root,
+    '--scope', 'app', '--brief', '请画出支付流程。');
+  const markdown = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(markdown, /return bank\.credit\(amount\)/);
+  assert.match(markdown, /3:   return acceptPayment\(invoice\.total\)/);
+  assert.match(markdown, /acceptPayment \(E\d+\).*1\/1 indexed call sites shown in E\d+/);
+  assert.doesNotMatch(markdown, /dirty|retired/);
+});
+
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
   const { root, cwd, invoke } = project(t);
   const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],
