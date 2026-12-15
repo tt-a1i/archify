@@ -54,12 +54,19 @@ export function compositionCost(svg, diagram, metrics) {
   const crossings = metrics.rawCrossings ?? metrics.properCrossings ?? 0;
   const minFont = metrics.minProjectedNodeTextPx ?? 0;
   const n = Math.max(1, edges.length);
-  const score = 34 * Math.abs(Math.log(aspect / Math.max(1.3, Math.min(1.9, aspect))))
+  const areaPerNode = w * h / Math.max(1, boxes.length);
+  const meanEdgeLength = length / n;
+  const meanWidth = boxes.reduce((sum, box) => sum + box.width, 0) / Math.max(1, boxes.length);
+  // Charge for absolute canvas use as well as occupancy. Enlarging a
+  // sparse bank's cards alone should not buy a cheaper drawing.
+  const compactness = diagram.diagram_type === 'architecture'
+    ? areaPerNode / 1600 + 12 * meanEdgeLength / Math.max(1, meanWidth) + 450 * empty ** 3 : 0;
+  const score = compactness + 34 * Math.abs(Math.log(aspect / Math.max(1.3, Math.min(1.9, aspect))))
     + 4 * Math.max(0, 12 - minFont) + 24 * crossings + 6 * bends / n
     + 10 * Math.max(0, stretch - 1) + length / (30 * n)
     + 40 * imbalance + 360 * Math.max(0, 0.3 - coverage) + 14 * discontinuity
     + 90 * empty ** 2 + 120 * (readability.startLag ?? 0) + 24 * (readability.handoffs ?? 0);
-  return { ...readability, score: round(score), aspect: round(aspect), minFont: round(minFont), crossings, bends,
+  return { ...readability, areaPerNode: round(areaPerNode), meanEdgeLength: round(meanEdgeLength), score: round(score), aspect: round(aspect), minFont: round(minFont), crossings, bends,
     stretch: round(stretch), length: round(length), coverage: round(coverage), imbalance: round(imbalance),
     discontinuity: round(discontinuity), columns: new Set([...centers.values()].map(p => Math.round(p[0]))).size };
 }

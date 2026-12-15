@@ -120,3 +120,25 @@ test('a returning actor can advance along the rail without reordering lanes', ()
   assert.equal(metrics.handoffs, 0);
   assert.equal(metrics.minCard, 280);
 });
+
+test('card fill counts wrapped lines and detects empty height even when canvas coverage grows', () => {
+  const metrics = h => visualMetrics(`<svg viewBox="0 0 600 400">
+    <g data-node-id="s" data-node-card=""><rect x="50" y="50" width="200" height="${h}"/>
+    <g><path/></g><text data-node-label="" y="90" font-size="12" data-card-width="180">
+      <tspan dy="-8">First</tspan><tspan dy="16">second</tspan></text></g></svg>`, { diagram_type: 'lifecycle' });
+  assert.equal(metrics(80).cardFill, 28 / 80);
+  assert.ok(visualRegressions(metrics(80), metrics(320)).includes('cardFill'));
+});
+
+test('architecture prefers less canvas and shorter connections within the crossing window', () => {
+  const measure = (scale, crossings) => compositionCost(`<svg viewBox="0 0 ${600 * scale} ${400 * scale}">
+    <g data-node-id="a"><rect x="20" y="100" width="160" height="64"/></g>
+    <g data-node-id="b"><rect x="${600 * scale - 180}" y="100" width="160" height="64"/></g>
+    <path data-edge-from="a" data-edge-to="b" data-composition-points="180,132;${600 * scale - 180},132"/>
+    </svg>`, { diagram_type: 'architecture', connections: [{ from: 'a', to: 'b' }] }, { rawCrossings: crossings });
+  const small = measure(1, 0), large = measure(2, 0);
+  assert.equal(small.areaPerNode, 120000);
+  assert.equal(small.meanEdgeLength, 240);
+  assert.equal(bestComposition([large, small]), small);
+  assert.equal(bestComposition([large, measure(1, 1)]), large);
+});

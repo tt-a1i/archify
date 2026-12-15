@@ -642,6 +642,7 @@ test('dense neighbour transitions keep every label and note clear in its own lan
     if (extra.every((transition) => !transition.label && !transition.note)) {
       assert.equal(lower.height, 64, `${name}: no label footprint needs extra height`);
     }
+    assert.ok(lower.height <= 64 + 2 * 26, name);
     assert.equal(lower.height, partner.height, `${name}: one lower row keeps aligned bounds`);
     assert.ok(routes.every((route) => route.every(([, y]) => y > lower.y && y < lower.y + lower.height)),
       `${name}: every arrow attaches inside the state side`);

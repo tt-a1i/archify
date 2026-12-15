@@ -39,8 +39,8 @@ needs no browser. External inputs appear as corpus-N/<relative path> in reports.
 Visual comparisons check each delivered native SVG. New caption, card or
 order violations fail even with --allow-diffs. The comparison also fails
 when the minimum card width drops by more than 20%, entry lag increases by
-over 10 percentage points, or card coverage of the canvas or least occupied
-quadrant drops by over 5 percentage points.
+over 10 percentage points, or card fill, canvas coverage or least occupied
+quadrant coverage drops by over 5 percentage points.
 Use ./ or an absolute path for a directory. Refs run in temporary worktrees.
 `;
 
@@ -304,13 +304,37 @@ async function runChild(args, root, directory, index, signal) {
   }
 }
 
+// Measure the rendered title and detail line boxes, including wrapped
+// baselines. The step counter and icon are alongside the text stack.
+function cardFill(svg) {
+  const ratios = [];
+  for (const card of svg.split(' data-node-card=""').slice(1)) {
+    const height = Number(card.match(/<rect\b[^>]*\bheight="([^"]+)"/)?.[1]);
+    if (!(height > 0)) continue;
+    let top = Infinity, bottom = -Infinity;
+    for (const [, attrs, body] of card.matchAll(/<text\b([^>]*\bdata-card-width="[^"]+"[^>]*)>(.*?)<\/text>/gs)) {
+      if (attrs.includes('data-node-step')) continue;
+      const font = Number(attrs.match(/font-size="([^"]+)"/)?.[1]);
+      let y = Number(attrs.match(/\by="([^"]+)"/)?.[1]);
+      const offsets = [...body.matchAll(/<tspan\b[^>]*\bdy="([^"]+)"/g)];
+      for (const offset of offsets.length ? offsets : [[null, 0]]) {
+        y += Number(offset[1]);
+        top = Math.min(top, y - 0.8 * font);
+        bottom = Math.max(bottom, y + 0.2 * font);
+      }
+    }
+    if (bottom > top) ratios.push((bottom - top) / height);
+  }
+  return ratios.length ? ratios.reduce((a, b) => a + b, 0) / ratios.length : null;
+}
+
 export function visualMetrics(svg, diagram) {
   const { nodes, viewBox } = layoutReportFromSvg(svg, diagram.diagram_type);
   if (!viewBox?.every(n => n > 0)) return null;
   const [w, h] = viewBox;
   const boxes = nodes.filter(n => Number.isFinite(n.x));
   const coverage = boxes.reduce((sum, b) => sum + b.width * b.height, 0) / (w * h);
-  return { coverage, ...readabilityMetrics(svg, diagram, boxes, w, h) };
+  return { coverage, cardFill: cardFill(svg), ...readabilityMetrics(svg, diagram, boxes, w, h) };
 }
 
 // Compare each delivered diagram independently. Allow small shifts as
@@ -326,6 +350,7 @@ export function visualRegressions(before, after) {
   if (after.minRatio !== null && after.minRatio < 2 && after.minRatio < before.minRatio) worse.push('minRatio');
   if (after.minCard < 0.8 * before.minCard) worse.push('minCard');
   if (after.startLag - before.startLag > 0.1) worse.push('startLag');
+  if (before.cardFill != null && (after.cardFill == null || before.cardFill - after.cardFill > 0.05)) worse.push('cardFill');
   for (const key of ['coverage', 'minQuadrant']) {
     if (before[key] - after[key] > 0.05) worse.push(key);
   }

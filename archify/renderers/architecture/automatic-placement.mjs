@@ -324,7 +324,7 @@ function sweepColumns(columns, incoming, outgoing, rank) {
 
 function layOutIsland(items, edges, incoming, outgoing, vertical, {
   alternateTies = false, centerDependency = false, alignExternalSource = false,
-  balanceFanOut = false, orderTerminalSources = false, orderFrames = false, medianOrder = false,
+  balanceFanOut = false, orderTerminalSources = false, orderFrames = false, medianOrder = false, compactLayers = false,
 } = {}) {
   const { order, backward } = forwardOrder(items, incoming, outgoing);
   const parents = new Map();
@@ -380,7 +380,7 @@ function layOutIsland(items, edges, incoming, outgoing, vertical, {
   const orderSources = terminalTargets && new Set(terminalTargets.values()).size >= 3
     && [...roots].sort((a, b) => a.index - b.index).some((item, index, documentOrder) =>
       index > 0 && terminalTargets.get(item) < terminalTargets.get(documentOrder[index - 1]));
-  const gaps = Array(columns.length).fill(vertical ? 68 : horizontalGap);
+  const gaps = Array(columns.length).fill(compactLayers ? 52 : vertical ? 68 : horizontalGap);
   for (const edge of vertical ? [] : edges) {
     if (!edge.label) continue;
     const first = Math.min(rank.get(edge.from), rank.get(edge.to));
@@ -388,7 +388,7 @@ function layOutIsland(items, edges, incoming, outgoing, vertical, {
     gaps[first] = Math.max(gaps[first], horizontalLabelClearance(edge));
   }
 
-  const crossGap = vertical ? 64 : verticalGap;
+  const crossGap = compactLayers ? 40 : vertical ? 64 : verticalGap;
   let columnX = 0;
   let right = 0;
   for (const [index, column] of columns.entries()) {
@@ -526,7 +526,7 @@ function layOutReciprocalPeers(items, edges, incoming, outgoing, allowedWidth) {
 }
 
 function chooseIslandLayout(items, edges, incoming, outgoing, vertical, allowAlternate, allowedWidth, {
-  balanceFanOut, orderTerminalSources, orderFrames, medianOrder,
+  balanceFanOut, orderTerminalSources, orderFrames, medianOrder, compactLayers,
 }) {
   const small = items.length >= 4 && items.length <= 24 && edges.length <= 36;
   const threeNodeCandidate = !vertical && items.length === 3 && edges.length >= 4 && edges.length <= 6;
@@ -543,7 +543,7 @@ function chooseIslandLayout(items, edges, incoming, outgoing, vertical, allowAlt
       parents.sort((a, b) => distance(a) - distance(b));
     }
   }
-  const options = { centerDependency: smallUnframed, balanceFanOut, orderFrames, medianOrder };
+  const options = { centerDependency: smallUnframed, balanceFanOut, orderFrames, medianOrder, compactLayers };
   const layout = layOutIsland(items, edges, incoming, outgoing, vertical, options);
   if (allowsAlternatives && threeNodeCandidate) {
     const reciprocal = layOutReciprocalPeers(items, edges, incoming, outgoing, allowedWidth);
@@ -1022,7 +1022,7 @@ function avoidPinnedComponents(byId, connections, boundaries, viewBox, composedT
 }
 
 export function automaticComponentPositions(arch, defaultSize = [defaultComponentWidth, 60], {
-  fixedCanvasRecovery, balanceFanOut = false, orderFrames = false, alternateAxis = false, medianOrder = false,
+  fixedCanvasRecovery, balanceFanOut = false, orderFrames = false, alternateAxis = false, medianOrder = false, compactLayers = false,
 } = {}) {
   const byId = new Map(asArray(arch.components).filter(Boolean).map((component, index) => {
     const [width, height] = isPoint(component.size) ? component.size : defaultSize;
@@ -1047,7 +1047,7 @@ export function automaticComponentPositions(arch, defaultSize = [defaultComponen
     && byId.size >= 24 && byId.size <= 40 && connections.length <= 64;
   const completeHierarchy = ![...byId.values()].some(item => item.hasOmittedBoundary);
   const reorder = orderFrames && unconstrained && completeHierarchy && boundaries.length > 0;
-  idealPositions(root, { allowParallel, viewBox, balanceFanOut, orderTerminalSources, orderFrames: reorder, alternateAxis, medianOrder,
+  idealPositions(root, { allowParallel, viewBox, balanceFanOut, orderTerminalSources, orderFrames: reorder, alternateAxis, medianOrder, compactLayers,
     balanceRegions: unconstrained && boundaries.length > 1 && completeHierarchy,
     relocatesLabels: (arch.qualityProfile ?? arch.meta?.quality_profile) === 'showcase' });
   avoidPinnedComponents(byId, connections, boundaries, viewBox, Boolean(arch.meta?.quality_profile),

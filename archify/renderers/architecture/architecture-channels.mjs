@@ -106,7 +106,7 @@ function arrangeBanks(cards, cut, edges, frames = [], sweepRanks = false) {
   return best;
 }
 
-export function textChannels(components, connections, compose, frames = [], paired = false, compact = false, ordered = false) {
+export function textChannels(components, connections, compose, frames = [], { paired, compact, ordered, tight }) {
   // Keep primary titles to three baselines. Include the icon rail when
   // growing the card, reserving the rest of the width for both channels.
   let width = Math.min(compact ? 216 : paired ? 280 : 352, Math.max(compact ? 196 : paired ? 260 : 340, ...components.map(c =>
@@ -160,7 +160,7 @@ export function textChannels(components, connections, compose, frames = [], pair
     if (!ordered && !frames.length) arrangeBanks(cards, cut, connections);
   }
   const banks = [cards.slice(0, cut), cards.slice(cut)];
-  const { extents, channels, gap } = paired ? pairedChannels(banks, connections, measure, ordered, compact)
+  const { extents, channels, gap } = paired ? pairedChannels(banks, connections, measure, ordered, compact, tight)
     : sideChannels(cards, connections, measure);
   if (compact) {
     // Spend spare reader width on cards after measuring both outside
@@ -170,6 +170,13 @@ export function textChannels(components, connections, compose, frames = [], pair
     const budget = available * 11 / ARCHITECTURE_TEXT_FLOOR.detail - 68;
     width = Math.max(width, Math.min(280, Math.floor((budget - extents[0] - extents[1] - gap) / 2)));
     for (const card of cards) card.width = width;
+  }
+  // Only pay for frame rims at a boundary change. Siblings can
+  // share the same frame without repeating its title clearance.
+  function rowGap(a, b) {
+    if (!tight) return (compact ? 24 : 36) + 2 * inset;
+    const changes = frames.filter(f => f.wraps.includes(a.id) !== f.wraps.includes(b?.id));
+    return 28 + changes.length * 36;
   }
   let top = 36 + inset;
   for (const [index, box] of cards.entries()) {
@@ -185,7 +192,7 @@ export function textChannels(components, connections, compose, frames = [], pair
     if (!compact) {
       box.y = top;
       box.cy = top + box.height / 2;
-      top += box.height + 36 + 2 * inset;
+      top += box.height + rowGap(box, cards[index + 1]);
     }
   }
   if (compact) {
@@ -195,11 +202,11 @@ export function textChannels(components, connections, compose, frames = [], pair
       const pair = banks.map(b => b[i]).filter(Boolean);
       const height = Math.max(...pair.map(c => c.height));
       for (const [j, box] of pair.entries()) {
-        box.y = y + j * 20;
-        box.height = height;
-        box.cy = box.y + height / 2;
+        if (!tight) box.height = height;
+        box.cy = y + j * 20 + height / 2;
+        box.y = box.cy - box.height / 2;
       }
-      y += height + 24 + 2 * inset;
+      y += height + Math.max(...banks.filter(bank => bank[i]).map(bank => rowGap(bank[i], bank[i + 1])));
     }
     const bottoms = banks.map(bank => bank.at(-1).y + bank.at(-1).height);
     for (const [i, bank] of banks.entries()) {

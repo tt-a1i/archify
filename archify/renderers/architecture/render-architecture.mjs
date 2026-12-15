@@ -69,9 +69,9 @@ export async function renderFile() {
     if (!runtime.exitCode) runtime.stdout.write(JSON.stringify(buildLayoutReport(), null, 2) + '\n');
   } else {
     const strategies = arch.layout?.mode === 'auto' ? [
-      'ranked', 'alternate-axis', 'median-ranks', 'balanced-hub', ...(arch.boundaries?.length ? ['packed-frames'] : []),
+      'ranked', 'alternate-axis', 'median-ranks', 'compact-layers', 'balanced-hub', ...(arch.boundaries?.length ? ['packed-frames'] : []),
       ...(arch.components.length >= 4 && arch.connections?.length && arch.connections.every(e => e.from !== e.to)
-        ? ['paired-banks', 'ordered-banks'] : []),
+        ? ['paired-banks', 'ordered-banks', 'compact-banks'] : []),
       ...(!arch.boundaries?.length && arch.components.length > 3 ? ['wrapped-ranks'] : []),
     ] : [];
     const choice = await automaticChoice({ diagram: arch, template, sourceEvidence },

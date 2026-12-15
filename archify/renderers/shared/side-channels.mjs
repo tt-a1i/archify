@@ -75,7 +75,7 @@ export function channelRoute(track, from, to) {
 
 // Two facing banks. Local traffic stays on the outside of its bank and
 // inter-bank links share a central gutter with separate label rails.
-export function pairedChannels(banks, edges, measure, ordered = false, sharedRail = false) {
+export function pairedChannels(banks, edges, measure, ordered = false, sharedRail = false, tight = false) {
   const column = new Map(banks.flatMap((bank, i) => bank.map(n => [n.id, i])));
   const channels = new Map();
   const reserves = [0, 0];
@@ -131,7 +131,7 @@ export function pairedChannels(banks, edges, measure, ordered = false, sharedRai
       ports.sort((a, b) => across ? peer(a) - peer(b)
         : Math.sign(offset(a)) - Math.sign(offset(b)) || offset(b) - offset(a)
           || Math.sign(offset(a)) * (b.distance - a.distance));
-      const pitch = t => (t.labelAtEnd ? t.edge.to : t.edge.from) === node.id ? t.height + 16 : 24;
+      const pitch = t => (t.labelAtEnd ? t.edge.to : t.edge.from) === node.id ? t.height + (tight ? 10 : 16) : tight ? 18 : 24;
       const total = ports.reduce((sum, t) => sum + pitch(t), 0);
       node.height = Math.max(node.height, total + 16);
       let y = -total / 2;

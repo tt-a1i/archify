@@ -120,7 +120,8 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   const planningOrder = inferredStructure ? plan.map(entry => entry.relation) : connections;
   if (placementInput) placementInput.connections = planningOrder;
   const automaticPositions = placementInput ? automaticComponentPositions(placementInput, undefined, {
-    alternateAxis, medianOrder: placementStrategy === 'median-ranks', balanceFanOut: placementStrategy === 'balanced-hub', orderFrames: placementStrategy === 'packed-frames',
+    alternateAxis, compactLayers: placementStrategy === 'compact-layers',
+    medianOrder: placementStrategy === 'median-ranks', balanceFanOut: placementStrategy === 'balanced-hub', orderFrames: placementStrategy === 'packed-frames',
   }) : null;
 
   if (placementStrategy === 'wrapped-ranks' && automaticPositions) {
@@ -349,12 +350,15 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     && sizedComponents.some(([c, [width]]) =>
       minimumNodeTextWidth(c.label, 8) > brandLabelFitWidth(c, width) - nodeTextFit.horizontalPadding
       || minimumNodeTextWidth(c.sublabel, 10) > width - nodeTextFit.horizontalPadding);
+  const compactBanks = placementStrategy === 'compact-banks';
   function measuredChannels(paired = false, compact = false) {
-    const folded = textChannels(arch.components, connections, resolveConnectionComposition, arch.boundaries, paired, compact, placementStrategy === 'ordered-banks');
+    const folded = textChannels(arch.components, connections, resolveConnectionComposition, arch.boundaries, {
+      paired, compact, ordered: compactBanks || placementStrategy === 'ordered-banks', tight: compactBanks,
+    });
     return folded && !frameConflicts(folded.next.boxes, folded.next.titles.boundaries)
       && validatesCandidateScene(folded.next, folded.candidate) ? folded : null;
   }
-  const banks = placementStrategy === 'paired-banks' || placementStrategy === 'ordered-banks';
+  const banks = compactBanks || placementStrategy === 'paired-banks' || placementStrategy === 'ordered-banks';
   const measured = banks && connections.every(canRoute)
     ? measuredChannels(true) ?? measuredChannels(true, 'right') ?? measuredChannels(true, 'left') : oversized && measuredChannels();
   if (banks && !measured) return null;

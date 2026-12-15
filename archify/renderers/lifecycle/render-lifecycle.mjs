@@ -75,9 +75,10 @@ const textClass = {
 
 function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile, discoverFixes = true, fit = 'normal' }) {
   const compactSpine = fit !== 'normal';
+  const layered = fit === 'layered';
   const packed = fit === 'packed';
   const shortRows = fit === 'shortRows';
-  const fullContext = fit === 'fullContext';
+  const fullContext = fit === 'fullContext' || layered;
   const reflow = fit === 'reflow' || fullContext || packed || shortRows;
   const MARGIN_X = fullContext ? 40 : 56;
   const framePad = reflow ? 18 : FRAME_PAD;
@@ -179,7 +180,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const cap = isStep ? Math.min(200, Math.max(84, roomPerStep))
       : onSpine(edge.from) && onSpine(edge.to) ? 200
         : Math.min(200, Math.max(104, 36 + (textUnits(edge.note || '') / 5) * NOTE_FONT * 0.6));
-    return [edge, measureCaption(edge, cap)];
+    return [edge, measureCaption(edge, layered ? Math.min(144, cap) : cap)];
   }));
   const labelBox = edge => captions.get(edge);
   const minimumSpineGaps = mainPath.slice(0, -1).map((_, index) => {
@@ -283,6 +284,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     if (rowCount >= 4) modes.push('shortRows');
     if (asArray(lifecycle.states).some(state => state.sublabel)) modes.push('fullContext');
     modes.push('reflow', 'packed');
+    if (canCallOut) modes.push('layered');
     for (const mode of modes) {
       const fitted = fitCandidate(mode);
       if (fitted && fitted.length <= maxLength) return fitted;
@@ -667,16 +669,27 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
             ['merge the triggers into one transition label'])],
         });
       }
-      let step = Math.min(20, 48 / (ordered.length - 1));
-      if (ordered.length > 2) {
-        const heights = ordered.map((transition) => hasLabel(transition) ? labelBox(transition).height : 0);
-        step = Math.max(step, ...heights.map((height) => height ? height / 2 + CLEARANCE : 0),
-          ...heights.slice(1).map((height, index) => height && heights[index] ? (height + heights[index]) / 2 + 4 : 0));
-        const row = depthOf(ordered[0].from);
-        // Keep every side port eight pixels inside the rounded state corners.
-        rowHeights[row] = Math.max(rowHeights[row], step * (ordered.length - 1) + 16);
+      // A tall note only needs clearance from its immediate neighbours.
+      // Send overflow down a separate return rail instead of stretching
+      // every card in the row to accommodate the largest caption.
+      const row = depthOf(ordered[0].from);
+      const limit = Math.min(...rows[row].map(heightLimit));
+      const offsets = [0];
+      const heights = ordered.map(edge => hasLabel(edge) ? labelBox(edge).height : 0);
+      for (let i = 1; i < ordered.length; i++) {
+        const a = heights[i - 1], b = heights[i];
+        const pitch = ordered.length === 2 ? 20 : Math.max(Math.min(20, 48 / (ordered.length - 1)),
+          Math.max(a, b) / 2 + CLEARANCE, a && b ? (a + b) / 2 + 4 : 0);
+        if (offsets.at(-1) + pitch + 16 > limit) {
+          for (const transition of ordered.splice(i)) {
+            connectors.push({ kind: 'loop', transition, gap: row, order: transitions.indexOf(transition) });
+          }
+          break;
+        }
+        offsets.push(offsets.at(-1) + pitch);
       }
-      sideLanes.push({ ordered, step });
+      rowHeights[row] = Math.max(rowHeights[row], offsets.at(-1) + 16);
+      sideLanes.push({ ordered, offsets });
     }
     if (reflow) {
       for (let row = 1; row < rowCount; row++) {
@@ -885,11 +898,11 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     }
     // Parallel transitions between two neighbours spread symmetrically around
     // the shared edge, left-to-right ones first; a reciprocal pair lands at ±10.
-    for (const { ordered, step } of sideLanes) {
+    for (const { ordered, offsets } of sideLanes) {
       ordered.forEach((transition, index) => {
         const from = states.get(transition.from);
         const to = states.get(transition.to);
-        const y = from.cy + (index - (ordered.length - 1) / 2) * step;
+        const y = from.cy + offsets[index] - offsets.at(-1) / 2;
         const points = from.x < to.x ? [[from.x + from.width, y], [to.x, y]] : [[from.x, y], [to.x + to.width, y]];
         // With three or more parallels the inner strokes leave no lane for a
         // floating label, so their labels ride on the line like arc labels.
@@ -1630,9 +1643,27 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     });
   }
 
+  function contentHeight(state) {
+    return BASE_STATE_HEIGHT + 17 * (wrapped.get(state.id)?.size ?? 0);
+  }
+  function heightLimit(state) {
+    const height = contentHeight(state);
+    return Math.max(height * 1.6, height + 2 * PORT_STEP);
+  }
+  function oversizedState() {
+    return [...states.values()].find(state => state.height > heightLimit(state));
+  }
+
   function validateLayout() {
     const problems = [];
     const diagnostics = [];
+    const tall = oversizedState();
+    if (tall) {
+      const message = `Transition ports exceed the height budget for state "${tall.id}".`;
+      problems.push(message);
+      diagnostics.push({ code: 'lifecycle/crowded-side-transitions', severity: 'error', message,
+        subject: { diagramType: 'lifecycle', collection: 'states', id: tall.id } });
+    }
     // The common width factor cancels when comparing the two text lines.
     const widthDriver = (transition) => {
       const label = textUnits(transition.label || '') * LABEL_FONT;
@@ -1910,19 +1941,23 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const fitted = fitBranches();
     if (fitted) return fitted;
   }
-  if (!compactSpine && (canvasWidth > readableWidthBudget || geometry.unplacedLabels.length)
-      && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1') {
+  const automatic = rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1';
+  if ((layered || !compactSpine) && automatic && geometry.unplacedLabels.length
+      && canvasWidth <= readableWidthBudget && !oversizedState()) {
+    const paths = new Map([...geometry.routes].map(([edge, route]) => [edge, drawnTransition(edge, route.points)]));
+    const candidate = leaderCaptions(geometry, states, paths, captions,
+      scene => routeSceneIsClear(scene, viewBox, paths));
+    if (candidate) {
+      geometry = candidate;
+      validateLayout();
+      return { renderSvg, length: routeLength(geometry.routes), hasVisibleLegend: legendEntries.length > 0 };
+    }
+  }
+  if (!compactSpine && automatic && (canvasWidth > readableWidthBudget || geometry.unplacedLabels.length || oversizedState())) {
     const snapshot = [...states.values()].map(state => ({ ...state }));
     const oldCaptions = new Map(captions);
-    if (canvasWidth <= readableWidthBudget) {
-      const paths = new Map([...geometry.routes].map(([edge, route]) => [edge, drawnTransition(edge, route.points)]));
-      const candidate = leaderCaptions(geometry, states, paths, captions,
-        scene => routeSceneIsClear(scene, viewBox, paths));
-      if (candidate) {
-        geometry = candidate;
-        validateLayout();
-        return { renderSvg, hasVisibleLegend: legendEntries.length > 0 };
-      }
+    function resetCards() {
+      for (const state of snapshot) Object.assign(states.get(state.id), state, { height: contentHeight(state) });
     }
     const labeled = transitions.filter(e => e.label || e.note);
     const cap = Math.min(3, Math.ceil(labeled.length * 0.15) - 1);
@@ -1930,7 +1965,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     labeled.sort((a, b) => captions.get(b).width - captions.get(a).width);
     const badges = new Map();
     for (let count = 0; count <= Math.max(0, cap); count++) {
-      for (const state of snapshot) Object.assign(states.get(state.id), state);
+      resetCards();
       if (count) {
         const edge = labeled[count - 1];
         badges.set(edge, count);
@@ -1971,9 +2006,9 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     // Shared exits, return cycles and side-to-side transitions cannot
     // use the paired-row layout. Allocate dedicated side channels.
     for (const measure of [244, 192, 144]) {
-      for (const state of snapshot) Object.assign(states.get(state.id), state);
+      resetCards();
       for (const edge of transitions) captions.set(edge, measureCaption(edge, measure, true, 12));
-      const result = stackedRoutes([...states.values()], mainPath, transitions, e => captions.get(e), mainPath[0]);
+      const result = stackedRoutes([...states.values()], mainPath, transitions, e => captions.get(e), mainPath[0], heightLimit);
       if (!result) break;
       const routes = new Map(), placedLabels = new Map(), paths = new Map();
       for (const [edge, { points, segment = 0, label }] of result.paths) {
@@ -1984,7 +2019,8 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       }
       const next = { routes, placedLabels, contentRight: result.contentRight, contentBottom: result.contentBottom,
         frames: [], junctions: [], unplacedLabels: [], degradationRung: 3 };
-      const width = widthFor(next);
+      // The outer channels already include both canvas margins.
+      const width = Math.max(640, Math.ceil(next.contentRight));
       const size = [width, heightWithLegend(next.contentBottom, legendFor(width))];
       if (!routeSceneIsClear(next, size, paths)) continue;
       geometry = next;

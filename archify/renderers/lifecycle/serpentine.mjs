@@ -30,8 +30,8 @@ export function serpentine(states, path, transitions, captions) {
   const gap = station([...steps].filter(([i]) => !(i % 2)).flatMap(([, edges]) => edges));
   const left = wings[0] + 52, right = left + mainWidth + gap;
   const routes = new Map(), placedLabels = new Map();
-  function place(state, x, cy, height) {
-    Object.assign(state, { x, y: cy - height / 2, cx: x + state.width / 2, cy, height });
+  function place(state, x, cy) {
+    Object.assign(state, { x, y: cy - state.height / 2, cx: x + state.width / 2, cy });
   }
   function route(edge, points, segment = 0) {
     routes.set(edge, { points, segment, labelMode: 'on' });
@@ -53,12 +53,13 @@ export function serpentine(states, path, transitions, captions) {
       const heights = leaves.map(e => Math.max(states.get(e.to).height, captions.get(e).height) + 24);
       return { leaves, heights, total: heights.reduce((a, b) => a + b, 0) };
     });
+    if (rows.some(r => Math.floor(r.leaves.length / 2) * 18 > mainWidth / 2 - 10)) return;
     const height = Math.max(...pair.map(s => s.height), links.length * pitch, ...rows.map(r => r.total + 32));
     const cy = y + height / 2;
     pair.forEach((state, k) => {
       const s = side(i + k), sign = s ? 1 : -1;
       state.width = mainWidth;
-      place(state, s ? right : left, cy, height);
+      place(state, s ? right : left, cy);
       const { leaves, heights, total } = rows[k];
       let cursor = cy - total / 2;
       leaves.forEach((edge, j) => {
@@ -67,16 +68,25 @@ export function serpentine(states, path, transitions, captions) {
         if (state.id === path[0] && Math.abs(port - cy) < 18) port += 24;
         const start = state.cx + sign * mainWidth / 2;
         const end = start + sign * station(exits[s]);
-        place(leaf, s ? end : end - leaf.width, port, leaf.height);
-        route(edge, [[start, port], [end, port]]);
+        place(leaf, s ? end : end - leaf.width, port);
+        if (Math.abs(port - cy) <= state.height / 2 - 8) {
+          route(edge, [[start, port], [end, port]]);
+        } else {
+          // The outermost leaf uses the innermost port. Keep the
+          // middle of the face free for the turn to the next pair.
+          const lane = Math.max(1, Math.floor(leaves.length / 2) - Math.min(j, leaves.length - 1 - j));
+          const x = start - sign * 18 * lane;
+          route(edge, [[x, cy + Math.sign(port - cy) * state.height / 2], [x, port], [end, port]], 1);
+        }
         cursor += heights[j];
       });
     });
     if (loop) {
       const state = pair[1], top = y - captions.get(loop).height / 2 - 32;
-      route(loop, [[state.x + 18, y], [state.x + 18, top],
-        [state.x + mainWidth - 18, top], [state.x + mainWidth - 18, y]], 1);
+      route(loop, [[state.x + 18, state.y], [state.x + 18, top],
+        [state.x + mainWidth - 18, top], [state.x + mainWidth - 18, state.y]], 1);
     }
+    if ((links.length - 1) * pitch + 16 > Math.min(...pair.map(s => s.height))) return;
     links.forEach((edge, j) => {
       const port = cy + (j - (links.length - 1) / 2) * pitch;
       const points = [[left + mainWidth, port], [right, port]];
@@ -86,7 +96,7 @@ export function serpentine(states, path, transitions, captions) {
       const turn = steps.get(i - 1);
       if (turn.length !== 1) return;
       const prev = states.get(path[i - 1]);
-      route(turn[0], [[prev.cx, prev.y + prev.height], [prev.cx, y]]);
+      route(turn[0], [[prev.cx, prev.y + prev.height], [prev.cx, pair[0].y]]);
     }
     y += height + (i + 2 < path.length ? max(steps.get(i + 1).map(e => captions.get(e).height)) + 68 : 0);
   }

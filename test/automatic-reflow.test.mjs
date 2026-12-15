@@ -1,3 +1,4 @@
+import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
 import { leaderCaptions } from '../archify/renderers/lifecycle/leader-captions.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -62,6 +63,13 @@ async function render(t, type, seed) {
   const html = fs.readFileSync(output, 'utf8');
   const check = checkRenderOutputHtml(html);
   assert.ok(check.ok, type + '-' + seed + ' ' + JSON.stringify(check.composition.issues));
+  if (type === 'lifecycle') {
+    // These graphs have no wrapped detail rows. Neither a start marker
+    // nor a terminal fan should stretch any card by over two pitches.
+    const { nodes } = layoutReportFromSvg(html, type);
+    assert.equal(nodes.length, diagram.states.length);
+    for (const node of nodes) assert.ok(node.height <= 64 + 2 * 26, `seed ${seed}, state ${node.id}: ${node.height}`);
+  }
   return { html, check };
 }
 
