@@ -22,12 +22,14 @@ const usage = `node scripts/probes/frozen-authoring.mjs --evidence EVIDENCE.md -
   [--model DeepSeek-Flash] [--brief "text" instead of --brief-file]
 
 Sends the brief, guide and saved evidence to Qoder. Use approved dev sources only.
+Keeps the raw answer and metrics.json, plus candidate.json and finalize.json when
+compilation succeeds. A failed gate or a citation error gives a nonzero exit.
 Generation time covers the isolated Qoder call, excluding compilation and finalize.
 Citation errors cover invalid references and lines outside the frozen evidence.
-A verified range does not establish the meaning of a claim.`;
+Invalid JSON has no citation score. Verified ranges do not prove claim meaning.`;
 const skill = fileURLToPath(new URL('../../archify/', import.meta.url));
-// Keep both formats clear of Qoder's default cutoff in the middle of an
-// object. An automatic continuation can restart the entire document.
+// Request equal room for long replies. Providers can still auto-continue.
+// Keep the entire response even when a continuation restarts the JSON.
 const maxOutputTokens = 32768;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const read = file => fs.readFileSync(file, 'utf8');

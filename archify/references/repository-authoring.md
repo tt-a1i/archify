@@ -47,6 +47,7 @@ Apply these checks where a clause depends on them. Use evidence already shown. B
 
 - For runtime ownership, check the caller, selected provider and process boundary. A registration or possible handoff alone cannot establish execution.
 - For a persistence or messaging claim, distinguish acceptance from completion. Check the write and the recipient's read, including any filters or retries that change the result. Before claiming uniqueness or a terminal state, check relevant alternative writers and recovery paths.
+- For a status claim, follow assignments through early returns and deferred writes. Check the value each writer actually uses. A function can return an error after setting a success flag, and cleanup can still persist that flag.
 - Trace the same request, job or dispatch identifier from creation through storage to the recipient’s query or subscription. Verify identifier mappings and separate identical statuses on different objects or scopes.
 - Check every factual claim in cards and edge notes against the code that consumes the value or enforces the rule. Check whether provider, format, mode or completion time changes the claim. Preserve the qualifier. Distinguish defaults from limits, ordered pairs from sets and declared fields from returned values.
 
