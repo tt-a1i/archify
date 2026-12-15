@@ -92,6 +92,24 @@ test('a framed fan-out keeps the caller above a card-sized hub and shares the lo
   }
 });
 
+test('parallel workers stay next to their shared sinks in a forward flow', async t => {
+  const workers = Array.from({ length: 12 }, (_, i) => 'worker' + i);
+  const stores = ['alpha', 'bravo', 'charlie', 'delta'];
+  const { cards, boundaries: [frame] } = await layout(t, [
+    ['frontend', ['client']], ['backend', ['queue', ...workers], 'Workers'], ['database', stores],
+  ], [['client', 'queue'], ...workers.flatMap((worker, i) =>
+    [['queue', worker], [worker, stores[i % stores.length]]])]);
+  assert.ok(cards.client.y + cards.client.height < frame.y);
+  assert.equal(cards.queue.height, cards.worker0.height);
+  for (const [i, store] of stores.entries()) {
+    const group = workers.filter((_, j) => j % stores.length === i).map(id => cards[id]);
+    assert.ok(group.every(w => w.x > cards.queue.x));
+    assert.ok(cards[store].x > frame.x + frame.width);
+    assert.ok(group[0].y < cards[store].y && cards[store].y < group.at(-1).y);
+    if (i) assert.ok(cards[stores[i - 1]].y < group[0].y);
+  }
+});
+
 test('long request and reply labels follow separate shafts with shared stores between their callers', async t => {
   const stores = ['sql', 'objects', 'cache'];
   const consumers = ['east', 'west', 'north', 'south', 'cloud'];

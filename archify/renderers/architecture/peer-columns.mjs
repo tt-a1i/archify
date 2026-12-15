@@ -3,21 +3,29 @@ import { pairedChannels, refineTracks } from '../shared/side-channels.mjs';
 import { bankShift, channelPaths, fitPorts } from './architecture-channels.mjs';
 import { labelStation, tierCards } from './layered-text.mjs';
 
-// A star needs no rank search. Keep a lone caller above the hub,
-// with two balanced banks of leaves beside it. A partially enclosing
-// frame is only usable here when the caller is its sole outsider.
+// Large fan-outs have a natural order. Put the hub between balanced
+// banks of leaves, or face a bank of workers toward their shared sinks.
 export function fanColumns({ nodes, links }) {
-  if (links.length !== nodes.length - 1) return;
-  const hub = nodes.find(n => links.every(l => l.a === n || l.b === n));
+  const hub = nodes.find(n => links.every(l => l.a === n || l.b === n))
+    ?? nodes.find(n => n.out.length >= 8 && n.in.length <= 1);
   if (!hub) return;
-  const peers = nodes.filter(n => n !== hub);
+  const peers = nodes.filter(n => n !== hub && (n.in.includes(hub) || n.out.includes(hub)));
   const callers = peers.filter(n => n.source);
-  const entry = callers.length === 1 && !callers[0].frame && links.some(l => l.a === callers[0] && !l.repeated)
-    ? callers[0] : undefined;
+  const [caller] = callers;
+  const entry = callers.length === 1 && !caller.frame && caller.out.length === 1
+    && links.some(l => l.a === caller && !l.repeated) ? caller : undefined;
   const arms = peers.filter(n => n !== entry);
   if (arms.some(n => n.frame !== hub.frame)) return;
-  const middle = Math.ceil(arms.length / 2);
-  return { groups: [arms.slice(0, middle), [hub], arms.slice(middle)], entry };
+  const sinks = nodes.filter(n => n !== hub && !peers.includes(n));
+  if (!sinks.length && links.length === peers.length) {
+    const middle = Math.ceil(arms.length / 2);
+    return { groups: [arms.slice(0, middle), [hub], arms.slice(middle)], entry };
+  }
+  if (!sinks.length || sinks.some(n => !n.sink || n.frame !== sinks[0].frame)
+      || arms.some(n => n.in.length !== 1 || n.in[0] !== hub || n.out.some(p => !sinks.includes(p)))) return;
+  const center = n => n.out.reduce((sum, p) => sum + sinks.indexOf(p), 0) / (n.out.length || 1);
+  arms.sort((a, b) => center(a) - center(b));
+  return { groups: [[hub], arms, sinks], entry, through: true };
 }
 
 // Some diagrams describe just one service group and its dependencies.
@@ -71,7 +79,7 @@ export function peerTracks(center, bank, sign, edges, rim) {
   // label reservations on both sides.
   const rows = (sign > 0 ? [center, bank] : [bank, center]).map(group => group.map(c => ({ ...c })));
   const { channels, gap } = pairedChannels(rows, edges, measure, true, sign > 0 ? 'right' : 'left', true);
-  return { bank, channels, gap, sign };
+  return { channels, gap, sign };
 }
 
 export function compactTracks({ channels, sign, gap }, boxes, space) {
@@ -90,15 +98,44 @@ export function compactTracks({ channels, sign, gap }, boxes, space) {
   }
 }
 
-export function placePeers(arch, groups, width, entry) {
+// Center sparse columns beside the longest bank. When a column
+// represents downstream dependencies, align each with its own workers.
+function alignColumns(columns, heights, boxes, sinks) {
+  const gap = 18;
+  const spans = columns.map(col => col.reduce((sum, n) => sum + heights.get(n), gap * (col.length - 1)));
+  const height = Math.max(...spans);
+  for (const [index, col] of columns.entries()) {
+    let y = 0, spare = height - spans[index];
+    const pitch = spare / Math.max(1, col.length - 1);
+    for (const [j, box] of col.entries()) {
+      const half = heights.get(box) / 2;
+      if (sinks && index === 2) {
+        // Leave room for the remaining sinks even if their spans interleave.
+        const sources = sinks[j].in;
+        const center = sources.reduce((s, n) => s + boxes.get(n.id).cy, 0) / sources.length;
+        const skip = Math.max(0, Math.min(spare, center - y - half));
+        y += skip;
+        spare -= skip;
+      } else if (col.length === 1) y += spare / 2;
+      else if (j) y += pitch;
+      box.cy = y + half;
+      box.y = box.cy - box.height / 2;
+      y += heights.get(box) + gap;
+    }
+  }
+}
+
+export function placePeers(arch, { groups, entry, through }, width) {
   const boxes = tierCards(arch.components, width, 72);
   if (!boxes) return;
   const columns = groups.map(group => group.map(n => boxes.get(n.id)));
   const rim = 36;
   const pairs = [0, 2].map(i => {
     const ids = new Set(columns[i].map(c => c.id));
-    const edges = arch.connections.filter(e => ids.has(e.from) || ids.has(e.to));
-    return peerTracks(columns[1], columns[i], i - 1, edges, rim);
+    const edges = arch.connections.filter(e => e.from !== entry?.id && (ids.has(e.from) || ids.has(e.to)));
+    const tracks = through ? peerTracks(columns[i], columns[1], 1 - i, edges, rim)
+      : peerTracks(columns[1], columns[i], i - 1, edges, rim);
+    return { ...tracks, outer: columns[i], direction: i - 1 };
   });
   const channels = new Map(pairs.flatMap(p => [...p.channels]));
   const heights = new Map();
@@ -110,20 +147,10 @@ export function placePeers(arch, groups, width, entry) {
       heights.set(box, fitPorts(box, channels, !j || j === col.length - 1, 6));
     }
   }
-  const total = col => col.reduce((sum, n) => sum + heights.get(n), 0);
-  const max = Math.max(...columns.map(c => total(c) + 18 * (c.length - 1)));
-  for (const col of columns) {
-    let y = col.length === 1 ? (max - total(col)) / 2 : 0;
-    const pitch = (max - total(col)) / Math.max(1, col.length - 1);
-    for (const box of col) {
-      box.cy = y + heights.get(box) / 2;
-      box.y = box.cy - box.height / 2;
-      y += heights.get(box) + pitch;
-    }
-  }
+  alignColumns(columns, heights, boxes, through && groups[2]);
   for (const pair of pairs) {
-    const delta = pair.sign * bankShift(boxes, pair.channels, 100);
-    for (const b of pair.bank) { b.y += delta; b.cy += delta; }
+    const delta = pair.direction * bankShift(boxes, pair.channels, 100);
+    for (const b of pair.outer) { b.y += delta; b.cy += delta; }
     compactTracks(pair, boxes, gap);
   }
   const caller = entry && boxes.get(entry.id);

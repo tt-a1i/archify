@@ -42,7 +42,7 @@ export function layeredPlans(arch) {
   const graph = architectureGraph(arch);
   if (!graph) return [];
   const fan = fanColumns(graph);
-  if (fan) return [256, 224, 200].map(width => ['fan-' + width, () => placePeers(arch, fan.groups, width, fan.entry)]);
+  if (fan) return [256, 224, 200].map(width => ['fan-' + width, () => placePeers(arch, fan, width)]);
   // The existing chain and small tree planners already place their
   // spine directly. Dense graphs also need to plan the corridors.
   if (arch.connections.length < arch.components.length) return [];
@@ -65,7 +65,7 @@ export function layeredPlans(arch) {
   const common = hubs[1]?.out.filter(n => hubs[0].out.includes(n));
   if (common?.length >= 3) {
     const peers = peerColumns(graph, hubs);
-    if (peers) return [216, 236, 208].map(width => ['facing-peers-' + width, () => placePeers(arch, peers, width)]);
+    if (peers) return [216, 236, 208].map(width => ['facing-peers-' + width, () => placePeers(arch, { groups: peers }, width)]);
     const split = !arch.boundaries?.length && sharedDependencies(graph, hubs, common);
     if (split) {
       for (const inset of [1, 2]) add('shared-dependencies-' + inset, 60, () => sharedRanks(split, inset));
