@@ -12,6 +12,9 @@ const additional = /\.(?:c|cc|cpp|cxx|h|hpp|swift|kts)$|(?:^|\/)(?:appsettings|s
 const manifest = /(?:^|\/)(?:Procfile|Dockerfile|run|compose|nginx)(?:\.[^/]+)?$|\.(?:service|conf|ya?ml|tpl|erb|template|j2)$/i;
 
 // Each role pairs a candidate pattern with a stronger signal for ranking.
+// Search directly for identifier suffixes. These unanchored tests run on
+// every source line, so consuming an arbitrary prefix repeats work on
+// every word. A single preceding word character suffices for a named client.
 const roles = [
   ['Process entry',
     /\b(?:func main|void main|def main|listenAndServe\w*|createServer|(?:init|start|run|boot)(?:Web|Server|Application|App)\w*|SpringApplication\.run|listen|serve\w*|get_wsgi_application|get_asgi_application)\s*\(|__name__.*__main__|Rails\.application\.initialize!|^\s*exec\s|(?:Action|RunE?):\s*run\w+/i,
@@ -44,7 +47,7 @@ const roles = [
     /\b(?:redis|postgres\w*|mysql|mongo\w*|elasticsearch|kafka|amqp|rabbitmq|nats|sidekiq|celery|datasource|sequelize|sql|db)\b|\b(?:new|create|connect|init|open)\w*(?:queue|broker|database|store|redis|producer|consumer)\w*\(/i,
     /\.new\b|\bnew\s|connect\(|\.open\(|create\w*(?:client|queue)|\.redis\s*=/i],
   ['Cluster messaging',
-    /\b\w*(?:broadcast|cluster|pubsub|publish|subscribe|fanout)\w*\s*[(.]|\.group_send\(/i,
+    /(?:broadcast|cluster|pubsub|publish|subscribe|fanout)\w*\s*[(.]|\.group_send\(/i,
     /cluster|broadcast|pubsub|group_send/i],
 ];
 // Frameworks express the same boundary as a declaration, decorator,
@@ -55,13 +58,13 @@ const runtime = [
     /\b(?:route|addRoute|mount|HandleFunc|include_router|Route::\w+|Map(?:Get|Post|Put|Patch|Delete|Controllers|Group|GrpcService|Hub)|(?:app|router|routes?|mux)\.(?:get|post|put|patch|delete|use|all|group|handle|mount)|web::resource)\s*[(<]|@(?:Request|Get|Post|Put|Patch|Delete)Mapping\b|\[(?:Http\w+|Route)\b|\b(?:urlpattern\w*\s*=|path\(\s*['"]|(?:group|get|post|put|patch|delete|handle|scope)[( ]\s*['"]\/)/i,
     /\b(?:route|mount|include_router|Map\w+|Route::|(?:app|router)\.)|Mapping\b/i],
   ['Outbound clients',
-    /\b(?:new\s+\w*Client|(?:create|new|build|add)\w*Client(?:Factory|Pool|Builder)?|\w+Client\.\w+|(?:client|https?|requests|axios|grpc)\.(?:get|post|put|patch|delete|head|request|newRequest|newClient|send|do|fetch|call|connect|open|publish|invoke|dial|stream)\w*|fetch|curl_init|dial\w*)\s*[(<]|\bHttp::\w+\(/i,
+    /\wClient\.\w+\s*[(<]|\b(?:new\s+\w*Client|(?:create|new|build|add)\w*Client(?:Factory|Pool|Builder)?|(?:client|https?|requests|axios|grpc)\.(?:get|post|put|patch|delete|head|request|newRequest|newClient|send|do|fetch|call|connect|open|publish|invoke|dial|stream)\w*|fetch|curl_init|dial\w*)\s*[(<]|\bHttp::\w+\(/i,
     /(?:new|create|build|add)\w*client|\b(?:requests|http|axios|grpc)\.|\w+Client\.\w+\(/i],
   ['Work queues',
-    /(?:\b|_)(?:publish(?!ed)|subscribe(?![dr]))\w*\s*\(|\b\w*(?:(?:enqueue|dequeue|queue|perform_async|apply_async|send_task|dispatch|\.delay)\w*|producer|consumer|broker)\s*\(|\b\w*queue\.(?:add|push|pop|poll|submit|publish|consume|run|send|schedule|enqueue)\w*\(|@(?:KafkaListener|RabbitListener|Celery\.task|shared_task)\b/i,
+    /(?:\b|_)(?:publish(?!ed)|subscribe(?![dr]))\w*\s*\(|(?:(?:queue|perform_async|apply_async|send_task|dispatch|\b\.delay)\w*|producer|consumer|broker)\s*\(|queue\.(?:add|push|pop|poll|submit|publish|consume|run|send|schedule|enqueue)\w*\(|@(?:KafkaListener|RabbitListener|Celery\.task|shared_task)\b/i,
     /enqueue|dequeue|subscribe|publish|dispatch|\.delay\(|\.apply_async\(|\w+queue\.\w+\(|new\w*queue/i],
   ['Storage drivers',
-    /\b(?:db|database|redis|storage|\w*(?:store|repo|repository|dao|datacontext))(?:\.|::)(?:open|connect|query|execute|save|insert|write|create|find|get|set|update|table|disk)\w*\s*\(|\b(?:new|connect|use|add|open)\w*(?:dbcontext|database|redis|store|postgres|mysql|mongo|sql|sqlite)\w*\s*[(<]|\b(?:database[s_]*|datasource|connectionstrings?|db_connection|storage_driver)\s*["']?\s*[:=]|\buse\s+Ecto\.Repo\b/i,
+    /(?:\b(?:db|database|redis|storage)|store|repo|repository|dao|datacontext)(?:\.|::)(?:open|connect|query|execute|save|insert|write|create|find|get|set|update|table|disk)\w*\s*\(|\b(?:new|connect|use|add|open)\w*(?:dbcontext|database|redis|store|postgres|mysql|mongo|sql|sqlite)\w*\s*[(<]|\b(?:database[s_]*|datasource|connectionstrings?|db_connection|storage_driver)\s*["']?\s*[:=]|\buse\s+Ecto\.Repo\b/i,
     /(?:open|connect|add|create|use)\w*(?:db|store|sql|redis)|DATABASE|connectionstrings?|\.save\(/i],
 ];
 const extra = {
@@ -74,7 +77,7 @@ const extra = {
 const naturalRoles = [...runtime, ...roles.map(([name, pattern, primary]) => {
   // Require a messaging operation even if a status flag mentions a cluster.
   if (name === 'Cluster messaging') {
-    pattern = /(?:\b|_)(?:publish(?!ed)|subscribe(?![dr]))\w*\s*\(|\b\w*(?:broadcast|pubsub|fanout)\w*\s*[(.]|\b\w*cluster\.(?:send|emit)\w*\(/i;
+    pattern = /(?:\b|_)(?:publish(?!ed)|subscribe(?![dr]))\w*\s*\(|(?:broadcast|pubsub|fanout)\w*\s*[(.]|cluster\.(?:send|emit)\w*\(/i;
   }
   const extend = re => extra[name] ? new RegExp(re.source + '|' + extra[name].source, 'i') : re;
   return [name, extend(pattern), extend(primary)];
@@ -202,7 +205,7 @@ export function assembly(session, index, results, context) {
           overlap = relevance(row);
           const score = file.score + file.links + overlap + 32;
           handlers.push({ path: file.path, i, lines, score, related: true, entry: true });
-        } else if (bound || row.match(/\b\w+(?=\s*[.(])/g)?.some(word => file.uses.names.has(word))) {
+        } else if (bound || file.uses.names.size && row.match(/\b\w+(?=\s*[.(])/g)?.some(word => file.uses.names.has(word))) {
           overlap = relevance(row);
           const score = file.score + file.links + overlap + (bound ? 16 : 8) + (/\bnew\s+/.test(row) ? 20 : 0);
           if (!reference || score > reference.score) reference = { path: file.path, i, lines, score, related: true };
