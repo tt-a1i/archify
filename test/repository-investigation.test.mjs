@@ -1209,6 +1209,30 @@ test('a printed enqueue and channel subscription lead to the task and matching p
   assert.doesNotMatch(book, /other_updates/);
 });
 
+test('task dispatch follows one in-scope subscription and leaves ambiguous destinations open', async t => {
+  const { root, invoke } = project(t, {
+    'api/orders.py': [
+      'def submit_order(order):',
+      '    return render_receipt.delay(order)',
+      ...Array.from({ length: 90 }, (_, i) => 'def order_' + i + '(order):\n    return order.index'),
+    ].join('\n'),
+    'api/jobs/batch.py': '@shared_task(bind=True)\ndef render_receipt(self, data):\n    return render(data)',
+    'archive/jobs.py': '@shared_task(bind=True)\ndef render_receipt(self, data):\n    return replay(data)',
+  });
+  const read = async scope => {
+    const result = await invoke('draft', 'architecture', '--repo-root', root, '--scope', scope, '--brief', '画出订单架构。');
+    return fs.readFileSync(result.evidenceFile, 'utf8');
+  };
+  const scoped = await read('api');
+  assert.match(scoped, /Work queues .*E\d+:2\b/);
+  assert.match(scoped, /Possible publish render_receipt from E\d+:2 to E\d+:1 \(unverified\)/);
+  assert.doesNotMatch(scoped, /replay\(data\)/);
+  const broad = await read('.');
+  assert.match(broad, /render_receipt\.delay\(order\)/);
+  assert.doesNotMatch(broad, /\| Dispatch targets /);
+  assert.doesNotMatch(broad, /(?:replay|render)\(data\)/);
+});
+
 test('an event type on a shared channel leads to the matching receiver and its permission guard', async t => {
   const filler = '# unrelated\n'.repeat(28);
   const { root, invoke } = project(t, {
