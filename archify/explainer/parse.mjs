@@ -11,8 +11,17 @@ const rowLabel = value => {
   const match = value.match(/^(.*?)\s+\{#([^}\s]+)\}$/u);
   return match ? {label:match[1].trim(),id:match[2]} : {label:value};
 };
-// Visible label text: code spans and link destinations can quote badge syntax literally.
-const visibleText = tokens => tokens.map(token => token.type === 'text' ? token.value : token.children ? visibleText(token.children) : token.type === 'link' ? token.label : '').join('');
+// Label text with each code span and link destination masked as one opaque character.
+// Masking keeps the span's boundary, so text on either side cannot join into a tag,
+// while a code span inside a tag's verdict still counts as verdict content.
+const OPAQUE = '\uFFFC';
+const badgeScanText = tokens => tokens.map(token => {
+  if (token.type === 'text') return token.value;
+  if (token.type === 'code') return OPAQUE;
+  if (token.type === 'link') return `[${token.label}]${OPAQUE}`;
+  const marker = token.type === 'strong' ? '**' : '*';
+  return marker + badgeScanText(token.children) + marker;
+}).join('');
 
 /** Restricted author syntax; canonical JSON uses the same model and source locations.
  * Failures return document:null and repairable diagnostics; no partial document is delivered.
@@ -299,7 +308,7 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
     }
     function comparisonRow({cells,line}) {
       const label = rowLabel(cells[0]);
-      if (/\{(?:good|caution|bad)(?::[^}]+)?\}/u.test(visibleText(parseInline(label.label).tokens))) {
+      if (/\{(?:good|caution|bad)(?::[^}]+)?\}/u.test(badgeScanText(parseInline(label.label).tokens))) {
         fail(line+1,'comparison','Column 0 is the row label column; assessment tags belong in comparison columns 1+.','| Status | Ready {good:On time} |');
       }
       return {...label,cells:cells.slice(1).map(assessment)};

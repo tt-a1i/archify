@@ -261,7 +261,7 @@ test('comparison row labels reject assessment tags with a repairable row diagnos
 });
 
 test('comparison row labels accept badge-shaped text inside code spans and link destinations',()=>{
- const labels=['Literal `{good:Ready}`','`{caution}` and `{bad:Blocked}`','[Status API](https://example.com/{good})','[Docs](https://example.com/{bad:x}/path) `{good}`'];
+ const labels=['Literal `{good:Ready}`','`{caution}` and `{bad:Blocked}`','[Status API](https://example.com/{good})','[Docs](https://example.com/{bad:x}/path) `{good}`','Payload {`status: `good}'];
  for(const header of ['| Status | Fulfillment |\n| --- | --- |','@comparison columns="Fulfillment"']) {
    const result=parse(draft([header,...labels.map((label,i)=>`| ${label} {#status-${i}} | Packed {good} |`)].join('\n')));
    const comparison=result.document.panels[0].blocks[0];
@@ -271,7 +271,7 @@ test('comparison row labels accept badge-shaped text inside code spans and link 
 });
 
 test('comparison row labels still reject badges outside code spans and link destinations',()=>{
- const labels=['`code` {good:Ready}','[{caution:Delayed}](https://example.com)','**{bad}**'];
+ const labels=['`code` {good:Ready}','[{caution:Delayed}](https://example.com)','**{bad}**','Status {good:`Ready`}'];
  for(const header of ['| Status | Fulfillment |\n| --- | --- |','@comparison columns="Fulfillment"']) {
    const result=parseExplainer(draft([header,...labels.map(label=>`| ${label} | Packed |`)].join('\n')),{inputPath:'answer.md'});
    assert.equal(result.document,null);
