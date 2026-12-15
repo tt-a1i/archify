@@ -17,12 +17,12 @@ const types = ['architecture', 'workflow', 'tree', 'class', 'erd', 'timeline', '
 function options(command, args) {
   const result = { cover: [], resolve: [] };
   const drafting = command === 'draft';
-  if (drafting) result.terms = [];
+  if (drafting) Object.assign(result, { terms: [], entry: [] });
   const build = command === 'build';
   const resume = args.includes('--session');
   if (drafting && resume) result.expand = [];
   const allowed = drafting && resume ? ['session', 'expand', 'offset']
-    : drafting ? ['repo-root', 'brief', 'scope', 'terms', 'out-dir']
+    : drafting ? ['repo-root', 'brief', 'scope', 'terms', 'entry', 'out-dir']
     : build ? ['session', 'answers', 'patch', 'out-dir'] : resume ? ['session', 'resolve'] : ['repo-root', 'question', 'cover', 'out-dir'];
   const rest = args.filter(arg => arg !== '--json');
   if (!build && !resume) {
@@ -36,9 +36,9 @@ function options(command, args) {
     if (!arg.startsWith('--') || !allowed.includes(key) || !value?.trim() || value.startsWith('--')) {
       throw new Error('Unexpected option or missing value: ' + arg);
     }
-    if (key === 'expand') {
-      result.expand.push(value);
-      while (rest.length && !rest[0].startsWith('--')) result.expand.push(rest.shift());
+    if (key === 'expand' || key === 'entry') {
+      result[key].push(value);
+      while (rest.length && !rest[0].startsWith('--')) result[key].push(rest.shift());
     } else if (Array.isArray(result[key])) result[key].push(value.trim());
     else if (Object.hasOwn(result, key)) throw new Error('Repeated option: ' + arg);
     else result[key] = value;

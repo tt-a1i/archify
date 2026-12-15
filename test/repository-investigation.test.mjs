@@ -678,3 +678,26 @@ test('folded class evidence requests the named method without losing inventory r
   assert.deepEqual(output.candidate, candidate);
   assert.ok(Buffer.byteLength(JSON.stringify(output)) < 48000);
 });
+
+test('translated clause terms retrieve identifiers and header phrases, explicit entries seed both sides of calls', async t => {
+  const { pack, invoke, root } = await proposal(t, 'workflow', '领导权转移，去重', {
+    'cluster.ts': [
+      'function transferLeadership() { return elect(); }',
+      'function dedup() { return headers["Nats-Msg-Id"]; }',
+      'function elect() { return persist(); }',
+      'function persist() { return commit(); }',
+      ...Array.from({ length: 90 }, (_, i) => 'function noise' + i + '() {}'),
+    ].join('\n'),
+  }, '--terms', 'Q1:transferLeadership,leader election;Q2:Nats-Msg-Id', '--entry', 'elect', 'store.ts');
+  const lines = key => pack.dossier.clauses[key].map(id => pack.evidence.find(e => e.id === id).text);
+  assert.ok(lines('Q1').some(line => line.includes('function transferLeadership')));
+  assert.ok(lines('Q2').some(line => line.includes('Nats-Msg-Id')));
+  assert.ok(!lines('Q2').some(line => line.includes('transferLeadership')));
+  assert.ok(pack.evidence.some(e => e.path === 'store.ts'));
+  assert.ok(pack.evidence.some(e => e.text.includes('function persist')));
+  assert.deepEqual(pack.coverage.map(q => q.text), ['领导权转移', '去重']);
+  for (const args of [['--entry', 'unknown'], ['--terms', 'Q3:oops']]) {
+    const result = await invoke('draft', 'workflow', '--repo-root', root, '--brief', '请求', ...args);
+    assert.equal(result.ok, false);
+  }
+});

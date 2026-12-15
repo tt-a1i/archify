@@ -1,3 +1,4 @@
+import { hints } from './anchors.mjs';
 import { preview, members, requestedMethods } from './preview.mjs';
 import { textBudgets } from '../../renderers/shared/text-budgets.mjs';
 import { coverage, protectNamedItems } from './inspect.mjs';
@@ -49,13 +50,14 @@ function suggestCoverage(session) {
   }
 }
 
-export async function draft(identity, { type, question, scope = '.', terms = [] }) {
+export async function draft(identity, { type, question, scope = '.', terms = [], entry = [] }) {
   if (scope.startsWith('/')) throw new Error('Use a repository-relative scope.');
   scope = scope.replace(/^\.\//, '').replace(/\/$/, '') || '.';
   if (scope !== '.' && scope.split('/').some(part => !part || part === '.' || part === '..')) throw new Error('Use a repository-relative scope.');
-  const session = { ...identity, type, draft: true, question, scope, terms, evidence: [], coverage: coverage(question, []),
+  const session = { ...identity, type, draft: true, question, scope, entry, terms, evidence: [], coverage: coverage(question, []),
     coverageGaps: [], openQuestions: [] };
   if (!session.coverage.length) throw new Error('Supply a nonempty brief.');
+  session.hints = hints(terms, session.coverage);
   const all = graphs.includes(type) ? [] : tree(session);
   const files = all.filter(f => inSubtree(f, scope));
   if (!files.length && !graphs.includes(type)) throw new Error('No committed files in scope.');
@@ -95,6 +97,7 @@ export function pack(session, file) {
   }
   const bytes = value => Buffer.byteLength(JSON.stringify(value));
   const previews = session.evidence.map(preview);
+  const terms = new Set([...words(session.question), ...(session.hints?.all ?? []).map(s => s.toLowerCase())]);
   const models = extraction && ['class', 'erd'].includes(type);
   const priority = new Set();
   if (models && bytes({ ...output, evidence: previews }) > 47500) {
@@ -102,9 +105,11 @@ export function pack(session, file) {
     for (const node of candidate.nodes) {
       if (!named.size || named.has(node.id)) for (const id of node.evidence) priority.add(id);
     }
-    const terms = new Set(words(session.question));
     for (const [i, entry] of previews.entries()) previews[i] = members(entry, terms);
-    previews.sort((a, b) => Number(priority.has(b.id)) - Number(priority.has(a.id)));
+    const entries = new Set(session.entry);
+    const pinned = new Set(candidate.nodes.filter(row => entries.has(row.label)).flatMap(row => row.evidence));
+    const rank = e => entries.has(e.path) || pinned.has(e.id) ? 2 : Number(priority.has(e.id));
+    previews.sort((a, b) => rank(b) - rank(a));
     output.unresolved = previews.filter(e => priority.has(e.id)).slice(0, 15).map(e => ({
       reason: 'check omitted members if needed', expand: e.path + ':' + e.line + '-' + e.end_line,
     }));
@@ -124,7 +129,6 @@ export function pack(session, file) {
     const hidden = new Set(output.evidence.filter(e => !e.text || e.text.includes('… omitted ')).map(e => e.path + ':' + e.line + '-' + e.end_line));
     output.unresolved = output.unresolved.filter(row => hidden.has(row.expand));
     if (type === 'class') {
-      const terms = new Set(words(session.question));
       const requests = session.evidence.filter(e => folded.includes(e.id) && priority.has(e.id))
         .flatMap(e => requestedMethods(e, terms));
       for (const request of requests.reverse()) {

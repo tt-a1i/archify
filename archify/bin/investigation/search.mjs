@@ -1,3 +1,4 @@
+import { anchorScores, entrySeeds, hints } from './anchors.mjs';
 import { tokens } from './repository-index.mjs';
 import { inSubtree } from './snapshot.mjs';
 
@@ -53,15 +54,17 @@ function traverse(docs, seeds, reverse, depth, scores, allowed) {
 
 export function search(index, session) {
   const { paths, docs, postings } = index;
-  const clauses = session.coverage?.map(q => query(q.text)) ?? [query(session.question)];
+  const coverage = session.coverage ?? [{ id: 'Q1', text: session.question }];
+  const groups = session.hints ?? hints(session.terms, coverage);
+  const clauses = coverage.map(q => query(q.text));
   const [positive, negative = ''] = session.question.split(/(?:不必展开|可以不展开|无需展开|\bexcluding\b|\bexclude\b)/i);
-  const literal = new Set(tokens([positive, ...session.terms].join(' ')));
+  const literal = new Set(tokens(positive));
   const exclude = new Set(tokens(negative).filter(t => !literal.has(t)));
   for (const clause of clauses) for (const t of exclude) clause.delete(t);
-  const terms = new Set([...clauses.flatMap(c => [...c]), ...tokens(session.terms.join(' '))]);
+  const terms = new Set(clauses.flatMap(c => [...c]));
   const allowed = paths.map(p => inSubtree(p, session.scope ?? '.'));
   const explicit = new Set();
-  const question = [session.question, ...session.terms].join(' ');
+  const question = [session.question, ...groups.all].join(' ');
   const weight = paths.map(({ path }, i) => {
     if (!allowed[i]) return 0;
     if (question.includes(path)) { explicit.add(i); return 1; }
@@ -129,6 +132,8 @@ export function search(index, session) {
       focus[id] += factor * Math.min(2, count) * Math.log(n / list.length);
     }
   }
+  for (const term of tokens(groups.all.join(' '))) terms.add(term);
+  const { boosts, matches } = anchorScores(index, groups, allowed, parts, coverage);
   const scores = new Float64Array(n);
   const best = parts.map(() => -1);
   const files = new Set();
@@ -187,7 +192,7 @@ export function search(index, session) {
     }
     if (exclude.size && tokens(name).some(t => exclude.has(t))) relevance *= 0.04;
     const factor = relevance * weight[doc.file] * (size < 3 ? 0.4 : size < 6 ? 0.7 : 1);
-    scores[i] = all[i] * factor;
+    scores[i] = all[i] * factor + Math.sqrt(boosts[i]) * 5 * Math.min(1.5, factor);
     if (doc.name && literal.has(doc.name.toLowerCase()) && doc.name.length > 3) scores[i] += 40 * weight[doc.file];
     if (explicit.has(doc.file)) {
       scores[i] += 30;
@@ -199,10 +204,16 @@ export function search(index, session) {
       if (part[i] > 0 && (best[j] < 0 || part[i] + scores[i] * 0.25 > part[best[j]] + scores[best[j]] * 0.25)) best[j] = i;
     }
   }
+  const entries = entrySeeds(index, session, allowed, scores);
   const order = Array.from(scores.keys()).filter(i => scores[i] > 0);
   const compare = (a, b) => scores[b] - scores[a];
   order.sort(compare);
-  const seeds = [...new Set([...order.slice(0, 6), ...best.filter(i => i >= 0)])];
+  const leaders = [];
+  for (const pool of matches.values()) {
+    const id = order.find(i => pool.get(i) >= 3);
+    if (id !== undefined) leaders.push(id);
+  }
+  const seeds = [...new Set([...entries, ...order.slice(0, 6), ...best.filter(i => i >= 0), ...leaders])];
   for (const id of seeds) scores[id] *= 1.35;
   traverse(docs, seeds, false, 4, scores, allowed);
   traverse(docs, seeds, true, 2, scores, allowed);
@@ -227,5 +238,5 @@ export function search(index, session) {
       }
     }
   }
-  return { ranked, scores, parts, allowed, terms, anchors };
+  return { ranked: [...new Set([...entries, ...ranked])], scores, parts, allowed, terms, anchors, entries };
 }
