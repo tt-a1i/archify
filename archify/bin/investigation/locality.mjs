@@ -18,18 +18,14 @@ const operations = {
   同步: 'sync', 复制: 'replicate', 清理: 'cleanup', 撤销: 'revoke', 订阅: 'subscribe', 通知: 'notify',
 };
 
-export function locality(index, session, results, groups, matches) {
+export function locality(index, session, results, groups, matches, positive = session.question) {
   const { docs, paths, postings } = index;
   const { allowed, exclude, subjects } = results;
   const clauses = session.coverage ?? [];
   const n = docs.length;
-  if (subjects && /集群|后台进程|系统全貌|各(?:个)?服务|微服务|整体架构|(?<!子)系统架构|部署|\b(?:cluster|deployment|microservices|overview)\b/i.test(session.question)) return;
+  if (subjects && /集群|后台进程|系统全貌|各(?:个)?服务|微服务|整体架构|(?<!子)系统架构|部署|\b(?:cluster|deployment|microservices|overview|system architecture)\b/i.test(positive)) return;
   const fields = new Map();
   const title = new Set(tokens(clauses[0]?.text ?? session.question));
-  // Concrete identifiers provided directly by the author are stronger
-  // traversal seeds than an inferred cluster of files.
-  const literal = new Set(session.question.match(/[A-Za-z_]\w*/g));
-  if (results.entries.length || docs.some(d => allowed[d.file] && literal.has(d.name) && /[a-z][_A-Z]/.test(d.name))) return;
   function register(word, multiplier) {
     if (word.length < 3 || exclude.has(word)) return;
     const base = stem(word);
@@ -43,7 +39,7 @@ export function locality(index, session, results, groups, matches) {
   for (const phrase of groups.all) for (const word of new Set(tokens(phrase))) register(word, 1);
   let repeated = false;
   for (const [key, action] of Object.entries(operations)) {
-    const count = session.question.split(key).length - 1;
+    const count = positive.split(key).length - 1;
     if (!count) continue;
     if (count >= 3) {
       title.add(action);
@@ -116,7 +112,7 @@ export function locality(index, session, results, groups, matches) {
     return frequency && frequency < n * 0.1 && top.slice(0, 10).filter(f => tokens(f.path).includes(term)).length >= 3;
   });
   const matched = subjects && [...subjects].some(t => fields.get(stem(t))?.found);
-  const focused = n > 100 && (matched || topical || (top[9]?.weight ?? 0) < peak * 0.60);
+  const focused = matched ? n > 60 : n > 100 && (topical || (top[9]?.weight ?? 0) < peak * 0.60);
   if (!focused) return;
   if (session.type === 'architecture' && !matched && !groups.all.length && !repeated
       && ![...title].some(t => session.question.toLowerCase().split(t).length > 2)) return;

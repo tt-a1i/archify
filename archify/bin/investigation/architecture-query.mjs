@@ -59,8 +59,16 @@ const concepts = [
   [/监控|指标|\b(?:monitoring|metrics)\b/i, 'monitor metrics'],
 ];
 
-export function unassisted({ type, entry, terms }) {
-  return type === 'architecture' && !entry?.length && !terms?.length;
+// A short global hint still needs the subject of the request. Keep
+// scoped clauses, identifiers, paths and explicit entries authoritative.
+export function naturalArchitecture({ type, entry, terms = [] }) {
+  if (type !== 'architecture' || entry?.length) return false;
+  const hints = terms.flatMap(value => value.split(','));
+  return hints.length <= 2 && hints.every(value => /^(?:[a-z]+|[A-Z]+|\p{Script=Han}+)$/u.test(value.trim()));
+}
+
+export function splitRequest(text) {
+  return text.split(/(?:不必展开|可以不展开|无需展开|\bexcluding\b|\bexclude\b)/i, 2);
 }
 
 export function architectureWords(text) {

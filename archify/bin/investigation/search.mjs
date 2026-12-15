@@ -1,4 +1,4 @@
-import { architectureWords, unassisted } from './architecture-query.mjs';
+import { architectureWords, naturalArchitecture, splitRequest } from './architecture-query.mjs';
 import { components } from './boundaries.mjs';
 import { traceRequests } from './dispatch.mjs';
 import { locality } from './locality.mjs';
@@ -62,13 +62,14 @@ export function search(index, session) {
   const groups = session.hints ?? hints(session.terms, coverage);
   const allowed = paths.map(p => inSubtree(p, session.scope ?? '.'));
   const clauses = coverage.map(q => query(q.text));
-  const [positive, negative = ''] = session.question.split(/(?:不必展开|可以不展开|无需展开|\bexcluding\b|\bexclude\b)/i);
+  const natural = naturalArchitecture(session);
+  const [positive, negative = ''] = splitRequest(session.question);
   const literal = new Set(tokens(positive));
   const exclude = new Set(tokens(negative).filter(t => !literal.has(t)));
   // Keep the first topical clause distinct. Later mentions of authorization,
   // storage or notifications should not change the subject of the diagram.
   let subjects;
-  if (unassisted(session)) {
+  if (natural) {
     const include = architectureWords(positive);
     for (const word of architectureWords(negative)) {
       if (!include.has(word) && !literal.has(word)) exclude.add(word);
@@ -77,6 +78,11 @@ export function search(index, session) {
       const words = [...architectureWords(coverage[i].text)].filter(t => include.has(t));
       for (const word of words) clause.add(word);
       if (words.length) subjects ??= new Set(words);
+    }
+    const hinted = architectureWords(groups.global.join(' '));
+    if (hinted.size) {
+      subjects ??= hinted;
+      for (const term of hinted) clauses[0].add(term);
     }
     // A project-specific noun may have no translation. Trust it if it
     // names a small set of files or declarations in the index.
@@ -266,12 +272,18 @@ export function search(index, session) {
       }
     }
   }
-  const result = { ranked: [...new Set([...entries, ...ranked])], scores, parts, allowed, terms, anchors, entries, exclude, subjects };
-  const localOrder = locality(index, session, result, groups, matches);
+  const result = { ranked: [...new Set([...entries, ...ranked])], scores, parts, allowed, terms, anchors, entries, exclude, subjects, natural };
+  // Preserve a supplied path, entry or exact compound declaration as
+  // the traversal seed instead of inferring an unrelated component.
+  const subject = natural ? positive : session.question;
+  const identifiers = new Set(subject.match(/[A-Za-z_]\w*/g));
+  const concrete = entries.length || (natural && explicit.size)
+    || docs.some(d => allowed[d.file] && identifiers.has(d.name) && /[a-z][_A-Z]/.test(d.name));
+  const localOrder = !concrete && locality(index, session, result, groups, matches, subject);
   if (localOrder) {
     result.focused = true;
     result.ranked = localOrder;
-  } else if (unassisted(session) && n > 100 && !explicit.size) {
+  } else if (natural && !concrete && n > 100) {
     return components(index, result);
   }
   if (session.type === 'sequence') result.ranked = traceRequests(index, result);

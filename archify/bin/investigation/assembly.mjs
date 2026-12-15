@@ -1,4 +1,3 @@
-import { unassisted } from './architecture-query.mjs';
 import { captureSources, excluded, inSubtree } from './snapshot.mjs';
 import { displayed, preview } from './preview.mjs';
 import { tokens } from './repository-index.mjs';
@@ -84,8 +83,7 @@ export function assemblySource(path) {
 
 // Scan beyond the query-refined AST sample. Keep separate sites for
 // distant branches and share a separate excerpt budget across roles.
-export function assembly(session, index, { terms, anchors, exclude, ranked, focused, subjects, compose }, admit) {
-  const natural = unassisted(session);
+export function assembly(session, index, { terms, anchors, exclude, ranked, focused, subjects, compose, natural }, admit) {
   const rules = natural ? naturalRoles : roles;
   const signal = natural ? naturalSignal : anchoredSignal;
   const topical = focused && subjects;

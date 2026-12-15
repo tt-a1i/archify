@@ -992,6 +992,19 @@ test('the architecture reading budget includes printed line numbers and multilin
   }
 });
 
+test('a generic global hint keeps the Chinese subject and respects an excluded topic', async t => {
+  const { root, invoke } = project(t, {
+    'help.txt': 'The service accepts requests.\n'.repeat(3000),
+    'payments/Receipt.cs': 'class Receipt { void Record() { ledger.credit(); } }',
+    'upload/Transfer.cs': 'class Transfer { void Store() { files.persist(); } }',
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root,
+    '--brief', '请画出支付流程，无需展开上传与部署。', '--terms', 'service');
+  const markdown = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(markdown, /ledger\.credit\(\)/);
+  assert.doesNotMatch(markdown, /files\.persist\(\)/);
+});
+
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
   const { root, cwd, invoke } = project(t);
   const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],
