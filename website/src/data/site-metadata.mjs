@@ -22,7 +22,7 @@ const descriptions = {
     zh: ['Claude Code 与 Codex 架构图 Skill 指南 — Archify', '用 Claude Code、Codex CLI、Cursor、OpenCode 或 GitHub Copilot 安装 Archify Skill，把自然语言、Mermaid 草稿或代码仓库快速变成 10 种离线交互 HTML 架构图、一页式解答、源码架构诊断与 PR 变更导览。'],
   },
   compare: {
-    en: ['Mermaid Alternatives for AI Coding Agents — Archify vs draw.io & D2', 'See how Archify compares with Mermaid, draw.io, Excalidraw, PlantUML, D2, and open-source Skills: offline interactive HTML with browser-verified layout.'],
+    en: ['Mermaid Alternatives for AI Coding Agents — Archify vs draw.io & D2', 'Compare Archify vs diagram-design, drawio-skill, Mermaid, draw.io, Excalidraw & D2: offline interactive HTML diagrams with browser-verified layout.'],
     zh: ['Mermaid 替代与 AI 架构图工具对比：Archify、draw.io、D2 与 ProcessOn', '找 Mermaid 替代或对比 AI 架构图与流程图工具？全面对照 Archify 与 Mermaid、draw.io、Excalidraw、PlantUML、D2、LikeC4、ProcessOn 及开源 Agent Skill，看何时选离线交互 HTML、手动画布或纯文本 DSL，并附真实成品。'],
   },
   index: {
