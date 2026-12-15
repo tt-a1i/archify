@@ -63,7 +63,7 @@ test('a centered stack beats a scattered grid with equal crossing counts', () =>
   const scattered = draw(200, [[0, 50], [0, 200], [400, 410]]);
   assert.equal(bestComposition([scattered, compact]), compact);
   assert.equal(compact.columns, 1);
-  assert.deepEqual(visualRegressions(compact, scattered), ['minCard', 'coverage', 'minQuadrant']);
+  assert.deepEqual(visualRegressions(compact, scattered), []);
 });
 
 test('an increasing rank can return to an earlier lane, but the reading axis cannot change mid-path', () => {
@@ -127,7 +127,8 @@ test('card fill counts wrapped lines and detects empty height even when canvas c
     <g><path/></g><text data-node-label="" y="90" font-size="12" data-card-width="180">
       <tspan dy="-8">First</tspan><tspan dy="16">second</tspan></text></g></svg>`, { diagram_type: 'lifecycle' });
   assert.equal(metrics(80).cardFill, 28 / 80);
-  assert.ok(visualRegressions(metrics(80), metrics(320)).includes('cardFill'));
+  assert.ok(metrics(80).cardFill > metrics(320).cardFill);
+  assert.deepEqual(visualRegressions(metrics(80), metrics(320)), []);
 });
 
 test('architecture prefers less canvas and shorter connections within the crossing window', () => {
@@ -141,4 +142,25 @@ test('architecture prefers less canvas and shorter connections within the crossi
   assert.equal(small.meanEdgeLength, 240);
   assert.equal(bestComposition([large, small]), small);
   assert.equal(bestComposition([large, measure(1, 1)]), large);
+});
+
+test('replay gates real card defects and ignores changes in canvas proportions', () => {
+  const metrics = (width, x, font, y) => visualMetrics(`<svg viewBox="0 0 ${width} 300">
+    <g data-node-id="a" data-node-card=""><rect x="0" y="0" width="160" height="80"/>
+    <text data-node-label="" y="${y}" font-size="${font}" data-card-width="100">Title</text></g>
+    <g data-node-id="b"><rect x="${x}" y="0" width="160" height="80"/></g></svg>`, { diagram_type: 'architecture' });
+  const base = metrics(400, 160, 12, 40);
+  assert.deepEqual(visualRegressions(base, metrics(1200, 160, 12, 40)), []);
+  assert.deepEqual(visualRegressions(base, metrics(400, 159, 11, 88)), ['overlaps', 'smallText', 'cardOverflow']);
+});
+
+test('crossings must exceed both limits, and projected text at the floor passes', () => {
+  const defects = (a, b, px = 6) => visualRegressions({ rawCrossings: a, minProjectedNodeTextPx: 8 },
+    { rawCrossings: b, minProjectedNodeTextPx: px });
+  assert.deepEqual(defects(0, 3), []);
+  assert.deepEqual(defects(0, 4), ['crossings']);
+  assert.deepEqual(defects(20, 25), []);
+  assert.deepEqual(defects(20, 26, 5.9), ['minProjectedNodeTextPx', 'crossings']);
+  assert.deepEqual(visualRegressions({ labelCanvasOverflowIssues: 0 }, { labelCanvasOverflowIssues: 1 }),
+    ['labelCanvasOverflowIssues']);
 });

@@ -424,3 +424,21 @@ test('replay guards filtered corpus files, isolates finalize inputs, tracks reje
   assert.equal(isolatedFinalize.report.summary.identical, 1);
   assert.deepEqual(fs.readFileSync(workflowFile), workflowOriginal);
 });
+
+test('warm baselines follow package and input bytes, and allow-diffs still fails on lost delivery', async t => {
+  const { root, base, candidate, corpus } = fixture(t);
+  const input = path.join(corpus, 'a.architecture.json');
+  const opts = options(base, candidate, input, { cacheDirectory: path.join(root, 'cache'), allowDiffs: true });
+  const replay = () => runReplay(opts);
+  assert.equal((await replay()).report.results[0].base.cached, undefined);
+  write(path.join(candidate, 'archify/bin/archify.mjs'),
+    'console.error(JSON.stringify({ok:false,diagnostics:[{code:"invalid/fixture"}]}));process.exit(1);');
+  const loss = await replay();
+  assert.equal(loss.report.results[0].base.cached, true);
+  assert.equal(loss.exitCode, 1);
+  assert.ok(loss.report.results[0].changes.includes('visual/delivery'));
+  write(path.join(base, 'archify/warning.txt'), 'warning/new');
+  assert.deepEqual((await replay()).report.results[0].base.diagnosticCodes, ['warning/new']);
+  write(input, JSON.stringify({ diagram_type: 'architecture' }));
+  assert.equal((await replay()).report.results[0].base.exitCode, 1);
+});

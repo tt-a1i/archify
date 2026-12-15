@@ -53,3 +53,20 @@ export function markdownEvidence(markdown) {
   }
   return entries;
 }
+
+// Weight briefs equally. A thousand-line oracle must not dwarf a smaller
+// service. Show partial coverage explicitly (sentence is architecture-only).
+export function summarizeRecall(rows) {
+  const groups = Map.groupBy(rows, row => row.type);
+  groups.set('all', rows);
+  return Array.from(groups, ([type, cases]) => {
+    const result = { type, cases: cases.length };
+    for (const field of ['noTerms', 'sentence', 'terms', 'expanded', 'noTermsExpanded']) {
+      const scores = cases.map(row => row[field]).filter(Boolean);
+      if (!scores.length) continue;
+      const sum = scores.reduce((total, score) => total + score.hits / score.total, 0);
+      result[field] = { cases: scores.length, exact: +(100 * sum / scores.length).toFixed(1) };
+    }
+    return result;
+  });
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { markdownEvidence, scoreDraft } from '../scripts/draft-recall.mjs';
+import { markdownEvidence, scoreDraft, summarizeRecall } from '../scripts/draft-recall.mjs';
 
 test('recall deduplicates overlapping refs, separates omissions and ignores folded or inaccurate lines', () => {
   const read = () => Array.from({ length: 40 }, (_, i) => 'row ' + (i + 1)).join('\n');
@@ -22,4 +22,15 @@ test('Markdown recall ignores prose and folded ranges and separates missing line
   const evidence = markdownEvidence(md);
   assert.deepEqual(scoreDraft(['dir/a b.ts:1-4'], [{ evidence }], () => 'abc\n123\ndef\nxyz'),
     { total: 4, hits: 1, exact: 25, within10: 75, omitted: 25 });
+});
+
+test('summary gives briefs equal weight and names the sentence denominator', () => {
+  const zero = { hits: 0, total: 10 };
+  const full = { hits: 1000, total: 1000 };
+  const rows = summarizeRecall([
+    { type: 'architecture', noTerms: zero, sentence: full },
+    { type: 'workflow', noTerms: full },
+  ]);
+  assert.deepEqual(rows.at(-1), { type: 'all', cases: 2,
+    noTerms: { cases: 2, exact: 50 }, sentence: { cases: 1, exact: 100 } });
 });

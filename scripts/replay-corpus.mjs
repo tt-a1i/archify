@@ -14,6 +14,11 @@ import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.m
 import { readabilityMetrics } from '../archify/renderers/shared/readability-cost.mjs';
 import { extractCanonicalSvg } from '../archify/renderers/shared/svg-bake.mjs';
 
+import { ARCHITECTURE_TEXT_FLOOR, LIFECYCLE_TEXT_FLOOR, MIN_PROJECTED_NODE_TEXT_PX } from '../archify/renderers/shared/desktop-readability.mjs';
+import { minimumRenderedTextWidth } from '../archify/renderers/shared/text-fit.mjs';
+import { mapCases } from './eval-workers.mjs';
+import { baselineCache } from './replay-cache.mjs';
+
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const compareText = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const help = `Usage: node scripts/replay-corpus.mjs [options]
@@ -36,11 +41,10 @@ Options:
 
 Without --browser-check, replay uses render plus check-render-output.mjs and
 needs no browser. External inputs appear as corpus-N/<relative path> in reports.
-Visual comparisons check each delivered native SVG. New caption, card or
-order violations fail even with --allow-diffs. The comparison also fails
-when the minimum card width drops by more than 20%, entry lag increases by
-over 10 percentage points, or card fill, canvas coverage or least occupied
-quadrant coverage drops by over 5 percentage points.
+With --allow-diffs, delivery loss, readability defects and crossing increases
+above both 3 and 25% fail. Coverage, quadrant occupancy, aspect and card fill
+are descriptive. ARCHIFY_JOBS limits concurrent children (1–32). Set
+ARCHIFY_REPLAY_CACHE to relocate the baseline render cache.
 Use ./ or an absolute path for a directory. Refs run in temporary worktrees.
 `;
 
@@ -306,15 +310,25 @@ async function runChild(args, root, directory, index, signal) {
 
 // Measure the rendered title and detail line boxes, including wrapped
 // baselines. The step counter and icon are alongside the text stack.
-function cardFill(svg) {
+function cardMetrics(svg, type) {
+  const floor = { architecture: ARCHITECTURE_TEXT_FLOOR, lifecycle: LIFECYCLE_TEXT_FLOOR }[type];
+  let cardOverflow = 0, smallText = 0;
   const ratios = [];
   for (const card of svg.split(' data-node-card=""').slice(1)) {
     const height = Number(card.match(/<rect\b[^>]*\bheight="([^"]+)"/)?.[1]);
     if (!(height > 0)) continue;
+    const rect = card.match(/<rect\b[^>]*>/)?.[0];
+    const origin = Number(rect?.match(/\by="([^"]+)"/)?.[1]);
     let top = Infinity, bottom = -Infinity;
     for (const [, attrs, body] of card.matchAll(/<text\b([^>]*\bdata-card-width="[^"]+"[^>]*)>(.*?)<\/text>/gs)) {
       if (attrs.includes('data-node-step')) continue;
       const font = Number(attrs.match(/font-size="([^"]+)"/)?.[1]);
+      if (floor && font < (attrs.includes('data-node-label') ? floor.title : floor.detail)) smallText++;
+      const limit = Number(attrs.match(/data-card-width="([^"]+)"/)?.[1]);
+      const length = Number(attrs.match(/textLength="([^"]+)"/)?.[1]);
+      const lines = [...body.matchAll(/<tspan\b[^>]*>(.*?)<\/tspan>/gs)].map(m => m[1]);
+      const tooWide = line => minimumRenderedTextWidth(line.replace(/&(?:amp|lt|gt|quot|apos|#39);/g, 'x'), font) > limit + 1;
+      if (Number.isFinite(length) ? length > limit : (lines.length ? lines : [body]).some(tooWide)) cardOverflow++;
       let y = Number(attrs.match(/\by="([^"]+)"/)?.[1]);
       const offsets = [...body.matchAll(/<tspan\b[^>]*\bdy="([^"]+)"/g)];
       for (const offset of offsets.length ? offsets : [[null, 0]]) {
@@ -323,9 +337,10 @@ function cardFill(svg) {
         bottom = Math.max(bottom, y + 0.2 * font);
       }
     }
+    if (top < origin - 1 || bottom > origin + height + 1) cardOverflow++;
     if (bottom > top) ratios.push((bottom - top) / height);
   }
-  return ratios.length ? ratios.reduce((a, b) => a + b, 0) / ratios.length : null;
+  return { cardOverflow, smallText, cardFill: ratios.length ? ratios.reduce((a, b) => a + b, 0) / ratios.length : null };
 }
 
 export function visualMetrics(svg, diagram) {
@@ -334,7 +349,13 @@ export function visualMetrics(svg, diagram) {
   const [w, h] = viewBox;
   const boxes = nodes.filter(n => Number.isFinite(n.x));
   const coverage = boxes.reduce((sum, b) => sum + b.width * b.height, 0) / (w * h);
-  return { coverage, cardFill: cardFill(svg), ...readabilityMetrics(svg, diagram, boxes, w, h) };
+  let overlaps = 0;
+  for (const [index, a] of boxes.entries()) {
+    for (const b of boxes.slice(index + 1)) {
+      if (a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height) overlaps++;
+    }
+  }
+  return { coverage, aspect: w / h, overlaps, ...cardMetrics(svg, diagram.diagram_type), ...readabilityMetrics(svg, diagram, boxes, w, h) };
 }
 
 // Compare each delivered diagram independently. Allow small shifts as
@@ -343,16 +364,21 @@ export function visualRegressions(before, after) {
   if (!before) return [];
   if (!after) return ['missing-metrics'];
   const worse = [];
-  for (const key of ['strips', 'narrowCards', 'laneErrors', 'stageErrors', 'reversals']) {
-    if (after[key] > before[key]) worse.push(key);
+  for (const key of ['strips', 'overlaps', 'smallText', 'cardOverflow', 'labelCanvasOverflowIssues',
+    'labelRouteClearanceIssues', 'desktopReadabilityIssues', 'arrowheadCollisions', 'arrowheadMasks', 'frameTitleMasks', 'laneErrors', 'stageErrors', 'reversals']) {
+    if (after[key] > (before[key] ?? 0)) worse.push(key);
   }
   if (after.maxLines > Math.max(4, before.maxLines)) worse.push('maxLines');
   if (after.minRatio !== null && after.minRatio < 2 && after.minRatio < before.minRatio) worse.push('minRatio');
-  if (after.minCard < 0.8 * before.minCard) worse.push('minCard');
-  if (after.startLag - before.startLag > 0.1) worse.push('startLag');
-  if (before.cardFill != null && (after.cardFill == null || before.cardFill - after.cardFill > 0.05)) worse.push('cardFill');
-  for (const key of ['coverage', 'minQuadrant']) {
-    if (before[key] - after[key] > 0.05) worse.push(key);
+  const font = after.minProjectedNodeTextPx;
+  if (font != null && font < MIN_PROJECTED_NODE_TEXT_PX && font < (before.minProjectedNodeTextPx ?? Infinity)) {
+    worse.push('minProjectedNodeTextPx');
+  }
+  const count = metrics => metrics.rawCrossings ?? metrics.properCrossings ?? metrics.crossings;
+  const previous = count(before);
+  if (count(after) > previous + Math.max(3, previous * 0.25)) worse.push('crossings');
+  for (const [id, child] of Object.entries(before.nativeDiagrams ?? {})) {
+    for (const defect of visualRegressions(child, after.nativeDiagrams?.[id])) worse.push(id + '/' + defect);
   }
   return worse;
 }
@@ -472,8 +498,11 @@ function compareResults(base, candidate) {
       ? ['exitCode', 'stage', 'diagnosticCodes', 'htmlSha256', 'svgSha256', 'metrics']
       : ['exitCode'];
   const changes = fields.filter(field => !isDeepStrictEqual(base[field], candidate[field]));
-  const regressions = base.exitCode === 0 && candidate.exitCode === 0
-    ? visualRegressions(base.visual, candidate.visual) : [];
+  const regressions = [];
+  if (base.exitCode === 0) {
+    if (candidate.exitCode !== 0) regressions.push('delivery');
+    else regressions.push(...visualRegressions(base.visual, candidate.visual), ...visualRegressions(base.metrics, candidate.metrics));
+  }
   if (regressions.length) changes.push(...regressions.map(key => 'visual/' + key));
   const status = changes.length ? 'changed'
     : base.exitCode === 0 && candidate.exitCode === 0 ? 'identical' : 'identical-rejection';
@@ -551,19 +580,25 @@ export async function runReplay(options, { repoRoot = repositoryRoot, signal } =
       sources.push(resolveSource(value, temporaryRoot, label, repoRoot));
     }
     const outputRoot = path.join(temporaryRoot, 'outputs');
-    const results = [];
-    for (const [index, input] of corpus.inputs.entries()) {
-      const sideOptions = { browserCheck: options.browserCheck, evidenceRepoRoot };
-      const base = await replaySide(sources[0], input, outputRoot, sideOptions, `${index}-base`, signal);
+    const sideOptions = { browserCheck: options.browserCheck, evidenceRepoRoot };
+    let evidence = null;
+    if (evidenceRepoRoot) {
+      try { evidence = [evidenceRepoRoot, git(['rev-parse', 'HEAD'], evidenceRepoRoot)]; }
+      catch { /* Unversioned evidence must be rechecked. */ }
+    }
+    const cache = !options.browserCheck && (!evidenceRepoRoot || evidence)
+      ? baselineCache(sources[0].root, evidence, options.cacheDirectory) : (_, run) => run();
+    const results = await mapCases(corpus.inputs, async (input, index) => {
+      signal?.throwIfAborted();
+      const base = await cache(input, () => replaySide(sources[0], input, outputRoot, sideOptions, `${index}-base`, signal));
       signal?.throwIfAborted();
       const candidate = await replaySide(sources[1], input, outputRoot, sideOptions, `${index}-candidate`, signal);
       signal?.throwIfAborted();
-      const comparison = compareResults(base, candidate);
-      results.push({
+      return {
         input: corpus.displayPaths.get(input.path),
-        diagramType: input.type, ...comparison, base, candidate,
-      });
-    }
+        diagramType: input.type, ...compareResults(base, candidate), base, candidate,
+      };
+    }, options.browserCheck ? 2 : 6);
     const count = status => results.filter(result => result.status === status).length;
     const baseDurationMs = Number(results.reduce((total, result) => total + result.base.durationMs, 0).toFixed(3));
     const candidateDurationMs = Number(results.reduce((total, result) => total + result.candidate.durationMs, 0).toFixed(3));
@@ -582,7 +617,9 @@ export async function runReplay(options, { repoRoot = repositoryRoot, signal } =
     checkReportPaths(options, corpus);
     if (options.json) fs.writeFileSync(options.json, `${JSON.stringify(report, null, 2)}\n`);
     if (options.markdown) fs.writeFileSync(options.markdown, renderMarkdown(report));
-    return { report, exitCode: summary.changed || summary.error ? 1 : 0 };
+    const failed = summary.error || (options.allowDiffs
+      ? results.some(row => row.changes.some(change => change.startsWith('visual/'))) : summary.changed);
+    return { report, exitCode: failed ? 1 : 0 };
   } finally {
     let cleanupFailure;
     for (const source of sources) {
@@ -611,10 +648,11 @@ export async function main(args = process.argv.slice(2)) {
     const { report, exitCode } = await runReplay(options, { signal: controller.signal });
     const summary = report.summary;
     console.log(`Corpus replay: ${summary.identical} identical, ${summary.identicalRejection} identical rejections, ${summary.changed} changed, ${summary.error} errors, ${summary.skipped} skipped.`);
+    console.log(`Delivered: ${report.results.filter(row => !row.candidate.error && row.candidate.exitCode === 0).length}/${summary.compared}, ${report.results.filter(row => row.base.cached).length} cached baselines (original durations).`);
     console.log(`Duration: base ${summary.baseDurationMs} ms, candidate ${summary.candidateDurationMs} ms (${summary.durationDeltaMs >= 0 ? '+' : ''}${summary.durationDeltaMs} ms).`);
     const regressed = report.results.filter(row => row.changes.some(c => c.startsWith('visual/')));
     if (regressed.length) console.error(`Readability regressions in ${regressed.length} diagrams.`);
-    return options.allowDiffs && summary.error === 0 && !regressed.length ? 0 : exitCode;
+    return exitCode;
   } catch (error) {
     console.error(`replay-corpus: ${error.message}`);
     if (error === controller.signal.reason) return interruptedBy === 'SIGINT' ? 130 : 143;
