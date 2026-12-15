@@ -754,6 +754,38 @@ test('architecture breadth maps subsystem imports and cites process, registratio
   }
 });
 
+test('architecture book cites scoped launch, conditional wiring and deployment from pinned sources', async t => {
+  const { root, invoke } = project(t, {
+    'app/cmd/main.go': 'package main\nfunc main() { StartServer() }',
+    'app/addon.go': '//go:build enterprise\npackage app\nfunc init() { RegisterPlugin(enterprise.New) }',
+    'app/hub.go': 'package app\nfunc deliver() {\n local.Publish(msg)\n if cluster != nil { cluster.Broadcast(msg) }\n}',
+    'app/registry.go': 'package app\nfunc load() {\n if pluginFactory == nil { return }\n pluginFactory()\n}',
+    'app/config/initializers/jobs.rb': "Rails.application.config.after_initialize do\n  start_worker if ENV.fetch('JOBS', 'off') == 'on'\nend",
+    'app/settings.py': "if DEBUG and CLUSTER:\n    raise ValueError('incompatible settings')",
+    'app/Store.java': 'class Store {\n @Bean\n Redis connect() { return new Redis(host); }\n}',
+    'app/server.ts': 'const port = process.env.PORT ?? 8080;\nserver.listen(port);',
+    'app/Procfile': 'web: bundle exec puma\nworker: bundle exec sidekiq',
+    'app/web.service': '[Service]\nExecStart=/bin/web',
+    'app/docker-compose.yml': 'services:\n  cache:\n    image: redis',
+    'app/charts/web/templates/deployment.yaml': 'kind: Deployment\nspec:\n  replicas: 3',
+    'app/nginx.conf': 'location /live {\n proxy_pass http://hub;\n proxy_buffering off;\n}',
+    'other/Procfile': 'worker: out-of-scope',
+    'app/vendor/nginx.conf': 'proxy_pass http://vendored;',
+  });
+  fs.writeFileSync(path.join(root, 'app/Procfile'), 'worker: dirty');
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--scope', 'app', '--brief', 'service assembly');
+  const book = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(book, /## Assembly and deployment[\s\S]+Reverse proxy 1\/1 E\d+/);
+  for (const text of ['StartServer()', '//go:build enterprise', 'RegisterPlugin(', 'pluginFactory == nil',
+    'after_initialize', "ENV.fetch('JOBS', 'off')", 'incompatible settings', 'new Redis(host)', 'process.env.PORT ?? 8080',
+    'worker: bundle exec sidekiq', 'ExecStart=/bin/web', 'image: redis', 'replicas: 3', 'proxy_buffering off']) {
+    assert.ok(book.includes(text), text);
+  }
+  assert.match(book, /3:  local\.Publish\(msg\)\n4:  if cluster != nil .*cluster\.Broadcast/);
+  assert.doesNotMatch(book, /out-of-scope|vendored|dirty/);
+  assert.equal((await invoke('draft', '--session', result.session, '--expand', 'app/Procfile:1-2')).ok, true);
+});
+
 test('state follow-ups distinguish guards in another file from already displayed writes', async () => {
   const { followups } = await import('../archify/bin/investigation/followups.mjs');
   const paths = ['start', 'stop', 'out'].map(oid => ({ path: oid + '.ts', oid }));

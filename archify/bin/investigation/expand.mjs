@@ -53,8 +53,9 @@ export async function expandEvidence(session, file, queries) {
   const ranges = await requests(session, queries);
   const files = new Map(tree(session).filter(f => inSubtree(f, session.scope)).map(f => [f.path, f]));
   const objects = new Set();
+  const extra = session.type === 'architecture' ? (await import('./assembly.mjs')).assemblySource : null;
   for (const [name] of ranges) {
-    if (!files.has(name) || !source.test(name)) throw new Error('Unknown in-scope source ' + name);
+    if (!files.has(name) || (!source.test(name) && !extra?.(name))) throw new Error('Unknown in-scope source ' + name);
     objects.add(files.get(name).oid);
   }
   const blobs = readBatchObjects(session.root, [...objects], true);

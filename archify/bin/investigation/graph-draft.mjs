@@ -186,6 +186,7 @@ export async function graphDraft(session) {
       to: citations.get(to).id, targetLine: line ?? docs[to].line, unverified: true });
     if (handoffs.length >= 6) break;
   }
+  if (map) map.plan.assembly = (await import('./assembly.mjs')).assembly(session, index, results);
   session.dossier = { clauses, handoffs, sites, architecture: map?.plan, possibleBoundaries: crossingIds, completeness, scope: 'Indexed static sites only. Runtime bindings, configuration and external writers are not established.' };
   const pending = [...unresolved.values()];
   const leads = pending.filter(row => row.reason !== 'additional match');

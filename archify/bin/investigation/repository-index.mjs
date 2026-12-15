@@ -242,5 +242,6 @@ export async function repositoryIndex(session, directory = process.env.ARCHIFY_I
   }
   session.search = { scanned: large ? inputs.filter(f => inSubtree(f, session.scope ?? '.')).length : index.paths.length, refined: index.paths.length, eligible: index.eligible, tree: sha, version, hit,
     indexMs: Math.round(performance.now() - start) };
+  if (session.type === 'architecture') index.assemblyFiles = files;
   return index;
 }

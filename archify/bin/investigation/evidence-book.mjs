@@ -98,6 +98,13 @@ export function book(session, view, delta = false) {
       parts.push('## ' + q.id + ' ' + q.text);
       show(ids);
     }
+    const assembly = dossier?.architecture?.assembly;
+    if (assembly) {
+      parts.push('## Assembly and deployment', 'Scanned ' + assembly.scanned + '/' + assembly.eligible
+        + ' candidate files. Static clues only. Counts show referenced / shortlisted sites per role (up to four per file). Missing matches do not establish absence. Check guards and call order before inferring runtime behavior.');
+      for (const role of assembly.roles) parts.push('- ' + role.name + ' ' + role.refs.length + '/' + role.matches + ' ' + list(role.refs));
+      show(assembly.added);
+    }
     if (dossier && entries.size) parts.push('## Supporting code');
   } else if (entries.size) parts.push('## Additional evidence');
   if (extraction && view.candidate && (!delta || entries.size)) parts.push(inventoryNotes(view));
