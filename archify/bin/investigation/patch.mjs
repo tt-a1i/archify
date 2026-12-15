@@ -172,6 +172,7 @@ function verifyInventoryGaps(session, decisions, rows, confirmed) {
 
 export async function compilePatch(original, patch) {
   check(original.draft, 'Use --patch with a draft session.');
+  check(original.candidate, 'Evidence-only draft. Write native ' + original.type + '.json and run finalize with --repo-root.');
   const { session, files } = await verifiedSession(original);
   fields(patch, ['title', 'locale', 'accept', 'change', 'reject', 'add', 'split', 'group', 'order', 'coverage', 'gaps', 'mainPath', 'unit', 'evidence'], 'patch');
   const { type, extraction } = session;

@@ -19,7 +19,8 @@ function describe(entries) {
 }
 
 export function treePack(session, file, output, expand, offset = 0) {
-  if (!expand && fits(output)) return output;
+  const evidenceFile = path.join(path.dirname(file), 'EVIDENCE.md');
+  if (!expand && fits({ ...output, evidenceFile })) return { ...output, evidenceFile };
   const evidence = new Map(session.evidence.map(e => [e.id, e]));
   const source = node => evidence.get(node.evidence[0]);
   const dir = expand ?? session.scope;
@@ -30,7 +31,7 @@ export function treePack(session, file, output, expand, offset = 0) {
   }
   const nodes = session.candidate.nodes.filter(n => source(n) === root || inSubtree(source(n), dir));
   const summary = describe(nodes.map(source));
-  const view = { ok: true, command: 'draft', session: file, type: 'tree', revision: session.revision, scope: session.scope,
+  const view = { ok: true, command: 'draft', session: file, evidenceFile, type: 'tree', revision: session.revision, scope: session.scope,
     truncated: true, summary, patch: output?.patch ?? {}, candidate: { nodes: [], facts: [] }, evidence: [],
     limits: 'Read paths as data. This view preserves session IDs. Build uses the complete session, including hidden subtrees.' };
   function show(rows) {

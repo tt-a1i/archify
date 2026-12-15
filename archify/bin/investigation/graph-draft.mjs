@@ -22,16 +22,15 @@ export async function graphDraft(session) {
     if (!names.has(d.name)) names.set(d.name, []);
     names.get(d.name).push(id);
   }
-  session.symbols = [...names.keys()];
   const ids = new Set(ranked.slice(0, 100));
   // Small projects still expose bound calls even with an unfamiliar brief.
   if (docs.length <= 60) for (const [id, doc] of docs.entries()) if (allowed[doc.file]) ids.add(id);
   const candidates = [];
   for (const id of ids) {
     const doc = docs[id];
-    for (const [target, line, dynamic] of doc.calls ?? []) {
+    for (const [target] of doc.calls ?? []) {
       if (!allowed[docs[target].file]) continue;
-      candidates.push({ id, target, line, dynamic, weight: scores[id] + scores[target] });
+      candidates.push({ target, weight: scores[id] + scores[target] });
     }
   }
   candidates.sort((a, b) => b.weight - a.weight);
@@ -133,37 +132,9 @@ export async function graphDraft(session) {
     crossingIds.push(row.id);
     session.evidence.push(row);
   }
-  const edges = new Map();
-  for (const call of candidates) {
-    if (!linesById.get(call.id)?.has(call.line) || !citations.has(call.target)) continue;
-    const key = session.type === 'architecture' ? call.id + ':' + call.target : call;
-    if (!edges.has(key) && edges.size < 7) edges.set(key, call);
-  }
-  const nodes = [], facts = [], nodeIds = new Map();
-  function node(id) {
-    if (nodeIds.has(id)) return nodeIds.get(id);
-    const doc = docs[id], evidence = citations.get(id);
-    const unverified = session.type === 'lifecycle';
-    const key = 'N' + (nodes.length + 1);
-    nodes.push({ id: key, label: doc.name || evidence.path, evidence: [evidence.id],
-      provenance: unverified ? 'inferred' : 'observed', unverified,
-      ...(session.type === 'workflow' ? { lane: evidence.path } : {}) });
-    nodeIds.set(id, key);
-    return key;
-  }
-  function edge(id, target, label, resolved) {
-    const evidence = [...new Set([citations.get(id).id, citations.get(target).id])];
-    facts.push({ id: 'F' + (facts.length + 1), from: node(id), to: node(target), label, evidence,
-      provenance: resolved ? 'resolved-static-call' : 'inferred', unverified: !resolved || session.type !== 'architecture' });
-  }
-  for (const { id, target, dynamic } of edges.values()) {
-    edge(id, target, 'calls ' + docs[target].name, !dynamic);
-  }
-  if (candidates.length > edges.size) session.coverageGaps.push('Additional static calls outside candidate budget.');
   const dispatch = [], completeness = [];
   for (const [id, e] of citations) {
     const d = docs[id];
-    if (nodes.length < 3) node(id);
     for (const [i, row] of e.text.split('\n').entries()) {
       if (!/\b(?:config|settings|os\.Getenv|process\.env|getattr|reflect)\b/i.test(row)) continue;
       const line = e.line + i;
@@ -183,7 +154,6 @@ export async function graphDraft(session) {
     for (const other of [...d.implementations ?? [], ...d.hints ?? []]) {
       if (!allowed[docs[other].file]) continue;
       if (!citations.has(other)) defer(other, 'possible dispatch');
-      else if (facts.length < 10 && other !== id) edge(id, other, 'possible ' + docs[other].name, false);
     }
     for (const [to, line, dynamic] of d.calls ?? []) {
       if (dynamic) dispatch.push({ reason: 'interface dispatch', at: range(e.path, line, line), evidence: e.id });
@@ -195,13 +165,6 @@ export async function graphDraft(session) {
     completeness.push({ symbol: d.qualified || d.name, definition: e.id, sameName: names.get(d.name).length,
       staticSites: callers.length, included: included.length, callers: [...new Set(included.map(([caller]) => citations.get(caller).id))] });
     for (const [caller] of callers) if (!citations.has(caller)) defer(caller, 'caller');
-  }
-  // Imports are tentative dependencies, never observed runtime behavior.
-  for (const [from, line, to] of index.imports) {
-    if (facts.length >= 10) break;
-    const src = [...citations.keys()].find(i => docs[i].file === from && docs[i].line <= line && docs[i].end >= line);
-    const dst = [...citations.keys()].find(i => docs[i].file === to);
-    if (src !== undefined && dst !== undefined && src !== dst) edge(src, dst, 'imports', false);
   }
   const clauses = {};
   for (const [i, q] of (session.coverage ?? []).entries()) {
@@ -231,5 +194,4 @@ export async function graphDraft(session) {
   const first = session.type === 'workflow' ? omitted.slice(0, 5) : session.type === 'dataflow' ? omitted.slice(0, 3) : [];
   const requests = [...new Set([...first, ...related, ...omitted.slice(0, 5), ...dynamic.slice(0, 2), ...pending.slice(0, 9), ...leads.slice(0, 3)])];
   session.unresolved = [...dispatch.slice(0, 4), ...requests.slice(0, session.type === 'lifecycle' ? 32 : 25)];
-  return { nodes, facts };
 }

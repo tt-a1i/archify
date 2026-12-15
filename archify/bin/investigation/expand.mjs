@@ -1,5 +1,5 @@
 import { readBatchObjects } from '../../renderers/shared/repository-evidence.mjs';
-import { displayed } from './preview.mjs';
+import { displayed, preview } from './preview.mjs';
 import { pack } from './draft.mjs';
 import { repositoryIndex } from './repository-index.mjs';
 import { inSubtree, tree, source } from './snapshot.mjs';
@@ -13,7 +13,11 @@ async function requests(session, queries) {
       ranges.push([match[1], +match[2], +(match[3] ?? match[2])]);
       continue;
     }
-    index ??= await repositoryIndex({ ...session });
+    // On a wide tree, an explicit follow-up may target a declaration
+    // outside the initial AST sample. Refine once for the entire batch.
+    index ??= await repositoryIndex(session.search?.refined < session.search?.scanned
+      ? { ...session, entry: queries.filter(value => !/:\d+(?:-\d+)?$/.test(value)) }
+      : { ...session });
     const start = ranges.length;
     for (const d of index.docs) {
       if (d.name !== query && d.qualified !== query) continue;
@@ -39,7 +43,7 @@ async function requests(session, queries) {
 function visible(session, file) {
   if (session.shown) return new Set(session.shown);
   const shown = new Set();
-  for (const e of pack(session, file).evidence) {
+  for (const e of session.extraction ? pack(session, file).evidence : session.evidence.map(preview)) {
     for (const line of displayed(e)) shown.add(e.path + ':' + line);
   }
   return shown;
