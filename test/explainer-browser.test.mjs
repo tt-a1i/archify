@@ -8,7 +8,7 @@ import {deflateSync} from 'node:zlib';
 import {ChromeVisualBrowser,findChrome,runBrowserCheck} from '../archify/bin/visual-check.mjs';
 import {checkExplainerHtml} from '../archify/explainer/check.mjs';
 import {EXPLAINER_PACKAGED_READER_JS,unpackPageBundle} from '../archify/explainer/page-bundle.mjs';
-import {inspectPublicHtml,inspectExplainerBrowser,inspectNativePreviewLayout,inspectNativeViewer,explainerObservation,explainerObservationDiagnostics} from '../archify/explainer/browser-check.mjs';
+import {inspectPublicHtml,inspectExplainerBrowser,inspectNativePreviewLayout,inspectNativeViewer,explainerObservation,explainerObservationDiagnostics,findNativeViewerTarget} from '../archify/explainer/browser-check.mjs';
 // The maintained browser runner supplies ARCHIFY_CHROME; ordinary Node runs stay headless.
 const chrome=process.env.ARCHIFY_CHROME || process.env.ARCHIFY_EXPLAINER_BROWSER_TESTS==='1' ? findChrome() : null;
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-explainer-browser-tests-'));
@@ -1041,4 +1041,25 @@ test('browser diagnostics include snippet context and specific repair guidance f
  assert.ok(fitDiag);
  assert.notEqual(fitDiag.supportedFixes[0],'Repair the reported component and re-render the source.');
  assert.match(fitDiag.supportedFixes[0],/phase lanes|wider panel span/);
+});
+
+test('native viewer target matches parentId, parentFrameId and unique unparented srcdoc fallbacks',()=>{
+ const parent={targetId:'p1',type:'page',url:'file:///x.html',browserContextId:'ctx-1'};
+ const frame=t=>({type:'iframe',url:'about:srcdoc#focus=api',browserContextId:'ctx-1',...t});
+ // parentId precedence
+ assert.equal(findNativeViewerTarget({targetInfos:[parent,frame({targetId:'f1',parentId:'p1'}),frame({targetId:'f2',parentFrameId:'p1'})]},'p1').targetId,'f1');
+ assert.equal(findNativeViewerTarget({targetInfos:[parent,frame({targetId:'f2',parentFrameId:'p1'})]},'p1').targetId,'f2');
+ // unique unparented in same context
+ assert.equal(findNativeViewerTarget({targetInfos:[parent,frame({targetId:'f3'})]},'p1').targetId,'f3');
+ // rejects cross-page linkage
+ assert.equal(findNativeViewerTarget({targetInfos:[parent,frame({targetId:'f4',parentId:'other'})]},'p1'),undefined);
+ assert.equal(findNativeViewerTarget({targetInfos:[parent,frame({targetId:'f5',parentFrameId:'other'})]},'p1'),undefined);
+ // rejects cross-context unparented
+ assert.equal(findNativeViewerTarget({targetInfos:[parent,frame({targetId:'f6',browserContextId:'ctx-2'})]},'p1'),undefined);
+ // rejects ambiguous multiple unparented
+ assert.equal(findNativeViewerTarget({targetInfos:[parent,frame({targetId:'f7'}),frame({targetId:'f8'})]},'p1'),undefined);
+ // wrong type/url and missing targets
+ assert.equal(findNativeViewerTarget({targetInfos:[parent,{targetId:'f9',type:'iframe',url:'https://x',parentId:'p1'}]},'p1'),undefined);
+ assert.equal(findNativeViewerTarget({targetInfos:[parent]},'p1'),undefined);
+ assert.equal(findNativeViewerTarget(undefined,'p1'),undefined);
 });

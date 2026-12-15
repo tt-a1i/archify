@@ -191,10 +191,24 @@ export async function inspectPublicHtml(browser,{artifactPath,width=1440,height=
   } finally {unsubscribe?.();if(clearStorage)await browser.cdp.send('Page.removeScriptToEvaluateOnNewDocument',{identifier:clearStorage.identifier},session);await browser.cdp.send('Emulation.setScriptExecutionDisabled',{value:false},session);}
 }
 
+export function findNativeViewerTarget(targets, parentFrameId) {
+  const targetInfos = Array.isArray(targets?.targetInfos) ? targets.targetInfos : [];
+  const parentTarget = targetInfos.find(t => t.targetId === parentFrameId);
+  const srcdoc = targetInfos.filter(t => t.type === 'iframe' && t.url?.startsWith('about:srcdoc'));
+  const target = srcdoc.find(t => t.parentId === parentFrameId || t.parentFrameId === parentFrameId);
+  if (target) return target;
+  const unparented = srcdoc.filter(
+    t =>
+      !t.parentId && !t.parentFrameId &&
+      (!parentTarget || !parentTarget.browserContextId || t.browserContextId === parentTarget.browserContextId)
+  );
+  return unparented.length === 1 ? unparented[0] : undefined;
+}
+
 export async function inspectNativeViewer(browser) {
   const parent=await browser.cdp.send('Page.getFrameTree',{},await browser.sessionPromise);
   const targets=await browser.cdp.send('Target.getTargets');
-  const target=targets.targetInfos.find(t=>t.type==='iframe'&&t.parentId===parent.frameTree.frame.id&&t.url.startsWith('about:srcdoc'));
+  const target=findNativeViewerTarget(targets, parent.frameTree.frame.id);
   if(!target)return {available:false,errors:[]};
   const attached=await browser.cdp.send('Target.attachToTarget',{targetId:target.targetId,flatten:true});
   const errors=[];
