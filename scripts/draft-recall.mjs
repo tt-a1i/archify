@@ -13,7 +13,7 @@ export function scoreDraft(refs, outputs, readSource) {
     for (const { path, line, end_line, text } of output.evidence) {
       const file = files.get(path);
       if (!file || !text) continue;
-      const numbered = text.startsWith(line + ': ') && !text.startsWith(file.lines[line - 1] + '\n');
+      const numbered = text.startsWith(line + ': ') && text !== file.lines.slice(line - 1, end_line).join('\n');
       for (const [index, row] of text.split(/\r\n?|\n/).entries()) {
         const marker = numbered && /^… omitted (\d+)-(\d+)$/.exec(row);
         if (marker) {

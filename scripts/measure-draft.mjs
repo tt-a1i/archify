@@ -30,15 +30,18 @@ for (const task of read(tasks).cases) {
     if (!Object.hasOwn(terms, task.id)) throw new Error('Missing cached terms for ' + task.id);
     const base = run(args);
     const anchored = run([...args, '--terms', terms[task.id]]);
-    const { output } = anchored;
-    const queries = [...new Set((output.unresolved ?? []).map(row => row.expand).filter(Boolean))];
-    const extra = queries.length ? run(['--session', output.session, '--expand', ...queries]) : null;
+    function expand({ output }) {
+      const queries = [...new Set((output.unresolved ?? []).map(row => row.expand).filter(Boolean))];
+      return queries.length ? run(['--session', output.session, '--expand', ...queries]) : null;
+    }
+    const baseExtra = expand(base), extra = expand(anchored);
     const files = new Map();
     const score = (...runs) => scoreDraft(locations[task.id], runs.map(r => r.output), file => {
       if (!files.has(file)) files.set(file, git('show', 'HEAD:' + file));
       return files.get(file);
     });
-    console.log(JSON.stringify({ id: task.id, type: task.type, noTerms: score(base), terms: score(anchored),
+    console.log(JSON.stringify({ id: task.id, type: task.type, noTerms: score(base), noTermsExpanded: baseExtra ? score(base, baseExtra) : score(base),
+      baselineExpandBytes: baseExtra?.bytes ?? 0, terms: score(anchored),
       expanded: extra ? score(anchored, extra) : score(anchored), bytes: [base.bytes, anchored.bytes, extra?.bytes ?? 0],
       ms: [base.ms, anchored.ms, extra?.ms ?? 0], remaining: extra?.output.remaining?.length ?? 0 }));
   } finally {
