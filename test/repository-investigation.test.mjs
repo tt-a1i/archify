@@ -1156,6 +1156,18 @@ test('a scope containing only deployment files can provide pinned architecture e
   assert.equal((await invoke(...args, 'missing')).ok, false);
 });
 
+test('the import cited for a subsystem dependency belongs to the requested operation', async t => {
+  const { pack } = await proposal(t, 'architecture', 'Show the checkout process.', {
+    'api/admin.ts': "import { reset } from '../storage/reset';\nexport function clear() { reset(); }",
+    'api/checkout.ts': "import { debit } from '../storage/accounts';\nexport function checkout() { debit(); }",
+    'storage/reset.ts': 'export function reset() { records.clear(); }',
+    'storage/accounts.ts': 'export function debit() { credit.withdraw(); }',
+  });
+  const edge = pack.dossier.architecture.dependencies.find(e => e.from === 'api' && e.to === 'storage');
+  assert.equal(edge.imports, 2);
+  assert.match(pack.evidence.find(e => e.id === edge.evidence).text, /import \{ debit \}/);
+});
+
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
   const { root, cwd, invoke } = project(t);
   const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],

@@ -27,9 +27,17 @@ export function breadth(index, search, session) {
   }
   const files = paths.flatMap(({ path }, i) => allowed[i] && !(search.natural && (testSupport.test(path) || alternative(path)))
     && !/\.(md|txt|csv|jsonl?)$|(?:^|\/)(?:tests?|testing|mocks?)(?:\/|$)/i.test(path) ? [{ path, loc: loc[i] }] : []);
-  const imports = index.imports.flatMap(([from, line, to]) => allowed[from] && allowed[to]
-    ? [{ from: paths[from].path, to: paths[to].path, line, resolved: true, kind: 'import' }] : []);
-  const graph = buildModuleGraph({ files, imports, repository: { language: 'mixed' } });
+  const imports = index.imports.filter(([from, , to]) => allowed[from] && allowed[to]);
+  // The graph stores only a few examples per dependency. Prefer an
+  // actual import near the selected code to the first alphabetical file.
+  if (search.natural) {
+    const priority = new Float32Array(paths.length);
+    for (const [i, id] of ranked.entries()) priority[docs[id].file] ||= 1 / (i + 1);
+    const score = ([from, , to]) => priority[from] + priority[to];
+    imports.sort((a, b) => score(b) - score(a));
+  }
+  const links = imports.map(([from, line, to]) => ({ from: paths[from].path, to: paths[to].path, line, resolved: true, kind: 'import' }));
+  const graph = buildModuleGraph({ files, imports: links, repository: { language: 'mixed' } });
   const brief = architectureBrief({ graph, findings: [], overview: { findings: [], priorities: [] } });
   const primary = new Set(brief.hotspots.map(m => m.id));
   const named = new Set(tokens(splitRequest(session.question)[0]));
@@ -118,6 +126,9 @@ export function breadth(index, search, session) {
     const pools = new Map(wiring.map(([kind]) => [kind, []]));
     for (const file of candidates) {
       const path = paths[file].path;
+      // The component plan already includes these launch scripts and
+      // the selected manifest. Save the wiring windows for other files.
+      if (search.crossings && (path === search.compose || /\/(?:run|entrypoint(?:\.sh)?)$/.test(path))) continue;
       if (search.natural && (testSupport.test(path) || /[/_.-](?:components?|stories|assets|static)\//i.test(path))) continue;
       if (alternative(path) || /mock|fixture|test|devcontainer|generated|_gen\.|\.(md|txt)$/i.test(path) || tokens(path).some(t => exclude.has(t))) continue;
       const base = (labels.has(graph.fileModules[path]) ? 3 : 0) + (startup.test(path) ? 4 : 0) + Math.log2(1 + relevance[file]);

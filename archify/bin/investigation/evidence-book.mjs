@@ -41,9 +41,9 @@ function inventoryNotes({ candidate, summary }) {
 
 function assemblyNotes({ scanned, eligible, roles }) {
   const lines = ['## Assembly and deployment', '',
-    'Scanned ' + scanned + '/' + eligible + ' candidate files. Counts show cited / shortlisted sites. '
-      + 'Verified means the matching line is printed below. Check guards and runtime wiring before drawing a connection. '
-      + 'A gap means no line is shown. Add a suggested range to the session command only if needed.', '',
+    'Scanned ' + scanned + '/' + eligible + ' candidate files. Counts show cited (up to two) / shortlisted sites. '
+      + 'Verified lines are printed matches. Check guards and runtime wiring. Gaps have no printed match. '
+      + 'Append a suggested range to the session command if needed.', '',
     '| Facet and sites | Coverage | Inspect next |', '| --- | --- | --- |'];
   for (const { name, matches, refs, expand } of roles) {
     lines.push('| ' + name + ' ' + refs.length + '/' + matches + ' ' + list(refs)
@@ -58,6 +58,10 @@ function assemblyNotes({ scanned, eligible, roles }) {
 function render(parts, blocks, type) {
   const full = parts.length ? parts.join('\n\n') + '\n' : '';
   if (type !== 'architecture' || Buffer.byteLength(full) <= bookLimit) return full;
+  // The complete clauses are already printed in the opening index.
+  parts = parts.map(part => part.replace(/^(## Q\d+) .+$/, '$1'));
+  const shorter = parts.join('\n\n') + '\n';
+  if (Buffer.byteLength(shorter) <= bookLimit) return shorter;
   const notice = 'Some summary entries have been omitted for space. All selected source blocks are shown.';
   let room = bookLimit - Buffer.byteLength(notice) - 2;
   for (const i of blocks) room -= Buffer.byteLength(parts[i]) + 2;

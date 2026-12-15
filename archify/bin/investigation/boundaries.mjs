@@ -144,6 +144,6 @@ export function components({ paths, sites, docs, postings, assemblyFiles }, sear
     counts.set(c.file, n + 1);
     c.score -= n;
   }
-  const crossings = calls.sort((a, b) => b.score - a.score).slice(0, 28);
+  const crossings = calls.filter(c => c.score > 0).sort((a, b) => b.score - a.score).slice(0, 28);
   return { ...search, ranked: [...new Set(ids)], crossings, compose: compose?.path };
 }
