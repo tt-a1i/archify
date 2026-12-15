@@ -194,6 +194,43 @@ test('multi-column explainer board preserves visual reading order and avoids str
   for(const panel of threeColLayout.panels.slice(1))assert.ok(Math.abs(panel.width-expected4)<=1,`three-col: ${panel.id} expected span 4 (${expected4}), got ${panel.width}`);
   const p2=threeColLayout.panels.find(p=>p.id==='p2'),p4=threeColLayout.panels.find(p=>p.id==='p4');
   assert.ok(p4.left>=p2.right-2||p4.top>=p2.bottom-1,`three-col: p4 must not sit beside and left of tall p2: ${JSON.stringify({p2,p4,panels:threeColLayout.panels})}`);
+
+  const stretchDoc=makeOverview('board-order-3panel-stretch',[
+   {id:'p1',title:'Intake check',span:6,blocks:[prose('s1','Validate order fields.')]},
+   {id:'p2',title:'Inventory lock',span:6,blocks:[prose('s2','Reserve stock units.')]},
+   {id:'p3',title:'Shipping handoff',span:6,blocks:[prose('s3','Queue carrier pickup.')]},
+  ]);
+  stretchDoc.answer.summary='Orders flow cleanly from intake to shipping.';
+  const stretchFile=artifact('board-order-3panel-stretch',renderExplainer(stretchDoc,{sourceText:JSON.stringify(stretchDoc)}));
+  for(const width of [1440,1280]){
+   await browser.resetPage();
+   await inspectPublicHtml(browser,{artifactPath:stretchFile,width,theme:'light',keyboard:false});
+   const stretchLayout=await measureBoard(browser);
+   assertBoardContracts(stretchLayout,`three-panel-stretch-${width}`);
+   const [,s1,s2,s3]=stretchLayout.panels;
+   assert.ok(Math.abs(s1.bottom-s2.bottom)<=1&&s2.bottom<=s3.top+1,`three-panel-stretch-${width}: p1/p2 should stay aligned above p3: ${JSON.stringify({s1,s2,s3})}`);
+  }
+
+  await browser.resetPage();
+  const threeColStretchDoc=makeOverview('board-order-3col-stretch',[
+   {id:'p1',title:'Routing rules',span:4,blocks:[bullets('t1',8,'Routing')]},
+   {id:'p2',title:'Quota check',span:4,blocks:[prose('t2','Verify tenant quota.')]},
+   {id:'p3',title:'Fraud screen',span:4,blocks:[prose('t3','Score order risk.')]},
+   {id:'p4',title:'Queue commit',span:4,blocks:[prose('t4','Commit request to queue.')]},
+  ],12);
+  await inspectPublicHtml(browser,{artifactPath:artifact('board-order-3col-stretch',renderExplainer(threeColStretchDoc,{sourceText:JSON.stringify(threeColStretchDoc)})),width:1440,theme:'light',keyboard:false});
+  assertBoardContracts(await measureBoard(browser),'three-col-stretch');
+
+  await browser.resetPage();
+  const gapFillDoc=makeOverview('board-order-gap-fill-stretch',[
+   {id:'p1',title:'Order intake',span:8,blocks:[prose('g1','Parse incoming payload.')]},
+   {id:'p2',title:'Stock check',span:4,blocks:[prose('g2','Confirm warehouse count.')]},
+   {id:'p3',title:'Payment ledger',span:8,blocks:[prose('g3','Write authorized charge.')]},
+   {id:'p4',title:'Manifest build',span:8,blocks:[prose('g4','Assemble packing list.')]},
+   {id:'p5',title:'Label print',span:4,blocks:[prose('g5','Generate carrier label.')]},
+  ],12);
+  await inspectPublicHtml(browser,{artifactPath:artifact('board-order-gap-fill-stretch',renderExplainer(gapFillDoc,{sourceText:JSON.stringify(gapFillDoc)})),width:1440,theme:'light',keyboard:false});
+  assertBoardContracts(await measureBoard(browser),'gap-fill-stretch');
  }finally{await browser.close();}
 });
 
