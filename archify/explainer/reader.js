@@ -113,7 +113,7 @@
     // or the full width when automatic. The
     // last panel of every column stretches to the section bottom, so column edges and bottoms align.
     function simulate(template, section, forced = []) {
-      let line = 1, cursor = 0, waste = 0, wide = 0, previous;
+      let line = 1, cursor = 0, waste = 0, wide = 0, prev;
       const placed = [], options = [], chosen = [];
       const columns = template.map((span,index)=>{
         const column = {span,line,index};
@@ -122,12 +122,13 @@
       });
       function reset() {
         for (const column of columns) { column.next = 0; column.last = null; }
-        previous = {top:0,index:-1,height:0};
+        prev = 0;
       }
       function close() {
         const first = placed[0];
         if (placed.length === 1 && !first.item.fixed && columns.length > 1
           && columns.some(column=>column.last === first)) {
+          wide += excess(first.item,12) - excess(first.item,first.span);
           Object.assign(first,{line:1,span:12,height:first.item.height[12]});
           cursor += first.height + gap;
           reset();
@@ -157,12 +158,12 @@
           cursor += height + gap;
           continue;
         }
-        // Keep reading order even when a later panel fits in a column farther left.
-        const start = column => Math.max(column.next,column.index < previous.index
-          ? previous.top + Math.min(160,previous.height / 2) : previous.top);
+        // Keep reading order: stay below earlier panels in columns to the right.
+        const start = c => Math.max(c.next,prev,...columns.slice(c.index + 1).map(o=>o.next));
         const bottom = column => start(column) + item.height[column.span];
         const column = choices[forced[index]] || choices.reduce((a,b)=>bottom(b) < bottom(a) - 1 ? b : a);
         chosen.push(choices.indexOf(column));
+        if (placed.length === 1 && column.last && !placed[0].item.fixed) close();
         const {span,next,last} = column, top = start(column), height = item.height[span];
         if (top > next) {
           waste += px(span) * (top - next) * (last ? 1 : 1.6);
@@ -170,7 +171,7 @@
         }
         const entry = {item,line:column.line,span,top:cursor + top,height};
         placed.push(entry);
-        previous = {top,index:column.index,height};
+        prev = top;
         column.next = top + height + gap;
         column.last = entry;
         wide += excess(item,span);

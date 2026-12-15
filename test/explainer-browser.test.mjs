@@ -114,6 +114,89 @@ test('authored answer and panel spans remain exact through measured layout and r
  }finally{await browser.close();}
 });
 
+test('multi-column explainer board preserves visual reading order and avoids stranded unfixed answer panels',{skip:!chrome},async()=>{
+ const {renderExplainer}=await import('../archify/explainer/render.mjs');
+ const bullets=(id,count,prefix)=>({id,type:'list',items:Array.from({length:count},(_,index)=>`${prefix} step ${index+1}: validate request fields, verify state invariants, and persist the transition record cleanly.`)});
+ const prose=(id,text)=>({id,type:'prose',text});
+ const makeOverview=(id,panels,answerSpan)=>{
+  const doc=formalDocument();
+  doc.meta={id,title:'Order System Overview',locale:'en'};
+  doc.sources=[];
+  doc.answer={
+   ...(answerSpan===undefined?{}:{span:answerSpan}),
+   summary:'Orders pass validation, inventory reservation, and fulfillment stages.',
+  };
+  doc.panels=panels;
+  return doc;
+ };
+ const sevenPanels=(span)=>([
+  {id:'p1',title:'Validation checks',...(span?{span}:{}),blocks:[bullets('b1',9,'Validation')]},
+  {id:'p2',title:'Inventory hold',...(span?{span}:{}),blocks:[prose('b2','Reserve stock before capture.')]},
+  {id:'p3',title:'Payment capture',...(span?{span}:{}),blocks:[prose('b3','Authorize card and record ledger.')]},
+  {id:'p4',title:'Receipt notice',...(span?{span}:{}),blocks:[prose('b4','Send order confirmation summary.')]},
+  {id:'p5',title:'Queue handoff',...(span?{span}:{}),blocks:[prose('b5','Enqueue fulfillment task for workers.')]},
+  {id:'p6',title:'Fulfillment steps',...(span?{span}:{}),blocks:[bullets('b6',6,'Fulfillment')]},
+  {id:'p7',title:'Delivery tracking',...(span?{span}:{}),blocks:[prose('b7','Publish carrier tracking update.')]},
+ ]);
+ const measureBoard=(browser)=>pageValue(browser,`(()=>{
+  const board=document.querySelector('.board'),boardRect=board.getBoundingClientRect();
+  const gap=parseFloat(getComputedStyle(board).columnGap)||0,col=(board.clientWidth-gap*11)/12;
+  const panels=[...board.querySelectorAll(':scope > .panel')].map(el=>{
+   const r=el.getBoundingClientRect();
+   return {id:el.id,fixed:Number(el.dataset.spanFixed)||0,left:r.left-boardRect.left,right:r.right-boardRect.left,top:r.top-boardRect.top,bottom:r.bottom-boardRect.top,width:r.width,height:r.height};
+  });
+  return {boardWidth:board.clientWidth,gap,col,panels};
+ })()`);
+ const assertBoardContracts=(layout,label)=>{
+  const {boardWidth,panels}=layout;
+  for(let i=0;i<panels.length;i++)for(let j=i+1;j<panels.length;j++){
+   const a=panels[i],b=panels[j];
+   const invertedLeft=b.right<=a.left+2&&b.top<a.bottom-2&&a.top<b.bottom-2;
+   assert.equal(invertedLeft,false,`${label}: ${b.id} sits beside and left of earlier ${a.id}: ${JSON.stringify({a,b})}`);
+   assert.ok(b.top>=a.top-1,`${label}: ${b.id} starts above earlier ${a.id}: ${JSON.stringify({a,b})}`);
+  }
+  const answer=panels[0];
+  if(!answer.fixed){
+   const fullWidth=Math.abs(answer.width-boardWidth)<=2;
+   const hasRightNeighbor=panels.slice(1).some(p=>p.left>=answer.right-2&&p.top<answer.bottom-2&&answer.top<p.bottom-2);
+   assert.ok(fullWidth||hasRightNeighbor,`${label}: unfixed answer is stranded next to an empty right column: ${JSON.stringify({boardWidth,panels})}`);
+  }
+ };
+ const browser=await pool.acquire();
+ try{
+  const autoDoc=makeOverview('board-order-auto',sevenPanels());
+  await inspectPublicHtml(browser,{artifactPath:artifact('board-order-auto',renderExplainer(autoDoc,{sourceText:JSON.stringify(autoDoc)})),width:1440,theme:'light',keyboard:false});
+  const autoLayout=await measureBoard(browser);
+  assertBoardContracts(autoLayout,'auto-7');
+  assert.ok(autoLayout.panels.some(left=>autoLayout.panels.filter(right=>right.left>=left.right-2&&right.top<left.bottom-2&&left.top<right.bottom-2).length>=2),`auto-7: expected tall-left + stacked-right packing: ${JSON.stringify(autoLayout.panels)}`);
+
+  await browser.resetPage();
+  const forcedDoc=makeOverview('board-order-forced-2col',sevenPanels(6));
+  await inspectPublicHtml(browser,{artifactPath:artifact('board-order-forced-2col',renderExplainer(forcedDoc,{sourceText:JSON.stringify(forcedDoc)})),width:1440,theme:'light',keyboard:false});
+  const forcedLayout=await measureBoard(browser);
+  assertBoardContracts(forcedLayout,'forced-2col');
+  const expected6=forcedLayout.col*6+forcedLayout.gap*5;
+  for(const panel of forcedLayout.panels.slice(1))assert.ok(Math.abs(panel.width-expected6)<=1,`forced-2col: ${panel.id} expected span 6 (${expected6}), got ${panel.width}`);
+  assert.ok(forcedLayout.panels.some(left=>forcedLayout.panels.filter(right=>right.left>=left.right-2&&right.top<left.bottom-2&&left.top<right.bottom-2).length>=2),`forced-2col: expected tall-left + stacked-right packing: ${JSON.stringify(forcedLayout.panels)}`);
+
+  await browser.resetPage();
+  const threeColDoc=makeOverview('board-order-3col-middle',[
+   {id:'p1',title:'Ingest check',span:4,blocks:[prose('c1','Validate payload schema.')]},
+   {id:'p2',title:'Routing rules',span:4,blocks:[bullets('c2',8,'Routing')]},
+   {id:'p3',title:'Quota check',span:4,blocks:[prose('c3','Verify tenant quota.')]},
+   {id:'p4',title:'Queue commit',span:4,blocks:[prose('c4','Commit request to queue.')]},
+  ],12);
+  await inspectPublicHtml(browser,{artifactPath:artifact('board-order-3col-middle',renderExplainer(threeColDoc,{sourceText:JSON.stringify(threeColDoc)})),width:1440,theme:'light',keyboard:false});
+  const threeColLayout=await measureBoard(browser);
+  assertBoardContracts(threeColLayout,'three-col');
+  const expected4=threeColLayout.col*4+threeColLayout.gap*3;
+  assert.ok(Math.abs(threeColLayout.panels[0].width-threeColLayout.boardWidth)<=2,'three-col: fixed answer span 12 should fill board width');
+  for(const panel of threeColLayout.panels.slice(1))assert.ok(Math.abs(panel.width-expected4)<=1,`three-col: ${panel.id} expected span 4 (${expected4}), got ${panel.width}`);
+  const p2=threeColLayout.panels.find(p=>p.id==='p2'),p4=threeColLayout.panels.find(p=>p.id==='p4');
+  assert.ok(p4.left>=p2.right-2||p4.top>=p2.bottom-1,`three-col: p4 must not sit beside and left of tall p2: ${JSON.stringify({p2,p4,panels:threeColLayout.panels})}`);
+ }finally{await browser.close();}
+});
+
 test('Explainer toolbar and menus remain inside narrow viewports',{skip:!chrome},async()=>{
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
  await forEachBrowserCase(['en','zh-CN'],async(locale,directory)=>{
