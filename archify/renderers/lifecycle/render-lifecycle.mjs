@@ -107,6 +107,9 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   function stateLabels(state) {
     const icon = state.icon ?? (QUIET_TYPES.has(state.type) ? (isFinal(state) ? 'stop' : 'none') : undefined);
     const layout = nodeLabelLayout(state, TEXT, { icon, fullWidthContext: fullContext });
+    // The two 10px detail rows need a full line of clearance at fractional zoom.
+    const { sublabel, tag } = layout.rows;
+    if (sublabel && tag) tag.y = sublabel.y + 1.5 * tag.font;
     const lines = wrapped.get(state.id);
     if (lines) {
       let offset = -lines.size * 8.5;

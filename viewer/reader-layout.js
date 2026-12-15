@@ -40,7 +40,9 @@
       // The optional right rail uses spare width for notes.
       var RAIL_MIN_VIEWPORT = 1280;
       var RAIL_WIDTH = 288;
+      var RAIL_MIN_WIDTH = 224;
       var RAIL_GAP = 20;
+      var railWidth = RAIL_WIDTH;
       // A default rail must leave primary node labels comfortably readable;
       // otherwise it starts collapsed and the reader can still open it.
       var RAIL_COMFORT_PRIMARY_PX = 12;
@@ -80,11 +82,8 @@
         var style = window.getComputedStyle(element);
         return element.getBoundingClientRect().height + number(style.marginTop) + number(style.marginBottom);
       }
-      // Smallest scale that keeps node text at the requested floor and
-      // context relationship labels readable. A declared wide reader holds
-      // relationship labels to the requested floor too; every other reader
-      // still keeps them at the 6px hard floor the browser gate enforces, so
-      // a first-screen fit can never push them below it.
+      // Wide readers and diagrams with distinct primary and detail targets
+      // hold relationship labels to the declared detail size.
       function minimumReadableScale() {
         var nodeMinimum = null;
         var edgeMinimum = null;
@@ -101,15 +100,18 @@
             nodeMinimum = nodeMinimum == null ? sourceFontPx : Math.min(nodeMinimum, sourceFontPx);
           }
         });
-        var edgeTarget = measuredHeightFit && ratio >= WIDE_RATIO && Number.isFinite(declaredMinimumText)
+        var hasDetailTarget = Number.isFinite(declaredPrimaryText) && Number.isFinite(declaredMinimumText);
+        var edgeTarget = measuredHeightFit && (ratio >= WIDE_RATIO || hasDetailTarget)
           ? requestedMinimumText
           : MIN_PROJECTED_NODE_TEXT_PX;
-        var scale = 0;
-        if (nodeMinimum != null) scale = Math.max(scale, requestedMinimumText / nodeMinimum);
-        if (edgeMinimum != null) scale = Math.max(scale, edgeTarget / edgeMinimum);
+        var edgeScale = edgeMinimum != null ? edgeTarget / edgeMinimum : 0;
+        var scale = Math.max(edgeScale, nodeMinimum != null ? requestedMinimumText / nodeMinimum : 0);
         // Width-first diagrams may give up enlargement, never source size
         // or a larger declared text minimum, to fit the initial stage.
         if (widthFirstReading) return Math.max(1, scale);
+        // A fallback font may need a smaller source size to keep its glyphs
+        // inside the label. Enlarge the diagram to preserve their proportions.
+        if (measuredHeightFit && hasDetailTarget && edgeScale > 1) return edgeScale;
         return scale > 0 ? Math.min(1, scale) : 1;
       }
       var sourcePrimary = null;
@@ -142,6 +144,7 @@
         );
       }
       function clear() {
+        html.removeAttribute('data-reader-tight');
         html.style.removeProperty('--archify-reader-width');
         html.style.removeProperty('--archify-diagram-max-width');
         html.style.removeProperty('--archify-diagram-min-height');
@@ -210,7 +213,7 @@
       function setRail(mode) {
         if (mode) {
           html.setAttribute('data-reader-rail', mode);
-          html.style.setProperty('--archify-rail-width', RAIL_WIDTH + 'px');
+          html.style.setProperty('--archify-rail-width', railWidth + 'px');
           html.style.setProperty('--archify-rail-gap', RAIL_GAP + 'px');
         } else {
           html.removeAttribute('data-reader-rail');
@@ -272,7 +275,7 @@
         lastWidth = rounded;
         var shellFloor = Math.min(MIN_READER_WIDTH, Math.max(0, window.innerWidth - chromeMetrics().bodyX));
         html.style.setProperty('--archify-reader-width', Math.max(rounded, shellFloor) + 'px');
-        var railShare = html.getAttribute('data-reader-rail') === 'true' ? RAIL_WIDTH + RAIL_GAP : 0;
+        var railShare = html.getAttribute('data-reader-rail') === 'true' ? railWidth + RAIL_GAP : 0;
         var diagramWidth = Math.max(1, rounded - railShare - chromeMetrics().diagramX);
         // The SVG takes the narrower reading width. With first-screen cards,
         // let the stage follow that SVG's height and leave room for the notes.
@@ -327,12 +330,20 @@
           clear();
           return null;
         }
+        html.removeAttribute('data-reader-tight');
         var chrome = chromeMetrics();
         var viewportCap = Math.max(0, window.innerWidth - chrome.bodyX);
-        var readableWidth = viewBox && viewBox.width > 0
-          ? viewBox.width * minimumReadableScale() + chrome.diagramX
-          : MIN_READER_WIDTH;
         var maxWidth = Math.min(MAX_READER_WIDTH, viewportCap);
+        var scale = viewBox && viewBox.width > 0 ? minimumReadableScale() : 1;
+        // Let the stage padding yield when the natural glyphs need more
+        // than the source width and the viewport has no more room.
+        if (readerFit === 'intrinsic-height' && scale > 1 && viewBox.width * scale + chrome.diagramX > maxWidth) {
+          html.setAttribute('data-reader-tight', 'true');
+          chrome = chromeMetrics();
+        }
+        var readableWidth = viewBox && viewBox.width > 0
+          ? viewBox.width * scale + chrome.diagramX
+          : MIN_READER_WIDTH;
         // Compact sequences can use a narrower centred SVG. Other width-first
         // diagrams keep the desktop reading floor, subject to the upscale cap.
         var declaredWide = measuredHeightFit && ratio >= WIDE_RATIO && Number.isFinite(declaredMinimumText);
@@ -341,7 +352,11 @@
           : measuredHeightFit && ratio < WIDE_RATIO ? readableWidth : MIN_READER_WIDTH;
         var minWidth = Math.min(readableMinimumWidth, widthFirstReading || declaredWide ? maxWidth : viewportCap);
         var primaryWidth = primaryReadingWidth();
-        var railExtra = RAIL_WIDTH + RAIL_GAP;
+        // Let the notes wrap before resorting to an overlay. Reserve the
+        // diagram's readable width first and keep the drawer at full width.
+        var spare = Math.floor(maxWidth - readableMinimumWidth - RAIL_GAP);
+        railWidth = spare >= RAIL_MIN_WIDTH ? Math.min(RAIL_WIDTH, spare) : RAIL_WIDTH;
+        var railExtra = railWidth + RAIL_GAP;
         var mode = null;
         // Notes default below the diagram; the right rail is the reader's
         // opt-in and needs a wide viewport.

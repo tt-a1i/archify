@@ -3411,6 +3411,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       html[data-nav-stage-rail="true"] .cards { margin-top: 0.375rem; }
     }
 
+    html[data-reader-tight="true"] .diagram-container { padding-inline: 0.5rem; }
+
     html[data-preset="blueprint"] .card {
       position: relative;
       border-color: var(--panel-border);
@@ -7666,7 +7668,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <text data-node-step="" data-detail="context" x="68" y="63" class="t-frontend" font-size="12" font-weight="700" text-anchor="start" data-card-width="24">01</text>
           <text data-node-label="" data-detail-anchor="stack" x="94" y="48" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="98">Queued</text>
           <text data-detail="context" data-detail-anchor="stack" x="94" y="64.5" class="t-muted" font-size="10" text-anchor="start" data-card-width="98">request accepted</text>
-          <text data-detail="fine" x="94" y="78" class="t-frontend" font-size="10" text-anchor="start" data-card-width="98">entry</text>
+          <text data-detail="fine" x="94" y="79.5" class="t-frontend" font-size="10" text-anchor="start" data-card-width="98">entry</text>
         </g>
 
         <g id="node-planning" data-node-id="planning" data-node-label="Planning" tabindex="0" role="button" aria-label="Focus Planning, build task graph, Lifecycle state" aria-pressed="false" data-node-kind="active" data-node-sublabel="build task graph" data-node-tag="model" data-node-context="Lifecycle state" data-node-card="">
@@ -7676,7 +7678,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <text data-node-step="" data-detail="context" x="282" y="63" class="t-frontend" font-size="12" font-weight="700" text-anchor="start" data-card-width="24">02</text>
           <text data-node-label="" data-detail-anchor="stack" x="308" y="48" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="98">Planning</text>
           <text data-detail="context" data-detail-anchor="stack" x="308" y="64.5" class="t-muted" font-size="10" text-anchor="start" data-card-width="98">build task graph</text>
-          <text data-detail="fine" x="308" y="78" class="t-frontend" font-size="10" text-anchor="start" data-card-width="98">model</text>
+          <text data-detail="fine" x="308" y="79.5" class="t-frontend" font-size="10" text-anchor="start" data-card-width="98">model</text>
         </g>
 
         <g id="node-executing" data-node-id="executing" data-node-label="Executing" tabindex="0" role="button" aria-label="Focus Executing, tool calls, Lifecycle state" aria-pressed="false" data-node-kind="active" data-node-sublabel="tool calls" data-node-tag="work" data-node-context="Lifecycle state" data-node-card="">
@@ -7686,7 +7688,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <text data-node-step="" data-detail="context" x="522" y="63" class="t-frontend" font-size="12" font-weight="700" text-anchor="start" data-card-width="24">03</text>
           <text data-node-label="" data-detail-anchor="stack" x="548" y="48" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="96">Executing</text>
           <text data-detail="context" data-detail-anchor="stack" x="548" y="64.5" class="t-muted" font-size="10" text-anchor="start" data-card-width="96">tool calls</text>
-          <text data-detail="fine" x="548" y="78" class="t-frontend" font-size="10" text-anchor="start" data-card-width="96">work</text>
+          <text data-detail="fine" x="548" y="79.5" class="t-frontend" font-size="10" text-anchor="start" data-card-width="96">work</text>
         </g>
 
         <g id="node-reviewing" data-node-id="reviewing" data-node-label="Reviewing" tabindex="0" role="button" aria-label="Focus Reviewing, quality gate, Lifecycle state" aria-pressed="false" data-node-kind="decision" data-node-sublabel="quality gate" data-node-tag="check" data-node-context="Lifecycle state" data-node-card="">
@@ -7699,7 +7701,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <text data-node-step="" data-detail="fine" x="756" y="42" class="t-database" font-size="10" font-weight="700" text-anchor="start" data-card-width="24">04</text>
           <text data-node-label="" data-detail-anchor="stack" x="786" y="48" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="96">Reviewing</text>
           <text data-detail="context" data-detail-anchor="stack" x="786" y="64.5" class="t-muted" font-size="10" text-anchor="start" data-card-width="96">quality gate</text>
-          <text data-detail="fine" x="786" y="78" class="t-database" font-size="10" text-anchor="start" data-card-width="96">check</text>
+          <text data-detail="fine" x="786" y="79.5" class="t-database" font-size="10" text-anchor="start" data-card-width="96">check</text>
         </g>
 
         <g id="node-completed" data-node-id="completed" data-node-label="Completed" tabindex="0" role="button" aria-label="Focus Completed, final response, Lifecycle state" aria-pressed="false" data-node-kind="success" data-node-sublabel="final response" data-node-tag="done" data-node-context="Lifecycle state" data-node-card="">
@@ -7714,7 +7716,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <text data-node-step="" data-detail="fine" x="968" y="42" class="t-backend" font-size="10" font-weight="700" text-anchor="start" data-card-width="24">05</text>
           <text data-node-label="" data-detail-anchor="stack" x="998" y="48" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="96">Completed</text>
           <text data-detail="context" data-detail-anchor="stack" x="998" y="64.5" class="t-muted" font-size="10" text-anchor="start" data-card-width="96">final response</text>
-          <text data-detail="fine" x="998" y="78" class="t-backend" font-size="10" text-anchor="start" data-card-width="96">done</text>
+          <text data-detail="fine" x="998" y="79.5" class="t-backend" font-size="10" text-anchor="start" data-card-width="96">done</text>
         </g>
 
         <g id="node-approval" data-node-id="approval" data-node-label="Needs Approval" tabindex="0" role="button" aria-label="Focus Needs Approval, human gate, Lifecycle state" aria-pressed="false" data-node-kind="waiting" data-node-sublabel="human gate" data-node-tag="pause" data-node-context="Lifecycle state" data-node-card="">
@@ -7726,7 +7728,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           </g>
           <text data-node-label="" data-detail-anchor="stack" x="448.16666666666663" y="222" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="103">Needs Approval</text>
           <text data-detail="context" data-detail-anchor="stack" x="448.16666666666663" y="238.5" class="t-muted" font-size="10" text-anchor="start" data-card-width="103">human gate</text>
-          <text data-detail="fine" x="448.16666666666663" y="252" class="t-cloud" font-size="10" text-anchor="start" data-card-width="103">pause</text>
+          <text data-detail="fine" x="448.16666666666663" y="253.5" class="t-cloud" font-size="10" text-anchor="start" data-card-width="103">pause</text>
         </g>
 
         <g id="node-failed" data-node-id="failed" data-node-label="Failed" tabindex="0" role="button" aria-label="Focus Failed, recoverable error, Lifecycle state" aria-pressed="false" data-node-kind="failure" data-node-sublabel="recoverable error" data-node-tag="retryable" data-node-context="Lifecycle state" data-node-card="">
@@ -7739,7 +7741,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           </g>
           <text data-node-label="" data-detail-anchor="stack" x="639.1666666666666" y="222" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="104">Failed</text>
           <text data-detail="context" data-detail-anchor="stack" x="639.1666666666666" y="238.5" class="t-muted" font-size="10" text-anchor="start" data-card-width="104">recoverable error</text>
-          <text data-detail="fine" x="639.1666666666666" y="252" class="t-security" font-size="10" text-anchor="start" data-card-width="104">retryable</text>
+          <text data-detail="fine" x="639.1666666666666" y="253.5" class="t-security" font-size="10" text-anchor="start" data-card-width="104">retryable</text>
         </g>
 
         <g id="node-blocked" data-node-id="blocked" data-node-label="Blocked" tabindex="0" role="button" aria-label="Focus Blocked, missing input, Lifecycle state" aria-pressed="false" data-node-kind="waiting" data-node-sublabel="missing input" data-node-tag="wait" data-node-context="Lifecycle state" data-node-card="">
@@ -7751,7 +7753,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           </g>
           <text data-node-label="" data-detail-anchor="stack" x="831.1666666666666" y="222" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="96">Blocked</text>
           <text data-detail="context" data-detail-anchor="stack" x="831.1666666666666" y="238.5" class="t-muted" font-size="10" text-anchor="start" data-card-width="96">missing input</text>
-          <text data-detail="fine" x="831.1666666666666" y="252" class="t-cloud" font-size="10" text-anchor="start" data-card-width="96">wait</text>
+          <text data-detail="fine" x="831.1666666666666" y="253.5" class="t-cloud" font-size="10" text-anchor="start" data-card-width="96">wait</text>
         </g>
 
         <g id="node-cancelled" data-node-id="cancelled" data-node-label="Cancelled" tabindex="0" role="button" aria-label="Focus Cancelled, user stopped, Lifecycle state" aria-pressed="false" data-node-kind="failure" data-node-sublabel="user stopped" data-node-tag="terminal" data-node-context="Lifecycle state" data-node-card="">
@@ -7765,7 +7767,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           </g>
           <text data-node-label="" data-detail-anchor="stack" x="451.66666666666663" y="378" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="96">Cancelled</text>
           <text data-detail="context" data-detail-anchor="stack" x="451.66666666666663" y="394.5" class="t-muted" font-size="10" text-anchor="start" data-card-width="96">user stopped</text>
-          <text data-detail="fine" x="451.66666666666663" y="408" class="t-security" font-size="10" text-anchor="start" data-card-width="96">terminal</text>
+          <text data-detail="fine" x="451.66666666666663" y="409.5" class="t-security" font-size="10" text-anchor="start" data-card-width="96">terminal</text>
         </g>
 
         <g id="node-expired" data-node-id="expired" data-node-label="Expired" tabindex="0" role="button" aria-label="Focus Expired, timeout, Lifecycle state" aria-pressed="false" data-node-kind="failure" data-node-sublabel="timeout" data-node-tag="terminal" data-node-context="Lifecycle state" data-node-card="">
@@ -7779,7 +7781,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           </g>
           <text data-node-label="" data-detail-anchor="stack" x="831.1666666666666" y="378" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="96">Expired</text>
           <text data-detail="context" data-detail-anchor="stack" x="831.1666666666666" y="394.5" class="t-muted" font-size="10" text-anchor="start" data-card-width="96">timeout</text>
-          <text data-detail="fine" x="831.1666666666666" y="408" class="t-security" font-size="10" text-anchor="start" data-card-width="96">terminal</text>
+          <text data-detail="fine" x="831.1666666666666" y="409.5" class="t-security" font-size="10" text-anchor="start" data-card-width="96">terminal</text>
         </g>
 
         <!-- Transition labels -->
@@ -14789,7 +14791,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       // The optional right rail uses spare width for notes.
       var RAIL_MIN_VIEWPORT = 1280;
       var RAIL_WIDTH = 288;
+      var RAIL_MIN_WIDTH = 224;
       var RAIL_GAP = 20;
+      var railWidth = RAIL_WIDTH;
       // A default rail must leave primary node labels comfortably readable;
       // otherwise it starts collapsed and the reader can still open it.
       var RAIL_COMFORT_PRIMARY_PX = 12;
@@ -14829,11 +14833,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var style = window.getComputedStyle(element);
         return element.getBoundingClientRect().height + number(style.marginTop) + number(style.marginBottom);
       }
-      // Smallest scale that keeps node text at the requested floor and
-      // context relationship labels readable. A declared wide reader holds
-      // relationship labels to the requested floor too; every other reader
-      // still keeps them at the 6px hard floor the browser gate enforces, so
-      // a first-screen fit can never push them below it.
+      // Wide readers and diagrams with distinct primary and detail targets
+      // hold relationship labels to the declared detail size.
       function minimumReadableScale() {
         var nodeMinimum = null;
         var edgeMinimum = null;
@@ -14850,15 +14851,18 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             nodeMinimum = nodeMinimum == null ? sourceFontPx : Math.min(nodeMinimum, sourceFontPx);
           }
         });
-        var edgeTarget = measuredHeightFit && ratio >= WIDE_RATIO && Number.isFinite(declaredMinimumText)
+        var hasDetailTarget = Number.isFinite(declaredPrimaryText) && Number.isFinite(declaredMinimumText);
+        var edgeTarget = measuredHeightFit && (ratio >= WIDE_RATIO || hasDetailTarget)
           ? requestedMinimumText
           : MIN_PROJECTED_NODE_TEXT_PX;
-        var scale = 0;
-        if (nodeMinimum != null) scale = Math.max(scale, requestedMinimumText / nodeMinimum);
-        if (edgeMinimum != null) scale = Math.max(scale, edgeTarget / edgeMinimum);
+        var edgeScale = edgeMinimum != null ? edgeTarget / edgeMinimum : 0;
+        var scale = Math.max(edgeScale, nodeMinimum != null ? requestedMinimumText / nodeMinimum : 0);
         // Width-first diagrams may give up enlargement, never source size
         // or a larger declared text minimum, to fit the initial stage.
         if (widthFirstReading) return Math.max(1, scale);
+        // A fallback font may need a smaller source size to keep its glyphs
+        // inside the label. Enlarge the diagram to preserve their proportions.
+        if (measuredHeightFit && hasDetailTarget && edgeScale > 1) return edgeScale;
         return scale > 0 ? Math.min(1, scale) : 1;
       }
       var sourcePrimary = null;
@@ -14891,6 +14895,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         );
       }
       function clear() {
+        html.removeAttribute('data-reader-tight');
         html.style.removeProperty('--archify-reader-width');
         html.style.removeProperty('--archify-diagram-max-width');
         html.style.removeProperty('--archify-diagram-min-height');
@@ -14959,7 +14964,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function setRail(mode) {
         if (mode) {
           html.setAttribute('data-reader-rail', mode);
-          html.style.setProperty('--archify-rail-width', RAIL_WIDTH + 'px');
+          html.style.setProperty('--archify-rail-width', railWidth + 'px');
           html.style.setProperty('--archify-rail-gap', RAIL_GAP + 'px');
         } else {
           html.removeAttribute('data-reader-rail');
@@ -15021,7 +15026,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         lastWidth = rounded;
         var shellFloor = Math.min(MIN_READER_WIDTH, Math.max(0, window.innerWidth - chromeMetrics().bodyX));
         html.style.setProperty('--archify-reader-width', Math.max(rounded, shellFloor) + 'px');
-        var railShare = html.getAttribute('data-reader-rail') === 'true' ? RAIL_WIDTH + RAIL_GAP : 0;
+        var railShare = html.getAttribute('data-reader-rail') === 'true' ? railWidth + RAIL_GAP : 0;
         var diagramWidth = Math.max(1, rounded - railShare - chromeMetrics().diagramX);
         // The SVG takes the narrower reading width. With first-screen cards,
         // let the stage follow that SVG's height and leave room for the notes.
@@ -15076,12 +15081,20 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           clear();
           return null;
         }
+        html.removeAttribute('data-reader-tight');
         var chrome = chromeMetrics();
         var viewportCap = Math.max(0, window.innerWidth - chrome.bodyX);
-        var readableWidth = viewBox && viewBox.width > 0
-          ? viewBox.width * minimumReadableScale() + chrome.diagramX
-          : MIN_READER_WIDTH;
         var maxWidth = Math.min(MAX_READER_WIDTH, viewportCap);
+        var scale = viewBox && viewBox.width > 0 ? minimumReadableScale() : 1;
+        // Let the stage padding yield when the natural glyphs need more
+        // than the source width and the viewport has no more room.
+        if (readerFit === 'intrinsic-height' && scale > 1 && viewBox.width * scale + chrome.diagramX > maxWidth) {
+          html.setAttribute('data-reader-tight', 'true');
+          chrome = chromeMetrics();
+        }
+        var readableWidth = viewBox && viewBox.width > 0
+          ? viewBox.width * scale + chrome.diagramX
+          : MIN_READER_WIDTH;
         // Compact sequences can use a narrower centred SVG. Other width-first
         // diagrams keep the desktop reading floor, subject to the upscale cap.
         var declaredWide = measuredHeightFit && ratio >= WIDE_RATIO && Number.isFinite(declaredMinimumText);
@@ -15090,7 +15103,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           : measuredHeightFit && ratio < WIDE_RATIO ? readableWidth : MIN_READER_WIDTH;
         var minWidth = Math.min(readableMinimumWidth, widthFirstReading || declaredWide ? maxWidth : viewportCap);
         var primaryWidth = primaryReadingWidth();
-        var railExtra = RAIL_WIDTH + RAIL_GAP;
+        // Let the notes wrap before resorting to an overlay. Reserve the
+        // diagram's readable width first and keep the drawer at full width.
+        var spare = Math.floor(maxWidth - readableMinimumWidth - RAIL_GAP);
+        railWidth = spare >= RAIL_MIN_WIDTH ? Math.min(RAIL_WIDTH, spare) : RAIL_WIDTH;
+        var railExtra = railWidth + RAIL_GAP;
         var mode = null;
         // Notes default below the diagram; the right rail is the reader's
         // opt-in and needs a wide viewport.
@@ -19974,7 +19991,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             restore(primary, 'y', y);
             restore(primary, 'data-detail-anchor', anchor);
             alignTile(node.rows.tile, anchor, y - node.rows.y);
-            if (tag) restore(tag, 'y', reset ? node.rows.tag : center + (sublabel ? 18 : 12) * scale);
+            // Leave a full line below a newly inserted 10.5px subtitle.
+            if (tag) restore(tag, 'y', reset ? node.rows.tag : center + (sublabel ? 20 : 12) * scale);
             return;
           }
         }

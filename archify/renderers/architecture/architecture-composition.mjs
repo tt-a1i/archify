@@ -369,7 +369,7 @@ export function connectionLabelTextFit(conn, width, floor = 0) {
   const label = conn.label;
   const mono = /^[!-~·]+(?: [!-~·]+)*$/u.test(label);
   const availableWidth = width - 4 - changeEdgeLabelExtraWidth(conn);
-  const preferredSize = 10;
+  const preferredSize = Math.max(10, floor);
   // Fit the bundled monospace glyphs to the existing mask. Keep CJK glyphs at
   // their natural proportions and leave other fallback text at its old size.
   let fontSize = mono ? preferredSize : 8;
@@ -380,8 +380,7 @@ export function connectionLabelTextFit(conn, width, floor = 0) {
     const widthInEms = [...label].reduce((sum, glyph) => sum + (glyph.codePointAt(0) <= lastLatin1CodePoint ? 0.6 : 1.1), 0);
     fontSize = Math.max(8, Math.min(preferredSize, Math.floor(10 * availableWidth / widthInEms) / 10));
   }
-  fontSize = Math.max(floor, fontSize);
-  const fit = (mono || floor) && minimumNodeTextWidth(label, fontSize) > availableWidth
+  const fit = mono && minimumNodeTextWidth(label, fontSize) > availableWidth
     ? ` textLength="${availableWidth}" lengthAdjust="spacingAndGlyphs"`
     : '';
   return { fontSize, fit };

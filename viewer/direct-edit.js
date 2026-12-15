@@ -547,7 +547,8 @@
             restore(primary, 'y', y);
             restore(primary, 'data-detail-anchor', anchor);
             alignTile(node.rows.tile, anchor, y - node.rows.y);
-            if (tag) restore(tag, 'y', reset ? node.rows.tag : center + (sublabel ? 18 : 12) * scale);
+            // Leave a full line below a newly inserted 10.5px subtitle.
+            if (tag) restore(tag, 'y', reset ? node.rows.tag : center + (sublabel ? 20 : 12) * scale);
             return;
           }
         }

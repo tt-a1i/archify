@@ -47,7 +47,7 @@ For Tree, ERD, Class, Timeline and Waterfall use the inventory in EVIDENCE.md. S
 
 Apply these checks where a clause depends on them. Use evidence already shown. Batch any missing checks with the relevant clause above. Preserve the pinned revision and origin, including `link_mode: "local-only"` for an SSH origin, unsupported forge or intentionally local links. Never include credentials. Disclose known dirty paths and use committed bytes only.
 
-- For runtime ownership, check the caller, selected provider and process boundary. A registration or possible handoff alone cannot establish execution.
+- For runtime ownership, check the caller, selected provider and process boundary. Verify the actual write or execution site and the conditions that enable it. A registration or possible handoff alone cannot establish execution.
 - For a persistence or messaging claim, distinguish acceptance from completion. Check the write and the recipient's read, including any filters or retries that change the result. Before claiming uniqueness or a terminal state, check relevant alternative writers and recovery paths. A UI form alone cannot establish whether an API can update the same field.
 - For a status claim, follow assignments through early returns and deferred writes. Check the value each writer actually uses. A function can return an error after setting a success flag, and cleanup can still persist that flag.
 - Trace the same request, job or dispatch identifier from creation through storage to the recipient’s query or subscription. Verify identifier mappings and separate identical statuses on different objects or scopes.

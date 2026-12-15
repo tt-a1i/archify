@@ -93,15 +93,21 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   const messageLabelWidth = (message) => Math.max(34, Math.max(...messageLines(message).map(textUnits)) * messageUnitWidth + 12) + changeEdgeLabelExtraWidth(message);
   const segmentLabelWidth = (segment) => Math.max(42, textUnits(segment.label) * 5.2 + 14);
   const readableCanvasWidth = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH * participantTextFit.sublabelPreferred / MIN_PROJECTED_NODE_TEXT_PX);
-  const rowWidth = width => 80 + participantCount * width + (participantCount - 1) * 16;
+  const columnGutter = 16;
+  const rowWidth = width => 80 + participantCount * width + (participantCount - 1) * columnGutter;
+  // Start 12px past the arrow and leave 6px beyond a 5px activation bar.
+  const NOTE_ARROW_INSET = 7;
+  const NOTE_TEXT_INSET = 12;
+  const NOTE_LIFELINE_CLEARANCE = 11;
+  const detailSize = 10;
 
   const spreadParticipantWidth = (canvasWidth) => Math.max(86,
     Math.min(190, Math.round((canvasWidth - 124) / participantCount) - 24));
   function spreadColumnGeometry(canvasWidth, width = spreadParticipantWidth(canvasWidth)) {
-    const span = participantCount * width + (participantCount - 1) * 16;
+    const span = participantCount * width + (participantCount - 1) * columnGutter;
     const margin = Math.max(40, Math.min(62, canvasWidth - 40 - span));
     return { width, margin, gap: participantCount > 1
-      ? Math.max(width + 16, (canvasWidth - 40 - margin - width) / (participantCount - 1)) : 108 };
+      ? Math.max(width + columnGutter, (canvasWidth - 40 - margin - width) / (participantCount - 1)) : 108 };
   }
 
   const readableAutomaticSublabel = readableMessages && !sequence.meta?.viewBox && columnFit === 'spread';
@@ -191,6 +197,14 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     const required = participantList.map(node => Math.max(
       8 + Math.ceil(textUnits(node.label) / 3) * 7.8 + 190 - brandLabelFitWidth(node, 190),
       8 + Math.ceil(textUnits(node.sublabel) / 4) * 6.5));
+    // Reflow can increase the note font. Keep short notes on one line
+    // when the space between lifelines can grow within the same budget.
+    for (const { note } of asArray(sequence.messages)) {
+      if (!note) continue;
+      const gap = noteTextWidth(note, detailSize) + NOTE_ARROW_INSET + NOTE_TEXT_INSET + NOTE_LIFELINE_CLEARANCE;
+      const width = Math.ceil(gap - columnGutter);
+      if (width <= 190 && rowWidth(width) + 2 <= 1320) required.push(width);
+    }
     const target = Math.min(190, Math.ceil(Math.max(150, ...required)));
     return Math.max(920, rowWidth(86) + 2, Math.min(1320, rowWidth(target) + 2));
   }
@@ -200,10 +214,13 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   // automatic height. Authored canvases and fixed columns keep their geometry.
   const canvasWidth = sequence.meta?.viewBox?.[0] ?? automaticWidth;
   const readableSublabelMinimum = sublabelMinimumAt(canvasWidth);
-  const readableSublabelPreferred = Math.max(participantTextFit.sublabelPreferred, readableSublabelMinimum);
+  // Use the Reader's target size in the card when it fits. Otherwise the
+  // Reader would enlarge the entire timeline just to lift a small subtitle.
+  const readableSublabelPreferred = Math.max(readableSublabelMinimum,
+    readableAutomaticSublabel ? detailSize : participantTextFit.sublabelPreferred);
 
   function participantSpreadGeometry(canvasWidth) {
-    const capacity = Math.floor(Math.min(190, (canvasWidth - 80 - (participantCount - 1) * 16) / participantCount));
+    const capacity = Math.floor(Math.min(190, (canvasWidth - 80 - (participantCount - 1) * columnGutter) / participantCount));
     if (readableAutomaticSublabel && canvasWidth > readableCanvasWidth) return spreadColumnGeometry(canvasWidth, capacity);
     const nominal = spreadColumnGeometry(canvasWidth);
     // Preserve every already-fitting row and all authored/fixed geometry. Only
@@ -221,7 +238,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
 
   const preferredSideMargin = 62;
   const spreadGeometry = wrap ? spreadColumnGeometry(canvasWidth,
-    Math.min(190, Math.floor((canvasWidth - 82 - (participantCount - 1) * 16) / participantCount)))
+    Math.min(190, Math.floor((canvasWidth - 82 - (participantCount - 1) * columnGutter) / participantCount)))
     : participantSpreadGeometry(canvasWidth);
   const participantW = columnFit === 'spread' ? spreadGeometry.width : 86;
   // Narrow feasible frames can reduce the left margin, while ordinary frames
@@ -252,12 +269,6 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   // Preserve the usual baseline and leading for any note that already fits.
   const NOTE_LINE_HEIGHT = NOTE_FALLBACK_FONT_SIZE + 4;
   const NOTE_BASELINE_OFFSET = 18;
-  // The first line keeps its original position: 12px past the arrow start,
-  // which sits 7px from the lifeline.
-  const NOTE_ARROW_INSET = 7;
-  const NOTE_TEXT_INSET = 12;
-  // Activation bars reach 5px past a lifeline; keep 6px of air beyond them.
-  const NOTE_LIFELINE_CLEARANCE = 11;
   // Spread columns share one computed gap, but subtracting floating-point column
   // centres can differ in the last digits; such gaps still count as equal.
   const NOTE_GAP_TOLERANCE = 0.5;
@@ -444,7 +455,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     return NOTE_FONT_SIZE;
   }
 
-  const noteFontSize = wrap ? 10 : reflow ? NOTE_FONT_SIZE : selectNoteFontSize();
+  const noteFontSize = wrap ? detailSize : reflow ? NOTE_FONT_SIZE : selectNoteFontSize();
   const participantLines = new Map(participantList.map(node => {
     const width = brandLabelFitWidth(node, participantW);
     const title = wrap ? identifierLines(node.label, Math.floor((width - 8) / 7.8)) : [node.label];
@@ -522,7 +533,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     participantH: participantHeight,
     participantLabelY: 29,
     participantSingleLabelY: 34,
-    participantSublabelY: 43,
+    participantSublabelY: readableAutomaticSublabel ? 45 : 43,
     lifelineTop: 82 + participantHeight,
     lifelineBottom: viewBox[1] - 65,
     legendY: viewBox[1] - 54,
@@ -976,7 +987,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
       // Measure the longest rendered line at its actual minimum font.
       if (participant.sublabel) {
         const availableTextW = availableNodeTextWidth(layout.participantW);
-        const minimumW = Math.max(...detail.map(line => minimumNodeTextWidth(line, wrap ? 10 : readableSublabelMinimum)));
+        const minimumW = Math.max(...detail.map(line => minimumNodeTextWidth(line, wrap ? detailSize : readableSublabelMinimum)));
         if (minimumW > availableTextW) {
           const minimumDescription = readableAutomaticSublabel
             ? `${readableSublabelMinimum}px minimum that stays readable on this ${viewBox[0]}px canvas`
@@ -1524,7 +1535,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     const labelFontSize = wrap ? 12 : fittedNodeFontSize(participant.label, brandLabelFitWidth(participant, layout.participantW), 11, 8);
     // Fitting a smaller title moves its top down; lift the whole text block equally.
     const fittedTextOffset = (11 - labelFontSize) / 2;
-    const sublabelFontSize = wrap ? 10 : hasSub ? fittedNodeFontSize(participant.sublabel, layout.participantW, readableSublabelPreferred, readableSublabelMinimum) : 0;
+    const sublabelFontSize = wrap ? detailSize : hasSub ? fittedNodeFontSize(participant.sublabel, layout.participantW, readableSublabelPreferred, readableSublabelMinimum) : 0;
     const labelY = wrap ? layout.topY + 39 : layout.topY + (hasSub ? layout.participantLabelY : layout.participantSingleLabelY) - fittedTextOffset;
     const sublabelY = wrap ? labelY + title.length * 18 : layout.topY + layout.participantSublabelY - fittedTextOffset;
     const sub = hasSub
@@ -1677,7 +1688,7 @@ ${messageLabel(message, start, end)}${noteBackdrop(message)}${note}
     // Same default-canvas contract as lifecycle: 920x760 is below the 1.55 wide
     // ratio, so without intrinsic-height the desktop Reader can neither narrow
     // nor scroll it and every default sequence fails the browser gate.
-    const readerFit = sequence.meta?.viewBox ? '' : ' data-reader-fit="width-first" data-reader-min-text="10"';
+    const readerFit = sequence.meta?.viewBox ? '' : ` data-reader-fit="width-first" data-reader-min-text="${detailSize}"`;
     return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-sequence-column-fit="${columnFit}"${reflow ? ' data-degradation-rung="3"' : wrap ? ' data-degradation-rung="1"' : ''}${readerFit} ${svgRootAttrs(sequence.meta, qualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="sequence">
 ${svgAccessibleText(sequence.meta, 'sequence')}
 ${renderDefinitions(changeMarkerDefinitions(changeReview))}
