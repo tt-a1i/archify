@@ -245,13 +245,14 @@ HTML requires only any web browser.
 | Explaining any complex topic, life decision, travel plan, or outage in one structured visual page | Archify explainer | Conclusion-first narrative, 4 presentation styles, synced diagram step highlighting, tables, charts, and cited sources. |
 | A hosted team workspace with cloud permissions | Not Archify (use a hosted workspace such as Excalidraw+ or Eraser) | Archify outputs local standalone HTML files, not a hosted multi-user workspace. |
 
-Choose Mermaid first when the diagram is tiny and must live inside a Markdown
+Choose Mermaid first (optionally paired with `beautiful-mermaid` for cleaner SVG/terminal styling) when the diagram is tiny and must live inside a Markdown
 code block. Archify is not a lossless Mermaid converter. Choose draw.io
-(diagrams.net) to generate a draft with AI or MCP and keep refining the editable
+(diagrams.net) or `drawio-skill` to generate a draft with AI or MCP and keep refining the editable
 `.drawio` file in its GUI. Choose ProcessOn to generate a flowchart from a short
 AI prompt and keep collaborating in an online workspace with Chinese-language
 templates. Choose Excalidraw (including Excalidraw via MCP) when the team and
-its agents need to keep editing the same freehand whiteboard canvas.
+its agents need to keep editing the same freehand whiteboard canvas. Choose Archify
+when reviewers need to start from real code changes, Git PR diffs, or crowded Mermaid drafts without maintaining diagrams ahead of time—delivering browser-checked offline interactive HTML with pinned source evidence and local zero-token static Architecture Diagnosis.
 
 Before migrating, try Dagre or ELK where the Mermaid host and version
 support them. Keep Mermaid if reviewers can trace both returns inline.
