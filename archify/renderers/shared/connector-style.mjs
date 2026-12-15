@@ -174,7 +174,11 @@ export function connectorJunctions(routes) {
           if (!split) continue;
           const key = pointKey(split.point);
           const existing = junctions.get(key);
-          const keys = new Set([...(existing?.keys ?? []), a.key, b.key]);
+          // Reuse the member set in place: wide fans revisit one junction per
+          // pair, so copying it each time made discovery cubic in group size.
+          const keys = existing?.keys ?? new Set();
+          keys.add(a.key);
+          keys.add(b.key);
           const tone = (existing ? existing.tone === a.tone : true) && a.tone === b.tone ? a.tone : 'default';
           const round = value => Math.round(value * 100) / 100;
           junctions.set(key, {

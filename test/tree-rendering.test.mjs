@@ -863,3 +863,32 @@ test('tree: one child draws no junction dot and no edge arrowhead', async () => 
   assert.equal([...html.matchAll(/<circle\b[^>]*\bdata-connector-junction=/g)].length, 0);
   assert.equal(edges[0].includes('marker-start'), false);
 });
+
+test('tree: wide sibling fans skip stacked junction discovery without cubic member copying', () => {
+  const wideTree = (count, direction) => ({
+    schema_version: 1,
+    diagram_type: 'tree',
+    meta: { title: 'Wide tree' },
+    layout: { direction },
+    nodes: [
+      { id: 'root', label: 'Root' },
+      ...Array.from({ length: count }, (_, index) => ({ id: `leaf${index}`, label: `Leaf ${index}`, parent: 'root' })),
+    ],
+  });
+  const renderWide = (count, direction) => {
+    const started = performance.now();
+    const svg = compileTree(wideTree(count, direction), { discoverFixes: false }).renderSvg();
+    return { svg, elapsed: performance.now() - started };
+  };
+
+  const down = renderWide(600, 'down');
+  assert.ok(down.elapsed < 1000, `600 downward leaves took ${down.elapsed}ms`);
+  assert.equal(branchJunctions(down.svg).length, 0);
+
+  const right = renderWide(600, 'right');
+  assert.ok(right.elapsed < 1500, `600 rightward leaves took ${right.elapsed}ms`);
+  const dots = branchJunctions(right.svg);
+  assert.ok(dots.length > 500, `rightward branch dots: ${dots.length}`);
+  const maxKeys = Math.max(...dots.map((dot) => tagAttr(dot, 'data-junction-keys').split(' ').filter(Boolean).length));
+  assert.equal(maxKeys, 599);
+});

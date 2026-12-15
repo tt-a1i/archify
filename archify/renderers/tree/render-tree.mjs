@@ -779,7 +779,16 @@ export function compileTree(tree, {
 
   function renderJunctions() {
     const edgeByKey = new Map(edges.map((edge) => [String(edge.index), edge]));
-    const painted = connectorJunctions(edges.map((edge) => ({
+    const siblingsByParent = new Map();
+    for (const edge of edges) {
+      if (!siblingsByParent.has(edge.from)) siblingsByParent.set(edge.from, []);
+      siblingsByParent.get(edge.from).push(edge);
+    }
+    // A parent whose children are one stacked leaf list draws no branch dots,
+    // so skip junction discovery for it instead of filtering afterwards.
+    // Mixed groups keep their stacked edges for junctions they share.
+    const junctionEdges = edges.filter((edge) => !isStackedLeafJunction(siblingsByParent.get(edge.from)));
+    const painted = connectorJunctions(junctionEdges.map((edge) => ({
       key: String(edge.index),
       points: edge.points,
       tone: 'default',
