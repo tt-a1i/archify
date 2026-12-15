@@ -17,7 +17,8 @@ import { nodeTextFit } from '../shared/text-fit.mjs';
 import { meetsDesktopReadabilityFloor, MIN_PROJECTED_NODE_TEXT_PX, predictedFixedWidthOverflow, projectedNodeTextPx } from '../shared/desktop-readability.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeLegendEntries, changeNodeAttrs, changeReviewFor, isChangeMarked, nodeChangeBadgePos, renderChangeBadge, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
-import { asArray, roundedPath, routePointsValue } from '../shared/geometry.mjs';
+import { asArray, routePointsValue } from '../shared/geometry.mjs';
+import { CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS, connectorJunctions, connectorPath, renderConnectorJunctions } from '../shared/connector-style.mjs';
 
 import { sameEntry } from '../shared/path-semantics.mjs';
 import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, parentCandidates,
@@ -689,6 +690,12 @@ export function compileTree(tree, {
     }(id));
   });
   const hueClass = (id) => (hueOf.has(id) ? `tree-hue-${hueOf.get(id)}` : 'tree-hue-root');
+  const edgePaint = new Map(edges.map((edge) => [edge.to, edge.from === authoredRoot.id
+    ? 'tree-edge-trunk'
+    : `tree-edge-hued ${hueClass(edge.to)}`]));
+  const junctionPaint = new Map(edges.map((edge) => [edge.to, edge.from === authoredRoot.id
+    ? 'tree-junction-trunk'
+    : `tree-junction-hued ${hueClass(edge.to)}`]));
 
   function renderNode(node) {
     const leaf = !childrenOf.get(node.id).length;
@@ -758,15 +765,40 @@ export function compileTree(tree, {
         </g>`.replace(/[ \t]+$/gm, '');
   }
 
+  const TREE_CONNECTOR_CLAMP = { segment: CONNECTOR_CORNER_CLAMP.segment };
+
   function renderEdge(edge) {
-    // Links out of the root share one trunk, so they stay neutral; inside a
-    // subtree every link shares its branch's hue.
-    const hued = edge.from !== authoredRoot.id;
-    const d = roundedPath(edge.points, 10);
-    return `        <path ${focusEdgeAttrs(edge.from, edge.to, undefined, edge.index)}${changeEdgeAttrs(changeReview, edge)}${treeAttrs(edge.to)} data-composition-points="${routePointsValue(edge.points)}" d="${d}" class="a-default tree-edge${hued ? ` tree-edge-hued ${hueClass(edge.to)}` : ' tree-edge-trunk'}"${animateAttr(tree.meta, 'edge', placed.get(edge.to).depth)} stroke-width="${hued ? 1.5 : 1.8}"/>`;
+    const subtreeLink = edge.from !== authoredRoot.id;
+    const d = connectorPath(edge.points, CONNECTOR_CORNER_RADIUS, TREE_CONNECTOR_CLAMP);
+    return `        <path ${focusEdgeAttrs(edge.from, edge.to, undefined, edge.index)}${changeEdgeAttrs(changeReview, edge)}${treeAttrs(edge.to)} data-composition-points="${routePointsValue(edge.points)}" d="${d}" class="a-default tree-edge ${edgePaint.get(edge.to)}"${animateAttr(tree.meta, 'edge', placed.get(edge.to).depth)} stroke-width="${subtreeLink ? 1.5 : 1.8}"/>`;
+  }
+
+  function isStackedLeafJunction(members) {
+    return members.length > 0 && members.every((edge) => placed.get(edge.to)?.stacked === true);
+  }
+
+  function renderJunctions() {
+    const edgeByKey = new Map(edges.map((edge) => [String(edge.index), edge]));
+    const painted = connectorJunctions(edges.map((edge) => ({
+      key: String(edge.index),
+      points: edge.points,
+      tone: 'default',
+      clamp: TREE_CONNECTOR_CLAMP,
+    }))).flatMap((junction) => {
+      const members = [...junction.keys].map((key) => edgeByKey.get(String(key)));
+      if (isStackedLeafJunction(members)) return [];
+      const names = members.map((edge) => junctionPaint.get(edge.to));
+      const className = names.length && names.every((name) => name && name === names[0]) ? names[0] : 'tree-junction-trunk';
+      const chains = members.map((edge) => ancestorsOf(edge.to));
+      const shared = (chains[0] ?? []).filter((id) => chains.every((chain) => chain.includes(id)));
+      const attrs = shared.length ? `data-tree-ancestors="${esc(shared.join(' '))}"` : '';
+      return [{ ...junction, className, ...(attrs ? { attrs } : {}) }];
+    });
+    return renderConnectorJunctions(painted);
   }
 
   function renderSvg() {
+    const junctions = renderJunctions();
     const readerFit = authoredCanvas ? '' : ` data-reader-fit="intrinsic-height" data-reader-min-text="${READER_MIN_TEXT}"`;
     const expandAll = esc(i18nText(locale, 'tree.expandAll'));
     return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(tree.meta, qualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-tree-ui="" data-tree-direction="${direction}"${readerFit}>
@@ -779,6 +811,8 @@ ${['root', ...SUBTREE_HUES].map((hue) => hue === 'root'
           svg[data-tree-ui] .tree-edge { stroke-linejoin: round; stroke-linecap: round; }
           svg[data-tree-ui] .tree-edge-trunk { stroke: color-mix(in srgb, var(--text) 18%, var(--arrow)); }
           svg[data-tree-ui] .tree-edge-hued { stroke: color-mix(in srgb, var(--tree-hue) 42%, var(--arrow)); }
+          svg[data-tree-ui] [data-connector-junction].tree-junction-trunk { fill: color-mix(in srgb, var(--text) 18%, var(--arrow)); }
+          svg[data-tree-ui] [data-connector-junction].tree-junction-hued { fill: color-mix(in srgb, var(--tree-hue) 42%, var(--arrow)); }
           svg[data-tree-ui] .tree-root { fill: var(--text); stroke: none; }
           svg[data-tree-ui] [data-tree-depth="0"] .tree-label { fill: var(--mask); }
           svg[data-tree-ui] [data-tree-depth="0"] .tree-sublabel { fill: var(--mask); opacity: 0.68; }
@@ -828,7 +862,7 @@ ${['root', ...SUBTREE_HUES].map((hue) => hue === 'root'
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Containment links -->
-${edges.map(renderEdge).join('\n')}
+${edges.map(renderEdge).join('\n')}${junctions ? `\n${junctions}` : ''}
 
         <!-- Nodes -->
 ${all.map(renderNode).join('\n')}
