@@ -58,6 +58,7 @@ for (const lang of ['en', 'zh']) {
     for (const term of ['Git diff', 'Dagre', 'ELK', 'TALA', 'CLI', 'GitHub README', 'PR']) {
       assert.ok(text(engineering).includes(term), `${lang}: ${term}`);
     }
+    assert.doesNotMatch(text(engineering), /另装 TALA|separately installed TALA/i, `${lang}: TALA is bundled in D2 v0.9.0+`);
     const layoutAdvice = nodes(article).find(node => node.tagName === 'p' && text(node).includes('ELK'));
     assert.match(text(layoutAdvice), lang === 'en' ? /host version.*keep Mermaid/ : /宿主版本.*保留 Mermaid/);
 

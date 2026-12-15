@@ -32,7 +32,7 @@ The table describes default strengths, not rigid limits. Skilled authors can pol
 | Review question | Mermaid | draw.io | D2 | Archify |
 | --- | --- | --- | --- | --- |
 | Source and Git diff | Markdown or .mmd, one edge per line | .drawio XML, coordinates or compression can obscure changes | .d2 text, diff relations | Typed JSON, diff IDs and edges |
-| Overlapping lines | Try Dagre or ELK if the host supports it | Drag bends and endpoints | Local CLI, compare dagre, ELK or optional TALA | Deterministic routing and real browser checks for native diagrams |
+| Overlapping lines | Try Dagre or ELK if the host supports it | Drag bends and endpoints | Local CLI, compare dagre, ELK, or bundled TALA (D2 v0.9.0+) | Deterministic routing and real browser checks for native diagrams |
 | Drag after generation? | Edit text and render again | Yes, reopen .drawio | Edit text and render again | Edit JSON and rebuild, viewer is for tracing |
 | Authoring and offline reading | Local tools need no account, save an image for offline use | Desktop can edit and read local files without login | Local CLI and offline SVG need no cloud account | Agent access varies, local Node.js build, offline HTML needs no login |
 | Native GitHub README? | Yes, a mermaid fence | Embed an exported image | Embed an exported image | Embed an image and link the HTML |
