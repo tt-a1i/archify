@@ -71,9 +71,9 @@ export function search(index, session) {
   let subjects;
   if (natural) {
     const include = architectureWords(positive);
-    for (const word of include) exclude.delete(word);
-    for (const word of architectureWords(negative)) {
-      if (!include.has(word) && !literal.has(word)) exclude.add(word);
+    if (negative) {
+      for (const word of [...query(architectureText(negative)), ...architectureWords(negative)]) exclude.add(word);
+      for (const word of [...query(architectureText(positive)), ...include, ...literal]) exclude.delete(word);
     }
     for (const [i, clause] of clauses.entries()) {
       const words = [...architectureWords(coverage[i].text)].filter(t => include.has(t));

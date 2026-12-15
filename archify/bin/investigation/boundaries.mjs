@@ -1,3 +1,4 @@
+import { testSupport } from './architecture-query.mjs';
 import { tokens } from './repository-index.mjs';
 
 // Cross-service calls can be buried inside very large handlers. Collect a
@@ -35,16 +36,18 @@ export function boundaries(index, { allowed, terms, exclude }, question) {
 // code even if the author named only the operation.
 const action = /^(?:add|create|update|poll|start|complete|respond|record|send|save|execute|write|publish|post|enqueue|dispatch|consume|process|push|route|connect)/i;
 const adapter = /(?:client|controller|consumer|handler|manager|worker|listener|backend|publisher|executor|storage|repository|service|tasks?|views?|db)s?\./i;
-const data = /(?:^|[\/_.-])(?:interfaces?|models?|schemas?|entities|types?|tables?|config|settings)(?:[\/_.-]|$)/i;
-const skip = /(?:^|[\/_.-])(?:mocks?|fakes?|metrics?|test\w*|gen|generated|vendor|examples?|tools?|scripts?|samples?|components|assets|migrations?|\.\w+)(?:[\/_.-]|$)/i;
+const data = /(?:^|[\/_.-])(?:interfaces?|models?|schemas?|entities|types?|tables?)(?:[\/_.-]|$)/i;
+const config = /(?:^|[\/_.-])(?:config(?:uration)?s?|settings|appsettings|environment)(?:[\/_.-]|$)/i;
+const persistence = /(?:^|[\/_.-])(?:persistence|storage|db|repository|datastore)(?:[\/_.-]|$)/i;
+const skip = /(?:^|[\/_.-])(?:metrics?|test\w*|vendor|examples?|tools?|scripts?|samples?|components|assets|migrations?|\.\w+)(?:[\/_.-]|$)/i;
 
 export function components({ paths, sites, docs, postings, assemblyFiles }, search) {
   const { allowed, exclude, terms, scores } = search;
   const files = paths.map(({ path }, id) => {
-    if (!allowed[id] || skip.test(path)) return;
+    if (!allowed[id] || testSupport.test(path) || skip.test(path)) return;
     const words = [...new Set(tokens(path))];
     if (words.some(t => exclude.has(t))) return;
-    return { path, words, calls: [], receivers: new Set(), images: 0 };
+    return { path, words, calls: [], receivers: new Set(), images: 0, settings: config.test(path), schema: data.test(path) };
   });
   const names = new Set();
   for (const [file, line, kind, literal] of sites) {
@@ -67,6 +70,21 @@ export function components({ paths, sites, docs, postings, assemblyFiles }, sear
       if (value & 63) matched[value >>> 8] += 2 + Math.min(3, value & 63);
     }
   }
+  // Configuration and data contracts often have no named function. Look
+  // for several independent field names in one source window. A popular
+  // name in a path or repeated many times isn't a contract on its own.
+  const fields = new Uint8Array(docs.length);
+  for (const [kind, words] of [
+    ['schema', 'transaction mutation snapshot checkpoint insert delete update upsert record key row table schema version state status persist store write read'],
+    ['settings', 'channel websocket redis queue cache broker kafka celery server worker database backend postgres mysql sqlite storage endpoint url connection driver pubsub topic amqp host'],
+  ]) {
+    for (const word of words.split(' ')) {
+      for (const code of postings[word]?.split(',') ?? []) {
+        const id = code >>> 8;
+        if ((code & 63) && files[docs[id].file]?.[kind]) fields[id]++;
+      }
+    }
+  }
   // One manifest can cover several interchangeable deployment examples.
   // Break ties in favor of the smallest example with the same service count.
   const sizes = new Map(assemblyFiles.map(f => [f.path, f.size]));
@@ -79,7 +97,6 @@ export function components({ paths, sites, docs, postings, assemblyFiles }, sear
     f.weight = words.filter(t => terms.has(t)).length + (words.some(t => names.has(t)) ? 1 : 0)
       - (/^(?:develop|dev|src[-_]ui|web[_/]src)\//i.test(path) ? 4 : 0);
     f.adapter = adapter.test(path);
-    f.schema = data.test(path);
     for (const call of f.calls) {
       const { receiver, method } = call;
       if (!action.test(method)) continue;
@@ -94,7 +111,7 @@ export function components({ paths, sites, docs, postings, assemblyFiles }, sear
     const { path } = f;
     const startup = /(?:^|\/)(?:run|entrypoint(?:\.sh)?)$/.test(path) && !/\/init[-.]/.test(path);
     const notes = /\/README\.md$/i.test(path) && d.line === 1 && d.end > 3 && f.weight > 0;
-    const contract = f.schema && !d.name && d.end - d.line > 12 && scores[id] > 1;
+    const contract = !d.name && d.end - d.line > 12 && fields[id] >= 2 && !/\.(?:md|txt|csv|jsonl)$/i.test(path);
     const endpoint = /^(?:get|post|put|dispatch|connect|__enter__)$/i.test(d.name);
     const code = d.end - d.line >= 3 && f.adapter && (action.test(d.name?.replace(/^_+/, '')) || endpoint);
     if (!startup && !notes && !contract && !code && f !== compose) continue;
@@ -104,7 +121,7 @@ export function components({ paths, sites, docs, postings, assemblyFiles }, sear
     const identity = new Set(declaration.filter(word => terms.has(word))).size;
     const value = f.weight + relevance + (startup || notes || f === compose ? 25 : 0)
       + (code ? identity + 2 * Math.log2(f.receivers.size + 1) + (endpoint ? 3 : 0) : 0)
-      + (contract ? 9 : 0);
+      + (contract ? 6 + fields[id] * (f.settings || persistence.test(path) ? 2 : 1) : 0);
     picks.push({ id, f, value, contract });
   }
   const ids = [];
@@ -118,6 +135,7 @@ export function components({ paths, sites, docs, postings, assemblyFiles }, sear
   }
   for (const id of search.ranked) {
     const file = docs[id].file;
+    if (testSupport.test(paths[file].path)) continue;
     if (!compose || files[file] === compose || !/compose.*ya?ml$/i.test(paths[file].path)) ids.push(id);
   }
   const counts = new Map();

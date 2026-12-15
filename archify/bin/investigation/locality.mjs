@@ -1,3 +1,4 @@
+import { testSupport } from './architecture-query.mjs';
 import { tokens } from './repository-index.mjs';
 
 // Compare query evidence at two scales. A cluster of distinct operations
@@ -54,7 +55,8 @@ export function locality(index, session, results, groups, matches, positive = se
   for (const word of subjects ?? []) title.add(word);
   for (const word of title) register(word, 4);
   for (const word of results.terms) if (!fields.has(stem(word))) register(word, 0.5);
-  const files = paths.map(({ path }, i) => allowed[i] && (code.test(path) || subjects && additionalCode.test(path)) && !ignored.test(path) && !tokens(path).some(t => exclude.has(t))
+  const files = paths.map(({ path }, i) => allowed[i] && (code.test(path) || subjects && additionalCode.test(path))
+    && !(subjects && testSupport.test(path)) && !ignored.test(path) && !tokens(path).some(t => exclude.has(t))
     ? { path, pathScore: 0, phraseScore: 0, body: 0, best: 0, ids: [] } : null);
   const local = new Float32Array(n), direct = new Float32Array(n);
 

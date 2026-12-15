@@ -81,6 +81,7 @@ export function book(session, view, delta = false) {
   function show(ids) {
     for (const id of ids) {
       if (!entries.has(id)) continue;
+      if (id === dossier?.possibleBoundaries?.[0]) parts.push('## Possible boundary calls\nCheck the target and direction before using these sites.');
       blocks.add(parts.length);
       parts.push(block(entries.get(id), originals.get(id)));
       entries.delete(id);

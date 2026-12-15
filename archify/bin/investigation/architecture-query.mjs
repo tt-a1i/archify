@@ -59,6 +59,10 @@ const concepts = [
   [/监控|指标|\b(?:monitoring|metrics)\b/i, 'monitor metrics'],
 ];
 
+// Keep test harnesses out of inferred production wiring even when their
+// module names or function bodies are nearly identical.
+export const testSupport = /(?:^|[_.\/-])(?:mocks?|fakes?|generated|gen|devtest|devcontainer|testing|conftest|test(?:s|data|kit|utils?|helpers?)?|fixtures?|e2e|benchmarks?|replaytest\w*|playwright|vitest|jest|pytest|cypress)(?:[_.\/-]|$)|\w+test\/\w+test\./i;
+
 // A short global hint still needs the subject of the request. Keep
 // scoped clauses, identifiers, paths and explicit entries authoritative.
 export function naturalArchitecture({ type, entry, terms = [] }) {

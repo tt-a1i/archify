@@ -1,3 +1,4 @@
+import { testSupport } from './architecture-query.mjs';
 import { captureSources, excluded, inSubtree } from './snapshot.mjs';
 import { displayed, preview } from './preview.mjs';
 import { tokens } from './repository-index.mjs';
@@ -74,7 +75,7 @@ const naturalRoles = [...runtime, ...roles.map(([name, pattern, primary]) => ext
 const signals = rules => new RegExp(rules.filter(([name]) => name !== 'Deployment').map(([, re]) => re.source).join('|'), 'i');
 const anchoredSignal = signals(roles), naturalSignal = signals(naturalRoles);
 const wiring = /(?:^|\/)(?:bootstrap|routes?|router|program|urls?|providers?|initializers?|application|supervisors?|container|startup|wiring|dependencies|workers?|consumers?|entrypoint|cmd|main|config|appsettings)(?:[.\/-]|$)/i;
-const auxiliary = /(?:^|[_.\/-])(?:mock|fake|generated|devtest|testing|tools?|examples?|test\w*|fixtures?|samples?|stories|e2e|manual|benchmarks?|static|assets|locales?|devtools?|replaytest\w*|scripts?)(?:[_.\/-]|$)/i;
+const auxiliary = /(?:^|[_.\/-])(?:tools?|examples?|test\w*|samples?|stories|manual|static|assets|locales?|devtools?|scripts?)(?:[_.\/-]|$)/i;
 
 // Explicit range expansion also accepts deployment files outside the AST index.
 export function assemblySource(path) {
@@ -121,7 +122,7 @@ export function assembly(session, index, results, admit, citations) {
   const rules = natural ? naturalRoles : roles;
   const signal = natural ? naturalSignal : anchoredSignal;
   const topical = focused && subjects;
-  const refs = topical ? references(index, citations, results.allowed) : new Map();
+  const refs = topical || results.crossings ? references(index, citations, results.allowed) : new Map();
   const neighbors = new Set(ranked.slice(0, 40).map(id => index.paths[index.docs[id].file].path));
   const folders = new Set([...neighbors].map(p => p.slice(0, p.lastIndexOf('/') + 1)).filter(folder => folder.length > 4));
   const symbols = new Set(ranked.slice(0, 30).map(id => index.docs[id].name?.toLowerCase()).filter(s => s?.length >= 6));
@@ -134,6 +135,7 @@ export function assembly(session, index, results, admit, citations) {
     const candidatePath = manifest.test(path) ? path.replace(/^dist\//, '') : path;
     if (!inSubtree(file, session.scope ?? '.') || excluded.test(candidatePath) ||
         /(?:^|\/)(?:\.devcontainer|spec|mocks?|testdata|migrations?|locales?)\//i.test(path)) continue;
+    if (natural && testSupport.test(path)) continue;
     const config = settings.test(path), nginx = proxy.test(path), deployment = manifest.test(path) && deploy.test(path) && !(natural && code.test(path));
     if (!assemblySource(path)) continue;
     if (compose && /compose.*ya?ml$/i.test(path) && compose !== path) continue;
@@ -142,7 +144,7 @@ export function assembly(session, index, results, admit, citations) {
     const parent = folders.has(path.slice(0, path.lastIndexOf('/') + 1));
     const overlap = relevance(path);
     const uses = refs.get(path);
-    const links = uses ? Math.min(12, Math.log2(1 + uses.calls.size) * 2 + uses.names.size * 2) : 0;
+    const links = uses ? Math.min(16, Math.log2(1 + uses.calls.size) * 3 + uses.names.size) : 0;
     const priority = natural ? (wiring.test(path) ? 4 : 0) + (near ? 4 : parent ? 3 : 0)
       - (auxiliary.test(path) || /\.[jt]sx$|(?:^|\/)(?:web[_/]src|src[-_]ui)\//i.test(path) ? 15 : 0) : 0;
     const score = priority + overlap + (focused && near ? 8 : 0)
@@ -211,7 +213,7 @@ export function assembly(session, index, results, admit, citations) {
       }
     }
   }
-  if (crossFile.length) pools.unshift({ name: 'Cross-file references', hits: crossFile });
+  if (crossFile.length) pools.unshift({ name: 'Cross-file matches', hits: crossFile });
   return excerpts(session, pools, sources.length, candidates.length, budget, natural, admit);
 }
 

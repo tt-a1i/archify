@@ -1045,6 +1045,32 @@ test('paraphrased English and traditional Chinese requests select different modu
   }
 });
 
+test('an overview finds storage fields and service settings while direct file requests can still inspect a test harness', async t => {
+  const fields = names => ['class Options {', ...names.map(n => '    public string ' + n + ';'), '}'].join('\n');
+  const { root, invoke } = project(t, {
+    ...Object.fromEntries(Array.from({ length: 15 }, (_, i) => ['other' + i + '/Table.cs', 'class Table {}'])),
+    'help.txt': 'Read this page first.\n'.repeat(3000),
+    'ledger/storage/schema.cs': fields(['RecordKey', 'Version', 'State', 'Transaction', 'AccountId', 'Amount',
+      'Currency', 'UserId', 'Period', 'Owner', 'Description', 'Comment', 'Timestamp']),
+    'delivery/settings.cs': fields(['Host', 'Endpoint', 'Driver', 'Connection', 'Port', 'Topic', 'Region',
+      'Subscriber', 'BatchSize', 'Deadline', 'Attempts', 'Format', 'RetryLimit']),
+    'testkit/server.ts': 'export function startServer() { return createServer(sandbox); }',
+  });
+  const read = async brief => {
+    const result = await invoke('draft', 'architecture', '--repo-root', root, '--brief', brief);
+    return fs.readFileSync(result.evidenceFile, 'utf8');
+  };
+  const overview = await read('Give me a system architecture overview.');
+  assert.match(overview, /public string RecordKey/);
+  assert.match(overview, /public string Endpoint/);
+  const modules = overview.split('## Subsystems and wiring')[1].split('\n## ')[0];
+  assert.match(modules, /ledger\/storage\/schema\.cs/);
+  assert.match(modules, /delivery\/settings\.cs/);
+  assert.doesNotMatch(modules, /(?:imports ledger|imports delivery)/);
+  assert.doesNotMatch(overview, /testkit\/|createServer\(sandbox\)/);
+  assert.match(await read('How does testkit/server.ts work?'), /createServer\(sandbox\)/);
+});
+
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
   const { root, cwd, invoke } = project(t);
   const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],
