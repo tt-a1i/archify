@@ -973,25 +973,30 @@ test('compact build binds the native candidate and all four showcase gates to pi
   assert.ok(fs.existsSync(result.artifact.path));
 });
 
-test('compact defaults keep graph-specific semantics and do not overwrite authored message times', async () => {
+test('compact examples compile for all graph types and respect authored message times', async () => {
   const { compactGraph } = await import('../archify/bin/investigation/compact.mjs');
+  const { compactExample } = await import('../scripts/probes/frozen-authoring.mjs');
   const { draftGuide } = await import('../archify/bin/cli/draft-guide.mjs');
   const { NODE_COLLECTIONS } = await import('../archify/renderers/shared/node-collections.mjs');
   const { RELATIONSHIP_COLLECTIONS } = await import('../archify/renderers/shared/diagram-semantics.mjs');
   const { skillRoot } = await import('../archify/bin/cli/runtime.mjs');
-  for (const [type, version] of [['workflow', 2], ['sequence', 1], ['dataflow', 1], ['lifecycle', 3]]) {
-    const session = { type, question: 'Example', repository: { url: 'https://github.com/example/shop', revision: 'a'.repeat(40) },
-      evidence: [{ id: 'E1', path: 'app.js', line: 7, end_line: 7, text: 'send()' }] };
-    const { example } = draftGuide(skillRoot, type);
+  for (const [type, version] of [['architecture', 1], ['workflow', 2], ['sequence', 1], ['dataflow', 1], ['lifecycle', 3]]) {
+    const guide = draftGuide(skillRoot, type);
+    const { example } = guide;
     const nodes = NODE_COLLECTIONS[type], edges = RELATIONSHIP_COLLECTIONS[type];
-    const input = { meta: { title: example.meta.title, locale: 'ja' },
-      [nodes]: example[nodes].map(({ col, ...node }) => ({ ...node, sources: ['E1'] })),
-      [edges]: example[edges].map(({ id, y, ...edge }) => ({ ...edge, citations: 'E1' })) };
-    for (const key of ['lanes', 'mainPath', 'stages']) if (example[key]) input[key] = example[key];
+    const input = compactExample(guide);
+    assert.deepEqual(input.meta, { title: example.meta.title });
+    assert.ok(input[edges].every(edge => !('id' in edge) && !('y' in edge)));
+    input.meta.locale = 'ja';
+    const evidence = [...input[nodes], ...input[edges]].map((item, i) => ({
+      id: 'E' + (i + 1), path: 'app.js', line: 24, end_line: 26, text: 'if (ready) {\n  send();\n}',
+    }));
+    const session = { type, question: 'Example', evidence,
+      repository: { url: 'https://github.com/example/shop', revision: 'a'.repeat(40) } };
     const graph = compactGraph(session, input);
     assert.equal(graph.schema_version, version);
     assert.equal(graph.meta.locale, 'ja');
-    assert.deepEqual(graph.layout, type === 'workflow' ? { mode: 'auto' } : undefined);
+    assert.deepEqual(graph.layout, ['architecture', 'workflow'].includes(type) ? { mode: 'auto' } : undefined);
     assert.deepEqual(graph[edges].map(e => [e.from, e.to, e.label]), example[edges].map(e => [e.from, e.to, e.label]));
     assert.equal(new Set(graph[edges].map(e => e.id)).size, graph[edges].length);
     if (type === 'sequence') {
