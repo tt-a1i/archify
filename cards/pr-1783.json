@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1783,
+  "author": "humingyu234",
+  "title": "fix(explainer): give chart series explicit colors at 3:1 contrast",
+  "mergedAt": "2026-12-15T00:08:18Z",
+  "mergeCommit": "7ffe88ead9b577dd207f35053a01fd25eb4f640e",
+  "url": "https://github.com/tt-a1i/archify/pull/1783"
+}
