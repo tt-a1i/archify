@@ -72,9 +72,22 @@ export function search(index, session) {
     return 1;
   });
   const n = docs.length;
+  const docsPerFile = new Uint32Array(paths.length);
+  for (const d of docs) docsPerFile[d.file]++;
   const sites = new Map();
   for (const [file, line, kind, literal] of index.sites) {
     if (!allowed[file]) continue;
+    if (kind === 'boundary') {
+      const [receiver, method] = literal.split('.');
+      const role = tokens(receiver).some(t => terms.has(t) && t !== 'client');
+      const action = tokens(method).filter(t => terms.has(t)).length;
+      const score = (role ? 48 : 0) + (action ? 12 * action : 0);
+      if (score && ['architecture', 'sequence'].includes(session.type)) {
+        if (!sites.has(file)) sites.set(file, []);
+        sites.get(file).push([line, score]);
+      }
+      continue;
+    }
     const exact = literal && terms.has(literal.toLowerCase());
     if (!exact && (kind !== 'registration' || session.type !== 'architecture')) continue;
     if (!sites.has(file)) sites.set(file, []);
@@ -99,6 +112,23 @@ export function search(index, session) {
       for (const part of matching) part[id] += score;
     }
   }
+  // Distinguish a specific operation in a brief from common component
+  // names. A repeated, literal identifier is especially discriminative.
+  const frequency = new Map();
+  for (const word of tokens(positive)) frequency.set(word, (frequency.get(word) ?? 0) + 1);
+  const focus = new Float32Array(n);
+  const anchors = new Set();
+  for (const [word, count] of frequency) {
+    if (!Object.hasOwn(postings, word) || stop.test(word)) continue;
+    const list = postings[word].split(',');
+    if (list.length > n * 0.09 || list.length < 2) continue;
+    anchors.add(word);
+    for (const code of list) {
+      const id = code >>> 8;
+      const factor = (code & 128 ? 1 : 0) + Math.min(1, (code & 63) / 4);
+      focus[id] += factor * Math.min(2, count) * Math.log(n / list.length);
+    }
+  }
   const scores = new Float64Array(n);
   const best = parts.map(() => -1);
   const files = new Set();
@@ -108,30 +138,53 @@ export function search(index, session) {
     const size = doc.end - doc.line + 1;
     const name = doc.name ?? '';
     const path = paths[doc.file].path;
-    let relevance = 1;
+    let relevance = 1 + Math.min(2, focus[i] / 6);
+    if (/standby|speculative|legacy|deprecated|replicat|metric|telemetry/i.test(path + '/' + name)
+        && !tokens(path + '/' + name).some(t => /standby|speculative|legacy|deprecated|replicat|metric|telemetry/.test(t) && terms.has(t))) relevance *= 0.22;
     let siteBoost = 0;
     for (const [line, score] of sites.get(doc.file) ?? []) {
       if (line >= doc.line && line <= doc.end) siteBoost = Math.max(siteBoost, score);
     }
     all[i] += siteBoost;
+    if (session.type === 'architecture' && siteBoost >= 48) relevance *= 1.5;
+    if (session.type === 'architecture' && /\/README\.md$/i.test(path) && tokens(path).some(t => literal.has(t))) {
+      all[i] += 420;
+    }
     if (size > 150) relevance *= 0.82;
+    if (session.type === 'architecture' && /compose.*ya?ml$/i.test(path)) {
+      // Prefer the deployment example covering the most collaborating services.
+      all[i] += Math.min(100, docsPerFile[doc.file] * 10);
+    }
+    if (session.type === 'workflow' && anchors.size && !focus[i] && !explicit.has(doc.file)) relevance *= 0.7;
+    if (session.type === 'workflow' && /state.machine|executor|generator|dispatcher/i.test(path) && focus[i]) relevance *= 1.65;
+    if (session.type === 'sequence' && /event|retry/i.test(name) && focus[i]) relevance *= 1.45;
+    if (session.type === 'sequence' && /timeout|cancel/i.test(name) && !terms.has('timeout') && !terms.has('cancel')) relevance *= 0.28;
     if (/^(?:create|convert).*response|^emit|^metric|^mock|^getis/i.test(name)) relevance *= 0.35;
-    if (session.type === 'architecture') {
-      if (/^(?:register.*(?:service|server|handler|route)|new.*(?:client|server|service|provider)|start$|main$)/i.test(name)) relevance *= 1.7;
-      if (/(?:\/run$|compose.*ya?ml$|settings\.py$|routes|routing|asgi)/i.test(path)) relevance *= 1.6;
-      if (/\.(?:tsx?|jsx?)$/.test(path)) relevance *= 0.68;
+    switch (session.type) {
+      case 'architecture':
+        if (/\/run$/.test(path)) all[i] += 38;
+        if (/(?:\/run$|compose.*ya?ml$|settings\.py$|routes|routing|asgi)/i.test(path)) relevance *= 1.6;
+        if (/register|provider|factory|connection|connect|post$|queue|consume|process|server|handler|shard|ownership|client/i.test(name)) relevance *= 1.4;
+        if (/^(?:register.*(?:service|server|handler|route)|start$|main$)/i.test(name)) relevance *= 1.7;
+        if (/\.(?:tsx?|jsx?)$/.test(path)) relevance *= 0.68;
+        break;
+      case 'lifecycle':
+        if (/state|status|transition|current|revive|suppress|terminal|close|apply.*event/i.test(name)) relevance *= 2;
+        if (/state|status|transition/i.test(name) && /update|set|validate/i.test(name)) relevance *= 1.8;
+        break;
+      case 'workflow':
+        if (/^(?:run|able_to_run|execute.*task|process.*task|add.*task|schedule.*task)$/i.test(name)) relevance *= 1.8;
+        if (/^(run|process|execute|schedule|add|dispatch|fail|poll|invoke|generate|current|pre_check)/i.test(name)) relevance *= 1.25;
+        break;
+      case 'dataflow':
+        if (/index|store|override|match|add_or_update|build.*doc|write/i.test(name)) relevance *= 1.65;
+        if (/^(?:run|.*store|.*override.*|.*signal.*|.*handler.*|.*add_or_update|.*writer.*)$/i.test(name)) relevance *= 1.6;
+        break;
+      case 'sequence':
+        if (/respond|handle|retry|process|execute|generate|poll|invoke/i.test(name)) relevance *= 1.55;
+        if (/retry|poll|started|complete|generate|schedule|process/i.test(name)) relevance *= 1.35;
+        break;
     }
-    if (session.type === 'workflow' && /^(?:run|able_to_run|execute.*task|process.*task|add.*task|schedule.*task)$/i.test(name)) relevance *= 1.65;
-    if (session.type === 'dataflow' && /^(?:run|.*store|.*override.*|.*signal.*|.*handler.*|.*add_or_update|.*writer.*)$/i.test(name)) relevance *= 1.6;
-    if (session.type === 'sequence' && /(?:respond|handle|retry|process|execute|generate|poll|invoke)/i.test(name)) relevance *= 1.55;
-    if (session.type === 'lifecycle') {
-      if (/state|status|transition|current|revive|suppress|terminal|close/i.test(name)) relevance *= 2;
-      if (/state|status|transition/i.test(name) && /update|set|validate/i.test(name)) relevance *= 1.8;
-    }
-    if (session.type === 'dataflow' && /index|store|overrides|match|add_or_update|build.*doc|write/i.test(name)) relevance *= 1.65;
-    if (session.type === 'workflow' && /^(run|process|execute|schedule|add|dispatch|fail|poll|invoke|generate|current|pre_check)/i.test(name)) relevance *= 1.25;
-    if (session.type === 'sequence' && /activity|retry|poll|started|complete|generate|schedule|process/i.test(name)) relevance *= 1.35;
-    if (session.type === 'architecture' && /register|provider|factory|connection|connect|post$|queue|consume|process|addtask|server|handler|shard|ownership|client/i.test(name)) relevance *= 1.4;
     if (exclude.size && tokens(name).some(t => exclude.has(t))) relevance *= 0.04;
     const factor = relevance * weight[doc.file] * (size < 3 ? 0.4 : size < 6 ? 0.7 : 1);
     scores[i] = all[i] * factor;
@@ -174,5 +227,5 @@ export function search(index, session) {
       }
     }
   }
-  return { ranked, scores, parts, explicit, allowed, terms };
+  return { ranked, scores, parts, allowed, terms, anchors };
 }

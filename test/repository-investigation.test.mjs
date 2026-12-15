@@ -641,3 +641,40 @@ test('batched expansion returns only unseen committed lines and preserves both s
   git('commit', '-qam', 'second');
   assert.equal((await expand(delta.session)).ok, false);
 });
+
+test('dossier follows four callees and two callers across unmentioned symbols and scopes all evidence', async t => {
+  const { pack, invoke } = await proposal(t, 'workflow', 'invoiceSubmit, orders.created', {
+    'billing/handlers.ts': [
+      'function owner() { return caller(); }',
+      'function caller() { return invoiceSubmit(); }',
+      'function invoiceSubmit() { return stepA(); }',
+      'function stepA() { return stepB(); }',
+      'function stepB() { return stepC(); }',
+      'function stepC() { return stepD(); }',
+      'function stepD() { return process.env.ENABLED && db.write(); }',
+      'subscribe("orders.created", owner);',
+      ...Array.from({ length: 80 }, (_, i) => 'function unrelated' + i + '() {}'),
+    ].join('\n'),
+    'elsewhere/unrelated.ts': 'function invoiceSubmit() {}',
+  }, '--scope', 'billing');
+  assert.ok(pack.evidence.every(e => e.path === 'billing/handlers.ts'));
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) assert.ok(pack.evidence.some(e => e.line <= n && e.end_line >= n && e.text), String(n));
+  assert.ok(pack.dossier.clauses.Q1.length && pack.dossier.clauses.Q2.length);
+  assert.ok(pack.dossier.sites.some(s => s.line === 8 && s.literal === 'orders.created'));
+  assert.ok(pack.unresolved.some(s => s.at === 'billing/handlers.ts:7-7'));
+  const outside = await invoke('draft', '--session', pack.session, '--expand', 'main.ts:2-4');
+  assert.equal(outside.ok, false);
+});
+
+test('folded class evidence requests the named method without losing inventory rows or gaps', async () => {
+  const { pack } = await import('../archify/bin/investigation/draft.mjs');
+  const text = 'class Widget:\n' + '    expensive = True\n'.repeat(3000) + '    def rate(self):\n        return 10';
+  const evidence = [{ id: 'E1', path: 'widgets.py', line: 1, end_line: 3003, text }];
+  const candidate = { nodes: [{ id: 'N1', evidence: ['E1'], label: 'Widget' }], facts: [] };
+  const output = pack({ type: 'class', question: 'Widget rate', evidence, candidate, extraction: {},
+    coverageGaps: ['widgets.py:1 incomplete'], coverage: [{ id: 'Q1', requiredItems: ['N1'] }] }, 'session');
+  assert.equal(output.unresolved[0].expand, 'widgets.py:3002-3003');
+  assert.equal(output.coverageGaps.length, 1);
+  assert.deepEqual(output.candidate, candidate);
+  assert.ok(Buffer.byteLength(JSON.stringify(output)) < 48000);
+});

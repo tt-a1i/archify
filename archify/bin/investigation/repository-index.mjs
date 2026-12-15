@@ -7,7 +7,7 @@ import { runGit } from '../../renderers/shared/repository-evidence.mjs';
 import { captureSources, excluded, source, tree } from './snapshot.mjs';
 
 // Bump for tokenization, capture scope, adapter or index format changes.
-const version = 'go7-py18-ts30-index3';
+const version = 'go7-py18-ts30-index4';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function tokens(value) {
@@ -22,6 +22,7 @@ export function tokens(value) {
 }
 
 const registration = /\b(?:register\w*|handle\w*|route\w*|subscribe\w*|receiver|urlpatterns|path|router|listener|consumer|on_message)\b/i;
+const boundary = /\b(\w*(?:Client|Store|Manager|Publisher|Producer|Queue|Backend|Connection)|requests|http|grpc|redis|db)\.(\w+)\s*\(/i;
 const storage = /\b(?:insert\s+into|update|from|join|table|topic|queue|publish|subscribe|channel|db_table)\b/i;
 
 async function build(session) {
@@ -108,6 +109,8 @@ async function build(session) {
     windows(lines.length);
     for (const [i, text] of lines.entries()) {
       if (text.length > 4000) continue;
+      const crossing = boundary.exec(text);
+      if (crossing) sites.push([file, i + 1, 'boundary', crossing[1] + '.' + crossing[2]]);
       const hook = registration.test(text);
       if (!hook && !storage.test(text)) continue;
       const literal = text.match(/['"`]([\w./:-]{2,100})['"`]/)?.[1] ?? text.match(/\b(?:into|update|from|join|table)\s+([\w.]+)/i)?.[1];

@@ -1,5 +1,6 @@
 import { readBatchObjects } from '../../renderers/shared/repository-evidence.mjs';
-import { repositoryIndex } from './repository-index.mjs';
+import { repositoryIndex, tokens } from './repository-index.mjs';
+import { boundaries } from './boundaries.mjs';
 import { search } from './search.mjs';
 import { displayed, preview } from './preview.mjs';
 
@@ -10,7 +11,7 @@ const range = (path, line, end) => path + ':' + line + '-' + end;
 export async function graphDraft(session) {
   const index = await repositoryIndex(session);
   const { paths, docs } = index;
-  const { ranked, scores, parts, explicit, allowed } = search(index, session);
+  const { ranked, scores, parts, terms, anchors, allowed } = search(index, session);
   if (!allowed.some(Boolean)) throw new Error('No committed sources in scope.');
   session.coverageGaps.push(...index.gaps);
   const names = new Map();
@@ -33,7 +34,11 @@ export async function graphDraft(session) {
   }
   candidates.sort((a, b) => b.weight - a.weight);
   for (const call of candidates.slice(0, 12)) ids.add(call.target);
-  const blobs = readBatchObjects(session.root, [...new Set([...ids].map(id => paths[docs[id].file].oid))], true);
+  const overview = session.type === 'architecture';
+  const crossings = overview ? boundaries(index, { allowed, terms }, session.question) : [];
+  const objects = new Set([...ids].map(id => paths[docs[id].file].oid));
+  for (const { file } of crossings) objects.add(paths[file].oid);
+  const blobs = readBatchObjects(session.root, [...objects], true);
   if (!blobs) throw new Error('Cannot read pinned dossier sources.');
   const citations = new Map(), unresolved = new Map();
   function defer(id, reason) {
@@ -42,8 +47,10 @@ export async function graphDraft(session) {
     const ref = range(paths[d.file].path, d.line, d.end);
     if (!unresolved.has(ref) || unresolved.get(ref).reason === 'additional match') unresolved.set(ref, { reason, symbol: d.qualified || d.name, expand: ref });
   }
-  const seen = new Map();
-  let budget = 34400;
+  const seen = new Map(), linesById = new Map();
+  const omitted = [];
+  const reserve = Math.min(5000, crossings.length * 240);
+  let budget = 35400 - reserve;
   for (const id of ids) {
     const d = docs[id];
     const { path, oid } = paths[d.file];
@@ -53,27 +60,65 @@ export async function graphDraft(session) {
     if (!text.trim()) continue;
     const e = { id: 'E' + (session.evidence.length + 1), path, line: d.line, end_line: d.end, text };
     if (d.end - d.line >= 60) e.hits = (d.calls ?? []).map(c => c[1]);
+    if (e.hits) {
+      const rows = text.split('\n');
+      const hits = [];
+      for (const [i, row] of rows.entries()) {
+        const words = new Set(tokens(row));
+        const mentions = [...words].filter(w => terms.has(w));
+        const score = mentions.reduce((sum, w) => sum + (anchors.has(w) ? 3 : 1), 0);
+        if (i && score) hits.push({ line: e.line + i, score });
+        if (/\b(?:config|settings|os\.Getenv|process\.env|getattr|reflect)\b/i.test(row)) e.hits.push(e.line + i);
+      }
+      // Keep the most specific branches together when even a skeleton
+      // would consume much of the pack. Never silently bridge a gap.
+      hits.sort((a, b) => b.score - a.score);
+      const oversized = Buffer.byteLength(text) > 11000;
+      if (overview) {
+        for (const [i, row] of rows.entries()) {
+          if (/\b\w*(?:client|store|queue|manager|backend)\.\w+\(/i.test(row)) e.hits.push(e.line + i);
+        }
+      }
+      for (const hit of hits.slice(0, oversized ? 10 : 6)) {
+        for (let n = hit.line - 2; n <= hit.line + 3; n++) e.hits.push(n);
+      }
+    }
     const view = preview(e);
     const cost = Buffer.byteLength(JSON.stringify(view));
-    if (cost > Math.min(10500, budget) || citations.size >= 45) {
+    if (cost > Math.min(overview && docs.length > 100 ? 4200 : 18000, budget) || citations.size >= 45) {
       defer(id, 'additional match');
       continue;
     }
     const shown = seen.get(d.file) ?? new Set();
     const visible = displayed(view);
     if (visible.every(n => shown.has(n))) continue;
+    if (visible.length < d.end - d.line + 1) omitted.push({ reason: 'omitted function lines', expand: range(path, d.line, d.end) });
+    linesById.set(id, new Set(visible));
     for (const n of visible) shown.add(n);
     seen.set(d.file, shown);
     budget -= cost;
     citations.set(id, e);
     session.evidence.push(e);
   }
+  const crossingIds = [];
+  budget += reserve;
+  for (const { file, line } of crossings) {
+    if (seen.get(file)?.has(line)) continue;
+    const { path, oid } = paths[file], blob = blobs.get(oid);
+    const lines = blob.lines ??= blob.content.split(/\r\n?|\n/);
+    const text = lines[line - 1];
+    const row = { id: 'E' + (session.evidence.length + 1), path, line, end_line: line, text };
+    const cost = Buffer.byteLength(JSON.stringify(row));
+    if (!text || cost > budget) continue;
+    budget -= cost;
+    crossingIds.push(row.id);
+    session.evidence.push(row);
+  }
   const edges = new Map();
   for (const call of candidates) {
-    if (!citations.has(call.id) || !citations.has(call.target)) continue;
+    if (!linesById.get(call.id)?.has(call.line) || !citations.has(call.target)) continue;
     const key = session.type === 'architecture' ? call.id + ':' + call.target : call;
-    if (!edges.has(key) && edges.size < 7) edges.set(key, { ...call, lines: [] });
-    edges.get(key)?.lines.push(call.line);
+    if (!edges.has(key) && edges.size < 7) edges.set(key, call);
   }
   const nodes = [], facts = [], nodeIds = new Map();
   function node(id) {
@@ -93,7 +138,6 @@ export async function graphDraft(session) {
       provenance: resolved ? 'resolved-static-call' : 'inferred', unverified: !resolved || session.type !== 'architecture' });
   }
   for (const { id, target, dynamic } of edges.values()) {
-    if (!citations.has(id) || !citations.has(target)) continue;
     edge(id, target, 'calls ' + docs[target].name, !dynamic);
   }
   if (candidates.length > edges.size) session.coverageGaps.push('Additional static calls outside candidate budget.');
@@ -104,6 +148,16 @@ export async function graphDraft(session) {
     for (const [i, row] of e.text.split('\n').entries()) {
       if (!/\b(?:config|settings|os\.Getenv|process\.env|getattr|reflect)\b/i.test(row)) continue;
       const line = e.line + i;
+      const key = /(?:settings\.|config\.|process\.env\.|os\.Getenv\(["'])([\w]+)/i.exec(row)?.[1];
+      if (key && Object.hasOwn(index.postings, key.toLowerCase())) {
+        for (const code of index.postings[key.toLowerCase()].split(',')) {
+          const other = code >>> 8;
+          const file = docs[other].file;
+          if (other === id || !allowed[file] || !/config|settings|env/i.test(paths[file].path)) continue;
+          defer(other, 'configuration for ' + key);
+          break;
+        }
+      }
       dispatch.push({ reason: 'runtime binding or configuration', at: range(e.path, line, line), evidence: e.id });
       break;
     }
@@ -118,7 +172,7 @@ export async function graphDraft(session) {
     }
     if (!d.name || completeness.length >= 8) continue;
     const callers = (d.callers ?? []).filter(([caller]) => allowed[docs[caller].file]);
-    const included = callers.filter(([caller]) => citations.has(caller));
+    const included = callers.filter(([caller, line]) => linesById.get(caller)?.has(line));
     completeness.push({ symbol: d.qualified || d.name, definition: e.id, sameName: names.get(d.name).length,
       staticSites: callers.length, included: included.length, callers: [...new Set(included.map(([caller]) => citations.get(caller).id))] });
     for (const [caller] of callers) if (!citations.has(caller)) defer(caller, 'caller');
@@ -136,15 +190,17 @@ export async function graphDraft(session) {
       .sort((a, b) => parts[i][b] - parts[i][a]).slice(0, 6).map(id => citations.get(id).id);
   }
   const sites = [];
-  for (const [file, line, kind, literal] of index.sites) {
-    if (!seen.get(file)?.has(line)) continue;
-    const match = [...citations.values()].find(e => e.path === paths[file].path && e.line <= line && e.end_line >= line);
+  for (const [fileId, line, kind, literal] of index.sites) {
+    if (!seen.get(fileId)?.has(line)) continue;
+    const id = [...citations.keys()].find(i => docs[i].file === fileId && linesById.get(i).has(line));
+    const match = citations.get(id);
     if (match) sites.push({ kind, literal, line, evidence: match.id });
     if (sites.length === 8) break;
   }
-  session.dossier = { clauses, sites, completeness, scope: 'Indexed static sites only. Runtime bindings, configuration and external writers are not established.' };
+  session.dossier = { clauses, sites, possibleBoundaries: crossingIds, completeness, scope: 'Indexed static sites only. Runtime bindings, configuration and external writers are not established.' };
   const pending = [...unresolved.values()];
   const leads = pending.filter(row => row.reason !== 'additional match');
-  session.unresolved = [...dispatch.slice(0, 4), ...new Set([...pending.slice(0, 12), ...leads.slice(0, 6)])];
+  const dynamic = leads.filter(row => row.reason === 'possible dispatch' || row.reason.startsWith('configuration for '));
+  session.unresolved = [...dispatch.slice(0, 4), ...new Set([...dynamic.slice(0, 2), ...pending.slice(0, 9), ...omitted.slice(0, 5), ...leads.slice(0, 3)])];
   return { nodes, facts };
 }
