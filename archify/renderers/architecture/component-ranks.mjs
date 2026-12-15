@@ -64,13 +64,15 @@ function side(a, b, p) {
 // Compare cheap projections before doing any text layout or routing. Give
 // priority to a visible entry, forward edges and uncluttered short spans.
 // A straight shot through a third card will need at least two extra turns.
-function cost({ nodes, links }, cols, flow) {
+// In a tight arrangement, anchor the first caller to the leading
+// edge and keep emphasized paths as close to straight as possible.
+function cost({ nodes, links }, cols, flow, anchor = false) {
   let total = 0;
   for (const n of nodes) {
     if (n.source) total += 25 * n.y;
     if (n.index === 0 && !n.sink) total += 85 * n.y;
     total += Math.abs(2 * n.x + 1 - cols) * 4;
-    if (!n.index) total += n.x * 8;
+    if (!n.index) total += n.x * (anchor ? 27 : 8);
   }
   for (let i = 0; i < links.length; i++) {
     const { a, b, repeated, reciprocal, main } = links[i];
@@ -78,6 +80,7 @@ function cost({ nodes, links }, cols, flow) {
     const span = dx * 1.6 + dy;
     total += span * (11 + repeated * 5) + span * span * 1.5;
     if (dx && dy) total += 8;
+    if (anchor && main && !reciprocal) total += (span - 1) * 32 + (dx && dy ? 25 : 0);
     if (repeated > 0) total += (dx + dy - 1) * 140 * repeated + (dx && cols > 4 ? 65 : 0);
     if (repeated > 1 && dy && cols <= 4) total += 240;
     if (!reciprocal) {
@@ -123,11 +126,14 @@ function frameBands({ groups }, lanes, extra) {
 
 // Keep outside services beside the frame they serve. A small third frame
 // can also sit beside the other two without breaking its membership.
-function sideBands({ nodes, groups }, lanes, extra, left) {
+function sideBands({ nodes, groups }, lanes, extra, left, mode) {
   const owners = groups.filter(g => g[0].frame);
   if (!owners.length) return;
   const free = nodes.filter(n => !n.frame);
-  const top = free.filter(n => !n.index || (n.source && n.out.length > 1));
+  // Leave an entry beside its destination when the alternative is a
+  // full-width row with a single distant caller.
+  const top = mode === 'inline' && free.length > 1 ? []
+    : free.filter(n => !n.index || (n.source && n.out.length > 1));
   const side = free.filter(n => !top.includes(n));
   if (!side.length && owners.length >= 3) {
     const small = [...owners].sort((a, b) => a.length - b.length)[0];
@@ -136,7 +142,8 @@ function sideBands({ nodes, groups }, lanes, extra, left) {
     side.push(...small);
   }
   if (!side.length || top.length > lanes.length) return;
-  const outside = side.length >= 6 ? [0, lanes.at(-1)] : [left ? 0 : lanes.at(-1)];
+  const split = side.length >= (mode === 'split' ? 4 : 6);
+  const outside = split ? [0, lanes.at(-1)] : [left ? 0 : lanes.at(-1)];
   const inside = lanes.filter(lane => !outside.includes(lane));
   const bands = [];
   if (top.length) bands.push(cells(top, lanes, 1, 0));
@@ -153,9 +160,9 @@ function sideBands({ nodes, groups }, lanes, extra, left) {
   return bands;
 }
 
-export function compactRanks(graph, cols, extra, flow, seed, side = false) {
+export function compactRanks(graph, cols, extra, flow, seed, { side, anchor } = {}) {
   const lanes = Array.from({ length: cols }, (_, i) => i);
-  const bands = side ? sideBands(graph, lanes, extra, seed % 2) : frameBands(graph, lanes, extra);
+  const bands = side ? sideBands(graph, lanes, extra, seed % 2, side) : frameBands(graph, lanes, extra);
   if (!bands) return;
   function swap(a, b) {
     const x = a.x, y = a.y;
@@ -169,15 +176,15 @@ export function compactRanks(graph, cols, extra, flow, seed, side = false) {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return state / 4294967296;
   }
-  const steps = side ? 4400 : 3000;
+  const steps = anchor ? 3600 : side ? 4400 : 3000;
   const snapshot = () => graph.nodes.map(({ id, x, y, frame }) => ({ id, x, y, frame }));
-  let previous = cost(graph, cols, flow), best = previous, result = snapshot();
+  let previous = cost(graph, cols, flow, anchor), best = previous, result = snapshot();
   for (let i = 0; i < steps; i++) {
     const band = bands[Math.floor(random() * bands.length)];
     const a = band[Math.floor(random() * band.length)], b = band[Math.floor(random() * band.length)];
     if (a === b || !a.id && !b.id) continue;
     swap(a, b);
-    const score = cost(graph, cols, flow);
+    const score = cost(graph, cols, flow, anchor);
     if (score < best) {
       result = snapshot();
       best = score;

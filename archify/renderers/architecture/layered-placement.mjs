@@ -81,20 +81,30 @@ export function layeredPlans(arch) {
     add('wide-captions', 148, () => compactRanks(graph, wide, 2, 2, 2));
     add('wide-captions-staggered', 166, () => layeredRanks(graph, narrow, 2));
   }
-  for (const [cols, extra, pitch] of [[wide, 2, 78], [narrow, 1, 78], [narrow, 3, 78], [wide, 3, 104]]) {
+  for (const [cols, extra, pitch] of [[wide, 2, 78], [narrow, 1, 78], [wide, 3, 104]]) {
     add('tiers-' + cols + '-' + extra, pitch, () => layeredRanks(graph, cols, extra));
   }
-  const folds = [
-    [wide, 2, 2, 78], [narrow, 1, 0.8, 104], [wide, 1, 2.5, 104], [narrow, 2, 0.5, 104],
-    [wide, 2, 0.35, 78], [wide + 1, 1, 1, 78], [narrow, 1, 2, 78], [narrow, 1, 0.25, 78],
-  ];
-  for (const [seed, [cols, extra, flow, pitch]] of folds.entries()) {
-    add('folded-tiers-' + seed, pitch, () => compactRanks(graph, cols, extra, flow, seed));
+  // Keep the number of full routing passes bounded. Compare a few
+  // longer forward hierarchies with tight tiers and with arrangements
+  // that leave a lane beside each frame for its external endpoints.
+  function fold(seed, cols, extra, flow, pitch, options = {}) {
+    const name = options.side ? 'beside-frame-' : options.anchor ? 'compact-tiers-' : 'folded-tiers-';
+    add(name + seed, pitch, () => compactRanks(graph, cols, extra, flow, seed, options));
   }
+  fold(0, wide, 2, 2, 78);
+  fold(1, narrow, 1, 0.8, 104);
+  fold(2, wide, 1, 2.5, 104);
+  fold(5, wide + 1, 1, 1, 78);
+  fold(7, narrow, 1, 0.25, 78);
+  fold(3, narrow, 0, 0.5, 94, { anchor: true });
+  fold(8, wide, 1, 0.5, 78, { anchor: true });
+  // An extra row in every narrow region quickly adds a screenful of height.
+  if (graph.groups.length <= 3) fold(11, narrow, 1, 0.7, 78, { anchor: true });
   if (arch.boundaries?.length) {
-    for (const [cols, extra, flow, pitch, seed] of [[4, 1, 0.9, 83, 9], [5, 0, 0.3, 108, 4], [5, 1, 0.9, 83, 3], [4, 1, 0.65, 83, 8]]) {
-      add('beside-frame-' + seed, pitch, () => compactRanks(graph, cols, extra, flow, seed, true));
-    }
+    fold(3, 4, 0, 0.5, 94, { side: 'inline', anchor: true });
+    fold(9, 4, 0, 0.25, 84, { side: 'top', anchor: true });
+    fold(5, 5, 1, 1, 94, { side: 'split', anchor: true });
+    fold(4, 5, 0, 0.3, 108, { side: 'top' });
   }
   return plans;
 }
