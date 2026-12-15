@@ -19,6 +19,35 @@ export function preview({ hits, text, line, ...entry }) {
   return { ...entry, line, text: result.join('\n') };
 }
 
+export const bookLimit = 60000;
+export const location = row => row.path + (row.line ? ':' + row.line + '-' + row.end_line : '');
+
+// All source lines are numbered, including empty lines and lines containing
+// Markdown fences. Numbers and omission markers are never citation content.
+export function block(row, original = row) {
+  const title = '### ' + row.id + ' ' + location(row);
+  if (row.pointer) return title + ' · ' + row.pointer + '\n\n    ' + row.text;
+  if (!row.line || row.text === undefined) {
+    return title + (row.tag ? ' · tag ' + row.tag.name : row.line ? ' · folded' : '');
+  }
+  const body = row.text === original.text
+    ? row.text.split('\n').map((line, i) => (row.line + i) + ': ' + line).join('\n')
+    : row.text;
+  return [title, '```text', body, '```'].join('\n');
+}
+
+// Keep the ordinary ranking budgets, with an independent hard stop on
+// numbered Markdown. Leave room for the pin, coverage and expansion hints.
+export function sourceBudget() {
+  let remaining = bookLimit - 6000;
+  return (row, original) => {
+    const bytes = Buffer.byteLength(block(row, original)) + 2;
+    if (bytes > remaining) return false;
+    remaining -= bytes;
+    return true;
+  };
+}
+
 export function displayed(entry) {
   if (!entry.text) return [];
   const numbered = entry.text.startsWith(entry.line + ': ');

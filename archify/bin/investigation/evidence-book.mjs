@@ -1,25 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import { graphs } from './draft.mjs';
-import { preview } from './preview.mjs';
+import { block, bookLimit, location, preview } from './preview.mjs';
 
 const cli = fileURLToPath(new URL('../archify.mjs', import.meta.url));
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
-const location = row => row.path + (row.line ? ':' + row.line + '-' + row.end_line : '');
 const list = values => values.join(', ');
-
-// All source lines are numbered, including empty lines and lines containing
-// Markdown fences. Numbers and omission markers are never citation content.
-function block(row, original) {
-  const title = '### ' + row.id + ' ' + location(row);
-  if (row.pointer) return title + ' · ' + row.pointer + '\n\n    ' + row.text;
-  if (!row.line || row.text === undefined) {
-    return title + (row.tag ? ' · tag ' + row.tag.name : row.line ? ' · folded' : '');
-  }
-  const body = row.text === original.text
-    ? row.text.split('\n').map((line, i) => (row.line + i) + ': ' + line).join('\n')
-    : row.text;
-  return [title, '```text', body, '```'].join('\n');
-}
 
 function indexNotes({ completeness, architecture, handoffs, sites, scope }) {
   const lines = ['## Static coverage', scope];
@@ -54,15 +39,54 @@ function inventoryNotes({ candidate, summary }) {
   return lines.join('\n');
 }
 
+function assemblyNotes({ scanned, eligible, roles }) {
+  const lines = ['## Assembly and deployment', '',
+    'Scanned ' + scanned + '/' + eligible + ' candidate files. Counts show cited (up to two) / shortlisted sites. '
+      + 'Verified lines are printed matches. Check guards and runtime wiring. Gaps have no printed match. '
+      + 'Append a suggested range to the session command if needed.', '',
+    '| Facet and sites | Coverage | Inspect next |', '| --- | --- | --- |'];
+  for (const { name, matches, refs, expand } of roles) {
+    lines.push('| ' + name + ' ' + refs.length + '/' + matches + ' ' + list(refs)
+      + ' | ' + (refs.length ? 'Verified lines' : 'Gap')
+      + ' | ' + (expand ? '`--expand ' + quote(expand) + '`' : '—') + ' |');
+  }
+  return lines.join('\n');
+}
+
+// Source is admitted before citation IDs and expansion ranges are created.
+// If verbose notes still overflow, drop whole notes, never part of a block.
+function render(parts, blocks, type) {
+  const full = parts.length ? parts.join('\n\n') + '\n' : '';
+  if (type !== 'architecture' || Buffer.byteLength(full) <= bookLimit) return full;
+  // The complete clauses are already printed in the opening index.
+  parts = parts.map(part => part.replace(/^(## Q\d+) .+$/, '$1'));
+  const shorter = parts.join('\n\n') + '\n';
+  if (Buffer.byteLength(shorter) <= bookLimit) return shorter;
+  const notice = 'Some summary entries have been omitted for space. All selected source blocks are shown.';
+  let room = bookLimit - Buffer.byteLength(notice) - 2;
+  for (const i of blocks) room -= Buffer.byteLength(parts[i]) + 2;
+  const compact = parts.filter((part, i) => {
+    if (blocks.has(i)) return true;
+    const bytes = Buffer.byteLength(part) + 2;
+    if (bytes > room) return false;
+    room -= bytes;
+    return true;
+  });
+  compact.splice(2, 0, notice);
+  return compact.join('\n\n') + '\n';
+}
+
 export function book(session, view, delta = false) {
   const { dossier, repository, type, extraction } = session;
-  const parts = [];
+  const parts = [], blocks = new Set();
   const originals = new Map(session.evidence.map(e => [e.id, e]));
   const entries = new Map(view.evidence.map(e => [e.id, e]));
   const clauses = [];
   function show(ids) {
     for (const id of ids) {
       if (!entries.has(id)) continue;
+      if (id === dossier?.possibleBoundaries?.[0]) parts.push('## Possible boundary calls\nCheck the target and direction before using these sites.');
+      blocks.add(parts.length);
       parts.push(block(entries.get(id), originals.get(id)));
       entries.delete(id);
     }
@@ -86,6 +110,8 @@ export function book(session, view, delta = false) {
       parts.push('- ' + q.id + ' ' + q.text + ' — ' + (refs || 'unresolved'));
       if (!ids.length) unresolved.push({ reason: q.id + ' no direct match for ' + q.text });
     }
+    const assembly = dossier?.architecture?.assembly;
+    if (assembly) parts.push(assemblyNotes(assembly));
     if (dossier) parts.push(indexNotes(dossier));
     if (session.coverageGaps.length) {
       const coarse = session.coverageGaps.filter(g => g.endsWith(': coarse scan only'));
@@ -103,11 +129,8 @@ export function book(session, view, delta = false) {
       parts.push('## ' + q.id + ' ' + q.text);
       show(ids);
     }
-    const assembly = dossier?.architecture?.assembly;
     if (assembly) {
-      parts.push('## Assembly and deployment', 'Scanned ' + assembly.scanned + '/' + assembly.eligible
-        + ' candidate files. Static clues only. Counts show referenced / shortlisted sites per role (up to four per file). Missing matches do not establish absence. Check guards and call order before inferring runtime behavior.');
-      for (const role of assembly.roles) parts.push('- ' + role.name + ' ' + role.refs.length + '/' + role.matches + ' ' + list(role.refs));
+      if (assembly.added.some(id => entries.has(id))) parts.push('## Assembly excerpts');
       show(assembly.added);
     }
     if (dossier && entries.size) parts.push('## Supporting code');
@@ -115,7 +138,7 @@ export function book(session, view, delta = false) {
   if (extraction && view.candidate && (!delta || entries.size)) parts.push(inventoryNotes(view));
   show(entries.keys());
   if (view.remaining?.length) parts.push('## Still unresolved\n' + view.remaining.map(r => '- ' + r).join('\n'));
-  return { markdown: parts.length ? parts.join('\n\n') + '\n' : '', clauses, unresolved };
+  return { markdown: render(parts, blocks, type), clauses, unresolved };
 }
 
 function lead(row) {

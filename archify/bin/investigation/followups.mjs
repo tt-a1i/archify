@@ -109,11 +109,11 @@ export function followups(session, index, results, citations, blobs, seen) {
 
 // Keep a run of neighboring methods together in one request. Expansion
 // subtracts already displayed lines, including nested declarations.
-export function nearby({ docs, paths }, ranked, seen) {
+export function nearby({ docs, paths }, ranked, seen, citations) {
   const ranges = [];
   for (const id of ranked) {
     const { file: fileId, line, end } = docs[id];
-    let start = line;
+    let start = citations.get(id)?.line ?? line;
     while (start <= end && seen.get(fileId)?.has(start)) start++;
     if (start > end) continue;
     const match = ranges.find(row => row.fileId === fileId && start <= row.end + 8 && end >= row.start - 8

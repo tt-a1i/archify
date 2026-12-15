@@ -858,6 +858,433 @@ test('coarse search reaches rare identifiers after 5000 paths and caches refinem
   assert.ok(extra.evidence.some(e => e.text.includes('def cancelVoucher')));
 });
 
+test('a Chinese architecture sentence finds a late module even after another diagram warmed the coarse index', async t => {
+  const source = 'z/collaboration.rs';
+  const { root, cwd, git } = project(t, { [source]: 'pub fn merge(edit: Edit) { replica.apply(edit); }' });
+  const oid = git('rev-parse', 'HEAD:main.ts').toString().trim();
+  const rows = Array.from({ length: 5001 }, (_, i) => '100644 ' + oid + '\ta/' + i + '.txt\n');
+  execFileSync('git', ['update-index', '--index-info'], { cwd: root, input: rows.join('') });
+  git('commit', '-qm', 'wide tree');
+  fs.writeFileSync(path.join(root, source), 'dirty');
+  const { identity } = await import('../archify/bin/investigation/snapshot.mjs');
+  const { repositoryIndex } = await import('../archify/bin/investigation/repository-index.mjs');
+  const { search } = await import('../archify/bin/investigation/search.mjs');
+  const request = { ...identity(root), scope: '.', question: '请画出多人同时编辑的架构', terms: [], entry: [] };
+  const dir = path.join(cwd, 'index');
+  await repositoryIndex({ ...request, type: 'workflow' }, dir);
+  const session = { ...request, type: 'architecture' };
+  const index = await repositoryIndex(session, dir);
+  const result = search(index, session);
+  assert.ok(result.ranked.some(id => index.paths[index.docs[id].file].path === source));
+});
+
+test('a sentence about a domain object reaches its controller and client without an entry symbol', async t => {
+  const noise = Object.fromEntries(Array.from({ length: 130 }, (_, i) =>
+    ['assets/Order' + i + '.java', 'class Order' + i + ' { String caption; }']));
+  const { root, invoke } = project(t, {
+    ...noise,
+    'billing/OrderDetails.java': 'record OrderDetails(int id) {}',
+    'billing/InvoiceController.java': 'class InvoiceController { LedgerClient client; OrderDetails show() { return client.fetch(); } }',
+    'billing/LedgerClient.java': 'class LedgerClient { Object fetch() { return transport.read(); } }',
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--brief', 'Show the services behind order details.');
+  const book = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(book, /return client\.fetch\(\)/);
+  assert.match(book, /return transport\.read\(\)/);
+});
+
+test('a rare module name reaches the client behind a controller and respects the pinned scope', async t => {
+  const noise = Object.fromEntries(Array.from({ length: 105 }, (_, i) =>
+    ['app/tables/Column' + i + '.java', 'class Column' + i + ' {}']));
+  const { root, invoke } = project(t, {
+    ...noise,
+    'app/Rebates.java': 'record Rebates(int balance) {}',
+    'app/LedgerController.java': 'class LedgerController { CreditClient credit; Rebates calculate() { return credit.issue(); } }',
+    'app/CreditClient.java': 'class CreditClient { int issue() { return rpc.post(amount); } }',
+    'legacy/CreditClient.java': 'class CreditClient { int issue() { return retired(); } }',
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--scope', 'app',
+    '--brief', 'How does the rebates module work?');
+  const markdown = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(markdown, /return credit\.issue\(\)/);
+  assert.match(markdown, /return rpc\.post\(amount\)/);
+  assert.doesNotMatch(markdown, /retired\(\)/);
+});
+
+test('a service overview connects a client to an unnamed package and a multi-service deployment', async t => {
+  const { root, invoke } = project(t, {
+    ...Object.fromEntries(Array.from({ length: 110 }, (_, i) =>
+      ['ui/Component' + i + '.ts', 'export function view() { return server.render(service, client); }'])),
+    'api/transfer.ts': 'export function transfer() { return invoiceClient.sendBatch(); }',
+    'client/invoice/README.md': '# Billing\n\nBatch jobs use a connection pool.\nTimeouts are retried.',
+    'compose.local.yml': 'services:\n  db:\n    image: sandbox\n' + '# local\n'.repeat(200),
+    'compose.release.yml': 'services:\n  gateway:\n    image: edge\n  worker:\n    image: batch-runner',
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root,
+    '--brief', '请画出各个服务如何通信和部署的架构图。');
+  const markdown = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(markdown, /invoiceClient\.sendBatch\(\)/);
+  assert.match(markdown, /Batch jobs use a connection pool/);
+  assert.match(markdown, /image: batch-runner/);
+});
+
+test('architecture facets cite the matched line and offer a working range for an unshown proxy', async t => {
+  const source = [
+    'var builder = WebApplication.CreateBuilder(args);',
+    'builder.Services.AddScoped<IOrders, Orders>();',
+    'builder.Services.AddHostedService<Consumer>();',
+    'var app = builder.Build();',
+    'app.MapPost("/order", async () => {',
+    '  await billingClient.SendAsync(invoice);',
+    '  ordersRepository.Save(order);',
+    '  jobs.Enqueue(receipt);',
+    '});',
+    'app.Run();',
+  ];
+  const { root, invoke } = project(t, {
+    'app/help.txt': 'Reference material\n'.repeat(3000),
+    'app/OrderController.cs': source.join('\n'),
+    'app/ops/nginx.conf': 'location / {\n  proxy_pass http://gateway;\n}',
+    'app/Dockerfile': 'RUN --mount=type=cache,target=/work build',
+    'app/Result.java': 'import reactor.core.publisher.Mono;',
+    'other/nginx.conf': 'proxy_pass http://unrelated;',
+  });
+  fs.writeFileSync(path.join(root, 'app/ops/nginx.conf'), 'proxy_pass http://dirty;');
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--scope', 'app', '--brief', '请画出订单处理架构。');
+  const read = () => fs.readFileSync(result.evidenceFile, 'utf8');
+  const markdown = read();
+  for (const [role, line] of [['Route mounts', 5], ['Outbound clients', 6], ['Storage drivers', 7], ['Work queues', 8]]) {
+    const row = markdown.split('\n').find(s => s.startsWith('| ' + role + ' '));
+    const id = /\b(E\d+):(\d+)/.exec(row);
+    assert.ok(id, role);
+    assert.equal(+id[2], line);
+    const block = markdown.split('### ' + id[1] + ' ')[1].split('\n```\n')[0];
+    assert.ok(block.includes(line + ': ' + source[line - 1]), role);
+  }
+  assert.match(markdown, /Cluster messaging 0\/0 .*Gap/);
+  assert.doesNotMatch(markdown, /proxy_pass|unrelated|dirty/);
+  const target = /Reverse proxy 0\/1 .*Gap.*--expand '([^']+)'/.exec(markdown)?.[1];
+  assert.equal(target, 'app/ops/nginx.conf:1-3');
+  const extra = await invoke('draft', '--session', result.session, '--expand', target);
+  assert.equal(extra.ok, true);
+  assert.match(read().slice(markdown.length), /2:   proxy_pass http:\/\/gateway;/);
+  assert.doesNotMatch(read(), /unrelated|dirty/);
+});
+
+test('the architecture reading budget includes printed line numbers and multilingual notes without hiding citable blocks', async t => {
+  const { frozenEvidence } = await import('../scripts/probes/frozen-authoring.mjs');
+  const { draft } = await import('../archify/bin/investigation/draft.mjs');
+  const { identity } = await import('../archify/bin/investigation/snapshot.mjs');
+  const { book, evidenceView } = await import('../archify/bin/investigation/evidence-book.mjs');
+  const { root } = project(t, {
+    'help.txt': 'Help text\n'.repeat(3000),
+    'orders.ts': ['saveOrder', 'submitOrder'].map(name =>
+      'export function ' + name + '() {\n' + '\n'.repeat(4800) + '  return store.save();\n}').join('\n'),
+  });
+  const session = await draft(identity(root), { type: 'architecture', question: '订单如何保存？' });
+  for (const note of ['', '找不到入口'.repeat(5000)]) {
+    session.coverageGaps = [note].filter(Boolean);
+    const { markdown } = book(session, evidenceView(session));
+    assert.ok(Buffer.byteLength(markdown) <= 60000, Buffer.byteLength(markdown));
+    const frozen = frozenEvidence(markdown, root, session.question);
+    assert.ok(frozen.visible.has('orders.ts'));
+    assert.match(markdown, /\d+: export function saveOrder\(\)/);
+    assert.match(markdown, /\d+: export function submitOrder\(\)/);
+    assert.deepEqual(new Set(frozen.evidence.map(e => e.id)), new Set(session.evidence.map(e => e.id)));
+  }
+});
+
+test('a generic global hint keeps the Chinese subject and respects an excluded topic', async t => {
+  const { root, invoke } = project(t, {
+    'help.txt': 'The service accepts requests.\n'.repeat(3000),
+    'payments/Receipt.cs': 'class Receipt { void Record() { ledger.credit(); } }',
+    'upload/Transfer.cs': 'class Transfer { void Store() { files.persist(); } }',
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root,
+    '--brief', '请画出支付流程，无需展开上传与部署。', '--terms', 'service');
+  const markdown = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(markdown, /ledger\.credit\(\)/);
+  assert.doesNotMatch(markdown, /files\.persist\(\)/);
+});
+
+test('a focused request shows a call from another module even when the subject fills the primary budget', async t => {
+  const caller = 'app/inbox.ts';
+  const { root, invoke } = project(t, {
+    'app/payment.ts': [
+      'export function acceptPayment(amount: number) {',
+      '  if (amount > 0) return bank.credit(amount);',
+      '  throw Error("amount");',
+      '}',
+      ...Array.from({ length: 100 }, (_, i) => 'export function payment' + i + '() { return bank.lookup(' + i + '); }'),
+    ].join('\n'),
+    [caller]: "import { acceptPayment } from './payment';\nexport function receive() {\n  return acceptPayment(invoice.total);\n}",
+    'old/inbox.ts': "import { acceptPayment } from '../app/payment';\nexport function retry() { return acceptPayment(retired); }",
+  });
+  fs.writeFileSync(path.join(root, caller), 'dirty');
+  const result = await invoke('draft', 'architecture', '--repo-root', root,
+    '--scope', 'app', '--brief', '请画出支付流程。');
+  const markdown = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(markdown, /return bank\.credit\(amount\)/);
+  assert.match(markdown, /3:   return acceptPayment\(invoice\.total\)/);
+  assert.match(markdown, /acceptPayment \(E\d+\).*1\/1 indexed call sites shown in E\d+/);
+  assert.doesNotMatch(markdown, /dirty|retired/);
+});
+
+test('paraphrased English and traditional Chinese requests select different modules in the same tree', async t => {
+  const { root, invoke } = project(t, {
+    'help.txt': 'Edit the page here.\n'.repeat(3000),
+    'collaboration/Rooms.cs': 'class Rooms { void Join() { replica.attach(); } }',
+    'orders/queue/Inbox.cs': 'class Inbox { void Receive() { ledger.append(); } }',
+  });
+  for (const [brief, code] of [
+    ['Show how several people edit a page together.', 'replica.attach()'],
+    ['請畫出訂單佇列從接收到處理的流程。', 'ledger.append()'],
+  ]) {
+    const result = await invoke('draft', 'architecture', '--repo-root', root, '--brief', brief);
+    const markdown = fs.readFileSync(result.evidenceFile, 'utf8');
+    assert.ok(markdown.includes(code), brief);
+    assert.ok(markdown.includes(brief.slice(0, -1)));
+  }
+});
+
+test('an overview finds storage fields and service settings while direct file requests can still inspect a test harness', async t => {
+  const fields = names => ['class Options {', ...names.map(n => '    public string ' + n + ';'), '}'].join('\n');
+  const { root, invoke } = project(t, {
+    ...Object.fromEntries(Array.from({ length: 15 }, (_, i) => ['other' + i + '/Table.cs', 'class Table {}'])),
+    'help.txt': 'Read this page first.\n'.repeat(3000),
+    'ledger/storage/schema.cs': fields(['RecordKey', 'Version', 'State', 'Transaction', 'AccountId', 'Amount',
+      'Currency', 'UserId', 'Period', 'Owner', 'Description', 'Comment', 'Timestamp']),
+    'delivery/settings.cs': fields(['Host', 'Endpoint', 'Driver', 'Connection', 'Port', 'Topic', 'Region',
+      'Subscriber', 'BatchSize', 'Deadline', 'Attempts', 'Format', 'RetryLimit']),
+    'testkit/server.ts': 'export function startServer() { return createServer(sandbox); }',
+  });
+  const read = async brief => {
+    const result = await invoke('draft', 'architecture', '--repo-root', root, '--brief', brief);
+    return fs.readFileSync(result.evidenceFile, 'utf8');
+  };
+  const overview = await read('Give me a system architecture overview.');
+  assert.match(overview, /public string RecordKey/);
+  assert.match(overview, /public string Endpoint/);
+  const modules = overview.split('## Subsystems and wiring')[1].split('\n## ')[0];
+  assert.match(modules, /ledger\/storage\/schema\.cs/);
+  assert.match(modules, /delivery\/settings\.cs/);
+  assert.doesNotMatch(modules, /(?:imports ledger|imports delivery)/);
+  assert.doesNotMatch(overview, /testkit\/|createServer\(sandbox\)/);
+  assert.match(await read('How does testkit/server.ts work?'), /createServer\(sandbox\)/);
+});
+
+test('license trimming preserves inline code and pinned line numbers and still allows explicit header expansion', async t => {
+  const { root, invoke } = project(t, {
+    'help.txt': 'Notes\n'.repeat(3000),
+    'payment/Invoice.java': '/*\n * Copyright Example\n */\npackage billing;\nclass Invoice { int amount; }',
+    'payment/Receipt.java': '/* License */ class Receipt { int total; }',
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--brief', 'How does payment work?');
+  const read = () => fs.readFileSync(result.evidenceFile, 'utf8');
+  const book = read();
+  assert.match(book, /4: package billing;\n5: class Invoice/);
+  assert.match(book, /1: \/\* License \*\/ class Receipt/);
+  assert.doesNotMatch(book, /Copyright Example|payment\/Invoice\.java:1-/);
+  fs.writeFileSync(path.join(root, 'payment/Invoice.java'), 'dirty');
+  await invoke('draft', '--session', result.session, '--expand', 'payment/Invoice.java:1-5');
+  const delta = read().slice(book.length);
+  assert.match(delta, /2:  \* Copyright Example/);
+  assert.doesNotMatch(delta, /package billing|dirty/);
+});
+
+test('a large implementation leaves room for its importing API handler and request guard', async t => {
+  const { root, invoke } = project(t, {
+    'services/payment.ts': Array.from({ length: 90 }, (_, i) => [
+      'export function processPayment' + i + '(invoice: Invoice) {',
+      '  const payment = invoice.amount;',
+      '  return ledger.post(payment);',
+      '}',
+    ].join('\n')).join('\n'),
+    'api/transactions.ts': [
+      "import { processPayment0 } from '../services/payment';",
+      'export function requestPayment(invoice: Invoice) {',
+      '  if (!invoice.approved) return reject();',
+      ...Array.from({ length: 24 }, (_, i) => '  validate(invoice.items[' + i + ']);'),
+      '  return processPayment0(invoice);',
+      '}',
+    ].join('\n'),
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--brief', 'How are payments processed?');
+  const book = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(book, /if \(!invoice\.approved\) return reject\(\)/);
+  assert.match(book, /return processPayment0\(invoice\)/);
+  assert.match(book, /return ledger\.post\(payment\)/);
+});
+
+test('assembly recognizes native entry points and configuration keys without treating prose as wiring', async t => {
+  const { root, invoke } = project(t, {
+    'app/main.cpp': [
+      '// Read from the local mirror.',
+      '/* register("old") */',
+      'int main(int argc, char **argv) {',
+      '  return serve();',
+      '}',
+    ].join('\n'),
+    'app/appsettings.json': '{\n  "ConnectionStrings": {}\n}',
+    'app/config/runtime.exs': 'config :ledger, port: System.fetch_env!("PORT")',
+    'app/routes.php': "Route::get('/orders', Orders::class);",
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--scope', 'app', '--brief', 'Show the startup architecture.');
+  const book = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(book, /Process entry 1\/1 E\d+:3 /);
+  assert.match(book, /Storage drivers 1\/1 E\d+:2 /);
+  assert.match(book, /Environment and defaults 1\/1 E\d+:1 /);
+  assert.match(book, /Route mounts 1\/1 E\d+:1 /);
+  assert.match(book, /- registration \/orders in E/);
+  assert.doesNotMatch(book, /- storage the |^- registration old /m);
+});
+
+test('a scope containing only deployment files can provide pinned architecture evidence', async t => {
+  const { root, invoke } = project(t, {
+    'ops/Procfile': 'web: run-server\nworker: listen-queue',
+    'ops/worker.service': '[Service]\nExecStart=/opt/work',
+    'other/Procfile': 'web: unrelated',
+  });
+  fs.writeFileSync(path.join(root, 'ops/Procfile'), 'web: dirty');
+  const args = ['draft', 'architecture', '--repo-root', root, '--brief', '后台进程如何部署？', '--scope'];
+  const result = await invoke(...args, 'ops');
+  assert.equal(result.ok, true);
+  const book = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(book, /Q1 后台进程如何部署 — E\d+/);
+  assert.match(book, /worker: listen-queue/);
+  assert.match(book, /ExecStart=\/opt\/work/);
+  assert.doesNotMatch(book, /unrelated|dirty|main\.ts/);
+  assert.equal((await invoke(...args, 'missing')).ok, false);
+});
+
+test('the import cited for a subsystem dependency belongs to the requested operation', async t => {
+  const { pack } = await proposal(t, 'architecture', 'Show the checkout process.', {
+    'api/admin.ts': "import { reset } from '../storage/reset';\nexport function clear() { reset(); }",
+    'api/checkout.ts': "import { debit } from '../storage/accounts';\nexport function checkout() { debit(); }",
+    'storage/reset.ts': 'export function reset() { records.clear(); }',
+    'storage/accounts.ts': 'export function debit() { credit.withdraw(); }',
+  });
+  const edge = pack.dossier.architecture.dependencies.find(e => e.from === 'api' && e.to === 'storage');
+  assert.equal(edge.imports, 2);
+  assert.match(pack.evidence.find(e => e.id === edge.evidence).text, /import \{ debit \}/);
+});
+
+test('wiring phrases lead to code for each clause without naming the framework or identifiers', async t => {
+  const files = {
+    'platform/Providers.cs': 'builder.Services.AddSingleton<IOrders, Orders>();',
+    'platform/Defaults.cs': 'var limit = System.Environment.GetEnvironmentVariable("LIMIT");',
+    'platform/Endpoints.cs': 'router.MapPost("/batch", receive);',
+  };
+  for (const brief of [
+    '請畫出依賴注入、環境變數、路由的關係。',
+    'Show dependency injection, environment variables, and routing.',
+  ]) {
+    const { pack } = await proposal(t, 'architecture', brief, files);
+    for (const [i, file] of Object.keys(files).entries()) {
+      const refs = pack.dossier.clauses['Q' + (i + 1)];
+      assert.ok(pack.evidence.some(e => refs.includes(e.id) && e.path === file), brief + ' ' + file);
+    }
+  }
+});
+
+test('a printed enqueue and channel subscription lead to the task and matching publisher', async t => {
+  const { root, invoke } = project(t, {
+    'api/orders.py': [
+      'def submit_order(order):',
+      '    return generate_report.apply_async([order])',
+      'async def watch_order(channel, order):',
+      '    await bus.group_add("invoice_updates", channel)',
+      ...Array.from({ length: 90 }, (_, i) => 'def order_' + i + '(order):\n    return order.index'),
+    ].join('\n'),
+    'jobs/batch.py': '@shared_task(bind=True)\ndef generate_report(self, data):\n    return render(data)',
+    'messaging/status.py': 'def progress(data):\n    async_to_sync(bus.group_send)("invoice_updates", data)',
+    'messaging/other.py': 'def change(data):\n    async_to_sync(bus.group_send)("other_updates", data)',
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--brief', '画出订单架构。');
+  const book = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(book, /generate_report\.apply_async/);
+  assert.match(book, /def generate_report\(self, data\)/);
+  assert.match(book, /Possible publish generate_report from E\d+:2 to E\d+:1 \(unverified\)/);
+  assert.match(book, /group_send\)\("invoice_updates"/);
+  assert.doesNotMatch(book, /other_updates/);
+});
+
+test('task dispatch follows one in-scope subscription and leaves ambiguous destinations open', async t => {
+  const { root, invoke } = project(t, {
+    'api/orders.py': [
+      'def submit_order(order):',
+      '    return render_receipt.delay(order)',
+      ...Array.from({ length: 90 }, (_, i) => 'def order_' + i + '(order):\n    return order.index'),
+    ].join('\n'),
+    'api/jobs/batch.py': '@shared_task(bind=True)\ndef render_receipt(self, data):\n    return render(data)',
+    'archive/jobs.py': '@shared_task(bind=True)\ndef render_receipt(self, data):\n    return replay(data)',
+  });
+  const read = async scope => {
+    const result = await invoke('draft', 'architecture', '--repo-root', root, '--scope', scope, '--brief', '画出订单架构。');
+    return fs.readFileSync(result.evidenceFile, 'utf8');
+  };
+  const scoped = await read('api');
+  assert.match(scoped, /Work queues .*E\d+:2\b/);
+  assert.match(scoped, /Possible publish render_receipt from E\d+:2 to E\d+:1 \(unverified\)/);
+  assert.doesNotMatch(scoped, /replay\(data\)/);
+  const broad = await read('.');
+  assert.match(broad, /render_receipt\.delay\(order\)/);
+  assert.doesNotMatch(broad, /\| Dispatch targets /);
+  assert.doesNotMatch(broad, /(?:replay|render)\(data\)/);
+});
+
+test('an event type on a shared channel leads to the matching receiver and its permission guard', async t => {
+  const filler = '# unrelated\n'.repeat(28);
+  const { root, invoke } = project(t, {
+    'services/billing.py': [
+      'def send(bus, message):',
+      '    bus.publish("invoice_events", message)',
+      filler,
+      'def notify(bus, record):',
+      '    send(bus, {"type": "receipt.ready", "data": record})',
+    ].join('\n'),
+    'views/payment.py': [
+      'def open_payment(bus):',
+      '    bus.subscribe("invoice_events")',
+      filler,
+      'def receipt_ready(event):',
+      '    if can_view(event):',
+      '        socket.write(event)',
+    ].join('\n'),
+    'help.txt': 'Help pages\n'.repeat(3000),
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--brief', '画出支付架构。');
+  const book = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(book, /Event payloads and handlers 2\/2 E\d+:\d+, E\d+:\d+/);
+  assert.match(book, /"type": "receipt.ready"/);
+  assert.match(book, /def receipt_ready\(event\):\n\d+:     if can_view\(event\)/);
+});
+
+test('an architecture summary distinguishes wiring from log messages and similarly named helpers', async t => {
+  const { root, invoke } = project(t, {
+    'app/status.ts': [
+      'export function report(ctx, doc) {',
+      '  console.warn("No celery workers responded to ping");',
+      '  console.error("Cannot connect to the database: retry later");',
+      '  console.log("Available providers: unknown");',
+      '  if (cluster.isWorker) ctx.serverError("unavailable");',
+      '  if (client.acceptsEvent(doc)) record(doc);',
+      '  return doc.withPublishedFilter();',
+      '}',
+      'export const path = "images";',
+      'export const update = "draft";',
+    ].join('\n'),
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--scope', 'app', '--brief', 'Show the system architecture.');
+  const book = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(book, /ctx\.serverError/);
+  for (const name of ['Process entry', 'Worker boot', 'Registration and DI', 'Storage drivers', 'Cluster messaging', 'Work queues', 'Outbound clients']) {
+    const row = book.split('\n').find(line => line.startsWith('| ' + name + ' '));
+    assert.match(row, /0\/0 .*Gap/, row);
+  }
+  assert.doesNotMatch(book, /- registration images |^- storage draft /m);
+});
+
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
   const { root, cwd, invoke } = project(t);
   const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],

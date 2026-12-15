@@ -1,3 +1,5 @@
+import { architectureText, architectureWords, framing, naturalArchitecture, splitRequest, wiringWords } from './architecture-query.mjs';
+import { components } from './boundaries.mjs';
 import { traceRequests } from './dispatch.mjs';
 import { locality } from './locality.mjs';
 import { anchorScores, entrySeeds, hints } from './anchors.mjs';
@@ -24,9 +26,11 @@ const concepts = {
   注册: 'register registry', 迁移: 'migration migrations', 订阅者: 'subscriber', 发布: 'publish', 消息: 'message topic',
 };
 const stop = /^(the|and|for|with|from|how|show|this|that|what|are|does|or|to|by|on|at|as|an|of|is|in|it|diagram|draw)$/;
-function query(text) {
+function query(text, natural) {
+  if (natural) text = architectureText(text);
   if (/不必展开|可以不展开|无需展开|^exclude\b/i.test(text)) return new Set();
   const terms = new Set(tokens(text).filter(t => !stop.test(t)));
+  if (natural) for (const word of wiringWords(text)) terms.add(word);
   for (const [key, values] of Object.entries(concepts)) {
     if (text.includes(key)) for (const value of values.split(' ')) terms.add(value);
   }
@@ -58,15 +62,49 @@ export function search(index, session) {
   const { paths, docs, postings } = index;
   const coverage = session.coverage ?? [{ id: 'Q1', text: session.question }];
   const groups = session.hints ?? hints(session.terms, coverage);
-  const clauses = coverage.map(q => query(q.text));
-  const [positive, negative = ''] = session.question.split(/(?:不必展开|可以不展开|无需展开|\bexcluding\b|\bexclude\b)/i);
+  const allowed = paths.map(p => inSubtree(p, session.scope ?? '.'));
+  const natural = naturalArchitecture(session);
+  const clauses = coverage.map(q => query(q.text, natural));
+  const [positive, negative = ''] = splitRequest(session.question);
   const literal = new Set(tokens(positive));
   const exclude = new Set(tokens(negative).filter(t => !literal.has(t)));
+  // Keep the first topical clause distinct. Later mentions of authorization,
+  // storage or notifications should not change the subject of the diagram.
+  let subjects;
+  if (natural) {
+    const include = architectureWords(positive);
+    if (negative) {
+      for (const word of [...query(negative, true), ...architectureWords(negative)]) exclude.add(word);
+      for (const word of [...query(positive, true), ...include, ...literal]) exclude.delete(word);
+    }
+    for (const [i, clause] of clauses.entries()) {
+      const words = [...architectureWords(coverage[i].text)].filter(t => include.has(t));
+      for (const word of words) clause.add(word);
+      if (words.length) subjects ??= new Set(words);
+    }
+    const hint = groups.global.join(' ');
+    for (const term of wiringWords(hint)) clauses[0].add(term);
+    const hinted = architectureWords(hint);
+    if (hinted.size) {
+      subjects ??= hinted;
+      for (const term of hinted) clauses[0].add(term);
+    }
+    // A project-specific noun may have no translation. Trust it if it
+    // names a small set of files or declarations in the index.
+    if (!subjects) {
+      const wiring = wiringWords(positive);
+      const names = [...literal].filter(t => {
+        if (t.length < 4 || stop.test(t) || framing.test(t) || wiring.has(t) || !Object.hasOwn(postings, t)) return false;
+        const hits = postings[t].split(',');
+        return hits.length < docs.length / 10 && hits.some(code => (code & 192) && allowed[docs[code >>> 8].file]);
+      });
+      if (names.length) subjects = new Set(names);
+    }
+  }
   for (const clause of clauses) for (const t of exclude) clause.delete(t);
   const terms = new Set(clauses.flatMap(c => [...c]));
-  const allowed = paths.map(p => inSubtree(p, session.scope ?? '.'));
   const explicit = new Set();
-  const question = [session.question, ...groups.all].join(' ');
+  const question = [natural ? positive : session.question, ...groups.all].join(' ');
   const weight = paths.map(({ path }, i) => {
     if (!allowed[i]) return 0;
     if (question.includes(path)) { explicit.add(i); return 1; }
@@ -240,11 +278,19 @@ export function search(index, session) {
       }
     }
   }
-  const result = { ranked: [...new Set([...entries, ...ranked])], scores, parts, allowed, terms, anchors, entries, exclude };
-  const localOrder = locality(index, session, result, groups, matches);
+  const result = { ranked: [...new Set([...entries, ...ranked])], scores, parts, clauses, allowed, terms, anchors, entries, exclude, subjects, natural };
+  // Preserve a supplied path, entry or exact compound declaration as
+  // the traversal seed instead of inferring an unrelated component.
+  const subject = natural ? positive : session.question;
+  const identifiers = new Set(subject.match(/[A-Za-z_]\w*/g));
+  const concrete = entries.length || (natural && explicit.size)
+    || docs.some(d => allowed[d.file] && identifiers.has(d.name) && /[a-z][_A-Z]/.test(d.name));
+  const localOrder = !concrete && locality(index, session, result, groups, matches, natural ? architectureText(subject) : subject);
   if (localOrder) {
     result.focused = true;
     result.ranked = localOrder;
+  } else if (natural && !concrete && n > 100) {
+    return components(index, result);
   }
   if (session.type === 'sequence') result.ranked = traceRequests(index, result);
   return result;
