@@ -10,7 +10,7 @@ import { runRendererInProcess } from './helpers/cli.mjs';
 
 const renderer = fileURLToPath(new URL('../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
 
-async function layout(t, groups, links) {
+async function layout(t, groups, links, labels = ['Read status', 'Write events', 'Listen', 'List items']) {
   const dir = mkdtempSync(join(tmpdir(), 'archify-tiers-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const spec = {
@@ -18,7 +18,7 @@ async function layout(t, groups, links) {
     meta: { title: 'Services', output: 'chart.html', quality_profile: 'showcase' },
     components: groups.flatMap(([type, ids]) => ids.map(id => ({ id, type, label: id.toUpperCase(), sublabel: 'Read data' }))),
     boundaries: groups.filter(([, , label]) => label).map(([, wraps, label]) => ({ kind: 'region', label, wraps })),
-    connections: links.map(([from, to], i) => ({ from, to, label: ['Read status', 'Write events', 'Listen', 'List items'][i % 4] })),
+    connections: links.map(([from, to], i) => ({ from, to, label: labels[i % labels.length] })),
   };
   const input = join(dir, 'input.json');
   writeFileSync(input, JSON.stringify(spec));
@@ -72,6 +72,24 @@ test('a framed service pair faces shared dependencies without stretching either 
   const endpoints = connections.filter(c => c.to === 'api' || c.from === 'api')
     .map(c => c.points.at(c.to === 'api' ? -1 : 0));
   assert.equal(new Set(endpoints.map(String)).size, endpoints.length);
+});
+
+test('long request and reply labels follow separate shafts with shared stores between their callers', async t => {
+  const stores = ['sql', 'objects', 'cache'];
+  const consumers = ['east', 'west', 'north', 'south', 'cloud'];
+  const { cards, connections: [request, reply] } = await layout(t, [
+    ['frontend', ['browser']], ['backend', ['api', 'worker']], ['database', stores], ['external', consumers],
+  ], [
+    ['browser', 'api'], ['api', 'browser'],
+    ...stores.flatMap(id => [['api', id], ['worker', id]]), ...consumers.map(id => ['worker', id]),
+  ], ['Prepare a receipt for this inventory batch', 'Notify the store manager when the inventory receipt is ready']);
+  for (const id of stores) assert.ok(cards.api.x < cards[id].x && cards[id].x < cards.worker.x);
+  assert.equal(request.points.length, 2);
+  assert.equal(reply.points.length, 2);
+  const distance = (label, edge) => Math.abs(label[0] - edge.points[0][0]);
+  for (const [own, other] of [[request, reply], [reply, request]]) {
+    assert.ok(distance(own.labelAt, own) < distance(own.labelAt, other));
+  }
 });
 
 test('relocating a two-line caption keeps both baselines within the final mask', () => {

@@ -2,8 +2,6 @@ import { pairedChannels, refineTracks } from '../shared/side-channels.mjs';
 import { bankShift, channelPaths, fitPorts } from './architecture-channels.mjs';
 import { labelStation, tierCards } from './layered-text.mjs';
 
-const rim = 36;
-
 // Some diagrams describe just one service group and its dependencies.
 // Keep intact outer frames on opposite sides. Without outer frames, split
 // peers by the inversions they introduce among the service ports.
@@ -41,28 +39,24 @@ export function peerColumns({ nodes, groups }, [a, b]) {
   return [sides[0], center, sides[1]];
 }
 
-function peerTracks(columns, index, connections) {
-  const bank = columns[index];
+export function peerTracks(center, bank, sign, edges, rim) {
   const peers = new Set(bank.map(c => c.id));
-  const edges = connections.filter(e => peers.has(e.from) || peers.has(e.to));
   const measure = edge => {
-    const center = peers.has(edge.from) ? edge.to : edge.from;
-    const count = edges.filter(p => p.from === center || p.to === center).length;
+    const hub = peers.has(edge.from) ? edge.to : edge.from;
+    const count = edges.filter(p => p.from === hub || p.to === hub).length;
     const label = labelStation(edge, 192) ?? { width: 0, height: 6, parts: [] };
     // Reserve extra clearance for arrows arriving at a crowded hub.
-    const portPitch = center === edge.to ? 16 : Math.max(10, Math.min(18, 60 / Math.max(1, count - 1)));
+    const portPitch = hub === edge.to ? 16 : Math.max(10, Math.min(18, 60 / Math.max(1, count - 1)));
     return { ...label, width: label.width + rim, labelPitch: label.height + 5, portPitch };
   };
   // Separate measurement rows keep the central cards independent of the
   // label reservations on both sides.
-  const rows = (index ? [columns[1], bank] : [bank, columns[1]]).map(group => group.map(c => ({ ...c })));
-  const { channels, gap } = pairedChannels(rows, edges, measure, true, index ? 'right' : 'left', true);
-  return { bank, channels, gap, sign: index ? 1 : -1 };
+  const rows = (sign > 0 ? [center, bank] : [bank, center]).map(group => group.map(c => ({ ...c })));
+  const { channels, gap } = pairedChannels(rows, edges, measure, true, sign > 0 ? 'right' : 'left', true);
+  return { bank, channels, gap, sign };
 }
 
-function compactTracks({ bank, channels, sign, gap }, boxes, space) {
-  const delta = sign * bankShift(boxes, channels, 100);
-  for (const b of bank) { b.y += delta; b.cy += delta; }
+export function compactTracks({ channels, sign, gap }, boxes, space) {
   refineTracks(channels, gap, id => boxes.get(id).cy);
   // Disjoint vertical spans can reuse a track on the service side,
   // leaving the opposite end clear for the full caption.
@@ -82,7 +76,12 @@ export function placePeers(arch, groups, width) {
   const boxes = tierCards(arch.components, width, 72);
   if (!boxes) return;
   const columns = groups.map(group => group.map(n => boxes.get(n.id)));
-  const pairs = [0, 2].map(i => peerTracks(columns, i, arch.connections));
+  const rim = 36;
+  const pairs = [0, 2].map(i => {
+    const ids = new Set(columns[i].map(c => c.id));
+    const edges = arch.connections.filter(e => ids.has(e.from) || ids.has(e.to));
+    return peerTracks(columns[1], columns[i], i - 1, edges, rim);
+  });
   const channels = new Map(pairs.flatMap(p => [...p.channels]));
   const heights = new Map();
   const gap = Math.floor((1316 - width * 3) / 2);
@@ -104,7 +103,11 @@ export function placePeers(arch, groups, width) {
       y += heights.get(box) + pitch;
     }
   }
-  for (const pair of pairs) compactTracks(pair, boxes, gap);
+  for (const pair of pairs) {
+    const delta = pair.sign * bankShift(boxes, pair.channels, 100);
+    for (const b of pair.bank) { b.y += delta; b.cy += delta; }
+    compactTracks(pair, boxes, gap);
+  }
   const dy = 54 - Math.min(...[...boxes.values()].map(c => c.cy - heights.get(c) / 2));
   for (const b of boxes.values()) { b.y += dy; b.cy += dy; }
   return { boxes, router: channelPaths(channels, boxes, rim) };
@@ -113,7 +116,7 @@ export function placePeers(arch, groups, width) {
 // Two services that share many dependencies can face each other across
 // those dependencies. Keep private satellites on the outside and leave
 // the busiest shared node an open face for its own branch.
-export function sharedRanks({ nodes }, [right, left], common, inset) {
+export function sharedDependencies({ nodes }, [right, left], common) {
   const adjacent = (a, b) => a.in.includes(b) || a.out.includes(b);
   const degree = n => n.in.length + n.out.length;
   const shared = [...common].sort((a, b) => degree(a) - degree(b));
@@ -124,6 +127,11 @@ export function sharedRanks({ nodes }, [right, left], common, inset) {
   const extra = peers.filter(n => !first.includes(n) && !last.includes(n));
   const branch = extra.filter(n => adjacent(n, busy)).sort((a, b) => degree(b) - degree(a));
   const leaves = extra.filter(n => !branch.includes(n));
+  if (first.some(n => last.includes(n))) return;
+  return { first, last, left, right, shared, branch, leaves };
+}
+
+export function sharedRanks({ first, last, left, right, shared, branch, leaves }, inset) {
   const base = Math.max(first.length + 2, shared.length - 1, Math.floor(last.length / 2));
   if (branch.length > 3 || leaves.length > 4 || last.length < inset || inset >= base) return;
   const rows = Array.from({ length: Math.max(last.length, base + 3) }, () => []);
@@ -136,6 +144,6 @@ export function sharedRanks({ nodes }, [right, left], common, inset) {
   last.slice(0, inset).forEach((n, k) => add(n, 2, k));
   branch.forEach((n, k) => add(n, k, base + 1));
   leaves.forEach((n, k) => add(n, k, base + 2));
-  if (rows.flat().length !== nodes.length || rows.some(row => new Set(row.map(n => n.x)).size !== row.length)) return;
+  if (rows.some(row => new Set(row.map(n => n.x)).size !== row.length)) return;
   return rows.filter(row => row.length);
 }

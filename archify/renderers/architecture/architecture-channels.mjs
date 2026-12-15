@@ -296,8 +296,7 @@ export function textChannels(components, connections, compose, frames = [], { pa
   if (fonts.title <= 14 && fonts.detail <= 11) return { next: { ...next, channelFont: 11 }, candidate: router };
 }
 
-export function channelPaths(channels, boxes, inset) {
-  const paths = new Map();
+export function channelPaths(channels, boxes, inset, paths = new Map()) {
   for (const [edge, track] of channels) {
     const from = boxes.get(edge.from), to = boxes.get(edge.to);
     const { points, label, fromSide, toSide } = channelRoute(track, from, to);

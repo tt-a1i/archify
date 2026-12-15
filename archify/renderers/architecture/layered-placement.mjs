@@ -1,9 +1,10 @@
 import { usesAutomaticLayout } from '../shared/automatic-layout.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { architectureGraph, compactRanks, layeredRanks } from './component-ranks.mjs';
+import { placeDependencies } from './dependency-columns.mjs';
 import { routeLayers } from './layered-routing.mjs';
 import { tierCards } from './layered-text.mjs';
-import { peerColumns, placePeers, sharedRanks } from './peer-columns.mjs';
+import { peerColumns, placePeers, sharedDependencies, sharedRanks } from './peer-columns.mjs';
 
 // Use the same width within a drawing and align card centers within each
 // tier. Only the actual text contributes to a card's height.
@@ -45,7 +46,7 @@ export function layeredPlans(arch) {
     plans.push([name, () => {
       const ranks = place();
       if (!ranks) return;
-      const key = JSON.stringify([pitch, ranks.map(row => row.map(n => [n.index ?? n.id, n.x]))]);
+      const key = JSON.stringify([pitch, ranks.map(row => row.map(n => [n.id, n.x]))]);
       if (seen.has(key)) return;
       seen.add(key);
       const layout = measure(arch.components, ranks, pitch);
@@ -54,13 +55,16 @@ export function layeredPlans(arch) {
       if (router) return { boxes: layout.boxes, router };
     }]);
   }
+  const longest = Math.max(...arch.connections.map(e => minimumNodeTextWidth(e.label, 11)));
   const hubs = graph.nodes.filter(n => n.out.length >= 3).sort((a, b) => b.out.length - a.out.length);
   const common = hubs[1]?.out.filter(n => hubs[0].out.includes(n));
   if (common?.length >= 3) {
     const peers = peerColumns(graph, hubs);
     if (peers) return [216, 236, 208].map(width => ['facing-peers-' + width, () => placePeers(arch, peers, width)]);
-    if (!arch.boundaries?.length) {
-      for (const inset of [1, 2]) add('shared-dependencies-' + inset, 60, () => sharedRanks(graph, hubs, common, inset));
+    const split = !arch.boundaries?.length && sharedDependencies(graph, hubs, common);
+    if (split) {
+      for (const inset of [1, 2]) add('shared-dependencies-' + inset, 60, () => sharedRanks(split, inset));
+      if (longest > 2 * 160) plans.push(['dependency-columns', () => placeDependencies(arch, split)]);
     }
   }
   // Compare a depth-first hierarchy with shorter folded layouts. Limit
@@ -68,7 +72,7 @@ export function layeredPlans(arch) {
   const wide = arch.components.length > 12 ? 5 : 4, narrow = wide - 1;
   // Captions too long for even four ordinary lines need room in the
   // vertical gaps between tiers. Leave space for a second line of traffic.
-  if (arch.connections.some(e => minimumNodeTextWidth(e.label, 11) > 4 * 160)) {
+  if (longest > 4 * 160) {
     add('wide-captions', 148, () => compactRanks(graph, wide, 2, 2, 2));
     add('wide-captions-staggered', 166, () => layeredRanks(graph, narrow, 2));
   }
