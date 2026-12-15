@@ -324,10 +324,23 @@ function separateNegativeBarLabels(svg) {
       } else cursor += 1;
     }
     if (titlesEnd > titlesAt) {
-      const moved = next.slice(titlesAt, titlesEnd)
-        .replace(/translate\(([\d.-]+),([\d.-]+)\)/gu, (_, x, y) => `translate(${chartNumber(Number(x) - shift)},${y})`)
-        .replace(/<text x="([\d.-]+)" y="([\d.-]+)" text-anchor="middle" writing-mode="vertical-rl">/gu,
-          (_, x, y) => `<text x="${chartNumber(Number(x) - shift)}" y="${y}" text-anchor="middle" writing-mode="vertical-rl">`);
+      const block = next.slice(titlesAt, titlesEnd);
+      let moved = '', cursor = 0;
+      for (const tag of openingTags(block)) {
+        const attributes = quotedAttributes(tag.raw);
+        let raw = tag.raw;
+        if (attributes.has('transform')) {
+          const transform = attributes.get('transform')
+            .replace(/translate\(([\d.-]+),([\d.-]+)\)/gu, (_, x, y) => `translate(${chartNumber(Number(x) - shift)},${y})`);
+          raw = raw.replace(/(\s)transform="[^"]*"/u, `$1transform="${transform}"`);
+        }
+        if (attributes.has('x') && attributes.get('text-anchor') === 'middle' && attributes.get('writing-mode') === 'vertical-rl') {
+          raw = raw.replace(/(\s)x="[^"]*"/u, `$1x="${chartNumber(Number(attributes.get('x')) - shift)}"`);
+        }
+        moved += block.slice(cursor, tag.start) + raw;
+        cursor = tag.start + tag.raw.length;
+      }
+      moved += block.slice(cursor);
       next = next.slice(0, titlesAt) + moved + next.slice(titlesEnd);
     }
   }

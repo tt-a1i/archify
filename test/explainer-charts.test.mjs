@@ -388,6 +388,32 @@ test('a shifted category name keeps the axis title beside it', async () => {
   assert.ok(Math.abs(cjkAfter.gap - cjkBefore.gap) < 0.05, 'the upright title keeps its gap beside the name');
 });
 
+test('a shifted axis title keeps literal translate text in its label', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const drawn = (title, name, value) => compileExplainerChart(`xychart-beta horizontal\n  x-axis "${title}" ["${name}"]\n  y-axis "Latency" -40 --> 40\n  bar [${value}]\n`);
+  const titleGap = (svg, titlePattern, name, literal) => {
+    assert.ok(svg.includes(`>${literal}</text>`), `label text stays ${literal}`);
+    const title = Number(svg.match(titlePattern)?.[1]);
+    const label = Number(svg.match(new RegExp(`<text x="([\\d.-]+)" y="[\\d.]+" text-anchor="end">${name}</text>`))?.[1]);
+    assert.ok(Number.isFinite(title) && Number.isFinite(label), name);
+    return { title, gap: label - title };
+  };
+  const latinPositive = drawn('translate(10,20)', 'API', 40);
+  const latinNegative = drawn('translate(10,20)', 'API', -40);
+  const latinBefore = titleGap(latinPositive.svg, /transform="translate\(([\d.-]+),/u, 'API', 'translate(10,20)');
+  const latinAfter = titleGap(latinNegative.svg, /transform="translate\(([\d.-]+),/u, 'API', 'translate(10,20)');
+  assert.ok(latinAfter.title < latinBefore.title, 'the rotated title still moves left with the name');
+  assert.ok(Math.abs(latinAfter.gap - latinBefore.gap) < 0.05, 'the moved title keeps its gap beside the name');
+
+  const cjkPositive = drawn('服务 translate(10,20)', '接口', 40);
+  const cjkNegative = drawn('服务 translate(10,20)', '接口', -40);
+  const upright = /<text x="([\d.-]+)" y="[\d.-]+" text-anchor="middle" writing-mode="vertical-rl">/u;
+  const cjkBefore = titleGap(cjkPositive.svg, upright, '接口', '服务 translate(10,20)');
+  const cjkAfter = titleGap(cjkNegative.svg, upright, '接口', '服务 translate(10,20)');
+  assert.ok(cjkAfter.title < cjkBefore.title, 'the upright title still moves left with the name');
+  assert.ok(Math.abs(cjkAfter.gap - cjkBefore.gap) < 0.05, 'the moved upright title keeps its gap beside the name');
+});
+
 test('a crowded label keeps dollar signs instead of treating them as replacements', async () => {
   const { chartFromData, compileExplainerChart } = await import('../archify/explainer/charts.mjs');
   const built = chartFromData(Buffer.from([
