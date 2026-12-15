@@ -43,3 +43,13 @@ export function scoreDraft(refs, outputs, readSource) {
   const percent = count => +(100 * count / total).toFixed(1);
   return { total, hits, exact: percent(hits), within10: percent(hits + near), omitted: percent(omitted) };
 }
+
+// Score the actual rendered blocks. Headings, lead references and session
+// ranges cannot earn credit without visible, verbatim source lines.
+export function markdownEvidence(markdown) {
+  const entries = [];
+  for (const [, id, path, first, last, text] of markdown.matchAll(/^### (E\d+) (.+):(\d+)-(\d+)\n```text\n([\s\S]*?)\n```$/gm)) {
+    entries.push({ id, path, line: +first, end_line: +last, text });
+  }
+  return entries;
+}
