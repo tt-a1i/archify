@@ -19,7 +19,8 @@ function options(command, args) {
   if (drafting) result.terms = [];
   const build = command === 'build';
   const resume = args.includes('--session');
-  const allowed = drafting ? ['repo-root', 'brief', 'scope', 'terms', 'out-dir']
+  const allowed = drafting && resume ? ['session', 'expand', 'offset']
+    : drafting ? ['repo-root', 'brief', 'scope', 'terms', 'out-dir']
     : build ? ['session', 'answers', 'patch', 'out-dir'] : resume ? ['session', 'resolve'] : ['repo-root', 'question', 'cover', 'out-dir'];
   const rest = args.filter(arg => arg !== '--json');
   if (!build && !resume) {
@@ -36,6 +37,10 @@ function options(command, args) {
     if (Array.isArray(result[key])) result[key].push(value.trim());
     else if (Object.hasOwn(result, key)) throw new Error('Repeated option: ' + arg);
     else result[key] = value;
+  }
+  if (drafting && resume) {
+    if (!result.expand) throw new Error('Supply --session and --expand with a directory from the tree.');
+    return result;
   }
   if (drafting) {
     if (!result.brief || !result['repo-root']) throw new Error('Supply --repo-root and --brief.');
@@ -81,6 +86,12 @@ async function investigate(opts) {
 }
 
 async function propose(opts) {
+  if (opts.session) {
+    const session = load(opts.session);
+    if (!session.draft || session.type !== 'tree' || !session.extraction) throw new Error('Expand a tree draft session.');
+    const { treePack } = await import('../investigation/tree-pack.mjs');
+    return treePack(session, absolute(opts.session), undefined, opts.expand, Number(opts.offset ?? 0));
+  }
   const { draft, pack } = await import('../investigation/draft.mjs');
   const file = absolute(opts.brief);
   const question = fs.existsSync(file) && fs.statSync(file).isFile() ? fs.readFileSync(file, 'utf8') : opts.brief;

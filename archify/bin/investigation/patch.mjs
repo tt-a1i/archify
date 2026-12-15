@@ -158,6 +158,7 @@ function verifyInventoryGaps(session, decisions, rows, confirmed) {
     });
     if (location) {
       const [, file, line] = location;
+      // path-contract-allow: git-path -- A gap and its citation must share the exact committed Git key.
       check(sources.some(e => e.path === file && e.line <= Number(line) && e.end_line >= Number(line)),
         'Cite the source of the coverage gap: ' + gap);
     }

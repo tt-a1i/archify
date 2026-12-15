@@ -47,7 +47,7 @@ const COMMAND_USAGE = {
   pr: ['preflight [--repo-root path] [--base ref] [--head ref] [--init dir] [--mode ask|on-demand|proactive] [--target body|comment] [--global-rules path] [--json]', 'validate <manifest.json> [--repo-root path] [--json]', 'build <manifest.json> --out-dir <dir> [--repo-root path] [--platform github|gitlab|generic] [--no-html] [--animate-flow] [--quality standard|showcase] [--json]', 'attach <pr-number-or-url|gitlab-mr-url> --manifest <build-receipt.json> [--target body|comment] [--repo owner/name] [--allow-stale] [--dry-run] [--json]'],
   migrate: 'workflow <old.json> <new.json> --to-schema 2 [--output portable.html] [--json] [--repo-root path]',
   inspect: ['<type> <input.json>', '<type> --repo-root path --question text [--cover text] [--out-dir dir]', '--session file --resolve term-or-path:start-end'],
-  draft: '<type> --repo-root path --brief text-or-file [--scope dir] [--terms text] [--out-dir dir]',
+  draft: ['<type> --repo-root path --brief text-or-file [--scope dir] [--terms text] [--out-dir dir]', '--session file --expand dir [--offset n]'],
   build: ['--session file --answers answers.json [--out-dir dir]', '--session file --patch patch.json [--out-dir dir]'],
   check: '<output.html> [--json] [--require-provenance]',
   'browser-check': '<output.html> [--json|--summary] [--require-provenance] [--out-dir <dir>]',

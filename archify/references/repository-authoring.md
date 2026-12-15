@@ -12,6 +12,8 @@ Use the actual request, including failure cases and exceptions. Supply a brief f
 
 Read the pack first. The session contains the full candidate and evidence when `truncated` is true. Check open questions and gaps with up to four targeted reads, then investigate further only for correctness. For missing evidence use `git show <revision>:<path> | nl -ba`. A declaration or resolved static call does not prove runtime execution, ordering, state or persistence. Verify inferred claims and guards at their actual sites.
 
+Large trees show named branches, directory and Go package counts, and counts for hidden subtrees. Use the returned `summary.expand` command or run `node bin/archify.mjs draft --session <file> --expand cmd/api` with a repository-relative directory. Follow `summary.next` for another page. Expansion preserves IDs and leaves the build scope unchanged. An empty tree patch includes all session nodes. To deliver only one branch, draft it with `--scope cmd/api`.
+
 Start with the returned `patch` object. Correct its suggested coverage. For example, if the two citations establish F1 and its endpoints, save this beside the session.
 
 ```json

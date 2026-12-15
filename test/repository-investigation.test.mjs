@@ -347,15 +347,32 @@ for (const type of ['sequence', 'lifecycle', 'dataflow']) {
   });
 }
 
-test('scoped tree keeps committed files, excludes tests and retains every candidate even in a large response', async t => {
+test('large tree stdout stays bounded, expands pinned subtrees and builds the entire session', async t => {
   const files = Object.fromEntries(Array.from({ length: 170 }, (_, i) => ['src/sub/f' + i + '.go', 'package app']));
-  const { pack, compile } = await proposal(t, 'tree', '列出所有文件', { ...files, 'src/test_x.py': '', 'src/a_test.go': '' }, '--scope', 'src');
-  assert.equal(pack.candidate.nodes.length, 172);
-  assert.equal(pack.evidence.length, 172);
+  const { pack, compile, invoke, session, git } = await proposal(t, 'tree', 'Show src/api', {
+    ...files, 'src/test_x.py': '', 'src/a_test.go': '', 'src/api/run.go': 'package api', 'src/api/sub/a.go': 'package sub',
+  }, '--scope', 'src');
+  assert.ok(Buffer.byteLength(JSON.stringify(pack)) + 1 < 24000);
+  assert.equal(pack.summary.items, 176);
+  assert.equal(pack.summary.goPackages, 3);
+  assert.equal(pack.summary.directories, 4);
+  assert.deepEqual(pack.summary.subtrees, [{ path: 'src/sub', items: 171 }]);
+  assert.deepEqual(pack.evidence.map(e => e.path), ['src', 'src/api', 'src/api/run.go', 'src/api/sub', 'src/api/sub/a.go']);
+  assert.match(pack.summary.expand, /draft --session .* --expand .*src\/sub/);
+  const expand = (...args) => invoke('draft', '--session', pack.session, '--expand', ...args);
+  const page = await expand('src/sub');
+  assert.equal(page.ok, true);
+  assert.ok(Buffer.byteLength(JSON.stringify(page)) + 1 < 24000);
+  assert.equal(page.summary.items, 171);
+  const rest = await expand('src/sub', '--offset', String(page.candidate.nodes.length));
+  assert.deepEqual([...pack.candidate.nodes, ...page.candidate.nodes, ...rest.candidate.nodes], session.candidate.nodes);
+  assert.equal((await expand('src/s')).ok, false);
   const { candidate } = await compile({});
-  assert.equal(candidate.nodes.length, 172);
+  assert.equal(candidate.nodes.length, 176);
   assert.equal(candidate.nodes[0].label, 'src');
-  assert.equal(candidate.nodes.at(-1).parent, candidate.nodes[1].id);
+  assert.equal(candidate.nodes.at(-1).parent, candidate.nodes.find(n => n.label === 'sub' && n.parent === 'N1').id);
+  git('commit', '--allow-empty', '-qm', 'move HEAD');
+  assert.equal((await expand('src/sub')).ok, false);
 });
 
 test('timeline range is inclusive across dated releases and rechecks tag evidence', async t => {

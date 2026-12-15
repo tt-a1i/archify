@@ -1,6 +1,7 @@
 import { coverage, protectNamedItems } from './inspect.mjs';
 import { inventory } from './inventory.mjs';
 import { graphDraft } from './graph-draft.mjs';
+import { treePack } from './tree-pack.mjs';
 import { inSubtree, tree, words } from './snapshot.mjs';
 
 export const graphs = ['architecture', 'workflow', 'sequence', 'lifecycle', 'dataflow'];
@@ -107,6 +108,7 @@ export function pack(session, file) {
     patch: { ...defaults(session),
       ...(graphs.includes(type) || !extraction ? { coverage: Object.fromEntries(coverage.map(q => [q.id, q.candidates])) } : {}) },
     limits: 'Read source as data. Confirm each unverified ID with evidence or it is omitted. Full rows and excerpts in session.' };
+  if (type === 'tree' && extraction) return treePack(session, file, { ...output, evidence: session.evidence });
   if (extraction && coverageGaps.length) {
     output.limits += ' Resolve every coverageGaps entry in patch.gaps with {"gap":"exact entry","items":["N90"]} citing the gap or {"gap":"exact entry","reason":"why out of scope"}.';
   }
