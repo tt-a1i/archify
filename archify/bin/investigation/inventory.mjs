@@ -148,10 +148,14 @@ const filters = {
 
 export async function inventory(session, files) {
   const items = [], links = [];
+  const shared = new Map();
   function add(item, source) {
     const id = 'I' + (items.length + 1);
     const evidence = [source].flat().map(entry => {
+      // Inherited model declarations share the same source object.
+      if (shared.has(entry)) return shared.get(entry);
       const id = 'E' + (session.evidence.length + 1);
+      shared.set(entry, id);
       session.evidence.push({ id, ...entry });
       return id;
     });

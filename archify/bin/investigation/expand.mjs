@@ -2,7 +2,7 @@ import { readBatchObjects } from '../../renderers/shared/repository-evidence.mjs
 import { displayed } from './preview.mjs';
 import { pack } from './draft.mjs';
 import { repositoryIndex } from './repository-index.mjs';
-import { inSubtree, tree } from './snapshot.mjs';
+import { inSubtree, tree, source } from './snapshot.mjs';
 
 async function requests(session, queries) {
   const ranges = [];
@@ -13,7 +13,7 @@ async function requests(session, queries) {
       ranges.push([match[1], +match[2], +(match[3] ?? match[2])]);
       continue;
     }
-    index ??= await repositoryIndex(session);
+    index ??= await repositoryIndex({ ...session });
     const start = ranges.length;
     for (const d of index.docs) {
       if (d.name !== query && d.qualified !== query) continue;
@@ -50,16 +50,18 @@ export async function expandEvidence(session, file, queries) {
   const files = new Map(tree(session).filter(f => inSubtree(f, session.scope)).map(f => [f.path, f]));
   const objects = new Set();
   for (const [name] of ranges) {
-    if (!files.has(name)) throw new Error('Unknown in-scope source ' + name);
+    if (!files.has(name) || !source.test(name)) throw new Error('Unknown in-scope source ' + name);
     objects.add(files.get(name).oid);
   }
   const blobs = readBatchObjects(session.root, [...objects], true);
   if (!blobs) throw new Error('Cannot read expansion sources.');
   const shown = visible(session, file);
   const evidence = [], remaining = [];
-  let budget = 46500;
+  // Reserve space for the envelope and one unserved suffix per request.
+  let budget = 47800 - Buffer.byteLength(file) - Buffer.byteLength(JSON.stringify(ranges));
   for (const [path, first, last] of ranges) {
     const blob = blobs.get(files.get(path).oid);
+    if (!blob || /[\0\ufffd]/u.test(blob.content)) throw new Error('Unreadable source ' + path);
     const lines = blob.lines ??= blob.content.replace(/(?:\r\n|\r|\n)$/, '').split(/\r\n?|\n/);
     if (first < 1 || first > last || last > lines.length) throw new Error('Invalid expansion range in ' + path);
     let line = first;
@@ -72,9 +74,8 @@ export async function expandEvidence(session, file, queries) {
         const row = { id: 'E' + (session.evidence.length + 1), path, line, end_line: end, text };
         const cost = Buffer.byteLength(JSON.stringify(row)) + 1;
         if (cost > budget) {
-          remaining.push(path + ':' + line + '-' + end);
-          line = end + 1;
-          continue;
+          remaining.push(path + ':' + line + '-' + last);
+          break;
         }
         budget -= cost;
         session.evidence.push(row);

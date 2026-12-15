@@ -1,4 +1,4 @@
-import { preview } from './preview.mjs';
+import { preview, members, requestedMethods } from './preview.mjs';
 import { textBudgets } from '../../renderers/shared/text-budgets.mjs';
 import { coverage, protectNamedItems } from './inspect.mjs';
 import { inventory } from './inventory.mjs';
@@ -67,7 +67,7 @@ export async function draft(identity, { type, question, scope = '.', terms = [] 
     else {
       session.evidence = [];
       session.coverageGaps.push('Incomplete or ambiguous inventory. Narrow the scope or supply sourced items.');
-      await graphDraft(session, files);
+      await graphDraft(session);
       session.candidate = { nodes: [], facts: [] };
     }
   }
@@ -95,8 +95,22 @@ export function pack(session, file) {
   }
   const bytes = value => Buffer.byteLength(JSON.stringify(value));
   const previews = session.evidence.map(preview);
+  const models = extraction && ['class', 'erd'].includes(type);
+  const priority = new Set();
+  if (models && bytes({ ...output, evidence: previews }) > 47500) {
+    const named = new Set(coverage.flatMap(q => q.requiredItems ?? []));
+    for (const node of candidate.nodes) {
+      if (!named.size || named.has(node.id)) for (const id of node.evidence) priority.add(id);
+    }
+    const terms = new Set(words(session.question));
+    for (const [i, entry] of previews.entries()) previews[i] = members(entry, terms);
+    previews.sort((a, b) => Number(priority.has(b.id)) - Number(priority.has(a.id)));
+    output.unresolved = previews.filter(e => priority.has(e.id)).slice(0, 15).map(e => ({
+      reason: 'check omitted members if needed', expand: e.path + ':' + e.line + '-' + e.end_line,
+    }));
+  }
   output.evidence = previews.map(({ text, ...ref }) => ref);
-  let remaining = 48000 - 256 - bytes(output);
+  let remaining = 48000 - 256 - bytes(output) - previews.length * 7;
   const folded = [];
   for (const [i, entry] of previews.entries()) {
     if (entry.text === undefined) continue;
@@ -106,9 +120,33 @@ export function pack(session, file) {
       remaining -= cost;
     } else folded.push(entry.id);
   }
+  if (models && output.unresolved) {
+    const hidden = new Set(output.evidence.filter(e => !e.text || e.text.includes('… omitted ')).map(e => e.path + ':' + e.line + '-' + e.end_line));
+    output.unresolved = output.unresolved.filter(row => hidden.has(row.expand));
+    if (type === 'class') {
+      const terms = new Set(words(session.question));
+      const requests = session.evidence.filter(e => folded.includes(e.id) && priority.has(e.id))
+        .flatMap(e => requestedMethods(e, terms));
+      for (const request of requests.reverse()) {
+        if (bytes(request) + 1 > remaining) continue;
+        output.unresolved.unshift(request);
+        remaining -= bytes(request) + 1;
+      }
+    }
+  }
   if (folded.length) {
     output.truncated = true;
     output.folded = { evidenceText: folded };
+    if (output.dossier) {
+      const hidden = new Set(folded);
+      const shown = ids => ids.filter(id => !hidden.has(id));
+      const { clauses, sites, possibleBoundaries, completeness } = output.dossier;
+      output.dossier = { ...output.dossier,
+        clauses: Object.fromEntries(Object.entries(clauses).map(([key, ids]) => [key, shown(ids)])),
+        sites: sites.filter(site => !hidden.has(site.evidence)), possibleBoundaries: shown(possibleBoundaries),
+        completeness: completeness.filter(row => !hidden.has(row.definition) && !row.callers.some(id => hidden.has(id))),
+      };
+    }
   }
   return output;
 }
