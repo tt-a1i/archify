@@ -54,6 +54,20 @@ function inventoryNotes({ candidate, summary }) {
   return lines.join('\n');
 }
 
+function assemblyNotes({ scanned, eligible, roles }) {
+  const lines = ['## Assembly and deployment', '',
+    'Scanned ' + scanned + '/' + eligible + ' candidate files. Counts show cited / shortlisted sites. '
+      + 'Verified means the matching line is printed below. Check guards and runtime wiring before drawing a connection. '
+      + 'A gap means no line is shown. Add a suggested range to the session command only if needed.', '',
+    '| Facet and sites | Coverage | Inspect next |', '| --- | --- | --- |'];
+  for (const { name, matches, refs, expand } of roles) {
+    lines.push('| ' + name + ' ' + refs.length + '/' + matches + ' ' + list(refs)
+      + ' | ' + (refs.length ? 'Verified lines' : 'Gap')
+      + ' | ' + (expand ? '`--expand ' + quote(expand) + '`' : '—') + ' |');
+  }
+  return lines.join('\n');
+}
+
 export function book(session, view, delta = false) {
   const { dossier, repository, type, extraction } = session;
   const parts = [];
@@ -86,6 +100,8 @@ export function book(session, view, delta = false) {
       parts.push('- ' + q.id + ' ' + q.text + ' — ' + (refs || 'unresolved'));
       if (!ids.length) unresolved.push({ reason: q.id + ' no direct match for ' + q.text });
     }
+    const assembly = dossier?.architecture?.assembly;
+    if (assembly) parts.push(assemblyNotes(assembly));
     if (dossier) parts.push(indexNotes(dossier));
     if (session.coverageGaps.length) {
       const coarse = session.coverageGaps.filter(g => g.endsWith(': coarse scan only'));
@@ -103,11 +119,8 @@ export function book(session, view, delta = false) {
       parts.push('## ' + q.id + ' ' + q.text);
       show(ids);
     }
-    const assembly = dossier?.architecture?.assembly;
     if (assembly) {
-      parts.push('## Assembly and deployment', 'Scanned ' + assembly.scanned + '/' + assembly.eligible
-        + ' candidate files. Static clues only. Counts show referenced / shortlisted sites per role (up to four per file). Missing matches do not establish absence. Check guards and call order before inferring runtime behavior.');
-      for (const role of assembly.roles) parts.push('- ' + role.name + ' ' + role.refs.length + '/' + role.matches + ' ' + list(role.refs));
+      if (assembly.added.length) parts.push('## Assembly excerpts');
       show(assembly.added);
     }
     if (dossier && entries.size) parts.push('## Supporting code');

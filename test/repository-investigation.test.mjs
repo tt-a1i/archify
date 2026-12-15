@@ -928,6 +928,49 @@ test('a service overview connects a client to an unnamed package and a multi-ser
   assert.match(markdown, /image: batch-runner/);
 });
 
+test('architecture facets cite the matched line and offer a working range for an unshown proxy', async t => {
+  const source = [
+    'var builder = WebApplication.CreateBuilder(args);',
+    'builder.Services.AddScoped<IOrders, Orders>();',
+    'builder.Services.AddHostedService<Consumer>();',
+    'var app = builder.Build();',
+    'app.MapPost("/order", async () => {',
+    '  await billingClient.SendAsync(invoice);',
+    '  ordersRepository.Save(order);',
+    '  jobs.Enqueue(receipt);',
+    '});',
+    'app.Run();',
+  ];
+  const { root, invoke } = project(t, {
+    'app/help.txt': 'Reference material\n'.repeat(3000),
+    'app/OrderController.cs': source.join('\n'),
+    'app/ops/nginx.conf': 'location / {\n  proxy_pass http://gateway;\n}',
+    'app/Dockerfile': 'RUN --mount=type=cache,target=/work build',
+    'app/Result.java': 'import reactor.core.publisher.Mono;',
+    'other/nginx.conf': 'proxy_pass http://unrelated;',
+  });
+  fs.writeFileSync(path.join(root, 'app/ops/nginx.conf'), 'proxy_pass http://dirty;');
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--scope', 'app', '--brief', '请画出订单处理架构。');
+  const read = () => fs.readFileSync(result.evidenceFile, 'utf8');
+  const markdown = read();
+  for (const [role, line] of [['Route mounts', 5], ['Outbound clients', 6], ['Storage drivers', 7], ['Work queues', 8]]) {
+    const row = markdown.split('\n').find(s => s.startsWith('| ' + role + ' '));
+    const id = /\b(E\d+):(\d+)/.exec(row);
+    assert.ok(id, role);
+    assert.equal(+id[2], line);
+    const block = markdown.split('### ' + id[1] + ' ')[1].split('\n```\n')[0];
+    assert.ok(block.includes(line + ': ' + source[line - 1]), role);
+  }
+  assert.match(markdown, /Cluster messaging 0\/0 .*Gap/);
+  assert.doesNotMatch(markdown, /proxy_pass|unrelated|dirty/);
+  const target = /Reverse proxy 0\/1 .*Gap.*--expand '([^']+)'/.exec(markdown)?.[1];
+  assert.equal(target, 'app/ops/nginx.conf:1-3');
+  const extra = await invoke('draft', '--session', result.session, '--expand', target);
+  assert.equal(extra.ok, true);
+  assert.match(read().slice(markdown.length), /2:   proxy_pass http:\/\/gateway;/);
+  assert.doesNotMatch(read(), /unrelated|dirty/);
+});
+
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
   const { root, cwd, invoke } = project(t);
   const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],

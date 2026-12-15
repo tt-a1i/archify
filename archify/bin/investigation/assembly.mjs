@@ -1,3 +1,4 @@
+import { unassisted } from './architecture-query.mjs';
 import { captureSources, excluded, inSubtree } from './snapshot.mjs';
 import { displayed, preview } from './preview.mjs';
 import { tokens } from './repository-index.mjs';
@@ -45,7 +46,36 @@ const roles = [
     /\b\w*(?:broadcast|cluster|pubsub|publish|subscribe|fanout)\w*\s*[(.]|\.group_send\(/i,
     /cluster|broadcast|pubsub|group_send/i],
 ];
-const signal = new RegExp(roles.filter(([name]) => name !== 'Deployment').map(([, re]) => re.source).join('|'), 'i');
+// Frameworks express the same boundary as a declaration, decorator,
+// configuration key or runtime call. Keep the narrower signals separate
+// from the broad lexical matches used to supplement explicit anchors.
+const runtime = [
+  ['Route mounts',
+    /\b(?:route|addRoute|mount|HandleFunc|include_router|Route::\w+|Map(?:Get|Post|Put|Patch|Delete|Controllers|Group|GrpcService|Hub)|(?:app|router|routes?|mux)\.(?:get|post|put|patch|delete|use|all|group|handle|mount)|web::resource)\s*[(<]|@(?:Request|Get|Post|Put|Patch|Delete)Mapping\b|\[(?:Http\w+|Route)\b|\b(?:urlpattern\w*\s*=|path\(\s*['"]|(?:group|get|post|put|patch|delete|handle|scope)[( ]\s*['"]\/)/i,
+    /\b(?:route|mount|include_router|Map\w+|Route::|(?:app|router)\.)|Mapping\b/i],
+  ['Outbound clients',
+    /\b(?:new\s+\w*Client|(?:create|new|build|add)\w*Client\w*|\w*client\.\w+|(?:http|https|requests|axios|grpc)\.\w+|fetch|curl_init|dial\w*|WebClient\.\w+)\s*[(<]|\bHttp::\w+\(/i,
+    /(?:new|create|build|add)\w*client|\b(?:requests|http|axios|grpc)\.|\w+Client\.\w+\(/i],
+  ['Work queues',
+    /\b\w*(?:enqueue|dequeue|publish|subscribe|queue|producer|consumer|broker|perform_async|apply_async|send_task|dispatch|\.delay)\w*\s*\(|\b\w*queue\.(?:add|push|pop|poll|submit|publish|consume|run|send|schedule|enqueue)\w*\(|@(?:KafkaListener|RabbitListener|Celery\.task|shared_task)\b/i,
+    /enqueue|dequeue|subscribe|publish|dispatch|\.delay\(|\.apply_async\(|\w+queue\.\w+\(|new\w*queue/i],
+  ['Storage drivers',
+    /\b(?:db|database|redis|\w*(?:store|repository|dao|datacontext))\.(?:open|connect|query|execute|save|insert|write|create|find|get|set|update)\w*\s*\(|\b(?:new|connect|use|add|open)\w*(?:dbcontext|database|redis|store|postgres|mysql|mongo|sql|sqlite)\w*\s*[(<]|\b(?:database[s_]*|datasource|connectionstrings?|db_connection|storage_driver)\s*["']?\s*[:=]/i,
+    /(?:open|connect|add|create|use)\w*(?:db|store|sql|redis)|DATABASE|connectionstrings?|\.save\(/i],
+];
+const extra = {
+  'Process entry': /\b(?:fn main|WebApplication\.CreateBuilder|Host\.CreateDefaultBuilder|app\.Run|builder\.Build|Supervisor\.start_link|Application\.start)\s*\(|\buse\s+Application\b|->handleRequest\(/i,
+  'Worker boot': /\b(?:AddHostedService|BackgroundService|start_link|start_child|Supervisor\.init|Oban\.start|perform_async|queue:work)\b/i,
+  'Registration and DI': /\b(?:AddSingleton|AddScoped|AddTransient|AddHostedService|AddControllers|AddServiceDefaults|RegisterType|AddProject|AddResource|WithReference|(?:services|container)\.add\w*|fx\.(?:Provide|Invoke|Options)|(?:app|container)->(?:bind|singleton)|(?:endpoint|router|supervisor)\.init)\s*[(<]|\b(?:providers|children)\s*[:=]/i,
+  'Environment and defaults': /\b(?:env|config|getSection|getConnectionString|GetEnvironmentVariable|Application\.get_env|System\.get_env)\s*\(\s*['":]|\b(?:config|settings|environment)\s*\[/i,
+};
+const naturalRoles = [...runtime, ...roles.map(([name, pattern, primary]) => extra[name]
+  ? [name, new RegExp(pattern.source + '|' + extra[name].source, 'i'), new RegExp(primary.source + '|' + extra[name].source, 'i')]
+  : [name, pattern, primary])];
+const signals = rules => new RegExp(rules.filter(([name]) => name !== 'Deployment').map(([, re]) => re.source).join('|'), 'i');
+const anchoredSignal = signals(roles), naturalSignal = signals(naturalRoles);
+const wiring = /(?:^|\/)(?:bootstrap|routes?|router|program|urls?|providers?|initializers?|application|supervisors?|container|startup|wiring|dependencies|workers?|consumers?|entrypoint|cmd|main|config|appsettings)(?:[.\/-]|$)/i;
+const auxiliary = /(?:^|[_.\/-])(?:mock|fake|generated|devtest|testing|tools?|examples?|test\w*|fixtures?|samples?|stories|e2e|manual|benchmarks?|static|assets|locales?|devtools?|replaytest\w*|scripts?)(?:[_.\/-]|$)/i;
 
 // Explicit range expansion also accepts deployment files outside the AST index.
 export function assemblySource(path) {
@@ -54,10 +84,16 @@ export function assemblySource(path) {
 
 // Scan beyond the query-refined AST sample. Keep separate sites for
 // distant branches and share a separate excerpt budget across roles.
-export function assembly(session, index, { terms, anchors, exclude, ranked, focused, subjects }) {
+export function assembly(session, index, { terms, anchors, exclude, ranked, focused, subjects, compose }) {
+  const natural = unassisted(session);
+  const rules = natural ? naturalRoles : roles;
+  const signal = natural ? naturalSignal : anchoredSignal;
+  const topical = focused && subjects;
   const neighbors = new Set(ranked.slice(0, 40).map(id => index.paths[index.docs[id].file].path));
+  const folders = new Set([...neighbors].map(p => p.slice(0, p.lastIndexOf('/') + 1)).filter(folder => folder.length > 4));
+  const symbols = new Set(ranked.slice(0, 30).map(id => index.docs[id].name?.toLowerCase()).filter(s => s?.length >= 6));
   const relevance = text => [...new Set(tokens(text))].reduce((sum, t) =>
-    sum + (anchors.has(t) ? 5 : terms.has(t) ? 1 : 0), 0);
+    sum + (natural && symbols.has(t) ? 7 : anchors.has(t) ? 5 : subjects?.has(t) ? 3 : terms.has(t) ? 1 : 0), 0);
   const candidates = [];
   for (const file of index.assemblyFiles) {
     const { path } = file;
@@ -67,42 +103,54 @@ export function assembly(session, index, { terms, anchors, exclude, ranked, focu
         /(?:^|\/)(?:\.devcontainer|spec|mocks?|testdata|migrations?|locales?)\//i.test(path)) continue;
     const config = settings.test(path), nginx = proxy.test(path), deployment = manifest.test(path) && deploy.test(path);
     if (!assemblySource(path)) continue;
+    if (compose && /compose.*ya?ml$/i.test(path) && compose !== path) continue;
     if (tokens(path).some(t => exclude.has(t))) continue;
-    const score = relevance(path) + (focused && neighbors.has(path) ? 8 : 0)
+    const near = neighbors.has(path);
+    const parent = folders.has(path.slice(0, path.lastIndexOf('/') + 1));
+    const overlap = relevance(path);
+    const priority = natural ? (wiring.test(path) ? 4 : 0) + (near ? 4 : parent ? 3 : 0)
+      - (auxiliary.test(path) || /\.[jt]sx$|(?:^|\/)(?:web[_/]src|src[-_]ui)\//i.test(path) ? 15 : 0) : 0;
+    const score = priority + overlap + (focused && near ? 8 : 0)
       + (boot.test(path) ? 5 : 0) + (config ? 2 : 0) + (nginx || deployment ? 4 : 0);
-    candidates.push({ ...file, score, config, nginx, deployment });
+    const related = near || parent || overlap >= 3;
+    candidates.push({ ...file, score, config, nginx, deployment, related });
   }
   candidates.sort((a, b) => b.score - a.score);
-  const pools = roles.map(([name]) => ({ name, hits: [], refs: [] }));
-  const topical = focused && subjects;
-  let bytes = (topical ? 5 : 16) << 20;
+  const pools = rules.map(([name]) => ({ name, hits: [] }));
+  const [count, mb, budget] = topical ? [600, 4, 5400] : natural ? [1400, 8, 14000] : [3000, 16, 14000];
+  let bytes = mb << 20;
   const selected = [];
   for (const file of candidates) {
-    if (selected.length === (topical ? 750 : 3000)) break;
+    if (selected.length === count) break;
     if (file.size > Math.min(bytes, 512 << 10)) continue;
     bytes -= file.size;
     selected.push(file);
   }
   const sources = captureSources({ root: session.root }, selected);
   for (const file of sources) {
-    const best = roles.map(() => []);
+    const best = rules.map(() => []);
     const initializer = /(?:^|\/)(?:init\.|initializers\/)/i.test(file.path);
     const lines = file.text.replace(/(?:\r\n|\r|\n)$/, '').split(/\r\n?|\n/);
     for (const [i, row] of lines.entries()) {
+      if (natural && /^\s*(?:import|from|using)\s+/.test(row)) continue;
       if (row.length > 500 || !row.trim() || (!file.deployment && !signal.test(row))) continue;
       if (/^\s*(?:# |\/\/|\*)/.test(row) && !/go:build|\+build/.test(row)) continue;
-      for (const [j, [name, pattern, primary]] of roles.entries()) {
+      let overlap;
+      for (const [j, [name, pattern, primary]] of rules.entries()) {
         if (!pattern.test(row)) continue;
         if (name === 'Reverse proxy' && !file.nginx) continue;
         if (name === 'Deployment' && !file.deployment) continue;
         if (name === 'Settings validation' && !file.config && !settings.test(row)) continue;
-        const score = file.score + relevance(row) + (primary.test(row) ? 10 : 0)
+        if (natural && name === 'Registration and DI' && /(?:\.|::)(?:init|bind)\(/i.test(row) && !primary.test(row)) continue;
+        const score = file.score + (overlap ??= relevance(row)) + (primary.test(row) ? 10 : 0)
           + (initializer && /init|configure|register/i.test(row) ? 6 : 0)
           + (/^(?:\s*func main|.*proxy_pass\s|.*go:build)/i.test(row) ? 6 : 0)
           + (/ENV|environ|getenv/i.test(row) && /worker|sidekiq|celery|server|puma|boot/i.test(file.path + row) ? 5 : 0);
         const sites = best[j];
         const previous = sites.at(-1);
-        const hit = { path: file.path, i, lines, score };
+        const related = !topical || file.related || overlap >= 3
+          || name === 'Process entry' || name === 'Deployment' && file.deployment && primary.test(row);
+        const hit = { path: file.path, i, lines, score, related };
         if (!previous || i - previous.i > 16) sites.push(hit);
         else if (score > previous.score) sites[sites.length - 1] = hit;
       }
@@ -115,29 +163,30 @@ export function assembly(session, index, { terms, anchors, exclude, ranked, focu
       }
     }
   }
-  return excerpts(session, pools, sources.length, candidates.length, topical ? 5400 : 14000);
+  return excerpts(session, pools, sources.length, candidates.length, budget, natural);
 }
 
-function excerpts(session, pools, scanned, eligible, budget) {
+function excerpts(session, pools, scanned, eligible, budget, natural) {
   const visible = new Map();
   function mark(e) {
     for (const n of displayed(preview(e))) visible.set(e.path + ':' + n, e.id);
   }
   session.evidence.forEach(mark);
   for (const pool of pools) pool.hits.sort((a, b) => b.score - a.score);
+  const order = natural ? [...pools].sort((a, b) => (b.hits[0]?.score ?? 0) - (a.hits[0]?.score ?? 0)) : pools;
   // Reserve room for numbered Markdown lines and headings in addition to source bytes.
   const added = [];
   for (let rank = 0; rank < 4; rank++) {
-    for (const { hits, refs } of pools) {
+    for (const { hits } of order) {
       const hit = hits[rank];
-      if (!hit) continue;
+      if (!hit?.related || natural && hit.score < 1) continue;
       const { path, i, lines } = hit;
-      const ref = visible.get(path + ':' + (i + 1));
-      if (ref) {
-        refs.push(ref + ' line ' + (i + 1));
-        continue;
-      }
+      if (visible.has(path + ':' + (i + 1))) continue;
       let line = Math.max(1, i - 9), end = Math.min(lines.length, i + (i < 6 ? 21 : 13));
+      if (natural) {
+        for (let n = i; n >= line; n--) if (visible.has(path + ':' + n)) line = n + 1;
+        for (let n = i + 2; n <= end; n++) if (visible.has(path + ':' + n)) end = n - 1;
+      }
       while (line < i + 1 && visible.has(path + ':' + line)) line++;
       while (end > i + 1 && visible.has(path + ':' + end)) end--;
       // Never discard the matched line just because its neighbors are long.
@@ -152,10 +201,23 @@ function excerpts(session, pools, scanned, eligible, budget) {
       session.evidence.push(e);
       mark(e);
       added.push(e.id);
-      refs.push(e.id + ' line ' + (i + 1));
       budget -= cost;
     }
   }
-  return { scanned, eligible, added,
-    roles: pools.map(({ name, hits, refs }) => ({ name, matches: hits.length, refs })) };
+  // One excerpt may cover several facets. Only count printed lines, and
+  // propose a range around a real site that the agent has yet to see.
+  const roles = pools.map(({ name, hits }) => {
+    const refs = [];
+    let expand;
+    for (const { path, i, lines } of hits) {
+      const id = visible.get(path + ':' + (i + 1));
+      if (id) refs.push(id + ':' + (i + 1));
+      else if (!expand && !/^--|[`|]/.test(path)) {
+        expand = path + ':' + Math.max(1, i - 8) + '-' + Math.min(lines.length, i + 12);
+      }
+      if (refs.length === 2) break;
+    }
+    return { name, matches: hits.length, refs, expand: refs.length < 2 ? expand : undefined };
+  });
+  return { scanned, eligible, added, roles };
 }
