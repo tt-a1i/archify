@@ -389,7 +389,82 @@ function fitXychartCategoryLabels(svg, model, text, direction = chartDirection(s
   return { svg: next, width, height };
 }
 
-/** Render a Mermaid chart to static SVG, or return a located diagnostic reason. */
+const SERIES_CLASS = new Set(['pele-series', 'pele-slice', 'pele-curve']);
+
+function quotedAttributes(tag) {
+  const attributes = new Map();
+  for (const match of tag.matchAll(/([^\s=<>]+)="([^"]*)"/g)) attributes.set(match[1], match[2]);
+  return attributes;
+}
+
+function openingTags(svg) {
+  const tags = [];
+  for (let index = 0; index < svg.length; index++) {
+    if (svg[index] !== '<' || svg[index + 1] === '/' || svg[index + 1] === '!' || svg[index + 1] === '?') continue;
+    let end = index + 1, quote = '';
+    for (; end < svg.length; end++) {
+      const character = svg[end];
+      if (quote) { if (character === quote) quote = ''; continue; }
+      if (character === '"' || character === "'") { quote = character; continue; }
+      if (character === '>') break;
+    }
+    if (end >= svg.length) break;
+    tags.push({ start: index, raw: svg.slice(index, end + 1) });
+    index = end;
+  }
+  return tags;
+}
+
+// Pair a named series with its legend by a stable index. data-id already matches, but a later
+// legend rewrite must not break the pair. Unnamed series have no legend and stay out of this.
+function annotateChartSeries(svg) {
+  const legends = [], seriesById = new Map();
+  let rootEnd = 0;
+  for (const tag of openingTags(svg)) {
+    if (!rootEnd && tag.raw.startsWith('<svg')) rootEnd = tag.start + tag.raw.length;
+    const attributes = quotedAttributes(tag.raw);
+    const id = attributes.get('data-id');
+    if (id === undefined || attributes.has('data-chart-series')) continue;
+    const tokens = new Set((attributes.get('class') || '').split(/\s+/));
+    if (tokens.has('pele-legend-item')) legends.push({ tag, id });
+    else if ([...tokens].some(token => SERIES_CLASS.has(token))) {
+      const series = seriesById.get(id);
+      if (series) series.push(tag);
+      else seriesById.set(id, [tag]);
+    }
+  }
+  const edits = [];
+  const paired = new Map();
+  for (const legend of legends) {
+    const series = seriesById.get(legend.id);
+    if (!series?.length) continue;
+    let index = paired.get(legend.id);
+    if (index === undefined) {
+      index = String(paired.size);
+      paired.set(legend.id, index);
+      for (const tag of series) edits.push([tag.start, tag.raw, ` data-chart-series="${index}"`]);
+    }
+    // The keyboard check accepts a non-native tab stop only as a button or link.
+    edits.push([legend.tag.start, legend.tag.raw, ` data-chart-series="${index}" tabindex="0" role="button"`]);
+  }
+  if (!paired.size || !rootEnd) return svg;
+  // Hover restores its own index only while the chart has no keyboard focus. A focused legend
+  // otherwise stays bright together with whatever series is under the pointer.
+  const selectors = [...paired.values()].flatMap(index => [
+    `svg:not(:has([data-chart-series]:focus-visible)):has([data-chart-series="${index}"]:hover) [data-chart-series="${index}"]`,
+    `svg:has([data-chart-series="${index}"]:focus-visible) [data-chart-series="${index}"]`,
+  ]);
+  let next = svg.slice(0, rootEnd) + `<style>@media screen{${selectors.join(',')}{opacity:1}}</style>` + svg.slice(rootEnd);
+  const shift = next.length - svg.length;
+  for (const [start, raw, extra] of edits.sort((left, right) => right[0] - left[0])) {
+    const at = start + shift;
+    const replacement = raw.endsWith('/>') ? raw.slice(0, -2) + extra + '/>' : raw.slice(0, -1) + extra + '>';
+    next = next.slice(0, at) + replacement + next.slice(at + raw.length);
+  }
+  return next;
+}
+
+/** Render a Mermaid chart to SVG, or return a located diagnostic reason. */
 export function compileExplainerChart(text) {
   const type = detectType(text);
   if (type && NATIVE[type]) return { error: `Mermaid ${type} is drawn with the native ${NATIVE[type]} shorthand, which Archify validates and lets readers explore.`, example: `@${NATIVE[type].split(' ')[0]} id=...` };
@@ -415,6 +490,8 @@ export function compileExplainerChart(text) {
       const fitted = direction === 'vertical' ? fitXychartCategoryLabels(svg, model, text, direction) : null;
       if (fitted) ({ svg, width, height } = fitted);
     }
+    // Category repair rewrites the SVG, so the series index is applied to the SVG readers see.
+    svg = annotateChartSeries(svg);
     return { svg, width, height, type: result.type };
   } catch (error) {
     if (!(error instanceof PeleError)) throw error;
