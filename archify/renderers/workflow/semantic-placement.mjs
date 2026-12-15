@@ -12,19 +12,23 @@ export function rankWorkflow({ nodes, edges, phases = [], mainPath = [] }) {
   }
   const order = new Set([...mainPath, ...edges.flatMap(edge => [edge.from, edge.to]), ...byId.keys()]);
   const spine = new Set(mainPath);
+  // Index once so a long spine with many side branches and phases
+  // does not rescan the whole graph for each new rank.
+  const incoming = new Map(nodes.map(node => [node.id, []]));
+  for (const edge of edges) if (edge.role !== 'return') incoming.get(edge.to)?.push(edge.from);
+  const buckets = new Map([...phases, undefined].map(phase => [phase, []]));
+  for (const id of order) if (byId.has(id)) buckets.get(membership.get(id)).push(id);
   let start = 0;
-  for (const phase of [...phases, undefined]) {
+  for (const [phase, members] of buckets) {
     const next = new Map();
     let end = start - 1;
-    for (const id of order) {
+    for (const id of members) {
       const node = byId.get(id);
-      if (!node || membership.get(id) !== phase) continue;
       // Across lanes a phase can advance vertically. Without a phase,
       // reserve a new rank for each dependency on the primary path.
       const target = phase ? (spine.has(id) ? end : start)
         : spine.has(id) || !spine.size ? end + 1
-          : Math.max(start, ...edges.filter(e => e.to === id && e.role !== 'return')
-            .map(e => (columns.get(e.from) ?? start - 1) + 1));
+          : Math.max(start, ...incoming.get(id).map(from => (columns.get(from) ?? start - 1) + 1));
       const col = Math.max(next.get(node.lane) ?? start, target);
       columns.set(id, col);
       next.set(node.lane, col + 1);

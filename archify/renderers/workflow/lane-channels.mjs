@@ -2,7 +2,7 @@ import { sideChannels, pairedChannels, refineTracks } from '../shared/side-chann
 import { stationLines } from '../shared/wrapped-lines.mjs';
 import { workflowLabelWidth, laneHeaderWidth, SUBLABEL_CANVAS_LIMIT } from './workflow-layout.mjs';
 
-function channelStation(edge, units) {
+export function channelStation(edge, units) {
   const parts = stationLines(edge.label, units);
   const height = 14 + 11 * Math.max(0, parts.length - 1);
   const measured = Math.ceil(Math.max(0, ...parts.map(line => workflowLabelWidth(line, edge)))) + 8;

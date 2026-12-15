@@ -87,7 +87,7 @@ export function layoutGroupCaptions(scene, router) {
   function caption(group) {
     const span = groupSpan(group);
     const top = laneTop(group.lane);
-    const frameY = top + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
+    const frameY = span.y ?? top + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
     const baseline = frameY + (workflow.schema_version === 2 ? GROUP_LABEL_BASELINE_OFFSET : 14);
     const original = groupCaptionBox(group, span, baseline);
     if (workflow.schema_version === 2 || !obstructed(original)) return original;
@@ -178,11 +178,11 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
 
   function renderGroup(group, index) {
     const span = groupSpan(group);
-    const y = laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
-    const height = workflow.schema_version === 2
+    const y = span.y ?? laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
+    const height = span.height ?? (workflow.schema_version === 2
       ? laneHeight(group.lane) - layout.laneTitleH
         - GROUP_FRAME_TOP_INSET - GROUP_FRAME_BOTTOM_INSET
-      : layout.laneH - layout.laneTitleH - 16;
+      : layout.laneH - layout.laneTitleH - 16);
     const cls = group.variant === 'security' ? 'c-security-group' : 'c-lane';
     const textClass = variantAccent(group.variant);
     const { x: labelX, y: labelTop } = captions[index];
@@ -204,7 +204,9 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
         labelMinimum: fittedNodeFontSize(node.label, brandLabelFitWidth(node, node.width), nodeTextFit.labelPreferred, nodeTextFit.labelMinimum),
         sublabelMinimum: fittedNodeFontSize(node.sublabel, node.width, nodeTextFit.sublabelPreferred, minimum),
       });
-    return renderNodeCard(node, labels, {
+    const phase = layout.phaseStarts?.get(node.id);
+    const heading = phase ? `<text data-workflow-phase="${esc(phase.id)}" x="${node.cx}" y="${node.y - 12}" class="t-heading" text-anchor="middle" font-size="9">${esc(phase.label)}</text>` : '';
+    return heading + renderNodeCard(node, labels, {
       meta: workflow.meta, context: nodeContext(node), changeReview, animationStep: nodeStep(node),
     });
   }

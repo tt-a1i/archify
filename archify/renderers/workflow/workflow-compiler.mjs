@@ -1,3 +1,4 @@
+import { rescueLayout } from './workflow-rescue.mjs';
 import { laneChannels, laneGrid, stepMainPath, wrapLaneRanks } from './lane-channels.mjs';
 import { automaticCrossovers } from '../shared/automatic-crossovers.mjs';
 import { usesAutomaticLayout } from '../shared/automatic-layout.mjs';
@@ -268,7 +269,12 @@ function preservesRepairGeometry(candidate, measureBaseline, movedLabelIndex) {
   return true;
 }
 
+// A trial owns its feedback counter. No counter is shared with the next
+// placement or with the constructive rail, which never asks for feedback.
+class TrialLimit extends Error {}
+
 function compileWorkflowInternal({
+  trialBudget,
   workflow: inputWorkflow,
   qualityProfile,
   sourceEvidence,
@@ -280,6 +286,7 @@ function compileWorkflowInternal({
   widthOverrides,
   baselineRouting,
 } = {}) {
+  if (trialBudget && trialBudget.remaining-- <= 0) throw new TrialLimit();
   if (!inputWorkflow || typeof inputWorkflow !== 'object' || Array.isArray(inputWorkflow)) {
     const diagnostics = [{
       code: 'workflow/input-contract',
@@ -335,10 +342,10 @@ function compileWorkflowInternal({
     nodes: new Map(asArray(qualityResolvedWorkflow.nodes).map((node, index) => [node, index])),
     edges: new Map(asArray(qualityResolvedWorkflow.edges).map((edge, index) => [edge, index])),
   };
-  if (layoutFeedback.channels || layoutFeedback.wrap || layoutFeedback.grid) {
+  if (layoutFeedback.rescue || layoutFeedback.channels || layoutFeedback.wrap || layoutFeedback.grid) {
     workflow.nodes = workflow.nodes.map(node => {
       const single = layoutFeedback.channels && !layoutFeedback.paired;
-      const card = measureChannelCard(node, single ? 280 : 200);
+      const card = measureChannelCard(node, layoutFeedback.rescue ? 240 : single ? 280 : 200);
       sourceIndexes.nodes.set(card, sourceIndexes.nodes.get(node));
       return card;
     });
@@ -347,7 +354,7 @@ function compileWorkflowInternal({
   // Defer suggested edits until the compact pass. A relative label offset
   // needs its original route and failure evidence even when it cannot fit.
   if (layoutFeedback.cardProbe?.used && !layoutFeedback.cardProbe.labelOffset) discoverFixes = false;
-  const layout = workflow.schema_version === 2
+  const layout = layoutFeedback.rescue ? rescueLayout(workflow) : workflow.schema_version === 2
     ? createReadableLayout(workflow, layoutFeedback)
     : createLegacyLayout();
 
@@ -370,7 +377,7 @@ function compileWorkflowInternal({
     legendExtraHeight,
     minimumCanvasWidth,
   } = resolveWorkflowLegendFootprint(workflow, layout, changeReview);
-  const groupCaptionXs = workflow.schema_version === 2 && resolvedQualityProfile === 'showcase'
+  const groupCaptionXs = !layout.groupSpans && workflow.schema_version === 2 && resolvedQualityProfile === 'showcase'
     && !preservesWorkflowAbsoluteGeometry(workflow)
     && !workflow.edges.some(edge => hasAuthoredRouteAssertions(edge)
       || edge.labelSegment !== undefined || edge.labelDx !== undefined || edge.labelDy !== undefined)
@@ -447,12 +454,12 @@ function compileWorkflowInternal({
         label: group.label,
         kind: 'group',
         x: span.x,
-        y: laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET,
+        y: span.y ?? laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET,
         width: span.width,
-        height: workflow.schema_version === 2
+        height: span.height ?? (workflow.schema_version === 2
           ? laneHeight(group.lane) - layout.laneTitleH
             - GROUP_FRAME_TOP_INSET - GROUP_FRAME_BOTTOM_INSET
-          : layout.laneH - layout.laneTitleH - 16,
+          : layout.laneH - layout.laneTitleH - 16),
         radius: 9,
       });
     }
@@ -484,11 +491,21 @@ function compileWorkflowInternal({
         height: 16,
       });
     }
+    if (layout.phaseStarts) {
+      for (const node of workflow.nodes) {
+        const phase = layout.phaseStarts.get(node.id);
+        if (!phase) continue;
+        const { width } = phaseSpan(phase);
+        obstacles.push({
+          kind: 'phase-label', id: phase.id, x: node.cx - width / 2, y: node.y - 23, width, height: 15,
+        });
+      }
+    }
     for (const group of asArray(workflow.groups)) {
       if (!laneIndex.has(group.lane)
         || !Number.isInteger(group.fromCol) || !Number.isInteger(group.toCol)
         || group.fromCol < 0 || group.toCol >= layout.colXs.length || group.fromCol > group.toCol) continue;
-      const frameY = laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
+      const frameY = groupSpan(group).y ?? laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
       obstacles.push({
         kind: 'group-label',
         id: group.id ?? null,
@@ -678,6 +695,7 @@ function compileWorkflowInternal({
   }
 
   function phaseSpan(phase) {
+    if (layout.phaseSpans?.has(phase)) return layout.phaseSpans.get(phase);
     return spanForCols(
       phase.fromCol,
       phase.toCol,
@@ -687,6 +705,8 @@ function compileWorkflowInternal({
   }
 
   function groupSpan(group) {
+    const rail = layout.groupSpans?.get(group);
+    if (rail) return { ...rail, y: laneTop(group.lane) + rail.top, cx: rail.x + rail.width / 2 };
     if (workflow.schema_version === 2) {
       return readableGroupBounds(workflow, group, layout.colXs);
     }
@@ -762,15 +782,15 @@ function compileWorkflowInternal({
       const span = groupSpan(group);
       includeRect({
         x: span.x,
-        y: laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET,
+        y: span.y ?? laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET,
         width: span.width,
-        height: workflow.schema_version === 2
+        height: span.height ?? (workflow.schema_version === 2
           ? laneHeight(group.lane) - layout.laneTitleH
             - GROUP_FRAME_TOP_INSET - GROUP_FRAME_BOTTOM_INSET
-          : layout.laneH - layout.laneTitleH - 16,
+          : layout.laneH - layout.laneTitleH - 16),
       }, `group ${group.id}`);
       if (workflow.schema_version === 2) {
-        const frameY = laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
+        const frameY = groupSpan(group).y ?? laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
         includeRect(groupCaptionBox(group, span, frameY + GROUP_LABEL_BASELINE_OFFSET), `group ${group.id} label`);
       }
     }
@@ -839,7 +859,8 @@ function compileWorkflowInternal({
       const hasAbsolutePins = hasAbsoluteWorkflowPins(workflow);
       const message = `Workflow geometry extends above or left of the viewBox origin (${Math.round(bounds.left)}, ${Math.round(bounds.top)}).`;
       throwDiagnosticError(message, [{
-        code: hasAbsolutePins ? 'workflow/explicit-pin-conflict' : 'workflow/solver-budget-exhausted',
+        code: hasAbsolutePins ? 'workflow/explicit-pin-conflict'
+          : layoutFeedback.rescue ? 'composition/label-canvas-containment' : 'workflow/solver-budget-exhausted',
         severity: 'error',
         message,
         subject: { diagramType: 'workflow', path: '/meta/viewBox' },
@@ -1352,6 +1373,13 @@ function compileWorkflowWithFeedback(options) {
     if (resolved.ok) return resolved;
   }
   if (automatic && !options.twoDimensional && !options.embedded
+      && (options.qualityProfile || input.meta?.quality_profile) === 'showcase'
+      && layoutErrors(original).some(d => d.code === 'workflow/solver-budget-exhausted')) {
+    return compileWorkflowInternal({
+      ...options, discoverFixes: false, layoutFeedback: { allowCrossovers: true, rescue: true },
+    });
+  }
+  if (automatic && !options.twoDimensional && !options.embedded
       && !input.groups?.length && !input.phases?.length
       && input.edges.every(e => e.from !== e.to)
       && layoutErrors(original).some(d => ['workflow/solver-budget-exhausted', 'composition/ambiguous-corridor'].includes(d.code))) {
@@ -1760,13 +1788,26 @@ export function compileWorkflow({ workflow, embedded = false, qualityProfile, so
   const options = { workflow, embedded, qualityProfile, sourceEvidence, verifyRenderedSvg, twoDimensional, layoutFeedback, fixResults: new Map() };
   if (twoDimensional) {
     const trial = { ...options, discoverFixes: false };
-    if (layoutFeedback?.wrap || layoutFeedback?.channels || layoutFeedback?.grid) {
+    if (layoutFeedback?.rescue || layoutFeedback?.wrap || layoutFeedback?.channels || layoutFeedback?.grid) {
       try { return compileWorkflowInternal(trial); } catch (error) {
         if (error instanceof WorkflowLayoutFeedback) return feedbackFailure(error.request);
         throw error;
       }
     }
-    return compileWorkflowWithFeedback(trial);
+    // Bound native re-solves by the number of node/edge comparisons
+    // per epoch. An exhausted trial is not a verdict on the document.
+    const work = Math.max(1, workflow.nodes.length) * Math.max(1, workflow.edges?.length ?? 0);
+    const remaining = Math.max(1, Math.floor(1024 / work));
+    try {
+      return compileWorkflowWithFeedback({ ...trial, trialBudget: { remaining } });
+    } catch (error) {
+      if (!(error instanceof TrialLimit)) throw error;
+      return compilerFailure('readable-v2', [{
+        code: 'workflow/solver-budget-exhausted', severity: 'error',
+        message: 'Native routing reached its independent feedback limit.',
+        evidence: { attempts: remaining },
+      }]);
+    }
   }
   const result = addVerifiedPlacementRepair(addVerifiedCrossingRepair(compileWorkflowWithFeedback(options), options), options);
   addVerifiedWorkflowPresentationRepair(result, options);

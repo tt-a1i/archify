@@ -38,8 +38,13 @@ export async function renderFile() {
       },
     };
     const plans = [];
+    let rescue;
     if (workflow.schema_version === 2) {
       const trial = layoutFeedback => compileWorkflow({ ...options, twoDimensional: true, layoutFeedback });
+      const ids = new Set(workflow.nodes.map(n => n.id));
+      if (workflow.edges?.length && workflow.edges.every(e => ids.has(e.from) && ids.has(e.to))) {
+        rescue = () => withIsolatedDiagnosticRecording(() => trial({ rescue: true, allowCrossovers: true }));
+      }
       plans.push(['ranked-lanes', () => trial({})]);
       const hasSpine = workflow.mainPath?.length > 1;
       if (hasSpine) {
@@ -63,7 +68,7 @@ export async function renderFile() {
         plans.push(['balanced-lanes', () => trial({ balanceMargins: true })]);
       }
     }
-    compiled = await automaticChoice(artifact, plans, () => withIsolatedDiagnosticRecording(() => compileWorkflow(options)));
+    compiled = await automaticChoice(artifact, plans, () => withIsolatedDiagnosticRecording(() => compileWorkflow(options)), rescue);
   } catch (error) {
     // The scope has restored the caller's recording. Keep a typed escape visible
     // alongside earlier failures without publishing abandoned compile attempts.
