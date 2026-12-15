@@ -45,7 +45,7 @@ export function tree({ root, revision }) {
   return files;
 }
 
-const source = /(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|run|finish|compose|go\.mod)$|\.(?:[cm]?[jt]sx?|go|py|rs|java|cs|kt|cpp|cc|c|h|php|rb|swift|scala|ex|sh|sql|prisma|vue|svelte|proto|graphql|toml|ya?ml|md|json|csv|jsonl|txt|xml|conf)$/i;
+export const source = /(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|run|finish|compose|go\.mod)$|\.(?:[cm]?[jt]sx?|go|py|rs|java|cs|kt|cpp|cc|c|h|php|rb|swift|scala|ex|sh|sql|prisma|vue|svelte|proto|graphql|toml|ya?ml|md|json|csv|jsonl|txt|xml|conf)$/i;
 export const excluded = /\.pb\.go$|_pb2\.py$|(?:^|\/)(?:proto|\.github)\/|(?:^|\/)test_|(?:^|\/)(?:vendor|node_modules|tests?|fixtures|dist|build|coverage|generated|__tests__|third_party)\/|(?:^|\/)(?:generated-|package-lock\.)|[._-](?:test|spec|min)\./i;
 
 export function words(query) {

@@ -584,3 +584,35 @@ test('source size exclusions retain the exact Git path', async () => {
   assert.equal(readSources(session, files, 'huge').scanned, 0);
   assert.match(session.coverageGaps[0], /pkg\/huge\.go.*size/);
 });
+
+test('repository index reuses committed trees, keeps both call directions and separates Go implementations', async t => {
+  const { cwd, root, git } = project(t, {
+    'go.mod': 'module example.org/shop\ngo 1.20\n',
+    'api.go': 'package shop\ntype Store interface { Save() }\ntype SQL struct{}\nfunc (SQL) Save() {}\nfunc Submit(s Store) { s.Save() }\n',
+    'topics.py': 'def publish():\n    subscribe("orders.created")\n',
+  });
+  const { repositoryIndex } = await import('../archify/bin/investigation/repository-index.mjs');
+  const { identity } = await import('../archify/bin/investigation/snapshot.mjs');
+  const dir = path.join(cwd, 'cache');
+  const first = identity(root);
+  const index = await repositoryIndex(first, dir);
+  assert.equal(first.search.hit, false);
+  const caller = index.docs.findIndex(d => d.name === 'Submit');
+  const target = index.docs[index.docs[caller].calls[0][0]];
+  assert.deepEqual(target.callers, [[caller, 5]]);
+  assert.equal(index.docs[target.implementations[0]].line, 4);
+  assert.ok(index.sites.some(site => site.includes('orders.created')));
+  git('commit', '--allow-empty', '-qm', 'same tree');
+  const second = identity(root);
+  await repositoryIndex(second, dir);
+  assert.equal(second.search.hit, true);
+  fs.writeFileSync(path.join(root, 'api.go'), 'package shop\nfunc Other() {}');
+  git('commit', '-am', 'different tree', '-q');
+  const third = identity(root);
+  const changed = await repositoryIndex(third, dir);
+  assert.equal(third.search.hit, false);
+  assert.ok(!changed.docs.some(d => d.name === 'Submit'));
+  const unsafe = path.join(root, 'index');
+  await repositoryIndex(third, unsafe);
+  assert.equal(fs.existsSync(unsafe), false);
+});

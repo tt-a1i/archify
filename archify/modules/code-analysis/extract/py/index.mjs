@@ -22,7 +22,7 @@ export function countSources(root, config, files = listFiles(root, config)) {
   return files.filter((f) => PY_EXT.test(f)).length;
 }
 
-export function extract(root, config) {
+export function extract(root, config, { lexicalOnly = false } = {}) {
   const targetVersion = config.python?.targetVersion ?? '3.14';
   if (typeof targetVersion !== 'string' || !/^3\.(?:[8-9]|1[0-5])$/.test(targetVersion)) fail('extract/python-target-version', 'python.targetVersion must be a supported Python version from 3.8 through 3.15.', {
     subject: { setting: 'python.targetVersion' }, evidence: { value: targetVersion }, supportedFixes: ['choose a string such as "3.12" or "3.14"'],
@@ -39,7 +39,7 @@ export function extract(root, config) {
   const analyses = [...snapshot].map(([file, bytes]) => analyzeFile(file, bytes, targetVersion));
   const dependencies = captureDeclarations(fs.realpathSync(absRoot), config.python?.declarations, targetVersion, fileSet);
   const records = analyses.map(analysis => analysis.record);
-  resolveSourceCalls(analyses, (from, module, level, name) => {
+  if (!lexicalOnly) resolveSourceCalls(analyses, (from, module, level, name) => {
     if (level && dependencies.origins.has(from)) return dependencies.locate(from, module, level, name);
     const edges = resolveDeclaredImport({ module, level, names: name ? [name] : ['*'] }, from, fileSet, directories);
     if (edges.length !== 1) return;
@@ -119,7 +119,7 @@ export function extract(root, config) {
     imports,
     symbols: symbols.sort((a, b) => compareText(a.file, b.file) || a.line - b.line || compareText(a.name, b.name)),
     functions: functions.sort((a, b) => compareText(a.file, b.file) || a.line - b.line || compareText(a.qualname, b.qualname)),
-    callModel: 'python-source-v3',
+    callModel: lexicalOnly ? 'python-lexical-v2' : 'python-source-v3',
     ...(dependencies.scope.declarations.length ? { languageScope: dependencies.scope } : {}),
     calls,
     unresolved,
