@@ -206,10 +206,14 @@ function scanDiagramMarkup(source, { maxSvgBytes } = {}) {
   };
 }
 
-export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSvgBytes } = {}) {
+export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSvgBytes, broadPhase = true } = {}) {
   const markup = findExplainerMarkup(html);
   if (markup) return checkExplainerHtml(html, { file, artifact, markup });
 
+  // Explicit budget overrides count all eligible pairs (including disjoint
+  // pairs), preserving the diagnostic work-limit contract for callers.
+  const prune = broadPhase && process.env.ARCHIFY_CHECK_MAX_CROSSING_PAIR_CHECKS === undefined
+    && process.env.ARCHIFY_CHECK_MAX_CROSSING_SEGMENT_PAIR_CHECKS === undefined;
   const maxCrossingPairChecks = positiveIntegerEnvironment(
     'ARCHIFY_CHECK_MAX_CROSSING_PAIR_CHECKS',
     DEFAULT_MAX_CROSSING_PAIR_CHECKS,
@@ -360,7 +364,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
       workflowV2,
       maxCrossingPairChecks,
       maxCrossingSegmentPairChecks,
-      architecture,
+      architecture, prune,
     );
     const crossingBudgetFailure = crossingAnalysis.exhausted
       ? crossingBudgetDetail(crossingAnalysis, maxCrossingPairChecks, maxCrossingSegmentPairChecks)
@@ -375,7 +379,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
     const raw = crossingAnalysis.exhausted || pathDiagnostics.length || incomplete ? null
       : architecture && drawn.length === arrows.length && measuredRelationshipCrossings.length === 0
         ? { pairs: [], count: 0 }
-        : measureDrawnCrossings(drawn, maxCrossingPairChecks, maxCrossingSegmentPairChecks);
+        : measureDrawnCrossings(drawn, maxCrossingPairChecks, maxCrossingSegmentPairChecks, prune);
     const crossingRecord = crossingRecords(drawn, maxCrossingSegmentPairChecks);
     const flows = dataflow && raw ? drawnFlowOverlaps(arrows, maxCrossingSegmentPairChecks) : null;
     const { frames: compositionFrames, frameLabels } = collectCompositionFrames(beforeLegend, inspectedPath);
@@ -1152,14 +1156,46 @@ function drawnFlowOverlaps(arrows, budget) {
 // between siblings or under a halo. A shared terminal or a tangent does
 // not cross. Give this advisory pass its own bounded work allowance so
 // it cannot change a gate result or report a partial count as zero.
-function measureDrawnCrossings(arrows, pairLimit, segmentPairLimit) {
+const CROSSING_EPSILON = 1e-9;
+
+// Use the same geometry as the narrow phase. Visible quadratic bounds
+// include control points; legacy straight routes use their actual segments.
+function crossingBounds(route, visible) {
+  const bounds = [Infinity, Infinity, -Infinity, -Infinity];
+  function include(x, y) {
+    bounds[0] = Math.min(bounds[0], x - CROSSING_EPSILON);
+    bounds[1] = Math.min(bounds[1], y - CROSSING_EPSILON);
+    bounds[2] = Math.max(bounds[2], x + CROSSING_EPSILON);
+    bounds[3] = Math.max(bounds[3], y + CROSSING_EPSILON);
+  }
+  if (visible) {
+    for (const { bounds: [l, t, r, b] } of route.visiblePaths) {
+      include(l, t);
+      include(r, b);
+    }
+  } else {
+    for (const { start, end } of route.segments) {
+      include(...start);
+      include(...end);
+    }
+  }
+  return bounds;
+}
+
+function disjoint(a, b) {
+  return a[2] < b[0] || b[2] < a[0] || a[3] < b[1] || b[3] < a[1];
+}
+
+function measureDrawnCrossings(arrows, pairLimit, segmentPairLimit, prune) {
   const paths = arrows.filter(arrow => (arrow.trunkPathIndex || (arrow.from && arrow.to)) && arrow.visiblePaths.length);
+  const bounds = prune && paths.map(route => crossingBounds(route, true));
   const pairs = [];
   let count = 0;
   const consume = () => --segmentPairLimit >= 0;
   for (let i = 0; i < paths.length; i++) {
     const left = paths[i];
     for (let j = i + 1; j < paths.length; j++) {
+      if (bounds && disjoint(bounds[i], bounds[j])) continue;
       if (--pairLimit < 0) return null;
       const right = paths[j];
       const points = [];
@@ -1192,6 +1228,7 @@ function collectRelationshipCrossings(
   pairLimit = DEFAULT_MAX_CROSSING_PAIR_CHECKS,
   segmentPairLimit = DEFAULT_MAX_CROSSING_SEGMENT_PAIR_CHECKS,
   architecture = false,
+  prune = true,
 ) {
   const relationships = arrows.filter((arrow) => arrow.from && arrow.to).map(arrow => {
     // A straight-through Dataflow via is part of the visible line's interior.
@@ -1206,6 +1243,7 @@ function collectRelationshipCrossings(
       : arrow;
   }).filter((arrow) => arrow.segments.length);
   const crossings = [];
+  const bounds = prune && relationships.map(route => crossingBounds(route, architecture));
   let attemptedPairs = 0;
   let attemptedSegmentPairs = 0;
   for (let leftIndex = 0; leftIndex < relationships.length; leftIndex += 1) {
@@ -1219,6 +1257,7 @@ function collectRelationshipCrossings(
           && !architecture
           && !(left.independentPorts && right.independentPorts)
           && !(left.automaticWorkflowRoute && right.automaticWorkflowRoute)) continue;
+      if (bounds && disjoint(bounds[leftIndex], bounds[rightIndex])) continue;
       if (attemptedPairs >= pairLimit) {
         return { crossings, attemptedPairs, attemptedSegmentPairs, exhausted: true, exhaustedBudget: 'relationship-pairs' };
       }
@@ -1956,7 +1995,7 @@ function properSegmentIntersection(a, b, c, d) {
   const abD = crossProduct(a, b, d);
   const cdA = crossProduct(c, d, a);
   const cdB = crossProduct(c, d, b);
-  const epsilon = 1e-9;
+  const epsilon = CROSSING_EPSILON;
   const opposite = (left, right) => (left > epsilon && right < -epsilon) || (left < -epsilon && right > epsilon);
   if (!opposite(abC, abD) || !opposite(cdA, cdB)) return null;
   const denominator = (a[0] - b[0]) * (c[1] - d[1]) - (a[1] - b[1]) * (c[0] - d[0]);
