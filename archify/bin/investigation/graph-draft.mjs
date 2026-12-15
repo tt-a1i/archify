@@ -11,7 +11,8 @@ const range = (path, line, end) => path + ':' + line + '-' + end;
 export async function graphDraft(session) {
   const index = await repositoryIndex(session);
   const { paths, docs } = index;
-  const { ranked, scores, parts, terms, anchors, allowed } = search(index, session);
+  const results = search(index, session);
+  const { ranked, scores, parts, terms, anchors, allowed } = results;
   if (!allowed.some(Boolean)) throw new Error('No committed sources in scope.');
   session.coverageGaps.push(...index.gaps);
   const names = new Map();
@@ -36,8 +37,10 @@ export async function graphDraft(session) {
   for (const call of candidates.slice(0, 12)) ids.add(call.target);
   const overview = session.type === 'architecture';
   const crossings = overview ? boundaries(index, { allowed, terms }, session.question) : [];
+  const map = overview ? (await import('./breadth.mjs')).breadth(index, results, session) : null;
   const objects = new Set([...ids].map(id => paths[docs[id].file].oid));
   for (const { file } of crossings) objects.add(paths[file].oid);
+  for (const file of map?.candidates ?? []) objects.add(paths[file].oid);
   const blobs = readBatchObjects(session.root, [...objects], true);
   if (!blobs) throw new Error('Cannot read pinned dossier sources.');
   const citations = new Map(), unresolved = new Map();
@@ -51,6 +54,10 @@ export async function graphDraft(session) {
   const omitted = [];
   const reserve = Math.min(5000, crossings.length * 240);
   let budget = 35400 - reserve;
+  if (map) {
+    const wiringBudget = docs.length > 60 ? 12500 : 3500;
+    budget -= wiringBudget - map.gather(blobs, wiringBudget) + Buffer.byteLength(JSON.stringify(map.plan));
+  }
   for (const id of ids) {
     const d = docs[id];
     const { path, oid } = paths[d.file];
@@ -197,7 +204,7 @@ export async function graphDraft(session) {
     if (match) sites.push({ kind, literal, line, evidence: match.id });
     if (sites.length === 8) break;
   }
-  session.dossier = { clauses, sites, possibleBoundaries: crossingIds, completeness, scope: 'Indexed static sites only. Runtime bindings, configuration and external writers are not established.' };
+  session.dossier = { clauses, sites, architecture: map?.plan, possibleBoundaries: crossingIds, completeness, scope: 'Indexed static sites only. Runtime bindings, configuration and external writers are not established.' };
   const pending = [...unresolved.values()];
   const leads = pending.filter(row => row.reason !== 'additional match');
   const dynamic = leads.filter(row => row.reason === 'possible dispatch' || row.reason.startsWith('configuration for '));

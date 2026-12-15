@@ -701,3 +701,24 @@ test('translated clause terms retrieve identifiers and header phrases, explicit 
     assert.equal(result.ok, false);
   }
 });
+
+test('architecture breadth maps subsystem imports and cites process, registration and storage wiring', async t => {
+  const { pack } = await proposal(t, 'architecture', 'checkout server storage queue', {
+    'api/server.ts': [
+      "import { write } from '../storage/db';",
+      'export function checkout() { return write(); }',
+      'registerHandler(checkout);',
+      'server.listen(8000);',
+      'queue.publish("orders");',
+    ].join('\n'),
+    'storage/db.ts': 'export function write() { return redis.set("order", 1); }',
+  });
+  const { subsystems, dependencies, wiring } = pack.dossier.architecture;
+  assert.ok(subsystems.some(s => s.name === 'api' && s.entry.includes('api/server.ts')));
+  const edge = dependencies.find(e => e.from === 'api' && e.to === 'storage');
+  assert.match(pack.evidence.find(e => e.id === edge.evidence).text, /import .*write/);
+  for (const [kind, pattern] of [['startup', /listen/], ['registration', /registerHandler/], ['store', /redis/], ['queue', /publish/]]) {
+    const site = wiring.find(s => s.kind === kind);
+    assert.match(pack.evidence.find(e => e.id === site.evidence).text, pattern);
+  }
+});
