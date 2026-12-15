@@ -248,8 +248,9 @@ function renderHorizontalRoom(text, svg, categories) {
 
 // A negative horizontal bar puts its value just left of the bar tip. When the tip reaches the
 // axis minimum, that value runs into the category name ending at the same x. Shift every category
-// name left by the widest overlap (plus a gap) and grow the viewBox left to hold them; category
-// rows, bars, and positive labels keep their places, and charts with no overlap stay untouched.
+// name left by the widest overlap (plus a gap) and grow the viewBox left to hold them. The
+// category-axis title, rotated or upright, moves by that same distance. The value-axis title,
+// category rows, bars, and positive labels keep their places, and charts with no overlap stay untouched.
 function separateNegativeBarLabels(svg) {
   const axisGroup = /<g class="pele-axis-labels"[^>]*>[\s\S]*?<\/g>/u.exec(svg);
   const dataGroup = /<g class="pele-data-labels"[^>]*>[\s\S]*?<\/g>/u.exec(svg);
@@ -304,6 +305,32 @@ function separateNegativeBarLabels(svg) {
   next = next.replace(/^<svg\b[^>]*>/u, tag => tag
     .replace(/viewBox="[^"]*"/u, `viewBox="${minX} ${Number(box[2])} ${width} ${Number(box[4])}"`)
     .replace(/\swidth="[^"]*"/u, ` width="${width}"`));
+  const titlesAt = next.indexOf('<g class="pele-axis-titles"');
+  if (titlesAt >= 0) {
+    let depth = 0;
+    let cursor = titlesAt;
+    let titlesEnd = -1;
+    while (cursor < next.length) {
+      if (next.startsWith('<g', cursor)) {
+        depth += 1;
+        cursor += 2;
+      } else if (next.startsWith('</g>', cursor)) {
+        depth -= 1;
+        cursor += 4;
+        if (depth === 0) {
+          titlesEnd = cursor;
+          break;
+        }
+      } else cursor += 1;
+    }
+    if (titlesEnd > titlesAt) {
+      const moved = next.slice(titlesAt, titlesEnd)
+        .replace(/translate\(([\d.-]+),([\d.-]+)\)/gu, (_, x, y) => `translate(${chartNumber(Number(x) - shift)},${y})`)
+        .replace(/<text x="([\d.-]+)" y="([\d.-]+)" text-anchor="middle" writing-mode="vertical-rl">/gu,
+          (_, x, y) => `<text x="${chartNumber(Number(x) - shift)}" y="${y}" text-anchor="middle" writing-mode="vertical-rl">`);
+      next = next.slice(0, titlesAt) + moved + next.slice(titlesEnd);
+    }
+  }
   return { svg: next, width, height: Number(box[4]) };
 }
 
