@@ -70,6 +70,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   const transitions = asArray(lifecycle.transitions);
   const mainPath = asArray(lifecycle.mainPath);
   const states = new Map(asArray(lifecycle.states).map((state) => [state.id, { ...state }]));
+  const groupLabels = new Map(asArray(lifecycle.groups).map((group) => [group.id, group.label]));
   const spineIndex = new Map(mainPath.map((id, index) => [id, index]));
   const onSpine = (id) => spineIndex.has(id);
   const outgoing = new Set(transitions.map((transition) => transition.from));
@@ -1187,6 +1188,14 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
           { id: duplicateId, firstPath, duplicatePath });
       }
     }
+    const authoredGroups = asArray(lifecycle.groups);
+    if (new Set(authoredGroups.map((group) => group.id)).size !== authoredGroups.length) {
+      for (const { message, subject: { path }, evidence: { duplicateId, firstPath, duplicatePath } }
+        of duplicateDeclarationDiagnostics('lifecycle', 'groups', authoredGroups, () => 'Group ids must be unique.')) {
+        add('lifecycle/duplicate-group', message, { collection: 'groups', path }, ['give every group a unique id'],
+          { id: duplicateId, firstPath, duplicatePath });
+      }
+    }
     mainPath.forEach((id, index) => {
       if (!states.has(id)) {
         add('lifecycle/unknown-main-path-state', `mainPath[${index}] "${id}" is not a state.`, { path: `/mainPath/${index}` },
@@ -1221,6 +1230,12 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       }
     }
     authoredStates.forEach((state, index) => {
+      if (state.group !== undefined && !groupLabels.has(state.group)) {
+        add('lifecycle/unknown-group', `State "${state.id}" uses unknown group "${state.group}".`,
+          { collection: 'states', path: `/states/${index}/group` },
+          ['declare the group in groups[], or remove the group reference from this state'],
+          { unknownGroupId: state.group });
+      }
       const brandRail = brandTopRailProblem(state, preferredWidth(state), TEXT.labelMinimum, 'State');
       if (brandRail) problems.push(brandRail);
       for (const [field, name, minimum] of [['label', 'Label', TEXT.labelMinimum], ['sublabel', 'Sublabel', TEXT.sublabelMinimum], ['tag', 'Tag', TEXT.tagMinimum]]) {
@@ -1560,7 +1575,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       ? `\n          <rect x="${state.x + 3}" y="${state.y + 3}" width="${state.width - 6}" height="${state.height - 6}" rx="5" class="${fill}" style="fill: none" stroke-width="1"/>`
       : '';
     return renderNodeCard(state, stateLabels(state), {
-      meta: lifecycle.meta, context: i18nText(lifecycle.meta.locale, 'node.context.lifecycle'),
+      meta: lifecycle.meta, context: groupLabels.get(state.group) || i18nText(lifecycle.meta.locale, 'node.context.lifecycle'),
       changeReview, animationStep: stateSteps.get(state.id), fill, accent, extra: finalBorder + initial,
     });
   }

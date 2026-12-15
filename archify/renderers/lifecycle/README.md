@@ -31,9 +31,13 @@ A complete example lives at `archify/examples/deployment-release.lifecycle.json`
 - `mainPath` is the happy path from the initial state. Every consecutive pair
   needs a transition; the first such transition is drawn as the main row.
 - `states[]` carry meaning only: `id`, `type`, `label`, optional `sublabel`,
-  `tag`, `step`, `icon`, `brand` and `sources`.
+  `tag`, `step`, `icon`, `brand`, `group` and `sources`.
 - `transitions[]` carry `from`, `to`, optional `id`, `label`, `note` and
   `variant`. There are no routing or label-position controls.
+- `groups[]` is optional and carries `id` and `label`. A state whose `group`
+  names a declared id shows that label as its reader context line instead of
+  the generic lifecycle context, so a diagram can still name the group a state
+  belongs to. A `group` that no entry declares is a structure error.
 
 ## Layout
 
