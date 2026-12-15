@@ -1,0 +1,163 @@
+import { buildModuleGraph } from '../../modules/code-analysis/graphs/module.mjs';
+import { architectureBrief } from '../../modules/code-analysis/lib/architecture-brief.mjs';
+import { tokens } from './repository-index.mjs';
+
+const startup = /(?:^|\/)(?:main|server|start|service|app|asgi|wsgi|run|worker|bootstrap|fx|routes|urls|routing|settings|config|dockerfile|docker-compose[^/]*)(?:\.[^/]+)?$/i;
+const wiring = [
+  ['startup', /\b(?:func main|def main|exec |listenAndServe|listen\(|startServer|startService|NewServer|createServer|serve\(|RunServer|start\(|application\s*=|command:)/i],
+  ['registration', /\b(?:register\w*|subscribe|addRoute|HandleFunc|urlpatterns|router\.|include_router|provide|invoke)\s*[(=]/i],
+  ['store', /\b(?:\w*(?:Store|Repository|Database|Persistence|Storage)|redis|postgres|mysql|mongodb|sqlite|elasticsearch)\b/i],
+  ['queue', /\b(?:\w*(?:Queue|Broker|Producer|Subscriber|Publisher)|kafka|nats|rabbitmq|celery|enqueue|publish|dispatch)\b/i],
+  ['configuration', /\b(?:settings\.|config\.|getenv\(|process\.env|os\.environ|\w*_(?:HOST|PORT|URL|ENDPOINT|ENABLED|DIR|ROOT)\b)/i],
+];
+
+// Use the same static graph and entry selection as Code Analysis. Paths
+// are Git keys; scope is applied to both ends before graph construction.
+export function breadth(index, search, session) {
+  const { paths, docs } = index;
+  const { allowed, ranked, scores, terms, exclude } = search;
+  const loc = new Uint32Array(paths.length);
+  const relevance = new Float64Array(paths.length);
+  for (const [id, d] of docs.entries()) {
+    loc[d.file] = Math.max(loc[d.file], d.end);
+    relevance[d.file] = Math.max(relevance[d.file], scores[id]);
+  }
+  const files = paths.flatMap(({ path }, i) => allowed[i] && !/\.(md|txt|csv|jsonl?)$|(?:^|\/)(?:tests?|testing|mocks?)(?:\/|$)/i.test(path) ? [{ path, loc: loc[i] }] : []);
+  const imports = index.imports.flatMap(([from, line, to]) => allowed[from] && allowed[to]
+    ? [{ from: paths[from].path, to: paths[to].path, line, resolved: true, kind: 'import' }] : []);
+  const graph = buildModuleGraph({ files, imports, repository: { language: 'mixed' } });
+  const brief = architectureBrief({ graph, findings: [], overview: { findings: [], priorities: [] } });
+  const primary = new Set(brief.hotspots.map(m => m.id));
+  const named = new Set(tokens(session.question.split(/不必展开|无需展开|excluding/i)[0]));
+  const weight = m => (tokens(m.label).some(t => exclude.has(t)) ? -100 : 0) + (primary.has(m.id) ? 10 : 0) + Math.log2(1 + m.fanIn + m.fanOut)
+    + tokens(m.label).reduce((sum, t) => sum + (named.has(t) ? 12 : terms.has(t) ? 4 : 0), 0);
+  const modules = graph.modules.filter(m => graph.modules.length < 12 || m.fanIn + m.fanOut || m.entry.some(p => startup.test(p))).sort((a, b) => weight(b) - weight(a)).slice(0, 12);
+  const labels = new Map(modules.map(m => [m.id, m.label]));
+  const subsystems = modules.map(m => ({ name: m.label, files: m.files, entry: m.entry.slice(0, 2) }));
+  const edges = graph.edges.filter(e => labels.has(e.from) && labels.has(e.to)).sort((a, b) => b.weight - a.weight).slice(0, 10);
+  const ids = new Map(paths.map((file, i) => [file.path, i]));
+  const candidates = new Set([...ranked.map(id => docs[id].file), ...modules.flatMap(m => m.entry.map(p => ids.get(p)))]);
+  for (const e of edges) candidates.add(ids.get(e.evidence[0].file));
+  const starts = [...loc.keys()].filter(i => allowed[i] && startup.test(paths[i].path) && !/test|fixture|mock|devcontainer/i.test(paths[i].path));
+  starts.sort((a, b) => relevance[b] - relevance[a]);
+  for (const i of starts.slice(0, 100)) candidates.add(i);
+  // Include deployment manifests, entry scripts and subsystem documentation
+  // even when no function bearing the subsystem name exists.
+  const supplemental = [];
+  for (const [file, { path }] of paths.entries()) {
+    if (!allowed[file] || /test|fixture|mock|devcontainer|generated|_gen\./i.test(path) || tokens(path).some(t => exclude.has(t))) continue;
+    const parent = path.split('/').slice(0, -1).join('/');
+    const direct = modules.some(m => m.path === parent);
+    const script = /\/run$/.test(path) && !/\/init-/.test(path);
+    const config = /(?:settings|config)\/(?:__init__|custom)\.py$/i.test(path);
+    const adapter = /(?:queue|storage|database|broker|adapter|client|publisher|consumer|ownership|repository|backend|connection|provider)/i.test(path)
+      && labels.has(graph.fileModules[path]) && relevance[file] > 0;
+    if (!direct && !script && !config && !adapter) continue;
+    const doc = /\/README\.md$/i.test(path);
+    if (!adapter && !doc && !script && !config && !/(?:^|\/)(?:fx|client|server|main|factory|db|routes|urls|asgi|interfaces|\w+_interfaces|docker-compose[^/]*)\./i.test(path)) continue;
+    if (adapter && !direct && !candidates.has(file)) continue;
+    candidates.add(file);
+    supplemental.push({ file, doc, script, config });
+  }
+  const related = [];
+  const plan = { subsystems, totalSubsystems: brief.modules, dependencies: [], wiring: [] };
+  return { candidates, plan, gather, related };
+
+  function gather(blobs, budget) {
+    const pools = new Map(wiring.map(([kind]) => [kind, []]));
+    function linesOf(file) {
+      const blob = blobs.get(paths[file].oid);
+      return blob.lines ??= blob.content.replace(/(?:\r\n|\r|\n)$/, '').split(/\r\n?|\n/);
+    }
+    for (const file of candidates) {
+      const path = paths[file].path;
+      if (/mock|fixture|test|devcontainer|generated|_gen\.|\.(md|txt)$/i.test(path) || tokens(path).some(t => exclude.has(t))) continue;
+      const base = (labels.has(graph.fileModules[path]) ? 3 : 0) + (startup.test(path) ? 4 : 0) + Math.log2(1 + relevance[file]);
+      for (const [i, row] of linesOf(file).entries()) {
+        if (row.length > 500 || /^\s*(?:#|\/\/|import |from )/.test(row)) continue;
+        for (const [kind, pattern] of wiring) {
+          if (!pattern.test(row)) continue;
+          const score = base + new Set(tokens(row).filter(t => terms.has(t))).size * 2
+            + (/\b(?:new|provide|create|init|register|start)\w*\(/i.test(row) ? 3 : 0);
+          pools.get(kind).push({ file, i, score, kind });
+          break;
+        }
+      }
+    }
+    const covered = new Map();
+    function cite(file, i, radius) {
+      const lines = linesOf(file);
+      const line = Math.max(1, i + 1 - radius), end = Math.min(lines.length, i + 1 + radius);
+      if (!lines[i]?.trim()) return;
+      const e = { id: 'E' + (session.evidence.length + 1), path: paths[file].path, line, end_line: end, text: lines.slice(line - 1, end).join('\n') };
+      const cost = Buffer.byteLength(JSON.stringify(e)) + 1;
+      if (cost > budget) return;
+      budget -= cost;
+      session.evidence.push(e);
+      for (let n = line; n <= end; n++) covered.set(file + ':' + n, e.id);
+      return e.id;
+    }
+    for (const edge of edges) {
+      const { file, line } = edge.evidence[0];
+      const evidence = cite(ids.get(file), line - 1, 0);
+      if (evidence) plan.dependencies.push({ from: labels.get(edge.from), to: labels.get(edge.to), imports: edge.weight, evidence });
+    }
+    // Round-robin across wiring roles, one site per file and role.
+    const queues = [];
+    for (const pool of pools.values()) {
+      const used = new Set();
+      queues.push(pool.sort((a, b) => b.score - a.score).filter(hit => {
+        if (used.has(hit.file)) return false;
+        used.add(hit.file);
+        return true;
+      }));
+    }
+    for (let k = 0; k < 10 && budget > 150; k++) {
+      for (const queue of queues) {
+        const hit = queue[k];
+        if (!hit) continue;
+        const { kind, file, i } = hit;
+        const evidence = covered.get(file + ':' + (i + 1)) ?? cite(file, i, 6);
+        if (evidence) plan.wiring.push({ kind, evidence, line: i + 1 });
+      }
+    }
+    // Resolve the other end of startup and configuration handoffs in
+    // the same follow-up as uncovered registration sites.
+    const leads = [];
+    const hints = new Set(session.hints?.all.map(s => s.toLowerCase()));
+    for (const { file, doc, script, config } of supplemental) {
+      const path = paths[file].path;
+      const lines = linesOf(file);
+      if (doc || script) {
+        leads.push({ file, i: 0, score: doc ? 15 : 11, kind: doc ? 'module notes' : 'launch script' });
+        continue;
+      }
+      let last = -40;
+      for (const [i, row] of lines.entries()) {
+        if (row.length > 500 || /^\s*(?:#|\/\/|import |from )/.test(row)) continue;
+        const words = new Set(tokens(row));
+        const matches = [...words].filter(t => terms.has(t));
+        const exact = matches.some(t => hints.has(t));
+        if (!exact && (!matches.length || !wiring.some(([, pattern]) => pattern.test(row)))) continue;
+        const score = matches.length + (exact ? 6 : 0) + (config ? 4 : 0) + (startup.test(path) ? 2 : 0)
+          + (/\b(?:new|register|create|initialize|connect|bind|start)\w*\(/i.test(row) ? 2 : 0);
+        const hit = { file, i, score, kind: config ? 'configuration' : 'subsystem wiring' };
+        if (i - last > 30) leads.push(hit);
+        else if (score > leads.at(-1).score) leads[leads.length - 1] = hit;
+        last = leads.at(-1).i;
+      }
+    }
+    const counts = new Map();
+    for (const hit of leads.sort((a, b) => b.score - a.score)) {
+      const group = /docker-compose/.test(paths[hit.file].path) ? 'compose' : hit.file;
+      const count = counts.get(group) ?? 0;
+      hit.score -= count * 2;
+      counts.set(group, count + 1);
+    }
+    for (const { file, i, kind } of leads.sort((a, b) => b.score - a.score).slice(0, 24)) {
+      const end = Math.min(linesOf(file).length, i + (i ? 27 : 45));
+      related.push({ reason: kind, expand: paths[file].path + ':' + Math.max(1, i - 15) + '-' + end });
+    }
+    return budget;
+  }
+}

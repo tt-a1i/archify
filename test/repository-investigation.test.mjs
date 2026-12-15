@@ -584,3 +584,164 @@ test('source size exclusions retain the exact Git path', async () => {
   assert.equal(readSources(session, files, 'huge').scanned, 0);
   assert.match(session.coverageGaps[0], /pkg\/huge\.go.*size/);
 });
+
+test('repository index reuses committed trees, keeps both call directions and separates Go implementations', async t => {
+  const { cwd, root, git } = project(t, {
+    'go.mod': 'module example.org/shop\ngo 1.20\n',
+    'api.go': 'package shop\ntype Store interface { Save() }\ntype SQL struct{}\nfunc (SQL) Save() {}\nfunc Submit(s Store) { s.Save() }\n',
+    'topics.py': 'def publish():\n    subscribe("orders.created")\n',
+  });
+  const { repositoryIndex } = await import('../archify/bin/investigation/repository-index.mjs');
+  const { identity } = await import('../archify/bin/investigation/snapshot.mjs');
+  const dir = path.join(cwd, 'cache');
+  const first = identity(root);
+  const index = await repositoryIndex(first, dir);
+  assert.equal(first.search.hit, false);
+  const caller = index.docs.findIndex(d => d.name === 'Submit');
+  const target = index.docs[index.docs[caller].calls[0][0]];
+  assert.deepEqual(target.callers, [[caller, 5]]);
+  assert.equal(index.docs[target.implementations[0]].line, 4);
+  assert.ok(index.sites.some(site => site.includes('orders.created')));
+  git('commit', '--allow-empty', '-qm', 'same tree');
+  const second = identity(root);
+  await repositoryIndex(second, dir);
+  assert.equal(second.search.hit, true);
+  fs.writeFileSync(path.join(root, 'api.go'), 'package shop\nfunc Other() {}');
+  git('commit', '-am', 'different tree', '-q');
+  const third = identity(root);
+  const changed = await repositoryIndex(third, dir);
+  assert.equal(third.search.hit, false);
+  assert.ok(!changed.docs.some(d => d.name === 'Submit'));
+  const unsafe = path.join(root, 'index');
+  await repositoryIndex(third, unsafe);
+  assert.equal(fs.existsSync(unsafe), false);
+});
+
+test('batched expansion returns only unseen committed lines and preserves both sets of IDs', async t => {
+  const { pack, invoke, root, git } = await proposal(t, 'architecture', 'order calls save and inspect auditTrail', {
+    'audit.ts': 'export function auditTrail() {\n' + '  // committed detail\n'.repeat(65) + '  return true;\n}\n',
+  });
+  const call = pack.candidate.facts.find(f => f.label === 'calls save');
+  const order = pack.dossier.completeness.find(item => item.definition === call.evidence[1]);
+  assert.equal(order.staticSites, 1);
+  assert.deepEqual(order.callers, [call.evidence[0]]);
+  fs.writeFileSync(path.join(root, 'audit.ts'), 'dirty');
+  const expand = session => invoke('draft', '--session', session, '--expand', 'auditTrail', 'audit.ts:3-8', 'save');
+  const delta = await expand(pack.session);
+  assert.deepEqual(delta.evidence.map(e => [e.line, e.end_line]), [[2, 66]]);
+  const [row] = delta.evidence;
+  assert.match(row.text, /committed detail/);
+  assert.deepEqual((await expand(delta.session)).evidence, []);
+  const session = JSON.parse(fs.readFileSync(delta.session));
+  const { compilePatch } = await import('../archify/bin/investigation/patch.mjs');
+  const patch = { coverage: { Q1: [call.id] }, change: [{ id: call.id, evidence: [...call.evidence, row.id], label: 'save' }] };
+  await compilePatch(session, patch);
+  session.evidence.at(-1).text = 'dirty';
+  await assert.rejects(compilePatch(session, patch), /changed/);
+  git('commit', '-qam', 'second');
+  assert.equal((await expand(delta.session)).ok, false);
+});
+
+test('dossier follows four callees and two callers across unmentioned symbols and scopes all evidence', async t => {
+  const { pack, invoke } = await proposal(t, 'workflow', 'invoiceSubmit, orders.created', {
+    'billing/handlers.ts': [
+      'function owner() { return caller(); }',
+      'function caller() { return invoiceSubmit(); }',
+      'function invoiceSubmit() { return stepA(); }',
+      'function stepA() { return stepB(); }',
+      'function stepB() { return stepC(); }',
+      'function stepC() { return stepD(); }',
+      'function stepD() { return process.env.ENABLED && db.write(); }',
+      'subscribe("orders.created", owner);',
+      ...Array.from({ length: 80 }, (_, i) => 'function unrelated' + i + '() {}'),
+    ].join('\n'),
+    'elsewhere/unrelated.ts': 'function invoiceSubmit() {}',
+  }, '--scope', 'billing');
+  assert.ok(pack.evidence.every(e => e.path === 'billing/handlers.ts'));
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) assert.ok(pack.evidence.some(e => e.line <= n && e.end_line >= n && e.text), String(n));
+  assert.ok(pack.dossier.clauses.Q1.length && pack.dossier.clauses.Q2.length);
+  assert.ok(pack.dossier.sites.some(s => s.line === 8 && s.literal === 'orders.created'));
+  assert.ok(pack.unresolved.some(s => s.at === 'billing/handlers.ts:7-7'));
+  const outside = await invoke('draft', '--session', pack.session, '--expand', 'main.ts:2-4');
+  assert.equal(outside.ok, false);
+});
+
+test('folded class evidence requests the named method without losing inventory rows or gaps', async () => {
+  const { pack } = await import('../archify/bin/investigation/draft.mjs');
+  const text = 'class Widget:\n' + '    expensive = True\n'.repeat(3000) + '    def rate(self):\n        return 10';
+  const evidence = [{ id: 'E1', path: 'widgets.py', line: 1, end_line: 3003, text }];
+  const candidate = { nodes: [{ id: 'N1', evidence: ['E1'], label: 'Widget' }], facts: [] };
+  const output = pack({ type: 'class', question: 'Widget rate', evidence, candidate, extraction: {},
+    coverageGaps: ['widgets.py:1 incomplete'], coverage: [{ id: 'Q1', requiredItems: ['N1'] }] }, 'session');
+  assert.equal(output.unresolved[0].expand, 'widgets.py:3002-3003');
+  assert.equal(output.coverageGaps.length, 1);
+  assert.deepEqual(output.candidate, candidate);
+  assert.ok(Buffer.byteLength(JSON.stringify(output)) < 48000);
+});
+
+test('translated clause terms retrieve identifiers and header phrases, explicit entries seed both sides of calls', async t => {
+  const { pack, invoke, root } = await proposal(t, 'workflow', '领导权转移，去重', {
+    'cluster.ts': [
+      'function transferLeadership() { return elect(); }',
+      'function dedup() { return headers["Nats-Msg-Id"]; }',
+      'function elect() { return persist(); }',
+      'function persist() { return commit(); }',
+      ...Array.from({ length: 90 }, (_, i) => 'function noise' + i + '() {}'),
+    ].join('\n'),
+  }, '--terms', 'Q1:transferLeadership,leader election;Q2:Nats-Msg-Id', '--entry', 'elect', 'store.ts');
+  const lines = key => pack.dossier.clauses[key].map(id => pack.evidence.find(e => e.id === id).text);
+  assert.ok(lines('Q1').some(line => line.includes('function transferLeadership')));
+  assert.ok(lines('Q2').some(line => line.includes('Nats-Msg-Id')));
+  assert.ok(!lines('Q2').some(line => line.includes('transferLeadership')));
+  assert.ok(pack.evidence.some(e => e.path === 'store.ts'));
+  assert.ok(pack.evidence.some(e => e.text.includes('function persist')));
+  assert.deepEqual(pack.coverage.map(q => q.text), ['领导权转移', '去重']);
+  for (const args of [['--entry', 'unknown'], ['--terms', 'Q3:oops']]) {
+    const result = await invoke('draft', 'workflow', '--repo-root', root, '--brief', '请求', ...args);
+    assert.equal(result.ok, false);
+  }
+});
+
+test('architecture breadth maps subsystem imports and cites process, registration and storage wiring', async t => {
+  const { pack } = await proposal(t, 'architecture', 'checkout server storage queue', {
+    'api/server.ts': [
+      "import { write } from '../storage/db';",
+      'export function checkout() { return write(); }',
+      'registerHandler(checkout);',
+      'server.listen(8000);',
+      'queue.publish("orders");',
+    ].join('\n'),
+    'storage/db.ts': 'export function write() { return redis.set("order", 1); }',
+  });
+  const { subsystems, dependencies, wiring } = pack.dossier.architecture;
+  assert.ok(subsystems.some(s => s.name === 'api' && s.entry.includes('api/server.ts')));
+  const edge = dependencies.find(e => e.from === 'api' && e.to === 'storage');
+  assert.match(pack.evidence.find(e => e.id === edge.evidence).text, /import .*write/);
+  for (const [kind, pattern] of [['startup', /listen/], ['registration', /registerHandler/], ['store', /redis/], ['queue', /publish/]]) {
+    const site = wiring.find(s => s.kind === kind);
+    assert.match(pack.evidence.find(e => e.id === site.evidence).text, pattern);
+  }
+});
+
+test('state follow-ups distinguish guards in another file from already displayed writes', async () => {
+  const { followups } = await import('../archify/bin/investigation/followups.mjs');
+  const paths = ['start', 'stop', 'out'].map(oid => ({ path: oid + '.ts', oid }));
+  const docs = [{ file: 0, name: 'setState' }];
+  const citations = new Map([[0, { text: 'setState(ORDER_STATE_OPEN)' }]]);
+  const blobs = new Map(paths.map(p => [p.oid, { content: 'if (done) {\n  setState(ORDER_STATE_CLOSED);\n}' }]));
+  const leads = followups({ type: 'lifecycle' }, { paths, docs }, { allowed: [true, true, false] },
+    citations, blobs, new Map([[0, new Set([1, 2, 3])]]));
+  assert.deepEqual(leads.map(l => l.expand), ['stop.ts:1-3']);
+});
+
+test('dataflow follows indirect builder calls into their definitions without confirming the target', async () => {
+  const { followups } = await import('../archify/bin/investigation/followups.mjs');
+  const paths = [{ path: 'store.py', oid: 'src' }];
+  const docs = [{ file: 0, name: 'save' }, { file: 0, name: 'encode', line: 3, end: 4 }];
+  const citations = new Map([[0, { text: 'def save(self):\n    self.adapter.encode()' }]]);
+  const blobs = new Map([['src', { content: 'def save(self):\n    self.adapter.encode()\ndef encode(self):\n    return self.raw' }]]);
+  const leads = followups({ type: 'dataflow' }, { paths, docs }, { allowed: [true], scores: [0, 0], terms: new Set() },
+    citations, blobs, new Map([[0, new Set([1, 2])]]));
+  assert.deepEqual(leads.map(l => l.expand), ['store.py:3-4']);
+  assert.equal(citations.size, 1);
+});

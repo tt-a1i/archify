@@ -17,11 +17,12 @@ const types = ['architecture', 'workflow', 'tree', 'class', 'erd', 'timeline', '
 function options(command, args) {
   const result = { cover: [], resolve: [] };
   const drafting = command === 'draft';
-  if (drafting) result.terms = [];
+  if (drafting) Object.assign(result, { terms: [], entry: [] });
   const build = command === 'build';
   const resume = args.includes('--session');
+  if (drafting && resume) result.expand = [];
   const allowed = drafting && resume ? ['session', 'expand', 'offset']
-    : drafting ? ['repo-root', 'brief', 'scope', 'terms', 'out-dir']
+    : drafting ? ['repo-root', 'brief', 'scope', 'terms', 'entry', 'out-dir']
     : build ? ['session', 'answers', 'patch', 'out-dir'] : resume ? ['session', 'resolve'] : ['repo-root', 'question', 'cover', 'out-dir'];
   const rest = args.filter(arg => arg !== '--json');
   if (!build && !resume) {
@@ -35,12 +36,15 @@ function options(command, args) {
     if (!arg.startsWith('--') || !allowed.includes(key) || !value?.trim() || value.startsWith('--')) {
       throw new Error('Unexpected option or missing value: ' + arg);
     }
-    if (Array.isArray(result[key])) result[key].push(value.trim());
+    if (key === 'expand' || key === 'entry') {
+      result[key].push(value);
+      while (rest.length && !rest[0].startsWith('--')) result[key].push(rest.shift());
+    } else if (Array.isArray(result[key])) result[key].push(value.trim());
     else if (Object.hasOwn(result, key)) throw new Error('Repeated option: ' + arg);
     else result[key] = value;
   }
   if (drafting && resume) {
-    if (!result.expand) throw new Error('Supply --session and --expand with a directory from the tree.');
+    if (!result.expand.length) throw new Error('Supply --session and --expand with symbols, ranges or a tree directory.');
     return result;
   }
   if (drafting) {
@@ -89,9 +93,17 @@ async function investigate(opts) {
 async function propose(opts) {
   if (opts.session) {
     const session = load(opts.session);
-    if (!session.draft || session.type !== 'tree' || !session.extraction) throw new Error('Expand a tree draft session.');
-    const { treePack } = await import('../investigation/tree-pack.mjs');
-    return treePack(session, absolute(opts.session), undefined, opts.expand, Number(opts.offset ?? 0));
+    const file = absolute(opts.session);
+    if (!session.draft || ['waterfall', 'timeline'].includes(session.type)) throw new Error('Expand a graph or source inventory draft.');
+    if (session.type === 'tree') {
+      if (!session.extraction || opts.expand.length !== 1) throw new Error('Expand one tree directory.');
+      const { treePack } = await import('../investigation/tree-pack.mjs');
+      return treePack(session, file, undefined, opts.expand[0], Number(opts.offset ?? 0));
+    }
+    if (opts.offset) throw new Error('Only tree expansion accepts --offset.');
+    const { expandEvidence } = await import('../investigation/expand.mjs');
+    const delta = await expandEvidence(session, file, opts.expand);
+    return { ok: true, command: 'draft', session: save(session, path.dirname(file)), ...delta };
   }
   const { draft, pack } = await import('../investigation/draft.mjs');
   const file = absolute(opts.brief);

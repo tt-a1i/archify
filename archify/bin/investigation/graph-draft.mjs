@@ -1,180 +1,228 @@
-import path from 'node:path';
-import { analyze } from './bindings.mjs';
-import { excerpt } from './inspect.mjs';
-import { captureSources, readSources, words } from './snapshot.mjs';
+import { followups } from './followups.mjs';
+import { readBatchObjects } from '../../renderers/shared/repository-evidence.mjs';
+import { repositoryIndex, tokens } from './repository-index.mjs';
+import { boundaries } from './boundaries.mjs';
+import { search } from './search.mjs';
+import { displayed, preview } from './preview.mjs';
 
-function goPackages(matches, session, files) {
-  const packages = new Map();
-  for (const source of matches) {
-    const dir = path.posix.dirname(source.path);
-    if (!packages.has(dir)) packages.set(dir, []);
-    packages.get(dir).push(source);
+const range = (path, line, end) => path + ':' + line + '-' + end;
+
+// Use the index to select locations only. The text always comes from
+// captured Git objects, never the worktree or a cached source excerpt.
+export async function graphDraft(session) {
+  const index = await repositoryIndex(session);
+  const { paths, docs } = index;
+  const results = search(index, session);
+  const { ranked, scores, parts, terms, anchors, allowed } = results;
+  if (!allowed.some(Boolean)) throw new Error('No committed sources in scope.');
+  session.coverageGaps.push(...index.gaps);
+  const names = new Map();
+  for (const [id, d] of docs.entries()) {
+    if (!allowed[d.file] || !d.name) continue;
+    if (!names.has(d.name)) names.set(d.name, []);
+    names.get(d.name).push(id);
   }
-  const selected = [];
-  let budget = 2 * 1024 * 1024;
-  for (const group of packages.values()) {
-    if (budget <= 0 && !group.some(s => s.explicit)) continue;
-    selected.push(...group);
-    for (const source of group) budget -= source.text.length;
-  }
-  // Files filtered from search (including generated declarations) still
-  // participate in typing. Never resolve calls against a truncated package.
-  const dirs = new Set(selected.map(s => path.posix.dirname(s.path)));
-  const known = new Set(selected.map(s => s.path));
-  const missing = files.filter(f => f.path.endsWith('.go') && !f.path.endsWith('_test.go')
-    && dirs.has(path.posix.dirname(f.path)) && !known.has(f.path));
-  const extra = captureSources(session, missing);
-  const captured = new Set(extra.map(s => s.path));
-  for (const file of missing) {
-    if (!captured.has(file.path)) {
-      dirs.delete(path.posix.dirname(file.path));
-      session.coverageGaps.push(file.path + ': incomplete Go package skipped');
+  session.symbols = [...names.keys()];
+  const ids = new Set(ranked.slice(0, 100));
+  // Small projects still expose bound calls even with an unfamiliar brief.
+  if (docs.length <= 60) for (const [id, doc] of docs.entries()) if (allowed[doc.file]) ids.add(id);
+  const candidates = [];
+  for (const id of ids) {
+    const doc = docs[id];
+    for (const [target, line, dynamic] of doc.calls ?? []) {
+      if (!allowed[docs[target].file]) continue;
+      candidates.push({ id, target, line, dynamic, weight: scores[id] + scores[target] });
     }
   }
-  return [...selected, ...extra].filter(s => dirs.has(path.posix.dirname(s.path)));
-}
-
-async function analyzeRanked(ranked, session, files) {
-  const gaps = session.coverageGaps;
-  const searchable = new Set(ranked.map(s => s.path));
-  const calls = [], declarations = [], imports = [];
-  for (const [lang, pattern] of [['go', /\.go$/], ['py', /\.py$/], ['ts', /\.[cm]?[jt]sx?$/]]) {
-    let budget = 500000;
-    const matches = ranked.filter(s => pattern.test(s.path));
-    const sources = lang === 'go' ? goPackages(matches, session, files) : matches.slice(0, 40).filter(s => {
-      if (s.explicit) return true;
-      if (s.text.length > budget) {
-        gaps.push(s.path + ': binding size budget (text searched)');
-        return false;
+  candidates.sort((a, b) => b.weight - a.weight);
+  for (const call of candidates.slice(0, 12)) ids.add(call.target);
+  const overview = session.type === 'architecture';
+  const crossings = overview ? boundaries(index, results, session.question) : [];
+  const map = overview ? (await import('./breadth.mjs')).breadth(index, results, session) : null;
+  const objects = new Set([...ids].map(id => paths[docs[id].file].oid));
+  for (const { file } of crossings) objects.add(paths[file].oid);
+  for (const file of map?.candidates ?? []) objects.add(paths[file].oid);
+  if (session.type === 'lifecycle') {
+    const families = (session.hints?.all ?? []).map(name => name.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase())
+      .filter(name => name.includes('_state_'));
+    for (const family of families) {
+      if (!Object.hasOwn(index.postings, family)) continue;
+      for (const code of index.postings[family].split(',').slice(0, 50)) {
+        const file = docs[code >>> 8].file;
+        if (allowed[file]) objects.add(paths[file].oid);
       }
-      budget -= s.text.length;
-      return true;
-    });
-    if (!sources.length) continue;
-    const manifest = ranked.find(s => s.path === 'go.mod');
-    if (lang === 'go' && manifest) sources.push(manifest);
-    try {
-      const result = await analyze(sources, lang);
-      calls.push(...result.calls.filter(c => searchable.has(c.file) && searchable.has(c.target.file)));
-      declarations.push(...result.declarations);
-      imports.push(...result.imports.filter(e => searchable.has(e.from) && searchable.has(e.to)));
-    } catch (error) {
-      gaps.push(lang + ' bindings unavailable: ' + (error.code || 'capture failed'));
     }
   }
-  return { calls, declarations, imports };
-}
-
-// Captured parser locations use the exact case-sensitive Git tree key.
-function sameSource(a, b) {
-  return a === b;
-}
-
-export async function graphDraft(session, files) {
-  const { question, terms, type, coverageGaps } = session;
-  const query = [question, ...terms].join('\n');
-  const { ranked, scanned, eligible } = readSources(session, files, query);
-  session.search = { scanned, eligible };
-
-  const { calls, declarations, imports } = await analyzeRanked(ranked, session, files);
-  const sources = new Map(ranked.map(s => [s.path, s]));
-  const keys = words(query);
-  const score = text => keys.filter(key => text.toLowerCase().includes(key)).length;
-  const nodes = [], facts = [];
-  session.symbols = [...new Set(declarations.map(d => d.name).filter(Boolean))];
-  const ids = new Map();
-  function cite(file, line) {
-    const source = sources.get(file);
-    if (!source || !line) return;
-    const lines = source.lines ??= source.text.replace(/(?:\r\n|\r|\n)$/, '').split(/\r\n?|\n/);
-    if (lines[line - 1] === undefined || lines[line - 1].length > 4000) return;
-    const fn = owner(file, line);
-    if (fn && fn.endLine <= lines.length) {
-      let entry = session.evidence.find(e => sameSource(e.path, file) && e.line === fn.line && e.end_line === fn.endLine);
-      if (!entry) {
-        entry = { id: 'E' + (session.evidence.length + 1), path: file, line: fn.line, end_line: fn.endLine,
-          text: lines.slice(fn.line - 1, fn.endLine).join('\n') };
-        session.evidence.push(entry);
+  const blobs = readBatchObjects(session.root, [...objects], true);
+  if (!blobs) throw new Error('Cannot read pinned dossier sources.');
+  const citations = new Map(), unresolved = new Map();
+  function defer(id, reason) {
+    const d = docs[id];
+    if (citations.has(id) || !allowed[d.file]) return;
+    const ref = range(paths[d.file].path, d.line, d.end);
+    if (!unresolved.has(ref) || unresolved.get(ref).reason === 'additional match') unresolved.set(ref, { reason, symbol: d.qualified || d.name, expand: ref });
+  }
+  const seen = new Map(), linesById = new Map();
+  const omitted = [];
+  const reserve = Math.min(5000, crossings.length * 240);
+  let budget = 35400 - reserve;
+  if (map) {
+    const wiringBudget = docs.length > 60 ? 12500 : 3500;
+    budget -= wiringBudget - map.gather(blobs, wiringBudget) + Buffer.byteLength(JSON.stringify(map.plan));
+  }
+  for (const id of ids) {
+    const d = docs[id];
+    const { path, oid } = paths[d.file];
+    const blob = blobs.get(oid);
+    const lines = blob.lines ??= blob.content.replace(/(?:\r\n|\r|\n)$/, '').split(/\r\n?|\n/);
+    const text = lines.slice(d.line - 1, d.end).join('\n');
+    if (!text.trim()) continue;
+    const e = { id: 'E' + (session.evidence.length + 1), path, line: d.line, end_line: d.end, text };
+    if (d.end - d.line >= 60) e.hits = (d.calls ?? []).map(c => c[1]);
+    if (e.hits) {
+      const rows = text.split('\n');
+      const hits = [];
+      for (const [i, row] of rows.entries()) {
+        const words = new Set(tokens(row));
+        const mentions = [...words].filter(w => terms.has(w));
+        const score = mentions.reduce((sum, w) => sum + (anchors.has(w) ? 3 : 1), 0);
+        if (i && score) hits.push({ line: e.line + i, score });
+        if (/\b(?:config|settings|os\.Getenv|process\.env|getattr|reflect)\b/i.test(row)) e.hits.push(e.line + i);
       }
-      if (fn.endLine - fn.line >= 60) (entry.hits ??= []).push(line);
-      return entry.id;
+      // Keep the most specific branches together when even a skeleton
+      // would consume much of the pack. Never silently bridge a gap.
+      hits.sort((a, b) => b.score - a.score);
+      const oversized = Buffer.byteLength(text) > 11000;
+      if (overview) {
+        for (const [i, row] of rows.entries()) {
+          if (/\b\w*(?:client|store|queue|manager|backend)\.\w+\(/i.test(row)) e.hits.push(e.line + i);
+        }
+      }
+      for (const hit of hits.slice(0, oversized ? 10 : 6)) {
+        for (let n = hit.line - 2; n <= hit.line + 3; n++) e.hits.push(n);
+      }
     }
-    const start = Math.max(1, line - 4), end = Math.min(lines.length, line + 4);
-    if (lines.slice(start - 1, end).join('\n').length > 4500) return excerpt(session, source, line, line);
-    return excerpt(session, source, start, end);
+    const view = preview(e);
+    const cost = Buffer.byteLength(JSON.stringify(view));
+    if (cost > Math.min(overview && docs.length > 100 ? 4200 : 18000, budget) || citations.size >= 45) {
+      defer(id, 'additional match');
+      continue;
+    }
+    const shown = seen.get(d.file) ?? new Set();
+    const visible = displayed(view);
+    if (visible.every(n => shown.has(n))) continue;
+    if (visible.length < d.end - d.line + 1) omitted.push({ reason: 'omitted function lines', expand: range(path, d.line, d.end) });
+    linesById.set(id, new Set(visible));
+    for (const n of visible) shown.add(n);
+    seen.set(d.file, shown);
+    budget -= cost;
+    citations.set(id, e);
+    session.evidence.push(e);
   }
-  function node(file, line, label, inferred = false) {
-    const key = JSON.stringify([file, line, label]);
-    if (ids.has(key)) return ids.get(key);
-    const evidence = cite(file, line);
-    if (!evidence) return;
-    const id = 'N' + (nodes.length + 1);
-    const unverified = inferred || type === 'lifecycle';
-    nodes.push({ id, label, evidence: [evidence], provenance: unverified ? 'inferred' : 'observed', unverified,
-      ...(type === 'workflow' ? { lane: file } : {}) });
-    ids.set(key, id);
-    return id;
+  const crossingIds = [];
+  budget += reserve;
+  for (const { file, line } of crossings) {
+    if (seen.get(file)?.has(line)) continue;
+    const { path, oid } = paths[file], blob = blobs.get(oid);
+    const lines = blob.lines ??= blob.content.split(/\r\n?|\n/);
+    const text = lines[line - 1];
+    const row = { id: 'E' + (session.evidence.length + 1), path, line, end_line: line, text };
+    const cost = Buffer.byteLength(JSON.stringify(row));
+    if (!text || cost > budget) continue;
+    budget -= cost;
+    crossingIds.push(row.id);
+    session.evidence.push(row);
   }
-  function edge(from, to, label, evidence, resolved = false) {
-    if (!from || !to || !evidence.every(Boolean)) return;
-    const unverified = !resolved || type !== 'architecture';
-    facts.push({ id: 'F' + (facts.length + 1), from, to, label, evidence: [...new Set(evidence)],
-      provenance: resolved ? 'resolved-static-call' : 'inferred', unverified });
+  const edges = new Map();
+  for (const call of candidates) {
+    if (!linesById.get(call.id)?.has(call.line) || !citations.has(call.target)) continue;
+    const key = session.type === 'architecture' ? call.id + ':' + call.target : call;
+    if (!edges.has(key) && edges.size < 7) edges.set(key, call);
   }
-  const owners = new Map();
-  for (const d of declarations.filter(d => d.endLine).sort((a, b) => b.line - a.line)) {
-    if (!owners.has(d.file)) owners.set(d.file, []);
-    owners.get(d.file).push(d);
+  const nodes = [], facts = [], nodeIds = new Map();
+  function node(id) {
+    if (nodeIds.has(id)) return nodeIds.get(id);
+    const doc = docs[id], evidence = citations.get(id);
+    const unverified = session.type === 'lifecycle';
+    const key = 'N' + (nodes.length + 1);
+    nodes.push({ id: key, label: doc.name || evidence.path, evidence: [evidence.id],
+      provenance: unverified ? 'inferred' : 'observed', unverified,
+      ...(session.type === 'workflow' ? { lane: evidence.path } : {}) });
+    nodeIds.set(id, key);
+    return key;
   }
-  const owner = (file, line) => owners.get(file)?.find(d => d.line <= line && d.endLine >= line);
-  function caller(file, line) {
-    const d = owner(file, line);
-    return d ? node(file, d.line, d.name) : node(file, 1, file);
+  function edge(id, target, label, resolved) {
+    const evidence = [...new Set([citations.get(id).id, citations.get(target).id])];
+    facts.push({ id: 'F' + (facts.length + 1), from: node(id), to: node(target), label, evidence,
+      provenance: resolved ? 'resolved-static-call' : 'inferred', unverified: !resolved || session.type !== 'architecture' });
   }
-  const priority = new Map(ranked.map((s, i) => [s.path, i]));
-  const weight = c => score(c.target.name + ' ' + owner(c.file, c.line)?.name) * 20 - priority.get(c.file);
-  const explicit = ranked.filter(s => s.explicit);
-  const entryFiles = explicit.filter(s => /\.(?:py|go|[cm]?[jt]sx?)$/.test(s.path));
-  const inScope = file => !entryFiles.length || sources.get(file)?.explicit;
-  const ordered = calls.filter(c => inScope(c.file)).map(call => ({ call, score: weight(call) })).sort((a, b) => b.score - a.score);
-  // A caller may invoke the same helper on many branches. Preserve each
-  // site in the ledger while reserving candidate slots for other callers.
-  const distinct = new Map();
-  for (const { call } of ordered) {
-    const key = type === 'architecture'
-      ? JSON.stringify([call.file, owner(call.file, call.line)?.line, call.target.file, call.target.line])
-      : call;
-    if (!distinct.has(key)) distinct.set(key, { ...call, sites: [] });
-    distinct.get(key).sites.push(call.line);
+  for (const { id, target, dynamic } of edges.values()) {
+    edge(id, target, 'calls ' + docs[target].name, !dynamic);
   }
-  const selected = [...distinct.values()].slice(0, 10);
-  if (distinct.size > selected.length) coverageGaps.push('Additional static calls outside candidate budget.');
-  for (const call of selected.slice()) {
-    const next = calls.find(c => sameSource(c.file, call.target.file) && owner(c.file, c.line)?.line === call.target.line);
-    if (next && !selected.some(c => sameSource(c.file, next.file) && c.line === next.line)) selected.push({ ...next, sites: [next.line] });
+  if (candidates.length > edges.size) session.coverageGaps.push('Additional static calls outside candidate budget.');
+  const dispatch = [], completeness = [];
+  for (const [id, e] of citations) {
+    const d = docs[id];
+    if (nodes.length < 3) node(id);
+    for (const [i, row] of e.text.split('\n').entries()) {
+      if (!/\b(?:config|settings|os\.Getenv|process\.env|getattr|reflect)\b/i.test(row)) continue;
+      const line = e.line + i;
+      const key = /(?:settings\.|config\.|process\.env\.|os\.Getenv\(["'])([\w]+)/i.exec(row)?.[1];
+      if (key && Object.hasOwn(index.postings, key.toLowerCase())) {
+        for (const code of index.postings[key.toLowerCase()].split(',')) {
+          const other = code >>> 8;
+          const file = docs[other].file;
+          if (other === id || !allowed[file] || !/config|settings|env/i.test(paths[file].path)) continue;
+          defer(other, 'configuration for ' + key);
+          break;
+        }
+      }
+      dispatch.push({ reason: 'runtime binding or configuration', at: range(e.path, line, line), evidence: e.id });
+      break;
+    }
+    for (const other of [...d.implementations ?? [], ...d.hints ?? []]) {
+      if (!allowed[docs[other].file]) continue;
+      if (!citations.has(other)) defer(other, 'possible dispatch');
+      else if (facts.length < 10 && other !== id) edge(id, other, 'possible ' + docs[other].name, false);
+    }
+    for (const [to, line, dynamic] of d.calls ?? []) {
+      if (dynamic) dispatch.push({ reason: 'interface dispatch', at: range(e.path, line, line), evidence: e.id });
+      if (!citations.has(to)) defer(to, 'callee');
+    }
+    if (!d.name || completeness.length >= 8) continue;
+    const callers = (d.callers ?? []).filter(([caller]) => allowed[docs[caller].file]);
+    const included = callers.filter(([caller, line]) => linesById.get(caller)?.has(line));
+    completeness.push({ symbol: d.qualified || d.name, definition: e.id, sameName: names.get(d.name).length,
+      staticSites: callers.length, included: included.length, callers: [...new Set(included.map(([caller]) => citations.get(caller).id))] });
+    for (const [caller] of callers) if (!citations.has(caller)) defer(caller, 'caller');
   }
-  selected.sort((a, b) => priority.get(a.file) - priority.get(b.file) || a.line - b.line);
-  for (const { file, line, target, sites } of selected) {
-    edge(caller(file, line), node(target.file, target.line, target.name), 'calls ' + target.name,
-      [...sites.map(site => cite(file, site)), cite(target.file, target.line)], true);
+  // Imports are tentative dependencies, never observed runtime behavior.
+  for (const [from, line, to] of index.imports) {
+    if (facts.length >= 10) break;
+    const src = [...citations.keys()].find(i => docs[i].file === from && docs[i].line <= line && docs[i].end >= line);
+    const dst = [...citations.keys()].find(i => docs[i].file === to);
+    if (src !== undefined && dst !== undefined && src !== dst) edge(src, dst, 'imports', false);
   }
-  for (const { from, to, line } of imports.filter(e => inScope(e.from)).slice(0, 3)) {
-    edge(node(from, 1, from), node(to, 1, to), 'imports', [cite(from, line), cite(to, 1)]);
+  const clauses = {};
+  for (const [i, q] of (session.coverage ?? []).entries()) {
+    clauses[q.id] = [...citations.keys()].filter(id => parts[i][id] > 0)
+      .sort((a, b) => parts[i][b] - parts[i][a]).slice(0, 6).map(id => citations.get(id).id);
   }
-  const writeCall = /\b((?:save|write|insert|update|publish|enqueue|send|persist)\w*)\s*\(/i;
-  for (const source of (explicit.length ? explicit : ranked).slice(0, 12)) {
-    const file = source.path;
-    const lines = source.text.split(/\r\n?|\n/);
-    const best = lines.map((text, i) => ({ line: i + 1, score: score(text) })).sort((a, b) => b.score - a.score)[0];
-    if (!source.explicit && !best.score && nodes.length) continue;
-    const d = declarations.filter(d => sameSource(d.file, file) && score(d.name)).sort((a, b) => score(b.name) - score(a.name))[0];
-    if (d) node(file, d.line, d.name);
-    else if (!session.evidence.some(e => sameSource(e.path, file))) node(file, best.line, file);
-    const write = lines.findIndex((text, i) => writeCall.test(text) && !/\b(?:def|func|function)\b/.test(text)
-      && !calls.some(c => sameSource(c.file, file) && c.line === i + 1));
-    if (write < 0 || facts.length >= 12) continue;
-    const label = lines[write].match(writeCall)[1];
-    edge(caller(file, write + 1), node(file, write + 1, label, true), label, [cite(file, write + 1)]);
+  const sites = [];
+  for (const [fileId, line, kind, literal] of index.sites) {
+    if (!seen.get(fileId)?.has(line)) continue;
+    const id = [...citations.keys()].find(i => docs[i].file === fileId && linesById.get(i).has(line));
+    const match = citations.get(id);
+    if (match) sites.push({ kind, literal, line, evidence: match.id });
+    if (sites.length === 8) break;
   }
+  session.dossier = { clauses, sites, architecture: map?.plan, possibleBoundaries: crossingIds, completeness, scope: 'Indexed static sites only. Runtime bindings, configuration and external writers are not established.' };
+  const pending = [...unresolved.values()];
+  const leads = pending.filter(row => row.reason !== 'additional match');
+  const dynamic = leads.filter(row => row.reason === 'possible dispatch' || row.reason.startsWith('configuration for '));
+  const related = map?.related ?? followups(session, index, results, citations, blobs, seen);
+  const first = session.type === 'workflow' ? omitted.slice(0, 5) : session.type === 'dataflow' ? omitted.slice(0, 3) : [];
+  const requests = [...new Set([...first, ...related, ...omitted.slice(0, 5), ...dynamic.slice(0, 2), ...pending.slice(0, 9), ...leads.slice(0, 3)])];
+  session.unresolved = [...dispatch.slice(0, 4), ...requests.slice(0, session.type === 'lifecycle' ? 32 : 25)];
   return { nodes, facts };
 }

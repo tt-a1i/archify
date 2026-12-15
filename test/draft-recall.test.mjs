@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { scoreDraft } from '../scripts/draft-recall.mjs';
+
+test('recall deduplicates overlapping refs, separates omissions and ignores folded or inaccurate lines', () => {
+  const read = () => Array.from({ length: 40 }, (_, i) => 'row ' + (i + 1)).join('\n');
+  const refs = ['a:1-3', 'a:3', 'a:13', 'a:14', 'a:35'];
+  const draft = { evidence: [
+    { path: 'a', line: 1, end_line: 3, text: '1: row 1\n… omitted 2-2\n3: row 3' },
+    { path: 'a', line: 35, end_line: 35, text: ' row 35' },
+    { path: 'a', line: 14, end_line: 14 },
+    { path: 'b', line: 35, end_line: 35, text: 'row 35' },
+  ] };
+  assert.deepEqual(scoreDraft(refs, [draft], read), { total: 6, hits: 2, exact: 33.3, within10: 50, omitted: 16.7 });
+  const extra = { evidence: [{ path: 'a', line: 2, end_line: 2, text: 'row 2' }] };
+  assert.deepEqual(scoreDraft(refs, [draft, extra], read), { total: 6, hits: 3, exact: 50, within10: 66.7, omitted: 0 });
+});

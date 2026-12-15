@@ -29,6 +29,15 @@ export function extract(root, config, { onCapture } = {}) {
     subject: { option: 'config.go' }, supportedFixes: ['choose an explicit source build scope; cgo is not loaded'],
   });
   const tree = snapshotTree(root, file => file.endsWith('.go') || metadataFile(file));
+  return extractTree(root, tree, go, config, onCapture);
+}
+
+// Already captured, immutable Git blobs need no projection to a checkout.
+export function extractCaptured(contents) {
+  return extractTree(null, { contents }, { stdlib: false, tests: false }, { include: ['**'], roles: {} });
+}
+
+function extractTree(root, tree, go, config, onCapture) {
   const moduleText = tree.contents.get(REQUIRED_ROOT_MANIFEST)?.toString('utf8');
   if (moduleText === undefined) fail('extract/go-module-missing', 'Go source analysis requires a captured root go.mod with a module directive.', {
     subject: { file: 'go.mod' }, supportedFixes: ['analyze the module root; nested modules and go.work are not combined'],
@@ -66,7 +75,7 @@ export function extract(root, config, { onCapture } = {}) {
     if (reason) excluded.push({ file, reason }); else sources[file] = bytes.toString('base64');
   }
   const result = spawnSync(command, ['run', script], {
-    input: JSON.stringify({ sources, module, languageVersion, goos: go.goos || process.env.GOOS || '', goarch: go.goarch || process.env.GOARCH || '', tags: go.tags || [], tests: go.tests !== false, stdlib: go.stdlib !== false }),
+    input: JSON.stringify({ sources, module, languageVersion, indexOnly: !root, goos: go.goos || process.env.GOOS || '', goarch: go.goarch || process.env.GOARCH || '', tags: go.tags || [], tests: go.tests !== false, stdlib: go.stdlib !== false }),
     encoding: 'utf8', timeout: 120000, maxBuffer: 256 * 1024 * 1024,
     // Compile our helper with the host SDK. It prepares only needed SDK exports
     // in an empty directory when standard-library typing is enabled.
@@ -87,7 +96,7 @@ export function extract(root, config, { onCapture } = {}) {
   onCapture?.({ coverage: 'source-only', model: CALL_MODEL, options: { module, ...output.build, standardLibrary: output.standardLibrary }, reads: metadata.map(input => [path.join(root, input.file), input.sourceText]) });
   return {
     schema_version: 1, callModel: CALL_MODEL,
-    repository: { ...describeRepository(root), language: id, adapter: `go-parser@${output.version.replace(/^go/, '')}`, adapterRevision: REVISION },
+    repository: { ...(root && describeRepository(root)), language: id, adapter: `go-parser@${output.version.replace(/^go/, '')}`, adapterRevision: REVISION },
     files: [...selected].map(file => { const sourceText = tree.contents.get(file).toString('utf8'); return { path: file, sourceText, loc: lineCount(sourceText), role: file.endsWith('_test.go') ? 'test' : classifyRole(file, config.roles) }; }),
     packageMarkers: ['go.mod'], imports, symbols: [], functions: output.functions, calls: output.calls, unresolved,
     interfaceImplementations: output.interfaceImplementations,
