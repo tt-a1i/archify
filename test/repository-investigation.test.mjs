@@ -988,6 +988,8 @@ test('the architecture reading budget includes printed line numbers and multilin
     assert.ok(Buffer.byteLength(markdown) <= 60000, Buffer.byteLength(markdown));
     const frozen = frozenEvidence(markdown, root, session.question);
     assert.ok(frozen.visible.has('orders.ts'));
+    assert.match(markdown, /\d+: export function saveOrder\(\)/);
+    assert.match(markdown, /\d+: export function submitOrder\(\)/);
     assert.deepEqual(new Set(frozen.evidence.map(e => e.id)), new Set(session.evidence.map(e => e.id)));
   }
 });
@@ -1069,6 +1071,25 @@ test('an overview finds storage fields and service settings while direct file re
   assert.doesNotMatch(modules, /(?:imports ledger|imports delivery)/);
   assert.doesNotMatch(overview, /testkit\/|createServer\(sandbox\)/);
   assert.match(await read('How does testkit/server.ts work?'), /createServer\(sandbox\)/);
+});
+
+test('license trimming preserves inline code and pinned line numbers and still allows explicit header expansion', async t => {
+  const { root, invoke } = project(t, {
+    'help.txt': 'Notes\n'.repeat(3000),
+    'payment/Invoice.java': '/*\n * Copyright Example\n */\npackage billing;\nclass Invoice { int amount; }',
+    'payment/Receipt.java': '/* License */ class Receipt { int total; }',
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--brief', 'How does payment work?');
+  const read = () => fs.readFileSync(result.evidenceFile, 'utf8');
+  const book = read();
+  assert.match(book, /4: package billing;\n5: class Invoice/);
+  assert.match(book, /1: \/\* License \*\/ class Receipt/);
+  assert.doesNotMatch(book, /Copyright Example|payment\/Invoice\.java:1-/);
+  fs.writeFileSync(path.join(root, 'payment/Invoice.java'), 'dirty');
+  await invoke('draft', '--session', result.session, '--expand', 'payment/Invoice.java:1-5');
+  const delta = read().slice(book.length);
+  assert.match(delta, /2:  \* Copyright Example/);
+  assert.doesNotMatch(delta, /package billing|dirty/);
 });
 
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
