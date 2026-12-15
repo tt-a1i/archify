@@ -472,6 +472,8 @@ test('draft accepts a brief file and a sourced addition but rejects unwitnessed 
   await assert.rejects(compilePatch(session, { add }), /invented/);
   const patch = { change: [{ id: 'N1', sublabel: 'Close account', evidence: ['app.py:1-2'], symbols: ['close'] }] };
   assert.equal((await compilePatch(session, patch)).candidate.types[0].methods[0].name, 'close');
+  session.evidence.at(-1).text = 'dirty';
+  await assert.rejects(compilePatch(session, patch), /changed/);
   git('commit', '--allow-empty', '-qm', 'new revision');
   fs.writeFileSync(path.join(cwd, 'patch.json'), '{}');
   const stale = await invoke('build', '--session', pack.session, '--patch', 'patch.json');
