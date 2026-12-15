@@ -251,7 +251,7 @@ export function createArchitectureOutput({
     // shrinking a semantically rich graph to the universal emergency floor.
     const readerMinimumText = arch.meta?.viewBox ? '' : ` data-reader-min-text="${ARCHITECTURE_TEXT_FLOOR.detail}"`;
     const readerPrimaryText = arch.meta?.viewBox ? '' : ' data-reader-primary-text="14"';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}>
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}${composition.channelFont || [...composition.boxes.values()].some(c => c.channelRows) ? ' data-degradation-rung="1"' : ''}>
 ${svgAccessibleText(arch.meta, 'architecture')}
 ${renderDefinitions(markerDefinitions.join(''), { connector: true })}
 ${nodeCardStyle()}${fonts ? `

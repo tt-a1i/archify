@@ -19,7 +19,11 @@ export function needsTextChannels(scene) {
 }
 
 export function textChannels(components, connections, compose) {
-  const cards = components.map(c => ({ ...c, width: 340, height: 76 }));
+  // Keep primary titles to three baselines. Include the icon rail when
+  // growing the card, reserving the rest of the width for both channels.
+  const width = Math.min(352, Math.max(340, ...components.map(c =>
+    Math.ceil(minimumNodeTextWidth(c.label, 14) * 1.05 / 2) + 48)));
+  const cards = components.map(c => ({ ...c, width, height: 76 }));
   const boxes = new Map(cards.map(c => [c.id, c]));
   const { extents, channels } = sideChannels(cards, connections, edge => {
     const parts = edge.label ? wrappedLines(edge.label, 196, 11) : [];
@@ -29,7 +33,10 @@ export function textChannels(components, connections, compose) {
   let top = 36;
   for (const box of cards) {
     const rows = componentTextRows(box);
+    // Limit each title line to the standard 256px card measure.
+    rows.rows.title.limit = Math.min(256, rows.rows.title.limit);
     box.height = Math.max(box.height, stackCardRows(rows, box.height, 14, 11));
+    if (rows.rows.title.parts?.length > 3) return;
     box.channelRows = rows;
     box.x = extents[0] + 24;
     box.y = top;

@@ -172,7 +172,8 @@ export function createArchitectureValidator({
         problems.push(message);
       }
       const inferredSize = auto && !c.size;
-      const estLabelW = inferredSize ? minimumNodeTextWidth(c.label, 8) : textUnits(c.label) * 6.6;
+      const titleLines = c.channelRows?.rows.title.parts ?? [c.label];
+      const estLabelW = inferredSize ? Math.max(...titleLines.map(line => minimumNodeTextWidth(line, 8))) : textUnits(c.label) * 6.6;
       const labelAvailableW = inferredSize ? availableNodeTextWidth(brandLabelFitWidth(c, c.width)) : c.width + 8;
       if (estLabelW > labelAvailableW) {
         const minimumExplicitWidth = Math.ceil(Math.max(
@@ -197,7 +198,7 @@ export function createArchitectureValidator({
         });
         problems.push(message);
       }
-      const brandRailProblem = brandTopRailProblem(c, c.width, 8, 'Component');
+      const brandRailProblem = titleLines.map(label => brandTopRailProblem({ ...c, label }, c.width, 8, 'Component')).find(Boolean);
       if (brandRailProblem) problems.push(brandRailProblem);
       const textLayout = showcase ? componentTextRows(c, resolveNodeDrilldowns(c)) : null;
       if (textLayout && !textLayout.fits) {

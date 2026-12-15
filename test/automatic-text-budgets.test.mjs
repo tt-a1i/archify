@@ -25,3 +25,11 @@ test('a wide lifecycle with short text remains an engine issue', () => {
   d.transitions[0].label += 'x';
   assert.equal(textRepairs(d, failures)[0].evidence.maxUnits, 36);
 });
+
+test('a viewer collision attributes excess copy to the corresponding owner and role', () => {
+  const d = { diagram_type: 'tree', nodes: [{ id: 'a', label: 'x'.repeat(45) }, { id: 'b', label: 'b' }] };
+  const issue = { code: 'viewer/primary-label-collision', evidence: { role: 'node-title', owner: 'b' } };
+  assert.deepEqual(textRepairs(d, [issue]), []);
+  issue.evidence.owner = 'a';
+  assert.equal(textRepairs(d, [issue])[0].subject.path, '/nodes/0/label');
+});

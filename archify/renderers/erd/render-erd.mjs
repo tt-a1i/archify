@@ -1,4 +1,4 @@
-import { rendererContext } from '../shared/renderer-context.mjs';
+import { rendererContext, rendererEnv } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadDiagram, writeDiagram } from '../shared/cli.mjs';
@@ -42,6 +42,21 @@ export function compileErd(er, { template, sourceEvidence, discoverFixes = true,
     selected.refineApproaches();
     selected = preferFlowedDomains(er.entities, selected, cells =>
       compileErd(er, { template, sourceEvidence, discoverFixes, cells, flow: true }));
+    // A reciprocal pair can leave a short dogleg between unequal
+    // headers. Change the grid orientation before routing it again.
+    if (rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1'
+        && selected.relationships.some(e => selected.relationships.some(r => r.from === e.to && r.to === e.from))
+        && !selected.automaticGridFits({ rankCrossings: true })) {
+      for (const placement of layoutState.placements.slice(0, 6)) {
+        const cells = placement.map(({ row, col }) => ({ row: col, col: row }));
+        const retry = compileErd(er, { template, sourceEvidence, discoverFixes, cells });
+        retry.refineApproaches();
+        if (retry.automaticGridFits() && !retry.gridConflicts()
+            && inspectGridRoutes(retry.plan, retry.relationships)?.crossings === 0) {
+          return { ...retry, renderSvg: () => retry.renderSvg().replace('<svg ', '<svg data-degradation-rung="3" ') };
+        }
+      }
+    }
     const alternatives = [...fanGrids(er.entities, selected.relationships, er.layout?.entityW)];
     if (!alternatives.length || Number.isFinite(selected.fanCost())) return selected;
     let best = selected;

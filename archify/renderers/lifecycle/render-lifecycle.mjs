@@ -1,3 +1,5 @@
+import { identifierLines } from '../shared/identifier-lines.mjs';
+import { serpentine } from './serpentine.mjs';
 import {
   CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS, JUNCTION_DOT_RADIUS, JUNCTION_HALO_WIDTH, edgeLabelPillAttrs, portDotRoutes,
   portMarkerAttr,
@@ -1861,6 +1863,97 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const fitted = fitBranches();
     if (fitted) return fitted;
   }
+  if (!compactSpine && (canvasWidth > readableWidthBudget || geometry.unplacedLabels.length)
+      && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1') {
+    const snapshot = [...states.values()].map(state => ({ ...state }));
+    const oldCaptions = new Map(captions);
+    if (canvasWidth <= readableWidthBudget) {
+      const placed = new Map(geometry.placedLabels);
+      const paths = new Map([...geometry.routes].map(([edge, route]) => [edge, drawnTransition(edge, route.points)]));
+      const leaders = [];
+      for (const edge of geometry.unplacedLabels) placed.delete(edge);
+      for (const edge of geometry.unplacedLabels) {
+        const caption = measureCaption(edge, 150, true);
+        captions.set(edge, caption);
+        const { width, height } = caption;
+        const { points } = geometry.routes.get(edge);
+        search: for (let i = 1; i < points.length; i++) {
+          const [x, y] = points[i - 1], [u, v] = points[i];
+          if (Math.hypot(u - x, v - y) < 40 || (x !== u && y !== v)) continue;
+          const mx = (x + u) / 2, my = (y + v) / 2;
+          for (const gap of [16, -16, 32, -32, 48, -48]) {
+            const dx = x === u ? gap : 0, dy = y === v ? gap : 0;
+            const cx = mx + dx + Math.sign(dx) * width / 2, cy = my + dy + Math.sign(dy) * height / 2;
+            const stem = { x: Math.min(mx, mx + dx) - 1, y: Math.min(my, my + dy) - 1,
+              width: Math.abs(dx) + 2, height: Math.abs(dy) + 2 };
+            const box = { x: cx - width / 2, y: cy - height / 2, width, height, cx, cy,
+              leader: `x1="${mx}" y1="${my}" x2="${mx + dx}" y2="${my + dy}"` };
+            if ([...placed.values(), ...states.values(), ...leaders, ...geometry.frames].some(b => rectsOverlap(b, stem, 4))
+                || leaders.some(b => rectsOverlap(b, box, 4))
+                || [...paths].some(([other, ink]) => other !== edge && drawnPathRectClearance(ink.path, stem, 4) < 4)) continue;
+            placed.set(edge, box);
+            if (routeSceneIsClear({ ...geometry, placedLabels: placed }, viewBox, paths)) {
+              leaders.push(stem);
+              break search;
+            }
+            placed.delete(edge);
+          }
+        }
+        if (!placed.has(edge)) break;
+      }
+      if (leaders.length === geometry.unplacedLabels.length) {
+        geometry = { ...geometry, placedLabels: placed, unplacedLabels: [], degradationRung: 2 };
+        validateLayout();
+        return { renderSvg, hasVisibleLegend: legendEntries.length > 0 };
+      }
+    }
+    const labeled = transitions.filter(e => e.label || e.note);
+    const cap = Math.min(3, Math.ceil(labeled.length * 0.15) - 1);
+    for (const edge of transitions) captions.set(edge, measureCaption(edge, 150, true));
+    labeled.sort((a, b) => captions.get(b).width - captions.get(a).width);
+    const badges = new Map();
+    for (let count = 0; count <= Math.max(0, cap); count++) {
+      for (const state of snapshot) Object.assign(states.get(state.id), state);
+      if (count) {
+        const edge = labeled[count - 1];
+        badges.set(edge, count);
+        captions.set(edge, measureCaption({ ...edge, label: String(count), note: '' }));
+      }
+      const next = serpentine(states, mainPath, transitions, captions);
+      if (!next) break;
+      const width = widthFor(next);
+      if (width > readableWidthBudget) continue;
+      if (count) {
+        next.badges = badges;
+        next.degradationRung = 4;
+        const top = next.contentBottom + 24;
+        let y = top + 24;
+        const entries = [];
+        for (const [edge, number] of badges) {
+          entries.push(`<text x="48" y="${y}">${number}</text>`);
+          for (const value of [edge.label, edge.note]) {
+            for (const line of identifierLines(value, Math.floor((width - 130) / 7), Infinity)) {
+              entries.push(`<text x="80" y="${y}">${esc(line)}</text>`);
+              y += 18;
+            }
+          }
+          y += 6;
+        }
+        next.contentBottom = y;
+        next.keySvg = `<g class="t-primary" font-size="12"><rect x="32" y="${top}" width="${width - 64}" height="${y - top}" rx="8" fill="none" stroke="currentColor"/>${entries.join('')}</g>`;
+      }
+      const size = [width, heightWithLegend(next.contentBottom, legendFor(width))];
+      const paths = new Map([...next.routes].map(([edge, route]) => [edge, drawnTransition(edge, route.points)]));
+      if (routeSceneIsClear(next, size, paths)) {
+        geometry = next;
+        viewBox = size;
+        validateLayout();
+        return { renderSvg, hasVisibleLegend: legendEntries.length > 0 };
+      }
+    }
+    for (const state of snapshot) Object.assign(states.get(state.id), state);
+    for (const [edge, caption] of oldCaptions) captions.set(edge, caption);
+  }
   validateLayout();
   const bypass = terminalExitBypass(geometry, viewBox, heightFor);
   if (bypass) {
@@ -1974,7 +2067,9 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       ? readLabelClipAttr(rect, read, reflow || rect.outsideReturn ? readOffset(geometry.routes.get(transition), rect, read) : null) : '';
     const readPill = labels.length && notes.length ? readLabelPillAttr(rect, read) : '';
     const pill = edgeLabelPillAttrs(rect.height, variant);
-    return `        <g data-detail="${transition.label ? 'context' : 'fine'}" ${focusEdgeAttrs(transition.from, transition.to, transition.label || transition.note, index, transition.id)}${changeEdgeAttrs(changeReview, transition)}${clip}>
+    const badge = geometry.badges?.get(transition);
+    const leader = rect.leader ? `<line ${rect.leader} stroke="currentColor" stroke-width="1" data-label-leader="true"/>` : '';
+    return `        ${leader}<g${badge ? ` data-label-badge="${badge}"` : ''} data-detail="${transition.label ? 'context' : 'fine'}" ${focusEdgeAttrs(transition.from, transition.to, transition.label || transition.note, index, transition.id)}${changeEdgeAttrs(changeReview, transition)}${clip}>
           <rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" rx="${pill.rx}" class="${pill.className}"${readPill}/>${label}${note}
         </g>`;
   }
@@ -2023,8 +2118,8 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const frames = geometry.frames.map((rect) => `        <rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" rx="14" data-lifecycle-frame=""${rect.direction ? ` data-terminal-flow="${rect.direction}"` : ''} fill="none" stroke="var(--arrow)" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="1.5 3.5" stroke-linecap="round" aria-hidden="true"/>`).join('\n');
     const fitCards = !grid && lifecycle.cards?.length ? ' data-reader-fit-cards=""' : '';
     const reading = ` data-reader-min-text="${LIFECYCLE_TEXT_FLOOR.detail}" data-reader-primary-text="${LIFECYCLE_TEXT_FLOOR.title}"`;
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-reader-fit="width-first"${fitCards}${reading} data-lifecycle-layout="main-path-v3" ${svgRootAttrs(lifecycle.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="walk">
-${legendEntries.length ? '        <style>svg[data-lifecycle-layout] [data-legend-count-badge] text { font-size: 10px }</style>' : ''}
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-reader-fit="width-first"${fitCards}${reading} data-lifecycle-layout="main-path-v3"${geometry.degradationRung ? ` data-degradation-rung="${geometry.degradationRung}"` : ''} ${svgRootAttrs(lifecycle.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="walk">
+${legendEntries.length ? `        <style>svg[data-lifecycle-layout] [data-legend-count-badge] text { font-size: 10px }${geometry.degradationRung ? ' svg[data-lifecycle-layout] [data-change-badge] text { font-size: 10px }' : ''}</style>` : ''}
 ${svgAccessibleText(lifecycle.meta, 'lifecycle')}
 ${renderDefinitions(changeMarkerDefinitions(changeReview, { connector: true }), { connector: true })}
 
@@ -2044,7 +2139,7 @@ ${[...states.values()].map(renderState).join('\n\n')}
         <!-- Transition labels -->
 ${transitions.map(renderLabel).filter(Boolean).join('\n')}
 
-        <!-- Legend -->
+${geometry.keySvg ? `        ${geometry.keySvg}\n` : ''}        <!-- Legend -->
 ${renderLegend()}
       </svg>`;
   }

@@ -838,3 +838,9 @@ including repeated crossings and shared-endpoint paths.
 | Member name | 240 × 1 | 10 | 40 |
 
 These are drafting budgets. A passing layout needs no edits. When an automatic layout fails on text exceeding its role budget, `text/over-budget` gives the element, field path, actual count and limit. In an editable candidate, shorten only that text or move supporting detail to an explanation or card if the schema allows it. Preserve conditions, names, facts and evidence. Never edit geometry. A failure within budget remains an engine issue. Frozen candidates stay unchanged.
+
+### Automatic reflow receipts
+
+For successful automatic diagrams, read `layout.degradationRung` and `layout.badgeCount` in the finalize receipt. The rung is the highest intervention used. A value of 0 records the existing placement, 1 records additional text wrapping or card growth, 2 a leader to a nearby clear label, 3 structural reflow and 4 a numbered route label with an on-canvas key. Each renderer uses the applicable steps. Clear placements take precedence over the key. Lifecycle limits keyed captions to three and strictly fewer than 15% of labeled transitions. The full label stays in the edge metadata. Every result still needs the normal delivery checks.
+
+In automatic Showcase Sequence, message times give order and minimum separation. The engine can insert space for wrapped participants, labels and notes. Segment boundaries and activations move on the same timeline. A pinned canvas or column fit retains the original coordinates. Automatic Lifecycle can fold the main path into alternating rows with side exits. These are renderer decisions. Authors should keep the semantic input and leave geometry unset.

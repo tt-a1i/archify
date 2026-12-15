@@ -1,9 +1,12 @@
+import { identifierLines } from './identifier-lines.mjs';
 import { fitCardText } from './text-fit.mjs';
 import { textUnits } from './utils.mjs';
 
 // Preserve the separator on the preceding line so the text content remains
 // identical for copy, search and export. Prefer breaks between words.
 export function wrappedLines(text, width, font) {
+  const segmented = identifierLines(text, Math.floor(width / (font * 0.63)));
+  if (segmented.length > 1) return segmented;
   const lines = [];
   let line = '';
   for (const token of text.match(/\s+|[\p{Letter}\p{Number}_]+|./gu) ?? []) {

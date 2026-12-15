@@ -71,7 +71,15 @@ export function textRepairs(diagram, diagnostics) {
   const relevant = errors.filter(d => (isLayoutDiagnostic(d) || d.code === 'lifecycle/state-text-too-long')
     && /label|text|too-wide|note|title|header|caption|attribute/.test(d.code));
   if (!relevant.length) return [];
-  return overBudgetText(diagram).filter(({ subject, evidence }) => relevant.some(({ code, subject: hit = {} }) => {
+  return overBudgetText(diagram).filter(({ subject, evidence }) => relevant.some(({ code, subject: hit = {}, evidence: cause }) => {
+    if (code.startsWith('viewer/')) {
+      const role = ({
+        nodeTitle: 'title', 'node-title': 'title', 'node-sublabel': 'sublabel',
+        'sequence-note': 'note', 'edge-label': 'edgeLabel',
+      })[cause?.role] ?? cause?.role;
+      if (cause?.owner && cause.owner !== subject.id) return false;
+      if (!role || role !== evidence.role) return false;
+    }
     if (hit.path?.startsWith('/')) {
       if (hit.path === subject.path) return true;
       if (/^\/\w+\/\d+\//.test(hit.path)) return false;

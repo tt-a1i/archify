@@ -1226,6 +1226,7 @@ export async function runFinalize({
   // The deliver stage's own network check is disabled above, so read the
   // cached notice here with the caller's environment and hand it down.
   const deliverEnv = { ...env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' };
+  if (receipt.layoutMode === 'automatic' && quality === 'showcase') deliverEnv.ARCHIFY_AUTOMATIC_REFLOW = '1';
   delete deliverEnv[UPDATE_NOTICE_ENV];
   try {
     const notice = await resolveNotice({ env, optOut: !updateNotice });

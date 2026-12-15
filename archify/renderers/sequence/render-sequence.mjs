@@ -1,3 +1,5 @@
+import { identifierLines, lineSpans } from '../shared/identifier-lines.mjs';
+import { reflowTimeline } from './reflow.mjs';
 import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,7 +32,7 @@ const participantTextFit = {
 
 let defaultTemplate;
 
-function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = sequence.meta?.quality_profile } = {}) {
+function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixes = false, qualityProfile = sequence.meta?.quality_profile } = {}) {
   let exceedsTimelineHeight = false;
   const segmentClearCandidates = new Map();
   const LEGEND_CATALOG = [
@@ -82,7 +84,9 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   const readableMessages = qualityProfile === 'showcase';
   const messageUnitWidth = readableMessages ? 6.6 : 5.2;
   const messageLabelHeight = readableMessages ? 18 : 16;
-  const messageLabelWidth = (message) => Math.max(34, textUnits(message.label) * messageUnitWidth + 12) + changeEdgeLabelExtraWidth(message);
+  const messageLines = m => wrap ? identifierLines(m.label, 24) : [m.label];
+  const extraHeight = m => (messageLines(m).length - 1) * 16;
+  const messageLabelWidth = (message) => Math.max(34, Math.max(...messageLines(message).map(textUnits)) * messageUnitWidth + 12) + changeEdgeLabelExtraWidth(message);
   const segmentLabelWidth = (segment) => Math.max(42, textUnits(segment.label) * 5.2 + 14);
   const readableCanvasWidth = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH * participantTextFit.sublabelPreferred / MIN_PROJECTED_NODE_TEXT_PX);
   const rowWidth = width => 80 + participantCount * width + (participantCount - 1) * 16;
@@ -177,7 +181,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     }
     return participantWidth;
   }
-  const automaticWidth = sequence.meta?.viewBox ? null : automaticCanvasWidth();
+  const automaticWidth = sequence.meta?.viewBox ? null : wrap ? Math.max(920, rowWidth(86) + 2, Math.min(1320, rowWidth(150))) : automaticCanvasWidth();
 
   // Notes wrap inside the final column gaps; their wrapped height feeds the
   // automatic height. Authored canvases and fixed columns keep their geometry.
@@ -203,7 +207,9 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   }
 
   const preferredSideMargin = 62;
-  const spreadGeometry = participantSpreadGeometry(canvasWidth);
+  const spreadGeometry = wrap ? spreadColumnGeometry(canvasWidth,
+    Math.min(190, Math.floor((canvasWidth - 82 - (participantCount - 1) * 16) / participantCount)))
+    : participantSpreadGeometry(canvasWidth);
   const participantW = columnFit === 'spread' ? spreadGeometry.width : 86;
   // Narrow feasible frames can reduce the left margin, while ordinary frames
   // keep 62px. Compute card width first so this does not change its sizing rule.
@@ -351,7 +357,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     const baseline = message.y + (compact ? Math.ceil(fontSize * 1.2) + 4 : NOTE_BASELINE_OFFSET);
     // Chrome's fallback fonts can occupy nearly 12px at 8.5px. Reclaim
     // outer padding, never the space between the lines.
-    const lineHeight = compact ? Math.ceil(fontSize * 1.5) : NOTE_LINE_HEIGHT;
+    const lineHeight = compact || wrap ? Math.ceil(fontSize * 1.5) : NOTE_LINE_HEIGHT;
     return {
       x: geometry.x,
       baseline,
@@ -425,7 +431,21 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     return NOTE_FONT_SIZE;
   }
 
-  const noteFontSize = selectNoteFontSize();
+  const noteFontSize = wrap ? 10 : reflow ? NOTE_FONT_SIZE : selectNoteFontSize();
+  const participantLines = new Map(participantList.map(node => {
+    const width = brandLabelFitWidth(node, participantW);
+    const title = wrap ? identifierLines(node.label, Math.floor((width - 8) / 7.8)) : [node.label];
+    const detail = wrap ? identifierLines(node.sublabel, Math.floor((participantW - 8) / 6.5)) : [node.sublabel];
+    return [node.id, { title, detail }];
+  }));
+  const participantHeight = wrap ? Math.max(60, ...[...participantLines.values()].map(
+    p => 36 + p.title.length * 18 + p.detail.length * 16)) : 60;
+  if (reflow) {
+    sequence = reflowTimeline(sequence, 82 + participantHeight, message => {
+      const gap = noteGeometry(message);
+      return { above: 20 + extraHeight(message), below: gap ? measureNote(message, gap, noteFontSize).bottom - message.y : 6 };
+    });
+  }
 
   function noteLayout(message) {
     if (noteLayouts.has(message)) return noteLayouts.get(message);
@@ -469,7 +489,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   // A renderer-sized canvas grows to keep the legend clear of late messages and
   // shrinks when the timeline is short. Keep a readable minimum band (lifelineTop
   // 142 + 120px timeline + 65px footer = 327); honor authored canvases below.
-  const SEQUENCE_MIN_AUTO_HEIGHT = 327;
+  const SEQUENCE_MIN_AUTO_HEIGHT = 267 + participantHeight;
   // Timeline clearance is independent of legend visibility. Messages need 18px
   // before the lifeline bottom; notes, activations and frames need their footer.
   const timelineRequiredHeight = Math.max(contentBottom + 65,
@@ -486,11 +506,11 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
     participantW,
     // Center one/two-line text blocks while clearing the corner sigil/brand marks.
     // Literal labels retain their fitted font size and full authored wording.
-    participantH: 60,
+    participantH: participantHeight,
     participantLabelY: 29,
     participantSingleLabelY: 34,
     participantSublabelY: 43,
-    lifelineTop: 142,
+    lifelineTop: 82 + participantHeight,
     lifelineBottom: viewBox[1] - 65,
     legendY: viewBox[1] - 54,
     leftX,
@@ -557,9 +577,9 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
       relationIndex,
       label: message.label,
       x: geometry.center - width / 2,
-      y: message.y - 20,
+      y: message.y - 20 - extraHeight(message),
       width,
-      height: messageLabelHeight,
+      height: messageLabelHeight + extraHeight(message),
     };
   }
 
@@ -928,7 +948,8 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
           supportedFixes,
         });
       };
-      const estLabelW = textUnits(participant.label) * 6.8;
+      const { title, detail } = participantLines.get(participant.id);
+      const estLabelW = Math.max(...title.map(textUnits)) * (wrap ? 7.8 : 6.8);
       if (estLabelW > layout.participantW + 6) {
         const message = automaticWidth
           ? `Label "${participant.label}" (~${Math.round(estLabelW)}px) is wider than component "${participant.id}" — shorten it to at most ${Math.floor((layout.participantW + 6) / 6.8)} text units (CJK counts 2; ${participantBoxWidthNote}).`
@@ -936,13 +957,14 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
         participantProblem('label', message, { text: participant.label, requiredWidth: estLabelW, availableWidth: layout.participantW + 6 },
           ['shorten the participant label while preserving its role', ...(columnFit === 'fixed' ? ['set meta.column_fit to "spread" if fixed coordinates are not required'] : [])]);
       }
-      const brandRailProblem = brandTopRailProblem(participant, layout.participantW, 8, 'Participant');
+      const brandRailProblem = title.map(label => brandTopRailProblem({ ...participant, label },
+        layout.participantW, wrap ? 12 : 8, 'Participant')).find(Boolean);
       if (brandRailProblem) problems.push(brandRailProblem);
       // sublabel renders as a single unwrapped <text>; shrink-to-fit handles the
       // ordinary case, this rejects what it cannot rescue.
       if (participant.sublabel) {
         const availableTextW = availableNodeTextWidth(layout.participantW);
-        const minimumW = minimumNodeTextWidth(participant.sublabel, readableSublabelMinimum);
+        const minimumW = Math.max(...detail.map(line => minimumNodeTextWidth(line, wrap ? 10 : readableSublabelMinimum)));
         if (minimumW > availableTextW) {
           const minimumDescription = readableAutomaticSublabel
             ? `${readableSublabelMinimum}px minimum that stays readable on this ${viewBox[0]}px canvas`
@@ -1486,14 +1508,15 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   function renderParticipant(participant) {
     const fill = componentFill[participant.type] || 'c-external';
     const hasSub = participant.sublabel != null && participant.sublabel !== '';
-    const labelFontSize = fittedNodeFontSize(participant.label, brandLabelFitWidth(participant, layout.participantW), 11, 8);
+    const { title, detail } = participantLines.get(participant.id);
+    const labelFontSize = wrap ? 12 : fittedNodeFontSize(participant.label, brandLabelFitWidth(participant, layout.participantW), 11, 8);
     // Fitting a smaller title moves its top down; lift the whole text block equally.
     const fittedTextOffset = (11 - labelFontSize) / 2;
-    const sublabelFontSize = hasSub ? fittedNodeFontSize(participant.sublabel, layout.participantW, readableSublabelPreferred, readableSublabelMinimum) : 0;
-    const labelY = layout.topY + (hasSub ? layout.participantLabelY : layout.participantSingleLabelY) - fittedTextOffset;
-    const sublabelY = layout.topY + layout.participantSublabelY - fittedTextOffset;
+    const sublabelFontSize = wrap ? 10 : hasSub ? fittedNodeFontSize(participant.sublabel, layout.participantW, readableSublabelPreferred, readableSublabelMinimum) : 0;
+    const labelY = wrap ? layout.topY + 39 : layout.topY + (hasSub ? layout.participantLabelY : layout.participantSingleLabelY) - fittedTextOffset;
+    const sublabelY = wrap ? labelY + title.length * 18 : layout.topY + layout.participantSublabelY - fittedTextOffset;
     const sub = hasSub
-      ? `\n          <text data-detail="context" x="${participant.cx}" y="${sublabelY}" class="t-muted" font-size="${sublabelFontSize}" text-anchor="middle">${esc(participant.sublabel)}</text>`
+      ? `\n          <text data-detail="context" x="${participant.cx}" y="${sublabelY}" class="t-muted" font-size="${sublabelFontSize}" text-anchor="middle">${lineSpans(detail, participant.cx, 16)}</text>`
       : '';
     const brand = renderBrandMark(participant, { x: participant.x + layout.participantW - 22, y: layout.topY + 6 });
     // drilldowns / href 简写一并解析：单目标会包 <a> + 角标，多目标只写 Passport 属性
@@ -1524,7 +1547,7 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
           <rect x="${participant.x}" y="${layout.topY}" width="${layout.participantW}" height="${layout.participantH}" rx="6" class="c-mask"/>
           <rect x="${participant.x}" y="${layout.topY}" width="${layout.participantW}" height="${layout.participantH}" rx="6" class="${fill}"${animateAttr(sequence.meta, 'node', participant.index)} stroke-width="1.5"/>
           ${renderSemanticSigil(participant.type, { icon: participant.icon, x: participant.x + 6, y: layout.topY + 6 })}${brand ? `\n          ${brand}` : ''}
-          <text data-node-label=""${hasSub ? ' data-detail-anchor=""' : ''} x="${participant.cx}" y="${labelY}" class="t-primary" font-size="${labelFontSize}" font-weight="600" text-anchor="middle">${esc(participant.label)}</text>${sub}${mark}${badge}
+          <text data-node-label=""${hasSub ? ' data-detail-anchor=""' : ''} x="${participant.cx}" y="${labelY}" class="t-primary" font-size="${labelFontSize}" font-weight="600" text-anchor="middle">${lineSpans(title, participant.cx, 18)}</text>${sub}${mark}${badge}
         </g>`, drilldowns);
   }
 
@@ -1566,14 +1589,14 @@ function evaluateSequence(sequence, { discoverFixes = false, qualityProfile = se
   function messageLabel(message, x1, x2) {
     const box = messageLabelBox(message);
     const center = box ? box.x + box.width / 2 : (x1 + x2) / 2;
-    const y = message.y - 10;
+    const y = message.y - 10 - extraHeight(message);
     const labelW = box?.width || messageLabelWidth(message);
     // A colored line gets a label in the same color, as in the legend swatches.
     // Gray lines (default and return) keep the readable muted text color.
     const accent = ['emphasis', 'security', 'dashed'].includes(message.variant) ? edgeLabelAccent(message.variant) : 't-muted';
     return `        <g data-detail="context">
-          <rect x="${center - labelW / 2}" y="${y - 10}" width="${labelW}" height="${messageLabelHeight}" rx="3" class="c-mask"/>
-          <text x="${center}" y="${y}" class="${accent}" font-size="${messageFontSize}" text-anchor="middle">${renderChangeEdgePrefix(message)}${esc(message.label)}</text>
+          <rect x="${center - labelW / 2}" y="${y - 10}" width="${labelW}" height="${messageLabelHeight + extraHeight(message)}" rx="3" class="c-mask"/>
+          <text x="${center}" y="${y}" class="${accent}" font-size="${messageFontSize}" text-anchor="middle">${renderChangeEdgePrefix(message)}${lineSpans(messageLines(message), center, 16)}</text>
         </g>`;
   }
 
@@ -1642,8 +1665,8 @@ ${messageLabel(message, start, end)}${noteBackdrop(message)}${note}
     // Same default-canvas contract as lifecycle: 920x760 is below the 1.55 wide
     // ratio, so without intrinsic-height the desktop Reader can neither narrow
     // nor scroll it and every default sequence fails the browser gate.
-    const readerFit = sequence.meta?.viewBox ? '' : ' data-reader-fit="width-first"';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-sequence-column-fit="${columnFit}"${readerFit} ${svgRootAttrs(sequence.meta, qualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="sequence">
+    const readerFit = sequence.meta?.viewBox ? '' : ' data-reader-fit="width-first" data-reader-min-text="10"';
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-sequence-column-fit="${columnFit}"${reflow ? ' data-degradation-rung="3"' : wrap ? ' data-degradation-rung="1"' : ''}${readerFit} ${svgRootAttrs(sequence.meta, qualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="sequence">
 ${svgAccessibleText(sequence.meta, 'sequence')}
 ${renderDefinitions(changeMarkerDefinitions(changeReview))}
 
@@ -1852,6 +1875,14 @@ export function renderSequence(sequence, {
   const result = evaluateSequence(sequence, { discoverFixes, qualityProfile });
   const { svg, error } = result;
   if (!error) return svg;
+  if (rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1' && !sequence.meta?.viewBox && !sequence.meta?.column_fit
+      && qualityProfile === 'showcase' && !sequence.activations?.some(a => a.to <= a.from)
+      && !sequence.segments?.some(s => s.to <= s.from)) {
+    for (const reflow of [false, true]) {
+      const next = evaluateSequence(sequence, { qualityProfile, wrap: true, reflow });
+      if (!next.error && (!result.hasVisibleLegend || next.hasVisibleLegend)) return next.svg;
+    }
+  }
   const diagnostics = error.archifyDiagnostics;
   if (!discoverFixes) throw error;
   const template = customTemplate === undefined

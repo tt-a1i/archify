@@ -1,3 +1,4 @@
+import { identifierLines } from '../shared/identifier-lines.mjs';
 import { esc, textUnits } from '../shared/utils.mjs';
 import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
 
@@ -43,11 +44,12 @@ function wrap(text, limit) {
   return lines;
 }
 
-export function measureCaption(edge, maxWidth = Infinity) {
+export function measureCaption(edge, maxWidth = Infinity, identifiers = false) {
   const padding = 12 + changeEdgeLabelExtraWidth(edge);
   const available = maxWidth - padding;
-  const labels = wrap(edge.label, Math.floor(available / (LABEL_FONT * 0.6)));
-  const notes = wrap(edge.note, Math.floor(available / (NOTE_FONT * 0.6)));
+  const split = identifiers ? identifierLines : wrap;
+  const labels = split(edge.label, Math.floor(available / (LABEL_FONT * 0.6)));
+  const notes = split(edge.note, Math.floor(available / (NOTE_FONT * 0.6)));
   if (!labels || !notes || labels.length + notes.length > MAX_LINES) {
     // Give a dense caption extra horizontal room before falling back to its
     // natural width. Bound both the number of trials and the text we segment.

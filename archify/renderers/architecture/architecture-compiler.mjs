@@ -1,3 +1,4 @@
+import { stackCardRows } from '../shared/wrapped-lines.mjs';
 import { needsTextChannels, textChannels } from './architecture-channels.mjs';
 import { hubTrunks } from './hub-trunks.mjs';
 import { connectorPathSegments } from '../shared/connector-style.mjs';
@@ -80,6 +81,21 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     && ['fromSide', 'toSide'].every(key => !conn[key] || conn[key] === 'auto')
     && !hasAuthoredLabelPlacement(conn));
   const inferredStructure = whollyInferred && automaticRoutes;
+  // Boundaries and loops cannot move to the open side channels. Size
+  // their overfull cards before the enclosing frames and ports are built.
+  if (inferredStructure && qualityProfile === 'showcase' && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1'
+      && (arch.boundaries?.length || connections.some(edge => edge.from === edge.to))) {
+    for (const entry of sizedComponents) {
+      const [c, [width, height]] = entry;
+      if (c.size || (minimumNodeTextWidth(c.label, 8) <= brandLabelFitWidth(c, width) - nodeTextFit.horizontalPadding
+          && minimumNodeTextWidth(c.sublabel, 10) <= width - nodeTextFit.horizontalPadding)) continue;
+      const rows = componentTextRows({ ...c, width, height });
+      const h = stackCardRows(rows, height, 14, 11);
+      if (rows.rows.title.parts?.length > 3) continue;
+      entry[0] = { ...c, channelRows: rows };
+      entry[1] = [width, Math.max(height, h)];
+    }
+  }
   // Retries and repair probes reuse this input. Keep the effective profile
   // separate from the authored metadata that selects legacy boundary geometry.
   const placementInput = auto ? {
@@ -289,7 +305,25 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     state.placementSettled = true;
     return { ...scene, trunks: true };
   }
-  state.automaticComposition = tryHubTrunks() ?? chooseAutomaticPlacement();
+  // A single-line title that exceeds its measured rail cannot be
+  // repaired by trying another edge order. Measure wrapped cards first.
+  const canFold = inferredStructure && qualityProfile === 'showcase' && !arch.boundaries?.length
+    && !arch.components.some(c => c.size) && connections.length > 0 && connections.length <= 64
+    && connections.every(c => canRoute(c) && c.from !== c.to);
+  const oversized = canFold && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1'
+    && sizedComponents.some(([c, [width]]) =>
+      minimumNodeTextWidth(c.label, 8) > brandLabelFitWidth(c, width) - nodeTextFit.horizontalPadding
+      || minimumNodeTextWidth(c.sublabel, 10) > width - nodeTextFit.horizontalPadding);
+  function measuredChannels() {
+    const folded = textChannels(arch.components, connections, resolveConnectionComposition);
+    return folded && validatesCandidateScene(folded.next, folded.candidate) ? folded : null;
+  }
+  const measured = oversized && measuredChannels();
+  if (measured) {
+    state.router = measured.candidate;
+    state.placementSettled = true;
+  }
+  state.automaticComposition = measured ? measured.next : tryHubTrunks() ?? chooseAutomaticPlacement();
 
   function refinePlacement() {
     const placedComposition = state.automaticComposition ? finishAutomaticLabels(state.automaticComposition)
@@ -338,11 +372,8 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   let finished = state.placementSettled
     ? { next: state.automaticComposition, candidate: state.router }
     : refinePlacement();
-  if (inferredStructure && qualityProfile === 'showcase' && !arch.boundaries?.length
-      && !arch.components.some(c => c.size) && connections.length > 0 && connections.length <= 64 && connections.every(canRoute)
-      && connections.every(c => c.from !== c.to) && needsTextChannels(finished.next)) {
-    const stacked = textChannels(arch.components, connections, resolveConnectionComposition);
-    if (stacked && validatesCandidateScene(stacked.next, stacked.candidate)) finished = stacked;
+  if (canFold && !oversized && needsTextChannels(finished.next)) {
+    finished = measuredChannels() ?? finished;
   }
   const { next: planned, candidate: finishedRouter } = finished;
   // The caption is automatic even when a card or port has a fixed position.

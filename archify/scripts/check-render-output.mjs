@@ -226,6 +226,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
   const checks = [];
   const pathDiagnostics = [];
   const pathAnalyses = new Map();
+  let layout;
   let composition = {
     schemaVersion: 1,
     profile: 'standard',
@@ -330,6 +331,10 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
     const svg = svgBlocks[0];
     const svgRoot = svgRootTag(svg);
     const svgAttrs = parseHtmlSvgAttrs(svgRoot);
+    if (/^[1-4]$/.test(svgAttrs['data-degradation-rung'])) {
+      layout = { degradationRung: Number(svgAttrs['data-degradation-rung']),
+        badgeCount: [...svg.matchAll(/\sdata-label-badge="/g)].length };
+    }
     const qualityProfile = svgAttrs['data-quality-profile'] || 'standard';
     const workflowV2 = svgAttrs['data-layout-contract'] === 'readable-v2';
     const qualityGatesEnforced = svgAttrs['data-quality-gates'] !== 'advisory';
@@ -718,7 +723,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
   }
   return {
     ok, file, artifact,
-    checks, composition,
+    checks, composition, ...(layout ? { layout } : {}),
     ...(pathDiagnostics.length ? { diagnostics: pathDiagnostics } : {}),
   };
 }
