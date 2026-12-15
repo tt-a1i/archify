@@ -37,6 +37,7 @@ type request struct {
 	GOOS            string            `json:"goos"`
 	GOARCH          string            `json:"goarch"`
 	Tags            []string          `json:"tags"`
+	IndexOnly       bool              `json:"indexOnly"`
 	Tests           bool              `json:"tests"`
 }
 type group struct {
@@ -361,13 +362,15 @@ func positionBefore(a, b record) bool {
 	return a["column"].(int) < b["column"].(int)
 }
 func (l *loader) annotateCallers(calls []record) {
+	byFile := map[string][]record{}
+	for _, def := range l.functions {
+		file := def["file"].(string)
+		byFile[file] = append(byFile[file], def)
+	}
 	for _, call := range calls {
 		file, _ := call["file"].(string)
 		var best record
-		for _, def := range l.functions {
-			if def["file"] != file {
-				continue
-			}
+		for _, def := range byFile[file] {
 			kind, _ := def["definition"].(record)["kind"].(string)
 			span, _ := def["sourceRange"].(record)
 			if kind != "FuncDecl" || !positionWithin(call, span) {
@@ -792,6 +795,17 @@ func (l *loader) collectInterfaceEvidence() {
 		}
 		return a["qualname"].(string) < b["qualname"].(string)
 	})
+	// A satisfying value or pointer must have every required method in
+	// the pointer method set, including promoted methods. Test the rarest
+	// name first, then use go/types for exact signature and package checks.
+	byMethod := map[string][]*concreteType{}
+	for _, concrete := range concretes {
+		methods := types.NewMethodSet(types.NewPointer(concrete.named))
+		for i := 0; i < methods.Len(); i++ {
+			name := methods.At(i).Obj().Name()
+			byMethod[name] = append(byMethod[name], concrete)
+		}
+	}
 	edges := []record{}
 	seen := map[string]bool{}
 	edgeInterfaces := map[string]bool{}
@@ -816,6 +830,32 @@ func (l *loader) collectInterfaceEvidence() {
 		if info.iface.NumMethods() == 0 {
 			continue
 		}
+		candidates := concretes
+		for i := 0; i < info.iface.NumMethods(); i++ {
+			if group := byMethod[info.iface.Method(i).Name()]; len(group) < len(candidates) {
+				candidates = group
+			}
+		}
+		// Satisfaction and the method set are per type, not per method.
+		type match struct {
+			concrete       *concreteType
+			value, pointer bool
+			set            *types.MethodSet
+		}
+		var matches []match
+		for _, concrete := range candidates {
+			value := types.Implements(concrete.named, info.iface)
+			ptr := types.NewPointer(concrete.named)
+			pointer := types.Implements(ptr, info.iface)
+			if !value && !pointer {
+				continue
+			}
+			var receiver types.Type = ptr
+			if value {
+				receiver = concrete.named
+			}
+			matches = append(matches, match{concrete, value, pointer, types.NewMethodSet(receiver)})
+		}
 		emitted := false
 		for i := 0; i < info.iface.NumMethods(); i++ {
 			method := info.iface.Method(i)
@@ -830,19 +870,13 @@ func (l *loader) collectInterfaceEvidence() {
 			} else {
 				continue
 			}
-			for _, concrete := range concretes {
-				value := types.Implements(concrete.named, info.iface)
-				pointer := types.Implements(types.NewPointer(concrete.named), info.iface)
-				if !value && !pointer {
-					continue
-				}
+			for _, m := range matches {
+				concrete, value, pointer := m.concrete, m.value, m.pointer
 				methodSet := "value"
-				set := types.NewMethodSet(concrete.named)
 				if !value {
 					methodSet = "pointer"
-					set = types.NewMethodSet(types.NewPointer(concrete.named))
 				}
-				selection := set.Lookup(method.Pkg(), method.Name())
+				selection := m.set.Lookup(method.Pkg(), method.Name())
 				if selection == nil {
 					continue
 				}
@@ -1019,6 +1053,9 @@ func main() {
 						e["resolved"] = true
 						e["to"] = to
 						imports = append(imports, e)
+						if req.IndexOnly {
+							break
+						}
 					}
 				} else {
 					imports = append(imports, edge)
@@ -1135,7 +1172,9 @@ func main() {
 						}
 					}
 				}
-				calls = append(calls, r)
+				if !req.IndexOnly || r["target"] != nil {
+					calls = append(calls, r)
+				}
 				return true
 			})
 		}
