@@ -164,3 +164,9 @@ test('crossings must exceed both limits, and projected text at the floor passes'
   assert.deepEqual(visualRegressions({ labelCanvasOverflowIssues: 0 }, { labelCanvasOverflowIssues: 1 }),
     ['labelCanvasOverflowIssues']);
 });
+
+test('cards under the width floor and a later entry point still fail replay', () => {
+  assert.deepEqual(visualRegressions({ narrowCards: 0, startLag: 0 }, { narrowCards: 1, startLag: 0 }), ['narrowCards']);
+  assert.deepEqual(visualRegressions({ narrowCards: 0, startLag: 0 }, { narrowCards: 0, startLag: 0.2 }), ['startLag']);
+  assert.deepEqual(visualRegressions({ narrowCards: 0, startLag: 0.1 }, { narrowCards: 0, startLag: 0.15 }), []);
+});

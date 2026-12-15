@@ -41,9 +41,10 @@ Options:
 
 Without --browser-check, replay uses render plus check-render-output.mjs and
 needs no browser. External inputs appear as corpus-N/<relative path> in reports.
-With --allow-diffs, delivery loss, readability defects and crossing increases
-above both 3 and 25% fail. Coverage, quadrant occupancy, aspect and card fill
-are descriptive. ARCHIFY_JOBS limits concurrent children (1–32). Set
+With --allow-diffs, delivery loss, readability defects (including cards under
+the width floor and a later entry point) and crossing increases above both 3
+and 25% fail. Coverage, quadrant occupancy, aspect, card fill and relative
+minimum card width are descriptive. ARCHIFY_JOBS limits concurrent children (1–32). Set
 ARCHIFY_REPLAY_CACHE to relocate the baseline render cache.
 Use ./ or an absolute path for a directory. Refs run in temporary worktrees.
 `;
@@ -364,10 +365,11 @@ export function visualRegressions(before, after) {
   if (!before) return [];
   if (!after) return ['missing-metrics'];
   const worse = [];
-  for (const key of ['strips', 'overlaps', 'smallText', 'cardOverflow', 'labelCanvasOverflowIssues',
+  for (const key of ['strips', 'narrowCards', 'overlaps', 'smallText', 'cardOverflow', 'labelCanvasOverflowIssues',
     'labelRouteClearanceIssues', 'desktopReadabilityIssues', 'arrowheadCollisions', 'arrowheadMasks', 'frameTitleMasks', 'laneErrors', 'stageErrors', 'reversals']) {
     if (after[key] > (before[key] ?? 0)) worse.push(key);
   }
+  if (after.startLag - before.startLag > 0.1) worse.push('startLag');
   if (after.maxLines > Math.max(4, before.maxLines)) worse.push('maxLines');
   if (after.minRatio !== null && after.minRatio < 2 && after.minRatio < before.minRatio) worse.push('minRatio');
   const font = after.minProjectedNodeTextPx;
