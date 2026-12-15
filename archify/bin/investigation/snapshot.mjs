@@ -78,8 +78,8 @@ export function captureSources(session, candidates) {
   const sources = [];
   for (const file of selected) {
     const text = blobs.get(file.oid)?.content;
-    if (!text || /[\0\ufffd]/u.test(text)) {
-      session.coverageGaps?.push(file.path + ': empty or unsupported encoding');
+    if (text == null || /[\0\ufffd]/u.test(text)) {
+      session.coverageGaps?.push(file.path + ': unreadable or unsupported encoding');
       continue;
     }
     sources.push({ ...file, text });

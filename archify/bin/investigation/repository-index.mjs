@@ -1,3 +1,4 @@
+import { dispatchSites, linkDispatch } from './dispatch.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,7 +8,7 @@ import { runGit } from '../../renderers/shared/repository-evidence.mjs';
 import { captureSources, excluded, source, tree } from './snapshot.mjs';
 
 // Bump for tokenization, capture scope, adapter or index format changes.
-const version = 'go7-py18-ts30-index4';
+const version = 'go7-py18-ts30-index7';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function tokens(value) {
@@ -33,7 +34,7 @@ async function build(session) {
   const paths = sources.map(s => ({ path: s.path, oid: s.oid }));
   const fileIds = new Map(paths.map((p, i) => [p.path, i]));
   const docs = [], postings = new Map(), declarations = new Map(), bindings = [], implementations = [];
-  const imports = [], sites = [];
+  const imports = [], sites = [], endpoints = [];
   const { analyze } = await import('./bindings.mjs');
   for (const [lang, pattern] of [['go', /\.go$/], ['py', /\.py$/], ['ts', /\.[cm]?[jt]sx?$/]]) {
     const group = sources.filter(s => pattern.test(s.path));
@@ -73,6 +74,7 @@ async function build(session) {
   const key = (file, line, name) => file + ':' + line + ':' + name;
   for (const [file, src] of sources.entries()) {
     const lines = src.text.replace(/(?:\r\n|\r|\n)$/, '').split(/\r\n?|\n/);
+    for (const site of dispatchSites(src.path, lines)) endpoints.push({ ...site, file });
     const local = byFile[file] = [];
     const pathWords = new Set(tokens(src.path));
     function add(line, end, name, qualified) {
@@ -160,7 +162,8 @@ async function build(session) {
     if (src !== undefined && dest !== undefined) (docs[src].implementations ??= []).push(dest);
   }
   // Parse only the requested posting lists on a warm read.
-  return { paths, docs, sites, imports, gaps, eligible: inputs.length,
+  const dispatch = linkDispatch(docs, byFile, endpoints);
+  return { paths, docs, sites, imports, dispatch, gaps, eligible: inputs.length,
     postings: Object.fromEntries([...postings].map(([term, list]) => [term, list.join(',')])) };
 }
 
