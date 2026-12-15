@@ -19,6 +19,8 @@ Confirm this scope first:
 
    `npx -y skills@latest add https://archify.si --list --full-depth`
 
+   Only if that times out, use the GitHub source here and in step 2: `npx -y skills add tt-a1i/archify --list --full-depth`.
+
    Stop unless the listing contains exactly two skills, named `archify` and `archify-pr`. `archify` is the core Skill (diagrams, explainers, Diagnosis, Story video); `archify-pr` is the companion PR/MR Skill and requires `archify`.
 
 2. Before either install command, inspect every selected agent destination. If an existing `archify` or `archify-pr` destination contains unmanaged files, stop and report the conflict before running the installer; preserve those files.
