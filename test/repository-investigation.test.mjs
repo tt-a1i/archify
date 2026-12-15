@@ -1236,6 +1236,31 @@ test('an event type on a shared channel leads to the matching receiver and its p
   assert.match(book, /def receipt_ready\(event\):\n\d+:     if can_view\(event\)/);
 });
 
+test('an architecture summary distinguishes wiring from log messages and similarly named helpers', async t => {
+  const { root, invoke } = project(t, {
+    'app/status.ts': [
+      'export function report(ctx, doc) {',
+      '  console.warn("No celery workers responded to ping");',
+      '  console.error("Cannot connect to the database: retry later");',
+      '  console.log("Available providers: unknown");',
+      '  if (cluster.isWorker) ctx.serverError("unavailable");',
+      '  if (client.acceptsEvent(doc)) record(doc);',
+      '  return doc.withPublishedFilter();',
+      '}',
+      'export const path = "images";',
+      'export const update = "draft";',
+    ].join('\n'),
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--scope', 'app', '--brief', 'Show the system architecture.');
+  const book = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(book, /ctx\.serverError/);
+  for (const name of ['Process entry', 'Worker boot', 'Registration and DI', 'Storage drivers', 'Cluster messaging', 'Work queues', 'Outbound clients']) {
+    const row = book.split('\n').find(line => line.startsWith('| ' + name + ' '));
+    assert.match(row, /0\/0 .*Gap/, row);
+  }
+  assert.doesNotMatch(book, /- registration images |^- storage draft /m);
+});
+
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
   const { root, cwd, invoke } = project(t);
   const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],
