@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { buildOverlay, findingModules } from '../overlay/inject.mjs';
 import { buildAtlas } from '../overlay/atlas.mjs';
 
@@ -99,9 +102,32 @@ test('external map: a source that marks related locations as references counts f
   const lib = data.components.find(component => component.id === 'lib');
   assert.equal(lib.indicators.status, 'green');
   assert.equal(lib.findings.length, 0);
+  // The component's imported-findings indicator item follows the same ownership.
+  const conventions = component => component.indicators.items.find(item => item.key === 'conventions');
+  assert.deepEqual(conventions(data.components.find(component => component.id === 'app')).findings, [reference.id]);
+  assert.equal(conventions(lib), undefined);
+  const owner = overlay([dependency()]);
+  assert.deepEqual(conventions(owner.components.find(component => component.id === 'lib')).findings, [reference.id], 'owner still lists it on the target');
 
   const relatedOnly = finding({ locations: [{ file: 'lib/b.py', line: 1, role: 'related' }] });
   relatedOnly.subject = { locations: relatedOnly.external.locations };
   relatedOnly.external.relatedLocations = 'reference';
   assert.deepEqual(findingModules(relatedOnly, fileModule), ['lib'], 'a finding without a primary location keeps its related owners');
+});
+
+test('external map: reference ownership keeps related files as embedded source evidence', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-external-map-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const file of Object.keys(graph.fileModules)) {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), 'pass\n');
+  }
+  const locations = [{ file: 'app/a.py', line: 1 }, { file: 'lib/b.py', line: 1, role: 'related' }];
+  const f = finding({ locations });
+  f.subject.locations = locations;
+  f.external.relatedLocations = 'reference';
+  const result = buildOverlay({ ir, graph, facts, findings: [f], html, sourceRoot: root, run: {} });
+  const data = JSON.parse(result.html.match(/id="bauify-analysis">([\s\S]*?)<\/script>/)[1]);
+  assert.deepEqual(data.findings[0].componentIds, ['app']);
+  assert.ok(data.snippets['lib/b.py'], 'the related file is still embedded for the finding panel');
 });
