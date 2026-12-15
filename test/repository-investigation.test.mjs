@@ -911,6 +911,23 @@ test('a rare module name reaches the client behind a controller and respects the
   assert.doesNotMatch(markdown, /retired\(\)/);
 });
 
+test('a service overview connects a client to an unnamed package and a multi-service deployment', async t => {
+  const { root, invoke } = project(t, {
+    ...Object.fromEntries(Array.from({ length: 110 }, (_, i) =>
+      ['ui/Component' + i + '.ts', 'export function view() { return server.render(service, client); }'])),
+    'api/transfer.ts': 'export function transfer() { return invoiceClient.sendBatch(); }',
+    'client/invoice/README.md': '# Billing\n\nBatch jobs use a connection pool.\nTimeouts are retried.',
+    'compose.local.yml': 'services:\n  db:\n    image: sandbox\n' + '# local\n'.repeat(200),
+    'compose.release.yml': 'services:\n  gateway:\n    image: edge\n  worker:\n    image: batch-runner',
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root,
+    '--brief', '请画出各个服务如何通信和部署的架构图。');
+  const markdown = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(markdown, /invoiceClient\.sendBatch\(\)/);
+  assert.match(markdown, /Batch jobs use a connection pool/);
+  assert.match(markdown, /image: batch-runner/);
+});
+
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
   const { root, cwd, invoke } = project(t);
   const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],

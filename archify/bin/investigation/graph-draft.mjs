@@ -13,6 +13,9 @@ export async function graphDraft(session) {
   const index = await repositoryIndex(session);
   const { paths, docs } = index;
   const results = search(index, session);
+  const broad = Boolean(results.crossings);
+  const overview = session.type === 'architecture';
+  const crossings = results.crossings ?? (overview && !results.focused ? boundaries(index, results, session.question) : []);
   const { ranked, scores, parts, terms, anchors, allowed, focused } = results;
   if (!allowed.some(Boolean)) throw new Error('No committed sources in scope.');
   session.coverageGaps.push(...index.gaps);
@@ -35,8 +38,6 @@ export async function graphDraft(session) {
   }
   candidates.sort((a, b) => b.weight - a.weight);
   for (const call of candidates.slice(0, 12)) ids.add(call.target);
-  const overview = session.type === 'architecture';
-  const crossings = overview && !focused ? boundaries(index, results, session.question) : [];
   const map = overview ? (await import('./breadth.mjs')).breadth(index, results, session) : null;
   const objects = new Set([...ids].map(id => paths[docs[id].file].oid));
   for (const { file } of crossings) objects.add(paths[file].oid);
@@ -64,10 +65,13 @@ export async function graphDraft(session) {
   const seen = new Map(), linesById = new Map();
   const omitted = [];
   const reserve = Math.min(5000, crossings.length * 240);
+  // Broad requests need several small windows around component boundaries.
+  // Focused ones can afford larger complete implementations.
+  const maxBody = overview && !focused && docs.length > 100 ? (broad ? 7500 : 4200) : 18000;
   const topical = focused && results.subjects;
-  let budget = (topical ? 44800 : 35400) - reserve;
+  let budget = (topical ? 44800 : broad ? 39600 : 35400) - reserve;
   if (map) {
-    const wiringBudget = focused ? 1300 : docs.length > 60 ? 12500 : 3500;
+    const wiringBudget = focused ? 1300 : broad ? 6500 : docs.length > 60 ? 12500 : 3500;
     budget -= wiringBudget - map.gather(blobs, wiringBudget) + Buffer.byteLength(JSON.stringify(map.plan));
   }
   for (const id of ids) {
@@ -104,7 +108,7 @@ export async function graphDraft(session) {
     }
     const view = preview(e);
     const cost = Buffer.byteLength(JSON.stringify(view));
-    if (cost > Math.min(overview && !focused && docs.length > 100 ? 4200 : 18000, budget) || citations.size >= 45) {
+    if (cost > Math.min(maxBody, budget) || citations.size >= 45) {
       defer(id, 'additional match');
       continue;
     }

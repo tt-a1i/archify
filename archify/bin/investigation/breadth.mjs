@@ -16,6 +16,8 @@ const wiring = [
 export function breadth(index, search, session) {
   const { paths, docs } = index;
   const { allowed, ranked, scores, terms, exclude } = search;
+  // The overview already chose a representative multi-service deployment.
+  const alternative = path => search.compose && /compose.*ya?ml$/i.test(path) && path !== search.compose;
   const loc = new Uint32Array(paths.length);
   const relevance = new Float64Array(paths.length);
   for (const [id, d] of docs.entries()) {
@@ -50,7 +52,7 @@ export function breadth(index, search, session) {
   // even when no function bearing the subsystem name exists.
   const supplemental = [];
   for (const [file, { path }] of paths.entries()) {
-    if (!allowed[file] || /test|fixture|mock|devcontainer|generated|_gen\./i.test(path) || tokens(path).some(t => exclude.has(t))) continue;
+    if (!allowed[file] || alternative(path) || /test|fixture|mock|devcontainer|generated|_gen\./i.test(path) || tokens(path).some(t => exclude.has(t))) continue;
     const parent = path.split('/').slice(0, -1).join('/');
     const direct = modules.some(m => m.path === parent);
     const script = /\/run$/.test(path) && !/\/init-/.test(path);
@@ -76,7 +78,7 @@ export function breadth(index, search, session) {
     }
     for (const file of candidates) {
       const path = paths[file].path;
-      if (/mock|fixture|test|devcontainer|generated|_gen\.|\.(md|txt)$/i.test(path) || tokens(path).some(t => exclude.has(t))) continue;
+      if (alternative(path) || /mock|fixture|test|devcontainer|generated|_gen\.|\.(md|txt)$/i.test(path) || tokens(path).some(t => exclude.has(t))) continue;
       const base = (labels.has(graph.fileModules[path]) ? 3 : 0) + (startup.test(path) ? 4 : 0) + Math.log2(1 + relevance[file]);
       for (const [i, row] of linesOf(file).entries()) {
         if (row.length > 500 || /^\s*(?:#|\/\/|import |from )/.test(row)) continue;

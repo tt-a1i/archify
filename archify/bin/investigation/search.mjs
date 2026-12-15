@@ -1,4 +1,5 @@
 import { architectureWords, unassisted } from './architecture-query.mjs';
+import { components } from './boundaries.mjs';
 import { traceRequests } from './dispatch.mjs';
 import { locality } from './locality.mjs';
 import { anchorScores, entrySeeds, hints } from './anchors.mjs';
@@ -270,6 +271,8 @@ export function search(index, session) {
   if (localOrder) {
     result.focused = true;
     result.ranked = localOrder;
+  } else if (unassisted(session) && n > 100 && !explicit.size) {
+    return components(index, result);
   }
   if (session.type === 'sequence') result.ranked = traceRequests(index, result);
   return result;
