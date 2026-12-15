@@ -33,12 +33,13 @@ function blocked(slot, other) {
     || (near(slot, other.bounds, 6) && other.segments.some(s => near(slot, s, 6)));
 }
 
-// Keep the cheapest placement for each set of displaced neighbors. If a
-// free path exists we only need the best one. The routes and their caption
-// positions are both sorted by their lower bound on the final cost.
-function replacements(edge, plan, fixed, limit) {
+// Keep the cheapest placement for each set of displaced neighbors. During
+// initial assignment prefer a free path. During an exchange the caller
+// can price the actual replacement for the displaced path.
+function replacements(edge, plan, fixed, limit, exchange = false) {
   const alternatives = new Map();
   const peers = plan.filter(p => p !== edge && p.choice);
+  const penalty = exchange ? 0 : 1000;
   let best = Infinity;
   route: for (const r of edge.routes) {
     if (r.cost >= best) break;
@@ -49,7 +50,7 @@ function replacements(edge, plan, fixed, limit) {
       if (!Number.isFinite(value)) {
         if (lost.length >= limit || fixed.has(peer)) continue route;
         lost.push(peer);
-        cost += 1000;
+        cost += penalty;
       } else cost += value;
       if (cost >= best) continue route;
     }
@@ -62,7 +63,7 @@ function replacements(edge, plan, fixed, limit) {
         if (clashes.length >= limit || fixed.has(peer)) continue slots;
         if (clashes === lost) clashes = [...lost];
         clashes.push(peer);
-        score += 1000;
+        score += penalty;
         if (score >= best) continue slots;
       }
       const key = clashes.map(e => e.index).join('-');
@@ -72,7 +73,8 @@ function replacements(edge, plan, fixed, limit) {
       }
     }
   }
-  return alternatives.has('') ? [alternatives.get('')] : [...alternatives.values()].sort((a, b) => a.score - b.score);
+  if (!exchange && alternatives.has('')) return [alternatives.get('')];
+  return [...alternatives.values()].sort((a, b) => a.score - b.score);
 }
 
 function price(route, peers, ceiling = Infinity) {
@@ -133,6 +135,29 @@ function untangle(plan) {
   }
 }
 
+// Sometimes a third path is occupying the port an intersecting pair
+// needs. Move that neighbor only if the two new paths are better together.
+function shiftNeighbor(edge, plan, fixed) {
+  const previous = edge.choice;
+  const peers = plan.filter(p => p !== edge);
+  const current = price(previous, peers);
+  if (current < previous.cost + crossingCost) return;
+  for (const { choice, clashes: [peer] } of replacements(edge, plan, fixed, 1, true).slice(0, 5)) {
+    if (!peer) continue;
+    const rest = peers.filter(p => p !== peer);
+    const before = current + price(peer.choice, rest);
+    const base = price(choice, rest);
+    if (base + peer.routes[0].cost >= before) continue;
+    edge.choice = choice;
+    const next = replacements(peer, plan, fixed, 0)[0];
+    if (next && base + next.score < before) {
+      peer.choice = next.choice;
+      return;
+    }
+    edge.choice = previous;
+  }
+}
+
 export function assignRoutes(plan) {
   const count = new Map();
   for (const { edge } of plan) {
@@ -170,7 +195,10 @@ export function assignRoutes(plan) {
   if (!plan.every(edge => assign(edge, 0))) return false;
   // Revisit earlier decisions once their neighbors have been assigned.
   for (let pass = 0; pass < 3; pass++) {
-    if (pass === 2) untangle(plan);
+    if (pass === 2) {
+      untangle(plan);
+      for (const edge of plan) shiftNeighbor(edge, plan, fixed);
+    }
     for (const edge of plan.reverse()) edge.choice = replacements(edge, plan, fixed, 0)[0].choice;
   }
   return true;

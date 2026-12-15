@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
+import { measuredCrossingPairs } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
+import { routeLayers } from '../archify/renderers/architecture/layered-routing.mjs';
 import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
 import { runRendererInProcess } from './helpers/cli.mjs';
 
@@ -72,6 +74,24 @@ test('a framed service pair faces shared dependencies without stretching either 
   const endpoints = connections.filter(c => c.to === 'api' || c.from === 'api')
     .map(c => c.points.at(c.to === 'api' ? -1 : 0));
   assert.equal(new Set(endpoints.map(String)).size, endpoints.length);
+});
+
+test('the request and reply between tiers can trade ports with a neighboring link to avoid a crossing', () => {
+  const rows = [69, 223, 377].map(y => ({ y, bottom: y + 76 }));
+  const boxes = new Map();
+  for (const [rank, row] of [['app', 'client'], ['queue', 'api'], ['worker', 'store']].entries()) {
+    for (const [col, id] of row.entries()) {
+      const x = 70 + col * 360, y = rows[rank].y;
+      boxes.set(id, { id, rank, width: 202, height: 76, x, y, cx: x + 101, cy: y + 38 });
+    }
+  }
+  const edges = [
+    ['client', 'api'], ['worker', 'api'], ['store', 'api'], ['worker', 'client'], ['api', 'worker'],
+  ].map(([from, to]) => ({ from, to, label: 'Read data' }));
+  const router = routeLayers({ boxes, rows }, edges, []);
+  const routes = edges.map(relation => ({ relation, ...router.pathFor(relation) }));
+  assert.deepEqual(measuredCrossingPairs(routes), []);
+  assert.ok(routes.every(r => r.station.parts.join('') === r.relation.label));
 });
 
 test('a framed fan-out keeps the caller above a card-sized hub and shares the load between its sides', async t => {

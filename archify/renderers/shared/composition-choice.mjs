@@ -20,8 +20,11 @@ export function compositionCost(svg, diagram, metrics) {
   const aspect = w / h;
   const boxes = nodes.filter(n => Number.isFinite(n.x));
   const centers = new Map(boxes.map(n => [n.id, [n.x + n.width / 2, n.y + n.height / 2]]));
+  const architecture = diagram.diagram_type === 'architecture';
+  const bundles = new Map();
   let length = 0, bends = 0, direct = 0;
-  for (const { points } of edges) {
+  for (const { from, to, points } of edges) {
+    const priorBends = bends;
     let last;
     for (let i = 1; i < points.length; i++) {
       const x = points[i][0] - points[i - 1][0], y = points[i][1] - points[i - 1][1];
@@ -30,14 +33,28 @@ export function compositionCost(svg, diagram, metrics) {
       if (last && last[0] * y !== last[1] * x) bends++;
       last = [x, y];
     }
+    if (architecture) {
+      const pair = JSON.stringify(from < to ? [from, to] : [to, from]);
+      if (!bundles.has(pair)) bundles.set(pair, { size: 0, bends: 0 });
+      const group = bundles.get(pair);
+      group.size++;
+      group.bends += bends - priorBends;
+    }
     direct += Math.abs(points[0][0] - points.at(-1)[0]) + Math.abs(points[0][1] - points.at(-1)[1]);
+  }
+  // A request and its reply are harder to associate if one takes a
+  // detour. Keep the pair legible even among many unrelated links.
+  let parallelBends = 0, parallelEdges = 0;
+  for (const bundle of bundles.values()) {
+    if (bundle.size < 2) continue;
+    parallelBends += bundle.bends;
+    parallelEdges += bundle.size;
   }
   const stretch = length / Math.max(1, direct);
   const links = diagram[RELATIONSHIP_COLLECTIONS[diagram.diagram_type]] ?? [];
   const path = diagram.mainPath ?? [];
   const spine = path.length ? path.slice(1).map((to, i) => ({ from: path[i], to }))
     : links.filter(e => e.variant === 'emphasis' || e.role === 'main');
-  const architecture = diagram.diagram_type === 'architecture';
   const flow = architecture || !spine.length ? links : spine;
   let back = 0, upward = 0, turns = 0;
   for (const { from, to } of flow) {
@@ -66,6 +83,7 @@ export function compositionCost(svg, diagram, metrics) {
   // reward a taller hub or moving a distant leaf into an empty corner.
   const score = architecture
     ? 24 * crossings + 12 * bends / n + meanEdgeLength / 12 + 10 * Math.max(0, stretch - 1)
+      + 5 * parallelBends / Math.max(1, parallelEdges)
       + 32 * discontinuity + w / 100 + h / 20 + 4 * Math.max(0, 12 - minFont)
     : 34 * Math.abs(Math.log(aspect / Math.max(1.3, Math.min(1.9, aspect))))
     + 4 * Math.max(0, 12 - minFont) + 24 * crossings + 6 * bends / n
