@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
+import { frameReturnPlacements } from '../archify/renderers/architecture/frame-attachment-lanes.mjs';
 import { refineTracks } from '../archify/renderers/shared/side-channels.mjs';
 
 for (const incoming of [false, true]) {
@@ -60,4 +61,24 @@ test('paired worker groups with busy internal rails fit at the desktop text floo
   const report = plan.buildLayoutReport();
   assert.equal(new Set(report.components.map(c => c.x)).size, 2);
   assert.equal(report.connections.length, connections.length);
+});
+
+test('a broker facing reciprocal peers keeps its natural height when they also report to a collector', () => {
+  const peers = ['worker', 'cache'];
+  const boxes = new Map(['entry', 'broker', 'collector', ...peers].map(id => [
+    id, { id, x: 0, y: 0, width: 144, height: 60 },
+  ]));
+  const titles = { boundaries: [{ wraps: ['entry', 'broker'] }, { wraps: peers }] };
+  const connections = [
+    ['entry', 'broker'], ['collector', 'entry'],
+    ...peers.flatMap(id => [['broker', id], [id, 'broker'], [id, 'collector']]),
+  ].map(([from, to]) => ({ from, to, label: 'Send update' }));
+  const [{ moved }] = frameReturnPlacements({ boxes, titles }, connections);
+  const broker = moved.get('broker');
+  assert.equal(broker.height, boxes.get('broker').height);
+  assert.ok(broker.width <= 256);
+  for (const peer of peers.map(id => moved.get(id))) {
+    assert.ok(peer.y > broker.y + broker.height);
+    assert.ok(peer.x < broker.x + broker.width && peer.x + peer.width > broker.x);
+  }
 });
