@@ -1046,8 +1046,9 @@ test('browser diagnostics include snippet context and specific repair guidance f
 test('native viewer target matches parentId, parentFrameId and unique unparented srcdoc fallbacks',()=>{
  const parent={targetId:'p1',type:'page',url:'file:///x.html',browserContextId:'ctx-1'};
  const frame=t=>({type:'iframe',url:'about:srcdoc#focus=api',browserContextId:'ctx-1',...t});
- // parentId precedence
+ // parentId precedence regardless of target order
  assert.equal(findNativeViewerTarget({targetInfos:[parent,frame({targetId:'f1',parentId:'p1'}),frame({targetId:'f2',parentFrameId:'p1'})]},'p1').targetId,'f1');
+ assert.equal(findNativeViewerTarget({targetInfos:[parent,frame({targetId:'f2',parentFrameId:'p1'}),frame({targetId:'f1',parentId:'p1'})]},'p1').targetId,'f1');
  assert.equal(findNativeViewerTarget({targetInfos:[parent,frame({targetId:'f2',parentFrameId:'p1'})]},'p1').targetId,'f2');
  // unique unparented in same context
  assert.equal(findNativeViewerTarget({targetInfos:[parent,frame({targetId:'f3'})]},'p1').targetId,'f3');
@@ -1056,6 +1057,15 @@ test('native viewer target matches parentId, parentFrameId and unique unparented
  assert.equal(findNativeViewerTarget({targetInfos:[parent,frame({targetId:'f5',parentFrameId:'other'})]},'p1'),undefined);
  // rejects cross-context unparented
  assert.equal(findNativeViewerTarget({targetInfos:[parent,frame({targetId:'f6',browserContextId:'ctx-2'})]},'p1'),undefined);
+ // rejects unparented fallback when the parent context is unknown: parent
+ // without browserContextId, a missing parent entry, or a candidate with no
+ // browserContextId. Linked matches do not depend on that context.
+ const parentNoContext={targetId:'p1',type:'page',url:'file:///x.html'};
+ assert.equal(findNativeViewerTarget({targetInfos:[parentNoContext,frame({targetId:'f10'})]},'p1'),undefined);
+ assert.equal(findNativeViewerTarget({targetInfos:[frame({targetId:'f11'})]},'p1'),undefined);
+ assert.equal(findNativeViewerTarget({targetInfos:[parent,frame({targetId:'f12',browserContextId:undefined})]},'p1'),undefined);
+ assert.equal(findNativeViewerTarget({targetInfos:[parentNoContext,frame({targetId:'f13',parentId:'p1'})]},'p1').targetId,'f13');
+ assert.equal(findNativeViewerTarget({targetInfos:[frame({targetId:'f14',parentFrameId:'p1'})]},'p1').targetId,'f14');
  // rejects ambiguous multiple unparented
  assert.equal(findNativeViewerTarget({targetInfos:[parent,frame({targetId:'f7'}),frame({targetId:'f8'})]},'p1'),undefined);
  // wrong type/url and missing targets

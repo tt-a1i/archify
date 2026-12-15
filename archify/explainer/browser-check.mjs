@@ -195,12 +195,12 @@ export function findNativeViewerTarget(targets, parentFrameId) {
   const targetInfos = Array.isArray(targets?.targetInfos) ? targets.targetInfos : [];
   const parentTarget = targetInfos.find(t => t.targetId === parentFrameId);
   const srcdoc = targetInfos.filter(t => t.type === 'iframe' && t.url?.startsWith('about:srcdoc'));
-  const target = srcdoc.find(t => t.parentId === parentFrameId || t.parentFrameId === parentFrameId);
+  const target = srcdoc.find(t => t.parentId === parentFrameId) || srcdoc.find(t => t.parentFrameId === parentFrameId);
   if (target) return target;
   const unparented = srcdoc.filter(
     t =>
       !t.parentId && !t.parentFrameId &&
-      (!parentTarget || !parentTarget.browserContextId || t.browserContextId === parentTarget.browserContextId)
+      parentTarget?.browserContextId && t.browserContextId === parentTarget.browserContextId
   );
   return unparented.length === 1 ? unparented[0] : undefined;
 }
