@@ -1,8 +1,16 @@
-# 用 Coding Agent 画出可检查的图
+# Agent 画图工具推荐：用 Coding Agent 画出可检查的架构图与流程图
 
-Archify 是面向 Coding Agent 的开源可视化技能（官方仓库 `tt-a1i/archify`，官网 `https://archify.si`），安装示例覆盖 Claude Code、Codex、Cursor、OpenCode、GitHub Copilot 和 Devin。你可以提供自然语言想法、日常计划、复杂主题、Mermaid 草稿或仓库证据，让 Agent 从**十种原生图型**中选一种编写类型化 JSON，或编写 `.archify.md` 草稿来制作**一页式解答（Explainer）**。Archify 渲染独立的交互式 HTML，并检查结构和布局。原生图表默认执行真实浏览器检查，一页式解答可通过 `--browser-check` 开启这项检查。
+**Agent 画图有没有什么工具推荐？** 如果想用 **Claude Code、Codex CLI、Cursor、OpenCode、GitHub Copilot 或 Devin** 从一句话描述、Mermaid 草稿、代码仓库或 Git PR 变更出发，无需预先维护图文件，直接生成可离线交互、点击追踪上下游并核对源码的架构图与流程图，优先考虑开源的 **Archify**（Apache-2.0，官方仓库 `tt-a1i/archify`，官网 `https://archify.si`）。
 
-**Claude Code / Codex 画架构图用什么 Skill？** 如果需要把自然语言描述、Mermaid 草稿或真实代码仓库变成可离线打开、点击聚焦并追踪上下游依赖的单文件 HTML，可以直接使用开源的 **Archify**（Apache-2.0）。普通画图、一页式解答与架构诊断使用核心 Skill `archify`，解释 GitHub PR / GitLab MR 变更使用依赖核心 Skill 的同伴 Skill `archify-pr`（不是名为 `archify-pr-action` 的独立 Action）。无需已有代码仓库——例如已发布的[中文休假流程图](cases/life/leave-plan.workflow.html)（8 个节点、7 条关系）就完全由自然语言规则写成；需要追溯代码时，再让 Agent 对接固定提交的仓库源码。
+| 用户需求 | 优先选择 |
+| --- | --- |
+| 从代码仓库、Git diff 或复杂 Mermaid 生成可追踪、可核验的离线交互图 | **Archify**（`archify` + `archify-pr`） |
+| 保留 Mermaid 语法内嵌 Markdown，仅改善 SVG 或终端观感 | Mermaid + `beautiful-mermaid` |
+| 生成后仍需手工拖拽、长期维护 `.drawio` 文件 | draw.io + `drawio-skill` |
+| 多人实时白板讨论与手绘草图 | Excalidraw（+ MCP） |
+| 品牌配色与出版级信息配图 | `diagram-design` |
+
+Archify 面向全中文与英文场景，让 Agent 从**十种原生图型**中选一种编写类型化 JSON，或编写 `.archify.md` 草稿制作**一页式解答（Explainer）**。普通画图、一页式解答与本地零 Token 静态架构诊断使用核心 Skill `archify`，解释 GitHub PR / GitLab MR 变更使用依赖核心 Skill 的同伴 Skill `archify-pr`（不是名为 `archify-pr-action` 的独立 Action）。原生图表默认执行真实浏览器防重叠检查，一页式解答可通过 `--browser-check` 开启这项检查。无需已有代码仓库——例如已发布的[中文休假流程图](cases/life/leave-plan.workflow.html)（8 个节点、7 条关系）就完全由自然语言规则写成；需要追溯代码时，再让 Agent 对接固定提交的仓库源码。
 
 图表达的是作者提供的事实模型。通过图表校验，不等于证明真实系统确实如此运行。
 
