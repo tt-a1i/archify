@@ -1,5 +1,6 @@
 // Run with TASKS.json REPOS ORACLE.json [path/to/archify.mjs] [task-id ...].
 // The oracle is used only by the scorer. Neither CLI invocation receives it.
+import { scoreDraft } from './draft-recall.mjs';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -9,33 +10,7 @@ import { fileURLToPath } from 'node:url';
 const [tasks, repos, oracle, cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url)), ...ids] = process.argv.slice(2);
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const locations = read(oracle);
-const percent = (hits, total) => +(100 * hits / total).toFixed(1);
-
-function score(refs, outputs, git) {
-  const wanted = new Set(), seen = new Set();
-  const files = new Map();
-  for (const ref of refs) {
-    const [, file, first, last = first] = /^(.+):(\d+)(?:-(\d+))?$/.exec(ref);
-    if (!files.has(file)) files.set(file, git('show', 'HEAD:' + file).split(/\r\n?|\n/));
-    for (let i = +first; i <= +last; i++) wanted.add(file + ':' + i);
-  }
-  for (const { evidence } of outputs) {
-    for (const { path: file, line, end_line, text } of evidence) {
-      const lines = files.get(file);
-      if (!lines || !text) continue;
-      const numbered = text.startsWith(line + ': ');
-      for (const [index, row] of text.split(/\r\n?|\n/).entries()) {
-        const match = numbered && /^(\d+): (.*)$/.exec(row);
-        if (numbered && !match) continue;
-        const i = match ? Number(match[1]) : line + index;
-        const value = match ? match[2] : row;
-        const key = file + ':' + i;
-        if (wanted.has(key) && i >= line && i <= end_line && value.trim() === lines[i - 1]?.trim()) seen.add(key);
-      }
-    }
-  }
-  return { hits: seen.size, total: wanted.size, recall: percent(seen.size, wanted.size) };
-}
+const terms = read(process.env.ARCHIFY_TERMS_FILE || new URL('./draft-terms.json', import.meta.url));
 
 for (const task of read(tasks).cases) {
   if (!Object.hasOwn(locations, task.id) || (ids.length && !ids.includes(task.id))) continue;
@@ -52,15 +27,20 @@ for (const task of read(tasks).cases) {
   }
   try {
     const args = [task.type, '--repo-root', root, '--brief', task.brief];
-    const cold = run(args), warm = run(args);
-    const output = warm.output;
+    if (!Object.hasOwn(terms, task.id)) throw new Error('Missing cached terms for ' + task.id);
+    const base = run(args);
+    const anchored = run([...args, '--terms', terms[task.id]]);
+    const { output } = anchored;
     const queries = [...new Set((output.unresolved ?? []).map(row => row.expand).filter(Boolean))];
     const extra = queries.length ? run(['--session', output.session, '--expand', ...queries]) : null;
-    const refs = locations[task.id];
-    const initial = score(refs, [output], git);
-    const after = extra ? score(refs, [output, extra.output], git) : initial;
-    console.log(JSON.stringify({ id: task.id, ...initial, after: after.recall, bytes: warm.bytes, extraBytes: extra?.bytes ?? 0,
-      coldMs: cold.ms, warmMs: warm.ms, indexMs: [cold.output.search?.indexMs, output.search?.indexMs] }));
+    const files = new Map();
+    const score = (...runs) => scoreDraft(locations[task.id], runs.map(r => r.output), file => {
+      if (!files.has(file)) files.set(file, git('show', 'HEAD:' + file));
+      return files.get(file);
+    });
+    console.log(JSON.stringify({ id: task.id, type: task.type, noTerms: score(base), terms: score(anchored),
+      expanded: extra ? score(anchored, extra) : score(anchored), bytes: [base.bytes, anchored.bytes, extra?.bytes ?? 0],
+      ms: [base.ms, anchored.ms, extra?.ms ?? 0], remaining: extra?.output.remaining?.length ?? 0 }));
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });
   }
