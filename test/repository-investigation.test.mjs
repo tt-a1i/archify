@@ -858,6 +858,41 @@ test('coarse search reaches rare identifiers after 5000 paths and caches refinem
   assert.ok(extra.evidence.some(e => e.text.includes('def cancelVoucher')));
 });
 
+test('a Chinese architecture sentence finds a late module even after another diagram warmed the coarse index', async t => {
+  const source = 'z/collaboration.rs';
+  const { root, cwd, git } = project(t, { [source]: 'pub fn merge(edit: Edit) { replica.apply(edit); }' });
+  const oid = git('rev-parse', 'HEAD:main.ts').toString().trim();
+  const rows = Array.from({ length: 5001 }, (_, i) => '100644 ' + oid + '\ta/' + i + '.txt\n');
+  execFileSync('git', ['update-index', '--index-info'], { cwd: root, input: rows.join('') });
+  git('commit', '-qm', 'wide tree');
+  fs.writeFileSync(path.join(root, source), 'dirty');
+  const { identity } = await import('../archify/bin/investigation/snapshot.mjs');
+  const { repositoryIndex } = await import('../archify/bin/investigation/repository-index.mjs');
+  const { search } = await import('../archify/bin/investigation/search.mjs');
+  const request = { ...identity(root), scope: '.', question: '请画出多人同时编辑的架构', terms: [], entry: [] };
+  const dir = path.join(cwd, 'index');
+  await repositoryIndex({ ...request, type: 'workflow' }, dir);
+  const session = { ...request, type: 'architecture' };
+  const index = await repositoryIndex(session, dir);
+  const result = search(index, session);
+  assert.ok(result.ranked.some(id => index.paths[index.docs[id].file].path === source));
+});
+
+test('a sentence about a domain object reaches its controller and client without an entry symbol', async t => {
+  const noise = Object.fromEntries(Array.from({ length: 130 }, (_, i) =>
+    ['assets/Order' + i + '.java', 'class Order' + i + ' { String caption; }']));
+  const { root, invoke } = project(t, {
+    ...noise,
+    'billing/OrderDetails.java': 'record OrderDetails(int id) {}',
+    'billing/InvoiceController.java': 'class InvoiceController { LedgerClient client; OrderDetails show() { return client.fetch(); } }',
+    'billing/LedgerClient.java': 'class LedgerClient { Object fetch() { return transport.read(); } }',
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--brief', 'Show the services behind order details.');
+  const book = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(book, /return client\.fetch\(\)/);
+  assert.match(book, /return transport\.read\(\)/);
+});
+
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
   const { root, cwd, invoke } = project(t);
   const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],

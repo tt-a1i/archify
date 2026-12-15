@@ -1,3 +1,4 @@
+import { architectureWords, unassisted } from './architecture-query.mjs';
 import { traceRequests } from './dispatch.mjs';
 import { locality } from './locality.mjs';
 import { anchorScores, entrySeeds, hints } from './anchors.mjs';
@@ -60,6 +61,17 @@ export function search(index, session) {
   const groups = session.hints ?? hints(session.terms, coverage);
   const clauses = coverage.map(q => query(q.text));
   const [positive, negative = ''] = session.question.split(/(?:不必展开|可以不展开|无需展开|\bexcluding\b|\bexclude\b)/i);
+  // Keep the first topical clause distinct. Later mentions of authorization,
+  // storage or notifications should not change the subject of the diagram.
+  let subjects;
+  if (unassisted(session)) {
+    const include = architectureWords(positive);
+    for (const [i, clause] of clauses.entries()) {
+      const words = [...architectureWords(coverage[i].text)].filter(t => include.has(t));
+      for (const word of words) clause.add(word);
+      if (words.length) subjects ??= new Set(words);
+    }
+  }
   const literal = new Set(tokens(positive));
   const exclude = new Set(tokens(negative).filter(t => !literal.has(t)));
   for (const clause of clauses) for (const t of exclude) clause.delete(t);
@@ -240,7 +252,7 @@ export function search(index, session) {
       }
     }
   }
-  const result = { ranked: [...new Set([...entries, ...ranked])], scores, parts, allowed, terms, anchors, entries, exclude };
+  const result = { ranked: [...new Set([...entries, ...ranked])], scores, parts, allowed, terms, anchors, entries, exclude, subjects };
   const localOrder = locality(index, session, result, groups, matches);
   if (localOrder) {
     result.focused = true;

@@ -1,3 +1,4 @@
+import { architectureWords, unassisted } from './architecture-query.mjs';
 import { dispatchSites, linkDispatch } from './dispatch.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -29,10 +30,10 @@ const storage = /\b(?:insert\s+into|update|from|join|table|topic|queue|publish|s
 // Scan all eligible committed blobs in bounded batches before limiting AST
 // work. Only sparse query hits survive each batch. Exact identifiers and
 // paths outrank fragments, with rare hits favored over common vocabulary.
-function refine(session, inputs, gaps) {
+function refine(session, inputs, gaps, aliases) {
   const entries = new Set(session.entry ?? []);
   const query = [session.question, ...session.terms ?? [], ...entries].join(' ');
-  const terms = new Set([...tokens(query), ...words(query)]);
+  const terms = new Set([...tokens(query), ...words(query), ...aliases]);
   const frequency = new Map(), rows = [];
   let batch = [], size = 0;
   function flush() {
@@ -68,9 +69,9 @@ function refine(session, inputs, gaps) {
   return top.map(({ path, oid, size }) => ({ path, oid, size }));
 }
 
-async function build(session, files, inputs, large) {
+async function build(session, files, inputs, large, aliases) {
   const gaps = [];
-  const selected = large ? refine(session, inputs, gaps) : inputs;
+  const selected = large ? refine(session, inputs, gaps, aliases) : inputs;
   const sources = captureSources({ ...session, coverageGaps: gaps }, selected);
   const paths = sources.map(s => ({ path: s.path, oid: s.oid }));
   const fileIds = new Map(paths.map((p, i) => [p.path, i]));
@@ -216,7 +217,10 @@ export async function repositoryIndex(session, directory = process.env.ARCHIFY_I
   const files = tree(session);
   const inputs = files.filter(f => source.test(f.path) && !excluded.test(f.path));
   const large = inputs.length > captureCount || inputs.reduce((sum, f) => sum + f.size, 0) > captureBudget;
-  const key = large ? hash(JSON.stringify([session.scope, session.question, session.terms, session.entry])) : 'all';
+  // A narrow AST sample depends on the search vocabulary. Full-tree
+  // indexes are query independent and retain their existing cache keys.
+  const aliases = large && unassisted(session) ? [...architectureWords(session.question)] : [];
+  const key = large ? hash(JSON.stringify([session.scope, session.question, session.terms, session.entry, ...aliases])) : 'all';
   const file = path.join(dir, [sha, version, key, process.platform, process.arch].join('-'));
   const safe = path.isAbsolute(dir) && containedBy(session.root, dir).status === 'different';
   let index;
@@ -229,7 +233,7 @@ export async function repositoryIndex(session, directory = process.env.ARCHIFY_I
   }
   const hit = Boolean(index);
   if (!index) {
-    index = await build(session, files, inputs, large);
+    index = await build(session, files, inputs, large, aliases);
     if (safe && !index.gaps.some(g => g.includes('bindings unavailable'))) {
       const temp = file + '.' + randomUUID();
       try {

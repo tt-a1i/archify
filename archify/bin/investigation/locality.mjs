@@ -5,6 +5,7 @@ import { tokens } from './repository-index.mjs';
 // the declaration itself priority over its path and neighboring functions.
 const stem = word => word.replace(/([^s])s$/, '$1').replace(/(?:ation|ator|ing|ed)$/, '');
 const code = /\.(?:go|py|[cm]?[jt]sx?|rs|java|php|rb|cs|cpp|c|kt)$/;
+const additionalCode = /\.(?:exs?|scala|swift|cc|h)$/;
 const ignored = /(?:^|\/)(?:mocks?|tests?|fixtures?|\w*migrations?|generated|testdata|e2e|__tests__|vendor|examples?|locales?)(?:\/|$)|(?:_gen|_mock|\.gen|\.stories)\./i;
 
 // Repeated action words can be the only link between a title and a path
@@ -19,9 +20,10 @@ const operations = {
 
 export function locality(index, session, results, groups, matches) {
   const { docs, paths, postings } = index;
-  const { allowed, exclude } = results;
+  const { allowed, exclude, subjects } = results;
   const clauses = session.coverage ?? [];
   const n = docs.length;
+  if (subjects && /集群|后台进程|系统全貌|各(?:个)?服务|微服务|整体架构|部署|\b(?:cluster|deployment|microservices|overview)\b/i.test(session.question)) return;
   const fields = new Map();
   const title = new Set(tokens(clauses[0]?.text ?? session.question));
   // Concrete identifiers provided directly by the author are stronger
@@ -49,9 +51,10 @@ export function locality(index, session, results, groups, matches) {
     }
     register(action, count);
   }
+  for (const word of subjects ?? []) title.add(word);
   for (const word of title) register(word, 4);
   for (const word of results.terms) if (!fields.has(stem(word))) register(word, 0.5);
-  const files = paths.map(({ path }, i) => allowed[i] && code.test(path) && !ignored.test(path) && !tokens(path).some(t => exclude.has(t))
+  const files = paths.map(({ path }, i) => allowed[i] && (code.test(path) || subjects && additionalCode.test(path)) && !ignored.test(path) && !tokens(path).some(t => exclude.has(t))
     ? { path, pathScore: 0, phraseScore: 0, body: 0, best: 0, ids: [] } : null);
   const local = new Float32Array(n), direct = new Float32Array(n);
 
@@ -68,6 +71,7 @@ export function locality(index, session, results, groups, matches) {
       if (!file) continue;
       const hit = (value & 128 ? 1.5 : 0) + (tf ? 1 + Math.log(tf) / 3 : 0);
       if (hit) local[id] += weight * hit;
+      field.found = true;
       const mask = touched.get(file) ?? 0;
       if (hit && !(mask & 1)) file.body += weight;
       if ((value & 64) && !(mask & 2)) file.pathScore += weight;
@@ -101,6 +105,7 @@ export function locality(index, session, results, groups, matches) {
     if (!/frontend|component|browser|widget|前端|浏览器|组件/i.test(session.question)
       && /(?:^|\/)(?:web\/src|components|scenes|mcp|management\/commands|devtest|ui|frontend|widgets)(?:\/|$)|_devtest\./.test(file.path)) file.weight *= 0.52;
   }
+  if (subjects) weightArchitecture(index, files, session.question);
   const top = files.filter(Boolean).sort((a, b) => b.weight - a.weight);
   const peak = top[0]?.weight;
   if (!peak) return;
@@ -110,13 +115,14 @@ export function locality(index, session, results, groups, matches) {
     const frequency = Object.hasOwn(postings, term) ? postings[term].split(',').length : 0;
     return frequency && frequency < n * 0.1 && top.slice(0, 10).filter(f => tokens(f.path).includes(term)).length >= 3;
   });
-  const focused = n > 100 && (topical || (top[9]?.weight ?? 0) < peak * 0.60);
+  const matched = subjects && [...subjects].some(t => fields.get(stem(t))?.found);
+  const focused = n > 100 && (matched || topical || (top[9]?.weight ?? 0) < peak * 0.60);
   if (!focused) return;
-  if (session.type === 'architecture' && !groups.all.length && !repeated
+  if (session.type === 'architecture' && !matched && !groups.all.length && !repeated
       && ![...title].some(t => session.question.toLowerCase().split(t).length > 2)) return;
   const ranks = new Float32Array(n);
   for (const file of top) {
-    if (file.weight < peak * 0.1) break;
+    if (file.weight < peak * (matched ? 0.04 : 0.1)) break;
     const affinity = file.weight / peak;
     const subject = tokens(file.path).some(w => title.has(w));
     for (const id of file.ids) {
@@ -179,4 +185,35 @@ export function locality(index, session, results, groups, matches) {
     bridges.push(...routes.slice(0, 5), ...workers.slice(0, 1));
   }
   return [...new Set([...slots, ...order.slice(0, 6), ...bridges, ...order.slice(0, 120)])];
+}
+
+// For languages without resolved calls, a type or module name often
+// appears in both its source filename and its consumers. Propagate only
+// the strongest in-scope vote each way, without feeding it back again.
+function weightArchitecture({ docs, postings }, files, question) {
+  const ui = /前端|\b(?:frontend|ui)\b/i.test(question);
+  const from = new Float64Array(files.length), to = new Float64Array(files.length);
+  for (const [id, file] of files.entries()) {
+    if (!file || file.ids.some(i => docs[i].name)) continue;
+    const name = file.path.split('/').at(-1).split('.')[0].toLowerCase();
+    if (name.length < 4 || !Object.hasOwn(postings, name)) continue;
+    const mentions = postings[name].split(',', 65);
+    if (mentions.length > 64) continue; // too common for a reliable hint
+    for (const code of mentions) {
+      const caller = docs[code >>> 8].file;
+      if (!(code & 63) || caller === id || !files[caller]) continue;
+      from[caller] = Math.max(from[caller], file.weight);
+      to[id] = Math.max(to[id], files[caller].weight);
+    }
+  }
+  for (const [id, file] of files.entries()) {
+    if (!file) continue;
+    file.weight += from[id] * 0.5 + to[id] * 0.16;
+    // Favor the code that assembles the response over DTOs, assets and
+    // generated examples sharing its vocabulary.
+    if (!ui && /(?:^|\/)(?:static|assets|scripts|tools|\.[^/]+|public|resources|src-ui|web\/src|app\/hooks)(?:\/|$)|\.[jt]sx$/i.test(file.path)) file.weight *= 0.28;
+    if (/(?:controller|resource|provider|service|client|server|handler|processor|repository|storage|store|worker|queue|consumer|router)s?\./i.test(file.path)) {
+      file.weight *= file.ids.some(i => docs[i].name) ? 1.2 : 2.1;
+    }
+  }
 }
