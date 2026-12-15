@@ -69,6 +69,7 @@ function readGraphs(html) {
 test('built graphs describe software features and the localized Home-to-page navigation', () => {
   const labels = {
     'cases/mco-runtime': ['MCO Case', 'MCO 案例'],
+    'cases/git-architecture-review': ['Git Review Case', 'Git 评审对比'],
     'agent-diagrams': ['Agent Diagrams', 'Agent 画图'],
     compare: ['Compare', '工具对比'],
     gallery: ['Proof Lab', '验证作品集'],

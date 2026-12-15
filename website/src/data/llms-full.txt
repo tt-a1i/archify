@@ -408,6 +408,8 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/cases/explainer/p99-tail-latency — technical explainer: why P99 tail latency spikes while averages stay flat.
 - https://archify.si/cases/explainer/finalize-delivery — internal architecture explainer: finalize delivery pipeline.
 - https://archify.si/cases/mco-runtime — source-backed case: MCO runtime at pinned commit.
+- https://archify.si/cases/git-architecture-review — four-tool Git architecture review comparison (Mermaid vs draw.io vs D2 vs Archify) on real PR tt-a1i/pr-lens-demo#5.
+- https://archify.si/zh/cases/git-architecture-review — 中文四方 Git 架构评审实测（Mermaid、draw.io、D2 与 Archify 对比同一真实 PR）。
 
 ### 7.1 Task-level answers bound to verified Gallery artifacts
 
