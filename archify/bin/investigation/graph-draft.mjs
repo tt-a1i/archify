@@ -1,9 +1,9 @@
 import path from 'node:path';
 import { analyze } from './bindings.mjs';
 import { excerpt } from './inspect.mjs';
-import { readSources, words } from './snapshot.mjs';
+import { captureSources, readSources, words } from './snapshot.mjs';
 
-function goPackages(matches) {
+function goPackages(matches, session, files) {
   const packages = new Map();
   for (const source of matches) {
     const dir = path.posix.dirname(source.path);
@@ -17,15 +17,31 @@ function goPackages(matches) {
     selected.push(...group);
     for (const source of group) budget -= source.text.length;
   }
-  return selected;
+  // Files filtered from search (including generated declarations) still
+  // participate in typing. Never resolve calls against a truncated package.
+  const dirs = new Set(selected.map(s => path.posix.dirname(s.path)));
+  const known = new Set(selected.map(s => s.path));
+  const missing = files.filter(f => f.path.endsWith('.go') && !f.path.endsWith('_test.go')
+    && dirs.has(path.posix.dirname(f.path)) && !known.has(f.path));
+  const extra = captureSources(session, missing);
+  const captured = new Set(extra.map(s => s.path));
+  for (const file of missing) {
+    if (!captured.has(file.path)) {
+      dirs.delete(path.posix.dirname(file.path));
+      session.coverageGaps.push(file.path + ': incomplete Go package skipped');
+    }
+  }
+  return [...selected, ...extra].filter(s => dirs.has(path.posix.dirname(s.path)));
 }
 
-async function analyzeRanked(ranked, gaps) {
+async function analyzeRanked(ranked, session, files) {
+  const gaps = session.coverageGaps;
+  const searchable = new Set(ranked.map(s => s.path));
   const calls = [], declarations = [], imports = [];
   for (const [lang, pattern] of [['go', /\.go$/], ['py', /\.py$/], ['ts', /\.[cm]?[jt]sx?$/]]) {
     let budget = 500000;
     const matches = ranked.filter(s => pattern.test(s.path));
-    const sources = lang === 'go' ? goPackages(matches) : matches.slice(0, 40).filter(s => {
+    const sources = lang === 'go' ? goPackages(matches, session, files) : matches.slice(0, 40).filter(s => {
       if (s.explicit) return true;
       if (s.text.length > budget) {
         gaps.push(s.path + ': binding size budget (text searched)');
@@ -39,9 +55,9 @@ async function analyzeRanked(ranked, gaps) {
     if (lang === 'go' && manifest) sources.push(manifest);
     try {
       const result = await analyze(sources, lang);
-      calls.push(...result.calls);
+      calls.push(...result.calls.filter(c => searchable.has(c.file) && searchable.has(c.target.file)));
       declarations.push(...result.declarations);
-      imports.push(...result.imports);
+      imports.push(...result.imports.filter(e => searchable.has(e.from) && searchable.has(e.to)));
     } catch (error) {
       gaps.push(lang + ' bindings unavailable: ' + (error.code || 'capture failed'));
     }
@@ -60,7 +76,7 @@ export async function graphDraft(session, files) {
   const { ranked, scanned, eligible } = readSources(session, files, query);
   session.search = { scanned, eligible };
 
-  const { calls, declarations, imports } = await analyzeRanked(ranked, coverageGaps);
+  const { calls, declarations, imports } = await analyzeRanked(ranked, session, files);
   const sources = new Map(ranked.map(s => [s.path, s]));
   const keys = words(query);
   const score = text => keys.filter(key => text.toLowerCase().includes(key)).length;

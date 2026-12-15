@@ -62,6 +62,31 @@ export function words(query) {
     .filter(term => !/^(?:to|in|of|is|on|as|by|or|the|and|for|with|how|from|what|does|this|that|show|when|are)$/.test(term)).slice(0, 24);
 }
 
+export function captureSources(session, candidates) {
+  // Leave room for framing below cat-file's 64 MiB batch limit.
+  let budget = 48 * 1024 * 1024;
+  const selected = candidates.filter((file, i) => {
+    if (file.size > 16 * 1024 * 1024 || file.size > budget || i >= 5000) {
+      session.coverageGaps?.push(file.path + ': excluded by ' + (i >= 5000 ? 'file count' : 'size') + ' budget');
+      return false;
+    }
+    budget -= file.size;
+    return true;
+  });
+  const blobs = readBatchObjects(session.root, [...new Set(selected.map(file => file.oid))], true);
+  if (!blobs) throw new Error('Cannot capture pinned Git blobs.');
+  const sources = [];
+  for (const file of selected) {
+    const text = blobs.get(file.oid)?.content;
+    if (!text || /[\0\ufffd]/u.test(text)) {
+      session.coverageGaps?.push(file.path + ': empty or unsupported encoding');
+      continue;
+    }
+    sources.push({ ...file, text });
+  }
+  return sources;
+}
+
 export function readSources(session, files, query, exact) {
   const terms = words(query);
   const clauses = query.split(/[\n,;，；、。！？!?]+/u).filter(Boolean).slice(0, 32).map(words);
@@ -78,25 +103,9 @@ export function readSources(session, files, query, exact) {
     if (/\.(?:json|md)$/i.test(file.path)) file.score -= 2;
   }
   candidates.sort((a, b) => b.score - a.score);
-  // Leave room for framing below cat-file's 64 MiB batch limit.
-  let budget = 48 * 1024 * 1024;
-  const selected = candidates.filter((file, i) => {
-    if (file.size > 16 * 1024 * 1024 || file.size > budget || i >= 5000) {
-      session.coverageGaps?.push(file.path + ': excluded by ' + (i >= 5000 ? 'file count' : 'size') + ' budget');
-      return false;
-    }
-    budget -= file.size;
-    return true;
-  });
-  const blobs = readBatchObjects(session.root, [...new Set(selected.map(file => file.oid))], true);
-  if (!blobs) throw new Error('Cannot capture pinned Git blobs.');
   const ranked = [];
-  for (const file of selected) {
-    const text = blobs.get(file.oid)?.content;
-    if (!text || /[\0\ufffd]/u.test(text)) {
-      session.coverageGaps?.push(file.path + ': empty or unsupported encoding');
-      continue;
-    }
+  for (const file of captureSources(session, candidates)) {
+    const { text } = file;
     const lower = text.toLowerCase();
     const score = file.score + hits(lower) * 2;
     // path-contract-allow: git-path -- score each clause against a Git tree name.

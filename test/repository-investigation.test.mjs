@@ -503,15 +503,16 @@ test('large Go sources resolve across a whole package and show numbered function
   const files = Object.fromEntries(Array.from({ length: 42 }, (_, i) => ['pkg/a' + i + '.go', 'package pkg']));
   const { pack } = await proposal(t, 'architecture', 'pkg/server.go Process', {
     ...files, 'go.mod': 'module example.org/shop\ngo 1.20\n',
-    'pkg/server.go': 'package pkg\n//' + 'x'.repeat(400000) + '\nfunc Process() int {\n' +
-      '  // padding\n'.repeat(65) + '  if ready() {\n    return 1\n  }\n  return 0\n}\n',
-    'pkg/z.go': 'package pkg\nfunc ready() bool {\n  return true\n}\n',
+    'pkg/server.go': 'package pkg\n//' + 'x'.repeat(400000) + '\nfunc Process(r Ready) int {\n' +
+      '  // padding\n'.repeat(65) + '  if r.ready() {\n    return 1\n  }\n  return 0\n}\n',
+    'pkg/types.pb.go': 'package pkg\ntype Ready struct{}\n',
+    'pkg/z.go': 'package pkg\nfunc (r Ready) ready() bool {\n  return true\n}\n',
   });
   const call = pack.candidate.facts.find(f => f.label === 'calls ready');
   assert.ok(call && !call.unverified, JSON.stringify(pack.coverageGaps));
   const [caller, target] = call.evidence.map(id => pack.evidence.find(e => e.id === id));
-  assert.match(caller.text, /3: func Process.*omitted 4-68.*69: +if ready.*72: +return 0/s);
-  assert.equal(target.text, 'func ready() bool {\n  return true\n}');
+  assert.match(caller.text, /3: func Process.*omitted 4-68.*69: +if r\.ready.*72: +return 0/s);
+  assert.equal(target.text, 'func (r Ready) ready() bool {\n  return true\n}');
 });
 
 test('patch accepts prose but verifies literal symbols and cached source against HEAD', async t => {
