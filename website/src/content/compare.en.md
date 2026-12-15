@@ -133,4 +133,4 @@ When understanding software matters, ask the agent to trace a concrete request o
 
 If you strictly need an inline Markdown code block for a small flow, Mermaid remains the lightest tool. Whenever you want speed, visual polish, and rich interactivity to explain anything clearly — in work or everyday life — Archify is built for the job.
 
-Next steps: pick from all 10 types in the [scenario guide](guide.html), learn the authoring loop in the [agent diagramming guide](agent-diagrams.html), or head to [Start](start.html) to install the Skill.
+Next steps: read the four-tool [Git architecture review comparison on a real PR](cases/git-architecture-review.html), pick from all 10 types in the [scenario guide](guide.html), learn the authoring loop in the [agent diagramming guide](agent-diagrams.html), or head to [Start](start.html) to install the Skill.
