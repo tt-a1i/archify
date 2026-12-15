@@ -737,12 +737,28 @@ export class ChromeVisualBrowser {
             || parseFloat(style.strokeWidth) < parseFloat(getComputedStyle(edge).strokeWidth) + 3) {
           throw new Error('Missing or transparent crossover halo');
         }
+        // Focus, lens, reach, relationship, intent-trace and route modes and their share cards dim an
+        // unmatched edge together with its halo (viewer/css/14-canvas.css, viewer/export.js,
+        // test/crossover-state-browser.test.mjs). There a halo may never be fainter than its own edge.
+        // A static render keeps every halo layer fully opaque.
+        const interactionDimming = Array.from(svg.attributes).some(attribute =>
+          /^data-(?:[a-z-]+-active|route-journey|share-route|share-reach)$/.test(attribute.name));
+        const effectiveOpacity = node => {
+          let value = 1;
+          for (let layer = node; layer; layer = layer.parentElement) {
+            value *= Number(getComputedStyle(layer).opacity);
+            if (layer === svg) break;
+          }
+          return value;
+        };
         for (let layer = mask; layer; layer = layer.parentElement) {
           const paint = getComputedStyle(layer);
-          if (Number(paint.opacity) !== 1 || paint.display === 'none' || paint.filter !== 'none')
+          if ((!interactionDimming && Number(paint.opacity) !== 1) || paint.display === 'none' || paint.filter !== 'none')
             throw new Error('Hidden crossover halo');
           if (layer === svg) break;
         }
+        if (interactionDimming && effectiveOpacity(mask) + 1e-6 < effectiveOpacity(edge))
+          throw new Error('Hidden crossover halo');
       }
       var primaryLabelCollisions = [];
       var measuredPrimaryLabels = 0;

@@ -45,6 +45,7 @@ export const browserTestFiles = [
   'menu-modifier-browser.test.mjs',
   'semantic-passport-move-browser.test.mjs',
   'crossover-state-browser.test.mjs',
+  'crossover-halo-visibility-browser.test.mjs',
   'sequence-segment-contrast-browser.test.mjs',
   'export-selection-browser.test.mjs',
   'repository-evidence-browser.test.mjs',
