@@ -256,7 +256,7 @@ its agents need to keep editing the same freehand whiteboard canvas.
 Before migrating, try Dagre or ELK where the Mermaid host and version
 support them. Keep Mermaid if reviewers can trace both returns inline.
 PlantUML and D2 can render locally or in CI. The D2 local CLI exports SVG
-by default and supports dagre, ELK and separately installed TALA.
+by default; D2 v0.9.0+ bundles dagre, ELK, and the open-source TALA layout engine (MPL-2.0).
 
 Order review example (semantic redraw, 12 nodes, 15 directed edges,
 8 decision labels). Showcase validation included a real browser check.
