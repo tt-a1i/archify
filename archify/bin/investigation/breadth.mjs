@@ -15,7 +15,7 @@ const wiring = [
 // are Git keys; scope is applied to both ends before graph construction.
 export function breadth(index, search, session) {
   const { paths, docs } = index;
-  const { allowed, ranked, scores, terms } = search;
+  const { allowed, ranked, scores, terms, exclude } = search;
   const loc = new Uint32Array(paths.length);
   const relevance = new Float64Array(paths.length);
   for (const [id, d] of docs.entries()) {
@@ -29,7 +29,7 @@ export function breadth(index, search, session) {
   const brief = architectureBrief({ graph, findings: [], overview: { findings: [], priorities: [] } });
   const primary = new Set(brief.hotspots.map(m => m.id));
   const named = new Set(tokens(session.question.split(/不必展开|无需展开|excluding/i)[0]));
-  const weight = m => (primary.has(m.id) ? 10 : 0) + Math.log2(1 + m.fanIn + m.fanOut)
+  const weight = m => (tokens(m.label).some(t => exclude.has(t)) ? -100 : 0) + (primary.has(m.id) ? 10 : 0) + Math.log2(1 + m.fanIn + m.fanOut)
     + tokens(m.label).reduce((sum, t) => sum + (named.has(t) ? 12 : terms.has(t) ? 4 : 0), 0);
   const modules = graph.modules.filter(m => graph.modules.length < 12 || m.fanIn + m.fanOut || m.entry.some(p => startup.test(p))).sort((a, b) => weight(b) - weight(a)).slice(0, 12);
   const labels = new Map(modules.map(m => [m.id, m.label]));
@@ -41,8 +41,27 @@ export function breadth(index, search, session) {
   const starts = [...loc.keys()].filter(i => allowed[i] && startup.test(paths[i].path) && !/test|fixture|mock|devcontainer/i.test(paths[i].path));
   starts.sort((a, b) => relevance[b] - relevance[a]);
   for (const i of starts.slice(0, 100)) candidates.add(i);
+  // Include deployment manifests, entry scripts and subsystem documentation
+  // even when no function bearing the subsystem name exists.
+  const supplemental = [];
+  for (const [file, { path }] of paths.entries()) {
+    if (!allowed[file] || /test|fixture|mock|devcontainer|generated|_gen\./i.test(path) || tokens(path).some(t => exclude.has(t))) continue;
+    const parent = path.split('/').slice(0, -1).join('/');
+    const direct = modules.some(m => m.path === parent);
+    const script = /\/run$/.test(path) && !/\/init-/.test(path);
+    const config = /(?:settings|config)\/(?:__init__|custom)\.py$/i.test(path);
+    const adapter = /(?:queue|storage|database|broker|adapter|client|publisher|consumer|ownership|repository|backend|connection|provider)/i.test(path)
+      && labels.has(graph.fileModules[path]) && relevance[file] > 0;
+    if (!direct && !script && !config && !adapter) continue;
+    const doc = /\/README\.md$/i.test(path);
+    if (!adapter && !doc && !script && !config && !/(?:^|\/)(?:fx|client|server|main|factory|db|routes|urls|asgi|interfaces|\w+_interfaces|docker-compose[^/]*)\./i.test(path)) continue;
+    if (adapter && !direct && !candidates.has(file)) continue;
+    candidates.add(file);
+    supplemental.push({ file, doc, script, config });
+  }
+  const related = [];
   const plan = { subsystems, totalSubsystems: brief.modules, dependencies: [], wiring: [] };
-  return { candidates, plan, gather };
+  return { candidates, plan, gather, related };
 
   function gather(blobs, budget) {
     const pools = new Map(wiring.map(([kind]) => [kind, []]));
@@ -52,7 +71,7 @@ export function breadth(index, search, session) {
     }
     for (const file of candidates) {
       const path = paths[file].path;
-      if (/mock|fixture|testdata|devcontainer|generated|\.(md|txt)$/i.test(path)) continue;
+      if (/mock|fixture|test|devcontainer|generated|_gen\.|\.(md|txt)$/i.test(path) || tokens(path).some(t => exclude.has(t))) continue;
       const base = (labels.has(graph.fileModules[path]) ? 3 : 0) + (startup.test(path) ? 4 : 0) + Math.log2(1 + relevance[file]);
       for (const [i, row] of linesOf(file).entries()) {
         if (row.length > 500 || /^\s*(?:#|\/\/|import |from )/.test(row)) continue;
@@ -99,8 +118,45 @@ export function breadth(index, search, session) {
         if (!hit) continue;
         const { kind, file, i } = hit;
         const evidence = covered.get(file + ':' + (i + 1)) ?? cite(file, i, 6);
-        if (evidence) plan.wiring.push({ kind, evidence });
+        if (evidence) plan.wiring.push({ kind, evidence, line: i + 1 });
       }
+    }
+    // Resolve the other end of startup and configuration handoffs in
+    // the same follow-up as uncovered registration sites.
+    const leads = [];
+    const hints = new Set(session.hints?.all.map(s => s.toLowerCase()));
+    for (const { file, doc, script, config } of supplemental) {
+      const path = paths[file].path;
+      const lines = linesOf(file);
+      if (doc || script) {
+        leads.push({ file, i: 0, score: doc ? 15 : 11, kind: doc ? 'module notes' : 'launch script' });
+        continue;
+      }
+      let last = -40;
+      for (const [i, row] of lines.entries()) {
+        if (row.length > 500 || /^\s*(?:#|\/\/|import |from )/.test(row)) continue;
+        const words = new Set(tokens(row));
+        const matches = [...words].filter(t => terms.has(t));
+        const exact = matches.some(t => hints.has(t));
+        if (!exact && (!matches.length || !wiring.some(([, pattern]) => pattern.test(row)))) continue;
+        const score = matches.length + (exact ? 6 : 0) + (config ? 4 : 0) + (startup.test(path) ? 2 : 0)
+          + (/\b(?:new|register|create|initialize|connect|bind|start)\w*\(/i.test(row) ? 2 : 0);
+        const hit = { file, i, score, kind: config ? 'configuration' : 'subsystem wiring' };
+        if (i - last > 30) leads.push(hit);
+        else if (score > leads.at(-1).score) leads[leads.length - 1] = hit;
+        last = leads.at(-1).i;
+      }
+    }
+    const counts = new Map();
+    for (const hit of leads.sort((a, b) => b.score - a.score)) {
+      const group = /docker-compose/.test(paths[hit.file].path) ? 'compose' : hit.file;
+      const count = counts.get(group) ?? 0;
+      hit.score -= count * 2;
+      counts.set(group, count + 1);
+    }
+    for (const { file, i, kind } of leads.sort((a, b) => b.score - a.score).slice(0, 24)) {
+      const end = Math.min(linesOf(file).length, i + (i ? 27 : 45));
+      related.push({ reason: kind, expand: paths[file].path + ':' + Math.max(1, i - 15) + '-' + end });
     }
     return budget;
   }

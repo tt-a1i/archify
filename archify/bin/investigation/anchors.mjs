@@ -51,7 +51,8 @@ export function anchorScores(index, groups, allowed, parts, coverage) {
     const pieces = words.filter(t => t !== exact);
     const required = pieces.length ? pieces : words;
     if (!required.length) continue;
-    const clauses = coverage.flatMap((q, i) => groups.byClause[q.id]?.includes(phrase) ? [parts[i]] : []);
+    const clauses = coverage.flatMap((q, i) => groups.byClause[q.id]?.includes(phrase)
+      || (coverage.length === 1 && groups.global.includes(phrase)) ? [parts[i]] : []);
     // Mask out path-only postings when matching behavior in bodies.
     const counts = new Map();
     for (const term of required) {

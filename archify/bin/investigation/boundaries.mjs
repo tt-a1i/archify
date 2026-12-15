@@ -3,14 +3,14 @@ import { tokens } from './repository-index.mjs';
 // Cross-service calls can be buried inside very large handlers. Collect a
 // second, role-diverse set of call sites independently of body ranking.
 // A receiver name is a search hint, never a verified endpoint.
-export function boundaries(index, { allowed, terms }, question) {
+export function boundaries(index, { allowed, terms, exclude }, question) {
   const named = new Set(tokens(question));
   const selected = new Map();
   const { paths, sites } = index;
   for (const [file, line, kind, literal] of sites) {
     if (!allowed[file] || kind !== 'boundary') continue;
     const path = paths[file].path;
-    if (/mock|fake|metric|test|generated|vendor/i.test(path)) continue;
+    if (/mock|fake|metric|test|generated|vendor|_gen\./i.test(path) || tokens(path).some(t => exclude.has(t))) continue;
     const [receiver, method] = literal.split('.');
     const role = tokens(receiver).find(t => terms.has(t) && t !== 'client');
     const component = tokens(path).find(t => named.has(t));

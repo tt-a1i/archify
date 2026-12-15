@@ -69,7 +69,7 @@ export function search(index, session) {
     if (!allowed[i]) return 0;
     if (question.includes(path)) { explicit.add(i); return 1; }
     if (tokens(path).some(t => exclude.has(t))) return 0.04;
-    if (/(?:mock|fake|generated|fixture|testdata|_gen\.|\.gen\.|lock\.|migrations\/)/i.test(path)) return 0.04;
+    if (/(?:mock|fake|generated|fixture|testdata|devcontainer|\be2e\b|_gen\.|\.gen\.|lock\.|migrations\/)/i.test(path)) return 0.04;
     if (session.type === 'architecture' && /(?:compose|dockerfile|settings|routes|consumer|server|backend)/i.test(path)) return 1.55;
     if (/\.(?:md|txt|json|xml|csv|yaml|yml)$/i.test(path)) return session.type === 'architecture' ? 0.65 : 0.12;
     return 1;
@@ -238,5 +238,5 @@ export function search(index, session) {
       }
     }
   }
-  return { ranked: [...new Set([...entries, ...ranked])], scores, parts, allowed, terms, anchors, entries };
+  return { ranked: [...new Set([...entries, ...ranked])], scores, parts, allowed, terms, anchors, entries, exclude };
 }
