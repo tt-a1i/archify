@@ -436,17 +436,42 @@ test('draft accepts a brief file and a sourced addition but rejects unwitnessed 
   assert.match(stale.diagnostics[0].message, /HEAD/);
 });
 
-test('incomplete model scope cannot silently compile a partial inventory', async t => {
+test('implicit Django keys and dependent links need confirmation while explicit models survive', async t => {
   const { pack, compile } = await proposal(t, 'erd', 'Show models.py', {
-    'models.py': 'class Owner(models.Model):\n id = models.AutoField(primary_key=True)\nclass Item(models.Model):\n owner = models.ForeignKey(Owner, on_delete=models.CASCADE)',
+    'models.py': 'class Owner(models.Model):\n id = models.AutoField(primary_key=True)\nclass Base(models.Model):\n owner = models.ForeignKey(Owner, on_delete=models.CASCADE)\n class Meta:\n  abstract = True\nclass Item(Base):\n tags = models.ManyToManyField(Owner)\n class Meta:\n  ordering = ["owner"]',
   });
-  assert.ok(pack.coverageGaps.length);
-  assert.equal(pack.candidate.nodes.length, 0);
-  await assert.rejects(compile({}), /coverage/);
-  const add = [{ id: 'N1', label: 'Owner', attributes: [{ name: 'id', key: 'pk' }], evidence: ['models.py:1-2'] },
-    { id: 'N2', label: 'Item', attributes: [{ name: 'owner' }], evidence: ['models.py:3-4'] }];
-  const result = await compile({ add, coverage: { Q1: ['N1', 'N2'] } });
-  assert.equal(result.candidate.entities[1].sources[0].line, 3);
+  assert.ok(pack.coverageGaps.some(g => g.includes('models.py:7') && g.includes('implicit')));
+  const { nodes, facts } = pack.candidate;
+  assert.deepEqual(nodes.map(n => n.label), ['Owner', 'Item']);
+  assert.deepEqual((await compile({})).candidate.entities.map(e => e.label), ['Owner']);
+  const accept = [nodes[1], ...facts].map(({ id, evidence }) => ({ id, evidence }));
+  const { candidate } = await compile({ accept });
+  assert.equal(candidate.entities[1].attributes[0].key, 'pk');
+  assert.equal(candidate.entities[1].attributes[1].references, 'N1.id');
+  assert.ok(candidate.relationships.some(r => r.fromCardinality === 'many' && r.toCardinality === 'many'));
+});
+
+test('mixed class inventories keep tagged Go declarations and report unsupported members', async t => {
+  const { pack, compile } = await proposal(t, 'class', 'classes', {
+    'types.go': 'package app\n/* type Fake struct {} */\ntype (\n User struct {\n  Name string `json:"name"`\n  Embedded\n }\n Reader interface { Read() int }\n)\n',
+    'other.py': 'class Price(External):\n cost: int',
+    'app.ts': 'class Customer {}',
+  });
+  const { candidate } = await compile({});
+  assert.deepEqual(candidate.types.map(n => n.label).sort(), ['Customer', 'Price', 'Reader', 'User']);
+  assert.equal(candidate.types.find(n => n.label === 'User').attributes[0].type, 'string');
+  assert.ok(pack.coverageGaps.some(g => g.includes('types.go:6')));
+  assert.ok(pack.coverageGaps.some(g => g.includes('other.py:1')));
+});
+
+test('SQL comments and ALTER preserve independent tables and flag changed declarations', async t => {
+  const { pack, compile } = await proposal(t, 'erd', 'schema', {
+    'schema.sql': '-- CREATE TABLE fake(id INT);\nCREATE TABLE items (id INT PRIMARY KEY);\nALTER TABLE items ADD cost INT;\nCREATE TABLE users (id INT PRIMARY KEY);',
+    'other.prisma': 'model Tag {\n id Int @id\n}',
+  });
+  assert.ok(pack.coverageGaps.some(g => g.includes('schema.sql:3')));
+  assert.equal(pack.candidate.nodes.find(n => n.label === 'items').unverified, true);
+  assert.deepEqual((await compile({})).candidate.entities.map(e => e.label).sort(), ['Tag', 'users']);
 });
 
 test('delivered caller sources reach a distant static call site', async t => {

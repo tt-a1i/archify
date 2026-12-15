@@ -77,7 +77,7 @@ async function verifiedSession(original) {
 function citations(session, files) {
   const symbols = new Set(session.symbols);
   const originalIds = new Set(session.evidence.map(e => e.id));
-  return (refs, row) => {
+  return (refs, row, previous) => {
     const sources = list(refs, row.id + ' evidence').map(ref => {
       check(typeof ref === 'string', 'Use evidence IDs or path:start-end.');
       const range = /^(.+):(\d+)-(\d+)$/.exec(ref);
@@ -93,6 +93,10 @@ function citations(session, files) {
     const where = row.id ?? 'group';
     symbolCheck(JSON.stringify(row), sources, where);
     for (const item of [...(row.attributes || []), ...(row.methods || [])]) {
+      // Implicit framework keys have no literal token. Only the unchanged
+      // inferred field can be confirmed against its model declaration.
+      if (item.name === 'id' && item.type === 'implicit' && previous?.unverified
+          && previous.attributes?.includes(item) && previous.evidence.every(id => refs.includes(id))) continue;
       symbolCheck('`' + item.name + '`', sources, where);
     }
     const identifiers = [row.label, row.sublabel, row.name, row.detail, row.title].filter(Boolean).join(' ');
@@ -160,7 +164,7 @@ export async function compilePatch(original, patch) {
     const result = { ...previous, ...changes, id };
     const name = previous.unverified && previous.label === result.label ? previous.label.replace(/^calls /, '') : '';
     const names = /^[A-Za-z_$][\w$]*$/.test(name) && name !== 'imports' ? [name, ...(symbols ?? [])] : symbols;
-    result.evidence = cite(evidence, { ...result, symbols: names });
+    result.evidence = cite(evidence, { ...result, symbols: names }, previous);
     if (previous.unverified && !Object.keys(changes).length) {
       check(previous.evidence.some(ref => result.evidence.includes(ref))
         || result.evidence.some(ref => !original.evidence.some(e => e.id === ref)),

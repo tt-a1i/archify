@@ -1,5 +1,4 @@
-// Only accept complete, simple declarations. A later ALTER, composite key,
-// unknown target or unparsed column needs an evidence-backed manual answer.
+// Inspect requires complete declarations. Draft reports unsupported statements separately.
 function sqlColumns(body) {
   const columns = [];
   const constraints = [];
@@ -55,50 +54,80 @@ function prismaColumns(body, models) {
   return columns;
 }
 
-export function tables(sources, add, link) {
+export function tables(sources, add, link, gaps, offset = 0) {
   const prisma = sources.some(s => s.path.endsWith('.prisma'));
-  const selected = sources.filter(s => s.path.endsWith('.prisma') === prisma);
-  const records = new Map();
-  for (const source of selected) {
-    const pattern = prisma ? /^\s*model\s+(\w+)\s*\{([^{}]*)\}/gm
+  const records = new Map(), changed = new Set();
+  for (const source of sources.filter(s => s.path.endsWith('.prisma') === prisma)) {
+    const pattern = prisma ? /^[ \t]*model\s+(\w+)\s*\{([^{}]*)\}/gm
       : /\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?(\w+)\s*\(([^;]*)\)\s*;/gi;
-    if (!prisma && /\b(?:alter|drop|rename)\s+table\b|\/\*|--/i.test(source.text)) return null;
-    const matches = [...source.text.matchAll(pattern)];
-    if (!prisma && matches.length !== (source.text.match(/\bcreate\s+table\b/gi) || []).length) return null;
+    const lineAt = i => source.text.slice(0, i).split('\n').length;
+    // Mask literals as well as comments so quoted DDL never becomes evidence.
+    const input = source.text.replace(prisma ? /\/\/[^\n]*/g : /'(?:''|[^'])*'|--[^\n]*|\/\*[\s\S]*?\*\//g,
+      part => part.replace(/[^\n]/g, ' '));
+    const matches = [...input.matchAll(pattern)];
+    const starts = new Set(matches.map(m => m.index));
+    const statements = prisma ? /^[ \t]*model\b/gm : /\b(create|alter|drop|rename)\s+table\s+(\w+)?/gi;
+    for (const m of input.matchAll(statements)) {
+      if (starts.has(m.index)) continue;
+      if (!gaps) return null;
+      gaps.push(source.path + ':' + lineAt(m.index) + ' unsupported ' + m[0].trim());
+      if (m[2]) changed.add(m[2].toLowerCase());
+    }
     for (const match of matches) {
-      const [text, label, body] = match;
-      if (records.has(label) || text.length > 6000 || records.size >= 40) return null;
-      const line = source.text.slice(0, match.index).split('\n').length;
+      const [, label, body] = match;
+      const line = lineAt(match.index);
+      if (records.has(label) || (!gaps && (match[0].length > 6000 || records.size >= 40))) {
+        if (!gaps) return null;
+        gaps.push(source.path + ':' + line + ' duplicate ' + label);
+        changed.add(label.toLowerCase());
+        continue;
+      }
+      const text = source.text.slice(match.index, match.index + match[0].length);
       const evidence = { path: source.path, line, end_line: line + text.split('\n').length - 1, text };
-      records.set(label, { label, body, evidence, id: 'I' + (records.size + 1) });
+      records.set(label, { label, body, evidence });
     }
   }
   for (const row of records.values()) {
     row.columns = prisma ? prismaColumns(row.body, records) : sqlColumns(row.body);
-    if (!row.columns?.length) return null;
+    if (changed.has(row.label.toLowerCase())) row.inferred = true;
+    if (!row.columns?.length) {
+      if (!gaps) return null;
+      gaps.push(row.evidence.path + ':' + row.evidence.line + ' unsupported columns in ' + row.label);
+      records.delete(row.label);
+    }
   }
-  return emitTables(records, add, link, prisma ? 'Prisma models' : 'Simple SQL CREATE TABLE statements');
+  return emitTables(records, add, link, prisma ? 'Prisma models' : 'SQL CREATE TABLE declarations', gaps, offset);
 }
 
-export function emitTables(records, add, link, source) {
+export function emitTables(records, add, link, source, gaps, offset) {
   const links = [];
+  let index = offset ?? 0;
+  for (const row of records.values()) row.id = 'I' + (++index);
   for (const row of records.values()) {
     row.attributes = [];
-    for (const { name, type, pk, uk, target, nullable } of row.columns) {
+    for (const { name, type, pk, uk, target, nullable, many, location } of row.columns) {
       const attribute = { name, type };
-      const keys = [pk && 'pk', uk && 'uk', target && 'fk'].filter(Boolean);
-      if (keys.length) attribute.key = keys.length === 1 ? keys[0] : keys;
       if (target) {
         const other = records.get(target[0]);
-        if (!other || other === row || !other.columns.some(c => c.name === target[1] && (c.pk || c.uk))) return null;
-        attribute.references = other.id + '.' + target[1];
-        links.push({ from: row.id, to: other.id, fromCardinality: pk || uk ? 'one' : 'many',
-          toCardinality: 'one', fromOptional: true, toOptional: nullable && !pk, label: name });
+        if (!other || other === row || (!many && !other.columns.some(c => c.name === target[1] && (c.pk || c.uk)))) {
+          if (!gaps) return null;
+          gaps.push((location ?? row.evidence.path + ':' + row.evidence.line) + ' unresolved reference ' + name);
+        } else {
+          if (!many) attribute.references = other.id + '.' + target[1];
+          links.push({ from: row.id, to: other.id, fromCardinality: pk || uk ? 'one' : 'many',
+            toCardinality: many ? 'many' : 'one', fromOptional: true, toOptional: nullable && !pk, label: name,
+            ...(row.inferred || other.inferred ? { inferred: true } : {}) });
+        }
       }
+      if (many) continue;
+      const keys = [pk && 'pk', uk && 'uk', attribute.references && 'fk'].filter(Boolean);
+      if (keys.length) attribute.key = keys.length === 1 ? keys[0] : keys;
       row.attributes.push(attribute);
     }
   }
-  for (const { label, attributes, evidence } of records.values()) add({ label, attributes }, evidence);
+  for (const { label, attributes, evidence, inherited = [], inferred } of records.values()) {
+    add({ label, attributes, ...(inferred ? { inferred } : {}) }, [evidence, ...inherited]);
+  }
   for (const relation of links) link(relation);
   return { source };
 }

@@ -7,17 +7,19 @@ export const graphs = ['architecture', 'workflow', 'sequence', 'lifecycle', 'dat
 
 function inventoryCandidate(session, result) {
   const rename = id => id.replace(/^I/, 'N');
-  const observed = { provenance: 'observed', unverified: false };
+  function candidate({ inferred, ...row }) {
+    return { ...row, provenance: inferred ? 'inferred' : 'observed', unverified: Boolean(inferred) };
+  }
   const nodes = result.items.map(item => {
     item.id = rename(item.id);
     if (item.parent) item.parent = rename(item.parent);
     for (const field of item.attributes || []) {
       if (field.references) field.references = rename(field.references);
     }
-    return { ...item, ...observed };
+    return candidate(item);
   });
-  const facts = result.links.map((link, i) => ({ ...link, id: 'F' + (i + 1),
-    from: rename(link.from), to: rename(link.to), ...observed }));
+  const facts = result.links.map((link, i) => candidate({ ...link, id: 'F' + (i + 1),
+    from: rename(link.from), to: rename(link.to) }));
   protectNamedItems({ ...session, inventory: { items: nodes } });
   session.extraction = result.extraction;
   return { nodes, facts };
