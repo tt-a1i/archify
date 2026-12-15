@@ -1,0 +1,182 @@
+import { tokens } from './repository-index.mjs';
+
+// Compare query evidence at two scales. A cluster of distinct operations
+// in one file is stronger than many occurrences of the same word. Give
+// the declaration itself priority over its path and neighboring functions.
+const stem = word => word.replace(/([^s])s$/, '$1').replace(/(?:ation|ator|ing|ed)$/, '');
+const code = /\.(?:go|py|[cm]?[jt]sx?|rs|java|php|rb|cs|cpp|c|kt)$/;
+const ignored = /(?:^|\/)(?:mocks?|tests?|fixtures?|\w*migrations?|generated|testdata|e2e|__tests__|vendor|examples?|locales?)(?:\/|$)|(?:_gen|_mock|\.gen|\.stories)\./i;
+
+// Repeated action words can be the only link between a title and a path
+// when the author supplied translations of the individual steps.
+const operations = {
+  导出: 'export', 导入: 'import', 导航: 'navigation', 合并: 'merge', 投递: 'deliver', 定时: 'scheduled',
+  提醒: 'reminder', 发送: 'send', 注册: 'registration', 出站: 'outgoing', 协作: 'collaboration',
+  归档: 'archive', 更新: 'update', 删除: 'delete', 恢复: 'restore', 搜索: 'search', 消息: 'message',
+  下载: 'download', 登录: 'login', 授权: 'authorize', 令牌: 'token', 运行器: 'runner', 事务: 'transaction',
+  同步: 'sync', 复制: 'replicate', 清理: 'cleanup', 撤销: 'revoke', 订阅: 'subscribe', 通知: 'notify',
+};
+
+export function locality(index, session, results, groups, matches) {
+  const { docs, paths, postings } = index;
+  const { allowed, exclude } = results;
+  const clauses = session.coverage ?? [];
+  const n = docs.length;
+  const fields = new Map();
+  const title = new Set(tokens(clauses[0]?.text ?? session.question));
+  // Concrete identifiers provided directly by the author are stronger
+  // traversal seeds than an inferred cluster of files.
+  const literal = new Set(session.question.match(/[A-Za-z_]\w*/g));
+  if (results.entries.length || docs.some(d => allowed[d.file] && literal.has(d.name) && /[a-z][_A-Z]/.test(d.name))) return;
+  function register(word, multiplier) {
+    if (word.length < 3 || exclude.has(word)) return;
+    const base = stem(word);
+    if (!fields.has(base)) fields.set(base, { keys: new Set(), count: 0 });
+    const field = fields.get(base);
+    field.keys.add(word);
+    field.keys.add(base);
+    field.keys.add(base + 's');
+    field.count += multiplier;
+  }
+  for (const phrase of groups.all) for (const word of new Set(tokens(phrase))) register(word, 1);
+  let repeated = false;
+  for (const [key, action] of Object.entries(operations)) {
+    const count = session.question.split(key).length - 1;
+    if (!count) continue;
+    if (count >= 3) {
+      title.add(action);
+      repeated = true;
+    }
+    register(action, count);
+  }
+  for (const word of title) register(word, 4);
+  for (const word of results.terms) if (!fields.has(stem(word))) register(word, 0.5);
+  const files = paths.map(({ path }, i) => allowed[i] && code.test(path) && !ignored.test(path) && !tokens(path).some(t => exclude.has(t))
+    ? { path, pathScore: 0, phraseScore: 0, body: 0, best: 0, ids: [] } : null);
+  const local = new Float32Array(n), direct = new Float32Array(n);
+
+  for (const field of fields.values()) {
+    const lists = [...field.keys].filter(k => Object.hasOwn(postings, k)).map(k => postings[k].split(','));
+    const count = lists.reduce((sum, list) => sum + list.length, 0);
+    if (!count) continue;
+    const idf = Math.min(6, Math.log(1 + n / count));
+    const weight = idf * Math.sqrt(Math.min(9, field.count));
+
+    const touched = new Map();
+    for (const list of lists) for (const value of list) {
+      const id = value >>> 8, tf = value & 63, file = files[docs[id].file];
+      if (!file) continue;
+      const hit = (value & 128 ? 1.5 : 0) + (tf ? 1 + Math.log(tf) / 3 : 0);
+      if (hit) local[id] += weight * hit;
+      const mask = touched.get(file) ?? 0;
+      if (hit && !(mask & 1)) file.body += weight;
+      if ((value & 64) && !(mask & 2)) file.pathScore += weight;
+      touched.set(file, mask | (hit ? 1 : 0) | (value & 64 ? 2 : 0));
+    }
+  }
+  for (const pool of matches.values()) {
+    const weight = Math.min(7, Math.log(1 + n / pool.size));
+    const byFile = new Map();
+    for (const [id, strength] of pool) {
+      const file = files[docs[id].file];
+      if (!file) continue;
+      const value = weight * (strength === 1 ? 0.55 : strength === 3 ? 1.5 : 2.5);
+      direct[id] += value;
+      byFile.set(file, Math.max(byFile.get(file) ?? 0, value));
+    }
+    for (const [file, value] of byFile) {
+      file.phraseScore += value;
+    }
+  }
+  for (const [id, d] of docs.entries()) {
+    const f = files[d.file];
+    if (!f) continue;
+    f.ids.push(id);
+    f.best = Math.max(f.best, local[id] + direct[id]);
+  }
+  for (const file of files) {
+    if (!file) continue;
+    const length = file.ids.reduce((max, id) => Math.max(max, docs[id].end), 1);
+    file.weight = (file.body + 2 * file.phraseScore + 9 * file.pathScore + file.best) / Math.pow(1 + length / 1800, 0.4);
+    if (!/frontend|component|browser|widget|前端|浏览器|组件/i.test(session.question)
+      && /(?:^|\/)(?:web\/src|components|scenes|mcp|management\/commands|devtest|ui|frontend|widgets)(?:\/|$)|_devtest\./.test(file.path)) file.weight *= 0.52;
+  }
+  const top = files.filter(Boolean).sort((a, b) => b.weight - a.weight);
+  const peak = top[0]?.weight;
+  if (!peak) return;
+  // Diffuse queries still need broad module coverage. When only a few
+  // files are strong matches, spend more space on their implementations.
+  const topical = [...title].some(term => {
+    const frequency = Object.hasOwn(postings, term) ? postings[term].split(',').length : 0;
+    return frequency && frequency < n * 0.1 && top.slice(0, 10).filter(f => tokens(f.path).includes(term)).length >= 3;
+  });
+  const focused = n > 100 && (topical || (top[9]?.weight ?? 0) < peak * 0.60);
+  if (!focused) return;
+  if (session.type === 'architecture' && !groups.all.length && !repeated
+      && ![...title].some(t => session.question.toLowerCase().split(t).length > 2)) return;
+  const ranks = new Float32Array(n);
+  for (const file of top) {
+    if (file.weight < peak * 0.1) break;
+    const affinity = file.weight / peak;
+    const subject = tokens(file.path).some(w => title.has(w));
+    for (const id of file.ids) {
+      const d = docs[id], size = d.end - d.line + 1;
+      const hit = local[id] + direct[id] * 2;
+      const action = tokens(d.name ?? '').some(t => title.has(t)) ? 1.5 : 1;
+      const specificity = d.name ? 1 : 0.65;
+      const density = hit / (1 + size / 240) ** 0.75 + file.pathScore * 1.6 + 24;
+      const lengthPenalty = Math.min(1, Math.sqrt(size / 12)) / Math.max(1, size / 450);
+      ranks[id] = specificity * action * (subject ? 1.3 : 1) * density * affinity ** 1.55 * lengthPenalty;
+    }
+  }
+  const order = [...ranks.keys()].filter(i => ranks[i] > 0).sort((a, b) => ranks[b] - ranks[a]);
+  // Reward declarations reached by several lexical anchors. Bound fanout
+  // so a large dispatcher or a ubiquitous utility cannot swamp the query.
+  const incoming = new Map();
+  const vote = (from, to, factor) => {
+    if (!allowed[docs[to].file]) return;
+    incoming.set(to, (incoming.get(to) ?? 0) + ranks[from] * factor);
+  };
+  const seeds = new Set(order.slice(0, 20));
+  for (const id of seeds) {
+    const d = docs[id];
+    for (const [to] of d.calls ?? []) vote(id, to, 0.24);
+    for (const [to] of d.callers ?? []) vote(id, to, 0.12);
+  }
+  for (const [from, to] of index.dispatch) {
+    if (seeds.has(from)) vote(from, to, 0.22);
+    if (seeds.has(to)) vote(to, from, 0.28);
+  }
+  const cap = ranks[order[0]] * 0.4;
+  for (const [id, value] of incoming) {
+    ranks[id] += Math.min(value, cap, ranks[id]);
+  }
+  order.sort((a, b) => ranks[b] - ranks[a]);
+  // Give each clause a first choice among plausible implementations.
+  const slots = new Set();
+  const shortlist = order.slice(0, 60);
+  for (const part of results.parts) {
+    let best, score = 0;
+    for (const id of shortlist) {
+      const value = ranks[id] * Math.sqrt(part[id]);
+      if (value > score) { score = value; best = id; }
+    }
+    if (best !== undefined && ranks[best] >= ranks[order[0]] * 0.15) slots.add(best);
+  }
+  // A request can fan out across sibling API endpoints or cross a queue
+  // into a worker whose bootstrap does not mention the concrete job name.
+  const bridges = [];
+  if (session.type === 'workflow' || session.type === 'sequence') {
+    const workers = [], routes = [];
+    for (const id of order) {
+      const d = docs[id];
+      if (!d.name) continue;
+      if (/^<callback of .*\.(get|post|put|delete|patch)\(/i.test(d.name)
+          && tokens(d.name).some(word => title.has(word))) routes.push(id);
+      if (results.terms.has('worker') && /(?:^|\/)worker\.\w+$/.test(paths[d.file].path)
+          && /^(init|main|start|run|process)$/i.test(d.name)) workers.push(id);
+    }
+    bridges.push(...routes.slice(0, 5), ...workers.slice(0, 1));
+  }
+  return [...new Set([...slots, ...order.slice(0, 6), ...bridges, ...order.slice(0, 120)])];
+}

@@ -27,7 +27,7 @@ function project(t, extra = {}) {
   git('add', '.');
   git('commit', '-qm', 'first');
   const invoke = async (...args) => {
-    const result = await runCli(args, { cwd, capture: true, env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } });
+    const result = await runCli([...args, '--json'], { cwd, capture: true, env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } });
     const output = JSON.parse(result.stdout);
     assert.equal(result.status, output.ok ? 0 : 1, result.stderr);
     return output;
@@ -274,9 +274,8 @@ test('draft retrieval ranks bilingual clauses, service files and bound calls abo
   const { tree, identity } = await import('../archify/bin/investigation/snapshot.mjs');
   const session = { ...identity(root), type: 'architecture', question: '保存 saveEntry，Dockerfile，s6/run，order',
     evidence: [], terms: [], coverageGaps: [] };
-  const { nodes, facts } = await graphDraft(session, tree(session));
-  assert.ok(facts.some(f => !f.unverified && nodes.find(n => n.id === f.to).label === 'persist'));
-  assert.ok(facts.some(f => f.label === 'calls save'));
+  await graphDraft(session, tree(session));
+  for (const symbol of ['persist', 'save']) assert.ok(session.dossier.completeness.some(c => c.symbol === symbol && c.included === 1));
   for (const file of ['Dockerfile', 's6/run']) assert.ok(session.evidence.some(e => e.path === file));
   assert.ok(session.evidence.every(e => !/proto|pb\.go/.test(e.path)));
 });
@@ -288,6 +287,10 @@ async function proposal(t, type, brief, extra, ...options) {
   assert.equal(pack.ok, true, JSON.stringify(pack.diagnostics));
   const { compilePatch } = await import('../archify/bin/investigation/patch.mjs');
   const session = JSON.parse(fs.readFileSync(pack.session));
+  if (session.dossier) {
+    const { preview } = await import('../archify/bin/investigation/preview.mjs');
+    Object.assign(pack, { dossier: session.dossier, coverage: session.coverage, evidence: session.evidence.map(preview) });
+  }
   const compile = patch => compilePatch(session, patch);
   const buildPatch = patch => {
     fs.writeFileSync(path.join(cwd, 'patch.json'), JSON.stringify(patch));
@@ -296,8 +299,30 @@ async function proposal(t, type, brief, extra, ...options) {
   return { ...projectApi, pack, session, compile, buildPatch };
 }
 
+// Pre-Markdown saved sessions must retain their verification and patch semantics.
+async function legacyProposal(t, type, brief, extra) {
+  const api = await proposal(t, type, brief, extra);
+  const { session, pack, cwd } = api;
+  const target = extra ? 'persist' : 'save';
+  const caller = extra ? 'startJob' : 'order';
+  const evidence = [caller, target].map(name => session.dossier.completeness.find(c => c.symbol === name).definition);
+  const nodes = [caller, target].map((label, i) => ({
+    id: 'N' + (i + 1), label, evidence: [evidence[i]], unverified: type === 'lifecycle',
+    provenance: type === 'lifecycle' ? 'inferred' : 'observed', ...(type === 'workflow' ? { lane: 'orders' } : {}),
+  }));
+  const facts = [{ id: 'F1', from: 'N1', to: 'N2', label: 'calls ' + target, evidence,
+    provenance: 'resolved-static-call', unverified: type !== 'architecture' }];
+  if (type === 'workflow') facts.push({ ...facts[0], id: 'F2', provenance: 'inferred', label: 'possible save' });
+  session.candidate = pack.candidate = { nodes, facts };
+  const { createHash } = await import('node:crypto');
+  const text = JSON.stringify(session);
+  pack.session = path.join(cwd, 'session-' + createHash('sha256').update(text).digest('hex') + '.json');
+  fs.writeFileSync(pack.session, text);
+  return api;
+}
+
 test('patch confirms only witnessed IDs, checks committed ranges and protects named coverage', async t => {
-  const { root, pack, session, compile, buildPatch } = await proposal(t, 'workflow', 'order calls `save`');
+  const { root, pack, session, compile, buildPatch } = await legacyProposal(t, 'workflow', 'order calls `save`');
   const call = pack.candidate.facts.find(f => f.label === 'calls save');
   const coverage = { Q1: [call.id] };
   assert.equal(call.unverified, true);
@@ -320,7 +345,7 @@ test('patch confirms only witnessed IDs, checks committed ranges and protects na
 });
 
 test('patch split, group, order and rejection preserve delivered facts and native sources', async t => {
-  const { pack, compile } = await proposal(t, 'architecture', 'order calls save');
+  const { pack, compile } = await legacyProposal(t, 'architecture', 'order calls save');
   const call = pack.candidate.facts.find(f => f.label === 'calls save');
   const { from, to, evidence } = call;
   const result = await compile({
@@ -336,7 +361,7 @@ test('patch split, group, order and rejection preserve delivered facts and nativ
 
 for (const type of ['sequence', 'lifecycle', 'dataflow']) {
   test(type + ' requires explicit semantics before compiling static calls', async t => {
-    const { pack, compile } = await proposal(t, type, 'order calls save');
+    const { pack, compile } = await legacyProposal(t, type, 'order calls save');
     const call = pack.candidate.facts.find(f => f.label === 'calls save');
     const coverage = { Q1: [call.id] };
     await assert.rejects(compile({ coverage }), /delivered fact/);
@@ -364,7 +389,7 @@ test('large tree stdout stays bounded, expands pinned subtrees and builds the en
   assert.equal(page.ok, true);
   assert.ok(Buffer.byteLength(JSON.stringify(page)) + 1 < 24000);
   assert.equal(page.summary.items, 171);
-  const rest = await expand('src/sub', '--offset', String(page.candidate.nodes.length));
+  const rest = await invoke('draft', '--session', page.session, '--expand', 'src/sub', '--offset', String(page.candidate.nodes.length));
   assert.deepEqual([...pack.candidate.nodes, ...page.candidate.nodes, ...rest.candidate.nodes], session.candidate.nodes);
   assert.equal((await expand('src/s')).ok, false);
   const { candidate } = await compile({});
@@ -447,6 +472,8 @@ test('draft accepts a brief file and a sourced addition but rejects unwitnessed 
   await assert.rejects(compilePatch(session, { add }), /invented/);
   const patch = { change: [{ id: 'N1', sublabel: 'Close account', evidence: ['app.py:1-2'], symbols: ['close'] }] };
   assert.equal((await compilePatch(session, patch)).candidate.types[0].methods[0].name, 'close');
+  session.evidence.at(-1).text = 'dirty';
+  await assert.rejects(compilePatch(session, patch), /changed/);
   git('commit', '--allow-empty', '-qm', 'new revision');
   fs.writeFileSync(path.join(cwd, 'patch.json'), '{}');
   const stale = await invoke('build', '--session', pack.session, '--patch', 'patch.json');
@@ -508,7 +535,7 @@ test('SQL comments and ALTER preserve independent tables and flag changed declar
 });
 
 test('delivered caller sources reach a distant static call site', async t => {
-  const { pack, compile } = await proposal(t, 'architecture', 'startJob in job.py', {
+  const { pack, compile } = await legacyProposal(t, 'architecture', 'startJob in job.py', {
     'job.py': 'def startJob():\n' + '    # wait\n'.repeat(48) + '    return persist()\n\ndef persist(): return True',
   });
   const call = pack.candidate.facts.find(f => f.label === 'calls persist');
@@ -541,15 +568,15 @@ test('large Go sources resolve across a whole package and show numbered function
     'pkg/types.pb.go': 'package pkg\ntype Ready struct{}\n',
     'pkg/z.go': 'package pkg\nfunc (r Ready) ready() bool {\n  return true\n}\n',
   });
-  const call = pack.candidate.facts.find(f => f.label === 'calls ready');
-  assert.ok(call && !call.unverified, JSON.stringify(pack.coverageGaps));
-  const [caller, target] = call.evidence.map(id => pack.evidence.find(e => e.id === id));
+  const method = pack.dossier.completeness.find(c => c.symbol.endsWith('ready'));
+  assert.equal(method.included, 1);
+  const [caller, target] = [method.callers[0], method.definition].map(id => pack.evidence.find(e => e.id === id));
   assert.match(caller.text, /3: func Process.*omitted 4-68.*69: +if r\.ready.*72: +return 0/s);
   assert.equal(target.text, 'func (r Ready) ready() bool {\n  return true\n}');
 });
 
 test('patch accepts prose but verifies literal symbols and cached source against HEAD', async t => {
-  const { pack, session, compile } = await proposal(t, 'architecture', 'order');
+  const { pack, session, compile } = await legacyProposal(t, 'architecture', 'order');
   const call = pack.candidate.facts.find(f => f.label === 'calls save');
   const edit = label => compile({ coverage: { Q1: [call.id] }, change: [{ id: call.id, evidence: call.evidence, label }] });
   await edit('GraphQL PostgreSQL JetStream OpenTelemetry gRPC WebSocket');
@@ -621,23 +648,27 @@ test('batched expansion returns only unseen committed lines and preserves both s
   const { pack, invoke, root, git } = await proposal(t, 'architecture', 'order calls save and inspect auditTrail', {
     'audit.ts': 'export function auditTrail() {\n' + '  // committed detail\n'.repeat(65) + '  return true;\n}\n',
   });
-  const call = pack.candidate.facts.find(f => f.label === 'calls save');
-  const order = pack.dossier.completeness.find(item => item.definition === call.evidence[1]);
+  const order = pack.dossier.completeness.find(item => item.symbol === 'save');
   assert.equal(order.staticSites, 1);
-  assert.deepEqual(order.callers, [call.evidence[0]]);
+  assert.equal(order.callers.length, 1);
+  const original = fs.readFileSync(pack.evidenceFile, 'utf8');
+  assert.match(original, /1\/1 indexed call sites shown/);
+  assert.match(original, /… omitted 2-66/);
   fs.writeFileSync(path.join(root, 'audit.ts'), 'dirty');
   const expand = session => invoke('draft', '--session', session, '--expand', 'auditTrail', 'audit.ts:3-8', 'save');
   const delta = await expand(pack.session);
-  assert.deepEqual(delta.evidence.map(e => [e.line, e.end_line]), [[2, 66]]);
-  const [row] = delta.evidence;
-  assert.match(row.text, /committed detail/);
-  assert.deepEqual((await expand(delta.session)).evidence, []);
+  assert.equal(delta.added.length, 1);
   const session = JSON.parse(fs.readFileSync(delta.session));
-  const { compilePatch } = await import('../archify/bin/investigation/patch.mjs');
-  const patch = { coverage: { Q1: [call.id] }, change: [{ id: call.id, evidence: [...call.evidence, row.id], label: 'save' }] };
-  await compilePatch(session, patch);
-  session.evidence.at(-1).text = 'dirty';
-  await assert.rejects(compilePatch(session, patch), /changed/);
+  const row = session.evidence.at(-1);
+  assert.deepEqual([row.id, row.line, row.end_line], [delta.added[0], 2, 66]);
+  const after = fs.readFileSync(delta.evidenceFile, 'utf8');
+  assert.ok(after.startsWith(original));
+  assert.match(after.slice(original.length), /audit.ts:2-66[\s\S]*66: +\/\/ committed detail/);
+  assert.equal((await expand(pack.session)).ok, false);
+  assert.deepEqual((await expand(delta.session)).added, []);
+  assert.equal(fs.readFileSync(delta.evidenceFile, 'utf8'), after);
+  fs.appendFileSync(delta.evidenceFile, 'changed');
+  assert.equal((await expand(delta.session)).ok, false);
   git('commit', '-qam', 'second');
   assert.equal((await expand(delta.session)).ok, false);
 });
@@ -744,4 +775,72 @@ test('dataflow follows indirect builder calls into their definitions without con
     citations, blobs, new Map([[0, new Set([1, 2])]]));
   assert.deepEqual(leads.map(l => l.expand), ['store.py:3-4']);
   assert.equal(citations.size, 1);
+});
+
+test('sequence follows a cross-process client through the matching registration and downstream return without resolving lexical links', async t => {
+  const { pack } = await proposal(t, 'sequence', 'checkout request', {
+    'consumer.ts': 'export function checkout() { return client.post("/v1/purchase", cart); }',
+    'api.ts': 'router.post("/v1/purchase", accept);\nfunction accept() { return persistCart(); }\nfunction persistCart() { return db.commit(); }',
+    'noise.ts': Array.from({ length: 110 }, (_, i) => 'function unused' + i + '() {}').join('\n'),
+  }, '--entry', 'checkout');
+  const byId = id => pack.evidence.find(e => e.id === id);
+  const client = pack.dossier.handoffs.find(row => row.kind === 'client');
+  const route = pack.dossier.handoffs.find(row => row.kind === 'route');
+  assert.ok(client.unverified && route.unverified);
+  assert.equal(client.to, route.from);
+  assert.match(byId(client.from).text, /client.post/);
+  assert.match(byId(route.from).text, /router.post/);
+  assert.match(byId(route.to).text, /return persistCart/);
+  assert.ok(pack.evidence.some(e => e.text.includes('return db.commit')));
+  assert.equal(pack.candidate, undefined);
+});
+
+test('a concentrated query retains a second clause beside a large family of related declarations', async t => {
+  const { pack } = await proposal(t, 'workflow', '订单入库，通知失败', {
+    'ledger.ts': Array.from({ length: 125 }, (_, i) => 'function writeInvoice' + i + '() { return writeInvoice(); }').join('\n'),
+    'notifications.ts': 'function rejectReceipt() { return reportError(); }',
+  }, '--terms', 'Q1:writeInvoice;Q2:rejectReceipt');
+  assert.ok(pack.dossier.clauses.Q1.length > 0);
+  assert.ok(pack.evidence.some(e => pack.dossier.clauses.Q2.includes(e.id) && e.text.includes('rejectReceipt')));
+  assert.ok(Buffer.byteLength(JSON.stringify(pack)) < 48000);
+});
+
+test('coarse search reaches rare identifiers after 5000 paths and caches refinements by query', async t => {
+  const { root, cwd, git } = project(t, { 'z-last.py': 'def redeemVoucher(): return 1', 'y-last.py': 'def cancelVoucher(): return 2' });
+  const oid = git('rev-parse', 'HEAD:main.ts').toString().trim();
+  const rows = Array.from({ length: 5001 }, (_, i) => '100644 ' + oid + '\ta/' + i + '.txt\n');
+  execFileSync('git', ['update-index', '--index-info'], { cwd: root, input: rows.join('') });
+  git('commit', '-qm', 'wide tree');
+  const { identity } = await import('../archify/bin/investigation/snapshot.mjs');
+  const { repositoryIndex } = await import('../archify/bin/investigation/repository-index.mjs');
+  for (const [term, hit] of [['redeemVoucher', false], ['cancelVoucher', false], ['redeemVoucher', true]]) {
+    const session = { ...identity(root), question: '积分', terms: [term] };
+    const index = await repositoryIndex(session, path.join(cwd, 'index'));
+    assert.equal(session.search.hit, hit);
+    assert.ok(session.search.scanned > 5000 && session.search.refined < 5000);
+    assert.ok(index.docs.some(d => d.name === term));
+  }
+  const { expandEvidence } = await import('../archify/bin/investigation/expand.mjs');
+  const session = { ...identity(root), scope: '.', evidence: [], terms: ['redeemVoucher'], search: { refined: 1200, scanned: 5005 } };
+  const extra = await expandEvidence(session, '', ['cancelVoucher']);
+  assert.ok(extra.evidence.some(e => e.text.includes('def cancelVoucher')));
+});
+
+test('draft directs graph authors to primary Markdown evidence and native finalize without a graph patch', async t => {
+  const { root, cwd, invoke } = project(t);
+  const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],
+    { cwd, capture: true, env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } });
+  assert.equal(result.status, 0);
+  assert.match(result.stdout, /Q1=\d+ Q2=\d+/);
+  assert.match(result.stdout, /finalize workflow workflow.json .*--repo-root/);
+  assert.doesNotMatch(result.stdout, /--patch|return save|candidate/);
+  const text = fs.readFileSync(result.stdout.match(/^Evidence: (.+)$/m)[1], 'utf8');
+  assert.match(text, /### E\d+ main.ts:2-5[\s\S]+4:  return save/);
+  assert.match(text, /Q2 save — E/);
+  const session = result.stdout.match(/^Session: (.+)$/m)[1];
+  assert.equal(JSON.parse(fs.readFileSync(session)).candidate, undefined);
+  fs.writeFileSync(path.join(cwd, 'patch.json'), '{}');
+  const build = await invoke('build', '--session', session, '--patch', 'patch.json');
+  assert.equal(build.ok, false);
+  assert.match(build.diagnostics[0].message, /native workflow.json/);
 });

@@ -90,27 +90,75 @@ async function investigate(opts) {
   return describeSession(session, save(session, folder));
 }
 
-async function propose(opts) {
-  if (opts.session) {
-    const session = load(opts.session);
-    const file = absolute(opts.session);
-    if (!session.draft || ['waterfall', 'timeline'].includes(session.type)) throw new Error('Expand a graph or source inventory draft.');
-    if (session.type === 'tree') {
-      if (!session.extraction || opts.expand.length !== 1) throw new Error('Expand one tree directory.');
-      const { treePack } = await import('../investigation/tree-pack.mjs');
-      return treePack(session, file, undefined, opts.expand[0], Number(opts.offset ?? 0));
-    }
-    if (opts.offset) throw new Error('Only tree expansion accepts --offset.');
-    const { expandEvidence } = await import('../investigation/expand.mjs');
-    const delta = await expandEvidence(session, file, opts.expand);
-    return { ok: true, command: 'draft', session: save(session, path.dirname(file)), ...delta };
-  }
+async function propose(opts, json) {
   const { draft, pack } = await import('../investigation/draft.mjs');
-  const file = absolute(opts.brief);
-  const question = fs.existsSync(file) && fs.statSync(file).isFile() ? fs.readFileSync(file, 'utf8') : opts.brief;
-  const session = await draft(identity(absolute(opts['repo-root'])), { ...opts, question });
-  const folder = directory(absolute(opts['out-dir'] || '.archify'), session.type);
-  return pack(session, save(session, folder));
+  const { book, describe, evidenceView } = await import('../investigation/evidence-book.mjs');
+  const resume = Boolean(opts.session);
+  let session, folder;
+  if (resume) {
+    session = load(opts.session);
+    folder = path.dirname(absolute(opts.session));
+    if (!session.draft || !session.bookDigest || ['waterfall', 'timeline'].includes(session.type)) {
+      throw new Error('Expand a current source or tree draft with EVIDENCE.md.');
+    }
+    if (opts.offset && session.type !== 'tree') throw new Error('Only tree expansion accepts --offset.');
+  } else {
+    const file = absolute(opts.brief);
+    const question = fs.existsSync(file) && fs.statSync(file).isFile() ? fs.readFileSync(file, 'utf8') : opts.brief;
+    session = await draft(identity(absolute(opts['repo-root'])), { ...opts, question });
+    folder = directory(absolute(opts['out-dir'] || '.archify'), session.type);
+  }
+
+  const evidenceFile = path.join(folder, 'EVIDENCE.md');
+  // Prevent two expansions from assigning the same E numbers concurrently.
+  const lock = path.join(folder, '.evidence-lock');
+  fs.writeFileSync(lock, '', { flag: 'wx' });
+  try {
+    let previous = '', view, page;
+    if (resume) {
+      if (!fs.lstatSync(evidenceFile).isFile()) throw new Error('Expected a regular EVIDENCE.md file.');
+      previous = fs.readFileSync(evidenceFile, 'utf8');
+      if (hash(previous) !== session.bookDigest) {
+        throw new Error('EVIDENCE.md changed. Use the latest session or draft again.');
+      }
+      if (session.type === 'tree' && session.extraction) {
+        if (opts.expand.length !== 1) throw new Error('Expand one tree directory.');
+        const { treePack } = await import('../investigation/tree-pack.mjs');
+        page = file => treePack(session, file, undefined, opts.expand[0], Number(opts.offset ?? 0));
+        const all = page(absolute(opts.session));
+        const shown = new Set(session.shownItems);
+        view = { ...all, evidence: all.evidence.filter(e => !shown.has(e.id)),
+          candidate: { nodes: all.candidate.nodes.filter(n => !shown.has(n.evidence[0])), facts: [] } };
+      } else {
+        const { expandEvidence } = await import('../investigation/expand.mjs');
+        const queries = opts.expand.flatMap(value => value === '@unresolved'
+          ? session.leads : [value]);
+        if (!queries.length) throw new Error('No outstanding expansion ranges.');
+        view = await expandEvidence(session, absolute(opts.session), queries);
+      }
+    } else if (session.extraction) {
+      // Tree pagination accounts for the length of the content-addressed session filename.
+      page = file => pack(session, file);
+      view = page(path.join(folder, 'session-' + '0'.repeat(64) + '.json'));
+    } else view = evidenceView(session);
+
+    if (session.type === 'tree') session.shownItems = [...session.shownItems ?? [], ...view.evidence.map(e => e.id)];
+    const { markdown, clauses, unresolved } = book(session, view, resume);
+    session.leads = resume ? view.remaining ?? [] : [...new Set(unresolved.map(row => row.expand).filter(Boolean))];
+    const text = previous + (previous && markdown ? '\n' : '') + markdown;
+    session.bookDigest = hash(text);
+    const file = save(session, folder);
+    if (!resume) fs.writeFileSync(evidenceFile, text, { flag: 'wx', mode: 0o600 });
+    else if (markdown) publishOutputAtomically(evidenceFile, text);
+    const inventory = page?.(file);
+    const result = { ok: true, command: 'draft', session: file, evidenceFile, clauses, unresolved,
+      startLine: previous && markdown ? previous.split('\n').length + 1 : undefined,
+      summary: inventory?.summary, remaining: view.remaining, added: resume ? view.evidence.map(e => e.id) : undefined };
+    if (!json) return describe(session, result);
+    return inventory ? { ...inventory, evidenceFile } : result;
+  } finally {
+    fs.unlinkSync(lock);
+  }
 }
 
 function save(session, folder) {
@@ -183,8 +231,8 @@ async function deliver(opts, session, candidate, details) {
 export async function commandInvestigation(command, args) {
   try {
     const opts = options(command, args);
-    const result = command === 'draft' ? await propose(opts) : command === 'build' ? await build(opts) : await investigate(opts);
-    cliConsole().log(JSON.stringify(result));
+    const result = command === 'draft' ? await propose(opts, args.includes('--json')) : command === 'build' ? await build(opts) : await investigate(opts);
+    cliConsole().log(typeof result === 'string' ? result : JSON.stringify(result));
   } catch (error) {
     setCliExitCode(1);
     cliConsole().log(JSON.stringify({ ok: false, command, diagnostics: error.archifyDiagnostics ||

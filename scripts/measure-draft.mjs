@@ -1,6 +1,6 @@
 // Run with TASKS.json REPOS ORACLE.json [path/to/archify.mjs] [task-id ...].
 // The oracle is used only by the scorer. Neither CLI invocation receives it.
-import { scoreDraft } from './draft-recall.mjs';
+import { markdownEvidence, scoreDraft } from './draft-recall.mjs';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,7 +23,17 @@ for (const task of read(tasks).cases) {
     const start = performance.now();
     const data = execFileSync(process.execPath, [path.resolve(cli), 'draft', ...args], { cwd, maxBuffer: 32 << 20,
       env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1', ARCHIFY_INDEX_CACHE: path.join(cwd, 'index') } });
-    return { ms: Math.round(performance.now() - start), bytes: data.length, output: JSON.parse(data) };
+    const ms = Math.round(performance.now() - start);
+    const stdout = data.toString();
+    if (stdout.startsWith('{')) return { ms, bytes: data.length, output: JSON.parse(stdout) };
+    const file = /^Evidence: (.+)$/m.exec(stdout)?.[1];
+    const session = /^Session: (.+)$/m.exec(stdout)?.[1];
+    if (!file || !session) throw new Error('Missing draft location');
+    const md = fs.readFileSync(file, 'utf8');
+    const unresolved = stdout.includes(' --expand @unresolved') ? [{ expand: '@unresolved' }] : [];
+    const remaining = Number(/^(\d+) ranges remain/m.exec(stdout)?.[1] ?? 0);
+    return { ms, bytes: data.length, markdownBytes: Buffer.byteLength(md),
+      output: { evidence: markdownEvidence(md), session, unresolved, remaining: { length: remaining } } };
   }
   try {
     const args = [task.type, '--repo-root', root, '--brief', task.brief];
@@ -43,6 +53,7 @@ for (const task of read(tasks).cases) {
     console.log(JSON.stringify({ id: task.id, type: task.type, noTerms: score(base), noTermsExpanded: baseExtra ? score(base, baseExtra) : score(base),
       baselineExpandBytes: baseExtra?.bytes ?? 0, terms: score(anchored),
       expanded: extra ? score(anchored, extra) : score(anchored), bytes: [base.bytes, anchored.bytes, extra?.bytes ?? 0],
+      markdownBytes: [base.markdownBytes, anchored.markdownBytes, extra?.markdownBytes ?? anchored.markdownBytes],
       ms: [base.ms, anchored.ms, extra?.ms ?? 0], remaining: extra?.output.remaining?.length ?? 0 }));
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true });

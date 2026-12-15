@@ -30,23 +30,17 @@ function inventoryCandidate(session, result) {
 }
 
 function suggestCoverage(session) {
-  const { nodes, facts } = session.candidate;
-  const graph = graphs.includes(session.type);
+  const { nodes } = session.candidate;
   const byId = new Map(session.evidence.map(e => [e.id, e]));
   for (const q of session.coverage) {
     const terms = words(q.text);
-    const rows = graph ? facts : nodes;
-    q.candidates = rows.filter(row => {
-      if (graph) return row.evidence.some(id => session.dossier.clauses[q.id].includes(id));
+    q.candidates = nodes.filter(row => {
       const evidence = row.evidence.map(id => byId.get(id));
       const text = [row.label, row.title, row.name, ...evidence.flatMap(e => [e.path, e.text])].join(' ').toLowerCase();
       return terms.some(term => text.includes(term));
     }).map(row => row.id);
     if (q.requiredItems) q.candidates = q.requiredItems;
-    if (graph || !session.extraction) {
-      if (!q.candidates.length) session.coverageGaps.push(q.id);
-      if (!q.candidates.length) session.openQuestions.push(q.id + ': supply supporting facts or items');
-    } else if (!q.candidates.length) q.candidates = nodes.map(row => row.id);
+    if (!q.candidates.length) q.candidates = nodes.map(row => row.id);
   }
 }
 
@@ -62,7 +56,7 @@ export async function draft(identity, { type, question, scope = '.', terms = [],
   const files = all.filter(f => inSubtree(f, scope));
   if (!files.length && !graphs.includes(type)) throw new Error('No committed files in scope.');
   if (graphs.includes(type)) {
-    session.candidate = await graphDraft(session);
+    await graphDraft(session);
   } else {
     const result = await inventory(session, files);
     if (result) session.candidate = inventoryCandidate(session, result);
@@ -70,11 +64,10 @@ export async function draft(identity, { type, question, scope = '.', terms = [],
       session.evidence = [];
       session.coverageGaps.push('Incomplete or ambiguous inventory. Narrow the scope or supply sourced items.');
       await graphDraft(session);
-      session.candidate = { nodes: [], facts: [] };
     }
   }
   session.coverageGaps = [...new Set(session.coverageGaps)];
-  suggestCoverage(session);
+  if (session.extraction) suggestCoverage(session);
   return session;
 }
 
@@ -147,6 +140,7 @@ export function pack(session, file) {
       const { clauses, sites, possibleBoundaries, completeness } = output.dossier;
       output.dossier = { ...output.dossier,
         clauses: Object.fromEntries(Object.entries(clauses).map(([key, ids]) => [key, shown(ids)])),
+        handoffs: output.dossier.handoffs?.filter(row => !hidden.has(row.from) && !hidden.has(row.to)),
         sites: sites.filter(site => !hidden.has(site.evidence)), possibleBoundaries: shown(possibleBoundaries),
         completeness: completeness.filter(row => !hidden.has(row.definition) && !row.callers.some(id => hidden.has(id))),
       };

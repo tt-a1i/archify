@@ -106,3 +106,23 @@ export function followups(session, index, results, citations, blobs, seen) {
   return windows.sort((a, b) => b.weight - a.weight).slice(0, 32).map(({ fileId, a, b, reason }) =>
     ({ reason, expand: paths[fileId].path + ':' + a + '-' + b }));
 }
+
+// Keep a run of neighboring methods together in one request. Expansion
+// subtracts already displayed lines, including nested declarations.
+export function nearby({ docs, paths }, ranked, seen) {
+  const ranges = [];
+  for (const id of ranked) {
+    const { file: fileId, line, end } = docs[id];
+    let start = line;
+    while (start <= end && seen.get(fileId)?.has(start)) start++;
+    if (start > end) continue;
+    const match = ranges.find(row => row.fileId === fileId && start <= row.end + 8 && end >= row.start - 8
+      && Math.max(end, row.end) - Math.min(start, row.start) < 180);
+    if (match) {
+      match.start = Math.min(match.start, start);
+      match.end = Math.max(match.end, end);
+    } else if (ranges.length < 25) ranges.push({ fileId, start, end });
+    if (ranges.length === 25) break;
+  }
+  return ranges.map(({ fileId, start, end }) => ({ reason: 'related implementation', expand: paths[fileId].path + ':' + start + '-' + end }));
+}
