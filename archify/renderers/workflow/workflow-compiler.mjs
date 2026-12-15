@@ -1,4 +1,4 @@
-import { laneChannels, wrapLaneRanks } from './lane-channels.mjs';
+import { laneChannels, laneGrid, wrapLaneRanks } from './lane-channels.mjs';
 import { automaticCrossovers } from '../shared/automatic-crossovers.mjs';
 import { usesAutomaticLayout } from '../shared/automatic-layout.mjs';
 import { semanticWorkflow } from './semantic-placement.mjs';
@@ -335,9 +335,10 @@ function compileWorkflowInternal({
     nodes: new Map(asArray(qualityResolvedWorkflow.nodes).map((node, index) => [node, index])),
     edges: new Map(asArray(qualityResolvedWorkflow.edges).map((edge, index) => [edge, index])),
   };
-  if (layoutFeedback.channels || layoutFeedback.wrap) {
+  if (layoutFeedback.channels || layoutFeedback.wrap || layoutFeedback.grid) {
     workflow.nodes = workflow.nodes.map(node => {
-      const card = layoutFeedback.channels ? measureChannelCard(node, layoutFeedback.paired ? 148 : 280) : measureSemanticCard(node);
+      const card = layoutFeedback.grid ? measureChannelCard(node, layoutFeedback.grid === 'bands' ? 200 : 136)
+        : layoutFeedback.channels ? measureChannelCard(node, layoutFeedback.paired ? 148 : 280) : measureSemanticCard(node);
       sourceIndexes.nodes.set(card, sourceIndexes.nodes.get(node));
       return card;
     });
@@ -350,6 +351,7 @@ function compileWorkflowInternal({
     ? createReadableLayout(workflow, layoutFeedback)
     : createLegacyLayout();
 
+  if (layoutFeedback.grid) laneGrid(workflow, layout, layoutFeedback.grid);
   if (layoutFeedback.channels) laneChannels(workflow, layout, layoutFeedback.paired);
   if (layoutFeedback.wrap) wrapLaneRanks(workflow, layout, layoutFeedback.wrap);
   const changeReview = workflowChangeReview(workflow);
@@ -431,9 +433,10 @@ function compileWorkflowInternal({
     for (const [index, lane] of asArray(workflow.lanes).entries()) {
       const y = laneTop(lane.id);
       const height = laneHeight(index);
-      frames.push({ id: `lane-${index}`, label: lane.label, kind: 'lane', x: layout.laneX, y, width: layout.laneW, height, radius: 10 });
+      const { x, width } = layout.columnFrames?.get(lane.id) ?? { x: layout.laneX, width: layout.laneW };
+      frames.push({ id: `lane-${index}`, label: lane.label, kind: 'lane', x: x, y, width: width, height, radius: 10 });
       if (lane.variant === 'exception') {
-        frames.push({ id: `lane-${index}-exception`, label: `${lane.label} exception`, kind: 'exception-lane', x: layout.laneX + 6, y: y + 6, width: layout.laneW - 12, height: height - 12, radius: 8 });
+        frames.push({ id: `lane-${index}-exception`, label: `${lane.label} exception`, kind: 'exception-lane', x: x + 6, y: y + 6, width: width - 12, height: height - 12, radius: 8 });
       }
     }
     for (const [index, group] of asArray(workflow.groups).entries()) {
@@ -461,7 +464,7 @@ function compileWorkflowInternal({
       obstacles.push({
         kind: 'lane-header',
         id: lane.id,
-        x: layout.laneX + 14,
+        x: (layout.columnFrames?.get(lane.id)?.x ?? layout.laneX) + 14,
         y: laneTop(lane.id) + 12,
         width: laneHeaderWidth(lane, index),
         height: 14,
@@ -787,6 +790,7 @@ function compileWorkflowInternal({
   }
 
   function canFitOccupiedRanks() {
+    if (layout.gridCenters) return false;
     if (workflow.schema_version !== 2 || workflow.lanes.length < 2 || preservesWorkflowAbsoluteGeometry(workflow)
       || hasVerticalStack(workflow)) return false;
     const lastRank = layout.colXs.length - 1;
@@ -1742,7 +1746,7 @@ export function compileWorkflow({ workflow, embedded = false, qualityProfile, so
   const options = { workflow, embedded, qualityProfile, sourceEvidence, verifyRenderedSvg, twoDimensional, layoutFeedback, fixResults: new Map() };
   if (twoDimensional) {
     const trial = { ...options, discoverFixes: false };
-    if (layoutFeedback?.wrap || layoutFeedback?.paired) {
+    if (layoutFeedback?.wrap || layoutFeedback?.paired || layoutFeedback?.grid) {
       try { return compileWorkflowInternal(trial); } catch (error) {
         if (error instanceof WorkflowLayoutFeedback) return feedbackFailure(error.request);
         throw error;

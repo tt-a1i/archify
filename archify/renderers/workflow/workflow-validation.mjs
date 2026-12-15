@@ -432,8 +432,10 @@ export function createWorkflowValidation(scene, router, {
 
       const top = laneTop(node.lane);
       const contentTop = top + layout.laneTitleH + laneGroupHeaderH(node.lane);
-      const laneRight = layout.laneX + layout.laneW;
-      if (node.x < layout.laneX || node.x + node.width > laneRight) {
+      const frame = layout.columnFrames?.get(node.lane);
+      const laneLeft = frame?.x ?? layout.laneX;
+      const laneRight = laneLeft + (frame?.width ?? layout.laneW);
+      if (node.x < laneLeft || node.x + node.width > laneRight) {
         problems.push(`Node "${node.id}" exceeds the horizontal bounds of lane "${node.lane}".`);
       }
       if (node.y < contentTop || node.y + node.height > top + laneHeight(node.lane)) {

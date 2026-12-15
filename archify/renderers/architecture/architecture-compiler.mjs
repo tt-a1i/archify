@@ -120,7 +120,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   const planningOrder = inferredStructure ? plan.map(entry => entry.relation) : connections;
   if (placementInput) placementInput.connections = planningOrder;
   const automaticPositions = placementInput ? automaticComponentPositions(placementInput, undefined, {
-    alternateAxis, balanceFanOut: placementStrategy === 'balanced-hub', orderFrames: placementStrategy === 'packed-frames',
+    alternateAxis, medianOrder: placementStrategy === 'median-ranks', balanceFanOut: placementStrategy === 'balanced-hub', orderFrames: placementStrategy === 'packed-frames',
   }) : null;
 
   if (placementStrategy === 'wrapped-ranks' && automaticPositions) {
@@ -350,13 +350,14 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
       minimumNodeTextWidth(c.label, 8) > brandLabelFitWidth(c, width) - nodeTextFit.horizontalPadding
       || minimumNodeTextWidth(c.sublabel, 10) > width - nodeTextFit.horizontalPadding);
   function measuredChannels(paired = false, compact = false) {
-    const folded = textChannels(arch.components, connections, resolveConnectionComposition, arch.boundaries, paired, compact);
+    const folded = textChannels(arch.components, connections, resolveConnectionComposition, arch.boundaries, paired, compact, placementStrategy === 'ordered-banks');
     return folded && !frameConflicts(folded.next.boxes, folded.next.titles.boundaries)
       && validatesCandidateScene(folded.next, folded.candidate) ? folded : null;
   }
-  const measured = placementStrategy === 'paired-banks' && connections.every(canRoute)
+  const banks = placementStrategy === 'paired-banks' || placementStrategy === 'ordered-banks';
+  const measured = banks && connections.every(canRoute)
     ? measuredChannels(true) ?? measuredChannels(true, true) : oversized && measuredChannels();
-  if (placementStrategy === 'paired-banks' && !measured) return null;
+  if (banks && !measured) return null;
   if (measured) {
     state.router = measured.candidate;
     state.placementSettled = true;

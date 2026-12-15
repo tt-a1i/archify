@@ -1142,7 +1142,7 @@ export function resolveWorkflowLegendFootprint(workflow, layout, changeReview) {
 // body reads as phases instead of one script.
 export function createWorkflowLaneGeometry(workflow, layout, legendExtraHeight, minimumCanvasWidth) {
   // Content is 680px wide (laneX + laneW); auto height fits the lanes plus legend.
-  const autoHeight = layout.laneY
+  const autoHeight = layout.columnFrames ? layout.laneY + layout.laneHeights[0] + AUTO_HEIGHT_ALLOWANCE_PX + legendExtraHeight : layout.laneY
     + (layout.laneHeights?.reduce((total, height) => total + height, 0)
       ?? (workflow.lanes?.length || 1) * layout.laneH)
     + ((workflow.lanes?.length || 1) - 1) * layout.laneGap
@@ -1181,6 +1181,7 @@ export function createWorkflowLaneGeometry(workflow, layout, legendExtraHeight, 
   }
 
   function laneTop(id) {
+    if (layout.columnFrames) return layout.laneY;
     const index = laneIndex.get(id);
     const precedingHeight = asArray(workflow.lanes).slice(0, index)
       .reduce((total, _lane, lanePosition) => total + laneHeight(lanePosition), 0);
@@ -1188,6 +1189,7 @@ export function createWorkflowLaneGeometry(workflow, layout, legendExtraHeight, 
   }
 
   function lastLaneBottom() {
+    if (layout.columnFrames) return layout.laneY + laneHeight(0);
     return layout.laneY
       + asArray(workflow.lanes).reduce((total, _lane, index) => total + laneHeight(index), 0)
       + (workflow.lanes.length - 1) * layout.laneGap;
@@ -1222,11 +1224,12 @@ export function measureWorkflowNodes(workflow, layout, laneGeometry) {
   function measureNode(node) {
     const width = node.width || (workflow.schema_version === 2 && automaticNodeWidths.get(node)) || layout.nodeW;
     const height = node.height || (node.tag ? 68 : layout.nodeH);
-    const cx = layout.colXs[node.col];
+    const center = layout.gridCenters?.get(node.id);
+    const cx = center?.[0] ?? layout.colXs[node.col];
     const groupHeaderH = laneGroupHeaderH(node.lane);
     const contentH = laneHeight(node.lane) - layout.laneTitleH
       - groupHeaderH - laneGroupFooterH(node.lane);
-    const y = laneTop(node.lane) + layout.laneTitleH + groupHeaderH
+    const y = center ? laneTop(node.lane) + center[1] - height / 2 : laneTop(node.lane) + layout.laneTitleH + groupHeaderH
       + (contentH - height) / 2 + (layout.nodeOffsets?.get(node.id) ?? node.yOffset ?? 0);
     return {
       ...node,

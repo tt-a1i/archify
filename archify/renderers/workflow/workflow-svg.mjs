@@ -146,22 +146,23 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
   const minimum = Math.min(nodeTextFit.sublabelPreferred, readableSublabelMinimum());
 
   function renderLane(lane, index) {
-    const renderedLaneWidth = scene.renderedLaneWidth;
+    const { x: laneX, width: renderedLaneWidth } = layout.columnFrames?.get(lane.id)
+      ?? { x: layout.laneX, width: scene.renderedLaneWidth };
     const y = laneTop(lane.id);
     const height = laneHeight(index);
     const exception = lane.variant === 'exception'
-      ? `\n        <rect data-graph-role="structural-frame" data-composition-frame-kind="exception-lane" data-composition-frame-id="lane-${index}-exception" x="${layout.laneX + 6}" y="${y + 6}" width="${renderedLaneWidth - 12}" height="${height - 12}" rx="8" class="c-security-group" stroke-width="1"/>`
+      ? `\n        <rect data-graph-role="structural-frame" data-composition-frame-kind="exception-lane" data-composition-frame-id="lane-${index}-exception" x="${laneX + 6}" y="${y + 6}" width="${renderedLaneWidth - 12}" height="${height - 12}" rx="8" class="c-security-group" stroke-width="1"/>`
       : '';
     const labelClass = lane.variant === 'exception' ? 't-security' : 't-heading';
     const prefix = lane.variant === 'exception' ? 'EX' : String(index + 1).padStart(2, '0');
     const changeAttrs = changeFrameAttrs(changeReview, laneFrame(workflow, lane));
-    const laneRect = { x: layout.laneX, y, width: renderedLaneWidth, height };
+    const laneRect = { x: laneX, y, width: renderedLaneWidth, height };
     const badge = renderChangeBadge(lane, frameChangeBadgePos(
-      frameTitleBox(layout.laneX + 14, y + 22, 10, `${prefix} / ${lane.label}`),
+      frameTitleBox(laneX + 14, y + 22, 10, `${prefix} / ${lane.label}`),
       { maxRight: laneRect.x + laneRect.width - 8, fallback: nodeChangeBadgePos(laneRect, { rx: 10 }) },
     ));
-    return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-${index}"${changeAttrs} x="${layout.laneX}" y="${y}" width="${renderedLaneWidth}" height="${height}" rx="10" class="c-lane" stroke-width="1"/>${exception}
-        <text${changeAttrs} x="${layout.laneX + 14}" y="${y + 22}" class="${labelClass}" font-size="10" font-weight="600">${prefix} / ${esc(lane.label)}</text>${badge ? `\n        ${badge}` : ''}`;
+    return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-${index}"${changeAttrs} x="${laneX}" y="${y}" width="${renderedLaneWidth}" height="${height}" rx="10" class="c-lane" stroke-width="1"/>${exception}
+        <text${changeAttrs} x="${laneX + 14}" y="${y + 22}" class="${labelClass}" font-size="10" font-weight="600">${prefix} / ${esc(lane.label)}</text>${badge ? `\n        ${badge}` : ''}`;
   }
 
   function renderPhase(phase) {

@@ -60,6 +60,16 @@ export function compositionCost(svg, diagram, metrics) {
     discontinuity: round(discontinuity), columns: new Set([...centers.values()].map(p => Math.round(p[0]))).size };
 }
 
+// Recompute the window after each browser rejection. Pairwise "within
+// two" comparisons would be non-transitive and could admit a chain of
+// progressively worse drawings. A planar solution always has zero slack.
+export function bestComposition(rows) {
+  const minimum = Math.min(...rows.map(row => row.crossings));
+  const ceiling = minimum + Math.min(2, Math.floor(minimum / 10));
+  return rows.filter(row => row.crossings <= ceiling)
+    .sort((a, b) => a.score - b.score || a.crossings - b.crossings)[0];
+}
+
 // The static checks cannot see font fallback or browser chrome. Probe the
 // best remaining drawing first. The actual published artifact is checked
 // independently by finalize, with its normal provenance and evidence.
@@ -119,12 +129,10 @@ export async function automaticChoice({ diagram, template, sourceEvidence }, pla
       row.rejected = error.archifyDiagnostics[0].code;
     }
   }
-  // A crossing-free drawing always beats a marked crossover. Stable sort
-  // preserves the original layout when two plans have identical cost.
-  passing.sort((a, b) => Number(a.row.crossings > 0) - Number(b.row.crossings > 0)
-    || a.row.score - b.row.score);
   let winner;
-  for (const entry of passing) {
+  while (passing.length) {
+    const best = bestComposition(passing.map(entry => entry.row));
+    const [entry] = passing.splice(passing.findIndex(candidate => candidate.row === best), 1);
     if (env.ARCHIFY_MEASURE_GLYPHS === '1') {
       const rejection = await browserRejection(entry.html, env);
       if (rejection) {

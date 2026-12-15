@@ -1,4 +1,4 @@
-import { sideChannels, pairedChannels, channelRoute } from '../shared/side-channels.mjs';
+import { sideChannels, pairedChannels, refineTracks, channelRoute } from '../shared/side-channels.mjs';
 import { stackCardRows, wrappedLines } from '../shared/wrapped-lines.mjs';
 import { connectorPath } from '../shared/connector-style.mjs';
 import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
@@ -34,7 +34,7 @@ function groupFrames(components, frames) {
 
 // Score interleaving intervals in either outer rail and inversions
 // between the two banks. Keep the cut fixed, including bank sizes.
-function arrangeBanks(cards, cut, edges) {
+function arrangeBanks(cards, cut, edges, frames = [], sweepRanks = false) {
   const index = new Map(cards.map((card, i) => [card.id, i]));
   const pairs = edges.map(e => [index.get(e.from), index.get(e.to)]);
   const order = cards.map((_, i) => i);
@@ -52,11 +52,43 @@ function arrangeBanks(cards, cut, edges) {
     }
     return total;
   }
+  const membership = cards.map(c => frames.map(f => Number(f.wraps.includes(c.id))).join(''));
   let best = cost();
+  if (sweepRanks) {
+    // Sweep both banks, retaining only improvements. Equal frame signatures
+    // allow siblings to move without enclosing a non-member.
+    const neighbors = cards.map(() => []);
+    for (const [a, b] of pairs) {
+      neighbors[a].push(b);
+      neighbors[b].push(a);
+    }
+    const local = x => x < cut ? x : x - cut;
+    for (const side of [0, 1, 1, 0]) {
+      const groups = new Map();
+      for (const [i, position] of order.entries()) {
+        if (Number(position >= cut) !== side) continue;
+        const group = membership[i];
+        if (!groups.has(group)) groups.set(group, []);
+        groups.get(group).push(i);
+      }
+      for (const members of groups.values()) {
+        const previous = order.slice();
+        const slots = members.map(i => order[i]).sort((a, b) => a - b);
+        const center = i => neighbors[i].length
+          ? neighbors[i].reduce((sum, j) => sum + local(order[j]), 0) / neighbors[i].length : local(order[i]);
+        members.sort((a, b) => center(a) - center(b));
+        members.forEach((i, j) => { order[i] = slots[j]; });
+        const score = cost();
+        if (score < best) best = score;
+        else order.splice(0, order.length, ...previous);
+      }
+    }
+  }
   for (let sweep = 0; sweep < 3; sweep++) {
     const before = best;
     for (let i = 0; i < cards.length; i++) {
       for (let j = i + 1; j < cards.length; j++) {
+        if (membership[i] !== membership[j]) continue;
         [order[i], order[j]] = [order[j], order[i]];
         const score = cost();
         if (score < best) best = score;
@@ -67,9 +99,10 @@ function arrangeBanks(cards, cut, edges) {
   }
   const original = cards.slice();
   order.forEach((position, i) => { cards[position] = original[i]; });
+  return best;
 }
 
-export function textChannels(components, connections, compose, frames = [], paired = false, compact = false) {
+export function textChannels(components, connections, compose, frames = [], paired = false, compact = false, ordered = false) {
   // Keep primary titles to three baselines. Include the icon rail when
   // growing the card, reserving the rest of the width for both channels.
   const width = Math.min(compact ? 216 : paired ? 280 : 352, Math.max(compact ? 196 : paired ? 260 : 340, ...components.map(c =>
@@ -92,6 +125,7 @@ export function textChannels(components, connections, compose, frames = [], pair
     // A large middle frame can prevent every prefix cut. Consider
     // moving each whole frame to the first bank as well.
     let order;
+    const cuts = [];
     const starts = [cards, ...frames.map(frame => {
       const ids = new Set(frame.wraps);
       return cards.slice().sort((a, b) => Number(ids.has(b.id)) - Number(ids.has(a.id)));
@@ -101,15 +135,26 @@ export function textChannels(components, connections, compose, frames = [], pair
         const left = new Set(sequence.slice(0, i).map(c => c.id));
         if (frames.some(f => f.wraps.some(id => left.has(id)) && f.wraps.some(id => !left.has(id)))) continue;
         const cost = Math.abs(2 * i - cards.length) + connections.filter(e => left.has(e.from) !== left.has(e.to)).length;
+        if (ordered) cuts.push({ sequence, i, cost });
         if (cost < best) { cut = i; best = cost; order = sequence; }
       }
     }
-    if (order) cards.splice(0, cards.length, ...order);
-    if (!Number.isFinite(best)) return;
-    if (!frames.length) arrangeBanks(cards, cut, connections);
+    if (!order) return;
+    if (ordered) {
+      // A balanced prefix with few links across it can still interleave
+      // most local routes. Compare a bounded set of whole-frame cuts.
+      let lowest = Infinity;
+      for (const candidate of cuts.sort((a, b) => a.cost - b.cost).slice(0, 6)) {
+        const trial = candidate.sequence.slice();
+        const score = arrangeBanks(trial, candidate.i, connections, frames, true) + candidate.cost;
+        if (score < lowest) { lowest = score; cut = candidate.i; order = trial; }
+      }
+    }
+    cards.splice(0, cards.length, ...order);
+    if (!ordered && !frames.length) arrangeBanks(cards, cut, connections);
   }
   const banks = [cards.slice(0, cut), cards.slice(cut)];
-  const { extents, channels, gap } = paired ? pairedChannels(banks, connections, measure)
+  const { extents, channels, gap } = paired ? pairedChannels(banks, connections, measure, ordered)
     : sideChannels(cards, connections, measure);
   let top = 36 + inset;
   for (const [index, box] of cards.entries()) {
@@ -126,6 +171,7 @@ export function textChannels(components, connections, compose, frames = [], pair
     box.cy = top + box.height / 2;
     top += box.height + 36 + 2 * inset;
   }
+  if (ordered) refineTracks(channels, gap, id => boxes.get(id).cy);
   const paths = new Map();
   for (const [edge, track] of channels) {
     const { points, label, fromSide, toSide } = channelRoute(track, boxes.get(edge.from), boxes.get(edge.to));

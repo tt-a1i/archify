@@ -74,7 +74,7 @@ export function channelRoute(track, from, to) {
 
 // Two facing banks. Local traffic stays on the outside of its bank and
 // inter-bank links share a central gutter with separate label rails.
-export function pairedChannels(banks, edges, measure) {
+export function pairedChannels(banks, edges, measure, ordered = false) {
   const column = new Map(banks.flatMap((bank, i) => bank.map(n => [n.id, i])));
   const channels = new Map();
   const reserves = [0, 0];
@@ -135,5 +135,42 @@ export function pairedChannels(banks, edges, measure) {
       }
     }
   }
+  if (ordered) orderTracks(cross, gap, (id, dy) => ranks.get(id) + Math.atan(dy / 64) / Math.PI);
   return { channels, extents, gap, cardWidth: width };
+}
+
+// A horizontal leg crosses another link's vertical track iff its port
+// height falls inside that track's open interval. With two banks the
+// pair cost depends only on which track is leftmost. Sort using the
+// actual port offsets, then remove avoidable double intersections.
+function orderTracks(tracks, gap, height) {
+  const left = t => t.sign > 0 ? t.distance : gap - t.distance;
+  tracks.sort((a, b) => left(a) - left(b));
+  const slots = tracks.map(left);
+  const spans = new Map(tracks.map(t => {
+    const a = height(t.edge.from, t.start);
+    const b = height(t.edge.to, t.end);
+    return [t, t.sign > 0 ? [a, b] : [b, a]];
+  }));
+  const inside = (y, [a, b]) => (y - a) * (y - b) < 0;
+  const cost = (a, b) => Number(inside(spans.get(b)[0], spans.get(a)))
+    + Number(inside(spans.get(a)[1], spans.get(b)));
+  for (let i = 1; i < tracks.length; i++) {
+    const current = tracks[i];
+    let delta = 0, best = 0, at = i;
+    for (let j = i - 1; j >= 0; j--) {
+      delta += cost(current, tracks[j]) - cost(tracks[j], current);
+      if (delta < best) { best = delta; at = j; }
+    }
+    tracks.splice(i, 1);
+    tracks.splice(at, 0, current);
+  }
+  tracks.forEach((t, i) => { t.distance = t.sign > 0 ? slots[i] : gap - slots[i]; });
+}
+
+// Repeat with the actual baselines. Tall cards, uneven rows and frames
+// can invert the estimated slope between different banks.
+export function refineTracks(channels, gap, centerY) {
+  const across = [...channels.values()].filter(track => track.across);
+  orderTracks(across, gap, (id, dy) => centerY(id) + dy);
 }
