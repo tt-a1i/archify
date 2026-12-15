@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { runGit } from '../../renderers/shared/repository-evidence.mjs';
-import { excluded, readSources, words } from './snapshot.mjs';
+import { excluded, inSubtree, readSources, words } from './snapshot.mjs';
 
 function directories(files, session, add) {
   const paths = new Set(['.']);
@@ -229,7 +229,7 @@ async function draftInventory(session, files, add, link, items) {
   if (explicit.length) candidates = explicit;
   else if (type === 'class') {
     const directories = question.match(/[\w.-]+(?:\/[\w.-]+)+/g) ?? [];
-    const scoped = candidates.filter(f => directories.some(dir => f.path.startsWith(dir + '/')));
+    const scoped = candidates.filter(f => directories.some(dir => inSubtree(f, dir)));
     if (scoped.length) candidates = scoped;
   }
   const { ranked } = readSources(session, candidates, question, explicit.length === 1 ? explicit[0].path : undefined);

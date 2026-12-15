@@ -1,7 +1,7 @@
 import { coverage, protectNamedItems } from './inspect.mjs';
 import { inventory } from './inventory.mjs';
 import { graphDraft } from './graph-draft.mjs';
-import { tree, words } from './snapshot.mjs';
+import { inSubtree, tree, words } from './snapshot.mjs';
 
 export const graphs = ['architecture', 'workflow', 'sequence', 'lifecycle', 'dataflow'];
 
@@ -53,8 +53,7 @@ export async function draft(identity, { type, question, scope = '.', terms = [] 
     coverageGaps: [], openQuestions: [] };
   if (!session.coverage.length) throw new Error('Supply a nonempty brief.');
   const all = tree(session);
-  // path-contract-allow: git-path -- Scope is a POSIX subtree of the pinned Git tree.
-  const files = scope === '.' ? all : all.filter(f => f.path.startsWith(scope + '/'));
+  const files = all.filter(f => inSubtree(f, scope));
   if (!files.length) throw new Error('No committed files in scope.');
   if (graphs.includes(type)) {
     if (scope !== '.' && files.some(f => f.path.endsWith('.go'))) files.push(...all.filter(f => f.path === 'go.mod'));
@@ -69,6 +68,7 @@ export async function draft(identity, { type, question, scope = '.', terms = [] 
       session.candidate = { nodes: [], facts: [] };
     }
   }
+  session.coverageGaps = [...new Set(session.coverageGaps)];
   suggestCoverage(session);
   return session;
 }

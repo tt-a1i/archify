@@ -26,6 +26,11 @@ export function identity(directory) {
   return { root, revision, repository };
 }
 
+export function inSubtree(file, dir) {
+  // path-contract-allow: git-path -- Compare case-sensitive POSIX keys within one Git tree.
+  return dir === '.' || file.path.startsWith(dir + '/');
+}
+
 // Never follow Git symlinks, traverse submodules, apply filters or execute project code.
 export function tree({ root, revision }) {
   const files = [];
@@ -63,7 +68,7 @@ export function readSources(session, files, query, exact) {
   const hits = (text, keys = terms) => keys.filter(term => text.includes(term)).length;
   const candidates = files.filter(file => exact ? file.path === exact
     : source.test(file.path) && !excluded.test(file.path));
-  if (exact && (!candidates.length || candidates[0].size > 16 * 1024 * 1024 || !source.test(exact))) {
+  if (exact && (!candidates.length || !source.test(exact))) {
     throw new Error('Requested path is not an available pinned text source (16 MiB limit).');
   }
   for (const file of candidates) {

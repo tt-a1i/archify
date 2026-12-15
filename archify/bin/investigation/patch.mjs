@@ -4,7 +4,7 @@ import { inventory } from './inventory.mjs';
 import { readBatchObjects } from '../../renderers/shared/repository-evidence.mjs';
 import { graphs, defaults } from './draft.mjs';
 import { excerpt } from './inspect.mjs';
-import { identity, tree, readSources } from './snapshot.mjs';
+import { identity, inSubtree, tree, readSources } from './snapshot.mjs';
 import { dataStages, sequenceMessages, transitionPath } from './graph-defaults.mjs';
 import { validateSchema } from '../../renderers/shared/validator.mjs';
 
@@ -44,14 +44,14 @@ async function verifiedSession(original) {
     // Tags can move independently of HEAD. Trace text is normalized from
     // JSON pointers, so compare the extracted rows instead of line slices.
     const fresh = { ...session, evidence: [] };
-    const scoped = session.scope === '.' ? files : files.filter(f => f.path.startsWith(session.scope + '/'));
+    const scoped = files.filter(f => inSubtree(f, session.scope));
     await inventory(fresh, scoped);
     check(isDeepStrictEqual(JSON.parse(JSON.stringify(fresh.evidence)), session.evidence), changed);
   } else {
     const objects = new Set();
     for (const e of session.evidence) {
       if (e.kind === 'directory') {
-        check(session.type === 'tree' && (e.path === '.' || files.some(f => f.path.startsWith(e.path + '/'))), changed);
+        check(session.type === 'tree' && files.some(f => inSubtree(f, e.path)), changed);
         continue;
       }
       const file = byPath.get(e.path);

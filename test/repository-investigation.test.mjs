@@ -542,3 +542,11 @@ test('graph defaults follow transitions, compress layers and reserve space for n
   assert.ok(messages[2].y - messages[1].y >= 28);
   assert.equal(messages[2].to, messages[2].from);
 });
+
+test('source size exclusions retain the exact Git path', async () => {
+  const { readSources } = await import('../archify/bin/investigation/snapshot.mjs');
+  const session = { coverageGaps: [] };
+  const files = [{ path: 'pkg/huge.go', size: 17 * 1024 * 1024 }];
+  assert.equal(readSources(session, files, 'huge').scanned, 0);
+  assert.match(session.coverageGaps[0], /pkg\/huge\.go.*size/);
+});
