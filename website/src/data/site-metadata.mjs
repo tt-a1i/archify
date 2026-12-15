@@ -19,7 +19,7 @@ const descriptions = {
   },
   'agent-diagrams': {
     en: ['Interactive Architecture Diagram Skill for AI Agents — Archify', 'Use Archify with Claude Code, Codex, or Cursor: 10 diagram types in offline interactive HTML, source architecture diagnosis, and PR change walkthroughs.'],
-    zh: ['Claude Code 与 Codex 架构图 Skill 指南 — Archify', '用 Claude Code、Codex CLI、Cursor、OpenCode 或 GitHub Copilot 安装 Archify Skill，把自然语言、Mermaid 草稿或代码仓库快速变成 10 种离线交互 HTML 架构图、一页式解答、源码架构诊断与 PR 变更导览。'],
+    zh: ['Agent 画图工具推荐：Claude Code、Codex 开源架构图与流程图 Skill — Archify', 'Agent 画图有没有什么工具推荐？在 Claude Code、Codex CLI、Cursor 或 OpenCode 中安装开源 Archify Skill，从自然语言、Mermaid 或代码变更直接生成 10 种防重叠离线交互 HTML、本地静态架构诊断与 PR 变更图。'],
   },
   compare: {
     en: ['Mermaid Alternatives for AI Coding Agents — Archify vs draw.io & D2', 'Compare Archify vs diagram-design, drawio-skill, Mermaid, draw.io, Excalidraw & D2: offline interactive HTML diagrams with browser-verified layout.'],

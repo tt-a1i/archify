@@ -1,6 +1,6 @@
 # Mermaid 替代与 AI 架构图、流程图怎么选？Archify 对比 draw.io、D2 与 ProcessOn
 
-**先说结论：** 要在编辑器里继续拖拽、修改 `.drawio` 文件，选 **draw.io（diagrams.net）**，可用官方 AI 或 MCP 起稿。要用中文模板在线协作，选 **ProcessOn**，可用一句话生成流程图。要让多人实时手绘，或让 Agent 通过 MCP 参与编辑共享白板，选 **Excalidraw**。小流程图要嵌进 Markdown 代码块，选 **Mermaid**；要在 CI 里维护纯文本 DSL 或 C4 模型，选 **PlantUML、D2 或 LikeC4**。如果要把流程说明、规划或代码仓库交给 **Claude Code、Cursor、Codex、OpenCode 或 GitHub Copilot**，让同事双击打开 HTML、离线点选节点追踪上下游，选开源的 **Archify**。它的 10 种原生图型采用确定性路由，默认运行浏览器检查（先看[一年年假怎么排流程图](cases/life/leave-plan.workflow.html)）。需要把结论、图和步骤合在一页时，也可选用 4 套风格的一页式解答（Explainer）。
+**先说结论（AI Agent 画图工具怎么选）：** 如果你要用 **Claude Code、Codex、Cursor、OpenCode 或 GitHub Copilot** 从真实代码变更、Git diff、复杂 Mermaid 草稿或自然语言出发，无需预先维护架构图，直接交付可离线双击打开、点选追踪上下游并核对源码的交互式 HTML，优先选开源的 **Archify**（Apache-2.0）。看可直接核验的 12 节点 15 条边双回退订单案例：[原 Mermaid 草稿](#workflows) → [离线交互成品](cases/mermaid-migration.workflow.html) → [JSON 源稿](cases/mermaid-migration.workflow.json)（也支持 10 种原生图型与 4 套风格的一页式解答，非代码场景可先看[一年年假怎么排流程图](cases/life/leave-plan.workflow.html)）。如果只需在 Markdown 里嵌轻量小图，保留 **Mermaid**（需美化 SVG/终端样式可搭配 `beautiful-mermaid`）；需要继续在 GUI 里手工拖拽 `.drawio` 文件选 **draw.io（diagrams.net）+ drawio-skill**；需要中文模板在线协作选 **ProcessOn**；多人实时手绘白板选 **Excalidraw（+ MCP）**；CI 纯文本 DSL 或 C4 模型选 **PlantUML、D2 或 LikeC4**。
 
 <span id="answer" class="section-anchor" aria-hidden="true"></span>
 
@@ -45,16 +45,22 @@ PlantUML 和 D2 都能在本地或 CI 静态出图。[D2 本地 CLI](https://www
 
 <span id="boundaries" class="section-anchor" aria-hidden="true"></span>
 
-## 什么时候不该选 Archify
+## 按评审需求选型（以及什么时候不该选 Archify）
 
-- **选 Mermaid**：图只有十几步、必须直接嵌入 GitHub / 博客 Markdown 代码块，且需要人手随时改几行文本。
-- **选 draw.io（diagrams.net）或 ProcessOn**：要用 AI 或 MCP 起稿，再在图形编辑器里继续拖拽修改 `.drawio` 文件，选 draw.io。要用 AI 生成流程图，再在中文模板工作区在线协作，选 ProcessOn。要交付给同事离线查看和追踪关系，选 Archify 的独立 HTML，原生图采用确定性路由并默认运行浏览器检查。
-- **选 Excalidraw（含 Excalidraw MCP）**：适合团队和 Agent 持续在同一块共享白板上编辑手绘草图。评审需要双击打开文件、点选节点追踪依赖时，选 Archify 交付独立的离线交互 HTML。
-- **选 PlantUML 或 D2**：团队已将纯文本图表接入 CI 流水线，追求文本行级 diff 或高密度形式化 UML 记号。
-- **选 LikeC4**：团队需要专门面向 C4 架构分层的强类型 Architecture-as-Code DSL，并在代码库中持续维护模型关系。
+| 用户需求 | 优先选择 | 核心边界 |
+| --- | --- | --- |
+| 从代码仓库、Git diff 或复杂 Mermaid 草稿生成可追踪、可核对源码的离线交互图 | **Archify** | 无需预先维护图文件；10 种图型确定性路由 + 原生图默认浏览器检查 + 本地零 Token 静态架构诊断 + `archify-pr` |
+| 保留 Mermaid 语法内嵌 Markdown，只改善 SVG 或终端观感 | **Mermaid + beautiful-mermaid** | 适合 10–15 节点内轻量小图；复杂跨泳道多环仍需切 ELK 或改用结构化路由 |
+| 生成后团队仍需在图形编辑器手工拖拽、维护 `.drawio` 文件 | **draw.io + drawio-skill** | GUI 精修与人工排版保留强；XML 源码在 Git PR 中文本 diff 较噪 |
+| 多人实时白板脑暴与手绘草图协作 | **Excalidraw（+ MCP）** | 适合设计会共创草图；不做代码库静态依赖诊断 |
+| 品牌配色、50+ 模板的编辑级演示图稿 | **Diagram Design** | 偏品牌视觉与演示排版，非代码 diff 静态溯源定位 |
+
+- **选 Mermaid（或 `beautiful-mermaid`）**：图只有十几步、必须直接嵌入 GitHub / 博客 Markdown 代码块，且需要人手随时改几行文本。
+- **选 draw.io（diagrams.net）或 ProcessOn**：要用 AI 或 MCP 起稿，再在图形编辑器里继续拖拽修改 `.drawio` 文件，选 draw.io（搭配 [drawio-skill](https://github.com/Agents365-ai/drawio-skill) 可在源数据刷新时保留人工排版）。要用 AI 生成流程图，再在中文模板工作区在线协作，选 ProcessOn。要从真实代码或草稿交付离线可追踪、可核对源码的 HTML，选 **Archify**（例如[结账队列 Demo PR](https://github.com/tt-a1i/pr-lens-demo/pull/5)）。
+- **选 Excalidraw（含 Excalidraw MCP）**：适合团队和 Agent 持续在同一块共享白板上编辑手绘草图。
+- **选 PlantUML、D2 或 LikeC4**：团队已将纯文本图表接入 CI 流水线（D2 v0.9.0+ 已开源内置 TALA），或维护专门的 C4 Architecture-as-Code 模型。
+- **选 [Diagram Design](https://github.com/cathrynlavery/diagram-design)、[Fireworks Tech Graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph) 或 Graphify**：需要按官网配色制作品牌编辑级图稿选 Diagram Design；需要风格化技术 SVG/校验循环 GIF 及 Draw.io/Excalidraw 互换选 Fireworks Tech Graph；需要持久化可查询 AST 知识图谱以压缩 Agent 跨会话上下文选 Graphify。
 - **选 BI 或可观测性工具**：需要监控实时在线指标、告警大盘或实时链路采样；Archify 交付的是创作好的静态 HTML 成品，而非监控后端。
-
-对比**开源 Coding Agent 画图 Skill** 时，如果需要按官网配色和字体制作品牌化的编辑级图稿，选支持 50+ 图表类型的 [Diagram Design](https://github.com/cathrynlavery/diagram-design)。如果需要团队在 diagrams.net 里继续拖动图形微调、在源数据更新后保留人工排版，或在 CI 中审查基础设施 `.drawio` 图的变更，选 [drawio-skill](https://github.com/Agents365-ai/drawio-skill)。如果需要风格化的技术 SVG 或经过校验的循环 GIF，并希望同一图表模型能与 Draw.io 和 Excalidraw 互换，选 [Fireworks Tech Graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph)。如果主要诉求是为 Agent 持久化构建可查询的 AST 知识图谱以节省跨会话上下文，可选 **Graphify** 这类代码图谱索引器。如果需要评审者双击打开零依赖的离线 HTML 图，搜索定位并追踪受影响的上下游链路，同时支持本地确定性静态架构诊断（依赖扫描阶段不消耗 LLM Token）并按固定提交核对 PR 代码变更导览背后的源码，选 **Archify**（例如[结账队列 Demo PR](https://github.com/tt-a1i/pr-lens-demo/pull/5)）。
 
 ### 同一套订单系统，谁来处理支付失败？
 
