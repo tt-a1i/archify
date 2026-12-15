@@ -228,7 +228,11 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     });
   };
   const routable = new Map([...components].filter(([, box]) => isFinitePoint(box.x, box.y, box.width, box.height)));
-  state.router = makeRouter(routable);
+  // The bank planners supply their own boxes, ports and routes. A search
+  // on the unrelated ranked placement cannot improve any of them.
+  const compactBanks = placementStrategy === 'compact-banks';
+  const banks = compactBanks || placementStrategy === 'paired-banks' || placementStrategy === 'ordered-banks';
+  if (!banks) state.router = makeRouter(routable);
 
   // The ordinary placement passes share this allowance. Larger scenes
   // already spend more on each routing call.
@@ -246,7 +250,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     state.remainingPlacementRoutes -= 1;
     return makeRouter(boxes, bounds, options);
   }
-  if (automaticPositions && !arch.meta?.viewBox) {
+  if (!banks && automaticPositions && !arch.meta?.viewBox) {
     const leaf = placeCrossedLeaf(routable, planningOrder, routingFrames, state.router, routePlacement);
     const sinks = placeCrossedSinks(routable, planningOrder, routingFrames, state.router, routePlacement,
       (boxes, before, after) => preservesDirectedColumns(boxes) && preservesLabels(
@@ -350,7 +354,6 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     && sizedComponents.some(([c, [width]]) =>
       minimumNodeTextWidth(c.label, 8) > brandLabelFitWidth(c, width) - nodeTextFit.horizontalPadding
       || minimumNodeTextWidth(c.sublabel, 10) > width - nodeTextFit.horizontalPadding);
-  const compactBanks = placementStrategy === 'compact-banks';
   function measuredChannels(paired = false, compact = false) {
     const folded = textChannels(arch.components, connections, resolveConnectionComposition, arch.boundaries, {
       paired, compact, ordered: compactBanks || placementStrategy === 'ordered-banks', tight: compactBanks,
@@ -358,7 +361,6 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     return folded && !frameConflicts(folded.next.boxes, folded.next.titles.boundaries)
       && validatesCandidateScene(folded.next, folded.candidate) ? folded : null;
   }
-  const banks = compactBanks || placementStrategy === 'paired-banks' || placementStrategy === 'ordered-banks';
   const measured = banks && connections.every(canRoute)
     ? measuredChannels(true) ?? measuredChannels(true, 'right') ?? measuredChannels(true, 'left') : oversized && measuredChannels();
   if (banks && !measured) return null;

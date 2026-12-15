@@ -1,3 +1,17 @@
+// The end carrying the caption needs its full mask height. The opposite
+// end only needs enough room to distinguish adjacent ports.
+function reservePorts(node, ports, tight = false) {
+  const pitch = t => (t.labelAtEnd ? t.edge.to : t.edge.from) === node.id
+    ? t.labelPitch ?? (t.height + (tight ? 10 : 16)) : t.portPitch ?? (tight ? 18 : 24);
+  const total = ports.reduce((sum, t) => sum + pitch(t), 0);
+  node.height = Math.max(node.height, total + 16);
+  let y = -total / 2;
+  for (const port of ports) {
+    port[port.edge.from === node.id ? 'start' : 'end'] = y + pitch(port) / 2;
+    y += pitch(port);
+  }
+}
+
 // A vertically ordered stack of equal-width cards can use both sides for
 // routes. Each edge gets a horizontal label station and two distinct ports.
 export function sideChannels(nodes, edges, measure) {
@@ -48,14 +62,7 @@ export function sideChannels(nodes, edges, measure) {
       // Farther destinations take the outside port on each half.
       ports.sort((a, b) => Math.sign(offset(a)) - Math.sign(offset(b)) || offset(b) - offset(a)
         || Math.sign(offset(a)) * (b.distance - a.distance));
-      const pitch = t => t.a === i ? t.height + 16 : 24;
-      const total = ports.reduce((n, t) => n + pitch(t), 0);
-      node.height = Math.max(node.height, total + 16);
-      let y = -total / 2;
-      for (const port of ports) {
-        port[port.a === i ? 'start' : 'end'] = y + pitch(port) / 2;
-        y += pitch(port);
-      }
+      reservePorts(node, ports);
     }
   }
   return { cardWidth, extents, channels: new Map(tracks.map(t => [t.edge, t])) };
@@ -68,7 +75,7 @@ export function channelRoute(track, from, to) {
   const sx = from.cx + sign * from.width / 2, sy = from.cy + start, ty = to.cy + end;
   const points = [[sx, sy], [x, sy], [x, ty], [to.cx + (track.across ? -sign : sign) * to.width / 2, ty]];
   const [anchor, baseline] = track.labelAtEnd ? points.at(-1) : points[0];
-  const lx = anchor + (track.labelAtEnd ? -sign : sign) * (width / 2 + 20);
+  const lx = anchor + (track.labelAtEnd && track.across ? -sign : sign) * (width / 2 + 20);
   const label = { lx, ly: baseline + 3, x: lx - width / 2, y: baseline - height / 2, width, height, parts };
   return { fromSide: side, toSide: track.across ? (sign > 0 ? 'left' : 'right') : side, points, label };
 }
@@ -131,47 +138,28 @@ export function pairedChannels(banks, edges, measure, ordered = false, sharedRai
       ports.sort((a, b) => across ? peer(a) - peer(b)
         : Math.sign(offset(a)) - Math.sign(offset(b)) || offset(b) - offset(a)
           || Math.sign(offset(a)) * (b.distance - a.distance));
-      const pitch = t => (t.labelAtEnd ? t.edge.to : t.edge.from) === node.id ? t.height + (tight ? 10 : 16) : tight ? 18 : 24;
-      const total = ports.reduce((sum, t) => sum + pitch(t), 0);
-      node.height = Math.max(node.height, total + 16);
-      let y = -total / 2;
-      for (const port of ports) {
-        port[port.edge.from === node.id ? 'start' : 'end'] = y + pitch(port) / 2;
-        y += pitch(port);
-      }
+      reservePorts(node, ports, tight);
     }
   }
   if (ordered) orderTracks(cross, gap, (id, dy) => ranks.get(id) + Math.atan(dy / 64) / Math.PI);
   return { channels, extents, gap, cardWidth: width };
 }
 
-// A horizontal leg crosses another link's vertical track iff its port
-// height falls inside that track's open interval. With two banks the
-// pair cost depends only on which track is leftmost. Sort using the
-// actual port offsets, then remove avoidable double intersections.
+// Ascending tracks bend from the top down, descending tracks from the
+// bottom up. For two overlapping spans with the same endpoint order this
+// puts the nested elbows on the inside. An inversion crosses exactly once
+// regardless of which track bends first.
 function orderTracks(tracks, gap, height) {
-  const left = t => t.sign > 0 ? t.distance : gap - t.distance;
-  tracks.sort((a, b) => left(a) - left(b));
-  const slots = tracks.map(left);
-  const spans = new Map(tracks.map(t => {
-    const a = height(t.edge.from, t.start);
-    const b = height(t.edge.to, t.end);
-    return [t, t.sign > 0 ? [a, b] : [b, a]];
-  }));
-  const inside = (y, [a, b]) => (y - a) * (y - b) < 0;
-  const cost = (a, b) => Number(inside(spans.get(b)[0], spans.get(a)))
-    + Number(inside(spans.get(a)[1], spans.get(b)));
-  for (let i = 1; i < tracks.length; i++) {
-    const current = tracks[i];
-    let delta = 0, best = 0, at = i;
-    for (let j = i - 1; j >= 0; j--) {
-      delta += cost(current, tracks[j]) - cost(tracks[j], current);
-      if (delta < best) { best = delta; at = j; }
-    }
-    tracks.splice(i, 1);
-    tracks.splice(at, 0, current);
-  }
-  tracks.forEach((t, i) => { t.distance = t.sign > 0 ? slots[i] : gap - slots[i]; });
+  const slots = tracks.map(t => t.sign > 0 ? t.distance : gap - t.distance).sort((a, b) => a - b);
+  const order = tracks.map(track => {
+    const a = height(track.edge.from, track.start);
+    const b = height(track.edge.to, track.end);
+    const [left, right] = track.sign > 0 ? [a, b] : [b, a];
+    const direction = right > left ? 1 : -1;
+    return { track, direction, rank: -direction * left };
+  });
+  order.sort((a, b) => a.direction - b.direction || a.rank - b.rank);
+  order.forEach(({ track }, i) => { track.distance = track.sign > 0 ? slots[i] : gap - slots[i]; });
 }
 
 // Repeat with the actual baselines. Tall cards, uneven rows and frames

@@ -25,9 +25,7 @@ function stackBanks(boxes, frames, connections, hubs) {
     const group = frame.wraps.slice();
     if (frame !== center) group.sort((a, b) => order(a) - order(b));
     const width = Math.max(...group.map(id => boxes.get(id).width));
-    // Target stubs carry 14px label plates and need more space than ports.
-    const pitch = frame === center ? 11 : 21;
-    const heights = group.map(id => Math.max(boxes.get(id).height, peers.get(id).length * pitch + 10));
+    const heights = group.map(id => boxes.get(id).height);
     const gap = Math.max(26, (680 - heights.reduce((a, b) => a + b)) / (group.length - 1));
     let y = 84;
     group.forEach((id, i) => {

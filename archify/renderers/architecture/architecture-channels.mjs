@@ -106,6 +106,69 @@ function arrangeBanks(cards, cut, edges, frames = [], sweepRanks = false) {
   return best;
 }
 
+// Label stations occupy the row, not the card. Fold the outermost ports
+// around the corners in order so their short vertical stems never cross.
+function fitPorts(box, channels, framed) {
+  let height = box.height;
+  const groups = new Map();
+  for (const track of channels.values()) {
+    const { from, to } = track.edge;
+    if (from !== box.id && to !== box.id) continue;
+    const key = from === box.id ? 'start' : 'end';
+    if (Math.abs(track[key]) <= box.height / 2 - 8) continue;
+    const sign = key === 'end' && track.across ? -track.sign : track.sign;
+    const direction = Math.sign(track[key]);
+    const corner = sign * 2 + direction;
+    if (!groups.has(corner)) groups.set(corner, []);
+    groups.get(corner).push({ track, key, sign, direction, offset: Math.abs(track[key]) });
+  }
+  for (const ports of groups.values()) {
+    ports.sort((a, b) => a.offset - b.offset);
+    const shift = Math.max(0, box.height / 2 + (framed ? 40 : 20) - ports[0].offset);
+    const pitch = Math.min(22, (box.width / 2 - 7) / ports.length);
+    for (const [i, { track, key, sign, direction, offset }] of ports.entries()) {
+      track[key] = direction * (offset + shift);
+      track[key + 'Corner'] = {
+        x: box.cx + sign * (box.width / 2 - pitch * (i + 1)), direction,
+      };
+      const label = (track.labelAtEnd ? 'end' : 'start') === key;
+      height = Math.max(height, 2 * (offset + shift) + (label ? track.height : 0) + 12);
+    }
+  }
+  return height;
+}
+
+function attachCorner(points, box, corner, start) {
+  const { x, direction } = corner;
+  const tip = [x, box.cy + direction * box.height / 2];
+  points.at(start ? 0 : -1)[0] = x;
+  if (start) points.unshift(tip);
+  else points.push(tip);
+  return direction > 0 ? 'bottom' : 'top';
+}
+
+// Slide a whole bank, preserving local order and label clearance. An
+// inter-bank jog either disappears or needs room for two rounded bends.
+function alignBanks(banks, boxes, channels) {
+  const deltas = [];
+  for (const { sign, edge, across, start, end } of channels.values()) {
+    if (across) deltas.push(sign * (boxes.get(edge.from).cy + start - boxes.get(edge.to).cy - end));
+  }
+  const steps = [0, ...deltas.flatMap(d => [d, d - 16, d + 16])];
+  let shift = 0, best = Infinity;
+  for (const step of steps) {
+    if (Math.abs(step) > 100) continue;
+    const spans = deltas.map(d => Math.abs(d - step));
+    if (spans.some(d => d && d < 16)) continue;
+    const cost = Math.abs(step) * 2 + spans.reduce((sum, d) => sum + (d ? 64 + d : 0), 0);
+    if (cost < best) { shift = step; best = cost; }
+  }
+  for (const box of banks[Number(shift > 0)]) {
+    box.y += Math.abs(shift);
+    box.cy += Math.abs(shift);
+  }
+}
+
 export function textChannels(components, connections, compose, frames = [], { paired, compact, ordered, tight }) {
   // Keep primary titles to three baselines. Include the icon rail when
   // growing the card, reserving the rest of the width for both channels.
@@ -113,15 +176,19 @@ export function textChannels(components, connections, compose, frames = [], { pa
     Math.ceil(minimumNodeTextWidth(c.label, 14) * 1.05 / 2) + 48)));
   const depth = Math.max(0, ...components.map(c => frames.filter(f => f.wraps.includes(c.id)).length));
   const inset = depth * 36;
-  const cards = groupFrames(components, frames).map(c => ({ ...c, width, height: 76 }));
+  const cards = groupFrames(components, frames).map(c => ({ ...c, width, height: 0 }));
   const boxes = new Map(cards.map(c => [c.id, c]));
+  const degree = new Map(cards.map(c => [c.id, connections.filter(e => e.from === c.id || e.to === c.id).length]));
   const stationUnits = paired ? 16 : depth ? 22 : 28;
   const measure = edge => {
     const parts = stationLines(edge.label, stationUnits);
     const width = Math.ceil(Math.max(0, ...parts.map(line => minimumNodeTextWidth(line, 11) * 1.05)));
     const height = parts.length * 16 + 6;
     const mask = Math.max(width + 16, 2 * height, parts.length > 1 ? 112 : 0);
-    return { parts, width: mask + inset + changeEdgeLabelExtraWidth(edge), height };
+    // Put local captions by the less crowded end. The rails between
+    // banks have their own shared reservation and choose a side together.
+    return { parts, width: mask + inset + changeEdgeLabelExtraWidth(edge), height, portPitch: 15, labelPitch: height + 6,
+      labelAtEnd: degree.get(edge.to) < degree.get(edge.from) };
   };
   // Do not split a frame across banks. Prefer a cut that balances the
   // banks while keeping as many links as possible within each bank.
@@ -179,8 +246,11 @@ export function textChannels(components, connections, compose, frames = [], { pa
     return 28 + changes.length * 36;
   }
   let top = 36 + inset;
+  const heights = new Map();
   for (const [index, box] of cards.entries()) {
     if (index === cut) top = 52 + inset;
+    const reserved = box.height;
+    box.height = 76;
     const rows = componentTextRows(box);
     // Limit each title line to the standard 256px card measure.
     rows.rows.title.limit = Math.min(256, rows.rows.title.limit);
@@ -189,10 +259,12 @@ export function textChannels(components, connections, compose, frames = [], { pa
     box.channelRows = rows;
     box.x = Math.max(extents[0], inset) + 24 + (index < cut ? 0 : width + gap);
     box.cx = box.x + box.width / 2;
+    const height = Math.max(reserved, fitPorts(box, channels, inset));
+    heights.set(box, height);
     if (!compact) {
-      box.y = top;
-      box.cy = top + box.height / 2;
-      top += box.height + rowGap(box, cards[index + 1]);
+      box.cy = top + height / 2;
+      box.y = box.cy - box.height / 2;
+      top += height + rowGap(box, cards[index + 1]);
     }
   }
   if (compact) {
@@ -200,32 +272,36 @@ export function textChannels(components, connections, compose, frames = [], { pa
     let y = 36 + inset;
     for (let i = 0; i < Math.max(...banks.map(b => b.length)); i++) {
       const pair = banks.map(b => b[i]).filter(Boolean);
-      const height = Math.max(...pair.map(c => c.height));
+      const height = Math.max(...pair.map(c => heights.get(c)));
       for (const [j, box] of pair.entries()) {
-        if (!tight) box.height = height;
         box.cy = y + j * 20 + height / 2;
         box.y = box.cy - box.height / 2;
       }
       y += height + Math.max(...banks.filter(bank => bank[i]).map(bank => rowGap(bank[i], bank[i + 1])));
     }
-    const bottoms = banks.map(bank => bank.at(-1).y + bank.at(-1).height);
+    const bottoms = banks.map(bank => bank.at(-1).cy + heights.get(bank.at(-1)) / 2);
     for (const [i, bank] of banks.entries()) {
       const delta = Math.floor((Math.max(...bottoms) - bottoms[i]) / 2);
       for (const box of bank) { box.y += delta; box.cy += delta; }
     }
   }
+  if (paired) alignBanks(banks, boxes, channels);
   if (ordered) refineTracks(channels, gap, id => boxes.get(id).cy);
   const paths = new Map();
   for (const [edge, track] of channels) {
-    const { points, label, fromSide, toSide } = channelRoute(track, boxes.get(edge.from), boxes.get(edge.to));
+    const from = boxes.get(edge.from), to = boxes.get(edge.to);
+    const { points, label, fromSide, toSide } = channelRoute(track, from, to);
+    if (track.across && points[0][1] === points.at(-1)[1]) points.splice(1, 2);
     if (inset) {
       // Station reservation includes the frame rim. Keep the actual
       // opaque caption entirely outside it.
       label.width -= inset;
-      label.lx += (track.labelAtEnd ? -track.sign : track.sign) * inset / 2;
+      label.lx += (track.labelAtEnd && track.across ? -track.sign : track.sign) * inset / 2;
       label.x = label.lx - label.width / 2;
     }
-    paths.set(edge, { points, d: connectorPath(points), station: label, side: fromSide, toSide });
+    const side = track.startCorner ? attachCorner(points, from, track.startCorner, true) : fromSide;
+    const end = track.endCorner ? attachCorner(points, to, track.endCorner, false) : toSide;
+    paths.set(edge, { points, d: connectorPath(points), station: label, side, toSide: end });
   }
   const router = { pathFor: edge => paths.get(edge), connectionEndpointSide: (edge, end) => end === 'target' ? paths.get(edge).toSide : paths.get(edge).side };
   const next = compose(boxes, router.pathFor);
