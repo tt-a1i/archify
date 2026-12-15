@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1833,
+  "author": "amirrezasalamat",
+  "title": "fix(explainer): preserve reading order across columns in measured board layout",
+  "mergedAt": "2026-12-15T16:44:16Z",
+  "mergeCommit": "cc606a48839d8a97e9576765962d2284cb8d0291",
+  "url": "https://github.com/tt-a1i/archify/pull/1833"
+}
