@@ -1042,6 +1042,17 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
   }
 
   function buildRelationshipPlan(scene, reservedSides) {
+    if (layoutState.stack) {
+      const pathFor = edge => layoutState.stack.paths.get(edge);
+      for (const route of layoutState.stack.paths.values()) route.d = roundedPath(route.points, 8);
+      const plan = finishPlan(scene, { pathFor, inferredSides: pathFor,
+        connectionEndpointSide: e => pathFor(e).fromSide, trunkAssignments: new Map() });
+      for (const edge of relationships) {
+        const { lx, ly } = pathFor(edge).label;
+        if (edge.label) plan.resolvedLabelPoints.set(edge, [lx, ly]);
+      }
+      return plan;
+    }
     if (reservedSides) {
       return planRelationships(scene, { reservedSides, fan: true }, depthOrderedPorts(scene.entities));
     }

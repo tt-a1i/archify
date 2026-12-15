@@ -1,3 +1,4 @@
+import { stackedRoutes } from '../shared/stacked-routes.mjs';
 import { leaderCaptions } from './leader-captions.mjs';
 import { identifierLines } from '../shared/identifier-lines.mjs';
 import { serpentine } from './serpentine.mjs';
@@ -1921,6 +1922,30 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
         validateLayout();
         return { renderSvg, hasVisibleLegend: legendEntries.length > 0 };
       }
+    }
+    // Shared exits, return cycles and side-to-side transitions cannot
+    // use the paired-row layout. Allocate dedicated side channels.
+    for (const measure of [244, 192, 144]) {
+      for (const state of snapshot) Object.assign(states.get(state.id), state);
+      for (const edge of transitions) captions.set(edge, measureCaption(edge, measure, true, 12));
+      const result = stackedRoutes([...states.values()], mainPath, transitions, e => captions.get(e), mainPath[0]);
+      if (!result) break;
+      const routes = new Map(), placedLabels = new Map(), paths = new Map();
+      for (const [edge, { points, segment = 0, label }] of result.paths) {
+        routes.set(edge, { points, segment, labelMode: 'on' });
+        paths.set(edge, drawnTransition(edge, points));
+        if (hasLabel(edge)) placedLabels.set(edge, { ...label, onRoute: true,
+          cx: label.x + label.width / 2, cy: label.y + label.height / 2 });
+      }
+      const next = { routes, placedLabels, contentRight: result.contentRight, contentBottom: result.contentBottom,
+        frames: [], junctions: [], unplacedLabels: [], degradationRung: 3 };
+      const width = widthFor(next);
+      const size = [width, heightWithLegend(next.contentBottom, legendFor(width))];
+      if (!routeSceneIsClear(next, size, paths)) continue;
+      geometry = next;
+      viewBox = size;
+      validateLayout();
+      return { renderSvg, hasVisibleLegend: legendEntries.length > 0 };
     }
     for (const state of snapshot) Object.assign(states.get(state.id), state);
     for (const [edge, caption] of oldCaptions) captions.set(edge, caption);

@@ -250,7 +250,7 @@ export function createArchitectureOutput({
     // A complete repository architecture is allowed to use normal page scroll;
     // keep its common-desktop text at a comfortable reading size instead of
     // shrinking a semantically rich graph to the universal emergency floor.
-    const readerMinimumText = arch.meta?.viewBox ? '' : ` data-reader-min-text="${ARCHITECTURE_TEXT_FLOOR.detail}"`;
+    const readerMinimumText = arch.meta?.viewBox ? '' : ` data-reader-min-text="${ARCHITECTURE_TEXT_FLOOR.detail + (composition.channelFont ? 0.1 : 0)}"`;
     const readerPrimaryText = arch.meta?.viewBox ? '' : ' data-reader-primary-text="14"';
     return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}${composition.channelFont || [...composition.boxes.values()].some(c => c.channelRows) ? ' data-degradation-rung="1"' : ''}>
 ${svgAccessibleText(arch.meta, 'architecture')}

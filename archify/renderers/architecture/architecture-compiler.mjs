@@ -313,16 +313,18 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   }
   // A single-line title that exceeds its measured rail cannot be
   // repaired by trying another edge order. Measure wrapped cards first.
-  const canFold = inferredStructure && qualityProfile === 'showcase' && !arch.boundaries?.length
+  const canFold = inferredStructure && qualityProfile === 'showcase'
+    && (!arch.boundaries?.length || rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1')
     && !arch.components.some(c => c.size) && connections.length > 0 && connections.length <= 64
     && connections.every(c => canRoute(c) && c.from !== c.to);
-  const oversized = canFold && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1'
+  const oversized = canFold && !arch.boundaries?.length && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1'
     && sizedComponents.some(([c, [width]]) =>
       minimumNodeTextWidth(c.label, 8) > brandLabelFitWidth(c, width) - nodeTextFit.horizontalPadding
       || minimumNodeTextWidth(c.sublabel, 10) > width - nodeTextFit.horizontalPadding);
   function measuredChannels() {
-    const folded = textChannels(arch.components, connections, resolveConnectionComposition);
-    return folded && validatesCandidateScene(folded.next, folded.candidate) ? folded : null;
+    const folded = textChannels(arch.components, connections, resolveConnectionComposition, arch.boundaries);
+    return folded && !frameConflicts(folded.next.boxes, folded.next.titles.boundaries)
+      && validatesCandidateScene(folded.next, folded.candidate) ? folded : null;
   }
   const measured = oversized && measuredChannels();
   if (measured) {
@@ -378,7 +380,9 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   let finished = state.placementSettled
     ? { next: state.automaticComposition, candidate: state.router }
     : refinePlacement();
-  if (canFold && !oversized && needsTextChannels(finished.next)) {
+  if (canFold && !oversized && (needsTextChannels(finished.next)
+      || (rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1'
+        && !validatesCandidateScene(finished.next, finished.candidate)))) {
     finished = measuredChannels() ?? finished;
   }
   const { next: planned, candidate: finishedRouter } = finished;

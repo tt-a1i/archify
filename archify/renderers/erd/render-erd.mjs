@@ -34,8 +34,8 @@ function preferFlowedDomains(tables, selected, compile) {
   return crossings(flowed) <= crossings(selected) ? flowed : selected;
 }
 
-export function compileErd(er, { template, sourceEvidence, discoverFixes = true, fan, flow, cells = fan?.cells, foldLabels = false, transpose = false }) {
-  const layoutState = createErdLayout({ er, template, sourceEvidence, discoverFixes, cells, fan, flow, foldLabels, transpose });
+export function compileErd(er, { template, sourceEvidence, discoverFixes = true, fan, flow, cells = fan?.cells, foldLabels = false, transpose = false, stacked = false }) {
+  const layoutState = createErdLayout({ er, template, sourceEvidence, discoverFixes, cells, fan, flow, foldLabels, transpose, stacked });
   if (layoutState.placements) {
     let selected = selectGridPlan(layoutState.placements, placement =>
       compileErd(er, { template, sourceEvidence, discoverFixes, foldLabels, cells: placement }));
@@ -43,7 +43,6 @@ export function compileErd(er, { template, sourceEvidence, discoverFixes = true,
     selected = preferFlowedDomains(er.entities, selected, cells =>
       compileErd(er, { template, sourceEvidence, discoverFixes, foldLabels, cells, flow: true }));
     if (!foldLabels && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1'
-        && selected.relationships.some(e => layoutState.captionLines(e.label, true).length > 1)
         && !selected.automaticGridFits({ rankCrossings: true })) {
       const retry = compileErd(er, { template, sourceEvidence, discoverFixes, foldLabels: true });
       if (retry.automaticGridFits() && !retry.gridConflicts()) return retry;
@@ -62,6 +61,25 @@ export function compileErd(er, { template, sourceEvidence, discoverFixes = true,
           return retry;
         }
       }
+    }
+    // Keep each domain contiguous. Place the two busiest domains at
+    // opposite ends so shared foreign keys can use opposite channels.
+    if (foldLabels && selected.relationships.every(e => e.from !== e.to)
+        && !selected.automaticGridFits({ rankCrossings: true })) {
+      const groups = new Map();
+      for (const table of er.entities) {
+        const key = table.tag || table;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(table);
+      }
+      const degree = group => selected.relationships.filter(e =>
+        group.some(t => t.id === e.from || t.id === e.to)).length;
+      const ordered = [...groups.values()].sort((a, b) => degree(b) - degree(a));
+      if (ordered.length > 1) ordered.push(...ordered.splice(1, 1));
+      const tables = ordered.flat();
+      const cells = er.entities.map(table => ({ row: tables.indexOf(table), col: 0 }));
+      const retry = compileErd(er, { template, sourceEvidence, discoverFixes, cells, foldLabels, stacked: true });
+      if (Number.isFinite(retry.fanCost())) return retry;
     }
     const alternatives = [...fanGrids(er.entities, selected.relationships, er.layout?.entityW)];
     if (!alternatives.length || Number.isFinite(selected.fanCost())) return selected;

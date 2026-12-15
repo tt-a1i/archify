@@ -441,7 +441,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   const participantHeight = wrap ? Math.max(60, ...[...participantLines.values()].map(
     p => 36 + p.title.length * 18 + p.detail.length * 16)) : 60;
   if (reflow) {
-    sequence = reflowTimeline(sequence, 82 + participantHeight, message => {
+    sequence = reflowTimeline(sequence, 82 + participantHeight + (sequence.segments?.length ? 28 : 0), message => {
       const gap = noteGeometry(message);
       return { above: 20 + extraHeight(message), below: gap ? measureNote(message, gap, noteFontSize).bottom - message.y : 6 };
     });
@@ -1874,15 +1874,18 @@ export function renderSequence(sequence, {
 } = {}) {
   const result = evaluateSequence(sequence, { discoverFixes, qualityProfile });
   const { svg, error } = result;
-  if (!error) return svg;
+  // The strip above a segment must clear the participant headers too.
+  const headerConflict = sequence.segments?.some(s => s.from < 82 + 60 + 22);
+  if (!error && !headerConflict) return svg;
   if (rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1' && !sequence.meta?.viewBox && !sequence.meta?.column_fit
       && qualityProfile === 'showcase' && !sequence.activations?.some(a => a.to <= a.from)
       && !sequence.segments?.some(s => s.to <= s.from)) {
-    for (const reflow of [false, true]) {
+    for (const reflow of headerConflict ? [true] : [false, true]) {
       const next = evaluateSequence(sequence, { qualityProfile, wrap: true, reflow });
       if (!next.error && (!result.hasVisibleLegend || next.hasVisibleLegend)) return next.svg;
     }
   }
+  if (!error) return svg;
   const diagnostics = error.archifyDiagnostics;
   if (!discoverFixes) throw error;
   const template = customTemplate === undefined

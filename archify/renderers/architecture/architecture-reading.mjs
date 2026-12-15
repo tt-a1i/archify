@@ -37,6 +37,13 @@ export function readingCard(card, layout, fonts) {
   for (const [key, row] of Object.entries(rows)) {
     const floor = key === 'title' ? fonts.title : fonts.detail;
     if (row.font >= floor) continue;
+    // Stacked cards already reserve one baseline per line. Re-fitting a
+    // whole row as one string destroys those offsets when the reader font
+    // grows by a fraction of a pixel after the final bounds are known.
+    if (card.channelRows && row.leading >= floor * 1.3 && row.parts) {
+      row.font = floor;
+      continue;
+    }
     const fitted = fitCardText(row.text, row.limit, floor, floor);
     const next = { ...row, ...fitted, parts: undefined };
     rows[key] = next;

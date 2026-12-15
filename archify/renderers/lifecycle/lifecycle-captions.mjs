@@ -44,13 +44,13 @@ function wrap(text, limit) {
   return lines;
 }
 
-export function measureCaption(edge, maxWidth = Infinity, identifiers = false) {
+export function measureCaption(edge, maxWidth = Infinity, identifiers = false, lines = 3) {
   const padding = 12 + changeEdgeLabelExtraWidth(edge);
   const available = maxWidth - padding;
-  const split = identifiers ? identifierLines : wrap;
+  const split = identifiers ? (text, units) => identifierLines(text, units, lines) : wrap;
   const labels = split(edge.label, Math.floor(available / (LABEL_FONT * 0.6)));
   const notes = split(edge.note, Math.floor(available / (NOTE_FONT * 0.6)));
-  if (!labels || !notes || labels.length + notes.length > MAX_LINES) {
+  if (!labels || !notes || labels.length + notes.length > Math.max(MAX_LINES, lines)) {
     // Give a dense caption extra horizontal room before falling back to its
     // natural width. Bound both the number of trials and the text we segment.
     const wider = available > 0 && maxWidth < MAX_WRAP_WIDTH ? Math.min(MAX_WRAP_WIDTH, Math.ceil(maxWidth * 1.25)) : Infinity;
