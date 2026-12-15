@@ -1,0 +1,282 @@
+// A frame occupies consecutive ranks. Unframed callers and dependencies can
+// then sit immediately above and below it, facing the services they use.
+function regions(nodes, frames) {
+  if (!frames.length) return [nodes];
+  const above = [], below = [];
+  for (const node of nodes) {
+    if (node.frame) continue;
+    const calls = node.out.filter(peer => peer.frame).length;
+    const receives = node.in.filter(peer => peer.frame).length;
+    const source = calls > receives || (calls === receives && node.out.length && (!node.in.length || node.out[0].index > node.index));
+    (source ? above : below).push(node);
+  }
+  const groups = frames.map(frame => nodes.filter(n => n.frame === frame));
+  function priority(group) {
+    let score = 0;
+    for (const node of group) {
+      score += node.out.filter(n => n.frame && n.frame !== node.frame).length;
+      score -= node.in.filter(n => n.frame && n.frame !== node.frame).length;
+    }
+    return score;
+  }
+  groups.sort((a, b) => Number(b.includes(nodes[0])) - Number(a.includes(nodes[0])) || priority(b) - priority(a));
+  return [above, ...groups, below].filter(group => group.length);
+}
+
+export function architectureGraph(arch) {
+  const frames = arch.boundaries ?? [];
+  const byId = new Map(arch.components.map(({ id }, index) => [id, { id, index, in: [], out: [] }]));
+  if (byId.size !== arch.components.length) return;
+  for (const frame of frames) {
+    if (!frame.wraps?.length) return;
+    for (const id of frame.wraps) {
+      const node = byId.get(id);
+      if (!node || node.frame) return;
+      node.frame = frame;
+    }
+  }
+  const links = [];
+  for (const edge of arch.connections) {
+    const a = byId.get(edge.from), b = byId.get(edge.to);
+    if (!a || !b || a === b) return;
+    if (!a.out.includes(b)) {
+      a.out.push(b);
+      b.in.push(a);
+    }
+    const other = links.find(link => link.a === a && link.b === b || link.a === b && link.b === a);
+    if (other) {
+      other.repeated++;
+      if (other.a === b) other.reciprocal = true;
+    } else links.push({ a, b, repeated: 0, reciprocal: false, main: edge.variant === 'emphasis' });
+  }
+  const nodes = [...byId.values()];
+  for (const n of nodes) {
+    n.source = !n.in.length && n.out.length > 0;
+    n.sink = !n.out.length && n.in.length > 0;
+  }
+  return { nodes, links, groups: regions(nodes, frames) };
+}
+
+function side(a, b, p) {
+  return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+}
+
+// Compare cheap projections before doing any text layout or routing. Give
+// priority to a visible entry, forward edges and uncluttered short spans.
+// A straight shot through a third card will need at least two extra turns.
+function cost({ nodes, links }, cols, flow) {
+  let total = 0;
+  for (const n of nodes) {
+    if (n.source) total += 25 * n.y;
+    if (n.index === 0 && !n.sink) total += 85 * n.y;
+    total += Math.abs(2 * n.x + 1 - cols) * 4;
+    if (!n.index) total += n.x * 8;
+  }
+  for (let i = 0; i < links.length; i++) {
+    const { a, b, repeated, reciprocal, main } = links[i];
+    const dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y);
+    const span = dx * 1.6 + dy;
+    total += span * (11 + repeated * 5) + span * span * 1.5;
+    if (dx && dy) total += 8;
+    if (repeated > 0) total += (dx + dy - 1) * 140 * repeated + (dx && cols > 4 ? 65 : 0);
+    if (repeated > 1 && dy && cols <= 4) total += 240;
+    if (!reciprocal) {
+      const backward = a.y > b.y ? 110 : a.y === b.y ? (a.x > b.x ? 94 : cols > 4 ? 42 : 26) : 0;
+      total += backward * flow * (main ? 1.6 : 1);
+    }
+    if (dx > 1 || dy > 1) {
+      for (const p of nodes) {
+        if (p === a || p === b || (a.x - p.x) * (b.x - p.x) > 0 || (a.y - p.y) * (b.y - p.y) > 0) continue;
+        const area = Math.abs(side(a, b, p));
+        if (!area) total += 85;
+        else if (area < 0.4 * span) total += 17;
+      }
+    }
+    for (let j = 0; j < i; j++) {
+      const { a: u, b: v } = links[j];
+      if (side(a, b, u) * side(a, b, v) < 0 && side(u, v, a) * side(u, v, b) < 0) total += 170;
+    }
+  }
+  return total;
+}
+
+function cells(items, lanes, height, start) {
+  return Array.from({ length: lanes.length * height }, (_, i) => {
+    const node = items[i] ?? {};
+    node.x = lanes[i % lanes.length];
+    node.y = start + Math.floor(i / lanes.length);
+    return node;
+  });
+}
+
+function frameBands({ groups }, lanes, extra) {
+  let start = 0;
+  return groups.map(group => {
+    const count = Math.ceil(group.length / lanes.length);
+    const dense = group.length >= 4 && group.length / count > 0.6 * lanes.length;
+    const height = count + (dense && (group[0].frame || groups.length === 1) ? extra : 0);
+    const band = cells(group, lanes, height, start);
+    start += height;
+    return band;
+  });
+}
+
+// Keep outside services beside the frame they serve. A small third frame
+// can also sit beside the other two without breaking its membership.
+function sideBands({ nodes, groups }, lanes, extra, left) {
+  const owners = groups.filter(g => g[0].frame);
+  if (!owners.length) return;
+  const free = nodes.filter(n => !n.frame);
+  const top = free.filter(n => !n.index || (n.source && n.out.length > 1));
+  const side = free.filter(n => !top.includes(n));
+  if (!side.length && owners.length >= 3) {
+    const small = [...owners].sort((a, b) => a.length - b.length)[0];
+    if (small.length * 4 > nodes.length) return;
+    owners.splice(owners.indexOf(small), 1);
+    side.push(...small);
+  }
+  if (!side.length || top.length > lanes.length) return;
+  const outside = side.length >= 6 ? [0, lanes.at(-1)] : [left ? 0 : lanes.at(-1)];
+  const inside = lanes.filter(lane => !outside.includes(lane));
+  const bands = [];
+  if (top.length) bands.push(cells(top, lanes, 1, 0));
+  const start = bands.length;
+  let y = start;
+  for (const group of owners) {
+    const add = group.length >= 6 && extra > 0 ? 1 : 0;
+    extra -= add;
+    const height = Math.ceil(group.length / inside.length) + add;
+    bands.push(cells(group, inside, height, y));
+    y += height;
+  }
+  bands.push(cells(side, outside, Math.max(y - start, Math.ceil(side.length / outside.length)), start));
+  return bands;
+}
+
+export function compactRanks(graph, cols, extra, flow, seed, side = false) {
+  const lanes = Array.from({ length: cols }, (_, i) => i);
+  const bands = side ? sideBands(graph, lanes, extra, seed % 2) : frameBands(graph, lanes, extra);
+  if (!bands) return;
+  function swap(a, b) {
+    const x = a.x, y = a.y;
+    a.x = b.x; a.y = b.y;
+    b.x = x; b.y = y;
+  }
+  // A fixed cooling schedule permits an exchange that temporarily costs
+  // more, e.g. moving a whole branch across its parent one node at a time.
+  let state = 9311 + 73 * seed;
+  function random() {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  }
+  const steps = side ? 4400 : 3000;
+  const snapshot = () => graph.nodes.map(({ id, x, y, frame }) => ({ id, x, y, frame }));
+  let previous = cost(graph, cols, flow), best = previous, result = snapshot();
+  for (let i = 0; i < steps; i++) {
+    const band = bands[Math.floor(random() * bands.length)];
+    const a = band[Math.floor(random() * band.length)], b = band[Math.floor(random() * band.length)];
+    if (a === b || !a.id && !b.id) continue;
+    swap(a, b);
+    const score = cost(graph, cols, flow);
+    if (score < best) {
+      result = snapshot();
+      best = score;
+    }
+    const temperature = 60 * (1 - i / steps) ** 2;
+    if (score <= previous || random() < Math.exp((previous - score) / temperature)) previous = score;
+    else swap(a, b);
+  }
+  const levels = [...new Set(result.map(n => n.y))].sort((a, b) => a - b);
+  return levels.map(y => result.filter(n => n.y === y).sort((a, b) => a.x - b.x));
+}
+
+// Ignore the return half of a request/reply while ranking. Start with
+// callers, admitting the earliest ready vertex in declaration order. A
+// feedback arc closes an already visited loop and cannot deepen its entry.
+function depths(group) {
+  const todo = new Set(group), ordered = [];
+  while (todo.size) {
+    let best = Infinity, first;
+    for (const node of todo) {
+      const unmet = node.in.filter(n => todo.has(n) && !node.out.includes(n)).length;
+      if (unmet < best) {
+        best = unmet;
+        first = node;
+      }
+    }
+    todo.delete(first);
+    first.depth = Math.max(0, ...first.in.filter(n => ordered.includes(n) && !first.out.includes(n)).map(n => n.depth + 1));
+    ordered.push(first);
+  }
+  // A caller with no other work belongs next to its first consumer.
+  for (const node of ordered.reverse()) {
+    if (node.depth || node.index === 0) continue;
+    const later = node.out.filter(n => group.includes(n) && n.depth > 0);
+    if (later.length) node.depth = Math.max(0, Math.min(...later.map(n => n.depth)) - 1);
+  }
+  return Math.max(...group.map(n => n.depth)) + 1;
+}
+
+export function layeredRanks(graph, cols, relax) {
+  const { nodes, groups, links } = graph;
+  const rows = [];
+  for (const group of groups) {
+    const depth = depths(group);
+    const min = Math.ceil(group.length / cols);
+    const count = Math.max(min, Math.min(depth, min + relax));
+    const bands = Array.from({ length: count }, () => []);
+    for (const n of group) {
+      const y = depth <= 1 ? 0 : Math.round(n.depth * (count - 1) / (depth - 1));
+      const closest = bands.map((band, i) => band.length === cols ? Infinity : Math.abs(i - y));
+      bands[closest.indexOf(Math.min(...closest))].push(n);
+    }
+    for (const [i, row] of bands.entries()) {
+      if (!row.length) continue;
+      const prior = rows.at(-1);
+      if (i && prior && relax <= 2 && row.length + prior.length <= Math.min(3, cols - 1) && prior[0].frame === row[0].frame) {
+        prior.push(...row);
+      } else rows.push(row);
+    }
+  }
+  for (const [i, row] of rows.entries()) row.forEach((n, j) => {
+    n.x = j + (cols - row.length) / 2;
+    n.y = i;
+  });
+  const average = (n, dir) => {
+    const neighbors = [...n.in, ...n.out].filter(p => (p.y - n.y) * dir > 0);
+    if (!neighbors.length) return n.x;
+    return neighbors.reduce((sum, p) => sum + p.x, 0) / neighbors.length;
+  };
+  for (const dir of [-1, 1, -1]) {
+    for (const row of dir > 0 ? [...rows].reverse() : rows) {
+      row.sort((a, b) => average(a, dir) - average(b, dir));
+      row.forEach((n, j) => { n.x = j + (cols - row.length) / 2; });
+    }
+  }
+  // Slide or exchange neighbors while keeping the rank intact.
+  let best = cost(graph, cols, 2);
+  for (let pass = 0; pass < 4; pass++) {
+    const previous = best;
+    for (const row of rows) {
+      for (const n of row) {
+        for (const p of row) {
+          if (p === n) continue;
+          [p.x, n.x] = [n.x, p.x];
+          const score = cost(graph, cols, 2);
+          if (score < best) best = score;
+          else [p.x, n.x] = [n.x, p.x];
+        }
+        for (let x = 0; x < cols; x += 0.5) {
+          if (x === n.x || x > cols - 1 || row.some(p => p !== n && Math.abs(p.x - x) < 1)) continue;
+          const old = n.x;
+          n.x = x;
+          const score = cost(graph, cols, 2);
+          if (score < best) best = score;
+          else n.x = old;
+        }
+      }
+    }
+    if (previous === best) break;
+  }
+  return rows.map(row => row.sort((a, b) => a.x - b.x));
+}

@@ -35,7 +35,7 @@ import { createPlacementPasses } from './architecture-placement.mjs';
 import { createRouteRefinements } from './architecture-route-refinement.mjs';
 import { createArchitectureValidator } from './architecture-validation.mjs';
 
-export function compileArchitecture(arch, { discoverFixes = true, alternateAxis = false, placementStrategy } = {}) {
+export function compileArchitecture(arch, { discoverFixes = true, alternateAxis = false, placementStrategy, prepared } = {}) {
   const grid = gridLayout(arch);
 
   const LEGEND_CATALOG = [
@@ -83,7 +83,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   const inferredStructure = whollyInferred && automaticRoutes;
   // Boundaries and loops cannot move to the open side channels. Size
   // their overfull cards before the enclosing frames and ports are built.
-  if (inferredStructure && qualityProfile === 'showcase' && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1'
+  if (!prepared && inferredStructure && qualityProfile === 'showcase' && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1'
       && (placementStrategy || arch.boundaries?.length || connections.some(edge => edge.from === edge.to))) {
     for (const entry of sizedComponents) {
       const [c, [naturalWidth, height]] = entry;
@@ -113,16 +113,17 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     ...arch, qualityProfile, components: sizedComponents.map(([c, size]) => ({ ...c, size })),
   } : null;
   // Keep authored order for animation, diagnostics and output.
-  if (inferredStructure && qualityProfile === 'showcase') {
+  if (!prepared && inferredStructure && qualityProfile === 'showcase') {
     placementInput.components = frameComponentOrder(placementInput, connections);
   }
   const plan = connectionPlan(placementInput ?? arch, connections, inferredStructure);
   const planningOrder = inferredStructure ? plan.map(entry => entry.relation) : connections;
   if (placementInput) placementInput.connections = planningOrder;
-  const automaticPositions = placementInput ? automaticComponentPositions(placementInput, undefined, {
-    alternateAxis, compactLayers: placementStrategy === 'compact-layers',
-    medianOrder: placementStrategy === 'median-ranks', balanceFanOut: placementStrategy === 'balanced-hub', orderFrames: placementStrategy === 'packed-frames',
-  }) : null;
+  const automaticPositions = prepared ? new Map([...prepared.boxes].map(([id, b]) => [id, [b.x, b.y]]))
+    : placementInput ? automaticComponentPositions(placementInput, undefined, {
+      alternateAxis, compactLayers: placementStrategy === 'compact-layers',
+      medianOrder: placementStrategy === 'median-ranks', balanceFanOut: placementStrategy === 'balanced-hub', orderFrames: placementStrategy === 'packed-frames',
+    }) : null;
 
   if (placementStrategy === 'wrapped-ranks' && automaticPositions) {
     // Preserve the ranked planner's major axis. Wrap adjacent ranks into
@@ -151,7 +152,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     return { ...c, x, y, width: w, height: h, cx: x + w / 2, cy: y + h / 2 };
   }
 
-  const initialComponents = new Map(sizedComponents.map(([c, size]) => [c.id, measureComponent(c, size)]));
+  const initialComponents = prepared?.boxes ?? new Map(sizedComponents.map(([c, size]) => [c.id, measureComponent(c, size)]));
   const enforcesBoundaryTitleComposition = Boolean(arch.meta?.quality_profile);
 
   // Change-marked reviews also keep routes off boundary titles (and their change
@@ -232,7 +233,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   // on the unrelated ranked placement cannot improve any of them.
   const compactBanks = placementStrategy === 'compact-banks';
   const banks = compactBanks || placementStrategy === 'paired-banks' || placementStrategy === 'ordered-banks';
-  if (!banks) state.router = makeRouter(routable);
+  if (!banks) state.router = prepared?.router ?? makeRouter(routable);
 
   // The ordinary placement passes share this allowance. Larger scenes
   // already spend more on each routing call.
@@ -250,7 +251,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     state.remainingPlacementRoutes -= 1;
     return makeRouter(boxes, bounds, options);
   }
-  if (!banks && automaticPositions && !arch.meta?.viewBox) {
+  if (!prepared && !banks && automaticPositions && !arch.meta?.viewBox) {
     const leaf = placeCrossedLeaf(routable, planningOrder, routingFrames, state.router, routePlacement);
     const sinks = placeCrossedSinks(routable, planningOrder, routingFrames, state.router, routePlacement,
       (boxes, before, after) => preservesDirectedColumns(boxes) && preservesLabels(
@@ -346,7 +347,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   }
   // A single-line title that exceeds its measured rail cannot be
   // repaired by trying another edge order. Measure wrapped cards first.
-  const canFold = !placementStrategy && inferredStructure && qualityProfile === 'showcase'
+  const canFold = !prepared && !placementStrategy && inferredStructure && qualityProfile === 'showcase'
     && (!arch.boundaries?.length || rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1')
     && !arch.components.some(c => c.size) && connections.length > 0 && connections.length <= 64
     && connections.every(c => canRoute(c) && c.from !== c.to);
@@ -369,8 +370,9 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     state.placementSettled = true;
   }
   const wrappedRanks = placementStrategy === 'wrapped-ranks' && connections.every(canRoute);
-  if (wrappedRanks) state.placementSettled = true;
-  state.automaticComposition = measured ? measured.next
+  if (prepared || wrappedRanks) state.placementSettled = true;
+  state.automaticComposition = prepared ? { ...resolveConnectionComposition(components, pathFor, state.rawBoundaries), channelFont: 11 }
+    : measured ? measured.next
     : wrappedRanks ? finishAutomaticLabels(resolveConnectionComposition(components, pathFor, state.rawBoundaries))
       : (placementStrategy && placementStrategy !== 'balanced-hub' ? undefined : tryHubTrunks()) ?? chooseAutomaticPlacement();
 

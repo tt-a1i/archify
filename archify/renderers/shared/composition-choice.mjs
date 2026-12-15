@@ -106,12 +106,12 @@ async function browserRejection(html, env) {
   }
 }
 
-export async function automaticChoice({ diagram, template, sourceEvidence }, plans, fallback, rescue) {
+export async function automaticChoice({ diagram, template, sourceEvidence, primary = false }, plans, fallback, rescue) {
   const type = diagram.diagram_type;
   const nodes = diagram[NODE_COLLECTIONS[type]];
   const links = diagram[RELATIONSHIP_COLLECTIONS[type]] ?? [];
   const env = rendererEnv();
-  if (env.ARCHIFY_AUTOMATIC_REFLOW !== '1' || !usesAutomaticLayout(diagram)
+  if ((!primary && env.ARCHIFY_AUTOMATIC_REFLOW !== '1') || !usesAutomaticLayout(diagram)
       || !usesAutomaticLayout({ ...diagram, layout: undefined }) || env.ARCHIFY_EMBEDDED_WORKFLOW === '1'
       || (env.ARCHIFY_QUALITY_PROFILE || diagram.meta?.quality_profile) !== 'showcase'
       || (nodes.length < 2 && !rescue) || !plans.length) return fallback();

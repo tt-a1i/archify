@@ -33,12 +33,12 @@ export function wrappedLines(text, width, font) {
 
 // Lay out whole text rows at their display budget before routing. Keep
 // wrapped rows centred about their original single-line edit anchor.
-export function stackCardRows(layout, height, title, detail) {
+export function stackCardRows(layout, height, title, detail, wrap = wrappedLines) {
   let y = 8;
   for (const [key, row] of Object.entries(layout.rows)) {
     if (key === 'step') continue;
     const font = key === 'title' ? title : detail;
-    const parts = wrappedLines(row.text, row.limit - 4, font);
+    const parts = wrap(row.text, row.limit - 4, font);
     const leading = Math.ceil(font * 1.45);
     const width = Math.max(...parts.map(line => fitCardText(line, row.limit, font, font).preferredWidth));
     y += Math.max(leading, key === 'title' ? 20 : 15);

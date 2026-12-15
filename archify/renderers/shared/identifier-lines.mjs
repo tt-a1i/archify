@@ -4,6 +4,15 @@ import { esc } from './utils.mjs';
 const words = new Intl.Segmenter('und', { granularity: 'word' });
 const glyphs = new Intl.Segmenter('und', { granularity: 'grapheme' });
 
+export function* identifierTokens(value, fits) {
+  for (const { segment } of words.segment(value)) {
+    for (const token of segment.split(/(?<=[/._-])|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/u)) {
+      if (fits(token)) yield token;
+      else for (const glyph of glyphs.segment(token)) yield glyph.segment;
+    }
+  }
+}
+
 // Preserve every character, including spaces between spans. Prefer whole
 // words and identifier components; use graphemes only for oversized atoms.
 export function identifierLines(value, units, maxLines = 3) {
@@ -18,12 +27,7 @@ export function identifierLines(value, units, maxLines = 3) {
     }
     line += token;
   }
-  for (const { segment } of words.segment(value)) {
-    for (const token of segment.split(/(?<=[/._-])|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/u)) {
-      if (layoutUnits(token) <= units) append(token);
-      else for (const glyph of glyphs.segment(token)) append(glyph.segment);
-    }
-  }
+  for (const token of identifierTokens(value, part => layoutUnits(part) <= units)) append(token);
   if (line) result.push(line);
   if (result.length > maxLines) {
     result.length = 0;

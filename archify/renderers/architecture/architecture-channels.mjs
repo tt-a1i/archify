@@ -108,14 +108,14 @@ function arrangeBanks(cards, cut, edges, frames = [], sweepRanks = false) {
 
 // Label stations occupy the row, not the card. Fold the outermost ports
 // around the corners in order so their short vertical stems never cross.
-function fitPorts(box, channels, framed) {
+export function fitPorts(box, channels, framed, margin = 8) {
   let height = box.height;
   const groups = new Map();
   for (const track of channels.values()) {
     const { from, to } = track.edge;
     if (from !== box.id && to !== box.id) continue;
     const key = from === box.id ? 'start' : 'end';
-    if (Math.abs(track[key]) <= box.height / 2 - 8) continue;
+    if (Math.abs(track[key]) <= box.height / 2 - margin) continue;
     const sign = key === 'end' && track.across ? -track.sign : track.sign;
     const direction = Math.sign(track[key]);
     const corner = sign * 2 + direction;
@@ -149,7 +149,7 @@ function attachCorner(points, box, corner, start) {
 
 // Slide a whole bank, preserving local order and label clearance. An
 // inter-bank jog either disappears or needs room for two rounded bends.
-function alignBanks(banks, boxes, channels) {
+export function bankShift(boxes, channels, shiftCost = 2) {
   const deltas = [];
   for (const { sign, edge, across, start, end } of channels.values()) {
     if (across) deltas.push(sign * (boxes.get(edge.from).cy + start - boxes.get(edge.to).cy - end));
@@ -160,13 +160,10 @@ function alignBanks(banks, boxes, channels) {
     if (Math.abs(step) > 100) continue;
     const spans = deltas.map(d => Math.abs(d - step));
     if (spans.some(d => d && d < 16)) continue;
-    const cost = Math.abs(step) * 2 + spans.reduce((sum, d) => sum + (d ? 64 + d : 0), 0);
+    const cost = Math.abs(step) * shiftCost + spans.reduce((sum, d) => sum + (d ? 64 + d : 0), 0);
     if (cost < best) { shift = step; best = cost; }
   }
-  for (const box of banks[Number(shift > 0)]) {
-    box.y += Math.abs(shift);
-    box.cy += Math.abs(shift);
-  }
+  return shift;
 }
 
 export function textChannels(components, connections, compose, frames = [], { paired, compact, ordered, tight }) {
@@ -285,8 +282,21 @@ export function textChannels(components, connections, compose, frames = [], { pa
       for (const box of bank) { box.y += delta; box.cy += delta; }
     }
   }
-  if (paired) alignBanks(banks, boxes, channels);
+  if (paired) {
+    const shift = bankShift(boxes, channels);
+    for (const box of banks[Number(shift > 0)]) {
+      box.y += Math.abs(shift);
+      box.cy += Math.abs(shift);
+    }
+  }
   if (ordered) refineTracks(channels, gap, id => boxes.get(id).cy);
+  const router = channelPaths(channels, boxes, inset);
+  const next = compose(boxes, router.pathFor);
+  const fonts = readingFonts(next.viewBox, {});
+  if (fonts.title <= 14 && fonts.detail <= 11) return { next: { ...next, channelFont: 11 }, candidate: router };
+}
+
+export function channelPaths(channels, boxes, inset) {
   const paths = new Map();
   for (const [edge, track] of channels) {
     const from = boxes.get(edge.from), to = boxes.get(edge.to);
@@ -303,8 +313,8 @@ export function textChannels(components, connections, compose, frames = [], { pa
     const end = track.endCorner ? attachCorner(points, to, track.endCorner, false) : toSide;
     paths.set(edge, { points, d: connectorPath(points), station: label, side, toSide: end });
   }
-  const router = { pathFor: edge => paths.get(edge), connectionEndpointSide: (edge, end) => end === 'target' ? paths.get(edge).toSide : paths.get(edge).side };
-  const next = compose(boxes, router.pathFor);
-  const fonts = readingFonts(next.viewBox, {});
-  if (fonts.title <= 14 && fonts.detail <= 11) return { next: { ...next, channelFont: 11 }, candidate: router };
+  return {
+    pathFor: edge => paths.get(edge),
+    connectionEndpointSide: (edge, end) => end === 'target' ? paths.get(edge).toSide : paths.get(edge).side,
+  };
 }
