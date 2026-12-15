@@ -1,3 +1,4 @@
+import { addAuthorRepairs } from './author-repairs.mjs';
 import { textRepairs } from '../renderers/shared/text-budgets.mjs';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -1529,6 +1530,7 @@ export async function runFinalize({
         receipt.layout = receipt.stages.check?.receipt?.layout ?? { degradationRung: 0, badgeCount: 0 };
       }
     }
+    addAuthorRepairs(receipt, candidate.bytes);
     receipt.artifact = receipt.ok
       ? { path: resolvedOutput, ...receipt.stages.deliver.receipt.artifact }
       : identity(resolvedOutput);

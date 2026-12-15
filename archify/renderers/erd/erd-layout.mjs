@@ -186,6 +186,7 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
     return layout.padX * 2 + entityDiffGutter(entity) + keyColumnWidth(entity);
   }
 
+  let grewHeader = false;
   const measuredEntities = inputEntities.map((entity, index) => {
     const attributes = asArray(entity.attributes);
     const baseWidth = resolvedEntityWidth(entity, grid);
@@ -193,6 +194,15 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
     if (autoGridGeometry && er.layout?.entityW === undefined && entity.width === undefined) {
       const widestRow = attributes.reduce((max, attribute) => Math.max(max, rowTextWidth(attribute)), 0);
       width = Math.max(baseWidth, Math.ceil(widestRow + rowInsets(entity)));
+      // Apply the same rail and padding as entityHeader before the
+      // grid, domains and relationship ports are measured.
+      if (rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1') {
+        const header = entityHeader({ ...entity, width });
+        if (header.problem) {
+          width = Math.max(width, header.requiredEntityWidth);
+          grewHeader = true;
+        }
+      }
       if (entity === fan?.hub) {
         width = Math.max(width, 2 * PORT_INSET + (fan.portCount - 1) * (2 * GLYPH_HALF_HEIGHT + 1));
         if (fan.besideCaption) {
@@ -722,5 +732,5 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
 
   const scene = layoutScene(measuredEntities, bands, entities, domainGroups);
   const { viewBox } = scene;
-  return { stack, captionLines, degradationRung: stack || transpose ? 3 : foldLabels ? 1 : 0, grid, qualityProfile, showcaseQuality, readerMinimumTextPx, ENTITY_OVERLAP_PADDING, layout, KEY_ACCENT, KEY_BADGE_W, KEY_BADGE_GAP, KEY_BADGE_INSET, DOMAIN_CAPTION_FONT, ROW_CHANGE_BADGE_FONT, KEY_ROLE_GAP, keyRoles, keyGlyphWidth, keyColumnWidth, renderKeyBadge, renderKeyGlyphs, metrics, gridOwnsGeometry, autoGridGeometry, rowTextWidth, entityDiffGutter, rowInsets, measuredEntities, RELATIONSHIP_LABEL_FONT, RELATIONSHIP_LABEL_ADVANCE, relationshipLabelWidth, LABEL_GLYPH_CLEARANCE, labelColumnGaps, bands, placeEntities, entities, relationships, renderableRelationship, DOMAIN_PAD_X, DOMAIN_PAD_TOP, DOMAIN_PAD_BOTTOM, DOMAIN_CAPTION_GAP, gridRunIsContiguous, placedByGrid, domainGroups, unlabelableDomains, domainBandBox, domainBandCaption, domainCaptionRect, rectContains, DOMAIN_HUES, domainHue, hueClassOf, renderDomainBands, entitySteps, cardinalityOf, optionalOf, markerStyleOf, cardinalityMarkerId, MARKER_GLYPH_WIDTH, MARKER_TOE_X, MARKER_APEX_X, MARKER_CIRCLE_X, MARKER_HEIGHT, MARKER_STROKE_WIDTH, cardinalityGlyphParts, cardinalityMarkerMarkup, renderCardinalityDefs, LEGEND_CATALOG, KEY_KINDS, relationshipEnds, presentKinds, LEGEND_BASELINE_GAP, LEGEND_FONT_SIZE, LEGEND_KEY_SWATCH, LEGEND_END_SWATCH, LEGEND_GROUP_LEAD, entitiesWithChangedColumns, changeReview, entityChangeAttrs, erLegendEntries, legendLayout, sizeAutoCanvas, autoViewBox, layoutScene, scene, viewBox, attributeTypeText, entityHeader, attributeNameX, attributeNameFont, minimumErSourceTextPx };
+  return { stack, captionLines, degradationRung: stack || transpose ? 3 : foldLabels || grewHeader ? 1 : 0, grid, qualityProfile, showcaseQuality, readerMinimumTextPx, ENTITY_OVERLAP_PADDING, layout, KEY_ACCENT, KEY_BADGE_W, KEY_BADGE_GAP, KEY_BADGE_INSET, DOMAIN_CAPTION_FONT, ROW_CHANGE_BADGE_FONT, KEY_ROLE_GAP, keyRoles, keyGlyphWidth, keyColumnWidth, renderKeyBadge, renderKeyGlyphs, metrics, gridOwnsGeometry, autoGridGeometry, rowTextWidth, entityDiffGutter, rowInsets, measuredEntities, RELATIONSHIP_LABEL_FONT, RELATIONSHIP_LABEL_ADVANCE, relationshipLabelWidth, LABEL_GLYPH_CLEARANCE, labelColumnGaps, bands, placeEntities, entities, relationships, renderableRelationship, DOMAIN_PAD_X, DOMAIN_PAD_TOP, DOMAIN_PAD_BOTTOM, DOMAIN_CAPTION_GAP, gridRunIsContiguous, placedByGrid, domainGroups, unlabelableDomains, domainBandBox, domainBandCaption, domainCaptionRect, rectContains, DOMAIN_HUES, domainHue, hueClassOf, renderDomainBands, entitySteps, cardinalityOf, optionalOf, markerStyleOf, cardinalityMarkerId, MARKER_GLYPH_WIDTH, MARKER_TOE_X, MARKER_APEX_X, MARKER_CIRCLE_X, MARKER_HEIGHT, MARKER_STROKE_WIDTH, cardinalityGlyphParts, cardinalityMarkerMarkup, renderCardinalityDefs, LEGEND_CATALOG, KEY_KINDS, relationshipEnds, presentKinds, LEGEND_BASELINE_GAP, LEGEND_FONT_SIZE, LEGEND_KEY_SWATCH, LEGEND_END_SWATCH, LEGEND_GROUP_LEAD, entitiesWithChangedColumns, changeReview, entityChangeAttrs, erLegendEntries, legendLayout, sizeAutoCanvas, autoViewBox, layoutScene, scene, viewBox, attributeTypeText, entityHeader, attributeNameX, attributeNameFont, minimumErSourceTextPx };
 }

@@ -289,7 +289,13 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     }
   }
   // Do not widen rows five times when even the minimum spine cannot fit.
-  if (canReflow && spineFloorPx > readableWidthBudget) {
+  // A long caption can itself be the entire reason the spine is too
+  // wide. Reserve an ordinary port gap and float just that caption.
+  const leaderGap = minimumSpineGaps.indexOf(Math.max(...minimumSpineGaps));
+  const canCallOut = canReflow && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1';
+  const foldOneGap = canCallOut && minimumSpineGaps[leaderGap] > 72
+    && spineFloorPx - minimumSpineGaps[leaderGap] + 72 <= readableWidthBudget;
+  if (!foldOneGap && canReflow && spineFloorPx > readableWidthBudget) {
     const fitted = fitBranches();
     if (fitted) return fitted;
   }
@@ -1813,17 +1819,56 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       }
     }, { capture: true });
   }
-  if (!compactSpine && canvasWidth > readableWidthBudget && spineFloorPx <= readableWidthBudget
-      && !geometry.unplacedLabels.length) {
-    const compact = fitCandidate('compact');
-    if (compact) return compact;
-  }
   const stateSteps = new Map();
   mainPath.forEach((id, index) => stateSteps.set(id, index));
   for (const [index, transition] of transitions.entries()) {
     if (!stateSteps.has(transition.to)) stateSteps.set(transition.to, index + 1);
   }
 
+  if (canCallOut && (geometry.unplacedLabels.length === 1 || (foldOneGap && canvasWidth > readableWidthBudget))) {
+    const saved = [...states.values()].map(state => ({ ...state }));
+    let scene = geometry;
+    if (foldOneGap && canvasWidth > readableWidthBudget) {
+      // The full-ink probe also checks sibling arrowheads. Reserve
+      // room beyond the mask on both sides of each remaining caption.
+      const spineGaps = minimumSpineGaps.map(gap => gap + 20);
+      spineGaps[leaderGap] = baseSpacing.spineGap;
+      scene = layoutWithPorts({ ...baseSpacing, spineGaps });
+      scene.unplacedLabels = [...new Set([...scene.unplacedLabels, spineEdges.get(leaderGap)])];
+    }
+    if (scene.unplacedLabels.length === 1) {
+      const paths = new Map([...scene.routes].map(([edge, route]) => [edge, drawnTransition(edge, route.points)]));
+      // Include the relocated caption in the canvas and move the legend
+      // below it. The original canvas was sized for the rejected position.
+      const bounds = candidate => {
+        const boxes = [...states.values(), ...candidate.frames, ...candidate.placedLabels.values()];
+        const points = [...candidate.routes.values()].flatMap(route => route.points);
+        const contentRight = Math.max(...boxes.map(b => b.x + b.width), ...points.map(p => p[0]));
+        const contentBottom = Math.max(...boxes.map(b => b.y + b.height), ...points.map(p => p[1]));
+        const width = widthFor({ contentRight });
+        return { contentRight, contentBottom, size: [width, heightWithLegend(contentBottom, legendFor(width))] };
+      };
+      const candidate = leaderCaptions(scene, states, paths, captions, next =>
+        routeSceneIsClear(next, bounds(next).size, paths));
+      if (candidate) {
+        const { contentRight, contentBottom, size } = bounds(candidate);
+        geometry = { ...candidate, contentRight, contentBottom };
+        viewBox = size;
+        validateLayout();
+        return { renderSvg, hasVisibleLegend: legendEntries.length > 0 };
+      }
+    }
+    for (const state of saved) Object.assign(states.get(state.id), state);
+  }
+  if (foldOneGap && spineFloorPx > readableWidthBudget) {
+    const fitted = fitBranches();
+    if (fitted) return fitted;
+  }
+  if (!compactSpine && canvasWidth > readableWidthBudget && spineFloorPx <= readableWidthBudget
+      && !geometry.unplacedLabels.length) {
+    const compact = fitCandidate('compact');
+    if (compact) return compact;
+  }
   const failedLoops = geometry.unplacedLabels.filter(edge => edge.from === edge.to && kindOf.get(edge) === 'arc');
   if (!compactSpine && failedLoops.length && transitions.length <= 80) {
     const original = geometry;

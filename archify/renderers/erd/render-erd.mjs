@@ -76,10 +76,37 @@ export function compileErd(er, { template, sourceEvidence, discoverFixes = true,
         group.some(t => t.id === e.from || t.id === e.to)).length;
       const ordered = [...groups.values()].sort((a, b) => degree(b) - degree(a));
       if (ordered.length > 1) ordered.push(...ordered.splice(1, 1));
-      const tables = ordered.flat();
-      const cells = er.entities.map(table => ({ row: tables.indexOf(table), col: 0 }));
-      const retry = compileErd(er, { template, sourceEvidence, discoverFixes, cells, foldLabels, stacked: true });
-      if (Number.isFinite(retry.fanCost())) return retry;
+      // Two hubs can also share a domain. Reverse the interior domain
+      // order or the tables within domains before accepting a crossing.
+      // Within the interior, try keeping chains of foreign keys adjacent.
+      const middle = ordered.slice(1, -1);
+      const linked = (a, b) => selected.relationships.some(e => a.some(t => t.id === e.from) && b.some(t => t.id === e.to)
+        || a.some(t => t.id === e.to) && b.some(t => t.id === e.from));
+      const chain = [];
+      const rest = [...middle];
+      while (rest.length) {
+        const next = chain.length ? rest.findIndex(group => linked(chain.at(-1), group)) : 0;
+        chain.push(...rest.splice(Math.max(next, 0), 1));
+      }
+      const seen = new Set();
+      let bestStack, cost = Infinity;
+      for (const interior of [middle, chain, [...middle].reverse()]) {
+        const order = ordered.length < 2 ? ordered : [ordered[0], ...interior, ordered.at(-1)];
+        for (const reverse of [false, true]) {
+          const tables = order.flatMap(group => reverse ? [...group].reverse() : group);
+          const cells = er.entities.map(table => ({ row: tables.indexOf(table), col: 0 }));
+          const key = cells.map(cell => cell.row).join(',');
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const retry = compileErd(er, { template, sourceEvidence, discoverFixes, cells, foldLabels, stacked: true });
+          const candidate = retry.fanCost();
+          if (candidate < cost) {
+            bestStack = retry;
+            cost = candidate;
+          }
+        }
+        if (bestStack) return bestStack;
+      }
     }
     const alternatives = [...fanGrids(er.entities, selected.relationships, er.layout?.entityW)];
     if (!alternatives.length || Number.isFinite(selected.fanCost())) return selected;

@@ -84,7 +84,11 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   const readableMessages = qualityProfile === 'showcase';
   const messageUnitWidth = readableMessages ? 6.6 : 5.2;
   const messageLabelHeight = readableMessages ? 18 : 16;
-  const messageLines = m => wrap ? identifierLines(m.label, 24) : [m.label];
+  // Keep short messages narrow. For a long identifier reserve up to
+  // 320 source pixels per line at the showcase advance, over three rows.
+  const messageLines = m => wrap
+    ? identifierLines(m.label, Math.min(Math.floor(320 / messageUnitWidth), Math.max(24, Math.ceil(textUnits(m.label) / 3))))
+    : [m.label];
   const extraHeight = m => (messageLines(m).length - 1) * 16;
   const messageLabelWidth = (message) => Math.max(34, Math.max(...messageLines(message).map(textUnits)) * messageUnitWidth + 12) + changeEdgeLabelExtraWidth(message);
   const segmentLabelWidth = (segment) => Math.max(42, textUnits(segment.label) * 5.2 + 14);
@@ -181,7 +185,16 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     }
     return participantWidth;
   }
-  const automaticWidth = sequence.meta?.viewBox ? null : wrap ? Math.max(920, rowWidth(86) + 2, Math.min(1320, rowWidth(150))) : automaticCanvasWidth();
+  function wrappedCanvasWidth() {
+    // Reserve the widest wrapped row, not a constant card size. Include
+    // the brand rail and both pixels reserved by spreadGeometry below.
+    const required = participantList.map(node => Math.max(
+      8 + Math.ceil(textUnits(node.label) / 3) * 7.8 + 190 - brandLabelFitWidth(node, 190),
+      8 + Math.ceil(textUnits(node.sublabel) / 4) * 6.5));
+    const target = Math.min(190, Math.ceil(Math.max(150, ...required)));
+    return Math.max(920, rowWidth(86) + 2, Math.min(1320, rowWidth(target) + 2));
+  }
+  const automaticWidth = sequence.meta?.viewBox ? null : wrap ? wrappedCanvasWidth() : automaticCanvasWidth();
 
   // Notes wrap inside the final column gaps; their wrapped height feeds the
   // automatic height. Authored canvases and fixed columns keep their geometry.
@@ -435,7 +448,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   const participantLines = new Map(participantList.map(node => {
     const width = brandLabelFitWidth(node, participantW);
     const title = wrap ? identifierLines(node.label, Math.floor((width - 8) / 7.8)) : [node.label];
-    const detail = wrap ? identifierLines(node.sublabel, Math.floor((participantW - 8) / 6.5)) : [node.sublabel];
+    const detail = wrap ? identifierLines(node.sublabel, Math.floor((participantW - 8) / 6.5), 4) : [node.sublabel];
     return [node.id, { title, detail }];
   }));
   const participantHeight = wrap ? Math.max(60, ...[...participantLines.values()].map(
@@ -960,8 +973,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
       const brandRailProblem = title.map(label => brandTopRailProblem({ ...participant, label },
         layout.participantW, wrap ? 12 : 8, 'Participant')).find(Boolean);
       if (brandRailProblem) problems.push(brandRailProblem);
-      // sublabel renders as a single unwrapped <text>; shrink-to-fit handles the
-      // ordinary case, this rejects what it cannot rescue.
+      // Measure the longest rendered line at its actual minimum font.
       if (participant.sublabel) {
         const availableTextW = availableNodeTextWidth(layout.participantW);
         const minimumW = Math.max(...detail.map(line => minimumNodeTextWidth(line, wrap ? 10 : readableSublabelMinimum)));

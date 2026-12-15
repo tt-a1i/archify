@@ -1,6 +1,6 @@
 import { asArray, rectsOverlap, collectAmbiguousCorridors, collectBorderRuns, collectRouteRhythmIssues, anchor, alignAutomaticFacingPorts, segmentIntersectsRect, segmentRectClearanceWithin, routeHonorsEndpointSides, normalizeRoutePoints, polylineSegments as segmentsOf, polylinePath, labelPoint as legacyLabelPoint } from '../shared/geometry.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
-import { flowLabelSize, wrapBlockedFlowLabels } from './label-capacity.mjs';
+import { flowLabelSize, wrapBlockedFlowLabels, callOutBlockedFlow } from './label-capacity.mjs';
 
 import { repairLabelRoutes } from './joint-label-routing.mjs';
 import { layout, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth } from './dataflow-layout.mjs';
@@ -507,6 +507,17 @@ export function createDataflowLabels({
         }
         viewBox[1] = heightForLabels(resolvedLabelRects);
         for (const frame of compositionFrames) frame.height = viewBox[1] - layout.stageY - layout.stageBottomPad;
+      }
+    }
+
+    if (automaticShowcase && !probe) {
+      const callout = callOutBlockedFlow(resolvedLabelRects,
+        routable.map(relation => ({ relation, points: pathFor(relation).points })),
+        [...nodes.values(), ...compositionFrames.map(frame => ({ ...frame, height: layout.stageH }))],
+        viewBox, viewBox[1] - layout.stageBottomPad);
+      if (callout) {
+        resolvedLabelRects[resolvedLabelRects.findIndex(r => r.relation === callout.relation)] = callout;
+        resolvedLabelPoints.set(callout.relation, [callout.lx, callout.ly]);
       }
     }
 

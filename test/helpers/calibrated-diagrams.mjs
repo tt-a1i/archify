@@ -142,3 +142,31 @@ export function calibratedDiagram(model, type, seed) {
   }
   return d;
 }
+
+// A second independent stream preserves the graph and every optional
+// field. Stress one in ten populated fields beyond its empirical tail.
+export function tailDiagram(model, type, seed) {
+  const diagram = calibratedDiagram(model, type, seed);
+  const [vertices, links] = fields[type];
+  let state = (seed + 1) ^ 0x12bdf5;
+  const random = n => Math.floor(((state = (Math.imul(1664525, state) + 1013904223) >>> 0) / 2 ** 32) * n);
+  function stress(items, key, role) {
+    const observed = model[type][role].filter(Boolean).sort((a, b) => a - b);
+    if (!observed.length) return;
+    const p99 = observed[Math.ceil(observed.length * 0.99) - 1];
+    for (const item of items) {
+      if (!item[key] || random(10)) continue;
+      const length = p99 + random(p99 + 1);
+      const word = random(2) ? 'reconciliation' : '处理OrderID';
+      const units = textUnits(word);
+      item[key] = word.repeat(Math.floor(length / units)) + 'x'.repeat(length % units);
+    }
+  }
+  stress(diagram[vertices], type === 'timeline' ? 'title' : type === 'waterfall' ? 'name' : 'label', 'titles');
+  stress(diagram[vertices], ['timeline', 'waterfall'].includes(type) ? 'detail' : 'sublabel', 'details');
+  if (links) {
+    stress(diagram[links], 'label', 'labels');
+    stress(diagram[links], 'note', 'notes');
+  }
+  return diagram;
+}

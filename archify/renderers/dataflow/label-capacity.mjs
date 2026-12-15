@@ -93,3 +93,44 @@ export function wrapBlockedFlowLabels({ labels, routes, components, titles, view
   }
   return placed;
 }
+
+// The route is fixed at this point. A short perpendicular stem can reach
+// a free station even when the label cannot fit along the shaft itself.
+export function callOutBlockedFlow(labels, routes, obstacles, viewBox, bottom) {
+  const segments = routes.flatMap(({ relation, points }) => points.slice(1).map((end, i) =>
+    ({ relation, start: points[i], end })));
+  const hits = (segment, box, gap) => segmentRectClearanceWithin(segment, box, gap) + 0.0001 < gap;
+  const blocked = labels.filter(label => obstacles.some(node => rectsOverlap(node, label, -2))
+    || segments.some(s => s.relation !== label.relation && hits(s, label, 4)));
+  if (blocked.length !== 1) return;
+  const [label] = blocked;
+  const flow = label.relation;
+  if (['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => flow[key] !== undefined)) return;
+  const fixed = [...obstacles, ...labels.filter(other => other !== label)];
+  const shapes = [[flow.label], ...flowLabelSplits(flow.label).slice(0, 6)];
+  for (const segment of segments.filter(s => s.relation === flow)) {
+    const [x, y] = segment.start, [u, v] = segment.end;
+    if (Math.hypot(u - x, v - y) < 32 || (x !== u && y !== v)) continue;
+    for (const lines of shapes) {
+      const detail = flow.classification ? identifierLines(flow.classification, 12, 3) : [];
+      const size = flowLabelSize({ ...flow, classification: '' }, lines);
+      const width = Math.max(size.width, ...detail.map(line => Math.ceil(textUnits(line) * 4.9 + 12)));
+      const height = size.height + detail.length * 11;
+      for (const t of [0.5, 0.33, 0.67]) {
+        const mx = x + (u - x) * t, my = y + (v - y) * t;
+        for (const gap of [10, -10, 18, -18, 28, -28]) {
+          const dx = x === u ? gap : 0, dy = y === v ? gap : 0;
+          const stem = { x: Math.min(mx, mx + dx) - 1, y: Math.min(my, my + dy) - 1,
+            width: Math.abs(dx) + 2, height: Math.abs(dy) + 2 };
+          const lx = mx + dx + Math.sign(dx) * width / 2;
+          const top = my + dy + Math.sign(dy) * height / 2 - height / 2;
+          const box = { x: lx - width / 2, y: top, width, height };
+          if (box.x < 4 || box.x + width > viewBox[0] - 4 || top < 4 || top + height > bottom) continue;
+          if (fixed.some(b => rectsOverlap(b, box, 4) || rectsOverlap(b, stem, 4))
+              || segments.some(s => hits(s, box, 5) || (s !== segment && hits(s, stem, 4)))) continue;
+          return { ...label, ...box, lx, ly: top + 11, lines, detail, leader: [mx, my, mx + dx, my + dy] };
+        }
+      }
+    }
+  }
+}

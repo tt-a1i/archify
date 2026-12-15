@@ -10,7 +10,7 @@ import { flowLabelSize } from './label-capacity.mjs';
 import {
   connectorJunctions, connectorPath, edgeLabelPillAttrs, markerTone, portDotRoutes, portMarkerAttr, renderConnectorJunctions,
 } from '../shared/connector-style.mjs';
-import { layout, stageX, nodeTextFit, flowStrokeWidth } from './dataflow-layout.mjs';
+import { layout, hasStageSpace, stageX, nodeTextFit, flowStrokeWidth } from './dataflow-layout.mjs';
 
 let stageHeaderSegmenter;
 
@@ -138,13 +138,17 @@ ${edge}
         ? lines.map((line, i) => `<tspan x="${lx}" dy="${i ? 11 : 0}">${i === 0 ? prefix : ''}${esc(line)}</tspan>`).join('')
         : `${prefix}${esc(flow.label)}`;
       const classification = flow.classification
-        ? `\n        <text data-detail="fine" x="${lx}" y="${ly + 11 * (lines?.length || 1)}" class="t-dim" font-size="7" text-anchor="middle">${esc(flow.classification)}</text>`
+        ? `\n        <text data-detail="fine" x="${lx}" y="${ly + 11 * (lines?.length || 1)}" class="t-dim" font-size="7" text-anchor="middle">${rect?.detail?.length > 1
+          ? rect.detail.map((part, i) => `<tspan x="${lx}" dy="${i ? 11 : 0}">${esc(part)}</tspan>`).join('')
+          : esc(flow.classification)}</text>`
         : '';
       const read = flow.classification ? flowLabelSize({ ...flow, classification: '' }, lines) : null;
       const clip = read ? readLabelClipAttr({ width, height }, read) : '';
       const readPill = read ? readLabelPillAttr({ x, y, width, height }, read) : '';
       const pill = edgeLabelPillAttrs(height, flow.variant);
-      return `        <g data-detail="context" ${focusEdgeAttrs(flow.from, flow.to, flow.label, index, flow.id)}${changeEdgeAttrs(changeReview, flow)}${clip}>
+      const leader = rect?.leader;
+      const stem = leader ? `<line data-label-leader="true" x1="${leader[0]}" y1="${leader[1]}" x2="${leader[2]}" y2="${leader[3]}" stroke="var(--arrow)" stroke-width="1"/>` : '';
+      return `        <g data-detail="context" ${focusEdgeAttrs(flow.from, flow.to, flow.label, index, flow.id)}${changeEdgeAttrs(changeReview, flow)}${clip}>${stem}
           <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${pill.rx}" class="${pill.className}"${readPill}/>
           <text x="${lx}" y="${ly}" class="${edgeLabelAccent(flow.variant)}" font-size="${labelSize}" text-anchor="middle">${text}</text>${classification}
         </g>`;
@@ -228,7 +232,8 @@ ${edge}
       // nor scroll it and every default dataflow fails the browser gate.
       const readerFit = dataflow.meta?.viewBox ? '' : ` data-reader-fit="intrinsic-height"${automaticShowcase ? ' data-reader-min-text="10"' : ''}`;
       const folded = automaticShowcase && resolvedLabelRects.some(rect => rect.lines?.length > 1);
-      return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit}${folded ? ' data-degradation-rung="1"' : ''} ${svgRootAttrs(dataflow.meta, qualityProfile)} data-motion-choreography="stream">
+      const rung = hasStageSpace() ? 3 : resolvedLabelRects.some(r => r.leader) ? 2 : folded ? 1 : 0;
+      return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit}${rung ? ` data-degradation-rung="${rung}"` : ''} ${svgRootAttrs(dataflow.meta, qualityProfile)} data-motion-choreography="stream">
 ${svgAccessibleText(dataflow.meta, 'dataflow')}
 ${renderDefinitions(changeMarkers, { connector: true })}
 

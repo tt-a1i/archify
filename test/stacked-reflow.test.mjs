@@ -131,3 +131,54 @@ test('dataflow calibration preserves uneven stage occupancy independently of nod
   assert.equal(generated.stages.length, 4);
   assert.deepEqual(generated.nodes.map(n => n.stage), [0, 1, 1, 1, 2, 3, 3]);
 });
+
+test('one wide transition gets a visible leader before a multi-row lifecycle retry', async t => {
+  const mainPath = ['open', 'review', 'ship'];
+  const states = mainPath.map((id, i) => ({ id, label: 'Phase ' + i, type: ['start', 'active', 'success'][i] }));
+  const note = 'verifyWarehouseReceipt'.repeat(8);
+  const transitions = [
+    { from: 'open', to: 'review', label: 'Check', note },
+    { from: 'review', to: 'ship', label: 'Confirm' },
+  ];
+  const { html, layout } = await draw(t, 'lifecycle', { states, mainPath, transitions });
+  assert.equal(layout.degradationRung, 2);
+  assert.equal(layout.badgeCount, 0);
+  assert.equal(html.match(/<line [^>]*data-label-leader="true"/g)?.length, 1);
+  assert.ok(html.match(/<svg [^]*?<\/svg>/)[0].replace(/<[^>]*>/g, '').includes(note));
+});
+
+test('wide messages and four participant lines survive time reflow with a long note', async t => {
+  const label = 'reconciliation'.repeat(9);
+  const note = '处理OrderID'.repeat(44);
+  const detail = 'reconciliation'.repeat(7);
+  const participants = Array.from({ length: 5 }, (_, i) => ({
+    id: 'p' + i, label: 'Station ' + i, type: 'backend', ...(i === 0 && { sublabel: detail }),
+  }));
+  const { layout, html } = await draw(t, 'sequence', { participants, messages: [
+    { from: 'p0', to: 'p1', label, note, y: 170 },
+    { from: 'p1', to: 'p2', label: 'OK', y: 190 },
+  ] });
+  assert.equal(layout.degradationRung, 3);
+  const svg = html.match(/<svg [^]*?<\/svg>/)[0];
+  assert.ok(svg.includes('data-edge-label="' + label + '"'));
+  const visible = svg.replace(/<[^>]*>/g, '').replace(/\s/g, '');
+  for (const text of [label, note, detail]) assert.ok(visible.includes(text));
+});
+
+test('alternate dataflow tracks grow for unbroken names without dropping facts', async t => {
+  const stages = ['Receive', 'Check', 'Deliver'].map(label => ({ label }));
+  const nodes = stages.map(({ label }, stage) => ({ id: 'n' + stage, stage, type: 'backend',
+    label: stage === 1 ? 'InventoryReconciliationCoordinator' : label }));
+  const flows = [{ from: 'n0', to: 'n1', label: 'Submit' }, { from: 'n1', to: 'n2', label: 'Report' }];
+  const { layout, html } = await draw(t, 'dataflow', { stages, nodes, flows });
+  assert.equal(layout.degradationRung, 3);
+  for (const node of nodes) assert.ok(html.includes('data-node-label="' + node.label + '"'));
+});
+
+test('the ERD grid budgets its header rail even for a table with short fields', async t => {
+  const entities = ['InventoryAllocationReconciliationCoordinator', 'Package'].map((label, i) =>
+    ({ id: 't' + i, label, attributes: [{ name: 'id', type: 'int' }] }));
+  const { html } = await draw(t, 'erd', { entities,
+    relationships: [{ from: 't0', to: 't1', fromCardinality: 'one', toCardinality: 'many' }] });
+  assert.ok(html.includes('data-node-label="' + entities[0].label + '"'));
+});

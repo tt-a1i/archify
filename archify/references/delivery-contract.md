@@ -839,6 +839,27 @@ including repeated crossings and shared-endpoint paths.
 
 These are drafting budgets. A passing layout needs no edits. When an automatic layout fails on text exceeding its role budget, `text/over-budget` gives the element, field path, actual count and limit. In an editable candidate, shorten only that text or move supporting detail to an explanation or card if the schema allows it. Preserve conditions, names, facts and evidence. Never edit geometry. A failure within budget remains an engine issue. Frozen candidates stay unchanged.
 
+### Measuring automatic text capacity
+
+The budgets above guide the first draft. To size an actual card or route, use the **free text width** after subtracting padding, icons, markers and change badges. In display pixels, a block of L lines at font floor F with advance factor A holds at most `L × floor(freeWidth / (A × F))` text units. In SVG units use the same formula with the actual source font. At reader scale S the source font must be at least F/S. A two-unit glyph or a preferred word break can leave unused space at the end of a line. Neither a single type-wide character count nor the arithmetic alone guarantees a clear route.
+
+These are local measures for automatic placement. Numbers assume an unbranded card and no change marker. W is the allocated SVG width, G the gap between adjacent lifelines, and U the available text width. Divide first and round down **per line**. The renderer still checks projection, overlap, ownership and canvas limits on the complete result.
+
+| Type | Primary and secondary text | Edge, message or secondary role |
+| --- | --- | --- |
+| Architecture | Channel title uses 252/8.82, or 28 units per line and 84 over three. A 340px card gives detail and tag 324/6.93, or 46 per line and 184 over four. | A 196px station gives 28 per line, or 84 over three. A framed station uses 156px, or 66 over three. Taller detail and edge blocks can continue vertically. |
+| Lifecycle | The v3 state input check allows 35 title, 44 sublabel and 50 tag units in 212px before any brand rail. A displayed 12px title and 10px detail in 212px fit 29 and 35 per line. | A 244px channel minus 12px padding at 6px per unit fits 38 per line, or 114 over three. A 192px leader fits 30 per line. The stacked retry budgets up to 12 lines across the label and note together. |
+| Sequence | Participant title uses (W−8)/7.8 over three lines, sublabel (W−8)/6.5 over four. At W=190 these give 69 and 112. The available width falls as participant count grows. | Messages use up to 320/6.6, or 48 per line and 144 over three. A reflowed note uses (G−30)/6 per line and grows its time interval. |
+| Workflow | A 280px channel card gives 241/6.93 for the title and 264/5.04 for detail or tag, or 102 over three and 208 over four respectively. | Channel captions use 114/5.04, or 66 over three lines. These are reference line counts. The stack can grow further. |
+| Dataflow | The primary width check uses (W+6)/6.2. A 168px stage fits 28 title units. Secondary text uses (W−8)/(0.6 × source font). The automatic retry can grow the stage. | A free station uses (W−12)/4.9 per line, up to three lines. A leader can wrap classification separately over three 12-unit lines. |
+| ERD | A header reserves 30px plus 12px padding and uses (W−42)/6 at minimum size. Attribute names and types share the row after key and change columns. | Folded captions reserve 28 units per line, or 84 over three. Side channels use 16 per line, or 48 over three, to leave room for cardinality glyphs. |
+| Class | The name uses (W−72)/8.748 after header rails. Member lines use U/6.6 after visibility, change indicators and indentation. | Folded relationship captions use 28 units per line, or 84 over three. |
+| Tree | At the ordinary 200px width, 172px remain. Root title, other title and detail fit 18, 20 and 26 units per line. A long word may grow the box to 1.5 times its normal maximum. | Additional lines grow the node. Parent links have no caption station. |
+| Timeline | In a 200px event card, the 176px title rail fits 22 units per line at 12.5px with a 1.05 safety factor. More lines increase height. | Time and change indicators have their own rail. Detail is in the focus panel. |
+| Waterfall | A name column of W fits (W−14−18 × depth−change gutter)/7.8 units on one line. The axis and the name column share the canvas. | Timing and detail are available in the focus panel. |
+
+For other single-line headings and tags use U divided by the rendered advance, generally 0.6 times the role's source font, after reserving prefixes and controls. Source captions have a separate schema limit of 48 **characters**, independent of the SVG text budget. Preserve the evidence location and keep the full claim in the associated explanation or card.
+
 ### Automatic reflow receipts
 
 For successful automatic diagrams, read `layout.degradationRung` and `layout.badgeCount` in the finalize receipt. The rung is the highest intervention used. A value of 0 records the existing placement, 1 records additional text wrapping or card growth, 2 a leader to a nearby clear label, 3 structural reflow and 4 a numbered route label with an on-canvas key. Each renderer uses the applicable steps. Clear placements take precedence over the key. Lifecycle limits keyed captions to three and strictly fewer than 15% of labeled transitions. The full label stays in the edge metadata. Every result still needs the normal delivery checks.

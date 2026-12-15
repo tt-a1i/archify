@@ -2,7 +2,7 @@ import { withIsolatedDiagnosticRecording, rendererFailure } from '../shared/diag
 import { rendererEnv } from '../shared/renderer-context.mjs';
 import { addEndpointSideRepair, canProbeSceneRepairs } from '../shared/reference-repair.mjs';
 
-import { assignMissingStageRows, layout, layoutFailure, measureDataflow, rowTops, stageX, flowStrokeWidth, portSpan } from './dataflow-layout.mjs';
+import { assignMissingStageRows, layout, layoutFailure, measureDataflow, rowTops, stageX, stageWidth, withStageSpace, flowStrokeWidth, portSpan } from './dataflow-layout.mjs';
 
 import { createDataflowRepairs, nodeEditPreservesLabels } from './dataflow-repairs.mjs';
 import { createDataflowRouting } from './dataflow-routing.mjs';
@@ -34,8 +34,14 @@ export function compileDataflow(input) {
     && !nodes.some(node => node.yOffset !== undefined)
     && !flows.some(flow => ['via', 'channelX', 'channelY', 'labelAt', 'labelDx', 'labelDy', 'labelSegment', 'fromSide', 'toSide']
       .some(field => flow[field] !== undefined));
+  // Only expand unpinned tracks. Row membership, stage membership,
+  // classifications, labels and endpoint identities remain unchanged.
+  const allowGrowth = rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1';
+  const flexible = (allowGrowth || eligible) && qualityProfile === 'showcase' && verifyRenderedSvg && !meta?.viewBox
+    && nodes.length <= 40 && flows.length <= 64 && !nodes.some(n => n.width || n.yOffset !== undefined)
+    && !flows.some(hasPinnedFlowGeometry);
   try {
-    return eligible
+    return eligible || flexible
       ? withIsolatedDiagnosticRecording(() => compileDataflowScene(options), { capture: true }).svg
       : compileDataflowScene(options).svg;
   } catch (error) {
@@ -51,6 +57,21 @@ export function compileDataflow(input) {
           if (retry && (!error.visibleLegend || retry.svg.includes(' data-legend=""'))) return retry.svg;
         } catch (retry) {
           if (!layoutFailure(retry)) throw retry;
+        }
+      }
+      // In a positioned grid only change the free space around rows
+      // and columns. A card wider than its stage needs automatic mode.
+      if (flexible && (allowGrowth || !error.archifyDiagnostics.some(d => d.code.startsWith('dataflow/node-')))) {
+        // First grow the columns for their copy. Reserve another three
+        // label rows plus clearance for a blocked vertical exchange.
+        for (const space of [{ gutter: 48, rowGap: 0 }, { gutter: 80, rowGap: 3 * layout.labelH + 4 }]) {
+          try {
+            const retry = withIsolatedDiagnosticRecording(() => withStageSpace(dataflow, space, () =>
+              compileDataflowScene({ ...options, discoverFixes: false }, { verifyBase: true })));
+            if (retry && (!error.visibleLegend || retry.svg.includes(' data-legend=""'))) return retry.svg;
+          } catch (retry) {
+            if (!layoutFailure(retry)) throw retry;
+          }
         }
       }
       if (eligible) repairs.addVerifiedStageRowRepair(error, options);
@@ -433,9 +454,9 @@ function compileAtRows({
         id: index,
         label: stage.label,
         kind: 'stage',
-        x: stageX(index) - layout.stageW / 2,
+        x: stageX(index) - stageWidth(index) / 2,
         y: layout.stageY,
-        width: layout.stageW,
+        width: stageWidth(index),
         height: viewBox[1] - layout.stageY - layout.stageBottomPad,
         radius: 10,
       };
