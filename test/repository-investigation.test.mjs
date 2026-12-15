@@ -616,3 +616,28 @@ test('repository index reuses committed trees, keeps both call directions and se
   await repositoryIndex(third, unsafe);
   assert.equal(fs.existsSync(unsafe), false);
 });
+
+test('batched expansion returns only unseen committed lines and preserves both sets of IDs', async t => {
+  const { pack, invoke, root, git } = await proposal(t, 'architecture', 'order calls save and inspect auditTrail', {
+    'audit.ts': 'export function auditTrail() {\n' + '  // committed detail\n'.repeat(65) + '  return true;\n}\n',
+  });
+  const call = pack.candidate.facts.find(f => f.label === 'calls save');
+  const order = pack.dossier.completeness.find(item => item.definition === call.evidence[1]);
+  assert.equal(order.staticSites, 1);
+  assert.deepEqual(order.callers, [call.evidence[0]]);
+  fs.writeFileSync(path.join(root, 'audit.ts'), 'dirty');
+  const expand = session => invoke('draft', '--session', session, '--expand', 'auditTrail', 'audit.ts:3-8', 'save');
+  const delta = await expand(pack.session);
+  assert.deepEqual(delta.evidence.map(e => [e.line, e.end_line]), [[2, 66]]);
+  const [row] = delta.evidence;
+  assert.match(row.text, /committed detail/);
+  assert.deepEqual((await expand(delta.session)).evidence, []);
+  const session = JSON.parse(fs.readFileSync(delta.session));
+  const { compilePatch } = await import('../archify/bin/investigation/patch.mjs');
+  const patch = { coverage: { Q1: [call.id] }, change: [{ id: call.id, evidence: [...call.evidence, row.id], label: 'save' }] };
+  await compilePatch(session, patch);
+  session.evidence.at(-1).text = 'dirty';
+  await assert.rejects(compilePatch(session, patch), /changed/);
+  git('commit', '-qam', 'second');
+  assert.equal((await expand(delta.session)).ok, false);
+});
