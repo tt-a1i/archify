@@ -113,6 +113,22 @@ test('external map: a source that marks related locations as references counts f
   relatedOnly.subject = { locations: relatedOnly.external.locations };
   relatedOnly.external.relatedLocations = 'reference';
   assert.deepEqual(findingModules(relatedOnly, fileModule), ['lib'], 'a finding without a primary location keeps its related owners');
+
+  // As imported from a SARIF result whose primary is a logical symbol: the
+  // importer keeps only the related file, but nativeLocations records the primary.
+  const logicalPrimary = finding({ locations: [{ file: 'lib/b.py', line: 1, role: 'related' }] });
+  logicalPrimary.subject = { locations: logicalPrimary.external.locations };
+  logicalPrimary.external.origin = { nativeLocations: [
+    { logicalLocations: [{ fullyQualifiedName: 'app.Controller.call' }], role: 'primary' },
+    { path: 'lib/b.py', line: 1, role: 'related' },
+  ] };
+  assert.deepEqual(findingModules(logicalPrimary, fileModule), ['lib'], 'owner keeps today\'s behavior');
+  logicalPrimary.external.relatedLocations = 'reference';
+  assert.deepEqual(findingModules(logicalPrimary, fileModule), [], 'an unresolved primary is not replaced by the related target');
+  const unresolved = overlay([logicalPrimary]);
+  assert.deepEqual(unresolved.findings[0].componentIds, []);
+  assert.ok(unresolved.components.every(component => component.findings.length === 0));
+  assert.equal(unresolved.findings.length, 1, 'the finding stays in the global results');
 });
 
 test('external map: reference ownership keeps related files as embedded source evidence', t => {

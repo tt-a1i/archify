@@ -191,14 +191,18 @@ function boundaryFiles(f) {
 // Subject files and source-tool related locations refer to the same owned
 // files, unless the source marks related locations as references (for
 // example the target of a forbidden dependency): then only primary locations
-// own the finding. A finding with no primary location keeps all of them.
+// own the finding, even when none resolved to a repository file. Only a
+// finding whose report gives no primary location keeps its related owners.
 // Supplemental captured text supplies evidence, never graph ownership.
 function findingFiles(f) {
   const subject = f.subject || {};
+  const external = f.external;
+  // The importer drops unresolvable locations but keeps every reported role in nativeLocations.
+  const primaryOnly = external?.relatedLocations === 'reference'
+    && [...(external.locations || []), ...(external.origin?.nativeLocations || [])].some(location => location.role !== 'related');
   const owned = locations => {
     const list = Array.isArray(locations) ? locations : [];
-    const primary = list.filter(location => location.role !== 'related');
-    return f.external?.relatedLocations === 'reference' && primary.length ? primary : list;
+    return primaryOnly ? list.filter(location => location.role !== 'related') : list;
   };
   return [...new Set([
     ...(typeof subject.file === 'string' ? [subject.file] : []),
