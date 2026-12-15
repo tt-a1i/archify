@@ -1,8 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import { compileAnswers, fields, list, verifyCoverage } from './answers.mjs';
-import { draft, graphs, defaults } from './draft.mjs';
+import { inventory } from './inventory.mjs';
+import { readBatchObjects } from '../../renderers/shared/repository-evidence.mjs';
+import { graphs, defaults } from './draft.mjs';
 import { excerpt } from './inspect.mjs';
-import { identity, tree, readSources } from './snapshot.mjs';
+import { identity, inSubtree, tree, readSources } from './snapshot.mjs';
+import { dataStages, sequenceMessages, transitionPath } from './graph-defaults.mjs';
 import { validateSchema } from '../../renderers/shared/validator.mjs';
 
 function check(condition, message) {
@@ -18,15 +21,67 @@ function symbolCheck(value, sources, where) {
   }
 }
 
-function citations(session) {
-  let files;
+async function verifiedSession(original) {
+  const current = identity(original.root);
+  const changed = 'Draft or committed evidence changed. Draft again.';
+  check(current.revision === original.revision && isDeepStrictEqual(current.repository, original.repository), changed);
+  // The CLI has checked the file digest. Work on a copy so confirmations,
+  // added ranges and grouping cannot mutate the next build's inputs.
+  const session = structuredClone(original);
+  const files = tree(session);
+  const byPath = new Map(files.map(f => [f.path, f]));
+  const ids = new Set(session.evidence.map(e => e.id));
+  check(ids.size === session.evidence.length, changed);
+  for (const row of [...session.candidate.nodes, ...session.candidate.facts]) {
+    check(row.evidence.length && row.evidence.every(id => ids.has(id)), changed);
+    check(['inferred', 'observed', 'resolved-static-call'].includes(row.provenance), changed);
+    if (graphs.includes(session.type) && row.id.startsWith('F')) check(row.provenance !== 'observed', changed);
+    const inferred = row.provenance === 'inferred' || session.type === 'lifecycle'
+      || (graphs.includes(session.type) && session.type !== 'architecture' && row.id.startsWith('F'));
+    check(row.unverified === inferred, changed);
+  }
+  if (session.extraction && ['timeline', 'waterfall'].includes(session.type)) {
+    // Tags can move independently of HEAD. Trace text is normalized from
+    // JSON pointers, so compare the extracted rows instead of line slices.
+    const fresh = { ...session, evidence: [] };
+    const scoped = files.filter(f => inSubtree(f, session.scope));
+    await inventory(fresh, scoped);
+    check(isDeepStrictEqual(JSON.parse(JSON.stringify(fresh.evidence)), session.evidence), changed);
+  } else {
+    const objects = new Set();
+    for (const e of session.evidence) {
+      if (e.kind === 'directory') {
+        check(session.type === 'tree' && files.some(f => inSubtree(f, e.path)), changed);
+        continue;
+      }
+      const file = byPath.get(e.path);
+      check(file, changed);
+      if (e.oid) check(session.type === 'tree' && file.oid === e.oid, changed);
+      else objects.add(file.oid);
+    }
+    const blobs = readBatchObjects(session.root, [...objects], true);
+    check(blobs, changed);
+    for (const e of session.evidence) {
+      if (e.oid || e.kind === 'directory') continue;
+      const blob = blobs.get(byPath.get(e.path).oid);
+      const lines = blob.lines ??= blob.content.replace(/(?:\r\n|\r|\n)$/, '').split(/\r\n?|\n/);
+      const range = lines.slice(e.line - 1, e.end_line).join('\n');
+      const text = e.text?.replace(/\r\n?/g, '\n');
+      check(Number.isInteger(e.line) && Number.isInteger(e.end_line) && e.line >= 1 && e.end_line <= lines.length
+        && e.end_line >= e.line && text && (session.extraction ? range.includes(text) : range === text), changed);
+    }
+  }
+  return { session, files };
+}
+
+function citations(session, files) {
+  const symbols = new Set(session.symbols);
   const originalIds = new Set(session.evidence.map(e => e.id));
-  return (refs, row) => {
+  return (refs, row, previous) => {
     const sources = list(refs, row.id + ' evidence').map(ref => {
       check(typeof ref === 'string', 'Use evidence IDs or path:start-end.');
       const range = /^(.+):(\d+)-(\d+)$/.exec(ref);
       if (range) {
-        files ??= tree(session);
         const { ranked } = readSources(session, files, '', range[1]);
         check(ranked.length, 'Unreadable source ' + ref);
         ref = excerpt(session, ranked[0], Number(range[2]), Number(range[3]));
@@ -38,11 +93,15 @@ function citations(session) {
     const where = row.id ?? 'group';
     symbolCheck(JSON.stringify(row), sources, where);
     for (const item of [...(row.attributes || []), ...(row.methods || [])]) {
+      // Implicit framework keys have no literal token. Only the unchanged
+      // inferred field can be confirmed against its model declaration.
+      if (item.name === 'id' && item.type === 'implicit' && previous?.unverified
+          && previous.attributes?.includes(item) && previous.evidence.every(id => refs.includes(id))) continue;
       symbolCheck('`' + item.name + '`', sources, where);
     }
     const identifiers = [row.label, row.sublabel, row.name, row.detail, row.title].filter(Boolean).join(' ');
-    for (const name of identifiers.match(/\b(?:[A-Za-z]*[a-z][A-Z]\w*|[A-Za-z]*_\w+)\b/g) || []) {
-      symbolCheck('`' + name + '`', sources, row.id);
+    for (const name of identifiers.match(/[A-Za-z_$][\w$]*/g) || []) {
+      if (symbols.has(name)) symbolCheck('`' + name + '`', sources, where);
     }
     if (row.symbols) {
       for (const name of list(row.symbols, 'symbols')) {
@@ -67,31 +126,56 @@ function nativeGraph(session, answers) {
     return { type: type === 'lifecycle' ? 'active' : 'backend', ...node, sources };
   });
   const edges = answers.facts.map(row => {
-    fields(row, ['id', 'label', 'from', 'to', 'variant', 'evidence'], 'fact');
+    fields(row, ['id', 'label', 'from', 'to', 'variant', 'evidence', ...(type === 'sequence' ? ['note'] : [])], 'fact');
     const { evidence, ...edge } = row;
     return edge;
   });
   const meta = { title: answers.title, locale: answers.locale, output: type + '.html', quality_profile: 'showcase', repository };
   const base = { schema_version: 1, diagram_type: type, meta };
-  if (type === 'sequence') return { ...base, participants: nodes, messages: edges.map((e, i) => ({ ...e, y: 180 + i * 96 })) };
+  if (type === 'sequence') return { ...base, participants: nodes, messages: sequenceMessages(nodes, edges) };
   if (type === 'lifecycle') return { ...base, schema_version: 3, states: nodes, transitions: edges,
-    mainPath: answers.mainPath ?? nodes.map(n => n.id) };
-  const lanes = [...new Set(nodes.map(n => n.lane ?? n.label))];
-  return { ...base, stages: lanes.map(label => ({ label })),
-    nodes: nodes.map(({ lane, ...n }) => ({ ...n, stage: lanes.indexOf(lane ?? n.label) })), flows: edges };
+    mainPath: answers.mainPath ?? transitionPath(nodes, edges) };
+  return { ...base, ...dataStages(nodes, edges, answers.locale) };
+}
+
+function verifyInventoryGaps(session, decisions, rows, confirmed) {
+  const pending = new Set(session.coverageGaps);
+  const evidence = new Map(session.evidence.map(e => [e.id, e]));
+  check(Array.isArray(decisions), 'Use a gaps array for inventory coverage.');
+  for (const decision of decisions) {
+    fields(decision, ['gap', 'items', 'reason'], 'coverage gap');
+    const { gap, items, reason } = decision;
+    check(pending.delete(gap), 'Unknown or repeated coverage gap: ' + gap);
+    if (items === undefined) {
+      check(typeof reason === 'string' && reason.trim(), 'Supply an out-of-scope reason for ' + gap);
+      continue;
+    }
+    check(reason === undefined, 'Choose sourced items or a reason for ' + gap);
+    const location = /^([^:]+):(\d+)\b/.exec(gap);
+    const sources = list(items, 'gap items').flatMap(id => {
+      check(confirmed.has(id) && rows.has(id), 'Use confirmed delivered items for ' + gap);
+      return rows.get(id).evidence.map(ref => evidence.get(ref));
+    });
+    if (location) {
+      const [, file, line] = location;
+      // path-contract-allow: git-path -- A gap and its citation must share the exact committed Git key.
+      check(sources.some(e => e.path === file && e.line <= Number(line) && e.end_line >= Number(line)),
+        'Cite the source of the coverage gap: ' + gap);
+    }
+  }
+  check(!pending.size, 'Incomplete inventory coverage. Resolve each gap in patch.gaps with sourced items or an out-of-scope reason: ' + [...pending].join('; '));
 }
 
 export async function compilePatch(original, patch) {
   check(original.draft, 'Use --patch with a draft session.');
-  const session = await draft(identity(original.root), original);
-  check(isDeepStrictEqual(JSON.parse(JSON.stringify(session)), original), 'Draft or committed evidence changed. Draft again.');
-  fields(patch, ['title', 'locale', 'accept', 'change', 'reject', 'add', 'split', 'group', 'order', 'coverage', 'mainPath', 'unit', 'evidence'], 'patch');
+  const { session, files } = await verifiedSession(original);
+  fields(patch, ['title', 'locale', 'accept', 'change', 'reject', 'add', 'split', 'group', 'order', 'coverage', 'gaps', 'mainPath', 'unit', 'evidence'], 'patch');
   const { type, extraction } = session;
   if (patch.mainPath) check(['lifecycle', 'workflow'].includes(type), 'Unsupported mainPath.');
   if (patch.unit) check(type === 'waterfall' && !extraction, 'Timing units come from the trace.');
   if (patch.evidence) check(['waterfall', 'timeline'].includes(type) && !extraction, 'Unexpected timing evidence.');
   const graph = graphs.includes(type);
-  const cite = citations(session);
+  const cite = citations(session, files);
   const rows = new Map([...session.candidate.nodes, ...session.candidate.facts].map(row => [row.id, row]));
   const touched = new Set();
   const confirmed = new Set();
@@ -108,7 +192,7 @@ export async function compilePatch(original, patch) {
     const result = { ...previous, ...changes, id };
     const name = previous.unverified && previous.label === result.label ? previous.label.replace(/^calls /, '') : '';
     const names = /^[A-Za-z_$][\w$]*$/.test(name) && name !== 'imports' ? [name, ...(symbols ?? [])] : symbols;
-    result.evidence = cite(evidence, { ...result, symbols: names });
+    result.evidence = cite(evidence, { ...result, symbols: names }, previous);
     if (previous.unverified && !Object.keys(changes).length) {
       check(previous.evidence.some(ref => result.evidence.includes(ref))
         || result.evidence.some(ref => !original.evidence.some(e => e.id === ref)),
@@ -173,6 +257,8 @@ export async function compilePatch(original, patch) {
   for (const row of nodes) if (row.parent) check(nodeIds.has(row.parent), 'Missing parent ' + row.parent);
   for (const fact of facts) check(nodeIds.has(fact.from) && nodeIds.has(fact.to), 'Missing endpoint for ' + fact.id);
   if (graph && !facts.length) throw new Error('Supply a delivered fact with evidence. Unconfirmed items were omitted: ' + omitted.join(', '));
+  if (!graph && extraction) verifyInventoryGaps(session, patch.gaps ?? [], rows, confirmed);
+  else check(patch.gaps === undefined, 'Gap decisions require an extracted inventory.');
   const coverage = patch.coverage ?? (extraction && Object.fromEntries(session.coverage.map(q => [q.id, q.candidates.filter(id => rows.has(id))])));
   verifyCoverage(session.coverage, coverage, graph ? new Set(facts.map(f => f.id)) : nodeIds);
   for (const q of session.coverage) {

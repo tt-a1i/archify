@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { runGit } from '../../renderers/shared/repository-evidence.mjs';
-import { excluded, readSources, words } from './snapshot.mjs';
+import { excluded, inSubtree, readSources, words } from './snapshot.mjs';
 
 function directories(files, session, add) {
   const paths = new Set(['.']);
@@ -82,25 +82,30 @@ function timings(sources, add) {
   }
 }
 
-async function classes(sources, add, link, strict = false) {
+async function classes(sources, add, link, gaps) {
   const { default: ts } = await import('../../modules/code-analysis/vendor/typescript.cjs');
   const names = new Map();
   const pending = [];
-  if (strict && sources.length > 12) return null;
-  for (const file of sources.slice(0, 12)) {
+
+  for (const file of gaps ? sources : sources.slice(0, 12)) {
     const source = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true);
-    if (source.parseDiagnostics.length) { if (strict) return null; continue; }
+    if (source.parseDiagnostics.length) {
+      const line = source.getLineAndCharacterOfPosition(source.parseDiagnostics[0].start ?? 0).line + 1;
+      gaps?.push(file.path + ':' + line + ' parse error');
+      continue;
+    }
     for (const node of source.statements) {
       if (!(ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node)) || !node.name) continue;
       const start = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
       const end = source.getLineAndCharacterOfPosition(node.end).line + 1;
       const text = node.getText(source);
-      if (text.length > 6000 || end - start >= 100 || pending.length >= 24) { if (strict) return null; continue; }
+      if (!gaps && (text.length > 6000 || end - start >= 100 || pending.length >= 24)) continue;
       const kind = ts.isInterfaceDeclaration(node) ? 'interface' : node.modifiers?.some(m => m.kind === ts.SyntaxKind.AbstractKeyword) ? 'abstract' : 'class';
       const item = { kind, label: node.name.text, attributes: [], methods: [] };
       for (const member of node.members) {
         const name = member.name?.getText(source) || (ts.isConstructorDeclaration(member) ? 'constructor' : null);
-        if (!name) { if (strict) return null; continue; }
+        const skipped = () => gaps?.push(file.path + ':' + (source.getLineAndCharacterOfPosition(member.getStart(source)).line + 1) + ' unsupported member');
+        if (!name) { skipped(); continue; }
         const flags = ts.getCombinedModifierFlags(member);
         const data = { name: name + (member.questionToken ? '?' : '') };
         if (flags & ts.ModifierFlags.Static) data.static = true;
@@ -114,19 +119,19 @@ async function classes(sources, add, link, strict = false) {
           data.parameters = member.parameters.map(p => p.getText(source)).join(', ');
           if (member.type) data.returns = member.type.getText(source);
           item.methods.push(data);
-        } else if (strict) return null;
+        } else skipped();
       }
       const id = add(item, { path: file.path, line: start, end_line: end, text });
       // Avoid name-only cross-module bindings.
       names.set(file.path + ':' + item.label, id);
-      pending.push({ id, file: file.path, clauses: node.heritageClauses });
+      pending.push({ id, file: file.path, start, clauses: node.heritageClauses });
     }
   }
-  for (const { id, file, clauses } of pending) {
+  for (const { id, file, start, clauses } of pending) {
     for (const clause of clauses || []) {
       for (const type of clause.types) {
         const to = names.get(file + ':' + type.expression.getText());
-        if (!to && strict) return null;
+        if (!to) gaps?.push(file + ':' + start + ' unresolved base ' + type.expression.getText());
         if (to) link({ from: id, to, kind: clause.token === ts.SyntaxKind.ImplementsKeyword ? 'realization' : 'inheritance' });
       }
     }
@@ -145,15 +150,18 @@ export async function inventory(session, files) {
   const items = [], links = [];
   function add(item, source) {
     const id = 'I' + (items.length + 1);
-    const evidence = 'E' + (session.evidence.length + 1);
-    session.evidence.push({ id: evidence, ...source });
-    items.push({ id, ...item, evidence: [evidence] });
+    const evidence = [source].flat().map(entry => {
+      const id = 'E' + (session.evidence.length + 1);
+      session.evidence.push({ id, ...entry });
+      return id;
+    });
+    items.push({ id, ...item, evidence });
     return id;
   }
   const link = relation => links.push({ ...relation, evidence: items.find(item => item.id === relation.from).evidence });
   let extraction;
   if (session.draft) {
-    extraction = await draftInventory(session, files, add, link);
+    extraction = await draftInventory(session, files, add, link, items);
     if (!extraction) return null;
   } else if (session.type === 'tree') extraction = directories(files, session, add);
   else {
@@ -211,7 +219,7 @@ function releaseRange(ranked, session, add) {
   return extraction;
 }
 
-async function draftInventory(session, files, add, link) {
+async function draftInventory(session, files, add, link, items) {
   const { type, question } = session;
   const eligible = files.filter(f => !excluded.test(f.path) && !/(?:^|\/)(?:testdata\/|tests?\.)/.test(f.path));
   if (type === 'tree') return fileTree(eligible, session, add);
@@ -219,23 +227,39 @@ async function draftInventory(session, files, add, link) {
   let candidates = eligible.filter(file => pattern.test(file.path));
   const explicit = (type === 'waterfall' ? files : candidates).filter(f => pattern.test(f.path) && question.includes(f.path));
   if (explicit.length) candidates = explicit;
+  else if (type === 'class') {
+    const directories = question.match(/[\w.-]+(?:\/[\w.-]+)+/g) ?? [];
+    const scoped = candidates.filter(f => directories.some(dir => inSubtree(f, dir)));
+    if (scoped.length) candidates = scoped;
+  }
   const { ranked } = readSources(session, candidates, question, explicit.length === 1 ? explicit[0].path : undefined);
-  if (ranked.length !== candidates.length) return null;
+  if (ranked.length !== candidates.length && ['timeline', 'waterfall'].includes(type)) return null;
   if (type === 'timeline') return releaseRange(ranked, session, add);
   if (type === 'waterfall') {
     const { traceInventory } = await import('./traces.mjs');
     return traceInventory(ranked, add);
   }
-  const languages = new Set(ranked.map(s => s.path.match(/\.(py|go|prisma|sql)$/)?.[1] || 'ts'));
-  if (languages.size !== 1) return null;
-  if (languages.has('ts')) return classes(ranked, add, link, true);
-  if (languages.has('py') || languages.has('go')) {
-    const { pythonTypes, goTypes, pythonModels } = await import('./models.mjs');
-    if (type === 'erd') return pythonModels(ranked, add, link);
-    return languages.has('go') ? goTypes(ranked, add) : pythonTypes(ranked, add, link);
+  const groups = new Map();
+  for (const source of ranked) {
+    const lang = /\.(py|go|prisma|sql)$/i.exec(source.path)?.[1].toLowerCase() ?? 'ts';
+    if (!groups.has(lang)) groups.set(lang, []);
+    groups.get(lang).push(source);
   }
-  if (languages.has('prisma') && ranked.some(s =>
-    (s.text.match(/\bmodel\s+\w+/g) || []).length !== (s.text.match(/^\s*model\s+\w+\s*\{[^{}]*\}/gm) || []).length)) return null;
-  const { tables } = await import('./tables.mjs');
-  return tables(ranked, add, link);
+  const descriptions = [];
+  const gaps = session.coverageGaps;
+  for (const [lang, sources] of groups) {
+    const before = items.length;
+    let result;
+    if (lang === 'ts') result = await classes(sources, add, link, gaps);
+    else if (lang === 'sql' || lang === 'prisma') {
+      const { tables } = await import('./tables.mjs');
+      result = tables(sources, add, link, gaps, before);
+    } else {
+      const { pythonTypes, goTypes, pythonModels } = await import('./models.mjs');
+      const extract = type === 'erd' ? pythonModels : lang === 'go' ? goTypes : pythonTypes;
+      result = extract(sources, add, link, gaps, before);
+    }
+    if (items.length > before) descriptions.push(result.source);
+  }
+  return descriptions.length ? { source: descriptions.join(' + ') } : null;
 }

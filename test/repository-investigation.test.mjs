@@ -305,7 +305,7 @@ test('patch confirms only witnessed IDs, checks committed ranges and protects na
   await assert.rejects(compile({ coverage }), /delivered fact/);
   await assert.rejects(compile({ coverage, accept: [call.id] }), /evidence/);
   for (const [evidence, label, message] of [
-    [['store.ts:1-1'], 'dirtyWrite', /dirtyWrite/], [['main.ts:2-2'], 'Write', /save/],
+    [['store.ts:1-1'], '`dirtyWrite`', /dirtyWrite/], [['main.ts:2-2'], 'Write', /save/],
     [['store.ts:1-2'], 'Write', /lines/], [['E999'], 'Write', /evidence/],
   ]) {
     const result = await buildPatch({ coverage, change: [{ id: call.id, evidence, label }] });
@@ -347,15 +347,32 @@ for (const type of ['sequence', 'lifecycle', 'dataflow']) {
   });
 }
 
-test('scoped tree keeps committed files, excludes tests and bounds even a large response', async t => {
+test('large tree stdout stays bounded, expands pinned subtrees and builds the entire session', async t => {
   const files = Object.fromEntries(Array.from({ length: 170 }, (_, i) => ['src/sub/f' + i + '.go', 'package app']));
-  const { pack, compile } = await proposal(t, 'tree', '列出所有文件', { ...files, 'src/test_x.py': '', 'src/a_test.go': '' }, '--scope', 'src');
-  assert.ok(Buffer.byteLength(JSON.stringify(pack)) < 24000);
-  assert.ok(pack.truncated);
+  const { pack, compile, invoke, session, git } = await proposal(t, 'tree', 'Show src/api', {
+    ...files, 'src/test_x.py': '', 'src/a_test.go': '', 'src/api/run.go': 'package api', 'src/api/sub/a.go': 'package sub',
+  }, '--scope', 'src');
+  assert.ok(Buffer.byteLength(JSON.stringify(pack)) + 1 < 24000);
+  assert.equal(pack.summary.items, 176);
+  assert.equal(pack.summary.goPackages, 3);
+  assert.equal(pack.summary.directories, 4);
+  assert.deepEqual(pack.summary.subtrees, [{ path: 'src/sub', items: 171 }]);
+  assert.deepEqual(pack.evidence.map(e => e.path), ['src', 'src/api', 'src/api/run.go', 'src/api/sub', 'src/api/sub/a.go']);
+  assert.match(pack.summary.expand, /draft --session .* --expand .*src\/sub/);
+  const expand = (...args) => invoke('draft', '--session', pack.session, '--expand', ...args);
+  const page = await expand('src/sub');
+  assert.equal(page.ok, true);
+  assert.ok(Buffer.byteLength(JSON.stringify(page)) + 1 < 24000);
+  assert.equal(page.summary.items, 171);
+  const rest = await expand('src/sub', '--offset', String(page.candidate.nodes.length));
+  assert.deepEqual([...pack.candidate.nodes, ...page.candidate.nodes, ...rest.candidate.nodes], session.candidate.nodes);
+  assert.equal((await expand('src/s')).ok, false);
   const { candidate } = await compile({});
-  assert.equal(candidate.nodes.length, 172);
+  assert.equal(candidate.nodes.length, 176);
   assert.equal(candidate.nodes[0].label, 'src');
-  assert.equal(candidate.nodes.at(-1).parent, candidate.nodes[1].id);
+  assert.equal(candidate.nodes.at(-1).parent, candidate.nodes.find(n => n.label === 'sub' && n.parent === 'N1').id);
+  git('commit', '--allow-empty', '-qm', 'move HEAD');
+  assert.equal((await expand('src/sub')).ok, false);
 });
 
 test('timeline range is inclusive across dated releases and rechecks tag evidence', async t => {
@@ -436,17 +453,58 @@ test('draft accepts a brief file and a sourced addition but rejects unwitnessed 
   assert.match(stale.diagnostics[0].message, /HEAD/);
 });
 
-test('incomplete model scope cannot silently compile a partial inventory', async t => {
+test('implicit Django keys and dependent links need confirmation while explicit models survive', async t => {
   const { pack, compile } = await proposal(t, 'erd', 'Show models.py', {
-    'models.py': 'class Owner(models.Model):\n id = models.AutoField(primary_key=True)\nclass Item(models.Model):\n owner = models.ForeignKey(Owner, on_delete=models.CASCADE)',
+    'models.py': 'class Owner(models.Model):\n id = models.AutoField(primary_key=True)\nclass Base(models.Model):\n owner = models.ForeignKey(Owner, on_delete=models.CASCADE)\n class Meta:\n  abstract = True\nclass Item(Base):\n tags = models.ManyToManyField(Owner)\n class Meta:\n  ordering = ["owner"]',
   });
-  assert.ok(pack.coverageGaps.length);
-  assert.equal(pack.candidate.nodes.length, 0);
+  assert.ok(pack.coverageGaps.some(g => g.includes('models.py:7') && g.includes('implicit')));
+  const { nodes, facts } = pack.candidate;
+  assert.deepEqual(nodes.map(n => n.label), ['Owner', 'Item']);
   await assert.rejects(compile({}), /coverage/);
-  const add = [{ id: 'N1', label: 'Owner', attributes: [{ name: 'id', key: 'pk' }], evidence: ['models.py:1-2'] },
-    { id: 'N2', label: 'Item', attributes: [{ name: 'owner' }], evidence: ['models.py:3-4'] }];
-  const result = await compile({ add, coverage: { Q1: ['N1', 'N2'] } });
-  assert.equal(result.candidate.entities[1].sources[0].line, 3);
+  const gap = pack.coverageGaps[0];
+  await assert.rejects(compile({ gaps: [{ gap, reason: '  ' }] }), /reason/);
+  await assert.rejects(compile({ gaps: [{ gap, items: ['N1'] }] }), /confirmed/);
+  const scoped = await compile({ gaps: [{ gap, reason: 'Only Owner is in scope' }] });
+  assert.deepEqual(scoped.candidate.entities.map(e => e.label), ['Owner']);
+  const accept = [nodes[1], ...facts].map(({ id, evidence }) => ({ id, evidence }));
+  const { candidate } = await compile({ accept, gaps: [{ gap, items: [nodes[1].id] }] });
+  assert.equal(candidate.entities[1].attributes[0].key, 'pk');
+  assert.equal(candidate.entities[1].attributes[1].references, 'N1.id');
+  assert.ok(candidate.relationships.some(r => r.fromCardinality === 'many' && r.toCardinality === 'many'));
+});
+
+test('mixed class inventories keep tagged Go declarations and report unsupported members', async t => {
+  const { pack, compile } = await proposal(t, 'class', 'classes', {
+    'types.go': 'package app\n/* type Fake struct {} */\ntype (\n User struct {\n  Name string `json:"name"`\n  Embedded\n }\n Reader interface { Read() int }\n)\n',
+    'other.py': 'class Price(External):\n cost: int',
+    'app.ts': 'class Customer {}',
+  });
+  const gaps = pack.coverageGaps.map(gap => ({ gap, reason: 'Only locally declared members and bases requested' }));
+  await assert.rejects(compile({ gaps: gaps.slice(1) }), /coverage/);
+  await assert.rejects(compile({ gaps: [...gaps, gaps[0]] }), /coverage/);
+  const { candidate } = await compile({ gaps });
+  assert.deepEqual(candidate.types.map(n => n.label).sort(), ['Customer', 'Price', 'Reader', 'User']);
+  assert.equal(candidate.types.find(n => n.label === 'User').attributes[0].type, 'string');
+  assert.ok(pack.coverageGaps.some(g => g.includes('types.go:6')));
+  assert.ok(pack.coverageGaps.some(g => g.includes('other.py:1')));
+});
+
+test('SQL comments and ALTER preserve independent tables and flag changed declarations', async t => {
+  const { pack, compile } = await proposal(t, 'erd', 'schema', {
+    'schema.sql': '-- CREATE TABLE fake(id INT);\nCREATE TABLE items (id INT PRIMARY KEY);\nALTER TABLE items ADD cost INT;\nCREATE TABLE users (id INT PRIMARY KEY);',
+    'other.prisma': 'model Tag {\n id Int @id\n}',
+  });
+  assert.ok(pack.coverageGaps.some(g => g.includes('schema.sql:3')));
+  assert.equal(pack.candidate.nodes.find(n => n.label === 'items').unverified, true);
+  await assert.rejects(compile({}), /coverage/);
+  const gap = pack.coverageGaps[0];
+  const scoped = await compile({ gaps: [{ gap, reason: 'Exclude items and its migrations' }] });
+  assert.deepEqual(scoped.candidate.entities.map(e => e.label).sort(), ['Tag', 'users']);
+  const add = [{ id: 'N90', label: 'items', attributes: [{ name: 'cost' }], evidence: ['schema.sql:2-3'] }];
+  const gaps = [{ gap, items: ['N90'] }];
+  await assert.rejects(compile({ add: [{ id: 'N90', label: 'unrelated', evidence: ['schema.sql:4-4'] }], gaps }), /Cite the source/);
+  const resolved = await compile({ add, gaps });
+  assert.ok(resolved.candidate.entities.some(e => e.label === 'items'));
 });
 
 test('delivered caller sources reach a distant static call site', async t => {
@@ -457,4 +515,72 @@ test('delivered caller sources reach a distant static call site', async t => {
   const { candidate } = await compile({ coverage: { Q1: [call.id] } });
   const caller = candidate.components.find(n => n.id === call.from);
   assert.ok(caller.sources.some(s => s.line <= 50 && s.end_line >= 50));
+});
+
+test('large packs fold only identified evidence text and preserve every edit and citation', async () => {
+  const { pack } = await import('../archify/bin/investigation/draft.mjs');
+  const facts = [{ id: 'F1', label: '文'.repeat(7000), evidence: ['E1'] }];
+  const coverage = [{ id: 'Q1', candidates: ['F1'] }];
+  const evidence = Array.from({ length: 10 }, (_, i) =>
+    ({ id: 'E' + (i + 1), path: 'src.go', line: i + 1, end_line: i + 1, text: 'x'.repeat(6000) }));
+  const result = pack({ type: 'workflow', question: 'flow', candidate: { facts, nodes: [] }, coverage, evidence }, 'session');
+  assert.deepEqual(result.candidate.facts, facts);
+  assert.deepEqual(result.patch.coverage.Q1, ['F1']);
+  assert.deepEqual(result.coverage, coverage);
+  assert.ok(result.folded.evidenceText.length);
+  assert.deepEqual(result.evidence, evidence.map(({ text, ...ref }) =>
+    result.folded.evidenceText.includes(ref.id) ? ref : { ...ref, text }));
+});
+
+test('large Go sources resolve across a whole package and show numbered function context', async t => {
+  const files = Object.fromEntries(Array.from({ length: 42 }, (_, i) => ['pkg/a' + i + '.go', 'package pkg']));
+  const { pack } = await proposal(t, 'architecture', 'pkg/server.go Process', {
+    ...files, 'go.mod': 'module example.org/shop\ngo 1.20\n',
+    'pkg/server.go': 'package pkg\n//' + 'x'.repeat(400000) + '\nfunc Process(r Ready) int {\n' +
+      '  // padding\n'.repeat(65) + '  if r.ready() {\n    return 1\n  }\n  return 0\n}\n',
+    'pkg/types.pb.go': 'package pkg\ntype Ready struct{}\n',
+    'pkg/z.go': 'package pkg\nfunc (r Ready) ready() bool {\n  return true\n}\n',
+  });
+  const call = pack.candidate.facts.find(f => f.label === 'calls ready');
+  assert.ok(call && !call.unverified, JSON.stringify(pack.coverageGaps));
+  const [caller, target] = call.evidence.map(id => pack.evidence.find(e => e.id === id));
+  assert.match(caller.text, /3: func Process.*omitted 4-68.*69: +if r\.ready.*72: +return 0/s);
+  assert.equal(target.text, 'func (r Ready) ready() bool {\n  return true\n}');
+});
+
+test('patch accepts prose but verifies literal symbols and cached source against HEAD', async t => {
+  const { pack, session, compile } = await proposal(t, 'architecture', 'order');
+  const call = pack.candidate.facts.find(f => f.label === 'calls save');
+  const edit = label => compile({ coverage: { Q1: [call.id] }, change: [{ id: call.id, evidence: call.evidence, label }] });
+  await edit('GraphQL PostgreSQL JetStream OpenTelemetry gRPC WebSocket');
+  await assert.rejects(edit('`madeUpMethod`'), /madeUpMethod/);
+  session.evidence.find(e => e.id === call.evidence[0]).text += ' madeUpMethod';
+  await assert.rejects(edit('`madeUpMethod`'), /changed/);
+});
+
+test('graph defaults follow transitions, compress layers and reserve space for notes without losing self calls', async () => {
+  const { dataStages, transitionPath, sequenceMessages } = await import('../archify/bin/investigation/graph-defaults.mjs');
+  const nodes = ['other', 'end', 'start', 'a', 'b', 'c', 'd', 'e'].map(id => ({ id, label: id, type: id === 'start' ? 'start' : 'active' }));
+  const path = ['start', 'a', 'b', 'c', 'd', 'e', 'end'];
+  const edges = path.slice(1).map((to, i) => ({ from: path[i], to, label: 'step' }));
+  const branch = { from: 'start', to: 'other', label: 'exit' };
+  assert.deepEqual(transitionPath(nodes, [branch, ...edges, { from: 'c', to: 'a' }]), path);
+  const flow = dataStages(nodes, [branch, ...edges], 'en');
+  assert.equal(flow.stages.length, 5);
+  const stage = id => flow.nodes.find(n => n.id === id).stage;
+  assert.equal(stage('a'), stage('other'));
+  assert.ok(edges.every(e => stage(e.from) <= stage(e.to)));
+  const self = { from: 'a', to: 'a', label: 'retry' };
+  const messages = sequenceMessages(nodes, [{ ...edges[0], note: '说明'.repeat(60) }, edges[1], self]);
+  assert.ok(messages[1].y - messages[0].y > messages[2].y - messages[1].y);
+  assert.ok(messages[2].y - messages[1].y >= 28);
+  assert.equal(messages[2].to, messages[2].from);
+});
+
+test('source size exclusions retain the exact Git path', async () => {
+  const { readSources } = await import('../archify/bin/investigation/snapshot.mjs');
+  const session = { coverageGaps: [] };
+  const files = [{ path: 'pkg/huge.go', size: 17 * 1024 * 1024 }];
+  assert.equal(readSources(session, files, 'huge').scanned, 0);
+  assert.match(session.coverageGaps[0], /pkg\/huge\.go.*size/);
 });
