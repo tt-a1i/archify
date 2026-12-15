@@ -5,6 +5,7 @@
 // The oracle is used only by the scorer. No draft invocation receives it.
 import { markdownEvidence, scoreDraft, summarizeRecall } from './draft-recall.mjs';
 import { mapCases } from './eval-workers.mjs';
+import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -58,19 +59,28 @@ const rows = await mapCases(cases, async task => {
       if (!files.has(file)) files.set(file, git('show', 'HEAD:' + file));
       return files.get(file);
     });
-    const row = { id: task.id, type: task.type };
+    const row = { id: task.id, type: task.type, costs: {} };
+    // Include sentence-only and cold-only runs. An expansion appends to
+    // the same file, so count just its new bytes as extra reading.
+    function record(mode, run, previous) {
+      if (!run) return;
+      const markdownBytes = run.markdownBytes == null ? undefined : run.markdownBytes - (previous?.markdownBytes ?? 0);
+      const evidenceSha256 = createHash('sha256').update(JSON.stringify(run.output.evidence)).digest('hex');
+      row.costs[mode] = { ms: run.ms, markdownBytes, evidenceSha256 };
+      return run;
+    }
     if (task.type === 'architecture' && (mode === '--single-sentence' || mode === '--all')) {
       if (!task.sentence?.trim()) throw new Error('Missing sentence for ' + task.id);
-      row.sentence = score(await run(brief(task.sentence)));
+      row.sentence = score(record('sentence', await run(brief(task.sentence))));
       if (!paired) return row;
     }
-    const base = await run(brief(task.brief));
+    const base = record('noTerms', await run(brief(task.brief)));
     row.noTerms = score(base);
     if (!paired) return row;
     if (!Object.hasOwn(terms, task.id)) throw new Error('Missing cached terms for ' + task.id);
-    const baseExtra = await expand(base);
-    const anchored = await run([...brief(task.brief), '--terms', terms[task.id]]);
-    const extra = await expand(anchored);
+    const baseExtra = record('noTermsExpanded', await expand(base), base);
+    const anchored = record('terms', await run([...brief(task.brief), '--terms', terms[task.id]]));
+    const extra = record('expanded', await expand(anchored), anchored);
     return { ...row, noTermsExpanded: baseExtra ? score(base, baseExtra) : row.noTerms,
       baselineExpandBytes: baseExtra?.bytes ?? 0, terms: score(anchored),
       expanded: extra ? score(anchored, extra) : score(anchored), bytes: [base.bytes, anchored.bytes, extra?.bytes ?? 0],
