@@ -1,0 +1,30 @@
+---
+import SiteLayout from '../../layouts/SiteLayout.astro';
+import Navigation from '../../components/Navigation.astro';
+import { Content as English, getHeadings as englishHeadings } from '../../content/git-architecture-review.en.md';
+import { Content as Chinese, getHeadings as chineseHeadings } from '../../content/git-architecture-review.zh.md';
+import head from '../../data/agent-diagrams-head.html?raw';
+import css from '../../styles/agent-diagrams.css?raw';
+const { lang = 'en' } = Astro.props;
+const Content = lang === 'zh' ? Chinese : English;
+const sectionIds = ['review-pr', 'matrix', 'tool-inputs', 'selection-rule', 'limits'];
+const headings = (lang === 'zh' ? chineseHeadings() : englishHeadings()).filter(heading => heading.depth === 2).map((heading, index) => ({ ...heading, slug: sectionIds[index] }));
+---
+<SiteLayout page="cases/git-architecture-review" lang={lang} head={head} css={css}>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <Navigation page="cases/git-architecture-review" />
+  <main class="agent-guide">
+    <header class="article-meta">
+      <p>{lang === 'zh' ? 'Git 架构评审实测 · Mermaid vs draw.io vs D2 vs Archify' : 'Git architecture review · Mermaid vs draw.io vs D2 vs Archify'}</p>
+      <p>{lang === 'zh' ? '源码核对：2026-12-16 · 固定提交 pr-lens-demo#5 @ 8bcb443e，静态源码对照而非运行时基准测试。' : 'Source reviewed: 2026-12-16 · Pinned to pr-lens-demo#5 @ 8bcb443e; static code review comparison, not a runtime benchmark.'}</p>
+    </header>
+    <div class="article-grid">
+      <nav class="article-toc" aria-label={lang === 'zh' ? '本页目录' : 'On this page'}>
+        <p>{lang === 'zh' ? '本页目录' : 'On this page'}</p>
+        <ol>{headings.map(heading => <li><a href={`#${heading.slug}`}>{heading.text}</a></li>)}</ol>
+      </nav>
+      <article class="article-body"><Content /></article>
+    </div>
+  </main>
+  <footer class="article-footer"><a href="compare.html">{lang === 'zh' ? '查看全部工具对比 →' : 'Compare all diagram tools →'}</a><a href="agent-diagrams.html#pr-diff">{lang === 'zh' ? '了解 archify-pr 变更图解 →' : 'Read the archify-pr guide →'}</a></footer>
+</SiteLayout>

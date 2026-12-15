@@ -77,7 +77,7 @@ function chartText(html) {
   });
 }
 
-function setup(t, { file = 'values.csv', kind = 'bar', x = 'name', y = ['value'], unit } = {}) {
+function setup(t, { file = 'values.csv', kind = 'bar', x = 'name', y = ['value'], unit, orientation, series } = {}) {
   const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'archify-chart-data-')));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const input = path.join(directory, 'draft.json'), output = path.join(directory, 'page.html');
@@ -87,7 +87,7 @@ function setup(t, { file = 'values.csv', kind = 'bar', x = 'name', y = ['value']
     meta: { id: 'data-fidelity', title: 'What changed?', locale: 'en' },
     answer: { summary: 'Compare the recorded values.' },
     panels: [{ id: 'comparison', title: 'Which values differ?', blocks: [
-      { id: 'measurements', type: 'chart', data: { path: file, kind, x, y, ...(unit ? { unit } : {}) } },
+      { id: 'measurements', type: 'chart', data: { path: file, kind, x, y, ...(unit ? { unit } : {}), ...(orientation ? { orientation } : {}), ...(series ? { series } : {}) } },
     ] }],
     sources: [],
   };
@@ -231,4 +231,63 @@ test('unrepresentable series names and units are diagnosed without publishing a 
     assert.equal(issue.subject.path, '/panels/0/blocks/0/data/' + (field === 'series' ? 'y/0' : 'unit'));
     assert.ok(issue.message && issue.supportedFixes.length);
   }
+});
+
+test('omitted orientation and series keep the recorded vertical bar text', () => {
+  const csv = Buffer.from('day,p50,p99\nMon,10,40\nTue,12,80\n');
+  const plot = data => chartFromData(csv, 'latency.csv', data);
+  // Recorded from chartFromData before horizontal and mixed marks were added.
+  const vertical = 'xychart-beta\n  x-axis ["Mon", "Tue"]\n  bar "p50" [10, 12]\n  bar "p99" [40, 80]';
+  assert.equal(plot({ kind: 'bar', x: 'day', y: ['p50', 'p99'] }).text, vertical);
+  assert.equal(plot({ kind: 'bar', x: 'day', y: ['p50', 'p99'], orientation: 'horizontal' }).text,
+    'xychart-beta horizontal\n  x-axis ["Mon", "Tue"]\n  bar "p50" [10, 12]\n  bar "p99" [40, 80]');
+  assert.equal(plot({ kind: 'bar', x: 'day', y: ['p50', 'p99'], orientation: 'horizontal', series: ['bar', 'line'] }).text,
+    'xychart-beta horizontal\n  x-axis ["Mon", "Tue"]\n  bar "p50" [10, 12]\n  line "p99" [40, 80]');
+  assert.equal(plot({ kind: 'line', x: 'day', y: ['p50', 'p99'], orientation: 'horizontal' }).text,
+    'xychart-beta horizontal\n  x-axis ["Mon", "Tue"]\n  line "p50" [10, 12]\n  line "p99" [40, 80]');
+});
+
+test('data charts reject series and orientation that do not describe the columns', () => {
+  const csv = Buffer.from('day,p50,p99\nMon,10,40\nTue,12,80\n');
+  const pie = Buffer.from('day,p50\nMon,10\nTue,12\n');
+  const seriesExample = '@chart type=bar data=latency.csv x=day y=p50,p99 series=bar,line';
+  const orientationExample = '@chart type=bar data=latency.csv x=day y=p50 orientation=horizontal';
+  const cases = [
+    [csv, { kind: 'bar', x: 'day', y: ['p50', 'p99'], series: ['bar'] },
+      'series= names 1 kind(s) but y= selects 2 column(s); give one kind per value column.', seriesExample],
+    [csv, { kind: 'bar', x: 'day', y: ['p50', 'p99'], series: ['bar', 'pie'] },
+      'Each series= entry must be bar or line.', seriesExample],
+    [csv, { kind: 'bar', x: 'day', y: ['p50', 'p99'], series: ['bar', '', 'line'] },
+      'series= has an empty entry. Give one bar or line per value column, with no blank items.', seriesExample],
+    [csv, { kind: 'bar', x: 'day', y: ['p50', 'p99'], orientation: 'vertical' },
+      'orientation= is horizontal. Omit it for a vertical chart.', orientationExample],
+    [pie, { kind: 'pie', x: 'day', y: ['p50'], orientation: 'horizontal' },
+      'orientation=horizontal applies to bar and line charts, not pie.', orientationExample],
+    [pie, { kind: 'pie', x: 'day', y: ['p50'], series: ['bar'] },
+      'A pie chart plots one value column; series= applies to bar and line charts.', seriesExample],
+  ];
+  for (const [bytes, data, error, fix] of cases) {
+    assert.deepEqual(chartFromData(bytes, 'latency.csv', data), { error, fix });
+  }
+});
+
+test('showcase still rejects a blank cell when orientation and series are set', () => {
+  const csv = Buffer.from('day,p50,p99\nMon,10,40\nTue,,80\n');
+  const data = { kind: 'bar', x: 'day', y: ['p50', 'p99'], orientation: 'horizontal', series: ['bar', 'line'] };
+  const result = chartFromData(csv, 'latency.csv', data, { quality: 'showcase' });
+  assert.equal(result.text, undefined);
+  assert.equal(result.error, 'Column "p50" is empty in data row 2. A blank is missing data, not zero: fill in the value, or leave the row out and say so in the caption.');
+});
+
+test('a horizontal bar chart renders category names, the series name and the values', t => {
+  const labels = ['周一早高峰的接口超时毫秒', '缓存命中后直接返回结果值'];
+  const { run } = setup(t, { y: ['latency'], orientation: 'horizontal' });
+  const texts = successful(run(`name,latency\n${labels[0]},42\n${labels[1]},18\n`));
+  includesLabels(texts, [...labels, 'latency', '42', '18']);
+});
+
+test('a mixed bar and line chart renders both series names and values', t => {
+  const { run } = setup(t, { x: 'day', y: ['p50', 'p99'], series: ['bar', 'line'] });
+  const texts = successful(run('day,p50,p99\nMon,10,40\nTue,12,80\n'));
+  includesLabels(texts, ['Mon', 'Tue', 'p50', 'p99', '10', '40', '12', '80']);
 });

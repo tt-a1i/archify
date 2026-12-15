@@ -1,8 +1,10 @@
 import { describe, test } from 'node:test';
 import { createServer } from 'node:http';
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
 import { runBrowserCheck } from '../archify/bin/visual-check.mjs';
 import { forEachBrowserCase } from './helpers/isolated-visual-browser.mjs';
@@ -111,6 +113,126 @@ test('authored answer and panel spans remain exact through measured layout and r
    else await exact();
   }
   assert.equal(await pageValue(browser,"document.querySelector('#fixed-6 pre code').textContent"),literal);
+ }finally{await browser.close();}
+});
+
+test('multi-column explainer board preserves visual reading order and avoids stranded unfixed answer panels',{skip:!chrome},async()=>{
+ const {renderExplainer}=await import('../archify/explainer/render.mjs');
+ const bullets=(id,count,prefix)=>({id,type:'list',items:Array.from({length:count},(_,index)=>`${prefix} step ${index+1}: validate request fields, verify state invariants, and persist the transition record cleanly.`)});
+ const prose=(id,text)=>({id,type:'prose',text});
+ const makeOverview=(id,panels,answerSpan)=>{
+  const doc=formalDocument();
+  doc.meta={id,title:'Order System Overview',locale:'en'};
+  doc.sources=[];
+  doc.answer={
+   ...(answerSpan===undefined?{}:{span:answerSpan}),
+   summary:'Orders pass validation, inventory reservation, and fulfillment stages.',
+  };
+  doc.panels=panels;
+  return doc;
+ };
+ const sevenPanels=(span)=>([
+  {id:'p1',title:'Validation checks',...(span?{span}:{}),blocks:[bullets('b1',9,'Validation')]},
+  {id:'p2',title:'Inventory hold',...(span?{span}:{}),blocks:[prose('b2','Reserve stock before capture.')]},
+  {id:'p3',title:'Payment capture',...(span?{span}:{}),blocks:[prose('b3','Authorize card and record ledger.')]},
+  {id:'p4',title:'Receipt notice',...(span?{span}:{}),blocks:[prose('b4','Send order confirmation summary.')]},
+  {id:'p5',title:'Queue handoff',...(span?{span}:{}),blocks:[prose('b5','Enqueue fulfillment task for workers.')]},
+  {id:'p6',title:'Fulfillment steps',...(span?{span}:{}),blocks:[bullets('b6',6,'Fulfillment')]},
+  {id:'p7',title:'Delivery tracking',...(span?{span}:{}),blocks:[prose('b7','Publish carrier tracking update.')]},
+ ]);
+ const measureBoard=(browser)=>pageValue(browser,`(()=>{
+  const board=document.querySelector('.board'),boardRect=board.getBoundingClientRect();
+  const gap=parseFloat(getComputedStyle(board).columnGap)||0,col=(board.clientWidth-gap*11)/12;
+  const panels=[...board.querySelectorAll(':scope > .panel')].map(el=>{
+   const r=el.getBoundingClientRect();
+   return {id:el.id,fixed:Number(el.dataset.spanFixed)||0,left:r.left-boardRect.left,right:r.right-boardRect.left,top:r.top-boardRect.top,bottom:r.bottom-boardRect.top,width:r.width,height:r.height};
+  });
+  return {boardWidth:board.clientWidth,gap,col,panels};
+ })()`);
+ const assertBoardContracts=(layout,label)=>{
+  const {boardWidth,panels}=layout;
+  for(let i=0;i<panels.length;i++)for(let j=i+1;j<panels.length;j++){
+   const a=panels[i],b=panels[j];
+   const invertedLeft=b.right<=a.left+2&&b.top<a.bottom-2&&a.top<b.bottom-2;
+   assert.equal(invertedLeft,false,`${label}: ${b.id} sits beside and left of earlier ${a.id}: ${JSON.stringify({a,b})}`);
+   assert.ok(b.top>=a.top-1,`${label}: ${b.id} starts above earlier ${a.id}: ${JSON.stringify({a,b})}`);
+  }
+  const answer=panels[0];
+  if(!answer.fixed){
+   const fullWidth=Math.abs(answer.width-boardWidth)<=2;
+   const hasRightNeighbor=panels.slice(1).some(p=>p.left>=answer.right-2&&p.top<answer.bottom-2&&answer.top<p.bottom-2);
+   assert.ok(fullWidth||hasRightNeighbor,`${label}: unfixed answer is stranded next to an empty right column: ${JSON.stringify({boardWidth,panels})}`);
+  }
+ };
+ const browser=await pool.acquire();
+ try{
+  const autoDoc=makeOverview('board-order-auto',sevenPanels());
+  await inspectPublicHtml(browser,{artifactPath:artifact('board-order-auto',renderExplainer(autoDoc,{sourceText:JSON.stringify(autoDoc)})),width:1440,theme:'light',keyboard:false});
+  const autoLayout=await measureBoard(browser);
+  assertBoardContracts(autoLayout,'auto-7');
+  assert.ok(autoLayout.panels.some(left=>autoLayout.panels.filter(right=>right.left>=left.right-2&&right.top<left.bottom-2&&left.top<right.bottom-2).length>=2),`auto-7: expected tall-left + stacked-right packing: ${JSON.stringify(autoLayout.panels)}`);
+
+  await browser.resetPage();
+  const forcedDoc=makeOverview('board-order-forced-2col',sevenPanels(6));
+  await inspectPublicHtml(browser,{artifactPath:artifact('board-order-forced-2col',renderExplainer(forcedDoc,{sourceText:JSON.stringify(forcedDoc)})),width:1440,theme:'light',keyboard:false});
+  const forcedLayout=await measureBoard(browser);
+  assertBoardContracts(forcedLayout,'forced-2col');
+  const expected6=forcedLayout.col*6+forcedLayout.gap*5;
+  for(const panel of forcedLayout.panels.slice(1))assert.ok(Math.abs(panel.width-expected6)<=1,`forced-2col: ${panel.id} expected span 6 (${expected6}), got ${panel.width}`);
+  assert.ok(forcedLayout.panels.some(left=>forcedLayout.panels.filter(right=>right.left>=left.right-2&&right.top<left.bottom-2&&left.top<right.bottom-2).length>=2),`forced-2col: expected tall-left + stacked-right packing: ${JSON.stringify(forcedLayout.panels)}`);
+
+  await browser.resetPage();
+  const threeColDoc=makeOverview('board-order-3col-middle',[
+   {id:'p1',title:'Ingest check',span:4,blocks:[prose('c1','Validate payload schema.')]},
+   {id:'p2',title:'Routing rules',span:4,blocks:[bullets('c2',8,'Routing')]},
+   {id:'p3',title:'Quota check',span:4,blocks:[prose('c3','Verify tenant quota.')]},
+   {id:'p4',title:'Queue commit',span:4,blocks:[prose('c4','Commit request to queue.')]},
+  ],12);
+  await inspectPublicHtml(browser,{artifactPath:artifact('board-order-3col-middle',renderExplainer(threeColDoc,{sourceText:JSON.stringify(threeColDoc)})),width:1440,theme:'light',keyboard:false});
+  const threeColLayout=await measureBoard(browser);
+  assertBoardContracts(threeColLayout,'three-col');
+  const expected4=threeColLayout.col*4+threeColLayout.gap*3;
+  assert.ok(Math.abs(threeColLayout.panels[0].width-threeColLayout.boardWidth)<=2,'three-col: fixed answer span 12 should fill board width');
+  for(const panel of threeColLayout.panels.slice(1))assert.ok(Math.abs(panel.width-expected4)<=1,`three-col: ${panel.id} expected span 4 (${expected4}), got ${panel.width}`);
+  const p2=threeColLayout.panels.find(p=>p.id==='p2'),p4=threeColLayout.panels.find(p=>p.id==='p4');
+  assert.ok(p4.left>=p2.right-2||p4.top>=p2.bottom-1,`three-col: p4 must not sit beside and left of tall p2: ${JSON.stringify({p2,p4,panels:threeColLayout.panels})}`);
+
+  const stretchDoc=makeOverview('board-order-3panel-stretch',[
+   {id:'p1',title:'Intake check',span:6,blocks:[prose('s1','Validate order fields.')]},
+   {id:'p2',title:'Inventory lock',span:6,blocks:[prose('s2','Reserve stock units.')]},
+   {id:'p3',title:'Shipping handoff',span:6,blocks:[prose('s3','Queue carrier pickup.')]},
+  ]);
+  stretchDoc.answer.summary='Orders flow cleanly from intake to shipping.';
+  const stretchFile=artifact('board-order-3panel-stretch',renderExplainer(stretchDoc,{sourceText:JSON.stringify(stretchDoc)}));
+  for(const width of [1440,1280]){
+   await browser.resetPage();
+   await inspectPublicHtml(browser,{artifactPath:stretchFile,width,theme:'light',keyboard:false});
+   const stretchLayout=await measureBoard(browser);
+   assertBoardContracts(stretchLayout,`three-panel-stretch-${width}`);
+   const [,s1,s2,s3]=stretchLayout.panels;
+   assert.ok(Math.abs(s1.bottom-s2.bottom)<=1&&s2.bottom<=s3.top+1,`three-panel-stretch-${width}: p1/p2 should stay aligned above p3: ${JSON.stringify({s1,s2,s3})}`);
+  }
+
+  await browser.resetPage();
+  const threeColStretchDoc=makeOverview('board-order-3col-stretch',[
+   {id:'p1',title:'Routing rules',span:4,blocks:[bullets('t1',8,'Routing')]},
+   {id:'p2',title:'Quota check',span:4,blocks:[prose('t2','Verify tenant quota.')]},
+   {id:'p3',title:'Fraud screen',span:4,blocks:[prose('t3','Score order risk.')]},
+   {id:'p4',title:'Queue commit',span:4,blocks:[prose('t4','Commit request to queue.')]},
+  ],12);
+  await inspectPublicHtml(browser,{artifactPath:artifact('board-order-3col-stretch',renderExplainer(threeColStretchDoc,{sourceText:JSON.stringify(threeColStretchDoc)})),width:1440,theme:'light',keyboard:false});
+  assertBoardContracts(await measureBoard(browser),'three-col-stretch');
+
+  await browser.resetPage();
+  const gapFillDoc=makeOverview('board-order-gap-fill-stretch',[
+   {id:'p1',title:'Order intake',span:8,blocks:[prose('g1','Parse incoming payload.')]},
+   {id:'p2',title:'Stock check',span:4,blocks:[prose('g2','Confirm warehouse count.')]},
+   {id:'p3',title:'Payment ledger',span:8,blocks:[prose('g3','Write authorized charge.')]},
+   {id:'p4',title:'Manifest build',span:8,blocks:[prose('g4','Assemble packing list.')]},
+   {id:'p5',title:'Label print',span:4,blocks:[prose('g5','Generate carrier label.')]},
+  ],12);
+  await inspectPublicHtml(browser,{artifactPath:artifact('board-order-gap-fill-stretch',renderExplainer(gapFillDoc,{sourceText:JSON.stringify(gapFillDoc)})),width:1440,theme:'light',keyboard:false});
+  assertBoardContracts(await measureBoard(browser),'gap-fill-stretch');
  }finally{await browser.close();}
 });
 
@@ -944,6 +1066,8 @@ describe('Explainer export and responsive layout',{concurrency:2},()=>{
  documentTest('wide answer panel without reasons spans cleanly while reasons sit side-by-side at 1440px', answerPanel);
  documentTest('metric rows fit wide and narrow Explainers while preserving each style in print', metricRows);
  documentTest('static chart grid and slice rules stay readable in Chrome, print and image exports', staticCharts);
+ documentTest('horizontal data chart keeps category labels upright inside the svg', horizontalDataChart);
+ documentTest('hovering or focusing one chart series dims only its siblings', chartSeriesEmphasis);
 });
 
 async function completeTable(artifact){
@@ -1362,6 +1486,93 @@ async function metricRows(artifact){
  }finally{await browser.close();}
 }
 
+async function chartSeriesEmphasis(artifact){
+ const {renderExplainer}=await import('../archify/explainer/render.mjs');
+ const doc=formalDocument();
+ doc.sources=[];
+ doc.panels=[{id:'results',title:'Measured delays',span:12,blocks:[
+  {id:'named',type:'chart',text:'xychart-beta\n  x-axis ["结账", "搜索", "上传", "推荐"]\n  y-axis "数量" 0 --> 150\n  bar "吞吐量" [80, 140, 60, 110]\n  line "耗时" [30, 90, 20, 70]'},
+  {id:'plain',type:'chart',text:'xychart-beta\n  x-axis ["A", "B"]\n  bar [10, 20]'},
+  {id:'share',type:'chart',text:'pie\n  "Cache" : 3\n  "Database" : 8'},
+ ]}];
+ const file=artifact('chart-series-emphasis',renderExplainer(doc));
+ const browser=await pool.acquire();
+ const session=()=>browser.sessionPromise;
+ const read=()=>pageValue(browser,`(()=>{
+  const opacity=selector=>{const node=document.querySelector(selector);return node?getComputedStyle(node).opacity:null;};
+  return {
+   bars:opacity('.pele-bars[data-chart-series="0"]'),
+   barsLegend:opacity('.pele-legend-item[data-chart-series="0"]'),
+   line:opacity('.pele-line[data-chart-series="1"]'),
+   legend:opacity('.pele-legend-item[data-chart-series="1"]'),
+   pie:opacity('.pele-slice[data-chart-series="0"]'),
+   pieLarge:opacity('.pele-slice[data-chart-series="1"]'),
+   unnamed:document.querySelector('svg.pele-xychart:not(:has([data-chart-series])) [data-chart-series]')===null,
+  };
+ })()`);
+ const point=async selector=>{
+  const box=await pageValue(browser,`(()=>{const node=document.querySelector(${JSON.stringify(selector)});if(!node)return null;node.scrollIntoView({block:'center'});const rect=node.getBoundingClientRect();return {x:rect.x+rect.width/2,y:rect.y+rect.height/2,tag:node.tagName};})()`);
+  assert.ok(box,selector);
+  await browser.cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:box.x,y:box.y,button:'none'},await session());
+  await pageValue(browser,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  return box;
+ };
+ const pixels=()=>pageValue(browser,`(async()=>{
+  const blob=await window.ArchifyExplainer.pageImage('png');
+  const bitmap=await createImageBitmap(blob);
+  try{
+   const canvas=document.createElement('canvas');
+   canvas.width=bitmap.width;canvas.height=bitmap.height;
+   const context=canvas.getContext('2d');
+   context.drawImage(bitmap,0,0);
+   const data=context.getImageData(0,0,canvas.width,canvas.height).data;
+   let hash=2166136261;
+   for(let i=0;i<data.length;i+=4)hash=Math.imul(hash^data[i]^data[i+1]^data[i+2],16777619);
+   return hash>>>0;
+  }finally{bitmap.close();}
+ })()`);
+ try{
+  const metrics=await inspectPublicHtml(browser,{artifactPath:file,width:1100,height:900,theme:'light',keyboard:true});
+  assert.deepEqual(metrics.keyboardIssues,[],JSON.stringify(metrics.keyboardIssues));
+  assert.equal(metrics.keyboardTraversal.ok,true,JSON.stringify(metrics.keyboardTraversal.missing));
+  assert.deepEqual(metrics.consoleErrors,[]);
+  const full={bars:'1',barsLegend:'1',line:'1',legend:'1',pie:'1',pieLarge:'1',unnamed:true};
+  assert.deepEqual(await read(),full);
+  await point('.pele-legend-item[data-chart-series="1"] text');
+  assert.deepEqual(await read(),{...full,bars:'0.34',barsLegend:'0.34'});
+  await point('h1');
+  assert.deepEqual(await read(),full);
+  await point('.pele-bars[data-chart-series="0"] rect');
+  assert.deepEqual(await read(),{...full,line:'0.34',legend:'0.34'});
+  await point('svg.pele-xychart:not(:has([data-chart-series])) .pele-bars rect');
+  assert.deepEqual(await read(),full);
+  assert.equal(await pageValue(browser,`(()=>{const legend=document.querySelector('.pele-legend-item[data-chart-series="1"]');legend.focus({focusVisible:true});return document.activeElement===legend;})()`),true);
+  assert.deepEqual(await read(),{...full,bars:'0.34',barsLegend:'0.34'});
+  await point('.pele-bars[data-chart-series="0"] rect');
+  assert.equal(await pageValue(browser,`document.activeElement.matches('.pele-legend-item[data-chart-series="1"]:focus-visible')`),true);
+  assert.deepEqual(await read(),{...full,bars:'0.34',barsLegend:'0.34'});
+  assert.equal(await pageValue(browser,'(()=>{document.activeElement.blur();return document.activeElement===document.body;})()'),true);
+  await point('.pele-slice[data-chart-series="1"]');
+  assert.deepEqual(await read(),{...full,pie:'0.34'});
+  const share=await pageValue(browser,`(()=>{const labels=[...document.querySelectorAll('.pele-slice-labels text')].filter(item=>item.textContent.includes('%'));const pie=document.querySelector('.pele-slice[data-chart-series="1"]');pie?.scrollIntoView({block:'center'});for(const node of labels){const rect=node.getBoundingClientRect();const x=rect.x+rect.width/2,y=rect.y+rect.height/2;if(document.elementFromPoint(x,y)?.closest('.pele-slice')?.getAttribute('data-chart-series')==='1')return {x,y,text:node.textContent};}return null;})()`);
+  assert.ok(share, 'pie share label');
+  await browser.cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',x:share.x,y:share.y,button:'none'},await session());
+  await pageValue(browser,'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+  assert.equal(await pageValue(browser,`document.elementFromPoint(${share.x},${share.y})?.closest('.pele-slice')?.getAttribute('data-chart-series')`),'1');
+  assert.deepEqual(await read(),{...full,pie:'0.34'});
+  await point('h1');
+  assert.deepEqual(await read(),full);
+  await point('.pele-legend-item[data-chart-series="1"] text');
+  const hoveredExport=await pixels();
+  await point('h1');
+  const restedExport=await pixels();
+  assert.equal(hoveredExport,restedExport);
+  await browser.cdp.send('Emulation.setEmulatedMedia',{media:'print',features:[{name:'prefers-color-scheme',value:'light'}]},await session());
+  await point('.pele-legend-item[data-chart-series="1"] text');
+  assert.deepEqual(await read(),full);
+ }finally{await browser.close();}
+}
+
 async function staticCharts(artifact){
  const {renderExplainer}=await import('../archify/explainer/render.mjs');
  const doc=formalDocument();
@@ -1410,6 +1621,51 @@ async function staticCharts(artifact){
   const pdf=await browser.cdp.send('Page.printToPDF',{printBackground:true},await browser.sessionPromise);
   assert.equal(Buffer.from(pdf.data,'base64').subarray(0,5).toString(),'%PDF-');
  }finally{await browser.close();}
+}
+
+async function horizontalDataChart(_artifact, directory) {
+  const labels = ['周一早高峰的接口超时毫秒', '缓存命中后直接返回结果值'];
+  for (const label of labels) assert.equal([...label].length, 12, label);
+  fs.writeFileSync(path.join(directory, 'latency.csv'), `name,latency\n${labels[0]},42\n${labels[1]},18\n`);
+  const input = path.join(directory, 'draft.md');
+  const output = path.join(directory, 'page.html');
+  fs.writeFileSync(input, '# Why is the morning slow?\n\nThe morning calls wait longer.\n\n@meta locale=en\n\n## Where does the time go? {#wait}\n\n@chart type=bar data=latency.csv x=name y=latency orientation=horizontal title="Wait"\n');
+  const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
+  const run = spawnSync(process.execPath, [cli, 'finalize', 'explainer', input, output, '--json'], {
+    encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 20_000,
+    env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' },
+  });
+  assert.equal(run.status, 0, (run.stdout || '') + (run.stderr || ''));
+  const browser = await pool.acquire();
+  try {
+    await inspectPublicHtml(browser, { artifactPath: output, width: 1440, keyboard: false });
+    const measured = await pageValue(browser, `(() => {
+      const svg = document.querySelector('.chart svg');
+      const box = svg.getBoundingClientRect();
+      const wanted = new Set(${JSON.stringify(labels)});
+      return [...svg.querySelectorAll('text')].filter(node => wanted.has(node.textContent)).map(node => {
+        const rect = node.getBoundingClientRect();
+        let rotated = false;
+        for (let current = node; current && current !== svg; current = current.parentElement) {
+          const transform = current.getAttribute('transform') || '';
+          const mode = current.getAttribute('writing-mode') || getComputedStyle(current).writingMode || '';
+          if (transform.includes('rotate(') || mode.includes('vertical')) rotated = true;
+        }
+        return {
+          text: node.textContent,
+          rotated,
+          inside: rect.width > 0 && rect.height > 0 && rect.left >= box.left - 1 && rect.right <= box.right + 1 && rect.top >= box.top - 1 && rect.bottom <= box.bottom + 1,
+        };
+      });
+    })()`);
+    assert.deepEqual(measured.map(item => item.text).sort(), labels.slice().sort());
+    for (const item of measured) {
+      assert.equal(item.rotated, false, item.text);
+      assert.equal(item.inside, true, JSON.stringify(item));
+    }
+  } finally {
+    await browser.close();
+  }
 }
 
 test('browser diagnostics include snippet context and specific repair guidance for readability and diagram-fit',()=>{
