@@ -32,7 +32,7 @@ async function verifiedSession(original) {
   const byPath = new Map(files.map(f => [f.path, f]));
   const ids = new Set(session.evidence.map(e => e.id));
   check(ids.size === session.evidence.length, changed);
-  for (const row of [...session.candidate.nodes, ...session.candidate.facts]) {
+  for (const row of session.candidate ? [...session.candidate.nodes, ...session.candidate.facts] : []) {
     check(row.evidence.length && row.evidence.every(id => ids.has(id)), changed);
     check(['inferred', 'observed', 'resolved-static-call'].includes(row.provenance), changed);
     if (graphs.includes(session.type) && row.id.startsWith('F')) check(row.provenance !== 'observed', changed);
@@ -172,8 +172,15 @@ function verifyInventoryGaps(session, decisions, rows, confirmed) {
 
 export async function compilePatch(original, patch) {
   check(original.draft, 'Use --patch with a draft session.');
-  check(original.candidate, 'Evidence-only draft. Write native ' + original.type + '.json and run finalize with --repo-root.');
+  if (!original.candidate) {
+    check(original.bookDigest && !original.extraction && graphs.includes(original.type) && patch?.meta,
+      'Supply a compact graph with meta.title or write native ' + original.type + '.json and run finalize with --repo-root.');
+  }
   const { session, files } = await verifiedSession(original);
+  if (!session.candidate) {
+    const { compactGraph } = await import('./compact.mjs');
+    return { candidate: compactGraph(session, patch), omitted: [] };
+  }
   fields(patch, ['title', 'locale', 'accept', 'change', 'reject', 'add', 'split', 'group', 'order', 'coverage', 'gaps', 'mainPath', 'unit', 'evidence'], 'patch');
   const { type, extraction } = session;
   if (patch.mainPath) check(['lifecycle', 'workflow'].includes(type), 'Unsupported mainPath.');

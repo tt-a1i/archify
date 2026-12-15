@@ -858,14 +858,15 @@ test('coarse search reaches rare identifiers after 5000 paths and caches refinem
   assert.ok(extra.evidence.some(e => e.text.includes('def cancelVoucher')));
 });
 
-test('draft directs graph authors to primary Markdown evidence and native finalize without a graph patch', async t => {
+test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
   const { root, cwd, invoke } = project(t);
   const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],
     { cwd, capture: true, env: { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' } });
   assert.equal(result.status, 0);
   assert.match(result.stdout, /Q1=\d+ Q2=\d+/);
   assert.match(result.stdout, /finalize workflow workflow.json .*--repo-root/);
-  assert.doesNotMatch(result.stdout, /--patch|return save|candidate/);
+  assert.match(result.stdout, /build --session .* --patch workflow.json/);
+  assert.doesNotMatch(result.stdout, /return save|candidate/);
   const text = fs.readFileSync(result.stdout.match(/^Evidence: (.+)$/m)[1], 'utf8');
   assert.match(text, /### E\d+ main.ts:2-5[\s\S]+4:  return save/);
   assert.match(text, /Q2 save — E/);
@@ -875,4 +876,176 @@ test('draft directs graph authors to primary Markdown evidence and native finali
   const build = await invoke('build', '--session', session, '--patch', 'patch.json');
   assert.equal(build.ok, false);
   assert.match(build.diagnostics[0].message, /native workflow.json/);
+});
+
+function compactOrder(session) {
+  const ref = name => session.dossier.completeness.find(item => item.symbol === name).definition;
+  return {
+    meta: { title: 'Order storage' },
+    components: [
+      { id: 'api', label: 'Order API', type: 'backend', sources: ref('order') },
+      { id: 'db', label: 'Order store', type: 'database', sources: [ref('save')] },
+    ],
+    connections: [
+      { from: 'api', to: 'db', label: 'Save valid ID', detail: 'Missing IDs throw before `save`.',
+        citations: [ref('order') + ':3-4', { path: 'store.ts', line: 1 }] },
+    ],
+  };
+}
+
+test('compact authoring expands printed lines and preserves the full native content and explicit IDs', async t => {
+  const { session, compile, root, git } = await proposal(t, 'architecture', '下单, order, save');
+  const input = compactOrder(session);
+  input.components[0].sublabel = 'Receives IDs';
+  input.components[0].explanation = 'The request is synchronous.';
+  input.connections.push({ id: 'edge1', from: 'db', to: 'api', label: 'Return result', citations: input.components[0].sources + ':4' });
+  input.cards = [{ dot: 'cyan', title: 'Scope', items: ['Storage only'] }];
+  fs.writeFileSync(path.join(root, 'main.ts'), 'dirty');
+  const { candidate } = await compile(input);
+  assert.deepEqual(candidate, {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { ...input.meta, repository: session.repository, locale: 'zh-CN', quality_profile: 'showcase', output: 'architecture.html' },
+    components: [
+      { ...input.components[0], sources: [{ path: 'main.ts', line: 2, end_line: 5 }] },
+      { ...input.components[1], sources: [{ path: 'store.ts', line: 1, end_line: 1 }] },
+    ],
+    connections: [
+      { ...input.connections[0], id: 'edge2', citations: [{ path: 'main.ts', line: 3, end_line: 4 }, { path: 'store.ts', line: 1 }] },
+      { ...input.connections[1], citations: [{ path: 'main.ts', line: 4, end_line: 4 }] },
+    ],
+    cards: input.cards,
+  });
+  assert.equal(typeof input.components[0].sources, 'string');
+  await assert.rejects(compile({ ...input, meta: { ...input.meta, repository: { ...session.repository, revision: '0'.repeat(40) } } }), /pin/);
+  await assert.rejects(compile({ ...input, madeUp: true }), /additional properties/);
+  session.evidence[0].text += 'not in the commit';
+  await assert.rejects(compile(input), /changed/);
+  git('commit', '-qam', 'move HEAD');
+  await assert.rejects(compile(input), /changed/);
+});
+
+test('compact citations cannot reach omitted lines, stale books or other blocks', async t => {
+  const { session, pack, buildPatch, invoke, cwd } = await proposal(t, 'architecture', 'order save auditTrail', {
+    'audit.ts': 'export function auditTrail() {\n' + '  // committed detail\n'.repeat(65) + '  return true;\n}\n',
+  });
+  const input = compactOrder(session);
+  const partial = session.dossier.completeness.find(item => item.symbol === 'auditTrail').definition;
+  const full = input.components[0].sources;
+  input.components[0].sources = [partial, partial + ':1-67', 'E999'];
+  input.components[1].sources = [full + ':1', full + ':5-4', full + ':5-6'];
+  delete input.connections[0].citations;
+  const errors = (await buildPatch(input)).diagnostics;
+  assert.equal(errors.length, 7);
+  assert.ok(errors.every(e => e.code === 'authoring/citation'));
+  assert.match(errors[0].message, /omitted/);
+  assert.equal(errors.at(-1).subject.path, '/connections/0/citations');
+  const expanded = await invoke('draft', '--session', pack.session, '--expand', 'audit.ts:3-9');
+  assert.match((await buildPatch(compactOrder(session))).diagnostics[0].message, /latest session/);
+  const { compilePatch } = await import('../archify/bin/investigation/patch.mjs');
+  const latest = JSON.parse(fs.readFileSync(expanded.session));
+  const fresh = compactOrder(latest);
+  fresh.components[0].sources = [partial + ':67', expanded.added[0] + ':3-9'];
+  assert.deepEqual((await compilePatch(latest, fresh)).candidate.components[0].sources, [
+    { path: 'audit.ts', line: 67, end_line: 67 }, { path: 'audit.ts', line: 3, end_line: 9 },
+  ]);
+  fs.appendFileSync(expanded.evidenceFile, 'altered');
+  assert.match((await invoke('build', '--session', expanded.session, '--patch', path.join(cwd, 'patch.json'))).diagnostics[0].message, /changed/);
+});
+
+test('compact build preserves native symbol checks on a narrow edge citation', async t => {
+  const { session, buildPatch } = await proposal(t, 'architecture', 'order, save');
+  const input = compactOrder(session);
+  input.connections[0].citations = [input.components[0].sources + ':3'];
+  const rejected = await buildPatch(input);
+  assert.equal(rejected.ok, false);
+  assert.ok(rejected.diagnostics.some(d => d.code === 'repository-evidence/uncited-symbol'), JSON.stringify(rejected.diagnostics));
+});
+
+test('compact build binds the native candidate and all four showcase gates to pinned evidence', { skip: !process.env.ARCHIFY_CHROME }, async t => {
+  const { session, buildPatch } = await proposal(t, 'architecture', 'order, save');
+  const result = await buildPatch(compactOrder(session));
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.deepEqual(result.gates, { validate: 'pass', deliver: 'pass', check: 'pass', 'browser-check': 'pass' });
+  assert.deepEqual(result.repositoryReferences, { status: 'verified', count: 4, revision: session.revision });
+  const native = JSON.parse(fs.readFileSync(result.specification.path));
+  assert.equal(native.meta.quality_profile, 'showcase');
+  assert.equal(native.connections[0].citations[0].line, 3);
+  assert.ok(fs.existsSync(result.artifact.path));
+});
+
+test('compact examples compile for all graph types and respect authored message times', async () => {
+  const { compactGraph } = await import('../archify/bin/investigation/compact.mjs');
+  const { compactExample } = await import('../scripts/probes/frozen-authoring.mjs');
+  const { draftGuide } = await import('../archify/bin/cli/draft-guide.mjs');
+  const { NODE_COLLECTIONS } = await import('../archify/renderers/shared/node-collections.mjs');
+  const { RELATIONSHIP_COLLECTIONS } = await import('../archify/renderers/shared/diagram-semantics.mjs');
+  const { skillRoot } = await import('../archify/bin/cli/runtime.mjs');
+  for (const [type, version] of [['architecture', 1], ['workflow', 2], ['sequence', 1], ['dataflow', 1], ['lifecycle', 3]]) {
+    const guide = draftGuide(skillRoot, type);
+    const { example } = guide;
+    const nodes = NODE_COLLECTIONS[type], edges = RELATIONSHIP_COLLECTIONS[type];
+    const input = compactExample(guide);
+    assert.deepEqual(input.meta, { title: example.meta.title });
+    assert.ok(input[edges].every(edge => !('id' in edge) && !('y' in edge)));
+    input.meta.locale = 'ja';
+    const evidence = [...input[nodes], ...input[edges]].map((item, i) => ({
+      id: 'E' + (i + 1), path: 'app.js', line: 24, end_line: 26, text: 'if (ready) {\n  send();\n}',
+    }));
+    const session = { type, question: 'Example', evidence,
+      repository: { url: 'https://github.com/example/shop', revision: 'a'.repeat(40) } };
+    const graph = compactGraph(session, input);
+    assert.equal(graph.schema_version, version);
+    assert.equal(graph.meta.locale, 'ja');
+    assert.deepEqual(graph.layout, ['architecture', 'workflow'].includes(type) ? { mode: 'auto' } : undefined);
+    assert.deepEqual(graph[edges].map(e => [e.from, e.to, e.label]), example[edges].map(e => [e.from, e.to, e.label]));
+    assert.equal(new Set(graph[edges].map(e => e.id)).size, graph[edges].length);
+    if (type === 'sequence') {
+      assert.ok(graph.messages.every(({ y }, i) => y >= 160 && (!i || y > graph.messages[i - 1].y)));
+      input.messages[0].y = 180;
+      assert.throws(() => compactGraph(session, input), /required property 'y'/);
+      input.messages.forEach((e, i) => e.y = 210 + 50 * i);
+      assert.deepEqual(compactGraph(session, input).messages.map(e => e.y), input.messages.map(e => e.y));
+    }
+  }
+});
+
+test('frozen evidence probe checks visible source bytes and distinguishes real but unseen lines', async t => {
+  const { frozenEvidence, auditCitations } = await import('../scripts/probes/frozen-authoring.mjs');
+  const { compactGraph } = await import('../archify/bin/investigation/compact.mjs');
+  const { root, git } = project(t);
+  const book = [
+    '# architecture evidence · ' + git('rev-parse', 'HEAD').toString().trim(),
+    '### E12 main.ts:2-5', '```text', '2: export function order(id: string) {', '… omitted 3-3',
+    '4:  return save(id);', '5: }', '```',
+  ].join('\n');
+  const frozen = frozenEvidence(book, root, 'order');
+  const doc = { meta: { title: 'Order' }, components: [{ id: 'a', type: 'backend', label: 'API', sources: 'E12:4' }] };
+  const graph = compactGraph(frozen, doc);
+  assert.deepEqual(auditCitations(frozen, graph), { citations: 1, citationErrors: 0, invalidCitations: [] });
+  graph.components[0].sources[0].line = 3;
+  assert.deepEqual(auditCitations(frozen, graph).invalidCitations, ['/components/0/sources/0']);
+  graph.components[0].sources = [{ path: 'missing.ts', line: 9 }];
+  assert.deepEqual(auditCitations(frozen, graph).invalidCitations, ['/components/0/sources/0']);
+  graph.components[0].sources = [null];
+  assert.equal(auditCitations(frozen, graph).citationErrors, 1);
+  assert.throws(() => frozenEvidence(book + '\n' + book, root, 'order'), /duplicate E blocks/);
+  assert.throws(() => frozenEvidence(book.replace('save(id)', 'drop(id)'), root, 'order'), /Unverified E12/);
+  doc.components[0].sources = 'E12';
+  assert.throws(() => compactGraph(frozen, doc), /citations/);
+});
+
+test('frozen authoring accepts token-limit continuations but rejects extra turns, tools and model substitution', async () => {
+  const { qoderResponse } = await import('../scripts/probes/frozen-authoring.mjs');
+  const init = { type: 'system', subtype: 'init', model: 'author', tools: [], mcp_servers: [] };
+  const partial = { type: 'assistant', message: { stop_reason: 'max_tokens' } };
+  const end = { type: 'assistant', message: { stop_reason: 'end_turn' } };
+  const answer = { type: 'result', subtype: 'success', result: '{"a":1}', num_turns: 2 };
+  const read = (...events) => qoderResponse(events, 'author', 5);
+  assert.equal(read(init, partial, end, answer).continuations, 1);
+  assert.equal(read(init, end, { ...answer, num_turns: 1 }).response, answer.result);
+  assert.throws(() => read(init, end, end, answer), /tool-free/);
+  assert.throws(() => read({ ...init, model: 'other' }, partial, end, answer), /tool-free/);
+  assert.throws(() => read({ ...init, tools: ['Read'] }, partial, end, answer), /tool-free/);
+  assert.throws(() => read({ ...init, tools: ['mcp_list'] }, partial, end, answer), /tool-free/);
+  assert.throws(() => read(init, { type: 'assistant', message: { content: [{ type: 'tool_use' }] } }, partial, end, answer), /tool-free/);
 });
