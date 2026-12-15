@@ -305,6 +305,62 @@ test('a crowded horizontal chart grows tall enough to keep every category name',
   assert.ok(Number(mixedWrapChart.svg.match(/viewBox="0 0 480 ([\d.]+)"/)[1]) > 260);
 });
 
+test('a negative bar at the axis minimum keeps its value clear of the category name', async () => {
+  const { chartFromData, compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const texts = (svg, pattern) => [...svg.matchAll(pattern)].map(match => ({ x: Number(match[1]), text: match[2] }));
+  // 0.7em per character bounds every glyph these labels use at any of the chart font sizes.
+  const clearOfDataLabel = (chart, category, value) => {
+    const names = texts(chart.svg, /<text x="([\d.-]+)" y="[\d.]+" text-anchor="end">(North|South)<\/text>/gu);
+    const values = texts(chart.svg, /<text x="([\d.-]+)" y="[\d.]+" text-anchor="end">(-?\d+)<\/text>/gu);
+    const name = names.find(item => item.text === category);
+    const label = values.find(item => item.text === value);
+    assert.ok(name && label, `${category} / ${value}`);
+    assert.ok(name.x + 2 <= label.x - value.length * 7, `${category} ends at ${name.x}, ${value} starts near ${label.x - value.length * 7}`);
+  };
+  const built = chartFromData(Buffer.from('name,value\nNorth,-40\nSouth,-20\n'), 'values.csv', {
+    kind: 'bar', x: 'name', y: ['value'], orientation: 'horizontal',
+  });
+  assert.equal(built.error, undefined);
+  const chart = compileExplainerChart(built.text);
+  assert.equal(chart.error, undefined);
+  clearOfDataLabel(chart, 'North', '-40');
+  clearOfDataLabel(chart, 'South', '-20');
+  const box = chart.svg.match(/viewBox="([\d.-]+) [\d.-]+ ([\d.]+) [\d.]+"/);
+  assert.ok(Number(box[1]) < 0 && Number(box[2]) === 480 - Number(box[1]), `only the left edge grows: ${box[0]}`);
+  assert.equal(chart.width, Number(box[2]));
+
+  const positive = compileExplainerChart(chartFromData(Buffer.from('name,value\nNorth,40\nSouth,20\n'), 'values.csv', {
+    kind: 'bar', x: 'name', y: ['value'], orientation: 'horizontal',
+  }).text);
+  assert.match(positive.svg, /viewBox="0 0 480 260"/, 'positive bars need no room');
+  const vertical = compileExplainerChart(chartFromData(Buffer.from('name,value\nNorth,-40\nSouth,-20\n'), 'values.csv', {
+    kind: 'bar', x: 'name', y: ['value'],
+  }).text);
+  assert.doesNotMatch(vertical.svg, /viewBox="-/, 'vertical negative bars keep their labels below the axis');
+
+  const wrappedBuilt = chartFromData(Buffer.from('name,value\n"North\ncampus",-40\nSouth,-20\n'), 'values.csv', {
+    kind: 'bar', x: 'name', y: ['value'], orientation: 'horizontal',
+  });
+  const wrapped = compileExplainerChart(wrappedBuilt.text);
+  assert.equal(wrapped.error, undefined);
+  const stackX = Number(wrapped.svg.match(/<tspan x="([\d.-]+)"[^>]*>campus<\/tspan>/u)?.[1]);
+  const stackValue = texts(wrapped.svg, /<text x="([\d.-]+)" y="[\d.]+" text-anchor="end">(-40)<\/text>/gu)[0];
+  assert.ok(Number.isFinite(stackX) && stackValue, 'wrapped stack and its value');
+  assert.ok(stackX + 6 * 7.7 / 2 + 2 <= stackValue.x - 3 * 7, 'the widest wrapped line clears the value');
+
+  const crowdedRows = Array.from({ length: 20 }, (_, index) => `N${String(index + 1).padStart(2, '0')},${index === 0 ? -20 : index + 1}`).join('\n');
+  const crowded = compileExplainerChart(chartFromData(Buffer.from(`name,value\n${crowdedRows}\n`), 'values.csv', {
+    kind: 'bar', x: 'name', y: ['value'], orientation: 'horizontal',
+  }).text);
+  assert.equal(crowded.error, undefined);
+  for (let index = 1; index <= 20; index++) {
+    const name = `N${String(index).padStart(2, '0')}`;
+    assert.equal([...crowded.svg.matchAll(new RegExp(`>${name}</text>`, 'g'))].length, 1, name);
+  }
+  assert.match(crowded.svg, /viewBox="-/, 'a crowded chart with a negative minimum also grows left');
+  assert.ok(Number(crowded.svg.match(/viewBox="[\d.-]+ 0 [\d.]+ ([\d.]+)"/)[1]) > 260, 'and taller for the names');
+});
+
 test('a crowded label keeps dollar signs instead of treating them as replacements', async () => {
   const { chartFromData, compileExplainerChart } = await import('../archify/explainer/charts.mjs');
   const built = chartFromData(Buffer.from([

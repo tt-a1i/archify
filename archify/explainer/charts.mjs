@@ -246,6 +246,67 @@ function renderHorizontalRoom(text, svg, categories) {
   return best;
 }
 
+// A negative horizontal bar puts its value just left of the bar tip. When the tip reaches the
+// axis minimum, that value runs into the category name ending at the same x. Shift every category
+// name left by the widest overlap (plus a gap) and grow the viewBox left to hold them; category
+// rows, bars, and positive labels keep their places, and charts with no overlap stay untouched.
+function separateNegativeBarLabels(svg) {
+  const axisGroup = /<g class="pele-axis-labels"[^>]*>[\s\S]*?<\/g>/u.exec(svg);
+  const dataGroup = /<g class="pele-data-labels"[^>]*>[\s\S]*?<\/g>/u.exec(svg);
+  if (!axisGroup || !dataGroup) return null;
+  const axisFont = Number(/font-size="([\d.]+)"/u.exec(axisGroup[0])?.[1]);
+  const dataFont = Number(/font-size="([\d.]+)"/u.exec(dataGroup[0])?.[1]);
+  if (!axisFont || !dataFont) return null;
+  const textsIn = group => [...group.matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/gu)]
+    .map(match => {
+      const lines = [...match[2].matchAll(/<tspan\b[^>]*>([^<]*)<\/tspan>/gu)].map(line => line[1]);
+      const spans = [...match[2].matchAll(/<tspan\b([^>]*)>([^<]*)<\/tspan>/gu)]
+        .map(line => ({ x: Number(/\bx="([\d.-]+)"/u.exec(line[1])?.[1]), y: Number(/\by="([\d.-]+)"/u.exec(line[1])?.[1]) }));
+      // A wrapped category carries x and y on its tspans only, centered as a stack.
+      const x = Number(/\bx="([\d.-]+)"/u.exec(match[1])?.[1]);
+      const y = Number(/\by="([\d.-]+)"/u.exec(match[1])?.[1]);
+      return {
+        match,
+        lines,
+        x: Number.isFinite(x) ? x : spans[0]?.x,
+        y: Number.isFinite(y) ? y : (spans.length ? spans.reduce((total, span) => total + span.y, 0) / spans.length : NaN),
+        anchor: /\btext-anchor="([^"]+)"/u.exec(match[1])?.[1],
+        text: lines.join('') || match[2].replace(/<[^>]*>/gu, ''),
+      };
+    })
+    .filter(item => Number.isFinite(item.x) && Number.isFinite(item.y));
+  // Horizontal categories are end-anchored, or a middle-anchored wrapped stack; tick labels stay middle-anchored and single-line.
+  const categories = textsIn(axisGroup[0]).filter(item => item.anchor === 'end' || item.lines.length);
+  if (!categories.length) return null;
+  const rightEdge = item => (item.anchor === 'end'
+    ? item.x
+    : item.x + Math.max(0, ...item.lines.map(line => measureWidth(line, axisFont))) / 2);
+  let shift = 0;
+  for (const label of textsIn(dataGroup[0]).filter(item => item.anchor === 'end' && item.text.trim())) {
+    const category = categories.reduce((best, item) => (Math.abs(item.y - label.y) < Math.abs(best.y - label.y) ? item : best));
+    const left = label.x - measureWidth(label.text, dataFont);
+    shift = Math.max(shift, rightEdge(category) + 6 - left);
+  }
+  if (!(shift > 0)) return null;
+  shift = chartNumber(shift);
+  let rebuilt = '', cursor = 0;
+  for (const { match } of categories) {
+    rebuilt += axisGroup[0].slice(cursor, match.index);
+    rebuilt += match[0].replace(/\bx="([\d.-]+)"/gu, (_, x) => `x="${chartNumber(Number(x) - shift)}"`);
+    cursor = match.index + match[0].length;
+  }
+  rebuilt += axisGroup[0].slice(cursor);
+  let next = svg.slice(0, axisGroup.index) + rebuilt + svg.slice(axisGroup.index + axisGroup[0].length);
+  const box = /viewBox="([\d.-]+) ([\d.-]+) ([\d.-]+) ([\d.-]+)"/u.exec(next);
+  if (!box) return null;
+  const minX = chartNumber(Number(box[1]) - shift);
+  const width = chartNumber(Number(box[1]) + Number(box[3]) - minX);
+  next = next.replace(/^<svg\b[^>]*>/u, tag => tag
+    .replace(/viewBox="[^"]*"/u, `viewBox="${minX} ${Number(box[2])} ${width} ${Number(box[4])}"`)
+    .replace(/\swidth="[^"]*"/u, ` width="${width}"`));
+  return { svg: next, width, height: Number(box[4]) };
+}
+
 // Wide CJK names stand upright so each character stays readable; wide Latin names hang away from
 // the plot. The viewBox grows downward, and grows left when a diagonal would cross the left edge.
 function fitXychartCategoryLabels(svg, model, text, direction = chartDirection(svg, model, text)) {
@@ -346,6 +407,10 @@ export function compileExplainerChart(text) {
       if (direction === 'horizontal' && !horizontalCategoriesFit(svg, categories)) {
         const room = renderHorizontalRoom(text, svg, categories);
         if (room) ({ svg, width, height } = room);
+      }
+      if (direction === 'horizontal') {
+        const separated = separateNegativeBarLabels(svg);
+        if (separated) ({ svg, width, height } = separated);
       }
       const fitted = direction === 'vertical' ? fitXychartCategoryLabels(svg, model, text, direction) : null;
       if (fitted) ({ svg, width, height } = fitted);
