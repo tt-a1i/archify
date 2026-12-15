@@ -1116,6 +1116,46 @@ test('a large implementation leaves room for its importing API handler and reque
   assert.match(book, /return ledger\.post\(payment\)/);
 });
 
+test('assembly recognizes native entry points and configuration keys without treating prose as wiring', async t => {
+  const { root, invoke } = project(t, {
+    'app/main.cpp': [
+      '// Read from the local mirror.',
+      '/* register("old") */',
+      'int main(int argc, char **argv) {',
+      '  return serve();',
+      '}',
+    ].join('\n'),
+    'app/appsettings.json': '{\n  "ConnectionStrings": {}\n}',
+    'app/config/runtime.exs': 'config :ledger, port: System.fetch_env!("PORT")',
+    'app/routes.php': "Route::get('/orders', Orders::class);",
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--scope', 'app', '--brief', 'Show the startup architecture.');
+  const book = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(book, /Process entry 1\/1 E\d+:3 /);
+  assert.match(book, /Storage drivers 1\/1 E\d+:2 /);
+  assert.match(book, /Environment and defaults 1\/1 E\d+:1 /);
+  assert.match(book, /Route mounts 1\/1 E\d+:1 /);
+  assert.match(book, /- registration \/orders in E/);
+  assert.doesNotMatch(book, /- storage the |^- registration old /m);
+});
+
+test('a scope containing only deployment files can provide pinned architecture evidence', async t => {
+  const { root, invoke } = project(t, {
+    'ops/Procfile': 'web: run-server\nworker: listen-queue',
+    'ops/worker.service': '[Service]\nExecStart=/opt/work',
+    'other/Procfile': 'web: unrelated',
+  });
+  fs.writeFileSync(path.join(root, 'ops/Procfile'), 'web: dirty');
+  const args = ['draft', 'architecture', '--repo-root', root, '--brief', '后台进程如何部署？', '--scope'];
+  const result = await invoke(...args, 'ops');
+  assert.equal(result.ok, true);
+  const book = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(book, /worker: listen-queue/);
+  assert.match(book, /ExecStart=\/opt\/work/);
+  assert.doesNotMatch(book, /unrelated|dirty|main\.ts/);
+  assert.equal((await invoke(...args, 'missing')).ok, false);
+});
+
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
   const { root, cwd, invoke } = project(t);
   const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],

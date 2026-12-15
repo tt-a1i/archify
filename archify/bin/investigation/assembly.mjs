@@ -8,6 +8,7 @@ const settings = /settings?|config|environment|properties|defaults?/i;
 const proxy = /nginx|reverse.proxy|proxy\.conf/i;
 const deploy = /(?:^|\/)(?:Procfile|Dockerfile|(?:docker-)?compose|systemd|helm|charts?|k8s|kubernetes|manifests?|deploy(?:ment)?s?|supervisor|ingress|run)(?:[./_-]|$)|\.service$/i;
 const code = /\.(?:go|rb|ru|py|[cm]?[jt]sx?|java|kt|rs|cs|php|sh|scala|exs?|properties|ini|toml)$/i;
+const additional = /\.(?:c|cc|cpp|cxx|h|hpp|swift|kts)$|(?:^|\/)(?:appsettings|settings|config|environment|defaults)(?:\.[^/]+)?\.json$/i;
 const manifest = /(?:^|\/)(?:Procfile|Dockerfile|run|compose|nginx)(?:\.[^/]+)?$|\.(?:service|conf|ya?ml|tpl|erb|template|j2)$/i;
 
 // Each role pairs a candidate pattern with a stronger signal for ranking.
@@ -60,14 +61,14 @@ const runtime = [
     /\b\w*(?:enqueue|dequeue|publish|subscribe|queue|producer|consumer|broker|perform_async|apply_async|send_task|dispatch|\.delay)\w*\s*\(|\b\w*queue\.(?:add|push|pop|poll|submit|publish|consume|run|send|schedule|enqueue)\w*\(|@(?:KafkaListener|RabbitListener|Celery\.task|shared_task)\b/i,
     /enqueue|dequeue|subscribe|publish|dispatch|\.delay\(|\.apply_async\(|\w+queue\.\w+\(|new\w*queue/i],
   ['Storage drivers',
-    /\b(?:db|database|redis|\w*(?:store|repository|dao|datacontext))\.(?:open|connect|query|execute|save|insert|write|create|find|get|set|update)\w*\s*\(|\b(?:new|connect|use|add|open)\w*(?:dbcontext|database|redis|store|postgres|mysql|mongo|sql|sqlite)\w*\s*[(<]|\b(?:database[s_]*|datasource|connectionstrings?|db_connection|storage_driver)\s*["']?\s*[:=]/i,
+    /\b(?:db|database|redis|storage|\w*(?:store|repo|repository|dao|datacontext))(?:\.|::)(?:open|connect|query|execute|save|insert|write|create|find|get|set|update|table|disk)\w*\s*\(|\b(?:new|connect|use|add|open)\w*(?:dbcontext|database|redis|store|postgres|mysql|mongo|sql|sqlite)\w*\s*[(<]|\b(?:database[s_]*|datasource|connectionstrings?|db_connection|storage_driver)\s*["']?\s*[:=]|\buse\s+Ecto\.Repo\b/i,
     /(?:open|connect|add|create|use)\w*(?:db|store|sql|redis)|DATABASE|connectionstrings?|\.save\(/i],
 ];
 const extra = {
-  'Process entry': /\b(?:fn main|WebApplication\.CreateBuilder|Host\.CreateDefaultBuilder|app\.Run|builder\.Build|Supervisor\.start_link|Application\.start)\s*\(|\buse\s+Application\b|->handleRequest\(/i,
+  'Process entry': /\b(?:(?:fn|int)\s+main|WebApplication\.CreateBuilder|Host\.Create(?:Default|Application)Builder|app\.Run|builder\.Build|Supervisor\.start_link|Application\.start)\s*\(|\buse\s+Application\b|->handleRequest\(|^\s*@main\b/i,
   'Worker boot': /\b(?:AddHostedService|BackgroundService|start_link|start_child|Supervisor\.init|Oban\.start|perform_async|queue:work)\b/i,
   'Registration and DI': /\b(?:AddSingleton|AddScoped|AddTransient|AddHostedService|AddControllers|AddServiceDefaults|RegisterType|AddProject|AddResource|WithReference|(?:services|container)\.add\w*|fx\.(?:Provide|Invoke|Options)|(?:app|container)->(?:bind|singleton)|(?:endpoint|router|supervisor)\.init)\s*[(<]|\b(?:providers|children)\s*[:=]/i,
-  'Environment and defaults': /\b(?:env|config|getSection|getConnectionString|GetEnvironmentVariable|Application\.get_env|System\.get_env)\s*\(\s*['":]|\b(?:config|settings|environment)\s*\[/i,
+  'Environment and defaults': /\b(?:env|config|getSection|getConnectionString|GetEnvironmentVariable|(?:Application|System)\.(?:get|fetch)_env!?)\s*\(\s*['":]|\b(?:config|settings|environment)\s*\[|^\s*config\s+:\w+/i,
 };
 const naturalRoles = [...runtime, ...roles.map(([name, pattern, primary]) => extra[name]
   ? [name, new RegExp(pattern.source + '|' + extra[name].source, 'i'), new RegExp(primary.source + '|' + extra[name].source, 'i')]
@@ -78,8 +79,9 @@ const wiring = /(?:^|\/)(?:bootstrap|routes?|router|program|urls?|providers?|ini
 const auxiliary = /(?:^|[_.\/-])(?:tools?|examples?|test\w*|samples?|stories|manual|static|assets|locales?|devtools?|scripts?)(?:[_.\/-]|$)/i;
 
 // Explicit range expansion also accepts deployment files outside the AST index.
-export function assemblySource(path) {
-  return code.test(path) || manifest.test(path) && (proxy.test(path) || deploy.test(path) || settings.test(path));
+export function assemblySource(path, natural = true) {
+  return code.test(path) || natural && additional.test(path)
+    || manifest.test(path) && (proxy.test(path) || deploy.test(path) || settings.test(path));
 }
 
 // Follow calls back to the code assembling a subsystem. Where receivers
@@ -137,7 +139,7 @@ export function assembly(session, index, results, admit, citations) {
         /(?:^|\/)(?:\.devcontainer|spec|mocks?|testdata|migrations?|locales?)\//i.test(path)) continue;
     if (natural && testSupport.test(path)) continue;
     const config = settings.test(path), nginx = proxy.test(path), deployment = manifest.test(path) && deploy.test(path) && !(natural && code.test(path));
-    if (!assemblySource(path)) continue;
+    if (!assemblySource(path, natural)) continue;
     if (compose && /compose.*ya?ml$/i.test(path) && compose !== path) continue;
     if (tokens(path).some(t => exclude.has(t))) continue;
     const near = neighbors.has(path);
@@ -171,7 +173,7 @@ export function assembly(session, index, results, admit, citations) {
     const lines = file.text.replace(/(?:\r\n|\r|\n)$/, '').split(/\r\n?|\n/);
     let reference;
     for (const [i, row] of lines.entries()) {
-      if (natural && /^\s*(?:import|from|using)\s+/.test(row)) continue;
+      if (natural && /^\s*(?:(?:import|from|using)\s+|\/\*|-- )/.test(row)) continue;
       if (row.length > 500 || !row.trim()) continue;
       if (/^\s*(?:# |\/\/|\*)/.test(row) && !/go:build|\+build/.test(row)) continue;
       let overlap;

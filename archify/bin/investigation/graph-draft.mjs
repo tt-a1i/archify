@@ -6,6 +6,7 @@ import { search } from './search.mjs';
 import { displayed, preview, sourceBudget } from './preview.mjs';
 
 const range = (path, line, end) => path + ':' + line + '-' + end;
+const comment = /^\s*(?:\/\/|\/\*|\*|#|-- )/;
 
 // A 30-line window in a language without bindings may consist almost
 // entirely of a file license. Start the excerpt after that closed comment
@@ -29,7 +30,10 @@ export async function graphDraft(session) {
   const admit = overview ? sourceBudget() : null;
   const crossings = results.crossings ?? (overview && !results.focused ? boundaries(index, results, session.question) : []);
   const { ranked, scores, parts, terms, anchors, allowed, focused } = results;
-  if (!allowed.some(Boolean)) throw new Error('No committed sources in scope.');
+  // A deployment directory may contain only a Procfile or service units.
+  // Give the architecture scan a chance to read those non-indexed paths.
+  const indexed = allowed.some(Boolean);
+  if (!indexed && !overview) throw new Error('No committed sources in scope.');
   session.coverageGaps.push(...index.gaps);
   const names = new Map();
   for (const [id, d] of docs.entries()) {
@@ -149,6 +153,7 @@ export async function graphDraft(session) {
     const { path, oid } = paths[file], blob = blobs.get(oid);
     const lines = blob.lines ??= blob.content.split(/\r\n?|\n/);
     const text = lines[line - 1];
+    if (broad && comment.test(text)) continue;
     const row = { id: 'E' + (session.evidence.length + 1), path, line, end_line: line, text };
     const cost = Buffer.byteLength(JSON.stringify(row));
     if (!text || cost > budget || !admit(row)) continue;
@@ -160,6 +165,7 @@ export async function graphDraft(session) {
   if (map) {
     const { assembly } = await import('./assembly.mjs');
     const { plan, visible } = assembly(session, index, results, admit, citations);
+    if (!indexed && !session.evidence.length) throw new Error('No committed sources in scope.');
     map.plan.assembly = plan;
     printed = visible;
   }
@@ -206,6 +212,14 @@ export async function graphDraft(session) {
   const sites = [];
   for (const [fileId, line, kind, literal] of index.sites) {
     if (!seen.get(fileId)?.has(line)) continue;
+    // The index deliberately accepts weak leads like "from the" in prose.
+    // Avoid labeling them as stores or routes in the architecture summary.
+    if (results.natural) {
+      const row = blobs.get(paths[fileId].oid).lines[line - 1];
+      if (comment.test(row)) continue;
+      const quoted = literal && ['"', "'", '`'].some(q => row.includes(q + literal + q));
+      if (kind !== 'boundary' && !quoted && !/\b(?:insert into|select .* from|update .* set|create table)\b/i.test(row)) continue;
+    }
     const id = [...citations.keys()].find(i => docs[i].file === fileId && linesById.get(i).has(line));
     const match = citations.get(id);
     if (match) sites.push({ kind, literal, line, evidence: match.id });
