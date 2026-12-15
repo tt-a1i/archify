@@ -1,3 +1,4 @@
+import { leaderCaptions } from './leader-captions.mjs';
 import { identifierLines } from '../shared/identifier-lines.mjs';
 import { serpentine } from './serpentine.mjs';
 import {
@@ -1868,41 +1869,11 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const snapshot = [...states.values()].map(state => ({ ...state }));
     const oldCaptions = new Map(captions);
     if (canvasWidth <= readableWidthBudget) {
-      const placed = new Map(geometry.placedLabels);
       const paths = new Map([...geometry.routes].map(([edge, route]) => [edge, drawnTransition(edge, route.points)]));
-      const leaders = [];
-      for (const edge of geometry.unplacedLabels) placed.delete(edge);
-      for (const edge of geometry.unplacedLabels) {
-        const caption = measureCaption(edge, 150, true);
-        captions.set(edge, caption);
-        const { width, height } = caption;
-        const { points } = geometry.routes.get(edge);
-        search: for (let i = 1; i < points.length; i++) {
-          const [x, y] = points[i - 1], [u, v] = points[i];
-          if (Math.hypot(u - x, v - y) < 40 || (x !== u && y !== v)) continue;
-          const mx = (x + u) / 2, my = (y + v) / 2;
-          for (const gap of [16, -16, 32, -32, 48, -48]) {
-            const dx = x === u ? gap : 0, dy = y === v ? gap : 0;
-            const cx = mx + dx + Math.sign(dx) * width / 2, cy = my + dy + Math.sign(dy) * height / 2;
-            const stem = { x: Math.min(mx, mx + dx) - 1, y: Math.min(my, my + dy) - 1,
-              width: Math.abs(dx) + 2, height: Math.abs(dy) + 2 };
-            const box = { x: cx - width / 2, y: cy - height / 2, width, height, cx, cy,
-              leader: `x1="${mx}" y1="${my}" x2="${mx + dx}" y2="${my + dy}"` };
-            if ([...placed.values(), ...states.values(), ...leaders, ...geometry.frames].some(b => rectsOverlap(b, stem, 4))
-                || leaders.some(b => rectsOverlap(b, box, 4))
-                || [...paths].some(([other, ink]) => other !== edge && drawnPathRectClearance(ink.path, stem, 4) < 4)) continue;
-            placed.set(edge, box);
-            if (routeSceneIsClear({ ...geometry, placedLabels: placed }, viewBox, paths)) {
-              leaders.push(stem);
-              break search;
-            }
-            placed.delete(edge);
-          }
-        }
-        if (!placed.has(edge)) break;
-      }
-      if (leaders.length === geometry.unplacedLabels.length) {
-        geometry = { ...geometry, placedLabels: placed, unplacedLabels: [], degradationRung: 2 };
+      const candidate = leaderCaptions(geometry, states, paths, captions,
+        scene => routeSceneIsClear(scene, viewBox, paths));
+      if (candidate) {
+        geometry = candidate;
         validateLayout();
         return { renderSvg, hasVisibleLegend: legendEntries.length > 0 };
       }
@@ -2023,6 +1994,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       : '';
     return renderNodeCard(state, stateLabels(state), {
       meta: lifecycle.meta, context: i18nText(lifecycle.meta.locale, 'node.context.lifecycle'),
+      changeFontSize: geometry.degradationRung ? 10 : undefined,
       changeReview, animationStep: stateSteps.get(state.id), fill, accent, extra: finalBorder + initial,
     });
   }
@@ -2119,7 +2091,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const fitCards = !grid && lifecycle.cards?.length ? ' data-reader-fit-cards=""' : '';
     const reading = ` data-reader-min-text="${LIFECYCLE_TEXT_FLOOR.detail}" data-reader-primary-text="${LIFECYCLE_TEXT_FLOOR.title}"`;
     return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-reader-fit="width-first"${fitCards}${reading} data-lifecycle-layout="main-path-v3"${geometry.degradationRung ? ` data-degradation-rung="${geometry.degradationRung}"` : ''} ${svgRootAttrs(lifecycle.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="walk">
-${legendEntries.length ? `        <style>svg[data-lifecycle-layout] [data-legend-count-badge] text { font-size: 10px }${geometry.degradationRung ? ' svg[data-lifecycle-layout] [data-change-badge] text { font-size: 10px }' : ''}</style>` : ''}
+${legendEntries.length ? `        <style>svg[data-lifecycle-layout] [data-legend-count-badge] text { font-size: 10px }</style>` : ''}
 ${svgAccessibleText(lifecycle.meta, 'lifecycle')}
 ${renderDefinitions(changeMarkerDefinitions(changeReview, { connector: true }), { connector: true })}
 

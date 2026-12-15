@@ -19,7 +19,8 @@ export function createErdRouting({ er, layoutState, automaticCells, getValidatio
 
   function relationshipLabelBox(relationship, [lx, ly]) {
     const width = relationshipLabelWidth(relationship.label, relationship);
-    return { x: lx - width / 2, y: ly - 10, width, height: 14 };
+    const extra = Math.max(0, layoutState.captionLines(relationship.label).length - 1) * 16;
+    return { x: lx - width / 2, y: ly - 10 - extra / 2, width, height: 14 + extra };
   }
 
   // The shared router defaults to dominant-axis inference. ERDs use horizontal

@@ -187,6 +187,7 @@ export function createArchitectureOutput({
     const card = componentTextRows(c);
     return renderNodeCard(c, fonts ? readingCard(c, card, fonts) : card, {
       meta: arch.meta, context: componentContext(c), changeReview, animationStep: componentSteps.get(c.id),
+      changeFontSize: composition.channelFont ?? (c.channelRows ? fonts?.detail : undefined),
     });
   }
 

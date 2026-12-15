@@ -1,3 +1,5 @@
+import { identifierLines } from '../shared/identifier-lines.mjs';
+import { rendererEnv } from '../shared/renderer-context.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { rectsOverlap, segmentRectClearanceWithin } from '../shared/geometry.mjs';
 import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
@@ -14,8 +16,16 @@ export function flowLabelSize(flow, lines = [flow.label]) {
 let wordSegmenter;
 export function flowLabelSplits(text) {
   wordSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'word' });
-  return [...wordSegmenter.segment(text)].slice(1)
+  const splits = [...wordSegmenter.segment(text)].slice(1)
     .map(({ index }) => [text.slice(0, index), text.slice(index)]);
+  if (rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1') {
+    for (const count of [2, 3]) {
+      const lines = identifierLines(text, Math.ceil(textUnits(text) / count), count);
+      if (lines.length > 1 && !splits.some(parts => parts.length === lines.length
+          && parts.every((part, i) => part === lines[i]))) splits.push(lines);
+    }
+  }
+  return splits;
 }
 
 // A last capacity repair after routing: two complete text rows can fit beside

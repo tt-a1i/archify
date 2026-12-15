@@ -34,14 +34,20 @@ function preferFlowedDomains(tables, selected, compile) {
   return crossings(flowed) <= crossings(selected) ? flowed : selected;
 }
 
-export function compileErd(er, { template, sourceEvidence, discoverFixes = true, fan, flow, cells = fan?.cells }) {
-  const layoutState = createErdLayout({ er, template, sourceEvidence, discoverFixes, cells, fan, flow });
+export function compileErd(er, { template, sourceEvidence, discoverFixes = true, fan, flow, cells = fan?.cells, foldLabels = false, transpose = false }) {
+  const layoutState = createErdLayout({ er, template, sourceEvidence, discoverFixes, cells, fan, flow, foldLabels, transpose });
   if (layoutState.placements) {
     let selected = selectGridPlan(layoutState.placements, placement =>
-      compileErd(er, { template, sourceEvidence, discoverFixes, cells: placement }));
+      compileErd(er, { template, sourceEvidence, discoverFixes, foldLabels, cells: placement }));
     selected.refineApproaches();
     selected = preferFlowedDomains(er.entities, selected, cells =>
-      compileErd(er, { template, sourceEvidence, discoverFixes, cells, flow: true }));
+      compileErd(er, { template, sourceEvidence, discoverFixes, foldLabels, cells, flow: true }));
+    if (!foldLabels && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1'
+        && selected.relationships.some(e => layoutState.captionLines(e.label, true).length > 1)
+        && !selected.automaticGridFits({ rankCrossings: true })) {
+      const retry = compileErd(er, { template, sourceEvidence, discoverFixes, foldLabels: true });
+      if (retry.automaticGridFits() && !retry.gridConflicts()) return retry;
+    }
     // A reciprocal pair can leave a short dogleg between unequal
     // headers. Change the grid orientation before routing it again.
     if (rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1'
@@ -49,11 +55,11 @@ export function compileErd(er, { template, sourceEvidence, discoverFixes = true,
         && !selected.automaticGridFits({ rankCrossings: true })) {
       for (const placement of layoutState.placements.slice(0, 6)) {
         const cells = placement.map(({ row, col }) => ({ row: col, col: row }));
-        const retry = compileErd(er, { template, sourceEvidence, discoverFixes, cells });
+        const retry = compileErd(er, { template, sourceEvidence, discoverFixes, cells, foldLabels, transpose: true });
         retry.refineApproaches();
         if (retry.automaticGridFits() && !retry.gridConflicts()
             && inspectGridRoutes(retry.plan, retry.relationships)?.crossings === 0) {
-          return { ...retry, renderSvg: () => retry.renderSvg().replace('<svg ', '<svg data-degradation-rung="3" ') };
+          return retry;
         }
       }
     }
@@ -62,7 +68,7 @@ export function compileErd(er, { template, sourceEvidence, discoverFixes = true,
     let best = selected;
     let bestCost = Infinity;
     for (const alternative of alternatives) {
-      const spread = compileErd(er, { template, sourceEvidence, discoverFixes, fan: alternative });
+      const spread = compileErd(er, { template, sourceEvidence, discoverFixes, foldLabels, fan: alternative });
       // A failed alternate must not replace the original diagnostic.
       const cost = spread.fanCost();
       if (cost < bestCost) {

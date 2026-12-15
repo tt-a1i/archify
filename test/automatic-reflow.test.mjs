@@ -1,3 +1,4 @@
+import { leaderCaptions } from '../archify/renderers/lifecycle/leader-captions.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -6,7 +7,7 @@ import os from 'node:os';
 import { seededDiagram, types } from './helpers/seeded-diagrams.mjs';
 import { usesAutomaticLayout } from '../archify/renderers/shared/automatic-layout.mjs';
 import { identifierLines } from '../archify/renderers/shared/identifier-lines.mjs';
-import { textUnits } from '../archify/renderers/shared/utils.mjs';
+import { esc, textUnits } from '../archify/renderers/shared/utils.mjs';
 import { reflowTimeline } from '../archify/renderers/sequence/reflow.mjs';
 import { runInlineStage } from '../archify/renderers/shared/artifact-stages.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
@@ -80,4 +81,42 @@ test('a dense lifecycle keeps original edge text and a strictly bounded key', as
   assert.ok(check.layout.badgeCount > 0 && check.layout.badgeCount <= 3);
   assert.ok(check.layout.badgeCount < transitions.length * 0.15);
   for (const edge of transitions) assert.ok(html.includes('data-edge-label="' + edge.label + '"'));
+});
+
+test('a change marker on a folded architecture card uses the measured detail font', async t => {
+  const { check, html } = await render(t, 'architecture', 0);
+  assert.equal(check.layout.degradationRung, 1);
+  assert.match(html, /<g data-change-badge="modified"[^>]*>(?:<rect [^>]+>){2}<text [^>]*font-size="11"/);
+});
+
+for (const [type, seed] of [['erd', 107], ['class', 0]]) {
+  test(type + ' measures the complete relationship caption before retrying the grid', async t => {
+    const { html, check } = await render(t, type, seed);
+    assert.equal(check.layout.degradationRung, 1);
+    const diagram = seededDiagram(type, seed);
+    const long = diagram.relationships.find(edge => textUnits(edge.label) > 28);
+    assert.ok(long);
+    const svg = html.match(/<svg [^]*?<\/svg>/)[0];
+    assert.ok(svg.includes('data-edge-label="' + esc(long.label) + '"'));
+    assert.match(svg, /<text [^>]*><tspan [^>]+>[^<]+<\/tspan><tspan /);
+  });
+}
+
+test('a leader moves to the free side and leaves a rejected scene untouched', () => {
+  const edge = { from: 'a', to: 'b', label: 'confirmPaymentAndPublishEvents' };
+  const scene = {
+    placedLabels: new Map(), unplacedLabels: [edge], frames: [],
+    routes: new Map([[edge, { points: [[30, 100], [230, 100]] }]]),
+  };
+  const states = new Map([['blocked', { x: 90, y: 105, width: 80, height: 90 }]]);
+  const captions = new Map();
+  const fitted = leaderCaptions(scene, states, new Map(), captions, () => true);
+  assert.equal(fitted.degradationRung, 2);
+  assert.equal(captions.get(edge).labels.join(''), edge.label);
+  const box = fitted.placedLabels.get(edge);
+  assert.equal(box.y + box.height, 84);
+  assert.match(box.leader, /x1="130" y1="100" x2="130" y2="84"/);
+  assert.equal(leaderCaptions(scene, states, new Map(), captions, () => false), undefined);
+  assert.deepEqual(scene.unplacedLabels, [edge]);
+  assert.equal(scene.placedLabels.size, 0);
 });

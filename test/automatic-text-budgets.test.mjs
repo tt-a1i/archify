@@ -33,3 +33,20 @@ test('a viewer collision attributes excess copy to the corresponding owner and r
   issue.evidence.owner = 'a';
   assert.equal(textRepairs(d, [issue])[0].subject.path, '/nodes/0/label');
 });
+
+test('brand rail capacity belongs to the named title even when the old repair names width', () => {
+  const d = { diagram_type: 'workflow', nodes: [{ id: 'worker', label: 'a'.repeat(41) }] };
+  const issue = { code: 'layout/brand-top-rail', subject: { node: 'worker', path: '/nodes/0/width' } };
+  assert.equal(textRepairs(d, [issue])[0].subject.path, '/nodes/0/label');
+  d.nodes[0].label = 'worker';
+  assert.deepEqual(textRepairs(d, [issue]), []);
+});
+
+test('a relationship label obstacle only offers text repair on its exact edge', () => {
+  const d = { diagram_type: 'erd', relationships: [{ id: 'fk', label: 'a'.repeat(40) }, { id: 'ref', label: 'short' }] };
+  const issue = { code: 'layout/constraint', message: 'Label "a" overlaps entity "orders"',
+    subject: { collection: 'relationships', index: 0 } };
+  assert.equal(textRepairs(d, [issue])[0].subject.id, 'fk');
+  issue.subject.index = 1;
+  assert.deepEqual(textRepairs(d, [issue]), []);
+});

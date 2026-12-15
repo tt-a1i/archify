@@ -1,3 +1,4 @@
+import { identifierLines } from '../shared/identifier-lines.mjs';
 import { rendererEnv } from '../shared/renderer-context.mjs';
 import { esc, textUnits } from '../shared/utils.mjs';
 
@@ -15,7 +16,7 @@ import { flowDomainTops } from './domain-placement.mjs';
 import { needsGridPlacement, placementCandidates } from './grid-placement.mjs';
 import { asArray } from '../shared/geometry.mjs';
 
-export function createErdLayout({ er, template, sourceEvidence, discoverFixes, cells, fan, flow }) {
+export function createErdLayout({ er, template, sourceEvidence, discoverFixes, cells, fan, flow, foldLabels, transpose }) {
   function renderableRelationship(relationship) {
     // A geometry pin can disable automatic placement, including in a repair
     // probe. Keep unplaced tables for validation, but never route through NaN.
@@ -217,7 +218,8 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
   // legend measures must be the same rectangle, or a label can sit on a table edge
   // with no diagnostic (the checks would be measuring a narrower box than the ink).
   const RELATIONSHIP_LABEL_ADVANCE = 0.62;
-  const relationshipLabelWidth = (label, relationship = null) => Math.max(30, textUnits(label) * RELATIONSHIP_LABEL_FONT * RELATIONSHIP_LABEL_ADVANCE + 10) + changeEdgeLabelExtraWidth(relationship);
+  const captionLines = (label, fold = foldLabels) => fold ? identifierLines(label, 28) : [label];
+  const relationshipLabelWidth = (label, relationship = null) => Math.max(30, Math.max(0, ...captionLines(label).map(textUnits)) * RELATIONSHIP_LABEL_FONT * RELATIONSHIP_LABEL_ADVANCE + 10) + changeEdgeLabelExtraWidth(relationship);
 
   // A label between two neighbouring columns is drawn in the gap between them:
   // on the straight line of a same-row relationship, or across the channel of a
@@ -232,7 +234,7 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
   if (automatic) {
     const placements = placementCandidates(measuredEntities, asArray(er.relationships), grid,
       RELATIONSHIP_LABEL_FONT, RELATIONSHIP_LABEL_FONT, labelGap);
-    return { placements };
+    return { placements, captionLines };
   }
   function labelColumnGaps() {
     if (!autoGridGeometry) return null;
@@ -709,5 +711,5 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
 
   const scene = layoutScene(measuredEntities, bands, entities, domainGroups);
   const { viewBox } = scene;
-  return { grid, qualityProfile, showcaseQuality, readerMinimumTextPx, ENTITY_OVERLAP_PADDING, layout, KEY_ACCENT, KEY_BADGE_W, KEY_BADGE_GAP, KEY_BADGE_INSET, DOMAIN_CAPTION_FONT, ROW_CHANGE_BADGE_FONT, KEY_ROLE_GAP, keyRoles, keyGlyphWidth, keyColumnWidth, renderKeyBadge, renderKeyGlyphs, metrics, gridOwnsGeometry, autoGridGeometry, rowTextWidth, entityDiffGutter, rowInsets, measuredEntities, RELATIONSHIP_LABEL_FONT, RELATIONSHIP_LABEL_ADVANCE, relationshipLabelWidth, LABEL_GLYPH_CLEARANCE, labelColumnGaps, bands, placeEntities, entities, relationships, renderableRelationship, DOMAIN_PAD_X, DOMAIN_PAD_TOP, DOMAIN_PAD_BOTTOM, DOMAIN_CAPTION_GAP, gridRunIsContiguous, placedByGrid, domainGroups, unlabelableDomains, domainBandBox, domainBandCaption, domainCaptionRect, rectContains, DOMAIN_HUES, domainHue, hueClassOf, renderDomainBands, entitySteps, cardinalityOf, optionalOf, markerStyleOf, cardinalityMarkerId, MARKER_GLYPH_WIDTH, MARKER_TOE_X, MARKER_APEX_X, MARKER_CIRCLE_X, MARKER_HEIGHT, MARKER_STROKE_WIDTH, cardinalityGlyphParts, cardinalityMarkerMarkup, renderCardinalityDefs, LEGEND_CATALOG, KEY_KINDS, relationshipEnds, presentKinds, LEGEND_BASELINE_GAP, LEGEND_FONT_SIZE, LEGEND_KEY_SWATCH, LEGEND_END_SWATCH, LEGEND_GROUP_LEAD, entitiesWithChangedColumns, changeReview, entityChangeAttrs, erLegendEntries, legendLayout, sizeAutoCanvas, autoViewBox, layoutScene, scene, viewBox, attributeTypeText, entityHeader, attributeNameX, attributeNameFont, minimumErSourceTextPx };
+  return { captionLines, degradationRung: transpose ? 3 : foldLabels ? 1 : 0, grid, qualityProfile, showcaseQuality, readerMinimumTextPx, ENTITY_OVERLAP_PADDING, layout, KEY_ACCENT, KEY_BADGE_W, KEY_BADGE_GAP, KEY_BADGE_INSET, DOMAIN_CAPTION_FONT, ROW_CHANGE_BADGE_FONT, KEY_ROLE_GAP, keyRoles, keyGlyphWidth, keyColumnWidth, renderKeyBadge, renderKeyGlyphs, metrics, gridOwnsGeometry, autoGridGeometry, rowTextWidth, entityDiffGutter, rowInsets, measuredEntities, RELATIONSHIP_LABEL_FONT, RELATIONSHIP_LABEL_ADVANCE, relationshipLabelWidth, LABEL_GLYPH_CLEARANCE, labelColumnGaps, bands, placeEntities, entities, relationships, renderableRelationship, DOMAIN_PAD_X, DOMAIN_PAD_TOP, DOMAIN_PAD_BOTTOM, DOMAIN_CAPTION_GAP, gridRunIsContiguous, placedByGrid, domainGroups, unlabelableDomains, domainBandBox, domainBandCaption, domainCaptionRect, rectContains, DOMAIN_HUES, domainHue, hueClassOf, renderDomainBands, entitySteps, cardinalityOf, optionalOf, markerStyleOf, cardinalityMarkerId, MARKER_GLYPH_WIDTH, MARKER_TOE_X, MARKER_APEX_X, MARKER_CIRCLE_X, MARKER_HEIGHT, MARKER_STROKE_WIDTH, cardinalityGlyphParts, cardinalityMarkerMarkup, renderCardinalityDefs, LEGEND_CATALOG, KEY_KINDS, relationshipEnds, presentKinds, LEGEND_BASELINE_GAP, LEGEND_FONT_SIZE, LEGEND_KEY_SWATCH, LEGEND_END_SWATCH, LEGEND_GROUP_LEAD, entitiesWithChangedColumns, changeReview, entityChangeAttrs, erLegendEntries, legendLayout, sizeAutoCanvas, autoViewBox, layoutScene, scene, viewBox, attributeTypeText, entityHeader, attributeNameX, attributeNameFont, minimumErSourceTextPx };
 }

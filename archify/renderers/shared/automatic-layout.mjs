@@ -54,6 +54,7 @@ export function isLayoutDiagnostic({ code, message = '', evidence }) {
     if (evidence?.duplicateId !== undefined || evidence?.candidates) return false;
     const problem = message.replace(/"[^"]*"/g, '""');
     if (problem.includes('memberships partially overlap')) return false;
+    if (/^(?:Participant|Component|Node) "" brand top rail leaves /.test(problem)) return true;
     return /^(?:Boundary labels? |\[composition\/)/.test(problem)
       || /\b(?:overlaps?|too short|wider than|apart in lane|bounds of|collides with|non-finite coordinates|final frame|viewBox|canvas|column distance|outside the readable timeline|needs grid row\/col|needs pos)\b/.test(problem);
   }

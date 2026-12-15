@@ -1,3 +1,4 @@
+import { identifierLines, lineSpans } from '../shared/identifier-lines.mjs';
 import { automaticCrossovers } from '../shared/automatic-crossovers.mjs';
 import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
@@ -71,7 +72,7 @@ import { sameEntry } from '../shared/path-semantics.mjs';
 
 let graphemeSegmenter;
 
-function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cells, headerGrowth, compactGap }) {
+function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cells, headerGrowth, compactGap, foldLabels = false }) {
   const locale = cd.meta.locale;
   const qualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE || cd.meta?.quality_profile;
   const readerMinimumTextPx = 7.5;
@@ -287,8 +288,11 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
   // source edits and repair probes remains exactly the author's input.
   if (!cells && needsGridPlacement(cd, inputTypes)) {
     const edges = asArray(cd.relationships);
-    const placements = placementCandidates(measuredTypes, edges, grid, 9.5, 10);
-    const compile = (cells, compactGap) => compileClass(cd, { template, sourceEvidence, discoverFixes, cells, compactGap });
+    // On the last grid search reserve 2px of projection headroom for
+    // intercolumn captions. Font sizes and acceptance checks stay fixed.
+    const reserve = foldLabels && compactGap ? 2 : 0;
+    const placements = placementCandidates(measuredTypes, edges, grid, 9.5 - reserve, 10 - reserve);
+    const compile = (cells, gap = compactGap) => compileClass(cd, { template, sourceEvidence, discoverFixes, cells, compactGap: gap, foldLabels });
     function compact(options) {
       if (cd.layout?.gapX !== undefined) return;
       // Keep measured label gaps even on the tighter grid.
@@ -296,7 +300,17 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       const alternate = compactGridPlacement(measuredTypes, edges, { ...grid, gapX }, 9.5, options);
       if (alternate) return compile(alternate, gapX);
     }
-    return selectGridPlan(placements, compile, compact, () => compact({ clusterHubs: true }));
+    const selected = selectGridPlan(placements, compile, compact, () => compact({ clusterHubs: true }));
+    if (!foldLabels && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1'
+        && (edges.some(edge => textUnits(edge.label || '') > 28)
+          || measuredTypes.some(node => node.width >= grid.typeMaxW))
+        && !selected.automaticGridFits({ rankCrossings: true })) {
+      for (const compactGap of [undefined, 72]) {
+        const alternate = compileClass(cd, { template, sourceEvidence, discoverFixes, foldLabels: true, compactGap });
+        if (alternate.automaticGridFits()) return alternate;
+      }
+    }
+    return selected;
   }
   function labelColumnGaps() {
     if (!cells || cd.layout?.gapX !== undefined) return null;
@@ -680,8 +694,11 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     && !meetsDesktopReadabilityFloor(viewBox, 9.5, readerMinimumTextPx)
     && meetsDesktopReadabilityFloor(viewBox, 10, readerMinimumTextPx) ? 10 : 9.5;
   const NEW_PINNED_LABEL_ROUTE_DISTANCE = 20;
+  function captionLines(edge) {
+    return foldLabels ? identifierLines(edge.label, 28) : [edge.label];
+  }
   function relationshipLabelWidth(relationship, font = RELATIONSHIP_LABEL_FONT) {
-    return Math.max(30, textUnits(relationship.label) * font * 0.62 + 10) + changeEdgeLabelExtraWidth(relationship);
+    return Math.max(30, Math.max(...captionLines(relationship).map(textUnits)) * font * 0.62 + 10) + changeEdgeLabelExtraWidth(relationship);
   }
   // A label sits on the segment with the most room unless the author picks one:
   // above a horizontal run, beside a vertical one, so it never covers its own
@@ -706,7 +723,8 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
   }
   function relationshipLabelBox(relationship, [lx, ly]) {
     const width = relationshipLabelWidth(relationship);
-    return { x: lx - width / 2, y: ly - 10, width, height: 14 };
+    const extra = (captionLines(relationship).length - 1) * 16;
+    return { x: lx - width / 2, y: ly - 10 - extra / 2, width, height: 14 + extra };
   }
 
   // The default point picks the roomiest segment but knows nothing about other
@@ -963,7 +981,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       const needed = PORT_INSET * 2 + (count - 1) * MARKER_HEIGHT;
       growth.set(typeId, Math.max(growth.get(typeId) ?? 0, needed - extent));
     });
-    if (growth.size) return compileClass(cd, { template, sourceEvidence, discoverFixes, cells, headerGrowth: growth, compactGap });
+    if (growth.size) return compileClass(cd, { template, sourceEvidence, discoverFixes, cells, headerGrowth: growth, compactGap, foldLabels });
   }
   const finalLabelRects = new Map(labelPlacement.labels.map(rect => [rect.relation, rect]));
 
@@ -1908,10 +1926,11 @@ ${renderMembers(type)}${changeBadge ? `\n          ${changeBadge}` : ''}
   function renderRelationshipLabel(relationship, index) {
     const box = finalLabelRects.get(relationship);
     if (!box) return '';
-    const { lx, ly } = box;
+    const { lx } = box;
+    const ly = foldLabels ? box.y + 10 : box.ly;
     return `        <g data-detail="context" ${focusEdgeAttrs(relationship.from, relationship.to, relationship.label, index, relationship.id)}${changeEdgeAttrs(changeReview, relationship)} data-class-relationship="${relationship.kind}">
           <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="${box.height / 2}" class="c-mask cl-label-box"/>
-          <text x="${lx}" y="${ly}" class="t-muted" font-size="${RELATIONSHIP_LABEL_FONT}" text-anchor="middle">${renderChangeEdgePrefix(relationship)}${esc(relationship.label)}</text>
+          <text x="${lx}" y="${ly}" class="t-muted" font-size="${RELATIONSHIP_LABEL_FONT}" text-anchor="middle">${renderChangeEdgePrefix(relationship)}${lineSpans(captionLines(relationship), lx, 16)}</text>
         </g>`;
   }
 
@@ -1975,7 +1994,7 @@ ${renderMembers(type)}${changeBadge ? `\n          ${changeBadge}` : ''}
     // Like the ERD, an automatic canvas lets the reader scroll a tall model
     // instead of shrinking member rows past legibility.
     const readerFit = cd.meta?.viewBox ? '' : ` data-reader-fit="intrinsic-height" data-reader-min-text="${readerMinimumTextPx}" data-reader-scroll-fit="source"`;
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(cd.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-class-ui=""${readerFit}>
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(cd.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-class-ui=""${foldLabels ? ' data-degradation-rung="1"' : ''}${readerFit}>
 ${svgAccessibleText(cd.meta, 'class')}
 ${renderDefinitions(renderMarkerDefs())}
         <style>

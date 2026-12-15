@@ -69,9 +69,17 @@ export function overBudgetText(diagram) {
 export function textRepairs(diagram, diagnostics) {
   const errors = diagnostics.filter(d => d.severity !== 'warning');
   const relevant = errors.filter(d => (isLayoutDiagnostic(d) || d.code === 'lifecycle/state-text-too-long')
-    && /label|text|too-wide|note|title|header|caption|attribute/.test(d.code));
+    && (/label|text|too-wide|note|title|header|caption|attribute|brand-top-rail/.test(d.code)
+      || (d.code === 'layout/constraint' && /brand top rail leaves|^Label ".*" overlaps entity /.test(d.message))));
   if (!relevant.length) return [];
-  return overBudgetText(diagram).filter(({ subject, evidence }) => relevant.some(({ code, subject: hit = {}, evidence: cause }) => {
+  return overBudgetText(diagram).filter(({ subject, evidence }) => relevant.some(({ code, message, subject: hit = {}, evidence: cause }) => {
+    if (code === 'layout/constraint' && hit.collection === 'relationships') {
+      return evidence.role === 'edgeLabel' && subject.collection === hit.collection && subject.index === hit.index;
+    }
+    if (code === 'layout/brand-top-rail' || code === 'layout/constraint') {
+      const id = hit.node ?? hit.nodeId ?? message?.match(/^(?:Participant|Component|Node) "([^"]+)" brand top rail/)?.[1];
+      return evidence.role === 'title' && subject.id === id;
+    }
     if (code.startsWith('viewer/')) {
       const role = ({
         nodeTitle: 'title', 'node-title': 'title', 'node-sublabel': 'sublabel',
@@ -81,6 +89,7 @@ export function textRepairs(diagram, diagnostics) {
       if (!role || role !== evidence.role) return false;
     }
     if (hit.path?.startsWith('/')) {
+      // path-contract-allow: portable-logical-path -- Both values are JSON pointers into the same input.
       if (hit.path === subject.path) return true;
       if (/^\/\w+\/\d+\//.test(hit.path)) return false;
     }

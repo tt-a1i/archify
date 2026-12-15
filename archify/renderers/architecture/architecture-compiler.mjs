@@ -86,11 +86,17 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   if (inferredStructure && qualityProfile === 'showcase' && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1'
       && (arch.boundaries?.length || connections.some(edge => edge.from === edge.to))) {
     for (const entry of sizedComponents) {
-      const [c, [width, height]] = entry;
+      const [c, [naturalWidth, height]] = entry;
+      let width = naturalWidth;
       if (c.size || (minimumNodeTextWidth(c.label, 8) <= brandLabelFitWidth(c, width) - nodeTextFit.horizontalPadding
           && minimumNodeTextWidth(c.sublabel, 10) <= width - nodeTextFit.horizontalPadding)) continue;
-      const rows = componentTextRows({ ...c, width, height });
-      const h = stackCardRows(rows, height, 14, 11);
+      let rows = componentTextRows({ ...c, width, height });
+      let h = stackCardRows(rows, height, 14, 11);
+      if (rows.rows.title.parts?.length > 3 && width < 340) {
+        width = 340;
+        rows = componentTextRows({ ...c, width, height });
+        h = stackCardRows(rows, height, 14, 11);
+      }
       if (rows.rows.title.parts?.length > 3) continue;
       entry[0] = { ...c, channelRows: rows };
       entry[1] = [width, Math.max(height, h)];
