@@ -70,6 +70,7 @@ export function validateTaskCases(records, selected, { root = fileURLToPath(new 
     assert.ok(!slugs.has(item.slug), `Duplicate task case slug: ${item.slug}`);
     slugs.add(item.slug);
     assert.notEqual(item.slug, 'mco-runtime', 'Task cases must not overlap the standalone MCO case');
+    assert.notEqual(item.slug, 'git-architecture-review', 'Task cases must not overlap the standalone Git review case');
     assert.equal(item.page, `cases/${item.slug}`, `Task case page must match slug: ${item.slug}`);
     assert.ok(!pages.has(item.page), `Duplicate task case page: ${item.page}`);
     pages.add(item.page);
@@ -106,8 +107,8 @@ export function validateTaskCases(records, selected, { root = fileURLToPath(new 
 }
 
 export function validateSourceCases(records, { root = fileURLToPath(new URL('../../docs/', import.meta.url)) } = {}) {
-  const slugs = new Set(['mco-runtime', ...taskCases.map(item => item.slug)]);
-  const pages = new Set(['cases/mco-runtime', ...taskCases.map(item => item.page)]);
+  const slugs = new Set(['mco-runtime', 'git-architecture-review', ...taskCases.map(item => item.slug)]);
+  const pages = new Set(['cases/mco-runtime', 'cases/git-architecture-review', ...taskCases.map(item => item.page)]);
   const permalinkPattern = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/blob\/[0-9a-f]{40}\/[^#\s]+#L\d+(?:-L\d+)?$/;
   for (const item of records) {
     assert.ok(item.slug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item.slug), 'Source case requires a valid slug');

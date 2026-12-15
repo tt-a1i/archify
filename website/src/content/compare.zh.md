@@ -140,4 +140,4 @@ flowchart LR
 - 你的读者是否需要点击聚焦、深浅色切换、高清导出（PNG / SVG / WebP / WebM / PDF）或可继续扩展的 HTML 交付物？
 - 当场景不需要死守 Markdown 代码块内嵌、而是可以交付一个双击即开的独立 HTML 时，Archify 的体验与说服力优势最明显。
 
-如果只是在文档里随手放三五个框，Mermaid 依然最顺手；一旦你想用**高颜值、快节奏、强交互**把任何复杂想法、生活攻略或技术系统一眼讲透，建议从[场景指南](guide.html)、[Agent 画图指南](agent-diagrams.html)或[快速上手安装页](start.html)开始尝试。
+如果只是在文档里随手放三五个框，Mermaid 依然最顺手；一旦你想用**高颜值、快节奏、强交互**把任何复杂想法、生活攻略或技术系统一眼讲透，建议查看同一个真实 PR 的[Git 架构评审四方实测（Mermaid vs draw.io vs D2 vs Archify）](cases/git-architecture-review.html)，或从[场景指南](guide.html)、[Agent 画图指南](agent-diagrams.html)与[快速上手安装页](start.html)开始尝试。
