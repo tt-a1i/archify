@@ -66,8 +66,74 @@ export function channelRoute(track, from, to) {
   const x = from.cx + sign * (from.width / 2 + track.distance);
   const side = sign > 0 ? 'right' : 'left';
   const sx = from.cx + sign * from.width / 2, sy = from.cy + start, ty = to.cy + end;
-  const points = [[sx, sy], [x, sy], [x, ty], [to.cx + sign * to.width / 2, ty]];
+  const points = [[sx, sy], [x, sy], [x, ty], [to.cx + (track.across ? -sign : sign) * to.width / 2, ty]];
   const lx = sx + sign * (width / 2 + 20);
   const label = { lx, ly: sy + 3, x: lx - width / 2, y: sy - height / 2, width, height, parts };
-  return { fromSide: side, toSide: side, points, label };
+  return { fromSide: side, toSide: track.across ? (sign > 0 ? 'left' : 'right') : side, points, label };
+}
+
+// Two facing banks. Local traffic stays on the outside of its bank and
+// inter-bank links share a central gutter with separate label rails.
+export function pairedChannels(banks, edges, measure) {
+  const column = new Map(banks.flatMap((bank, i) => bank.map(n => [n.id, i])));
+  const channels = new Map();
+  const reserves = [0, 0];
+  const cross = [];
+  const width = Math.max(...banks.flat().map(n => n.width));
+  const extents = banks.map((nodes, i) => {
+    const order = new Map(nodes.map((node, index) => [node.id, index]));
+    const local = [];
+    for (const edge of edges) {
+      if (!order.has(edge.from)) continue;
+      const track = { ...measure(edge), edge, sign: i ? 1 : -1 };
+      channels.set(edge, track);
+      if (column.get(edge.to) !== i) {
+        track.sign *= -1;
+        track.across = true;
+        cross.push(track);
+        reserves[i] = Math.max(reserves[i], track.width + 40);
+      } else {
+        track.lo = Math.min(order.get(edge.from), order.get(edge.to));
+        track.hi = Math.max(order.get(edge.from), order.get(edge.to));
+        local.push(track);
+      }
+    }
+    const rail = Math.max(0, ...local.map(t => t.width)) + 36;
+    local.sort((a, b) => a.hi - a.lo - (b.hi - b.lo));
+    local.forEach((track, index) => {
+      track.distance = Math.max(rail, ...local.slice(0, index).filter(p =>
+        p.hi >= track.lo && p.lo <= track.hi).map(p => p.distance + 12));
+    });
+    return 12 + Math.max(0, ...local.map(t => t.distance));
+  });
+  // A descending link leaves the left bank early and bends near
+  // the right bank. Ascending links do the reverse.
+  const ranks = new Map(banks.flatMap(bank => bank.map((n, i) => [n.id, i])));
+  const slope = t => t.sign * (ranks.get(t.edge.to) - ranks.get(t.edge.from));
+  cross.sort((a, b) => slope(a) - slope(b));
+  const gap = reserves[0] + reserves[1] + 12 * (cross.length + 1);
+  cross.forEach((track, index) => {
+    const x = reserves[0] + (index + 1) * 12;
+    track.distance = track.sign > 0 ? x : gap - x;
+  });
+  for (const node of banks.flat()) {
+    for (const across of [true, false]) {
+      const ports = [...channels.values()].filter(t => Boolean(t.across) === across &&
+        (t.edge.from === node.id || t.edge.to === node.id));
+      const peer = t => ranks.get(t.edge.from === node.id ? t.edge.to : t.edge.from);
+      const offset = t => peer(t) - ranks.get(node.id);
+      ports.sort((a, b) => across ? peer(a) - peer(b)
+        : Math.sign(offset(a)) - Math.sign(offset(b)) || offset(b) - offset(a)
+          || Math.sign(offset(a)) * (b.distance - a.distance));
+      const pitch = t => t.edge.from === node.id ? t.height + 16 : 24;
+      const total = ports.reduce((sum, t) => sum + pitch(t), 0);
+      node.height = Math.max(node.height, total + 16);
+      let y = -total / 2;
+      for (const port of ports) {
+        port[port.edge.from === node.id ? 'start' : 'end'] = y + pitch(port) / 2;
+        y += pitch(port);
+      }
+    }
+  }
+  return { channels, extents, gap, cardWidth: width };
 }

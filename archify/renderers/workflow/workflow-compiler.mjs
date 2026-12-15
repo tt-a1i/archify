@@ -1,4 +1,4 @@
-import { laneChannels } from './lane-channels.mjs';
+import { laneChannels, wrapLaneRanks } from './lane-channels.mjs';
 import { automaticCrossovers } from '../shared/automatic-crossovers.mjs';
 import { usesAutomaticLayout } from '../shared/automatic-layout.mjs';
 import { semanticWorkflow } from './semantic-placement.mjs';
@@ -31,7 +31,7 @@ import {
   HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, canonicalReadableWorkflow,
   blockedLaneEntries, compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
   createWorkflowStepIndexes, documentExemptsInwardGap, fitWorkflowCards, hasAbsoluteWorkflowPins,
-  hasVerticalStack, laneHeaderWidth, measureChannelCard, measureWorkflowNodes, placeGroupCaptions, readableGroupBounds,
+  hasVerticalStack, laneHeaderWidth, measureChannelCard, measureSemanticCard, measureWorkflowNodes, placeGroupCaptions, readableGroupBounds,
   resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, verticalIntervalsOverlap,
   workflowChangeReview, workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
@@ -335,9 +335,9 @@ function compileWorkflowInternal({
     nodes: new Map(asArray(qualityResolvedWorkflow.nodes).map((node, index) => [node, index])),
     edges: new Map(asArray(qualityResolvedWorkflow.edges).map((edge, index) => [edge, index])),
   };
-  if (layoutFeedback.channels) {
+  if (layoutFeedback.channels || layoutFeedback.wrap) {
     workflow.nodes = workflow.nodes.map(node => {
-      const card = measureChannelCard(node);
+      const card = layoutFeedback.channels ? measureChannelCard(node, layoutFeedback.paired ? 148 : 280) : measureSemanticCard(node);
       sourceIndexes.nodes.set(card, sourceIndexes.nodes.get(node));
       return card;
     });
@@ -350,7 +350,8 @@ function compileWorkflowInternal({
     ? createReadableLayout(workflow, layoutFeedback)
     : createLegacyLayout();
 
-  if (layoutFeedback.channels) laneChannels(workflow, layout);
+  if (layoutFeedback.channels) laneChannels(workflow, layout, layoutFeedback.paired);
+  if (layoutFeedback.wrap) wrapLaneRanks(workflow, layout, layoutFeedback.wrap);
   const changeReview = workflowChangeReview(workflow);
   let markerScales;
   function markerScaleFor(edge) {
@@ -1332,7 +1333,7 @@ function compileWorkflowWithFeedback(options) {
     }));
     if (resolved.ok) return resolved;
   }
-  if (automatic && !options.embedded
+  if (automatic && !options.twoDimensional && !options.embedded
       && !input.groups?.length && !input.phases?.length
       && input.edges.every(e => e.from !== e.to)
       && layoutErrors(original).some(d => ['workflow/solver-budget-exhausted', 'composition/ambiguous-corridor'].includes(d.code))) {
@@ -1737,8 +1738,18 @@ function addVerifiedWorkflowPresentationRepair(result, options) {
   }
 }
 
-export function compileWorkflow({ workflow, embedded = false, qualityProfile, sourceEvidence, verifyRenderedSvg } = {}) {
-  const options = { workflow, embedded, qualityProfile, sourceEvidence, verifyRenderedSvg, fixResults: new Map() };
+export function compileWorkflow({ workflow, embedded = false, qualityProfile, sourceEvidence, verifyRenderedSvg, twoDimensional, layoutFeedback } = {}) {
+  const options = { workflow, embedded, qualityProfile, sourceEvidence, verifyRenderedSvg, twoDimensional, layoutFeedback, fixResults: new Map() };
+  if (twoDimensional) {
+    const trial = { ...options, discoverFixes: false };
+    if (layoutFeedback?.wrap || layoutFeedback?.paired) {
+      try { return compileWorkflowInternal(trial); } catch (error) {
+        if (error instanceof WorkflowLayoutFeedback) return feedbackFailure(error.request);
+        throw error;
+      }
+    }
+    return compileWorkflowWithFeedback(trial);
+  }
   const result = addVerifiedPlacementRepair(addVerifiedCrossingRepair(compileWorkflowWithFeedback(options), options), options);
   addVerifiedWorkflowPresentationRepair(result, options);
   if (result.ok) {

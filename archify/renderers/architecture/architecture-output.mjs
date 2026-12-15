@@ -183,11 +183,14 @@ export function createArchitectureOutput({
         </g>`;
   }
 
+  // Keep markers on ordinary and wrapped peers at the same measured
+  // detail size, even when only one card needed extra baselines.
+  const wrappedCards = [...composition.boxes.values()].some(c => c.channelRows);
   function renderComponent(c) {
     const card = componentTextRows(c);
     return renderNodeCard(c, fonts ? readingCard(c, card, fonts) : card, {
       meta: arch.meta, context: componentContext(c), changeReview, animationStep: componentSteps.get(c.id),
-      changeFontSize: composition.channelFont ?? (c.channelRows ? fonts?.detail : undefined),
+      changeFontSize: composition.channelFont ?? (wrappedCards ? Math.max(11, fonts?.detail ?? 0) : undefined),
     });
   }
 
@@ -252,7 +255,7 @@ export function createArchitectureOutput({
     // shrinking a semantically rich graph to the universal emergency floor.
     const readerMinimumText = arch.meta?.viewBox ? '' : ` data-reader-min-text="${ARCHITECTURE_TEXT_FLOOR.detail + (composition.channelFont ? 0.1 : 0)}"`;
     const readerPrimaryText = arch.meta?.viewBox ? '' : ' data-reader-primary-text="14"';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}${composition.channelFont || [...composition.boxes.values()].some(c => c.channelRows) ? ' data-degradation-rung="1"' : ''}>
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}${composition.channelFont || wrappedCards ? ' data-degradation-rung="1"' : ''}>
 ${svgAccessibleText(arch.meta, 'architecture')}
 ${renderDefinitions(markerDefinitions.join(''), { connector: true })}
 ${nodeCardStyle()}${fonts ? `

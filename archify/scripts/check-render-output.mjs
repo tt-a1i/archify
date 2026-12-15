@@ -335,6 +335,15 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
       layout = { degradationRung: Number(svgAttrs['data-degradation-rung']),
         badgeCount: [...svg.matchAll(/\sdata-label-badge="/g)].length };
     }
+    const choice = svgAttrs['data-layout-choice'];
+    if (choice && choice.length < 16384) {
+      try {
+        const { strategy, candidates } = JSON.parse(decodeURIComponent(choice));
+        if (typeof strategy === 'string' && Array.isArray(candidates)) {
+          layout = { degradationRung: 0, badgeCount: 0, ...layout, strategy, candidates };
+        }
+      } catch { /* Optional layout telemetry never controls gate verdicts. */ }
+    }
     const qualityProfile = svgAttrs['data-quality-profile'] || 'standard';
     const workflowV2 = svgAttrs['data-layout-contract'] === 'readable-v2';
     const qualityGatesEnforced = svgAttrs['data-quality-gates'] !== 'advisory';

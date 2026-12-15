@@ -1,3 +1,4 @@
+import { automaticChoice } from '../shared/composition-choice.mjs';
 import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +23,7 @@ export async function renderFile() {
   };
   let compiled;
   try {
-    compiled = withIsolatedDiagnosticRecording(() => compileWorkflow({
+    const options = {
       workflow,
       embedded: rendererEnv().ARCHIFY_EMBEDDED_WORKFLOW === '1',
       qualityProfile: rendererEnv().ARCHIFY_QUALITY_PROFILE || workflow.meta?.quality_profile,
@@ -35,7 +36,21 @@ export async function renderFile() {
         return checked.ok && (!complete || (issues.length === 0
           && metrics.desktopReadabilityIssues === 0 && metrics.viewportHeightIssues === 0));
       },
-    }));
+    };
+    const plans = [];
+    if (workflow.schema_version === 2) {
+      const trial = layoutFeedback => compileWorkflow({ ...options, twoDimensional: true, layoutFeedback });
+      plans.push(['ranked-lanes', () => trial({})]);
+      if (!workflow.groups?.length && !workflow.phases?.length) {
+        for (const wrap of [3, 4]) plans.push(['lanes-' + wrap, () => trial({ wrap })]);
+        if (workflow.edges?.length && workflow.edges.every(e => e.from !== e.to)) {
+          plans.push(['split-lanes', () => trial({ paired: true, balanceMargins: true, channels: true, allowCrossovers: true })]);
+        }
+      } else {
+        plans.push(['balanced-lanes', () => trial({ balanceMargins: true })]);
+      }
+    }
+    compiled = await automaticChoice(artifact, plans, () => withIsolatedDiagnosticRecording(() => compileWorkflow(options)));
   } catch (error) {
     // The scope has restored the caller's recording. Keep a typed escape visible
     // alongside earlier failures without publishing abandoned compile attempts.

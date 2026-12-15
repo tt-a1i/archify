@@ -1,3 +1,4 @@
+import { automaticChoice } from '../shared/composition-choice.mjs';
 import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -873,9 +874,24 @@ export async function renderFile() {
     defaultExample: 'payment-platform.tree.json',
     argv: cliArgs,
   });
-  const { renderSvg, buildLayoutReport } = compileTree(tree, {
+  const compile = candidate => compileTree(candidate, {
     template, sourceEvidence, qualityProfile: rendererEnv().ARCHIFY_QUALITY_PROFILE || tree.meta?.quality_profile,
   });
+  const build = candidate => {
+    const compiled = compile(candidate);
+    return { svg: compiled.renderSvg(), buildLayoutReport: compiled.buildLayoutReport };
+  };
+  const parents = new Map(tree.nodes.map(n => [n.id, n.parent]));
+  const shallow = tree.nodes.every(n => !parents.get(parents.get(n.parent)));
+  const wide = tree.nodes.filter(n => n.parent).length >= 3 &&
+    new Set(tree.nodes.map(n => n.parent)).size <= tree.nodes.length / 2;
+  const plans = [
+    ['outline', () => build({ ...tree, layout: { direction: 'right' } })],
+    ['compact-outline', () => build({ ...tree, layout: { direction: 'right', gapX: 32, gapY: 14 } })],
+  ];
+  if (shallow && wide) plans.push(['shallow-down', () => build({ ...tree, layout: { direction: 'down' } })]);
+  const { svg, buildLayoutReport } = await automaticChoice({ diagram: tree, template, sourceEvidence },
+    plans, () => build(tree));
   if (layoutJsonMode) {
     // No process.exit() here: let the write drain first, since exit would
     // discard the part of the report still buffered for a pipe.
@@ -886,7 +902,7 @@ export async function renderFile() {
       template,
       diagramType: 'tree',
       meta: tree.meta,
-      svg: renderSvg(),
+      svg,
       cards: tree.cards,
       sourceEvidence,
       diagram: tree,

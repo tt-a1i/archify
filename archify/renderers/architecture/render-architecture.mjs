@@ -1,3 +1,4 @@
+import { automaticChoice } from '../shared/composition-choice.mjs';
 import { rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,11 +21,12 @@ export async function renderFile() {
     argv: cliArgs,
   });
 
-  let compiled = compileArchitecture(arch);
+  let compiled;
   const validatePlan = compiled => validateWithRepairs({
     arch, compiled, template, sourceEvidence, layoutJsonMode, compileArchitecture,
   });
   function validate() {
+    compiled = compileArchitecture(arch);
     if (arch.layout?.mode !== 'auto' || !usesAutomaticLayout(arch)
         || arch.components.length > 40 || arch.connections?.length > 64) return validatePlan(compiled);
     // One alternate packing, with the same input, routing and validation.
@@ -56,7 +58,7 @@ export async function renderFile() {
     } catch (error) {
       // A rejected layout is still useful repair evidence. Input/implementation
       // failures must retain their existing failure boundary, not partial geometry.
-      if (!error.archifyDiagnostics?.length) throw error;
+      if (!compiled || !error.archifyDiagnostics?.length) throw error;
       runtime.stdout.write(JSON.stringify({
         ...buildLayoutReport(),
         ...rendererFailure(error),
@@ -66,7 +68,23 @@ export async function renderFile() {
     }
     if (!runtime.exitCode) runtime.stdout.write(JSON.stringify(buildLayoutReport(), null, 2) + '\n');
   } else {
-    const svg = validate();
+    const strategies = arch.layout?.mode === 'auto' ? [
+      'ranked', 'alternate-axis', 'balanced-hub', ...(arch.boundaries?.length ? ['packed-frames'] : []),
+      ...(arch.components.length >= 4 && arch.connections?.length && arch.connections.every(e => e.from !== e.to)
+        ? ['paired-banks'] : []),
+      ...(!arch.boundaries?.length && arch.components.length > 3 ? ['wrapped-ranks'] : []),
+    ] : [];
+    const choice = await automaticChoice({ diagram: arch, template, sourceEvidence },
+      strategies.map(placementStrategy => [placementStrategy, () => {
+        const plan = compileArchitecture(arch, {
+          discoverFixes: false, placementStrategy, alternateAxis: placementStrategy === 'alternate-axis',
+        });
+        if (!plan) return;
+        plan.validateArchitecture();
+        return { plan, svg: plan.renderSvg() };
+      }]), () => ({ svg: validate(), plan: compiled }));
+    compiled = choice.plan;
+    const svg = choice.svg;
     writeDiagram({
       outPath,
       template,

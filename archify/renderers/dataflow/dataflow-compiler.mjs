@@ -112,6 +112,11 @@ function finishLayout(scene, verified) {
   return finished;
 }
 
+export function compileStageCandidate(options, space) {
+  const build = () => compileDataflowScene({ ...options, discoverFixes: false }, { verifyBase: true });
+  return space ? withStageSpace(options.dataflow, space, build) : build();
+}
+
 function compileDataflowScene(options, { verifyBase = false } = {}) {
   // A candidate may win a local comparison and then a global one.
   // Recheck after any change to the SVG, including label-only edits.
