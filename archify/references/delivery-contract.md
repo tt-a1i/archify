@@ -819,3 +819,22 @@ eligible pairs before halo resolution. `resolvedCrossovers` counts pairs
 with verified halos and `properCrossings` counts unresolved pairs, which
 fail Showcase. `rawCrossings` counts individual visible intersections,
 including repeated crossings and shared-endpoint paths.
+
+### Automatic text budgets
+
+`draft` and repository `inspect` report `textBudgets` in text units. A full-width CJK character counts as two, a basic Latin character as one. The renderer uses `textUnits` for emoji and variation selectors. Each line holds the usable width divided by 0.6 times the display floor in pixels, rounded down. Multiply by the line count.
+
+| Role | Width × lines | Floor | Units |
+| --- | --- | --- | --- |
+| Title | 144 × 2 | 12 | 40 |
+| Architecture title | 332 × 2 | 12 | 92 |
+| Lifecycle title | 212 × 1 | 12 | 29 |
+| Sublabel | 144 × 2 | 10 | 48 |
+| Lifecycle sublabel | 212 × 1 | 10 | 35 |
+| Tag | 96 × 1 | 10 | 16 |
+| Edge label or condition | 108 × 2 | 10 | 36 |
+| Note | 192 × 3 | 10 | 96 |
+| Heading | 180 × 1 | 10 | 30 |
+| Member name | 240 × 1 | 10 | 40 |
+
+These are drafting budgets. A passing layout needs no edits. When an automatic layout fails on text exceeding its role budget, `text/over-budget` gives the element, field path, actual count and limit. In an editable candidate, shorten only that text or move supporting detail to an explanation or card if the schema allows it. Preserve conditions, names, facts and evidence. Never edit geometry. A failure within budget remains an engine issue. Frozen candidates stay unchanged.

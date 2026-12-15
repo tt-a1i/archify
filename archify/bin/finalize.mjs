@@ -1,3 +1,4 @@
+import { textRepairs } from '../renderers/shared/text-budgets.mjs';
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -840,6 +841,7 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
   };
   if (receipt.layoutMode === 'automatic') {
     compact.layoutMode = receipt.layoutMode;
+    if (receipt.layout) compact.layout = receipt.layout;
     if (receipt.ok) {
       compact.delivery = 'Complete. Hand off the artifact now. No layout edits or reruns are needed.';
       return compact; // Measurements stay in the full check receipt.
@@ -931,6 +933,11 @@ export function compactFinalizeReceipt(receipt, { frozen = false } = {}) {
   }
   if (frozen && compact.layoutReviewRecommendation) {
     compact.layoutReviewRecommendation.repair = 'Check whether the unused space is intentional. Keep the frozen candidate unchanged and report any readability issue.';
+  }
+  if (!frozen && !receipt.ok && selectedDiagnostics.some(d => d.code === 'text/over-budget')) {
+    compact.nextAction = { action: 'edit-in-place', candidate: receipt.specification?.path,
+      constraint: 'Edit only the reported text. Preserve all facts, conditions, evidence and geometry.', then: 'finalize-once' };
+    return compact;
   }
   if (!frozen && !receipt.ok && receipt.status === 'fail' && receipt.failedStage === 'validate') {
     const codes = [...allDiagnostics.values()].map(entry => entry.code);
@@ -1511,6 +1518,14 @@ export async function runFinalize({
         } catch {
           // The optional Diagnosis offer must never invalidate a successful delivery.
         }
+      }
+    }
+    if (receipt.layoutMode === 'automatic') {
+      if (!receipt.ok) {
+        const repairs = textRepairs(JSON.parse(candidate.bytes), receipt.diagnostics);
+        if (repairs.length) receipt.diagnostics.push(...repairs);
+      } else {
+        receipt.layout = receipt.stages.check?.receipt?.layout ?? { degradationRung: 0, badgeCount: 0 };
       }
     }
     receipt.artifact = receipt.ok

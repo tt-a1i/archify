@@ -1,3 +1,4 @@
+import { textBudgets } from '../../renderers/shared/text-budgets.mjs';
 import { coverage, protectNamedItems } from './inspect.mjs';
 import { inventory } from './inventory.mjs';
 import { graphDraft } from './graph-draft.mjs';
@@ -79,7 +80,7 @@ export function defaults(session) {
 // Full rows and excerpts remain available in the hashed session.
 export function pack(session, file) {
   const { type, revision, scope, extraction, search, coverage, coverageGaps, openQuestions, candidate } = session;
-  const output = { ok: true, command: 'draft', session: file, type, revision, scope, extraction, search,
+  const output = { ok: true, command: 'draft', session: file, type, textBudgets: textBudgets(type), revision, scope, extraction, search,
     coverage, coverageGaps, openQuestions, candidate, evidence: [],
     patch: { ...defaults(session),
       ...(graphs.includes(type) || !extraction ? { coverage: Object.fromEntries(coverage.map(q => [q.id, q.candidates])) } : {}) },

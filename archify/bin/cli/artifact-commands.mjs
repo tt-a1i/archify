@@ -1,3 +1,4 @@
+import { textBudgets } from '../../renderers/shared/text-budgets.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -405,6 +406,7 @@ async function commandValidate(args, invocation = {}) {
         try {
           const receipt = JSON.parse(result.stdout);
           if (receipt?.contract && Array.isArray(receipt.diagnostics)) {
+            if (invokingCommand === 'inspect') receipt.textBudgets = textBudgets(type);
             cliStdout().write(`${JSON.stringify(receipt, null, 2)}\n`);
             setCliExitCode(result.status ?? 1);
             return;
@@ -426,7 +428,9 @@ async function commandValidate(args, invocation = {}) {
       });
       return;
     }
-    cliStdout().write(result.stdout);
+    cliStdout().write(invokingCommand === 'inspect'
+      ? JSON.stringify({ ...JSON.parse(result.stdout), textBudgets: textBudgets(type) }, null, 2) + '\n'
+      : result.stdout);
     return;
   }
 
