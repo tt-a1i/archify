@@ -64,7 +64,8 @@ export async function graphDraft(session) {
   const seen = new Map(), linesById = new Map();
   const omitted = [];
   const reserve = Math.min(5000, crossings.length * 240);
-  let budget = 35400 - reserve;
+  const topical = focused && results.subjects;
+  let budget = (topical ? 44800 : 35400) - reserve;
   if (map) {
     const wiringBudget = focused ? 1300 : docs.length > 60 ? 12500 : 3500;
     budget -= wiringBudget - map.gather(blobs, wiringBudget) + Buffer.byteLength(JSON.stringify(map.plan));

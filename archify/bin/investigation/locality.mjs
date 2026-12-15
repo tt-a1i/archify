@@ -23,7 +23,7 @@ export function locality(index, session, results, groups, matches) {
   const { allowed, exclude, subjects } = results;
   const clauses = session.coverage ?? [];
   const n = docs.length;
-  if (subjects && /集群|后台进程|系统全貌|各(?:个)?服务|微服务|整体架构|部署|\b(?:cluster|deployment|microservices|overview)\b/i.test(session.question)) return;
+  if (subjects && /集群|后台进程|系统全貌|各(?:个)?服务|微服务|整体架构|(?<!子)系统架构|部署|\b(?:cluster|deployment|microservices|overview)\b/i.test(session.question)) return;
   const fields = new Map();
   const title = new Set(tokens(clauses[0]?.text ?? session.question));
   // Concrete identifiers provided directly by the author are stronger
@@ -105,7 +105,7 @@ export function locality(index, session, results, groups, matches) {
     if (!/frontend|component|browser|widget|前端|浏览器|组件/i.test(session.question)
       && /(?:^|\/)(?:web\/src|components|scenes|mcp|management\/commands|devtest|ui|frontend|widgets)(?:\/|$)|_devtest\./.test(file.path)) file.weight *= 0.52;
   }
-  if (subjects) weightArchitecture(index, files, session.question);
+  if (subjects) weightArchitecture(index, files, session.question, results.terms);
   const top = files.filter(Boolean).sort((a, b) => b.weight - a.weight);
   const peak = top[0]?.weight;
   if (!peak) return;
@@ -129,7 +129,9 @@ export function locality(index, session, results, groups, matches) {
       const d = docs[id], size = d.end - d.line + 1;
       const hit = local[id] + direct[id] * 2;
       const action = tokens(d.name ?? '').some(t => title.has(t)) ? 1.5 : 1;
-      const specificity = d.name ? 1 : 0.65;
+      // A leading anonymous window with no body hit is usually imports or a license.
+      const header = subjects && !hit && d.line === 1 && file.ids.length > 1;
+      const specificity = d.name ? 1 : header ? 0.4 : 0.65;
       const density = hit / (1 + size / 240) ** 0.75 + file.pathScore * 1.6 + 24;
       const lengthPenalty = Math.min(1, Math.sqrt(size / 12)) / Math.max(1, size / 450);
       ranks[id] = specificity * action * (subject ? 1.3 : 1) * density * affinity ** 1.55 * lengthPenalty;
@@ -187,33 +189,55 @@ export function locality(index, session, results, groups, matches) {
   return [...new Set([...slots, ...order.slice(0, 6), ...bridges, ...order.slice(0, 120)])];
 }
 
-// For languages without resolved calls, a type or module name often
-// appears in both its source filename and its consumers. Propagate only
-// the strongest in-scope vote each way, without feeding it back again.
-function weightArchitecture({ docs, postings }, files, question) {
+// Without resolved calls, follow a rare filename mention and its other
+// collaborators. For a compound name like BillingClient, "billing" in
+// another controller can also point to the concrete route or repository.
+function weightArchitecture({ docs, postings }, files, question, terms) {
   const ui = /前端|\b(?:frontend|ui)\b/i.test(question);
-  const from = new Float64Array(files.length), to = new Float64Array(files.length);
+  const service = /(?:controller|resource|provider|service|client|server|handler|processor|repository|storage|store|worker|queue|consumer|router)s?\./i;
+  const callers = new Float64Array(files.length), targets = new Float64Array(files.length);
+  const edges = [], domainVotes = new Float64Array(files.length);
   for (const [id, file] of files.entries()) {
-    if (!file || file.ids.some(i => docs[i].name)) continue;
-    const name = file.path.split('/').at(-1).split('.')[0].toLowerCase();
-    if (name.length < 4 || !Object.hasOwn(postings, name)) continue;
-    const mentions = postings[name].split(',', 65);
-    if (mentions.length > 64) continue; // too common for a reliable hint
-    for (const code of mentions) {
-      const caller = docs[code >>> 8].file;
-      if (!(code & 63) || caller === id || !files[caller]) continue;
-      from[caller] = Math.max(from[caller], file.weight);
-      to[id] = Math.max(to[id], files[caller].weight);
+    if (!file || !file.ids.length) continue;
+    file.base = file.path.split('/').at(-1).split('.')[0];
+    file.unbound = !file.ids.some(i => docs[i].name);
+    if (!file.unbound) continue;
+    const [name, domain] = tokens(file.base);
+    const names = new Set([name]);
+    if (domain?.length >= 3 && service.test(file.path)) {
+      const single = domain.replace(/s$/, '');
+      names.add(single);
+      names.add(single + 's');
+    }
+    for (const key of names) {
+      if (!key || key.length < 3 || !Object.hasOwn(postings, key)) continue;
+      const mentions = postings[key].split(',', 129);
+      if (mentions.length > 128) continue;
+      for (const code of mentions) {
+        const caller = docs[code >>> 8].file;
+        if (!(code & 63) || caller === id || !files[caller]) continue;
+        if (key === name) {
+          callers[caller] = Math.max(callers[caller], file.weight);
+          edges.push([caller, id]);
+        } else if (service.test(files[caller].path)) {
+          domainVotes[id] = Math.max(domainVotes[id], files[caller].body + files[caller].best);
+        }
+      }
     }
   }
+  for (const [from, to] of edges) {
+    const vote = files[from].weight + 0.5 * callers[from];
+    const scale = (service.test(files[from].path) ? 1.5 : 1) * (service.test(files[to].path) ? 0.8 : 0.3);
+    targets[to] = Math.max(targets[to], vote * scale);
+  }
   for (const [id, file] of files.entries()) {
-    if (!file) continue;
-    file.weight += from[id] * 0.5 + to[id] * 0.16;
-    // Favor the code that assembles the response over DTOs, assets and
-    // generated examples sharing its vocabulary.
-    if (!ui && /(?:^|\/)(?:static|assets|scripts|tools|\.[^/]+|public|resources|src-ui|web\/src|app\/hooks)(?:\/|$)|\.[jt]sx$/i.test(file.path)) file.weight *= 0.28;
-    if (/(?:controller|resource|provider|service|client|server|handler|processor|repository|storage|store|worker|queue|consumer|router)s?\./i.test(file.path)) {
-      file.weight *= file.ids.some(i => docs[i].name) ? 1.2 : 2.1;
-    }
+    if (!file?.base) continue;
+    file.weight += callers[id] * 0.5 + targets[id] + domainVotes[id];
+    const { base, unbound } = file;
+    if (unbound && tokens(base).some(t => terms.has(t)) && !service.test(file.path)) file.weight *= 1 + 2 / Math.sqrt(file.ids.length);
+    if (/^(?:main|program|application|app|server|bootstrap)$/i.test(base)) file.weight *= 2.5;
+    if (!ui && /(?:^|\/)(?:static|assets|scripts|tools|\.[^/]+|public|resources|src-ui|web[_/]src|app\/hooks)(?:\/|$)|\.[jt]sx$/i.test(file.path)) file.weight *= 0.28;
+    if (service.test(file.path)) file.weight *= unbound ? 2.5 : 1.2;
+    if (!unbound && file.pathScore && /(?:^|\/)(?:services?|models?|server|backend|actions?|handlers?)\//i.test(file.path)) file.weight *= 1.3;
   }
 }

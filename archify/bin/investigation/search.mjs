@@ -59,24 +59,37 @@ export function search(index, session) {
   const { paths, docs, postings } = index;
   const coverage = session.coverage ?? [{ id: 'Q1', text: session.question }];
   const groups = session.hints ?? hints(session.terms, coverage);
+  const allowed = paths.map(p => inSubtree(p, session.scope ?? '.'));
   const clauses = coverage.map(q => query(q.text));
   const [positive, negative = ''] = session.question.split(/(?:不必展开|可以不展开|无需展开|\bexcluding\b|\bexclude\b)/i);
+  const literal = new Set(tokens(positive));
+  const exclude = new Set(tokens(negative).filter(t => !literal.has(t)));
   // Keep the first topical clause distinct. Later mentions of authorization,
   // storage or notifications should not change the subject of the diagram.
   let subjects;
   if (unassisted(session)) {
     const include = architectureWords(positive);
+    for (const word of architectureWords(negative)) {
+      if (!include.has(word) && !literal.has(word)) exclude.add(word);
+    }
     for (const [i, clause] of clauses.entries()) {
       const words = [...architectureWords(coverage[i].text)].filter(t => include.has(t));
       for (const word of words) clause.add(word);
       if (words.length) subjects ??= new Set(words);
     }
+    // A project-specific noun may have no translation. Trust it if it
+    // names a small set of files or declarations in the index.
+    if (!subjects) {
+      const names = [...literal].filter(t => {
+        if (t.length < 4 || stop.test(t) || !Object.hasOwn(postings, t)) return false;
+        const hits = postings[t].split(',');
+        return hits.length < docs.length / 10 && hits.some(code => (code & 192) && allowed[docs[code >>> 8].file]);
+      });
+      if (names.length) subjects = new Set(names);
+    }
   }
-  const literal = new Set(tokens(positive));
-  const exclude = new Set(tokens(negative).filter(t => !literal.has(t)));
   for (const clause of clauses) for (const t of exclude) clause.delete(t);
   const terms = new Set(clauses.flatMap(c => [...c]));
-  const allowed = paths.map(p => inSubtree(p, session.scope ?? '.'));
   const explicit = new Set();
   const question = [session.question, ...groups.all].join(' ');
   const weight = paths.map(({ path }, i) => {

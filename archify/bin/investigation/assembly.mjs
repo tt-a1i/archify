@@ -54,7 +54,7 @@ export function assemblySource(path) {
 
 // Scan beyond the query-refined AST sample. Keep separate sites for
 // distant branches and share a separate excerpt budget across roles.
-export function assembly(session, index, { terms, anchors, exclude, ranked, focused }) {
+export function assembly(session, index, { terms, anchors, exclude, ranked, focused, subjects }) {
   const neighbors = new Set(ranked.slice(0, 40).map(id => index.paths[index.docs[id].file].path));
   const relevance = text => [...new Set(tokens(text))].reduce((sum, t) =>
     sum + (anchors.has(t) ? 5 : terms.has(t) ? 1 : 0), 0);
@@ -74,10 +74,11 @@ export function assembly(session, index, { terms, anchors, exclude, ranked, focu
   }
   candidates.sort((a, b) => b.score - a.score);
   const pools = roles.map(([name]) => ({ name, hits: [], refs: [] }));
-  let bytes = 16 << 20;
+  const topical = focused && subjects;
+  let bytes = (topical ? 5 : 16) << 20;
   const selected = [];
   for (const file of candidates) {
-    if (selected.length === 3000) break;
+    if (selected.length === (topical ? 750 : 3000)) break;
     if (file.size > Math.min(bytes, 512 << 10)) continue;
     bytes -= file.size;
     selected.push(file);
@@ -114,10 +115,10 @@ export function assembly(session, index, { terms, anchors, exclude, ranked, focu
       }
     }
   }
-  return excerpts(session, pools, sources.length, candidates.length);
+  return excerpts(session, pools, sources.length, candidates.length, topical ? 5400 : 14000);
 }
 
-function excerpts(session, pools, scanned, eligible) {
+function excerpts(session, pools, scanned, eligible, budget) {
   const visible = new Map();
   function mark(e) {
     for (const n of displayed(preview(e))) visible.set(e.path + ':' + n, e.id);
@@ -125,7 +126,6 @@ function excerpts(session, pools, scanned, eligible) {
   session.evidence.forEach(mark);
   for (const pool of pools) pool.hits.sort((a, b) => b.score - a.score);
   // Reserve room for numbered Markdown lines and headings in addition to source bytes.
-  let budget = 14000;
   const added = [];
   for (let rank = 0; rank < 4; rank++) {
     for (const { hits, refs } of pools) {

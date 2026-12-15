@@ -893,6 +893,24 @@ test('a sentence about a domain object reaches its controller and client without
   assert.match(book, /return transport\.read\(\)/);
 });
 
+test('a rare module name reaches the client behind a controller and respects the pinned scope', async t => {
+  const noise = Object.fromEntries(Array.from({ length: 105 }, (_, i) =>
+    ['app/tables/Column' + i + '.java', 'class Column' + i + ' {}']));
+  const { root, invoke } = project(t, {
+    ...noise,
+    'app/Rebates.java': 'record Rebates(int balance) {}',
+    'app/LedgerController.java': 'class LedgerController { CreditClient credit; Rebates calculate() { return credit.issue(); } }',
+    'app/CreditClient.java': 'class CreditClient { int issue() { return rpc.post(amount); } }',
+    'legacy/CreditClient.java': 'class CreditClient { int issue() { return retired(); } }',
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--scope', 'app',
+    '--brief', 'How does the rebates module work?');
+  const markdown = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(markdown, /return credit\.issue\(\)/);
+  assert.match(markdown, /return rpc\.post\(amount\)/);
+  assert.doesNotMatch(markdown, /retired\(\)/);
+});
+
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
   const { root, cwd, invoke } = project(t);
   const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],
