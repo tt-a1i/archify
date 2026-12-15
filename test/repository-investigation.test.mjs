@@ -722,3 +722,26 @@ test('architecture breadth maps subsystem imports and cites process, registratio
     assert.match(pack.evidence.find(e => e.id === site.evidence).text, pattern);
   }
 });
+
+test('state follow-ups distinguish guards in another file from already displayed writes', async () => {
+  const { followups } = await import('../archify/bin/investigation/followups.mjs');
+  const paths = ['start', 'stop', 'out'].map(oid => ({ path: oid + '.ts', oid }));
+  const docs = [{ file: 0, name: 'setState' }];
+  const citations = new Map([[0, { text: 'setState(ORDER_STATE_OPEN)' }]]);
+  const blobs = new Map(paths.map(p => [p.oid, { content: 'if (done) {\n  setState(ORDER_STATE_CLOSED);\n}' }]));
+  const leads = followups({ type: 'lifecycle' }, { paths, docs }, { allowed: [true, true, false] },
+    citations, blobs, new Map([[0, new Set([1, 2, 3])]]));
+  assert.deepEqual(leads.map(l => l.expand), ['stop.ts:1-3']);
+});
+
+test('dataflow follows indirect builder calls into their definitions without confirming the target', async () => {
+  const { followups } = await import('../archify/bin/investigation/followups.mjs');
+  const paths = [{ path: 'store.py', oid: 'src' }];
+  const docs = [{ file: 0, name: 'save' }, { file: 0, name: 'encode', line: 3, end: 4 }];
+  const citations = new Map([[0, { text: 'def save(self):\n    self.adapter.encode()' }]]);
+  const blobs = new Map([['src', { content: 'def save(self):\n    self.adapter.encode()\ndef encode(self):\n    return self.raw' }]]);
+  const leads = followups({ type: 'dataflow' }, { paths, docs }, { allowed: [true], scores: [0, 0], terms: new Set() },
+    citations, blobs, new Map([[0, new Set([1, 2])]]));
+  assert.deepEqual(leads.map(l => l.expand), ['store.py:3-4']);
+  assert.equal(citations.size, 1);
+});

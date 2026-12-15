@@ -1,3 +1,4 @@
+import { followups } from './followups.mjs';
 import { readBatchObjects } from '../../renderers/shared/repository-evidence.mjs';
 import { repositoryIndex, tokens } from './repository-index.mjs';
 import { boundaries } from './boundaries.mjs';
@@ -36,11 +37,22 @@ export async function graphDraft(session) {
   candidates.sort((a, b) => b.weight - a.weight);
   for (const call of candidates.slice(0, 12)) ids.add(call.target);
   const overview = session.type === 'architecture';
-  const crossings = overview ? boundaries(index, { allowed, terms }, session.question) : [];
+  const crossings = overview ? boundaries(index, results, session.question) : [];
   const map = overview ? (await import('./breadth.mjs')).breadth(index, results, session) : null;
   const objects = new Set([...ids].map(id => paths[docs[id].file].oid));
   for (const { file } of crossings) objects.add(paths[file].oid);
   for (const file of map?.candidates ?? []) objects.add(paths[file].oid);
+  if (session.type === 'lifecycle') {
+    const families = (session.hints?.all ?? []).map(name => name.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase())
+      .filter(name => name.includes('_state_'));
+    for (const family of families) {
+      if (!Object.hasOwn(index.postings, family)) continue;
+      for (const code of index.postings[family].split(',').slice(0, 50)) {
+        const file = docs[code >>> 8].file;
+        if (allowed[file]) objects.add(paths[file].oid);
+      }
+    }
+  }
   const blobs = readBatchObjects(session.root, [...objects], true);
   if (!blobs) throw new Error('Cannot read pinned dossier sources.');
   const citations = new Map(), unresolved = new Map();
@@ -208,6 +220,9 @@ export async function graphDraft(session) {
   const pending = [...unresolved.values()];
   const leads = pending.filter(row => row.reason !== 'additional match');
   const dynamic = leads.filter(row => row.reason === 'possible dispatch' || row.reason.startsWith('configuration for '));
-  session.unresolved = [...dispatch.slice(0, 4), ...new Set([...dynamic.slice(0, 2), ...pending.slice(0, 9), ...omitted.slice(0, 5), ...leads.slice(0, 3)])];
+  const related = map?.related ?? followups(session, index, results, citations, blobs, seen);
+  const first = session.type === 'workflow' ? omitted.slice(0, 5) : session.type === 'dataflow' ? omitted.slice(0, 3) : [];
+  const requests = [...new Set([...first, ...related, ...omitted.slice(0, 5), ...dynamic.slice(0, 2), ...pending.slice(0, 9), ...leads.slice(0, 3)])];
+  session.unresolved = [...dispatch.slice(0, 4), ...requests.slice(0, session.type === 'lifecycle' ? 32 : 25)];
   return { nodes, facts };
 }
