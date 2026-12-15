@@ -33,7 +33,8 @@ function stations(segments, label, obstacles) {
     if (box.left < 12 || box.right > obstacles.right || box.top < 12
         || obstacles.cards.some(c => near(c, box, 5))
         || obstacles.borders.some(b => near(b, box, 4))) return;
-    results.push({ ...box, cost });
+    box.cost = cost;
+    results.push(box);
   }
   for (let i = 0; i < segments.length; i++) {
     const s = segments[i];
@@ -101,6 +102,7 @@ function routes(a, b, label, scene) {
     if (!exits(points[0], points[1], a) || !exits(points.at(-1), points.at(-2), b)) return;
     let length = 0;
     const segments = [];
+    const bounds = rect(Infinity, Infinity, -Infinity, -Infinity);
     for (let i = 1; i < points.length; i++) {
       const [x, y] = points[i - 1], [u, v] = points[i];
       const span = Math.abs(u - x) + Math.abs(v - y);
@@ -108,6 +110,8 @@ function routes(a, b, label, scene) {
       length += span;
       const s = rect(Math.min(x, u), Math.min(y, v), Math.max(x, u), Math.max(y, v));
       s.forward = u > x || v > y;
+      s.vertical = x === u;
+      s.tip = i === points.length - 1;
       for (const c of scene.cards) {
         if (near(c, s, 10) && !(i === 1 && c.left === a.x && c.top === a.y)
             && !(i === points.length - 1 && c.left === b.x && c.top === b.y)) return;
@@ -115,13 +119,17 @@ function routes(a, b, label, scene) {
       for (const border of scene.borders) {
         if ((s.top === s.bottom) === (border.top === border.bottom) && near(s, border, 5)) return;
       }
+      bounds.left = Math.min(bounds.left, s.left);
+      bounds.top = Math.min(bounds.top, s.top);
+      bounds.right = Math.max(bounds.right, s.right);
+      bounds.bottom = Math.max(bounds.bottom, s.bottom);
       segments.push(s);
     }
     const slots = stations(segments, label, scene);
     if (!slots.length) return;
     const bends = points.length - 2;
     const cost = length / 9 + bends * 12 + portCost(points[0], a) + portCost(points.at(-1), b);
-    candidates.push({ cost, points, segments, slots });
+    candidates.push({ cost, points, segments, slots, bounds });
   }
 
   if (!dx) for (const off of xs) offer([[a.cx + off, sy], [a.cx + off, ey]]);

@@ -7,19 +7,20 @@ export function near(a, b, gap) {
 const crossingCost = 130;
 
 function interference(route, other) {
+  // The widest exclusion is between two arrowheads. A caption can
+  // extend beyond the surrounding route, so check it independently.
+  if (!near(route.bounds, other.bounds, 13) && (!other.slot || !near(route.bounds, other.slot, 6))) return 0;
   let cost = 0;
   for (const a of route.segments) {
     if (other.slot && near(a, other.slot, 6)) return Infinity;
     for (const b of other.segments) {
-      const tips = a === route.segments.at(-1) && b === other.segments.at(-1);
-      const vertical = a.left === a.right;
-      if (vertical === (b.left === b.right)) {
-        if (near(a, b, tips ? 13 : 9)) return Infinity;
+      if (a.vertical === b.vertical) {
+        if (near(a, b, a.tip && b.tip ? 13 : 9)) return Infinity;
         continue;
       }
       if (!near(a, b, 9)) continue;
       // Cross only on straight sections, away from ports and elbows.
-      const x = vertical ? a : b, y = vertical ? b : a;
+      const x = a.vertical ? a : b, y = a.vertical ? b : a;
       if (x.left - y.left < 10 || y.right - x.left < 10 || y.top - x.top < 10 || x.bottom - y.top < 10) return Infinity;
       cost += crossingCost;
     }
@@ -28,7 +29,8 @@ function interference(route, other) {
 }
 
 function blocked(slot, other) {
-  return (other.slot && near(slot, other.slot, 6)) || other.segments.some(s => near(slot, s, 6));
+  return (other.slot && near(slot, other.slot, 6))
+    || (near(slot, other.bounds, 6) && other.segments.some(s => near(slot, s, 6)));
 }
 
 // Keep the cheapest placement for each set of displaced neighbors. If a
