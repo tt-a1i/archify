@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1813,
+  "author": "andres-sacco",
+  "title": "docs(community): add archunit-sarif package",
+  "mergedAt": "2026-12-15T00:08:03Z",
+  "mergeCommit": "df5cddfa6940b932e8862943fed34f84daae39d3",
+  "url": "https://github.com/tt-a1i/archify/pull/1813"
+}
