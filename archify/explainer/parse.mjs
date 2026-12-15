@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { compileExplainerDiagram } from './diagrams.mjs';
+import { parseInline } from './inline.mjs';
 
 const TYPES = new Set(['architecture','workflow','sequence','dataflow','lifecycle','erd','class','tree','timeline','waterfall']);
 const ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
@@ -10,6 +11,8 @@ const rowLabel = value => {
   const match = value.match(/^(.*?)\s+\{#([^}\s]+)\}$/u);
   return match ? {label:match[1].trim(),id:match[2]} : {label:value};
 };
+// Visible label text: code spans and link destinations can quote badge syntax literally.
+const visibleText = tokens => tokens.map(token => token.type === 'text' ? token.value : token.children ? visibleText(token.children) : token.type === 'link' ? token.label : '').join('');
 
 /** Restricted author syntax; canonical JSON uses the same model and source locations.
  * Failures return document:null and repairable diagnostics; no partial document is delivered.
@@ -296,7 +299,7 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
     }
     function comparisonRow({cells,line}) {
       const label = rowLabel(cells[0]);
-      if (/\{(?:good|caution|bad)(?::[^}]+)?\}/u.test(label.label)) {
+      if (/\{(?:good|caution|bad)(?::[^}]+)?\}/u.test(visibleText(parseInline(label.label).tokens))) {
         fail(line+1,'comparison','Column 0 is the row label column; assessment tags belong in comparison columns 1+.','| Status | Ready {good:On time} |');
       }
       return {...label,cells:cells.slice(1).map(assessment)};

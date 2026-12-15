@@ -260,6 +260,25 @@ test('comparison row labels reject assessment tags with a repairable row diagnos
  }
 });
 
+test('comparison row labels accept badge-shaped text inside code spans and link destinations',()=>{
+ const labels=['Literal `{good:Ready}`','`{caution}` and `{bad:Blocked}`','[Status API](https://example.com/{good})','[Docs](https://example.com/{bad:x}/path) `{good}`'];
+ for(const header of ['| Status | Fulfillment |\n| --- | --- |','@comparison columns="Fulfillment"']) {
+   const result=parse(draft([header,...labels.map((label,i)=>`| ${label} {#status-${i}} | Packed {good} |`)].join('\n')));
+   const comparison=result.document.panels[0].blocks[0];
+   assert.deepEqual(comparison.rows.map(row=>[row.label,row.id]),labels.map((label,i)=>[label,`status-${i}`]));
+   assert.equal(validateExplainer(result.document).ok,true);
+ }
+});
+
+test('comparison row labels still reject badges outside code spans and link destinations',()=>{
+ const labels=['`code` {good:Ready}','[{caution:Delayed}](https://example.com)','**{bad}**'];
+ for(const header of ['| Status | Fulfillment |\n| --- | --- |','@comparison columns="Fulfillment"']) {
+   const result=parseExplainer(draft([header,...labels.map(label=>`| ${label} | Packed |`)].join('\n')),{inputPath:'answer.md'});
+   assert.equal(result.document,null);
+   assert.deepEqual(result.diagnostics.map(issue=>issue.code),labels.map(()=>'explainer/parse-comparison'));
+ }
+});
+
 test('comparison row IDs stay stable',()=>{
  const result=parse(draft('@comparison columns="A,B"\nCost {#cost-row} | Low {good} | High {bad}'));
  assert.equal(result.document.panels[0].blocks[0].rows[0].id,'cost-row');assert.equal(validateExplainer(result.document).ok,true);
