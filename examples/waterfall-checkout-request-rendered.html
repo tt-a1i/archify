@@ -17006,7 +17006,7 @@ request · POST /checkout — Parent of every step below; its duration is not ad
       function itemFor(node) {
         var id = node.getAttribute('data-node-id');
         var label = node.getAttribute('data-node-label') || (node.getAttribute('aria-label') || id).replace(/^Focus\s+/, '');
-        var text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+        var text = [node.textContent, node.getAttribute('data-node-detail')].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
         var sublabel = node.getAttribute('data-node-sublabel') || '';
         var context = node.getAttribute('data-node-context') || '';
         var tag = node.getAttribute('data-node-tag') || '';
@@ -17026,7 +17026,7 @@ request · POST /checkout — Parent of every step below; its duration is not ad
           brand: brand,
           sources: sources,
           links: connectionsFor(id),
-          search: (id + ' ' + (node.getAttribute('data-node-detail') || '') + ' ' + label + ' ' + type + ' ' + sublabel + ' ' + context + ' ' + tag + ' ' + sourceSearch + ' ' + text).toLowerCase() + ' ' + brand.toLowerCase(),
+          search: (id + ' ' + label + ' ' + type + ' ' + sublabel + ' ' + context + ' ' + tag + ' ' + sourceSearch + ' ' + text).toLowerCase() + ' ' + brand.toLowerCase(),
           node: node
         };
       }

@@ -24321,7 +24321,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function itemFor(node) {
         var id = node.getAttribute(&#39;data-node-id&#39;);
         var label = node.getAttribute(&#39;data-node-label&#39;) || (node.getAttribute(&#39;aria-label&#39;) || id).replace(/^Focus\s+/, &#39;&#39;);
-        var text = (node.textContent || &#39;&#39;).replace(/\s+/g, &#39; &#39;).trim();
+        var text = [node.textContent, node.getAttribute(&#39;data-node-detail&#39;)].filter(Boolean).join(&#39; &#39;).replace(/\s+/g, &#39; &#39;).trim();
         var sublabel = node.getAttribute(&#39;data-node-sublabel&#39;) || &#39;&#39;;
         var context = node.getAttribute(&#39;data-node-context&#39;) || &#39;&#39;;
         var tag = node.getAttribute(&#39;data-node-tag&#39;) || &#39;&#39;;
@@ -24341,7 +24341,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           brand: brand,
           sources: sources,
           links: connectionsFor(id),
-          search: (id + &#39; &#39; + (node.getAttribute(&#39;data-node-detail&#39;) || &#39;&#39;) + &#39; &#39; + label + &#39; &#39; + type + &#39; &#39; + sublabel + &#39; &#39; + context + &#39; &#39; + tag + &#39; &#39; + sourceSearch + &#39; &#39; + text).toLowerCase() + &#39; &#39; + brand.toLowerCase(),
+          search: (id + &#39; &#39; + label + &#39; &#39; + type + &#39; &#39; + sublabel + &#39; &#39; + context + &#39; &#39; + tag + &#39; &#39; + sourceSearch + &#39; &#39; + text).toLowerCase() + &#39; &#39; + brand.toLowerCase(),
           node: node
         };
       }
@@ -45813,7 +45813,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function itemFor(node) {
         var id = node.getAttribute(&#39;data-node-id&#39;);
         var label = node.getAttribute(&#39;data-node-label&#39;) || (node.getAttribute(&#39;aria-label&#39;) || id).replace(/^Focus\s+/, &#39;&#39;);
-        var text = (node.textContent || &#39;&#39;).replace(/\s+/g, &#39; &#39;).trim();
+        var text = [node.textContent, node.getAttribute(&#39;data-node-detail&#39;)].filter(Boolean).join(&#39; &#39;).replace(/\s+/g, &#39; &#39;).trim();
         var sublabel = node.getAttribute(&#39;data-node-sublabel&#39;) || &#39;&#39;;
         var context = node.getAttribute(&#39;data-node-context&#39;) || &#39;&#39;;
         var tag = node.getAttribute(&#39;data-node-tag&#39;) || &#39;&#39;;
@@ -45833,7 +45833,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           brand: brand,
           sources: sources,
           links: connectionsFor(id),
-          search: (id + &#39; &#39; + (node.getAttribute(&#39;data-node-detail&#39;) || &#39;&#39;) + &#39; &#39; + label + &#39; &#39; + type + &#39; &#39; + sublabel + &#39; &#39; + context + &#39; &#39; + tag + &#39; &#39; + sourceSearch + &#39; &#39; + text).toLowerCase() + &#39; &#39; + brand.toLowerCase(),
+          search: (id + &#39; &#39; + label + &#39; &#39; + type + &#39; &#39; + sublabel + &#39; &#39; + context + &#39; &#39; + tag + &#39; &#39; + sourceSearch + &#39; &#39; + text).toLowerCase() + &#39; &#39; + brand.toLowerCase(),
           node: node
         };
       }
