@@ -164,7 +164,7 @@ export async function graphDraft(session) {
   let printed;
   if (map) {
     const { assembly } = await import('./assembly.mjs');
-    const { plan, visible } = assembly(session, index, results, admit, citations);
+    const { plan, visible } = assembly(session, index, results, { admit, citations, linesById });
     if (!indexed && !session.evidence.length) throw new Error('No committed sources in scope.');
     map.plan.assembly = plan;
     printed = visible;
@@ -235,9 +235,13 @@ export async function graphDraft(session) {
   }
   const handoffs = [];
   for (const [from, to, site, line] of index.dispatch) {
-    if (!linesById.get(from)?.has(site.line) || !citations.has(to) || (line && !linesById.get(to).has(line))) continue;
+    if (!linesById.get(from)?.has(site.line)) continue;
+    const targetLine = line ?? docs[to].line;
+    const target = linesById.get(to)?.has(targetLine) ? citations.get(to).id
+      : results.natural && line && printed.get(paths[docs[to].file].path + ':' + line);
+    if (!target) continue;
     handoffs.push({ kind: site.kind, key: site.key, from: citations.get(from).id, line: site.line,
-      to: citations.get(to).id, targetLine: line ?? docs[to].line, unverified: true });
+      to: target, targetLine, unverified: true });
     if (handoffs.length >= 6) break;
   }
   session.dossier = { clauses, handoffs, sites, architecture: map?.plan, possibleBoundaries: crossingIds, completeness, scope: 'Indexed static sites only. Runtime bindings, configuration and external writers are not established.' };

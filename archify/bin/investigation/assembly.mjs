@@ -65,6 +65,7 @@ const runtime = [
     /(?:open|connect|add|create|use)\w*(?:db|store|sql|redis)|DATABASE|connectionstrings?|\.save\(/i],
 ];
 const extra = {
+  'Cluster messaging': /\bgroup_(?:add|send)\b|\b(?:bus|channel|events?|socket)\.(?:on|emit|send)\(|\.onmessage\s*=|\bnew\s+(?:WebSocket|EventSource)\s*\(/i,
   'Process entry': /\b(?:(?:fn|int)\s+main|WebApplication\.CreateBuilder|Host\.Create(?:Default|Application)Builder|app\.Run|builder\.Build|Supervisor\.start_link|Application\.start)\s*\(|\buse\s+Application\b|->handleRequest\(|^\s*@main\b/i,
   'Worker boot': /\b(?:AddHostedService|BackgroundService|start_link|start_child|Supervisor\.init|Oban\.start|perform_async|queue:work)\b/i,
   'Registration and DI': /\b(?:AddSingleton|AddScoped|AddTransient|AddHostedService|AddControllers|AddServiceDefaults|RegisterType|AddProject|AddResource|WithReference|(?:services|container)\.add\w*|fx\.(?:Provide|Invoke|Options)|(?:app|container)->(?:bind|singleton)|(?:endpoint|router|supervisor)\.init)\s*[(<]|\b(?:providers|children)\s*[:=]/i,
@@ -86,14 +87,25 @@ export function assemblySource(path, natural = true) {
 
 // Follow calls back to the code assembling a subsystem. Where receivers
 // are unresolved, rare class and method names are lexical leads only.
-function references({ docs, paths, postings }, citations, allowed) {
+function references({ docs, paths, postings, dispatch }, { citations, linesById }, allowed) {
   const files = new Map();
   const covered = new Set([...citations.keys()].map(id => docs[id].file));
   const uses = file => {
     const { path } = paths[file];
-    if (!files.has(path)) files.set(path, { calls: new Set(), names: new Set() });
+    if (!files.has(path)) files.set(path, { calls: new Set(), names: new Set(), handlers: new Set() });
     return files.get(path);
   };
+  // Only promote a printed enqueue or request with one matching route
+  // or subscription. A common event may have many unrelated consumers.
+  const destinations = new Map();
+  for (const [from, to, site, line] of dispatch) {
+    if (!line || !allowed[docs[to].file] || !linesById.get(from)?.has(site.line)) continue;
+    const key = from + ':' + site.line;
+    destinations.set(key, destinations.has(key) ? null : { to, line });
+  }
+  for (const target of destinations.values()) {
+    if (target && !linesById.get(target.to)?.has(target.line)) uses(docs[target.to].file).handlers.add(target.line);
+  }
   const visited = new Set();
   for (const id of citations.keys()) {
     const d = docs[id];
@@ -119,12 +131,12 @@ function references({ docs, paths, postings }, citations, allowed) {
 
 // Scan beyond the query-refined AST sample. Keep separate sites for
 // distant branches and share a separate excerpt budget across roles.
-export function assembly(session, index, results, admit, citations) {
+export function assembly(session, index, results, context) {
   const { terms, anchors, exclude, ranked, focused, subjects, compose, natural } = results;
   const rules = natural ? naturalRoles : roles;
   const signal = natural ? naturalSignal : anchoredSignal;
   const topical = focused && subjects;
-  const refs = topical || results.crossings ? references(index, citations, results.allowed) : new Map();
+  const refs = topical || results.crossings ? references(index, context, results.allowed) : new Map();
   const neighbors = new Set(ranked.slice(0, 40).map(id => index.paths[index.docs[id].file].path));
   const folders = new Set([...neighbors].map(p => p.slice(0, p.lastIndexOf('/') + 1)).filter(folder => folder.length > 4));
   const symbols = new Set(ranked.slice(0, 30).map(id => index.docs[id].name?.toLowerCase()).filter(s => s?.length >= 6));
@@ -154,9 +166,11 @@ export function assembly(session, index, results, admit, citations) {
     const related = near || parent || overlap >= 3;
     candidates.push({ ...file, score, config, nginx, deployment, related, uses, links });
   }
-  candidates.sort((a, b) => (b.score + b.links) - (a.score + a.links));
+  // Scan handler files early without boosting unrelated matches in them.
+  const scanPriority = file => file.score + file.links + (file.uses?.handlers.size ? 12 : 0);
+  candidates.sort((a, b) => scanPriority(b) - scanPriority(a));
   const pools = rules.map(([name]) => ({ name, hits: [] }));
-  const crossFile = [];
+  const crossFile = [], handlers = [];
   const [count, mb, budget] = topical ? [600, 4, 5400] : natural ? [1400, 8, 14000] : [3000, 16, 14000];
   let bytes = mb << 20;
   const selected = [];
@@ -179,7 +193,11 @@ export function assembly(session, index, results, admit, citations) {
       let overlap;
       if (file.uses) {
         const bound = file.uses.calls.has(i + 1);
-        if (bound || row.match(/\b\w+(?=\s*[.(])/g)?.some(word => file.uses.names.has(word))) {
+        if (file.uses.handlers.has(i + 1)) {
+          overlap = relevance(row);
+          const score = file.score + file.links + overlap + 32;
+          handlers.push({ path: file.path, i, lines, score, related: true, entry: true });
+        } else if (bound || row.match(/\b\w+(?=\s*[.(])/g)?.some(word => file.uses.names.has(word))) {
           overlap = relevance(row);
           const score = file.score + file.links + overlap + (bound ? 16 : 8) + (/\bnew\s+/.test(row) ? 20 : 0);
           if (!reference || score > reference.score) reference = { path: file.path, i, lines, score, related: true };
@@ -216,7 +234,60 @@ export function assembly(session, index, results, admit, citations) {
     }
   }
   if (crossFile.length) pools.unshift({ name: 'Cross-file matches', hits: crossFile });
-  return excerpts(session, pools, sources.length, candidates.length, budget, natural, admit);
+  if (handlers.length) pools.unshift({ name: 'Dispatch targets', hits: handlers });
+  if (natural) matchChannels(pools, index, relevance);
+  return excerpts(session, pools, sources.length, candidates.length, budget, natural, context.admit);
+}
+
+// A subscription can itself be found during assembly. Rank the other
+// side of the same named channel alongside it, without assuming delivery.
+function matchChannels(pools, index, relevance) {
+  const channels = new Map(), events = [];
+  for (const hit of pools.find(p => p.name === 'Cluster messaging').hits) {
+    const match = /\b(group_add|group_send|subscribe|publish|emit|send|on)\s*\)?\s*\(\s*["']([\w.:/-]{6,80})["']/i.exec(hit.lines[hit.i]);
+    if (!match) continue;
+    const [, method, key] = match;
+    const side = /^(?:group_add|subscribe|on)$/i.test(method) ? 0 : 1;
+    if (!channels.has(key)) channels.set(key, [[], []]);
+    channels.get(key)[side].push(hit);
+  }
+  for (const [listeners, publishers] of channels.values()) {
+    if (!listeners.length || !publishers.length || listeners.length + publishers.length > 32) continue;
+    const pair = [...listeners, ...publishers];
+    if (!pair.some(hit => hit.related)) continue;
+    for (const hit of pair) {
+      hit.related = true;
+      hit.score += 32;
+    }
+    events.push(...eventPair(index, listeners, publishers, relevance));
+  }
+  if (events.length) pools.unshift({ name: 'Event payloads and handlers', hits: events });
+}
+
+// Event envelopes often name the receiving method. Require both a
+// matching channel and a declaration in the subscriber's own file.
+function eventPair({ docs, paths, postings }, listeners, publishers, relevance) {
+  const receivers = new Map(listeners.map(hit => [hit.path, hit]));
+  let best;
+  for (const sender of publishers) {
+    for (let i = Math.max(0, sender.i - 100); i <= Math.min(sender.lines.length - 1, sender.i + 100); i++) {
+      const row = sender.lines[i];
+      if (row.length > 500 || /^\s*(?:#|\/\/|\/\*|\*)/.test(row)) continue;
+      const name = /\b(?:event|type|action|kind)["']?\s*[:=]\s*["']([a-z_][\w.]{3,79})["']/i.exec(row)?.[1].replaceAll('.', '_');
+      if (!name || !Object.hasOwn(postings, name.toLowerCase())) continue;
+      for (const value of postings[name.toLowerCase()].split(',', 64)) {
+        if (!(value & 128)) continue;
+        const d = docs[value >>> 8];
+        const listener = receivers.get(paths[d.file].path);
+        if (!listener || d.name !== name) continue;
+        const score = sender.score + relevance(name) - Math.abs(i - sender.i) / 16;
+        if (!best || best.score < score) best = { sender, i, listener, d, score };
+      }
+    }
+  }
+  if (!best) return [];
+  const { sender, i, listener, d, score } = best;
+  return [{ ...sender, i, score }, { ...listener, i: d.line - 1, score, entry: true, end: d.end }];
 }
 
 function excerpts(session, pools, scanned, eligible, budget, natural, admit) {
@@ -235,7 +306,8 @@ function excerpts(session, pools, scanned, eligible, budget, natural, admit) {
       if (!hit?.related || natural && hit.score < 1) continue;
       const { path, i, lines } = hit;
       if (visible.has(path + ':' + (i + 1))) continue;
-      let line = Math.max(1, i - 9), end = Math.min(lines.length, i + (i < 6 ? 21 : 13));
+      let line = hit.entry ? i + 1 : Math.max(1, i - 9);
+      let end = Math.min(hit.end ?? lines.length, i + (hit.entry || i < 6 ? 21 : 13));
       if (natural) {
         for (let n = i; n >= line; n--) if (visible.has(path + ':' + n)) line = n + 1;
         for (let n = i + 2; n <= end; n++) if (visible.has(path + ':' + n)) end = n - 1;

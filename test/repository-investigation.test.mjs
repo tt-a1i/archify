@@ -1187,6 +1187,55 @@ test('wiring phrases lead to code for each clause without naming the framework o
   }
 });
 
+test('a printed enqueue and channel subscription lead to the task and matching publisher', async t => {
+  const { root, invoke } = project(t, {
+    'api/orders.py': [
+      'def submit_order(order):',
+      '    return generate_report.apply_async([order])',
+      'async def watch_order(channel, order):',
+      '    await bus.group_add("invoice_updates", channel)',
+      ...Array.from({ length: 90 }, (_, i) => 'def order_' + i + '(order):\n    return order.index'),
+    ].join('\n'),
+    'jobs/batch.py': '@shared_task(bind=True)\ndef generate_report(self, data):\n    return render(data)',
+    'messaging/status.py': 'def progress(data):\n    async_to_sync(bus.group_send)("invoice_updates", data)',
+    'messaging/other.py': 'def change(data):\n    async_to_sync(bus.group_send)("other_updates", data)',
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--brief', '画出订单架构。');
+  const book = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(book, /generate_report\.apply_async/);
+  assert.match(book, /def generate_report\(self, data\)/);
+  assert.match(book, /Possible publish generate_report from E\d+:2 to E\d+:1 \(unverified\)/);
+  assert.match(book, /group_send\)\("invoice_updates"/);
+  assert.doesNotMatch(book, /other_updates/);
+});
+
+test('an event type on a shared channel leads to the matching receiver and its permission guard', async t => {
+  const filler = '# unrelated\n'.repeat(28);
+  const { root, invoke } = project(t, {
+    'services/billing.py': [
+      'def send(bus, message):',
+      '    bus.publish("invoice_events", message)',
+      filler,
+      'def notify(bus, record):',
+      '    send(bus, {"type": "receipt.ready", "data": record})',
+    ].join('\n'),
+    'views/payment.py': [
+      'def open_payment(bus):',
+      '    bus.subscribe("invoice_events")',
+      filler,
+      'def receipt_ready(event):',
+      '    if can_view(event):',
+      '        socket.write(event)',
+    ].join('\n'),
+    'help.txt': 'Help pages\n'.repeat(3000),
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--brief', '画出支付架构。');
+  const book = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(book, /Event payloads and handlers 2\/2 E\d+:\d+, E\d+:\d+/);
+  assert.match(book, /"type": "receipt.ready"/);
+  assert.match(book, /def receipt_ready\(event\):\n\d+:     if can_view\(event\)/);
+});
+
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
   const { root, cwd, invoke } = project(t);
   const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],
