@@ -1,8 +1,3 @@
-// Shared connector presentation for the architecture, dataflow, workflow and
-// lifecycle renderers: generous adaptive corners, open chevron arrowheads,
-// departure port dots, branch/merge junction dots and pill label plates.
-// Notation-bearing families (class, ERD, sequence, tree, timeline) keep their
-// own markers and are not routed through this module.
 import { CHEVRON_POLYGON } from './arrowhead.mjs';
 import { roundedPath, roundedPathSegments } from './geometry.mjs';
 
@@ -28,12 +23,12 @@ const MINIMUM_SHARED_RUN = 4;
 const JUNCTION_CLEARANCE = { forward: PORT_DOT_OFFSET + PORT_DOT_RADIUS + 3.2 + 2, backward: 15 };
 const BASE_TONES = ['default', 'emphasis', 'security', 'dashed'];
 
-export function connectorPath(points, radius = CONNECTOR_CORNER_RADIUS) {
-  return roundedPath(points, radius, CONNECTOR_CORNER_CLAMP);
+export function connectorPath(points, radius = CONNECTOR_CORNER_RADIUS, clamp = CONNECTOR_CORNER_CLAMP) {
+  return roundedPath(points, radius, clamp);
 }
 
-export function connectorPathSegments(points, radius = CONNECTOR_CORNER_RADIUS) {
-  return roundedPathSegments(points, radius, CONNECTOR_CORNER_CLAMP);
+export function connectorPathSegments(points, radius = CONNECTOR_CORNER_RADIUS, clamp = CONNECTOR_CORNER_CLAMP) {
+  return roundedPathSegments(points, radius, clamp);
 }
 
 export function connectorCornerRadius(points, radius = CONNECTOR_CORNER_RADIUS, clamp = CONNECTOR_CORNER_CLAMP) {
@@ -179,7 +174,11 @@ export function connectorJunctions(routes) {
           if (!split) continue;
           const key = pointKey(split.point);
           const existing = junctions.get(key);
-          const keys = new Set([...(existing?.keys ?? []), a.key, b.key]);
+          // Reuse the member set in place: wide fans revisit one junction per
+          // pair, so copying it each time made discovery cubic in group size.
+          const keys = existing?.keys ?? new Set();
+          keys.add(a.key);
+          keys.add(b.key);
           const tone = (existing ? existing.tone === a.tone : true) && a.tone === b.tone ? a.tone : 'default';
           const round = value => Math.round(value * 100) / 100;
           junctions.set(key, {
@@ -195,8 +194,11 @@ export function connectorJunctions(routes) {
 
 export function renderConnectorJunctions(junctions, indent = '        ') {
   if (!junctions.length) return '';
-  const dots = junctions.map(({ point: [cx, cy], vertex, back, limit, keys, tone, end }) =>
-    `${indent}  <circle data-connector-junction="${end === 'start' ? 'branch' : 'merge'}" data-junction-keys="${[...keys].join(' ')}" data-junction-vertex="${vertex.join(' ')}" data-junction-back="${back.join(' ')}" data-junction-limit="${limit}" cx="${cx}" cy="${cy}" r="${JUNCTION_DOT_RADIUS}" class="m-${tone}" stroke="var(--mask)" stroke-width="${JUNCTION_HALO_WIDTH * 2}" paint-order="stroke"/>`);
+  const dots = junctions.map(({ point: [cx, cy], vertex, back, limit, keys, tone, end, className, attrs }) => {
+    const paintClass = typeof className === 'string' && className.length > 0 ? className : `m-${tone}`;
+    const extra = typeof attrs === 'string' && attrs.length > 0 ? ` ${attrs}` : '';
+    return `${indent}  <circle data-connector-junction="${end === 'start' ? 'branch' : 'merge'}" data-junction-keys="${[...keys].join(' ')}" data-junction-vertex="${vertex.join(' ')}" data-junction-back="${back.join(' ')}" data-junction-limit="${limit}"${extra} cx="${cx}" cy="${cy}" r="${JUNCTION_DOT_RADIUS}" class="${paintClass}" stroke="var(--mask)" stroke-width="${JUNCTION_HALO_WIDTH * 2}" paint-order="stroke"/>`;
+  });
   return `${indent}<g data-graph-role="connector-junctions" aria-hidden="true" pointer-events="none">\n${dots.join('\n')}\n${indent}</g>`;
 }
 

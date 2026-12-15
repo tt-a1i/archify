@@ -19,7 +19,7 @@ const entryHashes = new Map([
   ['renderers/lifecycle/render-lifecycle.mjs', 'ad909cd5395d675281aa75bc30adfd893b62124a9e19d229423e06704f142a11'],
   ['renderers/sequence/render-sequence.mjs', 'c013a58949d1ebb02db898ca5c7dc990dfbe00673096603f7e1c08a2c4e8caf5'],
   ['renderers/timeline/render-timeline.mjs', 'c88580fda9287968a8b90e49e4bbba8865d0cd37118d8212ccceaba995890bf7'],
-  ['renderers/tree/render-tree.mjs', '1834d604130c719b33f501c5b01d67fc3dbea2bf28143c68140c4510a8f7ee11'],
+  ['renderers/tree/render-tree.mjs', 'e8e6ca28f923b74b39409d666bb803f16663d3a476fdd26144f05f751ea14e9d'],
   ['renderers/waterfall/render-waterfall.mjs', 'a391684b5957a1e7a955a522bf4d294179d730f92494d5838bffcf2de3a9eccb'],
   ['renderers/workflow/render-workflow.mjs', '273a7315a878dd0c2eb2b299a1c0b8fcc4498ba8045cd98a1d901dc260ee6236'],
 ].map(([relative, hash]) => [path.join(root, relative), hash]));
