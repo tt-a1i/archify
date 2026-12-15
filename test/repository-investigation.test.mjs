@@ -1150,6 +1150,7 @@ test('a scope containing only deployment files can provide pinned architecture e
   const result = await invoke(...args, 'ops');
   assert.equal(result.ok, true);
   const book = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(book, /Q1 后台进程如何部署 — E\d+/);
   assert.match(book, /worker: listen-queue/);
   assert.match(book, /ExecStart=\/opt\/work/);
   assert.doesNotMatch(book, /unrelated|dirty|main\.ts/);
@@ -1166,6 +1167,24 @@ test('the import cited for a subsystem dependency belongs to the requested opera
   const edge = pack.dossier.architecture.dependencies.find(e => e.from === 'api' && e.to === 'storage');
   assert.equal(edge.imports, 2);
   assert.match(pack.evidence.find(e => e.id === edge.evidence).text, /import \{ debit \}/);
+});
+
+test('wiring phrases lead to code for each clause without naming the framework or identifiers', async t => {
+  const files = {
+    'platform/Providers.cs': 'builder.Services.AddSingleton<IOrders, Orders>();',
+    'platform/Defaults.cs': 'var limit = System.Environment.GetEnvironmentVariable("LIMIT");',
+    'platform/Endpoints.cs': 'router.MapPost("/batch", receive);',
+  };
+  for (const brief of [
+    '請畫出依賴注入、環境變數、路由的關係。',
+    'Show dependency injection, environment variables, and routing.',
+  ]) {
+    const { pack } = await proposal(t, 'architecture', brief, files);
+    for (const [i, file] of Object.keys(files).entries()) {
+      const refs = pack.dossier.clauses['Q' + (i + 1)];
+      assert.ok(pack.evidence.some(e => refs.includes(e.id) && e.path === file), brief + ' ' + file);
+    }
+  }
 });
 
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
