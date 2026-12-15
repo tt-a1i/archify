@@ -8,6 +8,8 @@ const stem = word => word.replace(/([^s])s$/, '$1').replace(/(?:ation|ator|ing|e
 const code = /\.(?:go|py|[cm]?[jt]sx?|rs|java|php|rb|cs|cpp|c|kt)$/;
 const additionalCode = /\.(?:exs?|scala|swift|cc|h)$/;
 const ignored = /(?:^|\/)(?:mocks?|tests?|fixtures?|\w*migrations?|generated|testdata|e2e|__tests__|vendor|examples?|locales?)(?:\/|$)|(?:_gen|_mock|\.gen|\.stories)\./i;
+const ingress = /(?:^|\/)(?:api|rpc|grpc|views?|routes?|controllers?|handlers?|endpoints?)(?:[./_-]|$)|(?:Controller|Resource|Handler)\./i;
+const callback = /^<callback of .*\.(get|post|put|delete|patch)\(/i;
 
 // Repeated action words can be the only link between a title and a path
 // when the author supplied translations of the individual steps.
@@ -173,6 +175,10 @@ export function locality(index, session, results, groups, matches, positive = se
     }
     if (best !== undefined && ranks[best] >= ranks[order[0]] * 0.15) slots.add(best);
   }
+  if (matched) {
+    const endpoint = incomingEndpoint(index, files, subjects, seeds, local);
+    if (endpoint !== undefined) slots.add(endpoint);
+  }
   // A request can fan out across sibling API endpoints or cross a queue
   // into a worker whose bootstrap does not mention the concrete job name.
   const bridges = [];
@@ -181,8 +187,7 @@ export function locality(index, session, results, groups, matches, positive = se
     for (const id of order) {
       const d = docs[id];
       if (!d.name) continue;
-      if (/^<callback of .*\.(get|post|put|delete|patch)\(/i.test(d.name)
-          && tokens(d.name).some(word => title.has(word))) routes.push(id);
+      if (callback.test(d.name) && tokens(d.name).some(word => title.has(word))) routes.push(id);
       if (results.terms.has('worker') && /(?:^|\/)worker\.\w+$/.test(paths[d.file].path)
           && /^(init|main|start|run|process)$/i.test(d.name)) workers.push(id);
     }
@@ -191,13 +196,36 @@ export function locality(index, session, results, groups, matches, positive = se
   return [...new Set([...slots, ...order.slice(0, 6), ...bridges, ...order.slice(0, 120)])];
 }
 
+// A file full of implementation methods can crowd out the request handler.
+// Reserve one slot for an operation on the API side of an import or call.
+// Named route callbacks can expose the operation directly in the URL.
+function incomingEndpoint({ docs, imports }, files, subjects, seeds, local) {
+  const primary = new Set([...seeds].map(id => docs[id].file));
+  const adjacent = new Set();
+  for (const [from, , to] of imports) if (primary.has(to)) adjacent.add(from);
+  let best, score = 0;
+  for (const [file, f] of files.entries()) {
+    if (!f || primary.has(file) || !ingress.test(f.path)) continue;
+    for (const id of f.ids) {
+      const d = docs[id];
+      const length = d.end - d.line + 1;
+      if (!d.name || length < 4 || !tokens(d.name).some(t => subjects.has(t) || subjects.has(t.replace(/s$/, '')))) continue;
+      const route = callback.test(d.name) && d.name.toLowerCase().split(/\W+/).some(t => subjects.has(t));
+      const calls = d.calls?.some(([to]) => seeds.has(to));
+      if (!route && !calls && !adjacent.has(file)) continue;
+      const value = (local[id] + f.pathScore + f.best) * (calls ? 2 : 1) * Math.min(1, Math.sqrt(length / 40));
+      if (value > score) { best = id; score = value; }
+    }
+  }
+  return best;
+}
+
 // Without resolved calls, follow a rare filename mention and its other
 // collaborators. For a compound name like BillingClient, "billing" in
 // another controller can also point to the concrete route or repository.
 function weightArchitecture({ docs, postings, sites }, files, question, terms) {
   const ui = /前端|界面|页面|网页|\b(?:frontend|ui|web page|rendering)\b/i.test(question);
   const service = /(?:controller|resource|provider|service|client|server|handler|processor|repository|storage|store|worker|queue|consumer|router)s?\./i;
-  const ingress = /(?:^|\/)(?:api|rpc|grpc|views?|routes?|controllers?|handlers?|endpoints?)(?:[./_-]|$)|(?:Controller|Resource|Handler)\./i;
   const callers = new Float64Array(files.length), targets = new Float64Array(files.length);
   const edges = [], domainVotes = new Float64Array(files.length);
   for (const [id, file] of files.entries()) {

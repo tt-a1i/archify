@@ -1092,6 +1092,30 @@ test('license trimming preserves inline code and pinned line numbers and still a
   assert.doesNotMatch(delta, /package billing|dirty/);
 });
 
+test('a large implementation leaves room for its importing API handler and request guard', async t => {
+  const { root, invoke } = project(t, {
+    'services/payment.ts': Array.from({ length: 90 }, (_, i) => [
+      'export function processPayment' + i + '(invoice: Invoice) {',
+      '  const payment = invoice.amount;',
+      '  return ledger.post(payment);',
+      '}',
+    ].join('\n')).join('\n'),
+    'api/transactions.ts': [
+      "import { processPayment0 } from '../services/payment';",
+      'export function requestPayment(invoice: Invoice) {',
+      '  if (!invoice.approved) return reject();',
+      ...Array.from({ length: 24 }, (_, i) => '  validate(invoice.items[' + i + ']);'),
+      '  return processPayment0(invoice);',
+      '}',
+    ].join('\n'),
+  });
+  const result = await invoke('draft', 'architecture', '--repo-root', root, '--brief', 'How are payments processed?');
+  const book = fs.readFileSync(result.evidenceFile, 'utf8');
+  assert.match(book, /if \(!invoice\.approved\) return reject\(\)/);
+  assert.match(book, /return processPayment0\(invoice\)/);
+  assert.match(book, /return ledger\.post\(payment\)/);
+});
+
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
   const { root, cwd, invoke } = project(t);
   const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],
