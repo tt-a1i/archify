@@ -39,3 +39,25 @@ test('overlapping stairs from one bank to the other nest without double crossing
   const [upper, lower, middle] = tracks;
   assert.ok(lower.distance < middle.distance && middle.distance < upper.distance);
 });
+
+test('paired worker groups with busy internal rails fit at the desktop text floor', () => {
+  const groups = ['a', 'b'].map(prefix => Array.from({ length: 14 }, (_, i) => prefix + i));
+  const components = groups.flat().map(id => ({
+    id, type: 'backend', label: 'Workers', sublabel: 'Fetch events',
+  }));
+  const boundaries = groups.map((wraps, i) => ({ kind: 'region', label: 'Services ' + i, wraps }));
+  const link = (from, to) => ({ from, to, label: 'Send queued events' });
+  const connections = [
+    ...groups.flatMap(ids => ids.slice(1).map(id => link(ids[0], id))),
+    ...groups[0].map((id, i) => link(id, groups[1][i])),
+  ];
+  const plan = compileArchitecture({
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Processing', quality_profile: 'showcase' }, components, connections, boundaries,
+  }, { placementStrategy: 'compact-banks', discoverFixes: false });
+  assert.ok(plan);
+  plan.validateArchitecture();
+  const report = plan.buildLayoutReport();
+  assert.equal(new Set(report.components.map(c => c.x)).size, 2);
+  assert.equal(report.connections.length, connections.length);
+});

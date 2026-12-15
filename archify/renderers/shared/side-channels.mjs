@@ -83,6 +83,9 @@ export function channelRoute(track, from, to) {
 // Two facing banks. Local traffic stays on the outside of its bank and
 // inter-bank links share a central gutter with separate label rails.
 export function pairedChannels(banks, edges, measure, ordered = false, sharedRail = false, tight = false) {
+  // Only the bare vertical tracks get closer. Leave label reservations,
+  // card width and the clearance around the outermost bend intact.
+  const pitch = tight ? 9 : 12;
   const column = new Map(banks.flatMap((bank, i) => bank.map(n => [n.id, i])));
   const channels = new Map();
   const reserves = [0, 0];
@@ -115,7 +118,7 @@ export function pairedChannels(banks, edges, measure, ordered = false, sharedRai
     local.sort((a, b) => a.hi - a.lo - (b.hi - b.lo));
     local.forEach((track, index) => {
       track.distance = Math.max(rail, ...local.slice(0, index).filter(p =>
-        p.hi >= track.lo && p.lo <= track.hi).map(p => p.distance + 12));
+        p.hi >= track.lo && p.lo <= track.hi).map(p => p.distance + pitch));
     });
     return 12 + Math.max(0, ...local.map(t => t.distance));
   });
@@ -124,9 +127,9 @@ export function pairedChannels(banks, edges, measure, ordered = false, sharedRai
   const ranks = new Map(banks.flatMap(bank => bank.map((n, i) => [n.id, i])));
   const slope = t => t.sign * (ranks.get(t.edge.to) - ranks.get(t.edge.from));
   cross.sort((a, b) => slope(a) - slope(b));
-  const gap = reserves[0] + reserves[1] + 12 * (cross.length + 1);
+  const gap = reserves[0] + reserves[1] + pitch * (cross.length + 1);
   cross.forEach((track, index) => {
-    const x = reserves[0] + (index + 1) * 12;
+    const x = reserves[0] + (index + 1) * pitch;
     track.distance = track.sign > 0 ? x : gap - x;
   });
   for (const node of banks.flat()) {
