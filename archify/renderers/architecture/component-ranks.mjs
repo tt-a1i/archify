@@ -112,8 +112,7 @@ function cells(items, lanes, height, start) {
   });
 }
 
-function frameBands({ groups }, lanes, extra) {
-  let start = 0;
+function frameBands(groups, lanes, extra, start = 0) {
   return groups.map(group => {
     const count = Math.ceil(group.length / lanes.length);
     const dense = group.length >= 4 && group.length / count > 0.6 * lanes.length;
@@ -122,6 +121,30 @@ function frameBands({ groups }, lanes, extra) {
     start += height;
     return band;
   });
+}
+
+function swap(a, b) {
+  const x = a.x, y = a.y;
+  a.x = b.x; a.y = b.y;
+  b.x = x; b.y = y;
+}
+
+// A caller can reach a service via a gateway outside its frame. Keep
+// those two together at the upper left. The remaining outside peers
+// can trade places along the top and left edges of the framed tiers.
+function gatewayBands({ groups, nodes }, lanes, { a, b }) {
+  const frames = groups.filter(g => g[0].frame);
+  const bands = frameBands(frames, lanes.slice(1), 0, 1);
+  const free = nodes.filter(n => !n.frame);
+  const tail = free.slice(lanes.length);
+  const height = Math.max(bands.at(-1).at(-1).y, tail.length);
+  const outside = [...cells(free, lanes, 1, 0), ...cells(tail, [0], height, 1)];
+  for (const [y, node] of [a, b].entries()) {
+    swap(node, outside.find(p => p.x === 0 && p.y === y));
+    outside.splice(outside.indexOf(node), 1);
+  }
+  bands.push(outside);
+  return bands;
 }
 
 // Keep outside services beside the frame they serve. A small third frame
@@ -160,15 +183,11 @@ function sideBands({ nodes, groups }, lanes, extra, left, mode) {
   return bands;
 }
 
-export function compactRanks(graph, cols, extra, flow, seed, { side, anchor } = {}) {
+export function compactRanks(graph, cols, extra, flow, seed, { side, anchor, entry } = {}) {
   const lanes = Array.from({ length: cols }, (_, i) => i);
-  const bands = side ? sideBands(graph, lanes, extra, seed % 2, side) : frameBands(graph, lanes, extra);
+  const bands = entry ? gatewayBands(graph, lanes, entry)
+    : side ? sideBands(graph, lanes, extra, seed % 2, side) : frameBands(graph.groups, lanes, extra);
   if (!bands) return;
-  function swap(a, b) {
-    const x = a.x, y = a.y;
-    a.x = b.x; a.y = b.y;
-    b.x = x; b.y = y;
-  }
   // A fixed cooling schedule permits an exchange that temporarily costs
   // more, e.g. moving a whole branch across its parent one node at a time.
   let state = 9311 + 73 * seed;
@@ -176,7 +195,7 @@ export function compactRanks(graph, cols, extra, flow, seed, { side, anchor } = 
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return state / 4294967296;
   }
-  const steps = anchor ? 3600 : side ? 4400 : 3000;
+  const steps = anchor ? 3600 : side || entry ? 4400 : 3000;
   const snapshot = () => graph.nodes.map(({ id, x, y, frame }) => ({ id, x, y, frame }));
   let previous = cost(graph, cols, flow, anchor), best = previous, result = snapshot();
   for (let i = 0; i < steps; i++) {

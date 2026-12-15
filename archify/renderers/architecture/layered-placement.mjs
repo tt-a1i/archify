@@ -113,6 +113,8 @@ export function layeredPlans(arch) {
   // An extra row in every narrow region quickly adds a screenful of height.
   if (!manyFrames && graph.groups.length <= 3) fold(11, narrow, 1, 0.7, 78, { anchor: true });
   if (arch.boundaries?.length) {
+    const entry = graph.links.find(({ a, b }) => a.source && !a.frame && !b.frame && b.out.some(n => n.frame));
+    if (entry) add('gateway', 114, () => compactRanks(graph, wide, 0, 0.3, 13, { entry }));
     if (!manyFrames) fold(3, 4, 0, 0.5, 94, { side: 'inline', anchor: true });
     fold(9, 4, 0, 0.25, 84, { side: 'top', anchor: true });
     fold(5, 5, 1, 1, 94, { side: 'split', anchor: true });

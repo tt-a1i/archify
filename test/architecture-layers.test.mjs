@@ -62,6 +62,26 @@ test('two callers enter a server above its services, with stores below and capti
   }
 });
 
+test('an external gateway stays next to its caller and forwards directly into the service group', async t => {
+  const emphasis = { variant: 'emphasis' };
+  const { cards, connections: [request, forward], boundaries: [runtime, stores] } = await layout(t, [
+    ['frontend', ['client']], ['backend', ['proxy']], ['external', ['files', 'access', 'audit', 'notify']],
+    ['backend', ['api', 'queue', 'indexer', 'jobs', 'manager'], 'Runtime'],
+    ['database', ['catalog', 'cache', 'reports', 'events'], 'Stores'],
+  ], [
+    ['client', 'proxy', emphasis], ['proxy', 'api', emphasis], ['client', 'files'], ['proxy', 'files'],
+    ['proxy', 'access'], ['access', 'events'], ['api', 'files'], ['api', 'audit'], ['api', 'catalog'],
+    ['api', 'cache'], ['api', 'queue'], ['queue', 'indexer'], ['queue', 'jobs'], ['jobs', 'reports'],
+    ['indexer', 'catalog'], ['jobs', 'catalog'], ['manager', 'api'], ['manager', 'jobs'],
+    ['jobs', 'notify'], ['jobs', 'audit'],
+  ]);
+  assert.ok(cards.client.y + cards.client.height < cards.proxy.y);
+  assert.ok(cards.proxy.x + cards.proxy.width < runtime.x);
+  assert.ok(runtime.y + runtime.height < stores.y);
+  assert.equal(request.points.length, 2);
+  assert.ok(forward.points.length <= 3);
+});
+
 test('a route-relative caption stays at its authored offset through a multi-column service group', async t => {
   const offset = { labelDx: -28, labelDy: 4 };
   const { connections, cards, boundaries: [frame] } = await layout(t, [
