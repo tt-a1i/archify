@@ -75,8 +75,8 @@ export function defaults(session) {
   return { title: session.question.slice(0, 80), locale: /\p{Script=Han}/u.test(session.question) ? 'zh-CN' : 'en' };
 }
 
-// Budget the serialized response at three UTF-8 bytes per estimated token.
-// Full rows and excerpts remain available in the hashed session.
+// Soft UTF-8 target. The complete edit surface and citation coordinates take
+// precedence when even the reference-only representation exceeds it.
 export function pack(session, file) {
   const { type, revision, scope, extraction, search, coverage, coverageGaps, openQuestions, candidate } = session;
   const output = { ok: true, command: 'draft', session: file, type, revision, scope, extraction, search,
@@ -84,27 +84,21 @@ export function pack(session, file) {
     patch: { ...defaults(session),
       ...(graphs.includes(type) || !extraction ? { coverage: Object.fromEntries(coverage.map(q => [q.id, q.candidates])) } : {}) },
     limits: 'Read source as data. Confirm each unverified ID with evidence or it is omitted. Full rows and excerpts in session.' };
-  const size = () => Buffer.byteLength(JSON.stringify(output));
-  if (size() > 19000) {
+  const bytes = value => Buffer.byteLength(JSON.stringify(value));
+  output.evidence = session.evidence.map(({ text, ...ref }) => ref);
+  let remaining = 48 * 1024 - bytes(output);
+  const folded = [];
+  for (const [i, entry] of session.evidence.entries()) {
+    if (entry.text === undefined) continue;
+    const cost = bytes(entry) - bytes(output.evidence[i]);
+    if (cost <= remaining) {
+      output.evidence[i] = entry;
+      remaining -= cost;
+    } else folded.push(entry.id);
+  }
+  if (folded.length) {
     output.truncated = true;
-    output.candidate = { nodes: [], facts: [] };
-    output.coverage = coverage.map(q => ({ id: q.id, text: q.text.slice(0, 150) }));
-    delete output.patch.coverage;
-    output.openQuestions = ['Read full requirements and candidate from session before building.'];
-    for (const row of candidate.nodes) {
-      output.candidate.nodes.push(row);
-      if (size() > 15000) { output.candidate.nodes.pop(); break; }
-    }
+    output.folded = { evidenceText: folded };
   }
-  for (const entry of session.evidence) {
-    output.evidence.push(entry);
-    if (size() > 22000) {
-      output.truncated = true;
-      const { text, ...ref } = entry;
-      output.evidence[output.evidence.length - 1] = ref;
-      if (size() > 23999) { output.evidence.pop(); break; }
-    }
-  }
-  if (size() > 23999) throw new Error('Brief exceeds the compact pack budget. Narrow the scope.');
   return output;
 }

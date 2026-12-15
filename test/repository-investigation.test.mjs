@@ -347,11 +347,11 @@ for (const type of ['sequence', 'lifecycle', 'dataflow']) {
   });
 }
 
-test('scoped tree keeps committed files, excludes tests and bounds even a large response', async t => {
+test('scoped tree keeps committed files, excludes tests and retains every candidate even in a large response', async t => {
   const files = Object.fromEntries(Array.from({ length: 170 }, (_, i) => ['src/sub/f' + i + '.go', 'package app']));
   const { pack, compile } = await proposal(t, 'tree', '列出所有文件', { ...files, 'src/test_x.py': '', 'src/a_test.go': '' }, '--scope', 'src');
-  assert.ok(Buffer.byteLength(JSON.stringify(pack)) < 24000);
-  assert.ok(pack.truncated);
+  assert.equal(pack.candidate.nodes.length, 172);
+  assert.equal(pack.evidence.length, 172);
   const { candidate } = await compile({});
   assert.equal(candidate.nodes.length, 172);
   assert.equal(candidate.nodes[0].label, 'src');
@@ -457,4 +457,19 @@ test('delivered caller sources reach a distant static call site', async t => {
   const { candidate } = await compile({ coverage: { Q1: [call.id] } });
   const caller = candidate.components.find(n => n.id === call.from);
   assert.ok(caller.sources.some(s => s.line <= 50 && s.end_line >= 50));
+});
+
+test('large packs fold only identified evidence text and preserve every edit and citation', async () => {
+  const { pack } = await import('../archify/bin/investigation/draft.mjs');
+  const facts = [{ id: 'F1', label: '文'.repeat(7000), evidence: ['E1'] }];
+  const coverage = [{ id: 'Q1', candidates: ['F1'] }];
+  const evidence = Array.from({ length: 10 }, (_, i) =>
+    ({ id: 'E' + (i + 1), path: 'src.go', line: i + 1, end_line: i + 1, text: 'x'.repeat(6000) }));
+  const result = pack({ type: 'workflow', question: 'flow', candidate: { facts, nodes: [] }, coverage, evidence }, 'session');
+  assert.deepEqual(result.candidate.facts, facts);
+  assert.deepEqual(result.patch.coverage.Q1, ['F1']);
+  assert.deepEqual(result.coverage, coverage);
+  assert.ok(result.folded.evidenceText.length);
+  assert.deepEqual(result.evidence, evidence.map(({ text, ...ref }) =>
+    result.folded.evidenceText.includes(ref.id) ? ref : { ...ref, text }));
 });
