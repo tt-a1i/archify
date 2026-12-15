@@ -6,6 +6,7 @@ import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { importExternal } from '../lib/external.mjs';
 import { findingModules } from '../overlay/inject.mjs';
+import { acceptFinding, reviewFindings } from '../lib/review.mjs';
 import { lineFingerprints } from '../import/fingerprints.mjs';
 import { schemaErrors } from '../schemas/index.mjs';
 import { DiagnosticError } from '../core/index.mjs';
@@ -275,6 +276,18 @@ test('SARIF reference ownership: an unresolved primary is not replaced by a rela
   const reference = w.load('sarif', report(pair), { source: { relatedLocations: 'reference' } }).diagnostics;
   assert.deepEqual(reference.map(d => findingModules(d, fileModule)).sort(), [[], ['lib']]);
   assert.equal(new Set(reference.map(d => d.id)).size, 2);
+
+  // A finding sharing the rule and line fingerprint keeps its id and acceptance when the mode changes.
+  const withPrimary = [...pair, result({ message: { text: 'uses lib' }, locations: [related], relatedLocations: undefined })];
+  const ownerRun = w.load('sarif', report(withPrimary), { source: { relatedLocations: 'owner' } }).diagnostics;
+  const uses = ownerRun.find(d => d.message === 'uses lib');
+  const baseline = acceptFinding(uses, { reason: 'Reviewed: lib may use itself.' });
+  const referenceRun = w.load('sarif', report(withPrimary), { source: { relatedLocations: 'reference' } }).diagnostics;
+  assert.equal(referenceRun.length, ownerRun.length + 1);
+  for (const d of ownerRun) assert.ok(referenceRun.some(r => r.id === d.id && r.message === d.message), `${d.message} keeps its id`);
+  const statuses = reviewFindings(referenceRun, { baseline }).findings;
+  assert.equal(statuses[uses.id].status, 'accepted');
+  assert.ok(Object.entries(statuses).every(([id, review]) => id === uses.id || review.status !== 'accepted-changed'));
 });
 
 test('GitHub review imports preserve old diff coordinates and replies without claiming current source evidence', t => {
