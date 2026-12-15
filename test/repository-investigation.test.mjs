@@ -971,6 +971,27 @@ test('architecture facets cite the matched line and offer a working range for an
   assert.doesNotMatch(read(), /unrelated|dirty/);
 });
 
+test('the architecture reading budget includes printed line numbers and multilingual notes without hiding citable blocks', async t => {
+  const { frozenEvidence } = await import('../scripts/probes/frozen-authoring.mjs');
+  const { draft } = await import('../archify/bin/investigation/draft.mjs');
+  const { identity } = await import('../archify/bin/investigation/snapshot.mjs');
+  const { book, evidenceView } = await import('../archify/bin/investigation/evidence-book.mjs');
+  const { root } = project(t, {
+    'help.txt': 'Help text\n'.repeat(3000),
+    'orders.ts': ['saveOrder', 'submitOrder'].map(name =>
+      'export function ' + name + '() {\n' + '\n'.repeat(4800) + '  return store.save();\n}').join('\n'),
+  });
+  const session = await draft(identity(root), { type: 'architecture', question: '订单如何保存？' });
+  for (const note of ['', '找不到入口'.repeat(5000)]) {
+    session.coverageGaps = [note].filter(Boolean);
+    const { markdown } = book(session, evidenceView(session));
+    assert.ok(Buffer.byteLength(markdown) <= 60000, Buffer.byteLength(markdown));
+    const frozen = frozenEvidence(markdown, root, session.question);
+    assert.ok(frozen.visible.has('orders.ts'));
+    assert.deepEqual(new Set(frozen.evidence.map(e => e.id)), new Set(session.evidence.map(e => e.id)));
+  }
+});
+
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
   const { root, cwd, invoke } = project(t);
   const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],
