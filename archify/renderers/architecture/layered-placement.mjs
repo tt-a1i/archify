@@ -1,4 +1,5 @@
 import { usesAutomaticLayout } from '../shared/automatic-layout.mjs';
+import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { architectureGraph, compactRanks, layeredRanks } from './component-ranks.mjs';
 import { placeDependencies } from './dependency-columns.mjs';
@@ -35,13 +36,18 @@ function measure(components, ranks, pitch) {
   return { boxes, rows };
 }
 
+// Only the tier router can reserve a caption at a user-specified
+// displacement from each prospective path. Bank stations are fixed.
+export const layeredControls = { allowLabelOffsets: true };
+
 export function layeredPlans(arch) {
-  if (arch.layout?.mode !== 'auto' || !usesAutomaticLayout(arch)
+  if (arch.layout?.mode !== 'auto' || !usesAutomaticLayout(arch, layeredControls)
       || arch.components.length < 5 || arch.components.length > 40
       || !(arch.connections?.length >= 8) || arch.connections.length > 64) return [];
   const graph = architectureGraph(arch);
   if (!graph) return [];
-  const fan = fanColumns(graph);
+  const offsets = arch.connections.some(hasAuthoredLabelPlacement);
+  const fan = !offsets && fanColumns(graph);
   if (fan) return [256, 224, 200].map(width => ['fan-' + width, () => placePeers(arch, fan, width)]);
   // The existing chain and small tree planners already place their
   // spine directly. Dense graphs also need to plan the corridors.
@@ -64,12 +70,12 @@ export function layeredPlans(arch) {
   const hubs = graph.nodes.filter(n => n.out.length >= 3).sort((a, b) => b.out.length - a.out.length);
   const common = hubs[1]?.out.filter(n => hubs[0].out.includes(n));
   if (common?.length >= 3) {
-    const peers = peerColumns(graph, hubs);
+    const peers = !offsets && peerColumns(graph, hubs);
     if (peers) return [216, 236, 208].map(width => ['facing-peers-' + width, () => placePeers(arch, { groups: peers }, width)]);
     const split = !arch.boundaries?.length && sharedDependencies(graph, hubs, common);
     if (split) {
       for (const inset of [1, 2]) add('shared-dependencies-' + inset, 60, () => sharedRanks(split, inset));
-      if (longest > 2 * 160) plans.push(['dependency-columns', () => placeDependencies(arch, split)]);
+      if (!offsets && longest > 2 * 160) plans.push(['dependency-columns', () => placeDependencies(arch, split)]);
     }
   }
   // Compare a depth-first hierarchy with shorter folded layouts. Limit

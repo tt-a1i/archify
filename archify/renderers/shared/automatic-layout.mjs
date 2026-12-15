@@ -1,6 +1,6 @@
 // Inspect only authored fields, before compilers add their own measurements.
 // Workflow columns, Sequence times and Dataflow stages are required inputs.
-export function usesAutomaticLayout(diagram) {
+export function usesAutomaticLayout(diagram, { allowLabelOffsets = false } = {}) {
   if (!diagram?.diagram_type || diagram.diagram_type === 'explainer') return false;
   if (diagram.meta?.viewBox !== undefined || diagram.meta?.column_fit !== undefined) return false;
   if (Object.keys(diagram.layout ?? {}).some(key => key !== 'mode')) return false;
@@ -13,8 +13,8 @@ export function usesAutomaticLayout(diagram) {
   }
   if (diagram.diagram_type === 'workflow' && diagram.layout?.mode === 'auto') return true;
   for (const edges of [diagram.connections, diagram.edges, diagram.flows, diagram.relationships]) {
-    if (any(edges, edge => specified(edge, ['via', 'channelX', 'channelY', 'bias', 'width',
-      'labelAt', 'labelDx', 'labelDy', 'labelSegment'])
+    if (any(edges, edge => specified(edge, ['via', 'channelX', 'channelY', 'bias', 'width', 'labelAt', 'labelSegment'])
+      || (!allowLabelOffsets && specified(edge, ['labelDx', 'labelDy']))
       || [edge?.route, edge?.fromSide, edge?.toSide].some(value => value !== undefined && value !== 'auto'))) return false;
   }
   return true;

@@ -7,7 +7,7 @@ import { recordDiagnostic, rendererFailure, withIsolatedDiagnosticRecording } fr
 import { isLayoutDiagnostic, usesAutomaticLayout } from '../shared/automatic-layout.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
 import { compileArchitecture } from './architecture-compiler.mjs';
-import { layeredPlans } from './layered-placement.mjs';
+import { layeredControls, layeredPlans } from './layered-placement.mjs';
 import { validateWithRepairs } from './architecture-repairs.mjs';
 
 export async function renderFile() {
@@ -61,7 +61,7 @@ export async function renderFile() {
     return { plan, svg: plan.renderSvg() };
   }
   const layered = layeredPlans(arch);
-  const preferred = await automaticChoice({ ...context, primary: true },
+  const preferred = await automaticChoice({ ...context, primary: layeredControls },
     layered.map(([name, place]) => [name, () => {
       const prepared = place();
       if (prepared) return candidate({ prepared });

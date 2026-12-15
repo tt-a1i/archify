@@ -8,6 +8,7 @@ import { compileArchitecture } from '../archify/renderers/architecture/architect
 import { measuredCrossingPairs } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
 import { routeLayers } from '../archify/renderers/architecture/layered-routing.mjs';
 import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
+import { labelPoint } from '../archify/renderers/shared/geometry.mjs';
 import { runRendererInProcess } from './helpers/cli.mjs';
 
 const renderer = fileURLToPath(new URL('../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
@@ -23,7 +24,8 @@ async function layout(t, groups, links, labels = ['Read status', 'Write events',
     connections: links.map(([from, to], i) => ({ from, to, label: labels[i % labels.length] })),
   };
   const input = join(dir, 'input.json');
-  writeFileSync(input, JSON.stringify(spec));
+  const connections = spec.connections.map((link, i) => ({ ...link, ...links[i][2] }));
+  writeFileSync(input, JSON.stringify({ ...spec, connections }));
   const result = await runRendererInProcess([renderer, input, '--layout-json'], { cwd: dir });
   assert.equal(result.status, 0, result.stderr || result.stdout);
   const report = JSON.parse(result.stdout);
@@ -58,6 +60,35 @@ test('two callers enter a server above its services, with stores below and capti
     });
     assert.ok(adjacent, from + ' to ' + to);
   }
+});
+
+test('a route-relative caption stays at its authored offset through a multi-column service group', async t => {
+  const offset = { labelDx: -28, labelDy: 4 };
+  const { connections, cards, boundaries: [frame] } = await layout(t, [
+    ['frontend', ['client', 'publisher']],
+    ['backend', ['router', 'jobs', 'tasks', 'worker'], 'Cluster'],
+    ['database', ['events', 'catalog']],
+  ], [
+    ['router', 'jobs', offset], ['client', 'router'], ['publisher', 'router'], ['worker', 'router'],
+    ['router', 'tasks'], ['router', 'catalog'], ['jobs', 'tasks'], ['tasks', 'jobs'],
+    ['jobs', 'events'], ['tasks', 'events'], ['jobs', 'catalog'],
+  ], ['Start a scheduled background job', 'Poll for changes', 'Read status']);
+  const [request] = connections;
+  assert.deepEqual(request.labelAt, labelPoint(offset, request.points).map(Math.round));
+  assert.ok(new Set(frame.wraps.map(id => cards[id].x)).size > 1);
+  assert.ok(cards.client.y + cards.client.height < frame.y);
+  assert.ok(cards.events.y > frame.y + frame.height);
+});
+
+test('a tier proposal cannot repair an impossible caption offset by silently recentering it', () => {
+  const boxes = new Map(['reader', 'store'].map((id, i) => {
+    const x = 70 + 400 * i;
+    return [id, { id, x, y: 70, cx: x + 100, cy: 108, width: 200, height: 76, rank: 0 }];
+  }));
+  const layout = { boxes, rows: [{ y: 70, bottom: 146 }] };
+  const read = { from: 'reader', to: 'store', label: 'Read' };
+  assert.ok(routeLayers(layout, [read], []));
+  assert.equal(routeLayers(layout, [{ ...read, labelDx: 700 }], []), undefined);
 });
 
 test('a framed service pair faces shared dependencies without stretching either service', async t => {

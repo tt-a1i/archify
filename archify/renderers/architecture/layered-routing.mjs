@@ -1,4 +1,5 @@
 import { connectorPath } from '../shared/connector-style.mjs';
+import { hasAuthoredLabelPlacement, labelPoint } from '../shared/geometry.mjs';
 import { boundaryInsets } from './automatic-placement.mjs';
 import { labelStation } from './layered-text.mjs';
 import { assignRoutes, near } from './route-exchange.mjs';
@@ -24,7 +25,7 @@ function obstacles(boxes, frames) {
 
 // The station travels with its path. Reserve the arrow approach and both
 // rounded corners. Only interrupt the straight part of its own shaft.
-function stations(segments, label, obstacles) {
+function stations(segments, label, obstacles, anchor) {
   if (!label) return [null];
   const { width, height } = label;
   const results = [];
@@ -35,6 +36,14 @@ function stations(segments, label, obstacles) {
         || obstacles.borders.some(b => near(b, box, 4))) return;
     box.cost = cost;
     results.push(box);
+  }
+  const clearOfCorners = box => segments.every(s => !near(box, s, 4)
+    || (s.top === s.bottom ? s.left < box.left && s.right > box.right : s.top < box.top && s.bottom > box.bottom));
+  if (anchor) {
+    // The editor stores the middle text baseline, three units below
+    // the mask center. Never slide a relative caption off its anchor.
+    tryAt(anchor[0], anchor[1] - 3, 0);
+    return results.filter(box => segments.some(s => near(box, s, 5)) && clearOfCorners(box));
   }
   for (let i = 0; i < segments.length; i++) {
     const s = segments[i];
@@ -60,9 +69,7 @@ function stations(segments, label, obstacles) {
       tryAt(x - width / 2 - 4, y, 6);
     }
   }
-  return results.filter(box => segments.every(s => !near(box, s, 4)
-    || (s.top === s.bottom ? s.left < box.left && s.right > box.right : s.top < box.top && s.bottom > box.bottom)))
-    .sort((a, b) => a.cost - b.cost);
+  return results.filter(clearOfCorners).sort((a, b) => a.cost - b.cost);
 }
 
 function axisTracks(cards, horizontal) {
@@ -96,8 +103,9 @@ function verticalPorts(a, b) {
 
 // Generate only orthogonal paths that approach the correct face, with
 // room for rounded corners, a visible marker and a caption on this path.
-function routes(a, b, label, scene) {
+function routes(a, b, label, scene, edge) {
   const candidates = [];
+  const pinned = hasAuthoredLabelPlacement(edge);
   const dx = Math.sign(b.cx - a.cx), dy = Math.sign(b.cy - a.cy);
   const sx = a.cx + dx * a.width / 2, ex = b.cx - dx * b.width / 2;
   const sy = a.cy + dy * a.height / 2, ey = b.cy - dy * b.height / 2;
@@ -133,7 +141,7 @@ function routes(a, b, label, scene) {
       bounds.bottom = Math.max(bounds.bottom, s.bottom);
       segments.push(s);
     }
-    const slots = stations(segments, label, scene);
+    const slots = stations(segments, label, scene, pinned && labelPoint(edge, points));
     if (!slots.length) return;
     const bends = points.length - 2;
     const cost = length / 9 + bends * 12 + portCost(points[0], a) + portCost(points.at(-1), b);
@@ -237,7 +245,7 @@ export function routeLayers({ boxes, rows }, edges, frames) {
     const a = boxes.get(edge.from), b = boxes.get(edge.to);
     const span = Math.abs(b.cx - a.cx) - a.width;
     const label = labelStation(edge, span >= 142 && span < 204 ? span : 0);
-    const options = routes(a, b, label, scene);
+    const options = routes(a, b, label, scene, edge);
     if (!options.length) return;
     plan.push({ edge, label, routes: options });
   }
