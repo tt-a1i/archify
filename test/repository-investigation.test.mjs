@@ -1036,7 +1036,7 @@ test('frozen evidence probe checks visible source bytes and distinguishes real b
 
 test('frozen authoring accepts token-limit continuations but rejects extra turns, tools and model substitution', async () => {
   const { qoderResponse } = await import('../scripts/probes/frozen-authoring.mjs');
-  const init = { type: 'system', subtype: 'init', model: 'author', tools: ['mcp_list'], mcp_servers: [] };
+  const init = { type: 'system', subtype: 'init', model: 'author', tools: [], mcp_servers: [] };
   const partial = { type: 'assistant', message: { stop_reason: 'max_tokens' } };
   const end = { type: 'assistant', message: { stop_reason: 'end_turn' } };
   const answer = { type: 'result', subtype: 'success', result: '{"a":1}', num_turns: 2 };
@@ -1046,5 +1046,6 @@ test('frozen authoring accepts token-limit continuations but rejects extra turns
   assert.throws(() => read(init, end, end, answer), /tool-free/);
   assert.throws(() => read({ ...init, model: 'other' }, partial, end, answer), /tool-free/);
   assert.throws(() => read({ ...init, tools: ['Read'] }, partial, end, answer), /tool-free/);
+  assert.throws(() => read({ ...init, tools: ['mcp_list'] }, partial, end, answer), /tool-free/);
   assert.throws(() => read(init, { type: 'assistant', message: { content: [{ type: 'tool_use' }] } }, partial, end, answer), /tool-free/);
 });

@@ -121,7 +121,7 @@ export function qoderResponse(events, model, generationSec) {
   // Allow only that continuation, never another prompt or a tool call.
   const oneResponse = answer?.num_turns === 1 || (answer?.num_turns === stops.length
     && stops.at(-1) === 'end_turn' && stops.slice(0, -1).every(stop => stop === 'max_tokens'));
-  if (init?.model !== model || init.mcp_servers?.length !== 0 || !init.tools?.every(t => /^mcp_(call|get|list)$/.test(t))
+  if (init?.model !== model || init.mcp_servers?.length !== 0 || init.tools?.length !== 0
       || toolCalls || !oneResponse || answer.subtype !== 'success' || answer.is_error || typeof answer.result !== 'string') {
     throw new Error('Expected one tool-free Qoder response from ' + model + '. Received ' + JSON.stringify({
       model: init?.model, servers: init?.mcp_servers?.length, tools: init?.tools, toolCalls,
@@ -140,7 +140,9 @@ function generate(prompt, model) {
       '--max-output-tokens', String(maxOutputTokens),
       '--system-prompt', 'You are a diagram author. Use only the code in the prompt. You have no tools. Reply with the requested JSON object only.',
       '--no-session-persistence', '--setting-sources', 'project,local', '--strict-mcp-config',
-      '--tools', '', '--permission-mode', 'dont_ask', '--output-format', 'stream-json', '-p'],
+      // --tools '' alone still advertises MCP discovery with no servers.
+      '--tools', '', '--disallowed-tools', 'mcp_call,mcp_get,mcp_list',
+      '--permission-mode', 'dont_ask', '--output-format', 'stream-json', '-p'],
     { cwd, input: prompt, encoding: 'utf8', maxBuffer: 32 << 20, timeout: 1200000 });
     const generationSec = seconds(start);
     if (result.error || result.status !== 0) throw result.error ?? new Error('Qoder exited ' + result.status);
@@ -201,17 +203,18 @@ function evaluate(dir, session, format, response) {
     diagram = JSON.parse(response);
     if (!diagram || typeof diagram !== 'object' || Array.isArray(diagram)) throw new Error('Expected one JSON object.');
     if (format === 'compact') {
-      const input = diagram;
-      diagram = compactGraph(session, input);
-      // A valid compact graph can still contain entirely native references.
-      const references = [...input[NODE_COLLECTIONS[type]].flatMap(item => item.sources),
-        ...(input[RELATIONSHIP_COLLECTIONS[type]] ?? []).flatMap(item => item.citations)];
-      blockReferences = references.filter(ref => typeof ref === 'string').length;
+      // Count adoption independently of success. A compact graph can contain
+      // entirely native references, and a rejected draft can still use E IDs.
+      const count = (items, key) => Array.isArray(items)
+        ? items.flatMap(item => item?.[key]).filter(ref => typeof ref === 'string' && /^E\d+/.test(ref)).length : 0;
+      blockReferences = count(diagram[NODE_COLLECTIONS[type]], 'sources') + count(diagram[RELATIONSHIP_COLLECTIONS[type]], 'citations');
+      diagram = compactGraph(session, diagram);
     }
   } catch (error) {
     const diagnostics = error.archifyDiagnostics ?? [];
     const refs = diagnostics.filter(d => d.code === 'authoring/citation' || /\/(sources|citations)\b/.test(d.subject?.path));
-    return { pass: false, stage: 'authoring', citationErrors: refs.length || null, diagnostics: diagnostics.length ? diagnostics : [error.message] };
+    return { pass: false, stage: 'authoring', blockReferences, citationErrors: refs.length || null,
+      diagnostics: diagnostics.length ? diagnostics : [error.message] };
   }
   const audit = auditCitations(session, diagram);
   const bytes = format === 'native' ? response : JSON.stringify(diagram, null, 2) + '\n';
