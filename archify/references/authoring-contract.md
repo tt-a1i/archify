@@ -573,6 +573,11 @@ removes its final border. Branch at the preceding decision to a separate
 terminal handoff outcome if needed. Use a Workflow with separate attempt
 lanes to show both the old attempt’s end and the new attempt’s full path.
 
+A state may name the group it belongs to with `group`, and `groups[]` declares
+each `id` and `label` at the top level. The group's label becomes that state's
+reader context line, so a diagram can still say which group a state belongs to
+without adding geometry. A `group` that no entry declares is a structure error.
+
 Pick each state's `type` by what the reader should notice. It sets the color
 and default icon. Use `waiting` for a pause on a person, time, or input,
 `decision` for a review or branch point, and `success` or `failure` for a good
