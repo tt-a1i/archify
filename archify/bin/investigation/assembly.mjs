@@ -84,7 +84,7 @@ export function assemblySource(path) {
 
 // Scan beyond the query-refined AST sample. Keep separate sites for
 // distant branches and share a separate excerpt budget across roles.
-export function assembly(session, index, { terms, anchors, exclude, ranked, focused, subjects, compose }) {
+export function assembly(session, index, { terms, anchors, exclude, ranked, focused, subjects, compose }, admit) {
   const natural = unassisted(session);
   const rules = natural ? naturalRoles : roles;
   const signal = natural ? naturalSignal : anchoredSignal;
@@ -163,10 +163,10 @@ export function assembly(session, index, { terms, anchors, exclude, ranked, focu
       }
     }
   }
-  return excerpts(session, pools, sources.length, candidates.length, budget, natural);
+  return excerpts(session, pools, sources.length, candidates.length, budget, natural, admit);
 }
 
-function excerpts(session, pools, scanned, eligible, budget, natural) {
+function excerpts(session, pools, scanned, eligible, budget, natural, admit) {
   const visible = new Map();
   function mark(e) {
     for (const n of displayed(preview(e))) visible.set(e.path + ':' + n, e.id);
@@ -198,6 +198,7 @@ function excerpts(session, pools, scanned, eligible, budget, natural) {
       const cost = Buffer.byteLength(path + text) + 80 + (end - line + 1) * 9;
       if (cost > Math.min(1600, budget)) continue;
       const e = { id: 'E' + (session.evidence.length + 1), path, line, end_line: end, text };
+      if (!admit(e)) continue;
       session.evidence.push(e);
       mark(e);
       added.push(e.id);

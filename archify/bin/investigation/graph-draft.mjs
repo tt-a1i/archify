@@ -3,7 +3,7 @@ import { readBatchObjects } from '../../renderers/shared/repository-evidence.mjs
 import { repositoryIndex, tokens } from './repository-index.mjs';
 import { boundaries } from './boundaries.mjs';
 import { search } from './search.mjs';
-import { displayed, preview } from './preview.mjs';
+import { displayed, preview, sourceBudget } from './preview.mjs';
 
 const range = (path, line, end) => path + ':' + line + '-' + end;
 
@@ -15,6 +15,7 @@ export async function graphDraft(session) {
   const results = search(index, session);
   const broad = Boolean(results.crossings);
   const overview = session.type === 'architecture';
+  const admit = overview ? sourceBudget() : null;
   const crossings = results.crossings ?? (overview && !results.focused ? boundaries(index, results, session.question) : []);
   const { ranked, scores, parts, terms, anchors, allowed, focused } = results;
   if (!allowed.some(Boolean)) throw new Error('No committed sources in scope.');
@@ -72,7 +73,7 @@ export async function graphDraft(session) {
   let budget = (topical ? 44800 : broad ? 39600 : 35400) - reserve;
   if (map) {
     const wiringBudget = focused ? 1300 : broad ? 6500 : docs.length > 60 ? 12500 : 3500;
-    budget -= wiringBudget - map.gather(blobs, wiringBudget) + Buffer.byteLength(JSON.stringify(map.plan));
+    budget -= wiringBudget - map.gather(blobs, wiringBudget, admit) + Buffer.byteLength(JSON.stringify(map.plan));
   }
   for (const id of ids) {
     const d = docs[id];
@@ -115,6 +116,10 @@ export async function graphDraft(session) {
     const shown = seen.get(d.file) ?? new Set();
     const visible = displayed(view);
     if (visible.every(n => shown.has(n))) continue;
+    if (admit && !admit(view, e)) {
+      defer(id, 'additional match');
+      continue;
+    }
     if (visible.length < d.end - d.line + 1) omitted.push({ reason: 'omitted function lines', expand: range(path, d.line, d.end) });
     linesById.set(id, new Set(visible));
     for (const n of visible) shown.add(n);
@@ -132,7 +137,7 @@ export async function graphDraft(session) {
     const text = lines[line - 1];
     const row = { id: 'E' + (session.evidence.length + 1), path, line, end_line: line, text };
     const cost = Buffer.byteLength(JSON.stringify(row));
-    if (!text || cost > budget) continue;
+    if (!text || cost > budget || !admit(row)) continue;
     budget -= cost;
     crossingIds.push(row.id);
     session.evidence.push(row);
@@ -191,7 +196,7 @@ export async function graphDraft(session) {
       to: citations.get(to).id, targetLine: line ?? docs[to].line, unverified: true });
     if (handoffs.length >= 6) break;
   }
-  if (map) map.plan.assembly = (await import('./assembly.mjs')).assembly(session, index, results);
+  if (map) map.plan.assembly = (await import('./assembly.mjs')).assembly(session, index, results, admit);
   session.dossier = { clauses, handoffs, sites, architecture: map?.plan, possibleBoundaries: crossingIds, completeness, scope: 'Indexed static sites only. Runtime bindings, configuration and external writers are not established.' };
   const pending = [...unresolved.values()];
   const leads = pending.filter(row => row.reason !== 'additional match');

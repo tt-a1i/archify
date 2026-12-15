@@ -70,7 +70,7 @@ export function breadth(index, search, session) {
   const plan = { subsystems, totalSubsystems: brief.modules, dependencies: [], wiring: [] };
   return { candidates, plan, gather, related };
 
-  function gather(blobs, budget) {
+  function gather(blobs, budget, admit) {
     const pools = new Map(wiring.map(([kind]) => [kind, []]));
     function linesOf(file) {
       const blob = blobs.get(paths[file].oid);
@@ -98,7 +98,7 @@ export function breadth(index, search, session) {
       if (!lines[i]?.trim()) return;
       const e = { id: 'E' + (session.evidence.length + 1), path: paths[file].path, line, end_line: end, text: lines.slice(line - 1, end).join('\n') };
       const cost = Buffer.byteLength(JSON.stringify(e)) + 1;
-      if (cost > budget) return;
+      if (cost > budget || !admit(e)) return;
       budget -= cost;
       session.evidence.push(e);
       for (let n = line; n <= end; n++) covered.set(file + ':' + n, e.id);

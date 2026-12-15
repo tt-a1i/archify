@@ -1,5 +1,5 @@
 import { readBatchObjects } from '../../renderers/shared/repository-evidence.mjs';
-import { displayed, preview } from './preview.mjs';
+import { displayed, preview, sourceBudget } from './preview.mjs';
 import { pack } from './draft.mjs';
 import { repositoryIndex } from './repository-index.mjs';
 import { inSubtree, tree, source } from './snapshot.mjs';
@@ -62,6 +62,7 @@ export async function expandEvidence(session, file, queries) {
   if (!blobs) throw new Error('Cannot read expansion sources.');
   const shown = visible(session, file);
   const evidence = [], remaining = [];
+  const admit = extra ? sourceBudget() : null;
   // Reserve space for the envelope and one unserved suffix per request.
   let budget = 47800 - Buffer.byteLength(file) - Buffer.byteLength(JSON.stringify(ranges));
   for (const [path, first, last] of ranges) {
@@ -78,7 +79,7 @@ export async function expandEvidence(session, file, queries) {
       if (text) {
         const row = { id: 'E' + (session.evidence.length + 1), path, line, end_line: end, text };
         const cost = Buffer.byteLength(JSON.stringify(row)) + 1;
-        if (cost > budget) {
+        if (cost > budget || admit && !admit(row)) {
           remaining.push(path + ':' + line + '-' + last);
           break;
         }
