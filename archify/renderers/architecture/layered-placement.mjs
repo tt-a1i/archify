@@ -4,7 +4,7 @@ import { architectureGraph, compactRanks, layeredRanks } from './component-ranks
 import { placeDependencies } from './dependency-columns.mjs';
 import { routeLayers } from './layered-routing.mjs';
 import { tierCards } from './layered-text.mjs';
-import { peerColumns, placePeers, sharedDependencies, sharedRanks } from './peer-columns.mjs';
+import { fanColumns, peerColumns, placePeers, sharedDependencies, sharedRanks } from './peer-columns.mjs';
 
 // Use the same width within a drawing and align card centers within each
 // tier. Only the actual text contributes to a card's height.
@@ -38,9 +38,14 @@ function measure(components, ranks, pitch) {
 export function layeredPlans(arch) {
   if (arch.layout?.mode !== 'auto' || !usesAutomaticLayout(arch)
       || arch.components.length < 5 || arch.components.length > 40
-      || !arch.connections?.length || arch.connections.length > 64) return [];
+      || !(arch.connections?.length >= 8) || arch.connections.length > 64) return [];
   const graph = architectureGraph(arch);
   if (!graph) return [];
+  const fan = fanColumns(graph);
+  if (fan) return [256, 224, 200].map(width => ['fan-' + width, () => placePeers(arch, fan.groups, width, fan.entry)]);
+  // The existing chain and small tree planners already place their
+  // spine directly. Dense graphs also need to plan the corridors.
+  if (arch.connections.length < arch.components.length) return [];
   const plans = [], seen = new Set();
   function add(name, pitch, place) {
     plans.push([name, () => {

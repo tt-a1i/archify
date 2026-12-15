@@ -60,9 +60,7 @@ export async function renderFile() {
     plan.validateArchitecture();
     return { plan, svg: plan.renderSvg() };
   }
-  // The small tree and chain planners can already place their spine
-  // directly. Dense graphs also need to plan the intervening corridors.
-  const layered = arch.connections?.length >= Math.max(8, arch.components.length) ? layeredPlans(arch) : [];
+  const layered = layeredPlans(arch);
   const preferred = await automaticChoice({ ...context, primary: true },
     layered.map(([name, place]) => [name, () => {
       const prepared = place();

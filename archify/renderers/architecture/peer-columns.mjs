@@ -1,6 +1,24 @@
+import { connectorPath } from '../shared/connector-style.mjs';
 import { pairedChannels, refineTracks } from '../shared/side-channels.mjs';
 import { bankShift, channelPaths, fitPorts } from './architecture-channels.mjs';
 import { labelStation, tierCards } from './layered-text.mjs';
+
+// A star needs no rank search. Keep a lone caller above the hub,
+// with two balanced banks of leaves beside it. A partially enclosing
+// frame is only usable here when the caller is its sole outsider.
+export function fanColumns({ nodes, links }) {
+  if (links.length !== nodes.length - 1) return;
+  const hub = nodes.find(n => links.every(l => l.a === n || l.b === n));
+  if (!hub) return;
+  const peers = nodes.filter(n => n !== hub);
+  const callers = peers.filter(n => n.source);
+  const entry = callers.length === 1 && !callers[0].frame && links.some(l => l.a === callers[0] && !l.repeated)
+    ? callers[0] : undefined;
+  const arms = peers.filter(n => n !== entry);
+  if (arms.some(n => n.frame !== hub.frame)) return;
+  const middle = Math.ceil(arms.length / 2);
+  return { groups: [arms.slice(0, middle), [hub], arms.slice(middle)], entry };
+}
 
 // Some diagrams describe just one service group and its dependencies.
 // Keep intact outer frames on opposite sides. Without outer frames, split
@@ -72,7 +90,7 @@ export function compactTracks({ channels, sign, gap }, boxes, space) {
   }
 }
 
-export function placePeers(arch, groups, width) {
+export function placePeers(arch, groups, width, entry) {
   const boxes = tierCards(arch.components, width, 72);
   if (!boxes) return;
   const columns = groups.map(group => group.map(n => boxes.get(n.id)));
@@ -108,9 +126,24 @@ export function placePeers(arch, groups, width) {
     for (const b of pair.bank) { b.y += delta; b.cy += delta; }
     compactTracks(pair, boxes, gap);
   }
-  const dy = 54 - Math.min(...[...boxes.values()].map(c => c.cy - heights.get(c) / 2));
-  for (const b of boxes.values()) { b.y += dy; b.cy += dy; }
-  return { boxes, router: channelPaths(channels, boxes, rim) };
+  const caller = entry && boxes.get(entry.id);
+  const edge = caller && arch.connections.find(e => e.from === caller.id);
+  const label = edge && labelStation(edge, 0);
+  const top = 54 + (caller ? caller.height + (label?.height ?? 0) + 74 : 0);
+  const cards = columns.flat();
+  const dy = top - Math.min(...cards.map(c => c.cy - heights.get(c) / 2));
+  for (const b of cards) { b.y += dy; b.cy += dy; }
+  const paths = new Map();
+  if (entry) {
+    const hub = boxes.get(edge.to);
+    Object.assign(caller, { x: hub.x, cx: hub.cx, y: 54, cy: 54 + caller.height / 2 });
+    const start = caller.y + caller.height;
+    const y = start + 18;
+    const station = label && { ...label, x: hub.cx - label.width / 2, y, lx: hub.cx, ly: y + label.height / 2 + 3 };
+    const points = [[hub.cx, start], [hub.cx, hub.y]];
+    paths.set(edge, { points, d: connectorPath(points), station, side: 'bottom', toSide: 'top' });
+  }
+  return { boxes, router: channelPaths(channels, boxes, rim, paths) };
 }
 
 // Two services that share many dependencies can face each other across

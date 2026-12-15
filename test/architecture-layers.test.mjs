@@ -74,6 +74,24 @@ test('a framed service pair faces shared dependencies without stretching either 
   assert.equal(new Set(endpoints.map(String)).size, endpoints.length);
 });
 
+test('a framed fan-out keeps the caller above a card-sized hub and shares the load between its sides', async t => {
+  const leaves = Array.from({ length: 12 }, (_, i) => 'connector' + i);
+  const { cards, boundaries: [frame], connections: [publish, ...routes] } = await layout(t, [
+    ['frontend', ['client']], ['backend', ['server', ...leaves], 'Message service'],
+  ], [['client', 'server'], ...leaves.map(id => ['server', id])]);
+  assert.ok(cards.client.y + cards.client.height < frame.y);
+  assert.equal(publish.points.length, 2);
+  assert.equal(cards.client.x, cards.server.x);
+  assert.equal(cards.server.height, cards.connector0.height);
+  assert.equal(leaves.filter(id => cards[id].x < cards.server.x).length, 6);
+  assert.equal(leaves.filter(id => cards[id].x > cards.server.x).length, 6);
+  assert.equal(new Set(routes.map(r => String(r.points[0]))).size, routes.length);
+  for (const { points, labelAt, to } of routes) {
+    assert.ok(points.length <= 4);
+    assert.ok(Math.abs(labelAt[1] - points.at(-1)[1]) < 5, to);
+  }
+});
+
 test('long request and reply labels follow separate shafts with shared stores between their callers', async t => {
   const stores = ['sql', 'objects', 'cache'];
   const consumers = ['east', 'west', 'north', 'south', 'cloud'];
