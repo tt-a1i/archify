@@ -356,7 +356,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   }
   const banks = placementStrategy === 'paired-banks' || placementStrategy === 'ordered-banks';
   const measured = banks && connections.every(canRoute)
-    ? measuredChannels(true) ?? measuredChannels(true, true) : oversized && measuredChannels();
+    ? measuredChannels(true) ?? measuredChannels(true, 'right') ?? measuredChannels(true, 'left') : oversized && measuredChannels();
   if (banks && !measured) return null;
   if (measured) {
     state.router = measured.candidate;

@@ -41,14 +41,22 @@ export async function renderFile() {
     if (workflow.schema_version === 2) {
       const trial = layoutFeedback => compileWorkflow({ ...options, twoDimensional: true, layoutFeedback });
       plans.push(['ranked-lanes', () => trial({})]);
+      const hasSpine = workflow.mainPath?.length > 1;
+      if (hasSpine) {
+        for (const spinePitch of [48, 24]) {
+          plans.push(['stepped-ranks-' + spinePitch, () => trial({ spinePitch, balanceMargins: true })]);
+        }
+      }
       if (!workflow.groups?.length && !workflow.phases?.length) {
         for (const wrap of [3, 4]) plans.push(['lanes-' + wrap, () => trial({ wrap })]);
         if (workflow.edges?.length && workflow.edges.every(e => e.from !== e.to)) {
-          for (const grid of ['bands', 'columns', 'serpentine', 'balanced', 'directions', 'adjacent', 'staggered', 'compact']) {
+          for (const grid of ['bands', 'columns', 'serpentine', 'balanced', 'directions', 'staggered', 'compact']) {
             if (grid === 'directions' && (workflow.lanes.length < 2 || workflow.lanes.length > 9)) continue;
             if (grid === 'columns' && (workflow.lanes.length < 2 || workflow.lanes.length > 5)) continue;
             plans.push(['lane-' + grid, () => trial({ grid, balanceMargins: true, allowCrossovers: true })]);
           }
+          plans.push(['single-column-rescue', () => trial({ channels: true, allowCrossovers: true })]);
+          if (hasSpine) plans.push(['stepped-rail', () => trial({ channels: true, stepped: true, allowCrossovers: true })]);
           plans.push(['split-lanes', () => trial({ paired: true, balanceMargins: true, channels: true, allowCrossovers: true })]);
         }
       } else {

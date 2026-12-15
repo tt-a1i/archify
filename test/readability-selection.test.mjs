@@ -1,0 +1,122 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { visualMetrics, visualRegressions } from '../scripts/replay-corpus.mjs';
+import { readabilityFailure } from '../archify/renderers/shared/readability-cost.mjs';
+import { bestComposition, compositionCost } from '../archify/renderers/shared/composition-choice.mjs';
+import { stationLines } from '../archify/renderers/shared/wrapped-lines.mjs';
+import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { semanticWorkflow } from '../archify/renderers/workflow/semantic-placement.mjs';
+
+const diagram = {
+  schema_version: 2, diagram_type: 'workflow', layout: { mode: 'auto' },
+  meta: { title: 'Dispatch', output: 'dispatch.html', quality_profile: 'showcase' },
+  lanes: ['start', 'process', 'done'].map(id => ({ id, label: id })),
+  nodes: ['start', 'process', 'done'].map(lane => ({ id: lane, lane, label: lane, type: 'backend' })),
+  mainPath: ['start', 'process'],
+  edges: [{ from: 'start', to: 'process', label: 'Read' }, { from: 'start', to: 'done', label: 'Cached' }],
+};
+
+test('a side branch from the entry cannot move the final lane up the page', () => {
+  assert.deepEqual(semanticWorkflow(diagram).lanes, diagram.lanes);
+  const reversed = '<svg viewBox="0 0 400 300">' + ['done', 'process', 'start'].map((id, i) =>
+    `<rect data-composition-frame-kind="lane" x="0" y="${100 * i}" width="400" height="100"/>
+    <g data-node-id="${id}"><rect x="100" y="${100 * i + 25}" width="200" height="60"/></g>`).join('') + '</svg>';
+  const metrics = visualMetrics(reversed, diagram);
+  assert.equal(metrics.laneErrors, 2);
+  assert.equal(metrics.reversals, 1);
+  assert.ok(metrics.startLag > 0.5);
+  assert.equal(readabilityFailure(metrics), 'composition/reading-order');
+});
+
+test('long conditions reserve readable stations in the actual channel drawing', () => {
+  const workflow = structuredClone(diagram);
+  const text = '记录缓存未命中且调用方允许重新校验 / verifyTransactionAgainstCurrentState'.repeat(2);
+  workflow.edges[0].label = text;
+  const parts = stationLines(text);
+  assert.equal(parts.join(''), text);
+  assert.ok(parts.length <= 4);
+  const result = compileWorkflow({ workflow, twoDimensional: true, layoutFeedback: { channels: true } });
+  assert.ok(result.ok, JSON.stringify(result.diagnostics));
+  const metrics = visualMetrics(result.svg, workflow);
+  assert.equal(metrics.labels, 2);
+  assert.ok(metrics.minRatio >= 2);
+  assert.equal(metrics.maxLines, 4);
+  assert.equal(metrics.minCard, 280);
+  assert.equal(readabilityFailure(metrics), undefined);
+  assert.ok(result.svg.includes('data-edge-label="' + text + '"'));
+});
+
+test('a thin mask fails replay even for two rows and no card movement', () => {
+  const mask = width => visualMetrics(`<svg viewBox="0 0 400 300">
+    <rect width="${width}" height="25" class="c-mask c-pill"/>
+    <text font-size="8"><tspan>verify</tspan><tspan>status</tspan></text></svg>`, diagram);
+  assert.deepEqual(visualRegressions(mask(100), mask(60)), ['strips']);
+  assert.deepEqual(visualRegressions(mask(100), mask(100)), []);
+  assert.equal(readabilityFailure(mask(48)), 'composition/edge-label-shape');
+});
+
+test('a centered stack beats a scattered grid with equal crossing counts', () => {
+  const draw = (width, coords) => compositionCost(`<svg viewBox="0 0 600 600">${coords.map(([x, y], i) =>
+    `<g data-node-id="${i}"><rect x="${x}" y="${y}" width="${width}" height="110"/></g>`).join('')}</svg>`,
+  { diagram_type: 'workflow', nodes: [], edges: [] }, { rawCrossings: 0 });
+  const compact = draw(280, [[160, 50], [160, 230], [160, 410]]);
+  const scattered = draw(200, [[0, 50], [0, 200], [400, 410]]);
+  assert.equal(bestComposition([scattered, compact]), compact);
+  assert.equal(compact.columns, 1);
+  assert.deepEqual(visualRegressions(compact, scattered), ['minCard', 'coverage', 'minQuadrant']);
+});
+
+test('an increasing rank can return to an earlier lane, but the reading axis cannot change mid-path', () => {
+  const ranked = { ...diagram, mainPath: ['start', 'process', 'done'] };
+  function measure(x) {
+    const cards = ranked.nodes.map(({ id }, i) =>
+      `<g data-node-id="${id}"><rect x="${x[i]}" y="${[0, 220, 110][i]}" width="120" height="72"/></g>`);
+    return visualMetrics(`<svg viewBox="0 0 600 400">${cards.join('')}</svg>`, ranked);
+  }
+  const forward = measure([0, 200, 400]);
+  const reversed = measure([0, 400, 200]);
+  assert.equal(forward.reversals, 0);
+  assert.equal(reversed.reversals, 1);
+  assert.ok(visualRegressions(forward, reversed).includes('reversals'));
+});
+
+test('stage order is checked against both the frames and their contents', () => {
+  const flow = { diagram_type: 'dataflow', nodes: [{ id: 'source', stage: 0 }] };
+  const measure = positions => visualMetrics(`<svg viewBox="0 0 600 240">
+    ${positions.map(x => `<rect data-composition-frame-kind="stage" x="${x}" y="0" width="250" height="200"/>`).join('')}
+    <g data-node-id="source"><rect x="50" y="50" width="120" height="70"/></g></svg>`, flow);
+  assert.deepEqual(visualRegressions(measure([0, 300]), measure([300, 0])), ['stageErrors']);
+});
+
+test('same-rank actor handoffs are possible only along a nondecreasing horizontal spine', () => {
+  const ranked = { ...diagram, mainPath: ['start', 'process', 'done'] };
+  const measure = x => visualMetrics(`<svg viewBox="0 0 500 400">
+    <g data-node-id="start"><rect x="${x}" y="200" width="120" height="72"/></g>
+    <g data-node-id="process"><rect x="210" y="100" width="120" height="72"/></g>
+    <g data-node-id="done"><rect x="210" y="0" width="120" height="72"/></g></svg>`, ranked);
+  assert.equal(measure(0).handoffs, 1);
+  assert.equal(measure(0).reversals, 0);
+  assert.equal(measure(210).reversals, 2);
+  assert.ok(measure(370).reversals > 0);
+});
+
+test('overlap of card projections does not imply a return to an earlier rank', () => {
+  const metrics = visualMetrics(`<svg viewBox="0 0 500 400">
+    <g data-node-id="start"><rect x="30" y="200" width="200" height="72"/></g>
+    <g data-node-id="process"><rect x="170" y="50" width="200" height="72"/></g></svg>`, diagram);
+  assert.equal(metrics.reversals, 0);
+});
+
+test('a returning actor can advance along the rail without reordering lanes', () => {
+  const workflow = structuredClone(diagram);
+  workflow.mainPath = ['start', 'process', 'done'];
+  workflow.lanes = [workflow.lanes[0], workflow.lanes[2], workflow.lanes[1]];
+  workflow.edges[1] = { from: 'process', to: 'done', label: 'Commit' };
+  const result = compileWorkflow({ workflow, twoDimensional: true, layoutFeedback: { channels: true, stepped: true } });
+  assert.ok(result.ok, JSON.stringify(result.diagnostics));
+  const metrics = visualMetrics(result.svg, workflow);
+  assert.equal(metrics.reversals, 0);
+  assert.equal(metrics.laneErrors, 0);
+  assert.equal(metrics.handoffs, 0);
+  assert.equal(metrics.minCard, 280);
+});

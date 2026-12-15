@@ -1,9 +1,13 @@
 import { sideChannels, pairedChannels, refineTracks, channelRoute } from '../shared/side-channels.mjs';
-import { stackCardRows, wrappedLines } from '../shared/wrapped-lines.mjs';
+import { stackCardRows, stationLines } from '../shared/wrapped-lines.mjs';
 import { connectorPath } from '../shared/connector-style.mjs';
 import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { componentTextRows } from './architecture-composition.mjs';
+import {
+  DECLARED_WIDE_REFERENCE_BODY_HORIZONTAL_PX, DECLARED_WIDE_REFERENCE_DIAGRAM_HORIZONTAL_PX,
+  DESKTOP_READABILITY_VIEWPORT, ARCHITECTURE_TEXT_FLOOR,
+} from '../shared/desktop-readability.mjs';
 import { readingFonts } from './architecture-reading.mjs';
 
 // A wide natural layout can require larger source fonts than the cards
@@ -105,17 +109,19 @@ function arrangeBanks(cards, cut, edges, frames = [], sweepRanks = false) {
 export function textChannels(components, connections, compose, frames = [], paired = false, compact = false, ordered = false) {
   // Keep primary titles to three baselines. Include the icon rail when
   // growing the card, reserving the rest of the width for both channels.
-  const width = Math.min(compact ? 216 : paired ? 280 : 352, Math.max(compact ? 196 : paired ? 260 : 340, ...components.map(c =>
+  let width = Math.min(compact ? 216 : paired ? 280 : 352, Math.max(compact ? 196 : paired ? 260 : 340, ...components.map(c =>
     Math.ceil(minimumNodeTextWidth(c.label, 14) * 1.05 / 2) + 48)));
   const depth = Math.max(0, ...components.map(c => frames.filter(f => f.wraps.includes(c.id)).length));
   const inset = depth * 36;
   const cards = groupFrames(components, frames).map(c => ({ ...c, width, height: 76 }));
   const boxes = new Map(cards.map(c => [c.id, c]));
-  const stationWidth = compact ? 76 : paired ? (depth ? 88 : 116) : depth ? 156 : 196;
+  const stationUnits = paired ? 16 : depth ? 22 : 28;
   const measure = edge => {
-    const parts = edge.label ? wrappedLines(edge.label, stationWidth, 11) : [];
+    const parts = stationLines(edge.label, stationUnits);
     const width = Math.ceil(Math.max(0, ...parts.map(line => minimumNodeTextWidth(line, 11) * 1.05)));
-    return { parts, width: width + inset + 16 + changeEdgeLabelExtraWidth(edge), height: parts.length * 16 + 6 };
+    const height = parts.length * 16 + 6;
+    const mask = Math.max(width + 16, 2 * height, parts.length > 1 ? 112 : 0);
+    return { parts, width: mask + inset + changeEdgeLabelExtraWidth(edge), height };
   };
   // Do not split a frame across banks. Prefer a cut that balances the
   // banks while keeping as many links as possible within each bank.
@@ -154,8 +160,17 @@ export function textChannels(components, connections, compose, frames = [], pair
     if (!ordered && !frames.length) arrangeBanks(cards, cut, connections);
   }
   const banks = [cards.slice(0, cut), cards.slice(cut)];
-  const { extents, channels, gap } = paired ? pairedChannels(banks, connections, measure, ordered)
+  const { extents, channels, gap } = paired ? pairedChannels(banks, connections, measure, ordered, compact)
     : sideChannels(cards, connections, measure);
+  if (compact) {
+    // Spend spare reader width on cards after measuring both outside
+    // rails, the inter-bank gutter and the scene margins.
+    const available = DESKTOP_READABILITY_VIEWPORT.width
+      - DECLARED_WIDE_REFERENCE_BODY_HORIZONTAL_PX - DECLARED_WIDE_REFERENCE_DIAGRAM_HORIZONTAL_PX;
+    const budget = available * 11 / ARCHITECTURE_TEXT_FLOOR.detail - 68;
+    width = Math.max(width, Math.min(280, Math.floor((budget - extents[0] - extents[1] - gap) / 2)));
+    for (const card of cards) card.width = width;
+  }
   let top = 36 + inset;
   for (const [index, box] of cards.entries()) {
     if (index === cut) top = 52 + inset;
@@ -166,10 +181,31 @@ export function textChannels(components, connections, compose, frames = [], pair
     if (rows.rows.title.parts?.length > 3) return;
     box.channelRows = rows;
     box.x = Math.max(extents[0], inset) + 24 + (index < cut ? 0 : width + gap);
-    box.y = top;
     box.cx = box.x + box.width / 2;
-    box.cy = top + box.height / 2;
-    top += box.height + 36 + 2 * inset;
+    if (!compact) {
+      box.y = top;
+      box.cy = top + box.height / 2;
+      top += box.height + 36 + 2 * inset;
+    }
+  }
+  if (compact) {
+    // Align opposite cards into rows, leaving staggered port baselines.
+    let y = 36 + inset;
+    for (let i = 0; i < Math.max(...banks.map(b => b.length)); i++) {
+      const pair = banks.map(b => b[i]).filter(Boolean);
+      const height = Math.max(...pair.map(c => c.height));
+      for (const [j, box] of pair.entries()) {
+        box.y = y + j * 20;
+        box.height = height;
+        box.cy = box.y + height / 2;
+      }
+      y += height + 24 + 2 * inset;
+    }
+    const bottoms = banks.map(bank => bank.at(-1).y + bank.at(-1).height);
+    for (const [i, bank] of banks.entries()) {
+      const delta = Math.floor((Math.max(...bottoms) - bottoms[i]) / 2);
+      for (const box of bank) { box.y += delta; box.cy += delta; }
+    }
   }
   if (ordered) refineTracks(channels, gap, id => boxes.get(id).cy);
   const paths = new Map();
@@ -179,7 +215,7 @@ export function textChannels(components, connections, compose, frames = [], pair
       // Station reservation includes the frame rim. Keep the actual
       // opaque caption entirely outside it.
       label.width -= inset;
-      label.lx += track.sign * inset / 2;
+      label.lx += (track.labelAtEnd ? -track.sign : track.sign) * inset / 2;
       label.x = label.lx - label.width / 2;
     }
     paths.set(edge, { points, d: connectorPath(points), station: label, side: fromSide, toSide });

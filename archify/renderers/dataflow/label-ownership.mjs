@@ -7,7 +7,7 @@ import { prepareRouteInk } from '../shared/route-proposal-clearance.mjs';
 import { conservativeHeaderTextWidth, fitCardText } from '../shared/text-fit.mjs';
 import { diagramAreaTop, layout } from './dataflow-layout.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
-import { flowLabelSize, flowLabelSplits } from './label-capacity.mjs';
+import { flowLabelSize, flowLabelSplits, flowMaskMinimum } from './label-capacity.mjs';
 
 // Match the 8px font floor and two 3.5px insets used by renderFlowLabel.
 const minimumWidth = text => Math.max(34, Math.ceil(conservativeHeaderTextWidth(text, 8, { bold: true }) + 7));
@@ -79,7 +79,10 @@ function* placements(label, [[x, y], [endX, endY]], part = 'straight') {
     : minimumWidth;
   const shapes = flowLabelSplits(label.label)
     .filter(lines => lines.every(line => line.trim().length > 1) && !/^[、，,.:;。：；！？)）]/u.test(lines[1].trimStart()))
-    .map(lines => ({ lines, width: Math.max(...lines.map(lineWidth)), height: flowLabelSize(label.relation, lines).height }))
+    .map(lines => {
+      const { height } = flowLabelSize(label.relation, lines);
+      return { lines, width: Math.max(flowMaskMinimum(height, true), ...lines.map(lineWidth)), height };
+    })
     .filter(shape => shape.width < width && shape.width + (terminal ? 0 : 8) <= Math.abs(endX - x))
     .sort((a, b) => a.width - b.width);
   for (const shape of shapes.slice(0, 2)) {

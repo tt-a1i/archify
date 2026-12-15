@@ -232,7 +232,8 @@ export function measureSemanticCard(node) {
     let extra = 0;
     for (const [key, row] of Object.entries(layout.rows)) {
       row.y += extra;
-      if (!row.length) continue;
+      const exceedsSlot = key === 'sublabel' && minimumNodeTextWidth(row.text, fonts.sublabelMinimum) > availableNodeTextWidth(width);
+      if (!row.length && !exceedsSlot) continue;
       const split = twoLineText(row, row.font, row.font, row.font, /\s+|[，。、；：]|(?<=\p{Script=Han})(?=\p{Script=Han})/gu);
       if (!split) continue;
       split.y += 8.5;
@@ -1225,7 +1226,7 @@ export function measureWorkflowNodes(workflow, layout, laneGeometry) {
     const width = node.width || (workflow.schema_version === 2 && automaticNodeWidths.get(node)) || layout.nodeW;
     const height = node.height || (node.tag ? 68 : layout.nodeH);
     const center = layout.gridCenters?.get(node.id);
-    const cx = center?.[0] ?? layout.colXs[node.col];
+    const cx = center?.[0] ?? (layout.colXs[node.col] + (layout.spineOffsets?.get(node.id) ?? 0));
     const groupHeaderH = laneGroupHeaderH(node.lane);
     const contentH = laneHeight(node.lane) - layout.laneTitleH
       - groupHeaderH - laneGroupFooterH(node.lane);

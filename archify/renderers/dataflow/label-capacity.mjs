@@ -5,11 +5,17 @@ import { rectsOverlap, segmentRectClearanceWithin } from '../shared/geometry.mjs
 import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
 
 export const FLOW_LABEL_HEIGHT = 16;
+export function flowMaskMinimum(height, wrapped) {
+  if (rendererEnv().ARCHIFY_AUTOMATIC_REFLOW !== '1') return 0;
+  return Math.max(height * 2, wrapped ? 80 : 0);
+}
+
 export function flowLabelSize(flow, lines = [flow.label]) {
   const longestLine = Math.max(...lines.map(textUnits), textUnits(flow.classification || ''));
+  const height = FLOW_LABEL_HEIGHT + 11 * (lines.length - 1 + Number(Boolean(flow.classification)));
   return {
-    width: Math.round((Math.max(34, longestLine * 4.9 + 12) + changeEdgeLabelExtraWidth(flow)) * 10) / 10,
-    height: FLOW_LABEL_HEIGHT + 11 * (lines.length - 1 + Number(Boolean(flow.classification))),
+    width: Math.round((Math.max(34, flowMaskMinimum(height, lines.length > 1), longestLine * 4.9 + 12) + changeEdgeLabelExtraWidth(flow)) * 10) / 10,
+    height,
   };
 }
 
@@ -112,10 +118,11 @@ export function callOutBlockedFlow(labels, routes, obstacles, viewBox, bottom) {
     const [x, y] = segment.start, [u, v] = segment.end;
     if (Math.hypot(u - x, v - y) < 32 || (x !== u && y !== v)) continue;
     for (const lines of shapes) {
-      const detail = flow.classification ? identifierLines(flow.classification, 12, 3) : [];
+      const detail = flow.classification ? identifierLines(flow.classification, 16, Math.max(1, 4 - lines.length)) : [];
       const size = flowLabelSize({ ...flow, classification: '' }, lines);
-      const width = Math.max(size.width, ...detail.map(line => Math.ceil(textUnits(line) * 4.9 + 12)));
       const height = size.height + detail.length * 11;
+      const width = Math.max(size.width, flowMaskMinimum(height, detail.length > 1),
+        ...detail.map(line => Math.ceil(textUnits(line) * 4.9 + 12)));
       for (const t of [0.5, 0.33, 0.67]) {
         const mx = x + (u - x) * t, my = y + (v - y) * t;
         for (const gap of [10, -10, 18, -18, 28, -28]) {

@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { TYPES } from '../archify/bin/cli/runtime.mjs';
 import { containedBy, sameEntry, sameLocation } from '../archify/renderers/shared/path-semantics.mjs';
+import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
+import { readabilityMetrics } from '../archify/renderers/shared/readability-cost.mjs';
 import { extractCanonicalSvg } from '../archify/renderers/shared/svg-bake.mjs';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -29,11 +31,16 @@ Options:
   --browser-check        Use finalize and its browser validation chain
   --json <path>          Write the complete JSON report
   --markdown <path>      Write a PR-ready Markdown report
-  --allow-diffs          Exit 0 even when outputs, metrics or diagnostics differ
+  --allow-diffs          Allow differences except errors and readability regressions
   --help                 Show this help
 
 Without --browser-check, replay uses render plus check-render-output.mjs and
 needs no browser. External inputs appear as corpus-N/<relative path> in reports.
+Visual comparisons check each delivered native SVG. New caption, card or
+order violations fail even with --allow-diffs. The comparison also fails
+when the minimum card width drops by more than 20%, entry lag increases by
+over 10 percentage points, or card coverage of the canvas or least occupied
+quadrant drops by over 5 percentage points.
 Use ./ or an absolute path for a directory. Refs run in temporary worktrees.
 `;
 
@@ -297,15 +304,46 @@ async function runChild(args, root, directory, index, signal) {
   }
 }
 
-function artifactHashes(output, type) {
+export function visualMetrics(svg, diagram) {
+  const { nodes, viewBox } = layoutReportFromSvg(svg, diagram.diagram_type);
+  if (!viewBox?.every(n => n > 0)) return null;
+  const [w, h] = viewBox;
+  const boxes = nodes.filter(n => Number.isFinite(n.x));
+  const coverage = boxes.reduce((sum, b) => sum + b.width * b.height, 0) / (w * h);
+  return { coverage, ...readabilityMetrics(svg, diagram, boxes, w, h) };
+}
+
+// Compare each delivered diagram independently. Allow small shifts as
+// breakpoints change, but never average a regression away across a corpus.
+export function visualRegressions(before, after) {
+  if (!before) return [];
+  if (!after) return ['missing-metrics'];
+  const worse = [];
+  for (const key of ['strips', 'narrowCards', 'laneErrors', 'stageErrors', 'reversals']) {
+    if (after[key] > before[key]) worse.push(key);
+  }
+  if (after.maxLines > Math.max(4, before.maxLines)) worse.push('maxLines');
+  if (after.minRatio !== null && after.minRatio < 2 && after.minRatio < before.minRatio) worse.push('minRatio');
+  if (after.minCard < 0.8 * before.minCard) worse.push('minCard');
+  if (after.startLag - before.startLag > 0.1) worse.push('startLag');
+  for (const key of ['coverage', 'minQuadrant']) {
+    if (before[key] - after[key] > 0.05) worse.push(key);
+  }
+  return worse;
+}
+
+function artifactHashes(output, input) {
   if (!fs.existsSync(output)) return { htmlSha256: null, svgSha256: null };
   const html = fs.readFileSync(output);
-  let svgSha256 = null;
-  if (type !== 'explainer') {
-    try { svgSha256 = sha256(extractCanonicalSvg(html.toString('utf8'))); }
+  let svg;
+  if (input.type !== 'explainer') {
+    try { svg = extractCanonicalSvg(html.toString('utf8')); }
     catch { /* The checker can reject an artifact without a canonical SVG. */ }
   }
-  return { htmlSha256: sha256(html), svgSha256 };
+  return {
+    htmlSha256: sha256(html), svgSha256: svg ? sha256(svg) : null,
+    visual: svg ? visualMetrics(svg, JSON.parse(fs.readFileSync(input.path, 'utf8'))) : null,
+  };
 }
 
 async function replaySide(source, input, outputRoot, { browserCheck, evidenceRepoRoot = null }, index, signal) {
@@ -388,7 +426,7 @@ async function replaySide(source, input, outputRoot, { browserCheck, evidenceRep
     if (result.exitCode !== 0 && !result.diagnosticCodes.length) {
       throw new Error(`${result.stage} exited unsuccessfully without a diagnostic`);
     }
-    Object.assign(result, artifactHashes(output, input.type));
+    Object.assign(result, artifactHashes(output, input));
     if (result.exitCode === 0 && !result.htmlSha256) throw new Error('successful replay has no HTML artifact');
     if (result.exitCode === 0 && input.type !== 'explainer' && !result.svgSha256) {
       throw new Error('successful render has no extractable canonical SVG');
@@ -409,6 +447,9 @@ function compareResults(base, candidate) {
       ? ['exitCode', 'stage', 'diagnosticCodes', 'htmlSha256', 'svgSha256', 'metrics']
       : ['exitCode'];
   const changes = fields.filter(field => !isDeepStrictEqual(base[field], candidate[field]));
+  const regressions = base.exitCode === 0 && candidate.exitCode === 0
+    ? visualRegressions(base.visual, candidate.visual) : [];
+  if (regressions.length) changes.push(...regressions.map(key => 'visual/' + key));
   const status = changes.length ? 'changed'
     : base.exitCode === 0 && candidate.exitCode === 0 ? 'identical' : 'identical-rejection';
   return { status, changes };
@@ -546,7 +587,9 @@ export async function main(args = process.argv.slice(2)) {
     const summary = report.summary;
     console.log(`Corpus replay: ${summary.identical} identical, ${summary.identicalRejection} identical rejections, ${summary.changed} changed, ${summary.error} errors, ${summary.skipped} skipped.`);
     console.log(`Duration: base ${summary.baseDurationMs} ms, candidate ${summary.candidateDurationMs} ms (${summary.durationDeltaMs >= 0 ? '+' : ''}${summary.durationDeltaMs} ms).`);
-    return options.allowDiffs && summary.error === 0 ? 0 : exitCode;
+    const regressed = report.results.filter(row => row.changes.some(c => c.startsWith('visual/')));
+    if (regressed.length) console.error(`Readability regressions in ${regressed.length} diagrams.`);
+    return options.allowDiffs && summary.error === 0 && !regressed.length ? 0 : exitCode;
   } catch (error) {
     console.error(`replay-corpus: ${error.message}`);
     if (error === controller.signal.reason) return interruptedBy === 'SIGINT' ? 130 : 143;

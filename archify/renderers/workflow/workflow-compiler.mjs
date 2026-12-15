@@ -1,4 +1,4 @@
-import { laneChannels, laneGrid, wrapLaneRanks } from './lane-channels.mjs';
+import { laneChannels, laneGrid, stepMainPath, wrapLaneRanks } from './lane-channels.mjs';
 import { automaticCrossovers } from '../shared/automatic-crossovers.mjs';
 import { usesAutomaticLayout } from '../shared/automatic-layout.mjs';
 import { semanticWorkflow } from './semantic-placement.mjs';
@@ -31,7 +31,7 @@ import {
   HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, canonicalReadableWorkflow,
   blockedLaneEntries, compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
   createWorkflowStepIndexes, documentExemptsInwardGap, fitWorkflowCards, hasAbsoluteWorkflowPins,
-  hasVerticalStack, laneHeaderWidth, measureChannelCard, measureSemanticCard, measureWorkflowNodes, placeGroupCaptions, readableGroupBounds,
+  hasVerticalStack, laneHeaderWidth, measureChannelCard, measureWorkflowNodes, placeGroupCaptions, readableGroupBounds,
   resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, verticalIntervalsOverlap,
   workflowChangeReview, workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
@@ -337,8 +337,8 @@ function compileWorkflowInternal({
   };
   if (layoutFeedback.channels || layoutFeedback.wrap || layoutFeedback.grid) {
     workflow.nodes = workflow.nodes.map(node => {
-      const card = layoutFeedback.grid ? measureChannelCard(node, layoutFeedback.grid === 'bands' ? 200 : 136)
-        : layoutFeedback.channels ? measureChannelCard(node, layoutFeedback.paired ? 148 : 280) : measureSemanticCard(node);
+      const single = layoutFeedback.channels && !layoutFeedback.paired;
+      const card = measureChannelCard(node, single ? 280 : 200);
       sourceIndexes.nodes.set(card, sourceIndexes.nodes.get(node));
       return card;
     });
@@ -352,7 +352,8 @@ function compileWorkflowInternal({
     : createLegacyLayout();
 
   if (layoutFeedback.grid) laneGrid(workflow, layout, layoutFeedback.grid);
-  if (layoutFeedback.channels) laneChannels(workflow, layout, layoutFeedback.paired);
+  if (layoutFeedback.channels) laneChannels(workflow, layout, layoutFeedback.paired, layoutFeedback.stepped);
+  if (layoutFeedback.spinePitch) stepMainPath(workflow, layout, layoutFeedback.spinePitch);
   if (layoutFeedback.wrap) wrapLaneRanks(workflow, layout, layoutFeedback.wrap);
   const changeReview = workflowChangeReview(workflow);
   let markerScales;
@@ -1326,6 +1327,19 @@ function compileWorkflowWithFeedback(options) {
   const open = withDiagnosticRecordingSuppressed(() => tryLaneEntries(original, options));
   if (open) return open;
   const input = options.workflow;
+  // A return spanning several ranks can lose its only corridor to a
+  // shorter branch. Give that return first pick before folding the lanes.
+  if (!original.ok && input?.layout?.mode === 'auto' && input.phases?.length) {
+    const conflict = layoutErrors(original).find(d => d.code === 'composition/ambiguous-corridor');
+    const index = [conflict?.subject?.index, conflict?.evidence?.otherRelationship?.index]
+      .find(i => Number.isInteger(i) && input.edges[i]?.role === 'return');
+    if (index !== undefined) {
+      const retry = withDiagnosticRecordingSuppressed(() => compileWithBypassFeedback({
+        ...options, layoutFeedback: { ...options.layoutFeedback, routeFirst: [index] },
+      }));
+      if (retry.ok) return retry;
+    }
+  }
   // Required workflow columns do not pin routes. Inspect authored edge
   // controls even when semantic placement would discard them in auto mode.
   const automatic = !original.ok && input?.schema_version === 2 && input.edges?.length
@@ -1746,7 +1760,7 @@ export function compileWorkflow({ workflow, embedded = false, qualityProfile, so
   const options = { workflow, embedded, qualityProfile, sourceEvidence, verifyRenderedSvg, twoDimensional, layoutFeedback, fixResults: new Map() };
   if (twoDimensional) {
     const trial = { ...options, discoverFixes: false };
-    if (layoutFeedback?.wrap || layoutFeedback?.paired || layoutFeedback?.grid) {
+    if (layoutFeedback?.wrap || layoutFeedback?.channels || layoutFeedback?.grid) {
       try { return compileWorkflowInternal(trial); } catch (error) {
         if (error instanceof WorkflowLayoutFeedback) return feedbackFailure(error.request);
         throw error;

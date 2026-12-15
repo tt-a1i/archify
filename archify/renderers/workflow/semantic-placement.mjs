@@ -1,25 +1,5 @@
 import { measureSemanticCard } from './workflow-layout.mjs';
 
-// Preserve lane order except for off-path lanes whose only neighbour is
-// on the spine. Put those beside their parent to keep return paths local.
-function adjacentLanes({ lanes, edges, mainPath = [] }, byId) {
-  const spine = new Set(mainPath.map(id => byId.get(id)?.lane));
-  const neighbours = new Map(lanes.map(lane => [lane.id, new Set()]));
-  for (const edge of edges) {
-    const a = byId.get(edge.from)?.lane, b = byId.get(edge.to)?.lane;
-    if (a === b) continue;
-    neighbours.get(a)?.add(b);
-    neighbours.get(b)?.add(a);
-  }
-  const parent = new Map();
-  for (const [id, peers] of neighbours) {
-    const [only] = peers;
-    if (!spine.has(id) && peers.size === 1 && spine.has(only)) parent.set(id, only);
-  }
-  return lanes.filter(lane => !parent.has(lane.id))
-    .flatMap(lane => [lane, ...lanes.filter(child => parent.get(child.id) === lane.id)]);
-}
-
 export function rankWorkflow({ nodes, edges, phases = [], mainPath = [] }) {
   const byId = new Map(nodes.map(node => [node.id, node]));
   const columns = new Map();
@@ -69,5 +49,5 @@ export function semanticWorkflow(workflow) {
     if (edge.condition) copy.label = [edge.label, edge.condition].filter(Boolean).join(' · ');
     return copy;
   });
-  return { ...workflow, nodes, edges, lanes: adjacentLanes(workflow, byId), phases };
+  return { ...workflow, nodes, edges, phases };
 }

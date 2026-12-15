@@ -1,10 +1,11 @@
+import { readabilityFailure, readabilityMetrics } from './readability-cost.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createOwnedTempDirectory } from './owned-temp-directory.mjs';
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { usesAutomaticLayout } from './automatic-layout.mjs';
 import { renderDiagramHtml } from './cli.mjs';
-import { withIsolatedDiagnosticRecording } from './diagnostics.mjs';
+import { throwDiagnosticError, withIsolatedDiagnosticRecording } from './diagnostics.mjs';
 import { layoutReportFromSvg } from './layout-report.mjs';
 import { rendererEnv } from './renderer-context.mjs';
 import { NODE_COLLECTIONS } from './node-collections.mjs';
@@ -48,14 +49,17 @@ export function compositionCost(svg, diagram, metrics) {
   const imbalance = [w, h].reduce((sum, size, axis) => sum + Math.abs(boxes.reduce((s, box) =>
     s + (centers.get(box.id)[axis] / size - 0.5) * box.width * box.height, 0)) / Math.max(1, area), 0);
   const coverage = area / (w * h);
+  const readability = readabilityMetrics(svg, diagram, boxes, w, h);
+  const empty = Math.max(0, 1 - readability.minQuadrant / Math.max(0.01, coverage));
   const crossings = metrics.rawCrossings ?? metrics.properCrossings ?? 0;
   const minFont = metrics.minProjectedNodeTextPx ?? 0;
   const n = Math.max(1, edges.length);
   const score = 34 * Math.abs(Math.log(aspect / Math.max(1.3, Math.min(1.9, aspect))))
     + 4 * Math.max(0, 12 - minFont) + 24 * crossings + 6 * bends / n
     + 10 * Math.max(0, stretch - 1) + length / (30 * n)
-    + 26 * imbalance + 20 * Math.max(0, 0.25 - coverage) + 14 * discontinuity;
-  return { score: round(score), aspect: round(aspect), minFont: round(minFont), crossings, bends,
+    + 40 * imbalance + 360 * Math.max(0, 0.3 - coverage) + 14 * discontinuity
+    + 90 * empty ** 2 + 120 * (readability.startLag ?? 0) + 24 * (readability.handoffs ?? 0);
+  return { ...readability, score: round(score), aspect: round(aspect), minFont: round(minFont), crossings, bends,
     stretch: round(stretch), length: round(length), coverage: round(coverage), imbalance: round(imbalance),
     discontinuity: round(discontinuity), columns: new Set([...centers.values()].map(p => Math.round(p[0]))).size };
 }
@@ -119,8 +123,9 @@ export async function automaticChoice({ diagram, template, sourceEvidence }, pla
         continue;
       }
       Object.assign(row, compositionCost(result.svg, diagram, checked.composition.metrics));
-      if (!Number.isFinite(row.score) || (row.columns === 1 && nodes.length > 2 && type !== 'tree')) {
-        row.rejected = 'single-column';
+      const failure = readabilityFailure(row);
+      if (failure || !Number.isFinite(row.score)) {
+        row.rejected = failure ?? 'invalid-cost';
         continue;
       }
       passing.push({ row, result, html });
@@ -151,6 +156,11 @@ export async function automaticChoice({ diagram, template, sourceEvidence }, pla
       diagram, template, sourceEvidence, diagramType: type, meta: diagram.meta, cards: diagram.cards, svg: selected.svg,
     });
     const cost = compositionCost(selected.svg, diagram, checkRenderOutputHtml(html).composition.metrics);
+    const failure = readabilityFailure(cost);
+    if (failure) {
+      const message = 'No automatic composition met the card, caption and reading-order requirements.';
+      throwDiagnosticError(message, [{ code: failure, message, subject: { diagramType: type }, evidence: cost }]);
+    }
     strategy = cost.columns === 1 ? 'single-column-rescue' : 'legacy-rescue';
     candidates.push({ strategy, ...cost });
   }

@@ -53,3 +53,15 @@ export function stackCardRows(layout, height, title, detail) {
   layout.sigil.y = layout.rows.title.y - 4 - layout.sigil.badgeSize / 3;
   return required;
 }
+
+// Reserve a readable station before assigning tracks. Four lines is a
+// ceiling, not a reason to truncate a condition or compress the font.
+export function stationLines(text, preferredUnits = 16) {
+  if (!text) return [];
+  const length = layoutUnits(text);
+  for (let units = Math.max(16, preferredUnits, Math.ceil(length / 4)); units < length; units++) {
+    const lines = identifierLines(text, units, 4);
+    if (lines.length > 1) return lines;
+  }
+  return [text];
+}

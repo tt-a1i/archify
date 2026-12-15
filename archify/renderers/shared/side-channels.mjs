@@ -67,14 +67,15 @@ export function channelRoute(track, from, to) {
   const side = sign > 0 ? 'right' : 'left';
   const sx = from.cx + sign * from.width / 2, sy = from.cy + start, ty = to.cy + end;
   const points = [[sx, sy], [x, sy], [x, ty], [to.cx + (track.across ? -sign : sign) * to.width / 2, ty]];
-  const lx = sx + sign * (width / 2 + 20);
-  const label = { lx, ly: sy + 3, x: lx - width / 2, y: sy - height / 2, width, height, parts };
+  const [anchor, baseline] = track.labelAtEnd ? points.at(-1) : points[0];
+  const lx = anchor + (track.labelAtEnd ? -sign : sign) * (width / 2 + 20);
+  const label = { lx, ly: baseline + 3, x: lx - width / 2, y: baseline - height / 2, width, height, parts };
   return { fromSide: side, toSide: track.across ? (sign > 0 ? 'left' : 'right') : side, points, label };
 }
 
 // Two facing banks. Local traffic stays on the outside of its bank and
 // inter-bank links share a central gutter with separate label rails.
-export function pairedChannels(banks, edges, measure, ordered = false) {
+export function pairedChannels(banks, edges, measure, ordered = false, sharedRail = false) {
   const column = new Map(banks.flatMap((bank, i) => bank.map(n => [n.id, i])));
   const channels = new Map();
   const reserves = [0, 0];
@@ -91,14 +92,19 @@ export function pairedChannels(banks, edges, measure, ordered = false) {
         track.sign *= -1;
         track.across = true;
         cross.push(track);
-        reserves[i] = Math.max(reserves[i], track.width + 40);
+        // Both directions can share one label rail. Reserve the mask
+        // on the arrival port when travelling towards that bank.
+        const rail = sharedRail === 'right' ? 1 : sharedRail ? 0 : i;
+        track.labelAtEnd = rail !== i;
+        reserves[rail] = Math.max(reserves[rail], track.width + (sharedRail ? 32 : 40));
+        if (sharedRail) reserves[1 - rail] = 24;
       } else {
         track.lo = Math.min(order.get(edge.from), order.get(edge.to));
         track.hi = Math.max(order.get(edge.from), order.get(edge.to));
         local.push(track);
       }
     }
-    const rail = Math.max(0, ...local.map(t => t.width)) + 36;
+    const rail = Math.max(0, ...local.map(t => t.width)) + (sharedRail ? 32 : 36);
     local.sort((a, b) => a.hi - a.lo - (b.hi - b.lo));
     local.forEach((track, index) => {
       track.distance = Math.max(rail, ...local.slice(0, index).filter(p =>
@@ -125,7 +131,7 @@ export function pairedChannels(banks, edges, measure, ordered = false) {
       ports.sort((a, b) => across ? peer(a) - peer(b)
         : Math.sign(offset(a)) - Math.sign(offset(b)) || offset(b) - offset(a)
           || Math.sign(offset(a)) * (b.distance - a.distance));
-      const pitch = t => t.edge.from === node.id ? t.height + 16 : 24;
+      const pitch = t => (t.labelAtEnd ? t.edge.to : t.edge.from) === node.id ? t.height + 16 : 24;
       const total = ports.reduce((sum, t) => sum + pitch(t), 0);
       node.height = Math.max(node.height, total + 16);
       let y = -total / 2;
