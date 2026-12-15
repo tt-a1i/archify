@@ -25,7 +25,11 @@ export function locality(index, session, results, groups, matches, positive = se
   const n = docs.length;
   if (subjects && /集群|后台进程|系统全貌|各(?:个)?服务|微服务|整体架构|(?<!子)系统架构|部署|\b(?:cluster|deployment|microservices|overview|system architecture)\b/i.test(positive)) return;
   const fields = new Map();
-  const title = new Set(tokens(clauses[0]?.text ?? session.question));
+  // Questions in English include scaffolding that also occurs in code.
+  // Preserve the name of the feature, but don't give "which" or "while"
+  // the same weight as an actual declaration or a translated concept.
+  const title = new Set(tokens(clauses[0]?.text ?? session.question).filter(word => !subjects ||
+    (results.terms.has(word) && !/^(?:why|where|when|who|which|while|my|please|would|could|you|into|through|behind|using|each|components?|services?|architecture)$/.test(word))));
   function register(word, multiplier) {
     if (word.length < 3 || exclude.has(word)) return;
     const base = stem(word);
@@ -188,9 +192,10 @@ export function locality(index, session, results, groups, matches, positive = se
 // Without resolved calls, follow a rare filename mention and its other
 // collaborators. For a compound name like BillingClient, "billing" in
 // another controller can also point to the concrete route or repository.
-function weightArchitecture({ docs, postings }, files, question, terms) {
-  const ui = /前端|\b(?:frontend|ui)\b/i.test(question);
+function weightArchitecture({ docs, postings, sites }, files, question, terms) {
+  const ui = /前端|界面|页面|网页|\b(?:frontend|ui|web page|rendering)\b/i.test(question);
   const service = /(?:controller|resource|provider|service|client|server|handler|processor|repository|storage|store|worker|queue|consumer|router)s?\./i;
+  const ingress = /(?:^|\/)(?:api|rpc|grpc|views?|routes?|controllers?|handlers?|endpoints?)(?:[./_-]|$)|(?:Controller|Resource|Handler)\./i;
   const callers = new Float64Array(files.length), targets = new Float64Array(files.length);
   const edges = [], domainVotes = new Float64Array(files.length);
   for (const [id, file] of files.entries()) {
@@ -226,14 +231,19 @@ function weightArchitecture({ docs, postings }, files, question, terms) {
     const scale = (service.test(files[from].path) ? 1.5 : 1) * (service.test(files[to].path) ? 0.8 : 0.3);
     targets[to] = Math.max(targets[to], vote * scale);
   }
+  for (const [file, , kind] of sites) {
+    const f = files[file];
+    if (f?.unbound && kind === 'boundary') f.boundary = true;
+  }
   for (const [id, file] of files.entries()) {
     if (!file?.base) continue;
     file.weight += callers[id] * 0.5 + targets[id] + domainVotes[id];
     const { base, unbound } = file;
     if (unbound && tokens(base).some(t => terms.has(t)) && !service.test(file.path)) file.weight *= 1 + 2 / Math.sqrt(file.ids.length);
     if (/^(?:main|program|application|app|server|bootstrap)$/i.test(base)) file.weight *= 2.5;
-    if (!ui && /(?:^|\/)(?:static|assets|scripts|tools|\.[^/]+|public|resources|src-ui|web[_/]src|app\/hooks)(?:\/|$)|\.[jt]sx$/i.test(file.path)) file.weight *= 0.28;
+    if (!ui && /(?:^|\/)(?:static|assets|scripts|tools|\.[^/]+|public|resources|src-ui|web[_/]src|app\/hooks|presenters?|templates?|formatters?)(?:\/|$)|\.[jt]sx$/i.test(file.path)) file.weight *= 0.28;
     if (service.test(file.path)) file.weight *= unbound ? 2.5 : 1.2;
     if (!unbound && file.pathScore && /(?:^|\/)(?:services?|models?|server|backend|actions?|handlers?)\//i.test(file.path)) file.weight *= 1.3;
+    if (file.boundary && ingress.test(file.path)) file.weight *= 1.6;
   }
 }

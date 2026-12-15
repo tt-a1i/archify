@@ -1,4 +1,4 @@
-import { architectureWords, naturalArchitecture, splitRequest } from './architecture-query.mjs';
+import { architectureText, architectureWords, naturalArchitecture, splitRequest } from './architecture-query.mjs';
 import { components } from './boundaries.mjs';
 import { traceRequests } from './dispatch.mjs';
 import { locality } from './locality.mjs';
@@ -61,8 +61,8 @@ export function search(index, session) {
   const coverage = session.coverage ?? [{ id: 'Q1', text: session.question }];
   const groups = session.hints ?? hints(session.terms, coverage);
   const allowed = paths.map(p => inSubtree(p, session.scope ?? '.'));
-  const clauses = coverage.map(q => query(q.text));
   const natural = naturalArchitecture(session);
+  const clauses = coverage.map(q => query(natural ? architectureText(q.text) : q.text));
   const [positive, negative = ''] = splitRequest(session.question);
   const literal = new Set(tokens(positive));
   const exclude = new Set(tokens(negative).filter(t => !literal.has(t)));
@@ -71,6 +71,7 @@ export function search(index, session) {
   let subjects;
   if (natural) {
     const include = architectureWords(positive);
+    for (const word of include) exclude.delete(word);
     for (const word of architectureWords(negative)) {
       if (!include.has(word) && !literal.has(word)) exclude.add(word);
     }
@@ -98,7 +99,7 @@ export function search(index, session) {
   for (const clause of clauses) for (const t of exclude) clause.delete(t);
   const terms = new Set(clauses.flatMap(c => [...c]));
   const explicit = new Set();
-  const question = [session.question, ...groups.all].join(' ');
+  const question = [natural ? positive : session.question, ...groups.all].join(' ');
   const weight = paths.map(({ path }, i) => {
     if (!allowed[i]) return 0;
     if (question.includes(path)) { explicit.add(i); return 1; }
@@ -279,7 +280,7 @@ export function search(index, session) {
   const identifiers = new Set(subject.match(/[A-Za-z_]\w*/g));
   const concrete = entries.length || (natural && explicit.size)
     || docs.some(d => allowed[d.file] && identifiers.has(d.name) && /[a-z][_A-Z]/.test(d.name));
-  const localOrder = !concrete && locality(index, session, result, groups, matches, subject);
+  const localOrder = !concrete && locality(index, session, result, groups, matches, natural ? architectureText(subject) : subject);
   if (localOrder) {
     result.focused = true;
     result.ranked = localOrder;

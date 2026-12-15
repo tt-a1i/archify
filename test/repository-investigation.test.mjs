@@ -1028,6 +1028,23 @@ test('a focused request shows a call from another module even when the subject f
   assert.doesNotMatch(markdown, /dirty|retired/);
 });
 
+test('paraphrased English and traditional Chinese requests select different modules in the same tree', async t => {
+  const { root, invoke } = project(t, {
+    'help.txt': 'Edit the page here.\n'.repeat(3000),
+    'collaboration/Rooms.cs': 'class Rooms { void Join() { replica.attach(); } }',
+    'orders/queue/Inbox.cs': 'class Inbox { void Receive() { ledger.append(); } }',
+  });
+  for (const [brief, code] of [
+    ['Show how several people edit a page together.', 'replica.attach()'],
+    ['請畫出訂單佇列從接收到處理的流程。', 'ledger.append()'],
+  ]) {
+    const result = await invoke('draft', 'architecture', '--repo-root', root, '--brief', brief);
+    const markdown = fs.readFileSync(result.evidenceFile, 'utf8');
+    assert.ok(markdown.includes(code), brief);
+    assert.ok(markdown.includes(brief.slice(0, -1)));
+  }
+});
+
 test('draft directs graph authors to compact build or full native finalize without inventing an inventory', async t => {
   const { root, cwd, invoke } = project(t);
   const result = await runCli(['draft', 'workflow', '--repo-root', root, '--brief', 'order, save'],
