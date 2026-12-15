@@ -223,6 +223,7 @@ export async function renderFile() {
       svg: renderSvg(),
       cards: diagram.cards,
       sourceEvidence,
+      diagram,
       layoutReport: buildLayoutReport,
     });
   }

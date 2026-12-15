@@ -788,6 +788,7 @@ export async function renderFile() {
       svg: renderSvg(),
       cards: wf.cards,
       sourceEvidence,
+      diagram: wf,
       layoutReport: buildLayoutReport,
     });
   }

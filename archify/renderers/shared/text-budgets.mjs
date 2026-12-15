@@ -9,6 +9,8 @@ function budget(width, lines, floor) {
   return lines * Math.floor(width / (floor * nodeTextFit.widthFactor));
 }
 
+export const detailGuidance = 'Optional node or relationship string for the full condition. Cite label and detail together.';
+
 export function textBudgets(type) {
   const title = type === 'architecture' ? budget(340 - nodeTextFit.horizontalPadding, 2, 12)
     : type === 'lifecycle' ? budget(212, 1, 12) : budget(144, 2, 12);
@@ -32,7 +34,9 @@ export function overBudgetText(diagram) {
     const units = textUnits(value), maxUnits = limits[role];
     if (units <= maxUnits) return;
     const id = item.id ?? (item.from != null ? `${item.from} → ${item.to}` : `${collection}[${index}]`);
-    const action = 'Shorten the wording or move detail to explanation or cards where supported. Preserve every fact and condition. Edit text only.';
+    const action = (relations.includes(collection) || collection === NODE_COLLECTIONS[type] && role !== 'member')
+      ? `Choose a short form yourself. Keep ≤${maxUnits} units on canvas, move the rest to /${collection}/${index}/detail. Preserve the full condition and any existing detail. Edit text only.`
+      : 'Shorten the wording or move detail to explanation or cards where supported. Preserve every fact and condition. Edit text only.';
     result.push({
       code: 'text/over-budget', severity: 'error',
       message: `${role} on "${id}" uses ${units} text units (maximum ${maxUnits}). ${action}`,
@@ -52,7 +56,7 @@ export function overBudgetText(diagram) {
         inspect(collection, item, i, 'label', 'heading');
       } else {
         inspect(collection, item, i, type === 'timeline' ? 'title' : type === 'waterfall' ? 'name' : 'label', 'title');
-        inspect(collection, item, i, ['timeline', 'waterfall'].includes(type) ? 'detail' : 'sublabel', 'sublabel');
+        inspect(collection, item, i, 'sublabel', 'sublabel');
         inspect(collection, item, i, 'tag', 'tag');
         for (const key of ['attributes', 'methods']) {
           if (Array.isArray(item[key])) item[key].forEach((row, j) =>

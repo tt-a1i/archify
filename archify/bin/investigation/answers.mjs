@@ -51,11 +51,12 @@ function graph(session, answers, references, evidenceById) {
   const candidates = new Set(session.facts.map(f => f.id));
   const accepted = new Set();
   const edges = answers.facts.map(entry => {
-    fields(entry, ['id', 'from', 'to', 'label', 'variant', 'candidate', 'evidence', ...(workflow ? ['role', 'condition'] : [])], 'fact');
+    fields(entry, ['id', 'from', 'to', 'label', 'detail', 'variant', 'candidate', 'evidence', ...(workflow ? ['role', 'condition'] : [])], 'fact');
     const { candidate, evidence, ...edge } = entry;
     text(edge.label, 'fact label');
     check(roles.has(edge.from) && roles.has(edge.to), `Unknown endpoint in ${edge.id}. Reference roles by id.`);
-    references(evidence);
+    const sources = references(evidence);
+    if (edge.detail) edge.sources = sources;
     if (candidate !== undefined) {
       check(candidates.has(candidate), `Unknown candidate ${candidate}.`);
       accepted.add(candidate);
@@ -85,7 +86,7 @@ function graph(session, answers, references, evidenceById) {
   }
   const lanes = new Map();
   const nodes = answers.roles.map(entry => {
-    fields(entry, ['id', 'label', 'type', 'sublabel', 'tag', 'evidence', ...(workflow ? ['lane'] : [])], 'role');
+    fields(entry, ['id', 'label', 'detail', 'type', 'sublabel', 'tag', 'evidence', ...(workflow ? ['lane'] : [])], 'role');
     const { lane, evidence, ...role } = entry;
     text(role.label, 'role label');
     const sources = references(evidence);
@@ -146,12 +147,12 @@ function inventoryBody(session, answers, references, meta) {
     for (const link of links) check(ids.has(link.to), `Include target ${link.to} of ${link.from}.`);
   } else {
     items = answers.items;
-    for (const item of items) fields(item, ['id', 'evidence', ...itemFields[type], ...(session.draft && type === 'waterfall' ? ['status'] : [])], 'item');
+    for (const item of items) fields(item, ['id', 'evidence', 'detail', ...itemFields[type], ...(session.draft && type === 'waterfall' ? ['status'] : [])], 'item');
     links = answers.relationships ?? [];
     check(Array.isArray(links), 'relationships must be a list.');
     const properties = type === 'erd' ? ['fromCardinality', 'toCardinality', 'fromOptional', 'toOptional'] : ['kind'];
     for (const link of links) {
-      fields(link, ['id', 'from', 'to', 'label', 'evidence', ...properties], 'relationship');
+      fields(link, ['id', 'from', 'to', 'label', 'detail', 'evidence', ...properties], 'relationship');
       check(ids.has(link.from) && ids.has(link.to), 'Relationship has an unknown endpoint.');
     }
   }
@@ -164,8 +165,8 @@ function inventoryBody(session, answers, references, meta) {
   }
   const body = { [NODE_COLLECTIONS[type]]: items.map(({ evidence, ...item }) => ({ ...item, sources: references(evidence) })) };
   if (relations) body.relationships = links.map(({ evidence, ...link }) => {
-    references(evidence);
-    return link;
+    const sources = references(evidence);
+    return link.detail ? { ...link, sources } : link;
   });
   return body;
 }

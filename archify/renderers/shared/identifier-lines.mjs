@@ -1,4 +1,5 @@
-import { esc, textUnits } from './utils.mjs';
+import { layoutUnits } from './glyph-fit.mjs';
+import { esc } from './utils.mjs';
 
 const words = new Intl.Segmenter('und', { granularity: 'word' });
 const glyphs = new Intl.Segmenter('und', { granularity: 'grapheme' });
@@ -7,11 +8,11 @@ const glyphs = new Intl.Segmenter('und', { granularity: 'grapheme' });
 // words and identifier components; use graphemes only for oversized atoms.
 export function identifierLines(value, units, maxLines = 3) {
   if (!value) return [];
-  if (textUnits(value) <= units || textUnits(value) > units * maxLines) return [value];
+  if (layoutUnits(value) <= units || layoutUnits(value) > units * maxLines) return [value];
   const result = [];
   let line = '';
   function append(token) {
-    if (line && textUnits(line + token) > units) {
+    if (line && layoutUnits(line + token) > units) {
       result.push(line);
       line = '';
     }
@@ -19,7 +20,7 @@ export function identifierLines(value, units, maxLines = 3) {
   }
   for (const { segment } of words.segment(value)) {
     for (const token of segment.split(/(?<=[/._-])|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/u)) {
-      if (textUnits(token) <= units) append(token);
+      if (layoutUnits(token) <= units) append(token);
       else for (const glyph of glyphs.segment(token)) append(glyph.segment);
     }
   }

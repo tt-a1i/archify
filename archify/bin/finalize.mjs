@@ -1228,6 +1228,9 @@ export async function runFinalize({
   // cached notice here with the caller's environment and hand it down.
   const deliverEnv = { ...env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' };
   if (receipt.layoutMode === 'automatic' && quality === 'showcase') deliverEnv.ARCHIFY_AUTOMATIC_REFLOW = '1';
+  if (needsBrowser && receipt.layoutMode === 'automatic' && quality === 'showcase') {
+    deliverEnv.ARCHIFY_MEASURE_GLYPHS = '1';
+  }
   delete deliverEnv[UPDATE_NOTICE_ENV];
   try {
     const notice = await resolveNotice({ env, optOut: !updateNotice });

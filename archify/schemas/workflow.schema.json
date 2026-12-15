@@ -318,6 +318,7 @@
           "label"
         ],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
           "change": {
             "$ref": "common.schema.json#/$defs/changeStatus"
           },
@@ -391,6 +392,8 @@
           "to"
         ],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
+          "sources": { "$ref": "common.schema.json#/$defs/sourceReferences" },
           "change": {
             "$ref": "common.schema.json#/$defs/changeStatus"
           },

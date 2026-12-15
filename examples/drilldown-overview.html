@@ -2888,6 +2888,29 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       text-align: center;
     }
 
+
+    .semantic-passport-detail.has-claim,
+    .claim-preview {
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+      color: var(--text);
+      font-size: max(12px, 0.8rem);
+      line-height: 1.5;
+      max-height: 30vh;
+      overflow: auto;
+    }
+    .claim-preview {
+      position: fixed;
+      inset-inline-end: 1rem;
+      bottom: 1rem;
+      max-width: min(32rem, 85vw);
+      padding: 0.75rem;
+      background: var(--panel);
+      border: 1px solid var(--text-muted);
+      border-radius: 0.6rem;
+      z-index: 50;
+      pointer-events: none;
+    }
     /* Diagram Guide keeps the artifact's growing reader vocabulary
        discoverable without widening the permanent control bar. It derives
        honest counts at runtime and delegates every action to an existing
@@ -9418,6 +9441,56 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             edgeMatches.reduce(function (count, match) { return count + match.elements.length; }, 0);
       }
 
+      // Only the export grows. Keep the reader's viewBox and all diagram
+      // coordinates intact, including the origin of auto-cropped diagrams.
+      function exportBounds(svg, clone) {
+        var vb = svg.viewBox.baseVal;
+        var seen = new Set();
+        var y = vb.y + vb.height;
+        var width = Math.max(vb.width, 320);
+        var measure;
+        svg.querySelectorAll('[data-node-id][data-node-detail],[data-edge-key][data-edge-detail]').forEach(function (item) {
+          var node = item.hasAttribute('data-node-id');
+          var prefix = node ? 'data-node-' : 'data-edge-';
+          var key = item.getAttribute(prefix + (node ? 'id' : 'key'));
+          if (seen.has(prefix + key)) return;
+          seen.add(prefix + key);
+          if (!measure) {
+            measure = document.createElement('canvas').getContext('2d');
+            measure.font = '13px ' + getComputedStyle(svg).fontFamily;
+          }
+          var identity = node ? key : (item.getAttribute('data-edge-id') || '#' + (Number(key) + 1)) +
+            ' · ' + item.getAttribute('data-edge-from') + ' → ' + item.getAttribute('data-edge-to');
+          var claim = [identity, item.getAttribute(prefix + 'label'), item.getAttribute(prefix + 'detail')].filter(Boolean).join(' — ');
+          y += 8;
+          function addLine(line) {
+            y += 19;
+            if (!clone) return;
+            var text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            text.setAttribute('x', vb.x + 16);
+            text.setAttribute('y', y);
+            text.style.cssText = 'white-space:pre;font-size:13px;fill:var(--text)';
+            text.textContent = line;
+            clone.appendChild(text);
+          }
+          (seen.size + '. ' + claim).split(/\r?\n/).forEach(function (paragraph) {
+            var line = '';
+            Array.from(paragraph).forEach(function (glyph) {
+              if (line && measure.measureText(line + glyph).width > width - 40) {
+                addLine(line);
+                line = '';
+              }
+              line += glyph;
+            });
+            addLine(line);
+          });
+        });
+        if (!seen.size) return vb;
+        var height = y + 16 - vb.y;
+        if (clone) clone.setAttribute('viewBox', [vb.x, vb.y, width, height].join(' '));
+        return { x: vb.x, y: vb.y, width: width, height: height };
+      }
+
       function serializeSvg(scale, opts) {
         // scale: multiplier (integer unless the figure is oversized) for intrinsic SVG pixel dimensions used by
         // the raster path. Defaults to 1 (natural size) for SVG download.
@@ -9440,7 +9513,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
 
         var canonicalStateClean = cleanExportClone(clone);
 
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg, clone);
         var finiteSvgDimensions = Number.isFinite(vb.x) && Number.isFinite(vb.y) &&
           Number.isFinite(vb.width) && Number.isFinite(vb.height) && vb.width > 0 && vb.height > 0;
         var routeStateClean = opts.routeSnapshot
@@ -9854,6 +9927,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           const kind = tone(rect, 'c-') || attr(group, 'data-node-kind') || 'external';
           const id = 'node-' + attr(group, 'data-node-id');
           const card = paintedRect(rect, id, kind, sketch ? 'hachure' : 'solid');
+          const detail = attr(group, 'data-node-detail');
+          if (detail) card.customData = { detail };
           const labels = parts.filter(el => el.tagName === 'text');
           const heading = labels.find(el => attr(el, 'data-node-label') !== null) || labels[0];
           const label = changeLabel(attr(group, 'data-change'), attr(group, 'data-node-label'), heading);
@@ -9865,7 +9940,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           // and duration. The full timing description stays on the bar.
           if (attr(group, 'data-waterfall-start') !== null && timeAxis && heading) {
             card.groupIds = ['row-' + id];
-            card.customData = { sublabel };
+            card.customData = { ...card.customData, sublabel };
             const row = box(parts.find(el => has(el, 'wf-row')));
             const x = finite(attr(heading, 'x')) - 6;
             const cell = add('rectangle', 'operation-' + id, {
@@ -9987,6 +10062,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             startArrowhead, endArrowhead, roundness: { type: 2 }, elbowed, ...edgePaint(path, group),
           });
           const label = labels[0];
+          if (key('data-edge-detail')) edge.customData = { detail: key('data-edge-detail') };
           const lines = [changeLabel(key('data-change'), key('data-edge-label'), label)];
           for (const extra of labels.slice(1)) {
             // The classification moves with the Dataflow label. Use its semantic
@@ -10273,7 +10349,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         // rasterized at target resolution natively; drawImage draws at natural
         // size — no upsampling blur.
         var svg = document.querySelector('.diagram-container svg');
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg);
         var layout = figureLayout(vb);
         var scale = pickSafeScale(layout.width, layout.height);
         var data = serializeSvg(scale, { figure: true });
@@ -10348,7 +10424,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var reachSnapshot = options.reachSnapshot || null;
         if (routeSnapshot && reachSnapshot) return Promise.reject(exportError('viewer.export.error.variantsCombined'));
         var svg = document.querySelector('.diagram-container svg');
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg);
         var sourceScale = Math.min(2, pickSafeScale(vb.width, vb.height));
         var data = serializeSvg(sourceScale, { routeSnapshot: routeSnapshot, reachSnapshot: reachSnapshot, figure: true });
         if (!data.canonicalStateClean) return Promise.reject(exportError('viewer.export.error.viewerState'));
@@ -10514,7 +10590,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
         var fps = Math.max(1, Number(options.fps) || MOTION_FPS);
         var svg = document.querySelector('.diagram-container svg');
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg);
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
         var governor = Archify.motionGovernor;
@@ -12728,11 +12804,51 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function toggleExplanation() {
         return chip.getAttribute('data-explaining') === 'true' ? !closeExplanation() : openExplanation();
       }
+      // One read-only preview for keyboard and pointer exploration. The
+      // selected claim remains scrollable in the passport after activation.
+      var detailPreview;
+      function previewDetail(element) {
+        var value = element && (element.getAttribute('data-node-detail') || element.getAttribute('data-edge-detail'));
+        if (!value) {
+          if (detailPreview) detailPreview.hidden = true;
+          return;
+        }
+        if (!detailPreview) {
+          detailPreview = document.createElement('div');
+          detailPreview.className = 'claim-preview';
+          detailPreview.setAttribute('aria-hidden', 'true');
+          document.body.appendChild(detailPreview);
+        }
+        detailPreview.textContent = value;
+        detailPreview.hidden = false;
+      }
+      if (svg.querySelector('[data-node-detail],[data-edge-detail]')) {
+        ['pointerover', 'focusin'].forEach(function (event) {
+          svg.addEventListener(event, function (e) {
+            previewDetail(e.target.closest('[data-node-detail],[data-edge-detail]'));
+          });
+        });
+        ['pointerout', 'focusout'].forEach(function (event) {
+          svg.addEventListener(event, function () { previewDetail(null); });
+        });
+        nodes().forEach(function (node) {
+          if (node.hasAttribute('data-node-detail')) node.setAttribute('aria-description', node.getAttribute('data-node-detail'));
+        });
+      }
+      function showClaim(node, edge) {
+        var caption = node && node.getAttribute('data-node-sublabel');
+        var value = edge ? edge.getAttribute('data-edge-detail') : node && node.getAttribute('data-node-detail');
+        detail.classList.toggle('has-claim', !!value);
+        if (value) detail.setAttribute('tabindex', '0');
+        else detail.removeAttribute('tabindex');
+        detail.scrollTop = 0;
+        setPassportValue(detail, [caption, value && !(caption || '').endsWith(value) ? value : ''].filter(Boolean).join('\n'));
+      }
       function renderPassport(id, node) {
         closeExplanation({ restoreFocus: false });
         clearPayload();
         if (explainBtn) explainBtn.hidden = !explanationFor(id);
-        setPassportValue(detail, node.getAttribute('data-node-sublabel'));
+        showClaim(node);
         setPassportValue(kind, viewerKindLabel(node.getAttribute('data-node-kind') || 'node'));
         setPassportValue(context, node.getAttribute('data-node-context'));
         setPassportValue(tag, node.getAttribute('data-node-tag'));
@@ -13194,6 +13310,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (directPreviewTimer) window.clearTimeout(directPreviewTimer);
         directPreviewTimer = null;
         removeRelationshipPulse();
+        if (activeRelationshipPreview) previewDetail(null);
         activeRelationshipPreview = null;
         svg.removeAttribute('data-relationship-preview-active');
         svg.removeAttribute('data-relationship-direct-active');
@@ -13243,6 +13360,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         });
         button.setAttribute('data-preview-active', 'true');
         if (!chip.hidden && options.direct !== true) chip.setAttribute('data-relationship-previewing', 'true');
+        var record = relationshipRecordForKey(key);
+        if (record && record.edge.hasAttribute('data-edge-detail')) previewDetail(record.edge);
         activeRelationshipPreview = button;
         renderRelationshipPulse(key);
         placeRelationshipLens();
@@ -13317,6 +13436,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         });
         revealPinnedRelationship(record);
         renderPayload(record);
+        if (record.edge.hasAttribute('data-edge-detail')) {
+          previewDetail(null);
+          showClaim(null, record.edge);
+        }
         if (options.updateUrl !== false && record.id) {
           try { history.replaceState(null, '', location.pathname + location.search + '#relation=' + encodeURIComponent(record.id)); } catch (_) {}
         }
@@ -13352,6 +13475,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           target.setAttribute('tabindex', index === 0 ? '0' : '-1');
           target.setAttribute('aria-pressed', 'false');
           target.setAttribute('aria-describedby', relationshipHelp.id);
+          var claim = record.edge.getAttribute('data-edge-detail');
+          if (claim) {
+            target.setAttribute('data-edge-detail', claim);
+            target.setAttribute('aria-description', claim);
+          }
           var description = viewerText('viewer.passport.relationship.inspect', {
             index: index + 1,
             total: records.length,
@@ -13496,6 +13624,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             button.setAttribute('data-relationship-key', relationship.key);
             button.setAttribute('data-relationship-from', relationship.from);
             button.setAttribute('data-relationship-to', relationship.to);
+            var record = relationshipRecordForKey(relationship.key);
+            if (record && record.edge.hasAttribute('data-edge-detail')) {
+              button.setAttribute('aria-description', record.edge.getAttribute('data-edge-detail'));
+            }
             if (relationship.id) button.setAttribute('data-relationship-id', relationship.id);
             button.setAttribute('aria-label', viewerText('viewer.passport.relationship.row', {
               group: group.label,
@@ -14290,6 +14422,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         overlay.setAttribute('aria-hidden', 'true');
         var related = Object.create(null);
         var seen = {};
+        var claims = [selected.getAttribute('data-node-detail')];
         var counts = { out: 0, in: 0, loop: 0 };
         related[id] = true;
 
@@ -14303,6 +14436,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (!seen[key]) {
             seen[key] = true;
             counts[direction] += 1;
+            if (edge.hasAttribute('data-edge-detail')) claims.push([edge.getAttribute('data-edge-label'), edge.getAttribute('data-edge-detail')].filter(Boolean).join(' — '));
           }
           related[from] = true;
           related[to] = true;
@@ -14337,7 +14471,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             in: counts.in,
             loops: counts.loop ? viewerText('viewer.intent.loops', { count: counts.loop }) : '',
             total: total
-          });
+          }) + claims.filter(Boolean).map(function (claim) { return ' · ' + claim; }).join('');
         }
         return true;
       }
@@ -16870,12 +17004,22 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           brand: brand,
           sources: sources,
           links: connectionsFor(id),
-          search: (id + ' ' + label + ' ' + type + ' ' + sublabel + ' ' + context + ' ' + tag + ' ' + sourceSearch + ' ' + text).toLowerCase() + ' ' + brand.toLowerCase(),
+          search: (id + ' ' + (node.getAttribute('data-node-detail') || '') + ' ' + label + ' ' + type + ' ' + sublabel + ' ' + context + ' ' + tag + ' ' + sourceSearch + ' ' + text).toLowerCase() + ' ' + brand.toLowerCase(),
           node: node
         };
       }
 
       var items = Array.from(svg.querySelectorAll('[data-node-id]'), itemFor);
+      var detailedEdges = new Map();
+      svg.querySelectorAll('[data-edge-key][data-edge-detail]').forEach(function (edge) {
+        var key = edge.getAttribute('data-edge-key');
+        var endpoints = edge.getAttribute('data-edge-from') + ' → ' + edge.getAttribute('data-edge-to');
+        var label = edge.getAttribute('data-edge-label') || endpoints;
+        var id = '#' + (edge.getAttribute('data-edge-id') || key);
+        var value = edge.getAttribute('data-edge-detail');
+        detailedEdges.set(id, { id: id, key: key, label: label, type: 'relationship', links: 1,
+          sublabel: value, context: endpoints, search: [label, id, endpoints, value].join(' ').toLowerCase() });
+      });
       function refreshNode(node) {
         var index = items.findIndex(item => item.node === node);
         if (index < 0) return;
@@ -16899,7 +17043,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
 
       function availableItems() {
-        if (!context.allowedIds) return items.slice();
+        if (!context.allowedIds) return context.kind === 'focus' ? items.concat(Array.from(detailedEdges.values())) : items.slice();
         return items.filter(function (item) { return context.allowedIds.indexOf(item.id) !== -1; });
       }
 
@@ -16912,6 +17056,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
 
       function select(id) {
+        var edge = detailedEdges.get(id);
+        if (edge && context.kind === 'focus') {
+          close({ restoreFocus: false });
+          return Archify.focus.inspectRelationship(edge.key, { toggle: false });
+        }
         var item = items.find(function (candidate) { return candidate.id === id; });
         if (!item) return false;
         // The Node Index also calls select() while the Finder is closed.
@@ -17330,7 +17479,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
               id: edge.getAttribute('data-edge-id') || '',
               from: edge.getAttribute('data-edge-from'),
               to: edge.getAttribute('data-edge-to'),
-              label: edge.getAttribute('data-edge-label') || ''
+              label: [edge.getAttribute('data-edge-label'), edge.getAttribute('data-edge-detail')].filter(Boolean).join(' — ')
             };
           })
         };
@@ -17454,7 +17603,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           }
           item.className = 'route-probe-node';
           item.textContent = nodeLabel(byId[id], id);
-          item.title = nodeLabel(byId[id], id) + ' · ' + id;
+          var claim = [byId[id].getAttribute('data-node-detail'),
+            index && activeEdges[index - 1] ? activeEdges[index - 1].getAttribute('data-edge-detail') : ''].filter(Boolean).join(' · ');
+          item.title = [nodeLabel(byId[id], id), id, claim].filter(Boolean).join(' · ');
+          if (claim) item.setAttribute('aria-description', claim);
           if (index === 0) item.setAttribute('data-endpoint', 'start');
           if (index === ids.length - 1 && ids.length > 1) item.setAttribute('data-endpoint', 'end');
           path.appendChild(item);

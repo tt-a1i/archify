@@ -131,6 +131,7 @@
           "stage"
         ],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
           "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
           "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
           "id": {
@@ -192,6 +193,8 @@
           "label"
         ],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
+          "sources": { "$ref": "common.schema.json#/$defs/sourceReferences" },
           "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
           "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
           "payload": { "$ref": "common.schema.json#/$defs/payload" },

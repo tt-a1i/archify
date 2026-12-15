@@ -1100,6 +1100,7 @@ export async function renderFile() {
       svg: renderSvg(),
       cards: tl.cards,
       sourceEvidence,
+      diagram: tl,
       layoutReport: buildLayoutReport,
     });
   }

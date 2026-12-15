@@ -109,6 +109,7 @@
         overlay.setAttribute('aria-hidden', 'true');
         var related = Object.create(null);
         var seen = {};
+        var claims = [selected.getAttribute('data-node-detail')];
         var counts = { out: 0, in: 0, loop: 0 };
         related[id] = true;
 
@@ -122,6 +123,7 @@
           if (!seen[key]) {
             seen[key] = true;
             counts[direction] += 1;
+            if (edge.hasAttribute('data-edge-detail')) claims.push([edge.getAttribute('data-edge-label'), edge.getAttribute('data-edge-detail')].filter(Boolean).join(' — '));
           }
           related[from] = true;
           related[to] = true;
@@ -156,7 +158,7 @@
             in: counts.in,
             loops: counts.loop ? viewerText('viewer.intent.loops', { count: counts.loop }) : '',
             total: total
-          });
+          }) + claims.filter(Boolean).map(function (claim) { return ' · ' + claim; }).join('');
         }
         return true;
       }

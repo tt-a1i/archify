@@ -889,6 +889,7 @@ export async function renderFile() {
       svg: renderSvg(),
       cards: tree.cards,
       sourceEvidence,
+      diagram: tree,
       layoutReport: buildLayoutReport,
     });
   }

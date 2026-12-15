@@ -670,10 +670,10 @@
           relation: relation,
           edges: edges,
           edgeKeys: edges.map(storyEdgeKey),
-          edgeLabels: edges.map(function (edge) { return edge.getAttribute('data-edge-label') || ''; }).filter(function (value, edgeIndex, values) {
+          edgeLabels: edges.map(function (edge) { return [edge.getAttribute('data-edge-label'), edge.getAttribute('data-edge-detail')].filter(Boolean).join(' — '); }).filter(function (value, edgeIndex, values) {
             return value && values.indexOf(value) === edgeIndex;
           }),
-          responsibility: node ? (node.getAttribute('data-node-sublabel') || '') : '',
+          responsibility: node ? [node.getAttribute('data-node-sublabel'), node.getAttribute('data-node-detail')].filter(Boolean).join(' — ') : '',
           context: node ? (node.getAttribute('data-node-context') || '') : ''
         };
       }

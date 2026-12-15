@@ -117,7 +117,7 @@ function nativeGraph(session, answers) {
   const { type, repository } = session;
   check(repository, 'A supported origin is required.');
   const nodes = answers.roles.map(row => {
-    fields(row, ['id', 'label', 'type', 'sublabel', 'evidence', ...(type === 'dataflow' ? ['lane'] : [])], 'node');
+    fields(row, ['id', 'label', 'detail', 'type', 'sublabel', 'evidence', ...(type === 'dataflow' ? ['lane'] : [])], 'node');
     const { evidence, ...node } = row;
     const sources = evidence.map(id => {
       const { path, line, end_line } = session.evidence.find(e => e.id === id);
@@ -126,8 +126,12 @@ function nativeGraph(session, answers) {
     return { type: type === 'lifecycle' ? 'active' : 'backend', ...node, sources };
   });
   const edges = answers.facts.map(row => {
-    fields(row, ['id', 'label', 'from', 'to', 'variant', 'evidence', ...(type === 'sequence' ? ['note'] : [])], 'fact');
+    fields(row, ['id', 'label', 'detail', 'from', 'to', 'variant', 'evidence', ...(type === 'sequence' ? ['note'] : [])], 'fact');
     const { evidence, ...edge } = row;
+    if (edge.detail) edge.sources = evidence.map(id => {
+      const { path, line, end_line } = session.evidence.find(e => e.id === id);
+      return { path, ...(line ? { line, end_line } : {}) };
+    });
     return edge;
   });
   const meta = { title: answers.title, locale: answers.locale, output: type + '.html', quality_profile: 'showcase', repository };
@@ -270,7 +274,7 @@ export async function compilePatch(original, patch) {
   const { title, locale } = { ...defaults(session), ...patch };
   const answers = { title, locale, revision: session.revision, coverage };
   if (graph) {
-    // Native edges cannot carry sources. Keep the caller declaration and
+    // Short edges without detail historically have no sources. Keep the caller declaration and
     // surface its delivered static call sites within the three-source limit.
     const sources = new Map(session.evidence.map(e => [e.id, e]));
     for (const fact of facts) {

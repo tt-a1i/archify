@@ -16,6 +16,7 @@
 // `minimum` font sizes are not, because renderers set node text at different
 // sizes.
 
+import { layoutUnits } from './glyph-fit.mjs';
 import { resolveNodeDrilldowns } from './svg-semantics.mjs';
 import { textUnits, SIGIL_BADGE_SIZE } from './utils.mjs';
 
@@ -31,7 +32,7 @@ export const nodeTextFit = {
 // floored at `minimum` — below that the text is no longer legible and the
 // caller should be reporting a problem instead.
 export function fittedNodeFontSize(text, width, preferred, minimum) {
-  const units = Math.max(1, textUnits(text));
+  const units = Math.max(1, layoutUnits(text));
   const available = Math.max(1, width - nodeTextFit.horizontalPadding);
   const fitted = Math.min(preferred, available / (units * nodeTextFit.widthFactor));
   return Math.max(minimum, Math.floor(fitted * 10) / 10);
@@ -41,7 +42,7 @@ export function fittedNodeFontSize(text, width, preferred, minimum) {
 // `width - nodeTextFit.horizontalPadding` to decide whether shrink-to-fit can
 // rescue it.
 export function minimumNodeTextWidth(text, minimum) {
-  return textUnits(text) * minimum * nodeTextFit.widthFactor;
+  return layoutUnits(text) * minimum * nodeTextFit.widthFactor;
 }
 
 // Available text width inside a box of `width`.

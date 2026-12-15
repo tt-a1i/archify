@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { detailGuidance, textBudgets } from '../../renderers/shared/text-budgets.mjs';
 import path from 'node:path';
 
 // These are small shape examples. The renderer defaults include finished
@@ -40,16 +41,17 @@ export function draftGuide(root, type) {
   const definitions = Object.fromEntries(commonFields.filter(key =>
     refs.includes(`"common.schema.json#/$defs/${key}"`)).map(key => [key, common[key]]));
   return {
-    ok: true, mode: 'draft', type,
+    ok: true, mode: 'draft', type, textBudgets: textBudgets(type), detail: detailGuidance,
     checklist: section('first draft checks'), instructions: section(type),
     examplePath, example: JSON.parse(read(examplePath)),
     schemaPath, schema, definitions,
   };
 }
 
-export function formatDraftGuide({ checklist, instructions, examplePath, example, schemaPath, schema, definitions }) {
+export function formatDraftGuide({ textBudgets, detail, checklist, instructions, examplePath, example, schemaPath, schema, definitions }) {
   return [
     checklist, instructions,
+    `Text budgets (units) ${JSON.stringify(textBudgets)}\ndetail — ${detail}`,
     `Shape example (${examplePath})\n${JSON.stringify(example)}`,
     `${schemaPath}\n${JSON.stringify(schema)}`,
     `Selected schemas/common.schema.json $defs\n${JSON.stringify(definitions)}`,

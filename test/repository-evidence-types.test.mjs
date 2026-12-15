@@ -458,3 +458,27 @@ test('workflow migration verifies and preserves pinned source evidence before re
   assert.match(invalid.stdout, /repository-evidence\/line-out-of-range/);
   assert.deepEqual(fs.readFileSync(output), trusted);
 });
+
+test('a relationship claim binds label and detail to the same pinned ranges', async t => {
+  const data = fixture(t, TYPES[0]);
+  const edge = data.diagram.connections[0];
+  edge.label = '`route`';
+  edge.detail = 'Use `store` only after routing';
+  edge.sources = [{ path: 'src/router.js', line: 1 }];
+  const output = path.join(data.root, 'claims.html');
+  async function deliver() {
+    data.write();
+    return runFast(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
+  }
+  const missing = await deliver();
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stdout, /repository-evidence\/uncited-symbol/);
+  edge.sources.push({ path: 'src/store.js', line: 1 });
+  const valid = await deliver();
+  assert.equal(valid.status, 0, valid.stdout);
+  const evidence = evidencePayload(fs.readFileSync(output, 'utf8'));
+  assert.equal(evidence.claims[0].text, edge.label + ' — ' + edge.detail);
+  assert.equal(evidence.claims[0].sources.length, 2);
+  edge.sources[0].line = 2;
+  assert.match((await deliver()).stdout, /repository-evidence\/uncited-symbol/);
+});

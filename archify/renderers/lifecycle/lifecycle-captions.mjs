@@ -1,5 +1,6 @@
+import { layoutUnits } from '../shared/glyph-fit.mjs';
 import { identifierLines } from '../shared/identifier-lines.mjs';
-import { esc, textUnits } from '../shared/utils.mjs';
+import { esc } from '../shared/utils.mjs';
 import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
 
 export const LABEL_FONT = 10;
@@ -13,7 +14,7 @@ let words;
 // punctuation together. An indivisible token still costs its full width.
 function wrap(text, limit) {
   if (!text) return [];
-  const units = textUnits(text);
+  const units = layoutUnits(text);
   if (units <= limit) return [text];
   if (units > MAX_LINES * limit) return null;
   words ??= new Intl.Segmenter('und', { granularity: 'word' });
@@ -30,7 +31,7 @@ function wrap(text, limit) {
   for (let end = 1; end < breaks.length; end++) {
     for (let start = end - 1; start >= 0; start--) {
       const line = text.slice(breaks[start], breaks[end]);
-      const width = textUnits(line);
+      const width = layoutUnits(line);
       if (width > limit && start !== end - 1) break;
       const count = best[start].count + 1;
       const cost = best[start].cost + (width - limit) ** 2;
@@ -56,9 +57,9 @@ export function measureCaption(edge, maxWidth = Infinity, identifiers = false, l
     const wider = available > 0 && maxWidth < MAX_WRAP_WIDTH ? Math.min(MAX_WRAP_WIDTH, Math.ceil(maxWidth * 1.25)) : Infinity;
     return measureCaption(edge, wider);
   }
-  const labelWidth = Math.ceil(padding + Math.max(0, ...labels.map(line => textUnits(line) * LABEL_FONT * 0.6)));
+  const labelWidth = Math.ceil(padding + Math.max(0, ...labels.map(line => layoutUnits(line) * LABEL_FONT * 0.6)));
   // Reserve 0.4em for spaces in proportional notes, 0.6em per other unit.
-  const noteWidth = line => (textUnits(line) * 0.6 - (line.match(/ /g)?.length ?? 0) * 0.2) * NOTE_FONT;
+  const noteWidth = line => (layoutUnits(line) * 0.6 - (line.match(/ /g)?.length ?? 0) * 0.2) * NOTE_FONT;
   const width = Math.max(labelWidth, Math.ceil(padding + Math.max(0, ...notes.map(noteWidth))));
   const height = count => 16 + Math.max(0, count - 1) * LINE_STEP;
   return { width, height: height(labels.length + notes.length), labels, notes, read: { width: labelWidth, height: height(labels.length) } };

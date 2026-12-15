@@ -1,6 +1,7 @@
+import { layoutUnits } from './glyph-fit.mjs';
 import { identifierLines } from './identifier-lines.mjs';
 import { fitCardText } from './text-fit.mjs';
-import { textUnits } from './utils.mjs';
+
 
 // Preserve the separator on the preceding line so the text content remains
 // identical for copy, search and export. Prefer breaks between words.
@@ -10,16 +11,16 @@ export function wrappedLines(text, width, font) {
   const lines = [];
   let line = '';
   for (const token of text.match(/\s+|[\p{Letter}\p{Number}_]+|./gu) ?? []) {
-    if (textUnits(line + token) * font * 0.63 <= width) {
+    if (layoutUnits(line + token) * font * 0.63 <= width) {
       line += token;
       continue;
     }
-    if (line && textUnits(token) * font * 0.63 <= width) {
+    if (line && layoutUnits(token) * font * 0.63 <= width) {
       lines.push(line);
       line = '';
     }
     for (const glyph of token) {
-      if (line && textUnits(line + glyph) * font * 0.63 > width) {
+      if (line && layoutUnits(line + glyph) * font * 0.63 > width) {
         lines.push(line);
         line = '';
       }

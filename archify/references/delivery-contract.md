@@ -837,7 +837,11 @@ including repeated crossings and shared-endpoint paths.
 | Heading | 180 × 1 | 10 | 30 |
 | Member name | 240 × 1 | 10 | 40 |
 
-These are drafting budgets. A passing layout needs no edits. When an automatic layout fails on text exceeding its role budget, `text/over-budget` gives the element, field path, actual count and limit. In an editable candidate, shorten only that text or move supporting detail to an explanation or card if the schema allows it. Preserve conditions, names, facts and evidence. Never edit geometry. A failure within budget remains an engine issue. Frozen candidates stay unchanged.
+All ten native types accept optional plain-text `detail` on nodes (including events and spans) and explicit relationships (including messages and transitions). Name the branch on the canvas, then give its full condition in `detail`. Preserve any existing detail. Treat both fields as one claim when checking facts and citing inspected sources. Repository sources verify locations and line ranges. Authors must verify that those locations support the wording. The reader can focus, hover or search for the claim. Static exports include numbered details and the SVG description retains the claim.
+
+Automatic Showcase finalization with browser checks can retry a failed text layout using Chromium’s measured glyph advances at the display floors. The resulting layout must still pass every gate. The engine never truncates a label.
+
+These are drafting budgets. A passing layout needs no edits. When an automatic layout fails on text exceeding its role budget, `text/over-budget` gives the element, field path, actual count and limit. In an editable candidate, choose a short form within the stated limit and keep the full condition in the same element’s `detail`. Preserve conditions, names, facts and evidence. Never edit geometry. A failure within budget remains an engine issue. Frozen candidates stay unchanged.
 
 ### Measuring automatic text capacity
 

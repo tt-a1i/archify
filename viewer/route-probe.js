@@ -109,7 +109,7 @@
               id: edge.getAttribute('data-edge-id') || '',
               from: edge.getAttribute('data-edge-from'),
               to: edge.getAttribute('data-edge-to'),
-              label: edge.getAttribute('data-edge-label') || ''
+              label: [edge.getAttribute('data-edge-label'), edge.getAttribute('data-edge-detail')].filter(Boolean).join(' — ')
             };
           })
         };
@@ -233,7 +233,10 @@
           }
           item.className = 'route-probe-node';
           item.textContent = nodeLabel(byId[id], id);
-          item.title = nodeLabel(byId[id], id) + ' · ' + id;
+          var claim = [byId[id].getAttribute('data-node-detail'),
+            index && activeEdges[index - 1] ? activeEdges[index - 1].getAttribute('data-edge-detail') : ''].filter(Boolean).join(' · ');
+          item.title = [nodeLabel(byId[id], id), id, claim].filter(Boolean).join(' · ');
+          if (claim) item.setAttribute('aria-description', claim);
           if (index === 0) item.setAttribute('data-endpoint', 'start');
           if (index === ids.length - 1 && ids.length > 1) item.setAttribute('data-endpoint', 'end');
           path.appendChild(item);

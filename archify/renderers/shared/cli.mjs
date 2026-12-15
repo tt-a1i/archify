@@ -3,6 +3,7 @@ import { softwareNoticesHtml } from './software-notices.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { withElementDetails } from './element-details.mjs';
 import { applyTemplate, renderCards } from './utils.mjs';
 import { validateSchema } from './validator.mjs';
 import { verifyRepositoryEvidence } from './repository-evidence.mjs';
@@ -112,6 +113,8 @@ export function loadDiagram({
     throwOutputError(error, path.resolve(cwd, outputRequest.requestedOutput || outputRequest.authoredOutput || outputRequest.defaultOutput));
   }
   outputPathGuards().set(outPath, outputRequest);
+  const context = rendererContext();
+  if (context?.env.ARCHIFY_MEASURE_GLYPHS === '1') context.measurement = { diagram, template };
   return { diagram, template, outPath, sourceEvidence };
 }
 
@@ -247,7 +250,7 @@ export function renderDiagramHtml({ template, diagramType, meta, svg, cards, sou
   return applyTemplate(template, {
     title: meta.title,
     subtitle: meta.subtitle,
-    svg,
+    svg: withElementDetails(svg, diagramType, diagram),
     cards: renderCards(cards),
     locale: meta.locale,
     visualPreset: meta.visual_preset || 'classic',

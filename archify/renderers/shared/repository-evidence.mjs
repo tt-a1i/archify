@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { RELATIONSHIP_COLLECTIONS } from './diagram-semantics.mjs';
+import { claimText } from './element-details.mjs';
 import { NODE_COLLECTIONS } from './node-collections.mjs';
 import { throwDiagnosticError, withDiagnosticRecordingSuppressed } from './diagnostics.mjs';
 import { sameEntry } from './path-semantics.mjs';
@@ -171,21 +173,26 @@ export function verifyRepositorySourceAnchors(repoRoot, anchors) {
   }
 }
 
+
 function evidenceNodes(diagramType, diagram) {
   const collection = NODE_COLLECTIONS[diagramType];
   if (!collection) return null;
-  return { collection, nodes: Array.isArray(diagram?.[collection]) ? diagram[collection] : [] };
+  const entries = [collection, RELATIONSHIP_COLLECTIONS[diagramType]].flatMap(key =>
+    key && Array.isArray(diagram?.[key])
+      ? diagram[key].map((node, nodeIndex) => ({ node, nodeIndex, collection: key }))
+      : []);
+  return { collection, entries };
 }
 
 export function hasRepositoryEvidence(diagramType, diagram) {
   const authored = evidenceNodes(diagramType, diagram);
   if (!authored) return false;
-  return Boolean(diagram?.meta?.repository) || authored.nodes.some((node) => Array.isArray(node?.sources) && node.sources.length);
+  return Boolean(diagram?.meta?.repository) || authored.entries.some(({ node }) => Array.isArray(node?.sources) && node.sources.length);
 }
 
 export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
   if (!hasRepositoryEvidence(diagramType, diagram)) return null;
-  const { collection, nodes: authoredNodes } = evidenceNodes(diagramType, diagram);
+  const { collection, entries: authoredNodes } = evidenceNodes(diagramType, diagram);
 
   const repository = diagram.meta?.repository;
   if (!repository) evidenceFailure('repository-evidence/repository-required', 'Repository evidence requires /meta/repository.', {
@@ -314,7 +321,7 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
   // check still runs in source order in the verification loop below, so a
   // citation the batch cannot answer for never reorders the diagnostics.
   const citedObjects = new Map();
-  for (const [nodeIndex, node] of authoredNodes.entries()) {
+  for (const { nodeIndex, node, collection } of authoredNodes) {
     if (!Array.isArray(node.sources) || node.sources.length === 0) continue;
     for (const [sourceIndex, authored] of node.sources.entries()) {
       const at = `/${collection}/${nodeIndex}/sources/${sourceIndex}`;
@@ -331,9 +338,10 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
   const prefetchedBlobs = prefetchBlobs(realRoot, citedObjects);
 
   const nodes = Object.create(null);
+  const claims = [];
   const sourceDiagnostics = [];
   let referenceCount = 0;
-  for (const [nodeIndex, node] of authoredNodes.entries()) {
+  for (const { nodeIndex, node, collection } of authoredNodes) {
     if (!Array.isArray(node.sources) || node.sources.length === 0) continue;
     // `componentId` shipped with the architecture-only path; keep it beside the
     // type-neutral `nodeId` so existing agent handling stays valid.
@@ -341,6 +349,7 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
       ? { diagramType, collection, nodeId: node.id, componentId: node.id }
       : { diagramType, collection, nodeId: node.id };
     const verified = [];
+    const symbols = new Set(node.detail ? [...claimText(node).matchAll(/`([^`]+)`/g)].map(match => match[1]) : []);
     const revision = nodeRevision(node);
     for (const [sourceIndex, authored] of node.sources.entries()) {
       const at = `/${collection}/${nodeIndex}/sources/${sourceIndex}`;
@@ -422,7 +431,15 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
                 : `reread ${source.path} (${lineCount} lines) and cite the lines that show the fact`],
             });
           }
+          if (symbols.size) {
+            const excerpt = content.stdout.split('\n').slice(source.line - 1, requestedLine).join('\n');
+            for (const symbol of symbols) {
+              const escaped = symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+              if (new RegExp('(?<![\\w$])' + escaped + '(?![\\w$])').test(excerpt)) symbols.delete(symbol);
+            }
+          }
         }
+        symbols.delete(source.path);
         // A directory proves only the pinned tree path exists. Do not expand
         // its descendants or imply that every file under it was inspected.
         if (objectType === 'tree') source.kind = 'directory';
@@ -444,12 +461,23 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
         }
       }
     }
-    nodes[node.id] = verified;
+    if (symbols.size && verified.length === node.sources.length) {
+      sourceDiagnostics.push({
+        code: 'repository-evidence/uncited-symbol', severity: 'error',
+        subject: { ...nodeSubject, path: `/${collection}/${nodeIndex}/sources` },
+        message: `The label and detail claim symbols absent from the cited lines: ${[...symbols].join(', ')}.`,
+        supportedFixes: ['Cite the pinned line ranges containing each backtick-quoted symbol.'],
+      });
+    }
+    if (collection === NODE_COLLECTIONS[diagramType]) nodes[node.id] = verified;
+    if (node.detail || collection !== NODE_COLLECTIONS[diagramType]) {
+      claims.push({ path: `/${collection}/${nodeIndex}`, text: claimText(node), sources: verified });
+    }
   }
   if (sourceDiagnostics.length) {
     throwDiagnosticError(sourceDiagnostics[0].message, sourceDiagnostics);
   }
-  if (referenceCount === 0) {
+  if (!Object.keys(nodes).length) {
     evidenceFailure('repository-evidence/source-required', `/meta/repository requires at least one /${collection} source reference.`, {
       subject: { path: '/meta/repository', diagramType, collection },
       supportedFixes: [`add at least one verified /${collection} source or remove repository metadata`],
@@ -469,5 +497,6 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
     },
     referenceCount,
     nodes,
+    ...(claims.length ? { claims } : {}),
   };
 }

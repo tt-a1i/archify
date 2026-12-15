@@ -104,6 +104,7 @@
         "additionalProperties": false,
         "required": ["id", "type", "label"],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
           "id": { "$ref": "common.schema.json#/$defs/id" },
           "type": { "$ref": "common.schema.json#/$defs/componentType" },
           "label": { "type": "string", "minLength": 1 },
@@ -160,6 +161,8 @@
         "additionalProperties": false,
         "required": ["from", "to"],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
+          "sources": { "$ref": "common.schema.json#/$defs/sourceReferences" },
           "id": { "$ref": "common.schema.json#/$defs/id" },
           "from": { "$ref": "common.schema.json#/$defs/id" },
           "to": { "$ref": "common.schema.json#/$defs/id" },
