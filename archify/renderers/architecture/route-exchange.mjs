@@ -158,14 +158,10 @@ function shiftNeighbor(edge, plan, fixed) {
   }
 }
 
-export function assignRoutes(plan) {
-  const count = new Map();
-  for (const { edge } of plan) {
-    for (const id of [edge.from, edge.to]) count.set(id, (count.get(id) ?? 0) + 1);
-  }
+export function assignRoutes(plan, neighbors) {
   // Route the most constrained hub connections first. Bound the *total*
   // number of retries, including every branch of a failed port exchange.
-  const rank = p => Math.cbrt(p.routes.length) / (count.get(p.edge.from) * count.get(p.edge.to));
+  const rank = p => Math.cbrt(p.routes.length) / (neighbors.get(p.edge.from).length * neighbors.get(p.edge.to).length);
   plan.sort((a, b) => rank(a) - rank(b));
   plan.forEach((edge, i) => { edge.index = i; });
   let budget = Math.min(240, plan.length * 10);

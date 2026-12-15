@@ -83,6 +83,17 @@ function exits([x, y], [u, v], c) {
     || (y === v && (x === c.x ? u < x : x === c.x + c.width && u > x));
 }
 
+function horizontalPorts(a, direction) {
+  const quarter = (direction || 1) * Math.round(a.width / 4);
+  const corner = (direction || 1) * (a.width / 2 - 14);
+  return [0, quarter, -quarter, corner, -corner];
+}
+
+function verticalPorts(a, b) {
+  const border = Math.floor(Math.min(a.height, b.height) / 2 - 8);
+  return [0, border, -border];
+}
+
 // Generate only orthogonal paths that approach the correct face, with
 // room for rounded corners, a visible marker and a caption on this path.
 function routes(a, b, label, scene) {
@@ -90,11 +101,8 @@ function routes(a, b, label, scene) {
   const dx = Math.sign(b.cx - a.cx), dy = Math.sign(b.cy - a.cy);
   const sx = a.cx + dx * a.width / 2, ex = b.cx - dx * b.width / 2;
   const sy = a.cy + dy * a.height / 2, ey = b.cy - dy * b.height / 2;
-  const quarter = (dx || 1) * Math.round(a.width / 4);
-  const corner = (dx || 1) * (a.width / 2 - 14);
-  const xs = [0, quarter, -quarter, corner, -corner];
-  const border = Math.floor(Math.min(a.height, b.height) / 2 - 8);
-  const faces = [0, border, -border];
+  const xs = horizontalPorts(a, dx);
+  const faces = verticalPorts(a, b);
   const portCost = ([x, y], card) => x === card.x || x === card.x + card.width
     ? (dy ? 5 : 0) + Math.abs(y - card.cy) / 3 : Math.abs(x - card.cx) / 12;
 
@@ -206,6 +214,19 @@ function side(tip, next) {
 }
 
 export function routeLayers({ boxes, rows }, edges, frames) {
+  const peers = new Map([...boxes.keys()].map(id => [id, []]));
+  for (const { from, to } of edges) {
+    peers.get(from).push(boxes.get(to));
+    peers.get(to).push(boxes.get(from));
+  }
+  // Two edges cannot leave through the same port. All cards have the
+  // same width, but a shorter neighbor may introduce extra side ports.
+  // Leave overloaded tiers to the bank router before searching for paths.
+  for (const [id, neighbors] of peers) {
+    const box = boxes.get(id);
+    const sides = new Set(neighbors.flatMap(peer => verticalPorts(box, peer)));
+    if (neighbors.length > 2 * (horizontalPorts(box, 1).length + sides.size)) return;
+  }
   const scene = {
     ...obstacles(boxes, frames),
     xTracks: axisTracks(boxes.values(), false),
@@ -220,7 +241,7 @@ export function routeLayers({ boxes, rows }, edges, frames) {
     if (!options.length) return;
     plan.push({ edge, label, routes: options });
   }
-  if (!assignRoutes(plan)) return;
+  if (!assignRoutes(plan, peers)) return;
   const paths = new Map();
   for (const { edge, label, choice: { points, slot } } of plan) {
     const station = slot && { ...label, x: slot.left, y: slot.top,
