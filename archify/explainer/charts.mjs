@@ -1,3 +1,4 @@
+import { chartSeriesPlan } from './chart-series.mjs';
 import { PeleError, detectType, parse, register, render } from './vendor/pele/core.js';
 import pie from './vendor/pele/diagrams/pie.js';
 import xychart from './vendor/pele/diagrams/xychart.js';
@@ -163,24 +164,193 @@ function forceVerticalHeader(text) {
   return text.slice(0, frontMatter) + rewritten;
 }
 
-function chartDrawnHorizontal(svg, model, text) {
-  if (model?.orientation === 'horizontal') return true;
-  if (model?.orientation === 'vertical') return false;
+// `unknown` means the header could not be checked. That still skips the vertical fitter, and it
+// does not count as a horizontal chart that should grow.
+function chartDirection(svg, model, text) {
+  if (model?.orientation === 'horizontal') return 'horizontal';
+  if (model?.orientation === 'vertical') return 'vertical';
   const pinned = forceVerticalHeader(text);
-  if (pinned === text) return true;
+  if (pinned === text) return 'unknown';
   try {
-    return uprightCjkAxisTitle(render(pinned, CHART_RENDER_OPTIONS).svg) !== svg;
+    return uprightCjkAxisTitle(render(pinned, CHART_RENDER_OPTIONS).svg) !== svg ? 'horizontal' : 'vertical';
   } catch (error) {
     // A rewritten header that no longer parses leaves the direction unknown, so leave the chart alone.
     if (!(error instanceof PeleError)) throw error;
-    return true;
+    return 'unknown';
   }
+}
+
+function horizontalCategoryLabels(svg) {
+  const group = /<g class="pele-axis-labels"[^>]*>[\s\S]*?<\/g>/u.exec(svg);
+  if (!group) return [];
+  return [...group[0].matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/gu)].flatMap(match => {
+    const lines = [...match[2].matchAll(/<tspan\b[^>]*>([^<]*)<\/tspan>/gu)].map(line => line[1]);
+    if (lines.length) return [lines.join('')];
+    return /\btext-anchor="end"/u.test(match[1]) ? [match[2]] : [];
+  });
+}
+
+// Pele wraps a long label at spaces into tspan lines, so wrapped and authored lines only match
+// once all whitespace is ignored.
+const labelKey = text => text.replace(/\s+/gu, '');
+
+function horizontalCategoriesFit(svg, categories) {
+  const fontSize = Number(/<g class="pele-axis-labels"[^>]*\bfont-size="([\d.]+)"/u.exec(svg)?.[1]);
+  if (!fontSize) return true;
+  const counts = new Map();
+  for (const label of horizontalCategoryLabels(svg)) {
+    const key = labelKey(label);
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  for (const category of categories) {
+    const mark = labelKey(labelLines(category, fontSize).map(line => xmlText(line.text)).join(''));
+    if (!mark) continue;
+    const have = counts.get(mark) ?? 0;
+    if (have < 1) return false;
+    counts.set(mark, have - 1);
+  }
+  return true;
+}
+
+function chartOptions(height, width) {
+  return {
+    ...CHART_RENDER_OPTIONS,
+    config: { ...CHART_RENDER_OPTIONS.config, xyChart: { ...CHART_RENDER_OPTIONS.config.xyChart, width, height } },
+  };
+}
+
+// Pele drops every Rth category once a row is shorter than the label. Its stride test uses the
+// whole plot, so R times that plot is much taller than the names need. Search the shortest height
+// that puts every name back. The shared 260px chart size stays in place for charts that already fit.
+function renderHorizontalRoom(text, svg, categories) {
+  const axis = /<path class="pele-axis" d="M[\d.-]+,([\d.-]+)V([\d.-]+)/u.exec(svg);
+  const height = Number(/<svg\b[^>]*\sheight="([\d.]+)"/u.exec(svg)?.[1]);
+  const width = Number(/<svg\b[^>]*\swidth="([\d.]+)"/u.exec(svg)?.[1]);
+  const drawn = horizontalCategoryLabels(svg).length;
+  if (!axis || !Number.isFinite(height) || !Number.isFinite(width) || drawn < 1) return null;
+  const plot = Number(axis[2]) - Number(axis[1]);
+  const stride = Math.ceil(categories.length / drawn);
+  if (stride < 2 || !(plot > 0)) return null;
+  let low = Math.ceil(height) + 1;
+  let high = Math.ceil(height + (stride - 1) * plot);
+  let best = null;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const attempt = render(text, chartOptions(mid, width));
+    const next = uprightCjkAxisTitle(attempt.svg);
+    if (horizontalCategoriesFit(next, categories)) {
+      best = { svg: next, width: attempt.width, height: attempt.height };
+      high = mid - 1;
+    } else low = mid + 1;
+  }
+  return best;
+}
+
+// A negative horizontal bar puts its value just left of the bar tip. When the tip reaches the
+// axis minimum, that value runs into the category name ending at the same x. Shift every category
+// name left by the widest overlap (plus a gap) and grow the viewBox left to hold them. The
+// category-axis title, rotated or upright, moves by that same distance. The value-axis title,
+// category rows, bars, and positive labels keep their places, and charts with no overlap stay untouched.
+function separateNegativeBarLabels(svg) {
+  const axisGroup = /<g class="pele-axis-labels"[^>]*>[\s\S]*?<\/g>/u.exec(svg);
+  const dataGroup = /<g class="pele-data-labels"[^>]*>[\s\S]*?<\/g>/u.exec(svg);
+  if (!axisGroup || !dataGroup) return null;
+  const axisFont = Number(/font-size="([\d.]+)"/u.exec(axisGroup[0])?.[1]);
+  const dataFont = Number(/font-size="([\d.]+)"/u.exec(dataGroup[0])?.[1]);
+  if (!axisFont || !dataFont) return null;
+  const textsIn = group => [...group.matchAll(/<text\b([^>]*)>([\s\S]*?)<\/text>/gu)]
+    .map(match => {
+      const lines = [...match[2].matchAll(/<tspan\b[^>]*>([^<]*)<\/tspan>/gu)].map(line => line[1]);
+      const spans = [...match[2].matchAll(/<tspan\b([^>]*)>([^<]*)<\/tspan>/gu)]
+        .map(line => ({ x: Number(/\bx="([\d.-]+)"/u.exec(line[1])?.[1]), y: Number(/\by="([\d.-]+)"/u.exec(line[1])?.[1]) }));
+      // A wrapped category carries x and y on its tspans only, centered as a stack.
+      const x = Number(/\bx="([\d.-]+)"/u.exec(match[1])?.[1]);
+      const y = Number(/\by="([\d.-]+)"/u.exec(match[1])?.[1]);
+      return {
+        match,
+        lines,
+        x: Number.isFinite(x) ? x : spans[0]?.x,
+        y: Number.isFinite(y) ? y : (spans.length ? spans.reduce((total, span) => total + span.y, 0) / spans.length : NaN),
+        anchor: /\btext-anchor="([^"]+)"/u.exec(match[1])?.[1],
+        text: lines.join('') || match[2].replace(/<[^>]*>/gu, ''),
+      };
+    })
+    .filter(item => Number.isFinite(item.x) && Number.isFinite(item.y));
+  // Horizontal categories are end-anchored, or a middle-anchored wrapped stack; tick labels stay middle-anchored and single-line.
+  const categories = textsIn(axisGroup[0]).filter(item => item.anchor === 'end' || item.lines.length);
+  if (!categories.length) return null;
+  const rightEdge = item => (item.anchor === 'end'
+    ? item.x
+    : item.x + Math.max(0, ...item.lines.map(line => measureWidth(line, axisFont))) / 2);
+  let shift = 0;
+  for (const label of textsIn(dataGroup[0]).filter(item => item.anchor === 'end' && item.text.trim())) {
+    const category = categories.reduce((best, item) => (Math.abs(item.y - label.y) < Math.abs(best.y - label.y) ? item : best));
+    const left = label.x - measureWidth(label.text, dataFont);
+    shift = Math.max(shift, rightEdge(category) + 6 - left);
+  }
+  if (!(shift > 0)) return null;
+  shift = chartNumber(shift);
+  let rebuilt = '', cursor = 0;
+  for (const { match } of categories) {
+    rebuilt += axisGroup[0].slice(cursor, match.index);
+    rebuilt += match[0].replace(/\bx="([\d.-]+)"/gu, (_, x) => `x="${chartNumber(Number(x) - shift)}"`);
+    cursor = match.index + match[0].length;
+  }
+  rebuilt += axisGroup[0].slice(cursor);
+  let next = svg.slice(0, axisGroup.index) + rebuilt + svg.slice(axisGroup.index + axisGroup[0].length);
+  const box = /viewBox="([\d.-]+) ([\d.-]+) ([\d.-]+) ([\d.-]+)"/u.exec(next);
+  if (!box) return null;
+  const minX = chartNumber(Number(box[1]) - shift);
+  const width = chartNumber(Number(box[1]) + Number(box[3]) - minX);
+  next = next.replace(/^<svg\b[^>]*>/u, tag => tag
+    .replace(/viewBox="[^"]*"/u, `viewBox="${minX} ${Number(box[2])} ${width} ${Number(box[4])}"`)
+    .replace(/\swidth="[^"]*"/u, ` width="${width}"`));
+  const titlesAt = next.indexOf('<g class="pele-axis-titles"');
+  if (titlesAt >= 0) {
+    let depth = 0;
+    let cursor = titlesAt;
+    let titlesEnd = -1;
+    while (cursor < next.length) {
+      if (next.startsWith('<g', cursor)) {
+        depth += 1;
+        cursor += 2;
+      } else if (next.startsWith('</g>', cursor)) {
+        depth -= 1;
+        cursor += 4;
+        if (depth === 0) {
+          titlesEnd = cursor;
+          break;
+        }
+      } else cursor += 1;
+    }
+    if (titlesEnd > titlesAt) {
+      const block = next.slice(titlesAt, titlesEnd);
+      let moved = '', cursor = 0;
+      for (const tag of openingTags(block)) {
+        const attributes = quotedAttributes(tag.raw);
+        let raw = tag.raw;
+        if (attributes.has('transform')) {
+          const transform = attributes.get('transform')
+            .replace(/translate\(([\d.-]+),([\d.-]+)\)/gu, (_, x, y) => `translate(${chartNumber(Number(x) - shift)},${y})`);
+          raw = raw.replace(/(\s)transform="[^"]*"/u, `$1transform="${transform}"`);
+        }
+        if (attributes.has('x') && attributes.get('text-anchor') === 'middle' && attributes.get('writing-mode') === 'vertical-rl') {
+          raw = raw.replace(/(\s)x="[^"]*"/u, `$1x="${chartNumber(Number(attributes.get('x')) - shift)}"`);
+        }
+        moved += block.slice(cursor, tag.start) + raw;
+        cursor = tag.start + tag.raw.length;
+      }
+      moved += block.slice(cursor);
+      next = next.slice(0, titlesAt) + moved + next.slice(titlesEnd);
+    }
+  }
+  return { svg: next, width, height: Number(box[4]) };
 }
 
 // Wide CJK names stand upright so each character stays readable; wide Latin names hang away from
 // the plot. The viewBox grows downward, and grows left when a diagonal would cross the left edge.
-function fitXychartCategoryLabels(svg, model, text) {
-  if (model?.xAxis?.type !== 'band' || !model.xAxis.categories?.length || chartDrawnHorizontal(svg, model, text)) return null;
+function fitXychartCategoryLabels(svg, model, text, direction = chartDirection(svg, model, text)) {
+  if (model?.xAxis?.type !== 'band' || !model.xAxis.categories?.length || direction !== 'vertical') return null;
   const group = /<g class="pele-axis-labels"[^>]*>[\s\S]*?<\/g>/u.exec(svg);
   const axis = /<path class="pele-axis" d="M([\d.-]+),[\d.-]+V([\d.-]+)M[\d.-]+,([\d.-]+)H([\d.-]+)/u.exec(svg);
   const box = /viewBox="([\d.-]+) ([\d.-]+) ([\d.-]+) ([\d.-]+)"/u.exec(svg);
@@ -342,12 +512,27 @@ export function compileExplainerChart(text) {
     const input = type === 'pie' ? pieLegend(parse(pieInput(text))) : text;
     const result = render(input, CHART_RENDER_OPTIONS);
     // A rotated CJK axis title lies on its side; vertical writing keeps the characters upright.
-    const drawn = uprightCjkAxisTitle(result.svg);
-    // The parsed model is read only here: rendering it instead of the text changes the layout.
-    const fitted = type === 'xychart' ? fitXychartCategoryLabels(drawn, parse(text), text) : null;
+    let svg = uprightCjkAxisTitle(result.svg);
+    let width = result.width, height = result.height;
+    if (type === 'xychart') {
+      // The parsed model is read only here: rendering it instead of the text changes the layout.
+      const model = parse(text);
+      const categories = model?.xAxis?.type === 'band' ? model.xAxis.categories : null;
+      const direction = categories?.length ? chartDirection(svg, model, text) : 'vertical';
+      if (direction === 'horizontal' && !horizontalCategoriesFit(svg, categories)) {
+        const room = renderHorizontalRoom(text, svg, categories);
+        if (room) ({ svg, width, height } = room);
+      }
+      if (direction === 'horizontal') {
+        const separated = separateNegativeBarLabels(svg);
+        if (separated) ({ svg, width, height } = separated);
+      }
+      const fitted = direction === 'vertical' ? fitXychartCategoryLabels(svg, model, text, direction) : null;
+      if (fitted) ({ svg, width, height } = fitted);
+    }
     // Category repair rewrites the SVG, so the series index is applied to the SVG readers see.
-    const svg = annotateChartSeries(fitted?.svg ?? drawn);
-    return { svg, width: fitted?.width ?? result.width, height: fitted?.height ?? result.height, type: result.type };
+    svg = annotateChartSeries(svg);
+    return { svg, width, height, type: result.type };
   } catch (error) {
     if (!(error instanceof PeleError)) throw error;
     const supported = 'pie, xychart-beta (bar and line), quadrantChart, sankey-beta, radar-beta or venn-beta';
@@ -486,7 +671,7 @@ function losesPlotPrecision(rawLexeme, parsedNumber) {
 
 // A data file becomes chart text: CSV with a header row, or JSON as an array of objects. Labels come
 // from column x and one series from each column in y; a pie takes the first y column as its values.
-export function chartFromData(bytes, filePath, { kind, x, y, unit }, { quality } = {}) {
+export function chartFromData(bytes, filePath, { kind, x, y, unit, orientation, series }, { quality } = {}) {
   let rows;
   const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/u, '');
   const isJson = /\.json$/iu.test(filePath);
@@ -553,11 +738,13 @@ export function chartFromData(bytes, filePath, { kind, x, y, unit }, { quality }
       firstRows.set(text, row);
     }
   }
+  const plan = chartSeriesPlan({ kind, y, orientation, series });
+  if (!plan.ok) return { error: plan.message, fix: plan.example };
   if (kind === 'pie') { const values = numbers(y[0]); return { text: `pie\n${labels.map((label, index) => `  ${label.text} : ${values[index]}`).join('\n')}` }; }
-  const series = y.map(column => dataLabel(column, `Series column ${JSON.stringify(column)}`));
-  const invalidSeries = series.find(label => label.error);
-  if (invalidSeries) return invalidSeries;
+  const names = y.map(column => dataLabel(column, `Series column ${JSON.stringify(column)}`));
+  const invalidName = names.find(label => label.error);
+  if (invalidName) return invalidName;
   const axis = unit ? dataLabel(unit, 'Chart unit') : null;
   if (axis?.error) return axis;
-  return { text: `xychart-beta\n  x-axis [${labels.map(label => label.text).join(', ')}]\n${axis ? `  y-axis ${axis.text}\n` : ''}${y.map((column, index) => `  ${kind} ${series[index].text} [${numbers(column).join(', ')}]`).join('\n')}` };
+  return { text: `xychart-beta${plan.horizontal ? ' horizontal' : ''}\n  x-axis [${labels.map(label => label.text).join(', ')}]\n${axis ? `  y-axis ${axis.text}\n` : ''}${y.map((column, index) => `  ${plan.kinds[index]} ${names[index].text} [${numbers(column).join(', ')}]`).join('\n')}` };
 }

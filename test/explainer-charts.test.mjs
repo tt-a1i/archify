@@ -254,6 +254,166 @@ test('short xychart categories and horizontal xycharts keep their existing label
   assert.match(horizontal.svg, /viewBox="0 0 480 260"/);
 });
 
+test('a crowded horizontal chart grows tall enough to keep every category name', async () => {
+  const { chartFromData, compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const names = Array.from({ length: 20 }, (_, index) => `N${String(index + 1).padStart(2, '0')}`);
+  const rows = names.map((name, index) => `${name},${index + 1}`).join('\n');
+  const built = chartFromData(Buffer.from(`name,latency\n${rows}\n`), 'latency.csv', {
+    kind: 'bar', x: 'name', y: ['latency'], orientation: 'horizontal',
+  });
+  assert.equal(built.error, undefined);
+  const chart = compileExplainerChart(built.text);
+  assert.equal(chart.error, undefined);
+  for (const name of names) assert.equal([...chart.svg.matchAll(new RegExp(`>${name}</text>`, 'g'))].length, 1, name);
+  const fontSize = Number(chart.svg.match(/class="pele-axis-labels" font-size="([\d.]+)"/)[1]);
+  const ys = [...chart.svg.matchAll(/<text\b[^>]* y="([\d.]+)" text-anchor="end">N\d{2}<\/text>/g)].map(match => Number(match[1]));
+  assert.equal(ys.length, names.length);
+  const gap = Math.min(...ys.slice(1).map((y, index) => y - ys[index]));
+  assert.ok(gap + 1e-6 >= fontSize, `names stay a line apart (${gap}px, font ${fontSize}px)`);
+  const height = Number(chart.svg.match(/viewBox="0 0 480 ([\d.]+)"/)[1]);
+  assert.ok(height > 260 && height < 460, `only this chart grows, height ${height}`);
+  assert.equal(chart.height, height);
+  assert.match(chart.svg, />latency<\/text>/);
+  assert.doesNotMatch(chart.svg, /writing-mode|rotate\(-45/);
+  const roomy = compileExplainerChart(`xychart-beta horizontal\n  x-axis [${names.slice(0, 12).map(name => JSON.stringify(name)).join(', ')}]\n  bar [${names.slice(0, 12).map((_, index) => index + 1).join(', ')}]\n`);
+  assert.match(roomy.svg, /viewBox="0 0 480 260"/);
+  for (const name of names.slice(0, 12)) assert.equal([...roomy.svg.matchAll(new RegExp(`>${name}</text>`, 'g'))].length, 1, name);
+  const vertical = compileExplainerChart(`xychart-beta\n  x-axis [${names.map(name => JSON.stringify(name)).join(', ')}]\n  bar [${names.map((_, index) => index + 1).join(', ')}]\n`);
+  for (const name of names) assert.equal([...vertical.svg.matchAll(new RegExp(`>${name}</text>`, 'g'))].length, 1, name);
+  const verticalHeight = Number(vertical.svg.match(/viewBox="0 0 480 ([\d.]+)"/)[1]);
+  assert.ok(verticalHeight < 300, `a vertical chart does not take the horizontal height, ${verticalHeight}`);
+  const wrapped = chartFromData(Buffer.from('name,latency\n"North\ncampus",1\nWest,2\nEast,3\nSouth,4\n'), 'latency.csv', {
+    kind: 'bar', x: 'name', y: ['latency'], orientation: 'horizontal',
+  });
+  const wrappedChart = compileExplainerChart(wrapped.text);
+  assert.equal(wrappedChart.error, undefined);
+  assert.match(wrappedChart.svg, /viewBox="0 0 480 260"/);
+  assert.match(wrappedChart.svg, />North</);
+  assert.match(wrappedChart.svg, />campus</);
+  const longNames = names.slice();
+  longNames[3] = 'A much longer category name that has to wrap';
+  const mixedWrap = chartFromData(Buffer.from(`name,latency\n${longNames.map((name, index) => `${name},${index + 1}`).join('\n')}\n`), 'latency.csv', {
+    kind: 'bar', x: 'name', y: ['latency'], orientation: 'horizontal',
+  });
+  const mixedWrapChart = compileExplainerChart(mixedWrap.text);
+  assert.equal(mixedWrapChart.error, undefined);
+  for (const name of [...names.slice(0, 3), ...names.slice(4)]) {
+    assert.equal([...mixedWrapChart.svg.matchAll(new RegExp(`>${name}</text>`, 'g'))].length, 1, name);
+  }
+  assert.match(mixedWrapChart.svg, />A much longer category<\/tspan>/);
+  assert.match(mixedWrapChart.svg, />name that has to wrap<\/tspan>/);
+  assert.ok(Number(mixedWrapChart.svg.match(/viewBox="0 0 480 ([\d.]+)"/)[1]) > 260);
+});
+
+test('a negative bar at the axis minimum keeps its value clear of the category name', async () => {
+  const { chartFromData, compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const texts = (svg, pattern) => [...svg.matchAll(pattern)].map(match => ({ x: Number(match[1]), text: match[2] }));
+  // 0.7em per character bounds every glyph these labels use at any of the chart font sizes.
+  const clearOfDataLabel = (chart, category, value) => {
+    const names = texts(chart.svg, /<text x="([\d.-]+)" y="[\d.]+" text-anchor="end">(North|South)<\/text>/gu);
+    const values = texts(chart.svg, /<text x="([\d.-]+)" y="[\d.]+" text-anchor="end">(-?\d+)<\/text>/gu);
+    const name = names.find(item => item.text === category);
+    const label = values.find(item => item.text === value);
+    assert.ok(name && label, `${category} / ${value}`);
+    assert.ok(name.x + 2 <= label.x - value.length * 7, `${category} ends at ${name.x}, ${value} starts near ${label.x - value.length * 7}`);
+  };
+  const built = chartFromData(Buffer.from('name,value\nNorth,-40\nSouth,-20\n'), 'values.csv', {
+    kind: 'bar', x: 'name', y: ['value'], orientation: 'horizontal',
+  });
+  assert.equal(built.error, undefined);
+  const chart = compileExplainerChart(built.text);
+  assert.equal(chart.error, undefined);
+  clearOfDataLabel(chart, 'North', '-40');
+  clearOfDataLabel(chart, 'South', '-20');
+  const box = chart.svg.match(/viewBox="([\d.-]+) [\d.-]+ ([\d.]+) [\d.]+"/);
+  assert.ok(Number(box[1]) < 0 && Number(box[2]) === 480 - Number(box[1]), `only the left edge grows: ${box[0]}`);
+  assert.equal(chart.width, Number(box[2]));
+
+  const positive = compileExplainerChart(chartFromData(Buffer.from('name,value\nNorth,40\nSouth,20\n'), 'values.csv', {
+    kind: 'bar', x: 'name', y: ['value'], orientation: 'horizontal',
+  }).text);
+  assert.match(positive.svg, /viewBox="0 0 480 260"/, 'positive bars need no room');
+  const vertical = compileExplainerChart(chartFromData(Buffer.from('name,value\nNorth,-40\nSouth,-20\n'), 'values.csv', {
+    kind: 'bar', x: 'name', y: ['value'],
+  }).text);
+  assert.doesNotMatch(vertical.svg, /viewBox="-/, 'vertical negative bars keep their labels below the axis');
+
+  const wrappedBuilt = chartFromData(Buffer.from('name,value\n"North\ncampus",-40\nSouth,-20\n'), 'values.csv', {
+    kind: 'bar', x: 'name', y: ['value'], orientation: 'horizontal',
+  });
+  const wrapped = compileExplainerChart(wrappedBuilt.text);
+  assert.equal(wrapped.error, undefined);
+  const stackX = Number(wrapped.svg.match(/<tspan x="([\d.-]+)"[^>]*>campus<\/tspan>/u)?.[1]);
+  const stackValue = texts(wrapped.svg, /<text x="([\d.-]+)" y="[\d.]+" text-anchor="end">(-40)<\/text>/gu)[0];
+  assert.ok(Number.isFinite(stackX) && stackValue, 'wrapped stack and its value');
+  assert.ok(stackX + 6 * 7.7 / 2 + 2 <= stackValue.x - 3 * 7, 'the widest wrapped line clears the value');
+
+  const crowdedRows = Array.from({ length: 20 }, (_, index) => `N${String(index + 1).padStart(2, '0')},${index === 0 ? -20 : index + 1}`).join('\n');
+  const crowded = compileExplainerChart(chartFromData(Buffer.from(`name,value\n${crowdedRows}\n`), 'values.csv', {
+    kind: 'bar', x: 'name', y: ['value'], orientation: 'horizontal',
+  }).text);
+  assert.equal(crowded.error, undefined);
+  for (let index = 1; index <= 20; index++) {
+    const name = `N${String(index).padStart(2, '0')}`;
+    assert.equal([...crowded.svg.matchAll(new RegExp(`>${name}</text>`, 'g'))].length, 1, name);
+  }
+  assert.match(crowded.svg, /viewBox="-/, 'a crowded chart with a negative minimum also grows left');
+  assert.ok(Number(crowded.svg.match(/viewBox="[\d.-]+ 0 [\d.]+ ([\d.]+)"/)[1]) > 260, 'and taller for the names');
+});
+
+test('a shifted category name keeps the axis title beside it', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const drawn = (title, name, value) => compileExplainerChart(`xychart-beta horizontal\n  x-axis "${title}" ["${name}"]\n  y-axis "Latency" -40 --> 40\n  bar [${value}]\n`);
+  const anchorGap = (svg, titlePattern, name) => {
+    const title = Number(svg.match(titlePattern)?.[1]);
+    const label = Number(svg.match(new RegExp(`<text x="([\\d.-]+)" y="[\\d.]+" text-anchor="end">${name}</text>`))?.[1]);
+    assert.ok(Number.isFinite(title) && Number.isFinite(label), name);
+    return { title, label, gap: label - title };
+  };
+  const latinPositive = drawn('Service', 'API', 40);
+  const latinNegative = drawn('Service', 'API', -40);
+  const latinBefore = anchorGap(latinPositive.svg, /translate\(([\d.-]+),/, 'API');
+  const latinAfter = anchorGap(latinNegative.svg, /translate\(([\d.-]+),/, 'API');
+  assert.ok(latinAfter.title < latinBefore.title, 'the rotated title moves left with the name');
+  assert.ok(Math.abs(latinAfter.gap - latinBefore.gap) < 0.05, 'the title keeps its gap beside the name');
+  const valueTitle = svg => Number(svg.match(/<text x="([\d.-]+)" y="[\d.]+" text-anchor="middle">Latency<\/text>/)?.[1]);
+  assert.ok(Math.abs(valueTitle(latinNegative.svg) - valueTitle(latinPositive.svg)) < 5, 'the value-axis title stays on the numeric axis');
+
+  const cjkPositive = drawn('服务', '接口', 40);
+  const cjkNegative = drawn('服务', '接口', -40);
+  const upright = /<text x="([\d.-]+)" y="[\d.]+" text-anchor="middle" writing-mode="vertical-rl">/;
+  const cjkBefore = anchorGap(cjkPositive.svg, upright, '接口');
+  const cjkAfter = anchorGap(cjkNegative.svg, upright, '接口');
+  assert.ok(cjkAfter.title < cjkBefore.title, 'the upright title moves left with the name');
+  assert.ok(Math.abs(cjkAfter.gap - cjkBefore.gap) < 0.05, 'the upright title keeps its gap beside the name');
+});
+
+test('a shifted axis title keeps literal translate text in its label', async () => {
+  const { compileExplainerChart } = await import('../archify/explainer/charts.mjs');
+  const drawn = (title, name, value) => compileExplainerChart(`xychart-beta horizontal\n  x-axis "${title}" ["${name}"]\n  y-axis "Latency" -40 --> 40\n  bar [${value}]\n`);
+  const titleGap = (svg, titlePattern, name, literal) => {
+    assert.ok(svg.includes(`>${literal}</text>`), `label text stays ${literal}`);
+    const title = Number(svg.match(titlePattern)?.[1]);
+    const label = Number(svg.match(new RegExp(`<text x="([\\d.-]+)" y="[\\d.]+" text-anchor="end">${name}</text>`))?.[1]);
+    assert.ok(Number.isFinite(title) && Number.isFinite(label), name);
+    return { title, gap: label - title };
+  };
+  const latinPositive = drawn('translate(10,20)', 'API', 40);
+  const latinNegative = drawn('translate(10,20)', 'API', -40);
+  const latinBefore = titleGap(latinPositive.svg, /transform="translate\(([\d.-]+),/u, 'API', 'translate(10,20)');
+  const latinAfter = titleGap(latinNegative.svg, /transform="translate\(([\d.-]+),/u, 'API', 'translate(10,20)');
+  assert.ok(latinAfter.title < latinBefore.title, 'the rotated title still moves left with the name');
+  assert.ok(Math.abs(latinAfter.gap - latinBefore.gap) < 0.05, 'the moved title keeps its gap beside the name');
+
+  const cjkPositive = drawn('服务 translate(10,20)', '接口', 40);
+  const cjkNegative = drawn('服务 translate(10,20)', '接口', -40);
+  const upright = /<text x="([\d.-]+)" y="[\d.-]+" text-anchor="middle" writing-mode="vertical-rl">/u;
+  const cjkBefore = titleGap(cjkPositive.svg, upright, '接口', '服务 translate(10,20)');
+  const cjkAfter = titleGap(cjkNegative.svg, upright, '接口', '服务 translate(10,20)');
+  assert.ok(cjkAfter.title < cjkBefore.title, 'the upright title still moves left with the name');
+  assert.ok(Math.abs(cjkAfter.gap - cjkBefore.gap) < 0.05, 'the moved upright title keeps its gap beside the name');
+});
+
 test('a crowded label keeps dollar signs instead of treating them as replacements', async () => {
   const { chartFromData, compileExplainerChart } = await import('../archify/explainer/charts.mjs');
   const built = chartFromData(Buffer.from([
