@@ -35,7 +35,9 @@ function balancedLines(text, width, font) {
 }
 
 function caption(text, limit) {
-  const width = Math.max(limit, Math.ceil(fitCardText(text, Infinity, 11, 11).preferredWidth / 4));
+  const quarter = Math.ceil(fitCardText(text, Infinity, 11, 11).preferredWidth / 4);
+  if (quarter > 160) return stationLines(text, 22);
+  const width = Math.max(limit, quarter);
   for (let step = 0; step < 4; step++) {
     const parts = balancedLines(text, width + step * 14, 11);
     if (parts.length <= 4) return parts;

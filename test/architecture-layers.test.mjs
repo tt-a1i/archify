@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
+import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
 import { runRendererInProcess } from './helpers/cli.mjs';
 
 const renderer = fileURLToPath(new URL('../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
@@ -70,4 +72,33 @@ test('a framed service pair faces shared dependencies without stretching either 
   const endpoints = connections.filter(c => c.to === 'api' || c.from === 'api')
     .map(c => c.points.at(c.to === 'api' ? -1 : 0));
   assert.equal(new Set(endpoints.map(String)).size, endpoints.length);
+});
+
+test('relocating a two-line caption keeps both baselines within the final mask', () => {
+  const arch = {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Reader', quality_profile: 'showcase' },
+    components: [{ id: 'a', type: 'backend', label: 'Reader' }, { id: 'b', type: 'database', label: 'Store' }],
+    connections: [{ from: 'a', to: 'b', label: 'Reads data from store' }],
+  };
+  const boxes = new Map(arch.components.map((c, i) => [c.id, {
+    ...c, width: 146, height: 70, x: 60 + i * 400, y: 100, cx: 133 + i * 400, cy: 135,
+  }]));
+  const points = [[206, 135], [460, 135]];
+  // This reservation collides with the reader, so the final label pass
+  // must move it to the clear portion of the shaft.
+  const station = { x: 126, y: 116, width: 124, height: 38, lx: 188, ly: 138, parts: ['Reads data ', 'from store'] };
+  const router = {
+    pathFor: () => ({ points, d: connectorPath(points), station }),
+    connectionEndpointSide: (_edge, end) => end === 'source' ? 'right' : 'left',
+  };
+  const plan = compileArchitecture(arch, { prepared: { boxes, router }, discoverFixes: false });
+  plan.validateArchitecture();
+  const svg = plan.renderSvg();
+  const [, x, top, height, anchor] = svg.match(/<rect x="([^"]+)" y="([^"]+)" width="[^"]+" height="([^"]+)" [^>]*c-pill[^>]*>\s*<text x="[^"]+" y="([^"]+)"/).map(Number);
+  assert.ok(x > 206);
+  const baselines = [...svg.matchAll(/<tspan [^>]*dy="(-?\d+)">(?:Reads data |from store)<\/tspan>/g)]
+    .reduce((ys, [, dy]) => [...ys, (ys.at(-1) ?? anchor) + Number(dy)], []);
+  assert.equal(baselines.length, 2);
+  assert.ok(baselines[0] - 10 >= top && baselines[1] + 3 <= top + height);
 });

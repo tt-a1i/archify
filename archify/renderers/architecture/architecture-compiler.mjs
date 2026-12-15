@@ -447,6 +447,12 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
   const {
     titles: { boundaries }, labels: connectionLabels, viewBox,
   } = composition;
+  // A label repair places the mask using the single-line baseline. An
+  // edge with stacked text needs its middle baseline in the new mask,
+  // including in reports and the editor's anchor.
+  for (const rect of connectionLabels) {
+    if (rect.parts) rect.ly = rect.y + rect.height / 2 + 3;
+  }
   const labelBoxes = new Map(connectionLabels.map(rect => [rect.relation, rect]));
 
   function componentCapacitySize(index, heightOverflow) {

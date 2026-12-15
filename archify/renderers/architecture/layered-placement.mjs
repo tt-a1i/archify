@@ -1,4 +1,5 @@
 import { usesAutomaticLayout } from '../shared/automatic-layout.mjs';
+import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { architectureGraph, compactRanks, layeredRanks } from './component-ranks.mjs';
 import { routeLayers } from './layered-routing.mjs';
 import { tierCards } from './layered-text.mjs';
@@ -65,6 +66,12 @@ export function layeredPlans(arch) {
   // Compare a depth-first hierarchy with shorter folded layouts. Limit
   // the number of columns so even a full row leaves legible text space.
   const wide = arch.components.length > 12 ? 5 : 4, narrow = wide - 1;
+  // Captions too long for even four ordinary lines need room in the
+  // vertical gaps between tiers. Leave space for a second line of traffic.
+  if (arch.connections.some(e => minimumNodeTextWidth(e.label, 11) > 4 * 160)) {
+    add('wide-captions', 148, () => compactRanks(graph, wide, 2, 2, 2));
+    add('wide-captions-staggered', 166, () => layeredRanks(graph, narrow, 2));
+  }
   for (const [cols, extra, pitch] of [[wide, 2, 78], [narrow, 1, 78], [narrow, 3, 78], [wide, 3, 104]]) {
     add('tiers-' + cols + '-' + extra, pitch, () => layeredRanks(graph, cols, extra));
   }
