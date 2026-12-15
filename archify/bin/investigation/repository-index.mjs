@@ -1,4 +1,4 @@
-import { architectureWords, naturalArchitecture, splitRequest } from './architecture-query.mjs';
+import { architectureWords, naturalArchitecture, splitRequest, wiringWords } from './architecture-query.mjs';
 import { dispatchSites, linkDispatch } from './dispatch.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -219,8 +219,11 @@ export async function repositoryIndex(session, directory = process.env.ARCHIFY_I
   const large = inputs.length > captureCount || inputs.reduce((sum, f) => sum + f.size, 0) > captureBudget;
   // A narrow AST sample depends on the search vocabulary. Full-tree
   // indexes are query independent and retain their existing cache keys.
-  const aliases = large && naturalArchitecture(session)
-    ? [...architectureWords([splitRequest(session.question)[0], ...session.terms ?? []].join(' '))] : [];
+  const aliases = [];
+  if (large && naturalArchitecture(session)) {
+    const request = [splitRequest(session.question)[0], ...session.terms ?? []].join(' ');
+    aliases.push(...architectureWords(request), ...wiringWords(request));
+  }
   const key = large ? hash(JSON.stringify([session.scope, session.question, session.terms, session.entry, ...aliases])) : 'all';
   const file = path.join(dir, [sha, version, key, process.platform, process.arch].join('-'));
   const safe = path.isAbsolute(dir) && containedBy(session.root, dir).status === 'different';

@@ -205,9 +205,17 @@ export async function graphDraft(session) {
     for (const [caller] of callers) if (!citations.has(caller)) defer(caller, 'caller');
   }
   const clauses = {};
+  // Manifest-only scopes have no indexed documents. A printed assembly
+  // excerpt can still be a direct lead on an otherwise unmatched clause.
+  const extra = new Set(results.natural ? map.plan.assembly.added : []);
+  const assemblyTerms = session.evidence.filter(e => extra.has(e.id))
+    .map(e => ({ id: e.id, keys: new Set(tokens(e.path + ' ' + e.text)) }));
   for (const [i, q] of (session.coverage ?? []).entries()) {
     clauses[q.id] = [...citations.keys()].filter(id => parts[i][id] > 0)
       .sort((a, b) => parts[i][b] - parts[i][a]).slice(0, 6).map(id => citations.get(id).id);
+    if (!clauses[q.id].length) {
+      clauses[q.id] = assemblyTerms.filter(e => [...results.clauses[i]].some(term => e.keys.has(term))).slice(0, 3).map(e => e.id);
+    }
   }
   const sites = [];
   for (const [fileId, line, kind, literal] of index.sites) {

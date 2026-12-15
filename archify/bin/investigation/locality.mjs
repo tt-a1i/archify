@@ -1,4 +1,4 @@
-import { testSupport } from './architecture-query.mjs';
+import { framing, testSupport } from './architecture-query.mjs';
 import { tokens } from './repository-index.mjs';
 
 // Compare query evidence at two scales. A cluster of distinct operations
@@ -32,7 +32,7 @@ export function locality(index, session, results, groups, matches, positive = se
   // Preserve the name of the feature, but don't give "which" or "while"
   // the same weight as an actual declaration or a translated concept.
   const title = new Set(tokens(clauses[0]?.text ?? session.question).filter(word => !subjects ||
-    (results.terms.has(word) && !/^(?:why|where|when|who|which|while|my|please|would|could|you|into|through|behind|using|each|components?|services?|architecture)$/.test(word))));
+    (results.terms.has(word) && !framing.test(word))));
   function register(word, multiplier) {
     if (word.length < 3 || exclude.has(word)) return;
     const base = stem(word);

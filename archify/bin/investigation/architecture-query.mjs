@@ -59,9 +59,24 @@ const concepts = [
   [/监控|指标|\b(?:monitoring|metrics)\b/i, 'monitor metrics'],
 ];
 
+// These terms describe wiring shared by many features. They should help
+// find relevant source, but should not become the focus of a feature query.
+const wiring = [
+  [/启动|初始化|进程入口|引导程序|\b(?:start-?up|bootstrap|initiali[zs]ation|entry points?)\b/i, 'main program init start startup bootstrap entrypoint application'],
+  [/依赖注入|服务注册|自动装配|服务发现|\b(?:dependency injection|service (?:registration|discovery)|wiring|di)\b/i, 'register registry provide provider inject container services singleton scoped bind discovery'],
+  [/环境变量|配置项|配置文件|默认值|\b(?:environment variables?|configuration files?|defaults?)\b/i, 'config configuration options settings defaults environment env getenv'],
+  [/路由|中间件|接口挂载|\b(?:routing|routers?|routes?|middleware)\b/i, 'route router routes mount middleware controller handler endpoint'],
+  [/部署|容器编排|编排文件|\b(?:deploy(?:ment|ed)?|orchestration|containers?)\b/i, 'deploy deployment dockerfile compose procfile execstart manifests ingress'],
+  [/反向代理|负载均衡|\b(?:reverse proxy|load balanc\w+)\b/i, 'proxy upstream nginx ingress gateway balancer'],
+  [/数据源|连接池|存储驱动|\b(?:data[ -]?source|database connection|connection pool|storage driver)s?\b/i, 'db database datasource connection repository driver'],
+  [/出站|下游服务|远程调用|\b(?:outbound|downstream|remote calls?)\b/i, 'client http rpc grpc request'],
+  [/消息中间件|消息总线|消息代理|\b(?:message (?:bus|broker)|pub.?sub)\b/i, 'broker bus topic publish subscribe producer consumer'],
+];
+
 // Keep test harnesses out of inferred production wiring even when their
 // module names or function bodies are nearly identical.
 export const testSupport = /(?:^|[_.\/-])(?:mocks?|fakes?|generated|gen|devtest|devcontainer|testing|conftest|test(?:s|data|kit|utils?|helpers?)?|fixtures?|e2e|benchmarks?|replaytest\w*|playwright|vitest|jest|pytest|cypress)(?:[_.\/-]|$)|\w+test\/\w+test\./i;
+export const framing = /^(?:why|where|when|who|which|while|my|please|would|could|you|into|through|behind|using|each|components?|services?|modules?|system|architecture|overview|works?)$/;
 
 // A short global hint still needs the subject of the request. Keep
 // scoped clauses, identifiers, paths and explicit entries authoritative.
@@ -86,6 +101,8 @@ const simplified = {
   瀏: '浏', 覽: '览', 錄: '录', 進: '进', 導: '导', 庫: '库', 網: '网', 關: '关', 統: '统',
   購: '购', 車: '车', 結: '结', 帳: '账', 戶: '户', 閱: '阅', 郵: '邮', 會: '会',
   開: '开', 無: '无', 請: '请', 啟: '启', 後: '后', 處: '处', 寫: '写', 構: '构', 畫: '画',
+  依賴: '依赖', 環境變數: '环境变量', 預設值: '默认值', 連線: '连接',
+  裝: '装', 間: '间', 負: '负', 驅: '驱', 遠: '远', 變: '变',
 };
 const variants = new RegExp(Object.keys(simplified).join('|'), 'gu');
 
@@ -93,11 +110,13 @@ export function architectureText(text) {
   return text.replace(variants, word => simplified[word]);
 }
 
-export function architectureWords(text) {
-  text = architectureText(text);
+function expand(text, rules) {
   const words = new Set();
-  for (const [pattern, names] of concepts) {
+  for (const [pattern, names] of rules) {
     if (pattern.test(text)) for (const word of names.split(' ')) words.add(word);
   }
   return words;
 }
+
+export const architectureWords = text => expand(architectureText(text), concepts);
+export const wiringWords = text => expand(architectureText(text), wiring);

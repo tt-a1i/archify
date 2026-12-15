@@ -1,4 +1,4 @@
-import { architectureText, architectureWords, naturalArchitecture, splitRequest } from './architecture-query.mjs';
+import { architectureText, architectureWords, framing, naturalArchitecture, splitRequest, wiringWords } from './architecture-query.mjs';
 import { components } from './boundaries.mjs';
 import { traceRequests } from './dispatch.mjs';
 import { locality } from './locality.mjs';
@@ -26,9 +26,11 @@ const concepts = {
   注册: 'register registry', 迁移: 'migration migrations', 订阅者: 'subscriber', 发布: 'publish', 消息: 'message topic',
 };
 const stop = /^(the|and|for|with|from|how|show|this|that|what|are|does|or|to|by|on|at|as|an|of|is|in|it|diagram|draw)$/;
-function query(text) {
+function query(text, natural) {
+  if (natural) text = architectureText(text);
   if (/不必展开|可以不展开|无需展开|^exclude\b/i.test(text)) return new Set();
   const terms = new Set(tokens(text).filter(t => !stop.test(t)));
+  if (natural) for (const word of wiringWords(text)) terms.add(word);
   for (const [key, values] of Object.entries(concepts)) {
     if (text.includes(key)) for (const value of values.split(' ')) terms.add(value);
   }
@@ -62,7 +64,7 @@ export function search(index, session) {
   const groups = session.hints ?? hints(session.terms, coverage);
   const allowed = paths.map(p => inSubtree(p, session.scope ?? '.'));
   const natural = naturalArchitecture(session);
-  const clauses = coverage.map(q => query(natural ? architectureText(q.text) : q.text));
+  const clauses = coverage.map(q => query(q.text, natural));
   const [positive, negative = ''] = splitRequest(session.question);
   const literal = new Set(tokens(positive));
   const exclude = new Set(tokens(negative).filter(t => !literal.has(t)));
@@ -72,15 +74,17 @@ export function search(index, session) {
   if (natural) {
     const include = architectureWords(positive);
     if (negative) {
-      for (const word of [...query(architectureText(negative)), ...architectureWords(negative)]) exclude.add(word);
-      for (const word of [...query(architectureText(positive)), ...include, ...literal]) exclude.delete(word);
+      for (const word of [...query(negative, true), ...architectureWords(negative)]) exclude.add(word);
+      for (const word of [...query(positive, true), ...include, ...literal]) exclude.delete(word);
     }
     for (const [i, clause] of clauses.entries()) {
       const words = [...architectureWords(coverage[i].text)].filter(t => include.has(t));
       for (const word of words) clause.add(word);
       if (words.length) subjects ??= new Set(words);
     }
-    const hinted = architectureWords(groups.global.join(' '));
+    const hint = groups.global.join(' ');
+    for (const term of wiringWords(hint)) clauses[0].add(term);
+    const hinted = architectureWords(hint);
     if (hinted.size) {
       subjects ??= hinted;
       for (const term of hinted) clauses[0].add(term);
@@ -88,8 +92,9 @@ export function search(index, session) {
     // A project-specific noun may have no translation. Trust it if it
     // names a small set of files or declarations in the index.
     if (!subjects) {
+      const wiring = wiringWords(positive);
       const names = [...literal].filter(t => {
-        if (t.length < 4 || stop.test(t) || !Object.hasOwn(postings, t)) return false;
+        if (t.length < 4 || stop.test(t) || framing.test(t) || wiring.has(t) || !Object.hasOwn(postings, t)) return false;
         const hits = postings[t].split(',');
         return hits.length < docs.length / 10 && hits.some(code => (code & 192) && allowed[docs[code >>> 8].file]);
       });
@@ -273,7 +278,7 @@ export function search(index, session) {
       }
     }
   }
-  const result = { ranked: [...new Set([...entries, ...ranked])], scores, parts, allowed, terms, anchors, entries, exclude, subjects, natural };
+  const result = { ranked: [...new Set([...entries, ...ranked])], scores, parts, clauses, allowed, terms, anchors, entries, exclude, subjects, natural };
   // Preserve a supplied path, entry or exact compound declaration as
   // the traversal seed instead of inferring an unrelated component.
   const subject = natural ? positive : session.question;

@@ -130,7 +130,7 @@ export function book(session, view, delta = false) {
       show(ids);
     }
     if (assembly) {
-      if (assembly.added.length) parts.push('## Assembly excerpts');
+      if (assembly.added.some(id => entries.has(id))) parts.push('## Assembly excerpts');
       show(assembly.added);
     }
     if (dossier && entries.size) parts.push('## Supporting code');
