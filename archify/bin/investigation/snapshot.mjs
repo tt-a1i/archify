@@ -62,12 +62,14 @@ export function words(query) {
     .filter(term => !/^(?:to|in|of|is|on|as|by|or|the|and|for|with|how|from|what|does|this|that|show|when|are)$/.test(term)).slice(0, 24);
 }
 
+export const captureBudget = 48 * 1024 * 1024, captureCount = 5000;
+
 export function captureSources(session, candidates) {
   // Leave room for framing below cat-file's 64 MiB batch limit.
-  let budget = 48 * 1024 * 1024;
+  let budget = captureBudget;
   const selected = candidates.filter((file, i) => {
-    if (file.size > 16 * 1024 * 1024 || file.size > budget || i >= 5000) {
-      session.coverageGaps?.push(file.path + ': excluded by ' + (i >= 5000 ? 'file count' : 'size') + ' budget');
+    if (file.size > 16 * 1024 * 1024 || file.size > budget || i >= captureCount) {
+      session.coverageGaps?.push(file.path + ': excluded by ' + (i >= captureCount ? 'file count' : 'size') + ' budget');
       return false;
     }
     budget -= file.size;

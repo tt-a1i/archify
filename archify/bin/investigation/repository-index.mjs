@@ -5,10 +5,10 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { containedBy } from '../../renderers/shared/path-semantics.mjs';
 import { runGit } from '../../renderers/shared/repository-evidence.mjs';
-import { captureSources, excluded, source, tree } from './snapshot.mjs';
+import { captureBudget, captureCount, captureSources, excluded, inSubtree, source, tree, words } from './snapshot.mjs';
 
 // Bump for tokenization, capture scope, adapter or index format changes.
-const version = 'go7-py18-ts30-index7';
+const version = 'go7-py18-ts30-index8';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function tokens(value) {
@@ -26,11 +26,52 @@ const registration = /\b(?:register\w*|handle\w*|route\w*|subscribe\w*|receiver|
 const boundary = /\b(\w*(?:Client|Store|Manager|Publisher|Producer|Queue|Backend|Connection)|requests|http|grpc|redis|db)\.(\w+)\s*\(/i;
 const storage = /\b(?:insert\s+into|update|from|join|table|topic|queue|publish|subscribe|channel|db_table)\b/i;
 
-async function build(session) {
+// Scan all eligible committed blobs in bounded batches before limiting AST
+// work. Only sparse query hits survive each batch. Exact identifiers and
+// paths outrank fragments, with rare hits favored over common vocabulary.
+function refine(session, inputs, gaps) {
+  const entries = new Set(session.entry ?? []);
+  const query = [session.question, ...session.terms ?? [], ...entries].join(' ');
+  const terms = new Set([...tokens(query), ...words(query)]);
+  const frequency = new Map(), rows = [];
+  let batch = [], size = 0;
+  function flush() {
+    if (!batch.length) return;
+    for (const file of captureSources({ ...session, coverageGaps: gaps }, batch)) {
+      const names = new Set(tokens(file.path));
+      const hits = new Set([...names].filter(t => terms.has(t)));
+      let explicit = entries.has(file.path) || query.includes(file.path);
+      for (const [word] of file.text.matchAll(/[A-Za-z_][A-Za-z_0-9]{1,100}/g)) {
+        if (entries.has(word)) explicit = true;
+        for (const term of tokens(word)) if (terms.has(term)) hits.add(term);
+      }
+      for (const t of hits) frequency.set(t, (frequency.get(t) ?? 0) + 1);
+      rows.push({ path: file.path, oid: file.oid, size: file.size, hits, names, explicit });
+    }
+    batch = [];
+    size = 0;
+  }
+  for (const file of inputs) {
+    if (!inSubtree(file, session.scope ?? '.')) continue;
+    if (size + file.size > captureBudget || batch.length === captureCount) flush();
+    batch.push(file);
+    size += file.size;
+  }
+  flush();
+  for (const row of rows) {
+    row.score = row.explicit ? 1e6 : 0;
+    for (const t of row.hits) row.score += (row.names.has(t) ? 3 : 1) * Math.log1p(rows.length / frequency.get(t));
+  }
+  rows.sort((a, b) => b.score - a.score);
+  const top = rows.slice(0, 1200);
+  for (const row of rows.slice(top.length)) gaps.push(row.path + ': coarse scan only');
+  return top.map(({ path, oid, size }) => ({ path, oid, size }));
+}
+
+async function build(session, files, inputs, large) {
   const gaps = [];
-  const files = tree(session);
-  const inputs = files.filter(f => source.test(f.path) && !excluded.test(f.path));
-  const sources = captureSources({ ...session, coverageGaps: gaps }, inputs);
+  const selected = large ? refine(session, inputs, gaps) : inputs;
+  const sources = captureSources({ ...session, coverageGaps: gaps }, selected);
   const paths = sources.map(s => ({ path: s.path, oid: s.oid }));
   const fileIds = new Map(paths.map((p, i) => [p.path, i]));
   const docs = [], postings = new Map(), declarations = new Map(), bindings = [], implementations = [];
@@ -172,7 +213,11 @@ export async function repositoryIndex(session, directory = process.env.ARCHIFY_I
   const sha = runGit(session.root, ['rev-parse', '--verify', session.revision + '^{tree}']).stdout.trim();
   if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('No pinned Git tree.');
   const dir = directory || path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'archify', 'index');
-  const file = path.join(dir, [sha, version, process.platform, process.arch].join('-'));
+  const files = tree(session);
+  const inputs = files.filter(f => source.test(f.path) && !excluded.test(f.path));
+  const large = inputs.length > captureCount || inputs.reduce((sum, f) => sum + f.size, 0) > captureBudget;
+  const key = large ? hash(JSON.stringify([session.scope, session.question, session.terms, session.entry])) : 'all';
+  const file = path.join(dir, [sha, version, key, process.platform, process.arch].join('-'));
   const safe = path.isAbsolute(dir) && containedBy(session.root, dir).status === 'different';
   let index;
   if (safe) {
@@ -184,7 +229,7 @@ export async function repositoryIndex(session, directory = process.env.ARCHIFY_I
   }
   const hit = Boolean(index);
   if (!index) {
-    index = await build(session);
+    index = await build(session, files, inputs, large);
     if (safe && !index.gaps.some(g => g.includes('bindings unavailable'))) {
       const temp = file + '.' + randomUUID();
       try {
@@ -195,7 +240,7 @@ export async function repositoryIndex(session, directory = process.env.ARCHIFY_I
       } catch { fs.rmSync(temp, { force: true }); }
     }
   }
-  session.search = { scanned: index.paths.length, eligible: index.eligible, tree: sha, version, hit,
+  session.search = { scanned: large ? inputs.filter(f => inSubtree(f, session.scope ?? '.')).length : index.paths.length, refined: index.paths.length, eligible: index.eligible, tree: sha, version, hit,
     indexMs: Math.round(performance.now() - start) };
   return index;
 }

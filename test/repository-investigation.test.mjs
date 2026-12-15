@@ -773,3 +773,20 @@ test('a concentrated query retains a second clause beside a large family of rela
   assert.ok(pack.evidence.some(e => pack.dossier.clauses.Q2.includes(e.id) && e.text.includes('rejectReceipt')));
   assert.ok(Buffer.byteLength(JSON.stringify(pack)) < 48000);
 });
+
+test('coarse search reaches rare identifiers after 5000 paths and caches refinements by query', async t => {
+  const { root, cwd, git } = project(t, { 'z-last.py': 'def redeemVoucher(): return 1', 'y-last.py': 'def cancelVoucher(): return 2' });
+  const oid = git('rev-parse', 'HEAD:main.ts').toString().trim();
+  const rows = Array.from({ length: 5001 }, (_, i) => '100644 ' + oid + '\ta/' + i + '.txt\n');
+  execFileSync('git', ['update-index', '--index-info'], { cwd: root, input: rows.join('') });
+  git('commit', '-qm', 'wide tree');
+  const { identity } = await import('../archify/bin/investigation/snapshot.mjs');
+  const { repositoryIndex } = await import('../archify/bin/investigation/repository-index.mjs');
+  for (const [term, hit] of [['redeemVoucher', false], ['cancelVoucher', false], ['redeemVoucher', true]]) {
+    const session = { ...identity(root), question: '积分', terms: [term] };
+    const index = await repositoryIndex(session, path.join(cwd, 'index'));
+    assert.equal(session.search.hit, hit);
+    assert.ok(session.search.scanned > 5000 && session.search.refined < 5000);
+    assert.ok(index.docs.some(d => d.name === term));
+  }
+});
