@@ -5,6 +5,7 @@ import { readBatchObjects } from '../../renderers/shared/repository-evidence.mjs
 import { graphs, defaults } from './draft.mjs';
 import { excerpt } from './inspect.mjs';
 import { identity, tree, readSources } from './snapshot.mjs';
+import { dataStages, sequenceMessages, transitionPath } from './graph-defaults.mjs';
 import { validateSchema } from '../../renderers/shared/validator.mjs';
 
 function check(condition, message) {
@@ -121,18 +122,16 @@ function nativeGraph(session, answers) {
     return { type: type === 'lifecycle' ? 'active' : 'backend', ...node, sources };
   });
   const edges = answers.facts.map(row => {
-    fields(row, ['id', 'label', 'from', 'to', 'variant', 'evidence'], 'fact');
+    fields(row, ['id', 'label', 'from', 'to', 'variant', 'evidence', ...(type === 'sequence' ? ['note'] : [])], 'fact');
     const { evidence, ...edge } = row;
     return edge;
   });
   const meta = { title: answers.title, locale: answers.locale, output: type + '.html', quality_profile: 'showcase', repository };
   const base = { schema_version: 1, diagram_type: type, meta };
-  if (type === 'sequence') return { ...base, participants: nodes, messages: edges.map((e, i) => ({ ...e, y: 180 + i * 96 })) };
+  if (type === 'sequence') return { ...base, participants: nodes, messages: sequenceMessages(nodes, edges) };
   if (type === 'lifecycle') return { ...base, schema_version: 3, states: nodes, transitions: edges,
-    mainPath: answers.mainPath ?? nodes.map(n => n.id) };
-  const lanes = [...new Set(nodes.map(n => n.lane ?? n.label))];
-  return { ...base, stages: lanes.map(label => ({ label })),
-    nodes: nodes.map(({ lane, ...n }) => ({ ...n, stage: lanes.indexOf(lane ?? n.label) })), flows: edges };
+    mainPath: answers.mainPath ?? transitionPath(nodes, edges) };
+  return { ...base, ...dataStages(nodes, edges, answers.locale) };
 }
 
 export async function compilePatch(original, patch) {

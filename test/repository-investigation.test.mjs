@@ -498,3 +498,22 @@ test('patch accepts prose but verifies literal symbols and cached source against
   session.evidence.find(e => e.id === call.evidence[0]).text += ' madeUpMethod';
   await assert.rejects(edit('`madeUpMethod`'), /changed/);
 });
+
+test('graph defaults follow transitions, compress layers and reserve space for notes without losing self calls', async () => {
+  const { dataStages, transitionPath, sequenceMessages } = await import('../archify/bin/investigation/graph-defaults.mjs');
+  const nodes = ['other', 'end', 'start', 'a', 'b', 'c', 'd', 'e'].map(id => ({ id, label: id, type: id === 'start' ? 'start' : 'active' }));
+  const path = ['start', 'a', 'b', 'c', 'd', 'e', 'end'];
+  const edges = path.slice(1).map((to, i) => ({ from: path[i], to, label: 'step' }));
+  const branch = { from: 'start', to: 'other', label: 'exit' };
+  assert.deepEqual(transitionPath(nodes, [branch, ...edges, { from: 'c', to: 'a' }]), path);
+  const flow = dataStages(nodes, [branch, ...edges], 'en');
+  assert.equal(flow.stages.length, 5);
+  const stage = id => flow.nodes.find(n => n.id === id).stage;
+  assert.equal(stage('a'), stage('other'));
+  assert.ok(edges.every(e => stage(e.from) <= stage(e.to)));
+  const self = { from: 'a', to: 'a', label: 'retry' };
+  const messages = sequenceMessages(nodes, [{ ...edges[0], note: '说明'.repeat(60) }, edges[1], self]);
+  assert.ok(messages[1].y - messages[0].y > messages[2].y - messages[1].y);
+  assert.ok(messages[2].y - messages[1].y >= 28);
+  assert.equal(messages[2].to, messages[2].from);
+});
