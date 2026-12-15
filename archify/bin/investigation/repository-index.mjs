@@ -7,7 +7,7 @@ import { runGit } from '../../renderers/shared/repository-evidence.mjs';
 import { captureSources, excluded, source, tree } from './snapshot.mjs';
 
 // Bump for tokenization, capture scope, adapter or index format changes.
-const version = 'go7-py18-ts30-index2';
+const version = 'go7-py18-ts30-index3';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function tokens(value) {
@@ -112,6 +112,33 @@ async function build(session) {
       if (!hook && !storage.test(text)) continue;
       const literal = text.match(/['"`]([\w./:-]{2,100})['"`]/)?.[1] ?? text.match(/\b(?:into|update|from|join|table)\s+([\w.]+)/i)?.[1];
       if ((literal && !/^\s*(from|import)\b/.test(text)) || (hook && text.includes('('))) sites.push([file, i + 1, hook ? 'registration' : 'storage', literal]);
+    }
+  }
+  // Dynamic Python dispatch remains a lead. Link registry entries to
+  // qualified methods only when both the class and invocation occur.
+  const methods = new Map();
+  for (const [id, doc] of docs.entries()) {
+    if (!doc.qualified || !paths[doc.file].path.endsWith('.py')) continue;
+    const owner = doc.qualified.split('.')[0];
+    if (!methods.has(owner)) methods.set(owner, new Map());
+    const group = methods.get(owner);
+    if (!group.has(doc.name)) group.set(doc.name, []);
+    group.get(doc.name).push(id);
+  }
+  for (const doc of docs) {
+    if (!paths[doc.file].path.endsWith('.py') || !doc.name) continue;
+    const src = sources[doc.file];
+    const lines = src.lines ??= src.text.split(/\r\n?|\n/);
+    const text = lines.slice(doc.line - 1, doc.end).join('\n');
+    const owners = new Set(text.match(/\b[A-Z][\w]+/g));
+    if (doc.qualified) owners.add(doc.qualified.split('.')[0]);
+    const members = new Set([...text.matchAll(/\.(\w+)/g)].map(m => m[1]));
+    for (const owner of owners) {
+      const group = methods.get(owner);
+      if (!group) continue;
+      for (const member of members) {
+        for (const id of group.get(member) ?? []) (doc.hints ??= []).push(id);
+      }
     }
   }
   for (const call of bindings) {
