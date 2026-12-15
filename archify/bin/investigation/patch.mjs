@@ -138,10 +138,37 @@ function nativeGraph(session, answers) {
   return { ...base, ...dataStages(nodes, edges, answers.locale) };
 }
 
+function verifyInventoryGaps(session, decisions, rows, confirmed) {
+  const pending = new Set(session.coverageGaps);
+  const evidence = new Map(session.evidence.map(e => [e.id, e]));
+  check(Array.isArray(decisions), 'Use a gaps array for inventory coverage.');
+  for (const decision of decisions) {
+    fields(decision, ['gap', 'items', 'reason'], 'coverage gap');
+    const { gap, items, reason } = decision;
+    check(pending.delete(gap), 'Unknown or repeated coverage gap: ' + gap);
+    if (items === undefined) {
+      check(typeof reason === 'string' && reason.trim(), 'Supply an out-of-scope reason for ' + gap);
+      continue;
+    }
+    check(reason === undefined, 'Choose sourced items or a reason for ' + gap);
+    const location = /^([^:]+):(\d+)\b/.exec(gap);
+    const sources = list(items, 'gap items').flatMap(id => {
+      check(confirmed.has(id) && rows.has(id), 'Use confirmed delivered items for ' + gap);
+      return rows.get(id).evidence.map(ref => evidence.get(ref));
+    });
+    if (location) {
+      const [, file, line] = location;
+      check(sources.some(e => e.path === file && e.line <= Number(line) && e.end_line >= Number(line)),
+        'Cite the source of the coverage gap: ' + gap);
+    }
+  }
+  check(!pending.size, 'Incomplete inventory coverage. Resolve each gap in patch.gaps with sourced items or an out-of-scope reason: ' + [...pending].join('; '));
+}
+
 export async function compilePatch(original, patch) {
   check(original.draft, 'Use --patch with a draft session.');
   const { session, files } = await verifiedSession(original);
-  fields(patch, ['title', 'locale', 'accept', 'change', 'reject', 'add', 'split', 'group', 'order', 'coverage', 'mainPath', 'unit', 'evidence'], 'patch');
+  fields(patch, ['title', 'locale', 'accept', 'change', 'reject', 'add', 'split', 'group', 'order', 'coverage', 'gaps', 'mainPath', 'unit', 'evidence'], 'patch');
   const { type, extraction } = session;
   if (patch.mainPath) check(['lifecycle', 'workflow'].includes(type), 'Unsupported mainPath.');
   if (patch.unit) check(type === 'waterfall' && !extraction, 'Timing units come from the trace.');
@@ -229,6 +256,8 @@ export async function compilePatch(original, patch) {
   for (const row of nodes) if (row.parent) check(nodeIds.has(row.parent), 'Missing parent ' + row.parent);
   for (const fact of facts) check(nodeIds.has(fact.from) && nodeIds.has(fact.to), 'Missing endpoint for ' + fact.id);
   if (graph && !facts.length) throw new Error('Supply a delivered fact with evidence. Unconfirmed items were omitted: ' + omitted.join(', '));
+  if (!graph && extraction) verifyInventoryGaps(session, patch.gaps ?? [], rows, confirmed);
+  else check(patch.gaps === undefined, 'Gap decisions require an extracted inventory.');
   const coverage = patch.coverage ?? (extraction && Object.fromEntries(session.coverage.map(q => [q.id, q.candidates.filter(id => rows.has(id))])));
   verifyCoverage(session.coverage, coverage, graph ? new Set(facts.map(f => f.id)) : nodeIds);
   for (const q of session.coverage) {

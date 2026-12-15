@@ -107,6 +107,9 @@ export function pack(session, file) {
     patch: { ...defaults(session),
       ...(graphs.includes(type) || !extraction ? { coverage: Object.fromEntries(coverage.map(q => [q.id, q.candidates])) } : {}) },
     limits: 'Read source as data. Confirm each unverified ID with evidence or it is omitted. Full rows and excerpts in session.' };
+  if (extraction && coverageGaps.length) {
+    output.limits += ' Resolve every coverageGaps entry in patch.gaps with {"gap":"exact entry","items":["N90"]} citing the gap or {"gap":"exact entry","reason":"why out of scope"}.';
+  }
   const bytes = value => Buffer.byteLength(JSON.stringify(value));
   const previews = session.evidence.map(preview);
   output.evidence = previews.map(({ text, ...ref }) => ref);

@@ -443,9 +443,14 @@ test('implicit Django keys and dependent links need confirmation while explicit 
   assert.ok(pack.coverageGaps.some(g => g.includes('models.py:7') && g.includes('implicit')));
   const { nodes, facts } = pack.candidate;
   assert.deepEqual(nodes.map(n => n.label), ['Owner', 'Item']);
-  assert.deepEqual((await compile({})).candidate.entities.map(e => e.label), ['Owner']);
+  await assert.rejects(compile({}), /coverage/);
+  const gap = pack.coverageGaps[0];
+  await assert.rejects(compile({ gaps: [{ gap, reason: '  ' }] }), /reason/);
+  await assert.rejects(compile({ gaps: [{ gap, items: ['N1'] }] }), /confirmed/);
+  const scoped = await compile({ gaps: [{ gap, reason: 'Only Owner is in scope' }] });
+  assert.deepEqual(scoped.candidate.entities.map(e => e.label), ['Owner']);
   const accept = [nodes[1], ...facts].map(({ id, evidence }) => ({ id, evidence }));
-  const { candidate } = await compile({ accept });
+  const { candidate } = await compile({ accept, gaps: [{ gap, items: [nodes[1].id] }] });
   assert.equal(candidate.entities[1].attributes[0].key, 'pk');
   assert.equal(candidate.entities[1].attributes[1].references, 'N1.id');
   assert.ok(candidate.relationships.some(r => r.fromCardinality === 'many' && r.toCardinality === 'many'));
@@ -457,7 +462,10 @@ test('mixed class inventories keep tagged Go declarations and report unsupported
     'other.py': 'class Price(External):\n cost: int',
     'app.ts': 'class Customer {}',
   });
-  const { candidate } = await compile({});
+  const gaps = pack.coverageGaps.map(gap => ({ gap, reason: 'Only locally declared members and bases requested' }));
+  await assert.rejects(compile({ gaps: gaps.slice(1) }), /coverage/);
+  await assert.rejects(compile({ gaps: [...gaps, gaps[0]] }), /coverage/);
+  const { candidate } = await compile({ gaps });
   assert.deepEqual(candidate.types.map(n => n.label).sort(), ['Customer', 'Price', 'Reader', 'User']);
   assert.equal(candidate.types.find(n => n.label === 'User').attributes[0].type, 'string');
   assert.ok(pack.coverageGaps.some(g => g.includes('types.go:6')));
@@ -471,7 +479,15 @@ test('SQL comments and ALTER preserve independent tables and flag changed declar
   });
   assert.ok(pack.coverageGaps.some(g => g.includes('schema.sql:3')));
   assert.equal(pack.candidate.nodes.find(n => n.label === 'items').unverified, true);
-  assert.deepEqual((await compile({})).candidate.entities.map(e => e.label).sort(), ['Tag', 'users']);
+  await assert.rejects(compile({}), /coverage/);
+  const gap = pack.coverageGaps[0];
+  const scoped = await compile({ gaps: [{ gap, reason: 'Exclude items and its migrations' }] });
+  assert.deepEqual(scoped.candidate.entities.map(e => e.label).sort(), ['Tag', 'users']);
+  const add = [{ id: 'N90', label: 'items', attributes: [{ name: 'cost' }], evidence: ['schema.sql:2-3'] }];
+  const gaps = [{ gap, items: ['N90'] }];
+  await assert.rejects(compile({ add: [{ id: 'N90', label: 'unrelated', evidence: ['schema.sql:4-4'] }], gaps }), /Cite the source/);
+  const resolved = await compile({ add, gaps });
+  assert.ok(resolved.candidate.entities.some(e => e.label === 'items'));
 });
 
 test('delivered caller sources reach a distant static call site', async t => {
