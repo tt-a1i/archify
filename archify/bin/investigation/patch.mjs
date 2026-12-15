@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { compileAnswers, fields, list, verifyCoverage } from './answers.mjs';
-import { draft, graphs, defaults } from './draft.mjs';
+import { inventory } from './inventory.mjs';
+import { readBatchObjects } from '../../renderers/shared/repository-evidence.mjs';
+import { graphs, defaults } from './draft.mjs';
 import { excerpt } from './inspect.mjs';
 import { identity, tree, readSources } from './snapshot.mjs';
 import { validateSchema } from '../../renderers/shared/validator.mjs';
@@ -18,15 +20,67 @@ function symbolCheck(value, sources, where) {
   }
 }
 
-function citations(session) {
-  let files;
+async function verifiedSession(original) {
+  const current = identity(original.root);
+  const changed = 'Draft or committed evidence changed. Draft again.';
+  check(current.revision === original.revision && isDeepStrictEqual(current.repository, original.repository), changed);
+  // The CLI has checked the file digest. Work on a copy so confirmations,
+  // added ranges and grouping cannot mutate the next build's inputs.
+  const session = structuredClone(original);
+  const files = tree(session);
+  const byPath = new Map(files.map(f => [f.path, f]));
+  const ids = new Set(session.evidence.map(e => e.id));
+  check(ids.size === session.evidence.length, changed);
+  for (const row of [...session.candidate.nodes, ...session.candidate.facts]) {
+    check(row.evidence.length && row.evidence.every(id => ids.has(id)), changed);
+    check(['inferred', 'observed', 'resolved-static-call'].includes(row.provenance), changed);
+    if (graphs.includes(session.type) && row.id.startsWith('F')) check(row.provenance !== 'observed', changed);
+    const inferred = row.provenance === 'inferred' || session.type === 'lifecycle'
+      || (graphs.includes(session.type) && session.type !== 'architecture' && row.id.startsWith('F'));
+    check(row.unverified === inferred, changed);
+  }
+  if (session.extraction && ['timeline', 'waterfall'].includes(session.type)) {
+    // Tags can move independently of HEAD. Trace text is normalized from
+    // JSON pointers, so compare the extracted rows instead of line slices.
+    const fresh = { ...session, evidence: [] };
+    const scoped = session.scope === '.' ? files : files.filter(f => f.path.startsWith(session.scope + '/'));
+    await inventory(fresh, scoped);
+    check(isDeepStrictEqual(JSON.parse(JSON.stringify(fresh.evidence)), session.evidence), changed);
+  } else {
+    const objects = new Set();
+    for (const e of session.evidence) {
+      if (e.kind === 'directory') {
+        check(session.type === 'tree' && (e.path === '.' || files.some(f => f.path.startsWith(e.path + '/'))), changed);
+        continue;
+      }
+      const file = byPath.get(e.path);
+      check(file, changed);
+      if (e.oid) check(session.type === 'tree' && file.oid === e.oid, changed);
+      else objects.add(file.oid);
+    }
+    const blobs = readBatchObjects(session.root, [...objects], true);
+    check(blobs, changed);
+    for (const e of session.evidence) {
+      if (e.oid || e.kind === 'directory') continue;
+      const blob = blobs.get(byPath.get(e.path).oid);
+      const lines = blob.lines ??= blob.content.replace(/(?:\r\n|\r|\n)$/, '').split(/\r\n?|\n/);
+      const range = lines.slice(e.line - 1, e.end_line).join('\n');
+      const text = e.text?.replace(/\r\n?/g, '\n');
+      check(Number.isInteger(e.line) && Number.isInteger(e.end_line) && e.line >= 1 && e.end_line <= lines.length
+        && e.end_line >= e.line && text && (session.extraction ? range.includes(text) : range === text), changed);
+    }
+  }
+  return { session, files };
+}
+
+function citations(session, files) {
+  const symbols = new Set(session.symbols);
   const originalIds = new Set(session.evidence.map(e => e.id));
   return (refs, row) => {
     const sources = list(refs, row.id + ' evidence').map(ref => {
       check(typeof ref === 'string', 'Use evidence IDs or path:start-end.');
       const range = /^(.+):(\d+)-(\d+)$/.exec(ref);
       if (range) {
-        files ??= tree(session);
         const { ranked } = readSources(session, files, '', range[1]);
         check(ranked.length, 'Unreadable source ' + ref);
         ref = excerpt(session, ranked[0], Number(range[2]), Number(range[3]));
@@ -41,8 +95,8 @@ function citations(session) {
       symbolCheck('`' + item.name + '`', sources, where);
     }
     const identifiers = [row.label, row.sublabel, row.name, row.detail, row.title].filter(Boolean).join(' ');
-    for (const name of identifiers.match(/\b(?:[A-Za-z]*[a-z][A-Z]\w*|[A-Za-z]*_\w+)\b/g) || []) {
-      symbolCheck('`' + name + '`', sources, row.id);
+    for (const name of identifiers.match(/[A-Za-z_$][\w$]*/g) || []) {
+      if (symbols.has(name)) symbolCheck('`' + name + '`', sources, where);
     }
     if (row.symbols) {
       for (const name of list(row.symbols, 'symbols')) {
@@ -83,15 +137,14 @@ function nativeGraph(session, answers) {
 
 export async function compilePatch(original, patch) {
   check(original.draft, 'Use --patch with a draft session.');
-  const session = await draft(identity(original.root), original);
-  check(isDeepStrictEqual(JSON.parse(JSON.stringify(session)), original), 'Draft or committed evidence changed. Draft again.');
+  const { session, files } = await verifiedSession(original);
   fields(patch, ['title', 'locale', 'accept', 'change', 'reject', 'add', 'split', 'group', 'order', 'coverage', 'mainPath', 'unit', 'evidence'], 'patch');
   const { type, extraction } = session;
   if (patch.mainPath) check(['lifecycle', 'workflow'].includes(type), 'Unsupported mainPath.');
   if (patch.unit) check(type === 'waterfall' && !extraction, 'Timing units come from the trace.');
   if (patch.evidence) check(['waterfall', 'timeline'].includes(type) && !extraction, 'Unexpected timing evidence.');
   const graph = graphs.includes(type);
-  const cite = citations(session);
+  const cite = citations(session, files);
   const rows = new Map([...session.candidate.nodes, ...session.candidate.facts].map(row => [row.id, row]));
   const touched = new Set();
   const confirmed = new Set();

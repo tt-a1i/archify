@@ -305,7 +305,7 @@ test('patch confirms only witnessed IDs, checks committed ranges and protects na
   await assert.rejects(compile({ coverage }), /delivered fact/);
   await assert.rejects(compile({ coverage, accept: [call.id] }), /evidence/);
   for (const [evidence, label, message] of [
-    [['store.ts:1-1'], 'dirtyWrite', /dirtyWrite/], [['main.ts:2-2'], 'Write', /save/],
+    [['store.ts:1-1'], '`dirtyWrite`', /dirtyWrite/], [['main.ts:2-2'], 'Write', /save/],
     [['store.ts:1-2'], 'Write', /lines/], [['E999'], 'Write', /evidence/],
   ]) {
     const result = await buildPatch({ coverage, change: [{ id: call.id, evidence, label }] });
@@ -487,4 +487,14 @@ test('large Go sources resolve across a whole package and show numbered function
   const [caller, target] = call.evidence.map(id => pack.evidence.find(e => e.id === id));
   assert.match(caller.text, /3: func Process.*omitted 4-68.*69: +if ready.*72: +return 0/s);
   assert.equal(target.text, 'func ready() bool {\n  return true\n}');
+});
+
+test('patch accepts prose but verifies literal symbols and cached source against HEAD', async t => {
+  const { pack, session, compile } = await proposal(t, 'architecture', 'order');
+  const call = pack.candidate.facts.find(f => f.label === 'calls save');
+  const edit = label => compile({ coverage: { Q1: [call.id] }, change: [{ id: call.id, evidence: call.evidence, label }] });
+  await edit('GraphQL PostgreSQL JetStream OpenTelemetry gRPC WebSocket');
+  await assert.rejects(edit('`madeUpMethod`'), /madeUpMethod/);
+  session.evidence.find(e => e.id === call.evidence[0]).text += ' madeUpMethod';
+  await assert.rejects(edit('`madeUpMethod`'), /changed/);
 });
