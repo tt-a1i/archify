@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1834,
+  "author": "rollroyces",
+  "title": "docs(llms): document the GitHub source fallback for a timed-out or incomplete listing",
+  "mergedAt": "2026-12-15T16:43:12Z",
+  "mergeCommit": "37ab98181750a28d6a3ba7b8954380c93a672ce0",
+  "url": "https://github.com/tt-a1i/archify/pull/1834"
+}
