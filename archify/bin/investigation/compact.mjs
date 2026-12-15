@@ -54,23 +54,38 @@ function assignIds(edges) {
   }
 }
 
+// Both compact graphs and edits to a draft inventory use the session pin and showcase gates.
+export function validateBuildHeader(session, { diagram_type, schema_version, meta = {} }) {
+  const { type, repository } = session;
+  if (diagram_type !== undefined && diagram_type !== type) {
+    throw new Error(`diagram_type must match the draft. Use "${type}" or omit diagram_type.`);
+  }
+  const version = type === 'workflow' ? 2 : type === 'lifecycle' ? 3 : 1;
+  // Compact native graphs can also supply older versions supported by their schema.
+  if (session.candidate && schema_version !== undefined && schema_version !== version) {
+    throw new Error(`For this ${type} draft use schema_version ${version} or omit schema_version.`);
+  }
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) {
+    throw new Error('Use a meta object with the title in meta.title and the locale in meta.locale.');
+  }
+  if (meta.repository !== undefined && !isDeepStrictEqual(meta.repository, repository)) {
+    throw new Error('meta.repository differs from the draft. Omit it or use the exact session pin.');
+  }
+  if (meta.quality_profile !== undefined && meta.quality_profile !== 'showcase') {
+    throw new Error('Build uses showcase. Use native finalize for another quality profile.');
+  }
+  return version;
+}
+
 // Only for verified graph drafts. The native schema and finalize remain the
 // authorities for semantics, source verification, layout and delivery.
 export function compactGraph(session, input) {
   const { type, repository } = session;
   if (!repository) throw new Error('A supported repository origin is required. Draft again after setting origin.');
   const candidate = structuredClone(input);
-  const meta = candidate.meta;
-  if (meta && typeof meta === 'object' && !Array.isArray(meta)) {
-    if (meta.repository !== undefined && !isDeepStrictEqual(meta.repository, repository)) {
-      throw new Error('meta.repository differs from the draft. Omit it or use the exact session pin.');
-    }
-    if (meta.quality_profile !== undefined && meta.quality_profile !== 'showcase') {
-      throw new Error('Build uses showcase. Use native finalize for another quality profile.');
-    }
-    candidate.meta = { repository, locale: defaults(session).locale, output: type + '.html', quality_profile: 'showcase', ...meta };
-  }
-  if (candidate.schema_version === undefined) candidate.schema_version = type === 'workflow' ? 2 : type === 'lifecycle' ? 3 : 1;
+  const version = validateBuildHeader(session, candidate);
+  candidate.meta = { repository, locale: defaults(session).locale, output: type + '.html', quality_profile: 'showcase', ...candidate.meta };
+  if (candidate.schema_version === undefined) candidate.schema_version = version;
   if (candidate.diagram_type === undefined) candidate.diagram_type = type;
   if (candidate.layout === undefined && ['architecture', 'workflow'].includes(type)) candidate.layout = { mode: 'auto' };
   expandReferences(session, candidate);

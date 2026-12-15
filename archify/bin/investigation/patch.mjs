@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { compileAnswers, fields, list, verifyCoverage } from './answers.mjs';
+import { compactGraph, validateBuildHeader } from './compact.mjs';
 import { inventory } from './inventory.mjs';
 import { readBatchObjects } from '../../renderers/shared/repository-evidence.mjs';
 import { graphs, defaults } from './draft.mjs';
@@ -170,6 +171,32 @@ function verifyInventoryGaps(session, decisions, rows, confirmed) {
   check(!pending.size, 'Incomplete inventory coverage. Resolve each gap in patch.gaps with sourced items or an out-of-scope reason: ' + [...pending].join('; '));
 }
 
+function normalizePatch(session, input) {
+  const { type, extraction } = session;
+  const native = ` Put native content in ${type}.json and run finalize ${type} ${type}.json ${type}.html --repo-root <repo> --quality showcase.`;
+  const timing = type === 'waterfall' ? ['evidence', 'unit'] : type === 'timeline' ? ['evidence'] : [];
+  const { schema_version, diagram_type, meta = {}, ...patch } = input ?? {};
+  validateBuildHeader(session, { schema_version, diagram_type, meta });
+  fields(input, ['schema_version', 'diagram_type', 'meta', 'title', 'locale', 'accept', 'change', 'reject', 'add',
+    'split', 'group', 'order', 'coverage', 'gaps', 'mainPath', 'unit', 'evidence'], 'patch',
+    ' Use "title" and "locale" at the patch root. Edit rows with "change" or "add" using IDs and evidence.' + native);
+  fields(meta, ['title', 'locale', 'repository', 'quality_profile', 'output', ...timing], 'patch.meta',
+    ' Use meta.title and meta.locale for the title and locale.' + native);
+  check(meta.output === undefined || meta.output === type + '.html', 'Omit meta.output to use ' + type + '.html.' + native);
+  check(meta.locale !== null, 'Use a language tag in meta.locale or omit it.');
+  for (const key of ['title', 'locale', ...timing]) {
+    if (!Object.hasOwn(meta, key)) continue;
+    if (extraction && timing.includes(key)) {
+      const expected = type === 'timeline' ? 'observed' : extraction[key];
+      check(meta[key] === expected, `Omit meta.${key} or use the extracted value "${expected}".`);
+      continue;
+    }
+    check(!Object.hasOwn(patch, key) || patch[key] === meta[key], `Conflicting meta.${key} and ${key}. Supply only one value.`);
+    patch[key] = meta[key];
+  }
+  return patch;
+}
+
 export async function compilePatch(original, patch) {
   check(original.draft, 'Use --patch with a draft session.');
   if (!original.candidate) {
@@ -178,14 +205,13 @@ export async function compilePatch(original, patch) {
   }
   const { session, files } = await verifiedSession(original);
   if (!session.candidate) {
-    const { compactGraph } = await import('./compact.mjs');
     return { candidate: compactGraph(session, patch), omitted: [] };
   }
-  fields(patch, ['title', 'locale', 'accept', 'change', 'reject', 'add', 'split', 'group', 'order', 'coverage', 'gaps', 'mainPath', 'unit', 'evidence'], 'patch');
+  patch = normalizePatch(session, patch);
   const { type, extraction } = session;
-  if (patch.mainPath) check(['lifecycle', 'workflow'].includes(type), 'Unsupported mainPath.');
-  if (patch.unit) check(type === 'waterfall' && !extraction, 'Timing units come from the trace.');
-  if (patch.evidence) check(['waterfall', 'timeline'].includes(type) && !extraction, 'Unexpected timing evidence.');
+  if (patch.mainPath) check(['lifecycle', 'workflow'].includes(type), 'Remove mainPath. Only workflow and lifecycle patches use mainPath.');
+  if (patch.unit) check(type === 'waterfall' && !extraction, 'Remove unit. Waterfall uses the unit from the trace.');
+  if (patch.evidence) check(['waterfall', 'timeline'].includes(type) && !extraction, 'Remove evidence from the patch root. Cite sources in the evidence array of each edited row.');
   const graph = graphs.includes(type);
   const cite = citations(session, files);
   const rows = new Map([...session.candidate.nodes, ...session.candidate.facts].map(row => [row.id, row]));

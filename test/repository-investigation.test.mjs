@@ -321,6 +321,54 @@ async function legacyProposal(t, type, brief, extra) {
   return api;
 }
 
+for (const [type, files, timing] of [
+  ['timeline', { 'CHANGELOG.md': '## 1.0.0 - 2026-01-01' }, { evidence: 'observed' }],
+  ['class', { 'items.ts': 'class Item { id: number; }' }],
+  ['erd', { 'schema.sql': 'CREATE TABLE users (id INT PRIMARY KEY);' }],
+  ['tree', {}],
+  ['waterfall', { 'trace.json': JSON.stringify({ unit: 'ms', evidence: 'measured',
+    spans: [{ id: 'a', name: 'Request', start: 0, end: 50 }] }) }, { unit: 'ms', evidence: 'measured' }],
+]) {
+  test(type + ' inventory patch accepts native metadata and matching headers', async t => {
+    const { compile } = await proposal(t, type, 'shop', files);
+    const meta = { title: 'Inventory', locale: 'zh-CN', ...timing };
+    const { candidate } = await compile({ schema_version: 1, diagram_type: type, meta });
+    assert.deepEqual(candidate, (await compile({ title: meta.title, locale: meta.locale })).candidate);
+    assert.equal(candidate.meta.title, meta.title);
+    assert.equal(candidate.meta.locale, meta.locale);
+  });
+}
+
+test('inventory patch reports header conflicts and directs native arrays to finalize', async t => {
+  const { compile, buildPatch } = await proposal(t, 'timeline', 'shop', { 'CHANGELOG.md': '## 1.0.0 - 2026-01-01' });
+  const meta = { title: 'Releases' };
+  assert.equal((await compile({ meta })).candidate.meta.title, meta.title);
+  const result = await buildPatch({ meta, lanes: [], events: [], cards: [] });
+  assert.equal(result.ok, false);
+  assert.match(result.diagnostics[0].message, /lanes.*events.*cards.*finalize timeline/);
+  await assert.rejects(compile({ diagram_type: 'class', meta, types: [] }), /diagram_type.*timeline/);
+  await assert.rejects(compile({ schema_version: 2, meta }), /schema_version.*1/);
+  await assert.rejects(compile({ title: 'Other', meta }), /meta.title.*title/);
+  await assert.rejects(compile({ meta: { evidence: 'illustrative' } }), /meta.evidence.*observed/);
+  await assert.rejects(compile({ meta: { quality_profile: 'standard' } }), /showcase/);
+  await assert.rejects(compile({ meta: { repository: {} } }), /pin/);
+  await assert.rejects(compile({ meta: { cards: [] } }), /cards.*finalize timeline/);
+  await assert.rejects(compile({ meta: { locale: null } }), /meta.locale/);
+});
+
+test('saved graph patches accept matching headers without skipping confirmations', async t => {
+  for (const [type, schema_version] of [['architecture', 1], ['workflow', 2], ['sequence', 1], ['dataflow', 1], ['lifecycle', 3]]) {
+    const { compile, session } = await legacyProposal(t, type, 'order calls save');
+    const { nodes, facts } = session.candidate;
+    const accept = [...nodes, facts[0]].filter(row => row.unverified).map(({ id, evidence }) => ({ id, evidence }));
+    const meta = { title: 'Order', locale: 'ja' };
+    const { candidate } = await compile({ schema_version, diagram_type: type, meta, accept, coverage: { Q1: ['F1'] } });
+    assert.equal(candidate.meta.title, meta.title);
+    assert.equal(candidate.meta.locale, meta.locale);
+    assert.equal(candidate.schema_version, schema_version);
+  }
+});
+
 test('patch confirms only witnessed IDs, checks committed ranges and protects named coverage', async t => {
   const { root, pack, session, compile, buildPatch } = await legacyProposal(t, 'workflow', 'order calls `save`');
   const call = pack.candidate.facts.find(f => f.label === 'calls save');
@@ -1344,6 +1392,7 @@ test('compact authoring expands printed lines and preserves the full native cont
   });
   assert.equal(typeof input.components[0].sources, 'string');
   await assert.rejects(compile({ ...input, meta: { ...input.meta, repository: { ...session.repository, revision: '0'.repeat(40) } } }), /pin/);
+  await assert.rejects(compile({ ...input, diagram_type: 'workflow' }), /diagram_type.*architecture/);
   await assert.rejects(compile({ ...input, madeUp: true }), /additional properties/);
   session.evidence[0].text += 'not in the commit';
   await assert.rejects(compile(input), /changed/);

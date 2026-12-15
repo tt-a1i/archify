@@ -6,9 +6,13 @@ function check(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-export function fields(value, keys, where) {
+export function fields(value, keys, where, fix = '') {
   check(value && typeof value === 'object' && !Array.isArray(value), `${where} must be an object with named fields.`);
-  for (const key of Object.keys(value)) check(keys.includes(key), `Unsupported ${where} field: ${key}.`);
+  const unknown = Object.keys(value).filter(key => !keys.includes(key));
+  if (unknown.length) {
+    const label = unknown.length === 1 ? 'field' : 'fields';
+    throw new Error(`Unsupported ${where} ${label}: ${unknown.join(', ')}.${fix}`);
+  }
 }
 
 function text(value, where) {
