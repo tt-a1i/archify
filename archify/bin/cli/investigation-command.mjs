@@ -78,6 +78,13 @@ function directory(parent, prefix) {
   return fs.mkdtempSync(path.join(fs.realpathSync(parent), prefix + '-'));
 }
 
+function readBook(evidenceFile, session) {
+  if (!fs.lstatSync(evidenceFile).isFile()) throw new Error('Expected a regular EVIDENCE.md file.');
+  const text = fs.readFileSync(evidenceFile, 'utf8');
+  if (hash(text) !== session.bookDigest) throw new Error('EVIDENCE.md changed. Use the latest session or draft again.');
+  return text;
+}
+
 async function investigate(opts) {
   const session = opts.session ? load(opts.session) : {
     ...identity(absolute(opts['repo-root'])), type: opts.type, question: opts.question,
@@ -116,11 +123,7 @@ async function propose(opts, json) {
   try {
     let previous = '', view, page;
     if (resume) {
-      if (!fs.lstatSync(evidenceFile).isFile()) throw new Error('Expected a regular EVIDENCE.md file.');
-      previous = fs.readFileSync(evidenceFile, 'utf8');
-      if (hash(previous) !== session.bookDigest) {
-        throw new Error('EVIDENCE.md changed. Use the latest session or draft again.');
-      }
+      previous = readBook(evidenceFile, session);
       if (session.type === 'tree' && session.extraction) {
         if (opts.expand.length !== 1) throw new Error('Expand one tree directory.');
         const { treePack } = await import('../investigation/tree-pack.mjs');
@@ -193,6 +196,7 @@ async function build(opts) {
   const session = load(opts.session);
   if (opts.patch) {
     const { compilePatch } = await import('../investigation/patch.mjs');
+    if (session.bookDigest && !session.candidate) readBook(path.join(path.dirname(absolute(opts.session)), 'EVIDENCE.md'), session);
     const patch = JSON.parse(fs.readFileSync(absolute(opts.patch), 'utf8'));
     const { candidate, ...ledger } = await compilePatch(session, patch);
     return deliver(opts, session, candidate, { patch, ...ledger });

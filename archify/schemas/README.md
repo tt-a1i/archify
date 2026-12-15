@@ -3,6 +3,11 @@
 Each typed renderer consumes a JSON intermediate representation (IR) validated
 against one of the schemas in this folder before any layout work happens.
 
+For [compact repository graphs](../references/repository-authoring.md#compact-graphs),
+`build --session <file> --patch <graph.json>` expands session references and
+defaults into this IR before validation. Native `finalize` expects the complete
+IR, including path and line objects for citations.
+
 ## Files
 
 | Schema | Governs | Structural arrays |
