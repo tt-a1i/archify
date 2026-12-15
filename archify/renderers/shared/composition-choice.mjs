@@ -37,14 +37,19 @@ export function compositionCost(svg, diagram, metrics) {
   const path = diagram.mainPath ?? [];
   const spine = path.length ? path.slice(1).map((to, i) => ({ from: path[i], to }))
     : links.filter(e => e.variant === 'emphasis' || e.role === 'main');
-  let back = 0, turns = 0;
-  for (const { from, to } of spine.length ? spine : links) {
+  const architecture = diagram.diagram_type === 'architecture';
+  const flow = architecture || !spine.length ? links : spine;
+  let back = 0, upward = 0, turns = 0;
+  for (const { from, to } of flow) {
     const a = centers.get(from), b = centers.get(to);
     if (!a || !b) continue;
     if (b[0] < a[0] - 2 || (Math.abs(b[0] - a[0]) <= 2 && b[1] < a[1])) back++;
+    if (b[1] < a[1] - 2 || (Math.abs(b[1] - a[1]) <= 2 && b[0] < a[0])) upward++;
     if (Math.abs(b[0] - a[0]) > 2 && Math.abs(b[1] - a[1]) > 2) turns++;
   }
-  const discontinuity = (back + 0.35 * turns) / Math.max(1, spine.length || links.length);
+  // A service tier can fan out to either side. Choose a single reading
+  // axis for the drawing, so a downward link to the left is still forward.
+  const discontinuity = ((architecture ? Math.min(back, upward) : back) + 0.35 * turns) / Math.max(1, flow.length);
   const area = boxes.reduce((sum, box) => sum + box.width * box.height, 0);
   const imbalance = [w, h].reduce((sum, size, axis) => sum + Math.abs(boxes.reduce((s, box) =>
     s + (centers.get(box.id)[axis] / size - 0.5) * box.width * box.height, 0)) / Math.max(1, area), 0);
@@ -56,12 +61,13 @@ export function compositionCost(svg, diagram, metrics) {
   const n = Math.max(1, edges.length);
   const areaPerNode = w * h / Math.max(1, boxes.length);
   const meanEdgeLength = length / n;
-  const meanWidth = boxes.reduce((sum, box) => sum + box.width, 0) / Math.max(1, boxes.length);
-  // Charge for absolute canvas use as well as occupancy. Enlarging a
-  // sparse bank's cards alone should not buy a cheaper drawing.
-  const compactness = diagram.diagram_type === 'architecture'
-    ? areaPerNode / 1600 + 12 * meanEdgeLength / Math.max(1, meanWidth) + 450 * empty ** 3 : 0;
-  const score = compactness + 34 * Math.abs(Math.log(aspect / Math.max(1.3, Math.min(1.9, aspect))))
+  // For architecture, measure what the reader has to trace. Coverage,
+  // aspect and quadrant occupancy remain diagnostics. None of them should
+  // reward a taller hub or moving a distant leaf into an empty corner.
+  const score = architecture
+    ? 24 * crossings + 12 * bends / n + meanEdgeLength / 12 + 10 * Math.max(0, stretch - 1)
+      + 32 * discontinuity + w / 100 + h / 20 + 4 * Math.max(0, 12 - minFont)
+    : 34 * Math.abs(Math.log(aspect / Math.max(1.3, Math.min(1.9, aspect))))
     + 4 * Math.max(0, 12 - minFont) + 24 * crossings + 6 * bends / n
     + 10 * Math.max(0, stretch - 1) + length / (30 * n)
     + 40 * imbalance + 360 * Math.max(0, 0.3 - coverage) + 14 * discontinuity
