@@ -29,12 +29,17 @@ export function breadth(index, search, session) {
   const brief = architectureBrief({ graph, findings: [], overview: { findings: [], priorities: [] } });
   const primary = new Set(brief.hotspots.map(m => m.id));
   const named = new Set(tokens(session.question.split(/不必展开|无需展开|excluding/i)[0]));
-  const weight = m => (tokens(m.label).some(t => exclude.has(t)) ? -100 : 0) + (primary.has(m.id) ? 10 : 0) + Math.log2(1 + m.fanIn + m.fanOut)
+  const relevanceByModule = new Map();
+  if (search.focused) for (const [i, id] of ranked.entries()) {
+    const key = graph.fileModules[paths[docs[id].file].path];
+    if (!relevanceByModule.has(key)) relevanceByModule.set(key, 100 / (i + 1));
+  }
+  const weight = m => (relevanceByModule.get(m.id) ?? 0) + (tokens(m.label).some(t => exclude.has(t)) ? -100 : 0) + (primary.has(m.id) ? 10 : 0) + Math.log2(1 + m.fanIn + m.fanOut)
     + tokens(m.label).reduce((sum, t) => sum + (named.has(t) ? 12 : terms.has(t) ? 4 : 0), 0);
-  const modules = graph.modules.filter(m => graph.modules.length < 12 || m.fanIn + m.fanOut || m.entry.some(p => startup.test(p))).sort((a, b) => weight(b) - weight(a)).slice(0, 12);
+  const modules = graph.modules.filter(m => graph.modules.length < 12 || m.fanIn + m.fanOut || m.entry.some(p => startup.test(p))).sort((a, b) => weight(b) - weight(a)).slice(0, search.focused ? 5 : 12);
   const labels = new Map(modules.map(m => [m.id, m.label]));
   const subsystems = modules.map(m => ({ name: m.label, files: m.files, entry: m.entry.slice(0, 2) }));
-  const edges = graph.edges.filter(e => labels.has(e.from) && labels.has(e.to)).sort((a, b) => b.weight - a.weight).slice(0, 10);
+  const edges = graph.edges.filter(e => labels.has(e.from) && labels.has(e.to)).sort((a, b) => b.weight - a.weight).slice(0, search.focused ? 3 : 10);
   const ids = new Map(paths.map((file, i) => [file.path, i]));
   const candidates = new Set([...ranked.map(id => docs[id].file), ...modules.flatMap(m => m.entry.map(p => ids.get(p)))]);
   for (const e of edges) candidates.add(ids.get(e.evidence[0].file));

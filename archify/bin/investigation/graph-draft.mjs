@@ -1,4 +1,4 @@
-import { followups } from './followups.mjs';
+import { followups, nearby } from './followups.mjs';
 import { readBatchObjects } from '../../renderers/shared/repository-evidence.mjs';
 import { repositoryIndex, tokens } from './repository-index.mjs';
 import { boundaries } from './boundaries.mjs';
@@ -13,7 +13,7 @@ export async function graphDraft(session) {
   const index = await repositoryIndex(session);
   const { paths, docs } = index;
   const results = search(index, session);
-  const { ranked, scores, parts, terms, anchors, allowed } = results;
+  const { ranked, scores, parts, terms, anchors, allowed, focused } = results;
   if (!allowed.some(Boolean)) throw new Error('No committed sources in scope.');
   session.coverageGaps.push(...index.gaps);
   const names = new Map();
@@ -37,7 +37,7 @@ export async function graphDraft(session) {
   candidates.sort((a, b) => b.weight - a.weight);
   for (const call of candidates.slice(0, 12)) ids.add(call.target);
   const overview = session.type === 'architecture';
-  const crossings = overview ? boundaries(index, results, session.question) : [];
+  const crossings = overview && !focused ? boundaries(index, results, session.question) : [];
   const map = overview ? (await import('./breadth.mjs')).breadth(index, results, session) : null;
   const objects = new Set([...ids].map(id => paths[docs[id].file].oid));
   for (const { file } of crossings) objects.add(paths[file].oid);
@@ -67,7 +67,7 @@ export async function graphDraft(session) {
   const reserve = Math.min(5000, crossings.length * 240);
   let budget = 35400 - reserve;
   if (map) {
-    const wiringBudget = docs.length > 60 ? 12500 : 3500;
+    const wiringBudget = focused ? 1300 : docs.length > 60 ? 12500 : 3500;
     budget -= wiringBudget - map.gather(blobs, wiringBudget) + Buffer.byteLength(JSON.stringify(map.plan));
   }
   for (const id of ids) {
@@ -78,7 +78,7 @@ export async function graphDraft(session) {
     const text = lines.slice(d.line - 1, d.end).join('\n');
     if (!text.trim()) continue;
     const e = { id: 'E' + (session.evidence.length + 1), path, line: d.line, end_line: d.end, text };
-    if (d.end - d.line >= 60) e.hits = (d.calls ?? []).map(c => c[1]);
+    if (d.end - d.line >= 60 && (!focused || Buffer.byteLength(text) > 18000)) e.hits = (d.calls ?? []).map(c => c[1]);
     if (e.hits) {
       const rows = text.split('\n');
       const hits = [];
@@ -104,7 +104,7 @@ export async function graphDraft(session) {
     }
     const view = preview(e);
     const cost = Buffer.byteLength(JSON.stringify(view));
-    if (cost > Math.min(overview && docs.length > 100 ? 4200 : 18000, budget) || citations.size >= 45) {
+    if (cost > Math.min(overview && !focused && docs.length > 100 ? 4200 : 18000, budget) || citations.size >= 45) {
       defer(id, 'additional match');
       continue;
     }
@@ -216,11 +216,18 @@ export async function graphDraft(session) {
     if (match) sites.push({ kind, literal, line, evidence: match.id });
     if (sites.length === 8) break;
   }
-  session.dossier = { clauses, sites, architecture: map?.plan, possibleBoundaries: crossingIds, completeness, scope: 'Indexed static sites only. Runtime bindings, configuration and external writers are not established.' };
+  const handoffs = [];
+  for (const [from, to, site, line] of index.dispatch) {
+    if (!linesById.get(from)?.has(site.line) || !citations.has(to) || (line && !linesById.get(to).has(line))) continue;
+    handoffs.push({ kind: site.kind, key: site.key, from: citations.get(from).id, line: site.line,
+      to: citations.get(to).id, targetLine: line ?? docs[to].line, unverified: true });
+    if (handoffs.length >= 6) break;
+  }
+  session.dossier = { clauses, handoffs, sites, architecture: map?.plan, possibleBoundaries: crossingIds, completeness, scope: 'Indexed static sites only. Runtime bindings, configuration and external writers are not established.' };
   const pending = [...unresolved.values()];
   const leads = pending.filter(row => row.reason !== 'additional match');
   const dynamic = leads.filter(row => row.reason === 'possible dispatch' || row.reason.startsWith('configuration for '));
-  const related = map?.related ?? followups(session, index, results, citations, blobs, seen);
+  const related = focused ? nearby(index, ranked, seen) : map?.related ?? followups(session, index, results, citations, blobs, seen);
   const first = session.type === 'workflow' ? omitted.slice(0, 5) : session.type === 'dataflow' ? omitted.slice(0, 3) : [];
   const requests = [...new Set([...first, ...related, ...omitted.slice(0, 5), ...dynamic.slice(0, 2), ...pending.slice(0, 9), ...leads.slice(0, 3)])];
   session.unresolved = [...dispatch.slice(0, 4), ...requests.slice(0, session.type === 'lifecycle' ? 32 : 25)];

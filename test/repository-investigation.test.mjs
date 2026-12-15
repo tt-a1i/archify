@@ -745,3 +745,31 @@ test('dataflow follows indirect builder calls into their definitions without con
   assert.deepEqual(leads.map(l => l.expand), ['store.py:3-4']);
   assert.equal(citations.size, 1);
 });
+
+test('sequence follows a cross-process client through the matching registration and downstream return without resolving lexical links', async t => {
+  const { pack } = await proposal(t, 'sequence', 'checkout request', {
+    'consumer.ts': 'export function checkout() { return client.post("/v1/purchase", cart); }',
+    'api.ts': 'router.post("/v1/purchase", accept);\nfunction accept() { return persistCart(); }\nfunction persistCart() { return db.commit(); }',
+    'noise.ts': Array.from({ length: 110 }, (_, i) => 'function unused' + i + '() {}').join('\n'),
+  }, '--entry', 'checkout');
+  const byId = id => pack.evidence.find(e => e.id === id);
+  const client = pack.dossier.handoffs.find(row => row.kind === 'client');
+  const route = pack.dossier.handoffs.find(row => row.kind === 'route');
+  assert.ok(client.unverified && route.unverified);
+  assert.equal(client.to, route.from);
+  assert.match(byId(client.from).text, /client.post/);
+  assert.match(byId(route.from).text, /router.post/);
+  assert.match(byId(route.to).text, /return persistCart/);
+  assert.ok(pack.evidence.some(e => e.text.includes('return db.commit')));
+  assert.ok(!pack.candidate.facts.some(f => f.evidence.includes(client.from) && f.evidence.includes(route.from)));
+});
+
+test('a concentrated query retains a second clause beside a large family of related declarations', async t => {
+  const { pack } = await proposal(t, 'workflow', '订单入库，通知失败', {
+    'ledger.ts': Array.from({ length: 125 }, (_, i) => 'function writeInvoice' + i + '() { return writeInvoice(); }').join('\n'),
+    'notifications.ts': 'function rejectReceipt() { return reportError(); }',
+  }, '--terms', 'Q1:writeInvoice;Q2:rejectReceipt');
+  assert.ok(pack.dossier.clauses.Q1.length > 0);
+  assert.ok(pack.evidence.some(e => pack.dossier.clauses.Q2.includes(e.id) && e.text.includes('rejectReceipt')));
+  assert.ok(Buffer.byteLength(JSON.stringify(pack)) < 48000);
+});

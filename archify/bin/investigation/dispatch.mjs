@@ -102,3 +102,34 @@ export function linkDispatch(docs, byFile, sites) {
   }
   return links;
 }
+
+// Keep a matched request and its specific registration together, even in
+// files with dozens of other routes. The handler body supplies the return
+// path. Only ordinary bindings can supply a resolved downstream call.
+export function traceRequests(index, { allowed, ranked }) {
+  const links = index.dispatch.filter(([a, b]) => allowed[index.docs[a].file] && allowed[index.docs[b].file]);
+  const registrations = new Map();
+  for (const [from, to, site] of links) {
+    if (site.kind !== 'route') continue;
+    const key = from + ':' + site.line;
+    if (!registrations.has(key)) registrations.set(key, []);
+    registrations.get(key).push(to);
+  }
+  const anchors = new Set(ranked.slice(0, 10));
+  const trail = new Set();
+  for (const [client, registration, site, line] of links) {
+    if (site.kind !== 'client') continue;
+    const handlers = registrations.get(registration + ':' + line) ?? [];
+    if (!anchors.has(client) && !anchors.has(registration) && !handlers.some(id => anchors.has(id))) continue;
+    trail.add(client).add(registration);
+    for (const handler of handlers.length ? handlers : [registration]) {
+      trail.add(handler);
+      for (const [callee] of index.docs[handler].calls ?? []) {
+        if (allowed[index.docs[callee].file]) trail.add(callee);
+        if (trail.size >= 8) break;
+      }
+    }
+    if (trail.size >= 8) break;
+  }
+  return [...new Set([...ranked.slice(0, 3), ...trail, ...ranked])];
+}

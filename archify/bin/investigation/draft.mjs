@@ -147,6 +147,7 @@ export function pack(session, file) {
       const { clauses, sites, possibleBoundaries, completeness } = output.dossier;
       output.dossier = { ...output.dossier,
         clauses: Object.fromEntries(Object.entries(clauses).map(([key, ids]) => [key, shown(ids)])),
+        handoffs: output.dossier.handoffs?.filter(row => !hidden.has(row.from) && !hidden.has(row.to)),
         sites: sites.filter(site => !hidden.has(site.evidence)), possibleBoundaries: shown(possibleBoundaries),
         completeness: completeness.filter(row => !hidden.has(row.definition) && !row.callers.some(id => hidden.has(id))),
       };

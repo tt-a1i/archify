@@ -1,3 +1,5 @@
+import { traceRequests } from './dispatch.mjs';
+import { locality } from './locality.mjs';
 import { anchorScores, entrySeeds, hints } from './anchors.mjs';
 import { tokens } from './repository-index.mjs';
 import { inSubtree } from './snapshot.mjs';
@@ -238,5 +240,12 @@ export function search(index, session) {
       }
     }
   }
-  return { ranked: [...new Set([...entries, ...ranked])], scores, parts, allowed, terms, anchors, entries, exclude };
+  const result = { ranked: [...new Set([...entries, ...ranked])], scores, parts, allowed, terms, anchors, entries, exclude };
+  const localOrder = locality(index, session, result, groups, matches);
+  if (localOrder) {
+    result.focused = true;
+    result.ranked = localOrder;
+  }
+  if (session.type === 'sequence') result.ranked = traceRequests(index, result);
+  return result;
 }
