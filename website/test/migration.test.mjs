@@ -123,9 +123,9 @@ test('all existing non-page public URLs retain exact bytes outside the declared 
   const selected = new Map(CASES.map(presentation => {
     const entry = manifest.entries.find(item => item.id === presentation.id);
     assert.ok(entry, presentation.id);
-    return [entry.artifact, { entry, metadata: artifactMetadata(entry, presentation), isCase: false }];
+    return [entry.artifact, { entry, metadata: artifactMetadata(entry, presentation, { target: 'github' }), isCase: false }];
   }));
-  for (const entry of PUBLISHED_CASES) selected.set(entry.artifact, { entry, metadata: caseMetadata(entry), isCase: true });
+  for (const entry of PUBLISHED_CASES) selected.set(entry.artifact, { entry, metadata: caseMetadata(entry, { target: 'github' }), isCase: true });
   function publishedBytes(file) {
     const bytes = fs.readFileSync(path.join(dist, file));
     const proof = selected.get(file.replaceAll(path.sep, '/'));
@@ -138,7 +138,9 @@ test('all existing non-page public URLs retain exact bytes outside the declared 
     const block = html.slice(start, end) + '\n';
     assert.equal(block, proof.metadata, `${file}: exact publication metadata`);
     const metadataNodes = (parseFragment(block).childNodes || []).filter(node => node.tagName);
-    assert.deepEqual(metadataNodes.map(node => node.tagName), ['link', 'meta', 'meta', 'meta', 'meta', ...(proof.entry.documentDescription ? [] : ['meta']), ...(proof.isCase ? ['meta', 'meta', 'meta'] : []), 'script']);
+    assert.deepEqual(metadataNodes.map(node => node.tagName), ['meta', 'link', 'meta', 'meta', 'meta', 'meta', ...(proof.entry.documentDescription ? [] : ['meta']), ...(proof.isCase ? ['meta', 'meta', 'meta'] : []), 'script']);
+    assert.equal(attr(metadataNodes[0], 'name'), 'robots', `${file}: github mirror robots directive`);
+    assert.equal(attr(metadataNodes[0], 'content'), 'noindex, follow', `${file}: github mirror robots directive value`);
     const structured = metadataNodes.at(-1);
     assert.equal(attr(structured, 'type'), 'application/ld+json', `${file}: no executable script permitted`);
     assert.equal(structured.attrs.length, 1);
