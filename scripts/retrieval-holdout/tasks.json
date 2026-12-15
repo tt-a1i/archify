@@ -1,0 +1,31 @@
+{
+  "cases": [
+    {
+      "id": "eshop-services-arch",
+      "repo": "eShop",
+      "source": "https://github.com/dotnet/eShop.git",
+      "revision": "f75cb1d7f56b6a65dbe0eb578a3e8317a542d6bd",
+      "type": "architecture",
+      "sentence": "画出这个商城的服务架构，让我看懂网页和手机端连到哪里、订单状态怎么传递以及数据存在哪儿。",
+      "brief": "画一张 eShop 的中文系统架构图，标出应用宿主怎样装配各个服务和基础设施，网页如何登录并调用购物车、商品目录和订单接口，移动端代理转发哪些路由，各服务如何使用数据库和缓存，订单创建后怎样通过消息总线清空购物车，后台任务如何检查宽限期并触发后续处理，库存确认与模拟支付的成功或失败怎样通知订单服务，网页和外部回调服务分别订阅哪些状态并如何发出通知。"
+    },
+    {
+      "id": "bookstack-attachments-arch",
+      "repo": "BookStack",
+      "source": "https://github.com/BookStackApp/BookStack.git",
+      "revision": "bb541b772bb873079c7fcd67ad96daa71812a1d0",
+      "type": "architecture",
+      "sentence": "帮我画张架构图，看看页面附件从上传到下载经过哪些模块，谁能访问，文件放在哪里。",
+      "brief": "画出 BookStack 的页面附件子系统架构，说明网页和 API 的上传与读取入口如何验证输入和页面权限，文件和外部链接分别如何绑定页面并保存元数据，配置怎样决定上传大小和本地或远端存储，写入失败怎样返回，下载时如何检查可见性以及何时重定向或返回文件流，接口如何把文件内容编码到响应里，替换和删除附件时如何处理存储文件与数据库记录。"
+    },
+    {
+      "id": "plausible-ingestion-arch",
+      "repo": "analytics",
+      "source": "https://github.com/plausible/analytics.git",
+      "revision": "a79e6f25839419fab5f69acc762fd3f8d26b0e46",
+      "type": "architecture",
+      "sentence": "Show me how the analytics backend takes in page view events, associates them with visitor sessions and stores them.",
+      "brief": "Draw the architecture of Plausible's event ingestion path from the public HTTP endpoint to ClickHouse, including request validation and response codes for rejected or dropped events, site checks and filtering before enrichment, session lookup and updates in the cache, how configuration selects embedded or remote persistence and when a relay is used, how event and session writes are buffered and what triggers a batch flush."
+    }
+  ]
+}
