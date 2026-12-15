@@ -8,6 +8,17 @@ import { displayed, preview, sourceBudget } from './preview.mjs';
 const range = (path, line, end) => path + ':' + line + '-' + end;
 const comment = /^\s*(?:\/\/|\/\*|\*|#|-- )/;
 
+// The search index includes loose candidates such as "from the" or a
+// variable named path. Require an operation before labeling a site.
+function wiringSite(kind, row, literal) {
+  if (comment.test(row)) return false;
+  if (kind === 'boundary') return true;
+  if (kind === 'storage') return /\b(?:insert into|select .* from|update .* set|create table|db_table|table\s*\()/i.test(row);
+  if (!literal || !['"', "'", '`'].some(q => row.includes(q + literal + q))) return false;
+  return /\b(?:register\w*|handle\w*|route\w*|subscribe\w*|receiver|listener|consumer|on_message)\s*(?:\(|::|\.)/i.test(row)
+    || /\bpath\(\s*r?['"]/.test(row);
+}
+
 // A 30-line window in a language without bindings may consist almost
 // entirely of a file license. Start the excerpt after that closed comment
 // and keep the package, imports and declaration at their original lines.
@@ -220,14 +231,7 @@ export async function graphDraft(session) {
   const sites = [];
   for (const [fileId, line, kind, literal] of index.sites) {
     if (!seen.get(fileId)?.has(line)) continue;
-    // The index deliberately accepts weak leads like "from the" in prose.
-    // Avoid labeling them as stores or routes in the architecture summary.
-    if (results.natural) {
-      const row = blobs.get(paths[fileId].oid).lines[line - 1];
-      if (comment.test(row)) continue;
-      const quoted = literal && ['"', "'", '`'].some(q => row.includes(q + literal + q));
-      if (kind !== 'boundary' && !quoted && !/\b(?:insert into|select .* from|update .* set|create table)\b/i.test(row)) continue;
-    }
+    if (results.natural && !wiringSite(kind, blobs.get(paths[fileId].oid).lines[line - 1], literal)) continue;
     const id = [...citations.keys()].find(i => docs[i].file === fileId && linesById.get(i).has(line));
     const match = citations.get(id);
     if (match) sites.push({ kind, literal, line, evidence: match.id });

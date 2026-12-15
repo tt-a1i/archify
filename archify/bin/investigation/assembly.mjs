@@ -55,10 +55,10 @@ const runtime = [
     /\b(?:route|addRoute|mount|HandleFunc|include_router|Route::\w+|Map(?:Get|Post|Put|Patch|Delete|Controllers|Group|GrpcService|Hub)|(?:app|router|routes?|mux)\.(?:get|post|put|patch|delete|use|all|group|handle|mount)|web::resource)\s*[(<]|@(?:Request|Get|Post|Put|Patch|Delete)Mapping\b|\[(?:Http\w+|Route)\b|\b(?:urlpattern\w*\s*=|path\(\s*['"]|(?:group|get|post|put|patch|delete|handle|scope)[( ]\s*['"]\/)/i,
     /\b(?:route|mount|include_router|Map\w+|Route::|(?:app|router)\.)|Mapping\b/i],
   ['Outbound clients',
-    /\b(?:new\s+\w*Client|(?:create|new|build|add)\w*Client\w*|\w*client\.\w+|(?:http|https|requests|axios|grpc)\.\w+|fetch|curl_init|dial\w*|WebClient\.\w+)\s*[(<]|\bHttp::\w+\(/i,
+    /\b(?:new\s+\w*Client|(?:create|new|build|add)\w*Client(?:Factory|Pool|Builder)?|\w+Client\.\w+|(?:client|https?|requests|axios|grpc)\.(?:get|post|put|patch|delete|head|request|newRequest|newClient|send|do|fetch|call|connect|open|publish|invoke|dial|stream)\w*|fetch|curl_init|dial\w*)\s*[(<]|\bHttp::\w+\(/i,
     /(?:new|create|build|add)\w*client|\b(?:requests|http|axios|grpc)\.|\w+Client\.\w+\(/i],
   ['Work queues',
-    /\b\w*(?:enqueue|dequeue|publish|subscribe|queue|producer|consumer|broker|perform_async|apply_async|send_task|dispatch|\.delay)\w*\s*\(|\b\w*queue\.(?:add|push|pop|poll|submit|publish|consume|run|send|schedule|enqueue)\w*\(|@(?:KafkaListener|RabbitListener|Celery\.task|shared_task)\b/i,
+    /(?:\b|_)(?:publish(?!ed)|subscribe(?![dr]))\w*\s*\(|\b\w*(?:(?:enqueue|dequeue|queue|perform_async|apply_async|send_task|dispatch|\.delay)\w*|producer|consumer|broker)\s*\(|\b\w*queue\.(?:add|push|pop|poll|submit|publish|consume|run|send|schedule|enqueue)\w*\(|@(?:KafkaListener|RabbitListener|Celery\.task|shared_task)\b/i,
     /enqueue|dequeue|subscribe|publish|dispatch|\.delay\(|\.apply_async\(|\w+queue\.\w+\(|new\w*queue/i],
   ['Storage drivers',
     /\b(?:db|database|redis|storage|\w*(?:store|repo|repository|dao|datacontext))(?:\.|::)(?:open|connect|query|execute|save|insert|write|create|find|get|set|update|table|disk)\w*\s*\(|\b(?:new|connect|use|add|open)\w*(?:dbcontext|database|redis|store|postgres|mysql|mongo|sql|sqlite)\w*\s*[(<]|\b(?:database[s_]*|datasource|connectionstrings?|db_connection|storage_driver)\s*["']?\s*[:=]|\buse\s+Ecto\.Repo\b/i,
@@ -68,12 +68,17 @@ const extra = {
   'Cluster messaging': /\bgroup_(?:add|send)\b|\b(?:bus|channel|events?|socket)\.(?:on|emit|send)\(|\.onmessage\s*=|\bnew\s+(?:WebSocket|EventSource)\s*\(/i,
   'Process entry': /\b(?:(?:fn|int)\s+main|WebApplication\.CreateBuilder|Host\.Create(?:Default|Application)Builder|app\.Run|builder\.Build|Supervisor\.start_link|Application\.start)\s*\(|\buse\s+Application\b|->handleRequest\(|^\s*@main\b/i,
   'Worker boot': /\b(?:AddHostedService|BackgroundService|start_link|start_child|Supervisor\.init|Oban\.start|perform_async|queue:work)\b/i,
-  'Registration and DI': /\b(?:AddSingleton|AddScoped|AddTransient|AddHostedService|AddControllers|AddServiceDefaults|RegisterType|AddProject|AddResource|WithReference|(?:services|container)\.add\w*|fx\.(?:Provide|Invoke|Options)|(?:app|container)->(?:bind|singleton)|(?:endpoint|router|supervisor)\.init)\s*[(<]|\b(?:providers|children)\s*[:=]/i,
+  'Registration and DI': /\b(?:AddSingleton|AddScoped|AddTransient|AddHostedService|AddControllers|AddServiceDefaults|RegisterType|AddProject|AddResource|WithReference|(?:services|container)\.add\w*|fx\.(?:Provide|Invoke|Options)|(?:app|container)->(?:bind|singleton)|(?:endpoint|router|supervisor)\.init)\s*[(<]|(?:^|[,{])\s*(?:providers|children)\s*[:=]/i,
   'Environment and defaults': /\b(?:env|config|getSection|getConnectionString|GetEnvironmentVariable|(?:Application|System)\.(?:get|fetch)_env!?)\s*\(\s*['":]|\b(?:config|settings|environment)\s*\[|^\s*config\s+:\w+/i,
 };
-const naturalRoles = [...runtime, ...roles.map(([name, pattern, primary]) => extra[name]
-  ? [name, new RegExp(pattern.source + '|' + extra[name].source, 'i'), new RegExp(primary.source + '|' + extra[name].source, 'i')]
-  : [name, pattern, primary])];
+const naturalRoles = [...runtime, ...roles.map(([name, pattern, primary]) => {
+  // Require a messaging operation even if a status flag mentions a cluster.
+  if (name === 'Cluster messaging') {
+    pattern = /(?:\b|_)(?:publish(?!ed)|subscribe(?![dr]))\w*\s*\(|\b\w*(?:broadcast|pubsub|fanout)\w*\s*[(.]|\b\w*cluster\.(?:send|emit)\w*\(/i;
+  }
+  const extend = re => extra[name] ? new RegExp(re.source + '|' + extra[name].source, 'i') : re;
+  return [name, extend(pattern), extend(primary)];
+})];
 const signals = rules => new RegExp(rules.filter(([name]) => name !== 'Deployment').map(([, re]) => re.source).join('|'), 'i');
 const anchoredSignal = signals(roles), naturalSignal = signals(naturalRoles);
 const wiring = /(?:^|\/)(?:bootstrap|routes?|router|program|urls?|providers?|initializers?|application|supervisors?|container|startup|wiring|dependencies|workers?|consumers?|entrypoint|cmd|main|config|appsettings)(?:[.\/-]|$)/i;
@@ -204,11 +209,16 @@ export function assembly(session, index, results, context) {
         }
       }
       if (!file.deployment && !signal.test(row)) continue;
+      // A diagnostic string can mention several services without wiring
+      // any of them. Keep quoted keys, but ignore prose and line comments.
+      const statement = natural && !file.deployment
+        ? row.replace(/\s+\/\/ .*/, '').replace(/(["'`])[^"'`]*\1/g, str => str.includes(' ') ? '""' : str) : row;
       for (const [j, [name, pattern, primary]] of rules.entries()) {
-        if (!pattern.test(row)) continue;
+        if (!pattern.test(statement)) continue;
         if (name === 'Reverse proxy' && !file.nginx) continue;
         if (name === 'Deployment' && !file.deployment) continue;
         if (name === 'Settings validation' && !file.config && !settings.test(row)) continue;
+        if (natural && name === 'Process entry' && /\bserver\w+\s*\(/i.test(statement)) continue;
         if (natural && name === 'Registration and DI' && /(?:\.|::)(?:init|bind)\(/i.test(row) && !primary.test(row)) continue;
         const score = file.score + (overlap ??= relevance(row)) + (primary.test(row) ? 10 : 0)
           + (name === 'Registration and DI' ? file.links : 0)
