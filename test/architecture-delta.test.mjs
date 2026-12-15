@@ -193,6 +193,10 @@ test('the Architecture comparison accounts for every schema field', () => {
       statuses: { scope: 'changed', geometry: 'geometry-changed', semantic: 'changed' },
     },
   };
+  entities.components.groups.semantic.detail = 'Orders require approval.';
+  entities.connections.groups.semantic.detail = 'Only when the cart is ready.';
+  entities.connections.groups.evidence = { citations: [{ path: 'src/checkout.js', line: 6 }] };
+  entities.connections.statuses.evidence = 'evidence-changed';
   for (const [collection, { keys, groups, statuses }] of Object.entries(entities)) {
     const covered = [keys, ...Object.values(groups)].flatMap(Object.keys);
     assert.deepEqual(covered.sort(), Object.keys(properties[collection].items.properties).sort(), collection);

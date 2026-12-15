@@ -128,7 +128,7 @@ function nativeGraph(session, answers) {
   const edges = answers.facts.map(row => {
     fields(row, ['id', 'label', 'detail', 'from', 'to', 'variant', 'evidence', ...(type === 'sequence' ? ['note'] : [])], 'fact');
     const { evidence, ...edge } = row;
-    if (edge.detail) edge.sources = evidence.map(id => {
+    if (edge.detail) edge.citations = evidence.map(id => {
       const { path, line, end_line } = session.evidence.find(e => e.id === id);
       return { path, ...(line ? { line, end_line } : {}) };
     });

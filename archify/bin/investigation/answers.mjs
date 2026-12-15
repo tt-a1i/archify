@@ -56,7 +56,7 @@ function graph(session, answers, references, evidenceById) {
     text(edge.label, 'fact label');
     check(roles.has(edge.from) && roles.has(edge.to), `Unknown endpoint in ${edge.id}. Reference roles by id.`);
     const sources = references(evidence);
-    if (edge.detail) edge.sources = sources;
+    if (edge.detail) edge.citations = sources;
     if (candidate !== undefined) {
       check(candidates.has(candidate), `Unknown candidate ${candidate}.`);
       accepted.add(candidate);
@@ -166,7 +166,7 @@ function inventoryBody(session, answers, references, meta) {
   const body = { [NODE_COLLECTIONS[type]]: items.map(({ evidence, ...item }) => ({ ...item, sources: references(evidence) })) };
   if (relations) body.relationships = links.map(({ evidence, ...link }) => {
     const sources = references(evidence);
-    return link.detail ? { ...link, sources } : link;
+    return link.detail ? { ...link, citations: sources } : link;
   });
   return body;
 }

@@ -231,7 +231,7 @@
         ],
         "properties": {
           "detail": { "type": "string", "minLength": 1 },
-          "sources": { "$ref": "common.schema.json#/$defs/sourceReferences" },
+          "citations": { "$ref": "common.schema.json#/$defs/sourceReferences" },
           "id": {
             "$ref": "common.schema.json#/$defs/id"
           },

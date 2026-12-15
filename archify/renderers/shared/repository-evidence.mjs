@@ -173,13 +173,14 @@ export function verifyRepositorySourceAnchors(repoRoot, anchors) {
   }
 }
 
-
 function evidenceNodes(diagramType, diagram) {
   const collection = NODE_COLLECTIONS[diagramType];
   if (!collection) return null;
   const entries = [collection, RELATIONSHIP_COLLECTIONS[diagramType]].flatMap(key =>
     key && Array.isArray(diagram?.[key])
-      ? diagram[key].map((node, nodeIndex) => ({ node, nodeIndex, collection: key }))
+      ? diagram[key].map((node, nodeIndex) => ({
+        node, nodeIndex, collection: key, field: key === collection ? 'sources' : 'citations',
+      }))
       : []);
   return { collection, entries };
 }
@@ -187,7 +188,7 @@ function evidenceNodes(diagramType, diagram) {
 export function hasRepositoryEvidence(diagramType, diagram) {
   const authored = evidenceNodes(diagramType, diagram);
   if (!authored) return false;
-  return Boolean(diagram?.meta?.repository) || authored.entries.some(({ node }) => Array.isArray(node?.sources) && node.sources.length);
+  return Boolean(diagram?.meta?.repository) || authored.entries.some(({ node, field }) => Array.isArray(node?.[field]) && node[field].length);
 }
 
 export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
@@ -197,7 +198,7 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
   const repository = diagram.meta?.repository;
   if (!repository) evidenceFailure('repository-evidence/repository-required', 'Repository evidence requires /meta/repository.', {
     subject: { path: '/meta/repository', diagramType, collection },
-    supportedFixes: [`add the pinned repository metadata or remove /${collection} sources`],
+    supportedFixes: [`add the pinned repository metadata or remove unpinned sources and citations`],
   });
   if (!FULL_SHA_RE.test(repository.revision || '')) {
     evidenceFailure('repository-evidence/revision-invalid', '/meta/repository/revision must be a full 40-character commit SHA.', {
@@ -321,10 +322,10 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
   // check still runs in source order in the verification loop below, so a
   // citation the batch cannot answer for never reorders the diagnostics.
   const citedObjects = new Map();
-  for (const { nodeIndex, node, collection } of authoredNodes) {
-    if (!Array.isArray(node.sources) || node.sources.length === 0) continue;
-    for (const [sourceIndex, authored] of node.sources.entries()) {
-      const at = `/${collection}/${nodeIndex}/sources/${sourceIndex}`;
+  for (const { nodeIndex, node, collection, field } of authoredNodes) {
+    if (!Array.isArray(node[field]) || node[field].length === 0) continue;
+    for (const [sourceIndex, authored] of node[field].entries()) {
+      const at = `/${collection}/${nodeIndex}/${field}/${sourceIndex}`;
       let sourcePath;
       try {
         sourcePath = withDiagnosticRecordingSuppressed(() => verifiedSourcePath(authored.path, `${at}/path`));
@@ -341,18 +342,18 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
   const claims = [];
   const sourceDiagnostics = [];
   let referenceCount = 0;
-  for (const { nodeIndex, node, collection } of authoredNodes) {
-    if (!Array.isArray(node.sources) || node.sources.length === 0) continue;
+  for (const { nodeIndex, node, collection, field } of authoredNodes) {
+    if (!Array.isArray(node[field]) || node[field].length === 0) continue;
     // `componentId` shipped with the architecture-only path; keep it beside the
     // type-neutral `nodeId` so existing agent handling stays valid.
-    const nodeSubject = collection === 'components'
-      ? { diagramType, collection, nodeId: node.id, componentId: node.id }
-      : { diagramType, collection, nodeId: node.id };
+    const nodeSubject = field === 'citations'
+      ? { diagramType, collection, index: nodeIndex, ...(node.id ? { edgeId: node.id } : {}) }
+      : { diagramType, collection, nodeId: node.id, ...(collection === 'components' ? { componentId: node.id } : {}) };
     const verified = [];
     const symbols = new Set(node.detail ? [...claimText(node).matchAll(/`([^`]+)`/g)].map(match => match[1]) : []);
     const revision = nodeRevision(node);
-    for (const [sourceIndex, authored] of node.sources.entries()) {
-      const at = `/${collection}/${nodeIndex}/sources/${sourceIndex}`;
+    for (const [sourceIndex, authored] of node[field].entries()) {
+      const at = `/${collection}/${nodeIndex}/${field}/${sourceIndex}`;
       const where = `${at}/path`;
       try {
         const source = {
@@ -461,10 +462,10 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
         }
       }
     }
-    if (symbols.size && verified.length === node.sources.length) {
+    if (symbols.size && verified.length === node[field].length) {
       sourceDiagnostics.push({
         code: 'repository-evidence/uncited-symbol', severity: 'error',
-        subject: { ...nodeSubject, path: `/${collection}/${nodeIndex}/sources` },
+        subject: { ...nodeSubject, path: `/${collection}/${nodeIndex}/${field}` },
         message: `The label and detail claim symbols absent from the cited lines: ${[...symbols].join(', ')}.`,
         supportedFixes: ['Cite the pinned line ranges containing each backtick-quoted symbol.'],
       });
