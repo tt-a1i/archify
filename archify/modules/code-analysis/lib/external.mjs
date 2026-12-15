@@ -180,7 +180,11 @@ export function importExternal({ root, config = {}, facts = null }) {
           if (loc.reason) { usable = false; incomplete = true; notice('external/location-unverifiable', `${file}: ${loc.reason}`); }
           locations.push({ ...loc.location, ...(native.role ? { role: native.role } : {}) });
         }
-        const recordKey = JSON.stringify([record.ruleId, record.message, record.originalSeverity, locations.length ? locations : record.locations, record.fingerprint, record.suggestions, record.helpUri, reviewOrigin(record.origin)]);
+        // Under reference ownership a related-only result and one whose primary failed to resolve
+        // own different components, so they are not duplicates even when their resolved locations agree.
+        const ownershipKey = source.relatedLocations === 'reference' && !locations.some(loc => loc.role !== 'related')
+          ? [record.locations.some(loc => loc.role !== 'related')] : [];
+        const recordKey = JSON.stringify([record.ruleId, record.message, record.originalSeverity, locations.length ? locations : record.locations, record.fingerprint, record.suggestions, record.helpUri, reviewOrigin(record.origin), ...ownershipKey]);
         if (seenRecords.has(recordKey)) continue;
         seenRecords.add(recordKey);
         let recordBinding = usable ? bindingFor(locations.map(l => l.file)) : 'unverified';

@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { importExternal } from '../lib/external.mjs';
+import { findingModules } from '../overlay/inject.mjs';
 import { lineFingerprints } from '../import/fingerprints.mjs';
 import { schemaErrors } from '../schemas/index.mjs';
 import { DiagnosticError } from '../core/index.mjs';
@@ -254,6 +255,26 @@ test('SARIF relatedLocations reference marks ownership without changing identity
   assert.deepEqual(reference.external.locations.map(l => [l.file, l.role]), [['src/OrderController.java', 'primary'], ['src/OrderRepository.java', 'related']]);
   assert.throws(() => w.load('sarif', report, { source: { relatedLocations: 'primary' } }),
     e => e instanceof DiagnosticError && e.diagnostics[0].code === 'external/config-invalid');
+});
+
+test('SARIF reference ownership: an unresolved primary is not replaced by a related file, and is not merged with a related-only result', t => {
+  const w = workspace(t, { 'lib/b.py': 'pass\n' });
+  const fileModule = new Map([['lib/b.py', 'lib']]);
+  const related = { physicalLocation: { artifactLocation: { uri: 'lib/b.py' }, region: { startLine: 1 } } };
+  const report = results => ({ version: '2.1.0', runs: [{ tool: { driver: { name: 'ArchUnit', rules: [{ id: 'R' }] } }, results }] });
+  const result = extra => ({ ruleId: 'R', level: 'warning', message: { text: 'calls lib' }, relatedLocations: [related], ...extra });
+  const modules = (results, relatedLocations) => w.load('sarif', report(results), { source: { relatedLocations } }).diagnostics.map(d => findingModules(d, fileModule));
+
+  const logical = [result({ locations: [{ logicalLocations: [{ fullyQualifiedName: 'app.Controller.call' }] }] })];
+  assert.deepEqual(modules(logical, 'owner'), [['lib']]);
+  assert.deepEqual(modules(logical, 'reference'), [[]], 'the finding stays in the global results');
+
+  // Same rule and message, no fingerprints: one result reports no primary, the other a primary without a path mapping.
+  const pair = [result(), result({ locations: [{ physicalLocation: { artifactLocation: { uri: 'file:///build-source/Caller.java' }, region: { startLine: 1 } } }] })];
+  assert.deepEqual(modules(pair, 'owner'), [['lib']], 'owner keeps today\'s duplicate merge');
+  const reference = w.load('sarif', report(pair), { source: { relatedLocations: 'reference' } }).diagnostics;
+  assert.deepEqual(reference.map(d => findingModules(d, fileModule)).sort(), [[], ['lib']]);
+  assert.equal(new Set(reference.map(d => d.id)).size, 2);
 });
 
 test('GitHub review imports preserve old diff coordinates and replies without claiming current source evidence', t => {
