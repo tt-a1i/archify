@@ -22,6 +22,7 @@ export function fitDiagrams(diagrams) {
     }
     group.shapes.push({ degrees: degrees.sort(([a, b], [c, d]) => c + d - a - b),
       spine: diagram.mainPath?.length, boundaries: diagram.boundaries?.length, segments: diagram.segments?.length,
+      occupancy: diagram.stages?.map((_, i) => nodes.filter(n => n.stage === i).length),
       lanes: diagram.lanes?.length, domains: new Set(nodes.map(n => n.tag).filter(Boolean)).size });
     for (const n of nodes) {
       group.titles.push(textUnits(n.label ?? n.title ?? n.name));
@@ -100,6 +101,8 @@ export function calibratedDiagram(model, type, seed) {
     degrees.unshift(...path);
   }
   const count = degrees.length;
+  const stages = shape.occupancy?.flatMap((size, i) => Array(size).fill(i));
+  if (stages) d.stages = shape.occupancy.map((_, i) => ({ label: 'Stage ' + i }));
   const nodes = degrees.map((_, i) => {
     const base = d[vertices][i % d[vertices].length];
     const id = 'n' + i, label = copy(pick(group.titles)), sublabel = copy(pick(group.details));
@@ -107,7 +110,7 @@ export function calibratedDiagram(model, type, seed) {
     if (type === 'timeline') return { id, title: label, detail: sublabel, lane: 'g0', at: new Date(Date.UTC(2025, 0, i + 1)).toISOString() };
     if (type === 'waterfall') return { id, name: label, detail: sublabel, start: i * 10, duration: i ? 8 : count * 10, ...(i && { parent: 'n0' }) };
     if (type === 'workflow') Object.assign(node, { lane: 'g' + i % shape.lanes, col: Math.floor(i / shape.lanes) });
-    if (type === 'dataflow') node.stage = Math.floor(i * 3 / count);
+    if (type === 'dataflow') node.stage = stages[i];
     if (type === 'lifecycle') return { id, label, sublabel, type: i === 0 ? 'start' : i < spine ? 'active' : 'failure' };
     if (type === 'erd') {
       node.attributes = Array.from({ length: pick(group.attributes) }, (_, j) => ({ name: 'field_' + j, type: 'int' }));

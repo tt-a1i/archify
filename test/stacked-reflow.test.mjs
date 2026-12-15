@@ -123,3 +123,11 @@ test('frame-aware channels keep interleaved members and their labels inside the 
   for (const node of components) assert.ok(html.includes('data-node-sublabel="' + node.sublabel + '"'));
   for (const link of connections) assert.ok(html.includes('data-edge-label="' + link.label + '"'));
 });
+
+test('dataflow calibration preserves uneven stage occupancy independently of node order', () => {
+  const sample = { diagram_type: 'dataflow', stages: Array.from({ length: 4 }, () => ({ label: 'Stage' })),
+    nodes: [3, 1, 3, 1, 0, 1, 2].map((stage, i) => ({ id: 'a' + i, label: 'Example', stage })), flows: [] };
+  const generated = calibratedDiagram(fitDiagrams([sample]), 'dataflow', 2);
+  assert.equal(generated.stages.length, 4);
+  assert.deepEqual(generated.nodes.map(n => n.stage), [0, 1, 1, 1, 2, 3, 3]);
+});
