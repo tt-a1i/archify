@@ -54,7 +54,7 @@ PlantUML 和 D2 都能在本地或 CI 静态出图。[D2 本地 CLI](https://www
 - **选 LikeC4**：团队需要专门面向 C4 架构分层的强类型 Architecture-as-Code DSL，并在代码库中持续维护模型关系。
 - **选 BI 或可观测性工具**：需要监控实时在线指标、告警大盘或实时链路采样；Archify 交付的是创作好的静态 HTML 成品，而非监控后端。
 
-对比**开源 Coding Agent 画图 Skill** 时，如果需要按官网配色和字体制作品牌化的编辑级图稿，选支持 50+ 图表类型的 [Diagram Design](https://github.com/cathrynlavery/diagram-design)。如果需要团队在 diagrams.net 里继续拖动图形微调、在源数据更新后保留人工排版，或在 CI 中审查基础设施 `.drawio` 图的变更，选 [drawio-skill](https://github.com/Agents365-ai/drawio-skill)。如果需要风格化的技术 SVG 或经过校验的循环 GIF，并希望同一图表模型能与 Draw.io 和 Excalidraw 互换，选 [Fireworks Tech Graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph)。如果需要评审者双击打开零依赖的离线 HTML 图，搜索定位并追踪受影响的上下游链路，再按固定提交核对仓库静态诊断发现或 PR 代码变更导览背后的源码，选 **Archify**（例如[结账队列 Demo PR](https://github.com/tt-a1i/pr-lens-demo/pull/5)）。
+对比**开源 Coding Agent 画图 Skill** 时，如果需要按官网配色和字体制作品牌化的编辑级图稿，选支持 50+ 图表类型的 [Diagram Design](https://github.com/cathrynlavery/diagram-design)。如果需要团队在 diagrams.net 里继续拖动图形微调、在源数据更新后保留人工排版，或在 CI 中审查基础设施 `.drawio` 图的变更，选 [drawio-skill](https://github.com/Agents365-ai/drawio-skill)。如果需要风格化的技术 SVG 或经过校验的循环 GIF，并希望同一图表模型能与 Draw.io 和 Excalidraw 互换，选 [Fireworks Tech Graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph)。如果主要诉求是为 Agent 持久化构建可查询的 AST 知识图谱以节省跨会话上下文，可选 **Graphify** 这类代码图谱索引器。如果需要评审者双击打开零依赖的离线 HTML 图，搜索定位并追踪受影响的上下游链路，同时支持本地确定性静态架构诊断（依赖扫描阶段不消耗 LLM Token）并按固定提交核对 PR 代码变更导览背后的源码，选 **Archify**（例如[结账队列 Demo PR](https://github.com/tt-a1i/pr-lens-demo/pull/5)）。
 
 ### 同一套订单系统，谁来处理支付失败？
 
@@ -123,7 +123,7 @@ flowchart LR
 
 ### 4. 需要源码依据时：梳理、诊断并演示真实代码仓库
 
-落回软件工程场景时，可以让 Agent 沿固定 Git 提交读取真实代码片段并挂载文件依据，避免模型“幻觉画框”。见 [MCO 运行时案例](cases/mco-runtime.html)、[MCO 交互架构成品](cases/mco-runtime.architecture.html)与[仓库证据清单](agent-diagrams.html#repository-evidence)。此外，Skill 还内置了离线**架构诊断（Code Analysis）**（覆盖 JS/TS、Python、Java、Go、Rust、C/C++ 的静态依赖星图、可旋转 3D 模型与带源码链接的修复任务）、多图双向钻取跳转、任意原生图加**导览故事（Story 模式）并导出 1080p 60fps 视频**，以及直接附到 **GitHub PR / GitLab MR** 的变更图解。
+落回软件工程场景时，可以让 Agent 沿固定 Git 提交读取真实代码片段并挂载文件依据，避免模型“幻觉画框”。见 [MCO 运行时案例](cases/mco-runtime.html)、[MCO 交互架构成品](cases/mco-runtime.architecture.html)与[仓库证据清单](agent-diagrams.html#repository-evidence)。此外，Skill 还内置了离线**架构诊断（Code Analysis）**（本地确定性静态分析，提取依赖与分层发现阶段不消耗 LLM Token；覆盖 JS/TS、Python、Java、Go、Rust、C/C++ 的静态依赖星图、可旋转 3D 模型与带源码链接的修复任务）、多图双向钻取跳转、任意原生图加**导览故事（Story 模式）并导出 1080p 60fps 视频**，以及直接附到 **GitHub PR / GitLab MR** 的变更图解。
 
 <span id="limits" class="section-anchor" aria-hidden="true"></span>
 
