@@ -83,3 +83,11 @@ test('localized quick starts show the agent prompt and non-interactive flags', (
     assert.ok(readme.includes(thanks), `${filename}: thank-you line is missing`);
   }
 });
+
+test('llms.txt documents the GitHub source fallback after the primary discovery command', () => {
+  const root = read('llms.txt');
+  const fallback = 'npx -y skills add tt-a1i/archify --list --full-depth';
+  assert.ok(root.includes(fallback), 'the bounded brief must document the GitHub source fallback');
+  assert.ok(root.indexOf(fallback) > root.indexOf(discovery), 'the fallback must follow the primary discovery command');
+  assert.match(root, /times out or does not list both skills/, 'the fallback must also cover a primary listing without both skills');
+});

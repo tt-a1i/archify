@@ -184,8 +184,9 @@ visual explanation skill across technical and everyday scenarios:
 ### 2.4 Repository diagnosis, Story video and PR walkthroughs
 
 - **Architecture Diagnosis (Code Analysis)** is built into the Skill with no extra
-  install. `archify code-analysis prepare <repo> --out <dir>` writes one offline
-  `repo.analysis.html`: a radial dependency star map (the Atlas), a rotatable 3D
+  install. `archify code-analysis prepare <repo> --out <dir>` runs deterministic
+  local static analysis with zero LLM token cost for dependency extraction and
+  writes one offline `repo.analysis.html`: a radial dependency star map (the Atlas), a rotatable 3D
   model and ranked findings (dependency cycles, coupling, complexity hotspots,
   layer-rule breaks), each linked to its source with a copyable fix task for the
   agent. Paired with an architecture diagram, each component shows its issue
@@ -210,7 +211,7 @@ visual explanation skill across technical and everyday scenarios:
   same-directory detail HTML artifacts via `href` or `drilldowns`, with header
   back-navigation via `meta.parentHref` or `?from=`.
 
-中文摘要：Skill 内置架构诊断（Code Analysis），无需额外安装：生成离线 HTML，
+中文摘要：Skill 内置架构诊断（Code Analysis），无需额外安装，采用本地确定性静态分析（依赖提取阶段不消耗 LLM Token）：生成离线 HTML，
 包含依赖星图、可旋转 3D 模型和带源码链接与修复任务的发现（循环依赖、耦合、
 复杂度热点、分层违规），支持 JS/TS、Python、Java、Go、Rust、C、C++，结论来自
 静态分析而非运行时追踪。任意图可加导览故事并导出 1080p、60 fps 视频；PR 改动
@@ -244,18 +245,19 @@ HTML requires only any web browser.
 | Explaining any complex topic, life decision, travel plan, or outage in one structured visual page | Archify explainer | Conclusion-first narrative, 4 presentation styles, synced diagram step highlighting, tables, charts, and cited sources. |
 | A hosted team workspace with cloud permissions | Not Archify (use a hosted workspace such as Excalidraw+ or Eraser) | Archify outputs local standalone HTML files, not a hosted multi-user workspace. |
 
-Choose Mermaid first when the diagram is tiny and must live inside a Markdown
+Choose Mermaid first (optionally paired with `beautiful-mermaid` for cleaner SVG/terminal styling) when the diagram is tiny and must live inside a Markdown
 code block. Archify is not a lossless Mermaid converter. Choose draw.io
-(diagrams.net) to generate a draft with AI or MCP and keep refining the editable
+(diagrams.net) or `drawio-skill` to generate a draft with AI or MCP and keep refining the editable
 `.drawio` file in its GUI. Choose ProcessOn to generate a flowchart from a short
 AI prompt and keep collaborating in an online workspace with Chinese-language
 templates. Choose Excalidraw (including Excalidraw via MCP) when the team and
-its agents need to keep editing the same freehand whiteboard canvas.
+its agents need to keep editing the same freehand whiteboard canvas. Choose Archify
+when reviewers need to start from real code changes, Git PR diffs, or crowded Mermaid drafts without maintaining diagrams ahead of time—delivering browser-checked offline interactive HTML with pinned source evidence and local zero-token static Architecture Diagnosis.
 
 Before migrating, try Dagre or ELK where the Mermaid host and version
 support them. Keep Mermaid if reviewers can trace both returns inline.
 PlantUML and D2 can render locally or in CI. The D2 local CLI exports SVG
-by default and supports dagre, ELK and separately installed TALA.
+by default; D2 v0.9.0+ bundles dagre, ELK, and the open-source TALA layout engine (MPL-2.0).
 
 Order review example (semantic redraw, 12 nodes, 15 directed edges,
 8 decision labels). Showcase validation included a real browser check.
@@ -406,6 +408,8 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/cases/explainer/p99-tail-latency — technical explainer: why P99 tail latency spikes while averages stay flat.
 - https://archify.si/cases/explainer/finalize-delivery — internal architecture explainer: finalize delivery pipeline.
 - https://archify.si/cases/mco-runtime — source-backed case: MCO runtime at pinned commit.
+- https://archify.si/cases/git-architecture-review — four-tool Git architecture review comparison (Mermaid vs draw.io vs D2 vs Archify) on real PR tt-a1i/pr-lens-demo#5.
+- https://archify.si/zh/cases/git-architecture-review — 中文四方 Git 架构评审实测（Mermaid、draw.io、D2 与 Archify 对比同一真实 PR）。
 
 ### 7.1 Task-level answers bound to verified Gallery artifacts
 

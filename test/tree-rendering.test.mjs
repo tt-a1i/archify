@@ -742,3 +742,153 @@ test('tree: a wider authored canvas must keep text readable at the fixed desktop
   delete diagram.meta.viewBox;
   failedDiagnostic(await validate(diagram), 'composition/desktop-readability');
 });
+
+test('tree: two unstacked children share one rounded branch and no edge arrowhead', async () => {
+  const diagram = {
+    schema_version: 1,
+    diagram_type: 'tree',
+    meta: { title: 'Two children' },
+    layout: { direction: 'down' },
+    nodes: [
+      { id: 'root', label: 'Root' },
+      { id: 'left', label: 'Left', parent: 'root' },
+      { id: 'right', label: 'Right', parent: 'root' },
+    ],
+  };
+  const result = await run(diagram);
+  assert.equal(result.status, 0, result.stderr);
+  const html = fs.readFileSync(result.output, 'utf8');
+  const edges = [...html.matchAll(/<path\b[^>]*\btree-edge\b[^>]*>/g)].map((match) => match[0]);
+  assert.equal(edges.length, 2);
+  assert.equal([...html.matchAll(/<circle\b[^>]*\bdata-connector-junction="branch"[^>]*>/g)].length, 1);
+  for (const edge of edges) {
+    assert.match(edge, /\bd="[^"]*\bQ\b/);
+    assert.equal(edge.includes('marker-start'), false);
+  }
+});
+
+function tagAttr(tag, name) {
+  return (tag.match(new RegExp(`\\b${name}="([^"]*)"`)) || [])[1] ?? '';
+}
+
+function quadraticRadii(path) {
+  const tokens = tagAttr(path, 'd').trim().split(/\s+/);
+  const radii = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (tokens[index] !== 'Q') continue;
+    const radius = Math.hypot(Number(tokens[index + 3]) - Number(tokens[index + 1]), Number(tokens[index + 4]) - Number(tokens[index + 2]));
+    radii.push(Math.round(radius * 100) / 100);
+    index += 4;
+  }
+  return radii;
+}
+
+function treeEdges(html) {
+  return [...html.matchAll(/<path\b[^>]*\btree-edge\b[^>]*>/g)].map((match) => match[0]);
+}
+
+function branchJunctions(html) {
+  return [...html.matchAll(/<circle\b[^>]*\bdata-connector-junction="branch"[^>]*>/g)].map((match) => match[0]);
+}
+
+test('tree: a long arrival bend keeps a 12px corner and a short leg is not crushed', async () => {
+  const payment = await run(small);
+  assert.equal(payment.status, 0, payment.stderr);
+  const paymentEdges = treeEdges(fs.readFileSync(payment.output, 'utf8'));
+  const orders = paymentEdges.find((edge) => tagAttr(edge, 'data-edge-to') === 'orders');
+  const ordersRadii = quadraticRadii(orders);
+  assert.ok(ordersRadii.at(-1) > 11.5, `platform to orders arrival corner is ${ordersRadii.at(-1)}px`);
+
+  const repository = await run(large);
+  assert.equal(repository.status, 0, repository.stderr);
+  const radii = treeEdges(fs.readFileSync(repository.output, 'utf8')).flatMap(quadraticRadii);
+  assert.ok(Math.min(...radii) > 6, `shortest repository corner is ${Math.min(...radii)}px`);
+});
+
+test('tree: branch dots use edge keys and the ancestors shared by those edges', async () => {
+  const result = await run(small);
+  assert.equal(result.status, 0, result.stderr);
+  const html = fs.readFileSync(result.output, 'utf8');
+  const edges = treeEdges(html);
+  const edgeKeys = new Set(edges.map((edge) => tagAttr(edge, 'data-edge-key')));
+  const dots = branchJunctions(html);
+  assert.ok(dots.length >= 4);
+  for (const dot of dots) {
+    assert.equal(/\btree-edge-/.test(tagAttr(dot, 'class')), false, tagAttr(dot, 'class'));
+    assert.match(dot, /stroke="var\(--mask\)"/);
+    const keys = tagAttr(dot, 'data-junction-keys').split(' ').filter(Boolean);
+    assert.ok(keys.every((key) => edgeKeys.has(key)), tagAttr(dot, 'data-junction-keys'));
+    const chains = keys.map((key) => tagAttr(edges.find((edge) => tagAttr(edge, 'data-edge-key') === key), 'data-tree-ancestors').split(' ').filter(Boolean));
+    const shared = chains[0].filter((id) => chains.every((chain) => chain.includes(id)));
+    assert.equal(tagAttr(dot, 'data-tree-ancestors'), shared.join(' '));
+  }
+});
+
+test('tree: a stacked leaf list draws no branch dot', async () => {
+  const diagram = {
+    schema_version: 1,
+    diagram_type: 'tree',
+    meta: { title: 'Stacked leaves' },
+    layout: { direction: 'down' },
+    nodes: [
+      { id: 'root', label: 'Root' },
+      { id: 'one', label: 'One', parent: 'root' },
+      { id: 'two', label: 'Two', parent: 'root' },
+      { id: 'three', label: 'Three', parent: 'root' },
+    ],
+  };
+  const result = await run(diagram);
+  assert.equal(result.status, 0, result.stderr);
+  const html = fs.readFileSync(result.output, 'utf8');
+  assert.equal(treeEdges(html).length, 3);
+  assert.equal(branchJunctions(html).length, 0);
+});
+
+test('tree: one child draws no junction dot and no edge arrowhead', async () => {
+  const diagram = {
+    schema_version: 1,
+    diagram_type: 'tree',
+    meta: { title: 'One child' },
+    layout: { direction: 'down' },
+    nodes: [
+      { id: 'root', label: 'Root' },
+      { id: 'only', label: 'Only', parent: 'root' },
+    ],
+  };
+  const result = await run(diagram);
+  assert.equal(result.status, 0, result.stderr);
+  const html = fs.readFileSync(result.output, 'utf8');
+  const edges = [...html.matchAll(/<path\b[^>]*\btree-edge\b[^>]*>/g)].map((match) => match[0]);
+  assert.equal(edges.length, 1);
+  assert.equal([...html.matchAll(/<circle\b[^>]*\bdata-connector-junction=/g)].length, 0);
+  assert.equal(edges[0].includes('marker-start'), false);
+});
+
+test('tree: wide sibling fans skip stacked junction discovery without cubic member copying', () => {
+  const wideTree = (count, direction) => ({
+    schema_version: 1,
+    diagram_type: 'tree',
+    meta: { title: 'Wide tree' },
+    layout: { direction },
+    nodes: [
+      { id: 'root', label: 'Root' },
+      ...Array.from({ length: count }, (_, index) => ({ id: `leaf${index}`, label: `Leaf ${index}`, parent: 'root' })),
+    ],
+  });
+  const renderWide = (count, direction) => {
+    const started = performance.now();
+    const svg = compileTree(wideTree(count, direction), { discoverFixes: false }).renderSvg();
+    return { svg, elapsed: performance.now() - started };
+  };
+
+  const down = renderWide(600, 'down');
+  assert.ok(down.elapsed < 1000, `600 downward leaves took ${down.elapsed}ms`);
+  assert.equal(branchJunctions(down.svg).length, 0);
+
+  const right = renderWide(600, 'right');
+  assert.ok(right.elapsed < 1500, `600 rightward leaves took ${right.elapsed}ms`);
+  const dots = branchJunctions(right.svg);
+  assert.ok(dots.length > 500, `rightward branch dots: ${dots.length}`);
+  const maxKeys = Math.max(...dots.map((dot) => tagAttr(dot, 'data-junction-keys').split(' ').filter(Boolean).length));
+  assert.equal(maxKeys, 599);
+});
