@@ -13,6 +13,8 @@ const CLASS_TOKENS = ['T_CLASS', 'T_INTERFACE', 'T_TRAIT', 'T_ENUM'];
 const NOT_A_CALL_BEFORE = ['T_OBJECT_OPERATOR', 'T_NULLSAFE_OBJECT_OPERATOR', 'T_DOUBLE_COLON', 'T_FUNCTION', 'T_NEW', 'T_FN', 'T_CONST'];
 const TERNARY_TYPE_BEFORE = ['(', ',', ':', '|', 'T_PUBLIC', 'T_PROTECTED', 'T_PRIVATE', 'T_READONLY', 'T_STATIC', 'T_VAR'];
 const SKIP_CLASS_NAMES = ['self', 'static', 'parent'];
+// Prefixes a path evaluated from __DIR__ / dirname(__FILE__): relative to the analysis root.
+const ROOT_MARK = "\x01";
 
 /** Significant tokens as [name, text, line]; a close tag ends a statement like ';'. */
 function significant(string $source): array
@@ -80,12 +82,12 @@ function declarations(string $file, array $tokens, array &$classes, array &$func
             if ($classesAndFunctions && $global() && ($tokens[$j][0] ?? '') === 'T_STRING') $functions[strtolower(trim($namespace . '\\' . $tokens[$j][1], '\\'))] ??= $file;
             $pending = 'function';
         } elseif ($name === 'T_CONST' && $global() && ($tokens[$i + 1][0] ?? '') === 'T_STRING' && ($tokens[$i + 2][0] ?? '') === '=') {
-            $constants[$tokens[$i + 1][1]] ??= array_slice($tokens, $i + 3, expressionLength($tokens, $i + 3));
+            $constants[$tokens[$i + 1][1]] ??= ['file' => $file, 'expr' => array_slice($tokens, $i + 3, expressionLength($tokens, $i + 3))];
         } elseif ($name === 'T_STRING' && strtolower($text) === 'define' && ($tokens[$i + 1][0] ?? '') === '('
             && ($tokens[$i + 2][0] ?? '') === 'T_CONSTANT_ENCAPSED_STRING' && ($tokens[$i + 3][0] ?? '') === ',') {
             $expr = array_slice($tokens, $i + 4, expressionLength($tokens, $i + 4));
             if ($expr && end($expr)[0] === ')') array_pop($expr);
-            $constants[unquote($tokens[$i + 2][1])] ??= $expr;
+            $constants[unquote($tokens[$i + 2][1])] ??= ['file' => $file, 'expr' => $expr];
         } elseif ($name === '{') {
             $stack[] = $pending ?? 'other';
             $pending = null;
@@ -128,12 +130,13 @@ function evaluate(array $expr, string $file, array $constants, array $seen = [])
         [$name, $text] = $expr[$i];
         if ($name === '.' || $name === '(' || $name === ')') continue;
         if ($name === 'T_CONSTANT_ENCAPSED_STRING') { $out .= unquote($text); continue; }
-        if ($name === 'T_DIR') { $out .= '/' . dirname('/' . $file) ; continue; }
+        if ($name === 'T_DIR') { $out .= ROOT_MARK . dirname($file); continue; }
         if ($name === 'T_STRING' && strtolower($text) === 'dirname' && ($expr[$i + 1][0] ?? '') === '(' && ($expr[$i + 2][0] ?? '') === 'T_FILE' && ($expr[$i + 3][0] ?? '') === ')') {
-            $out .= '/' . dirname('/' . $file); $i += 3; continue;
+            $out .= ROOT_MARK . dirname($file); $i += 3; continue;
         }
+        // __DIR__ inside a constant refers to the file that declares it, not to the including file.
         if ($name === 'T_STRING' && isset($constants[$text]) && !isset($seen[$text])) {
-            $value = evaluate($constants[$text], $file, $constants, $seen + [$text => true]);
+            $value = evaluate($constants[$text]['expr'], $constants[$text]['file'], $constants, $seen + [$text => true]);
             if ($value === null) return null;
             $out .= $value; continue;
         }
@@ -159,6 +162,11 @@ function normalizePath(string $path): string
 /** Map an evaluated include path to a captured file: exact relative, then a unique path-suffix match. */
 function resolveInclude(string $path, string $from, array $known, array $suffixIndex): array
 {
+    if (str_starts_with($path, ROOT_MARK) && !str_contains($path, "\0")) {
+        $exact = normalizePath(str_replace(ROOT_MARK, '/', $path));
+        if (isset($known[$exact])) return [$exact, 'resolved'];
+    }
+    $path = str_replace(ROOT_MARK, '/', $path);
     if (str_contains($path, "\0")) {
         $tail = normalizePath(substr(strrchr($path, "\0"), 1));
         return $tail !== '' && count($suffixIndex[$tail] ?? []) === 1 ? [$suffixIndex[$tail][0], 'resolved'] : [null, 'unknown'];
@@ -195,11 +203,11 @@ function analyze(string $file, array $tokens, array $ctx, array &$imports, array
     // Closures by reference: an arrow fn would capture the empty stack by value.
     $inFunction = function () use (&$stack) { return in_array('function', $stack, true); };
     $inControl = function () use (&$stack) { return in_array('control', $stack, true); };
-    $addRef = function (string $to, string $name, int $line) use (&$refs, $file, $inFunction) {
+    $addRef = function (string $to, string $name, int $line, bool $nameOnly = false) use (&$refs, $file, $inFunction) {
         if ($to === $file) return;
         $lazy = $inFunction();
-        $key = $to . ($lazy ? '#lazy' : '');
-        if (!isset($refs[$key])) $refs[$key] = ['to' => $to, 'line' => $line, 'names' => [], 'lazy' => $lazy];
+        $key = $to . ($lazy ? '#lazy' : '') . ($nameOnly ? '#name' : '');
+        if (!isset($refs[$key])) $refs[$key] = ['to' => $to, 'line' => $line, 'names' => [], 'lazy' => $lazy, 'typeOnly' => $nameOnly];
         $refs[$key]['names'][$name] = true;
     };
     for ($i = 0; $i < $n; $i++) {
@@ -239,7 +247,7 @@ function analyze(string $file, array $tokens, array $ctx, array &$imports, array
                 else $unresolved[$status]++;
             }
             if ($inFunction()) $edge['lazy'] = true;
-            elseif ($inControl()) $edge['conditional'] = true;
+            elseif ($inControl() || $pending === 'control') $edge['conditional'] = true; // braceless: if ($x) require ...;
             if (!isset($edge['to']) || $edge['to'] !== $file) $imports[] = $edge;
         } elseif (in_array($name, CLASS_TOKENS, true) && $prev !== 'T_DOUBLE_COLON' && $prev !== 'T_NEW' && ($tokens[$i + 1][0] ?? '') === 'T_STRING') {
             $pending = 'class';
@@ -310,7 +318,9 @@ function analyze(string $file, array $tokens, array $ctx, array &$imports, array
                 || ($prev === ',' && implementsList($tokens, $i));
             if ($classRef) {
                 $fq = strtolower(qualify($text, $namespace, $uses));
-                if (isset($ctx['classes'][$fq])) $addRef($ctx['classes'][$fq], ltrim($text, '\\'), $line);
+                // X::class is a class-name string: it never loads X (TOKEN_PARSE yields T_STRING for "class").
+                $nameOnly = $next === 'T_DOUBLE_COLON' && strtolower($tokens[$i + 2][1] ?? '') === 'class';
+                if (isset($ctx['classes'][$fq])) $addRef($ctx['classes'][$fq], ltrim($text, '\\'), $line, $nameOnly);
             } elseif ($next === '(' && !in_array($prev, NOT_A_CALL_BEFORE, true)) {
                 // Global function call: namespaced name first, then PHP's global fallback.
                 $fq = strtolower(qualify($text, $namespace, []));
@@ -324,6 +334,7 @@ function analyze(string $file, array $tokens, array $ctx, array &$imports, array
         sort($names);
         $edge = ['from' => $file, 'to' => $ref['to'], 'specifier' => $ref['to'], 'kind' => 'static', 'line' => $ref['line'], 'resolved' => true, 'names' => $names];
         if ($ref['lazy']) $edge['lazy'] = true;
+        if ($ref['typeOnly']) $edge['typeOnly'] = true;
         $imports[] = $edge;
     }
 }

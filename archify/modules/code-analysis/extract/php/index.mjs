@@ -10,7 +10,7 @@ import { fail } from '../shared/diagnostics.mjs';
 // PHP adapter: tokenizes captured sources with the installed PHP's token_get_all
 // (extract.php); Archify ships no PHP grammar.
 export const id = 'php';
-export const REVISION = 2;
+export const REVISION = 3;
 const DEFAULT_INCLUDE = JSON.parse(fs.readFileSync(new URL('../../config/defaults.json', import.meta.url), 'utf8')).include;
 const PHP_INCLUDE = ['**/*.php'];
 const isPhp = file => file.endsWith('.php');
@@ -57,6 +57,10 @@ export function extract(root, config, { onCapture } = {}) {
   let output;
   try { output = JSON.parse(result.stdout); } catch { fail('extract/php-output-invalid', 'The PHP helper returned invalid JSON.', { supportedFixes: ['report this analyzer failure'] }); }
   const parsed = new Set(Object.keys(sources));
+  const constantErrors = output.parse_errors.filter(e => !parsed.has(e.path));
+  if (constantErrors.length) fail('extract/php-constant-file-invalid', 'A configured php.constantFiles entry does not parse with the installed PHP, so its constants cannot resolve include paths.', {
+    subject: { option: 'config.php.constantFiles' }, evidence: { errors: constantErrors }, supportedFixes: ['fix the file or remove the entry'],
+  });
   onCapture?.({ coverage: 'source-only', model: 'php-tokenizer-v1', options: { php: output.version, constantFiles },
     reads: Object.entries(constants).map(([file, text]) => [`${root}/${file}`, text]) });
   return {

@@ -42,7 +42,8 @@ export function selectAdapter(root, config, requested) {
   // both and reaches the dominance/ambiguity checks like any other mix.
   const javaProject = [...JAVA_BUILD_MARKERS, 'settings.gradle', 'settings.gradle.kts'].some((name) => fs.existsSync(path.join(root, name)));
   const nonJvm = matched.filter((a) => a !== javaAdapter && a !== kotlinAdapter);
-  const withoutJava = matched.length > 1 && !javaProject && nonJvm.length ? nonJvm : matched;
+  // PHP support is newer than Java/Kotlin support: a PHP match alone does not drop them.
+  const withoutJava = matched.length > 1 && !javaProject && nonJvm.some((a) => a !== phpAdapter) ? nonJvm : matched;
   // A C++ translation-unit selection also covers C translation units from the
   // same compilation database; a mixed C/C++ project is one adapter choice.
   const detected = withoutJava.includes(cppAdapter) ? withoutJava.filter((a) => a !== cAdapter) : withoutJava;
