@@ -44,8 +44,12 @@ function preferFlowedDomains(tables, selected, compile) {
 }
 
 export function compileErd(er, { template, sourceEvidence, discoverFixes = true, fan, flow, cells = fan?.cells, foldLabels = false, transpose = false, stacked = false }) {
-  if (!cells && Array.isArray(er.relationships)) {
-    er = { ...er, relationships: er.relationships.map(withoutEmptyVia) };
+  if (!cells && !er.meta?.viewBox && Array.isArray(er.relationships)) {
+    er = {
+      ...er,
+      relationships: er.relationships.map(edge =>
+        [edge.fromSide, edge.toSide].every(side => !side || side === 'auto') ? withoutEmptyVia(edge) : edge),
+    };
   }
   const layoutState = createErdLayout({ er, template, sourceEvidence, discoverFixes, cells, fan, flow, foldLabels, transpose, stacked });
   if (layoutState.placements) {

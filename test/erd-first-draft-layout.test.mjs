@@ -478,3 +478,28 @@ test('absolute geometry keeps the authored gap so pinned coordinates stay meanin
   assert.notEqual(result.status, 0);
   assert.match(result.stdout + result.stderr, /Label "settled by invoice" overlaps entity/);
 });
+
+test('pinned ERD routes with empty via arrays preserve midpoint anchors instead of spreading ports', async () => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'erd',
+    meta: { title: 'Pinned midpoint', output: 'pinned-midpoint.html' },
+    layout: { mode: 'grid' },
+    entities: [
+      { id: 'a', label: 'A', row: 0, col: 0, attributes: [{ name: 'id', type: 'int', key: 'pk' }] },
+      { id: 'b', label: 'B', row: 0, col: 1, attributes: [{ name: 'id', type: 'int', key: 'pk' }] },
+      { id: 'c', label: 'C', row: 1, col: 1, attributes: [{ name: 'id', type: 'int', key: 'pk' }] },
+    ],
+    relationships: [
+      { id: 'ab', from: 'a', to: 'b', fromCardinality: 'one', toCardinality: 'many', fromSide: 'right', toSide: 'left', via: [] },
+      { id: 'ac', from: 'a', to: 'c', fromCardinality: 'one', toCardinality: 'many', fromSide: 'right', toSide: 'left' },
+    ],
+  };
+  const result = await render(diagram);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const boxes = entityBoxes(result.html);
+  const midY = boxes.get('a').y + boxes.get('a').height / 2;
+  const ab = routes(result.html).find(edge => edge.from === 'a' && edge.to === 'b');
+  assert.ok(ab && ab.points.length === 2, JSON.stringify(ab));
+  assert.equal(ab.points[0][1], midY, 'explicit empty via on pinned grid must stay at the side midpoint');
+  assert.equal(ab.points[1][1], midY, 'explicit empty via on pinned grid must arrive at the side midpoint');
+});
