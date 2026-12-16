@@ -50186,13 +50186,14 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       '[data-delta-state="removed"]{--delta:#fb7185}' +
       '[data-delta-state="changed"]{--delta:#fbbf24}' +
       '[data-delta-state="moved"],[data-delta-state="moved-from"],[data-delta-state="rerouted"],[data-delta-state="geometry-changed"]{--delta:#7dd3fc}' +
-      'g[data-node-id][data-delta-state]:not([data-delta-state="same"])>rect:last-of-type{stroke:var(--delta)!important;stroke-width:3!important}' +
-      'path[data-delta-state]:not([data-delta-state="same"]){stroke:var(--delta)!important;stroke-width:3!important}' +
-      'rect[data-graph-role="structural-frame"][data-delta-state]:not([data-delta-state="same"]){stroke:var(--delta)!important;stroke-width:2.5!important}' +
+      'g[data-node-id][data-delta-state]:not([data-delta-state="same"]):not([data-delta-state="evidence-changed"])>rect:last-of-type{stroke:var(--delta)!important;stroke-width:3!important}' +
+      'path[data-delta-state]:not([data-delta-state="same"]):not([data-delta-state="evidence-changed"]){stroke:var(--delta)!important;stroke-width:3!important}' +
+      'rect[data-graph-role="structural-frame"][data-delta-state]:not([data-delta-state="same"]):not([data-delta-state="evidence-changed"]){stroke:var(--delta)!important;stroke-width:2.5!important}' +
       'rect[data-graph-role="structural-frame"][data-delta-state="changed"]{stroke-dasharray:2 3!important}' +
       '[data-delta-state="removed"],[data-delta-state="moved-from"]{stroke-dasharray:7 5!important}' +
       '[data-delta-state="moved-from"]{opacity:.42}' +
-      '[data-delta-state]:not([data-delta-state="same"]) .delta-node-marker,.delta-edge-marker[data-delta-state],.delta-boundary-marker[data-delta-state]{color:var(--delta)}' +
+      '[data-delta-state]:not([data-delta-state="same"]):not([data-delta-state="evidence-changed"]) .delta-node-marker,.delta-edge-marker[data-delta-state]:not([data-delta-state="evidence-changed"]),.delta-boundary-marker[data-delta-state]{color:var(--delta)}' +
+      '[data-delta-state="evidence-changed"] .delta-node-marker,.delta-edge-marker[data-delta-state="evidence-changed"]{color:#e6edf5}' +
       'text[data-delta-boundary-state="added"]{fill:#34d399!important}text[data-delta-boundary-state="removed"]{fill:#fb7185!important}text[data-delta-boundary-state="changed"]{fill:#fbbf24!important}text[data-delta-boundary-state="moved-from"]{fill:#7dd3fc!important;opacity:.55}' +
       '.delta-node-marker circle{fill:#071019;stroke:currentColor;stroke-width:1.5}.delta-node-marker text,.delta-edge-marker,.delta-boundary-marker{fill:currentColor;font:800 9px ui-monospace,SFMono-Regular,Menlo,monospace}';
     clone.insertBefore(style, clone.firstChild);

@@ -598,8 +598,19 @@ test('public compare publishes and validates citation-only relationship changes'
   const result = await runFast(['compare', 'architecture', basePath, headPath, output, '--repo-root', root, '--json']);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   const receipt = JSON.parse(result.stdout);
+  const html = fs.readFileSync(output, 'utf8');
   assert.equal(receipt.changes.connections[0].status, 'evidence-changed');
-  assert.equal(validateArchitectureDeltaHtml(fs.readFileSync(output, 'utf8'), receipt).ok, true);
+  assert.equal(validateArchitectureDeltaHtml(html, receipt).ok, true);
+  assert.match(
+    html,
+    /path\[data-delta-state\]:not\(\[data-delta-state="same"\]\):not\(\[data-delta-state="evidence-changed"\]\)\{stroke:var\(--delta\)!important/,
+    'exported Delta SVG must preserve normal arrow strokes when only citations change',
+  );
+  assert.match(
+    html,
+    /\.delta-edge-marker\[data-delta-state="evidence-changed"\]\{color:#e6edf5\}/,
+    'exported Delta SVG must keep evidence-changed arrow markers visible',
+  );
 });
 
 test('public compare distinguishes technical detail from invalid SVG geometry and review claims', async () => {
