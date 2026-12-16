@@ -189,6 +189,21 @@ function jsonPointerLines(text, pointer) {
   return { start: lineAt(span[0]), end: lineAt(Math.max(span[0], span[1] - 1)) };
 }
 
+function gapLocation(gap, files) {
+  let match = null;
+  for (const { path } of files) {
+    if (!gap.startsWith(path) || (match && path.length <= match.path.length)) continue;
+    const rest = gap.slice(path.length);
+    const line = /^:(\d+)\b/.exec(rest);
+    if (line) match = { path, line: Number(line[1]) };
+    else {
+      const pointer = /^#(\/\S+)/.exec(rest);
+      if (pointer) match = { path, pointer: pointer[1] };
+    }
+  }
+  return match;
+}
+
 function verifyInventoryGaps(session, files, decisions, rows, confirmed) {
   const pending = new Set(session.coverageGaps);
   const evidence = new Map(session.evidence.map(e => [e.id, e]));
@@ -202,28 +217,25 @@ function verifyInventoryGaps(session, files, decisions, rows, confirmed) {
       continue;
     }
     check(reason === undefined, 'Choose sourced items or a reason for ' + gap);
-    const lineLocation = /^([^:#\s]+):(\d+)\b/.exec(gap);
-    const pointerLocation = /^([^:#\s]+)#(\/\S+)/.exec(gap);
+    const location = gapLocation(gap, files);
     const sources = list(items, 'gap items').flatMap(id => {
       check(confirmed.has(id) && rows.has(id), 'Use confirmed delivered items for ' + gap);
       return rows.get(id).evidence.map(ref => evidence.get(ref));
     });
-    if (lineLocation) {
-      const [, file, line] = lineLocation;
+    if (location?.line) {
       // path-contract-allow: git-path -- A gap and its citation must share the exact committed Git key.
-      check(sources.some(e => e.path === file && e.line <= Number(line) && e.end_line >= Number(line)),
+      check(sources.some(e => e.path === location.path && e.line <= location.line && e.end_line >= location.line),
         'Cite the source of the coverage gap: ' + gap);
-    } else if (pointerLocation) {
-      const [, file, pointer] = pointerLocation;
+    } else if (location?.pointer) {
       let span;
       const covers = e => {
         // path-contract-allow: git-path -- A gap and its citation must share the exact committed Git key.
-        if (e.path !== file) return false;
-        if (e.pointer === pointer) return true;
+        if (e.path !== location.path) return false;
+        if (e.pointer === location.pointer) return true;
         if (!Number.isInteger(e.line) || !Number.isInteger(e.end_line)) return false;
         if (span === undefined) {
-          const { ranked } = readSources(session, files, '', file);
-          span = ranked.length ? jsonPointerLines(ranked[0].text, pointer) : null;
+          const { ranked } = readSources(session, files, '', location.path);
+          span = ranked.length ? jsonPointerLines(ranked[0].text, location.pointer) : null;
         }
         return Boolean(span && e.line <= span.start && e.end_line >= span.end);
       };

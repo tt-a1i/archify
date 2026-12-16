@@ -202,8 +202,8 @@ test('Waterfall status normalization keeps unsupported values out of inspect and
   });
   assert.equal(resolved.candidate.spans.find(span => span.name === 'Retry').status, 'error');
 
-  const multi = await proposal(t, 'waterfall', 'pretty.json', {
-    'pretty.json': JSON.stringify({ unit: 'ms', spans: [
+  const multi = await proposal(t, 'waterfall', 'checkout #1 trace.json', {
+    'checkout #1 trace.json': JSON.stringify({ unit: 'ms', spans: [
       { id: 'a', name: 'Request', start: 0, end: 50, status: 'ok' },
       { id: 'b', name: 'Retry', start: 10, duration: 20, parent: 'a', status: 'failed' },
     ] }, null, 2),
@@ -212,11 +212,11 @@ test('Waterfall status normalization keeps unsupported values out of inspect and
   const mRetry = multi.pack.candidate.nodes.find(node => node.name === 'Retry');
   const mGap = multi.pack.coverageGaps[0];
   await assert.rejects(multi.compile({
-    change: [{ id: mReq.id, status: 'ok', evidence: ['pretty.json:4-10'] }],
+    change: [{ id: mReq.id, status: 'ok', evidence: ['checkout #1 trace.json:4-10'] }],
     gaps: [{ gap: mGap, items: [mReq.id] }],
   }), /Cite the source of the coverage gap/);
   const byRange = await multi.compile({
-    change: [{ id: mRetry.id, status: 'error', evidence: ['pretty.json:11-18'] }],
+    change: [{ id: mRetry.id, status: 'error', evidence: ['checkout #1 trace.json:11-18'] }],
     gaps: [{ gap: mGap, items: [mRetry.id] }],
   });
   assert.equal(byRange.candidate.spans.find(span => span.name === 'Retry').status, 'error');
@@ -360,11 +360,23 @@ test('ERD inspection checks separate SQL migrations affecting a named schema fil
   assert.deepEqual(unrelated.pack.coverageGaps, []);
   assert.equal(unrelated.pack.candidate.nodes[0].unverified, false);
 
-  const { pack } = await proposal(t, 'erd', 'Show current orders table in db/schema.sql', {
+  const spaced = await proposal(t, 'erd', 'Show current orders table in db/schema.sql', {
     'db/schema.sql': 'CREATE TABLE orders (id INT PRIMARY KEY);',
-    'db/migrations/002.sql': 'ALTER TABLE IF EXISTS public.orders ADD COLUMN customer_id INT;',
+    'db migrations/002.sql': 'ALTER TABLE IF EXISTS public.orders ADD COLUMN customer_id INT;',
   });
-  assert.ok(pack.coverageGaps.some(gap => gap.includes('db/migrations/002.sql:1') && gap.includes('orders')));
+  const migGap = spaced.pack.coverageGaps.find(gap => gap.includes('db migrations/002.sql:1') && gap.includes('orders'));
+  assert.ok(migGap);
+  const orderNode = spaced.pack.candidate.nodes[0];
+  await assert.rejects(spaced.compile({
+    change: [{ id: orderNode.id, evidence: ['db/schema.sql:1-1'] }],
+    gaps: [{ gap: migGap, items: [orderNode.id] }],
+  }), /Cite the source of the coverage gap/);
+  const withMigration = await spaced.compile({
+    change: [{ id: orderNode.id, attributes: [{ name: 'id', type: 'INT', key: 'pk' }, { name: 'customer_id', type: 'INT' }],
+      evidence: ['db/schema.sql:1-1', 'db migrations/002.sql:1-1'] }],
+    gaps: [{ gap: migGap, items: [orderNode.id] }],
+  });
+  assert.equal(withMigration.candidate.entities[0].attributes.length, 2);
 });
 
 test('ERD inspection respects explicit schema paths and combines SQL and Prisma inventories', async t => {

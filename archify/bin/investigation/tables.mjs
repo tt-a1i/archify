@@ -9,9 +9,9 @@ function identifiers(rows, field, preserveCase = false) {
   const exact = new Map(), folded = new Map();
   for (const row of rows) {
     const name = row[field];
-    const canonical = preserveCase || row.sql === false || row.quoted ? name : name.toLowerCase();
-    const key = canonical.toLowerCase();
-    exact.set(canonical, exact.has(canonical) ? null : row);
+    const identifier = preserveCase || row.sql === false || row.quoted ? name : name.toLowerCase();
+    const key = identifier.toLowerCase();
+    exact.set(identifier, exact.has(identifier) ? null : row);
     folded.set(key, folded.has(key) ? null : row);
   }
   return (name, sql) => {
