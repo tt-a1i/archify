@@ -440,10 +440,9 @@ function rendererFailure(result) {
   };
 }
 
-function rendererWarnings(stderr) {
-  if (!stderr) return [];
+function parseRendererWarningPayload(text) {
   try {
-    const payload = JSON.parse(stderr);
+    const payload = JSON.parse(text);
     if (payload?.schemaVersion === 1 && payload.ok === true && payload.source === 'renderer'
       && Array.isArray(payload.diagnostics) && payload.diagnostics.every(entry => entry?.severity === 'warning')) {
       return payload.diagnostics;
@@ -451,8 +450,23 @@ function rendererWarnings(stderr) {
   } catch {
     // Preserve ordinary stderr from successful renderers.
   }
-  cliStderr().write(stderr);
-  return [];
+  return null;
+}
+
+function rendererWarnings(stderr) {
+  if (!stderr) return [];
+  const whole = parseRendererWarningPayload(stderr);
+  if (whole) return whole;
+  const warnings = [];
+  const passthrough = [];
+  for (const line of stderr.split(/\r?\n/)) {
+    if (!line) continue;
+    const parsed = parseRendererWarningPayload(line);
+    if (parsed) warnings.push(...parsed);
+    else passthrough.push(line);
+  }
+  if (passthrough.length) cliStderr().write(`${passthrough.join('\n')}\n`);
+  return warnings;
 }
 
 const COMPOSITION_CHECKS = new Set([

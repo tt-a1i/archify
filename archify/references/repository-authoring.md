@@ -18,18 +18,23 @@ For Architecture, Workflow, Sequence, Lifecycle and Dataflow, run `node bin/arch
 {
   "meta": {"title":"Order persistence"},
   "components": [
-    {"id":"api","type":"backend","label":"Order API","sources":["E2"]},
-    {"id":"store","type":"database","label":"Orders","sublabel":"One row per order","sources":["E6:12-17"]}
+    {"id":"client","type":"external","label":"Storefront","sublabel":"Web & mobile","sources":["E1:1-12"]},
+    {"id":"api","type":"backend","label":"Order API","sublabel":"Validates & writes","tag":"core","sources":["E2"]},
+    {"id":"store","type":"database","label":"Orders","sublabel":"Primary ledger","tag":"storage","sources":["E6:12-17"]}
+  ],
+  "boundaries": [
+    {"kind":"region","label":"Order service","wraps":["api","store"]}
   ],
   "connections": [
-    {"from":"api","to":"store","label":"Insert valid order","detail":"Missing IDs fail before the write.","citations":["E2:3-5","E6:14"]}
+    {"from":"client","to":"api","label":"HTTPS","variant":"emphasis","citations":["E1:8"]},
+    {"from":"api","to":"store","label":"SQL insert","variant":"emphasis","detail":"Missing IDs fail before the write.","citations":["E2:3-5","E6:14"]}
   ]
 }
 ```
 
 - Put one to three references in each primary element's `sources` and each relationship's `citations`. Cite the operation and its guard. `"E12"` means a complete block. `"E12:3-9"` means **source lines 3 through 9 as printed** within E12. `"E12:3"` cites a single line. Never span an omission. Use a narrower visible range or expand it. A single E reference can replace the array. For code read separately, mix in native references like `{"path":"src/orders.ts","line":20,"end_line":24}`.
-- Give each fact one home. A node `label` names the role. Add a `sublabel` only for a distinct responsibility. Keep each node and arrow on one line in the JSON.
-- An interaction belongs to its arrow. Include a connection from the sender to the receiver for each requested handoff, even when the native schema allows a component list alone. Put the action and decisive guard in its `label` (Workflow can use `condition`). Put extra qualifications or exceptions in **that arrow's** `detail`. In the example, only the arrow explains the missing-ID case. Keep essential qualifiers visible on the canvas.
+- Give each fact one home. Put the primary caller or entry first in `components`. Keep `label` and `sublabel` to one short line in plain domain words, optionally adding a short `tag` (layer or runtime), and vary `type` to match each real role instead of defaulting everything to `backend`. File paths and line numbers belong in `sources` and `citations`, not in labels. Use 1–2 `boundaries` for real process or trust borders and mark one coherent primary path with `variant: "emphasis"`. Keep each node and arrow on one line in the JSON.
+- An interaction belongs to its arrow. Include a connection from sender to receiver for each requested handoff, skipping obvious generic return arrows unless they carry a distinct condition or failure path. Keep the arrow's `label` ultra-short (1–3 words or 2–6 Han characters, e.g. `HTTPS`, `SQL insert`; Workflow can use `condition`) and put extra guards, qualifications, or exceptions in **that arrow's** `detail`. Avoid absolute claims (“only”, “always”, “all”, `只/唯一/所有/均`) unless the cited lines rule out exceptions.
 - Reserve node `detail` for internal behavior unrepresented by arrows. Use `explanation` only for additional reader context and root `cards` only for cross-cutting facts or evidence limits. The Viewer reuses authored text. Skip fields that would repeat another element.
 - Omit `schema_version`, `diagram_type`, `meta.repository` including revision, `meta.output`, `meta.quality_profile` and `layout`. The session supplies the pin, type and defaults. Override `meta.locale` if the brief's default (zh-CN for Han text, otherwise en) is unsuitable. Keep node IDs. Omit edge IDs unless stable links or references need specific ones. Use native lane IDs and ordering for automatic Workflow, with no `col`. List Sequence messages in time order without `y`. Keep Lifecycle `mainPath` and Dataflow `stages` and `stage`.
 - Run `node bin/archify.mjs build --session <latest-file> --patch <type>.json`. This expands the complete graph to native `candidate.json` and runs showcase `finalize` including repository verification, delivery, strict check and browser check. Check the receipt. For input errors, edit the compact source and rebuild. For a passing automatic layout, deliver the reported HTML. Follow the [repair limits](delivery-contract.md#failed-finalize-and-candidate-repair).

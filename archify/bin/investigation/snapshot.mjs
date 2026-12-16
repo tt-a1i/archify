@@ -19,8 +19,8 @@ export function identity(directory) {
   const origin = runGit(root, ['remote', 'get-url', 'origin']);
   const url = origin.stdout.trim().replace(/^(https?:\/\/)[^/]*@/i, '$1');
   const location = parseRepositoryRemote(url, { authored: true });
-  const repository = location ? { url, revision } : null;
-  if (location && (location.protocol !== 'https:' || !location.provider || location.endpoint !== 'standard')) {
+  const repository = location ? { url: location.webUrl ?? url, revision } : null;
+  if (location && !location.webUrl) {
     repository.link_mode = 'local-only';
   }
   return { root, revision, repository };
@@ -46,7 +46,7 @@ export function tree({ root, revision }) {
 }
 
 export const source = /(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|run|finish|compose|go\.mod)$|\.(?:[cm]?[jt]sx?|go|py|rs|java|cs|kt|cpp|cc|c|h|php|rb|swift|scala|ex|sh|sql|prisma|vue|svelte|proto|graphql|toml|ya?ml|md|json|csv|jsonl|txt|xml|conf)$/i;
-export const excluded = /\.pb\.go$|_pb2\.py$|(?:^|\/)(?:proto|\.github)\/|(?:^|\/)test_|(?:^|\/)(?:vendor|node_modules|tests?|fixtures|dist|build|coverage|generated|__tests__|third_party)\/|(?:^|\/)(?:generated-|package-lock\.)|[._-](?:test|spec|min)\./i;
+export const excluded = /\.pb\.go$|_pb2\.py$|(?:^|\/)(?:proto|\.github)\/|(?:^|\/)test_|(?:^|\/)(?:vendor|node_modules|tests?|fixtures|dist|build|coverage|generated|__tests__|__mocks__|prototypes|storybook|stories|sandbox|playground|third_party)\/|(?:^|\/)(?:generated-|package-lock\.)|[._-](?:test|spec|min)\./i;
 
 export function words(query) {
   const glossary = {

@@ -11,6 +11,64 @@ import { parseRepositoryRemote, redactRepositoryRemote, repositorySourceHref, re
 export const FULL_SHA_RE = /^[a-f0-9]{40}$/i;
 const CONTROL_CHARACTER_RE = /[\u0000-\u001f\u007f]/;
 const MAX_SOURCE_BYTES = 16 * 1024 * 1024;
+const COMMENT_SYNTAX = [
+  [/\.(?:[cm]?[jt]sx?|rs|go|c|h|cc|cpp|cxx|hpp|java|cs|kt|kts|swift|php|scala|dart|groovy|zig|proto|scss|less)$/i, { line: ['//'], block: ['/*', '*/'], strings: true }],
+  [/\.css$/i, { line: [], block: ['/*', '*/'], strings: true }],
+  [/\.(?:py|pyi|sh|bash|zsh|rb|pl|pm|r|ex|exs|ya?ml|toml|dockerfile|mk|cmake)$/i, { line: ['#'], strings: true }],
+  [/^(?:Dockerfile(?:\.[^/]+)?|Makefile|GNUmakefile)$/i, { line: ['#'], strings: true }],
+  [/\.sql$/i, { line: ['--'], block: ['/*', '*/'], strings: true }],
+  [/\.(?:lua|hs)$/i, { line: ['--'], strings: true }],
+  [/\.(?:html?|xml|svg|vue|svelte)$/i, { line: [], block: ['<!--', '-->'], strings: false }],
+];
+
+// Return true when a cited line range in a recognized source file contains only
+// comments or whitespace. Unknown/prose extensions (such as .md, .txt, .json)
+// return false to avoid false positives.
+export function isCommentOrBlankRange(sourcePath, content, startLine, endLine = startLine) {
+  const base = path.posix.basename(String(sourcePath || ''));
+  const syntax = COMMENT_SYNTAX.find(([re]) => re.test(base))?.[1];
+  if (!syntax) return false;
+  const lines = content.split(/\r\n?|\n/);
+  const from = Math.max(1, startLine), to = Math.min(lines.length, endLine);
+  if (from > to) return false;
+  const isRust = /\.rs$/i.test(base);
+  let inBlock = false;
+  for (let n = 1; n <= to; n++) {
+    const raw = lines[n - 1];
+    let i = 0, hasCode = false, quote = null;
+    while (i < raw.length) {
+      if (inBlock) {
+        const close = raw.indexOf(syntax.block[1], i);
+        if (close < 0) break;
+        inBlock = false;
+        i = close + syntax.block[1].length;
+        continue;
+      }
+      const ch = raw[i];
+      if (quote) {
+        if (ch === '\\') { i += 2; continue; }
+        if (ch === quote) quote = null;
+        if (n >= from) hasCode = true;
+        i += 1;
+        continue;
+      }
+      if (ch === ' ' || ch === '\t') { i += 1; continue; }
+      if (syntax.block && raw.startsWith(syntax.block[0], i)) {
+        inBlock = true;
+        i += syntax.block[0].length;
+        continue;
+      }
+      if (syntax.line.some(prefix => raw.startsWith(prefix, i))) break;
+      if (syntax.strings && (ch === '"' || ch === '`' || (ch === "'" && (!isRust || raw.indexOf("'", i + 1) >= 0)))) {
+        quote = ch;
+      }
+      if (n >= from) hasCode = true;
+      i += 1;
+    }
+    if (n >= from && hasCode) return false;
+  }
+  return true;
+}
 
 function evidenceFailure(code, message, { subject = {}, evidence = {}, supportedFixes = [] } = {}) {
   throwDiagnosticError(message, [{
@@ -191,7 +249,7 @@ export function hasRepositoryEvidence(diagramType, diagram) {
   return Boolean(diagram?.meta?.repository) || authored.entries.some(({ node, field }) => Array.isArray(node?.[field]) && node[field].length);
 }
 
-export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
+export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput, { warnings } = {}) {
   if (!hasRepositoryEvidence(diagramType, diagram)) return null;
   const { collection, entries: authoredNodes } = evidenceNodes(diagramType, diagram);
 
@@ -227,8 +285,12 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
     });
   }
   // GitLab projects may sit in nested groups; GitHub and Gitee are owner/repository.
+  // Standard-port SSH addresses on the three public forges share the canonical
+  // HTTPS namespace (parsed into location.webUrl), so declaring `git remote get-url origin`
+  // directly still produces canonical HTTPS source links.
   const webPath = location.provider === 'gitlab' ? /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+$/ : /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
-  if (linkMode === 'web' && (!location.provider || location.protocol !== 'https:' || location.endpoint !== 'standard' || !webPath.test(location.path))) {
+  const webUrl = location.provider && location.endpoint === 'standard' && webPath.test(location.path) ? location.webUrl : null;
+  if (linkMode === 'web' && !webUrl) {
     evidenceFailure('repository-evidence/links-unsupported', 'Web source links require a canonical GitHub, Gitee, or GitLab HTTPS repository URL.', {
       subject: { path: '/meta/repository/url' },
       supportedFixes: ['use a canonical GitHub, Gitee, or GitLab HTTPS URL; declare provider: gitlab for a self-managed GitLab host', 'select link_mode: local-only to retain local verification without web links'],
@@ -432,6 +494,17 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
                 : `reread ${source.path} (${lineCount} lines) and cite the lines that show the fact`],
             });
           }
+          if (warnings && isCommentOrBlankRange(source.path, content.stdout, source.line, requestedLine)) {
+            const span = source.endLine && source.endLine !== source.line ? `${source.line}-${source.endLine}` : `${source.line}`;
+            warnings.push({
+              code: 'repository-evidence/comment-only-citation',
+              severity: 'warning',
+              message: `${at} cites only comments or blank lines (${source.path}:${span}); cite executable code or a live call site for behavior claims.`,
+              subject: { surface: 'repository-evidence', path: at, ...nodeSubject },
+              evidence: { sourcePath: source.path, line: source.line, ...(source.endLine ? { endLine: source.endLine } : {}), revision },
+              supportedFixes: ['expand or move the cited range to include executable code or the live call site'],
+            });
+          }
           if (symbols.size) {
             const excerpt = content.stdout.split('\n').slice(source.line - 1, requestedLine).join('\n');
             for (const symbol of symbols) {
@@ -447,7 +520,7 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
         verified.push({
           ...source,
           ...(revision !== repository.revision.toLowerCase() ? { revision } : {}),
-          ...(linkMode === 'web' ? { href: repositorySourceHref(location.provider, location.url, revision, source) } : {}),
+          ...(linkMode === 'web' ? { href: repositorySourceHref(location.provider, webUrl, revision, source) } : {}),
         });
         referenceCount += 1;
       } catch (error) {
@@ -489,12 +562,12 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput) {
     schemaVersion: 1,
     verified: true,
     repository: {
-      url: location.url,
+      url: linkMode === 'web' ? webUrl : location.url,
       revision,
       shortRevision: revision.slice(0, 7),
       ...(baseRevision ? { baseRevision, shortBaseRevision: baseRevision.slice(0, 7) } : {}),
       label: location.provider === 'github' ? location.path : location.url.replace(/^(?:https?:\/\/|ssh:\/\/git@|git@)/, ''),
-      ...(linkMode === 'web' ? { href: repositoryTreeHref(location.provider, location.url, revision) } : { linkMode }),
+      ...(linkMode === 'web' ? { href: repositoryTreeHref(location.provider, webUrl, revision) } : { linkMode }),
     },
     referenceCount,
     nodes,

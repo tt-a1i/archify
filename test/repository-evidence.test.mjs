@@ -531,6 +531,31 @@ test('repository evidence accepts canonical HTTPS and common SSH remotes', async
   }
 });
 
+test('repository evidence accepts authored standard SSH URLs on public forges as canonical HTTPS web links', async (t) => {
+  const data = fixture();
+  t.after(() => fs.rmSync(data.root, { recursive: true, force: true }));
+  const output = path.join(data.root, 'authored-ssh.html');
+  for (const [authored, remote, expectedUrl, expectedBlob, expectedFrag] of [
+    ['git@github.com:example/evidence-repo.git', 'git@github.com:example/evidence-repo.git', 'https://github.com/example/evidence-repo', 'blob', '#L1-L3'],
+    ['ssh://git@gitee.com/example/evidence-repo.git', 'git@gitee.com:example/evidence-repo.git', 'https://gitee.com/example/evidence-repo', 'blob', '#L1-3'],
+    ['git@gitlab.com:example/platform/evidence-repo.git', 'https://gitlab.com/example/platform/evidence-repo', 'https://gitlab.com/example/platform/evidence-repo', '-/blob', '#L1-3'],
+  ]) {
+    data.diagram.meta.repository = { url: authored, revision: data.revision };
+    fs.writeFileSync(data.input, JSON.stringify(data.diagram));
+    git(data.root, 'remote', 'set-url', 'origin', remote);
+    const evidence = await verifyRemoteEvidence(data, output);
+    assert.equal(evidence.repository.url, expectedUrl);
+    assert.equal(evidence.nodes.users[0].href, `${expectedUrl}/${expectedBlob}/${data.revision}/src/router.js${expectedFrag}`);
+  }
+  // Self-managed GitLab SSH still requires explicit HTTPS or link_mode: local-only.
+  data.diagram.meta.repository = { url: 'git@git.example.internal:Platform/evidence-repo.git', provider: 'gitlab', revision: data.revision };
+  fs.writeFileSync(data.input, JSON.stringify(data.diagram));
+  git(data.root, 'remote', 'set-url', 'origin', 'git@git.example.internal:Platform/evidence-repo.git');
+  const rejected = await runFast(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
+  assert.equal(rejected.status, 1);
+  assert.ok(JSON.parse(rejected.stdout).diagnostics.some((d) => d.code === 'repository-evidence/links-unsupported'));
+});
+
 async function waitForState(url, predicate, timeoutMs = 12000) {
   const started = Date.now();
   let latest;
@@ -802,4 +827,36 @@ test('repository evidence preserves trailing whitespace in the Git top-level pat
   assert.equal(evidence.verified, true);
   assert.equal(evidence.repository.revision, data.revision);
   assert.equal(evidence.referenceCount, 2);
+});
+
+test('repository evidence warns on comment-only or blank citations without blocking validation', async () => {
+  const { isCommentOrBlankRange } = await import('../archify/renderers/shared/repository-evidence.mjs');
+  const js = 'const marker = "/*";\n// stale doc\n/*\n * inner line\n */\nexport function run() {}\n';
+  assert.equal(isCommentOrBlankRange('src/a.ts', js, 1, 1), false);
+  assert.equal(isCommentOrBlankRange('src/a.ts', js, 2, 2), true);
+  assert.equal(isCommentOrBlankRange('src/a.ts', js, 4, 4), true);
+  assert.equal(isCommentOrBlankRange('src/a.ts', js, 2, 5), true);
+  assert.equal(isCommentOrBlankRange('src/a.ts', js, 2, 6), false);
+  assert.equal(isCommentOrBlankRange('src/lib.rs', "//! module doc\nfn f<'a>(s: &'a str) { /*\n  note\n*/ }\n", 1, 1), true);
+  assert.equal(isCommentOrBlankRange('src/lib.rs', "//! module doc\nfn f<'a>(s: &'a str) { /*\n  note\n*/ }\n", 3, 3), true);
+  assert.equal(isCommentOrBlankRange('app.py', '# comment\n   \nx = 1\n', 1, 2), true);
+  assert.equal(isCommentOrBlankRange('app.py', '# comment\n   \nx = 1\n', 1, 3), false);
+  assert.equal(isCommentOrBlankRange('q.sql', '-- comment\nSELECT 1;\n', 1, 1), true);
+  assert.equal(isCommentOrBlankRange('page.html', '<!-- note -->\n<div/>\n', 1, 1), true);
+  assert.equal(isCommentOrBlankRange('README.md', '# heading\n// prose\n', 1, 2), false);
+
+  const data = fixture();
+  fs.writeFileSync(path.join(data.root, 'src/notes.js'), '// only a comment\n\nexport const ok = 1;\n');
+  git(data.root, 'add', 'src/notes.js');
+  git(data.root, 'commit', '-qm', 'add notes');
+  data.diagram.meta.repository.revision = git(data.root, 'rev-parse', 'HEAD').trim();
+  data.diagram.components[0].sources = [{ path: 'src/notes.js', line: 1, end_line: 2 }];
+  fs.writeFileSync(data.input, JSON.stringify(data.diagram));
+  const result = await runFast(['validate', 'architecture', data.input, '--repo-root', data.root, '--json']);
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.ok, true);
+  assert.deepEqual(report.diagnostics.map(({ code, severity }) => [code, severity]), [
+    ['repository-evidence/comment-only-citation', 'warning'],
+  ]);
 });

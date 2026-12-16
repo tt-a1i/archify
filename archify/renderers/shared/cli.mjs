@@ -97,7 +97,9 @@ export function loadDiagram({
   validateCrossCollectionContracts(diagramType, diagram);
   validateReturnLink(diagramType, diagram);
   validateEngineeringProfile(diagramType, diagram);
-  const sourceEvidence = verifyRepositoryEvidence(diagramType, diagram, rendererEnv().ARCHIFY_REPO_ROOT);
+  const evidenceWarnings = [];
+  const sourceEvidence = verifyRepositoryEvidence(diagramType, diagram, rendererEnv().ARCHIFY_REPO_ROOT, { warnings: evidenceWarnings });
+  if (sourceEvidence && evidenceWarnings.length) sourceEvidenceWarnings.set(sourceEvidence, evidenceWarnings);
   const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8').replace('</head>', `${softwareNoticesHtml}\n</head>`);
   const outputRequest = {
     requestedOutput: argv[3],
@@ -127,6 +129,7 @@ export async function loadDiagramWithBrandMarks(options) {
   return loaded;
 }
 
+const sourceEvidenceWarnings = new WeakMap();
 const START_TYPES = new Set(['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'tree', 'class', 'timeline', 'waterfall']);
 
 function isFilesystemError(error) {
@@ -272,6 +275,13 @@ export function writeDiagram({ outPath, layoutReport = null, ...content }) {
   if (layoutReportPath) {
     if (typeof layoutReport !== 'function') throw new Error(`writeDiagram: ${content.diagramType} provides no layout report`);
     fs.writeFileSync(layoutReportPath, `${JSON.stringify(layoutReport(), null, 2)}\n`, { flag: 'wx' });
+  }
+  const evidenceWarnings = content.sourceEvidence ? sourceEvidenceWarnings.get(content.sourceEvidence) : null;
+  if (evidenceWarnings?.length) {
+    for (const warning of evidenceWarnings) recordDiagnostic(warning);
+    if (rendererEnv().ARCHIFY_DIAGNOSTIC_FORMAT === 'json') {
+      (rendererContext() ?? process).stderr.write(`${JSON.stringify({ schemaVersion: 1, ok: true, source: 'renderer', diagnostics: evidenceWarnings })}\n`);
+    }
   }
   (rendererContext() ?? process).stdout.write(`${outPath}\n`);
 }

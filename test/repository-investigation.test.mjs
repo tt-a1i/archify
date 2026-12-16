@@ -1525,3 +1525,68 @@ test('frozen authoring accepts token-limit continuations but rejects extra turns
   assert.throws(() => read({ ...init, tools: ['mcp_list'] }, partial, end, answer), /tool-free/);
   assert.throws(() => read(init, { type: 'assistant', message: { content: [{ type: 'tool_use' }] } }, partial, end, answer), /tool-free/);
 });
+
+test('snapshot normalizes public-forge SSH remotes to HTTPS and excludes prototype directories', async t => {
+  const { excluded, identity } = await import('../archify/bin/investigation/snapshot.mjs');
+  const { root, git } = project(t);
+  git('remote', 'set-url', 'origin', 'git@github.com:example/shop.git');
+  const gh = identity(root).repository;
+  assert.equal(gh.url, 'https://github.com/example/shop');
+  assert.equal(gh.link_mode, undefined);
+  git('remote', 'set-url', 'origin', 'git@git.example.internal:team/shop.git');
+  const selfHosted = identity(root).repository;
+  assert.equal(selfHosted.url, 'git@git.example.internal:team/shop.git');
+  assert.equal(selfHosted.link_mode, 'local-only');
+  for (const p of ['ui/prototypes/Demo.tsx', 'packages/web/__mocks__/api.ts', 'ui/storybook/Card.tsx', 'ui/stories/Card.tsx', 'sandbox/try.ts', 'playground/demo.ts']) {
+    assert.ok(excluded.test(p), `expected excluded: ${p}`);
+  }
+  assert.ok(!excluded.test('src/main.rs'));
+});
+
+test('breadth prefers a named module entry over an unimported match while keeping matches without a named entry', async t => {
+  const { breadth } = await import('../archify/bin/investigation/breadth.mjs');
+  const { repositoryIndex } = await import('../archify/bin/investigation/repository-index.mjs');
+  const { identity } = await import('../archify/bin/investigation/snapshot.mjs');
+  const { cwd, root } = project(t, {
+    'tray/main.rs': 'fn main() { start_tray(); }\n',
+    'tray/install.rs': 'pub fn install_widget() { setup(); }\n',
+    'core/alpha.rs': 'pub fn alpha() {}\n',
+    'core/settings.rs': 'pub fn widget_settings() {}\n',
+  });
+  const index = await repositoryIndex(identity(root), path.join(cwd, 'cache'));
+  const allowed = new Uint8Array(index.paths.length).fill(1);
+  const scores = new Float64Array(index.docs.length);
+  const docId = p => index.docs.findIndex(d => index.paths[d.file].path === p);
+  const ranked = [docId('tray/install.rs'), docId('core/settings.rs')].filter(i => i >= 0);
+  ranked.forEach((id, i) => { scores[id] = 10 - i; });
+  const { plan } = breadth(index, { allowed, ranked, scores, terms: new Set(['widget']), exclude: new Set(), natural: true, focused: false }, { question: 'widget' });
+  const byName = Object.fromEntries(plan.subsystems.map(s => [s.name, s.entry]));
+  assert.deepEqual(byName.tray, ['tray/main.rs']);
+  assert.deepEqual(byName.core, ['core/settings.rs']);
+});
+
+test('compactGraph expands repo-relative path:line-end shorthand and still rejects bad paths, reversed ranges, and unknown E blocks', async t => {
+  const { compactGraph } = await import('../archify/bin/investigation/compact.mjs');
+  const { identity } = await import('../archify/bin/investigation/snapshot.mjs');
+  const { root } = project(t);
+  const session = { ...identity(root), type: 'architecture', question: 'order', evidence: [] };
+  const doc = {
+    meta: { title: 'Order' },
+    components: [
+      { id: 'a', type: 'backend', label: 'API', sources: ['main.ts:1-3', 'store.ts:1', 'E1.ts:2'] },
+      { id: 'b', type: 'database', label: 'Store', sources: 'store.ts:1' },
+    ],
+    connections: [{ from: 'a', to: 'b', label: 'Save', citations: 'main.ts:4' }],
+  };
+  const graph = compactGraph(session, doc);
+  assert.deepEqual(graph.components[0].sources, [
+    { path: 'main.ts', line: 1, end_line: 3 },
+    { path: 'store.ts', line: 1, end_line: 1 },
+    { path: 'E1.ts', line: 2, end_line: 2 },
+  ]);
+  for (const bad of ['E999', 'E12:1-2', '../secret.ts:1', '/etc/passwd:1', 'src\\a.ts:1', 'main.ts:5-2', 'https://example.com:443']) {
+    const attempt = structuredClone(doc);
+    attempt.components[0].sources = [bad];
+    assert.throws(() => compactGraph(session, attempt), /citations/, `expected rejection for ${bad}`);
+  }
+});

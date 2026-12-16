@@ -17,6 +17,20 @@ function expandReferences(session, candidate) {
   }
   function expand(ref, path) {
     if (typeof ref !== 'string') return ref; // Native objects pass through the native gates.
+    // Accept unambiguous repo-relative "path:line[-end]" shorthand alongside E blocks;
+    // the returned object still goes through the pinned native evidence verifier.
+    if (!/^E[1-9]\d*(?::|$)/.test(ref)) {
+      const fileRef = /^(?![\\/])([^:\\/\s\0]+(?:\/[^:\\/\s\0]+)*):([1-9]\d*)(?:-([1-9]\d*))?$/.exec(ref);
+      if (fileRef) {
+        const [, file, start, end] = fileRef;
+        if (!/(?:^|\/)\.\.(?:\/|$)/.test(file)) {
+          const line = Number(start);
+          const end_line = end ? Number(end) : line;
+          if (end_line < line) return problem(path, ref + ' must use an end line at or after the start line.');
+          return { path: file, line, end_line };
+        }
+      }
+    }
     const match = /^(E[1-9]\d*)(?::([1-9]\d*)(?:-([1-9]\d*))?)?$/.exec(ref);
     const row = match && blocks.get(match[1]);
     if (!row) return problem(path, 'Unknown block ' + ref + '. Use the latest session and an E number from its EVIDENCE.md.');

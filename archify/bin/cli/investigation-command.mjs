@@ -1,6 +1,8 @@
 import { detailGuidance, textBudgets } from '../../renderers/shared/text-budgets.mjs';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { publishOutputAtomically } from '../../renderers/shared/cli.mjs';
@@ -11,6 +13,16 @@ import { cliConsole, cliCwd, cliEnv, setCliExitCode } from './runtime.mjs';
 
 const hash = text => createHash('sha256').update(text).digest('hex');
 const absolute = name => path.resolve(cliCwd(), name);
+const SKILL_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+function defaultSessionBase(outDir) {
+  if (outDir) return absolute(outDir);
+  const cwd = cliCwd();
+  const real = target => { try { return fs.realpathSync(target); } catch { return path.resolve(target); } };
+  const rel = path.relative(real(SKILL_ROOT), real(cwd));
+  // Never pollute the installed Archify skill directory when a caller runs from inside it.
+  if (!rel.startsWith('..') && !path.isAbsolute(rel)) return path.join(os.tmpdir(), 'archify-sessions');
+  return absolute('.archify');
+}
 const evidenceOnly = ['sequence', 'dataflow', 'lifecycle'];
 const types = ['architecture', 'workflow', 'tree', 'class', 'erd', 'timeline', 'waterfall', ...evidenceOnly];
 
@@ -93,7 +105,7 @@ async function investigate(opts) {
   if (session.draft) throw new Error('Use committed path:start-end citations in --patch.');
   if (!session.coverage.length) throw new Error('Describe at least one required behavior.');
   await inspect(session, opts.session ? opts.resolve : [opts.question]);
-  const folder = opts.session ? path.dirname(absolute(opts.session)) : directory(absolute(opts['out-dir'] || '.archify'), session.type);
+  const folder = opts.session ? path.dirname(absolute(opts.session)) : directory(defaultSessionBase(opts['out-dir']), session.type);
   return describeSession(session, save(session, folder));
 }
 
@@ -113,7 +125,7 @@ async function propose(opts, json) {
     const file = absolute(opts.brief);
     const question = fs.existsSync(file) && fs.statSync(file).isFile() ? fs.readFileSync(file, 'utf8') : opts.brief;
     session = await draft(identity(absolute(opts['repo-root'])), { ...opts, question });
-    folder = directory(absolute(opts['out-dir'] || '.archify'), session.type);
+    folder = directory(defaultSessionBase(opts['out-dir']), session.type);
   }
 
   const evidenceFile = path.join(folder, 'EVIDENCE.md');

@@ -62,9 +62,15 @@ export function breadth(index, search, session) {
     || (search.natural && relevanceByModule.size ? relevanceByModule.has(m.id) : graph.modules.length < 12))
     .sort((a, b) => weight(b) - weight(a)).slice(0, search.focused ? 5 : 12);
   const labels = new Map(modules.map(m => [m.id, m.label]));
+  const entryName = /(?:^|\/)(?:index|__init__|main|cli|app|mod|lib|server)(?:\.[^/]+)?$/i;
+  const imported = new Set(links.map(l => l.to));
   const subsystems = modules.map(m => {
     const match = search.natural && relevanceByModule.get(m.id);
-    return { name: m.label, files: m.files, entry: match ? [match.path] : m.entry.slice(0, 2) };
+    const namedEntry = m.entry.find(p => entryName.test(p));
+    const entry = namedEntry && match && match.path !== namedEntry && !imported.has(match.path) && !entryName.test(match.path)
+      ? [namedEntry]
+      : match ? [match.path] : m.entry.slice(0, 2);
+    return { name: m.label, files: m.files, entry };
   });
   const edges = graph.edges.filter(e => labels.has(e.from) && labels.has(e.to)).sort((a, b) => b.weight - a.weight).slice(0, search.focused ? 3 : 10);
   const ids = new Map(paths.map((file, i) => [file.path, i]));
