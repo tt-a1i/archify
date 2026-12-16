@@ -7,7 +7,7 @@ const glyphs = new Intl.Segmenter('und', { granularity: 'grapheme' });
 // boundaries, including combining marks and joiners adjacent to ASCII.
 const atom = /(?:\d+(?:\.\d+)?\s*\p{Script=Han}|[-\w]+(?:[./][\w-]+)*|\s+)/uy;
 
-function tokens(text, limit, measure) {
+function tokens(text, limit, measure, identifiers) {
   const parts = [];
   const segments = glyphs.segment(text);
   for (let i = 0; i < text.length;) {
@@ -17,7 +17,13 @@ function tokens(text, limit, measure) {
     const end = last.index + last.segment.length;
     const token = text.slice(i, end);
     if (measure(token) <= limit) parts.push(token);
-    else for (const { segment } of glyphs.segment(token)) parts.push(segment);
+    else {
+      const components = identifiers ? token.split(/(?<=[/._-])|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/u) : [token];
+      for (const part of components) {
+        if (measure(part) <= limit) parts.push(part);
+        else for (const { segment } of glyphs.segment(part)) parts.push(segment);
+      }
+    }
     i = end;
   }
   return parts;
@@ -25,10 +31,10 @@ function tokens(text, limit, measure) {
 
 // Minimize raggedness while preserving every separator for copy and export.
 // Bound the search on long prose, using the same atoms for greedy wrapping.
-function balance(text, limit, measure) {
+function balance(text, limit, measure, identifiers = false) {
   if (!text) return [];
   if (measure(text) <= limit) return [text];
-  const parts = tokens(text, limit, measure);
+  const parts = tokens(text, limit, measure, identifiers);
   if (text.length > 480) {
     const lines = [];
     let line = '';
@@ -95,4 +101,32 @@ export function edgeCaptionText(edge, box, leading = 11) {
   if (!box.parts) return prefix + esc(edge.label);
   return box.parts.map((part, i) =>
     `<tspan x="${box.lx}" dy="${i ? leading : -(box.parts.length - 1) * leading / 2}">${i ? '' : prefix}${esc(part)}</tspan>`).join('');
+}
+
+// Keep fixed-width captions within the available rows. If balanced word
+// breaks do not fit, try the same text at grapheme boundaries before
+// returning the intact line for the caller's overflow check.
+export function identifierLines(text, units, maxLines = 3) {
+  if (!text) return [];
+  if (textUnits(text) > units * maxLines) return [text];
+  const lines = balance(text, units, textUnits, true);
+  if (lines.length <= maxLines) return lines;
+  const compact = [];
+  let line = '';
+  for (const { segment } of glyphs.segment(text)) {
+    if (line && textUnits(line + segment) > units) {
+      compact.push(line);
+      line = '';
+    }
+    line += segment;
+  }
+  return compact.length < maxLines ? [...compact, line] : [text];
+}
+
+// Keep the change prefix in the first positioned span, so centering a
+// wrapped caption cannot paint the marker on top of its first line.
+export function lineSpans(lines, x, leading, prefix = '') {
+  if (lines.length <= 1) return prefix + esc(lines[0] ?? '');
+  return lines.map((line, i) =>
+    `<tspan x="${x}" dy="${i ? leading : 0}">${i ? '' : prefix}${esc(line)}</tspan>`).join('');
 }

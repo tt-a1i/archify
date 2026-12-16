@@ -10,14 +10,14 @@ export const checkerPath = path.join(root, 'scripts/check-render-output.mjs');
 // side effects. Check bytes BEFORE import. Update the corresponding SHA-256
 // after reviewing changes to an entry point (covered by cli-runner.test.mjs).
 const entryHashes = new Map([
-  ['scripts/check-render-output.mjs', '702d1391ff03b1602891eb6a46d4473797595fc470570258b0192b994ae0b195'],
+  ['scripts/check-render-output.mjs', '3435c53afd9785240dec4e74c0bbf941d8255164f876ea3ad7236cc197326783'],
   ['renderers/architecture/render-architecture.mjs', '5bd9e52f6dd8b55e81f8f376b3ed7fba8cff7d2aaa438500c0c99378d1e32736'],
   ['renderers/class/render-class.mjs', '9e4539ceef324a48e90f49a29b8451d995739123126ce2580f5f3a53b1eeb871'],
-  ['renderers/dataflow/render-dataflow.mjs', '411b21763852d2c910a940a8a974c5d9e5cb372c5b801569a2fe43d33d756466'],
+  ['renderers/dataflow/render-dataflow.mjs', 'a830d8032faa0d0b87cba9ee040a62e8b770679868a38c5e63291f08acaa4e3f'],
   ['renderers/erd/render-erd.mjs', '4a291b8755eac0ecdf055b94b53093e482475f9b8ce920286f192dafdc53d505'],
   ['renderers/explainer/render-explainer.mjs', '1134db8370d3660293caf49ae62a0455590992e0e2622583e65eece1e9034ef2'],
-  ['renderers/lifecycle/render-lifecycle.mjs', 'bed73dab33b6343d02925b5bd5f12f933f54fa495b622eeba19f2f6eaf7c28c9'],
-  ['renderers/sequence/render-sequence.mjs', '5af1b03cdd5f5dd75ab7533b79ca6bf813e3fd964aa68d8b32522080615290a5'],
+  ['renderers/lifecycle/render-lifecycle.mjs', '5e862940b0632e1fb68e07d6b9f9cf4cdbde3342e80c00daf9b5b2a961ea24d9'],
+  ['renderers/sequence/render-sequence.mjs', 'a2fa71caededc10b7fafad654c45dd9da42d8eaaeaea8624635e9ac2dc2be146'],
   ['renderers/timeline/render-timeline.mjs', 'b9b1e2c7a843f36673f52bdb32704549755b3e3045157a73358c81601583e5f4'],
   ['renderers/tree/render-tree.mjs', 'c9fe84b545c4f2a09c6746a1910d595b448881fe1268ed27d911d331e9a17d81'],
   ['renderers/waterfall/render-waterfall.mjs', '4da27a121823900b05d5f79fe2505694f72c24ceda207ae9eb4af36dd1c7ddde'],

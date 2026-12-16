@@ -11,7 +11,7 @@ import { esc, renderSemanticSigil } from './utils.mjs';
 // Keep each row and the semantic glyph as direct children of the node so
 // Viewer editing, selection, animation and offline exports share one scene.
 export function renderNodeCard(node, layout, {
-  meta, context, changeReview, animationStep, rx = 8, extra = '',
+  meta, context, changeReview, animationStep, changeFontSize, rx = 8, extra = '',
   fill = componentFill[node.type] || 'c-external', accent = componentText[node.type] || 't-muted',
 }) {
   const { x, y, width, height } = node;
@@ -61,7 +61,7 @@ export function renderNodeCard(node, layout, {
     text(rows.title, 'data-node-label=""' + anchor, 't-primary', 600),
     text(rows.sublabel, 'data-detail="context"' + (lines === 3 ? anchor : ''), 't-muted'),
     text(rows.tag, 'data-detail="fine"', accent),
-    mark, change && renderChangeBadge(node, change),
+    mark, change && renderChangeBadge(node, { ...change, fontSize: changeFontSize ?? change.fontSize }),
   ].filter(Boolean).join('\n          ');
   return wrapSingleChildAnchor(`        <g ${focusNodeAttrs(node.id, node.label, passport, meta.locale)}${changeNodeAttrs(changeReview, node)} data-node-card="">
           ${contents}
