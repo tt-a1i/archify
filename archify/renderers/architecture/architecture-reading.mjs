@@ -46,8 +46,8 @@ export function readingCard(card, layout, fonts) {
     const [key, row] = rows[i];
     const floor = key === 'title' ? fonts.title : fonts.detail;
     let cap = floor;
-    if (Number.isFinite(card.y) && Number.isFinite(card.height)) {
-      cap = Math.min(cap, (row.y - card.y - pad) / ascent, (card.y + card.height - pad - row.y) / descent);
+    if (Number.isFinite(card.height)) {
+      cap = Math.min(cap, (row.y - pad) / ascent, (card.height - pad - row.y) / descent);
     }
     if (i > 0) {
       const prev = rows[i - 1][1];

@@ -339,4 +339,22 @@ test('wide automatic cards cap reader font scaling to card height and boundary m
   const maskTop = Number(maskRect[1]);
   const connectorY = Number(pathPoints[1].split(';')[0].split(',')[1]);
   assert.ok(maskTop > connectorY + 1, `boundary mask top (${maskTop}) must stay clear below connector y=${connectorY}`);
+
+  // Case 3: Wide Showcase delivery with nonzero y positions must enlarge card-local
+  // titles past the 6px desktop readability floor instead of clamping against card.y.
+  const deliverInput = path.join(dir, 'wide-deliver.json');
+  const deliverOutput = path.join(dir, 'wide-deliver.html');
+  fs.writeFileSync(deliverInput, JSON.stringify({
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Wide delivery check', output: 'wide-deliver.html', quality_profile: 'showcase' },
+    components: [
+      { id: 'gw', type: 'backend', label: 'Gateway', pos: [50, 80] },
+      { id: 'rec', type: 'database', label: 'Records', pos: [3150, 80] },
+    ],
+    connections: [{ from: 'gw', to: 'rec' }],
+  }));
+  execFileSync(process.execPath, [path.join(root, 'bin/archify.mjs'), 'deliver', 'architecture', deliverInput, deliverOutput, '--quality', 'showcase']);
+  const deliverHtml = fs.readFileSync(deliverOutput, 'utf8');
+  const titleFont = Number(deliverHtml.match(/data-node-id="gw"[\s\S]*?data-node-label=""[^>]*font-size="([^"]+)"/)?.[1]);
+  assert.ok(titleFont > 14, `Gateway title font (${titleFont}) must enlarge in card-local coordinates on a 3150px wide canvas`);
 });
