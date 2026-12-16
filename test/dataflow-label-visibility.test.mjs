@@ -32,6 +32,100 @@ function flow(html, id = 'launch') {
 function clearRoute(mask, points) {
   return points.slice(1).every((end, index) => segmentRectClearanceWithin({ start: points[index], end }, mask, 4) >= 4);
 }
+
+test('showcase uses spare space for readable titles, context and captions without widening the route', () => {
+  const diagram = structuredClone(fixture);
+  delete diagram.meta.viewBox;
+  diagram.nodes[0].sublabel = '本地调用';
+  diagram.flows[0].label = '请求参数';
+  delete diagram.flows[0].classification;
+  const render = qualityProfile => compileDataflow({ dataflow: diagram, qualityProfile });
+  const standard = render('standard'), showcase = render('showcase');
+  const font = (svg, text) => Number(svg.match(new RegExp(`<text [^>]*font-size="([^"]+)"[^>]*>${text}</text>`))[1]);
+  assert.deepEqual(flow(showcase), flow(standard));
+  for (const text of ['Adapter', '本地调用', '请求参数']) {
+    assert.ok(font(showcase, text) > font(standard, text), text);
+  }
+  assert.ok(4 * font(showcase, '请求参数') + 6 <= flow(showcase).mask.width);
+});
+
+test('a busy store can put vertical read and write captions outside the pair', () => {
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Updates', output: 'updates.html' },
+    stages: ['Access', 'Storage', 'Outputs'].map(label => ({ label })),
+    nodes: [['check', 0, 2], ['save', 1, 4], ['records', 1, 3], ['report', 2, 4],
+      ['list', 2, 1], ['view', 2, 2], ['copy', 2, 3]]
+      .map(([id, stage, row]) => ({ id, label: id, type: 'backend', stage, row })),
+    flows: [['save', 'records', '提交更新'], ['records', 'save', '读取版本'], ['check', 'report', 'Keys'],
+      ['records', 'report', 'Emit report'], ['records', 'list', 'Rows'], ['records', 'view', 'Rows'], ['records', 'copy', 'Rows']]
+      .map(([from, to, label], i) => ({ id: 'f' + i, from, to, label })),
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const [left, right] = [flow(svg, 'f0'), flow(svg, 'f1')].sort((a, b) => a.points[0][0] - b.points[0][0]);
+  for (const { points } of [left, right]) {
+    assert.equal(points.length, 2);
+    assert.equal(points[0][0], points[1][0]);
+  }
+  assert.ok(left.mask.x + left.mask.width < left.points[0][0]);
+  assert.ok(right.mask.x > right.points[0][0]);
+});
+
+test('facing fans keep each caption by its own shaft and leave daylight between unrelated corners', () => {
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Payments', output: 'payments.html' },
+    stages: ['Input', 'Processing', 'Output'].map(label => ({ label })),
+    nodes: [['up', 0, 0], ['task', 0, 1], ['down', 0, 2], ['top', 1, 0], ['hub', 1, 1], ['lower', 1, 2], ['app', 2, 1]]
+      .map(([id, stage, row]) => ({ id, stage, row, type: 'backend', label: id })),
+    flows: [['hub', 'up', 'Charge'], ['task', 'hub', 'All events'], ['hub', 'down', 'Review'],
+      ['top', 'app', 'Entries'], ['hub', 'app', 'Amount paid'], ['lower', 'app', 'Flag']]
+      .map(([from, to, label], index) => ({ id: 'f' + index, from, to, label })),
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const paths = dataflow.flows.map(({ id }) => flow(svg, id));
+  for (const index of [1, 4]) {
+    const { points, mask } = paths[index];
+    assert.equal(points.length, 2);
+    const distance = path => Math.min(...path.points.slice(1).map((end, i) =>
+      segmentRectClearanceWithin({ start: path.points[i], end }, mask, Infinity)));
+    const own = distance(paths[index]);
+    assert.ok(own <= mask.height / 2);
+    assert.ok(paths.every((path, i) => i === index || distance(path) > own));
+  }
+  for (const [left, right] of [[0, 3], [2, 5]]) {
+    const rightEdge = Math.max(...paths[left].points.map(([x]) => x));
+    const leftEdge = Math.min(...paths[right].points.map(([x]) => x));
+    assert.ok(leftEdge - rightEdge >= 12, 'the branches must not look joined at the middle stage');
+  }
+});
+test('a third branch leaves read and write captions outside the two straight tracks', () => {
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Draft review', output: 'review.html' },
+    stages: ['Processing', 'Records', 'Review'].map(label => ({ label })),
+    nodes: [['client', 0, 3], ['store', 1, 3], ['next', 0, 2], ['source', 1, 4], ['extra', 0, 4], ['sink', 1, 2]]
+      .map(([id, stage, row]) => ({ id, stage, row, type: 'backend', label: id })),
+    flows: [
+      { id: 'read', from: 'store', to: 'client', label: '已有记录' },
+      { id: 'write', from: 'client', to: 'store', label: '写入最新结果', variant: 'emphasis' },
+      { id: 'more', from: 'store', to: 'next', label: '选择项目' },
+      { id: 'input', from: 'source', to: 'client', label: '有效输入' },
+      { id: 'join', from: 'extra', to: 'client', label: 'Join' },
+      { id: 'also', from: 'extra', to: 'source', label: '输出' },
+      { id: 'record', from: 'next', to: 'sink', label: '审核记录' },
+    ],
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const pair = ['read', 'write'].map(id => flow(svg, id)).sort((a, b) => a.points[0][1] - b.points[0][1]);
+  const [upper, lower] = pair;
+  for (const { points, mask } of pair) {
+    assert.equal(points.length, 2);
+    assert.equal(points[0][1], points[1][1]);
+    assert.ok(clearRoute(mask, flow(svg, 'input').points));
+  }
+  assert.ok(upper.points[0][1] < lower.points[0][1]);
+  assert.ok(upper.mask.y + upper.mask.height < upper.points[0][1]);
+  assert.ok(lower.mask.y > lower.points[0][1]);
+});
+
 for (const quality of ['standard', 'showcase']) {
   for (const authoredCanvas of [true, false]) {
     test(`${quality} ${authoredCanvas ? 'authored' : 'automatic'} canvas keeps the entire two-line label above its short connector`, async t => {
@@ -94,6 +188,79 @@ test('a neighboring route cannot push the two-line label back over either connec
   assert.ok(clearRoute(launch.mask, launch.points), JSON.stringify(launch));
   assert.ok(clearRoute(launch.mask, neighbor.points), JSON.stringify({ launch, neighbor }));
 });
+function crowdedCaption({ crossing = false, label = crossing ? '原文与时长' : '收藏 ID 与分组', pin, crossPin } = {}) {
+  const nodes = [['access', 0, 0], ['saved', 0, 1], ['archive', crossing ? 1 : 0, 2], ['library', 1, 1]];
+  const incoming = { fromSide: 'right', toSide: 'left', to: 'library' };
+  const flows = crossing
+    ? [{ id: 'copy', from: 'access', to: 'archive', label: '归档', ...crossPin }]
+    : [{ id: 'read', from: 'access', label: '记录与访问权', ...incoming },
+      { id: 'details', from: 'archive', label: '数据与作者', ...incoming }];
+  flows.push({ id: 'saved-items', from: 'saved', to: 'library', label, ...pin });
+  const dataflow = {
+    ...fixture, meta: { title: 'Library', output: 'library.html' },
+    nodes: nodes.map(([id, stage, row]) => ({ id, stage, row, label: id, type: 'backend' })), flows,
+  };
+  return compileDataflow({ dataflow, qualityProfile: 'showcase' });
+}
+
+test('the middle inlet keeps its caption on the shaft between the port and arrow', () => {
+  const svg = crowdedCaption();
+  const { points, mask } = flow(svg, 'saved-items');
+  assert.equal(points.length, 2);
+  const [[left, y], [right]] = points;
+  assert.ok(mask.y < y && y < mask.y + mask.height);
+  assert.ok(mask.x >= left + 8 && mask.x + mask.width <= right - 16);
+  for (const id of ['read', 'details']) assert.ok(clearRoute(mask, flow(svg, id).points));
+  const pinned = flow(crowdedCaption({ pin: { labelAt: [150, 233] } }), 'saved-items');
+  assert.deepEqual([pinned.mask.x + pinned.mask.width / 2, pinned.mask.y + 11], [150, 233]);
+});
+
+test('a caption beside a crossing keeps the complete words close to the horizontal line', () => {
+  const svg = crowdedCaption({ crossing: true });
+  const { points, mask } = flow(svg, 'saved-items');
+  const cross = flow(svg, 'copy').points;
+  assert.equal(points.length, 2);
+  assert.ok(cross.some(([x, y], i) => x === cross[i + 1]?.[0] && x > points[0][0] && x < points[1][0]
+    && y < points[0][1] && cross[i + 1][1] > points[0][1]));
+  assert.ok(clearRoute(mask, cross));
+  const distance = segmentRectClearanceWithin({ start: points[0], end: points[1] }, mask, Infinity);
+  assert.ok(distance >= 4 && distance <= 8);
+  assert.match(svg, />原文<\/tspan><tspan[^>]*>与时长<\/tspan>/);
+});
+
+test('a wide caption can shift the crossing along its legs while keeping both endpoints', () => {
+  const crossing = { crossing: true, label: 'Recent changes' };
+  const svg = crowdedCaption(crossing);
+  const { points, mask } = flow(svg, 'saved-items');
+  const legs = flow(svg, 'copy').points;
+  const pinned = flow(crowdedCaption({ ...crossing, crossPin: { fromSide: 'right' } }), 'copy').points;
+  assert.equal(legs.length, 4);
+  assert.deepEqual([legs[0], legs.at(-1)], [pinned[0], pinned.at(-1)]);
+  const mid = (points[0][0] + points[1][0]) / 2;
+  assert.equal(pinned[1][0], mid);
+  assert.notEqual(legs[1][0], mid);
+  assert.ok(legs[1][0] > points[0][0] && legs[1][0] < points[1][0]);
+  assert.ok(clearRoute(mask, legs));
+  assert.ok(segmentRectClearanceWithin({ start: points[0], end: points[1] }, mask, Infinity) <= 8);
+});
+
+test('a middle return caption can wrap beside the horizontal end without masking a bend', () => {
+  const dataflow = {
+    ...fixture, meta: { title: 'Accounts', output: 'accounts.html' },
+    nodes: [['source', 0, 0], ['user', 0, 1], ['batch', 0, 2], ['report', 0, 4], ['auth', 1, 0], ['rows', 1, 3]]
+      .map(([id, stage, row]) => ({ id, label: id, type: 'backend', stage, row })),
+    flows: [['source', 'auth', '版本'], ['user', 'auth', 'Update'], ['auth', 'user', '额度与凭据'],
+      ['batch', 'auth', 'records'], ['report', 'rows', 'route'], ['rows', 'report', 'Update']]
+      .map(([from, to, label], i) => ({ id: 'f' + i, from, to, label })),
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const { points, mask } = flow(svg, 'f2');
+  assert.match(svg, />额度<\/tspan><tspan[^>]*>与凭据<\/tspan>/);
+  assert.ok(Math.abs(points[1][0] - flow(svg, 'f1').points[1][0]) >= 8);
+  for (const { id } of dataflow.flows) assert.ok(clearRoute(mask, flow(svg, id).points));
+  assert.ok(segmentRectClearanceWithin({ start: points.at(-2), end: points.at(-1) }, mask, Infinity) <= 6);
+});
+
 test('automatic Dataflow labels swap sides only when the parallel route is closer', () => {
   function place(otherX) {
     const diagram = structuredClone(fixture);
@@ -118,6 +285,26 @@ test('automatic Dataflow labels swap sides only when the parallel route is close
   const { mask: right } = place(270);
   assert.ok(left.x - 270 < ownerX - left.x - left.width);
   assert.deepEqual(right, { ...left, x: 2 * ownerX - left.x - left.width });
+});
+
+test('opening a crowded fan keeps the write caption closer to its own arrow than the long reader', () => {
+  const groups = [['web', 'client', 'cli'], ['issue', 'check'], ['token', 'save', 'store'],
+    ['list', 'export', 'tools'], ['download']];
+  const edges = [['web', 'issue'], ['client', 'issue'], ['issue', 'client'], ['issue', 'token'],
+    ['client', 'check'], ['cli', 'check'], ['check', 'save'], ['save', 'store', '额度与凭据'], ['store', 'save'],
+    ['check', 'list'], ['store', 'list'], ['check', 'export'], ['store', 'export'], ['save', 'export'],
+    ['export', 'download'], ['check', 'tools'], ['store', 'tools']];
+  const dataflow = {
+    meta: { title: 'Access checks', output: 'diagram.html' },
+    stages: groups.map((_, i) => ({ label: 'Stage ' + i })),
+    nodes: groups.flatMap((ids, stage) => ids.map(id => ({ id, label: id, type: 'backend', stage }))),
+    flows: edges.map(([from, to, label = 'Data']) => ({ id: from + '-' + to, from, to, label })),
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const { mask, points } = flow(svg, 'save-store');
+  const gap = path => Math.min(...path.slice(1).map((end, i) =>
+    segmentRectClearanceWithin({ start: path[i], end }, mask, Infinity)));
+  assert.ok(gap(points) < gap(flow(svg, 'check-export').points));
 });
 
 test('a classified vertical label already beside its own connector retains its placement', async t => {

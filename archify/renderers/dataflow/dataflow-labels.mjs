@@ -1,13 +1,13 @@
 import { asArray, rectsOverlap, collectAmbiguousCorridors, collectBorderRuns, collectRouteRhythmIssues, anchor, alignAutomaticFacingPorts, segmentIntersectsRect, segmentRectClearanceWithin, routeHonorsEndpointSides, normalizeRoutePoints, polylineSegments as segmentsOf, polylinePath, labelPoint as legacyLabelPoint } from '../shared/geometry.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
-import { flowLabelSize, wrapBlockedFlowLabels } from './label-capacity.mjs';
+import { flowLabelSize, wrapBlockedFlowLabels, callOutBlockedFlow } from './label-capacity.mjs';
 
 import { repairLabelRoutes } from './joint-label-routing.mjs';
 import { layout, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth } from './dataflow-layout.mjs';
 
 export function createDataflowLabels({
-  dataflow, nodes, viewBox, automaticShowcase, probe, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
-  automaticPorts, routable, intersectionCount, readingCost, intrudesNode,
+  dataflow, nodes, viewBox, automaticShowcase, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
+  automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges, verticalPairs,
   sharesCorridor, crossingFlows, supportsAutomaticCrossover, resolvedCrossoverFlows,
   crosses, related, unrelated, length, foldsBack, compactCorridors, pathCache,
 }) {
@@ -15,22 +15,56 @@ export function createDataflowLabels({
     // On an automatic vertical flow that places the label inside the source.
     // Start in the inter-node corridor; explicit offsets retain their old anchor.
     function labelPoint(flow, points) {
-      if (probe?.flow === flow && (probe.side === 'left' || probe.side === 'right')) {
+      if (probe?.flow === flow && probe.labelSegment !== undefined) {
+        return legacyLabelPoint({ ...flow, labelSegment: probe.labelSegment }, points);
+      }
+      const sideProbe = probe?.flow === flow && (probe.side === 'left' || probe.side === 'right');
+      const outerRail = !probe && outside?.flow === flow && nodes.get(flow.from).stage === nodes.get(flow.to).stage
+        && points.length === 4 && points[1][0] === points[2][0];
+      if (sideProbe || outerRail) {
         const { width, height } = flowLabelSize(flow);
-        const sign = probe.side === 'left' ? 1 : -1;
+        const sign = (sideProbe ? probe.side : outside.side) === 'left' ? 1 : -1;
         const gap = Math.max(6, flowStrokeWidth(flow) / 2 + 4);
-        return [probe.rail + sign * (width / 2 + gap), (points[0][1] + points.at(-1)[1] - height) / 2 + 11];
+        let y = (points[0][1] + points.at(-1)[1]) / 2;
+        if (outerRail) {
+          // The middle of a long rail is often beside a sibling. Use
+          // the first open row gap so the plate stays inside the frame.
+          const near = nodes.get(outside.pairedEnd === 'from' ? flow.to : flow.from);
+          const far = nodes.get(outside.pairedEnd === 'from' ? flow.from : flow.to);
+          y = near.cy + (far.cy - near.cy) / (2 * Math.abs(near.row - far.row));
+        }
+        const x = outerRail ? points[1][0] : probe.rail;
+        return [x + sign * (width / 2 + gap), y - height / 2 + 11];
       }
       if (automaticShowcase && !flow.classification && points.length === 2 && points[0][0] === points[1][0]
         && !['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => flow[key] !== undefined)) {
         const anchor = [points[0][0], (points[0][1] + points[1][1]) / 2 - 10];
         const { width, height } = flowLabelSize(flow);
+        // Two vertical shafts can be closer together than either label
+        // is wide. Keep each caption on the outside of its own shaft.
+        const reverse = verticalPairs?.get(flow);
+        if (reverse) {
+          const other = pathFor(reverse).points;
+          const side = Math.sign(points[0][0] - other[0][0]);
+          if (side && other.length === 2 && other[0][0] === other[1][0]) {
+            return [points[0][0] + side * (width / 2 + 6), (points[0][1] + points[1][1] - height) / 2 + 11];
+          }
+        }
         const rect = { x: anchor[0] - width / 2, y: anchor[1] - 11, width, height };
         // Sibling flows share a fixed source-side corridor. Keep the old search
         // anchor if a sibling occupies the midpoint; interior routes from other
         // nodes can still move during the later label/corridor repair.
         if (routable.every(other => other === flow || other.from !== flow.from || segmentsOf(pathFor(other).points)
           .every(segment => segmentRectClearanceWithin(segment, rect, 4) + 0.0001 >= 4))) return anchor;
+      }
+      // The ordinary anchor sits above the line. Put the lower caption
+      // below its own shaft before considering a detour around a label.
+      const peer = exchanges?.get(flow);
+      if (peer && points.length === 2 && points[0][1] === points[1][1]) {
+        const opposite = pathFor(peer).points;
+        if (opposite.length === 2 && opposite[0][1] < points[0][1]) {
+          return [(points[0][0] + points[1][0]) / 2, points[0][1] + 16];
+        }
       }
       return legacyLabelPoint(flow, points);
     }
@@ -46,8 +80,8 @@ export function createDataflowLabels({
     const twoLineOcclusions = new Set();
     const initialLabelRects = asArray(dataflow.flows).flatMap((flow, relationIndex) => {
       if (!flow.label || !nodes.has(flow.from) || !nodes.has(flow.to)) return [];
-      if (probe && (flow !== probe.flow || probe.side === 'top')) {
-        const rect = probe.baseline.routes.get(flow)?.rect;
+      if (probe && (flow !== probe.flow || probe.side === 'top') && !probe.release?.includes(flow)) {
+        const rect = probe.caption?.relation === flow ? probe.caption : probe.baseline.routes.get(flow)?.rect;
         if (rect) return [{ ...rect, ly: rect.ly - 1 }];
       }
       const [lx, ly] = labelPoint(flow, pathFor(flow).points);
@@ -99,7 +133,7 @@ export function createDataflowLabels({
       placementBottom: viewBox[1] - layout.stageBottomPad,
       maxOwnRouteDistance: MAX_OWN_ROUTE_DISTANCE,
       preferClearOwnerSide: true,
-      canMove: rect => !probe || rect.relation === probe.flow,
+      canMove: rect => !probe || rect.relation === probe.flow || probe.release?.includes(rect.relation),
     }) : initialLabelRects).map(rect => {
       const ownPoints = pathFor(rect.relation).points;
       const nearby = ownPoints.slice(1).some((end, index) => (
@@ -177,7 +211,9 @@ export function createDataflowLabels({
     // authoritative, and every accepted route clears all final foreign labels.
     if (automaticShowcase && !probe) {
       const titles = compositionFrames.map(frame => ({ ...frame, height: layout.stageH }));
-      const labelGap = 4;
+      // Keep an outside rail farther from the two captions than their
+      // own shafts (6px), even when both pass the collision check.
+      const labelGap = outside?.pairedEnd ? 8 : 4;
       // Bound the complete candidate checks, including rejected geometry, across
       // the diagram. Each accepted move clears one route's label collisions.
       let attempts = 0;
@@ -221,7 +257,14 @@ export function createDataflowLabels({
             const axis = start[0] === end[0] ? 0 : start[1] === end[1] ? 1 : -1;
             if (axis === -1) continue;
             const [low, size] = axis === 0 ? [rect.x, rect.width] : [rect.y, rect.height];
-            for (const coordinate of [low - labelGap, low + size + labelGap]) {
+            const coordinates = [low - labelGap, low + size + labelGap];
+            // Two sibling turns pushed against the same label can merge
+            // into one long shaft. Leave a second lane on the final retry.
+            if (exchanges && axis === 0 && current.length === 4 && routable.some(other =>
+              other !== flow && related(flow, other) && pathFor(other).points.length === 4)) {
+              coordinates.unshift(coordinates[0] - 6, coordinates[1] + 6);
+            }
+            for (const coordinate of coordinates) {
               const points = current.map(point => [...point]);
               points[index][axis] = points[index + 1][axis] = coordinate;
               // Do not reverse either neighbouring segment into a doubled-back
@@ -464,6 +507,17 @@ export function createDataflowLabels({
         }
         viewBox[1] = heightForLabels(resolvedLabelRects);
         for (const frame of compositionFrames) frame.height = viewBox[1] - layout.stageY - layout.stageBottomPad;
+      }
+    }
+
+    if (automaticShowcase && !probe) {
+      const callout = callOutBlockedFlow(resolvedLabelRects,
+        routable.map(relation => ({ relation, points: pathFor(relation).points })),
+        [...nodes.values(), ...compositionFrames.map(frame => ({ ...frame, height: layout.stageH }))],
+        viewBox, viewBox[1] - layout.stageBottomPad);
+      if (callout) {
+        resolvedLabelRects[resolvedLabelRects.findIndex(r => r.relation === callout.relation)] = callout;
+        resolvedLabelPoints.set(callout.relation, [callout.lx, callout.ly]);
       }
     }
 

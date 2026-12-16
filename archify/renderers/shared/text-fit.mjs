@@ -85,7 +85,7 @@ export function cardLineLayout(height, sublabel, tag) {
 // A title-anchored tile leaves the full next line available on tall cards.
 // Choose one column for all secondary rows, including the fine-detail tag.
 export function nodeLabelLayout(node, fonts, {
-  alignRows = false, icon = node.icon, maxTileScale = 1, drilldowns = resolveNodeDrilldowns(node), source = node.sources?.length,
+  alignRows = false, wrapTitle = false, icon = node.icon, maxTileScale = 1, drilldowns = resolveNodeDrilldowns(node), source = node.sources?.length,
 } = {}) {
   const { width, height, label, sublabel, tag, step, brand } = node;
   const { compact, lines, scale, baselines, fits } = cardLineLayout(height, sublabel, tag);
@@ -129,13 +129,42 @@ export function nodeLabelLayout(node, fonts, {
     sigil.titleAnchor = true;
     sigil.y = rows.title.y - 4 - badgeSize / 3;
   }
+  if (wrapTitle && canStack && sublabel && !tag && !node.change && !brand && !drilldowns.length
+      && height >= 58 && rows.title.font < 9.5) {
+    const wrapped = twoLineText(rows.title, fonts.labelPreferred, 10.5, 11.5, /\s+/gu);
+    if (wrapped) {
+      rows.title = wrapped;
+      rows.sublabel.y = center + 19;
+    }
+  }
   if (step) {
     const ordinal = icon === 'none';
     const size = ordinal ? fonts.labelMinimum : fonts.step;
     rows.step = { x: padding + (ordinal ? 4 : 0), y: ordinal ? center + 3 : 14,
       ...fitCardText(step, badgeSize, size, size) };
   }
-  return { rows, sigil, lines, fits, drilldowns, drilldownOffset, topInset };
+  // A narrower card may reclaim the inset only if the rows still align
+  // with the title here. Stacked rows already use the full width.
+  const secondaryInset = canStack && !sigil.titleAnchor ? x - padding : 0;
+  return { rows, sigil, lines, fits, drilldowns, drilldownOffset, topInset, secondaryInset };
+}
+
+// Use two whole words or phrases only if both fit without compression.
+// Keep the space in the first span so search, editing and export see
+// exactly the authored string. Bound the search even for very long labels.
+export function twoLineText(row, preferred, minimum, cap, breaks) {
+  if (row.preferredWidth * minimum > 2 * row.limit * preferred) return;
+  let best;
+  for (const gap of row.text.matchAll(breaks)) {
+    const at = gap.index + gap[0].length;
+    const parts = [row.text.slice(0, at), row.text.slice(at)];
+    if (/^\p{P}/u.test(parts[1]) || parts.some(part => textUnits(part.trim()) <= 2)) continue;
+    const [a, b] = parts.map(part => fitCardText(part, row.limit, cap, minimum));
+    const longer = a.preferredWidth >= b.preferredWidth ? a : b;
+    if (longer.length || (best && longer.preferredWidth >= best.preferredWidth)) continue;
+    best = { ...row, ...longer, text: row.text, parts, leading: 17 };
+  }
+  return best;
 }
 
 // Use the wider of the bundled monospaced and proportional advances.

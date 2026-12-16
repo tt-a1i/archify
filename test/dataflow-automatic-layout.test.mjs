@@ -1,7 +1,7 @@
 import { runCliInProcess } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
+import { compileDataflow, compileStageCandidate } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
 import { hasPinnedFlowGeometry } from '../archify/renderers/dataflow/joint-label-routing.mjs';
 import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
 import { withRendererContext } from '../archify/renderers/shared/renderer-context.mjs';
@@ -64,6 +64,43 @@ function pipeline() {
     ].map(([from, to, label], index) => ({ id: `f${index}`, from, to, label })),
   };
 }
+
+test('Dataflow layout inspection returns measured geometry for a rejected route without accepting it', async t => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Storage', output: 'diagram.html', quality_profile: 'showcase' },
+    stages: [{ label: 'Input' }, { label: 'Store' }],
+    nodes: [
+      { id: 'client', type: 'frontend', label: 'Send', stage: 0, row: 0 },
+      { id: 'store', type: 'database', label: 'Save', stage: 1, row: 0 },
+    ],
+    flows: [{ id: 'save', from: 'client', to: 'store', label: 'Record', labelAt: [100, 157] }],
+  };
+  const { result, input, output, receipt } = await inspect(t, diagram, { withLayout: true });
+  assert.equal(result.status, 1);
+  assert.equal(receipt.layout, undefined);
+  const measured = await runCliInProcess(['validate', 'dataflow', input, '--layout-json']);
+  assert.equal(measured.status, 1);
+  assert.equal(measured.stderr, '');
+  const layout = JSON.parse(measured.stdout);
+  assert.equal(layout.ok, false);
+  assert.equal(layout.contract, 'archify-dataflow-layout-v1');
+  assert.deepEqual(layout.diagnostics, receipt.diagnostics);
+  assert.equal(layout.edges[0].id, 'save');
+  assert.ok(layout.edges[0].points.length >= 2);
+  const client = layout.nodes.find(node => node.id === 'client');
+  const label = layout.labels.find(item => item.index === 0);
+  assert.deepEqual([label.lx, label.ly], diagram.flows[0].labelAt);
+  assert.ok(label.x < client.x + client.width && client.x < label.x + label.width);
+  assert.ok(label.y < client.y + client.height && client.y < label.y + label.height);
+  assert.equal(fs.existsSync(output), false);
+
+  diagram.flows[0].to = 'missing';
+  const broken = await inspect(t, diagram);
+  const incomplete = await runCliInProcess(['validate', 'dataflow', broken.input, '--layout-json', '--json']);
+  assert.equal(incomplete.status, 1);
+  assert.deepEqual(JSON.parse(incomplete.stdout), broken.receipt);
+});
 
 test('Showcase requires a packed stage heading to fit above its nodes', async t => {
   const label = '客戶交易對帳與後續處理'.repeat(6);
@@ -418,6 +455,51 @@ function smallFootprintDiagram(flow) {
     flows: [{ from: 'a', to: 'b', label: 'data', ...flow }],
   };
 }
+
+test('a widened automatic stage uses the available header width before wrapping', () => {
+  const dataflow = smallFootprintDiagram({ id: 'read' });
+  for (const node of dataflow.nodes) delete node.row;
+  dataflow.nodes[0].label = 'Complete transaction activity records';
+  dataflow.stages[0].label = 'Transaction intake and preprocessing';
+  const { svg } = compileStageCandidate({ dataflow, qualityProfile: 'showcase' }, { gutter: 32, rowGap: 8 });
+  const heading = svg.match(/<text [^>]*class="t-heading"[^>]*font-size="([\d.]+)"[^>]*>(.*?)<\/text>/);
+  assert.equal(heading[2], `01 / ${dataflow.stages[0].label}`);
+  assert.ok(Number(heading[1]) > 7);
+});
+
+test('a cramped heading can use two intact words above the context on an automatic card', () => {
+  const dataflow = smallFootprintDiagram({ id: 'read' });
+  const node = dataflow.nodes[0];
+  Object.assign(node, { label: 'SQLite · app_state', sublabel: 'Workflow settings' });
+  function title() {
+    const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+    return svg.match(/<text data-node-label=""[^>]*>([\s\S]*?)<\/text>/u)[0];
+  }
+  const wrapped = title();
+  assert.equal(wrapped.replace(/<[^>]+>/g, ''), node.label);
+  assert.equal(wrapped.match(/<tspan /g)?.length, 2);
+  assert.ok(Number(wrapped.match(/font-size="([\d.]+)"/)[1]) >= 10.5);
+  assert.doesNotMatch(wrapped, /textLength=/);
+  for (const extra of [{ tag: 'Config' }, { height: 48 }, { change: 'modified' }, { label: 'day_task_worklogs' }]) {
+    dataflow.nodes[0] = { ...node, ...extra };
+    assert.doesNotMatch(title(), /<tspan/);
+  }
+});
+
+test('showcase fits a full line of context beneath the title without moving data-flow tracks', () => {
+  const dataflow = smallFootprintDiagram({ id: 'read' });
+  const render = () => compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const track = svg => svg.match(/data-composition-points="([^"]+)"/)[1];
+  const before = track(render());
+  for (const tag of [undefined, 'Runtime']) {
+    Object.assign(dataflow.nodes[0], { label: 'Gateway', sublabel: 'spawn · stdin · stdout', tag });
+    const svg = render();
+    assert.equal(track(svg), before);
+    const context = svg.match(/<text [^>]+>spawn · stdin · stdout<\/text>/u)[0];
+    assert.doesNotMatch(context, /textLength=/);
+    assert.match(svg, new RegExp(`data-sigil-anchor="" data-detail-anchor="${tag ? 'stack' : ''}">[^>]*data-semantic-sigil=`));
+  }
+});
 
 for (const [authored, qualityProfile, environment, expected] of [
   ['standard', 'showcase', undefined, 'showcase'],
@@ -1306,8 +1388,19 @@ test('rowless rejected-grid recovery needs a complete Showcase check and keeps i
   assert.deepEqual(dataflow, original);
 });
 
-test('a failed spread of rowless joint-label-routing preserves the compact failure and diagnostic recording', () => {
+test('row inference fits the dense grid and retains the compact diagnostic when all options fail', () => {
   const dataflow = rowlessDataflow('joint-label-routing');
+  // The original rowless case now fits. A wider caption still exhausts
+  // both the inferred layout and the independent spread recovery.
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase', discoverFixes: false });
+  const checked = checkRenderOutputHtml(svg);
+  assert.equal(checked.ok, true, JSON.stringify(checked.composition.issues));
+  assert.equal(checked.composition.metrics.labelRouteClearanceIssues, 0);
+  assert.deepEqual(renderedArrowheadMasks(svg), []);
+  const labels = [...svg.matchAll(/<g data-detail="context" [^>]*data-edge-id="([^"]+)"[^>]*>[\s\S]*?<text [^>]*>([\s\S]*?)<\/text>/g)];
+  assert.deepEqual(labels.map(([, id, label]) => [id, label.replace(/<[^>]+>/g, '')]),
+    dataflow.flows.map(flow => [flow.id, flow.label]));
+  dataflow.flows.find(flow => flow.id === 'f3').label += ' 记录';
   const options = { dataflow, qualityProfile: 'showcase', discoverFixes: false };
   const compact = dataflowFailure(options);
   assert.ok(compact.failure.diagnostics.some(({ code }) => code === 'composition/label-route-clearance'));

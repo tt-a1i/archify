@@ -292,6 +292,30 @@ test('a wrapped note below an authored canvas reports the height it needs', asyn
   assert.equal((await run(t, 'validate', standard)).result.status, 0, 'standard keeps accepting the authored canvas');
 });
 
+test('a short final note line can clear the reply without moving either message', async t => {
+  const text = 'Confirm the snapshot before writing a new version. Retry only once.';
+  const spec = sequence({
+    messages: [
+      { from: 'client', to: 'api', y: 200, label: 'Request', note: text },
+      { from: 'api', to: 'client', y: 258, label: 'done', variant: 'return' },
+    ],
+    activations: [{ participant: 'client', from: 190, to: 320 }],
+  });
+  const html = await render(t, spec);
+  const [client, api] = lifelines(html);
+  const [note] = notes(html);
+  assert.equal(note.lines.join(' '), text);
+  assert.ok(note.dy.slice(1).every(dy => dy >= 11));
+  assert.ok(note.x >= client + 11);
+  assert.ok(note.lines.every(line => note.x + minimumNodeTextWidth(line, note.fontSize) <= api - 11));
+  assert.match(html, /data-composition-points="[^"]*,200;[^"]*,200"/);
+  assert.match(html, /data-composition-points="[^"]*,258;[^"]*,258"/);
+
+  spec.messages[1].label = 'confirm the new document version';
+  const blocked = await failure(t, spec, 'sequence/note-overlap');
+  assert.equal(blocked.evidence.blocker.path, '/messages/1/y');
+});
+
 test('a wrapped note that reaches the next message names the message and the y it needs', async (t) => {
   const crowded = (replyY) => sequence({
     participants: ['client', 'api', 'db', 'cache', 'queue'],

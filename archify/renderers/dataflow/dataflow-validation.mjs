@@ -4,7 +4,7 @@ import { measureBrandTopRailProblem } from '../shared/brand-marks.mjs';
 import { DECLARED_WIDE_READER_RATIO, predictedFixedWidthOverflow } from '../shared/desktop-readability.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { asArray, isFinitePoint, rectsOverlap, cleanEndpointSideProblems, cleanFlowProblems, cleanCrossingProblems, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanRouteRhythmProblems, cleanLabelRouteClearanceProblems, cleanLabelCanvasContainmentProblems, measureLabelObstacleFix, relationshipSubject, suggestLabelPairFix } from '../shared/geometry.mjs';
-import { layout, stageX, maxReportedOverlapPairs, nodeGap, rowTops, diagramAreaTop } from './dataflow-layout.mjs';
+import { layout, stageX, stageWidth, maxReportedOverlapPairs, nodeGap, rowTops, diagramAreaTop } from './dataflow-layout.mjs';
 
 const NODE_WIDTH_CODES = new Set([
   'dataflow/node-label-overflow', 'dataflow/node-sublabel-overflow', 'dataflow/node-tag-overflow', 'layout/brand-top-rail',
@@ -19,7 +19,7 @@ export function createDataflowValidation({
   dataflow, nodes, viewBox, qualityProfile, contextFontMinimum, minimumNodeHeight,
   verifyNodeRowEdit, verifyLabelEdit, getNodeEditGeometry, measureStageHeader, pathFor, flowSides, resolvedCrossoverFlows,  getResolvedLabelRects, getCompositionFrames,
 }) {
-    function validateDataflow(referenceLabelGeometry) {
+    function validateDataflow(referenceLabelGeometry, labelRects = getResolvedLabelRects()) {
       const gateProfile = { profile: qualityProfile, profileIsAuthoritative: true };
       const problems = [];
       const diagnostics = [];
@@ -35,17 +35,17 @@ export function createDataflowValidation({
       const stageCount = stages.length;
       if (qualityProfile === 'showcase') {
         stages.forEach((stage, index) => {
-          const { text, font, available, lines, firstNodeY, lastLineBottom, fitsWrapped } = measureStageHeader(stage, index);
+          const { text, font, stageWidthPx, available, lines, firstNodeY, lastLineBottom, fitsWrapped } = measureStageHeader(stage, index);
           if (fitsWrapped) return;
           const requiredSingleLineWidthPx = Math.ceil(minimumNodeTextWidth(text, font));
           const lastLineBottomY = Math.ceil(lastLineBottom);
           const path = `/stages/${index}/label`;
-          const message = `Stage ${index + 1} heading "${text}" overflows its ${layout.stageW}px stage header area: single-line text needs ~${requiredSingleLineWidthPx}px (${available}px available), and wrapping into ${lines.length} lines reaches y=${lastLineBottomY} into node area starting at y=${firstNodeY}.`;
+          const message = `Stage ${index + 1} heading "${text}" overflows its ${stageWidthPx}px stage header area: single-line text needs ~${requiredSingleLineWidthPx}px (${available}px available), and wrapping into ${lines.length} lines reaches y=${lastLineBottomY} into node area starting at y=${firstNodeY}.`;
           problems.push(message);
           diagnostics.push({
             code: 'dataflow/stage-header-overflow', severity: 'error', message,
             subject: { diagramType: 'dataflow', stageIndex: index, path },
-            evidence: { text, fontSize: font, stageWidthPx: layout.stageW, availableWidthPx: available,
+            evidence: { text, fontSize: font, stageWidthPx, availableWidthPx: available,
               requiredSingleLineWidthPx, wrappedLines: lines.length, lastLineBottomY, firstNodeY },
             supportedFixes: [`Shorten ${path} while preserving its meaning, or leave vertical room above the topmost node in stage ${index + 1} so the wrapped heading fits.`],
           });
@@ -302,7 +302,7 @@ export function createDataflowValidation({
           const routed = pathFor(flow);
           const [start, end] = [routed.points[0], routed.points[routed.points.length - 1]];
           const distance = Math.hypot(end[0] - start[0], end[1] - start[1]);
-          if (distance < 34) problems.push(`Flow "${flow.label}" is too short (${Math.round(distance)}px; minimum 34px) — route it through a channel or spread its nodes.`);
+          if (distance < layout.minimumFlowLength) problems.push(`Flow "${flow.label}" is too short (${Math.round(distance)}px; minimum ${layout.minimumFlowLength}px) — route it through a channel or spread its nodes.`);
           if (Array.isArray(flow.via)) {
             let viaIndexByPoint;
             for (let segmentIndex = 0; segmentIndex < routed.points.length - 1; segmentIndex += 1) {
@@ -399,7 +399,6 @@ export function createDataflowValidation({
         routeHint: 'adjust route/via or channelX/channelY so each turn uses a clear inter-stage corridor'
       }));
 
-      const labelRects = getResolvedLabelRects();
       let baseline;
       const measureBaseline = () => baseline ??= referenceLabelGeometry();
       for (const rect of labelRects) {
@@ -452,9 +451,9 @@ export function createDataflowValidation({
         ...gateProfile,
       }));
 
-      const lastStageX = stageX(stageCount - 1);
-      if (lastStageX + layout.stageW / 2 > viewBox[0] - 24) {
-        const requiredWidthPx = Math.ceil(lastStageX + layout.stageW / 2 + 24);
+      const lastStageRight = stageX(stageCount - 1) + stageWidth(stageCount - 1) / 2;
+      if (lastStageRight > viewBox[0] - 24) {
+        const requiredWidthPx = Math.ceil(lastStageRight + 24);
         const message = `Stages exceed viewBox width — set meta.viewBox[0] to at least ${requiredWidthPx}.`;
         problems.push(message);
         diagnostics.push({

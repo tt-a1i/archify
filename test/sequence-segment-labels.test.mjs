@@ -198,6 +198,40 @@ test('overlapping phases leave the shorter phase its only interior title slot', 
   assert.ok(!rectOverlaps(sync, transfer));
 });
 
+test('overlapping phase titles leave the rendered activation bar visible', () => {
+  const diagram = headerDraft();
+  diagram.segments = [
+    { from: 280, to: 306, label: 'Setup' },
+    { from: 306, to: 332, label: 'Sync' },
+    { from: 312, to: 376, label: 'Transfer data from upstream' },
+  ];
+  diagram.activations = [{ participant: 'build', from: 338, to: 354 }];
+  const svg = renderSequence(diagram);
+  const bar = maskRects(svg).find(rect => rect.width === 10 && rect.y === 338);
+  assert.ok(bar);
+  const [, sync, transfer] = labels(svg);
+  for (const title of [sync, transfer]) {
+    const { from, to } = diagram.segments[title.index];
+    assert.ok(title.y >= from && title.y + title.height <= to);
+    assert.ok(!rectOverlaps(title, bar), JSON.stringify({ title, bar }));
+  }
+  assert.ok(!rectOverlaps(sync, transfer));
+});
+
+test('a displaced parent title stays above the nested phase it introduces', () => {
+  const diagram = headerDraft();
+  diagram.segments = [
+    { from: 208, to: 307, label: 'Setup' },
+    { from: 316, to: 340, label: 'Sync' },
+    { from: 317, to: 429, label: 'Transfer' },
+    { from: 344, to: 410, label: 'Finish' },
+  ];
+  const [, sync, transfer, finish] = labels(renderSequence(diagram));
+  assert.ok(sync.y >= 316 && sync.y + sync.height <= 340);
+  assert.ok(transfer.y >= 317 && transfer.y + transfer.height <= 344, JSON.stringify(transfer));
+  assert.ok(!rectOverlaps(sync, transfer) && !rectOverlaps(transfer, finish));
+});
+
 function nestedTransfer() {
   return {
     meta: { viewBox: [920, 760], quality_profile: 'showcase' },
@@ -422,8 +456,11 @@ for (const profile of ['standard', 'showcase']) {
       assert.equal(diagnostic.subject.path, '/segments/0/to');
       assert.equal(diagnostic.evidence.borderY, 202);
       assert.equal(diagnostic.evidence.messageY, 200);
-      assert.deepEqual(diagnostic.supportedFixes, [
-        'set /segments/0/to to 204 to leave the message above it',
+      assert.ok(diagnostic.supportedFixes.includes('set /segments/0/to to 204 to leave the message above it'));
+      // The local border edit alone leaves this fixed 920×760 canvas too tall.
+      assert.deepEqual(diagnostic.evidence.verifiedRepair.changes, [
+        { op: 'remove', path: '/meta/viewBox' },
+        { op: 'replace', path: '/segments/0/to', value: 204 },
       ]);
     }
   });
