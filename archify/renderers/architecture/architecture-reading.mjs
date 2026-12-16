@@ -32,11 +32,37 @@ export function readingFonts([width, height], { fixed } = {}) {
 
 // Keep existing line breaks, anchors and badge clearances. The tier
 // planner already reserves its display sizes before assigning routes.
+// Never enlarge a fixed-baseline row past its card border or adjacent row.
 export function readingCard(card, layout, fonts) {
   if (card.channelRows || card.size) return layout;
-  for (const [key, row] of Object.entries(layout.rows)) {
+  const rows = Object.entries(layout.rows)
+    .filter(([, row]) => !row.parts && Number.isFinite(row.y))
+    .sort((a, b) => a[1].y - b[1].y);
+  const ascent = 0.92;
+  const descent = 0.30;
+  const pad = 2;
+  const chosen = new Map();
+  for (let i = 0; i < rows.length; i++) {
+    const [key, row] = rows[i];
     const floor = key === 'title' ? fonts.title : fonts.detail;
-    if (!row.parts && row.font < floor) Object.assign(row, fitCardText(row.text, row.limit, floor, floor));
+    let cap = floor;
+    if (Number.isFinite(card.y) && Number.isFinite(card.height)) {
+      cap = Math.min(cap, (row.y - card.y - pad) / ascent, (card.y + card.height - pad - row.y) / descent);
+    }
+    if (i > 0) {
+      const prev = rows[i - 1][1];
+      const prevFont = chosen.get(rows[i - 1][0]) ?? prev.font;
+      cap = Math.min(cap, (row.y - prev.y - 1 - prevFont * descent) / ascent);
+    }
+    if (i + 1 < rows.length) {
+      const next = rows[i + 1][1];
+      const nextFloor = rows[i + 1][0] === 'title' ? fonts.title : fonts.detail;
+      const ratio = nextFloor / floor;
+      cap = Math.min(cap, (next.y - row.y - 1) / (descent + ascent * ratio));
+    }
+    const target = Math.max(row.font, Math.floor(cap * 10) / 10);
+    chosen.set(key, target);
+    if (target > row.font) Object.assign(row, fitCardText(row.text, row.limit, target, target));
   }
   return layout;
 }

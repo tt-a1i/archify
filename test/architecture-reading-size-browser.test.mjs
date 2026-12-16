@@ -273,3 +273,70 @@ test('a first-screen fit never pushes relationship labels below the 6px floor', 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('wide automatic cards cap reader font scaling to card height and boundary masks stay inside checked clearance', async (t) => {
+  if (!Object.hasOwn(process.env, 'ARCHIFY_CHROME')) return t.skip('Set ARCHIFY_CHROME for real browser checks');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-wide-reading-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  // Case 1: Wide automatic diagram with pinned positions and inferred card sizes
+  // (title + sublabel + tag must stay inside the card border without overlapping).
+  const cardInput = path.join(dir, 'wide-cards.json');
+  const cardOutput = path.join(dir, 'wide-cards.html');
+  fs.writeFileSync(cardInput, JSON.stringify({
+    schema_version: 1, diagram_type: 'architecture',
+    meta: { title: 'Wide card check', output: 'wide-cards.html' },
+    components: [
+      { id: 'gw', type: 'backend', label: 'Gateway', sublabel: 'Sync jobs', tag: 'Primary', pos: [50, 80] },
+      { id: 'rec', type: 'database', label: 'Records', pos: [2600, 80] },
+    ],
+    connections: [{ from: 'gw', to: 'rec', label: 'write' }],
+  }));
+  execFileSync(process.execPath, [path.join(root, 'bin/archify.mjs'), 'render', 'architecture', cardInput, cardOutput]);
+
+  const browser = await pool.acquire();
+  t.after(() => browser.close());
+  await browser.inspect({ artifactPath: cardOutput, width: 1440, height: 900, theme: 'light' });
+  const observed = await browser.cdp.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+    const card = document.querySelector('.diagram-container > svg g[data-node-id="gw"]');
+    const box = card.querySelector(':scope > rect.c-mask').getBBox();
+    const rows = [...card.querySelectorAll(':scope > text')].map(el => {
+      const b = el.getBBox();
+      return { text: el.textContent, top: b.y, bottom: b.y + b.height, font: Number(el.getAttribute('font-size')) };
+    }).sort((a, b) => a.top - b.top);
+    return { top: box.y, bottom: box.y + box.height, rows };
+  })()` }, await browser.sessionPromise);
+  assert.equal(observed.exceptionDetails, undefined);
+  const { top, bottom, rows } = observed.result.value;
+  assert.equal(rows.length, 3, JSON.stringify(rows));
+  for (let i = 0; i < rows.length; i++) {
+    assert.ok(rows[i].top >= top && rows[i].bottom <= bottom, `row ${rows[i].text} escaped card [${top}, ${bottom}]: ${JSON.stringify(rows[i])}`);
+    if (i > 0) {
+      assert.ok(rows[i].top >= rows[i - 1].bottom - 0.5, `rows overlapped: ${JSON.stringify(rows)}`);
+    }
+  }
+
+  // Case 2: Wide automatic Showcase diagram with a boundary title directly below a straight connector
+  // (the painted mask must stay strictly below the connector stroke).
+  const maskInput = path.join(dir, 'wide-mask.json');
+  const maskOutput = path.join(dir, 'wide-mask.html');
+  fs.writeFileSync(maskInput, JSON.stringify({
+    schema_version: 1, diagram_type: 'architecture',
+    meta: { title: 'Wide mask check', output: 'wide-mask.html', quality_profile: 'showcase' },
+    components: [
+      { id: 'left', type: 'frontend', label: 'Left', pos: [50, 128] },
+      { id: 'worker', type: 'backend', label: 'Worker', pos: [350, 200] },
+      { id: 'right', type: 'external', label: 'Right', pos: [4100, 128] },
+    ],
+    boundaries: [{ kind: 'region', label: 'Worker cluster', wraps: ['worker'] }],
+    connections: [{ from: 'left', to: 'right' }],
+  }));
+  execFileSync(process.execPath, [path.join(root, 'bin/archify.mjs'), 'render', 'architecture', maskInput, maskOutput, '--quality', 'showcase']);
+  const maskHtml = fs.readFileSync(maskOutput, 'utf8');
+  const maskRect = maskHtml.match(/<rect data-graph-role="structural-frame-label-mask"[^>]* y="([^"]+)"[^>]* height="([^"]+)"/);
+  const pathPoints = maskHtml.match(/data-edge-from="left"[^>]*data-composition-points="([^"]+)"/);
+  assert.ok(maskRect && pathPoints, 'expected rendered boundary label mask and connector');
+  const maskTop = Number(maskRect[1]);
+  const connectorY = Number(pathPoints[1].split(';')[0].split(',')[1]);
+  assert.ok(maskTop > connectorY + 1, `boundary mask top (${maskTop}) must stay clear below connector y=${connectorY}`);
+});

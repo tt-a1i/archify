@@ -115,11 +115,15 @@ export function createArchitectureOutput({
       fallback: nodeChangeBadgePos(b, { rx }),
     }));
     const x = b.title.x + 4;
-    const font = Math.max(b.title.fontSize, fonts?.region ?? 0);
-    const leading = fonts ? Math.ceil(font * 1.3) : b.title.lineHeight;
-    const height = fonts ? Math.max(b.title.height, leading * (b.title.lines?.length ?? 1)) : b.title.height;
-    const top = b.title.y - (height - b.title.height) / 2;
-    const baseline = fonts ? top + (height - leading * (b.title.lines ? 1 : 0)) / 2 + font * 0.35
+    const lineCount = b.title.lines?.length ?? 1;
+    const maxFont = Math.max(b.title.fontSize, Math.floor((b.title.height / lineCount / 1.3) * 10) / 10);
+    const font = Math.min(Math.max(b.title.fontSize, fonts?.region ?? 0), maxFont);
+    const leading = fonts ? Math.min(Math.ceil(font * 1.3), b.title.height / lineCount) : b.title.lineHeight;
+    // Keep the painted mask inside the clearance-checked title box so reader
+    // scaling never grows over a route verified by finishFrameTitles.
+    const height = b.title.height;
+    const top = b.title.y;
+    const baseline = fonts ? top + (height - leading * (lineCount - 1)) / 2 + font * 0.35
       : top + b.title.baselineOffset;
     const fit = text => {
       if (font === b.title.fontSize) return '';
