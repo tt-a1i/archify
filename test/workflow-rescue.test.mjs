@@ -25,10 +25,9 @@ function phasedRetry() {
   };
 }
 
-test('exhausting native feedback still delivers a checked phased workflow', async t => {
+async function renderWorkflow(t, workflow) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-rescue-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const workflow = phasedRetry();
   const report = path.join(dir, 'layout.json');
   const file = path.join(dir, 'source.json');
   const out = path.join(dir, 'render.html');
@@ -37,6 +36,30 @@ test('exhausting native feedback still delivers a checked phased workflow', asyn
   const result = await runInlineStage([renderer, file, out], {
     cwd: dir, env: { ...process.env, ARCHIFY_QUALITY_PROFILE: 'showcase', ARCHIFY_LAYOUT_REPORT_PATH: report },
   });
+  return { result, report, out };
+}
+
+test('a rail rejected for unreadable phase headings cannot be returned by native fallback', async t => {
+  const mainPath = Array.from({ length: 8 }, (_, i) => 'n' + i);
+  const workflow = {
+    ...phasedRetry(), mainPath, lanes: [{ id: 'client', label: 'Client' }],
+    nodes: mainPath.map(id => ({ id, lane: 'client', type: 'backend', label: id })),
+    phases: mainPath.map(id => ({ id: 'phase-' + id, label: 'Detailed workflow preparation step ' + id, nodeIds: [id] })),
+    edges: [{ id: 'loop', from: 'n0', to: 'n0', label: 'Retry' },
+      ...mainPath.slice(1).map((to, i) => ({ from: mainPath[i], to }))],
+  };
+  const rail = compileWorkflow({ workflow, twoDimensional: true, layoutFeedback: { rescue: true } });
+  assert.ok(rail.ok);
+  assert.ok(checkRenderOutputHtml(rail.svg).composition.issues.some(issue => issue.code === 'composition/desktop-readability'));
+  const { result, out } = await renderWorkflow(t, workflow);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /workflow\/solver-budget-exhausted/);
+  assert.equal(fs.existsSync(out), false);
+});
+
+test('exhausting native feedback still delivers a checked phased workflow', async t => {
+  const workflow = phasedRetry();
+  const { result, report, out } = await renderWorkflow(t, workflow);
   assert.equal(result.status, 0, result.stderr);
   const html = fs.readFileSync(out, 'utf8');
   const checked = checkRenderOutputHtml(html);
@@ -67,6 +90,18 @@ test('rescue leaves the input and previous results intact and preserves distinct
   assert.deepEqual(result.receipt.labels.map(item => item.label).sort(), ['Ready', 'Retry']);
   assert.equal(compileWorkflow({ workflow }).svg, result.svg);
   assert.deepEqual(workflow, original);
+});
+
+test('automatic retry rescue ignores legacy edge pins just like semantic placement', () => {
+  const workflow = phasedRetry();
+  const unpinned = compileWorkflow({ workflow });
+  workflow.edges[0].fromSide = 'right';
+  const pinned = compileWorkflow({ workflow });
+  for (const result of [unpinned, pinned]) {
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    assert.equal(result.receipt.mode, 'ordered-rail-rescue');
+  }
+  assert.equal(pinned.svg, unpinned.svg);
 });
 
 test('standalone showcase compilation rescues a self-loop but cannot discard a label pin', () => {

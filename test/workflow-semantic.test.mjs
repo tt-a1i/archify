@@ -68,6 +68,30 @@ test('semantic workflows reject ambiguous phases and unbreakable text', () => {
   assert.ok(result.diagnostics.some(d => d.code === 'workflow/node-label-overflow'), JSON.stringify(result.diagnostics));
 });
 
+test('automatic ranks follow dependencies and break ties in node order', () => {
+  const chain = [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }];
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow', layout: { mode: 'auto' },
+    meta: { title: 'Steps', output: 'steps.html' }, lanes: [{ id: 'api', label: 'API' }],
+    nodes: ['c', 'b', 'a'].map(id => ({ id, lane: 'api', type: 'backend', label: id })),
+  };
+  const retry = { from: 'c', to: 'a', role: 'return' };
+  function columns(edges) {
+    const result = compileWorkflow({ workflow: { ...workflow, edges } });
+    assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+    return Object.fromEntries(result.receipt.nodes.map(n => [n.id, n.col]));
+  }
+  for (const edges of [chain, [...chain].reverse(), [retry, ...chain]]) {
+    assert.deepEqual(columns(edges), { a: 0, b: 1, c: 2 });
+  }
+  // Independent successors take node order. A cycle breaks at the first
+  // authored node and resumes dependency order from there.
+  const fork = [chain[0], { from: 'a', to: 'c' }];
+  const cycle = [...chain, { from: 'c', to: 'a' }];
+  for (const edges of [fork, [...fork].reverse()]) assert.deepEqual(columns(edges), { a: 0, c: 1, b: 2 });
+  for (const edges of [cycle, [...cycle].reverse()]) assert.deepEqual(columns(edges), { c: 0, a: 1, b: 2 });
+});
+
 test('seven automatic ranks render conditions without expanding the native column contract', () => {
   const mainPath = Array.from({ length: 7 }, (_, i) => 'n' + i);
   const workflow = {

@@ -68,7 +68,11 @@ export async function renderFile() {
       }
     }
     if (workflow.nodes.length > 40 || workflow.edges.length > 64) plans.length = 0;
-    compiled = chooseWorkflow(artifact, plans, () => withIsolatedDiagnosticRecording(() => compileWorkflow(options)), rescue);
+    // Once the chooser has checked the rail, fallback is only for native
+    // routing and its diagnostics. Never rebuild a rejected rail unchecked.
+    const fallback = () => withIsolatedDiagnosticRecording(() =>
+      compileWorkflow({ ...options, nativeOnly: Boolean(rescue) }));
+    compiled = chooseWorkflow(artifact, plans, fallback, rescue);
   } catch (error) {
     // The scope has restored the caller's recording. Keep a typed escape visible
     // alongside earlier failures without publishing abandoned compile attempts.

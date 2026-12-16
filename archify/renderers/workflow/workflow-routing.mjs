@@ -12,7 +12,7 @@ import {
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { createSpatialGrid } from '../shared/spatial-grid.mjs';
 import {
-  EDGE_LABEL_ASCENT, EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, stableValueKey, workflowEdgeName,
+  EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, stableValueKey, workflowEdgeName,
   workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
@@ -1734,15 +1734,16 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       viewBox: scene.viewBox, arrowheads: routes, onlyProtectedEndpoints: true,
       maxOwnRouteDistance: EDGE_LABEL_HEIGHT, ownershipMargin: 2, fallbackRing: false,
       canMove: label => independentAutomaticRoute(label.relation) && !hasAuthoredLabelPlacement(label.relation),
-      preferredPositions({ relationIndex, lx, ly }) {
+      preferredPositions({ relationIndex, lx, ly, y: top, height }) {
         // On a straight run, keep the caption centered on its original
         // side if the marker and the pill's half-pixel border fit.
         const { points, marker } = routes.find(route => route.relationIndex === relationIndex);
         if (!marker || points.length !== 2 || points[0][1] !== points[1][1]) return;
         const y = points[0][1];
         const gap = Math.max(8, Math.ceil(marker.bounds.height / 2 + 0.5));
-        const above = [lx, y - gap - (EDGE_LABEL_HEIGHT - EDGE_LABEL_ASCENT)];
-        const below = [lx, y + gap + EDGE_LABEL_ASCENT];
+        const ascent = ly - top;
+        const above = [lx, y - gap - (height - ascent)];
+        const below = [lx, y + gap + ascent];
         return ly < y ? [above, below] : [below, above];
       },
     });

@@ -42,7 +42,8 @@ function labelBox(label) {
 }
 
 test('automatic captions clear the arrow on a short final turn and a wide straight stroke', () => {
-  for (const straight of [false, true]) {
+  const wrapped = 'Authorize editing for the selected access group before publishing';
+  for (const [straight, label] of [[false, 'Editor access'], [true, 'OK'], [true, wrapped]]) {
     const workflow = {
       ...labelOwnership,
       // A long heading keeps the first-column detour in the compact plan.
@@ -53,13 +54,26 @@ test('automatic captions clear the arrow on a short final turn and a wide straig
       ],
       edges: [{
         id: 'author', from: 'login', to: 'new',
-        ...(straight ? { label: 'OK', width: 3.5 } : { label: 'Editor access' }),
+        label, ...(straight && { width: 3.5 }),
       }],
     };
     const clear = compile(workflow);
     assert.ok(clear.ok);
     assert.equal(clear.receipt.edges[0].points.length === 2, straight);
     assert.deepEqual(renderedArrowheadMasks(clear.svg), []);
+    if (label === wrapped) {
+      const mask = clear.svg.match(/<rect [^>]* y="([^"]+)"[^>]* height="([^"]+)"[^>]*data-pill-multiline[^>]*>\s*<text [^>]* y="([^"]+)"[^>]*>(.*?)<\/text>/);
+      assert.ok(mask);
+      const [, top, height, anchor, spans] = mask;
+      const lines = [...spans.matchAll(/<tspan [^>]*dy="([^"]+)"[^>]*>(.*?)<\/tspan>/g)];
+      assert.equal(lines.length, 4);
+      assert.equal(lines.map(line => line[2]).join(''), label);
+      let baseline = Number(anchor);
+      for (const [, dy, text] of lines) {
+        baseline += Number(dy);
+        assert.ok(baseline - 10 >= Number(top) && baseline + 4 <= Number(top) + Number(height), text);
+      }
+    }
     // An authored zero offset still pins the caption. Report the conflict
     // without using a different path to make the label fit.
     workflow.edges[0].labelDy = 0;

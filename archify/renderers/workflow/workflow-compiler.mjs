@@ -1399,9 +1399,7 @@ function compileRanked(options) {
       if (retry.ok) return retry;
     }
   }
-  // Required workflow columns do not pin routes. Inspect authored edge
-  // controls even when semantic placement would discard them in auto mode.
-  const automatic = !original.ok && !options.twoDimensional && !options.embedded
+  const automatic = !original.ok && !options.twoDimensional && !options.nativeOnly
     && input?.edges?.length && canFoldWorkflow(input);
   if (automatic
       && (options.qualityProfile || input.meta?.quality_profile) === 'showcase'
@@ -1815,8 +1813,13 @@ function addVerifiedWorkflowPresentationRepair(result, options) {
   }
 }
 
-export function compileWorkflow({ workflow, embedded = false, qualityProfile, sourceEvidence, verifyRenderedSvg, twoDimensional, layoutFeedback } = {}) {
-  const options = { workflow, embedded, qualityProfile, sourceEvidence, verifyRenderedSvg, twoDimensional, layoutFeedback, fixResults: new Map() };
+export function compileWorkflow({
+  workflow, embedded = false, nativeOnly = false, qualityProfile, sourceEvidence, verifyRenderedSvg, twoDimensional, layoutFeedback,
+} = {}) {
+  const options = {
+    workflow, nativeOnly: embedded || nativeOnly, qualityProfile, sourceEvidence, verifyRenderedSvg,
+    twoDimensional, layoutFeedback, fixResults: new Map(),
+  };
   if (twoDimensional) {
     const trial = { ...options, discoverFixes: false };
     if (layoutFeedback?.rescue || layoutFeedback?.wrap || layoutFeedback?.channels || layoutFeedback?.grid) {

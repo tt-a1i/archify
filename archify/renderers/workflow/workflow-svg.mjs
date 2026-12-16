@@ -198,12 +198,13 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
   }
 
   function renderNode(node) {
+    const sublabelMinimum = fittedNodeFontSize(node.sublabel, node.width, nodeTextFit.sublabelPreferred, minimum);
     const labels = autoCards
-      ? workflowCardRows(node, { ...nodeTextFit, sublabelMinimum: minimum })
+      ? workflowCardRows(node, { ...nodeTextFit, sublabelMinimum })
       : nodeLabelLayout(node, {
         ...nodeTextFit,
         labelMinimum: fittedNodeFontSize(node.label, brandLabelFitWidth(node, node.width), nodeTextFit.labelPreferred, nodeTextFit.labelMinimum),
-        sublabelMinimum: fittedNodeFontSize(node.sublabel, node.width, nodeTextFit.sublabelPreferred, minimum),
+        sublabelMinimum,
       }, { source: scene.sourceEvidence?.nodes?.[node.id]?.length });
     const phase = layout.phaseStarts?.get(node.id);
     const heading = phase ? `<text data-workflow-phase="${esc(phase.id)}" x="${node.cx}" y="${node.y - 12}" class="t-heading" text-anchor="middle" font-size="9">${esc(phase.label)}</text>` : '';
