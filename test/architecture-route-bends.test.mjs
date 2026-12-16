@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { connectionLabelBoxAt, createArchitectureRouter, createRouter } from '../archify/renderers/architecture/routing.mjs';
 import { placeCrossedLeaf } from '../archify/renderers/architecture/crossed-leaf-placement.mjs';
+import { createBoundaryLayout } from '../archify/renderers/architecture/architecture-boundaries.mjs';
 import { labelPoint, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
 
 const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
@@ -117,6 +118,20 @@ test('architecture straightens a dogleg between facing nodes that overlap across
   assert.equal(points.length, 2, JSON.stringify(points));
   assert.equal(points[0][1], points[1][1]);
   assert.ok(points[0][1] >= 146 && points[0][1] <= 164, JSON.stringify(points));
+});
+
+test('a frame title fits between exits when all three standard bottom positions have a route', () => {
+  const { slideTitleOffRoutes } = createBoundaryLayout({ enforcesBoundaryTitleComposition: true, whollyInferred: true });
+  const frame = { x: 0, y: 0, width: 480, height: 160 };
+  const title = { x: 4, y: 8, width: 90, height: 16 };
+  const segments = [
+    { start: [0, 14], end: [480, 14] },
+    ...[45, 240, 440].map(x => ({ start: [x, 110], end: [x, 210] })),
+  ];
+  slideTitleOffRoutes(frame, title, [], { titleRouteSegments: segments, boxes: new Map(), connectionLabels: [] });
+  assert.ok(title.x >= 0 && title.x + title.width <= frame.width);
+  assert.ok(title.y >= 0 && title.y + title.height <= frame.height);
+  for (const segment of segments) assert.ok(segmentRectClearance(segment, title) > 2);
 });
 
 test('showcase slides a boundary title off a route that crosses its rail', t => {

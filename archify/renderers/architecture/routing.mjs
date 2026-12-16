@@ -72,6 +72,7 @@ export function createArchitectureRouter(components, connections, {
   frames = [], fixedCanvas = false, automaticPlacement = false, acceptSimplification,
   readablePorts = false, spreadLanes = false, frameClearance = 0, separateRuns = false, sideFor = null,
   portOrderFor = null, compactFanOutChannels = false, moveLoopsFromSpine = false,
+  preferredCandidates, reservedSides,
 } = {}) {
   return createRouter(components, connections, {
     cornerRadius: CONNECTOR_CORNER_RADIUS,
@@ -87,6 +88,8 @@ export function createArchitectureRouter(components, connections, {
     compactFanOutChannels,
     moveLoopsFromSpine,
     sideFor,
+    preferredCandidates,
+    reservedSides,
     portOrderFor,
     acceptSimplification,
     // Intrinsic canvases can use one outward stub without shrinking their text.
@@ -120,6 +123,8 @@ export function createArchitectureRouter(components, connections, {
  *   endpoint side of a relationship whose author did not pin one, for a type
  *   that reads its layout on a different axis than architecture's row fan-out;
  *   an endpoint this hook leaves undefined keeps the shared inference
+ * @param {Map<object, {fromSide: string, toSide: string}>} [options.reservedSides]
+ *   temporary automatic grid ports to keep together through the side sweep
  * @param {(conn: object, endpoint: 'source'|'target', side: string) => number|undefined} [options.portOrderFor]
  *   coordinate used to sort an inferred port instead of its peer's center
  * @param {number} [options.maxPortSpacing] widest spacing the automatic port
@@ -169,6 +174,7 @@ export function createRouter(components, connections = [], {
   countSharedEndpointCrossings = false,
   preferReadableRoutes = false,
   sideFor = null,
+  reservedSides = null,
   portOrderFor = null,
   maxPortSpacing = null,
   minimumPortSpacing = 0,
@@ -953,6 +959,8 @@ export function createRouter(components, connections = [], {
   // A caller may own the endpoint side of a relationship; whatever it leaves
   // unresolved keeps architecture's row fan-out inference.
   function inferredSide(conn, endpoint) {
+    const reservation = reservedSides?.get(conn);
+    if (reservation) return endpoint === 'source' ? reservation.fromSide : reservation.toSide;
     return sideFor?.(conn, endpoint) || (moveLoopsFromSpine && freeLoopSide(conn)) || fanOutSide(conn, endpoint);
   }
   const automaticPorts = automaticPortSpread(connections, components, {
@@ -1158,6 +1166,7 @@ export function createRouter(components, connections = [], {
 
   function candidateSidePairs(conn) {
     const inferred = inferredConnectionSides(conn);
+    if (reservedSides?.has(conn)) return [{ ...inferred, deviationCount: 0, distance: 0, geometry: null }];
     const authoredFrom = conn.fromSide && conn.fromSide !== 'auto' ? conn.fromSide : null;
     const authoredTo = conn.toSide && conn.toSide !== 'auto' ? conn.toSide : null;
     const fromOptions = authoredFrom

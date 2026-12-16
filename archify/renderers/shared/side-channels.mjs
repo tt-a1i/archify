@@ -1,8 +1,8 @@
 // The end carrying the caption needs its full mask height. The opposite
 // end only needs enough room to distinguish adjacent ports.
-function reservePorts(node, ports) {
+function reservePorts(node, ports, tight = false) {
   const pitch = t => (t.labelAtEnd ? t.edge.to : t.edge.from) === node.id
-    ? t.height + 16 : 24;
+    ? t.labelPitch ?? (t.height + (tight ? 10 : 16)) : t.portPitch ?? (tight ? 18 : 24);
   const total = ports.reduce((sum, t) => sum + pitch(t), 0);
   node.height = Math.max(node.height, total + 16);
   let y = -total / 2;
@@ -82,8 +82,10 @@ export function channelRoute(track, from, to) {
 
 // Two facing banks. Local traffic stays on the outside of its bank and
 // inter-bank links share a central gutter with separate label rails.
-export function pairedChannels(banks, edges, measure, sharedRail = false) {
-  const pitch = 12;
+export function pairedChannels(banks, edges, measure, sharedRail = false, { ordered = Boolean(sharedRail), tight = false } = {}) {
+  // Only the bare vertical tracks get closer. Leave label reservations,
+  // card width and the clearance around the outermost bend intact.
+  const pitch = tight ? 9 : 12;
   const column = new Map(banks.flatMap((bank, i) => bank.map(n => [n.id, i])));
   const channels = new Map();
   const reserves = [0, 0];
@@ -102,7 +104,7 @@ export function pairedChannels(banks, edges, measure, sharedRail = false) {
         cross.push(track);
         // Both directions can share one label rail. Reserve the mask
         // on the arrival port when travelling towards that bank.
-        const rail = sharedRail ? 0 : i;
+        const rail = sharedRail === 'right' ? 1 : sharedRail ? 0 : i;
         track.labelAtEnd = rail !== i;
         reserves[rail] = Math.max(reserves[rail], track.width + (sharedRail ? 32 : 40));
         if (sharedRail) reserves[1 - rail] = 24;
@@ -139,10 +141,10 @@ export function pairedChannels(banks, edges, measure, sharedRail = false) {
       ports.sort((a, b) => across ? peer(a) - peer(b)
         : Math.sign(offset(a)) - Math.sign(offset(b)) || offset(b) - offset(a)
           || Math.sign(offset(a)) * (b.distance - a.distance));
-      reservePorts(node, ports);
+      reservePorts(node, ports, tight);
     }
   }
-  if (sharedRail) orderTracks(cross, gap, (id, dy) => ranks.get(id) + Math.atan(dy / 64) / Math.PI);
+  if (ordered) orderTracks(cross, gap, (id, dy) => ranks.get(id) + Math.atan(dy / 64) / Math.PI);
   return { channels, extents, gap, cardWidth: width };
 }
 
