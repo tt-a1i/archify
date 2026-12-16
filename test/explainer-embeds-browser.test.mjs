@@ -481,10 +481,23 @@ test('phone native previews keep readable text with local keyboard scrolling and
   assert.ok(preview.minimum>=9.95,JSON.stringify(preview));
   assert.ok(preview.scrollWidth>preview.clientWidth,'Overwide diagrams scroll locally instead of shrinking labels');
   assert.equal(await pageValue(browser,'document.querySelector(".diagram-preview").tabIndex'),0);
-  const before=await pageValue(browser,'document.querySelector(".diagram-preview").scrollLeft');
-  await pageValue(browser,'document.querySelector(".diagram-preview").focus()');
+  // ArrowRight scrolls over several frames. Wait for the keyboard animation
+  // to finish before setting the position that PNG export must preserve.
+  const before=await pageValue(browser,`(()=>{
+    const preview=document.querySelector('.diagram-preview');
+    preview.focus();
+    window.keyboardScroll=new Promise(resolve=>{
+      const timeout=setTimeout(()=>resolve(null),2000);
+      preview.addEventListener('scrollend',()=>{
+        clearTimeout(timeout);
+        resolve(preview.scrollLeft);
+      },{once:true});
+    });
+    return preview.scrollLeft;
+  })()`);
   for(const type of ['keyDown','keyUp'])await browser.cdp.send('Input.dispatchKeyEvent',{type,key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39},await browser.sessionPromise);
-  const moved=await pageValue(browser,'new Promise(resolve=>{const start=performance.now();function check(){const left=document.querySelector(".diagram-preview").scrollLeft;if(left>0||performance.now()-start>2000)resolve(left);else requestAnimationFrame(check);}check();})');
+  const moved=await pageValue(browser,'window.keyboardScroll');
+  assert.notEqual(moved,null,'Keyboard scrolling finishes before export');
   assert.ok(moved>before,'ArrowRight moves the focused preview');
   const exported=await pageValue(browser,`(async()=>{
     const preview=document.querySelector('.diagram-preview');
@@ -504,7 +517,9 @@ test('phone native previews keep readable text with local keyboard scrolling and
   })()`);
   assert.equal(exported.type,'image/png');assert.equal(exported.width,780);
   assert.ok(exported.height<exported.originalHeight,'Export measures the shorter complete overview instead of retaining the enlarged scroll height');
-  assert.equal(exported.left,exported.afterLeft);assert.equal(exported.roots,1);
+  assert.equal(exported.left,preview.scrollWidth-preview.clientWidth);
+  assert.equal(exported.afterLeft,exported.left,'PNG export preserves the preview scroll position');
+  assert.equal(exported.roots,1);
 
   assert.equal(await pageValue(browser,'document.querySelector(".panel.diagram-panel").getBoundingClientRect().right<=innerWidth'),true);
   await browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false},await browser.sessionPromise);
