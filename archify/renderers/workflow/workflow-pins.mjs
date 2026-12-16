@@ -732,12 +732,18 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
       || edge.labelSegment !== undefined
     ));
     if (!hasLabelAtOrSegment) {
-      for (const edge of workflow.edges) {
-        if (!nodes.has(edge.from) || !nodes.has(edge.to)) continue;
+      // A same-lane branch can bypass a reserved vertical, but routing that
+      // branch first can seal both approaches to a nested return.
+      const vertical = edge => nodes.get(edge.from)?.col === nodes.get(edge.to)?.col;
+      const edges = layoutFeedback.returnFan
+        ? [...workflow.edges].sort((a, b) => Number(vertical(b)) - Number(vertical(a))) : workflow.edges;
+      for (const edge of edges) {
+        if (pathCache.has(edge) || !nodes.has(edge.from) || !nodes.has(edge.to)) continue;
         const plan = clearStraightAutomaticPlan(edge);
         if (!plan) continue;
         validateReadableRouteControls(edge);
         pathFor(edge, plan);
+        if (plan.reverse) pathFor(plan.other, plan.reverse);
       }
     }
     // Routing order feedback: an automatic edge that an earlier automatic edge

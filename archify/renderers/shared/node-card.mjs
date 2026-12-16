@@ -25,9 +25,10 @@ export function renderNodeCard(node, layout, {
   const icon = renderSemanticSigil(node.type, { ...sigil, x: x + sigil.x, y: y + sigil.y });
   const mark = drilldowns.length ? renderDrilldownMark({ ...node, x: x - drilldownOffset }) : '';
 
+  const extraHeight = row => (row.leading || 0) * ((row.parts?.length ?? 1) - 1);
   const avoid = row => ({
-    x: x + row.x, y: y + row.y - row.font * 1.1 - (row.leading || 0) / 2,
-    width: row.advance, height: row.font * 1.45 + (row.leading || 0),
+    x: x + row.x, y: y + row.y - row.font * 1.1 - extraHeight(row) / 2,
+    width: row.advance, height: row.font * 1.45 + extraHeight(row),
   });
   // Leave the corner free for an inside change badge. On very short cards
   // even the top edge cuts into the first line, so move it just above.
@@ -45,7 +46,7 @@ export function renderNodeCard(node, layout, {
     const fit = row.length || row.advance > limit ? ` textLength="${limit}" lengthAdjust="spacingAndGlyphs"` : '';
     const bold = weight ? ` font-weight="${weight}"` : '';
     const content = row.parts ? row.parts.map((part, i) =>
-      `<tspan x="${x + row.x}" dy="${i ? row.leading : -row.leading / 2}">${esc(part)}</tspan>`).join('') : esc(row.text);
+      `<tspan x="${x + row.x}" dy="${i ? row.leading : -extraHeight(row) / 2}">${esc(part)}</tspan>`).join('') : esc(row.text);
     return `<text ${role} x="${x + row.x}" y="${y + row.y}" class="${cls}" font-size="${row.font}"${bold} text-anchor="start" data-card-width="${limit}"${fit}>${content}</text>`;
   }
 

@@ -1213,8 +1213,10 @@ test('cyclic workflow preserves deliverability after folding return routes into 
 });
 
 test('bounded preparation preserves authored order and HTML/SVG bytes with shorthand alternatives and changes', async t => {
-  const ringRows = [...Array.from({ length: 6 }, (_, i) => `n${i} | N${i}`),
-    ...Array.from({ length: 6 }, (_, i) => `n${i} > n${(i + 1) % 6}`), 'n0 > n4', 'n1 > n3', 'n2 > n5'];
+  // The wider titles reserve card widths, so the return to n3 needs the
+  // shorthand alternative even when the renderer can fold unpinned lanes.
+  const ringRows = [...Array.from({ length: 6 }, (_, i) => `n${i} | Approval ${i}`),
+    ...Array.from({ length: 6 }, (_, i) => `n${i} > n${(i + 1) % 6}`), 'n0 > n4', 'n5 > n3', 'n2 > n5'];
   const spec = compileExplainerDiagram('workflow', ringRows, { id: 'ring' });
   await assert.rejects(prepareExplainerDiagrams(documentOf([blockOf('workflow', structuredClone(spec))])),
     error => error.archifyDiagnostics?.some(entry => entry.code === 'explainer/diagram-render'));

@@ -964,7 +964,12 @@ test('workflow: bounded font fitting keeps an ordinary long sublabel inside its 
   const { code, stderr, outPath } = await render('workflow', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
-  assert.match(html, /font-size="7\.3"[^>]*>shell\/browser \/ MCP<\/text>/);
+  const context = html.match(/<text data-detail="context"[^>]*>shell\/browser \/ MCP<\/text>/)?.[0];
+  assert.ok(context);
+  assert.match(context, /font-size="7\.3"/);
+  // Use the row below the badge with 6px insets on both sides.
+  assert.match(context, /data-card-width="80"/);
+  assert.match(context, /textLength="80"/);
 });
 
 test('workflow: edge crossing a non-endpoint node is rejected', async () => {

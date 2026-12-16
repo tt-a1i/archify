@@ -15419,8 +15419,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         return true;
       }
       function coversDiagram(dock, amount) {
-        if (window.scrollY > 1 || (!architecture && !workflow)) return false;
         var lifted = { left: dock.left, right: dock.right, top: dock.top - amount, bottom: dock.bottom - amount };
+        // A lifted dock can reach the legend even when its resting slot is clear.
+        if (visible(legend) && intersectionArea(lifted, legend.getBoundingClientRect())) return true;
+        if (window.scrollY > 1 || (!architecture && !workflow)) return false;
         if (!intersectionArea(lifted, protectedStageRect())) return false;
         // Measure step bodies and individual labels, leaving empty lane space available.
         var content = svg.querySelectorAll(workflow
