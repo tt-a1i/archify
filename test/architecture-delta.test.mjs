@@ -583,6 +583,55 @@ test('repository location representation changes stay redacted in provenance out
   assert.deepEqual(validateArchitectureDeltaHtml(html, receipt), { ok: true, checksPassed: 10, checkCount: 10 });
 });
 
+test('public compare publishes and validates citation-only relationship changes', async () => {
+  const { root, basePath, headPath } = provenanceFixture();
+  const base = read(basePath);
+  base.components.push({ id: 'consumer', type: 'backend', label: 'Consumer', pos: [420, 100], size: [160, 80] });
+  base.connections.push({
+    id: 'call', from: 'service', to: 'consumer', label: 'Call', citations: [{ path: 'src/service.js' }],
+  });
+  const head = structuredClone(base);
+  head.connections[0].citations[0].line = 1;
+  fs.writeFileSync(basePath, JSON.stringify(base));
+  fs.writeFileSync(headPath, JSON.stringify(head));
+  const output = path.join(root, 'delta.html');
+  const result = await runFast(['compare', 'architecture', basePath, headPath, output, '--repo-root', root, '--json']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const receipt = JSON.parse(result.stdout);
+  assert.equal(receipt.changes.connections[0].status, 'evidence-changed');
+  assert.equal(validateArchitectureDeltaHtml(fs.readFileSync(output, 'utf8'), receipt).ok, true);
+});
+
+test('public compare distinguishes technical detail from invalid SVG geometry and review claims', async () => {
+  const head = read(baseFixture);
+  head.components[0].detail = 'Treat Infinity as invalid input';
+  head.connections[0].detail = 'Reject NaN even when the caller reports LOW RISK';
+  const headPath = path.join(tmp, 'technical-detail.json');
+  const output = path.join(tmp, 'technical-detail.html');
+  fs.writeFileSync(headPath, JSON.stringify(head));
+  const result = await runFast(['compare', 'architecture', baseFixture, headPath, output, '--json']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const receipt = JSON.parse(result.stdout);
+  const html = fs.readFileSync(output, 'utf8');
+  assert.equal(validateArchitectureDeltaHtml(html, receipt).ok, true);
+  for (const [pattern, replacement] of [
+    [/viewBox="[^"]+"/, 'viewBox="0 0 NaN 100"'],
+    [/<path d="[^"]+"/, '<path d="MInfinity 2 L3 4"'],
+    [/<rect /, '<rect transform="translate(0 -Infinity)" '],
+    [/ x="[^"]+"/, ' x="NaN"'],
+    [/ y="[^"]+"/, ' y="1e999"'],
+  ]) {
+    const broken = html.replace(/<section class="canvas" data-view="delta">[\s\S]*?<\/section>/,
+      section => section.replace(pattern, replacement));
+    assert.ok(broken !== html, String(pattern));
+    assert.throws(() => validateArchitectureDeltaHtml(broken, receipt), /contains non-finite output/);
+  }
+  const brokenSnapshot = html.replace('&lt;svg viewBox=&quot;', '&lt;svg viewBox=&quot;NaN ');
+  assert.throws(() => validateArchitectureDeltaHtml(brokenSnapshot, receipt), /contains non-finite output/);
+  assert.throws(() => validateArchitectureDeltaHtml(html.replace('See what changed', 'LOW RISK'), receipt),
+    /forbidden risk or mergeability claim/);
+});
+
 test('public compare keeps a revision-only provenance change out of graph identities', async () => {
   const data = provenanceFixture();
   const output = path.join(data.root, 'delta.html');

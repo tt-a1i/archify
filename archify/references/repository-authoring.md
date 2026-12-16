@@ -122,7 +122,9 @@ can carry their own `citations` in the same format, up to three per arrow.
 Cite the actual call, write or transition site. Pin the arrow in the Viewer to
 read its `detail` and inspect its sources. For a cited element with `detail`,
 backtick-quoted symbols in the claim must appear in the cited lines or match a
-cited path. A comment-only or blank range in recognized code can trigger an
+cited path. Timeline events and Waterfall spans retain their free-form
+`detail` prose and are exempt from this symbol check.
+A comment-only or blank range in recognized code can trigger an
 advisory warning. Check the implementation before relying on that range.
 
 A folder node cites its own README or entry file, or else the file that defines

@@ -19261,7 +19261,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (parsed &amp;&amp; parsed.verified === true &amp;&amp; parsed.repository &amp;&amp; parsed.nodes) payload = parsed;
         } catch (_) {}
       }
-      // Renderer keys are authored relationship indices, including parallel
+      // Claim keys are authored relationship indices, including parallel
       // arrows without IDs. Node claims never enter this index.
       var relationships = new Map();
       if (payload &amp;&amp; Array.isArray(payload.claims)) payload.claims.forEach(function (claim) {
@@ -20679,7 +20679,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         renderPayload(record);
         previewDetail(null);
         showClaim(null, record.edge);
-        renderSourceEvidence(Archify.sourceEvidence.relationship(record.key));
+        var authoredKey = record.edge.getAttribute(&#39;data-edge-authored-index&#39;) || record.key;
+        renderSourceEvidence(Archify.sourceEvidence.relationship(authoredKey));
         placeRelationshipLens();
         if (options.updateUrl !== false &amp;&amp; record.id) {
           try { history.replaceState(null, &#39;&#39;, location.pathname + location.search + &#39;#relation=&#39; + encodeURIComponent(record.id)); } catch (_) {}
@@ -40714,7 +40715,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (parsed &amp;&amp; parsed.verified === true &amp;&amp; parsed.repository &amp;&amp; parsed.nodes) payload = parsed;
         } catch (_) {}
       }
-      // Renderer keys are authored relationship indices, including parallel
+      // Claim keys are authored relationship indices, including parallel
       // arrows without IDs. Node claims never enter this index.
       var relationships = new Map();
       if (payload &amp;&amp; Array.isArray(payload.claims)) payload.claims.forEach(function (claim) {
@@ -42132,7 +42133,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         renderPayload(record);
         previewDetail(null);
         showClaim(null, record.edge);
-        renderSourceEvidence(Archify.sourceEvidence.relationship(record.key));
+        var authoredKey = record.edge.getAttribute(&#39;data-edge-authored-index&#39;) || record.key;
+        renderSourceEvidence(Archify.sourceEvidence.relationship(authoredKey));
         placeRelationshipLens();
         if (options.updateUrl !== false &amp;&amp; record.id) {
           try { history.replaceState(null, &#39;&#39;, location.pathname + location.search + &#39;#relation=&#39; + encodeURIComponent(record.id)); } catch (_) {}

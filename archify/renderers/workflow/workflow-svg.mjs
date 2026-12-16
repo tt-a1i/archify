@@ -206,6 +206,16 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
     });
   }
 
+  // Keep canonical render keys for routing and selection. Only workflows with
+  // claims need the authored order, including on uncited arrows whose render
+  // key might otherwise select a different arrow's claim.
+  const hasEdgeClaims = workflow.edges.some(edge => edge.detail || edge.citations?.length);
+  function edgeAttrs(edge, index) {
+    const attrs = focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id);
+    const authored = scene.sourceIndexes.edges.get(edge);
+    return hasEdgeClaims && authored !== index ? attrs + ` data-edge-authored-index="${authored}"` : attrs;
+  }
+
   function renderEdgePath(edge, index, ports) {
     const [cls, fallback] = arrowClassMap[edge.variant || 'default'] || arrowClassMap.default;
     const marker = changeMarkerFor(edge, fallback, changeReview);
@@ -213,7 +223,7 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
     const strokeWidth = workflowEdgeStrokeWidth(edge);
     const routing = independentAutomaticRoute(edge) ? ' data-composition-routing="workflow-v2-auto"' : '';
     const role = workflow.schema_version === 2 ? ` data-edge-role="${esc(edge.role || '')}"` : '';
-    return `        <path ${focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id)}${changeEdgeAttrs(changeReview, edge)}${routing}${role} data-composition-points="${routePointsValue(routed.points)}" d="${roundedPath(routed.points, workflowCornerRadius(routed.points), CONNECTOR_CORNER_CLAMP)}" class="${cls}"${animateAttr(workflow.meta, 'edge', edgeSteps.get(edge))} stroke-width="${strokeWidth}"${portMarkerAttr(ports, index, marker)} marker-end="url(#${marker})"/>`;
+    return `        <path ${edgeAttrs(edge, index)}${changeEdgeAttrs(changeReview, edge)}${routing}${role} data-composition-points="${routePointsValue(routed.points)}" d="${roundedPath(routed.points, workflowCornerRadius(routed.points), CONNECTOR_CORNER_CLAMP)}" class="${cls}"${animateAttr(workflow.meta, 'edge', edgeSteps.get(edge))} stroke-width="${strokeWidth}"${portMarkerAttr(ports, index, marker)} marker-end="url(#${marker})"/>`;
   }
 
   function renderEdgePaths() {
@@ -232,7 +242,7 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
     if (!rect) return '';
     const { lx, ly, width: labelW } = rect;
     const pill = edgeLabelPillAttrs(14, edge.variant);
-    return `        <g data-detail="context" ${focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id)}${changeEdgeAttrs(changeReview, edge)}>
+    return `        <g data-detail="context" ${edgeAttrs(edge, index)}${changeEdgeAttrs(changeReview, edge)}>
           <rect x="${lx - labelW / 2}" y="${rect.y}" width="${labelW}" height="${rect.height}" rx="${pill.rx}" class="${pill.className}"${rect.parts ? ' data-pill-multiline=""' : ''}/>
           <text x="${lx}" y="${ly}" class="${!edge.variant || edge.variant === 'default' ? 't-muted' : edgeLabelAccent(edge.variant)}" font-size="8" text-anchor="middle">${edgeCaptionText(edge, rect)}</text>
         </g>`;

@@ -1228,7 +1228,7 @@
           if (parsed && parsed.verified === true && parsed.repository && parsed.nodes) payload = parsed;
         } catch (_) {}
       }
-      // Renderer keys are authored relationship indices, including parallel
+      // Claim keys are authored relationship indices, including parallel
       // arrows without IDs. Node claims never enter this index.
       var relationships = new Map();
       if (payload && Array.isArray(payload.claims)) payload.claims.forEach(function (claim) {

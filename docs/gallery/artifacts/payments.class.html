@@ -12034,7 +12034,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (parsed && parsed.verified === true && parsed.repository && parsed.nodes) payload = parsed;
         } catch (_) {}
       }
-      // Renderer keys are authored relationship indices, including parallel
+      // Claim keys are authored relationship indices, including parallel
       // arrows without IDs. Node claims never enter this index.
       var relationships = new Map();
       if (payload && Array.isArray(payload.claims)) payload.claims.forEach(function (claim) {
@@ -13452,7 +13452,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         renderPayload(record);
         previewDetail(null);
         showClaim(null, record.edge);
-        renderSourceEvidence(Archify.sourceEvidence.relationship(record.key));
+        var authoredKey = record.edge.getAttribute('data-edge-authored-index') || record.key;
+        renderSourceEvidence(Archify.sourceEvidence.relationship(authoredKey));
         placeRelationshipLens();
         if (options.updateUrl !== false && record.id) {
           try { history.replaceState(null, '', location.pathname + location.search + '#relation=' + encodeURIComponent(record.id)); } catch (_) {}

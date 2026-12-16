@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
-import { git, fixture, run } from './helpers/repository-evidence-fixture.mjs';
+import { git, fixture, run, skillRoot } from './helpers/repository-evidence-fixture.mjs';
 
 test('browser renders local-only sources as searchable text and web sources as links', {
   skip: process.env.ARCHIFY_CHROME ? false : 'Set ARCHIFY_CHROME to run evidence browser checks.',
@@ -203,6 +203,51 @@ test('browser announces verified source counts without visual marks and restores
     assert.equal(restored.result.value, null, 'node has no competing aria-labelledby');
     assert.equal(await accessibleNodeName(), 'Authored focus label, 1 个已验证来源引用');
   } finally { await browser.close(); }
+});
+
+test('reordered Workflow arrows show only their authored detail and verified citations', {
+  skip: !process.env.ARCHIFY_CHROME,
+  timeout: 90000,
+}, async t => {
+  const { root, revision, diagram } = fixture();
+  const workflow = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/agent-tool-call.workflow.json'), 'utf8'));
+  workflow.meta.repository = diagram.meta.repository;
+  workflow.nodes[0].sources = diagram.components[0].sources;
+  const request = workflow.edges[0];
+  assert.equal(request.id, 'request-chat');
+  request.detail = 'Route the initial chat request';
+  request.citations = [{ path: 'src/router.js', line: 2 }];
+  const input = path.join(root, 'claims.workflow.json');
+  fs.writeFileSync(input, JSON.stringify(workflow));
+  const artifactPath = path.join(root, 'workflow.html');
+  const delivered = run(['deliver', 'workflow', input, artifactPath, '--repo-root', root, '--json']);
+  assert.equal(delivered.status, 0, delivered.stderr || delivered.stdout);
+  const browser = new ChromeVisualBrowser(findChrome());
+  t.after(() => browser.close());
+  await browser.inspect({ artifactPath, width: 1440, height: 900, theme: 'light' });
+  const { result, exceptionDetails } = await browser.cdp.send('Runtime.evaluate', {
+    expression: '(' + inspect.toString() + ')()', returnByValue: true,
+  }, await browser.sessionPromise);
+  assert.equal(exceptionDetails, undefined, exceptionDetails?.exception?.description);
+  const [chat, approval] = result.value;
+  assert.notEqual(chat.key, '0');
+  assert.equal(approval.key, '0');
+  assert.equal(chat.detail, request.detail);
+  assert.deepEqual(chat.links, [`https://github.com/example/evidence-repo/blob/${revision}/src/router.js#L2`]);
+  assert.equal(approval.detail, '');
+  assert.deepEqual(approval.links, []);
+
+  function inspect() {
+    return ['request-chat', 'approval-check'].map(id => {
+      const target = document.querySelector('[data-relationship-hit-key][data-relationship-id="' + id + '"]');
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      return {
+        key: target.dataset.relationshipHitKey,
+        detail: document.querySelector('#focus-detail').textContent,
+        links: [...document.querySelectorAll('#focus-evidence-links a[href]')].filter(a => a.getClientRects().length).map(a => a.href),
+      };
+    });
+  }
 });
 
 test('pinning an arrow shows its own claim and pinned links, then clears them on an uncited arrow', {

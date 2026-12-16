@@ -6,7 +6,7 @@ import { analyzeSvgPath, isDiagonalSegment } from '../renderers/shared/svg-path-
 import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../renderers/shared/route-crossings.mjs';
 import { arrowheadMarkerDefinitions, arrowheadTriangle, markerApproach, maskCoversArrowhead } from '../renderers/shared/arrowhead.mjs';
 import {
-  decodeNumericReferences, endOfTag, htmlSvgAttrEntries, isSelfClosingTag, parseAttrs, parseHtmlSvgAttrs,
+  decodeNumericReferences, endOfTag, htmlSvgAttrEntries, isNumericSvgAttribute, isSelfClosingTag, parseAttrs, parseHtmlSvgAttrs,
   parseSvgLength, svgTagsWithViewports, walkHtmlTags, HTML_VOID_ELEMENTS, SVG_HTML_INTEGRATION_POINTS, SVG_TAG_TOKEN,
 } from '../renderers/shared/svg-tags.mjs';
 import { textUnits } from '../renderers/shared/utils.mjs';
@@ -31,25 +31,6 @@ const DEFAULT_MAX_CROSSING_SEGMENT_PAIR_CHECKS = 3_000_000;
 
 const NON_FINITE_TOKEN = /\b(?:NaN|undefined|Infinity)\b/;
 const RELATIONSHIP_CLASSES = new Set(['a-default', 'a-emphasis', 'a-security', 'a-dashed']);
-const NUMERIC_ATTRS = new Set([
-  'x', 'y', 'x1', 'y1', 'x2', 'y2', 'dx', 'dy', 'cx', 'cy', 'r', 'rx', 'ry', 'fx', 'fy',
-  'fr', 'width', 'height', 'd', 'points', 'pathlength', 'transform', 'viewbox', 'offset',
-  'opacity', 'fill-opacity', 'flood-opacity', 'stop-opacity', 'stroke-opacity', 'font-size',
-  'font-size-adjust', 'font-weight', 'letter-spacing', 'word-spacing', 'kerning', 'stroke-width',
-  'stroke-dasharray', 'stroke-dashoffset', 'stroke-miterlimit', 'textlength', 'startoffset',
-  'rotate', 'markerwidth', 'markerheight', 'refx', 'refy', 'orient', 'patterntransform',
-  'gradienttransform', 'filterres', 'stddeviation', 'basefrequency', 'numoctaves', 'seed',
-  'surfacescale', 'diffuseconstant', 'specularconstant', 'specularexponent',
-  'limitingconeangle', 'azimuth', 'elevation', 'pointsatx', 'pointsaty', 'pointsatz',
-  'kernelmatrix', 'order', 'divisor', 'bias', 'targetx', 'targety', 'kernelunitlength',
-  'scale', 'radius', 'k1', 'k2', 'k3', 'k4', 'tablevalues', 'slope', 'intercept',
-  'amplitude', 'exponent',
-]);
-const ELEMENT_NUMERIC_ATTRS = new Map([
-  ['fecolormatrix', new Set(['values'])],
-  ['fepointlight', new Set(['z'])],
-  ['fespotlight', new Set(['z'])],
-]);
 
 // The root opener of a block: everything through the first '>' that sits
 // outside a quoted attribute value, walked with the same value tracking as
@@ -1820,7 +1801,7 @@ function collectNonFiniteAttrs(svg) {
       || Boolean(parent?.inSvg && !SVG_HTML_INTEGRATION_POINTS.has(parent.element));
     if (inSvg) {
       for (const [name, value, sourceName] of htmlSvgAttrEntries(match[0])) {
-        if (!(NUMERIC_ATTRS.has(name) || ELEMENT_NUMERIC_ATTRS.get(element)?.has(name))
+        if (!isNumericSvgAttribute(element, name)
             || !NON_FINITE_TOKEN.test(decodeNumericReferences(value))) continue;
         details.push(`${match[2]} ${sourceName}="${value}"`);
       }

@@ -1,5 +1,6 @@
 import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
 import { parseRepositoryRemote } from '../renderers/shared/repository-location.mjs';
+import { hasNonFiniteSvgNumber, isNumericSvgAttribute } from '../renderers/shared/svg-tags.mjs';
 import { parse } from '../story/vendor/html-parser.mjs';
 import { rectsOverlap } from '../renderers/shared/geometry.mjs';
 
@@ -743,7 +744,7 @@ function expectedReviewTargetSignature(row) {
                 { state: 'moved-from', marker: 'moved-from', label: row.base?.label },
                 { state: row.status, marker: row.status, label: row.head?.label },
               ]
-            : [{ state: 'changed', marker: 'changed', label: row.head?.label }];
+            : [{ state: row.status, marker: row.status, label: row.head?.label }];
     for (const form of forms) {
       descriptors.push(`path:${form.state}:${classifications}`, `text:${form.marker}:`);
       if (form.label) descriptors.push(`g:${form.state}:${classifications}`);
@@ -1259,21 +1260,62 @@ html[data-theme="dark"] body{background:#071019!important;background-image:none!
   return html.replace(/[ \t]+$/gm, '');
 }
 
-function readReviewMarkup(html, receipt, failures) {
-  const receiptNodes = [];
-  const rowNodes = [];
+function* markupNodes(html) {
   const pending = [parse(html)];
   while (pending.length) {
     const node = pending.pop();
-    if (node.attrs?.some(({ name, value }) => name === 'id' && value === 'archify-compare-receipt')) {
-      receiptNodes.push(node);
-    }
-    if (node.attrs?.some(({ name, value }) => name === 'class' && value.split(/[\t\n\f\r ]+/).includes('change-row'))) {
-      rowNodes.push(node);
-    }
+    yield node;
     const children = node.childNodes || [];
     for (let index = children.length - 1; index >= 0; index -= 1) pending.push(children[index]);
   }
+}
+
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+function nonFiniteGeometry(node) {
+  return node.namespaceURI === SVG_NAMESPACE && node.attrs.some(({ name, value }) =>
+    isNumericSvgAttribute(node.tagName.toLowerCase(), name.toLowerCase()) && hasNonFiniteSvgNumber(value));
+}
+
+function invalidSnapshotGeometry(frame) {
+  // Snapshot documents have their own UI, but their SVG geometry still matters.
+  const source = frame.attrs.find(attr => attr.name === 'srcdoc')?.value;
+  if (source) {
+    for (const node of markupNodes(source)) if (nonFiniteGeometry(node)) return true;
+  }
+  return false;
+}
+
+function hasClass(node, token) {
+  return node?.attrs?.some(({ name, value }) => name === 'class' && value.split(/[\t\n\f\r ]+/).includes(token));
+}
+
+function reviewCopy(node) {
+  if (node.nodeName !== '#text') return false;
+  const parent = node.parentNode;
+  // Snapshot titles, row labels and IDs, SVG content and the receipt are authored data.
+  if (parent.namespaceURI === SVG_NAMESPACE || ['script', 'style', 'title', 'iframe'].includes(parent.tagName)
+      || hasClass(parent, 'subtitle')) return false;
+  return !(['strong', 'code'].includes(parent.tagName) && hasClass(parent.parentNode, 'change-row'));
+}
+
+function readReviewMarkup(html, receipt, failures) {
+  const receiptNodes = [];
+  const rowNodes = [];
+  const risk = /\b(?:SAFE|LOW RISK|MERGEABLE|NO IMPACT|VERIFIED PR)\b/i;
+  let invalidGeometry = false;
+  let riskClaim = false;
+  for (const node of markupNodes(html)) {
+    if (node.attrs?.some(({ name, value }) => name === 'id' && value === 'archify-compare-receipt')) {
+      receiptNodes.push(node);
+    }
+    if (hasClass(node, 'change-row')) rowNodes.push(node);
+    invalidGeometry ||= node.tagName === 'iframe' ? invalidSnapshotGeometry(node) : nonFiniteGeometry(node);
+    riskClaim ||= reviewCopy(node) && risk.test(node.value);
+    riskClaim ||= node.namespaceURI !== SVG_NAMESPACE
+      && node.attrs?.some(({ name, value }) => (name === 'aria-label' || name === 'title') && risk.test(value));
+  }
+  if (riskClaim) failures.push('contains a forbidden risk or mergeability claim');
+  if (invalidGeometry) failures.push('contains non-finite output');
 
   const [embedded] = receiptNodes;
   if (receiptNodes.length !== 1 || embedded.tagName !== 'script'
@@ -1367,10 +1409,6 @@ export function validateArchitectureDeltaHtml(html, receipt) {
     const classifications = row.classifications.join(',');
     if (primary.some((tag) => tag.match(/\bdata-delta-classifications="([^"]*)"/)?.[1] !== classifications)) failures.push(`conflicting Delta classification ${row.key}`);
   }
-  // The escaped snapshot documents carry their own UI copy.
-  const deltaShell = html.replace(/<iframe\b[^>]*><\/iframe>/g, '');
-  if (/\b(?:SAFE|LOW RISK|MERGEABLE|NO IMPACT|VERIFIED PR)\b/i.test(deltaShell)) failures.push('contains a forbidden risk or mergeability claim');
-  if (/\b(?:NaN|Infinity)\b/.test(html)) failures.push('contains non-finite output');
   if (receipt.completeness !== 'complete') failures.push('receipt is not complete');
   if (failures.length) fail('delta/artifact-invalid', `Architecture Delta artifact failed validation: ${failures.join('; ')}.`, { failures });
   return { ok: true, checksPassed: 10, checkCount: 10 };

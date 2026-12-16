@@ -186,6 +186,8 @@ for (const [typeIndex, shape] of TYPES.entries()) {
     const data = fixture(t, shape);
     const edge = data.diagram[RELATIONSHIP_COLLECTIONS[type]]?.[0];
     data.node.detail = '实际条件 <raw> & "quoted" $&';
+    // Existing v1 event and span prose can quote terms absent from the cited file.
+    if (type === 'timeline' || type === 'waterfall') data.node.detail += ' Incident `sev-2`';
     if (edge) {
       edge.detail = 'Proceed only when x < 3';
       edge.citations = [{ path: 'src/router.js', line: 2 }];
@@ -195,7 +197,9 @@ for (const [typeIndex, shape] of TYPES.entries()) {
     const result = await runFast(['deliver', type, data.input, output, '--repo-root', data.root, '--json']);
     assert.equal(result.status, 0, result.stderr || result.stdout);
 
-    assert.deepEqual(JSON.parse(result.stdout).evidence, {
+    const receipt = JSON.parse(result.stdout);
+    assert.equal(receipt.ok, true);
+    assert.deepEqual(receipt.evidence, {
       verified: true,
       repository: 'https://github.com/example/evidence-repo',
       revision: data.revision,
@@ -225,7 +229,14 @@ for (const [typeIndex, shape] of TYPES.entries()) {
     assert.ok(svg.includes('data-node-detail="' + esc(data.node.detail) + '"'));
     if (edge) {
       assert.ok(description.includes(esc(edge.detail)));
-      assert.ok(svg.includes('data-edge-key="0" data-edge-detail="' + esc(edge.detail) + '"'));
+      const marked = svg.match(/<[^<>]* data-edge-detail="[^"]+"[^<>]*>/g) ?? [];
+      assert.ok(marked.length);
+      for (const tag of marked) {
+        assert.ok(tag.includes('data-edge-detail="' + esc(edge.detail) + '"'));
+        assert.ok(tag.includes('data-edge-from="' + edge.from + '"'));
+        assert.ok(tag.includes('data-edge-to="' + edge.to + '"'));
+        if (edge.id) assert.ok(tag.includes('data-edge-id="' + edge.id + '"'));
+      }
       assert.equal(evidence.claims[1].sources[0].line, 2);
     }
     for (const text of svg.match(/<text\b[^>]*>[\s\S]*?<\/text>/g)) {

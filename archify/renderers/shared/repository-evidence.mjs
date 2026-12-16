@@ -427,6 +427,8 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput, { 
   const nodes = Object.create(null);
   const claims = [];
   const sourceDiagnostics = [];
+  // Timeline and Waterfall v1 already used detail for free-form prose.
+  const legacyDetail = diagram.schema_version === 1 && (diagramType === 'timeline' || diagramType === 'waterfall');
   let referenceCount = 0;
   for (const { nodeIndex, node, collection, field } of entries) {
     // `componentId` shipped with the architecture-only path; keep it beside the
@@ -436,7 +438,7 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput, { 
       : { diagramType, collection, nodeId: node.id, ...(collection === 'components' ? { componentId: node.id } : {}) };
     const verified = [];
     const text = claimText(node);
-    const symbols = new Set(node.detail ? [...text.matchAll(/`([^`]+)`/g)].map(match => match[1]) : []);
+    const symbols = new Set(node.detail && !legacyDetail ? [...text.matchAll(/`([^`]+)`/g)].map(match => match[1]) : []);
     const revision = elementRevision(node);
     for (const [sourceIndex, authored] of node[field].entries()) {
       const at = `/${collection}/${nodeIndex}/${field}/${sourceIndex}`;

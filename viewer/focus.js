@@ -1247,7 +1247,8 @@
         renderPayload(record);
         previewDetail(null);
         showClaim(null, record.edge);
-        renderSourceEvidence(Archify.sourceEvidence.relationship(record.key));
+        var authoredKey = record.edge.getAttribute('data-edge-authored-index') || record.key;
+        renderSourceEvidence(Archify.sourceEvidence.relationship(authoredKey));
         placeRelationshipLens();
         if (options.updateUrl !== false && record.id) {
           try { history.replaceState(null, '', location.pathname + location.search + '#relation=' + encodeURIComponent(record.id)); } catch (_) {}

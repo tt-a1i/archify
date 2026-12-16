@@ -22,10 +22,11 @@ export function withElementDetails(svg, type, diagram) {
     descriptions.push((edge.id ?? '#' + (index + 1)) + ' · ' + edge.from + ' → ' + edge.to + ' · ' + claimText(edge));
   }
   if (!descriptions.length) return svg;
-  return svg.replace(/ data-(node-id|edge-key)="([^"]+)"/g, (attr, key, id) => {
+  return svg.replace(/<[^<>]*? (data-(node-id|edge-key)="([^"]+)")[^<>]*>/g, (tag, hook, key, id) => {
     const node = key === 'node-id';
-    const value = (node ? nodes : edges).get(id);
-    return value ? attr + ' data-' + (node ? 'node' : 'edge') + '-detail="' +
-      esc(value).replaceAll('\r', '&#13;').replaceAll('\n', '&#10;') + '"' : attr;
+    const value = node ? nodes.get(id) : edges.get(tag.match(/ data-edge-authored-index="(\d+)"/)?.[1] ?? id);
+    if (!value) return tag;
+    const escaped = esc(value).replaceAll('\r', '&#13;').replaceAll('\n', '&#10;');
+    return tag.replace(hook, () => `${hook} data-${node ? 'node' : 'edge'}-detail="${escaped}"`);
   }).replace('</desc>', () => '\n' + esc(descriptions.join('\n')) + '</desc>');
 }
