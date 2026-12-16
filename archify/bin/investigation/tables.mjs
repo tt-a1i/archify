@@ -2,20 +2,55 @@
 const unquote = name => name.startsWith('"') ? name.slice(1, -1) : name;
 const sqlKey = name => name.startsWith('"') ? unquote(name) : name.toLowerCase();
 
-// Only unquoted SQL references fold case. Never choose arbitrarily between
-// two models with the same lookup key, even if their formats differ.
-function identifiers(rows, field) {
+// Only unquoted SQL references fold case. SQL declarations are indexed by
+// their canonical PostgreSQL identifiers (folded when unquoted, preserved when
+// quoted), while non-SQL models (Prisma/Python) always preserve exact case.
+function identifiers(rows, field, preserveCase = false) {
   const exact = new Map(), folded = new Map();
   for (const row of rows) {
     const name = row[field];
-    const key = row.quoted ? name : name.toLowerCase();
-    exact.set(name, exact.has(name) ? null : row);
+    const canonical = preserveCase || row.sql === false || row.quoted ? name : name.toLowerCase();
+    const key = canonical.toLowerCase();
+    exact.set(canonical, exact.has(canonical) ? null : row);
     folded.set(key, folded.has(key) ? null : row);
   }
   return (name, sql) => {
     if (!sql) return exact.get(name);
     return name.startsWith('"') ? exact.get(unquote(name)) : folded.get(name.toLowerCase());
   };
+}
+
+function migrationTargets(kind, body) {
+  const clean = body.replace(/^(?:\s+(?:if\s+exists|only)\b)+/i, '').trim();
+  if (!clean) return { targets: [], unknown: true };
+  if (kind === 'drop') {
+    const list = clean.replace(/\s+(?:cascade|restrict)\b[\s\S]*$/i, '').trim();
+    if (!list) return { targets: [], unknown: true };
+    const targets = [];
+    let unknown = false;
+    for (const part of list.split(',')) {
+      const m = /^(?:(?:"\w+"|\w+)\s*\.)?("\w+"|\w+)$/.exec(part.trim());
+      if (m) targets.push(m[1]);
+      else unknown = true;
+    }
+    return { targets, unknown };
+  }
+  if (kind === 'rename') {
+    const targets = [];
+    let unknown = false;
+    for (const part of clean.split(',')) {
+      const m = /^(?:(?:"\w+"|\w+)\s*\.)?("\w+"|\w+)\s+to\s+(?:(?:"\w+"|\w+)\s*\.)?("\w+"|\w+)$/i.exec(part.trim());
+      if (m) targets.push(m[1], m[2]);
+      else unknown = true;
+    }
+    return { targets, unknown };
+  }
+  const m = /^(?:(?:"\w+"|\w+)\s*\.)?("\w+"|\w+)(?=\s|$)/.exec(clean);
+  if (!m) return { targets: [], unknown: true };
+  const targets = [m[1]];
+  const renamed = /\brename\s+to\s+(?:(?:"\w+"|\w+)\s*\.)?("\w+"|\w+)(?=\s|$)/i.exec(clean);
+  if (renamed) targets.push(renamed[1]);
+  return { targets, unknown: false };
 }
 
 function sqlParts(body) {
@@ -144,27 +179,21 @@ export function tables(sources, add, link, gaps, offset, migrations = []) {
     }
   }
   if (migrations.length && records.size) {
-    const byLower = new Map();
-    for (const [id, row] of records) {
-      if (!row.sql) continue;
-      const key = row.label.toLowerCase();
-      if (!byLower.has(key)) byLower.set(key, []);
-      byLower.get(key).push(id);
-    }
-    if (byLower.size) {
-      const migrationRe = /\b(?:alter|drop|rename)\s+table\b(?:\s+(?:if\s+exists|only)\b)*(?:\s+(?:"\w+"|`\w+`|\[\w+\]|\w+)\s*\.)?\s*("\w+"|`\w+`|\[\w+\]|\w+)?/gi;
+    const sqlIds = new Set([...records].filter(([, row]) => row.sql).map(([id]) => id));
+    if (sqlIds.size) {
+      const migrationRe = /\b(alter|drop|rename)\s+table\b([^;]*)/gi;
       for (const source of migrations) {
         const lineAt = i => source.text.slice(0, i).split('\n').length;
         const input = source.text.replace(/'(?:''|[^'])*'|--[^\n]*|\/\*[\s\S]*?\*\//g,
           part => part.replace(/[^\n]/g, ' '));
         for (const m of input.matchAll(migrationRe)) {
-          const raw = m[1];
-          const target = raw?.replace(/^["`\[]|["`\]]$/g, '').toLowerCase();
-          const affected = target ? byLower.get(target) : null;
-          if (raw && !affected) continue;
+          const { targets, unknown } = migrationTargets(m[1].toLowerCase(), m[2]);
+          const affected = [...new Set(targets.map(sqlKey).filter(id => sqlIds.has(id)))];
+          if (!unknown && !affected.length) continue;
           if (!gaps) return null;
-          gaps.push(source.path + ':' + lineAt(m.index) + ' unsupported ' + m[0].trim());
-          for (const id of affected ?? []) changed.add(id);
+          gaps.push(source.path + ':' + lineAt(m.index) + ' unsupported ' + m[1].toUpperCase() + ' TABLE'
+            + (affected.length ? ' ' + affected.join(', ') : ''));
+          for (const id of affected) changed.add(id);
         }
       }
     }
@@ -183,7 +212,8 @@ export function tables(sources, add, link, gaps, offset, migrations = []) {
 }
 
 export function emitTables(records, add, link, source, gaps, offset) {
-  const table = identifiers(records.values(), 'label');
+  const allTables = identifiers(records.values(), 'label');
+  const modelTables = identifiers([...records.values()].filter(row => !row.sql), 'label', true);
   const links = [];
   let index = offset ?? 0;
   for (const row of records.values()) row.id = 'I' + (++index);
@@ -192,8 +222,8 @@ export function emitTables(records, add, link, source, gaps, offset) {
     for (const { name, type, pk, uk, target, nullable, many, location } of row.columns) {
       const attribute = { name, type };
       if (target) {
-        const other = table(target[0], row.sql);
-        if (other && !many) other.field ??= identifiers(other.columns, 'name');
+        const other = row.sql ? allTables(target[0], true) : modelTables(target[0], false);
+        if (other && !many) other.field ??= identifiers(other.columns, 'name', !other.sql);
         const column = !many && other?.field(target[1], row.sql);
         if (!other || other === row || (!many && !column?.pk && !column?.uk)) {
           if (!gaps) return null;

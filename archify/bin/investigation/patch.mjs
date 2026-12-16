@@ -144,7 +144,52 @@ function nativeGraph(session, answers) {
   return { ...base, ...dataStages(nodes, edges, answers.locale) };
 }
 
-function verifyInventoryGaps(session, decisions, rows, confirmed) {
+function jsonPointerLines(text, pointer) {
+  const tokens = pointer.slice(1).split('/').map(t => t.replace(/~1/g, '/').replace(/~0/g, '~'));
+  let i = 0;
+  const skip = () => { while (i < text.length && /\s/.test(text[i])) i++; };
+  const str = () => {
+    const start = i++;
+    while (i < text.length && text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
+    return JSON.parse(text.slice(start, ++i));
+  };
+  function walk(depth, active) {
+    skip();
+    const start = i;
+    let hit = null;
+    if (text[i] === '"') str();
+    else if (text[i] === '{') {
+      i++;
+      skip();
+      while (i < text.length && text[i] !== '}') {
+        const key = str();
+        skip(); i++;
+        const child = walk(depth + 1, active && depth < tokens.length && key === tokens[depth]);
+        if (child) hit = child;
+        skip(); if (text[i] === ',') { i++; skip(); }
+      }
+      i++;
+    } else if (text[i] === '[') {
+      i++;
+      skip();
+      for (let idx = 0; i < text.length && text[i] !== ']'; idx++) {
+        const child = walk(depth + 1, active && depth < tokens.length && String(idx) === tokens[depth]);
+        if (child) hit = child;
+        skip(); if (text[i] === ',') { i++; skip(); }
+      }
+      i++;
+    } else {
+      while (i < text.length && !/[\s,\]}]/.test(text[i])) i++;
+    }
+    return active && depth === tokens.length ? [start, i] : hit;
+  }
+  const span = walk(0, true);
+  if (!span) return null;
+  const lineAt = pos => text.slice(0, pos).split(/\r\n?|\n/).length;
+  return { start: lineAt(span[0]), end: lineAt(Math.max(span[0], span[1] - 1)) };
+}
+
+function verifyInventoryGaps(session, files, decisions, rows, confirmed) {
   const pending = new Set(session.coverageGaps);
   const evidence = new Map(session.evidence.map(e => [e.id, e]));
   check(Array.isArray(decisions), 'Use a gaps array for inventory coverage.');
@@ -157,16 +202,32 @@ function verifyInventoryGaps(session, decisions, rows, confirmed) {
       continue;
     }
     check(reason === undefined, 'Choose sourced items or a reason for ' + gap);
-    const location = /^([^:]+):(\d+)\b/.exec(gap);
+    const lineLocation = /^([^:#\s]+):(\d+)\b/.exec(gap);
+    const pointerLocation = /^([^:#\s]+)#(\/\S+)/.exec(gap);
     const sources = list(items, 'gap items').flatMap(id => {
       check(confirmed.has(id) && rows.has(id), 'Use confirmed delivered items for ' + gap);
       return rows.get(id).evidence.map(ref => evidence.get(ref));
     });
-    if (location) {
-      const [, file, line] = location;
+    if (lineLocation) {
+      const [, file, line] = lineLocation;
       // path-contract-allow: git-path -- A gap and its citation must share the exact committed Git key.
       check(sources.some(e => e.path === file && e.line <= Number(line) && e.end_line >= Number(line)),
         'Cite the source of the coverage gap: ' + gap);
+    } else if (pointerLocation) {
+      const [, file, pointer] = pointerLocation;
+      let span;
+      const covers = e => {
+        // path-contract-allow: git-path -- A gap and its citation must share the exact committed Git key.
+        if (e.path !== file) return false;
+        if (e.pointer === pointer) return true;
+        if (!Number.isInteger(e.line) || !Number.isInteger(e.end_line)) return false;
+        if (span === undefined) {
+          const { ranked } = readSources(session, files, '', file);
+          span = ranked.length ? jsonPointerLines(ranked[0].text, pointer) : null;
+        }
+        return Boolean(span && e.line <= span.start && e.end_line >= span.end);
+      };
+      check(sources.some(covers), 'Cite the source of the coverage gap: ' + gap);
     }
   }
   check(!pending.size, 'Incomplete inventory coverage. Resolve each gap in patch.gaps with sourced items or an out-of-scope reason: ' + [...pending].join('; '));
@@ -318,7 +379,7 @@ export async function compilePatch(original, patch) {
   for (const row of nodes) if (row.parent) check(nodeIds.has(row.parent), 'Missing parent ' + row.parent);
   for (const fact of facts) check(nodeIds.has(fact.from) && nodeIds.has(fact.to), 'Missing endpoint for ' + fact.id);
   if (graph && !facts.length) throw new Error('Supply a delivered fact with evidence. Unconfirmed items were omitted: ' + omitted.join(', '));
-  if (!graph && extraction) verifyInventoryGaps(session, patch.gaps ?? [], rows, confirmed);
+  if (!graph && extraction) verifyInventoryGaps(session, files, patch.gaps ?? [], rows, confirmed);
   else check(patch.gaps === undefined, 'Gap decisions require an extracted inventory.');
   const coverage = patch.coverage ?? (extraction && Object.fromEntries(session.coverage.map(q => [q.id, q.candidates.filter(id => rows.has(id))])));
   verifyCoverage(session.coverage, coverage, graph ? new Set(facts.map(f => f.id)) : nodeIds);
