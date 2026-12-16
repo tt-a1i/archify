@@ -12,9 +12,9 @@ import {
   duplicateDeclarationDiagnostics, withIsolatedDiagnosticRecording, throwDiagnosticProblems,
 } from '../shared/diagnostics.mjs';
 import { validateGridPlacement } from './grid.mjs';
-import { minimumNodeTextWidth, availableNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
+import { cardTextWidth } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
-import { brandLabelFitWidth, brandTopRailProblem } from '../shared/brand-marks.mjs';
+import { brandTopRailProblem } from '../shared/brand-marks.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { automaticComponentPositions } from './automatic-placement.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
@@ -172,34 +172,35 @@ export function createArchitectureValidator({
         problems.push(message);
       }
       const inferredSize = auto && !c.size;
-      const estLabelW = inferredSize ? minimumNodeTextWidth(c.label, 8) : textUnits(c.label) * 6.6;
-      const labelAvailableW = inferredSize ? availableNodeTextWidth(brandLabelFitWidth(c, c.width)) : c.width + 8;
-      if (estLabelW > labelAvailableW) {
-        const minimumExplicitWidth = Math.ceil(Math.max(
-          textUnits(c.label) * 6.6 - 8,
-          minimumNodeTextWidth(c.label, 8) + (c.width - brandLabelFitWidth(c, c.width)) + nodeTextFit.horizontalPadding,
-        ));
+      const card = componentTextRows(c, resolveNodeDrilldowns(c));
+      const { rows } = card;
+      const labelAvailableW = rows.title.limit;
+      const estLabelW = cardTextWidth(c.label, 8);
+      // Explicit widths also retain the existing authored title budget.
+      const authoredWidth = textUnits(c.label) * 6.6 - 8;
+      if (estLabelW > labelAvailableW || (!inferredSize && authoredWidth > c.width)) {
+        const minimumExplicitWidth = Math.ceil(Math.max(authoredWidth, estLabelW + Math.max(44, c.width - labelAvailableW)));
         const message = inferredSize
           ? `Label "${c.label}" needs ~${Math.ceil(estLabelW)}px at the 8px legible minimum, but component "${c.id}" provides ${labelAvailableW}px — shorten the label or provide a wider size.`
-          : `Label "${c.label}" (~${Math.round(estLabelW)}px) is wider than component "${c.id}" (${c.width}px) — shorten the label or widen size.`;
+          : `Label "${c.label}" (~${minimumExplicitWidth}px including insets) is wider than component "${c.id}" (${c.width}px) — shorten the label or widen size.`;
         diagnostics.push({
           code: 'architecture/component-label-overflow', severity: 'error', message,
           subject: { diagramType: 'architecture', nodeId: c.id },
           evidence: inferredSize
             ? { text: c.label, minimumFontPx: 8, requiredWidthPx: Math.ceil(estLabelW), availableWidthPx: labelAvailableW }
-            : { text: c.label, estimatedWidthPx: Math.round(estLabelW), availableWidthPx: c.width },
+            : { text: c.label, estimatedWidthPx: Math.round(estLabelW), availableWidthPx: labelAvailableW },
           supportedFixes: [
             `shorten component "${c.id}" label "${c.label}" while preserving its meaning`,
             inferredSize
               ? `or set component "${c.id}" size to [${minimumExplicitWidth}, ${c.height}]`
-              : `or widen component "${c.id}" to at least ${Math.ceil(estLabelW - 8)}px`,
+              : `or widen component "${c.id}" to at least ${minimumExplicitWidth}px`,
           ],
         });
         problems.push(message);
       }
       const brandRailProblem = brandTopRailProblem(c, c.width, 8, 'Component');
       if (brandRailProblem) problems.push(brandRailProblem);
-      if (showcase && !componentTextRows(c, resolveNodeDrilldowns(c)).fits) {
+      if (showcase && !card.fits) {
         const minimumHeight = Math.max(Math.ceil(c.height + 1), 60);
         const message = `Component "${c.id}" cannot fit its text legibly in its ${c.width} × ${c.height}px card — increase its height to ${minimumHeight}px and leave room around its routes.`;
         problems.push(message);
@@ -210,17 +211,17 @@ export function createArchitectureValidator({
           supportedFixes: [`set component "${c.id}" size to [${c.width}, ${minimumHeight}]`],
         });
       }
-      // sublabel and tag render as single unwrapped <text> elements; shrink-to-fit
-      // handles the ordinary case, this rejects what it cannot rescue.
-      const availableTextW = availableNodeTextWidth(c.width);
-      for (const [field, value, minimum] of [
-        ['Sublabel', c.sublabel, componentTextFit.sublabelMinimum],
-        ['Tag', c.tag, componentTextFit.tagMinimum],
+      for (const [fieldKey, minimum] of [
+        ['sublabel', componentTextFit.sublabelMinimum],
+        ['tag', componentTextFit.tagMinimum],
       ]) {
-        if (!value) continue;
-        const minimumW = minimumNodeTextWidth(value, minimum);
+        const row = rows[fieldKey];
+        if (!row) continue;
+        const { text: value, limit: availableTextW } = row;
+        const minimumW = Math.max(...(row.parts ?? [value]).map(line =>
+          cardTextWidth(line, minimum)));
         if (minimumW > availableTextW) {
-          const fieldKey = field.toLowerCase();
+          const field = fieldKey === 'tag' ? 'Tag' : 'Sublabel';
           const message = `${field} "${value}" needs ~${Math.ceil(minimumW)}px at the ${minimum}px legible minimum, but component "${c.id}" provides ${availableTextW}px — shorten the ${fieldKey} or widen size.`;
           diagnostics.push({
             code: `architecture/component-${fieldKey}-overflow`, severity: 'error', message,

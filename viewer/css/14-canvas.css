@@ -300,22 +300,22 @@ svg .s-security   { color: var(--security-stroke); }
 svg .s-messagebus { color: var(--messagebus-stroke); }
 svg .s-external   { color: var(--external-stroke); }
 
-svg [data-node-card] > .semantic-sigil { stroke-width: 1.5; opacity: 1; }
-svg [data-node-card] > .semantic-sigil > * { vector-effect: none; }
+svg [data-node-card] .semantic-sigil { stroke-width: 1.5; opacity: 1; }
+svg [data-node-card] .semantic-sigil > * { vector-effect: none; }
 svg .semantic-sigil .sigil-badge { stroke: none; }
-svg [data-node-card] > .s-frontend { color: color-mix(in srgb, var(--frontend-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg [data-node-card] .s-frontend { color: color-mix(in srgb, var(--frontend-stroke) var(--sigil-stroke-mix), var(--text)); }
 svg .s-frontend .sigil-badge { fill: color-mix(in srgb, var(--frontend-stroke) var(--sigil-fill-mix), var(--mask)); }
-svg [data-node-card] > .s-backend { color: color-mix(in srgb, var(--backend-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg [data-node-card] .s-backend { color: color-mix(in srgb, var(--backend-stroke) var(--sigil-stroke-mix), var(--text)); }
 svg .s-backend .sigil-badge { fill: color-mix(in srgb, var(--backend-stroke) var(--sigil-fill-mix), var(--mask)); }
-svg [data-node-card] > .s-database { color: color-mix(in srgb, var(--database-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg [data-node-card] .s-database { color: color-mix(in srgb, var(--database-stroke) var(--sigil-stroke-mix), var(--text)); }
 svg .s-database .sigil-badge { fill: color-mix(in srgb, var(--database-stroke) var(--sigil-fill-mix), var(--mask)); }
-svg [data-node-card] > .s-cloud { color: color-mix(in srgb, var(--cloud-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg [data-node-card] .s-cloud { color: color-mix(in srgb, var(--cloud-stroke) var(--sigil-stroke-mix), var(--text)); }
 svg .s-cloud .sigil-badge { fill: color-mix(in srgb, var(--cloud-stroke) var(--sigil-fill-mix), var(--mask)); }
-svg [data-node-card] > .s-security { color: color-mix(in srgb, var(--security-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg [data-node-card] .s-security { color: color-mix(in srgb, var(--security-stroke) var(--sigil-stroke-mix), var(--text)); }
 svg .s-security .sigil-badge { fill: color-mix(in srgb, var(--security-stroke) var(--sigil-fill-mix), var(--mask)); }
-svg [data-node-card] > .s-messagebus { color: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg [data-node-card] .s-messagebus { color: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-stroke-mix), var(--text)); }
 svg .s-messagebus .sigil-badge { fill: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-fill-mix), var(--mask)); }
-svg [data-node-card] > .s-external { color: color-mix(in srgb, var(--external-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg [data-node-card] .s-external { color: color-mix(in srgb, var(--external-stroke) var(--sigil-stroke-mix), var(--text)); }
 svg .s-external .sigil-badge { fill: color-mix(in srgb, var(--external-stroke) var(--sigil-fill-mix), var(--mask)); }
 
 /* Brand Marks are authored identity badges. Their color is contained
@@ -436,7 +436,8 @@ svg [data-node-id]:focus-visible [data-detail-anchor] { transform: none; }
 .m-dashed    { fill: var(--arrow-dashed); }
 
 /* Connector edge-label pills: canvas fill with a hairline tinted border. */
-svg .c-pill { stroke: var(--arrow); stroke-opacity: 0.3; stroke-width: 1px; }
+svg .c-pill { stroke: var(--arrow); stroke-opacity: 0.3; stroke-width: .75px; }
+svg rect.c-pill[data-pill-multiline] { stroke: none; }
 svg .c-pill-emphasis { stroke: var(--arrow-emphasis); stroke-opacity: 0.4; }
 svg .c-pill-security { stroke: var(--arrow-security); stroke-opacity: 0.4; }
 svg .c-pill-dashed { stroke: var(--arrow-dashed); stroke-opacity: 0.4; }

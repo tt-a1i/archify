@@ -714,16 +714,19 @@ test('only states a reader should notice get a default icon', async () => {
   });
 });
 
-test('source and brand clearance never moves a card title or its context', () => {
+test('source and brand clearance preserves title geometry and stacks context only when needed', () => {
   const node = { width: 144, height: 64, label: 'Offline mode', sublabel: 'retry' };
   const fonts = { labelPreferred: 12, labelMinimum: 10, sublabelPreferred: 9, sublabelMinimum: 8 };
   const { rows } = nodeLabelLayout(node, fonts);
   for (const brand of [undefined, 'openai']) {
     const { rows: { title, sublabel } } = nodeLabelLayout({ ...node, brand }, fonts, { source: true });
-    assert.deepEqual([title.x, title.y, sublabel.x, sublabel.y], [rows.title.x, rows.title.y, rows.sublabel.x, rows.sublabel.y]);
+    assert.deepEqual([title.x, title.y, sublabel.y], [rows.title.x, rows.title.y, rows.sublabel.y]);
+    if (brand) assert.ok(sublabel.x < title.x);
+    else assert.equal(sublabel.x, title.x);
     const right = node.width - SOURCE_BADGE_FOOTPRINT - (brand ? 26 : 0);
     assert.ok(title.x + title.limit <= right && title.font >= fonts.labelMinimum);
-    assert.ok(title.length > 0 && title.length <= title.limit);
+    assert.ok(title.advance <= title.limit);
+    assert.equal(title.length, brand ? title.limit : null);
   }
 });
 

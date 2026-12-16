@@ -1,3 +1,5 @@
+import { balancedLines, stationLines } from '../archify/renderers/shared/wrapped-lines.mjs';
+import { textUnits } from '../archify/renderers/shared/utils.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -124,4 +126,26 @@ test('Sequence message notes keep keycaps whole and still break URLs after ASCII
   const wrappedUrl = lines(url);
   assert.equal(wrappedUrl.join(''), url);
   assert.ok(wrappedUrl.slice(0, -1).some(line => line.endsWith('#')), wrappedUrl.join('\n'));
+});
+
+test('balanced card and edge captions keep fitting identifiers and counts intact', () => {
+  for (const [text, token] of [
+    ['Export --dry-run on success', '--dry-run'],
+    ['Replace run.json on success', 'run.json'],
+    ['扫描项目中 13 个模块后继续', '13 个'],
+    ['仅预览 · --dry-run 为真', '--dry-run'],
+    ['检查配置 · 启动后台服务进程', '启动'],
+  ]) {
+    const station = stationLines(text, 16);
+    assert.ok(station.length <= 4 && station.every(line => textUnits(line) <= 16), station.join(' | '));
+    for (const lines of [station, balancedLines(text, 88, 11)]) {
+      assert.ok(lines.length > 1);
+      assert.equal(lines.join(''), text);
+      assert.ok(lines.some(line => line.includes(token)), lines.join(' | '));
+      assert.ok(lines.every(line => !/^\s*[·•]/u.test(line)), lines.join(' | '));
+    }
+  }
+  assertGraphemeBoundaries(balancedLines(title, 48, 11), clusters);
+  const long = 'example_identifier'.repeat(3);
+  assertGraphemeBoundaries(stationLines(long), [...long]);
 });

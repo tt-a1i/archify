@@ -1,6 +1,7 @@
+import { edgeCaptionBox } from '../shared/wrapped-lines.mjs';
 import { measureBrandTopRailProblem } from '../shared/brand-marks.mjs';
 import {
-  changeEdgeLabelExtraWidth, changeLegendEntries, changeReviewFor, reviewLegendEntries,
+  changeLegendEntries, changeReviewFor, reviewLegendEntries,
 } from '../shared/change-marks.mjs';
 import { asArray } from '../shared/geometry.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
@@ -28,8 +29,6 @@ export const GROUP_LABEL_MASK_H = 14;
 export const GROUP_LABEL_INSET = 10;
 const GROUP_LABEL_GAP = 4;
 const GROUP_NODE_INSET = 4;
-export const EDGE_LABEL_ASCENT = 10;
-export const EDGE_LABEL_HEIGHT = 14;
 
 // Shared arrow markers end at refX=9 in stroke-width units.
 const ARROWHEAD_BACK_LENGTH = 9;
@@ -96,8 +95,8 @@ export function automaticStackGap(edge) {
   if (!edge.label) return Math.max(HARD_ROUTE_RHYTHM.direct, Math.ceil(arrowheadLength + visibleStem));
   // A midpoint label mask covers more of the incoming shaft than the
   // outgoing shaft. Keep both the incoming stem and the complete arrowhead.
-  const labelDescent = EDGE_LABEL_HEIGHT - EDGE_LABEL_ASCENT;
-  return Math.ceil(2 * Math.max(EDGE_LABEL_ASCENT + visibleStem, labelDescent + arrowheadLength + 2));
+  const { y, height } = edgeCaptionBox(edge, [0, 0]);
+  return Math.ceil(2 * Math.max(visibleStem - y, height + y + arrowheadLength + 2));
 }
 
 // A terminal exit in another lane does not participate in the stack's order.
@@ -192,7 +191,8 @@ function authoredNodeHeight(node) {
 }
 
 export function workflowLabelWidth(label, edge = null) {
-  return Math.max(30, textUnits(label) * 4.8 + 10) + changeEdgeLabelExtraWidth(edge);
+  // Phase headings use the same type size, but always occupy a single line.
+  return edge ? edgeCaptionBox(edge, [0, 0]).width : Math.max(30, textUnits(label) * 4.8 + 10);
 }
 
 export function readableGroupBounds(workflow, group, colXs) {

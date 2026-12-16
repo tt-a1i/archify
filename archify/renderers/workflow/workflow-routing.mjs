@@ -1,3 +1,4 @@
+import { edgeCaptionBox } from '../shared/wrapped-lines.mjs';
 import { throwDiagnosticError, withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
 import {
   anchor, automaticPortSpread, chosenSide, collectAmbiguousCorridors,
@@ -9,7 +10,7 @@ import {
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { createSpatialGrid } from '../shared/spatial-grid.mjs';
 import {
-  EDGE_LABEL_ASCENT, EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, stableValueKey, workflowEdgeName,
+  HARD_ROUTE_RHYTHM, stableValueKey, workflowEdgeName,
   workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
@@ -295,7 +296,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       if (y <= lastLaneBottom || y !== endY || points[i - 1][1] >= y || points[i + 2][1] >= y) continue;
       const label = candidateLabelRect(edge, points);
       const [lx, ly] = labelPoint({ labelSegment: i }, points);
-      if (lx - label.width / 2 !== label.x || ly - EDGE_LABEL_ASCENT !== label.y) continue;
+      if (lx !== label.lx || ly !== label.ly) continue;
 
       const delta = Math.max(0, lastLaneBottom + 4 - label.y);
       if (!delta || preservesWorkflowAbsoluteGeometry(workflow)) return null;
@@ -1473,18 +1474,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const cached = LABEL_RECT_CACHE.get(routed);
     if (cached && (!settled || (cached.lx === settled[0] && cached.ly === settled[1]))) return cached;
     const [lx, ly] = settled || workflowEdgeLabelPoint(edge, routed.points, false);
-    const width = workflowLabelWidth(edge.label, edge);
-    const rect = {
-      relation: edge,
-      relationIndex,
-      label: edge.label,
-      x: lx - width / 2,
-      y: ly - EDGE_LABEL_ASCENT,
-      width,
-      height: EDGE_LABEL_HEIGHT,
-      lx,
-      ly,
-    };
+    const rect = { relation: edge, relationIndex, label: edge.label, ...edgeCaptionBox(edge, [lx, ly]) };
     LABEL_RECT_CACHE.set(routed, rect);
     return rect;
   }

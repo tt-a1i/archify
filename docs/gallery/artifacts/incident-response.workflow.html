@@ -5914,22 +5914,22 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     svg .s-messagebus { color: var(--messagebus-stroke); }
     svg .s-external   { color: var(--external-stroke); }
 
-    svg [data-node-card] > .semantic-sigil { stroke-width: 1.5; opacity: 1; }
-    svg [data-node-card] > .semantic-sigil > * { vector-effect: none; }
+    svg [data-node-card] .semantic-sigil { stroke-width: 1.5; opacity: 1; }
+    svg [data-node-card] .semantic-sigil > * { vector-effect: none; }
     svg .semantic-sigil .sigil-badge { stroke: none; }
-    svg [data-node-card] > .s-frontend { color: color-mix(in srgb, var(--frontend-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-frontend { color: color-mix(in srgb, var(--frontend-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-frontend .sigil-badge { fill: color-mix(in srgb, var(--frontend-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-backend { color: color-mix(in srgb, var(--backend-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-backend { color: color-mix(in srgb, var(--backend-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-backend .sigil-badge { fill: color-mix(in srgb, var(--backend-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-database { color: color-mix(in srgb, var(--database-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-database { color: color-mix(in srgb, var(--database-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-database .sigil-badge { fill: color-mix(in srgb, var(--database-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-cloud { color: color-mix(in srgb, var(--cloud-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-cloud { color: color-mix(in srgb, var(--cloud-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-cloud .sigil-badge { fill: color-mix(in srgb, var(--cloud-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-security { color: color-mix(in srgb, var(--security-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-security { color: color-mix(in srgb, var(--security-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-security .sigil-badge { fill: color-mix(in srgb, var(--security-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-messagebus { color: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-messagebus { color: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-messagebus .sigil-badge { fill: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-external { color: color-mix(in srgb, var(--external-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-external { color: color-mix(in srgb, var(--external-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-external .sigil-badge { fill: color-mix(in srgb, var(--external-stroke) var(--sigil-fill-mix), var(--mask)); }
 
     /* Brand Marks are authored identity badges. Their color is contained
@@ -6050,7 +6050,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     .m-dashed    { fill: var(--arrow-dashed); }
 
     /* Connector edge-label pills: canvas fill with a hairline tinted border. */
-    svg .c-pill { stroke: var(--arrow); stroke-opacity: 0.3; stroke-width: 1px; }
+    svg .c-pill { stroke: var(--arrow); stroke-opacity: 0.3; stroke-width: .75px; }
+    svg rect.c-pill[data-pill-multiline] { stroke: none; }
     svg .c-pill-emphasis { stroke: var(--arrow-emphasis); stroke-opacity: 0.4; }
     svg .c-pill-security { stroke: var(--arrow-security); stroke-opacity: 0.4; }
     svg .c-pill-dashed { stroke: var(--arrow-dashed); stroke-opacity: 0.4; }
@@ -7599,137 +7600,137 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <title>SLO Alert · burn rate · Signals › Detect</title>
           <rect x="42" y="93" width="92" height="52" rx="8" class="c-mask"/>
           <rect x="42" y="93" width="92" height="52" rx="8" class="c-messagebus" data-animate="node" style="--step:0" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(54 111) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g data-sigil-anchor="" data-detail-anchor=""><g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(51 104.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="80" y="114.5" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="48" textLength="48" lengthAdjust="spacingAndGlyphs">SLO Alert</text>
-          <text data-detail="context" x="80" y="131" class="t-muted" font-size="8" text-anchor="start" data-card-width="48">burn rate</text>
+          </g></g>
+          <text data-node-label="" data-detail-anchor="" x="71" y="114.5" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="57" textLength="57" lengthAdjust="spacingAndGlyphs">SLO Alert</text>
+          <text data-detail="context" x="48" y="131" class="t-muted" font-size="8" text-anchor="start" data-card-width="80">burn rate</text>
         </g>
 
         <g id="node-page" data-node-id="page" data-node-label="Page On-call" tabindex="0" role="button" aria-label="Focus Page On-call, acknowledge, Incident Command › Incident command › Detect" aria-pressed="false" data-node-kind="external" data-node-sublabel="acknowledge" data-node-context="Incident Command › Incident command › Detect" data-node-card="">
           <title>Page On-call · acknowledge · Incident Command › Incident command › Detect</title>
           <rect x="182" y="217" width="76" height="52" rx="8" class="c-mask"/>
           <rect x="182" y="217" width="76" height="52" rx="8" class="c-external" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(191.16666666666666 236.66666666666666) scale(0.7916666666666666)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g data-sigil-anchor="" data-detail-anchor=""><g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(191 228.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="212" y="238.5" class="t-primary" font-size="9.4" font-weight="600" text-anchor="start" data-card-width="40" textLength="40" lengthAdjust="spacingAndGlyphs">Page On-call</text>
-          <text data-detail="context" x="212" y="255" class="t-muted" font-size="8" text-anchor="start" data-card-width="40" textLength="40" lengthAdjust="spacingAndGlyphs">acknowledge</text>
+          </g></g>
+          <text data-node-label="" data-detail-anchor="" x="211" y="238.5" class="t-primary" font-size="9.4" font-weight="600" text-anchor="start" data-card-width="41" textLength="41" lengthAdjust="spacingAndGlyphs">Page On-call</text>
+          <text data-detail="context" x="188" y="255" class="t-muted" font-size="8" text-anchor="start" data-card-width="64">acknowledge</text>
         </g>
 
         <g id="node-triage" data-node-id="triage" data-node-label="Triage" tabindex="0" role="button" aria-label="Focus Triage, scope impact, Incident Command › Incident command › Triage + mitigate" aria-pressed="false" data-node-kind="backend" data-node-sublabel="scope impact" data-node-context="Incident Command › Incident command › Triage + mitigate" data-node-card="">
           <title>Triage · scope impact · Incident Command › Incident command › Triage + mitigate</title>
           <rect x="268" y="217" width="64" height="52" rx="8" class="c-mask"/>
           <rect x="268" y="217" width="64" height="52" rx="8" class="c-backend" data-animate="node" style="--step:2" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(275.5 238) scale(0.625)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g data-sigil-anchor="" data-detail-anchor=""><g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(275.5 229.5) scale(0.625)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g>
+          </g></g>
           <text data-node-label="" data-detail-anchor="" x="292" y="238.5" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="35" textLength="35" lengthAdjust="spacingAndGlyphs">Triage</text>
-          <text data-detail="context" x="292" y="255" class="t-muted" font-size="7.7" text-anchor="start" data-card-width="35" textLength="35" lengthAdjust="spacingAndGlyphs">scope impact</text>
+          <text data-detail="context" x="273" y="255" class="t-muted" font-size="7.7" text-anchor="start" data-card-width="54" textLength="54" lengthAdjust="spacingAndGlyphs">scope impact</text>
         </g>
 
         <g id="node-declare" data-node-id="declare" data-node-label="Declare" tabindex="0" role="button" aria-label="Focus Declare, assign commander, Incident Command › Incident command › Triage + mitigate" aria-pressed="false" data-node-kind="security" data-node-sublabel="assign commander" data-node-tag="SEV-1/2" data-node-context="Incident Command › Incident command › Triage + mitigate" data-node-card="">
           <title>Declare · assign commander · Incident Command › Incident command › Triage + mitigate · SEV-1/2</title>
           <rect x="384" y="209" width="92" height="68" rx="8" class="c-mask"/>
           <rect x="384" y="209" width="92" height="68" rx="8" class="c-security" data-animate="node" style="--step:10" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(396 235) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g data-sigil-anchor="" data-detail-anchor="stack"><g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(393 221) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="stack" x="422" y="231" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="48">Declare</text>
-          <text data-detail="context" data-detail-anchor="stack" x="422" y="247.5" class="t-muted" font-size="8" text-anchor="start" data-card-width="48" textLength="48" lengthAdjust="spacingAndGlyphs">assign commander</text>
-          <text data-detail="fine" x="422" y="261" class="t-security" font-size="7" text-anchor="start" data-card-width="48">SEV-1/2</text>
+          </g></g>
+          <text data-node-label="" data-detail-anchor="stack" x="413" y="231" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="57">Declare</text>
+          <text data-detail="context" data-detail-anchor="stack" x="390" y="247.5" class="t-muted" font-size="8" text-anchor="start" data-card-width="80">assign commander</text>
+          <text data-detail="fine" x="390" y="261" class="t-security" font-size="7" text-anchor="start" data-card-width="80">SEV-1/2</text>
         </g>
 
         <g id="node-contain" data-node-id="contain" data-node-label="Contain" tabindex="0" role="button" aria-label="Focus Contain, stop growth, Service Mitigation › Triage + mitigate" aria-pressed="false" data-node-kind="backend" data-node-sublabel="stop growth" data-node-context="Service Mitigation › Triage + mitigate" data-node-card="">
           <title>Contain · stop growth · Service Mitigation › Triage + mitigate</title>
           <rect x="394" y="341" width="72" height="52" rx="8" class="c-mask"/>
           <rect x="394" y="341" width="72" height="52" rx="8" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(403 361) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g data-sigil-anchor="" data-detail-anchor=""><g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(403 352.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g>
+          </g></g>
           <text data-node-label="" data-detail-anchor="" x="422" y="362.5" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="38" textLength="38" lengthAdjust="spacingAndGlyphs">Contain</text>
-          <text data-detail="context" x="422" y="379" class="t-muted" font-size="8" text-anchor="start" data-card-width="38" textLength="38" lengthAdjust="spacingAndGlyphs">stop growth</text>
+          <text data-detail="context" x="400" y="379" class="t-muted" font-size="8" text-anchor="start" data-card-width="60">stop growth</text>
         </g>
 
         <g id="node-recover" data-node-id="recover" data-node-label="Recover" tabindex="0" role="button" aria-label="Focus Recover, restore, Service Mitigation › Verify + close" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="restore" data-node-context="Service Mitigation › Verify + close" data-node-card="">
           <title>Recover · restore · Service Mitigation › Verify + close</title>
           <rect x="474" y="341" width="52" height="52" rx="8" class="c-mask"/>
           <rect x="474" y="341" width="52" height="52" rx="8" class="c-cloud" data-animate="node" style="--step:4" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(479.8333333333333 363.3333333333333) scale(0.4583333333333333)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g data-sigil-anchor="" data-detail-anchor=""><g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(479.8333333333333 354.8333333333333) scale(0.4583333333333333)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
-          </g>
+          </g></g>
           <text data-node-label="" data-detail-anchor="" x="492" y="362.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="start" data-card-width="30" textLength="30" lengthAdjust="spacingAndGlyphs">Recover</text>
-          <text data-detail="context" x="492" y="379" class="t-muted" font-size="8" text-anchor="start" data-card-width="30" textLength="30" lengthAdjust="spacingAndGlyphs">restore</text>
+          <text data-detail="context" x="478" y="379" class="t-muted" font-size="8" text-anchor="start" data-card-width="44">restore</text>
         </g>
 
         <g id="node-verify" data-node-id="verify" data-node-label="Verify" tabindex="0" role="button" aria-label="Focus Verify, SLO + traces, Recovery Evidence › Verify + close" aria-pressed="false" data-node-kind="database" data-node-sublabel="SLO + traces" data-node-tag="15 min stable" data-node-context="Recovery Evidence › Verify + close" data-node-card="">
           <title>Verify · SLO + traces · Recovery Evidence › Verify + close · 15 min stable</title>
           <rect x="579" y="457" width="92" height="68" rx="8" class="c-mask"/>
           <rect x="579" y="457" width="92" height="68" rx="8" class="c-database" data-animate="node" style="--step:5" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(591 483) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g data-sigil-anchor="" data-detail-anchor="stack"><g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(588 469) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="stack" x="617" y="479" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="48">Verify</text>
-          <text data-detail="context" data-detail-anchor="stack" x="617" y="495.5" class="t-muted" font-size="8" text-anchor="start" data-card-width="48" textLength="48" lengthAdjust="spacingAndGlyphs">SLO + traces</text>
-          <text data-detail="fine" x="617" y="509" class="t-database" font-size="6" text-anchor="start" data-card-width="48">15 min stable</text>
+          </g></g>
+          <text data-node-label="" data-detail-anchor="stack" x="608" y="479" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="57">Verify</text>
+          <text data-detail="context" data-detail-anchor="stack" x="585" y="495.5" class="t-muted" font-size="8" text-anchor="start" data-card-width="80">SLO + traces</text>
+          <text data-detail="fine" x="585" y="509" class="t-database" font-size="7" text-anchor="start" data-card-width="80">15 min stable</text>
         </g>
 
         <g id="node-close" data-node-id="close" data-node-label="Resolve" tabindex="0" role="button" aria-label="Focus Resolve, final update, Stakeholder Communication › Verify + close" aria-pressed="false" data-node-kind="external" data-node-sublabel="final update" data-node-context="Stakeholder Communication › Verify + close" data-node-card="">
           <title>Resolve · final update · Stakeholder Communication › Verify + close</title>
           <rect x="579" y="589" width="92" height="52" rx="8" class="c-mask"/>
           <rect x="579" y="589" width="92" height="52" rx="8" class="c-external" data-animate="node" style="--step:6" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(591 607) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g data-sigil-anchor="" data-detail-anchor=""><g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(588 600.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="617" y="610.5" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="48">Resolve</text>
-          <text data-detail="context" x="617" y="627" class="t-muted" font-size="8" text-anchor="start" data-card-width="48" textLength="48" lengthAdjust="spacingAndGlyphs">final update</text>
+          </g></g>
+          <text data-node-label="" data-detail-anchor="" x="608" y="610.5" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="57">Resolve</text>
+          <text data-detail="context" x="585" y="627" class="t-muted" font-size="8" text-anchor="start" data-card-width="80">final update</text>
         </g>
 
         <g id="node-update" data-node-id="update" data-node-label="Status Update" tabindex="0" role="button" aria-label="Focus Status Update, impact + ETA, Stakeholder Communication › Triage + mitigate" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="impact + ETA" data-node-context="Stakeholder Communication › Triage + mitigate" data-node-card="">
           <title>Status Update · impact + ETA · Stakeholder Communication › Triage + mitigate</title>
           <rect x="384" y="589" width="92" height="52" rx="8" class="c-mask"/>
           <rect x="384" y="589" width="92" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(396 607) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g data-sigil-anchor="" data-detail-anchor=""><g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(393 600.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="422" y="610.5" class="t-primary" font-size="10.7" font-weight="600" text-anchor="start" data-card-width="48" textLength="48" lengthAdjust="spacingAndGlyphs">Status Update</text>
-          <text data-detail="context" x="422" y="627" class="t-muted" font-size="8" text-anchor="start" data-card-width="48" textLength="48" lengthAdjust="spacingAndGlyphs">impact + ETA</text>
+          </g></g>
+          <text data-node-label="" data-detail-anchor="" x="413" y="610.5" class="t-primary" font-size="10.7" font-weight="600" text-anchor="start" data-card-width="57" textLength="57" lengthAdjust="spacingAndGlyphs">Status Update</text>
+          <text data-detail="context" x="390" y="627" class="t-muted" font-size="8" text-anchor="start" data-card-width="80">impact + ETA</text>
         </g>
 
         <g id="node-escalate" data-node-id="escalate" data-node-label="Escalate" tabindex="0" role="button" aria-label="Focus Escalate, specialist, Escalation + Rollback › If impact persists › Triage + mitigate" aria-pressed="false" data-node-kind="security" data-node-sublabel="specialist" data-node-context="Escalation + Rollback › If impact persists › Triage + mitigate" data-node-card="">
           <title>Escalate · specialist · Escalation + Rollback › If impact persists › Triage + mitigate</title>
           <rect x="394" y="713" width="72" height="52" rx="8" class="c-mask"/>
           <rect x="394" y="713" width="72" height="52" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(403 733) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g data-sigil-anchor="" data-detail-anchor=""><g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(403 724.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
-          </g>
+          </g></g>
           <text data-node-label="" data-detail-anchor="" x="422" y="734.5" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="38" textLength="38" lengthAdjust="spacingAndGlyphs">Escalate</text>
-          <text data-detail="context" x="422" y="751" class="t-muted" font-size="8" text-anchor="start" data-card-width="38" textLength="38" lengthAdjust="spacingAndGlyphs">specialist</text>
+          <text data-detail="context" x="400" y="751" class="t-muted" font-size="8" text-anchor="start" data-card-width="60">specialist</text>
         </g>
 
         <g id="node-rollback" data-node-id="rollback" data-node-label="Rollback" tabindex="0" role="button" aria-label="Focus Rollback, last good, Escalation + Rollback › If impact persists › Verify + close" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="last good" data-node-context="Escalation + Rollback › If impact persists › Verify + close" data-node-card="">
           <title>Rollback · last good · Escalation + Rollback › If impact persists › Verify + close</title>
           <rect x="579" y="713" width="92" height="52" rx="8" class="c-mask"/>
           <rect x="579" y="713" width="92" height="52" rx="8" class="c-messagebus" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(591 731) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(588 733) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="617" y="734.5" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="48" textLength="48" lengthAdjust="spacingAndGlyphs">Rollback</text>
-          <text data-detail="context" x="617" y="751" class="t-muted" font-size="8" text-anchor="start" data-card-width="48">last good</text>
+          <text data-node-label="" data-detail-anchor="" x="608" y="734.5" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="57">Rollback</text>
+          <text data-detail="context" x="608" y="751" class="t-muted" font-size="8" text-anchor="start" data-card-width="57">last good</text>
         </g>
 
         <!-- Edge labels -->
@@ -8525,9 +8526,14 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           var width = Number(saved ? saved[1] : pill.getAttribute('width'));
           var height = Number(pill.getAttribute('height'));
           var textWidth = 0;
-          try { textWidth = text.getComputedTextLength(); } catch (error) { return; }
+          // Positioned spans share an anchor. The parent advance sums all rows.
+          var lines = text.querySelectorAll(':scope > tspan[x]');
+          try {
+            if (lines.length) lines.forEach(function (line) { textWidth = Math.max(textWidth, line.getComputedTextLength()); });
+            else textWidth = text.getComputedTextLength();
+          } catch (error) { return; }
           if (![x, width, height, textWidth].every(Number.isFinite) || textWidth <= 0) return;
-          var need = Math.max(width, textWidth + 2 * Math.max(4, height * 0.4));
+          var need = Math.max(width, textWidth + 2 * Math.max(4, height / (lines.length || 1) * 0.4));
           var fitX = (x + width / 2 - need / 2).toFixed(2);
           var fitWidth = need.toFixed(2);
           pill.setAttribute('data-sk-orig-pill', [saved ? saved[0] : pill.getAttribute('x'), saved ? saved[1] : pill.getAttribute('width'), fitX, fitWidth].join(' '));
@@ -19600,6 +19606,15 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           owner, key, text, name, original, children: Array.from(text.childNodes),
           length: text.getAttribute('textLength'), adjust: text.getAttribute('lengthAdjust')
         };
+        if (owner.pill?.hasAttribute('data-pill-multiline')) {
+          const pill = owner.pill;
+          field.mask = Object.fromEntries(['x', 'y', 'width', 'height', 'rx', 'style', 'data-pill-multiline']
+            .map(name => [name, pill.getAttribute(name)]));
+          // The editor may first open in Sketch. Save the underlying SVG box.
+          const saved = pill.getAttribute('data-sk-orig-pill')?.split(' ');
+          if (saved) [field.mask.x, field.mask.width] = saved;
+          if (pill.hasAttribute('data-read-pill')) field.noteY = text.nextElementSibling.getAttribute('y');
+        }
         labels.set(text, field);
         owner[key] = field;
         owner.base[key] = original;
@@ -19650,10 +19665,38 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         ruler.font = getComputedStyle(el).font;
         return ruler.measureText(value).width;
       }
+      function fitEditedMask(field, reset) {
+        const { owner: { pill }, text, mask } = field;
+        pill.removeAttribute('data-sk-orig-pill');
+        for (const [name, value] of Object.entries(mask)) restore(pill, name, value);
+        const note = field.noteY && text.nextElementSibling;
+        if (note) restore(note, 'y', reset ? field.noteY : Number(text.getAttribute('y')) + 11);
+        if (reset) return;
+
+        pill.removeAttribute('data-pill-multiline');
+        const center = Number(text.getAttribute('x'));
+        const readWidth = Math.min(Number(mask.width), Math.max(30, Math.ceil(text.getComputedTextLength()) + 12));
+        const width = note ? Math.max(readWidth, Math.ceil(note.getComputedTextLength()) + 12) : readWidth;
+        const height = note ? 27 : 16;
+        const x = center - width / 2;
+        pill.setAttribute('x', x);
+        pill.setAttribute('width', width);
+        pill.setAttribute('y', Number(text.getAttribute('y')) - 11);
+        pill.setAttribute('height', height);
+        pill.setAttribute('rx', height / 2);
+        // The dataflow classification keeps a separate row at full detail.
+        if (note) {
+          pill.style.setProperty('--archify-pill-x', x + 'px');
+          pill.style.setProperty('--archify-pill-w', width + 'px');
+          pill.style.setProperty('--archify-pill-h', height + 'px');
+          pill.style.setProperty('--archify-read-dx', ((width - readWidth) / 2) + 'px');
+        }
+      }
       function fitLabel(field) {
         const { owner, text, length, adjust, key } = field;
         const box = owner.el?.querySelector(':scope > rect.c-mask') || owner.pill || owner.box;
         let limit = Number(text.dataset.cardWidth) || Number(length) || (box && box.width.baseVal.value - (owner.el ? 16 : 8));
+        if (field.mask) limit = Number(field.mask.width) - 12;
         if (owner.el?.hasAttribute('data-waterfall-start')) {
           limit = Number(svg.querySelector('.wf-axis')?.getAttribute('x1')) - Number(text.getAttribute('x')) - 8;
         }
@@ -19687,14 +19730,31 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         const primary = node.label.text;
         if (primary.hasAttribute('data-card-width')) {
           const tag = node.el.querySelector(':scope > text[data-detail="fine"]:not([data-node-step])');
-          if (tag || node.sublabel.added) {
+          const tile = node.el.querySelector(':scope > [data-sigil-anchor]');
+          if (tile || tag || node.sublabel.added) {
             const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
-            if (!node.rows) node.rows = { y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'), tag: tag?.getAttribute('y') };
+            if (!node.rows) node.rows = {
+              y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'),
+              tag: tag?.getAttribute('y'), icon: tile?.firstElementChild.getAttribute('transform')
+            };
             const reset = Boolean(sublabel) === Boolean(node.sublabel.original);
             const scale = Math.min(1, node.card.height.baseVal.value / (tag && sublabel ? 54 : 38));
-            restore(primary, 'y', reset ? node.rows.y : center + (tag && sublabel ? -12 : -4.5) * scale);
-            restore(primary, 'data-detail-anchor', reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : '');
-            if (tag) restore(tag, 'y', reset ? node.rows.tag : center + (sublabel ? 18 : 12) * scale);
+            const firstLine = Number(tag?.querySelector('tspan[x]')?.getAttribute('dy') || 0);
+            const titleOffset = tag && sublabel ? -12 : tag || sublabel ? -4.5 : 4;
+            const y = reset ? node.rows.y : center + titleOffset * scale + firstLine;
+            const anchor = reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : sublabel ? '' : null;
+            restore(primary, 'y', y);
+            restore(primary, 'data-detail-anchor', anchor);
+            if (tile) {
+              restore(tile, 'data-detail-anchor', anchor);
+              // Reading depth owns the wrapper transform, including during edit.
+              const shift = reset ? '' : 'translate(0 ' + (y - node.rows.y) + ') ';
+              restore(tile.firstElementChild, 'transform', shift + node.rows.icon);
+            }
+            if (tag) {
+              const offset = sublabel ? Math.max(18, 9 + Number(tag.getAttribute('font-size'))) : 12;
+              restore(tag, 'y', reset ? node.rows.tag : center + offset * scale);
+            }
             return;
           }
         }
@@ -19749,6 +19809,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (target !== text) text.replaceChildren(target);
         }
         fitLabel(field);
+        if (field.mask) fitEditedMask(field, reset);
         if (owner.pill) restore(owner.pill, 'visibility', value ? owner.visibility : 'hidden');
         if (owner.added && !value) owner.plate.remove();
         if (key === 'sublabel' && owner.label) alignPrimary(owner, value);
@@ -19803,7 +19864,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function setTone(node, before, after) {
         if (!node.paint) {
           node.paint = [];
-          for (const el of node.el.querySelectorAll(':scope > [class]')) {
+          for (const el of node.el.querySelectorAll(':scope > [class], :scope > [data-sigil-anchor] > [class]')) {
             for (const prefix of ['c-', 's-', 't-', 'tree-stack-', 'tl-accent-']) {
               if (el.classList.contains(prefix + before)) node.paint.push({ el, prefix });
             }
@@ -19855,6 +19916,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (before.label !== after.label) {
             if (!owner.label) createEdgeLabel(owner);
             writeLabel(owner.label, after.label);
+            if (owner.label.mask) repaint = true;
             owner.members?.forEach(node => descriptions.add(node));
           }
           if (before.sublabel !== after.sublabel) writeLabel(owner.sublabel, after.sublabel);

@@ -1,3 +1,4 @@
+import { edgeCaptionText } from '../shared/wrapped-lines.mjs';
 import { renderNodeCard } from '../shared/node-card.mjs';
 import { rendererEnv } from '../shared/renderer-context.mjs';
 import { layout } from './architecture-boundaries.mjs';
@@ -30,7 +31,6 @@ import {
   frameChangeBadgePos,
   nodeChangeBadgePos,
   renderChangeBadge,
-  renderChangeEdgePrefix,
   renderChangeLegendSwatch,
 } from '../shared/change-marks.mjs';
 import { routeStrokeWidth } from './routing.mjs';
@@ -69,7 +69,7 @@ export function createArchitectureOutput({
       x: Math.round(rect.x),
       y: Math.round(rect.y),
       width: Math.round(rect.width),
-      height: 14,
+      height: Math.round(rect.height),
       labelAt: [Math.round(rect.lx), Math.round(rect.ly)],
     }));
     return {
@@ -147,13 +147,12 @@ export function createArchitectureOutput({
   function renderConnectionLabel(conn, index) {
     const box = connectionLabelBox(conn);
     if (!box) return '';
-    const label = conn.label;
-    const { fontSize, fit } = connectionLabelTextFit(conn, box.width);
+    const { fontSize, fit } = connectionLabelTextFit(conn, box.width, box.parts);
     const weight = fontSize > 8 ? ' font-weight="500"' : '';
-    const pill = edgeLabelPillAttrs(box.height, conn.variant);
+    const pill = edgeLabelPillAttrs(14, conn.variant);
     return `        <g data-detail="context" ${focusEdgeAttrs(conn.from, conn.to, conn.label, index, conn.id)}${changeEdgeAttrs(changeReview, conn)}>
-          <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="${pill.rx}" class="${pill.className}"/>
-          <text x="${box.lx}" y="${box.ly}" class="${edgeLabelAccent(conn.variant)}" font-size="${fontSize}"${weight}${fit} text-anchor="middle">${renderChangeEdgePrefix(conn)}${esc(label)}</text>
+          <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="${pill.rx}" class="${pill.className}"${box.parts ? ' data-pill-multiline=""' : ''}/>
+          <text x="${box.lx}" y="${box.ly}" class="${edgeLabelAccent(conn.variant)}" font-size="${fontSize}"${weight}${fit} text-anchor="middle">${edgeCaptionText(conn, box)}</text>
         </g>`;
   }
 

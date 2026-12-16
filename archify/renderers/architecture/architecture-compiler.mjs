@@ -4,7 +4,7 @@ import { gridLayout, resolveComponentPos } from './grid.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
-import { minimumNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
+import { cardTextWidth, minimumNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
 import {
   asArray, isFinitePoint, routeBudgetMetrics,
   collectLabelRouteClearance, normalizeRoutePoints,
@@ -331,23 +331,14 @@ export function compileArchitecture(arch, { discoverFixes = true } = {}) {
     const authored = arch.components[index];
     const component = composition.boxes.get(authored.id);
     const [width, height] = authored.size;
-    const nextWidth = Math.ceil(Math.max(
-      width,
-      textUnits(component.label) * 6.6 - 8,
-      minimumNodeTextWidth(component.label, 8) + (width - brandLabelFitWidth(component, width)) + nodeTextFit.horizontalPadding,
-      minimumNodeTextWidth(component.sublabel, componentTextFit.sublabelMinimum) + nodeTextFit.horizontalPadding,
-      minimumNodeTextWidth(component.tag, componentTextFit.tagMinimum) + nodeTextFit.horizontalPadding,
-    ));
-    if (!heightOverflow) return [nextWidth, height];
-    const drilldowns = resolveNodeDrilldowns(component);
-    // Use the fitted row layout at the proposed width. The ordinary baselines
-    // fit vertically at 60px, including when all three text rows are present.
-    for (let nextHeight = Math.ceil(height); nextHeight <= Math.max(60, Math.ceil(height)); nextHeight++) {
-      if (componentTextRows({ ...component, width: nextWidth, height: nextHeight }, drilldowns).fits) {
-        return [nextWidth, nextHeight];
-      }
-    }
-    return null;
+    const probeWidth = Math.max(256, width);
+    const { rows } = componentTextRows({ ...component, width: probeWidth, height: heightOverflow ? 60 : height });
+    const required = (row, font) => row
+      ? cardTextWidth(row.text, font) + probeWidth - row.limit : 0;
+    const nextWidth = Math.ceil(Math.max(width, textUnits(component.label) * 6.6 - 8,
+      required(rows.title, 8), required(rows.sublabel, componentTextFit.sublabelMinimum),
+      required(rows.tag, componentTextFit.tagMinimum)));
+    return [nextWidth, heightOverflow ? Math.max(height, 60) : height];
   }
 
   function hasValidFixedLegendLayout() {

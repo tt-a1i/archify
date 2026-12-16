@@ -132,9 +132,9 @@ ${edge}
       const read = flow.classification ? flowLabelSize({ ...flow, classification: '' }, lines) : null;
       const clip = read ? readLabelClipAttr({ width, height }, read) : '';
       const readPill = read ? readLabelPillAttr({ x, y, width, height }, read) : '';
-      const pill = edgeLabelPillAttrs(height, flow.variant);
+      const pill = edgeLabelPillAttrs(lines?.length > 1 ? 16 : height, flow.variant);
       return `        <g data-detail="context" ${focusEdgeAttrs(flow.from, flow.to, flow.label, index, flow.id)}${changeEdgeAttrs(changeReview, flow)}${clip}>
-          <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${pill.rx}" class="${pill.className}"${readPill}/>
+          <rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${pill.rx}" class="${pill.className}"${readPill}${lines?.length > 1 ? ' data-pill-multiline=""' : ''}/>
           <text x="${lx}" y="${ly}" class="${edgeLabelAccent(flow.variant)}" font-size="8" text-anchor="middle">${text}</text>${classification}
         </g>`;
     }
