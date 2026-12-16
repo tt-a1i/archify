@@ -191,7 +191,10 @@ export function assignRoutes(plan, neighbors) {
   if (!plan.every(edge => assign(edge, 0))) return false;
   // Revisit earlier decisions once their neighbors have been assigned.
   for (let pass = 0; pass < 3; pass++) {
-    if (pass === 2) {
+    // Untangle and shift once right after initial placement so a constrained
+    // hub edge resolves a crossing by nudging a peer instead of pushing an
+    // earlier direct edge onto a detour during pass 0.
+    if (pass === 0 || pass === 2) {
       untangle(plan);
       for (const edge of plan) shiftNeighbor(edge, plan, fixed);
     }

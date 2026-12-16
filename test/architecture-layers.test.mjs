@@ -6,6 +6,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
 import { measuredCrossingPairs } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
+import { layeredPlans } from '../archify/renderers/architecture/layered-placement.mjs';
 import { routeLayers } from '../archify/renderers/architecture/layered-routing.mjs';
 import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
 import { labelPoint } from '../archify/renderers/shared/geometry.mjs';
@@ -226,4 +227,136 @@ test('relocating a two-line caption keeps both baselines within the final mask',
     .reduce((ys, [, dy]) => [...ys, (ys.at(-1) ?? anchor) + Number(dy)], []);
   assert.equal(baselines.length, 2);
   assert.ok(baselines[0] - 10 >= top && baselines[1] + 3 <= top + height);
+});
+
+test('five-column tiers keep short adjacent captions on direct horizontal links', () => {
+  const row = ['a', 'b', 'c', 'd', 'e'];
+  const arch = {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Five columns', quality_profile: 'showcase' },
+    components: [...row, 'm0', 'm1', 'm2', 'm3', 's0', 's1', 's2', 's3'].map(id => ({
+      id, type: 'backend', label: id.toUpperCase(),
+    })),
+    connections: [
+      { from: 'a', to: 'b', label: '发现元数据' },
+      { from: 'b', to: 'c', label: 'List items' },
+      { from: 'c', to: 'd', label: 'Hook 调用' },
+      { from: 'd', to: 'e', label: 'Listen' },
+      { from: 'm0', to: 'a', label: 'Read' }, { from: 'm0', to: 'b', label: 'Read' },
+      { from: 'm1', to: 'c', label: 'Read' }, { from: 'm2', to: 'd', label: 'Read' },
+      { from: 'm3', to: 'e', label: 'Read' },
+      { from: 'a', to: 's0', label: 'Read' }, { from: 'b', to: 's1', label: 'Read' },
+      { from: 'c', to: 's2', label: 'Read' }, { from: 'd', to: 's3', label: 'Read' },
+      { from: 'e', to: 's3', label: 'Read' },
+    ],
+  };
+  const verified = new Set();
+  for (const [, build] of layeredPlans(arch)) {
+    const plan = build();
+    if (!plan) continue;
+    const xs = [...new Set([...plan.boxes.values()].map(b => b.x))].sort((a, b) => a - b);
+    if (xs.length !== 5) continue;
+    const step = xs[1] - xs[0];
+    assert.ok(step - plan.boxes.get('a').width >= 112);
+    for (const edge of arch.connections.slice(0, 4)) {
+      const a = plan.boxes.get(edge.from), b = plan.boxes.get(edge.to);
+      if (a.cy !== b.cy || Math.abs(b.x - a.x) !== step) continue;
+      assert.equal(plan.router.pathFor(edge).points.length, 2, edge.label);
+      verified.add(edge.label);
+    }
+  }
+  assert.deepEqual([...verified].sort(), ['Hook 调用', 'List items', 'Listen', '发现元数据']);
+});
+
+test('compact ranks mirror net right-to-left side-lane layouts without changing topology', () => {
+  const emphasis = { variant: 'emphasis' };
+  const arch = {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'LTR mirror', quality_profile: 'showcase' },
+    components: [
+      { id: 'caller', type: 'external', label: 'Caller' },
+      { id: 'cli', type: 'frontend', label: 'CLI' },
+      { id: 'policy', type: 'security', label: 'Policy' },
+      { id: 'orch', type: 'backend', label: 'Orchestrator' },
+      { id: 'adapt', type: 'backend', label: 'Adapter' },
+      { id: 'acp', type: 'backend', label: 'ACP' },
+      { id: 'mcp', type: 'backend', label: 'MCP' },
+      { id: 'install', type: 'backend', label: 'Install' },
+      { id: 'daemon', type: 'backend', label: 'Daemon' },
+      { id: 'cfg', type: 'database', label: 'Config' },
+      { id: 'prov', type: 'external', label: 'Provider' },
+      { id: 'state', type: 'database', label: 'State' },
+      { id: 'out', type: 'database', label: 'Artifacts' },
+    ],
+    boundaries: [
+      { kind: 'region', label: 'CLI proc', wraps: ['cli', 'policy', 'orch', 'adapt', 'acp'] },
+      { kind: 'region', label: 'Aux proc', wraps: ['mcp', 'install', 'daemon'] },
+    ],
+    connections: [
+      { from: 'caller', to: 'cli', label: 'run', ...emphasis },
+      { from: 'caller', to: 'mcp', label: 'stdio' },
+      { from: 'cli', to: 'policy', label: 'load' },
+      { from: 'cli', to: 'orch', label: 'submit', ...emphasis },
+      { from: 'cli', to: 'daemon', label: 'session' },
+      { from: 'cli', to: 'mcp', label: 'serve' },
+      { from: 'cli', to: 'install', label: 'install' },
+      { from: 'policy', to: 'cfg', label: 'read' },
+      { from: 'mcp', to: 'orch', label: 'invoke' },
+      { from: 'orch', to: 'adapt', label: 'dispatch', ...emphasis },
+      { from: 'orch', to: 'out', label: 'write' },
+      { from: 'adapt', to: 'acp', label: 'acp' },
+      { from: 'adapt', to: 'prov', label: 'spawn', ...emphasis },
+      { from: 'acp', to: 'prov', label: 'rpc' },
+      { from: 'prov', to: 'acp', label: 'cb' },
+      { from: 'daemon', to: 'adapt', label: 'call' },
+      { from: 'daemon', to: 'state', label: 'rw' },
+    ],
+  };
+  const entry = layeredPlans(arch).find(([name]) => name === 'beside-frame-9');
+  assert.ok(entry);
+  const plan = entry[1]();
+  assert.ok(plan);
+  assert.ok(plan.boxes.get('cli').x < plan.boxes.get('prov').x);
+  assert.ok(plan.boxes.get('orch').x < plan.boxes.get('adapt').x);
+});
+
+test('strictly nested boundaries route through layered tiers while partial overlaps fall back', () => {
+  const base = {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Nested', quality_profile: 'showcase' },
+    components: ['cli', 'daemon', 'watch', 'db', 'web', 'cfg', 'ext1', 'ext2'].map(id => ({
+      id, type: id.startsWith('ext') ? 'external' : 'backend', label: id.toUpperCase(),
+    })),
+    connections: [
+      { from: 'ext1', to: 'cli', label: 'cmd' },
+      { from: 'cli', to: 'daemon', label: 'rpc' },
+      { from: 'watch', to: 'daemon', label: 'emit' },
+      { from: 'daemon', to: 'db', label: 'write' },
+      { from: 'cli', to: 'db', label: 'read' },
+      { from: 'web', to: 'db', label: 'query' },
+      { from: 'ext2', to: 'web', label: 'http' },
+      { from: 'daemon', to: 'cfg', label: 'load' },
+    ],
+  };
+  const nested = {
+    ...base,
+    boundaries: [
+      { kind: 'region', label: 'Runtime', wraps: ['cli', 'daemon', 'watch', 'db', 'web', 'cfg'] },
+      { kind: 'security-group', label: 'Daemon', wraps: ['daemon', 'watch'] },
+    ],
+  };
+  const routed = layeredPlans(nested).map(([, build]) => build()).find(Boolean);
+  assert.ok(routed, 'expected a routed layered proposal for strictly nested boundaries');
+  const outer = ['cli', 'db', 'web', 'cfg'].map(id => routed.boxes.get(id).y);
+  const inner = ['daemon', 'watch'].map(id => routed.boxes.get(id).y);
+  assert.ok(Math.max(...inner) < Math.min(...outer) || Math.min(...inner) > Math.max(...outer)
+    || new Set(inner).size === 1);
+  const partial = {
+    ...base,
+    boundaries: [
+      { kind: 'region', label: 'A', wraps: ['cli', 'daemon', 'watch'] },
+      { kind: 'region', label: 'B', wraps: ['daemon', 'watch', 'db'] },
+    ],
+  };
+  assert.deepEqual(layeredPlans(partial), []);
 });

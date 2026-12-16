@@ -10,16 +10,33 @@ function rect(left, top, right, bottom) {
 
 function obstacles(boxes, frames) {
   const cards = [...boxes.values()].map(c => rect(c.x, c.y, c.x + c.width, c.y + c.height));
-  const borders = [];
-  for (const frame of frames) {
+  const entries = frames.map(frame => {
     const group = frame.wraps.map(id => boxes.get(id));
     const { side, top, bottom } = boundaryInsets(frame.pad, true);
-    const x = Math.min(...group.map(n => n.x)) - side;
-    const y = Math.min(...group.map(n => n.y)) - top;
-    const r = Math.max(...group.map(n => n.x + n.width)) + side;
-    const b = Math.max(...group.map(n => n.y + n.height)) + bottom;
-    borders.push(rect(x, y, x, b), rect(r, y, r, b), rect(x, y, r, y), rect(x, b, r, b));
+    return {
+      frame,
+      members: new Set(frame.wraps),
+      x: Math.min(...group.map(n => n.x)) - side,
+      y: Math.min(...group.map(n => n.y)) - top,
+      r: Math.max(...group.map(n => n.x + n.width)) + side,
+      b: Math.max(...group.map(n => n.y + n.height)) + bottom,
+    };
+  });
+  // Mirror containNestedBoundaryFrames so outer nested borders match the final SVG.
+  for (const child of [...entries].sort((a, b) => a.members.size - b.members.size)) {
+    for (const parent of entries) {
+      if (child.members.size >= parent.members.size) continue;
+      if (![...child.members].every(id => parent.members.has(id))) continue;
+      const autoPad = parent.frame.pad === undefined;
+      parent.x = Math.min(parent.x, child.x - 8);
+      parent.y = Math.min(parent.y, child.y - (autoPad ? 24 : 8));
+      parent.r = Math.max(parent.r, child.r + 8);
+      parent.b = Math.max(parent.b, child.b + 8);
+    }
   }
+  const borders = entries.flatMap(({ x, y, r, b }) => [
+    rect(x, y, x, b), rect(r, y, r, b), rect(x, y, r, y), rect(x, b, r, b),
+  ]);
   return { cards, borders, right: Math.max(...cards.map(c => c.right)) + 60 };
 }
 

@@ -88,13 +88,25 @@ export function compactTracks({ channels, sign, gap }, boxes, space) {
   // leaving the opposite end clear for the full caption.
   const pos = t => t.sign > 0 ? t.distance : gap - t.distance;
   const tracks = [...channels.values()].sort((a, b) => (pos(a) - pos(b)) * sign);
-  const placed = [];
-  for (const t of tracks) {
-    const start = boxes.get(t.edge.from).cy + t.start, end = boxes.get(t.edge.to).cy + t.end;
-    const lo = Math.min(start, end), hi = Math.max(start, end);
-    const x = Math.max(20, ...placed.filter(p => p.lo <= hi + 8 && p.hi >= lo - 8).map(p => p.x + 8));
-    if (lo !== hi) placed.push({ lo, hi, x });
-    t.distance = t.labelAtEnd ? x : space - x;
+  const reserve = Math.max(24, ...tracks.map(t => (t.width ?? 0) + 32));
+  const limit = Math.max(20, space - reserve);
+  // Spread parallel tracks when the fixed gap leaves room past the label rail;
+  // tighten progressively back to 8 in crowded corridors.
+  for (const step of [16, 12, 8]) {
+    const placed = [];
+    let maxX = 20;
+    const assigned = tracks.map(t => {
+      const start = boxes.get(t.edge.from).cy + t.start, end = boxes.get(t.edge.to).cy + t.end;
+      const lo = Math.min(start, end), hi = Math.max(start, end);
+      const x = Math.max(20, ...placed.filter(p => p.lo <= hi + step && p.hi >= lo - step).map(p => p.x + step));
+      if (lo !== hi) placed.push({ lo, hi, x });
+      if (x > maxX) maxX = x;
+      return t.labelAtEnd ? x : space - x;
+    });
+    if (maxX <= limit || step === 8) {
+      tracks.forEach((t, i) => { t.distance = assigned[i]; });
+      break;
+    }
   }
 }
 

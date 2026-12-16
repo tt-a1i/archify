@@ -13,7 +13,9 @@ function measure(components, ranks, pitch) {
   const columns = ranks.flat().map(n => n.x);
   const left = Math.min(...columns);
   const cols = Math.ceil(Math.max(...columns) - left + 1);
-  const gap = cols <= 3 ? 194 : cols === 4 ? 158 : cols === 5 ? 74 : 45;
+  // Keep five-column gaps wide enough for short single-line captions (up to
+  // ~84 px plus the 28 px start/arrowhead clearance) without forcing detours.
+  const gap = cols <= 3 ? 194 : cols === 4 ? 158 : cols === 5 ? 112 : 45;
   const width = Math.min(264, Math.floor((1312 - (cols - 1) * gap) / cols / 2) * 2);
   const boxes = tierCards(components, width);
   if (!boxes) return;

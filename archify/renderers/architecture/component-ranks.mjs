@@ -1,6 +1,6 @@
 // A frame occupies consecutive ranks. Unframed callers and dependencies can
 // then sit immediately above and below it, facing the services they use.
-function regions(nodes, frames) {
+function regions(nodes, frames, parentOf = new Map()) {
   if (!frames.length) return [nodes];
   const above = [], below = [];
   for (const node of nodes) {
@@ -10,7 +10,7 @@ function regions(nodes, frames) {
     const source = calls > receives || (calls === receives && node.out.length && (!node.in.length || node.out[0].index > node.index));
     (source ? above : below).push(node);
   }
-  const groups = frames.map(frame => nodes.filter(n => n.frame === frame));
+  const groups = frames.map(frame => nodes.filter(n => n.frame === frame)).filter(group => group.length);
   function priority(group) {
     let score = 0;
     for (const node of group) {
@@ -19,21 +19,62 @@ function regions(nodes, frames) {
     }
     return score;
   }
-  groups.sort((a, b) => Number(b.includes(nodes[0])) - Number(a.includes(nodes[0])) || priority(b) - priority(a));
-  return [above, ...groups, below].filter(group => group.length);
+  const rootOf = frame => {
+    let cur = frame;
+    while (parentOf.has(cur)) cur = parentOf.get(cur);
+    return cur;
+  };
+  // Keep nested sub-frames contiguous inside their outermost boundary so the
+  // outer rectangle never swallows an unrelated node.
+  const byRoot = new Map();
+  for (const group of groups) {
+    const root = rootOf(group[0].frame);
+    if (!byRoot.has(root)) byRoot.set(root, []);
+    byRoot.get(root).push(group);
+  }
+  const clusters = [...byRoot.values()];
+  for (const cluster of clusters) {
+    cluster.sort((a, b) => Number(b.includes(nodes[0])) - Number(a.includes(nodes[0])) || priority(b) - priority(a));
+  }
+  const clusterPriority = cluster => {
+    const members = new Set(cluster.flat());
+    let score = 0;
+    for (const node of members) {
+      score += node.out.filter(n => n.frame && !members.has(n)).length;
+      score -= node.in.filter(n => n.frame && !members.has(n)).length;
+    }
+    return score;
+  };
+  clusters.sort((a, b) => Number(b.some(g => g.includes(nodes[0]))) - Number(a.some(g => g.includes(nodes[0])))
+    || clusterPriority(b) - clusterPriority(a));
+  return [above, ...clusters.flat(), below].filter(group => group.length);
 }
 
 export function architectureGraph(arch) {
   const frames = arch.boundaries ?? [];
   const byId = new Map(arch.components.map(({ id }, index) => [id, { id, index, in: [], out: [] }]));
   if (byId.size !== arch.components.length) return;
-  for (const frame of frames) {
-    if (!frame.wraps?.length) return;
-    for (const id of frame.wraps) {
-      const node = byId.get(id);
-      if (!node || node.frame) return;
-      node.frame = frame;
+  const sets = frames.map(frame => new Set(frame.wraps ?? []));
+  for (let i = 0; i < frames.length; i++) {
+    if (!frames[i].wraps?.length || sets[i].size !== frames[i].wraps.length) return;
+    for (const id of frames[i].wraps) if (!byId.has(id)) return;
+    for (let j = 0; j < i; j++) {
+      let shared = 0;
+      for (const id of sets[i]) if (sets[j].has(id)) shared++;
+      if (shared && (shared === sets[i].size && shared === sets[j].size
+          || shared !== sets[i].size && shared !== sets[j].size)) return;
     }
+  }
+  const innerFirst = frames.map((frame, i) => ({ frame, members: sets[i] }))
+    .sort((a, b) => a.members.size - b.members.size);
+  const parentOf = new Map();
+  for (const { frame, members } of innerFirst) {
+    for (const id of members) {
+      const node = byId.get(id);
+      if (!node.frame) node.frame = frame;
+    }
+    const parent = innerFirst.find(o => o.members.size > members.size && [...members].every(id => o.members.has(id)));
+    if (parent) parentOf.set(frame, parent.frame);
   }
   const links = [];
   for (const edge of arch.connections) {
@@ -54,7 +95,7 @@ export function architectureGraph(arch) {
     n.source = !n.in.length && n.out.length > 0;
     n.sink = !n.out.length && n.in.length > 0;
   }
-  return { nodes, links, groups: regions(nodes, frames) };
+  return { nodes, links, groups: regions(nodes, frames, parentOf), nested: parentOf.size > 0 };
 }
 
 function side(a, b, p) {
@@ -69,10 +110,10 @@ function side(a, b, p) {
 function cost({ nodes, links }, cols, flow, anchor = false) {
   let total = 0;
   for (const n of nodes) {
-    if (n.source) total += 25 * n.y;
-    if (n.index === 0 && !n.sink) total += 85 * n.y;
+    if (n.source) total += (25 + n.out.length * 8) * n.y;
+    if (n.index === 0 && !n.sink) total += (anchor ? 190 : 85) * n.y;
     total += Math.abs(2 * n.x + 1 - cols) * 4;
-    if (!n.index) total += n.x * (anchor ? 27 : 8);
+    if (!n.index) total += n.x * (anchor ? 40 : 8);
   }
   for (let i = 0; i < links.length; i++) {
     const { a, b, repeated, reciprocal, main } = links[i];
@@ -137,7 +178,9 @@ function gatewayBands({ groups, nodes }, lanes, { a, b }) {
   const bands = frameBands(frames, lanes.slice(1), 0, 1);
   const free = nodes.filter(n => !n.frame);
   const tail = free.slice(lanes.length);
-  const height = Math.max(bands.at(-1).at(-1).y, tail.length);
+  const frameBottom = bands.at(-1).at(-1).y;
+  if (tail.length > frameBottom) return;
+  const height = Math.max(frameBottom, tail.length);
   const outside = [...cells(free, lanes, 1, 0), ...cells(tail, [0], height, 1)];
   for (const [y, node] of [a, b].entries()) {
     swap(node, outside.find(p => p.x === 0 && p.y === y));
@@ -149,7 +192,7 @@ function gatewayBands({ groups, nodes }, lanes, { a, b }) {
 
 // Keep outside services beside the frame they serve. A small third frame
 // can also sit beside the other two without breaking its membership.
-function sideBands({ nodes, groups }, lanes, extra, left, mode) {
+function sideBands({ nodes, groups, nested }, lanes, extra, left, mode) {
   const owners = groups.filter(g => g[0].frame);
   if (!owners.length) return;
   const free = nodes.filter(n => !n.frame);
@@ -158,7 +201,7 @@ function sideBands({ nodes, groups }, lanes, extra, left, mode) {
   const top = mode === 'inline' && free.length > 1 ? []
     : free.filter(n => !n.index || (n.source && n.out.length > 1));
   const side = free.filter(n => !top.includes(n));
-  if (!side.length && owners.length >= 3) {
+  if (!side.length && !nested && owners.length >= 3) {
     const small = [...owners].sort((a, b) => a.length - b.length)[0];
     if (small.length * 4 > nodes.length) return;
     owners.splice(owners.indexOf(small), 1);
@@ -179,7 +222,10 @@ function sideBands({ nodes, groups }, lanes, extra, left, mode) {
     bands.push(cells(group, inside, height, y));
     y += height;
   }
-  bands.push(cells(side, outside, Math.max(y - start, Math.ceil(side.length / outside.length)), start));
+  // Avoid stranding a tiny frame above a deep hollow void flanked by tall side columns.
+  const sideHeight = Math.ceil(side.length / outside.length);
+  if (sideHeight > (y - start) + 2) return;
+  bands.push(cells(side, outside, Math.max(y - start, sideHeight), start));
   return bands;
 }
 
@@ -211,6 +257,19 @@ export function compactRanks(graph, cols, extra, flow, seed, { side, anchor, ent
     const temperature = 60 * (1 - i / steps) ** 2;
     if (score <= previous || random() < Math.exp((previous - score) / temperature)) previous = score;
     else swap(a, b);
+  }
+  // Mirror layouts that settled into net right-to-left flow (preserving exact
+  // planarity, frame membership, and side-lane separation without disturbing
+  // the annealing basin or explicit gateway pinning).
+  if (!entry) {
+    const byId = new Map(result.map(n => [n.id, n]));
+    let flowX = 0;
+    for (const { a, b, reciprocal, main } of graph.links) {
+      if (reciprocal) continue;
+      const dx = byId.get(b.id).x - byId.get(a.id).x;
+      if (dx) flowX += dx * (main ? 3 : 1);
+    }
+    if (flowX < 0) for (const n of result) n.x = cols - 1 - n.x;
   }
   const levels = [...new Set(result.map(n => n.y))].sort((a, b) => a - b);
   return levels.map(y => result.filter(n => n.y === y).sort((a, b) => a.x - b.x));
