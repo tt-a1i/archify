@@ -90,9 +90,9 @@ export function edgeCaptionBox(edge, [lx, ly], { wrap = true } = {}) {
   return { x: lx - width / 2, y: ly - 10 - extra / 2, width, height: 14 + extra, lx, ly, parts };
 }
 
-export function edgeCaptionText(edge, box) {
+export function edgeCaptionText(edge, box, leading = 11) {
   const prefix = renderChangeEdgePrefix(edge);
   if (!box.parts) return prefix + esc(edge.label);
   return box.parts.map((part, i) =>
-    `<tspan x="${box.lx}" dy="${i ? 11 : -(box.parts.length - 1) * 5.5}">${i ? '' : prefix}${esc(part)}</tspan>`).join('');
+    `<tspan x="${box.lx}" dy="${i ? leading : -(box.parts.length - 1) * leading / 2}">${i ? '' : prefix}${esc(part)}</tspan>`).join('');
 }

@@ -177,7 +177,8 @@ export function createArchitectureValidator({
       const card = showcase || auto ? componentTextRows(c, resolveNodeDrilldowns(c)) : null;
       const labelAvailableW = card?.rows.title.limit ?? c.width;
       const authoredLabelW = textUnits(c.label) * 6.6;
-      const estLabelW = card ? cardTextWidth(c.label, 8) : authoredLabelW;
+      const titleLines = card?.rows.title.parts ?? [c.label];
+      const estLabelW = card ? Math.max(...titleLines.map(line => cardTextWidth(line, 8))) : authoredLabelW;
       if ((card && estLabelW > labelAvailableW) || (!inferredSize && authoredLabelW > c.width + 8)) {
         const minimumExplicitWidth = Math.ceil(Math.max(authoredLabelW - 8,
           card ? estLabelW + Math.max(44, c.width - labelAvailableW) : 0));
@@ -199,7 +200,7 @@ export function createArchitectureValidator({
         });
         problems.push(message);
       }
-      const brandRailProblem = brandTopRailProblem(c, c.width, 8, 'Component');
+      const brandRailProblem = titleLines.map(label => brandTopRailProblem({ ...c, label }, c.width, 8, 'Component')).find(Boolean);
       if (brandRailProblem) problems.push(brandRailProblem);
       if (showcase && !card.fits) {
         const minimumHeight = Math.max(Math.ceil(c.height + 1), 60);

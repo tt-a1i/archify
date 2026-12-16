@@ -24,6 +24,79 @@ function routeAdjacency(boxes, routes) {
   return { neighbors, outgoing };
 }
 
+// Several members use a common service outside their frame. Face them
+// toward it, with any private continuation directly behind its owner.
+// A connection from beyond the service needs the outside lane so it can
+// reach its branch without cutting across the other service connections.
+export function* sharedFrameFanCandidates({ boxes, routes, titles }, pairs) {
+  const { neighbors, outgoing } = routeAdjacency(boxes, routes);
+  const cards = [...boxes.values()];
+  const peers = card => [...neighbors.get(card.id)].map(id => boxes.get(id));
+  const crossed = new Set(pairs.flat());
+  const framed = new Set(titles.boundaries.flatMap(frame => frame.wraps));
+  for (const frame of titles.boundaries) {
+    const members = cards.filter(card => frame.wraps.includes(card.id));
+    if (members.length < 3 || members.length !== frame.wraps.length) continue;
+    for (const hub of cards) {
+      const hubAbove = hub.y + hub.height <= frame.y;
+      if (!hubAbove && hub.y < frame.y + frame.height) continue;
+      const front = members.filter(card => neighbors.get(hub.id).has(card.id));
+      if (front.length < 3) continue;
+      const back = members.filter(card => !front.includes(card));
+      const attached = back.map(card => peers(card).filter(peer => front.includes(peer)));
+      if (attached.some(row => row.length !== 1)) continue;
+      const beyond = peer => hubAbove ? peer.cy < hub.y : peer.cy > hub.y + hub.height;
+      const outside = card => peers(card).find(beyond);
+      // Use the order of the other incoming lanes. A bypass near the hub's
+      // center can still be the leftmost entry into the group.
+      const entries = peers(hub).filter(beyond).map(card => card.cx);
+      const split = entries.length < 2 ? hub.cx : (Math.min(...entries) + Math.max(...entries)) / 2;
+      const lane = card => {
+        const peer = outside(card);
+        return peer ? (peer.cx < split ? -1 : 1) : 0;
+      };
+      // No branch can move outside the others if all follow the same lane.
+      if (new Set(front.map(lane)).size < 2) continue;
+      if (![...crossed].some(({ from, to }) => front.some(card => {
+        const peer = outside(card);
+        return peer && ((card.id === from && peer.id === to) || (card.id === to && peer.id === from));
+      }))) continue;
+      const ends = cards.filter(card => !framed.has(card.id) && neighbors.get(card.id).size === 1
+        && members.includes(peers(card)[0]) && !outgoing.get(card.id).size);
+      // A local move can leave one terminal stranded on the service side.
+      // Only return it to the opposite side if a terminal row already exists.
+      const terminalRow = ends.filter(card => hubAbove ? card.y >= frame.y + frame.height : card.y + card.height <= frame.y);
+      if (ends.length && !terminalRow.length) continue;
+      const gap = 56;
+      const width = front.reduce((sum, card) => sum + card.width, 0) + gap * (front.length - 1);
+      const top = Math.min(...members.map(card => card.y));
+      const bottom = Math.max(...members.map(card => card.y + card.height));
+      const y = (card, first) => first === hubAbove ? top : bottom - card.height;
+      for (const seed of [front, [...front].reverse()]) {
+        const moved = new Map(boxes);
+        let x = Math.max(Math.min(...members.map(card => card.x)), frame.x + (frame.width - width) / 2);
+        for (const card of seed.sort((a, b) => lane(a) - lane(b))) {
+          moved.set(card.id, move(card, x, y(card, true)));
+          x += card.width + gap;
+        }
+        for (const [i, card] of back.entries()) {
+          const parent = moved.get(attached[i][0].id);
+          moved.set(card.id, move(card, parent.cx - card.width / 2, y(card, false)));
+        }
+        const ownerX = card => moved.get(peers(card)[0].id).cx;
+        let right = -Infinity;
+        for (const card of ends.sort((a, b) => ownerX(a) - ownerX(b))) {
+          const left = Math.max(right + 40, ownerX(card) - card.width / 2);
+          const row = terminalRow.includes(card) ? card : terminalRow[0];
+          moved.set(card.id, move(card, left, row.cy - card.height / 2));
+          right = left + card.width;
+        }
+        yield moved;
+      }
+    }
+  }
+}
+
 // Removing the hub must leave disjoint paths. Walk through the frame edge
 // before ranking them so an exclusive external successor counts too.
 function spineBranches({ boxes, routes, titles }) {

@@ -85,14 +85,14 @@ export function cardLineLayout(height, sublabel, tag) {
 // A title-anchored tile leaves the full next line available on tall cards.
 // Choose one column for all secondary rows, including the fine-detail tag.
 export function nodeLabelLayout(node, fonts, {
-  icon = node.icon, maxTileScale = 1, drilldowns = resolveNodeDrilldowns(node), source = node.sources?.length,
+  alignRows = false, icon = node.icon, maxTileScale = 1, drilldowns = resolveNodeDrilldowns(node), source = node.sources?.length,
 } = {}) {
   const { width, height, label, sublabel, tag, step, brand } = node;
   const { compact, lines, scale, baselines, fits } = cardLineLayout(height, sublabel, tag);
   const center = height / 2;
   const topInset = (brand ? 26 : 0) + (source ? SOURCE_BADGE_FOOTPRINT : 0);
   const drilldownOffset = brand && height < 42 ? 20 : 0;
-  const canStack = (sublabel || tag) && height >= (sublabel && tag ? 56 : 52)
+  const canStack = !alignRows && (sublabel || tag) && height >= (sublabel && tag ? 56 : 52)
     && icon !== 'none' && !step;
   const tileScale = Math.min(maxTileScale, canStack ? 0.75 : 1, height / 46, Math.max(0.25, (width - 16) / 76));
   const badgeSize = Math.round(SIGIL_BADGE_SIZE * tileScale);

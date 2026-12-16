@@ -1,3 +1,6 @@
+import { alignFrameRows, stackFrames } from './compress-frames.mjs';
+import { frameBandPlacements, improvesFrameBands } from './banded-frames.mjs';
+import { reciprocalPair } from './routing-geometry.mjs';
 import { CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS } from '../shared/connector-style.mjs';
 import { hasAuthoredLabelPlacement, connectionLabelBoxAt, routeStrokeWidth } from './routing.mjs';
 import {
@@ -11,17 +14,19 @@ import {
 } from './automatic-placement-candidates.mjs';
 import {
   routeBudgetMetrics, rectsOverlap, labelPoint, frameBorderSegments,
-  segmentRectClearanceWithin, polylineSegments, asArray, isFinitePoint,
+  segmentRectClearanceWithin, segmentIntersectsRect, polylineSegments, asArray, isFinitePoint,
 } from '../shared/geometry.mjs';
-import { spineFanOutCandidates } from './structured-subtree-candidates.mjs';
+import { sharedFrameFanCandidates, spineFanOutCandidates } from './structured-subtree-candidates.mjs';
 import { automaticComponentPositions } from './automatic-placement.mjs';
 import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { cachedCrossingPath } from '../shared/route-shape-cache.mjs';
 import { drawnPathRectClearance, drawnPathViolatesClearance } from '../shared/route-crossings.mjs';
 import { frameLanePlacements } from './frame-lane-placement.mjs';
+import { frameSpinePlacement } from './frame-spine.mjs';
+import { frameAttachmentLanes, frameReturnPlacements, sharedHubPlacement } from './frame-attachment-lanes.mjs';
 import { labelBesideStraightShaft, facingLabelSpacingCandidate, sideCardPortPreferences } from './label-spacing-placement.mjs';
 import { junctionCandidates, denseTerminalCandidates } from './junction-placement.mjs';
-import { sharedFrameTargetPlacements } from './frame-attachment-placement.mjs';
+import { peripheralFramePlacement, sharedFrameTargetPlacements } from './frame-attachment-placement.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import {
   hasAutomaticRouteGeometry, frameEnclosures, frameConflicts, meetsDesktopTextFloor, labelProblems,
@@ -84,6 +89,138 @@ export function createPlacementPasses({
     return { width: minWidth, height: minHeight, area: minWidth * minHeight };
   }
 
+  // Compare a coordinated frame order with the original projected layout
+  // before spending the local move allowance on one endpoint at a time.
+  function orderedFramePlacement(initial, pairs) {
+    if (!inferredStructure || components.size > 20 || connections.length > 28 || pairs.length < 2) return;
+    // A single entry into an otherwise independent group gives its members
+    // no competing external peers to order against.
+    if (!initial.titles.boundaries.some(({ wraps }) => {
+      const attached = new Set();
+      for (const { from, to } of connections) {
+        if (wraps.includes(from) !== wraps.includes(to)) attached.add(wraps.includes(from) ? from : to);
+      }
+      return attached.size > 1;
+    })) return;
+    const positions = automaticComponentPositions(placementInput, undefined, { orderFrames: true });
+    const moved = new Map(sizedComponents.map(([component, size]) =>
+      [component.id, measureComponent(component, size, positions)]));
+    return tryFrameOrder(initial, pairs, { moved });
+  }
+
+  // A path may miss every component but still run through a group it
+  // never visits. Ignore contacts within the rounded border of the frame.
+  function crossesUnrelatedFrame({ routes, titles }) {
+    return routes.some(({ relation: { from, to }, points }) => titles.boundaries.some(frame =>
+      !frame.wraps.includes(from) && !frame.wraps.includes(to)
+      && polylineSegments(points).some(segment => segmentIntersectsRect(segment, frame, -CONNECTOR_CORNER_RADIUS))));
+  }
+
+  function frameLayout(moved, maxArea) {
+    const raw = boundsFor(moved);
+    if (frameConflicts(moved, raw) || !cardsHaveClearance(moved)) return;
+    const boxes = refitBoxesToMargin(moved, raw);
+    const bounds = boundsFor(boxes);
+    if (minimumFinalViewBox(boxes, bounds).area > maxArea) return;
+    return { boxes, bounds };
+  }
+
+  function adoptFrameLayout({ boxes, bounds, candidate, next }) {
+    state.router = candidate;
+    state.rawBoundaries = bounds;
+    for (const [id, box] of boxes) components.set(id, box);
+    return next;
+  }
+
+  function tryFrameOrder(initial, pairs, { moved, routingOptions, avoidTransit }) {
+    if ([...moved].every(([id, box]) => Math.abs(box.x - components.get(id).x) < 1
+        && Math.abs(box.y - components.get(id).y) < 1)) return;
+    const frame = frameLayout(moved, initial.viewBox[0] * initial.viewBox[1]);
+    if (!frame) return;
+    const { boxes, bounds } = frame;
+    const baseline = measureCandidateScene(initial, pairs);
+    const checkLabels = candidateLabelCheck(finishAutomaticLabels(initial),
+      placed => drawnLabelProblems(placed, { allowOwnShaftMask: true, checkTitleStrokes: true }));
+    // A rejected frame order must not displace a local repair at the end
+    // of the ordinary routing allowance.
+    state.routedFrameLaneCandidates += 1;
+    const proposal = evaluateCandidateScene(boxes, {
+      bounds, routingOptions, checkLabels, checkEnclosures: true,
+      earlyReject: true, checkDesktopFloor: true, tryIncidentRepairs: true,
+    });
+    if (!proposal || proposal.crossings.length || proposal.bends > baseline.bends
+        || (avoidTransit && crossesUnrelatedFrame(proposal.next))
+        || proposal.spans.length > baseline.spans.length * 0.95 || proposal.area > baseline.area
+        || exceedsRouteBudget(baseline.budget, proposal.budget) || !proposal.isValid()) return;
+    return adoptFrameLayout({ ...frame, ...proposal });
+  }
+
+  // Use the same frame and card clearances as the two-frame order pass.
+  // Explore a few complete routings without consuming local repair slots.
+  function fitFrameBands(initial, pairs, fitWidth = false) {
+    if (!state.rawBoundaries.length || components.size > 20 || connections.length > 28
+      || (!fitWidth && pairs.length < 4 && initial.viewBox[1] <= 880)) return;
+    const baseline = measureCandidateScene(initial, pairs);
+    const checkLabels = next => !drawnLabelProblems(next, {
+      allowOwnShaftMask: true, checkDrawnOwnership: true, checkTitleStrokes: true,
+    }).size;
+    let best, attempts = 0;
+    function* plans() {
+      if (fitWidth) return yield* alignFrameRows(initial, connections);
+      yield* frameBandPlacements(initial, connections);
+      if (qualityProfile !== 'showcase' || pairs.length < 4) return;
+      let retried = false;
+      for (const plan of stackFrames(initial, connections, placementInput.components)) {
+        const previous = best;
+        yield plan;
+        // A return path may detour around an already straight request.
+        // Try separating the pair only on a validated layout, and keep
+        // the original candidate if moving the ports hurts another route.
+        if (!retried && best !== previous && best.next.routes.some(({ relation, points }) =>
+          points.length > 2 && connections.some(c => reciprocalPair(c, relation)))) {
+          retried = true;
+          yield { ...plan, routingOptions: { separateRuns: true } };
+        }
+      }
+    }
+    for (const plan of plans()) {
+      const { moved, routingOptions, fold } = plan;
+      const frame = frameLayout(moved, baseline.area * (fold || plan.sides ? 1.25 : 1));
+      if (!frame) continue;
+      if (++attempts > 6) break;
+      state.routedFrameLaneCandidates++;
+      const proposal = evaluateCandidateScene(frame.boxes, {
+        bounds: frame.bounds, routingOptions, checkLabels, checkEnclosures: true, checkRoundedComponents: true,
+        earlyReject: true, checkDesktopFloor: true, tryIncidentRepairs: true, countAllCrossings: true,
+      });
+      if (!proposal) continue;
+      const count = proposal.crossings.reduce((sum, pair) => sum + pair[2], 0);
+      if (fitWidth) {
+        // A readable layout can spend a few extra corners, but should
+        // never add crossings or sprawl onto a larger canvas.
+        if (count > pairs.length || proposal.bends > baseline.bends + 4
+          || proposal.spans.length > baseline.spans.length * 1.2 || proposal.area > baseline.area) continue;
+      } else if (!improvesFrameBands(proposal, baseline, count, plan, initial.viewBox[1])) continue;
+      const score = [count, Number(crossesUnrelatedFrame(proposal.next)), proposal.budget.maxBends,
+        proposal.bends, -proposal.next.routes.filter(route => route.points.length === 2).length, proposal.spans.length];
+      if (best && !betterScore(score, best.score)) continue;
+      if (!checkLabels(proposal.next)) sceneTools.finishFrameTitles(proposal.next);
+      if (!proposal.isValid()) continue;
+      best = { ...proposal, score, ...frame };
+      if (!count && !fold && !fitWidth) break;
+    }
+    if (!best) return;
+    if (!fitWidth) state.placementSettled = true;
+    return adoptFrameLayout(best);
+  }
+
+  function recoverWideFrames(scene) {
+    if (qualityProfile !== 'showcase' || !inferredStructure || !state.automaticComposition
+      || !state.rawBoundaries.length || meetsDesktopTextFloor(scene)) return;
+    const next = fitFrameBands(scene, measuredCrossingPairs(scene.routes), true);
+    if (next) return { next, candidate: state.router };
+  }
+
   function chooseAutomaticPlacement() {
     if (!auto || arch.meta?.viewBox || components.size > 40 || connections.length > 64 || state.rawBoundaries.length > 24
         || [...components.values()].some(box => box.pos)
@@ -101,6 +238,48 @@ export function createPlacementPasses({
     const sharedNeighborAttemptLimit = 4;
     const small = components.size <= 24 && connections.length <= 36;
     const crossings = measuredCrossingPairs(initial.routes);
+    // Bound speculative work on congested multi-frame plans. Once each
+    // edge averages over four crossing peers, rerouting every column for
+    // cosmetic width changes is expensive. Finish the original labels
+    // and let validation report any remaining conflicts.
+    if (inferredStructure && state.rawBoundaries.length > 1 && connections.length > 24
+        && crossings.length > 2 * connections.length && labelProblems(initial).size > 3) {
+      state.placementSettled = true;
+      return finishAutomaticLabels(initial);
+    }
+    const fitted = inferredStructure && fitFrameBands(initial, crossings);
+    if (fitted) return fitted;
+    if (inferredStructure && state.rawBoundaries.length === 2) {
+      const lanes = sharedHubPlacement(initial, connections);
+      const ordered = lanes && tryFrameOrder(initial, crossings, lanes);
+      if (ordered) return ordered;
+      // With branches on both sides, the middle row can exceed the area
+      // budget or place a label between two parallel runs. Try a tighter
+      // row before sending either branch around the entire frame.
+      if (lanes?.paired) {
+        const compact = sharedHubPlacement(initial, connections, { compact: true });
+        const fitted = compact && tryFrameOrder(initial, crossings, compact);
+        if (fitted) return fitted;
+      }
+    }
+    if (inferredStructure && crossings.length && connections.length <= 24) {
+      const placements = state.rawBoundaries.length === 1 ? [frameAttachmentLanes(initial, connections)]
+        : crossings.length >= 2 ? frameReturnPlacements(initial, connections) : [];
+      for (const lanes of placements) {
+        const ordered = lanes && tryFrameOrder(initial, crossings, lanes);
+        if (ordered) return ordered;
+      }
+    }
+    if (state.rawBoundaries.length > 1) {
+      const ordered = orderedFramePlacement(initial, crossings);
+      if (ordered) return ordered;
+      if (small && inferredStructure && state.rawBoundaries.length <= 3
+          && (crossings.length || initial.routes.some(route => route.points.length > 3))) {
+        const axis = frameSpinePlacement(initial, connections);
+        const packed = axis && tryFrameOrder(initial, crossings, axis);
+        if (packed) return packed;
+      }
+    }
     const canShorten = small && !enclosures.length;
     const compactTerminals = largeScene && !state.rawBoundaries.length && !meetsDesktopTextFloor(initial)
       ? compactTerminalPlacement(components, connections) : null;
@@ -219,6 +398,12 @@ export function createPlacementPasses({
       if (state.remainingPlacementRoutes && best.crossings.length) {
         tryCrossingMoves(frameAttachmentCandidates(best.scene.boxes, connections, best.scene.titles.boundaries, best.crossings));
       }
+      // Around a single frame, local moves still have room on all sides.
+      // Keep an improving layout available for the subsequent lane pass.
+      if (state.rawBoundaries.length === 1 && best.router === state.router) {
+        const ordered = orderedFramePlacement(initial, crossings);
+        if (ordered) return ordered;
+      }
     }
     if (canShorten) {
       for (const moved of centeredFanOutCandidates(best.scene)) {
@@ -254,6 +439,10 @@ export function createPlacementPasses({
       if (debt.borderDebt) {
         consider(best.scene.boxes, 0, 'spacing', { frameClearance: 8 });
         if (debt.portDebt) consider(best.scene.boxes, 0, 'spacing', { frameClearance: 8, readablePorts: true });
+      }
+      const peripheral = peripheralFramePlacement(best.scene, layout);
+      if (peripheral && cardsHaveClearance(peripheral)) {
+        consider(refitBoxesToMargin(peripheral, boundsFor(peripheral)), 0, 'fold');
       }
       const unfolded = best;
       for (const moved of foldedChain(unfolded.scene)) {
@@ -565,7 +754,11 @@ export function createPlacementPasses({
       || (checkDesktopFloor && !meetsDesktopTextFloor(composed, undefined, desktopFloorBaseline))
       || (canFinish && !canFinish(composed))
     )) return null;
-    const placed = finishAutomaticLabels(composed, repairFixedCanvas, labelOptions?.(composed));
+    let placed = finishAutomaticLabels(composed, repairFixedCanvas, labelOptions?.(composed));
+    // Keep the reserved ports while trying the opposite side of a crowded shaft.
+    if (routingOptions?.reservedSides && !checkLabels(placed)) {
+      placed = finishAutomaticLabels(placed, repairFixedCanvas, { sideOnly: true });
+    }
     const next = { ...simplifyFinishedComposition(placed, candidate, { tryIncidentRepairs }), routingOptions };
     const crossings = measuredCrossingPairs(next.routes, { countAll: countAllCrossings });
     return { candidate, next, ...measureCandidateScene(next, crossings), isValid: () =>
@@ -648,7 +841,12 @@ export function createPlacementPasses({
     let score = [pairs.length, baseline.routesOverSuggestedBends, before.length];
     const checkLabels = candidateLabelCheck(initial, labelProblems);
     // Keep a separate routing allowance for small framed scenes.
-    for (const boxes of frameLanePlacements(initial, connections, affected, boundsFor).slice(0, frameLaneAttemptLimit)) {
+    // Moving the last card out of the first row can leave that entire
+    // row empty. Reclaim the space before routing and checking the move.
+    const margin = placementOrigin(initial.boxes, frames);
+    for (const moved of frameLanePlacements(initial, connections, affected, boundsFor).slice(0, frameLaneAttemptLimit)) {
+      const boxes = inferredStructure
+        ? refitBoxesToMargin(moved, boundsFor(moved), { margin, minimumShift: layout.margin }) : moved;
       state.routedFrameLaneCandidates += 1;
       const evaluated = evaluateCandidateScene(boxes, {
         repairFixedCanvas: false, checkEnclosures: true, checkLabels, earlyReject: true,
@@ -871,13 +1069,33 @@ export function createPlacementPasses({
     const uncrossedAreaGrowthLimit = 1.08;
     const uncrossedWidthAllowance = 48;
     let current = { next: initial, candidate: initialRouter };
-    if (!state.automaticComposition || !whollyInferred || initial.titles.boundaries.length > 2
+    if (!state.automaticComposition || !whollyInferred || initial.titles.boundaries.length > 4
         || components.size < 5 || components.size > 16 || connections.length < 6 || connections.length > 24
         || connections.some(conn => conn.fromSide !== undefined || conn.toSide !== undefined)) return current;
     const pairs = measuredCrossingPairs(initial.routes);
     if (!pairs.length) return current;
     const baseline = measureCandidateScene(initial, pairs);
     const checkLabels = candidateLabelCheck(initial);
+    if (pairs.length >= 2 && !beforeDirect) {
+      let attempts = 0;
+      for (const boxes of sharedFrameFanCandidates(initial, pairs)) {
+        if (attempts === 2) break;
+        if (!cardsHaveClearance(boxes) || [...boxes.values()].some(box => box.x < layout.margin || box.y < layout.margin)) continue;
+        const bounds = boundsFor(boxes);
+        if (frameConflicts(boxes, bounds) || minimumFinalViewBox(boxes, bounds).area > baseline.area) continue;
+        attempts++;
+        state.routedFrameLaneCandidates++;
+        const proposal = evaluateCandidateScene(boxes, {
+          bounds, checkLabels, checkDesktopFloor: true, checkEnclosures: true, earlyReject: true, tryIncidentRepairs: true,
+        });
+        if (!proposal || proposal.crossings.length || proposal.area > baseline.area || proposal.bends > baseline.bends
+            || proposal.spans.length >= baseline.spans.length || exceedsRouteBudget(baseline.budget, proposal.budget)
+            || !proposal.isValid()) continue;
+        if (current.next === initial || proposal.bends < current.bends
+            || (proposal.bends === current.bends && proposal.spans.length < current.spans.length)) current = proposal;
+      }
+    }
+    if (current.next !== initial || initial.titles.boundaries.length > 2) return current;
     const oldBlocked = beforeDirect && blockedLinkCount(initial);
     const straightened = beforeDirect && new Set(initial.routes.filter((route, i) =>
       baseline.spans.spans[i].bends === 0 && beforeDirect.routes[i].points.length > 2).map(route => route.relation));
@@ -1209,7 +1427,7 @@ export function createPlacementPasses({
   }
 
   return {
-    chooseAutomaticPlacement, fixedCanvasComposition, repairFixedCanvasLabels,
+    chooseAutomaticPlacement, recoverWideFrames, fixedCanvasComposition, repairFixedCanvasLabels,
     simplifyFinishedComposition, candidateLabelCheck, evaluateCandidateScene, alignNearlyFacingCards,
     improveFrameLanes, reserveFacingLabelSpace, compactJunctions, reflowSmallDiagrams,
     reduceDenseCrossings, refineStructuredPlacement, balanceFanOutPlacement, harmonizeColumnWidths,

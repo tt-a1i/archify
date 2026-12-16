@@ -11,7 +11,7 @@ export const checkerPath = path.join(root, 'scripts/check-render-output.mjs');
 // after reviewing changes to an entry point (covered by cli-runner.test.mjs).
 const entryHashes = new Map([
   ['scripts/check-render-output.mjs', '702d1391ff03b1602891eb6a46d4473797595fc470570258b0192b994ae0b195'],
-  ['renderers/architecture/render-architecture.mjs', '5255a1b11cfd7491ff81cd12784b4ee331c5a32a5462887ca1ab190a4daecacf'],
+  ['renderers/architecture/render-architecture.mjs', '5bd9e52f6dd8b55e81f8f376b3ed7fba8cff7d2aaa438500c0c99378d1e32736'],
   ['renderers/class/render-class.mjs', '9e4539ceef324a48e90f49a29b8451d995739123126ce2580f5f3a53b1eeb871'],
   ['renderers/dataflow/render-dataflow.mjs', '411b21763852d2c910a940a8a974c5d9e5cb372c5b801569a2fe43d33d756466'],
   ['renderers/erd/render-erd.mjs', '4a291b8755eac0ecdf055b94b53093e482475f9b8ce920286f192dafdc53d505'],
