@@ -2,6 +2,13 @@ import { isChangeMarked } from '../shared/change-marks.mjs';
 import { nodeTextFit } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
 
+// Both the grid and the router budget space for the same cardinality markers.
+// The 14-unit glyph needs more separation than the shared 14-unit spread.
+export const ERD_PORT_SPACING = 24;
+export const PORT_INSET = 16;
+export const GLYPH_HALF_HEIGHT = 10;
+export const MARKER_GLYPH_WIDTH = 24;
+
 /** Banded grid placement for the ER IR. Not auto-layout: column widths and row
  *  band heights are measured from the boxes the author declares, so the same
  *  spec always produces the same coordinates. */

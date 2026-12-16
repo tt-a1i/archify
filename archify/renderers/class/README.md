@@ -25,8 +25,8 @@ routes instead of writing HTML.
 }
 ```
 
-A type carries its name in `label`, its `kind`, a `row`/`col` grid cell (or an
-absolute `pos`), and optional `sublabel`, `attributes`, `methods`, and `sources`.
+A type carries its name in `label`, its `kind`, and optional `sublabel`,
+`attributes`, `methods`, and `sources`. Positions can be automatic.
 Authors choose the members the explanation needs; a type may show none.
 
 | `kind` | Header | Colour family |
@@ -68,6 +68,13 @@ Unknown relationship endpoints report exact spelling candidates and offer
 `source-confirmed-reference` bundles when the declared types match uniquely and the edits pass verification.
 
 ## Layout
+
+For a first draft, omit `row`, `col` and `pos` on every type. Leave the canvas,
+relationship routes, sides and labels unpinned. The renderer measures the
+cards, keeps related types close and tries to put supertypes above their
+children. `validate class input.json --layout-json` reports the chosen cells
+without modifying the input. To pin any positions, assign a `row` and `col`
+or an absolute `pos` to every type.
 
 `layout.mode: "grid"` (the default) places types by `row`/`col` on the banded
 grid shared with the ERD renderer: each column takes its widest type and each

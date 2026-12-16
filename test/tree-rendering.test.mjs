@@ -1,4 +1,4 @@
-import { runRendererInProcess } from './helpers/cli.mjs';
+import { runCliInProcess, runRendererInProcess } from './helpers/cli.mjs';
 import { failedDiagnostic, fastShowcase } from './helpers/showcase-validation.mjs';
 import { test } from 'node:test';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { canInlineStage } from '../archify/renderers/shared/artifact-stages.mjs';
 import { compileTree } from '../archify/renderers/tree/render-tree.mjs';
 import { compileWaterfall } from '../archify/renderers/waterfall/render-waterfall.mjs';
 import { brandMarkFor, prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
@@ -252,9 +253,12 @@ for (const [name, diagram] of [['small', small], ['large', large]]) {
       (bands.get(node.depth) || bands.set(node.depth, new Set()).get(node.depth)).add(key);
     }
     for (const [depth, keys] of bands) assert.equal(keys.size, 1, `generation ${depth} is not aligned`);
-    // Every link starts at its parent and ends at its child.
+    // Every link starts at the shared parent stem and ends at its child.
+    const stems = new Map();
     for (const edge of report.edges) {
       const [start, end] = [edge.points[0], edge.points.at(-1)];
+      if (stems.has(edge.from)) assert.deepEqual(start, stems.get(edge.from));
+      stems.set(edge.from, start);
       const parent = byId.get(edge.from);
       const child = byId.get(edge.to);
       if (down) {
@@ -265,6 +269,21 @@ for (const [name, diagram] of [['small', small], ['large', large]]) {
     }
   });
 }
+
+test('tree: a straight middle child shares the exact parent stem with both siblings', () => {
+  const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8');
+  const diagram = {
+    schema_version: 1, diagram_type: 'tree', meta: { title: 'Files' }, layout: { direction: 'right' },
+    nodes: [{ id: 'root', label: 'Files' }, ...['api', 'lib', 'test'].map(id => ({ id, label: id, parent: 'root' }))],
+  };
+  const { edges, nodes } = compileTree(diagram, { template }).buildLayoutReport();
+  const root = nodes.find(node => node.id === 'root');
+  const origin = [root.x + root.width, root.y + root.height / 2];
+  for (const edge of edges) assert.deepEqual(edge.points[0], origin);
+  const middle = edges.find(edge => edge.to === 'lib');
+  assert.equal(middle.points.length, 2);
+  assert.equal(middle.points[1][1], origin[1]);
+});
 
 test('tree: an unbalanced tree places a parent over its own children only', async () => {
   const report = await layoutOf(small);
@@ -455,6 +474,99 @@ test('tree: authored collapsed state is a Viewer default, not a removal from the
   assert.match(html, /data-tree-toggle="viewer"[^>]*data-tree-initially-collapsed=""/);
   assert.match(html, /data-node-id="v_tree"/);
   assert.doesNotMatch(html.match(/<svg\b[\s\S]*?<\/svg>/)[0], /data-tree-hidden=""/);
+});
+
+test('tree: automatic Showcase reflow shortens a tall fan and respects a pinned direction', async () => {
+  const cwd = createScratchDirectory(path.join(os.tmpdir(), 'archify-tree-reflow-'));
+  const diagram = {
+    schema_version: 1, diagram_type: 'tree', meta: { title: 'Files', quality_profile: 'showcase' },
+    nodes: [{ id: 'root', label: 'Project' }, ...Array.from({ length: 6 }, (_, index) => ({
+      id: 'dir' + index, label: 'Directory ' + index, parent: 'root',
+    }))],
+  };
+  async function layoutOfDraft(layout) {
+    fs.writeFileSync(path.join(cwd, 'tree.json'), JSON.stringify({ ...diagram, layout }));
+    const result = await runRendererInProcess([renderer, 'tree.json', '--layout-json'], {
+      cwd, env: { ...process.env, ARCHIFY_AUTOMATIC_REFLOW: '1' },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  }
+  const automatic = await layoutOfDraft();
+  const pinned = await layoutOfDraft({ direction: 'down' });
+  assert.equal(pinned.direction, 'down');
+  assert.ok(automatic.viewBox[1] < pinned.viewBox[1]);
+  assert.deepEqual(automatic.edges.map(e => [e.from, e.to]), pinned.edges.map(e => [e.from, e.to]));
+});
+
+test('tree: inline and subprocess delivery recover the same CJK text on a fixed canvas', {
+  skip: Object.hasOwn(process.env, 'ARCHIFY_CHROME') ? false : 'Set ARCHIFY_CHROME for measured glyph recovery',
+}, async () => {
+  const cwd = createScratchDirectory(path.join(os.tmpdir(), 'archify-tree-cjk-'));
+  const label = '訂單處理'.repeat(4);
+  const diagram = {
+    schema_version: 1, diagram_type: 'tree', meta: { title: 'Orders', output: 'tree.html', viewBox: [650, 300] },
+    layout: { direction: 'right' },
+    nodes: [{ id: 'root', label }, { id: 'child', label, parent: 'root' }],
+  };
+  // The conservative two-unit estimate cannot fit. Equality alone could
+  // otherwise pass without either delivery exercising glyph recovery.
+  assert.throws(() => compileTree(diagram), error => error.archifyDiagnostics?.[0].code === 'tree/canvas-overflow');
+  fs.writeFileSync(path.join(cwd, 'tree.json'), JSON.stringify(diagram));
+  const env = { ...process.env, ARCHIFY_CLI_SUBPROCESS: '0', NODE_OPTIONS: '', ARCHIFY_CHECK_MAX_BUFFER: '' };
+  assert.ok(canInlineStage(renderer, env));
+  const unavailable = await runRendererInProcess([renderer, 'tree.json', 'unmeasured.html'], {
+    cwd, env: { ...env, ARCHIFY_CHROME: '' },
+  });
+  assert.equal(unavailable.status, 1);
+  assert.match(unavailable.stderr, /tree\/canvas-overflow/);
+  assert.ok(!fs.existsSync(path.join(cwd, 'unmeasured.html')));
+  async function deliver(name, env) {
+    const result = await runCliInProcess(['deliver', 'tree', 'tree.json', name, '--json'], { cwd, env });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    return fs.readFileSync(path.join(cwd, name), 'utf8');
+  }
+  const inline = await deliver('inline.html', env);
+  const child = await deliver('subprocess.html', { ...env, ARCHIFY_CLI_SUBPROCESS: '1' });
+  assert.match(inline, /<svg viewBox="0 0 650 300"/);
+  assert.equal(inline.split('>' + label + '</tspan>').length - 1, 2);
+  assert.ok(inline === child, 'delivery must produce byte-identical HTML');
+});
+
+test('tree: long paths wrap at separators while preserving every segment', () => {
+  function linesFor(sublabel) {
+    const svg = compileTree({
+      ...small, layout: { nodeW: 160, nodeMaxW: 160 },
+      nodes: [{ id: 'root', label: 'Source', sublabel }],
+    }).renderSvg();
+    const text = svg.match(/<text [^>]*tree-sublabel[^>]*>(.*?)<\/text>/)[1];
+    return [...text.matchAll(/<tspan [^>]*>(.*?)<\/tspan>/g)].map(match => match[1]);
+  }
+  for (const separator of ['/', '.', '·']) {
+    const sublabel = ['packages', 'runtime', 'Serializers'].join(separator);
+    const lines = linesFor(sublabel);
+    assert.equal(lines.join(''), sublabel);
+    assert.ok(lines.length > 1 && lines.slice(0, -1).every(line => line.endsWith(separator)), JSON.stringify(lines));
+  }
+  assert.deepEqual(linesFor('Supported formats .markdown'), ['Supported formats', '.markdown']);
+});
+
+test('tree: use shared column width to keep sublabel tokens intact in two lines', () => {
+  const svg = compileTree({
+    ...small, layout: { direction: 'right' },
+    nodes: [
+      { id: 'root', label: 'Root' },
+      { id: 'formats', parent: 'root', label: 'Formats', sublabel: 'Notebook / SVG / 证书 / 描述文件 / 字体' },
+      { id: 'text', parent: 'root', label: 'Text', sublabel: '53 种语言 + 纯文本；diff / log' },
+      { id: 'wide', parent: 'root', label: 'ApplicationConfiguration' },
+    ],
+  }).renderSvg();
+  const sublabels = [...svg.matchAll(/<text [^>]*tree-sublabel[^>]*>(.*?)<\/text>/g)]
+    .map(([, text]) => [...text.matchAll(/<tspan [^>]*>(.*?)<\/tspan>/g)].map(match => match[1]));
+  assert.deepEqual(sublabels, [
+    ['Notebook / SVG /', '证书 / 描述文件 / 字体'],
+    ['53 种语言 +', '纯文本；diff / log'],
+  ]);
 });
 
 test('tree: long labels wrap between words instead of overflowing', async () => {
@@ -889,6 +1001,11 @@ test('tree: wide sibling fans skip stacked junction discovery without cubic memb
   assert.ok(right.elapsed < 1500, `600 rightward leaves took ${right.elapsed}ms`);
   const dots = branchJunctions(right.svg);
   assert.ok(dots.length > 500, `rightward branch dots: ${dots.length}`);
-  const maxKeys = Math.max(...dots.map((dot) => tagAttr(dot, 'data-junction-keys').split(' ').filter(Boolean).length));
-  assert.equal(maxKeys, 599);
+  // The straight branch shares the parent's fractional baseline, so
+  // every branch belongs to the first junction on the common stem.
+  const keys = treeEdges(right.svg).map(edge => tagAttr(edge, 'data-edge-key'));
+  assert.equal(keys.length, 600);
+  const trunk = dots.map(dot => tagAttr(dot, 'data-junction-keys').split(' ').filter(Boolean))
+    .reduce((largest, group) => group.length > largest.length ? group : largest);
+  assert.deepEqual(trunk.sort(), keys.sort());
 });

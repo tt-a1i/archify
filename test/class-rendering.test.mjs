@@ -233,7 +233,12 @@ test('class: type separation leaves enough room for markers on the shared target
   };
   const original = await validate(diagram);
   const issue = failedDiagnostic(original, 'class/type-overlap');
-  assert.deepEqual(original.diagnostics.map(({ code }) => code), ['class/type-overlap']);
+  // The overlap blocks b's direct path. Both arrows then enter c from
+  // the right, even though b originally faced its top edge.
+  assert.deepEqual(original.diagnostics.map(({ code }) => code), ['class/type-overlap', 'layout/marker-capacity']);
+  const shared = failedDiagnostic(original, 'layout/marker-capacity');
+  assert.equal(shared.evidence.type, 'c');
+  assert.equal(shared.evidence.side, 'right');
 
   const candidate = clone(diagram);
   candidate.types[1].pos = [208, 100];
@@ -818,6 +823,24 @@ test('class: shared grid preserves integer-column positions for ERD callers', ()
   const entities = [{ row: 0, col: 0, width: 240, height: 60 }, { row: 0, col: 2, width: 120, height: 60 }];
   const bands = bandedLayout(entities, grid);
   assert.deepEqual(entities.map((entity) => resolveEntityPos(entity, grid, bands)), [[32, 40], [384, 40]]);
+});
+
+test('class: wrapped annotations keep identifiers together at member and parameter boundaries', async () => {
+  const { svg, status, stderr } = await render({
+    ...small,
+    types: [{
+      id: 'orders', kind: 'class', label: 'Orders', row: 0, col: 0, width: 200,
+      attributes: [{ name: 'pending_invoice', type: 'InvoiceRecord', visibility: 'private' }],
+      methods: [{ name: 'update', parameters: 'items: List[InventoryItem]', returns: 'void' }],
+    }],
+    relationships: [],
+  });
+  assert.equal(status, 0, stderr);
+  const lines = [...svg.matchAll(/<text [^>]*data-class-member="[^"]+"[^>]*>(.*?)<\/text>/g)]
+    .map(match => match[1].replace(/<[^>]+>/g, ''));
+  assert.deepEqual(lines.slice(0, 2), ['pending_invoice:', 'InvoiceRecord']);
+  assert.ok(lines.some(line => line.includes('InventoryItem')), JSON.stringify(lines));
+  assert.equal(lines.slice(2).join('').replace(/\s/g, ''), 'update(items:List[InventoryItem]):void');
 });
 
 test('class: long members wrap inside the box instead of being truncated', async () => {

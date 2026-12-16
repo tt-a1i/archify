@@ -12,14 +12,14 @@ export const checkerPath = path.join(root, 'scripts/check-render-output.mjs');
 const entryHashes = new Map([
   ['scripts/check-render-output.mjs', '3435c53afd9785240dec4e74c0bbf941d8255164f876ea3ad7236cc197326783'],
   ['renderers/architecture/render-architecture.mjs', '5bd9e52f6dd8b55e81f8f376b3ed7fba8cff7d2aaa438500c0c99378d1e32736'],
-  ['renderers/class/render-class.mjs', '9e4539ceef324a48e90f49a29b8451d995739123126ce2580f5f3a53b1eeb871'],
+  ['renderers/class/render-class.mjs', '167933397e6888e075a97ed1068ef910bc85984ace6f2563134b943b49ed29f6'],
   ['renderers/dataflow/render-dataflow.mjs', 'a830d8032faa0d0b87cba9ee040a62e8b770679868a38c5e63291f08acaa4e3f'],
-  ['renderers/erd/render-erd.mjs', '4a291b8755eac0ecdf055b94b53093e482475f9b8ce920286f192dafdc53d505'],
+  ['renderers/erd/render-erd.mjs', '2b75df737648c6577c6072b174bd74981baae351189e492aca76120ebea1c4ce'],
   ['renderers/explainer/render-explainer.mjs', '1134db8370d3660293caf49ae62a0455590992e0e2622583e65eece1e9034ef2'],
   ['renderers/lifecycle/render-lifecycle.mjs', '5e862940b0632e1fb68e07d6b9f9cf4cdbde3342e80c00daf9b5b2a961ea24d9'],
   ['renderers/sequence/render-sequence.mjs', 'a2fa71caededc10b7fafad654c45dd9da42d8eaaeaea8624635e9ac2dc2be146'],
   ['renderers/timeline/render-timeline.mjs', 'b9b1e2c7a843f36673f52bdb32704549755b3e3045157a73358c81601583e5f4'],
-  ['renderers/tree/render-tree.mjs', 'c9fe84b545c4f2a09c6746a1910d595b448881fe1268ed27d911d331e9a17d81'],
+  ['renderers/tree/render-tree.mjs', '46b8caeb8a3d22e2f9814829965f1f890972089c10117c97bd2344f822142b33'],
   ['renderers/waterfall/render-waterfall.mjs', '4da27a121823900b05d5f79fe2505694f72c24ceda207ae9eb4af36dd1c7ddde'],
   ['renderers/workflow/render-workflow.mjs', 'efd49547384f9c5c3a86c728ab22ac94cb091c8e9d9cb92330b3c08b9c218528'],
 ].map(([relative, hash]) => [path.join(root, relative), hash]));
