@@ -81,6 +81,9 @@ export function compositionCost(svg, diagram, metrics) {
   // For architecture, measure what the reader has to trace. Coverage,
   // aspect and quadrant occupancy remain diagnostics. None of them should
   // reward a taller hub or moving a distant leaf into an empty corner.
+  // Workflow also drops the coverage/empty terms so a wider rescue column
+  // cannot outscore a compact multi-column swimlane purely on card area.
+  const workflow = diagram.diagram_type === 'workflow';
   const score = architecture
     ? 24 * crossings + 12 * bends / n + meanEdgeLength / 12 + 10 * Math.max(0, stretch - 1)
       + 5 * parallelBends / Math.max(1, parallelEdges)
@@ -88,8 +91,8 @@ export function compositionCost(svg, diagram, metrics) {
     : 34 * Math.abs(Math.log(aspect / Math.max(1.3, Math.min(1.9, aspect))))
     + 4 * Math.max(0, 12 - minFont) + 24 * crossings + 6 * bends / n
     + 10 * Math.max(0, stretch - 1) + length / (30 * n)
-    + 40 * imbalance + 360 * Math.max(0, 0.3 - coverage) + 14 * discontinuity
-    + 90 * empty ** 2 + 120 * (readability.startLag ?? 0) + 24 * (readability.handoffs ?? 0);
+    + 40 * imbalance + (workflow ? 0 : 360 * Math.max(0, 0.3 - coverage) + 90 * empty ** 2)
+    + 14 * discontinuity + 120 * (readability.startLag ?? 0) + 24 * (readability.handoffs ?? 0);
   return { ...readability, areaPerNode: round(areaPerNode), meanEdgeLength: round(meanEdgeLength), score: round(score), aspect: round(aspect), minFont: round(minFont), crossings, bends,
     stretch: round(stretch), length: round(length), coverage: round(coverage), imbalance: round(imbalance),
     discontinuity: round(discontinuity), columns: new Set([...centers.values()].map(p => Math.round(p[0]))).size };

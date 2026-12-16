@@ -100,3 +100,17 @@ test('standalone showcase compilation rescues a self-loop but cannot discard a l
   assert.equal(pinned.diagnostics[0].subject.edge, 'loop');
   assert.deepEqual(workflow.edges[0].labelAt, [100, 100]);
 });
+
+test('workflowCardRows recenters cached channel card rows and sigil without mutating when height expands', async () => {
+  const { measureChannelCard, workflowCardRows } = await import('../archify/renderers/workflow/workflow-layout.mjs');
+  const card = measureChannelCard({ id: 'entry', type: 'frontend', label: 'Parse', sublabel: 'CLI options' }, 240);
+  const initial = workflowCardRows(card);
+  const initialTitleY = initial.rows.title.y;
+  const initialSigilY = initial.sigil.y;
+  const taller = { ...card, height: card.height + 34 };
+  const shifted = workflowCardRows(taller);
+  assert.equal(shifted.rows.title.y, initialTitleY + 17);
+  assert.equal(shifted.sigil.y, initialSigilY + 17);
+  assert.equal(workflowCardRows(card).rows.title.y, initialTitleY);
+  assert.equal(workflowCardRows(card).sigil.y, initialSigilY);
+});

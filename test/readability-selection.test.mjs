@@ -170,3 +170,27 @@ test('cards under the width floor and a later entry point still fail replay', ()
   assert.deepEqual(visualRegressions({ narrowCards: 0, startLag: 0 }, { narrowCards: 0, startLag: 0.2 }), ['startLag']);
   assert.deepEqual(visualRegressions({ narrowCards: 0, startLag: 0.1 }, { narrowCards: 0, startLag: 0.15 }), []);
 });
+
+test('workflow composition does not let a fat single-column detour outscore a direct multi-column swimlane', () => {
+  const wf = {
+    diagram_type: 'workflow',
+    mainPath: ['a', 'b', 'c'],
+    nodes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+    edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }],
+  };
+  const wide = compositionCost(`<svg viewBox="0 0 900 500">
+    <g data-node-id="a"><rect x="40" y="60" width="120" height="52"/></g>
+    <g data-node-id="b"><rect x="340" y="200" width="120" height="52"/></g>
+    <g data-node-id="c"><rect x="640" y="340" width="120" height="52"/></g>
+    <path data-edge-from="a" data-edge-to="b" data-composition-points="160,86;400,86;400,200"/>
+    <path data-edge-from="b" data-edge-to="c" data-composition-points="460,226;700,226;700,340"/>
+  </svg>`, wf, { rawCrossings: 0 });
+  const fatStack = compositionCost(`<svg viewBox="0 0 600 900">
+    <g data-node-id="a"><rect x="160" y="40" width="280" height="72"/></g>
+    <g data-node-id="b"><rect x="160" y="380" width="280" height="72"/></g>
+    <g data-node-id="c"><rect x="160" y="720" width="280" height="72"/></g>
+    <path data-edge-from="a" data-edge-to="b" data-composition-points="440,76;560,76;560,416;440,416"/>
+    <path data-edge-from="b" data-edge-to="c" data-composition-points="160,416;40,416;40,756;160,756"/>
+  </svg>`, wf, { rawCrossings: 0 });
+  assert.equal(bestComposition([fatStack, wide]), wide);
+});

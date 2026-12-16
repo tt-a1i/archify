@@ -270,3 +270,29 @@ test('already successful automatic and preserved-geometry output keeps exact bas
     assert.equal(digest(JSON.stringify(result.receipt)), receiptHash);
   }
 });
+
+test('auto-layout workflow widens semantic cards to keep single-line titles and aligned subtitles when width fits', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    layout: { mode: 'auto' },
+    meta: { title: 'Single line', output: 'out.html', quality_profile: 'showcase' },
+    lanes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+    mainPath: ['cmd', 'prep', 'run'],
+    nodes: [
+      { id: 'cmd', lane: 'a', type: 'frontend', label: '输入命令', sublabel: 'cli run / review' },
+      { id: 'prep', lane: 'b', type: 'backend', label: '解析配置并预检', sublabel: '范围、调用单、适配器' },
+      { id: 'run', lane: 'b', type: 'backend', label: '并发分发调用', sublabel: '选择单轮或阶段模式' },
+    ],
+    edges: [
+      { from: 'cmd', to: 'prep', label: '进入' },
+      { from: 'prep', to: 'run', label: '执行' },
+    ],
+  };
+  const result = compileWorkflow({ workflow, qualityProfile: 'showcase', twoDimensional: true, layoutFeedback: {} });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  for (const node of result.receipt.nodes) {
+    assert.ok(node.width > 92, `expected ${node.id} wider than 92px, got ${node.width}`);
+    assert.equal(node.height, 52, `expected ${node.id} to stay single-line (52px), got ${node.height}`);
+  }
+});

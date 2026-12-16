@@ -29,10 +29,10 @@ import { validateSchema } from '../shared/validator.mjs';
 import {
   EDGE_LABEL_HEIGHT, GROUP_FRAME_BOTTOM_INSET, GROUP_FRAME_TOP_INSET,
   GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, GROUP_LABEL_MASK_H,
-  HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, canonicalReadableWorkflow,
+  HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, SUBLABEL_CANVAS_LIMIT, canonicalReadableWorkflow,
   blockedLaneEntries, compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
   createWorkflowStepIndexes, documentExemptsInwardGap, fitWorkflowCards, hasAbsoluteWorkflowPins,
-  hasVerticalStack, laneHeaderWidth, measureChannelCard, measureWorkflowNodes, placeGroupCaptions, readableGroupBounds,
+  hasVerticalStack, laneHeaderWidth, measureChannelCard, measureSemanticCard, measureWorkflowNodes, placeGroupCaptions, readableGroupBounds,
   resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, verticalIntervalsOverlap,
   workflowChangeReview, workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
@@ -349,6 +349,21 @@ function compileWorkflowInternal({
       sourceIndexes.nodes.set(card, sourceIndexes.nodes.get(node));
       return card;
     });
+  } else if (inputWorkflow.layout?.mode === 'auto' && workflow.schema_version === 2) {
+    const authored = new Map(asArray(inputWorkflow.nodes).map(n => [n?.id, n]));
+    for (const singleLine of ['all', 'title']) {
+      const wider = workflow.nodes.map(node => {
+        const orig = authored.get(node.id);
+        if (Number.isFinite(orig?.width)) return node;
+        return measureSemanticCard({ ...node, width: undefined, height: Number.isFinite(orig?.height) ? orig.height : undefined }, { singleLine });
+      });
+      if (wider.some((card, i) => card.width > workflow.nodes[i].width)
+          && createReadableLayout({ ...workflow, nodes: wider }, layoutFeedback).defaultViewBoxWidth <= SUBLABEL_CANVAS_LIMIT) {
+        wider.forEach((card, i) => sourceIndexes.nodes.set(card, sourceIndexes.nodes.get(workflow.nodes[i])));
+        workflow.nodes = wider;
+        break;
+      }
+    }
   }
   fitWorkflowCards(workflow, layoutFeedback.cardProbe);
   // Defer suggested edits until the compact pass. A relative label offset

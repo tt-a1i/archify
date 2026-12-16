@@ -1,4 +1,4 @@
-import { stackCardRows } from '../shared/wrapped-lines.mjs';
+import { balancedLines, stackCardRows } from '../shared/wrapped-lines.mjs';
 import { measureBrandTopRailProblem } from '../shared/brand-marks.mjs';
 import {
   changeEdgeLabelExtraWidth, changeLegendEntries, changeReviewFor, reviewLegendEntries,
@@ -217,23 +217,26 @@ const semanticRows = Symbol('measured workflow rows');
 export function measureChannelCard(node, width = 280) {
   const card = { ...node, width, height: node.tag ? 86 : 72 };
   const rows = nodeLabelLayout(card, nodeTextFit, { maxTileScale: 0.75, fullWidthContext: true });
-  card.height = Math.max(card.height, stackCardRows(rows, card.height, 11, 8));
+  card.height = Math.max(card.height, stackCardRows(rows, card.height, 11, 8, balancedLines));
+  rows.measuredHeight = card.height;
   card[semanticRows] = rows;
   return card;
 }
 
-export function measureSemanticCard(node) {
+export function measureSemanticCard(node, { singleLine = false } = {}) {
   const baseHeight = authoredNodeHeight(node);
   const fonts = { ...nodeTextFit, labelMinimum: 11, sublabelMinimum: 8, tagMinimum: 7 };
   const max = MAXIMUM_AUTOMATIC_NODE_WIDTH_PX;
+  const allowWrap = key => !singleLine || (singleLine === 'title' && key !== 'title');
   for (let width = automaticNodeWidth(node) ?? 92; width <= max; width += 4) {
     const layout = nodeLabelLayout({ ...node, width, height: baseHeight }, fonts,
-      { maxTileScale: 0.75, fullWidthContext: true });
+      { maxTileScale: 0.75, fullWidthContext: singleLine !== 'all' || width === max });
     let extra = 0;
     for (const [key, row] of Object.entries(layout.rows)) {
       row.y += extra;
       const exceedsSlot = key === 'sublabel' && minimumNodeTextWidth(row.text, fonts.sublabelMinimum) > availableNodeTextWidth(width);
       if (!row.length && !exceedsSlot) continue;
+      if (width < max && !allowWrap(key)) continue;
       const split = twoLineText(row, row.font, row.font, row.font, /\s+|[，。、；：]|(?<=\p{Script=Han})(?=\p{Script=Han})/gu);
       if (!split) continue;
       split.y += 8.5;
@@ -242,8 +245,11 @@ export function measureSemanticCard(node) {
     }
     const titleLines = layout.rows.title.parts ?? [node.label];
     if (width < max && (Object.values(layout.rows).some(row => row.length)
+        || (singleLine === 'all' && layout.rows.sublabel
+            && minimumNodeTextWidth(layout.rows.sublabel.text, fonts.sublabelMinimum) > availableNodeTextWidth(width))
         || titleLines.some(line => textUnits(line) * 6.8 > width + 6))) continue;
     if (layout.sigil.titleAnchor !== undefined && layout.rows.title.parts) layout.sigil.y += 8.5;
+    else if (layout.sigil.titleAnchor === undefined && extra > 0) layout.sigil.y += extra / 2;
     return { ...node, width, height: baseHeight + extra, [semanticRows]: layout };
   }
 }
@@ -251,7 +257,13 @@ export function measureSemanticCard(node) {
 // Six ranks share the reader width. Use the same 18px tile during
 // measurement and painting, including the wider insets for corner controls.
 export function workflowCardRows(node, fonts = nodeTextFit) {
-  if (node[semanticRows]) return node[semanticRows];
+  const cached = node[semanticRows];
+  if (cached) {
+    if (cached.measuredHeight === undefined || node.height === cached.measuredHeight) return cached;
+    const delta = (node.height - cached.measuredHeight) / 2;
+    const rows = Object.fromEntries(Object.entries(cached.rows).map(([k, r]) => [k, { ...r, y: r.y + delta }]));
+    return { ...cached, rows, sigil: { ...cached.sigil, y: cached.sigil.y + delta }, measuredHeight: node.height };
+  }
   const standard = nodeLabelLayout(node, fonts, { maxTileScale: 0.75 });
   const context = standard.rows.sublabel;
   if (!context?.length) return standard;
