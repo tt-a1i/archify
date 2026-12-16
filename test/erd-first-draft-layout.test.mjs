@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { properSegmentIntersection, rectsOverlap } from '../archify/renderers/shared/geometry.mjs';
 import { closeParallelRuns } from '../archify/renderers/architecture/routing-geometry.mjs';
+import { compileErd } from '../archify/renderers/erd/render-erd.mjs';
 import { routeHugs } from './helpers/route-hugs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -113,6 +114,37 @@ for (const name of ['blog', 'shop', 'warehouse']) {
     assert.equal(check.status, 0, check.stdout);
   });
 }
+
+test('empty ERD waypoints leave the warehouse bypass automatic without changing the input', () => {
+  const diagram = JSON.parse(fs.readFileSync(path.join(fixtures, 'warehouse.erd.json'), 'utf8'));
+  const expected = compileErd(diagram, {}).buildLayoutReport();
+  for (const edge of diagram.relationships) edge.via = [];
+  const original = structuredClone(diagram);
+  const result = compileErd(diagram, {});
+  assert.ok(result.automaticGridFits());
+  assert.deepEqual(result.buildLayoutReport(), expected);
+  assert.deepEqual(diagram, original);
+});
+
+test('a fan with a peer link preserves authored row spacing', () => {
+  const peers = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const diagram = {
+    schema_version: 1, diagram_type: 'erd',
+    meta: { title: 'Fan', quality_profile: 'showcase' },
+    layout: { mode: 'grid', gapY: 52 },
+    entities: ['hub', ...peers].map(id => ({ id, label: id, attributes: [{ name: 'id', type: 'int' }] })),
+    relationships: [...peers.map(to => ({ from: 'hub', to })), { from: 'a', to: 'b' }]
+      .map(edge => ({ ...edge, fromCardinality: 'one', toCardinality: 'many' })),
+  };
+  const result = compileErd(diagram, {});
+  assert.ok(result.automaticGridFits());
+  const { entities } = result.buildLayoutReport();
+  const rows = [...new Set(entities.map(table => table.y))].sort((a, b) => a - b);
+  assert.ok(rows.length > 1);
+  for (const [index, y] of rows.slice(1).entries()) {
+    assert.equal(y - rows[index] - entities[0].height, diagram.layout.gapY);
+  }
+});
 
 for (const [purpose, count, width] of [
   ['a cross-domain foreign key', 7],
@@ -328,6 +360,14 @@ const twoTables = (relationship, extra = {}) => ({
   ],
   relationships: [{ id: 'right_left', from: 'right', to: 'left', fromCardinality: 'many', toCardinality: 'one', ...relationship }],
   ...extra,
+});
+
+test('non-empty ERD waypoints keep the authored detour', () => {
+  const via = [[448, 180], [152, 180]];
+  const diagram = twoTables({ fromSide: 'bottom', toSide: 'bottom', via });
+  const result = compileErd(diagram, {});
+  assert.ok(result.automaticGridFits());
+  assert.deepEqual(result.buildLayoutReport().relationships[0].points.slice(1, -1), via);
 });
 
 test('automatic ERD placement rejects unavoidable crossings at showcase quality', async () => {

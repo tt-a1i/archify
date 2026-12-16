@@ -7,13 +7,20 @@ import { domainOrders } from './domain-placement.mjs';
 
 // The Class and ER schemas admit rows and columns 0 through 12. A partial
 // placement still belongs to the author, including a single coordinate.
-const bands = 13;
+export const MAX_GRID_BANDS = 13;
 const hubDegree = 4;
 
+// The router treats any via array as a complete path, even if it is empty.
+export function withoutEmptyVia(edge) {
+  if (!Array.isArray(edge.via) || edge.via.length) return edge;
+  const { via, ...automatic } = edge;
+  return automatic;
+}
+
 function freeGrid(diagram, boxes) {
-  return !diagram.meta?.viewBox && boxes.length > 0 && boxes.length <= bands * bands
+  return !diagram.meta?.viewBox && boxes.length > 0 && boxes.length <= MAX_GRID_BANDS * MAX_GRID_BANDS
     && boxes.every(box => box.pos === undefined)
-    && (diagram.relationships ?? []).every(edge => !hasAuthoredRouteGeometry(edge.via?.length === 0 ? { ...edge, via: undefined } : edge)
+    && (diagram.relationships ?? []).every(edge => !hasAuthoredRouteGeometry(withoutEmptyVia(edge))
       && !hasAuthoredLabelPlacement(edge) && [edge.fromSide, edge.toSide].every(side => !side || side === 'auto'));
 }
 
@@ -349,7 +356,7 @@ function centreParents(cells, links) {
 function domainCandidates(boxes, links, grid, minCols, maxCols, widthLimit, search) {
   const candidates = new Map();
   const canSwap = (a, b) => a >= 0 && b >= 0 && boxes[a].tag === boxes[b].tag;
-  for (const { order, cols } of domainOrders(boxes, minCols, maxCols, bands, search)) {
+  for (const { order, cols } of domainOrders(boxes, minCols, maxCols, MAX_GRID_BANDS, search)) {
     if (!search) return [assignCells(order, cols)];
     const cost = gridCost(boxes, links, grid, cols, order.length / cols, widthLimit);
     improve(order, cost, canSwap);
@@ -368,7 +375,7 @@ function domainCandidates(boxes, links, grid, minCols, maxCols, widthLimit, sear
 // peers. Keep their own row clear for a direct relationship. Private
 // branches stay in their hub's column, outside the shared corridors.
 function* pairedHubGrids(count, links) {
-  if (count > bands || links.length < count) return;
+  if (count > MAX_GRID_BANDS || links.length < count) return;
   const neighbours = Array.from({ length: count }, () => new Set());
   for (const { from, to } of links) {
     neighbours[from].add(to);
@@ -395,7 +402,7 @@ function* pairedHubGrids(count, links) {
         }
       }
     }
-    if (!grid.includes(undefined) && grid.every(cell => cell.row >= 0 && cell.row < bands)) yield grid;
+    if (!grid.includes(undefined) && grid.every(cell => cell.row >= 0 && cell.row < MAX_GRID_BANDS)) yield grid;
   }
 }
 
@@ -405,7 +412,7 @@ export function placementCandidates(boxes, relationships, grid, minimumFont, max
   const seeds = initialOrders(count, links);
   const widths = boxes.map(box => box.width);
   const limit = font => font * DESKTOP_READER_DIAGRAM_WIDTH / MIN_PROJECTED_NODE_TEXT_PX;
-  const minCols = Math.ceil(count / bands);
+  const minCols = Math.ceil(count / MAX_GRID_BANDS);
   const maxCols = Math.min(count, 5, Math.ceil(Math.sqrt(count * 1.75)));
   const search = canSearchGrid(count, links);
   const tags = boxes.map(box => box.tag).filter(Boolean);
@@ -428,7 +435,7 @@ export function placementCandidates(boxes, relationships, grid, minimumFont, max
     if (cols > Math.max(2, minCols) && leastWidth > limit(maximumFont)) continue;
     const rowsNeeded = Math.ceil(count / cols);
     const spareRow = links.length >= count && count % cols === 0;
-    for (let rows = rowsNeeded; rows <= Math.min(bands, rowsNeeded + Number(spareRow)); rows++) {
+    for (let rows = rowsNeeded; rows <= Math.min(MAX_GRID_BANDS, rowsNeeded + Number(spareRow)); rows++) {
       const cost = gridCost(boxes, links, grid, cols, rows, limit(minimumFont));
       for (const seed of seeds) {
         const order = [...seed.order, ...Array(rows * cols - count).fill(-1)];

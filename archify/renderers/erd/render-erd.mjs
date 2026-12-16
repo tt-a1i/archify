@@ -8,7 +8,7 @@ import { createErdLayout } from './erd-layout.mjs';
 import { createErdRouting } from './erd-routing.mjs';
 import { createErdSvg } from './erd-svg.mjs';
 import { createErdValidation } from './erd-validation.mjs';
-import { selectGridPlan } from './grid-placement.mjs';
+import { MAX_GRID_BANDS, selectGridPlan, withoutEmptyVia } from './grid-placement.mjs';
 import { foldDomains } from './domain-placement.mjs';
 import { fanGrids } from './fan-grid.mjs';
 import { hasAmbiguousRuns } from './branch-lanes.mjs';
@@ -19,6 +19,15 @@ import { meetsDesktopReadabilityFloor } from '../shared/desktop-readability.mjs'
 // Compare complete routed drawings. A failed probe must never replace
 // the original layout or its diagnostic.
 function preferFlowedDomains(tables, selected, compile) {
+  if (selected.hasUnplacedDomains) {
+    // A prime-sized domain may only fit as pairs with a spanning last
+    // row. Require a clear drawing before replacing the failed grid.
+    const cells = foldDomains(tables);
+    if (!cells || cells.some(cell => cell.row >= MAX_GRID_BANDS)) return selected;
+    const folded = compile(cells);
+    folded.refineApproaches();
+    return Number.isFinite(folded.routedGridCost()) ? folded : selected;
+  }
   if (!tables.some(table => table.tag) || selected.canvas[1] <= selected.canvas[0]
       || !selected.automaticGridFits()) return selected;
   const cells = selected.cells.every(cell => cell.col === 0)
@@ -35,6 +44,9 @@ function preferFlowedDomains(tables, selected, compile) {
 }
 
 export function compileErd(er, { template, sourceEvidence, discoverFixes = true, fan, flow, cells = fan?.cells, foldLabels = false, transpose = false, stacked = false }) {
+  if (!cells && Array.isArray(er.relationships)) {
+    er = { ...er, relationships: er.relationships.map(withoutEmptyVia) };
+  }
   const layoutState = createErdLayout({ er, template, sourceEvidence, discoverFixes, cells, fan, flow, foldLabels, transpose, stacked });
   if (layoutState.placements) {
     let selected = selectGridPlan(layoutState.placements, placement =>
@@ -45,11 +57,11 @@ export function compileErd(er, { template, sourceEvidence, discoverFixes = true,
     // A two-column fan can clear the hub without folding any labels or
     // stretching the whole domain into a single vertical stack.
     const alternatives = [...fanGrids(er.entities, selected.relationships, er.layout?.entityW)];
-    if (alternatives.length && !Number.isFinite(selected.fanCost())) {
+    if (alternatives.length && !Number.isFinite(selected.routedGridCost())) {
       let bestFan, bestCost = Infinity;
       for (const fan of alternatives) {
         const candidate = compileErd(er, { template, sourceEvidence, discoverFixes, foldLabels, fan });
-        const cost = candidate.fanCost();
+        const cost = candidate.routedGridCost();
         if (cost < bestCost) {
           bestFan = candidate;
           bestCost = cost;
@@ -80,7 +92,7 @@ export function compileErd(er, { template, sourceEvidence, discoverFixes = true,
     // widths with a common width. Never overwrite an authored width.
     // Keep each domain contiguous. Place the two busiest domains at
     // opposite ends so shared foreign keys can use opposite channels.
-    if (reflow && foldLabels && er.entities.length <= 13 && er.layout?.entityW === undefined
+    if (reflow && foldLabels && er.entities.length <= MAX_GRID_BANDS && er.layout?.entityW === undefined
         && er.entities.every(t => t.width === undefined)
         && selected.relationships.every(e => e.from !== e.to && er.entities.some(t => t.id === e.from)
           && er.entities.some(t => t.id === e.to))) {
@@ -117,7 +129,7 @@ export function compileErd(er, { template, sourceEvidence, discoverFixes = true,
           if (seen.has(key)) continue;
           seen.add(key);
           const retry = compileErd(er, { template, sourceEvidence, discoverFixes, cells, foldLabels, stacked: true });
-          const candidate = retry.fanCost();
+          const candidate = retry.routedGridCost();
           if (candidate < cost) {
             bestStack = retry;
             cost = candidate;
@@ -152,7 +164,7 @@ export function compileErd(er, { template, sourceEvidence, discoverFixes = true,
   });
   relationshipPlan = routingState.buildRelationshipPlan(scene, fan?.reservedSides);
   return {
-    cells, canvas: viewBox,
+    cells, canvas: viewBox, hasUnplacedDomains: layoutState.unlabelableDomains.length > 0,
     get plan() { return relationshipPlan; },
     refineApproaches() {
       relationshipPlan = routingState.separateCrossedBranches(relationshipPlan, scene);
@@ -165,7 +177,7 @@ export function compileErd(er, { template, sourceEvidence, discoverFixes = true,
           probe: true, rejectCrossings: layoutState.showcaseQuality,
         }));
     },
-    fanCost() {
+    routedGridCost() {
       if (!this.automaticGridFits() || hasAmbiguousRuns(relationshipPlan, relationships, layoutState.markerStyleOf)
           || !validationState.sceneGeometryConflicts(relationshipPlan, scene, true).next().done) return Infinity;
       const routes = inspectGridRoutes(relationshipPlan, relationships);

@@ -32,14 +32,18 @@ function pack(groups, cols, maxRows, keep) {
   });
 }
 
-export function* domainOrders(boxes, minCols, maxCols, maxRows, search) {
+function domainMembers(boxes) {
   const domains = new Map();
   for (const [index, box] of boxes.entries()) {
     const key = box.tag || index;
     if (!domains.has(key)) domains.set(key, []);
     domains.get(key).push(index);
   }
-  const groups = [...domains.values()];
+  return [...domains.values()];
+}
+
+export function* domainOrders(boxes, minCols, maxCols, maxRows, search) {
+  const groups = domainMembers(boxes);
   const largestFirst = [...groups].sort((a, b) => b.length - a.length);
   const orders = search ? [largestFirst, groups, [...largestFirst].reverse()] : [largestFirst];
   for (let cols = minCols; cols <= maxCols; cols++) {
@@ -57,18 +61,21 @@ export function* domainOrders(boxes, minCols, maxCols, maxRows, search) {
 
 // A tall domain need not factor into a whole number of rows. Fold the
 // single column into pairs, reserving the full last row for an odd member.
+// If no rectangle fit, group by membership before pairing the tables.
 export function foldDomains(tables, cells) {
-  const ordered = cells.map((cell, index) => ({ ...cell, index, tag: tables[index].tag }))
-    .sort((a, b) => a.row - b.row);
+  const ordered = cells
+    ? tables.map((_, i) => i).sort((a, b) => cells[a].row - cells[b].row)
+    : domainMembers(tables).flat();
   const folded = [];
   let row = 0;
   for (let i = 0; i < ordered.length; row++) {
     const first = ordered[i++];
-    const pair = first.tag && first.tag === ordered[i]?.tag;
-    folded[first.index] = pair ? { row, col: 0 } : { row, col: 0, span: 2 };
-    if (pair) folded[ordered[i++].index] = { row, col: 1 };
+    const tag = tables[first].tag;
+    const pair = tag && tag === tables[ordered[i]]?.tag;
+    folded[first] = pair ? { row, col: 0 } : { row, col: 0, span: 2 };
+    if (pair) folded[ordered[i++]] = { row, col: 1 };
   }
-  return row < cells.length ? folded : null;
+  return row < tables.length ? folded : null;
 }
 
 // Each domain starts below every column it uses. Within a domain, short

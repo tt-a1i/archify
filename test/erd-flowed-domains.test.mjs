@@ -27,21 +27,34 @@ test('uneven domain columns flow independently and preserve fields and relations
   assert.deepEqual(er, original);
 });
 
-test('a prime-sized automatic domain folds into two columns with the last table centred', () => {
-  const er = {
+function inventory(count) {
+  return {
     schema_version: 1, diagram_type: 'erd', meta: { title: 'Inventory', locale: 'en', quality_profile: 'showcase' },
-    entities: Array.from({ length: 7 }, (_, i) => ({
+    entities: Array.from({ length: count }, (_, i) => ({
       id: 'table' + i, label: 'Table ' + i, tag: 'Inventory',
       attributes: Array.from({ length: 5 }, (_, j) => ({ name: 'field' + j, type: 'int' })),
     })),
     relationships: [],
   };
-  const result = compileErd(er, {});
+}
+
+for (const count of [7, 17]) test(`an automatic domain of ${count} tables folds into two columns with the last table centred`, () => {
+  const result = compileErd(inventory(count), {});
+  result.validate();
   assert.ok(result.automaticGridFits());
   const { entities } = result.buildLayoutReport();
-  assert.equal(new Set(entities.map(t => t.row)).size, 4);
+  assert.equal(new Set(entities.map(t => t.row)).size, Math.ceil(count / 2));
+  assert.equal(new Set(entities.map(t => t.col)).size, 2);
   const [left, right, ...rest] = entities;
   assert.ok(left.x < right.x);
   assert.equal(rest.at(-1).x, (left.x + right.x) / 2);
   assert.match(result.renderSvg(), /data-domain-band="Inventory"/);
+});
+
+test('an invalid folded scene preserves the original domain diagnostic', () => {
+  const er = inventory(17);
+  er.relationships.push({ from: 'table0', to: 'missing', fromCardinality: 'one', toCardinality: 'many' });
+  const result = compileErd(er, {});
+  assert.throws(result.validate, error =>
+    error.archifyDiagnostics.some(issue => issue.code === 'erd/domain-not-drawn'));
 });

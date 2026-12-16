@@ -87,7 +87,8 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes, c
   const automatic = !cells && needsGridPlacement(er, inputEntities);
   const baseGrid = erGridLayout(er) ?? (automatic || cells ? DEFAULT_ER_GRID : null);
   // A direct link between adjacent peers needs room for two glyphs.
-  const grid = fan?.extra ? { ...baseGrid, gapY: Math.max(baseGrid.gapY, 2 * MARKER_GLYPH_WIDTH + 8) } : baseGrid;
+  const grid = fan?.extra && er.layout?.gapY === undefined
+    ? { ...baseGrid, gapY: Math.max(baseGrid.gapY, 2 * MARKER_GLYPH_WIDTH + 8) } : baseGrid;
   const qualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE || er.meta?.quality_profile;
   const showcaseQuality = qualityProfile === 'showcase';
   const readerMinimumTextPx = 7.5;
