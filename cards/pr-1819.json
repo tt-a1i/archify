@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1819,
+  "author": "flipcyde101",
+  "title": "Fix success and failure colors in embedded lifecycle previews",
+  "mergedAt": "2026-12-16T01:24:16Z",
+  "mergeCommit": "d05d767fd19068a3e059e58452dfc15ca33dd0bd",
+  "url": "https://github.com/tt-a1i/archify/pull/1819"
+}
