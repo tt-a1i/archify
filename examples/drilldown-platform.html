@@ -6134,6 +6134,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     svg .c-pill-emphasis { stroke: var(--arrow-emphasis); stroke-opacity: 0.4; }
     svg .c-pill-security { stroke: var(--arrow-security); stroke-opacity: 0.4; }
     svg .c-pill-dashed { stroke: var(--arrow-dashed); stroke-opacity: 0.4; }
+    /* Multi-line wrapped labels sit on a borderless canvas mask instead of a tall pill box. */
+    svg rect.c-pill[data-pill-multiline] { stroke: none; }
 
     /* ==========================================================
        CHANGE REVIEW MARKS — authored `change` / `emphasis` on elements.
@@ -7648,25 +7650,25 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <title>Customer Portal · Web / Mobile · Architecture component</title>
           <rect x="50" y="160" width="150" height="70" rx="8" class="c-mask"/>
           <rect x="50" y="160" width="150" height="70" rx="8" class="c-frontend" data-animate="node" style="--step:0" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" data-detail-anchor=""><g transform="translate(59 180.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(59 189) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
-          </g></g>
+          </g>
           <text data-node-label="" data-detail-anchor="" x="79" y="190.5" class="t-primary" font-size="12.4" font-weight="600" text-anchor="start" data-card-width="115">Customer Portal</text>
-          <text data-detail="context" x="56" y="207" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="138">Web / Mobile</text>
+          <text data-detail="context" x="79" y="207" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="115">Web / Mobile</text>
         </g>
 
         <g id="node-core" data-node-id="core" data-node-label="Core API" tabindex="0" role="button" aria-label="Focus Core API, orders / catalog, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="orders / catalog" data-node-context="Architecture component" data-node-card="">
           <title>Core API · orders / catalog · Architecture component</title>
           <rect x="300" y="160" width="160" height="70" rx="8" class="c-mask"/>
           <rect x="300" y="160" width="160" height="70" rx="8" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" data-detail-anchor=""><g transform="translate(309 180.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(309 189) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g></g>
+          </g>
           <text data-node-label="" data-detail-anchor="" x="329" y="190.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="125">Core API</text>
-          <text data-detail="context" x="306" y="207" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="148">orders / catalog</text>
+          <text data-detail="context" x="329" y="207" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="125">orders / catalog</text>
         </g>
 
 <a class="archify-drilldown-link" data-archify-drilldown="1" href="drilldown-integrations.html" aria-label="Integrations">
@@ -7692,12 +7694,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <title>Catalog DB · PostgreSQL · Architecture component</title>
           <rect x="300" y="300" width="160" height="70" rx="8" class="c-mask"/>
           <rect x="300" y="300" width="160" height="70" rx="8" class="c-database" data-animate="node" style="--step:3" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" data-detail-anchor=""><g transform="translate(309 320.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(309 329) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
-          </g></g>
+          </g>
           <text data-node-label="" data-detail-anchor="" x="329" y="330.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="125">Catalog DB</text>
-          <text data-detail="context" x="306" y="347" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="148">PostgreSQL</text>
+          <text data-detail="context" x="329" y="347" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="125">PostgreSQL</text>
         </g>
 
         <!-- Connection labels -->

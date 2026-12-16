@@ -112,10 +112,12 @@ export function nodeLabelLayout(node, fonts, {
   // actually drawn on the card needs space beside the title.
   const topInset = brand ? 26 : 0;
   const drilldownOffset = brand && height < 42 ? 20 : 0;
-  // An 18px tile beside the title leaves the whole next line available
-  // for context. Follow the title as the reader hides secondary lines.
-  // A two-line card has enough space below the title's 18px badge
-  // at 52px. A third row brings the title closer to the top edge.
+  // A tall card keeps a smaller tile on the title row. Secondary rows
+  // start at the title's left edge: a subtitle that slides under the tile
+  // reads as a hanging indent. They use the space below the tile only when
+  // the aligned line would have to be compressed. Follow the title as the
+  // reader hides secondary lines. A third row brings the title closer to
+  // the top edge.
   const stacked = fullWidthContext && sublabel && height >= (tag ? 56 : 52) && !step && !brand && !drilldowns.length;
   const tileScale = Math.min(maxTileScale, stacked ? 0.75 : 1, height / 46, Math.max(0.25, (width - 16) / 76));
   const badgeSize = Math.round(SIGIL_BADGE_SIZE * tileScale);
@@ -124,14 +126,10 @@ export function nodeLabelLayout(node, fonts, {
     : Math.max(padding + badgeSize + 3, Math.round(CARD_TEXT_INSET * tileScale));
   const sigil = { icon, badgeSize, x: padding + badgeSize / 6, y: center - badgeSize / 3 };
 
-  if (stacked) {
-    sigil.y = baselines[0] - 4 - badgeSize / 3;
-    sigil.titleAnchor = tag ? 'stack' : '';
-  }
-
+  let secondary = x;
   function row(text, preferred, minimum, index, isTag = false) {
     const y = baselines[index];
-    const origin = stacked && index ? padding : x;
+    const origin = index ? secondary : x;
     const cap = Math.max(minimum, preferred * scale);
     const top = y - cap * 1.1;
     // A detail-level change can re-centre the title or the title + context.
@@ -148,6 +146,16 @@ export function nodeLabelLayout(node, fonts, {
     return { x: left, y, ...fitCardText(text, limit, cap, minimum) };
   }
   const rows = { title: row(label, fonts.labelPreferred, fonts.labelMinimum, 0) };
+  if (stacked) {
+    const aligned = row(sublabel, fonts.sublabelPreferred, fonts.sublabelMinimum, 1);
+    const wrapsAligned = aligned.length !== null && wrapContext && !tag && !node.change && height >= 72
+      && twoLineText(aligned, fonts.sublabelPreferred, 8, 10, /[，。、；：]\s*|\s+/gu);
+    if (aligned.length !== null && !wrapsAligned) {
+      secondary = padding;
+      sigil.y = baselines[0] - 4 - badgeSize / 3;
+      sigil.titleAnchor = tag ? 'stack' : '';
+    }
+  }
   if (sublabel) rows.sublabel = row(sublabel, fonts.sublabelPreferred, fonts.sublabelMinimum, 1);
   if (wrapTitle && stacked && !tag && !node.change && height >= 58 && rows.title.font < 9.5) {
     const wrapped = twoLineText(rows.title, fonts.labelPreferred, 10.5, 11.5, /\s+/gu);
@@ -163,7 +171,7 @@ export function nodeLabelLayout(node, fonts, {
     if (wrapped) {
       rows.sublabel = wrapped;
       rows.title.y -= 10;
-      sigil.y -= 10;
+      if (sigil.titleAnchor !== undefined) sigil.y -= 10;
     }
   }
   if (tag) rows.tag = row(tag, fonts.tagPreferred, fonts.tagMinimum, lines - 1, true);
@@ -173,7 +181,9 @@ export function nodeLabelLayout(node, fonts, {
     rows.step = { x: padding + (ordinal ? 4 : 0), y: ordinal ? center + 3 : 14,
       ...fitCardText(step, badgeSize, size, size) };
   }
-  return { rows, sigil, lines, fits, drilldowns, drilldownOffset, topInset };
+  // Sizing can count on the space below the tile: a narrower card falls back to it.
+  const secondaryInset = stacked ? secondary - padding : 0;
+  return { rows, sigil, lines, fits, drilldowns, drilldownOffset, topInset, secondaryInset };
 }
 
 // Use two whole words or phrases only if both fit without compression.

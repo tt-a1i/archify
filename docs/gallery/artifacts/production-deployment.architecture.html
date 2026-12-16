@@ -6134,6 +6134,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     svg .c-pill-emphasis { stroke: var(--arrow-emphasis); stroke-opacity: 0.4; }
     svg .c-pill-security { stroke: var(--arrow-security); stroke-opacity: 0.4; }
     svg .c-pill-dashed { stroke: var(--arrow-dashed); stroke-opacity: 0.4; }
+    /* Multi-line wrapped labels sit on a borderless canvas mask instead of a tall pill box. */
+    svg rect.c-pill[data-pill-multiline] { stroke: none; }
 
     /* ==========================================================
        CHANGE REVIEW MARKS — authored `change` / `emphasis` on elements.
@@ -7669,74 +7671,74 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <title>Customers · web + mobile · Architecture component</title>
           <rect x="38" y="300" width="122" height="60" rx="8" class="c-mask"/>
           <rect x="38" y="300" width="122" height="60" rx="8" class="c-external" data-animate="node" style="--step:0" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" data-detail-anchor=""><g transform="translate(47 315.4) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(47 323.95) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
-          </g></g>
-          <text data-node-label="" data-detail-anchor="" x="67" y="325.4" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="87">Customers</text>
-          <text data-detail="context" x="44" y="342.1" class="t-muted" font-size="10.7" text-anchor="start" data-card-width="110">web + mobile</text>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="67" y="325.45" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="87">Customers</text>
+          <text data-detail="context" x="67" y="342.05" class="t-muted" font-size="10.7" text-anchor="start" data-card-width="87">web + mobile</text>
         </g>
 
         <g id="node-edge" data-node-id="edge" data-node-label="Global Edge" tabindex="0" role="button" aria-label="Focus Global Edge, CDN + WAF, AWS us-east-1 / production" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="CDN + WAF" data-node-tag="edge team" data-node-context="AWS us-east-1 / production" data-node-card="">
           <title>Global Edge · CDN + WAF · AWS us-east-1 / production · edge team</title>
           <rect x="230" y="300" width="126" height="60" rx="8" class="c-mask"/>
           <rect x="230" y="300" width="126" height="60" rx="8" class="c-cloud" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" data-detail-anchor="stack"><g transform="translate(239 308) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(239 324) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
-          </g></g>
+          </g>
           <text data-node-label="" data-detail-anchor="stack" x="259" y="318" class="t-primary" font-size="13.5" font-weight="600" text-anchor="start" data-card-width="91">Global Edge</text>
-          <text data-detail="context" data-detail-anchor="stack" x="236" y="334.5" class="t-muted" font-size="10.7" text-anchor="start" data-card-width="114">CDN + WAF</text>
-          <text data-detail="fine" x="236" y="348" class="t-cloud" font-size="10.7" text-anchor="start" data-card-width="114">edge team</text>
+          <text data-detail="context" data-detail-anchor="stack" x="259" y="334.5" class="t-muted" font-size="10.7" text-anchor="start" data-card-width="91">CDN + WAF</text>
+          <text data-detail="fine" x="259" y="348" class="t-cloud" font-size="10.7" text-anchor="start" data-card-width="91">edge team</text>
         </g>
 
         <g id="node-gateway" data-node-id="gateway" data-node-label="API Gateway" tabindex="0" role="button" aria-label="Focus API Gateway, public :443, AWS us-east-1 / production" aria-pressed="false" data-node-kind="security" data-node-sublabel="public :443" data-node-tag="platform" data-node-context="AWS us-east-1 / production" data-node-card="">
           <title>API Gateway · public :443 · AWS us-east-1 / production · platform</title>
           <rect x="430" y="300" width="128" height="60" rx="8" class="c-mask"/>
           <rect x="430" y="300" width="128" height="60" rx="8" class="c-security" data-animate="node" style="--step:2" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" data-detail-anchor="stack"><g transform="translate(439 308) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(439 324) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
-          </g></g>
+          </g>
           <text data-node-label="" data-detail-anchor="stack" x="459" y="318" class="t-primary" font-size="12.9" font-weight="600" text-anchor="start" data-card-width="93" textLength="93" lengthAdjust="spacingAndGlyphs">API Gateway</text>
-          <text data-detail="context" data-detail-anchor="stack" x="436" y="334.5" class="t-muted" font-size="10.7" text-anchor="start" data-card-width="116">public :443</text>
-          <text data-detail="fine" x="436" y="348" class="t-security" font-size="10.7" text-anchor="start" data-card-width="116">platform</text>
+          <text data-detail="context" data-detail-anchor="stack" x="459" y="334.5" class="t-muted" font-size="10.7" text-anchor="start" data-card-width="93">public :443</text>
+          <text data-detail="fine" x="459" y="348" class="t-security" font-size="10.7" text-anchor="start" data-card-width="93">platform</text>
         </g>
 
         <g id="node-api_a" data-node-id="api_a" data-node-label="API Pods / AZ-a" tabindex="0" role="button" aria-label="Focus API Pods / AZ-a, private subnet, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="backend" data-node-sublabel="private subnet" data-node-tag="app team" data-node-context="AWS us-east-1 / production › private application network" data-node-card="">
           <title>API Pods / AZ-a · private subnet · AWS us-east-1 / production › private application network · app team</title>
           <rect x="630" y="195" width="136" height="62" rx="8" class="c-mask"/>
           <rect x="630" y="195" width="136" height="62" rx="8" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" data-detail-anchor="stack"><g transform="translate(639 204) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(639 220) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g></g>
+          </g>
           <text data-node-label="" data-detail-anchor="stack" x="659" y="214" class="t-primary" font-size="12.9" font-weight="600" text-anchor="start" data-card-width="101" textLength="101" lengthAdjust="spacingAndGlyphs">API Pods / AZ-a</text>
-          <text data-detail="context" data-detail-anchor="stack" x="636" y="230.5" class="t-muted" font-size="10.7" text-anchor="start" data-card-width="124">private subnet</text>
-          <text data-detail="fine" x="636" y="244" class="t-backend" font-size="10.7" text-anchor="start" data-card-width="124">app team</text>
+          <text data-detail="context" data-detail-anchor="stack" x="659" y="230.5" class="t-muted" font-size="10.7" text-anchor="start" data-card-width="101">private subnet</text>
+          <text data-detail="fine" x="659" y="244" class="t-backend" font-size="10.7" text-anchor="start" data-card-width="101">app team</text>
         </g>
 
         <g id="node-api_b" data-node-id="api_b" data-node-label="API Pods / AZ-b" tabindex="0" role="button" aria-label="Focus API Pods / AZ-b, private subnet, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="backend" data-node-sublabel="private subnet" data-node-tag="app team" data-node-context="AWS us-east-1 / production › private application network" data-node-card="">
           <title>API Pods / AZ-b · private subnet · AWS us-east-1 / production › private application network · app team</title>
           <rect x="630" y="405" width="136" height="62" rx="8" class="c-mask"/>
           <rect x="630" y="405" width="136" height="62" rx="8" class="c-backend" data-animate="node" style="--step:4" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" data-detail-anchor="stack"><g transform="translate(639 414) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(639 430) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g></g>
+          </g>
           <text data-node-label="" data-detail-anchor="stack" x="659" y="424" class="t-primary" font-size="12.9" font-weight="600" text-anchor="start" data-card-width="101" textLength="101" lengthAdjust="spacingAndGlyphs">API Pods / AZ-b</text>
-          <text data-detail="context" data-detail-anchor="stack" x="636" y="440.5" class="t-muted" font-size="10.7" text-anchor="start" data-card-width="124">private subnet</text>
-          <text data-detail="fine" x="636" y="454" class="t-backend" font-size="10.7" text-anchor="start" data-card-width="124">app team</text>
+          <text data-detail="context" data-detail-anchor="stack" x="659" y="440.5" class="t-muted" font-size="10.7" text-anchor="start" data-card-width="101">private subnet</text>
+          <text data-detail="fine" x="659" y="454" class="t-backend" font-size="10.7" text-anchor="start" data-card-width="101">app team</text>
         </g>
 
         <g id="node-redis" data-node-id="redis" data-node-label="Redis" tabindex="0" role="button" aria-label="Focus Redis, multi-AZ cache, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="database" data-node-sublabel="multi-AZ cache" data-node-tag="platform" data-node-context="AWS us-east-1 / production › private application network" data-node-card="">
           <title>Redis · multi-AZ cache · AWS us-east-1 / production › private application network · platform</title>
           <rect x="840" y="195" width="126" height="62" rx="8" class="c-mask"/>
           <rect x="840" y="195" width="126" height="62" rx="8" class="c-database" data-animate="node" style="--step:5" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" data-detail-anchor="stack"><g transform="translate(849 204) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(849 220) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
-          </g></g>
+          </g>
           <text data-node-label="" data-detail-anchor="stack" x="869" y="214" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="91">Redis</text>
-          <text data-detail="context" data-detail-anchor="stack" x="846" y="230.5" class="t-muted" font-size="10.7" text-anchor="start" data-card-width="114">multi-AZ cache</text>
-          <text data-detail="fine" x="846" y="244" class="t-database" font-size="10.7" text-anchor="start" data-card-width="114">platform</text>
+          <text data-detail="context" data-detail-anchor="stack" x="869" y="230.5" class="t-muted" font-size="10.7" text-anchor="start" data-card-width="91" textLength="91" lengthAdjust="spacingAndGlyphs">multi-AZ cache</text>
+          <text data-detail="fine" x="869" y="244" class="t-database" font-size="10.7" text-anchor="start" data-card-width="91">platform</text>
         </g>
 
         <g id="node-postgres" data-node-id="postgres" data-node-label="PostgreSQL" tabindex="0" role="button" aria-label="Focus PostgreSQL, primary / encrypted, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="database" data-node-sublabel="primary / encrypted" data-node-tag="data team" data-node-context="AWS us-east-1 / production › private application network" data-node-card="">
@@ -7756,15 +7758,15 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <title>Event Bus · orders.v1 · AWS us-east-1 / production › private application network · platform</title>
           <rect x="1040" y="300" width="126" height="60" rx="8" class="c-mask"/>
           <rect x="1040" y="300" width="126" height="60" rx="8" class="c-messagebus" data-animate="node" style="--step:7" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" data-detail-anchor="stack"><g transform="translate(1049 308) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(1049 324) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
-          </g></g>
+          </g>
           <text data-node-label="" data-detail-anchor="stack" x="1069" y="318" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="91">Event Bus</text>
-          <text data-detail="context" data-detail-anchor="stack" x="1046" y="334.5" class="t-muted" font-size="10.7" text-anchor="start" data-card-width="114">orders.v1</text>
-          <text data-detail="fine" x="1046" y="348" class="t-messagebus" font-size="10.7" text-anchor="start" data-card-width="114">platform</text>
+          <text data-detail="context" data-detail-anchor="stack" x="1069" y="334.5" class="t-muted" font-size="10.7" text-anchor="start" data-card-width="91">orders.v1</text>
+          <text data-detail="fine" x="1069" y="348" class="t-messagebus" font-size="10.7" text-anchor="start" data-card-width="91">platform</text>
         </g>
 
         <g id="node-worker" data-node-id="worker" data-node-label="Workers" tabindex="0" role="button" aria-label="Focus Workers, private workload, AWS us-east-1 / production › private application network" aria-pressed="false" data-node-kind="backend" data-node-sublabel="private workload" data-node-tag="app team" data-node-context="AWS us-east-1 / production › private application network" data-node-card="">
@@ -7783,13 +7785,13 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <title>DR Replica · eu-west-1 · AWS eu-west-1 / disaster recovery › DR private subnet · data team</title>
           <rect x="1040" y="640" width="126" height="62" rx="8" class="c-mask"/>
           <rect x="1040" y="640" width="126" height="62" rx="8" class="c-database" data-animate="node" style="--step:10" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" data-detail-anchor="stack"><g transform="translate(1049 649) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(1049 665) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
-          </g></g>
+          </g>
           <text data-node-label="" data-detail-anchor="stack" x="1069" y="659" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="91">DR Replica</text>
-          <text data-detail="context" data-detail-anchor="stack" x="1046" y="675.5" class="t-muted" font-size="10.7" text-anchor="start" data-card-width="114">eu-west-1</text>
-          <text data-detail="fine" x="1046" y="689" class="t-database" font-size="10.7" text-anchor="start" data-card-width="114">data team</text>
+          <text data-detail="context" data-detail-anchor="stack" x="1069" y="675.5" class="t-muted" font-size="10.7" text-anchor="start" data-card-width="91">eu-west-1</text>
+          <text data-detail="fine" x="1069" y="689" class="t-database" font-size="10.7" text-anchor="start" data-card-width="91">data team</text>
         </g>
 
         <g id="node-audit" data-node-id="audit" data-node-label="Audit Archive" tabindex="0" role="button" aria-label="Focus Audit Archive, immutable objects, AWS us-east-1 / production" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="immutable objects" data-node-tag="security" data-node-context="AWS us-east-1 / production" data-node-card="">

@@ -755,10 +755,16 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
           (context?.textContent && getComputedStyle(context).opacity !== '0' &&
             lines[1].bottom > context.getBoundingClientRect().top)) return false;
       }
+      const sigil = g.querySelector('[data-semantic-sigil]');
+      if (!sigil.hasAttribute('data-detail-anchor')) {
+        const card = g.querySelector('rect').getBoundingClientRect();
+        return Math.abs((tile.top + tile.height / 2) - (card.top + card.height / 2)) < 0.1;
+      }
       const m = title.getScreenCTM();
       const baseline = new DOMPoint(0, Number(title.getAttribute('y'))).matrixTransform(m).y;
       return Math.abs(baseline - tile.top - tile.height / 2 - 4 * m.d) < 0.1;
     })`);
+    assert.deepEqual(await run(`[...document.querySelectorAll('g[data-node-card] [data-semantic-sigil]')].map(el => el.getAttribute('data-detail-anchor'))`), [null, 'stack']);
     assert.deepEqual(await aligned(), [true, true]);
     await run('Archify.view.zoomOut(); Archify.layoutStability.whenStable()');
     assert.equal(await run('document.querySelector(".diagram-container").dataset.detailLevel'), 'map');
@@ -779,6 +785,7 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     assert.deepEqual(await heading(), ['Browser session state', 2]);
     assert.equal(await run(`Archify.directEdit.applyPatch({...Archify.directEdit.patch(),
       nodes: {client: {sublabel: ''}, host: {sublabel: ''}}})`), true);
+    assert.deepEqual(await run(`[...document.querySelectorAll('g[data-node-card] [data-semantic-sigil]')].map(el => el.getAttribute('data-detail-anchor'))`), [null, 'tag']);
     assert.deepEqual(await aligned(), [true, true]);
     await click('#edit-reset');
     assert.deepEqual(await aligned(), [true, true]);

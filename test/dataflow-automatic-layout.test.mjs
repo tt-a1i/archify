@@ -1078,7 +1078,7 @@ test('crowded automatic dataflow inputs separate arrowheads while retaining a st
   const center = actual.y + actual.height / 2;
   assert.ok(rows.every(([x]) => x > actual.x && x < actual.x + actual.width));
   assert.equal(rows[1][0], rows[2][0], 'both context lines start at the same inset');
-  assert.ok(rows[1][0] < rows[0][0], 'only the title reserves space for its icon');
+  assert.equal(rows[1][0], rows[0][0], 'context lines align with the title instead of hanging under the icon');
   assert.deepEqual(rows.map(([, y]) => y - center), [-12, 4.5, 18], 'growth keeps the complete text block centred');
   assert.equal(actual.paths.size, diagram.flows.length);
 });

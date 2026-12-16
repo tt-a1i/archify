@@ -1,4 +1,4 @@
-import { stackCardRows } from '../shared/wrapped-lines.mjs';
+import { balancedLines, stackCardRows } from '../shared/wrapped-lines.mjs';
 import { needsTextChannels, textChannels } from './architecture-channels.mjs';
 import { hubTrunks } from './hub-trunks.mjs';
 import { connectorPathSegments } from '../shared/connector-style.mjs';
@@ -91,7 +91,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
       if (c.size || (minimumNodeTextWidth(c.label, 8) <= brandLabelFitWidth(c, width) - nodeTextFit.horizontalPadding
           && minimumNodeTextWidth(c.sublabel, 10) <= width - nodeTextFit.horizontalPadding)) continue;
       let rows = componentTextRows({ ...c, width, height });
-      let h = stackCardRows(rows, height, 14, 11);
+      let h = stackCardRows(rows, height, 14, 11, balancedLines);
       if (rows.rows.title.parts?.length > 3 && width < 340) {
         width = 340;
         rows = componentTextRows({ ...c, width, height });
@@ -100,7 +100,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
         if (placementStrategy && !arch.boundaries?.length) {
           rows.rows.title.limit = Math.min(256, rows.rows.title.limit);
         }
-        h = stackCardRows(rows, height, 14, 11);
+        h = stackCardRows(rows, height, 14, 11, balancedLines);
       }
       if (rows.rows.title.parts?.length > 3) continue;
       entry[0] = { ...c, channelRows: rows };

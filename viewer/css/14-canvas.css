@@ -445,6 +445,8 @@ svg .c-pill { stroke: var(--arrow); stroke-opacity: 0.3; stroke-width: 1px; }
 svg .c-pill-emphasis { stroke: var(--arrow-emphasis); stroke-opacity: 0.4; }
 svg .c-pill-security { stroke: var(--arrow-security); stroke-opacity: 0.4; }
 svg .c-pill-dashed { stroke: var(--arrow-dashed); stroke-opacity: 0.4; }
+/* Multi-line wrapped labels sit on a borderless canvas mask instead of a tall pill box. */
+svg rect.c-pill[data-pill-multiline] { stroke: none; }
 
 /* ==========================================================
    CHANGE REVIEW MARKS — authored `change` / `emphasis` on elements.

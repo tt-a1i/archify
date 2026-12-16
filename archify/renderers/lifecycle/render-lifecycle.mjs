@@ -128,10 +128,12 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   }
 
   function preferredWidth(state) {
-    const { rows } = stateLabels({ ...state, width: STATE_MAX_W, height: STATE_H });
-    const need = row => row ? row.preferredWidth + STATE_MAX_W - row.limit : 0;
+    const { rows, secondaryInset } = stateLabels({ ...state, width: STATE_MAX_W, height: STATE_H });
+    // A main path keeps its compact width: a long context line may use the
+    // space below the icon rather than widen every gap.
+    const need = (row, inset = 0) => row ? row.preferredWidth + STATE_MAX_W - row.limit - inset : 0;
     const minWidth = !reflow ? STATE_MIN_W : onSpine(state.id) && !packed && !fullContext ? 124 : 104;
-    return Math.ceil(Math.max(minWidth, need(rows.title), need(rows.sublabel), need(rows.tag)));
+    return Math.ceil(Math.max(minWidth, need(rows.title), need(rows.sublabel, secondaryInset), need(rows.tag, secondaryInset)));
   }
 
   // Keep three-row cards within their usual width by wrapping details at

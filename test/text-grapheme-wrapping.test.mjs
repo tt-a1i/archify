@@ -125,3 +125,20 @@ test('Sequence message notes keep keycaps whole and still break URLs after ASCII
   assert.equal(wrappedUrl.join(''), url);
   assert.ok(wrappedUrl.slice(0, -1).some(line => line.endsWith('#')), wrappedUrl.join('\n'));
 });
+
+test('balancedLines avoids splitting dotted identifiers, number-unit measures, and leading middle dots', async () => {
+  const { balancedLines } = await import('../archify/renderers/shared/wrapped-lines.mjs');
+  const ident = balancedLines('写入 run.json 报告', 88, 11);
+  assert.equal(ident.join(''), '写入 run.json 报告');
+  assert.ok(ident.some(line => line.includes('run.json')), ident.join(' | '));
+  const measure = balancedLines('扫描 13 个模块', 72, 11);
+  assert.equal(measure.join(''), '扫描 13 个模块');
+  assert.ok(measure.some(line => line.includes('13 个')), measure.join(' | '));
+  const dot = balancedLines('检查配置 · 启动后台服务进程', 100, 11);
+  assert.equal(dot.join(''), '检查配置 · 启动后台服务进程');
+  assert.ok(dot.slice(1).every(line => !/^\s*[·•]/.test(line)), dot.join(' | '));
+  const { stationLines } = await import('../archify/renderers/shared/wrapped-lines.mjs');
+  const flag = stationLines('仅预览 · --dry-run 为真', 16);
+  assert.equal(flag.join(''), '仅预览 · --dry-run 为真');
+  assert.ok(flag.some(line => line.includes('--dry-run')), flag.join(' | '));
+});

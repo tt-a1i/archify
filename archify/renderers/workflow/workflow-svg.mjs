@@ -238,11 +238,12 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
     const rect = labelRectFor(edge, workflow.edges.indexOf(edge));
     if (!rect) return '';
     const { lx, ly, width: labelW } = rect;
+    const multiline = rect.parts?.length > 1;
     const pill = edgeLabelPillAttrs(rect.height, edge.variant);
-    const caption = rect.parts?.length > 1 ? rect.parts.map((line, i) =>
+    const caption = multiline ? rect.parts.map((line, i) =>
       `<tspan x="${lx}" dy="${i ? 11 : -(rect.parts.length - 1) * 5.5}">${esc(line)}</tspan>`).join('') : esc(edge.label);
     return `        <g data-detail="context" ${focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id)}${changeEdgeAttrs(changeReview, edge)}>
-          <rect x="${lx - labelW / 2}" y="${rect.y}" width="${labelW}" height="${rect.height}" rx="${pill.rx}" class="${pill.className}"/>
+          <rect x="${lx - labelW / 2}" y="${rect.y}" width="${labelW}" height="${rect.height}" rx="${pill.rx}" class="${pill.className}"${multiline ? ' data-pill-multiline=""' : ''}/>
           <text x="${lx}" y="${ly}" class="${!edge.variant || edge.variant === 'default' ? 't-muted' : edgeLabelAccent(edge.variant)}" font-size="8" text-anchor="middle">${renderChangeEdgePrefix(edge)}${caption}</text>
         </g>`;
   }

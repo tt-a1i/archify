@@ -386,7 +386,7 @@ export function connectionLabelTextFit(conn, width, floor = 0) {
   return { fontSize, fit };
 }
 
-export function componentTextRows(c, drilldowns) {
+export function componentTextRows(c, drilldowns, options) {
   if (c.channelRows) return c.channelRows;
   const sublabelPreferred = scalableComponentText.test(c.sublabel ?? '')
     ? componentTextFit.sublabelScalable : componentTextFit.sublabelPreferred;
@@ -399,7 +399,7 @@ export function componentTextRows(c, drilldowns) {
     sublabelPreferred,
     sublabelMinimum: c.height < 46 ? componentTextFit.sublabelMinimum
       : fittedNodeFontSize(c.sublabel, c.width, sublabelPreferred, componentTextFit.sublabelMinimum),
-  }, { drilldowns, fullWidthContext: true, wrapContext: c.wrapContext });
+  }, { drilldowns, fullWidthContext: true, wrapContext: c.wrapContext, ...options });
 }
 
 export function createArchitectureComposition({

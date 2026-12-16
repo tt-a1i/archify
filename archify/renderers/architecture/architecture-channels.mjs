@@ -1,5 +1,5 @@
 import { sideChannels, pairedChannels, refineTracks, channelRoute } from '../shared/side-channels.mjs';
-import { stackCardRows, stationLines } from '../shared/wrapped-lines.mjs';
+import { balancedLines, stackCardRows, stationLines } from '../shared/wrapped-lines.mjs';
 import { connectorPath } from '../shared/connector-style.mjs';
 import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
@@ -251,7 +251,7 @@ export function textChannels(components, connections, compose, frames = [], { pa
     const rows = componentTextRows(box);
     // Limit each title line to the standard 256px card measure.
     rows.rows.title.limit = Math.min(256, rows.rows.title.limit);
-    box.height = Math.max(box.height, stackCardRows(rows, box.height, 14, 11));
+    box.height = Math.max(box.height, stackCardRows(rows, box.height, 14, 11, balancedLines));
     if (rows.rows.title.parts?.length > 3) return;
     box.channelRows = rows;
     box.x = Math.max(extents[0], inset) + 24 + (index < cut ? 0 : width + gap);

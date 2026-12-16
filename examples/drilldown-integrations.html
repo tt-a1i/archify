@@ -6134,6 +6134,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     svg .c-pill-emphasis { stroke: var(--arrow-emphasis); stroke-opacity: 0.4; }
     svg .c-pill-security { stroke: var(--arrow-security); stroke-opacity: 0.4; }
     svg .c-pill-dashed { stroke: var(--arrow-dashed); stroke-opacity: 0.4; }
+    /* Multi-line wrapped labels sit on a borderless canvas mask instead of a tall pill box. */
+    svg rect.c-pill[data-pill-multiline] { stroke: none; }
 
     /* ==========================================================
        CHANGE REVIEW MARKS — authored `change` / `emphasis` on elements.
@@ -7648,12 +7650,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <title>Slack · notify · Architecture component</title>
           <rect x="40" y="160" width="140" height="70" rx="8" class="c-mask"/>
           <rect x="40" y="160" width="140" height="70" rx="8" class="c-external" data-animate="node" style="--step:0" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" data-detail-anchor=""><g transform="translate(49 180.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(49 189) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
-          </g></g>
+          </g>
           <text data-node-label="" data-detail-anchor="" x="69" y="190.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="105">Slack</text>
-          <text data-detail="context" x="46" y="207" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="128">notify</text>
+          <text data-detail="context" x="69" y="207" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="105">notify</text>
         </g>
 
 <a class="archify-drilldown-link" data-archify-drilldown="1" href="drilldown-platform.html" aria-label="Integration Gateway">
@@ -7678,26 +7680,26 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <title>Webhooks · outbound · Architecture component</title>
           <rect x="680" y="80" width="160" height="70" rx="8" class="c-mask"/>
           <rect x="680" y="80" width="160" height="70" rx="8" class="c-messagebus" data-animate="node" style="--step:2" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" data-detail-anchor=""><g transform="translate(689 100.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(689 109) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
-          </g></g>
+          </g>
           <text data-node-label="" data-detail-anchor="" x="709" y="110.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="125">Webhooks</text>
-          <text data-detail="context" x="686" y="127" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="148">outbound</text>
+          <text data-detail="context" x="709" y="127" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="125">outbound</text>
         </g>
 
         <g id="node-billing" data-node-id="billing" data-node-label="Billing" tabindex="0" role="button" aria-label="Focus Billing, Stripe, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="Stripe" data-node-context="Architecture component" data-node-card="">
           <title>Billing · Stripe · Architecture component</title>
           <rect x="680" y="240" width="160" height="70" rx="8" class="c-mask"/>
           <rect x="680" y="240" width="160" height="70" rx="8" class="c-external" data-animate="node" style="--step:3" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" data-detail-anchor=""><g transform="translate(689 260.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(689 269) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
-          </g></g>
+          </g>
           <text data-node-label="" data-detail-anchor="" x="709" y="270.5" class="t-primary" font-size="14" font-weight="600" text-anchor="start" data-card-width="125">Billing</text>
-          <text data-detail="context" x="686" y="287" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="148">Stripe</text>
+          <text data-detail="context" x="709" y="287" class="t-muted" font-size="10.5" text-anchor="start" data-card-width="125">Stripe</text>
         </g>
 
         <!-- Connection labels -->
