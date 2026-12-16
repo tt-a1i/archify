@@ -5914,22 +5914,22 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     svg .s-messagebus { color: var(--messagebus-stroke); }
     svg .s-external   { color: var(--external-stroke); }
 
-    svg [data-node-card] > .semantic-sigil { stroke-width: 1.5; opacity: 1; }
-    svg [data-node-card] > .semantic-sigil > * { vector-effect: none; }
+    svg [data-node-card] .semantic-sigil { stroke-width: 1.5; opacity: 1; }
+    svg [data-node-card] .semantic-sigil > * { vector-effect: none; }
     svg .semantic-sigil .sigil-badge { stroke: none; }
-    svg [data-node-card] > .s-frontend { color: color-mix(in srgb, var(--frontend-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-frontend { color: color-mix(in srgb, var(--frontend-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-frontend .sigil-badge { fill: color-mix(in srgb, var(--frontend-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-backend { color: color-mix(in srgb, var(--backend-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-backend { color: color-mix(in srgb, var(--backend-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-backend .sigil-badge { fill: color-mix(in srgb, var(--backend-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-database { color: color-mix(in srgb, var(--database-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-database { color: color-mix(in srgb, var(--database-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-database .sigil-badge { fill: color-mix(in srgb, var(--database-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-cloud { color: color-mix(in srgb, var(--cloud-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-cloud { color: color-mix(in srgb, var(--cloud-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-cloud .sigil-badge { fill: color-mix(in srgb, var(--cloud-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-security { color: color-mix(in srgb, var(--security-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-security { color: color-mix(in srgb, var(--security-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-security .sigil-badge { fill: color-mix(in srgb, var(--security-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-messagebus { color: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-messagebus { color: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-messagebus .sigil-badge { fill: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-external { color: color-mix(in srgb, var(--external-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-external { color: color-mix(in srgb, var(--external-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-external .sigil-badge { fill: color-mix(in srgb, var(--external-stroke) var(--sigil-fill-mix), var(--mask)); }
 
     /* Brand Marks are authored identity badges. Their color is contained
@@ -6050,7 +6050,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     .m-dashed    { fill: var(--arrow-dashed); }
 
     /* Connector edge-label pills: canvas fill with a hairline tinted border. */
-    svg .c-pill { stroke: var(--arrow); stroke-opacity: 0.3; stroke-width: 1px; }
+    svg .c-pill { stroke: var(--arrow); stroke-opacity: 0.3; stroke-width: .75px; }
+    svg rect.c-pill[data-pill-multiline] { stroke: none; }
     svg .c-pill-emphasis { stroke: var(--arrow-emphasis); stroke-opacity: 0.4; }
     svg .c-pill-security { stroke: var(--arrow-security); stroke-opacity: 0.4; }
     svg .c-pill-dashed { stroke: var(--arrow-dashed); stroke-opacity: 0.4; }
@@ -7545,24 +7546,24 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <path data-edge-from="reviewing" data-edge-to="completed" data-edge-label="pass" data-edge-key="3" data-edge-id="reviewing-completed" data-composition-points="884,60;956,60" data-composition-crossover="halo" data-composition-independent="true" d="M 884 60 L 956 60" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:4">
-          <path data-graph-role="automatic-crossover-underlay" d="M 537 92 L 537 114 Q 537 126 525 126 L 482.7 126 Q 470.7 126 470.7 138 L 470.7 202" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="executing" data-edge-to="approval" data-edge-label="risky tool" data-edge-key="4" data-edge-id="executing-approval" data-composition-points="537,92;537,126;470.7,126;470.7,202" data-composition-crossover="halo" data-composition-independent="true" d="M 537 92 L 537 114 Q 537 126 525 126 L 482.7 126 Q 470.7 126 470.7 138 L 470.7 202" class="a-security" data-animate="edge" style="--step:4" stroke-width="1.2" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 537 92 L 537 114 Q 537 126 525 126 L 485 126 Q 473 126 473 138 L 473 202" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="executing" data-edge-to="approval" data-edge-label="risky tool" data-edge-key="4" data-edge-id="executing-approval" data-composition-points="537,92;537,126;473,126;473,202" data-composition-crossover="halo" data-composition-independent="true" d="M 537 92 L 537 114 Q 537 126 525 126 L 485 126 Q 473 126 473 138 L 473 202" class="a-security" data-animate="edge" style="--step:4" stroke-width="1.2" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
-          <path data-graph-role="automatic-crossover-underlay" d="M 496.7 202 L 496.7 156 Q 496.7 144 508.7 144 L 551 144 Q 563 144 563 132 L 563 92" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="approval" data-edge-to="executing" data-edge-label="approved" data-edge-key="5" data-edge-id="approval-executing" data-composition-points="496.7,202;496.7,144;563,144;563,92" data-composition-crossover="halo" data-composition-independent="true" d="M 496.7 202 L 496.7 156 Q 496.7 144 508.7 144 L 551 144 Q 563 144 563 132 L 563 92" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.2" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 499 202 L 499 156 Q 499 144 511 144 L 551 144 Q 563 144 563 132 L 563 92" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="approval" data-edge-to="executing" data-edge-label="approved" data-edge-key="5" data-edge-id="approval-executing" data-composition-points="499,202;499,144;563,144;563,92" data-composition-crossover="halo" data-composition-independent="true" d="M 499 202 L 499 156 Q 499 144 511 144 L 551 144 Q 563 144 563 132 L 563 92" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.2" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:6">
-          <path data-graph-role="automatic-crossover-underlay" d="M 483.7 266 L 483.7 358" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="approval" data-edge-to="cancelled" data-edge-label="user denies" data-edge-key="6" data-edge-id="approval-cancelled" data-composition-points="483.7,266;483.7,358" data-composition-crossover="halo" data-composition-independent="true" d="M 483.7 266 L 483.7 358" class="a-security" data-animate="edge" style="--step:6" stroke-width="1.2" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 486 266 L 486 358" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="approval" data-edge-to="cancelled" data-edge-label="user denies" data-edge-key="6" data-edge-id="approval-cancelled" data-composition-points="486,266;486,358" data-composition-crossover="halo" data-composition-independent="true" d="M 486 266 L 486 358" class="a-security" data-animate="edge" style="--step:6" stroke-width="1.2" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:7">
-          <path data-graph-role="automatic-crossover-underlay" d="M 589 92 L 589 132 Q 589 144 601 144 L 646.2 144 Q 658.2 144 658.2 156 L 658.2 202" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="executing" data-edge-to="failed" data-edge-label="tool error" data-edge-key="7" data-edge-id="executing-failed" data-composition-points="589,92;589,144;658.2,144;658.2,202" data-composition-crossover="halo" data-composition-independent="true" d="M 589 92 L 589 132 Q 589 144 601 144 L 646.2 144 Q 658.2 144 658.2 156 L 658.2 202" class="a-security" data-animate="edge" style="--step:7" stroke-width="1.2" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 589 92 L 589 132 Q 589 144 601 144 L 645 144 Q 657 144 657 156 L 657 202" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="executing" data-edge-to="failed" data-edge-label="tool error" data-edge-key="7" data-edge-id="executing-failed" data-composition-points="589,92;589,144;657,144;657,202" data-composition-crossover="halo" data-composition-independent="true" d="M 589 92 L 589 132 Q 589 144 601 144 L 645 144 Q 657 144 657 156 L 657 202" class="a-security" data-animate="edge" style="--step:7" stroke-width="1.2" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:8">
-          <path data-graph-role="automatic-crossover-underlay" d="M 684.2 202 L 684.2 138 Q 684.2 126 672.2 126 L 627 126 Q 615 126 615 114 L 615 92" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="failed" data-edge-to="executing" data-edge-label="retry" data-edge-key="8" data-edge-id="failed-executing" data-composition-points="684.2,202;684.2,126;615,126;615,92" data-composition-crossover="halo" data-composition-independent="true" d="M 684.2 202 L 684.2 138 Q 684.2 126 672.2 126 L 627 126 Q 615 126 615 114 L 615 92" class="a-dashed" data-animate="edge" style="--step:8" stroke-width="1.2" marker-start="url(#edge-port-dashed)" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 683 202 L 683 138 Q 683 126 671 126 L 627 126 Q 615 126 615 114 L 615 92" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="failed" data-edge-to="executing" data-edge-label="retry" data-edge-key="8" data-edge-id="failed-executing" data-composition-points="683,202;683,126;615,126;615,92" data-composition-crossover="halo" data-composition-independent="true" d="M 683 202 L 683 138 Q 683 126 671 126 L 627 126 Q 615 126 615 114 L 615 92" class="a-dashed" data-animate="edge" style="--step:8" stroke-width="1.2" marker-start="url(#edge-port-dashed)" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:9">
           <path data-graph-role="automatic-crossover-underlay" d="M 801 92 L 801 202" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -7573,8 +7574,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <path data-edge-from="blocked" data-edge-to="reviewing" data-edge-label="input given" data-edge-key="10" data-edge-id="blocked-reviewing" data-composition-points="827,202;827,92" data-composition-crossover="halo" data-composition-independent="true" d="M 827 202 L 827 92" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.2" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:11">
-          <path data-graph-role="automatic-crossover-underlay" d="M 855.2 266 L 855.2 358" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="blocked" data-edge-to="expired" data-edge-label="no reply 24h" data-edge-key="11" data-edge-id="blocked-expired" data-composition-points="855.2,266;855.2,358" data-composition-crossover="halo" data-composition-independent="true" d="M 855.2 266 L 855.2 358" class="a-security" data-animate="edge" style="--step:11" stroke-width="1.2" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 854 266 L 854 358" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="blocked" data-edge-to="expired" data-edge-label="no reply 24h" data-edge-key="11" data-edge-id="blocked-expired" data-composition-points="854,266;854,358" data-composition-crossover="halo" data-composition-independent="true" d="M 854 266 L 854 358" class="a-security" data-animate="edge" style="--step:11" stroke-width="1.2" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
 
 
@@ -7640,67 +7641,67 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
 
         <g id="node-approval" data-node-id="approval" data-node-label="Needs Approval" tabindex="0" role="button" aria-label="Focus Needs Approval, human gate, Lifecycle state" aria-pressed="false" data-node-kind="waiting" data-node-sublabel="human gate" data-node-tag="pause" data-node-context="Lifecycle state" data-node-card="">
           <title>Needs Approval · human gate · Lifecycle state · pause</title>
-          <rect x="410.16666666666663" y="202" width="147" height="64" rx="8" class="c-mask"/>
-          <rect x="410.16666666666663" y="202" width="147" height="64" rx="8" class="c-cloud" data-animate="node" style="--step:5" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-cloud" transform="translate(422.16666666666663 226) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <rect x="416" y="202" width="140" height="64" rx="8" class="c-mask"/>
+          <rect x="416" y="202" width="140" height="64" rx="8" class="c-cloud" data-animate="node" style="--step:5" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-cloud" transform="translate(425 228) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M4 2.5h8M4 13.5h8M5 3c0 2.8 2 3.2 3 5-1 1.8-3 2.2-3 5M11 3c0 2.8-2 3.2-3 5 1 1.8 3 2.2 3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="stack" x="448.16666666666663" y="222" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="103">Needs Approval</text>
-          <text data-detail="context" data-detail-anchor="stack" x="448.16666666666663" y="238.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="103">human gate</text>
-          <text data-detail="fine" x="448.16666666666663" y="252" class="t-cloud" font-size="8" text-anchor="start" data-card-width="103">pause</text>
+          <text data-node-label="" data-detail-anchor="stack" x="445" y="222" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="105">Needs Approval</text>
+          <text data-detail="context" data-detail-anchor="stack" x="445" y="238.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="105">human gate</text>
+          <text data-detail="fine" x="445" y="252" class="t-cloud" font-size="8" text-anchor="start" data-card-width="105">pause</text>
         </g>
 
         <g id="node-failed" data-node-id="failed" data-node-label="Failed" tabindex="0" role="button" aria-label="Focus Failed, recoverable error, Lifecycle state" aria-pressed="false" data-node-kind="failure" data-node-sublabel="recoverable error" data-node-tag="retryable" data-node-context="Lifecycle state" data-node-card="">
           <title>Failed · recoverable error · Lifecycle state · retryable</title>
-          <rect x="601.1666666666666" y="202" width="140" height="64" rx="8" class="c-mask"/>
-          <rect x="601.1666666666666" y="202" width="140" height="64" rx="8" class="c-security" data-animate="node" style="--step:8" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="failure" class="semantic-sigil s-security" transform="translate(613.1666666666666 226) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <rect x="600" y="202" width="140" height="64" rx="8" class="c-mask"/>
+          <rect x="600" y="202" width="140" height="64" rx="8" class="c-security" data-animate="node" style="--step:8" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="failure" class="semantic-sigil s-security" transform="translate(609 228) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <circle cx="8" cy="8" r="5.3"/>
             <path d="m5.7 5.7 4.6 4.6m0-4.6-4.6 4.6"/>
           </g>
-          <text data-node-label="" data-detail-anchor="stack" x="639.1666666666666" y="222" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="96">Failed</text>
-          <text data-detail="context" data-detail-anchor="stack" x="639.1666666666666" y="238.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="96">recoverable error</text>
-          <text data-detail="fine" x="639.1666666666666" y="252" class="t-security" font-size="8" text-anchor="start" data-card-width="96">retryable</text>
+          <text data-node-label="" data-detail-anchor="stack" x="629" y="222" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="105">Failed</text>
+          <text data-detail="context" data-detail-anchor="stack" x="629" y="238.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="105">recoverable error</text>
+          <text data-detail="fine" x="629" y="252" class="t-security" font-size="8" text-anchor="start" data-card-width="105">retryable</text>
         </g>
 
         <g id="node-blocked" data-node-id="blocked" data-node-label="Blocked" tabindex="0" role="button" aria-label="Focus Blocked, missing input, Lifecycle state" aria-pressed="false" data-node-kind="waiting" data-node-sublabel="missing input" data-node-tag="wait" data-node-context="Lifecycle state" data-node-card="">
           <title>Blocked · missing input · Lifecycle state · wait</title>
-          <rect x="785.1666666666666" y="202" width="140" height="64" rx="8" class="c-mask"/>
-          <rect x="785.1666666666666" y="202" width="140" height="64" rx="8" class="c-cloud" data-animate="node" style="--step:10" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-cloud" transform="translate(797.1666666666666 226) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <rect x="784" y="202" width="140" height="64" rx="8" class="c-mask"/>
+          <rect x="784" y="202" width="140" height="64" rx="8" class="c-cloud" data-animate="node" style="--step:10" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-cloud" transform="translate(793 228) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M4 2.5h8M4 13.5h8M5 3c0 2.8 2 3.2 3 5-1 1.8-3 2.2-3 5M11 3c0 2.8-2 3.2-3 5 1 1.8 3 2.2 3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="stack" x="823.1666666666666" y="222" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="96">Blocked</text>
-          <text data-detail="context" data-detail-anchor="stack" x="823.1666666666666" y="238.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="96">missing input</text>
-          <text data-detail="fine" x="823.1666666666666" y="252" class="t-cloud" font-size="8" text-anchor="start" data-card-width="96">wait</text>
+          <text data-node-label="" data-detail-anchor="stack" x="813" y="222" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="105">Blocked</text>
+          <text data-detail="context" data-detail-anchor="stack" x="813" y="238.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="105">missing input</text>
+          <text data-detail="fine" x="813" y="252" class="t-cloud" font-size="8" text-anchor="start" data-card-width="105">wait</text>
         </g>
 
         <g id="node-cancelled" data-node-id="cancelled" data-node-label="Cancelled" tabindex="0" role="button" aria-label="Focus Cancelled, user stopped, Lifecycle state" aria-pressed="false" data-node-kind="failure" data-node-sublabel="user stopped" data-node-tag="terminal" data-node-context="Lifecycle state" data-node-card="">
           <title>Cancelled · user stopped · Lifecycle state · terminal</title>
-          <rect x="413.66666666666663" y="358" width="140" height="64" rx="8" class="c-mask"/>
-          <rect x="413.66666666666663" y="358" width="140" height="64" rx="8" class="c-security" data-animate="node" style="--step:7" stroke-width="1.5"/>
-          <rect x="416.66666666666663" y="361" width="134" height="58" rx="5" class="c-security" style="fill: none" stroke-width="1"/>
-          <g aria-hidden="true" data-semantic-sigil="failure" class="semantic-sigil s-security" transform="translate(425.66666666666663 382) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <rect x="416" y="358" width="140" height="64" rx="8" class="c-mask"/>
+          <rect x="416" y="358" width="140" height="64" rx="8" class="c-security" data-animate="node" style="--step:7" stroke-width="1.5"/>
+          <rect x="419" y="361" width="134" height="58" rx="5" class="c-security" style="fill: none" stroke-width="1"/>
+          <g aria-hidden="true" data-semantic-sigil="failure" class="semantic-sigil s-security" transform="translate(425 384) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <circle cx="8" cy="8" r="5.3"/>
             <path d="m5.7 5.7 4.6 4.6m0-4.6-4.6 4.6"/>
           </g>
-          <text data-node-label="" data-detail-anchor="stack" x="451.66666666666663" y="378" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="96">Cancelled</text>
-          <text data-detail="context" data-detail-anchor="stack" x="451.66666666666663" y="394.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="96">user stopped</text>
-          <text data-detail="fine" x="451.66666666666663" y="408" class="t-security" font-size="8" text-anchor="start" data-card-width="96">terminal</text>
+          <text data-node-label="" data-detail-anchor="stack" x="445" y="378" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="105">Cancelled</text>
+          <text data-detail="context" data-detail-anchor="stack" x="445" y="394.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="105">user stopped</text>
+          <text data-detail="fine" x="445" y="408" class="t-security" font-size="8" text-anchor="start" data-card-width="105">terminal</text>
         </g>
 
         <g id="node-expired" data-node-id="expired" data-node-label="Expired" tabindex="0" role="button" aria-label="Focus Expired, timeout, Lifecycle state" aria-pressed="false" data-node-kind="failure" data-node-sublabel="timeout" data-node-tag="terminal" data-node-context="Lifecycle state" data-node-card="">
           <title>Expired · timeout · Lifecycle state · terminal</title>
-          <rect x="785.1666666666666" y="358" width="140" height="64" rx="8" class="c-mask"/>
-          <rect x="785.1666666666666" y="358" width="140" height="64" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <rect x="788.1666666666666" y="361" width="134" height="58" rx="5" class="c-security" style="fill: none" stroke-width="1"/>
-          <g aria-hidden="true" data-semantic-sigil="failure" class="semantic-sigil s-security" transform="translate(797.1666666666666 382) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <rect x="784" y="358" width="140" height="64" rx="8" class="c-mask"/>
+          <rect x="784" y="358" width="140" height="64" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <rect x="787" y="361" width="134" height="58" rx="5" class="c-security" style="fill: none" stroke-width="1"/>
+          <g aria-hidden="true" data-semantic-sigil="failure" class="semantic-sigil s-security" transform="translate(793 384) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <circle cx="8" cy="8" r="5.3"/>
             <path d="m5.7 5.7 4.6 4.6m0-4.6-4.6 4.6"/>
           </g>
-          <text data-node-label="" data-detail-anchor="stack" x="823.1666666666666" y="378" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="96">Expired</text>
-          <text data-detail="context" data-detail-anchor="stack" x="823.1666666666666" y="394.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="96">timeout</text>
-          <text data-detail="fine" x="823.1666666666666" y="408" class="t-security" font-size="8" text-anchor="start" data-card-width="96">terminal</text>
+          <text data-node-label="" data-detail-anchor="stack" x="813" y="378" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="105">Expired</text>
+          <text data-detail="context" data-detail-anchor="stack" x="813" y="394.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="105">timeout</text>
+          <text data-detail="fine" x="813" y="408" class="t-security" font-size="8" text-anchor="start" data-card-width="105">terminal</text>
         </g>
 
         <!-- Transition labels -->
@@ -7721,24 +7722,24 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <text x="920" y="49.5" class="t-edge-emphasis" font-size="10" text-anchor="middle">pass</text>
         </g>
         <g data-detail="context" data-edge-from="executing" data-edge-to="approval" data-edge-label="risky tool" data-edge-key="4" data-edge-id="executing-approval">
-          <rect x="392.7" y="156" width="72" height="16" rx="8" class="c-mask c-pill c-pill-security"/>
-          <text x="428.7" y="167.5" class="t-edge-security" font-size="10" text-anchor="middle">risky tool</text>
+          <rect x="395" y="156" width="72" height="16" rx="8" class="c-mask c-pill c-pill-security"/>
+          <text x="431" y="167.5" class="t-edge-security" font-size="10" text-anchor="middle">risky tool</text>
         </g>
         <g data-detail="context" data-edge-from="approval" data-edge-to="executing" data-edge-label="approved" data-edge-key="5" data-edge-id="approval-executing">
-          <rect x="502.70000000000005" y="165" width="60" height="16" rx="8" class="c-mask c-pill c-pill-default"/>
-          <text x="532.7" y="176.5" class="t-muted" font-size="10" text-anchor="middle">approved</text>
+          <rect x="505" y="165" width="60" height="16" rx="8" class="c-mask c-pill c-pill-default"/>
+          <text x="535" y="176.5" class="t-muted" font-size="10" text-anchor="middle">approved</text>
         </g>
         <g data-detail="context" data-edge-from="approval" data-edge-to="cancelled" data-edge-label="user denies" data-edge-key="6" data-edge-id="approval-cancelled">
-          <rect x="489.70000000000005" y="304" width="78" height="16" rx="8" class="c-mask c-pill c-pill-security"/>
-          <text x="528.7" y="315.5" class="t-edge-security" font-size="10" text-anchor="middle">user denies</text>
+          <rect x="402" y="304" width="78" height="16" rx="8" class="c-mask c-pill c-pill-security"/>
+          <text x="441" y="315.5" class="t-edge-security" font-size="10" text-anchor="middle">user denies</text>
         </g>
         <g data-detail="context" data-edge-from="executing" data-edge-to="failed" data-edge-label="tool error" data-edge-key="7" data-edge-id="executing-failed">
-          <rect x="580.2" y="165" width="72" height="16" rx="8" class="c-mask c-pill c-pill-security"/>
-          <text x="616.2" y="176.5" class="t-edge-security" font-size="10" text-anchor="middle">tool error</text>
+          <rect x="579" y="165" width="72" height="16" rx="8" class="c-mask c-pill c-pill-security"/>
+          <text x="615" y="176.5" class="t-edge-security" font-size="10" text-anchor="middle">tool error</text>
         </g>
         <g data-detail="context" data-edge-from="failed" data-edge-to="executing" data-edge-label="retry" data-edge-key="8" data-edge-id="failed-executing">
-          <rect x="690.2" y="156" width="42" height="16" rx="8" class="c-mask c-pill c-pill-dashed"/>
-          <text x="711.2" y="167.5" class="t-edge-dashed" font-size="10" text-anchor="middle">retry</text>
+          <rect x="689" y="156" width="42" height="16" rx="8" class="c-mask c-pill c-pill-dashed"/>
+          <text x="710" y="167.5" class="t-edge-dashed" font-size="10" text-anchor="middle">retry</text>
         </g>
         <g data-detail="context" data-edge-from="reviewing" data-edge-to="blocked" data-edge-label="needs input" data-edge-key="9" data-edge-id="reviewing-blocked">
           <rect x="717" y="129" width="78" height="16" rx="8" class="c-mask c-pill c-pill-default"/>
@@ -7749,8 +7750,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <text x="872" y="150.5" class="t-muted" font-size="10" text-anchor="middle">input given</text>
         </g>
         <g data-detail="context" data-edge-from="blocked" data-edge-to="expired" data-edge-label="no reply 24h" data-edge-key="11" data-edge-id="blocked-expired">
-          <rect x="861.2" y="304" width="84" height="16" rx="8" class="c-mask c-pill c-pill-security"/>
-          <text x="903.2" y="315.5" class="t-edge-security" font-size="10" text-anchor="middle">no reply 24h</text>
+          <rect x="764" y="304" width="84" height="16" rx="8" class="c-mask c-pill c-pill-security"/>
+          <text x="806" y="315.5" class="t-edge-security" font-size="10" text-anchor="middle">no reply 24h</text>
         </g>
 
         <!-- Legend -->
@@ -8547,9 +8548,14 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           var width = Number(saved ? saved[1] : pill.getAttribute('width'));
           var height = Number(pill.getAttribute('height'));
           var textWidth = 0;
-          try { textWidth = text.getComputedTextLength(); } catch (error) { return; }
+          // Positioned spans share an anchor. The parent advance sums all rows.
+          var lines = text.querySelectorAll(':scope > tspan[x]');
+          try {
+            if (lines.length) lines.forEach(function (line) { textWidth = Math.max(textWidth, line.getComputedTextLength()); });
+            else textWidth = text.getComputedTextLength();
+          } catch (error) { return; }
           if (![x, width, height, textWidth].every(Number.isFinite) || textWidth <= 0) return;
-          var need = Math.max(width, textWidth + 2 * Math.max(4, height * 0.4));
+          var need = Math.max(width, textWidth + 2 * Math.max(4, height / (lines.length || 1) * 0.4));
           var fitX = (x + width / 2 - need / 2).toFixed(2);
           var fitWidth = need.toFixed(2);
           pill.setAttribute('data-sk-orig-pill', [saved ? saved[0] : pill.getAttribute('x'), saved ? saved[1] : pill.getAttribute('width'), fitX, fitWidth].join(' '));
@@ -19622,6 +19628,19 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           owner, key, text, name, original, children: Array.from(text.childNodes),
           length: text.getAttribute('textLength'), adjust: text.getAttribute('lengthAdjust')
         };
+        if (owner.pill?.hasAttribute('data-pill-multiline')) {
+          const pill = owner.pill;
+          field.mask = Object.fromEntries(['x', 'y', 'width', 'height', 'rx', 'data-pill-multiline']
+            .map(name => [name, pill.getAttribute(name)]));
+          // The editor may first open in Sketch. Save the underlying SVG box.
+          const saved = pill.getAttribute('data-sk-orig-pill')?.split(' ');
+          if (saved) [field.mask.x, field.mask.width] = saved;
+          if (pill.hasAttribute('data-read-pill')) {
+            field.noteY = text.nextElementSibling.getAttribute('y');
+            field.maskStyle = ['--archify-pill-x', '--archify-pill-w', '--archify-pill-h', '--archify-read-dx']
+              .map(name => [name, pill.style.getPropertyValue(name)]);
+          }
+        }
         labels.set(text, field);
         owner[key] = field;
         owner.base[key] = original;
@@ -19672,10 +19691,41 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         ruler.font = getComputedStyle(el).font;
         return ruler.measureText(value).width;
       }
+      function fitEditedMask(field, reset) {
+        const { owner: { pill }, text, mask } = field;
+        pill.removeAttribute('data-sk-orig-pill');
+        for (const [name, value] of Object.entries(mask)) restore(pill, name, value);
+        const note = field.noteY && text.nextElementSibling;
+        if (note) restore(note, 'y', reset ? field.noteY : Number(text.getAttribute('y')) + 11);
+        if (reset) {
+          field.maskStyle?.forEach(([name, value]) => pill.style.setProperty(name, value));
+          return;
+        }
+
+        pill.removeAttribute('data-pill-multiline');
+        const center = Number(text.getAttribute('x'));
+        const readWidth = Math.min(Number(mask.width), Math.max(30, Math.ceil(text.getComputedTextLength()) + 12));
+        const width = note ? Math.max(readWidth, Math.ceil(note.getComputedTextLength()) + 12) : readWidth;
+        const height = note ? 27 : 16;
+        const x = center - width / 2;
+        pill.setAttribute('x', x);
+        pill.setAttribute('width', width);
+        pill.setAttribute('y', Number(text.getAttribute('y')) - 11);
+        pill.setAttribute('height', height);
+        pill.setAttribute('rx', height / 2);
+        // The dataflow classification keeps a separate row at full detail.
+        if (note) {
+          pill.style.setProperty('--archify-pill-x', x + 'px');
+          pill.style.setProperty('--archify-pill-w', width + 'px');
+          pill.style.setProperty('--archify-pill-h', height + 'px');
+          pill.style.setProperty('--archify-read-dx', ((width - readWidth) / 2) + 'px');
+        }
+      }
       function fitLabel(field) {
         const { owner, text, length, adjust, key } = field;
         const box = owner.el?.querySelector(':scope > rect.c-mask') || owner.pill || owner.box;
         let limit = Number(text.dataset.cardWidth) || Number(length) || (box && box.width.baseVal.value - (owner.el ? 16 : 8));
+        if (field.mask) limit = Number(field.mask.width) - 12;
         if (owner.el?.hasAttribute('data-waterfall-start')) {
           limit = Number(svg.querySelector('.wf-axis')?.getAttribute('x1')) - Number(text.getAttribute('x')) - 8;
         }
@@ -19709,14 +19759,31 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         const primary = node.label.text;
         if (primary.hasAttribute('data-card-width')) {
           const tag = node.el.querySelector(':scope > text[data-detail="fine"]:not([data-node-step])');
-          if (tag || node.sublabel.added) {
+          const tile = node.el.querySelector(':scope > [data-sigil-anchor]');
+          if (tile || tag || node.sublabel.added) {
             const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
-            if (!node.rows) node.rows = { y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'), tag: tag?.getAttribute('y') };
+            if (!node.rows) node.rows = {
+              y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'),
+              tag: tag?.getAttribute('y'), icon: tile?.firstElementChild.getAttribute('transform')
+            };
             const reset = Boolean(sublabel) === Boolean(node.sublabel.original);
             const scale = Math.min(1, node.card.height.baseVal.value / (tag && sublabel ? 54 : 38));
-            restore(primary, 'y', reset ? node.rows.y : center + (tag && sublabel ? -12 : -4.5) * scale);
-            restore(primary, 'data-detail-anchor', reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : '');
-            if (tag) restore(tag, 'y', reset ? node.rows.tag : center + (sublabel ? 18 : 12) * scale);
+            const firstLine = Number(tag?.querySelector('tspan[x]')?.getAttribute('dy') || 0);
+            const titleOffset = tag && sublabel ? -12 : tag || sublabel ? -4.5 : 4;
+            const y = reset ? node.rows.y : center + titleOffset * scale + firstLine;
+            const anchor = reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : sublabel ? '' : null;
+            restore(primary, 'y', y);
+            restore(primary, 'data-detail-anchor', anchor);
+            if (tile) {
+              restore(tile, 'data-detail-anchor', anchor);
+              // Reading depth owns the wrapper transform, including during edit.
+              const shift = reset ? '' : 'translate(0 ' + (y - node.rows.y) + ') ';
+              restore(tile.firstElementChild, 'transform', shift + node.rows.icon);
+            }
+            if (tag) {
+              const offset = sublabel ? Math.max(18, 9 + Number(tag.getAttribute('font-size'))) : 12;
+              restore(tag, 'y', reset ? node.rows.tag : center + offset * scale);
+            }
             return;
           }
         }
@@ -19771,6 +19838,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (target !== text) text.replaceChildren(target);
         }
         fitLabel(field);
+        if (field.mask) fitEditedMask(field, reset);
         if (owner.pill) restore(owner.pill, 'visibility', value ? owner.visibility : 'hidden');
         if (owner.added && !value) owner.plate.remove();
         if (key === 'sublabel' && owner.label) alignPrimary(owner, value);
@@ -19813,10 +19881,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         Archify.outline.refreshNode?.(node.el);
       }
       function setHidden(edge, hidden) {
-        if (!edge.styles) edge.styles = Array.from(edge.plate.querySelectorAll('rect, text'), el => [el, el.getAttribute('style')]);
-        edge.styles.forEach(([el, style]) => {
-          if (hidden) el.style.setProperty('opacity', '0', 'important');
-          else restore(el, 'style', style);
+        // Showing a renamed caption must retain its current mask geometry.
+        if (!edge.opacity) edge.opacity = Array.from(edge.plate.querySelectorAll('rect, text'), el =>
+          [el, el.style.opacity, el.style.getPropertyPriority('opacity')]);
+        edge.opacity.forEach(([el, value, priority]) => {
+          el.style.setProperty('opacity', hidden ? '0' : value, hidden ? 'important' : priority);
+          if (!el.style.length) el.removeAttribute('style');
         });
       }
 
@@ -19825,7 +19895,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function setTone(node, before, after) {
         if (!node.paint) {
           node.paint = [];
-          for (const el of node.el.querySelectorAll(':scope > [class]')) {
+          for (const el of node.el.querySelectorAll(':scope > [class], :scope > [data-sigil-anchor] > [class]')) {
             for (const prefix of ['c-', 's-', 't-', 'tree-stack-', 'tl-accent-']) {
               if (el.classList.contains(prefix + before)) node.paint.push({ el, prefix });
             }
@@ -19877,6 +19947,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (before.label !== after.label) {
             if (!owner.label) createEdgeLabel(owner);
             writeLabel(owner.label, after.label);
+            if (owner.label.mask) repaint = true;
             owner.members?.forEach(node => descriptions.add(node));
           }
           if (before.sublabel !== after.sublabel) writeLabel(owner.sublabel, after.sublabel);

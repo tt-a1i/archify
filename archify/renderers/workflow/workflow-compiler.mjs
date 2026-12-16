@@ -22,14 +22,14 @@ import { availableNodeTextWidth, minimumNodeTextWidth } from '../shared/text-fit
 import { textUnits } from '../shared/utils.mjs';
 import { validateSchema } from '../shared/validator.mjs';
 import {
-  EDGE_LABEL_HEIGHT, GROUP_FRAME_BOTTOM_INSET, GROUP_FRAME_TOP_INSET,
+  GROUP_FRAME_BOTTOM_INSET, GROUP_FRAME_TOP_INSET,
   GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, GROUP_LABEL_MASK_H,
   HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, canonicalReadableWorkflow,
   compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
   createWorkflowStepIndexes, documentExemptsInwardGap, hasAbsoluteWorkflowPins,
   hasVerticalStack, measureWorkflowNodes, placeGroupCaptions, readableGroupBounds,
   resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, verticalIntervalsOverlap,
-  workflowChangeReview, workflowEdgeStrokeWidth, workflowLabelWidth,
+  workflowChangeReview, workflowEdgeStrokeWidth,
 } from './workflow-layout.mjs';
 import {
   createMappedWorkflowCandidate, intrinsicWorkflow, planningWorkflow,
@@ -946,8 +946,8 @@ function compileWorkflowInternal({
       })),
       labels: workflow.edges.flatMap((edge) => {
         if (!edge.label || !nodes.has(edge.from) || !nodes.has(edge.to)) return [];
-        const { lx: x, ly: y } = LABEL_RECT_CACHE.get(pathCache.get(edge));
-        return [{ edge: edge.id ?? null, label: edge.label, x, y, width: workflowLabelWidth(edge.label, edge), height: EDGE_LABEL_HEIGHT }];
+        const { lx: x, ly: y, width, height } = LABEL_RECT_CACHE.get(pathCache.get(edge));
+        return [{ edge: edge.id ?? null, label: edge.label, x, y, width, height }];
       }),
       diagnostics,
     };

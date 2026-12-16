@@ -637,11 +637,27 @@ test('architecture: boundary title masks cannot obscure connection labels', asyn
 
 // ---- sublabel/tag shrink-to-fit: the render half of the same rule ----
 // Validation only rejects text that cannot fit even at its legible minimum.
-// Everything between "fits at the preferred size" and that floor must shrink,
-// not overflow — otherwise the common case still paints over its neighbours.
+// Keep the complete text inside the row by wrapping or fitting the font.
+test('architecture wraps over-long context rows at a readable size without forced compression', async () => {
+  for (const [key, value, detail] of [
+    ['sublabel', 'Browser and mobile apps', 'context'],
+    ['tag', 'owner: platform operations team', 'fine'],
+  ]) {
+    const doc = load('architecture');
+    doc.components[0][key] = value;
+    const { code, stderr, outPath } = await render('architecture', doc);
+    assert.equal(code, 0, stderr);
+    const html = fs.readFileSync(outPath, 'utf8');
+    const row = html.match(new RegExp(`<text data-detail="${detail}"[^>]*>(.*?)</text>`));
+    assert.doesNotMatch(row[0], /textLength=/);
+    assert.ok(Number(row[0].match(/font-size="([\d.]+)"/)[1]) >= 9);
+    assert.equal(row[1].replace(/<[^>]+>/g, ''), value);
+    assert.equal(row[1].match(/<tspan /g).length, 2);
+  }
+});
+
 const SHRINK_CASES = [
   // [mode, mutate(doc), preferredFontSize, selector for the sublabel <text>]
-  ['architecture', (d) => { d.components[0].sublabel = 'Browser and mobile apps'; }, 9],
   ['sequence', (d) => {
     // On a wider canvas 7px is already the smallest size that reads on desktop.
     d.meta.column_fit = 'fixed';
@@ -672,7 +688,6 @@ for (const [mode, mutate, preferred] of SHRINK_CASES) {
 
 const TAG_SHRINK_CASES = [
   // [mode, collection, tag, preferredFontSize]
-  ['architecture', 'components', 'owner: platform operations team', 7],
   ['dataflow', 'nodes', 'owner: analytics platform', 7],
   ['lifecycle', 'states', 'owner: platform operations pod on weekday shift', 8],
   ['workflow', 'nodes', 'owner: runtime execution squad A', 7],

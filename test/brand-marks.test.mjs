@@ -185,7 +185,9 @@ test('all five renderers keep the semantic sigil and add one export-safe brand b
       assert.equal(brandY, semanticY, 'participant marks share a top rail');
     } else {
       assert.match(block, /class="sigil-badge"/);
-      assert.equal(semanticY + 8 * scale, frameY + frameHeight / 2, `${type}: centred semantic badge`);
+      const title = block.match(/<text data-node-label[^>]* y="([\d.]+)"/);
+      const center = block.includes('data-sigil-anchor') ? Number(title[1]) - 4 : frameY + frameHeight / 2;
+      assert.equal(semanticY + 8 * scale, center, `${type}: semantic badge follows the text column`);
       assert.ok(semanticX - 4 * scale > frameX && semanticX + 20 * scale < brandX);
     }
   }

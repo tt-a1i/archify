@@ -1,10 +1,11 @@
+import { edgeCaptionText } from '../shared/wrapped-lines.mjs';
 import { renderNodeCard } from '../shared/node-card.mjs';
 import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
 import { rendererEnv } from '../shared/renderer-context.mjs';
 import {
   changeEdgeAttrs, changeFrameAttrs, changeFrameBadgeWidth, changeMarkerDefinitions, changeMarkerFor,
   frameChangeBadgePos, frameTitleBox, nodeChangeBadgePos, renderChangeBadge,
-  renderChangeEdgePrefix, renderChangeLegendSwatch,
+  renderChangeLegendSwatch,
 } from '../shared/change-marks.mjs';
 import {
   animateAttr, focusEdgeAttrs, svgAccessibleText, svgRootAttrs,
@@ -23,7 +24,7 @@ import { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
 import { fittedNodeFontSize, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { esc, renderDefinitions } from '../shared/utils.mjs';
 import {
-  EDGE_LABEL_ASCENT, EDGE_LABEL_HEIGHT, GROUP_FRAME_BOTTOM_INSET,
+  GROUP_FRAME_BOTTOM_INSET,
   GROUP_FRAME_TOP_INSET, GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, groupFrame, hasVerticalStack, laneFrame,
   workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
@@ -230,10 +231,10 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
     const rect = labelRectFor(edge, workflow.edges.indexOf(edge));
     if (!rect) return '';
     const { lx, ly, width: labelW } = rect;
-    const pill = edgeLabelPillAttrs(EDGE_LABEL_HEIGHT, edge.variant);
+    const pill = edgeLabelPillAttrs(14, edge.variant);
     return `        <g data-detail="context" ${focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id)}${changeEdgeAttrs(changeReview, edge)}>
-          <rect x="${lx - labelW / 2}" y="${ly - EDGE_LABEL_ASCENT}" width="${labelW}" height="${EDGE_LABEL_HEIGHT}" rx="${pill.rx}" class="${pill.className}"/>
-          <text x="${lx}" y="${ly}" class="${!edge.variant || edge.variant === 'default' ? 't-muted' : edgeLabelAccent(edge.variant)}" font-size="8" text-anchor="middle">${renderChangeEdgePrefix(edge)}${esc(edge.label)}</text>
+          <rect x="${lx - labelW / 2}" y="${rect.y}" width="${labelW}" height="${rect.height}" rx="${pill.rx}" class="${pill.className}"${rect.parts ? ' data-pill-multiline=""' : ''}/>
+          <text x="${lx}" y="${ly}" class="${!edge.variant || edge.variant === 'default' ? 't-muted' : edgeLabelAccent(edge.variant)}" font-size="8" text-anchor="middle">${edgeCaptionText(edge, rect)}</text>
         </g>`;
   }
 

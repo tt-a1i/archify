@@ -1,21 +1,4 @@
-// Single-line node text fitting, shared by every renderer.
-//
-// Node text (`label`, `sublabel`, `tag`) renders as one <text> element and
-// is never wrapped. Left unmeasured, an over-long
-// value silently spills across its neighbours while validation still reports
-// a clean receipt — the failure mode this module exists to close.
-//
-// Two halves, always used together:
-//   - fittedNodeFontSize shrinks the text toward a legible minimum at render
-//     time, so ordinary overruns simply get smaller instead of overlapping.
-//   - minimumNodeTextWidth reports the width the text still needs once it has
-//     shrunk as far as it may, so validation can reject what shrinking cannot
-//     save.
-//
-// The geometry constants below are shared; the per-field `preferred` and
-// `minimum` font sizes are not, because renderers set node text at different
-// sizes.
-
+// Shared text measurement for node cards and their overflow diagnostics.
 import { resolveNodeDrilldowns } from './svg-semantics.mjs';
 import { textUnits, SIGIL_BADGE_SIZE, SOURCE_BADGE_FOOTPRINT } from './utils.mjs';
 
@@ -99,24 +82,26 @@ export function cardLineLayout(height, sublabel, tag) {
   return { compact, lines, scale, baselines, fits: height >= metrics.minimum };
 }
 
-// Fitting a longer string may change its font size, never the origin of
-// any row or the badge.
+// A title-anchored tile leaves the full next line available on tall cards.
+// Choose one column for all secondary rows, including the fine-detail tag.
 export function nodeLabelLayout(node, fonts, {
-  icon = node.icon, drilldowns = resolveNodeDrilldowns(node), source = node.sources?.length,
+  icon = node.icon, maxTileScale = 1, drilldowns = resolveNodeDrilldowns(node), source = node.sources?.length,
 } = {}) {
   const { width, height, label, sublabel, tag, step, brand } = node;
   const { compact, lines, scale, baselines, fits } = cardLineLayout(height, sublabel, tag);
   const center = height / 2;
   const topInset = (brand ? 26 : 0) + (source ? SOURCE_BADGE_FOOTPRINT : 0);
   const drilldownOffset = brand && height < 42 ? 20 : 0;
-  const tileScale = Math.min(1, height / 46, Math.max(0.25, (width - 16) / 76));
+  const canStack = (sublabel || tag) && height >= (sublabel && tag ? 56 : 52)
+    && icon !== 'none' && !step;
+  const tileScale = Math.min(maxTileScale, canStack ? 0.75 : 1, height / 46, Math.max(0.25, (width - 16) / 76));
   const badgeSize = Math.round(SIGIL_BADGE_SIZE * tileScale);
   const padding = Math.max(3, Math.round(8 * tileScale));
   const x = icon === 'none' && !step ? Math.min(12, width / 6)
     : Math.max(padding + badgeSize + 3, Math.round(CARD_TEXT_INSET * tileScale));
   const sigil = { icon, badgeSize, x: padding + badgeSize / 6, y: center - badgeSize / 3 };
 
-  function row(text, preferred, minimum, index, isTag = false) {
+  function row(text, preferred, minimum, index, isTag = false, origin = x) {
     const y = baselines[index];
     const cap = Math.max(minimum, preferred * scale);
     const top = y - cap * 1.1;
@@ -127,15 +112,23 @@ export function nodeLabelLayout(node, fonts, {
       index === 0 || top < 24 ? topInset : 0,
       drilldowns.length && bottom > height - 19 ? 20 + drilldownOffset : 0,
     );
-    const available = Math.max(1, width - right - x);
+    const available = Math.max(1, width - right - origin);
     const paired = compact && index === 1;
     const limit = paired ? Math.max(1, (available - 4) / 2) : available;
-    const left = paired && isTag ? x + limit + 4 : x;
+    const left = paired && isTag ? origin + limit + 4 : origin;
     return { x: left, y, ...fitCardText(text, limit, cap, minimum) };
   }
   const rows = { title: row(label, fonts.labelPreferred, fonts.labelMinimum, 0) };
-  if (sublabel) rows.sublabel = row(sublabel, fonts.sublabelPreferred, fonts.sublabelMinimum, 1);
-  if (tag) rows.tag = row(tag, fonts.tagPreferred, fonts.tagMinimum, lines - 1, true);
+  function details(origin) {
+    if (sublabel) rows.sublabel = row(sublabel, fonts.sublabelPreferred, fonts.sublabelMinimum, 1, false, origin);
+    if (tag) rows.tag = row(tag, fonts.tagPreferred, fonts.tagMinimum, lines - 1, true, origin);
+  }
+  details(x);
+  if (canStack && (rows.title.length || [rows.sublabel, rows.tag].some(r => r && r.preferredWidth > r.limit))) {
+    details(padding);
+    sigil.titleAnchor = true;
+    sigil.y = rows.title.y - 4 - badgeSize / 3;
+  }
   if (step) {
     const ordinal = icon === 'none';
     const size = ordinal ? fonts.labelMinimum : fonts.step;
@@ -145,10 +138,8 @@ export function nodeLabelLayout(node, fonts, {
   return { rows, sigil, lines, fits, drilldowns, drilldownOffset, topInset };
 }
 
-// Use the wider of the monospaced and proportional advances. A fixed box
-// can be too narrow even at the font floor. In that case only, constrain
-// glyph advances with SVG textLength so the authored text remains intact.
-export function fitCardText(text, limit, preferred, minimum) {
+// Use the wider of the bundled monospaced and proportional advances.
+export function cardTextWidth(text, font) {
   let mono = 0, proportional = 0;
   for (const ch of text) {
     if (ZERO_WIDTH_OR_MARK_RE.test(ch)) continue;
@@ -157,7 +148,13 @@ export function fitCardText(text, limit, preferred, minimum) {
     proportional += wide || /[MWmw@%]/.test(ch) ? 1 : /[A-Z]/.test(ch) ? 0.75
       : /[ilj' .,:!|]/.test(ch) ? 0.32 : 0.61;
   }
-  const units = Math.max(1, mono, proportional);
+  return Math.max(1, mono, proportional) * font;
+}
+
+// A fixed box can be too narrow even at the font floor. Only then
+// constrain glyph advances with SVG textLength to preserve the text.
+export function fitCardText(text, limit, preferred, minimum) {
+  const units = cardTextWidth(text, 1);
   const font = Math.max(minimum, Math.floor(Math.min(preferred, limit / units) * 10) / 10);
   const advance = Math.min(limit, units * font);
   return { text, font, limit, advance, preferredWidth: units * preferred, length: units * font > limit ? limit : null };

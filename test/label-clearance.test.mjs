@@ -97,7 +97,7 @@ test('lifecycle clears its badge and retains the step and text details', async (
   for (const value of ['01', 'context', 'tag']) assert.ok(find(p.group, n => n.tagName === 'text' && text(n) === value).length);
 });
 
-test('short and long mixed-script dataflow labels share both origins even when one needs fitting', async () => {
+test('mixed-script dataflow labels share baselines and only a constrained title stacks its context', async () => {
   const doc = load('examples/product-analytics.dataflow.json');
   const nodes = doc.nodes.filter(node => node.row === 0);
   const labels = ['S3', '网页收藏', '切换个人星标', 'Worker 核验读取请求'];
@@ -110,7 +110,11 @@ test('short and long mixed-script dataflow labels share both origins even when o
     return [title, subtitle].map(row => [+attr(row, 'x') - +attr(rect, 'x'), +attr(row, 'y')]);
   });
   assert.equal(positions.length, labels.length);
-  for (const position of positions) assert.deepEqual(position, positions[0]);
+  for (const position of positions.slice(0, -1)) assert.deepEqual(position, positions[0]);
+  const [longTitle, context] = positions.at(-1);
+  assert.deepEqual(longTitle, positions[0][0]);
+  assert.equal(context[1], positions[0][1][1]);
+  assert.ok(context[0] < longTitle[0]);
 });
 test('Chinese stage titles retain every character when wrapped', async () => {
   const doc = load('examples/product-analytics.dataflow.json');

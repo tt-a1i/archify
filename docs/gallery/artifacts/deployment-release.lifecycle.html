@@ -5914,22 +5914,22 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     svg .s-messagebus { color: var(--messagebus-stroke); }
     svg .s-external   { color: var(--external-stroke); }
 
-    svg [data-node-card] > .semantic-sigil { stroke-width: 1.5; opacity: 1; }
-    svg [data-node-card] > .semantic-sigil > * { vector-effect: none; }
+    svg [data-node-card] .semantic-sigil { stroke-width: 1.5; opacity: 1; }
+    svg [data-node-card] .semantic-sigil > * { vector-effect: none; }
     svg .semantic-sigil .sigil-badge { stroke: none; }
-    svg [data-node-card] > .s-frontend { color: color-mix(in srgb, var(--frontend-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-frontend { color: color-mix(in srgb, var(--frontend-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-frontend .sigil-badge { fill: color-mix(in srgb, var(--frontend-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-backend { color: color-mix(in srgb, var(--backend-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-backend { color: color-mix(in srgb, var(--backend-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-backend .sigil-badge { fill: color-mix(in srgb, var(--backend-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-database { color: color-mix(in srgb, var(--database-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-database { color: color-mix(in srgb, var(--database-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-database .sigil-badge { fill: color-mix(in srgb, var(--database-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-cloud { color: color-mix(in srgb, var(--cloud-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-cloud { color: color-mix(in srgb, var(--cloud-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-cloud .sigil-badge { fill: color-mix(in srgb, var(--cloud-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-security { color: color-mix(in srgb, var(--security-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-security { color: color-mix(in srgb, var(--security-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-security .sigil-badge { fill: color-mix(in srgb, var(--security-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-messagebus { color: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-messagebus { color: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-messagebus .sigil-badge { fill: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-external { color: color-mix(in srgb, var(--external-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-external { color: color-mix(in srgb, var(--external-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-external .sigil-badge { fill: color-mix(in srgb, var(--external-stroke) var(--sigil-fill-mix), var(--mask)); }
 
     /* Brand Marks are authored identity badges. Their color is contained
@@ -6050,7 +6050,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     .m-dashed    { fill: var(--arrow-dashed); }
 
     /* Connector edge-label pills: canvas fill with a hairline tinted border. */
-    svg .c-pill { stroke: var(--arrow); stroke-opacity: 0.3; stroke-width: 1px; }
+    svg .c-pill { stroke: var(--arrow); stroke-opacity: 0.3; stroke-width: .75px; }
+    svg rect.c-pill[data-pill-multiline] { stroke: none; }
     svg .c-pill-emphasis { stroke: var(--arrow-emphasis); stroke-opacity: 0.4; }
     svg .c-pill-security { stroke: var(--arrow-security); stroke-opacity: 0.4; }
     svg .c-pill-dashed { stroke: var(--arrow-dashed); stroke-opacity: 0.4; }
@@ -7654,14 +7655,14 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
 
         <g id="node-approval" data-node-id="approval" data-node-label="Needs Approval" tabindex="0" role="button" aria-label="Focus Needs Approval, release owner, Lifecycle state" aria-pressed="false" data-node-kind="waiting" data-node-sublabel="release owner" data-node-tag="pause" data-node-context="Lifecycle state" data-node-card="">
           <title>Needs Approval · release owner · Lifecycle state · pause</title>
-          <rect x="638.5" y="226" width="147" height="64" rx="8" class="c-mask"/>
-          <rect x="638.5" y="226" width="147" height="64" rx="8" class="c-cloud" data-animate="node" style="--step:6" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-cloud" transform="translate(650.5 250) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <rect x="642" y="226" width="140" height="64" rx="8" class="c-mask"/>
+          <rect x="642" y="226" width="140" height="64" rx="8" class="c-cloud" data-animate="node" style="--step:6" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-cloud" transform="translate(651 252) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M4 2.5h8M4 13.5h8M5 3c0 2.8 2 3.2 3 5-1 1.8-3 2.2-3 5M11 3c0 2.8-2 3.2-3 5 1 1.8 3 2.2 3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="stack" x="676.5" y="246" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="103">Needs Approval</text>
-          <text data-detail="context" data-detail-anchor="stack" x="676.5" y="262.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="103">release owner</text>
-          <text data-detail="fine" x="676.5" y="276" class="t-cloud" font-size="8" text-anchor="start" data-card-width="103">pause</text>
+          <text data-node-label="" data-detail-anchor="stack" x="671" y="246" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="105">Needs Approval</text>
+          <text data-detail="context" data-detail-anchor="stack" x="671" y="262.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="105">release owner</text>
+          <text data-detail="fine" x="671" y="276" class="t-cloud" font-size="8" text-anchor="start" data-card-width="105">pause</text>
         </g>
 
         <g id="node-cancelled" data-node-id="cancelled" data-node-label="Cancelled" tabindex="0" role="button" aria-label="Focus Cancelled, approval denied, Lifecycle state" aria-pressed="false" data-node-kind="failure" data-node-sublabel="approval denied" data-node-tag="terminal" data-node-context="Lifecycle state" data-node-card="">
@@ -7669,25 +7670,25 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <rect x="642" y="382" width="140" height="64" rx="8" class="c-mask"/>
           <rect x="642" y="382" width="140" height="64" rx="8" class="c-security" data-animate="node" style="--step:8" stroke-width="1.5"/>
           <rect x="645" y="385" width="134" height="58" rx="5" class="c-security" style="fill: none" stroke-width="1"/>
-          <g aria-hidden="true" data-semantic-sigil="failure" class="semantic-sigil s-security" transform="translate(654 406) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="failure" class="semantic-sigil s-security" transform="translate(651 408) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <circle cx="8" cy="8" r="5.3"/>
             <path d="m5.7 5.7 4.6 4.6m0-4.6-4.6 4.6"/>
           </g>
-          <text data-node-label="" data-detail-anchor="stack" x="680" y="402" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="96">Cancelled</text>
-          <text data-detail="context" data-detail-anchor="stack" x="680" y="418.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="96">approval denied</text>
-          <text data-detail="fine" x="680" y="432" class="t-security" font-size="8" text-anchor="start" data-card-width="96">terminal</text>
+          <text data-node-label="" data-detail-anchor="stack" x="671" y="402" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="105">Cancelled</text>
+          <text data-detail="context" data-detail-anchor="stack" x="671" y="418.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="105">approval denied</text>
+          <text data-detail="fine" x="671" y="432" class="t-security" font-size="8" text-anchor="start" data-card-width="105">terminal</text>
         </g>
 
         <g id="node-paused" data-node-id="paused" data-node-label="Health Paused" tabindex="0" role="button" aria-label="Focus Health Paused, SLO regression, Lifecycle state" aria-pressed="false" data-node-kind="waiting" data-node-sublabel="SLO regression" data-node-tag="observe" data-node-context="Lifecycle state" data-node-card="">
           <title>Health Paused · SLO regression · Lifecycle state · observe</title>
           <rect x="985.5" y="226" width="140" height="64" rx="8" class="c-mask"/>
           <rect x="985.5" y="226" width="140" height="64" rx="8" class="c-cloud" data-animate="node" style="--step:9" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-cloud" transform="translate(997.5 250) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-cloud" transform="translate(994.5 252) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M4 2.5h8M4 13.5h8M5 3c0 2.8 2 3.2 3 5-1 1.8-3 2.2-3 5M11 3c0 2.8-2 3.2-3 5 1 1.8 3 2.2 3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="stack" x="1023.5" y="246" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="96">Health Paused</text>
-          <text data-detail="context" data-detail-anchor="stack" x="1023.5" y="262.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="96">SLO regression</text>
-          <text data-detail="fine" x="1023.5" y="276" class="t-cloud" font-size="8" text-anchor="start" data-card-width="96">observe</text>
+          <text data-node-label="" data-detail-anchor="stack" x="1014.5" y="246" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="105">Health Paused</text>
+          <text data-detail="context" data-detail-anchor="stack" x="1014.5" y="262.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="105">SLO regression</text>
+          <text data-detail="fine" x="1014.5" y="276" class="t-cloud" font-size="8" text-anchor="start" data-card-width="105">observe</text>
         </g>
 
         <g id="node-rollback" data-node-id="rollback" data-node-label="Rolling Back" tabindex="0" role="button" aria-label="Focus Rolling Back, last good image, Lifecycle state" aria-pressed="false" data-node-kind="active" data-node-sublabel="last good image" data-node-tag="automatic" data-node-context="Lifecycle state" data-node-card="">
@@ -7704,13 +7705,13 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <rect x="904.5" y="538" width="140" height="64" rx="8" class="c-mask"/>
           <rect x="904.5" y="538" width="140" height="64" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <rect x="907.5" y="541" width="134" height="58" rx="5" class="c-backend" style="fill: none" stroke-width="1"/>
-          <g aria-hidden="true" data-semantic-sigil="success" class="semantic-sigil s-backend" transform="translate(916.5 562) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="success" class="semantic-sigil s-backend" transform="translate(913.5 564) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <circle cx="8" cy="8" r="5.3"/>
             <path d="m5.2 8 1.8 1.8 3.8-4"/>
           </g>
-          <text data-node-label="" data-detail-anchor="stack" x="942.5" y="558" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="96">Rolled Back</text>
-          <text data-detail="context" data-detail-anchor="stack" x="942.5" y="574.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="96">service restored</text>
-          <text data-detail="fine" x="942.5" y="588" class="t-backend" font-size="8" text-anchor="start" data-card-width="96">terminal</text>
+          <text data-node-label="" data-detail-anchor="stack" x="933.5" y="558" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="105">Rolled Back</text>
+          <text data-detail="context" data-detail-anchor="stack" x="933.5" y="574.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="105">service restored</text>
+          <text data-detail="fine" x="933.5" y="588" class="t-backend" font-size="8" text-anchor="start" data-card-width="105">terminal</text>
         </g>
 
         <g id="node-failed" data-node-id="failed" data-node-label="Failed" tabindex="0" role="button" aria-label="Focus Failed, rollback failed, Lifecycle state" aria-pressed="false" data-node-kind="failure" data-node-sublabel="rollback failed" data-node-tag="terminal" data-node-context="Lifecycle state" data-node-card="">
@@ -7718,13 +7719,13 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <rect x="1088.5" y="538" width="140" height="64" rx="8" class="c-mask"/>
           <rect x="1088.5" y="538" width="140" height="64" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <rect x="1091.5" y="541" width="134" height="58" rx="5" class="c-security" style="fill: none" stroke-width="1"/>
-          <g aria-hidden="true" data-semantic-sigil="failure" class="semantic-sigil s-security" transform="translate(1100.5 562) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="failure" class="semantic-sigil s-security" transform="translate(1097.5 564) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <circle cx="8" cy="8" r="5.3"/>
             <path d="m5.7 5.7 4.6 4.6m0-4.6-4.6 4.6"/>
           </g>
-          <text data-node-label="" data-detail-anchor="stack" x="1126.5" y="558" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="96">Failed</text>
-          <text data-detail="context" data-detail-anchor="stack" x="1126.5" y="574.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="96">rollback failed</text>
-          <text data-detail="fine" x="1126.5" y="588" class="t-security" font-size="8" text-anchor="start" data-card-width="96">terminal</text>
+          <text data-node-label="" data-detail-anchor="stack" x="1117.5" y="558" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="105">Failed</text>
+          <text data-detail="context" data-detail-anchor="stack" x="1117.5" y="574.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="105">rollback failed</text>
+          <text data-detail="fine" x="1117.5" y="588" class="t-security" font-size="8" text-anchor="start" data-card-width="105">terminal</text>
         </g>
 
         <g id="node-aborted" data-node-id="aborted" data-node-label="Aborted" tabindex="0" role="button" aria-label="Focus Aborted, change withdrawn, Lifecycle state" aria-pressed="false" data-node-kind="neutral" data-node-sublabel="change withdrawn" data-node-tag="terminal" data-node-context="Lifecycle state" data-node-card="">
@@ -7732,13 +7733,13 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <rect x="398" y="226" width="140" height="64" rx="8" class="c-mask"/>
           <rect x="398" y="226" width="140" height="64" rx="8" class="c-external" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <rect x="401" y="229" width="134" height="58" rx="5" class="c-external" style="fill: none" stroke-width="1"/>
-          <g aria-hidden="true" data-semantic-sigil="stop" class="semantic-sigil s-external" transform="translate(410 250) scale(1)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
+          <g aria-hidden="true" data-semantic-sigil="stop" class="semantic-sigil s-external" transform="translate(407 252) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <circle cx="8" cy="8" r="5.3"/>
             <rect x="6.1" y="6.1" width="3.8" height="3.8" rx=".5" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="stack" x="436" y="246" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="96">Aborted</text>
-          <text data-detail="context" data-detail-anchor="stack" x="436" y="262.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="96">change withdrawn</text>
-          <text data-detail="fine" x="436" y="276" class="t-muted" font-size="8" text-anchor="start" data-card-width="96">terminal</text>
+          <text data-node-label="" data-detail-anchor="stack" x="427" y="246" class="t-primary" font-size="12" font-weight="600" text-anchor="start" data-card-width="105">Aborted</text>
+          <text data-detail="context" data-detail-anchor="stack" x="427" y="262.5" class="t-muted" font-size="9" text-anchor="start" data-card-width="105">change withdrawn</text>
+          <text data-detail="fine" x="427" y="276" class="t-muted" font-size="8" text-anchor="start" data-card-width="105">terminal</text>
         </g>
 
         <!-- Transition labels -->
@@ -8611,9 +8612,14 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           var width = Number(saved ? saved[1] : pill.getAttribute('width'));
           var height = Number(pill.getAttribute('height'));
           var textWidth = 0;
-          try { textWidth = text.getComputedTextLength(); } catch (error) { return; }
+          // Positioned spans share an anchor. The parent advance sums all rows.
+          var lines = text.querySelectorAll(':scope > tspan[x]');
+          try {
+            if (lines.length) lines.forEach(function (line) { textWidth = Math.max(textWidth, line.getComputedTextLength()); });
+            else textWidth = text.getComputedTextLength();
+          } catch (error) { return; }
           if (![x, width, height, textWidth].every(Number.isFinite) || textWidth <= 0) return;
-          var need = Math.max(width, textWidth + 2 * Math.max(4, height * 0.4));
+          var need = Math.max(width, textWidth + 2 * Math.max(4, height / (lines.length || 1) * 0.4));
           var fitX = (x + width / 2 - need / 2).toFixed(2);
           var fitWidth = need.toFixed(2);
           pill.setAttribute('data-sk-orig-pill', [saved ? saved[0] : pill.getAttribute('x'), saved ? saved[1] : pill.getAttribute('width'), fitX, fitWidth].join(' '));
@@ -19686,6 +19692,19 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           owner, key, text, name, original, children: Array.from(text.childNodes),
           length: text.getAttribute('textLength'), adjust: text.getAttribute('lengthAdjust')
         };
+        if (owner.pill?.hasAttribute('data-pill-multiline')) {
+          const pill = owner.pill;
+          field.mask = Object.fromEntries(['x', 'y', 'width', 'height', 'rx', 'data-pill-multiline']
+            .map(name => [name, pill.getAttribute(name)]));
+          // The editor may first open in Sketch. Save the underlying SVG box.
+          const saved = pill.getAttribute('data-sk-orig-pill')?.split(' ');
+          if (saved) [field.mask.x, field.mask.width] = saved;
+          if (pill.hasAttribute('data-read-pill')) {
+            field.noteY = text.nextElementSibling.getAttribute('y');
+            field.maskStyle = ['--archify-pill-x', '--archify-pill-w', '--archify-pill-h', '--archify-read-dx']
+              .map(name => [name, pill.style.getPropertyValue(name)]);
+          }
+        }
         labels.set(text, field);
         owner[key] = field;
         owner.base[key] = original;
@@ -19736,10 +19755,41 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         ruler.font = getComputedStyle(el).font;
         return ruler.measureText(value).width;
       }
+      function fitEditedMask(field, reset) {
+        const { owner: { pill }, text, mask } = field;
+        pill.removeAttribute('data-sk-orig-pill');
+        for (const [name, value] of Object.entries(mask)) restore(pill, name, value);
+        const note = field.noteY && text.nextElementSibling;
+        if (note) restore(note, 'y', reset ? field.noteY : Number(text.getAttribute('y')) + 11);
+        if (reset) {
+          field.maskStyle?.forEach(([name, value]) => pill.style.setProperty(name, value));
+          return;
+        }
+
+        pill.removeAttribute('data-pill-multiline');
+        const center = Number(text.getAttribute('x'));
+        const readWidth = Math.min(Number(mask.width), Math.max(30, Math.ceil(text.getComputedTextLength()) + 12));
+        const width = note ? Math.max(readWidth, Math.ceil(note.getComputedTextLength()) + 12) : readWidth;
+        const height = note ? 27 : 16;
+        const x = center - width / 2;
+        pill.setAttribute('x', x);
+        pill.setAttribute('width', width);
+        pill.setAttribute('y', Number(text.getAttribute('y')) - 11);
+        pill.setAttribute('height', height);
+        pill.setAttribute('rx', height / 2);
+        // The dataflow classification keeps a separate row at full detail.
+        if (note) {
+          pill.style.setProperty('--archify-pill-x', x + 'px');
+          pill.style.setProperty('--archify-pill-w', width + 'px');
+          pill.style.setProperty('--archify-pill-h', height + 'px');
+          pill.style.setProperty('--archify-read-dx', ((width - readWidth) / 2) + 'px');
+        }
+      }
       function fitLabel(field) {
         const { owner, text, length, adjust, key } = field;
         const box = owner.el?.querySelector(':scope > rect.c-mask') || owner.pill || owner.box;
         let limit = Number(text.dataset.cardWidth) || Number(length) || (box && box.width.baseVal.value - (owner.el ? 16 : 8));
+        if (field.mask) limit = Number(field.mask.width) - 12;
         if (owner.el?.hasAttribute('data-waterfall-start')) {
           limit = Number(svg.querySelector('.wf-axis')?.getAttribute('x1')) - Number(text.getAttribute('x')) - 8;
         }
@@ -19773,14 +19823,31 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         const primary = node.label.text;
         if (primary.hasAttribute('data-card-width')) {
           const tag = node.el.querySelector(':scope > text[data-detail="fine"]:not([data-node-step])');
-          if (tag || node.sublabel.added) {
+          const tile = node.el.querySelector(':scope > [data-sigil-anchor]');
+          if (tile || tag || node.sublabel.added) {
             const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
-            if (!node.rows) node.rows = { y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'), tag: tag?.getAttribute('y') };
+            if (!node.rows) node.rows = {
+              y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'),
+              tag: tag?.getAttribute('y'), icon: tile?.firstElementChild.getAttribute('transform')
+            };
             const reset = Boolean(sublabel) === Boolean(node.sublabel.original);
             const scale = Math.min(1, node.card.height.baseVal.value / (tag && sublabel ? 54 : 38));
-            restore(primary, 'y', reset ? node.rows.y : center + (tag && sublabel ? -12 : -4.5) * scale);
-            restore(primary, 'data-detail-anchor', reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : '');
-            if (tag) restore(tag, 'y', reset ? node.rows.tag : center + (sublabel ? 18 : 12) * scale);
+            const firstLine = Number(tag?.querySelector('tspan[x]')?.getAttribute('dy') || 0);
+            const titleOffset = tag && sublabel ? -12 : tag || sublabel ? -4.5 : 4;
+            const y = reset ? node.rows.y : center + titleOffset * scale + firstLine;
+            const anchor = reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : sublabel ? '' : null;
+            restore(primary, 'y', y);
+            restore(primary, 'data-detail-anchor', anchor);
+            if (tile) {
+              restore(tile, 'data-detail-anchor', anchor);
+              // Reading depth owns the wrapper transform, including during edit.
+              const shift = reset ? '' : 'translate(0 ' + (y - node.rows.y) + ') ';
+              restore(tile.firstElementChild, 'transform', shift + node.rows.icon);
+            }
+            if (tag) {
+              const offset = sublabel ? Math.max(18, 9 + Number(tag.getAttribute('font-size'))) : 12;
+              restore(tag, 'y', reset ? node.rows.tag : center + offset * scale);
+            }
             return;
           }
         }
@@ -19835,6 +19902,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (target !== text) text.replaceChildren(target);
         }
         fitLabel(field);
+        if (field.mask) fitEditedMask(field, reset);
         if (owner.pill) restore(owner.pill, 'visibility', value ? owner.visibility : 'hidden');
         if (owner.added && !value) owner.plate.remove();
         if (key === 'sublabel' && owner.label) alignPrimary(owner, value);
@@ -19877,10 +19945,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         Archify.outline.refreshNode?.(node.el);
       }
       function setHidden(edge, hidden) {
-        if (!edge.styles) edge.styles = Array.from(edge.plate.querySelectorAll('rect, text'), el => [el, el.getAttribute('style')]);
-        edge.styles.forEach(([el, style]) => {
-          if (hidden) el.style.setProperty('opacity', '0', 'important');
-          else restore(el, 'style', style);
+        // Showing a renamed caption must retain its current mask geometry.
+        if (!edge.opacity) edge.opacity = Array.from(edge.plate.querySelectorAll('rect, text'), el =>
+          [el, el.style.opacity, el.style.getPropertyPriority('opacity')]);
+        edge.opacity.forEach(([el, value, priority]) => {
+          el.style.setProperty('opacity', hidden ? '0' : value, hidden ? 'important' : priority);
+          if (!el.style.length) el.removeAttribute('style');
         });
       }
 
@@ -19889,7 +19959,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function setTone(node, before, after) {
         if (!node.paint) {
           node.paint = [];
-          for (const el of node.el.querySelectorAll(':scope > [class]')) {
+          for (const el of node.el.querySelectorAll(':scope > [class], :scope > [data-sigil-anchor] > [class]')) {
             for (const prefix of ['c-', 's-', 't-', 'tree-stack-', 'tl-accent-']) {
               if (el.classList.contains(prefix + before)) node.paint.push({ el, prefix });
             }
@@ -19941,6 +20011,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (before.label !== after.label) {
             if (!owner.label) createEdgeLabel(owner);
             writeLabel(owner.label, after.label);
+            if (owner.label.mask) repaint = true;
             owner.members?.forEach(node => descriptions.add(node));
           }
           if (before.sublabel !== after.sublabel) writeLabel(owner.sublabel, after.sublabel);

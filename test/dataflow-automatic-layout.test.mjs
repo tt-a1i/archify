@@ -722,10 +722,10 @@ test('disjoint vertical-channel intervals keep the same default rail', async t =
 // Freeze the whole public SVG including icon tiles and text columns. Only
 // motion settings and the surrounding Viewer template are out of scope.
 for (const [name, mutate, expectedSha256] of [
-  ['standard-auto', diagram => { diagram.meta.quality_profile = 'standard'; }, 'bcc8660548d4b3db0361c7f3f00c5ad136a38abea4720fa03bd83cdbca3c1025'],
-  ['explicit-viewbox', diagram => { diagram.meta.viewBox = [1080, 720]; }, 'b062d9b72f35d156eddb58b938f2922ef9a14d8d6e6a95b49a12fd0f440ead48'],
-  ['explicit-one-width', diagram => { diagram.nodes[0].width = 152; }, '653315a4834bef6982e06b48cb8a6850442071eaeb0cbc86e1ad7d2adb4cccc4'],
-  ['explicit-both', diagram => { diagram.meta.viewBox = [1080, 720]; diagram.nodes[0].width = 152; }, '4e9af7d3712bc4d026eb0ec0699e28bf7cec35d27fb467f642471bfec7c1a711'],
+  ['standard-auto', diagram => { diagram.meta.quality_profile = 'standard'; }, '4acfcd0c1deaa99f8c61593e8e1c0cb9ef71ec04da2a8a49f128422d5212ff2d'],
+  ['explicit-viewbox', diagram => { diagram.meta.viewBox = [1080, 720]; }, '7cbe9e1715a1f6ece197008c6aa1d15aa89ab6c21cc026585a58245d71dd39a6'],
+  ['explicit-one-width', diagram => { diagram.nodes[0].width = 152; }, '0df6bed1a1db4c3bb70472b17b4c2595c5fc5614abc0a9892dca2b002556e645'],
+  ['explicit-both', diagram => { diagram.meta.viewBox = [1080, 720]; diagram.nodes[0].width = 152; }, 'b847c983caff04cccde2d289ada0c418f541b7ed06c6300be813421164eac823'],
 ]) {
   test(`dev geometry compatibility outside default motion for ${name}`, async t => {
     const diagram = smallFootprintDiagram({ id: 'f' });

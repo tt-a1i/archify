@@ -555,6 +555,18 @@ test('fixed-v1 compiler preserves the exact 700x400 compatibility geometry', () 
   );
 });
 
+test('fixed-v1 keeps a pinned long caption on its authored single line', () => {
+  const workflow = readJson(path.join(__dirname, 'fixtures', 'v1-workflow-700x400.workflow.json'));
+  const label = 'Validate configuration and publish the deployment receipt';
+  workflow.edges = [{ id: 'deploy', from: 'node_0', to: 'node_1', label, labelAt: [300, 87] }];
+  const { receipt, svg } = compileSuccessfully(workflow, 'standard');
+  const width = label.length * 4.8 + 10;
+  assert.deepEqual(receipt.labels, [{ edge: 'deploy', label, x: 300, y: 87, width, height: 14 }]);
+  assert.deepEqual(edgeLabelRect(svg, 'deploy'), { x: 300 - width / 2, y: 77, width, height: 14 });
+  assert.ok(svg.includes('>' + label + '</text>'));
+  assert.doesNotMatch(svg, /data-pill-multiline/);
+});
+
 test('readable-v2 separates approval branches in the checked-in workflow example', () => {
   const workflow = readJson(path.join(__dirname, '..', 'archify', 'examples', 'agent-tool-call.workflow.json'));
   const result = compileSuccessfully(workflow);
