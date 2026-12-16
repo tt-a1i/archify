@@ -372,6 +372,64 @@ test('text names light their diagram nodes and walk-throughs step through steps 
  }finally{await browser.close();}
 });
 
+test('embedded lifecycle outcomes keep their semantic colours on screen and in print',{skip:!chrome},async()=>{
+ const {renderExplainer}=await import('../archify/explainer/render.mjs');
+ const {compileExplainerDiagram,prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
+ const doc=formalDocument();doc.meta.style='editorial';
+ const lifecycles=['classic','editorial'].map(preset=>({id:`lifecycle-${preset}`,type:'diagram',diagramType:'lifecycle',spec:{
+  schema_version:3,diagram_type:'lifecycle',meta:{title:'Order lifecycle',output:'order.html',visual_preset:preset},
+  mainPath:['order','pack','delivered'],
+  states:[{id:'order',type:'start',label:'Order placed'},{id:'pack',type:'active',label:'Pack order'},
+   {id:'delivered',type:'success',label:'Delivered'},{id:'cancelled',type:'failure',label:'Cancelled'}],
+  transitions:[{from:'order',to:'pack',label:'Confirm'},{from:'pack',to:'delivered',label:'Ship'},
+   {from:'pack',to:'cancelled',label:'Cancel',variant:'security'}],
+ }}));
+ const architecture=compileExplainerDiagram('architecture',['web | Web app | frontend','api | Order API | backend','web > api | Places order']);
+ doc.panels.push({id:'orders',title:'How do orders complete?',blocks:[...lifecycles,{id:'services',type:'diagram',diagramType:'architecture',spec:architecture}]});
+ const preparedDiagrams=await prepareExplainerDiagrams(doc,{baseDir:dir});
+ const file=artifact('lifecycle-outcomes',renderExplainer(doc,{preparedDiagrams,preparedSources:{sources:{example:{title:'Example'}}}}));
+ const browser=await pool.acquire();try {
+  await inspectPublicHtml(browser,{artifactPath:file,width:1440,keyboard:false});
+  async function checkColours(style,theme,media='screen') {
+   const {previews,colours,backend}=await pageValue(browser,`(()=>{
+    Object.assign(document.documentElement.dataset,{style:${JSON.stringify(style)},theme:${JSON.stringify(theme)}});
+    const probe=document.createElement('span');document.body.append(probe);
+    const colour=name=>{probe.style.color='var(--'+name+')';return getComputedStyle(probe).color;};
+    const colours={good:colour('good'),goodSoft:colour('good-soft'),bad:colour('bad'),badSoft:colour('bad-soft'),accentSoft:colour('accent-soft')};
+    probe.remove();
+    const previews=[...document.querySelectorAll('.diagram-preview svg[data-lifecycle-layout]')].map(svg=>{
+     const state=id=>getComputedStyle(svg.querySelector('[data-node-id="'+id+'"] > rect:not(.c-mask)'));
+     const edge=to=>getComputedStyle(svg.querySelector('path[data-edge-from="pack"][data-edge-to="'+to+'"]')).stroke;
+     return {success:[state('delivered').fill,state('delivered').stroke,edge('delivered')],
+      failure:[state('cancelled').fill,state('cancelled').stroke,edge('cancelled')]};
+    });
+    const backend=getComputedStyle(document.querySelector('#services .diagram-preview [data-node-id="api"] > rect:not(.c-mask)')).fill;
+    return {previews,colours,backend};
+   })()`);
+   const context=`${style} ${theme} ${media}`;
+   assert.equal(previews.length,lifecycles.length);
+   for(const [index,preview] of previews.entries()) {
+    const label=`${context} ${lifecycles[index].id}`;
+    assert.deepEqual(preview.success,[colours.goodSoft,colours.good,colours.good],`${label}: success state and transition`);
+    assert.deepEqual(preview.failure,[colours.badSoft,colours.bad,colours.bad],`${label}: failure state and transition`);
+   }
+   // Architecture cards keep their own fill (a plain card surface on classic light) and never take lifecycle outcome fills.
+   assert.ok(![colours.goodSoft,colours.badSoft].includes(backend),`${context}: architecture does not take lifecycle outcome fills`);
+   return [colours.goodSoft,colours.badSoft];
+  }
+  for(const style of ['editorial','clean','product','swiss']) {
+   const lightFills=await checkColours(style,'light');
+   const darkFills=await checkColours(style,'dark');
+   if(style==='swiss') {
+    await browser.cdp.send('Emulation.setEmulatedMedia',{media:'print',features:[{name:'prefers-color-scheme',value:'dark'}]},await browser.sessionPromise);
+    const printFills=await checkColours(style,'dark','print');
+    assert.notDeepEqual(darkFills,lightFills);
+    assert.deepEqual(printFills,lightFills,'printing from dark mode restores light outcome fills');
+   }
+  }
+ }finally{await browser.close();}
+});
+
 test('structural change marks outline their nodes and edges in the change colour, and dash and fade removed ones',{skip:!chrome},async()=>{
  const {renderExplainer}=await import('../archify/explainer/render.mjs');const {compileExplainerDiagram,prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
  const spec=compileExplainerDiagram('architecture',['web | Web app | frontend','checkout | Checkout | backend','cache | Order cache | database','queue | Legacy queue | messagebus','web > checkout | Places order','checkout > cache | Reads first','checkout > queue | Old hand-off'],{title:'Checkout path',id:'release'});
