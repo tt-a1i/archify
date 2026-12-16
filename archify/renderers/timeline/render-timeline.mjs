@@ -1077,7 +1077,7 @@ export async function renderFile() {
   const runtime = rendererContext() ?? process;
   const layoutJsonMode = runtime.argv.includes('--layout-json');
   const cliArgs = runtime.argv.filter((arg) => arg !== '--layout-json');
-  const { diagram: tl, template, outPath, sourceEvidence } = loadDiagram({
+  const { diagram: tl, template, outPath, sourceEvidence, sourceWarnings } = loadDiagram({
     rendererDir: path.dirname(fileURLToPath(import.meta.url)),
     diagramType: 'timeline',
     defaultExample: 'payment-incident.timeline.json',
@@ -1092,6 +1092,7 @@ export async function renderFile() {
     runtime.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
   } else {
     writeDiagram({
+      warnings: sourceWarnings,
       outPath,
       template,
       diagramType: 'timeline',
@@ -1099,6 +1100,7 @@ export async function renderFile() {
       svg: renderSvg(),
       cards: tl.cards,
       sourceEvidence,
+      diagram: tl,
       layoutReport: buildLayoutReport,
     });
   }

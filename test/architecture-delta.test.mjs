@@ -171,7 +171,7 @@ test('the Architecture comparison accounts for every schema field', () => {
       keys: { id: 'renamed-buyer' },
       groups: {
         semantic: { type: 'frontend', label: 'Customers', sublabel: 'Web', tag: 'Public', brand: 'redis', icon: 'none',
-          explanation: 'Starts checkout.', href: 'buyers.html', drilldowns: [{ label: 'Details', href: 'details.html' }], change: 'modified', emphasis: true },
+          detail: 'Orders require approval.', explanation: 'Starts checkout.', href: 'buyers.html', drilldowns: [{ label: 'Details', href: 'details.html' }], change: 'modified', emphasis: true },
         evidence: { sources: [{ path: 'src/buyers.js' }] },
         geometry: { row: 1, col: 1, pos: [50, 250], size: [130, 60] },
       },
@@ -181,11 +181,12 @@ test('the Architecture comparison accounts for every schema field', () => {
       keys: { id: 'renamed-request' },
       groups: {
         topology: { from: 'checkout', to: 'orders' },
-        semantic: { label: 'Web request', variant: 'muted', change: 'modified', emphasis: true },
+        evidence: { citations: [{ path: 'src/checkout.js', line: 6 }] },
+        semantic: { label: 'Web request', detail: 'Only when the cart is ready.', variant: 'muted', change: 'modified', emphasis: true },
         geometry: { fromSide: 'right', toSide: 'left', route: 'straight', via: [[180, 260]], labelAt: [190, 260],
           labelDx: 10, labelDy: 10, labelSegment: 0, width: 3 },
       },
-      statuses: { topology: 'changed', semantic: 'changed', geometry: 'rerouted' },
+      statuses: { topology: 'changed', semantic: 'changed', evidence: 'evidence-changed', geometry: 'rerouted' },
     },
     boundaries: {
       keys: { kind: 'security-group', label: 'Primary region' },

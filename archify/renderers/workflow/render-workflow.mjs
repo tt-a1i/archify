@@ -10,7 +10,7 @@ import { sameEntry } from '../shared/path-semantics.mjs';
 export async function renderFile() {
   const runtime = rendererContext() ?? process;
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const { diagram: workflow, template, outPath, sourceEvidence } = await loadDiagramWithBrandMarks({
+  const { diagram: workflow, template, outPath, sourceEvidence, sourceWarnings } = await loadDiagramWithBrandMarks({
     rendererDir: __dirname,
     diagramType: 'workflow',
     defaultExample: 'agent-tool-call.workflow.json'
@@ -59,11 +59,9 @@ export async function renderFile() {
       ...artifact,
       outPath,
       svg: compiled.svg,
+      warnings: [...sourceWarnings, ...diagnostics],
       layoutReport,
     });
-    if (diagnostics.length && rendererEnv().ARCHIFY_DIAGNOSTIC_FORMAT === 'json') {
-      runtime.stderr.write(`${JSON.stringify({ schemaVersion: 1, ok: true, source: 'renderer', diagnostics })}\n`);
-    }
   }
 }
 

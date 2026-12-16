@@ -154,8 +154,8 @@ for (const [type, inputName, nodes, edges] of [
 
 test('the same SVG and offline artifact preserve full routed geometry, decoded labels and both marker ends', () => {
   const svg = '<svg viewBox="0 0 300 200"><title>Queue &amp; DB</title>' +
-    '<g data-node-id="x" data-node-label="A &lt; B" data-node-sublabel="早安"><rect x="10" y="20" width="100" height="50" class="c-backend"/></g>' +
-    '<path data-edge-from="x" data-edge-key="0" class="a-security" d="M110 50 L250 95" data-composition-points="110,50;132.5,50;132.5,95;250,95" marker-start="url(#a)" marker-end="url(#b)"/>' +
+    '<g data-node-id="x" data-node-label="A &lt; B" data-node-sublabel="早安" data-node-detail="A &amp; B"><rect x="10" y="20" width="100" height="50" class="c-backend"/></g>' +
+    '<path data-edge-from="x" data-edge-key="0" data-edge-detail="When x &lt; 3" class="a-security" d="M110 50 L250 95" data-composition-points="110,50;132.5,50;132.5,95;250,95" marker-start="url(#a)" marker-end="url(#b)"/>' +
     '<g data-edge-from="x" data-edge-key="0"><text x="156" y="91">read &amp; write</text></g>' +
     '<path class="tree-edge" d="M250,95 L220,95 220,125"/>' +
     '</svg>';
@@ -165,6 +165,8 @@ test('the same SVG and offline artifact preserve full routed geometry, decoded l
   assert.deepEqual(scene, svgToExcalidraw(html));
   assert.equal(labeled(scene, 'A < B'), labeled(scene, '早安'));
   const arrow = labeled(scene, 'read & write');
+  assert.equal(labeled(scene, 'A < B').customData.detail, 'A & B');
+  assert.equal(arrow.customData.detail, 'When x < 3');
   assert.deepEqual([arrow.x, arrow.y], [110, 50]);
   assert.deepEqual(arrow.points, [[0, 0], [22.5, 0], [22.5, 45], [140, 45]]);
   assert.equal(arrow.startArrowhead, 'arrow');

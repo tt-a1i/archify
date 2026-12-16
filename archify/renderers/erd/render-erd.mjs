@@ -63,7 +63,7 @@ export async function renderFile() {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const layoutJsonMode = runtime.argv.includes('--layout-json');
   const cliArgs = runtime.argv.filter((arg) => arg !== '--layout-json');
-  const { diagram, template, outPath, sourceEvidence } = loadDiagram({
+  const { diagram, template, outPath, sourceEvidence, sourceWarnings } = loadDiagram({
     rendererDir: __dirname,
     diagramType: 'erd',
     defaultExample: 'orders.erd.json',
@@ -78,6 +78,7 @@ export async function renderFile() {
     runtime.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
   } else {
     writeDiagram({
+      warnings: sourceWarnings,
       outPath,
       template,
       diagramType: 'erd',
@@ -85,6 +86,7 @@ export async function renderFile() {
       svg: renderSvg(),
       cards: diagram.cards,
       sourceEvidence,
+      diagram,
       layoutReport: buildLayoutReport,
     });
   }

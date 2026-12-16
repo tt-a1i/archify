@@ -598,7 +598,7 @@ runtime boundaries, storage, transports, and deployment configuration before
 authoring. Record only evidence you actually verified. `--repo-root <path>` is
 accepted by `render`, `validate`, `deliver`, and `preview` for every diagram
 type, by architecture `compare`, and by workflow `migrate`; every mode verifies `meta.repository` and
-node `sources` the same way. Migrating a source-backed workflow requires the same
+node `sources` and relationship `citations` the same way. Migrating a source-backed workflow requires the same
 `--repo-root` so its candidate is verified before replacing the destination.
 Never infer runtime causality from file proximity
 or naming alone.
@@ -607,6 +607,8 @@ Declare `meta.repository.url` and one full 40-character `revision`, then attach
 `sources` to the mode's node collection (Architecture `components[]`, Workflow
 and Data Flow `nodes[]`, Sequence `participants[]`, Lifecycle `states[]`) with
 repository-relative `path`, optional `line`, `end_line`, and `label`.
+Explicit relationships accept the same references under `citations`. See
+[Evidence by diagram type](repository-authoring.md#evidence-by-diagram-type).
 Verification reads blobs at that commit, independently of working-tree edits.
 Verification ignores local Git replacement refs, including those selected by
 `GIT_REPLACE_REF_BASE`, and always reads the original objects at the pinned SHA.
@@ -618,7 +620,8 @@ nor the current reader's access rights.
 
 `link_mode` defaults to `web`. GitHub, Gitee, and GitLab HTTPS repository URLs
 generate revision-pinned links; the public hosts github.com, gitee.com, and
-gitlab.com select the provider automatically. Optional `provider: "github"`,
+gitlab.com select the provider automatically. On those three hosts, standard
+Git SSH addresses also generate HTTPS web links. Optional `provider: "github"`,
 `"gitee"`, or `"gitlab"` must agree with a public host. A self-managed GitLab
 host declares `provider: "gitlab"`; Archify never contacts the host to detect
 its forge. Existing GitHub declarations and default delivery receipt fields

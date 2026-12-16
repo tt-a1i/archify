@@ -74,10 +74,11 @@ function provenanceChange(base, head) {
   };
 }
 
-function normalizeComponent(component) {
+function normalizeCitations(item) {
   return {
-    ...component,
-    ...(Array.isArray(component.sources) ? { sources: sortedObjects(component.sources) } : {}),
+    ...item,
+    ...(item.sources ? { sources: sortedObjects(item.sources) } : {}),
+    ...(item.citations ? { citations: sortedObjects(item.citations) } : {}),
   };
 }
 
@@ -94,9 +95,9 @@ export function canonicalArchitecture(diagram) {
     diagram_type: diagram.diagram_type,
     meta,
     ...(diagram.layout ? { layout: diagram.layout } : {}),
-    components: sortedBy((diagram.components || []).map(normalizeComponent), (component) => component.id),
+    components: sortedBy((diagram.components || []).map(normalizeCitations), (component) => component.id),
     boundaries: sortedBy((diagram.boundaries || []).map(normalizeBoundary), boundaryKey),
-    connections: sortedBy(diagram.connections || [], (connection) => connection.id || ''),
+    connections: sortedBy((diagram.connections || []).map(normalizeCitations), (connection) => connection.id || ''),
     ...(diagram.cards ? { cards: diagram.cards } : {}),
   };
 }
@@ -167,7 +168,7 @@ function boundaryIndex(boundaries, side) {
 
 function normalizedField(item, field) {
   const value = item?.[field];
-  if (field === 'sources' && Array.isArray(value)) return sortedObjects(value);
+  if ((field === 'sources' || field === 'citations') && Array.isArray(value)) return sortedObjects(value);
   if (field === 'wraps' && Array.isArray(value)) return sorted(value);
   return value;
 }
@@ -184,13 +185,14 @@ function fieldChanges(before, after, groups) {
 }
 
 const COMPONENT_FIELDS = {
-  semantic: ['type', 'label', 'sublabel', 'tag', 'brand', 'icon', 'explanation', 'href', 'drilldowns', 'change', 'emphasis'],
+  semantic: ['type', 'label', 'detail', 'sublabel', 'tag', 'brand', 'icon', 'explanation', 'href', 'drilldowns', 'change', 'emphasis'],
   evidence: ['sources'],
   geometry: ['row', 'col', 'pos', 'size'],
 };
 const CONNECTION_FIELDS = {
   topology: ['from', 'to'],
-  semantic: ['label', 'variant', 'change', 'emphasis'],
+  semantic: ['label', 'detail', 'variant', 'change', 'emphasis'],
+  evidence: ['citations'],
   geometry: ['fromSide', 'toSide', 'route', 'via', 'labelAt', 'labelDx', 'labelDy', 'labelSegment', 'width'],
 };
 const BOUNDARY_FIELDS = { scope: ['wraps'], geometry: ['pad'], semantic: ['change', 'emphasis'] };
@@ -291,11 +293,13 @@ export function compareArchitecture(base, head, evidence = {}) {
     id,
     baseLabel: before?.label,
     headLabel: after?.label,
+    ...(before?.detail ? { baseDetail: before.detail } : {}),
+    ...(after?.detail ? { headDetail: after.detail } : {}),
   }));
   const connections = compareEntities(baseConnections, headConnections, 'connection', CONNECTION_FIELDS, (id, before, after) => ({
     id,
-    ...(before ? { base: { from: before.from, to: before.to, label: before.label || '' } } : {}),
-    ...(after ? { head: { from: after.from, to: after.to, label: after.label || '' } } : {}),
+    ...(before ? { base: { from: before.from, to: before.to, label: before.label || '', ...(before.detail ? { detail: before.detail } : {}) } } : {}),
+    ...(after ? { head: { from: after.from, to: after.to, label: after.label || '', ...(after.detail ? { detail: after.detail } : {}) } } : {}),
   }));
   const boundaries = compareEntities(baseBoundaries, headBoundaries, 'boundary', BOUNDARY_FIELDS, (_key, before, after) => ({
     key: `${(after || before).kind}:${(after || before).label}`,
@@ -330,7 +334,8 @@ export function compareArchitecture(base, head, evidence = {}) {
     },
     summary: {
       components: summaryFor(components, ['added', 'changed', 'evidenceChanged', 'removed', 'moved']),
-      connections: summaryFor(connections, ['added', 'changed', 'removed', 'rerouted']),
+      connections: summaryFor(connections, ['added', 'changed', 'removed', 'rerouted',
+        ...(connections.some(c => c.status === 'evidence-changed') ? ['evidenceChanged'] : [])]),
       boundaries: summaryFor(boundaries, ['added', 'changed', 'removed', 'geometryChanged']),
       presentationChanged: presentationChanged(base, head),
       provenanceChanged,
@@ -655,7 +660,7 @@ export function buildDeltaSvg(baseSvg, headSvg, receipt) {
   delta = delta.replace('        <!-- Components -->', () => `        <!-- Baseline boundary label phantoms (below current components) -->\n${baseBoundaryLabelPhantoms.filter(Boolean).join('\n')}\n\n        <!-- Baseline removed and move-from component phantoms -->\n${baseNodePhantoms.join('\n')}\n\n        <!-- Components -->`);
 
   for (const change of edges.values()) {
-    if (change.status === 'added' || change.status === 'changed' || change.status === 'rerouted') {
+    if (['added', 'changed', 'evidence-changed', 'rerouted'].includes(change.status)) {
       const current = elementById(delta, 'edge', change.id);
       edgeMarkers.push(edgeSymbolMarkup(current, change.status === 'changed' && change.classifications.includes('topology') ? 'added' : change.status));
     }
@@ -867,7 +872,7 @@ html[data-theme="dark"] body{background:#071019!important;background-image:none!
   function receiptRows(receipt) {
     const definitions = [
       { collection: 'components', kind: 'component', id: 'id', statuses: ['added', 'changed', 'evidence-changed', 'removed', 'moved'] },
-      { collection: 'connections', kind: 'relationship', id: 'id', statuses: ['added', 'changed', 'removed', 'rerouted'] },
+      { collection: 'connections', kind: 'relationship', id: 'id', statuses: ['added', 'changed', 'evidence-changed', 'removed', 'rerouted'] },
       { collection: 'boundaries', kind: 'boundary', id: 'key', statuses: ['added', 'changed', 'removed', 'geometry-changed'] },
     ];
     const rows = [];

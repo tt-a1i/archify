@@ -1228,6 +1228,14 @@
           if (parsed && parsed.verified === true && parsed.repository && parsed.nodes) payload = parsed;
         } catch (_) {}
       }
+      // Renderer keys are authored relationship indices, including parallel
+      // arrows without IDs. Node claims never enter this index.
+      var relationships = new Map();
+      if (payload && Array.isArray(payload.claims)) payload.claims.forEach(function (claim) {
+        if (claim && typeof claim.edgeKey === 'string' && Array.isArray(claim.sources)) {
+          relationships.set(claim.edgeKey, claim.sources);
+        }
+      });
       // Keep verified evidence discoverable to screen readers without adding
       // visual marks. Restore first so repeated initialization never appends
       // another count or retains one after evidence becomes unavailable.
@@ -1251,6 +1259,7 @@
       return {
         available: function () { return Boolean(payload); },
         repository: function () { return payload ? payload.repository : null; },
+        relationship: function (key) { return (relationships.get(String(key)) || []).slice(); },
         node: function (id) {
           var sources = payload && payload.nodes ? payload.nodes[id] : null;
           return Array.isArray(sources) ? sources.slice() : [];

@@ -156,6 +156,7 @@
           "kind"
         ],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
           "id": {
             "$ref": "common.schema.json#/$defs/id"
           },
@@ -229,6 +230,8 @@
           "kind"
         ],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
+          "citations": { "$ref": "common.schema.json#/$defs/sourceReferences" },
           "id": {
             "$ref": "common.schema.json#/$defs/id"
           },
