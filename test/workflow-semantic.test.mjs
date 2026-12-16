@@ -132,3 +132,52 @@ test('workflow composition does not let a fat single-column detour outscore a di
   </svg>`, wf, { rawCrossings: 0 });
   assert.equal(bestComposition([fatStack, wide]), wide);
 });
+
+test('disconnected automatic chains stay contiguous above the alternative-plan cutoff and deliver cleanly', () => {
+  const nodes = [];
+  const edges = [];
+  for (let i = 1; i <= 21; i++) {
+    const check = `check_${i}`;
+    const approve = `approve_${i}`;
+    nodes.push(
+      { id: check, lane: 'api', type: 'backend', label: `Check ${i}` },
+      { id: approve, lane: 'api', type: 'backend', label: `Approve ${i}` },
+    );
+    edges.push({ from: check, to: approve });
+  }
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow', layout: { mode: 'auto' },
+    meta: { title: 'Independent Pairs', output: 'pairs.html', quality_profile: 'showcase' },
+    lanes: [{ id: 'api', label: 'API' }],
+    nodes, edges,
+  };
+  const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  const colById = Object.fromEntries(result.receipt.nodes.map(n => [n.id, n.col]));
+  for (let i = 1; i <= 21; i++) {
+    assert.equal(colById[`approve_${i}`], colById[`check_${i}`] + 1,
+      `pair ${i} must stay contiguous: check=${colById[`check_${i}`]}, approve=${colById[`approve_${i}`]}`);
+  }
+});
+
+test('retry cycles without phases break inside the source SCC before downstream follow-ups', () => {
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow', layout: { mode: 'auto' },
+    meta: { title: 'Cycle Follow-up', output: 'cycle.html' },
+    lanes: [{ id: 'api', label: 'API' }],
+    nodes: [
+      { id: 'confirm', lane: 'api', type: 'backend', label: 'Send confirmation' },
+      { id: 'receive', lane: 'api', type: 'backend', label: 'Receive request' },
+      { id: 'review', lane: 'api', type: 'backend', label: 'Review request' },
+    ],
+    edges: [
+      { from: 'receive', to: 'review' },
+      { from: 'review', to: 'receive' },
+      { from: 'review', to: 'confirm' },
+    ],
+  };
+  const result = compileWorkflow({ workflow });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  const colById = Object.fromEntries(result.receipt.nodes.map(n => [n.id, n.col]));
+  assert.deepEqual(colById, { receive: 0, review: 1, confirm: 2 });
+});
