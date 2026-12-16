@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { listFiles, snapshotTree, classifyRole, lineCount } from '../shared/files.mjs';
@@ -45,8 +46,9 @@ export function extract(root, config, { onCapture } = {}) {
   const sources = {}, constants = {};
   for (const [file, bytes] of tree.contents) (selected(file) ? sources : constants)[file] = bytes.toString('utf8');
   const command = process.env.ARCHIFY_PHP || 'php';
+  // Run from the helper's own directory so nothing in the analyzed repository's working tree is resolved.
   const result = spawnSync(command, ['-d', 'memory_limit=1024M', script], {
-    input: JSON.stringify({ files: sources, constantFiles: constants }), encoding: 'utf8', timeout: 180000, maxBuffer: 512 * 1024 * 1024,
+    cwd: path.dirname(script), input: JSON.stringify({ files: sources, constantFiles: constants }), encoding: 'utf8', timeout: 180000, maxBuffer: 512 * 1024 * 1024,
   });
   if (result.error || result.status !== 0) fail(result.error?.code === 'ENOENT' ? 'extract/php-unavailable' : 'extract/php-failed', 'The PHP tokenizer helper could not run. PHP 8.0+ with the tokenizer extension is required.', {
     subject: { command }, evidence: { code: result.error?.code ?? null, exit: result.status, stderr: result.stderr?.trim().split('\n').slice(-8) },
