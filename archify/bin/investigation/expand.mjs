@@ -79,6 +79,7 @@ export async function expandEvidence(session, file, queries) {
   if (!blobs) throw new Error('Cannot read expansion sources.');
   const shown = visible(session, file);
   const evidence = [], remaining = [];
+  let oversized;
   let bookBudget = extra ? sourceLimit : Infinity;
   // Reserve space for the envelope and one unserved suffix per request.
   let budget = 47800 - Buffer.byteLength(file) - Buffer.byteLength(JSON.stringify(ranges));
@@ -99,7 +100,7 @@ export async function expandEvidence(session, file, queries) {
       const id = 'E' + (session.evidence.length + 1);
       const fit = prefix(lines, { id, path, line }, end, budget, bookBudget);
       if (!fit) {
-        if (!evidence.length) throw new Error('Oversized source line ' + path + ':' + line);
+        if (!evidence.length) oversized ??= path + ':' + line;
         remaining.push(path + ':' + line + '-' + last);
         break;
       }
@@ -113,6 +114,7 @@ export async function expandEvidence(session, file, queries) {
       line = fit.row.end_line + 1;
     }
   }
+  if (!evidence.length && oversized) throw new Error('Oversized source line ' + oversized);
   session.shown = [...shown];
   return { evidence, remaining };
 }

@@ -165,9 +165,76 @@ test('selected inventory carries original parentage, member types, keys, dates a
   }
 });
 
-test('SQL types retain multiple words and parameters up to column constraints', async t => {
+test('Waterfall status normalization keeps unsupported values out of inspect and draft diagrams and treats null as unset', async t => {
+  const { inspect, pack, compile } = await proposal(t, 'waterfall', 'trace.json', {
+    'trace.json': JSON.stringify({ unit: 'ms', spans: [
+      { id: 'a', name: 'Request', start: 0, end: 50, status: 'ERROR' },
+      { id: 'b', name: 'Query', start: 5, duration: 20, parent: 'a', status: 'Canceled' },
+      { id: 'c', name: 'Retry', start: 30, duration: 10, parent: 'a', status: 'failed' },
+      { id: 'd', name: 'Send', start: 40, duration: 5, parent: 'a', status: 'INCOMPLETE' },
+      { id: 'e', name: 'Close', start: 45, duration: 5, parent: 'a', status: 'slow' },
+      { id: 'f', name: 'Flush', start: 48, duration: 2, parent: 'a', status: null },
+    ] }),
+  });
+  const s = await inspect('waterfall', 'trace.json');
+  const expected = ['error', 'cancelled', undefined, 'incomplete', undefined, undefined];
+  assert.deepEqual(compileAnswers(s, selection(s)).spans.map(span => span.status), expected);
+  assert.deepEqual(s.evidence.map(e => JSON.parse(e.text).status), ['error', 'cancelled', undefined, 'incomplete', undefined, null]);
+  assert.equal(s.coverageGaps.length, 2);
+  assert.match(s.coverageGaps[0], /trace\.json.*\/spans\/2.*failed/);
+  assert.match(s.coverageGaps[1], /trace\.json.*\/spans\/4.*slow/);
+  assert.deepEqual(pack.coverageGaps, s.coverageGaps);
+  const { candidate } = await compile({ gaps: pack.coverageGaps.map(gap => ({ gap, reason: 'Only native statuses in scope' })) });
+  assert.deepEqual(candidate.spans.map(span => span.status), expected);
+});
+
+test('SQL column boundaries ignore nested checks, type precision and quoted commas', async t => {
   const { inspect } = project(t, {
-    'types.sql': 'CREATE TABLE samples (created TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), value DOUBLE PRECISION UNIQUE, amount NUMERIC(12, 2) CHECK (amount > 0));',
+    'jobs.sql': "CREATE TABLE jobs (id INT PRIMARY KEY, amount NUMERIC(10, 2), status TEXT CHECK (status IN ('open', 'closed')));",
+    'nested.sql': "CREATE TABLE tasks (id INT, label TEXT CHECK (label IN ('a,b', lower('it''s (ready)'))), note TEXT);",
+    'broken.sql': 'CREATE TABLE broken (id INT, state TEXT CHECK ((state IS NULL));',
+  });
+  for (const [path, expected] of [
+    ['jobs.sql', ['INT', 'NUMERIC(10, 2)', 'TEXT']],
+    ['nested.sql', ['INT', 'TEXT', 'TEXT']],
+  ]) {
+    const s = await inspect('erd', path);
+    assert.equal(s.mode, 'select', path);
+    const [table] = compileAnswers(s, selection(s)).entities;
+    assert.deepEqual(table.attributes.map(a => a.type), expected);
+  }
+  assert.equal((await inspect('erd', 'broken.sql')).mode, 'manual');
+});
+
+test('cross-format foreign keys resolve quoted SQL targets against Prisma models in inspect and draft', async t => {
+  const { inspect, pack, compile } = await proposal(t, 'erd', 'audit.sql and schema.prisma', {
+    'audit.sql': 'CREATE TABLE audit_logs (id INT PRIMARY KEY, actor INT REFERENCES "User"(id));',
+    'schema.prisma': 'model User { id Int @id }',
+    'wrong.sql': 'CREATE TABLE logs (actor INT REFERENCES "user"(id));',
+    'folded.sql': 'CREATE TABLE logs (actor INT, FOREIGN KEY (actor) REFERENCES user(ID));',
+    'case.sql': 'CREATE TABLE logs (actor INT REFERENCES "User"("ID"));',
+  });
+  const s = await inspect('erd', 'audit.sql and schema.prisma');
+  assert.equal(s.mode, 'select');
+  assert.deepEqual(pack.coverageGaps, []);
+  for (const diagram of [compileAnswers(s, selection(s)), (await compile({})).candidate]) {
+    const user = diagram.entities.find(e => e.label === 'User');
+    const audit = diagram.entities.find(e => e.label === 'audit_logs');
+    assert.notEqual(audit.id, user.id);
+    assert.equal(audit.attributes[1].references, user.id + '.id');
+    assert.deepEqual(diagram.relationships.map(r => [r.from, r.to]), [[audit.id, user.id]]);
+  }
+  const folded = await inspect('erd', 'schema.prisma and folded.sql');
+  assert.equal(folded.mode, 'select');
+  assert.equal(folded.inventory.links.length, 1);
+  for (const file of ['wrong.sql', 'case.sql']) {
+    assert.equal((await inspect('erd', file + ' and schema.prisma')).mode, 'manual');
+  }
+});
+
+test('SQL types retain multiple words and numeric or identifier parameters up to column constraints', async t => {
+  const { inspect } = project(t, {
+    'types.sql': 'CREATE TABLE samples (created TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), value DOUBLE PRECISION UNIQUE, amount NUMERIC(12, 2) CHECK (amount > 0), body VARCHAR(MAX) NOT NULL, location geometry(Point,4326));',
     'invalid.sql': 'CREATE TABLE broken (created NOT NULL);',
   });
   const s = await inspect('erd', 'types.sql');
@@ -176,6 +243,8 @@ test('SQL types retain multiple words and parameters up to column constraints', 
     { name: 'created', type: 'TIMESTAMP WITH TIME ZONE' },
     { name: 'value', type: 'DOUBLE PRECISION', key: 'uk' },
     { name: 'amount', type: 'NUMERIC(12, 2)' },
+    { name: 'body', type: 'VARCHAR(MAX)' },
+    { name: 'location', type: 'geometry(Point,4326)' },
   ]);
   assert.equal((await inspect('erd', 'invalid.sql')).mode, 'manual');
 });
@@ -192,6 +261,26 @@ test('SQL keys resolve unquoted names case-insensitively and retain declared spe
   assert.deepEqual(child.attributes.map(a => [a.name, a.references]), [
     ['parent_id', parent.id + '.Id'], ['Ref', parent.id + '.Code'],
   ]);
+});
+
+test('ERD inspection checks separate SQL migrations affecting a named schema file', async t => {
+  const migrated = project(t, {
+    'db/schema.sql': 'CREATE TABLE orders (id INT PRIMARY KEY);\nCREATE TABLE audit (id INT PRIMARY KEY);',
+    'db/migrations/002.sql': 'ALTER TABLE orders ADD COLUMN customer_id INT;',
+  });
+  assert.equal((await migrated.inspect('erd', 'Show current orders table in db/schema.sql')).mode, 'manual');
+  const unrelated = project(t, {
+    'db/schema.sql': 'CREATE TABLE orders (id INT PRIMARY KEY);',
+    'db/migrations/002.sql': '-- ALTER TABLE orders ADD COLUMN ignored INT;\nALTER TABLE sessions ADD COLUMN token TEXT;',
+  });
+  const ok = await unrelated.inspect('erd', 'Show orders in db/schema.sql');
+  assert.equal(ok.mode, 'select');
+  assert.deepEqual(ok.inventory.items.map(item => item.label), ['orders']);
+  const { pack } = await proposal(t, 'erd', 'Show current orders table in db/schema.sql', {
+    'db/schema.sql': 'CREATE TABLE orders (id INT PRIMARY KEY);',
+    'db/migrations/002.sql': 'ALTER TABLE IF EXISTS public.orders ADD COLUMN customer_id INT;',
+  });
+  assert.ok(pack.coverageGaps.some(gap => gap.includes('db/migrations/002.sql:1') && gap.includes('orders')));
 });
 
 test('ERD inspection respects explicit schema paths and combines SQL and Prisma inventories', async t => {
@@ -1512,13 +1601,24 @@ test('compact build binds the native candidate and all four showcase gates to pi
   assert.ok(fs.existsSync(result.artifact.path));
 });
 
+test('an oversized first range leaves later expansion requests serviceable', async t => {
+  const { expandEvidence } = await import('../archify/bin/investigation/expand.mjs');
+  const { identity } = await import('../archify/bin/investigation/snapshot.mjs');
+  const { root } = project(t, { 'giant.txt': 'x'.repeat(50000), 'short.txt': 'first\nsecond' });
+  const session = { ...identity(root), type: 'architecture', scope: '.', evidence: [] };
+  const page = await expandEvidence(session, '', ['giant.txt:1-1', 'short.txt:1-2']);
+  assert.deepEqual(page.remaining, ['giant.txt:1-1']);
+  assert.deepEqual(page.evidence.map(e => [e.path, e.text]), [['short.txt', 'first\nsecond']]);
+  await assert.rejects(expandEvidence(session, '', page.remaining), /oversized.*giant\.txt:1/i);
+});
+
 test('long evidence expansions advance under both numbered book and JSON byte limits', async t => {
   const { expandEvidence } = await import('../archify/bin/investigation/expand.mjs');
   const { identity } = await import('../archify/bin/investigation/snapshot.mjs');
   const { block, sourceLimit } = await import('../archify/bin/investigation/preview.mjs');
   const lines = Array.from({ length: 2231 }, (_, i) => String(i).padStart(19, '0'));
   const files = { 'book.txt': lines.join('\n'), 'escaped.txt': lines.map(l => l + '"'.repeat(9)).join('\n') };
-  const { root } = project(t, { ...files, 'oversized.txt': 'x'.repeat(50000) });
+  const { root } = project(t, files);
   const session = { ...identity(root), type: 'architecture', scope: '.', evidence: [] };
   for (const [path, text] of Object.entries(files)) {
     const first = await expandEvidence(session, '', [path + ':1-2231']);
@@ -1535,7 +1635,6 @@ test('long evidence expansions advance under both numbered book and JSON byte li
     assert.equal(next.evidence[0].line, row.end_line + 1);
     assert.equal(row.text + '\n' + next.evidence[0].text, text);
   }
-  await assert.rejects(expandEvidence(session, '', ['oversized.txt:1']), /oversized.*oversized\.txt:1/i);
 });
 
 test('compact examples compile for all graph types and respect authored message times', async () => {

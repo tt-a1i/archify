@@ -45,7 +45,7 @@ async function verifiedSession(original) {
   if (session.extraction && ['timeline', 'waterfall'].includes(session.type)) {
     // Tags can move independently of HEAD. Trace text is normalized from
     // JSON pointers, so compare the extracted rows instead of line slices.
-    const fresh = { ...session, evidence: [] };
+    const fresh = { ...session, evidence: [], coverageGaps: [] };
     const scoped = files.filter(f => inSubtree(f, session.scope));
     await inventory(fresh, scoped);
     check(isDeepStrictEqual(JSON.parse(JSON.stringify(fresh.evidence)), session.evidence), changed);

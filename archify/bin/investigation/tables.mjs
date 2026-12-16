@@ -1,36 +1,81 @@
 // Inspect requires complete declarations. Draft reports unsupported statements separately.
-const sqlKey = name => name.toLowerCase();
+const unquote = name => name.startsWith('"') ? name.slice(1, -1) : name;
+const sqlKey = name => name.startsWith('"') ? unquote(name) : name.toLowerCase();
+
+// Only unquoted SQL references fold case. Never choose arbitrarily between
+// two models with the same lookup key, even if their formats differ.
+function identifiers(rows, field) {
+  const exact = new Map(), folded = new Map();
+  for (const row of rows) {
+    const name = row[field];
+    const key = row.quoted ? name : name.toLowerCase();
+    exact.set(name, exact.has(name) ? null : row);
+    folded.set(key, folded.has(key) ? null : row);
+  }
+  return (name, sql) => {
+    if (!sql) return exact.get(name);
+    return name.startsWith('"') ? exact.get(unquote(name)) : folded.get(name.toLowerCase());
+  };
+}
+
+function sqlParts(body) {
+  const parts = [];
+  let start = 0, depth = 0, quote;
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (quote) {
+      if (c === quote && body[i + 1] === quote) i++;
+      else if (c === quote) quote = undefined;
+    } else if (c === "'" || c === '"') quote = c;
+    else if (c === '(') depth++;
+    else if (c === ')') {
+      if (--depth < 0) return null;
+    } else if (c === ',' && !depth) {
+      parts.push(body.slice(start, i));
+      start = i + 1;
+    }
+  }
+  if (depth || quote) return null;
+  parts.push(body.slice(start));
+  return parts;
+}
+
 const columnConstraint = /(?:^|\s)(?:not\s+null|null|primary|unique|references|default|check|constraint|generated|collate|identity|auto_increment|comment|on\s+update)\b/i;
 
 function sqlColumns(body) {
   const columns = new Map();
   const constraints = [];
-  for (const part of body.split(/,(?![^()]*\))/)) {
+  const parts = sqlParts(body);
+  if (!parts) return null;
+  for (const part of parts) {
     const line = part.trim().replace(/^CONSTRAINT\s+\w+\s+/i, '');
     if (/^(?:PRIMARY|FOREIGN|UNIQUE)\b/i.test(line)) {
       constraints.push(line);
       continue;
     }
-    const match = /^(\w+)\s+(.+)$/s.exec(line);
+    const match = /^("\w+"|\w+)\s+(.+)$/s.exec(line);
     if (!match || /^(?:CHECK|INDEX|KEY|EXCLUDE)$/i.test(match[1])) return null;
     const [, name, declaration] = match;
     const boundary = declaration.search(columnConstraint);
     const type = (boundary < 0 ? declaration : declaration.slice(0, boundary)).trim();
     const rest = boundary < 0 ? '' : declaration.slice(boundary);
-    if (!/^[a-z_]\w*(?:\s+[a-z_]\w*|\s*\(\s*\d+(?:\s*,\s*\d+)*\s*\))*(?:\s*\[\])*$/i.test(type)
+    if (!/^[a-z_]\w*(?:\s+[a-z_]\w*|\s*\(\s*(?:\d+(?:\s+[a-z_]\w*)?|[a-z_]\w*)(?:\s*,\s*(?:\d+(?:\s+[a-z_]\w*)?|[a-z_]\w*))*\s*\))*(?:\s*\[\])*$/i.test(type)
         || columns.has(sqlKey(name))) return null;
-    const col = { name, type, pk: /primary\s+key/i.test(rest), uk: /\bunique\b/i.test(rest), nullable: !/not\s+null/i.test(rest) };
+    const col = { name: unquote(name), quoted: name.startsWith('"'), type,
+      pk: /primary\s+key/i.test(rest), uk: /\bunique\b/i.test(rest), nullable: !/not\s+null/i.test(rest) };
     if (/\breferences\b/i.test(rest)) {
-      const ref = /\breferences\s+(\w+)\s*\(\s*(\w+)\s*\)/i.exec(rest);
+      const ref = /\breferences\s+("\w+"|\w+)\s*\(\s*("\w+"|\w+)\s*\)/i.exec(rest);
       if (!ref) return null;
       col.target = ref.slice(1);
     }
     columns.set(sqlKey(name), col);
   }
+  if (!constraints.length) return [...columns.values()];
+  const field = identifiers(columns.values(), 'name');
   for (const line of constraints) {
-    const match = /^(primary\s+key|unique|foreign\s+key)\s*\(\s*(\w+)\s*\)(?:\s+references\s+(\w+)\s*\(\s*(\w+)\s*\))?$/i.exec(line);
+    const match = /^(primary\s+key|unique|foreign\s+key)\s*\(\s*("\w+"|\w+)\s*\)(?:\s+references\s+("\w+"|\w+)\s*\(\s*("\w+"|\w+)\s*\))?$/i.exec(line);
     if (!match) return null;
-    const column = columns.get(sqlKey(match[2]));
+    const column = field(match[2], true);
     if (!column) return null;
     if (/^primary/i.test(line)) column.pk = true;
     else if (/^unique/i.test(line)) column.uk = true;
@@ -46,7 +91,7 @@ function prismaColumns(body, models) {
     const field = /^(\w+)\s+(\w+)(\?|\[\])?(.*)$/.exec(line);
     if (!field || /@map\b/.test(line)) return null;
     const [, name, type, suffix, rest] = field;
-    if (models.has(type)) {
+    if (models.has(type) || /@relation\b/.test(rest)) {
       if (/fields\s*:/.test(rest)) {
         const ref = /fields:\s*\[(\w+)\],\s*references:\s*\[(\w+)\]/.exec(rest);
         if (!ref) return null;
@@ -62,32 +107,30 @@ function prismaColumns(body, models) {
   return columns;
 }
 
-const exactKey = name => name;
-
-export function tables(lang, sources, add, link, gaps, offset) {
-  const prisma = lang === 'prisma';
-  const key = prisma ? exactKey : sqlKey;
-  const records = new Map(), changed = new Set();
+export function tables(sources, add, link, gaps, offset, migrations = []) {
+  const records = new Map(), changed = new Set(), models = new Set();
   for (const source of sources) {
+    const prisma = /\.prisma$/i.test(source.path);
     const pattern = prisma ? /^[ \t]*model\s+(\w+)\s*\{([^{}]*)\}/gm
-      : /\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?(\w+)\s*\(([^;]*)\)\s*;/gi;
+      : /\bcreate\s+table\s+(?:if\s+not\s+exists\s+)?("\w+"|\w+)\s*\(([^;]*)\)\s*;/gi;
     const lineAt = i => source.text.slice(0, i).split('\n').length;
     // Mask literals as well as comments so quoted DDL never becomes evidence.
     const input = source.text.replace(prisma ? /\/\/[^\n]*/g : /'(?:''|[^'])*'|--[^\n]*|\/\*[\s\S]*?\*\//g,
       part => part.replace(/[^\n]/g, ' '));
     const matches = [...input.matchAll(pattern)];
     const starts = new Set(matches.map(m => m.index));
-    const statements = prisma ? /^[ \t]*model\b/gm : /\b(create|alter|drop|rename)\s+table\s+(\w+)?/gi;
+    const statements = prisma ? /^[ \t]*model\b/gm : /\b(create|alter|drop|rename)\s+table\s+("\w+"|\w+)?/gi;
     for (const m of input.matchAll(statements)) {
       if (starts.has(m.index)) continue;
       if (!gaps) return null;
       gaps.push(source.path + ':' + lineAt(m.index) + ' unsupported ' + m[0].trim());
-      if (m[2]) changed.add(key(m[2]));
+      if (m[2]) changed.add(sqlKey(m[2]));
     }
     for (const match of matches) {
-      const [, label, body] = match;
+      const [, name, body] = match;
+      const label = unquote(name);
       const line = lineAt(match.index);
-      const id = key(label);
+      const id = prisma ? 'model:' + label : sqlKey(name);
       if (records.has(id) || (!gaps && (match[0].length > 6000 || offset + records.size >= 40))) {
         if (!gaps) return null;
         gaps.push(source.path + ':' + line + ' duplicate ' + label);
@@ -96,22 +139,51 @@ export function tables(lang, sources, add, link, gaps, offset) {
       }
       const text = source.text.slice(match.index, match.index + match[0].length);
       const evidence = { path: source.path, line, end_line: line + text.split('\n').length - 1, text };
-      records.set(id, { label, body, evidence });
+      if (prisma) models.add(label);
+      records.set(id, { label, body, evidence, sql: !prisma, quoted: name.startsWith('"') });
     }
   }
+  if (migrations.length && records.size) {
+    const byLower = new Map();
+    for (const [id, row] of records) {
+      if (!row.sql) continue;
+      const key = row.label.toLowerCase();
+      if (!byLower.has(key)) byLower.set(key, []);
+      byLower.get(key).push(id);
+    }
+    if (byLower.size) {
+      const migrationRe = /\b(?:alter|drop|rename)\s+table\b(?:\s+(?:if\s+exists|only)\b)*(?:\s+(?:"\w+"|`\w+`|\[\w+\]|\w+)\s*\.)?\s*("\w+"|`\w+`|\[\w+\]|\w+)?/gi;
+      for (const source of migrations) {
+        const lineAt = i => source.text.slice(0, i).split('\n').length;
+        const input = source.text.replace(/'(?:''|[^'])*'|--[^\n]*|\/\*[\s\S]*?\*\//g,
+          part => part.replace(/[^\n]/g, ' '));
+        for (const m of input.matchAll(migrationRe)) {
+          const raw = m[1];
+          const target = raw?.replace(/^["`\[]|["`\]]$/g, '').toLowerCase();
+          const affected = target ? byLower.get(target) : null;
+          if (raw && !affected) continue;
+          if (!gaps) return null;
+          gaps.push(source.path + ':' + lineAt(m.index) + ' unsupported ' + m[0].trim());
+          for (const id of affected ?? []) changed.add(id);
+        }
+      }
+    }
+  }
+  const formats = new Set();
   for (const [id, row] of records) {
-    row.columns = prisma ? prismaColumns(row.body, records) : sqlColumns(row.body);
+    row.columns = row.sql ? sqlColumns(row.body) : prismaColumns(row.body, models);
     if (changed.has(id)) row.inferred = true;
     if (!row.columns?.length) {
       if (!gaps) return null;
       gaps.push(row.evidence.path + ':' + row.evidence.line + ' unsupported columns in ' + row.label);
       records.delete(id);
-    }
+    } else formats.add(row.sql ? 'SQL CREATE TABLE declarations' : 'Prisma models');
   }
-  return emitTables(records, add, link, prisma ? 'Prisma models' : 'SQL CREATE TABLE declarations', gaps, offset, key);
+  return emitTables(records, add, link, [...formats].join(' + '), gaps, offset);
 }
 
-export function emitTables(records, add, link, source, gaps, offset, key = exactKey) {
+export function emitTables(records, add, link, source, gaps, offset) {
+  const table = identifiers(records.values(), 'label');
   const links = [];
   let index = offset ?? 0;
   for (const row of records.values()) row.id = 'I' + (++index);
@@ -120,9 +192,10 @@ export function emitTables(records, add, link, source, gaps, offset, key = exact
     for (const { name, type, pk, uk, target, nullable, many, location } of row.columns) {
       const attribute = { name, type };
       if (target) {
-        const other = records.get(key(target[0]));
-        const column = !many && other?.columns.find(c => key(c.name) === key(target[1]) && (c.pk || c.uk));
-        if (!other || other === row || (!many && !column)) {
+        const other = table(target[0], row.sql);
+        if (other && !many) other.field ??= identifiers(other.columns, 'name');
+        const column = !many && other?.field(target[1], row.sql);
+        if (!other || other === row || (!many && !column?.pk && !column?.uk)) {
           if (!gaps) return null;
           gaps.push((location ?? row.evidence.path + ':' + row.evidence.line) + ' unresolved reference ' + name);
         } else {

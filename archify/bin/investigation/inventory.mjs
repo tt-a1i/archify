@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { spanStatus, traceInventory } from './traces.mjs';
 import { runGit } from '../../renderers/shared/repository-evidence.mjs';
 import { discoverable, requestedPath, inSubtree, readSources, words } from './snapshot.mjs';
 
@@ -62,7 +63,7 @@ function releases(sources, session, add) {
   return { source: 'Dated CHANGELOG headings and reachable tags', tagCount: tags.size };
 }
 
-function timings(sources, add) {
+function timings(sources, add, gaps) {
   for (const source of sources) {
     let trace;
     try { trace = JSON.parse(source.text); } catch { continue; }
@@ -73,10 +74,12 @@ function timings(sources, add) {
         || !Number.isFinite(s.start) || Number.isFinite(s.end) === Number.isFinite(s.duration)
         || (s.parent !== undefined && !ids.has(s.parent)))) continue;
     for (const [index, span] of spans.entries()) {
-      const { name, start, end, duration, parent, service, status } = span;
+      const { name, start, end, duration, parent, service } = span;
+      const pointer = '/spans/' + index;
+      const status = spanStatus(span.status, source.path, pointer, gaps);
       add({ name, start, ...(end !== undefined ? { end } : { duration }), ...(service ? { service } : {}),
         ...(status !== undefined ? { status } : {}), ...(parent !== undefined ? { parent: ids.get(parent) } : {}) },
-      { path: source.path, pointer: '/spans/' + index, text: JSON.stringify({ id: span.id, name, start, end, duration, parent, service, status }) });
+      { path: source.path, pointer, text: JSON.stringify({ id: span.id, name, start, end, duration, parent, service, status: status ?? (span.status === null ? null : undefined) }) });
     }
     return { source: source.path, unit: trace.unit, evidence: trace.evidence === 'measured' ? 'measured' : 'illustrative' };
   }
@@ -172,17 +175,33 @@ export async function inventory(session, files) {
   else {
     const question = session.coverage.map(q => q.text).join(' ');
     let candidates = files.filter(file => filters[session.type].test(file.path));
+    let migrationCandidates = [];
     if (session.type === 'erd') {
       const explicit = candidates.filter(file => requestedPath({ question, entry: session.entry }, file));
-      if (explicit.length) candidates = explicit;
+      if (explicit.length) {
+        if (explicit.some(file => /\.sql$/i.test(file.path))) {
+          migrationCandidates = candidates.filter(file => /\.sql$/i.test(file.path) && !explicit.includes(file)
+            && discoverable(session, file) && inSubtree(file, session.scope || '.'));
+        }
+        candidates = explicit;
+      }
     }
     const { ranked } = readSources(session, candidates, question);
     // Incomplete migration history can make the original CREATE disagree with the effective schema.
     if (session.type === 'erd' && ranked.length !== candidates.length) return null;
+    let migrations;
+    if (migrationCandidates.length) {
+      migrations = readSources(session, migrationCandidates, question).ranked;
+      if (migrations.length !== migrationCandidates.length) return null;
+    }
     if (session.type === 'timeline') extraction = releases(ranked, session, add);
-    if (session.type === 'waterfall') extraction = timings(ranked, add);
+    if (session.type === 'waterfall') {
+      const gaps = [];
+      extraction = timings(ranked, add, gaps);
+      if (gaps.length) session.coverageGaps = gaps;
+    }
     if (session.type === 'class') extraction = await classes(ranked, add, link);
-    if (session.type === 'erd') extraction = await declarations(session.type, ranked, add, link, items);
+    if (session.type === 'erd') extraction = await declarations(session.type, ranked, add, link, items, undefined, migrations);
   }
   if (!extraction || !items.length) return null;
   session.evidence = pending;
@@ -235,26 +254,29 @@ async function draftInventory(session, files, add, link, items) {
   const pattern = { class: /\.(?:[cm]?[jt]sx?|go|py)$/i, erd: /\.(?:sql|prisma|py)$/i }[type] || filters[type];
   let candidates = eligible.filter(file => pattern.test(file.path));
   const explicit = candidates.filter(f => requestedPath(session, f));
-  if (explicit.length) candidates = explicit;
-  else if (type === 'class') {
+  let migrationCandidates = [];
+  if (explicit.length) {
+    if (type === 'erd' && explicit.some(f => /\.sql$/i.test(f.path))) {
+      migrationCandidates = candidates.filter(f => /\.sql$/i.test(f.path) && !explicit.includes(f));
+    }
+    candidates = explicit;
+  } else if (type === 'class') {
     const directories = question.match(/[\w.-]+(?:\/[\w.-]+)+/g) ?? [];
     const scoped = candidates.filter(f => directories.some(dir => inSubtree(f, dir)));
     if (scoped.length) candidates = scoped;
   }
   const { ranked } = readSources(session, candidates, question, explicit.length === 1 ? explicit[0].path : undefined);
   if (ranked.length !== candidates.length && ['timeline', 'waterfall'].includes(type)) return null;
+  const migrations = migrationCandidates.length ? readSources(session, migrationCandidates, question).ranked : undefined;
   if (type === 'timeline') return releaseRange(ranked, session, add);
-  if (type === 'waterfall') {
-    const { traceInventory } = await import('./traces.mjs');
-    return traceInventory(ranked, add);
-  }
-  return declarations(type, ranked, add, link, items, session.coverageGaps);
+  if (type === 'waterfall') return traceInventory(ranked, add, session.coverageGaps);
+  return declarations(type, ranked, add, link, items, session.coverageGaps, migrations);
 }
 
-async function declarations(type, ranked, add, link, items, gaps) {
+async function declarations(type, ranked, add, link, items, gaps, migrations) {
   const groups = new Map();
   for (const source of ranked) {
-    const lang = /\.(py|go|prisma|sql)$/i.exec(source.path)?.[1].toLowerCase() ?? 'ts';
+    const lang = filters.erd.test(source.path) ? 'tables' : /\.(py|go)$/i.exec(source.path)?.[1].toLowerCase() ?? 'ts';
     if (!groups.has(lang)) groups.set(lang, []);
     groups.get(lang).push(source);
   }
@@ -263,9 +285,9 @@ async function declarations(type, ranked, add, link, items, gaps) {
     const before = items.length;
     let result;
     if (lang === 'ts') result = await classes(sources, add, link, gaps);
-    else if (lang === 'sql' || lang === 'prisma') {
+    else if (lang === 'tables') {
       const { tables } = await import('./tables.mjs');
-      result = tables(lang, sources, add, link, gaps, before);
+      result = tables(sources, add, link, gaps, before, migrations);
       if (!result) return null;
     } else {
       const { pythonTypes, goTypes, pythonModels } = await import('./models.mjs');

@@ -44,7 +44,15 @@ function exportedTrace(trace) {
   }));
 }
 
-export function traceInventory(sources, add) {
+export function spanStatus(value, path, pointer, gaps) {
+  if (value == null) return;
+  const status = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (status === 'canceled') return 'cancelled';
+  if (['ok', 'error', 'cancelled', 'incomplete'].includes(status)) return status;
+  gaps.push(path + '#' + pointer + ' unsupported span status ' + JSON.stringify(value).slice(0, 80));
+}
+
+export function traceInventory(sources, add, gaps) {
   const matches = [];
   for (const source of sources) {
     let trace;
@@ -66,12 +74,13 @@ export function traceInventory(sources, add) {
   const ids = new Map(rows.map((row, i) => [row.id, 'I' + (i + 1)]));
   if (ids.size !== rows.length || new Set(rows.map(row => row.trace)).size !== 1) return null;
   const origin = jaeger ? rows.reduce((min, row) => Math.min(min, row.start), Infinity) : 0;
-  for (const { id, name, start, end, duration, parent, status, service, detail, pointer } of rows) {
+  for (const { id, name, start, end, duration, parent, status: rawStatus, service, detail, pointer } of rows) {
     if (!id || !name || !Number.isFinite(start) || Number.isFinite(end) === Number.isFinite(duration)
       || (parent != null && !ids.has(parent))) throw new Error('Incomplete span or missing trace parent.');
+    const status = spanStatus(rawStatus, source.path, pointer, gaps);
     const item = { name, start: start - origin, ...(end != null ? { end } : { duration }), ...(parent != null ? { parent: ids.get(parent) } : {}),
       ...(status ? { status } : {}), ...(service ? { service } : {}), ...(detail ? { detail } : {}) };
-    add(item, { path: source.path, pointer, text: JSON.stringify({ id, ...item }) });
+    add(item, { path: source.path, pointer, text: JSON.stringify({ id, ...item, ...(rawStatus === null ? { status: null } : {}) }) });
   }
   return { source: source.path, unit, evidence };
 }
