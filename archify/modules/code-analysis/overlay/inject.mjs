@@ -289,8 +289,10 @@ function indicators(set, mods, findings, owner, filePaths, run, componentFinding
   const complex = findings.filter((f) => f.code === 'complexity/function' && filePaths.has(f.subject.file))
     .sort((a, b) => b.evidence.complexity - a.evidence.complexity || b.evidence.nesting - a.evidence.nesting);
   const imported = findings.filter(f => f.external && findingFiles(f).some(file => filePaths.has(file)));
+  const importedBoundary = f => f.external.category === 'architecture/boundary';
   const externalItems = [
-    ['conventions', 'Project conventions', imported.filter(f => f.dimension !== 'external-review')],
+    ['imported-boundary', 'Architecture boundary', imported.filter(importedBoundary)],
+    ['conventions', 'Project conventions', imported.filter(f => f.dimension !== 'external-review' && !importedBoundary(f))],
     ['external-review', 'External review', imported.filter(f => f.dimension === 'external-review')],
   ].filter(([, , group]) => group.length).map(([key, label, group]) => ({
     key, label,

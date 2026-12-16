@@ -290,6 +290,35 @@ test('SARIF reference ownership: an unresolved primary is not replaced by a rela
   assert.ok(Object.entries(statuses).every(([id, review]) => id === uses.id || review.status !== 'accepted-changed'));
 });
 
+test('SARIF categories map chosen rules to the boundary category without changing identity, severity or review state', t => {
+  const w = workspace(t, { 'src/OrderController.java': 'class OrderController {}\n', 'src/Naming.java': 'class naming {}\n' });
+  const at = file => [{ physicalLocation: { artifactLocation: { uri: file }, region: { startLine: 1 } } }];
+  const report = { version: '2.1.0', runs: [{ tool: { driver: { name: 'ArchUnit', rules: [{ id: 'LAYER-01' }, { id: 'NAMING-01' }] } }, results: [
+    { ruleId: 'LAYER-01', level: 'error', message: { text: 'LAYER-01: Controller calls Repository' }, locations: at('src/OrderController.java') },
+    { ruleId: 'NAMING-01', level: 'warning', message: { text: 'NAMING-01: class name' }, locations: at('src/Naming.java') },
+  ] }] };
+  const plain = w.load('sarif', report);
+  const mapped = w.load('sarif', report, { source: { categories: { 'architecture/boundary': ['LAYER-01'] } } });
+  const byRule = result => Object.fromEntries(result.diagnostics.map(d => [d.external.ruleId, d]));
+  const before = byRule(plain), after = byRule(mapped);
+  assert.equal(after['LAYER-01'].dimension, 'architecture');
+  assert.equal(after['LAYER-01'].external.category, 'architecture/boundary');
+  assert.equal(after['LAYER-01'].code, 'conventions/archunit', 'the code still names the source tool');
+  assert.deepEqual(after['NAMING-01'], before['NAMING-01'], 'unmapped rules are unchanged');
+  for (const field of ['id', 'severity', 'evidenceDigest']) assert.deepEqual(after['LAYER-01'][field], before['LAYER-01'][field], field);
+  assert.equal(after['LAYER-01'].external.reviewDigest, before['LAYER-01'].external.reviewDigest);
+  assert.equal(plain.sources[0].importSettingsDigest, mapped.sources[0].importSettingsDigest);
+  assert.deepEqual(mapped.sources[0].categories, { 'architecture/boundary': ['LAYER-01'] });
+  assert.equal(plain.sources[0].categories, undefined);
+  const baseline = acceptFinding(before['LAYER-01'], { reason: 'Reviewed layer exception.' });
+  assert.equal(reviewFindings(mapped.diagnostics, { baseline }).findings[before['LAYER-01'].id].status, 'accepted', 'adding a mapping does not reopen an accepted finding');
+
+  for (const categories of [[], { 'architecture/cycle': ['LAYER-01'] }, { 'architecture/boundary': [] }, { 'architecture/boundary': 'LAYER-01' }, { 'architecture/boundary': ['LAYER-01', 'LAYER-01'] }, { 'architecture/boundary': [''] }]) {
+    assert.throws(() => w.load('sarif', report, { source: { categories } }),
+      e => e instanceof DiagnosticError && e.diagnostics[0].code === 'external/config-invalid', JSON.stringify(categories));
+  }
+});
+
 test('GitHub review imports preserve old diff coordinates and replies without claiming current source evidence', t => {
   const w = workspace(t, { 'app.py': 'pass\n' });
   const head = 'a'.repeat(40);

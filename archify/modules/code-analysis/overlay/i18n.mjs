@@ -906,6 +906,7 @@ const ZH_CN = {
   "{count} recorded cycles; no open file-cycle findings.": "记录到 {count} 组循环依赖；无待处理的文件导入环发现。",
   "{count} recorded cycles; inspect source evidence. Runtime failure is unverified.": "记录到 {count} 组循环依赖，请核对源码证据；运行时故障尚未证实。",
   "{count} findings from {tools}": "{count} 条发现，来自 {tools}",
+  "{count} imported": "外部导入 {count} 条",
   "No edges": "没有依赖边",
   "{value} · fan-in {incoming} / fan-out {outgoing}": "{value} · 被依赖数 {incoming} / 向外依赖数 {outgoing}",
   "Unresolved dependency records: {count}": "未解析到目标的依赖记录：{count}",
