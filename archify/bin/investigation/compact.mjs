@@ -101,7 +101,9 @@ export function compactGraph(session, input) {
   candidate.meta = { repository, locale: defaults(session).locale, output: type + '.html', quality_profile: 'showcase', ...candidate.meta };
   if (candidate.schema_version === undefined) candidate.schema_version = version;
   if (candidate.diagram_type === undefined) candidate.diagram_type = type;
-  if (candidate.layout === undefined && ['architecture', 'workflow'].includes(type)) candidate.layout = { mode: 'auto' };
+  if (candidate.layout === undefined && (type === 'architecture' || (type === 'workflow' && candidate.schema_version === 2))) {
+    candidate.layout = { mode: 'auto' };
+  }
   expandReferences(session, candidate);
   const edges = candidate[RELATIONSHIP_COLLECTIONS[type]];
   if (Array.isArray(edges)) assignIds(edges);

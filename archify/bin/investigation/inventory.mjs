@@ -73,10 +73,10 @@ function timings(sources, add) {
         || !Number.isFinite(s.start) || Number.isFinite(s.end) === Number.isFinite(s.duration)
         || (s.parent !== undefined && !ids.has(s.parent)))) continue;
     for (const [index, span] of spans.entries()) {
-      const { name, start, end, duration, parent, service } = span;
+      const { name, start, end, duration, parent, service, status } = span;
       add({ name, start, ...(end !== undefined ? { end } : { duration }), ...(service ? { service } : {}),
-        ...(parent !== undefined ? { parent: ids.get(parent) } : {}) },
-      { path: source.path, pointer: '/spans/' + index, text: JSON.stringify({ id: span.id, name, start, end, duration, parent, service }) });
+        ...(status !== undefined ? { status } : {}), ...(parent !== undefined ? { parent: ids.get(parent) } : {}) },
+      { path: source.path, pointer: '/spans/' + index, text: JSON.stringify({ id: span.id, name, start, end, duration, parent, service, status }) });
     }
     return { source: source.path, unit: trace.unit, evidence: trace.evidence === 'measured' ? 'measured' : 'illustrative' };
   }
@@ -148,15 +148,17 @@ const filters = {
 
 export async function inventory(session, files) {
   const items = [], links = [];
+  // A later schema can force manual mode. Only publish evidence after all groups succeed.
+  const pending = [...session.evidence];
   const shared = new Map();
   function add(item, source) {
     const id = 'I' + (items.length + 1);
     const evidence = [source].flat().map(entry => {
       // Inherited model declarations share the same source object.
       if (shared.has(entry)) return shared.get(entry);
-      const id = 'E' + (session.evidence.length + 1);
+      const id = 'E' + (pending.length + 1);
       shared.set(entry, id);
-      session.evidence.push({ id, ...entry });
+      pending.push({ id, ...entry });
       return id;
     });
     items.push({ id, ...item, evidence });
@@ -166,22 +168,24 @@ export async function inventory(session, files) {
   let extraction;
   if (session.draft) {
     extraction = await draftInventory(session, files, add, link, items);
-    if (!extraction) return null;
   } else if (session.type === 'tree') extraction = directories(files, session, add);
   else {
-    const candidates = files.filter(file => filters[session.type].test(file.path));
-    const { ranked } = readSources(session, candidates, session.coverage.map(q => q.text).join(' '));
+    const question = session.coverage.map(q => q.text).join(' ');
+    let candidates = files.filter(file => filters[session.type].test(file.path));
+    if (session.type === 'erd') {
+      const explicit = candidates.filter(file => requestedPath({ question, entry: session.entry }, file));
+      if (explicit.length) candidates = explicit;
+    }
+    const { ranked } = readSources(session, candidates, question);
     // Incomplete migration history can make the original CREATE disagree with the effective schema.
     if (session.type === 'erd' && ranked.length !== candidates.length) return null;
     if (session.type === 'timeline') extraction = releases(ranked, session, add);
     if (session.type === 'waterfall') extraction = timings(ranked, add);
     if (session.type === 'class') extraction = await classes(ranked, add, link);
-    if (session.type === 'erd') {
-      const { tables } = await import('./tables.mjs');
-      extraction = tables(ranked, add, link);
-    }
+    if (session.type === 'erd') extraction = await declarations(session.type, ranked, add, link, items);
   }
-  if (!items.length) return null;
+  if (!extraction || !items.length) return null;
+  session.evidence = pending;
   return { extraction, items, links };
 }
 
@@ -244,6 +248,10 @@ async function draftInventory(session, files, add, link, items) {
     const { traceInventory } = await import('./traces.mjs');
     return traceInventory(ranked, add);
   }
+  return declarations(type, ranked, add, link, items, session.coverageGaps);
+}
+
+async function declarations(type, ranked, add, link, items, gaps) {
   const groups = new Map();
   for (const source of ranked) {
     const lang = /\.(py|go|prisma|sql)$/i.exec(source.path)?.[1].toLowerCase() ?? 'ts';
@@ -251,14 +259,14 @@ async function draftInventory(session, files, add, link, items) {
     groups.get(lang).push(source);
   }
   const descriptions = [];
-  const gaps = session.coverageGaps;
   for (const [lang, sources] of groups) {
     const before = items.length;
     let result;
     if (lang === 'ts') result = await classes(sources, add, link, gaps);
     else if (lang === 'sql' || lang === 'prisma') {
       const { tables } = await import('./tables.mjs');
-      result = tables(sources, add, link, gaps, before);
+      result = tables(lang, sources, add, link, gaps, before);
+      if (!result) return null;
     } else {
       const { pythonTypes, goTypes, pythonModels } = await import('./models.mjs');
       result = type === 'erd' ? pythonModels(sources, add, link, gaps, before)

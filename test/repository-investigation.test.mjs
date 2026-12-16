@@ -127,7 +127,8 @@ test('selected inventory carries original parentage, member types, keys, dates a
     'data/schema.sql': 'CREATE TABLE users (id INT PRIMARY KEY);\nCREATE TABLE orders (id INT PRIMARY KEY, user_id INT NOT NULL REFERENCES users(id));',
     'CHANGELOG.md': '## [2.0.0] - 2026-02-01\n## 1.0.0 - 2026-01-01\n',
     'data/trace.json': JSON.stringify({ unit: 'ms', evidence: 'measured', spans: [
-      { id: 'a', name: 'Request', start: 0, end: 50 }, { id: 'b', parent: 'a', name: 'SQL', start: 5, duration: 20 },
+      { id: 'a', name: 'Request', start: 0, end: 50, status: 'error' },
+      { id: 'b', parent: 'a', name: 'SQL', start: 5, duration: 20, status: 'cancelled' },
     ] }),
   });
   git('tag', 'v2.0.0');
@@ -158,7 +159,56 @@ test('selected inventory carries original parentage, member types, keys, dates a
       assert.equal(candidate.spans[1].parent, candidate.spans[0].id);
       assert.equal(candidate.spans[1].start, 5);
       assert.equal(candidate.spans[1].duration, 20);
+      assert.deepEqual(candidate.spans.map(span => span.status), ['error', 'cancelled']);
+      assert.deepEqual(s.evidence.map(e => JSON.parse(e.text).status), ['error', 'cancelled']);
     }
+  }
+});
+
+test('SQL types retain multiple words and parameters up to column constraints', async t => {
+  const { inspect } = project(t, {
+    'types.sql': 'CREATE TABLE samples (created TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), value DOUBLE PRECISION UNIQUE, amount NUMERIC(12, 2) CHECK (amount > 0));',
+    'invalid.sql': 'CREATE TABLE broken (created NOT NULL);',
+  });
+  const s = await inspect('erd', 'types.sql');
+  const [table] = compileAnswers(s, selection(s)).entities;
+  assert.deepEqual(table.attributes, [
+    { name: 'created', type: 'TIMESTAMP WITH TIME ZONE' },
+    { name: 'value', type: 'DOUBLE PRECISION', key: 'uk' },
+    { name: 'amount', type: 'NUMERIC(12, 2)' },
+  ]);
+  assert.equal((await inspect('erd', 'invalid.sql')).mode, 'manual');
+});
+
+test('SQL keys resolve unquoted names case-insensitively and retain declared spelling', async t => {
+  const { inspect } = project(t, {
+    'schema.sql': 'CREATE TABLE Parent (Id INT PRIMARY KEY, Code INT, UNIQUE (CODE));\n'
+      + 'CREATE TABLE child (parent_id INT REFERENCES parent(id), Ref INT, FOREIGN KEY (ref) REFERENCES PARENT(code));',
+  });
+  const s = await inspect('erd', 'schema.sql');
+  assert.equal(s.mode, 'select');
+  const [parent, child] = compileAnswers(s, selection(s)).entities;
+  assert.equal(parent.label, 'Parent');
+  assert.deepEqual(child.attributes.map(a => [a.name, a.references]), [
+    ['parent_id', parent.id + '.Id'], ['Ref', parent.id + '.Code'],
+  ]);
+});
+
+test('ERD inspection respects explicit schema paths and combines SQL and Prisma inventories', async t => {
+  const { inspect } = project(t, {
+    'legacy.sql': 'CREATE TABLE orders (id INT PRIMARY KEY);',
+    'schema.prisma': 'model User {\n id Int @id\n}\nmodel Cart {\n owner Int\n user User @relation(fields: [owner], references: [id])\n}',
+  });
+  const sql = await inspect('erd', 'legacy.sql');
+  assert.deepEqual(sql.inventory.items.map(item => item.label), ['orders']);
+  const prisma = await inspect('erd', 'schema.prisma');
+  assert.deepEqual(prisma.inventory.items.map(item => item.label), ['User', 'Cart']);
+  for (const question of ['legacy.sql and schema.prisma', 'all tables']) {
+    const s = await inspect('erd', question);
+    const { entities } = compileAnswers(s, selection(s));
+    assert.deepEqual(entities.map(e => e.label).sort(), ['Cart', 'User', 'orders']);
+    const user = entities.find(e => e.label === 'User');
+    assert.equal(entities.find(e => e.label === 'Cart').attributes[0].references, user.id + '.id');
   }
 });
 
@@ -468,15 +518,17 @@ test('OTLP and exported spans retain microsecond offsets, status, service and pa
       { name: 'SQL', spanId: 'b', parentSpanId: 'a', startTimeUnixNano: '1700000000000001000', endTimeUnixNano: '1700000000000003000', status: { code: 2 } },
     ] }] }] };
   const exported = { data: [{ processes: { p: { serviceName: 'Store' } }, spans: [
-    { operationName: 'Root', spanID: 'a', startTime: 0, duration: 100 },
-    { operationName: 'SQL', spanID: 'b', references: [{ refType: 'CHILD_OF', spanID: 'a' }], startTime: 1,
+    { operationName: 'Root', spanID: 'a', startTime: 1760000000000000, duration: 100 },
+    { operationName: 'SQL', spanID: 'b', references: [{ refType: 'CHILD_OF', spanID: 'a' }], startTime: 1760000000000045,
       duration: 2, tags: [{ key: 'error', value: true }], processID: 'p' },
   ] }] };
-  for (const data of [otlp, exported]) {
+  for (const [data, offset] of [[otlp, 1], [exported, 45]]) {
     const { compile } = await proposal(t, 'waterfall', 'SQL', { 'trace.json': JSON.stringify(data) });
     const { candidate } = await compile({});
-    const [, span] = candidate.spans;
-    assert.deepEqual([candidate.meta.unit, span.start, span.status, span.service, span.parent], ['us', 1, 'error', 'Store', 'N1']);
+    const [root, span] = candidate.spans;
+    assert.deepEqual([candidate.meta.unit, root.start, span.start, span.status, span.service, span.parent],
+      ['us', 0, offset, 'error', 'Store', 'N1']);
+    if (data === exported) assert.deepEqual([root.duration, span.duration], [100, 2]);
   }
 });
 
@@ -1460,6 +1512,32 @@ test('compact build binds the native candidate and all four showcase gates to pi
   assert.ok(fs.existsSync(result.artifact.path));
 });
 
+test('long evidence expansions advance under both numbered book and JSON byte limits', async t => {
+  const { expandEvidence } = await import('../archify/bin/investigation/expand.mjs');
+  const { identity } = await import('../archify/bin/investigation/snapshot.mjs');
+  const { block, sourceLimit } = await import('../archify/bin/investigation/preview.mjs');
+  const lines = Array.from({ length: 2231 }, (_, i) => String(i).padStart(19, '0'));
+  const files = { 'book.txt': lines.join('\n'), 'escaped.txt': lines.map(l => l + '"'.repeat(9)).join('\n') };
+  const { root } = project(t, { ...files, 'oversized.txt': 'x'.repeat(50000) });
+  const session = { ...identity(root), type: 'architecture', scope: '.', evidence: [] };
+  for (const [path, text] of Object.entries(files)) {
+    const first = await expandEvidence(session, '', [path + ':1-2231']);
+    const [row] = first.evidence;
+    assert.ok(row && row.line === 1 && row.end_line < 2231);
+    assert.ok(Buffer.byteLength(block(row)) + 2 <= sourceLimit);
+    const longer = { ...row, end_line: row.end_line + 1, text: text.split('\n').slice(0, row.end_line + 1).join('\n') };
+    if (path === 'book.txt') assert.ok(Buffer.byteLength(block(longer)) + 2 > sourceLimit);
+    else assert.ok(Buffer.byteLength(JSON.stringify(longer)) + 1 > 47800 - Buffer.byteLength(JSON.stringify([[path, 1, 2231]])));
+    assert.ok(Buffer.byteLength(JSON.stringify(first)) <= 48000);
+    assert.deepEqual(first.remaining, [path + ':' + (row.end_line + 1) + '-2231']);
+    const next = await expandEvidence(session, '', first.remaining);
+    assert.deepEqual(next.remaining, []);
+    assert.equal(next.evidence[0].line, row.end_line + 1);
+    assert.equal(row.text + '\n' + next.evidence[0].text, text);
+  }
+  await assert.rejects(expandEvidence(session, '', ['oversized.txt:1']), /oversized.*oversized\.txt:1/i);
+});
+
 test('compact examples compile for all graph types and respect authored message times', async () => {
   const { compactGraph } = await import('../archify/bin/investigation/compact.mjs');
   const { draftGuide } = await import('../archify/bin/cli/draft-guide.mjs');
@@ -1486,6 +1564,12 @@ test('compact examples compile for all graph types and respect authored message 
     assert.deepEqual(graph.layout, ['architecture', 'workflow'].includes(type) ? { mode: 'auto' } : undefined);
     assert.deepEqual(graph[edges].map(e => [e.from, e.to, e.label]), example[edges].map(e => [e.from, e.to, e.label]));
     assert.equal(new Set(graph[edges].map(e => e.id)).size, graph[edges].length);
+    if (type === 'workflow') {
+      const legacy = compactGraph(session, { ...input, schema_version: 1,
+        nodes: input.nodes.map((node, i) => ({ ...node, col: example.nodes[i].col })) });
+      assert.equal(legacy.schema_version, 1);
+      assert.equal(legacy.layout, undefined);
+    }
     if (type === 'sequence') {
       assert.ok(graph.messages.every(({ y }, i) => y >= 160 && (!i || y > graph.messages[i - 1].y)));
       input.messages[0].y = 180;

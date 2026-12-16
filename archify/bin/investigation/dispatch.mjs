@@ -86,16 +86,16 @@ export function linkDispatch(docs, byFile, sites) {
   for (const site of sites) {
     if (!['publish', 'client'].includes(site.kind)) continue;
     const dest = site.kind === 'client' ? 'route' : 'subscriber';
-    let matches = receivers.get(dest + ':' + site.key) ?? [];
+    const compatible = match => !site.method || !match.method || site.method === match.method;
+    let matches = (receivers.get(dest + ':' + site.key) ?? []).filter(compatible);
     if (!matches.length && dest === 'route') {
       const parts = site.key.split('/');
-      matches = (routes.get(parts.length) ?? []).filter(route =>
+      matches = (routes.get(parts.length) ?? []).filter(route => compatible(route) &&
         route.key.split('/').every((part, i) => part === '*' || parts[i] === '*' || parts[i] === part));
     }
     if (matches.length > 12) continue;
     const from = owner(site);
     for (const match of matches) {
-      if (site.method && match.method && site.method !== match.method) continue;
       const to = owner(match);
       if (from !== undefined && to !== undefined && from !== to) links.push([from, to, site, match.line]);
     }

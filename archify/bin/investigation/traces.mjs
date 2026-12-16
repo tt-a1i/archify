@@ -49,24 +49,27 @@ export function traceInventory(sources, add) {
   for (const source of sources) {
     let trace;
     try { trace = JSON.parse(source.text); } catch { continue; }
-    let rows, unit = 'us', evidence = 'measured';
+    let jaeger = false, rows, unit = 'us', evidence = 'measured';
     if (Array.isArray(trace?.resourceSpans)) rows = otlp(trace);
-    else if (Array.isArray(trace?.data) && trace.data.some(b => Array.isArray(b?.spans))) rows = exportedTrace(trace);
-    else if (Array.isArray(trace?.spans) && ['us', 'ms', 's'].includes(trace.unit)) {
+    else if (Array.isArray(trace?.data) && trace.data.some(b => Array.isArray(b?.spans))) {
+      rows = exportedTrace(trace);
+      jaeger = true;
+    } else if (Array.isArray(trace?.spans) && ['us', 'ms', 's'].includes(trace.unit)) {
       unit = trace.unit;
       evidence = trace.evidence === 'measured' ? 'measured' : 'illustrative';
       rows = trace.spans.map((span, i) => ({ ...span, pointer: '/spans/' + i }));
     }
-    if (rows?.length) matches.push({ source, rows, unit, evidence });
+    if (rows?.length) matches.push({ source, rows, unit, evidence, jaeger });
   }
   if (matches.length !== 1) return null;
-  const [{ source, rows, unit, evidence }] = matches;
+  const [{ source, rows, unit, evidence, jaeger }] = matches;
   const ids = new Map(rows.map((row, i) => [row.id, 'I' + (i + 1)]));
   if (ids.size !== rows.length || new Set(rows.map(row => row.trace)).size !== 1) return null;
+  const origin = jaeger ? rows.reduce((min, row) => Math.min(min, row.start), Infinity) : 0;
   for (const { id, name, start, end, duration, parent, status, service, detail, pointer } of rows) {
     if (!id || !name || !Number.isFinite(start) || Number.isFinite(end) === Number.isFinite(duration)
       || (parent != null && !ids.has(parent))) throw new Error('Incomplete span or missing trace parent.');
-    const item = { name, start, ...(end != null ? { end } : { duration }), ...(parent != null ? { parent: ids.get(parent) } : {}),
+    const item = { name, start: start - origin, ...(end != null ? { end } : { duration }), ...(parent != null ? { parent: ids.get(parent) } : {}),
       ...(status ? { status } : {}), ...(service ? { service } : {}), ...(detail ? { detail } : {}) };
     add(item, { path: source.path, pointer, text: JSON.stringify({ id, ...item }) });
   }

@@ -11,7 +11,7 @@ import { runGit } from '../../renderers/shared/repository-evidence.mjs';
 import { captureBudget, captureCount, captureSources, discoverable, inSubtree, requestedPath, source, tree, words } from './snapshot.mjs';
 
 // Bump for tokenization, capture scope, adapter or index format changes.
-const version = 'go7-py18-ts30-index10';
+const version = 'go7-py18-ts30-index11';
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 export function tokens(value) {

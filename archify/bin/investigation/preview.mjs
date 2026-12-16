@@ -38,10 +38,13 @@ export function block(row, original = row) {
 
 // Keep the ordinary ranking budgets, with an independent hard stop on
 // numbered Markdown. Leave room for the pin, coverage and expansion hints.
+export const sourceLimit = bookLimit - 6000;
+export const blockBytes = (row, original) => Buffer.byteLength(block(row, original)) + 2;
+
 export function sourceBudget() {
-  let remaining = bookLimit - 6000;
+  let remaining = sourceLimit;
   return (row, original) => {
-    const bytes = Buffer.byteLength(block(row, original)) + 2;
+    const bytes = blockBytes(row, original);
     if (bytes > remaining) return false;
     remaining -= bytes;
     return true;

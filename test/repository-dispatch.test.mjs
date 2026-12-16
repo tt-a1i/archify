@@ -27,3 +27,10 @@ test('Django URL, signal and task leads and JavaScript queue subscribers use lit
   }), [[0, 1, 'route'], [3, 4, 'subscriber'], [6, 7, 'subscriber'], [9, 10, 'subscriber'],
     [2, 3, 'publish'], [5, 6, 'publish'], [8, 9, 'publish']]);
 });
+
+test('HTTP methods filter exact paths before parameterized route fallback', () => {
+  assert.deepEqual(links({
+    'routes.ts': 'router.get("/orders/42", show)\nrouter.post("/orders/:id", save)\nrouter.get("/orders/:id", find)',
+    'client.ts': 'client.post("/orders/42")\nclient.get("/orders/42")',
+  }), [[3, 1, 'client'], [4, 0, 'client']]);
+});

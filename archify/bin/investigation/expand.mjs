@@ -1,5 +1,5 @@
 import { readBatchObjects } from '../../renderers/shared/repository-evidence.mjs';
-import { displayed, preview, sourceBudget } from './preview.mjs';
+import { blockBytes, displayed, preview, sourceLimit } from './preview.mjs';
 import { pack } from './draft.mjs';
 import { repositoryIndex } from './repository-index.mjs';
 import { inSubtree, tree, source } from './snapshot.mjs';
@@ -49,6 +49,23 @@ function visible(session, file) {
   return shown;
 }
 
+// Probe complete lines without spending either budget until the longest prefix is known.
+function prefix(lines, row, last, budget, bookBudget) {
+  let low = row.line, high = last, end = last, best;
+  while (low <= high) {
+    const candidate = { ...row, end_line: end, text: lines.slice(row.line - 1, end).join('\n') };
+    const bytes = Buffer.byteLength(JSON.stringify(candidate)) + 1;
+    const numbered = bookBudget === Infinity ? 0 : blockBytes(candidate);
+    if (bytes <= budget && numbered <= bookBudget) {
+      best = { row: candidate, bytes, numbered };
+      if (end === high) break;
+      low = end + 1;
+    } else high = end - 1;
+    end = Math.floor((low + high) / 2);
+  }
+  return best;
+}
+
 export async function expandEvidence(session, file, queries) {
   const ranges = await requests(session, queries);
   const files = new Map(tree(session).filter(f => inSubtree(f, session.scope)).map(f => [f.path, f]));
@@ -62,7 +79,7 @@ export async function expandEvidence(session, file, queries) {
   if (!blobs) throw new Error('Cannot read expansion sources.');
   const shown = visible(session, file);
   const evidence = [], remaining = [];
-  const admit = extra ? sourceBudget() : null;
+  let bookBudget = extra ? sourceLimit : Infinity;
   // Reserve space for the envelope and one unserved suffix per request.
   let budget = 47800 - Buffer.byteLength(file) - Buffer.byteLength(JSON.stringify(ranges));
   for (const [path, first, last] of ranges) {
@@ -73,22 +90,27 @@ export async function expandEvidence(session, file, queries) {
     let line = first;
     while (line <= last) {
       if (shown.has(path + ':' + line)) { line++; continue; }
-      let end = line;
-      while (end < last && !shown.has(path + ':' + (end + 1))) end++;
-      const text = lines.slice(line - 1, end).join('\n');
-      if (text) {
-        const row = { id: 'E' + (session.evidence.length + 1), path, line, end_line: end, text };
-        const cost = Buffer.byteLength(JSON.stringify(row)) + 1;
-        if (cost > budget || admit && !admit(row)) {
-          remaining.push(path + ':' + line + '-' + last);
-          break;
-        }
-        budget -= cost;
-        session.evidence.push(row);
-        evidence.push(row);
-        for (let n = line; n <= end; n++) shown.add(path + ':' + n);
+      // Bound the search by raw length before measuring UTF-8, escaping and line numbers.
+      let end = line - 1, length = 0;
+      while (end < last && !shown.has(path + ':' + (end + 1)) && length + lines[end].length <= budget) {
+        length += lines[end].length + 1;
+        end++;
       }
-      line = end + 1;
+      const id = 'E' + (session.evidence.length + 1);
+      const fit = prefix(lines, { id, path, line }, end, budget, bookBudget);
+      if (!fit) {
+        if (!evidence.length) throw new Error('Oversized source line ' + path + ':' + line);
+        remaining.push(path + ':' + line + '-' + last);
+        break;
+      }
+      if (fit.row.text) {
+        budget -= fit.bytes;
+        bookBudget -= fit.numbered;
+        session.evidence.push(fit.row);
+        evidence.push(fit.row);
+        for (let n = line; n <= fit.row.end_line; n++) shown.add(path + ':' + n);
+      }
+      line = fit.row.end_line + 1;
     }
   }
   session.shown = [...shown];
