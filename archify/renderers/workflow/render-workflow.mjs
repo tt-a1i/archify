@@ -1,3 +1,5 @@
+import { chooseWorkflow } from './workflow-choice.mjs';
+import { canFoldWorkflow } from './semantic-placement.mjs';
 import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,8 +24,9 @@ export async function renderFile() {
   };
   let compiled;
   try {
-    compiled = withIsolatedDiagnosticRecording(() => compileWorkflow({
+    const options = {
       workflow,
+      embedded: rendererEnv().ARCHIFY_EMBEDDED_WORKFLOW === '1',
       qualityProfile: rendererEnv().ARCHIFY_QUALITY_PROFILE || workflow.meta?.quality_profile,
       sourceEvidence,
       verifyRenderedSvg(candidateSvg, { complete = false, diagram = workflow } = {}) {
@@ -34,7 +37,38 @@ export async function renderFile() {
         return checked.ok && (!complete || (issues.length === 0
           && metrics.desktopReadabilityIssues === 0 && metrics.viewportHeightIssues === 0));
       },
-    }));
+    };
+    const plans = [];
+    let rescue;
+    if (!options.embedded && options.qualityProfile === 'showcase' && canFoldWorkflow(workflow)
+        && (workflow.layout?.mode === 'auto' || rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1')) {
+      const trial = layoutFeedback => compileWorkflow({ ...options, twoDimensional: true, layoutFeedback });
+      if (workflow.edges.length) rescue = () => trial({ rescue: true });
+      plans.push(['ranked-lanes', () => trial({})]);
+      const hasSpine = workflow.mainPath?.length > 1;
+      if (hasSpine) {
+        for (const spinePitch of [48, 24]) {
+          plans.push(['stepped-ranks-' + spinePitch, () => trial({ spinePitch, balanceMargins: true })]);
+        }
+      }
+      if (!workflow.groups?.length && !workflow.phases?.length) {
+        for (const wrap of [3, 4]) plans.push(['lanes-' + wrap, () => trial({ wrap })]);
+        if (workflow.edges?.length && workflow.edges.every(e => e.from !== e.to)) {
+          for (const grid of ['bands', 'columns', 'serpentine', 'balanced', 'directions', 'staggered', 'compact']) {
+            if (grid === 'directions' && (workflow.lanes.length < 2 || workflow.lanes.length > 9)) continue;
+            if (grid === 'columns' && (workflow.lanes.length < 2 || workflow.lanes.length > 5)) continue;
+            plans.push(['lane-' + grid, () => trial({ grid, balanceMargins: true })]);
+          }
+          plans.push(['single-column-rescue', () => trial({ channels: true })]);
+          if (hasSpine) plans.push(['stepped-rail', () => trial({ channels: true, stepped: true })]);
+          plans.push(['split-lanes', () => trial({ paired: true, balanceMargins: true, channels: true })]);
+        }
+      } else {
+        plans.push(['balanced-lanes', () => trial({ balanceMargins: true })]);
+      }
+    }
+    if (workflow.nodes.length > 40 || workflow.edges.length > 64) plans.length = 0;
+    compiled = chooseWorkflow(artifact, plans, () => withIsolatedDiagnosticRecording(() => compileWorkflow(options)), rescue);
   } catch (error) {
     // The scope has restored the caller's recording. Keep a typed escape visible
     // alongside earlier failures without publishing abandoned compile attempts.

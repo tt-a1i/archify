@@ -15,7 +15,7 @@ export function placeAutomaticLabels({
   arrowheads = [], clearanceBorders = [], ownershipMargin = 0, repairOwnership = false, searchBand = false,
   coversRouteStroke = () => false, coversOwnShaft, coversFrame, preferShaftAttachment = false,
   blockedShafts, pureBandChecks = false, preferClearOwnerSide = false,
-  canMove = () => true, allowsPlacement = () => true, requiresPlacement = () => false,
+  preferredPositions, canMove = () => true, allowsPlacement = () => true, requiresPlacement = () => false,
 }) {
   const preferRouteMidpoint = Boolean(coversOwnShaft);
   const placed = [...labels];
@@ -457,6 +457,13 @@ export function placeAutomaticLabels({
         }
       }
       return;
+    }
+    for (const point of preferredPositions?.(label) ?? []) {
+      const candidate = rectAt(label, ...point);
+      if (clear(candidate, index)) {
+        placed[index] = candidate;
+        return;
+      }
     }
     if (preferRouteMidpoint) {
       const replacement = searchOwnedBand(label, index, segments.filter(segment => segment.relationIndex === label.relationIndex));

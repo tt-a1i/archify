@@ -1,24 +1,28 @@
+import { channelRoute } from '../shared/side-channels.mjs';
+import { chevronArrowhead, maskCoversArrowhead } from '../shared/arrowhead.mjs';
+import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { throwDiagnosticError, withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
 import {
-  anchor, automaticPortSpread, chosenSide, collectAmbiguousCorridors,
+  alignAutomaticFacingPorts, anchor, automaticPortSpread, chosenSide, collectAmbiguousCorridors,
   collectArrowheadCollisions, hasAuthoredLabelPlacement, isFinitePoint, joinRoutePoints, labelPoint,
   legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide,
   normalizeRoutePoints, polylineBendContacts, polylinePath, rectsOverlap,
-  routeHonorsEndpointSides, segmentRectClearance,
+  routeHonorsEndpointSides, segmentIntersectsRect, segmentRectClearance,
 } from '../shared/geometry.mjs';
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { createSpatialGrid } from '../shared/spatial-grid.mjs';
 import {
-  HARD_ROUTE_RHYTHM, stableValueKey, workflowEdgeName,
+  EDGE_LABEL_ASCENT, EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, stableValueKey, workflowEdgeName,
   workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
+import { nestedReturnPoints } from './workflow-return-fan.mjs';
 import {
   createWorkflowPinChecks, hasAbsoluteRoutePins, presentChannelPins, routeContainsChannelPin,
   routeMatchesPresetFamily,
 } from './workflow-pins.mjs';
 import {
-  TRACK_PITCH_PX, compareCost, corridorViaX, createWorkflowRouteCandidates, rectToBounds, routeBounds,
+  TRACK_PITCH_PX, compareCost, corridorViaX, createWorkflowRouteCandidates, properAxisCrossing, rectToBounds, routeBounds,
 } from './workflow-route-candidates.mjs';
 
 const ROUTE_COORDINATE_SCALE = 1000;
@@ -27,9 +31,25 @@ const CANDIDATE_ORDINALS = Object.freeze({
   portStride: 144,
   internalDetourBase: 10000,
   freeSpaceBase: 20000,
+  bypassBase: 30000,
 });
 const FREE_SPACE_SEARCH_BUDGET = Object.freeze({ maximumObstacleCount: 200, maximumGridNodes: 25600 });
 const OBSTACLE_CELL = 160;
+
+function nodeGrid(nodes) {
+  const grid = createSpatialGrid(OBSTACLE_CELL);
+  for (const node of nodes.values()) {
+    const bounds = rectToBounds(node);
+    grid.insert(bounds, { kind: 'node', node, bounds });
+  }
+  return grid;
+}
+
+function indexRoute(grid, edge, routed, sequence, rect) {
+  const bounds = routeBounds(routed.points);
+  grid.insert(bounds, { kind: 'route', edge, routed, sequence, bounds });
+  if (rect) grid.insert(rectToBounds(rect), { kind: 'label', edge, rect, sequence });
+}
 
 export class WorkflowLayoutFeedback extends Error {
   constructor(request) {
@@ -178,11 +198,11 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     edgeIndexByEdge, gapYBetween,
   } = scene;
 
-  const obstacleGrid = createSpatialGrid(OBSTACLE_CELL);
+  const fixedGeometry = preservesWorkflowAbsoluteGeometry(workflow);
+  const obstacleGrid = nodeGrid(nodes);
   let leftmostNodeEdge = Infinity;
   let rightmostNodeEdge = 0;
   for (const node of nodes.values()) {
-    obstacleGrid.insert(rectToBounds(node), { kind: 'node', node, bounds: rectToBounds(node) });
     leftmostNodeEdge = Math.min(leftmostNodeEdge, node.x);
     rightmostNodeEdge = Math.max(rightmostNodeEdge, node.x + node.width);
   }
@@ -200,7 +220,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     routeClearsUnrelatedNodes, firstRouteNodeCollision, candidateLabelRect, sceneLabelObstacles,
     readableCandidateIsFeasible, readablePresetRejection, isReadableAutomaticRoute,
     independentAutomaticRoute, readableCandidateCost, readableAutomaticCandidateSet,
-    workflowEdgeLabelPoint, captionBox,
+    workflowEdgeLabelPoint, captionBox, outsideStraightLabel, verticalBypassIsFeasible,
   } = candidates;
 
   // Bind route lookups before port allocation can evaluate any candidate.
@@ -220,6 +240,44 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     compareCost,
     oneBendCrossLaneVia,
   });
+
+  // Filling the centre first leaves neither side of a 52px node enough
+  // room for the counterflow. Test both paths together before reserving one.
+  function reciprocalStraightPlan(edge, from, to) {
+    if (fixedGeometry || (from.cy !== to.cy && from.cx !== to.cx)) return;
+    const peers = workflow.edges.filter(e => e !== edge && (
+      (e.from === edge.to && e.to === edge.from) || (e.from === edge.from && e.to === edge.to)
+    ));
+    const [other] = peers;
+    if (peers.length !== 1 || other.from !== edge.to || pathCache.has(other) || !independentAutomaticRoute(other)
+      || [edge, other].some(e => e.labelSegment !== undefined || e.bias !== undefined)) return;
+    const horizontal = from.cy === to.cy;
+    const axis = horizontal ? 1 : 0;
+    const direction = Math.sign(horizontal ? to.cx - from.cx : to.cy - from.cy);
+    const gap = Math.max(HARD_ROUTE_RHYTHM.interior,
+      3.5 * (workflowEdgeStrokeWidth(edge) + workflowEdgeStrokeWidth(other)));
+    function plan(relation, a, b, offset) {
+      const fromSide = defaultFromSide(a, b);
+      const toSide = defaultToSide(a, b);
+      const points = [anchor(a, fromSide), anchor(b, toSide)];
+      for (const [index, node, side] of [[0, a, fromSide], [1, b, toSide]]) {
+        const extent = horizontal ? node.height : node.width;
+        if (extent / 2 - Math.abs(offset) < 16) return;
+        points[index][axis] += offset;
+        if (!automaticPortClearance(relation, node, side)(points[index])) return;
+      }
+      outsideStraightLabel(relation, points, offset);
+      if (!readableCandidateIsFeasible(relation, points, a, b, fromSide, toSide)) return;
+      const cost = readableCandidateCost(relation, points, -1, fromSide, toSide);
+      if (cost.properCrossingCount || cost.sharedCorridorPx || cost.unrelatedBendContactCount
+        || cost.labelRouteClearanceDeficit || cost.laterArrivalBlockCount || cost.oppositeParallelDeficit) return;
+      return { points, fromSide, toSide };
+    }
+    const primary = plan(edge, from, to, -direction * gap / 2);
+    if (!primary) return;
+    const reverse = plan(other, to, from, direction * gap / 2);
+    if (reverse) return { ...primary, other, reverse };
+  }
 
   function clearStraightAutomaticPlan(edge) {
     if (!independentAutomaticRoute(edge) || edge.from === edge.to) return null;
@@ -241,6 +299,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const end = anchor(to, defaultToSide(from, to));
     const aligned = Math.abs(start[0] - end[0]) < 0.0001 || Math.abs(start[1] - end[1]) < 0.0001;
     if (!aligned || !routeClearsUnrelatedNodes(edge, [start, end])) return null;
+    const paired = reciprocalStraightPlan(edge, from, to);
+    if (paired) return paired;
     // Facing centres are only a cheap filter. Port selection, labels and route
     // costs can still select a bent route; reserving that route first would let
     // a long branch displace a shorter one. Preview the ordinary planner and
@@ -298,7 +358,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       if (lx !== label.lx || ly !== label.ly) continue;
 
       const delta = Math.max(0, lastLaneBottom + 4 - label.y);
-      if (!delta || preservesWorkflowAbsoluteGeometry(workflow)) return null;
+      if (!delta || fixedGeometry) return null;
       const shifted = points.slice();
       shifted[i] = [x, y + delta];
       shifted[i + 1] = [endX, y + delta];
@@ -653,11 +713,15 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     }
   }
 
+  const { returnFan } = layoutFeedback;
+  const returnRank = edge => returnFan ? returnFan.order.indexOf(sourceIndexes.edges.get(edge)) : -1;
+
   function edgeSides(edge) {
     const from = nodes.get(edge.from);
     const to = nodes.get(edge.to);
     const resolved = workflow.schema_version === 2 ? readableSideCache.get(edge) : null;
     if (resolved) return resolved;
+    if (returnRank(edge) >= 0) return { fromSide: 'bottom', toSide: returnFan.side };
     const oneBendSides = automaticOneBendSides(edge, from, to);
     if (oneBendSides) return oneBendSides;
     if (workflow.schema_version === 2
@@ -694,6 +758,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     // In a stack all sources share an x coordinate. Give the nearest stage
     // the near end of the target's top edge so longer exits can pass outside.
     orderFor(edge, endpoint, side) {
+      // Reverse the two departures so the near path turns inside the far one.
+      if (endpoint === 'source' && returnRank(edge) >= 0) return -nodes.get(edge.to).cx;
       if (!layoutFeedback.nestStackExits || endpoint !== 'target' || side !== 'top') return;
       const from = nodes.get(edge.from), to = nodes.get(edge.to);
       if (from.lane === to.lane || from.cx === to.cx) return;
@@ -879,19 +945,96 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const midX = (from.cx + to.cx) / 2;
     const lowY = Math.min(from.cy, to.cy);
     const highY = Math.max(from.cy, to.cy);
+    const span = { start: [from.cx, from.cy], end: [to.cx, to.cy] };
+    const blocked = node => node !== from && node !== to && segmentIntersectsRect(span, node);
+    const canSlide = edge.label && !fixedGeometry && !hasAuthoredLabelPlacement(edge) && edge.bias === undefined
+      && [...nodes.values()].some(blocked);
+    const feasible = canSlide ? verticalBypassIsFeasible : readableCandidateIsFeasible;
+    const { endpoint, direct: wide } = HARD_ROUTE_RHYTHM;
     const tracks = [...new Set([...nodes.values()]
       .filter(node => node.y <= highY && node.y + node.height >= lowY)
-      .flatMap(node => [node.x - 8, node.x + node.width + 8]))]
+      .flatMap(node => {
+        const right = node.x + node.width;
+        const near = [node.x - endpoint, right + endpoint];
+        return canSlide && blocked(node) ? [...near, node.x - wide, right + wide] : near;
+      }))]
       .filter(x => x >= layout.laneX + 4 && x <= layout.laneX + layout.laneW - 4)
       .sort((a, b) => Math.abs(a - midX) - Math.abs(b - midX) || a - b).slice(0, 24);
     const plans = [];
     for (const start of starts) for (const end of ends) for (const x of tracks) {
       const points = joinRoutePoints(start, corridorViaX(start, end, fromSide, toSide, x), end);
-      if (!readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)) continue;
+      if (!feasible(edge, points, from, to, fromSide, toSide)) continue;
       plans.push({
         points, fromSide, toSide, family: 'internal-detour',
         cost: readableCandidateCost(edge, points, CANDIDATE_ORDINALS.internalDetourBase + plans.length, naturalFromSide, naturalToSide),
       });
+    }
+    return plans;
+  }
+
+  // For an aligned pair, try two tracks around the crossing route or the
+  // intervening cards. Each face has at most five legal port probes.
+  function crossingBypasses(edge, selected, from, to, naturalFromSide, naturalToSide) {
+    const horizontal = from.cy === to.cy;
+    const { properCrossingCount, sharedCorridorPx, unrelatedBendContactCount } = selected.cost;
+    if (fixedGeometry || (!horizontal && from.cx !== to.cx)
+      || !independentAutomaticRoute(edge) || hasAuthoredLabelPlacement(edge) || edge.bias !== undefined
+      || (selected.points.length < 6 && !properCrossingCount && !sharedCorridorPx && !unrelatedBendContactCount)) return [];
+    const a = [from.cx, from.cy], b = [to.cx, to.cy];
+    const blockers = [];
+    for (const [other, { points }] of pathCache) {
+      if (points.length !== 2 || !properAxisCrossing(a, b, points[0], points[1])) continue;
+      blockers.push(nodes.get(other.from), nodes.get(other.to));
+    }
+    const { direct, interior } = HARD_ROUTE_RHYTHM;
+    let gap = direct;
+    if (!blockers.length) {
+      const span = { start: a, end: b };
+      for (const node of nodes.values()) {
+        if (node !== from && node !== to && segmentIntersectsRect(span, node)) blockers.push(node);
+      }
+      if (!blockers.length) return [];
+      // Clear all the cards, including both endpoint stubs, without
+      // overshooting into a phase heading or the next lane.
+      blockers.push(from, to);
+      gap = interior;
+    }
+    const tracks = horizontal ? [
+      ['bottom', Math.max(...blockers.map(n => n.y + n.height)) + gap],
+      ['top', Math.min(...blockers.map(n => n.y)) - gap],
+    ] : [
+      ['right', Math.max(...blockers.map(n => n.x + n.width)) + gap],
+      ['left', Math.min(...blockers.map(n => n.x)) - gap],
+    ];
+    const axis = horizontal ? 0 : 1;
+    function slots(node, side, direction) {
+      const center = anchor(node, side);
+      const limit = Math.max(0, (horizontal ? node.width : node.height) / 2 - interior);
+      const near = direction * Math.min(2 * TRACK_PITCH_PX, limit);
+      return [...new Set([0, near, -near, -limit, limit])].map(offset => {
+        const point = [...center];
+        point[axis] += offset;
+        return point;
+      }).filter(automaticPortClearance(edge, node, side));
+    }
+    const direction = Math.sign(b[axis] - a[axis]);
+    const feasible = horizontal ? readableCandidateIsFeasible : verticalBypassIsFeasible;
+    const plans = [];
+    tracks: for (const [side, track] of tracks) {
+      if (track < 0) continue;
+      const corner = point => horizontal ? [point[0], track] : [track, point[1]];
+      const ends = slots(to, side, -direction);
+      for (const start of slots(from, side, direction)) {
+        for (const end of ends) {
+          const points = [start, corner(start), corner(end), end];
+          if (!feasible(edge, points, from, to, side, side)) continue;
+          const cost = readableCandidateCost(edge, points, CANDIDATE_ORDINALS.bypassBase + plans.length,
+            naturalFromSide, naturalToSide);
+          if (cost.properCrossingCount || cost.sharedCorridorPx || cost.unrelatedBendContactCount) continue;
+          plans.push({ points, fromSide: side, toSide: side, cost });
+          if (!cost.labelRouteClearanceDeficit && !cost.oppositeParallelDeficit) continue tracks;
+        }
+      }
     }
     return plans;
   }
@@ -994,6 +1137,13 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       fromSide: selected.fromSide,
       toSide: selected.toSide,
     });
+    const rank = returnRank(edge);
+    if (rank >= 0) {
+      const points = nestedReturnPoints(from, to, primaryPorts, returnFan.side, rank, nodes);
+      if (readableCandidateIsFeasible(edge, points, from, to, 'bottom', returnFan.side)) {
+        return { points, fromSide: 'bottom', toSide: returnFan.side };
+      }
+    }
     const { passage } = layoutFeedback;
     const index = passage && sourceIndexes.edges.get(edge);
     if (passage) {
@@ -1040,12 +1190,42 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       const pairOrdinal = seen.size;
       seen.add(key);
       const primary = pairOrdinal === 0;
-      const preferredStart = primaryPorts?.from && primary
-        ? primaryPorts.from
+      // On a nested return, a straight arrival shares its destination with
+      // the returning arrows. Align the source only if its actual slot is free.
+      const followTarget = returnFan && primary && primaryPorts?.to && from.lane === to.lane
+        && independentAutomaticRoute(edge) && !hasAuthoredLabelPlacement(edge);
+      const ports = followTarget ? { to: primaryPorts.to } : primaryPorts;
+      const preferredStart = ports?.from && primary
+        ? ports.from
         : anchor(from, candidateSides.fromSide);
       const preferredEnd = primaryPorts?.to && primary
         ? primaryPorts.to
         : anchor(to, candidateSides.toSide);
+      // A side pin selects a face, not its midpoint. Keep the shared slot
+      // and let the free end meet it instead of detouring around a tiny offset.
+      if (primary && primaryPorts && !hasAuthoredLabelPlacement(edge)
+        && !fixedGeometry) {
+        const { fromSide, toSide } = candidateSides;
+        const aligned = alignAutomaticFacingPorts(edge, from, to, preferredStart, preferredEnd,
+          fromSide, toSide, ports, {
+            accept: ([a, b]) => ports.from
+              ? automaticPortClearance(edge, to, toSide)(b)
+              : automaticPortClearance(edge, from, fromSide)(a),
+          });
+        const points = [aligned.start, aligned.end];
+        if ((aligned.start !== preferredStart || aligned.end !== preferredEnd)
+          && readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)) {
+          const cost = readableCandidateCost(edge, points, -1, naturalFromSide, naturalToSide);
+          // On a conflict retry, don't let a centred straight line reclaim
+          // another arrival's space. Prefer the spread target when the free
+          // source can follow it without losing any higher-priority clearance.
+          const centered = plans.at(-1);
+          if (layoutFeedback.routeFirst?.length && ports.to && !ports.from
+            && centered?.family === 'aligned-facing'
+            && compareCost({ ...cost, portDisplacementMilli: 0 }, centered.cost) <= 0) plans.pop();
+          plans.push({ family: 'aligned-facing', points, fromSide, toSide, cost });
+        }
+      }
       const starts = automaticPortCandidates(edge, from, candidateSides.fromSide, preferredStart, to);
       const ends = automaticPortCandidates(edge, to, candidateSides.toSide, preferredEnd, from);
       const [start] = starts;
@@ -1184,6 +1364,11 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       // stroke/arrow footprints and every route/label feasibility check.
       if (plans[0].cost.sharedCorridorPx > 0) {
         plans.push(...automaticEndpointRepairs(edge, plans[0], from, to, naturalFromSide, naturalToSide, true));
+        plans.sort((a, b) => compareCost(a.cost, b.cost));
+      }
+      const bypasses = crossingBypasses(edge, plans[0], from, to, naturalFromSide, naturalToSide);
+      if (bypasses.length) {
+        plans.push(...bypasses);
         plans.sort((a, b) => compareCost(a.cost, b.cost));
       }
       plans.push(...readableFreeSpacePlans(edge, plans[0], from, to, naturalFromSide, naturalToSide));
@@ -1396,9 +1581,12 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
   let obstacleSequence = 0;
   function registerRouted(edge, routed) {
     pathCache.set(edge, routed);
-    const sequence = obstacleSequence++;
-    const routeExtent = routeBounds(routed.points);
-    obstacleGrid.insert(routeExtent, { kind: 'route', edge, routed, sequence, bounds: routeExtent });
+    // Repair suggestions need the rendered label even on a partial plan.
+    // Publish only the offset-free box that routing measured.
+    const index = edgeIndexByEdge.get(edge);
+    const label = index === undefined ? null : labelRectFor(edge, index);
+    const published = label && candidateLabelRect(edge, routed.points);
+    indexRoute(obstacleGrid, edge, routed, obstacleSequence++, published);
     for (const [x] of routed.points) rightmostRoutedEdge = Math.max(rightmostRoutedEdge, x);
     for (const end of ['from', 'to']) {
       const nodeId = edge[end];
@@ -1407,13 +1595,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       if (!byEdge) { byEdge = new Map(); nodeRoutes.set(nodeId, byEdge); }
       byEdge.set(edge, routed);
     }
-    const index = edgeIndexByEdge.get(edge);
-    const label = index === undefined ? null : labelRectFor(edge, index);
-    if (label) {
-      // Publish the offset-free box that routing measured. The rendered label
-      // keeps labelDx/labelDy, and validation compares that one.
-      const published = candidateLabelRect(edge, routed.points);
-      obstacleGrid.insert(rectToBounds(published), { kind: 'label', edge, rect: published, sequence });
+    if (published) {
       rightmostRoutedEdge = Math.max(rightmostRoutedEdge, published.x + published.width);
     }
     return routed;
@@ -1423,6 +1605,11 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     if (pathCache.has(edge)) return pathCache.get(edge);
     const from = nodes.get(edge.from);
     const to = nodes.get(edge.to);
+    if (layout.channels) {
+      const plan = channelRoute(layout.channels.get(edge), from, to);
+      readableSideCache.set(edge, { fromSide: plan.fromSide, toSide: plan.toSide });
+      return registerRouted(edge, { d: polylinePath(plan.points), points: plan.points, label: plan.label });
+    }
     if (isReadableControlledRoute(edge)) {
       const planned = readableControlledRoute(edge, from, to);
       if (planned) {
@@ -1473,12 +1660,13 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const cached = LABEL_RECT_CACHE.get(routed);
     if (cached && (!settled || (cached.lx === settled[0] && cached.ly === settled[1]))) return cached;
     const point = settled || workflowEdgeLabelPoint(edge, routed.points, false);
-    const rect = { relation: edge, relationIndex, label: edge.label, ...captionBox(edge, point) };
+    const rect = { relation: edge, relationIndex, label: edge.label, ...(routed.label ?? captionBox(edge, point)) };
     LABEL_RECT_CACHE.set(routed, rect);
     return rect;
   }
 
   function settleLabelSlides() {
+    if (layout.channels) return;
     const chosen = new Map();
     for (const edge of workflow.edges) {
       if (!edge.label || !nodes.has(edge.from) || !nodes.has(edge.to)) continue;
@@ -1491,6 +1679,78 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       chosen.set(edge, workflowEdgeLabelPoint(edge, pathCache.get(edge).points, true, chosen));
     }
     settledSlides = chosen;
+    if (!fixedGeometry) simplifyLaneChanges(chosen);
+    if (chosen.size && !workflow.meta?.viewBox) clearLabelArrowheads(chosen);
+  }
+
+  // Wait until every other edge has a route. Taking a shorter turn during
+  // initial placement can force a later edge to go around a whole lane.
+  function simplifyLaneChanges(chosen) {
+    for (const [edge, { points }] of pathCache) {
+      if (points.length !== 6 || !independentAutomaticRoute(edge)
+        || edge.labelSegment !== undefined || edge.bias !== undefined) continue;
+      const [start, first, , , last, end] = points;
+      // Two horizontal steps with no reversal on either axis. Keep return
+      // paths and detours around obstacles out of this pass.
+      if (start[0] !== first[0] || end[0] !== last[0]) continue;
+      const dx = end[0] - start[0], dy = end[1] - start[1];
+      if (!dx || !dy || points.some(([x, y], i) => i && (
+        (x - points[i - 1][0]) * dx < 0 || (y - points[i - 1][1]) * dy < 0
+      ))) continue;
+
+      // The routing grid contains the old path and pre-slide captions. Use
+      // the actual positions of the other paths and their settled captions.
+      const grid = nodeGrid(nodes);
+      for (const [other, routed] of pathCache) {
+        if (other === edge) continue;
+        const index = edgeIndexByEdge.get(other);
+        indexRoute(grid, other, routed, index, labelRectFor(other, index));
+      }
+      const trial = createWorkflowRouteCandidates(scene, {
+        obstacleGrid: grid, pathCache, leftmostNodeEdge, rightmostNodeEdge,
+      });
+      const simpler = trial.singleLaneChange(edge, points, edgeSides(edge));
+      if (!simpler) continue;
+      pathCache.set(edge, { points: simpler, d: polylinePath(simpler) });
+      if (edge.label) {
+        chosen.set(edge, trial.workflowEdgeLabelPoint(edge, simpler));
+        labelRectFor(edge, edgeIndexByEdge.get(edge));
+      }
+    }
+  }
+
+  // A label can clear every other route and still hide the arrow on
+  // its own last turn. Once all paths are known, keep those paths fixed.
+  function clearLabelArrowheads(chosen) {
+    const labels = [...chosen.keys()].map(edge => labelRectFor(edge, edgeIndexByEdge.get(edge)));
+    const routes = Array.from(pathCache, ([edge, { points }]) => ({
+      relationIndex: edgeIndexByEdge.get(edge), points,
+      marker: chevronArrowhead(points.at(-1), points.at(-2), scene.markerScaleFor(edge)),
+    }));
+    if (!labels.some(label => routes.some(({ marker }) => maskCoversArrowhead(label, marker)))) return;
+    const adjusted = placeAutomaticLabels({
+      labels, routes, components: [...nodes.values()],
+      titles: [...sceneLabelObstacles(), ...scene.workflowLegendRects()],
+      viewBox: scene.viewBox, arrowheads: routes, onlyProtectedEndpoints: true,
+      maxOwnRouteDistance: EDGE_LABEL_HEIGHT, ownershipMargin: 2, fallbackRing: false,
+      canMove: label => independentAutomaticRoute(label.relation) && !hasAuthoredLabelPlacement(label.relation),
+      preferredPositions({ relationIndex, lx, ly }) {
+        // On a straight run, keep the caption centered on its original
+        // side if the marker and the pill's half-pixel border fit.
+        const { points, marker } = routes.find(route => route.relationIndex === relationIndex);
+        if (!marker || points.length !== 2 || points[0][1] !== points[1][1]) return;
+        const y = points[0][1];
+        const gap = Math.max(8, Math.ceil(marker.bounds.height / 2 + 0.5));
+        const above = [lx, y - gap - (EDGE_LABEL_HEIGHT - EDGE_LABEL_ASCENT)];
+        const below = [lx, y + gap + EDGE_LABEL_ASCENT];
+        return ly < y ? [above, below] : [below, above];
+      },
+    });
+    for (const [i, label] of adjusted.entries()) {
+      if (label === labels[i]) continue;
+      chosen.set(label.relation, [label.lx, label.ly]);
+      LABEL_RECT_CACHE.set(pathCache.get(label.relation), label);
+    }
   }
 
   return {

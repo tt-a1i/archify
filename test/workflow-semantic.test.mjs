@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { workflow as validateWorkflow } from '../archify/renderers/shared/generated-validators.mjs';
+import { bestComposition, compositionCost } from '../archify/renderers/shared/composition-choice.mjs';
+
+function temporal() {
+  return JSON.parse(fs.readFileSync(new URL('./fixtures/semantic-temporal.workflow.json', import.meta.url)));
+}
+
+test('the standalone Workflow validator accepts automatic placement and enforces edge evidence', () => {
+  const workflow = temporal();
+  workflow.nodes[0].col = 6;
+  workflow.nodes[0].detail = 'Prepare the task';
+  Object.assign(workflow.edges[0], {
+    condition: 'Ready', detail: 'Schedule the task', citations: [{ path: 'scheduler.go', line: 1 }],
+  });
+  assert.equal(validateWorkflow(workflow), true, JSON.stringify(validateWorkflow.errors));
+  for (const [item, key, value, path] of [
+    [workflow.nodes[0], 'detail', '', '/nodes/0/detail'],
+    [workflow.edges[0], 'detail', '', '/edges/0/detail'],
+    [workflow.edges[0], 'citations', [{ line: 1 }], '/edges/0/citations/0'],
+    [workflow.edges[0], 'condition', '', '/edges/0/condition'],
+    [workflow.phases[0], 'nodeIds', [], '/phases/0/nodeIds'],
+    [workflow.nodes[0], 'width', 100, '/nodes/0/width'],
+  ]) {
+    const original = item[key];
+    item[key] = value;
+    assert.equal(validateWorkflow(workflow), false, path);
+    assert.ok(validateWorkflow.errors.some(error => error.instancePath === path), path);
+    if (original === undefined) delete item[key];
+    else item[key] = original;
+  }
+});
+
+test('semantic phases keep every Temporal relationship and wrap at preferred sizes despite route pins', () => {
+  const workflow = temporal();
+  const original = structuredClone(workflow);
+  const result = compileWorkflow({ workflow });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.deepEqual(workflow, original);
+  assert.equal(result.receipt.edges.length, 13);
+  assert.equal(result.receipt.nodes.length, 10);
+  const titles = [...result.svg.matchAll(/<text data-node-label="" ([^>]+)>(.*?)<\/text>/g)];
+  assert.equal(titles.length, 10);
+  assert.ok(titles.some(([, , title]) => title.includes('<tspan')));
+  assert.deepEqual(titles.map(([, , title]) => title.replace(/<[^>]*>/g, '')).sort(), workflow.nodes.map(n => n.label).sort());
+  for (const [, attrs] of titles) {
+    assert.match(attrs, /font-size="11"/);
+    assert.doesNotMatch(attrs, /textLength/);
+  }
+  for (const edge of workflow.edges) {
+    for (const key of ['channelX', 'route', 'labelSegment', 'fromSide', 'toSide']) delete edge[key];
+  }
+  assert.equal(compileWorkflow({ workflow }).svg, result.svg);
+});
+
+test('semantic workflows reject ambiguous phases and unbreakable text', () => {
+  const workflow = temporal();
+  workflow.phases[1].nodeIds.push('need');
+  const invalid = compileWorkflow({ workflow });
+  assert.equal(invalid.ok, false);
+  assert.equal(invalid.diagnostics[0].code, 'workflow/phase-member');
+  workflow.phases[1].nodeIds.pop();
+  workflow.nodes[0].label = 'W'.repeat(50);
+  const result = compileWorkflow({ workflow });
+  assert.ok(result.diagnostics.some(d => d.code === 'workflow/node-label-overflow'), JSON.stringify(result.diagnostics));
+});
+
+test('seven automatic ranks render conditions without expanding the native column contract', () => {
+  const mainPath = Array.from({ length: 7 }, (_, i) => 'n' + i);
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow', layout: { mode: 'auto' },
+    meta: { title: 'Save', output: 'save.html' }, lanes: [{ id: 'api', label: 'API' }], mainPath,
+    nodes: mainPath.map(id => ({ id, lane: 'api', type: 'backend', label: id })),
+    edges: mainPath.slice(1).map((to, i) => ({ from: mainPath[i], to, label: 'Save', condition: 'Valid' })),
+  };
+  const result = compileWorkflow({ workflow });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.match(result.svg, /Save · Valid/);
+  assert.equal(result.receipt.columns.length, 7);
+  delete workflow.layout;
+  workflow.nodes.forEach((node, index) => { node.col = index; });
+  assert.ok(compileWorkflow({ workflow }).diagnostics.some(d => d.code === 'schema/maximum'));
+});
+
+test('workflow composition does not let a fat single-column detour outscore a direct multi-column swimlane', () => {
+  const wf = {
+    diagram_type: 'workflow',
+    mainPath: ['a', 'b', 'c'],
+    nodes: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+    edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }],
+  };
+  const wide = compositionCost(`<svg viewBox="0 0 900 500">
+    <g data-node-id="a"><rect x="40" y="60" width="120" height="52"/></g>
+    <g data-node-id="b"><rect x="340" y="200" width="120" height="52"/></g>
+    <g data-node-id="c"><rect x="640" y="340" width="120" height="52"/></g>
+    <path data-edge-from="a" data-edge-to="b" data-composition-points="160,86;400,86;400,200"/>
+    <path data-edge-from="b" data-edge-to="c" data-composition-points="460,226;700,226;700,340"/>
+  </svg>`, wf, { rawCrossings: 0 });
+  const fatStack = compositionCost(`<svg viewBox="0 0 600 900">
+    <g data-node-id="a"><rect x="160" y="40" width="280" height="72"/></g>
+    <g data-node-id="b"><rect x="160" y="380" width="280" height="72"/></g>
+    <g data-node-id="c"><rect x="160" y="720" width="280" height="72"/></g>
+    <path data-edge-from="a" data-edge-to="b" data-composition-points="440,76;560,76;560,416;440,416"/>
+    <path data-edge-from="b" data-edge-to="c" data-composition-points="160,416;40,416;40,756;160,756"/>
+  </svg>`, wf, { rawCrossings: 0 });
+  assert.equal(bestComposition([fatStack, wide]), wide);
+});

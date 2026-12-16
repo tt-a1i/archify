@@ -190,6 +190,8 @@ async function finalGeometry(browser, sessionId) {
       minimumProjectedNodeTextPx: minimumProjectedNodeTextPx,
       stageGap: navRect && stageRect ? navRect.top - stageRect.bottom : null,
       dockStageIntersectionArea: stageDockIntersectionArea,
+      legendItemOverlaps: Array.from(svg.querySelectorAll('[data-legend-semantic-kind]'))
+        .filter(item => area(item.getBoundingClientRect(), navRect) > 0).map(item => item.textContent),
       legendDockIntersectionArea: stageDockIntersectionArea > 0 ? area(legendRect, navRect) : 0,
       semanticDockIntersectionArea: semanticDockIntersectionArea,
       legendLensIntersectionArea: area(legendRect, lensRect),
@@ -367,6 +369,7 @@ test('Dock Safe Rail resolves a forced Legend collision across the shared diagra
       await waitForLayout(browser, sessionId);
       const receipt = await finalGeometry(browser, sessionId);
       assert.ok(receipt.reserve > 0, `${mode}: ${JSON.stringify(receipt)}`);
+      assert.deepEqual(receipt.legendItemOverlaps, [], mode);
       assert.equal(receipt.legendDockIntersectionArea, 0, `${mode}: ${JSON.stringify(receipt)}`);
       assert.ok(receipt.stageGap >= 9, `${mode}: ${JSON.stringify(receipt)}`);
     }
@@ -546,10 +549,14 @@ test('the initial architecture Dock leaves the formatted-result return readable'
   fs.writeFileSync(input, JSON.stringify(spec));
   execFileSync(process.execPath, [path.join(skillRoot, 'bin/archify.mjs'), 'render', 'architecture', input, output]);
   await browser.inspect({ artifactPath: output, width: 1440, height: 900, theme: 'light' });
+  await assertDockClearsEdge(browser, 'formatted result');
+});
+
+async function assertDockClearsEdge(browser, label) {
   const geometry = await evaluate(browser, await browser.sessionPromise, `(() => {
     const dock = document.querySelector('.diagram-nav').getBoundingClientRect();
-    const plate = document.querySelector('g[data-edge-label="formatted result"] > rect').getBoundingClientRect();
-    const edge = document.querySelector('path[data-edge-label="formatted result"]');
+    const plate = document.querySelector('g[data-edge-label="${label}"] > rect').getBoundingClientRect();
+    const edge = document.querySelector('path[data-edge-label="${label}"]');
     const length = edge.getTotalLength();
     const matrix = edge.getScreenCTM();
     const contains = rect => rect.right > dock.left && rect.left < dock.right
@@ -557,16 +564,76 @@ test('the initial architecture Dock leaves the formatted-result return readable'
     const hitsRoute = Array.from({ length: 33 }, (_, index) => edge.getPointAtLength(length * index / 32)
       .matrixTransform(matrix)).some(point => contains({ left: point.x - 1, right: point.x + 1,
         top: point.y - 1, bottom: point.y + 1 }));
-    const liftedTop = innerHeight - 16 - dock.height;
-    return { hitsRoute, hitsPlate: contains(plate), dockWidth: dock.width, scroll: scrollY,
-      floatingWouldHit: dock.left < plate.right && dock.right > plate.left
-        && liftedTop < plate.bottom && innerHeight - 16 > plate.top };
+    return { hitsRoute, hitsPlate: contains(plate), dockWidth: dock.width, scroll: scrollY };
   })()`);
   assert.equal(geometry.scroll, 0);
   assert.ok(geometry.dockWidth > 0);
-  assert.equal(geometry.floatingWouldHit, true, JSON.stringify(geometry));
   assert.equal(geometry.hitsRoute, false);
   assert.equal(geometry.hitsPlate, false);
+}
+
+function automaticWorkflow() {
+  const output = path.join(tmp, 'automatic-flow.html');
+  const input = path.join(tmp, 'automatic-flow.json');
+  const steps = ['Detect', 'Triage', 'Contain', 'Recover', 'Verify'];
+  const workflow = {
+    diagram_type: 'workflow', schema_version: 2, layout: { mode: 'auto' },
+    meta: { title: 'Incident response', output: 'flow.html', quality_profile: 'showcase', legend: { mode: 'hidden' } },
+    lanes: steps.map(id => ({ id, label: id })),
+    nodes: steps.map(id => ({ id, label: id, type: 'backend', lane: id })),
+    edges: steps.slice(1).map((to, i) => ({ from: steps[i], to, label: to + ' request' })),
+  };
+  fs.writeFileSync(input, JSON.stringify(workflow));
+  execFileSync(process.execPath, [path.join(skillRoot, 'bin/archify.mjs'), 'render', 'workflow', input, output]);
+  return output;
+}
+
+test('the initial Dock leaves an automatically routed workflow handoff and caption readable', {
+  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
+}, async t => {
+  const browser = await pool.acquire();
+  t.after(() => browser.close());
+  await load(browser, automaticWorkflow(), { width: 1024, height: 560 });
+  await assertDockClearsEdge(browser, 'Recover request');
+});
+
+test('a workflow caption pinned inside the floating Dock footprint prevents the lift', {
+  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
+}, async t => {
+  const browser = await pool.acquire();
+  t.after(() => browser.close());
+  const session = await load(browser, render('workflow', CASES.workflow), { width: 1024, height: 560 });
+  // Isolate one real caption from the other obstacles. First observe the
+  // actual lifted Dock with that caption hidden, then pin it at its centre.
+  await evaluate(browser, session, `(() => {
+    const svg = document.querySelector('.diagram-container > svg');
+    svg.querySelectorAll('[data-node-id], [data-edge-from], text').forEach(el => el.style.visibility = 'hidden');
+    window.dispatchEvent(new Event('resize'));
+  })()`);
+  await waitForLayout(browser, session);
+  const floating = await evaluate(browser, session, `(() => {
+    const dock = document.querySelector('.diagram-nav').getBoundingClientRect();
+    const label = document.querySelector('g[data-edge-label]');
+    const plate = label.querySelector('rect').getBoundingClientRect();
+    const point = (x, y) => new DOMPoint(x, y).matrixTransform(label.getScreenCTM().inverse());
+    const from = point(plate.left + plate.width / 2, plate.top + plate.height / 2);
+    const to = point(dock.left + dock.width / 2, dock.top + dock.height / 2);
+    label.setAttribute('transform', 'translate(' + (to.x - from.x) + ' ' + (to.y - from.y) + ')');
+    label.style.visibility = 'visible';
+    label.querySelector('text').style.visibility = 'visible';
+    window.dispatchEvent(new Event('resize'));
+    return dock.toJSON();
+  })()`);
+  assert.ok(floating.bottom <= 560 && floating.width > 0, JSON.stringify(floating));
+  await waitForLayout(browser, session);
+  const { plate, dock } = await evaluate(browser, session, `({
+    plate: document.querySelector('g[data-edge-label] > rect').getBoundingClientRect().toJSON(),
+    dock: document.querySelector('.diagram-nav').getBoundingClientRect().toJSON(),
+  })`);
+  const overlaps = box => box.right > plate.left && box.left < plate.right && box.bottom > plate.top && box.top < plate.bottom;
+  assert.ok(overlaps(floating), JSON.stringify({ floating, plate }));
+  assert.equal(overlaps(dock), false);
+  assert.ok(dock.top > plate.bottom);
 });
 
 test('the desktop dock clears workflow steps on first view and remains reachable by scrolling', {
@@ -1304,3 +1371,25 @@ test('theme switches repaint the page and diagram without dropping the desktop r
 });
 
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
+
+test('the lifted desktop toolbar leaves every lifecycle legend item exposed', {
+  skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
+}, async t => {
+  const browser = await pool.acquire();
+  t.after(() => browser.close());
+  const session = await load(browser, render('lifecycle', CASES.lifecycle), { width: 1440, height: 900 });
+  // Put the last item at the viewport floor where the toolbar would float.
+  await evaluate(browser, session, `(() => {
+    const panel = document.querySelector('.diagram-container');
+    const nav = panel.querySelector('.diagram-nav');
+    const last = [...panel.querySelectorAll('[data-legend-semantic-kind]')].at(-1).getBoundingClientRect();
+    panel.style.transform = 'translateY(' + (innerHeight - 40 - last.top) + 'px)';
+    nav.style.right = 'auto';
+    nav.style.left = (last.left - panel.getBoundingClientRect().left) + 'px';
+    window.dispatchEvent(new Event('resize'));
+  })()`);
+  await waitForLayout(browser, session);
+  const receipt = await finalGeometry(browser, session);
+  assert.deepEqual(receipt.legendItemOverlaps, []);
+  assert.ok(receipt.navBottom > 900, 'toolbar stays below the legend until scrolled into view');
+});

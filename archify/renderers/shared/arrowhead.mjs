@@ -15,6 +15,7 @@ const CHEVRON_HULL = convexHull(CHEVRON_POINTS);
 // standard shape covers both the legacy triangle and the chevron.
 const STANDARD_HULL = convexHull([...ARROWHEAD_POINTS, ...CHEVRON_POINTS]);
 const STANDARD_ARROWHEAD = { refX: 9, refY: 3.5, scaleX: 1, scaleY: 1, markerUnits: 'strokeWidth', angle: null, hull: STANDARD_HULL };
+const CHEVRON_MARKER = { ...STANDARD_ARROWHEAD, hull: CHEVRON_HULL };
 const ARROWHEAD_ID = /^arrowhead(?:-[\w-]+)?$/;
 const SVG_ANGLE = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(deg|rad|grad|turn)?$/i;
 const SVG_ALIGNMENT = /^x(Min|Mid|Max)Y(Min|Mid|Max)$/;
@@ -124,6 +125,11 @@ export function arrowheadTriangle(tip, before, stroke, definition = STANDARD_ARR
   const ys = points.map(point => point[1]);
   return { points, bounds: { x: Math.min(...xs), y: Math.min(...ys),
     width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) } };
+}
+
+// Use the drawn chevron when the connector family is already known.
+export function chevronArrowhead(tip, before, stroke) {
+  return arrowheadTriangle(tip, before, stroke, CHEVRON_MARKER);
 }
 
 export function arrowheadForPath(commands, stroke) {
