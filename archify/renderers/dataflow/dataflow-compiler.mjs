@@ -8,6 +8,7 @@ import { createDataflowRepairs, nodeEditPreservesLabels } from './dataflow-repai
 import { createDataflowRouting } from './dataflow-routing.mjs';
 import { crossingChannel, crowdedExchanges, detachedFlowLabels, diagonalExchange, interRowChannels, verticalExchanges, verticalReturnPlans } from './dataflow-tracks.mjs';
 import { createDataflowValidation } from './dataflow-validation.mjs';
+import { flowLabelSize } from './label-capacity.mjs';
 import { createDataflowLabels } from './dataflow-labels.mjs';
 import { createDataflowOutput } from './dataflow-svg.mjs';
 import { createDataflowProposals, labelEditFits } from './dataflow-proposals.mjs';
@@ -446,6 +447,14 @@ function compileAtRows({
   measurePresentationEdit, measureSpreadLegend, automaticTracks, verticalPairs: retryPairs, outside: rowBypass, compareTies, initialChannels, fans, measureFans,
 }, geometry, compareRows = false) {
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
+  const reflowLabels = dataflow.meta?.viewBox === undefined && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1';
+  // Keep the policy with the measured plate through wrapping and route
+  // repairs. A pinned caption keeps its original mask even on an auto canvas.
+  function measureLabel(flow, lines) {
+    const reflow = reflowLabels && flow.labelAt === undefined;
+    return { ...flowLabelSize(flow, lines, reflow), reflow };
+  }
+
   function build({
     mode: portPlan, channels, splitCorners, exchanges, turn, returns, verticalPairs = retryPairs, outside = rowBypass,
   }, probe, capture) {
@@ -535,7 +544,7 @@ function compileAtRows({
     }
 
     const labelState = createDataflowLabels({
-      dataflow, nodes, viewBox, automaticShowcase, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
+      dataflow, nodes, viewBox, automaticShowcase, measureLabel, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
       automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges, verticalPairs,
       sharesCorridor, crossingFlows, supportsAutomaticCrossover, resolvedCrossoverFlows,
       crosses, related, unrelated, length, foldsBack, compactCorridors, pathCache,
@@ -544,7 +553,7 @@ function compileAtRows({
     const output = createDataflowOutput({
       dataflow, nodes, viewBox, qualityProfile, automaticShowcase, contextFontMinimum, sourceEvidence, compositionFrames,
       pathFor, flowSides, resolvedCrossoverFlows, resolvedLabelPoints, resolvedLabelRects,
-      labelPoint, nodeSteps, automaticPorts,
+      labelPoint, measureLabel, nodeSteps, automaticPorts,
     });
     const { renderSvg, ensureAutoLegendFits, legendEntries, legendLayout, flowLabelMask, flowMarkerId, changeReview, changeMarkers, measureStageHeader } = output;
     let nodeEditGeometry;

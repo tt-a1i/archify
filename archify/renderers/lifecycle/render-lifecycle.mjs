@@ -78,7 +78,9 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
   const layered = fit === 'layered';
   const packed = fit === 'packed';
   const shortRows = fit === 'shortRows';
-  const fullContext = fit === 'fullContext' || layered;
+  const fitSublabels = fit === 'fitSublabels';
+  const fonts = fitSublabels ? { ...TEXT, sublabelPreferred: 9, sublabelMinimum: 8 } : TEXT;
+  const fullContext = fit === 'fullContext' || layered || fitSublabels;
   const reflow = fit === 'reflow' || fullContext || packed || shortRows;
   const MARGIN_X = fullContext ? 40 : 56;
   const framePad = reflow ? 18 : FRAME_PAD;
@@ -107,8 +109,8 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
 
   function stateLabels(state) {
     const icon = state.icon ?? (QUIET_TYPES.has(state.type) ? (isFinal(state) ? 'stop' : 'none') : undefined);
-    const layout = nodeLabelLayout(state, TEXT, { icon, source: sourceEvidence?.nodes?.[state.id]?.length });
-    // The two 10px detail rows need a full line of clearance at fractional zoom.
+    const layout = nodeLabelLayout(state, fonts, { icon, source: sourceEvidence?.nodes?.[state.id]?.length });
+    // Detail rows need a full line of clearance at fractional zoom.
     const { sublabel, tag } = layout.rows;
     if (sublabel && tag) tag.y = sublabel.y + 1.5 * tag.font;
     const lines = wrapped.get(state.id);
@@ -134,7 +136,10 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     // space below the icon rather than widen every gap.
     const need = (row, inset = 0) => row ? row.preferredWidth + STATE_MAX_W - row.limit - inset : 0;
     const minWidth = !reflow ? STATE_MIN_W : onSpine(state.id) && !packed && !fullContext ? 124 : 104;
-    return Math.ceil(Math.max(minWidth, need(rows.title), need(rows.sublabel, fullContext ? secondaryInset : 0), need(rows.tag, fullContext ? secondaryInset : 0)));
+    const inset = fullContext ? secondaryInset : 0;
+    const detail = need(rows.sublabel, inset);
+    return Math.ceil(Math.max(minWidth, need(rows.title), need(rows.tag, inset),
+      fitSublabels ? Math.min(STATE_MAX_W, detail) : detail));
   }
 
   // Keep three-row cards within their usual width by wrapping details at
@@ -158,7 +163,9 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     state.width = preferredWidth(state);
     state.height = STATE_H;
   }
-  const smallestText = Math.min(LABEL_FONT, TEXT.sublabelMinimum);
+  const smallestText = fitSublabels
+    ? Math.min(LABEL_FONT, ...[...states.values()].map(state => stateLabels(state).rows.sublabel?.font ?? Infinity))
+    : Math.min(LABEL_FONT, TEXT.sublabelMinimum);
   // State text is already at its minimum, so the reader cannot scale it down.
   const readableWidthBudget = DESKTOP_READABILITY_VIEWPORT.width - DECLARED_WIDE_REFERENCE_BODY_HORIZONTAL_PX
     - DECLARED_WIDE_REFERENCE_DIAGRAM_HORIZONTAL_PX;
@@ -776,8 +783,11 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const trackY = [];
     for (let row = 0; row < rowCount; row += 1) {
       for (const state of rows[row]) {
-        state.y = rowTop[row] + (slots.get(state.id)?.y ?? 0);
-        state.height = rowHeights[row];
+        const slot = slots.get(state.id);
+        state.y = rowTop[row] + (slot?.y ?? 0);
+        // Only branch cards need the extra side lanes. Grid offsets and
+        // the enclosing frame were both packed with STATE_H.
+        state.height = slot ? STATE_H : rowHeights[row];
         state.cy = state.y + state.height / 2;
       }
       // A separate branch can descend beside a terminal fan. Keep the full
@@ -2048,6 +2058,13 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     for (const state of snapshot) Object.assign(states.get(state.id), state);
     for (const [edge, caption] of oldCaptions) captions.set(edge, caption);
   }
+  // Preserve the preferred detail size through every normal layout. Only
+  // Standard may fit long sublabels within the original v3 card width.
+  if (!compactSpine && qualityProfile !== 'showcase' && canvasWidth > readableWidthBudget
+      && [...states.values()].some(state => state.sublabel)) {
+    const fitted = fitCandidate('fitSublabels');
+    if (fitted) return fitted;
+  }
   validateLayout();
   const bypass = terminalExitBypass(geometry, viewBox, heightFor);
   if (bypass) {
@@ -2212,7 +2229,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
     const ports = portDotRoutes(transitions.map(transition => geometry.routes.get(transition)));
     const frames = geometry.frames.map((rect) => `        <rect x="${rect.x}" y="${rect.y}" width="${rect.width}" height="${rect.height}" rx="14" data-lifecycle-frame=""${rect.direction ? ` data-terminal-flow="${rect.direction}"` : ''} fill="none" stroke="var(--arrow)" stroke-opacity="0.55" stroke-width="1" stroke-dasharray="1.5 3.5" stroke-linecap="round" aria-hidden="true"/>`).join('\n');
     const fitCards = !grid && lifecycle.cards?.length ? ' data-reader-fit-cards=""' : '';
-    const reading = ` data-reader-min-text="${TEXT.sublabelMinimum}" data-reader-primary-text="${TEXT.labelMinimum}"`;
+    const reading = ` data-reader-min-text="${smallestText}" data-reader-primary-text="${TEXT.labelMinimum}"`;
     return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-reader-fit="width-first"${fitCards}${reading} data-lifecycle-layout="main-path-v3"${geometry.degradationRung ? ` data-degradation-rung="${geometry.degradationRung}"` : ''} ${svgRootAttrs(lifecycle.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="walk">
 ${legendEntries.length ? `        <style>svg[data-lifecycle-layout] [data-legend-count-badge] text { font-size: 10px }</style>` : ''}
 ${svgAccessibleText(lifecycle.meta, 'lifecycle')}

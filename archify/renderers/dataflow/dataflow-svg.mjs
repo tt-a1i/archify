@@ -7,7 +7,6 @@ import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeLegendEntries, changeMarkerDefinitions, changeMarkerFor, changeReviewFor, reviewLegendEntries, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { arrowClassMap, asArray, routePointsValue, authoredStraightRouteAttrs, edgeLabelAccent } from '../shared/geometry.mjs';
 import { lineSpans } from '../shared/wrapped-lines.mjs';
-import { flowLabelSize } from './label-capacity.mjs';
 import {
   connectorJunctions, connectorPath, edgeLabelPillAttrs, markerTone, portDotRoutes, portMarkerAttr, renderConnectorJunctions,
 } from '../shared/connector-style.mjs';
@@ -18,7 +17,7 @@ let stageHeaderSegmenter;
 export function createDataflowOutput({
   dataflow, nodes, viewBox, qualityProfile, automaticShowcase, contextFontMinimum, sourceEvidence, compositionFrames,
   pathFor, flowSides, resolvedCrossoverFlows, resolvedLabelPoints, resolvedLabelRects,
-  labelPoint, nodeSteps, automaticPorts,
+  labelPoint, measureLabel, nodeSteps, automaticPorts,
 }) {
     const firstNodeYByStage = new Map();
     for (const { stage, y } of nodes.values()) {
@@ -113,7 +112,7 @@ ${edge}
 
     function flowLabelMask(flow, rect) {
       const [lx, ly] = resolvedLabelPoints.get(flow) || labelPoint(flow, pathFor(flow).points);
-      const { width, height } = rect || flowLabelSize(flow);
+      const { width, height } = rect || measureLabel(flow);
       return { x: lx - width / 2, y: ly - 11, width, height, lx, ly };
     }
 
@@ -136,7 +135,7 @@ ${edge}
       const classification = flow.classification
         ? `\n        <text data-detail="fine" x="${lx}" y="${ly + 11 * (lines?.length || 1)}" class="t-dim" font-size="7" text-anchor="middle">${lineSpans(rect?.detail ?? [flow.classification], lx, 11)}</text>`
         : '';
-      const read = flow.classification ? flowLabelSize({ ...flow, classification: '' }, lines) : null;
+      const read = flow.classification ? measureLabel({ ...flow, classification: '' }, lines) : null;
       const clip = read ? readLabelClipAttr({ width, height }, read) : '';
       const readPill = read ? readLabelPillAttr({ x, y, width, height }, read) : '';
       const pill = edgeLabelPillAttrs(lines?.length > 1 ? 16 : height, flow.variant);

@@ -1,12 +1,12 @@
 import { asArray, rectsOverlap, collectAmbiguousCorridors, collectBorderRuns, collectRouteRhythmIssues, anchor, alignAutomaticFacingPorts, segmentIntersectsRect, segmentRectClearanceWithin, routeHonorsEndpointSides, normalizeRoutePoints, polylineSegments as segmentsOf, polylinePath, labelPoint as legacyLabelPoint } from '../shared/geometry.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
-import { flowLabelSize, wrapBlockedFlowLabels, callOutBlockedFlow } from './label-capacity.mjs';
+import { wrapBlockedFlowLabels, callOutBlockedFlow } from './label-capacity.mjs';
 
 import { repairLabelRoutes } from './joint-label-routing.mjs';
 import { layout, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth } from './dataflow-layout.mjs';
 
 export function createDataflowLabels({
-  dataflow, nodes, viewBox, automaticShowcase, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
+  dataflow, nodes, viewBox, automaticShowcase, measureLabel, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
   automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges, verticalPairs,
   sharesCorridor, crossingFlows, supportsAutomaticCrossover, resolvedCrossoverFlows,
   crosses, related, unrelated, length, foldsBack, compactCorridors, pathCache,
@@ -22,7 +22,7 @@ export function createDataflowLabels({
       const outerRail = !probe && outside?.flow === flow && nodes.get(flow.from).stage === nodes.get(flow.to).stage
         && points.length === 4 && points[1][0] === points[2][0];
       if (sideProbe || outerRail) {
-        const { width, height } = flowLabelSize(flow);
+        const { width, height } = measureLabel(flow);
         const sign = (sideProbe ? probe.side : outside.side) === 'left' ? 1 : -1;
         const gap = Math.max(6, flowStrokeWidth(flow) / 2 + 4);
         let y = (points[0][1] + points.at(-1)[1]) / 2;
@@ -39,7 +39,7 @@ export function createDataflowLabels({
       if (automaticShowcase && !flow.classification && points.length === 2 && points[0][0] === points[1][0]
         && !['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => flow[key] !== undefined)) {
         const anchor = [points[0][0], (points[0][1] + points[1][1]) / 2 - 10];
-        const { width, height } = flowLabelSize(flow);
+        const { width, height } = measureLabel(flow);
         // Two vertical shafts can be closer together than either label
         // is wide. Keep each caption on the outside of its own shaft.
         const reverse = verticalPairs?.get(flow);
@@ -85,10 +85,10 @@ export function createDataflowLabels({
         if (rect) return [{ ...rect, ly: rect.ly - 1 }];
       }
       const [lx, ly] = labelPoint(flow, pathFor(flow).points);
-      const { width, height } = flowLabelSize(flow);
+      const { width, height, reflow } = measureLabel(flow);
       // The shared placer uses a 10px baseline inset; Dataflow masks use 11px.
       // Adapt the baseline so it tests exactly the rectangle we later render.
-      const rect = { relation: flow, relationIndex, label: flow.label,
+      const rect = { relation: flow, relationIndex, label: flow.label, reflow,
         x: lx - width / 2, y: ly - 11, width, height, lx, ly: ly - 1 };
       // Only repair the additional footprint of an unpinned second line. A
       // single-line plate may intentionally interrupt its own route, especially

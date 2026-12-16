@@ -77,11 +77,11 @@ function* placements(label, [[x, y], [endX, endY]], part = 'straight') {
   const lineWidth = terminal
     ? line => Math.max(34, Math.ceil(fitCardText(line, Infinity, 8, 8).advance + 7))
     : minimumWidth;
-  const shapes = flowLabelSplits(label.label)
+  const shapes = flowLabelSplits(label.label, label.reflow)
     .filter(lines => lines.every(line => line.trim().length > 1) && !/^[、，,.:;。：；！？)）]/u.test(lines[1].trimStart()))
     .map(lines => {
-      const { height } = flowLabelSize(label.relation, lines);
-      return { lines, width: Math.max(flowMaskMinimum(height, true), ...lines.map(lineWidth)), height };
+      const { height } = flowLabelSize(label.relation, lines, label.reflow);
+      return { lines, width: Math.max(flowMaskMinimum(height, true, label.reflow), ...lines.map(lineWidth)), height };
     })
     .filter(shape => shape.width < width && shape.width + (terminal ? 0 : 8) <= Math.abs(endX - x))
     .sort((a, b) => a.width - b.width);

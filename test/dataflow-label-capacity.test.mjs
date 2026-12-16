@@ -1,5 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
+import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
+import { withRendererContext } from '../archify/renderers/shared/renderer-context.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { repairLabelRoutes } from '../archify/renderers/dataflow/joint-label-routing.mjs';
 import { flowLabelSize, wrapBlockedFlowLabels } from '../archify/renderers/dataflow/label-capacity.mjs';
 import { placeDetachedLabels } from '../archify/renderers/dataflow/label-ownership.mjs';
@@ -41,6 +45,40 @@ for (const text of ['保存 / 复制结果', 'save / copy result', '👩‍💻 
     assert.ok(boundaries.has(label.lines[0].length), 'never split an emoji or combining sequence');
   });
 }
+
+test('automatic reflow preserves classified captions on a fixed canvas or at a pinned position', () => {
+  const flow = { from: 'a', to: 'b', label: 'OK', classification: 'Private', labelAt: [180, 119] };
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Approval', quality_profile: 'showcase', viewBox: [600, 420] },
+    stages: [{ label: 'Input' }, { label: 'Output' }],
+    nodes: [
+      { id: 'a', type: 'backend', label: 'Source', stage: 0, row: 0 },
+      { id: 'b', type: 'backend', label: 'Target', stage: 1, row: 0 },
+    ],
+    flows: [flow],
+  };
+  const render = flag => withRendererContext({ env: { ARCHIFY_AUTOMATIC_REFLOW: flag } }, () => compileDataflow({ dataflow }));
+  function caption(flag) {
+    const svg = render(flag);
+    const checked = checkRenderOutputHtml(svg);
+    assert.equal(checked.ok, true, JSON.stringify(checked.composition.issues));
+    const markup = svg.match(/<g data-detail="context" [^>]*data-edge-from="a"[^>]*>[\s\S]*?<\/g>/)[0];
+    assert.match(markup, />Private<\/text>/);
+    if (flow.labelAt) assert.match(markup, /<text x="180" y="119"[^>]*>OK<\/text>/);
+    const [, x, y, width, height] = markup.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/).map(Number);
+    const mask = { x, y, width, height };
+    for (const node of layoutReportFromSvg(svg, 'dataflow').nodes) assert.ok(!rectsOverlap(node, mask), node.id);
+    return mask;
+  }
+  assert.deepEqual(caption('1'), caption('0'));
+  delete flow.labelAt;
+  assert.deepEqual(caption('1'), caption('0'));
+  delete dataflow.meta.viewBox;
+  assert.ok(caption('1').width > caption('0').width, 'an automatic plate can still grow');
+  flow.labelAt = [180, 119];
+  assert.deepEqual(caption('1'), caption('0'));
+});
 
 test('valid plates and authored label controls retain their exact geometry', () => {
   const valid = fixture('save');

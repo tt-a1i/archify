@@ -1,30 +1,29 @@
 import { identifierLines } from '../shared/wrapped-lines.mjs';
-import { rendererEnv } from '../shared/renderer-context.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { rectsOverlap, segmentRectClearanceWithin } from '../shared/geometry.mjs';
 import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
 
 export const FLOW_LABEL_HEIGHT = 16;
-export function flowMaskMinimum(height, wrapped) {
-  if (rendererEnv().ARCHIFY_AUTOMATIC_REFLOW !== '1') return 0;
+export function flowMaskMinimum(height, wrapped, reflow) {
+  if (!reflow) return 0;
   return Math.max(height * 2, wrapped ? 80 : 0);
 }
 
-export function flowLabelSize(flow, lines = [flow.label]) {
+export function flowLabelSize(flow, lines = [flow.label], reflow = false) {
   const longestLine = Math.max(...lines.map(textUnits), textUnits(flow.classification || ''));
   const height = FLOW_LABEL_HEIGHT + 11 * (lines.length - 1 + Number(Boolean(flow.classification)));
   return {
-    width: Math.round((Math.max(34, flowMaskMinimum(height, lines.length > 1), longestLine * 4.9 + 12) + changeEdgeLabelExtraWidth(flow)) * 10) / 10,
+    width: Math.round((Math.max(34, flowMaskMinimum(height, lines.length > 1, reflow), longestLine * 4.9 + 12) + changeEdgeLabelExtraWidth(flow)) * 10) / 10,
     height,
   };
 }
 
 let wordSegmenter;
-export function flowLabelSplits(text) {
+export function flowLabelSplits(text, reflow) {
   wordSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'word' });
   const splits = [...wordSegmenter.segment(text)].slice(1)
     .map(({ index }) => [text.slice(0, index), text.slice(index)]);
-  if (rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1') {
+  if (reflow) {
     for (const count of [2, 3]) {
       const lines = identifierLines(text, Math.ceil(textUnits(text) / count), count);
       if (lines.length > 1 && !splits.some(parts => parts.length === lines.length
@@ -51,8 +50,8 @@ export function wrapBlockedFlowLabels({ labels, routes, components, titles, view
       && !titles.some(rect => rectsOverlap(label, rect))
       && !placed.some((rect, i) => i !== index && rectsOverlap(label, rect))
       && !segments.some(segment => segment.relationIndex !== label.relationIndex && masks(segment, label))) continue;
-    const shapes = flowLabelSplits(label.label)
-      .map(lines => ({ lines, ...flowLabelSize(label.relation, lines) }))
+    const shapes = flowLabelSplits(label.label, label.reflow)
+      .map(lines => ({ lines, ...flowLabelSize(label.relation, lines, label.reflow) }))
       .filter(shape => shape.lines.every(line => line.trim()) && shape.width < label.width)
       .sort((a, b) => a.width - b.width).slice(0, 8);
     const blockers = [
@@ -113,15 +112,15 @@ export function callOutBlockedFlow(labels, routes, obstacles, viewBox, bottom) {
   const flow = label.relation;
   if (['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => flow[key] !== undefined)) return;
   const fixed = [...obstacles, ...labels.filter(other => other !== label)];
-  const shapes = [[flow.label], ...flowLabelSplits(flow.label).slice(0, 6)];
+  const shapes = [[flow.label], ...flowLabelSplits(flow.label, label.reflow).slice(0, 6)];
   for (const segment of segments.filter(s => s.relation === flow)) {
     const [x, y] = segment.start, [u, v] = segment.end;
     if (Math.hypot(u - x, v - y) < 32 || (x !== u && y !== v)) continue;
     for (const lines of shapes) {
       const detail = flow.classification ? identifierLines(flow.classification, 16, Math.max(1, 4 - lines.length)) : [];
-      const size = flowLabelSize({ ...flow, classification: '' }, lines);
+      const size = flowLabelSize({ ...flow, classification: '' }, lines, label.reflow);
       const height = size.height + detail.length * 11;
-      const width = Math.max(size.width, flowMaskMinimum(height, detail.length > 1),
+      const width = Math.max(size.width, flowMaskMinimum(height, detail.length > 1, label.reflow),
         ...detail.map(line => Math.ceil(textUnits(line) * 4.9 + 12)));
       for (const t of [0.5, 0.33, 0.67]) {
         const mx = x + (u - x) * t, my = y + (v - y) * t;

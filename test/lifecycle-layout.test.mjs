@@ -111,6 +111,31 @@ test('bundled examples pass the showcase artifact check without crossings', asyn
   }
 });
 
+test('Standard fits every main-path sublabel when preferred details would exceed the desktop width', async () => {
+  const mainPath = ['Queued', 'Build', 'Test', 'Deploy', 'Complete'];
+  const sublabel = 'Wait for worker capacity and approval.';
+  const doc = base({
+    meta: { title: 'Build lifecycle', quality_profile: 'standard' },
+    mainPath,
+    states: mainPath.map(id => ({ ...state(id), sublabel })),
+    transitions: mainPath.slice(1).map((to, i) => ({ from: mainPath[i], to })),
+  });
+  const { svg, code, stderr } = await render(doc);
+  assert.equal(code, 0, stderr);
+  for (const id of mainPath) {
+    const card = svg.split(`data-node-id="${id}"`)[1].split('data-node-id=')[0];
+    const detail = card.match(/<text data-detail="context"[^>]*font-size="([\d.]+)"[^>]*>(.*?)<\/text>/);
+    assert.equal(detail?.[2].replace(/<[^>]+>/g, ''), sublabel, id);
+    assert.ok(Number(detail[1]) >= 8, id);
+  }
+
+  // Standard keeps the preferred size when the same copy has room.
+  const roomy = await render({ ...doc, mainPath: mainPath.slice(0, 3),
+    states: doc.states.slice(0, 3), transitions: doc.transitions.slice(0, 2) });
+  assert.equal(roomy.code, 0, roomy.stderr);
+  assert.equal(roomy.svg.match(/<text data-detail="context"[^>]*font-size="10"[^>]*>Wait for worker/g)?.length, 3);
+});
+
 test('a lower state aligns its eligible complete return-port group', async () => {
   const doc = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'agent-run.lifecycle.json'), 'utf8'));
   const result = await render(doc);
@@ -1277,6 +1302,36 @@ test('a wide terminal fan keeps its complete paths and readable text in a multi-
     assert.ok(Number(size) >= (attrs.includes('data-node-label') ? 12 : 10));
   }
   assert.ok(Number(svg.match(/viewBox="0 0 (\d+) /)[1]) <= 1346);
+});
+
+test('parallel branch lanes keep terminal cards disjoint and inside the fan frame', async () => {
+  const terminals = Array.from({ length: 6 }, (_, i) => 'exit' + i);
+  const doc = base({
+    mainPath: ['start', 'work', 'done'],
+    states: ['start', 'work', 'done', ...terminals, 'hold', 'retry'].map(id => state(id)),
+    transitions: [
+      { from: 'start', to: 'work' }, { from: 'work', to: 'done' },
+      ...terminals.map(to => ({ from: 'start', to })),
+      { from: 'work', to: 'hold' }, { from: 'work', to: 'retry' },
+      ...Array.from({ length: 4 }, (_, i) => ({ from: 'hold', to: 'retry', label: 'try ' + i, note: 'case ' + i })),
+    ],
+  });
+  const { svg, code, stderr } = await render(doc);
+  assert.equal(code, 0, stderr);
+  assert.equal(allPoints(svg, 'hold', 'retry').length, 4);
+  const frame = labelRect(svg.match(/<rect [^>]*data-terminal-flow="[^"]+"[^>]*>/)[0]);
+  const cards = terminals.map(id => box(svg, id));
+  for (const [i, card] of cards.entries()) {
+    assert.ok(card.x > frame.x && card.y > frame.y && card.x + card.width < frame.x + frame.width
+      && card.y + card.height < frame.y + frame.height, terminals[i] + ' inside frame');
+    const [x, y] = points(svg, 'start', terminals[i]).at(-1);
+    assert.ok((x === card.x && y > card.y && y < card.y + card.height)
+      || (y === card.y && x > card.x && x < card.x + card.width), terminals[i] + ' receives its arrow');
+    for (const peer of cards.slice(0, i)) {
+      assert.ok(card.x + card.width < peer.x || peer.x + peer.width < card.x
+        || card.y + card.height < peer.y || peer.y + peer.height < card.y, terminals[i] + ' clears other cards');
+    }
+  }
 });
 
 test('a branch descends beside a tall terminal fan without an empty row', async () => {
