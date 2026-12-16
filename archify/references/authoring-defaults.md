@@ -2,6 +2,18 @@
 
 For a fresh candidate, read the shared rules from [Composition and meaning](#composition-and-meaning) through [Presentation and modes](#presentation-and-modes), plus your diagram type's section if listed. A frozen candidate going straight to `finalize` needs these rules only if a repair changes its authorship.
 
+## First draft checks
+
+Write complete JSON with fresh IDs and labels in the reader’s language. Set `meta.locale` explicitly. For Chinese choose `zh-CN` or `zh-TW`. Bare `zh` has no translation. Use a portable relative `.html` path in `meta.output` and the requested `meta.quality_profile` (default `showcase`). Preserve supplied geometry. Otherwise omit optional positions, sizes, ports, routes, label offsets and canvas dimensions, even when present in an example. Automatic Workflow v2 uses `layout.mode: "auto"` and can omit `col`. Supply Sequence `y` in native JSON. Compact graphs can infer message times from order. Omit animation, visual presets and legend overrides unless requested or needed for meaning.
+
+Trace defaults with optional features off. Branch actions from the input each reads. Show required links, request and response directions, and guards on the canvas. Test one exception, including in cards. Does one or every input trigger it? Is the limit per call? Check “only” and “always” against bypass flags and alternate callers. For streams, distinguish what is sent immediately, buffered and finally stored. Follow errors through handlers to the caller's result. Omit unverified extras.
+
+For full native repository diagrams include `meta.repository` with a credential-free origin URL and 40-character revision. Put one to three inspected `sources` on each primary element. Cite the owner of each action with repository-relative `path` and `line`. Copy numbers from the pinned file, e.g. `git show <revision>:<path> | nl -ba`. Add `end_line` only for a range whose last line you saw. The end requested from a tool can exceed the file. Use `citations` on relationships with the same reference format. Keep sources off cards. Pass `--repo-root` to `finalize`.
+
+`guide --draft <type>` includes the type schema and selected common definitions. Read any additional referenced definition you use in `schemas/common.schema.json`. Resolve reference links from `references/authoring-defaults.md`. Run `finalize` directly after writing the complete candidate.
+
+The text budgets in `guide --draft` and `inspect` are estimates in text units. Keep labels short, counting CJK characters as two units. Preserve the action or guard and put the full condition in the same element’s `detail`. Cite both together.
+
 ## Architecture
 
 Start a fresh Architecture with top-level `"layout": {"mode": "auto"}`. Use the matching showcase example for component and relationship fields. Write the components, relationships and real boundary memberships.
@@ -65,7 +77,7 @@ Set required `meta.output` to a portable POSIX-relative `.html` path within the 
 
 `finalize` performs the browser gate. Keep the complete drawing comfortably readable on desktop, with zero horizontal overflow. Use meaningful vertical rows and intrinsic-height page scroll when necessary. The 6px projected-text check is a failure floor; at 1440px, aim for ordinary context text around 7.5px or larger. See [Automated browser evidence](delivery-contract.md#automated-browser-evidence) when viewport evidence fails.
 
-Use only the defaults for your diagram type. [Architecture](#architecture) is above. For other modes, jump to [ERD](#erd), [Workflow](#workflow), [Sequence](#sequence), [Dataflow](#dataflow), [Lifecycle](#lifecycle), [Class](#class) or [Tree](#tree). Read [Mode placement](authoring-contract.md#mode-placement) when a mode-specific placement or viewport problem needs more detail.
+Use only the defaults for your diagram type. [Architecture](#architecture) is above. For other modes, jump to [ERD](#erd), [Workflow](#workflow), [Sequence](#sequence), [Dataflow](#dataflow), [Lifecycle](#lifecycle), [Class](#class), [Tree](#tree), [Timeline](#timeline) or [Waterfall](#waterfall). Read [Mode placement](authoring-contract.md#mode-placement) when a mode-specific placement or viewport problem needs more detail.
 
 ## ERD
 
@@ -123,6 +135,14 @@ For Class omit `meta.viewBox` and keep the grid to three columns, or four only w
 ## Tree
 
 For a repository or directory Tree set `layout.direction: "right"`; keep the default `"down"` for a shallow, balanced breakdown.
+
+## Timeline
+
+Use an explicit offset or `Z` in every event's ISO 8601 `at`. Write visible event text in `title`. When using lanes, assign every event to one. Mark recorded times `meta.evidence: "observed"` and explanatory timelines `"illustrative"`. For repository history, trace dates to the pinned history and cite the file that records the event. See [Timeline](authoring-contract.md#timeline).
+
+## Waterfall
+
+Supply each span's `start` and `end` or `duration` in the same `meta.unit`. Resolve parent IDs and preserve overlaps. Use `meta.evidence: "measured"` only with recorded timing. Label illustrative durations explicitly. Source structure alone cannot establish elapsed time. See [Waterfall](authoring-contract.md#waterfall).
 
 ## Layout and routing
 

@@ -57,6 +57,9 @@ test('cli: help lists commands and diagram types', async () => {
   assert.match(result.stdout, /archify validate <type> <input\.json> .*\[--repo-root path\]/);
   assert.doesNotMatch(result.stdout, /architecture only/);
   assert.match(result.stdout, /archify guide \[scenario or question\]/);
+  assert.match(result.stdout, /archify draft <type> --repo-root path --brief/);
+  assert.match(result.stdout, /archify build --session file --patch/);
+  assert.match(result.stdout, /--draft <native-type>/);
   assert.match(result.stdout, /archify doctor/);
   assert.match(result.stdout, /archify demo \[output-directory\]/);
   assert.match(result.stdout, /architecture, workflow, sequence, dataflow, lifecycle/);
@@ -68,7 +71,7 @@ test('cli: sole subcommand --help returns canonical usage without operations', a
   const global = await runFast(['--help'], { cwd: scratch });
   assert.equal(global.status, 0, global.stderr);
   const commands = ['render', 'compare', 'deliver', 'finalize', 'preview', 'validate',
-    'migrate', 'inspect', 'check', 'browser-check', 'visual-check', 'guide', 'brands',
+    'migrate', 'inspect', 'draft', 'build', 'check', 'browser-check', 'visual-check', 'guide', 'brands',
     'examples', 'doctor', 'demo'];
   for (const command of commands) {
     const result = await runFast([command, '--help'], { cwd: scratch });
@@ -249,6 +252,20 @@ test('cli: argument-free commands reject trailing arguments', async () => {
     const unknown = await runFast([command, '--bogus']);
     assert.equal(unknown.status, 2, command);
     assert.match(unknown.stderr, new RegExp(`Unknown ${command} option "--bogus"`), command);
+  }
+});
+
+test('cli: guide --draft loads the packaged schema and example for each native type', async () => {
+  for (const type of ['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'tree', 'class', 'timeline', 'waterfall']) {
+    const result = await runFast(['guide', '--draft', type, '--json']);
+    assert.equal(result.status, 0, result.stderr);
+    const guide = JSON.parse(result.stdout);
+    assert.equal(guide.example.diagram_type, type);
+    assert.equal(guide.schema.properties.diagram_type.const, type);
+    assert.ok(guide.textBudgets.title > 0 && guide.instructions && guide.checklist);
+  }
+  for (const args of [['explainer'], ['architecture', '--lang', 'en'], ['workflow', 'extra']]) {
+    assert.equal((await runFast(['guide', '--draft', ...args])).status, 2);
   }
 });
 

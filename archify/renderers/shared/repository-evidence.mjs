@@ -141,7 +141,8 @@ function prefetchBlobs(repoRoot, objectNeedsContent) {
   return blobs;
 }
 
-function readBatchObjects(repoRoot, objects, includeContent) {
+// Shared by repository verification and the investigation CLI for pinned, offline reads.
+export function readBatchObjects(repoRoot, objects, includeContent) {
   if (!objects.length) return new Map();
   const mode = includeContent ? '--batch' : '--batch-check';
   const result = spawnSync('git', ['--no-replace-objects', '-C', repoRoot, 'cat-file', mode], {
