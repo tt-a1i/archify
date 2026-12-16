@@ -12,7 +12,7 @@ import {
   duplicateDeclarationDiagnostics, withIsolatedDiagnosticRecording, throwDiagnosticProblems,
 } from '../shared/diagnostics.mjs';
 import { validateGridPlacement } from './grid.mjs';
-import { cardTextWidth } from '../shared/text-fit.mjs';
+import { availableNodeTextWidth, cardTextWidth, minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { brandTopRailProblem } from '../shared/brand-marks.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
@@ -172,17 +172,18 @@ export function createArchitectureValidator({
         problems.push(message);
       }
       const inferredSize = auto && !c.size;
-      const card = componentTextRows(c, resolveNodeDrilldowns(c));
-      const { rows } = card;
-      const labelAvailableW = rows.title.limit;
-      const estLabelW = cardTextWidth(c.label, 8);
-      // Explicit widths also retain the existing authored title budget.
-      const authoredWidth = textUnits(c.label) * 6.6 - 8;
-      if (estLabelW > labelAvailableW || (!inferredSize && authoredWidth > c.width)) {
-        const minimumExplicitWidth = Math.ceil(Math.max(authoredWidth, estLabelW + Math.max(44, c.width - labelAvailableW)));
+      // Standard fixed diagrams retain their authored width budgets. Showcase
+      // and automatic placement also check the actual inset of each row.
+      const card = showcase || auto ? componentTextRows(c, resolveNodeDrilldowns(c)) : null;
+      const labelAvailableW = card?.rows.title.limit ?? c.width;
+      const authoredLabelW = textUnits(c.label) * 6.6;
+      const estLabelW = card ? cardTextWidth(c.label, 8) : authoredLabelW;
+      if ((card && estLabelW > labelAvailableW) || (!inferredSize && authoredLabelW > c.width + 8)) {
+        const minimumExplicitWidth = Math.ceil(Math.max(authoredLabelW - 8,
+          card ? estLabelW + Math.max(44, c.width - labelAvailableW) : 0));
         const message = inferredSize
           ? `Label "${c.label}" needs ~${Math.ceil(estLabelW)}px at the 8px legible minimum, but component "${c.id}" provides ${labelAvailableW}px — shorten the label or provide a wider size.`
-          : `Label "${c.label}" (~${minimumExplicitWidth}px including insets) is wider than component "${c.id}" (${c.width}px) — shorten the label or widen size.`;
+          : `Label "${c.label}" (~${minimumExplicitWidth}px required) is wider than component "${c.id}" (${c.width}px) — shorten the label or widen size.`;
         diagnostics.push({
           code: 'architecture/component-label-overflow', severity: 'error', message,
           subject: { diagramType: 'architecture', nodeId: c.id },
@@ -215,11 +216,13 @@ export function createArchitectureValidator({
         ['sublabel', componentTextFit.sublabelMinimum],
         ['tag', componentTextFit.tagMinimum],
       ]) {
-        const row = rows[fieldKey];
-        if (!row) continue;
-        const { text: value, limit: availableTextW } = row;
-        const minimumW = Math.max(...(row.parts ?? [value]).map(line =>
-          cardTextWidth(line, minimum)));
+        const value = c[fieldKey];
+        if (!value) continue;
+        const row = card?.rows[fieldKey];
+        const availableTextW = row?.limit ?? availableNodeTextWidth(c.width);
+        const minimumW = row
+          ? Math.max(...(row.parts ?? [value]).map(line => cardTextWidth(line, minimum)))
+          : minimumNodeTextWidth(value, minimum);
         if (minimumW > availableTextW) {
           const field = fieldKey === 'tag' ? 'Tag' : 'Sublabel';
           const message = `${field} "${value}" needs ~${Math.ceil(minimumW)}px at the ${minimum}px legible minimum, but component "${c.id}" provides ${availableTextW}px — shorten the ${fieldKey} or widen size.`;

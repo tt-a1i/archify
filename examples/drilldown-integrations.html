@@ -19488,12 +19488,16 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         };
         if (owner.pill?.hasAttribute('data-pill-multiline')) {
           const pill = owner.pill;
-          field.mask = Object.fromEntries(['x', 'y', 'width', 'height', 'rx', 'style', 'data-pill-multiline']
+          field.mask = Object.fromEntries(['x', 'y', 'width', 'height', 'rx', 'data-pill-multiline']
             .map(name => [name, pill.getAttribute(name)]));
           // The editor may first open in Sketch. Save the underlying SVG box.
           const saved = pill.getAttribute('data-sk-orig-pill')?.split(' ');
           if (saved) [field.mask.x, field.mask.width] = saved;
-          if (pill.hasAttribute('data-read-pill')) field.noteY = text.nextElementSibling.getAttribute('y');
+          if (pill.hasAttribute('data-read-pill')) {
+            field.noteY = text.nextElementSibling.getAttribute('y');
+            field.maskStyle = ['--archify-pill-x', '--archify-pill-w', '--archify-pill-h', '--archify-read-dx']
+              .map(name => [name, pill.style.getPropertyValue(name)]);
+          }
         }
         labels.set(text, field);
         owner[key] = field;
@@ -19551,7 +19555,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         for (const [name, value] of Object.entries(mask)) restore(pill, name, value);
         const note = field.noteY && text.nextElementSibling;
         if (note) restore(note, 'y', reset ? field.noteY : Number(text.getAttribute('y')) + 11);
-        if (reset) return;
+        if (reset) {
+          field.maskStyle?.forEach(([name, value]) => pill.style.setProperty(name, value));
+          return;
+        }
 
         pill.removeAttribute('data-pill-multiline');
         const center = Number(text.getAttribute('x'));
@@ -19732,10 +19739,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         Archify.outline.refreshNode?.(node.el);
       }
       function setHidden(edge, hidden) {
-        if (!edge.styles) edge.styles = Array.from(edge.plate.querySelectorAll('rect, text'), el => [el, el.getAttribute('style')]);
-        edge.styles.forEach(([el, style]) => {
-          if (hidden) el.style.setProperty('opacity', '0', 'important');
-          else restore(el, 'style', style);
+        // Showing a renamed caption must retain its current mask geometry.
+        if (!edge.opacity) edge.opacity = Array.from(edge.plate.querySelectorAll('rect, text'), el =>
+          [el, el.style.opacity, el.style.getPropertyPriority('opacity')]);
+        edge.opacity.forEach(([el, value, priority]) => {
+          el.style.setProperty('opacity', hidden ? '0' : value, hidden ? 'important' : priority);
+          if (!el.style.length) el.removeAttribute('style');
         });
       }
 

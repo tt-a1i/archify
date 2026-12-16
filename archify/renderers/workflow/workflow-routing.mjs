@@ -1,4 +1,3 @@
-import { edgeCaptionBox } from '../shared/wrapped-lines.mjs';
 import { throwDiagnosticError, withDiagnosticRecordingSuppressed } from '../shared/diagnostics.mjs';
 import {
   anchor, automaticPortSpread, chosenSide, collectAmbiguousCorridors,
@@ -201,7 +200,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     routeClearsUnrelatedNodes, firstRouteNodeCollision, candidateLabelRect, sceneLabelObstacles,
     readableCandidateIsFeasible, readablePresetRejection, isReadableAutomaticRoute,
     independentAutomaticRoute, readableCandidateCost, readableAutomaticCandidateSet,
-    workflowEdgeLabelPoint,
+    workflowEdgeLabelPoint, captionBox,
   } = candidates;
 
   // Bind route lookups before port allocation can evaluate any candidate.
@@ -1473,8 +1472,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const settled = settledSlides?.get(edge);
     const cached = LABEL_RECT_CACHE.get(routed);
     if (cached && (!settled || (cached.lx === settled[0] && cached.ly === settled[1]))) return cached;
-    const [lx, ly] = settled || workflowEdgeLabelPoint(edge, routed.points, false);
-    const rect = { relation: edge, relationIndex, label: edge.label, ...edgeCaptionBox(edge, [lx, ly]) };
+    const point = settled || workflowEdgeLabelPoint(edge, routed.points, false);
+    const rect = { relation: edge, relationIndex, label: edge.label, ...captionBox(edge, point) };
     LABEL_RECT_CACHE.set(routed, rect);
     return rect;
   }

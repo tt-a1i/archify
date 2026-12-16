@@ -758,6 +758,23 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     assert.deepEqual(await measure(), sketch);
     await run("Archify.preset.apply('classic'); Archify.layoutStability.whenStable()");
     assert.deepEqual(await measure(), classic);
+
+    const captionOpacity = () => run(`[...document.querySelectorAll('${plate} rect, ${plate} text')]
+      .map(el => getComputedStyle(el).opacity)`);
+    await click(plate + ' text');
+    await click('#edit-visibility');
+    assert.deepEqual(await captionOpacity(), ['0', '0']);
+    await click('#edit-label');
+    await send('Input.insertText', { text: 'RPC' });
+    await key('Enter');
+    assert.equal((await measure()).label, 'RPC');
+    assert.deepEqual(await captionOpacity(), ['0', '0']);
+    await click('#edit-undo');
+    assert.deepEqual(await measure(), classic);
+    assert.deepEqual(await captionOpacity(), ['0', '0']);
+    await click('#edit-reset');
+    assert.deepEqual(await captionOpacity(), ['1', '1']);
+
     assert.equal(await run(`Archify.directEdit.applyPatch({...Archify.directEdit.patch(),
       nodes: { auth: { sublabel: '' } }})`), true);
     assert.deepEqual(await aligned(), [true, true]);

@@ -253,10 +253,14 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     return routingEdge;
   }
 
+  function captionBox(edge, point) {
+    // A fixed-v1 labelAt pins the original single-line mask to this baseline.
+    return edgeCaptionBox(edge, point, { wrap: workflow.schema_version !== 1 || !edge.labelAt });
+  }
+
   function candidateLabelRect(edge, points) {
     if (!edge.label) return null;
-    const [lx, ly] = workflowEdgeLabelPoint(labelRoutingEdge(edge), points);
-    return edgeCaptionBox(edge, [lx, ly]);
+    return captionBox(edge, workflowEdgeLabelPoint(labelRoutingEdge(edge), points));
   }
 
   function labelRouteClearanceDeficit(edge, points, threshold = 8) {
@@ -860,13 +864,13 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     // whole edge to manufacture a longer run. When the preferred run is that
     // short, use the next run that keeps the label clear of every node and
     // inside one lane, off the lane dividers, before giving up on it.
-    const { width } = edgeCaptionBox(edge, [0, 0]);
+    const { width } = captionBox(edge, [0, 0]);
     const clearOfNodes = point => {
-      const rect = edgeCaptionBox(edge, point);
+      const rect = captionBox(edge, point);
       return ![...nodes.values()].some(node => rectsOverlap(rect, node, -2));
     };
     const insideOneLane = point => {
-      const rect = edgeCaptionBox(edge, point);
+      const rect = captionBox(edge, point);
       return rect.x >= layout.laneX + 4 && rect.x + rect.width <= layout.laneX + layout.laneW - 4
         && asArray(workflow.lanes).some((lane, index) => {
           const top = laneTop(lane.id);
@@ -875,7 +879,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     };
     const preferred = pointOn(segments[0]?.index ?? 0);
     const slideOffUnrelatedNode = (point, segmentIndex) => {
-      const rectAt = (lx, ly) => edgeCaptionBox(edge, [lx, ly]);
+      const rectAt = (lx, ly) => captionBox(edge, [lx, ly]);
       const verticalGap = (rect, node) => {
         if (rect.y >= node.y + node.height) return rect.y - (node.y + node.height);
         if (node.y >= rect.y + rect.height) return node.y - (rect.y + rect.height);
@@ -890,7 +894,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
       const coversPlacedLabel = (rect) => {
         for (const other of workflow.edges) {
           if (other === edge || !other.label || !Array.isArray(other.labelAt)) continue;
-          const pinned = edgeCaptionBox(other, other.labelAt);
+          const pinned = captionBox(other, other.labelAt);
           if (rectsOverlap(rect, pinned, -2)) return true;
         }
         for (const item of obstacleGrid.query(rectToBounds(rect))) {
@@ -900,7 +904,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
         if (chosen) {
           for (const [other, otherPoint] of chosen) {
             if (other === edge || !other.label || !otherPoint) continue;
-            const occupied = edgeCaptionBox(other, otherPoint);
+            const occupied = captionBox(other, otherPoint);
             if (rectsOverlap(rect, occupied, -2)) return true;
           }
         }
@@ -967,6 +971,6 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     routeClearsUnrelatedNodes, firstRouteNodeCollision, candidateLabelRect,
     sceneLabelObstacles, readableCandidateIsFeasible, readablePresetRejection,
     isReadableAutomaticRoute, independentAutomaticRoute, readableCandidateCost,
-    readableAutomaticCandidateSet, workflowEdgeLabelPoint,
+    readableAutomaticCandidateSet, workflowEdgeLabelPoint, captionBox,
   };
 }
