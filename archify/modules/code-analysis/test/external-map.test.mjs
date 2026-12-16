@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { buildOverlay, findingModules } from '../overlay/inject.mjs';
 import { buildAtlas } from '../overlay/atlas.mjs';
 
@@ -78,4 +81,69 @@ test('external atlas: all mapped related files are projected without inventing s
   assert.deepEqual(paths, ['app/a.py', 'lib/b.py']);
   assert.deepEqual(atlas.edges, []);
   assert.equal(atlas.findings.length, 3);
+});
+
+test('external map: a source that marks related locations as references counts findings only on the primary owner', () => {
+  // An ArchUnit-style dependency rule: the caller breaks the rule, the callee is only its target.
+  const locations = [{ file: 'app/a.py', line: 1 }, { file: 'lib/b.py', line: 1, role: 'related' }];
+  const dependency = relatedLocations => {
+    const f = finding({ locations });
+    f.subject.locations = locations;
+    if (relatedLocations) f.external.relatedLocations = relatedLocations;
+    return f;
+  };
+  const fileModule = new Map(Object.entries(graph.fileModules));
+  assert.deepEqual(findingModules(dependency(), fileModule), ['app', 'lib'], 'owner remains the default');
+  const reference = dependency('reference');
+  assert.deepEqual(findingModules(reference, fileModule), ['app']);
+  const data = overlay([reference]);
+  assert.deepEqual(data.findings[0].componentIds, ['app']);
+  assert.equal(data.components.find(component => component.id === 'app').indicators.status, 'red');
+  const lib = data.components.find(component => component.id === 'lib');
+  assert.equal(lib.indicators.status, 'green');
+  assert.equal(lib.findings.length, 0);
+  // The component's imported-findings indicator item follows the same ownership.
+  const conventions = component => component.indicators.items.find(item => item.key === 'conventions');
+  assert.deepEqual(conventions(data.components.find(component => component.id === 'app')).findings, [reference.id]);
+  assert.equal(conventions(lib), undefined);
+  const owner = overlay([dependency()]);
+  assert.deepEqual(conventions(owner.components.find(component => component.id === 'lib')).findings, [reference.id], 'owner still lists it on the target');
+
+  const relatedOnly = finding({ locations: [{ file: 'lib/b.py', line: 1, role: 'related' }] });
+  relatedOnly.subject = { locations: relatedOnly.external.locations };
+  relatedOnly.external.relatedLocations = 'reference';
+  assert.deepEqual(findingModules(relatedOnly, fileModule), ['lib'], 'a finding without a primary location keeps its related owners');
+
+  // As imported from a SARIF result whose primary is a logical symbol: the
+  // importer keeps only the related file, but nativeLocations records the primary.
+  const logicalPrimary = finding({ locations: [{ file: 'lib/b.py', line: 1, role: 'related' }] });
+  logicalPrimary.subject = { locations: logicalPrimary.external.locations };
+  logicalPrimary.external.origin = { nativeLocations: [
+    { logicalLocations: [{ fullyQualifiedName: 'app.Controller.call' }], role: 'primary' },
+    { path: 'lib/b.py', line: 1, role: 'related' },
+  ] };
+  assert.deepEqual(findingModules(logicalPrimary, fileModule), ['lib'], 'owner keeps today\'s behavior');
+  logicalPrimary.external.relatedLocations = 'reference';
+  assert.deepEqual(findingModules(logicalPrimary, fileModule), [], 'an unresolved primary is not replaced by the related target');
+  const unresolved = overlay([logicalPrimary]);
+  assert.deepEqual(unresolved.findings[0].componentIds, []);
+  assert.ok(unresolved.components.every(component => component.findings.length === 0));
+  assert.equal(unresolved.findings.length, 1, 'the finding stays in the global results');
+});
+
+test('external map: reference ownership keeps related files as embedded source evidence', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-external-map-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const file of Object.keys(graph.fileModules)) {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), 'pass\n');
+  }
+  const locations = [{ file: 'app/a.py', line: 1 }, { file: 'lib/b.py', line: 1, role: 'related' }];
+  const f = finding({ locations });
+  f.subject.locations = locations;
+  f.external.relatedLocations = 'reference';
+  const result = buildOverlay({ ir, graph, facts, findings: [f], html, sourceRoot: root, run: {} });
+  const data = JSON.parse(result.html.match(/id="bauify-analysis">([\s\S]*?)<\/script>/)[1]);
+  assert.deepEqual(data.findings[0].componentIds, ['app']);
+  assert.ok(data.snippets['lib/b.py'], 'the related file is still embedded for the finding panel');
 });

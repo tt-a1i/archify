@@ -90,6 +90,18 @@ test('external task: exported JSON and Markdown keep rule, source, related posit
   assert.match(markdown, /re-reading a previous report is not a new tool run/);
 });
 
+test('external task: reference ownership keeps related locations as read-only context', (t) => {
+  const run = capturedRun(t);
+  // The diagram ignores related locations of a reference source; tasks must still read them.
+  run.diagnostic.external.locations[1].role = 'related';
+  run.diagnostic.external.relatedLocations = 'reference';
+  const task = buildTask({ ...run, ids: [ID] });
+  assert.deepEqual(schemaErrors('ai-task', task), []);
+  assert.deepEqual(task.locations.map((l) => [l.file, l.role]), [['worker.py', undefined], ['main.ts', 'related']]);
+  assert.match(task.locations[1].note, /without treating it as a modification target/);
+  assert.equal(task.findings[0].external.relatedLocations, 'reference');
+});
+
 test('external task batches reuse captured facts without sharing supplemental evidence between tasks', (t) => {
   const run = capturedRun(t);
   const second = { ...run.diagnostic, id: 'CONV-abcdef123456', message: 'A second imported claim.' };
