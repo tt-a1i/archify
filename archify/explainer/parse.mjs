@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { chartSeriesPlan } from './chart-series.mjs';
 import { compileExplainerDiagram } from './diagrams.mjs';
+import { parseInline } from './inline.mjs';
 
 const TYPES = new Set(['architecture','workflow','sequence','dataflow','lifecycle','erd','class','tree','timeline','waterfall']);
 const ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
@@ -11,6 +12,17 @@ const rowLabel = value => {
   const match = value.match(/^(.*?)\s+\{#([^}\s]+)\}$/u);
   return match ? {label:match[1].trim(),id:match[2]} : {label:value};
 };
+// Label text with each code span and link destination masked as one opaque character.
+// Masking keeps the span's boundary, so text on either side cannot join into a tag,
+// while a code span inside a tag's verdict still counts as verdict content.
+const OPAQUE = '\uFFFC';
+const badgeScanText = tokens => tokens.map(token => {
+  if (token.type === 'text') return token.value;
+  if (token.type === 'code') return OPAQUE;
+  if (token.type === 'link') return `[${token.label}]${OPAQUE}`;
+  const marker = token.type === 'strong' ? '**' : '*';
+  return marker + badgeScanText(token.children) + marker;
+}).join('');
 
 /** Restricted author syntax; canonical JSON uses the same model and source locations.
  * Failures return document:null and repairable diagnostics; no partial document is delivered.
@@ -296,7 +308,7 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
           else Object.assign(block,select(a,['title']),{data:{path:a.data,kind,x:a.x,y,...(a.unit?{unit:a.unit}:{}),...(plan?.horizontal?{orientation:'horizontal'}:{}),...(plan?.ok&&series!==undefined?{series}:{})}});
           break;
         }
-        case 'comparison':rowWidth(rows,2,500,type);if(a.label)block.labelColumn=a.label;block.columns=csv(a.columns);block.rows=rows.map(r=>({...rowLabel(r.cells[0]),cells:r.cells.slice(1).map(assessment)}));break;
+        case 'comparison':rowWidth(rows,2,500,type);if(a.label)block.labelColumn=a.label;block.columns=csv(a.columns);block.rows=rows.map(comparisonRow);break;
       }
       if (['metric','code','image','chart'].includes(type)&&rows.length)fail(at+1,type,'This component accepts header arguments only.',`@${type} ${allowed.filter(k=>k!=='id').map(k=>`${k}=...`).join(' ')}`);
       if(type!=='diff')for(const row of rows)for(const text of row.cells)unsupported(text,row.line+1,type);
@@ -306,6 +318,13 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
         const pointer=`/panels/${panelIndex}/blocks/${panel.blocks.length-1}/text`;
         sourceMap[pointer]=literalStart!==undefined?locate(starts[literalStart]??sourceText.length,(starts[literalStart]??sourceText.length)+literal.length):descriptor(rows[0]?.line??at,cursor);
       }
+    }
+    function comparisonRow({cells,line}) {
+      const label = rowLabel(cells[0]);
+      if (/\{(?:good|caution|bad)(?::[^}]+)?\}/u.test(badgeScanText(parseInline(label.label).tokens))) {
+        fail(line+1,'comparison','Column 0 is the row label column; assessment tags belong in comparison columns 1+.','| Status | Ready {good:On time} |');
+      }
+      return {...label,cells:cells.slice(1).map(assessment)};
     }
     function assessment(text) {
       // Citations may follow the assessment; they stay with the cell text.
@@ -343,7 +362,7 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
         const rows=[];while(cursor<lines.length&&lines[cursor].trim().startsWith('|')){rows.push({cells:cells(lines[cursor],cursor),line:cursor});cursor++;}
         if(rows.length<3||!rows[1].cells.every(cell=>/^:?-{3,}:?$/u.test(cell)))fail(at+1,'comparison','A Markdown table needs a header, separator and data rows.','| Criterion | A | B |\n| --- | --- | --- |\n| Cost | Low {good} | High {bad} |');
         const columns=rows[0]?.cells.slice(1)||[];const data=rows.slice(2);for(const r of data)if(r.cells.length!==columns.length+1)fail(r.line+1,'comparison','All table rows must match the header width.','| Cost | Low {good} | High {bad} |');
-        addBlock({type:'comparison',...(rows[0]?.cells[0]?{labelColumn:rows[0].cells[0]}:{}),columns,rows:data.map(r=>({...rowLabel(r.cells[0]),cells:r.cells.slice(1).map(assessment)}))},at,cursor,data);continue;
+        addBlock({type:'comparison',...(rows[0]?.cells[0]?{labelColumn:rows[0].cells[0]}:{}),columns,rows:data.map(comparisonRow)},at,cursor,data);continue;
       }
       const list=trimmed.match(/^(?:([-*+])|(\d+)\.)\s+(.+)$/u);
       if(list) {
