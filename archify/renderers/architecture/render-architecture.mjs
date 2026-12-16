@@ -12,7 +12,7 @@ export async function renderFile() {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const layoutJsonMode = runtime.argv.includes('--layout-json');
   const cliArgs = runtime.argv.filter((arg) => arg !== '--layout-json');
-  const { diagram: arch, template, outPath, sourceEvidence } = await loadDiagramWithBrandMarks({
+  const { diagram: arch, template, outPath, sourceEvidence, sourceWarnings } = await loadDiagramWithBrandMarks({
     rendererDir: __dirname,
     diagramType: 'architecture',
     defaultExample: 'web-app.architecture.json',
@@ -43,6 +43,7 @@ export async function renderFile() {
   } else {
     const svg = validate();
     writeDiagram({
+      warnings: sourceWarnings,
       outPath,
       template,
       diagramType: 'architecture',

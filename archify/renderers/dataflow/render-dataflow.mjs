@@ -11,7 +11,7 @@ import { sameEntry } from '../shared/path-semantics.mjs';
 export async function renderFile() {
   const runtime = rendererContext() ?? process;
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const { diagram: dataflow, template, outPath, sourceEvidence } = await loadDiagramWithBrandMarks({
+  const { diagram: dataflow, template, outPath, sourceEvidence, sourceWarnings } = await loadDiagramWithBrandMarks({
     rendererDir: __dirname,
     diagramType: 'dataflow',
     defaultExample: 'product-analytics.dataflow.json',
@@ -46,7 +46,7 @@ export async function renderFile() {
   if (runtime.argv.includes('--layout-json')) {
     runtime.stdout.write(JSON.stringify(layoutReportFromSvg(svg, 'dataflow'), null, 2) + '\n');
   } else {
-    writeDiagram({ ...artifact, outPath, svg, layoutReport: () => layoutReportFromSvg(svg, 'dataflow') });
+    writeDiagram({ ...artifact, outPath, warnings: sourceWarnings, svg, layoutReport: () => layoutReportFromSvg(svg, 'dataflow') });
   }
 }
 

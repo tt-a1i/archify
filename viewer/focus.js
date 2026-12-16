@@ -195,6 +195,7 @@
         }
         var result = reachabilityFor(activeIds[0], direction);
         if (!result || result.nodeIds.length <= 1) return false;
+        if (pinnedRelationshipKey) renderPassport(activeIds[0], svg.querySelector('[data-focus-selected]'));
         clearRelationshipPreview({ clearPin: true });
         clearReachability({ updateUrl: false });
         reachabilityMode = direction;
@@ -348,21 +349,22 @@
         element.textContent = normalized;
         element.hidden = !normalized;
       }
-      function renderSourceEvidence(id) {
+      function renderSourceEvidence(sources) {
         evidenceLinks.textContent = '';
         repositoryLink.removeAttribute('href');
         repositoryLink.removeAttribute('aria-label');
         repositoryLink.textContent = '';
-        var sources = Archify.sourceEvidence.node(id);
         var repository = Archify.sourceEvidence.repository();
         if (!repository || !sources.length) {
           evidence.hidden = true;
           return;
         }
-        repositoryLink.textContent = repository.label + ' @ ' + repository.shortRevision;
+        var revision = sources[0].revision || repository.revision;
+        var shortRevision = revision.slice(0, 7);
+        repositoryLink.textContent = repository.label + ' @ ' + shortRevision;
         if (repository.href) {
-          repositoryLink.href = repository.href;
-          repositoryLink.setAttribute('aria-label', viewerText('viewer.passport.repository.open', { revision: repository.revision }));
+          repositoryLink.href = repository.href.replace(repository.revision, revision);
+          repositoryLink.setAttribute('aria-label', viewerText('viewer.passport.repository.open', { revision: revision }));
         }
         evidence.title = viewerText('viewer.passport.verificationScope');
         sources.forEach(function (source) {
@@ -373,7 +375,7 @@
             link.target = '_blank';
             link.rel = 'noopener noreferrer';
             link.referrerPolicy = 'no-referrer';
-            link.setAttribute('aria-label', viewerText('viewer.passport.source.open', { path: source.path, revision: repository.shortRevision }));
+            link.setAttribute('aria-label', viewerText('viewer.passport.source.open', { path: source.path, revision: shortRevision }));
           }
           var name = document.createElement('strong');
           name.textContent = source.label || source.path.split('/').pop() || source.path;
@@ -611,11 +613,51 @@
       function toggleExplanation() {
         return chip.getAttribute('data-explaining') === 'true' ? !closeExplanation() : openExplanation();
       }
+      // One read-only preview for keyboard and pointer exploration. The
+      // selected claim remains scrollable in the passport after activation.
+      var detailPreview;
+      function previewDetail(element) {
+        var value = element && (element.getAttribute('data-node-detail') || element.getAttribute('data-edge-detail') || element.getAttribute('aria-description'));
+        if (!value) {
+          if (detailPreview) detailPreview.hidden = true;
+          return;
+        }
+        if (!detailPreview) {
+          detailPreview = document.createElement('div');
+          detailPreview.className = 'claim-preview';
+          detailPreview.setAttribute('aria-hidden', 'true');
+          document.body.appendChild(detailPreview);
+        }
+        detailPreview.textContent = value;
+        detailPreview.hidden = false;
+      }
+      if (svg.querySelector('[data-node-detail],[data-edge-detail]')) {
+        ['pointerover', 'focusin'].forEach(function (event) {
+          svg.addEventListener(event, function (e) {
+            previewDetail(e.target.closest('[data-node-detail],[data-edge-detail]'));
+          });
+        });
+        ['pointerout', 'focusout'].forEach(function (event) {
+          svg.addEventListener(event, function () { previewDetail(null); });
+        });
+        nodes().forEach(function (node) {
+          if (node.hasAttribute('data-node-detail')) node.setAttribute('aria-description', node.getAttribute('data-node-detail'));
+        });
+      }
+      function showClaim(node, edge) {
+        var caption = node && node.getAttribute('data-node-sublabel');
+        var value = edge ? edge.getAttribute('data-edge-detail') : node.getAttribute('data-node-detail');
+        detail.classList.toggle('has-claim', !!value);
+        if (value) detail.setAttribute('tabindex', '0');
+        else detail.removeAttribute('tabindex');
+        detail.scrollTop = 0;
+        setPassportValue(detail, [caption, value && caption !== value && !(caption || '').endsWith(' — ' + value) ? value : ''].filter(Boolean).join('\n'));
+      }
       function renderPassport(id, node) {
         closeExplanation({ restoreFocus: false });
         clearPayload();
         if (explainBtn) explainBtn.hidden = !explanationFor(id);
-        setPassportValue(detail, node.getAttribute('data-node-sublabel'));
+        showClaim(node);
         setPassportValue(kind, viewerKindLabel(node.getAttribute('data-node-kind') || 'node'));
         setPassportValue(context, node.getAttribute('data-node-context'));
         setPassportValue(tag, node.getAttribute('data-node-tag'));
@@ -623,7 +665,7 @@
         semanticId.textContent = id;
         semanticId.hidden = false;
         renderDrilldowns(node);
-        renderSourceEvidence(id);
+        renderSourceEvidence(Archify.sourceEvidence.node(id));
       }
       /**
        * 仅允许同目录文件名.html（可选 ?query / #fragment）。
@@ -791,6 +833,7 @@
             from: from,
             to: to,
             direction: direction,
+            detail: edge.getAttribute('data-edge-detail'),
             neighborId: neighborId,
             neighborLabel: neighbor ? nodeLabel(neighbor, neighborId) : neighborId,
             label: edgeLabel || viewerText(direction === 'loop'
@@ -1077,6 +1120,7 @@
         if (directPreviewTimer) window.clearTimeout(directPreviewTimer);
         directPreviewTimer = null;
         removeRelationshipPulse();
+        if (activeRelationshipPreview) previewDetail(null);
         activeRelationshipPreview = null;
         svg.removeAttribute('data-relationship-preview-active');
         svg.removeAttribute('data-relationship-direct-active');
@@ -1126,6 +1170,7 @@
         });
         button.setAttribute('data-preview-active', 'true');
         if (!chip.hidden && options.direct !== true) chip.setAttribute('data-relationship-previewing', 'true');
+        if (button.hasAttribute('aria-description')) previewDetail(button);
         activeRelationshipPreview = button;
         renderRelationshipPulse(key);
         placeRelationshipLens();
@@ -1200,6 +1245,11 @@
         });
         revealPinnedRelationship(record);
         renderPayload(record);
+        previewDetail(null);
+        showClaim(null, record.edge);
+        var authoredKey = record.edge.getAttribute('data-edge-authored-index') || record.key;
+        renderSourceEvidence(Archify.sourceEvidence.relationship(authoredKey));
+        placeRelationshipLens();
         if (options.updateUrl !== false && record.id) {
           try { history.replaceState(null, '', location.pathname + location.search + '#relation=' + encodeURIComponent(record.id)); } catch (_) {}
         }
@@ -1235,6 +1285,8 @@
           target.setAttribute('tabindex', index === 0 ? '0' : '-1');
           target.setAttribute('aria-pressed', 'false');
           target.setAttribute('aria-describedby', relationshipHelp.id);
+          var claim = record.edge.getAttribute('data-edge-detail');
+          if (claim) target.setAttribute('aria-description', claim);
           var description = viewerText('viewer.passport.relationship.inspect', {
             index: index + 1,
             total: records.length,
@@ -1379,6 +1431,7 @@
             button.setAttribute('data-relationship-key', relationship.key);
             button.setAttribute('data-relationship-from', relationship.from);
             button.setAttribute('data-relationship-to', relationship.to);
+            if (relationship.detail) button.setAttribute('aria-description', relationship.detail);
             if (relationship.id) button.setAttribute('data-relationship-id', relationship.id);
             button.setAttribute('aria-label', viewerText('viewer.passport.relationship.row', {
               group: group.label,

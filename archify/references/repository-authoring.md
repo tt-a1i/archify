@@ -12,12 +12,13 @@ fact has supporting source evidence.
    userinfo (including usernames, passwords, and tokens) before recording the
    origin or placing it in the candidate. Preserve its transport, port, path and
    `.git` suffix; do not rewrite an internal SSH origin as HTTPS. Pin the credential-free URL and
-   forty-character revision in `meta.repository`. Use `link_mode: "local-only"`
-   for an SSH origin, unsupported forge, intentionally local-only source links,
-   or a local fixture whose HTTPS URL is only a repository identity; retain the
-   URL and revision. Web links require a supported GitHub, Gitee, or GitLab HTTPS
-   origin; GitHub, Gitee, gitlab.com, and a self-managed GitLab host declared with
-   `provider: "gitlab"` match their SSH origin on the same host. If the
+   forty-character revision in `meta.repository`. Standard SSH (port 22 or
+   `git@host:path`) and HTTPS on github.com, gitee.com and gitlab.com produce
+   pinned HTTPS links, including nested GitLab groups. Self-managed GitLab
+   requires an HTTPS URL and `provider: "gitlab"` for web links.
+   Use `link_mode: "local-only"` for self-managed SSH, HTTP, non-standard ports,
+   unsupported forges, or when links should stay private. Retain the URL and
+   revision even for a local fixture. If the
    worktree is dirty, note the changed paths in your reply; the candidate has no field for them. Repository evidence is verified
    against committed bytes at the pinned revision, not working-tree edits:
    inspect a clean checkout at that revision for any cited changed path. Do not
@@ -116,10 +117,17 @@ the affected entry points, configuration, dependencies, and evidence.
 Only the primary elements carry `sources`, at most three ranges each:
 Architecture components, Workflow, Dataflow and Tree nodes, Sequence
 participants, Lifecycle states, ERD entities, Class types, Timeline events and
-Waterfall spans. Relationships, messages, flows and transitions have none: cite
-the call, write or transition site on the element that owns it (the caller, the
-writer, the state being left) and keep further evidence in a note or card. A
-folder node cites its own README or entry file, or else the file that defines
+Waterfall spans. Include at least one verified node source. Explicit relationships
+can carry their own `citations` in the same format, up to three per arrow.
+Cite the actual call, write or transition site. Pin the arrow in the Viewer to
+read its `detail` and inspect its sources. For a cited element with `detail`,
+backtick-quoted symbols in the claim must appear in the cited lines or match a
+cited path. Timeline events and Waterfall spans retain their free-form
+`detail` prose and are exempt from this symbol check.
+A comment-only or blank range in recognized code can trigger an
+advisory warning. Check the implementation before relying on that range.
+
+A folder node cites its own README or entry file, or else the file that defines
 or runs it. A directory-only reference such as `{"path":"src/cli"}` is also
 accepted for a folder or source boundary. It verifies only that directory at the
 pinned revision, has no `line` or `end_line`, and links to the forge's tree view;
@@ -182,7 +190,7 @@ beside their owner, and leave filesystem stores outside a control boundary when
 the source shows a separate responsibility.
 
 Follow [Evidence and schema](authoring-defaults.md#evidence-and-schema) for
-field checks. For `meta.repository` and `sources`, inspect the `repository`
+field checks. For `meta.repository`, `sources` and `citations`, inspect the `repository`
 and `sourceReferences` definitions in [common.schema.json](../schemas/common.schema.json).
 Use repository-relative `path`, `line` and optional `end_line` for code evidence.
 

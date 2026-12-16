@@ -1930,7 +1930,7 @@ export async function renderFile() {
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const layoutJsonMode = runtime.argv.includes('--layout-json');
   const cliArgs = runtime.argv.filter((arg) => arg !== '--layout-json');
-  const { diagram, template, outPath, sourceEvidence } = loadDiagram({
+  const { diagram, template, outPath, sourceEvidence, sourceWarnings } = loadDiagram({
     rendererDir: __dirname,
     diagramType: 'class',
     defaultExample: 'payments.class.json',
@@ -1954,6 +1954,7 @@ export async function renderFile() {
   } else {
     validateClassDiagram();
     writeDiagram({
+      warnings: sourceWarnings,
       outPath,
       template,
       diagramType: 'class',
@@ -1961,6 +1962,7 @@ export async function renderFile() {
       svg: renderSvg(),
       cards: diagram.cards,
       sourceEvidence,
+      diagram,
       layoutReport: buildLayoutReport,
     });
   }

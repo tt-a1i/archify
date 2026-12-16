@@ -7,6 +7,9 @@ import path from 'node:path';
 import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startPreview } from '../archify/bin/preview.mjs';
+import { RELATIONSHIP_COLLECTIONS } from '../archify/renderers/shared/diagram-semantics.mjs';
+import { extractCanonicalSvg } from '../archify/renderers/shared/svg-bake.mjs';
+import { esc } from '../archify/renderers/shared/utils.mjs';
 import { validateSchema } from '../archify/renderers/shared/validator.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -181,21 +184,32 @@ for (const [typeIndex, shape] of TYPES.entries()) {
 
   test(`${type} repository evidence is revision-verified, receipt-backed, and keyed by node id`, async (t) => {
     const data = fixture(t, shape);
+    const edge = data.diagram[RELATIONSHIP_COLLECTIONS[type]]?.[0];
+    data.node.detail = '实际条件 <raw> & "quoted" $&';
+    // Existing v1 event and span prose can quote terms absent from the cited file.
+    if (type === 'timeline' || type === 'waterfall') data.node.detail += ' Incident `sev-2`';
+    if (edge) {
+      edge.detail = 'Proceed only when x < 3';
+      edge.citations = [{ path: 'src/router.js', line: 2 }];
+    }
+    data.write();
     const output = path.join(data.root, `verified.${type}.html`);
     const result = await runFast(['deliver', type, data.input, output, '--repo-root', data.root, '--json']);
     assert.equal(result.status, 0, result.stderr || result.stdout);
 
-    assert.deepEqual(JSON.parse(result.stdout).evidence, {
+    const receipt = JSON.parse(result.stdout);
+    assert.equal(receipt.ok, true);
+    assert.deepEqual(receipt.evidence, {
       verified: true,
       repository: 'https://github.com/example/evidence-repo',
       revision: data.revision,
-      references: 2,
+      references: edge ? 3 : 2,
     });
 
     const html = fs.readFileSync(output, 'utf8');
     const evidence = evidencePayload(html);
     assert.equal(evidence.verified, true);
-    assert.equal(evidence.referenceCount, 2);
+    assert.equal(evidence.referenceCount, edge ? 3 : 2);
     assert.equal(evidence.repository.shortRevision, data.revision.slice(0, 7));
     assert.deepEqual(Object.keys(evidence.nodes), [first]);
     assert.equal(evidence.nodes[first].length, 2);
@@ -209,7 +223,25 @@ for (const [typeIndex, shape] of TYPES.entries()) {
     assert.match(html, new RegExp(`data-node-id="${first}"`));
     assert.doesNotMatch(html, /Archify\.sourceEvidence\.installBeacons\(\)|classList\.add\('source-evidence-beacon'\)/);
 
-    const svg = html.match(/<svg\b[\s\S]*?<\/svg>/)?.[0] || '';
+    const svg = extractCanonicalSvg(html);
+    const description = svg.match(/<desc id="archify-diagram-description">([\s\S]*?)<\/desc>/)[1];
+    assert.ok(description.includes(esc(data.node.detail)));
+    assert.ok(svg.includes('data-node-detail="' + esc(data.node.detail) + '"'));
+    if (edge) {
+      assert.ok(description.includes(esc(edge.detail)));
+      const marked = svg.match(/<[^<>]* data-edge-detail="[^"]+"[^<>]*>/g) ?? [];
+      assert.ok(marked.length);
+      for (const tag of marked) {
+        assert.ok(tag.includes('data-edge-detail="' + esc(edge.detail) + '"'));
+        assert.ok(tag.includes('data-edge-from="' + edge.from + '"'));
+        assert.ok(tag.includes('data-edge-to="' + edge.to + '"'));
+        if (edge.id) assert.ok(tag.includes('data-edge-id="' + edge.id + '"'));
+      }
+      assert.equal(evidence.claims[1].sources[0].line, 2);
+    }
+    for (const text of svg.match(/<text\b[^>]*>[\s\S]*?<\/text>/g)) {
+      assert.doesNotMatch(text, /实际条件|Proceed only/);
+    }
     assert.doesNotMatch(svg, /src\/router\.js|github\.com\/example\/evidence-repo|source-evidence/);
   });
 
@@ -457,4 +489,28 @@ test('workflow migration verifies and preserves pinned source evidence before re
   assert.equal(invalid.status, 1);
   assert.match(invalid.stdout, /repository-evidence\/line-out-of-range/);
   assert.deepEqual(fs.readFileSync(output), trusted);
+});
+
+test('a relationship claim binds label and detail to the same pinned ranges', async t => {
+  const data = fixture(t, TYPES[0]);
+  const edge = data.diagram.connections[0];
+  edge.label = '`route`';
+  edge.detail = 'Use `store` only after routing';
+  edge.citations = [{ path: 'src/router.js', line: 1 }];
+  const output = path.join(data.root, 'claims.html');
+  async function deliver() {
+    data.write();
+    return runFast(['deliver', 'architecture', data.input, output, '--repo-root', data.root, '--json']);
+  }
+  const missing = await deliver();
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stdout, /repository-evidence\/uncited-symbol/);
+  edge.citations.push({ path: 'src/store.js', line: 1 });
+  const valid = await deliver();
+  assert.equal(valid.status, 0, valid.stdout);
+  const evidence = evidencePayload(fs.readFileSync(output, 'utf8'));
+  assert.equal(evidence.claims[0].text, edge.label + ' — ' + edge.detail);
+  assert.equal(evidence.claims[0].sources.length, 2);
+  edge.citations[0].line = 2;
+  assert.match((await deliver()).stdout, /repository-evidence\/uncited-symbol/);
 });

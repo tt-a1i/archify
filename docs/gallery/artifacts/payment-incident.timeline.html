@@ -2888,6 +2888,28 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       text-align: center;
     }
 
+    .semantic-passport-detail.has-claim,
+    .claim-preview {
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+      color: var(--text);
+      font-size: max(12px, 0.8rem);
+      line-height: 1.5;
+      max-height: 30vh;
+      overflow: auto;
+    }
+    .claim-preview {
+      position: fixed;
+      inset-inline-end: 1rem;
+      bottom: 1rem;
+      max-width: min(32rem, 85vw);
+      padding: 0.75rem;
+      background: var(--panel);
+      border: 1px solid var(--text-muted);
+      border-radius: 0.6rem;
+      z-index: 50;
+      pointer-events: none;
+    }
     /* Diagram Guide keeps the artifact's growing reader vocabulary
        discoverable without widening the permanent control bar. It derives
        honest counts at runtime and delegates every action to an existing
@@ -7491,7 +7513,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
          data-preset-badge-editorial-plate="ARCHIFY / PLATE 04">
       <svg viewBox="0 0 1123 494" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-motion-choreography="sweep" data-timeline-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5">
         <title id="archify-diagram-title">Payment failure incident</title>
-        <desc id="archify-diagram-description">Illustrative incident: release, monitoring, and response events on one clock.</desc>
+        <desc id="archify-diagram-description">Illustrative incident: release, monitoring, and response events on one clock.
+deploy · Deploy v2.4 — New version starts serving payment requests.
+alert · Payment failure alert — Error rate on /pay rises above the paging threshold.
+rollback · Start rollback — On-call decides to return to v2.3.
+recovered · Metrics recovered — Payment success rate back to baseline.
+closed · Incident closed — Stability confirmed; response ends.</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -7612,7 +7639,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <circle data-detail="context" cx="1009" cy="356" r="6.5" class="tl-pin tl-pin-messagebus"/>
 
         <!-- Events in time order -->
-        <g id="node-deploy" data-node-id="deploy" data-node-label="Deploy v2.4" tabindex="0" role="button" aria-label="Focus Deploy v2.4, New version starts serving payment requests., Release › 10-01 10:00:00 UTC+08:00" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="New version starts serving payment requests." data-node-context="Release › 10-01 10:00:00 UTC+08:00" data-timeline-at="2026-10-01T10:00:00+08:00" data-timeline-ms="1790820000000" data-timeline-x="221">
+        <g id="node-deploy" data-node-id="deploy" data-node-detail="New version starts serving payment requests." data-node-label="Deploy v2.4" tabindex="0" role="button" aria-label="Focus Deploy v2.4, New version starts serving payment requests., Release › 10-01 10:00:00 UTC+08:00" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="New version starts serving payment requests." data-node-context="Release › 10-01 10:00:00 UTC+08:00" data-timeline-at="2026-10-01T10:00:00+08:00" data-timeline-ms="1790820000000" data-timeline-x="221">
           <title>Deploy v2.4 · New version starts serving payment requests. · Release › 10-01 10:00:00 UTC+08:00</title>
           <rect x="165.5" y="152" width="111" height="46" rx="7" class="c-mask"/>
           <rect x="165.5" y="152" width="111" height="46" rx="7" class="c-frontend tl-card" data-animate="node" style="--step:0" stroke-width="1"/>
@@ -7621,7 +7648,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <text data-node-label="" class="t-primary" font-size="12.5" font-weight="650"><tspan x="179.5" y="191">Deploy v2.4</tspan></text>
           <circle cx="221" cy="136" r="4.75" class="t-frontend"/>
         </g>
-        <g id="node-alert" data-node-id="alert" data-node-label="Payment failure alert" tabindex="0" role="button" aria-label="Focus Payment failure alert, Error rate on /pay rises above the paging threshold., Monitoring › 10-01 10:05:00 UTC+08:00" aria-pressed="false" data-node-kind="security" data-node-sublabel="Error rate on /pay rises above the paging threshold." data-node-context="Monitoring › 10-01 10:05:00 UTC+08:00" data-timeline-at="2026-10-01T10:05:00+08:00" data-timeline-ms="1790820300000" data-timeline-x="418">
+        <g id="node-alert" data-node-id="alert" data-node-detail="Error rate on /pay rises above the paging threshold." data-node-label="Payment failure alert" tabindex="0" role="button" aria-label="Focus Payment failure alert, Error rate on /pay rises above the paging threshold., Monitoring › 10-01 10:05:00 UTC+08:00" aria-pressed="false" data-node-kind="security" data-node-sublabel="Error rate on /pay rises above the paging threshold." data-node-context="Monitoring › 10-01 10:05:00 UTC+08:00" data-timeline-at="2026-10-01T10:05:00+08:00" data-timeline-ms="1790820300000" data-timeline-x="418">
           <title>Payment failure alert · Error rate on /pay rises above the paging threshold. · Monitoring › 10-01 10:05:00 UTC+08:00</title>
           <rect x="323" y="262" width="190" height="46" rx="7" class="c-mask"/>
           <rect x="323" y="262" width="190" height="46" rx="7" class="c-security tl-card" data-animate="node" style="--step:1" stroke-width="1"/>
@@ -7630,7 +7657,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <text data-node-label="" class="t-primary" font-size="12.5" font-weight="650"><tspan x="337" y="301">Payment failure alert</tspan></text>
           <circle cx="418" cy="246" r="4.75" class="t-security"/>
         </g>
-        <g id="node-rollback" data-node-id="rollback" data-node-label="Start rollback" tabindex="0" role="button" aria-label="Focus Start rollback, On-call decides to return to v2.3., Response › 10-01 10:10:00 UTC+08:00" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="On-call decides to return to v2.3." data-node-context="Response › 10-01 10:10:00 UTC+08:00" data-timeline-at="2026-10-01T10:10:00+08:00" data-timeline-ms="1790820600000" data-timeline-x="615">
+        <g id="node-rollback" data-node-id="rollback" data-node-detail="On-call decides to return to v2.3." data-node-label="Start rollback" tabindex="0" role="button" aria-label="Focus Start rollback, On-call decides to return to v2.3., Response › 10-01 10:10:00 UTC+08:00" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="On-call decides to return to v2.3." data-node-context="Response › 10-01 10:10:00 UTC+08:00" data-timeline-at="2026-10-01T10:10:00+08:00" data-timeline-ms="1790820600000" data-timeline-x="615">
           <title>Start rollback · On-call decides to return to v2.3. · Response › 10-01 10:10:00 UTC+08:00</title>
           <rect x="547.5" y="372" width="135" height="46" rx="7" class="c-mask"/>
           <rect x="547.5" y="372" width="135" height="46" rx="7" class="c-messagebus tl-card" data-animate="node" style="--step:2" stroke-width="1"/>
@@ -7639,7 +7666,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <text data-node-label="" class="t-primary" font-size="12.5" font-weight="650"><tspan x="561.5" y="411">Start rollback</tspan></text>
           <circle cx="615" cy="356" r="4.75" class="t-messagebus"/>
         </g>
-        <g id="node-recovered" data-node-id="recovered" data-node-label="Metrics recovered" tabindex="0" role="button" aria-label="Focus Metrics recovered, Payment success rate back to baseline., Monitoring › 10-01 10:15:00 UTC+08:00" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Payment success rate back to baseline." data-node-context="Monitoring › 10-01 10:15:00 UTC+08:00" data-timeline-at="2026-10-01T10:15:00+08:00" data-timeline-ms="1790820900000" data-timeline-x="812">
+        <g id="node-recovered" data-node-id="recovered" data-node-detail="Payment success rate back to baseline." data-node-label="Metrics recovered" tabindex="0" role="button" aria-label="Focus Metrics recovered, Payment success rate back to baseline., Monitoring › 10-01 10:15:00 UTC+08:00" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Payment success rate back to baseline." data-node-context="Monitoring › 10-01 10:15:00 UTC+08:00" data-timeline-at="2026-10-01T10:15:00+08:00" data-timeline-ms="1790820900000" data-timeline-x="812">
           <title>Metrics recovered · Payment success rate back to baseline. · Monitoring › 10-01 10:15:00 UTC+08:00</title>
           <rect x="733" y="262" width="158" height="46" rx="7" class="c-mask"/>
           <rect x="733" y="262" width="158" height="46" rx="7" class="c-backend tl-card" data-animate="node" style="--step:3" stroke-width="1"/>
@@ -7648,7 +7675,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <text data-node-label="" class="t-primary" font-size="12.5" font-weight="650"><tspan x="747" y="301">Metrics recovered</tspan></text>
           <circle cx="812" cy="246" r="4.75" class="t-backend"/>
         </g>
-        <g id="node-closed" data-node-id="closed" data-node-label="Incident closed" tabindex="0" role="button" aria-label="Focus Incident closed, Stability confirmed; response ends., Response › 10-01 10:20:00 UTC+08:00" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="Stability confirmed; response ends." data-node-context="Response › 10-01 10:20:00 UTC+08:00" data-timeline-at="2026-10-01T10:20:00+08:00" data-timeline-ms="1790821200000" data-timeline-x="1009">
+        <g id="node-closed" data-node-id="closed" data-node-detail="Stability confirmed; response ends." data-node-label="Incident closed" tabindex="0" role="button" aria-label="Focus Incident closed, Stability confirmed; response ends., Response › 10-01 10:20:00 UTC+08:00" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="Stability confirmed; response ends." data-node-context="Response › 10-01 10:20:00 UTC+08:00" data-timeline-at="2026-10-01T10:20:00+08:00" data-timeline-ms="1790821200000" data-timeline-x="1009">
           <title>Incident closed · Stability confirmed; response ends. · Response › 10-01 10:20:00 UTC+08:00</title>
           <rect x="937.5" y="372" width="143" height="46" rx="7" class="c-mask"/>
           <rect x="937.5" y="372" width="143" height="46" rx="7" class="c-messagebus tl-card" data-animate="node" style="--step:4" stroke-width="1"/>
@@ -9408,6 +9435,56 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             edgeMatches.reduce(function (count, match) { return count + match.elements.length; }, 0);
       }
 
+      // Only the export grows. Keep the reader's viewBox and all diagram
+      // coordinates intact, including the origin of auto-cropped diagrams.
+      function exportBounds(svg, clone) {
+        var vb = svg.viewBox.baseVal;
+        var seen = new Set();
+        var y = vb.y + vb.height;
+        var width = Math.max(vb.width, 320);
+        var measure;
+        svg.querySelectorAll('[data-node-id][data-node-detail],[data-edge-key][data-edge-detail]').forEach(function (item) {
+          var node = item.hasAttribute('data-node-id');
+          var prefix = node ? 'data-node-' : 'data-edge-';
+          var key = item.getAttribute(prefix + (node ? 'id' : 'key'));
+          if (seen.has(prefix + key)) return;
+          seen.add(prefix + key);
+          if (!measure) {
+            measure = document.createElement('canvas').getContext('2d');
+            measure.font = '13px ' + getComputedStyle(svg).fontFamily;
+          }
+          var identity = node ? key : (item.getAttribute('data-edge-id') || '#' + (Number(key) + 1)) +
+            ' · ' + item.getAttribute('data-edge-from') + ' → ' + item.getAttribute('data-edge-to');
+          var claim = [identity, item.getAttribute(prefix + 'label'), item.getAttribute(prefix + 'detail')].filter(Boolean).join(' — ');
+          y += 8;
+          function addLine(line) {
+            y += 19;
+            if (!clone) return;
+            var text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            text.setAttribute('x', vb.x + 16);
+            text.setAttribute('y', y);
+            text.style.cssText = 'white-space:pre;font-size:13px;fill:var(--text)';
+            text.textContent = line;
+            clone.appendChild(text);
+          }
+          (seen.size + '. ' + claim).split(/\r?\n/).forEach(function (paragraph) {
+            var line = '';
+            Array.from(paragraph).forEach(function (glyph) {
+              if (line && measure.measureText(line + glyph).width > width - 40) {
+                addLine(line);
+                line = '';
+              }
+              line += glyph;
+            });
+            addLine(line);
+          });
+        });
+        if (!seen.size) return vb;
+        var height = y + 16 - vb.y;
+        if (clone) clone.setAttribute('viewBox', [vb.x, vb.y, width, height].join(' '));
+        return { x: vb.x, y: vb.y, width: width, height: height };
+      }
+
       function serializeSvg(scale, opts) {
         // scale: multiplier (integer unless the figure is oversized) for intrinsic SVG pixel dimensions used by
         // the raster path. Defaults to 1 (natural size) for SVG download.
@@ -9430,7 +9507,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
 
         var canonicalStateClean = cleanExportClone(clone);
 
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg, clone);
         var finiteSvgDimensions = Number.isFinite(vb.x) && Number.isFinite(vb.y) &&
           Number.isFinite(vb.width) && Number.isFinite(vb.height) && vb.width > 0 && vb.height > 0;
         var routeStateClean = opts.routeSnapshot
@@ -9844,6 +9921,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           const kind = tone(rect, 'c-') || attr(group, 'data-node-kind') || 'external';
           const id = 'node-' + attr(group, 'data-node-id');
           const card = paintedRect(rect, id, kind, sketch ? 'hachure' : 'solid');
+          const detail = attr(group, 'data-node-detail');
+          if (detail) card.customData = { detail };
           const labels = parts.filter(el => el.tagName === 'text');
           const heading = labels.find(el => attr(el, 'data-node-label') !== null) || labels[0];
           const label = changeLabel(attr(group, 'data-change'), attr(group, 'data-node-label'), heading);
@@ -9855,7 +9934,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           // and duration. The full timing description stays on the bar.
           if (attr(group, 'data-waterfall-start') !== null && timeAxis && heading) {
             card.groupIds = ['row-' + id];
-            card.customData = { sublabel };
+            card.customData = { ...card.customData, sublabel };
             const row = box(parts.find(el => has(el, 'wf-row')));
             const x = finite(attr(heading, 'x')) - 6;
             const cell = add('rectangle', 'operation-' + id, {
@@ -9977,6 +10056,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             startArrowhead, endArrowhead, roundness: { type: 2 }, elbowed, ...edgePaint(path, group),
           });
           const label = labels[0];
+          if (key('data-edge-detail')) edge.customData = { detail: key('data-edge-detail') };
           const lines = [changeLabel(key('data-change'), key('data-edge-label'), label)];
           for (const extra of labels.slice(1)) {
             // The classification moves with the Dataflow label. Use its semantic
@@ -10263,7 +10343,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         // rasterized at target resolution natively; drawImage draws at natural
         // size — no upsampling blur.
         var svg = document.querySelector('.diagram-container svg');
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg);
         var layout = figureLayout(vb);
         var scale = pickSafeScale(layout.width, layout.height);
         var data = serializeSvg(scale, { figure: true });
@@ -10338,7 +10418,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var reachSnapshot = options.reachSnapshot || null;
         if (routeSnapshot && reachSnapshot) return Promise.reject(exportError('viewer.export.error.variantsCombined'));
         var svg = document.querySelector('.diagram-container svg');
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg);
         var sourceScale = Math.min(2, pickSafeScale(vb.width, vb.height));
         var data = serializeSvg(sourceScale, { routeSnapshot: routeSnapshot, reachSnapshot: reachSnapshot, figure: true });
         if (!data.canonicalStateClean) return Promise.reject(exportError('viewer.export.error.viewerState'));
@@ -10504,7 +10584,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
         var fps = Math.max(1, Number(options.fps) || MOTION_FPS);
         var svg = document.querySelector('.diagram-container svg');
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg);
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
         var governor = Archify.motionGovernor;
@@ -11944,6 +12024,14 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (parsed && parsed.verified === true && parsed.repository && parsed.nodes) payload = parsed;
         } catch (_) {}
       }
+      // Claim keys are authored relationship indices, including parallel
+      // arrows without IDs. Node claims never enter this index.
+      var relationships = new Map();
+      if (payload && Array.isArray(payload.claims)) payload.claims.forEach(function (claim) {
+        if (claim && typeof claim.edgeKey === 'string' && Array.isArray(claim.sources)) {
+          relationships.set(claim.edgeKey, claim.sources);
+        }
+      });
       // Keep verified evidence discoverable to screen readers without adding
       // visual marks. Restore first so repeated initialization never appends
       // another count or retains one after evidence becomes unavailable.
@@ -11967,6 +12055,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       return {
         available: function () { return Boolean(payload); },
         repository: function () { return payload ? payload.repository : null; },
+        relationship: function (key) { return (relationships.get(String(key)) || []).slice(); },
         node: function (id) {
           var sources = payload && payload.nodes ? payload.nodes[id] : null;
           return Array.isArray(sources) ? sources.slice() : [];
@@ -12301,6 +12390,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
         var result = reachabilityFor(activeIds[0], direction);
         if (!result || result.nodeIds.length <= 1) return false;
+        if (pinnedRelationshipKey) renderPassport(activeIds[0], svg.querySelector('[data-focus-selected]'));
         clearRelationshipPreview({ clearPin: true });
         clearReachability({ updateUrl: false });
         reachabilityMode = direction;
@@ -12454,21 +12544,22 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         element.textContent = normalized;
         element.hidden = !normalized;
       }
-      function renderSourceEvidence(id) {
+      function renderSourceEvidence(sources) {
         evidenceLinks.textContent = '';
         repositoryLink.removeAttribute('href');
         repositoryLink.removeAttribute('aria-label');
         repositoryLink.textContent = '';
-        var sources = Archify.sourceEvidence.node(id);
         var repository = Archify.sourceEvidence.repository();
         if (!repository || !sources.length) {
           evidence.hidden = true;
           return;
         }
-        repositoryLink.textContent = repository.label + ' @ ' + repository.shortRevision;
+        var revision = sources[0].revision || repository.revision;
+        var shortRevision = revision.slice(0, 7);
+        repositoryLink.textContent = repository.label + ' @ ' + shortRevision;
         if (repository.href) {
-          repositoryLink.href = repository.href;
-          repositoryLink.setAttribute('aria-label', viewerText('viewer.passport.repository.open', { revision: repository.revision }));
+          repositoryLink.href = repository.href.replace(repository.revision, revision);
+          repositoryLink.setAttribute('aria-label', viewerText('viewer.passport.repository.open', { revision: revision }));
         }
         evidence.title = viewerText('viewer.passport.verificationScope');
         sources.forEach(function (source) {
@@ -12479,7 +12570,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             link.target = '_blank';
             link.rel = 'noopener noreferrer';
             link.referrerPolicy = 'no-referrer';
-            link.setAttribute('aria-label', viewerText('viewer.passport.source.open', { path: source.path, revision: repository.shortRevision }));
+            link.setAttribute('aria-label', viewerText('viewer.passport.source.open', { path: source.path, revision: shortRevision }));
           }
           var name = document.createElement('strong');
           name.textContent = source.label || source.path.split('/').pop() || source.path;
@@ -12717,11 +12808,51 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function toggleExplanation() {
         return chip.getAttribute('data-explaining') === 'true' ? !closeExplanation() : openExplanation();
       }
+      // One read-only preview for keyboard and pointer exploration. The
+      // selected claim remains scrollable in the passport after activation.
+      var detailPreview;
+      function previewDetail(element) {
+        var value = element && (element.getAttribute('data-node-detail') || element.getAttribute('data-edge-detail') || element.getAttribute('aria-description'));
+        if (!value) {
+          if (detailPreview) detailPreview.hidden = true;
+          return;
+        }
+        if (!detailPreview) {
+          detailPreview = document.createElement('div');
+          detailPreview.className = 'claim-preview';
+          detailPreview.setAttribute('aria-hidden', 'true');
+          document.body.appendChild(detailPreview);
+        }
+        detailPreview.textContent = value;
+        detailPreview.hidden = false;
+      }
+      if (svg.querySelector('[data-node-detail],[data-edge-detail]')) {
+        ['pointerover', 'focusin'].forEach(function (event) {
+          svg.addEventListener(event, function (e) {
+            previewDetail(e.target.closest('[data-node-detail],[data-edge-detail]'));
+          });
+        });
+        ['pointerout', 'focusout'].forEach(function (event) {
+          svg.addEventListener(event, function () { previewDetail(null); });
+        });
+        nodes().forEach(function (node) {
+          if (node.hasAttribute('data-node-detail')) node.setAttribute('aria-description', node.getAttribute('data-node-detail'));
+        });
+      }
+      function showClaim(node, edge) {
+        var caption = node && node.getAttribute('data-node-sublabel');
+        var value = edge ? edge.getAttribute('data-edge-detail') : node.getAttribute('data-node-detail');
+        detail.classList.toggle('has-claim', !!value);
+        if (value) detail.setAttribute('tabindex', '0');
+        else detail.removeAttribute('tabindex');
+        detail.scrollTop = 0;
+        setPassportValue(detail, [caption, value && caption !== value && !(caption || '').endsWith(' — ' + value) ? value : ''].filter(Boolean).join('\n'));
+      }
       function renderPassport(id, node) {
         closeExplanation({ restoreFocus: false });
         clearPayload();
         if (explainBtn) explainBtn.hidden = !explanationFor(id);
-        setPassportValue(detail, node.getAttribute('data-node-sublabel'));
+        showClaim(node);
         setPassportValue(kind, viewerKindLabel(node.getAttribute('data-node-kind') || 'node'));
         setPassportValue(context, node.getAttribute('data-node-context'));
         setPassportValue(tag, node.getAttribute('data-node-tag'));
@@ -12729,7 +12860,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         semanticId.textContent = id;
         semanticId.hidden = false;
         renderDrilldowns(node);
-        renderSourceEvidence(id);
+        renderSourceEvidence(Archify.sourceEvidence.node(id));
       }
       /**
        * 仅允许同目录文件名.html（可选 ?query / #fragment）。
@@ -12897,6 +13028,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             from: from,
             to: to,
             direction: direction,
+            detail: edge.getAttribute('data-edge-detail'),
             neighborId: neighborId,
             neighborLabel: neighbor ? nodeLabel(neighbor, neighborId) : neighborId,
             label: edgeLabel || viewerText(direction === 'loop'
@@ -13183,6 +13315,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (directPreviewTimer) window.clearTimeout(directPreviewTimer);
         directPreviewTimer = null;
         removeRelationshipPulse();
+        if (activeRelationshipPreview) previewDetail(null);
         activeRelationshipPreview = null;
         svg.removeAttribute('data-relationship-preview-active');
         svg.removeAttribute('data-relationship-direct-active');
@@ -13232,6 +13365,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         });
         button.setAttribute('data-preview-active', 'true');
         if (!chip.hidden && options.direct !== true) chip.setAttribute('data-relationship-previewing', 'true');
+        if (button.hasAttribute('aria-description')) previewDetail(button);
         activeRelationshipPreview = button;
         renderRelationshipPulse(key);
         placeRelationshipLens();
@@ -13306,6 +13440,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         });
         revealPinnedRelationship(record);
         renderPayload(record);
+        previewDetail(null);
+        showClaim(null, record.edge);
+        var authoredKey = record.edge.getAttribute('data-edge-authored-index') || record.key;
+        renderSourceEvidence(Archify.sourceEvidence.relationship(authoredKey));
+        placeRelationshipLens();
         if (options.updateUrl !== false && record.id) {
           try { history.replaceState(null, '', location.pathname + location.search + '#relation=' + encodeURIComponent(record.id)); } catch (_) {}
         }
@@ -13341,6 +13480,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           target.setAttribute('tabindex', index === 0 ? '0' : '-1');
           target.setAttribute('aria-pressed', 'false');
           target.setAttribute('aria-describedby', relationshipHelp.id);
+          var claim = record.edge.getAttribute('data-edge-detail');
+          if (claim) target.setAttribute('aria-description', claim);
           var description = viewerText('viewer.passport.relationship.inspect', {
             index: index + 1,
             total: records.length,
@@ -13485,6 +13626,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             button.setAttribute('data-relationship-key', relationship.key);
             button.setAttribute('data-relationship-from', relationship.from);
             button.setAttribute('data-relationship-to', relationship.to);
+            if (relationship.detail) button.setAttribute('aria-description', relationship.detail);
             if (relationship.id) button.setAttribute('data-relationship-id', relationship.id);
             button.setAttribute('aria-label', viewerText('viewer.passport.relationship.row', {
               group: group.label,
@@ -16803,7 +16945,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function itemFor(node) {
         var id = node.getAttribute('data-node-id');
         var label = node.getAttribute('data-node-label') || (node.getAttribute('aria-label') || id).replace(/^Focus\s+/, '');
-        var text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+        var text = [node.textContent, node.getAttribute('data-node-detail')].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
         var sublabel = node.getAttribute('data-node-sublabel') || '';
         var context = node.getAttribute('data-node-context') || '';
         var tag = node.getAttribute('data-node-tag') || '';
@@ -16829,6 +16971,16 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
 
       var items = Array.from(svg.querySelectorAll('[data-node-id]'), itemFor);
+      var detailedEdges = new Map();
+      svg.querySelectorAll('[data-edge-key][data-edge-detail]').forEach(function (edge) {
+        var key = edge.getAttribute('data-edge-key');
+        var endpoints = edge.getAttribute('data-edge-from') + ' → ' + edge.getAttribute('data-edge-to');
+        var label = edge.getAttribute('data-edge-label') || endpoints;
+        var id = '#' + (edge.getAttribute('data-edge-id') || (Number(key) + 1));
+        var value = edge.getAttribute('data-edge-detail');
+        detailedEdges.set(id, { id: id, key: key, label: label, type: 'relationship', links: 1,
+          sublabel: value, context: endpoints, search: [label, id, endpoints, value].join(' ').toLowerCase() });
+      });
       function refreshNode(node) {
         var index = items.findIndex(item => item.node === node);
         if (index < 0) return;
@@ -16852,7 +17004,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
 
       function availableItems() {
-        if (!context.allowedIds) return items.slice();
+        if (!context.allowedIds) return context.kind === 'focus' ? items.concat(Array.from(detailedEdges.values())) : items.slice();
         return items.filter(function (item) { return context.allowedIds.indexOf(item.id) !== -1; });
       }
 
@@ -16865,6 +17017,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
 
       function select(id) {
+        var edge = detailedEdges.get(id);
+        if (edge && context.kind === 'focus') {
+          close({ restoreFocus: false });
+          return Archify.focus.inspectRelationship(edge.key, { toggle: false });
+        }
         var item = items.find(function (candidate) { return candidate.id === id; });
         if (!item) return false;
         // The Node Index also calls select() while the Finder is closed.

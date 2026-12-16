@@ -1690,7 +1690,7 @@ ${renderLegend()}
 export async function renderFile() {
   const runtime = rendererContext() ?? process;
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const { diagram, template, outPath, sourceEvidence } = await loadDiagramWithBrandMarks({
+  const { diagram, template, outPath, sourceEvidence, sourceWarnings } = await loadDiagramWithBrandMarks({
     rendererDir: __dirname,
     diagramType: 'lifecycle',
     defaultExample: 'agent-run.lifecycle.json',
@@ -1704,6 +1704,7 @@ export async function renderFile() {
     runtime.stdout.write(JSON.stringify(layoutReportFromSvg(svg, 'lifecycle'), null, 2) + '\n');
   } else {
     writeDiagram({
+      warnings: sourceWarnings,
       outPath,
       template,
       diagramType: 'lifecycle',

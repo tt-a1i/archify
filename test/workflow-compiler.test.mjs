@@ -8,6 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
+import { withElementDetails } from '../archify/renderers/shared/element-details.mjs';
+import { parseHtmlSvgAttrs } from '../archify/renderers/shared/svg-tags.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 import { withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
 import { compileWorkflow, placeGroupCaptions } from '../archify/renderers/workflow/workflow-compiler.mjs';
@@ -1904,6 +1906,34 @@ test('sanitized downstream fixtures cover labels, explicit routes, custom widths
     'showcase',
   );
   assert.deepEqual(explicitViewBox.receipt.viewBox, [1600, 520]);
+});
+
+test('reordered parallel Workflow arrows without IDs retain authored claims on paths and labels', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Parallel arrows', output: 'parallel.html', legend: { mode: 'hidden' } },
+    lanes: [{ id: 'main', label: 'Main' }],
+    nodes: [
+      { id: 'a', lane: 'main', col: 0, type: 'frontend', label: 'A' },
+      { id: 'b', lane: 'main', col: 2, type: 'backend', label: 'B' },
+    ],
+    edges: [
+      { from: 'a', to: 'b', label: 'Zulu', detail: 'First authored' },
+      { from: 'a', to: 'b', label: 'Alpha' },
+    ],
+  };
+  const svg = withElementDetails(compileSuccessfully(workflow).svg, 'workflow', workflow);
+  for (const tag of ['path', 'g']) {
+    const arrows = [...svg.matchAll(new RegExp('<' + tag + ' [^>]*data-edge-key="[^"]+"[^>]*>', 'g'))];
+    assert.deepEqual(arrows.map(([fragment]) => {
+      const attrs = parseHtmlSvgAttrs(fragment);
+      return [attrs['data-edge-label'], attrs['data-edge-key'], attrs['data-edge-authored-index'], attrs['data-edge-detail']];
+    }), [
+      ['Alpha', '0', '1', undefined],
+      ['Zulu', '1', '0', 'First authored'],
+    ]);
+  }
 });
 
 test('readable-v2 SVG and receipt bytes are deterministic across repeated and reordered input', () => {

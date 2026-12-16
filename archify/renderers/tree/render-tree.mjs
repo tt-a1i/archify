@@ -894,7 +894,7 @@ export async function renderFile() {
   const runtime = rendererContext() ?? process;
   const layoutJsonMode = runtime.argv.includes('--layout-json');
   const cliArgs = runtime.argv.filter((arg) => arg !== '--layout-json');
-  const { diagram: tree, template, outPath, sourceEvidence } = loadDiagram({
+  const { diagram: tree, template, outPath, sourceEvidence, sourceWarnings } = loadDiagram({
     rendererDir: path.dirname(fileURLToPath(import.meta.url)),
     diagramType: 'tree',
     defaultExample: 'payment-platform.tree.json',
@@ -909,6 +909,7 @@ export async function renderFile() {
     runtime.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
   } else {
     writeDiagram({
+      warnings: sourceWarnings,
       outPath,
       template,
       diagramType: 'tree',
@@ -916,6 +917,7 @@ export async function renderFile() {
       svg: renderSvg(),
       cards: tree.cards,
       sourceEvidence,
+      diagram: tree,
       layoutReport: buildLayoutReport,
     });
   }

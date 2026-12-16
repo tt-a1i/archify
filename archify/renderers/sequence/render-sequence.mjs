@@ -2052,7 +2052,7 @@ function addVerifiedSchedule(sequence, diagnostics, {
 
 export async function renderFile() {
   const runtime = rendererContext() ?? process;
-  const { diagram, template, outPath, sourceEvidence } = await loadDiagramWithBrandMarks({
+  const { diagram, template, outPath, sourceEvidence, sourceWarnings } = await loadDiagramWithBrandMarks({
     rendererDir: path.dirname(fileURLToPath(import.meta.url)),
     diagramType: 'sequence',
     defaultExample: 'cache-miss-request.sequence.json',
@@ -2064,6 +2064,7 @@ export async function renderFile() {
     runtime.stdout.write(JSON.stringify(layoutReportFromSvg(svg, 'sequence'), null, 2) + '\n');
   } else {
     writeDiagram({
+      warnings: sourceWarnings,
       outPath, template, diagramType: 'sequence', meta: diagram.meta, svg, cards: diagram.cards, sourceEvidence, diagram,
       layoutReport: () => layoutReportFromSvg(svg, 'sequence'),
     });
