@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1828,
+  "author": "andres-sacco",
+  "title": "feat(code-analysis): let an external source count findings only on primary locations",
+  "mergedAt": "2026-12-16T01:24:06Z",
+  "mergeCommit": "e6b33ec02302ed529012747cc99c6c392222e3ca",
+  "url": "https://github.com/tt-a1i/archify/pull/1828"
+}
