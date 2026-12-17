@@ -182,7 +182,8 @@ test('all five renderers keep the semantic sigil and add one export-safe brand b
     assert.equal(brandY - frameY, 6, `${type}: brand badge top inset`);
     assert.equal(frameX + frameWidth - (brandX + brandWidth), 6, `${type}: brand badge right inset`);
     if (type === 'sequence') {
-      assert.equal(brandY, semanticY, 'participant marks share a top rail');
+      assert.match(block, /class="sigil-badge"/);
+      assert.equal(Math.round((semanticY - 4 * scale - frameY) * 100) / 100, 5, 'participant badge top inset clears centered header text');
     } else {
       assert.match(block, /class="sigil-badge"/);
       const title = block.match(/<text data-node-label[^>]* y="([\d.]+)"/);
