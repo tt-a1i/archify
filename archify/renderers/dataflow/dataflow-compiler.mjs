@@ -269,7 +269,7 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
     && incomingFans(nodes, options.dataflow.flows, pinnedRows ? 3 : 4);
   const fixed = pinnedRows && nodes.every(node => node.row !== undefined);
   if (fixed && !fans) return compileAtRows(compilation, geometry);
-  const { baseline, ordered, alternative, distribute } = fixed ? { baseline: nodes } : assignMissingStageRows(options.dataflow, geometry, {
+  const { baseline, ordered, unshifted, alternative, distribute } = fixed ? { baseline: nodes } : assignMissingStageRows(options.dataflow, geometry, {
     verifyPlacement: discoverFixes ? (index, edit) => {
       const next = compileNodeEdit(index, edit, options.qualityProfile === 'showcase');
       return Boolean(next && nodeEditPreservesLabels(null, next));
@@ -279,7 +279,7 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
   const automaticRows = automaticTracks && nodes.length <= 24;
   const eligibleSpread = automaticRows && Boolean(verifyRenderedSvg);
   const orders = [];
-  const compile = (rows, compareRows = Boolean(ordered), routing) => {
+  const compile = (rows, compareRows = Boolean(ordered || unshifted), routing) => {
     const result = compileAtRows({
       ...compilation, ...routing, automaticTracks, measureFans: pinnedRows && Boolean(fans),
       channelProbe: automaticRows && ordered && !routing ? channelProbe : undefined,
@@ -338,7 +338,7 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
     });
   }
   function chooseGrid() {
-    let chosen = finish(compileInferredRows(baseline, ordered, alternative, compile, options.dataflow.flows));
+    let chosen = finish(compileInferredRows(baseline, ordered, alternative, compile, options.dataflow.flows, unshifted));
     if (!flexible || !chosen.crossings || !chosen.routing) return chosen;
     const compact = compactExchange();
     if (compact && compact.crossings < chosen.crossings && compact.bends <= chosen.bends
@@ -457,8 +457,8 @@ function clearsCrowdedTurns(before, after) {
     && (!before.svg.includes(' data-legend=""') || after.svg.includes(' data-legend=""'));
 }
 
-function compileInferredRows(baseline, ordered, alternative, compile, flows) {
-  if (!ordered) return compile(baseline);
+function compileInferredRows(baseline, ordered, alternative, compile, flows, unshifted) {
+  if (!ordered && !unshifted) return compile(baseline);
   const tryLayout = rows => {
     if (!rows) return null;
     try { return compile(rows); }
@@ -469,7 +469,7 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows) {
   };
   // A clean assignment with fewer bends than the original row changes
   // would require needs no second full routing pass.
-  const candidate = tryLayout(ordered);
+  const candidate = tryLayout(ordered) ?? (ordered ? tryLayout(unshifted) : null);
   if (candidate && !candidate.crossings && candidate.budget.maxBends <= 2 && candidate.budget.maxStretch <= 1.35
     && baseline.every(node => node.yOffset === undefined && node.height === undefined)) {
     const lookup = new Map(baseline.map(node => [node.id, node]));
@@ -501,7 +501,7 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows) {
     original = compile(baseline);
   } catch (error) {
     if (!layoutFailure(error)) throw error;
-    const recovery = candidate ?? tryLayout(alternative?.());
+    const recovery = candidate ?? tryLayout(unshifted) ?? tryLayout(alternative?.());
     if (recovery) return recovery;
     throw error;
   }

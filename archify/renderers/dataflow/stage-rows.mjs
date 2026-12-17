@@ -145,8 +145,12 @@ export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop
   const local = () => orderNeighbours(nodes, flows, baseline, stages, candidates, placed, canPlace);
   if (!compareStages) return local();
   const order = distribute => orderStages(nodes, flows, baseline, stages, candidates, new Map(placed), canPlace, distribute);
-  const ordered = order(false);
-  if (!ordered) return local();
+  const primary = order(false) ?? {};
+  const { rows: ordered, unshifted } = primary;
+  if (!ordered) {
+    const fallback = local();
+    return unshifted ? { ...fallback, unshifted } : fallback;
+  }
   // On a crowded grid, neighbouring columns can have a better local
   // solution. Defer that search until the finished global routes need it.
   const alternative = () => {
@@ -154,7 +158,7 @@ export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop
     return rows?.some((node, i) => node.row !== ordered[i].row) ? rows : undefined;
   };
   let spread;
-  return { baseline, ordered, alternative, distribute: () => (spread ??= order(true)) };
+  return { baseline, ordered, unshifted, alternative, distribute: () => (spread ??= order(true)?.rows) };
 }
 
 function orderNeighbours(nodes, flows, baseline, stages, candidates, placed, canPlace) {
@@ -409,19 +413,25 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
       && rows[link.a] === bottom - 1 && bottom >= 2
       && stages.get(link.right).every(i => rows[i] !== bottom - 2)) rows[tip] = bottom - 2;
   }
+  const materialize = candidate => {
+    if (candidate.every((row, i) => row === original[i])) return undefined;
+    // Two unusually wide automatic boxes can reach across a stage boundary.
+    const verified = [];
+    for (const [i, row] of candidate.entries()) {
+      const box = candidates[i]?.[row] ?? placed.get(i);
+      if (!canPlace(box, verified)) return undefined;
+      verified.push(box);
+    }
+    return baseline.map((node, i) => candidate[i] === node.row ? node : { ...node, row: candidate[i] });
+  };
   // Prefix scoring can leave the entire grid below unused rows. Translate
-  // all stages together so internal gaps for through routes stay intact.
+  // all stages together so internal gaps for through routes stay intact,
+  // keeping the unshifted layout as a fallback when wrapped headings need room.
   const first = Math.min(...rows);
   if (first > 0 && nodes.every(node => node.row === undefined && node.yOffset === undefined)) {
+    const unshifted = materialize(rows);
     for (let i = 0; i < rows.length; i++) rows[i] -= first;
+    return { rows: materialize(rows), unshifted };
   }
-  if (rows.every((row, i) => row === original[i])) return undefined;
-  // Two unusually wide automatic boxes can reach across a stage boundary.
-  const verified = [];
-  for (const [i, row] of rows.entries()) {
-    const box = candidates[i]?.[row] ?? placed.get(i);
-    if (!canPlace(box, verified)) return undefined;
-    verified.push(box);
-  }
-  return baseline.map((node, i) => rows[i] === node.row ? node : { ...node, row: rows[i] });
+  return { rows: materialize(rows) };
 }
