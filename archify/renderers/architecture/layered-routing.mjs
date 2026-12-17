@@ -3,8 +3,8 @@ import { hasAuthoredLabelPlacement, labelPoint } from '../shared/geometry.mjs';
 import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
 import { frameBounds, layout, measureBoundaryTitle } from './architecture-boundaries.mjs';
 import { labelStation } from './layered-text.mjs';
-import { assignRoutes, crossingCost, near } from './route-exchange.mjs';
-import { BYPASS_CLEARANCE, reciprocalPair } from './routing-geometry.mjs';
+import { assignRoutes, bendCost, crossingCost, near } from './route-exchange.mjs';
+import { BYPASS_CLEARANCE, READABLE_FRAME_GAP, reciprocalPair } from './routing-geometry.mjs';
 
 export const stationGaps = { start: 12, tip: 20, border: 8, verticalStart: 10, verticalTip: 18 };
 
@@ -42,12 +42,16 @@ function obstacles(boxes, frames) {
 function stations(segments, label, obstacles, anchor, paired) {
   if (!label) return [null];
   const { width, height } = label;
+  const straight = segments.length === 1;
   const results = [];
   function tryAt(x, y, cost) {
     const box = rect(x - width / 2, y - height / 2, x + width / 2, y + height / 2);
     if (box.left < 12 || box.right > obstacles.right || box.top < 12
         || obstacles.cards.some(c => near(c, box, 10))
         || obstacles.borders.some(b => near(b, box, stationGaps.border))) return;
+    // A third track beside a request/reply pair can make either caption
+    // look attached to the wrong shaft. Reserve the same gap on both sides.
+    box.verticalTrackGap = paired && straight ? 10 : 8;
     box.cost = cost;
     results.push(box);
   }
@@ -73,18 +77,22 @@ function stations(segments, label, obstacles, anchor, paired) {
     if (high < low) continue;
     const x = horizontal ? (low + high) / 2 : s.left;
     const y = horizontal ? s.top : (low + high) / 2;
-    tryAt(x, y, 0);
-    // A link between disjoint frames can have an open caption slot between
-    // their rims even when the midpoint of the shaft is inside one frame.
-    if (segments.length === 1 && obstacles.frames.length >= 2) {
+    // A straight link can use any open strip between frames. On a bent
+    // link, recenter only a vertical caption already tight against a rim.
+    if ((straight || !horizontal) && obstacles.frames.length >= 2) {
       const rims = obstacles.borders.filter(b => (b.left === b.right) === horizontal && near(b, s, 1))
         .map(b => horizontal ? b.left : b.top).sort((a, b) => a - b);
       for (let j = 1; j < rims.length; j++) {
+        if (!straight) {
+          const gap = Math.min(y - rims[j - 1], rims[j] - y) - half;
+          if (gap < 0 || gap >= READABLE_FRAME_GAP) continue;
+        }
         const middle = (rims[j - 1] + rims[j]) / 2;
-        if (middle >= low && middle <= high) tryAt(horizontal ? middle : x, horizontal ? y : middle, 1);
+        if (middle >= low && middle <= high) tryAt(horizontal ? middle : x, horizontal ? y : middle, straight ? 1 : 0);
       }
     }
-    if (high > low && (high - low >= 28 || segments.length === 1 || !results.length)) {
+    tryAt(x, y, 0);
+    if (high > low && (high - low >= 28 || straight || !results.length)) {
       tryAt(horizontal ? low : x, horizontal ? y : low, 3);
       tryAt(horizontal ? high : x, horizontal ? y : high, 3);
     }
@@ -180,7 +188,7 @@ function routes(a, b, label, scene, edge, paired) {
     const leavesFrame = shared.some(f => bounds.left < f.x || bounds.top < f.y
       || bounds.right > f.x + f.width || bounds.bottom > f.y + f.height);
     const blocksTitle = scene.titleTracks.some(t => segments.some(s => near(t, s, 2)));
-    const cost = penalty + length / 9 + bends * 12 + portCost(points[0], a) + portCost(points.at(-1), b)
+    const cost = penalty + length / 9 + bends * bendCost + portCost(points[0], a) + portCost(points.at(-1), b)
       + (leavesFrame ? 2 * crossingCost : 0) + (blocksTitle ? 12 : 0);
     candidates.push({ cost, points, segments, slots, bounds });
   }
@@ -243,16 +251,16 @@ function routes(a, b, label, scene, edge, paired) {
   elbows(a, b, false);
   elbows(b, a, true);
   // An edge across two busy entrances can go around one adjacent caller
-  // and enter the service from the outside. Keep the short path for a
-  // single crossing and never travel around a whole row of siblings.
-  if (scene.outerLane && a.rank === 0 && b.rank === 1 && dx && !shared.length
+  // and enter the service from the outside. Prefer a short direct approach
+  // on adjacent tiers, but a skip over a tier already needs a detour.
+  if (scene.outerLane && a.rank === 0 && (b.rank === 1 || b.rank === 2) && dx && !shared.length
       && Math.abs(a.cx - b.cx) <= 2 * a.width) {
     const side = b.cx + dx * b.width / 2;
     const { left, right, top: y } = scene.outerLane;
     const x = dx < 0 ? left : right;
     if (x >= 12 && x <= scene.right && Math.abs(side - x) < b.width / 2) {
       const start = a.cx + dx * Math.max(...xs);
-      offer([[start, a.y], [start, y], [x, y], [x, b.cy], [side, b.cy]], crossingCost);
+      offer([[start, a.y], [start, y], [x, y], [x, b.cy], [side, b.cy]], b.rank === 1 ? crossingCost : 0);
     }
   }
   // Allow a bypass around an intervening rank.
@@ -272,6 +280,20 @@ function routes(a, b, label, scene, edge, paired) {
 function side(tip, next) {
   if (tip[0] === next[0]) return tip[1] < next[1] ? 'bottom' : 'top';
   return tip[0] < next[0] ? 'right' : 'left';
+}
+
+function clearsFrameWalls({ segments }, edge, frames) {
+  return frames.every(frame => {
+    const from = frame.wraps.includes(edge.from), to = frame.wraps.includes(edge.to);
+    if (from && to) return true;
+    return segments.every(s => {
+      if (!s.vertical || s.bottom <= frame.y || s.top >= frame.y + frame.height) return true;
+      const inset = Math.min(s.left - frame.x, frame.x + frame.width - s.left);
+      // Only an endpoint can enter this frame. Its approach must be
+      // clearly inside or outside, never along the edge of the wall.
+      return inset <= -BYPASS_CLEARANCE || ((from || to) && inset >= BYPASS_CLEARANCE);
+    });
+  });
 }
 
 export function routeLayers({ boxes, rows, stations, outerLane }, edges, frames) {
@@ -309,9 +331,19 @@ export function routeLayers({ boxes, rows, stations, outerLane }, edges, frames)
     const paired = a.cx === b.cx && hasReplyCaption(edge, edges);
     const options = routes(a, b, label, scene, edge, paired);
     if (!options.length) return;
-    plan.push({ edge, label, routes: options });
+    plan.push({ edge, label, paired, routes: options });
   }
   if (!assignRoutes(plan, peers)) return;
+  // Removing alternatives changes hub priority. Preserve a clear assignment
+  // and only reallocate ports if an actual bypass borrows a frame's inset.
+  if (scene.frames.length && plan.some(p => !clearsFrameWalls(p.choice, p.edge, scene.frames))) {
+    for (const item of plan) {
+      item.choice = null;
+      item.routes = item.routes.filter(r => clearsFrameWalls(r, item.edge, scene.frames));
+      if (!item.routes.length) return;
+    }
+    if (!assignRoutes(plan, peers)) return;
+  }
   const paths = new Map();
   for (const { edge, label, choice: { points, slot } } of plan) {
     const station = slot && { ...label, x: slot.left, y: slot.top,

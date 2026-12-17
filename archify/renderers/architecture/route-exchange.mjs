@@ -5,14 +5,20 @@ export function near(a, b, gap) {
 }
 
 export const crossingCost = 130;
+export const bendCost = 12;
+
+function crowdsCaption(segment, slot) {
+  return near(segment, slot, segment.vertical ? slot.verticalTrackGap : 6);
+}
 
 function interference(route, other) {
   // The widest exclusion is between two arrowheads. A caption can
   // extend beyond the surrounding route, so check it independently.
-  if (!near(route.bounds, other.bounds, 13) && (!other.slot || !near(route.bounds, other.slot, 6))) return 0;
+  const { slot } = other;
+  if (!near(route.bounds, other.bounds, 13) && (!slot || !near(route.bounds, slot, slot.verticalTrackGap))) return 0;
   let cost = 0;
   for (const a of route.segments) {
-    if (other.slot && near(a, other.slot, 6)) return Infinity;
+    if (slot && crowdsCaption(a, slot)) return Infinity;
     for (const b of other.segments) {
       if (a.vertical === b.vertical) {
         if (near(a, b, a.tip && b.tip ? 13 : 9)) return Infinity;
@@ -30,7 +36,7 @@ function interference(route, other) {
 
 function blocked(slot, other) {
   return (other.slot && near(slot, other.slot, 6))
-    || (near(slot, other.bounds, 6) && other.segments.some(s => near(slot, s, 6)));
+    || (near(slot, other.bounds, slot.verticalTrackGap) && other.segments.some(s => crowdsCaption(s, slot)));
 }
 
 // Keep the cheapest placement for each set of displaced neighbors. During
@@ -141,7 +147,10 @@ function shiftNeighbor(edge, plan, fixed) {
   const previous = edge.choice;
   const peers = plan.filter(p => p !== edge);
   const current = price(previous, peers);
-  if (current < edge.routes[0].cost + crossingCost) return;
+  // A diagonal can push a direct link to the corners or force a reply
+  // onto a detour. Try trading ports even without a crossing.
+  const threshold = previous.points.length === 2 || edge.paired ? bendCost : crossingCost;
+  if (current < edge.routes[0].cost + threshold) return;
   for (const { choice, clashes: [peer] } of replacements(edge, plan, fixed, 1, true).slice(0, 5)) {
     if (!peer) continue;
     const rest = peers.filter(p => p !== peer);

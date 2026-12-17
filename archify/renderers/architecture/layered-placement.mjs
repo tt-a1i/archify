@@ -202,6 +202,13 @@ export function layeredPlans(arch) {
     else {
       const packed = packedFrameRanks(graph, wide);
       if (packed) add('packed-siblings', compactPitch, () => packed, { keepPitch: true });
+      // Fold a full band once if a narrower grid can keep every straight
+      // connection clear. Leave room for a return and an outside approach.
+      if (packed?.some(row => row.length > narrow)) {
+        const folded = packedFrameRanks(graph, narrow, { clearSpans: true });
+        if (folded) add('packed-siblings-narrow', captionHeight + 2 * stationGaps.tip,
+          () => folded, { keepPitch: true, outerLane: true });
+      }
     }
   }
   // Keep the number of full routing passes bounded. Compare a few

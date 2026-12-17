@@ -7,14 +7,17 @@ import { fileURLToPath } from 'node:url';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
 import { ARCHITECTURE_TEXT_FLOOR, readingFonts } from '../archify/renderers/architecture/architecture-reading.mjs';
 import { measuredCrossingPairs } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
+import { architectureGraph, packedFrameRanks } from '../archify/renderers/architecture/component-ranks.mjs';
 import { layeredPlans } from '../archify/renderers/architecture/layered-placement.mjs';
 import { routeLayers } from '../archify/renderers/architecture/layered-routing.mjs';
 import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
-import { labelPoint, polylineSegments, rectsOverlap, segmentIntersectsRect } from '../archify/renderers/shared/geometry.mjs';
+import {
+  labelPoint, polylineSegments, rectsOverlap, segmentIntersectsRect, segmentRectClearance,
+} from '../archify/renderers/shared/geometry.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
 import { compactTierWidth, tierCards, tierWidth } from '../archify/renderers/architecture/layered-text.mjs';
-import { rectContains } from '../archify/renderers/architecture/architecture-boundaries.mjs';
+import { frameBounds, rectContains } from '../archify/renderers/architecture/architecture-boundaries.mjs';
 import { runRendererInProcess } from './helpers/cli.mjs';
 
 const renderer = fileURLToPath(new URL('../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
@@ -133,12 +136,22 @@ test('a framed service pair faces shared dependencies without stretching either 
   assert.equal(new Set(endpoints.map(String)).size, endpoints.length);
 });
 
+function tierGrid(bands, dx, dy, width = 172) {
+  const boxes = new Map(), rows = [];
+  for (const [rank, ids] of bands.entries()) {
+    const y = 69 + rank * dy;
+    rows.push({ y, bottom: y + 66 });
+    for (const [col, id] of ids.entries()) {
+      if (!id) continue;
+      const x = 70 + col * dx;
+      boxes.set(id, { id, rank, x, y, width, height: 66, cx: x + width / 2, cy: y + 33 });
+    }
+  }
+  return { boxes, rows };
+}
+
 test('vertical request and reply captions share the middle of the gap and clear both departure dots', () => {
-  const rows = [69, 249].map(y => ({ y, bottom: y + 66 }));
-  const boxes = new Map(['client', 'service'].map((id, rank) => {
-    const { y } = rows[rank];
-    return [id, { id, rank, x: 70, y, width: 172, height: 66, cx: 156, cy: y + 33 }];
-  }));
+  const { boxes, rows } = tierGrid([['client'], ['service']], 0, 180);
   const edges = [
     { from: 'client', to: 'service', label: 'Submit' },
     { from: 'service', to: 'client', label: 'Result or error' },
@@ -154,6 +167,52 @@ test('vertical request and reply captions share the middle of the gap and clear 
     return station;
   });
   assert.ok(!rectsOverlap(stations[0], stations[1], 10));
+});
+
+test('an unlabeled vertical track clears the neighboring caption in either routing order', () => {
+  const grid = tierGrid([['app'], ['store']], 0, 144, 180);
+  const write = { from: 'app', to: 'store' };
+  const read = { ...write, label: 'Load data' };
+  for (const edges of [[read, write], [write, read]]) {
+    const router = routeLayers(grid, edges, []);
+    const { station } = router.pathFor(read);
+    const segments = polylineSegments(router.pathFor(write).points);
+    assert.ok(segments.every(s => segmentRectClearance(s, station) >= 8));
+  }
+});
+
+test('a diagonal into a busy store leaves both reply shafts and their captions clear', () => {
+  const grid = tierGrid([['tray', 'db'], ['engine', 'daemon']], 332, 144);
+  const edges = [
+    ['tray', 'db', '过滤后写帧'], ['db', 'daemon', '增量活动帧'], ['daemon', 'db', '保存会话与日任务'],
+    ['daemon', 'engine', '自动起草'], ['tray', 'engine', '启动子进程'], ['engine', 'db', '校验并存草稿'],
+  ].map(([from, to, label]) => ({ from, to, label }));
+  const router = routeLayers(grid, edges, [{ label: 'Local', wraps: [...grid.boxes.keys()] }]);
+  const routes = edges.map(relation => ({ relation, ...router.pathFor(relation) }));
+  assert.deepEqual(measuredCrossingPairs(routes), []);
+  for (const { points, station } of routes.slice(1, 3)) {
+    assert.equal(points.length, 2);
+    assert.equal(station.lx, points[0][0], 'keep each caption on its own shaft');
+  }
+  for (const route of routes) {
+    for (const card of grid.boxes.values()) assert.ok(!rectsOverlap(route.station, card, 16), 'reserve six units for a dot');
+    for (const other of routes) {
+      if (route === other) continue;
+      for (const s of polylineSegments(other.points)) {
+        if (s.start[0] === s.end[0]) assert.ok(segmentRectClearance(s, route.station) >= 10);
+      }
+    }
+  }
+});
+
+test('a vertical caption on an elbow uses the space between frame rims', () => {
+  const grid = tierGrid([['web', null, 'bot'], ['front', 'api']], 292, 184);
+  const frames = [{ label: 'Clients', wraps: ['web', 'bot'] }, { label: 'Services', wraps: ['front', 'api'] }];
+  const edge = { from: 'api', to: 'web', label: 'Load data' };
+  const { station } = routeLayers(grid, [edge], frames).pathFor(edge);
+  const [upper, lower] = frameBounds(frames, grid.boxes, { whollyInferred: true, enforcesBoundaryTitleComposition: true });
+  assert.ok(station.y - upper.y - upper.height >= 16);
+  assert.ok(lower.y - station.y - station.height >= 16);
 });
 
 test('a shared store stays accessible from the clients without crossing the service frame', async t => {
@@ -208,6 +267,61 @@ test('independent sink frames share the tier below a branching runtime without a
   assert.ok(storage.y > runtime.y + runtime.height && !rectsOverlap(storage, tools));
   assert.ok(viewBox[1] <= 820 - 160);
   assert.deepEqual(measuredCrossingPairs(connections.map(c => ({ relation: c, d: connectorPath(c.points) }))), []);
+});
+
+function localJobs() {
+  const main = { variant: 'emphasis' };
+  const frames = [
+    ['Clients', ['desk', 'sync']], ['Services', ['api', 'run', 'events', 'local']],
+    ['Storage', ['data']], ['Tools', ['repo', 'shell']],
+  ];
+  return {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Local jobs', quality_profile: 'showcase' },
+    components: frames.flatMap(([, ids]) => ids.map(id => ({ id, type: 'backend', label: id, sublabel: 'Local' }))),
+    boundaries: frames.map(([label, wraps]) => ({ kind: 'region', label, wraps })),
+    connections: [
+      ['desk', 'sync', '看板变更'], ['sync', 'api', '保存与冲突重读'], ['desk', 'run', '启动会话', main],
+      ['run', 'local', '选择原生代理', main], ['run', 'shell', '命令可用'], ['api', 'repo', '准备工作树'],
+      ['api', 'data', '校验版本并写入'], ['api', 'events', '保存成功'], ['events', 'sync', '推送快照'],
+      ['local', 'events', '会话摘要'], ['desk', 'api', '请求任务目录'],
+    ].map(([from, to, label, style]) => ({ from, to, label, ...style })),
+  };
+}
+
+test('a cheaper interleaved order cannot discard the best contiguous sibling tier', () => {
+  const ranks = packedFrameRanks(architectureGraph(localJobs()), 4);
+  assert.ok(ranks);
+  const sinks = ranks.find(row => row.some(n => n.id === 'data'));
+  const peers = sinks.filter(n => n.frame.label === 'Tools');
+  assert.equal(peers.length, 2);
+  assert.equal(sinks.indexOf(peers[1]) - sinks.indexOf(peers[0]), 1);
+});
+
+test('a shortcut past a busy service row fits above the legend without cutting through the return path', async t => {
+  const { viewBox, composition, nodes } = await renderShowcase(t, localJobs());
+  assert.ok(viewBox[1] <= 900 - 160);
+  assert.equal(composition.metrics.properCrossings + composition.metrics.resolvedCrossovers, 0);
+  const sinks = nodes.filter(n => ['data', 'repo', 'shell'].includes(n.id));
+  assert.equal(new Set(sinks.map(n => n.y)).size, 1);
+});
+
+test('in separate tiers the service approaches clear the outside wall and bypass the unrelated storage frame', () => {
+  const arch = localJobs();
+  const [, build] = layeredPlans(arch).find(([name]) => name === 'tiers-4-2');
+  const prepared = build();
+  assert.ok(prepared);
+  const plan = compileArchitecture(arch, { prepared, discoverFixes: false });
+  plan.validateArchitecture();
+  const { boundaries: [, services, storage], connections } = plan.buildLayoutReport();
+  for (const edge of connections.filter(c => c.from === 'sync' || c.to === 'repo')) {
+    const verticals = polylineSegments(edge.points).filter(s => s.start[0] === s.end[0]);
+    assert.ok(verticals.length);
+    for (const segment of verticals) {
+      assert.ok(segment.start[0] >= services.x + services.width + 16);
+      assert.ok(segmentRectClearance(segment, storage) >= 16);
+    }
+  }
 });
 
 test('a labeled bypass between two outside cards stays outside the peer frame', () => {

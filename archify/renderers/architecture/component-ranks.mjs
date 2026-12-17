@@ -96,7 +96,7 @@ export function sharedSinkRanks({ groups, nested }, cols) {
 // Independent sibling frames can share a tier. Give a branching frame
 // only as many rows as it needs, then let the usual exchange pass align
 // the dependencies with their callers.
-export function packedFrameRanks(graph, maxCols) {
+export function packedFrameRanks(graph, maxCols, { clearSpans = false } = {}) {
   if (graph.nested || graph.groups.some(group => !group[0].frame)) return;
   const groups = [];
   for (const group of graph.groups) {
@@ -114,15 +114,25 @@ export function packedFrameRanks(graph, maxCols) {
   }));
   // Keep the callers of a shared terminal tier close to it. Skipping a
   // service row forces their transfers through another branch's fan-out.
-  const packedSinks = new Set(groups.filter(group => group.every(n => n.sink)
-    && group.some(n => n.frame !== group[0].frame)).flat());
-  const rows = compactRanks({ ...graph, groups, packedSinks }, cols, 0, 2, 0);
-  // A frame must never surround another frame's card after an exchange.
-  for (const row of rows) {
-    const runs = row.filter((n, i) => !i || n.frame !== row[i - 1].frame);
-    if (new Set(runs.map(n => n.frame)).size !== runs.length) return;
+  const siblings = groups.filter(group => group.some(n => n.frame !== group[0].frame));
+  const packedSinks = new Set(siblings.filter(group => group.every(n => n.sink)).flat());
+  function eligible() {
+    // Each merged group fits one row. A frame cannot surround a sibling.
+    for (const group of siblings) {
+      const row = [...group].sort((a, b) => a.x - b.x);
+      const runs = row.filter((n, i) => !i || n.frame !== row[i - 1].frame);
+      if (new Set(runs.map(n => n.frame)).size !== runs.length) return false;
+    }
+    // The narrower alternative needs clear straight runs. Detouring over
+    // an intervening service can cut across all its incoming branches.
+    return !clearSpans || !graph.links.some(({ a, b }) => (a.x === b.x || a.y === b.y)
+      && graph.nodes.some(p => inLinkBounds(a, b, p)));
   }
-  return rows;
+  return compactRanks({ ...graph, groups, packedSinks }, cols, 0, 2, 0, { eligible });
+}
+
+function inLinkBounds(a, b, p) {
+  return p !== a && p !== b && (a.x - p.x) * (b.x - p.x) <= 0 && (a.y - p.y) * (b.y - p.y) <= 0;
 }
 
 function side(a, b, p) {
@@ -158,7 +168,7 @@ function cost({ nodes, links, packedSinks }, cols, flow, anchor = false) {
     }
     if (dx > 1 || dy > 1) {
       for (const p of nodes) {
-        if (p === a || p === b || (a.x - p.x) * (b.x - p.x) > 0 || (a.y - p.y) * (b.y - p.y) > 0) continue;
+        if (!inLinkBounds(a, b, p)) continue;
         const area = Math.abs(side(a, b, p));
         if (!area) total += 85;
         else if (area < 0.4 * span) total += 17;
@@ -254,7 +264,7 @@ function sideBands({ nodes, groups, nested }, lanes, extra, left, mode) {
   return bands;
 }
 
-export function compactRanks(graph, cols, extra, flow, seed, { side, anchor, entry } = {}) {
+export function compactRanks(graph, cols, extra, flow, seed, { side, anchor, entry, eligible } = {}) {
   const lanes = Array.from({ length: cols }, (_, i) => i);
   const bands = entry ? gatewayBands(graph, lanes, entry)
     : side ? sideBands(graph, lanes, extra, seed % 2, side) : frameBands(graph.groups, lanes, extra);
@@ -268,21 +278,28 @@ export function compactRanks(graph, cols, extra, flow, seed, { side, anchor, ent
   }
   const steps = anchor ? 3600 : side || entry ? 4400 : 3000;
   const snapshot = () => graph.nodes.map(({ id, x, y, frame }) => ({ id, x, y, frame }));
-  let previous = cost(graph, cols, flow, anchor), best = previous, result = snapshot();
+  // Constrain only the recorded minimum. Intermediate exchanges can still
+  // move whole frames past one another on the original cooling schedule.
+  let previous = cost(graph, cols, flow, anchor), best = Infinity, result;
+  function record(score) {
+    if (score < best && (!eligible || eligible())) {
+      result = snapshot();
+      best = score;
+    }
+  }
+  record(previous);
   for (let i = 0; i < steps; i++) {
     const band = bands[Math.floor(random() * bands.length)];
     const a = band[Math.floor(random() * band.length)], b = band[Math.floor(random() * band.length)];
     if (a === b || !a.id && !b.id) continue;
     swap(a, b);
     const score = cost(graph, cols, flow, anchor);
-    if (score < best) {
-      result = snapshot();
-      best = score;
-    }
+    record(score);
     const temperature = 60 * (1 - i / steps) ** 2;
     if (score <= previous || random() < Math.exp((previous - score) / temperature)) previous = score;
     else swap(a, b);
   }
+  if (!result) return;
   // Mirror layouts that settled into net right-to-left flow (preserving exact
   // planarity, frame membership, and side-lane separation without disturbing
   // the annealing basin or explicit gateway pinning).
