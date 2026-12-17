@@ -95,6 +95,12 @@ test('a compact stage candidate can fold a wide caption without losing text or c
   assert.ok(mask.x >= points[0][0] + 16 && mask.x + mask.width <= points[1][0] - 21);
 });
 
+function assertEndpointCaption(svg, id, label, path) {
+  const text = svg.match(new RegExp(`<g data-detail="context"[^>]*data-edge-id="${id}"[^>]*>[\\s\\S]*?<text [^>]*>(.*?)</text>`))[1];
+  assert.equal(text.replace(/<[^>]+>/g, ''), label);
+  assert.ok(text.includes(path), text);
+}
+
 test('a rendered caption never breaks inside a slash-prefixed endpoint', () => {
   const dataflow = structuredClone(fixture);
   delete dataflow.meta.viewBox;
@@ -103,9 +109,7 @@ test('a rendered caption never breaks inside a slash-prefixed endpoint', () => {
   for (const path of ['/api/account-balances', '/v1/user.id:sync', '/api/foo:read']) {
     edge.label = `Read ${path} updates`;
     const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
-    const text = svg.match(/<g data-detail="context"[^>]*data-edge-id="launch"[^>]*>[\s\S]*?<text [^>]*>(.*?)<\/text>/)[1];
-    assert.equal(text.replace(/<[^>]+>/g, ''), edge.label);
-    assert.ok(text.includes(path), text);
+    assertEndpointCaption(svg, 'launch', edge.label, path);
   }
 });
 
@@ -113,10 +117,19 @@ function captionGrid(stages, nodes, flows) {
   const dataflow = {
     meta: { title: 'Stage captions' }, stages: stages.map(label => ({ label })),
     nodes: nodes.map(([id, stage, row]) => ({ id, stage, row, label: id, type: 'backend' })),
-    flows: flows.map(([from, to, label]) => ({ id: from + '-' + to, from, to, label })),
+    flows: flows.map(([from, to, label, pins]) => ({ id: from + '-' + to, from, to, label, ...pins })),
   };
   return compileDataflow({ dataflow, qualityProfile: 'showcase' });
 }
+
+test('a crowded caption keeps the full endpoint on one line after label placement', () => {
+  const label = 'Read /api/account-balances updates';
+  const svg = captionGrid(['Storage', 'Access'],
+    [['db', 0], ['user', 0], ['list', 1], ['item', 1]],
+    [['db', 'list', '提示词记录'], ['user', 'list', '管理员看全部'],
+      ['db', 'item', label], ['user', 'item', '角色与归属', { fromSide: 'right' }]]);
+  assertEndpointCaption(svg, 'db-item', label, '/api/account-balances');
+});
 
 test('stacked captions in a stage gap keep clear of each other and the crossing track', () => {
   const svg = captionGrid(['Storage', 'Access', 'Clients'],

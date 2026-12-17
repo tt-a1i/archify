@@ -298,6 +298,10 @@ export function createDataflowRouting({
       let start = ports?.from || anchor(from, fromSide);
       let end = ports?.to || anchor(to, toSide);
       if (automaticShowcase && flow.labelDx === undefined && flow.labelDy === undefined && flow.labelSegment === undefined) {
+        // Keep a long transfer in its sorted slot. Requiring 18px at
+        // the unchanged end can force a bridge across its neighbours.
+        const sortedSkip = separateTracks && Math.abs(from.stage - to.stage) > 1 && !hasPinnedFlowGeometry(flow);
+        const slotGap = sortedSkip ? 10 : refitting ? layout.trackGap : portSpacing;
         const aligned = alignAutomaticFacingPorts(flow, from, to, start, end, fromSide, toSide, ports, {
           accept: points => {
             if ([...nodes.values()].some(node => node.id !== from.id && node.id !== to.id
@@ -314,7 +318,7 @@ export function createDataflowRouting({
                   if (other[field] !== rect.id || flowSides(other)[field === 'from' ? 'fromSide' : 'toSide'] !== side) continue;
                   const occupied = automaticPorts.get(other)?.[field] || anchor(rect, side);
                   const unchanged = point === ports?.from || point === ports?.to;
-                  const spacing = unchanged && refitting && !hasPinnedFlowGeometry(other) ? layout.trackGap : portSpacing;
+                  const spacing = unchanged && !hasPinnedFlowGeometry(other) ? slotGap : portSpacing;
                   if (Math.hypot(point[0] - occupied[0], point[1] - occupied[1]) < spacing - 0.0001) return false;
                 }
               }

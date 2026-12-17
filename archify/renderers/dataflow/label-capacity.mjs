@@ -39,17 +39,24 @@ export function flowLabelSplits(text, reflow) {
           && parts.every((part, i) => part === lines[i]))) splits.push(lines);
     }
   }
-  return splits;
+  // Both word segmentation and identifier reflow can break at punctuation
+  // inside an endpoint. Check every boundary, including a third line.
+  const paths = [...text.matchAll(/(?<!\S)\/\S+/gu)];
+  if (!paths.length) return splits;
+  return splits.filter(lines => {
+    let offset = 0;
+    return lines.every(line => {
+      offset += line.length;
+      return !paths.some(path => path.index < offset && offset < path.index + path[0].length);
+    });
+  });
 }
 
 // Keep identifiers and path prefixes intact when borrowing a second
 // line. Preserve every character, including the space at a word break.
 export function balancedCaption(flow, reflow, fitCaption) {
-  // Word segmentation also offers breaks at punctuation inside an endpoint.
-  const paths = [...flow.label.matchAll(/(?<!\S)\/\S+/gu)];
   return flowLabelSplits(flow.label, reflow)
     .filter(([a, b, extra]) => !extra && a + b === flow.label && a.trim() && b.trim()
-      && !paths.some(path => path.index < a.length && a.length < path.index + path[0].length)
       && !a.endsWith('/') && !(b.startsWith('/') && /\S$/u.test(a))
       && !/^[、，,.:;。：；！？)）]/u.test(b.trimStart()))
     .map(lines => ({ lines, ...flowLabelSize(flow, lines, reflow, fitCaption) }))
