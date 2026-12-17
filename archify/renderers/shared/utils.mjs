@@ -14,21 +14,26 @@ export { esc };
 // markers) inside the same <defs>. Callers that pass nothing keep the exact
 // bytes the five longer-standing renderers already emit.
 // `connector: true` draws the open chevron arrowheads and departure port
-// markers used by the architecture, dataflow, workflow and lifecycle families.
-export function renderDefinitions(extra = '', { connector = false } = {}) {
+// markers used by the architecture, dataflow, workflow, lifecycle and sequence families.
+// `fixedMarkerSize: [width, height]` pins base arrowheads in user-space units
+// so thicker emphasis strokes do not inflate the chevron beyond standard calls.
+export function renderDefinitions(extra = '', { connector = false, fixedMarkerSize = null } = {}) {
   const shape = tone => connector ? chevronMarkerShape(tone) : `<polygon points="0 0, 10 3.5, 0 7" class="m-${tone}" />`;
+  const markerAttrs = fixedMarkerSize
+    ? `markerUnits="userSpaceOnUse" viewBox="0 0 10 7" markerWidth="${fixedMarkerSize[0]}" markerHeight="${fixedMarkerSize[1]}" refX="9" refY="3.5" orient="auto"`
+    : 'markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"';
   return `        <!-- Definitions -->
         <defs>
-          <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+          <marker id="arrowhead" ${markerAttrs}>
             ${shape('default')}
           </marker>
-          <marker id="arrowhead-emphasis" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+          <marker id="arrowhead-emphasis" ${markerAttrs}>
             ${shape('emphasis')}
           </marker>
-          <marker id="arrowhead-security" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+          <marker id="arrowhead-security" ${markerAttrs}>
             ${shape('security')}
           </marker>
-          <marker id="arrowhead-dashed" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+          <marker id="arrowhead-dashed" ${markerAttrs}>
             ${shape('dashed')}
           </marker>${connector ? portMarkerDefinitions() : ''}
           <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">

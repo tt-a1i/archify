@@ -786,5 +786,10 @@ test('sequence message label mask paints before the arrow and clears the arrowhe
       const bottom = Number(rect[1]) + Number(rect[2]);
       assert.ok(bottom <= messageY - minGap, `${profile}/${id}: mask bottom ${bottom} encroaches arrowhead at y=${messageY}`);
     }
+    assert.match(html, /<marker id="arrowhead-emphasis" markerUnits="userSpaceOnUse" viewBox="0 0 10 7" markerWidth="13" markerHeight="9\.1"/);
+    assert.match(html, /data-edge-id="m1"[\s\S]*?stroke-linecap="round" marker-start="url\(#edge-port-emphasis\)" marker-end="url\(#arrowhead-emphasis\)"/);
+    const returnGroup = html.match(/<g[^>]*data-edge-id="m2"[^>]*>[\s\S]*?<\/g>\s*<\/g>/)?.[0] || '';
+    assert.match(returnGroup, /stroke-linecap="round" stroke-dasharray="4,4" marker-end="url\(#arrowhead\)"/);
+    assert.ok(!returnGroup.includes('marker-start='), `${profile}: return arrows should omit departure port dots`);
   }
 });

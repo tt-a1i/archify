@@ -7516,17 +7516,29 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <desc id="archify-diagram-description">Second child of the same API node (Passport list entry #2)</desc>
         <!-- Definitions -->
         <defs>
-          <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-default" />
+          <marker id="arrowhead" markerUnits="userSpaceOnUse" viewBox="0 0 10 7" markerWidth="13" markerHeight="9.1" refX="9" refY="3.5" orient="auto">
+            <polygon points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83" class="m-default" />
           </marker>
-          <marker id="arrowhead-emphasis" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-emphasis" />
+          <marker id="arrowhead-emphasis" markerUnits="userSpaceOnUse" viewBox="0 0 10 7" markerWidth="13" markerHeight="9.1" refX="9" refY="3.5" orient="auto">
+            <polygon points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83" class="m-emphasis" />
           </marker>
-          <marker id="arrowhead-security" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-security" />
+          <marker id="arrowhead-security" markerUnits="userSpaceOnUse" viewBox="0 0 10 7" markerWidth="13" markerHeight="9.1" refX="9" refY="3.5" orient="auto">
+            <polygon points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83" class="m-security" />
           </marker>
-          <marker id="arrowhead-dashed" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-dashed" />
+          <marker id="arrowhead-dashed" markerUnits="userSpaceOnUse" viewBox="0 0 10 7" markerWidth="13" markerHeight="9.1" refX="9" refY="3.5" orient="auto">
+            <polygon points="9 3.5, 4.06 0.17, 3.55 0.06, 3.11 0.35, 3.01 0.86, 3.3 1.29, 6.57 3.5, 3.3 5.71, 3.01 6.14, 3.11 6.65, 3.55 6.94, 4.06 6.83" class="m-dashed" />
+          </marker>
+          <marker id="edge-port-default" data-connector-port="" markerUnits="userSpaceOnUse" viewBox="0 0 6 6" markerWidth="6" markerHeight="6" refX="0" refY="3" orient="auto">
+            <circle cx="3" cy="3" r="2.4" class="m-default" />
+          </marker>
+          <marker id="edge-port-emphasis" data-connector-port="" markerUnits="userSpaceOnUse" viewBox="0 0 6 6" markerWidth="6" markerHeight="6" refX="0" refY="3" orient="auto">
+            <circle cx="3" cy="3" r="2.4" class="m-emphasis" />
+          </marker>
+          <marker id="edge-port-security" data-connector-port="" markerUnits="userSpaceOnUse" viewBox="0 0 6 6" markerWidth="6" markerHeight="6" refX="0" refY="3" orient="auto">
+            <circle cx="3" cy="3" r="2.4" class="m-security" />
+          </marker>
+          <marker id="edge-port-dashed" data-connector-port="" markerUnits="userSpaceOnUse" viewBox="0 0 6 6" markerWidth="6" markerHeight="6" refX="0" refY="3" orient="auto">
+            <circle cx="3" cy="3" r="2.4" class="m-dashed" />
           </marker>
           <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
             <path d="M 40 0 L 0 0 0 40" class="c-grid" stroke-width="0.5"/>
@@ -7554,7 +7566,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <rect x="216.86666666666667" y="160" width="79.60000000000001" height="12" rx="3" class="c-mask"/>
           <text x="256.6666666666667" y="170" class="t-edge-emphasis" font-size="9" text-anchor="middle">GET /resource</text>
         </g>
-          <path data-composition-edge-from="client" data-composition-edge-to="api" data-composition-points="156.5,180;356.83333333333337,180" d="M 156.5 180 L 356.83333333333337 180" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-composition-edge-from="client" data-composition-edge-to="api" data-composition-points="156.5,180;356.83333333333337,180" d="M 156.5 180 L 356.83333333333337 180" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" stroke-linecap="round" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
 
         <g data-edge-from="api" data-edge-to="cache" data-edge-label="GET key" data-edge-key="1">
@@ -7562,7 +7574,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <rect x="446.80000000000007" y="220" width="48.4" height="12" rx="3" class="c-mask"/>
           <text x="471.00000000000006" y="230" class="t-muted" font-size="9" text-anchor="middle">GET key</text>
         </g>
-          <path data-composition-edge-from="api" data-composition-edge-to="cache" data-composition-points="370.83333333333337,240;571.1666666666667,240" d="M 370.83333333333337 240 L 571.1666666666667 240" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+          <path data-composition-edge-from="api" data-composition-edge-to="cache" data-composition-points="370.83333333333337,240;571.1666666666667,240" d="M 370.83333333333337 240 L 571.1666666666667 240" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.4" stroke-linecap="round" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         </g>
 
         <g data-edge-from="cache" data-edge-to="api" data-edge-label="miss" data-edge-key="2">
@@ -7570,7 +7582,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <rect x="454.00000000000006" y="270" width="34" height="12" rx="3" class="c-mask"/>
           <text x="471.00000000000006" y="280" class="t-muted" font-size="9" text-anchor="middle">miss</text>
         </g>
-          <path data-composition-edge-from="cache" data-composition-edge-to="api" data-composition-points="571.1666666666667,290;370.83333333333337,290" d="M 571.1666666666667 290 L 370.83333333333337 290" class="a-default" data-animate="edge" style="--step:2" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#arrowhead)"/>
+          <path data-composition-edge-from="cache" data-composition-edge-to="api" data-composition-points="571.1666666666667,290;370.83333333333337,290" d="M 571.1666666666667 290 L 370.83333333333337 290" class="a-default" data-animate="edge" style="--step:2" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="4,4" marker-end="url(#arrowhead)"/>
         </g>
 
         <g data-edge-from="api" data-edge-to="db" data-edge-label="SELECT" data-edge-key="3">
@@ -7578,7 +7590,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <rect x="556.5666666666667" y="330" width="43.2" height="12" rx="3" class="c-mask"/>
           <text x="578.1666666666667" y="340" class="t-edge-emphasis" font-size="9" text-anchor="middle">SELECT</text>
         </g>
-          <path data-composition-edge-from="api" data-composition-edge-to="db" data-composition-points="370.83333333333337,350;785.5,350" d="M 370.83333333333337 350 L 785.5 350" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-composition-edge-from="api" data-composition-edge-to="db" data-composition-points="370.83333333333337,350;785.5,350" d="M 370.83333333333337 350 L 785.5 350" class="a-emphasis" data-animate="edge" style="--step:3" stroke-width="1.8" stroke-linecap="round" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
 
         <g data-edge-from="db" data-edge-to="api" data-edge-label="row" data-edge-key="4">
@@ -7586,7 +7598,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <rect x="561.1666666666667" y="380" width="34" height="12" rx="3" class="c-mask"/>
           <text x="578.1666666666667" y="390" class="t-muted" font-size="9" text-anchor="middle">row</text>
         </g>
-          <path data-composition-edge-from="db" data-composition-edge-to="api" data-composition-points="785.5,400;370.83333333333337,400" d="M 785.5 400 L 370.83333333333337 400" class="a-default" data-animate="edge" style="--step:4" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#arrowhead)"/>
+          <path data-composition-edge-from="db" data-composition-edge-to="api" data-composition-points="785.5,400;370.83333333333337,400" d="M 785.5 400 L 370.83333333333337 400" class="a-default" data-animate="edge" style="--step:4" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="4,4" marker-end="url(#arrowhead)"/>
         </g>
 
         <g data-edge-from="api" data-edge-to="client" data-edge-label="200 OK" data-edge-key="5">
@@ -7594,7 +7606,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <rect x="235.0666666666667" y="440" width="43.2" height="12" rx="3" class="c-mask"/>
           <text x="256.6666666666667" y="450" class="t-muted" font-size="9" text-anchor="middle">200 OK</text>
         </g>
-          <path data-composition-edge-from="api" data-composition-edge-to="client" data-composition-points="356.83333333333337,460;156.5,460" d="M 356.83333333333337 460 L 156.5 460" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#arrowhead)"/>
+          <path data-composition-edge-from="api" data-composition-edge-to="client" data-composition-points="356.83333333333337,460;156.5,460" d="M 356.83333333333337 460 L 156.5 460" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="4,4" marker-end="url(#arrowhead)"/>
         </g>
 
         <!-- Segment Labels -->
@@ -7654,15 +7666,15 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <g data-legend="">
           <text x="40" y="490" class="t-primary" font-size="12" font-weight="650">Legend</text>
           <g data-legend-semantic-kind="emphasis" data-legend-x="40" data-legend-baseline="510" data-legend-width="118">
-            <path d="M 40 507 L 74 507" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+            <path d="M 40 507 L 74 507" class="a-emphasis" stroke-width="1.8" stroke-linecap="round" marker-end="url(#arrowhead-emphasis)"/>
             <text x="83" y="510" class="t-muted" font-size="10" font-weight="500">main request</text>
           </g>
           <g data-legend-semantic-kind="return" data-legend-x="180" data-legend-baseline="510" data-legend-width="81">
-            <path d="M 180 507 L 214 507" class="a-default" stroke-width="1.4" stroke-dasharray="3,5" marker-end="url(#arrowhead)"/>
+            <path d="M 180 507 L 214 507" class="a-default" stroke-width="1.4" stroke-linecap="round" stroke-dasharray="4,4" marker-end="url(#arrowhead)"/>
             <text x="223" y="510" class="t-muted" font-size="10" font-weight="500">return</text>
           </g>
           <g data-legend-semantic-kind="default" data-legend-x="283" data-legend-baseline="510" data-legend-width="87">
-            <path d="M 283 507 L 317 507" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+            <path d="M 283 507 L 317 507" class="a-default" stroke-width="1.4" stroke-linecap="round" marker-end="url(#arrowhead)"/>
             <text x="326" y="510" class="t-muted" font-size="10" font-weight="500">message</text>
           </g>
         </g>
