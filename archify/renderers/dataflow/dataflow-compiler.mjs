@@ -166,10 +166,9 @@ function compileDataflowScene(options, { verifyBase = false } = {}) {
       const outside = options.dataflow.nodes.some(node => node.row !== undefined) ? blockedReturn(before) : undefined;
       const roomy = withLabelGutters(options.dataflow, before, outside, () =>
         withIsolatedDiagnosticRecording(() => before.refit(outside)));
-      const recheck = verifyBase || approved.has(scene.svg);
       if (preservesRouting(before, roomy?.routing, outside)
         && (!scene.svg.includes(' data-legend=""') || roomy.svg.includes(' data-legend=""'))
-        && (!recheck || verified(roomy))) return roomy;
+        && verified(roomy)) return roomy;
     } catch (error) {
       if (!layoutFailure(error)) throw error;
     }
@@ -760,6 +759,19 @@ function compileAtRows(input, geometry, compareRows = false) {
       if (crossing) consider({ crossing });
     }
     function finishRoutes() {
+      // Opposing branches can push a same-row transfer into two different
+      // port slots. Try the free row gaps before reserving caption rails.
+      if (automaticTracks && !baseline.crossings && !portPlan.channels?.size && baseline.bends >= 4) {
+        const jogs = new Set();
+        for (const [flow, { points }] of baseline.routes) {
+          if (points.length === 4 && points[1][0] === points[2][0]
+            && baseline.boxes.get(flow.from).cy === baseline.boxes.get(flow.to).cy) jogs.add(flow);
+        }
+        if (jogs.size) {
+          const channels = interRowChannels(dataflow, baseline.routes, jogs);
+          if (channels.size) consider({ channels });
+        }
+      }
       const initial = baseline;
       const detached = detachedFlowLabels(baseline.routes);
       if (detached.size) {

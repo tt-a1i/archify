@@ -308,6 +308,24 @@ test('five-stage unpinned pipeline passes first draft with complete text and pro
   assert.equal(receipt.composition.metrics.maxBends, 0, 'aligned routes must remain straight');
 });
 
+test('a fixed-row Showcase pipeline keeps its readable grid when wider captions fall below 6px', async t => {
+  const diagram = pipeline();
+  const captions = [
+    'Raw event archive with validation and ingestion timestamps',
+    'Normalized transaction records with settlement metadata',
+    'Reconciled account balances and ledger audit references',
+    'Signed reconciliation report with processing status and references',
+  ];
+  diagram.nodes = ['Archive', 'Normalize', 'Reconcile', 'Sign', 'Report']
+    .map((id, stage) => ({ id, label: id, stage, row: 0, type: 'backend' }));
+  diagram.flows = captions.map((label, i) => ({ from: diagram.nodes[i].id, to: diagram.nodes[i + 1].id, label }));
+  const { result, receipt } = await inspect(t, diagram, { withLayout: true });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.ok(receipt.composition.metrics.minProjectedNodeTextPx >= 6);
+  assert.deepEqual(receipt.layout.edges.map(edge => edge.label), captions);
+  assert.deepEqual(receipt.layout.viewBox, [1068, 360], 'retain the original five-stage canvas');
+});
+
 test('a wide pipeline preserves path tokens and the projected caption size when wrapping', () => {
   const dataflow = pipeline();
   const label = '仅回环桥接 /api/* 与 /ws/*';
@@ -1435,17 +1453,18 @@ for (const name of ['ml-features', 'vertical-label-corridor']) {
   test(`passing rowless ${name} skips spread recovery without changing its SVG`, () => {
     const dataflow = rowlessDataflow(name);
     const baseline = compileDataflow({ dataflow, qualityProfile: 'showcase', discoverFixes: false });
-    let completeChecks = 0;
+    const completeChecks = [];
     const withRecovery = compileDataflow({
       dataflow: rowlessDataflow(name),
       qualityProfile: 'showcase',
       discoverFixes: false,
-      verifyRenderedSvg(_svg, _candidate, { complete = false } = {}) {
-        if (complete) completeChecks += 1;
+      verifyRenderedSvg(svg, _candidate, { complete = false } = {}) {
+        if (complete) completeChecks.push(svg);
         return true;
       },
     });
-    assert.equal(completeChecks, 0);
+    // Only the accepted gutter refit needs a check, never a spread alternative.
+    assert.deepEqual(completeChecks, name === 'ml-features' ? [baseline] : []);
     assert.equal(withRecovery, baseline);
   });
 }

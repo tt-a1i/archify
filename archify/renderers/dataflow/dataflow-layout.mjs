@@ -50,7 +50,7 @@ export const stageGap = index => {
 // Put the risers beside a fan's common endpoint. Preserve the order
 // of the routed tracks. On a shared track, turn the longer branch
 // closer to the hub, leaving the opposite legs for captions.
-function reserveCaptionRails(stage, index, boxes, outside) {
+function reserveCaptionRails(stage, index, boxes, outside, minGutter) {
   const { branches, rails } = stage;
   const elbows = branches.filter(b => b.rise);
   if (!elbows.length) return;
@@ -61,7 +61,17 @@ function reserveCaptionRails(stage, index, boxes, outside) {
   const flank = sign > 0 ? 'right' : 'left';
   const bypass = outside && ['from', 'to'].some(key => boxes.get(outside.flow[key]).stage === hub
     && (outside.sides?.[key + 'Side'] ?? outside.side) === flank);
-  const first = layout.labelInset + (bypass ? layout.trackGap : 0);
+  const first = layout.trackGap * (bypass ? 2 : 1);
+  const pinned = branches.filter(b => hasPinnedFlowGeometry(b.flow));
+  // Center a lone riser as far as its caption permits. A crossing
+  // caption also needs the full horizontal slot on the same side.
+  if (elbows.length === 1 && !bypass && !pinned.length) {
+    const [elbow] = elbows;
+    const slot = elbow.crossed ? stage.gutter : elbow.slot;
+    stage.gutter = Math.max(minGutter, stage.gutter, slot + first);
+    rails.set(elbow.flow, sign * Math.min(stage.gutter / 2, stage.gutter - slot));
+    return;
+  }
   for (const { flow, rise, x } of elbows) {
     const outer = elbows.filter(other => other.x === x
       ? other.rise * rise > 0 && Math.abs(other.rise) > Math.abs(rise)
@@ -70,7 +80,6 @@ function reserveCaptionRails(stage, index, boxes, outside) {
   }
   stage.gutter += Math.max(...[...rails.values()].map(Math.abs));
   // Mixed free and prescribed ports may already use the central track.
-  const pinned = branches.filter(b => hasPinnedFlowGeometry(b.flow));
   if (pinned.length && pinned.length < branches.length) rails.clear();
 }
 
@@ -83,7 +92,7 @@ function grazesCard(flow, points, boxes) {
 // Keep the regular column pitch for short captions. In a crowded gap
 // reserve the full pill plus air on both sides of the stage borders.
 // The card inset also clears the port dot and the six-unit chevron.
-export function withLabelGutters(dataflow, { boxes, routes, width, height }, outside, compile) {
+export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width, height }, outside, compile) {
   const { nodes, stages, flows } = dataflow;
   if (hasLabelGutters() || dataflow.meta?.viewBox || !stages?.length
     || nodes.some(n => n.width !== undefined || n.height !== undefined || n.yOffset !== undefined)
@@ -123,16 +132,19 @@ export function withLabelGutters(dataflow, { boxes, routes, width, height }, out
         labelWidth = split.width;
       }
     }
-    stage.gutter = Math.max(stage.gutter, Math.ceil(labelWidth + 2 * inset));
-    stage.branches.push({ flow, rise, x: points[1][0] });
+    const slot = Math.ceil(labelWidth + 2 * inset);
+    stage.gutter = Math.max(stage.gutter, slot);
+    stage.branches.push({ flow, rise, x: points[1][0], slot, crossed: crossedFlows.has(flow) });
   }
   if (!crowded) return;
   for (const stage of sizes) stage.width = Math.max(stage.width ?? 0, stage.cardWidth + 2 * layout.cardInset);
   sizes[0].center = Math.max(layout.leftX, 24 + sizes[0].width / 2);
   for (let i = 1; i < sizes.length; i++) {
     const a = sizes[i - 1], b = sizes[i];
-    reserveCaptionRails(a, i - 1, boxes, outside);
-    b.center = a.center + Math.max(layout.colGap, (a.width + b.width) / 2 + Math.max(a.gutter, space?.gutter ?? 0));
+    const halfWidths = (a.width + b.width) / 2;
+    const minGutter = Math.max(layout.colGap - halfWidths, space?.gutter ?? 0);
+    reserveCaptionRails(a, i - 1, boxes, outside, minGutter);
+    b.center = a.center + halfWidths + Math.max(a.gutter, minGutter);
     for (const [flow, offset] of a.rails) {
       a.rails.set(flow, (offset > 0 ? a.center + a.width / 2 : b.center - b.width / 2) + offset);
     }

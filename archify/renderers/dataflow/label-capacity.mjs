@@ -45,8 +45,11 @@ export function flowLabelSplits(text, reflow) {
 // Keep identifiers and path prefixes intact when borrowing a second
 // line. Preserve every character, including the space at a word break.
 export function balancedCaption(flow, reflow, fitCaption) {
+  // Word segmentation also offers breaks at punctuation inside an endpoint.
+  const paths = [...flow.label.matchAll(/(?<!\S)\/\S+/gu)];
   return flowLabelSplits(flow.label, reflow)
     .filter(([a, b, extra]) => !extra && a + b === flow.label && a.trim() && b.trim()
+      && !paths.some(path => path.index < a.length && a.length < path.index + path[0].length)
       && !a.endsWith('/') && !(b.startsWith('/') && /\S$/u.test(a))
       && !/^[、，,.:;。：；！？)）]/u.test(b.trimStart()))
     .map(lines => ({ lines, ...flowLabelSize(flow, lines, reflow, fitCaption) }))
