@@ -18,6 +18,7 @@ import {
 } from '../shared/geometry.mjs';
 import { sharedFrameFanCandidates, spineFanOutCandidates } from './structured-subtree-candidates.mjs';
 import { automaticComponentPositions } from './automatic-placement.mjs';
+import { automaticGeometry } from './layered-placement.mjs';
 import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { cachedCrossingPath } from '../shared/route-shape-cache.mjs';
 import { drawnPathRectClearance, drawnPathViolatesClearance } from '../shared/route-crossings.mjs';
@@ -413,6 +414,10 @@ export function createPlacementPasses({
       // Reserve an alternative when the accepted scene has competing lanes.
       const corridor = corridorMeasures(best.scene);
       const reserve = best.crossings.length ? 0 : (corridor.length || corridor.border ? 2 : 1);
+      // The last branch can vacate an entire row. Restore only the original
+      // upper inset before routing, so the score describes the final canvas.
+      const origin = qualityProfile === 'showcase' && !state.rawBoundaries.length && automaticGeometry(arch)
+        ? placementOrigin(components) : null;
       for (let pass = 0; pass < terminalBranchPassLimit && state.remainingPlacementRoutes > reserve; pass += 1) {
         const start = best;
         const moves = terminalBranchCandidates(start.scene, start.spans);
@@ -423,7 +428,8 @@ export function createPlacementPasses({
           if ((tried.get(attach) ?? 0) >= terminalBranchAttemptsPerAttachment) continue;
           tried.set(attach, (tried.get(attach) ?? 0) + 1);
           attempts += 1;
-          consider(moved, 0, 'span');
+          const boxes = origin ? refitBoxesToMargin(moved, [], { margin: origin, axes: [1], minimumShift: 0 }) : moved;
+          consider(boxes, 0, 'span');
         }
         if (start === best) break;
       }

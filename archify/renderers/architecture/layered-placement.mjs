@@ -8,6 +8,9 @@ import { routeLayers } from './layered-routing.mjs';
 import { compactTierWidth, labelStation, tierCards, tierWidth } from './layered-text.mjs';
 import { fanColumns, peerColumns, placePeers, sharedDependencies, sharedRanks } from './peer-columns.mjs';
 
+const stationClearance = 28;
+const compactPitch = labelStation({ label: 'A' }, 0).height + stationClearance;
+
 // Use the same width within a drawing and align card centers within each
 // tier. Only the actual text contributes to a card's height.
 function measure({ components, boundaries = [] }, ranks, pitch, longest, captions, widthOverride) {
@@ -30,7 +33,7 @@ function measure({ components, boundaries = [] }, ranks, pitch, longest, caption
     const a = rankOf.get(edge.from), b = rankOf.get(edge.to);
     if (a.x !== b.x || Math.abs(a.i - b.i) !== 1) continue;
     const lower = Math.max(a.i, b.i);
-    spacing[lower] = Math.max(spacing[lower], height + 28);
+    spacing[lower] = Math.max(spacing[lower], height + stationClearance);
   }
   const rows = [];
   let y = 69, previous;
@@ -95,21 +98,22 @@ export function layeredPlans(arch) {
   // spine directly. Dense graphs also need to plan the corridors.
   if (arch.connections.length < arch.components.length) return [];
   const plans = [], seen = new Set();
-  function add(name, pitch, place) {
+  function add(name, pitch, place, { keepPitch = false } = {}) {
     const widths = compactWidth ? [[name, undefined], [name + '-compact', compactWidth]] : [[name, undefined]];
     let cachedRanks;
     for (const [planName, widthOverride] of widths) {
-      plans.push([planName, () => {
+      function build(rowPitch) {
         if (cachedRanks === undefined) cachedRanks = place() ?? null;
         if (!cachedRanks) return;
-        const key = JSON.stringify([widthOverride ?? 'natural', pitch, cachedRanks.map(row => row.map(n => [n.id, n.x]))]);
+        const key = JSON.stringify([widthOverride ?? 'natural', rowPitch, cachedRanks.map(row => row.map(n => [n.id, n.x]))]);
         if (seen.has(key)) return;
         seen.add(key);
-        const layout = measure(arch, cachedRanks, pitch, longest, captions, widthOverride);
+        const layout = measure(arch, cachedRanks, rowPitch, longest, captions, widthOverride);
         if (!layout) return;
         const router = routeLayers(layout, arch.connections, arch.boundaries ?? []);
         if (router) return { boxes: layout.boxes, router };
-      }]);
+      }
+      plans.push([planName, () => build(pitch), keepPitch || offsets ? undefined : () => build(compactPitch)]);
     }
   }
   const longest = Math.max(...arch.connections.map(e => minimumNodeTextWidth(e.label, 11)));
@@ -161,7 +165,9 @@ export function layeredPlans(arch) {
   if (!manyFrames && graph.groups.length <= 3) fold(11, narrow, 1, 0.7, 78, { anchor: true });
   if (arch.boundaries?.length) {
     const entry = graph.links.find(({ a, b }) => a.source && !a.frame && !b.frame && b.out.some(n => n.frame));
-    if (entry) add('gateway', 114, () => compactRanks(graph, wide, 0, 0.3, 13, { entry }));
+    // This plan pins the caller and gateway outside the service frame. Its
+    // extra clearance keeps the forwarding elbow on the direct approach.
+    if (entry) add('gateway', 114, () => compactRanks(graph, wide, 0, 0.3, 13, { entry }), { keepPitch: true });
     if (!manyFrames) fold(3, 4, 0, 0.5, 94, { side: 'inline', anchor: true });
     fold(9, 4, 0, 0.25, 84, { side: 'top', anchor: true });
     fold(5, 5, 1, 1, 94, { side: 'split', anchor: true });

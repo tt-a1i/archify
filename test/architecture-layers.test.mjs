@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
+import { ARCHITECTURE_TEXT_FLOOR, readingFonts } from '../archify/renderers/architecture/architecture-reading.mjs';
 import { measuredCrossingPairs } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
 import { layeredPlans } from '../archify/renderers/architecture/layered-placement.mjs';
 import { routeLayers } from '../archify/renderers/architecture/layered-routing.mjs';
@@ -385,8 +386,36 @@ async function renderShowcase(t, arch) {
   assert.equal(checked.composition.profile, 'showcase');
   assert.deepEqual(checked.composition.issues, []);
   const svg = html.match(/<svg [^>]*data-node-ui[^>]*>[\s\S]*?<\/svg>/)[0];
-  return { ...layoutReportFromSvg(svg, 'architecture'), svg };
+  return { ...layoutReportFromSvg(svg, 'architecture'), svg, composition: checked.composition };
 }
+
+test('moving terminal branches recovers the upper inset and leaves room for bottom cards', async t => {
+  const arch = {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Task lookup', quality_profile: 'showcase' },
+    components: ['cli', 'api', 'auth', 'file', 'filter'].map(id => ({ id, type: 'backend', label: id, sublabel: 'Service' })),
+    connections: [['cli', 'api'], ['api', 'auth'], ['api', 'file'], ['api', 'filter'], ['api', 'cli']]
+      .map(([from, to]) => ({ from, to, label: 'Read' })),
+    cards: [{ dot: 'cyan', title: 'Lookup', items: ['Read a task.'] }],
+  };
+  const { nodes, edges, svg, composition } = await renderShowcase(t, arch);
+  assert.deepEqual(nodes.map(n => n.id), arch.components.map(n => n.id));
+  assert.deepEqual(edges.map(({ from, to, label }) => ({ from, to, label })), arch.connections);
+  assert.ok(composition.leadingSpace.emptyTopRatio < 0.2, JSON.stringify(composition.leadingSpace));
+  assert.equal(composition.metrics.properCrossings + composition.metrics.resolvedCrossovers, 0);
+  assert.ok(composition.metrics.minProjectedNodeTextPx >= 6);
+  assert.match(svg, /data-reader-fit-cards=/);
+
+  // A supplied size stays authoritative and keeps the original Reader policy.
+  arch.components[2].size = [128, 60];
+  const pinned = await renderShowcase(t, arch);
+  const standard = compileArchitecture({ ...arch, meta: { ...arch.meta, quality_profile: 'standard' } }).buildLayoutReport();
+  const positions = boxes => boxes.map(({ id, x, y }) => [id, x, y]);
+  assert.deepEqual(positions(pinned.nodes), positions(standard.components));
+  const auth = pinned.nodes.find(n => n.id === 'auth');
+  assert.deepEqual([auth.width, auth.height], arch.components[2].size);
+  assert.doesNotMatch(pinned.svg, /data-reader-fit-cards=/);
+});
 
 function serviceNetwork() {
   const components = [
@@ -414,26 +443,48 @@ test('four-line vertical captions retain the clear runs at both ports', () => {
   const arch = serviceNetwork();
   const edge = arch.connections[1];
   edge.label = 'Verify the payment reference and confirm the original amount before dispatch';
-  let direct = 0;
-  for (const [, build] of layeredPlans(arch)) {
-    const proposal = build();
-    if (!proposal) continue;
+  function directCaption(proposal) {
+    if (!proposal) return false;
     const a = proposal.boxes.get(edge.from), b = proposal.boxes.get(edge.to);
-    if (a.x !== b.x || b.rank !== a.rank + 1) continue;
+    if (a.x !== b.x || b.rank !== a.rank + 1) return false;
     const { station, points } = proposal.router.pathFor(edge);
     assert.equal(station.parts.join(''), edge.label);
     assert.ok(b.y - a.y - a.height >= station.height + 28);
-    if (points.length === 2) direct++;
+    return points.length === 2;
   }
-  assert.ok(direct, 'a wrapped caption should fit on a direct vertical link');
+  let compact;
+  for (const [, build, retry] of layeredPlans(arch)) {
+    if (directCaption(build())) compact ??= retry;
+  }
+  assert.ok(compact, 'a wrapped caption should fit on a direct vertical link');
+  assert.ok(directCaption(compact()), 'a tighter pitch must leave space for the same caption');
 });
 
-test('three bounded service columns size cards to their CJK and English text', async t => {
+const readingHeight = viewBox => viewBox[1] * ARCHITECTURE_TEXT_FLOOR.detail / readingFonts(viewBox).detail;
+
+test('layers that already fit at reading size keep the original plans even when the source is taller', async t => {
+  const arch = serviceNetwork();
+  const { id } = arch.components.pop();
+  arch.connections = arch.connections.filter(edge => edge.to !== id && edge.from !== id);
+  arch.boundaries[1].wraps = arch.boundaries[1].wraps.filter(member => member !== id);
+  for (const component of arch.components) component.tag = 'Core';
+  const { svg, viewBox } = await renderShowcase(t, arch);
+  assert.ok(viewBox[1] > 740 && readingHeight(viewBox) <= 740);
+  const choice = JSON.parse(decodeURIComponent(svg.match(/data-layout-choice="([^"]+)"/)[1]));
+  assert.deepEqual(choice.candidates.map(row => row.strategy), layeredPlans(arch).map(([name]) => name));
+});
+
+test('three service columns fit their CJK and English text with at most one tighter tier trial', async t => {
   const arch = serviceNetwork();
   const { components, connections } = arch;
-  const { nodes, edges, svg } = await renderShowcase(t, arch);
-  assert.equal(nodes.length, components.length);
-  assert.equal(edges.length, connections.length);
+  const { nodes, edges, svg, viewBox, composition } = await renderShowcase(t, arch);
+  const choice = JSON.parse(decodeURIComponent(svg.match(/data-layout-choice="([^"]+)"/)[1]));
+  assert.ok(choice.candidates.length <= layeredPlans(arch).length + 1);
+  assert.ok(readingHeight(viewBox) <= 740, `service tiers overflow the desktop reading area: ${viewBox}`);
+  assert.deepEqual(nodes.map(n => n.id), components.map(n => n.id));
+  assert.deepEqual(edges.map(({ from, to, label }) => ({ from, to, label })), connections);
+  assert.equal(composition.metrics.properCrossings + composition.metrics.resolvedCrossovers, 0);
+  assert.ok(composition.metrics.minProjectedNodeTextPx >= 6);
   const columns = [...new Set(nodes.map(card => card.x))].sort((a, b) => a - b);
   assert.equal(columns.length, 3);
   assert.ok(columns[2] - columns[0] <= 2 * (nodes[0].width + 160));

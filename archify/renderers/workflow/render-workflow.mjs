@@ -1,4 +1,5 @@
 import { chooseWorkflow } from './workflow-choice.mjs';
+import { alignedExitColumns } from './lane-channels.mjs';
 import { canFoldWorkflow, unpinnedWorkflowEdges } from './semantic-placement.mjs';
 import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
@@ -39,6 +40,7 @@ export async function renderFile() {
       },
     };
     const plans = [];
+    const withinBudget = workflow.nodes.length <= 40 && workflow.edges.length <= 64;
     let rescue;
     if (!options.embedded && options.qualityProfile === 'showcase' && canFoldWorkflow(workflow)
         && (workflow.layout?.mode === 'auto' || rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1')) {
@@ -62,6 +64,8 @@ export async function renderFile() {
           plans.push(['single-column-rescue', () => trial({ channels: true })]);
           if (hasSpine) plans.push(['stepped-rail', () => trial({ channels: true, stepped: true })]);
           plans.push(['split-lanes', () => trial({ paired: true, balanceMargins: true, channels: true })]);
+          const exitColumns = withinBudget && alignedExitColumns(workflow);
+          if (exitColumns) plans.push(['aligned-exits', () => trial({ grid: 'bands', exitColumns, balanceMargins: true })]);
         }
       } else {
         plans.push(['balanced-lanes', () => trial({ balanceMargins: true })]);
@@ -72,7 +76,7 @@ export async function renderFile() {
         }
       }
     }
-    if (workflow.nodes.length > 40 || workflow.edges.length > 64) plans.length = 0;
+    if (!withinBudget) plans.length = 0;
     // Once the chooser has checked the rail, fallback is only for native
     // routing and its diagnostics. Never rebuild a rejected rail unchecked.
     const fallback = () => withIsolatedDiagnosticRecording(() =>
