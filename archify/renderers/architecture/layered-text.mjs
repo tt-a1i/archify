@@ -45,11 +45,19 @@ export function tierWidth(components, cap = 248) {
   return Math.min(cap, 248, Math.ceil(width / 2) * 2);
 }
 
-function splitsAsciiWord(parts) {
+const IDENTIFIER_TOKEN_RE = /[-\w]+(?:[./:][\w-]+)*/g;
+
+function splitsIdentifierToken(text, parts) {
   if (!parts || parts.length < 2) return false;
+  const breaks = [];
+  let offset = 0;
   for (let i = 0; i < parts.length - 1; i++) {
-    const left = parts[i].slice(-1), right = parts[i + 1].slice(0, 1);
-    if (/[A-Za-z0-9_]/.test(left) && /[A-Za-z0-9_]/.test(right)) return true;
+    offset += parts[i].length;
+    breaks.push(offset);
+  }
+  for (const match of text.matchAll(IDENTIFIER_TOKEN_RE)) {
+    const start = match.index, end = start + match[0].length;
+    if (breaks.some(pos => pos > start && pos < end)) return true;
   }
   return false;
 }
@@ -82,7 +90,7 @@ export function compactTierWidth(components, natural = tierWidth(components), ca
     if (cRows.sublabel) {
       if ((cRows.sublabel.parts?.length ?? 1) > 2) return null;
       if (cRows.sublabel.length && !nRows.sublabel.length) return null;
-      if (splitsAsciiWord(cRows.sublabel.parts)) return null;
+      if (splitsIdentifierToken(cRows.sublabel.text, cRows.sublabel.parts)) return null;
     }
   }
   return candidate;

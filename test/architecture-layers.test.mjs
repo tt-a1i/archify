@@ -489,10 +489,12 @@ test('compact tier candidate narrows cards with a few long CJK subtitles without
   const sub = svg.match(/data-node-id="api"[\s\S]*?<text data-detail="context"[^>]*>([\s\S]*?)<\/text>/);
   assert.equal(sub[1].replace(/<[^>]+>/g, ''), arch.components[1].sublabel);
 
-  // An unbroken English identifier in a subtitle rejects mid-word splitting.
-  const identifierArch = serviceNetwork();
-  identifierArch.components[1].sublabel = 'RepositorySyncCoordinatorService';
-  assert.equal(compactTierWidth(identifierArch.components, tierWidth(identifierArch.components)), null);
+  // Unbroken or punctuation-joined identifiers reject mid-token splitting.
+  for (const token of ['RepositorySyncCoordinatorService', 'local-registry.internal:5000']) {
+    const identifierArch = serviceNetwork();
+    identifierArch.components[1].sublabel = token;
+    assert.equal(compactTierWidth(identifierArch.components, tierWidth(identifierArch.components)), null, token);
+  }
 
   // Colon-joined tokens like HH:03 stay intact when a CJK subtitle wraps.
   const timedArch = serviceNetwork();
