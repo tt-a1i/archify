@@ -550,6 +550,11 @@ test('headless Chrome args disable AutofillAiWalletPrivatePasses to avoid Window
   assert.ok(disabledFeatures.includes('AutofillAiWalletPrivatePasses'));
 });
 
+test('headless Chrome args use the basic password store so Linux launches skip the desktop keyring', () => {
+  const args = chromeVisualBrowserArgs(path.join(tmp, 'chrome-profile'), { env: {}, getuid: null });
+  assert.ok(args.includes('--password-store=basic'));
+});
+
 test('browser-check reports a restricted macOS launch before spawning desktop Chrome', async () => {
   const app = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
   let launches = 0;
