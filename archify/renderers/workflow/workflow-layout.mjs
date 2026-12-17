@@ -214,7 +214,7 @@ export function usesAutomaticCards(workflow) {
 // Measure the same rows we paint, before lane heights and ports are fixed.
 // A split consumes one extra baseline. Keep word spaces in the first span.
 // Evidence is displayed in the Viewer panel, outside the painted card.
-const automaticCardOptions = { maxTileScale: 0.75, source: false };
+const automaticCardOptions = { maxTileScale: 0.75 };
 const semanticRows = Symbol('measured workflow rows');
 function wrappedRow(row, parts, leading) {
   const advance = Math.max(...parts.map(line => cardTextWidth(line, row.font)));

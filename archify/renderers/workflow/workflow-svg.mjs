@@ -205,7 +205,7 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
         ...nodeTextFit,
         labelMinimum: fittedNodeFontSize(node.label, brandLabelFitWidth(node, node.width), nodeTextFit.labelPreferred, nodeTextFit.labelMinimum),
         sublabelMinimum,
-      }, { source: scene.sourceEvidence?.nodes?.[node.id]?.length });
+      });
     const phase = layout.phaseStarts?.get(node.id);
     const heading = phase ? `<text data-workflow-phase="${esc(phase.id)}" x="${node.cx}" y="${node.y - 12}" class="t-heading" text-anchor="middle" font-size="9">${esc(phase.label)}</text>` : '';
     return heading + renderNodeCard(node, labels, {

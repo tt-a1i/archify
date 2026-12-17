@@ -39,10 +39,53 @@ export function tierWidth(components, cap = 248) {
     const probe = { ...c, width: 248, height: cardHeight(c) };
     const { rows } = nodeLabelLayout(probe, fonts, { alignRows: true });
     for (const row of Object.values(rows)) {
-      width = Math.max(width, probe.width - row.limit + row.preferredWidth + 12);
+      width = Math.max(width, probe.width - row.limit + row.preferredWidth + 6);
     }
   }
   return Math.min(cap, 248, Math.ceil(width / 2) * 2);
+}
+
+function splitsAsciiWord(parts) {
+  if (!parts || parts.length < 2) return false;
+  for (let i = 0; i < parts.length - 1; i++) {
+    const left = parts[i].slice(-1), right = parts[i + 1].slice(0, 1);
+    if (/[A-Za-z0-9_]/.test(left) && /[A-Za-z0-9_]/.test(right)) return true;
+  }
+  return false;
+}
+
+// Offer one narrower uniform-width candidate when a few long sublabels inflate
+// every card, keeping titles and tags intact while allowing clean 2-line wraps.
+export function compactTierWidth(components, natural = tierWidth(components), cap = 248) {
+  let protectedWidth = 172;
+  for (const c of components) {
+    const probe = { ...c, width: 248, height: cardHeight(c) };
+    const { rows } = nodeLabelLayout(probe, fonts, { alignRows: true });
+    for (const key of ['title', 'tag']) {
+      const row = rows[key];
+      if (row) protectedWidth = Math.max(protectedWidth, probe.width - row.limit + row.preferredWidth + 6);
+    }
+  }
+  const candidate = Math.min(cap, Math.max(192, Math.ceil(protectedWidth / 2) * 2));
+  if (natural - candidate < 16) return null;
+  const naturalBoxes = tierCards(components, natural);
+  const compactBoxes = tierCards(components, candidate);
+  if (!naturalBoxes || !compactBoxes) return null;
+  for (const c of components) {
+    const nRows = naturalBoxes.get(c.id).channelRows.rows;
+    const cRows = compactBoxes.get(c.id).channelRows.rows;
+    for (const key of ['title', 'tag']) {
+      if (!cRows[key]) continue;
+      if ((cRows[key].parts?.length ?? 1) > (nRows[key].parts?.length ?? 1)) return null;
+      if (cRows[key].length && !nRows[key].length) return null;
+    }
+    if (cRows.sublabel) {
+      if ((cRows.sublabel.parts?.length ?? 1) > 2) return null;
+      if (cRows.sublabel.length && !nRows.sublabel.length) return null;
+      if (splitsAsciiWord(cRows.sublabel.parts)) return null;
+    }
+  }
+  return candidate;
 }
 
 // Keep each row's edit anchor at the centre of its wrapped lines. Grow

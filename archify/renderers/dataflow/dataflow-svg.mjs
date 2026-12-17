@@ -80,7 +80,7 @@ export function createDataflowOutput({
         sublabelPreferred: Math.max(roomy ? 9.5 : 9, contextFontMinimum),
         sublabelMinimum: fittedNodeFontSize(node.sublabel, node.width, nodeTextFit.sublabelPreferred, contextFontMinimum),
         tagPreferred: Math.max(nodeTextFit.tagPreferred, contextFontMinimum), tagMinimum: contextFontMinimum,
-      }, { source: sourceEvidence?.nodes?.[node.id]?.length, maxTileScale: automaticShowcase ? 0.75 : 1, wrapTitle: automaticShowcase });
+      }, { maxTileScale: automaticShowcase ? 0.75 : 1, wrapTitle: automaticShowcase });
       const stage = asArray(dataflow.stages)[node.stage];
       const context = stage
         ? `${String(node.stage + 1).padStart(2, '0')} / ${stage.label}`

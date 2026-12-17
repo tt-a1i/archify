@@ -12,7 +12,7 @@ import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
 import { labelPoint, rectsOverlap } from '../archify/renderers/shared/geometry.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
-import { tierCards, tierWidth } from '../archify/renderers/architecture/layered-text.mjs';
+import { compactTierWidth, tierCards, tierWidth } from '../archify/renderers/architecture/layered-text.mjs';
 import { rectContains } from '../archify/renderers/architecture/architecture-boundaries.mjs';
 import { runRendererInProcess } from './helpers/cli.mjs';
 
@@ -444,6 +444,75 @@ test('three bounded service columns size cards to their CJK and English text', a
   const rows = [...svg.matchAll(/<text (?:data-node-label|data-detail="context")[^>]*>([^<]+)<\/text>/g)];
   assert.deepEqual(rows.map(([, text]) => text), components.flatMap(c => [c.label, c.sublabel]));
   assert.ok(rows.every(([tag]) => !tag.includes('textLength')));
+});
+
+test('source metadata does not widen automatic Architecture cards or alter routes', () => {
+  const plain = serviceNetwork();
+  const sourced = {
+    ...serviceNetwork(),
+    components: serviceNetwork().components.map(c => ({ ...c, sources: [{ path: `src/${c.id}.ts`, line: 10 }] })),
+  };
+  assert.equal(tierWidth(sourced.components), tierWidth(plain.components));
+  assert.equal(compactTierWidth(sourced.components), compactTierWidth(plain.components));
+  const firstPlan = arch => {
+    for (const [, build] of layeredPlans(arch)) {
+      const result = build();
+      if (result) return result;
+    }
+  };
+  const a = firstPlan(plain), b = firstPlan(sourced);
+  assert.ok(a && b);
+  for (const c of plain.components) {
+    const ba = a.boxes.get(c.id), bb = b.boxes.get(c.id);
+    assert.deepEqual([bb.x, bb.y, bb.width, bb.height], [ba.x, ba.y, ba.width, ba.height]);
+  }
+  assert.deepEqual(
+    sourced.connections.map(edge => b.router.pathFor(edge).points),
+    plain.connections.map(edge => a.router.pathFor(edge).points),
+  );
+});
+
+test('compact tier candidate narrows cards with a few long CJK subtitles without compressing text or splitting identifiers', async t => {
+  const arch = serviceNetwork();
+  arch.components[1].sublabel = '读取工作区并协调 Agent 启动与并发复用';
+  arch.components[1].drilldowns = [{ href: 'detail.html', label: 'Detail' }];
+  const natural = tierWidth(arch.components);
+  const compact = compactTierWidth(arch.components, natural);
+  assert.ok(natural >= 220, `expected wide natural baseline, got ${natural}`);
+  assert.equal(compact, 192);
+  const { nodes, svg } = await renderShowcase(t, arch);
+  assert.ok(nodes.every(card => card.width === 192), `expected compact 192px cards, got ${nodes.map(n => n.width)}`);
+  const api = nodes.find(n => n.id === 'api');
+  assert.ok(api.height <= 76, `expected modest 2-line height, got ${api.height}`);
+  const nodeTexts = [...svg.matchAll(/<text (?:data-node-label|data-detail="context")[^>]*>([\s\S]*?)<\/text>/g)];
+  assert.ok(nodeTexts.every(([tag]) => !tag.includes('textLength')));
+  const sub = svg.match(/data-node-id="api"[\s\S]*?<text data-detail="context"[^>]*>([\s\S]*?)<\/text>/);
+  assert.equal(sub[1].replace(/<[^>]+>/g, ''), arch.components[1].sublabel);
+
+  // An unbroken English identifier in a subtitle rejects mid-word splitting.
+  const identifierArch = serviceNetwork();
+  identifierArch.components[1].sublabel = 'RepositorySyncCoordinatorService';
+  assert.equal(compactTierWidth(identifierArch.components, tierWidth(identifierArch.components)), null);
+
+  // Colon-joined tokens like HH:03 stay intact when a CJK subtitle wraps.
+  const timedArch = serviceNetwork();
+  timedArch.components[1].sublabel = '整点 HH:03 补算与日终汇总处理任务';
+  const timedCompact = compactTierWidth(timedArch.components, tierWidth(timedArch.components));
+  assert.equal(timedCompact, 192);
+  const timedLines = tierCards(timedArch.components, timedCompact).get('api').channelRows.rows.sublabel.parts;
+  assert.ok(timedLines?.some(line => line.includes('HH:03')), `expected HH:03 intact in ${JSON.stringify(timedLines)}`);
+
+  // A branded, drilldown-enabled node with a long title stays protected from forced title wrapping.
+  const brandedArch = serviceNetwork();
+  brandedArch.components[1].brand = 'openai';
+  brandedArch.components[1].label = 'Global Payment Gateway';
+  brandedArch.components[1].sublabel = '读取工作区并协调 Agent 启动与并发复用';
+  const brandedNatural = tierWidth(brandedArch.components);
+  const brandedCompact = compactTierWidth(brandedArch.components, brandedNatural);
+  if (brandedCompact !== null) {
+    const boxes = tierCards(brandedArch.components, brandedCompact);
+    assert.ok(!boxes.get('api').channelRows.rows.title.parts, 'compact width must not force a new title wrap');
+  }
 });
 
 test('long titles and tags use available width, then grow the card without losing text', () => {

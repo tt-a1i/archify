@@ -1,6 +1,6 @@
 // Shared text measurement for node cards and their overflow diagnostics.
 import { resolveNodeDrilldowns } from './svg-semantics.mjs';
-import { textUnits, SIGIL_BADGE_SIZE, SOURCE_BADGE_FOOTPRINT } from './utils.mjs';
+import { textUnits, SIGIL_BADGE_SIZE } from './utils.mjs';
 
 // widthFactor: px of advance width per text unit, per px of font size.
 // horizontalPadding: total px reserved inside the box so text never touches
@@ -85,12 +85,12 @@ export function cardLineLayout(height, sublabel, tag) {
 // A title-anchored tile leaves the full next line available on tall cards.
 // Choose one column for all secondary rows, including the fine-detail tag.
 export function nodeLabelLayout(node, fonts, {
-  alignRows = false, wrapTitle = false, icon = node.icon, maxTileScale = 1, drilldowns = resolveNodeDrilldowns(node), source = node.sources?.length,
+  alignRows = false, wrapTitle = false, icon = node.icon, maxTileScale = 1, drilldowns = resolveNodeDrilldowns(node),
 } = {}) {
   const { width, height, label, sublabel, tag, step, brand } = node;
   const { compact, lines, scale, baselines, fits } = cardLineLayout(height, sublabel, tag);
   const center = height / 2;
-  const topInset = (brand ? 26 : 0) + (source ? SOURCE_BADGE_FOOTPRINT : 0);
+  const topInset = brand ? 26 : 0;
   const drilldownOffset = brand && height < 42 ? 20 : 0;
   const canStack = !alignRows && (sublabel || tag) && height >= (sublabel && tag ? 56 : 52)
     && icon !== 'none' && !step;
