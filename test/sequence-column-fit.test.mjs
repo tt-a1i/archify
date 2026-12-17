@@ -308,7 +308,7 @@ test('standard retains acceptance for parallel schema-v1 labels with legacy spac
   const plate = result.html.match(/<rect x="[^"]+" y="[^"]+" width="([^"]+)" height="([^"]+)" rx="3" class="c-mask"\/>\s*<text[^>]*font-size="([^"]+)"[^>]*>123456789012345678901234567890123<\/text>/);
   assert.ok(plate, 'legacy parallel message label is present');
   assert.equal(Number(plate[1]), textUnits(doc.messages[0].label) * 5.2 + 12);
-  assert.equal(Number(plate[2]), 16);
+  assert.equal(Number(plate[2]), 12);
   assert.equal(Number(plate[3]), 9);
 });
 
@@ -758,4 +758,33 @@ test('standard sequence preserves verified endpoint repairs when its implicit le
   }, 'standard');
   const issue = failedDiagnostic(receipt, 'sequence/unknown-endpoint');
   assert.equal(issue.evidence.verifiedNodeId, 'database');
+});
+
+test('sequence message label mask paints before the arrow and clears the arrowhead band', async () => {
+  for (const [profile, minGap] of [['showcase', 6], ['standard', 8]]) {
+    const html = await render({
+      schema_version: 1,
+      diagram_type: 'sequence',
+      meta: { title: `Arrowhead clearance (${profile})`, quality_profile: profile },
+      participants: [
+        { id: 'client', type: 'frontend', label: 'Web Client' },
+        { id: 'api', type: 'backend', label: 'API Gateway' },
+      ],
+      messages: [
+        { id: 'm1', from: 'client', to: 'api', y: 180, variant: 'emphasis', label: 'startAgent(workspace, agentId)' },
+        { id: 'm2', from: 'api', to: 'client', y: 230, variant: 'return', label: '200 OK with streaming snapshot' },
+      ],
+    }, true);
+    for (const [id, messageY] of [['m1', 180], ['m2', 230]]) {
+      const group = html.match(new RegExp(`<g[^>]*data-edge-id="${id}"[^>]*>[\\s\\S]*?<\\/g>\\s*<\\/g>`))?.[0];
+      assert.ok(group, `${profile}/${id}: message group must exist`);
+      const maskIdx = group.indexOf('class="c-mask"');
+      const pathIdx = group.indexOf('<path ');
+      assert.ok(maskIdx > 0 && pathIdx > maskIdx, `${profile}/${id}: label mask must paint before arrow path`);
+      const rect = group.match(/<rect x="[^"]+" y="([\d.]+)" width="[^"]+" height="([\d.]+)" rx="3" class="c-mask"\/>/);
+      assert.ok(rect, `${profile}/${id}: label mask rect must exist`);
+      const bottom = Number(rect[1]) + Number(rect[2]);
+      assert.ok(bottom <= messageY - minGap, `${profile}/${id}: mask bottom ${bottom} encroaches arrowhead at y=${messageY}`);
+    }
+  }
 });
