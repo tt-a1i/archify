@@ -63,6 +63,24 @@ export function architectureGraph(arch) {
   return { nodes, links, groups: regions(nodes, root), nested: nodes.some(node => node.parent.parent?.frame) };
 }
 
+// Two callers of the same pair of services cannot both run straight down
+// to both services. Split the services above and below the callers instead.
+// Their common sink can then receive both paths around the outside.
+export function splitPairRanks({ nodes }) {
+  for (const sink of nodes) {
+    if (!sink.sink || sink.in.length !== 2) continue;
+    const [upper, lower] = sink.in;
+    const callers = upper.in.filter(n => lower.in.includes(n)).sort((a, b) => a.index - b.index);
+    if (callers.length !== 2) continue;
+    const [left, right] = callers;
+    const middle = [...left.in, left, right, ...right.in, sink];
+    if (middle.length + 2 !== nodes.length || new Set([upper, lower, ...middle]).size !== nodes.length) continue;
+    const place = ({ id, frame }, x) => ({ id, frame, x });
+    const x = middle.indexOf(right);
+    return [[place(upper, x)], middle.map(place), [place(lower, x)]];
+  }
+}
+
 // A standalone sink used by both the entry and service bands can sit
 // beside the callers. Otherwise the direct write cuts through the entire
 // service frame. Keep the two writers on that flank and their peers nearby.
@@ -404,5 +422,6 @@ export function layeredRanks(graph, cols, relax) {
     }
     if (previous === best) break;
   }
-  return rows.map(row => row.sort((a, b) => a.x - b.x));
+  // The winning ranks may be measured again after other plans move these nodes.
+  return rows.map(row => row.sort((a, b) => a.x - b.x).map(({ id, frame, x }) => ({ id, frame, x })));
 }
