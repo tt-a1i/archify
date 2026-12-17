@@ -1650,8 +1650,8 @@
       "engineeringProfile": null,
       "nodeCount": 5,
       "edgeCount": 4,
-      "artifactBytes": 1206260,
-      "artifactSha256": "137b31c91b8aa240636b567d0bf5e764f37d804492ca97f36365ad851498abe3",
+      "artifactBytes": 1206646,
+      "artifactSha256": "48f82dfaeca26fbf1071360f81a0828ba7109a1ccac068514209a047fb469a20",
       "sourceBytes": 2828,
       "sourceSha256": "afba837f97a041e14687cbe8893523232c4afad7afd922d9b128606d1b3f12c8",
       "checks": [

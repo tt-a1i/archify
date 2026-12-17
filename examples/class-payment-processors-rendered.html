@@ -7637,9 +7637,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           svg[data-class-ui] .cl-vis-chip { fill: color-mix(in srgb, var(--text) 6%, transparent); }
           svg[data-class-ui] .cl-type-ref { fill: var(--text-muted); }
           svg[data-class-ui] .cl-punct { fill: var(--text-muted); opacity: .8; }
-          svg[data-class-ui] .cl-label-box { stroke: var(--lane-stroke); stroke-width: .8; }
           svg[data-class-ui] .cl-member { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Noto Sans Mono CJK SC', 'PingFang SC', 'Microsoft YaHei', monospace; }
           svg[data-class-ui] .cl-dashed { stroke-dasharray: 6 4; }
+          svg[data-class-ui] [data-connector-junction].cl-junction { fill: var(--arrow); }
           svg[data-class-ui] .cl-marker { stroke: var(--arrow); }
           svg[data-class-ui] .cl-marker-hollow { fill: var(--mask); }
           svg[data-class-ui] .cl-marker-filled { fill: var(--arrow); }
@@ -7667,11 +7667,15 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <path data-edge-from="checkout_orchestrator" data-edge-to="order" data-edge-label="updates" data-edge-key="2" data-edge-id="orchestrator_order" data-class-relationship="dependency" data-composition-points="182,274;182,378" d="M 182 274 L 182 378" class="a-default cl-relationship cl-dashed" data-animate="edge" style="--step:2" stroke-width="1.5" marker-end="url(#cl-open)"/>
         <path data-edge-from="order" data-edge-to="line_item" data-edge-label="owns lines" data-edge-key="3" data-edge-id="order_lines" data-class-relationship="composition" data-composition-points="182,612;182,721" d="M 182 612 L 182 721" class="a-default cl-relationship" data-animate="edge" style="--step:3" stroke-width="1.5" marker-start="url(#cl-diamond-filled)"/>
         <path data-edge-from="order" data-edge-to="payment_status" data-edge-key="4" data-edge-id="order_status" data-class-relationship="association" data-composition-points="332,495;517,495" d="M 332 495 L 517 495" class="a-default cl-relationship" data-animate="edge" style="--step:4" stroke-width="1.5" marker-end="url(#cl-open)"/>
-        <path data-edge-from="retrying_processor" data-edge-to="payment_processor" data-edge-key="5" data-edge-id="retrying_implements" data-class-relationship="realization" data-class-bus="payment_processor" data-motion-path="M 1038 383 L 1038 347 Q 1038 339 1046 339 L 1244 339 Q 1252 339 1252 331 L 1252 294" data-composition-points="1038,383;1038,339;1252,339;1252,294" d="M 1252 294 L 1252 331 Q 1252 339 1244 339 L 1046 339 Q 1038 339 1038 347 L 1038 383" class="a-default cl-relationship cl-dashed" data-animate="edge" style="--step:5" stroke-width="1.5" marker-start="url(#cl-triangle-start)"/>
-        <path data-edge-from="bank_transfer" data-edge-to="payment_processor" data-edge-key="6" data-edge-id="bank_implements" data-class-relationship="realization" data-class-bus="payment_processor" data-motion-path="M 1466 413 L 1466 347 Q 1466 339 1458 339 L 1260 339 Q 1252 339 1252 331 L 1252 294" data-composition-points="1466,413;1466,339;1252,339;1252,294" d="M 1252 294 L 1252 331 Q 1252 339 1260 339 L 1458 339 Q 1466 339 1466 347 L 1466 413" class="a-default cl-relationship cl-dashed" data-animate="edge" style="--step:6" stroke-width="1.5" marker-start="url(#cl-triangle-start)"/>
-        <path data-edge-from="stripe_card" data-edge-to="retrying_processor" data-edge-key="7" data-edge-id="stripe_extends" data-class-relationship="inheritance" data-class-bus="retrying_processor" data-motion-path="M 610 726 L 610 660 Q 610 652 618 652 L 1030 652 Q 1038 652 1038 644 L 1038 607" data-composition-points="610,726;610,652;1038,652;1038,607" d="M 1038 607 L 1038 644 Q 1038 652 1030 652 L 618 652 Q 610 652 610 660 L 610 726" class="a-default cl-relationship" data-animate="edge" style="--step:7" stroke-width="1.5" marker-start="url(#cl-triangle-start)"/>
+        <path data-edge-from="retrying_processor" data-edge-to="payment_processor" data-edge-key="5" data-edge-id="retrying_implements" data-class-relationship="realization" data-class-bus="payment_processor" data-motion-path="M 1038 383 L 1038 351 Q 1038 339 1050 339 L 1240 339 Q 1252 339 1252 327 L 1252 294" data-composition-points="1038,383;1038,339;1252,339;1252,294" d="M 1252 294 L 1252 327 Q 1252 339 1240 339 L 1050 339 Q 1038 339 1038 351 L 1038 383" class="a-default cl-relationship cl-dashed" data-animate="edge" style="--step:5" stroke-width="1.5" marker-start="url(#cl-triangle-start)"/>
+        <path data-edge-from="bank_transfer" data-edge-to="payment_processor" data-edge-key="6" data-edge-id="bank_implements" data-class-relationship="realization" data-class-bus="payment_processor" data-motion-path="M 1466 413 L 1466 351 Q 1466 339 1454 339 L 1264 339 Q 1252 339 1252 327 L 1252 294" data-composition-points="1466,413;1466,339;1252,339;1252,294" d="M 1252 294 L 1252 327 Q 1252 339 1264 339 L 1454 339 Q 1466 339 1466 351 L 1466 413" class="a-default cl-relationship cl-dashed" data-animate="edge" style="--step:6" stroke-width="1.5" marker-start="url(#cl-triangle-start)"/>
+        <path data-edge-from="stripe_card" data-edge-to="retrying_processor" data-edge-key="7" data-edge-id="stripe_extends" data-class-relationship="inheritance" data-class-bus="retrying_processor" data-motion-path="M 610 726 L 610 664 Q 610 652 622 652 L 1026 652 Q 1038 652 1038 640 L 1038 607" data-composition-points="610,726;610,652;1038,652;1038,607" d="M 1038 607 L 1038 640 Q 1038 652 1026 652 L 622 652 Q 610 652 610 664 L 610 726" class="a-default cl-relationship" data-animate="edge" style="--step:7" stroke-width="1.5" marker-start="url(#cl-triangle-start)"/>
         <path data-edge-from="adyen_card" data-edge-to="retrying_processor" data-edge-key="8" data-edge-id="adyen_extends" data-class-relationship="inheritance" data-class-bus="retrying_processor" data-motion-path="M 1038 726 L 1038 607" data-composition-points="1038,726;1038,607" d="M 1038 607 L 1038 726" class="a-default cl-relationship" data-animate="edge" style="--step:8" stroke-width="1.5" marker-start="url(#cl-triangle-start)"/>
-        <path data-edge-from="paypal_wallet" data-edge-to="retrying_processor" data-edge-key="9" data-edge-id="paypal_extends" data-class-relationship="inheritance" data-class-bus="retrying_processor" data-motion-path="M 1466 696 L 1466 660 Q 1466 652 1458 652 L 1046 652 Q 1038 652 1038 644 L 1038 607" data-composition-points="1466,696;1466,652;1038,652;1038,607" d="M 1038 607 L 1038 644 Q 1038 652 1046 652 L 1458 652 Q 1466 652 1466 660 L 1466 696" class="a-default cl-relationship" data-animate="edge" style="--step:9" stroke-width="1.5" marker-start="url(#cl-triangle-start)"/>
+        <path data-edge-from="paypal_wallet" data-edge-to="retrying_processor" data-edge-key="9" data-edge-id="paypal_extends" data-class-relationship="inheritance" data-class-bus="retrying_processor" data-motion-path="M 1466 696 L 1466 664 Q 1466 652 1454 652 L 1050 652 Q 1038 652 1038 640 L 1038 607" data-composition-points="1466,696;1466,652;1038,652;1038,607" d="M 1038 607 L 1038 640 Q 1038 652 1050 652 L 1454 652 Q 1466 652 1466 664 L 1466 696" class="a-default cl-relationship" data-animate="edge" style="--step:9" stroke-width="1.5" marker-start="url(#cl-triangle-start)"/>
+        <g data-graph-role="connector-junctions" aria-hidden="true" pointer-events="none">
+          <circle data-connector-junction="branch" data-junction-keys="5 6" data-junction-vertex="1252 339" data-junction-back="0 1" data-junction-limit="45" cx="1252" cy="327" r="3.2" class="cl-junction" stroke="var(--mask)" stroke-width="3.6" paint-order="stroke"/>
+          <circle data-connector-junction="branch" data-junction-keys="7 8 9" data-junction-vertex="1038 652" data-junction-back="0 1" data-junction-limit="45" cx="1038" cy="640" r="3.2" class="cl-junction" stroke="var(--mask)" stroke-width="3.6" paint-order="stroke"/>
+        </g>
 
         <!-- Types -->
         <g id="node-checkout_orchestrator" data-node-id="checkout_orchestrator" data-node-label="CheckoutOrchestrator" tabindex="0" role="button" aria-label="Focus CheckoutOrchestrator, Runs one checkout from order to receipt, Class" aria-pressed="false" data-node-kind="class" data-node-sublabel="Runs one checkout from order to receipt" data-node-context="Class" data-class-kind="class" class="cl-hue-backend">
@@ -7941,19 +7945,19 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
 
         <!-- Relationship labels -->
         <g data-detail="context" data-edge-from="checkout_orchestrator" data-edge-to="processor_registry" data-edge-label="selects via" data-edge-key="0" data-edge-id="orchestrator_registry" data-class-relationship="association">
-          <rect x="358.605" y="151" width="74.79" height="14" rx="7" class="c-mask cl-label-box"/>
+          <rect x="358.605" y="151" width="74.79" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
           <text x="396" y="161" class="t-muted" font-size="9.5" text-anchor="middle">selects via</text>
         </g>
         <g data-detail="context" data-edge-from="processor_registry" data-edge-to="payment_processor" data-edge-label="holds" data-edge-key="1" data-edge-id="registry_processors" data-class-relationship="aggregation">
-          <rect x="911.275" y="151" width="39.45" height="14" rx="7" class="c-mask cl-label-box"/>
+          <rect x="911.275" y="151" width="39.45" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
           <text x="931" y="161" class="t-muted" font-size="9.5" text-anchor="middle">holds</text>
         </g>
         <g data-detail="context" data-edge-from="checkout_orchestrator" data-edge-to="order" data-edge-label="updates" data-edge-key="2" data-edge-id="orchestrator_order" data-class-relationship="dependency">
-          <rect x="188" y="320" width="51.23" height="14" rx="7" class="c-mask cl-label-box"/>
+          <rect x="188" y="320" width="51.23" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
           <text x="213.615" y="330" class="t-muted" font-size="9.5" text-anchor="middle">updates</text>
         </g>
         <g data-detail="context" data-edge-from="order" data-edge-to="line_item" data-edge-label="owns lines" data-edge-key="3" data-edge-id="order_lines" data-class-relationship="composition">
-          <rect x="188" y="660.5" width="68.9" height="14" rx="7" class="c-mask cl-label-box"/>
+          <rect x="188" y="660.5" width="68.9" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
           <text x="222.45" y="670.5" class="t-muted" font-size="9.5" text-anchor="middle">owns lines</text>
         </g>
 
