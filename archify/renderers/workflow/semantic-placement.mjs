@@ -134,7 +134,7 @@ function dependencyOrder(incoming) {
   return order;
 }
 
-export function rankWorkflow({ nodes, edges, phases = [], mainPath = [] }) {
+export function rankWorkflow({ nodes, edges, phases = [], mainPath = [] }, alignHandoffs = false) {
   const byId = new Map(nodes.map(node => [node.id, node]));
   const columns = new Map();
   const membership = new Map();
@@ -169,9 +169,15 @@ export function rankWorkflow({ nodes, edges, phases = [], mainPath = [] }) {
       const node = byId.get(id);
       // Across lanes a phase can advance vertically. Without a phase,
       // reserve a new rank for each dependency on the primary path.
-      const target = phase ? (spine.has(id) ? end : start)
+      let target = phase ? (spine.has(id) ? end : start)
         : spine.has(id) || !spine.size ? end + 1
           : Math.max(start, ...incoming.get(id).map(from => (columns.get(from) ?? start - 1) + 1));
+      if (alignHandoffs && incoming.get(id).length) {
+        // A handoff can descend in its parent's column. The per-lane
+        // cursor still advances every same-lane dependency, and a later
+        // phase cannot move back into the preceding phase.
+        target = Math.max(spine.has(id) ? end : start, ...incoming.get(id).map(from => columns.get(from) ?? start));
+      }
       const col = Math.max(next.get(node.lane) ?? start, target);
       columns.set(id, col);
       next.set(node.lane, col + 1);
@@ -182,8 +188,9 @@ export function rankWorkflow({ nodes, edges, phases = [], mainPath = [] }) {
   return nodes.map(node => ({ ...node, col: columns.get(node.id) }));
 }
 
-export function semanticWorkflow(workflow, measureCard = measureSemanticCard) {
-  const nodes = rankWorkflow(workflow).map(node => measureCard(node));
+export function semanticWorkflow(workflow, measureCard = measureSemanticCard, alignHandoffs = false) {
+  const ranked = rankWorkflow(workflow, alignHandoffs);
+  const nodes = measureCard ? ranked.map(node => measureCard(node)) : ranked;
   const byId = new Map(nodes.map(node => [node.id, node]));
   const phases = workflow.phases?.map(phase => {
     const cols = phase.nodeIds.map(id => byId.get(id).col);

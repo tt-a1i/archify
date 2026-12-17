@@ -3,7 +3,7 @@ import { layoutReportFromSvg } from '../shared/layout-report.mjs';
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { renderDiagramHtml } from '../shared/cli.mjs';
-import { measureSemanticCard } from './workflow-layout.mjs';
+import { measureSemanticCard, WORKFLOW_CARD_WIDTH } from './workflow-layout.mjs';
 import { withinTitleRoutingBudget } from './workflow-return-fan.mjs';
 
 // Use the final mask and actual line spans, including after station changes.
@@ -24,7 +24,7 @@ function captionMetrics(svg) {
   return { labels, strips, maxLines, minRatio: labels ? minRatio : null };
 }
 
-function orderMetrics(svg, diagram, boxes) {
+function orderMetrics(svg, diagram, { nodes: boxes, edges }) {
   const byId = new Map(boxes.map(b => [b.id, b]));
   const frames = [...svg.matchAll(/<rect\b[^>]*data-composition-frame-kind="lane"[^>]*>/g)]
     .map(([tag]) => ['x', 'y', 'width', 'height'].map(k => Number(tag.match(new RegExp(' ' + k + '="([^"]+)"'))?.[1])));
@@ -44,8 +44,10 @@ function orderMetrics(svg, diagram, boxes) {
   // A one-column stack must still read strictly from top to bottom.
   const cx = b => b.x + b.width / 2;
   const owners = new Map((diagram.nodes ?? []).map(n => [n.id, n.lane]));
+  // Straight vertical handoffs come back up a column without a detour.
   const handoffs = path.slice(1).filter((b, i) => cx(b) === cx(path[i])
-    && owners.get(b.id) !== owners.get(path[i].id) && earlier(b, path[i], true)).length;
+    && owners.get(b.id) !== owners.get(path[i].id) && earlier(b, path[i], true)
+    && !edges.some(edge => edge.from === path[i].id && edge.to === b.id && edge.points.length === 2)).length;
   const ranked = path.length > 1 && cx(path.at(-1)) > cx(path[0])
     && path.slice(1).every((b, i) => cx(b) >= cx(path[i]));
   // A wider card in a different lane may extend back into the previous
@@ -73,7 +75,7 @@ function orderMetrics(svg, diagram, boxes) {
 
 function measureWorkflow(svg, workflow, metrics) {
   const layout = layoutReportFromSvg(svg, 'workflow');
-  const order = orderMetrics(svg, workflow, layout.nodes);
+  const order = orderMetrics(svg, workflow, layout);
   const spine = workflow.mainPath?.length ? workflow.mainPath.slice(1).map((to, i) => ({ from: workflow.mainPath[i], to }))
     : workflow.edges.filter(e => e.variant === 'emphasis' || e.role === 'main');
   return { ...order, ...captionMetrics(svg),
@@ -95,10 +97,19 @@ function scoreWorkflowAlternatives(passing, workflow) {
     let backward = 0;
     for (const { from, to, role } of workflow.edges) {
       const a = byId.get(from), b = byId.get(to);
-      if (role === 'return' || a.lane !== b.lane || a.col >= b.col) continue;
-      backward += Math.max(0, a.x - (b.x + b.width) - useful.get(to));
+      if (role === 'return' || a.col >= b.col) continue;
+      // A folded row can continue back along the same lane. A handoff
+      // across lanes pays for the whole trip back to an earlier column.
+      const allowance = a.lane === b.lane ? useful.get(to) : 0;
+      backward += Math.max(0, a.x - (b.x + b.width) - allowance);
     }
-    const excess = nodes.reduce((sum, node) => sum + Math.max(0, node.width / useful.get(node.id) - 1), 0);
+    // Normalizing short labels to a common card is useful space. Count
+    // the cost of irregular rows as well as avoidable title breaks.
+    const excess = nodes.reduce((sum, node) => sum + Math.max(0, node.width / Math.max(WORKFLOW_CARD_WIDTH, useful.get(node.id)) - 1), 0);
+    const widths = new Set(nodes.map(node => node.width));
+    const rowCenter = node => node.y + node.height / 2;
+    const irregular = Math.max(0, widths.size - 2)
+      + new Set(nodes.map(node => [rowCenter(node), node.height].join(':'))).size - new Set(nodes.map(rowCenter)).size;
     const extraTravel = (row.length - shortest) / Math.max(1, workflow.edges.length);
     // Balanced margins sometimes allow an unbroken title that the first
     // ranked plan could not fit. Charge only for avoidable breaks.
@@ -111,7 +122,7 @@ function scoreWorkflowAlternatives(passing, workflow) {
     // Price a long reversal or excess height by distance. Normalize
     // card waste and route length so larger diagrams stay comparable.
     const penalty = backward / 32 + 8 * excess / nodes.length + (viewBox[1] - lowest) / 32
-      + extraTravel / 24 + 2 * avoidableSplits;
+      + extraTravel / 24 + 2 * (avoidableSplits + irregular);
     row.score = Math.round((row.score + penalty) * 100) / 100;
   }
 }

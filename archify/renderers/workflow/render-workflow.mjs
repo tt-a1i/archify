@@ -47,6 +47,9 @@ export async function renderFile() {
       const trial = layoutFeedback => compileWorkflow({ ...options, twoDimensional: true, layoutFeedback });
       if (workflow.edges.length) rescue = () => trial({ rescue: true });
       plans.push(['ranked-lanes', () => trial({})]);
+      if (workflow.layout?.mode === 'auto' && workflow.lanes.length > 1 && !workflow.groups?.length) {
+        plans.push(['aligned-handoffs', () => trial({ alignHandoffs: true, balanceMargins: true })]);
+      }
       const hasSpine = workflow.mainPath?.length > 1;
       if (hasSpine) {
         for (const spinePitch of [48, 24]) {
