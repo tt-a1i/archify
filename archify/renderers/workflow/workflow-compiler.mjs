@@ -1423,10 +1423,11 @@ function compileWorkflowWithFeedback(options) {
       const folded = foldWideRun(result, options);
       if (folded) return folded;
       if (verifiedWorkflowPlan(result, options)) return result;
-      // Standard quality can accept a merged corridor with a warning.
+      // Standard quality can accept a merged corridor or crossing with a warning.
       // Give the original columns one pass, without another feedback loop.
       if (options.workflow.mainPath?.length && !options.workflow.phases?.length
-          && result.receipt.diagnostics.some(d => d.code === 'composition/ambiguous-corridor')
+          && options.layoutFeedback?.alignExceptions !== false
+          && result.receipt.diagnostics.some(d => ['composition/ambiguous-corridor', 'composition/proper-crossing'].includes(d.code))
           && options.workflow.lanes?.some(lane => lane.variant === 'exception')) {
         const alternate = compileFolded({
           ...trial, layoutFeedback: { ...trial.layoutFeedback, alignExceptions: false },

@@ -508,6 +508,24 @@ test('standard exception placement keeps unrelated branches on distinct tracks',
   }), []);
 });
 
+test('shared recovery alignment falls back when it crosses a main-path shortcut', () => {
+  const workflow = branchedPath(
+    ['work', 'work', 'review', 'work', 'work', 'errors', 'errors', 'errors'],
+    5, [[0, 4], [1, 5], [4, 6], [5, 7], [6, 7]],
+  );
+  workflow.lanes = ['review', 'work', 'errors'].map(id => {
+    const lane = workflow.lanes.find(entry => entry.id === id);
+    return { ...lane, label: id[0].toUpperCase() + id.slice(1) };
+  });
+  workflow.lanes.at(-1).variant = 'exception';
+  workflow.nodes.forEach((node, i) => { node.label = 'Node ' + i; });
+  workflow.edges.forEach((edge, i) => { edge.id = 'e' + i; });
+  for (const quality of ['showcase', 'standard']) {
+    const { receipt: { diagnostics } } = compileSuccessfully(workflow, quality);
+    assert.deepEqual(diagnostics, [], quality);
+  }
+});
+
 test('exceptions joining a shared recovery keep single-line cards and a visible legend', () => {
   const workflow = branchedPath(
     ['ui', 'work', 'agent', 'agent', 'ui', 'ui', 'agent', 'errors', 'errors', 'errors'],
