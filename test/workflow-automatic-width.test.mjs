@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { runCliInProcess, tmp } from './helpers/cli.mjs';
 import { collectAmbiguousCorridors, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
 import { edgeCaptionBox } from '../archify/renderers/shared/wrapped-lines.mjs';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
@@ -478,6 +481,58 @@ test('a bypass and a rising handoff leave distinct tracks and clear the outer la
   const right = Math.max(...laneFrames(svg).map(frame => frame.right), ...nodes.map(n => n.x + n.width));
   const outer = verticals(route('n9'));
   assert.ok(outer.some(track => track.x >= right + 14), 'leave space outside the right border');
+});
+
+test('a return around a direct handoff clears the lane border and canvas edge', () => {
+  const workflow = branchedPath(['ui', 'ui', 'run', 'run', 'work', 'run', 'ui', 'work'],
+    7, [[3, 7], [7, 5]]);
+  const { svg, receipt: { edges, viewBox } } = compileAligned(workflow);
+  const { right } = laneFrames(svg)[0];
+  const tracks = edges.filter(e => e.to === 'n5').flatMap(e => verticals(e.points));
+  assert.ok(tracks.length);
+  for (const { x } of tracks) {
+    assert.ok(Math.abs(x - right) >= 16, `return at ${x} grazes the border at ${right}`);
+    assert.ok(viewBox[0] - x >= 16);
+  }
+});
+
+test('two failures bypassing a worker keep separate arrowheads at their shared recovery', () => {
+  const workflow = branchedPath(['run', 'run', 'work', 'run', 'work', 'exit'],
+    4, [[0, 5], [1, 4], [1, 5], [4, 3]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  for (const edge of workflow.edges.filter(e => e.to === 'n5')) {
+    Object.assign(edge, { role: 'error', variant: 'security' });
+  }
+  const { edges } = compileAligned(workflow).receipt;
+  const [[x, y], [u, v]] = edges.filter(e => e.to === 'n5').map(e => e.points.at(-1));
+  assert.ok(Math.hypot(x - u, y - v) >= 16, 'give each failure its own arrival');
+});
+
+test('a replay above a busy row leaves room on both sides of its condition', () => {
+  const workflow = branchedPath(['queue', 'queue', 'queue'], 2, [[0, 2], [2, 1]]);
+  workflow.edges[1].label = '停止且无配置';
+  const { svg, receipt: { labels, nodes } } = compileSuccessfully(workflow);
+  const pill = captionBounds(labels.find(l => l.label === '停止且无配置'));
+  assert.ok(pill.top - laneFrames(svg)[0].top >= 12);
+  assert.ok(nodes.find(n => n.id === 'n1').y - pill.bottom >= 12);
+});
+
+test('showcase flags an unmarked error-only lane without changing the authored order', async () => {
+  const workflow = semanticHandoffs(['api', 'reject', 'store'], [[0, 2], [0, 1]]);
+  workflow.mainPath = ['n0', 'n2'];
+  Object.assign(workflow.edges[1], { role: 'error', variant: 'security' });
+  const input = path.join(tmp, 'rejections.json');
+  fs.writeFileSync(input, JSON.stringify(workflow));
+  const result = await runCliInProcess(['validate', 'workflow', input, '--json', '--with-layout']);
+  assert.equal(result.status, 0, result.stderr);
+  const { layout, diagnostics } = JSON.parse(result.stdout);
+  assert.ok(layout.strategy, 'advice must not disqualify showcase plans');
+  const lane = id => layout.nodes.find(node => node.lane === id);
+  assert.ok(['x', 'y'].some(axis => lane('api')[axis] < lane('reject')[axis]
+    && lane('reject')[axis] < lane('store')[axis]));
+  const hint = diagnostics?.find(d => d.code === 'workflow/unmarked-exception-lane');
+  assert.equal(hint?.severity, 'warning');
+  assert.equal(hint.subject.path, '/lanes/1');
 });
 
 test('a replay and an occupied arrival leave room for the worker handoff beside a failure drop', () => {

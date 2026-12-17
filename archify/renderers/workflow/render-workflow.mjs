@@ -8,6 +8,7 @@ import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { loadDiagramWithBrandMarks, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
 import { recordDiagnostic, throwDiagnosticError, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { compileWorkflow } from './workflow-compiler.mjs';
+import { exceptionLaneAdvisories } from './workflow-validation.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
 
 export async function renderFile() {
@@ -85,6 +86,10 @@ export async function renderFile() {
     const fallback = () => withIsolatedDiagnosticRecording(() =>
       compileWorkflow({ ...options, nativeOnly: Boolean(rescue) }));
     compiled = chooseWorkflow(artifact, plans, fallback, rescue);
+    // Authoring advice must not disqualify a valid layout during selection.
+    if (compiled.ok && options.qualityProfile === 'showcase') {
+      compiled.receipt.diagnostics.push(...exceptionLaneAdvisories(workflow));
+    }
   } catch (error) {
     // The scope has restored the caller's recording. Keep a typed escape visible
     // alongside earlier failures without publishing abandoned compile attempts.

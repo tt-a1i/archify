@@ -220,7 +220,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     routeClearsUnrelatedNodes, firstRouteNodeCollision, candidateLabelRect, sceneLabelObstacles,
     readableCandidateIsFeasible, readablePresetRejection, isReadableAutomaticRoute,
     independentAutomaticRoute, readableCandidateCost, readableAutomaticCandidateSet,
-    workflowEdgeLabelPoint, captionBox, outsideStraightLabel, verticalBypassIsFeasible,
+    workflowEdgeLabelPoint, captionBox, outsideStraightLabel, verticalBypassIsFeasible, centeredArch,
   } = candidates;
 
   // Bind route lookups before port allocation can evaluate any candidate.
@@ -836,6 +836,13 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       }
       if (candidates.length >= 2) return candidates.slice(0, 2);
     }
+    // A late change of side can stack failure arrows on a short face.
+    // Try one full slot either side, clear of the rounded corners.
+    if (!candidates.length && layout.automaticSpacing && independent && verticalSide
+      && node.id === edge.to && edge.role === 'error'
+      && extent / 2 >= HARD_ROUTE_RHYTHM.interior + HARD_ROUTE_RHYTHM.endpoint) {
+      tryOffset(HARD_ROUTE_RHYTHM.interior);
+    }
     // A clear slot can lie entirely between the last pitch and the corner gutter.
     if (layoutFeedback.portProbe && !candidates.length && limit > 0 && limit % TRACK_PITCH_PX !== 0
       && independent && !hasAuthoredLabelPlacement(edge)) {
@@ -1145,8 +1152,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     // Recovery already considered bottom clearance before expanding right.
     // Keep its fallback intact, including when a label offset is present.
     const finish = selected => ({
-      points: selected.family === 'outside-right-recovery'
-        ? selected.points : lowerBottomBypass(edge, from, to, selected) ?? selected.points,
+      points: selected.family === 'outside-right-recovery' ? selected.points
+        : centeredArch(edge, from, to, selected) ?? lowerBottomBypass(edge, from, to, selected) ?? selected.points,
       fromSide: selected.fromSide,
       toSide: selected.toSide,
       crowded: selected.cost?.parallelTrackDeficit > 0,

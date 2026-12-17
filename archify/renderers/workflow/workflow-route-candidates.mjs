@@ -6,8 +6,8 @@ import {
   routeHonorsEndpointSides, segmentIntersectsRect, segmentRectClearance,
 } from '../shared/geometry.mjs';
 import {
-  EDGE_LABEL_ASCENT, EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, LANE_LABEL_GAP, LEGACY_COLUMN_CENTERS, OUTER_TRACK_INSET,
-  hardRouteSegmentMinimum, workflowLabelWidth,
+  EDGE_LABEL_ASCENT, EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, INLINE_LABEL_INSET, LANE_LABEL_GAP,
+  LEGACY_COLUMN_CENTERS, OUTER_TRACK_INSET, hardRouteSegmentMinimum, workflowLabelWidth,
 } from './workflow-layout.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 import { routeMatchesPresetFamily } from './workflow-pins.mjs';
@@ -90,12 +90,6 @@ function orthogonalRoute(points) {
   });
 }
 
-function corridorViaY(start, end, fromSide, toSide, y) {
-  const startStub = outwardStub(start, fromSide);
-  const endStub = outwardStub(end, toSide);
-  return [startStub, [startStub[0], y], [endStub[0], y], endStub];
-}
-
 export function corridorViaX(start, end, fromSide, toSide, x, stub = HARD_ROUTE_RHYTHM.interior) {
   const startStub = outwardStub(start, fromSide, stub);
   const endStub = outwardStub(end, toSide, stub);
@@ -158,7 +152,24 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     autoHeight, laneHeight, laneTop, workflowLegendRects, nodes, workflowCompositionFrames,
     workflowSceneLabelObstacles, gapYBetween,
   } = scene;
-  const outsideRight = layout.laneX + layout.laneW + (layout.automaticSpacing ? HARD_ROUTE_RHYTHM.interior : 12);
+  const laneRight = layout.laneX + layout.laneW;
+  const outsideRight = laneRight + (layout.automaticSpacing ? HARD_ROUTE_RHYTHM.interior : 12);
+
+  // Horizontal detours can turn just outside the last card. Give the
+  // vertical leg the same clearance as a dedicated right-side bypass.
+  function corridorStub(point, side) {
+    const stub = outwardStub(point, side);
+    if (layout.automaticSpacing && !layout.columnFrames && side === 'right' && stub[0] >= laneRight) {
+      stub[0] = Math.max(stub[0], outsideRight);
+    }
+    return stub;
+  }
+
+  function corridorViaY(start, end, fromSide, toSide, y) {
+    const startStub = corridorStub(start, fromSide);
+    const endStub = corridorStub(end, toSide);
+    return [startStub, [startStub[0], y], [endStub[0], y], endStub];
+  }
 
   function routeClearsUnrelatedNodes(edge, points, clearance = 2) {
     const endpointIds = new Set([edge.from, edge.to]);
@@ -1057,6 +1068,34 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     }
   }
 
+  function clearAlternative(edge, points, from, to, fromSide, toSide, captionGap) {
+    const rect = candidateLabelRect(edge, points);
+    if (rect && [...nodes.values()].some(node => rectsOverlap(node, rect, captionGap))) return false;
+    if (!readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)
+        || labelRouteClearanceDeficit(edge, points)) return false;
+    const interaction = routeInteractionMetrics(edge, points);
+    return !interaction.properCrossingCount && !interaction.unrelatedBendContactCount
+      && !interaction.sharedCorridorPx && !interaction.parallelTrackDeficit;
+  }
+
+  // If a caption is squeezed above a skip, centre it on the arch
+  // halfway between the lane border and the row of cards.
+  function centeredArch(edge, from, to, { points, fromSide, toSide }) {
+    if (!layout.automaticSpacing || layout.columnFrames || !edge.label || points.length !== 4
+        || from.lane !== to.lane || fromSide !== 'top' || toSide !== 'top'
+        || !independentAutomaticRoute(edge) || hasAuthoredLabelPlacement(edge) || edge.bias !== undefined) return;
+    const [start, , , end] = points;
+    const top = laneTop(from.lane);
+    const y = (top + start[1]) / 2;
+    const label = candidateLabelRect(edge, points);
+    if (start[1] !== end[1] || label.y < top || label.y >= top + INLINE_LABEL_INSET
+        || y - top < label.height / 2 + INLINE_LABEL_INSET
+        || Math.abs(end[0] - start[0]) < label.width + 2 * HARD_ROUTE_RHYTHM.interior) return;
+    const arch = [start, [start[0], y], [end[0], y], end];
+    candidateLabels.set(arch, [(start[0] + end[0]) / 2, y + EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2]);
+    if (clearAlternative(edge, arch, from, to, fromSide, toSide, INLINE_LABEL_INSET)) return arch;
+  }
+
   // Keep both ports and try each existing horizontal track. Prefer the
   // caption on the open side of the track, away from the nearer card.
   function singleLaneChange(edge, [start, first, , , last, end], { fromSide, toSide }) {
@@ -1069,16 +1108,8 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
       const below = y + EDGE_LABEL_ASCENT + 8;
       const positions = y < (start[1] + end[1]) / 2 ? [below, above] : [above, below];
       for (const baseline of edge.label ? positions : [null]) {
-        if (edge.label) {
-          candidateLabels.set(points, [x, baseline]);
-          const rect = candidateLabelRect(edge, points);
-          if ([...nodes.values()].some(node => rectsOverlap(node, rect, 4))) continue;
-        }
-        if (!readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)
-          || labelRouteClearanceDeficit(edge, points)) continue;
-        const interaction = routeInteractionMetrics(edge, points);
-        if (!interaction.properCrossingCount && !interaction.unrelatedBendContactCount
-          && !interaction.sharedCorridorPx && !interaction.parallelTrackDeficit) return points;
+        if (edge.label) candidateLabels.set(points, [x, baseline]);
+        if (clearAlternative(edge, points, from, to, fromSide, toSide, 4)) return points;
       }
     }
     return null;
@@ -1294,6 +1325,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     routeClearsUnrelatedNodes, firstRouteNodeCollision, candidateLabelRect,
     sceneLabelObstacles, readableCandidateIsFeasible, readablePresetRejection,
     isReadableAutomaticRoute, independentAutomaticRoute, readableCandidateCost,
-    readableAutomaticCandidateSet, workflowEdgeLabelPoint, captionBox, outsideStraightLabel, verticalBypassIsFeasible, singleLaneChange,
+    readableAutomaticCandidateSet, workflowEdgeLabelPoint, captionBox, outsideStraightLabel, verticalBypassIsFeasible,
+    centeredArch, singleLaneChange,
   };
 }

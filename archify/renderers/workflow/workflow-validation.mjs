@@ -19,6 +19,38 @@ import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry
 
 const ENDPOINT_FIX_VERIFICATION = 'Returned suggestions were verified by applying all repoints for each suggested ID together and recompiling.';
 
+// Only advise on an implicit lane interrupting the main path. A security
+// check can itself be ordinary work, so require explicit error edges too.
+export function exceptionLaneAdvisories({ layout, lanes, nodes, edges, mainPath }) {
+  if (layout?.mode !== 'auto' || !mainPath?.length || lanes.length < 3) return [];
+  const main = new Set(mainPath);
+  const pathLanes = new Set();
+  const members = new Map(lanes.map(lane => [lane.id, []]));
+  for (const { id, lane } of nodes) {
+    members.get(lane).push(id);
+    if (main.has(id)) pathLanes.add(lane);
+  }
+  const failures = new Set(), excluded = new Set();
+  for (const { from, to, role, variant } of edges) {
+    excluded.add(from);
+    if (role === 'error' && variant === 'security') failures.add(to);
+    else excluded.add(to);
+  }
+  const ordinary = lane => lane && lane.variant !== 'exception' && pathLanes.has(lane.id);
+  return lanes.flatMap(({ id, variant }, index) => {
+    if (variant || pathLanes.has(id) || !ordinary(lanes[index - 1]) || !ordinary(lanes[index + 1])) return [];
+    const ids = members.get(id);
+    if (!ids.length || !ids.every(node => failures.has(node) && !excluded.has(node))) return [];
+    return [{
+      code: 'workflow/unmarked-exception-lane', severity: 'warning',
+      message: `Lane "${id}" contains only terminal errors between main-path lanes. Consider moving it to the end as an exception lane.`,
+      subject: { diagramType: 'workflow', lane: id, path: `/lanes/${index}` },
+      evidence: { terminals: ids },
+      supportedFixes: ['If this is a failure lane, set variant to "exception" and move it after the ordinary lanes.'],
+    }];
+  });
+}
+
 export function unusedWorkflowId(workflow, collection, base) {
   const used = new Set(workflow[collection].map(({ id }) => id));
   // Reserve unresolved references so the rename cannot take ownership of them.
