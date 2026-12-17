@@ -25,9 +25,7 @@ export const WORKFLOW_CARD_WIDTH = 128;
 export const INLINE_LABEL_INSET = 12;
 export const LANE_LABEL_GAP = 8;
 export const OUTER_TRACK_INSET = 8;
-// The inset dashed frame consumes 6px. Leave a full arrow approach
-// between it and the edge of the card in an exception lane.
-export const workflowLaneInset = lane => lane.variant === 'exception' ? 18 : 14;
+const EXCEPTION_FRAME_INSET = 6;
 const AUTO_HEIGHT_ALLOWANCE_PX = 124;
 const GROUP_NATURAL_SPAN_PX = 100;
 export const LEGACY_COLUMN_CENTERS = Object.freeze([88, 220, 300, 430, 500, 625]);
@@ -47,6 +45,16 @@ export const EDGE_LABEL_HEIGHT = 14;
 const ARROWHEAD_BACK_LENGTH = 9;
 
 export const HARD_ROUTE_RHYTHM = Object.freeze({ direct: 28, endpoint: 8, interior: 16 });
+
+// Reserve the same clear approach inside either kind of lane, measured
+// from the exact outline used by both routing and SVG painting.
+export const workflowLaneInset = lane => HARD_ROUTE_RHYTHM.interior
+  + (lane.variant === 'exception' ? EXCEPTION_FRAME_INSET : 0);
+
+export function exceptionLaneBounds(x, y, width, height) {
+  const inset = EXCEPTION_FRAME_INSET;
+  return { x: x + inset, y: y + inset, width: width - 2 * inset, height: height - 2 * inset };
+}
 
 export function hardRouteSegmentMinimum(points, index) {
   if (points.length === 2) return HARD_ROUTE_RHYTHM.direct;
@@ -310,15 +318,16 @@ export function measureSemanticCard(node, { singleLine = false, gridWidth } = {}
 
 // Use at most two widths. Measure again at the chosen width so a title or
 // detail that now fits loses its line break before we align the baselines.
-export function harmonizeWorkflowCards(nodes, { singleLine = 'all', uniformWidth = false } = {}) {
+export function harmonizeWorkflowCards(nodes, { singleLine = 'all', uniformWidth = false, compact = false } = {}) {
   const measure = (node, gridWidth) => measureSemanticCard({ ...node, width: undefined, height: undefined },
     { singleLine, gridWidth });
-  const natural = nodes.map(node => measure(node, singleLine ? WORKFLOW_CARD_WIDTH : 120));
+  const minimumWidth = compact ? 92 : singleLine ? WORKFLOW_CARD_WIDTH : 120;
+  const natural = nodes.map(node => measure(node, minimumWidth));
   const widths = natural.map(node => node.width).sort((a, b) => a - b);
   const median = widths[Math.floor(widths.length / 2)];
   // Absorb one measurement step above the median before snapping to the
   // grid. One long identifier should not widen an entire dense drawing.
-  const snap = width => Math.ceil(width / 8) * 8;
+  const snap = width => width === minimumWidth ? width : Math.ceil(width / 8) * 8;
   const regular = snap(Math.max(...widths.filter(width => width <= median + 4)));
   const wide = snap(widths.at(-1));
   const wideRanks = new Set(natural.filter(node => node.width > regular).map(node => node.col));
@@ -326,7 +335,11 @@ export function harmonizeWorkflowCards(nodes, { singleLine = 'all', uniformWidth
     const width = uniformWidth || wideRanks.has(node.col) ? wide : regular;
     return width === node.width ? node : measure(node, width);
   });
-  const tallest = Math.max(uniformWidth && wide >= 160 ? 60 : 0, ...cards.map(node => node.height));
+  return alignCardHeights(cards, uniformWidth && wide >= 160 ? 60 : 0);
+}
+
+function alignCardHeights(cards, minimum = 0) {
+  const tallest = Math.max(minimum, ...cards.map(node => node.height));
   const uniform = tallest - Math.min(...cards.map(node => node.height)) <= rowLeading;
   const laneHeights = new Map();
   for (const node of cards) laneHeights.set(node.lane, Math.max(node.height, laneHeights.get(node.lane) ?? 0));
@@ -334,16 +347,29 @@ export function harmonizeWorkflowCards(nodes, { singleLine = 'all', uniformWidth
   return cards;
 }
 
+export function measureAutomaticCards(nodes) {
+  return alignCardHeights(nodes.map(node => measureSemanticCard(node)));
+}
+
 // Try aligned text, then let details use the whole card, then wrap details
 // before titles. Spend unused space between lanes before breaking a line.
 // Same-lane cards and inline captions retain their measured clearances.
 export function rankedWorkflowCards(workflow, feedback) {
   const uniformWidth = feedback.alignHandoffs && !workflow.phases?.length;
-  const pitches = [feedback.alignHandoffs ? WORKFLOW_CARD_WIDTH + 64 : baselinePitch, 64, 0];
-  for (const singleLine of ['all', 'rows', 'title', false]) {
-    const nodes = harmonizeWorkflowCards(workflow.nodes, { singleLine, uniformWidth });
-    for (const rankPitch of pitches) {
-      const plan = { ...feedback, rankPitch };
+  // A planned join already reserved columns for the branches. Let the
+  // cards and their captions supply the gap between those columns.
+  const spaced = feedback.alignHandoffs && !feedback.joinProbe?.used;
+  const pitches = [spaced ? WORKFLOW_CARD_WIDTH + 64 : baselinePitch, 64, 0];
+  const tiers = ['all', 'rows', 'title', false].map(singleLine => ({ singleLine, uniformWidth }));
+  // A compact row can spend the remaining width on a short title
+  // instead of an empty rank. Skip it if no card needs that space.
+  tiers.push({ singleLine: 'title', compact: true });
+  for (const tier of tiers) {
+    const nodes = harmonizeWorkflowCards(workflow.nodes, tier);
+    const { compact } = tier;
+    if (compact && nodes.every(node => node.width === 92)) continue;
+    for (const rankPitch of compact ? [0] : pitches) {
+      const plan = { ...feedback, rankPitch, compact };
       const width = createReadableLayout({ ...workflow, nodes }, plan).defaultViewBoxWidth;
       if (width <= SUBLABEL_CANVAS_LIMIT) return { nodes, feedback: plan };
       if (!plan.balanceMargins && width <= SUBLABEL_CANVAS_LIMIT + SPARE_LANE_MARGIN) {
@@ -351,7 +377,7 @@ export function rankedWorkflowCards(workflow, feedback) {
       }
     }
   }
-  return { nodes: workflow.nodes.map(node => measureSemanticCard(node)), feedback };
+  return { nodes: measureAutomaticCards(workflow.nodes), feedback };
 }
 
 // Move every cached baseline and the sigil together when a neighboring
@@ -755,8 +781,9 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     }
     // The measured mask includes the rounded pill's padding. Leave stems
     // beside it for the departure dot and the incoming chevron.
+    const inset = layoutFeedback.compact ? LANE_LABEL_GAP : INLINE_LABEL_INSET;
     const labeledDirectClearance = edge.label && !edge.labelAt
-      ? Math.max(28, workflowLabelWidth(edge.label, edge) + (automatic ? 2 * INLINE_LABEL_INSET : 8))
+      ? Math.max(28, workflowLabelWidth(edge.label, edge) + (automatic ? 2 * inset : 8))
       : 28;
     const directLabelExpansionCost = Math.max(0, labeledDirectClearance - 28);
     const canUseAutomaticLabelChannel = edge.label
@@ -878,11 +905,13 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     activeConstraints = [...activeConstraints, ...feedbackConstraints];
   }
 
-  const firstRankNodes = nodes.filter((node) => node.col === 0);
-  const firstExtent = firstRankNodes.reduce(
-    (maximum, node) => Math.max(maximum, authoredNodeWidth(node) / 2),
-    46,
-  );
+  // Count the inset outline only where an exception card sets a side
+  // of the lane. Interior outcomes do not consume any extra width.
+  const dashedInsets = new Map(workflow.lanes.filter(lane => lane.variant === 'exception')
+    .map(lane => [lane.id, workflowLaneInset(lane) - laneInset]));
+  const sideExtent = node => authoredNodeWidth(node) / 2 + (semantic ? dashedInsets.get(node.lane) ?? 0 : 0);
+  const firstRankNodes = nodes.filter(node => node.col === 0);
+  const firstExtent = firstRankNodes.reduce((maximum, node) => Math.max(maximum, sideExtent(node)), 46);
   // Leave room for the horizontal label of an exit around the first column.
   let leftInset = laneInset;
   for (const edge of stackExits) {
@@ -894,7 +923,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   if (leftShift) {
     for (let col = 0; col < colXs.length; col += 1) colXs[col] += leftShift;
     for (const node of firstRankNodes) {
-      if (Math.abs(authoredNodeWidth(node) / 2 - firstExtent) > 0.0001) continue;
+      if (Math.abs(sideExtent(node) - firstExtent) > 0.0001) continue;
       for (const provenance of colProvenance) provenance.add(nodeWidthContributor(node));
     }
   }
@@ -958,6 +987,10 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     }
     laneHeaderShift = Math.ceil(laneHeaderShift);
   }
+  for (const id of layoutFeedback.joinProbe?.returns?.keys() ?? []) {
+    const node = nodesById.get(id);
+    clearLaneHeader(laneOrder.get(node.lane), colXs[node.col], HARD_ROUTE_RHYTHM.endpoint);
+  }
   for (const lane of layoutFeedback.entryLanes ?? []) {
     clearLaneHeader(lane, colXs[0], HARD_ROUTE_RHYTHM.endpoint);
   }
@@ -1014,7 +1047,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   let rightmostContributors = new Set(colProvenance.at(-1));
   for (const node of nodes) {
     if (!Number.isInteger(node.col) || node.col < 0 || node.col >= columnCount) continue;
-    const nodeRight = colXs[node.col] + authoredNodeWidth(node) / 2;
+    const nodeRight = colXs[node.col] + sideExtent(node);
     const nodeContributors = new Set([
       ...colProvenance[node.col],
       nodeWidthContributor(node),
@@ -1093,13 +1126,17 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     return { maximum, contributors };
   };
   const sharedVerticalExtent = verticalExtent();
-  const lanePadding = automatic ? 2 * laneInset : 8;
-  const laneH = 30 + Math.max(74, Math.ceil(sharedVerticalExtent.maximum * 2 + lanePadding));
-  const independentLaneMeasurement = Boolean(nodeOffsets || rowOffsets) || usesIndependentLaneMeasurement(workflow);
+  // The heading ends 26px below the lane top. Compact ranks need the
+  // same vertical clearance as the regular grid, including wrapped rows.
+  const laneTitleH = semantic ? 28 : 30;
+  const lanePadding = semantic ? 2 * HARD_ROUTE_RHYTHM.interior : 8;
+  const heightFor = extent => laneTitleH + Math.max(74, Math.ceil(extent.maximum * 2 + lanePadding));
+  const laneH = heightFor(sharedVerticalExtent);
+  const independentLaneMeasurement = semantic || Boolean(nodeOffsets || rowOffsets) || usesIndependentLaneMeasurement(workflow);
   const laneBaseHeights = asArray(workflow.lanes).map((lane) => {
     if (!independentLaneMeasurement) return laneH;
     const ownVerticalExtent = verticalExtent(lane.id);
-    const height = 30 + Math.max(74, Math.ceil(ownVerticalExtent.maximum * 2 + lanePadding));
+    const height = heightFor(ownVerticalExtent);
     if (height > BASE_READABLE_LANE_HEIGHT_PX) {
       for (const contributor of ownVerticalExtent.contributors) heightContributors.add(contributor);
     }
@@ -1113,7 +1150,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     groupsByLane.set(group.lane, [...(groupsByLane.get(group.lane) || []), group]);
   }
   const groupLaneReserves = asArray(workflow.lanes).map((lane, laneIndex) => {
-    const baseContentH = laneBaseHeights[laneIndex] - 30;
+    const baseContentH = laneBaseHeights[laneIndex] - laneTitleH;
     let header = 0;
     let footer = 0;
     for (const group of groupsByLane.get(lane.id) || []) {
@@ -1140,15 +1177,16 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
         footer = Math.max(footer, Math.ceil(1 - bottomMargin));
       }
     }
-    return { header: Math.max(0, header), footer: Math.max(0, footer) };
+    // The heading already clears the top inset of a dashed frame.
+    // Reserve its bottom inset outside the centered card area.
+    const inset = semantic ? workflowLaneInset(lane) - HARD_ROUTE_RHYTHM.interior : 0;
+    return { header: Math.max(0, header), footer: Math.max(inset, footer) };
   });
   const groupHeaderHeights = groupLaneReserves.map(({ header }) => header);
   const groupFooterHeights = groupLaneReserves.map(({ footer }) => footer);
-  const laneHeights = groupLaneReserves.map(({ header, footer }, index) => {
-    const extra = automatic ? 2 * (workflowLaneInset(workflow.lanes[index]) - laneInset) : 0;
-    return laneBaseHeights[index] + header + footer + extra;
-  });
-  const laneGap = Math.max(automatic ? 32 : 20, Math.ceil(layoutFeedback.laneGapMin || 0));
+  const laneHeights = groupLaneReserves.map(({ header, footer }, index) => laneBaseHeights[index] + header + footer);
+  const laneGap = Math.max(automatic ? EDGE_LABEL_HEIGHT + 2 * LANE_LABEL_GAP : 20,
+    Math.ceil(layoutFeedback.laneGapMin || 0));
   for (const [index, reserve] of groupHeaderHeights.entries()) {
     if (!reserve) continue;
     const lane = asArray(workflow.lanes)[index];
@@ -1179,7 +1217,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     laneH,
     laneHeights,
     laneGap,
-    laneTitleH: 30,
+    laneTitleH,
     groupHeaderHeights,
     groupFooterHeights,
     nodeOffsets,

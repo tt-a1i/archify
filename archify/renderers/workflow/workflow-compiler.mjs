@@ -32,7 +32,7 @@ import {
   GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, GROUP_LABEL_MASK_H,
   HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, SUBLABEL_CANVAS_LIMIT, canonicalReadableWorkflow,
   blockedLaneEntries, compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
-  createWorkflowStepIndexes, documentExemptsInwardGap, fitWorkflowCards, hasAbsoluteWorkflowPins,
+  createWorkflowStepIndexes, documentExemptsInwardGap, exceptionLaneBounds, fitWorkflowCards, hasAbsoluteWorkflowPins,
   harmonizeWorkflowCards, hasVerticalStack, laneHeaderWidth, measureWorkflowNodes, phaseRunLabel, placeGroupCaptions, readableGroupBounds,
   rankedWorkflowCards, resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, verticalIntervalsOverlap,
   workflowChangeReview, workflowEdgeStrokeWidth, workflowTextLines,
@@ -454,7 +454,8 @@ function compileWorkflowInternal({
       const { x, width } = layout.columnFrames?.get(lane.id) ?? { x: layout.laneX, width: layout.laneW };
       frames.push({ id: `lane-${index}`, label: lane.label, kind: 'lane', x: x, y, width: width, height, radius: 10 });
       if (lane.variant === 'exception') {
-        frames.push({ id: `lane-${index}-exception`, label: `${lane.label} exception`, kind: 'exception-lane', x: x + 6, y: y + 6, width: width - 12, height: height - 12, radius: 8 });
+        frames.push({ id: `lane-${index}-exception`, label: `${lane.label} exception`, kind: 'exception-lane',
+          ...exceptionLaneBounds(x, y, width, height), radius: 8 });
       }
     }
     for (const [index, group] of asArray(workflow.groups).entries()) {
@@ -1155,7 +1156,9 @@ function routeOrderRetryIndex(result, layoutFeedback, workflow) {
   // Standard quality can accept a merged corridor with a warning.
   // Reserve the longest bypass first, independent of diagnostic order.
   const merged = result.ok ? conflicts.filter(d => d.code === 'composition/ambiguous-corridor') : [];
-  if (merged.length) {
+  // For a short contact at a port, give the later arrival the same
+  // retry it would receive in Showcase, not the longest bypass.
+  if (merged.length && merged.every(d => d.evidence.overlapLengthPx >= 8)) {
     const centers = new Map(result.receipt.nodes.map(n => [n.id, n.y + n.height / 2]));
     const span = edge => Math.abs(centers.get(edge.from) - centers.get(edge.to));
     return merged.flatMap(relationshipIndexes)
@@ -1214,7 +1217,8 @@ function compileWithRouteOrderFeedback(options) {
         ...options, layoutFeedback: { ...layoutFeedback, trackProbe: retry, routeFirst: [crowded] },
       }));
       if (retry.index === undefined && verifiedWorkflowPlan(candidate, options)
-          && shorterWorkflowPlan(first.receipt.edges, candidate.receipt.edges, { separateTracks: true })
+          && (first.receipt.diagnostics.some(d => d.code === 'composition/ambiguous-corridor')
+            || shorterWorkflowPlan(first.receipt.edges, candidate.receipt.edges, { separateTracks: true }))
           && candidate.receipt.viewBox.every((size, i) => size <= first.receipt.viewBox[i])) return candidate;
     }
     // A valid path with six or more bends can be trapped behind two returns.
@@ -1435,6 +1439,19 @@ function foldWideRun(result, options) {
   return tryGrid('columns');
 }
 
+// A clear return for one branch is useful only if neither handoff has
+// to go around the other. Allow a single track above the source card.
+function localHandoffs({ nodes, edges }, handoffs) {
+  if (!handoffs) return true;
+  const cards = new Map(nodes.map(node => [node.id, node]));
+  return edges.every(({ from, to, points }) => {
+    if (!handoffs.get(from)?.includes(to)) return true;
+    const a = cards.get(from), b = cards.get(to);
+    return points.every(([x, y]) => x >= Math.min(a.x, b.x) && x <= Math.max(a.x + a.width, b.x + b.width)
+      && y >= a.y - HARD_ROUTE_RHYTHM.interior && y <= b.y + b.height);
+  });
+}
+
 function compileWorkflowWithFeedback(options) {
   // Give the regular grid an independent routing budget. Only a fully
   // checked, warning-free plan can replace compact measurements.
@@ -1451,7 +1468,9 @@ function compileWorkflowWithFeedback(options) {
       const joinProbe = {};
       let result = compileRanked({ ...trial, layoutFeedback: { ...trial.layoutFeedback, joinProbe } });
       if (joinProbe.used) {
-        if (verifiedWorkflowPlan(result, options)) return foldWideRun(result, options) ?? result;
+        if (verifiedWorkflowPlan(result, options) && localHandoffs(result.receipt, joinProbe.handoffs)) {
+          return foldWideRun(result, options) ?? result;
+        }
         result = compileRanked(trial);
       }
       const folded = foldWideRun(result, options);

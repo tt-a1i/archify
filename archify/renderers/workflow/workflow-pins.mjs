@@ -754,6 +754,12 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
       if (!edge || !nodes.has(edge.from) || !nodes.has(edge.to) || !independentAutomaticRoute(edge)) continue;
       pathFor(edge);
     }
+    // A return rising between two adjacent outcomes can block the
+    // shorter drop into its sibling. Reserve the drops before the fan.
+    const drops = layoutFeedback.joinProbe?.drops;
+    if (drops) {
+      for (const edge of workflow.edges) if (drops.has(edge.to)) pathFor(edge);
+    }
     // Nest the short exits next to the stack before longer branches take
     // their only clear approach. When nesting right-hand wraps, reserve
     // the innermost turn for the rightmost outcome at a fork.

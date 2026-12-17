@@ -469,6 +469,149 @@ function assertTrackSpacing(first, second, minimum = 14) {
   }
 }
 
+test('both handoffs from a fork to two workers returning to separate outcomes stay local', () => {
+  const workflow = branchedPath(['desk', 'work', 'desk', 'work', 'desk'], 3, [[0, 3], [3, 4]]);
+  for (const compile of [compileSuccessfully, compileAligned]) {
+    const { nodes, edges } = compile(workflow).receipt;
+    const fork = nodes.find(n => n.id === 'n0');
+    for (const id of ['n1', 'n3']) {
+      const child = nodes.find(n => n.id === id);
+      const { points } = edges.find(e => e.from === fork.id && e.to === id);
+      assert.ok(points.every(([x, y]) => y >= fork.y && y <= child.y + child.height
+        && x >= Math.min(fork.x, child.x) && x <= Math.max(fork.x + fork.width, child.x + child.width)),
+        `handoff to ${id} leaves the two cards: ${JSON.stringify(points)}`);
+    }
+  }
+});
+
+test('a dense automatic row fits a short title without crowding either lane or the dashed enclosure', () => {
+  const workflow = branchedPath([...Array(8).fill('process'), 'failure', 'failure'], 8, [[5, 8], [4, 9]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  workflow.nodes[3].label = '检查运行实例';
+  workflow.nodes[3].sublabel = '读取配置';
+  for (const tall of [false, true]) {
+    if (tall) Object.assign(workflow.nodes[9], { tag: 'retry', label: '请检查执行记录并手动重试已中断的任务' });
+    const { svg, receipt: { nodes, edges, labels, viewBox } } = compileSuccessfully(workflow);
+    assert.ok(viewBox[0] <= 1240);
+    if (!tall) {
+      assert.match(svg, />检查运行实例<\/text>/);
+      assert.equal(new Set(nodes.map(node => node.height)).size, 1);
+      for (const { points: [[left], [right]] } of edges.filter(e => workflow.mainPath.includes(e.to))) {
+        const pill = labels.find(l => left < l.x && l.x < right);
+        assert.ok(pill.x - pill.width / 2 - left >= 8 && right - pill.x - pill.width / 2 >= 8);
+      }
+    } else {
+      const failures = nodes.filter(node => node.lane === 'failure');
+      assert.ok(failures[0].height > 52);
+      assert.equal(failures[0].height, failures[1].height);
+    }
+    const frames = laneFrames(svg);
+    assert.equal(frames.length, 3, 'keep both the lane and its dashed exception frame');
+    for (const node of nodes) {
+      for (const frame of node.lane === 'failure' ? frames.slice(1) : [frames[0]]) {
+        assert.ok(node.y - frame.top >= 16 && frame.bottom - node.y - node.height >= 16, node.id);
+      }
+    }
+  }
+});
+
+test('the closer of two stacked parents gets the direct drop into the exception lane', () => {
+  const workflow = branchedPath(['desk', 'api', 'worker', 'api', 'api', 'ex', 'ex'], 4,
+    [[1, 4], [4, 3], [4, 5], [2, 6]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  for (const edge of workflow.edges.slice(-2)) Object.assign(edge, { role: 'error', variant: 'security' });
+  for (const edges of [workflow.edges, [...workflow.edges].reverse()]) {
+    const { receipt } = compileSuccessfully({ ...workflow, edges });
+    const col = i => receipt.nodes.find(n => n.id === 'n' + i).col;
+    assert.equal(col(2), col(4));
+    assert.equal(col(6), col(2));
+    assert.equal(Math.abs(col(5) - col(4)), 1);
+    assert.equal(receipt.edges.find(e => e.to === 'n6').points.length, 2);
+  }
+});
+
+test('a fork entered and left from above keeps both failure drops clear of the main return', () => {
+  const workflow = branchedPath(['desk', 'api', 'worker', 'api', 'desk', 'api', 'ex', 'ex'],
+    5, [[1, 5], [5, 3], [5, 6], [2, 7]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  for (const edge of workflow.edges.slice(-2)) Object.assign(edge, { role: 'error', variant: 'security' });
+  const { svg, receipt: { nodes, edges } } = compileSuccessfully(workflow);
+  const frame = laneFrames(svg).at(-1);
+  for (const { id, x, width } of nodes.filter(n => n.lane === 'ex')) {
+    assert.ok(x - frame.left >= 16 && frame.right - x - width >= 16);
+    assert.equal(edges.find(e => e.to === id).points.length, 2);
+  }
+  const worker = nodes.find(n => n.id === 'n2');
+  const success = edges.find(e => e.from === worker.id && e.to === 'n3');
+  assert.ok(success.points.length <= 3 && success.points.every(([, y]) => y <= worker.y + worker.height));
+});
+
+test('consecutive steps with separate failures keep the nearer drop straight through a turn', () => {
+  for (const path of [['gate', 'work'], ['gate', 'work', 'work']]) {
+    const workflow = branchedPath([...path, 'ex', 'ex'], path.length, [[0, path.length], [1, path.length + 1]]);
+    workflow.lanes.at(-1).variant = 'exception';
+    for (const edge of workflow.edges.slice(-2)) Object.assign(edge, { role: 'error', variant: 'security' });
+    const { nodes, edges } = compileAligned(workflow).receipt;
+    const drop = id => edges.find(e => e.from === id && !workflow.mainPath.includes(e.to));
+    assert.equal(drop('n1').points.length, 2);
+    const target = nodes.find(n => n.id === drop('n0').to);
+    assert.ok(drop('n0').points.every(([, y]) => y <= target.y + target.height));
+  }
+});
+
+test('failure drops stay between their rows when three outcomes return to the same join', () => {
+  const workflow = branchedPath(['ui', 'ui', 'run', 'work', 'run', 'run', 'ui', 'ex', 'ex', 'ex'],
+    7, [[2, 7], [7, 4], [3, 8], [8, 4], [3, 9], [9, 4]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  // The nearer return sorts before the final drop. Reserving the return
+  // first used to put two bends on the same 2px stretch of a corridor.
+  const ids = ['begin', 'dispatch', 'send', 'done', 'summary', 'end',
+    'cancel', 'skipped', 'interrupt', 'stopped', 'failure', 'failed'];
+  const labels = ['接收任务', '创建', '提交', '完成', '处理完毕', '返回',
+    '取消任务', '已取消', '任务已超时', '等待处理', '执行任务时失败', '处理错误'];
+  workflow.edges.forEach((edge, i) => Object.assign(edge, { id: ids[i], label: labels[i] }));
+  for (const i of [6, 8, 10]) Object.assign(workflow.edges[i], { role: 'error', variant: 'security' });
+  for (const compile of [compileSuccessfully, compileAligned]) {
+    const { svg, receipt: { edges, nodes } } = compile(workflow);
+    const frame = laneFrames(svg).at(-1);
+    assert.deepEqual(collectAmbiguousCorridors({
+      routedRelations: edges.map(relation => ({ relation, points: relation.points })),
+      includeSharedEndpoints: () => true, minOverlapPx: 0,
+    }), []);
+    for (const id of ['send', 'cancel', 'interrupt', 'failure']) {
+      const { points, from, to } = edges.find(e => e.id === id);
+      const source = nodes.find(n => n.id === from), target = nodes.find(n => n.id === to);
+      assert.ok(points.length <= 4 && points.every(([x, y]) =>
+        x >= frame.left + 16 && x <= frame.right - 16 && y >= source.y && y <= target.y + target.height), id);
+    }
+    const route = id => edges.find(e => e.id === id).points;
+    assertTrackSpacing(route('interrupt'), route('skipped'), 16);
+    assertTrackSpacing(route('failed'), route('skipped'), 16);
+  }
+});
+
+test('a shortcut around a busy column leaves both failure approaches inside the lanes', () => {
+  const workflow = branchedPath(['ui', 'ui', 'ui', 'run', 'run', 'store', 'store', 'run', 'ex', 'ex'],
+    8, [[1, 8], [2, 5], [3, 9], [4, 9]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  // Resolve the nearer failure before the one from the preceding step.
+  workflow.edges[8].id = 'bypass';
+  workflow.edges[9].id = 'setup';
+  workflow.edges[10].id = 'failure';
+  for (const edge of workflow.edges.slice(7)) {
+    if (edge.to !== 'n5') Object.assign(edge, { role: 'error', variant: 'security' });
+  }
+  const { svg, receipt: { nodes, edges } } = compileAligned(workflow);
+  const { left, right } = laneFrames(svg).at(-1);
+  const [[x, y], [u, v]] = edges.filter(e => e.to === 'n9').map(e => e.points.at(-1));
+  assert.ok(Math.hypot(x - u, y - v) >= 16);
+  for (const { from, to, points } of edges.filter(e => e.to === 'n9' || e.id === 'bypass')) {
+    const a = nodes.find(n => n.id === from), b = nodes.find(n => n.id === to);
+    assert.ok(points.every(([x, y]) => x >= left + 16 && x <= right - 16
+      && y >= a.y && y <= b.y + b.height), from + ' to ' + to);
+  }
+});
+
 test('parallel handoffs returning to separate outcomes stay local to their fork', () => {
   const workflow = branchedPath(
     ['ui', 'work', 'service', 'work', 'ui', 'service', 'service', 'work', 'ex', 'ex', 'ex', 'ex'],
@@ -521,6 +664,18 @@ test('nested returns to a shared join clear the last card and use separate arrow
         const start = points[i - 1], end = points[i];
         assert.ok(segmentRectClearance({ start, end }, card) >= 16);
         if (start[1] === end[1] && start[1] > card.y + card.height) assert.ok(start[1] >= bottom + 16);
+      }
+    }
+    // The aligned plan has a free column beneath the join. Every
+    // return can use a separate approach without another side turn.
+    const aligned = compileAligned(workflow).receipt;
+    const fan = ['n7', 'n8', 'n9'].map(id => aligned.edges.find(e => e.from === id).points);
+    for (const [i, points] of fan.entries()) {
+      assert.ok(points.length <= 4);
+      for (const other of fan.slice(0, i)) {
+        assertTrackSpacing(points, other, 16);
+        const [a, b] = points.at(-1), [c, d] = other.at(-1);
+        assert.ok(Math.hypot(a - c, b - d) >= 16);
       }
     }
   }

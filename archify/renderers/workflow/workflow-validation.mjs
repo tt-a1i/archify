@@ -606,11 +606,15 @@ export function createWorkflowValidation(scene, router, {
       profile: workflow.meta?.quality_profile,
       profileIsAuthoritative: true,
       includeSharedEndpoints: () => workflow.schema_version === 2,
-      allowShortWorkflowTrunks: workflow.schema_version === 2,
+      minOverlapPx: workflow.layout?.mode === 'auto' ? 0 : 8,
+      allowShortWorkflowTrunks: workflow.schema_version === 2
+        && (workflow.layout?.mode !== 'auto' || workflow.meta?.quality_profile !== 'showcase'),
       onDiagnostic: (diagnostic) => workflowDiagnostics.push(diagnostic),
       routeHint: 'adjust route/via, bias, or channel coordinates so unrelated edges do not visually merge'
     }));
-    if (workflow.schema_version === 2) {
+    // The automatic corridor check includes even the shortest reversed
+    // entry. Authored geometry retains its separate sub-8px diagnostic.
+    if (workflow.schema_version === 2 && workflow.layout?.mode !== 'auto') {
       const routed = authoredEdges.map((edge) => ({ edge, points: pathFor(edge).points }));
       for (let leftIndex = 0; leftIndex < routed.length; leftIndex += 1) {
         for (let rightIndex = 0; rightIndex < routed.length; rightIndex += 1) {
