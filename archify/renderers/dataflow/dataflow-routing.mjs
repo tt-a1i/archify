@@ -121,9 +121,16 @@ export function createDataflowRouting({
         && flow.channelX === undefined && flow.channelY === undefined;
     }
 
+    function outerApproach(start, end, { fromSide, toSide }, gap) {
+      const x = end[0] + (toSide === 'right' ? gutterReach : -gutterReach);
+      const y = start[1] + (fromSide === 'top' ? -gap : gap);
+      return [[start[0], y], [x, y], [x, end[1]]];
+    }
+
     function routeVia(flow, from, to, start, end) {
       if (flow.via) return flow.via;
       if (!probe && outside?.flow === flow) {
+        if (outside.inner) return outerApproach(start, end, outside.sides, RETURN_GAP);
         if (outside.sides) {
           const y = Math.max(...[...nodes.values()].filter(node => (from.stage - node.stage) * (to.stage - node.stage) <= 0)
             .map(node => node.y + node.height)) + RETURN_GAP;
@@ -138,12 +145,11 @@ export function createDataflowRouting({
           : Math.max(start[0], end[0]) + reach;
         return [[rail, start[1]], [rail, end[1]]];
       }
-      if (trackSides.has(flow)) {
-        const { fromSide, toSide } = trackSides.get(flow);
+      const track = trackSides.get(flow);
+      if (track) {
+        const { fromSide, toSide } = track;
         if (toSide === 'left' || toSide === 'right') {
-          const x = end[0] + (toSide === 'right' ? gutterReach : -gutterReach);
-          const y = start[1] + (fromSide === 'top' ? -ENDPOINT_STUB : ENDPOINT_STUB);
-          return [[start[0], y], [x, y], [x, end[1]]];
+          return outerApproach(start, end, track, ENDPOINT_STUB);
         }
         const y = outside?.over === flow ? Math.min(start[1], end[1]) - 18
           : channels?.has(flow) ? (start[1] + end[1]) / 2

@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { compileDataflow, compileStageCandidate } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
-import { labelPoint, polylineSegments, properSegmentIntersection, rectsOverlap, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
+import { collectAmbiguousCorridors, labelPoint, polylineSegments, properSegmentIntersection, rectsOverlap, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
 
 const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-label-visibility.json', import.meta.url)));
@@ -64,6 +65,28 @@ test('inline pills clear the departure dot and emphasis chevron in either direct
     assert.ok(Math.abs(start[0] - center) - mask.width / 2 - 5.4 >= 10);
     assert.ok(Math.abs(end[0] - center) - mask.width / 2 - 10.8 >= 10);
   }
+});
+
+test('short vertical transfers on a full grid leave the shaft visible when the pill fits beside it', () => {
+  const ids = ['get', 'check', 'read', 'parse', 'show'];
+  const nodes = [...ids.map(id => [id, 0]), ['output', 1]];
+  const transfers = ids.slice(1, -1).map((to, i) => [ids[i], to, 'Payload', { variant: 'emphasis' }]);
+  const svg = captionGrid(['Read', 'Output'], nodes,
+    [...transfers, ['parse', 'show', 'Display payload'], ['show', 'output', 'Parsed data']]);
+  const [frame] = stageFrames(svg);
+  for (const [from, to] of transfers) {
+    const { points, mask } = flow(svg, from + '-' + to);
+    assert.equal(points.length, 2);
+    const [start, end] = points;
+    assert.equal(start[0], end[0]);
+    assert.ok(segmentRectClearanceWithin({ start, end }, mask, 8) >= 8);
+    assert.ok(mask.x >= frame.left + 8 && mask.x + mask.width <= frame.right - 8);
+    const center = mask.y + mask.height / 2;
+    assert.ok(Math.abs(start[1] - center) - mask.height / 2 - 5.4 >= 10);
+    assert.ok(Math.abs(end[1] - center) - mask.height / 2 - 10.8 >= 12);
+  }
+  const wide = flow(svg, 'parse-show');
+  assert.equal(wide.mask.x + wide.mask.width / 2, wide.points[0][0], 'a wider pill stays inline');
 });
 
 test('a third inlet leaves both directions of an automatic exchange clear for captions', () => {
@@ -146,6 +169,31 @@ test('stacked captions in a stage gap keep clear of each other and the crossing 
   const [top, bottom] = [a.mask, b.mask].sort((a, b) => a.y - b.y);
   assert.ok(bottom.y - top.y - top.height >= 12, 'allow a full line of space between the two captions');
   assert.ok(clearRoute(a.mask, b.points) && clearRoute(b.mask, a.points));
+});
+
+test('two producers feeding both terminal outputs keep clear diagonals and two straight runs', () => {
+  const edges = [['main', 'save', 'Primary'], ['backup', 'save', 'Fallback'],
+    ['main', 'retry', 'Failure'], ['backup', 'retry', 'Skipped']];
+  for (const end of [1, 0]) {
+    const svg = captionGrid(['A', 'B'],
+      [['main', 1 - end], ['backup', 1 - end], ['save', end], ['retry', end]], end ? edges : edges.toReversed());
+    const { metrics } = checkRenderOutputHtml(svg).composition;
+    assert.equal(metrics.properCrossings + metrics.resolvedCrossovers, 0);
+    const { viewBox, edges: paths } = layoutReportFromSvg(svg, 'dataflow');
+    assert.deepEqual(collectAmbiguousCorridors({
+      routedRelations: paths.map(relation => ({ relation, points: relation.points })),
+      includeSharedEndpoints: () => true,
+    }), []);
+    assert.ok(viewBox[1] <= 404, 'the detour fits in the two-row canvas');
+    assert.equal(paths.filter(p => p.points.length === 2).length, 2);
+    const shafts = paths.flatMap(p => polylineSegments(p.points)).filter(s => s.start[0] === s.end[0]);
+    const [left, right] = stageFrames(svg);
+    for (const id of ['backup-save', 'main-retry']) {
+      const { mask } = flow(svg, id);
+      assert.ok(mask.x >= left.right + 8 && mask.x + mask.width <= right.left - 8, id);
+      assert.ok(shafts.every(s => segmentRectClearanceWithin(s, mask, 12) >= 12), id);
+    }
+  }
 });
 
 test('a single elbow centers in a free gutter and still clears both borders beside a wide caption', () => {

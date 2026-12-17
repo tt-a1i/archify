@@ -409,6 +409,12 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
       && rows[link.a] === bottom - 1 && bottom >= 2
       && stages.get(link.right).every(i => rows[i] !== bottom - 2)) rows[tip] = bottom - 2;
   }
+  // Prefix scoring can leave the entire grid below unused rows. Translate
+  // all stages together so internal gaps for through routes stay intact.
+  const first = Math.min(...rows);
+  if (first > 0 && nodes.every(node => node.row === undefined && node.yOffset === undefined)) {
+    for (let i = 0; i < rows.length; i++) rows[i] -= first;
+  }
   if (rows.every((row, i) => row === original[i])) return undefined;
   // Two unusually wide automatic boxes can reach across a stage boundary.
   const verified = [];

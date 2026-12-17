@@ -41,6 +41,7 @@ export const hasStageSpace = () => Boolean(columns.getStore()?.expanded);
 export const hasLabelGutters = () => Boolean(columns.getStore()?.wraps);
 export const captionRail = (flow, index) => columns.getStore()?.sizes[index]?.rails?.get(flow);
 export const captionLines = flow => columns.getStore()?.wraps?.get(flow);
+export const captionInset = (flow, outside) => flow === outside?.inner ? layout.trackGap : layout.labelInset;
 export const stageGap = index => {
   const left = stageX(index) + stageWidth(index) / 2;
   const right = stageX(index + 1) - stageWidth(index + 1) / 2;
@@ -115,8 +116,11 @@ export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width,
     const from = boxes.get(flow.from).stage, to = boxes.get(flow.to).stage;
     if (Math.abs(from - to) !== 1) continue;
     const stage = sizes[Math.min(from, to)];
-    const rise = points.length === 4 && points[1][0] === points[2][0] ? points[0][1] - points[3][1] : 0;
-    const inset = Math.max(layout.labelInset, Math.ceil(6 * markerScale) + 10 - layout.cardInset);
+    // Moving the outer diagonal frees one rail for the inner one,
+    // even if that route previously needed a four-turn detour.
+    const elbow = flow === outside?.inner || (flow !== outside?.flow && points.length === 4 && points[1][0] === points[2][0]);
+    const rise = elbow ? points[0][1] - points.at(-1)[1] : 0;
+    const inset = Math.max(captionInset(flow, outside), Math.ceil(6 * markerScale) + 10 - layout.cardInset);
     // The compact grid may have forced a short caption onto two lines.
     // Size the new gutter for the full pill before retaining an elbow break.
     let labelWidth = flowLabelSize(flow, undefined, rect.reflow, fitCaption).width;

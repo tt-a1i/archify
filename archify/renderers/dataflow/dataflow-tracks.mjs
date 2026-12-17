@@ -126,6 +126,30 @@ export function* verticalReturnPlans({ nodes, flows }, routes, retryPairs, outsi
 const linked = (flows, a, b, directed = false) => flows.some(({ from, to }) =>
   (a.id === from && b.id === to) || (!directed && b.id === from && a.id === to));
 
+function oppositeDiagonal(a, b, peers, boxes, flows, directed) {
+  return peers.find(other => {
+    const c = boxes.get(other.from), d = boxes.get(other.to);
+    return c.stage === b.stage - Math.sign(b.stage - a.stage) && d.stage === b.stage && c.row === b.row && d.row === a.row
+      && linked(flows, a, d, directed) && linked(flows, c, b, directed);
+  });
+}
+
+// When both producers feed both terminal outputs, the top and outer
+// faces can take one diagonal. Reserve the gap for the other one.
+export function terminalChannel({ boxes, crossedFlows, routes }, { stages, flows }) {
+  if (crossedFlows.size !== 2 || flows.some(hasPinnedFlowGeometry)) return;
+  const busy = (id, side) => [...routes].some(([flow, { sides }]) =>
+    (flow.from === id && sides.fromSide === side) || (flow.to === id && sides.toSide === side));
+  for (const [flow, peers] of crossedFlows) {
+    const a = boxes.get(flow.from), b = boxes.get(flow.to);
+    const span = b.stage - a.stage;
+    if (a.row !== 0 || b.row !== 1 || Math.abs(span) !== 1 || b.stage !== (span > 0 ? stages.length - 1 : 0)) continue;
+    const inner = oppositeDiagonal(a, b, peers, boxes, flows, true);
+    const toSide = span > 0 ? 'right' : 'left';
+    if (inner && !busy(a.id, 'top') && !busy(b.id, toSide)) return { flow, inner, sides: { fromSide: 'top', toSide } };
+  }
+}
+
 // When both inputs feed both outputs, swapping rows simply moves the
 // crossing. Keep the straight connections and move the longer diagonal
 // into the gap between the rows. A diagonal skipping a stage can instead
@@ -138,13 +162,9 @@ export function crossingChannel({ rowPlan, boxes, routes }, previous) {
     const span = b.stage - a.stage;
     const skip = Math.abs(span) > 1;
     if (!span || Math.abs(a.row - b.row) !== 1 || (!skip && routes.get(flow).bends < 4)) continue;
-    const opposite = peers.some(other => {
-      const c = boxes.get(other.from), d = boxes.get(other.to);
-      return c.stage === b.stage - Math.sign(span) && d.stage === b.stage && c.row === b.row && d.row === a.row
-        // A return loop has its own shorter bypass. For a skip both
-        // producers must actually feed both destinations.
-        && linked(rowPlan.flows, a, d, skip) && linked(rowPlan.flows, c, b, skip);
-    });
+    // A return loop has its own shorter bypass. For a skip both
+    // producers must actually feed both destinations.
+    const opposite = oppositeDiagonal(a, b, peers, boxes, rowPlan.flows, skip);
     if (opposite && skip) return new Map(previous).set(flow, {
       fromSide: a.row < b.row ? 'top' : 'bottom', toSide: span > 0 ? 'right' : 'left',
     });

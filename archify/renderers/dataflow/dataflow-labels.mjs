@@ -3,10 +3,10 @@ import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { wrapBlockedFlowLabels, callOutBlockedFlow } from './label-capacity.mjs';
 
 import { repairLabelRoutes } from './joint-label-routing.mjs';
-import { layout, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth, hasLabelGutters, stageGap, stageX } from './dataflow-layout.mjs';
+import { layout, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth, hasLabelGutters, captionInset, rowTops, stageGap, stageX, stageWidth } from './dataflow-layout.mjs';
 
 export function createDataflowLabels({
-  dataflow, nodes, viewBox, automaticShowcase, measureLabel, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
+  dataflow, nodes, viewBox, automaticShowcase, automaticTracks, measureLabel, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
   automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges, verticalPairs,
   sharesCorridor, crossingFlows, supportsAutomaticCrossover, resolvedCrossoverFlows,
   crosses, related, unrelated, length, foldsBack, compactCorridors, pathCache,
@@ -42,7 +42,7 @@ export function createDataflowLabels({
       const from = nodes.get(flow.from), to = nodes.get(flow.to);
       if (from.stage === to.stage) return;
       const { width, height } = measureLabel(flow);
-      const pad = layout.labelInset + width / 2;
+      const pad = captionInset(flow, outside) + width / 2;
       const adjacent = Math.abs(from.stage - to.stage) === 1;
       const { left, right } = stageGap(Math.min(from.stage, to.stage));
       const center = stageMidpoint(from, to);
@@ -70,6 +70,9 @@ export function createDataflowLabels({
       }
       return best?.point;
     }
+
+    const fullGrid = automaticTracks && hasLabelGutters() && !probe
+      && new Set(dataflow.nodes.map(node => node.row)).size === rowTops.length;
 
     // The legacy two-point anchor is relative to the source's y coordinate.
     // On an automatic vertical flow that places the label inside the source.
@@ -118,6 +121,19 @@ export function createDataflowLabels({
           }
         }
         const rect = { x: anchor[0] - width / 2, y: anchor[1] - 11, width, height };
+        // On a full grid, expose a short shaft by sliding the pill sideways.
+        // Keep its bias towards the dot so the larger chevron has room.
+        const shaft = length(points) - 6 - 6 * flowStrokeWidth(flow);
+        if (fullGrid && height === layout.labelH && shaft - height < 2 * layout.trackGap) {
+          const { stage, cx } = nodes.get(flow.from);
+          for (const side of [1, -1]) {
+            const room = stageWidth(stage) / 2 + side * (cx - anchor[0]);
+            const gap = Math.min(layout.trackGap, (room - width) / 2);
+            if (gap < layout.labelInset) continue;
+            const lx = anchor[0] + side * (gap + width / 2);
+            if (captionSpace(flow, { ...rect, x: lx - width / 2 }) === captionGap) return [lx, anchor[1]];
+          }
+        }
         // Sibling flows share a fixed source-side corridor. Keep the old search
         // anchor if a sibling occupies the midpoint; interior routes from other
         // nodes can still move during the later label/corridor repair.

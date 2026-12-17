@@ -80,13 +80,20 @@ export function createDataflowOutput({
 
     function renderNode(node) {
       const roomy = automaticShowcase && node.height >= 58 && !node.tag;
-      const labels = nodeLabelLayout(node, {
+      const fit = maxTileScale => nodeLabelLayout(node, {
         labelPreferred: roomy ? 12.5 : 11.5, labelMinimum: wide ? Math.max(8.5, cardMinimum) : 8,
         sublabelPreferred: Math.max(roomy ? 9.5 : 9, contextFontMinimum),
         sublabelMinimum: wide ? Math.max(8, cardMinimum, contextFontMinimum)
           : fittedNodeFontSize(node.sublabel, node.width, nodeTextFit.sublabelPreferred, contextFontMinimum),
         tagPreferred: Math.max(nodeTextFit.tagPreferred, contextFontMinimum), tagMinimum: contextFontMinimum,
-      }, { maxTileScale: automaticShowcase ? 0.75 : 1, wrapTitle: automaticShowcase });
+      }, { maxTileScale, wrapTitle: automaticShowcase });
+      let labels = fit(automaticShowcase ? 0.75 : 1);
+      // A 16px badge instead of 18px can save a whole title line.
+      // Keep the larger badge when the title still needs both lines.
+      if (labels.rows.title.parts) {
+        const compact = fit(2 / 3);
+        if (!compact.rows.title.parts) labels = compact;
+      }
       const stage = asArray(dataflow.stages)[node.stage];
       const context = stage
         ? `${String(node.stage + 1).padStart(2, '0')} / ${stage.label}`

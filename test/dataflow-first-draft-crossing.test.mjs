@@ -185,6 +185,29 @@ test('a vertical exit fits a spare row above its parent without extending the ca
   assert.equal(draft[1][1], publish[0][1]);
 });
 
+test('a stage-skipping merge uses the first available row unless a row is pinned', () => {
+  const groups = [['a', 'b', 'direct'], ['c', 'd'], ['e', 'f'], ['merge'], ['store', 'ok', 'error']];
+  const nodes = groups.flatMap((ids, stage) => ids.map(id => [id, stage]));
+  const edges = [
+    ['a', 'c'], ['c', 'e'], ['b', 'd'], ['d', 'f'], ['e', 'merge'], ['f', 'merge'], ['direct', 'merge'],
+    ['merge', 'ok'], ['merge', 'error'], ['e', 'store'], ['ok', 'store'],
+  ].map(pair => [...pair, 'Data']);
+  const stages = ['Input', 'Prepare', 'Check', 'Combine', 'Output'];
+  const svg = gridSvg(nodes, edges, stages);
+  const centers = nodes.map(([id]) => {
+    const box = nodeBox(svg, id);
+    return box.y + box.height / 2;
+  });
+  assert.equal(Math.min(...centers), 157, 'row zero must be used');
+  assert.ok(Math.max(...centers) <= 385, 'three rows suffice for both branches and the through lane');
+  assertSeparateTracks(routes(svg).map(route => route.points), edges, 0);
+
+  const pinned = gridSvg(nodes.map(([id, stage]) => [id, stage, id === 'merge' ? 3 : undefined]), edges, stages);
+  const merge = nodeBox(pinned, 'merge');
+  assert.equal(merge.y + merge.height / 2, 499, 'the authored fourth row stays in place');
+  assertSeparateTracks(routes(pinned).map(route => route.points), edges, 0);
+});
+
 function assertCardClearance(svg, nodes, paths) {
   for (const [id] of nodes) {
     const box = nodeBox(svg, id);
