@@ -87,6 +87,15 @@ symmetrically over two subtypes; it occupies both neighbouring cells. `layout.ga
 leave room for markers and labels; `layout.typeW` (180) is the minimum and
 `layout.typeMaxW` (300) the maximum automatic width.
 
+To replay those cells with automatic sizing, set `ARCHIFY_CLASS_REPLAY` to
+the report's top-level `replay` value on each validation or render. For
+example, use `ARCHIFY_CLASS_REPLAY=auto` when the report says `"replay": "auto"`.
+Keep this setting outside the JSON. Both `auto` and `compact` treat `gapX`
+as a minimum and widen individual gaps for labels. `compact` also restores
+compact port ordering. `fixed-gap` keeps an explicitly supplied `gapX`.
+All three remeasure headers for marker space. Without the setting, authored
+cells keep their usual spacing and headers.
+
 Members are never truncated. A type without `width` grows to its widest member
 up to `typeMaxW`; longer members wrap. A wrapped method is set like formatter
 output: `name(` ends the first line, parameters hang one step deeper (breaking
