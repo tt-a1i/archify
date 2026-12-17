@@ -826,28 +826,28 @@ export function createPlacementPasses({
 
   // A frame divides the gap between cards into separate caption slots.
   // Compact only if the labels crossing its rim can still fit on one side.
-  function compactionLabelCheck(scene, measure) {
-    const check = candidateLabelCheck(scene, measure);
-    if (!inferredStructure || !scene.titles.boundaries.length) return check;
+  function compactionLabels(scene, measure) {
+    const checkLabels = candidateLabelCheck(scene, measure);
+    if (!inferredStructure || !scene.titles.boundaries.length) return { checkLabels };
     const clear = (label, cards) => !cards.some(card => rectsOverlap(label, card, minimumLabelGap));
     const cards = [...scene.boxes.values()];
     const preserve = new Set(scene.labels.filter(label => clear(label, cards)
       && scene.titles.boundaries.some(({ wraps }) => wraps.includes(label.relation.from) !== wraps.includes(label.relation.to)))
       .map(label => label.relation));
-    return next => {
-      if (!check(next)) return false;
+    function repairLabels(next) {
       const moved = [...next.boxes.values()];
       const fits = label => !preserve.has(label.relation) || clear(label, moved);
-      if (next.labels.every(fits)) return true;
+      if (next.labels.every(fits)) return next;
       const improved = spaceCaptions(next, moved);
-      return improved.labels.every(fits) && check(improved);
-    };
+      return improved.labels.every(fits) ? improved : null;
+    }
+    return { checkLabels, repairLabels };
   }
 
   function evaluateCandidateScene(boxes, {
     bounds = boundsFor(boxes), routingOptions, useAllowance = false, repairFixedCanvas = true, labelOptions,
     checkDesktopFloor = false, desktopFloorBaseline, checkEnclosures = false, checkRoundedComponents = false, tryIncidentRepairs = false,
-    countAllCrossings = false, checkLabels, canFinish, earlyReject = false,
+    countAllCrossings = false, checkLabels, repairLabels, canFinish, earlyReject = false,
   }) {
     if (earlyReject && !useAllowance && !preservesDirectedColumns(boxes)) return null;
     const candidate = (useAllowance ? routePlacement : makeRouter)(boxes, bounds, routingOptions);
@@ -867,7 +867,10 @@ export function createPlacementPasses({
     if (routingOptions?.reservedSides && !checkLabels(placed)) {
       placed = finishAutomaticLabels(placed, repairFixedCanvas, { sideOnly: true });
     }
-    const next = { ...simplifyFinishedComposition(placed, candidate, { tryIncidentRepairs }), routingOptions };
+    // Shaft checks, validation and adoption must all see the same captions.
+    const finished = { ...simplifyFinishedComposition(placed, candidate, { tryIncidentRepairs }), routingOptions };
+    const next = repairLabels ? repairLabels(finished) : finished;
+    if (!next) return null;
     const crossings = measuredCrossingPairs(next.routes, { countAll: countAllCrossings });
     return { candidate, next, ...measureCandidateScene(next, crossings), isValid: () =>
       preservesDirectedColumns(boxes)
@@ -947,7 +950,7 @@ export function createPlacementPasses({
     let best = initial;
     let bestRouter;
     let score = [pairs.length, baseline.routesOverSuggestedBends, before.length];
-    const checkLabels = compactionLabelCheck(initial, labelProblems);
+    const captions = compactionLabels(initial, labelProblems);
     // Keep a separate routing allowance for small framed scenes.
     // Moving the last card out of the first row can leave that entire
     // row empty. Reclaim the space before routing and checking the move.
@@ -957,7 +960,7 @@ export function createPlacementPasses({
         ? refitBoxesToMargin(moved, boundsFor(moved), { margin, minimumShift: layout.margin }) : moved;
       state.routedFrameLaneCandidates += 1;
       const evaluated = evaluateCandidateScene(boxes, {
-        repairFixedCanvas: false, checkEnclosures: true, checkLabels, earlyReject: true,
+        repairFixedCanvas: false, checkEnclosures: true, ...captions, earlyReject: true,
         canFinish: composed => composed.viewBox[0] * composed.viewBox[1] <= initialArea
           && !composed.viewBox.some((size, axis) => size > initial.viewBox[axis] * frameLaneExtentGrowthLimit),
       });
@@ -1059,7 +1062,7 @@ export function createPlacementPasses({
     const labels = new Map(initial.labels.map(label => [label.relation, label]));
     const labelSlots = new Set(initial.routes.filter(route => labelBesideStraightShaft(route, labels.get(route.relation)))
       .map(route => route.relation));
-    const checkLabels = compactionLabelCheck(initial);
+    const captions = compactionLabels(initial);
     for (const { boxes: moved, junction, sideFor } of proposals) {
       const originalBounds = boundsFor(moved);
       // Keep the left inset unless it has at least another margin of unused space.
@@ -1068,7 +1071,7 @@ export function createPlacementPasses({
       if (frameEnclosures(boxes, bounds).length) continue;
       if (!preservesDirectedColumns(boxes) || minimumFinalViewBox(boxes, bounds).area > baseline.area) continue;
       const evaluated = evaluateCandidateScene(boxes, {
-        bounds, routingOptions: { separateRuns: true, sideFor }, checkDesktopFloor: true, checkLabels,
+        bounds, routingOptions: { separateRuns: true, sideFor }, checkDesktopFloor: true, ...captions,
         earlyReject: true,
         canFinish: composed => composed.viewBox[0] * composed.viewBox[1] <= baseline.area,
       });

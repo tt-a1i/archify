@@ -4,9 +4,14 @@ import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
 import { frameBounds, layout, measureBoundaryTitle } from './architecture-boundaries.mjs';
 import { labelStation } from './layered-text.mjs';
 import { assignRoutes, crossingCost, near } from './route-exchange.mjs';
-import { BYPASS_CLEARANCE } from './routing-geometry.mjs';
+import { BYPASS_CLEARANCE, reciprocalPair } from './routing-geometry.mjs';
 
-export const stationGaps = { start: 12, tip: 20, border: 8 };
+export const stationGaps = { start: 12, tip: 20, border: 8, verticalStart: 10, verticalTip: 18 };
+
+export function hasReplyCaption(edge, edges) {
+  return edge.label && !hasAuthoredLabelPlacement(edge)
+    && edges.some(other => reciprocalPair(edge, other) && other.label && !hasAuthoredLabelPlacement(other));
+}
 
 function rect(left, top, right, bottom) {
   return { left, top, right, bottom };
@@ -34,7 +39,7 @@ function obstacles(boxes, frames) {
 
 // The station travels with its path. Reserve the arrow approach and both
 // rounded corners. Only interrupt the straight part of its own shaft.
-function stations(segments, label, obstacles, anchor) {
+function stations(segments, label, obstacles, anchor, paired) {
   if (!label) return [null];
   const { width, height } = label;
   const results = [];
@@ -54,11 +59,14 @@ function stations(segments, label, obstacles, anchor) {
     tryAt(anchor[0], anchor[1] - 3, 0);
     return results.filter(box => segments.some(s => near(box, s, 5)) && clearOfCorners(box));
   }
+  // Matching end insets put both captions on the same baseline and leave
+  // the departure dot as much space as the opposing arrowhead.
+  const verticalStart = paired ? stationGaps.verticalTip : stationGaps.verticalStart;
   for (let i = 0; i < segments.length; i++) {
     const s = segments[i];
     const horizontal = s.top === s.bottom;
-    const start = i === 0 ? (horizontal ? stationGaps.start : 10) : 9;
-    const end = i + 1 === segments.length ? (horizontal ? stationGaps.tip : 18) : 9;
+    const start = i === 0 ? (horizontal ? stationGaps.start : verticalStart) : 9;
+    const end = i + 1 === segments.length ? (horizontal ? stationGaps.tip : stationGaps.verticalTip) : 9;
     const half = (horizontal ? width : height) / 2;
     const low = (horizontal ? s.left : s.top) + half + (s.forward ? start : end);
     const high = (horizontal ? s.right : s.bottom) - half - (s.forward ? end : start);
@@ -122,7 +130,7 @@ function verticalPorts(a, b) {
 
 // Generate only orthogonal paths that approach the correct face, with
 // room for rounded corners, a visible marker and a caption on this path.
-function routes(a, b, label, scene, edge) {
+function routes(a, b, label, scene, edge, paired) {
   const candidates = [];
   const pinned = hasAuthoredLabelPlacement(edge);
   const shared = scene.frames.filter(f => f.wraps.includes(a.id) && f.wraps.includes(b.id));
@@ -131,10 +139,13 @@ function routes(a, b, label, scene, edge) {
   const sy = a.cy + dy * a.height / 2, ey = b.cy - dy * b.height / 2;
   const xs = horizontalPorts(a, dx);
   const faces = verticalPorts(a, b);
+  // Mirror the two shafts across the card centre. The middle port would
+  // displace a wide reply caption to the very end of the opposite shaft.
+  const preferred = paired ? -dy * Math.round(a.width / 3) : 0;
   const portCost = ([x, y], card) => x === card.x || x === card.x + card.width
-    ? (dy ? 5 : 0) + Math.abs(y - card.cy) / 3 : Math.abs(x - card.cx) / 12;
+    ? (dy ? 5 : 0) + Math.abs(y - card.cy) / 3 : Math.abs(x - card.cx - preferred) / 12;
 
-  function offer(points) {
+  function offer(points, penalty = 0) {
     if (!exits(points[0], points[1], a) || !exits(points.at(-1), points.at(-2), b)) return;
     let length = 0;
     const segments = [];
@@ -163,18 +174,18 @@ function routes(a, b, label, scene, edge) {
       bounds.bottom = Math.max(bounds.bottom, s.bottom);
       segments.push(s);
     }
-    const slots = stations(segments, label, scene, pinned && labelPoint(edge, points));
+    const slots = stations(segments, label, scene, pinned && labelPoint(edge, points), paired);
     if (!slots.length) return;
     const bends = points.length - 2;
     const leavesFrame = shared.some(f => bounds.left < f.x || bounds.top < f.y
       || bounds.right > f.x + f.width || bounds.bottom > f.y + f.height);
     const blocksTitle = scene.titleTracks.some(t => segments.some(s => near(t, s, 2)));
-    const cost = length / 9 + bends * 12 + portCost(points[0], a) + portCost(points.at(-1), b)
+    const cost = penalty + length / 9 + bends * 12 + portCost(points[0], a) + portCost(points.at(-1), b)
       + (leavesFrame ? 2 * crossingCost : 0) + (blocksTitle ? 12 : 0);
     candidates.push({ cost, points, segments, slots, bounds });
   }
 
-  if (!dx) for (const off of xs) offer([[a.cx + off, sy], [a.cx + off, ey]]);
+  if (!dx) for (const off of paired ? [preferred, ...xs] : xs) offer([[a.cx + off, sy], [a.cx + off, ey]]);
   if (!dy) for (const off of faces) offer([[sx, a.cy + off], [ex, b.cy + off]]);
   if (dx && dy) {
     // A caption on the vertical leg may need more inset from the frame
@@ -231,6 +242,19 @@ function routes(a, b, label, scene, edge) {
   }
   elbows(a, b, false);
   elbows(b, a, true);
+  // An edge across two busy entrances can go around one adjacent caller
+  // and enter the service from the outside. Keep the short path for a
+  // single crossing and never travel around a whole row of siblings.
+  if (scene.outerLane && a.rank === 0 && b.rank === 1 && dx && !shared.length
+      && Math.abs(a.cx - b.cx) <= 2 * a.width) {
+    const side = b.cx + dx * b.width / 2;
+    const { left, right, top: y } = scene.outerLane;
+    const x = dx < 0 ? left : right;
+    if (x >= 12 && x <= scene.right && Math.abs(side - x) < b.width / 2) {
+      const start = a.cx + dx * Math.max(...xs);
+      offer([[start, a.y], [start, y], [x, y], [x, b.cy], [side, b.cy]], crossingCost);
+    }
+  }
   // Allow a bypass around an intervening rank.
   if (Math.abs(a.rank - b.rank) >= 2) {
     const starts = yTracks.filter(y => Math.abs(y - sy) <= 75);
@@ -250,7 +274,7 @@ function side(tip, next) {
   return tip[0] < next[0] ? 'right' : 'left';
 }
 
-export function routeLayers({ boxes, rows, stations }, edges, frames) {
+export function routeLayers({ boxes, rows, stations, outerLane }, edges, frames) {
   const peers = new Map([...boxes.keys()].map(id => [id, []]));
   for (const { from, to } of edges) {
     peers.get(from).push(boxes.get(to));
@@ -269,12 +293,21 @@ export function routeLayers({ boxes, rows, stations }, edges, frames) {
     xTracks: axisTracks(boxes.values(), false),
     yTracks: axisTracks(rows, true),
   };
+  if (outerLane) {
+    const gap = 24;
+    scene.outerLane = {
+      left: Math.min(...scene.frames.map(f => f.x)) - gap,
+      right: Math.max(...scene.frames.map(f => f.x + f.width)) + gap,
+      top: Math.min(...scene.frames.map(f => f.y)) - gap,
+    };
+  }
   const plan = [];
   for (const edge of edges) {
     const a = boxes.get(edge.from), b = boxes.get(edge.to);
     const span = Math.abs(b.cx - a.cx) - a.width;
     const label = stations?.get(edge) ?? labelStation(edge, span >= 142 && span < 204 ? span : 0);
-    const options = routes(a, b, label, scene, edge);
+    const paired = a.cx === b.cx && hasReplyCaption(edge, edges);
+    const options = routes(a, b, label, scene, edge, paired);
     if (!options.length) return;
     plan.push({ edge, label, routes: options });
   }
