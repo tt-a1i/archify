@@ -520,8 +520,10 @@ member up to `layout.typeMaxW` and longer members wrap at parameter boundaries.
 Check measured wrapping and inspect the chosen cells with
 `validate class input.json --layout-json` before adding rows. To pin positions,
 assign a `row` and `col` or an absolute `pos` to every type.
-When replaying the cells, copy the reported `layout` too, including
-`typeMaxW` and `gapY`, to preserve wrapping and row spacing.
+To replay automatic cells, copy their `row` and `col` and the reported `layout`
+including `typeMaxW` and `gapY`. Set the environment variable
+`ARCHIFY_CLASS_REPLAY` to the report's `replay` value on each run to restore
+per-column label spacing and per-type marker clearance. Omit it for authored grids.
 See [`../renderers/class/README.md`](../renderers/class/README.md).
 
 Put fields in `attributes[]` and operations in `methods[]`. Write `parameters`

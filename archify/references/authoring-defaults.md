@@ -30,7 +30,7 @@ Start a fresh Architecture with top-level `"layout": {"mode": "auto"}`. Use the 
 - Omit `pos`, `row`, `col` and `size` on unplaced components so the renderer fits ordinary text and arranges the components. Omit `meta.viewBox` for intrinsic height and boundary `pad` for automatic spacing unless the user supplied them; preserve any user-supplied `meta.viewBox` or `pad` as written.
 - Preserve supplied positions in `pos` and use `mode: "grid"` for supplied row/column assignments. For manual positions or a measured conflict, see [Layout and routing](#layout-and-routing).
 - Leave adjacent request/reply directions automatic when no required side constraint prevents parallel straight lines. Preserve supplied side pins.
-- Use `backend` or `external` for RPC/MCP servers. Reserve `messagebus` and the `queue` icon for messaging. Keep distinct secondary write paths, static asset delivery and process boundaries visible.
+- Use `backend` or `external` for RPC/MCP servers. Reserve `messagebus` and the `queue` icon for messaging. Keep distinct secondary write paths, static asset delivery and process boundaries visible. In overviews of trust boundaries or external writes, use `variant: "security"` for auth, write and isolation edges that cross a boundary. Draw return and relay arrows (e.g. cloud gateway → tunnel) and show the subprocesses that enforce isolation.
 
 ### Deployment ownership
 
@@ -108,7 +108,7 @@ Let the compiler place the steps. Omit `col` and `meta.viewBox` so it can measur
 
 Choose lanes by responsibility or meaningful phase. Keep local exits with their phase where possible. Avoid one lane per step. Keep rejection, cancellation, rollback and recovery paths distinct.
 
-- Put `variant: "exception"` lanes last (`EX`), below all main-path lanes. For rejections, 4xx/5xx and other failures, use `type: "security"` on nodes and `role: "error"` with `variant: "security"` (dashed) on edges. Link retries to the step they resume or explain the return in a summary card.
+- Put `variant: "exception"` lanes last (`EX`), below all main-path lanes. Use `variant: "emphasis"` between consecutive `mainPath` steps for a green primary route. For rejections, 4xx/5xx and other failures, use `type: "security"` on nodes and `role: "error"` with `variant: "security"` (dashed) on edges. Link retries to the step they resume or explain the return in a summary card.
 
 For a column-based [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), connect the main steps in order in the same lane and column. Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic so the compiler can space the steps and arrows.
 
@@ -144,7 +144,7 @@ Keep single-line node sublabels short, especially in the first stage, where auto
 
 For Dataflow lineage, work backward from every requested output to the values its producer actually consumes. A transformation that combines a raw payload with derived configuration receives a separate labelled input for each; each upstream node may forward only values it actually outputs. Use `database` for an evidenced storage endpoint, naming the file or store. Represent a computed in-memory result through its producing `backend` operation and name the resulting fields in its label or sublabel.
 
-Dataflow requires a non-empty `label` on every flow. Choose `variant` by the meaning its default legend tells the reader: omitted/`default` is ordinary data flow, `emphasis` is primary data, `security` is policy/PII, and `dashed` is async batch. Use `default` for an ordinary dependency, return or fallback; use `security` or `dashed` only when the source supports that meaning. If the user requests a different visual convention, give the affected `meta.legend.entries.<variant>.label` wording that truthfully describes every flow using that variant, following the [legend contract](authoring-contract.md#legend-contract).
+- Use one `database` node per distinct store for both reads and writes. Give every flow a non-empty `label`. Use `default` (or omit `variant`) for ordinary dependencies, returns, fallbacks and conditional or empty branches. Use `emphasis` for primary data and `security` for verified policy/PII flows. Reserve `variant: "dashed"` for async or batch flows. For a user-requested convention, make `meta.legend.entries.<variant>.label` describe every flow using that variant, following the [legend contract](authoring-contract.md#legend-contract).
 
 ## Lifecycle
 
@@ -164,7 +164,7 @@ For a first draft, omit `row`, `col` and `pos` on every type. Include verified m
 
 Show a representative contract surface, typically 4–6 core types and the members that explain their collaboration. Keep all requested types and members. Split an unreadably dense sheet into focused views when scope allows.
 
-Omit `meta.viewBox` and leave routes, sides and labels unpinned. Long members widen a type from 180px toward `layout.typeMaxW` (normally 300px) before wrapping. Check desktop text size if you raise that limit. Use `layout.gapX` for horizontal spacing. Preserve supplied geometry. When pinning [reported cells](authoring-contract.md#class), copy the reported `layout`, including `typeMaxW` and `gapY`.
+Omit `meta.viewBox` and leave routes, sides and labels unpinned. Long members widen a type from 180px toward `layout.typeMaxW` (normally 300px) before wrapping. Check desktop text size if you raise that limit. Use `layout.gapX` for horizontal spacing. Preserve supplied geometry. To replay [reported cells](authoring-contract.md#class), copy the full `layout` including `typeMaxW` and `gapY`. Set `ARCHIFY_CLASS_REPLAY` to the reported `replay` value on each run for label and marker spacing.
 
 ## Tree
 

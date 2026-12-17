@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { ChromeVisualBrowser, findChrome, runVisualCheck } from '../archify/bin/visual-check.mjs';
 import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
+import { polylineSegments, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
 import { textUnits } from '../archify/renderers/shared/utils.mjs';
 import { clearTimelineStems, compileTimeline } from '../archify/renderers/timeline/render-timeline.mjs';
 import { compileTree } from '../archify/renderers/tree/render-tree.mjs';
@@ -467,6 +468,38 @@ test('stacked Timeline cards leave room for a stem between wrapped titles', () =
   const turnY = points.at(-2)[1];
   assert.ok(turnY - (inner.top + inner.height) >= 8, 'bend crowds the inner card');
   assert.ok(outer.top - turnY >= 8, 'bend crowds the outer card');
+});
+
+test('a Timeline stem clears multiple rows when a wrapped blocker shares a row with a taller card', () => {
+  const timeline = compileTimeline({
+    schema_version: 1, diagram_type: 'timeline',
+    meta: { title: 'Settlement', quality_profile: 'showcase', evidence: 'illustrative' },
+    layout: { breaks: 'none' },
+    events: [
+      ['accept', '10:00', 'Request accepted'],
+      ['queue', '10:00', 'Queue settlement'],
+      ['check', '10:00', 'Check current payment status and sync transaction history'],
+      ['review', '10:00', 'Review requested'],
+      ['delay', '10:00', 'Transfer delayed'],
+      ['sync', '10:15', 'Sync transfers with the bank'],
+      ['fetch', '10:15', 'Fetch the latest bank statement'],
+      ['compare', '10:18', 'Compare bank statement against each transaction and verify the total with the clearing service'],
+      ['restore', '11:00', 'Balance restored'],
+    ].map(([id, time, title]) => ({ id, at: `2026-10-01T${time}:00Z`, title })),
+  });
+  const { events, lanes: [lane] } = timeline.buildLayoutReport();
+  const { check: blocker, delay: outer, compare: taller } = Object.fromEntries(events.map(card => [card.id, card]));
+  assert.ok(outer.row > blocker.row && blocker.row > 0);
+  assert.ok(taller.top === blocker.top && taller.height > blocker.height);
+  const { points } = readTimelineStems(timeline.renderSvg()).find(stem => stem.id === outer.id);
+  assert.deepEqual(points[0], [outer.x, lane.lineY]);
+  assert.deepEqual(points.at(-1), [outer.x, outer.top]);
+  for (const segment of polylineSegments(points)) {
+    for (const { id, left, top, width, height } of events) {
+      if (id === outer.id) continue;
+      assert.ok(segmentRectClearance(segment, { x: left, y: top, width, height }) >= 4, `stem crosses or grazes ${id}`);
+    }
+  }
 });
 
 test('simultaneous Timeline events share only the trunk and clear the cards in front of them', () => {
