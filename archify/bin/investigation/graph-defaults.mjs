@@ -86,32 +86,18 @@ export function sequenceMessages(nodes, edges, { meta = {}, segments, activation
   // Partial timing remains a native schema error. Never move a supplied time.
   if (edges.some(edge => edge.y !== undefined)) return edges;
   const positions = new Map(nodes.map((n, i) => [n.id, i]));
-  if (meta.column_fit === 'fixed' || meta.viewBox || activations?.length) return looseMessages(positions, edges);
+  if (meta.column_fit === 'fixed' || meta.viewBox || segments?.length || activations?.length) return looseMessages(positions, edges);
 
   // A conservative spread pitch: the narrowest automatic canvas less the
   // outer margins, with an 86px card and 16px gutter as the lower bound.
   const width = nodes.length <= 3 ? 560 : 920;
   const lane = Math.max(86 + 16, Math.floor((width - 62 - 40) / nodes.length));
-  const phases = Array.isArray(segments) ? segments.filter(s => Number.isFinite(s?.from) && Number.isFinite(s.to)) : [];
-  const original = phases.length ? looseMessages(positions, edges) : null;
   const messages = [];
   let y = 180;
   for (const [i, edge] of edges.entries()) {
     const span = Math.abs(positions.get(edge.to) - positions.get(edge.from));
     // Showcase captions occupy one row even when wider than the arrow.
     if (i && minimumNodeTextWidth(edge.label, 11) + 12 > span * lane) y += 6;
-    // Preserve phase membership. Clear the title above a new phase and
-    // keep arrows 4px off its borders. Fall back if a pinned band is too tight.
-    let latest = Infinity;
-    for (const { from, to } of phases) {
-      if (original[i].y < from) latest = Math.min(latest, from - 4);
-      else if (original[i].y > to) y = Math.max(y, to + 4);
-      else {
-        y = Math.max(y, from + 20);
-        latest = Math.min(latest, to - 4);
-      }
-    }
-    if (y > latest) return original;
     messages.push({ ...edge, y });
     // Notes wrap inside one lane with 19px and 11px insets. A single
     // line needs 22px below the arrow and 22px above the next caption.

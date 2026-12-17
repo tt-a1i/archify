@@ -43,8 +43,10 @@ Investigate the repository and write separate candidate JSON files in parallel.
 Group jobs by the **physical directory of the output HTML**. Within each group,
 serialize complete `finalize` and `deliver` calls. Wait for one command to exit
 before starting the next, even for different filenames or symlinked paths.
-For concurrent delivery, give each worker a distinct physical HTML directory.
-`finalize --out-dir` relocates review evidence and leaves the HTML lock in place.
+For concurrent delivery, give each worker a distinct physical HTML directory
+and separate review evidence directories (omit `--out-dir` or pass a distinct
+path per worker). `finalize --out-dir` relocates review evidence and leaves the
+HTML lock in place.
 
 The directory lock rejects a competing writer with `delivery/concurrent-attempt`.
 Let the owner finish, then retry the blocked command in order. Leave the lock,

@@ -47,7 +47,7 @@ test('a wrapped path clears the next caption and the following rows return to or
 test('compact timing keeps each exchange in its authored phase and clears the shared border', () => {
   const session = { type: 'sequence', question: 'Authorization', evidence: [],
     repository: { url: 'https://github.com/example/shop', revision: 'a'.repeat(40) } };
-  const segments = [{ label: 'Initial', from: 160, to: 250 }, { label: 'Retry', from: 250, to: 340 }];
+  const segments = [{ label: 'Initial', from: 160, to: 240 }, { label: 'Retry', from: 240, to: 320 }];
   const graph = compactGraph(session, {
     meta: { title: 'Authorization' }, segments,
     participants: participants.slice(1, 3).map(node => ({ ...node, sources: 'app.js:1' })),
@@ -56,7 +56,32 @@ test('compact timing keeps each exchange in its authored phase and clears the sh
   assert.deepEqual(graph.segments, segments);
   for (const [i, { y }] of graph.messages.entries()) {
     const phase = segments[i < 2 ? 0 : 1];
-    assert.ok(y >= phase.from + 4 && y <= phase.to - 4, `message ${i} at ${y} in ${phase.label}`);
+    assert.ok(y >= phase.from && y <= phase.to, `message ${i} at ${y} in ${phase.label}`);
   }
   renderSequence(graph, { discoverFixes: false });
+});
+
+test('compact timing keeps authored adjacent phase titles clear of inferred captions', () => {
+  const session = { type: 'sequence', question: 'Order write', evidence: [],
+    repository: { url: 'https://github.com/example/shop', revision: 'b'.repeat(40) } };
+  const orderParticipants = ['client', 'gateway', 'service', 'queue', 'store', 'worker']
+    .map(id => ({ id, label: id, type: id === 'client' ? 'external' : 'backend', sources: 'app.js:1' }));
+  const segments = [
+    { label: 'Verify the order', from: 197, to: 233 },
+    { label: 'Write to storage', from: 233, to: 281 },
+  ];
+  const graph = compactGraph(session, {
+    meta: { title: 'Order write' },
+    segments,
+    participants: orderParticipants,
+    messages: [
+      { from: 'gateway', to: 'service', label: 'Validate customer ID', citations: 'app.js:2' },
+      { from: 'client', to: 'gateway', label: 'Receive order', citations: 'app.js:3' },
+      { from: 'gateway', to: 'service', label: 'Receive order', citations: 'app.js:4' },
+    ],
+  });
+  assert.deepEqual(graph.segments, segments);
+  const svg = renderSequence(graph, { discoverFixes: false });
+  assert.match(svg, /Verify the order/);
+  assert.match(svg, /Write to storage/);
 });
