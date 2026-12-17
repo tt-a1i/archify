@@ -15477,7 +15477,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var canonicalLegendBottom = Math.round(box.y + box.height - viewBox.y);
         if (!(box.width > 0 && box.height > 0 && canonicalLegendBottom > 0)) return 0;
         var diagramContentTop = diagram.getBoundingClientRect().top + window.scrollY + chrome.diagramTop;
-        return (window.innerHeight - diagramContentTop - SAFE_BOTTOM_GAP) / canonicalLegendBottom;
+        var available = window.innerHeight - diagramContentTop;
+        if (available < canonicalLegendBottom) return 0;
+        return Math.max(1, (available - SAFE_BOTTOM_GAP) / canonicalLegendBottom);
       }
       // `width` is the diagram's reading width. The page shell never narrows
       // below the desktop reader floor, so a narrow, tall diagram keeps a

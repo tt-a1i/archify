@@ -1016,6 +1016,15 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       assert.deepEqual(authored.geometry, initial.geometry);
       assert.equal((await snapshot('explicit-sequence')).readerFit, null, 'explicit canvases retain their previous eligibility');
       assert.ok(authored.stage.bottom > authored.viewportHeight, 'explicit geometry retains its original desktop layout');
+
+      // When canonical content fits at 1x with less than SAFE_BOTTOM_GAP to
+      // spare, yield the optional gap instead of enlarging into page scroll.
+      const drilldownSeq = path.resolve(skillRoot, '../examples/drilldown-api-sequence.html');
+      await load(drilldownSeq, { width: 1440, height: 664 });
+      const tightGap = await stage('sequence-content-tight-gap');
+      assert.ok(tightGap.minimumTextScale >= 1 - 0.01, JSON.stringify(tightGap));
+      assert.ok(tightGap.legend.bounds.bottom <= tightGap.viewportHeight + 1, JSON.stringify(tightGap));
+      assert.ok(tightGap.width <= tightGap.sourceWidth * 1.05, JSON.stringify(tightGap));
     });
 
     check('public renderers declare automatic reading width while undeclared canvases retain their fit', async ({ scratch, media, snapshot, load, inactive }) => {
