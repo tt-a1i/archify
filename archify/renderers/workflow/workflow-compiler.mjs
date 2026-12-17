@@ -366,7 +366,7 @@ function compileWorkflowInternal({
     ? createReadableLayout(workflow, layoutFeedback)
     : createLegacyLayout();
 
-  if (layoutFeedback.grid) laneGrid(workflow, layout, layoutFeedback.grid);
+  if (layoutFeedback.grid) laneGrid(workflow, layout, layoutFeedback.grid, layoutFeedback.exitColumns);
   if (layoutFeedback.channels) laneChannels(workflow, layout, layoutFeedback.paired, layoutFeedback.stepped);
   if (layoutFeedback.spinePitch) stepMainPath(workflow, layout, layoutFeedback.spinePitch);
   if (layoutFeedback.wrap) wrapLaneRanks(workflow, layout, layoutFeedback.wrap);

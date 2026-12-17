@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { collectAmbiguousCorridors, properSegmentIntersection, rectsOverlap } from '../archify/renderers/shared/geometry.mjs';
+import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { routeHugs } from './helpers/route-hugs.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -128,6 +129,57 @@ function gridDiagram(title, cells, relationships) {
     relationships: relationships.map(([id, from, to, kind, label]) => ({ id, from, to, kind, ...(label && { label }) })),
   };
 }
+
+function wrappedTaskGrid(name, returns) {
+  const ids = ['queue', 'scheduler', 'dispatcher', 'processor', 'store', 'reporter'];
+  const diagram = gridDiagram('Task dispatch', ids.map(id => [id, id]),
+    ids.slice(1).map((to, i) => ['e' + i, ids[i], to, 'dependency', 'uses']));
+  for (const type of diagram.types) {
+    type.methods = Array.from({ length: 8 }, (_, i) => ({
+      name: name + i, parameters: 'task: WorkRequest, queue: Queue', returns,
+    }));
+  }
+  return diagram;
+}
+
+test('a tall automatic grid spends spare width on wrapped members while authored cells keep their sizing', async () => {
+  const diagram = wrappedTaskGrid('dispatch', 'DeliveryResult');
+  const ids = diagram.types.map(type => type.id);
+  const limited = await render({ ...diagram, layout: { mode: 'grid', typeMaxW: 300 } });
+  const automatic = await render(diagram);
+  for (const result of [limited, automatic]) assert.equal(result.status, 0, result.stderr);
+  const height = html => Number(svgOf(html).match(/viewBox="0 0 \d+ (\d+)"/)[1]);
+  assert.ok(height(automatic.html) < height(limited.html) * 0.8);
+  const svg = svgOf(automatic.html);
+  assert.equal(typeBoxes(svg).size, ids.length);
+  assert.equal((svg.match(/data-class-member="methods"/g) ?? []).length, ids.length * 8);
+  for (const text of ['WorkRequest', 'DeliveryResult']) {
+    assert.equal(svg.split(text).length - 1, ids.length * 8);
+  }
+  assert.deepEqual(routes(svg).map(r => [r.from, r.to]), diagram.relationships.map(r => [r.from, r.to]));
+  assert.deepEqual(properCrossings(svg, { includeSharedEndpoints: true }), []);
+  const { metrics, issues } = checkRenderOutputHtml(automatic.html).composition;
+  assert.deepEqual(issues, []);
+  assert.equal(metrics.arrowheadCollisions, 0);
+  assert.ok(metrics.minProjectedNodeTextPx >= 6);
+
+  diagram.types.forEach((type, i) => {
+    type.row = Math.floor(i / 3);
+    type.col = type.row ? 5 - i : i;
+  });
+  const pinned = await render(diagram);
+  const explicit = await render({ ...diagram, layout: { mode: 'grid', typeMaxW: 300, gapY: 84 } });
+  assert.equal(pinned.status, 0, pinned.stderr);
+  assert.equal(svgOf(pinned.html), svgOf(explicit.html));
+});
+
+test('wider members that cost an extra grid row keep the original layout', async () => {
+  const diagram = wrappedTaskGrid('dispatchForProcessing', 'ScheduledDeliveryResult');
+  const original = await render({ ...diagram, layout: { mode: 'grid', typeMaxW: 300 } });
+  const automatic = await render(diagram);
+  for (const result of [original, automatic]) assert.equal(result.status, 0, result.stderr);
+  assert.equal(svgOf(automatic.html), svgOf(original.html));
+});
 
 test('automatic Class placement rejects unavoidable crossings at showcase quality', async () => {
   const left = ['a', 'b', 'c'], right = ['d', 'e', 'f'];
