@@ -6,7 +6,7 @@ import { assignMissingStageRows, captionLines, layout, layoutFailure, measureDat
 
 import { createDataflowRepairs, nodeEditPreservesLabels } from './dataflow-repairs.mjs';
 import { createDataflowRouting } from './dataflow-routing.mjs';
-import { crossingChannel, crowdedExchanges, detachedFlowLabels, diagonalExchange, interRowChannels, verticalExchanges, verticalReturnPlans } from './dataflow-tracks.mjs';
+import { crossingChannel, crowdedExchanges, detachedFlowLabels, diagonalExchange, interRowChannels, terminalChannel, verticalExchanges, verticalReturnPlans } from './dataflow-tracks.mjs';
 import { createDataflowValidation } from './dataflow-validation.mjs';
 import { flowLabelSize } from './label-capacity.mjs';
 import { createDataflowLabels } from './dataflow-labels.mjs';
@@ -120,10 +120,13 @@ export function compileStageCandidate(options, space) {
 
 function preservesRouting(before, after, { outside, compareRows } = {}) {
   if (!after || after.crossings > before.crossings || after.mergedTurns > before.mergedTurns
-    || after.touchingTurns > before.touchingTurns || sharedCorridorCount(after) > sharedCorridorCount(before)) return false;
+    || after.touchingTurns > before.touchingTurns) return false;
+  // A terminal pair must fit in the existing height with both paths clear.
+  if (outside?.inner && (after.crossings || after.height > before.height)) return false;
+  if (sharedCorridorCount(after) > (outside?.inner ? 0 : sharedCorridorCount(before))) return false;
   // A skip around a pinned chain or a different row order may need
   // one extra detour. Only spend it when all crossings disappear.
-  const clearsSkip = outside?.sides && !after.crossings;
+  const clearsSkip = outside?.sides && !outside.inner && !after.crossings;
   const detour = (compareRows && !after.crossings) || (clearsSkip && outside.over);
   if (after.bends > before.bends + (detour ? 2 : 0)) return false;
   // A clear exchange can move a third inlet onto a free face. Keep
@@ -183,15 +186,19 @@ function completeScene(options, verified) {
   if (before && options.qualityProfile === 'showcase') {
     // Measure only the finished captions. Enlarging a gap may change
     // the required font size, row order, or an otherwise direct route.
-    try {
-      const outside = options.dataflow.nodes.some(node => node.row !== undefined) ? blockedReturn(before) : undefined;
-      const roomy = withLabelGutters(options.dataflow, before, outside, () =>
-        withIsolatedDiagnosticRecording(() => before.refit(outside)));
-      if (preservesRouting(before, roomy?.routing, { outside })
-        && (!scene.svg.includes(' data-legend=""') || roomy.svg.includes(' data-legend=""'))
-        && verified(roomy)) return roomy;
-    } catch (error) {
-      if (!layoutFailure(error)) throw error;
+    const bypass = options.dataflow.nodes.some(node => node.row !== undefined)
+      ? blockedReturn(before) : terminalChannel(before, options.dataflow);
+    // If the top approach fails, still try the ordinary caption gutters.
+    for (const outside of bypass?.inner ? [bypass, undefined] : [bypass]) {
+      try {
+        const roomy = withLabelGutters(options.dataflow, before, outside, () =>
+          withIsolatedDiagnosticRecording(() => before.refit(outside)));
+        if (preservesRouting(before, roomy?.routing, { outside })
+          && (!scene.svg.includes(' data-legend=""') || roomy.svg.includes(' data-legend=""'))
+          && verified(roomy)) return roomy;
+      } catch (error) {
+        if (!layoutFailure(error)) throw error;
+      }
     }
   }
   return scene;
@@ -606,7 +613,7 @@ function compileAtRows(input, geometry, compareRows = false) {
     }
 
     const labelState = createDataflowLabels({
-      dataflow, nodes, viewBox, automaticShowcase, measureLabel, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
+      dataflow, nodes, viewBox, automaticShowcase, automaticTracks, measureLabel, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
       automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges, verticalPairs,
       sharesCorridor, crossingFlows, supportsAutomaticCrossover, resolvedCrossoverFlows,
       crosses, related, unrelated, length, foldsBack, compactCorridors, pathCache,
