@@ -908,6 +908,22 @@ const devinCrossing = {
   ],
 };
 
+const mixedElbowCrossing = {
+  schema_version: 1,
+  diagram_type: 'class',
+  meta: { title: 'Devin class elbow crossing', quality_profile: 'showcase' },
+  types: [
+    { id: 'a', label: 'A', kind: 'class', pos: [40, 83], width: 180 },
+    { id: 'b', label: 'B', kind: 'class', pos: [270, 250], width: 180 },
+    { id: 'c', label: 'C', kind: 'class', pos: [30, 200], width: 180 },
+    { id: 'd', label: 'D', kind: 'class', pos: [230, 170], width: 120 },
+  ],
+  relationships: [
+    { id: 'ab', from: 'a', to: 'b', kind: 'association', fromSide: 'right', toSide: 'top' },
+    { id: 'cd', from: 'c', to: 'd', kind: 'association', fromSide: 'right', toSide: 'top', via: [[225, 217], [225, 100.1], [359.9, 100.1], [359.9, 116.1], [290, 116.1]] },
+  ],
+};
+
 const routePoints = (path) => path['data-composition-points'].split(';').map((pair) => pair.split(',').map(Number));
 
 test('class: rounded authored via corners do not introduce a crossing and safe via routes keep 12px corners', async () => {
@@ -960,6 +976,29 @@ test('class: curves that already cross at the base corner geometry are neither r
   assert.ok(visibleCrossings(baseCurves(byId.get('ab')), baseCurves(byId.get('cd')), 1).length > 0,
     'fixture must already cross with radius 8 and clamp 0.5');
   assert.equal(quadraticRadii(byId.get('ab').d)[0], 12);
+});
+
+test('class: showcase accepts a mixed authored-via and automatic-elbow pair without moving routes', async () => {
+  const result = await render(mixedElbowCrossing, 'showcase');
+  assert.equal(result.status, 0, result.stderr);
+  const byId = new Map(relationshipPaths(result.svg).map((path) => [path['data-edge-id'], path]));
+  assert.ok(byId.get('ab') && byId.get('cd'));
+  const curves = (path) => prepareCrossingPath(pathCurveSegments(path.d));
+  assert.deepEqual(visibleCrossings(curves(byId.get('ab')), curves(byId.get('cd')), 1), [],
+    'showcase must not render a new curve intersection');
+  assert.deepEqual(routePoints(byId.get('ab')), [[220, 100], [360, 100], [360, 250]]);
+  assert.deepEqual(routePoints(byId.get('cd')), [[210, 217], [225, 217], [225, 100.1], [359.9, 100.1], [359.9, 116.1], [290, 116.1], [290, 170]]);
+
+  const safe = {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Safe automatic elbow' },
+    types: structuredClone(mixedElbowCrossing.types),
+    relationships: [mixedElbowCrossing.relationships[0]],
+  };
+  const safeResult = await render(safe);
+  assert.equal(safeResult.status, 0, safeResult.stderr);
+  assert.deepEqual(quadraticRadii(relationshipPaths(safeResult.svg)[0].d), [12]);
 });
 
 test('class: a hierarchy bus paints and moves along the same rounded corners', async () => {
