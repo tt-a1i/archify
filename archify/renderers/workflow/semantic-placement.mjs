@@ -137,7 +137,7 @@ function dependencyOrder(incoming) {
 // The spine gets first choice of columns. Its last visit to a lane must
 // not push an earlier exit past every free slot beside its parent.
 function branchColumn(used, target, { returnsToLane, allowEarlier, exitColumn }) {
-  // A terminal exception has no continuation to push right.
+  // Exceptions can descend directly before a shared recovery.
   if (exitColumn !== undefined && !used.has(exitColumn)) return exitColumn;
   // Offset a branch going back to the previous lane so it does not
   // reverse along the incoming handoff.
@@ -150,7 +150,7 @@ function branchColumn(used, target, { returnsToLane, allowEarlier, exitColumn })
   return target + distance;
 }
 
-export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath = [] }, alignHandoffs = false) {
+export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath = [] }, alignHandoffs = false, alignExceptions = true) {
   const byId = new Map(nodes.map(node => [node.id, node]));
   const columns = new Map();
   const membership = new Map();
@@ -171,9 +171,9 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
   // does not rescan the whole graph for each new rank.
   const spine = new Map(mainPath.map((id, i) => [id, byId.get(mainPath[i - 1])]));
   const incoming = new Map(nodes.map(node => [node.id, []]));
-  const sources = new Set();
+  const outgoing = new Map(nodes.map(node => [node.id, []]));
   for (const edge of edges) {
-    sources.add(edge.from);
+    outgoing.get(edge.from)?.push(edge);
     if (edge.role !== 'return') incoming.get(edge.to)?.push(edge.from);
   }
   const laneIndex = new Map(lanes.map((lane, i) => [lane.id, i]));
@@ -181,15 +181,24 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
   const localForks = new Set();
   const branchLanes = new Map();
   const splitHandoffs = new Set();
-  const exceptionLeaves = new Set();
+  const exceptionExits = new Set();
   if (spine.size && !phases.length) {
+    // When several branches end at the same recovery in their own
+    // lane, only the recovery needs a new column after the last branch.
+    const recoveries = new Set();
+    for (const [id, parents] of incoming) {
+      if (parents.length > 1 && !outgoing.get(id).length
+          && parents.every(parent => byId.get(parent)?.lane === byId.get(id).lane)) recoveries.add(id);
+    }
     for (const [id, parents] of incoming) {
       if (spine.has(id) || parents.length !== 1) continue;
       const parent = byId.get(parents[0]);
       if (!parent) continue;
       const { lane } = byId.get(id);
-      if (parent.lane !== lane && !sources.has(id) && lanes[laneIndex.get(lane)]?.variant === 'exception') {
-        exceptionLeaves.add(id);
+      const next = outgoing.get(id);
+      if (alignExceptions && parent.lane !== lane && lanes[laneIndex.get(lane)]?.variant === 'exception'
+          && (!next.length || (next.length === 1 && next[0].role !== 'return' && recoveries.has(next[0].to)))) {
+        exceptionExits.add(id);
       } else if (!spine.has(parent.id)) continue;
       branchParents.set(id, parent);
       if (parent.lane === lane) localForks.add(parent.id);
@@ -253,9 +262,9 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       const used = branchLanes.get(node.lane);
       const cursor = next.get(node.lane) ?? start;
       const col = parent ? branchColumn(used, target, {
-        exitColumn: exceptionLeaves.has(id) ? columns.get(parent.id) : undefined,
+        exitColumn: exceptionExits.has(id) ? columns.get(parent.id) : undefined,
         returnsToLane: alignHandoffs && spine.get(parent.id)?.lane === node.lane,
-        allowEarlier: alignHandoffs && parent.lane !== node.lane && !sources.has(id),
+        allowEarlier: alignHandoffs && parent.lane !== node.lane && !outgoing.get(id).length,
       }) : Math.max(cursor, target);
       used?.add(col);
       columns.set(id, col);
@@ -267,8 +276,8 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
   return nodes.map(node => ({ ...node, col: columns.get(node.id) }));
 }
 
-export function semanticWorkflow(workflow, measureCard = measureSemanticCard, alignHandoffs = false) {
-  const ranked = rankWorkflow(workflow, alignHandoffs);
+export function semanticWorkflow(workflow, measureCard = measureSemanticCard, alignHandoffs = false, alignExceptions = true) {
+  const ranked = rankWorkflow(workflow, alignHandoffs, alignExceptions);
   const nodes = measureCard ? ranked.map(node => measureCard(node)) : ranked;
   const byId = new Map(nodes.map(node => [node.id, node]));
   const phases = workflow.phases?.map(phase => {

@@ -112,7 +112,11 @@ export function packedFrameRanks(graph, maxCols) {
     const height = Math.ceil(group.length / maxCols);
     return Math.ceil(group.length / height);
   }));
-  const rows = compactRanks({ ...graph, groups }, cols, 0, 2, 0);
+  // Keep the callers of a shared terminal tier close to it. Skipping a
+  // service row forces their transfers through another branch's fan-out.
+  const packedSinks = new Set(groups.filter(group => group.every(n => n.sink)
+    && group.some(n => n.frame !== group[0].frame)).flat());
+  const rows = compactRanks({ ...graph, groups, packedSinks }, cols, 0, 2, 0);
   // A frame must never surround another frame's card after an exchange.
   for (const row of rows) {
     const runs = row.filter((n, i) => !i || n.frame !== row[i - 1].frame);
@@ -130,7 +134,7 @@ function side(a, b, p) {
 // A straight shot through a third card will need at least two extra turns.
 // In a tight arrangement, anchor the first caller to the leading
 // edge and keep emphasized paths as close to straight as possible.
-function cost({ nodes, links }, cols, flow, anchor = false) {
+function cost({ nodes, links, packedSinks }, cols, flow, anchor = false) {
   let total = 0;
   for (const n of nodes) {
     if (n.source) total += (25 + n.out.length * 8) * n.y;
@@ -143,6 +147,7 @@ function cost({ nodes, links }, cols, flow, anchor = false) {
     const dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y);
     const span = dx * 1.6 + dy;
     total += span * (11 + repeated * 5) + span * span * 1.5;
+    if (dy > 1 && packedSinks?.has(b)) total += 85 * (dy - 1);
     if (dx && dy) total += 8;
     if (anchor && main && !reciprocal) total += (span - 1) * 32 + (dx && dy ? 25 : 0);
     if (repeated > 0) total += (dx + dy - 1) * 140 * repeated + (dx && cols > 4 ? 65 : 0);

@@ -147,11 +147,11 @@ export function crossingChannel({ rowPlan, boxes, routes }, previous) {
 
 // Free the horizontal faces displaced by a diagonal between busy rows.
 // First restore four-turn bridges, then make room for detached captions.
-export function interRowChannels(dataflow, { routes, crossedFlows }, detached, previous) {
+export function interRowChannels(dataflow, { routes, crossedFlows }, { detached, previous, stageOnly } = {}) {
   const nodes = new Map(dataflow.nodes.map(node => [node.id, node]));
   const horizontal = new Map();
   const reserved = new Set();
-  const key = (node, other) => node.id + '\0' + Math.sign(other.stage - node.stage);
+  const key = (node, other) => node.id + '\0' + (stageOnly ? other.stage : Math.sign(other.stage - node.stage));
   const gap = (a, b) => Math.min(a.stage, b.stage) + '/' + Math.min(a.row, b.row);
   for (const [flow, route] of routes) {
     const a = nodes.get(flow.from), b = nodes.get(flow.to);

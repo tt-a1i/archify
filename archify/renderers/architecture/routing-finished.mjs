@@ -34,16 +34,16 @@ export function createFinishedRouteRepairs({
     const entries = routedEntries();
     // A long vertical bypass that continues beyond the side wall needs
     // room for its caption. Keep the ordinary gap for internal lanes.
-    const frameRuns = (points, widenExits = false) => borders.flatMap(({ start, end }) => {
+    const frameRuns = (points, widenExits = false) => borders.flatMap(({ start, end, side }) => {
       const runs = [];
-      const gap = widenExits && start[0] === end[0] ? 2 * READABLE_FRAME_GAP : 8;
+      const gap = widenExits && (side === 'left' || side === 'right') ? 2 * READABLE_FRAME_GAP : 8;
       for (const run of closeParallelRuns(points, [start, end], gap)) {
         const { index, overlap, separation } = run;
         if (gap > 8 && overlap >= 2 * gap
             && Math.abs(points[index][1] - points[index + 1][1]) > overlap + READABLE_FRAME_GAP) {
-          runs.push(run);
+          runs.push({ ...run, side });
         }
-        // Retain the original repair when neither outer lane fits.
+        // A narrow run still qualifies for the original two-sided repair.
         if (overlap >= 8 && Math.abs(separation) < 8) runs.push({ ...run, gap: 8 });
       }
       return runs;
@@ -114,9 +114,9 @@ export function createFinishedRouteRepairs({
             withCoordinate(d, 1 - axis, lane), ...points.slice(offset + 4)]);
         }
       }
-      for (const { index, across, separation, gap } of runs) {
+      for (const { index, across, separation, gap, side } of runs) {
         const border = points[index][across] - separation;
-        const lanes = gap > READABLE_FRAME_GAP ? [border - gap, border + gap]
+        const lanes = side ? [side === 'left' ? border - gap : border + gap]
           : [border - READABLE_FRAME_GAP, border + READABLE_FRAME_GAP, border - gap, border + gap];
         for (const lane of lanes) {
           add(points.map((point, i) => i === index || i === index + 1 ? withCoordinate(point, across, lane) : point));

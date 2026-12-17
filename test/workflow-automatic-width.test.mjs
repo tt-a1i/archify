@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
+import { collectAmbiguousCorridors, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
 import { edgeCaptionBox } from '../archify/renderers/shared/wrapped-lines.mjs';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
 import {
@@ -490,6 +490,52 @@ test('exception leaves stay under their parents and a skipping branch descends l
   const skip = edges.find(e => e.from === 'n2' && e.to === 'n4');
   assert.ok(skip.points.length <= 4);
   assert.ok(skip.points.slice(1).every(([, y], i) => y >= skip.points[i][1]));
+});
+
+test('standard exception placement keeps unrelated branches on distinct tracks', () => {
+  const workflow = branchedPath(
+    ['desk', 'queue', 'worker', 'queue', 'desk', 'worker', 'queue', 'errors', 'errors'],
+    6, [[4, 6], [5, 7], [3, 7], [6, 8]],
+  );
+  workflow.lanes.at(-1).variant = 'exception';
+  workflow.nodes.forEach((node, i) => { node.label = 'Step ' + i; });
+  const { receipt: { edges, diagnostics } } = compileSuccessfully(workflow, 'standard');
+  assert.deepEqual(diagnostics, []);
+  const branches = edges.filter(e => e.to === 'n8' || (e.from === 'n3' && e.to === 'n7'));
+  assert.equal(branches.length, 2);
+  assert.deepEqual(collectAmbiguousCorridors({
+    routedRelations: branches.map(relation => ({ relation, points: relation.points })),
+  }), []);
+});
+
+test('exceptions joining a shared recovery keep single-line cards and a visible legend', () => {
+  const workflow = branchedPath(
+    ['ui', 'work', 'agent', 'agent', 'ui', 'ui', 'agent', 'errors', 'errors', 'errors'],
+    6, [[2, 6], [6, 4], [1, 7], [2, 8], [7, 9], [8, 9]],
+  );
+  workflow.meta.locale = 'zh-CN';
+  workflow.lanes.at(-1).variant = 'exception';
+  const labels = ['启动待办', '准备工作树', '选择代理', '启动 Cline', '更新会话', '尝试移入评审', '运行命令', '提示准备失败', '提示启动失败', '退回待办'];
+  const ids = ['start-tree', 'tree-route', 'route-native', 'native-summary', 'summary-review', 'route-term', 'term-summary',
+    'tree-fail', 'route-undo', 'fail-back', 'undo-back'];
+  const captions = ['请求准备', '就绪', '原生', '成功', '等待评审', '命令可用', '成功', '失败', '无可用命令', '仍在进行中', '仍在进行中'];
+  workflow.nodes.forEach((node, i) => Object.assign(node, { label: labels[i], sublabel: '检查当前列' }));
+  workflow.edges.forEach((edge, i) => {
+    edge.id = ids[i];
+    edge.label = captions[i];
+    if (i < 5) edge.variant = 'emphasis';
+    if (i === 7 || i === 8) Object.assign(edge, { role: 'error', variant: 'security' });
+  });
+  const { receipt: { nodes, edges, diagnostics }, svg } = compileSuccessfully(workflow);
+  assert.deepEqual(diagnostics, []);
+  assert.equal(new Set(nodes.map(node => [node.width, node.height].join('x'))).size, 1);
+  for (const label of labels) assert.ok(svg.includes('>' + label + '</text>'), label);
+  assert.match(svg, /data-legend=""/);
+  assert.doesNotMatch(svg, /data-reader-fit="width-first"/);
+  const returns = edges.filter(edge => edge.to === 'n9');
+  assert.equal(returns.length, 2);
+  assert.ok(returns.every(edge => edge.points.length <= 4));
+  assert.ok(returns.some(edge => edge.points.length === 2));
 });
 
 test('a parallel branch enters the execution lane without wrapping below its sibling', () => {

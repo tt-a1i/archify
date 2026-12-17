@@ -118,13 +118,14 @@ export function compileStageCandidate(options, space) {
   return space ? withStageSpace(options.dataflow, space, build) : build();
 }
 
-function preservesRouting(before, after, outside) {
+function preservesRouting(before, after, { outside, compareRows } = {}) {
   if (!after || after.crossings > before.crossings || after.mergedTurns > before.mergedTurns
     || after.touchingTurns > before.touchingTurns || sharedCorridorCount(after) > sharedCorridorCount(before)) return false;
-  // A skip around a pinned chain may need to lift one inlet over the
-  // chain. Only spend those two turns when all crossings disappear.
+  // A skip around a pinned chain or a different row order may need
+  // one extra detour. Only spend it when all crossings disappear.
   const clearsSkip = outside?.sides && !after.crossings;
-  if (after.bends > before.bends + (clearsSkip && outside.over ? 2 : 0)) return false;
+  const detour = (compareRows && !after.crossings) || (clearsSkip && outside.over);
+  if (after.bends > before.bends + (detour ? 2 : 0)) return false;
   // A clear exchange can move a third inlet onto a free face. Keep
   // the original ports if a reroute leaves just as many crossings.
   const stillCrossed = after.crossings > 0 && after.crossings === before.crossings;
@@ -154,6 +155,26 @@ function compileDataflowScene(options, { verifyBase = false } = {}) {
     approved.add(svg);
     return true;
   }
+  const channelProbe = {};
+  const scene = completeScene({ ...options, channelProbe }, verified);
+  // A long bridge can improve one row order just enough to displace a
+  // better one. Compare once after both grids have finished routing.
+  if (channelProbe.used && scene.routing?.crossings) {
+    try {
+      const alternate = withIsolatedDiagnosticRecording(() => completeScene({
+        ...options, discoverFixes: false, channelProbe: { stageOnly: true },
+      }, verified));
+      if (alternate.routing?.crossings === 0 && preservesRouting(scene.routing, alternate.routing, { compareRows: true })
+          && (!scene.svg.includes(' data-legend=""') || alternate.svg.includes(' data-legend=""'))
+          && verified(alternate)) return alternate;
+    } catch (error) {
+      if (!layoutFailure(error)) throw error;
+    }
+  }
+  return verifyBase && !verified(scene) ? null : scene;
+}
+
+function completeScene(options, verified) {
   const grid = compileDataflowRows(options, verified);
   const finished = finishLayout(grid, verified);
   const chosen = grid.untangle?.(finished ?? grid) ?? finished ?? grid;
@@ -166,17 +187,17 @@ function compileDataflowScene(options, { verifyBase = false } = {}) {
       const outside = options.dataflow.nodes.some(node => node.row !== undefined) ? blockedReturn(before) : undefined;
       const roomy = withLabelGutters(options.dataflow, before, outside, () =>
         withIsolatedDiagnosticRecording(() => before.refit(outside)));
-      if (preservesRouting(before, roomy?.routing, outside)
+      if (preservesRouting(before, roomy?.routing, { outside })
         && (!scene.svg.includes(' data-legend=""') || roomy.svg.includes(' data-legend=""'))
         && verified(roomy)) return roomy;
     } catch (error) {
       if (!layoutFailure(error)) throw error;
     }
   }
-  return verifyBase && !verified(scene) ? null : scene;
+  return scene;
 }
 
-function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureNodeEditGeometry = false, ...options }, verified) {
+function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureNodeEditGeometry = false, channelProbe, ...options }, verified) {
   const { nodes } = options.dataflow;
   function compileNodeEdit(index, edit, complete) {
     const dataflow = {
@@ -254,6 +275,7 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
   const compile = (rows, compareRows = Boolean(ordered), routing) => {
     const result = compileAtRows({
       ...compilation, ...routing, automaticTracks, measureFans: pinnedRows && Boolean(fans),
+      channelProbe: automaticRows && ordered && !routing ? channelProbe : undefined,
       measureSpreadLegend: eligibleSpread, dataflow: { ...options.dataflow, nodes: rows },
     }, geometry, compareRows);
     if (automaticRows && rows !== baseline && result.routing?.rowPlan && !routing) orders.push(result.routing.rowPlan);
@@ -753,8 +775,15 @@ function compileAtRows(input, geometry, compareRows = false) {
     }
     if (baseline.contested || baseline.mergedTurns) consider();
     if (baseline.crossings && baseline.bends >= 4) {
-      const channels = interRowChannels(dataflow, baseline);
+      const { channelProbe } = input;
+      const prior = baseline;
+      const channels = interRowChannels(dataflow, prior, { stageOnly: channelProbe?.stageOnly });
       if (channels.size) consider({ channels });
+      // Only repeat row selection if the wider match actually changed a plan.
+      if (channelProbe && !channelProbe.stageOnly && !channelProbe.used && baseline !== prior) {
+        const local = interRowChannels(dataflow, prior, { stageOnly: true });
+        channelProbe.used = channels.size !== local.size || [...channels.keys()].some(flow => !local.has(flow));
+      }
       const crossing = automaticTracks && crossingChannel(baseline, portPlan.channels);
       if (crossing) consider({ crossing });
     }
@@ -768,14 +797,14 @@ function compileAtRows(input, geometry, compareRows = false) {
             && baseline.boxes.get(flow.from).cy === baseline.boxes.get(flow.to).cy) jogs.add(flow);
         }
         if (jogs.size) {
-          const channels = interRowChannels(dataflow, baseline, jogs);
+          const channels = interRowChannels(dataflow, baseline, { detached: jogs });
           if (channels.size) consider({ channels });
         }
       }
       const initial = baseline;
       const detached = detachedFlowLabels(baseline.routes);
       if (detached.size) {
-        const channels = interRowChannels(dataflow, baseline, detached, portPlan.channels);
+        const channels = interRowChannels(dataflow, baseline, { detached, previous: portPlan.channels });
         if (channels.size > (portPlan.channels?.size ?? 0)) consider({ channels, detached });
         // Two diagonals can flank the same caption. If moving both
         // crosses a longer transfer, try freeing just one side.

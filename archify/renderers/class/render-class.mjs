@@ -366,9 +366,12 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       if (cd.layout?.gapX !== undefined) return 'fixed-gap';
       return compactGap ? 'compact' : 'auto';
     }
-    const replay = rendererEnv().ARCHIFY_CLASS_REPLAY;
-    if (['auto', 'compact', 'fixed-gap'].includes(replay) && !cd.meta.viewBox
-        && inputTypes.every(type => placedByGrid(type) && type.row !== undefined && type.col !== undefined)) return replay;
+    const replay = /^(auto|compact|fixed-gap)(:wrap)?$/.exec(rendererEnv().ARCHIFY_CLASS_REPLAY);
+    if (replay && !cd.meta.viewBox
+        && inputTypes.every(type => placedByGrid(type) && type.row !== undefined && type.col !== undefined)) {
+      foldLabels = Boolean(replay[2]);
+      return replay[1];
+    }
   }
   const sizing = gridSizing();
   function labelColumnGaps() {
@@ -1797,7 +1800,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       diagram_type: 'class',
       viewBox,
       layout: { mode: 'grid', ...grid },
-      ...(sizing && { replay: sizing }),
+      ...(sizing && { replay: foldLabels ? sizing + ':wrap' : sizing }),
       routedOverlapProbes,
       boxSeparationPairs,
       types: [...types.values()].map((type) => ({
