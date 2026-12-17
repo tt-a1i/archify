@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { textUnits } from '../archify/renderers/shared/utils.mjs';
 import { polylineSegments, rectsOverlap, roundedPathSegments, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
-import { drawnPathRectClearance, prepareCrossingPath } from '../archify/renderers/shared/route-crossings.mjs';
+import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../archify/renderers/shared/route-crossings.mjs';
 import { bandedLayout, resolveEntityPos } from '../archify/renderers/erd/grid.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -23,12 +23,13 @@ const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'payme
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
-async function render(diagram) {
+async function render(diagram, quality) {
   const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-class-'));
   const input = path.join(directory, 'candidate.class.json');
   const output = path.join(directory, 'candidate.html');
   fs.writeFileSync(input, JSON.stringify(diagram));
-  const result = await runRendererInProcess([renderer, input, output], { cwd: directory });
+  const args = quality ? [renderer, input, output, '--quality', quality] : [renderer, input, output];
+  const result = await runRendererInProcess(args, { cwd: directory });
   const html = result.status === 0 ? fs.readFileSync(output, 'utf8') : '';
   return { ...result, input, output, html, svg: html.match(/<svg\b[\s\S]*?<\/svg>/i)?.[0] ?? '' };
 }
@@ -55,6 +56,37 @@ function quadraticRadii(d) {
     index += 4;
   }
   return radii;
+}
+
+function pathCurveSegments(d) {
+  const tokens = d.match(/[A-Za-z]|-?\d+(?:\.\d+)?/g) ?? [];
+  const segments = [];
+  let start = null;
+  for (let index = 0; index < tokens.length;) {
+    const command = tokens[index++];
+    if (command === 'M') {
+      start = [Number(tokens[index++]), Number(tokens[index++])];
+    } else if (command === 'L') {
+      const end = [Number(tokens[index++]), Number(tokens[index++])];
+      segments.push({ start, end });
+      start = end;
+    } else if (command === 'Q') {
+      const control = [Number(tokens[index++]), Number(tokens[index++])];
+      const end = [Number(tokens[index++]), Number(tokens[index++])];
+      segments.push({ start, control, end });
+      start = end;
+    } else {
+      throw new Error(`Unexpected path command: ${command}`);
+    }
+  }
+  return segments;
+}
+
+function pathCorners(d) {
+  return pathCurveSegments(d).filter(({ control }) => control).map(({ start, control }) => ({
+    at: control.map((value) => Math.round(value * 100) / 100),
+    radius: Math.round(Math.hypot(control[0] - start[0], control[1] - start[1]) * 100) / 100,
+  }));
 }
 
 function typeBoxes(svg) {
@@ -858,6 +890,109 @@ test('class: connectors round long runs at 12px and clamp short terminal segment
   });
   assert.equal(ordinary.status, 0, ordinary.stderr);
   assert.deepEqual(quadraticRadii(relationshipPaths(ordinary.svg)[0].d), [12, 6]);
+});
+
+const devinCrossing = {
+  schema_version: 1,
+  diagram_type: 'class',
+  meta: { title: 'Devin class corner crossing' },
+  types: [
+    { id: 'a', label: 'A', kind: 'class', pos: [40, 83], width: 180 },
+    { id: 'b', label: 'B', kind: 'class', pos: [270, 250], width: 180 },
+    { id: 'c', label: 'C', kind: 'class', pos: [40, 200], width: 180 },
+    { id: 'd', label: 'D', kind: 'class', pos: [230, 170], width: 120 },
+  ],
+  relationships: [
+    { id: 'ab', from: 'a', to: 'b', kind: 'association', fromSide: 'right', toSide: 'top', via: [[360, 100]] },
+    { id: 'cd', from: 'c', to: 'd', kind: 'association', fromSide: 'right', toSide: 'top', via: [[225, 217], [225, 101], [359, 101], [359, 112], [290, 112]] },
+  ],
+};
+
+const routePoints = (path) => path['data-composition-points'].split(';').map((pair) => pair.split(',').map(Number));
+
+test('class: rounded authored via corners do not introduce a crossing and safe via routes keep 12px corners', async () => {
+  for (const quality of ['standard', 'showcase']) {
+    const result = await render(devinCrossing, quality);
+    assert.equal(result.status, 0, `${quality}\n${result.stderr}`);
+    const paths = relationshipPaths(result.svg);
+    const byId = new Map(paths.map((path) => [path['data-edge-id'], path]));
+    assert.ok(byId.get('ab') && byId.get('cd'));
+    const curves = (path) => prepareCrossingPath(pathCurveSegments(path.d));
+    assert.deepEqual(visibleCrossings(curves(byId.get('ab')), curves(byId.get('cd')), 1), [],
+      `${quality}: authored via corners must not cross on the drawn curves`);
+    assert.deepEqual(routePoints(byId.get('ab')).slice(1, -1), devinCrossing.relationships[0].via);
+    assert.deepEqual(routePoints(byId.get('cd')).slice(1, -1), devinCrossing.relationships[1].via);
+  }
+  const safe = {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Safe authored via' },
+    types: [
+      { id: 'a', label: 'Alpha', kind: 'class', pos: [40, 40], width: 180 },
+      { id: 'b', label: 'Beta', kind: 'class', pos: [400, 200], width: 180 },
+    ],
+    relationships: [
+      { from: 'a', to: 'b', kind: 'association', fromSide: 'bottom', toSide: 'top', via: [[130, 120], [490, 120]] },
+    ],
+  };
+  const safeResult = await render(safe);
+  assert.equal(safeResult.status, 0, safeResult.stderr);
+  assert.deepEqual(quadraticRadii(relationshipPaths(safeResult.svg)[0].d), [12, 12]);
+});
+
+test('class: curves that already cross at the base corner geometry are neither rejected nor downgraded', async () => {
+  const types = structuredClone(devinCrossing.types);
+  types.find(({ id }) => id === 'b').pos[0] = 266;
+  const document = {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Pre-existing curved crossing' },
+    types,
+    relationships: [
+      { id: 'ab', from: 'a', to: 'b', kind: 'association', fromSide: 'right', toSide: 'top', via: [[356, 100]] },
+      { id: 'cd', from: 'c', to: 'd', kind: 'association', fromSide: 'right', toSide: 'top', via: [[225, 217], [225, 101], [355, 101], [355, 106], [290, 106]] },
+    ],
+  };
+  const result = await render(document, 'showcase');
+  assert.equal(result.status, 0, result.stderr);
+  const byId = new Map(relationshipPaths(result.svg).map((path) => [path['data-edge-id'], path]));
+  const baseCurves = (path) => prepareCrossingPath(roundedPathSegments(routePoints(path), 8, 0.5));
+  assert.ok(visibleCrossings(baseCurves(byId.get('ab')), baseCurves(byId.get('cd')), 1).length > 0,
+    'fixture must already cross with radius 8 and clamp 0.5');
+  assert.equal(quadraticRadii(byId.get('ab').d)[0], 12);
+});
+
+test('class: a hierarchy bus paints and moves along the same rounded corners', async () => {
+  const bus = (gap) => ({
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Connector corners' },
+    types: [
+      { id: 'base', label: 'Base', kind: 'interface', pos: [200, 40], width: 180 },
+      { id: 'left', label: 'Left', kind: 'class', pos: [80, 84 + gap], width: 180 },
+      { id: 'right', label: 'Right', kind: 'class', pos: [420, 84 + gap], width: 180 },
+    ],
+    relationships: [
+      { from: 'left', to: 'base', kind: 'realization' },
+      { from: 'right', to: 'base', kind: 'realization' },
+    ],
+  });
+  const cornerMap = (d) => new Map(pathCorners(d).map(({ at, radius }) => [at.join(','), radius]));
+  for (const [gap, expected] of [[84, 12], [40, 9.6]]) {
+    const result = await render(bus(gap));
+    assert.equal(result.status, 0, result.stderr);
+    const paths = relationshipPaths(result.svg);
+    assert.equal(paths.length, 2);
+    for (const path of paths) {
+      const vertices = routePoints(path).slice(1, -1).map((point) => point.join(','));
+      assert.equal(path['data-class-bus'], 'base');
+      const painted = cornerMap(path.d);
+      const motion = cornerMap(path['data-motion-path']);
+      assert.deepEqual([...painted.entries()].sort(), [...motion.entries()].sort(), `gap ${gap}`);
+      assert.deepEqual([...painted.keys()].sort(), [...vertices].sort(), `gap ${gap}`);
+      assert.deepEqual([...painted.values()], vertices.map(() => expected), `gap ${gap}`);
+    }
+  }
 });
 
 test('class: relationship labels use the shared pill plate and keep their measured box', async () => {
