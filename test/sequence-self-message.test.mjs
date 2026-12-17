@@ -287,6 +287,18 @@ test('a phase border repair clears other arrows beyond the self-call', t => {
   render(t, doc);
 });
 
+test('a phase edge clears staggered return legs without dropping either self-call', t => {
+  const doc = sequence([
+    { from: 'left', to: 'left', y: 200, label: 'refresh' },
+    { from: 'right', to: 'right', y: 205, label: 'flush' },
+  ]);
+  doc.segments = [{ from: 150, to: 241, label: 'Phase' }];
+  const diagnostic = failure(t, doc, 'sequence/segment-message-border-run');
+  assert.deepEqual(diagnostic.supportedFixes, ['set /segments/0/to to 251 to leave the message above it']);
+  doc.segments[0].to = 251;
+  render(t, doc);
+});
+
 test('independent phase borders each offer a repair around a self-call', t => {
   const doc = sequence([
     { from: 'left', to: 'left', y: 200, label: 'refresh' },

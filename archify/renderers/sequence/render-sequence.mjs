@@ -688,6 +688,22 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     return message.from === message.to ? [message.y, routeBottom(message)] : [message.y];
   }
 
+  let sortedArrowYs;
+  function clearMessageEdge(message, edge, border) {
+    const { above, value } = clearSegmentEdge(message.y, edge, border, routeBottom(message));
+    if (!discoverFixes || !hasSelfMessages) return { above, value };
+    // Return legs can interleave with later starts. Walk once in the repair
+    // direction, then let segmentEdgeFitsAt verify the final phase membership.
+    sortedArrowYs ??= messageList.flatMap(messageArrowYs).filter(Number.isFinite).sort((a, b) => a - b);
+    const step = above ? 1 : -1;
+    let candidate = value;
+    for (let i = above ? 0 : sortedArrowYs.length - 1; i >= 0 && i < sortedArrowYs.length; i += step) {
+      const arrow = sortedArrowYs[i];
+      if (phaseBorderCrowdsArrow(candidate, arrow)) candidate = arrow + step * SEGMENT_CLEARANCE;
+    }
+    return { above, value: candidate };
+  }
+
   function phaseBorderCrowdsArrow(border, arrowY) {
     // Compare the same bounds that repair uses, including fractional coordinates.
     return border > arrowY - SEGMENT_CLEARANCE && border < arrowY + SEGMENT_CLEARANCE;
@@ -1392,7 +1408,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
             if (!Number.isFinite(message.y)) continue;
             const arrowY = messageArrowYs(message).find(y => phaseBorderCrowdsArrow(border, y));
             if (arrowY === undefined) continue;
-            const { above, value } = clearSegmentEdge(message.y, edge, border, routeBottom(message));
+            const { above, value } = clearMessageEdge(message, edge, border);
             const move = discoverFixes && segmentEdgeFitsAt(segmentIndex, edge, value)
               ? `to ${value} to leave the message ${above ? 'above' : 'below'} it` : null;
             const advice = move ? `move the edge ${move}`
