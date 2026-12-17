@@ -73,8 +73,10 @@ For a first draft, omit `row`, `col` and `pos` on every type. Leave the canvas,
 relationship routes, sides and labels unpinned. The renderer measures the
 cards, keeps related types close and tries to put supertypes above their
 children. `validate class input.json --layout-json` reports the chosen cells
-without modifying the input. To pin any positions, assign a `row` and `col`
-or an absolute `pos` to every type.
+and effective `layout` without modifying the input. To pin positions, assign
+a `row` and `col` or an absolute `pos` to every type. When copying the cells,
+copy the reported `layout` too. Automatic placement can raise `typeMaxW` and
+reduce `gapY` to fit long signatures.
 
 `layout.mode: "grid"` (the default) places types by `row`/`col` on the banded
 grid shared with the ERD renderer: each column takes its widest type and each

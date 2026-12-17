@@ -142,6 +142,22 @@ function wrappedTaskGrid(name, returns) {
   return diagram;
 }
 
+async function assertGridReplay(diagram, result) {
+  const checked = await runCliInProcess(['validate', 'class', result.input, '--quality', 'showcase', '--layout-json']);
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  const { layout, types } = JSON.parse(checked.stdout);
+  assert.deepEqual(types.map(type => type.id), diagram.types.map(type => type.id));
+  assert.equal(fs.readFileSync(result.input, 'utf8'), JSON.stringify(diagram));
+  const fixed = structuredClone(diagram);
+  fixed.layout = layout;
+  for (const [i, { row, col }] of types.entries()) Object.assign(fixed.types[i], { row, col });
+  const replay = await render(fixed);
+  assert.equal(replay.status, 0, replay.stdout + replay.stderr);
+  assert.deepEqual(typeBoxes(replay.html), typeBoxes(result.html));
+  assert.deepEqual(routes(replay.html), routes(result.html));
+  return types;
+}
+
 test('a tall automatic grid spends spare width on wrapped members while authored cells keep their sizing', async () => {
   const diagram = wrappedTaskGrid('dispatch', 'DeliveryResult');
   const ids = diagram.types.map(type => type.id);
@@ -162,6 +178,7 @@ test('a tall automatic grid spends spare width on wrapped members while authored
   assert.deepEqual(issues, []);
   assert.equal(metrics.arrowheadCollisions, 0);
   assert.ok(metrics.minProjectedNodeTextPx >= 6);
+  await assertGridReplay(diagram, automatic);
 
   diagram.types.forEach((type, i) => {
     type.row = Math.floor(i / 3);
@@ -250,21 +267,10 @@ test('a class draft without coordinates centres its supertype and keeps replayab
   diagram.types[1].kind = 'interface';
   const result = await render(diagram);
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  const checked = await runCliInProcess(['validate', 'class', result.input, '--quality', 'showcase', '--layout-json']);
-  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
-  const { types } = JSON.parse(checked.stdout);
-  assert.deepEqual(types.map(type => type.id), diagram.types.map(type => type.id));
-  const [left, parent, right] = types;
+  const [left, parent, right] = await assertGridReplay(diagram, result);
   assert.ok(parent.row < left.row && left.row === right.row);
   assert.equal(parent.col, (left.col + right.col) / 2);
   assert.equal(parent.x + parent.width / 2, (left.x + left.width / 2 + right.x + right.width / 2) / 2);
-  assert.equal(fs.readFileSync(result.input, 'utf8'), JSON.stringify(diagram));
-  const fixed = structuredClone(diagram);
-  for (const [i, { row, col }] of types.entries()) Object.assign(fixed.types[i], { row, col });
-  const replay = await render(fixed);
-  assert.equal(replay.status, 0, replay.stdout + replay.stderr);
-  assert.deepEqual(typeBoxes(replay.html), typeBoxes(result.html));
-  assert.deepEqual(routes(replay.html), routes(result.html));
   assert.equal(routes(result.html).length, diagram.relationships.length);
 });
 

@@ -1784,6 +1784,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       ok: true,
       diagram_type: 'class',
       viewBox,
+      layout: { mode: 'grid', ...grid },
       routedOverlapProbes,
       boxSeparationPairs,
       types: [...types.values()].map((type) => ({
