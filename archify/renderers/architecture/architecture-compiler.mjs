@@ -391,7 +391,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     });
     const {
       freeLoopSpine, refineAuthoredSidePlacement, reducePinnedLabelCrossings, refineAuthoredFaceOrder,
-      retryCompactFanOut, clearPinnedLabelRoutes,
+      retryCompactFanOut, clearBypasses, clearPinnedLabelRoutes,
     } = refinements;
 
     const structuredPlacement = freeLoopSpine(refineStructuredPlacement(harmonizeColumnWidths(settledComposition)));
@@ -407,8 +407,9 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
 
     const refinedFaces = refineAuthoredFaceOrder(finished);
     const refinedRoutes = auto ? retryCompactFanOut(refinedFaces) : refinedFaces;
-    const resolved = clearPinnedLabelRoutes(refinedRoutes);
-    return placement.recoverWideFrames(resolved.next) ?? resolved;
+    const resolved = inferredStructure ? clearBypasses(refinedRoutes) : clearPinnedLabelRoutes(refinedRoutes);
+    const finalPlacement = placement.recoverWideFrames(resolved.next) ?? resolved;
+    return inferredStructure ? placement.attachCaptions(finalPlacement) : finalPlacement;
   }
 
   // Settled frame plans own their ports and labels. Always run validation.

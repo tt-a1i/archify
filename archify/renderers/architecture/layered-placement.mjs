@@ -1,15 +1,44 @@
 import { hasAutomaticRouteGeometry, refitBoxesToMargin } from './architecture-composition.mjs';
 import { frameBounds } from './architecture-boundaries.mjs';
+import { boundaryInsets } from './automatic-placement.mjs';
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { architectureGraph, compactRanks, layeredRanks } from './component-ranks.mjs';
 import { placeDependencies } from './dependency-columns.mjs';
-import { routeLayers } from './layered-routing.mjs';
-import { compactTierWidth, labelStation, tierCards, tierWidth } from './layered-text.mjs';
+import { stationGaps, routeLayers } from './layered-routing.mjs';
+import { baseTierWidth, compactTierWidth, labelStation, tierCards, tierWidth } from './layered-text.mjs';
 import { fanColumns, peerColumns, placePeers, sharedDependencies, sharedRanks } from './peer-columns.mjs';
 
 const stationClearance = 28;
 const compactPitch = labelStation({ label: 'A' }, 0).height + stationClearance;
+const tierSpan = 1312;
+const minimumTierWidth = 160;
+
+function inlineStation(edge, label, gap, frames) {
+  let { start, tip } = stationGaps;
+  for (const frame of frames) {
+    const from = frame.wraps.includes(edge.from), to = frame.wraps.includes(edge.to);
+    if (from === to) continue;
+    const inset = boundaryInsets(frame.pad).side + stationGaps.border;
+    if (from) start = Math.max(start, inset);
+    else tip = Math.max(tip, inset);
+  }
+  // Widen a nearly fitting gutter before breaking a caption across lines.
+  const compact = label.width + start + tip > gap + stationGaps.start ? labelStation(edge, gap) : label;
+  const station = compact.width < label.width ? compact : label;
+  return { station, required: station.width + start + tip };
+}
+
+function columnOffsets(gaps, gap) {
+  // Spend spare space in lanes without inline text before wrapping cards.
+  const spare = gaps.filter(space => space < gap);
+  const total = gaps.reduce((sum, space) => sum + Math.max(space, gap), (gaps.length + 1) * baseTierWidth);
+  const shrink = spare.length ? Math.ceil(Math.max(0, total - tierSpan) / spare.length) : 0;
+  const lane = Math.max(Math.min(80, gap), gap - shrink);
+  const offsets = [0];
+  for (const space of gaps) offsets.push(offsets.at(-1) + Math.max(lane, space));
+  return offsets;
+}
 
 // Use the same width within a drawing and align card centers within each
 // tier. Only the actual text contributes to a card's height.
@@ -17,34 +46,53 @@ function measure({ components, boundaries = [] }, ranks, pitch, longest, caption
   const columns = ranks.flat().map(n => n.x);
   const left = Math.min(...columns);
   const cols = Math.ceil(Math.max(...columns) - left + 1);
-  // Keep five-column gaps wide enough for short single-line captions (up to
-  // ~84 px plus the 28 px start/arrowhead clearance) without forcing detours.
   const gap = cols <= 3 ? Math.max(108, Math.min(194, Math.ceil(longest) + 54))
     : cols === 4 ? 158 : cols === 5 ? 112 : 45;
-  const budget = Math.floor((1312 - (cols - 1) * gap) / cols / 2) * 2;
+  const rankOf = new Map(ranks.flatMap((row, i) => row.map(n => [n.id, { i, x: n.x - left }])));
+  const spacing = ranks.map(() => pitch);
+  const gaps = Array(cols - 1).fill(0);
+  const stations = new Map();
+  for (const [edge, label] of captions) {
+    const a = rankOf.get(edge.from), b = rankOf.get(edge.to);
+    if (a.i === b.i && Math.abs(a.x - b.x) === 1 && !hasAuthoredLabelPlacement(edge)) {
+      // Fit the actual mask between facing ports. A centered half-column
+      // spans parts of two gutters, so reserve both before measuring cards.
+      const start = Math.min(a.x, b.x);
+      const { station, required } = inlineStation(edge, label, gap, boundaries);
+      for (let i = Math.floor(start); i <= Math.ceil(start); i++) gaps[i] = Math.max(gaps[i], required);
+      stations.set(edge, station);
+    }
+    if (a.x !== b.x || Math.abs(a.i - b.i) !== 1) continue;
+    const lower = Math.max(a.i, b.i);
+    spacing[lower] = Math.max(spacing[lower], label.height + stationClearance);
+  }
+  const offsets = columnOffsets(gaps, gap);
+  const budget = Math.floor((tierSpan - offsets.at(-1)) / cols / 2) * 2;
+  if (budget < minimumTierWidth) return;
   const width = widthOverride ? Math.min(budget, widthOverride) : tierWidth(components, budget);
   const boxes = tierCards(components, width);
   if (!boxes) return;
-  // A direct vertical run needs the whole mask plus the start and tip
-  // clearances used by the station search, even in the tightest tiers.
-  const rankOf = new Map(ranks.flatMap((row, i) => row.map(n => [n.id, { i, x: n.x }])));
-  const spacing = ranks.map(() => pitch);
-  for (const [edge, height] of captions) {
-    const a = rankOf.get(edge.from), b = rankOf.get(edge.to);
-    if (a.x !== b.x || Math.abs(a.i - b.i) !== 1) continue;
-    const lower = Math.max(a.i, b.i);
-    spacing[lower] = Math.max(spacing[lower], height + stationClearance);
+  // A wider caption should not turn a single-line title into a taller
+  // card. Let a layout with fewer columns handle that case.
+  if (width < baseTierWidth) {
+    const wrapped = components.filter(c => boxes.get(c.id).channelRows.rows.title.parts);
+    const base = tierCards(wrapped, baseTierWidth);
+    if (!base || wrapped.some(c => !base.get(c.id).channelRows.rows.title.parts)) return;
   }
   const rows = [];
   let y = 69, previous;
   for (const rank of ranks) {
     const frame = rank.find(n => n.frame)?.frame;
-    if (rows.length) y += spacing[rows.length] + (previous !== frame ? 36 : 0);
+    // In tight tiers a caption between frames needs a clear strip between
+    // the previous bottom rim and the following title rail.
+    if (rows.length) y += spacing[rows.length];
+    if (rows.length && previous !== frame) y += previous && frame ? 40 : 36;
     const height = Math.max(...rank.map(n => boxes.get(n.id).height));
     const cy = y + height / 2;
     for (const node of rank) {
       const box = boxes.get(node.id);
-      const x = 70 + (node.x - left) * (width + gap);
+      const col = node.x - left;
+      const x = 70 + col * width + (offsets[Math.floor(col)] + offsets[Math.ceil(col)]) / 2;
       Object.assign(box, { x, y: cy - box.height / 2, cx: x + width / 2, cy, rank: rows.length });
     }
     previous = frame;
@@ -53,12 +101,12 @@ function measure({ components, boundaries = [] }, ranks, pitch, longest, caption
   }
   // Move overflowing nested rims before routing so paths, cards and
   // caption stations stay in the same coordinate system.
-  if (boundaries.length < 2) return { boxes, rows };
+  if (boundaries.length < 2) return { boxes, rows, stations };
   const frames = frameBounds(boundaries, boxes, { whollyInferred: true, enforcesBoundaryTitleComposition: true });
   const fitted = refitBoxesToMargin(boxes, frames, { margin: [20, 20], maximumShift: 0 });
   const first = components[0].id;
   const dy = fitted.get(first).y - boxes.get(first).y;
-  return { boxes: fitted, rows: rows.map(({ y, bottom }) => ({ y: y + dy, bottom: bottom + dy })) };
+  return { boxes: fitted, stations, rows: rows.map(({ y, bottom }) => ({ y: y + dy, bottom: bottom + dy })) };
 }
 
 // Only the tier router can reserve a caption at a user-specified
@@ -117,7 +165,7 @@ export function layeredPlans(arch) {
     }
   }
   const longest = Math.max(...arch.connections.map(e => minimumNodeTextWidth(e.label, 11)));
-  const captions = arch.connections.filter(edge => edge.label).map(edge => [edge, labelStation(edge, 0).height]);
+  const captions = arch.connections.filter(edge => edge.label).map(edge => [edge, labelStation(edge, 0)]);
   const hubs = graph.nodes.filter(n => n.out.length >= 3).sort((a, b) => b.out.length - a.out.length);
   const common = hubs[1]?.out.filter(n => hubs[0].out.includes(n));
   if (common?.length >= 3) {

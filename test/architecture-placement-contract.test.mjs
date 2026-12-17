@@ -453,7 +453,7 @@ test('architecture auto placement leaves a gap and a clear title above nested fr
     { kind: 'region', label: 'Region', wraps: ['api', 'db'] },
     { kind: 'security-group', label: 'Data', wraps: ['db'] },
   ];
-  const minimumGap = 8;
+  const minimumGap = 16;
   for (const profile of [undefined, 'deployment-ownership']) {
     const meta = { ...spec.meta, engineering_profile: profile };
     const [api, region, data] = compileArchitecture({ ...spec, meta }).composition.titles.boundaries;
@@ -461,7 +461,8 @@ test('architecture auto placement leaves a gap and a clear title above nested fr
       assert.ok(region.x + minimumGap <= group.x && region.y + minimumGap <= group.y);
       assert.ok(region.x + region.width >= group.x + group.width + minimumGap);
       assert.ok(region.y + region.height >= group.y + group.height + minimumGap);
-      assert.ok(region.title.y + region.title.height < group.y);
+      assert.ok(region.title.y + region.title.height + 8 <= group.y);
+      assert.ok(group.title.y + group.title.height + 8 <= group.memberTop);
     }
   }
 

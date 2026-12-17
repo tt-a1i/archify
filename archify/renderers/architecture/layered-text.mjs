@@ -19,13 +19,15 @@ export function labelStation(edge, gap) {
   const parts = caption(edge.label, gap ? Math.max(90, gap - 53) : 160);
   const height = 16 * parts.length + 6;
   const text = Math.ceil(Math.max(...parts.map(line => minimumNodeTextWidth(line, 11) * 1.04)));
-  const width = Math.max(text + 14, 2 * height, parts.length > 1 ? 112 : 0) + changeEdgeLabelExtraWidth(edge);
+  const width = Math.max(text + 14, 2 * height, parts.length > 1 && !gap ? 112 : 0) + changeEdgeLabelExtraWidth(edge);
   return { parts, width, height };
 }
 
 const fonts = {
   ...componentTextFit, labelPreferred: 13.5, labelMinimum: 13.5, sublabelPreferred: 11, tagPreferred: 10,
 };
+
+export const baseTierWidth = 172;
 
 export function cardHeight(c) {
   return c.tag ? 80 : c.sublabel ? 66 : 56;
@@ -34,7 +36,7 @@ export function cardHeight(c) {
 // Measure at display size, including the actual badge and corner insets.
 // Use the column budget as a ceiling, never as a target.
 export function tierWidth(components, cap = 248) {
-  let width = 172;
+  let width = baseTierWidth;
   for (const c of components) {
     const probe = { ...c, width: 248, height: cardHeight(c) };
     const { rows } = nodeLabelLayout(probe, fonts, { alignRows: true });
@@ -65,7 +67,7 @@ function splitsIdentifierToken(text, parts) {
 // Offer one narrower uniform-width candidate when a few long sublabels inflate
 // every card, keeping titles and tags intact while allowing clean 2-line wraps.
 export function compactTierWidth(components, natural = tierWidth(components), cap = 248) {
-  let protectedWidth = 172;
+  let protectedWidth = baseTierWidth;
   for (const c of components) {
     const probe = { ...c, width: 248, height: cardHeight(c) };
     const { rows } = nodeLabelLayout(probe, fonts, { alignRows: true });
