@@ -1,5 +1,5 @@
 import { channelStation, phaseKey } from './lane-channels.mjs';
-import { SUBLABEL_CANVAS_LIMIT, laneHeaderWidth } from './workflow-layout.mjs';
+import { SUBLABEL_CANVAS_LIMIT, laneHeaderWidth, workflowLaneInset } from './workflow-layout.mjs';
 
 // One sweep over the canonical lane/rank order. Retire a track only
 // after both ports have been placed, including for loops and parallel
@@ -130,7 +130,7 @@ export function rescueLayout(workflow) {
         }
       }
     }
-    return Math.max(104, top - 16);
+    return Math.max(104, top - 36 + Math.max(20, workflowLaneInset(lane)));
   });
   return {
     contract: 'readable-v2', laneX: 16, laneY: 52, laneGap: 20, laneTitleH: 30,

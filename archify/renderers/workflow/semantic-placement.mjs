@@ -2,7 +2,7 @@ import { throwDiagnosticError } from '../shared/diagnostics.mjs';
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { hasAuthoredRouteAssertions } from './workflow-pins.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
-import { compareWorkflowEdges, measureSemanticCard } from './workflow-layout.mjs';
+import { compareWorkflowEdges, measureAutomaticCards } from './workflow-layout.mjs';
 
 // Pick the earliest authored node belonging to a source SCC of `pending`
 // (an SCC with no incoming edges from any other remaining node outside it).
@@ -150,6 +150,33 @@ function branchColumn(used, target, { returnsToLane, allowEarlier, exitColumn })
   return target + distance;
 }
 
+// Only exchange terminal slots. A recovery with successors has already
+// contributed to their columns. The closest parent gets the direct drop
+// even if its edge appeared last or its sibling was placed first.
+function alignTerminalDrops(exceptionExits, branchParents, outgoing, byId, laneIndex, columns) {
+  const slots = new Map();
+  for (const id of exceptionExits) {
+    if (outgoing.get(id).length) continue;
+    const parent = branchParents.get(id);
+    const lane = laneIndex.get(byId.get(id).lane);
+    const col = columns.get(parent.id);
+    const key = `${lane}:${col}`;
+    const slot = slots.get(key) ?? { col, distance: Infinity };
+    const distance = Math.abs(lane - laneIndex.get(parent.lane));
+    if (columns.get(id) === col) slot.direct = id;
+    if (distance < slot.distance || (distance === slot.distance && slot.direct === id)) {
+      slot.distance = distance;
+      slot.closest = id;
+    }
+    slots.set(key, slot);
+  }
+  for (const { direct, closest, col } of slots.values()) {
+    if (!direct || direct === closest) continue;
+    columns.set(direct, columns.get(closest));
+    columns.set(closest, col);
+  }
+}
+
 export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath = [] },
   alignHandoffs = false, alignExceptions = true, joinProbe) {
   const byId = new Map(nodes.map(node => [node.id, node]));
@@ -207,6 +234,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       if (parent.lane === lane) localForks.add(parent.id);
       if (!branchLanes.has(lane)) branchLanes.set(lane, new Set());
     }
+    const dropsFrom = id => outgoing.get(id).filter(({ to }) => exceptionExits.has(to));
     for (const [join, step] of spine) {
       const prior = spine.get(step?.id);
       if (!prior || laneIndex.get(prior.lane) >= laneIndex.get(step.lane)) continue;
@@ -224,9 +252,52 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         continue;
       }
       if (!joinProbe || lanes[laneIndex.get(step.lane)]?.variant === 'exception') continue;
+      // A downward continuation followed by a right turn blocks the
+      // higher exit. Give each step a column with its own clear drop.
+      if (alignHandoffs && destination === step.lane) {
+        const upper = dropsFrom(prior.id), lower = dropsFrom(step.id);
+        if (upper.length && lower.length) {
+          splitHandoffs.add(step.id);
+          for (const { to } of [...upper, ...lower]) (joinProbe.drops ??= new Set()).add(to);
+        }
+      }
       if (destination === prior.lane && !siblings.length) {
-        // Two handoffs return to different outcomes. Put the side trip
-        // in one column before the main return closes off its approach.
+        // In a diamond with an input and output above, stacking the
+        // parallel workers seals one failure inside the diamond. Give
+        // the side worker its own drop and return over the input card.
+        const peer = parents.find(id => branchParents.get(id) === prior && byId.get(id).lane === prior.lane);
+        const entry = spine.get(prior.id);
+        const next = outgoing.get(join).find(({ to }) => spine.get(to)?.id === join);
+        if (peer && entry && next && entry.lane === byId.get(next.to).lane
+            && laneIndex.get(entry.lane) < laneIndex.get(prior.lane) && dropsFrom(peer).length && dropsFrom(step.id).length) {
+          beforeStep.set(entry.id, [peer]);
+          joinRanks.set(entry.id, { anchor: peer, offset: 1 });
+          joinRanks.set(prior.id, { anchor: entry.id, offset: 0 });
+          joinRanks.set(step.id, { anchor: prior.id, offset: 0 });
+          localForks.delete(prior.id);
+          splitHandoffs.add(next.to);
+          (joinProbe.returns ??= new Map()).set(peer, entry.id);
+          continue;
+        }
+        // A descent with recoveries feeding the same join needs the
+        // first exit under the fork. Starting one rank later puts a
+        // straight return across the lower step's remaining drops.
+        const returns = parents.filter(id => {
+          const parent = branchParents.get(id);
+          return (parent === prior || parent === step) && outgoing.get(id).length === 1
+            && lanes[laneIndex.get(byId.get(id).lane)]?.variant === 'exception';
+        });
+        if (new Set(returns.map(id => branchParents.get(id))).size === 2) {
+          splitHandoffs.add(step.id);
+          splitHandoffs.add(join);
+          for (const id of returns) {
+            joinRanks.set(id, { anchor: branchParents.get(id).id, offset: 0 });
+            (joinProbe.drops ??= new Set()).add(id);
+          }
+        }
+        // A straight return between a fork and its primary step can
+        // seal off the approach. At the head of a path we can put the
+        // two branches on opposite sides without displacing a prior step.
         const branches = outgoing.get(prior.id).filter(({ to }) =>
           branchParents.get(to) === prior && byId.get(to).lane === step.lane);
         if (branches.length !== 1) continue;
@@ -235,9 +306,16 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
           && byId.get(to)?.lane === prior.lane && incoming.get(to).length === 1 && !outgoing.get(to).length);
         if (exits.length !== 1) continue;
         const leaf = exits[0].to;
-        beforeStep.set(step.id, [side, leaf]);
-        joinRanks.set(side, { anchor: prior.id, offset: 1 });
-        joinRanks.set(leaf, { anchor: side, offset: 0 });
+        if (!spine.get(prior.id)) {
+          beforeStep.set(prior.id, [leaf]);
+          joinRanks.set(side, { anchor: leaf, offset: 0 });
+          splitHandoffs.add(step.id);
+        } else {
+          beforeStep.set(step.id, [side, leaf]);
+          joinRanks.set(side, { anchor: prior.id, offset: 1 });
+          joinRanks.set(leaf, { anchor: side, offset: 0 });
+        }
+        (joinProbe.handoffs ??= new Map()).set(prior.id, [step.id, side]);
         continue;
       }
       if (siblings.length !== 1) continue;
@@ -260,14 +338,14 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       } else if (above && fork && fork === spine.get(prior.id) && fork.lane === prior.lane
           && outgoing.get(prior.id).some(e => exceptionExits.has(e.to)
             && laneIndex.get(byId.get(e.to).lane) > laneIndex.get(step.lane))) {
-        // Keep the decision's column clear for its exception. Put
-        // the shortcut beside it and the main step under the join.
+        // Put the main step under the decision and leave the far side
+        // of the shortcut open for both returns to the shared join.
+        joinRanks.set(step.id, { anchor: prior.id, offset: 0 });
         joinRanks.set(end, { anchor: prior.id, offset: 1 });
-        joinRanks.set(step.id, { anchor: prior.id, offset: 2 });
-        joinRanks.set(join, { anchor: step.id, offset: 0 });
+        joinRanks.set(join, { anchor: prior.id, offset: 2 });
       }
     }
-    if (joinRanks.size) joinProbe.used = true;
+    if (joinRanks.size || joinProbe?.drops) joinProbe.used = true;
   }
   // An exit shared by the two alternatives must see the same parents
   // already placed regardless of the input order of their edges.
@@ -315,7 +393,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       const used = branchLanes.get(node.lane);
       const cursor = next.get(node.lane) ?? start;
       const col = parent ? branchColumn(used, target, {
-        exitColumn: exceptionExits.has(id) || rank?.offset === 0 ? columns.get(parent.id) : undefined,
+        exitColumn: exceptionExits.has(id) ? columns.get(parent.id) : rank?.offset === 0 ? target : undefined,
         returnsToLane: alignHandoffs && spine.get(parent.id)?.lane === node.lane,
         allowEarlier: alignHandoffs && parent.lane !== node.lane && !outgoing.get(id).length,
       }) : Math.max(cursor, target);
@@ -326,13 +404,15 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
     }
     start = end + 1;
   }
+  alignTerminalDrops(exceptionExits, branchParents, outgoing, byId, laneIndex, columns);
   return nodes.map(node => ({ ...node, col: columns.get(node.id) }));
 }
 
-export function semanticWorkflow(workflow, measureCard = measureSemanticCard,
+export function semanticWorkflow(workflow, measureCard,
   alignHandoffs = false, alignExceptions = true, joinProbe) {
   const ranked = rankWorkflow(workflow, alignHandoffs, alignExceptions, joinProbe);
-  const nodes = measureCard ? ranked.map(node => measureCard(node)) : ranked;
+  const nodes = measureCard === undefined ? measureAutomaticCards(ranked)
+    : measureCard ? ranked.map(node => measureCard(node)) : ranked;
   const byId = new Map(nodes.map(node => [node.id, node]));
   const phases = workflow.phases?.map(phase => {
     const cols = phase.nodeIds.map(id => byId.get(id).col);

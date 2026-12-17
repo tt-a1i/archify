@@ -25,7 +25,8 @@ import { fittedNodeFontSize, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { esc, renderDefinitions } from '../shared/utils.mjs';
 import {
   GROUP_FRAME_BOTTOM_INSET,
-  GROUP_FRAME_TOP_INSET, GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, groupFrame, hasVerticalStack, laneFrame,
+  GROUP_FRAME_TOP_INSET, GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT,
+  exceptionLaneBounds, groupFrame, hasVerticalStack, laneFrame,
   phaseRunLabel, usesAutomaticCards, workflowCardRows, workflowEdgeStrokeWidth, workflowGridFonts, workflowLabelWidth,
 } from './workflow-layout.mjs';
 
@@ -151,8 +152,9 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
       ?? { x: layout.laneX, width: scene.renderedLaneWidth };
     const y = laneTop(lane.id);
     const height = laneHeight(index);
-    const exception = lane.variant === 'exception'
-      ? `\n        <rect data-graph-role="structural-frame" data-composition-frame-kind="exception-lane" data-composition-frame-id="lane-${index}-exception" x="${laneX + 6}" y="${y + 6}" width="${renderedLaneWidth - 12}" height="${height - 12}" rx="8" class="c-security-group" stroke-width="1"/>`
+    const inner = lane.variant === 'exception' && exceptionLaneBounds(laneX, y, renderedLaneWidth, height);
+    const exception = inner
+      ? `\n        <rect data-graph-role="structural-frame" data-composition-frame-kind="exception-lane" data-composition-frame-id="lane-${index}-exception" x="${inner.x}" y="${inner.y}" width="${inner.width}" height="${inner.height}" rx="8" class="c-security-group" stroke-width="1"/>`
       : '';
     const labelClass = lane.variant === 'exception' ? 't-security' : 't-heading';
     const prefix = lane.variant === 'exception' ? 'EX' : String(index + 1).padStart(2, '0');

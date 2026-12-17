@@ -71,7 +71,7 @@ export function laneChannels(workflow, layout, paired = false, stepped = false) 
       layout.gridCenters.set(node.id, [x, top + node.height / 2]);
       top += node.height + 36;
     }
-    return Math.max(layout.laneTitleH + 74, top - 16);
+    return Math.max(layout.laneTitleH + 74, top - 36 + Math.max(20, workflowLaneInset(lane)));
   });
   layout.channels = channels;
 }

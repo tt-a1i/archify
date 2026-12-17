@@ -838,12 +838,13 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       }
       if (candidates.length >= 2) return candidates.slice(0, 2);
     }
-    // A late change of side can stack failure arrows on a short face.
+    // A late change of side can stack arrows on a short face.
     // Try one full slot either side, clear of the rounded corners.
     if (!candidates.length && layout.automaticSpacing && independent && verticalSide
-      && node.id === edge.to && edge.role === 'error'
-      && extent / 2 >= HARD_ROUTE_RHYTHM.interior + HARD_ROUTE_RHYTHM.endpoint) {
-      tryOffset(HARD_ROUTE_RHYTHM.interior);
+      && node.id === edge.to && extent / 2 >= HARD_ROUTE_RHYTHM.interior + HARD_ROUTE_RHYTHM.endpoint) {
+      const straightArrival = [...(nodeRoutes.get(node.id) ?? [])].some(([other, route]) =>
+        other.to === node.id && route.points.length === 2 && nodes.get(other.from).lane === node.lane);
+      if (edge.role === 'error' || straightArrival) tryOffset(HARD_ROUTE_RHYTHM.interior);
     }
     // A clear slot can lie entirely between the last pitch and the corner gutter.
     if (layoutFeedback.portProbe && !candidates.length && limit > 0 && limit % TRACK_PITCH_PX !== 0
@@ -864,7 +865,8 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       collectAmbiguousCorridors({
         routedRelations: [{ relation: edge, points }, { relation, points: routed.points }],
         includeSharedEndpoints: () => true,
-        allowShortWorkflowTrunks: true,
+        minOverlapPx: workflow.layout?.mode === 'auto' ? 0 : 8,
+        allowShortWorkflowTrunks: workflow.layout?.mode !== 'auto',
       })
     ));
     const originalHits = corridorHits(selected.points);
@@ -1158,7 +1160,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
         : centeredArch(edge, from, to, selected) ?? lowerBottomBypass(edge, from, to, selected) ?? selected.points,
       fromSide: selected.fromSide,
       toSide: selected.toSide,
-      crowded: selected.cost?.parallelTrackDeficit > 0,
+      crowded: selected.cost?.parallelTrackDeficit > 0 || selected.cost?.laneEscapePx > 0,
     });
     const rank = returnRank(edge);
     if (rank >= 0) {
