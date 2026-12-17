@@ -703,6 +703,93 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       assert.ok(await evaluate("document.querySelector('.diagram-container > svg').clientWidth > 456 * 1.5"),
         'an authored canvas retains its previous enlargement behavior');
     });
+    check('automatic Sequence keeps the messages and legend above the fold when only the dock needs scrolling', async ({ scratch, evaluate, viewport, stable, load }) => {
+      for (const count of [14, 15]) {
+        const input = path.join(scratch, `messages-${count}.json`);
+        const file = path.join(scratch, `messages-${count}.html`);
+        const participants = ['Client', 'Queue', 'Worker', 'Store'].map(id => ({ id, type: 'backend', label: id }));
+        fs.writeFileSync(input, JSON.stringify({
+          schema_version: 1, diagram_type: 'sequence', participants,
+          meta: { title: 'Dispatch', subtitle: count === 14 ? 'Request and delivery' : undefined,
+            quality_profile: 'showcase', output: path.basename(file) },
+          messages: Array.from({ length: count }, (_, i) => ({
+            from: participants[i % 4].id, to: participants[(i + 1) % 4].id,
+            label: `Message ${i + 1}`, y: count === 14 ? 178 + i * 36 : 180 + i * 34,
+          })),
+          cards: [{ dot: 'slate', title: 'Delivery', items: ['Retain the receipt.'] }],
+        }));
+        await renderFixture('sequence', input, file);
+        async function firstScreen({ editing = false, rail = 'bottom' } = {}) {
+          await stable();
+          const result = await evaluate(`(() => {
+            const svg = document.querySelector('.diagram-container > svg');
+            const legend = svg.querySelector('[data-legend]');
+            const messages = [...svg.querySelectorAll('g[data-edge-from]')];
+            const painted = element => element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+            const inside = r => r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight &&
+              r.left >= 0 && r.right <= innerWidth;
+            const visible = messages.filter(group => painted(group.querySelector('text')) && inside(group.getBoundingClientRect()));
+            const box = legend.getBoundingClientRect();
+            return { visible: visible.length, gap: painted(legend) && inside(box) && innerHeight - box.bottom,
+              scale: svg.getScreenCTM().a, camera: Archify.view.state().scale, editing: Archify.directEdit.active(), scrollY,
+              depth: svg.parentElement.dataset.detailLevel, corner: legend.hasAttribute('data-reader-legend-corner'),
+              rail: document.documentElement.dataset.readerRail, width: svg.clientWidth };
+          })()`);
+          assert.equal(result.visible, count, JSON.stringify(result));
+          assert.ok(result.scale >= 1 && result.scale <= 1.5, JSON.stringify(result));
+          assert.equal(result.editing, editing);
+          assert.equal(result.rail, rail);
+          assert.ok(result.gap >= 10 && (rail === 'true' || result.gap <= 16),
+            'use the available height through the legend: ' + JSON.stringify(result));
+          assert.equal(result.camera, 1);
+          assert.equal(result.scrollY, 0);
+          assert.equal(result.depth, 'read');
+          assert.equal(result.corner, false);
+          return result;
+        }
+        await load(file, { width: 1280, height: 820, theme: count === 14 ? 'light' : 'dark' });
+        const initial = await firstScreen();
+        assert.equal(await evaluate('Archify.directEdit.enter()'), true);
+        await firstScreen({ editing: true });
+        await viewport(1440, 900);
+        const larger = await firstScreen({ editing: true });
+        assert.ok(larger.scale > initial.scale);
+        await evaluate('Archify.directEdit.exit()');
+        await firstScreen();
+        await evaluate("document.getElementById('rail-placement').click()");
+        await firstScreen({ rail: 'true' });
+        await evaluate("document.getElementById('rail-placement').click()");
+        await viewport(1280, 820);
+        await evaluate("document.querySelector('.header').style.minHeight = '150px'");
+        await stable();
+        assert.ok(await evaluate("document.querySelector('.diagram-container > svg').clientWidth") > initial.width,
+          'when even the legend cannot fit at source size, restore full reading width');
+        await evaluate("document.querySelector('.header').style.removeProperty('min-height')");
+        assert.equal((await firstScreen()).width, initial.width, 'recover after a late header reflow');
+        if (count === 15) {
+          await evaluate('scrollTo(0, 60); Archify.view.zoomIn()');
+          await stable();
+          assert.equal(await evaluate('Archify.view.state().scale'), 1.25);
+          await evaluate('Archify.view.reset(); scrollTo(0, 0)');
+          assert.equal((await firstScreen()).width, initial.width);
+          await evaluate("document.querySelector('[data-legend]').style.visibility = 'hidden'");
+          await stable();
+          assert.ok(await evaluate("document.querySelector('.diagram-container > svg').clientWidth") > initial.width,
+            'a hidden legend cannot establish a content-fit boundary');
+          // The title can wrap to an extra line if the shell narrows with the SVG.
+          await evaluate(`document.querySelector('[data-legend]').style.visibility = '';
+            document.querySelector('.header h1').textContent = 'Delivery status '.repeat(9)`);
+          await firstScreen();
+          await viewport(1440, 919);
+          await stable();
+          const wrapped = await evaluate("document.querySelector('.diagram-container > svg').clientWidth");
+          await stable();
+          assert.equal(await evaluate("document.querySelector('.diagram-container > svg').clientWidth"), wrapped,
+            'a wrapped title settles at the transition to full-stage fit');
+        }
+      }
+    });
+
     check('compact automatic Sequence fits the initial desktop stage without shrinking source text', async ({ scratch, send, evaluate, viewport, media, stable, snapshot, load }) => {
       const compact = JSON.parse(fs.readFileSync(path.resolve(skillRoot,
         '../test/fixtures/reader-readability/compact-roundtrip.sequence.json'), 'utf8'));
@@ -914,6 +1001,13 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
       assert.ok(reading.stage.bottom > reading.viewportHeight, 'long automatic Sequence retains page scrolling');
       assert.ok(reading.minimumTextScale >= 1 - 0.01, 'long Sequence preserves readable text');
       assert.ok(reading.width >= reading.sourceWidth * 1.4, 'long Sequence retains reading-width enlargement');
+      for (const [width, height] of [[1280, 820], [1440, 900]]) {
+        await viewport(width, height);
+        await stable();
+        const resized = await stage(`long-automatic-sequence-${width}`);
+        assert.ok(resized.stage.bottom > height && resized.minimumTextScale >= 1.4 && resized.minimumTextScale <= 1.5,
+          JSON.stringify(resized));
+      }
 
       const explicit = structuredClone(compact);
       explicit.meta.viewBox = initial.geometry[0].split(/\s+/).slice(2).map(Number);

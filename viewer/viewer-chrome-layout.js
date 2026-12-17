@@ -19,7 +19,7 @@
       var workflow = diagramType === 'workflow' || (svg && !diagramType && !architecture &&
         Boolean(svg.querySelector('[data-composition-frame-kind="lane"]')));
       var sequence = diagramType === 'sequence' || (svg && !diagramType && svg.hasAttribute('data-sequence-column-fit'));
-      var checkFirstScreen = architecture || workflow || sequence ||
+      var checkDiagramContent = architecture || workflow || sequence ||
         ['class', 'erd', 'tree'].includes(diagramType) ||
         (svg && !diagramType && svg.matches('[data-class-ui], [data-erd-ui], [data-tree-ui]'));
       var frame = 0;
@@ -34,6 +34,9 @@
       var probeFallbackReserve = 0;
       var lastReceipt = null;
       var SAFE_GAP = 10;
+      // One lift check per frame. If a dense stage exceeds the measurement
+      // budget, keep the dock in its scrollable slot below the SVG.
+      var MAX_DOCK_OBSTACLES = 512;
       // 13-menus.css switches to the mobile toolbar at max-width: 720px.
       var MOBILE_MAX_WIDTH = 720;
       // Keep room for a line of twelve full-width characters before stacking.
@@ -220,14 +223,15 @@
         var lifted = { left: dock.left, right: dock.right, top: dock.top - amount, bottom: dock.bottom - amount };
         // A lifted dock can reach the legend even when its resting slot is clear.
         if (visible(legend) && intersectionArea(lifted, legend.getBoundingClientRect())) return true;
-        if (window.scrollY > 1 || !checkFirstScreen) return false;
+        if (!checkDiagramContent) return false;
         if (!intersectionArea(lifted, protectedStageRect())) return false;
         // Measure cards and labels, leaving empty lanes and segments available.
         // Sequence activation bars have their own masks at the SVG root.
         var content = svg.querySelectorAll(architecture
           ? 'g[data-node-id], g[data-edge-from] > rect, [data-boundary-label]'
           : 'g[data-node-id] > rect, g[data-edge-from] rect, text' + (sequence ? ', :scope > rect.c-mask' : ''));
-        if (Array.from(content).some(function (element) {
+        if (content.length > MAX_DOCK_OBSTACLES) return true;
+        if (Array.prototype.some.call(content, function (element) {
           return intersectionArea(lifted, element.getBoundingClientRect()) > 0 && visibleDiagramContent(element);
         })) return true;
         // Sequence puts the endpoints on the message group. Transparent
@@ -235,7 +239,8 @@
         var routes = svg.querySelectorAll(architecture
           ? 'path[data-composition-points]'
           : 'path[data-edge-from][data-composition-points], g[data-edge-from] path[data-composition-points]');
-        return Array.from(routes).some(function (edge) {
+        if (content.length + routes.length > MAX_DOCK_OBSTACLES) return true;
+        return Array.prototype.some.call(routes, function (edge) {
           var matrix = edge.getScreenCTM();
           if (!matrix) return false;
           var scale = Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d));

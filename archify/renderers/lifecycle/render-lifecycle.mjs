@@ -2158,7 +2158,7 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       : '';
     return renderNodeCard(state, stateLabels(state), {
       meta: lifecycle.meta, context: groupLabels.get(state.group) || i18nText(lifecycle.meta.locale, 'node.context.lifecycle'),
-      changeFontSize: geometry.degradationRung ? 10 : undefined,
+      stepDetail: 'context', changeFontSize: geometry.degradationRung ? 10 : undefined,
       changeReview, animationStep: stateSteps.get(state.id), fill, accent, extra: finalBorder + initial,
     });
   }
