@@ -14,7 +14,7 @@ import {
 } from '../shared/geometry.mjs';
 import { automaticComponentPositions, connectionPlan, directedColumns, frameComponentOrder } from './automatic-placement.mjs';
 import { isChangeMarked, changeReviewFor, reviewLegendEntries, changeLegendEntries } from '../shared/change-marks.mjs';
-import { resolveLegend } from '../shared/legend.mjs';
+import { legendFootprint, resolveLegend } from '../shared/legend.mjs';
 import {
   hasAuthoredLabelPlacement, createArchitectureRouter, routeStrokeWidth, routeLabelDistance,
 } from './routing.mjs';
@@ -564,6 +564,9 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
       };
     },
     hasVisibleLegend: () => architectureLegendEntries.length > 0 && legendFits(composition, pathFor),
+    get legendRows() {
+      return legendFootprint(architectureLegendEntries, architectureLegendLayout(composition)).rowCount;
+    },
     referenceLabelGeometry: () => ({
       paths: roundedRoutePaths(composition.routes),
       labels: new Map(connectionLabels.map(label => [label.relationIndex, label])),

@@ -269,7 +269,9 @@ export function createBoundaryLayout({
         for (const limit of [BYPASS_CLEARANCE, 14]) {
           const roomy = x => blockers.every(({ low, high, gap }) =>
             Math.max(x - high, low - x - footprint) >= Math.min(limit, gap)) && fits(x);
-          const preferred = [anchors[0], centre].find(roomy) ?? slots(limit).find(roomy);
+          // The final route pass can free the original left inset after a
+          // provisional label pushed the title towards the centre.
+          const preferred = [left, anchors[0], centre].find(roomy) ?? slots(limit).find(roomy);
           if (preferred !== undefined) return preferred;
         }
       }

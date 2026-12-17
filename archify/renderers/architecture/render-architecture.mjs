@@ -12,6 +12,25 @@ import { DESKTOP_READABILITY_VIEWPORT } from '../shared/desktop-readability.mjs'
 import { ARCHITECTURE_TEXT_FLOOR, readingFonts } from './architecture-reading.mjs';
 import { automaticGeometry, layeredPlans } from './layered-placement.mjs';
 
+function needsLandscape({ plan, row }) {
+  const { viewBox: [width, height], boxes, routes } = plan.composition;
+  // Reserve the reader controls on an 820px-tall laptop display.
+  if (row.crossings || plan.legendRows > 1 || (height > 820 - 160 && width < 0.85 * height)) return true;
+  const entry = routes.find(r => r.relation.variant === 'emphasis')?.relation;
+  if (entry) {
+    const a = boxes.get(entry.from), b = boxes.get(entry.to);
+    if (a.cy === b.cy && a.cx > b.cx) return true;
+  }
+  // A short frame can strand the remaining cards in two long side
+  // columns. Check for a hollow middle only if both stacks are present.
+  const cards = [...boxes.values()];
+  const xs = cards.map(c => c.cx), ys = cards.map(c => c.cy);
+  const left = Math.min(...xs), right = Math.max(...xs), top = Math.min(...ys), bottom = Math.max(...ys);
+  if ([left, right].some(x => xs.filter(cx => cx === x).length < 3)) return false;
+  const inner = cards.filter(c => c.cx > left && c.cx < right);
+  return inner.length > 0 && inner.every(c => Math.abs(c.cy - (top + bottom) / 2) > (bottom - top) / 6);
+}
+
 // Inspect the same checked drawing for --layout-json and publication.
 // A rejected proposal must never leak diagnostics into the fallback.
 function chooseArchitecture(artifact) {
@@ -68,7 +87,8 @@ function chooseArchitecture(artifact) {
       considerTiers(winner.row.strategy + '-tight', retry);
     }
   }
-  if (!winner && automaticGeometry(arch) && (tiers.length || rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1')) {
+  const automatic = automaticGeometry(arch);
+  if (!winner && automatic && (tiers.length || rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1')) {
     const alternatives = ['ranked', 'alternate-axis', 'median-ranks', 'compact-layers', 'balanced-hub'];
     if (arch.boundaries?.length) alternatives.push('packed-frames');
     else if (arch.components.length > 3) alternatives.push('wrapped-ranks');
@@ -79,7 +99,16 @@ function chooseArchitecture(artifact) {
       placementStrategy, alternateAxis: placementStrategy === 'alternate-axis',
     }));
   }
-  if (!winner) return;
+  // Trees can miss the dense tier planner entirely. Compare their actual
+  // automatic drawing with the same validated, routed proposals as a DAG.
+  if (!winner && !tiers.length && automatic
+      && arch.components.length >= 5 && arch.connections?.length >= arch.components.length - 1) {
+    consider('automatic', () => ({}));
+  }
+  if (winner && automatic && needsLandscape(winner)) {
+    for (const [name, place] of layeredPlans(arch, { landscape: true })) considerTiers(name, place);
+  }
+  if (!winner || winner.row.strategy === 'automatic') return winner;
   const encoded = encodeURIComponent(JSON.stringify({ strategy: winner.row.strategy, candidates }));
   return { plan: winner.plan, svg: winner.svg.replace('<svg ', '<svg data-layout-choice="' + encoded + '" ') };
 }

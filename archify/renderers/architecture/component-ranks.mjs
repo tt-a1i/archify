@@ -245,17 +245,52 @@ function gatewayBands({ groups, nodes }, lanes, { a, b }) {
   return bands;
 }
 
+// Give the leading path a straight first row. A reply into the caller
+// does not make it a downstream dependency. At a fork prefer continuing
+// through the same frame over leaving it for a worker or a store.
+function entryRowBands({ nodes, links }, lanes) {
+  const path = links.filter(link => link.main);
+  const first = path.find(({ a }) => !path.some(({ b }) => b === a))?.a;
+  const row = [first ?? nodes.find(n => n.source) ?? nodes[0]];
+  while (row.length < lanes.length) {
+    const last = row.at(-1);
+    const next = links.filter(({ a, b }) => a === last && !row.includes(b));
+    if (!next.length) break;
+    const main = next.filter(link => link.main);
+    const choices = main.length ? main : next;
+    row.push((choices.find(({ b }) => b.frame === last.frame) ?? choices[0]).b);
+  }
+  if (row.length < 2) return;
+  const ordered = [...row, ...nodes.filter(n => !row.includes(n))];
+  return [cells(ordered, lanes, Math.ceil(nodes.length / lanes.length), 0).slice(row.length)];
+}
+
 // Keep outside services beside the frame they serve. A small third frame
 // can also sit beside the other two without breaking its membership.
 function sideBands({ nodes, groups, nested }, lanes, extra, left, mode) {
   const owners = groups.filter(g => g[0].frame);
   if (!owners.length) return;
   const free = nodes.filter(n => !n.frame);
-  // Leave an entry beside its destination when the alternative is a
-  // full-width row with a single distant caller.
-  const top = mode === 'inline' && free.length > 1 ? []
-    : free.filter(n => !n.index || (n.source && n.out.length > 1));
-  const side = free.filter(n => !top.includes(n));
+  let top, side;
+  // A dependency of both callers and services needs a face on each
+  // band. Keep it beside the services so the direct call can avoid them.
+  if (mode === 'adjacent') {
+    if (nested || owners.length < 3) return;
+    const callers = owners.shift();
+    const peer = owners.findIndex(group => group.length <= Math.ceil(nodes.length / lanes.length)
+      && group.some(n => n.in.some(p => callers.includes(p)))
+      && group.some(n => n.in.some(p => p.frame && p.frame !== n.frame && !callers.includes(p))));
+    if (peer < 0) return;
+    top = [...callers, ...free];
+    [side] = owners.splice(peer, 1);
+    left = true;
+  } else {
+    // Leave an entry beside its destination when the alternative is a
+    // full-width row with a single distant caller.
+    top = mode === 'inline' && free.length > 1 ? []
+      : free.filter(n => !n.index || (n.source && n.out.length > 1));
+    side = free.filter(n => !top.includes(n));
+  }
   if (!side.length && !nested && owners.length >= 3) {
     const small = [...owners].sort((a, b) => a.length - b.length)[0];
     if (small.length * 4 > nodes.length) return;
@@ -282,9 +317,10 @@ function sideBands({ nodes, groups, nested }, lanes, extra, left, mode) {
   return bands;
 }
 
-export function compactRanks(graph, cols, extra, flow, seed, { side, anchor, entry, eligible } = {}) {
+export function compactRanks(graph, cols, extra, flow, seed, { side, anchor, entry, entryRow, eligible } = {}) {
   const lanes = Array.from({ length: cols }, (_, i) => i);
-  const bands = entry ? gatewayBands(graph, lanes, entry)
+  const bands = entryRow ? entryRowBands(graph, lanes)
+    : entry ? gatewayBands(graph, lanes, entry)
     : side ? sideBands(graph, lanes, extra, seed % 2, side) : frameBands(graph.groups, lanes, extra);
   if (!bands) return;
   // A fixed cooling schedule permits an exchange that temporarily costs
@@ -321,7 +357,7 @@ export function compactRanks(graph, cols, extra, flow, seed, { side, anchor, ent
   // Mirror layouts that settled into net right-to-left flow (preserving exact
   // planarity, frame membership, and side-lane separation without disturbing
   // the annealing basin or explicit gateway pinning).
-  if (!entry) {
+  if (!entry && !entryRow) {
     const byId = new Map(result.map(n => [n.id, n]));
     let flowX = 0;
     for (const { a, b, direction } of graph.links) {
@@ -332,6 +368,23 @@ export function compactRanks(graph, cols, extra, flow, seed, { side, anchor, ent
   }
   const levels = [...new Set(result.map(n => n.y))].sort((a, b) => a - b);
   return levels.map(y => result.filter(n => n.y === y).sort((a, b) => a.x - b.x));
+}
+
+// Rank consecutive frame bands as columns. Transpose the grid before
+// measuring so text, gutters, frame titles and ports keep their own axes.
+export function columnRanks(graph, columns) {
+  // A frame cannot share a column with its neighbour. Allow a slightly
+  // taller grid to absorb the remainder before giving up on this axis.
+  const heights = [columns, columns - 1].map(cols => Math.ceil(graph.nodes.length / cols));
+  const height = heights.find(h => graph.groups.reduce((sum, group) => sum + Math.ceil(group.length / h), 0) <= columns);
+  if (!height) return;
+  const bands = compactRanks(graph, height, 0, 1, 0, { anchor: true });
+  if (!bands) return;
+  const rows = Array.from({ length: height }, () => []);
+  for (const [x, band] of bands.entries()) {
+    for (const node of band) rows[node.x].push({ id: node.id, frame: node.frame, x });
+  }
+  return rows.filter(row => row.length);
 }
 
 // Ignore the return half of a request/reply while ranking. Start with

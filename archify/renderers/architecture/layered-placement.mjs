@@ -3,7 +3,9 @@ import { frameBounds } from './architecture-boundaries.mjs';
 import { boundaryInsets } from './automatic-placement.mjs';
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
-import { architectureGraph, compactRanks, layeredRanks, packedFrameRanks, sharedSinkRanks, splitPairRanks } from './component-ranks.mjs';
+import {
+  architectureGraph, columnRanks, compactRanks, layeredRanks, packedFrameRanks, sharedSinkRanks, splitPairRanks,
+} from './component-ranks.mjs';
 import { placeDependencies } from './dependency-columns.mjs';
 import { hasReplyCaption, stationGaps, routeLayers } from './layered-routing.mjs';
 import { READABLE_FRAME_GAP } from './routing-geometry.mjs';
@@ -52,12 +54,14 @@ function columnOffsets(gaps, gap) {
 
 // Use the same width within a drawing and align card centers within each
 // tier. Only the actual text contributes to a card's height.
-function measure({ components, boundaries = [], connections }, ranks, pitch, longest, captions, widthOverride, outerLane) {
+function measure({ components, boundaries = [], connections }, ranks, pitch, longest, captions, {
+  widthOverride, outerLane, landscape,
+}) {
   const columns = ranks.flat().map(n => n.x);
   const left = Math.min(...columns);
   const cols = Math.ceil(Math.max(...columns) - left + 1);
   const gap = cols <= 3 ? Math.max(108, Math.min(194, Math.ceil(longest) + 54))
-    : cols === 4 ? 158 : cols === 5 ? 112 : 45;
+    : cols === 4 ? (landscape ? 120 : 158) : cols === 5 ? 112 : 45;
   const rankOf = new Map(ranks.flatMap((row, i) => row.map(n => [n.id, { i, x: n.x - left }])));
   let top = 69;
   // On the height retry, spend spare top margin on the same marker
@@ -120,9 +124,9 @@ function measure({ components, boundaries = [], connections }, ranks, pitch, lon
     rows.push({ y, bottom: y + height });
     y += height;
   }
-  // Move overflowing nested rims before routing so paths, cards and
-  // caption stations stay in the same coordinate system.
-  if (boundaries.length < 2) return { boxes, rows, stations };
+  // Even one frame can enclose an unrelated card in a mixed row.
+  // Fit the rims before routing so stations move with their cards.
+  if (!boundaries.length) return { boxes, rows, stations };
   const frames = frameBounds(boundaries, boxes, { whollyInferred: true, enforcesBoundaryTitleComposition: true });
   if (frameConflicts(boxes, frames)) return;
   const fitted = refitBoxesToMargin(boxes, frames, { margin: [frameMargin, frameMargin], maximumShift: 0 });
@@ -144,14 +148,14 @@ export function automaticGeometry(arch, allowOffsets = false) {
       && (allowOffsets || !hasAuthoredLabelPlacement(e)));
 }
 
-export function layeredPlans(arch) {
-  if (!automaticGeometry(arch, true)
+export function layeredPlans(arch, { landscape = false } = {}) {
+  if (!automaticGeometry(arch, !landscape)
       || arch.components.length < 5 || arch.components.length > 40
-      || !(arch.connections?.length >= 8) || arch.connections.length > 64) return [];
+      || !(arch.connections?.length >= (landscape ? arch.components.length - 1 : 8)) || arch.connections.length > 64) return [];
   const graph = architectureGraph(arch);
-  if (!graph) return [];
+  if (!graph || (landscape && graph.nested)) return [];
   const offsets = arch.connections.some(hasAuthoredLabelPlacement);
-  const fan = !offsets && fanColumns(graph);
+  const fan = !landscape && !offsets && fanColumns(graph);
   const naturalWidth = tierWidth(arch.components);
   const compactWidth = compactTierWidth(arch.components, naturalWidth);
   function peerPlans(name, columns) {
@@ -175,7 +179,7 @@ export function layeredPlans(arch) {
         const key = JSON.stringify([widthOverride ?? 'natural', rowPitch, outerLane, cachedRanks.map(row => row.map(n => [n.id, n.x]))]);
         if (seen.has(key)) return;
         seen.add(key);
-        const layout = measure(arch, cachedRanks, rowPitch, longest, captions, widthOverride, outerLane);
+        const layout = measure(arch, cachedRanks, rowPitch, longest, captions, { widthOverride, outerLane, landscape });
         if (!layout) return;
         const router = routeLayers(layout, arch.connections, arch.boundaries ?? []);
         if (router) return { boxes: layout.boxes, router };
@@ -185,6 +189,15 @@ export function layeredPlans(arch) {
   }
   const longest = Math.max(...arch.connections.map(e => minimumNodeTextWidth(e.label, 11)));
   const captions = arch.connections.filter(edge => edge.label).map(edge => [edge, labelStation(edge, 0)]);
+  if (landscape) {
+    const cols = 4;
+    add('columns', 78, () => columnRanks(graph, cols));
+    add('entry-row', 72, () => compactRanks(graph, cols, 0, 0.5, 0, { anchor: true, entryRow: true }));
+    if (arch.boundaries?.length >= 3) {
+      add('adjacent-frames', 78, () => compactRanks(graph, cols, 0, 1, 0, { anchor: true, side: 'adjacent' }));
+    }
+    return plans;
+  }
   const entry = graph.links.find(({ a, b }) => a.source && !a.frame && !b.frame && b.out.some(n => n.frame));
   const canMix = !offsets && !graph.nested;
   const besideFrame = () => fold(3, 4, 0, 0.5, 94, { side: 'inline', anchor: true });
