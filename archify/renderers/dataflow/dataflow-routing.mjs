@@ -33,6 +33,7 @@ export function createDataflowRouting({
     const portSpacing = 18;
     const returnHeight = 2 * (16 + captionSpace + (returns ? portSpacing / 2 : 0));
     const returnFaces = [];
+    const denseFans = new Map();
     // Seven incoming arrows cannot fit on a 58px box after the corner gutters.
     // Use spare row space around its centre, so clear same-row outputs stay
     // straight. Explicit geometry and incident route/label pins stay authoritative.
@@ -54,6 +55,9 @@ export function createDataflowRouting({
           if (flow.from === node.id) sides[fromSide]?.push({ flow, incoming: false, width: flowStrokeWidth(flow) });
           if (flow.to === node.id) sides[toSide]?.push({ flow, incoming: true, width: flowStrokeWidth(flow) });
         }
+        // Four ports leave less than 10px between centres on a standard card.
+        const face = sides.left.length > sides.right.length ? sides.left : sides.right;
+        const isDenseFan = refitting && automaticTracks && face.length >= 4 && face.every(item => item.incoming === face[0].incoming);
         // Each outside branch on a read/write face needs a caption and two
         // clearances between its port and the nearer of the paired ports.
         const crowded = exchanges?.size ? Object.values(sides).filter(items => {
@@ -65,7 +69,7 @@ export function createDataflowRouting({
           .filter(items => items.some(item => item.incoming)).map(portSpan));
         const neighbours = originalBoxes.filter(other => other.id !== node.id
           && other.x < node.x + node.width + nodeGap && other.x + other.width + nodeGap > node.x);
-        const height = Math.min(crowded.length ? Math.max(desired, returnHeight) : desired, rowBudget,
+        const limit = Math.min(rowBudget,
           2 * (node.cy - diagramAreaTop),
           ...neighbours.map(other => {
             const distance = Math.abs(other.cy - node.cy);
@@ -73,6 +77,7 @@ export function createDataflowRouting({
             // taller authored neighbour. Use original bounds for stable ordering.
             return Math.min(distance - nodeGap, 2 * distance - other.height - 2 * nodeGap);
           }));
+        const height = Math.min(crowded.length ? Math.max(desired, returnHeight) : desired, limit);
         if (height >= returnHeight) {
           for (const items of crowded) returnFaces.push({ items, node, pitch: (node.height - 32) / 2 });
         }
@@ -81,15 +86,33 @@ export function createDataflowRouting({
           node.y -= node.autoHeightInset;
           node.height = height;
         }
+        if (isDenseFan) {
+          if (!denseFans.has(face.length)) denseFans.set(face.length, []);
+          denseFans.get(face.length).push({ node, limit });
+        }
       }
     }
-    // Share small port-driven increases across the row grid. A dense
-    // hub that needs a tall card should not enlarge the whole diagram.
+    // Share small increases across the grid. For taller cards, match the
+    // spacing of equally busy splits and joins without growing other cards.
     if (refitting) {
-      const height = Math.max(...[...nodes.values()].map(node => node.height));
-      if (height <= 64) for (const node of nodes.values()) {
-        node.height = height;
-        node.y = node.cy - height / 2;
+      const cards = [...nodes.values()];
+      if (cards.every(node => node.height <= 64)) {
+        const height = Math.max(...cards.map(node => node.height));
+        for (const node of cards) {
+          node.height = height;
+          node.y = node.cy - height / 2;
+        }
+      } else {
+        for (const group of denseFans.values()) {
+          const target = Math.max(...group.map(item => item.node.height));
+          for (const { node, limit } of group) {
+            const next = Math.min(target, limit);
+            if (next > node.height) {
+              node.height = next;
+              node.y = node.cy - next / 2;
+            }
+          }
+        }
       }
     }
     if (fans) reserveVerticalGaps(nodes, dataflow.flows);

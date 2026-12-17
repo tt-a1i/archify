@@ -181,7 +181,7 @@ test('Dataflow database node facts are interactive while flow variants stay visu
 test('Issue #52 dataflow and lifecycle reproductions publish truthful default legends', async () => {
   const dataflow = canonicalSvg(await render('dataflow', FIXTURES.dataflow));
   assert.deepEqual(attrValues(dataflow, 'data-legend-semantic-kind'), ['default']);
-  assert.doesNotMatch(dataflow, /policy \/ PII|async batch|primary data|data store/i);
+  assert.doesNotMatch(dataflow, /policy \/ guard|async \/ event|primary data|data store/i);
   assert.doesNotMatch(dataflow, /data-legend-bridge|data-legend-kind=/);
 
   const lifecycle = canonicalSvg(await render('lifecycle', FIXTURES.lifecycle));

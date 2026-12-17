@@ -30,7 +30,9 @@ Start a fresh Architecture with top-level `"layout": {"mode": "auto"}`. Mark the
 - Omit `pos`, `row`, `col` and `size` on unplaced components so the renderer fits ordinary text and arranges the components. Omit `meta.viewBox` for intrinsic height and boundary `pad` for automatic spacing unless the user supplied them; preserve any user-supplied `meta.viewBox` or `pad` as written.
 - Preserve supplied positions in `pos` and use `mode: "grid"` for supplied row/column assignments. For manual positions or a measured conflict, see [Layout and routing](#layout-and-routing).
 - Leave adjacent request/reply directions automatic when no required side constraint prevents parallel straight lines. Preserve supplied side pins.
-- Use `backend` or `external` for RPC/MCP servers. Reserve `messagebus` and the `queue` icon for messaging. Keep distinct secondary write paths, static asset delivery and process boundaries visible. In system overviews, show primary CLI entrypoints and runtime or PTY processes. Group helpers with their owners.
+- In a full system overview, trace verified paths end to end (often 10–14 components when the repository has that many distinct roles). Include companion entrypoints such as a CLI or thumbnail extension. Draw key source discovery, return and read-back edges.
+- Wrap a single component in a boundary only for real isolation such as App Sandbox. Label each branch with the action or condition that distinguishes it.
+- Use `backend` or `external` for RPC/MCP servers. Reserve `messagebus` and the `queue` icon for messaging. Keep distinct secondary write paths, static asset delivery, runtime or PTY processes and process boundaries visible. Group helpers with their owners.
 - Reserve `variant: "security"` for authentication, authorization, external writes and isolation at trust boundaries. For ordinary internal database reads and writes (e.g. Service → D1) and RPC calls, use `variant: "emphasis"` on the primary path and omit `variant` elsewhere. Draw return and relay arrows (e.g. cloud gateway → tunnel) and show the subprocesses that enforce isolation.
 
 ### Deployment ownership
@@ -103,13 +105,16 @@ For a schema-first ERD with more than 8 tables or 50 fields, start the complete-
 
 ## Workflow
 
-For a fresh Workflow use schema v2 and `layout.mode: "auto"`. Supply `mainPath` when the evidence shows a clear primary route. Branch each independent exception from the step that triggers it. Every lane holding rejections, errors or failures must set `variant: "exception"` and come last, never between processing and storage. Use `type: "security"` for every 4xx, 5xx or rejection card, never green `backend`. Give every transition edge a brief action or condition `label`.
+For a fresh Workflow use schema v2 and `layout.mode: "auto"`. Supply `mainPath` when the evidence shows a clear primary route. Branch each independent exception from the step that triggers it. Give every transition edge a brief action or condition `label`.
 
 Let the compiler place the steps. Omit `col` and `meta.viewBox` so it can measure the real footprint. Do not add empty canvas just to satisfy a viewport ratio. Preserve supplied fixed geometry and v1 sources.
 
 Choose lanes by responsibility or meaningful phase. Keep local exits with their phase where possible. Avoid one lane per step. Keep rejection, cancellation, rollback and recovery paths distinct.
 
-- Put `variant: "exception"` lanes last (`EX`), below all main-path lanes. Use `variant: "emphasis"` between consecutive `mainPath` steps for a green primary route. For rejections, 4xx/5xx and other failures, use `type: "security"` on nodes and `role: "error"` with `variant: "security"` (dashed) on edges. Link retries to the step they resume or explain the return in a summary card.
+- Mark every edge between consecutive `mainPath` steps with `variant: "emphasis"`. Give every failure edge `role: "error"` and `variant: "security"`.
+- Put rejection and failure lanes last (`EX`), below all main-path lanes, with `variant: "exception"`. Use `type: "security"` for rejections, 4xx/5xx and other failures.
+- Connect each fallback, retry or recovery step to the step it resumes or feeds. Only a clearly labeled terminal outcome may have no outgoing edge.
+- Match `type` to the actual role. Use `backend` for internal parsers and decoders, `database` for a SQLite index and `external` for actors outside the system.
 - If a default legend name does not fit the steps, set `meta.legend.entries.<kind>.label` (e.g. “Agent logic” for planners and routers). Use edge labels for actions or conditions without repeating the destination card’s title.
 
 For a column-based [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), connect the main steps in order in the same lane and column. Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic so the compiler can space the steps and arrows.
@@ -138,7 +143,9 @@ Omit optional `row` values on a first draft. Always mark the primary data path w
 
 Assign each node to one of 2 to 5 stages. Pin a row (0–4) only for a required order. Draw verified fallbacks, such as a failed write redirecting data to another destination.
 
-- Match nodes to stage labels. Keep the caller, auth checks and rejections out of Storage. Show verified flows from the caller’s identity to each guarded write and from stored data to its readers.
+- Name nodes for the service, operation, store or view that handles the data. Put payload names on flows. Place each node in the stage where it runs, stores data or renders output.
+- Keep CJK–ASCII spacing consistent (`MCP 服务`, `Codex 输出`).
+- Keep the caller, auth checks and rejections out of Storage. Show verified flows from the caller’s identity to each guarded write and from stored data to its readers.
 
 Follow the [Dataflow canvas and showcase defaults](authoring-contract.md#dataflow). Adjacent stage centres sit 215px apart and default nodes are 112px wide, leaving about 100px between them, so keep a flow label within about 17 text units, counting CJK as two, and move further detail into a card. Add dimensions or route controls for supplied geometry or a measured constraint.
 
@@ -146,7 +153,7 @@ Keep single-line node sublabels short, especially in the first stage, where auto
 
 For Dataflow lineage, work backward from every requested output to the values its producer actually consumes. A transformation that combines a raw payload with derived configuration receives a separate labelled input for each; each upstream node may forward only values it actually outputs. Use `database` for an evidenced storage endpoint, naming the file or store. Represent a computed in-memory result through its producing `backend` operation and name the resulting fields in its label or sublabel.
 
-- Use one `database` node per distinct store for both reads and writes. Give every flow a non-empty `label`. Use `default` (or omit `variant`) for ordinary dependencies, returns, fallbacks and conditional or empty branches. Use `emphasis` for primary data and `security` for verified policy/PII flows. Reserve `variant: "dashed"` for async or batch flows. For a user-requested convention, make `meta.legend.entries.<variant>.label` describe every flow using that variant, following the [legend contract](authoring-contract.md#legend-contract).
+- Use one `database` node per distinct store for both reads and writes. Give every flow a non-empty `label`. Use `default` (or omit `variant`) for ordinary dependencies, returns, fallbacks and conditional or empty branches. Use `emphasis` for primary data and `security` for verified policy checks such as authorization, quotas or PII handling. Reserve `variant: "dashed"` for async, event or batch flows. For a user-requested convention, make `meta.legend.entries.<variant>.label` describe every flow using that variant, following the [legend contract](authoring-contract.md#legend-contract).
 
 ## Lifecycle
 
