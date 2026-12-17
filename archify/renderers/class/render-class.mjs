@@ -83,7 +83,8 @@ let graphemeSegmenter;
 const CLASS_CONNECTOR = { radius: CONNECTOR_CORNER_RADIUS, clamp: CONNECTOR_CORNER_CLAMP };
 const CLASS_BUS_CONNECTOR = { radius: CONNECTOR_CORNER_RADIUS, clamp: CONNECTOR_CORNER_CLAMP.segment };
 const CLASS_BASE_CONNECTOR = { radius: 8, clamp: 0.5 };
-const CLASS_AUTHORED_CORNER_POLICIES = [CLASS_CONNECTOR, { radius: 10, clamp: CONNECTOR_CORNER_CLAMP }, CLASS_BASE_CONNECTOR];
+const CLASS_CORNER_POLICIES = [CLASS_CONNECTOR, { radius: 10, clamp: CONNECTOR_CORNER_CLAMP }, CLASS_BASE_CONNECTOR];
+const CLASS_BUS_CORNER_POLICIES = [CLASS_BUS_CONNECTOR, { radius: 10, clamp: CONNECTOR_CORNER_CLAMP.segment }, CLASS_BASE_CONNECTOR];
 
 function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cells, headerGrowth, compactGap, foldLabels = false }) {
   const locale = cd.meta.locale;
@@ -691,6 +692,9 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     function cornerPolicy(relationship) {
       return cornerPolicies.get(relationship) ?? (busPaths.has(relationship) ? CLASS_BUS_CONNECTOR : CLASS_CONNECTOR);
     }
+    function cornerPolicyLadder(relationship) {
+      return busPaths.has(relationship) ? CLASS_BUS_CORNER_POLICIES : CLASS_CORNER_POLICIES;
+    }
     function connectorPathFor(relationship, points) {
       const { radius, clamp } = cornerPolicy(relationship);
       return connectorPath(points, radius, clamp);
@@ -707,9 +711,9 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       const route = router.pathFor(relationship);
       return cornerPolicies.has(relationship) ? { points: route.points, d: connectorPathFor(relationship, route.points) } : route;
     }
-    function resolveAuthoredCornerPolicies() {
-      const authored = routable.filter(relationship => relationship.via?.length && !busPaths.has(relationship));
-      if (!authored.length) return;
+    function resolveCornerPolicies() {
+      const candidates = routable.filter(relationship => pathFor(relationship).points.length > 2);
+      if (!candidates.length) return;
       const pointsFor = relationship => pathFor(relationship).points;
       const base = new Map(routable.map(relationship => [relationship, prepareCrossingPath(connectorPathSegments(
         pointsFor(relationship), CLASS_BASE_CONNECTOR.radius, CLASS_BASE_CONNECTOR.clamp))]));
@@ -728,17 +732,21 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
         }
         return pairs;
       };
-      for (let step = 0; step <= CLASS_AUTHORED_CORNER_POLICIES.length * authored.length; step += 1) {
+      for (let step = 0; step < candidates.length * (CLASS_CORNER_POLICIES.length - 1); step += 1) {
         const pairs = conflicts();
         if (!pairs.length) return;
-        const target = authored.find(relationship => cornerPolicy(relationship) !== CLASS_BASE_CONNECTOR
-          && pairs.some(([left, right]) => left === relationship || right === relationship));
+        const target = candidates.find(relationship => {
+          const ladder = cornerPolicyLadder(relationship);
+          const index = ladder.indexOf(cornerPolicy(relationship));
+          return index >= 0 && index < ladder.length - 1
+            && pairs.some(([left, right]) => left === relationship || right === relationship);
+        });
         if (!target) return;
-        const index = CLASS_AUTHORED_CORNER_POLICIES.indexOf(cornerPolicy(target));
-        cornerPolicies.set(target, CLASS_AUTHORED_CORNER_POLICIES[index + 1]);
+        const ladder = cornerPolicyLadder(target);
+        cornerPolicies.set(target, ladder[ladder.indexOf(cornerPolicy(target)) + 1]);
       }
     }
-    resolveAuthoredCornerPolicies();
+    resolveCornerPolicies();
     // A bus drop leaves the subtype's top and the trunk enters the supertype's
     // bottom; every other relationship keeps the router's resolved sides.
     function connectionEndpointSide(relationship, endpoint) {
