@@ -43,6 +43,20 @@ function relationshipPaths(svg) {
     .filter((attributes) => attributes['data-edge-from']);
 }
 
+function quadraticRadii(d) {
+  const tokens = d.trim().split(/\s+/);
+  const radii = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (tokens[index] !== 'Q') continue;
+    radii.push(Math.round(Math.hypot(
+      Number(tokens[index + 3]) - Number(tokens[index + 1]),
+      Number(tokens[index + 4]) - Number(tokens[index + 2]),
+    ) * 100) / 100);
+    index += 4;
+  }
+  return radii;
+}
+
 function typeBoxes(svg) {
   const boxes = new Map();
   for (const match of svg.matchAll(/data-node-id="([a-z_]+)"[\s\S]{0,600}?<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="[\d.]+" class="c-[a-z]+ cl-type"/g)) {
@@ -794,9 +808,74 @@ test('class: implementations of one supertype share a hierarchy bus and a single
     assert.equal(path['marker-start'], 'url(#cl-triangle-start)');
   }
   assert.match(svg, /<marker id="cl-triangle-start"[^>]*orient="auto-start-reverse"/);
+  const junctions = [...svg.matchAll(/<circle\b[^>]*\bdata-connector-junction="branch"[^>]*>/g)].map((match) => attrs(match[0]));
+  assert.equal(junctions.length, 1);
+  assert.deepEqual(junctions[0]['data-junction-keys'].split(' ').sort(),
+    realizations.map((path) => path['data-edge-key']).sort());
   // `col: 1.5` centres the supertype over its two subtypes, so the bus is symmetric.
   const centre = (box) => box.x + box.width / 2;
   assert.ok(Math.abs(centre(gateway) - (centre(boxes.get('card_gateway')) + centre(boxes.get('wallet_gateway'))) / 2) < 0.5);
+});
+
+test('class: connectors round long runs at 12px and clamp short terminal segments', async () => {
+  const bus = (gap) => ({
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Connector corners' },
+    types: [
+      { id: 'base', label: 'Base', kind: 'interface', pos: [200, 40], width: 180 },
+      { id: 'left', label: 'Left', kind: 'class', pos: [80, 84 + gap], width: 180 },
+      { id: 'right', label: 'Right', kind: 'class', pos: [420, 84 + gap], width: 180 },
+    ],
+    relationships: [
+      { from: 'left', to: 'base', kind: 'realization' },
+      { from: 'right', to: 'base', kind: 'realization' },
+    ],
+  });
+  const full = await render(bus(84));
+  assert.equal(full.status, 0, full.stderr);
+  const fullPaths = relationshipPaths(full.svg);
+  assert.equal(fullPaths.length, 2);
+  for (const path of fullPaths) assert.deepEqual(quadraticRadii(path.d), [12, 12]);
+
+  const clamped = await render(bus(40));
+  assert.equal(clamped.status, 0, clamped.stderr);
+  for (const path of relationshipPaths(clamped.svg)) {
+    assert.deepEqual(quadraticRadii(path.d), [9.6, 5]);
+  }
+
+  const ordinary = await render({
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Routed corner' },
+    types: [
+      { id: 'a', label: 'Alpha', kind: 'class', pos: [40, 40], width: 180 },
+      { id: 'b', label: 'Beta', kind: 'class', pos: [400, 144], width: 180 },
+    ],
+    relationships: [
+      { from: 'a', to: 'b', kind: 'association', fromSide: 'bottom', toSide: 'top', via: [[130, 120], [490, 120]] },
+    ],
+  });
+  assert.equal(ordinary.status, 0, ordinary.stderr);
+  assert.deepEqual(quadraticRadii(relationshipPaths(ordinary.svg)[0].d), [12, 6]);
+});
+
+test('class: relationship labels use the shared pill plate and keep their measured box', async () => {
+  const { status, stderr, svg } = await render(small);
+  assert.equal(status, 0, stderr);
+  const labels = [...svg.matchAll(/<g data-detail="context"[^>]*data-class-relationship="[^"]+"[^>]*>\s*<rect ([^>]*)\/>\s*<text ([^>]*)>([\s\S]*?)<\/text>/g)];
+  assert.equal(labels.length, small.relationships.filter((relationship) => relationship.label).length);
+  for (const [, rectTag, textTag, content] of labels) {
+    const rect = attrs(rectTag);
+    const text = attrs(textTag);
+    const label = content.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+    assert.equal(rect.class, 'c-mask c-pill c-pill-default');
+    assert.equal(rect.height, '14');
+    assert.equal(Number(rect.rx), 7);
+    const expectedWidth = Math.max(30, textUnits(label) * Number(text['font-size']) * 0.62 + 10);
+    assert.ok(Math.abs(Number(rect.width) - expectedWidth) < 1e-6, `${label}: ${rect.width} vs ${expectedWidth}`);
+  }
+  assert.doesNotMatch(svg, /cl-label-box/);
 });
 
 test('class: half columns remain placeable without occupied integer neighbours', async () => {

@@ -46,6 +46,27 @@ function interleavedHierarchy() {
   return document;
 }
 
+function junctionDots(svg) {
+  return [...svg.matchAll(/<circle\b[^>]*\bdata-connector-junction="[^"]*"[^>]*>/g)].map((match) => attrs(match[0]));
+}
+
+function busJunctionDocument(gap) {
+  return {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Hierarchy bus junction' },
+    types: [
+      { id: 'base', label: 'Base', kind: 'interface', pos: [200, 40], width: 180 },
+      { id: 'left', label: 'Left', kind: 'class', pos: [80, 84 + gap], width: 180 },
+      { id: 'right', label: 'Right', kind: 'class', pos: [420, 84 + gap], width: 180 },
+    ],
+    relationships: [
+      { id: 'left_realizes', from: 'left', to: 'base', kind: 'realization' },
+      { id: 'right_realizes', from: 'right', to: 'base', kind: 'realization' },
+    ],
+  };
+}
+
 function run(args, cwd) {
   const result = spawnSync(process.execPath, [cli, ...args], {
     cwd, encoding: 'utf8', timeout: 20_000,
@@ -222,6 +243,99 @@ test('class: a separate storage hierarchy keeps its bus while another hierarchy 
       '独立的同类总线不应因别处的线路冲突而拆散');
     assert.deepEqual(storage[0].points.at(-1), storage[1].points.at(-1));
   }
+});
+
+test('class: a hierarchy bus draws a junction at its divergence keyed by the rendered paths', (t) => {
+  const { svg, routes } = render(t, busJunctionDocument(84), 'standard');
+  const dots = junctionDots(svg);
+  assert.equal(dots.length, 1);
+  const [dot] = dots;
+  assert.equal(dot['data-connector-junction'], 'branch');
+  assert.equal(dot.class, 'cl-junction');
+  assert.equal(dot.stroke, 'var(--mask)');
+  assert.deepEqual(dot['data-junction-keys'].split(' ').sort(),
+    routes.map((route) => route.attrs['data-edge-key']).sort());
+  assert.deepEqual(routes.map((route) => route.attrs['data-class-bus']), ['base', 'base']);
+  assert.equal(dot['data-junction-vertex'], '290 126');
+  assert.equal(dot['data-junction-back'], '0 1');
+  assert.deepEqual([Number(dot.cx), Number(dot.cy)], [290, 114]);
+  assert.match(svg, /svg\[data-class-ui\] \[data-connector-junction\]\.cl-junction \{ fill: var\(--arrow\); \}/);
+  const junctionAt = svg.indexOf('data-graph-role="connector-junctions"');
+  assert.ok(junctionAt > svg.indexOf('data-class-bus="base"'), 'junctions follow the relationship paths');
+  assert.ok(junctionAt < svg.indexOf('data-node-id='), 'junctions precede the types');
+});
+
+test('class: a single generalization and a stem under the triangle draw no junction', (t) => {
+  const single = busJunctionDocument(84);
+  single.relationships = single.relationships.slice(0, 1);
+  assert.equal(junctionDots(render(t, single, 'standard').svg).length, 0);
+  for (const gap of [40, 54]) {
+    assert.equal(junctionDots(render(t, busJunctionDocument(gap), 'standard').svg).length, 0, `gap ${gap}`);
+  }
+});
+
+test('class: ordinary shared-port routes and mixed kinds draw no junction', (t) => {
+  const fields = Array.from({ length: 6 }, (_, index) => ({ name: `field${index}`, type: 'string' }));
+  const shared = {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Ordinary shared stem' },
+    types: [
+      { id: 'a', label: 'Alpha', kind: 'class', pos: [160, 130], width: 180, attributes: fields },
+      { id: 'b', label: 'Beta', kind: 'class', pos: [700, 60], width: 180, attributes: fields },
+      { id: 'c', label: 'Gamma', kind: 'class', pos: [700, 320], width: 180, attributes: fields },
+    ],
+    relationships: [
+      { id: 'a_b', from: 'a', to: 'b', kind: 'dependency', fromSide: 'left', toSide: 'left', via: [[120, 212], [120, 142]] },
+      { id: 'a_c', from: 'a', to: 'c', kind: 'dependency', fromSide: 'left', toSide: 'left', via: [[120, 212], [120, 402]] },
+    ],
+  };
+  const { svg, routes } = render(t, shared, 'standard');
+  assert.equal(junctionDots(svg).length, 0);
+  assert.deepEqual(routes[0].points[0], routes[1].points[0], 'ordinary routes may share a departure port');
+  assert.deepEqual(routes[0].points[1], routes[1].points[1], 'ordinary routes may share a stem');
+
+  const mixed = {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Mixed kinds' },
+    types: [
+      { id: 'base', label: 'Base', kind: 'interface', pos: [200, 40], width: 180 },
+      { id: 'left', label: 'Left', kind: 'interface', pos: [80, 168], width: 180 },
+      { id: 'right', label: 'Right', kind: 'class', pos: [420, 168], width: 180 },
+    ],
+    relationships: [
+      { id: 'left_extends', from: 'left', to: 'base', kind: 'inheritance' },
+      { id: 'right_realizes', from: 'right', to: 'base', kind: 'realization' },
+    ],
+  };
+  assert.equal(junctionDots(render(t, mixed, 'standard').svg).length, 0);
+});
+
+test('class: a wide hierarchy bus keys every junction by rendered members only', (t) => {
+  const count = 12;
+  const document = {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Wide hierarchy bus' },
+    types: [
+      { id: 'base', label: 'Base', kind: 'interface', row: 0, col: (count - 1) / 2 },
+      ...Array.from({ length: count }, (_, index) => ({ id: `leaf${index}`, label: `Leaf ${index}`, kind: 'class', row: 1, col: index })),
+    ],
+    relationships: Array.from({ length: count }, (_, index) => ({
+      id: `leaf${index}_realizes`, from: `leaf${index}`, to: 'base', kind: 'realization',
+    })),
+  };
+  const { svg, routes } = render(t, document, 'standard');
+  const renderedKeys = new Set(routes.map((route) => route.attrs['data-edge-key']));
+  const dots = junctionDots(svg);
+  assert.ok(dots.length > 1);
+  for (const dot of dots) {
+    const keys = dot['data-junction-keys'].split(' ').filter(Boolean);
+    assert.ok(keys.length >= 2);
+    assert.ok(keys.every((key) => renderedKeys.has(key)), dot['data-junction-keys']);
+  }
+  assert.ok(dots.some((dot) => dot['data-junction-keys'].split(' ').filter(Boolean).length === routes.length));
 });
 
 for (const [control, emptyVia] of ['via', 'sides', 'route', 'labelAt']
