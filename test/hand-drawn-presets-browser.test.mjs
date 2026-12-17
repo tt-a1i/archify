@@ -263,6 +263,8 @@ test('Hand-drawn presets render deterministically, preserve semantics/isolation/
   const treeResult = await evalJs(`(async () => {
     await document.fonts.ready;
     if (document.documentElement.getAttribute('data-theme') !== 'light') Archify.theme.toggle();
+    const classicJunctions = [...document.querySelectorAll('svg circle[data-junction-keys]')]
+      .map((dot) => [dot.getAttribute('cx'), dot.getAttribute('cy')]);
     Archify.preset.apply('playbook');
     const rootLabel = document.querySelector('.tree-hue-root .tree-label');
     const stack = document.querySelector('[data-tree-stack]');
@@ -276,10 +278,12 @@ test('Hand-drawn presets render deterministically, preserve semantics/isolation/
     const reviewLabel = getComputedStyle(rootLabel).fill;
     root.removeAttribute('data-change-context');
     Archify.preset.apply('sketch');
+    const sketchJunctions = [...document.querySelectorAll('svg circle[data-junction-keys]')]
+      .map((dot) => [dot.getAttribute('cx'), dot.getAttribute('cy')]);
     const toggleBtn = document.querySelector('[data-tree-toggle]');
     if (toggleBtn) toggleBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     const floatingPasses = document.querySelectorAll('svg [data-sketch-edge-pass]').length;
-    return { fill, reviewFill, reviewLabel, stackOpacity, floatingPasses };
+    return { fill, reviewFill, reviewLabel, stackOpacity, floatingPasses, classicJunctions, sketchJunctions };
   })()`);
   assert.equal(treeResult.fill, 'rgb(17, 24, 39)', 'Tree root label uses dark ink on light Playbook card');
   assert.notEqual(treeResult.reviewLabel, treeResult.reviewFill, 'Change-review root label remains visible on the preserved native fill');
@@ -287,6 +291,9 @@ test('Hand-drawn presets render deterministically, preserve semantics/isolation/
     assert.equal(treeResult.stackOpacity, '0', 'Tree decorative stack shadow hides under hand-drawn preset');
   }
   assert.equal(treeResult.floatingPasses, 0, 'Tree branches emit no floating second-pass edges on collapse');
+  assert.ok(treeResult.classicJunctions.length > 0, 'Tree fixture has junction dots');
+  assert.notDeepEqual(treeResult.sketchJunctions, treeResult.classicJunctions,
+    'Tree junction dots still follow their redrawn branch geometry in Sketch mode');
 
   // 8. Class diagram preserves marker-start inheritance bus direction & skips solid second pass on .cl-dashed
   const loadedClass = browser.cdp.waitFor('Page.loadEventFired', session, 20000);
@@ -294,15 +301,27 @@ test('Hand-drawn presets render deterministically, preserve semantics/isolation/
   await loadedClass;
   const classResult = await evalJs(`(async () => {
     await document.fonts.ready;
+    const beforeJunctions = [...document.querySelectorAll('svg circle[data-junction-keys]')]
+      .map((dot) => [dot.getAttribute('cx'), dot.getAttribute('cy')]);
     const beforeMarkerStart = [...document.querySelectorAll('svg path[marker-start]')].map((p) => p.getAttribute('d'));
     Archify.preset.apply('sketch');
     const afterMarkerStart = [...document.querySelectorAll('svg path[marker-start]')].map((p) => p.getAttribute('d'));
+    const afterJunctions = [...document.querySelectorAll('svg circle[data-junction-keys]')]
+      .map((dot) => [dot.getAttribute('cx'), dot.getAttribute('cy')]);
     const dashedSecondPasses = [...document.querySelectorAll('svg path.cl-dashed')]
       .filter((p) => p.nextElementSibling && p.nextElementSibling.hasAttribute('data-sketch-edge-pass')).length;
-    return { count: beforeMarkerStart.length, preserved: JSON.stringify(beforeMarkerStart) === JSON.stringify(afterMarkerStart), dashedSecondPasses };
+    return {
+      count: beforeMarkerStart.length,
+      preserved: JSON.stringify(beforeMarkerStart) === JSON.stringify(afterMarkerStart),
+      dashedSecondPasses,
+      junctionCount: beforeJunctions.length,
+      junctionsStable: JSON.stringify(beforeJunctions) === JSON.stringify(afterJunctions),
+    };
   })()`);
   assert.equal(classResult.preserved, true, 'Class diagram marker-start bus geometry stays intact (not inverted)');
   assert.equal(classResult.dashedSecondPasses, 0, 'Class diagram .cl-dashed edges never receive a solid second pass');
+  assert.ok(classResult.junctionCount > 0, 'Class fixture has hierarchy-bus junction dots');
+  assert.equal(classResult.junctionsStable, true, 'Class hierarchy-bus junction dots stay on their unchanged paths in Sketch mode');
 
   // 9. Waterfall timing bars preserve parent-span / solid / incomplete semantics untouched
   const loadedWf = browser.cdp.waitFor('Page.loadEventFired', session, 20000);
