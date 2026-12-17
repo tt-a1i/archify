@@ -181,7 +181,7 @@ test('Dataflow database node facts are interactive while flow variants stay visu
 test('Issue #52 dataflow and lifecycle reproductions publish truthful default legends', async () => {
   const dataflow = canonicalSvg(await render('dataflow', FIXTURES.dataflow));
   assert.deepEqual(attrValues(dataflow, 'data-legend-semantic-kind'), ['default']);
-  assert.doesNotMatch(dataflow, /policy \/ guard|async \/ event|primary data|data store/i);
+  assert.doesNotMatch(dataflow, /policy gate|async event|primary data|data store/i);
   assert.doesNotMatch(dataflow, /data-legend-bridge|data-legend-kind=/);
 
   const lifecycle = canonicalSvg(await render('lifecycle', FIXTURES.lifecycle));
@@ -696,4 +696,42 @@ test('an ERD legend height repair preserves domain captions on the canvas', asyn
   delete doc.meta.viewBox;
   const clipped = failedDiagnostic(await validateFailure('erd', doc), 'erd/domain-not-drawn');
   assert.match(clipped.message, /exceeds the widest readable automatic canvas/);
+});
+
+test('fixed 720px English dataflow keeps all five legend entries on one row', async () => {
+  const allKinds = ['emphasis', 'security', 'dashed', 'database', 'default'];
+  const explicitDoc = {
+    schema_version: 1,
+    diagram_type: 'dataflow',
+    meta: { title: 'Fixed 720 explicit', locale: 'en', viewBox: [720, 400], legend: { mode: 'all' } },
+    stages: [{ label: 'Input' }, { label: 'Store' }],
+    nodes: [
+      { id: 'in', type: 'backend', label: 'In', stage: 0, row: 0 },
+      { id: 'db', type: 'database', label: 'DB', stage: 1, row: 0 },
+    ],
+    flows: [{ from: 'in', to: 'db', label: 'sync', variant: 'dashed', route: 'straight' }],
+  };
+  assert.deepEqual(legendKinds(await render('dataflow', explicitDoc)), allKinds);
+
+  const implicitDoc = {
+    schema_version: 1,
+    diagram_type: 'dataflow',
+    meta: { title: 'Fixed 720 implicit', locale: 'en', viewBox: [720, 400] },
+    stages: [{ label: 'Input' }, { label: 'Process' }, { label: 'Store' }],
+    nodes: [
+      { id: 'in0', type: 'backend', label: 'In A', stage: 0, row: 0 },
+      { id: 'in1', type: 'backend', label: 'In B', stage: 0, row: 1 },
+      { id: 'm0', type: 'backend', label: 'Mid A', stage: 1, row: 0 },
+      { id: 'm1', type: 'backend', label: 'Mid B', stage: 1, row: 1 },
+      { id: 'db', type: 'database', label: 'DB', stage: 2, row: 0 },
+      { id: 'out', type: 'backend', label: 'Out', stage: 2, row: 1 },
+    ],
+    flows: [
+      { from: 'in0', to: 'm0', label: 'p', variant: 'emphasis', route: 'straight' },
+      { from: 'in1', to: 'm1', label: 's', variant: 'security', route: 'straight' },
+      { from: 'm0', to: 'db', label: 'd', variant: 'dashed', route: 'straight' },
+      { from: 'm1', to: 'out', label: 'n', route: 'straight' },
+    ],
+  };
+  assert.deepEqual(legendKinds(await render('dataflow', implicitDoc)), allKinds);
 });
