@@ -32,8 +32,22 @@ export function createFinishedRouteRepairs({
   // steal a later route's corridor or change an authored route's fallback.
   function simplifyFinishedRoutes(viewBox, borders, accept, detachedLabels, shouldConsider = () => true) {
     const entries = routedEntries();
-    const frameRuns = points => borders.flatMap(border => [...closeParallelRuns(points, [border.start, border.end], 8)]
-      .filter(run => run.overlap >= 8));
+    // A long vertical bypass that continues beyond the side wall needs
+    // room for its caption. Keep the ordinary gap for internal lanes.
+    const frameRuns = (points, widenExits = false) => borders.flatMap(({ start, end }) => {
+      const runs = [];
+      const gap = widenExits && start[0] === end[0] ? 2 * READABLE_FRAME_GAP : 8;
+      for (const run of closeParallelRuns(points, [start, end], gap)) {
+        const { index, overlap, separation } = run;
+        if (gap > 8 && overlap >= 2 * gap
+            && Math.abs(points[index][1] - points[index + 1][1]) > overlap + READABLE_FRAME_GAP) {
+          runs.push(run);
+        }
+        // Retain the original repair when neither outer lane fits.
+        if (overlap >= 8 && Math.abs(separation) < 8) runs.push({ ...run, gap: 8 });
+      }
+      return runs;
+    });
     const compositionBudget = 48;
     const maxCompositionsPerRoute = 8;
     let compositions = compositionBudget;
@@ -42,7 +56,7 @@ export function createFinishedRouteRepairs({
       if (!compositions) break;
       if (!shouldConsider(entry) || conn.from === conn.to || hasAuthoredRouteGeometry(conn) || hasAuthoredLabelPlacement(conn)
           || [conn.fromSide, conn.toSide].some(side => side && side !== 'auto')) continue;
-      const runs = frameRuns(points);
+      const runs = frameRuns(points, Boolean(conn.label));
       const detached = points.length === 2 ? detachedLabels?.get(conn) : null;
       if (detachedLabels ? !detached : points.length <= 2 && !runs.length) continue;
       const wiggles = jogs(points);
@@ -102,7 +116,9 @@ export function createFinishedRouteRepairs({
       }
       for (const { index, across, separation, gap } of runs) {
         const border = points[index][across] - separation;
-        for (const lane of [border - READABLE_FRAME_GAP, border + READABLE_FRAME_GAP, border - gap, border + gap]) {
+        const lanes = gap > READABLE_FRAME_GAP ? [border - gap, border + gap]
+          : [border - READABLE_FRAME_GAP, border + READABLE_FRAME_GAP, border - gap, border + gap];
+        for (const lane of lanes) {
           add(points.map((point, i) => i === index || i === index + 1 ? withCoordinate(point, across, lane) : point));
         }
       }
