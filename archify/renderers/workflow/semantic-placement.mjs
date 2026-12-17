@@ -184,6 +184,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
   const splitHandoffs = new Set();
   const exceptionExits = new Set();
   const joinRanks = new Map();
+  const beforeStep = new Map();
   if (spine.size && !phases.length) {
     // When several branches end at the same recovery in their own
     // lane, only the recovery needs a new column after the last branch.
@@ -213,7 +214,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       const above = laneIndex.get(destination) < laneIndex.get(step.lane);
       const parents = incoming.get(join) ?? [];
       const siblings = parents.filter(id => !spine.has(id) && byId.get(id)?.lane === step.lane);
-      if (alignHandoffs && above) {
+      if (alignHandoffs && above && siblings.length) {
         // The longer branch straddles the short path before returning.
         if (siblings.some(end => incoming.get(end).some(id =>
           branchParents.get(id) === prior && byId.get(id).lane === step.lane))) {
@@ -222,14 +223,40 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         }
         continue;
       }
-      if (!joinProbe || siblings.length !== 1 || lanes[laneIndex.get(step.lane)]?.variant === 'exception') continue;
+      if (!joinProbe || lanes[laneIndex.get(step.lane)]?.variant === 'exception') continue;
+      if (destination === prior.lane && !siblings.length) {
+        // Two handoffs return to different outcomes. Put the side trip
+        // in one column before the main return closes off its approach.
+        const branches = outgoing.get(prior.id).filter(({ to }) =>
+          branchParents.get(to) === prior && byId.get(to).lane === step.lane);
+        if (branches.length !== 1) continue;
+        const side = branches[0].to;
+        const exits = outgoing.get(side).filter(({ to, role }) => role !== 'return' && !spine.has(to)
+          && byId.get(to)?.lane === prior.lane && incoming.get(to).length === 1 && !outgoing.get(to).length);
+        if (exits.length !== 1) continue;
+        const leaf = exits[0].to;
+        beforeStep.set(step.id, [side, leaf]);
+        joinRanks.set(side, { anchor: prior.id, offset: 1 });
+        joinRanks.set(leaf, { anchor: side, offset: 0 });
+        continue;
+      }
+      if (siblings.length !== 1) continue;
       const [end] = siblings;
       const fork = branchParents.get(end);
-      if (destination === step.lane && parents.length === 2 && fork === prior) {
-        // Two alternatives merge in the same lane. Reserve the column
-        // beneath their fork for the sibling before placing the main step.
-        splitHandoffs.add(step.id);
-        joinRanks.set(end, { anchor: prior.id, offset: 0 });
+      if (destination === step.lane && parents.length === 2) {
+        // Walk back through a short, unambiguous alternative. Start below
+        // the fork and let the lane cursor reserve the rest before the join.
+        const chain = [end];
+        while (chain.length < 3) {
+          const sources = incoming.get(chain[0]);
+          const [parent] = sources;
+          if (sources.length !== 1 || spine.has(parent) || byId.get(parent)?.lane !== step.lane) break;
+          chain.unshift(parent);
+        }
+        if (branchParents.get(chain[0]) !== prior) continue;
+        if (chain.length === 1) splitHandoffs.add(step.id);
+        else beforeStep.set(step.id, chain);
+        joinRanks.set(chain[0], { anchor: prior.id, offset: 0 });
       } else if (above && fork && fork === spine.get(prior.id) && fork.lane === prior.lane
           && outgoing.get(prior.id).some(e => exceptionExits.has(e.to)
             && laneIndex.get(byId.get(e.to).lane) > laneIndex.get(step.lane))) {
@@ -245,8 +272,9 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
   // An exit shared by the two alternatives must see the same parents
   // already placed regardless of the input order of their edges.
   const ordered = joinRanks.size ? [...edges].sort(compareWorkflowEdges) : edges;
+  const path = beforeStep.size ? mainPath.flatMap(id => [...(beforeStep.get(id) ?? []), id]) : mainPath;
   const order = phases.length || spine.size
-    ? new Set([...mainPath, ...ordered.flatMap(edge => [edge.from, edge.to]), ...byId.keys()])
+    ? new Set([...path, ...ordered.flatMap(edge => [edge.from, edge.to]), ...byId.keys()])
     : dependencyOrder(incoming);
   const buckets = new Map([...phases, undefined].map(phase => [phase, []]));
   for (const id of order) if (byId.has(id)) buckets.get(membership.get(id)).push(id);
