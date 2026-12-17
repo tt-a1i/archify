@@ -5,8 +5,8 @@ import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
 export const LABEL_FONT = 10;
 export const NOTE_FONT = 10;
 export const LINE_STEP = 12;
+export const MAX_WRAP_WIDTH = 320;
 const MAX_LINES = 6;
-const MAX_WRAP_WIDTH = 320;
 let words;
 
 // Break at word boundaries, keeping code identifiers, paths and closing

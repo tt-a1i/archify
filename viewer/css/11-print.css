@@ -39,6 +39,43 @@
     --messagebus-stroke:#ea580c;
     --external-fill:    rgba(148, 163, 184, 0.18);
     --external-stroke:  #64748b;
+    --frontend-card-fill: color-mix(in srgb, var(--frontend-stroke) 6%, var(--mask));
+    --backend-card-fill: color-mix(in srgb, var(--backend-stroke) 6%, var(--mask));
+    --database-card-fill: color-mix(in srgb, var(--database-stroke) 5%, var(--mask));
+    --cloud-card-fill: color-mix(in srgb, var(--cloud-stroke) 5%, var(--mask));
+    --security-card-fill: color-mix(in srgb, var(--security-stroke) 5%, var(--mask));
+    --messagebus-card-fill: color-mix(in srgb, var(--messagebus-stroke) 6%, var(--mask));
+    --external-card-fill: color-mix(in srgb, var(--external-stroke) 6%, var(--mask));
+  }
+  /* Printing keeps the dark theme attribute. Override the embedded dark
+     Architecture and Workflow rules on Classic card faces only. */
+  html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-frontend[data-animate="node"] {
+    fill: var(--frontend-card-fill);
+    stroke: var(--frontend-stroke);
+  }
+  html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-backend[data-animate="node"] {
+    fill: var(--backend-card-fill);
+    stroke: var(--backend-stroke);
+  }
+  html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-database[data-animate="node"] {
+    fill: var(--database-card-fill);
+    stroke: var(--database-stroke);
+  }
+  html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-cloud[data-animate="node"] {
+    fill: var(--cloud-card-fill);
+    stroke: var(--cloud-stroke);
+  }
+  html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-security[data-animate="node"] {
+    fill: var(--security-card-fill);
+    stroke: var(--security-stroke);
+  }
+  html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-messagebus[data-animate="node"] {
+    fill: var(--messagebus-card-fill);
+    stroke: var(--messagebus-stroke);
+  }
+  html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-external[data-animate="node"] {
+    fill: var(--external-card-fill);
+    stroke: var(--external-stroke);
   }
   body { background: #ffffff !important; padding: 0; }
   .container { max-width: none; }

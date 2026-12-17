@@ -331,9 +331,7 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       const backend = vars.get('--backend-stroke');
       const node = theme === 'dark'
         ? compileColorMix(`color-mix(in srgb, ${backend} 72%, ${vars.get('--mask')})`)
-        : preset === 'classic'
-          ? compileColorMix(`color-mix(in srgb, ${backend} 42%, ${vars.get('--mask')})`)
-          : backend;
+        : backend;
       const badge = `color-mix(in srgb, ${backend} ${vars.get('--sigil-fill-mix')}, ${vars.get('--mask')})`;
       const icon = `color-mix(in srgb, ${backend} ${vars.get('--sigil-stroke-mix')}, ${vars.get('--text')})`;
       return { preset, theme, background: vars.get('--bg'), node, badge, icon, text: vars.get('--text') };

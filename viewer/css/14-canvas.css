@@ -56,39 +56,53 @@ svg[data-preset="classic"] [data-node-card] > rect:is(.c-mask, [data-animate="no
   rx: 10px;
 }
 svg[data-preset="classic"] [data-node-card] > rect[data-animate="node"] { stroke-width: 1.1px; }
-[data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-frontend,
-svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-frontend {
-  fill: var(--mask);
+/* Auto-theme SVGs switch tokens without a data-theme attribute. Only
+   the animated face takes the wash, leaving masks and final rings alone. */
+svg[data-preset="classic"] [data-node-card] > rect.c-frontend[data-animate="node"] {
+  fill: var(--frontend-card-fill);
+  stroke: var(--frontend-stroke);
+}
+svg[data-preset="classic"] [data-node-card] > rect.c-backend[data-animate="node"] {
+  fill: var(--backend-card-fill);
+  stroke: var(--backend-stroke);
+}
+svg[data-preset="classic"] [data-node-card] > rect.c-database[data-animate="node"] {
+  fill: var(--database-card-fill);
+  stroke: var(--database-stroke);
+}
+svg[data-preset="classic"] [data-node-card] > rect.c-cloud[data-animate="node"] {
+  fill: var(--cloud-card-fill);
+  stroke: var(--cloud-stroke);
+}
+svg[data-preset="classic"] [data-node-card] > rect.c-security[data-animate="node"] {
+  fill: var(--security-card-fill);
+  stroke: var(--security-stroke);
+}
+svg[data-preset="classic"] [data-node-card] > rect.c-messagebus[data-animate="node"] {
+  fill: var(--messagebus-card-fill);
+  stroke: var(--messagebus-stroke);
+}
+svg[data-preset="classic"] [data-node-card] > rect.c-external[data-animate="node"] {
+  fill: var(--external-card-fill);
+  stroke: var(--external-stroke);
+}
+/* The inset final ring keeps its lighter line, separate from the card border. */
+svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-frontend {
   stroke: color-mix(in srgb, var(--frontend-stroke) 42%, var(--mask));
 }
-[data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-backend,
-svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-backend {
-  fill: var(--mask);
+svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-backend {
   stroke: color-mix(in srgb, var(--backend-stroke) 42%, var(--mask));
 }
-[data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-database,
-svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-database {
-  fill: var(--mask);
+svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-database {
   stroke: color-mix(in srgb, var(--database-stroke) 42%, var(--mask));
 }
-[data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-cloud,
-svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-cloud {
-  fill: var(--mask);
+svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-cloud {
   stroke: color-mix(in srgb, var(--cloud-stroke) 42%, var(--mask));
 }
-[data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-security,
-svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-security {
-  fill: var(--mask);
+svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-security {
   stroke: color-mix(in srgb, var(--security-stroke) 42%, var(--mask));
 }
-[data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-messagebus,
-svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-messagebus {
-  fill: var(--mask);
-  stroke: color-mix(in srgb, var(--messagebus-stroke) 42%, var(--mask));
-}
-[data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-external,
-svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-external {
-  fill: var(--mask);
+svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-external {
   stroke: color-mix(in srgb, var(--external-stroke) 42%, var(--mask));
 }
 html[data-preset="classic"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill),

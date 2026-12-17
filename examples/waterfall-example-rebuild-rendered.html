@@ -241,6 +241,15 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --external-fill:    rgba(30, 41, 59, 0.5);
       --external-stroke:  #94a3b8;
 
+      /* Declare both palettes so SVG export probes never inherit the opposite theme. */
+      --frontend-card-fill: var(--frontend-fill);
+      --backend-card-fill: var(--backend-fill);
+      --database-card-fill: var(--database-fill);
+      --cloud-card-fill: var(--cloud-fill);
+      --security-card-fill: var(--security-fill);
+      --messagebus-card-fill: var(--messagebus-fill);
+      --external-card-fill: var(--external-fill);
+
       --toolbar-bg:       rgba(15, 23, 42, 0.8);
       --toolbar-border:   #334155;
       --toolbar-text:     #e2e8f0;
@@ -292,6 +301,16 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --messagebus-stroke: #ea580c;
       --external-fill: rgba(148, 163, 184, 0.18);
       --external-stroke: #64748b;
+
+      /* Classic faces keep at least 3:1 outline and 5.5:1 muted text contrast.
+         Cloud needs a lighter face for the border, database and security for text. */
+      --frontend-card-fill: color-mix(in srgb, var(--frontend-stroke) 6%, var(--mask));
+      --backend-card-fill: color-mix(in srgb, var(--backend-stroke) 6%, var(--mask));
+      --database-card-fill: color-mix(in srgb, var(--database-stroke) 5%, var(--mask));
+      --cloud-card-fill: color-mix(in srgb, var(--cloud-stroke) 5%, var(--mask));
+      --security-card-fill: color-mix(in srgb, var(--security-stroke) 5%, var(--mask));
+      --messagebus-card-fill: color-mix(in srgb, var(--messagebus-stroke) 6%, var(--mask));
+      --external-card-fill: color-mix(in srgb, var(--external-stroke) 6%, var(--mask));
 
       --toolbar-bg:       rgba(255, 255, 255, 0.92);
       --toolbar-border:   #cbd5e1;
@@ -3935,6 +3954,43 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         --messagebus-stroke:#ea580c;
         --external-fill:    rgba(148, 163, 184, 0.18);
         --external-stroke:  #64748b;
+        --frontend-card-fill: color-mix(in srgb, var(--frontend-stroke) 6%, var(--mask));
+        --backend-card-fill: color-mix(in srgb, var(--backend-stroke) 6%, var(--mask));
+        --database-card-fill: color-mix(in srgb, var(--database-stroke) 5%, var(--mask));
+        --cloud-card-fill: color-mix(in srgb, var(--cloud-stroke) 5%, var(--mask));
+        --security-card-fill: color-mix(in srgb, var(--security-stroke) 5%, var(--mask));
+        --messagebus-card-fill: color-mix(in srgb, var(--messagebus-stroke) 6%, var(--mask));
+        --external-card-fill: color-mix(in srgb, var(--external-stroke) 6%, var(--mask));
+      }
+      /* Printing keeps the dark theme attribute. Override the embedded dark
+         Architecture and Workflow rules on Classic card faces only. */
+      html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-frontend[data-animate="node"] {
+        fill: var(--frontend-card-fill);
+        stroke: var(--frontend-stroke);
+      }
+      html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-backend[data-animate="node"] {
+        fill: var(--backend-card-fill);
+        stroke: var(--backend-stroke);
+      }
+      html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-database[data-animate="node"] {
+        fill: var(--database-card-fill);
+        stroke: var(--database-stroke);
+      }
+      html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-cloud[data-animate="node"] {
+        fill: var(--cloud-card-fill);
+        stroke: var(--cloud-stroke);
+      }
+      html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-security[data-animate="node"] {
+        fill: var(--security-card-fill);
+        stroke: var(--security-stroke);
+      }
+      html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-messagebus[data-animate="node"] {
+        fill: var(--messagebus-card-fill);
+        stroke: var(--messagebus-stroke);
+      }
+      html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-external[data-animate="node"] {
+        fill: var(--external-card-fill);
+        stroke: var(--external-stroke);
       }
       body { background: #ffffff !important; padding: 0; }
       .container { max-width: none; }
@@ -5692,39 +5748,53 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       rx: 10px;
     }
     svg[data-preset="classic"] [data-node-card] > rect[data-animate="node"] { stroke-width: 1.1px; }
-    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-frontend,
-    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-frontend {
-      fill: var(--mask);
+    /* Auto-theme SVGs switch tokens without a data-theme attribute. Only
+       the animated face takes the wash, leaving masks and final rings alone. */
+    svg[data-preset="classic"] [data-node-card] > rect.c-frontend[data-animate="node"] {
+      fill: var(--frontend-card-fill);
+      stroke: var(--frontend-stroke);
+    }
+    svg[data-preset="classic"] [data-node-card] > rect.c-backend[data-animate="node"] {
+      fill: var(--backend-card-fill);
+      stroke: var(--backend-stroke);
+    }
+    svg[data-preset="classic"] [data-node-card] > rect.c-database[data-animate="node"] {
+      fill: var(--database-card-fill);
+      stroke: var(--database-stroke);
+    }
+    svg[data-preset="classic"] [data-node-card] > rect.c-cloud[data-animate="node"] {
+      fill: var(--cloud-card-fill);
+      stroke: var(--cloud-stroke);
+    }
+    svg[data-preset="classic"] [data-node-card] > rect.c-security[data-animate="node"] {
+      fill: var(--security-card-fill);
+      stroke: var(--security-stroke);
+    }
+    svg[data-preset="classic"] [data-node-card] > rect.c-messagebus[data-animate="node"] {
+      fill: var(--messagebus-card-fill);
+      stroke: var(--messagebus-stroke);
+    }
+    svg[data-preset="classic"] [data-node-card] > rect.c-external[data-animate="node"] {
+      fill: var(--external-card-fill);
+      stroke: var(--external-stroke);
+    }
+    /* The inset final ring keeps its lighter line, separate from the card border. */
+    svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-frontend {
       stroke: color-mix(in srgb, var(--frontend-stroke) 42%, var(--mask));
     }
-    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-backend,
-    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-backend {
-      fill: var(--mask);
+    svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-backend {
       stroke: color-mix(in srgb, var(--backend-stroke) 42%, var(--mask));
     }
-    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-database,
-    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-database {
-      fill: var(--mask);
+    svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-database {
       stroke: color-mix(in srgb, var(--database-stroke) 42%, var(--mask));
     }
-    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-cloud,
-    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-cloud {
-      fill: var(--mask);
+    svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-cloud {
       stroke: color-mix(in srgb, var(--cloud-stroke) 42%, var(--mask));
     }
-    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-security,
-    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-security {
-      fill: var(--mask);
+    svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-security {
       stroke: color-mix(in srgb, var(--security-stroke) 42%, var(--mask));
     }
-    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-messagebus,
-    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-messagebus {
-      fill: var(--mask);
-      stroke: color-mix(in srgb, var(--messagebus-stroke) 42%, var(--mask));
-    }
-    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-external,
-    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-external {
-      fill: var(--mask);
+    svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-external {
       stroke: color-mix(in srgb, var(--external-stroke) 42%, var(--mask));
     }
     html[data-preset="classic"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill),
@@ -14733,6 +14803,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       var fitCards = svg && svg.hasAttribute('data-reader-fit-cards');
       var widthFirstReading = readerFit === 'width-first';
       var automaticSequence = widthFirstReading && svg.hasAttribute('data-sequence-column-fit');
+      var automaticLifecycle = widthFirstReading && svg.hasAttribute('data-lifecycle-layout');
       var readingScroll = widthFirstReading;
       var measuredHeightFit = readerFit === 'intrinsic-height' || widthFirstReading;
       var frame = 0;
@@ -14986,24 +15057,28 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var rounded = Math.max(Math.ceil(minWidth || 0), Math.round(width));
         var changed = Math.abs(rounded - lastWidth) >= 1;
         lastWidth = rounded;
-        var shellFloor = Math.min(MIN_READER_WIDTH, Math.max(0, window.innerWidth - chromeMetrics().bodyX));
+        var chrome = chromeMetrics();
+        var shellFloor = Math.min(MIN_READER_WIDTH, Math.max(0, window.innerWidth - chrome.bodyX));
         html.style.setProperty('--archify-reader-width', Math.max(rounded, shellFloor) + 'px');
         var railShare = html.getAttribute('data-reader-rail') === 'true' ? RAIL_WIDTH + RAIL_GAP : 0;
-        var diagramWidth = Math.max(1, rounded - railShare - chromeMetrics().diagramX);
+        var diagramWidth = Math.max(1, rounded - railShare - chrome.diagramX);
         // The SVG takes the narrower reading width. With first-screen cards,
         // let the stage follow that SVG's height and leave room for the notes.
         var automaticWidthCap = measuredHeightFit && viewBox && viewBox.width > 0
           ? viewBox.width * MAX_AUTOMATIC_SCALE : 0;
         var capped = automaticWidthCap > 0 && diagramWidth > automaticWidthCap;
         if (capped) diagramWidth = automaticWidthCap;
-        if (capped && !fitBottomCards()) {
+        // The natural SVG already includes the Lifecycle legend. Keep the
+        // dock's measured padding, without centering a short run in empty space.
+        var lifecycleFits = automaticLifecycle && diagramWidth / ratio + chrome.diagramY <= automaticAreaHeight;
+        if (capped && !fitBottomCards() && !lifecycleFits) {
           html.style.setProperty('--archify-diagram-min-height', automaticAreaHeight + 'px');
           html.setAttribute('data-reader-area', 'true');
         } else {
           html.style.removeProperty('--archify-diagram-min-height');
           html.removeAttribute('data-reader-area');
         }
-        if (diagramWidth < Math.max(rounded, shellFloor) - railShare - chromeMetrics().diagramX) {
+        if (diagramWidth < Math.max(rounded, shellFloor) - railShare - chrome.diagramX) {
           html.style.setProperty('--archify-diagram-max-width', diagramWidth + 'px');
           html.setAttribute('data-reader-narrow', 'true');
         } else {
@@ -15234,6 +15309,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       var architecture = diagramType === 'architecture' || (svg && !diagramType && svg.dataset.readerPrimaryText === '14');
       var workflow = diagramType === 'workflow' || (svg && !diagramType && !architecture &&
         Boolean(svg.querySelector('[data-composition-frame-kind="lane"]')));
+      var sequence = diagramType === 'sequence' || (svg && !diagramType && svg.hasAttribute('data-sequence-column-fit'));
+      var checkFirstScreen = architecture || workflow || sequence ||
+        ['class', 'erd', 'tree'].includes(diagramType) ||
+        (svg && !diagramType && svg.matches('[data-class-ui], [data-erd-ui], [data-tree-ui]'));
       var frame = 0;
       var settleFrame = 0;
       var reserve = 0;
@@ -15419,7 +15498,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
         return true;
       }
-      function visibleWorkflowContent(element) {
+      function visibleDiagramContent(element) {
         // Detail levels can hide the entire label group while its children still have bounds.
         for (var part = element; part; part = part.parentElement) {
           var style = window.getComputedStyle(part);
@@ -15432,19 +15511,21 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var lifted = { left: dock.left, right: dock.right, top: dock.top - amount, bottom: dock.bottom - amount };
         // A lifted dock can reach the legend even when its resting slot is clear.
         if (visible(legend) && intersectionArea(lifted, legend.getBoundingClientRect())) return true;
-        if (window.scrollY > 1 || (!architecture && !workflow)) return false;
+        if (window.scrollY > 1 || !checkFirstScreen) return false;
         if (!intersectionArea(lifted, protectedStageRect())) return false;
-        // Measure step bodies and individual labels, leaving empty lane space available.
-        var content = svg.querySelectorAll(workflow
-          ? 'g[data-node-id] > rect, g[data-edge-from] > rect, text'
-          : 'g[data-node-id], g[data-edge-from] > rect, [data-boundary-label]');
+        // Measure cards and labels, leaving empty lanes and segments available.
+        // Sequence activation bars have their own masks at the SVG root.
+        var content = svg.querySelectorAll(architecture
+          ? 'g[data-node-id], g[data-edge-from] > rect, [data-boundary-label]'
+          : 'g[data-node-id] > rect, g[data-edge-from] rect, text' + (sequence ? ', :scope > rect.c-mask' : ''));
         if (Array.from(content).some(function (element) {
-          return intersectionArea(lifted, element.getBoundingClientRect()) > 0 && (!workflow || visibleWorkflowContent(element));
+          return intersectionArea(lifted, element.getBoundingClientRect()) > 0 && visibleDiagramContent(element);
         })) return true;
-        // Transparent hit targets copy the route points but omit data-edge-from.
-        var routes = svg.querySelectorAll(workflow
-          ? 'path[data-edge-from][data-composition-points]'
-          : 'path[data-composition-points]');
+        // Sequence puts the endpoints on the message group. Transparent
+        // hit targets copy the route points but omit data-edge-from.
+        var routes = svg.querySelectorAll(architecture
+          ? 'path[data-composition-points]'
+          : 'path[data-edge-from][data-composition-points], g[data-edge-from] path[data-composition-points]');
         return Array.from(routes).some(function (edge) {
           var matrix = edge.getScreenCTM();
           if (!matrix) return false;
@@ -15464,7 +15545,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
               : pad;
             return segmentReachesDock(start, end, lifted, margin);
           });
-          return reachesDock && (!workflow || visibleWorkflowContent(edge));
+          return reachesDock && visibleDiagramContent(edge);
         });
       }
       function updateLift() {

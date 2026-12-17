@@ -173,6 +173,61 @@ test('main path is one row, loops arc above it and other states sit one row per 
   assert.equal((result.svg.match(/style="fill: none" stroke-width="1"/g) || []).length, 2, 'done and archived are final');
 });
 
+test('a hidden spine note wraps without stretching the step or splitting its trigger', async () => {
+  const step = { id: 'resume', from: 'idle', to: 'running', label: 'Resume', note: 'Restore the pending jobs in their original order' };
+  const finish = { id: 'finish', from: 'running', to: 'done', label: 'Complete the remaining tasks', note: step.note };
+  const { code, stderr, svg } = await render(base({
+    mainPath: ['idle', 'running', 'done'], states: [state('idle', 'neutral'), state('running'), state('done', 'success')],
+    transitions: [step, finish, { from: 'running', to: 'idle', label: 'Pause' }],
+  }));
+  assert.equal(code, 0, stderr);
+  const idle = box(svg, 'idle');
+  assert.ok(box(svg, 'running').x - idle.x - idle.width < 200, 'a short trigger should not need a gap two cards wide');
+  const { markup } = edgeLabels(svg).find(label => label.id === step.id);
+  assert.match(markup, />Resume<\/text>/);
+  assert.ok(edgeLabels(svg).find(label => label.id === finish.id).markup.includes('>' + finish.label + '</text>'),
+    'a visible trigger wider than the note wrap target stays on one line');
+  const note = markup.match(/<text data-detail="fine"[^>]*>([\s\S]*?)<\/text>/)[1];
+  assert.match(note, /<tspan/);
+  assert.equal(note.replace(/<[^>]+>/g, ''), step.note);
+  assertNoCrossings(svg);
+});
+
+test('rollback rows fit within a card height of each other without bending straight exits', async () => {
+  const transitions = [
+    { from: 'init', to: 'run', label: 'Create' }, { from: 'run', to: 'done', label: 'Commit' },
+    { from: 'run', to: 'undo', label: 'Commit failed' },
+    { from: 'undo', to: 'failed', label: 'Restored' }, { from: 'undo', to: 'pending', label: 'Retry' },
+  ];
+  const lifecycle = base({
+    mainPath: ['init', 'run', 'done'],
+    states: [state('init', 'start'), state('run'), state('done', 'success'),
+      state('undo'), state('failed', 'failure'), state('pending', 'waiting')],
+    transitions,
+  });
+  const { code, stderr, svg } = await render(lifecycle);
+  assert.equal(code, 0, stderr);
+  for (const { from, to, label } of transitions) {
+    assert.equal(points(svg, from, to).length, 2, label);
+    assert.ok(svg.includes('>' + label + '</text>'));
+    if (from === 'undo' || to === 'undo') {
+      const upper = box(svg, from);
+      const gap = box(svg, to).y - upper.y - upper.height;
+      assert.ok(gap > 0 && gap <= upper.height, `${label} has a ${gap}px gap`);
+    }
+  }
+  assert.equal((svg.match(/data-lifecycle-final-ring/g) || []).length, 3);
+  assertNoCrossings(svg);
+
+  const note = 'Restore the pending jobs in their original order and preserve the time and owner of the previous attempt.';
+  const detailed = await render({ ...lifecycle, transitions: transitions.map(edge =>
+    edge.from === 'init' || edge.to === 'undo' ? { ...edge, note } : edge) });
+  assert.equal(detailed.code, 0, detailed.stderr);
+  assert.equal(detailed.svg.replace(/<[^>]+>/g, '').split(note).length - 1, 2);
+  for (const { from, to, label } of transitions) assert.equal(points(detailed.svg, from, to).length, 2, label);
+  assertNoCrossings(detailed.svg);
+});
+
 test('parallel backward transitions reserve enough vertical space for both notes', async () => {
   const returns = [
     { id: 'override', from: 'review', to: 'intake', label: 'Revise', note: 'after a manual override' },
@@ -1367,4 +1422,31 @@ test('a folded main path keeps group context, change markers and all transitions
   assert.ok(new Set(mainPath.map(id => box(svg, id).y)).size > 1);
   for (const { from, to } of doc.transitions) assert.equal(allPoints(svg, from, to).length, 1);
   assertNoCrossings(svg);
+});
+
+test('wrapped return notes beside an unlabeled shortcut keep full route clearance', async () => {
+  const doc = base({
+    mainPath: ['queued', 'running', 'done'],
+    states: [state('queued', 'start'), state('running'), state('done', 'success')],
+    transitions: [
+      { from: 'queued', to: 'running', label: 'Start job' },
+      {
+        from: 'running', to: 'done',
+        label: 'Complete the remaining tasks',
+        note: 'Restore the pending jobs in their original order.',
+      },
+      { from: 'queued', to: 'done' },
+      {
+        from: 'done', to: 'queued',
+        label: 'Restore from the last checkpoint',
+        note: 'Restore from the latest snapshot and verify the remaining jobs.',
+      },
+    ],
+  });
+  const { svg, code, stderr } = await render(doc);
+  assert.equal(code, 0, stderr);
+  assert.match(svg, /Restore from the last checkpoint/);
+  assert.match(svg, /verify the remaining jobs\./);
+  assert.equal(allPoints(svg, 'queued', 'done').length, 1);
+  assert.equal(allPoints(svg, 'done', 'queued').length, 1);
 });

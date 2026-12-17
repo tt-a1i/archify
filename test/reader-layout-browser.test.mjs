@@ -444,6 +444,35 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
         assert.equal((await snapshot('legend-size-restored')).legendCorner, true);
       }
     });
+    check('a capped lifecycle fits its stage to the diagram, legend and dock', async ({ scratch, evaluate, load }) => {
+      const input = path.join(scratch, 'run.lifecycle.json');
+      const output = path.join(scratch, 'run.html');
+      fs.writeFileSync(input, JSON.stringify({
+        schema_version: 3, diagram_type: 'lifecycle', meta: { title: 'Run', output: 'run.html' },
+        mainPath: ['run', 'done'],
+        states: [{ id: 'run', label: 'Run', type: 'start' }, { id: 'done', label: 'Done', type: 'success' },
+          { id: 'stop', label: 'Stopped', type: 'neutral' }, { id: 'error', label: 'Failed', type: 'failure' }],
+        transitions: ['done', 'stop', 'error'].map(to => ({ from: 'run', to, label: to })),
+      }));
+      await renderFixture('lifecycle', input, output);
+      await load(output);
+      const layout = await evaluate(`(() => {
+        const stage = document.querySelector('.diagram-container');
+        const svg = stage.querySelector(':scope > svg');
+        const content = svg.getBoundingClientRect();
+        const style = getComputedStyle(stage);
+        const legend = svg.querySelector('[data-legend]').getBoundingClientRect();
+        const dock = stage.querySelector('.diagram-nav').getBoundingClientRect();
+        return {
+          scale: content.width / svg.viewBox.baseVal.width,
+          extra: stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - content.height,
+          clear: legend.bottom <= dock.top && dock.bottom <= innerHeight
+        };
+      })()`);
+      assert.ok(Math.abs(layout.scale - 1.5) < 0.01, 'the reader keeps its enlargement cap');
+      assert.ok(Math.abs(layout.extra) < 1, JSON.stringify(layout));
+      assert.ok(layout.clear, JSON.stringify(layout));
+    });
     check('compact real ERD keeps the normal canvas while SVG enlargement remains capped', async ({ scratch, evaluate, stable, snapshot, load }) => {
       const original = fs.readFileSync(compactErd, 'utf8');
       const uncapped = path.join(scratch, 'compact-table-uncapped-control.html');
