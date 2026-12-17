@@ -5,12 +5,12 @@ import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { architectureGraph, compactRanks, layeredRanks } from './component-ranks.mjs';
 import { placeDependencies } from './dependency-columns.mjs';
 import { routeLayers } from './layered-routing.mjs';
-import { labelStation, tierCards, tierWidth } from './layered-text.mjs';
+import { compactTierWidth, labelStation, tierCards, tierWidth } from './layered-text.mjs';
 import { fanColumns, peerColumns, placePeers, sharedDependencies, sharedRanks } from './peer-columns.mjs';
 
 // Use the same width within a drawing and align card centers within each
 // tier. Only the actual text contributes to a card's height.
-function measure({ components, boundaries = [] }, ranks, pitch, longest, captions) {
+function measure({ components, boundaries = [] }, ranks, pitch, longest, captions, widthOverride) {
   const columns = ranks.flat().map(n => n.x);
   const left = Math.min(...columns);
   const cols = Math.ceil(Math.max(...columns) - left + 1);
@@ -18,7 +18,8 @@ function measure({ components, boundaries = [] }, ranks, pitch, longest, caption
   // ~84 px plus the 28 px start/arrowhead clearance) without forcing detours.
   const gap = cols <= 3 ? Math.max(108, Math.min(194, Math.ceil(longest) + 54))
     : cols === 4 ? 158 : cols === 5 ? 112 : 45;
-  const width = tierWidth(components, Math.floor((1312 - (cols - 1) * gap) / cols / 2) * 2);
+  const budget = Math.floor((1312 - (cols - 1) * gap) / cols / 2) * 2;
+  const width = widthOverride ? Math.min(budget, widthOverride) : tierWidth(components, budget);
   const boxes = tierCards(components, width);
   if (!boxes) return;
   // A direct vertical run needs the whole mask plus the start and tip
@@ -78,9 +79,15 @@ export function layeredPlans(arch) {
   if (!graph) return [];
   const offsets = arch.connections.some(hasAuthoredLabelPlacement);
   const fan = !offsets && fanColumns(graph);
+  const naturalWidth = tierWidth(arch.components);
+  const compactWidth = compactTierWidth(arch.components, naturalWidth);
   function peerPlans(name, columns) {
-    const natural = tierWidth(arch.components);
-    const widths = [...new Set([natural, Math.min(natural, 220), Math.min(natural, 200)])];
+    const widths = [...new Set([
+      naturalWidth,
+      ...(compactWidth ? [compactWidth] : []),
+      Math.min(naturalWidth, 220),
+      Math.min(naturalWidth, 200),
+    ])];
     return widths.map(width => [name + width, () => placePeers(arch, columns, width)]);
   }
   if (fan) return peerPlans('fan-', fan);
@@ -89,17 +96,21 @@ export function layeredPlans(arch) {
   if (arch.connections.length < arch.components.length) return [];
   const plans = [], seen = new Set();
   function add(name, pitch, place) {
-    plans.push([name, () => {
-      const ranks = place();
-      if (!ranks) return;
-      const key = JSON.stringify([pitch, ranks.map(row => row.map(n => [n.id, n.x]))]);
-      if (seen.has(key)) return;
-      seen.add(key);
-      const layout = measure(arch, ranks, pitch, longest, captions);
-      if (!layout) return;
-      const router = routeLayers(layout, arch.connections, arch.boundaries ?? []);
-      if (router) return { boxes: layout.boxes, router };
-    }]);
+    const widths = compactWidth ? [[name, undefined], [name + '-compact', compactWidth]] : [[name, undefined]];
+    let cachedRanks;
+    for (const [planName, widthOverride] of widths) {
+      plans.push([planName, () => {
+        if (cachedRanks === undefined) cachedRanks = place() ?? null;
+        if (!cachedRanks) return;
+        const key = JSON.stringify([widthOverride ?? 'natural', pitch, cachedRanks.map(row => row.map(n => [n.id, n.x]))]);
+        if (seen.has(key)) return;
+        seen.add(key);
+        const layout = measure(arch, cachedRanks, pitch, longest, captions, widthOverride);
+        if (!layout) return;
+        const router = routeLayers(layout, arch.connections, arch.boundaries ?? []);
+        if (router) return { boxes: layout.boxes, router };
+      }]);
+    }
   }
   const longest = Math.max(...arch.connections.map(e => minimumNodeTextWidth(e.label, 11)));
   const captions = arch.connections.filter(edge => edge.label).map(edge => [edge, labelStation(edge, 0).height]);

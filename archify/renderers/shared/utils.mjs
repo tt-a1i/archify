@@ -124,8 +124,6 @@ const SIGIL_SHAPE = {
 // same 16-unit artwork on a 24-unit tile and scale the pair together.
 export const SEMANTIC_SIGIL_SIZE = 11;
 export const SIGIL_BADGE_SIZE = 24;
-// Reserve room beside a brand mark for source evidence.
-export const SOURCE_BADGE_FOOTPRINT = 38;
 
 export function renderSemanticSigil(kind, { x, y, size = SEMANTIC_SIGIL_SIZE, icon, badgeSize } = {}) {
   if (icon === 'none') return '';

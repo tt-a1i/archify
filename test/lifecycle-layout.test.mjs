@@ -12,7 +12,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { nodeLabelLayout } from '../archify/renderers/shared/text-fit.mjs';
-import { SOURCE_BADGE_FOOTPRINT } from '../archify/renderers/shared/utils.mjs';
 import { analyzeSvgPath } from '../archify/renderers/shared/svg-path-analysis.mjs';
 import { prepareCrossingPath, visibleCrossings } from '../archify/renderers/shared/route-crossings.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
@@ -914,21 +913,20 @@ test('only states a reader should notice get a default icon', async () => {
   });
 });
 
-test('source and brand clearance preserves title geometry and stacks context only when needed', () => {
+test('brand clearance preserves title geometry while source metadata never steals visual card width', () => {
   const node = { width: 144, height: 64, label: 'Offline mode', sublabel: 'retry' };
   const fonts = { labelPreferred: 12, labelMinimum: 10, sublabelPreferred: 9, sublabelMinimum: 8 };
   const { rows } = nodeLabelLayout(node, fonts);
   assert.equal(rows.title.length, null);
-  for (const brand of [undefined, 'openai']) {
-    const { rows: { title, sublabel } } = nodeLabelLayout({ ...node, brand }, fonts, { source: true });
-    assert.deepEqual([title.x, title.y, sublabel.y], [rows.title.x, rows.title.y, rows.sublabel.y]);
-    if (brand) assert.ok(sublabel.x < title.x);
-    else assert.equal(sublabel.x, title.x);
-    const right = node.width - SOURCE_BADGE_FOOTPRINT - (brand ? 26 : 0);
-    assert.ok(title.x + title.limit <= right && title.font >= fonts.labelMinimum);
-    assert.ok(title.advance <= title.limit);
-    assert.equal(title.length, brand ? title.limit : null);
-  }
+  // Adding sources leaves card text geometry unchanged because Viewer keeps
+  // source evidence in accessible metadata and Passport rather than card badges.
+  const sourced = nodeLabelLayout({ ...node, sources: [{ path: 'src/offline.ts', line: 12 }] }, fonts);
+  assert.deepEqual(sourced.rows, rows);
+  const branded = nodeLabelLayout({ ...node, brand: 'openai' }, fonts);
+  assert.deepEqual([branded.rows.title.x, branded.rows.title.y, branded.rows.sublabel.y], [rows.title.x, rows.title.y, rows.sublabel.y]);
+  assert.ok(branded.rows.title.x + branded.rows.title.limit <= node.width - 26);
+  assert.ok(branded.rows.title.font >= fonts.labelMinimum);
+  assert.ok(branded.rows.title.advance <= branded.rows.title.limit);
 });
 
 test('a long sublabel gets its full line beside the icon on a crowded main path', async () => {

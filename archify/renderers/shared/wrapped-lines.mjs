@@ -5,7 +5,7 @@ import { esc, textUnits } from './utils.mjs';
 const glyphs = new Intl.Segmenter('und', { granularity: 'grapheme' });
 // Keep identifiers, flags and counts whole. Match the rest at grapheme
 // boundaries, including combining marks and joiners adjacent to ASCII.
-const atom = /(?:\d+(?:\.\d+)?\s*\p{Script=Han}|[-\w]+(?:[./][\w-]+)*|\s+)/uy;
+const atom = /(?:\d+(?:\.\d+)?\s*\p{Script=Han}|[-\w]+(?:[./:][\w-]+)*|\s+)/uy;
 
 function tokens(text, limit, measure, identifiers) {
   const parts = [];
