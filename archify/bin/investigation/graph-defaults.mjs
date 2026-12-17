@@ -55,8 +55,6 @@ export function dataStages(nodes, edges, locale) {
   return { stages, nodes: nodes.map(({ lane, ...n }) => ({ ...n, stage: stage.get(group.get(n.id)) })), flows: edges };
 }
 
-// Default lifelines are 108 px apart. Notes lose 19 px at the start
-// and 11 px at the far end. Allow showcase's 13 px line advance.
 function lineCount(text, size, width) {
   if (!text) return 0;
   let count = 1, used = 0;
@@ -69,8 +67,9 @@ function lineCount(text, size, width) {
   return count;
 }
 
-export function sequenceMessages(nodes, edges) {
-  const positions = new Map(nodes.map((n, i) => [n.id, i]));
+// Retain the previous schedule for pinned timelines. Numeric phase and
+// activation bounds can refer to these times even when messages omit y.
+function looseMessages(positions, edges) {
   let y = 180;
   return edges.map(edge => {
     const span = Math.abs(positions.get(edge.to) - positions.get(edge.from));
@@ -81,4 +80,30 @@ export function sequenceMessages(nodes, edges) {
     y += notes ? 42 + notes * 13 : 36;
     return message;
   });
+}
+
+export function sequenceMessages(nodes, edges, { meta = {}, segments, activations } = {}) {
+  // Partial timing remains a native schema error. Never move a supplied time.
+  if (edges.some(edge => edge.y !== undefined)) return edges;
+  const positions = new Map(nodes.map((n, i) => [n.id, i]));
+  if (meta.column_fit === 'fixed' || meta.viewBox || segments?.length || activations?.length) return looseMessages(positions, edges);
+
+  // A conservative spread pitch: the narrowest automatic canvas less the
+  // outer margins, with an 86px card and 16px gutter as the lower bound.
+  const width = nodes.length <= 3 ? 560 : 920;
+  const lane = Math.max(86 + 16, Math.floor((width - 62 - 40) / nodes.length));
+  const messages = [];
+  let y = 180;
+  for (const [i, edge] of edges.entries()) {
+    const span = Math.abs(positions.get(edge.to) - positions.get(edge.from));
+    // Showcase captions occupy one row even when wider than the arrow.
+    if (i && minimumNodeTextWidth(edge.label, 11) + 12 > span * lane) y += 6;
+    messages.push({ ...edge, y });
+    // Notes wrap inside one lane with 19px and 11px insets. A single
+    // line needs 22px below the arrow and 22px above the next caption.
+    // Retain the larger allowance for uncertain word and URL breaks.
+    const lines = lineCount(edge.note, 8.5, lane - 30);
+    y += lines > 1 ? 42 + lines * 13 : lines ? 44 : 30;
+  }
+  return messages;
 }

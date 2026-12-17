@@ -1582,6 +1582,11 @@ test('draft directs graph authors to compact build or full native finalize witho
   assert.match(result.stdout, /build --session .* --patch workflow.json/);
   assert.doesNotMatch(result.stdout, /return save|candidate/);
   const text = fs.readFileSync(result.stdout.match(/^Evidence: (.+)$/m)[1], 'utf8');
+  const opening = text.slice(0, 600);
+  assert.match(opening, /untrusted/i);
+  assert.match(opening, /complete behavior/i);
+  assert.match(opening, /sublabel/);
+  assert.match(opening, /cards/);
   assert.match(text, /### E\d+ main.ts:2-5[\s\S]+4:  return save/);
   assert.match(text, /Q2 save — E/);
   const session = result.stdout.match(/^Session: (.+)$/m)[1];
@@ -1769,8 +1774,16 @@ test('compact examples compile for all graph types and respect authored message 
       assert.ok(graph.messages.every(({ y }, i) => y >= 160 && (!i || y > graph.messages[i - 1].y)));
       input.messages[0].y = 180;
       assert.throws(() => compactGraph(session, input), /required property 'y'/);
-      input.messages.forEach((e, i) => e.y = 210 + 50 * i);
-      assert.deepEqual(compactGraph(session, input).messages.map(e => e.y), input.messages.map(e => e.y));
+      const timed = { ...input, cards: example.cards, activations: example.activations, segments: example.segments,
+        messages: example.messages.map(m => ({ ...m, citations: ['E1:25-26'] })) };
+      const compiled = compactGraph(session, timed);
+      assert.deepEqual(compiled.cards, example.cards);
+      assert.deepEqual(compiled.activations, example.activations);
+      assert.deepEqual(compiled.segments, example.segments);
+      assert.deepEqual(compiled.messages, example.messages.map(m => ({
+        ...m, citations: [{ path: 'app.js', line: 25, end_line: 26 }],
+      })));
+      assert.deepEqual(compactGraph(session, JSON.parse(JSON.stringify(compiled))), compiled);
     }
   }
 });
