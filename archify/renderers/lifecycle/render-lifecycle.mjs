@@ -1208,10 +1208,11 @@ function compileLifecycle(lifecycle, { template, sourceEvidence, qualityProfile,
       const minimum = Math.abs(from.cx - to.cx) - (from.width + to.width) / 2 + 2 * PORT_PAD;
       arc.short = arc.labelHeight > 0 && !isRaised(arc) && minimum < inlineReturnSpan(labelBox(arc.transition));
       arc.rise = Math.max(ARC_BASE, reflow ? arc.labelHeight / 2 + CORNER : 0, ...blocking.map((other) => {
-        const centeredClearance = (other.labelHeight + arc.labelHeight) / 2 + 4;
+        const routeGap = reflow ? 7 : CLEARANCE;
+        const centeredClearance = (other.labelHeight + arc.labelHeight) / 2 + routeGap;
         // A raised loop reserves its entire mask above the lower rail.
         const aboveClearance = loopLanes && isRaised(other) ? LABEL_GAP + other.labelHeight + arc.labelHeight / 2 + CORNER : 0;
-        const outside = other.short ? LABEL_GAP + other.labelHeight + Math.max(7, arc.labelHeight / 2 + 4) : 0;
+        const outside = other.short ? LABEL_GAP + other.labelHeight + Math.max(7, arc.labelHeight / 2 + routeGap) : 0;
         return other.rise + Math.max(ARC_STEP, centeredClearance, aboveClearance, outside);
       }));
     }

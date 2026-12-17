@@ -1423,3 +1423,30 @@ test('a folded main path keeps group context, change markers and all transitions
   for (const { from, to } of doc.transitions) assert.equal(allPoints(svg, from, to).length, 1);
   assertNoCrossings(svg);
 });
+
+test('wrapped return notes beside an unlabeled shortcut keep full route clearance', async () => {
+  const doc = base({
+    mainPath: ['queued', 'running', 'done'],
+    states: [state('queued', 'start'), state('running'), state('done', 'success')],
+    transitions: [
+      { from: 'queued', to: 'running', label: 'Start job' },
+      {
+        from: 'running', to: 'done',
+        label: 'Complete the remaining tasks',
+        note: 'Restore the pending jobs in their original order.',
+      },
+      { from: 'queued', to: 'done' },
+      {
+        from: 'done', to: 'queued',
+        label: 'Restore from the last checkpoint',
+        note: 'Restore from the latest snapshot and verify the remaining jobs.',
+      },
+    ],
+  });
+  const { svg, code, stderr } = await render(doc);
+  assert.equal(code, 0, stderr);
+  assert.match(svg, /Restore from the last checkpoint/);
+  assert.match(svg, /verify the remaining jobs\./);
+  assert.equal(allPoints(svg, 'queued', 'done').length, 1);
+  assert.equal(allPoints(svg, 'done', 'queued').length, 1);
+});
