@@ -1,6 +1,8 @@
 import { edgeCaptionText } from '../shared/wrapped-lines.mjs';
 import { fitCardText } from '../shared/text-fit.mjs';
 import { ARCHITECTURE_TEXT_FLOOR, readingCard, readingFonts } from './architecture-reading.mjs';
+import { automaticGeometry } from './layered-placement.mjs';
+import { DESKTOP_READER_DIAGRAM_WIDTH, DESKTOP_READABILITY_VIEWPORT } from '../shared/desktop-readability.mjs';
 import { renderNodeCard } from '../shared/node-card.mjs';
 import { rendererEnv } from '../shared/renderer-context.mjs';
 import { layout } from './architecture-boundaries.mjs';
@@ -255,7 +257,13 @@ export function createArchitectureOutput({
     // shrinking a semantically rich graph to the universal emergency floor.
     const readerMinimumText = arch.meta?.viewBox ? '' : ` data-reader-min-text="${fonts ? ARCHITECTURE_TEXT_FLOOR.detail : readerMinimumTextPx}"`;
     const readerPrimaryText = arch.meta?.viewBox ? '' : ' data-reader-primary-text="14"';
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}${composition.channelFont || wrappedCards ? ' data-degradation-rung="1"' : ''}>
+    // A short automatic drawing can share the first screen with its notes.
+    // The Reader measures the actual bottom cards and enforces its text floor.
+    const fitCards = arch.cards?.length && viewBox[0] <= DESKTOP_READER_DIAGRAM_WIDTH
+      && viewBox[1] <= DESKTOP_READABILITY_VIEWPORT.height / 2 && !boundaries.length
+      && (rendererEnv().ARCHIFY_QUALITY_PROFILE || arch.meta.quality_profile) === 'showcase' && automaticGeometry(arch)
+      ? ' data-reader-fit-cards=""' : '';
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(arch.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}${readerFit}${readerMinimumText}${readerPrimaryText}${fitCards}${composition.channelFont || wrappedCards ? ' data-degradation-rung="1"' : ''}>
 ${svgAccessibleText(arch.meta, 'architecture')}
 ${renderDefinitions(markerDefinitions.join(''), { connector: true })}
 ${nodeCardStyle()}${fonts ? `

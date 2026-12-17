@@ -8,6 +8,8 @@ import { compileArchitecture } from './architecture-compiler.mjs';
 import { validateWithRepairs } from './architecture-repairs.mjs';
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { compositionCost, bestComposition } from '../shared/composition-choice.mjs';
+import { DESKTOP_READABILITY_VIEWPORT } from '../shared/desktop-readability.mjs';
+import { ARCHITECTURE_TEXT_FLOOR, readingFonts } from './architecture-reading.mjs';
 import { automaticGeometry, layeredPlans } from './layered-placement.mjs';
 
 // Inspect the same checked drawing for --layout-json and publication.
@@ -49,10 +51,23 @@ function chooseArchitecture(artifact) {
       row.rejected = error.archifyDiagnostics[0].code;
     }
   }
-  for (const [name, place] of tiers) consider(name, () => {
-    const prepared = place();
-    if (prepared) return { prepared };
-  });
+  function considerTiers(name, place) {
+    consider(name, () => {
+      const prepared = place();
+      if (prepared) return { prepared };
+    });
+  }
+  for (const [name, place] of tiers) considerTiers(name, place);
+  // Only retry the winning rank order and card width. Compare at the same
+  // detail-text floor and desktop height allowance used by readingFonts.
+  const retry = winner && tiers.find(([name]) => name === winner.row.strategy)?.[2];
+  if (retry) {
+    const { viewBox } = winner.plan.buildLayoutReport();
+    const scale = ARCHITECTURE_TEXT_FLOOR.detail / readingFonts(viewBox).detail;
+    if (viewBox[1] * scale > DESKTOP_READABILITY_VIEWPORT.height - 160) {
+      considerTiers(winner.row.strategy + '-tight', retry);
+    }
+  }
   if (!winner && automaticGeometry(arch) && (tiers.length || rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1')) {
     const alternatives = ['ranked', 'alternate-axis', 'median-ranks', 'compact-layers', 'balanced-hub'];
     if (arch.boundaries?.length) alternatives.push('packed-frames');

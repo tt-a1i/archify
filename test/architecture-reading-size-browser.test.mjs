@@ -78,6 +78,37 @@ test('short architecture cards keep all text inside their authored borders', asy
   });
 });
 
+test('compact automatic architecture keeps its notes on the first desktop screen', async t => {
+  if (!Object.hasOwn(process.env, 'ARCHIFY_CHROME')) return t.skip('Set ARCHIFY_CHROME for real browser checks');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-architecture-notes-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const input = path.join(dir, 'input.json'), artifactPath = path.join(dir, 'output.html');
+  fs.writeFileSync(input, JSON.stringify({
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Local service', quality_profile: 'showcase', output: 'output.html' },
+    components: ['app', 'service', 'store'].map(id => ({ id, type: 'backend', label: id, sublabel: 'Local component' })),
+    connections: [{ from: 'app', to: 'service', label: 'Read' }, { from: 'service', to: 'store', label: 'Fetch' }],
+    cards: [
+      { dot: 'cyan', title: 'Lookup', items: ['Read the cached state first.', 'Refresh after each update.'] },
+      { dot: 'amber', title: 'Failure', items: ['Keep the last good result.', 'Report the failed request.'] },
+    ],
+  }));
+  execFileSync(process.execPath, [path.join(root, 'bin/archify.mjs'), 'render', 'architecture', input, artifactPath]);
+  const browser = await pool.acquire();
+  t.after(() => browser.close());
+  const height = 820;
+  const metrics = await browser.inspect({ artifactPath, width: 1280, height, theme: 'light' });
+  const bounds = await browser.cdp.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+    const stage = document.querySelector('.diagram-container').getBoundingClientRect();
+    return [...document.querySelectorAll('.cards .card')].map(card => {
+      const { top, bottom } = card.getBoundingClientRect();
+      return stage.bottom <= top && bottom > top && bottom <= innerHeight;
+    });
+  })()` }, await browser.sessionPromise);
+  assert.deepEqual(bounds.result.value, [true, true]);
+  assert.ok(metrics.minimumProjectedNodeTextPx >= 6);
+});
+
 test('automatic architectures preserve primary reading size when fitting the full page would shrink text', async (t) => {
   if (!Object.hasOwn(process.env, 'ARCHIFY_CHROME')) return t.skip('Set ARCHIFY_CHROME for real browser checks');
   assert.ok(chromePath);

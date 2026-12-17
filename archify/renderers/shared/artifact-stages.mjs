@@ -11,17 +11,17 @@ export const checkerPath = path.join(root, 'scripts/check-render-output.mjs');
 // after reviewing changes to an entry point (covered by cli-runner.test.mjs).
 const entryHashes = new Map([
   ['scripts/check-render-output.mjs', '3435c53afd9785240dec4e74c0bbf941d8255164f876ea3ad7236cc197326783'],
-  ['renderers/architecture/render-architecture.mjs', '5bd9e52f6dd8b55e81f8f376b3ed7fba8cff7d2aaa438500c0c99378d1e32736'],
-  ['renderers/class/render-class.mjs', 'ba76b320b4aa9ee36bc3b985e164e84fa58d87742a933032f029d68bdb90eede'],
+  ['renderers/architecture/render-architecture.mjs', '7623cd03f7b54ba21dcf17e723e60eae4f113e3d2187d78fdd23b7a11fbce6f9'],
+  ['renderers/class/render-class.mjs', '44896dfa1579b7ead13331a121e9993ae32d18bae83ccde069259f35e592de2e'],
   ['renderers/dataflow/render-dataflow.mjs', 'a830d8032faa0d0b87cba9ee040a62e8b770679868a38c5e63291f08acaa4e3f'],
   ['renderers/erd/render-erd.mjs', 'd00c834c4b92ce42acb66895397ff70a563b33b91d749d2a45c9c85b9012ebe1'],
   ['renderers/explainer/render-explainer.mjs', '1134db8370d3660293caf49ae62a0455590992e0e2622583e65eece1e9034ef2'],
   ['renderers/lifecycle/render-lifecycle.mjs', '101519174b3c82c2925d6a8a8aed4a62ac5147a8fc4427acc8054414c4631140'],
   ['renderers/sequence/render-sequence.mjs', '82f03991f0a3e7f2bbcba0a4469acc6d9c1fbf185b65d964f59c4e85fec56125'],
-  ['renderers/timeline/render-timeline.mjs', 'b9b1e2c7a843f36673f52bdb32704549755b3e3045157a73358c81601583e5f4'],
-  ['renderers/tree/render-tree.mjs', '46b8caeb8a3d22e2f9814829965f1f890972089c10117c97bd2344f822142b33'],
+  ['renderers/timeline/render-timeline.mjs', 'c34cce15b20507079d4104d418d9224fe32985c909e2cd9736f8594a9b99b26d'],
+  ['renderers/tree/render-tree.mjs', '7b84bc14278840525536cb8aeb6787bfd1276423abae01b55ede3a236ffa1131'],
   ['renderers/waterfall/render-waterfall.mjs', '4da27a121823900b05d5f79fe2505694f72c24ceda207ae9eb4af36dd1c7ddde'],
-  ['renderers/workflow/render-workflow.mjs', '3bdd5d4779a462a6e02c871d3411834ae650c2e1826e6c21c22185ad1b805d3d'],
+  ['renderers/workflow/render-workflow.mjs', '2785d8538ca95bf69e2d3804be4b615b994e02b5276f214f49918f5e4bf6dce5'],
 ].map(([relative, hash]) => [path.join(root, relative), hash]));
 
 export function isBundledStage(script) {

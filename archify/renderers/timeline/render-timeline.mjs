@@ -697,6 +697,20 @@ export function compileTimeline(tl, {
   function chooseTimelinePlacement() {
     const defaultWidth = 960;
     const initial = placeTimeline(tl.layout?.width ?? defaultWidth);
+    // With one break and one proportional interval, repeated instants can
+    // leave most of the canvas empty. Try one card width per distinct time
+    // only for sparse lanes, where no stem needs to bypass another row.
+    if (automaticShowcase && !changeReview.active && times.length === 3 && initial.breaks.length === 1
+        && events.length >= 2 * times.length && events.length <= MAX_STEM_LANE_SIZE
+        && initial.cards.every(card => card.row === 0)
+        && initial.segments.some(segment => segment.x1 - segment.x0 > initial.viewBox[0] / 2)) {
+      const compact = placeTimeline(times.length * layout.cardMaxW);
+      const [width, height] = compact.viewBox;
+      if (compact.breaks.length === initial.breaks.length && compact.legendFits && height === initial.viewBox[1]
+          && measureHeader(false, compact.breaks.length).headerRight + layout.margin <= width
+          && compact.cards.every((card, i) => card.side === initial.cards[i].side && card.row === initial.cards[i].row)
+          && meetsDesktopReadabilityFloor(compact.viewBox, layout.titleFont, READER_MIN_TEXT)) return compact;
+    }
     if (tl.layout?.width != null || meetsDesktopReadabilityFloor(initial.viewBox, layout.titleFont, READER_MIN_TEXT)) return initial;
 
     const canvasOverhead = layout.margin * 2 + layout.laneLabelW;
@@ -906,12 +920,12 @@ export function compileTimeline(tl, {
     return `${grid}\n${segmentLines}\n${breakMarks}`;
   }
 
-  function measureHeader(mixedOffsets = showOffsets) {
+  function measureHeader(mixedOffsets = showOffsets, breakCount = breaks.length) {
     const evidence = i18nText(locale, `timeline.evidence.${tl.meta.evidence}`);
     const evidenceW = Math.ceil(textUnits(evidence) * 10.5 * ADVANCE + 24);
     const date = multiDay ? '' : ` · ${firstWall.y}-${firstWall.mo}-${firstWall.d}`;
     const zone = `${timezone}${timezone !== 'UTC' && !mixedOffsets ? ` (${offsetLabel(first)})` : ''}${date}`;
-    const disclosure = breaks.length ? ` · ${i18nText(locale, 'timeline.compressed', { count: breaks.length })}` : '';
+    const disclosure = breakCount ? ` · ${i18nText(locale, 'timeline.compressed', { count: breakCount })}` : '';
     const caption = `${i18nText(locale, 'timeline.axis')}: ${zone}${disclosure}`;
     const tone = tl.meta.evidence === 'observed' ? 'backend' : 'messagebus';
     const captionX = layout.margin + evidenceW + 14;

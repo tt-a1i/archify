@@ -1,5 +1,6 @@
 import { sideChannels, pairedChannels, refineTracks } from '../shared/side-channels.mjs';
 import { stationLines } from '../shared/wrapped-lines.mjs';
+import { rankWorkflow, unpinnedWorkflowEdges } from './semantic-placement.mjs';
 import {
   laneHeaderWidth, measureChannelCard, measureSemanticCard, SUBLABEL_CANVAS_LIMIT, workflowLabelWidth,
 } from './workflow-layout.mjs';
@@ -171,14 +172,9 @@ function phaseColumns(workflow, layout, rows, key, header) {
 // Read ranks within their own lane. A global modulo would leave holes
 // where a different lane owns a rank. Rows have independent heights and
 // alternate direction so a turn stays on the same side of the lane.
-export function laneGrid(workflow, layout, mode) {
-  const columns = mode === 'columns';
-  const compact = mode === 'compact';
-  const native = usesNativeGridRoutes(mode);
-  const key = mode === 'phases' && phaseKey(workflow.phases, layout.colXs.length, layout.laneX);
-  const rows = workflow.lanes.map(lane => {
+function gridRows(workflow, size, key) {
+  return workflow.lanes.map(lane => {
     const members = workflow.nodes.filter(n => n.lane === lane.id).sort((a, b) => a.col - b.col);
-    const size = columns || compact || mode === 'staggered' ? 1 : native ? RUN_SIZE : 2;
     const lines = [];
     for (const node of members) {
       const last = lines.at(-1);
@@ -191,6 +187,54 @@ export function laneGrid(workflow, layout, mode) {
     }
     return lines;
   });
+}
+
+// Mirror at most one row of independent exits. Count every incoming link
+// against the actual folded columns, never the author's logical ranks.
+export function alignedExitColumns(workflow) {
+  if (workflow.layout?.mode !== 'auto' || workflow.meta?.viewBox || workflow.lanes.length < 2
+      || workflow.groups?.length || workflow.phases?.length || !unpinnedWorkflowEdges(workflow.edges)) return;
+  const rows = gridRows({ ...workflow, nodes: rankWorkflow(workflow) }, RUN_SIZE);
+  const incoming = new Map(workflow.nodes.map(n => [n.id, []]));
+  const fixed = new Set(workflow.mainPath);
+  for (const { from, to, role } of workflow.edges) {
+    fixed.add(from);
+    if (role === 'return' || role === 'main') fixed.add(to);
+    incoming.get(to).push(from);
+  }
+  const upstream = new Map();
+  let best, saved = 0;
+  for (const lines of rows) {
+    for (const line of lines) {
+      if (line.length < 2 || line.some(({ node: { id } }) => fixed.has(id) || !incoming.get(id).length
+          || incoming.get(id).some(from => !upstream.has(from)))) continue;
+      let gain = 0;
+      const reversed = new Map();
+      for (const [i, { node, col }] of line.entries()) {
+        const next = line.at(-1 - i).col;
+        reversed.set(node.id, next);
+        for (const from of incoming.get(node.id)) {
+          const source = upstream.get(from);
+          gain += Math.abs(source - col) - Math.abs(source - next);
+        }
+      }
+      if (gain > saved) {
+        best = reversed;
+        saved = gain;
+      }
+    }
+    for (const { node, col } of lines.flat()) upstream.set(node.id, col);
+  }
+  return best;
+}
+
+export function laneGrid(workflow, layout, mode, exitColumns) {
+  const columns = mode === 'columns';
+  const compact = mode === 'compact';
+  const native = usesNativeGridRoutes(mode);
+  const key = mode === 'phases' && phaseKey(workflow.phases, layout.colXs.length, layout.laneX);
+  const size = columns || compact || mode === 'staggered' ? 1 : native ? RUN_SIZE : 2;
+  const rows = gridRows(workflow, size, key);
   const width = Math.max(...workflow.nodes.map(n => n.width));
   const header = Math.ceil(Math.max(...workflow.lanes.map(laneHeaderWidth))) + 24;
   const start = layout.laneX;
@@ -238,7 +282,8 @@ export function laneGrid(workflow, layout, mode) {
       const offset = native ? 0 : rowOffset(line, layout.channels);
       for (const { node, col } of line) {
         const shift = Math.max(0, col ? offset : -offset);
-        layout.gridCenters.set(node.id, [centers[columns ? i : col], top + height / 2 + shift]);
+        const column = columns ? i : exitColumns?.get(node.id) ?? col;
+        layout.gridCenters.set(node.id, [centers[column], top + height / 2 + shift]);
       }
       top += height + Math.abs(offset);
     }
