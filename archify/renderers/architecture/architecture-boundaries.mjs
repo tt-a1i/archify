@@ -294,7 +294,10 @@ export function createBoundaryLayout({
     if (!clearsInk || changeMarkedDiagram) return;
     const wrapped = wrappedTitle(boundary, title);
     if (!wrapped) return;
-    const wrappedX = gapOnRail(wrapped.y, wrapped);
+    // A shifted title can fit back at the inset even when the blocker
+    // offsets would put its shorter, wrapped mask outside the frame.
+    const wrappedX = gapOnRail(wrapped.y, wrapped)
+      ?? (clear(left, wrapped.y, wrapped) ? left : undefined);
     if (wrappedX !== undefined) Object.assign(title, wrapped, { x: wrappedX });
   }
 

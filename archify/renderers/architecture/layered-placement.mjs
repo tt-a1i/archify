@@ -3,7 +3,7 @@ import { frameBounds } from './architecture-boundaries.mjs';
 import { boundaryInsets } from './automatic-placement.mjs';
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
-import { architectureGraph, compactRanks, layeredRanks, sharedSinkRanks } from './component-ranks.mjs';
+import { architectureGraph, compactRanks, layeredRanks, packedFrameRanks, sharedSinkRanks } from './component-ranks.mjs';
 import { placeDependencies } from './dependency-columns.mjs';
 import { hasReplyCaption, stationGaps, routeLayers } from './layered-routing.mjs';
 import { baseTierWidth, compactTierWidth, labelStation, tierCards, tierWidth } from './layered-text.mjs';
@@ -199,6 +199,10 @@ export function layeredPlans(arch) {
   if (manyFrames && !offsets) {
     const ranks = sharedSinkRanks(graph, wide);
     if (ranks) add('shared-sink', 78, () => ranks, { outerLane: true });
+    else {
+      const packed = packedFrameRanks(graph, wide);
+      if (packed) add('packed-siblings', compactPitch, () => packed, { keepPitch: true });
+    }
   }
   // Keep the number of full routing passes bounded. Compare a few
   // longer forward hierarchies with tight tiers and with arrangements

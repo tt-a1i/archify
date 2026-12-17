@@ -93,6 +93,34 @@ export function sharedSinkRanks({ groups, nested }, cols) {
   });
 }
 
+// Independent sibling frames can share a tier. Give a branching frame
+// only as many rows as it needs, then let the usual exchange pass align
+// the dependencies with their callers.
+export function packedFrameRanks(graph, maxCols) {
+  if (graph.nested || graph.groups.some(group => !group[0].frame)) return;
+  const groups = [];
+  for (const group of graph.groups) {
+    const previous = groups.at(-1);
+    if (previous && previous.length + group.length <= maxCols
+        && !group.some(n => [...n.in, ...n.out].some(peer => previous.includes(peer)))) {
+      previous.push(...group);
+    } else groups.push([...group]);
+  }
+  if (groups.length === graph.groups.length) return;
+  // Drop spare columns only when every band keeps its minimum row count.
+  const cols = Math.max(...groups.map(group => {
+    const height = Math.ceil(group.length / maxCols);
+    return Math.ceil(group.length / height);
+  }));
+  const rows = compactRanks({ ...graph, groups }, cols, 0, 2, 0);
+  // A frame must never surround another frame's card after an exchange.
+  for (const row of rows) {
+    const runs = row.filter((n, i) => !i || n.frame !== row[i - 1].frame);
+    if (new Set(runs.map(n => n.frame)).size !== runs.length) return;
+  }
+  return rows;
+}
+
 function side(a, b, p) {
   return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
 }

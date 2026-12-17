@@ -172,6 +172,28 @@ test('a shared store stays accessible from the clients without crossing the serv
   assert.ok(connections.reduce((sum, c) => sum + c.points.length - 2, 0) <= connections.length);
 });
 
+test('a branching service frame leaves room for independent dependencies and the legend on screen', async t => {
+  const emphasis = { variant: 'emphasis' };
+  const { cards, components, boundaries: [clients, services], connections, viewBox } = await layout(t, [
+    ['frontend', ['desk', 'sync'], 'Clients'],
+    ['backend', ['api', 'dispatch', 'events', 'local', 'worker'], 'Runtime'],
+    ['database', ['files'], 'Storage'], ['external', ['repo', 'shell'], 'Tools'],
+  ], [
+    ['desk', 'sync', emphasis], ['sync', 'api', emphasis], ['api', 'files', emphasis],
+    ['files', 'events'], ['api', 'events'], ['events', 'sync'], ['api', 'repo'], ['desk', 'api'],
+    ['desk', 'dispatch', emphasis], ['dispatch', 'local'], ['dispatch', 'worker'],
+    ['worker', 'shell'], ['worker', 'api'],
+  ], ['Change', 'Sync data', 'Save version', 'Refresh', 'Notify', 'Push', 'Create', 'Prepare', 'Start', 'Local', 'Run', 'Execute', 'Merge']);
+  assert.ok(new Set(components.map(c => c.y)).size <= 4);
+  assert.ok(new Set(services.wraps.map(id => cards[id].y)).size <= 2);
+  assert.ok(viewBox[1] <= 900 - 160, 'reserve desktop space for the viewer around the drawing and legend');
+  const sync = connections.find(c => c.from === 'sync' && c.to === 'api');
+  for (const { start, end } of polylineSegments(sync.points)) {
+    if (start[1] === end[1]) assert.ok(Math.abs(start[1] - clients.y - clients.height) >= 8);
+  }
+  assert.deepEqual(measuredCrossingPairs(connections.map(c => ({ relation: c, d: connectorPath(c.points) }))), []);
+});
+
 test('the request and reply between tiers can trade ports with a neighboring link to avoid a crossing', () => {
   const rows = [69, 223, 377].map(y => ({ y, bottom: y + 76 }));
   const boxes = new Map();
