@@ -1,8 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { edgeCaptionBox } from '../archify/renderers/shared/wrapped-lines.mjs';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
-import { measureChannelCard, measureSemanticCard, workflowTextLines } from '../archify/renderers/workflow/workflow-layout.mjs';
+import {
+  measureChannelCard, measureSemanticCard, workflowCardRows, workflowTextLines,
+} from '../archify/renderers/workflow/workflow-layout.mjs';
 import { intrinsicWorkflow } from '../archify/renderers/workflow/workflow-migration-geometry.mjs';
 import { migrateWorkflowDocument } from '../archify/migrations/workflow-v2.mjs';
 
@@ -347,6 +350,168 @@ function semanticHandoffs(lanes, links) {
     edges: links.map(([a, b]) => ({ from: 'n' + a, to: 'n' + b })),
   };
 }
+
+test('automatic rows share card sizes and keep mixed-script actions intact', () => {
+  const workflow = semanticHandoffs(['desk', 'desk', 'desk', 'worker', 'worker'],
+    [[0, 1], [1, 2], [2, 3], [3, 4]]);
+  Object.assign(workflow.nodes[0], { label: '校验身份与角色', tag: 'token' });
+  workflow.nodes[1].label = '创建派单并确保 Worker';
+  Object.assign(workflow.nodes[2], { label: '认领并写入 PTY', sublabel: 'queued → submitted' });
+  workflow.nodes[3].label = 'Worker 处理任务';
+  workflow.edges[0].label = '角色允许';
+  const original = structuredClone(workflow);
+  const { receipt: { nodes, viewBox }, svg } = compileSuccessfully(workflow);
+  assert.equal(new Set(nodes.map(n => n.height)).size, 1);
+  assert.ok(new Set(nodes.map(n => n.width)).size <= 2);
+  assert.ok(nodes.every(n => n.width >= 120));
+  assert.ok(viewBox[0] <= 1240);
+  assert.match(svg, />认领并写入 PTY<\/text>/);
+  assert.deepEqual(workflow, original);
+});
+
+test('taller automatic cards center the sigil and every measured text row together', () => {
+  const card = measureSemanticCard({ id: 'claim', type: 'backend', label: '认领并写入 PTY', sublabel: 'queued' });
+  const lines = workflowTextLines(card, 'title');
+  assert.equal(lines.join(''), card.label);
+  assert.ok(lines.some(line => line.includes('写入')));
+  const { sigil, rows } = workflowCardRows(card);
+  const taller = workflowCardRows({ ...card, height: card.height + 16 });
+  assert.equal(taller.sigil.y, sigil.y + 8);
+  for (const [key, row] of Object.entries(rows)) assert.equal(taller.rows[key].y, row.y + 8);
+});
+
+test('automatic inline pills leave visible stems at both ends, including reverse arrows', () => {
+  const workflow = semanticHandoffs(['desk', 'desk', 'desk'], [[0, 1], [2, 1]]);
+  workflow.phases = [{ id: 'review', label: 'Review', nodeIds: ['n0', 'n1', 'n2'] }];
+  workflow.edges[0].label = '逐条处理';
+  workflow.edges[1].label = '未认领';
+  const { edges, labels } = compileSuccessfully(workflow).receipt;
+  for (const { points } of edges) {
+    assert.equal(points.length, 2);
+    const [left, right] = points.map(([x]) => x).sort((a, b) => a - b);
+    const pill = labels.find(({ x }) => x > left && x < right);
+    assert.ok(pill.x - pill.width / 2 - left >= 12 - 1e-6);
+    assert.ok(right - pill.x - pill.width / 2 >= 12 - 1e-6);
+  }
+});
+
+function laneFrames(svg) {
+  return [...svg.matchAll(/<rect [^>]*data-composition-frame-kind="(?:exception-)?lane"[^>]*>/g)].map(([tag]) => {
+    const number = name => Number(tag.match(new RegExp(' ' + name + '="([\\d.]+)"'))[1]);
+    const top = number('y'), left = number('x');
+    return { top, left, bottom: top + number('height'), right: left + number('width') };
+  });
+}
+
+function captionBounds({ label, x, y }) {
+  const rect = edgeCaptionBox({ label }, [x, y]);
+  return { top: rect.y, bottom: rect.y + rect.height };
+}
+
+test('branch and handoff pills clear both ordinary and inset exception lane borders', () => {
+  const workflow = semanticHandoffs(['desk', 'desk', 'desk', 'desk', 'exit'],
+    [[0, 1], [1, 2], [0, 3], [2, 4]]);
+  workflow.mainPath = ['n0', 'n1', 'n2', 'n4'];
+  workflow.lanes[1].variant = 'exception';
+  workflow.edges[2].label = '预览';
+  workflow.edges[3].label = '写入失败分支';
+  const { svg, receipt: { labels, edges } } = compileSuccessfully(workflow);
+  const frames = laneFrames(svg);
+  assert.equal(frames.length, 3);
+  assert.equal(labels.length, 2);
+  const borders = frames.flatMap(({ top, bottom }) => [top, bottom]);
+  for (const label of labels) {
+    const pill = captionBounds(label);
+    for (const border of borders) {
+      assert.ok(pill.bottom <= border - 8 || pill.top >= border + 8, label.label);
+    }
+  }
+  const bypass = edges.find(edge => edge.to === 'n3').points;
+  assert.ok(bypass.length >= 4);
+  for (const [, y] of bypass.slice(1, -1)) assert.ok(borders.every(border => Math.abs(y - border) >= 8));
+});
+
+test('a handoff skipping a busy row uses a clear side track and labels the gap', () => {
+  const workflow = semanticHandoffs(['source', 'source', 'worker', 'worker', 'recover'],
+    [[0, 1], [1, 2], [2, 3], [1, 4]]);
+  workflow.mainPath = ['n0', 'n1', 'n2', 'n3'];
+  workflow.lanes.at(-1).variant = 'exception';
+  workflow.nodes[1].label = '创建派单并确保 Worker';
+  workflow.edges.forEach((edge, i) => { edge.label = ['开始', '处理', '完成', '写入失败分支'][i]; });
+  const result = compileWorkflow({
+    workflow, twoDimensional: true, layoutFeedback: { alignHandoffs: true, balanceMargins: true },
+  });
+  assert.ok(result.ok, JSON.stringify(result.diagnostics));
+  const { edges, labels, nodes } = result.receipt;
+  const { points } = edges.find(edge => edge.to === 'n4');
+  const worker = nodes.find(node => node.id === 'n2');
+  assert.equal(points.length, 4);
+  assert.equal(points[1][0], points[2][0]);
+  assert.ok(points[1][0] <= worker.x - 8 || points[1][0] >= worker.x + worker.width + 8);
+  const [source, next] = laneFrames(result.svg);
+  const pill = captionBounds(labels.find(item => item.label === '写入失败分支'));
+  assert.ok(pill.top >= source.bottom + 8 && pill.bottom <= next.top - 8);
+});
+
+test('a terminal recovery phase shares the canvas with the main path and a multi-line condition', () => {
+  const workflow = semanticHandoffs(['read', 'read', 'read', 'save', 'save', 'save', 'save', 'done', 'retry', 'retry'],
+    [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [5, 8], [8, 9]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  workflow.mainPath = workflow.nodes.slice(0, 8).map(node => node.id);
+  workflow.phases = [[0, 1], [2, 3, 4, 5], [6, 7], [8, 9]].map((ids, i) => ({
+    id: 'p' + i, label: 'Phase ' + i, nodeIds: ids.map(j => 'n' + j),
+  }));
+  for (const node of workflow.nodes) node.sublabel = '校验记录';
+  workflow.nodes[8].label = '回滚运行并恢复检查点';
+  for (const edge of workflow.edges) edge.label = '逐条处理';
+  workflow.edges[2].label = '缺口超过 300 秒 · timestamp_gap_secs > GAP_THRESHOLD_SECS';
+  const { receipt: { nodes, edges, viewBox, labels }, svg } = compileSuccessfully(workflow);
+  assert.equal(edges.length, workflow.edges.length);
+  assert.ok(viewBox[0] <= 1240 && nodes.every(node => node.width >= 120));
+  const [first, second, , recovery] = laneFrames(svg);
+  const condition = labels.find(label => label.label === workflow.edges[2].label);
+  assert.ok(condition.height > 14);
+  const pill = captionBounds(condition);
+  assert.ok(pill.top >= first.bottom + 8 && pill.bottom <= second.top - 8);
+  const heading = Number(svg.match(/<text [^>]*y="([\d.]+)"[^>]*>Phase 3<\/text>/)[1]);
+  assert.ok(heading > recovery.top && heading < nodes.find(node => node.id === 'n8').y);
+});
+
+test('automatic compilation folds long runs when even the compact captions exceed the reader width', () => {
+  const workflow = semanticHandoffs(['work', 'work', 'work', 'work', 'work', 'work', 'end', 'end', 'end'],
+    [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [2, 6], [3, 7], [5, 8]]);
+  for (const node of workflow.nodes) node.sublabel = 'Check the current delivery status';
+  for (const edge of workflow.edges) edge.label = 'Continue';
+  const { nodes, edges, columns, viewBox } = compileSuccessfully(workflow).receipt;
+  assert.equal(edges.length, workflow.edges.length);
+  assert.ok(viewBox[0] <= 1240 && columns.every(x => x > 0 && x < viewBox[0]));
+  assert.ok(new Set(nodes.filter(n => n.lane === 'work').map(n => n.y)).size > 1);
+  assert.equal(new Set(nodes.map(n => n.height)).size, 1);
+  const [a, b] = edges.filter(edge => edge.from === 'n3').map(edge => edge.points[0]);
+  assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) >= 12, 'departure dots need separate slots');
+  for (const { points } of edges) {
+    for (let i = 1; i + 1 < points.length; i++) {
+      const [a, b, c] = points.slice(i - 1, i + 2);
+      assert.ok(b.every((value, axis) => (value - a[axis]) * (c[axis] - value) >= 0), 'route doubles back');
+    }
+  }
+});
+
+test('a dense title-only chain respects the reader width and vertical lane borders', () => {
+  const lanes = Array.from({ length: 12 }, (_, i) => ['read', 'review', 'submit'][Math.floor(i / 4)]);
+  const workflow = semanticHandoffs(lanes, lanes.slice(1).map((_, i) => [i, i + 1]));
+  workflow.mainPath = workflow.nodes.map(node => node.id);
+  for (const edge of workflow.edges) edge.label = '逐条处理';
+  const { receipt: { viewBox, nodes, labels }, svg } = compileSuccessfully(workflow);
+  assert.ok(viewBox[0] <= 1240 && viewBox[1] < 820);
+  assert.equal(nodes.length, lanes.length);
+  assert.ok(nodes.every(node => node.width >= 120));
+  assert.equal(labels.length, workflow.edges.length);
+  const borders = laneFrames(svg).flatMap(({ left, right }) => [left, right]);
+  for (const { x, width } of labels) {
+    assert.ok(borders.every(border => Math.abs(x - border) >= width / 2 + 8 - 1e-6));
+  }
+});
 
 test('wrapped ranks size individual cards to their text while side tracks keep aligned edges', () => {
   const workflow = semanticHandoffs(['sync', 'sync', 'sync', 'sync'], [[0, 1], [1, 2], [2, 3]]);

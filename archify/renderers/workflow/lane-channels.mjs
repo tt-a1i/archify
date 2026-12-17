@@ -2,7 +2,8 @@ import { sideChannels, pairedChannels, refineTracks } from '../shared/side-chann
 import { stationLines } from '../shared/wrapped-lines.mjs';
 import { rankWorkflow, unpinnedWorkflowEdges } from './semantic-placement.mjs';
 import {
-  laneHeaderWidth, measureChannelCard, measureSemanticCard, SUBLABEL_CANVAS_LIMIT, workflowLabelWidth,
+  INLINE_LABEL_INSET, LANE_LABEL_GAP, SUBLABEL_CANVAS_LIMIT, laneHeaderWidth, measureChannelCard, measureSemanticCard,
+  workflowLabelWidth, workflowLaneInset,
 } from './workflow-layout.mjs';
 
 export function channelStation(edge, units) {
@@ -82,17 +83,43 @@ export function wrapLaneRanks(workflow, layout, limit) {
   const columns = Math.min(limit, ranks);
   const width = Math.max(layout.nodeW, ...workflow.nodes.map(n => n.width));
   const labelGap = Math.max(72, ...workflow.edges.map(edge => workflowLabelWidth(edge.label, edge) + 40));
-  const pitch = width + Math.min(labelGap, limit === 3 ? 112 : 72);
+  const maximumGap = limit === 3 ? 112 : layout.automaticSpacing ? 92 : 72;
+  const pitch = width + Math.min(labelGap, maximumGap);
   const left = layout.laneX + Math.max(...workflow.lanes.map(laneHeaderWidth)) + 36 + width / 2;
   layout.colXs = layout.colXs.map((_, rank) => left + (Math.floor(rank / columns) % 2 ? columns - 1 - rank % columns : rank % columns) * pitch);
   layout.laneW = left + (columns - 1) * pitch + width / 2 + 40 - layout.laneX;
   layout.defaultViewBoxWidth = layout.laneX + layout.laneW + 16;
   layout.compactLaneWidth = undefined;
   if (columns === ranks) return;
+  const bands = workflow.lanes.map(lane =>
+    workflow.nodes.filter(node => node.lane === lane.id).sort((a, b) => a.col - b.col));
+  if (layout.automaticSpacing) {
+    // The fold may fall between lanes. When no lane uses all columns,
+    // line up their right edges and reclaim the empty outer column.
+    const extents = bands.map(cards => {
+      const xs = cards.map(node => layout.colXs[node.col]);
+      return { cards, left: Math.min(...xs), right: Math.max(...xs) };
+    });
+    const span = Math.max(...extents.map(band => band.right - band.left));
+    if (span < (columns - 1) * pitch - 0.001) {
+      const centers = [];
+      layout.spineOffsets = new Map();
+      for (const band of extents) {
+        const shift = left + span - band.right;
+        for (const { id, col } of band.cards) {
+          const x = layout.colXs[col] + shift;
+          centers[col] ??= x;
+          if (x !== centers[col]) layout.spineOffsets.set(id, x - centers[col]);
+        }
+      }
+      layout.colXs = layout.colXs.map((x, rank) => centers[rank] ?? x);
+      layout.laneW = 2 * (left - layout.laneX) + span;
+      layout.defaultViewBoxWidth = layout.laneX + layout.laneW + 16;
+    }
+  }
   layout.nodeOffsets = new Map();
   layout.stackExits = [];
-  layout.laneHeights = workflow.lanes.map(lane => {
-    const members = workflow.nodes.filter(n => n.lane === lane.id).sort((a, b) => a.col - b.col);
+  layout.laneHeights = bands.map(members => {
     const rows = [];
     for (const node of members) {
       const rank = Math.floor(node.col / columns);
@@ -117,7 +144,7 @@ export function wrapLaneRanks(workflow, layout, limit) {
 const RUN_SIZE = 3;
 const COLUMN_GAP = 108;
 
-function usesNativeGridRoutes(mode) {
+export function usesNativeGridRoutes(mode) {
   return mode === 'bands' || mode === 'columns' || mode === 'phases';
 }
 
@@ -165,7 +192,15 @@ function phaseColumns(workflow, layout, rows, key, header) {
     return center;
   });
   layout.laneW = Math.max(key.width, centers.at(-1) + widths.at(-1) / 2 + 32 - layout.laneX);
-  for (const { node, col } of rows.flat(2)) layout.colXs[node.col] = centers[col];
+  for (const { node, col } of rows.flat(2)) {
+    layout.colXs[node.col] = centers[col];
+    // Ranks can share a physical column after folding. Remeasure the
+    // narrower cards at that column's width, retaining their row height.
+    if (layout.automaticSpacing && node.width < widths[col]) {
+      const card = measureSemanticCard({ ...node, height: undefined }, { singleLine: 'all', gridWidth: widths[col] });
+      Object.assign(node, card, { height: node.height });
+    }
+  }
   return centers;
 }
 
@@ -241,16 +276,35 @@ export function laneGrid(workflow, layout, mode, exitColumns) {
   let centers, gap;
   if (key) {
     centers = phaseColumns(workflow, layout, rows, key, header);
+    // The first column already reserves the full lane and phase titles.
+    // These lanes need no second heading strip above the cards.
+    if (layout.automaticSpacing) {
+      layout.laneTitleH = 0;
+      const shift = (layout.laneW - key.width) / 2;
+      for (const span of key.phaseSpans.values()) {
+        span.x += shift;
+        span.cx += shift;
+      }
+    }
   } else if (columns) {
     const cell = Math.max(header, width + 48);
-    const pitch = cell + 60;
+    const lanes = new Map(workflow.nodes.map(n => [n.id, n.lane]));
+    const handoffs = workflow.edges.filter(edge => edge.label && lanes.get(edge.from) !== lanes.get(edge.to));
+    const gutter = layout.automaticSpacing
+      ? Math.max(60, ...handoffs.map(edge => Math.ceil(workflowLabelWidth(edge.label, edge) + 2 * LANE_LABEL_GAP))) : 60;
+    const pitch = cell + gutter;
     layout.columnFrames = new Map(workflow.lanes.map((lane, i) =>
       [lane.id, { x: start + i * pitch, width: cell }]));
-    layout.laneW = pitch * workflow.lanes.length - 60;
+    layout.laneW = pitch * workflow.lanes.length - gutter;
     centers = workflow.lanes.map(l => layout.columnFrames.get(l.id).x + cell / 2);
   } else if (native) {
-    centers = Array.from({ length: RUN_SIZE }, (_, i) => start + header + width / 2 + i * (width + COLUMN_GAP));
-    layout.laneW = centers.at(-1) + width / 2 + 32 - start;
+    const inset = layout.automaticSpacing ? Math.round((header + 32) / 2) : header;
+    const room = (SUBLABEL_CANVAS_LIMIT - start - 16 - 2 * inset - RUN_SIZE * width) / (RUN_SIZE - 1);
+    const captions = workflow.edges.filter(edge => edge.label).map(edge => workflowLabelWidth(edge.label, edge) + 2 * INLINE_LABEL_INSET);
+    const spacing = layout.automaticSpacing
+      ? Math.max(COLUMN_GAP, Math.min(Math.floor(room), Math.ceil(Math.max(...captions)))) : COLUMN_GAP;
+    centers = Array.from({ length: RUN_SIZE }, (_, i) => start + inset + width / 2 + i * (width + spacing));
+    layout.laneW = centers.at(-1) + width / 2 + (layout.automaticSpacing ? inset : 32) - start;
   } else {
     if (mode !== 'serpentine') balanceBands(rows, workflow, mode);
     if (compact) {
@@ -274,8 +328,10 @@ export function laneGrid(workflow, layout, mode, exitColumns) {
   layout.defaultViewBoxWidth = start + layout.laneW + 16;
   layout.compactLaneWidth = undefined;
   layout.gridCenters = new Map();
+  const rankCenters = [];
   layout.laneHeights = rows.map((lines, i) => {
-    let top = layout.laneTitleH + (key ? 10 : 24);
+    const inset = key && layout.automaticSpacing ? workflowLaneInset(workflow.lanes[i]) : undefined;
+    let top = layout.laneTitleH + (inset ?? (key ? 10 : 24));
     for (const [index, line] of lines.entries()) {
       if (index) top += 48;
       const height = Math.max(...line.map(c => c.node.height));
@@ -283,12 +339,14 @@ export function laneGrid(workflow, layout, mode, exitColumns) {
       for (const { node, col } of line) {
         const shift = Math.max(0, col ? offset : -offset);
         const column = columns ? i : exitColumns?.get(node.id) ?? col;
+        if (native && layout.automaticSpacing && !key) rankCenters[node.col] ??= centers[column];
         layout.gridCenters.set(node.id, [centers[column], top + height / 2 + shift]);
       }
       top += height + Math.abs(offset);
     }
-    return Math.max(layout.laneTitleH + 74, top + (key ? 12 : 32));
+    return Math.max(layout.laneTitleH + 74, top + (inset ?? (key ? 12 : 32)));
   });
+  if (rankCenters.length) layout.colXs = layout.colXs.map((x, i) => rankCenters[i] ?? x);
   if (columns) layout.laneHeights.fill(Math.max(...layout.laneHeights));
   if (gap) {
     const baselines = new Map();
