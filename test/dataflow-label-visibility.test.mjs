@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { compileDataflow, compileStageCandidate } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
-import { labelPoint, rectsOverlap, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
+import { labelPoint, polylineSegments, properSegmentIntersection, rectsOverlap, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
 
 const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-label-visibility.json', import.meta.url)));
@@ -179,6 +179,52 @@ test('a short caption regains its single-line pill when the stage gutter opens',
   assert.ok(mask.width >= 5 * 10 + 6, 'leave room for five full-size glyphs and padding');
   assert.ok(mask.x >= left.right + 8 && mask.x + mask.width <= right.left - 8);
   for (const edge of layoutReportFromSvg(svg, 'dataflow').edges) assert.ok(clearRoute(mask, edge.points), edge.id);
+});
+
+function sharedDestinations(fixed) {
+  const nodes = [['report', 0, 2], ['open', 1, 0], ['log', 1, 1], ['join', 2, 0],
+    ['history', 3, 0], ['jobs', 3, 1], ['queue', 3, 2]];
+  return captionGrid(['Input', 'Register', 'Check', 'Store'], fixed ? nodes : nodes.map(([id, stage]) => [id, stage]),
+    [['log', 'join', '入站序号'], ['report', 'join', '已读序号'], ['open', 'history', '变更消息'],
+      ['open', 'jobs', '新任务'], ['join', 'history', '有效汇报'], ['join', 'jobs', '结算结果'], ['join', 'queue', '通知载荷']]);
+}
+
+function assertSeparateInlets(svg) {
+  const shaft = id => polylineSegments(flow(svg, id).points).find(({ start, end }) => start[0] === end[0]);
+  const log = shaft('log-join'), report = shaft('report-join');
+  assert.ok(log && report && Math.abs(log.start[0] - report.start[0]) >= 10, 'both rising shafts must be visible');
+  assert.doesNotMatch(captionGroup(svg, 'log-join'), /data-pill-multiline/);
+}
+
+test('a stage-skipping input clears the local inlet even when the join row is fixed', () => {
+  assertSeparateInlets(sharedDestinations(true));
+});
+
+test('an automatic inlet clears a sibling with a supplied side or channel and keeps both tips visible', () => {
+  for (const pin of [{ fromSide: 'right' }, { route: 'vertical-channel', channelX: 207.5 }]) {
+    const svg = captionGrid(['Input', 'Check'], [['log', 0, 1], ['report', 0, 2], ['join', 1, 0]],
+      [['log', 'join', '入站序号', pin], ['report', 'join', '已读序号']]);
+    assertSeparateInlets(svg);
+    const log = flow(svg, 'log-join').points, report = flow(svg, 'report-join').points;
+    if (pin.channelX) assert.equal(log[1][0], pin.channelX);
+    assert.ok(Math.abs(log.at(-1)[1] - report.at(-1)[1]) >= 10);
+  }
+});
+
+test('automatic rows leave a single-line inlet pill and no crossings between shared destinations', () => {
+  const svg = sharedDestinations(false);
+  assert.doesNotMatch(svg, /data-pill-multiline/);
+  assert.match(captionGroup(svg, 'log-join'), /\bc-pill-default\b[\s\S]*>入站序号<\/text>/);
+  const borders = stageFrames(svg).flatMap(({ left, right }) => [left, right]);
+  const { edges } = layoutReportFromSvg(svg, 'dataflow');
+  for (const { id } of edges) {
+    const { mask } = flow(svg, id);
+    assert.ok(borders.every(x => x <= mask.x - 8 || x >= mask.x + mask.width + 8), id);
+  }
+  const segments = edges.flatMap(edge => polylineSegments(edge.points));
+  for (const [i, a] of segments.entries()) for (const b of segments.slice(0, i)) {
+    assert.ok(!properSegmentIntersection(a.start, a.end, b.start, b.end));
+  }
 });
 
 test('opposite branches leave a straight path between aligned cards and room for the return caption', () => {

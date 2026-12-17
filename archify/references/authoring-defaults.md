@@ -25,7 +25,7 @@ The text budgets in `guide --draft` and `inspect` are estimates in text units. K
 
 ## Architecture
 
-Start a fresh Architecture with top-level `"layout": {"mode": "auto"}`. Use the matching showcase example for component and relationship fields. Write the components, relationships and real boundary memberships.
+Start a fresh Architecture with top-level `"layout": {"mode": "auto"}`. Mark the primary request/write path with `variant: "emphasis"`. Use one `database` node per physical database (list table groups in `sublabel` or `detail` instead of splitting one store into multiple cards). Use the matching showcase example for component and relationship fields. Write the components, relationships and real boundary memberships.
 
 - Omit `pos`, `row`, `col` and `size` on unplaced components so the renderer fits ordinary text and arranges the components. Omit `meta.viewBox` for intrinsic height and boundary `pad` for automatic spacing unless the user supplied them; preserve any user-supplied `meta.viewBox` or `pad` as written.
 - Preserve supplied positions in `pos` and use `mode: "grid"` for supplied row/column assignments. For manual positions or a measured conflict, see [Layout and routing](#layout-and-routing).
@@ -103,7 +103,7 @@ For a schema-first ERD with more than 8 tables or 50 fields, start the complete-
 
 ## Workflow
 
-For a fresh Workflow use schema v2 and `layout.mode: "auto"`. Supply `mainPath` when the evidence shows a clear primary route. Branch each independent exception from the step that triggers it.
+For a fresh Workflow use schema v2 and `layout.mode: "auto"`. Supply `mainPath` when the evidence shows a clear primary route. Branch each independent exception from the step that triggers it. Every lane holding rejections, errors or failures must set `variant: "exception"` and come last, never between processing and storage. Use `type: "security"` for every 4xx, 5xx or rejection card, never green `backend`. Give every transition edge a brief action or condition `label`.
 
 Let the compiler place the steps. Omit `col` and `meta.viewBox` so it can measure the real footprint. Do not add empty canvas just to satisfy a viewport ratio. Preserve supplied fixed geometry and v1 sources.
 
@@ -134,7 +134,7 @@ Describe a participant's internal action in a note on its surrounding real cross
 
 ## Dataflow
 
-Omit optional `row` values on a first Dataflow draft. Give each verified contributor to a join its own labeled input. Trace bypass flows across intervening stages to check for crossings.
+Omit optional `row` values on a first draft. Always mark the primary data path with `variant: "emphasis"`. Give each verified contributor to a join its own labeled input. Check bypass flows for crossings between stages.
 
 Assign each node to one of 2 to 5 stages. Pin a row (0–4) only for a required order. Draw verified fallbacks, such as a failed write redirecting data to another destination.
 

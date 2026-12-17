@@ -49,7 +49,7 @@ export function createDataflowLabels({
       // A bypass spans several frames. Its central horizontal section
       // belongs to the whole route, not to the first gap it passes.
       const segments = segmentsOf(points);
-      const middle = segments[(segments.length - 1) / 2];
+      const middle = segments[Math.floor((segments.length - 1) / 2)];
       let best;
       for (const segment of segments) {
         const { start, end } = segment;
