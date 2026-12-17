@@ -146,7 +146,9 @@ export function compareCost(left, right) {
   return 0;
 }
 
-export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, leftmostNodeEdge, rightmostNodeEdge }) {
+export function createWorkflowRouteCandidates(scene, {
+  obstacleGrid, pathCache, leftmostNodeEdge, rightmostNodeEdge, automaticPortClearance,
+}) {
   const {
     layoutFeedback, workflow, sourceIndexes, layout, workflowLegendEntries, minimumCanvasWidth,
     autoHeight, laneHeight, laneTop, workflowLegendRects, nodes, workflowCompositionFrames,
@@ -918,6 +920,35 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     }
   }
 
+  // Two rising returns must nest in source order. Leave the inner shaft
+  // and lower port free even when the farther source routes first.
+  function nestedBottomReturn(edge, from, to, start, end, fromSide, toSide, bottomY) {
+    const pitch = HARD_ROUTE_RHYTHM.interior;
+    if (!layoutFeedback.bottomBypassProbe || !layout.automaticSpacing || layout.columnFrames || toSide !== 'right'
+        || from.lane !== workflow.lanes.at(-1).id || from.lane === to.lane || from.cx >= to.cx
+        || to.height < 3 * pitch) return;
+    const pair = workflow.edges.filter(other => {
+      if (other.to !== to.id) return false;
+      const source = nodes.get(other.from);
+      return source?.lane === from.lane && source.cx < to.cx;
+    });
+    const sources = pair.map(other => nodes.get(other.from).cx);
+    if (sources.length !== 2 || sources[0] === sources[1]) return;
+    const outer = from.cx === Math.min(...sources);
+    const port = [end[0], to.cy + (outer ? -pitch : pitch) / 2];
+    if (!automaticPortClearance(edge, to, toSide)(port)) return;
+    const out = corridorStub(start, fromSide);
+    const column = [...nodes.values()].filter(node => node.col === to.col && node.cy >= to.cy);
+    const right = Math.max(...column.map(node => node.x + node.width));
+    const x = (right + 2 * pitch >= laneRight ? outsideRight : right + pitch) + (outer ? pitch : 0);
+    const height = Math.max(EDGE_LABEL_HEIGHT, ...pair.filter(e => e.label).map(e => captionBox(e, [0, 0]).height));
+    const y = bottomY + height / 2 + (outer ? Math.max(2 * TRACK_PITCH_PX, height + LANE_LABEL_GAP) : 0);
+    const points = joinRoutePoints(start, [out, [out[0], y], [x, y], [x, port[1]]], port);
+    if (edge.label) candidateLabels.set(points, [(out[0] + x) / 2, y + EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2]);
+    layoutFeedback.bottomBypassProbe.used = true;
+    return { family: 'bottom-corridor', points };
+  }
+
   function readableAutomaticCandidateSet(
     edge,
     from,
@@ -951,7 +982,8 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
       { family: 'outside-left', via: corridorViaX(start, end, fromSide, toSide, outsideLeft) },
       { family: 'outside-right', via: corridorViaX(start, end, fromSide, toSide, outsideRight) },
       { family: 'top-corridor', via: corridorViaY(start, end, fromSide, toSide, topY) },
-      { family: 'bottom-corridor', via: corridorViaY(start, end, fromSide, toSide, bottomY) },
+      nestedBottomReturn(edge, from, to, start, end, fromSide, toSide, bottomY)
+        ?? { family: 'bottom-corridor', via: corridorViaY(start, end, fromSide, toSide, bottomY) },
     ];
     addLaneBypasses(rawCandidates, edge, from, to, fromSide, toSide, start, end, bottomY);
     if (layout.stackExits.length && from.lane !== to.lane) {

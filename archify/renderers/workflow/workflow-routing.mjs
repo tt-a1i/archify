@@ -215,7 +215,9 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
   const pathCache = new Map();
   const readableSideCache = new Map();
 
-  const candidates = createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, leftmostNodeEdge, rightmostNodeEdge });
+  const candidates = createWorkflowRouteCandidates(scene, {
+    obstacleGrid, pathCache, leftmostNodeEdge, rightmostNodeEdge, automaticPortClearance,
+  });
   const {
     routeClearsUnrelatedNodes, firstRouteNodeCollision, candidateLabelRect, sceneLabelObstacles,
     readableCandidateIsFeasible, readablePresetRejection, isReadableAutomaticRoute,
@@ -1744,7 +1746,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
         indexRoute(grid, other, routed, index, labelRectFor(other, index));
       }
       const trial = createWorkflowRouteCandidates(scene, {
-        obstacleGrid: grid, pathCache, leftmostNodeEdge, rightmostNodeEdge,
+        obstacleGrid: grid, pathCache, leftmostNodeEdge, rightmostNodeEdge, automaticPortClearance,
       });
       const simpler = trial.singleLaneChange(edge, points, edgeSides(edge));
       if (!simpler) continue;

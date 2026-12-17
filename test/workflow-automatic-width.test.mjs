@@ -459,15 +459,72 @@ function verticals(points) {
   });
 }
 
-function assertTrackSpacing(first, second) {
+function assertTrackSpacing(first, second, minimum = 14) {
   const a = verticals(first), b = verticals(second);
   assert.ok(a.length && b.length);
   for (const left of a) for (const right of b) {
     if (Math.min(left.bottom, right.bottom) > Math.max(left.top, right.top)) {
-      assert.ok(Math.abs(left.x - right.x) >= 14, `crowded tracks at ${left.x} and ${right.x}`);
+      assert.ok(Math.abs(left.x - right.x) >= minimum, `crowded tracks at ${left.x} and ${right.x}`);
     }
   }
 }
+
+test('parallel handoffs returning to separate outcomes stay local to their fork', () => {
+  const workflow = branchedPath(
+    ['ui', 'work', 'service', 'work', 'ui', 'service', 'service', 'work', 'ex', 'ex', 'ex', 'ex'],
+    6, [[1, 6], [6, 7], [6, 8], [2, 9], [4, 10], [5, 11]],
+  );
+  workflow.lanes.at(-1).variant = 'exception';
+  for (const edge of workflow.edges.slice(-4)) Object.assign(edge, { role: 'error', variant: 'security' });
+  Object.assign(workflow.edges[5], { id: 'side', role: 'async', label: '图层已开启' });
+  for (const compile of [compileSuccessfully, compileAligned]) {
+    const { svg, receipt: { nodes, edges, labels, diagnostics } } = compile(workflow);
+    assert.deepEqual(diagnostics, []);
+    const fork = nodes.find(n => n.id === 'n1');
+    const child = nodes.find(n => n.id === 'n6');
+    const { points } = edges.find(e => e.id === 'side');
+    assert.ok(points.length <= 6 && points.every(([x, y]) =>
+      x >= fork.x && x <= child.x + child.width && y >= fork.y && y <= child.y + child.height));
+    const label = labels.find(l => l.edge === 'side');
+    const caption = captionBounds(label);
+    assert.ok(label.x >= fork.x && label.x <= child.x + child.width
+      && caption.top >= fork.y && caption.bottom <= child.y + child.height);
+    const exception = laneFrames(svg).at(-2);
+    for (const edge of edges) {
+      if (nodes.find(n => n.id === edge.to).lane === 'ex') continue;
+      assert.ok(edge.points.every(([, y]) => y <= exception.top - 14), edge.from + ' to ' + edge.to);
+    }
+  }
+});
+
+test('nested returns to a shared join clear the last card and use separate arrows', () => {
+  const workflow = branchedPath(['ui', 'run', 'run', 'run', 'run', 'run', 'ui', 'ex', 'ex', 'ex'],
+    7, [[2, 7], [3, 8], [4, 9], [7, 5], [8, 5], [9, 5]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  for (const edge of workflow.edges.slice(6, 9)) Object.assign(edge, { role: 'error', variant: 'security' });
+  workflow.edges[10].id = 'inner';
+  for (const id of ['a', 'z']) {
+    workflow.edges[9].id = id; // Route the farther return both first and last.
+    const { svg, receipt: { nodes, edges, labels, diagnostics } } = compileSuccessfully(workflow);
+    assert.deepEqual(diagnostics, []);
+    const routes = ['n7', 'n8'].map(id => edges.find(e => e.from === id).points);
+    const [[x, y], [u, v]] = routes.map(points => points.at(-1));
+    assert.ok(Math.hypot(x - u, y - v) >= 16);
+    assertTrackSpacing(...routes, 16);
+    const card = nodes.find(n => n.id === 'n9');
+    const { bottom } = laneFrames(svg).at(-1);
+    for (const label of labels.filter(l => l.edge === id || l.edge === 'inner')) {
+      assert.ok(captionBounds(label).top >= bottom + 16);
+    }
+    for (const points of routes) {
+      for (let i = 1; i < points.length; i++) {
+        const start = points[i - 1], end = points[i];
+        assert.ok(segmentRectClearance({ start, end }, card) >= 16);
+        if (start[1] === end[1] && start[1] > card.y + card.height) assert.ok(start[1] >= bottom + 16);
+      }
+    }
+  }
+});
 
 test('a bypass and a rising handoff leave distinct tracks and clear the outer lane', () => {
   const workflow = branchedPath(
@@ -599,6 +656,24 @@ test('two alternatives entering a lane both precede their shared continuation', 
       const { points } = edges.find(e => e.from === 'n3' && e.to === id);
       assert.ok(points.every(([x, y]) => x >= node('n3').x && y <= node(id).y + node(id).height));
     }
+  }
+});
+
+test('short alternative chains advance from the fork to the join, even with an early failure exit', () => {
+  for (const chain of [[6, 7], [6, 7, 8]]) {
+    const failure = chain.at(-1) + 1;
+    const links = chain.map((id, i) => [id, chain[i + 1] ?? 4]);
+    const workflow = branchedPath(['ui', 'work', 'work', 'run', 'run', 'ui', ...chain.map(() => 'run'), 'ex', 'ex'],
+      6, [[2, 6], ...links, [1, failure], [6, failure + 1]]);
+    workflow.lanes.at(-1).variant = 'exception';
+    for (const edge of workflow.edges.slice(-2)) Object.assign(edge, { role: 'error', variant: 'security' });
+    const { nodes, edges } = compileAligned(workflow).receipt;
+    const node = i => nodes.find(n => n.id === 'n' + i);
+    for (const [id, next] of [[3, 4], ...links]) {
+      assert.ok(node(id).x + node(id).width <= node(next).x);
+    }
+    const side = edges.find(e => e.to === 'n6');
+    assert.ok(side.points.every(([x, y]) => x >= node(2).x && y <= node(6).y + node(6).height));
   }
 });
 
