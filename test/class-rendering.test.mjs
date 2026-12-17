@@ -1081,6 +1081,49 @@ test('class: a nearby association keeps one junction at a shared hierarchy fork'
   assert.equal(sharedForkDots(controlResult.svg).length, 1);
 });
 
+test('class: a Showcase crossing lowers every corner of the hierarchy bus together', async () => {
+  const document = {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Bus corner crossing', quality_profile: 'showcase' },
+    types: [
+      { id: 'base', label: 'Base', kind: 'interface', pos: [230, 40], width: 180 },
+      { id: 'middle', label: 'Middle', kind: 'class', pos: [230, 196], width: 180 },
+      { id: 'near', label: 'Near', kind: 'class', pos: [520, 196], width: 180 },
+      { id: 'far', label: 'Far', kind: 'class', pos: [760, 196], width: 180 },
+      { id: 'a', label: 'A', kind: 'class', pos: [355, 280], width: 120 },
+      { id: 'b', label: 'B', kind: 'class', pos: [415, 390], width: 180 },
+    ],
+    relationships: [
+      { id: 'middle_base', from: 'middle', to: 'base', kind: 'realization' },
+      { id: 'near_base', from: 'near', to: 'base', kind: 'realization' },
+      { id: 'far_base', from: 'far', to: 'base', kind: 'realization' },
+      {
+        id: 'ab', from: 'a', to: 'b', kind: 'association', fromSide: 'top', toSide: 'top',
+        via: [[415, 141], [609, 140], [505, 175]],
+      },
+    ],
+  };
+  const result = await render(document, 'showcase');
+  assert.equal(result.status, 0, result.stderr);
+  const paths = new Map(relationshipPaths(result.svg).map((path) => [path['data-edge-id'], path]));
+  const busPaths = [...paths.values()].filter((path) => path['data-class-bus'] === 'base');
+  assert.equal(busPaths.length, 3);
+  const nearRadii = quadraticRadii(paths.get('near_base').d);
+  assert.deepEqual(nearRadii, quadraticRadii(paths.get('far_base').d),
+    'all bent members of the bus step down together');
+  assert.ok(nearRadii.length > 0 && nearRadii.every((radius) => radius < 12), JSON.stringify(nearRadii));
+
+  const nearPoints = routePoints(paths.get('near_base'));
+  const forkVertex = nearPoints.at(-2).join(' ');
+  const sharedFork = [...result.svg.matchAll(/<circle\b[^>]*\bdata-connector-junction="branch"[^>]*>/g)]
+    .map((match) => attrs(match[0]))
+    .filter((dot) => dot['data-junction-vertex'] === forkVertex);
+  assert.equal(sharedFork.length, 1);
+  assert.deepEqual(sharedFork[0]['data-junction-keys'].split(' ').sort(),
+    busPaths.map((path) => path['data-edge-key']).sort());
+});
+
 test('class: relationship labels use the shared pill plate and keep their measured box', async () => {
   const { status, stderr, svg } = await render(small);
   assert.equal(status, 0, stderr);
