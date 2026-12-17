@@ -449,6 +449,23 @@ function branchedPath(lanes, pathLength, branches) {
   return workflow;
 }
 
+function verticals(points) {
+  return points.slice(1).flatMap(([x, y], i) => {
+    const [u, v] = points[i];
+    return x === u ? [{ x, top: Math.min(v, y), bottom: Math.max(v, y) }] : [];
+  });
+}
+
+function assertTrackSpacing(first, second) {
+  const a = verticals(first), b = verticals(second);
+  assert.ok(a.length && b.length);
+  for (const left of a) for (const right of b) {
+    if (Math.min(left.bottom, right.bottom) > Math.max(left.top, right.top)) {
+      assert.ok(Math.abs(left.x - right.x) >= 14, `crowded tracks at ${left.x} and ${right.x}`);
+    }
+  }
+}
+
 test('a bypass and a rising handoff leave distinct tracks and clear the outer lane', () => {
   const workflow = branchedPath(
     ['desk', 'queue', 'queue', 'worker', 'queue', 'queue', 'desk', 'exit', 'worker', 'exit'],
@@ -457,20 +474,95 @@ test('a bypass and a rising handoff leave distinct tracks and clear the outer la
   workflow.lanes.at(-1).variant = 'exception';
   const { receipt: { edges, nodes }, svg } = compileAligned(workflow);
   const route = to => edges.find(edge => edge.to === to).points;
-  const verticals = points => points.slice(1).flatMap(([x, y], i) => {
-    const [u, v] = points[i];
-    return x === u ? [{ x, top: Math.min(v, y), bottom: Math.max(v, y) }] : [];
-  });
-  const bypass = verticals(route('n7')), handoff = verticals(route('n4'));
-  assert.ok(bypass.length && handoff.length);
-  for (const a of bypass) for (const b of handoff) {
-    if (Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top)) {
-      assert.ok(Math.abs(a.x - b.x) >= 10, `crowded tracks at ${a.x} and ${b.x}`);
-    }
-  }
+  assertTrackSpacing(route('n7'), route('n4'));
   const right = Math.max(...laneFrames(svg).map(frame => frame.right), ...nodes.map(n => n.x + n.width));
   const outer = verticals(route('n9'));
   assert.ok(outer.some(track => track.x >= right + 14), 'leave space outside the right border');
+});
+
+test('a replay and an occupied arrival leave room for the worker handoff beside a failure drop', () => {
+  const workflow = branchedPath(['ui', 'run', 'run', 'work', 'run', 'ex', 'ex', 'ex'],
+    5, [[1, 5], [5, 2], [2, 6], [4, 7]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  const captions = ['请求', '已运行或启动成功', '写入成功', '提交结果', '停机且无启动配置', '启动后重放', '其他投递失败', '水位不符'];
+  workflow.edges.forEach((edge, i) => { edge.label = captions[i]; });
+  Object.assign(workflow.edges[3], { id: 'submit', variant: 'emphasis' });
+  Object.assign(workflow.edges[6], { id: 'reject', role: 'error', variant: 'security' });
+  for (const quality of ['showcase', 'standard']) {
+    workflow.meta.quality_profile = quality;
+    const { svg, receipt: { edges, labels } } = compileAligned(workflow);
+    const route = from => edges.find(e => e.from === from).points;
+    assertTrackSpacing(edges.find(e => e.id === 'reject').points, route('n3'));
+    for (const id of ['submit', 'reject']) {
+      const { label, x, y } = labels.find(l => l.edge === id);
+      const pill = edgeCaptionBox({ label }, [x, y]);
+      for (const point of edges.find(e => e.id === id).points.slice(1, -1)) {
+        assert.ok(segmentRectClearance({ start: point, end: point }, pill) >= 8, label);
+      }
+    }
+    const runtime = laneFrames(svg)[1];
+    for (const [, y] of route('n5').slice(1, -1)) assert.ok(Math.abs(y - runtime.bottom) >= 10);
+  }
+});
+
+test('a branch rejoining above a decision keeps both successes out of the exception lane', () => {
+  const workflow = branchedPath(['ui', 'api', 'api', 'api', 'store', 'ui', 'store', 'ex', 'ex'],
+    6, [[2, 6], [6, 5], [2, 7], [3, 8]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  for (const edge of workflow.edges.slice(-2)) Object.assign(edge, { role: 'error', variant: 'security' });
+  const shortcut = clone(workflow);
+  shortcut.edges.push({ from: 'n1', to: 'n5', label: 'send' });
+  shortcut.edges.forEach((edge, i) => { edge.id = 'e' + i; });
+  for (const input of [workflow, shortcut]) {
+    for (const quality of ['showcase', 'standard']) {
+      const { svg, receipt: { edges, diagnostics } } = compileSuccessfully(input, quality);
+      assert.deepEqual(diagnostics, []);
+      const exception = laneFrames(svg).at(-2);
+      for (const edge of edges) {
+        if (edge.to === 'n7' || edge.to === 'n8') continue;
+        assert.ok(edge.points.every(([, y]) => y <= exception.top - 14), edge.from + ' to ' + edge.to);
+      }
+      for (const id of ['n4', 'n6']) assert.ok(edges.find(e => e.from === id).points.length <= 4);
+      assert.ok(edges.find(e => e.to === 'n8').points.length <= 4, 'keep the rejection local');
+    }
+  }
+});
+
+test('two alternatives entering a lane both precede their shared continuation', () => {
+  const workflow = branchedPath(['ui', 'ui', 'run', 'run', 'agent', 'agent', 'ui', 'agent', 'ex'],
+    7, [[2, 8], [3, 7], [7, 5], [7, 8]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  const aligned = compileAligned(workflow);
+  const reversed = compileAligned({ ...workflow, edges: [...workflow.edges].reverse() });
+  assert.deepEqual(reversed.receipt.nodes, aligned.receipt.nodes);
+  for (const result of [aligned, compileSuccessfully(workflow, 'standard')]) {
+    const { nodes, edges, diagnostics } = result.receipt;
+    assert.deepEqual(diagnostics, []);
+    const node = id => nodes.find(n => n.id === id);
+    for (const id of ['n4', 'n7']) {
+      assert.ok(node(id).x + node(id).width <= node('n5').x);
+      const { points } = edges.find(e => e.from === 'n3' && e.to === id);
+      assert.ok(points.every(([x, y]) => x >= node('n3').x && y <= node(id).y + node(id).height));
+    }
+  }
+});
+
+test('a forward join must leave the shared recovery and its shortcuts routable', () => {
+  const returning = branchedPath(['ui', 'api', 'api', 'api', 'store', 'ui', 'store', 'ex', 'ex', 'ex'],
+    6, [[2, 6], [6, 5], [2, 7], [3, 8], [7, 9], [8, 9]]);
+  const local = branchedPath(['ui', 'ui', 'run', 'run', 'agent', 'agent', 'ui', 'agent', 'ex', 'ex', 'ex'],
+    7, [[2, 8], [3, 7], [7, 5], [7, 9], [8, 10], [9, 10], [3, 5]]);
+  for (const workflow of [returning, local]) {
+    workflow.lanes.at(-1).variant = 'exception';
+    const lane = id => workflow.nodes.find(n => n.id === id).lane;
+    workflow.edges.forEach((edge, i) => {
+      edge.id = 'e' + i;
+      if (lane(edge.to) === 'ex' && lane(edge.from) !== 'ex') Object.assign(edge, { role: 'error', variant: 'security' });
+    });
+    for (const quality of ['showcase', 'standard']) {
+      assert.deepEqual(compileSuccessfully(workflow, quality).receipt.diagnostics, []);
+    }
+  }
 });
 
 test('exception leaves stay under their parents and a skipping branch descends locally', () => {
@@ -506,6 +598,17 @@ test('standard exception placement keeps unrelated branches on distinct tracks',
   assert.deepEqual(collectAmbiguousCorridors({
     routedRelations: branches.map(relation => ({ relation, points: relation.points })),
   }), []);
+});
+
+test('a shortcut spanning busy lanes gets a clear corridor even when overlaps are warnings', () => {
+  const workflow = branchedPath(['ui', 'ui', 'ui', 'run', 'worker', 'finish', 'finish', 'ui', 'run'],
+    7, [[1, 7], [2, 5], [3, 8], [4, 8]]);
+  workflow.nodes.forEach((node, i) => { node.label = 'Process stage ' + i; });
+  for (const quality of ['standard', 'showcase']) {
+    assert.deepEqual(compileSuccessfully(workflow, quality).receipt.diagnostics, []);
+  }
+  const reversed = { ...workflow, edges: [...workflow.edges].reverse() };
+  assert.deepEqual(compileSuccessfully(reversed, 'standard').receipt.diagnostics, []);
 });
 
 test('shared recovery alignment falls back when it crosses a main-path shortcut', () => {

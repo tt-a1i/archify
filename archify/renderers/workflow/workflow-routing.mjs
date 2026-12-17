@@ -1149,6 +1149,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
         ? selected.points : lowerBottomBypass(edge, from, to, selected) ?? selected.points,
       fromSide: selected.fromSide,
       toSide: selected.toSide,
+      crowded: selected.cost?.parallelTrackDeficit > 0,
     });
     const rank = returnRank(edge);
     if (rank >= 0) {
@@ -1614,6 +1615,18 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     return routed;
   }
 
+  // A through route may cross an intervening exception lane. A turn
+  // beyond both endpoints, inside that lane, is an avoidable detour.
+  const exceptions = workflow.lanes.filter(lane => lane.variant === 'exception');
+  function detoursIntoException(edge, from, to, points) {
+    if (edge.role === 'error' || points.length < 3 || layout.columnFrames) return false;
+    return exceptions.some(({ id }) => {
+      const top = scene.laneTop(id), bottom = top + scene.laneHeight(id);
+      if (Math.max(from.cy, to.cy) >= top && Math.min(from.cy, to.cy) <= bottom) return false;
+      return points.some(([x, y]) => y > top && y < bottom && x > layout.laneX && x < layout.laneX + layout.laneW);
+    });
+  }
+
   function pathFor(edge, automaticPlan = null) {
     if (pathCache.has(edge)) return pathCache.get(edge);
     const from = nodes.get(edge.from);
@@ -1644,6 +1657,10 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
         { fromSide, toSide },
         ports,
       );
+      // Only committed routes count, never a straight reservation preview.
+      if (layoutFeedback.trackProbe && (planned.crowded || detoursIntoException(edge, from, to, planned.points))) {
+        layoutFeedback.trackProbe.index ??= sourceIndexes.edges.get(edge);
+      }
       readableSideCache.set(edge, {
         fromSide: planned.fromSide,
         toSide: planned.toSide,
@@ -1749,12 +1766,20 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       && (rect.x < frame.x + gap || rect.y < frame.y + gap
         || rect.x + rect.width > frame.x + frame.width - gap
         || rect.y + rect.height > frame.y + frame.height - gap));
-    const crowdsCard = rect => automatic && components.some(node => rectsOverlap(rect, node, INLINE_LABEL_INSET - 0.0001));
-    if (!labels.some(label => coversFrame(label) || crowdsCard(label)
+    // A pill wider than its horizontal run can mask the vertical leg
+    // just as it rounds the corner. Leave centered inline pills alone.
+    const masksTurn = rect => pathCache.get(rect.relation).points.some(([x, y], i, points) => {
+      if (!i || i === points.length - 1 || y <= rect.y - gap || y >= rect.y + rect.height + gap) return false;
+      const vertical = points[i - 1][0] === x ? points[i - 1] : points[i + 1];
+      return segmentIntersectsRect({ start: points[i], end: vertical }, rect);
+    });
+    const crowded = rect => automatic && (masksTurn(rect)
+      || components.some(node => rectsOverlap(rect, node, INLINE_LABEL_INSET - 0.0001)));
+    if (!labels.some(label => coversFrame(label) || crowded(label)
         || routes.some(({ marker }) => maskCoversArrowhead(label, marker)))) return;
     const adjusted = placeAutomaticLabels({
       labels, routes, components, coversFrame,
-      requiresPlacement: crowdsCard, allowsPlacement: rect => !crowdsCard(rect),
+      requiresPlacement: crowded, allowsPlacement: rect => !crowded(rect),
       titles: [...sceneLabelObstacles(), ...scene.workflowLegendRects()],
       viewBox: scene.viewBox, arrowheads: routes, onlyProtectedEndpoints: true,
       maxOwnRouteDistance: EDGE_LABEL_HEIGHT, ownershipMargin: 2, fallbackRing: false,
