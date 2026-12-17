@@ -5778,25 +5778,6 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       fill: var(--external-card-fill);
       stroke: var(--external-stroke);
     }
-    /* The inset final ring keeps its lighter line, separate from the card border. */
-    svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-frontend {
-      stroke: color-mix(in srgb, var(--frontend-stroke) 42%, var(--mask));
-    }
-    svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-backend {
-      stroke: color-mix(in srgb, var(--backend-stroke) 42%, var(--mask));
-    }
-    svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-database {
-      stroke: color-mix(in srgb, var(--database-stroke) 42%, var(--mask));
-    }
-    svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-cloud {
-      stroke: color-mix(in srgb, var(--cloud-stroke) 42%, var(--mask));
-    }
-    svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-security {
-      stroke: color-mix(in srgb, var(--security-stroke) 42%, var(--mask));
-    }
-    svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-external {
-      stroke: color-mix(in srgb, var(--external-stroke) 42%, var(--mask));
-    }
     html[data-preset="classic"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill),
     html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill) {
       rx: 6px;
@@ -14779,6 +14760,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       // from fixed heights alone would widen again and oscillate; only a
       // resize lifts the cap.
       var settledCap = 0;
+      var sequenceShellFloor = 0;
       var WIDE_RATIO = 1.55;
       var MIN_DESKTOP_WIDTH = 1024;
       var MIN_READER_WIDTH = 960;
@@ -14892,6 +14874,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           (!window.matchMedia || !window.matchMedia('print').matches)
         );
       }
+      function resetWidthLimits() {
+        settledCap = 0;
+        sequenceShellFloor = 0;
+      }
       function clear() {
         html.style.removeProperty('--archify-reader-width');
         html.style.removeProperty('--archify-diagram-max-width');
@@ -14903,7 +14889,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         setRail(false);
         lastWidth = 0;
         automaticAreaHeight = 0;
-        settledCap = 0;
+        resetWidthLimits();
         clearLegend();
       }
       function clearLegend() {
@@ -15005,14 +14991,31 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function chromeMetrics() {
         var bodyStyle = window.getComputedStyle(body);
         var diagramStyle = window.getComputedStyle(diagram);
+        var diagramTop = number(diagramStyle.paddingTop) + number(diagramStyle.borderTopWidth);
         return {
           bodyX: number(bodyStyle.paddingLeft) + number(bodyStyle.paddingRight),
           bodyY: number(bodyStyle.paddingTop) + number(bodyStyle.paddingBottom),
           diagramX: number(diagramStyle.paddingLeft) + number(diagramStyle.paddingRight) +
             number(diagramStyle.borderLeftWidth) + number(diagramStyle.borderRightWidth),
-          diagramY: number(diagramStyle.paddingTop) + number(diagramStyle.paddingBottom) +
-            number(diagramStyle.borderTopWidth) + number(diagramStyle.borderBottomWidth)
+          diagramTop: diagramTop,
+          diagramY: diagramTop + number(diagramStyle.paddingBottom) + number(diagramStyle.borderBottomWidth)
         };
+      }
+      function sequenceContentScale(chrome) {
+        if (!legend || legend.hasAttribute('hidden')) return 0;
+        var style = window.getComputedStyle(legend);
+        if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return 0;
+        // getBBox ignores the temporary corner placement and camera transform.
+        // Measure the stage origin in document coordinates, even when scrolled.
+        var box = legend.getBBox();
+        // Text hinting can move the same baseline by a fraction of a unit as
+        // the SVG resizes. Snap it once in source units to avoid width jitter.
+        var canonicalLegendBottom = Math.round(box.y + box.height - viewBox.y);
+        if (!(box.width > 0 && box.height > 0 && canonicalLegendBottom > 0)) return 0;
+        var diagramContentTop = diagram.getBoundingClientRect().top + window.scrollY + chrome.diagramTop;
+        var available = window.innerHeight - diagramContentTop;
+        if (available < canonicalLegendBottom) return 0;
+        return Math.max(1, (available - SAFE_BOTTOM_GAP) / canonicalLegendBottom);
       }
       // `width` is the diagram's reading width. The page shell never narrows
       // below the desktop reader floor, so a narrow, tall diagram keeps a
@@ -15023,7 +15026,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         lastWidth = rounded;
         var chrome = chromeMetrics();
         var shellFloor = Math.min(MIN_READER_WIDTH, Math.max(0, window.innerWidth - chrome.bodyX));
-        html.style.setProperty('--archify-reader-width', Math.max(rounded, shellFloor) + 'px');
+        var shellWidth = Math.max(rounded, shellFloor, sequenceShellFloor);
+        html.style.setProperty('--archify-reader-width', shellWidth + 'px');
         var railShare = html.getAttribute('data-reader-rail') === 'true' ? RAIL_WIDTH + RAIL_GAP : 0;
         var diagramWidth = Math.max(1, rounded - railShare - chrome.diagramX);
         // The SVG takes the narrower reading width. With first-screen cards,
@@ -15042,7 +15046,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           html.style.removeProperty('--archify-diagram-min-height');
           html.removeAttribute('data-reader-area');
         }
-        if (diagramWidth < Math.max(rounded, shellFloor) - railShare - chrome.diagramX) {
+        if (diagramWidth < shellWidth - railShare - chrome.diagramX) {
           html.style.setProperty('--archify-diagram-max-width', diagramWidth + 'px');
           html.setAttribute('data-reader-narrow', 'true');
         } else {
@@ -15139,7 +15143,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var fixedHeight = chrome.bodyY + chrome.diagramY + SAFE_BOTTOM_GAP +
           outerHeight(header) + stackedBelow;
         var availableSvgHeight = Math.max(1, window.innerHeight - fixedHeight);
-        var desiredWidth = availableSvgHeight * ratio + chrome.diagramX + (docked ? railExtra : 0);
+        var diagramChromeX = chrome.diagramX + (docked ? railExtra : 0);
+        var desiredWidth = availableSvgHeight * ratio + diagramChromeX;
         // Compact automatic sequences fit the first screen without shrinking
         // their authored text. Longer sequences retain reading width and page
         // scroll; other width-first families keep their existing strategy.
@@ -15147,10 +15152,25 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         // optional bottom gap may yield to the source-text floor; otherwise
         // a late header reflow can select an enlarged, scrolling diagram
         // even though its original size still fits the screen.
-        var sequenceFits = automaticSequence && Math.min(desiredWidth + SAFE_BOTTOM_GAP * ratio, maxWidth) >=
-          readableWidth + (docked ? railExtra : 0);
+        var sourceWidth = readableWidth + (docked ? railExtra : 0);
+        var sourceWidthFits = automaticSequence && sourceWidth <= maxWidth;
+        var sequenceFits = sourceWidthFits && desiredWidth + SAFE_BOTTOM_GAP * ratio >= sourceWidth;
         readingScroll = widthFirstReading && !sequenceFits;
-        if (readingScroll) desiredWidth = maxWidth;
+        if (readingScroll) {
+          desiredWidth = maxWidth;
+          // Let the dock and notes scroll when the canonical legend and all
+          // messages above it can still fit at source size or larger.
+          if (sourceWidthFits) {
+            settledCap = 0;
+            var maxContentScale = sequenceContentScale(chrome);
+            if (maxContentScale >= 1) {
+              // Keep the header wide through settling. Otherwise the title
+              // can rewrap and alternate between full-stage and content fit.
+              sequenceShellFloor = maxWidth;
+              desiredWidth = Math.min(maxWidth, Math.floor(viewBox.width * maxContentScale + diagramChromeX));
+            }
+          }
+        }
         // Only a binding enlargement cap needs a separate normal reader area.
         // Uncapped diagrams keep their existing natural height and Chrome fit.
         automaticAreaHeight = availableSvgHeight + chrome.diagramY;
@@ -15198,7 +15218,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       archifyLayoutOwners.reader = { schedule: schedule, pending: layoutPending, snapshot: stableSnapshot };
 
       window.addEventListener('resize', function () {
-        settledCap = 0;
+        resetWidthLimits();
         schedule();
       }, { passive: true });
       window.addEventListener('load', schedule, { once: true });
@@ -15218,7 +15238,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       // applies them without reloading.
       function chooseRail(key, value) {
         writePreference(key, value);
-        settledCap = 0;
+        resetWidthLimits();
         schedule();
       }
       function collapseRail() {
@@ -15274,7 +15294,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       var workflow = diagramType === 'workflow' || (svg && !diagramType && !architecture &&
         Boolean(svg.querySelector('[data-composition-frame-kind="lane"]')));
       var sequence = diagramType === 'sequence' || (svg && !diagramType && svg.hasAttribute('data-sequence-column-fit'));
-      var checkFirstScreen = architecture || workflow || sequence ||
+      var checkDiagramContent = architecture || workflow || sequence ||
         ['class', 'erd', 'tree'].includes(diagramType) ||
         (svg && !diagramType && svg.matches('[data-class-ui], [data-erd-ui], [data-tree-ui]'));
       var frame = 0;
@@ -15289,6 +15309,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       var probeFallbackReserve = 0;
       var lastReceipt = null;
       var SAFE_GAP = 10;
+      // One lift check per frame. If a dense stage exceeds the measurement
+      // budget, keep the dock in its scrollable slot below the SVG.
+      var MAX_DOCK_OBSTACLES = 512;
       // 13-menus.css switches to the mobile toolbar at max-width: 720px.
       var MOBILE_MAX_WIDTH = 720;
       // Keep room for a line of twelve full-width characters before stacking.
@@ -15475,14 +15498,15 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var lifted = { left: dock.left, right: dock.right, top: dock.top - amount, bottom: dock.bottom - amount };
         // A lifted dock can reach the legend even when its resting slot is clear.
         if (visible(legend) && intersectionArea(lifted, legend.getBoundingClientRect())) return true;
-        if (window.scrollY > 1 || !checkFirstScreen) return false;
+        if (!checkDiagramContent) return false;
         if (!intersectionArea(lifted, protectedStageRect())) return false;
         // Measure cards and labels, leaving empty lanes and segments available.
         // Sequence activation bars have their own masks at the SVG root.
         var content = svg.querySelectorAll(architecture
           ? 'g[data-node-id], g[data-edge-from] > rect, [data-boundary-label]'
           : 'g[data-node-id] > rect, g[data-edge-from] rect, text' + (sequence ? ', :scope > rect.c-mask' : ''));
-        if (Array.from(content).some(function (element) {
+        if (content.length > MAX_DOCK_OBSTACLES) return true;
+        if (Array.prototype.some.call(content, function (element) {
           return intersectionArea(lifted, element.getBoundingClientRect()) > 0 && visibleDiagramContent(element);
         })) return true;
         // Sequence puts the endpoints on the message group. Transparent
@@ -15490,7 +15514,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var routes = svg.querySelectorAll(architecture
           ? 'path[data-composition-points]'
           : 'path[data-edge-from][data-composition-points], g[data-edge-from] path[data-composition-points]');
-        return Array.from(routes).some(function (edge) {
+        if (content.length + routes.length > MAX_DOCK_OBSTACLES) return true;
+        return Array.prototype.some.call(routes, function (edge) {
           var matrix = edge.getScreenCTM();
           if (!matrix) return false;
           var scale = Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d));

@@ -12,6 +12,7 @@ import { esc, renderSemanticSigil } from './utils.mjs';
 // Viewer editing, selection, animation and offline exports share one scene.
 export function renderNodeCard(node, layout, {
   meta, context, changeReview, animationStep, changeFontSize, rx = 8, extra = '',
+  stepDetail = layout.sigil.icon === 'none' ? 'context' : 'fine',
   fill = componentFill[node.type] || 'c-external', accent = componentText[node.type] || 't-muted',
 }) {
   const { x, y, width, height } = node;
@@ -57,7 +58,7 @@ export function renderNodeCard(node, layout, {
     `<rect ${bounds} class="c-mask"/>`,
     `<rect ${bounds} class="${fill}"${animateAttr(meta, 'node', animationStep)} stroke-width="1.5"/>${extra}`,
     sigil.titleAnchor ? `<g data-sigil-anchor=""${anchor}>${icon}</g>` : icon, brand,
-    text(rows.step, 'data-node-step="" data-detail="' + (sigil.icon === 'none' ? 'context' : 'fine') + '"', accent, 700),
+    text(rows.step, `data-node-step="" data-detail="${stepDetail}"`, accent, 700),
     text(rows.title, 'data-node-label=""' + anchor, 't-primary', 600),
     text(rows.sublabel, 'data-detail="context"' + (lines === 3 ? anchor : ''), 't-muted'),
     text(rows.tag, 'data-detail="fine"', accent),

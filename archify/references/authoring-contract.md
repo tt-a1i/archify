@@ -318,13 +318,17 @@ Keep external actors outside the system boundary when that is factually true. A 
 
 ### Workflow
 
-Start new workflows on `readable-v2`. Retain `fixed-v1` for legacy geometry.
+Start new workflows on `readable-v2` with `layout.mode: "auto"`. When the
+evidence supports a primary route, list its steps in order in `mainPath`.
+Connect each independent exception to the step that triggers it.
+Retain `fixed-v1` for legacy geometry.
+
 Group steps by responsibility or meaningful phase. Avoid one lane per step.
 Keep steps in the same phase and their local exception exits together where
-ownership allows. Use columns `0..5` for logical progression and keep the
-happy path monotonic.
+ownership allows. For column-based layouts use `0..5` for logical progression
+and keep the happy path monotonic.
 
-For an automatic [vertical chain with terminal branches](../renderers/workflow/README.md#vertical-workflows),
+For a column-based [vertical chain with terminal branches](../renderers/workflow/README.md#vertical-workflows),
 connect the main steps in order in the same lane and column. Place terminal
 outcomes in other lanes, one per column in each lane. Omit all `yOffset`
 values, including those on outcomes, and leave routes automatic. A fork or
@@ -365,13 +369,20 @@ not settle viewport fit. These are repair directions, not guaranteed coordinates
 
 ### Sequence
 
+For longer new Sequences try 28–30 units between messages where labels fit.
+Leave extra room for notes and phase boundaries. Preserve supplied times.
+
 Participants are ordered by conversation role. Messages own their vertical order. Use return/async/security variants for meaning, not decoration; sequence does not use Automatic Port Spread. A segment's `from`/`to` edges must stay at least 4px off every message arrow (`message.y`): an edge along an arrow leaves the reader unable to tell which phase the message belongs to, and showcase quality reports `sequence/segment-message-border-run`. Standard retains its existing acceptance behavior.
 
 First-draft shape: every message needs `from`, `to`, `label`, and numeric `y` of at least 160. A message with `payload` also needs an `id`. `from` and `to` must be different participants — self-messages are unsupported (`sequence/self-message-unsupported`). Optional phase bands are `segments[]` with required `from`, `to`, and `label` (no segment `id`). Inventing `pos`/`size` on participants fails schema validation — order alone places them. Omit `meta.viewBox` so automatic height fits the timeline + legend (minimum 327px readable band) instead of a fixed 760px floor, and so 2–3 participant spreads pack below the 920px default when labels fit (4+ stay at 920px; long labels still widen).
 
 ### Dataflow
 
-Stages express transformation or custody. Rows separate parallel streams. Give every flow a concise data-contract or movement label; choose its visual convention using the required [Dataflow authoring defaults](authoring-defaults.md#presentation-and-modes).
+Stages express transformation or custody. Leave optional rows free on a first
+draft. Give each verified contributor to a join a separate input and inspect
+bypass crossings through intervening stages. Give each flow a concise label
+naming the data or the action. Choose its visual convention using the
+[Dataflow authoring defaults](authoring-defaults.md#dataflow).
 
 First-draft shape: declare `stages[]` (each a `{label}`), then give every node an integer `stage`. An optional `row` (0–4) pins its slot. Omitted rows use the free slots in that stage and can change order to reduce crossings. Flows are `flows[]` with required `from`, `to`, and non-empty `label`.
 
@@ -456,6 +467,11 @@ reader contract.
 
 ### Tree
 
+Choose direction by branch breadth and measured height. Try `"right"` for a
+deep, narrow tree. If a broad outline grows several screens tall, compare
+`layout.direction: "down"` (the default) and check that labels stay readable.
+Preserve a supplied direction.
+
 A tree answers "how is this decomposed?": one root, and every other node names
 exactly one `parent`. Links mean containment only; do not use a tree for calls,
 data movement, or cross-branch dependencies. Nothing is inferred: a missing
@@ -463,10 +479,8 @@ parent (`tree/missing-parent`), zero or several roots (`tree/root-count`), a
 parent cycle (`tree/cycle`, which also covers every node stranded beneath it),
 and duplicate ids are refused. Children read in declaration order.
 
-Use `layout.direction: "down"` (default) for a shallow breakdown and `"right"`
-for a deep or leaf-heavy tree such as a repository layout. A rightward tree
-whose automatic canvas is taller than it is wide starts near the root and
-scrolls vertically in the reader. Labels wrap between words. `collapsed: true`
+A rightward tree whose automatic canvas is taller than it is wide starts near
+the root and scrolls vertically in the reader. Labels wrap between words. `collapsed: true`
 makes a branch start collapsed in the Viewer. Every export contains the
 complete tree. For a real codebase, ground each node in the observed path and
 attach `sources`.
@@ -477,6 +491,10 @@ transitions, joins, or loops. See
 [`../renderers/tree/README.md`](../renderers/tree/README.md).
 
 ### Class
+
+For a first draft, omit `row`, `col` and `pos` on every type. Leave the canvas,
+relationship routes, sides and labels unpinned. Include verified method
+parameters and return types.
 
 A class diagram explains the contracts inside one module: which types exist,
 which members matter to the explanation, and how the types relate. Choose the
@@ -495,18 +513,25 @@ hollow diamond at `from`). Realization must target an interface from a
 non-interface; inheritance must not cross the interface boundary; an
 inheritance cycle is rejected.
 
-Place types on the `row`/`col` grid with supertypes above their subtypes. Two
-or more automatic generalizations into one supertype draw as one hierarchy bus
-with a single triangle. Members never truncate: a type grows to its widest
+The renderer measures types and tries to place supertypes above their
+subtypes. Compatible automatic generalizations can share a hierarchy bus
+with a single triangle. Members never truncate. A type grows to its widest
 member up to `layout.typeMaxW` and longer members wrap at parameter boundaries.
+Check measured wrapping and inspect the chosen cells with
+`validate class input.json --layout-json` before adding rows. To pin positions,
+assign a `row` and `col` or an absolute `pos` to every type.
 See [`../renderers/class/README.md`](../renderers/class/README.md).
 
-First-draft shape: use `row`/`col` for grid placement or `pos` for supplied coordinates. Fields go in
-`attributes[]`, operations in `methods[]` with `parameters` as one string such as
-`"msg: Message"` (not an array of objects). Enum members are attributes with only
-`name`. Relationships need `from`, `to`, and `kind`; `id` is optional.
+Put fields in `attributes[]` and operations in `methods[]`. Write `parameters`
+as one string such as `"msg: Message"` and the return type in `returns`.
+Enum members are attributes with only `name`. Relationships need `from`, `to`,
+and `kind`. The relationship `id` is optional.
 
 ### Timeline
+
+Reserve single-event lanes for meaningful distinctions. With few distinct
+timestamps, compare a narrower `layout.width` if a compressed axis stretches
+one short interval across the page. Keep simultaneous events at the same time.
 
 A timeline answers "when did what happen, and how far apart?". Every event
 needs an ISO 8601 `at` with an explicit `Z` or `±HH:MM` offset; a timestamp
@@ -528,6 +553,11 @@ See [`../renderers/timeline/README.md`](../renderers/timeline/README.md).
 
 ### Waterfall
 
+Choose an end-to-end window with evidence of nested work or a bottleneck.
+For a significant gap between direct children, verify instrumentation or
+explain the unattributed time. Preserve measured spans. A gap alone cannot
+establish idle time or a hidden operation.
+
 A waterfall answers "where did the time go?" for one request, job, or agent
 run. Each span has `id`, `name`, `start`, and `end` or `duration` in
 `meta.unit` (`us`, `ms`, `s`; default `ms`), plus optional `parent`, `status`,
@@ -539,12 +569,20 @@ from code structure, and never present estimated numbers as measured.
 A span with no recorded end must be `status: "incomplete"`; it is drawn as an
 open lower bound to the last recorded instant. Contradictory end/duration,
 an end before the start, a missing parent, or a parent cycle is refused.
-Percentages are always "of the wall-clock total"; parent and child durations
-are inclusive and never summed. Do not mark a critical path or waiting time
+Bar percentages are always "of the wall-clock total". Parent and child
+durations are inclusive and never summed. Do not mark a critical path or waiting time
 unless the input states the dependency. See
 [`../renderers/waterfall/README.md`](../renderers/waterfall/README.md).
 
+After a successful `finalize`, `timingReviewRecommendation` reports the
+longest internal gap between completed direct children that covers at least
+25% of its parent span. This advice leaves the trace and gate results unchanged.
+
 ### Lifecycle
+
+Choose a stateful entity with verified transition guards and meaningful
+terminal outcomes. Check whether recovery resumes the same attempt or starts
+a new one. Never invent retries.
 
 Schema v3 is the only lifecycle contract. `mainPath` lists the happy path from
 the initial state; every consecutive pair needs a transition. The renderer owns

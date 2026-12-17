@@ -944,9 +944,9 @@ test('Lifecycle verifies transition and main-path typos only when the corrected 
   assert.deepEqual(failedDiagnostic(await validate(draft), 'lifecycle/unknown-main-path-state').evidence.candidates, []);
 });
 
-test('only states a reader should notice get a default icon', async () => {
+test('default icons distinguish outcomes without hiding or inventing authored steps', async () => {
   const types = ['start', 'active', 'waiting', 'decision', 'success', 'failure', 'neutral', 'external'];
-  const states = types.map((type) => ({ ...state(type, type), step: '01' }));
+  const states = types.map((type, i) => ({ ...state(type, type), step: `0${i + 1}` }));
   states.push({ ...state('flagged', 'active'), icon: 'flag' }, state('parked', 'neutral'));
   const result = await render(base({
     mainPath: ['start', 'active', 'decision', 'success'],
@@ -966,6 +966,11 @@ test('only states a reader should notice get a default icon', async () => {
     start: null, active: null, waiting: 'waiting', decision: 'decision', success: 'success',
     failure: 'failure', neutral: 'stop', external: 'external', flagged: 'flag', parked: null,
   });
+  for (const { id, step } of states) {
+    const ordinal = group(id).match(/<text [^>]*data-node-step[^>]*>([^<]*)<\/text>/);
+    assert.equal(ordinal?.[1], step, id);
+    if (step) assert.match(ordinal[0], /data-detail="context"/, id);
+  }
 });
 
 test('brand clearance preserves title geometry while source metadata never steals visual card width', () => {
