@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
+import { compileDataflow, compileStageCandidate } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
 import { labelPoint, rectsOverlap, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
+import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
 
 const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-label-visibility.json', import.meta.url)));
 async function render(t, diagram) {
@@ -32,6 +33,105 @@ function flow(html, id = 'launch') {
 function clearRoute(mask, points) {
   return points.slice(1).every((end, index) => segmentRectClearanceWithin({ start: points[index], end }, mask, 4) >= 4);
 }
+
+test('inline pills clear the departure dot and emphasis chevron in either direction', () => {
+  for (const reverse of [false, true]) {
+    const diagram = structuredClone(fixture);
+    delete diagram.meta.viewBox;
+    const edge = diagram.flows[0];
+    delete edge.classification;
+    edge.variant = 'emphasis';
+    edge.label = 'send / report 请求';
+    if (reverse) [edge.from, edge.to] = [edge.to, edge.from];
+    const { points, mask } = flow(compileDataflow({ dataflow: diagram, qualityProfile: 'showcase' }));
+    assert.equal(points.length, 2);
+    const [start, end] = points;
+    const center = mask.x + mask.width / 2;
+    assert.ok(Math.abs(center - (start[0] + end[0]) / 2) <= 1);
+    // Include the port dot's offset and the full chevron at stroke 1.8.
+    assert.ok(Math.abs(start[0] - center) - mask.width / 2 - 5.4 >= 10);
+    assert.ok(Math.abs(end[0] - center) - mask.width / 2 - 10.8 >= 10);
+  }
+});
+
+test('a third inlet leaves both directions of an automatic exchange clear for captions', () => {
+  const dataflow = {
+    meta: { title: 'Queue', output: 'queue.html' }, stages: [{ label: 'Sources' }, { label: 'Messages' }],
+    nodes: [['router', 0], ['retry', 0], ['queue', 1]].map(([id, stage]) => ({ id, stage, label: id, type: 'backend' })),
+    flows: [['retry', 'queue', '重试内容'], ['router', 'queue', '发送消息'], ['queue', 'router', '确认回执']]
+      .map(([from, to, label], i) => ({ id: 'f' + i, from, to, label })),
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const paths = dataflow.flows.map(({ id }) => flow(svg, id));
+  for (const { mask } of paths) {
+    for (const { points } of paths) assert.ok(clearRoute(mask, points));
+  }
+  for (const { points, mask } of paths.slice(1)) {
+    assert.equal(points.length, 2);
+    const [left, right] = points.map(([x]) => x).sort((a, b) => a - b);
+    assert.ok(mask.x - left >= 21 && right - mask.x - mask.width >= 21);
+  }
+});
+
+test('a compact stage candidate can fold a wide caption without losing text or covering the arrow', () => {
+  const dataflow = structuredClone(fixture);
+  delete dataflow.meta.viewBox;
+  for (const node of dataflow.nodes) delete node.row;
+  const edge = dataflow.flows[0];
+  delete edge.classification;
+  edge.label = 'stdin 提示写入 / PTY onExit';
+  const { svg } = compileStageCandidate({ dataflow, qualityProfile: 'showcase' }, { gutter: 32, rowGap: 8 });
+  const { points, mask } = flow(svg);
+  const text = svg.match(/<g data-detail="context"[^>]*data-edge-id="launch"[^>]*>[\s\S]*?<\/g>/)[0];
+  const lines = [...text.matchAll(/<tspan [^>]*>([^<]+)<\/tspan>/g)].map(m => m[1]);
+  assert.equal(lines.length, 2);
+  assert.equal(lines.join(''), edge.label);
+  assert.ok(Number(text.match(/font-size="([^"]+)"/)[1]) > 8, 'use spare width on both lines');
+  assert.ok(clearRoute(mask, points));
+  assert.ok(mask.x >= points[0][0] + 16 && mask.x + mask.width <= points[1][0] - 21);
+});
+
+test('a four-way merge centers the pipeline and keeps captions between stage borders and clear of risers', () => {
+  const dataflow = {
+    meta: { title: 'Reports', output: 'reports.html' },
+    stages: ['Input', 'Prepare', 'Generate', 'Output'].map(label => ({ label })),
+    nodes: [['timeline', 0], ['code', 0], ['notes', 0], ['state', 0], ['join', 1], ['model', 2], ['hours', 3], ['tasks', 3]]
+      .map(([id, stage]) => ({ id, stage, label: id, type: 'backend' })),
+    flows: [['timeline', 'join', '小时时间线'], ['code', 'join', '编码摘要'], ['notes', 'join', '会议资料'], ['state', 'join', '候选小时状态'],
+      ['join', 'model', '小时证据包'], ['model', 'hours', '小时文本与报告'], ['model', 'tasks', '任务与工时折叠']]
+      .map(([from, to, label], i) => ({ id: 'f' + i, from, to, label })),
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const { nodes } = layoutReportFromSvg(svg, 'dataflow');
+  const center = id => {
+    const { y, height } = nodes.find(n => n.id === id);
+    return y + height / 2;
+  };
+  assert.ok(nodes.every(n => n.width === nodes[0].width && n.height === nodes[0].height));
+  assert.equal(center('join'), (center('timeline') + center('state')) / 2);
+  assert.equal(center('model'), center('join'));
+  assert.equal(center('model'), (center('hours') + center('tasks')) / 2);
+  const frames = [...svg.matchAll(/data-composition-frame-kind="stage"[^>]* x="([^"]+)"[^>]* width="([^"]+)"/g)]
+    .map(([, x, width]) => ({ left: Number(x), right: Number(x) + Number(width) }));
+  const paths = dataflow.flows.map(({ id }) => flow(svg, id));
+  assert.ok(paths.reduce((sum, path) => sum + path.points.length - 2, 0) <= 8);
+  for (const [i, { mask }] of paths.entries()) {
+    const stage = dataflow.nodes.find(n => n.id === dataflow.flows[i].from).stage;
+    assert.ok(mask.x >= frames[stage].right + 8 && mask.x + mask.width <= frames[stage + 1].left - 8);
+    for (const [j, other] of paths.entries()) {
+      if (i !== j) assert.ok(!rectsOverlap(mask, other.mask, 12));
+      for (const [k, end] of other.points.slice(1).entries()) {
+        const start = other.points[k];
+        if (i !== j || start[0] === end[0]) assert.ok(segmentRectClearanceWithin({ start, end }, mask, 8) >= 8);
+      }
+    }
+  }
+  // A single authored row takes precedence over the common axis.
+  dataflow.nodes.find(n => n.id === 'join').row = 2;
+  const pinned = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const join = layoutReportFromSvg(pinned, 'dataflow').nodes.find(n => n.id === 'join');
+  assert.equal(join.y + join.height / 2, 385);
+});
 
 test('showcase uses spare space for readable titles, context and captions without widening the route', () => {
   const diagram = structuredClone(fixture);
@@ -134,7 +234,15 @@ for (const quality of ['standard', 'showcase']) {
       if (!authoredCanvas) delete diagram.meta.viewBox;
       const html = await render(t, diagram);
       const { points, mask } = flow(html);
-      assert.deepEqual(points, [[156, 157], [259, 157]]);
+      if (quality === 'showcase' && !authoredCanvas) {
+        assert.equal(points.length, 2);
+        assert.deepEqual(points[0], [156, 157]);
+        assert.equal(points[1][1], points[0][1]);
+        assert.ok(mask.x - points[0][0] >= 16);
+        assert.ok(points[1][0] - mask.x - mask.width >= 21);
+      } else {
+        assert.deepEqual(points, [[156, 157], [259, 157]]);
+      }
       assert.equal(mask.height, 27);
       assert.ok(clearRoute(mask, points), JSON.stringify({ mask, points }));
       assert.match(html, /font-size="8"[^>]*>argv \/ JSON-RPC<\/text>/);
@@ -256,8 +364,12 @@ test('a middle return caption can wrap beside the horizontal end without masking
   const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
   const { points, mask } = flow(svg, 'f2');
   assert.match(svg, />额度<\/tspan><tspan[^>]*>与凭据<\/tspan>/);
-  assert.ok(Math.abs(points[1][0] - flow(svg, 'f1').points[1][0]) >= 8);
-  for (const { id } of dataflow.flows) assert.ok(clearRoute(mask, flow(svg, id).points));
+  assert.ok(points[1][0] - flow(svg, 'f1').points[1][0] >= 8, 'the return turns outside the inlet');
+  for (const { id } of dataflow.flows) {
+    const path = flow(svg, id);
+    assert.ok(clearRoute(mask, path.points));
+    assert.ok(clearRoute(path.mask, path.points), id);
+  }
   assert.ok(segmentRectClearanceWithin({ start: points.at(-2), end: points.at(-1) }, mask, Infinity) <= 6);
 });
 

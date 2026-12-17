@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
 import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
-import { collectAmbiguousCorridors, properSegmentIntersection } from '../archify/renderers/shared/geometry.mjs';
+import { collectAmbiguousCorridors, properSegmentIntersection, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 import { connectorPathSegments } from '../archify/renderers/shared/connector-style.mjs';
 import { prepareCrossingPath, visibleCrossings } from '../archify/renderers/shared/route-crossings.mjs';
 import { failedDiagnostic, renderedArrowheadMasks, fastShowcase } from './helpers/showcase-validation.mjs';
@@ -122,7 +122,7 @@ function properCrossings(html) {
   return crossings;
 }
 
-function routeGrid(nodes, edges, stages = ['Input', 'Transform', 'Output'], verifyRenderedSvg) {
+function gridSvg(nodes, edges, stages = ['Input', 'Transform', 'Output'], verifyRenderedSvg) {
   const dataflow = {
     schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Grid', output: 'grid.html' },
     stages: stages.map(label => ({ label })),
@@ -132,10 +132,69 @@ function routeGrid(nodes, edges, stages = ['Input', 'Transform', 'Output'], veri
   const original = structuredClone(dataflow);
   const svg = compileDataflow({ dataflow, qualityProfile: 'showcase', verifyRenderedSvg });
   assert.deepEqual(dataflow, original);
+  return svg;
+}
+
+function routeGrid(nodes, edges, stages, verifyRenderedSvg) {
+  const svg = gridSvg(nodes, edges, stages, verifyRenderedSvg);
   const paths = routes(svg);
   assert.deepEqual(paths.map(({ from, to }) => [from, to]), edges.map(([from, to]) => [from, to]));
-  for (const { label } of dataflow.flows) assert.ok(svg.includes(label), label);
+  for (const [, , label] of edges) assert.ok(svg.includes(label), label);
   return paths.map(path => path.points);
+}
+
+test('a return across a fork uses the outer track without crossing either arm or grazing a card', () => {
+  const nodes = [['ledger', 0], ['inbox', 0], ['outbox', 0], ['dispatch', 1], ['worker', 2], ['audit', 2]];
+  const edges = [
+    ['ledger', 'dispatch', 'Pending'], ['outbox', 'dispatch', 'Messages'], ['dispatch', 'inbox', 'Content'],
+    ['inbox', 'worker', 'Read'], ['dispatch', 'worker', 'Dispatch'], ['worker', 'outbox', 'Report'], ['dispatch', 'audit', 'Log'],
+  ];
+  for (const reverse of [false, true]) {
+    const stages = ['Stores', 'Delivery', 'Clients'];
+    const grid = reverse ? nodes.map(([id, stage]) => [id, 2 - stage]) : nodes;
+    const svg = gridSvg(grid, edges, reverse ? stages.reverse() : stages);
+    const paths = routes(svg);
+    assertSeparateTracks(paths.map(route => route.points), edges, 0);
+    const loop = paths.filter(p => p.from === 'worker' || p.from === 'inbox');
+    assert.deepEqual(loop.map(p => p.points.length).sort(), [2, 4], 'one straight arm, two turns on the other');
+    assertCardClearance(svg, nodes, paths);
+  }
+});
+
+test('a skip around a vertical chain clears the bottom card without moving the authored rows', () => {
+  const nodes = [['routes', 0, 0], ['team', 1, 0], ['run', 1, 1], ['file', 2, 1], ['pty', 2, 2], ['log', 3, 0]];
+  const edges = [['routes', 'file'], ['team', 'run'], ['run', 'pty'], ['run', 'log']].map(pair => [...pair, 'Data']);
+  const svg = gridSvg(nodes, edges, ['Requests', 'Control', 'Storage', 'Audit']);
+  const paths = routes(svg);
+  assertSeparateTracks(paths.map(route => route.points), edges, 0);
+  assertCardClearance(svg, nodes, paths);
+  for (const [id, , row] of nodes) {
+    const box = nodeBox(svg, id);
+    assert.equal(box.y + box.height / 2, [157, 271, 385][row], id);
+  }
+});
+
+test('a vertical exit fits a spare row above its parent without extending the canvas', () => {
+  const [draft, approve, publish] = routeGrid(
+    [['generate', 0], ['draft', 0], ['approval', 1], ['publish', 1]],
+    [['generate', 'draft', 'Draft'], ['draft', 'approval', 'Approve'], ['approval', 'publish', 'Publish']],
+    ['Prepare', 'Publish'],
+  );
+  assert.ok([draft, approve, publish].every(path => path.length === 2));
+  assert.equal(draft[0][1], publish[1][1]);
+  assert.equal(draft[1][1], publish[0][1]);
+});
+
+function assertCardClearance(svg, nodes, paths) {
+  for (const [id] of nodes) {
+    const box = nodeBox(svg, id);
+    for (const { from, to, points } of paths) {
+      if (id === from || id === to) continue;
+      for (const segment of connectorPathSegments(points)) {
+        assert.ok(segmentRectClearanceWithin(segment, box, 14) >= 14, `${from} to ${to} passes ${id}`);
+      }
+    }
+  }
 }
 
 function assertSeparateTracks(paths, edges, maxCrossings = 1) {
@@ -665,6 +724,7 @@ test('an intervening read/write hub leaves a free approach to a target above or 
     }
     assert.equal(bypass.at(-1)[0], bypass.at(-2)[0]);
     assert.equal(bypass.at(-1)[1] > bypass.at(-2)[1], row === 0);
+    assert.ok(Math.abs(bypass.at(-2)[1] - write[0][1]) >= 58 / 2 + 14, 'clear the intervening row');
     const pinned = routeGrid(nodes, [edges[0], edges[1], [...edges[2], { toSide: stage === 0 ? 'left' : 'right' }]])[2];
     assert.equal(pinned.at(-1)[1], pinned.at(-2)[1]);
     assert.equal(pinned.at(-1)[0] > pinned.at(-2)[0], stage === 0);

@@ -171,6 +171,47 @@ function* branchRows({ rows, boxes, flows }, flow) {
   }
 }
 
+// A return spanning several columns can cut through both arms of a
+// fork. Put the through row between the two arms, then wrap the return
+// around the outer column. Exchange whole rows to keep the pipeline
+// aligned. Only the outer endpoint needs an empty slot.
+function outerReturn({ rows, flows, crossedFlows }, boxes) {
+  const last = Math.max(...rows.map(node => node.stage));
+  for (const [flow, peers] of crossedFlows) {
+    const a = boxes.get(flow.from), b = boxes.get(flow.to);
+    if (Math.abs(a.stage - b.stage) < 2) continue;
+    for (const [tip, end] of [[a, b], [b, a]]) {
+      if (tip.stage !== 0 && tip.stage !== last) continue;
+      for (const peer of peers) {
+        const from = boxes.get(peer.from), to = boxes.get(peer.to);
+        const [arm, hub] = from.stage === end.stage ? [from, to] : [to, from];
+        if ((tip.row !== end.row && tip.row !== hub.row)
+          || arm.stage !== end.stage || !between(hub.stage, tip.stage, end.stage)
+          || !between(end.row, hub.row, arm.row)
+          || rows.some(node => node.stage === tip.stage && node.row === arm.row)) continue;
+        const moved = rows.map(node => {
+          if (node === tip) return { ...node, row: arm.row };
+          if (node.stage === tip.stage && tip.row === hub.row) return node;
+          if (node.row === end.row) return { ...node, row: hub.row };
+          if (node.row === hub.row) return { ...node, row: end.row };
+          return node;
+        });
+        const initialChannels = new Map();
+        const assigned = new Map(moved.map(node => [node.id, node]));
+        for (const branch of flows) {
+          const a = assigned.get(branch.from), b = assigned.get(branch.to);
+          if ((a.id === hub.id ? b.stage === end.stage : b.id === hub.id && a.stage === end.stage)
+            && Math.abs(a.row - b.row) === 1) {
+            initialChannels.set(branch, a.row < b.row
+              ? { fromSide: 'bottom', toSide: 'top' } : { fromSide: 'top', toSide: 'bottom' });
+          }
+        }
+        return { rows: moved, initialChannels, outside: { flow, side: outerSide(tip.stage) } };
+      }
+    }
+  }
+}
+
 // Start with the least tangled of the orders already routed. A bad
 // initial port choice can otherwise discard a good stage assignment.
 function* alternateRows(plans) {
@@ -196,10 +237,12 @@ function* alternateRows(plans) {
 
 export function* rowBypasses(plans) {
   const { rows, flows, crossedFlows } = plans[0];
+  const boxes = new Map(rows.map(node => [node.id, node]));
+  const wrap = outerReturn(plans[0], boxes);
+  if (wrap) yield wrap;
   yield* alternateRows(plans);
   // Keep both existing row proposals available. Only try one branch
   // exchange if the chosen order still has an obstruction.
-  const boxes = new Map(rows.map(node => [node.id, node]));
   for (const [flow, peers] of crossedFlows) {
     const a = boxes.get(flow.from), b = boxes.get(flow.to);
     if (a.stage !== b.stage) continue;
@@ -223,13 +266,20 @@ export function* rowBypasses(plans) {
   if ([...crossedFlows].some(([a, peers]) => peers.some(b => canReorder(a, b)))) yield { rows, compareTies };
 }
 
-function fitsGrid(before, after) {
+function fitsGrid(before, after, outside) {
   const a = before.routing, b = after.routing;
+  const pitch = rowTops[1] - rowTops[0];
+  // Wrapping a long return costs the width of its endpoint and a
+  // change of row. Spend at most one row per eliminated crossing, only
+  // for a clean grid with no additional bends or canvas growth.
+  const wrap = outside && a.crossings >= 2 && !b.crossings && b.bends <= a.bends
+    && after.distance <= before.distance + a.crossings * pitch;
+  if (!wrap && after.distance > before.distance * 1.08) return false;
   if (b.width <= a.width && b.height <= a.height
-    && [...b.routes].every(([flow, path]) => path.length <= a.routes.get(flow).length + layout.colGap)) return true;
+    && [...b.routes].every(([flow, path]) => path.length <= a.routes.get(flow).length
+      + layout.colGap + (wrap && flow === outside.flow ? 2 * pitch : 0))) return true;
   // Spend a spare row only to eliminate multiple crossings outright
   // with less ink and fewer turns. Limit the longest single connector.
-  const pitch = rowTops[1] - rowTops[0];
   const longest = plan => Math.max(...[...plan.routes.values()].map(path => path.length));
   return a.crossings >= 2 && !b.crossings && b.bends < a.bends && after.distance < before.distance
     && longest(b) <= longest(a) + pitch
@@ -268,14 +318,14 @@ export function clearerGrid(before, after) {
 
 export function clearsRowCrossing(before, after, outside) {
   const a = before.routing, b = after.routing;
-  if (!b || b.crossings >= a.crossings || b.bends > a.bends + 2 || after.distance > before.distance * 1.08
+  if (!b || b.crossings >= a.crossings || b.bends > a.bends + 2
     || b.mergedTurns > a.mergedTurns || b.touchingTurns > a.touchingTurns || b.counterflows.length > a.counterflows.length
     || after.budget.maxBends > Math.max(2, before.budget.maxBends)
     || after.budget.maxStretch > Math.max(1.35, before.budget.maxStretch) + 0.0001
     || after.budget.routesOverSuggestedBends > before.budget.routesOverSuggestedBends
     || after.budget.routesOverSuggestedStretch > before.budget.routesOverSuggestedStretch
     || [...b.crossedPairs].some(([key, count]) => count > (a.crossedPairs.get(key) ?? 0))
-    || !fitsGrid(before, after) || sharedCorridorCount(b) > sharedCorridorCount(a) || !clearsTurns(a, b)
+    || !fitsGrid(before, after, outside) || sharedCorridorCount(b) > sharedCorridorCount(a) || !clearsTurns(a, b)
     || (before.svg.includes(' data-legend=""') && !after.svg.includes(' data-legend=""'))) return false;
   if (outside) {
     const route = b.routes.get(outside.flow);

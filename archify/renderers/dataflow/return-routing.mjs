@@ -17,6 +17,35 @@ export function sharedCorridorCount(plan) {
   return sharedCorridors(plan).length;
 }
 
+// The grid may take a vertical transfer around the same side as the
+// intervening card's inlet. Use the other face of both endpoints if
+// that removes the crossing. Rows can be fixed, ports must be free.
+export function blockedReturn({ routes, boxes, crossedFlows }) {
+  for (const [flow, peers] of crossedFlows) {
+    const a = boxes.get(flow.from), b = boxes.get(flow.to);
+    if (routes.get(flow).bends !== 4 || hasPinnedFlowGeometry(flow)) continue;
+    // A skipped column can have a whole chain of vertical transfers.
+    // Keep its four turns, but take the two outward ports and travel
+    // below the occupied rows instead of cutting through that chain.
+    if (Math.abs(a.stage - b.stage) >= 2 && peers.length >= 2) {
+      const sides = a.stage < b.stage ? { fromSide: 'left', toSide: 'right' } : { fromSide: 'right', toSide: 'left' };
+      const top = a.row <= b.row ? a : b;
+      const over = [...routes].find(([other, route]) => (other.to === top.id || other.from === top.id)
+        && !hasPinnedFlowGeometry(other) && boxes.get(other.from).row === boxes.get(other.to).row
+        && (!route.bends || (route.sides.fromSide === 'top' && route.sides.toSide === 'top')))?.[0];
+      return { flow, sides, over };
+    }
+    if (a.stage !== b.stage) continue;
+    for (const peer of peers) {
+      const from = boxes.get(peer.from), to = boxes.get(peer.to);
+      const [middle, other] = from.stage === a.stage ? [from, to] : [to, from];
+      if (middle.stage !== a.stage || other.stage === a.stage
+        || (middle.row - a.row) * (middle.row - b.row) >= 0) continue;
+      return { flow, side: other.stage < a.stage ? 'right' : 'left' };
+    }
+  }
+}
+
 // The two grid paths around a card in the same stage sometimes both choose
 // the near side. Reflect the outer path, keeping its four turns and ports.
 export function splitVerticalReturns(pairs, {
@@ -71,7 +100,7 @@ function turnContacts(a, b) {
 
 // Rounded corners can touch even when the square elbows don't intersect.
 // Check changed pairs, including neighbours with more than two turns.
-export function clearsTurns(before, after, minimumSaved = 0) {
+export function clearsTurns(before, after, minimumSaved = 0, pinned = hasPinnedFlowGeometry) {
   const paths = [...before.routes].map(([flow, { points }]) => {
     const next = after.routes.get(flow).points;
     const moved = points.length !== next.length || points.some(([x, y], i) => next[i][0] !== x || next[i][1] !== y);
@@ -80,7 +109,7 @@ export function clearsTurns(before, after, minimumSaved = 0) {
   });
   let delta = 0;
   for (const [i, first] of paths.entries()) {
-    if (first.moved && hasPinnedFlowGeometry(first.flow)) return false;
+    if (first.moved && pinned(first.flow)) return false;
     for (let j = 0; j < i; j++) {
       const other = paths[j];
       if (!first.moved && !other.moved) continue;

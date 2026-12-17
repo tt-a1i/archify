@@ -1,19 +1,28 @@
 import { identifierLines } from '../shared/wrapped-lines.mjs';
 import { textUnits } from '../shared/utils.mjs';
+import { conservativeHeaderTextWidth } from '../shared/text-fit.mjs';
 import { rectsOverlap, segmentRectClearanceWithin } from '../shared/geometry.mjs';
 import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
 
 export const FLOW_LABEL_HEIGHT = 16;
+export const FLOW_LABEL_FONT = 10;
+export const FLOW_LABEL_PADDING = 6;
 export function flowMaskMinimum(height, wrapped, reflow) {
   if (!reflow) return 0;
   return Math.max(height * 2, wrapped ? 80 : 0);
 }
 
-export function flowLabelSize(flow, lines = [flow.label], reflow = false) {
+export function flowLabelSize(flow, lines = [flow.label], reflow = false, fitCaption = false) {
   const longestLine = Math.max(...lines.map(textUnits), textUnits(flow.classification || ''));
   const height = FLOW_LABEL_HEIGHT + 11 * (lines.length - 1 + Number(Boolean(flow.classification)));
+  // Fit the same regular-weight text in both Read and Fine. A change
+  // prefix has its own smaller, fixed type and width allowance.
+  const required = fitCaption && !flow.change
+    ? Math.ceil(Math.max(...lines.map(line => conservativeHeaderTextWidth(line, FLOW_LABEL_FONT))) * 10) / 10 + FLOW_LABEL_PADDING
+    : 0;
+  const width = Math.max(required, 34, flowMaskMinimum(height, lines.length > 1, reflow), longestLine * 4.9 + 12);
   return {
-    width: Math.round((Math.max(34, flowMaskMinimum(height, lines.length > 1, reflow), longestLine * 4.9 + 12) + changeEdgeLabelExtraWidth(flow)) * 10) / 10,
+    width: Math.round((width + changeEdgeLabelExtraWidth(flow)) * 10) / 10,
     height,
   };
 }
@@ -31,6 +40,17 @@ export function flowLabelSplits(text, reflow) {
     }
   }
   return splits;
+}
+
+// Keep identifiers and path prefixes intact when borrowing a second
+// line. Preserve every character, including the space at a word break.
+export function balancedCaption(flow, reflow, fitCaption) {
+  return flowLabelSplits(flow.label, reflow)
+    .filter(([a, b, extra]) => !extra && a + b === flow.label && a.trim() && b.trim()
+      && !a.endsWith('/') && !(b.startsWith('/') && /\S$/u.test(a))
+      && !/^[、，,.:;。：；！？)）]/u.test(b.trimStart()))
+    .map(lines => ({ lines, ...flowLabelSize(flow, lines, reflow, fitCaption) }))
+    .sort((a, b) => a.width - b.width)[0];
 }
 
 // A last capacity repair after routing: two complete text rows can fit beside

@@ -398,6 +398,17 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
     prefixes = next;
   }
   const { rows } = prefixes.reduce((a, b) => a.cost <= b.cost ? a : b);
+  // A terminal vertical link can point either way. Prefer a spare slot
+  // above its parent over adding a row solely for the last leaf.
+  const bottom = Math.max(...rows);
+  const tip = rows.indexOf(bottom);
+  if (bottom > Math.max(...original) && candidates[tip] && rows.lastIndexOf(bottom) === tip) {
+    const links = edges.filter(({ a, b }) => a === tip || b === tip);
+    const link = links[0];
+    if (links.length === 1 && !link.direction && link.left === link.right && link.b === tip
+      && rows[link.a] === bottom - 1 && bottom >= 2
+      && stages.get(link.right).every(i => rows[i] !== bottom - 2)) rows[tip] = bottom - 2;
+  }
   if (rows.every((row, i) => row === original[i])) return undefined;
   // Two unusually wide automatic boxes can reach across a stage boundary.
   const verified = [];

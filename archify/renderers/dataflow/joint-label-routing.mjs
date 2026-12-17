@@ -89,7 +89,7 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
   // Its distance can exceed the full plate's 36px search radius.
   function ownershipRefinement(own, label) {
     if (!own.relation.classification) return;
-    const read = flowLabelSize({ ...own.relation, classification: '' }, label.lines, label.reflow);
+    const read = flowLabelSize({ ...own.relation, classification: '' }, label.lines, label.reflow, label.fitCaption);
     const readMask = rect => ({ ...read, x: rect.lx - read.width / 2, y: rect.y });
     const original = readMask(label);
     const fullDistance = distance(own.points, label, Infinity);
