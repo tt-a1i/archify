@@ -3,14 +3,15 @@ import { frameBounds } from './architecture-boundaries.mjs';
 import { boundaryInsets } from './automatic-placement.mjs';
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
-import { architectureGraph, compactRanks, layeredRanks } from './component-ranks.mjs';
+import { architectureGraph, compactRanks, layeredRanks, sharedSinkRanks } from './component-ranks.mjs';
 import { placeDependencies } from './dependency-columns.mjs';
-import { stationGaps, routeLayers } from './layered-routing.mjs';
+import { hasReplyCaption, stationGaps, routeLayers } from './layered-routing.mjs';
 import { baseTierWidth, compactTierWidth, labelStation, tierCards, tierWidth } from './layered-text.mjs';
 import { fanColumns, peerColumns, placePeers, sharedDependencies, sharedRanks } from './peer-columns.mjs';
 
-const stationClearance = 28;
-const compactPitch = labelStation({ label: 'A' }, 0).height + stationClearance;
+const stationClearance = stationGaps.verticalStart + stationGaps.verticalTip;
+const captionHeight = labelStation({ label: 'A' }, 0).height;
+const compactPitch = captionHeight + stationClearance;
 const tierSpan = 1312;
 const minimumTierWidth = 160;
 
@@ -42,7 +43,7 @@ function columnOffsets(gaps, gap) {
 
 // Use the same width within a drawing and align card centers within each
 // tier. Only the actual text contributes to a card's height.
-function measure({ components, boundaries = [] }, ranks, pitch, longest, captions, widthOverride) {
+function measure({ components, boundaries = [], connections }, ranks, pitch, longest, captions, widthOverride, outerLane) {
   const columns = ranks.flat().map(n => n.x);
   const left = Math.min(...columns);
   const cols = Math.ceil(Math.max(...columns) - left + 1);
@@ -64,7 +65,8 @@ function measure({ components, boundaries = [] }, ranks, pitch, longest, caption
     }
     if (a.x !== b.x || Math.abs(a.i - b.i) !== 1) continue;
     const lower = Math.max(a.i, b.i);
-    spacing[lower] = Math.max(spacing[lower], label.height + stationClearance);
+    const clearance = hasReplyCaption(edge, connections) ? 2 * stationGaps.verticalTip : stationClearance;
+    spacing[lower] = Math.max(spacing[lower], label.height + clearance);
   }
   const offsets = columnOffsets(gaps, gap);
   const budget = Math.floor((tierSpan - offsets.at(-1)) / cols / 2) * 2;
@@ -80,7 +82,8 @@ function measure({ components, boundaries = [] }, ranks, pitch, longest, caption
     if (!base || wrapped.some(c => !base.get(c.id).channelRows.rows.title.parts)) return;
   }
   const rows = [];
-  let y = 69, previous;
+  // Reserve an extra caption above the first frame for an outside approach.
+  let y = 69 + (outerLane ? captionHeight : 0), previous;
   for (const rank of ranks) {
     const frame = rank.find(n => n.frame)?.frame;
     // In tight tiers a caption between frames needs a clear strip between
@@ -106,7 +109,7 @@ function measure({ components, boundaries = [] }, ranks, pitch, longest, caption
   const fitted = refitBoxesToMargin(boxes, frames, { margin: [20, 20], maximumShift: 0 });
   const first = components[0].id;
   const dy = fitted.get(first).y - boxes.get(first).y;
-  return { boxes: fitted, stations, rows: rows.map(({ y, bottom }) => ({ y: y + dy, bottom: bottom + dy })) };
+  return { boxes: fitted, stations, outerLane, rows: rows.map(({ y, bottom }) => ({ y: y + dy, bottom: bottom + dy })) };
 }
 
 // Only the tier router can reserve a caption at a user-specified
@@ -146,17 +149,17 @@ export function layeredPlans(arch) {
   // spine directly. Dense graphs also need to plan the corridors.
   if (arch.connections.length < arch.components.length) return [];
   const plans = [], seen = new Set();
-  function add(name, pitch, place, { keepPitch = false } = {}) {
+  function add(name, pitch, place, { keepPitch = false, outerLane = false } = {}) {
     const widths = compactWidth ? [[name, undefined], [name + '-compact', compactWidth]] : [[name, undefined]];
     let cachedRanks;
     for (const [planName, widthOverride] of widths) {
       function build(rowPitch) {
         if (cachedRanks === undefined) cachedRanks = place() ?? null;
         if (!cachedRanks) return;
-        const key = JSON.stringify([widthOverride ?? 'natural', rowPitch, cachedRanks.map(row => row.map(n => [n.id, n.x]))]);
+        const key = JSON.stringify([widthOverride ?? 'natural', rowPitch, outerLane, cachedRanks.map(row => row.map(n => [n.id, n.x]))]);
         if (seen.has(key)) return;
         seen.add(key);
-        const layout = measure(arch, cachedRanks, rowPitch, longest, captions, widthOverride);
+        const layout = measure(arch, cachedRanks, rowPitch, longest, captions, widthOverride, outerLane);
         if (!layout) return;
         const router = routeLayers(layout, arch.connections, arch.boundaries ?? []);
         if (router) return { boxes: layout.boxes, router };
@@ -192,6 +195,10 @@ export function layeredPlans(arch) {
   const tiers = manyFrames ? [[wide, 2, 78]] : [[wide, 2, 78], [narrow, 1, 78], [wide, 3, 104]];
   for (const [cols, extra, pitch] of tiers) {
     add('tiers-' + cols + '-' + extra, pitch, () => layeredRanks(graph, cols, extra));
+  }
+  if (manyFrames && !offsets) {
+    const ranks = sharedSinkRanks(graph, wide);
+    if (ranks) add('shared-sink', 78, () => ranks, { outerLane: true });
   }
   // Keep the number of full routing passes bounded. Compare a few
   // longer forward hierarchies with tight tiers and with arrangements

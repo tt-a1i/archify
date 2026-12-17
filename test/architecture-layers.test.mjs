@@ -10,7 +10,7 @@ import { measuredCrossingPairs } from '../archify/renderers/architecture/automat
 import { layeredPlans } from '../archify/renderers/architecture/layered-placement.mjs';
 import { routeLayers } from '../archify/renderers/architecture/layered-routing.mjs';
 import { connectorPath } from '../archify/renderers/shared/connector-style.mjs';
-import { labelPoint, rectsOverlap } from '../archify/renderers/shared/geometry.mjs';
+import { labelPoint, polylineSegments, rectsOverlap, segmentIntersectsRect } from '../archify/renderers/shared/geometry.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
 import { compactTierWidth, tierCards, tierWidth } from '../archify/renderers/architecture/layered-text.mjs';
@@ -131,6 +131,45 @@ test('a framed service pair faces shared dependencies without stretching either 
   const endpoints = connections.filter(c => c.to === 'api' || c.from === 'api')
     .map(c => c.points.at(c.to === 'api' ? -1 : 0));
   assert.equal(new Set(endpoints.map(String)).size, endpoints.length);
+});
+
+test('vertical request and reply captions share the middle of the gap and clear both departure dots', () => {
+  const rows = [69, 249].map(y => ({ y, bottom: y + 66 }));
+  const boxes = new Map(['client', 'service'].map((id, rank) => {
+    const { y } = rows[rank];
+    return [id, { id, rank, x: 70, y, width: 172, height: 66, cx: 156, cy: y + 33 }];
+  }));
+  const edges = [
+    { from: 'client', to: 'service', label: 'Submit' },
+    { from: 'service', to: 'client', label: 'Result or error' },
+  ];
+  const router = routeLayers({ boxes, rows }, edges, [{ label: 'Server', wraps: ['service'] }]);
+  const middle = (rows[0].bottom + rows[1].y) / 2;
+  const stations = edges.map(edge => {
+    const { points, station } = router.pathFor(edge);
+    assert.equal(points.length, 2);
+    const gap = Math.min(station.y - rows[0].bottom, rows[1].y - station.y - station.height);
+    assert.ok(gap - 6 >= 10, 'allow six units for the departure marker');
+    assert.ok(Math.abs(station.y + station.height / 2 - middle) <= 2);
+    return station;
+  });
+  assert.ok(!rectsOverlap(stations[0], stations[1], 10));
+});
+
+test('a shared store stays accessible from the clients without crossing the service frame', async t => {
+  const emphasis = { variant: 'emphasis' };
+  const { connections, boundaries: [, services] } = await layout(t, [
+    ['frontend', ['desk', 'tool'], 'Clients'], ['backend', ['api', 'jobs', 'events'], 'Services'],
+    ['database', ['files'], 'Storage'], ['external', ['repo', 'worker', 'shell'], 'Tools'],
+  ], [
+    ['desk', 'api', emphasis], ['desk', 'jobs'], ['tool', 'api'], ['tool', 'files'], ['tool', 'jobs'],
+    ['api', 'repo'], ['api', 'files', emphasis], ['api', 'events'], ['events', 'desk'],
+    ['jobs', 'worker'], ['jobs', 'shell'],
+  ], ['Update', 'Launch', 'Query', 'Write', 'Run', 'Prepare', 'Read', 'Notify', 'Refresh', 'Fetch', 'Open']);
+  const write = connections.find(c => c.from === 'tool' && c.to === 'files');
+  assert.ok(polylineSegments(write.points).every(s => !segmentIntersectsRect(s, services)));
+  assert.deepEqual(measuredCrossingPairs(connections.map(c => ({ relation: c, d: connectorPath(c.points) }))), []);
+  assert.ok(connections.reduce((sum, c) => sum + c.points.length - 2, 0) <= connections.length);
 });
 
 test('the request and reply between tiers can trade ports with a neighboring link to avoid a crossing', () => {

@@ -63,6 +63,36 @@ export function architectureGraph(arch) {
   return { nodes, links, groups: regions(nodes, root), nested: nodes.some(node => node.parent.parent?.frame) };
 }
 
+// A standalone sink used by both the entry and service bands can sit
+// beside the callers. Otherwise the direct write cuts through the entire
+// service frame. Keep the two writers on that flank and their peers nearby.
+export function sharedSinkRanks({ groups, nested }, cols) {
+  if (nested || groups.length < 3 || groups.some(row => !row[0].frame || row.length > cols)) return;
+  const [callers, services, ...rest] = groups;
+  if (callers.length >= cols) return;
+  const single = rest.find(row => row.length === 1 && row[0].sink
+    && row[0].in.some(n => callers.includes(n)) && row[0].in.some(n => services.includes(n))
+    && row[0].in.every(n => callers.includes(n) || services.includes(n)));
+  if (!single) return;
+  const writers = single[0].in;
+  const priority = n => writers.includes(n) ? 2 : Number(writers.some(w => w.frame === n.frame
+    && (n.in.includes(w) || n.out.includes(w))));
+  const byWriter = (a, b) => priority(a) - priority(b);
+  const rows = [[...callers].sort(byWriter).concat(single), [...services].sort(byWriter),
+    ...rest.filter(group => group !== single)];
+  const columns = new Map();
+  // Start each downstream band in the order of the services feeding it.
+  const parent = n => Math.min(cols, ...n.in.map(p => columns.get(p) ?? cols));
+  return rows.map((row, rank) => {
+    const ordered = rank < 2 ? row : [...row].sort((a, b) => parent(a) - parent(b));
+    return ordered.map((node, i) => {
+      const x = i + (cols - row.length) / 2;
+      columns.set(node, x);
+      return { id: node.id, frame: node.frame, x };
+    });
+  });
+}
+
 function side(a, b, p) {
   return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
 }

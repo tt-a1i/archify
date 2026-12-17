@@ -222,8 +222,8 @@ export function createBoundaryLayout({
   }
 
   // A route through a title disappears under its mask and reads as struck-through
-  // text. Keep the left rail position when it is clear; otherwise slide the title
-  // along its rail to the nearest clear position inside the frame.
+  // text. Keep a clear title in place and favour the centre of the rail
+  // over squeezing an automatic badge against the next entrance.
   function slideTitleOffRoutes(boundary, title, placedTitles, {
     titleRouteSegments, boxes, connectionLabels, arrowBounds = [], allowBottomRail = whollyInferred || changeMarkedDiagram,
     clearsInk,
@@ -231,34 +231,50 @@ export function createBoundaryLayout({
     if (!enforcesBoundaryTitleComposition && !changeMarkedDiagram) return;
     const badgeWidth = changeFrameBadgeWidth(boundary);
     const obstacles = [...placedTitles, ...boxes.values(), ...connectionLabels];
-    const clear = (x, y = title.y, shape = title) => {
+    const clear = (x, y, shape) => {
       const rect = { x, y, width: shape.width + badgeWidth, height: shape.height };
       return !titleRouteSegments.some((segment) => segmentIntersectsRect(segment, rect, 2))
         && !arrowBounds.some(bounds => rectsOverlap(rect, bounds, layout.boundaryLabelClearance))
         && !obstacles.some((other) => rectsOverlap(rect, other))
         && (!clearsInk || clearsInk(rect));
     };
-    if (clear(title.x)) return;
     const left = boundary.x + layout.boundaryLabelFrameInset;
     const endOfRail = boundary.x + boundary.width - layout.boundaryLabelFrameInset - badgeWidth;
     // A rail can have a wide clear interval between two outgoing routes
     // even when the left, centre and right positions are all occupied.
-    function gapOnRail(y, shape = title) {
+    function gapOnRail(y, shape = title, bottom = false) {
       const footprint = shape.width + badgeWidth;
       const right = endOfRail - shape.width;
-      const band = titleRouteSegments.filter(({ start, end }) => (
-        Math.max(start[1], end[1]) >= y - 2 && Math.min(start[1], end[1]) <= y + shape.height + 2
-      ));
-      const labelBlockers = [...connectionLabels, ...arrowBounds].filter((label) => (
-        label.y < y + shape.height && label.y + label.height > y
-      ));
-      return [right, ...band.flatMap(({ start, end }) => [
-        Math.max(start[0], end[0]) + 8, Math.min(start[0], end[0]) - 8 - footprint,
-      ]), ...labelBlockers.flatMap((label) => [
-        label.x + label.width + 8, label.x - 8 - footprint,
-      ])].filter((value) => value >= left && value <= right)
-        .sort((a, b) => a - b)
-        .find(value => clear(value, y, shape));
+      const centre = (left + right) / 2;
+      const anchors = bottom ? [left, centre, right] : [shape.x];
+      const fits = x => clear(x, y, shape);
+      if (!whollyInferred && fits(anchors[0])) return anchors[0];
+      // Project only the ink crossing this rail onto its horizontal axis.
+      // A nearby pill or arrowhead also needs room alongside the badge.
+      const captionGap = 12;
+      const blockers = [];
+      for (const { start, end } of titleRouteSegments) {
+        if (Math.max(start[1], end[1]) < y - 2 || Math.min(start[1], end[1]) > y + shape.height + 2) continue;
+        blockers.push({ low: Math.min(start[0], end[0]), high: Math.max(start[0], end[0]), gap: BYPASS_CLEARANCE });
+      }
+      for (const label of [...connectionLabels, ...arrowBounds]) {
+        const inset = whollyInferred ? captionGap : 0;
+        if (label.y >= y + shape.height + inset || label.y + label.height + inset <= y) continue;
+        blockers.push({ low: label.x, high: label.x + label.width, gap: captionGap });
+      }
+      const slots = limit => [right, ...blockers.flatMap(({ low, high, gap }) => [
+        high + Math.min(limit, gap), low - Math.min(limit, gap) - footprint,
+      ])].filter(x => x >= left && x <= right).sort((a, b) => a - b);
+      if (whollyInferred && left <= right) {
+        for (const limit of [BYPASS_CLEARANCE, 14]) {
+          const roomy = x => blockers.every(({ low, high, gap }) =>
+            Math.max(x - high, low - x - footprint) >= Math.min(limit, gap)) && fits(x);
+          const preferred = [anchors[0], centre].find(roomy) ?? slots(limit).find(roomy);
+          if (preferred !== undefined) return preferred;
+        }
+      }
+      // A constrained rail can still fit the original collision-free badge.
+      return anchors.find(fits) ?? slots(8).find(fits);
     }
     const x = gapOnRail(title.y);
     if (x !== undefined) {
@@ -269,8 +285,7 @@ export function createBoundaryLayout({
     // Wide titles sometimes cannot fit on either side of a route on the top
     // rail. Try the unused bottom inset before changing the frame's footprint.
     const bottomRail = boundary.y + boundary.height - title.height - layout.boundaryLabelRailGap;
-    const right = endOfRail - title.width;
-    const bottomX = [left, (left + right) / 2, right].find(value => clear(value, bottomRail)) ?? gapOnRail(bottomRail);
+    const bottomX = gapOnRail(bottomRail, title, true);
     if (bottomX !== undefined) {
       title.x = bottomX;
       title.y = bottomRail;
@@ -279,7 +294,7 @@ export function createBoundaryLayout({
     if (!clearsInk || changeMarkedDiagram) return;
     const wrapped = wrappedTitle(boundary, title);
     if (!wrapped) return;
-    const wrappedX = clear(left, wrapped.y, wrapped) ? left : gapOnRail(wrapped.y, wrapped);
+    const wrappedX = gapOnRail(wrapped.y, wrapped);
     if (wrappedX !== undefined) Object.assign(title, wrapped, { x: wrappedX });
   }
 

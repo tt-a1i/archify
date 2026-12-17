@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createBoundaryLayout, forRouting } from '../archify/renderers/architecture/architecture-boundaries.mjs';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
+import { createArchitectureComposition } from '../archify/renderers/architecture/architecture-composition.mjs';
+import { createPlacementPasses } from '../archify/renderers/architecture/architecture-placement.mjs';
 import { layeredPlans } from '../archify/renderers/architecture/layered-placement.mjs';
+import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
 import { polylineSegments, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 
 function diagram(ids, links, groups = []) {
@@ -95,6 +99,57 @@ test('compacting a framed pipeline preserves room for the captions on its extern
       assert.ok(Math.hypot(dx, dy) >= 8, `${label.relation.label} crowds ${card.id}`);
     }
   }
+});
+
+test('framed junction compaction validates and keeps the repaired caption beside the store', () => {
+  const writers = ['first', 'middle', 'last'];
+  const arch = diagram([...writers, 'store'], writers.map(id =>
+    [id, 'store', id === 'middle' ? 'Messages' : 'Save']), [writers]);
+  const { connections } = arch;
+  const boxes = new Map(arch.components.map((card, i) => {
+    const x = card.id === 'store' ? 556 : 80, y = card.id === 'store' ? 210 : 80 + i * 130;
+    return [card.id, { ...card, x, y, width: 120, height: 60, cx: x + 60, cy: y + 30 }];
+  }));
+  const options = {
+    arch, connections, auto: true, qualityProfile: 'showcase', whollyInferred: true, inferredStructure: true,
+    enforcesBoundaryTitleComposition: true, automaticLabelOwnershipMargin: 4, architectureLegendEntries: [],
+  };
+  const boundaryLayout = createBoundaryLayout(options);
+  const plan = connections.map((relation, relationIndex) => ({ relation, relationIndex }));
+  const sceneTools = createArchitectureComposition({ ...options, boundaryLayout, plan });
+  const route = (cards, frames, opts) => createArchitectureRouter(cards, connections,
+    { automaticPlacement: true, frames: forRouting(frames), ...opts });
+  const router = route(boxes, boundaryLayout.boundsFor(boxes));
+  const initial = sceneTools.finishAutomaticLabels(sceneTools.resolveConnectionComposition(boxes, router.pathFor));
+  // Give the trial router a provisional position two units from the store.
+  // Inspect the pass directly, before final caption attachment could hide a lost repair.
+  function makeRouter(cards, frames, opts) {
+    const trial = route(cards, frames, opts);
+    const store = cards.get('store');
+    const labelAt = [store.x - 2 - initial.labels[1].width / 2, store.cy - 10];
+    return {
+      ...trial,
+      pathFor: edge => edge === connections[1] ? { ...trial.pathFor(edge), labelAt } : trial.pathFor(edge),
+    };
+  }
+  function clearance(scene) {
+    const caption = scene.labels.find(label => label.relation === connections[1]);
+    return scene.boxes.get('store').x - caption.x - caption.width;
+  }
+  const checked = new Map();
+  const { compactJunctions } = createPlacementPasses({
+    ...options, boundaryLayout, sceneTools, measurements: {}, routing: { makeRouter },
+    state: { components: new Map(boxes), router, automaticComposition: initial },
+    preservesDirectedColumns: () => true,
+    validatesCandidateScene(scene) {
+      checked.set(scene, clearance(scene));
+      return true;
+    },
+  });
+  const compact = compactJunctions(initial);
+  assert.ok(compact.boxes.get('store').x < boxes.get('store').x);
+  assert.ok(clearance(compact) >= 10);
+  assert.equal(checked.get(compact), clearance(compact));
 });
 
 test('two framed writers keep their captions on the outgoing runs to a common store', () => {
