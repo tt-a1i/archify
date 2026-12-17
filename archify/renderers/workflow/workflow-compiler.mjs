@@ -313,8 +313,8 @@ function compileWorkflowInternal({
       const fold = layoutFeedback.wrap || usesNativeGridRoutes(layoutFeedback.grid);
       // Batch measurements need the assigned ranks and joined conditions.
       // Keep these nodes in authored order until the source maps are built.
-      qualityResolvedWorkflow = semanticWorkflow(qualityResolvedWorkflow,
-        fold || layoutFeedback.cardGrid ? null : measure, layoutFeedback.alignHandoffs, layoutFeedback.alignExceptions);
+      qualityResolvedWorkflow = semanticWorkflow(qualityResolvedWorkflow, fold || layoutFeedback.cardGrid ? null : measure,
+        layoutFeedback.alignHandoffs, layoutFeedback.alignExceptions, layoutFeedback.joinProbe);
       if (fold) {
         const uniformWidth = ['bands', 'columns'].includes(layoutFeedback.grid);
         qualityResolvedWorkflow.nodes = harmonizeWorkflowCards(qualityResolvedWorkflow.nodes, { uniformWidth });
@@ -1148,13 +1148,23 @@ function routesResolved(result) {
   return result.ok || (Array.isArray(result.receipt?.edges) && !layoutErrors(result).length);
 }
 function routeOrderRetryIndex(result, layoutFeedback, workflow) {
-  if (result.ok || !Array.isArray(result.diagnostics)) return null;
-  const errors = layoutErrors(result);
-  if (!errors.length || !errors.every((diagnostic) => ROUTE_ORDER_CODES.has(diagnostic.code))) return null;
+  const conflicts = result.ok ? result.receipt.diagnostics : layoutErrors(result);
+  if (!conflicts.length || !conflicts.every((diagnostic) => ROUTE_ORDER_CODES.has(diagnostic.code))) return null;
+  const relationshipIndexes = ({ subject, evidence }) =>
+    [subject?.index, evidence?.otherRelationship?.index].filter(Number.isInteger);
+  // Standard quality can accept a merged corridor with a warning.
+  // Reserve the longest bypass first, independent of diagnostic order.
+  const merged = result.ok ? conflicts.filter(d => d.code === 'composition/ambiguous-corridor') : [];
+  if (merged.length) {
+    const centers = new Map(result.receipt.nodes.map(n => [n.id, n.y + n.height / 2]));
+    const span = edge => Math.abs(centers.get(edge.from) - centers.get(edge.to));
+    return merged.flatMap(relationshipIndexes)
+      .sort((a, b) => span(workflow.edges[b]) - span(workflow.edges[a])
+        || compareWorkflowEdges(workflow.edges[a], workflow.edges[b]))[0];
+  }
   const tried = new Set(asArray(layoutFeedback.routeFirst));
-  for (const diagnostic of errors) {
-    const indexes = [diagnostic.subject?.index, diagnostic.evidence?.otherRelationship?.index]
-      .filter(Number.isInteger);
+  for (const diagnostic of conflicts) {
+    const indexes = relationshipIndexes(diagnostic);
     if (indexes.length !== 2) continue;
     if (diagnostic.code === ARROW_COLLISION
       && indexes.every(index => hasAuthoredRouteAssertions(workflow.edges[index]))) continue;
@@ -1186,9 +1196,27 @@ function canRepairAutomaticSublabels(result, { workflow, qualityProfile }) {
 }
 
 function compileWithRouteOrderFeedback(options) {
-  const first = compileWorkflowInternal(options);
+  const { trialBudget } = options;
+  let layoutFeedback = options.layoutFeedback;
+  const trackProbe = {};
+  const first = compileWorkflowInternal(layoutFeedback.cardGrid
+    ? { ...options, layoutFeedback: { ...layoutFeedback, trackProbe } } : options);
   if (options.workflow?.schema_version !== 2 || options.layoutFeedback?.nestStackExits) return first;
   if (first.ok) {
+    // A drop can leave a later route hugging it or detouring through
+    // an exception lane. Give the trapped edge first pick once.
+    const crowded = layoutFeedback.cardGrid
+      ? routeOrderRetryIndex(first, layoutFeedback, options.workflow) ?? trackProbe.index : undefined;
+    if (Number.isInteger(crowded) && !layoutFeedback.routeFirst?.length
+        && (!trialBudget || trialBudget.remaining > 0)) {
+      const retry = {};
+      const candidate = withIsolatedDiagnosticRecording(() => compileFolded({
+        ...options, layoutFeedback: { ...layoutFeedback, trackProbe: retry, routeFirst: [crowded] },
+      }));
+      if (retry.index === undefined && verifiedWorkflowPlan(candidate, options)
+          && shorterWorkflowPlan(first.receipt.edges, candidate.receipt.edges, { separateTracks: true })
+          && candidate.receipt.viewBox.every((size, i) => size <= first.receipt.viewBox[i])) return candidate;
+    }
     // A valid path with six or more bends can be trapped behind two returns.
     // Do not replan ordinary scenes or disturb explicit geometry.
     if ((options.qualityProfile || options.workflow.meta?.quality_profile) !== 'showcase'
@@ -1234,7 +1262,6 @@ function compileWithRouteOrderFeedback(options) {
   const retries = options.layoutFeedback?.cardProbe?.used ? 1 : MAX_ROUTE_ORDER_RETRIES;
   let best = first;
   let current = first;
-  let layoutFeedback = options.layoutFeedback;
   for (let retry = 0; retry < retries && errorCount(best) > 0; retry += 1) {
     const index = routeOrderRetryIndex(current, layoutFeedback, options.workflow);
     if (index === null) break;
@@ -1419,7 +1446,14 @@ function compileWorkflowWithFeedback(options) {
         trialBudget: options.trialBudget && { ...options.trialBudget },
         layoutFeedback: { ...options.layoutFeedback, cardGrid: true },
       };
-      const result = compileRanked(trial);
+      // A forward join can occupy a shortcut or shared recovery's only
+      // corridor. Keep the ordinary grid available until verification.
+      const joinProbe = {};
+      let result = compileRanked({ ...trial, layoutFeedback: { ...trial.layoutFeedback, joinProbe } });
+      if (joinProbe.used) {
+        if (verifiedWorkflowPlan(result, options)) return foldWideRun(result, options) ?? result;
+        result = compileRanked(trial);
+      }
       const folded = foldWideRun(result, options);
       if (folded) return folded;
       if (verifiedWorkflowPlan(result, options)) return result;

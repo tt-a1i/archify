@@ -47,7 +47,8 @@ export function withinTitleRoutingBudget(wide, compact) {
 
 // A different return order can free the direct approach for a third edge.
 // Require an improvement across the whole diagram before replacing a valid plan.
-export function shorterWorkflowPlan(original, candidate, { straighten = false, preserveTitle = false } = {}) {
+export function shorterWorkflowPlan(original, candidate,
+  { straighten = false, preserveTitle = false, separateTracks = false } = {}) {
   function totals(edges) {
     let bends = 0, maxBends = 0, length = 0, direct = 0;
     for (const { points } of edges) {
@@ -62,7 +63,13 @@ export function shorterWorkflowPlan(original, candidate, { straighten = false, p
   }
   const before = totals(original);
   const after = totals(candidate);
-  if (after.bends >= before.bends || after.maxBends > before.maxBends) return false;
+  if (after.maxBends > before.maxBends) return false;
+  // Removing a crowded track earns no extra bends. Only a simpler
+  // route can spend the usual length allowance.
+  if (separateTracks) return after.bends < before.bends
+    ? withinTitleRoutingBudget(after, before)
+    : after.bends === before.bends && after.length <= before.length;
+  if (after.bends >= before.bends) return false;
   if (preserveTitle && withinTitleRoutingBudget(before, after)) return false;
   return straighten
     ? after.direct > before.direct && after.length < before.length

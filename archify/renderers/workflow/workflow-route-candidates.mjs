@@ -132,7 +132,7 @@ function parallelDeficit(points, otherPoints, columnTracks) {
       const axis = horizontal ? 0 : 1;
       const shafts = columnTracks && vertical && a > 1 && a < left.length - 1 && b > 1 && b < right.length - 1;
       if (!shafts && (left[a][axis] - left[a - 1][axis]) * (right[b][axis] - right[b - 1][axis]) >= 0) continue;
-      const pitch = shafts ? TRACK_PITCH_PX : 8;
+      const pitch = shafts ? HARD_ROUTE_RHYTHM.interior : 8;
       const gap = Math.abs(left[a][1 - axis] - right[b][1 - axis]);
       if (gap <= 0.0001 || gap >= pitch) continue;
       const overlap = Math.min(Math.max(left[a][axis], left[a - 1][axis]), Math.max(right[b][axis], right[b - 1][axis]))
@@ -580,8 +580,8 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     let parallelTrackDeficit = 0;
     const extent = routeBounds(points);
     const nearbyRoutes = obstacleGrid.query({
-      minX: extent.minX - TRACK_PITCH_PX, minY: extent.minY - 8,
-      maxX: extent.maxX + TRACK_PITCH_PX, maxY: extent.maxY + 8,
+      minX: extent.minX - HARD_ROUTE_RHYTHM.interior, minY: extent.minY - 8,
+      maxX: extent.maxX + HARD_ROUTE_RHYTHM.interior, maxY: extent.maxY + 8,
     })
       .filter((item) => item.kind === 'route')
       .sort((left, right) => left.sequence - right.sequence);
