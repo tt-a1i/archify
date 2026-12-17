@@ -262,7 +262,7 @@ test('branded lifecycle states move the semantic stamp left and keep the brand a
   const semanticX = Number(block.match(/data-semantic-sigil[^>]+translate\(([-\d.]+)/)?.[1]);
   const brandX = Number(block.match(/data-brand-mark[^>]+translate\(([-\d.]+)/)?.[1]);
   assert.ok(Number.isFinite(semanticX) && Number.isFinite(brandX) && semanticX < brandX, block);
-  assert.match(block, /data-detail="fine"[^>]+>01<\/text>/);
+  assert.match(block, /data-detail="context"[^>]+>01<\/text>/);
 });
 
 test('known-brand URLs use the bundled vector instead of the network', async () => {

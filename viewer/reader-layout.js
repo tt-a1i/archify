@@ -25,6 +25,7 @@
       // from fixed heights alone would widen again and oscillate; only a
       // resize lifts the cap.
       var settledCap = 0;
+      var sequenceShellFloor = 0;
       var WIDE_RATIO = 1.55;
       var MIN_DESKTOP_WIDTH = 1024;
       var MIN_READER_WIDTH = 960;
@@ -138,6 +139,10 @@
           (!window.matchMedia || !window.matchMedia('print').matches)
         );
       }
+      function resetWidthLimits() {
+        settledCap = 0;
+        sequenceShellFloor = 0;
+      }
       function clear() {
         html.style.removeProperty('--archify-reader-width');
         html.style.removeProperty('--archify-diagram-max-width');
@@ -149,7 +154,7 @@
         setRail(false);
         lastWidth = 0;
         automaticAreaHeight = 0;
-        settledCap = 0;
+        resetWidthLimits();
         clearLegend();
       }
       function clearLegend() {
@@ -251,14 +256,31 @@
       function chromeMetrics() {
         var bodyStyle = window.getComputedStyle(body);
         var diagramStyle = window.getComputedStyle(diagram);
+        var diagramTop = number(diagramStyle.paddingTop) + number(diagramStyle.borderTopWidth);
         return {
           bodyX: number(bodyStyle.paddingLeft) + number(bodyStyle.paddingRight),
           bodyY: number(bodyStyle.paddingTop) + number(bodyStyle.paddingBottom),
           diagramX: number(diagramStyle.paddingLeft) + number(diagramStyle.paddingRight) +
             number(diagramStyle.borderLeftWidth) + number(diagramStyle.borderRightWidth),
-          diagramY: number(diagramStyle.paddingTop) + number(diagramStyle.paddingBottom) +
-            number(diagramStyle.borderTopWidth) + number(diagramStyle.borderBottomWidth)
+          diagramTop: diagramTop,
+          diagramY: diagramTop + number(diagramStyle.paddingBottom) + number(diagramStyle.borderBottomWidth)
         };
+      }
+      function sequenceContentScale(chrome) {
+        if (!legend || legend.hasAttribute('hidden')) return 0;
+        var style = window.getComputedStyle(legend);
+        if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return 0;
+        // getBBox ignores the temporary corner placement and camera transform.
+        // Measure the stage origin in document coordinates, even when scrolled.
+        var box = legend.getBBox();
+        // Text hinting can move the same baseline by a fraction of a unit as
+        // the SVG resizes. Snap it once in source units to avoid width jitter.
+        var canonicalLegendBottom = Math.round(box.y + box.height - viewBox.y);
+        if (!(box.width > 0 && box.height > 0 && canonicalLegendBottom > 0)) return 0;
+        var diagramContentTop = diagram.getBoundingClientRect().top + window.scrollY + chrome.diagramTop;
+        var available = window.innerHeight - diagramContentTop;
+        if (available < canonicalLegendBottom) return 0;
+        return Math.max(1, (available - SAFE_BOTTOM_GAP) / canonicalLegendBottom);
       }
       // `width` is the diagram's reading width. The page shell never narrows
       // below the desktop reader floor, so a narrow, tall diagram keeps a
@@ -269,7 +291,8 @@
         lastWidth = rounded;
         var chrome = chromeMetrics();
         var shellFloor = Math.min(MIN_READER_WIDTH, Math.max(0, window.innerWidth - chrome.bodyX));
-        html.style.setProperty('--archify-reader-width', Math.max(rounded, shellFloor) + 'px');
+        var shellWidth = Math.max(rounded, shellFloor, sequenceShellFloor);
+        html.style.setProperty('--archify-reader-width', shellWidth + 'px');
         var railShare = html.getAttribute('data-reader-rail') === 'true' ? RAIL_WIDTH + RAIL_GAP : 0;
         var diagramWidth = Math.max(1, rounded - railShare - chrome.diagramX);
         // The SVG takes the narrower reading width. With first-screen cards,
@@ -288,7 +311,7 @@
           html.style.removeProperty('--archify-diagram-min-height');
           html.removeAttribute('data-reader-area');
         }
-        if (diagramWidth < Math.max(rounded, shellFloor) - railShare - chrome.diagramX) {
+        if (diagramWidth < shellWidth - railShare - chrome.diagramX) {
           html.style.setProperty('--archify-diagram-max-width', diagramWidth + 'px');
           html.setAttribute('data-reader-narrow', 'true');
         } else {
@@ -385,7 +408,8 @@
         var fixedHeight = chrome.bodyY + chrome.diagramY + SAFE_BOTTOM_GAP +
           outerHeight(header) + stackedBelow;
         var availableSvgHeight = Math.max(1, window.innerHeight - fixedHeight);
-        var desiredWidth = availableSvgHeight * ratio + chrome.diagramX + (docked ? railExtra : 0);
+        var diagramChromeX = chrome.diagramX + (docked ? railExtra : 0);
+        var desiredWidth = availableSvgHeight * ratio + diagramChromeX;
         // Compact automatic sequences fit the first screen without shrinking
         // their authored text. Longer sequences retain reading width and page
         // scroll; other width-first families keep their existing strategy.
@@ -393,10 +417,25 @@
         // optional bottom gap may yield to the source-text floor; otherwise
         // a late header reflow can select an enlarged, scrolling diagram
         // even though its original size still fits the screen.
-        var sequenceFits = automaticSequence && Math.min(desiredWidth + SAFE_BOTTOM_GAP * ratio, maxWidth) >=
-          readableWidth + (docked ? railExtra : 0);
+        var sourceWidth = readableWidth + (docked ? railExtra : 0);
+        var sourceWidthFits = automaticSequence && sourceWidth <= maxWidth;
+        var sequenceFits = sourceWidthFits && desiredWidth + SAFE_BOTTOM_GAP * ratio >= sourceWidth;
         readingScroll = widthFirstReading && !sequenceFits;
-        if (readingScroll) desiredWidth = maxWidth;
+        if (readingScroll) {
+          desiredWidth = maxWidth;
+          // Let the dock and notes scroll when the canonical legend and all
+          // messages above it can still fit at source size or larger.
+          if (sourceWidthFits) {
+            settledCap = 0;
+            var maxContentScale = sequenceContentScale(chrome);
+            if (maxContentScale >= 1) {
+              // Keep the header wide through settling. Otherwise the title
+              // can rewrap and alternate between full-stage and content fit.
+              sequenceShellFloor = maxWidth;
+              desiredWidth = Math.min(maxWidth, Math.floor(viewBox.width * maxContentScale + diagramChromeX));
+            }
+          }
+        }
         // Only a binding enlargement cap needs a separate normal reader area.
         // Uncapped diagrams keep their existing natural height and Chrome fit.
         automaticAreaHeight = availableSvgHeight + chrome.diagramY;
@@ -444,7 +483,7 @@
       archifyLayoutOwners.reader = { schedule: schedule, pending: layoutPending, snapshot: stableSnapshot };
 
       window.addEventListener('resize', function () {
-        settledCap = 0;
+        resetWidthLimits();
         schedule();
       }, { passive: true });
       window.addEventListener('load', schedule, { once: true });
@@ -464,7 +503,7 @@
       // applies them without reloading.
       function chooseRail(key, value) {
         writePreference(key, value);
-        settledCap = 0;
+        resetWidthLimits();
         schedule();
       }
       function collapseRail() {

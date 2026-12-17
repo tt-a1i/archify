@@ -86,25 +86,6 @@ svg[data-preset="classic"] [data-node-card] > rect.c-external[data-animate="node
   fill: var(--external-card-fill);
   stroke: var(--external-stroke);
 }
-/* The inset final ring keeps its lighter line, separate from the card border. */
-svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-frontend {
-  stroke: color-mix(in srgb, var(--frontend-stroke) 42%, var(--mask));
-}
-svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-backend {
-  stroke: color-mix(in srgb, var(--backend-stroke) 42%, var(--mask));
-}
-svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-database {
-  stroke: color-mix(in srgb, var(--database-stroke) 42%, var(--mask));
-}
-svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-cloud {
-  stroke: color-mix(in srgb, var(--cloud-stroke) 42%, var(--mask));
-}
-svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-security {
-  stroke: color-mix(in srgb, var(--security-stroke) 42%, var(--mask));
-}
-svg[data-preset="classic"]:is([data-theme="light"] svg, [data-theme="light"]) [data-lifecycle-final-ring].c-external {
-  stroke: color-mix(in srgb, var(--external-stroke) 42%, var(--mask));
-}
 html[data-preset="classic"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill),
 html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill) {
   rx: 6px;
