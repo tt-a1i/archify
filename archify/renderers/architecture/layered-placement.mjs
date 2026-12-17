@@ -15,7 +15,7 @@ const compactPitch = captionHeight + stationClearance;
 const tierSpan = 1312;
 const minimumTierWidth = 160;
 
-function inlineStation(edge, label, gap, frames) {
+function inlineStation(edge, label, gap, frames, connections) {
   let { start, tip } = stationGaps;
   for (const frame of frames) {
     const from = frame.wraps.includes(edge.from), to = frame.wraps.includes(edge.to);
@@ -23,6 +23,12 @@ function inlineStation(edge, label, gap, frames) {
     const inset = boundaryInsets(frame.pad).side + stationGaps.border;
     if (from) start = Math.max(start, inset);
     else tip = Math.max(tip, inset);
+  }
+  // Mirror a single exposed marker's approach at the rim. Keep the
+  // compact gutter between frames and for replies on separate tracks.
+  if (frames.length && !hasReplyCaption(edge, connections)) {
+    if (start > stationGaps.start && tip === stationGaps.tip) start += tip - stationGaps.border;
+    else if (tip > stationGaps.tip && start === stationGaps.start) tip += start - stationGaps.border;
   }
   // Widen a nearly fitting gutter before breaking a caption across lines.
   const compact = label.width + start + tip > gap + stationGaps.start ? labelStation(edge, gap) : label;
@@ -59,7 +65,7 @@ function measure({ components, boundaries = [], connections }, ranks, pitch, lon
       // Fit the actual mask between facing ports. A centered half-column
       // spans parts of two gutters, so reserve both before measuring cards.
       const start = Math.min(a.x, b.x);
-      const { station, required } = inlineStation(edge, label, gap, boundaries);
+      const { station, required } = inlineStation(edge, label, gap, boundaries, connections);
       for (let i = Math.floor(start); i <= Math.ceil(start); i++) gaps[i] = Math.max(gaps[i], required);
       stations.set(edge, station);
     }
