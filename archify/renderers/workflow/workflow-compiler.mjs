@@ -1384,22 +1384,28 @@ function exceedsReaderWidth({ code, evidence }) {
   return code === 'workflow/sublabel-readability' && evidence.canvasWidthPx > evidence.maximumCanvasWidthPx;
 }
 
-// Standalone callers have no plan chooser. Give an over-wide run one
-// checked fold, even when it has no sublabel to trigger a diagnostic.
+// Standalone callers have no plan chooser. Alternating bands can reverse
+// a forward path even when an exit is the only card in another lane.
 function foldWideRun(result, options) {
   const { workflow } = options;
   if (options.twoDimensional || options.nativeOnly || workflow.groups?.length || workflow.meta?.viewBox
       || (result.ok ? result.receipt.viewBox[0] <= SUBLABEL_CANVAS_LIMIT : !result.diagnostics.every(exceedsReaderWidth))
       || !workflow.edges?.length || !canFoldWorkflow(workflow) || workflow.edges.some(edge => edge.from === edge.to)) return;
-  const spine = workflow.lanes.length > 1 && workflow.mainPath?.length === workflow.nodes.length;
-  const grid = workflow.phases?.length ? 'phases' : spine ? 'columns' : 'bands';
-  const folded = compileFolded({
-    ...options, discoverFixes: false, twoDimensional: true,
-    layoutFeedback: { grid, balanceMargins: true, exitColumns: grid === 'bands' ? alignedExitColumns(workflow) : undefined },
-  });
-  if (folded.ok && folded.receipt.viewBox[0] <= SUBLABEL_CANVAS_LIMIT
-      && !workflowOrderFailure(orderMetrics(folded.svg, workflow, folded.receipt))
-      && verifiedWorkflowPlan(folded, options)) return folded;
+  function tryGrid(grid) {
+    const folded = compileFolded({
+      ...options, discoverFixes: false, twoDimensional: true,
+      layoutFeedback: { grid, balanceMargins: true, exitColumns: grid === 'bands' ? alignedExitColumns(workflow) : undefined },
+    });
+    if (folded.ok && folded.receipt.viewBox[0] <= SUBLABEL_CANVAS_LIMIT
+        && !workflowOrderFailure(orderMetrics(folded.svg, workflow, folded.receipt))
+        && verifiedWorkflowPlan(folded, options)) return folded;
+  }
+  if (workflow.phases?.length) return tryGrid('phases');
+  const spine = workflow.lanes.length > 1 && workflow.mainPath?.length > 1;
+  if (spine && workflow.mainPath.length === workflow.nodes.length) return tryGrid('columns');
+  const bands = tryGrid('bands');
+  if (bands || !spine || workflow.lanes.length > 5) return bands;
+  return tryGrid('columns');
 }
 
 function compileWorkflowWithFeedback(options) {
