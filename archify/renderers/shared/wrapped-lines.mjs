@@ -6,14 +6,25 @@ const glyphs = new Intl.Segmenter('und', { granularity: 'grapheme' });
 // Keep identifiers, flags and counts whole. Match the rest at grapheme
 // boundaries, including combining marks and joiners adjacent to ASCII.
 const atom = /(?:\d+(?:\.\d+)?\s*\p{Script=Han}|[-\w]+(?:[./:][\w-]+)*|\s+)/uy;
+const pathPrefix = /(?:\.{0,2}\/|\.)(?=[\w-])/uy;
 
-function tokens(text, limit, measure, identifiers) {
+// When wrapping mixed-script titles, keep /api, ./file and .config
+// together and allow their leading punctuation at the start of a line.
+function identifierStart(text, index) {
+  pathPrefix.lastIndex = index;
+  return pathPrefix.test(text) ? pathPrefix.lastIndex : index;
+}
+
+function tokens(text, limit, measure, identifiers, words) {
   const parts = [];
   const segments = glyphs.segment(text);
+  const boundaries = words?.segment(text);
   for (let i = 0; i < text.length;) {
-    atom.lastIndex = i;
+    atom.lastIndex = words ? identifierStart(text, i) : i;
     const match = atom.exec(text);
-    const last = segments.containing(match ? atom.lastIndex - 1 : i);
+    // Identifiers and counts take precedence over dictionary boundaries.
+    // An oversized word still falls back to complete graphemes below.
+    const last = match ? segments.containing(atom.lastIndex - 1) : boundaries?.containing(i) ?? segments.containing(i);
     const end = last.index + last.segment.length;
     const token = text.slice(i, end);
     if (measure(token) <= limit) parts.push(token);
@@ -31,10 +42,10 @@ function tokens(text, limit, measure, identifiers) {
 
 // Minimize raggedness while preserving every separator for copy and export.
 // Bound the search on long prose, using the same atoms for greedy wrapping.
-function balance(text, limit, measure, identifiers = false) {
+function balance(text, limit, measure, { identifiers, words } = {}) {
   if (!text) return [];
   if (measure(text) <= limit) return [text];
-  const parts = tokens(text, limit, measure, identifiers);
+  const parts = tokens(text, limit, measure, identifiers, words);
   if (text.length > 480) {
     const lines = [];
     let line = '';
@@ -56,9 +67,15 @@ function balance(text, limit, measure, identifiers = false) {
       line = parts[i] + line;
       const width = measure(line);
       if (width > limit && i < end - 1) break;
-      const orphan = /^\s*[。，、；：·•,.;:)）\]】*\/]/u.test(line) || /[(（【\[]\s*$/u.test(line);
+      const orphan = (/^\s*[。，、；：·•,.;:)）\]】*\/]/u.test(line) && !(words && identifierStart(line, 0)))
+        || /[(（【\[]\s*$/u.test(line)
+        || (words && (/^\s*[！？!?》」』]/u.test(line) || /[《「『]\s*$/u.test(line)));
       const insideHan = i && /\p{Script=Han}$/u.test(parts[i - 1]) && /^\p{Script=Han}/u.test(line);
-      const cost = costs[i] + 3 + (orphan ? 8 : /^\s/u.test(line) ? 1 : insideHan ? 0.5 : 0) + (1 - width / limit) ** 2;
+      // ICU can return individual characters for unfamiliar compounds.
+      // Prefer a known word boundary over splitting two such characters.
+      const uncertain = words && insideHan && /^\p{Script=Han}$/u.test(parts[i - 1]) && /^\p{Script=Han}$/u.test(parts[i]);
+      const penalty = orphan ? 8 : /^\s/u.test(line) || uncertain ? 1 : insideHan ? 0.5 : 0;
+      const cost = costs[i] + 3 + penalty + (1 - width / limit) ** 2;
       if (cost < costs[end]) {
         costs[end] = cost;
         previous[end] = i;
@@ -70,8 +87,8 @@ function balance(text, limit, measure, identifiers = false) {
   return lines.reverse();
 }
 
-export function balancedLines(text, width, font) {
-  return balance(text, width, line => cardTextWidth(line, font));
+export function balancedLines(text, width, font, words) {
+  return balance(text, width, line => cardTextWidth(line, font), { words });
 }
 
 // Widen the station only when four complete lines cannot hold the caption.
@@ -109,7 +126,7 @@ export function edgeCaptionText(edge, box, leading = 11) {
 export function identifierLines(text, units, maxLines = 3) {
   if (!text) return [];
   if (textUnits(text) > units * maxLines) return [text];
-  const lines = balance(text, units, textUnits, true);
+  const lines = balance(text, units, textUnits, { identifiers: true });
   if (lines.length <= maxLines) return lines;
   const compact = [];
   let line = '';

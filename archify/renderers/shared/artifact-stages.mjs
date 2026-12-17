@@ -21,7 +21,7 @@ const entryHashes = new Map([
   ['renderers/timeline/render-timeline.mjs', 'b9b1e2c7a843f36673f52bdb32704549755b3e3045157a73358c81601583e5f4'],
   ['renderers/tree/render-tree.mjs', '46b8caeb8a3d22e2f9814829965f1f890972089c10117c97bd2344f822142b33'],
   ['renderers/waterfall/render-waterfall.mjs', '4da27a121823900b05d5f79fe2505694f72c24ceda207ae9eb4af36dd1c7ddde'],
-  ['renderers/workflow/render-workflow.mjs', 'efd49547384f9c5c3a86c728ab22ac94cb091c8e9d9cb92330b3c08b9c218528'],
+  ['renderers/workflow/render-workflow.mjs', '3bdd5d4779a462a6e02c871d3411834ae650c2e1826e6c21c22185ad1b805d3d'],
 ].map(([relative, hash]) => [path.join(root, relative), hash]));
 
 export function isBundledStage(script) {

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
+import { measureChannelCard, measureSemanticCard, workflowTextLines } from '../archify/renderers/workflow/workflow-layout.mjs';
 import { intrinsicWorkflow } from '../archify/renderers/workflow/workflow-migration-geometry.mjs';
 import { migrateWorkflowDocument } from '../archify/migrations/workflow-v2.mjs';
 
@@ -297,6 +298,26 @@ test('auto-layout workflow widens semantic cards to keep single-line titles and 
   }
 });
 
+test('narrow Workflow titles break between words without losing punctuation, identifiers or graphemes', () => {
+  for (const [label, intact] of [
+    ['鉴权与目标校验', ['目标', '校验']],
+    ['写入派单账本', ['派单', '账本']],
+    ['停止成员排队', ['成员']],
+    ['验证（目标）', ['（目标）']],
+    ['检查 job_id 状态', ['job_id']],
+    ['访问 /api/v1', ['/api/v1']],
+    ['读取👩‍💻é名录', ['👩‍💻', 'é']],
+  ]) {
+    const node = { id: 'step', label, type: 'backend' };
+    for (const card of [measureSemanticCard(node), measureChannelCard(node, 92)]) {
+      const lines = workflowTextLines(card, 'title');
+      assert.ok(lines.length > 1, label);
+      assert.equal(lines.join(''), label);
+      for (const word of intact) assert.ok(lines.some(line => line.includes(word)), lines.join(' / '));
+    }
+  }
+});
+
 function semanticHandoffs(lanes, links) {
   return {
     schema_version: 2, diagram_type: 'workflow', layout: { mode: 'auto' },
@@ -306,6 +327,23 @@ function semanticHandoffs(lanes, links) {
     edges: links.map(([a, b]) => ({ from: 'n' + a, to: 'n' + b })),
   };
 }
+
+test('wrapped ranks size individual cards to their text while side tracks keep aligned edges', () => {
+  const workflow = semanticHandoffs(['sync', 'sync', 'sync', 'sync'], [[0, 1], [1, 2], [2, 3]]);
+  workflow.nodes[1].label = '处理下一批工作请求';
+  for (const layoutFeedback of [{ wrap: 3 }, { channels: true }]) {
+    const result = compileWorkflow({ workflow, twoDimensional: true, layoutFeedback });
+    assert.ok(result.ok, JSON.stringify(result.diagnostics));
+    assert.deepEqual(result.receipt.diagnostics, []);
+    const { nodes } = result.receipt;
+    if (layoutFeedback.channels) {
+      assert.ok(nodes.every(node => node.x === nodes[0].x && node.width === nodes[0].width));
+    } else {
+      assert.ok(widthOf(result, 'n0') < widthOf(result, 'n1') && widthOf(result, 'n1') < 200);
+      assert.match(result.svg, />处理下一批工作请求<\/text>/);
+    }
+  }
+});
 
 test('a single-line subtitle cannot crowd two incoming arrowheads on the ranked plan', () => {
   const workflow = semanticHandoffs(['Client', 'Service', 'Client', 'Client'], [[0, 1], [1, 2], [0, 2], [0, 3]]);

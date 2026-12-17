@@ -1,5 +1,5 @@
-import { channelStation } from './lane-channels.mjs';
-import { SUBLABEL_CANVAS_LIMIT, laneHeaderWidth, workflowLabelWidth } from './workflow-layout.mjs';
+import { channelStation, phaseKey } from './lane-channels.mjs';
+import { SUBLABEL_CANVAS_LIMIT, laneHeaderWidth } from './workflow-layout.mjs';
 
 // One sweep over the canonical lane/rank order. Retire a track only
 // after both ports have been placed, including for loops and parallel
@@ -70,14 +70,8 @@ export function rescueLayout(workflow) {
   const { lanes, nodes, edges, phases = [], groups = [], mainPath = [] } = workflow;
   const { channels, extents } = routeTracks(nodes, edges);
   const columns = workflow.layout?.mode === 'auto' ? Math.max(1, ...nodes.map(n => n.col + 1)) : 6;
-  const phaseSpans = new Map(), phaseFor = new Map(), phaseStarts = new Map();
-  let keyRight = 16;
-  for (const phase of phases) {
-    const width = Math.ceil(workflowLabelWidth(phase.label) * 1.2) + 24;
-    phaseSpans.set(phase, { x: keyRight, width, cx: keyRight + width / 2 });
-    keyRight += width;
-    for (let col = phase.fromCol; col <= Math.min(columns - 1, phase.toCol); col++) phaseFor.set(col, phase);
-  }
+  const { phaseSpans, phaseFor, width: keyWidth } = phaseKey(phases, columns, 16);
+  const phaseStarts = new Map();
   const spare = SUBLABEL_CANVAS_LIMIT - 32 - extents[0] - extents[1];
   const cardWidth = nodes[0].width;
   const pitch = mainPath.length > 1 ? Math.max(0, Math.min(72, Math.floor((spare - cardWidth) / (mainPath.length - 1)))) : 0;
@@ -88,7 +82,7 @@ export function rescueLayout(workflow) {
     track.distance += track.sign < 0 ? dx : run - dx;
   }
   const laneLabelWidth = Math.ceil(Math.max(...lanes.map(laneHeaderWidth))) + 32;
-  const laneW = Math.max(keyRight - 16, laneLabelWidth, extents[0] + cardWidth + run + extents[1]);
+  const laneW = Math.max(keyWidth, laneLabelWidth, extents[0] + cardWidth + run + extents[1]);
   const left = 16 + extents[0], cx = left + cardWidth / 2;
   const members = new Map(lanes.map(l => [l.id, []]));
   for (const node of nodes) members.get(node.lane)?.push(node);

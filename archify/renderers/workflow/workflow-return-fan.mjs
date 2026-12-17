@@ -40,9 +40,14 @@ export function returnFans(workflow, relationships) {
   return fans.sort((a, b) => stableCompare(a.source.id, b.source.id)).slice(0, 2);
 }
 
+// Use the same allowance inside a width probe and across ranked plans.
+export function withinTitleRoutingBudget(wide, compact) {
+  return wide.bends <= compact.bends + 1 && wide.length <= compact.length * 1.1;
+}
+
 // A different return order can free the direct approach for a third edge.
 // Require an improvement across the whole diagram before replacing a valid plan.
-export function shorterWorkflowPlan(original, candidate, { straighten = false } = {}) {
+export function shorterWorkflowPlan(original, candidate, { straighten = false, preserveTitle = false } = {}) {
   function totals(edges) {
     let bends = 0, maxBends = 0, length = 0, direct = 0;
     for (const { points } of edges) {
@@ -58,6 +63,7 @@ export function shorterWorkflowPlan(original, candidate, { straighten = false } 
   const before = totals(original);
   const after = totals(candidate);
   if (after.bends >= before.bends || after.maxBends > before.maxBends) return false;
+  if (preserveTitle && withinTitleRoutingBudget(before, after)) return false;
   return straighten
     ? after.direct > before.direct && after.length < before.length
     : after.maxBends < before.maxBends && after.length <= before.length;

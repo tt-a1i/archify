@@ -182,8 +182,8 @@ export function rankWorkflow({ nodes, edges, phases = [], mainPath = [] }) {
   return nodes.map(node => ({ ...node, col: columns.get(node.id) }));
 }
 
-export function semanticWorkflow(workflow) {
-  const nodes = rankWorkflow(workflow).map(node => measureSemanticCard(node));
+export function semanticWorkflow(workflow, measureCard = measureSemanticCard) {
+  const nodes = rankWorkflow(workflow).map(node => measureCard(node));
   const byId = new Map(nodes.map(node => [node.id, node]));
   const phases = workflow.phases?.map(phase => {
     const cols = phase.nodeIds.map(id => byId.get(id).col);
@@ -199,6 +199,11 @@ export function semanticWorkflow(workflow) {
   return { ...workflow, nodes, edges, phases };
 }
 
+export function unpinnedWorkflowEdges(edges) {
+  return edges.every(edge => !hasAuthoredRouteAssertions(edge) && !hasAuthoredLabelPlacement(edge)
+    && edge.width === undefined && edge.bias === undefined);
+}
+
 // Authored columns describe rank order. Absolute positions, card dimensions
 // and edge controls cannot be carried over to a new channel layout.
 export function canFoldWorkflow(workflow) {
@@ -208,7 +213,5 @@ export function canFoldWorkflow(workflow) {
   if (!workflow.edges.every(edge => edge && ids.has(edge.from) && ids.has(edge.to))) return false;
   // Semantic placement discards legacy geometry before routing.
   if (workflow.layout?.mode === 'auto') return true;
-  return workflow.edges.every(edge => !hasAuthoredRouteAssertions(edge) && !hasAuthoredLabelPlacement(edge)
-      && edge.width === undefined && edge.bias === undefined)
-    && !preservesWorkflowAbsoluteGeometry(workflow);
+  return unpinnedWorkflowEdges(workflow.edges) && !preservesWorkflowAbsoluteGeometry(workflow);
 }
