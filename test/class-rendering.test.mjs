@@ -873,7 +873,7 @@ test('class: connectors round long runs at 12px and clamp short terminal segment
   const clamped = await render(bus(40));
   assert.equal(clamped.status, 0, clamped.stderr);
   for (const path of relationshipPaths(clamped.svg)) {
-    assert.deepEqual(quadraticRadii(path.d), [9.6, 5]);
+    assert.deepEqual(quadraticRadii(path.d), [9.6, 9.6]);
   }
 
   const ordinary = await render({

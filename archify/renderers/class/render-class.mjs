@@ -81,8 +81,9 @@ import { sameEntry } from '../shared/path-semantics.mjs';
 let graphemeSegmenter;
 
 const CLASS_CONNECTOR = { radius: CONNECTOR_CORNER_RADIUS, clamp: CONNECTOR_CORNER_CLAMP };
-const classConnectorPath = points => connectorPath(points, CLASS_CONNECTOR.radius, CLASS_CONNECTOR.clamp);
-const classConnectorSegments = points => connectorPathSegments(points, CLASS_CONNECTOR.radius, CLASS_CONNECTOR.clamp);
+const CLASS_BUS_CONNECTOR = { radius: CONNECTOR_CORNER_RADIUS, clamp: CONNECTOR_CORNER_CLAMP.segment };
+const CLASS_BASE_CONNECTOR = { radius: 8, clamp: 0.5 };
+const CLASS_AUTHORED_CORNER_POLICIES = [CLASS_CONNECTOR, { radius: 10, clamp: CONNECTOR_CORNER_CLAMP }, CLASS_BASE_CONNECTOR];
 
 function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cells, headerGrowth, compactGap, foldLabels = false }) {
   const locale = cd.meta.locale;
@@ -686,12 +687,58 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       }
     }
     const routeOverrides = new Map();
+    const cornerPolicies = new Map();
+    function cornerPolicy(relationship) {
+      return cornerPolicies.get(relationship) ?? (busPaths.has(relationship) ? CLASS_BUS_CONNECTOR : CLASS_CONNECTOR);
+    }
+    function connectorPathFor(relationship, points) {
+      const { radius, clamp } = cornerPolicy(relationship);
+      return connectorPath(points, radius, clamp);
+    }
+    function connectorSegmentsFor(relationship, points) {
+      const { radius, clamp } = cornerPolicy(relationship);
+      return connectorPathSegments(points, radius, clamp);
+    }
     function pathFor(relationship) {
       const override = routeOverrides.get(relationship);
       if (override) return override.routed;
       const points = busPaths.get(relationship);
-      return points ? { points, d: classConnectorPath(points) } : router.pathFor(relationship);
+      if (points) return { points, d: connectorPathFor(relationship, points) };
+      const route = router.pathFor(relationship);
+      return cornerPolicies.has(relationship) ? { points: route.points, d: connectorPathFor(relationship, route.points) } : route;
     }
+    function resolveAuthoredCornerPolicies() {
+      const authored = routable.filter(relationship => relationship.via?.length && !busPaths.has(relationship));
+      if (!authored.length) return;
+      const pointsFor = relationship => pathFor(relationship).points;
+      const base = new Map(routable.map(relationship => [relationship, prepareCrossingPath(connectorPathSegments(
+        pointsFor(relationship), CLASS_BASE_CONNECTOR.radius, CLASS_BASE_CONNECTOR.clamp))]));
+      const conflicts = () => {
+        const current = new Map(routable.map(relationship => [relationship,
+          prepareCrossingPath(connectorSegmentsFor(relationship, pointsFor(relationship)))]));
+        const pairs = [];
+        for (let leftIndex = 0; leftIndex < routable.length; leftIndex += 1) {
+          for (let rightIndex = leftIndex + 1; rightIndex < routable.length; rightIndex += 1) {
+            const left = routable[leftIndex];
+            const right = routable[rightIndex];
+            if (!visibleCrossings(current.get(left), current.get(right), 1).length) continue;
+            if (visibleCrossings(base.get(left), base.get(right), 1).length) continue;
+            pairs.push([left, right]);
+          }
+        }
+        return pairs;
+      };
+      for (let step = 0; step <= CLASS_AUTHORED_CORNER_POLICIES.length * authored.length; step += 1) {
+        const pairs = conflicts();
+        if (!pairs.length) return;
+        const target = authored.find(relationship => cornerPolicy(relationship) !== CLASS_BASE_CONNECTOR
+          && pairs.some(([left, right]) => left === relationship || right === relationship));
+        if (!target) return;
+        const index = CLASS_AUTHORED_CORNER_POLICIES.indexOf(cornerPolicy(target));
+        cornerPolicies.set(target, CLASS_AUTHORED_CORNER_POLICIES[index + 1]);
+      }
+    }
+    resolveAuthoredCornerPolicies();
     // A bus drop leaves the subtype's top and the trunk enters the supertype's
     // bottom; every other relationship keeps the router's resolved sides.
     function connectionEndpointSide(relationship, endpoint) {
@@ -700,7 +747,8 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       if (busPaths.has(relationship)) return endpoint === 'source' ? 'top' : 'bottom';
       return router.connectionEndpointSide(relationship, endpoint);
     }
-    return { router, busPaths, busGroups, routeOverrides, pathFor, connectionEndpointSide };
+    return { router, busPaths, busGroups, routeOverrides, pathFor, connectionEndpointSide,
+      cornerPolicy, connectorPathFor, connectorSegmentsFor };
   }
 
   // Use the spare height in the 14px mask when a tall grid would shrink
@@ -818,7 +866,8 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
   }
 
   function planClassRelationships(types, viewBox, reservedSides) {
-    const { router, busPaths, busGroups, routeOverrides, pathFor, connectionEndpointSide } = buildClassRouter(types, reservedSides);
+    const { router, busPaths, busGroups, routeOverrides, pathFor, connectionEndpointSide,
+      cornerPolicy, connectorPathFor, connectorSegmentsFor } = buildClassRouter(types, reservedSides);
 
     function acceptsClassRoute(relationship, candidate, sides, reflow = false) {
       const routes = other => other === relationship ? candidate : pathFor(other);
@@ -830,15 +879,15 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       if (candidate.points.slice(1).some((end, i) => foreignTypes.some(type =>
         segmentIntersectsRect({ start: candidate.points[i], end }, type, 10)))) return false;
       const moved = { relation: relationship, points: candidate.points };
-      const drawn = points => prepareCrossingPath(classConnectorSegments(points));
-      const path = drawn(candidate.points);
+      const drawn = (relationshipFor, points) => prepareCrossingPath(connectorSegmentsFor(relationshipFor, points));
+      const path = drawn(relationship, candidate.points);
       const markerBoxes = endpointMarkerBoxes(relationship, routes, endpoints);
       if (markerBoxes.some(box => foreignTypes.some(type => rectsOverlap(box, type)))) return false;
       for (const relation of routable) {
         if (relation === relationship) continue;
         const { points } = pathFor(relation);
         if (classRoutesConflict(moved, { relation, points })) return false;
-        const peer = drawn(points);
+        const peer = drawn(relation, points);
         if (visibleCrossings(path, peer, 1).length || markerBoxes.some(box => drawnPathViolatesClearance(peer, box, halfStroke))) return false;
         if (endpointMarkerBoxes(relation, pathFor, connectionEndpointSide).some(box => drawnPathViolatesClearance(path, box, halfStroke)
           || markerBoxes.some(marker => rectsOverlap(marker, box)))) return false;
@@ -932,7 +981,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
             || points.slice(1).some((end, index) => [from, to].some((type, endpoint) =>
               index !== (endpoint === 0 ? 0 : points.length - 2)
               && segmentIntersectsRect({ start: points[index], end }, type)))) continue;
-          const routed = { points, d: classConnectorPath(points) };
+          const routed = { points, d: connectorPathFor(conn, points) };
           if (!acceptsClassRoute(conn, routed, sides)) continue;
           routeOverrides.set(conn, { routed, sides });
           break;
@@ -940,7 +989,8 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       }
     }
     improveClassCorridors();
-    const result = { busPaths, busGroups, pathFor, connectionEndpointSide, labelPlacement, separateBranches };
+    const result = { busPaths, busGroups, pathFor, connectionEndpointSide, labelPlacement, separateBranches,
+      cornerPolicy, connectorPathFor, connectorSegmentsFor };
 
     // Only the selected grid needs this pass. Leave hierarchy buses intact.
     function separateBranches() {
@@ -959,7 +1009,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
         });
         for (const { points: trial, sides } of candidates) {
           if (++probes > maxProbes) break;
-          const routed = { points: trial, d: classConnectorPath(trial) };
+          const routed = { points: trial, d: connectorPathFor(relation, trial) };
           if (!acceptsClassRoute(relation, routed, sides, true)) continue;
           routeOverrides.set(relation, { routed, sides });
           break;
@@ -986,7 +1036,8 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     accepts: candidate => classRelationshipSceneFits(candidate, types, viewBox),
   }) : initialPlan;
   if (automaticGrid) selected.separateBranches();
-  const { busPaths, busGroups, pathFor, connectionEndpointSide, labelPlacement } = selected;
+  const { busPaths, busGroups, pathFor, connectionEndpointSide, labelPlacement,
+    cornerPolicy, connectorPathFor, connectorSegmentsFor } = selected;
   // An unplaced header-only type can be shorter than two marker slots.
   // Re-measure the band once, using the actual port demand on each face.
   if (cells && !headerGrowth) {
@@ -1117,15 +1168,15 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     const halfStrokeFor = relation =>
       paintedRouteStrokeWidth(relation, RELATIONSHIP_STROKE_WIDTH, { removedOverridesEmphasis: true }) / 2;
     const tieTolerance = 0.0001;
-    const paths = (routeFor, relations) => new Map(relations.flatMap((relation, index) => {
+    const paths = (routeFor, relations, segmentsFor) => new Map(relations.flatMap((relation, index) => {
       const route = routeFor(relation);
       return route?.points?.length >= 2
-        ? [[index, prepareCrossingPath(classConnectorSegments(route.points))]]
+        ? [[index, prepareCrossingPath(segmentsFor(relation, route.points))]]
         : [];
     }));
     const indexOf = new Map(relationships.map((relation, index) => [relation, index]));
     if (!pinnedLabelClearances) {
-      const baseline = paths(routeForPinnedLabel(pathFor, routable), relationships);
+      const baseline = paths(routeForPinnedLabel(pathFor, routable), relationships, connectorSegmentsFor);
       pinnedLabelClearances = pinned.map(label => {
         const index = indexOf.get(label.relation);
         const own = drawnPathRectClearance(baseline.get(index), label);
@@ -1139,7 +1190,8 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       });
     }
     const nextPaths = paths(candidateRelationships === relationships
-      ? routeForPinnedLabel(candidate.pathFor, routable) : candidate.pathFor, candidateRelationships);
+      ? routeForPinnedLabel(candidate.pathFor, routable) : candidate.pathFor, candidateRelationships,
+      candidate.connectorSegmentsFor ?? connectorSegmentsFor);
     const nextLabels = new Map(candidate.labelPlacement.labels.map(label => [label.relation, label]));
     // An intentional label move may be far from its own route. Keep the mask
     // clear of the painted line and competing routes without ranking distances.
@@ -1187,7 +1239,8 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
   }
 
   function classRelationshipSceneFits(candidate, boxes, canvas, movedLabelIndex) {
-    const { pathFor, connectionEndpointSide, labelPlacement: { labels, markers } } = candidate;
+    const { pathFor, connectionEndpointSide, connectorSegmentsFor: candidateConnectorSegments,
+      labelPlacement: { labels, markers } } = candidate;
     if (hasMarkerCapacityViolation(boxes, candidate)) return false;
     for (const relationship of routable) {
       const { points, d } = pathFor(relationship);
@@ -1228,7 +1281,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       || cleanCrossingProblems(shared).length
       || cleanCrossingProblems({
         ...shared,
-        visiblePathFor: ({ points }) => prepareCrossingPath(classConnectorSegments(points)),
+        visiblePathFor: ({ points }, relation) => prepareCrossingPath(candidateConnectorSegments(relation, points)),
         visibleCrossingFor: (left, right) => visibleCrossings(left, right, 1)[0],
       }).length
       || cleanAmbiguousCorridorProblems(shared).length
@@ -1658,6 +1711,21 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       routeHint: 'adjust fromSide/toSide, set route/via, or move the type',
     }));
     problems.push(...cleanCrossingProblems({ ...shared, routeHint: 'move the types so unrelated relationships use separate corridors' }));
+    const baseCrossingPaths = new Map();
+    const baseCrossingPath = (relationship) => {
+      if (!baseCrossingPaths.has(relationship)) baseCrossingPaths.set(relationship, prepareCrossingPath(connectorPathSegments(
+        pathFor(relationship).points, CLASS_BASE_CONNECTOR.radius, CLASS_BASE_CONNECTOR.clamp)));
+      return baseCrossingPaths.get(relationship);
+    };
+    problems.push(...cleanCrossingProblems({
+      ...shared,
+      visiblePathFor: ({ points }, relation) => prepareCrossingPath(connectorSegmentsFor(relation, points)),
+      visibleCrossingFor: (left, right) => visibleCrossings(left, right, 1)[0],
+      crossingResolved: (left, right) => visibleCrossings(baseCrossingPath(left), baseCrossingPath(right), 1).length > 0
+        || polylineSegments(pathFor(left).points).some((segment) => polylineSegments(pathFor(right).points)
+          .some((other) => properSegmentIntersection(segment.start, segment.end, other.start, other.end))),
+      routeHint: 'move the types so unrelated relationships use separate corridors',
+    }));
     problems.push(...cleanAmbiguousCorridorProblems({ ...shared, routeHint: 'give the relationships different sides, or move a type so their corridors differ' }));
     problems.push(...cleanRouteRhythmProblems({ ...shared, routeHint: 'widen layout.gapX/gapY so every turn has room to read' }));
 
@@ -1932,7 +2000,7 @@ ${renderMembers(type)}${changeBadge ? `\n          ${changeBadge}` : ''}
   function renderRelationshipPath(relationship, index) {
     const routed = pathFor(relationship);
     const reversed = busPaths.has(relationship);
-    const d = reversed ? classConnectorPath([...routed.points].reverse()) : routed.d;
+    const d = reversed ? connectorPathFor(relationship, [...routed.points].reverse()) : routed.d;
     const bus = reversed ? ` data-class-bus="${esc(relationship.to)}" data-motion-path="${esc(routed.d)}"` : '';
     return `        <path ${focusEdgeAttrs(relationship.from, relationship.to, relationship.label, index, relationship.id)}${changeEdgeAttrs(changeReview, relationship)} data-class-relationship="${relationship.kind}"${bus} data-composition-points="${routePointsValue(routed.points)}" d="${d}" class="${relationshipClass(relationship.kind)}"${animateAttr(cd.meta, 'edge', index)} stroke-width="${RELATIONSHIP_STROKE_WIDTH}"${markerAttrs(relationship, { reversed })}/>`;
   }
@@ -1942,11 +2010,13 @@ ${renderMembers(type)}${changeBadge ? `\n          ${changeBadge}` : ''}
     return members.flatMap((relationship) => {
       const index = indexes.get(relationship);
       if (index === undefined || !renderableRelationship(relationship)) return [];
+      const { radius, clamp } = cornerPolicy(relationship);
       return [{
         key: String(index),
         points: [...pathFor(relationship).points].reverse(),
         tone: 'default',
-        clamp: CLASS_CONNECTOR.clamp,
+        radius,
+        clamp,
       }];
     });
   }
@@ -2106,7 +2176,8 @@ ${renderLegend()}
       </svg>`;
   }
 
-  const plan = { busPaths, busGroups, pathFor: routeForPinnedLabel(pathFor, routable), connectionEndpointSide, labelPlacement };
+  const plan = { busPaths, busGroups, pathFor: routeForPinnedLabel(pathFor, routable), connectionEndpointSide, labelPlacement,
+    cornerPolicy, connectorPathFor, connectorSegmentsFor };
   function repairSceneFits(movedLabelIndex) {
     return [...types.values()].every(({ x, y, width, height }) =>
       isFinitePoint(x, y, width, height) && x >= -EDGE_EPSILON && y >= -EDGE_EPSILON
