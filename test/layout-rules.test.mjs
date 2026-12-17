@@ -637,11 +637,62 @@ test('architecture: boundary title masks cannot obscure connection labels', asyn
 
 // ---- sublabel/tag shrink-to-fit: the render half of the same rule ----
 // Validation only rejects text that cannot fit even at its legible minimum.
-// Everything between "fits at the preferred size" and that floor must shrink,
-// not overflow — otherwise the common case still paints over its neighbours.
+// Keep the complete text inside the row by wrapping or fitting the font.
+test('architecture wraps over-long context rows at a readable size without forced compression', async () => {
+  for (const [key, value, detail] of [
+    ['sublabel', 'Browser and mobile apps', 'context'],
+    ['tag', 'owner: platform operations team', 'fine'],
+  ]) {
+    const doc = load('architecture');
+    doc.components[0][key] = value;
+    const { code, stderr, outPath } = await render('architecture', doc);
+    assert.equal(code, 0, stderr);
+    const html = fs.readFileSync(outPath, 'utf8');
+    const row = html.match(new RegExp(`<text data-detail="${detail}"[^>]*>(.*?)</text>`));
+    assert.doesNotMatch(row[0], /textLength=/);
+    assert.ok(Number(row[0].match(/font-size="([\d.]+)"/)[1]) >= 9);
+    assert.equal(row[1].replace(/<[^>]+>/g, ''), value);
+    assert.equal(row[1].match(/<tspan /g).length, 2);
+  }
+});
+
+test('lifecycle wraps long state details at a readable size inside the card', async () => {
+  for (const [field, value] of [
+    ['sublabel', 'request accepted, validated, then queued now'],
+    ['tag', 'owner: platform operations pod on weekday shift'],
+  ]) {
+    const doc = load('lifecycle');
+    const state = doc.states[0];
+    state[field] = value;
+    const { code, stderr, outPath } = await render('lifecycle', doc);
+    assert.equal(code, 0, stderr);
+    const svg = fs.readFileSync(outPath, 'utf8').match(/<svg\b[\s\S]*?<\/svg>/)[0];
+    const card = svg.split(`data-node-id="${state.id}"`)[1].split('data-node-id=')[0];
+    const { x, y, width, height } = renderedNodeRect(svg, state.id);
+    const text = [...card.matchAll(/<text ([^>]+)>([\s\S]*?)<\/text>/g)]
+      .find(([, , content]) => content.replace(/<[^>]+>/g, '') === value);
+    assert.ok(text, field);
+    assert.doesNotMatch(text[0], /textLength=/);
+    const font = Number(text[1].match(/font-size="([^"]+)"/)[1]);
+    assert.ok(font >= 10);
+    for (const [, size] of text[0].matchAll(/font-size="([^"]+)"/g)) assert.ok(Number(size) >= 10);
+    let baseline = Number(text[1].match(/ y="([^"]+)"/)[1]);
+    const lines = [...text[2].matchAll(/<tspan x="([^"]+)" dy="([^"]+)">([^<]+)<\/tspan>/g)];
+    assert.equal(lines.map(line => line[3]).join(''), value);
+    for (const [, left, dy, line] of lines) {
+      baseline += Number(dy);
+      assert.ok(Number(left) >= x && Number(left) + line.length * font * 0.61 <= x + width);
+      assert.ok(baseline - font >= y && baseline + font * 0.35 <= y + height);
+    }
+    state[field] = 'W'.repeat(90);
+    const rejected = await validateCli('lifecycle', doc);
+    assert.notEqual(rejected.code, 0);
+    assert.ok(rejected.result.diagnostics.some(d => d.code === 'lifecycle/state-text-too-long'));
+  }
+});
+
 const SHRINK_CASES = [
   // [mode, mutate(doc), preferredFontSize, selector for the sublabel <text>]
-  ['architecture', (d) => { d.components[0].sublabel = 'Browser and mobile apps'; }, 9],
   ['sequence', (d) => {
     // On a wider canvas 7px is already the smallest size that reads on desktop.
     d.meta.column_fit = 'fixed';
@@ -649,7 +700,6 @@ const SHRINK_CASES = [
     d.participants[0].sublabel = 'long browser session';
   }, 7],
   ['dataflow', (d) => { d.nodes[0].sublabel = 'browser SDK and mobile SDK'; }, 7],
-  ['lifecycle', (d) => { d.states[0].sublabel = 'request accepted, validated, then queued now'; }, 9],
 ];
 
 for (const [mode, mutate, preferred] of SHRINK_CASES) {
@@ -672,9 +722,7 @@ for (const [mode, mutate, preferred] of SHRINK_CASES) {
 
 const TAG_SHRINK_CASES = [
   // [mode, collection, tag, preferredFontSize]
-  ['architecture', 'components', 'owner: platform operations team', 7],
   ['dataflow', 'nodes', 'owner: analytics platform', 7],
-  ['lifecycle', 'states', 'owner: platform operations pod on weekday shift', 8],
   ['workflow', 'nodes', 'owner: runtime execution squad A', 7],
 ];
 
@@ -949,7 +997,12 @@ test('workflow: bounded font fitting keeps an ordinary long sublabel inside its 
   const { code, stderr, outPath } = await render('workflow', d);
   assert.equal(code, 0, stderr);
   const html = fs.readFileSync(outPath, 'utf8');
-  assert.match(html, /font-size="7\.3"[^>]*>shell\/browser \/ MCP<\/text>/);
+  const context = html.match(/<text data-detail="context"[^>]*>shell\/browser \/ MCP<\/text>/)?.[0];
+  assert.ok(context);
+  assert.match(context, /font-size="7\.3"/);
+  // Use the row below the badge with 6px insets on both sides.
+  assert.match(context, /data-card-width="80"/);
+  assert.match(context, /textLength="80"/);
 });
 
 test('workflow: edge crossing a non-endpoint node is rejected', async () => {

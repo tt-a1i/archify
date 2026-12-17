@@ -1809,7 +1809,7 @@ export function automaticPortRhythmBridge(
 // Keep conservative auto-routed fan-out/fan-in relationships visually
 // distinct without changing authored route controls. The returned map only
 // contains endpoints that belong to a shared automatic midpoint anchor.
-export function automaticPortSpread(relations, boxes, { gutter = 16, maxSpacing = 14, sideFor, spacingFor, orderFor } = {}) {
+export function automaticPortSpread(relations, boxes, { gutter = 16, maxSpacing = 14, sideFor, spacingFor, orderFor, compareTies } = {}) {
   const groups = new Map();
   const spread = new Map();
 
@@ -1847,6 +1847,8 @@ export function automaticPortSpread(relations, boxes, { gutter = 16, maxSpacing 
       const aCoordinate = order(a);
       const bCoordinate = order(b);
       if (aCoordinate !== bCoordinate) return aCoordinate - bCoordinate;
+      const rank = compareTies?.(a.relation, b.relation);
+      if (rank) return rank;
       const aKey = `${a.relation.id || ''}\u0000${a.relation.from}\u0000${a.relation.to}\u0000${a.relation.label || ''}`;
       const bKey = `${b.relation.id || ''}\u0000${b.relation.from}\u0000${b.relation.to}\u0000${b.relation.label || ''}`;
       return aKey < bKey ? -1 : aKey > bKey ? 1 : 0;

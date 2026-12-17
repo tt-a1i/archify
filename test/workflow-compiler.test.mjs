@@ -8,6 +8,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
+import { withElementDetails } from '../archify/renderers/shared/element-details.mjs';
+import { parseHtmlSvgAttrs } from '../archify/renderers/shared/svg-tags.mjs';
 import { applyRepairChanges } from '../archify/renderers/shared/reference-repair.mjs';
 import { withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
 import { compileWorkflow, placeGroupCaptions } from '../archify/renderers/workflow/workflow-compiler.mjs';
@@ -406,6 +408,60 @@ function compileSuccessfully(workflow, qualityProfile) {
   return result;
 }
 
+test('a collapsed handoff offers one verified horizontal placement with every branch intact', async t => {
+  const mainPath = ['pick', 'open', 'inspect', 'route'];
+  const outcomes = ['text', 'table', 'image'];
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Preview', output: 'preview.html', quality_profile: 'showcase' },
+    lanes: ['user', 'app', 'errors'].map(id => ({ id, label: id })),
+    mainPath,
+    nodes: [...mainPath, ...outcomes, 'error'].map((id, index) => ({
+      id, label: id, type: 'backend', lane: index < 2 ? 'user' : id === 'error' ? 'errors' : 'app',
+      col: outcomes.indexOf(id) + 1,
+    })),
+    edges: [
+      ...mainPath.slice(1).map((to, index) => ({ from: mainPath[index], to, role: 'main' })),
+      ...outcomes.map(to => ({ from: 'route', to, label: to, role: 'branch' })),
+      { from: 'inspect', to: 'error', label: 'invalid', role: 'error' },
+    ],
+  };
+  const validate = fastShowcase(t, 'workflow');
+  const result = await validate(workflow);
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.diagnostics.map(d => d.code), ['workflow/node-overlap', 'workflow/node-overlap']);
+  const { verifiedRepair } = result.diagnostics[0].evidence;
+  assert.equal(verifiedRepair.scope, 'complete-workflow-compile');
+  assert.equal(verifiedRepair.kind, 'optional-node-placement');
+  for (const change of verifiedRepair.changes) assert.match(change.path, /^\/nodes\/\d+\/(col|yOffset)$/);
+  applyRepairChanges(workflow, verifiedRepair.changes);
+  const byId = new Map(workflow.nodes.map(node => [node.id, node]));
+  assert.deepEqual(mainPath.map(id => byId.get(id).col), [0, 1, 1, 2]);
+  assert.equal(new Set(outcomes.map(id => byId.get(id).col)).size, outcomes.length);
+  assert.ok(outcomes.every(id => byId.get(id).yOffset < byId.get('route').yOffset));
+  const { receipt } = compileSuccessfully(workflow);
+  assert.equal(receipt.nodes.length, workflow.nodes.length);
+  assert.equal(receipt.edges.length, workflow.edges.length);
+});
+
+test('a diagonal handoff can run between two rows without leaving the lane', () => {
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow',
+    meta: { title: 'Two rows', output: 'rows.html', quality_profile: 'showcase' },
+    lanes: [{ id: 'one', label: 'Work' }],
+    nodes: Array.from({ length: 6 }, (_, i) => ({
+      id: 's' + i, label: 'Step ' + i, type: 'backend', lane: 'one', col: i % 3, yOffset: i < 3 ? -60 : 60,
+    })),
+    edges: [{ from: 's0', to: 's5', label: 'path' }],
+  };
+  const { nodes, edges } = compileSuccessfully(workflow).receipt;
+  const upper = nodes.find(node => node.id === 's0');
+  const lower = nodes.find(node => node.id === 's5');
+  const middle = (upper.y + upper.height + lower.y) / 2;
+  const { points } = edges[0];
+  assert.ok(points.some(([x, y], i) => y === middle && points[i + 1]?.[1] === y && points[i + 1][0] > x));
+});
+
 function adjacentWorkflow({
   fromCol = 1,
   toCol = fromCol + 1,
@@ -553,6 +609,18 @@ test('fixed-v1 compiler preserves the exact 700x400 compatibility geometry', () 
     '95fc3f75b7067ac01c807ba53eae5cb05e122f10c3002560b7a91a4446ea4f6e',
     'presentation changes must retain the pre-styling geometry receipt',
   );
+});
+
+test('fixed-v1 keeps a pinned long caption on its authored single line', () => {
+  const workflow = readJson(path.join(__dirname, 'fixtures', 'v1-workflow-700x400.workflow.json'));
+  const label = 'Validate configuration and publish the deployment receipt';
+  workflow.edges = [{ id: 'deploy', from: 'node_0', to: 'node_1', label, labelAt: [300, 87] }];
+  const { receipt, svg } = compileSuccessfully(workflow, 'standard');
+  const width = label.length * 4.8 + 10;
+  assert.deepEqual(receipt.labels, [{ edge: 'deploy', label, x: 300, y: 87, width, height: 14 }]);
+  assert.deepEqual(edgeLabelRect(svg, 'deploy'), { x: 300 - width / 2, y: 77, width, height: 14 });
+  assert.ok(svg.includes('>' + label + '</text>'));
+  assert.doesNotMatch(svg, /data-pill-multiline/);
 });
 
 test('readable-v2 separates approval branches in the checked-in workflow example', () => {
@@ -714,6 +782,25 @@ test('a readable-v2 node without an authored width grows to fit its label', () =
   assert.equal(width, 104);
 });
 
+test('automatic showcase cards reserve real icon and context space before routing', () => {
+  const workflow = adjacentWorkflow({
+    widths: [undefined, undefined], nodeLabels: ['检查写入权限', '更新文档'],
+  });
+  workflow.nodes[0].sublabel = 'viewer 只读 · editor 可写';
+  workflow.nodes[1].tag = '按分组筛选条目';
+  const before = JSON.stringify(workflow);
+  const { svg, receipt } = compileSuccessfully(workflow, 'showcase');
+  for (const value of workflow.nodes.flatMap(n => [n.label, n.sublabel, n.tag]).filter(Boolean)) {
+    const row = [...svg.matchAll(/<text ([^>]*)>([^<]+)<\/text>/g)].find(([, , text]) => text === value);
+    assert.ok(row, value);
+    assert.doesNotMatch(row[1], /textLength=/, value);
+  }
+  assert.equal(receipt.edges[0].points.length, 2);
+  assert.equal(JSON.stringify(workflow), before);
+  workflow.nodes[0].width = 112;
+  assert.equal(compileSuccessfully(workflow, 'showcase').receipt.nodes[0].width, 112);
+});
+
 test('automatic widths are recomputed after editing the same workflow object', () => {
   const document = adjacentWorkflow({ widths: [undefined, undefined], nodeLabels: ['Start', 'a'.repeat(29)] });
   document.nodes[1].col = 5;
@@ -856,10 +943,21 @@ test('readable-v2 sublabels must fit at the size that stays readable on the fina
   const tooWide = failedDiagnostic(await validate(workflow), 'workflow/sublabel-readability');
   assert.ok(tooWide.evidence.requiredFontPx > tooWide.evidence.maximumSlotFontPx);
   assert.equal(tooWide.evidence.verifiedRepair, undefined);
-  // Two narrower ranks bring the same sublabel into the font budget. The
-  // measured width repair would exceed that budget again.
+  // Two narrower ranks bring the text row into budget. Spending unused
+  // margin now lets the author widen A and keep the detail on its node.
   workflow.nodes[2].width = 132;
   workflow.nodes[3].width = 132;
+  const adjustable = failedDiagnostic(await validate(workflow), 'workflow/sublabel-readability');
+  const wider = structuredClone(workflow);
+  assert.equal(adjustable.evidence.verifiedRepair.kind, 'optional-node-width');
+  applyRepairChanges(wider, adjustable.evidence.verifiedRepair.changes);
+  assert.equal(wider.nodes[0].sublabel, workflow.nodes[0].sublabel);
+  assert.equal((await validate(wider)).ok, true);
+
+  // At the text budget's limit even the balanced margins cannot cover the
+  // required width increase. The card-backed fallback must still work.
+  workflow.nodes[2].width = 138;
+  workflow.nodes[3].width = 138;
   const diagnostic = failedDiagnostic(await validate(workflow), 'workflow/sublabel-readability');
   assert.match(diagnostic.message, /minimum that stays readable on this \d+px canvas/u);
   assert.ok(diagnostic.evidence.requiredFontPx <= diagnostic.evidence.maximumSlotFontPx);
@@ -899,6 +997,21 @@ test('an automatic readable-v2 canvas too tall for the desktop page reads at pag
   const [, , width, height] = attribute(svgRoot, 'viewBox').split(' ').map(Number);
   assert.ok(width / height < 1.55, `${width}x${height} must be below the wide ratio`);
   assert.equal(attribute(svgRoot, 'data-reader-fit'), 'width-first');
+});
+
+test('wide automatic cards fit the last lane before enlarging past the desktop page', () => {
+  const workflow = adjacentWorkflow();
+  workflow.meta.quality_profile = 'showcase';
+  workflow.lanes = Array.from({ length: 5 }, (_, i) => ({ id: `lane-${i}`, label: `Lane ${i}` }));
+  workflow.nodes = Array.from({ length: 10 }, (_, i) => ({
+    id: `n${i}`, lane: workflow.lanes[Math.max(0, i - 5)].id, col: Math.min(i, 5),
+    type: 'backend', label: `Step ${i}`, width: 144,
+  }));
+  workflow.edges = workflow.nodes.slice(1).map((node, i) => ({ id: `e${i}`, from: workflow.nodes[i].id, to: node.id }));
+  const svgRoot = compileSuccessfully(workflow, 'showcase').svg.match(/<svg\b[^>]*>/)?.[0];
+  assert.equal(attribute(svgRoot, 'data-reader-fit'), 'intrinsic-height');
+  assert.equal(attribute(svgRoot, 'data-reader-min-text'), '7.5');
+  assert.equal(attribute(svgRoot, 'data-reader-primary-text'), '10');
 });
 
 test('stack reader fitting stays off for authored canvases, fixed-v1, and workflows without a vertical stack', () => {
@@ -1894,6 +2007,34 @@ test('sanitized downstream fixtures cover labels, explicit routes, custom widths
   assert.deepEqual(explicitViewBox.receipt.viewBox, [1600, 520]);
 });
 
+test('reordered parallel Workflow arrows without IDs retain authored claims on paths and labels', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    meta: { title: 'Parallel arrows', output: 'parallel.html', legend: { mode: 'hidden' } },
+    lanes: [{ id: 'main', label: 'Main' }],
+    nodes: [
+      { id: 'a', lane: 'main', col: 0, type: 'frontend', label: 'A' },
+      { id: 'b', lane: 'main', col: 2, type: 'backend', label: 'B' },
+    ],
+    edges: [
+      { from: 'a', to: 'b', label: 'Zulu', detail: 'First authored' },
+      { from: 'a', to: 'b', label: 'Alpha' },
+    ],
+  };
+  const svg = withElementDetails(compileSuccessfully(workflow).svg, 'workflow', workflow);
+  for (const tag of ['path', 'g']) {
+    const arrows = [...svg.matchAll(new RegExp('<' + tag + ' [^>]*data-edge-key="[^"]+"[^>]*>', 'g'))];
+    assert.deepEqual(arrows.map(([fragment]) => {
+      const attrs = parseHtmlSvgAttrs(fragment);
+      return [attrs['data-edge-label'], attrs['data-edge-key'], attrs['data-edge-authored-index'], attrs['data-edge-detail']];
+    }), [
+      ['Alpha', '0', '1', undefined],
+      ['Zulu', '1', '0', 'First authored'],
+    ]);
+  }
+});
+
 test('readable-v2 SVG and receipt bytes are deterministic across repeated and reordered input', () => {
   const workflow = {
     schema_version: 2,
@@ -2095,12 +2236,14 @@ test('CLI validate workflow --layout-json returns only the causal compiler failu
 });
 
 test('a dense automatic first draft routes between columns without crossings', () => {
-  // A generated first draft: five lanes, 150px nodes and no authored routes.
+  // Five lanes with no authored widths or routes.
   const workflow = readJson(path.join(__dirname, 'fixtures', 'workflow-dense-automatic.json'));
   const result = compileWorkflow({ workflow, qualityProfile: 'showcase' });
   assert.equal(result.ok, true, JSON.stringify(result.diagnostics, null, 2));
   assertBottomLabelClearance(result.svg, workflow, 'result-loop');
-  assert.deepEqual(result.receipt.viewBox, [814, 786]);
+  const [width, height] = result.receipt.viewBox;
+  assert.ok(width <= 1240, 'the 8px context row must fit the desktop reading budget');
+  assert.equal(height, 786);
 });
 
 function assertBottomLabelClearance(svg, workflow, edge) {

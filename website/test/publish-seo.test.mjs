@@ -34,7 +34,7 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
     const urls = publishSeo(root, { name });
     const contributors = contributorPaths();
     assert.equal(urls.length, sitePages.length * 2 + CASES.length + PUBLISHED_CASES.length + contributors.length);
-    assert.equal(urls.length - contributors.length, 88, '48 localized pages, 16 gallery artifacts and 24 standalone cases');
+    assert.equal(urls.length - contributors.length, 90, '50 localized pages, 16 gallery artifacts and 24 standalone cases');
     for (const route of contributors) assert.ok(urls.includes(`https://archify.si${route}`), route);
     assert.equal(new Set(urls).size, urls.length);
     for (const page of sitePages) for (const lang of ['en', 'zh']) assert.ok(urls.includes(canonicalUrl(page, lang)));
@@ -47,6 +47,12 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
       assert.equal(stripPublishedArtifactMetadata(published), original, `${entry.id}: all renderer bytes preserved`);
       const url = `https://archify.si/${entry.artifact.replace(/\.html$/, '')}`;
       assert.ok(published.includes(`rel="canonical" href="${url}"`));
+      const robotsTags = nodes(parse(published)).filter(node => node.tagName === 'meta' && attr(node, 'name') === 'robots');
+      if (name === 'github') {
+        assert.deepEqual(robotsTags.map(node => attr(node, 'content')), ['noindex, follow'], `${entry.id}: github mirror must emit noindex, follow`);
+      } else {
+        assert.equal(robotsTags.length, 0, `${entry.id}: cloudflare canonical artifact must stay indexable`);
+      }
       const structured = JSON.parse(published.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);
       assert.equal(structured.description, presentation.descriptionEn);
       assert.equal(structured.isBasedOn, `https://archify.si/${entry.input}`);
@@ -64,7 +70,7 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
         assert.equal(entry.title, source.meta.title);
         assert.equal(entry.lang, source.meta.locale || 'en');
       }
-      assertCaseMetadata(published, entry);
+      assertCaseMetadata(published, entry, name);
       assert.ok(urls.includes(`https://archify.si/${entry.artifact.replace(/\.html$/, '')}`));
     }
     const casesOnce = PUBLISHED_CASES.map(entry => fs.readFileSync(path.join(root, entry.artifact)));
@@ -91,7 +97,7 @@ const nodes = node => [node, ...(node.childNodes || []).flatMap(nodes)];
 const attr = (node, name) => node?.attrs?.find(item => item.name === name)?.value;
 const text = node => (node.childNodes || []).map(child => child.value || '').join('');
 
-function assertCaseMetadata(html, entry) {
+function assertCaseMetadata(html, entry, target = 'cloudflare') {
   const all = nodes(parse(html));
   const head = nodes(all.find(node => node.tagName === 'head'));
   const url = `https://archify.si/${entry.artifact.replace(/\.html$/, '')}`;
@@ -99,6 +105,12 @@ function assertCaseMetadata(html, entry) {
   assert.equal(canonical.length, 1);
   assert.ok(head.includes(canonical[0]));
   assert.equal(attr(canonical[0], 'href'), url);
+  const robots = head.filter(node => node.tagName === 'meta' && attr(node, 'name') === 'robots');
+  if (target === 'github') {
+    assert.deepEqual(robots.map(node => attr(node, 'content')), ['noindex, follow'], `${entry.artifact}: github mirror must emit noindex, follow`);
+  } else {
+    assert.equal(robots.length, 0, `${entry.artifact}: cloudflare canonical case must stay indexable`);
+  }
   assert.equal(attr(all.find(node => node.tagName === 'html'), 'lang'), entry.lang);
   const original = nodes(parse(fs.readFileSync(path.join(docs, entry.artifact), 'utf8')));
   assert.equal(text(head.find(node => node.tagName === 'title')), text(original.find(node => node.tagName === 'title')), 'original document title is preserved');
@@ -107,9 +119,15 @@ function assertCaseMetadata(html, entry) {
   const start = html.indexOf(SEO_BLOCK_START), end = html.indexOf(SEO_BLOCK_END) + SEO_BLOCK_END.length;
   assert.ok(start > html.indexOf('<head>') && end < html.indexOf('</head>'));
   const block = html.slice(start, end) + '\n';
-  assert.equal(block, caseMetadata(entry));
+  assert.equal(block, caseMetadata(entry, { target }));
   const metadata = nodes(parseFragment(block)).filter(node => node.tagName);
-  assert.deepEqual(metadata.map(node => node.tagName), entry.documentDescription ? ['link', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta', 'script'] : ['link', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta', 'script']);
+  const expectedTags = [
+    ...(target === 'github' ? ['meta'] : []),
+    'link', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta',
+    ...(entry.documentDescription ? [] : ['meta']),
+    'script',
+  ];
+  assert.deepEqual(metadata.map(node => node.tagName), expectedTags);
   assert.deepEqual(metadata.at(-1).attrs, [{ name: 'type', value: 'application/ld+json' }], 'the only inserted script is non-executable structured data');
   const meta = key => metadata.find(node => attr(node, 'name') === key || attr(node, 'property') === key);
   for (const key of ['og:description', 'twitter:description']) assert.equal(attr(meta(key), 'content'), entry.description);
@@ -150,7 +168,7 @@ test('case metadata escapes HTML and JSON while retaining literal replacement to
     entry.title = 'Price $& with $` and $\' and $$ <offer> "quoted"';
     entry.description = 'Text </script><script>alert("not executable")</script> & <meta name="extra">';
     publishSeo(root, { name: 'github' });
-    assertCaseMetadata(fs.readFileSync(path.join(root, entry.artifact), 'utf8'), entry);
+    assertCaseMetadata(fs.readFileSync(path.join(root, entry.artifact), 'utf8'), entry, 'github');
   } finally {
     Object.assign(entry, original);
     fs.rmSync(root, { recursive: true, force: true });

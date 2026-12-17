@@ -11,7 +11,7 @@ import { esc, renderSemanticSigil } from './utils.mjs';
 // Keep each row and the semantic glyph as direct children of the node so
 // Viewer editing, selection, animation and offline exports share one scene.
 export function renderNodeCard(node, layout, {
-  meta, context, changeReview, animationStep, rx = 8, extra = '',
+  meta, context, changeReview, animationStep, changeFontSize, rx = 8, extra = '',
   fill = componentFill[node.type] || 'c-external', accent = componentText[node.type] || 't-muted',
 }) {
   const { x, y, width, height } = node;
@@ -25,8 +25,10 @@ export function renderNodeCard(node, layout, {
   const icon = renderSemanticSigil(node.type, { ...sigil, x: x + sigil.x, y: y + sigil.y });
   const mark = drilldowns.length ? renderDrilldownMark({ ...node, x: x - drilldownOffset }) : '';
 
+  const extraHeight = row => (row.leading || 0) * ((row.parts?.length ?? 1) - 1);
   const avoid = row => ({
-    x: x + row.x, y: y + row.y - row.font * 1.1, width: row.advance, height: row.font * 1.45,
+    x: x + row.x, y: y + row.y - row.font * 1.1 - extraHeight(row) / 2,
+    width: row.advance, height: row.font * 1.45 + extraHeight(row),
   });
   // Leave the corner free for an inside change badge. On very short cards
   // even the top edge cuts into the first line, so move it just above.
@@ -43,7 +45,9 @@ export function renderNodeCard(node, layout, {
       ? Math.max(1, Math.min(row.limit, change.x - gap.x - x - row.x)) : row.limit;
     const fit = row.length || row.advance > limit ? ` textLength="${limit}" lengthAdjust="spacingAndGlyphs"` : '';
     const bold = weight ? ` font-weight="${weight}"` : '';
-    return `<text ${role} x="${x + row.x}" y="${y + row.y}" class="${cls}" font-size="${row.font}"${bold} text-anchor="start" data-card-width="${limit}"${fit}>${esc(row.text)}</text>`;
+    const content = row.parts ? row.parts.map((part, i) =>
+      `<tspan x="${x + row.x}" dy="${i ? row.leading : -extraHeight(row) / 2}">${esc(part)}</tspan>`).join('') : esc(row.text);
+    return `<text ${role} x="${x + row.x}" y="${y + row.y}" class="${cls}" font-size="${row.font}"${bold} text-anchor="start" data-card-width="${limit}"${fit}>${content}</text>`;
   }
 
   const anchor = lines === 3 ? ' data-detail-anchor="stack"'
@@ -52,12 +56,12 @@ export function renderNodeCard(node, layout, {
     focusNodeTitle(node.label, passport),
     `<rect ${bounds} class="c-mask"/>`,
     `<rect ${bounds} class="${fill}"${animateAttr(meta, 'node', animationStep)} stroke-width="1.5"/>${extra}`,
-    icon, brand,
+    sigil.titleAnchor ? `<g data-sigil-anchor=""${anchor}>${icon}</g>` : icon, brand,
     text(rows.step, 'data-node-step="" data-detail="' + (sigil.icon === 'none' ? 'context' : 'fine') + '"', accent, 700),
     text(rows.title, 'data-node-label=""' + anchor, 't-primary', 600),
     text(rows.sublabel, 'data-detail="context"' + (lines === 3 ? anchor : ''), 't-muted'),
     text(rows.tag, 'data-detail="fine"', accent),
-    mark, change && renderChangeBadge(node, change),
+    mark, change && renderChangeBadge(node, { ...change, fontSize: changeFontSize ?? change.fontSize }),
   ].filter(Boolean).join('\n          ');
   return wrapSingleChildAnchor(`        <g ${focusNodeAttrs(node.id, node.label, passport, meta.locale)}${changeNodeAttrs(changeReview, node)} data-node-card="">
           ${contents}

@@ -156,9 +156,12 @@ export function focusNodeTitle(label, metadata = {}) {
 
 // Keep one full-size mask for layout and export. Read hides the bottom row
 // and centers the remaining plate on the same text anchor.
-export function readLabelClipAttr({ width, height }, read) {
+export function readLabelClipAttr({ width, height }, read, offset) {
+  // Move the complete label with the same read/focus switch as its pill.
+  const shift = offset && (offset.x || offset.y)
+    ? `;translate:calc(${offset.x}px * var(--archify-read-pill, 0)) calc(${offset.y}px * var(--archify-read-pill, 0))` : '';
   const side = Number(((width - read.width) / 2).toFixed(2));
-  return ` style="--archify-read-clip:inset(0px ${side}px ${height - read.height}px round ${read.height / 2}px) fill-box"`;
+  return ` style="--archify-read-clip:inset(0px ${side}px ${height - read.height}px round ${read.height / 2}px) fill-box${shift}"`;
 }
 
 // A connector pill redraws at the read size instead of being clipped, so its

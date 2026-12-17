@@ -11,6 +11,8 @@ import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mj
 import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
 import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
 import { collectAmbiguousCorridors, properSegmentIntersection } from '../archify/renderers/shared/geometry.mjs';
+import { connectorPathSegments } from '../archify/renderers/shared/connector-style.mjs';
+import { prepareCrossingPath, visibleCrossings } from '../archify/renderers/shared/route-crossings.mjs';
 import { failedDiagnostic, renderedArrowheadMasks, fastShowcase } from './helpers/showcase-validation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -119,6 +121,705 @@ function properCrossings(html) {
   }
   return crossings;
 }
+
+function routeGrid(nodes, edges, stages = ['Input', 'Transform', 'Output'], verifyRenderedSvg) {
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Grid', output: 'grid.html' },
+    stages: stages.map(label => ({ label })),
+    nodes: nodes.map(([id, stage, row]) => ({ id, stage, row, type: 'backend', label: id })),
+    flows: edges.map(([from, to, label, pins], i) => ({ id: 'f' + i, from, to, label, ...pins })),
+  };
+  const original = structuredClone(dataflow);
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase', verifyRenderedSvg });
+  assert.deepEqual(dataflow, original);
+  const paths = routes(svg);
+  assert.deepEqual(paths.map(({ from, to }) => [from, to]), edges.map(([from, to]) => [from, to]));
+  for (const { label } of dataflow.flows) assert.ok(svg.includes(label), label);
+  return paths.map(path => path.points);
+}
+
+function assertSeparateTracks(paths, edges, maxCrossings = 1) {
+  assert.deepEqual(collectAmbiguousCorridors({
+    routedRelations: edges.map(([from, to], i) => ({ relation: { from, to }, points: paths[i] })),
+    includeSharedEndpoints: () => true,
+  }), []);
+  let crossings = 0;
+  for (const [i, path] of paths.entries()) {
+    for (const peer of paths.slice(i + 1)) {
+      path.slice(1).forEach((p, k) => peer.slice(1).forEach((q, j) => {
+        if (properSegmentIntersection(path[k], p, peer[j], q)) crossings++;
+      }));
+    }
+  }
+  assert.ok(crossings <= maxCrossings, `${crossings} crossings in the grid`);
+}
+
+test('two automatic fans in one gutter keep their turns distinct without adding detours', () => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'dataflow',
+    meta: { title: 'Activity reports', output: 'diagram.html', quality_profile: 'showcase' },
+    stages: [{ label: 'Activity' }, { label: 'Delivery' }],
+    nodes: ['Saved reports', 'Report cache', 'Activity feed', 'Event filter', 'Daily digest', 'Email preview']
+      .map((label, i) => ({ id: 'abcdef'[i], label, type: 'backend', stage: i < 4 ? 0 : 1 })),
+    flows: [
+      ['e', 'f', 'Daily summary'], ['d', 'a', '筛选的事件'], ['a', 'b', 'Current value'],
+      ['c', 'f', '全部活动的明细'], ['d', 'f', 'Filtered data'], ['c', 'e', '当日活动记录'],
+      ['d', 'e', '筛选规则'], ['c', 'd', '最近的活动列表'],
+    ].map(([from, to, label], i) => ({ id: `g${i}`, from, to, label })),
+  };
+  const svg = compileDataflow({ dataflow: diagram, qualityProfile: 'showcase' });
+  const paths = routes(svg).map(path => path.points);
+  assert.equal(paths.length, diagram.flows.length);
+  assertSeparateTracks(paths, diagram.flows.map(({ from, to }) => [from, to]));
+  assert.ok(paths.every(path => path.length <= 4));
+});
+
+test('a growing input face leaves room for both vertical outputs without merging incoming tracks', () => {
+  const groups = [['a', 'b', 'c'], ['d', 'e', 'f', 'g'], ['merge', 'save', 'index', 'show']];
+  const edges = [
+    ...groups.slice(0, 2).flat().map(id => [id, 'merge', 'Data']),
+    ['merge', 'save', 'Data'], ['merge', 'index', 'Data'], ['save', 'show', 'Data'],
+  ];
+  for (const columns of [groups, [...groups].reverse()]) {
+    const nodes = columns.flatMap((ids, stage) => ids.map(id => [id, stage]));
+    const draw = verify => routeGrid(nodes, edges, undefined, verify);
+    const paths = draw(() => true);
+    assertSeparateTracks(paths, edges, 0);
+    for (const path of paths.slice(-3)) {
+      assert.equal(path.length, 2);
+      assert.ok(Math.abs(path[1][1] - path[0][1]) >= 34);
+    }
+    assert.throws(() => draw(() => false), /too short/);
+  }
+});
+
+test('incoming arrows can separate a shared stem even without a proper crossing', () => {
+  const nodes = [['a', 0], ['b', 0], ['c', 0], ['d', 1], ['merge', 2], ['save', 2], ['index', 2]];
+  const edges = [...['a', 'b', 'c', 'd'].map(id => [id, 'merge', 'Data']),
+    ['merge', 'save', 'Data'], ['merge', 'index', 'Data']];
+  const paths = routeGrid(nodes, edges, undefined, () => true);
+  assertSeparateTracks(paths, edges, 0);
+  assert.ok(paths.every(points => points.length <= 4));
+});
+
+test('a through route and a vertical transfer can both reach a terminal fan without crossing', () => {
+  const groups = [['tray', 'capture'], ['etl'], ['sessions', 'plan'], ['hour', 'fold'], ['hours', 'tasks', 'timeline']];
+  const edges = [['tray', 'capture'], ['capture', 'etl'], ['etl', 'sessions'], ['sessions', 'hour'],
+    ['hour', 'hours'], ['hour', 'fold'], ['plan', 'fold'], ['fold', 'tasks'], ['hours', 'timeline'],
+    ['tasks', 'timeline'], ['sessions', 'timeline']];
+  for (const columns of [groups, [...groups].reverse()]) {
+    const paths = routeGrid(columns.flatMap((ids, stage) => ids.map(id => [id, stage])),
+      edges.map(([from, to]) => [from, to, 'Data']), ['A', 'B', 'C', 'D', 'E']);
+    assertSeparateTracks(paths, edges, 0);
+    assert.ok(paths.filter(path => path.length === 2).length >= 9);
+    assert.ok(paths.every(path => path.length <= 4));
+  }
+});
+
+test('a long file transfer clears a busy output column without crowding the preview label', () => {
+  const groups = [['launch', 'child'], ['accepted', 'snapshot', 'files'],
+    ['observe', 'preview', 'dispatch', 'records'], ['wait', 'automatic', 'longtext', 'evidence']];
+  const edges = [['launch', 'child', '准入后启动'], ['launch', 'accepted', '成功返回编号'],
+    ['child', 'snapshot', '工具、进度、结算'], ['child', 'files', '按条件留存'],
+    ['snapshot', 'observe', '订阅后读快照'], ['snapshot', 'preview', '状态与文本预览'],
+    ['snapshot', 'dispatch', '输出与完成摘要'], ['snapshot', 'records', '扩展追加记录'],
+    ['dispatch', 'wait', '显式领取'], ['dispatch', 'automatic', '空闲或回合结束'],
+    ['dispatch', 'longtext', '超限存原文'], ['records', 'evidence', '分支与代次绑定'],
+    ['files', 'evidence', '获准读取的内容']];
+  const paths = routeGrid(groups.flatMap((ids, stage) => ids.map(id => [id, stage])), edges, ['A', 'B', 'C', 'D']);
+  assertSeparateTracks(paths, edges, 0);
+  assert.ok(paths.every(path => path.length <= 4));
+  assert.equal(paths[5].length, 2);
+  assert.equal(paths[4][0][0], paths[4][1][0], 'the subscription leaves space above the preview');
+});
+
+test('paired readers cross in open space instead of joining two rounded corners', () => {
+  const groups = [['view', 'find', 'init'], ['save', 'open']];
+  const edges = [['view', 'save', '引用所选内容'], ['view', 'open', '请求文件预览'],
+    ['init', 'open', '打开文件所在行'], ['init', 'save', 'Selected text'],
+    ['init', 'view', 'Current value'], ['view', 'find', 'Search phrase']];
+  for (const columns of [groups, [...groups].reverse()]) {
+    const paths = routeGrid(columns.flatMap((ids, stage) => ids.map(id => [id, stage])), edges, ['A', 'B']);
+    assertSeparateTracks(paths, edges);
+    const curves = paths.map(path => prepareCrossingPath(connectorPathSegments(path)));
+    for (const [i, curve] of curves.entries()) {
+      for (let j = 0; j < i; j++) {
+        if (!visibleCrossings(curve, curves[j]).length) continue;
+        assert.ok(paths[i].slice(1).some((end, a) => paths[j].slice(1).some((other, b) =>
+          properSegmentIntersection(paths[i][a], end, paths[j][b], other))), 'the two bends must stay separate');
+      }
+    }
+    assert.ok(paths.filter(path => path.length === 2).length >= 4);
+    assert.ok(paths.every(path => path.length <= 4));
+  }
+});
+
+test('stage-skipping flows reserve a clear lane through several occupied columns', () => {
+  const groups = [['client', 'poll'], ['broker', 'feed'], ['index', 'store'],
+    ['sync', 'merge', 'send'], ['queue', 'ack', 'view', 'log']];
+  const edges = [
+    ['store', 'index'], ['index', 'send'], ['client', 'broker'], ['sync', 'log'],
+    ['index', 'merge'], ['sync', 'queue'], ['send', 'ack'], ['poll', 'feed'],
+    ['sync', 'store'], ['queue', 'broker'], ['store', 'queue'], ['poll', 'client'],
+    ['ack', 'send'], ['ack', 'store'], ['poll', 'index'], ['feed', 'broker'],
+    ['index', 'store'], ['merge', 'view'], ['send', 'merge'], ['feed', 'index'], ['broker', 'store'],
+  ];
+  const draw = verify => routeGrid(groups.flatMap((ids, stage) => ids.map(id => [id, stage])),
+    edges.map(([from, to]) => [from, to, 'Data']), ['A', 'B', 'C', 'D', 'E'], verify);
+  const paths = draw(() => true);
+  assertSeparateTracks(paths, edges, 0);
+  assert.ok(paths.filter(points => points.length === 2).length >= 15);
+  assert.ok(paths.reduce((sum, points) => sum + points.length - 2, 0) <= 14);
+  assert.deepEqual(draw(() => false), draw(), 'a rejected grid must keep the original routes');
+});
+
+test('a three-way vertical fork leaves separate tracks for the flows skipping its stage', () => {
+  const groups = [['a', 'b'], ['c', 'd'], ['e', 'f', 'g', 'h', 'i'], ['j', 'k', 'l', 'm'], ['n', 'o']];
+  const edges = [
+    ['a', 'c'], ['b', 'd'], ['c', 'e'], ['c', 'f'], ['d', 'f'], ['f', 'k'],
+    ['j', 'k'], ['k', 'f'], ['f', 'l'], ['j', 'l'], ['l', 'g'], ['l', 'h'],
+    ['h', 'm'], ['j', 'm'], ['m', 'i'], ['f', 'n'], ['g', 'n'], ['i', 'o'],
+  ];
+  const paths = routeGrid(groups.flatMap((ids, stage) => ids.map(id => [id, stage])),
+    edges.map(([from, to]) => [from, to, 'Result set']), ['A', 'B', 'C', 'D', 'E'], () => true);
+  assertSeparateTracks(paths, edges, 3);
+  assert.ok(paths.reduce((sum, path) => sum + path.length - 2, 0) <= 20);
+  assert.ok(paths.filter(path => path.length === 2).length >= 9);
+});
+
+test('an already routed grid can remove crossings even when it changes which pair crosses', () => {
+  const groups = [['check', 'plan'], ['input', 'change', 'commit'], ['sync'], ['browse'], ['queue', 'store', 'view', 'log']];
+  const edges = [['queue', 'view', '加入计划并确认'], ['view', 'queue'], ['store', 'view'], ['queue', 'store'],
+    ['log', 'store', '审核记录'], ['queue', 'log', 'Event'], ['check', 'commit'], ['input', 'plan'], ['plan', 'change'],
+    ['commit', 'sync'], ['input', 'sync'], ['view', 'browse'], ['browse', 'log'], ['check', 'store']];
+  const draw = verify => routeGrid(groups.flatMap((ids, stage) => ids.map(id => [id, stage])),
+    edges.map(([from, to, label = 'Data']) => [from, to, label]), ['A', 'B', 'C', 'D', 'E'], verify);
+  const verified = new Set();
+  const paths = draw((svg, _, { complete } = {}) => {
+    if (complete) {
+      assert.ok(!verified.has(svg), 'check each unchanged SVG only once');
+      verified.add(svg);
+    }
+    return true;
+  });
+  assert.ok([...verified].some(svg => JSON.stringify(routes(svg).map(path => path.points)) === JSON.stringify(paths)));
+  assertSeparateTracks(paths, edges, 1);
+  assert.ok(paths.reduce((sum, path) => sum + path.length - 2, 0) <= 18);
+  assert.ok(paths.filter(path => path.length === 2).length >= 7);
+  assert.deepEqual(draw(() => false), draw(), 'reject the alternative when the final check is unavailable or fails');
+});
+
+test('a shorter gap route cannot displace a row order with separate tracks', () => {
+  const groups = [['item0', 'item1', 'item2', 'item3', 'item4'], ['issue', 'check'], ['signed', 'records'],
+    ['part0', 'part1', 'part2'], ['out0', 'out1', 'out2']];
+  const edges = [['item0', 'issue'], ['item1', 'issue'], ['issue', 'item1'], ['issue', 'signed'],
+    ['item1', 'check'], ['item2', 'check'], ['item3', 'check'], ['item4', 'check'], ['check', 'records', '发起读取'],
+    ['check', 'part0'], ['records', 'part0'], ['part0', 'out0'], ['check', 'part1'], ['part1', 'out1'],
+    ['check', 'part2'], ['records', 'part2'], ['part2', 'out2']];
+  const paths = routeGrid(groups.flatMap((ids, stage) => ids.map(id => [id, stage])),
+    edges.map(([from, to, label = 'Data']) => [from, to, label]), ['A', 'B', 'C', 'D', 'E']);
+  assertSeparateTracks(paths, edges, 3);
+  assert.ok(paths.filter(path => path.length === 2).length >= 7);
+});
+
+test('vertical exchanges keep their tracks and port order when only the flow IDs change', () => {
+  const groups = [['capture'], ['etl', 'sessions', 'summarise', 'summary'], ['compose', 'report', 'hours'],
+    ['fold', 'day', 'plans', 'draft', 'preview'], ['timeline', 'logs', 'editor', 'progress']];
+  const nodes = groups.flatMap((ids, stage) => ids.map(id => [id, stage]));
+  const edges = [['capture', 'etl'], ['etl', 'sessions'], ['sessions', 'summarise'], ['sessions', 'compose'],
+    ['summary', 'compose'], ['compose', 'report'], ['compose', 'hours'], ['report', 'hours'], ['report', 'fold'],
+    ['hours', 'fold'], ['plans', 'fold', '已确认本地计划'], ['day', 'fold', '此前任务摘要'], ['fold', 'day'],
+    ['day', 'timeline'], ['hours', 'timeline'], ['sessions', 'timeline'], ['day', 'draft'], ['plans', 'draft'],
+    ['draft', 'logs'], ['logs', 'editor'], ['day', 'preview'], ['plans', 'preview'], ['preview', 'editor'], ['editor', 'progress']];
+  const draw = id => routeGrid(nodes, edges.map(([from, to, label = 'Data'], i) => [from, to, label, { id: id(i) }]),
+    ['A', 'B', 'C', 'D', 'E']);
+  const paths = draw(i => 'f' + i);
+  assertSeparateTracks(paths, edges, 1);
+  assert.ok(paths.filter(path => path.length === 2).length >= 15);
+  assert.ok(paths.every(path => path.length <= 6));
+  assert.deepEqual(draw(i => 'branch' + (100 - i)), paths);
+});
+
+test('a flow crossing several stages can use an open row gap without crossing the short branches', () => {
+  const groups = [['a', 'b'], ['c', 'd', 'e', 'f'], ['g'], ['h', 'i'], ['j', 'k']];
+  const edges = [['b', 'd'], ['a', 'd'], ['a', 'b'], ['k', 'a'], ['i', 'k'], ['c', 'd']];
+  const paths = routeGrid(groups.flatMap((ids, stage) => ids.map(id => [id, stage])),
+    edges.map(([from, to]) => [from, to, 'Data']), ['A', 'B', 'C', 'D', 'E']);
+  assertSeparateTracks(paths, edges, 0);
+  assert.ok(paths[3].length <= 5, 'the long transfer needs at most three turns');
+  assert.ok(paths.filter(path => path.length === 2).length >= 4);
+});
+
+test('nearly level shared ports can align without moving the other arrows on either face', () => {
+  const nodes = [['s', 0, 0], ['p', 0, 2], ['t', 1, 0], ['v', 1, 1], ['w', 1, 2]];
+  const flows = [['s', 't'], ['s', 'v'], ['s', 'w'], ['p', 't']];
+  for (const reverse of [false, true]) {
+    const edges = flows.map(([a, b]) => reverse ? [b, a, 'data'] : [a, b, 'data']);
+    const [direct, ...peers] = routeGrid(nodes, edges);
+    assert.equal(direct.length, 2);
+    assert.equal(direct[0][1], direct[1][1]);
+    const [pinned, ...unchanged] = routeGrid(nodes, [[...edges[0], { labelDx: 0 }], ...edges.slice(1)]);
+    assert.notEqual(pinned[0][1], pinned.at(-1)[1]);
+    assert.deepEqual(peers, unchanged);
+  }
+});
+
+test('opposing branches clear rounded corners and keep the shared row straight', () => {
+  const edges = [['s', 't', 'data'], ['s', 'v', 'view'], ['s', 'w', 'store'], ['p', 't', 'batch']];
+  for (const row of [0, 2]) {
+    const nodes = [['s', 0, row], ['p', 0, 2 - row], ['t', 1, row], ['v', 1, 1], ['w', 1, 2 - row]];
+    const paths = routeGrid(nodes, edges, ['Input', 'Output']);
+    assertSeparateTracks(paths, edges, 0);
+    const curves = paths.map(path => prepareCrossingPath(connectorPathSegments(path)));
+    for (const [i, curve] of curves.entries()) {
+      for (const peer of curves.slice(i + 1)) assert.equal(visibleCrossings(curve, peer).length, 0);
+    }
+    assert.equal(paths[0].length, 2);
+    assert.ok(paths.reduce((total, path) => total + path.length - 2, 0) <= 7);
+    const pinned = routeGrid(nodes, [...edges.slice(0, 3), [...edges[3], { fromSide: 'right' }]], ['Input', 'Output']);
+    assert.ok(pinned[3][1][0] > pinned[3][0][0]);
+  }
+});
+
+test('rejecting an outside corner still tries the straight shared row', () => {
+  const nodes = [['s', 0, 0], ['p', 0, 2], ['t', 1, 0], ['v', 1, 1], ['w', 1, 2]];
+  const edges = [['s', 't', 'data'], ['s', 'v', 'view'], ['s', 'w', 'store'], ['p', 't', 'batch']];
+  let rejected = false;
+  const paths = routeGrid(nodes, edges, ['Input', 'Output'], svg => {
+    const outside = routes(svg).some(({ points }) => points.length === 5);
+    rejected ||= outside;
+    return !outside;
+  });
+  assert.ok(rejected);
+  assert.equal(paths[0].length, 2);
+  assert.ok(paths.every(path => path.length <= 4));
+});
+
+test('a same-stage fan leaves the through branch on the open side of the hub', () => {
+  const nodes = [['resolve', 0], ['save', 0], ['read', 1], ['library', 1], ['exporter', 1], ['rpc', 1], ['reply', 2]];
+  const edges = [['resolve', 'save'], ['read', 'library'], ['read', 'exporter'],
+    ['read', 'rpc'], ['save', 'rpc'], ['rpc', 'reply']].map(([from, to]) => [from, to, 'Data']);
+  const paths = routeGrid(nodes, edges);
+  assertSeparateTracks(paths, edges, 0);
+  assert.ok(paths.filter(path => path.length === 2).length >= 5);
+});
+
+test('an independent branch can move to the other side of a long transfer with no new crossings', () => {
+  const groups = [['pty', 'kick', 'switch'], ['bus', 'runner', 'ops', 'artifact'], ['mirror', 'runs', 'ledger', 'preview']];
+  const edges = [['pty', 'bus'], ['bus', 'mirror'], ['kick', 'ledger'], ['switch', 'runner'],
+    ['pty', 'runner'], ['runner', 'runs'], ['runner', 'ops'], ['pty', 'ops'], ['ops', 'pty'],
+    ['ops', 'ledger'], ['ledger', 'preview'], ['artifact', 'preview']];
+  for (const reverse of [false, true]) {
+    const columns = reverse ? [...groups].reverse() : groups;
+    const flows = reverse ? edges.map(([from, to]) => [to, from]).reverse() : edges;
+    const paths = routeGrid(columns.flatMap((ids, stage) => ids.map(id => [id, stage])),
+      flows.map(([from, to]) => [from, to, 'Data']));
+    assertSeparateTracks(paths, flows, 0);
+    assert.ok(paths.filter(path => path.length === 2).length >= 8);
+    assert.ok(paths.every(path => path.length <= 4));
+  }
+});
+
+test('a required vertical attachment orders free rows in either direction without locking the other stages', () => {
+  for (const down of [true, false]) {
+    const [raw, states, cleaned] = routeGrid(
+      [['first', 0], ['second', 0], [down ? 'store' : 'clean', 1], [down ? 'clean' : 'store', 1]],
+      [['first', 'clean', 'Raw'], ['second', 'store', 'States'],
+        ['clean', 'store', 'Rows', { fromSide: down ? 'bottom' : 'top', toSide: down ? 'top' : 'bottom' }]],
+    );
+    for (const path of [raw, states, cleaned]) assert.equal(path.length, 2);
+    assert.equal(cleaned[0][0], cleaned[1][0]);
+    assert.equal(cleaned[0][1] < cleaned[1][1], down);
+    assert.equal(raw[0][1] < states[0][1], down);
+  }
+});
+
+test('a short branch around a sibling can leave the whole output column free of crossings', () => {
+  const paths = routeGrid(
+    [['account', 0], ['issue', 1], ['resolve', 1], ['users', 2], ['prompts', 2], ['stars', 2],
+      ['read', 3], ['library', 3], ['exporter', 3], ['rpc', 3], ['results', 4]],
+    [['account', 'issue'], ['issue', 'users'], ['users', 'resolve'], ['resolve', 'read'], ['prompts', 'read'],
+      ['stars', 'library'], ['read', 'library'], ['read', 'exporter'], ['read', 'rpc'], ['library', 'results']]
+      .map(([from, to]) => [from, to, to === 'results' ? '词库与收藏标记' : 'Data', { id: from + '_' + to }]),
+    ['Input', 'Access', 'Storage', 'Service', 'Output'],
+  );
+  for (const [i, path] of paths.entries()) {
+    const distance = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
+    const length = path.slice(1).reduce((sum, p, k) => sum + distance(path[k], p), 0);
+    assert.ok(length <= 2 * distance(path[0], path.at(-1)));
+    for (const peer of paths.slice(i + 1)) {
+      assert.ok(path.slice(1).every((p, k) => peer.slice(1).every((q, j) =>
+        !properSegmentIntersection(path[k], p, peer[j], q))));
+    }
+  }
+});
+
+test('a stage-skipping input leaves room for direct requests and replies in the middle stage', () => {
+  const edges = [
+    ['client', 'tasks'], ['setting', 'runner'], ['tasks', 'ledger'], ['bus', 'screen'],
+    ['artifact', 'preview'], ['tasks', 'client'], ['client', 'runner'], ['client', 'bus'],
+    ['start', 'ledger'], ['start', 'client'], ['tasks', 'runner'], ['preview', 'ledger'],
+  ];
+  const paths = routeGrid(
+    [['client', 0], ['start', 0], ['setting', 0], ['tasks', 1], ['bus', 1], ['artifact', 1],
+      ['runner', 1], ['ledger', 2], ['screen', 2], ['preview', 2]],
+    edges.map(([from, to]) => [from, to, 'Value']),
+  );
+  assert.ok(paths.every(path => path.length <= 4));
+  assert.ok(paths.filter(path => path.length === 2).length >= 9);
+  assertSeparateTracks(paths, edges);
+});
+
+test('a spread fallback still separates the near and distant sources of an eight-way merge', () => {
+  const groups = [['query', 'flags'], ['a', 'b', 'c', 'd', 'e'], ['extra', 'index'], ['filter', 'kept', 'other']];
+  const edges = [
+    ...groups.flat().slice(0, 8).map(from => [from, 'index']),
+    ['index', 'filter'], ['filter', 'kept'], ['filter', 'other'],
+  ];
+  const paths = routeGrid(groups.flatMap((ids, stage) => ids.map(id => [id, stage])),
+    edges.map(([from, to]) => [from, to, 'Data']), ['A', 'B', 'C', 'D'], () => true);
+  assertSeparateTracks(paths, edges, 0);
+});
+
+test('authoring row numbers leaves room to split coincident shafts without moving their endpoints', () => {
+  const inputs = ['a', 'b', 'c', 'd', 'e'];
+  const edges = inputs.map(from => [from, 'index', 'Data']);
+  for (const row of [0, 4]) {
+    const nodes = [...inputs.map((id, i) => [id, 0, i]), ['index', 1, row]];
+    const draw = verify => routeGrid(nodes, edges, ['A', 'B'], verify);
+    const endpoints = paths => paths.map(points => [points[0], points.at(-1)]);
+    const split = draw(() => true);
+    assertSeparateTracks(split, edges, 0);
+    assert.deepEqual(endpoints(split), endpoints(draw()));
+  }
+});
+
+test('a second fan can open its incoming tracks by moving the through lanes with them', () => {
+  const groups = [
+    ['api', 'files', 'logs', 'queue'], ['ingest', 'parse', 'links'], ['scope', 'tree', 'time', 'tags'],
+    ['plan', 'run', 'check', 'save'], ['report', 'audit', 'bundle', 'push', 'index'],
+  ];
+  const edges = [
+    ['api', 'ingest'], ['files', 'ingest'], ['logs', 'ingest'], ['queue', 'ingest'],
+    ['ingest', 'parse'], ['ingest', 'links'], ['parse', 'scope'], ['parse', 'time'],
+    ['scope', 'tree'], ['scope', 'tags'], ['scope', 'plan'], ['plan', 'save'],
+    ['plan', 'run'], ['run', 'check'], ['check', 'save'], ['links', 'report'],
+    ['save', 'report'], ['save', 'audit'], ['tree', 'report'], ['tags', 'report'],
+    ['report', 'bundle'], ['audit', 'bundle'], ['bundle', 'push'], ['bundle', 'index'],
+  ];
+  const paths = routeGrid(groups.flatMap((ids, stage) => ids.map(id => [id, stage])),
+    edges.map(([from, to]) => [from, to, 'Data']), ['A', 'B', 'C', 'D', 'E'], () => true);
+  assertSeparateTracks(paths, edges, 4);
+  assert.ok(paths.reduce((sum, path) => sum + path.length - 2, 0) <= 32);
+});
+
+test('a long fan with three shared destinations leaves separate tracks for incoming requests', () => {
+  const edges = [
+    ['authForm', 'issue'], ['identity', 'issue'], ['issue', 'identity'], ['issue', 'issued'],
+    ['identity', 'gate'], ['web', 'gate'], ['draft', 'gate', '会话与草稿', { variant: 'emphasis' }], ['client', 'gate'],
+    ['gate', 'save'], ['store', 'save'], ['save', 'store'],
+    ['gate', 'library'], ['store', 'library'], ['gate', 'export'], ['store', 'export', '全部可见行', { variant: 'emphasis' }],
+    ['gate', 'tools'], ['store', 'tools'], ['save', 'tools', '工具写入回执'],
+  ];
+  const paths = routeGrid(
+    [['authForm', 'identity', 'web', 'draft', 'client'], ['issue', 'gate'], ['issued', 'save', 'store'],
+      ['library', 'export', 'tools']].flatMap((ids, stage) => ids.map(id => [id, stage])),
+    edges.map(([from, to, label, props]) => [from, to, label ?? 'Rows', props]),
+    ['Input', 'Access', 'Storage', 'Output'],
+  );
+  assertSeparateTracks(paths, edges);
+});
+
+test('a stage-skipping flow reserves a clear row even with zero adjacent-stage inversions', () => {
+  const paths = routeGrid(
+    [['raw', 0], ['job', 0], ['clean', 1], ['data', 2], ['copy', 2]],
+    [['raw', 'copy', 'Copy'], ['job', 'clean', 'Tasks'], ['clean', 'data', 'Rows']],
+  );
+  for (const points of paths) {
+    assert.equal(points.length, 2);
+    assert.equal(points[0][1], points[1][1]);
+  }
+  assert.notEqual(paths[0][0][1], paths[1][0][1]);
+});
+
+test('two-way reads and writes stay on separate straight tracks beside a longer branch', () => {
+  const [read, write, branch, , bypass] = routeGrid(
+    [['box', 0, 1], ['rows', 0, 2], ['model', 1, 1], ['draft', 1, 2], ['timeline', 2, 1]],
+    [['box', 'model', 'Data'], ['model', 'box', 'Index'], ['box', 'draft', 'Tasks'],
+      ['draft', 'rows', 'Copy'], ['box', 'timeline', 'Events']],
+  );
+  for (const points of [read, write]) {
+    assert.equal(points.length, 2);
+    assert.equal(points[0][1], points[1][1]);
+  }
+  assert.ok(Math.abs(read[0][1] - write[0][1]) >= 12);
+  assert.ok(read[0][0] < read[1][0] && write[0][0] > write[1][0]);
+  assert.ok(branch.length <= 4 && bypass.length <= 4);
+});
+
+test('a third port clears the outer read/write caption without sending either arrow around it', () => {
+  const [read, write, branch] = routeGrid(
+    [['client', 0, 1], ['store', 1, 1], ['next', 0, 2]],
+    [['store', 'client', '已有记录'], ['client', 'store', '写入最新结果', { variant: 'emphasis' }],
+      ['store', 'next', '选择项目']],
+  );
+  assert.equal(read.length, 2);
+  assert.equal(write.length, 2);
+  assert.notEqual(read[0][1], write[1][1]);
+  assert.ok(branch.length <= 4);
+  assert.ok(branch[0][1] - Math.max(read[0][1], write[1][1]) >= 25);
+});
+
+test('a diagonal between two read/write pairs leaves both rows clear for direct transfers', () => {
+  const [write, read, check, save, load] = routeGrid(
+    [['toggle', 0, 0], ['save', 0, 1], ['stars', 1, 0], ['prompts', 1, 1]],
+    [['toggle', 'stars', 'Save change', { id: 'starWrite' }],
+      ['stars', 'toggle', 'Previous', { id: 'currentStar' }],
+      ['prompts', 'toggle', 'Permission', { id: 'checkStar', variant: 'security' }],
+      ['save', 'prompts', 'Write report', { id: 'saveRow', variant: 'emphasis' }],
+      ['prompts', 'save', 'Previous data', { id: 'existing' }]],
+  );
+  for (const path of [write, read, save, load]) {
+    assert.equal(path.length, 2);
+    assert.equal(path[0][1], path[1][1]);
+  }
+  assert.equal(check.length, 4);
+  assert.equal(check[1][1], check[2][1]);
+  assert.ok(Math.max(write[0][1], read[0][1]) < check[1][1]);
+  assert.ok(Math.min(save[0][1], load[0][1]) > check[1][1]);
+});
+
+test('two clients exchanging data with one store keep separate, traceable round trips', () => {
+  for (const stage of [0, 1]) for (const row of [0, 1]) {
+    const nodes = [['issue', stage, row], ['query', stage, 1 - row], ['vault', 1 - stage, row]];
+    const flows = [['issue', 'vault', 'Write'], ['vault', 'issue', 'Read'],
+      ['query', 'vault', 'Key'], ['vault', 'query', 'Reply']];
+    const [write, read, key, reply] = routeGrid(nodes, flows);
+    assert.equal(write.length, 2);
+    assert.equal(read.length, 2);
+    assert.notEqual(write[0][1], read[0][1]);
+    assert.equal(key.length, 3);
+    assert.equal(reply.length, 3);
+    assert.notEqual(key.at(-1)[0], reply[0][0]);
+    assert.equal(key.at(-1)[1] > key[0][1], row === 1);
+    assert.ok(!key.slice(1).some((end, i) => reply.slice(1).some((other, j) =>
+      properSegmentIntersection(key[i], end, reply[j], other))));
+    const pinned = routeGrid(nodes, [flows[0], flows[1],
+      [...flows[2], { toSide: stage === 0 ? 'left' : 'right' }], flows[3]])[2];
+    assert.equal(pinned.at(-1)[1], pinned.at(-2)[1]);
+  }
+});
+
+test('renaming a round trip cannot tangle it with another client on the same store', () => {
+  const nodes = [['issue', 0], ['route', 0], ['credentials', 1], ['extras', 1], ['prompts', 1], ['visible', 2]];
+  const flows = [['issue', 'credentials'], ['credentials', 'issue'], ['route', 'credentials'],
+    ['credentials', 'route'], ['route', 'visible'], ['prompts', 'visible'], ['extras', 'visible']];
+  for (const ids of ['abcdefg', 'gfedcba', 'badcfeg']) {
+    const edges = flows.map(([from, to], i) => [from, to, 'Data', { id: ids[i] }]);
+    const paths = routeGrid(nodes, edges);
+    assertSeparateTracks(paths, edges, 0);
+    assert.ok(paths.every(path => path.length <= 4));
+  }
+});
+
+test('a near and a far transfer sharing a column stay apart when an outside writer joins the fan', () => {
+  const nodes = [['save', 0], ['stars', 1], ['read', 2], ['library', 2], ['exporter', 2], ['rpc', 2], ['file', 3]];
+  const edges = [['stars', 'library'], ['read', 'library'], ['read', 'exporter'], ['read', 'rpc'],
+    ['save', 'rpc'], ['exporter', 'file']].map(([from, to], i) => [from, to, 'Data', { id: 'f' + (6 - i) }]);
+  const paths = routeGrid(nodes, edges, ['Save', 'Store', 'Read', 'Export']);
+  assertSeparateTracks(paths, edges, 0);
+});
+
+test('a fourth box between two clients and their store leaves separate query and reply lanes', () => {
+  const edges = [
+    ['extra', 'vault', 'Prompt data'], ['query', 'record', 'Reply'],
+    ['query', 'vault', '读取凭据'], ['vault', 'query', 'Prompt data'],
+    ['issue', 'report', 'Log queue'], ['issue', 'vault', '查询结果'], ['vault', 'issue', '读取凭据'],
+  ];
+  const ids = ['sync', 'save', 'check', 'reply', 'summary', 'access', 'answer'];
+  const paths = routeGrid(
+    [['issue', 0, 1], ['vault', 1, 1], ['query', 0, 0], ['record', 1, 0], ['extra', 0, 2], ['report', 2, 1]],
+    edges.map((edge, index) => [...edge, { id: ids[index] }]),
+  );
+  const [, direct, query, reply] = paths;
+  assert.equal(direct.length, 2);
+  for (const path of [query, reply]) {
+    assert.equal(path.length, 4);
+    assert.equal(path[1][1], path[2][1]);
+  }
+  assert.notEqual(query[1][1], reply[1][1]);
+  assertSeparateTracks(paths, edges);
+});
+
+test('an intervening read/write hub leaves a free approach to a target above or below it', () => {
+  for (const stage of [0, 1]) for (const row of [0, 2]) {
+    const nodes = [['client', stage, row], ['lookup', stage, 1], ['check', stage, 2 - row],
+      ['store', 1 - stage, 1], ['cache', 1 - stage, 2 - row]];
+    const edges = [['lookup', 'store', 'Lookup'], ['store', 'check', 'Keys'], ['client', 'cache', 'Verify']];
+    const [write, read, bypass] = routeGrid(nodes, edges);
+    assert.equal(write.length, 2);
+    assert.ok(bypass.length <= 5);
+    for (const path of [write, read]) {
+      assert.ok(!path.slice(1).some((end, i) => bypass.slice(1).some((other, j) =>
+        properSegmentIntersection(path[i], end, bypass[j], other))));
+    }
+    assert.equal(bypass.at(-1)[0], bypass.at(-2)[0]);
+    assert.equal(bypass.at(-1)[1] > bypass.at(-2)[1], row === 0);
+    const pinned = routeGrid(nodes, [edges[0], edges[1], [...edges[2], { toSide: stage === 0 ? 'left' : 'right' }]])[2];
+    assert.equal(pinned.at(-1)[1], pinned.at(-2)[1]);
+    assert.equal(pinned.at(-1)[0] > pinned.at(-2)[0], stage === 0);
+  }
+});
+
+test('a detour around a busy stage can start on the free side without doubling back across the source', () => {
+  const [, , draft] = routeGrid(
+    [['login', 0, 0], ['editor', 0, 1], ['browser', 0, 2], ['api', 0, 3],
+      ['access', 1, 0], ['code', 1, 1], ['session', 1, 3], ['clean', 1, 4]],
+    [['login', 'code', 'Lookup'], ['api', 'session', 'Keys'], ['editor', 'clean', 'Draft'],
+      ['browser', 'access', 'Role'], ['api', 'access', 'Request']],
+  );
+  assert.equal(draft.length, 4);
+  assert.ok(draft[0][0] > draft[1][0] && draft[1][0] === draft[2][0] && draft[2][0] < draft[3][0]);
+});
+
+test('successive independent transfers do not form a false junction where their corners meet', () => {
+  for (const step of [-1, 1]) {
+    const [upper, lower] = routeGrid(
+      [['a', 0, 1 - step], ['b', 1, 1], ['c', 0, 1], ['d', 1, 1 + step]],
+      [['a', 'b', 'Rows'], ['c', 'd', 'Events']],
+    );
+    for (const path of [upper, lower]) {
+      assert.equal(path.length, 4);
+      assert.equal(path[1][0], path[2][0]);
+    }
+    assert.equal(lower[0][1], upper.at(-1)[1]);
+    assert.ok(upper[2][0] - lower[1][0] >= 8, 'the arriving and departing lines have a visible gap');
+  }
+});
+
+test('separate pairs of returns in one gap can reuse clear vertical tracks', () => {
+  const paths = routeGrid(
+    [['input', 0, 0], ['feed', 0, 2], ['draft', 0, 3], ['copy', 0, 4], ['auth', 1, 1], ['db', 1, 4]],
+    [['input', 'auth', 'Code'], ['auth', 'input', 'Keys'],
+      ['draft', 'db', 'Save'], ['copy', 'db', 'Copy'], ['db', 'draft', 'Rows'], ['feed', 'db', 'Data']],
+  );
+  // Both directions in each pair used to share a shaft for nearly a row.
+  for (const [i, j] of [[0, 1], [2, 4]]) {
+    const [a, b] = [paths[i], paths[j]];
+    assert.equal(a.length, 4);
+    assert.equal(b.length, 4);
+    assert.ok(Math.abs(a[1][0] - b[1][0]) >= 8);
+  }
+});
+
+test('read and write stay straight with an extra branch above one face and below the other', () => {
+  const edges = [['store', 'client', 'Pending edits'], ['client', 'store', 'Save draft'],
+    ['store', 'next', '选择项目'], ['source', 'client', '有效输入']];
+  const paths = routeGrid([['client', 1, 2], ['store', 2, 2], ['next', 1, 3], ['source', 2, 1]], edges);
+  assertSeparateTracks(paths, edges);
+  const [read, write] = paths;
+  for (const points of [read, write]) assert.equal(points.length, 2);
+  assert.ok(Math.abs(read[0][1] - write[0][1]) >= 16);
+});
+
+test('diagonal inputs can share a row gap without crossing reads and writes on either side', () => {
+  const edges = [
+    ['db', 'hub', '更新任务列表'], ['hub', 'db', '更新任务列表'], ['api', 'save', 'Head'],
+    ['api', 'hub', '写入'], ['web', 'hub', 'Open'], ['hub', 'save', '用户范围'],
+    ['hub', 'web', 'Head'], ['save', 'form', '更新任务列表'], ['hub', 'form', 'Head'],
+  ];
+  for (const [left, right] of [[0, 2], [2, 0]]) {
+    const paths = routeGrid([
+      ['api', right], ['form', left], ['db', right], ['hub', 1], ['web', left], ['save', 1],
+    ], edges);
+    assertSeparateTracks(paths, edges, 0);
+    assert.equal(paths.filter(points => points.length === 2).length, 7);
+    assert.ok(paths.every(points => points.length <= 4));
+  }
+});
+
+test('reflected rows leave space for long returns beside two pairs of horizontal reads and writes', () => {
+  const stages = [['mail', 'web', 'form'], ['zip', 'hub', 'save', 'logs', 'users'], ['queue', 'reply', 'query', 'audit', 'owner']];
+  const edges = [
+    ['hub', 'form', 'Cache keys'], ['web', 'hub', 'Data'], ['hub', 'web', '校验后更新'],
+    ['save', 'form', 'Data'], ['hub', 'query', 'Data'], ['reply', 'hub', 'Data'], ['hub', 'reply', 'Data'],
+    ['query', 'save', 'Data'], ['users', 'owner', 'Data'], ['logs', 'audit', 'Data'], ['form', 'save', '用户范围'],
+    ['save', 'query', 'Data'], ['mail', 'zip', 'Data'], ['zip', 'queue', 'Data'], ['reply', 'form', 'Data'],
+    ['reply', 'owner', 'Data'], ['users', 'query', 'Data'],
+  ];
+  const paths = routeGrid([2, 1, 0].flatMap(stage => stages[stage].map(id => [id, stage])), edges);
+  assertSeparateTracks(paths, edges, 5);
+  assert.ok(paths.filter(points => points.length === 2).length >= 12);
+  assert.ok(paths.reduce((sum, points) => sum + points.length - 2, 0) <= 12);
+});
+
+test('a long transfer leaves adjacent vertical read and write arrows straight in either direction', () => {
+  for (const reversed of [false, true]) {
+    const nodes = ['plan', 'fold', 'day'].map((id, row) => [id, 1, reversed ? 2 - row : row]);
+    const edges = [['plan', 'day', '已确认本地计划'], ['fold', 'day', '此前任务摘要'], ['day', 'fold', '校验后更新任务']]
+      .map(([from, to, label]) => reversed ? [to, from, label] : [from, to, label]);
+    const paths = routeGrid(nodes, edges);
+    assertSeparateTracks(paths, edges, 0);
+    assert.deepEqual(paths.map(points => points.length), [4, 2, 2]);
+    assert.ok(Math.abs(paths[1][0][0] - paths[2][0][0]) >= 12);
+  }
+});
+
+test('a long transfer with a specified face keeps its side next to two short vertical arrows', () => {
+  const [outer] = routeGrid([['plan', 1, 0], ['fold', 1, 1], ['day', 1, 2]], [
+    ['plan', 'day', '已确认本地计划', { fromSide: 'right', toSide: 'right' }],
+    ['fold', 'day', '此前任务摘要'], ['day', 'fold', '校验后更新任务'],
+  ]);
+  assert.ok(outer[1][0] > outer[0][0] && outer.at(-2)[0] > outer.at(-1)[0]);
+});
+
+test('an intervening card separates the two directions of a vertical round trip', () => {
+  const edges = [['terminal', 'bus', 'PTY 输出块'], ['bus', 'mirror', '订阅输出块'],
+    ['runner', 'team', '步骤派单'], ['team', 'runner', '步骤汇报']];
+  const [input, output, request, reply] = routeGrid(
+    [['terminal', 1, 2], ['bus', 2, 2], ['runner', 2, 1], ['team', 2, 3], ['mirror', 3, 2]],
+    edges, ['User', 'Session', 'Runtime', 'Display']);
+  assertSeparateTracks([request, reply], edges.slice(2));
+  for (const line of [input, output]) assert.equal(line.length, 2);
+  const rails = [request, reply].map(points => points.find(([x, y], i) => points[i + 1]?.[0] === x
+    && (y - input[0][1]) * (points[i + 1][1] - input[0][1]) < 0)?.[0]).sort((a, b) => a - b);
+  assert.ok(rails[0] < input.at(-1)[0] && rails[1] > output[0][0]);
+});
+
+test('a reply in a crowded fan can slide a single elbow without moving the direct middle inlet', () => {
+  const edges = [['client', 'store', 'Rows'], ['job', 'store', 'Report'],
+    ['store', 'job', 'Token'], ['store', 'audit', 'Report']];
+  const paths = routeGrid([['audit', 0, 2], ['client', 0, 1], ['job', 0, 0], ['store', 1, 1]], edges);
+  assert.equal(paths[0].length, 2);
+  assertSeparateTracks(paths, edges);
+  assert.ok(Math.abs(paths[1][1][0] - paths[2][1][0]) >= 8);
+});
+
+test('splitting a reply keeps the corners of neighbouring short and long paths distinct', () => {
+  const paths = routeGrid([
+    ['api', 1, 2], ['seed', 0, 2], ['load', 1, 0], ['report', 2, 3], ['auth', 2, 1],
+    ['sync', 0, 3], ['log', 2, 2], ['events', 1, 3], ['read', 0, 1], ['edit', 1, 1],
+  ], [
+    ['log', 'api', 'Status', { labelDx: 0 }], ['api', 'log', 'Logs'], ['auth', 'api', 'Pass'],
+    ['log', 'events', 'Feed'], ['api', 'auth', 'Data'], ['edit', 'events', 'Push'],
+    ['api', 'load', 'Read'], ['seed', 'sync', 'Keys'], ['report', 'read', 'Audit'],
+  ]);
+  for (const [x, y] of paths[3].slice(1, -1)) {
+    for (const [u, v] of paths[8].slice(1, -1)) assert.ok(Math.hypot(x - u, y - v) >= 4);
+  }
+});
+
+test('a fan with coincident vertical shafts separates its elbows in reading order', () => {
+  const [outer, inner, incoming] = routeGrid(
+    [['feed', 0, 2], ['db', 1, 0], ['store', 1, 1], ['job', 0, 1], ['cache', 1, 2]],
+    [['feed', 'db', 'Rows'], ['feed', 'store', 'Feed'], ['job', 'db', 'Data'], ['feed', 'cache', 'Items']],
+  );
+  for (const points of [outer, inner, incoming]) {
+    assert.equal(points.length, 4);
+    assert.equal(points[1][0], points[2][0]);
+  }
+  assert.ok(incoming[1][0] < outer[1][0] && outer[1][0] < inner[1][0]);
+});
 
 for (const [name, pin] of [['without a crossing', {}], ['with a source side pin', { fromSide: 'right' }],
   ['with a target side pin', { toSide: 'left' }],

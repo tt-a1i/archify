@@ -866,7 +866,7 @@ try {
         baselineMarkers: baselineMarkers,
         reviewResidue: parsed.querySelectorAll('[data-delta-review-current]').length,
         boundaryStyle: exportStyle.includes('text[data-delta-boundary-state="added"]{fill:#34d399!important}'),
-        markerStyle: exportStyle.includes('.delta-edge-marker[data-delta-state],.delta-boundary-marker[data-delta-state]{color:var(--delta)}'),
+        markerStyle: exportStyle.includes('.delta-edge-marker[data-delta-state]:not([data-delta-state="evidence-changed"]),.delta-boundary-marker[data-delta-state]{color:var(--delta)}'),
         frameStyle: exportStyle.includes('rect[data-graph-role="structural-frame"]'),
         boundaryMarkers: Array.from(parsed.querySelectorAll('.delta-boundary-marker')).map(function (marker) { return marker.textContent; }),
         type: blob.type,

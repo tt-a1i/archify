@@ -180,7 +180,7 @@ test('standalone multi-view component choreography validates, compiles dual-them
         focus: ['client', 'gateway'],
         relabel: [
           { node: 'gateway', label: 'Gateway API', subtitle: 'v2 async' },
-          { node: 'client', label: 'Worker 核验读取请求', subtitle: 'Client-side session' },
+          { node: 'client', label: 'Worker 核验读取请求状态', subtitle: 'Client-side session' },
         ],
         trace: { edges: ['c_req'], travel: 1.0 },
       },
@@ -250,7 +250,7 @@ test('standalone multi-view component choreography validates, compiles dual-them
       assert.match(attrs, /text-anchor="start"/);
       return Object.fromEntries([...attrs.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
     };
-    const title = row('Worker 核验读取请求'), sub = row('Client-side session');
+    const title = row('Worker 核验读取请求状态'), sub = row('Client-side session');
     assert.equal(title.x, row('Client').x);
     assert.equal(sub.x, title.x);
     assert.ok(+title.y < +sub.y && +sub.y < +row('Mobile').y);

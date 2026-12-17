@@ -365,6 +365,8 @@ async function commandValidate(args, invocation = {}) {
   }
   const { invokingCommand, quality, repoRoot, writingMode, json, layoutJson, withLayout, type, input, renderer } = parseValidateArguments(args, invocation);
 
+  const budgets = invokingCommand === 'inspect'
+    ? (await import('./text-budgets.mjs')).textBudgets(type) : undefined;
   const reportFailure = (options) => reportArtifactFailure({ ...options, command: invokingCommand });
   const inputPath = path.resolve(cliCwd(), input);
   let specification;
@@ -405,6 +407,7 @@ async function commandValidate(args, invocation = {}) {
         try {
           const receipt = JSON.parse(result.stdout);
           if (receipt?.contract && Array.isArray(receipt.diagnostics)) {
+            if (invokingCommand === 'inspect') receipt.textBudgets = budgets;
             cliStdout().write(`${JSON.stringify(receipt, null, 2)}\n`);
             setCliExitCode(result.status ?? 1);
             return;
@@ -426,7 +429,9 @@ async function commandValidate(args, invocation = {}) {
       });
       return;
     }
-    cliStdout().write(result.stdout);
+    cliStdout().write(invokingCommand === 'inspect'
+      ? JSON.stringify({ ...JSON.parse(result.stdout), textBudgets: budgets }, null, 2) + '\n'
+      : result.stdout);
     return;
   }
 

@@ -109,6 +109,7 @@
           "label"
         ],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
           "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
           "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
           "id": {
@@ -149,6 +150,9 @@
           },
           "step": {
             "type": "string"
+          },
+          "group": {
+            "$ref": "common.schema.json#/$defs/id"
           }
         }
       }
@@ -163,6 +167,8 @@
           "to"
         ],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
+          "citations": { "$ref": "common.schema.json#/$defs/sourceReferences" },
           "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
           "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
           "id": {
@@ -188,6 +194,27 @@
     },
     "cards": {
       "$ref": "common.schema.json#/$defs/cards"
+    },
+    "groups": {
+      "description": "Optional named groups. A state whose group names one of these ids shows that label as its reader context line.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
     }
   }
 }

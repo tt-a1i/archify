@@ -463,7 +463,12 @@ function diagramGeometry(part) {
     if (group.tagName !== 'g') continue;
     const node = attr(group, 'data-node-id');
     if (node) {
-      const info = { sublabel: attr(group, 'data-node-sublabel'), card: attr(group, 'data-node-card') !== undefined };
+      const labelEl = group.childNodes.find(el => el.tagName === 'text' && attr(el, 'data-node-label') !== undefined);
+      const info = {
+        sublabel: attr(group, 'data-node-sublabel'),
+        card: attr(group, 'data-node-card') !== undefined,
+        centered: attr(labelEl, 'text-anchor') === 'middle',
+      };
       if (info.card) {
         const plate = group.childNodes.find(el => el.tagName === 'rect' && attr(el, 'class') !== 'c-mask');
         info.tone = attr(plate, 'class')?.replace(/^c-/, '');
@@ -677,18 +682,19 @@ function drawDiagram(shapes, diagram, shot, colors, area) {
     const showSub = sublabel && box.height >= 24;
     // Keep each node as a single editable PowerPoint shape. Use the padded
     // column for the text and fit each card paragraph to a single line.
-    const align = node.card ? 'l' : 'ctr';
-    const measure = node.card ? fitLine : fit;
+    const leftCard = node.card && !node.centered;
+    const align = leftCard ? 'l' : 'ctr';
+    const measure = leftCard ? fitLine : fit;
     // DrawingML roundRect insets its text rectangle at both corners.
     // Leave a little room for per-glyph rounding in fallback CJK fonts.
     const column = box.width - 2 * pad;
-    const width = node.card ? (column - Math.min(box.width, box.height) * 0.1) * 0.98 : column;
+    const width = leftCard ? (column - Math.min(box.width, box.height) * 0.1) * 0.98 : column;
     const size = measure(label || node.id, width, box.height * (showSub ? 0.52 : 0.86), Math.min(19, 17 * scale));
     const text = paragraph(label || node.id, size, ink, { align, bold: !dim });
     const subLimit = Math.min(13, size * 0.82);
     const subHeight = box.height * 0.4;
     const singleSub = showSub ? measure(sublabel, width, subHeight, subLimit) : 0;
-    const sub = singleSub >= 6 ? singleSub : (showSub && node.card ? fit(sublabel, width, subHeight, subLimit) : singleSub);
+    const sub = singleSub >= 6 ? singleSub : (showSub && leftCard ? fit(sublabel, width, subHeight, subLimit) : singleSub);
     add(`Node ${node.id}`, box, {
       ...style, pad,
       text: text + (sub >= 6 ? paragraph(sublabel, sub, colors.color('text-muted', opacity), { align }) : ''),

@@ -450,6 +450,21 @@ function leadingAccessibleText(body) {
 
 const FLOW_PULSE_TYPES = new Set(['sequence', 'dataflow']);
 
+function matchingGroupEnd(body, startIndex) {
+  const token = /<g\b|<\/g>/g;
+  token.lastIndex = startIndex;
+  let depth = 0;
+  for (let hit = token.exec(body); hit; hit = token.exec(body)) {
+    if (hit[0] === '</g>') {
+      depth -= 1;
+      if (depth <= 0) return hit.index;
+    } else {
+      depth += 1;
+    }
+  }
+  return body.length;
+}
+
 function edgePathData(body) {
   const edges = [];
   const edgeTag = /<(path|g)\b([^>]*)\bdata-edge-from="[^"]*"([^>]*)>/g;
@@ -459,8 +474,8 @@ function edgePathData(body) {
     let d = null;
     if (match[1] === 'path') d = (attributes.match(/\bd="([^"]*)"/) || [])[1] || null;
     else {
-      const groupEnd = body.indexOf('</g>', match.index);
-      const inner = body.slice(match.index, groupEnd === -1 ? body.length : groupEnd);
+      const groupEnd = matchingGroupEnd(body, match.index);
+      const inner = body.slice(match.index, groupEnd);
       d = (inner.match(/<path\b[^>]*\bd="([^"]*)"/) || [])[1] || null;
     }
     if (!d) continue;
