@@ -185,7 +185,7 @@ test('a vertical exit fits a spare row above its parent without extending the ca
   assert.equal(draft[1][1], publish[0][1]);
 });
 
-test('a stage-skipping merge uses the first available row unless a row is pinned', () => {
+test('a stage-skipping merge uses the first available row unless a row is pinned or a long heading needs room', async t => {
   const groups = [['a', 'b', 'direct'], ['c', 'd'], ['e', 'f'], ['merge'], ['store', 'ok', 'error']];
   const nodes = groups.flatMap((ids, stage) => ids.map(id => [id, stage]));
   const edges = [
@@ -206,6 +206,17 @@ test('a stage-skipping merge uses the first available row unless a row is pinned
   const merge = nodeBox(pinned, 'merge');
   assert.equal(merge.y + merge.height / 2, 499, 'the authored fourth row stays in place');
   assertSeparateTracks(routes(pinned).map(route => route.points), edges, 0);
+
+  const validate = fastShowcase(t, 'dataflow');
+  const longHeading = Array.from({ length: 16 }, (_, i) => `StageWord${i}`).join(' ');
+  const diagram = {
+    meta: { title: 'Long heading merge', output: 'diagram.html' },
+    stages: [longHeading, ...stages.slice(1)].map(label => ({ label })),
+    nodes: nodes.map(([id, stage]) => ({ id, label: id.toUpperCase(), type: 'backend', stage })),
+    flows: edges.map(([from, to, label]) => ({ from, to, label })),
+  };
+  const receipt = await validate(diagram);
+  assert.ok(receipt.ok, JSON.stringify(receipt.diagnostics));
 });
 
 function assertCardClearance(svg, nodes, paths) {
