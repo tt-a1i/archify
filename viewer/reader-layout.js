@@ -13,6 +13,7 @@
       var fitCards = svg && svg.hasAttribute('data-reader-fit-cards');
       var widthFirstReading = readerFit === 'width-first';
       var automaticSequence = widthFirstReading && svg.hasAttribute('data-sequence-column-fit');
+      var automaticLifecycle = widthFirstReading && svg.hasAttribute('data-lifecycle-layout');
       var readingScroll = widthFirstReading;
       var measuredHeightFit = readerFit === 'intrinsic-height' || widthFirstReading;
       var frame = 0;
@@ -266,24 +267,28 @@
         var rounded = Math.max(Math.ceil(minWidth || 0), Math.round(width));
         var changed = Math.abs(rounded - lastWidth) >= 1;
         lastWidth = rounded;
-        var shellFloor = Math.min(MIN_READER_WIDTH, Math.max(0, window.innerWidth - chromeMetrics().bodyX));
+        var chrome = chromeMetrics();
+        var shellFloor = Math.min(MIN_READER_WIDTH, Math.max(0, window.innerWidth - chrome.bodyX));
         html.style.setProperty('--archify-reader-width', Math.max(rounded, shellFloor) + 'px');
         var railShare = html.getAttribute('data-reader-rail') === 'true' ? RAIL_WIDTH + RAIL_GAP : 0;
-        var diagramWidth = Math.max(1, rounded - railShare - chromeMetrics().diagramX);
+        var diagramWidth = Math.max(1, rounded - railShare - chrome.diagramX);
         // The SVG takes the narrower reading width. With first-screen cards,
         // let the stage follow that SVG's height and leave room for the notes.
         var automaticWidthCap = measuredHeightFit && viewBox && viewBox.width > 0
           ? viewBox.width * MAX_AUTOMATIC_SCALE : 0;
         var capped = automaticWidthCap > 0 && diagramWidth > automaticWidthCap;
         if (capped) diagramWidth = automaticWidthCap;
-        if (capped && !fitBottomCards()) {
+        // The natural SVG already includes the Lifecycle legend. Keep the
+        // dock's measured padding, without centering a short run in empty space.
+        var lifecycleFits = automaticLifecycle && diagramWidth / ratio + chrome.diagramY <= automaticAreaHeight;
+        if (capped && !fitBottomCards() && !lifecycleFits) {
           html.style.setProperty('--archify-diagram-min-height', automaticAreaHeight + 'px');
           html.setAttribute('data-reader-area', 'true');
         } else {
           html.style.removeProperty('--archify-diagram-min-height');
           html.removeAttribute('data-reader-area');
         }
-        if (diagramWidth < Math.max(rounded, shellFloor) - railShare - chromeMetrics().diagramX) {
+        if (diagramWidth < Math.max(rounded, shellFloor) - railShare - chrome.diagramX) {
           html.style.setProperty('--archify-diagram-max-width', diagramWidth + 'px');
           html.setAttribute('data-reader-narrow', 'true');
         } else {

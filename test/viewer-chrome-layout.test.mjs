@@ -636,23 +636,27 @@ test('a workflow caption pinned inside the floating Dock footprint prevents the 
   assert.ok(dock.top > plate.bottom);
 });
 
-test('the desktop dock clears workflow steps on first view and remains reachable by scrolling', {
+test('the desktop dock clears visible content on first view and remains reachable by scrolling', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async t => {
   const browser = await pool.acquire();
   t.after(() => browser.close());
-  for (const [example, width, height, node] of [
-    ['incident-response.workflow.json', 1366, 768, 'recover'],
-    [CASES.workflow, 1024, 560, 'external'],
+  for (const [example, width, height, selector] of [
+    ['incident-response.workflow.json', 1366, 768, '[data-node-id="recover"]'],
+    [CASES.workflow, 1024, 560, '[data-node-id="external"]'],
+    ['payment-processors.class.json', 1024, 560, '[data-node-id="paypal_wallet"]'],
+    ['subscription-billing.erd.json', 1024, 560, '[data-node-id="refund"]'],
+    ['payment-platform.tree.json', 1280, 480, '[data-node-id="reconciliation"]'],
+    ['drilldown-api.sequence.json', 1024, 560, 'g[data-edge-from="db"] text'],
   ]) {
-    const session = await load(browser, render('workflow', example), { width, height });
-    const overlapsStep = `(() => {
-      const step = document.querySelector('[data-node-id="${node}"]').getBoundingClientRect();
+    const session = await load(browser, render(example.split('.').at(-2), example), { width, height });
+    const overlapsContent = `(() => {
+      const content = document.querySelector('${selector}').getBoundingClientRect();
       const dock = document.querySelector('.diagram-nav').getBoundingClientRect();
-      return step.left < dock.right && step.right > dock.left
-        && step.top < dock.bottom && step.bottom > dock.top;
+      return content.left < dock.right && content.right > dock.left
+        && content.top < dock.bottom && content.bottom > dock.top;
     })()`;
-    assert.equal(await evaluate(browser, session, overlapsStep), false, example);
+    assert.equal(await evaluate(browser, session, overlapsContent), false, example);
     await evaluate(browser, session, "document.querySelector('.diagram-nav').scrollIntoView({ block: 'end' })");
     await waitForLayout(browser, session);
     assert.ok(await evaluate(browser, session, `(() => {
@@ -661,7 +665,7 @@ test('the desktop dock clears workflow steps on first view and remains reachable
       return scrollY > 0 && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
     })()`), example);
 
-    // Keep the lane backgrounds and step bounds in place to measure where the dock would float.
+    // Keep the same bounds but hide the paint to measure where the dock would float.
     await evaluate(browser, session, `(() => {
       const style = document.createElement('style');
       style.textContent = '.diagram-container svg :is([data-node-id], [data-edge-from], text) { visibility: hidden !important; }';
@@ -669,7 +673,7 @@ test('the desktop dock clears workflow steps on first view and remains reachable
       scrollTo(0, 0);
     })()`);
     await waitForLayout(browser, session);
-    assert.equal(await evaluate(browser, session, overlapsStep), true, example);
+    assert.equal(await evaluate(browser, session, overlapsContent), true, example);
   }
 });
 

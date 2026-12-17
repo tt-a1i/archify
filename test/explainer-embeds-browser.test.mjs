@@ -393,9 +393,12 @@ test('embedded lifecycle outcomes keep their semantic colours on screen and in p
   async function checkColours(style,theme,media='screen') {
    const {previews,colours,backend}=await pageValue(browser,`(()=>{
     Object.assign(document.documentElement.dataset,{style:${JSON.stringify(style)},theme:${JSON.stringify(theme)}});
+    document.querySelectorAll('.diagram-preview').forEach(preview=>preview.dataset.theme=${JSON.stringify(theme)});
     const probe=document.createElement('span');document.body.append(probe);
     const colour=name=>{probe.style.color='var(--'+name+')';return getComputedStyle(probe).color;};
     const colours={good:colour('good'),goodSoft:colour('good-soft'),bad:colour('bad'),badSoft:colour('bad-soft'),accentSoft:colour('accent-soft')};
+    document.querySelector('#services .diagram-preview').append(probe);
+    colours.card=colour('backend-card-fill');
     probe.remove();
     const previews=[...document.querySelectorAll('.diagram-preview svg[data-lifecycle-layout]')].map(svg=>{
      const state=id=>getComputedStyle(svg.querySelector('[data-node-id="'+id+'"] > rect:not(.c-mask)'));
@@ -413,8 +416,9 @@ test('embedded lifecycle outcomes keep their semantic colours on screen and in p
     assert.deepEqual(preview.success,[colours.goodSoft,colours.good,colours.good],`${label}: success state and transition`);
     assert.deepEqual(preview.failure,[colours.badSoft,colours.bad,colours.bad],`${label}: failure state and transition`);
    }
-   // Architecture cards keep their own fill (a plain card surface on classic light) and never take lifecycle outcome fills.
+   // Architecture keeps its own card wash, separate from lifecycle outcomes.
    assert.ok(![colours.goodSoft,colours.badSoft].includes(backend),`${context}: architecture does not take lifecycle outcome fills`);
+   if(theme==='light'||media==='print')assert.equal(backend,colours.card,`${context}: architecture uses the page's light card wash`);
    return [colours.goodSoft,colours.badSoft];
   }
   for(const style of ['editorial','clean','product','swiss']) {
