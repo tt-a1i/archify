@@ -557,11 +557,28 @@ test('Waterfall review uses the largest internal gap in merged, clipped direct c
   };
   const gap = review([
     { start: 0, end: 20 }, { start: 30, end: 50 }, { start: 75, end: 120 },
-    { start: 50, status: 'incomplete' }, { start: 50, end: 75, parent: 'c1' },
+    { start: 50, end: 75, parent: 'c1' },
   ]);
   assert.deepEqual(gap.evidence, {
     parentId: 'root', parentLabel: 'Batch', start: 50, end: 75,
     duration: 25, parentDuration: 100, unit: 'us', share: 0.25,
+  });
+  assert.equal(review([
+    { start: 0, end: 20 }, { start: 70, end: 100 }, { start: 20, status: 'incomplete' },
+  ], { start: 0, end: 100 }), undefined, 'an incomplete child covering the gap suppresses unattributed time');
+  const trimmedByIncomplete = review([
+    { start: 0, end: 20 }, { start: 70, end: 100 }, { start: 50, status: 'incomplete' },
+  ], { start: 0, end: 100 });
+  assert.deepEqual(trimmedByIncomplete.evidence, {
+    parentId: 'root', parentLabel: 'Batch', start: 20, end: 50,
+    duration: 30, parentDuration: 100, unit: 'us', share: 0.3,
+  });
+  const instant = review([
+    { start: 10, end: 10 }, { start: 75, end: 100 },
+  ], { start: 0, end: 100 });
+  assert.deepEqual(instant.evidence, {
+    parentId: 'root', parentLabel: 'Batch', start: 10, end: 75,
+    duration: 65, parentDuration: 100, unit: 'us', share: 0.65,
   });
   const largest = review([{ start: 10, end: 20 }, { start: 45, end: 50 }, { start: 80, end: 100 }]);
   assert.equal(largest.evidence.duration, 30, 'a later gap can be larger than the first qualifying gap');
@@ -572,6 +589,11 @@ test('Waterfall review uses the largest internal gap in merged, clipped direct c
   assert.equal(nested.evidence.share, 0.25);
   const fractional = review([{ start: 5, end: 5.2 }, { start: 5.3, end: 5.4 }], { start: 5, end: 5.4 });
   assert.match(fractional.reason, /0\.1 us.*25(?:\.00)?%/);
+  const shiftedQuarter = review([{ start: 5000, end: 5000.1 }, { start: 5000.2, end: 5000.4 }], { start: 5000, end: 5000.4 });
+  assert.equal(shiftedQuarter.evidence.start, 5000.1);
+  assert.equal(shiftedQuarter.evidence.end, 5000.2);
+  assert.equal(review([{ start: 5000, end: 5000.1001 }, { start: 5000.2, end: 5000.4 }],
+    { start: 5000, end: 5000.4 }), undefined, 'sub-quarter gap at 5000 ms offset stays excluded');
   const offset = 1e16;
   assert.equal(review([{ start: offset, end: offset + 2 }, { start: offset + 4, end: offset + 10 }],
     { start: offset, duration: 10 }), undefined, 'a large offset cannot turn a 20% gap into a quarter');

@@ -681,44 +681,105 @@ function gridReleaseAdvice(type, candidateBytes) {
   return `For an unclear path, try automatic placement on a copy. ${edit} Preserve user-fixed geometry and every relationship, member and source. Rerun finalize once and compare the routes.`;
 }
 
-// Only completed direct children bound an internal gap. Open bars extend to
-// the end of the drawing, which is not a recorded end.
+function decimalParts(value) {
+  const [mantissa, expText = '0'] = String(value).split(/[eE]/);
+  const dot = mantissa.indexOf('.');
+  const digits = dot === -1 ? mantissa : mantissa.slice(0, dot) + mantissa.slice(dot + 1);
+  const frac = dot === -1 ? 0 : mantissa.length - dot - 1;
+  return { num: BigInt(digits), scale: frac - Number(expText) };
+}
+
+function addDecimal(a, b) {
+  const scale = Math.max(a.scale, b.scale);
+  return {
+    num: a.num * (10n ** BigInt(scale - a.scale)) + b.num * (10n ** BigInt(scale - b.scale)),
+    scale,
+  };
+}
+
+function isAtLeastQuarter(gapStart, gapEnd, parentStart, parentEnd) {
+  const parts = [gapStart, gapEnd, parentStart, parentEnd];
+  const scale = Math.max(...parts.map(p => p.scale));
+  const [gs, ge, ps, pe] = parts.map(p => p.num * (10n ** BigInt(scale - p.scale)));
+  return 4n * (ge - gs) >= pe - ps;
+}
+
+// Only completed direct children bound an internal gap. Incomplete children
+// extend as lower bounds from their start, so they trim or suppress later
+// unattributed intervals without fabricating an end.
 function largestWaterfallGap(candidate) {
   if (!Array.isArray(candidate?.spans)) return;
   const completed = new Map();
+  const incomplete = [];
   for (const span of candidate.spans) {
     if (!Number.isFinite(span?.start)) continue;
     const { id, name, parent, start, end, duration } = span;
-    const stop = end ?? (Number.isFinite(duration) ? start + duration : undefined);
-    if (Number.isFinite(stop) && stop > start) completed.set(id, { id, name, parent, start, end: stop, children: [] });
+    const hasEnd = Number.isFinite(end);
+    const hasDuration = !hasEnd && Number.isFinite(duration);
+    const stop = hasEnd ? end : (hasDuration ? start + duration : undefined);
+    const startDec = decimalParts(start);
+    if (Number.isFinite(stop) && stop >= start) {
+      const endDec = hasEnd ? decimalParts(end) : addDecimal(startDec, decimalParts(duration));
+      completed.set(id, {
+        id, name, parent, start, end: stop, startDec, endDec,
+        children: [], minIncompleteStart: Infinity, minIncompleteStartDec: null,
+      });
+    } else if (!Number.isFinite(stop)) {
+      incomplete.push({ parent, start, startDec });
+    }
   }
   for (const span of completed.values()) {
     const parent = completed.get(span.parent);
-    if (!parent) continue;
+    if (!parent || parent.end <= parent.start) continue;
+    if (span.end === span.start) {
+      if (span.start >= parent.start && span.start <= parent.end) {
+        parent.children.push({ start: span.start, end: span.start, startDec: span.startDec, endDec: span.startDec });
+      }
+      continue;
+    }
     const start = Math.max(parent.start, span.start);
     const end = Math.min(parent.end, span.end);
-    if (end > start) parent.children.push({ start, end });
+    if (end > start) {
+      parent.children.push({
+        start, end,
+        startDec: span.start >= parent.start ? span.startDec : parent.startDec,
+        endDec: span.end <= parent.end ? span.endDec : parent.endDec,
+      });
+    }
+  }
+  for (const span of incomplete) {
+    const parent = completed.get(span.parent);
+    if (!parent || parent.end <= parent.start || span.start >= parent.end) continue;
+    const start = Math.max(parent.start, span.start);
+    if (start < parent.minIncompleteStart) {
+      parent.minIncompleteStart = start;
+      parent.minIncompleteStartDec = span.start >= parent.start ? span.startDec : parent.startDec;
+    }
   }
 
   let largest;
-  for (const { id, name, start, end, children } of completed.values()) {
-    if (children.length < 2) continue;
-    children.sort((a, b) => a.start - b.start);
+  for (const { id, name, start, end, startDec, endDec, children, minIncompleteStart, minIncompleteStartDec } of completed.values()) {
+    if (end <= start || children.length < 2) continue;
+    children.sort((a, b) => a.start - b.start || a.end - b.end);
     const parentDuration = end - start;
-    // Subtracting decimal timestamps can round an exact quarter down. Bound
-    // the allowance relative to the span even for a very large trace offset.
-    const roundoff = Math.min(end * Number.EPSILON, parentDuration * 1e-12);
     let coveredUntil = children[0].end;
+    let coveredUntilDec = children[0].endDec;
     for (let i = 1; i < children.length; i++) {
       const child = children[i];
-      const duration = child.start - coveredUntil;
-      if (duration >= parentDuration / 4 - roundoff && duration > (largest?.duration ?? 0)) {
+      const gapEnd = Math.min(child.start, minIncompleteStart);
+      const gapEndDec = minIncompleteStart < child.start ? minIncompleteStartDec : child.startDec;
+      const duration = gapEnd - coveredUntil;
+      if (duration > 0 && isAtLeastQuarter(coveredUntilDec, gapEndDec, startDec, endDec)
+        && duration > (largest?.duration ?? 0)) {
         largest = {
-          parentId: id, parentLabel: name, start: coveredUntil, end: child.start,
+          parentId: id, parentLabel: name, start: coveredUntil, end: gapEnd,
           duration, parentDuration, unit: candidate.meta?.unit ?? 'ms', share: duration / parentDuration,
         };
       }
-      coveredUntil = Math.max(coveredUntil, child.end);
+      if (child.end > coveredUntil) {
+        coveredUntil = child.end;
+        coveredUntilDec = child.endDec;
+      }
     }
   }
   return largest;
