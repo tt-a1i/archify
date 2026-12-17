@@ -205,6 +205,51 @@ test('a diagonal into a busy store leaves both reply shafts and their captions c
   }
 });
 
+test('a third arrival above a store leaves both captions centered on their own shafts', () => {
+  const grid = tierGrid([['tray', 'daemon'], ['client', 'db']], 330, 144);
+  const edges = [
+    ['tray', 'db', 'Log data'], ['db', 'daemon', 'Use'], ['daemon', 'db', 'Save report'],
+    ['tray', 'client', 'Start worker'], ['client', 'db', 'Save draft'],
+  ].map(([from, to, label]) => ({ from, to, label }));
+  const router = routeLayers(grid, edges, []);
+  const arrival = polylineSegments(router.pathFor(edges[0]).points);
+  for (const edge of edges.slice(1, 3)) {
+    const { points, station } = router.pathFor(edge);
+    assert.equal(points.length, 2);
+    assert.equal(station.lx, points[0][0]);
+    assert.ok(arrival.every(s => segmentRectClearance(s, station) >= 10));
+  }
+});
+
+test('a horizontal bypass clears the top or bottom wall of a frame it enters', () => {
+  const frames = [{ label: 'Services', wraps: ['peer', 'api'] }];
+  const edge = { from: 'client', to: 'api', label: 'Start' };
+  const row = ['client', 'peer', 'api'];
+  // The next row supplies a closer track just below the bottom wall.
+  for (const rows of [[row], [row, [null, 'store']]]) {
+    const grid = tierGrid(rows, 330, 150);
+    const [frame] = frameBounds(frames, grid.boxes, { whollyInferred: true, enforcesBoundaryTitleComposition: true });
+    const { points } = routeLayers(grid, [edge], frames).pathFor(edge);
+    const runs = polylineSegments(points).filter(s => s.start[1] === s.end[1]);
+    assert.ok(runs.length && runs.every(s => segmentRectClearance(s, frame) >= 16));
+  }
+});
+
+test('opposite one-way captions share the open strip outside a service frame', async t => {
+  const { cards, boundaries: [frame], labels } = await layout(t, [
+    ['frontend', ['web', 'cli']], ['backend', ['api', 'rpc', 'auth', 'core'], 'Services'],
+    ['database', ['data', 'logs']],
+  ], [
+    ['web', 'api'], ['cli', 'rpc'], ['api', 'auth'], ['rpc', 'auth'],
+    ['api', 'core'], ['rpc', 'core'], ['auth', 'logs'], ['core', 'data'],
+  ], ['Load', 'POST /mcp', 'Verify', 'Allow', 'Query', 'Call', 'Find', 'Read tasks']);
+  for (const [pill, card] of [[labels.at(-1), cards.data], [labels[1], cards.cli]]) {
+    const gap = pill.x - frame.x - frame.width;
+    assert.ok(gap >= 12, pill.text);
+    assert.ok(Math.abs(gap - (card.x - pill.x - pill.width)) <= 1, pill.text);
+  }
+});
+
 test('a vertical caption on an elbow uses the space between frame rims', () => {
   const grid = tierGrid([['web', null, 'bot'], ['front', 'api']], 292, 184);
   const frames = [{ label: 'Clients', wraps: ['web', 'bot'] }, { label: 'Services', wraps: ['front', 'api'] }];
