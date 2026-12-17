@@ -15,6 +15,8 @@ export function createDataflowRouting({
   automaticSourceSides, stageFrame, trackMode, channels, splitCorners, exchanges, turn, returns, fans,
 }) {
     const refitting = hasLabelGutters();
+    // A bypass leaves the card inset before it reaches the stage border.
+    const gutterReach = refitting ? layout.cardInset + layout.trackGap : ENDPOINT_STUB;
     const trackSides = new Map(channels);
     const fanSides = automaticTracks && !trackSides.size && dataflow.nodes.every(node => node.height === undefined)
       ? centerFanStages(nodes, dataflow.flows) : undefined;
@@ -102,7 +104,10 @@ export function createDataflowRouting({
         if (outside.sides) {
           const y = Math.max(...[...nodes.values()].filter(node => (from.stage - node.stage) * (to.stage - node.stage) <= 0)
             .map(node => node.y + node.height)) + RETURN_GAP;
-          const reach = ENDPOINT_STUB * Math.sign(to.stage - from.stage);
+          // Keep perimeter skips compact. Only an interior skip has two gutters.
+          const direction = Math.sign(to.stage - from.stage);
+          const interior = dataflow.stages[from.stage - direction] && dataflow.stages[to.stage + direction];
+          const reach = (interior ? gutterReach : ENDPOINT_STUB) * direction;
           return [[start[0] - reach, start[1]], [start[0] - reach, y], [end[0] + reach, y], [end[0] + reach, end[1]]];
         }
         const reach = refitting ? ENDPOINT_STUB : portSpacing;
@@ -369,7 +374,7 @@ export function createDataflowRouting({
     };
     // The grid adds 2px clearance and tries tracks 1px outside it.
     // Match its outer tracks to the handoff and return distances.
-    const detourX = refitting ? ENDPOINT_STUB - 3 : 12;
+    const detourX = refitting ? gutterReach - 3 : 12;
     const detourY = refitting ? RETURN_GAP - 3 : 12;
     function intrudesNode(flow, points, movingTrack = false) {
       const trackGap = refitting || (automaticTracks && movingTrack) ? layout.trackGap - 0.0001 : 2;
@@ -493,7 +498,7 @@ export function createDataflowRouting({
           toSide,
           clearance: 2,
           maximumObstacleCount: 80,
-          endpointStubPx: ENDPOINT_STUB,
+          endpointStubPx: fromSide === 'left' || fromSide === 'right' ? gutterReach : ENDPOINT_STUB,
           maximumGridNodes: 4096,
           avoidedSegments: others.flatMap(other => deferred.has(other) ? endpointStubs(other) : crossingSegments(pathFor(other).points)),
           allowAvoidedCrossings,

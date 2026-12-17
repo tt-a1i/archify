@@ -33,6 +33,10 @@ function flow(html, id = 'launch') {
 function clearRoute(mask, points) {
   return points.slice(1).every((end, index) => segmentRectClearanceWithin({ start: points[index], end }, mask, 4) >= 4);
 }
+function stageFrames(svg) {
+  return [...svg.matchAll(/data-composition-frame-kind="stage"[^>]* x="([^"]+)"[^>]* width="([^"]+)"/g)]
+    .map(([, x, width]) => ({ left: Number(x), right: Number(x) + Number(width) }));
+}
 
 test('inline pills clear the departure dot and emphasis chevron in either direction', () => {
   for (const reverse of [false, true]) {
@@ -91,6 +95,70 @@ test('a compact stage candidate can fold a wide caption without losing text or c
   assert.ok(mask.x >= points[0][0] + 16 && mask.x + mask.width <= points[1][0] - 21);
 });
 
+test('a rendered caption never breaks inside a slash-prefixed endpoint', () => {
+  const dataflow = structuredClone(fixture);
+  delete dataflow.meta.viewBox;
+  const [edge] = dataflow.flows;
+  delete edge.classification;
+  for (const path of ['/api/account-balances', '/v1/user.id:sync', '/api/foo:read']) {
+    edge.label = `Read ${path} updates`;
+    const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+    const text = svg.match(/<g data-detail="context"[^>]*data-edge-id="launch"[^>]*>[\s\S]*?<text [^>]*>(.*?)<\/text>/)[1];
+    assert.equal(text.replace(/<[^>]+>/g, ''), edge.label);
+    assert.ok(text.includes(path), text);
+  }
+});
+
+function captionGrid(stages, nodes, flows) {
+  const dataflow = {
+    meta: { title: 'Stage captions' }, stages: stages.map(label => ({ label })),
+    nodes: nodes.map(([id, stage, row]) => ({ id, stage, row, label: id, type: 'backend' })),
+    flows: flows.map(([from, to, label]) => ({ id: from + '-' + to, from, to, label })),
+  };
+  return compileDataflow({ dataflow, qualityProfile: 'showcase' });
+}
+
+test('stacked captions in a stage gap keep clear of each other and the crossing track', () => {
+  const svg = captionGrid(['Storage', 'Access', 'Clients'],
+    [['db', 0], ['user', 0], ['list', 1], ['item', 1], ['web', 2], ['search', 2], ['get', 2]],
+    [['db', 'list', '提示词记录'], ['user', 'list', '管理员看全部'], ['db', 'item', '按标识取值'],
+      ['user', 'item', '角色与归属'], ['list', 'web', 'Web'], ['list', 'search', 'Find'], ['item', 'get', 'Read']]);
+  const a = flow(svg, 'user-list'), b = flow(svg, 'db-item');
+  const [top, bottom] = [a.mask, b.mask].sort((a, b) => a.y - b.y);
+  assert.ok(bottom.y - top.y - top.height >= 12, 'allow a full line of space between the two captions');
+  assert.ok(clearRoute(a.mask, b.points) && clearRoute(b.mask, a.points));
+});
+
+test('a single elbow centers in a free gutter and still clears both borders beside a wide caption', () => {
+  for (const label of ['OK', 'Archive summary']) {
+    const svg = captionGrid(['Inputs', 'Storage'],
+      [['source', 0, 0], ['records', 0, 1], ['store', 1, 1]],
+      [['source', 'store', label], ['records', 'store', 'Reconciled records']]);
+    const [{ right: left }, { left: right }] = stageFrames(svg);
+    const { points, mask } = flow(svg, 'source-store');
+    assert.equal(points.length, 4);
+    const x = points[1][0];
+    assert.equal(x, points[2][0]);
+    assert.ok(x - left >= 14 && right - x >= 14, 'keep both dashed frames clear');
+    if (label === 'OK') assert.equal(x, (left + right) / 2);
+    assert.ok(mask.x >= left + 8 && mask.x + mask.width <= right - 8);
+    assert.ok(clearRoute(mask, points));
+  }
+});
+
+test('opposite branches leave a straight path between aligned cards and room for the return caption', () => {
+  const svg = captionGrid(['Check', 'Write'],
+    [['stream', 0], ['lock', 0], ['merge', 1], ['file', 1], ['error', 1]],
+    [['stream', 'merge', '快照消息'], ['lock', 'file', '匹配'], ['lock', 'error', '不匹配'], ['file', 'stream', '触发广播']]);
+  const { points } = flow(svg, 'lock-file');
+  assert.equal(points.length, 2);
+  assert.equal(points[0][1], points[1][1]);
+  const { mask } = flow(svg, 'file-stream');
+  const [left, right] = stageFrames(svg);
+  assert.ok(mask.x - left.right >= 10 && right.left - mask.x - mask.width >= 10);
+  for (const edge of layoutReportFromSvg(svg, 'dataflow').edges) assert.ok(clearRoute(mask, edge.points));
+});
+
 test('a four-way merge centers the pipeline and keeps captions between stage borders and clear of risers', () => {
   const dataflow = {
     meta: { title: 'Reports', output: 'reports.html' },
@@ -111,8 +179,7 @@ test('a four-way merge centers the pipeline and keeps captions between stage bor
   assert.equal(center('join'), (center('timeline') + center('state')) / 2);
   assert.equal(center('model'), center('join'));
   assert.equal(center('model'), (center('hours') + center('tasks')) / 2);
-  const frames = [...svg.matchAll(/data-composition-frame-kind="stage"[^>]* x="([^"]+)"[^>]* width="([^"]+)"/g)]
-    .map(([, x, width]) => ({ left: Number(x), right: Number(x) + Number(width) }));
+  const frames = stageFrames(svg);
   const paths = dataflow.flows.map(({ id }) => flow(svg, id));
   assert.ok(paths.reduce((sum, path) => sum + path.points.length - 2, 0) <= 8);
   for (const [i, { mask }] of paths.entries()) {

@@ -18,20 +18,21 @@ export function createDataflowLabels({
 
     // Leave a caption slot on the near side of every parallel shaft.
     // If the normal position above a route is blocked, try below it.
+    const captionGap = 12;
     function captionSpace(flow, rect) {
       const { labelInset } = layout;
       if (rect.y < layout.stageY + layout.stageH + 4
         || [...nodes.values()].some(node => rectsOverlap(rect, node, labelInset))) return -Infinity;
-      let available = labelInset;
+      let available = captionGap;
       for (const other of routable) {
         if (other === flow) continue;
         for (const s of segmentsOf(pathFor(other).points)) {
           const neighbour = other.label && s.start[1] === s.end[1]
             && Math.min(s.start[0], s.end[0]) < rect.x + rect.width && Math.max(s.start[0], s.end[0]) > rect.x;
           const reserve = neighbour ? layout.labelH + 5 : 0;
-          const gap = segmentRectClearanceWithin(s, rect, reserve + labelInset);
+          const gap = segmentRectClearanceWithin(s, rect, reserve + captionGap);
           if (gap < labelInset) return -Infinity;
-          available = Math.min(available, gap - reserve);
+          if (neighbour) available = Math.min(available, gap - reserve);
         }
       }
       return available;
@@ -56,11 +57,15 @@ export function createDataflowLabels({
         const lo = Math.max(adjacent ? left : 0, Math.min(start[0], end[0])) + pad;
         const hi = Math.min(adjacent ? right : viewBox[0], Math.max(start[0], end[0])) - pad;
         if (lo > hi) continue;
-        const x = Math.max(lo, Math.min(center, hi));
-        for (const y of [start[1] - height - 5, start[1] + 5]) {
-          const room = captionSpace(flow, { x: x - width / 2, y, width, height });
-          if (room === layout.labelInset) return [x, y + 11];
-          if (room > (best?.room ?? -Infinity)) best = { room, point: [x, y + 11] };
+        // A crossing riser can block the midpoint on both sides of the
+        // shaft. Try the remaining ends of the slot before giving it up.
+        for (const x of new Set([Math.max(lo, Math.min(center, hi)), lo, hi])) {
+          for (const y of [start[1] - height - 5, start[1] + 5]) {
+            const room = captionSpace(flow, { x: x - width / 2, y, width, height });
+            if (room === captionGap) return [x, y + 11];
+            if (room > (best?.room ?? -Infinity)) best = { room, point: [x, y + 11] };
+          }
+          if (best || !adjacent) break;
         }
       }
       return best?.point;
