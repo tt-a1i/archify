@@ -273,6 +273,14 @@ test('an authored narrow canvas still reports long-label overflow without resizi
   assert.ok(overflow.evidence.overflowPx.right > 0);
 });
 
+function assertPipelineFootprint(svg) {
+  const width = Number(svg.match(/viewBox="0 0 (\d+) 512"/)?.[1]);
+  // Reserve space for the long captions without spending a whole
+  // additional column or pushing the pipeline onto a new row.
+  assert.ok(width > 1068 && width < 1068 + 215, `pipeline width ${width}`);
+  assert.match(svg, /data-reader-fit="intrinsic-height"/);
+}
+
 test('five-stage unpinned pipeline passes first draft with complete text and projected typography', async t => {
   const diagram = pipeline();
   const { result, receipt, input, output, env } = await inspect(t, diagram);
@@ -282,8 +290,7 @@ test('five-stage unpinned pipeline passes first draft with complete text and pro
   const render = await runCliInProcess(['render', 'dataflow', input, output], { env });
   assert.equal(render.status, 0, render.stderr);
   const html = fs.readFileSync(output, 'utf8');
-  assert.match(html, /viewBox="0 0 1068 512"/);
-  assert.match(html, /data-reader-fit="intrinsic-height"/);
+  assertPipelineFootprint(html);
   assert.ok(html.includes(diagram.nodes[5].sublabel));
   for (const flow of diagram.flows) {
     assert.ok(html.includes(flow.label), flow.label);
@@ -291,10 +298,28 @@ test('five-stage unpinned pipeline passes first draft with complete text and pro
       .split(';').map(point => point.split(',').map(Number));
     const mask = html.match(new RegExp(`<g data-detail="context"[^>]*data-edge-id="${flow.id}"[^>]*>\\s*<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"`));
     const [x, y, width, height] = mask.slice(1).map(Number);
+    if (points[0][1] === points.at(-1)[1]) {
+      assert.ok(x - points[0][0] >= 16, `${flow.id} leaves space after the departure dot`);
+      assert.ok(points.at(-1)[0] - (x + width) >= 21, `${flow.id} leaves space before the arrowhead`);
+    }
     assert.ok(points.slice(1).some((end, index) =>
       segmentRectClearanceWithin({ start: points[index], end }, { x, y, width, height }, 36) <= 36), flow.id);
   }
   assert.equal(receipt.composition.metrics.maxBends, 0, 'aligned routes must remain straight');
+});
+
+test('a wide pipeline preserves path tokens and the projected caption size when wrapping', () => {
+  const dataflow = pipeline();
+  const label = '仅回环桥接 /api/* 与 /ws/*';
+  dataflow.flows[0].label = label;
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const width = Number(svg.match(/viewBox="0 0 (\d+) /)[1]);
+  const text = svg.match(/<g data-detail="context"[^>]*data-edge-id="f0"[^>]*>[\s\S]*?<text [^>]*font-size="([^"]+)"[^>]*>(.*?)<\/text>/);
+  const lines = [...text[2].matchAll(/<tspan [^>]*>([^<]+)<\/tspan>/g)].map(m => m[1]);
+  assert.equal(lines.length, 2);
+  assert.equal(lines.join(''), label);
+  for (const path of ['/api/*', '/ws/*']) assert.ok(lines.some(line => line.includes(path)), path);
+  assert.ok(Number(text[1]) / width >= 8 / 1068, 'keep the original five-stage caption readable at fit width');
 });
 
 test('spread vertical ports use perpendicular bridges without tiny interior segments', async t => {
@@ -567,8 +592,7 @@ for (const [name, metaQuality, options] of [
     if (metaQuality === undefined) delete diagram.meta.quality_profile;
     else diagram.meta.quality_profile = metaQuality;
     const svg = await footprintSvg(t, diagram, options);
-    assert.match(svg, /viewBox="0 0 1068 512"/);
-    assert.match(svg, /data-reader-fit="intrinsic-height"/);
+    assertPipelineFootprint(svg);
     assert.ok(svg.includes(diagram.nodes[5].sublabel));
     assert.equal(svg, await footprintSvg(t, pipeline()), 'CLI/environment selection must match JSON showcase geometry');
   });

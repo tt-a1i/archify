@@ -1,11 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
+import { DESKTOP_READER_DIAGRAM_WIDTH, meetsDesktopReadabilityFloor, minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { hasPinnedFlowGeometry, hasPinnedFlowPosition } from './joint-label-routing.mjs';
-import { FLOW_LABEL_HEIGHT, flowLabelSize } from './label-capacity.mjs';
+import { balancedCaption, FLOW_LABEL_HEIGHT, flowLabelSize } from './label-capacity.mjs';
 import { assignStageRows, nodeGap, rowTops, stageRowBounds } from './stage-rows.mjs';
-import { asArray, isFinitePoint } from '../shared/geometry.mjs';
+import { asArray, isFinitePoint, polylineSegments, segmentRectClearanceWithin } from '../shared/geometry.mjs';
 
 export const nodeTextFit = {
   sublabelPreferred: 7,
@@ -26,15 +26,130 @@ export const layout = {
   stageW: 168,
   nodeW: 112,
   labelH: FLOW_LABEL_HEIGHT,
+  cardInset: 14,
+  labelInset: 8,
+  trackGap: 14,
   minimumFlowLength: 34,
 };
 export const diagramAreaTop = layout.stageY + layout.stageH + 22;
 // Every route search, including nested validation probes, must see the
 // same column centers. Isolate alternate measurements per compile.
 const columns = new AsyncLocalStorage();
-export const stageX = index => columns.getStore()?.[index]?.center ?? layout.leftX + index * layout.colGap;
-export const stageWidth = index => columns.getStore()?.[index]?.width ?? layout.stageW;
-export const hasStageSpace = () => Boolean(columns.getStore());
+export const stageX = index => columns.getStore()?.sizes[index]?.center ?? layout.leftX + index * layout.colGap;
+export const stageWidth = index => columns.getStore()?.sizes[index]?.width ?? layout.stageW;
+export const hasStageSpace = () => Boolean(columns.getStore()?.expanded);
+export const hasLabelGutters = () => Boolean(columns.getStore()?.wraps);
+export const captionRail = (flow, index) => columns.getStore()?.sizes[index]?.rails?.get(flow);
+export const captionLines = flow => columns.getStore()?.wraps?.get(flow);
+export const stageGap = index => {
+  const left = stageX(index) + stageWidth(index) / 2;
+  const right = stageX(index + 1) - stageWidth(index + 1) / 2;
+  return { left, right, center: (left + right) / 2 };
+};
+
+// Put the risers beside a fan's common endpoint. Preserve the order
+// of the routed tracks. On a shared track, turn the longer branch
+// closer to the hub, leaving the opposite legs for captions.
+function reserveCaptionRails(stage, index, boxes, outside) {
+  const { branches, rails } = stage;
+  const elbows = branches.filter(b => b.rise);
+  if (!elbows.length) return;
+  const distinct = key => new Set(branches.map(b => b.flow[key])).size;
+  const end = distinct('from') < distinct('to') ? 'from' : 'to';
+  const hub = boxes.get(elbows[0].flow[end]).stage;
+  const sign = hub === index ? 1 : -1;
+  const flank = sign > 0 ? 'right' : 'left';
+  const bypass = outside && ['from', 'to'].some(key => boxes.get(outside.flow[key]).stage === hub
+    && (outside.sides?.[key + 'Side'] ?? outside.side) === flank);
+  const first = layout.labelInset + (bypass ? layout.trackGap : 0);
+  for (const { flow, rise, x } of elbows) {
+    const outer = elbows.filter(other => other.x === x
+      ? other.rise * rise > 0 && Math.abs(other.rise) > Math.abs(rise)
+      : sign * (x - other.x) > 0).length;
+    rails.set(flow, sign * (first + layout.trackGap * outer));
+  }
+  stage.gutter += Math.max(...[...rails.values()].map(Math.abs));
+  // Mixed free and prescribed ports may already use the central track.
+  const pinned = branches.filter(b => hasPinnedFlowGeometry(b.flow));
+  if (pinned.length && pinned.length < branches.length) rails.clear();
+}
+
+function grazesCard(flow, points, boxes) {
+  const segments = polylineSegments(points);
+  return [...boxes.values()].some(node => node.id !== flow.from && node.id !== flow.to
+    && segments.some(s => segmentRectClearanceWithin(s, node, layout.trackGap) < layout.trackGap));
+}
+
+// Keep the regular column pitch for short captions. In a crowded gap
+// reserve the full pill plus air on both sides of the stage borders.
+// The card inset also clears the port dot and the six-unit chevron.
+export function withLabelGutters(dataflow, { boxes, routes, width, height }, outside, compile) {
+  const { nodes, stages, flows } = dataflow;
+  if (hasLabelGutters() || dataflow.meta?.viewBox || !stages?.length
+    || nodes.some(n => n.width !== undefined || n.height !== undefined || n.yOffset !== undefined)
+    || flows.some(hasPinnedFlowPosition)) return;
+  const space = columns.getStore();
+  const fitCaption = width > DESKTOP_READER_DIAGRAM_WIDTH;
+  const sizes = stages.map((_, i) => ({
+    ...space?.sizes[i], cardWidth: layout.nodeW, gutter: 0, branches: [], rails: new Map(),
+  }));
+  const wraps = new Map();
+  for (const node of boxes.values()) {
+    const stage = sizes[node.stage];
+    if (!stage) return;
+    stage.cardWidth = Math.max(stage.cardWidth, node.width);
+  }
+  let crowded = Boolean(outside);
+  for (const [flow, { rect, points, markerScale }] of routes) {
+    crowded ||= grazesCard(flow, points, boxes);
+    if (!rect) continue;
+    const from = boxes.get(flow.from).stage, to = boxes.get(flow.to).stage;
+    if (Math.abs(from - to) !== 1) continue;
+    const stage = sizes[Math.min(from, to)];
+    const rise = points.length === 4 && points[1][0] === points[2][0] ? points[0][1] - points[3][1] : 0;
+    const inset = Math.max(layout.labelInset, Math.ceil(6 * markerScale) + 10 - layout.cardInset);
+    // A constrained first placement may have trimmed the mask. Keep a
+    // working word break on an elbow, but measure the full text again.
+    if (points.length === 3 || rect.width + layout.labelInset > layout.colGap - layout.stageW) crowded = true;
+    const retained = rise && !flow.classification ? rect.lines : undefined;
+    if (retained) wraps.set(flow, retained);
+    let labelWidth = flowLabelSize(flow, retained, rect.reflow, fitCaption).width;
+    // A pair of card-width lines cannot hold a longer caption. Avoid
+    // enumerating word breaks in that case.
+    if (labelWidth > layout.nodeW && labelWidth <= 2 * layout.nodeW && !flow.classification && !rect.lines) {
+      const split = balancedCaption(flow, rect.reflow, fitCaption);
+      if (split?.width <= layout.nodeW) {
+        wraps.set(flow, split.lines);
+        labelWidth = split.width;
+      }
+    }
+    stage.gutter = Math.max(stage.gutter, Math.ceil(labelWidth + 2 * inset));
+    stage.branches.push({ flow, rise, x: points[1][0] });
+  }
+  if (!crowded) return;
+  for (const stage of sizes) stage.width = Math.max(stage.width ?? 0, stage.cardWidth + 2 * layout.cardInset);
+  sizes[0].center = Math.max(layout.leftX, 24 + sizes[0].width / 2);
+  for (let i = 1; i < sizes.length; i++) {
+    const a = sizes[i - 1], b = sizes[i];
+    reserveCaptionRails(a, i - 1, boxes, outside);
+    b.center = a.center + Math.max(layout.colGap, (a.width + b.width) / 2 + Math.max(a.gutter, space?.gutter ?? 0));
+    for (const [flow, offset] of a.rails) {
+      a.rails.set(flow, (offset > 0 ? a.center + a.width / 2 : b.center - b.width / 2) + offset);
+    }
+  }
+  // Preserve the original text floor when the intrinsic-height reader
+  // can display it. Otherwise let the new canvas set its normal minimum.
+  const last = sizes.at(-1);
+  const canvas = Math.ceil(last.center + last.width / 2 + 24);
+  const original = minimumReadableSourceTextPx(width);
+  const minimum = Math.ceil(original * 10) / 10;
+  const floor = meetsDesktopReadabilityFloor([canvas, height + 24], minimum, 10) ? minimum : undefined;
+  // Compensate for the extra downscaling up to the normal subtitle size.
+  const scale = minimumReadableSourceTextPx(canvas) / original;
+  const cardMinimum = Math.min(9.5, Math.ceil(nodeTextFit.sublabelPreferred * scale * 10) / 10);
+  return columns.run({ sizes, wraps, floor, fitCaption, cardMinimum, expanded: space?.expanded }, compile);
+}
+
 export function withStageSpace(dataflow, { gutter, rowGap }, compile) {
   const sizes = dataflow.stages.map(() => ({ width: layout.stageW, rowGap }));
   for (const n of dataflow.nodes) {
@@ -48,7 +163,7 @@ export function withStageSpace(dataflow, { gutter, rowGap }, compile) {
     stage.center = x + stage.width / 2;
     x += stage.width + gutter;
   }
-  return columns.run(sizes, compile);
+  return columns.run({ sizes, expanded: true, gutter }, compile);
 }
 export const maxReportedOverlapPairs = 256;
 // Allow a clearance gutter beyond two 16px label heights.
@@ -75,7 +190,7 @@ export function measureDataflow(dataflow, qualityProfile) {
   const contentWidth = Math.ceil(Math.max(stageRight, ...nodeRights, ...pinnedLabelRights, 0) + 24);
   const initialViewBox = dataflow.meta?.viewBox || [Math.max(480, contentWidth), 720];
   const contextFontMinimum = automaticShowcase
-    ? Math.max(6, Math.ceil(minimumReadableSourceTextPx(initialViewBox[0]) * 10) / 10)
+    ? columns.getStore()?.floor ?? Math.max(6, Math.ceil(minimumReadableSourceTextPx(initialViewBox[0]) * 10) / 10)
     : 6;
 
   function measureNode(node, row = node.row) {
@@ -87,15 +202,16 @@ export function measureDataflow(dataflow, qualityProfile) {
     const requiredLabel = unpinnedFlows && !node.brand ? Math.ceil(textUnits(node.label) * 6.2 - 6) : 0;
     const labelWidth = unpinnedFlows && !node.brand && requiredLabel <= maxAutoWidth ? requiredLabel : 0;
     const width = node.width || (automaticShowcase
-      ? Math.max(layout.nodeW, labelWidth, Math.min(maxAutoWidth, Math.ceil(contextWidth)))
+      ? Math.max(columns.getStore()?.sizes[node.stage]?.cardWidth ?? layout.nodeW, labelWidth, Math.min(maxAutoWidth, Math.ceil(contextWidth)))
       : layout.nodeW);
     const bounds = stageRowBounds(node, row);
     const height = bounds.height;
-    const y = bounds.y + (columns.getStore()?.[node.stage]?.rowGap ?? 0) * row;
+    const y = bounds.y + (columns.getStore()?.sizes[node.stage]?.rowGap ?? 0) * row;
     return { ...node, row, width, height, cx, cy: y + height / 2, x: cx - width / 2, y };
   }
 
-  return { automaticShowcase, initialViewBox, contextFontMinimum, measureNode };
+  const { fitCaption, cardMinimum } = columns.getStore() ?? {};
+  return { automaticShowcase, initialViewBox, contextFontMinimum, measureNode, fitCaption, cardMinimum };
 }
 
 export function assignMissingStageRows(dataflow, geometry, {

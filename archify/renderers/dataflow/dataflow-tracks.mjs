@@ -1,5 +1,5 @@
 import { anchor, polylinePath, polylineSegments as segmentsOf, segmentIntersectsRect, segmentRectClearanceWithin } from '../shared/geometry.mjs';
-import { diagramAreaTop, layout, stageX } from './dataflow-layout.mjs';
+import { captionRail, diagramAreaTop, layout, stageGap } from './dataflow-layout.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 
 export function bypassRail(start, end, side) {
@@ -235,7 +235,7 @@ export function reserveBypasses(flows, nodes, sides, flowSides) {
       const points = [start, [start[0], y], [end[0], y], end];
       if (occupied(from.id, side) || occupied(to.id, side) || y < diagramAreaTop
         || across.some(n => segmentsOf(points).some((s, i) =>
-          !(n === from && i === 0 || n === to && i === 2) && segmentIntersectsRect(s, n, 8)))) return null;
+          !(n === from && i === 0 || n === to && i === 2) && segmentIntersectsRect(s, n, layout.trackGap)))) return null;
       const cost = across.filter(n => top ? n.cy < from.cy : n.cy > from.cy).length;
       return { side, cost };
     }).filter(Boolean).sort((a, b) => a.cost - b.cost);
@@ -343,7 +343,7 @@ export function separateElbows(routable, nodes, pathFor, pathCache, { clearance 
   }
   function spread(busy) {
     if (busy.length < 2 || busy.length > 4) return;
-    const mid = stageX(busy[0].stage) + layout.colGap / 2;
+    const { center: mid, left, right } = stageGap(busy[0].stage);
     const center = compact ? Math.round(mid) : mid;
     busy.sort((a, b) => a.rank - b.rank);
     // A third elbow can meet the fan at the same height from the
@@ -360,9 +360,9 @@ export function separateElbows(routable, nodes, pathFor, pathCache, { clearance 
           && linked(routable, b.west, other.east)) busy.push(other);
       }
     }
-    const pitch = Math.min(compact ? 8 : 14, (layout.colGap - layout.stageW - 16) / (busy.length - 1));
+    const pitch = Math.min(compact ? 8 : 14, (right - left - 16) / (busy.length - 1));
     busy.forEach(({ flow, points: [start, , , end] }, i) => {
-      const x = center + (i - (busy.length - 1) / 2) * pitch;
+      const x = captionRail(flow, busy[0].stage) ?? center + (i - (busy.length - 1) / 2) * pitch;
       if (Math.min(Math.abs(x - start[0]), Math.abs(x - end[0])) < 16) return;
       const points = [start, [x, start[1]], [x, end[1]], end];
       pathCache.set(flow, { points, d: polylinePath(points) });

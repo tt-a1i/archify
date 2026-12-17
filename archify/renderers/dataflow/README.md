@@ -59,8 +59,8 @@ without a database node keeps it visual-only.
 | Constant | Value |
 |----------|-------|
 | viewBox | omitted width fits all stage frames and nodes, including authored widths, with 24px right padding and a 480px minimum (five default-width stages need 1068); height defaults to 720 and fits content in fully automatic showcase; schema minimum `[360, 360]` |
-| Stages (2–5) | centers at x = 100 + stage×215; stage band 168 wide, header at y 46 |
-| Row tops (`row` 0–4) | y = 128, 242, 356, 470, 584 (plus `yOffset`) |
+| Stages (2–5) | default centers at x = 100 + stage×215, default band 168 wide, header at y 46 |
+| Row tops (`row` 0–4) | default y = 128, 242, 356, 470, 584 (plus `yOffset`) |
 | Default node | 112×58 |
 | Node area | x within `[24, width − 24]`; y within `[104, height − 74 − node height]` |
 | Node spacing | ≥10px between any two nodes (checked across stages and rows) |
@@ -85,7 +85,20 @@ For a fully automatic showcase, node widths can grow within their stage and
 canvas budget to keep supporting text readable at desktop projection. Height
 follows actual node bounds, routed points and rendered label plates, leaving
 24px below content plus the 74px stage/legend reserve. Rows and authored routes
-remain authoritative; inactive channel controls do not enlarge the canvas.
+remain authoritative. Inactive channel controls do not enlarge the canvas.
+
+After choosing rows, Showcase can size each stage to its widest card and
+reserve a separate gap for each set of captions. The gap includes the
+complete label plate, 8px on both sides and room for any vertical tracks.
+The card inset leaves space for the port dot and arrowhead. A caption
+wider than a default card can wrap at a word boundary. The renderer keeps
+the original plan if the new spacing adds crossings or fails validation.
+An explicit canvas, node size, vertical offset, route or label position
+disables this pass.
+
+With all rows and ports free, a pipeline with three or more branches
+at one end can center the smaller stacks on the tallest stack. The outer
+branches can turn directly onto the top and bottom of a single card.
 
 For omitted rows, the renderer keeps up to 120 legal assignments per stage.
 The comparison includes same-stage branches and the space needed by flows
@@ -94,12 +107,12 @@ and distance. In automatic Showcase a side pin constrains how the arrow
 attaches while leaving omitted rows available for ordering. Explicit rows
 and route or caption pins remain authoritative.
 
-If a fully automatic order still has a crossing, the renderer can try
-two more placements using the conflicting arrows. It can swap a pair
-of rows across the last two stages on either side, or move a branch
-around the back of a busy node. It checks the new paths, rounded
-corners and label positions. A spare row can be used to remove multiple
-crossings when the result also has fewer bends and shorter total paths.
+If a fully automatic order still has a crossing, the renderer can swap
+rows, move a branch around a busy node or route a return outside a fork.
+It checks the new paths, rounded corners and label positions. A spare row
+can remove multiple crossings when the result also has fewer bends and
+shorter total paths. On a fixed grid, a long connection can run below
+the occupied rows when both endpoint sides are free.
 These retries never change the input order, node IDs or flow endpoints.
 
 Crowded incoming arrows can expand a default node vertically within its row's

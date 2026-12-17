@@ -4,16 +4,23 @@ import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { alignReturnTracks, bypassRail, reserveBypasses, separateChannelEnds, separateElbows } from './dataflow-tracks.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { splitVerticalReturns } from './return-routing.mjs';
-import { reserveVerticalGaps, spreadIncoming } from './incoming-fans.mjs';
-import { flowStrokeWidth, layout, stageX, diagramAreaTop, nodeGap, rowTops, portSpan } from './dataflow-layout.mjs';
+import { centerFanStages, reserveVerticalGaps, spreadIncoming } from './incoming-fans.mjs';
+import { flowStrokeWidth, layout, stageGap, captionRail, hasLabelGutters, diagramAreaTop, nodeGap, rowTops, portSpan } from './dataflow-layout.mjs';
+
+const ENDPOINT_STUB = 24;
+const RETURN_GAP = 20;
 
 export function createDataflowRouting({
-  dataflow, nodes, viewBox, automaticShowcase, probe, outside, compareTies, verticalPairs,
+  dataflow, nodes, viewBox, automaticShowcase, automaticTracks, probe, outside, compareTies, verticalPairs,
   automaticSourceSides, stageFrame, trackMode, channels, splitCorners, exchanges, turn, returns, fans,
 }) {
+    const refitting = hasLabelGutters();
     const trackSides = new Map(channels);
+    const fanSides = automaticTracks && !trackSides.size && dataflow.nodes.every(node => node.height === undefined)
+      ? centerFanStages(nodes, dataflow.flows) : undefined;
     const separateTracks = trackMode === 'separate' || trackMode === 'compact';
     if (separateTracks) reserveBypasses(dataflow.flows, nodes, trackSides, flow => flowSides(flow, null));
+    if (outside?.over) trackSides.set(outside.over, { fromSide: 'top', toSide: 'top' });
     if (turn) {
       trackSides.delete(turn.out);
       trackSides.delete(turn.back);
@@ -74,6 +81,15 @@ export function createDataflowRouting({
         }
       }
     }
+    // Share small port-driven increases across the row grid. A dense
+    // hub that needs a tall card should not enlarge the whole diagram.
+    if (refitting) {
+      const height = Math.max(...[...nodes.values()].map(node => node.height));
+      if (height <= 64) for (const node of nodes.values()) {
+        node.height = height;
+        node.y = node.cy - height / 2;
+      }
+    }
     if (fans) reserveVerticalGaps(nodes, dataflow.flows);
     function supportsAutomaticCrossover(flow) {
       return automaticShowcase && !flow.via && (!flow.route || flow.route === 'auto')
@@ -83,13 +99,21 @@ export function createDataflowRouting({
     function routeVia(flow, from, to, start, end) {
       if (flow.via) return flow.via;
       if (!probe && outside?.flow === flow) {
-        const rail = outside.side === 'left' ? Math.min(start[0], end[0]) - portSpacing
-          : Math.max(start[0], end[0]) + portSpacing;
+        if (outside.sides) {
+          const y = Math.max(...[...nodes.values()].filter(node => (from.stage - node.stage) * (to.stage - node.stage) <= 0)
+            .map(node => node.y + node.height)) + RETURN_GAP;
+          const reach = ENDPOINT_STUB * Math.sign(to.stage - from.stage);
+          return [[start[0] - reach, start[1]], [start[0] - reach, y], [end[0] + reach, y], [end[0] + reach, end[1]]];
+        }
+        const reach = refitting ? ENDPOINT_STUB : portSpacing;
+        const rail = outside.side === 'left' ? Math.min(start[0], end[0]) - reach
+          : Math.max(start[0], end[0]) + reach;
         return [[rail, start[1]], [rail, end[1]]];
       }
       if (trackSides.has(flow)) {
         const { fromSide, toSide } = trackSides.get(flow);
-        const y = channels?.has(flow) ? (start[1] + end[1]) / 2
+        const y = outside?.over === flow ? Math.min(start[1], end[1]) - 18
+          : channels?.has(flow) ? (start[1] + end[1]) / 2
           : fromSide === toSide ? bypassRail(start, end, fromSide)
             : end[1] - Math.sign(end[1] - start[1]) * 16;
         return [[start[0], y], [end[0], y]];
@@ -163,10 +187,14 @@ export function createDataflowRouting({
             return [[start[0], midY], [end[0], midY]];
           }
           if (Math.abs(start[1] - end[1]) < 4) return [];
+          const rail = captionRail(flow, Math.min(from.stage, to.stage));
+          if (rail > Math.min(start[0], end[0]) + 16 && rail < Math.max(start[0], end[0]) - 16) {
+            return [[rail, start[1]], [rail, end[1]]];
+          }
           const midX = start[0] + (end[0] - start[0]) / 2;
           // Across several stages the midpoint can fall inside a middle stage's
           // node; then turn in the clear inter-stage gap nearest to it.
-          const gapXs = asArray(dataflow.stages).slice(1).map((_, index) => (stageX(index) + stageX(index + 1)) / 2)
+          const gapXs = asArray(dataflow.stages).slice(1).map((_, index) => stageGap(index).center)
             .filter((x) => x > Math.min(start[0], end[0]) && x < Math.max(start[0], end[0]))
             .sort((left, right) => Math.abs(left - midX) - Math.abs(right - midX));
           const turnX = [midX, ...gapXs].find((x) => {
@@ -191,10 +219,11 @@ export function createDataflowRouting({
       const to = nodes.get(flow.to);
       if (bypass?.flow === flow) return bypass.sides ?? { fromSide: bypass.side, toSide: bypass.side };
       if (bypass?.baseline.routes.has(flow)) return bypass.baseline.routes.get(flow).sides;
-      if (outside?.flow === flow) return { fromSide: outside.side, toSide: outside.side };
+      if (outside?.flow === flow) return outside.sides ?? { fromSide: outside.side, toSide: outside.side };
       if (turn?.out === flow) return { fromSide: turn.hubSide, toSide: turn.peerSide };
       if (turn?.back === flow) return { fromSide: turn.peerSide, toSide: turn.hubSide };
       if (trackSides.has(flow)) return trackSides.get(flow);
+      if (fanSides?.has(flow)) return fanSides.get(flow);
       return {
         fromSide: chosenSide(flow.fromSide, automaticSourceSides.get(flow) || defaultFromSide(from, to)),
         toSide: chosenSide(flow.toSide, defaultToSide(from, to)),
@@ -212,6 +241,7 @@ export function createDataflowRouting({
       // Separate their dot and arrowhead without moving unrelated ports.
       spacingFor: outside && ((a, b) => a === outside.flow || b === outside.flow ? captionSpace : portSpacing),
       orderFor(flow, end, side) {
+        if (outside?.flow === flow && outside.sides) return Infinity;
         if (!separateTracks || (side !== 'left' && side !== 'right')) return;
         const [node, other] = end === 'source' ? [nodes.get(flow.from), nodes.get(flow.to)]
           : [nodes.get(flow.to), nodes.get(flow.from)];
@@ -278,7 +308,9 @@ export function createDataflowRouting({
                 for (const field of ['from', 'to']) {
                   if (other[field] !== rect.id || flowSides(other)[field === 'from' ? 'fromSide' : 'toSide'] !== side) continue;
                   const occupied = automaticPorts.get(other)?.[field] || anchor(rect, side);
-                  if (Math.hypot(point[0] - occupied[0], point[1] - occupied[1]) < portSpacing - 0.0001) return false;
+                  const unchanged = point === ports?.from || point === ports?.to;
+                  const spacing = unchanged && refitting && !hasPinnedFlowGeometry(other) ? layout.trackGap : portSpacing;
+                  if (Math.hypot(point[0] - occupied[0], point[1] - occupied[1]) < spacing - 0.0001) return false;
                 }
               }
             }
@@ -335,11 +367,14 @@ export function createDataflowRouting({
       }
       return sum;
     };
-    const DETOUR_NODE_GAP = 12;
-    const ENDPOINT_STUB = 24;
-    function intrudesNode(flow, points) {
+    // The grid adds 2px clearance and tries tracks 1px outside it.
+    // Match its outer tracks to the handoff and return distances.
+    const detourX = refitting ? ENDPOINT_STUB - 3 : 12;
+    const detourY = refitting ? RETURN_GAP - 3 : 12;
+    function intrudesNode(flow, points, movingTrack = false) {
+      const trackGap = refitting || (automaticTracks && movingTrack) ? layout.trackGap - 0.0001 : 2;
       return [...nodes.values()].some(node => segmentsOf(points).some((segment, index) => (
-        segmentIntersectsRect(segment, node, 2)
+        segmentIntersectsRect(segment, node, node.id === flow.from || node.id === flow.to ? 2 : trackGap)
         && !((node.id === flow.from && index === 0) || (node.id === flow.to && index === points.length - 2))
       )));
     }
@@ -435,7 +470,7 @@ export function createDataflowRouting({
       // The stage bottoms are fitted below the final routes and labels later.
       // Reserve the fixed tops/sides now, extending sides past the search area.
       const routingBottom = Math.max(viewBox[1], ...[...nodes.values()].map(node => node.y + node.height),
-        ...routable.flatMap(flow => pathFor(flow).points.map(point => point[1]))) + DETOUR_NODE_GAP + ENDPOINT_STUB;
+        ...routable.flatMap(flow => pathFor(flow).points.map(point => point[1]))) + detourY + ENDPOINT_STUB;
       const routingFrames = asArray(dataflow.stages).map((stage, index) => ({
         ...stageFrame(stage, index), height: routingBottom - layout.stageY,
       }));
@@ -451,8 +486,8 @@ export function createDataflowRouting({
           // Keep a detour a readable gap away from the nodes it passes; only its
           // own endpoints are held to the grid's 2-unit clearance.
           obstacles: [...nodes.values()].map(node => (node.id === flow.from || node.id === flow.to ? node : {
-            x: node.x - DETOUR_NODE_GAP, y: node.y - DETOUR_NODE_GAP,
-            width: node.width + DETOUR_NODE_GAP * 2, height: node.height + DETOUR_NODE_GAP * 2,
+            x: node.x - detourX, y: node.y - detourY,
+            width: node.width + detourX * 2, height: node.height + detourY * 2,
           })),
           fromSide,
           toSide,

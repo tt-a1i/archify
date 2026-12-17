@@ -5,7 +5,7 @@ import { rectsOverlap, polylineSegments, segmentRectClearanceWithin } from '../s
 import { drawnPathRectClearance } from '../shared/route-crossings.mjs';
 import { prepareRouteInk } from '../shared/route-proposal-clearance.mjs';
 import { conservativeHeaderTextWidth, fitCardText } from '../shared/text-fit.mjs';
-import { diagramAreaTop, layout } from './dataflow-layout.mjs';
+import { diagramAreaTop, hasLabelGutters, layout } from './dataflow-layout.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { flowLabelSize, flowLabelSplits, flowMaskMinimum } from './label-capacity.mjs';
 
@@ -86,9 +86,15 @@ function* placements(label, [[x, y], [endX, endY]], part = 'straight') {
     .filter(shape => shape.width < width && shape.width + (terminal ? 0 : 8) <= Math.abs(endX - x))
     .sort((a, b) => a.width - b.width);
   for (const shape of shapes.slice(0, 2)) {
-    const inset = 4 + shape.width / 2;
-    for (const side of [-1, 1]) for (const lx of [Math.min(x, endX) + inset, Math.max(x, endX) - inset]) {
-      yield place(lx, cy + side * (shape.height / 2 + 4), 4, shape);
+    // Try the space between frames before borrowing a card's inset
+    // for a wrapped caption beside a crossing.
+    const margin = layout.cardInset + layout.labelInset;
+    const fits = !terminal && hasLabelGutters() && shape.width + 2 * margin <= Math.abs(endX - x);
+    for (const pad of fits ? [margin, 4] : [4]) {
+      const inset = pad + shape.width / 2;
+      for (const side of [-1, 1]) for (const lx of [Math.min(x, endX) + inset, Math.max(x, endX) - inset]) {
+        yield place(lx, cy + side * (shape.height / 2 + 4), 4, shape);
+      }
     }
   }
 }
