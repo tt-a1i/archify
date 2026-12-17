@@ -109,9 +109,9 @@ export function compactGraph(session, input) {
   if (Array.isArray(edges)) assignIds(edges);
   if (type === 'sequence' && Array.isArray(edges) && Array.isArray(candidate.participants)
       && candidate.participants.every(node => node?.id)
-      && edges.every(edge => edge && edge.y === undefined && typeof edge.label === 'string'
+      && edges.every(edge => edge && typeof edge.label === 'string'
         && (edge.note === undefined || typeof edge.note === 'string'))) {
-    candidate.messages = sequenceMessages(candidate.participants, edges);
+    candidate.messages = sequenceMessages(candidate.participants, edges, candidate);
   }
   validateSchema(type, candidate);
   return candidate;

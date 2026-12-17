@@ -263,6 +263,30 @@ test('cli: guide --draft loads the packaged schema and example for each native t
     assert.equal(guide.example.diagram_type, type);
     assert.equal(guide.schema.properties.diagram_type.const, type);
     assert.ok(guide.textBudgets.title > 0 && guide.instructions && guide.checklist);
+    // Some authors read only the first 600 characters of one JSON field.
+    for (const field of [result.stdout, guide.checklist, guide.instructions]) {
+      const opening = field.slice(0, 600);
+      assert.match(opening, /complete behavior/i, type);
+      assert.match(opening, /guard|failure/i, type);
+      assert.match(opening, /outcome/i, type);
+      assert.match(opening, /sublabel/, type);
+      assert.match(opening, /cards/, type);
+    }
+    if (type === 'sequence') {
+      const plain = await runFast(['guide', '--draft', type]);
+      assert.equal(plain.status, 0, plain.stderr);
+      for (const text of [plain.stdout, guide.instructions, guide.checklist]) {
+        const opening = text.slice(0, 600);
+        assert.match(opening, /complete behavior/i);
+        assert.match(opening, /28[–-]36\s*px/);
+        assert.match(opening, /notes?/i);
+        assert.match(opening, /phases?/i);
+        assert.match(opening, /variant:\s*"return"/);
+        assert.match(opening, /dashed.*async/);
+        assert.match(opening, /activations/);
+        assert.match(opening, /\bsynchronous/);
+      }
+    }
   }
   for (const args of [['explainer'], ['architecture', '--lang', 'en'], ['workflow', 'extra']]) {
     assert.equal((await runFast(['guide', '--draft', ...args])).status, 2);

@@ -12,13 +12,15 @@ fact has supporting source evidence.
 3. Check each brief clause against the actual call sites and conditions. Static calls, possible dispatches and imports are leads. Missing imports cannot establish non-use. Search reads bounded batches of committed Git blobs. Large trees receive a coarse scan before deeper analysis. The optional Go SDK analyzes each captured module separately for the selected `GOOS` and `GOARCH`. Check coverage gaps and build constraints before drawing a runtime path.
 4. For missing evidence run `node bin/archify.mjs draft --session <file> --expand saveOrder src/orders.ts:20-48`. Read the appended blocks and keep the latest session. Expand one batch at a time. You can also inspect the pinned revision with `git show <revision>:<path> | nl -ba` and cite those lines directly. Redraft after a commit or repository change. Equivalent public-forge SSH and HTTPS addresses, including a trailing `.git`, can resume a session. Its original link policy stays in effect.
 5. Run `node bin/archify.mjs guide --draft <type>` for native fields and advisory text budgets. Preserve short actions and conditions on the canvas and put supporting qualifications in the same element's `detail`. Use `node bin/archify.mjs build --session <latest-file> --patch patch.json` to compile the graph or inventory below. Each build creates a fresh directory with `candidate.json`, `facts.json` and showcase `finalize` evidence. Check all gates and review the HTML against the brief. Repair the patch and rebuild when the receipt requests it. See [Delivery contract](delivery-contract.md#failed-finalize-and-candidate-repair).
-6. Use [inspect and answers](repository-manual.md) for an existing inspection session. For supplied geometry, standard quality or missing extraction, write full native JSON with the pin from the evidence book and native references. Follow [native diagram authoring](../SKILL.md#native-diagram-authoring) with `--repo-root`.
+6. Use [inspect and answers](repository-manual.md) for an existing inspection session. For supplied geometry, standard quality or incomplete extraction, write full native JSON with the pin from the evidence book and native references. This also lets you author rich cards, precise timing, dense ERDs, representative Tree branches or focused Class contracts beyond an inventory. Follow [native diagram authoring](../SKILL.md#native-diagram-authoring) with `--repo-root`.
 
 ## Compact graphs
 
 For Architecture, Workflow, Sequence, Lifecycle and Dataflow, write `meta.title` and the native content arrays. Keep node IDs. The session supplies the repository, schema version, type, output, quality and default locale. Override `meta.locale` as needed. Omit layout and edge IDs unless you need stable relationship IDs. Use native lanes for automatic Workflow without columns. List Sequence messages in order without `y`, or supply every time. Preserve Lifecycle `mainPath` and Dataflow stage assignments.
 
 Cite every primary element in `sources` and every relationship in `citations`. Give one to three references each. Use `"E12"` for a complete block, `"E12:31-34"` for continuous printed source lines, or `"E12:31"` for one line. Expand folded lines before using them. For separately inspected code use `"src/orders.ts:20-24"` or a native reference object in the array. In Architecture, group real ownership or trust borders with `boundaries`. Use the selected type's schema for other grouping fields.
+
+Compact graphs preserve `cards`, `detail` and Sequence `activations`. In this example the API rejects a missing ID before calling the store. The arrows show both paths, the citations identify the guard and write, and the card explains what the caller can do next.
 
 ```json
 {
@@ -33,7 +35,11 @@ Cite every primary element in `sources` and every relationship in `citations`. G
   ],
   "connections": [
     {"from":"client","to":"api","label":"HTTPS","variant":"emphasis","citations":["E1:8"]},
-    {"from":"api","to":"store","label":"SQL insert","variant":"emphasis","detail":"Missing IDs fail before the write.","citations":["E2:3-5","E6:14"]}
+    {"from":"api","to":"store","label":"ID present → insert","variant":"emphasis","detail":"The API passes the validated ID to the SQL insert.","citations":["E2:3-5","E6:14"]},
+    {"from":"api","to":"client","label":"Reject missing ID","detail":"The API returns an error before calling the store.","citations":["E2:3"]}
+  ],
+  "cards": [
+    {"dot":"amber","title":"Retry after rejection","items":["Supply the missing ID first. Repeating the same request cannot create the order."]}
   ]
 }
 ```
