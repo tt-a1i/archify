@@ -22,19 +22,21 @@ function obstacles(boxes, frames) {
   const entries = frameBounds(frames, boxes, { whollyInferred: true, enforcesBoundaryTitleComposition: true });
   const right = Math.max(...cards.map(c => c.right)) + 60;
   const minimumFont = minimumReadableSourceTextPx(right);
-  // The title can slide along the top rail. Price only entries that leave
-  // too little room on *both* sides, otherwise the rail stays available.
-  const titleTracks = entries.flatMap(frame => {
+  const titleTracks = [], titleInsets = [];
+  for (const frame of entries) {
     const title = measureBoundaryTitle(frame, minimumFont);
+    if (frame.wraps.length > 1) titleInsets.push(rect(title.x, title.y, title.x + title.width, title.y + title.height));
+    // A central entrance on a short rail can block the title on both sides.
     const space = title.width + layout.boundaryLabelFrameInset + 4;
-    return space * 2 > frame.width
-      ? [rect(frame.x + frame.width - space, title.y, frame.x + space, title.y + title.height)] : [];
-  });
+    if (space * 2 > frame.width) {
+      titleTracks.push(rect(frame.x + frame.width - space, title.y, frame.x + space, title.y + title.height));
+    }
+  }
   const borders = entries.flatMap(({ x, y, width, height }) => {
     const r = x + width, b = y + height;
     return [rect(x, y, x, b), rect(r, y, r, b), rect(x, y, r, y), rect(x, b, r, b)];
   });
-  return { cards, borders, frames: entries, titleTracks, right };
+  return { cards, borders, frames: entries, titleTracks, titleInsets, right };
 }
 
 // The station travels with its path. Reserve the arrow approach and both
@@ -184,9 +186,10 @@ function routes(a, b, label, scene, edge, paired) {
   // Mirror the two shafts across the card centre. The middle port would
   // displace a wide reply caption to the very end of the opposite shaft.
   const preferred = paired ? -dy * Math.round(a.width / 3) : 0;
+  const sideOffset = paired && !dy ? dx * Math.min(faces[1], label.height / 2 + 4) : 0;
   const sideEntry = paired && [a, b].some(c => scene.peers.get(c.id).some(p => p.cy === c.cy));
   const portCost = ([x, y], card) => x === card.x || x === card.x + card.width
-    ? (dy ? 5 : 0) + Math.abs(y - card.cy) / 3 : Math.abs(x - card.cx - preferred) / 12;
+    ? (dy ? 5 : 0) + Math.abs(y - card.cy - sideOffset) / 3 : Math.abs(x - card.cx - preferred) / 12;
 
   function offer(points, penalty = 0) {
     if (!exits(points[0], points[1], a) || !exits(points.at(-1), points.at(-2), b)) return;
@@ -220,11 +223,17 @@ function routes(a, b, label, scene, edge, paired) {
     const slots = stations(segments, label, scene, pinned && labelPoint(edge, points), paired, sideEntry);
     if (!slots.length) return;
     const bends = points.length - 2;
-    const leavesFrame = shared.some(f => bounds.left < f.x || bounds.top < f.y
-      || bounds.right > f.x + f.width || bounds.bottom > f.y + f.height);
+    // A shared frame can be too narrow for a bypass. Prefer a free
+    // interior lane to its gutter, then the gutter to leaving the frame.
+    const clearsInset = gap => shared.every(f => bounds.left >= f.x + gap && bounds.top >= f.y + gap
+      && bounds.right <= f.x + f.width - gap && bounds.bottom <= f.y + f.height - gap);
+    const frameCost = clearsInset(BYPASS_CLEARANCE) ? 0 : clearsInset(0) ? crossingCost : 2 * crossingCost;
     const blocksTitle = scene.titleTracks.some(t => segments.some(s => near(t, s, 2)));
+    // An elbow can often take a different port on the same face and
+    // leave the title at its usual inset. Keep straight shafts aligned.
+    const crowdsInset = bends && scene.titleInsets.some(t => segments.some(s => near(t, s, BYPASS_CLEARANCE)));
     const cost = penalty + length / 9 + bends * bendCost + portCost(points[0], a) + portCost(points.at(-1), b)
-      + (leavesFrame ? 2 * crossingCost : 0) + (blocksTitle ? 12 : 0);
+      + frameCost + (blocksTitle ? bendCost : crowdsInset ? bendCost / 2 : 0);
     candidates.push({ cost, points, segments, slots, bounds });
   }
 
@@ -239,7 +248,10 @@ function routes(a, b, label, scene, edge, paired) {
     }
     for (const off of ports) offer([[a.cx + off, sy], [a.cx + off, ey]]);
   }
-  if (!dy) for (const off of faces) offer([[sx, a.cy + off], [ex, b.cy + off]]);
+  if (!dy) {
+    const ports = sideOffset && !faces.includes(sideOffset) ? [sideOffset, ...faces] : faces;
+    for (const off of ports) offer([[sx, a.cy + off], [ex, b.cy + off]]);
+  }
   if (dx && dy) {
     // A caption on the vertical leg may need more inset from the frame
     // than the corner port provides, while leaving the central ports free.
@@ -377,8 +389,11 @@ export function routeLayers({ boxes, rows, stations, outerLane }, edges, frames)
   for (const edge of edges) {
     const a = boxes.get(edge.from), b = boxes.get(edge.to);
     const span = Math.abs(b.cx - a.cx) - a.width;
-    const label = stations?.get(edge) ?? labelStation(edge, span >= 142 && span < 204 ? span : 0);
-    const paired = a.cx === b.cx && hasReplyCaption(edge, edges);
+    const narrow = span < 142;
+    const label = stations?.get(edge) ?? labelStation(edge, !narrow && span < 204 ? span : 0);
+    // In a narrow horizontal gutter there may be no spare slot beside
+    // either shaft. Reserve both captions on their own centre lines.
+    const paired = (a.cx === b.cx || (narrow && a.cy === b.cy)) && hasReplyCaption(edge, edges);
     const options = routes(a, b, label, scene, edge, paired);
     if (!options.length) return;
     plan.push({ edge, label, paired, routes: options });

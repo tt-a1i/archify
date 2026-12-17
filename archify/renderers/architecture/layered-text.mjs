@@ -98,6 +98,23 @@ export function compactTierWidth(components, natural = tierWidth(components), ca
   return candidate;
 }
 
+// A space inside a list item can be part of a name. Prefer a complete
+// item on either side of a two-line break, preserving the separator.
+function subtitleLines(text, limit, font, parts) {
+  if (parts.length !== 2) return parts;
+  let best = Infinity;
+  for (const match of text.matchAll(/\s[·•|]\s+/gu)) {
+    const cut = match.index + match[0].length;
+    const lines = [text.slice(0, cut), text.slice(cut)];
+    const width = Math.max(...lines.map(line => cardTextWidth(line, font)));
+    if (width <= limit && width < best && lines[1]) {
+      best = width;
+      parts = lines;
+    }
+  }
+  return parts;
+}
+
 // Keep each row's edit anchor at the centre of its wrapped lines. Grow
 // the card before assigning ports, so captions and frames see its final size.
 export function stackCardRows(card, title = fonts.labelPreferred) {
@@ -105,7 +122,9 @@ export function stackCardRows(card, title = fonts.labelPreferred) {
   let y = 8;
   for (const [key, row] of Object.entries(layout.rows)) {
     const font = key === 'title' ? title : key === 'tag' ? fonts.tagPreferred : fonts.sublabelPreferred;
-    const parts = balancedLines(row.text, row.limit - 4, font);
+    const limit = row.limit - 4;
+    const lines = balancedLines(row.text, limit, font);
+    const parts = key === 'sublabel' ? subtitleLines(row.text, limit, font, lines) : lines;
     const leading = Math.ceil(font * 1.45);
     const width = Math.max(...parts.map(line => cardTextWidth(line, font)));
     y += Math.max(leading, key === 'title' ? 20 : 15);

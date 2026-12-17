@@ -147,6 +147,19 @@ test('a frame title leaves room beside a vertical route even when its mask alrea
   for (const segment of segments) assert.ok(segmentRectClearance(segment, title) >= 14);
 });
 
+test('a free title rail recovers its left inset after the blocking route moves', () => {
+  const { slideTitleOffRoutes } = createBoundaryLayout({ enforcesBoundaryTitleComposition: true, whollyInferred: true });
+  const frame = { x: 30, y: 0, width: 460, height: 160 };
+  const title = { x: 34, y: 4, width: 90, height: 16 };
+  const scene = { boxes: new Map(), connectionLabels: [] };
+  for (const x of [80, 240]) {
+    const entry = { start: [x, -20], end: [x, 50] };
+    slideTitleOffRoutes(frame, title, [], { ...scene, titleRouteSegments: [entry] });
+    assert.ok(segmentRectClearance(entry, title) >= 16);
+  }
+  assert.equal(title.x, frame.x + 4);
+});
+
 test('a previously shifted frame title can wrap into a tight slot at the left inset', () => {
   const { slideTitleOffRoutes } = createBoundaryLayout({ enforcesBoundaryTitleComposition: true, whollyInferred: true });
   const frame = { x: 10, y: 0, width: 210, height: 160, memberTop: 30, label: 'Primary region Storage service' };

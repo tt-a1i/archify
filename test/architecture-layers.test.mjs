@@ -17,7 +17,7 @@ import {
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
 import { compactTierWidth, labelStation, tierCards, tierWidth } from '../archify/renderers/architecture/layered-text.mjs';
-import { frameBounds, rectContains } from '../archify/renderers/architecture/architecture-boundaries.mjs';
+import { frameBounds, measureBoundaryTitle, rectContains } from '../archify/renderers/architecture/architecture-boundaries.mjs';
 import { runRendererInProcess } from './helpers/cli.mjs';
 
 const renderer = fileURLToPath(new URL('../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
@@ -96,6 +96,10 @@ function assertNoCrossings(connections) {
   assert.deepEqual(measuredCrossingPairs(routes), []);
 }
 
+function legendRowCount(svg) {
+  return new Set([...svg.matchAll(/data-legend-baseline="([^"]+)"/g)].map(m => m[1])).size;
+}
+
 test('an entry chain and several local callers fit beside a framed service tree', async t => {
   const main = { variant: 'emphasis' };
   const { viewBox: [width, height], connections } = await layout(t, [
@@ -107,6 +111,99 @@ test('an entry chain and several local callers fit beside a framed service tree'
   ]);
   assert.ok(width > height && height <= 740, `${width} × ${height}`);
   assertNoCrossings(connections);
+});
+
+test('a narrow tree with independent callers fits across the screen with one legend row', async t => {
+  const { nodes, edges, viewBox: [width, height], svg } = await renderShowcase(t, {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Shared access', quality_profile: 'showcase' },
+    components: [
+      ['web', 'frontend'], ['bot', 'external'], ['http'], ['rpc'], ['access', 'security'],
+      ['search'], ['roles', 'database'], ['catalog', 'database'],
+    ].map(([id, type = 'backend']) => ({ id, type, label: id, sublabel: 'Read data' })),
+    boundaries: [
+      { kind: 'region', label: 'Application server', wraps: ['http', 'rpc', 'access', 'search'] },
+      { kind: 'region', label: 'Storage', wraps: ['roles', 'catalog'] },
+    ],
+    connections: [
+      ['web', 'http'], ['bot', 'rpc'], ['http', 'access'], ['rpc', 'access'],
+      ['access', 'roles'], ['access', 'search'], ['search', 'catalog'],
+    ].map(([from, to]) => ({ from, to, label: 'Request' })),
+  });
+  assert.ok(width > height && height <= 820 - 160, `${width} × ${height}`);
+  const x = id => nodes.find(n => n.id === id).x;
+  assert.ok(x('web') < x('http') && x('bot') < x('rpc') && x('search') < x('catalog'));
+  assert.equal(legendRowCount(svg), 1);
+  assertNoCrossings(edges);
+});
+
+test('a wrapped legend can justify a wider layout even for a short service tree', async t => {
+  const { svg, edges } = await renderShowcase(t, {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Lookup', quality_profile: 'showcase', legend: { mode: 'all' } },
+    components: [
+      ['cli', 'frontend'], ['api', 'backend'], ['auth', 'security'], ['file', 'database'], ['filter', 'external'],
+    ].map(([id, type]) => ({ id, type, label: id, sublabel: 'Service' })),
+    connections: [['cli', 'api'], ['api', 'auth'], ['api', 'file'], ['api', 'filter']]
+      .map(([from, to]) => ({ from, to, label: 'Read' })),
+  });
+  assert.equal(legendRowCount(svg), 1);
+  assertNoCrossings(edges);
+});
+
+test('a branch with a shared state and a reply uses the middle columns for work', async t => {
+  const main = { variant: 'emphasis' };
+  const { components, connections, viewBox: [width, height] } = await layout(t, [
+    ['frontend', ['user', 'app']], ['backend', ['read', 'parse', 'plan', 'verify', 'apply']],
+    ['external', ['cache', 'export']], ['database', ['log', 'state'], 'Stored records'],
+  ], [
+    ['user', 'app', main], ['app', 'read', main], ['read', 'parse', main], ['parse', 'state', main],
+    ['app', 'plan', main], ['plan', 'verify', main], ['verify', 'apply', main], ['apply', 'export', main],
+    ['apply', 'cache'], ['apply', 'log'], ['apply', 'state', main], ['state', 'apply'],
+  ], ['Load', 'Process', 'Save']);
+  assertNoCrossings(connections);
+  assert.ok(height <= 740 && width > height);
+  assert.ok(components.some(c => c.x > width / 4 && c.x + c.width < 3 * width / 4 && c.y > height / 4
+    && c.y + c.height < 3 * height / 4));
+  for (const { from, to, points } of connections) {
+    const hasReply = connections.some(edge => edge.from === to && edge.to === from);
+    assert.ok(points.length <= (hasReply ? 2 : 4), from + ' to ' + to);
+    for (const { start, end } of polylineSegments(points)) {
+      assert.ok(Math.abs(end[0] - start[0]) < width / 2 && Math.abs(end[1] - start[1]) < height / 2);
+    }
+  }
+});
+
+test('a return to the main caller keeps the entry on the left and the runtime path clear', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, components, connections } = await layout(t, [
+    ['frontend', ['app', 'bot']], ['backend', ['jobs', 'pool', 'join'], 'Batch service'],
+    ['backend', ['session', 'proxy', 'worker', 'report']], ['database', ['disk'], 'Storage'],
+  ], [
+    ['app', 'jobs', main], ['bot', 'jobs'], ['app', 'session'], ['session', 'proxy'],
+    ['jobs', 'pool', main], ['pool', 'proxy', main], ['proxy', 'worker', main], ['worker', 'proxy'],
+    ['proxy', 'pool'], ['pool', 'join', main], ['join', 'report', main], ['report', 'disk', main], ['join', 'app'],
+  ], ['Request', 'Process', 'Save']);
+  assert.equal(cards.app.x, Math.min(...components.map(c => c.x)));
+  assert.ok(cards.app.x < cards.jobs.x);
+  assertNoCrossings(connections);
+  for (const edge of connections.filter(c => ['pool', 'join', 'report'].includes(c.to) && c.variant === 'emphasis')) {
+    assert.ok(edge.points.length <= 3, edge.from + ' to ' + edge.to);
+  }
+});
+
+test('a store shared by callers and a service sits clear of the service feedback loop', async t => {
+  const main = { variant: 'emphasis' };
+  const { connections, viewBox } = await layout(t, [
+    ['frontend', ['web', 'cli'], 'Clients'], ['backend', ['api', 'run', 'events', 'view', 'worker'], 'Services'],
+    ['database', ['data', 'repo'], 'Storage'], ['external', ['shell']],
+  ], [
+    ['web', 'api', main], ['web', 'run'], ['cli', 'api'], ['cli', 'data'], ['api', 'repo'],
+    ['api', 'data', main], ['api', 'events', main], ['api', 'view'], ['data', 'view'],
+    ['view', 'events', main], ['events', 'web', main], ['run', 'worker'], ['run', 'shell'],
+  ], ['Request', 'Create', 'Read']);
+  assertNoCrossings(connections);
+  assert.ok(viewBox[1] <= 740);
 });
 
 test('parallel entry chains leave room for the service branches and legend on a laptop', async t => {
@@ -276,6 +373,29 @@ test('a horizontal bypass clears the top or bottom wall of a frame it enters', (
     const runs = polylineSegments(points).filter(s => s.start[1] === s.end[1]);
     assert.ok(runs.length && runs.every(s => segmentRectClearance(s, frame) >= 16));
   }
+});
+
+test('a shared frame uses a free inner lane instead of skimming the wall', () => {
+  const grid = tierGrid([['first', 'peer'], ['middle'], ['last']], 330, 144);
+  const frames = [{ label: 'Services', wraps: [...grid.boxes.keys()] }];
+  const edge = { from: 'last', to: 'first' };
+  const [frame] = frameBounds(frames, grid.boxes, { whollyInferred: true, enforcesBoundaryTitleComposition: true });
+  const { points } = routeLayers(grid, [edge], frames).pathFor(edge);
+  for (const [x] of points) assert.ok(x >= frame.x + 16 && x <= frame.x + frame.width - 16);
+});
+
+test('an elbow can change ports to keep the service title at its left inset', () => {
+  const grid = tierGrid([['caller', null, 'web'], ['disk', 'api', 'worker']], 330, 184);
+  const frames = [
+    { label: 'Clients', wraps: ['caller', 'web'] }, { label: 'Storage', wraps: ['disk'] },
+    { label: 'Services', wraps: ['api', 'worker'] },
+  ];
+  const edge = { from: 'caller', to: 'api', label: 'Read' };
+  const { points } = routeLayers(grid, [edge], frames).pathFor(edge);
+  const bounds = frameBounds(frames, grid.boxes, { whollyInferred: true, enforcesBoundaryTitleComposition: true });
+  const title = measureBoundaryTitle(bounds[2], 9);
+  assert.equal(points.length, 3);
+  assert.ok(polylineSegments(points).every(s => segmentRectClearance(s, title) >= 16));
 });
 
 test('opposite one-way captions share the open strip outside a service frame', async t => {
@@ -939,6 +1059,16 @@ test('compact tier candidate narrows cards with a few long CJK subtitles without
     const boxes = tierCards(brandedArch.components, brandedCompact);
     assert.ok(!boxes.get('api').channelRows.rows.title.parts, 'compact width must not force a new title wrap');
   }
+});
+
+test('two-line subtitles break between list entries before splitting a multiword name', () => {
+  const sublabel = 'Tools · Visual Studio · CI';
+  const card = { id: 'tools', type: 'backend', label: 'Editors', sublabel };
+  const row = tierCards([card], 192).get(card.id).channelRows.rows.sublabel;
+  assert.equal(row.parts.length, 2);
+  assert.equal(row.parts.join(''), sublabel);
+  assert.ok(row.parts.some(line => line.includes('Visual Studio')));
+  assert.equal(row.length, null);
 });
 
 test('long titles and tags use available width, then grow the card without losing text', () => {
