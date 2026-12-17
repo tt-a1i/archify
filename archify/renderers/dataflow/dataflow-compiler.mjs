@@ -652,11 +652,14 @@ function compileAtRows(input, geometry, compareRows = false) {
     }, { capture: Boolean(template && discoverFixes) });
   }
 
-  function fits(candidate, baseline) {
+  function fits(candidate, baseline, crossing) {
     return candidate.width <= baseline.width && candidate.height <= baseline.height + 36
       && [...candidate.routes].every(([flow, route]) => {
         const prior = baseline.routes.get(flow);
-        return route.bends <= prior.bends && route.stretch <= Math.max(1.35, prior.stretch) + 0.0001;
+        // Spend one extra turn on the outside approach only for a clear grid.
+        const side = crossing?.get(flow)?.toSide;
+        const extra = !candidate.crossings && (side === 'left' || side === 'right') && route.bends === 3 ? 1 : 0;
+        return route.bends <= prior.bends + extra && route.stretch <= Math.max(1.35, prior.stretch) + 0.0001;
       });
   }
 
@@ -751,7 +754,7 @@ function compileAtRows(input, geometry, compareRows = false) {
           if ([...next].some(flow => !detached.has(flow))) return;
           if (!splitCorners && next.size >= detached.size && !(exchanges && improved)) return;
         }
-        if (fits(candidate, baseline) && candidate.crossings <= baseline.crossings
+        if (fits(candidate, baseline, crossing) && candidate.crossings <= baseline.crossings
           && [...candidate.routes].every(([flow, route]) => !hasPinnedFlowGeometry(flow)
             || JSON.stringify(route.points) === JSON.stringify(baseline.routes.get(flow).points))
           && candidate.mergedTurns <= baseline.mergedTurns

@@ -117,6 +117,11 @@ export function createDataflowRouting({
       }
       if (trackSides.has(flow)) {
         const { fromSide, toSide } = trackSides.get(flow);
+        if (toSide === 'left' || toSide === 'right') {
+          const x = end[0] + (toSide === 'right' ? gutterReach : -gutterReach);
+          const y = start[1] + (fromSide === 'top' ? -ENDPOINT_STUB : ENDPOINT_STUB);
+          return [[start[0], y], [x, y], [x, end[1]]];
+        }
         const y = outside?.over === flow ? Math.min(start[1], end[1]) - 18
           : channels?.has(flow) ? (start[1] + end[1]) / 2
           : fromSide === toSide ? bypassRail(start, end, fromSide)
@@ -415,14 +420,14 @@ export function createDataflowRouting({
     // Check nearby simple corridors before accepting a grid detour. Coordinate
     // thinning can discard an open two-bend corridor beside an occupied one.
     // Bound these candidates; the grid still handles routes around obstacles.
-    function compactCorridors(flow, frames, { railBounds, occupiedRails = [] } = {}) {
+    function compactCorridors(flow, frames, { railBounds, occupiedRails = [], end = pathFor(flow).points.at(-1) } = {}) {
       const { fromSide, toSide } = flowSides(flow);
       const axis = fromSide === 'right' && toSide === 'left' ? 0
         : fromSide === 'left' && toSide === 'right' ? 0
         : fromSide === 'bottom' && toSide === 'top' ? 1
         : fromSide === 'top' && toSide === 'bottom' ? 1 : -1;
       if (axis < 0) return [];
-      const [start, end] = [pathFor(flow).points[0], pathFor(flow).points.at(-1)];
+      const start = pathFor(flow).points[0];
       const low = Math.min(start[axis], end[axis]) + ENDPOINT_STUB;
       const high = Math.max(start[axis], end[axis]) - ENDPOINT_STUB;
       if (low > high) return [];
@@ -673,6 +678,50 @@ export function createDataflowRouting({
           const points = proposal.get(flow);
           pathCache.set(flow, { points, d: polylinePath(points) });
           automaticPorts.get(flow)[field] = field === 'from' ? points[0] : points.at(-1);
+        }
+      }
+
+      // The adjacent elbow pass can miss a bypass or a constrained
+      // inlet. Check the settled shafts before captions take the gap.
+      const fixedBounds = new Set(asArray(dataflow.nodes).filter(node => node.height !== undefined || node.yOffset !== undefined)
+        .map(node => node.id));
+      for (const group of groups.values()) {
+        const { side } = group[0];
+        if (group.length < 2 || (side !== 'left' && side !== 'right')) continue;
+        const inputs = group.filter(item => item.field === 'to').map(item => item.flow);
+        if (inputs.length < 2) continue;
+        const target = nodes.get(inputs[0].to);
+        const unbundled = inputs.filter(flow => pinned(flow) || fixedBounds.has(flow.from) || fixedBounds.has(flow.to)
+          || Math.abs(nodes.get(flow.from).stage - target.stage) !== 1);
+        if (!unbundled.length) continue;
+        const gap = stageGap(side === 'left' ? target.stage - 1 : target.stage);
+        const railBounds = [gap.left + layout.labelInset, gap.right - layout.labelInset];
+        for (const flow of inputs) {
+          const current = pathFor(flow).points;
+          if (current.length !== 4 || current[1][0] !== current[2][0] || pinned(flow)) continue;
+          const [, [x, y1], [, y2]] = current;
+          const occupiedRails = inputs.flatMap(other => other === flow ? [] : segmentsOf(pathFor(other).points)
+            .filter(({ start, end }) => start[0] === end[0] && Math.min(start[1], end[1]) < Math.max(y1, y2)
+              && Math.max(start[1], end[1]) > Math.min(y1, y2))
+            .map(({ start, end }) => ({ other, points: [start, end], clearance: 10 })));
+          if (!occupiedRails.some(rail => (unbundled.includes(flow) || unbundled.includes(rail.other))
+            && Math.abs(x - rail.points[0][0]) < rail.clearance)) continue;
+          // A supplied channel keeps the midpoint and skips port spread.
+          // Move only the free tip, respecting the same 16px corner gutter.
+          let end = current.at(-1);
+          const fixed = inputs.find(other => pinned(other) && pathFor(other).points.at(-1)[1] === end[1]);
+          if (fixed) {
+            const direction = Math.sign(y1 - pathFor(fixed).points[0][1]);
+            const y = target.cy + direction * Math.min(portSpacing, target.height / 2 - 16);
+            if (group.some(item => item.flow !== flow
+              && Math.abs(pathFor(item.flow).points.at(item.field === 'from' ? 0 : -1)[1] - y) < 10)) continue;
+            end = [end[0], y];
+          }
+          const points = compactCorridors(flow, portFrames, { railBounds, occupiedRails, end })
+            .sort((a, b) => Math.abs(b[1][0] - x) - Math.abs(a[1][0] - x))
+            .find(path => routable.every(other => other === flow
+              || intersectionCount(path, pathFor(other).points) <= intersectionCount(current, pathFor(other).points)));
+          if (points) pathCache.set(flow, { points, d: polylinePath(points) });
         }
       }
     }

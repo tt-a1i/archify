@@ -123,22 +123,30 @@ export function* verticalReturnPlans({ nodes, flows }, routes, retryPairs, outsi
   if (!retryPairs) yield { verticalPairs };
 }
 
-const linked = (flows, a, b) => flows.some(({ from, to }) =>
-  (a.id === from && b.id === to) || (b.id === from && a.id === to));
+const linked = (flows, a, b, directed = false) => flows.some(({ from, to }) =>
+  (a.id === from && b.id === to) || (!directed && b.id === from && a.id === to));
 
 // When both inputs feed both outputs, swapping rows simply moves the
 // crossing. Keep the straight connections and move the longer diagonal
-// into the gap between the rows. Independent pairs can still reorder.
+// into the gap between the rows. A diagonal skipping a stage can instead
+// pass around the aligned destination and enter the other from outside.
 export function crossingChannel({ rowPlan, boxes, routes }, previous) {
   if (!rowPlan) return;
   for (const [flow, peers] of rowPlan.crossedFlows) {
-    if (routes.get(flow).bends < 4 || previous?.has(flow)) continue;
+    if (previous?.has(flow)) continue;
     const a = boxes.get(flow.from), b = boxes.get(flow.to);
-    if (Math.abs(a.stage - b.stage) !== 1 || Math.abs(a.row - b.row) !== 1) continue;
+    const span = b.stage - a.stage;
+    const skip = Math.abs(span) > 1;
+    if (!span || Math.abs(a.row - b.row) !== 1 || (!skip && routes.get(flow).bends < 4)) continue;
     const opposite = peers.some(other => {
       const c = boxes.get(other.from), d = boxes.get(other.to);
-      return c.stage === a.stage && d.stage === b.stage && c.row === b.row && d.row === a.row
-        && linked(rowPlan.flows, a, d) && linked(rowPlan.flows, c, b);
+      return c.stage === b.stage - Math.sign(span) && d.stage === b.stage && c.row === b.row && d.row === a.row
+        // A return loop has its own shorter bypass. For a skip both
+        // producers must actually feed both destinations.
+        && linked(rowPlan.flows, a, d, skip) && linked(rowPlan.flows, c, b, skip);
+    });
+    if (opposite && skip) return new Map(previous).set(flow, {
+      fromSide: a.row < b.row ? 'top' : 'bottom', toSide: span > 0 ? 'right' : 'left',
     });
     if (opposite) return new Map(previous).set(flow, a.row < b.row
       ? { fromSide: 'bottom', toSide: 'top' } : { fromSide: 'top', toSide: 'bottom' });
@@ -200,6 +208,7 @@ export function separateChannelEnds(channels, nodes, ports, spacing) {
   for (const [flow, { fromSide, toSide }] of channels) {
     const a = nodes.get(flow.from), b = nodes.get(flow.to);
     for (const [field, node, other, side] of [['from', a, b, fromSide], ['to', b, a, toSide]]) {
+      if (side === 'left' || side === 'right') continue;
       const key = node.stage + '/' + Math.min(a.row, b.row);
       if (!ends.has(key)) ends.set(key, []);
       ends.get(key).push({ flow, field, node, other, side });
