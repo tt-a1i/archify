@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
 import { edgeCaptionBox } from '../archify/renderers/shared/wrapped-lines.mjs';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
 import {
@@ -408,6 +409,89 @@ function captionBounds({ label, x, y }) {
   return { top: rect.y, bottom: rect.y + rect.height };
 }
 
+function compileAligned(workflow) {
+  const result = compileWorkflow({
+    workflow, twoDimensional: true, layoutFeedback: { alignHandoffs: true, balanceMargins: true },
+  });
+  assert.ok(result.ok, JSON.stringify(result.diagnostics));
+  assert.deepEqual(result.receipt.diagnostics, []);
+  return result;
+}
+
+test('a same-lane branch keeps the main handoff off the perimeter', () => {
+  const workflow = semanticHandoffs(
+    ['desk', 'local', 'local', 'desk', 'local', 'cloud', 'cloud', 'local', 'desk', 'cloud'],
+    [[0, 1], [1, 2], [2, 7], [2, 3], [3, 4], [4, 8], [4, 5], [5, 6], [5, 9]],
+  );
+  workflow.mainPath = workflow.nodes.slice(0, 7).map(node => node.id);
+  const captions = ['任务编号', '生成成功', '个人目标', '外部目标', '批准', '已变更', '一致', '全部确认', '部分失败'];
+  workflow.edges.forEach((edge, i) => Object.assign(edge, { id: 'e' + i, label: captions[i] }));
+  for (const compile of [compileSuccessfully, compileAligned]) {
+    const { svg, receipt } = compile(workflow);
+    const review = receipt.nodes.find(node => node.id === 'n3');
+    const check = receipt.nodes.find(node => node.id === 'n4');
+    const approval = receipt.edges.find(edge => edge.to === check.id);
+    const local = ([x, y]) => x >= review.x && x <= check.x + check.width
+      && y >= review.y + review.height / 2 && y <= check.y + check.height / 2;
+    assert.ok(approval.points.every(local), 'approval must not wrap around the first step or approach from below');
+    const skip = captionBounds(receipt.labels.find(label => label.label === '部分失败'));
+    const last = laneFrames(svg).at(-1);
+    // Include a pixel for the two outline strokes.
+    assert.ok(skip.top >= last.top + 9 || skip.bottom <= last.top - 9);
+  }
+});
+
+function branchedPath(lanes, pathLength, branches) {
+  const links = Array.from({ length: pathLength - 1 }, (_, i) => [i, i + 1]);
+  const workflow = semanticHandoffs(lanes, [...links, ...branches]);
+  workflow.mainPath = workflow.nodes.slice(0, pathLength).map(node => node.id);
+  for (const edge of workflow.edges) edge.label = 'send';
+  return workflow;
+}
+
+test('early exits use available columns near their parents before later main-path visits', () => {
+  const workflow = branchedPath(
+    ['a', 'b', 'b', 'c', 'c', 'd', 'd', 'a', 'a', 'd', 'd'], 8, [[1, 8], [2, 9], [2, 10]],
+  );
+  const { nodes, edges } = compileAligned(workflow).receipt;
+  const col = i => nodes.find(node => node.id === 'n' + i).col;
+  assert.ok(col(8) < col(7) && Math.abs(col(8) - col(1)) <= 1);
+  // A second exit can use the slot to the left when the next column
+  // on the right is already occupied by the main path.
+  for (const i of [9, 10]) assert.ok(col(i) < col(5) && Math.abs(col(i) - col(2)) <= 1);
+  const [x, y] = edges.find(edge => edge.to === 'n2').points.at(-1);
+  for (const edge of edges.filter(edge => edge.from === 'n2')) {
+    const [u, v] = edge.points[0];
+    assert.ok(Math.hypot(u - x, v - y) >= 14, 'leave room beside the incoming arrow');
+  }
+});
+
+test('a return to the previous lane clears the card above a wide handoff label', () => {
+  const workflow = branchedPath(['a', 'b', 'b', 'c', 'c', 'd', 'd', 'a', 'c'], 8, [[5, 8]]);
+  workflow.edges[4].label = '看过全部处理结果';
+  const { nodes, edges } = compileAligned(workflow).receipt;
+  const card = nodes.find(node => node.id === 'n4');
+  const { points } = edges.find(edge => edge.to === 'n8');
+  for (const [i, end] of points.slice(1).entries()) {
+    assert.ok(segmentRectClearance({ start: points[i], end }, card) >= 14);
+  }
+});
+
+test('branches that rejoin the main path preserve parent order in a shared lane', () => {
+  const workflow = branchedPath(['a', 'b', 'b', 'c', 'a', 'c'], 5, [[1, 5], [5, 4]]);
+  const { nodes } = compileAligned(workflow).receipt;
+  const x = i => nodes.find(node => node.id === 'n' + i).x;
+  assert.ok(x(1) < x(2) && x(5) < x(3));
+});
+
+test('an outer bottom track leaves the legend heading a full line of clearance', () => {
+  const workflow = branchedPath(['a', 'b', 'b', 'a', 'a'], 4, [[1, 4]]);
+  const { svg, receipt: { edges } } = compileAligned(workflow);
+  const title = svg.match(/<g data-legend=""[^>]*>\s*<text [^>]*y="([\d.]+)"[^>]*font-size="([\d.]+)"/);
+  const bottom = Math.max(...edges.flatMap(edge => edge.points.map(([, y]) => y)));
+  assert.ok(Number(title[1]) - Number(title[2]) - bottom >= 16);
+});
+
 test('branch and handoff pills clear both ordinary and inset exception lane borders', () => {
   const workflow = semanticHandoffs(['desk', 'desk', 'desk', 'desk', 'exit'],
     [[0, 1], [1, 2], [0, 3], [2, 4]]);
@@ -494,6 +578,20 @@ test('automatic compilation folds long runs when even the compact captions excee
       const [a, b, c] = points.slice(i - 1, i + 2);
       assert.ok(b.every((value, axis) => (value - a[axis]) * (c[axis] - value) >= 0), 'route doubles back');
     }
+  }
+});
+
+test('standalone wide folds preserve reading order on a lane revisit and still fold forward runs', () => {
+  for (const revisit of [true, false]) {
+    const lanes = Array.from({ length: 10 }, (_, i) => i < 5 || (revisit && i === 9) ? 'a' : 'b');
+    const workflow = semanticHandoffs(lanes, lanes.slice(1).map((_, i) => [i, i + 1]));
+    workflow.mainPath = workflow.nodes.map(node => node.id);
+    const { nodes, viewBox } = compileSuccessfully(workflow, 'standard').receipt;
+    const path = workflow.mainPath.map(id => nodes.find(node => node.id === id));
+    const center = node => node.x + node.width / 2;
+    assert.ok(path.slice(1).every((node, i) => center(node) > center(path[i])
+      || (center(node) === center(path[i]) && node.y > path[i].y)));
+    if (!revisit) assert.ok(viewBox[0] <= 1240 && path[0].y < path[4].y);
   }
 });
 

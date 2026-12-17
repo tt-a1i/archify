@@ -134,7 +134,21 @@ function dependencyOrder(incoming) {
   return order;
 }
 
-export function rankWorkflow({ nodes, edges, phases = [], mainPath = [] }, alignHandoffs = false) {
+// The spine gets first choice of columns. Its last visit to a lane must
+// not push an earlier exit past every free slot beside its parent.
+function branchColumn(used, target, { returnsToLane, allowEarlier }) {
+  // Offset a branch going back to the previous lane so it does not
+  // reverse along the incoming handoff.
+  let distance = returnsToLane ? 1 : 0;
+  while (used.has(target + distance)) {
+    // Only a terminal can move left without reversing its continuation.
+    if (allowEarlier && distance <= target && !used.has(target - distance)) return target - distance;
+    distance++;
+  }
+  return target + distance;
+}
+
+export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath = [] }, alignHandoffs = false) {
   const byId = new Map(nodes.map(node => [node.id, node]));
   const columns = new Map();
   const membership = new Map();
@@ -151,11 +165,30 @@ export function rankWorkflow({ nodes, edges, phases = [], mainPath = [] }, align
       membership.set(id, phase);
     }
   }
-  const spine = new Set(mainPath);
   // Index once so a long spine with many side branches and phases
   // does not rescan the whole graph for each new rank.
+  const spine = new Map(mainPath.map((id, i) => [id, byId.get(mainPath[i - 1])]));
   const incoming = new Map(nodes.map(node => [node.id, []]));
-  for (const edge of edges) if (edge.role !== 'return') incoming.get(edge.to)?.push(edge.from);
+  const sources = new Set();
+  for (const edge of edges) {
+    sources.add(edge.from);
+    if (edge.role !== 'return') incoming.get(edge.to)?.push(edge.from);
+  }
+  const laneIndex = new Map(lanes.map((lane, i) => [lane.id, i]));
+  const branchParents = new Map();
+  const localForks = new Set();
+  const branchLanes = new Map();
+  if (spine.size && !phases.length) {
+    for (const [id, parents] of incoming) {
+      if (spine.has(id) || parents.length !== 1 || !spine.has(parents[0])) continue;
+      const parent = byId.get(parents[0]);
+      if (!parent) continue;
+      const { lane } = byId.get(id);
+      branchParents.set(id, parent);
+      if (parent.lane === lane) localForks.add(parent.id);
+      if (!branchLanes.has(lane)) branchLanes.set(lane, new Set());
+    }
+  }
   const order = phases.length || spine.size
     ? new Set([...mainPath, ...edges.flatMap(edge => [edge.from, edge.to]), ...byId.keys()])
     : dependencyOrder(incoming);
@@ -177,10 +210,30 @@ export function rankWorkflow({ nodes, edges, phases = [], mainPath = [] }, align
         // cursor still advances every same-lane dependency, and a later
         // phase cannot move back into the preceding phase.
         target = Math.max(spine.has(id) ? end : start, ...incoming.get(id).map(from => columns.get(from) ?? start));
+        const prior = spine.get(id);
+        if (branchParents.size && prior && prior.lane !== node.lane) {
+          // Keep a side exit beside the fork when the path comes back.
+          if (localForks.has(prior.id)) next.set(prior.lane, columns.get(prior.id) + 2);
+          // Leave a shaft beside the main path if a branch can occupy
+          // the handoff column in an intervening lane.
+          const a = laneIndex.get(prior.lane), b = laneIndex.get(node.lane);
+          for (let i = Math.min(a, b) + 1; i < Math.max(a, b); i++) {
+            if (!branchLanes.has(lanes[i].id)) continue;
+            target++;
+            break;
+          }
+        }
       }
-      const col = Math.max(next.get(node.lane) ?? start, target);
+      const parent = branchParents.get(id);
+      const used = branchLanes.get(node.lane);
+      const cursor = next.get(node.lane) ?? start;
+      const col = parent ? branchColumn(used, target, {
+        returnsToLane: alignHandoffs && spine.get(parent.id)?.lane === node.lane,
+        allowEarlier: alignHandoffs && parent.lane !== node.lane && !sources.has(id),
+      }) : Math.max(cursor, target);
+      used?.add(col);
       columns.set(id, col);
-      next.set(node.lane, col + 1);
+      next.set(node.lane, Math.max(cursor, col + 1));
       end = Math.max(end, col);
     }
     start = end + 1;

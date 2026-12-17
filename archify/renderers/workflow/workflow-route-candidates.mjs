@@ -1163,6 +1163,13 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     const pointOn = (labelSegment) => {
       const point = labelPoint({ ...edge, labelSegment }, points);
       if (points[labelSegment][0] === points[labelSegment + 1][0]) point[1] += 10;
+      else if (layout.automaticSpacing && !layout.columnFrames && nodes.get(edge.from).lane === nodes.get(edge.to).lane) {
+        // On a skip above the row, leave room for both the frame and
+        // pill strokes while keeping the mask at least 4px off its line.
+        const rect = captionBox(edge, point);
+        const inset = laneTop(nodes.get(edge.from).lane) + LANE_LABEL_GAP + 2 - rect.y;
+        if (inset > 0 && rect.y + rect.height + inset <= points[labelSegment][1] - 4) point[1] += inset;
+      }
       return point;
     };
     // The longest horizontal run is the preferred home, but a run shorter than
