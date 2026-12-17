@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
 import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
-import { collectAmbiguousCorridors, properSegmentIntersection, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
+import { collectAmbiguousCorridors, polylineSegments, properSegmentIntersection, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 import { connectorPathSegments } from '../archify/renderers/shared/connector-style.mjs';
 import { prepareCrossingPath, visibleCrossings } from '../archify/renderers/shared/route-crossings.mjs';
 import { failedDiagnostic, renderedArrowheadMasks, fastShowcase } from './helpers/showcase-validation.mjs';
@@ -212,6 +212,41 @@ function assertSeparateTracks(paths, edges, maxCrossings = 1) {
   }
   assert.ok(crossings <= maxCrossings, `${crossings} crossings in the grid`);
 }
+
+test('a multi-stage transfer stays between its siblings at either end of a shared face', () => {
+  const nodes = [['user', 0, 2], ['write', 1, 1], ['store', 2, 1], ['stars', 2, 3], ['filter', 3, 2], ['single', 3, 1]];
+  const edges = [
+    ['store', 'filter', '按时间排序', { variant: 'emphasis' }], ['store', 'single', '指定编号'],
+    ['user', 'filter', '用户与角色'], ['user', 'single', '当前用户'], ['user', 'stars', '用户编号'], ['write', 'store', '有效记录'],
+  ];
+  for (const reverse of [false, true]) {
+    const flows = reverse ? edges.map(([from, to, ...rest]) => [to, from, ...rest]) : edges;
+    const paths = routeGrid(nodes, flows, ['Input', 'Validation', 'Storage', 'Access']);
+    const [sorted, , roles, current, id] = reverse ? paths.map(path => path.reverse()) : paths;
+    assertSeparateTracks([current, roles, id], [edges[3], edges[2], edges[4]], 0);
+    assert.ok(roles[0][1] - current[0][1] >= 10 && id[0][1] - roles[0][1] >= 10);
+    assert.equal(roles.length, 2, 'the open row needs no detour');
+    for (const { start: a, end: b } of polylineSegments(sorted)) for (const { start: c, end: d } of polylineSegments(current)) {
+      const axis = a[0] === b[0] ? 0 : 1;
+      const along = 1 - axis;
+      if (c[axis] !== d[axis]) continue;
+      if (Math.max(a[along], b[along]) <= Math.min(c[along], d[along])
+        || Math.max(c[along], d[along]) <= Math.min(a[along], b[along])) continue;
+      assert.ok(Math.abs(a[axis] - c[axis]) >= 10, 'parallel portions of the crossing routes stay apart');
+    }
+  }
+});
+
+test('same-row destinations use the order of their approach tracks on either side of the source', () => {
+  const nodes = [['source', 0, 1], ['gate', 1, 4], ['level', 2, 1], ['near', 3, 2], ['far', 4, 2]];
+  const edges = ['level', 'near', 'far'].map(to => ['source', to, 'Data']);
+  for (const reverse of [false, true]) {
+    const grid = reverse ? nodes.map(([id, stage, row]) => [id, 4 - stage, row]) : nodes;
+    const paths = routeGrid(grid, edges, ['A', 'B', 'C', 'D', 'E']);
+    assertSeparateTracks(paths, edges, 0);
+    assert.equal(paths[0].length, 2, 'preserve the straight transfer while sorting the bypasses');
+  }
+});
 
 test('two automatic fans in one gutter keep their turns distinct without adding detours', () => {
   const diagram = {

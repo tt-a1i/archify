@@ -147,11 +147,11 @@ export function crossingChannel({ rowPlan, boxes, routes }, previous) {
 
 // Free the horizontal faces displaced by a diagonal between busy rows.
 // First restore four-turn bridges, then make room for detached captions.
-export function interRowChannels(dataflow, routes, detached, previous) {
+export function interRowChannels(dataflow, { routes, crossedFlows }, detached, previous) {
   const nodes = new Map(dataflow.nodes.map(node => [node.id, node]));
   const horizontal = new Map();
   const reserved = new Set();
-  const key = (node, other) => node.id + '\0' + other.stage;
+  const key = (node, other) => node.id + '\0' + Math.sign(other.stage - node.stage);
   const gap = (a, b) => Math.min(a.stage, b.stage) + '/' + Math.min(a.row, b.row);
   for (const [flow, route] of routes) {
     const a = nodes.get(flow.from), b = nodes.get(flow.to);
@@ -162,7 +162,11 @@ export function interRowChannels(dataflow, routes, detached, previous) {
     reserved.add(flow.from + '\0' + route.sides.fromSide);
     reserved.add(flow.to + '\0' + route.sides.toSide);
     if (hasPinnedFlowGeometry(flow)) continue;
-    if (a.row !== b.row || Math.abs(a.stage - b.stage) !== 1) continue;
+    if (a.row !== b.row || a.stage === b.stage) continue;
+    // A long bridge shares its facing ports with adjacent diagonals.
+    // Only repair sibling crossings here. Other conflicts need the row search.
+    if (Math.abs(a.stage - b.stage) > 1 && (route.bends < 4
+      || !crossedFlows.get(flow)?.every(peer => peer.from === flow.from || peer.to === flow.to))) continue;
     if (detached && !detached.has(flow)) continue;
     for (const id of [key(a, b), key(b, a)]) horizontal.set(id, Math.max(horizontal.get(id) ?? 0, route.bends));
   }

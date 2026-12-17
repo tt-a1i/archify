@@ -753,7 +753,7 @@ function compileAtRows(input, geometry, compareRows = false) {
     }
     if (baseline.contested || baseline.mergedTurns) consider();
     if (baseline.crossings && baseline.bends >= 4) {
-      const channels = interRowChannels(dataflow, baseline.routes);
+      const channels = interRowChannels(dataflow, baseline);
       if (channels.size) consider({ channels });
       const crossing = automaticTracks && crossingChannel(baseline, portPlan.channels);
       if (crossing) consider({ crossing });
@@ -768,14 +768,14 @@ function compileAtRows(input, geometry, compareRows = false) {
             && baseline.boxes.get(flow.from).cy === baseline.boxes.get(flow.to).cy) jogs.add(flow);
         }
         if (jogs.size) {
-          const channels = interRowChannels(dataflow, baseline.routes, jogs);
+          const channels = interRowChannels(dataflow, baseline, jogs);
           if (channels.size) consider({ channels });
         }
       }
       const initial = baseline;
       const detached = detachedFlowLabels(baseline.routes);
       if (detached.size) {
-        const channels = interRowChannels(dataflow, baseline.routes, detached, portPlan.channels);
+        const channels = interRowChannels(dataflow, baseline, detached, portPlan.channels);
         if (channels.size > (portPlan.channels?.size ?? 0)) consider({ channels, detached });
         // Two diagonals can flank the same caption. If moving both
         // crosses a longer transfer, try freeing just one side.
