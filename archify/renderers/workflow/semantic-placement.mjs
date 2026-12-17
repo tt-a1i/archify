@@ -136,7 +136,9 @@ function dependencyOrder(incoming) {
 
 // The spine gets first choice of columns. Its last visit to a lane must
 // not push an earlier exit past every free slot beside its parent.
-function branchColumn(used, target, { returnsToLane, allowEarlier }) {
+function branchColumn(used, target, { returnsToLane, allowEarlier, exitColumn }) {
+  // A terminal exception has no continuation to push right.
+  if (exitColumn !== undefined && !used.has(exitColumn)) return exitColumn;
   // Offset a branch going back to the previous lane so it does not
   // reverse along the incoming handoff.
   let distance = returnsToLane ? 1 : 0;
@@ -178,15 +180,37 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
   const branchParents = new Map();
   const localForks = new Set();
   const branchLanes = new Map();
+  const splitHandoffs = new Set();
+  const exceptionLeaves = new Set();
   if (spine.size && !phases.length) {
     for (const [id, parents] of incoming) {
-      if (spine.has(id) || parents.length !== 1 || !spine.has(parents[0])) continue;
+      if (spine.has(id) || parents.length !== 1) continue;
       const parent = byId.get(parents[0]);
       if (!parent) continue;
       const { lane } = byId.get(id);
+      if (parent.lane !== lane && !sources.has(id) && lanes[laneIndex.get(lane)]?.variant === 'exception') {
+        exceptionLeaves.add(id);
+      } else if (!spine.has(parent.id)) continue;
       branchParents.set(id, parent);
       if (parent.lane === lane) localForks.add(parent.id);
       if (!branchLanes.has(lane)) branchLanes.set(lane, new Set());
+    }
+    // Two paths enter the same lane and rejoin above it. Put the longer
+    // branch under the fork and the short path between its two steps.
+    if (alignHandoffs) {
+      for (const [join, step] of spine) {
+        const fork = spine.get(step?.id);
+        if (!fork || laneIndex.get(fork.lane) >= laneIndex.get(step.lane)
+            || laneIndex.get(byId.get(join)?.lane) >= laneIndex.get(step.lane)) continue;
+        for (const end of incoming.get(join) ?? []) {
+          if (spine.has(end) || byId.get(end)?.lane !== step.lane) continue;
+          if (incoming.get(end).some(id => branchParents.get(id) === fork && byId.get(id).lane === step.lane)) {
+            splitHandoffs.add(step.id);
+            splitHandoffs.add(join);
+            break;
+          }
+        }
+      }
     }
   }
   const order = phases.length || spine.size
@@ -214,6 +238,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         if (branchParents.size && prior && prior.lane !== node.lane) {
           // Keep a side exit beside the fork when the path comes back.
           if (localForks.has(prior.id)) next.set(prior.lane, columns.get(prior.id) + 2);
+          if (splitHandoffs.has(id)) target = Math.max(target, columns.get(prior.id) + 1);
           // Leave a shaft beside the main path if a branch can occupy
           // the handoff column in an intervening lane.
           const a = laneIndex.get(prior.lane), b = laneIndex.get(node.lane);
@@ -228,6 +253,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       const used = branchLanes.get(node.lane);
       const cursor = next.get(node.lane) ?? start;
       const col = parent ? branchColumn(used, target, {
+        exitColumn: exceptionLeaves.has(id) ? columns.get(parent.id) : undefined,
         returnsToLane: alignHandoffs && spine.get(parent.id)?.lane === node.lane,
         allowEarlier: alignHandoffs && parent.lane !== node.lane && !sources.has(id),
       }) : Math.max(cursor, target);

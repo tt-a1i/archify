@@ -270,7 +270,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       if (!readableCandidateIsFeasible(relation, points, a, b, fromSide, toSide)) return;
       const cost = readableCandidateCost(relation, points, -1, fromSide, toSide);
       if (cost.properCrossingCount || cost.sharedCorridorPx || cost.unrelatedBendContactCount
-        || cost.labelRouteClearanceDeficit || cost.laterArrivalBlockCount || cost.oppositeParallelDeficit) return;
+        || cost.labelRouteClearanceDeficit || cost.laterArrivalBlockCount || cost.parallelTrackDeficit) return;
       return { points, fromSide, toSide };
     }
     const primary = plan(edge, from, to, -direction * gap / 2);
@@ -1045,7 +1045,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
             naturalFromSide, naturalToSide);
           if (cost.properCrossingCount || cost.sharedCorridorPx || cost.unrelatedBendContactCount) continue;
           plans.push({ points, fromSide: side, toSide: side, cost });
-          if (!cost.labelRouteClearanceDeficit && !cost.oppositeParallelDeficit) continue tracks;
+          if (!cost.labelRouteClearanceDeficit && !cost.parallelTrackDeficit) continue tracks;
         }
       }
     }

@@ -35,7 +35,7 @@ const READABLE_CANDIDATE_COST_PRIORITY = Object.freeze([
   'laterArrivalBlockCount',
   'automaticForwardReversePx',
   'labelRouteClearanceDeficit',
-  'oppositeParallelDeficit',
+  'parallelTrackDeficit',
   'interiorPreferred28Deficit',
   'excessiveVerticalTravelPx',
   'bendCount',
@@ -116,10 +116,9 @@ export function properAxisCrossing(a, b, c, d) {
     && y < Math.max(vertical[0][1], vertical[1][1]) - 0.0001;
 }
 
-// Prefer a clear existing track for long, close counterflow. This is only a
-// candidate preference: same-direction trunks and short endpoint runs stay
-// under the existing route contracts, and authored geometry is never edited.
-function longCounterflowDeficit(points, otherPoints) {
+// Two interior shafts share a column gap regardless of their directions.
+// Keep the existing counterflow rule for short stubs and horizontal runs.
+function parallelDeficit(points, otherPoints, columnTracks) {
   const left = normalizeRoutePoints(points);
   const right = normalizeRoutePoints(otherPoints);
   let worst = 0;
@@ -131,12 +130,14 @@ function longCounterflowDeficit(points, otherPoints) {
         && Math.abs(right[b][0] - right[b - 1][0]) <= 0.0001;
       if (!horizontal && !vertical) continue;
       const axis = horizontal ? 0 : 1;
-      if ((left[a][axis] - left[a - 1][axis]) * (right[b][axis] - right[b - 1][axis]) >= 0) continue;
+      const shafts = columnTracks && vertical && a > 1 && a < left.length - 1 && b > 1 && b < right.length - 1;
+      if (!shafts && (left[a][axis] - left[a - 1][axis]) * (right[b][axis] - right[b - 1][axis]) >= 0) continue;
+      const pitch = shafts ? TRACK_PITCH_PX : 8;
       const gap = Math.abs(left[a][1 - axis] - right[b][1 - axis]);
-      if (gap <= 0.0001 || gap >= 8) continue;
+      if (gap <= 0.0001 || gap >= pitch) continue;
       const overlap = Math.min(Math.max(left[a][axis], left[a - 1][axis]), Math.max(right[b][axis], right[b - 1][axis]))
         - Math.max(Math.min(left[a][axis], left[a - 1][axis]), Math.min(right[b][axis], right[b - 1][axis]));
-      worst = Math.max(worst, Math.max(0, overlap - 24) * (8 - gap));
+      worst = Math.max(worst, Math.max(0, overlap - (shafts ? 0 : 24)) * (pitch - gap));
     }
   }
   return worst;
@@ -157,6 +158,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     autoHeight, laneHeight, laneTop, workflowLegendRects, nodes, workflowCompositionFrames,
     workflowSceneLabelObstacles, gapYBetween,
   } = scene;
+  const outsideRight = layout.laneX + layout.laneW + (layout.automaticSpacing ? HARD_ROUTE_RHYTHM.interior : 12);
 
   function routeClearsUnrelatedNodes(edge, points, clearance = 2) {
     const endpointIds = new Set([edge.from, edge.to]);
@@ -575,11 +577,11 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     let properCrossingCount = 0;
     let unrelatedBendContactCount = 0;
     let sharedCorridorPx = 0;
-    let oppositeParallelDeficit = 0;
+    let parallelTrackDeficit = 0;
     const extent = routeBounds(points);
     const nearbyRoutes = obstacleGrid.query({
-      minX: extent.minX - 8, minY: extent.minY - 8,
-      maxX: extent.maxX + 8, maxY: extent.maxY + 8,
+      minX: extent.minX - TRACK_PITCH_PX, minY: extent.minY - 8,
+      maxX: extent.maxX + TRACK_PITCH_PX, maxY: extent.maxY + 8,
     })
       .filter((item) => item.kind === 'route')
       .sort((left, right) => left.sequence - right.sequence);
@@ -592,7 +594,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
         unrelatedBendContactCount += polylineBendContacts(points, routed.points).length;
       }
       if (isReadableAutomaticRoute(edge)) {
-        oppositeParallelDeficit += longCounterflowDeficit(points, routed.points);
+        parallelTrackDeficit += parallelDeficit(points, routed.points, layout.automaticSpacing && !layout.nodeOffsets);
       }
       sharedCorridorPx += collectAmbiguousCorridors({
         routedRelations: [{ relation: edge, points }, { relation: otherEdge, points: routed.points }],
@@ -618,7 +620,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
         }
       }
     }
-    return { properCrossingCount, unrelatedBendContactCount, sharedCorridorPx, oppositeParallelDeficit };
+    return { properCrossingCount, unrelatedBendContactCount, sharedCorridorPx, parallelTrackDeficit };
   }
 
   function automaticForwardReversePx(edge, points) {
@@ -664,13 +666,17 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     return lastExit.found;
   }
 
-  function arrivalApproach(source, target, { fan, stage, diagonal, flank }) {
+  function arrivalApproach(source, target, { fan, stage, diagonal, flank, drop }) {
     const rightward = source.cx < target.cx;
     const horizontal = rightward ? 'right' : 'left';
     const vertical = target.cy < source.cy ? 'top' : 'bottom';
     const fromSide = diagonal && !fan ? vertical : horizontal;
-    const toSide = fan && !flank ? 'top' : rightward ? 'left' : 'right';
+    const toSide = drop ? 'bottom' : fan && !flank ? 'top' : rightward ? 'left' : 'right';
     const start = anchor(source, fromSide), end = anchor(target, toSide);
+    if (drop) {
+      const turn = [end[0], start[1]];
+      return { fromSide, toSide, points: [start, turn, end], approach: [start, turn] };
+    }
     if (fan) {
       // Leave the gap below the fork for the outer branch, including
       // the turn off the card. Its inner sibling can turn lower down.
@@ -700,15 +706,21 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     if (!cached || cached.routeCount !== pathCache.size) {
       const stage = diagonal && bypassedStage(edge, from, to);
       const fan = diagonal && hasStraightExit(edge, from, to);
+      // A side track dropping past another card must leave that card a
+      // way back to the source row, or the two rails get squeezed together.
+      const drop = !diagonal && layout.automaticSpacing && from.cy < to.cy
+        && scene.laneIndex.get(to.lane) > scene.laneIndex.get(from.lane) + 1;
       if (diagonal && !stage && !fan) {
         if (edge.role !== 'return' || from.cy === to.cy || edge.bias !== undefined || fixedGeometry) return 0;
-      } else if (!diagonal && to.cy >= from.cy) return 0;
+      } else if (!diagonal && !drop && to.cy >= from.cy) return 0;
       const arrivals = [];
       const eligible = workflow.edges.filter(incoming => {
         if (incoming === edge || pathCache.has(incoming) || !independentAutomaticRoute(incoming)
           || incoming.labelSegment !== undefined) return false;
         const source = nodes.get(incoming.from), target = nodes.get(incoming.to);
         if (!source || !target || source.col === target.col) return false;
+        if (drop) return source.col === from.col && source.cy > from.cy && source.cy < to.cy
+          && target.lane === from.lane;
         if (fan) return incoming.from === edge.from && target.cy === to.cy
           && (target.cx - to.cx) * (to.cx - from.cx) > 0 && incoming.bias === undefined
           && !hasAuthoredLabelPlacement(incoming);
@@ -724,7 +736,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
       for (const incoming of eligible.length <= 8 ? eligible : []) {
         const source = nodes.get(incoming.from), target = nodes.get(incoming.to);
         const feasible = plan => readableCandidateIsFeasible(incoming, plan.points, source, target, plan.fromSide, plan.toSide);
-        let plan = arrivalApproach(source, target, { fan, stage, diagonal });
+        let plan = arrivalApproach(source, target, { fan, stage, diagonal, drop });
         if (!feasible(plan)) {
           if (!fan) continue;
           plan = arrivalApproach(source, target, { fan, stage, diagonal, flank: true });
@@ -801,7 +813,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
       sharedCorridorPx: interaction.sharedCorridorPx,
       laterArrivalBlockCount: laterArrivalBlockCount(edge, points),
       labelRouteClearanceDeficit: labelRouteClearanceDeficit(edge, points),
-      oppositeParallelDeficit: interaction.oppositeParallelDeficit,
+      parallelTrackDeficit: interaction.parallelTrackDeficit,
       interiorPreferred28Deficit,
       excessiveVerticalTravelPx,
       bendCount: Math.max(0, points.length - 2),
@@ -864,11 +876,10 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
   function addLaneBypasses(candidates, edge, from, to, fromSide, toSide, start, end, bottomY) {
     if (!layout.automaticSpacing || layout.columnFrames || from.lane === to.lane || from.cy >= to.cy) return;
     const { interior } = HARD_ROUTE_RHYTHM;
-    const rightTrack = layout.laneX + layout.laneW + OUTER_TRACK_INSET;
     if (fromSide === toSide && (fromSide === 'right' || fromSide === 'left')) {
       const right = fromSide === 'right';
       const x = right ? Math.max(start[0], end[0]) + interior : Math.min(start[0], end[0]) - interior;
-      const outer = right ? rightTrack : layout.laneX - OUTER_TRACK_INSET;
+      const outer = right ? outsideRight : layout.laneX - OUTER_TRACK_INSET;
       const inset = right ? layout.laneX + layout.laneW - x : x - layout.laneX;
       const next = workflow.lanes[scene.laneIndex.get(from.lane) + 1];
       const previous = workflow.lanes[scene.laneIndex.get(to.lane) - 1];
@@ -888,7 +899,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
     // Separate a return entering the last lane from the shorter bypass.
     if ((fromSide === 'top' || fromSide === 'right') && toSide === 'bottom'
         && to.lane === workflow.lanes.at(-1).id) {
-      const x = rightTrack + interior;
+      const x = outsideRight + interior;
       const y = bottomY + EDGE_LABEL_HEIGHT;
       const top = start[1] - interior;
       const out = fromSide === 'top' ? [[start[0], top], [x, top]] : [[x, start[1]]];
@@ -920,7 +931,6 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
       laneTop(to.lane) + laneHeight(to.lane),
     ) + 16;
     const outsideLeft = layout.laneX - 20;
-    const outsideRight = layout.laneX + layout.laneW + 12;
     const rawCandidates = [
       { family: 'facing-straight', via: [] },
       { family: 'horizontal-then-vertical', via: [[end[0], start[1]]] },
@@ -1068,7 +1078,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, 
           || labelRouteClearanceDeficit(edge, points)) continue;
         const interaction = routeInteractionMetrics(edge, points);
         if (!interaction.properCrossingCount && !interaction.unrelatedBendContactCount
-          && !interaction.sharedCorridorPx && !interaction.oppositeParallelDeficit) return points;
+          && !interaction.sharedCorridorPx && !interaction.parallelTrackDeficit) return points;
       }
     }
     return null;

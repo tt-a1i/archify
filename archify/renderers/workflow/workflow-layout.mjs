@@ -623,6 +623,42 @@ function foldTerminalPhase(workflow, colXs, clearance) {
   return { phase, lane };
 }
 
+// A horizontal shortcut and a vertical handoff cannot both pass through
+// the same card. Separate the two paths inside their lane, leaving the
+// other lanes at their measured heights.
+function bypassRowOffsets({ mainPath, nodes, edges }, byId, lane) {
+  if (!mainPath?.length) return;
+  const lower = new Map();
+  for (let i = 1; i + 1 < mainPath.length; i++) {
+    const [before, step, after] = mainPath.slice(i - 1, i + 2).map(id => byId.get(id));
+    if (!before || !step || !after || lower.has(step.lane)) continue;
+    const row = lane.get(step.lane);
+    if (before.lane === step.lane && lane.get(after.lane) > row && step.col < after.col
+        && edges.some(e => e.from === before.id && e.to === after.id)
+        && edges.some(e => e.from === step.id && byId.get(e.to)?.col === step.col
+          && lane.get(byId.get(e.to).lane) > row)) {
+      // Leave the direct exit above the decision and its downward branch.
+      lower.set(step.lane, new Set([step.id]));
+    } else if (lane.get(before.lane) < row && lane.get(after.lane) < row) {
+      // Keep an upward return above a branch spanning its column.
+      const span = edges.find(e => {
+        const a = byId.get(e.from), b = byId.get(e.to);
+        return a?.lane === step.lane && b?.lane === step.lane && a.col < step.col && step.col < b.col;
+      });
+      if (span) lower.set(step.lane, new Set([span.from, span.to]));
+    }
+  }
+  if (!lower.size) return;
+  const halfPitch = new Map();
+  for (const node of nodes) {
+    // A horizontal shaft passes the other row at card-centre height.
+    const pitch = authoredNodeHeight(node) / 2 + HARD_ROUTE_RHYTHM.direct;
+    halfPitch.set(node.lane, Math.max(halfPitch.get(node.lane) ?? 0, pitch / 2));
+  }
+  return new Map(nodes.filter(n => lower.has(n.lane)).map(n =>
+    [n.id, lower.get(n.lane).has(n.id) ? halfPitch.get(n.lane) : -halfPitch.get(n.lane)]));
+}
+
 export function createReadableLayout(workflow, layoutFeedback = {}) {
   const semantic = workflow.layout?.mode === 'auto';
   const automatic = semantic && Boolean(layoutFeedback.rankPitch !== undefined || layoutFeedback.wrap || layoutFeedback.grid);
@@ -863,7 +899,12 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     }
   }
 
-  const verticalCenter = (node) => nodeOffsets?.get(node.id) ?? (Number(node.yOffset) || 0);
+  const laneOrder = new Map(asArray(workflow.lanes).map((lane, index) => [lane.id, index]));
+  // Only actual stacks use width-first reader fitting and stack validation.
+  const rowOffsets = automatic && !chain && !layoutFeedback.grid && !layoutFeedback.wrap
+    && !workflow.groups?.length && !workflow.phases?.length && !preservesWorkflowAbsoluteGeometry(workflow)
+    ? bypassRowOffsets(workflow, nodesById, laneOrder) : undefined;
+  const verticalCenter = (node) => (nodeOffsets ?? rowOffsets)?.get(node.id) ?? (Number(node.yOffset) || 0);
   // The top port of an inward same-column gap faces the other card, not the
   // lane title. Reserve heading clearance only for the remaining top ports.
   // A document with absolute geometry already keeps its historical plan, and
@@ -882,7 +923,6 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     if (edge.fromSide === 'top') unpinnedTopEndpointIds.add(edge.from);
     if (edge.toSide === 'top') unpinnedTopEndpointIds.add(edge.to);
   }
-  const laneOrder = new Map(asArray(workflow.lanes).map((lane, index) => [lane.id, index]));
   let laneHeaderShift = 0;
   // The outer return and an entry need separate tracks beyond the lane title.
   if (layoutFeedback.returnFan?.source.col === 0) {
@@ -1039,7 +1079,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     const contributors = new Set();
     for (const node of nodes) {
       if (laneId !== undefined && node.lane !== laneId) continue;
-      const yOffset = nodeOffsets?.get(node.id) ?? node.yOffset ?? 0;
+      const yOffset = verticalCenter(node);
       const extent = authoredNodeHeight(node) / 2 + Math.abs(yOffset);
       const contributor = `node ${node.id} height ${authoredNodeHeight(node)}px${yOffset ? ` with yOffset ${yOffset}px` : ''}`;
       if (extent > maximum + 0.0001) {
@@ -1055,7 +1095,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   const sharedVerticalExtent = verticalExtent();
   const lanePadding = automatic ? 2 * laneInset : 8;
   const laneH = 30 + Math.max(74, Math.ceil(sharedVerticalExtent.maximum * 2 + lanePadding));
-  const independentLaneMeasurement = Boolean(nodeOffsets) || usesIndependentLaneMeasurement(workflow);
+  const independentLaneMeasurement = Boolean(nodeOffsets || rowOffsets) || usesIndependentLaneMeasurement(workflow);
   const laneBaseHeights = asArray(workflow.lanes).map((lane) => {
     if (!independentLaneMeasurement) return laneH;
     const ownVerticalExtent = verticalExtent(lane.id);
@@ -1092,7 +1132,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
         const nodeRight = colXs[node.col] + halfWidth;
         const overlapsLabel = nodeRight > labelLeft && nodeLeft < labelRight;
         const topOffset = (baseContentH - authoredNodeHeight(node)) / 2
-          + (nodeOffsets?.get(node.id) ?? node.yOffset ?? 0);
+          + verticalCenter(node);
         const minimumTopOffset = overlapsLabel ? 11 : 9;
         header = Math.max(header, Math.ceil(minimumTopOffset - topOffset));
         const bottomMargin = baseContentH - GROUP_FRAME_BOTTOM_INSET
@@ -1143,6 +1183,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     groupHeaderHeights,
     groupFooterHeights,
     nodeOffsets,
+    rowOffsets,
     stackExits,
     returnGap: layoutFeedback.returnFan ? HARD_ROUTE_RHYTHM.direct : 0,
     compactLaneWidth,
@@ -1398,7 +1439,7 @@ export function measureWorkflowNodes(workflow, layout, laneGeometry) {
     const contentH = laneHeight(node.lane) - layout.laneTitleH
       - groupHeaderH - laneGroupFooterH(node.lane);
     const y = center ? laneTop(node.lane) + center[1] - height / 2 : laneTop(node.lane) + layout.laneTitleH + groupHeaderH
-      + (contentH - height) / 2 + (layout.nodeOffsets?.get(node.id) ?? node.yOffset ?? 0);
+      + (contentH - height) / 2 + ((layout.nodeOffsets ?? layout.rowOffsets)?.get(node.id) ?? node.yOffset ?? 0);
     return {
       ...node,
       width,

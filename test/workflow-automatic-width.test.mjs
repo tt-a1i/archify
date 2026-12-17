@@ -449,6 +449,62 @@ function branchedPath(lanes, pathLength, branches) {
   return workflow;
 }
 
+test('a bypass and a rising handoff leave distinct tracks and clear the outer lane', () => {
+  const workflow = branchedPath(
+    ['desk', 'queue', 'queue', 'worker', 'queue', 'queue', 'desk', 'exit', 'worker', 'exit'],
+    7, [[2, 7], [4, 8], [5, 9]],
+  );
+  workflow.lanes.at(-1).variant = 'exception';
+  const { receipt: { edges, nodes }, svg } = compileAligned(workflow);
+  const route = to => edges.find(edge => edge.to === to).points;
+  const verticals = points => points.slice(1).flatMap(([x, y], i) => {
+    const [u, v] = points[i];
+    return x === u ? [{ x, top: Math.min(v, y), bottom: Math.max(v, y) }] : [];
+  });
+  const bypass = verticals(route('n7')), handoff = verticals(route('n4'));
+  assert.ok(bypass.length && handoff.length);
+  for (const a of bypass) for (const b of handoff) {
+    if (Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top)) {
+      assert.ok(Math.abs(a.x - b.x) >= 10, `crowded tracks at ${a.x} and ${b.x}`);
+    }
+  }
+  const right = Math.max(...laneFrames(svg).map(frame => frame.right), ...nodes.map(n => n.x + n.width));
+  const outer = verticals(route('n9'));
+  assert.ok(outer.some(track => track.x >= right + 14), 'leave space outside the right border');
+});
+
+test('exception leaves stay under their parents and a skipping branch descends locally', () => {
+  const workflow = branchedPath(
+    ['ui', 'api', 'api', 'api', 'store', 'ui', 'exit', 'exit', 'exit'],
+    6, [[1, 6], [2, 7], [3, 8], [2, 4]],
+  );
+  workflow.lanes.at(-1).variant = 'exception';
+  for (const edge of workflow.edges.slice(5, 8)) Object.assign(edge, { role: 'error', variant: 'security' });
+  const { receipt: { nodes, edges }, svg } = compileSuccessfully(workflow);
+  assert.doesNotMatch(svg, /data-reader-fit="width-first"/, 'the exception lane should fit on screen');
+  const node = id => nodes.find(n => n.id === id);
+  for (const { from, to } of workflow.edges.slice(5, 8)) {
+    assert.equal(node(to).col, node(from).col);
+    assert.equal(edges.find(e => e.to === to).points.length, 2);
+  }
+  const skip = edges.find(e => e.from === 'n2' && e.to === 'n4');
+  assert.ok(skip.points.length <= 4);
+  assert.ok(skip.points.slice(1).every(([, y], i) => y >= skip.points[i][1]));
+});
+
+test('a parallel branch enters the execution lane without wrapping below its sibling', () => {
+  const workflow = branchedPath(
+    ['ui', 'plan', 'ui', 'plan', 'run', 'ui', 'ui', 'run', 'run', 'exit', 'exit'],
+    7, [[3, 7], [7, 8], [8, 5], [7, 9], [9, 10], [1, 10]],
+  );
+  workflow.lanes.at(-1).variant = 'exception';
+  const { receipt: { edges }, svg } = compileAligned(workflow);
+  const { points } = edges.find(e => e.to === 'n7');
+  const execution = laneFrames(svg)[2];
+  assert.ok(points.length <= 4);
+  assert.ok(points.every(([, y]) => y <= execution.bottom));
+});
+
 test('early exits use available columns near their parents before later main-path visits', () => {
   const workflow = branchedPath(
     ['a', 'b', 'b', 'c', 'c', 'd', 'd', 'a', 'a', 'd', 'd'], 8, [[1, 8], [2, 9], [2, 10]],
@@ -592,6 +648,20 @@ test('standalone wide folds preserve reading order on a lane revisit and still f
     assert.ok(path.slice(1).every((node, i) => center(node) > center(path[i])
       || (center(node) === center(path[i]) && node.y > path[i].y)));
     if (!revisit) assert.ok(viewBox[0] <= 1240 && path[0].y < path[4].y);
+  }
+});
+
+test('standalone folding keeps a long forward path readable with a side exit', () => {
+  const workflow = branchedPath([...Array(9).fill('delivery'), 'exit'], 9, [[2, 9]]);
+  for (const node of workflow.nodes.slice(0, 9)) node.sublabel = 'Check the current delivery status';
+  workflow.nodes.at(-1).label = 'Stop';
+  for (const profile of ['standard', 'showcase']) {
+    const { nodes, edges, viewBox, diagnostics } = compileSuccessfully(workflow, profile).receipt;
+    assert.deepEqual(diagnostics, []);
+    assert.ok(viewBox[0] <= 1240, String(viewBox));
+    const path = workflow.mainPath.map(id => nodes.find(n => n.id === id));
+    assert.ok(path.slice(1).every((node, i) => node.y >= path[i].y + path[i].height));
+    assert.ok(edges.some(e => e.from === 'n2' && e.to === 'n9'));
   }
 });
 
