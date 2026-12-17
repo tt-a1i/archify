@@ -30,7 +30,8 @@ Start a fresh Architecture with top-level `"layout": {"mode": "auto"}`. Use the 
 - Omit `pos`, `row`, `col` and `size` on unplaced components so the renderer fits ordinary text and arranges the components. Omit `meta.viewBox` for intrinsic height and boundary `pad` for automatic spacing unless the user supplied them; preserve any user-supplied `meta.viewBox` or `pad` as written.
 - Preserve supplied positions in `pos` and use `mode: "grid"` for supplied row/column assignments. For manual positions or a measured conflict, see [Layout and routing](#layout-and-routing).
 - Leave adjacent request/reply directions automatic when no required side constraint prevents parallel straight lines. Preserve supplied side pins.
-- Use `backend` or `external` for RPC/MCP servers. Reserve `messagebus` and the `queue` icon for messaging. Keep distinct secondary write paths, static asset delivery and process boundaries visible. In overviews of trust boundaries or external writes, use `variant: "security"` for auth, write and isolation edges that cross a boundary. Draw return and relay arrows (e.g. cloud gateway → tunnel) and show the subprocesses that enforce isolation.
+- Use `backend` or `external` for RPC/MCP servers. Reserve `messagebus` and the `queue` icon for messaging. Keep distinct secondary write paths, static asset delivery and process boundaries visible. In system overviews, show primary CLI entrypoints and runtime or PTY processes. Group helpers with their owners.
+- Reserve `variant: "security"` for authentication, authorization, external writes and isolation at trust boundaries. For ordinary internal database reads and writes (e.g. Service → D1) and RPC calls, use `variant: "emphasis"` on the primary path and omit `variant` elsewhere. Draw return and relay arrows (e.g. cloud gateway → tunnel) and show the subprocesses that enforce isolation.
 
 ### Deployment ownership
 
@@ -79,7 +80,7 @@ Use one primary authored language from the user's choice or the request/conversa
 
 Omit `meta.visual_preset` for classic, `meta.subtitle` for a title-only header and `meta.legend` for a truthful automatic [legend](authoring-contract.md#legend-contract). Explicit styles and a subtitle require a user request.
 
-In Architecture and Workflow, check each legend label against every node of that color. When a default such as “Database” or “Agent logic” misleads, choose the closest supported type and set `meta.legend.entries.<kind>.label` to an accurate shared name, such as “Storage” for databases and temporary logs. If labels and lanes already convey the distinction, `meta.legend.mode: "hidden"` omits the redundant key.
+In Architecture and Workflow, choose the closest supported type and check each legend label against every node of that color. If the default misleads, set `meta.legend.entries.<kind>.label` to a shared name such as “Storage” for databases and temporary logs. If labels and lanes already convey the distinction, `meta.legend.mode: "hidden"` omits the redundant key.
 
 Query brands only for an explicitly requested mark on a real product. For an unknown mark with a user-provided URL, follow [Brand marks](brand-marks.md). Never let a badge replace semantic type, label, or relationship facts.
 
@@ -109,6 +110,7 @@ Let the compiler place the steps. Omit `col` and `meta.viewBox` so it can measur
 Choose lanes by responsibility or meaningful phase. Keep local exits with their phase where possible. Avoid one lane per step. Keep rejection, cancellation, rollback and recovery paths distinct.
 
 - Put `variant: "exception"` lanes last (`EX`), below all main-path lanes. Use `variant: "emphasis"` between consecutive `mainPath` steps for a green primary route. For rejections, 4xx/5xx and other failures, use `type: "security"` on nodes and `role: "error"` with `variant: "security"` (dashed) on edges. Link retries to the step they resume or explain the return in a summary card.
+- If a default legend name does not fit the steps, set `meta.legend.entries.<kind>.label` (e.g. “Agent logic” for planners and routers). Use edge labels for actions or conditions without repeating the destination card’s title.
 
 For a column-based [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), connect the main steps in order in the same lane and column. Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic so the compiler can space the steps and arrows.
 

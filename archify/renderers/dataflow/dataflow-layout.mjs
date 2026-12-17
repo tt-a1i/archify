@@ -117,15 +117,15 @@ export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width,
     const stage = sizes[Math.min(from, to)];
     const rise = points.length === 4 && points[1][0] === points[2][0] ? points[0][1] - points[3][1] : 0;
     const inset = Math.max(layout.labelInset, Math.ceil(6 * markerScale) + 10 - layout.cardInset);
-    // A constrained first placement may have trimmed the mask. Keep a
-    // working word break on an elbow, but measure the full text again.
-    if (points.length === 3 || rect.width + layout.labelInset > layout.colGap - layout.stageW) crowded = true;
-    const retained = rise && !flow.classification ? rect.lines : undefined;
-    if (retained) wraps.set(flow, retained);
-    let labelWidth = flowLabelSize(flow, retained, rect.reflow, fitCaption).width;
-    // A pair of card-width lines cannot hold a longer caption. Avoid
-    // enumerating word breaks in that case.
-    if (labelWidth > layout.nodeW && labelWidth <= 2 * layout.nodeW && !flow.classification && !rect.lines) {
+    // The compact grid may have forced a short caption onto two lines.
+    // Size the new gutter for the full pill before retaining an elbow break.
+    let labelWidth = flowLabelSize(flow, undefined, rect.reflow, fitCaption).width;
+    if (points.length === 3 || labelWidth + layout.labelInset > layout.colGap - layout.stageW) crowded = true;
+    const canWrap = labelWidth > layout.nodeW && !flow.classification;
+    if (canWrap && rise && rect.lines) {
+      wraps.set(flow, rect.lines);
+      labelWidth = flowLabelSize(flow, rect.lines, rect.reflow, fitCaption).width;
+    } else if (canWrap && !rect.lines && labelWidth <= 2 * layout.nodeW) {
       const split = balancedCaption(flow, rect.reflow, fitCaption);
       if (split?.width <= layout.nodeW) {
         wraps.set(flow, split.lines);

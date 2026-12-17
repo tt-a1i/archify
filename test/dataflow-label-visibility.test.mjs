@@ -26,7 +26,7 @@ async function render(t, diagram) {
 function flow(html, id = 'launch') {
   const points = html.match(new RegExp(`<path[^>]*data-edge-id="${id}"[^>]*data-composition-points="([^"]+)"`))[1]
     .split(';').map(point => point.split(',').map(Number));
-  const mask = html.match(new RegExp(`<g data-detail="context"[^>]*data-edge-id="${id}"[^>]*>\\s*<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"`));
+  const mask = captionGroup(html, id).match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/);
   const [x, y, width, height] = mask.slice(1).map(Number);
   return { points, mask: { x, y, width, height } };
 }
@@ -36,6 +36,14 @@ function clearRoute(mask, points) {
 function stageFrames(svg) {
   return [...svg.matchAll(/data-composition-frame-kind="stage"[^>]* x="([^"]+)"[^>]* width="([^"]+)"/g)]
     .map(([, x, width]) => ({ left: Number(x), right: Number(x) + Number(width) }));
+}
+function captionGroup(svg, id = 'launch') {
+  return svg.match(new RegExp(`<g data-detail="context"[^>]*data-edge-id="${id}"[^>]*>[\\s\\S]*?</g>`))[0];
+}
+function assertTwoLines(group, label) {
+  const lines = [...group.matchAll(/<tspan [^>]*>([^<]+)<\/tspan>/g)].map(m => m[1]);
+  assert.equal(lines.length, 2);
+  assert.equal(lines.join(''), label);
 }
 
 test('inline pills clear the departure dot and emphasis chevron in either direction', () => {
@@ -86,17 +94,15 @@ test('a compact stage candidate can fold a wide caption without losing text or c
   edge.label = 'stdin 提示写入 / PTY onExit';
   const { svg } = compileStageCandidate({ dataflow, qualityProfile: 'showcase' }, { gutter: 32, rowGap: 8 });
   const { points, mask } = flow(svg);
-  const text = svg.match(/<g data-detail="context"[^>]*data-edge-id="launch"[^>]*>[\s\S]*?<\/g>/)[0];
-  const lines = [...text.matchAll(/<tspan [^>]*>([^<]+)<\/tspan>/g)].map(m => m[1]);
-  assert.equal(lines.length, 2);
-  assert.equal(lines.join(''), edge.label);
+  const text = captionGroup(svg);
+  assertTwoLines(text, edge.label);
   assert.ok(Number(text.match(/font-size="([^"]+)"/)[1]) > 8, 'use spare width on both lines');
   assert.ok(clearRoute(mask, points));
   assert.ok(mask.x >= points[0][0] + 16 && mask.x + mask.width <= points[1][0] - 21);
 });
 
 function assertEndpointCaption(svg, id, label, path) {
-  const text = svg.match(new RegExp(`<g data-detail="context"[^>]*data-edge-id="${id}"[^>]*>[\\s\\S]*?<text [^>]*>(.*?)</text>`))[1];
+  const text = captionGroup(svg, id).match(/<text [^>]*>(.*?)<\/text>/)[1];
   assert.equal(text.replace(/<[^>]+>/g, ''), label);
   assert.ok(text.includes(path), text);
 }
@@ -157,6 +163,22 @@ test('a single elbow centers in a free gutter and still clears both borders besi
     assert.ok(mask.x >= left + 8 && mask.x + mask.width <= right - 8);
     assert.ok(clearRoute(mask, points));
   }
+});
+
+test('a short caption regains its single-line pill when the stage gutter opens', () => {
+  const svg = captionGrid(['Input', 'Commit', 'State'],
+    [['create', 0, 0], ['commit', 1, 1], ['pending', 2, 1], ['outbox', 2, 2]],
+    [['create', 'pending', '待办加一'], ['commit', 'pending', '提交后减一', { variant: 'emphasis' }],
+      ['commit', 'outbox', '通知载荷']]);
+  const { mask } = flow(svg, 'commit-pending');
+  const [, left, right] = stageFrames(svg);
+  const pill = captionGroup(svg, 'commit-pending');
+  assert.match(pill, /\bc-pill-emphasis\b/);
+  assert.doesNotMatch(pill, /data-pill-multiline/);
+  assert.match(pill, />提交后减一<\/text>/);
+  assert.ok(mask.width >= 5 * 10 + 6, 'leave room for five full-size glyphs and padding');
+  assert.ok(mask.x >= left.right + 8 && mask.x + mask.width <= right.left - 8);
+  for (const edge of layoutReportFromSvg(svg, 'dataflow').edges) assert.ok(clearRoute(mask, edge.points), edge.id);
 });
 
 test('opposite branches leave a straight path between aligned cards and room for the return caption', () => {
@@ -413,7 +435,7 @@ test('a caption beside a crossing keeps the complete words close to the horizont
   assert.ok(clearRoute(mask, cross));
   const distance = segmentRectClearanceWithin({ start: points[0], end: points[1] }, mask, Infinity);
   assert.ok(distance >= 4 && distance <= 8);
-  assert.match(svg, />原文<\/tspan><tspan[^>]*>与时长<\/tspan>/);
+  assert.match(svg, />原文与时长<\/text>/);
 });
 
 test('a wide caption can shift the crossing along its legs while keeping both endpoints', () => {
@@ -437,13 +459,13 @@ test('a middle return caption can wrap beside the horizontal end without masking
     ...fixture, meta: { title: 'Accounts', output: 'accounts.html' },
     nodes: [['source', 0, 0], ['user', 0, 1], ['batch', 0, 2], ['report', 0, 4], ['auth', 1, 0], ['rows', 1, 3]]
       .map(([id, stage, row]) => ({ id, label: id, type: 'backend', stage, row })),
-    flows: [['source', 'auth', '版本'], ['user', 'auth', 'Update'], ['auth', 'user', '额度与凭据'],
+    flows: [['source', 'auth', '版本'], ['user', 'auth', 'Update'], ['auth', 'user', '账户额度与交易授权凭据'],
       ['batch', 'auth', 'records'], ['report', 'rows', 'route'], ['rows', 'report', 'Update']]
       .map(([from, to, label], i) => ({ id: 'f' + i, from, to, label })),
   };
   const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
   const { points, mask } = flow(svg, 'f2');
-  assert.match(svg, />额度<\/tspan><tspan[^>]*>与凭据<\/tspan>/);
+  assertTwoLines(captionGroup(svg, 'f2'), dataflow.flows[2].label);
   assert.ok(points[1][0] - flow(svg, 'f1').points[1][0] >= 8, 'the return turns outside the inlet');
   for (const { id } of dataflow.flows) {
     const path = flow(svg, id);
@@ -528,7 +550,7 @@ test('a two-line dogleg label clears the horizontal leg even when its first line
   assert.match(html, />argv \/ JSON-RPC<\/text>/);
   assert.match(html, />Record classification retained across stages<\/text>/);
   assert.equal(mask.height, 27);
-  const group = html.match(/<g data-detail="context"[^>]*data-edge-id="launch"[^>]*>[\s\S]*?<\/g>/)[0];
+  const group = captionGroup(html);
   assert.equal(group.match(/<rect\b/g).length, 1);
   const side = Number(group.match(/--archify-read-clip:inset\(0px ([\d.]+)px 11px/)[1]);
   assert.equal(mask.width - 2 * side, 85.5, 'Read retains the width of the primary line alone');
