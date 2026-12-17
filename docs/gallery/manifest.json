@@ -272,8 +272,8 @@
       "engineeringProfile": null,
       "nodeCount": 7,
       "edgeCount": 12,
-      "artifactBytes": 1201824,
-      "artifactSha256": "fef4612b5e472a086cc3fd5551b41fc1f64d6cf7132ebce6d3bd3ff88d6863d4",
+      "artifactBytes": 1202395,
+      "artifactSha256": "fab09834ab8a6e3f4b6b6651b8467f21d578b0971377ba2202d072efa5d22d10",
       "sourceBytes": 3805,
       "sourceSha256": "f8486daa803fff6c295cecca4604c561fbbf9acb2e83326022b5a87639e8afe6",
       "checks": [
@@ -856,8 +856,8 @@
       "engineeringProfile": null,
       "nodeCount": 7,
       "edgeCount": 14,
-      "artifactBytes": 1202170,
-      "artifactSha256": "12bab45037db3a832e88f5ef3b14079e1671178c127d3d8e8b482eaa924b1865",
+      "artifactBytes": 1202739,
+      "artifactSha256": "9ada6dd4d0709d736cd1ff0d3f8896650347b4483e174ba411b597f3f9e5a122",
       "sourceBytes": 3766,
       "sourceSha256": "b8c6c52f1763ede2933c77deb8da59b3e06917bc41d27e66df896136456b859a",
       "checks": [

@@ -1561,21 +1561,31 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     const mark = drilldowns.length
       ? `\n          ${renderDrilldownMark({ x: participant.x, y: layout.topY, width: layout.participantW, height: layout.participantH })}`
       : '';
+    const tileInset = 5;
+    const tileSize = 12;
+    const tileOrigin = Math.round((tileInset + tileSize / 6) * 100) / 100;
+    const sigil = renderSemanticSigil(participant.type, {
+      icon: participant.icon,
+      x: Math.round((participant.x + tileOrigin) * 100) / 100,
+      y: Math.round((layout.topY + tileOrigin) * 100) / 100,
+      badgeSize: tileSize,
+    });
     const changeBadge = renderChangeBadge(participant, nodeChangeBadgePos({
       x: participant.x,
       y: layout.topY,
       width: layout.participantW,
       height: layout.participantH,
-    }, { rx: 6, rightInset: brand ? 26 : 0, avoid: [
+    }, { rx: 8, rightInset: brand ? 26 : 0, avoid: [
+      sigil && { x: participant.x + tileInset, y: layout.topY + tileInset, width: tileSize, height: tileSize },
       centredTextBox(participant.cx, labelY, labelFontSize, participant.label),
       hasSub && centredTextBox(participant.cx, sublabelY, sublabelFontSize, participant.sublabel),
     ] }));
     const badge = changeBadge ? `\n          ${changeBadge}` : '';
-    return wrapSingleChildAnchor(`        <g ${focusNodeAttrs(participant.id, participant.label, passport, sequence.meta.locale)}${changeNodeAttrs(changeReview, participant)}>
+    return wrapSingleChildAnchor(`        <g ${focusNodeAttrs(participant.id, participant.label, passport, sequence.meta.locale)}${changeNodeAttrs(changeReview, participant)} data-node-card="">
           ${focusNodeTitle(participant.label, passport)}
-          <rect x="${participant.x}" y="${layout.topY}" width="${layout.participantW}" height="${layout.participantH}" rx="6" class="c-mask"/>
-          <rect x="${participant.x}" y="${layout.topY}" width="${layout.participantW}" height="${layout.participantH}" rx="6" class="${fill}"${animateAttr(sequence.meta, 'node', participant.index)} stroke-width="1.5"/>
-          ${renderSemanticSigil(participant.type, { icon: participant.icon, x: participant.x + 6, y: layout.topY + 6 })}${brand ? `\n          ${brand}` : ''}
+          <rect x="${participant.x}" y="${layout.topY}" width="${layout.participantW}" height="${layout.participantH}" rx="8" class="c-mask"/>
+          <rect x="${participant.x}" y="${layout.topY}" width="${layout.participantW}" height="${layout.participantH}" rx="8" class="${fill}"${animateAttr(sequence.meta, 'node', participant.index)} stroke-width="1.5"/>
+          ${sigil}${brand ? `\n          ${brand}` : ''}
           <text data-node-label=""${hasSub ? ' data-detail-anchor=""' : ''} x="${participant.cx}" y="${labelY}" class="t-primary" font-size="${labelFontSize}" font-weight="600" text-anchor="middle">${lineSpans(title, participant.cx, 18)}</text>${sub}${mark}${badge}
         </g>`, drilldowns);
   }
