@@ -299,6 +299,18 @@ test('a phase edge clears staggered return legs without dropping either self-cal
   render(t, doc);
 });
 
+test('a phase repair cannot split a neighboring loop that was entirely outside', t => {
+  const doc = sequence([
+    { from: 'left', to: 'left', y: 200, label: 'refresh' },
+    { from: 'right', to: 'right', y: 247, label: 'flush' },
+  ]);
+  doc.segments = [{ from: 245, to: 400, label: 'Phase' }];
+  const issues = JSON.parse(run(t, doc, 'validate').stdout).diagnostics
+    .filter(({ code }) => code === 'sequence/segment-message-border-run');
+  assert.deepEqual(issues.map(issue => issue.evidence.messageY), [242, 247]);
+  assert.deepEqual(issues.flatMap(issue => issue.supportedFixes), [], '238 would pull the first return into the phase');
+});
+
 test('independent phase borders each offer a repair around a self-call', t => {
   const doc = sequence([
     { from: 'left', to: 'left', y: 200, label: 'refresh' },

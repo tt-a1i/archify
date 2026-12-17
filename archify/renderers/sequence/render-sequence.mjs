@@ -704,6 +704,12 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     return { above, value: candidate };
   }
 
+  // A repair may reunite a loop, but must not introduce a new split.
+  function splitsLoop(message, edge, border) {
+    return message.from === message.to && messageBeforeEdge(message.y, edge, border)
+      && !messageBeforeEdge(routeBottom(message), edge, border);
+  }
+
   function phaseBorderCrowdsArrow(border, arrowY) {
     // Compare the same bounds that repair uses, including fractional coordinates.
     return border > arrowY - SEGMENT_CLEARANCE && border < arrowY + SEGMENT_CLEARANCE;
@@ -963,7 +969,11 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     const [left, right] = messageSpan(moved);
     const movedRects = [messageLabelBox(moved), messageRouteBox(moved), movedNote].filter(Boolean);
     for (const segment of segments) {
-      if (messageArrowYs(moved).some(arrow => phaseBorderCrowdsArrow(segment.from, arrow) || phaseBorderCrowdsArrow(segment.to, arrow))) return false;
+      for (const edge of ['from', 'to']) {
+        const border = segment[edge];
+        if (messageArrowYs(moved).some(arrow => phaseBorderCrowdsArrow(border, arrow))) return false;
+        if (splitsLoop(moved, edge, border) && !splitsLoop(message, edge, border)) return false;
+      }
     }
     for (const [otherIndex, other] of messages.entries()) {
       if (otherIndex === messageIndex || !Number.isFinite(other.y)) continue;
@@ -994,6 +1004,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     for (const message of messages) {
       if (messageArrowYs(message).some(y => phaseBorderCrowdsArrow(value, y))) return false;
       if (regionOrder(segment, message.y) !== regionOrder(moved, message.y)) return false;
+      if (splitsLoop(message, edge, value) && !splitsLoop(message, edge, segment[edge])) return false;
       const note = noteRect(message);
       if (!note) continue;
       if (!preservesNoteSide(note, segment[edge], note, value)) return false;
@@ -1492,6 +1503,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
           for (const candidate of [segment.from + distance, segment.from - distance]) {
             if (candidate < layout.topY || candidate >= segment.to) continue;
             if (!messageList.every(m => typeof m.y !== 'number' || m.y === segment.from || (m.y < segment.from) === (m.y < candidate))) continue;
+            if (hasSelfMessages && messageList.some(m => splitsLoop(m, 'from', candidate) && !splitsLoop(m, 'from', segment.from))) continue;
             if (readableMessages && messageList.some(m => typeof m.y === 'number'
               && messageArrowYs(m).some(y => phaseBorderCrowdsArrow(candidate, y)))) continue;
             const moved = { ...segment, from: candidate };
