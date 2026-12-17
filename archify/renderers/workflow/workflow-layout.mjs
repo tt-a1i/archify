@@ -217,8 +217,8 @@ export function usesAutomaticCards(workflow) {
 const automaticCardOptions = { maxTileScale: 0.75 };
 const semanticRows = Symbol('measured workflow rows');
 let titleWords;
-function cardLines(key, row, limit) {
-  const cjk = key === 'title' && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(row.text);
+function cardLines(key, row, limit, { wordBoundaries = true } = {}) {
+  const cjk = wordBoundaries && key === 'title' && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(row.text);
   if (cjk) titleWords ??= new Intl.Segmenter('und', { granularity: 'word' });
   return balancedLines(row.text, limit, row.font, cjk ? titleWords : undefined);
 }
@@ -266,7 +266,8 @@ export function measureSemanticCard(node, { singleLine = false } = {}) {
       if (!row.length && !exceedsSlot) continue;
       if (width < max && !allowWrap(key)) continue;
       const limit = exceedsSlot ? Math.min(row.limit, row.preferredWidth - 1) : row.limit;
-      const parts = cardLines(key, row, limit);
+      let parts = cardLines(key, row, limit);
+      if (parts.length > 2 && width + 4 > max) parts = cardLines(key, row, limit, { wordBoundaries: false });
       if (parts.length !== 2) continue;
       Object.assign(row, wrappedRow(row, parts, 17));
       row.y += 8.5;

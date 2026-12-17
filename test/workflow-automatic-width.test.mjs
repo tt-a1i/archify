@@ -318,6 +318,26 @@ test('narrow Workflow titles break between words without losing punctuation, ide
   }
 });
 
+test('multi-word Korean workflow titles fall back to grapheme wrapping at max card width instead of overflowing', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    layout: { mode: 'auto' },
+    meta: { title: '보안 점검', locale: 'ko', quality_profile: 'showcase', output: 'korean-wrap.html' },
+    lanes: [{ id: 'sec', label: '보안' }],
+    nodes: [
+      { id: 'auth', lane: 'sec', type: 'backend', label: '사용자인증서비스설정 데이터베이스접근권한 애플리케이션보안검사' },
+      { id: 'done', lane: 'sec', type: 'backend', label: '검토 완료' },
+    ],
+    edges: [{ from: 'auth', to: 'done', label: '통과' }],
+  };
+  const result = compileWorkflow({ workflow, qualityProfile: 'showcase', twoDimensional: true });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.deepEqual(result.receipt.diagnostics, []);
+  const card = measureSemanticCard(workflow.nodes[0], { singleLine: 'title' });
+  assert.equal(workflowTextLines(card, 'title').length, 2);
+});
+
 function semanticHandoffs(lanes, links) {
   return {
     schema_version: 2, diagram_type: 'workflow', layout: { mode: 'auto' },
