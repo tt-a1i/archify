@@ -106,7 +106,7 @@ function routeTimelineStems(cards, { axisX0, axisX1 }) {
     const baseStart = direction > 0
       ? Math.min(...blocking.map(box => box.top)) - clearance
       : Math.max(...blocking.map(box => box.top + box.height)) + clearance;
-    const baseEnd = stemEndY(card) - direction * clearance;
+    const baseEnd = stemEndY(card) - direction * (card.stemEndGap ?? clearance);
     if ((baseEnd - baseStart) * direction < 0) continue;
     const sameSide = cards.filter(other => other !== card && other.side === card.side);
     // A dense group needs more turns and may have room for rails on only one side.
@@ -617,6 +617,17 @@ export function compileTimeline(tl, {
       }
       if (automaticShowcase && !changeReview.active && members.length <= MAX_STEM_LANE_SIZE) {
         clearTimelineStems(members, { axisX0, axisX1: axis.axisX1, cardGap: layout.cardGap });
+        // If a stem still needs to turn around a wrapped card, reserve a full
+        // stem gap beyond that card and put the bend halfway across the gap.
+        for (const outer of members) {
+          if (!outer.row) continue;
+          const inner = members.find(card => card.side === outer.side && card.row === outer.row - 1
+            && card.lines.length > 1 && card.left <= outer.x && outer.x <= card.left + card.width);
+          if (!inner) continue;
+          const { heights } = sides[inner.side];
+          heights[inner.row] = Math.max(heights[inner.row], inner.height + laneStemGap - laneRowGap);
+          outer.stemEndGap = laneStemGap / 2;
+        }
       }
       const extent = (side) => side.heights.reduce((sum, height) => sum + height + laneRowGap, 0) - (side.heights.length ? laneRowGap : 0);
       const aboveExtent = extent(sides.above);

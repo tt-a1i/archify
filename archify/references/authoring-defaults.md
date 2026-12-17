@@ -8,6 +8,9 @@ For fresh drafts read the checks below, [shared rules](#composition-and-meaning)
 
 Respect a narrow request. Otherwise trace adjacent responsibilities until the reader can explain the result before opening Focus. Clarify ambiguous nodes, including Sequence participants and Tree files or modules. Choose types by responsibility instead of defaulting everything to `backend`. Keep supporting `detail` and citations on the relevant elements. Add `meta.subtitle` only on request.
 
+- On system overviews, use 1–2 short `cards` when they clarify who initiates a connection, where retries resume or what persists.
+- Prefer a space between CJK text and ASCII identifiers (`MCP 服务`, `SQLite 落库`, `POST 请求`).
+
 Compact graphs accept native `cards`, `activations` and explicit message times. Inventory patches omit presentation fields. Use full native JSON and `finalize` for rich cards, precise timing, dense ERDs or representative Tree branches and Class contracts when extraction misses the intended scope.
 
 Write complete JSON with fresh IDs and labels in the reader’s language. Set `meta.locale` explicitly. For Chinese choose `zh-CN` or `zh-TW`. Bare `zh` has no translation. Use a portable relative `.html` path in `meta.output` and the requested `meta.quality_profile` (default `showcase`). Preserve supplied geometry. Otherwise omit optional positions, sizes, ports, routes, label offsets and canvas dimensions, even when present in an example. Automatic Workflow v2 uses `layout.mode: "auto"` and can omit `col`. Supply Sequence `y` in native JSON. Compact graphs can infer message times from order. Omit animation, visual presets and legend overrides unless requested or needed for meaning.
@@ -27,6 +30,7 @@ Start a fresh Architecture with top-level `"layout": {"mode": "auto"}`. Use the 
 - Omit `pos`, `row`, `col` and `size` on unplaced components so the renderer fits ordinary text and arranges the components. Omit `meta.viewBox` for intrinsic height and boundary `pad` for automatic spacing unless the user supplied them; preserve any user-supplied `meta.viewBox` or `pad` as written.
 - Preserve supplied positions in `pos` and use `mode: "grid"` for supplied row/column assignments. For manual positions or a measured conflict, see [Layout and routing](#layout-and-routing).
 - Leave adjacent request/reply directions automatic when no required side constraint prevents parallel straight lines. Preserve supplied side pins.
+- Use `backend` or `external` for RPC/MCP servers. Reserve `messagebus` and the `queue` icon for messaging. Keep distinct secondary write paths, static asset delivery and process boundaries visible.
 
 ### Deployment ownership
 
@@ -41,7 +45,7 @@ For a README Architecture diagram, size the layout for the document column. When
 
 ## Composition and meaning
 
-For Architecture, default to a system overview led by the main user journey unless the user asks for a narrower mechanism, module map, or deployment topology. Group cooperating roles in accurately named subsystems when that still explains the requested interaction. Separate roles when grouping would hide control ownership, a trust or persistence boundary, lifecycle behavior, or another distinction the reader asked about. Keep secondary and opt-in capabilities in concise sourced notes unless their path matters to the requested question. Name a deliberately narrower scope in the title.
+For Architecture, default to a system overview led by the main user journey unless the user asks for a narrower mechanism, module map, or deployment topology. Group cooperating roles only when the subsystem name and links preserve control ownership, trust and persistence boundaries, lifecycle behavior and requested distinctions. Use concise sourced notes for optional features that add no distinct path or boundary. Name a deliberately narrower scope in the title.
 
 Keep actions and guards recognizable on the canvas. Use a plain-text `detail` on a node or explicit relationship for the full claim. Readers can search it, open it in Focus, and read it below the diagram in Viewer image exports.
 
@@ -102,7 +106,9 @@ For a fresh Workflow use schema v2 and `layout.mode: "auto"`. Supply `mainPath` 
 
 Let the compiler place the steps. Omit `col` and `meta.viewBox` so it can measure the real footprint. Do not add empty canvas just to satisfy a viewport ratio. Preserve supplied fixed geometry and v1 sources.
 
-Choose lanes by responsibility or meaningful phase. Keep steps in the same phase and their local exception exits in one lane where possible. Avoid one lane per step. Keep rejection, cancellation, rollback and recovery paths distinct.
+Choose lanes by responsibility or meaningful phase. Keep local exits with their phase where possible. Avoid one lane per step. Keep rejection, cancellation, rollback and recovery paths distinct.
+
+- Put `variant: "exception"` lanes last (`EX`), below all main-path lanes. For rejections, 4xx/5xx and other failures, use `type: "security"` on nodes and `role: "error"` with `variant: "security"` (dashed) on edges. Link retries to the step they resume or explain the return in a summary card.
 
 For a column-based [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), connect the main steps in order in the same lane and column. Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic so the compiler can space the steps and arrows.
 
@@ -130,6 +136,8 @@ Omit optional `row` values on a first Dataflow draft. Give each verified contrib
 
 Assign each node to one of 2 to 5 stages. Pin a row (0–4) only for a required order. Draw verified fallbacks, such as a failed write redirecting data to another destination.
 
+- Match nodes to stage labels. Keep the caller, auth checks and rejections out of Storage. Show verified flows from the caller’s identity to each guarded write and from stored data to its readers.
+
 Follow the [Dataflow canvas and showcase defaults](authoring-contract.md#dataflow). Adjacent stage centres sit 215px apart and default nodes are 112px wide, leaving about 100px between them, so keep a flow label within about 17 text units, counting CJK as two, and move further detail into a card. Add dimensions or route controls for supplied geometry or a measured constraint.
 
 Keep single-line node sublabels short, especially in the first stage, where automatic Showcase sizing allows at most 152px including padding. Prefer automatic rows or distinct `(stage, row)` slots. When repairing a label, first release optional coordinates and check that readers can still associate it with its own arrow.
@@ -156,7 +164,7 @@ For a first draft, omit `row`, `col` and `pos` on every type. Include verified m
 
 Show a representative contract surface, typically 4–6 core types and the members that explain their collaboration. Keep all requested types and members. Split an unreadably dense sheet into focused views when scope allows.
 
-Omit `meta.viewBox` and leave routes, sides and labels unpinned. Long members widen a type from 180px toward `layout.typeMaxW` (300px by default) before wrapping. If wrapping makes a row tall, try a larger `layout.typeMaxW` and check desktop text size. Use `layout.gapX` for horizontal spacing. Preserve supplied geometry. See [Class placement](authoring-contract.md#class).
+Omit `meta.viewBox` and leave routes, sides and labels unpinned. Long members widen a type from 180px toward `layout.typeMaxW` (normally 300px) before wrapping. Check desktop text size if you raise that limit. Use `layout.gapX` for horizontal spacing. Preserve supplied geometry. When pinning [reported cells](authoring-contract.md#class), copy the reported `layout`, including `typeMaxW` and `gapY`.
 
 ## Tree
 

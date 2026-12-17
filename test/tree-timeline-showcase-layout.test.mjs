@@ -449,6 +449,26 @@ test('Timeline leaves fixed widths and change-review layouts alone', () => {
   }
 });
 
+test('stacked Timeline cards leave room for a stem between wrapped titles', () => {
+  const timeline = compileTimeline({
+    schema_version: 1, diagram_type: 'timeline',
+    meta: { title: '发布记录', quality_profile: 'showcase', evidence: 'illustrative', locale: 'zh-CN' },
+    layout: { breaks: 'none' },
+    events: [
+      { id: 'restore', at: '2026-07-08T12:00:00Z', title: '恢复离线工作区并校验所有历史记录与本地备份的完整性' },
+      { id: 'update', at: '2026-07-12T12:00:00Z', title: '工作区更新' },
+      { id: 'report', at: '2026-07-22T12:00:00Z', title: '补发离线记录并校验服务端同步结果' },
+      { id: 'release', at: '2026-11-14T12:00:00Z', title: '新版发布' },
+    ],
+  });
+  const { events: [inner, , outer], lanes: [lane] } = timeline.buildLayoutReport();
+  assert.ok(inner.top > lane.lineY && outer.left < inner.left + inner.width);
+  const { points } = readTimelineStems(timeline.renderSvg()).find(stem => stem.id === outer.id);
+  const turnY = points.at(-2)[1];
+  assert.ok(turnY - (inner.top + inner.height) >= 8, 'bend crowds the inner card');
+  assert.ok(outer.top - turnY >= 8, 'bend crowds the outer card');
+});
+
 test('simultaneous Timeline events share only the trunk and clear the cards in front of them', () => {
   for (const count of [6, 8, 10, 12]) {
     // Equal timestamps occupy three to six cards on each side of each lane.
