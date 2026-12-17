@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { draftGuide } from '../archify/bin/cli/draft-guide.mjs';
+import { skillRoot } from '../archify/bin/cli/runtime.mjs';
+import { book } from '../archify/bin/investigation/evidence-book.mjs';
 import {
   SCENARIO_RECIPES,
   detectGuideLanguage,
@@ -7,6 +10,27 @@ import {
   publicGuideData,
   recommendScenario,
 } from '../archify/recipes/scenarios.mjs';
+
+test('draft instructions, checklists and evidence books surface type-specific choices in the first 600 characters', () => {
+  const cues = {
+    workflow: [/mainPath/, /"auto"/, /exception.*step/i],
+    sequence: [/28[–-]30.*labels/i, /notes.*phase/i, /preserve supplied times/i],
+    dataflow: [/omit.*`row`/i, /contributor.*join.*input/i, /bypass.*crossing/i],
+    lifecycle: [/transition guards/i, /terminal outcome/i, /same attempt/i, /new attempt/i, /never invent retries/i],
+    class: [/omit.*`row`.*`col`/i, /parameters.*return types/i, /wrapping/i],
+    tree: [/breadth/i, /height/i, /"down"/i],
+    timeline: [/single[- ]event|singleton/i, /distinct timestamps/i, /compressed axis/i],
+    waterfall: [/end-to-end/i, /nested work|bottleneck/i, /gap|uncovered/i, /preserve measured spans/i],
+  };
+  for (const [type, patterns] of Object.entries(cues)) {
+    const { instructions, checklist } = draftGuide(skillRoot, type);
+    const session = { type, revision: 'a'.repeat(40), evidence: [], coverage: [], coverageGaps: [] };
+    const { markdown } = book(session, { evidence: [] });
+    for (const [field, text] of Object.entries({ instructions, checklist, markdown })) {
+      for (const pattern of patterns) assert.match(text.slice(0, 600), pattern, `${type} ${field} needs ${pattern}`);
+    }
+  }
+});
 
 test('guide: exposes unique recipes across the supported guide diagram types', () => {
   assert.equal(new Set(SCENARIO_RECIPES.map((recipe) => recipe.id)).size, SCENARIO_RECIPES.length);
