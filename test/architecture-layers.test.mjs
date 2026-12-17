@@ -1105,3 +1105,34 @@ test('a small frame can still use tall side columns when that route is clear', (
   assert.equal(report.connections.length, arch.connections.length);
   assert.ok(report.viewBox[1] > report.boundaries[0].height * 3);
 });
+
+test('entry-row layout keeps emphasized request left-to-right even when its reply is declared first', async t => {
+  const caption = 'Read the saved configuration';
+  const makeArch = replyFirst => {
+    const reply = { from: 'b', to: 'a', label: caption };
+    const main = [
+      { from: 'a', to: 'b', label: caption, variant: 'emphasis' },
+      { from: 'b', to: 'c', label: caption, variant: 'emphasis' },
+      { from: 'c', to: 'd', label: caption, variant: 'emphasis' },
+    ];
+    const rest = [
+      { from: 'a', to: 'e', label: caption },
+      { from: 'e', to: 'f', label: caption },
+      { from: 'a', to: 'g', label: caption },
+      { from: 'e', to: 'g', label: caption },
+    ];
+    return {
+      schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+      meta: { title: 'Reply-first entry row', quality_profile: 'showcase' },
+      components: [...'abcdefg'].map(id => ({ id, type: 'backend', label: `Service ${id.toUpperCase()}` })),
+      connections: replyFirst ? [reply, ...main, ...rest] : [...main, ...rest, reply],
+    };
+  };
+  for (const replyFirst of [true, false]) {
+    const { nodes } = await renderShowcase(t, makeArch(replyFirst));
+    const byId = new Map(nodes.map(n => [n.id, n]));
+    assert.ok(byId.get('a').x < byId.get('b').x, `replyFirst=${replyFirst}: expected a left of b`);
+    assert.ok(byId.get('b').x < byId.get('c').x, `replyFirst=${replyFirst}: expected b left of c`);
+    assert.ok(byId.get('c').x < byId.get('d').x, `replyFirst=${replyFirst}: expected c left of d`);
+  }
+});
