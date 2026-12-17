@@ -1,4 +1,4 @@
-import { connectorPath } from '../shared/connector-style.mjs';
+import { connectorPath, CONNECTOR_CORNER_RADIUS } from '../shared/connector-style.mjs';
 import { hasAuthoredLabelPlacement, labelPoint } from '../shared/geometry.mjs';
 import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
 import { frameBounds, layout, measureBoundaryTitle } from './architecture-boundaries.mjs';
@@ -83,6 +83,13 @@ function stations(segments, label, obstacles, anchor, paired, sideEntry) {
     if ((straight || !horizontal) && obstacles.frames.length) {
       const rims = obstacles.borders.filter(b => (b.left === b.right) === horizontal && near(b, s, 1))
         .map(b => horizontal ? b.left : b.top).sort((a, b) => a - b);
+      // On an approach with one rim, try the clear strip from the end
+      // of the curve to the rim before falling back to either extreme.
+      if (!straight && rims.length === 1 && (i === 0 || s.tip)) {
+        const tangent = s.forward === s.tip ? min + CONNECTOR_CORNER_RADIUS : max - CONNECTOR_CORNER_RADIUS;
+        const middle = (tangent + rims[0]) / 2;
+        if (middle >= low && middle <= high) tryAt(x, middle, 2);
+      }
       // Allow for the marker on either end of the open strip. For a
       // vertical pair, leave the rim free for a same-tier approach.
       if (straight && rims.length === 1 && (horizontal || sideEntry)) {

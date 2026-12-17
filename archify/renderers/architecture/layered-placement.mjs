@@ -1,17 +1,19 @@
-import { hasAutomaticRouteGeometry, refitBoxesToMargin } from './architecture-composition.mjs';
+import { frameConflicts, hasAutomaticRouteGeometry, refitBoxesToMargin } from './architecture-composition.mjs';
 import { frameBounds } from './architecture-boundaries.mjs';
 import { boundaryInsets } from './automatic-placement.mjs';
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
-import { architectureGraph, compactRanks, layeredRanks, packedFrameRanks, sharedSinkRanks } from './component-ranks.mjs';
+import { architectureGraph, compactRanks, layeredRanks, packedFrameRanks, sharedSinkRanks, splitPairRanks } from './component-ranks.mjs';
 import { placeDependencies } from './dependency-columns.mjs';
 import { hasReplyCaption, stationGaps, routeLayers } from './layered-routing.mjs';
+import { READABLE_FRAME_GAP } from './routing-geometry.mjs';
 import { baseTierWidth, compactTierWidth, labelStation, tierCards, tierWidth } from './layered-text.mjs';
 import { fanColumns, peerColumns, placePeers, sharedDependencies, sharedRanks } from './peer-columns.mjs';
 
 const stationClearance = stationGaps.verticalStart + stationGaps.verticalTip;
 const captionHeight = labelStation({ label: 'A' }, 0).height;
 const compactPitch = captionHeight + stationClearance;
+const frameMargin = 20;
 const tierSpan = 1312;
 const minimumTierWidth = 160;
 
@@ -20,7 +22,8 @@ function inlineStation(edge, label, gap, frames, connections) {
   for (const frame of frames) {
     const from = frame.wraps.includes(edge.from), to = frame.wraps.includes(edge.to);
     if (from === to) continue;
-    const inset = boundaryInsets(frame.pad).side + stationGaps.border;
+    // A singleton's side is exactly one inset away from its port.
+    const inset = boundaryInsets(frame.pad).side + (frame.wraps.length === 1 ? READABLE_FRAME_GAP : stationGaps.border);
     if (from) start = Math.max(start, inset);
     else tip = Math.max(tip, inset);
   }
@@ -56,6 +59,15 @@ function measure({ components, boundaries = [], connections }, ranks, pitch, lon
   const gap = cols <= 3 ? Math.max(108, Math.min(194, Math.ceil(longest) + 54))
     : cols === 4 ? 158 : cols === 5 ? 112 : 45;
   const rankOf = new Map(ranks.flatMap((row, i) => row.map(n => [n.id, { i, x: n.x - left }])));
+  let top = 69;
+  // On the height retry, spend spare top margin on the same marker
+  // clearance as an inline caption without growing the drawing.
+  if (pitch === undefined) {
+    const spare = top - boundaryInsets().top - frameMargin;
+    const extra = Math.floor(spare / Math.max(1, ranks.length - 1));
+    pitch = Math.min(compactPitch + extra, captionHeight + stationGaps.start + stationGaps.tip);
+    top -= (pitch - compactPitch) * (ranks.length - 1);
+  }
   const spacing = ranks.map(() => pitch);
   const gaps = Array(cols - 1).fill(0);
   const stations = new Map();
@@ -89,7 +101,7 @@ function measure({ components, boundaries = [], connections }, ranks, pitch, lon
   }
   const rows = [];
   // Reserve an extra caption above the first frame for an outside approach.
-  let y = 69 + (outerLane ? captionHeight : 0), previous;
+  let y = top + (outerLane ? captionHeight : 0), previous;
   for (const rank of ranks) {
     const frame = rank.find(n => n.frame)?.frame;
     // In tight tiers a caption between frames needs a clear strip between
@@ -112,7 +124,8 @@ function measure({ components, boundaries = [], connections }, ranks, pitch, lon
   // caption stations stay in the same coordinate system.
   if (boundaries.length < 2) return { boxes, rows, stations };
   const frames = frameBounds(boundaries, boxes, { whollyInferred: true, enforcesBoundaryTitleComposition: true });
-  const fitted = refitBoxesToMargin(boxes, frames, { margin: [20, 20], maximumShift: 0 });
+  if (frameConflicts(boxes, frames)) return;
+  const fitted = refitBoxesToMargin(boxes, frames, { margin: [frameMargin, frameMargin], maximumShift: 0 });
   const first = components[0].id;
   const dy = fitted.get(first).y - boxes.get(first).y;
   return { boxes: fitted, stations, outerLane, rows: rows.map(({ y, bottom }) => ({ y: y + dy, bottom: bottom + dy })) };
@@ -151,9 +164,6 @@ export function layeredPlans(arch) {
     return widths.map(width => [name + width, () => placePeers(arch, columns, width)]);
   }
   if (fan) return peerPlans('fan-', fan);
-  // The existing chain and small tree planners already place their
-  // spine directly. Dense graphs also need to plan the corridors.
-  if (arch.connections.length < arch.components.length) return [];
   const plans = [], seen = new Set();
   function add(name, pitch, place, { keepPitch = false, outerLane = false } = {}) {
     const widths = compactWidth ? [[name, undefined], [name + '-compact', compactWidth]] : [[name, undefined]];
@@ -170,11 +180,22 @@ export function layeredPlans(arch) {
         const router = routeLayers(layout, arch.connections, arch.boundaries ?? []);
         if (router) return { boxes: layout.boxes, router };
       }
-      plans.push([planName, () => build(pitch), keepPitch || offsets ? undefined : () => build(compactPitch)]);
+      plans.push([planName, () => build(pitch), keepPitch || offsets ? undefined : () => build()]);
     }
   }
   const longest = Math.max(...arch.connections.map(e => minimumNodeTextWidth(e.label, 11)));
   const captions = arch.connections.filter(edge => edge.label).map(edge => [edge, labelStation(edge, 0)]);
+  const entry = graph.links.find(({ a, b }) => a.source && !a.frame && !b.frame && b.out.some(n => n.frame));
+  const canMix = !offsets && !graph.nested;
+  const besideFrame = () => fold(3, 4, 0, 0.5, 94, { side: 'inline', anchor: true });
+  // The ordinary tree planner can stack both the entry chain and every
+  // local caller above the service. Try the side lane even for a tree.
+  if (arch.connections.length < arch.components.length) {
+    if (entry && canMix) besideFrame();
+    return plans;
+  }
+  const pair = canMix && splitPairRanks(graph);
+  if (pair) add('split-pair', 78, () => pair);
   const hubs = graph.nodes.filter(n => n.out.length >= 3).sort((a, b) => b.out.length - a.out.length);
   const common = hubs[1]?.out.filter(n => hubs[0].out.includes(n));
   if (common?.length >= 3) {
@@ -201,6 +222,14 @@ export function layeredPlans(arch) {
   const tiers = manyFrames ? [[wide, 2, 78]] : [[wide, 2, 78], [narrow, 1, 78], [wide, 3, 104]];
   for (const [cols, extra, pitch] of tiers) {
     add('tiers-' + cols + '-' + extra, pitch, () => layeredRanks(graph, cols, extra));
+  }
+  // A one-card boundary needs no rank of its own. Let it trade places
+  // with unframed neighbors and check the resulting rims before routing.
+  if (canMix && arch.boundaries?.length > 1 && arch.boundaries.some(f => f.wraps.length === 1)
+      && graph.nodes.some(n => !n.frame)) {
+    const mixed = { ...graph, groups: [graph.nodes] };
+    add('mixed-frames', 78, () => compactRanks(mixed, wide, 0, 2, 0));
+    add('mixed-frames-balanced', 78, () => compactRanks(mixed, wide, 0, 1, 1));
   }
   if (manyFrames && !offsets) {
     const ranks = sharedSinkRanks(graph, wide);
@@ -236,11 +265,14 @@ export function layeredPlans(arch) {
   // An extra row in every narrow region quickly adds a screenful of height.
   if (!manyFrames && graph.groups.length <= 3) fold(11, narrow, 1, 0.7, 78, { anchor: true });
   if (arch.boundaries?.length) {
-    const entry = graph.links.find(({ a, b }) => a.source && !a.frame && !b.frame && b.out.some(n => n.frame));
-    // This plan pins the caller and gateway outside the service frame. Its
-    // extra clearance keeps the forwarding elbow on the direct approach.
-    if (entry) add('gateway', 114, () => compactRanks(graph, wide, 0, 0.3, 13, { entry }), { keepPitch: true });
-    if (!manyFrames) fold(3, 4, 0, 0.5, 94, { side: 'inline', anchor: true });
+    // Compare ordinary spacing with extra room for the forwarding elbow
+    // when the caller and gateway only need to skirt one service frame.
+    if (entry) {
+      const ranks = compactRanks(graph, wide, 0, 0.3, 13, { entry });
+      add('gateway', 114, () => ranks, { keepPitch: true });
+      if (canMix && arch.boundaries.length === 1) add('gateway-inline', 78, () => ranks, { keepPitch: true });
+    }
+    if (!manyFrames) besideFrame();
     fold(9, 4, 0, 0.25, 84, { side: 'top', anchor: true });
     fold(5, 5, 1, 1, 94, { side: 'split', anchor: true });
     if (!manyFrames) fold(4, 5, 0, 0.3, 108, { side: 'top' });

@@ -16,7 +16,7 @@ import {
 } from '../archify/renderers/shared/geometry.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
-import { compactTierWidth, tierCards, tierWidth } from '../archify/renderers/architecture/layered-text.mjs';
+import { compactTierWidth, labelStation, tierCards, tierWidth } from '../archify/renderers/architecture/layered-text.mjs';
 import { frameBounds, rectContains } from '../archify/renderers/architecture/architecture-boundaries.mjs';
 import { runRendererInProcess } from './helpers/cli.mjs';
 
@@ -89,6 +89,49 @@ test('an external gateway stays next to its caller and forwards directly into th
   assert.ok(runtime.y + runtime.height < stores.y);
   assert.equal(request.points.length, 2);
   assert.ok(forward.points.length <= 3);
+});
+
+function assertNoCrossings(connections) {
+  const routes = connections.map(c => ({ relation: c, d: connectorPath(c.points) }));
+  assert.deepEqual(measuredCrossingPairs(routes), []);
+}
+
+test('an entry chain and several local callers fit beside a framed service tree', async t => {
+  const main = { variant: 'emphasis' };
+  const { viewBox: [width, height], connections } = await layout(t, [
+    ['frontend', ['client', 'relay']],
+    ['backend', ['bridge', 'web', 'cli', 'api', 'bot', 'jobs', 'queue', 'db'], 'Runtime'],
+  ], [
+    ['client', 'relay'], ['relay', 'bridge'], ['bridge', 'api'], ['web', 'api', main], ['cli', 'api'],
+    ['bot', 'api'], ['api', 'jobs', main], ['jobs', 'queue', main], ['jobs', 'db', main],
+  ]);
+  assert.ok(width > height && height <= 740, `${width} × ${height}`);
+  assertNoCrossings(connections);
+});
+
+test('parallel entry chains leave room for the service branches and legend on a laptop', async t => {
+  const main = { variant: 'emphasis' };
+  const { viewBox: [width, height], connections } = await layout(t, [
+    ['frontend', ['app', 'proxy', 'admin', 'prefs']], ['backend', ['api', 'read', 'parse', 'fallback', 'view'], 'Service'],
+  ], [
+    ['app', 'proxy', main], ['proxy', 'api', main], ['admin', 'prefs'], ['prefs', 'api'], ['api', 'read', main],
+    ['read', 'parse', main], ['read', 'fallback'], ['parse', 'view', main], ['parse', 'fallback'], ['fallback', 'view'],
+  ], ['Read', 'Submit', 'Update']);
+  assert.ok(width > height && height <= 820 - 160, `${width} × ${height}`);
+  assertNoCrossings(connections);
+});
+
+test('two entry points can reach both branches of a shared store without crossing', async t => {
+  const { viewBox: [width, height], connections, labels, cards } = await layout(t, [
+    ['frontend', ['web', 'cli']], ['backend', ['api', 'rpc', 'auth', 'core'], 'Services'], ['database', ['data']],
+  ], [
+    ['web', 'api'], ['cli', 'rpc'], ['api', 'auth'], ['rpc', 'auth'],
+    ['api', 'core'], ['rpc', 'core'], ['auth', 'data'], ['core', 'data'],
+  ], ['Load data', 'Request', 'Validate', 'Read']);
+  assert.ok(width > height);
+  assertNoCrossings(connections);
+  assert.equal(cards.data.y, (cards.auth.y + cards.core.y) / 2);
+  assert.ok(labels.every((a, i) => labels.slice(i + 1).every(b => !rectsOverlap(a, b, 10))));
 });
 
 test('a route-relative caption stays at its authored offset through a multi-column service group', async t => {
@@ -260,6 +303,23 @@ test('a vertical caption on an elbow uses the space between frame rims', () => {
   assert.ok(lower.y - station.y - station.height >= 16);
 });
 
+test('a caption between a rounded elbow and a frame clears the curved part of its own shaft', () => {
+  const grid = tierGrid([['client', 'db'], ['worker', 'service']], 330, 184);
+  const frames = [{ label: 'Local', wraps: ['client', 'db'] }, { label: 'Remote', wraps: ['worker', 'service'] }];
+  const edges = [
+    { from: 'client', to: 'db', label: 'Internal connection' },
+    { from: 'client', to: 'worker', label: '隐私检查后请求' },
+    { from: 'worker', to: 'client', label: '匹配建议' },
+    { from: 'client', to: 'service', label: '批准后建单或评论' },
+  ];
+  const { points, station } = routeLayers(grid, edges, frames).pathFor(edges.at(-1));
+  for (const corner of points.slice(1, -1)) {
+    assert.ok(segmentRectClearance({ start: corner, end: corner }, station) >= 16);
+  }
+  const [, lower] = frameBounds(frames, grid.boxes, { whollyInferred: true, enforcesBoundaryTitleComposition: true });
+  assert.ok(lower.y - station.y - station.height >= 8);
+});
+
 test('a shared store stays accessible from the clients without crossing the service frame', async t => {
   const emphasis = { variant: 'emphasis' };
   const { connections, boundaries: [, services] } = await layout(t, [
@@ -312,6 +372,20 @@ test('independent sink frames share the tier below a branching runtime without a
   assert.ok(storage.y > runtime.y + runtime.height && !rectsOverlap(storage, tools));
   assert.ok(viewBox[1] <= 820 - 160);
   assert.deepEqual(measuredCrossingPairs(connections.map(c => ({ relation: c, d: connectorPath(c.points) }))), []);
+});
+
+test('a shared state frame can sit next to the unframed chain that writes to it', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, components, connections } = await layout(t, [
+    ['backend', ['cli', 'scan', 'index', 'map', 'plan', 'apply']],
+    ['database', ['db'], 'State'], ['external', ['one', 'two', 'three'], 'Targets'],
+  ], [
+    ['cli', 'scan', main], ['scan', 'index', main], ['index', 'map', main], ['map', 'plan', main], ['plan', 'apply', main],
+    ['index', 'db'], ['apply', 'db', main], ['apply', 'one'], ['apply', 'two'], ['apply', 'three'],
+  ]);
+  assert.ok(new Set(components.map(c => c.y)).size <= 3);
+  assert.ok(cards.db.y === cards.apply.y && cards.db.x > cards.apply.x);
+  assertNoCrossings(connections);
 });
 
 function localJobs() {
@@ -574,6 +648,35 @@ test('the selected layout reads left to right along the emphasized service path'
   assert.ok(x('orch') < x('adapt'));
 });
 
+test('small process frames share rows without squeezing a single file caption onto a second line', async t => {
+  const main = { variant: 'emphasis' };
+  const reply = '输出信息及错误';
+  const { nodes, svg, composition } = await renderShowcase(t, {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Build jobs', quality_profile: 'showcase' },
+    components: ['cli', 'rpc', 'jobs', 'session', 'pool', 'adapter', 'worker', 'writer', 'store'].map(id =>
+      ({ id, type: 'backend', label: id, sublabel: id === 'store' ? 'run.json 与 result.md' : 'Service' })),
+    boundaries: [
+      { kind: 'region', label: 'Dispatch', wraps: ['jobs', 'pool'] },
+      { kind: 'region', label: 'Process', wraps: ['worker'] },
+      { kind: 'region', label: 'Files', wraps: ['store'] },
+    ],
+    connections: [
+      ['cli', 'jobs', main], ['cli', 'rpc'], ['rpc', 'jobs'], ['cli', 'session'], ['session', 'adapter'],
+      ['jobs', 'pool', main], ['pool', 'adapter', main], ['adapter', 'worker', main], ['worker', 'adapter'],
+      ['adapter', 'pool'], ['pool', 'writer', main], ['writer', 'store', main],
+    ].map(([from, to, style]) => ({ from, to, label: from === 'worker' ? reply : 'Request', ...style })),
+  });
+  const { jobs, pool, adapter, worker } = Object.fromEntries(nodes.map(n => [n.id, n]));
+  assert.ok(jobs.x < pool.x && pool.x < adapter.x && adapter.x < worker.x);
+  // Reserve the arrow approach, the process frame inset and a clear gap to its rim.
+  assert.ok(worker.x - adapter.x - adapter.width >= labelStation({ label: reply }, 0).width + 20 + 30 + 12);
+  assert.equal(new Set(nodes.map(n => n.height)).size, 1);
+  assert.match(svg, />run\.json 与 result\.md<\/text>/);
+  assert.ok(new Set(nodes.map(n => n.y)).size <= 3);
+  assert.equal(composition.metrics.properCrossings + composition.metrics.resolvedCrossovers, 0);
+});
+
 test('strictly nested boundaries route through layered tiers while partial overlaps fall back', () => {
   const base = {
     schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
@@ -689,6 +792,25 @@ function serviceNetwork() {
     ],
   };
 }
+
+test('tightening a tier layout keeps its columns and leaves space for both port markers', () => {
+  const arch = serviceNetwork();
+  const plans = layeredPlans(arch);
+  const [, build, retry] = plans.find(([name]) => name.startsWith('tiers-'));
+  const columns = plan => [...plan.boxes.values()].map(c => [c.id, c.x]);
+  const original = columns(build());
+  // Other proposals exchange cards on the same graph before the winner retries.
+  plans.find(([name]) => name.startsWith('folded-tiers-'))[1]();
+  const tight = retry();
+  assert.deepEqual(columns(tight), original);
+  const routes = arch.connections.map(e => tight.router.pathFor(e))
+    .filter(({ points: p }) => p.length === 2 && p[0][0] === p[1][0] && p[0][1] < p[1][1]);
+  assert.ok(routes.length);
+  for (const { points, station } of routes) {
+    assert.ok(station.y - points[0][1] >= 12);
+    assert.ok(points[1][1] - station.y - station.height >= 20);
+  }
+});
 
 test('four-line vertical captions retain the clear runs at both ports', () => {
   const arch = serviceNetwork();
