@@ -219,9 +219,10 @@ test('a multi-stage transfer stays between its siblings at either end of a share
     ['store', 'filter', '按时间排序', { variant: 'emphasis' }], ['store', 'single', '指定编号'],
     ['user', 'filter', '用户与角色'], ['user', 'single', '当前用户'], ['user', 'stars', '用户编号'], ['write', 'store', '有效记录'],
   ];
+  const stages = ['Input', 'Validation', 'Storage', 'Access'];
   for (const reverse of [false, true]) {
     const flows = reverse ? edges.map(([from, to, ...rest]) => [to, from, ...rest]) : edges;
-    const paths = routeGrid(nodes, flows, ['Input', 'Validation', 'Storage', 'Access']);
+    const paths = routeGrid(nodes, flows, stages);
     const [sorted, , roles, current, id] = reverse ? paths.map(path => path.reverse()) : paths;
     assertSeparateTracks([current, roles, id], [edges[3], edges[2], edges[4]], 0);
     assert.ok(roles[0][1] - current[0][1] >= 10 && id[0][1] - roles[0][1] >= 10);
@@ -235,6 +236,12 @@ test('a multi-stage transfer stays between its siblings at either end of a share
       assert.ok(Math.abs(a[axis] - c[axis]) >= 10, 'parallel portions of the crossing routes stay apart');
     }
   }
+  // Reversing only the emphasized transfer leaves the rows free to
+  // separate user → filter from store → single.
+  const [[from, to, ...details], ...rest] = edges;
+  const inferred = [[to, from, ...details], ...rest];
+  const paths = routeGrid(nodes.map(([id, stage]) => [id, stage]), inferred, stages);
+  assertSeparateTracks(paths, inferred, 0);
 });
 
 test('same-row destinations use the order of their approach tracks on either side of the source', () => {

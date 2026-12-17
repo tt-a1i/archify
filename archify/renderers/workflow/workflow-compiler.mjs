@@ -314,7 +314,7 @@ function compileWorkflowInternal({
       // Batch measurements need the assigned ranks and joined conditions.
       // Keep these nodes in authored order until the source maps are built.
       qualityResolvedWorkflow = semanticWorkflow(qualityResolvedWorkflow,
-        fold || layoutFeedback.cardGrid ? null : measure, layoutFeedback.alignHandoffs);
+        fold || layoutFeedback.cardGrid ? null : measure, layoutFeedback.alignHandoffs, layoutFeedback.alignExceptions);
       if (fold) {
         const uniformWidth = ['bands', 'columns'].includes(layoutFeedback.grid);
         qualityResolvedWorkflow.nodes = harmonizeWorkflowCards(qualityResolvedWorkflow.nodes, { uniformWidth });
@@ -1414,14 +1414,26 @@ function compileWorkflowWithFeedback(options) {
   if (options.workflow?.layout?.mode !== 'auto') return compileRanked(options);
   const grid = withIsolatedDiagnosticRecording(() => {
     try {
-      const result = compileRanked({
+      const trial = {
         ...options, discoverFixes: false, twoDimensional: true,
         trialBudget: options.trialBudget && { ...options.trialBudget },
         layoutFeedback: { ...options.layoutFeedback, cardGrid: true },
-      });
+      };
+      const result = compileRanked(trial);
       const folded = foldWideRun(result, options);
       if (folded) return folded;
       if (verifiedWorkflowPlan(result, options)) return result;
+      // Standard quality can accept a merged corridor or crossing with a warning.
+      // Give the original columns one pass, without another feedback loop.
+      if (options.workflow.mainPath?.length && !options.workflow.phases?.length
+          && options.layoutFeedback?.alignExceptions !== false
+          && result.receipt.diagnostics.some(d => ['composition/ambiguous-corridor', 'composition/proper-crossing'].includes(d.code))
+          && options.workflow.lanes?.some(lane => lane.variant === 'exception')) {
+        const alternate = compileFolded({
+          ...trial, layoutFeedback: { ...trial.layoutFeedback, alignExceptions: false },
+        });
+        if (verifiedWorkflowPlan(alternate, options)) return alternate;
+      }
     } catch (error) {
       if (!(error instanceof TrialLimit)) throw error;
     }

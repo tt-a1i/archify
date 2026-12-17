@@ -194,6 +194,37 @@ test('a branching service frame leaves room for independent dependencies and the
   assert.deepEqual(measuredCrossingPairs(connections.map(c => ({ relation: c, d: connectorPath(c.points) }))), []);
 });
 
+test('independent sink frames share the tier below a branching runtime without a crossing', async t => {
+  const main = { variant: 'emphasis' };
+  const { boundaries: [, runtime, storage, tools], connections, viewBox } = await layout(t, [
+    ['frontend', ['desk', 'sync'], 'Clients'],
+    ['backend', ['api', 'run', 'hub', 'local', 'pty'], 'Runtime'],
+    ['database', ['store'], 'Storage'], ['external', ['repo', 'cli'], 'Tools'],
+  ], [
+    ['desk', 'api'], ['api', 'repo'], ['desk', 'run', main], ['run', 'local', main], ['run', 'pty'],
+    ['pty', 'cli'], ['sync', 'api', main], ['api', 'store', main], ['api', 'hub'], ['hub', 'sync'], ['desk', 'sync'],
+  ], ['准备工作树', '按需创建', '启动会话', '原生模式', '可用命令', '启动进程', '读写状态', '校验后写入', '保存成功', '更新快照', '看板变更']);
+  assert.equal(storage.y, tools.y);
+  assert.ok(storage.y > runtime.y + runtime.height && !rectsOverlap(storage, tools));
+  assert.ok(viewBox[1] <= 820 - 160);
+  assert.deepEqual(measuredCrossingPairs(connections.map(c => ({ relation: c, d: connectorPath(c.points) }))), []);
+});
+
+test('a labeled bypass between two outside cards stays outside the peer frame', () => {
+  const plan = compileArchitecture({
+    schema_version: 1, diagram_type: 'architecture',
+    meta: { title: 'Bypass', quality_profile: 'showcase', viewBox: [740, 760] },
+    components: [['Client', 320, 78], ['Peer', 262, 234], ['Service', 250, 558]].map(([label, x, y]) =>
+      ({ id: label.toLowerCase(), label, type: 'backend', pos: [x, y], size: [120, 60] })),
+    boundaries: [{ kind: 'region', label: 'Peers', wraps: ['peer'] }],
+    connections: [{ from: 'client', to: 'service', label: 'Connect' }],
+  });
+  plan.validateArchitecture();
+  const { boundaries: [frame] } = plan.buildLayoutReport();
+  const { edges: [bypass] } = layoutReportFromSvg(plan.renderSvg(), 'architecture');
+  assert.ok(polylineSegments(bypass.points).every(segment => !segmentIntersectsRect(segment, frame)));
+});
+
 test('the request and reply between tiers can trade ports with a neighboring link to avoid a crossing', () => {
   const rows = [69, 223, 377].map(y => ({ y, bottom: y + 76 }));
   const boxes = new Map();

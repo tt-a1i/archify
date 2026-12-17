@@ -142,8 +142,8 @@ function wrappedTaskGrid(name, returns) {
   return diagram;
 }
 
-async function assertGridReplay(diagram, result) {
-  const checked = await runCliInProcess(['validate', 'class', result.input, '--quality', 'showcase', '--layout-json']);
+async function assertGridReplay(diagram, result, env = process.env) {
+  const checked = await runCliInProcess(['validate', 'class', result.input, '--quality', 'showcase', '--layout-json'], { env });
   assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   const { layout, types, replay } = JSON.parse(checked.stdout);
   assert.deepEqual(types.map(type => type.id), diagram.types.map(type => type.id));
@@ -153,11 +153,30 @@ async function assertGridReplay(diagram, result) {
   for (const [i, { row, col }] of types.entries()) Object.assign(fixed.types[i], { row, col });
   const pinned = await render(fixed, { ...process.env, ARCHIFY_CLASS_REPLAY: replay });
   assert.equal(pinned.status, 0, pinned.stdout + pinned.stderr);
+  assert.equal(checkRenderOutputHtml(pinned.html).ok, true);
   assert.deepEqual(typeBoxes(pinned.html), typeBoxes(result.html));
   assert.deepEqual(routes(pinned.html), routes(result.html));
   assert.deepEqual(labelBoxes(pinned.html), labelBoxes(result.html));
-  return { types, fixed };
+  return { types, fixed, replay };
 }
+
+test('a copied Class grid replays wrapped relationship captions without another reflow search', async () => {
+  const ids = Array.from({ length: 8 }, (_, i) => 'c' + i);
+  const diagram = {
+    schema_version: 1, diagram_type: 'class', meta: { title: 'Settlement', quality_profile: 'showcase' },
+    types: ids.map(id => ({ id, label: id, kind: 'class', width: 280 })),
+    relationships: ids.slice(1).map((to, i) => ({
+      id: 'e' + i, from: ids[Math.floor(i / 2)], to, kind: 'dependency',
+      label: 'Publishes the verified settlement report to the accounting service',
+    })),
+  };
+  const env = { ...process.env, ARCHIFY_AUTOMATIC_REFLOW: '1' };
+  const result = await render(diagram, env);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(svgOf(result.html), /<tspan\b[^>]*>Publishes /);
+  const { replay } = await assertGridReplay(diagram, result, env);
+  assert.match(replay, /:wrap$/);
+});
 
 test('a Class replay retains the column space measured for a long relationship label', async () => {
   const diagram = {
@@ -167,7 +186,8 @@ test('a Class replay retains the column space measured for a long relationship l
   };
   const result = await render(diagram);
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  const { types, fixed } = await assertGridReplay(diagram, result);
+  const { types, fixed, replay } = await assertGridReplay(diagram, result);
+  assert.equal(replay, 'auto');
   const [left, right] = types.sort((a, b) => a.x - b.x);
   const [label] = labelBoxes(result.html);
   assert.ok(left.x + left.width < label.x && label.x + label.width < right.x);
@@ -182,7 +202,7 @@ test('a Class replay retains the column space measured for a long relationship l
   const explicit = { ...diagram, layout: { mode: 'grid', gapX: fixed.layout.gapX } };
   const withGap = await render(explicit);
   assert.equal(withGap.status, 0, withGap.stderr);
-  await assertGridReplay(explicit, withGap);
+  assert.equal((await assertGridReplay(explicit, withGap)).replay, 'fixed-gap');
 });
 
 test('a tall automatic grid spends spare width on wrapped members while authored cells keep their sizing', async () => {

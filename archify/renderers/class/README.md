@@ -93,8 +93,9 @@ example, use `ARCHIFY_CLASS_REPLAY=auto` when the report says `"replay": "auto"`
 Keep this setting outside the JSON. Both `auto` and `compact` treat `gapX`
 as a minimum and widen individual gaps for labels. `compact` also restores
 compact port ordering. `fixed-gap` keeps an explicitly supplied `gapX`.
-All three remeasure headers for marker space. Without the setting, authored
-cells keep their usual spacing and headers.
+All three remeasure headers for marker space. Keep the `:wrap` suffix when
+present (for example, `auto:wrap`) to restore wrapped relationship labels.
+Without the setting, authored cells keep their usual spacing, headers and labels.
 
 Members are never truncated. A type without `width` grows to its widest member
 up to `typeMaxW`; longer members wrap. A wrapped method is set like formatter
