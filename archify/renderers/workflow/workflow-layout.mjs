@@ -216,6 +216,13 @@ export function usesAutomaticCards(workflow) {
 // Evidence is displayed in the Viewer panel, outside the painted card.
 const automaticCardOptions = { maxTileScale: 0.75 };
 const semanticRows = Symbol('measured workflow rows');
+let titleWords;
+function cardLines(key, row, limit, { wordBoundaries = true } = {}) {
+  const cjk = wordBoundaries && key === 'title' && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(row.text);
+  if (cjk) titleWords ??= new Intl.Segmenter('und', { granularity: 'word' });
+  return balancedLines(row.text, limit, row.font, cjk ? titleWords : undefined);
+}
+
 function wrappedRow(row, parts, leading) {
   const advance = Math.max(...parts.map(line => cardTextWidth(line, row.font)));
   return { parts: parts.length > 1 ? parts : undefined, leading, advance, preferredWidth: advance, length: null };
@@ -228,7 +235,7 @@ export function measureChannelCard(node, width = 280) {
   for (const [key, row] of Object.entries(layout.rows)) {
     if (key === 'step') continue;
     row.font = key === 'title' ? 11 : 8;
-    const parts = balancedLines(row.text, row.limit - 4, row.font);
+    const parts = cardLines(key, row, row.limit - 4);
     const leading = Math.ceil(row.font * 1.45);
     y += key === 'title' ? 20 : 15;
     Object.assign(row, wrappedRow(row, parts, leading), { y: y + (parts.length - 1) * leading / 2 });
@@ -259,7 +266,8 @@ export function measureSemanticCard(node, { singleLine = false } = {}) {
       if (!row.length && !exceedsSlot) continue;
       if (width < max && !allowWrap(key)) continue;
       const limit = exceedsSlot ? Math.min(row.limit, row.preferredWidth - 1) : row.limit;
-      const parts = balancedLines(row.text, limit, row.font);
+      let parts = cardLines(key, row, limit);
+      if (parts.length > 2 && width + 4 > max) parts = cardLines(key, row, limit, { wordBoundaries: false });
       if (parts.length !== 2) continue;
       Object.assign(row, wrappedRow(row, parts, 17));
       row.y += 8.5;
@@ -339,6 +347,18 @@ export function workflowLabelWidth(label, edge = null, wrap = true) {
   // Phase headings and individual lines inside channel stations never wrap again.
   return edge && wrap ? edgeCaptionBox(edge, [0, 0]).width
     : Math.max(30, textUnits(label) * 4.8 + 10) + changeEdgeLabelExtraWidth(edge);
+}
+
+export function phaseRunLabel(layout, node) {
+  const phase = layout.phaseStarts?.get(node.id);
+  if (!phase) return;
+  const { width } = layout.phaseSpans.get(phase);
+  // A folded run has a caption gutter so vertical handoffs can enter the
+  // top of its first card. The ordered rail has room above the card.
+  const cx = layout.phaseLabelX ?? node.cx;
+  const baseline = layout.phaseLabelX === undefined ? node.y - 12 : node.cy + 3;
+  return { kind: 'phase-label', id: phase.id, label: phase.label, cx, baseline,
+    x: cx - width / 2, y: baseline - 11, width, height: 15 };
 }
 
 export function readableGroupBounds(workflow, group, colXs) {

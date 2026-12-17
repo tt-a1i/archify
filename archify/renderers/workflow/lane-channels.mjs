@@ -1,12 +1,28 @@
 import { sideChannels, pairedChannels, refineTracks } from '../shared/side-channels.mjs';
 import { stationLines } from '../shared/wrapped-lines.mjs';
-import { workflowLabelWidth, laneHeaderWidth, SUBLABEL_CANVAS_LIMIT } from './workflow-layout.mjs';
+import {
+  laneHeaderWidth, measureChannelCard, measureSemanticCard, SUBLABEL_CANVAS_LIMIT, workflowLabelWidth,
+} from './workflow-layout.mjs';
 
 export function channelStation(edge, units) {
   const parts = stationLines(edge.label ?? '', units);
   const height = 14 + 11 * Math.max(0, parts.length - 1);
   const measured = Math.ceil(Math.max(0, ...parts.map(line => workflowLabelWidth(line, edge, false)))) + 8;
   return { parts, height, width: Math.max(measured, height * 2, parts.length > 1 ? 96 : 0) };
+}
+
+// After folding, logical ranks no longer determine horizontal positions.
+// Keep an ordered phase key and label the start of each run in its lane.
+export function phaseKey(phases, columns, left) {
+  const phaseSpans = new Map(), phaseFor = new Map();
+  let x = left;
+  for (const phase of phases) {
+    const width = Math.ceil(workflowLabelWidth(phase.label) * 1.2) + 24;
+    phaseSpans.set(phase, { x, width, cx: x + width / 2 });
+    x += width;
+    for (let col = phase.fromCol; col <= Math.min(columns - 1, phase.toCol); col++) phaseFor.set(col, phase);
+  }
+  return { phaseSpans, phaseFor, width: x - left };
 }
 
 // Keep lane and rank order, folding ranks down the page. A separate
@@ -63,7 +79,7 @@ export function laneChannels(workflow, layout, paired = false, stepped = false) 
 export function wrapLaneRanks(workflow, layout, limit) {
   const ranks = layout.colXs.length;
   const columns = Math.min(limit, ranks);
-  const width = Math.max(layout.nodeW, ...workflow.nodes.map(n => n.width || 200));
+  const width = Math.max(layout.nodeW, ...workflow.nodes.map(n => n.width));
   const labelGap = Math.max(72, ...workflow.edges.map(edge => workflowLabelWidth(edge.label, edge) + 40));
   const pitch = width + Math.min(labelGap, limit === 3 ? 112 : 72);
   const left = layout.laneX + Math.max(...workflow.lanes.map(laneHeaderWidth)) + 36 + width / 2;
@@ -97,20 +113,81 @@ export function wrapLaneRanks(workflow, layout, limit) {
   });
 }
 
+const RUN_SIZE = 3;
+const COLUMN_GAP = 108;
+
+function usesNativeGridRoutes(mode) {
+  return mode === 'bands' || mode === 'columns' || mode === 'phases';
+}
+
+// The automatic router can use measured cards. Side tracks require
+// equal widths so both ends reach the same vertical channel.
+export function foldedCardMeasure({ wrap, grid, rescue, channels, paired }) {
+  if (wrap || usesNativeGridRoutes(grid)) return node => measureSemanticCard(node, { singleLine: 'all' });
+  if (rescue || channels || grid) {
+    const width = rescue ? 240 : channels && !paired ? 280 : 200;
+    return node => measureChannelCard(node, width);
+  }
+}
+
+// Give successive lanes a common handoff column. One spare column lets
+// a short run continue to the right after a three-card run. Longer paths
+// fold back only at a row boundary. The ordinary router can use facing
+// ports for the aligned steps and still find outside paths for bypasses.
+function phaseColumns(workflow, layout, rows, key, header) {
+  const spine = new Set(workflow.mainPath);
+  const widths = [];
+  let handoff = 0;
+  layout.phaseSpans = key.phaseSpans;
+  layout.phaseStarts = new Map();
+  for (const line of rows.flat()) {
+    const first = line.findIndex(({ node }) => spine.has(node.id));
+    const start = first < 0 ? 0 : Math.max(0, Math.min(handoff - first, RUN_SIZE + 1 - line.length));
+    const phase = key.phaseFor.get(line[0].node.col);
+    if (phase) layout.phaseStarts.set(line[0].node.id, phase);
+    for (const cell of line) {
+      cell.col += start;
+      widths[cell.col] = Math.max(widths[cell.col] ?? 0, cell.node.width);
+      if (spine.has(cell.node.id)) handoff = cell.col;
+    }
+  }
+  const labelWidth = Math.max(header, ...Array.from(key.phaseSpans.values(), span => span.width));
+  layout.phaseLabelX = layout.laneX + labelWidth / 2;
+  let left = layout.laneX + labelWidth + 16;
+  // Spend spare margin on the label stations while keeping room for
+  // the last card's 32px inset and the 16px outer margin.
+  const spare = SUBLABEL_CANVAS_LIMIT - left - 48 - widths.reduce((sum, width) => sum + width, 0);
+  const gap = Math.max(72, Math.min(COLUMN_GAP, Math.floor(spare / Math.max(1, widths.length - 1))));
+  const centers = widths.map(width => {
+    const center = left + width / 2;
+    left += width + gap;
+    return center;
+  });
+  layout.laneW = Math.max(key.width, centers.at(-1) + widths.at(-1) / 2 + 32 - layout.laneX);
+  for (const { node, col } of rows.flat(2)) layout.colXs[node.col] = centers[col];
+  return centers;
+}
+
 // Read ranks within their own lane. A global modulo would leave holes
 // where a different lane owns a rank. Rows have independent heights and
 // alternate direction so a turn stays on the same side of the lane.
 export function laneGrid(workflow, layout, mode) {
   const columns = mode === 'columns';
   const compact = mode === 'compact';
-  const native = columns || mode === 'bands';
+  const native = usesNativeGridRoutes(mode);
+  const key = mode === 'phases' && phaseKey(workflow.phases, layout.colXs.length, layout.laneX);
   const rows = workflow.lanes.map(lane => {
     const members = workflow.nodes.filter(n => n.lane === lane.id).sort((a, b) => a.col - b.col);
-    const size = columns || compact || mode === 'staggered' ? 1 : native ? 3 : 2;
+    const size = columns || compact || mode === 'staggered' ? 1 : native ? RUN_SIZE : 2;
     const lines = [];
-    for (let i = 0; i < members.length; i += size) {
-      const row = members.slice(i, i + size);
-      lines.push(row.map((node, j) => ({ node, col: lines.length % 2 ? size - j - 1 : j })));
+    for (const node of members) {
+      const last = lines.at(-1);
+      if (!last || last.length === size || (key && key.phaseFor.get(last[0].node.col) !== key.phaseFor.get(node.col))) {
+        lines.push([]);
+      }
+      const row = lines.at(-1);
+      const reverse = !key && lines.length % 2 === 0;
+      row.push({ node, col: reverse ? size - row.length - 1 : row.length });
     }
     return lines;
   });
@@ -118,7 +195,9 @@ export function laneGrid(workflow, layout, mode) {
   const header = Math.ceil(Math.max(...workflow.lanes.map(laneHeaderWidth))) + 24;
   const start = layout.laneX;
   let centers, gap;
-  if (columns) {
+  if (key) {
+    centers = phaseColumns(workflow, layout, rows, key, header);
+  } else if (columns) {
     const cell = Math.max(header, width + 48);
     const pitch = cell + 60;
     layout.columnFrames = new Map(workflow.lanes.map((lane, i) =>
@@ -126,7 +205,7 @@ export function laneGrid(workflow, layout, mode) {
     layout.laneW = pitch * workflow.lanes.length - 60;
     centers = workflow.lanes.map(l => layout.columnFrames.get(l.id).x + cell / 2);
   } else if (native) {
-    centers = Array.from({ length: 3 }, (_, i) => start + header + width / 2 + i * (width + 108));
+    centers = Array.from({ length: RUN_SIZE }, (_, i) => start + header + width / 2 + i * (width + COLUMN_GAP));
     layout.laneW = centers.at(-1) + width / 2 + 32 - start;
   } else {
     if (mode !== 'serpentine') balanceBands(rows, workflow, mode);
@@ -152,17 +231,18 @@ export function laneGrid(workflow, layout, mode) {
   layout.compactLaneWidth = undefined;
   layout.gridCenters = new Map();
   layout.laneHeights = rows.map((lines, i) => {
-    let top = layout.laneTitleH + 24;
-    for (const line of lines) {
+    let top = layout.laneTitleH + (key ? 10 : 24);
+    for (const [index, line] of lines.entries()) {
+      if (index) top += 48;
       const height = Math.max(...line.map(c => c.node.height));
       const offset = native ? 0 : rowOffset(line, layout.channels);
       for (const { node, col } of line) {
         const shift = Math.max(0, col ? offset : -offset);
         layout.gridCenters.set(node.id, [centers[columns ? i : col], top + height / 2 + shift]);
       }
-      top += height + 48 + Math.abs(offset);
+      top += height + Math.abs(offset);
     }
-    return Math.max(layout.laneTitleH + 74, top - 16);
+    return Math.max(layout.laneTitleH + 74, top + (key ? 12 : 32));
   });
   if (columns) layout.laneHeights.fill(Math.max(...layout.laneHeights));
   if (gap) {

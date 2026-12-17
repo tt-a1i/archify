@@ -3,6 +3,8 @@ import { layoutReportFromSvg } from '../shared/layout-report.mjs';
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { renderDiagramHtml } from '../shared/cli.mjs';
+import { measureSemanticCard } from './workflow-layout.mjs';
+import { withinTitleRoutingBudget } from './workflow-return-fan.mjs';
 
 // Use the final mask and actual line spans, including after station changes.
 // Short complete labels need no extra line capacity. A continuation needs
@@ -79,6 +81,41 @@ function measureWorkflow(svg, workflow, metrics) {
     ...compositionCost(svg, workflow, metrics, { layout, ...order, flow: spine.length ? spine : workflow.edges }) };
 }
 
+// A straight link can still lead the reader a long way back down a lane.
+// Compare logical ranks even without a mainPath, excluding real returns.
+// Charge only for space and travel another checked layout could save.
+function scoreWorkflowAlternatives(passing, workflow) {
+  if (passing.length < 2) return;
+  const useful = new Map(workflow.nodes.map(node => [node.id, measureSemanticCard(node, { singleLine: 'all' }).width]));
+  const shortest = Math.min(...passing.map(({ row }) => row.length));
+  const lowest = Math.min(...passing.map(({ result }) => result.receipt.viewBox[1]));
+  for (const { row, result } of passing) {
+    const { nodes, viewBox } = result.receipt;
+    const byId = new Map(nodes.map(node => [node.id, node]));
+    let backward = 0;
+    for (const { from, to, role } of workflow.edges) {
+      const a = byId.get(from), b = byId.get(to);
+      if (role === 'return' || a.lane !== b.lane || a.col >= b.col) continue;
+      backward += Math.max(0, a.x - (b.x + b.width) - useful.get(to));
+    }
+    const excess = nodes.reduce((sum, node) => sum + Math.max(0, node.width / useful.get(node.id) - 1), 0);
+    const extraTravel = (row.length - shortest) / Math.max(1, workflow.edges.length);
+    // Balanced margins sometimes allow an unbroken title that the first
+    // ranked plan could not fit. Charge only for avoidable breaks.
+    let avoidableSplits = 0;
+    for (const other of passing) {
+      if (other.row.crossings === row.crossings && withinTitleRoutingBudget(other.row, row)) {
+        avoidableSplits = Math.max(avoidableSplits, result.splitTitles - other.result.splitTitles);
+      }
+    }
+    // Price a long reversal or excess height by distance. Normalize
+    // card waste and route length so larger diagrams stay comparable.
+    const penalty = backward / 32 + 8 * excess / nodes.length + (viewBox[1] - lowest) / 32
+      + extraTravel / 24 + 2 * avoidableSplits;
+    row.score = Math.round((row.score + penalty) * 100) / 100;
+  }
+}
+
 function readabilityFailure(metrics) {
   if (metrics.narrowCards) return 'composition/narrow-card';
   if (metrics.strips) return 'composition/edge-label-shape';
@@ -112,6 +149,7 @@ export function chooseWorkflow(artifact, plans, fallback, rescue) {
   for (const plan of plans) consider(plan);
   if (!passing.length && rescue) consider(['ordered-rail-rescue', rescue]);
   if (!passing.length) return fallback();
+  scoreWorkflowAlternatives(passing, artifact.diagram);
   const winner = bestComposition(passing.map(entry => entry.row));
   const { result } = passing.find(entry => entry.row === winner);
   const { mode, rung } = result.receipt;

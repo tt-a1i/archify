@@ -26,7 +26,7 @@ import { esc, renderDefinitions } from '../shared/utils.mjs';
 import {
   GROUP_FRAME_BOTTOM_INSET,
   GROUP_FRAME_TOP_INSET, GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, groupFrame, hasVerticalStack, laneFrame,
-  usesAutomaticCards, workflowCardRows, workflowEdgeStrokeWidth, workflowLabelWidth,
+  phaseRunLabel, usesAutomaticCards, workflowCardRows, workflowEdgeStrokeWidth, workflowLabelWidth,
 } from './workflow-layout.mjs';
 
 const WIDTH_FIRST_STACK_HEIGHT_THRESHOLD_PX = 104;
@@ -206,8 +206,8 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
         labelMinimum: fittedNodeFontSize(node.label, brandLabelFitWidth(node, node.width), nodeTextFit.labelPreferred, nodeTextFit.labelMinimum),
         sublabelMinimum,
       });
-    const phase = layout.phaseStarts?.get(node.id);
-    const heading = phase ? `<text data-workflow-phase="${esc(phase.id)}" x="${node.cx}" y="${node.y - 12}" class="t-heading" text-anchor="middle" font-size="9">${esc(phase.label)}</text>` : '';
+    const phase = phaseRunLabel(layout, node);
+    const heading = phase ? `<text data-workflow-phase="${esc(phase.id)}" x="${phase.cx}" y="${phase.baseline}" class="t-heading" text-anchor="middle" font-size="9">${esc(phase.label)}</text>` : '';
     return heading + renderNodeCard(node, labels, {
       meta: workflow.meta, context: nodeContext(node), changeReview, animationStep: nodeStep(node),
     });

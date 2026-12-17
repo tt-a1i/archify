@@ -1,5 +1,5 @@
 import { rescueLayout } from './workflow-rescue.mjs';
-import { laneChannels, laneGrid, stepMainPath, wrapLaneRanks } from './lane-channels.mjs';
+import { foldedCardMeasure, laneChannels, laneGrid, stepMainPath, wrapLaneRanks } from './lane-channels.mjs';
 import { semanticWorkflow, canFoldWorkflow } from './semantic-placement.mjs';
 import { CONNECTOR_CORNER_CLAMP } from '../shared/connector-style.mjs';
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
@@ -30,9 +30,9 @@ import {
   HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, SUBLABEL_CANVAS_LIMIT, canonicalReadableWorkflow,
   blockedLaneEntries, compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
   createWorkflowStepIndexes, documentExemptsInwardGap, fitWorkflowCards, hasAbsoluteWorkflowPins,
-  hasVerticalStack, laneHeaderWidth, measureChannelCard, measureSemanticCard, measureWorkflowNodes, placeGroupCaptions, readableGroupBounds,
+  hasVerticalStack, laneHeaderWidth, measureSemanticCard, measureWorkflowNodes, phaseRunLabel, placeGroupCaptions, readableGroupBounds,
   resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, verticalIntervalsOverlap,
-  workflowChangeReview, workflowEdgeStrokeWidth,
+  workflowChangeReview, workflowEdgeStrokeWidth, workflowTextLines,
 } from './workflow-layout.mjs';
 import {
   createMappedWorkflowCandidate, intrinsicWorkflow, planningWorkflow,
@@ -305,7 +305,12 @@ function compileWorkflowInternal({
   try {
     validateSchema('workflow', qualityResolvedWorkflow);
     validateCrossCollectionContracts('workflow', qualityResolvedWorkflow);
-    if (qualityResolvedWorkflow.layout?.mode === 'auto') qualityResolvedWorkflow = semanticWorkflow(qualityResolvedWorkflow);
+    const measure = foldedCardMeasure(layoutFeedback);
+    if (qualityResolvedWorkflow.layout?.mode === 'auto') {
+      qualityResolvedWorkflow = semanticWorkflow(qualityResolvedWorkflow, measure);
+    } else if (measure) {
+      qualityResolvedWorkflow = { ...qualityResolvedWorkflow, nodes: qualityResolvedWorkflow.nodes.map(measure) };
+    }
   } catch (error) {
     inputDiagnostics = Array.isArray(error?.archifyDiagnostics)
       ? error.archifyDiagnostics.map((diagnostic) => ({
@@ -340,14 +345,7 @@ function compileWorkflowInternal({
     nodes: new Map(asArray(qualityResolvedWorkflow.nodes).map((node, index) => [node, index])),
     edges: new Map(asArray(qualityResolvedWorkflow.edges).map((edge, index) => [edge, index])),
   };
-  if (layoutFeedback.rescue || layoutFeedback.channels || layoutFeedback.wrap || layoutFeedback.grid) {
-    workflow.nodes = workflow.nodes.map(node => {
-      const single = layoutFeedback.channels && !layoutFeedback.paired;
-      const card = measureChannelCard(node, layoutFeedback.rescue ? 240 : single ? 280 : 200);
-      sourceIndexes.nodes.set(card, sourceIndexes.nodes.get(node));
-      return card;
-    });
-  } else if (layoutFeedback.singleLineProbe) {
+  if (layoutFeedback.singleLineProbe) {
     for (const singleLine of ['all', 'title']) {
       const wider = workflow.nodes.map(node =>
         measureSemanticCard({ ...node, width: undefined, height: undefined }, { singleLine }));
@@ -502,13 +500,9 @@ function compileWorkflowInternal({
       });
     }
     if (layout.phaseStarts) {
-      for (const node of workflow.nodes) {
-        const phase = layout.phaseStarts.get(node.id);
-        if (!phase) continue;
-        const { width } = phaseSpan(phase);
-        obstacles.push({
-          kind: 'phase-label', id: phase.id, x: node.cx - width / 2, y: node.y - 23, width, height: 15,
-        });
+      for (const node of nodes.values()) {
+        const label = phaseRunLabel(layout, node);
+        if (label) obstacles.push(label);
       }
     }
     for (const group of asArray(workflow.groups)) {
@@ -1056,7 +1050,11 @@ function compileWorkflowInternal({
     const captions = layoutGroupCaptions(scene, router);
     const svg = renderWorkflowSvg(scene, router, readableSublabelMinimum, captions);
     const receipt = measuredPlanReceipt([...workflowDiagnostics, ...groupCaptionAdvisories(scene, captions)], scene.requiredViewBox);
-    return { ok: true, svg, receipt, measureRepairGeometry: routedRepairGeometry };
+    // Count breaks inside continuous text, not ordinary spaces between words.
+    // The local width probe and the final chooser compare the same painted rows.
+    const splitTitles = workflow.nodes.filter(node => workflowTextLines(node, 'title').some((part, i, lines) =>
+      i && /[\p{L}\p{N}_]$/u.test(lines[i - 1]) && /^[\p{L}\p{N}_]/u.test(part))).length;
+    return { ok: true, svg, receipt, splitTitles, measureRepairGeometry: routedRepairGeometry };
   } catch (error) {
     if (!Array.isArray(error?.archifyDiagnostics)) throw error;
     const diagnostics = error.archifyDiagnostics.map((diagnostic) => ({ ...diagnostic }));
@@ -1374,7 +1372,8 @@ function compileWorkflowWithFeedback(options) {
   if (!wide) return compileRanked(options);
   if (singleLineProbe.used && wide.receipt.edges.some(edge => edge.points.length > 2)) {
     const compact = attempt({});
-    if (compact && shorterWorkflowPlan(wide.receipt.edges, compact.receipt.edges)) return compact;
+    if (compact && shorterWorkflowPlan(wide.receipt.edges, compact.receipt.edges,
+      { preserveTitle: compact.splitTitles > wide.splitTitles })) return compact;
   }
   return wide;
 }
@@ -1851,6 +1850,7 @@ export function compileWorkflow({
     }
   }
   delete result.measuredNodes;
+  delete result.splitTitles;
   delete result.measureRepairGeometry;
   delete result.expectsVisibleLegend;
   return result;

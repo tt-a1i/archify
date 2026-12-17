@@ -1,5 +1,5 @@
 import { chooseWorkflow } from './workflow-choice.mjs';
-import { canFoldWorkflow } from './semantic-placement.mjs';
+import { canFoldWorkflow, unpinnedWorkflowEdges } from './semantic-placement.mjs';
 import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,6 +65,11 @@ export async function renderFile() {
         }
       } else {
         plans.push(['balanced-lanes', () => trial({ balanceMargins: true })]);
+        if (workflow.layout?.mode === 'auto' && workflow.phases?.length && !workflow.groups?.length
+            && !workflow.meta?.viewBox && workflow.edges.length && unpinnedWorkflowEdges(workflow.edges)
+            && workflow.edges.every(edge => edge.from !== edge.to)) {
+          plans.push(['folded-phases', () => trial({ grid: 'phases', balanceMargins: true })]);
+        }
       }
     }
     if (workflow.nodes.length > 40 || workflow.edges.length > 64) plans.length = 0;
