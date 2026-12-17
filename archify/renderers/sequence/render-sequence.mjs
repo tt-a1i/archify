@@ -1630,11 +1630,14 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     const center = box ? box.x + box.width / 2 : (x1 + x2) / 2;
     const y = message.y - 10 - extraHeight(message);
     const labelW = box?.width || messageLabelWidth(message);
+    // Keep the opaque lifeline mask tight below text descenders so it never
+    // extends into the arrowhead band (up to 6.3px above message.y).
+    const maskHeight = (readableMessages ? 14 : 12) + extraHeight(message);
     // A colored line gets a label in the same color, as in the legend swatches.
     // Gray lines (default and return) keep the readable muted text color.
     const accent = ['emphasis', 'security', 'dashed'].includes(message.variant) ? edgeLabelAccent(message.variant) : 't-muted';
     return `        <g data-detail="context">
-          <rect x="${center - labelW / 2}" y="${y - 10}" width="${labelW}" height="${messageLabelHeight + extraHeight(message)}" rx="3" class="c-mask"/>
+          <rect x="${center - labelW / 2}" y="${y - 10}" width="${labelW}" height="${maskHeight}" rx="3" class="c-mask"/>
           <text x="${center}" y="${y}" class="${accent}" font-size="${messageFontSize}" text-anchor="middle">${lineSpans(messageLines(message), center, 16, renderChangeEdgePrefix(message))}</text>
         </g>`;
   }
@@ -1670,8 +1673,8 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
       ? `\n        <text data-detail="context" x="${noteBox.x}" y="${noteBox.baseline}" class="t-muted" font-size="${noteBox.fontSize}">${noteContent}</text>`
       : '';
     return `        <g ${focusEdgeAttrs(message.from, message.to, message.label, index, message.id)}${changeEdgeAttrs(changeReview, message)}>
-          <path data-composition-edge-from="${esc(message.from)}" data-composition-edge-to="${esc(message.to)}"${message.id ? ` data-composition-edge-id="${esc(message.id)}"` : ''} data-composition-points="${routePointsValue([[start, message.y], [end, message.y]])}" d="M ${start} ${message.y} L ${end} ${message.y}" class="${cls}"${animateAttr(sequence.meta, 'edge', index)} stroke-width="${strokeWidth}"${dash} marker-end="url(#${changeMarkerFor(message, marker, changeReview)})"/>
-${messageLabel(message, start, end)}${noteBackdrop(message)}${note}
+${messageLabel(message, start, end)}
+          <path data-composition-edge-from="${esc(message.from)}" data-composition-edge-to="${esc(message.to)}"${message.id ? ` data-composition-edge-id="${esc(message.id)}"` : ''} data-composition-points="${routePointsValue([[start, message.y], [end, message.y]])}" d="M ${start} ${message.y} L ${end} ${message.y}" class="${cls}"${animateAttr(sequence.meta, 'edge', index)} stroke-width="${strokeWidth}"${dash} marker-end="url(#${changeMarkerFor(message, marker, changeReview)})"/>${noteBackdrop(message)}${note}
         </g>`;
   }
 

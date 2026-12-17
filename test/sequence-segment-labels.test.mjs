@@ -994,7 +994,7 @@ test('an adjacent change badge clears the message label without enlarging its ti
   const unmarked = await render(diagram);
   assert.equal(unmarked.status, 0, unmarked.stderr);
   const [title] = labels(unmarked.html);
-  const messageLabel = maskRects(unmarked.html).find(rect => rect.y === 185 && rect.height === 18);
+  const messageLabel = maskRects(unmarked.html).find(rect => rect.y === 185 && rect.height === 14);
   assert.ok(messageLabel);
   assert.ok(!rectOverlaps(title, messageLabel));
   const nominalBadge = { x: title.x + title.width + 4, y: title.y + 2.5, width: 18, height: 13 };
