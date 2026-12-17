@@ -38,10 +38,11 @@ export function architectureGraph(arch) {
   const root = boundaryHierarchy(frames, byId, { strict: true });
   if (!root) return;
   for (const node of byId.values()) node.frame = node.parent.frame;
-  const links = [];
+  const links = [], directed = [];
   for (const edge of arch.connections) {
     const a = byId.get(edge.from), b = byId.get(edge.to);
     if (!a || !b || a === b) return;
+    directed.push({ a, b, main: edge.variant === 'emphasis' });
     if (!a.out.includes(b)) {
       a.out.push(b);
       b.in.push(a);
@@ -60,7 +61,7 @@ export function architectureGraph(arch) {
     n.source = !n.in.length && n.out.length > 0;
     n.sink = !n.out.length && n.in.length > 0;
   }
-  return { nodes, links, groups: regions(nodes, root), nested: nodes.some(node => node.parent.parent?.frame) };
+  return { nodes, links, directed, groups: regions(nodes, root), nested: nodes.some(node => node.parent.parent?.frame) };
 }
 
 // Two callers of the same pair of services cannot both run straight down
@@ -248,13 +249,13 @@ function gatewayBands({ groups, nodes }, lanes, { a, b }) {
 // Give the leading path a straight first row. A reply into the caller
 // does not make it a downstream dependency. At a fork prefer continuing
 // through the same frame over leaving it for a worker or a store.
-function entryRowBands({ nodes, links }, lanes) {
-  const path = links.filter(link => link.main);
+function entryRowBands({ nodes, directed }, lanes) {
+  const path = directed.filter(link => link.main);
   const first = path.find(({ a }) => !path.some(({ b }) => b === a))?.a;
   const row = [first ?? nodes.find(n => n.source) ?? nodes[0]];
   while (row.length < lanes.length) {
     const last = row.at(-1);
-    const next = links.filter(({ a, b }) => a === last && !row.includes(b));
+    const next = directed.filter(({ a, b }) => a === last && !row.includes(b));
     if (!next.length) break;
     const main = next.filter(link => link.main);
     const choices = main.length ? main : next;
