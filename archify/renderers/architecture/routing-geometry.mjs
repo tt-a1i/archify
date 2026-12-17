@@ -1,6 +1,5 @@
 import { polylineSegments, segmentRectClearanceWithin } from '../shared/geometry.mjs';
-import { textUnits } from '../shared/utils.mjs';
-import { changeEdgeLabelExtraWidth } from '../shared/change-marks.mjs';
+import { edgeCaptionBox as connectionLabelBoxAt } from '../shared/wrapped-lines.mjs';
 
 export function withCoordinate(point, axis, value) {
   return axis ? [point[0], value] : [value, point[1]];
@@ -19,10 +18,7 @@ export function labelFollowsRoute(rect, points, others) {
   return distance <= 20 && others.every(other => routeLabelDistance(other.points, rect, distance) > distance);
 }
 
-export function connectionLabelBoxAt(conn, [lx, ly]) {
-  const width = Math.max(30, textUnits(conn.label) * 4.8 + 10) + changeEdgeLabelExtraWidth(conn);
-  return { x: lx - width / 2, y: ly - 10, width, height: 14, lx, ly };
-}
+export { connectionLabelBoxAt };
 
 export function horizontalLabelClearance(conn) {
   return conn.label ? connectionLabelBoxAt(conn, [0, 0]).width + 28 : 0;
@@ -173,6 +169,10 @@ export function hasAuthoredRouteGeometry(conn) {
 }
 
 export function routeLength(points) {
-  return points.slice(1).reduce((total, point, index) => total
-    + Math.abs(point[0] - points[index][0]) + Math.abs(point[1] - points[index][1]), 0);
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    total += Math.abs(points[i][0] - points[i - 1][0]);
+    total += Math.abs(points[i][1] - points[i - 1][1]);
+  }
+  return total;
 }

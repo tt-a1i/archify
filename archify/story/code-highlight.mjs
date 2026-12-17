@@ -65,6 +65,19 @@ function multilineEnd(line, start, { close, kind }) {
   return end === -1 ? -1 : end + close.length;
 }
 
+// The lexer expands tabs to two spaces. Shift its offsets into the same
+// tab-expanded text after the presentation removes the common indentation.
+export function excerptTokenSpans(path, fileLines, lineNumbers, indent = 0) {
+  const spans = new Map();
+  for (const [number, tokens] of highlightSourceLines(path, fileLines, lineNumbers)) {
+    const shifted = tokens.filter(token => token.end > indent).map(({ start, end, kind }) => ({
+      start: Math.max(0, start - indent), end: end - indent, kind,
+    }));
+    if (shifted.length) spans.set(number, shifted);
+  }
+  return spans;
+}
+
 export function highlightSourceLines(path, fileLines, lineNumbers) {
   const profile = profiles.get(/\.([^.\/]+)$/.exec(path)?.[1].toLowerCase());
   const tokensByLine = new Map();

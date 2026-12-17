@@ -65,6 +65,19 @@ test('omitted workflow widths fit sublabels at the final showcase canvas minimum
   assertReadableSublabels(result);
 });
 
+test('six automatic ranks share the width budget before text is compressed', () => {
+  const workflow = cascadeWorkflow();
+  workflow.nodes.forEach((node, i) => {
+    node.label = `归档本月账单第${i + 1}`;
+    node.sublabel = '已确认，可以归档';
+  });
+  for (const edge of workflow.edges) edge.label = '完成后交给下一级';
+  const result = compileSuccessfully(workflow);
+  assertReadableSublabels(result);
+  assert.ok(result.receipt.edges.every(edge => edge.points.length === 2));
+  assert.doesNotMatch(result.svg, /<text [^>]*data-card-width=[^>]*textLength=/);
+});
+
 test('automatic width feedback handles a new sublabel failure caused by the first batch', () => {
   // Original canvas is 976px: n0 needs 6.3px, while n1 still fits. Growing n0
   // crosses the 6.4px boundary and requires n1 to grow in the next epoch.
@@ -76,6 +89,21 @@ test('automatic width feedback handles a new sublabel failure caused by the firs
   assert.ok(result.receipt.nodes.every(({ width }) => width <= 200));
   assertReadableSublabels(result);
   assert.equal(JSON.stringify(workflow), before);
+});
+
+test('automatic lanes can spend spare margin before asking for shorter sublabels', () => {
+  const workflow = cascadeWorkflow();
+  for (const node of workflow.nodes) {
+    node.label = 'Step';
+    node.sublabel = 'Check borrower account balance';
+  }
+  for (const edge of workflow.edges) edge.label = 'replace';
+  const before = JSON.stringify(workflow);
+  const result = compileSuccessfully(workflow);
+  assert.equal(JSON.stringify(workflow), before);
+  assertReadableSublabels(result);
+  assert.equal(result.receipt.edges.filter(edge => edge.points.length === 2).length, workflow.edges.length);
+  assert.equal(result.svg.match(/>Check borrower account balance<\/text>/g)?.length, workflow.nodes.length);
 });
 
 test('a mixed document repairs automatic widths and preserves explicit widths and endpoint sides', () => {
@@ -195,7 +223,9 @@ test('ordinary authored canvas removal advice can still verify an automatic-widt
   assert.ok(capacity.supportedFixes.includes('omit meta.viewBox so the compiler can use its measured intrinsic canvas'));
   delete authored.meta.viewBox;
   const applied = compileSuccessfully(authored);
-  assert.equal(widthOf(applied, 'verify'), 96);
+  assert.ok(widthOf(applied, 'verify') > 92 && widthOf(applied, 'verify') <= 200);
+  assertReadableSublabels(applied);
+  assert.doesNotMatch(applied.svg, /<text [^>]*textLength=[^>]*>Review borrower records<\/text>/);
 });
 
 test('explicit undersizing, automatic capacity and the fixed text-row ceiling remain failures', () => {
@@ -239,4 +269,64 @@ test('already successful automatic and preserved-geometry output keeps exact bas
     const result = compileSuccessfully(workflow);
     assert.equal(digest(JSON.stringify(result.receipt)), receiptHash);
   }
+});
+
+test('auto-layout workflow widens semantic cards to keep single-line titles and aligned subtitles when width fits', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    layout: { mode: 'auto' },
+    meta: { title: 'Single line', output: 'out.html', quality_profile: 'showcase' },
+    lanes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
+    mainPath: ['cmd', 'prep', 'run'],
+    nodes: [
+      { id: 'cmd', lane: 'a', type: 'frontend', label: '输入命令', sublabel: 'cli run / review' },
+      { id: 'prep', lane: 'b', type: 'backend', label: '解析配置并预检', sublabel: '范围、调用单、适配器' },
+      { id: 'run', lane: 'b', type: 'backend', label: '并发分发调用', sublabel: '选择单轮或阶段模式' },
+    ],
+    edges: [
+      { from: 'cmd', to: 'prep', label: '进入' },
+      { from: 'prep', to: 'run', label: '执行' },
+    ],
+  };
+  const result = compileWorkflow({ workflow, qualityProfile: 'showcase', twoDimensional: true, layoutFeedback: {} });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  for (const node of result.receipt.nodes) {
+    assert.ok(node.width > 92, `expected ${node.id} wider than 92px, got ${node.width}`);
+    assert.equal(node.height, 52, `expected ${node.id} to stay single-line (52px), got ${node.height}`);
+  }
+});
+
+function semanticHandoffs(lanes, links) {
+  return {
+    schema_version: 2, diagram_type: 'workflow', layout: { mode: 'auto' },
+    meta: { title: 'Synchronize', output: 'flow.html', quality_profile: 'showcase' },
+    lanes: [...new Set(lanes)].map(id => ({ id, label: id })),
+    nodes: lanes.map((lane, i) => ({ id: 'n' + i, type: 'backend', label: 'N' + i, lane })),
+    edges: links.map(([a, b]) => ({ from: 'n' + a, to: 'n' + b })),
+  };
+}
+
+test('a single-line subtitle cannot crowd two incoming arrowheads on the ranked plan', () => {
+  const workflow = semanticHandoffs(['Client', 'Service', 'Client', 'Client'], [[0, 1], [1, 2], [0, 2], [0, 3]]);
+  workflow.nodes[2].sublabel = 'Once per configured site';
+  workflow.edges[3].label = 'Synchronize user status';
+  const result = compileSuccessfully(workflow);
+  assert.deepEqual(result.receipt.diagnostics, []);
+  assert.equal(result.receipt.edges.length, 4);
+  assert.equal(result.receipt.mode, undefined);
+});
+
+test('dense three-lane handoffs keep a clear routing channel when long titles would close it', () => {
+  const workflow = semanticHandoffs(['a', 'b', 'c', 'b', 'c', 'c', 'a'],
+    [[0, 1], [1, 2], [1, 3], [1, 4], [3, 5], [4, 6], [4, 1], [6, 2]]);
+  for (const node of workflow.nodes) node.label = '123456789012345678901234567890';
+  workflow.phases = [{ id: 'p', label: 'Sync', nodeIds: workflow.nodes.map(n => n.id) }];
+  const original = structuredClone(workflow);
+  const result = compileWorkflow({ workflow, twoDimensional: true });
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.deepEqual(result.receipt.diagnostics, []);
+  assert.equal(result.receipt.edges.length, workflow.edges.length);
+  assert.equal(result.receipt.mode, undefined);
+  assert.deepEqual(workflow, original);
 });

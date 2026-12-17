@@ -6,7 +6,7 @@ import { analyzeSvgPath, isDiagonalSegment } from '../renderers/shared/svg-path-
 import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../renderers/shared/route-crossings.mjs';
 import { arrowheadMarkerDefinitions, arrowheadTriangle, markerApproach, maskCoversArrowhead } from '../renderers/shared/arrowhead.mjs';
 import {
-  decodeNumericReferences, endOfTag, htmlSvgAttrEntries, isSelfClosingTag, parseAttrs, parseHtmlSvgAttrs,
+  decodeNumericReferences, endOfTag, htmlSvgAttrEntries, isNumericSvgAttribute, isSelfClosingTag, parseAttrs, parseHtmlSvgAttrs,
   parseSvgLength, svgTagsWithViewports, walkHtmlTags, HTML_VOID_ELEMENTS, SVG_HTML_INTEGRATION_POINTS, SVG_TAG_TOKEN,
 } from '../renderers/shared/svg-tags.mjs';
 import { textUnits } from '../renderers/shared/utils.mjs';
@@ -31,25 +31,6 @@ const DEFAULT_MAX_CROSSING_SEGMENT_PAIR_CHECKS = 3_000_000;
 
 const NON_FINITE_TOKEN = /\b(?:NaN|undefined|Infinity)\b/;
 const RELATIONSHIP_CLASSES = new Set(['a-default', 'a-emphasis', 'a-security', 'a-dashed']);
-const NUMERIC_ATTRS = new Set([
-  'x', 'y', 'x1', 'y1', 'x2', 'y2', 'dx', 'dy', 'cx', 'cy', 'r', 'rx', 'ry', 'fx', 'fy',
-  'fr', 'width', 'height', 'd', 'points', 'pathlength', 'transform', 'viewbox', 'offset',
-  'opacity', 'fill-opacity', 'flood-opacity', 'stop-opacity', 'stroke-opacity', 'font-size',
-  'font-size-adjust', 'font-weight', 'letter-spacing', 'word-spacing', 'kerning', 'stroke-width',
-  'stroke-dasharray', 'stroke-dashoffset', 'stroke-miterlimit', 'textlength', 'startoffset',
-  'rotate', 'markerwidth', 'markerheight', 'refx', 'refy', 'orient', 'patterntransform',
-  'gradienttransform', 'filterres', 'stddeviation', 'basefrequency', 'numoctaves', 'seed',
-  'surfacescale', 'diffuseconstant', 'specularconstant', 'specularexponent',
-  'limitingconeangle', 'azimuth', 'elevation', 'pointsatx', 'pointsaty', 'pointsatz',
-  'kernelmatrix', 'order', 'divisor', 'bias', 'targetx', 'targety', 'kernelunitlength',
-  'scale', 'radius', 'k1', 'k2', 'k3', 'k4', 'tablevalues', 'slope', 'intercept',
-  'amplitude', 'exponent',
-]);
-const ELEMENT_NUMERIC_ATTRS = new Map([
-  ['fecolormatrix', new Set(['values'])],
-  ['fepointlight', new Set(['z'])],
-  ['fespotlight', new Set(['z'])],
-]);
 
 // The root opener of a block: everything through the first '>' that sits
 // outside a quoted attribute value, walked with the same value tracking as
@@ -206,10 +187,14 @@ function scanDiagramMarkup(source, { maxSvgBytes } = {}) {
   };
 }
 
-export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSvgBytes } = {}) {
+export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSvgBytes, broadPhase = true } = {}) {
   const markup = findExplainerMarkup(html);
   if (markup) return checkExplainerHtml(html, { file, artifact, markup });
 
+  // Explicit budget overrides count all eligible pairs (including disjoint
+  // pairs), preserving the diagnostic work-limit contract for callers.
+  const prune = broadPhase && process.env.ARCHIFY_CHECK_MAX_CROSSING_PAIR_CHECKS === undefined
+    && process.env.ARCHIFY_CHECK_MAX_CROSSING_SEGMENT_PAIR_CHECKS === undefined;
   const maxCrossingPairChecks = positiveIntegerEnvironment(
     'ARCHIFY_CHECK_MAX_CROSSING_PAIR_CHECKS',
     DEFAULT_MAX_CROSSING_PAIR_CHECKS,
@@ -359,7 +344,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
       workflowV2,
       maxCrossingPairChecks,
       maxCrossingSegmentPairChecks,
-      architecture,
+      architecture, prune,
     );
     const crossingBudgetFailure = crossingAnalysis.exhausted
       ? crossingBudgetDetail(crossingAnalysis, maxCrossingPairChecks, maxCrossingSegmentPairChecks)
@@ -1021,12 +1006,43 @@ function parseRoutePoints(value) {
   return points.length >= 2 && points.every(isPoint) ? points : null;
 }
 
+const CROSSING_EPSILON = 1e-9;
+
+// Use the same geometry as the narrow phase. Visible quadratic bounds
+// include control points; legacy straight routes use their actual segments.
+function crossingBounds(route, visible) {
+  const bounds = [Infinity, Infinity, -Infinity, -Infinity];
+  function include(x, y) {
+    bounds[0] = Math.min(bounds[0], x - CROSSING_EPSILON);
+    bounds[1] = Math.min(bounds[1], y - CROSSING_EPSILON);
+    bounds[2] = Math.max(bounds[2], x + CROSSING_EPSILON);
+    bounds[3] = Math.max(bounds[3], y + CROSSING_EPSILON);
+  }
+  if (visible) {
+    for (const { bounds: [l, t, r, b] } of route.visiblePaths) {
+      include(l, t);
+      include(r, b);
+    }
+  } else {
+    for (const { start, end } of route.segments) {
+      include(...start);
+      include(...end);
+    }
+  }
+  return bounds;
+}
+
+function disjoint(a, b) {
+  return a[2] < b[0] || b[2] < a[0] || a[3] < b[1] || b[3] < a[1];
+}
+
 function collectRelationshipCrossings(
   arrows,
   includeSharedEndpoints = false,
   pairLimit = DEFAULT_MAX_CROSSING_PAIR_CHECKS,
   segmentPairLimit = DEFAULT_MAX_CROSSING_SEGMENT_PAIR_CHECKS,
   architecture = false,
+  prune = true,
 ) {
   const relationships = arrows.filter((arrow) => arrow.from && arrow.to).map(arrow => {
     // A straight-through Dataflow via is part of the visible line's interior.
@@ -1041,6 +1057,7 @@ function collectRelationshipCrossings(
       : arrow;
   }).filter((arrow) => arrow.segments.length);
   const crossings = [];
+  const bounds = prune && relationships.map(route => crossingBounds(route, architecture));
   let attemptedPairs = 0;
   let attemptedSegmentPairs = 0;
   for (let leftIndex = 0; leftIndex < relationships.length; leftIndex += 1) {
@@ -1054,6 +1071,7 @@ function collectRelationshipCrossings(
           && !architecture
           && !(left.independentPorts && right.independentPorts)
           && !(left.automaticWorkflowRoute && right.automaticWorkflowRoute)) continue;
+      if (bounds && disjoint(bounds[leftIndex], bounds[rightIndex])) continue;
       if (attemptedPairs >= pairLimit) {
         return { crossings, attemptedPairs, attemptedSegmentPairs, exhausted: true, exhaustedBudget: 'relationship-pairs' };
       }
@@ -1729,7 +1747,7 @@ function properSegmentIntersection(a, b, c, d) {
   const abD = crossProduct(a, b, d);
   const cdA = crossProduct(c, d, a);
   const cdB = crossProduct(c, d, b);
-  const epsilon = 1e-9;
+  const epsilon = CROSSING_EPSILON;
   const opposite = (left, right) => (left > epsilon && right < -epsilon) || (left < -epsilon && right > epsilon);
   if (!opposite(abC, abD) || !opposite(cdA, cdB)) return null;
   const denominator = (a[0] - b[0]) * (c[1] - d[1]) - (a[1] - b[1]) * (c[0] - d[0]);
@@ -1820,7 +1838,7 @@ function collectNonFiniteAttrs(svg) {
       || Boolean(parent?.inSvg && !SVG_HTML_INTEGRATION_POINTS.has(parent.element));
     if (inSvg) {
       for (const [name, value, sourceName] of htmlSvgAttrEntries(match[0])) {
-        if (!(NUMERIC_ATTRS.has(name) || ELEMENT_NUMERIC_ATTRS.get(element)?.has(name))
+        if (!isNumericSvgAttribute(element, name)
             || !NON_FINITE_TOKEN.test(decodeNumericReferences(value))) continue;
         details.push(`${match[2]} ${sourceName}="${value}"`);
       }
@@ -1914,30 +1932,36 @@ function stripTags(value) {
   return parts.join('');
 }
 
+export function checkRenderOutputFile(input) {
+  const file = input === '--stdin' ? '<stdin>' : path.resolve(input);
+  let bytes;
+  try {
+    bytes = fs.readFileSync(input === '--stdin' ? 0 : file);
+  } catch (error) {
+    const failure = {
+      ok: false,
+      file,
+      checks: [{ name: 'file_readable', ok: false, details: [error.message] }],
+    };
+    return { status: 1, stdout: '', stderr: `${JSON.stringify(failure, null, 2)}\n` };
+  }
+
+  const artifact = { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.byteLength };
+  const html = bytes.toString('utf8');
+  const result = checkRenderOutputHtml(html, { file, artifact });
+  return { status: result.ok ? 0 : 1, stdout: `${JSON.stringify(result, null, 2)}\n`, stderr: '' };
+}
+
 function main(input) {
   if (!input || input === '-h' || input === '--help') {
     console.error('Usage: node scripts/check-render-output.mjs <diagram.html|--stdin>');
     return input ? 0 : 2;
   }
 
-  const file = input === '--stdin' ? '<stdin>' : path.resolve(input);
-  let bytes;
-  try {
-    bytes = fs.readFileSync(input === '--stdin' ? 0 : file);
-  } catch (error) {
-    console.error(JSON.stringify({
-      ok: false,
-      file,
-      checks: [{ name: 'file_readable', ok: false, details: [error.message] }],
-    }, null, 2));
-    return 1;
-  }
-
-  const artifact = { sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.byteLength };
-  const html = bytes.toString('utf8');
-  const result = checkRenderOutputHtml(html, { file, artifact });
-  console.log(JSON.stringify(result, null, 2));
-  return result.ok ? 0 : 1;
+  const result = checkRenderOutputFile(input);
+  if (result.stdout) process.stdout.write(result.stdout);
+  if (result.stderr) process.stderr.write(result.stderr);
+  return result.status;
 }
 
 if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {

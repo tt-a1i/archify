@@ -937,6 +937,22 @@
             },
             "unit": {
               "$ref": "#/$defs/short"
+            },
+            "orientation": {
+              "enum": [
+                "horizontal"
+              ]
+            },
+            "series": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "bar",
+                  "line"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 6
             }
           }
         }

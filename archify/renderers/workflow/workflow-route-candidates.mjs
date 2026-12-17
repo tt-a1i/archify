@@ -1,5 +1,7 @@
+import { edgeCaptionBox } from '../shared/wrapped-lines.mjs';
 import {
-  anchor, asArray, collectAmbiguousCorridors, collectBorderRuns, isFinitePoint,
+  anchor, asArray, collectAmbiguousCorridors, collectBorderRuns, hasAuthoredLabelPlacement, isFinitePoint,
+  reversedEntryOverlaps, sameReversedEntrySpan,
   joinRoutePoints, labelPoint, normalizeRoutePoints, polylineBendContacts, rectsOverlap,
   routeHonorsEndpointSides, segmentIntersectsRect, segmentRectClearance,
 } from '../shared/geometry.mjs';
@@ -11,13 +13,28 @@ import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry
 import { routeMatchesPresetFamily } from './workflow-pins.mjs';
 
 const COST_MILLI_SCALE = 1000;
+export const TRACK_PITCH_PX = 12;
+const MAX_STACK_WRAP_TRACKS = 5; // Bound the search per port pair on dense stacks.
+
+function* symmetricTrackOffsets(pitch, levels) {
+  yield 0;
+  for (let rank = 1; rank <= levels; rank++) {
+    yield -rank * pitch;
+    yield rank * pitch;
+  }
+}
+
+const STACK_GAP_OFFSETS = [...symmetricTrackOffsets(TRACK_PITCH_PX, 1)];
+// Both ordinary gap centers already have candidates.
+const EXTRA_GAP_OFFSETS = [...symmetricTrackOffsets(TRACK_PITCH_PX, 2)].slice(1);
+
 const READABLE_CANDIDATE_COST_PRIORITY = Object.freeze([
   'properCrossingCount',
   'unrelatedBendContactCount',
   'sharedCorridorPx',
+  'laterArrivalBlockCount',
   'automaticForwardReversePx',
   'labelRouteClearanceDeficit',
-  'laterArrivalBlockCount',
   'oppositeParallelDeficit',
   'interiorPreferred28Deficit',
   'excessiveVerticalTravelPx',
@@ -56,7 +73,7 @@ const OUTWARD_SIDE_VECTOR = Object.freeze({
   bottom: [0, 1],
 });
 
-function outwardStub(point, side, distance = 16) {
+function outwardStub(point, side, distance = HARD_ROUTE_RHYTHM.interior) {
   const [dx, dy] = OUTWARD_SIDE_VECTOR[side] || [0, 0];
   return [point[0] + dx * distance, point[1] + dy * distance];
 }
@@ -78,13 +95,13 @@ function corridorViaY(start, end, fromSide, toSide, y) {
   return [startStub, [startStub[0], y], [endStub[0], y], endStub];
 }
 
-export function corridorViaX(start, end, fromSide, toSide, x, stub = 16) {
+export function corridorViaX(start, end, fromSide, toSide, x, stub = HARD_ROUTE_RHYTHM.interior) {
   const startStub = outwardStub(start, fromSide, stub);
   const endStub = outwardStub(end, toSide, stub);
   return [startStub, [x, startStub[1]], [x, endStub[1]], endStub];
 }
 
-function properAxisCrossing(a, b, c, d) {
+export function properAxisCrossing(a, b, c, d) {
   const firstHorizontal = Math.abs(a[1] - b[1]) <= 0.0001;
   const secondHorizontal = Math.abs(c[1] - d[1]) <= 0.0001;
   if (firstHorizontal === secondHorizontal) return false;
@@ -133,7 +150,7 @@ export function compareCost(left, right) {
   return 0;
 }
 
-export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }) {
+export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache, leftmostNodeEdge, rightmostNodeEdge }) {
   const {
     layoutFeedback, workflow, sourceIndexes, layout, workflowLegendEntries, minimumCanvasWidth,
     autoHeight, laneHeight, laneTop, workflowLegendRects, nodes, workflowCompositionFrames,
@@ -225,11 +242,25 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
     return true;
   }
 
+  // Routing measures the label without labelDx/labelDy. Those offsets move
+  // only the rendered label, which final validation checks as drawn.
+  function labelRoutingEdge(edge) {
+    if (!independentAutomaticRoute(edge)
+      || (edge.labelDx === undefined && edge.labelDy === undefined)) return edge;
+    const routingEdge = { ...edge };
+    delete routingEdge.labelDx;
+    delete routingEdge.labelDy;
+    return routingEdge;
+  }
+
+  function captionBox(edge, point) {
+    // A fixed-v1 labelAt pins the original single-line mask to this baseline.
+    return edgeCaptionBox(edge, point, { wrap: workflow.schema_version !== 1 || !edge.labelAt });
+  }
+
   function candidateLabelRect(edge, points) {
     if (!edge.label) return null;
-    const [lx, ly] = workflowEdgeLabelPoint(edge, points);
-    const width = workflowLabelWidth(edge.label, edge);
-    return { x: lx - width / 2, y: ly - EDGE_LABEL_ASCENT, width, height: EDGE_LABEL_HEIGHT };
+    return captionBox(edge, workflowEdgeLabelPoint(labelRoutingEdge(edge), points));
   }
 
   function labelRouteClearanceDeficit(edge, points, threshold = 8) {
@@ -543,6 +574,17 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
         includeSharedEndpoints: () => workflow.schema_version === 2,
         allowShortWorkflowTrunks: workflow.schema_version === 2,
       }).reduce((total, hit) => total + hit.overlapLength, 0);
+      const forwardEntries = reversedEntryOverlaps(points, routed.points);
+      const reverseEntries = reversedEntryOverlaps(routed.points, points);
+      for (const hit of forwardEntries) {
+        if (hit.length + 0.0001 >= 8) continue;
+        sharedCorridorPx += hit.length;
+      }
+      for (const hit of reverseEntries) {
+        if (hit.length + 0.0001 >= 8) continue;
+        if (forwardEntries.some((other) => sameReversedEntrySpan(hit, other))) continue;
+        sharedCorridorPx += hit.length;
+      }
       for (let left = 0; left < points.length - 1; left += 1) {
         for (let right = 0; right < routed.points.length - 1; right += 1) {
           if (properAxisCrossing(points[left], points[left + 1], routed.points[right], routed.points[right + 1])) {
@@ -563,38 +605,110 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
     ), 0);
   }
 
-  // Reserve only a measured, feasible horizontal arrival, not a future whole
-  // route. This preference applies to automatic same-column upward rails only.
+  // A branch can skip a stage and rejoin the main path just above it.
+  // The last straight input identifies the card whose approach to protect.
+  function bypassedStage(edge, from, to) {
+    if (from.col >= to.col || from.cy <= to.cy || edge.bias !== undefined
+      || fixedGeometry || !independentAutomaticRoute(edge) || hasAuthoredLabelPlacement(edge)) return;
+    for (const link of workflow.edges) {
+      if (link.to !== edge.to || pathCache.get(link)?.points.length !== 2) continue;
+      const step = nodes.get(link.from);
+      if (step?.col === to.col && step.cy > to.cy && step.cy < from.cy) return step;
+    }
+  }
+
+  function fanOuterTurn(from, to, start, end, side) {
+    const x = start[0] + Math.sign(to.cx - from.cx) * HARD_ROUTE_RHYTHM.interior;
+    const y = from.y + from.height + HARD_ROUTE_RHYTHM.direct;
+    if (side === 'top') return [[x, start[1]], [x, y], [end[0], y]];
+    const exit = outwardStub(end, side);
+    return [[x, start[1]], [x, y], [exit[0], y], exit];
+  }
+
+  // Candidate scoring and port search use the same routed siblings.
+  // Inspect them once for this edge, until another path is committed.
+  let lastExit;
+  function hasStraightExit(edge, from, to) {
+    if (from.cy >= to.cy || from.col === to.col || from.lane === to.lane || fixedGeometry) return false;
+    if (lastExit?.edge !== edge || lastExit.routeCount !== pathCache.size) {
+      const found = edge.bias === undefined && !hasAuthoredLabelPlacement(edge)
+        && workflow.edges.some(other => other.from === edge.from && nodes.get(other.to)?.cy === to.cy
+          && pathCache.get(other)?.points.length === 2);
+      lastExit = { edge, routeCount: pathCache.size, found };
+    }
+    return lastExit.found;
+  }
+
+  function arrivalApproach(source, target, { fan, stage, diagonal, flank }) {
+    const rightward = source.cx < target.cx;
+    const horizontal = rightward ? 'right' : 'left';
+    const vertical = target.cy < source.cy ? 'top' : 'bottom';
+    const fromSide = diagonal && !fan ? vertical : horizontal;
+    const toSide = fan && !flank ? 'top' : rightward ? 'left' : 'right';
+    const start = anchor(source, fromSide), end = anchor(target, toSide);
+    if (fan) {
+      // Leave the gap below the fork for the outer branch, including
+      // the turn off the card. Its inner sibling can turn lower down.
+      const gap = HARD_ROUTE_RHYTHM.interior;
+      start[1] += Math.max(0, Math.min(gap, source.height / 2 - gap));
+      const via = fanOuterTurn(source, target, start, end, toSide);
+      return { fromSide, toSide, points: [start, ...via, end], approach: [[start[0], via[1][1]], via[2]] };
+    }
+    if (diagonal) {
+      const turn = [start[0], end[1]];
+      return { fromSide, toSide, points: [start, turn, end], approach: stage ? [turn, end] : [start, turn] };
+    }
+    const via = corridorViaX(start, end, fromSide, toSide, (start[0] + end[0]) / 2);
+    return { fromSide, toSide, points: joinRoutePoints(start, via, end), approach: [outwardStub(end, toSide), end] };
+  }
+
+  // Protect a feasible approach to a later port. An upward rail can
+  // cut off a horizontal arrival. A diagonal return can wrap under a
+  // neighboring fork and force its one-bend exit around the entire row.
   const laterArrivalCache = new Map();
   function laterArrivalBlockCount(edge, points) {
     if (!independentAutomaticRoute(edge)
-      || ['labelDx', 'labelDy', 'labelSegment'].some(field => edge[field] !== undefined)) return 0;
+      || edge.labelSegment !== undefined) return 0;
     const from = nodes.get(edge.from), to = nodes.get(edge.to);
-    if (from.col !== to.col || to.cy >= from.cy) return 0;
+    const diagonal = from.col !== to.col;
     let cached = laterArrivalCache.get(edge);
     if (!cached || cached.routeCount !== pathCache.size) {
+      const stage = diagonal && bypassedStage(edge, from, to);
+      const fan = diagonal && hasStraightExit(edge, from, to);
+      if (diagonal && !stage && !fan) {
+        if (edge.role !== 'return' || from.cy === to.cy || edge.bias !== undefined || fixedGeometry) return 0;
+      } else if (!diagonal && to.cy >= from.cy) return 0;
       const arrivals = [];
       const eligible = workflow.edges.filter(incoming => {
         if (incoming === edge || pathCache.has(incoming) || !independentAutomaticRoute(incoming)
-          || ['labelDx', 'labelDy', 'labelSegment'].some(field => incoming[field] !== undefined)) return false;
+          || incoming.labelSegment !== undefined) return false;
         const source = nodes.get(incoming.from), target = nodes.get(incoming.to);
-        return source && target && target.col === from.col && source.col !== target.col
-          && target.cy > to.cy && target.cy < from.cy;
+        if (!source || !target || source.col === target.col) return false;
+        if (fan) return incoming.from === edge.from && target.cy === to.cy
+          && (target.cx - to.cx) * (to.cx - from.cx) > 0 && incoming.bias === undefined
+          && !hasAuthoredLabelPlacement(incoming);
+        if (stage) return target === stage && source.col === from.col && stage.cy < source.cy && source.cy < from.cy
+          && incoming.bias === undefined;
+        if (diagonal) return source.cy === from.cy && source.col !== from.col
+          && incoming.bias === undefined && !['return', 'error'].includes(incoming.role)
+          && (target.cy - source.cy) * (to.cy - from.cy) < 0;
+        return target.col === from.col && target.cy > to.cy && target.cy < from.cy;
       });
       // Skip crowded scenes entirely: no order-dependent first-eight choice,
       // and at most eight prospective feasibility probes for this rail/scene.
       for (const incoming of eligible.length <= 8 ? eligible : []) {
         const source = nodes.get(incoming.from), target = nodes.get(incoming.to);
-        const fromSide = source.cx < target.cx ? 'right' : 'left';
-        const toSide = source.cx < target.cx ? 'left' : 'right';
-        const start = anchor(source, fromSide), end = anchor(target, toSide);
-        const prospective = joinRoutePoints(start,
-          corridorViaX(start, end, fromSide, toSide, (start[0] + end[0]) / 2), end);
-        if (!readableCandidateIsFeasible(incoming, prospective, source, target, fromSide, toSide)) continue;
-        const interaction = routeInteractionMetrics(incoming, prospective);
+        const feasible = plan => readableCandidateIsFeasible(incoming, plan.points, source, target, plan.fromSide, plan.toSide);
+        let plan = arrivalApproach(source, target, { fan, stage, diagonal });
+        if (!feasible(plan)) {
+          if (!fan) continue;
+          plan = arrivalApproach(source, target, { fan, stage, diagonal, flank: true });
+          if (!feasible(plan)) continue;
+        }
+        const interaction = routeInteractionMetrics(incoming, plan.points);
         if (interaction.properCrossingCount || interaction.unrelatedBendContactCount || interaction.sharedCorridorPx
-          || labelRouteClearanceDeficit(incoming, prospective)) continue;
-        arrivals.push([outwardStub(end, toSide), end]);
+          || labelRouteClearanceDeficit(incoming, plan.points)) continue;
+        arrivals.push(plan.approach);
       }
       cached = { routeCount: pathCache.size, arrivals };
       laterArrivalCache.set(edge, cached);
@@ -643,6 +757,18 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
       + Math.abs(points.at(-1)[1] - naturalEnd[1]);
     const legacyCoordinateDisplacement = Math.abs(from.cx - LEGACY_COLUMN_CENTERS[from.col])
       + Math.abs(to.cx - LEGACY_COLUMN_CENTERS[to.col]);
+    // A long excursion to save one bend hurts a short same-column
+    // connection. At a fork, prefer staying between the two rows.
+    let excessiveVerticalTravelPx = 0;
+    if (independentAutomaticRoute(edge)) {
+      if (from.col === to.col && from.cy !== to.cy) {
+        excessiveVerticalTravelPx = Math.max(0, routeLength - 2 * Math.abs(to.cy - from.cy));
+      } else if (hasStraightExit(edge, from, to)) {
+        // If both choices leave the rows, keep bend count decisive.
+        const excursion = Math.max(0, from.cy - minY, maxY - to.cy);
+        excessiveVerticalTravelPx = Math.min(HARD_ROUTE_RHYTHM.interior, excursion);
+      }
+    }
     return {
       automaticForwardReversePx: automaticForwardReversePx(edge, points),
       properCrossingCount: interaction.properCrossingCount,
@@ -652,10 +778,7 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
       labelRouteClearanceDeficit: labelRouteClearanceDeficit(edge, points),
       oppositeParallelDeficit: interaction.oppositeParallelDeficit,
       interiorPreferred28Deficit,
-      // Keep bend count first for ordinary routes; avoid a many-fold outer trip
-      // solely to save a corner when the endpoints share a column.
-      excessiveVerticalTravelPx: independentAutomaticRoute(edge) && from.col === to.col && from.cy !== to.cy
-        ? Math.max(0, routeLength - 2 * Math.abs(to.cy - from.cy)) : 0,
+      excessiveVerticalTravelPx,
       bendCount: Math.max(0, points.length - 2),
       stretchMilli: Math.round((directLength > 0 ? routeLength / directLength : 1) * COST_MILLI_SCALE),
       canvasGrowthPx,
@@ -663,6 +786,51 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
       legacyCoordinateDisplacement,
       stableCandidateOrdinal: ordinal,
     };
+  }
+
+  function columnBypass(edge, from, to, fromSide, toSide, start, end) {
+    if (from.lane === to.lane || (fromSide !== 'right' && fromSide !== 'left')
+      || edge.bias !== undefined || fixedGeometry || !independentAutomaticRoute(edge)
+      || hasAuthoredLabelPlacement(edge)) return;
+    const family = 'column-gap-corridor';
+    const gap = HARD_ROUTE_RHYTHM.interior;
+    let via;
+    if (fromSide === 'right' && toSide === 'bottom' && bypassedStage(edge, from, to)) {
+      // Use the first gutter past the destination column. Turn just
+      // below the target, above the label on the straight input.
+      let right = to.x + to.width;
+      let next = Infinity;
+      for (const node of nodes.values()) {
+        if (node.col === to.col && node.cy > to.cy && node.cy < from.cy) right = Math.max(right, node.x + node.width);
+        if (node.col > to.col) next = Math.min(next, node.x);
+      }
+      const x = Math.min(right + gap, (right + next) / 2);
+      const y = end[1] + gap;
+      return { family, via: [[x, start[1]], [x, y], [end[0], y]] };
+    }
+    if ((toSide === 'top' || toSide === (to.cx < from.cx ? 'right' : 'left'))
+      && fromSide === (to.cx < from.cx ? 'left' : 'right') && hasStraightExit(edge, from, to)) {
+      return { family, via: fanOuterTurn(from, to, start, end, toSide) };
+    }
+    if (from.col !== to.col) return;
+    if (fromSide === 'right' && toSide === 'top' && from.cy < to.cy
+      && workflow.edges.some(link => link.from === edge.to && nodes.get(link.to)?.cy < from.cy
+        && pathCache.get(link)?.points[0][0] >= to.x + to.width)) {
+      // Enter from above when an upward return already leaves on the right.
+      const x = Math.max(start[0], to.x + to.width) + gap;
+      const y = end[1] - HARD_ROUTE_RHYTHM.direct;
+      via = [[x, start[1]], [x, y], [end[0], y]];
+    } else if (from.col === 0 && from.cy > to.cy && edge.label && fromSide === 'left' && toSide === 'left'
+      && workflow.edges.some(link => link.to === edge.from && link.from !== edge.to)) {
+      // Keep the return clear of the inputs on the other side of its source.
+      const x = leftmostNodeEdge - gap;
+      via = [[x, start[1]], [x, end[1]]];
+    } else return;
+    // Beside the vertical leg the caption clears the lane title and
+    // stays inside the canvas even on a left-margin return.
+    const points = [start, ...via, end];
+    outsideStraightLabel(edge, points, 1, 1);
+    return { family, via, points };
   }
 
   function readableAutomaticCandidateSet(
@@ -700,22 +868,56 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
       { family: 'outside-right', via: corridorViaX(start, end, fromSide, toSide, outsideRight) },
       { family: 'top-corridor', via: corridorViaY(start, end, fromSide, toSide, topY) },
       { family: 'bottom-corridor', via: corridorViaY(start, end, fromSide, toSide, bottomY) },
+    ];
+    if (layout.stackExits.length && from.lane !== to.lane) {
+      // Keep the original outside-right first for the canvas expansion fallback.
+      const { interior, endpoint: wrapPitch } = HARD_ROUTE_RHYTHM;
+      const firstX = rightmostNodeEdge + interior;
+      const trackCount = Math.min(layout.stackExits.length, MAX_STACK_WRAP_TRACKS);
+      for (let rank = 0; rank < trackCount; rank++) {
+        const x = firstX + rank * wrapPitch;
+        if (x >= outsideRight) break;
+        // Match the bottom clearance to the wrap so adjacent turns stay separate.
+        const stub = layoutFeedback.nestStackExits && toSide === 'bottom' ? x - rightmostNodeEdge : interior;
+        rawCandidates.push({ family: 'outside-right', via: corridorViaX(start, end, fromSide, toSide, x, stub) });
+      }
+      // Turn clear of the widest stage before entering the biased lane gap.
+      if (fromSide === 'left' && (toSide === 'top' || toSide === 'bottom')) {
+        const x = leftmostNodeEdge - interior;
+        for (const offset of STACK_GAP_OFFSETS) {
+          const y = laneGapY + offset;
+          rawCandidates.push({ family: 'lane-gap-corridor', via: [[x, start[1]], [x, y], [end[0], y]] });
+        }
+      }
+    }
+    rawCandidates.push(
       // A full 16px stub may put a cross-lane arrival through a lane title.
       // Try the existing hard minimum too; the same feasibility and route
       // interaction checks decide whether this opens a clear outer corridor.
       ...(layoutFeedback.reverseSourcePorts ? [{ family: 'outside-left-short-stubs', via: corridorViaX(start, end, fromSide, toSide, outsideLeft, HARD_ROUTE_RHYTHM.endpoint) },
       { family: 'outside-right-short-stubs', via: corridorViaX(start, end, fromSide, toSide, outsideRight, HARD_ROUTE_RHYTHM.endpoint) }] : []),
       // Offset tracks let several routes through one gap run side by side.
-      ...[-12, 12, -24, 24].flatMap((offset) => [
+      ...EXTRA_GAP_OFFSETS.flatMap((offset) => [
         { family: 'lane-gap-corridor', via: corridorViaY(start, end, fromSide, toSide, laneGapY + offset) },
         { family: 'column-gap-corridor', via: corridorViaX(start, end, fromSide, toSide, midX + offset) },
       ]),
-    ].map((candidate) => ({
-      ...candidate,
-      // Failed-route diagnostics also inspect rejected candidates. Keep their
-      // complete geometry before filtering for feasible routes.
-      points: joinRoutePoints(start, candidate.via, end),
-    }));
+    );
+    // Only facing vertical ports can turn into the gap without a side detour.
+    const facingRows = from.cy < to.cy ? fromSide === 'bottom' && toSide === 'top'
+      : fromSide === 'top' && toSide === 'bottom';
+    if (from.lane === to.lane && facingRows && independentAutomaticRoute(edge)) {
+      const [upper, lower] = from.cy < to.cy ? [from, to] : [to, from];
+      const y = (upper.y + upper.height + lower.y) / 2;
+      const { interior } = HARD_ROUTE_RHYTHM;
+      if (![...nodes.values()].some(node => node.lane === from.lane
+        && node.y < y + interior && node.y + node.height > y - interior)) {
+        rawCandidates.push({ family: 'interior-row-corridor', via: corridorViaY(start, end, fromSide, toSide, y) });
+      }
+    }
+    const bypass = columnBypass(edge, from, to, fromSide, toSide, start, end);
+    if (bypass) rawCandidates.push(bypass);
+    // Diagnostics also inspect the geometry of rejected candidates.
+    for (const candidate of rawCandidates) candidate.points ??= joinRoutePoints(start, candidate.via, end);
     const candidates = rawCandidates.map((candidate, ordinal) => ({
       ...candidate,
       ordinal: ordinalOffset + ordinal,
@@ -734,7 +936,114 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
     return { rawCandidates, candidates, outsideRight };
   }
 
-  function workflowEdgeLabelPoint(edge, points) {
+  // Remember the choice with the candidate so later routes see exactly the
+  // box we paint, even if another candidate uses the same endpoints.
+  const candidateLabels = new WeakMap();
+  const fixedGeometry = preservesWorkflowAbsoluteGeometry(workflow);
+
+  // A detour around a card has short horizontal arms. If the usual caption
+  // hits a card or another label, try beside the vertical run, then in the
+  // gap just beyond the source. Always recheck the whole labeled path.
+  function verticalBypassIsFeasible(edge, points, from, to, fromSide, toSide) {
+    const fits = () => readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide);
+    if (fits()) return true;
+    if (!edge.label || (points.length !== 4 && points.length !== 6)) return false;
+    const middle = points.length / 2;
+    const [x, y1] = points[middle - 1], [x2, y2] = points[middle];
+    if (x !== x2 || (x > from.x && x < from.x + from.width)) return false;
+    const half = workflowLabelWidth(edge.label, edge) / 2;
+    const side = Math.sign(x - from.cx);
+    const offset = side * (half + 8);
+    const gap = y2 > y1 ? from.y + from.height + HARD_ROUTE_RHYTHM.interior : from.y - HARD_ROUTE_RHYTHM.interior;
+    const baseline = EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2;
+    for (const [lx, cy] of [[x + offset, (y1 + y2) / 2], [x - offset, gap]]) {
+      // Leave the source's centre port open for a later direct continuation.
+      if ((lx - from.cx) * side < half + 4) continue;
+      if (cy - EDGE_LABEL_HEIGHT / 2 < Math.min(y1, y2) + 6 || cy + EDGE_LABEL_HEIGHT / 2 > Math.max(y1, y2) - 6
+        || lx - half < 8 || lx + half > layout.laneX + layout.laneW - 8) continue;
+      candidateLabels.set(points, [lx, cy + baseline]);
+      if (fits()) return true;
+    }
+    candidateLabels.delete(points);
+    return false;
+  }
+
+  // Place captions beside a segment. Key them by candidate points so a
+  // rejected plan cannot move a label on any subsequently chosen path.
+  function outsideStraightLabel(edge, points, offset, segment = 0) {
+    if (!edge.label) return;
+    const [x1, y1] = points[segment], [x2, y2] = points[segment + 1];
+    if (y1 === y2) {
+      const gap = 6;
+      const y = offset > 0 ? y1 + EDGE_LABEL_ASCENT + gap : y1 - (EDGE_LABEL_HEIGHT - EDGE_LABEL_ASCENT) - gap;
+      candidateLabels.set(points, [(x1 + x2) / 2, y]);
+    } else {
+      const x = x1 + Math.sign(offset) * (workflowLabelWidth(edge.label, edge) / 2 + 8);
+      candidateLabels.set(points, [x, (y1 + y2) / 2]);
+    }
+  }
+
+  // Keep both ports and try each existing horizontal track. Prefer the
+  // caption on the open side of the track, away from the nearer card.
+  function singleLaneChange(edge, [start, first, , , last, end], { fromSide, toSide }) {
+    const from = nodes.get(edge.from), to = nodes.get(edge.to);
+    const x = (start[0] + end[0]) / 2;
+    if (edge.label && workflowLabelWidth(edge.label, edge) + 8 > Math.abs(end[0] - start[0])) return null;
+    for (const y of [first[1], last[1]]) {
+      const points = [start, [start[0], y], [end[0], y], end];
+      const above = y - EDGE_LABEL_HEIGHT + EDGE_LABEL_ASCENT - 8;
+      const below = y + EDGE_LABEL_ASCENT + 8;
+      const positions = y < (start[1] + end[1]) / 2 ? [below, above] : [above, below];
+      for (const baseline of edge.label ? positions : [null]) {
+        if (edge.label) {
+          candidateLabels.set(points, [x, baseline]);
+          const rect = candidateLabelRect(edge, points);
+          if ([...nodes.values()].some(node => rectsOverlap(node, rect, 4))) continue;
+        }
+        if (!readableCandidateIsFeasible(edge, points, from, to, fromSide, toSide)
+          || labelRouteClearanceDeficit(edge, points)) continue;
+        const interaction = routeInteractionMetrics(edge, points);
+        if (!interaction.properCrossingCount && !interaction.unrelatedBendContactCount
+          && !interaction.sharedCorridorPx && !interaction.oppositeParallelDeficit) return points;
+      }
+    }
+    return null;
+  }
+
+  function directLabelPoint(edge, points) {
+    const preferred = labelPoint(edge, points);
+    if (!edge.label || !isReadableAutomaticRoute(edge) || fixedGeometry
+      || points[0][1] !== points[1][1]) return preferred;
+    const width = workflowLabelWidth(edge.label, edge);
+    const room = (Math.abs(points[1][0] - points[0][0]) - width) / 2 - 8;
+    if (room < TRACK_PITCH_PX) return preferred;
+    const [cx, y] = preferred;
+    for (const offset of symmetricTrackOffsets(TRACK_PITCH_PX, Math.min(6, Math.floor(room / TRACK_PITCH_PX)))) {
+      const x = cx + offset;
+      // The overlap check adds 4px. Reserve the remaining 4px of the
+      // preferred 8px clearance before comparing against bent alternatives.
+      const rect = {
+        x: x - width / 2 - 4, y: y - EDGE_LABEL_ASCENT - 4,
+        width: width + 8, height: EDGE_LABEL_HEIGHT + 8,
+      };
+      if (!routeClearsPlacedLabels(edge, points, rect) || !routeLabelClearsNodes(rect)
+        || !routeClearsSceneLabelObstacles(points, rect)) continue;
+      candidateLabels.set(points, [x, y]);
+      return [x, y];
+    }
+    return preferred;
+  }
+
+  function workflowEdgeLabelPoint(edge, points, slide = false, chosen = null) {
+    // Offsets move the label after its automatic position is chosen. An
+    // explicit zero stays on that position. labelAt remains the absolute point.
+    if (!edge.labelAt && (edge.labelDx !== undefined || edge.labelDy !== undefined)) {
+      const bare = { ...edge };
+      delete bare.labelDx;
+      delete bare.labelDy;
+      const [x, y] = workflowEdgeLabelPoint(bare, points);
+      return [x + (edge.labelDx || 0), y + (edge.labelDy || 0)];
+    }
     if (workflow.schema_version === 1) {
       if (edge.labelAt || Number.isInteger(edge.labelSegment) || points.length !== 3) {
         return labelPoint(edge, points);
@@ -748,14 +1057,15 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
       if (points[labelSegment][0] === points[labelSegment + 1][0]) point[1] += 10;
       return point;
     }
+    if (candidateLabels.has(points)) return candidateLabels.get(points);
     if (!edge.labelAt && !Number.isInteger(edge.labelSegment)
       && edge.labelDx === undefined && edge.labelDy === undefined
       && points.length === 2 && points[0][0] === points[1][0]) {
-      // Center implicit v2 vertical labels in the corridor. Authored offsets
-      // retain their existing source-relative anchor, including explicit zero.
+      // Center implicit v2 vertical labels in the corridor. Offsets are added
+      // by the caller above, after this position is chosen.
       const x = points[0][0];
       let labelSide = 0;
-      if (layoutFeedback.fanInLabelClearance && !preservesWorkflowAbsoluteGeometry(workflow)) {
+      if (layoutFeedback.fanInLabelClearance && !fixedGeometry) {
         // On a failed-route retry, leave the shared arrival side open. The
         // label stays beside its own straight edge, with an 8px mask gap;
         // normal node, route, label and frame checks still decide feasibility.
@@ -767,6 +1077,9 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
       }
       return [x + labelSide * (workflowLabelWidth(edge.label, edge) / 2 + 8),
         (points[0][1] + points[1][1]) / 2];
+    }
+    if (!edge.labelAt && !Number.isInteger(edge.labelSegment) && points.length === 2) {
+      return directLabelPoint(edge, points);
     }
     if (edge.labelAt || Number.isInteger(edge.labelSegment) || points.length <= 2) {
       return labelPoint(edge, points);
@@ -793,21 +1106,101 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
     // whole edge to manufacture a longer run. When the preferred run is that
     // short, use the next run that keeps the label clear of every node and
     // inside one lane, off the lane dividers, before giving up on it.
-    const width = workflowLabelWidth(edge.label, edge);
-    const clearOfNodes = ([lx, ly]) => {
-      const rect = { x: lx - width / 2, y: ly - EDGE_LABEL_ASCENT, width, height: EDGE_LABEL_HEIGHT };
-      return ![...nodes.values()].some((node) => rectsOverlap(rect, node, -2));
+    const { width } = captionBox(edge, [0, 0]);
+    const clearOfNodes = point => {
+      const rect = captionBox(edge, point);
+      return ![...nodes.values()].some(node => rectsOverlap(rect, node, -2));
     };
-    const insideOneLane = ([lx, ly]) => lx - width / 2 >= layout.laneX + 4
-      && lx + width / 2 <= layout.laneX + layout.laneW - 4
-      && asArray(workflow.lanes).some((lane, index) => {
-      const top = laneTop(lane.id);
-      return ly - EDGE_LABEL_ASCENT >= top + 4
-        && ly - EDGE_LABEL_ASCENT + EDGE_LABEL_HEIGHT <= top + laneHeight(index) - 4;
-    });
+    const insideOneLane = point => {
+      const rect = captionBox(edge, point);
+      return rect.x >= layout.laneX + 4 && rect.x + rect.width <= layout.laneX + layout.laneW - 4
+        && asArray(workflow.lanes).some((lane, index) => {
+          const top = laneTop(lane.id);
+          return rect.y >= top + 4 && rect.y + rect.height <= top + laneHeight(index) - 4;
+        });
+    };
     const preferred = pointOn(segments[0]?.index ?? 0);
-    if (!edge.label || !segments[0]?.horizontal || segments[0].length >= width + 8
-        || clearOfNodes(preferred)) return preferred;
+    const slideOffUnrelatedNode = (point, segmentIndex) => {
+      const rectAt = (lx, ly) => captionBox(edge, [lx, ly]);
+      const verticalGap = (rect, node) => {
+        if (rect.y >= node.y + node.height) return rect.y - (node.y + node.height);
+        if (node.y >= rect.y + rect.height) return node.y - (rect.y + rect.height);
+        return 0;
+      };
+      const overlapX = (rect, node) => Math.min(rect.x + rect.width, node.x + node.width) - Math.max(rect.x, node.x);
+      const tucked = (lx, ly) => {
+        const rect = rectAt(lx, ly);
+        return [...nodes.values()].some((node) => node.id !== edge.from && node.id !== edge.to
+          && overlapX(rect, node) > 0 && verticalGap(rect, node) <= 8);
+      };
+      const coversPlacedLabel = (rect) => {
+        for (const other of workflow.edges) {
+          if (other === edge || !other.label || !Array.isArray(other.labelAt)) continue;
+          const pinned = captionBox(other, other.labelAt);
+          if (rectsOverlap(rect, pinned, -2)) return true;
+        }
+        for (const item of obstacleGrid.query(rectToBounds(rect))) {
+          if (item.kind !== 'label' || item.edge === edge) continue;
+          if (rectsOverlap(rect, item.rect, -2)) return true;
+        }
+        if (chosen) {
+          for (const [other, otherPoint] of chosen) {
+            if (other === edge || !other.label || !otherPoint) continue;
+            const occupied = captionBox(other, otherPoint);
+            if (rectsOverlap(rect, occupied, -2)) return true;
+          }
+        }
+        return false;
+      };
+      const crowdsRoute = (rect) => {
+        // The grid only returns cells this box touches. A route within the
+        // 4px clearance can sit entirely in the next cell, so the lookup
+        // reaches that far. The measurement below still uses the real segment.
+        const clearancePx = 4;
+        const bounds = rectToBounds(rect);
+        for (const item of obstacleGrid.query({
+          minX: bounds.minX - clearancePx, minY: bounds.minY - clearancePx,
+          maxX: bounds.maxX + clearancePx, maxY: bounds.maxY + clearancePx,
+        })) {
+          if (item.kind !== 'route' || item.edge === edge) continue;
+          const routePoints = item.routed?.points ?? [];
+          for (let index = 0; index < routePoints.length - 1; index += 1) {
+            const clearance = segmentRectClearance({
+              start: routePoints[index],
+              end: routePoints[index + 1],
+            }, rect);
+            if (clearance != null && clearance < clearancePx) return true;
+          }
+        }
+        return false;
+      };
+      const coversHeading = (rect) => sceneLabelObstacles()
+        .some((obstacle) => rectsOverlap(rect, obstacle));
+      if (edge.labelDx !== undefined || edge.labelDy !== undefined || !tucked(point[0], point[1])) return point;
+      const [start, end] = [points[segmentIndex], points[segmentIndex + 1]];
+      const low = Math.min(start[0], end[0]);
+      const high = Math.max(start[0], end[0]);
+      const pad = 2;
+      const candidates = [];
+      for (const node of nodes.values()) {
+        if (node.id === edge.from || node.id === edge.to) continue;
+        candidates.push(node.x - pad - width / 2, node.x + node.width + pad + width / 2);
+      }
+      const open = candidates.filter((x) => {
+        const rect = rectAt(x, point[1]);
+        return x >= low && x <= high
+          && !tucked(x, point[1]) && clearOfNodes([x, point[1]])
+          && !coversPlacedLabel(rect) && !crowdsRoute(rect) && !coversHeading(rect);
+      });
+      if (!open.length) return point;
+      open.sort((left, right) => Math.abs(left - point[0]) - Math.abs(right - point[0]) || left - right);
+      return [open[0], point[1]];
+    };
+    if (!edge.label || !segments[0]?.horizontal) return preferred;
+    if (segments[0].length >= width + 8) {
+      return slide ? slideOffUnrelatedNode(preferred, segments[0].index) : preferred;
+    }
+    if (clearOfNodes(preferred)) return preferred;
     for (const segment of segments.slice(1)) {
       if (segment.length < 28) continue;
       const point = pointOn(segment.index);
@@ -820,6 +1213,6 @@ export function createWorkflowRouteCandidates(scene, { obstacleGrid, pathCache }
     routeClearsUnrelatedNodes, firstRouteNodeCollision, candidateLabelRect,
     sceneLabelObstacles, readableCandidateIsFeasible, readablePresetRejection,
     isReadableAutomaticRoute, independentAutomaticRoute, readableCandidateCost,
-    readableAutomaticCandidateSet, workflowEdgeLabelPoint,
+    readableAutomaticCandidateSet, workflowEdgeLabelPoint, captionBox, outsideStraightLabel, verticalBypassIsFeasible, singleLaneChange,
   };
 }

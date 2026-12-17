@@ -1,6 +1,6 @@
+import { runFast } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,16 +8,13 @@ import test from 'node:test';
 import { assertCamoSafeSvg } from '../archify/renderers/shared/svg-bake.mjs';
 import { attachPrPack } from '../archify/pr/attach.mjs';
 import { RISK_VERDICTS, fillAssets, findRiskVerdict, renderPackMarkdown, replacePackBlock, themedPicture } from '../archify/pr/markdown.mjs';
-import { resolveStorySteps } from '../archify/pr/story-svg.mjs';
+import { resolveStorySteps, upgradeSvgNodeBadges } from '../archify/pr/story-svg.mjs';
+import { attr, prepareStageSvg, visitAst } from '../archify/story/component-stage.mjs';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
-import { cli, git, skillRoot } from './helpers/repository-evidence-fixture.mjs';
+import { git, skillRoot } from './helpers/repository-evidence-fixture.mjs';
 import { parseXml } from './helpers/xml.mjs';
 
 const PICTURE_LINE = /^<a href="([^"]+)"><picture><source media="\(prefers-color-scheme: dark\)" srcset="([^"]+)"><img alt="[^"]+" src="\1"><\/picture><\/a>$/;
-
-function run(args, options = {}) {
-  return spawnSync(process.execPath, [cli, ...args], { cwd: skillRoot, encoding: 'utf8', ...options });
-}
 
 function architecture(extra = {}) {
   return {
@@ -87,7 +84,7 @@ function scratch() {
   return createScratchDirectory(path.join(os.tmpdir(), 'archify-pr-pack-'));
 }
 
-test('pr validate and build reserve SVG paths and Markdown asset IDs before writing', () => {
+test('pr validate and build reserve SVG paths and Markdown asset IDs before writing', async () => {
   const dir = scratch();
   const view = { id: 'overview', title: 'Checkout overview', type: 'architecture', input: 'topology.json' };
   const story = {
@@ -131,7 +128,7 @@ test('pr validate and build reserve SVG paths and Markdown asset IDs before writ
     const file = writePack(dir, { manifest: manifest({ views, story: packStory, changes: [] }) });
     const outDir = path.join(dir, name);
     for (const args of [['validate', file], ['build', file, '--out-dir', outDir]]) {
-      const result = run(['pr', ...args, '--json']);
+      const result = await runFast(['pr', ...args, '--json']);
       assert.equal(result.status, 1, name + ': ' + result.stdout + result.stderr);
       const failure = JSON.parse(result.stdout);
       assert.equal(failure.stage, 'manifest', name);
@@ -145,14 +142,14 @@ test('pr validate and build reserve SVG paths and Markdown asset IDs before writ
   }
 
   const file = writePack(dir, { manifest: manifest({ platform: 'gitlab', views: [view, suffixedView], changes: [] }) });
-  const valid = run(['pr', 'validate', file, '--json']);
+  const valid = await runFast(['pr', 'validate', file, '--json']);
   assert.equal(valid.status, 0, valid.stdout + valid.stderr);
   const outDir = path.join(dir, 'platform-override');
   const viewsDir = path.join(outDir, 'views');
   const existing = path.join(viewsDir, 'overview-light.svg');
   fs.mkdirSync(viewsDir, { recursive: true });
   fs.writeFileSync(existing, 'previous SVG');
-  const build = run(['pr', 'build', file, '--platform', 'github', '--out-dir', outDir, '--json']);
+  const build = await runFast(['pr', 'build', file, '--platform', 'github', '--out-dir', outDir, '--json']);
   assert.equal(build.status, 1, build.stdout + build.stderr);
   assert.equal(JSON.parse(build.stdout).diagnostics[0].code, 'pr-pack/output-collision');
   assert.deepEqual(fs.readdirSync(outDir), ['views']);
@@ -160,7 +157,7 @@ test('pr validate and build reserve SVG paths and Markdown asset IDs before writ
   assert.equal(fs.readFileSync(existing, 'utf8'), 'previous SVG');
 });
 
-test('pr build keeps differently cased Markdown asset IDs when the filenames are distinct', () => {
+test('pr build keeps differently cased Markdown asset IDs when the filenames are distinct', async () => {
   const dir = scratch();
   const data = manifest({
     views: [
@@ -177,7 +174,7 @@ test('pr build keeps differently cased Markdown asset IDs when the filenames are
   });
   const file = writePack(dir, { manifest: data });
   const outDir = path.join(dir, 'out');
-  const result = run(['pr', 'build', file, '--out-dir', outDir, '--json']);
+  const result = await runFast(['pr', 'build', file, '--out-dir', outDir, '--json']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const { assets, markdown } = JSON.parse(result.stdout);
   assert.deepEqual(assets.map(({ id, path: file }) => [id, path.basename(file)]), [
@@ -187,17 +184,17 @@ test('pr build keeps differently cased Markdown asset IDs when the filenames are
   for (const { placeholder } of assets) assert.ok(draft.includes(placeholder), placeholder);
 });
 
-test('pr build renders offline HTML, Camo-safe dual-theme SVGs, an anchored Markdown draft and a receipt', () => {
+test('pr build renders offline HTML, Camo-safe dual-theme SVGs, an anchored Markdown draft and a receipt', async () => {
   const dir = scratch();
   const file = writePack(dir);
   const outDir = path.join(dir, 'out');
-  const validate = run(['pr', 'validate', file, '--json']);
+  const validate = await runFast(['pr', 'validate', file, '--json']);
   assert.equal(validate.status, 0, validate.stderr);
   const validated = JSON.parse(validate.stdout);
   assert.equal(validated.ok, true);
   assert.deepEqual(validated.views.map((view) => view.id), ['topology', 'flow']);
 
-  const build = run(['pr', 'build', file, '--out-dir', outDir, '--json']);
+  const build = await runFast(['pr', 'build', file, '--out-dir', outDir, '--json']);
   assert.equal(build.status, 0, build.stderr);
   const receipt = JSON.parse(build.stdout);
   assert.equal(receipt.ok, true);
@@ -243,15 +240,15 @@ test('pr build renders offline HTML, Camo-safe dual-theme SVGs, an anchored Mark
   for (const verdict of RISK_VERDICTS) assert.doesNotMatch(markdown, new RegExp(verdict, 'i'));
 });
 
-test('the bundled checkout-ledger example validates at showcase and builds a verdict-free GitHub pack', () => {
+test('the bundled checkout-ledger example validates at showcase and builds a verdict-free GitHub pack', async () => {
   const manifest = path.join(skillRoot, 'examples/checkout-ledger.pr-pack.json');
   const pack = JSON.parse(fs.readFileSync(manifest, 'utf8'));
   for (const view of pack.views) {
-    const validated = run(['validate', view.type, path.join(skillRoot, 'examples', view.input), '--quality', 'showcase', '--json']);
+    const validated = await runFast(['validate', view.type, path.join(skillRoot, 'examples', view.input), '--quality', 'showcase', '--json']);
     assert.equal(validated.status, 0, `${view.input}: ${validated.stdout}${validated.stderr}`);
   }
   const outDir = path.join(scratch(), 'out');
-  const build = run(['pr', 'build', manifest, '--out-dir', outDir, '--json']);
+  const build = await runFast(['pr', 'build', manifest, '--out-dir', outDir, '--json']);
   assert.equal(build.status, 0, build.stderr);
   const receipt = JSON.parse(build.stdout);
   assert.deepEqual(receipt.views.map((view) => [view.id, view.type, view.collapsed]), [['schema', 'erd', false], ['topology', 'architecture', false], ['flow', 'sequence', true]]);
@@ -266,6 +263,10 @@ test('the bundled checkout-ledger example validates at showcase and builds a ver
     assert.match(svg, /data-change="removed"/);
     assert.doesNotMatch(svg, /<animate|<script/);
   }
+  const schemaSvg = fs.readFileSync(receipt.assets.find((asset) => asset.id === 'schema-light').path, 'utf8');
+  const ledgerGroup = schemaSvg.match(/<g id="node-ledger_entries"[\s\S]*?<\/g>\s*<\/g>/)[0];
+  assert.match(ledgerGroup, /data-story-node-badge=""/, 'ledger_entries keeps its labeled pill on the top edge');
+  assert.match(ledgerGroup, />\+ Added</, 'the schema view labels the added table');
   const markdown = fs.readFileSync(receipt.markdown.path, 'utf8');
   assert.equal(findRiskVerdict(markdown), null);
   assert.match(markdown, /<details>\s*<summary><b>Checkout request sequence<\/b><\/summary>/);
@@ -273,11 +274,11 @@ test('the bundled checkout-ledger example validates at showcase and builds a ver
   assert.equal((markdown.match(/<picture>/g) || []).length, 3);
 });
 
-test('pr build honours --no-html, --platform gitlab single images, and --animate-flow only for flow types', () => {
+test('pr build honours --no-html, --platform gitlab single images, and --animate-flow only for flow types', async () => {
   const dir = scratch();
   const file = writePack(dir);
   const outDir = path.join(dir, 'out');
-  const build = run(['pr', 'build', file, '--out-dir', outDir, '--platform', 'gitlab', '--no-html', '--animate-flow', '--json']);
+  const build = await runFast(['pr', 'build', file, '--out-dir', outDir, '--platform', 'gitlab', '--no-html', '--animate-flow', '--json']);
   assert.equal(build.status, 0, build.stderr);
   const receipt = JSON.parse(build.stdout);
   assert.equal(receipt.platform, 'gitlab');
@@ -291,17 +292,17 @@ test('pr build honours --no-html, --platform gitlab single images, and --animate
   assert.match(markdown, /^!\[Service topology \(architecture diagram\)\]\(\{\{archify:asset:topology-light\}\}\)$/m);
 });
 
-test('pr build fails closed on schema errors, unknown change views, risk verdicts and argument mistakes', () => {
+test('pr build fails closed on schema errors, unknown change views, risk verdicts and argument mistakes', async () => {
   const dir = scratch();
   const outDir = path.join(dir, 'out');
   const broken = writePack(dir, { manifest: manifest({ views: [{ id: 'topology', title: 'x', type: 'architecture', input: 'topology.json' }], changes: [{ subject: 'a', change: 'added', view: 'missing' }] }) });
-  const unknownView = run(['pr', 'build', broken, '--out-dir', outDir, '--json']);
+  const unknownView = await runFast(['pr', 'build', broken, '--out-dir', outDir, '--json']);
   assert.equal(unknownView.status, 1);
   assert.equal(JSON.parse(unknownView.stdout).diagnostics[0].code, 'pr-pack/unknown-change-view');
   assert.equal(fs.existsSync(outDir), false);
 
   const verdict = writePack(dir, { manifest: manifest({ summary: 'This change is SAFE and mergeable.' }) });
-  const verdictResult = run(['pr', 'build', verdict, '--out-dir', outDir, '--json']);
+  const verdictResult = await runFast(['pr', 'build', verdict, '--out-dir', outDir, '--json']);
   assert.equal(verdictResult.status, 1);
   const verdictReceipt = JSON.parse(verdictResult.stdout);
   assert.equal(verdictReceipt.diagnostics[0].code, 'pr-pack/risk-verdict');
@@ -309,39 +310,39 @@ test('pr build fails closed on schema errors, unknown change views, risk verdict
   assert.equal(fs.existsSync(path.join(outDir, 'pr-pack.md')), false);
 
   const badDiagram = writePack(dir, { topology: { ...architecture(), components: [{ id: 'x', label: 'no type' }] } });
-  const schema = run(['pr', 'build', badDiagram, '--out-dir', outDir, '--json']);
+  const schema = await runFast(['pr', 'build', badDiagram, '--out-dir', outDir, '--json']);
   assert.equal(schema.status, 1);
   const schemaReceipt = JSON.parse(schema.stdout);
   assert.equal(schemaReceipt.stage, 'views');
   assert.equal(schemaReceipt.diagnostics[0].subject.view, 'topology');
 
   const badManifest = writePack(dir, { manifest: { ...manifest(), kind: 'nope' } });
-  const manifestResult = run(['pr', 'validate', badManifest, '--json']);
+  const manifestResult = await runFast(['pr', 'validate', badManifest, '--json']);
   assert.equal(manifestResult.status, 1);
   assert.equal(JSON.parse(manifestResult.stdout).stage, 'manifest');
 
   const file = writePack(dir);
-  const noOut = run(['pr', 'build', file, '--json']);
+  const noOut = await runFast(['pr', 'build', file, '--json']);
   assert.equal(noOut.status, 2);
   assert.equal(JSON.parse(noOut.stdout).diagnostics[0].code, 'cli/missing-option-value');
-  const badPlatform = run(['pr', 'build', file, '--out-dir', outDir, '--platform', 'bitbucket', '--json']);
+  const badPlatform = await runFast(['pr', 'build', file, '--out-dir', outDir, '--platform', 'bitbucket', '--json']);
   assert.equal(badPlatform.status, 2);
   assert.equal(JSON.parse(badPlatform.stdout).diagnostics[0].code, 'cli/unsupported-option');
-  const unknownOption = run(['pr', 'build', file, '--out-dir', outDir, '--bogus', '--json']);
+  const unknownOption = await runFast(['pr', 'build', file, '--out-dir', outDir, '--bogus', '--json']);
   assert.equal(unknownOption.status, 2);
-  const badSubcommand = run(['pr', 'publish', '--json']);
+  const badSubcommand = await runFast(['pr', 'publish', '--json']);
   assert.equal(badSubcommand.status, 2);
   assert.equal(JSON.parse(badSubcommand.stdout).diagnostics[0].code, 'cli/invalid-arguments');
-  const noManifest = run(['pr', 'attach', '42', '--json']);
+  const noManifest = await runFast(['pr', 'attach', '42', '--json']);
   assert.equal(noManifest.status, 2);
   assert.equal(JSON.parse(noManifest.stdout).diagnostics[0].subject.option, '--manifest');
 });
 
-test('pr attach --dry-run through the CLI uses the injected gh binary and reports the plan', () => {
+test('pr attach --dry-run through the CLI uses the injected gh binary and reports the plan', async () => {
   const dir = scratch();
   const file = writePack(dir);
   const outDir = path.join(dir, 'out');
-  assert.equal(run(['pr', 'build', file, '--out-dir', outDir]).status, 0);
+  assert.equal((await runFast(['pr', 'build', file, '--out-dir', outDir])).status, 0);
   const fakeGh = path.join(dir, 'gh');
   fs.writeFileSync(fakeGh, [
     '#!/bin/sh',
@@ -353,16 +354,16 @@ test('pr attach --dry-run through the CLI uses the injected gh binary and report
     'esac',
   ].join('\n'));
   fs.chmodSync(fakeGh, 0o755);
-  const result = run(['pr', 'attach', '42', '--repo', 'acme/checkout', '--manifest', path.join(outDir, 'pr-pack.receipt.json'), '--dry-run', '--json'], { env: { ...process.env, ARCHIFY_GH: fakeGh } });
+  const result = await runFast(['pr', 'attach', '42', '--repo', 'acme/checkout', '--manifest', path.join(outDir, 'pr-pack.receipt.json'), '--dry-run', '--json'], { env: { ...process.env, ARCHIFY_GH: fakeGh } });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const receipt = JSON.parse(result.stdout);
   assert.equal(receipt.dryRun, true);
   assert.equal(receipt.attachments.length, 4);
   assert.match(receipt.markdown.preview, /<user-attachments:flow-dark>/);
-  const text = run(['pr', 'attach', 'https://github.com/acme/checkout/pull/42', '--manifest', path.join(outDir, 'pr-pack.receipt.json'), '--dry-run'], { env: { ...process.env, ARCHIFY_GH: fakeGh } });
+  const text = await runFast(['pr', 'attach', 'https://github.com/acme/checkout/pull/42', '--manifest', path.join(outDir, 'pr-pack.receipt.json'), '--dry-run'], { env: { ...process.env, ARCHIFY_GH: fakeGh } });
   assert.equal(text.status, 0, text.stderr);
   assert.match(text.stdout, /\(dry-run\).*pull\/42 target=body/);
-  const missingGh = run(['pr', 'attach', '42', '--repo', 'acme/checkout', '--manifest', path.join(outDir, 'pr-pack.receipt.json'), '--dry-run', '--json'], { env: { ...process.env, ARCHIFY_GH: path.join(dir, 'missing-gh') } });
+  const missingGh = await runFast(['pr', 'attach', '42', '--repo', 'acme/checkout', '--manifest', path.join(outDir, 'pr-pack.receipt.json'), '--dry-run', '--json'], { env: { ...process.env, ARCHIFY_GH: path.join(dir, 'missing-gh') } });
   assert.equal(missingGh.status, 1);
   assert.equal(JSON.parse(missingGh.stdout).diagnostics[0].code, 'pr-attach/gh-unavailable');
 });
@@ -406,7 +407,7 @@ function evidenceTopology(headSha, overrides = {}) {
   });
 }
 
-test('pr build with --repo-root verifies the three-dot merge-base and checks removed ghosts at the base revision', (t) => {
+test('pr build with --repo-root verifies the three-dot merge-base and checks removed ghosts at the base revision', async (t) => {
   const repo = changeRepository();
   t.after(() => fs.rmSync(repo.root, { recursive: true, force: true }));
   const dir = scratch();
@@ -415,7 +416,7 @@ test('pr build with --repo-root verifies the three-dot merge-base and checks rem
     manifest: manifest({ repository: 'acme/checkout', baseRef: 'main', headRef: 'feat/ledger' }),
     topology: evidenceTopology(repo.headSha),
   });
-  const build = run(['pr', 'build', file, '--out-dir', outDir, '--repo-root', repo.root, '--json']);
+  const build = await runFast(['pr', 'build', file, '--out-dir', outDir, '--repo-root', repo.root, '--json']);
   assert.equal(build.status, 0, build.stdout + build.stderr);
   const receipt = JSON.parse(build.stdout);
   assert.deepEqual(receipt.revisions, { repoRoot: fs.realpathSync(repo.root) === repo.root ? repo.root : path.resolve(repo.root), baseSha: repo.baseSha, headSha: repo.headSha, mergeBase: repo.baseSha, verified: true });
@@ -439,7 +440,7 @@ test('pr build with --repo-root verifies the three-dot merge-base and checks rem
     manifest: manifest({ baseRef: 'main', headRef: 'feat/ledger' }),
     topology: evidenceTopology(repo.headSha, { legacy: { change: 'modified' } }),
   });
-  const headCheck = run(['pr', 'build', notRemoved, '--out-dir', path.join(dir, 'out2'), '--repo-root', repo.root, '--json']);
+  const headCheck = await runFast(['pr', 'build', notRemoved, '--out-dir', path.join(dir, 'out2'), '--repo-root', repo.root, '--json']);
   assert.equal(headCheck.status, 1);
   const headReceipt = JSON.parse(headCheck.stdout);
   assert.equal(headReceipt.diagnostics[0].code, 'repository-evidence/file-missing');
@@ -450,7 +451,7 @@ test('pr build with --repo-root verifies the three-dot merge-base and checks rem
     manifest: manifest({ baseRef: 'main', headRef: 'feat/ledger', baseSha: repo.mainTip }),
     topology: evidenceTopology(repo.headSha),
   });
-  const twoDotResult = run(['pr', 'validate', twoDot, '--repo-root', repo.root, '--json']);
+  const twoDotResult = await runFast(['pr', 'validate', twoDot, '--repo-root', repo.root, '--json']);
   assert.equal(twoDotResult.status, 1);
   const twoDotReceipt = JSON.parse(twoDotResult.stdout);
   assert.equal(twoDotReceipt.stage, 'revisions');
@@ -459,19 +460,19 @@ test('pr build with --repo-root verifies the three-dot merge-base and checks rem
 
   // SHA-only manifests still need base to be the merge-base of head.
   const shaOnly = writePack(dir, { manifest: manifest({ baseSha: repo.baseSha, headSha: repo.headSha }), topology: evidenceTopology(repo.headSha) });
-  const shaOnlyResult = run(['pr', 'validate', shaOnly, '--repo-root', repo.root, '--json']);
+  const shaOnlyResult = await runFast(['pr', 'validate', shaOnly, '--repo-root', repo.root, '--json']);
   assert.equal(shaOnlyResult.status, 0, shaOnlyResult.stdout);
   const reversed = writePack(dir, { manifest: manifest({ baseSha: repo.headSha, headSha: repo.baseSha }), topology: evidenceTopology(repo.baseSha) });
-  const reversedResult = run(['pr', 'validate', reversed, '--repo-root', repo.root, '--json']);
+  const reversedResult = await runFast(['pr', 'validate', reversed, '--repo-root', repo.root, '--json']);
   assert.equal(JSON.parse(reversedResult.stdout).diagnostics[0].code, 'pr-pack/base-sha-not-merge-base');
 
   // A view pinned at a different revision than the pack head is a mismatch.
   const stale = writePack(dir, { manifest: manifest({ baseRef: 'main', headRef: 'feat/ledger' }), topology: evidenceTopology(repo.baseSha) });
-  const staleResult = run(['pr', 'validate', stale, '--repo-root', repo.root, '--json']);
+  const staleResult = await runFast(['pr', 'validate', stale, '--repo-root', repo.root, '--json']);
   assert.equal(JSON.parse(staleResult.stdout).diagnostics[0].code, 'pr-pack/view-revision-mismatch');
 
   // Without --repo-root, declared evidence is never silently skipped.
-  const unverified = run(['pr', 'build', file, '--out-dir', path.join(dir, 'out3'), '--json']);
+  const unverified = await runFast(['pr', 'build', file, '--out-dir', path.join(dir, 'out3'), '--json']);
   assert.equal(unverified.status, 1);
   assert.equal(JSON.parse(unverified.stdout).diagnostics[0].code, 'repository-evidence/root-required');
 });
@@ -501,7 +502,7 @@ test('markdown helpers keep the picture on one line, replace only the anchored b
   assert.throws(() => renderPackMarkdown(pack, {}), /MERGEABLE/);
 });
 
-test('pr build unifies pack views under manifest.preset unless an individual view overrides it', () => {
+test('pr build unifies pack views under manifest.preset unless an individual view overrides it', async () => {
   const dir = scratch();
   const outDir = path.join(dir, 'out');
   const file = writePack(dir, {
@@ -515,7 +516,7 @@ test('pr build unifies pack views under manifest.preset unless an individual vie
     topology: architecture({ meta: { visual_preset: 'signal-flow' } }),
     flow: sequence({ meta: { visual_preset: 'classic' } }),
   });
-  const build = run(['pr', 'build', file, '--out-dir', outDir, '--json']);
+  const build = await runFast(['pr', 'build', file, '--out-dir', outDir, '--json']);
   assert.equal(build.status, 0, build.stdout + build.stderr);
   const receipt = JSON.parse(build.stdout);
   const topologyView = receipt.views.find((view) => view.id === 'topology');
@@ -625,13 +626,13 @@ test('pr validate/build/attach support hero infinite story walkthroughs with sto
     },
   }, null, 2));
 
-  const validate = run(['pr', 'validate', file, '--repo-root', repo.root, '--json']);
+  const validate = await runFast(['pr', 'validate', file, '--repo-root', repo.root, '--json']);
   assert.equal(validate.status, 0, validate.stdout + validate.stderr);
   const vJson = JSON.parse(validate.stdout);
   assert.deepEqual(vJson.story, { id: 'walkthrough', duration: 18, loop: true, steps: 4 });
   assert.equal(vJson.views.find((v) => v.id === 'before').storyOnly, true);
 
-  const build = run(['pr', 'build', file, '--out-dir', outDir, '--repo-root', repo.root, '--json']);
+  const build = await runFast(['pr', 'build', file, '--out-dir', outDir, '--repo-root', repo.root, '--json']);
   assert.equal(build.status, 0, build.stdout + build.stderr);
   const receipt = JSON.parse(build.stdout);
   assert.equal(receipt.story.id, 'walkthrough');
@@ -693,7 +694,7 @@ test('pr validate/build/attach support hero infinite story walkthroughs with sto
   assert.match(prBody, /https:\/\/github\.com\/user-attachments\/assets\/archify-asset-3-/);
 });
 
-test('pr story validation fails closed on unknown views, bad timings, out-of-range code lines, risk verdicts, and hidden packs', (t) => {
+test('pr story validation fails closed on unknown views, bad timings, out-of-range code lines, risk verdicts, and hidden packs', async (t) => {
   const repo = changeRepository();
   t.after(() => fs.rmSync(repo.root, { recursive: true, force: true }));
   const dir = scratch();
@@ -730,13 +731,13 @@ test('pr story validation fails closed on unknown views, bad timings, out-of-ran
     const subDir = path.join(dir, `case-${index}`);
     fs.mkdirSync(subDir, { recursive: true });
     const file = writePack(subDir, { manifest: manifestObj, topology: baseArch });
-    const result = run(['pr', 'validate', file, ...extraArgs, '--json']);
+    const result = await runFast(['pr', 'validate', file, ...extraArgs, '--json']);
     assert.equal(result.status, 1, `expected ${expectedCode} failure`);
     assert.equal(JSON.parse(result.stdout).diagnostics[0].code, expectedCode);
   }
 });
 
-test('pr build upgrades static/ERD badges, sanitizes pair.shared baselines, auto-spaces steps, and renders git diff details', () => {
+test('pr build upgrades static/ERD badges, sanitizes pair.shared baselines, auto-spaces steps, and renders git diff details', async () => {
   const autoSteps = resolveStorySteps([
     { title: 'One', body: 'first' },
     { title: 'Two', body: 'second' },
@@ -862,7 +863,7 @@ test('pr build upgrades static/ERD badges, sanitizes pair.shared baselines, auto
     },
   }));
 
-  const build = run(['pr', 'build', file, '--out-dir', outDir, '--repo-root', repo.root, '--json']);
+  const build = await runFast(['pr', 'build', file, '--out-dir', outDir, '--repo-root', repo.root, '--json']);
   assert.equal(build.status, 0, build.stdout + build.stderr);
   const receipt = JSON.parse(build.stdout);
   const storyLight = fs.readFileSync(receipt.story.svgs.light, 'utf8');
@@ -881,10 +882,64 @@ test('pr build upgrades static/ERD badges, sanitizes pair.shared baselines, auto
   const emptyObj = JSON.parse(fs.readFileSync(file, 'utf8'));
   emptyObj.story.detail = { view: 'after', nodes: ['api'], start: 14, end: 20, mode: 'diff', title: 'unchanged', path: 'src/api.mjs', lines: [1] };
   fs.writeFileSync(emptyDiffManifest, JSON.stringify(emptyObj));
-  const emptyRes = run(['pr', 'build', emptyDiffManifest, '--out-dir', path.join(dir, 'out-empty'), '--repo-root', repo.root, '--json']);
+  const emptyRes = await runFast(['pr', 'build', emptyDiffManifest, '--out-dir', path.join(dir, 'out-empty'), '--repo-root', repo.root, '--json']);
   assert.equal(emptyRes.status, 1);
   assert.equal(JSON.parse(emptyRes.stdout).diagnostics[0].code, 'pr-story/empty-diff');
   fs.rmSync(repo.root, { recursive: true, force: true });
+});
+
+test('labeled node badges lift clear of node titles they would otherwise cover', () => {
+  const svg = '<svg viewBox="0 0 900 500"><g data-node-id="audit-db" data-change="removed">'
+    + '<rect x="740" y="390" width="140" height="60"/>'
+    + '<text data-node-label="" x="810" y="418" font-size="14" text-anchor="middle">Audit log</text>'
+    + '<text data-detail="context" x="810" y="434" font-size="10.5" text-anchor="middle">PostgreSQL</text>'
+    + '<g data-change-badge="removed"><rect x="857" y="395" width="18" height="13"/><text x="866" y="405" class="t-change-badge-removed" font-size="9.5" text-anchor="middle">−</text></g>'
+    + '</g></svg>';
+  const layout = { nodes: [{ id: 'audit-db', x: 740, y: 390, width: 140, height: 60 }] };
+
+  const upgraded = upgradeSvgNodeBadges(svg, 'architecture', { layout });
+  const pill = upgraded.match(/<g data-change-badge="removed" data-story-node-badge=""[^>]*><rect x="([\d.]+)" y="([\d.]+)" width="68" height="18"/);
+  assert.ok(pill, upgraded);
+  assert.equal(Number(pill[2]), 381, 'the labeled pill straddles the node top edge instead of covering the title');
+  assert.ok(Number(pill[2]) + 18 <= 404, 'the pill bottom clears the title text box');
+
+  const stage = prepareStageSvg({ view: { id: 'topology', type: 'architecture' }, rawSvg: svg });
+  const badge = visitAst(stage.svgNode).find((node) => node.tagName === 'g' && attr(node, 'data-story-node-badge') !== undefined);
+  const stagePill = visitAst(badge).find((node) => node.tagName === 'rect');
+  assert.equal(Number(attr(stagePill, 'y')), 381, 'story stages lift the pill the same way');
+});
+
+test('labeled node badges keep the compact badge when lifting would hide an arrowhead or still cover text', () => {
+  const nodeSvg = (extra = '', nodeY = 390) => '<svg viewBox="0 0 900 500">' + extra
+    + `<g data-node-id="audit-db" data-change="removed"><rect x="740" y="${nodeY}" width="140" height="60"/>`
+    + `<text data-node-label="" x="810" y="${nodeY + 28}" font-size="14" text-anchor="middle">Audit log</text>`
+    + `<g data-change-badge="removed"><rect x="857" y="${nodeY + 5}" width="18" height="13"/><text x="866" y="${nodeY + 15}" class="t-change-badge-removed" font-size="9.5" text-anchor="middle">−</text></g>`
+    + '</g></svg>';
+  const layoutFor = (nodeY) => ({ nodes: [{ id: 'audit-db', x: 740, y: nodeY, width: 140, height: 60 }] });
+  const upgradedPill = (svg) => svg.match(/<g data-change-badge="removed" data-story-node-badge=""/);
+
+  const topEntry = '<path data-composition-points="760,300;810,300;810,390" d="M 760 300 L 810 300 L 810 390" marker-end="url(#arrow)"/>';
+  assert.equal(upgradedPill(upgradeSvgNodeBadges(nodeSvg(topEntry), 'architecture', { layout: layoutFor(390) })), null,
+    'a lifted pill over a top-entry arrowhead keeps the compact badge');
+  assert.ok(upgradedPill(upgradeSvgNodeBadges(nodeSvg('<path data-composition-points="700,300;760,300;760,390" d="M 700 300 L 760 300 L 760 390" marker-end="url(#arrow)"/>'), 'architecture', { layout: layoutFor(390) })),
+    'an arrowhead clear of the lifted pill still upgrades');
+
+  assert.equal(upgradedPill(upgradeSvgNodeBadges(nodeSvg('', 0), 'architecture', { layout: layoutFor(0) })), null,
+    'a node at the viewBox top keeps the compact badge when the clamped pill still covers its title');
+
+  const clearSvg = '<svg viewBox="0 0 900 500"><g data-node-id="audit-db" data-change="removed">'
+    + '<rect x="740" y="390" width="140" height="60"/>'
+    + '<text data-node-label="" x="750" y="418" font-size="14">DB</text>'
+    + '<g data-change-badge="removed"><rect x="857" y="395" width="18" height="13"/><text x="866" y="405" class="t-change-badge-removed" font-size="9.5" text-anchor="middle">−</text></g>'
+    + '</g></svg>';
+  const clearPill = upgradeSvgNodeBadges(clearSvg, 'architecture', { layout: layoutFor(390) })
+    .match(/<g data-change-badge="removed" data-story-node-badge=""[^>]*><rect x="([\d.]+)" y="([\d.]+)"/);
+  assert.ok(clearPill, 'a pill clear of the title still upgrades');
+  assert.equal(Number(clearPill[2]), 392.5, 'the clear case keeps its original y');
+
+  const stage = prepareStageSvg({ view: { id: 'topology', type: 'architecture' }, rawSvg: nodeSvg(topEntry) });
+  assert.equal(visitAst(stage.svgNode).find((node) => node.tagName === 'g' && attr(node, 'data-story-node-badge') !== undefined), undefined,
+    'story stages keep the compact badge over a top-entry arrowhead too');
 });
 
 test('pr source anchors render GitHub diff links and story navigation with readable platform fallbacks', () => {
@@ -909,7 +964,7 @@ test('pr source anchors render GitHub diff links and story navigation with reada
   }
 });
 
-test('pr validate and build verify change and story anchors against pinned head and base files', (t) => {
+test('pr validate and build verify change and story anchors against pinned head and base files', async (t) => {
   const repo = changeRepository();
   t.after(() => fs.rmSync(repo.root, { recursive: true, force: true }));
   const dir = scratch();
@@ -931,7 +986,7 @@ test('pr validate and build verify change and story anchors against pinned head 
   for (const command of ['validate', 'build']) {
     const args = ['pr', command, file, '--repo-root', repo.root, '--json'];
     if (command === 'build') args.push('--out-dir', path.join(dir, 'out'));
-    const result = run(args);
+    const result = await runFast(args);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     if (command === 'build') {
       const markdown = fs.readFileSync(JSON.parse(result.stdout).markdown.path, 'utf8');
@@ -962,13 +1017,13 @@ test('pr validate and build verify change and story anchors against pinned head 
     const invalid = structuredClone(data);
     mutate(invalid);
     file = writePack(dir, { manifest: invalid });
-    const result = run(['pr', 'validate', file, '--repo-root', repo.root, '--json']);
+    const result = await runFast(['pr', 'validate', file, '--repo-root', repo.root, '--json']);
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.equal(JSON.parse(result.stdout).diagnostics[0].code, 'pr-pack/invalid-source-anchor', result.stdout);
   }
   for (const invalidAnchor of [{ line: 1 }, { path: '../escape.mjs', line: 1 }, { path: 'src/api.mjs', line: 0 }]) {
     file = writePack(dir, { manifest: { ...data, changes: [{ subject: 'bad', change: 'modified', ...invalidAnchor }] } });
-    const result = run(['pr', 'validate', file, '--json']);
+    const result = await runFast(['pr', 'validate', file, '--json']);
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(JSON.parse(result.stdout).diagnostics[0].code, /^schema\//);
   }

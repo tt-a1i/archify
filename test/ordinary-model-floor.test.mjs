@@ -1036,7 +1036,8 @@ test('packaged skill keeps first-draft rules inline and repair contracts behind 
   assert.match(defaults, /Before writing positions[\s\S]*6\.5px × ASCII units \+ 21px/);
   assert.match(defaults, /9px[\s\S]*5\.4px × text units \+ 8px/);
   assert.match(defaults, /card alone cannot qualify an otherwise unconditional arrow/);
-  assert.match(repository, /local-only[\s\S]*SSH origin, unsupported forge/);
+  assert.match(repository, /Standard SSH[\s\S]*github\.com, gitee\.com and gitlab\.com[\s\S]*pinned HTTPS links/);
+  assert.match(repository, /local-only[\s\S]*self-managed SSH, HTTP, non-standard ports,\s+unsupported forges/);
   assert.match(repository, /actual write or execution\s+site and the conditions/);
   for (const instructions of [skill, defaults]) {
     assert.doesNotMatch(instructions, /(?:at most|no more than|maximum of|cap(?:ped)? at|limit(?:ed)? to)\s+\d+\s+(?:nodes?|components?|relationships?)/i);

@@ -1,0 +1,290 @@
+import { sideChannels, pairedChannels, refineTracks } from '../shared/side-channels.mjs';
+import { stationLines } from '../shared/wrapped-lines.mjs';
+import { workflowLabelWidth, laneHeaderWidth, SUBLABEL_CANVAS_LIMIT } from './workflow-layout.mjs';
+
+export function channelStation(edge, units) {
+  const parts = stationLines(edge.label ?? '', units);
+  const height = 14 + 11 * Math.max(0, parts.length - 1);
+  const measured = Math.ceil(Math.max(0, ...parts.map(line => workflowLabelWidth(line, edge, false)))) + 8;
+  return { parts, height, width: Math.max(measured, height * 2, parts.length > 1 ? 96 : 0) };
+}
+
+// Keep lane and rank order, folding ranks down the page. A separate
+// horizontal departure for each label keeps it clear of every return.
+export function laneChannels(workflow, layout, paired = false, stepped = false) {
+  const split = Math.ceil(layout.colXs.length / 2);
+  const banks = [[], []];
+  for (const node of workflow.nodes) banks[Number(node.col >= split)].push(node);
+  const measure = edge => channelStation(edge, paired ? 16 : 23);
+  const { cardWidth, extents, channels, gap = 0 } = paired
+    ? pairedChannels(banks, workflow.edges, measure)
+    : sideChannels(workflow.nodes, workflow.edges, measure);
+  // Titles already occupy a separate row. Only reserve extra width
+  // when the title is wider than the entire routing grid.
+  const spine = stepped ? workflow.mainPath : [];
+  const available = SUBLABEL_CANVAS_LIMIT - layout.laneX - 16 - extents[0] - extents[1] - cardWidth;
+  const pitch = spine.length > 1 ? Math.max(0, Math.min(72, Math.floor(available / (spine.length - 1)))) : 0;
+  const run = Math.max(0, spine.length - 1) * pitch;
+  const offsets = new Map(spine.map((id, i) => [id, i * pitch]));
+  // Keep vertical tracks outside the entire staircase, even for a
+  // connection departing from the opposite end of the main path.
+  for (const track of channels.values()) {
+    const offset = offsets.get(track.edge.from) ?? run / 2;
+    track.distance += track.sign < 0 ? offset : run - offset;
+  }
+  const content = extents[0] + cardWidth + run + extents[1];
+  const header = Math.max(0, Math.ceil(Math.max(...workflow.lanes.map(laneHeaderWidth))) - content);
+  const center = layout.laneX + header + extents[0] + cardWidth / 2;
+  layout.laneW = header + content;
+  layout.defaultViewBoxWidth = layout.laneX + layout.laneW + 16;
+  layout.compactLaneWidth = undefined;
+  layout.colXs.fill(center);
+  if (paired) {
+    layout.colXs.fill(center + cardWidth + gap, split);
+    layout.laneW += cardWidth + gap;
+    layout.defaultViewBoxWidth += cardWidth + gap;
+  }
+  layout.gridCenters = new Map();
+  layout.stackExits = [];
+  layout.laneHeights = workflow.lanes.map(lane => {
+    let top = layout.laneTitleH + 20;
+    for (const node of workflow.nodes.filter(node => node.lane === lane.id)) {
+      const x = layout.colXs[node.col] + (offsets.get(node.id) ?? run / 2);
+      layout.gridCenters.set(node.id, [x, top + node.height / 2]);
+      top += node.height + 36;
+    }
+    return Math.max(layout.laneTitleH + 74, top - 16);
+  });
+  layout.channels = channels;
+}
+
+// Keep semantic ranks and lane membership. Each lane starts left to right,
+// then reverses direction on each new baseline. Only the measured centers change.
+export function wrapLaneRanks(workflow, layout, limit) {
+  const ranks = layout.colXs.length;
+  const columns = Math.min(limit, ranks);
+  const width = Math.max(layout.nodeW, ...workflow.nodes.map(n => n.width || 200));
+  const labelGap = Math.max(72, ...workflow.edges.map(edge => workflowLabelWidth(edge.label, edge) + 40));
+  const pitch = width + Math.min(labelGap, limit === 3 ? 112 : 72);
+  const left = layout.laneX + Math.max(...workflow.lanes.map(laneHeaderWidth)) + 36 + width / 2;
+  layout.colXs = layout.colXs.map((_, rank) => left + (Math.floor(rank / columns) % 2 ? columns - 1 - rank % columns : rank % columns) * pitch);
+  layout.laneW = left + (columns - 1) * pitch + width / 2 + 40 - layout.laneX;
+  layout.defaultViewBoxWidth = layout.laneX + layout.laneW + 16;
+  layout.compactLaneWidth = undefined;
+  if (columns === ranks) return;
+  layout.nodeOffsets = new Map();
+  layout.stackExits = [];
+  layout.laneHeights = workflow.lanes.map(lane => {
+    const members = workflow.nodes.filter(n => n.lane === lane.id).sort((a, b) => a.col - b.col);
+    const rows = [];
+    for (const node of members) {
+      const rank = Math.floor(node.col / columns);
+      let row = rows.at(-1);
+      if (!row || row.rank !== rank || row.nodes.at(-1).col === node.col) {
+        row = { rank, nodes: [], height: 0 };
+        rows.push(row);
+      }
+      row.nodes.push(node);
+      row.height = Math.max(row.height, node.height || (node.tag ? 68 : layout.nodeH));
+    }
+    const height = rows.reduce((sum, row) => sum + row.height + 52, 0);
+    let y = -height / 2 + 26;
+    for (const row of rows) {
+      for (const node of row.nodes) layout.nodeOffsets.set(node.id, y + row.height / 2);
+      y += row.height + 52;
+    }
+    return layout.laneTitleH + Math.max(74, height);
+  });
+}
+
+// Read ranks within their own lane. A global modulo would leave holes
+// where a different lane owns a rank. Rows have independent heights and
+// alternate direction so a turn stays on the same side of the lane.
+export function laneGrid(workflow, layout, mode) {
+  const columns = mode === 'columns';
+  const compact = mode === 'compact';
+  const native = columns || mode === 'bands';
+  const rows = workflow.lanes.map(lane => {
+    const members = workflow.nodes.filter(n => n.lane === lane.id).sort((a, b) => a.col - b.col);
+    const size = columns || compact || mode === 'staggered' ? 1 : native ? 3 : 2;
+    const lines = [];
+    for (let i = 0; i < members.length; i += size) {
+      const row = members.slice(i, i + size);
+      lines.push(row.map((node, j) => ({ node, col: lines.length % 2 ? size - j - 1 : j })));
+    }
+    return lines;
+  });
+  const width = Math.max(...workflow.nodes.map(n => n.width));
+  const header = Math.ceil(Math.max(...workflow.lanes.map(laneHeaderWidth))) + 24;
+  const start = layout.laneX;
+  let centers, gap;
+  if (columns) {
+    const cell = Math.max(header, width + 48);
+    const pitch = cell + 60;
+    layout.columnFrames = new Map(workflow.lanes.map((lane, i) =>
+      [lane.id, { x: start + i * pitch, width: cell }]));
+    layout.laneW = pitch * workflow.lanes.length - 60;
+    centers = workflow.lanes.map(l => layout.columnFrames.get(l.id).x + cell / 2);
+  } else if (native) {
+    centers = Array.from({ length: 3 }, (_, i) => start + header + width / 2 + i * (width + 108));
+    layout.laneW = centers.at(-1) + width / 2 + 32 - start;
+  } else {
+    if (mode !== 'serpentine') balanceBands(rows, workflow, mode);
+    if (compact) {
+      // Consecutive ranks assigned to opposite faces can share a row.
+      // Their vertical order relative to all other cards is unchanged.
+      for (const lines of rows) {
+        for (let i = 0; i < lines.length - 1; i++) {
+          if (lines[i][0].col !== lines[i + 1][0].col) lines[i].push(...lines.splice(i + 1, 1)[0]);
+        }
+      }
+    }
+    const banks = [[], []];
+    for (const { node, col } of rows.flat(2)) banks[col].push(node);
+    const plan = pairedChannels(banks, workflow.edges, edge => channelStation(edge, 16), true);
+    layout.channels = plan.channels;
+    gap = plan.gap;
+    const first = start + header + plan.extents[0] + width / 2;
+    centers = [first, first + width + plan.gap];
+    layout.laneW = centers[1] + width / 2 + plan.extents[1] - start;
+  }
+  layout.defaultViewBoxWidth = start + layout.laneW + 16;
+  layout.compactLaneWidth = undefined;
+  layout.gridCenters = new Map();
+  layout.laneHeights = rows.map((lines, i) => {
+    let top = layout.laneTitleH + 24;
+    for (const line of lines) {
+      const height = Math.max(...line.map(c => c.node.height));
+      const offset = native ? 0 : rowOffset(line, layout.channels);
+      for (const { node, col } of line) {
+        const shift = Math.max(0, col ? offset : -offset);
+        layout.gridCenters.set(node.id, [centers[columns ? i : col], top + height / 2 + shift]);
+      }
+      top += height + 48 + Math.abs(offset);
+    }
+    return Math.max(layout.laneTitleH + 74, top - 16);
+  });
+  if (columns) layout.laneHeights.fill(Math.max(...layout.laneHeights));
+  if (gap) {
+    const baselines = new Map();
+    let y = 0;
+    for (const [index, lines] of rows.entries()) {
+      for (const { node } of lines.flat()) baselines.set(node.id, y + layout.gridCenters.get(node.id)[1]);
+      y += layout.laneHeights[index] + layout.laneGap;
+    }
+    refineTracks(layout.channels, gap, id => baselines.get(id));
+  }
+}
+
+// Avoid a tiny middle jog when ports on the same baseline almost align.
+// Reserve the extra height before placing the next row.
+function rowOffset(line, tracks) {
+  if (line.length !== 2) return 0;
+  const [left, right] = line.slice().sort((a, b) => a.col - b.col);
+  const gaps = [];
+  for (const { edge, start, end } of tracks.values()) {
+    if (edge.from === left.node.id && edge.to === right.node.id) gaps.push(end - start);
+    if (edge.from === right.node.id && edge.to === left.node.id) gaps.push(start - end);
+  }
+  for (let offset = 0; ; offset += 2) {
+    for (const dy of [offset, -offset]) {
+      if (gaps.every(gap => Math.abs(gap + dy) >= 20)) return dy;
+    }
+  }
+}
+
+// Each whole lane can be mirrored independently. Order inversions
+// between banks and interleaved intervals on outer rails lower-bound
+// the number of intersections, regardless of the eventual card sizes.
+function balanceBands(rows, workflow, mode) {
+  const { edges } = workflow;
+  const positions = new Map();
+  rows.flat().forEach((line, index) => {
+    for (const cell of line) positions.set(cell.node.id, { cell, index });
+  });
+  const pairs = edges.map(e => [positions.get(e.from), positions.get(e.to)]);
+  if (pairs.some(([a, b]) => !a || !b)) return;
+  function cost() {
+    const rails = [[], [], []];
+    let value = 0;
+    for (const [a, b] of pairs) {
+      const cross = a.cell.col !== b.cell.col;
+      const [x, y] = (cross ? a.cell.col : a.index > b.index) ? [b.index, a.index] : [a.index, b.index];
+      const rail = rails[cross ? 2 : a.cell.col];
+      for (const [u, v] of rail) {
+        if (cross ? (x - u) * (y - v) < 0 : x < u && u < y && y < v || u < x && x < v && v < y) value += 100;
+      }
+      if (cross) value += Math.abs(x - y);
+      rail.push([x, y]);
+    }
+    return value;
+  }
+  let best = cost();
+  const flip = lane => lane.forEach(line => line.forEach(c => { c.col = 1 - c.col; }));
+  if (mode === 'compact') {
+    // Only change faces. Lane positions encode the author's reading order.
+    function packedCost() {
+      let count = 0;
+      for (const lane of rows) {
+        for (let i = 0; i + 1 < lane.length; i++) {
+          if (lane[i][0].col !== lane[i + 1][0].col) { count++; i++; }
+        }
+      }
+      return cost() - 4 * count;
+    }
+    let score = packedCost();
+    for (let sweep = 0; sweep < 3; sweep++) {
+      for (const line of rows.flat()) {
+        line[0].col = 1 - line[0].col;
+        const next = packedCost();
+        if (next < score) score = next;
+        else line[0].col = 1 - line[0].col;
+      }
+    }
+    return;
+  }
+  if (mode === 'directions' && rows.length <= 9) {
+    // Global reflection has the same intersections. Fix lane one and
+    // walk the other orientations in Gray-code order, one flip per step.
+    let mask = 0, winner = 0;
+    for (let i = 1; i < 2 ** (rows.length - 1); i++) {
+      const next = i ^ (i >> 1);
+      flip(rows[1 + Math.log2(next ^ mask)]);
+      mask = next;
+      const score = cost();
+      if (score < best) { winner = mask; best = score; }
+    }
+    for (let j = 1; j < rows.length; j++) {
+      if ((mask ^ winner) & (1 << (j - 1))) flip(rows[j]);
+    }
+    return;
+  }
+  for (let sweep = 0; sweep < 3; sweep++) {
+    for (const lane of rows) {
+      flip(lane);
+      const score = cost();
+      if (score < best) best = score;
+      else flip(lane);
+    }
+    rows = rows.slice().reverse();
+  }
+}
+
+
+// Multiple actors can share one semantic rank. Fan those handoffs out
+// horizontally inside their own rank when a later actor is above an
+// earlier one. Keep all lane, phase and group memberships unchanged.
+export function stepMainPath(workflow, layout, pitch) {
+  const nodes = new Map(workflow.nodes.map(n => [n.id, n]));
+  const ranks = new Map();
+  for (const id of workflow.mainPath) {
+    const col = nodes.get(id)?.col;
+    if (!ranks.has(col)) ranks.set(col, []);
+    ranks.get(col).push(id);
+  }
+  layout.spineOffsets = new Map();
+  for (const ids of ranks.values()) {
+    const gap = Math.min(pitch, 96 / Math.max(1, ids.length - 1));
+    ids.forEach((id, i) => layout.spineOffsets.set(id, Math.round((i - (ids.length - 1) / 2) * gap)));
+  }
+}

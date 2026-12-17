@@ -1,3 +1,4 @@
+import { rendererEnv } from './renderer-context.mjs';
 import { throwDiagnosticError } from './diagnostics.mjs';
 import {
   DECLARED_WIDE_READER_RATIO,
@@ -18,6 +19,19 @@ const DEFAULT_LINE_GAP = 22;
 const DEFAULT_SWATCH_GAP = 8;
 const TEXT_ADVANCE_EM = 0.62;
 const INTERACTIVE_BADGE_ALLOWANCE = 21;
+const TITLE_FONT_SIZE = 12;
+
+// Routing needs the rendered text extent plus the two-pixel clearance
+// used by the SVG check, including for long translated headings.
+export function legendTitleRoutingRect(x, baseline, locale) {
+  const pad = 2;
+  const textWidth = textUnits(translateMessage(locale, 'legend.title')) * TITLE_FONT_SIZE * TEXT_ADVANCE_EM;
+  return {
+    kind: 'title', x: x - pad, y: baseline - TITLE_FONT_SIZE - pad,
+    width: Math.max(TITLE_FONT_SIZE, textWidth) + pad * 2,
+    height: TITLE_FONT_SIZE * 1.25 + pad * 2,
+  };
+}
 
 export function relationshipLegendObstacles(relations, { pointsFor, labelRectFor } = {}) {
   const obstacles = [];
@@ -207,7 +221,7 @@ export function measureLegend(entries, {
   // that the title would otherwise meet at the proposed height.
   function heightRepair(diagnostic) {
     if (!fixedViewBox) return;
-    const showcaseQuality = (process.env.ARCHIFY_QUALITY_PROFILE || qualityProfile) === 'showcase';
+    const showcaseQuality = (rendererEnv().ARCHIFY_QUALITY_PROFILE || qualityProfile) === 'showcase';
     let clearTop = minTitleY;
     for (const obstacle of obstacles) {
       const bottom = obstacle.start
@@ -308,7 +322,7 @@ export function renderLegend({ entries, layout, renderSwatch, locale, labelClass
   const rootAttributes = hasInteractiveEntries ? ' data-legend="" data-legend-bridge=""' : ' data-legend=""';
   const parts = [
     `        <g${rootAttributes}>`,
-    `          <text x="${layout.x}" y="${measured.titleY}" class="t-primary" font-size="12" font-weight="650">${esc(translateMessage(locale, 'legend.title'))}</text>`,
+    `          <text x="${layout.x}" y="${measured.titleY}" class="t-primary" font-size="${TITLE_FONT_SIZE}" font-weight="650">${esc(translateMessage(locale, 'legend.title'))}</text>`,
   ];
 
   for (const entry of measured.entries) {

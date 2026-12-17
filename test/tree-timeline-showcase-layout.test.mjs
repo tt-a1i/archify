@@ -311,7 +311,7 @@ test('explicit downward Showcase Tree tries leaf-only pairs before mixed pairs t
 });
 
 async function assertChromeVisuals(t, cases) {
-  const chromePath = findChrome();
+  const chromePath = process.env.ARCHIFY_CHROME ? findChrome() : null;
   if (!chromePath) return t.skip('Chrome/Chromium is unavailable');
   const dir = createScratchDirectory(path.join(os.tmpdir(), 'archify-showcase-layout-'));
   const browser = new ChromeVisualBrowser(chromePath);

@@ -19,29 +19,31 @@ const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;
 // This narrowly scoped removal lets byte-parity checks retain the standalone
 // renderer contract while allowing publication-only discovery metadata.
 export function stripPublishedArtifactMetadata(html) {
+  if (!html.includes(SEO_BLOCK_START)) return html;
   return html.replace(/<!-- archify:published-artifact-metadata:start -->\n[\s\S]*?<!-- archify:published-artifact-metadata:end -->\n/g, '');
 }
 
-export function artifactMetadata(entry, presentation) {
-  return publicationMetadata(entry, { title: presentation.titleEn, description: presentation.descriptionEn, lang: 'en' });
+export function artifactMetadata(entry, presentation, { target = 'cloudflare' } = {}) {
+  return publicationMetadata(entry, { title: presentation.titleEn, description: presentation.descriptionEn, lang: 'en', noindex: target === 'github' });
 }
 
-function publicationMetadata(entry, { title, description, lang, twitter = false, documentDescription = false }) {
+function publicationMetadata(entry, { title, description, lang, twitter = false, documentDescription = false, noindex = false }) {
   const url = `${CANONICAL_ORIGIN}/${entry.artifact.replace(/\.html$/, '')}`;
   const data = {
     '@context': 'https://schema.org', '@type': 'CreativeWork',
     name: title, description,
     url, ...(entry.input === null ? {} : { isBasedOn: `${CANONICAL_ORIGIN}/${entry.input}` }), inLanguage: lang,
   };
+  const robotsMetadata = noindex ? '<meta name="robots" content="noindex, follow">\n' : '';
   const twitterMetadata = twitter ? `<meta name="twitter:card" content="summary">\n<meta name="twitter:title" content="${escape(title)}">\n<meta name="twitter:description" content="${escape(description)}">\n` : '';
   // Some artifacts, such as Explainers, already ship a document <meta name="description">.
   // The publication block must not create a second one.
   const descriptionMetadata = documentDescription ? '' : `<meta name="description" content="${escape(description)}">\n`;
-  return `${SEO_BLOCK_START}\n<link rel="canonical" href="${escape(url)}">\n${descriptionMetadata}<meta property="og:type" content="article">\n<meta property="og:title" content="${escape(title)}">\n<meta property="og:description" content="${escape(description)}">\n<meta property="og:url" content="${escape(url)}">\n${twitterMetadata}<script type="application/ld+json">${JSON.stringify(data).replaceAll('<', '\\u003c')}</script>\n${SEO_BLOCK_END}\n`;
+  return `${SEO_BLOCK_START}\n${robotsMetadata}<link rel="canonical" href="${escape(url)}">\n${descriptionMetadata}<meta property="og:type" content="article">\n<meta property="og:title" content="${escape(title)}">\n<meta property="og:description" content="${escape(description)}">\n<meta property="og:url" content="${escape(url)}">\n${twitterMetadata}<script type="application/ld+json">${JSON.stringify(data).replaceAll('<', '\\u003c')}</script>\n${SEO_BLOCK_END}\n`;
 }
 
-export function caseMetadata(entry) {
-  return publicationMetadata(entry, { ...entry, twitter: true, documentDescription: entry.documentDescription === true });
+export function caseMetadata(entry, { target = 'cloudflare' } = {}) {
+  return publicationMetadata(entry, { ...entry, twitter: true, documentDescription: entry.documentDescription === true, noindex: target === 'github' });
 }
 
 // Only gallery entries with passing artifact checks and unchanged proof hashes
@@ -54,8 +56,11 @@ export function selectedArtifacts(root) {
     assert.equal(entry.artifact, `gallery/artifacts/${presentation.output}`);
     assert.equal(entry.input, `gallery/sources/${presentation.input}`);
     assert.ok(entry.checks.length > 0 && entry.checks.every(check => check.ok === true), `Unproven artifact: ${entry.id}`);
-    const html = fs.readFileSync(path.join(root, entry.artifact), 'utf8');
-    assert.equal(sha256(stripPublishedArtifactMetadata(html)), entry.artifactSha256, `Artifact proof hash mismatch: ${entry.id}`);
+    const raw = fs.readFileSync(path.join(root, entry.artifact));
+    const artifactHash = raw.includes(SEO_BLOCK_START)
+      ? sha256(stripPublishedArtifactMetadata(raw.toString('utf8')))
+      : sha256(raw);
+    assert.equal(artifactHash, entry.artifactSha256, `Artifact proof hash mismatch: ${entry.id}`);
     assert.equal(sha256(fs.readFileSync(path.join(root, entry.input))), entry.sourceSha256, `Source proof hash mismatch: ${entry.id}`);
     return { entry, presentation };
   });
@@ -69,6 +74,7 @@ export function validateTaskCases(records, selected, { root = fileURLToPath(new 
     assert.ok(!slugs.has(item.slug), `Duplicate task case slug: ${item.slug}`);
     slugs.add(item.slug);
     assert.notEqual(item.slug, 'mco-runtime', 'Task cases must not overlap the standalone MCO case');
+    assert.notEqual(item.slug, 'git-architecture-review', 'Task cases must not overlap the standalone Git review case');
     assert.equal(item.page, `cases/${item.slug}`, `Task case page must match slug: ${item.slug}`);
     assert.ok(!pages.has(item.page), `Duplicate task case page: ${item.page}`);
     pages.add(item.page);
@@ -105,8 +111,8 @@ export function validateTaskCases(records, selected, { root = fileURLToPath(new 
 }
 
 export function validateSourceCases(records, { root = fileURLToPath(new URL('../../docs/', import.meta.url)) } = {}) {
-  const slugs = new Set(['mco-runtime', ...taskCases.map(item => item.slug)]);
-  const pages = new Set(['cases/mco-runtime', ...taskCases.map(item => item.page)]);
+  const slugs = new Set(['mco-runtime', 'git-architecture-review', ...taskCases.map(item => item.slug)]);
+  const pages = new Set(['cases/mco-runtime', 'cases/git-architecture-review', ...taskCases.map(item => item.page)]);
   const permalinkPattern = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/blob\/[0-9a-f]{40}\/[^#\s]+#L\d+(?:-L\d+)?$/;
   for (const item of records) {
     assert.ok(item.slug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item.slug), 'Source case requires a valid slug');
@@ -173,28 +179,34 @@ export function publishSeo(root, target) {
     const file = route === '' || route.endsWith('/') ? `${route}index.html` : `${route}.html`;
     assert.ok(fs.existsSync(path.join(root, file)), `Missing indexable page: ${file}`);
   }
-  const selected = selectedArtifacts(root);
-  validateTaskCases(taskCases, selected, { root });
-  // Check the explicit case inventory before writing any publication metadata.
-  // These are existing authored examples, not new generation or proof receipts.
   for (const entry of PUBLISHED_CASES) {
     const files = entry.input === null ? [entry.artifact] : [entry.artifact, entry.input];
     for (const file of files) {
       assert.ok(fs.existsSync(path.join(root, file)), `Missing published case: ${file}`);
     }
+  }
+  const selected = selectedArtifacts(root);
+  validateTaskCases(taskCases, selected, { root });
+  // Check the explicit case inventory before writing any publication metadata.
+  // These are existing authored examples, not new generation or proof receipts.
+  const strippedCases = new Map();
+  for (const entry of PUBLISHED_CASES) {
     const original = stripPublishedArtifactMetadata(fs.readFileSync(path.join(root, entry.artifact), 'utf8'));
-    assert.match(original, /<\/head>/i, `Artifact missing head: ${entry.artifact}`);
-    const hasDescription = /<meta\b[^>]*name=["']description["']/i.test(original);
+    const headClose = original.search(/<\/head>/i);
+    assert.ok(headClose >= 0, `Artifact missing head: ${entry.artifact}`);
+    const hasDescription = /<meta\b[^>]*name=["']description["']/i.test(original.slice(0, headClose));
     assert.equal(hasDescription, entry.documentDescription === true, `${entry.artifact}: documentDescription must match the artifact <head>`);
+    strippedCases.set(entry.artifact, original);
   }
   validateSourceCases(sourceCases, { root });
+  const targetName = target?.name ?? 'cloudflare';
   const publications = [
-    ...selected.map(({ entry, presentation }) => ({ entry, metadata: artifactMetadata(entry, presentation) })),
-    ...PUBLISHED_CASES.map(entry => ({ entry, metadata: caseMetadata(entry) })),
+    ...selected.map(({ entry, presentation }) => ({ entry, metadata: artifactMetadata(entry, presentation, { target: targetName }) })),
+    ...PUBLISHED_CASES.map(entry => ({ entry, metadata: caseMetadata(entry, { target: targetName }) })),
   ];
   for (const { entry, metadata } of publications) {
     const file = path.join(root, entry.artifact);
-    const original = stripPublishedArtifactMetadata(fs.readFileSync(file, 'utf8'));
+    const original = strippedCases.get(entry.artifact) ?? stripPublishedArtifactMetadata(fs.readFileSync(file, 'utf8'));
     assert.match(original, /<\/head>/i, `Artifact missing head: ${entry.artifact}`);
     // Callback insertion keeps authored $ replacement tokens literal (#826),
     // and retains the original closing tag bytes, including its letter case.

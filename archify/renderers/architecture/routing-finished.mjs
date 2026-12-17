@@ -1,6 +1,6 @@
 import {
   anchor, hasAuthoredLabelPlacement, normalizeRoutePoints,
-  normalizeRoutePointsTransient, portHasCornerClearance, roundedPath, routeBudgetMetrics,
+  normalizeRoutePointsTransient, portHasCornerClearance, routeBudgetMetrics, routeHonorsEndpointSides,
 } from '../shared/geometry.mjs';
 import {
   AUTOMATIC_PORT_CORNER_GUTTER, READABLE_FRAME_GAP, SIDE_ORDER, closeParallelRuns, facingPortCorridor,
@@ -10,19 +10,23 @@ import {
 
 const shortJogPx = 28;
 const pathLengthTolerancePx = 0.0001;
-const jogs = points => points.slice(3).flatMap((d, offset) => {
-  const [a, b, c] = points.slice(offset, offset + 3);
-  const axis = a[0] === b[0] ? 1 : 0;
-  return b[axis] === c[axis] && c[1 - axis] === d[1 - axis]
-    && (b[axis] - a[axis]) * (d[axis] - c[axis]) > 0
-    && Math.abs(c[1 - axis] - b[1 - axis]) < shortJogPx ? [{ offset, axis }] : [];
-});
+function jogs(points) {
+  const result = [];
+  for (let offset = 0; offset + 3 < points.length; offset++) {
+    const a = points[offset], b = points[offset + 1], c = points[offset + 2], d = points[offset + 3];
+    const axis = a[0] === b[0] ? 1 : 0;
+    if (b[axis] === c[axis] && c[1 - axis] === d[1 - axis]
+        && (b[axis] - a[axis]) * (d[axis] - c[axis]) > 0
+        && Math.abs(c[1 - axis] - b[1 - axis]) < shortJogPx) result.push({ offset, axis });
+  }
+  return result;
+}
 
 export function createFinishedRouteRepairs({
   components, interiorSegmentPx, microSegmentPx, pathCache, selectedSides, incidentEndpoints,
   portSpacing, inferredSides, connectionGeometry, cachePath, candidateSidePairs, routeIsClear,
   routeClearsComponents, routeOverlapsResolved, roundedPathClearsComponents, crossingPoints,
-  routedEntries, endpointSlotsClear, routedForGeometryWithoutGrid, pathFor,
+  routedEntries, endpointSlotsClear, routedForGeometryWithoutGrid, pathFor, roundedRoute,
 }) {
   // Work on the finished plan. Changing a port during the greedy pass can
   // steal a later route's corridor or change an authored route's fallback.
@@ -149,7 +153,7 @@ export function createFinishedRouteRepairs({
               || [...closeParallelRuns(next, other.points, 3)].some(run => run.overlap >= 8))) continue;
         attempts -= 1;
         compositions -= 1;
-        const routed = { points: next, d: roundedPath(next, 8) };
+        const routed = { points: next, d: roundedRoute(next) };
         if (!accept(conn, routed, sides, runs.length > 0, Boolean(detached))) continue;
         cachePath(conn, routed, sides);
         entry.points = next;
@@ -242,15 +246,18 @@ export function createFinishedRouteRepairs({
           }
         }
         if (!joint && !crossed.size && !stretch && !(keepEndpointSides && oldJogs) && pointCount > 4) return;
-        const length = routeLength(points);
+        // Budget, jog and frame checks depend only on the normalized
+        // coordinates. A duplicate fails them identically. Record the
+        // first occurrence before testing its particular endpoint sides.
+        const key = routePointsKey(points);
+        if (seen.has(key)) return;
+        seen.add(key);
+        if (!routeHonorsEndpointSides(points, sides.fromSide, sides.toSide)) return;
         const metrics = budget(idempotent ? { points, normalized: true } : { points });
         const bendGain = bends - metrics.routesOverSuggestedBends;
         const stretchGain = stretch - metrics.routesOverSuggestedStretch;
         const jogGain = oldJogs - jogs(points).length;
-        if (bendGain < 0 || stretchGain < 0 || jogGain < 0 || parallelFrameRunLength(points, borders)) return;
-        const key = routePointsKey(points);
-        if (seen.has(key)) return;
-        seen.add(key);
+        if (bendGain < 0 || stretchGain < 0 || jogGain < 0 || (borders.length && parallelFrameRunLength(points, borders))) return;
         const next = { conn, points, sides };
         let blockingPeer;
         const sidesOf = other => other === conn ? sides : sideOf(other);
@@ -279,6 +286,7 @@ export function createFinishedRouteRepairs({
           if (!crossed.has(peer)) return;
           removed -= 1;
         }
+        const length = routeLength(points);
         const gain = bendGain + stretchGain + removed;
         const shorterJog = keepEndpointSides && jogGain > 0 && length <= oldLength + pathLengthTolerancePx;
         if (slideIncident && gain <= 0) return;
@@ -381,7 +389,7 @@ export function createFinishedRouteRepairs({
     function install(candidates) {
       if (!compositions) return false;
       compositions -= 1;
-      const changes = candidates.map(({ conn, points, sides }) => ({ conn, sides, routed: { points, d: roundedPath(points, 8) } }));
+      const changes = candidates.map(({ conn, points, sides }) => ({ conn, sides, routed: { points, d: roundedRoute(points) } }));
       if (!accept(changes)) return false;
       for (const [index, { conn, sides, routed }] of changes.entries()) {
         cachePath(conn, routed, sides);
@@ -567,7 +575,7 @@ export function createFinishedRouteRepairs({
           || others.some((other, index) => crossingPoints(points, other) > crossingCounts[index])) continue;
       if (!remainingCompositions) break;
       remainingCompositions -= 1;
-      const routed = { points, d: roundedPath(points, 8) };
+      const routed = { points, d: roundedRoute(points) };
       if (!accept(routed, sides, length < currentLength)) continue;
       cachePath(conn, routed, sides);
       return true;

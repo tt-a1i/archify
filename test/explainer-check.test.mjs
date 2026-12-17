@@ -938,6 +938,17 @@ test('rendered Explainer images must each match their own compact manifest entry
       },
     );
     assert.ok(checkExplainerHtml(quoteAttrBreakoutReaderWordsHtml).diagnostics.some(d => d.code === 'explainer/reader-words'));
+    const replaceMessages = transform => html.replace(
+      /(<script type="application\/json" id="explainer-reader-words">)([\s\S]*?)(<\/script>)/,
+      (_, open, body, close) => {
+        const words = JSON.parse(body);
+        words.messages = transform(words.messages);
+        return `${open}${json(words)}${close}`;
+      },
+    );
+    for (const changed of [replaceMessages(()=>undefined), replaceMessages(messages=>({...messages,draftConflict:'Modified label'}))]) {
+      assert.ok(checkExplainerHtml(changed).diagnostics.some(d => d.code === 'explainer/reader-words'));
+    }
     const legacyInterpolatingModifiedWordsHtml = html
       .replace(
         /<script id="explainer-reader">[\s\S]*?<\/script>/,

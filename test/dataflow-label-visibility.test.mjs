@@ -1,15 +1,14 @@
+import { runCliInProcess } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
 import { labelPoint, rectsOverlap, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
 
-const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
 const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-label-visibility.json', import.meta.url)));
-function render(t, diagram) {
+async function render(t, diagram) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-dataflow-label-visibility-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const input = path.join(directory, 'source.json');
@@ -18,7 +17,7 @@ function render(t, diagram) {
   fs.writeFileSync(input, source);
   const env = { ...process.env, ARCHIFY_UPDATE_CHECK_DISABLED: '1' };
   delete env.ARCHIFY_QUALITY_PROFILE;
-  const result = spawnSync(process.execPath, [cli, 'render', 'dataflow', input, output], { encoding: 'utf8', env });
+  const result = await runCliInProcess(['render', 'dataflow', input, output], { env });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(fs.readFileSync(input, 'utf8'), source);
   return fs.readFileSync(output, 'utf8');
@@ -33,13 +32,107 @@ function flow(html, id = 'launch') {
 function clearRoute(mask, points) {
   return points.slice(1).every((end, index) => segmentRectClearanceWithin({ start: points[index], end }, mask, 4) >= 4);
 }
+
+test('showcase uses spare space for readable titles, context and captions without widening the route', () => {
+  const diagram = structuredClone(fixture);
+  delete diagram.meta.viewBox;
+  diagram.nodes[0].sublabel = '本地调用';
+  diagram.flows[0].label = '请求参数';
+  delete diagram.flows[0].classification;
+  const render = qualityProfile => compileDataflow({ dataflow: diagram, qualityProfile });
+  const standard = render('standard'), showcase = render('showcase');
+  const font = (svg, text) => Number(svg.match(new RegExp(`<text [^>]*font-size="([^"]+)"[^>]*>${text}</text>`))[1]);
+  assert.deepEqual(flow(showcase), flow(standard));
+  for (const text of ['Adapter', '本地调用', '请求参数']) {
+    assert.ok(font(showcase, text) > font(standard, text), text);
+  }
+  assert.ok(4 * font(showcase, '请求参数') + 6 <= flow(showcase).mask.width);
+});
+
+test('a busy store can put vertical read and write captions outside the pair', () => {
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Updates', output: 'updates.html' },
+    stages: ['Access', 'Storage', 'Outputs'].map(label => ({ label })),
+    nodes: [['check', 0, 2], ['save', 1, 4], ['records', 1, 3], ['report', 2, 4],
+      ['list', 2, 1], ['view', 2, 2], ['copy', 2, 3]]
+      .map(([id, stage, row]) => ({ id, label: id, type: 'backend', stage, row })),
+    flows: [['save', 'records', '提交更新'], ['records', 'save', '读取版本'], ['check', 'report', 'Keys'],
+      ['records', 'report', 'Emit report'], ['records', 'list', 'Rows'], ['records', 'view', 'Rows'], ['records', 'copy', 'Rows']]
+      .map(([from, to, label], i) => ({ id: 'f' + i, from, to, label })),
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const [left, right] = [flow(svg, 'f0'), flow(svg, 'f1')].sort((a, b) => a.points[0][0] - b.points[0][0]);
+  for (const { points } of [left, right]) {
+    assert.equal(points.length, 2);
+    assert.equal(points[0][0], points[1][0]);
+  }
+  assert.ok(left.mask.x + left.mask.width < left.points[0][0]);
+  assert.ok(right.mask.x > right.points[0][0]);
+});
+
+test('facing fans keep each caption by its own shaft and leave daylight between unrelated corners', () => {
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Payments', output: 'payments.html' },
+    stages: ['Input', 'Processing', 'Output'].map(label => ({ label })),
+    nodes: [['up', 0, 0], ['task', 0, 1], ['down', 0, 2], ['top', 1, 0], ['hub', 1, 1], ['lower', 1, 2], ['app', 2, 1]]
+      .map(([id, stage, row]) => ({ id, stage, row, type: 'backend', label: id })),
+    flows: [['hub', 'up', 'Charge'], ['task', 'hub', 'All events'], ['hub', 'down', 'Review'],
+      ['top', 'app', 'Entries'], ['hub', 'app', 'Amount paid'], ['lower', 'app', 'Flag']]
+      .map(([from, to, label], index) => ({ id: 'f' + index, from, to, label })),
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const paths = dataflow.flows.map(({ id }) => flow(svg, id));
+  for (const index of [1, 4]) {
+    const { points, mask } = paths[index];
+    assert.equal(points.length, 2);
+    const distance = path => Math.min(...path.points.slice(1).map((end, i) =>
+      segmentRectClearanceWithin({ start: path.points[i], end }, mask, Infinity)));
+    const own = distance(paths[index]);
+    assert.ok(own <= mask.height / 2);
+    assert.ok(paths.every((path, i) => i === index || distance(path) > own));
+  }
+  for (const [left, right] of [[0, 3], [2, 5]]) {
+    const rightEdge = Math.max(...paths[left].points.map(([x]) => x));
+    const leftEdge = Math.min(...paths[right].points.map(([x]) => x));
+    assert.ok(leftEdge - rightEdge >= 12, 'the branches must not look joined at the middle stage');
+  }
+});
+test('a third branch leaves read and write captions outside the two straight tracks', () => {
+  const dataflow = {
+    schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Draft review', output: 'review.html' },
+    stages: ['Processing', 'Records', 'Review'].map(label => ({ label })),
+    nodes: [['client', 0, 3], ['store', 1, 3], ['next', 0, 2], ['source', 1, 4], ['extra', 0, 4], ['sink', 1, 2]]
+      .map(([id, stage, row]) => ({ id, stage, row, type: 'backend', label: id })),
+    flows: [
+      { id: 'read', from: 'store', to: 'client', label: '已有记录' },
+      { id: 'write', from: 'client', to: 'store', label: '写入最新结果', variant: 'emphasis' },
+      { id: 'more', from: 'store', to: 'next', label: '选择项目' },
+      { id: 'input', from: 'source', to: 'client', label: '有效输入' },
+      { id: 'join', from: 'extra', to: 'client', label: 'Join' },
+      { id: 'also', from: 'extra', to: 'source', label: '输出' },
+      { id: 'record', from: 'next', to: 'sink', label: '审核记录' },
+    ],
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const pair = ['read', 'write'].map(id => flow(svg, id)).sort((a, b) => a.points[0][1] - b.points[0][1]);
+  const [upper, lower] = pair;
+  for (const { points, mask } of pair) {
+    assert.equal(points.length, 2);
+    assert.equal(points[0][1], points[1][1]);
+    assert.ok(clearRoute(mask, flow(svg, 'input').points));
+  }
+  assert.ok(upper.points[0][1] < lower.points[0][1]);
+  assert.ok(upper.mask.y + upper.mask.height < upper.points[0][1]);
+  assert.ok(lower.mask.y > lower.points[0][1]);
+});
+
 for (const quality of ['standard', 'showcase']) {
   for (const authoredCanvas of [true, false]) {
-    test(`${quality} ${authoredCanvas ? 'authored' : 'automatic'} canvas keeps the entire two-line label above its short connector`, t => {
+    test(`${quality} ${authoredCanvas ? 'authored' : 'automatic'} canvas keeps the entire two-line label above its short connector`, async t => {
       const diagram = structuredClone(fixture);
       diagram.meta.quality_profile = quality;
       if (!authoredCanvas) delete diagram.meta.viewBox;
-      const html = render(t, diagram);
+      const html = await render(t, diagram);
       const { points, mask } = flow(html);
       assert.deepEqual(points, [[156, 157], [259, 157]]);
       assert.equal(mask.height, 27);
@@ -51,55 +144,176 @@ for (const quality of ['standard', 'showcase']) {
   }
 }
 for (const pin of [{ labelAt: [207.5, 147] }, { labelDx: 0 }, { labelDy: 0 }, { labelSegment: 0 }]) {
-  test(`explicit ${Object.keys(pin)[0]} retains the authored label geometry, including zero`, t => {
+  test(`explicit ${Object.keys(pin)[0]} retains the authored label geometry, including zero`, async t => {
     const diagram = structuredClone(fixture);
     Object.assign(diagram.flows[0], pin);
-    const { points, mask } = flow(render(t, diagram));
+    const { points, mask } = flow(await render(t, diagram));
     assert.deepEqual(points, [[156, 157], [259, 157]]);
     assert.deepEqual(mask, { x: 164.75, y: 136, width: 85.5, height: 27 });
   });
 }
-test('single-line labels retain their existing geometry', t => {
+test('single-line labels retain their existing geometry', async t => {
   const diagram = structuredClone(fixture);
   delete diagram.flows[0].classification;
-  assert.deepEqual(flow(render(t, diagram)).mask, { x: 164.75, y: 136, width: 85.5, height: 16 });
+  const html = await render(t, diagram);
+  assert.deepEqual(flow(html).mask, { x: 164.75, y: 136, width: 85.5, height: 16 });
+  assert.doesNotMatch(html, /<g [^>]*--archify-read-clip/);
 });
-test('a neighboring pinned label does not push the two-line label back over its connector', t => {
+test('a neighboring pinned label does not push the two-line label back over its connector', async t => {
   const diagram = structuredClone(fixture);
   diagram.flows.push({ id: 'neighbor', from: 'adapter', to: 'provider', label: 'neighbor', labelAt: [207.5, 123] });
-  const html = render(t, diagram);
+  const html = await render(t, diagram);
   const launch = flow(html);
   const neighbor = flow(html, 'neighbor');
   assert.ok(!rectsOverlap(launch.mask, neighbor.mask), JSON.stringify({ launch, neighbor }));
   assert.ok(clearRoute(launch.mask, launch.points), JSON.stringify(launch));
 });
-test('two-line labels respect stage titles and nodes with authored routes', t => {
+test('two-line labels respect stage titles and nodes with authored routes', async t => {
   const diagram = structuredClone(fixture);
   diagram.flows[0].via = [[156, 90], [259, 90]];
-  const html = render(t, diagram);
+  const html = await render(t, diagram);
   const { points, mask } = flow(html);
   assert.deepEqual(points, [[156, 157], [156, 90], [259, 90], [259, 157]]);
   assert.ok(clearRoute(mask, points), JSON.stringify({ mask, points }));
   for (const x of [16, 231]) assert.ok(!rectsOverlap(mask, { x, y: 46, width: 168, height: 36 }), JSON.stringify(mask));
   for (const x of [44, 259]) assert.ok(!rectsOverlap(mask, { x, y: 128, width: 112, height: 58 }), JSON.stringify(mask));
 });
-test('a neighboring route cannot push the two-line label back over either connector', t => {
+test('a neighboring route cannot push the two-line label back over either connector', async t => {
   const diagram = structuredClone(fixture);
   diagram.flows.push({ id: 'neighbor', from: 'adapter', to: 'provider', label: 'neighbor',
     labelAt: [400, 100], via: [[156, 136], [259, 136]] });
-  const html = render(t, diagram);
+  const html = await render(t, diagram);
   const launch = flow(html);
   const neighbor = flow(html, 'neighbor');
   assert.ok(clearRoute(launch.mask, launch.points), JSON.stringify(launch));
   assert.ok(clearRoute(launch.mask, neighbor.points), JSON.stringify({ launch, neighbor }));
 });
-test('a classified vertical label already beside its own connector retains its placement', t => {
+function crowdedCaption({ crossing = false, label = crossing ? '原文与时长' : '收藏 ID 与分组', pin, crossPin } = {}) {
+  const nodes = [['access', 0, 0], ['saved', 0, 1], ['archive', crossing ? 1 : 0, 2], ['library', 1, 1]];
+  const incoming = { fromSide: 'right', toSide: 'left', to: 'library' };
+  const flows = crossing
+    ? [{ id: 'copy', from: 'access', to: 'archive', label: '归档', ...crossPin }]
+    : [{ id: 'read', from: 'access', label: '记录与访问权', ...incoming },
+      { id: 'details', from: 'archive', label: '数据与作者', ...incoming }];
+  flows.push({ id: 'saved-items', from: 'saved', to: 'library', label, ...pin });
+  const dataflow = {
+    ...fixture, meta: { title: 'Library', output: 'library.html' },
+    nodes: nodes.map(([id, stage, row]) => ({ id, stage, row, label: id, type: 'backend' })), flows,
+  };
+  return compileDataflow({ dataflow, qualityProfile: 'showcase' });
+}
+
+test('the middle inlet keeps its caption on the shaft between the port and arrow', () => {
+  const svg = crowdedCaption();
+  const { points, mask } = flow(svg, 'saved-items');
+  assert.equal(points.length, 2);
+  const [[left, y], [right]] = points;
+  assert.ok(mask.y < y && y < mask.y + mask.height);
+  assert.ok(mask.x >= left + 8 && mask.x + mask.width <= right - 16);
+  for (const id of ['read', 'details']) assert.ok(clearRoute(mask, flow(svg, id).points));
+  const pinned = flow(crowdedCaption({ pin: { labelAt: [150, 233] } }), 'saved-items');
+  assert.deepEqual([pinned.mask.x + pinned.mask.width / 2, pinned.mask.y + 11], [150, 233]);
+});
+
+test('a caption beside a crossing keeps the complete words close to the horizontal line', () => {
+  const svg = crowdedCaption({ crossing: true });
+  const { points, mask } = flow(svg, 'saved-items');
+  const cross = flow(svg, 'copy').points;
+  assert.equal(points.length, 2);
+  assert.ok(cross.some(([x, y], i) => x === cross[i + 1]?.[0] && x > points[0][0] && x < points[1][0]
+    && y < points[0][1] && cross[i + 1][1] > points[0][1]));
+  assert.ok(clearRoute(mask, cross));
+  const distance = segmentRectClearanceWithin({ start: points[0], end: points[1] }, mask, Infinity);
+  assert.ok(distance >= 4 && distance <= 8);
+  assert.match(svg, />原文<\/tspan><tspan[^>]*>与时长<\/tspan>/);
+});
+
+test('a wide caption can shift the crossing along its legs while keeping both endpoints', () => {
+  const crossing = { crossing: true, label: 'Recent changes' };
+  const svg = crowdedCaption(crossing);
+  const { points, mask } = flow(svg, 'saved-items');
+  const legs = flow(svg, 'copy').points;
+  const pinned = flow(crowdedCaption({ ...crossing, crossPin: { fromSide: 'right' } }), 'copy').points;
+  assert.equal(legs.length, 4);
+  assert.deepEqual([legs[0], legs.at(-1)], [pinned[0], pinned.at(-1)]);
+  const mid = (points[0][0] + points[1][0]) / 2;
+  assert.equal(pinned[1][0], mid);
+  assert.notEqual(legs[1][0], mid);
+  assert.ok(legs[1][0] > points[0][0] && legs[1][0] < points[1][0]);
+  assert.ok(clearRoute(mask, legs));
+  assert.ok(segmentRectClearanceWithin({ start: points[0], end: points[1] }, mask, Infinity) <= 8);
+});
+
+test('a middle return caption can wrap beside the horizontal end without masking a bend', () => {
+  const dataflow = {
+    ...fixture, meta: { title: 'Accounts', output: 'accounts.html' },
+    nodes: [['source', 0, 0], ['user', 0, 1], ['batch', 0, 2], ['report', 0, 4], ['auth', 1, 0], ['rows', 1, 3]]
+      .map(([id, stage, row]) => ({ id, label: id, type: 'backend', stage, row })),
+    flows: [['source', 'auth', '版本'], ['user', 'auth', 'Update'], ['auth', 'user', '额度与凭据'],
+      ['batch', 'auth', 'records'], ['report', 'rows', 'route'], ['rows', 'report', 'Update']]
+      .map(([from, to, label], i) => ({ id: 'f' + i, from, to, label })),
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const { points, mask } = flow(svg, 'f2');
+  assert.match(svg, />额度<\/tspan><tspan[^>]*>与凭据<\/tspan>/);
+  assert.ok(Math.abs(points[1][0] - flow(svg, 'f1').points[1][0]) >= 8);
+  for (const { id } of dataflow.flows) assert.ok(clearRoute(mask, flow(svg, id).points));
+  assert.ok(segmentRectClearanceWithin({ start: points.at(-2), end: points.at(-1) }, mask, Infinity) <= 6);
+});
+
+test('automatic Dataflow labels swap sides only when the parallel route is closer', () => {
+  function place(otherX) {
+    const diagram = structuredClone(fixture);
+    delete diagram.meta.viewBox;
+    diagram.meta.quality_profile = 'showcase';
+    diagram.nodes = [0, 1, 0, 1].map((row, i) => ({
+      id: 'n' + i, type: 'backend', label: 'Node ' + i, stage: i < 2 ? 1 : 0, row,
+    }));
+    diagram.flows = [
+      { id: 'main', from: 'n0', to: 'n1', label: 'Main', classification: 'Info' },
+      { id: 'other', from: 'n2', to: 'n3', label: 'Side', labelAt: [180, 186],
+        fromSide: 'bottom', toSide: 'top', via: [[100, 196], [otherX, 196], [otherX, 230], [100, 230]] },
+    ];
+    return flow(compileDataflow({ dataflow: diagram }), 'main');
+  }
+  // The default left plate has a 6px gap to its own vertical segment.
+  const { points, mask: left } = place(268);
+  const ownerX = points[0][0];
+  assert.ok(left.x + left.width < ownerX);
+  assert.ok(left.x - 268 > ownerX - left.x - left.width);
+  assert.deepEqual(place(269).mask, left, 'a tie keeps the first clear candidate');
+  const { mask: right } = place(270);
+  assert.ok(left.x - 270 < ownerX - left.x - left.width);
+  assert.deepEqual(right, { ...left, x: 2 * ownerX - left.x - left.width });
+});
+
+test('opening a crowded fan keeps the write caption closer to its own arrow than the long reader', () => {
+  const groups = [['web', 'client', 'cli'], ['issue', 'check'], ['token', 'save', 'store'],
+    ['list', 'export', 'tools'], ['download']];
+  const edges = [['web', 'issue'], ['client', 'issue'], ['issue', 'client'], ['issue', 'token'],
+    ['client', 'check'], ['cli', 'check'], ['check', 'save'], ['save', 'store', '额度与凭据'], ['store', 'save'],
+    ['check', 'list'], ['store', 'list'], ['check', 'export'], ['store', 'export'], ['save', 'export'],
+    ['export', 'download'], ['check', 'tools'], ['store', 'tools']];
+  const dataflow = {
+    meta: { title: 'Access checks', output: 'diagram.html' },
+    stages: groups.map((_, i) => ({ label: 'Stage ' + i })),
+    nodes: groups.flatMap((ids, stage) => ids.map(id => ({ id, label: id, type: 'backend', stage }))),
+    flows: edges.map(([from, to, label = 'Data']) => ({ id: from + '-' + to, from, to, label })),
+  };
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const { mask, points } = flow(svg, 'save-store');
+  const gap = path => Math.min(...path.slice(1).map((end, i) =>
+    segmentRectClearanceWithin({ start: path[i], end }, mask, Infinity)));
+  assert.ok(gap(points) < gap(flow(svg, 'check-export').points));
+});
+
+test('a classified vertical label already beside its own connector retains its placement', async t => {
   const diagram = structuredClone(fixture);
   delete diagram.meta.viewBox;
   diagram.meta.quality_profile = 'showcase';
   diagram.nodes[1].stage = 0;
   diagram.nodes[1].row = 1;
-  const result = flow(render(t, diagram));
+  const result = flow(await render(t, diagram));
   assert.deepEqual(result.points, [[100, 186], [100, 242]]);
   assert.deepEqual(result.mask, { x: 8.5, y: 207, width: 85.5, height: 27 });
 });
@@ -115,58 +329,62 @@ function twoLineDogleg(controls = {}) {
   return diagram;
 }
 
-test('a two-line dogleg label clears the horizontal leg even when its first line covers a vertical leg', t => {
-  const html = render(t, twoLineDogleg());
+test('a two-line dogleg label clears the horizontal leg even when its first line covers a vertical leg', async t => {
+  const html = await render(t, twoLineDogleg());
   const { points, mask } = flow(html);
   assert.deepEqual(points, [[100, 186], [100, 212], [315, 212], [315, 186]]);
   assert.match(html, />argv \/ JSON-RPC<\/text>/);
   assert.match(html, />Record classification retained across stages<\/text>/);
   assert.equal(mask.height, 27);
+  const group = html.match(/<g data-detail="context"[^>]*data-edge-id="launch"[^>]*>[\s\S]*?<\/g>/)[0];
+  assert.equal(group.match(/<rect\b/g).length, 1);
+  const side = Number(group.match(/--archify-read-clip:inset\(0px ([\d.]+)px 11px/)[1]);
+  assert.equal(mask.width - 2 * side, 85.5, 'Read retains the width of the primary line alone');
   assert.ok(clearRoute(mask, points), JSON.stringify({ mask, points }));
 });
 
-test('two-line dogleg label repair preserves authored label pins', t => {
+test('two-line dogleg label repair preserves authored label pins', async t => {
   for (const controls of [
     { labelDx: 0 }, { labelDy: 0 }, { labelAt: [207.5, 202] },
     // Give the first segment enough room for this wide label at index zero.
     { labelSegment: 0, labelDx: 14, labelDy: 12 },
   ]) {
     const diagram = twoLineDogleg(controls);
-    const { points, mask } = flow(render(t, diagram));
+    const { points, mask } = flow(await render(t, diagram));
     assert.deepEqual(points, [[100, 186], [100, 212], [315, 212], [315, 186]]);
     assert.deepEqual([mask.x + mask.width / 2, mask.y + 11], labelPoint(diagram.flows[0], points));
     assert.ok(!clearRoute(mask, points), JSON.stringify({ controls, mask, points }));
   }
 });
 
-test('an authored two-line interruption on a long connector remains valid and unchanged', t => {
+test('an authored two-line interruption on a long connector remains valid and unchanged', async t => {
   const diagram = structuredClone(fixture);
   diagram.meta.viewBox = [1080, 360];
   diagram.stages.push({ label: 'Middle' }, { label: 'End' });
   diagram.nodes[1].stage = 3;
   diagram.flows[0].labelAt = [422.5, 157];
-  const result = flow(render(t, diagram));
+  const result = flow(await render(t, diagram));
   assert.deepEqual(result.points, [[156, 157], [689, 157]]);
   assert.deepEqual(result.mask, { x: 379.75, y: 146, width: 85.5, height: 27 });
   assert.ok(!clearRoute(result.mask, result.points), 'the intentionally interrupted own line must remain accepted');
 });
-test('an exhausted label search preserves the previous accepted placement instead of adding a collision', t => {
+test('an exhausted label search preserves the previous accepted placement instead of adding a collision', async t => {
   const diagram = structuredClone(fixture);
   const anchors = [[100, 100], [100, 220], [207.5, 123], [207.5, 200], [315, 100], [315, 220]];
   diagram.flows.push(...anchors.map((labelAt, index) => ({
     id: `block${index}`, from: 'adapter', to: 'provider', label: 'neighbor label',
     labelAt, via: [[156, 310], [259, 310]],
   })));
-  const html = render(t, diagram);
+  const html = await render(t, diagram);
   const launch = flow(html);
   assert.deepEqual(launch.points, [[156, 157], [259, 157]]);
   assert.deepEqual(launch.mask, { x: 164.75, y: 136, width: 85.5, height: 27 });
   for (const index of anchors.keys()) assert.ok(!rectsOverlap(launch.mask, flow(html, `block${index}`).mask, -2));
 });
 
-test('unpinned reciprocal two-line labels remain readable beside their own routes', t => {
+test('unpinned reciprocal two-line labels remain readable beside their own routes', async t => {
   const diagram = JSON.parse(fs.readFileSync(new URL('./fixtures/dataflow-bidirectional-labels.json', import.meta.url)));
-  const html = render(t, diagram);
+  const html = await render(t, diagram);
   const svg = html.match(/<svg\b[^]*?<\/svg>/)[0];
   const rendered = diagram.flows.map(relation => ({ id: relation.id, ...flow(html, relation.id) }));
   for (const [index, relation] of diagram.flows.entries()) {

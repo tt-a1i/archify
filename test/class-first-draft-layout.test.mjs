@@ -1,6 +1,7 @@
+import { runCliInProcess, runRendererInProcess } from './helpers/cli.mjs';
 import { test } from 'node:test';
+import { createScratchDirectory } from './helpers/scratch-directory.mjs';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,15 +13,14 @@ import { routeHugs } from './helpers/route-hugs.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 const renderer = path.join(skillRoot, 'renderers', 'class', 'render-class.mjs');
-const cli = path.join(skillRoot, 'bin', 'archify.mjs');
 const fixtures = path.join(__dirname, 'fixtures', 'class-first-draft');
 
-function render(diagram, env = process.env) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-class-first-draft-'));
+async function render(diagram, env = process.env) {
+  const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-class-first-draft-'));
   const input = path.join(directory, 'candidate.json');
   const output = path.join(directory, 'candidate.html');
   fs.writeFileSync(input, JSON.stringify(diagram));
-  const result = spawnSync(process.execPath, [renderer, input, output], { cwd: directory, encoding: 'utf8', env });
+  const result = await runRendererInProcess([renderer, input, output], { cwd: directory, env });
   return { ...result, input, output, html: result.status === 0 ? fs.readFileSync(output, 'utf8') : '' };
 }
 
@@ -66,12 +66,11 @@ function properCrossings(html, { includeSharedEndpoints = false } = {}) {
 }
 
 for (const name of ['notifications', 'repository', 'shapes']) {
-  test(`unpinned class first draft "${name}" passes showcase without a crossing or a repair`, t => {
+  test(`unpinned class first draft "${name}" passes showcase without a crossing or a repair`, async () => {
     const diagram = JSON.parse(fs.readFileSync(path.join(fixtures, `${name}.class.json`), 'utf8'));
     assert.equal(diagram.meta.quality_profile, 'showcase');
     const env = { ...process.env, ARCHIFY_QUALITY_PROFILE: 'showcase' };
-    const result = render(diagram, env);
-    t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+    const result = await render(diagram, env);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.deepEqual(properCrossings(result.html), []);
     // shapes used to run 3 units along the Shape type, notifications along
@@ -83,8 +82,7 @@ for (const name of ['notifications', 'repository', 'shapes']) {
       assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
       const explicitAuto = structuredClone(diagram);
       explicitAuto.relationships.find(relationship => relationship.id === 'r_store').route = 'auto';
-      const automatic = render(explicitAuto, env);
-      t.after(() => fs.rmSync(path.dirname(automatic.input), { recursive: true, force: true }));
+      const automatic = await render(explicitAuto, env);
       assert.equal(automatic.status, 0, automatic.stdout + automatic.stderr);
       assert.deepEqual(routes(automatic.html).find(route => route.id === 'r_store').points, storeRoute.points);
     }
@@ -92,14 +90,14 @@ for (const name of ['notifications', 'repository', 'shapes']) {
     const command = name === 'notifications'
       ? ['validate', 'class', result.input, '--quality', 'showcase', '--json']
       : ['check', result.output, '--json'];
-    const checked = spawnSync(process.execPath, [cli, ...command], { encoding: 'utf8' });
+    const checked = await runCliInProcess(command);
     assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   });
 }
 
-test('the repository draft keeps the "publishes" label off the Order type', () => {
+test('the repository draft keeps the "publishes" label off the Order type', async () => {
   const diagram = JSON.parse(fs.readFileSync(path.join(fixtures, 'repository.class.json'), 'utf8'));
-  const result = render(diagram);
+  const result = await render(diagram);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const order = [...svgOf(result.html).matchAll(/data-node-id="order"[\s\S]{0,400}?<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"/g)]
     .map((match) => ({ x: +match[1], y: +match[2], width: +match[3], height: +match[4] }))[0];
@@ -107,13 +105,13 @@ test('the repository draft keeps the "publishes" label off the Order type', () =
   for (const label of labelBoxes(result.html)) assert.ok(!rectsOverlap(label, order), `label ${label.id} overlaps Order`);
 });
 
-test('a pinned label point is never moved by the automatic placer', () => {
+test('a pinned label point is never moved by the automatic placer', async () => {
   const diagram = JSON.parse(fs.readFileSync(path.join(fixtures, 'shapes.class.json'), 'utf8'));
   const relationship = diagram.relationships.find((entry) => entry.label);
-  const before = render(diagram);
+  const before = await render(diagram);
   const [authored] = labelBoxes(before.html).filter((box) => box.id === relationship.id);
   relationship.labelAt = [authored.x + authored.width / 2 + 4, authored.y + 10];
-  const pinned = render(diagram);
+  const pinned = await render(diagram);
   assert.equal(pinned.status, 0, pinned.stdout + pinned.stderr);
   const [moved] = labelBoxes(pinned.html).filter((box) => box.id === relationship.id);
   assert.equal(moved.x, authored.x + 4);
@@ -131,12 +129,226 @@ function gridDiagram(title, cells, relationships) {
   };
 }
 
-test('an automatic route around a single row blocker passes in two bends', t => {
+test('automatic Class placement rejects unavoidable crossings at showcase quality', async () => {
+  const left = ['a', 'b', 'c'], right = ['d', 'e', 'f'];
+  const result = await render(gridDiagram('Dense dependencies', [...left, ...right].map(id => [id, id]),
+    left.flatMap(from => right.map(to => [from + to, from, to, 'dependency']))));
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /composition\/proper-crossing/);
+  assert.ok(!fs.existsSync(result.output));
+});
+
+test('dense dependencies leave both supertype families above their children without crossing', async () => {
+  const names = ['Port', 'Service', 'Cache', 'Worker', 'Registry', 'History',
+    'Client', 'Controller', 'Provider', 'Index', 'Config'];
+  const inheritance = [['Service', 'Port'], ['Cache', 'Port'], ['Registry', 'Worker']];
+  const dependencies = [
+    ['Worker', 'Service'], ['Cache', 'History'], ['History', 'Client'], ['Service', 'Controller'],
+    ['Client', 'Provider'], ['Index', 'Service'], ['Config', 'Cache'], ['Provider', 'Service'],
+    ['History', 'Worker'], ['Client', 'Registry'],
+  ];
+  const diagram = gridDiagram('Task coordination', names.map(id => [id, id]), [
+    ...inheritance.map(([from, to]) => [from + to, from, to, 'inheritance']),
+    ...dependencies.map(([from, to]) => [from + to, from, to, 'dependency']),
+  ]);
+  const result = await render(diagram);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const boxes = typeBoxes(result.html);
+  for (const [child, parent] of inheritance) assert.ok(boxes.get(child).y > boxes.get(parent).y);
+  assert.equal(routes(result.html).length, diagram.relationships.length);
+  assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+  assert.ok(routes(result.html).every(route => route.points.length <= 4));
+});
+
+test('a scheduler and its runner keep their shared inputs and results without a crossing', async () => {
+  const names = ['Scheduler', 'Runner', 'Worker', 'Local', 'Request', 'Handle', 'Status', 'Reply', 'Part', 'Endpoint'];
+  const dependencies = [
+    ['Scheduler', 'Runner', 'selects'], ['Scheduler', 'Request', 'creates request'],
+    ['Scheduler', 'Status', 'checks status'], ['Scheduler', 'Reply', 'collects results'],
+    ['Runner', 'Request', 'submit'], ['Runner', 'Handle', 'starts'],
+    ['Runner', 'Status', 'reports'], ['Runner', 'Reply', 'returns reply'],
+  ];
+  const diagram = gridDiagram('Task scheduling', names.map(id => [id, id]), [
+    ...dependencies.map(([from, to, label]) => [from + to, from, to, 'dependency', label]),
+    ['implements', 'Worker', 'Runner', 'realization'],
+    ['extends', 'Local', 'Worker', 'inheritance'],
+    ['calls', 'Worker', 'Endpoint', 'dependency'],
+    ['parts', 'Reply', 'Part', 'composition'],
+  ]);
+  diagram.types[1].kind = 'interface';
+  const result = await render(diagram);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const links = routes(result.html);
+  assert.equal(links.length, diagram.relationships.length);
+  assert.equal(labelBoxes(result.html).length, dependencies.length);
+  assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+  assert.ok(links.every(link => link.points.length <= 4));
+  const boxes = typeBoxes(result.html);
+  assert.ok(boxes.get('Runner').y < boxes.get('Worker').y && boxes.get('Worker').y < boxes.get('Local').y);
+});
+
+test('a class draft without coordinates centres its supertype and keeps replayable cells outside the IR', async () => {
+  const diagram = gridDiagram('Storage adapters', [
+    ['local', 'Local'], ['storage', 'Storage'], ['remote', 'Remote'],
+  ], [
+    ['local_store', 'local', 'storage', 'realization'],
+    ['remote_store', 'remote', 'storage', 'realization'],
+  ]);
+  delete diagram.layout;
+  diagram.types[1].kind = 'interface';
+  const result = await render(diagram);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const checked = await runCliInProcess(['validate', 'class', result.input, '--quality', 'showcase', '--layout-json']);
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  const { types } = JSON.parse(checked.stdout);
+  assert.deepEqual(types.map(type => type.id), diagram.types.map(type => type.id));
+  const [left, parent, right] = types;
+  assert.ok(parent.row < left.row && left.row === right.row);
+  assert.equal(parent.col, (left.col + right.col) / 2);
+  assert.equal(parent.x + parent.width / 2, (left.x + left.width / 2 + right.x + right.width / 2) / 2);
+  assert.equal(fs.readFileSync(result.input, 'utf8'), JSON.stringify(diagram));
+  const fixed = structuredClone(diagram);
+  for (const [i, { row, col }] of types.entries()) Object.assign(fixed.types[i], { row, col });
+  const replay = await render(fixed);
+  assert.equal(replay.status, 0, replay.stdout + replay.stderr);
+  assert.deepEqual(typeBoxes(replay.html), typeBoxes(result.html));
+  assert.deepEqual(routes(replay.html), routes(result.html));
+  assert.equal(routes(result.html).length, diagram.relationships.length);
+});
+
+test('partial placements, pinned geometry and inheritance errors still require an author decision', async () => {
+  const diagram = gridDiagram('Tool hierarchy', [['editor', 'Editor'], ['tool', 'Tool']],
+    [['extends', 'editor', 'tool', 'inheritance']]);
+  for (const [mutate, error] of [
+    [d => { d.types[0].row = 1; }, /needs grid row\/col/],
+    [d => { d.relationships[0].fromSide = 'top'; }, /needs grid row\/col/],
+    [d => { d.relationships[0].labelAt = [50, 90]; }, /needs grid row\/col/],
+    [d => { d.meta.viewBox = [1024, 768]; }, /needs grid row\/col/],
+    [d => { d.relationships.push({ from: 'tool', to: 'editor', kind: 'inheritance' }); }, /cycle/i],
+  ]) {
+    const candidate = structuredClone(diagram);
+    mutate(candidate);
+    const result = await render(candidate);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stdout + result.stderr, error);
+  }
+});
+
+test('a hierarchy can share a trunk below a taller neighbour without moving it', async () => {
+  const diagram = gridDiagram('Adapters', [
+    ['base', 'Adapter', 0, 0], ['config', 'Settings', 0, 1], ['local', 'Local', 1, 1], ['remote', 'Remote', 1, 2],
+  ], [['one', 'local', 'base', 'inheritance'], ['two', 'remote', 'base', 'inheritance']]);
+  diagram.types[1].attributes = Array.from({ length: 18 }, (_, i) => ({ name: 'field' + i, type: 'string' }));
+  const result = await render(diagram);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const boxes = typeBoxes(result.html);
+  const neighbour = boxes.get('config');
+  const paths = routes(result.html);
+  assert.equal(paths.length, 2);
+  assert.deepEqual(paths[0].points.slice(-2), paths[1].points.slice(-2));
+  const junctionY = paths[0].points.at(-2)[1];
+  assert.ok(junctionY > neighbour.y + neighbour.height && junctionY < boxes.get('local').y);
+  assert.equal(neighbour.x, boxes.get('local').x);
+});
+
+test('Class marker capacity uses the resolved sides after a branch changes direction', async () => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'class', meta: { title: 'Subscriptions', quality_profile: 'showcase' },
+    types: [
+      { id: 'event', kind: 'record', label: 'Event', row: 0, col: 0 },
+      { id: 'listener', kind: 'interface', label: 'Listener', row: 0, col: 1 },
+      { id: 'queue', kind: 'class', label: 'Queue', row: 1, col: 0 },
+    ],
+    relationships: [
+      { from: 'event', to: 'listener', kind: 'dependency' },
+      { from: 'queue', to: 'event', kind: 'composition' },
+      { from: 'listener', to: 'queue', kind: 'composition' },
+    ],
+  };
+  const result = await render(diagram);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const target = typeBoxes(result.html).get('listener');
+  const [incoming, , outgoing] = routes(result.html);
+  assert.equal(incoming.points.at(-1)[0], target.x);
+  assert.equal(outgoing.points[0][1], target.y + target.height);
+});
+
+test('a header-only Class hub leaves separate ports for all clients without inventing members', async () => {
+  const clients = Array.from({ length: 9 }, (_, i) => ({ id: 'client' + i, label: 'Client' + i, kind: 'class' }));
+  const diagram = {
+    schema_version: 1, diagram_type: 'class', meta: { title: 'Clients', quality_profile: 'showcase' },
+    types: [{ id: 'api', label: 'API', kind: 'interface' }, ...clients],
+    relationships: clients.map(({ id }) => ({ from: id, to: 'api', kind: 'dependency' })),
+  };
+  const result = await render(diagram);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const ports = routes(result.html).map(entry => entry.points.at(-1));
+  assert.equal(ports.length, clients.length);
+  for (const [i, [x, y]] of ports.entries()) {
+    for (const [a, b] of ports.slice(i + 1)) assert.ok(Math.hypot(x - a, y - b) >= 16);
+  }
+  assert.equal(fs.readFileSync(result.input, 'utf8'), JSON.stringify(diagram));
+});
+
+test('a wide automatic class grid sizes relationship text for the desktop reader', async () => {
+  const pipeline = ['order', 'invoice', 'ledger', 'archive', 'queue', 'send', 'receipt', 'retry', 'stop', 'log', 'audit'];
+  const diagram = gridDiagram('Delivery pipeline', pipeline.map((id, i) => [id, id, Math.max(i - 4, 0), Math.min(i, 4)]),
+    [['records', 'invoice', 'ledger', 'dependency', 'records']]);
+  diagram.layout.gapX = 132;
+  const result = await render(diagram);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const checked = await runCliInProcess(['check', result.output, '--json']);
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  const boxes = [...typeBoxes(result.html).values()];
+  assert.equal(boxes[1].x - boxes[0].x - boxes[0].width, diagram.layout.gapX);
+  const font = Number(svgOf(result.html).match(/font-size="([\d.]+)"[^>]*>records<\/text>/)[1]);
+  const [label] = labelBoxes(result.html);
+  assert.ok(label.width >= 'records'.length * font * 0.62 + 10, 'mask grows with the text');
+});
+
+test('crossed dependencies keep the two facing links straight and the authored cells in order', async () => {
+  const diagram = gridDiagram('Store access', [
+    ['users', 'Users', 0, 0], ['login', 'Login', 0, 1], ['audit', 'Audit', 1, 0], ['save', 'Save', 1, 1],
+  ], [
+    ['record', 'login', 'audit', 'dependency', 'logs'], ['check', 'save', 'users', 'dependency', 'checks'],
+    ['load', 'login', 'users', 'dependency', 'loads'], ['write', 'save', 'audit', 'dependency', 'writes'],
+  ]);
+  const result = await render(diagram);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const boxes = typeBoxes(result.html);
+  assert.ok(boxes.get('login').y < boxes.get('save').y && boxes.get('users').x < boxes.get('login').x);
+  const edges = routes(result.html);
+  assert.deepEqual(edges.map(edge => [edge.from, edge.to]).sort(),
+    diagram.relationships.map(edge => [edge.from, edge.to]).sort());
+  assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+  assert.deepEqual(edges.filter(edge => edge.points.length === 2).map(edge => edge.id).sort(), ['load', 'write']);
+  assert.ok(edges.every(edge => edge.points.length <= 5));
+});
+
+test('a class branch around an intervening type separates from the incoming arrows at each end', async () => {
+  const diagram = gridDiagram('Store notifications', [
+    ['cache', 'Cache', 0, 0], ['store', 'Store', 0, 1], ['jobs', 'Jobs', 1, 0],
+    ['log', 'Logger', 1, 1], ['writer', 'Writer', 2, 0], ['events', 'Events', 2, 1],
+  ], [
+    ['reads', 'jobs', 'store', 'dependency', 'reads'], ['calls', 'writer', 'events', 'dependency', 'calls'],
+    ['uses', 'cache', 'store', 'dependency', 'uses'], ['notifies', 'store', 'events', 'dependency', 'notifies'],
+    ['sends', 'log', 'events', 'dependency', 'sends'],
+  ]);
+  const result = await render(diagram);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+  const edges = routes(result.html);
+  const ends = edges.filter(edge => edge.to === 'events').map(edge => edge.points.at(-1).join(','));
+  assert.equal(new Set(ends).size, 3, 'the three incoming arrows have separate tips');
+  assert.equal(edges.find(edge => edge.id === 'notifies').points.length, 4);
+  assert.deepEqual(routeHugs(edges, typeBoxes(result.html)), []);
+});
+
+test('an automatic route around a single row blocker passes in two bends', async () => {
   const diagram = gridDiagram('Invoice recovery across an archive', [
     ['invoice', 'InvoiceService', 0, 0], ['archive', 'ArchiveSnapshot', 0, 1], ['recover', 'RecoveryWorker', 0, 2],
   ], [['requests_recovery', 'invoice', 'recover', 'dependency', 'requests recovery']]);
-  const result = render(diagram);
-  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  const result = await render(diagram);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(routes(result.html)[0].points.length, 4);
   assert.deepEqual(routeHugs(routes(result.html), typeBoxes(result.html)), []);
@@ -145,21 +357,19 @@ test('an automatic route around a single row blocker passes in two bends', t => 
   explicit.fromSide = 'right';
   explicit.toSide = 'left';
   explicit.via = [[342, 72], [342, 27], [663, 27], [663, 72]];
-  const pinned = render(diagram);
-  t.after(() => fs.rmSync(path.dirname(pinned.input), { recursive: true, force: true }));
+  const pinned = await render(diagram);
   assert.equal(pinned.status, 0, pinned.stdout + pinned.stderr);
   assert.deepEqual(routes(pinned.html)[0].points, [[227, 72], ...explicit.via, [687, 72]]);
   assert.deepEqual(typeBoxes(pinned.html), typeBoxes(result.html));
 });
 
-test('stacked generalizations keep vertical endpoints around an intervening class', t => {
+test('stacked generalizations keep vertical endpoints around an intervening class', async () => {
   for (const kind of ['inheritance', 'realization']) {
     const diagram = gridDiagram('Stacked hierarchy', [
       ['parent', 'Parent', 0, 0], ['middle', 'Middle', 1, 0], ['child', 'Child', 2, 0],
     ], [['generalizes', 'child', 'parent', kind]]);
     if (kind === 'realization') diagram.types[0].kind = 'interface';
-    const result = render(diagram);
-    t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+    const result = await render(diagram);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const [route] = routes(result.html);
     const boxes = typeBoxes(result.html);
@@ -174,7 +384,33 @@ test('stacked generalizations keep vertical endpoints around an intervening clas
   }
 });
 
-test('opposite directions keep distinct lanes between offset classes', t => {
+test('a return next to an implementation reaches the other face without crossing it twice', async () => {
+  const type = (id, kind, row, col, width, fields) => ({
+    id, label: id, kind, row, col, width,
+    attributes: Array.from({ length: fields }, (_, i) => ({ name: 'field' + i, type: 'int' })),
+  });
+  const diagram = {
+    schema_version: 1, diagram_type: 'class', meta: { title: 'Service contract', quality_profile: 'showcase' },
+    types: [
+      type('task', 'record', 1, 1, 300, 4), type('contract', 'interface', 0, 1, 300, 10),
+      type('service', 'class', 2, 0, 260, 2), type('read', 'interface', 0, 0, 290, 2),
+      type('result', 'record', 1, 0, 210, 4),
+    ],
+    relationships: [
+      { id: 'implementation', from: 'service', to: 'contract', kind: 'realization' },
+      { id: 'reader', from: 'contract', to: 'read', kind: 'association' },
+      { id: 'returns', from: 'contract', to: 'result', kind: 'dependency', label: 'returns' },
+      { id: 'reads', from: 'read', to: 'result', kind: 'dependency' },
+    ],
+  };
+  const result = await render(diagram);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(routes(result.html).length, diagram.relationships.length);
+  assert.deepEqual(properCrossings(result.html, { includeSharedEndpoints: true }), []);
+  assert.ok(routes(result.html).find(route => route.from === 'contract' && route.to === 'result').points.length <= 3);
+});
+
+test('opposite directions keep distinct lanes between offset classes', async () => {
   const diagram = gridDiagram('Nested store references', [
     ['store', 'DocumentStore', 0, 1], ['preview', 'DocumentPreview', 1, 0],
     ['library', 'DocumentLibrary', 1, 1], ['document', 'DocumentRevision', 1, 2],
@@ -185,8 +421,7 @@ test('opposite directions keep distinct lanes between offset classes', t => {
     ['d_preview', 'preview', 'store', 'association', 'references storage'],
     ['e_document', 'document', 'store', 'association', 'references storage'],
   ]);
-  const result = render(diagram);
-  t.after(() => fs.rmSync(path.dirname(result.input), { recursive: true, force: true }));
+  const result = await render(diagram);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const routeEntries = routes(result.html).map(route => ({ relation: route, points: route.points }));
   assert.equal(routeEntries.length, diagram.relationships.length);

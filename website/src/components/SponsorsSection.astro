@@ -6,7 +6,6 @@ interface Props {
 }
 
 const { lang = 'en' } = Astro.props;
-const infistarBannerBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/sponsors/infistar-banner-en`;
 const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/sponsors`;
 ---
 
@@ -76,8 +75,8 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
           <i class="rail-dot" aria-hidden="true"></i>
           <span data-en="SPONSORS & PARTNERS" data-zh="赞助与合作伙伴">SPONSORS & PARTNERS</span>
         </span>
-        <span class="plate-rail-meta" data-en="01 — 03 · UNIFIED SPONSOR MATRIX" data-zh="01 — 03 · 赞助伙伴矩阵">
-          01 — 03 · UNIFIED SPONSOR MATRIX
+        <span class="plate-rail-meta" data-en="01 — 02 · UNIFIED SPONSOR MATRIX" data-zh="01 — 02 · 赞助伙伴矩阵">
+          01 — 02 · UNIFIED SPONSOR MATRIX
         </span>
       </div>
 
@@ -112,39 +111,11 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
                 </svg>
               )}
 
-              {sponsor.id === 'packycode' && (
-                <svg class="sponsor-svg" viewBox="0 0 206 42" fill="none" aria-hidden="true">
-                  <g transform="translate(2, 6)">
-                    <path d="M5 24L13 6C14.2 3.4 16.8 2 19.7 2H31C34.8 2 37.2 6 35.4 9.4L30.5 18.5C29.3 20.7 27 22 24.5 22H15.5L12.5 28H6.5C4.8 28 3.9 26 5 24Z" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" class="packy-mark" />
-                    <path d="M11 21L16.5 9.5H27.5L24.5 15.5H16.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" class="packy-mark" />
-                  </g>
-                  <text x="47" y="27.5" class="lockup-wordmark" font-size="21" font-weight="700" font-style="italic" letter-spacing="-0.03em">PackyCode</text>
-                </svg>
-              )}
-
-
-              {sponsor.id === 'infistar' && lang === 'en' && (
-                <div class="infistar-banner" aria-hidden="true">
-                  <img class="infistar-banner-light" src={`${infistarBannerBase}-light.svg`} width="1200" height="200" alt="" loading="lazy" />
-                  <img class="infistar-banner-dark" src={`${infistarBannerBase}-dark.svg`} width="1200" height="200" alt="" loading="lazy" />
+              {sponsor.id === 'yuzuapi' && (
+                <div class="yuzuapi-logo" aria-hidden="true">
+                  <img class="yuzuapi-logo-light" src={`${sponsorAssetBase}/yuzuapi-logo-light.svg`} width="479" height="150" alt="" loading="lazy" decoding="async" />
+                  <img class="yuzuapi-logo-dark" src={`${sponsorAssetBase}/yuzuapi-logo-dark.svg`} width="479" height="150" alt="" loading="lazy" decoding="async" />
                 </div>
-              )}
-
-              {sponsor.id === 'infistar' && lang === 'zh' && (
-                <svg class="sponsor-svg" viewBox="0 0 206 42" fill="none" aria-hidden="true">
-                  <defs>
-                    <linearGradient id="infistar-grad" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0%" stop-color="#0ea5e9" />
-                      <stop offset="52%" stop-color="#6366f1" />
-                      <stop offset="100%" stop-color="#a855f7" />
-                    </linearGradient>
-                  </defs>
-                  <g transform="translate(2, 7)">
-                    <path d="M11 6C6.5 6 3 9.6 3 14C3 18.4 6.5 22 11 22C14.8 22 17.6 19.2 20 15.5L22 12.5C24.4 8.8 27.2 6 31 6C35.5 6 39 9.6 39 14C39 18.4 35.5 22 31 22C27.2 22 24.4 19.2 22 15.5" stroke="url(#infistar-grad)" stroke-width="3.6" stroke-linecap="round" />
-                    <circle cx="33" cy="6" r="2.2" fill="#0ea5e9" />
-                  </g>
-                  <text x="50" y="27.5" class="lockup-wordmark" font-size="20.5" font-weight="600" letter-spacing="-0.025em">Infistar.cc</text>
-                </svg>
               )}
 
             </div>
@@ -520,9 +491,10 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
   /* ══════════════════════════════════════
      2. UNIFIED SPONSOR MATRIX (IDENTICAL IN SCALE & WEIGHT)
   ══════════════════════════════════════ */
+  /* Two paid sponsors remain (OpenLux, Yuzuapi): two columns so no empty cell is left on wide screens. */
   .sponsors-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .sponsor-card {
@@ -584,25 +556,36 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
     align-items: center;
     margin-bottom: 1rem;
   }
-  .card-brand:has(.infistar-banner) {
-    height: auto;
-    min-height: 44px;
+  .yuzuapi-logo {
+    display: flex;
+    align-items: center;
+    height: 44px;
   }
-  .infistar-banner,
-  .infistar-banner img {
-    width: 100%;
-  }
-  .infistar-banner img {
+  .yuzuapi-logo img {
     display: block;
-    height: auto;
+    height: 44px;
+    width: auto;
+    max-width: 100%;
   }
-  .infistar-banner .infistar-banner-dark,
-  :global(html[data-theme="dark"]) .infistar-banner .infistar-banner-light {
+  .yuzuapi-logo .yuzuapi-logo-dark,
+  :global(html[data-theme="dark"]) .yuzuapi-logo .yuzuapi-logo-light {
     display: none;
   }
-  :global(html[data-theme="dark"]) .infistar-banner .infistar-banner-dark {
+  :global(html[data-theme="dark"]) .yuzuapi-logo .yuzuapi-logo-dark {
     display: block;
   }
+
+  /* The Yuzuapi perk is a full sentence; stack the footer so the CTA does not cut it off. */
+  .sponsor-card:has(.yuzuapi-logo) .card-bottom {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.6rem;
+  }
+  .sponsor-card:has(.yuzuapi-logo) .card-perk {
+    max-width: 100%;
+    white-space: normal;
+  }
+
   .sponsor-svg {
     height: 38px;
     width: auto;
@@ -628,9 +611,6 @@ const sponsorAssetBase = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/assets/
   }
   .logo-cutout {
     fill: var(--surface);
-  }
-  .packy-mark {
-    color: var(--text);
   }
   .card-summary {
     flex: 1;

@@ -13,6 +13,24 @@ with the bundled standalone validator. No dependency installation is required.
 If `output.html` is omitted, the renderer uses the required `meta.output` value
 from the JSON file.
 
+For semantic placement, use schema version 2 and `"layout": {"mode": "auto"}`.
+Specify lanes, node lane membership, the ordered `mainPath`, edge roles and
+optional edge `condition` text. Each ordered phase lists its `nodeIds` once.
+Unassigned nodes follow the phases. The engine derives columns and wraps
+measured card text before routing. It ignores legacy edge geometry and
+recomputes any generated node columns. Omit canvas, node size and offset
+pins, column ranges and groups. Without this opt-in, native column limits
+and route pins still apply. The Workflow schema covers both modes. It requires
+`nodes[].col` from 0 through 5 for column-based layouts and makes it optional
+for automatic placement.
+
+Showcase compares routed layouts with lane order, path direction and caption
+clearance intact. It tries compact cards again if widening blocks routing.
+When ordinary routing exhausts its budget, the independent ordered rail can
+place cards down their lanes with separate side tracks. The layout report
+records `mode: "ordered-rail-rescue"` and `rung: 3` for this fallback.
+The same crossing and clearance checks apply to every proposal.
+
 After rendering, run the artifact checker:
 
 ```bash
@@ -133,7 +151,7 @@ backed by rendered nodes receive Semantic Legend controls.
 | Lane frame | x 40, width 640, height 104, gap 20; first lane top at y 52 |
 | Lane title strip | top 30px of each lane; node boxes must stay below it |
 | Column centers (`col` 0–5) | x = 88, 220, 300, 430, 500, 625 |
-| Phase headers | Optional `phases[]` render above the first lane, spanning `fromCol..toCol` |
+| Phase headers | Optional `phases[]` above the first lane include both `fromCol` and `toCol`. Each column can belong to one phase at most. Use equal endpoints for a single column. |
 | Lane groups | Optional `groups[]` frame parallel work or branch work inside one lane |
 | Exception lanes | Set `lane.variant: "exception"` for retry, denial, fallback, or failure paths |
 | Main path lint | Optional `mainPath[]` checks that happy-path steps have matching edges and do not move backward |
@@ -158,8 +176,8 @@ a verified migration-to-v2 repair; v1 never falls through to adaptive layout.
 | Automatic route rhythm | direct segment ≥28px; endpoint stub ≥8px; interior turn segment ≥16px |
 | Implicit viewBox | intrinsic content bounds plus contract padding |
 | Explicit viewBox | containment capacity; too-small input reports exact `requiredViewBox` and contributors |
-| Lane measurement | A same-column vertical stack (two or more distinct `yOffset` values) opts an implicit, unpinned workflow into per-lane measurement. Explicit `meta.viewBox`, `via`, `labelAt`, `channelX`, or `channelY`, and workflows without a stack retain shared-height v2 geometry for compatibility. |
-| Automatic vertical chain | In one lane and column, a single directed chain with no canvas or route controls can omit every `yOffset`. Layout follows edge order and measures each gap. |
+| Lane measurement | An automatic vertical chain or a same-column stack with distinct `yOffset` values enables per-lane measurement. Explicit `meta.viewBox`, `via`, `labelAt`, `channelX`, or `channelY`, and workflows without a stack retain shared-height v2 geometry for compatibility. |
+| Automatic vertical chain | A single directed chain in one lane and column can lead to terminal outcomes in other lanes. Omit every `yOffset` to measure the gaps between stages automatically. |
 
 Unpinned v2 drafts reserve 32px between overlapping same-lane nodes for routes,
 and omitted node widths may grow from 92px to 200px to fit their text. Documents
@@ -173,6 +191,12 @@ without enlarging text beyond its existing 8px slot. If the canvas cannot keep
 that slot readable, `workflow/sublabel-readability` reports the required font
 and canvas width. Standard quality and explicit canvases retain their previous
 text-fitting behavior and the existing composition/browser quality checks.
+
+For automatic showcase cards, the compiler measures the title, sublabel
+and tag beside the icon and any visible controls. It budgets the six ranks
+before routing. If roomier cards block a needed channel, the compiler can
+retry compact spacing without changing the source. Removing a decorative
+icon releases space inside that card without moving its neighbors.
 
 The compiler applies constraints only to actual related or overlapping
 same-lane nodes, so a wide node in an unrelated lane does not expand every
@@ -198,7 +222,12 @@ each node's height and leaves space for the arrow shafts, arrowheads and edge
 labels. A group can enclose the chain when the steps run inside a shared
 container.
 
-Use `col: 0` for the default centered stack. In a chain with no phase headers
+For branches that end in other lanes, put one outcome per column in each
+of those lanes. Several stages can lead to the same outcome. Leave every
+`yOffset` unset, including on the outcomes. A fork or cycle within the chain
+or an outcome with an outgoing edge requires explicit placement.
+
+Without branches, use `col: 0` for the default centered stack. With no phase headers
 and groups confined to that column, the lane fits the node and label widths
 and allows the legend to wrap. The compiler keeps the established width when
 centering around a long heading or legend would make the canvas wider. A
@@ -230,17 +259,38 @@ the lane to the stack and preserves the distances between steps. For
 too short for straight arrows. Omit every `yOffset` to let the compiler
 measure spacing, or adjust the offsets to leave each connection's reported
 `requiredGapPx` between node borders after accounting for each node's height.
-Labeled connections can need more space to keep the arrowhead clear of the label. Branching workflows and workflows with explicit canvas
-or route controls retain their established placement behavior.
+Labeled connections may need more room for the arrowhead. An explicit canvas,
+absolute pins or route controls between stages keep the existing placement.
+A port or route preset on an exit still controls that exit.
+If automatic exits still cross or overlap after routing shorter exits first,
+the compiler can separate turns, order ports by distance and remeasure
+sublabels. It keeps this retry only if the entire diagram passes validation.
+
+If branches still cross or share a corridor at `showcase` quality, check
+`evidence.verifiedRepair` before pinning individual routes. For a vertical
+chain with terminal branches, the compiler can suggest either of these edits.
+
+- `optional-stack-spacing` removes every manual `yOffset` together, including
+  offsets on the outcomes. The compiler then measures the gaps automatically.
+- `optional-node-placement` can swap the columns of two conflicting outcomes
+  in the same lane. This swap is unavailable with groups or phases.
+
+The renderer offers these edits only after a copy passes compilation and
+rendered output checks with every branch intact. The input stays unchanged.
+If the positions are flexible, apply all listed edits together, rerun
+`finalize` and review the result.
 
 An implicit readable-v2 vertical stack whose measured lane height exceeds the
-104px baseline declares `data-reader-fit="width-first"`, as does any implicit
-readable-v2 canvas that would otherwise overflow the 1440×900 desktop page at
-full width. The desktop Viewer uses
-available reading width and normal page scrolling to keep tall stages readable,
-with the existing 1.5× automatic enlargement cap. This changes only displayed
-size: canonical SVG geometry and explicit `meta.viewBox` workflows retain their
-authored contracts. Embed, Present, and print retain their existing fitting modes.
+104px baseline declares `data-reader-fit="width-first"`. Most automatic canvases
+that would overflow a 1440×900 desktop page at full width also use page width
+and vertical scrolling, with the 1.5× enlargement cap.
+
+On an unstacked landscape canvas at least as wide as the desktop reading area,
+automatic showcase cards use `intrinsic-height` if full-width display would
+overflow. The Viewer fits the last lane when it can keep primary text at 10px
+and smaller text at 7.5px. Otherwise the page scrolls. This changes only the
+display size. Canonical SVG geometry, explicit `meta.viewBox` workflows, Embed,
+Present, and print retain their existing contracts.
 `visual-check` still checks readability, horizontal containment, and clipping;
 the declaration does not weaken node or route validation.
 
@@ -265,7 +315,11 @@ at the active quality profile.
 - Use groups for parallel checks, branch handling, or bounded work within a lane; every group must contain at least one node.
 - For sequential stages stacked inside one container, use the [vertical workflow recipe](#vertical-workflows). In other layouts, `yOffset` is relative to the center of the lane's content area.
 - Use `lane.variant: "exception"` for human wait, denial, retry, fallback, and failure lanes instead of mixing those paths into the happy path.
-- Set `mainPath` when the diagram has a clear happy path; the renderer validates that consecutive ids have matching edges and move left-to-right.
+- Each consecutive pair in the optional `mainPath` needs a direct edge.
+  Columns can stay the same or increase, even across lanes. A leftward step
+  reports `workflow/main-path-backward-step` with both array positions and
+  columns. If the flow wraps left, keep the edge and limit `mainPath` to a
+  continuous forward section. The compiler still retries independent route conflicts.
 - Place nodes with lane IDs and `col` indexes in `0..5`, not raw SVG coordinates.
 - Preserve semantic edge labels. Readable v2 allocates measured label clearance;
   when a label does not fit, repair the reported capacity or route constraint
@@ -335,6 +389,11 @@ controlled routes: long or mixed-style trunks, counterflow, proper interior X
 crossings and overlapping independent arrowheads are not exempt. Pins are
 preserved, not silently repaired; unresolved v2 corridor/arrowhead collisions
 warn in `standard` and fail in `showcase`.
+
+On an automatic v2 canvas, a caption that covers an arrowhead can move
+alongside its route after routing. A straight edge first tries to keep
+the caption on the same side. Authored label positions stay fixed.
+The output check flags remaining masks for visual review in both profiles.
 
 V2 permits a same-direction shared terminal stub of at most 24 SVG units only
 when both relationships share the actual source or target port, effective

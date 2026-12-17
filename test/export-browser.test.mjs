@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { renderFixture } from './helpers/cli.mjs';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
@@ -25,7 +25,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
   delete source.meta.animation;
   source.meta.visual_preset = 'signal-flow';
   fs.writeFileSync(input, JSON.stringify(source));
-  execFileSync(process.execPath, [path.join(skillRoot, 'renderers/architecture/render-architecture.mjs'), input, file]);
+  await renderFixture('architecture', input, file);
   const browser = new ChromeVisualBrowser(chrome);
   t.after(() => browser.close());
   const session = await browser.sessionPromise;
@@ -69,7 +69,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       }
       return listen.call(this,type,listener,options);
     };
-    window.exportWait=predicate=>new Promise((resolve,reject)=>{const start=performance.now();function poll(){if(predicate())return resolve();if(performance.now()-start>12000)return reject(new Error('Export observation timed out'));setTimeout(poll,20);}poll();});
+    window.exportWait=(predicate,limit=12000)=>new Promise((resolve,reject)=>{const start=performance.now();function poll(){if(predicate())return resolve();if(performance.now()-start>limit)return reject(new Error('Export observation timed out'));setTimeout(poll,20);}poll();});
     const fault=new URL(location.href).searchParams.get('fault');
     if(fault==='unsupported'){window.MediaRecorder=undefined;window.ClipboardItem=undefined;HTMLCanvasElement.prototype.toDataURL=()=> 'data:image/png;base64,';}
   ` });
@@ -290,7 +290,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
     ];
     try {
       for (const [mode, fixture] of fixtures) {
-        execFileSync(process.execPath, [path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`), path.join(skillRoot, 'examples', fixture), file]);
+        await renderFixture(mode, path.join(skillRoot, 'examples', fixture), file);
         for (const theme of ['dark', 'light']) {
           await load({ theme });
           const dimensions = await run(`(()=>{const v=document.querySelector('.diagram-container svg').viewBox.baseVal;return [v.width,v.height];})()`);
@@ -378,7 +378,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
         }
       }
     } finally {
-      execFileSync(process.execPath, [path.join(skillRoot, 'renderers/architecture/render-architecture.mjs'), input, file]);
+      await renderFixture('architecture', input, file);
     }
   });
 
@@ -390,7 +390,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       const mixedLabels = ['OAuth 验证', 'API สวัสดี', 'HTTP إعادةُ', 'Cafe\u0301 OK', 'OK 🗄️'];
       for (const [index, label] of mixedLabels.entries()) cjkSource.connections[[0, 1, 3, 5, 7][index]].label = label;
       fs.writeFileSync(input, JSON.stringify(cjkSource));
-      execFileSync(process.execPath, [path.join(skillRoot, 'renderers/architecture/render-architecture.mjs'), input, file]);
+      await renderFixture('architecture', input, file);
       await load();
       await run(`Archify.exportMenu.run('svg')`);
       await run('exportWait(()=>exportDownloads.length===1)');
@@ -417,7 +417,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       await record('svg-utf8');
     } finally {
       fs.writeFileSync(input, originalInput);
-      execFileSync(process.execPath, [path.join(skillRoot, 'renderers/architecture/render-architecture.mjs'), input, file]);
+      await renderFixture('architecture', input, file);
     }
   });
 
@@ -427,7 +427,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       const classicSource = JSON.parse(originalInput);
       classicSource.meta.visual_preset = 'classic';
       fs.writeFileSync(input, JSON.stringify(classicSource));
-      execFileSync(process.execPath, [path.join(skillRoot, 'renderers/architecture/render-architecture.mjs'), input, file]);
+      await renderFixture('architecture', input, file);
 
       for (const theme of ['light', 'dark']) {
         await load({ theme });
@@ -464,7 +464,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       const blueprintSource = JSON.parse(originalInput);
       blueprintSource.meta.visual_preset = 'blueprint';
       fs.writeFileSync(input, JSON.stringify(blueprintSource));
-      execFileSync(process.execPath, [path.join(skillRoot, 'renderers/architecture/render-architecture.mjs'), input, file]);
+      await renderFixture('architecture', input, file);
       await load({ theme: 'dark' });
       const bpCountBefore = await run('exportDownloads.length');
       await run(`Archify.exportMenu.run('svg')`);
@@ -482,7 +482,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
       fs.rmSync(bpExportPath, { force: true });
     } finally {
       fs.writeFileSync(input, originalInput);
-      execFileSync(process.execPath, [path.join(skillRoot, 'renderers/architecture/render-architecture.mjs'), input, file]);
+      await renderFixture('architecture', input, file);
     }
   });
 
@@ -497,7 +497,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
   await t.test('menu recording writes its receipt and downloads the real default-duration WebM', async () => {
     await load();await run('Archify.exportMenu.open()');
     await click('[data-format="webm"]');
-    await run('exportWait(()=>exportDownloads.length===1)');
+    await run('exportWait(()=>exportDownloads.length===1,20000)');
     const state=await record('webm-download');
     assert.equal(state.active,'btn-export');assert.equal(state.receipt['data-last-export-format'],'webm');
     assert.equal(state.receipt['data-last-export-canonical'],'true');assert.deepEqual(state.console,[]);

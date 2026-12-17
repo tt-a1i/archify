@@ -296,3 +296,11 @@ test('answer accepts four reasons and local qualifications remain valid in stric
 
  d.answer.reasons=Array(5).fill('Reason');check(d,'schema-maxItems');
 });
+
+test('a chart series length mismatch points at data/series',()=>{
+  const d=base();
+  blocks(d).push({id:'latency',type:'chart',data:{path:'latency.csv',kind:'bar',x:'day',y:['p50','p99'],series:['bar']}});
+  const issue=check(d,'chart-series');
+  assert.equal(issue.subject.path,'/panels/0/blocks/1/data/series');
+  assert.equal(issue.code,'explainer/chart-series');
+});

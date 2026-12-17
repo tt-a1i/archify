@@ -1,3 +1,6 @@
+import { stackedRoutes } from '../shared/stacked-routes.mjs';
+import { identifierLines } from '../shared/wrapped-lines.mjs';
+import { rendererEnv } from '../shared/renderer-context.mjs';
 import { esc, textUnits } from '../shared/utils.mjs';
 
 import { meetsDesktopReadabilityFloor } from '../shared/desktop-readability.mjs';
@@ -6,12 +9,22 @@ import { nodeTextFit, fittedNodeFontSize } from '../shared/text-fit.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeLabelExtraWidth, changeLegendEntries, changeNodeAttrs, changeReviewFor, changeStrokeVar, isChangeMarked } from '../shared/change-marks.mjs';
 
-import { DEFAULT_ER_GRID, bandedLayout, entityHeight, erGridLayout, resolveEntityPos, resolvedEntityWidth } from './grid.mjs';
+import {
+  DEFAULT_ER_GRID, ERD_PORT_SPACING, GLYPH_HALF_HEIGHT, MARKER_GLYPH_WIDTH, PORT_INSET,
+  bandedLayout, entityHeight, erGridLayout, resolveEntityPos, resolvedEntityWidth,
+} from './grid.mjs';
+import { flowDomainTops } from './domain-placement.mjs';
+import { needsGridPlacement, placementCandidates } from './grid-placement.mjs';
 import { asArray } from '../shared/geometry.mjs';
 
-export function createErdLayout({ er, template, sourceEvidence, discoverFixes }) {
+export function createErdLayout({ er, template, sourceEvidence, discoverFixes, cells, fan, flow, foldLabels, transpose, stacked }) {
   function renderableRelationship(relationship) {
-    return entities.has(relationship.from) && entities.has(relationship.to);
+    // A geometry pin can disable automatic placement, including in a repair
+    // probe. Keep unplaced tables for validation, but never route through NaN.
+    const from = entities.get(relationship.from);
+    const to = entities.get(relationship.to);
+    return Number.isFinite(from?.x) && Number.isFinite(from.y)
+      && Number.isFinite(to?.x) && Number.isFinite(to.y);
   }
 
   function attributeTypeText(attribute) {
@@ -70,8 +83,13 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes })
     return minimumFont;
   }
 
-  const grid = erGridLayout(er);
-  const qualityProfile = process.env.ARCHIFY_QUALITY_PROFILE || er.meta?.quality_profile;
+  const inputEntities = asArray(er.entities);
+  const automatic = !cells && needsGridPlacement(er, inputEntities);
+  const baseGrid = erGridLayout(er) ?? (automatic || cells ? DEFAULT_ER_GRID : null);
+  // A direct link between adjacent peers needs room for two glyphs.
+  const grid = fan?.extra && er.layout?.gapY === undefined
+    ? { ...baseGrid, gapY: Math.max(baseGrid.gapY, 2 * MARKER_GLYPH_WIDTH + 8) } : baseGrid;
+  const qualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE || er.meta?.quality_profile;
   const showcaseQuality = qualityProfile === 'showcase';
   const readerMinimumTextPx = 7.5;
   const ENTITY_OVERLAP_PADDING = 0;
@@ -98,6 +116,7 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes })
   const KEY_BADGE_GAP = 3;
   const KEY_BADGE_INSET = 2;
   const DOMAIN_CAPTION_FONT = 9;
+  const domainCaptionWidth = tag => Math.ceil(textUnits(tag) * (DOMAIN_CAPTION_FONT * nodeTextFit.widthFactor + 0.8) + 14);
   const ROW_CHANGE_BADGE_FONT = 9;
 
   // A column can carry more than one key role: a junction table's tenant_id is
@@ -168,16 +187,34 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes })
     return layout.padX * 2 + entityDiffGutter(entity) + keyColumnWidth(entity);
   }
 
-  const measuredEntities = asArray(er.entities).map((entity) => {
+  let grewHeader = false;
+  const measuredEntities = inputEntities.map((entity, index) => {
     const attributes = asArray(entity.attributes);
     const baseWidth = resolvedEntityWidth(entity, grid);
     let width = baseWidth;
     if (autoGridGeometry && er.layout?.entityW === undefined && entity.width === undefined) {
       const widestRow = attributes.reduce((max, attribute) => Math.max(max, rowTextWidth(attribute)), 0);
       width = Math.max(baseWidth, Math.ceil(widestRow + rowInsets(entity)));
+      // Apply the same rail and padding as entityHeader before the
+      // grid, domains and relationship ports are measured.
+      if (rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1') {
+        const header = entityHeader({ ...entity, width });
+        if (header.problem) {
+          width = Math.max(width, header.requiredEntityWidth);
+          grewHeader = true;
+        }
+      }
+      if (entity === fan?.hub) {
+        width = Math.max(width, 2 * PORT_INSET + (fan.portCount - 1) * (2 * GLYPH_HALF_HEIGHT + 1));
+        if (fan.besideCaption) {
+          const inset = domainCaptionWidth(entity.tag) + GLYPH_HALF_HEIGHT;
+          width = Math.max(width, 2 * inset + (fan.besideCaption - 1) * ERD_PORT_SPACING);
+        }
+      }
     }
     return {
       ...entity,
+      ...cells?.[index],
       attributes,
       width,
       height: entityHeight({ ...entity, attributes }, grid ?? DEFAULT_ER_GRID),
@@ -193,7 +230,8 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes })
   // legend measures must be the same rectangle, or a label can sit on a table edge
   // with no diagnostic (the checks would be measuring a narrower box than the ink).
   const RELATIONSHIP_LABEL_ADVANCE = 0.62;
-  const relationshipLabelWidth = (label, relationship = null) => Math.max(30, textUnits(label) * RELATIONSHIP_LABEL_FONT * RELATIONSHIP_LABEL_ADVANCE + 10) + changeEdgeLabelExtraWidth(relationship);
+  const captionLines = (label, fold = foldLabels) => fold ? identifierLines(label, stacked ? 16 : 28) : [label];
+  const relationshipLabelWidth = (label, relationship = null) => Math.max(30, Math.max(0, ...captionLines(label).map(textUnits)) * RELATIONSHIP_LABEL_FONT * RELATIONSHIP_LABEL_ADVANCE + 10) + changeEdgeLabelExtraWidth(relationship);
 
   // A label between two neighbouring columns is drawn in the gap between them:
   // on the straight line of a same-row relationship, or across the channel of a
@@ -202,36 +240,75 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes })
   // label drawn over a table. When the grid owns every coordinate (no pinned
   // position, route, channel, or label point refers to absolute geometry), each
   // such gap widens just enough for its widest label to clear both glyphs.
-  const LABEL_GLYPH_CLEARANCE = 24 + 4;
+  const LABEL_GLYPH_CLEARANCE = MARKER_GLYPH_WIDTH + 4;
+  const labelGap = edge => edge.label
+    ? Math.ceil(relationshipLabelWidth(edge.label, edge) + LABEL_GLYPH_CLEARANCE * 2) : 0;
+  if (automatic) {
+    const placements = placementCandidates(measuredEntities, asArray(er.relationships), grid,
+      RELATIONSHIP_LABEL_FONT, RELATIONSHIP_LABEL_FONT, labelGap);
+    return { placements, captionLines };
+  }
   function labelColumnGaps() {
     if (!autoGridGeometry) return null;
-    const rawEntities = asArray(er.entities);
     const rawRelationships = asArray(er.relationships);
-    const byId = new Map(rawEntities.map((entity) => [entity.id, entity]));
+    if (fan) {
+      // The innermost lanes carry the farthest peers. Leave room for a
+      // label between either table and the nearest lane on its side.
+      const reach = Math.max(2 * MARKER_GLYPH_WIDTH + 2, ...rawRelationships.map(labelGap));
+      let gap = 2 * reach + (fan.portCount - 1) * ERD_PORT_SPACING;
+      if (fan.partner) {
+        const direct = rawRelationships.find(edge => edge !== fan.extra
+          && (edge.from === fan.partner.id || edge.to === fan.partner.id));
+        const hub = measuredEntities.find(table => table.id === fan.hub.id);
+        gap = Math.max(gap, hub.width + 2 * labelGap(direct));
+      }
+      return new Map([[0, gap]]);
+    }
+    const byId = new Map(measuredEntities.map((entity) => [entity.id, entity]));
     const gaps = new Map();
+    const tracks = new Map();
     for (const relationship of rawRelationships) {
       if (!relationship.label) continue;
       const from = byId.get(relationship.from);
       const to = byId.get(relationship.to);
       if (![from?.col, to?.col].every(Number.isInteger) || Math.abs(from.col - to.col) !== 1) continue;
       const gap = Math.min(from.col, to.col);
-      const demand = Math.ceil(relationshipLabelWidth(relationship.label, relationship) + LABEL_GLYPH_CLEARANCE * 2);
+      // Offset rows need independent tracks for bent, labelled links.
+      if (flow && from.row !== to.row) tracks.set(gap, (tracks.get(gap) ?? 0) + 1);
+      const demand = labelGap(relationship);
       gaps.set(gap, Math.max(gaps.get(gap) || 0, demand));
     }
+    for (const [gap, count] of tracks) gaps.set(gap, gaps.get(gap) + (count - 1) * ERD_PORT_SPACING);
     return gaps.size ? gaps : null;
   }
 
   const bands = grid ? bandedLayout(measuredEntities, grid, { columnGaps: labelColumnGaps() }) : null;
 
   function placeEntities(tables, bands) {
+    const tops = flow && flowDomainTops(tables, grid);
     return new Map(tables.map((entity) => {
-      const [x, y] = resolveEntityPos(entity, grid, bands);
+      // An automatic spanning row has one cell covering both columns.
+      // Reuse the midpoint calculation without authoring a half-column.
+      const centered = (flow && entity.span === 2) || fan && (fan.spans.has(entity.row) || fan.hub.id === entity.id);
+      const placement = centered ? { ...entity, col: 0.5 } : entity;
+      const [x, baseline] = resolveEntityPos(placement, grid, bands);
+      const y = flow ? tops.get(entity.id) : baseline;
       return [entity.id, { ...entity, x, y, cx: x + entity.width / 2, cy: y + entity.height / 2 }];
     }));
   }
 
   const entities = placeEntities(measuredEntities, bands);
   const relationships = asArray(er.relationships);
+
+  const stack = stacked && stackedRoutes([...entities.values()],
+    [...entities.values()].sort((a, b) => a.row - b.row).map(t => t.id), relationships,
+    e => ({ width: relationshipLabelWidth(e.label, e) + 24,
+      height: Math.max(16, captionLines(e.label).length * 16) }));
+  if (stack) {
+    for (const { label, points } of stack.paths.values()) {
+      label.lx += Math.sign(points[1][0] - points[0][0]) * 12;
+    }
+  }
 
   // ---- Domain bands ------------------------------------------------------------
   // A `tag` names a domain, and a domain has to read as one block. The band is
@@ -256,8 +333,18 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes })
     const rows = members.map((entity) => entity.row);
     const cells = new Set(members.map((entity) => `${entity.row}:${entity.col}`));
     if (cells.size !== members.length) return false;
+    if (flow) {
+      for (const entity of members) {
+        if (entity.span !== 2) continue;
+        if (cells.has(`${entity.row}:1`)) return false;
+        cols.push(1);
+        cells.add(`${entity.row}:1`);
+      }
+    }
     const box = (Math.max(...cols) - Math.min(...cols) + 1) * (Math.max(...rows) - Math.min(...rows) + 1);
-    return cells.size === box;
+    const spans = fan && Math.min(...cols) !== Math.max(...cols)
+      ? members.filter(member => fan.spans.has(member.row)).length : 0;
+    return cells.size + spans === box;
   }
 
   // A band is measured from grid cells, so it can only follow a table that is
@@ -335,15 +422,17 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes })
     return {
       x: domainBandCaption(box).x - 2,
       y: box.y - 7,
-      width: Math.ceil(textUnits(tag) * (DOMAIN_CAPTION_FONT * nodeTextFit.widthFactor + 0.8) + 14),
+      width: domainCaptionWidth(tag),
       height: 15,
     };
   }
 
   function rectContains(outer, inner) {
-    return inner.x >= outer.x && inner.y >= outer.y
-      && inner.x + inner.width <= outer.x + outer.width
-      && inner.y + inner.height <= outer.y + outer.height;
+    const epsilon = 1e-9;
+    return outer.x <= inner.x + epsilon
+      && outer.y <= inner.y + epsilon
+      && outer.x + outer.width + epsilon >= inner.x + inner.width
+      && outer.y + outer.height + epsilon >= inner.y + inner.height;
   }
 
   // Each domain owns one hue that its band and its tables share, so a table's
@@ -426,7 +515,6 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes })
   // facts are about the same end, so a ring centred on the foot would be
   // bisected by its middle toe and read as one muddy shape instead of
   // "zero or many".
-  const MARKER_GLYPH_WIDTH = 24;
   const MARKER_TOE_X = 22;
   const MARKER_APEX_X = 8;
   const MARKER_CIRCLE_X = 3.5;
@@ -612,7 +700,7 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes })
   }
 
   function autoViewBox(tables, domainGroups = [], domainCaptions = []) {
-    const maxX = Math.max(0, ...tables.map((entity) => entity.x + entity.width));
+    const maxX = Math.max(stack?.contentRight ?? 0, ...tables.map((entity) => entity.x + entity.width));
     const maxY = Math.max(0, ...tables.map((entity) => entity.y + entity.height));
     const base = sizeAutoCanvas(Math.ceil(maxX + layout.margin), maxY);
     if (!showcaseQuality || !domainGroups.length) return base;
@@ -645,5 +733,5 @@ export function createErdLayout({ er, template, sourceEvidence, discoverFixes })
 
   const scene = layoutScene(measuredEntities, bands, entities, domainGroups);
   const { viewBox } = scene;
-  return { grid, qualityProfile, showcaseQuality, readerMinimumTextPx, ENTITY_OVERLAP_PADDING, layout, KEY_ACCENT, KEY_BADGE_W, KEY_BADGE_GAP, KEY_BADGE_INSET, DOMAIN_CAPTION_FONT, ROW_CHANGE_BADGE_FONT, KEY_ROLE_GAP, keyRoles, keyGlyphWidth, keyColumnWidth, renderKeyBadge, renderKeyGlyphs, metrics, gridOwnsGeometry, autoGridGeometry, rowTextWidth, entityDiffGutter, rowInsets, measuredEntities, RELATIONSHIP_LABEL_FONT, RELATIONSHIP_LABEL_ADVANCE, relationshipLabelWidth, LABEL_GLYPH_CLEARANCE, labelColumnGaps, bands, placeEntities, entities, relationships, renderableRelationship, DOMAIN_PAD_X, DOMAIN_PAD_TOP, DOMAIN_PAD_BOTTOM, DOMAIN_CAPTION_GAP, gridRunIsContiguous, placedByGrid, domainGroups, unlabelableDomains, domainBandBox, domainBandCaption, domainCaptionRect, rectContains, DOMAIN_HUES, domainHue, hueClassOf, renderDomainBands, entitySteps, cardinalityOf, optionalOf, markerStyleOf, cardinalityMarkerId, MARKER_GLYPH_WIDTH, MARKER_TOE_X, MARKER_APEX_X, MARKER_CIRCLE_X, MARKER_HEIGHT, MARKER_STROKE_WIDTH, cardinalityGlyphParts, cardinalityMarkerMarkup, renderCardinalityDefs, LEGEND_CATALOG, KEY_KINDS, relationshipEnds, presentKinds, LEGEND_BASELINE_GAP, LEGEND_FONT_SIZE, LEGEND_KEY_SWATCH, LEGEND_END_SWATCH, LEGEND_GROUP_LEAD, entitiesWithChangedColumns, changeReview, entityChangeAttrs, erLegendEntries, legendLayout, sizeAutoCanvas, autoViewBox, layoutScene, scene, viewBox, attributeTypeText, entityHeader, attributeNameX, attributeNameFont, minimumErSourceTextPx };
+  return { stack, captionLines, degradationRung: stack || transpose ? 3 : foldLabels || grewHeader ? 1 : 0, grid, qualityProfile, showcaseQuality, readerMinimumTextPx, ENTITY_OVERLAP_PADDING, layout, KEY_ACCENT, KEY_BADGE_W, KEY_BADGE_GAP, KEY_BADGE_INSET, DOMAIN_CAPTION_FONT, ROW_CHANGE_BADGE_FONT, KEY_ROLE_GAP, keyRoles, keyGlyphWidth, keyColumnWidth, renderKeyBadge, renderKeyGlyphs, metrics, gridOwnsGeometry, autoGridGeometry, rowTextWidth, entityDiffGutter, rowInsets, measuredEntities, RELATIONSHIP_LABEL_FONT, RELATIONSHIP_LABEL_ADVANCE, relationshipLabelWidth, LABEL_GLYPH_CLEARANCE, labelColumnGaps, bands, placeEntities, entities, relationships, renderableRelationship, DOMAIN_PAD_X, DOMAIN_PAD_TOP, DOMAIN_PAD_BOTTOM, DOMAIN_CAPTION_GAP, gridRunIsContiguous, placedByGrid, domainGroups, unlabelableDomains, domainBandBox, domainBandCaption, domainCaptionRect, rectContains, DOMAIN_HUES, domainHue, hueClassOf, renderDomainBands, entitySteps, cardinalityOf, optionalOf, markerStyleOf, cardinalityMarkerId, MARKER_GLYPH_WIDTH, MARKER_TOE_X, MARKER_APEX_X, MARKER_CIRCLE_X, MARKER_HEIGHT, MARKER_STROKE_WIDTH, cardinalityGlyphParts, cardinalityMarkerMarkup, renderCardinalityDefs, LEGEND_CATALOG, KEY_KINDS, relationshipEnds, presentKinds, LEGEND_BASELINE_GAP, LEGEND_FONT_SIZE, LEGEND_KEY_SWATCH, LEGEND_END_SWATCH, LEGEND_GROUP_LEAD, entitiesWithChangedColumns, changeReview, entityChangeAttrs, erLegendEntries, legendLayout, sizeAutoCanvas, autoViewBox, layoutScene, scene, viewBox, attributeTypeText, entityHeader, attributeNameX, attributeNameFont, minimumErSourceTextPx };
 }

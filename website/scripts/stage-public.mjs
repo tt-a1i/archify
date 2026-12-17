@@ -13,6 +13,7 @@ export function stagePublic(repo, target) {
   for (const file of files) {
     const isDocs = file.startsWith('docs/');
     const relative = file.slice(isDocs ? 'docs/'.length : 'website/public/'.length);
+    if (isDocs && relative.startsWith('evidence/')) continue;
     if (pages.has(relative)) {
       if (!isDocs) throw new Error(`Public asset shadows an Astro page: ${file}`);
       continue;

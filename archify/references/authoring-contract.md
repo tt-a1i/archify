@@ -32,10 +32,12 @@ edge labels are never deleted as a spacing repair. Do not change only
 [migration and layout-receipt contract](../renderers/workflow/README.md#migration-and-layout-receipt).
 The complete normative invariants live in the workflow renderer's
 [layout contracts](../renderers/workflow/README.md#layout-contracts).
-For sequential stages stacked in one container, use one v2 lane and group,
-omit `meta.viewBox`, and center nodes around the lane content with symmetric
-`yOffset` values such as `-90 / 0 / 90`. Keep semantic edge labels and act on
-compiler diagnostics.
+
+For a new [vertical chain](../renderers/workflow/README.md#vertical-workflows),
+omit every `yOffset`, even on terminal outcomes. Omit `meta.viewBox`. A group can
+enclose steps that share a container. Use `yOffset` only to fine-tune multiple
+nodes that need manual placement in the same lane and column or to preserve
+existing manual geometry.
 
 ## Legend contract
 
@@ -80,7 +82,7 @@ chooses one primary locale for the Viewer; follow an explicit primary-language
 request, then prompt order or conversation dominance.
 
 Bundled Viewer catalogs are enrolled in `locales/manifest.json`: currently
-`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, and `th`. For these, `meta.locale` alone selects the full
+`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`, `ja`, and `pt-BR`. For these, `meta.locale` alone selects the full
 catalog. Tags match case-insensitively (`zh-cn` selects `zh-CN`), but region
 and script variants are distinct: `zh-Hant`, `es-MX`, or `ko-KR` select no
 bundled catalog.
@@ -127,8 +129,9 @@ domain wording, and keep that authored override in the primary language.
 Omit `meta.visual_preset` by default. The renderer then opens the diagram in
 `classic` for both light and dark color modes. Color mode and visual preset are
 independent viewer state: switching Light / Dark must preserve the current
-preset. Author `signal-flow`, `blueprint`, or `editorial` only when the user
-explicitly requests that visual style.
+preset. Author `signal-flow`, `blueprint`, `editorial`, `sketch`, `pastel`,
+`playbook`, or `notebook` only when the user explicitly requests that visual
+style.
 
 ## Engineering profile default
 
@@ -315,12 +318,25 @@ Keep external actors outside the system boundary when that is factually true. A 
 
 ### Workflow
 
-Lanes express responsibility or phase. Columns `0..5` express logical
-progression. Start new workflows on `readable-v2`; retain `fixed-v1` only for
-legacy geometry compatibility. In readable-v2, nodes may share a `(lane, col)`
-when distinct `yOffset` values leave room for their full rectangles, labels and
-connecting routes. Keep the happy path monotonic, preserve semantic edge labels,
-and route retries and exception returns outside the main lane corridor.
+Start new workflows on `readable-v2`. Retain `fixed-v1` for legacy geometry.
+Group steps by responsibility or meaningful phase. Avoid one lane per step.
+Keep steps in the same phase and their local exception exits together where
+ownership allows. Use columns `0..5` for logical progression and keep the
+happy path monotonic.
+
+For an automatic [vertical chain with terminal branches](../renderers/workflow/README.md#vertical-workflows),
+connect the main steps in order in the same lane and column. Place terminal
+outcomes in other lanes, one per column in each lane. Omit all `yOffset`
+values, including those on outcomes, and leave routes automatic. A fork or
+cycle within the chain or an outcome with outgoing edges requires explicit
+placement. Preserve distinct rejection, cancellation, rollback and recovery
+paths and their semantic labels.
+Route retries and exception returns outside the main lane corridor.
+
+If edges conflict, check `evidence.verifiedRepair` before adding route controls.
+Apply the edits together only if the affected positions can change. For manual
+placement in a shared `(lane, col)`, use distinct `yOffset` values with room for
+rectangles, labels and routes.
 
 #### Workflow viewport repair
 
@@ -337,8 +353,10 @@ route or label pins, it measures each lane independently. Other cases retain
 shared-height geometry for compatibility; see the canonical
 [lane measurement contract](../renderers/workflow/README.md#readable-v2).
 
-Where the source's ownership and explicit geometry permit, redistribute steps
-across logical columns and meaningful lanes, keeping the main path monotonic.
+Where ownership and explicit geometry permit, combine single-step lanes that
+belong to the same phase. For an eligible vertical chain, remove all optional
+offsets together. Otherwise, redistribute steps across logical columns and
+meaningful lanes, keeping the main path monotonic.
 Preserve every required node, relationship, label and semantic check. If ownership
 or absolute pins prevent reflow, report that constraint instead of merging lanes
 or moving pins automatically. Validate the changed JSON, deliver a fresh HTML,
@@ -544,14 +562,27 @@ minimum width would exceed the original text readability budget; the final
 width and label-clearance checks still apply.
 
 Keep the main path to the phases a reader follows, at most about six states,
-and keep transition labels short. A recoverable failure needs a real transition
-back to an active state; a card saying “retry” is not topology.
+and keep transition labels short.
 
-Pick each state's `type` by what the reader should notice, since color and the
-corner sigil follow it: `waiting` for a pause on a person, time, or input;
-`decision` for a review or branch point; `success` or `failure` for a good or
-bad outcome; `neutral` for parked states and outcomes that are neither;
-`external` when an outside party holds the work; `active` otherwise. From a
+Follow one entity’s ID. If the same attempt resumes, draw a transition back
+to an active state. A “retry” card alone leaves the failure terminal.
+
+If retry creates a new attempt ID, keep the old attempt’s `failed` state
+terminal with no outgoing transitions. Any exit, including `failed` → `queued`,
+removes its final border. Branch at the preceding decision to a separate
+terminal handoff outcome if needed. Use a Workflow with separate attempt
+lanes to show both the old attempt’s end and the new attempt’s full path.
+
+A state may name the group it belongs to with `group`, and `groups[]` declares
+each `id` and `label` at the top level. The group's label becomes that state's
+reader context line, so a diagram can still say which group a state belongs to
+without adding geometry. A `group` that no entry declares is a structure error.
+
+Pick each state's `type` by what the reader should notice. It sets the color
+and default icon. Use `waiting` for a pause on a person, time, or input,
+`decision` for a review or branch point, and `success` or `failure` for a good
+or bad outcome. Use `neutral` for parked states and other outcomes,
+`external` when an outside party holds the work, and `active` otherwise. From a
 Mermaid `stateDiagram`, `[*] -->` names the first `mainPath` state, a state
 with `--> [*]` is an outcome (`success`, `failure`, or `neutral`; it is drawn as
 final when it has no other outgoing transition), and `<<choice>>` becomes a
@@ -567,7 +598,7 @@ runtime boundaries, storage, transports, and deployment configuration before
 authoring. Record only evidence you actually verified. `--repo-root <path>` is
 accepted by `render`, `validate`, `deliver`, and `preview` for every diagram
 type, by architecture `compare`, and by workflow `migrate`; every mode verifies `meta.repository` and
-node `sources` the same way. Migrating a source-backed workflow requires the same
+node `sources` and relationship `citations` the same way. Migrating a source-backed workflow requires the same
 `--repo-root` so its candidate is verified before replacing the destination.
 Never infer runtime causality from file proximity
 or naming alone.
@@ -576,6 +607,8 @@ Declare `meta.repository.url` and one full 40-character `revision`, then attach
 `sources` to the mode's node collection (Architecture `components[]`, Workflow
 and Data Flow `nodes[]`, Sequence `participants[]`, Lifecycle `states[]`) with
 repository-relative `path`, optional `line`, `end_line`, and `label`.
+Explicit relationships accept the same references under `citations`. See
+[Evidence by diagram type](repository-authoring.md#evidence-by-diagram-type).
 Verification reads blobs at that commit, independently of working-tree edits.
 Verification ignores local Git replacement refs, including those selected by
 `GIT_REPLACE_REF_BASE`, and always reads the original objects at the pinned SHA.
@@ -587,7 +620,8 @@ nor the current reader's access rights.
 
 `link_mode` defaults to `web`. GitHub, Gitee, and GitLab HTTPS repository URLs
 generate revision-pinned links; the public hosts github.com, gitee.com, and
-gitlab.com select the provider automatically. Optional `provider: "github"`,
+gitlab.com select the provider automatically. On those three hosts, standard
+Git SSH addresses also generate HTTPS web links. Optional `provider: "github"`,
 `"gitee"`, or `"gitlab"` must agree with a public host. A self-managed GitLab
 host declares `provider: "gitlab"`; Archify never contacts the host to detect
 its forge. Existing GitHub declarations and default delivery receipt fields
@@ -656,16 +690,19 @@ Use only when no renderer can run. Start from `assets/template.html`, keep seman
 ## Node icons
 
 For domain-specific diagrams, set an optional `icon` on architecture components,
-workflow/dataflow nodes, sequence participants, or lifecycle states. Choose
-`calendar`, `clock`, `person`, `briefcase`, `flag`, or `moon` for everyday concepts;
-the complete catalog (including existing technical and lifecycle symbols) is
-`common.schema.json#/$defs/nodeIcon`. Use `icon: "none"` to hide the corner symbol.
-Omitting `icon` keeps the type-based default; lifecycle `start`, `active`, and
-`neutral` states default to no symbol. These inline SVG symbols are
-renderer-owned and export with the diagram; URLs and raw SVG are not accepted.
+workflow/dataflow nodes, sequence participants, or lifecycle states. The
+[icon catalog](../schemas/common.schema.json#/$defs/nodeIcon) includes `bot`,
+`terminal` and `tool` for agents, `gateway`, `cache` and `queue` for services,
+and `bookmark`, `edit` and `search` for product actions.
 
-Icon selection changes only the corner symbol. The node's type still determines
-color and semantic grouping; brand marks remain independent. For a holiday
+On cards, the icon sits to the left of the title, optional sublabel and tag.
+Use `icon: "none"` to give that space back to the text. Omit `icon` to keep
+the type default. Lifecycle `start`, `active` and `neutral` states have no
+default icon unless they are final, when they get a stop icon. The renderer
+embeds the symbol in the SVG and accepts only catalog names.
+
+The node's type still determines color and semantic grouping. Brand marks
+remain independent. For a holiday
 workflow, pair `type: "backend", icon: "calendar"` with
 `meta.legend.entries.backend.label: "假期"`, and use `icon: "briefcase"` plus
 an appropriate legend label for make-up work. Keep the node label meaningful:

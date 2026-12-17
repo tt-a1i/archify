@@ -180,12 +180,12 @@ export function routeContainsChannelPin(points, field, value) {
 
 export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
   const {
-    discoverFixes, layoutFeedback, workflow, sourceIndexes, workflowLegendRects, nodes,
+    discoverFixes, layout, layoutFeedback, workflow, sourceIndexes, workflowLegendRects, nodes,
     workflowCompositionFrames, workflowSceneLabelObstacles,
   } = scene;
   const {
     clearStraightAutomaticPlan, pathCache, edgeSides, pathFor, labelRectFor,
-    firstRouteNodeCollision, candidateLabelRect, independentAutomaticRoute,
+    settleLabelSlides, firstRouteNodeCollision, candidateLabelRect, independentAutomaticRoute,
   } = routeAccess;
 
   function verifiedEdgeFix(edge, message, mutator) {
@@ -725,21 +725,25 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
     // Fix probes use the same reservation policy as public compilation. A
     // verified labelAt replacement retains causal label-pin evidence even when
     // deleting that pin lets automatic routing recreate its collision.
-    // Skip when any edge carries a relative/absolute label pin: straight-first
-    // would reorder corridors and scramble placed-label conflict evidence.
-    const hasLabelPins = workflow.edges.some((edge) => (
+    // Skip when an edge carries labelAt or labelSegment: straight-first would
+    // reorder corridors and scramble placed-label conflict evidence.
+    const hasLabelAtOrSegment = workflow.edges.some((edge) => (
       edge.labelAt !== undefined
-      || edge.labelDx !== undefined
-      || edge.labelDy !== undefined
       || edge.labelSegment !== undefined
     ));
-    if (!hasLabelPins) {
-      for (const edge of workflow.edges) {
-        if (!nodes.has(edge.from) || !nodes.has(edge.to)) continue;
+    if (!hasLabelAtOrSegment) {
+      // A same-lane branch can bypass a reserved vertical, but routing that
+      // branch first can seal both approaches to a nested return.
+      const vertical = edge => nodes.get(edge.from)?.col === nodes.get(edge.to)?.col;
+      const edges = layoutFeedback.returnFan
+        ? [...workflow.edges].sort((a, b) => Number(vertical(b)) - Number(vertical(a))) : workflow.edges;
+      for (const edge of edges) {
+        if (pathCache.has(edge) || !nodes.has(edge.from) || !nodes.has(edge.to)) continue;
         const plan = clearStraightAutomaticPlan(edge);
         if (!plan) continue;
         validateReadableRouteControls(edge);
         pathFor(edge, plan);
+        if (plan.reverse) pathFor(plan.other, plan.reverse);
       }
     }
     // Routing order feedback: an automatic edge that an earlier automatic edge
@@ -749,6 +753,18 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
       const edge = workflow.edges.find((candidate) => sourceIndexes.edges.get(candidate) === index);
       if (!edge || !nodes.has(edge.from) || !nodes.has(edge.to) || !independentAutomaticRoute(edge)) continue;
       pathFor(edge);
+    }
+    // Nest the short exits next to the stack before longer branches take
+    // their only clear approach. When nesting right-hand wraps, reserve
+    // the innermost turn for the rightmost outcome at a fork.
+    if (layout.stackExits.length > 1 && !layoutFeedback.canonicalStackExits) {
+      const span = edge => Math.abs(nodes.get(edge.from).cy - nodes.get(edge.to).cy);
+      const order = (a, b) => span(a) - span(b)
+        || (layoutFeedback.nestStackExits ? nodes.get(b.to).cx - nodes.get(a.to).cx : 0);
+      for (const edge of [...layout.stackExits].sort(order)) {
+        validateReadableRouteControls(edge);
+        pathFor(edge);
+      }
     }
     for (const edge of workflow.edges) {
       if (!nodes.has(edge.from) || !nodes.has(edge.to)) continue;
@@ -791,9 +807,7 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
           verifiedAutomaticRouteFix(edge, { clearSides: true }),
         ]);
       }
-      const hasPinnedRoute = Array.isArray(edge.via)
-        || edge.channelX !== undefined
-        || edge.channelY !== undefined;
+      const hasPinnedRoute = hasAbsoluteRoutePins(edge);
       const points = pathFor(edge).points;
       if (hasPinnedRoute) {
         const invalidPointIndex = points.findIndex((point) => (
@@ -1021,6 +1035,7 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
         }
       }
     }
+    settleLabelSlides();
     validateReadablePairwisePinConflicts();
   }
 

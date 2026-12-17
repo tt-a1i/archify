@@ -44,6 +44,7 @@
         "animation": { "$ref": "common.schema.json#/$defs/animation" },
         "visual_preset": { "$ref": "common.schema.json#/$defs/visualPreset" },
         "feedback_links": { "type": "boolean", "description": "false hides the page footer with feedback and GitHub star links." },
+        "return": { "$ref": "common.schema.json#/$defs/returnLink" },
         "quality_profile": { "$ref": "common.schema.json#/$defs/qualityProfile" },
         "parentHref": { "$ref": "common.schema.json#/$defs/parentHref" },
         "engineering_profile": { "enum": ["deployment-ownership"] },
@@ -103,6 +104,7 @@
         "additionalProperties": false,
         "required": ["id", "type", "label"],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
           "id": { "$ref": "common.schema.json#/$defs/id" },
           "type": { "$ref": "common.schema.json#/$defs/componentType" },
           "label": { "type": "string", "minLength": 1 },
@@ -159,6 +161,8 @@
         "additionalProperties": false,
         "required": ["from", "to"],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
+          "citations": { "$ref": "common.schema.json#/$defs/sourceReferences" },
           "id": { "$ref": "common.schema.json#/$defs/id" },
           "from": { "$ref": "common.schema.json#/$defs/id" },
           "to": { "$ref": "common.schema.json#/$defs/id" },

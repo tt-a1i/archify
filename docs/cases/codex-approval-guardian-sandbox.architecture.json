@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "OpenAI Codex: Approval, Guardian & Sandbox Boundary Map",
+    "subtitle": "openai/codex @ d482f28 · fixed-commit static approval, Guardian review & OS sandbox boundaries",
+    "output": "docs/cases/codex-approval-guardian-sandbox.architecture.html",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/openai/codex",
+      "revision": "d482f280f0745401787cd694aebd154403e5f3a2"
+    }
+  },
+  "components": [
+    {
+      "id": "approval_policy",
+      "type": "frontend",
+      "label": "Exec Policy & Approval Gate",
+      "sublabel": "Skip / NeedsApproval / NeedsHumanApproval / Forbidden",
+      "pos": [40, 120],
+      "size": [275, 96],
+      "tag": "policy gate",
+      "sources": [
+        { "path": "codex-rs/core/src/tools/orchestrator.rs", "line": 155, "label": "Resolve tool or default exec approval" },
+        { "path": "codex-rs/core/src/tools/sandboxing.rs", "line": 208, "label": "default_exec_approval_requirement() matrix" },
+        { "path": "codex-rs/core/src/tools/approvals.rs", "line": 527, "label": "NeedsHumanApproval rejects auto-review" }
+      ]
+    },
+    {
+      "id": "hooks_reviewers",
+      "type": "security",
+      "label": "Hooks, Guardian & User Review",
+      "sublabel": "Hook Deny wins · human-once skips hooks, Guardian & cache",
+      "pos": [40, 390],
+      "size": [275, 96],
+      "tag": "human-once lock",
+      "sources": [
+        { "path": "codex-rs/core/src/tools/approvals.rs", "line": 604, "label": "Hook Deny wins; human-once ignores Allow" },
+        { "path": "codex-rs/core/src/tools/approvals.rs", "line": 695, "label": "Human-once skips Guardian reviewer" },
+        { "path": "codex-rs/core/src/tools/approvals.rs", "line": 858, "label": "Human-once skips session approval cache" }
+      ]
+    },
+    {
+      "id": "sandbox_override",
+      "type": "security",
+      "label": "Override & Denied-Read Guard",
+      "sublabel": "Denied reads block unsandboxed bypass · needs native sandbox",
+      "pos": [520, 120],
+      "size": [275, 96],
+      "tag": "fail-closed",
+      "sources": [
+        { "path": "codex-rs/core/src/tools/sandboxing.rs", "line": 261, "label": "has_denied_reads blocks bypass override" },
+        { "path": "codex-rs/core/src/tools/sandboxing.rs", "line": 246, "label": "ensure_native_sandbox() fails closed" },
+        { "path": "codex-rs/core/src/tools/orchestrator.rs", "line": 314, "label": "Require native sandbox for escalated reads" }
+      ]
+    },
+    {
+      "id": "guardian_session",
+      "type": "backend",
+      "label": "Guardian Locked Review Session",
+      "sublabel": "Read-only sandbox, approval=never · verdict stays scoped",
+      "pos": [520, 390],
+      "size": [275, 96],
+      "tag": "scoped verdict",
+      "sources": [
+        { "path": "codex-rs/core/src/guardian/review.rs", "line": 265, "label": "Read-only sandbox & approval=never trunk" },
+        { "path": "codex-rs/core/src/guardian/review.rs", "line": 279, "label": "run_guardian_review_session_before_deadline" },
+        { "path": "codex-rs/core/src/tools/approvals.rs", "line": 709, "label": "request_guardian_approval() dispatch" }
+      ]
+    },
+    {
+      "id": "sandbox_manager",
+      "type": "backend",
+      "label": "SandboxManager OS Backends",
+      "sublabel": "Seatbelt / LinuxSeccomp / WindowsMxc · fails closed on Require",
+      "pos": [1000, 120],
+      "size": [275, 96],
+      "tag": "OS isolation",
+      "sources": [
+        { "path": "codex-rs/sandboxing/src/manager.rs", "line": 47, "label": "get_platform_sandbox() OS backend mapping" },
+        { "path": "codex-rs/sandboxing/src/manager.rs", "line": 539, "label": "Require fails closed on SandboxType::None" },
+        { "path": "codex-rs/sandboxing/src/manager.rs", "line": 614, "label": "Dispatch Linux, Seatbelt, MXC & Token" }
+      ]
+    },
+    {
+      "id": "retry_escalation",
+      "type": "security",
+      "label": "Denial Retry & Escalation Gate",
+      "sublabel": "OnRequest blocks fs retry · Guardian never pre-approves retry",
+      "pos": [1000, 390],
+      "size": [275, 96],
+      "tag": "fresh review",
+      "sources": [
+        { "path": "codex-rs/core/src/tools/sandboxing.rs", "line": 367, "label": "OnRequest/Never return false for no-sandbox" },
+        { "path": "codex-rs/core/src/tools/orchestrator.rs", "line": 413, "label": "OnRequest network-only retry exception" },
+        { "path": "codex-rs/core/src/tools/orchestrator.rs", "line": 455, "label": "Guardian verdict never pre-approves retry" }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Approval policy, permission hooks & human-once lock",
+      "wraps": ["approval_policy", "hooks_reviewers"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Denied-read escalation guard & locked Guardian review",
+      "wraps": ["sandbox_override", "guardian_session"]
+    },
+    {
+      "kind": "security-group",
+      "label": "OS sandbox backends & post-denial retry gate",
+      "wraps": ["sandbox_manager", "retry_escalation"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "policy-to-override",
+      "from": "approval_policy",
+      "to": "sandbox_override",
+      "label": "resolved requirement",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "policy-to-hooks",
+      "from": "approval_policy",
+      "to": "hooks_reviewers",
+      "label": "needs approval / strict",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "hooks-to-guardian",
+      "from": "hooks_reviewers",
+      "to": "guardian_session",
+      "label": "auto review (not human-once)",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "override-to-manager",
+      "from": "sandbox_override",
+      "to": "sandbox_manager",
+      "label": "SandboxAttempt -> transform()",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "manager-to-retry",
+      "from": "sandbox_manager",
+      "to": "retry_escalation",
+      "label": "SandboxErr::Denied",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "guardian-to-retry",
+      "from": "guardian_session",
+      "to": "retry_escalation",
+      "label": "Guardian source (no pre-approve)",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "Hook Deny wins; NeedsHumanApproval bypasses Guardian & cache",
+      "items": [
+        "approvals.rs:604-628: permission hooks run first; Deny always blocks, while Allow is ignored for human-once checkpoints",
+        "approvals.rs:527, 695, 858: NeedsHumanApproval rejects strict auto-review sessions and skips both Guardian and session cache"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Denied-read rules fail closed and block unsandboxed escalation",
+      "items": [
+        "sandboxing.rs:261-275 & 246: has_denied_reads blocks BypassSandboxFirstAttempt and requires an available native sandbox",
+        "orchestrator.rs:435-444 & 496: filesystem retries abort when denied reads exist; network retries keep the sandbox active"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Guardian verdicts stay scoped; OnRequest blocks fs no-sandbox retry",
+      "items": [
+        "orchestrator.rs:455-466 & 487: only User/Hook approvals pre-approve retries; Guardian retries require fresh RequireEscalated review",
+        "sandboxing.rs:367 & orchestrator.rs:413: OnRequest forbids unsandboxed fs retries, allowing prompts only for managed network blocks"
+      ]
+    }
+  ]
+}

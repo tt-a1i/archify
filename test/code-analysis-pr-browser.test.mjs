@@ -3,21 +3,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { once } from 'node:events';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { analyzeRepository } from '../archify/modules/code-analysis/overlay/page.mjs';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
 const chrome=process.env.ARCHIFY_CHROME?findChrome():null;
-
-async function closeBrowser(browser) {
-  if (browser.child.exitCode === null && browser.child.signalCode === null) {
-    const exit = once(browser.child, 'exit', { signal: AbortSignal.timeout(5_000) }).catch(() => {});
-    await browser.cdp.send('Browser.close').catch(() => {});
-    await exit;
-  }
-  await browser.close();
-}
 
 test('native PR view keeps comparison chart visible and shares localized source/task interactions',{skip:chrome?false:'Set ARCHIFY_CHROME for PR browser acceptance.'},async t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-pr-browser-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -31,7 +21,7 @@ test('native PR view keeps comparison chart visible and shares localized source/
     fs.mkdirSync(path.join(root,'other'));fs.writeFileSync(path.join(root,'other/helper.mjs'),'export const helper=1;\n');
   }
   const baseSHA='a'.repeat(40),headSHA='b'.repeat(40);
-  const browser=new ChromeVisualBrowser(chrome);t.after(()=>closeBrowser(browser));
+  const browser=new ChromeVisualBrowser(chrome);t.after(()=>browser.close());
   const session=await browser.sessionPromise,send=(m,p={})=>browser.cdp.send(m,p,session);
   await send('Page.addScriptToEvaluateOnNewDocument',{source:`window.__atlasTexts=[];window.__atlasGlyphs={};const original=CanvasRenderingContext2D.prototype.fillText;CanvasRenderingContext2D.prototype.fillText=function(value,x,y){const text=String(value);window.__atlasTexts.push(text);if(['+','−','◇'].includes(text)){const p=this.getTransform().transformPoint({x,y});window.__atlasGlyphs[text]={x:p.x,y:p.y};}return original.apply(this,arguments);};`});
   const run=async expression=>{const r=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});assert.equal(r.exceptionDetails,undefined,r.exceptionDetails?.exception?.description);return r.result?.value;};
@@ -131,7 +121,7 @@ async function checkPinnedFiles(t, diagram) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-pr-files-'));
   const browser = new ChromeVisualBrowser(chrome);
   t.after(async () => {
-    await closeBrowser(browser);
+    await browser.close();
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   });
   const baseSHA = 'a'.repeat(40), headSHA = 'b'.repeat(40);

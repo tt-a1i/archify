@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
+import { checkReadLabelClip } from './helpers/edge-label-clip.mjs';
 
 const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
 const fixture = fileURLToPath(new URL('./fixtures/lifecycle-dense-exit-notes.json', import.meta.url));
@@ -78,6 +79,7 @@ test('Lifecycle notes retain their content and reading depth with readable Full-
         })) };
       })()`);
       assert.equal(read.detail, 'read');
+      await checkReadLabelClip(browser, 'cancel-2', 'inset(0px 64.5px 12px round 8px) fill-box');
       assertPrimaryLabel(read.primary);
       assert.deepEqual(read.notes.map(({ id, label, note }) => ({ id, label, note })), expected);
       for (const note of read.notes) {
@@ -110,7 +112,7 @@ test('Lifecycle notes retain their content and reading depth with readable Full-
             const inkAlpha = foreground[3] * Number(ink.fillOpacity);
             const rendered = foreground.slice(0, 3).map((c, i) => c * inkAlpha + background[i] * (1 - inkAlpha));
             const a = luminance(rendered), b = luminance(background);
-            return { id: group.dataset.edgeId, note: note.textContent,
+            return { id: group.dataset.edgeId, note: note.textContent, clip: plate.clipPath,
               label: group.querySelector('text:not([data-detail="fine"])').textContent,
               ancestors, maskOpacity: Number(plate.opacity), maskVisibility: plate.visibility, maskDisplay: plate.display,
               maskAlpha: background[3] * Number(plate.fillOpacity), inkAlpha,
@@ -130,6 +132,7 @@ test('Lifecycle notes retain their content and reading depth with readable Full-
           assert.notEqual(ancestor.display, 'none');
         }
         assert.equal(note.maskOpacity, 1);
+        assert.equal(note.clip, 'none');
         assert.equal(note.maskAlpha, 1, 'the same-group plate supplies an opaque background');
         assert.notEqual(note.maskVisibility, 'hidden');
         assert.notEqual(note.maskDisplay, 'none');
@@ -140,4 +143,60 @@ test('Lifecycle notes retain their content and reading depth with readable Full-
       }
     });
   }
+  await t.test('multiline notes collapse toward the arrow and expand in place on focus', async () => {
+    const parallel = fileURLToPath(new URL('./fixtures/lifecycle-parallel-conditions.json', import.meta.url));
+    const file = path.join(scratch, 'parallel.html');
+    execFileSync(process.execPath, [cli, 'render', 'lifecycle', parallel, file]);
+    await browser.inspect({ artifactPath: file, width: 1440, height: 1020, theme: 'dark' });
+    const { read, focused, restored } = await run(`(async () => {
+      Archify.view.reset();
+      await Archify.readerLayout.whenStable();
+      const svg = document.querySelector('.diagram-container > svg');
+      const group = svg.querySelector('g[data-edge-id="issue"]');
+      const line = svg.querySelector('path[data-edge-id="issue"]');
+      const label = group.querySelector('text');
+      const plate = group.querySelector('rect');
+      const notes = [...group.querySelectorAll('text[data-detail="fine"]')];
+      function sample() {
+        const box = plate.getBoundingClientRect();
+        const text = label.getBoundingClientRect();
+        return {
+          gap: line.getBoundingClientRect().top - text.bottom, lineHeight: text.height,
+          aligned: getComputedStyle(plate).translate === getComputedStyle(label).translate,
+          notes: notes.map(note => Number(getComputedStyle(note).opacity)),
+          lines: notes[0].querySelectorAll('tspan').length,
+          inside: notes.every(note => {
+            const rect = note.getBoundingClientRect();
+            return rect.top >= box.top && rect.bottom <= box.bottom && rect.left >= box.left && rect.right <= box.right;
+          }),
+        };
+      }
+      const read = sample();
+      svg.setAttribute('data-focus-active', '');
+      group.setAttribute('data-focus-match', '');
+      const focused = sample();
+      group.removeAttribute('data-focus-match');
+      svg.removeAttribute('data-focus-active');
+      return { read, focused, restored: sample() };
+    })()`);
+    assert.ok(read.lines > 1 && read.notes.every(opacity => opacity === 0));
+    assert.ok(read.aligned && read.gap > 0 && read.gap <= read.lineHeight);
+    assert.ok(focused.aligned && focused.inside && focused.notes.every(opacity => opacity === 1));
+    assert.ok(focused.gap > read.gap + read.lineHeight);
+    assert.deepEqual(restored, read);
+    const edit = await run(`(() => {
+      const api = Archify.directEdit;
+      api.enter();
+      const group = document.querySelector('g[data-edge-id="login"]');
+      const title = group.querySelector('text');
+      const original = group.innerHTML;
+      const lines = title.querySelectorAll('tspan').length;
+      const changed = api.applyPatch({ ...api.patch(), edges: { login: { label: 'Sign in' } } });
+      const visible = [...group.querySelectorAll('text:not([data-detail])')].map(t => t.textContent);
+      api.undo();
+      return { lines, changed, visible, restored: group.innerHTML === original };
+    })()`);
+    assert.ok(edit.lines > 1 && edit.changed && edit.restored);
+    assert.deepEqual(edit.visible, ['Sign in']);
+  });
 });

@@ -62,6 +62,18 @@ and is distributed under the SIL Open Font License 1.1. The complete license
 text is preserved in `assets/JetBrainsMono-OFL.txt` in the packaged Skill and
 in the font CSS carried by standalone HTML and SVG exports.
 
+## Excalifont
+
+Delivered Archify viewer artifacts also embed the Excalifont Regular WOFF2 font
+for the hand-drawn visual presets (`sketch`, `pastel`, `playbook`, and
+`notebook`). For characters covered by Excalifont, rendering does not depend on
+a network request or locally installed font; uncovered characters (including
+CJK) fall back to the local handwriting/system font stack. Excalifont is
+maintained at [github.com/excalidraw/excalifont](https://github.com/excalidraw/excalifont)
+by Excalidraw and distributed under the SIL Open Font License 1.1, whose
+complete text is preserved in `assets/JetBrainsMono-OFL.txt` and in the
+embedded font CSS carried by standalone HTML and SVG exports.
+
 ## Pele
 
 The explainer renders Mermaid chart fences with an unmodified subset of

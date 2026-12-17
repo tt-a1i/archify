@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { once } from 'node:events';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
@@ -14,14 +13,7 @@ test('standalone workbench keeps Atlas alongside evidence, both locales/themes a
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-standalone-browser-'));
   let browser;
   t.after(async () => {
-    if (browser) {
-      if (browser.child.exitCode === null && browser.child.signalCode === null) {
-        const exit = once(browser.child, 'exit', { signal: AbortSignal.timeout(5_000) }).catch(() => {});
-        await browser.cdp.send('Browser.close').catch(() => {});
-        await exit;
-      }
-      await browser.close();
-    }
+    await browser?.close();
     fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});
   });
   const root=path.join(dir,'repo');fs.mkdirSync(root);
@@ -220,8 +212,14 @@ test('standalone workbench keeps Atlas alongside evidence, both locales/themes a
     assert.equal(await run("!document.querySelector('.atlas-selection .selected')"), true);
     await click(`${details} .back`);
 
-    const wheel = async (selector, deltaY) => send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...await point(selector), deltaX: 0, deltaY });
-    await wheel(list, 2000);
+    const wheel = (position, deltaY) => send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...position, deltaX: 0, deltaY });
+    // Back restores the side panel. After scrolling it into view, confirm
+    // Chrome is targeting the nested list before sending the wheel gesture.
+    await wait(`document.getElementById('bauify-detail').hidden && ${readerWidthSettled}`, 'overview did not settle before scrolling');
+    const listPoint = await point(list);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...listPoint });
+    await wait(`document.querySelector('${list}').matches(':hover')`, 'pointer did not reach the module list');
+    await wheel(listPoint, 2000);
     await wait(`(() => {const e=document.querySelector('${list}'); return e.scrollTop > 0 && e.scrollHeight-e.clientHeight-e.scrollTop < 2;})()`, 'wheel scrolling did not reach the final module');
     const last = `${list} [data-module]:last-child`;
     const moduleIndex = await run(`Number(document.querySelector('${last}').dataset.module)`);
@@ -232,7 +230,7 @@ test('standalone workbench keeps Atlas alongside evidence, both locales/themes a
     assert.equal(await readModuleScroll(), bottom);
     await click('#btn-theme');
     assert.equal(await readModuleScroll(), bottom);
-    await wheel('#bauify-atlas canvas', -180);
+    await wheel(await point('#bauify-atlas canvas'), -180);
     await wait(drawSettled, 'sector zoom did not settle');
     const sector = () => run(`atlasArcs[${moduleIndex}].end - atlasArcs[${moduleIndex}].start`);
     const zoom = await sector();

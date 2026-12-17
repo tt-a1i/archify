@@ -1,11 +1,12 @@
 // Self-bootstrap: extract the archify/ renderer package itself. These checks are
 // the first half of the M1 acceptance gate (the second half is the module graph).
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { ARCHIFY_AVAILABLE, ARCHIFY_PACKAGE, runExtract } from './helpers.mjs';
+import { ARCHIFY_AVAILABLE, ARCHIFY_PACKAGE, EXTRACT_RUNNER, MODULE_ROOT } from './helpers.mjs';
 import { schemaErrors } from '../extract/shared/schema.mjs';
 
 const ARCHIFY = ARCHIFY_PACKAGE;
@@ -26,17 +27,24 @@ function edges(facts, from) {
   return facts.imports.filter((i) => i.from === from && i.resolved).map((i) => i.to).sort();
 }
 
-test('extract: archify/ self-bootstrap is deterministic and preserves known imports and roles', { skip: SKIP }, (t) => {
+test('extract: archify/ self-bootstrap is deterministic and preserves known imports and roles', { skip: SKIP }, async (t) => {
   const { config, output } = workspace(t);
   const OUT_A = output('facts-a.json');
   const OUT_B = output('facts-b.json');
-  // Full renderer-package extraction needs a wider budget on shared CI runners.
-  const first = runExtract([ARCHIFY, '--language', 'ts', '--config', config, '--out', OUT_A], process.env, 60000);
+  // Both captures read the same checkout but have independent processes and
+  // outputs. Wait for both children before releasing the temporary workspace.
+  const capture = out => new Promise(resolve => {
+    execFile(process.execPath, [EXTRACT_RUNNER, ARCHIFY, '--language', 'ts', '--config', config, '--out', out],
+      { cwd: MODULE_ROOT, timeout: 60000 }, (error, stdout, stderr) => {
+        resolve({ status: error ? error.code : 0, stdout, stderr, error });
+      });
+  });
+  const [first, second] = await Promise.all([capture(OUT_A), capture(OUT_B)]);
   assert.equal(first.status, 0, `${first.stdout || ''}${first.stderr || ''}${first.error?.message || ''}`);
-  const second = runExtract([ARCHIFY, '--language', 'ts', '--config', config, '--out', OUT_B], process.env, 60000);
   assert.equal(second.status, 0, `${second.stdout || ''}${second.stderr || ''}${second.error?.message || ''}`);
-  assert.equal(fs.readFileSync(OUT_A, 'utf8'), fs.readFileSync(OUT_B, 'utf8'));
-  const facts = JSON.parse(fs.readFileSync(OUT_A, 'utf8'));
+  const text = fs.readFileSync(OUT_A, 'utf8');
+  assert.equal(text, fs.readFileSync(OUT_B, 'utf8'));
+  const facts = JSON.parse(text);
   assert.deepEqual(schemaErrors('raw-facts', facts), []);
   assert.equal(facts.unresolved.unknown, 0, 'every path-like import inside archify/ must resolve');
   assert.equal(facts.repository.sourceKind, 'working-tree');

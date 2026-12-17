@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { once } from 'node:events';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { renderFixture } from './helpers/cli.mjs';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
@@ -36,26 +35,19 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     const input = path.join(scratch, mode + '.json');
     fs.writeFileSync(input, JSON.stringify(doc));
     files[mode] = path.join(scratch, mode + '.html');
-    execFileSync(process.execPath, [path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`), input, files[mode]]);
+    await renderFixture(mode, input, files[mode]);
     if (mode === 'tree') {
       doc.nodes.find(n=>n.id==='orders').collapsed=true;
       fs.writeFileSync(input, JSON.stringify(doc));
       files.treeCollapsed = path.join(scratch, 'tree-collapsed.html');
-      execFileSync(process.execPath, [path.join(skillRoot, 'renderers/tree/render-tree.mjs'), input, files.treeCollapsed]);
+      await renderFixture(mode, input, files.treeCollapsed);
     }
   }
   // Old standalone static HTML still has an inert Governor. New renders default to motion.
   files.static = path.join(scratch, 'static.html');
   fs.writeFileSync(files.static, fs.readFileSync(files.architecture, 'utf8').replace(' data-animation="trace"', ''));
   const browser = new ChromeVisualBrowser(chrome);
-  t.after(async () => {
-    if (browser.child.exitCode === null && browser.child.signalCode === null) {
-      const exited = once(browser.child, 'exit', { signal: AbortSignal.timeout(5000) }).catch(() => {});
-      await Promise.race([browser.cdp.send('Browser.close').catch(() => {}), exited]);
-      await exited;
-    }
-    await browser.close();
-  });
+  t.after(() => browser.close());
   await browser.sessionPromise;
   let session;
   let browserContextId;
@@ -207,8 +199,12 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
               overlays.every(o=>o.style.getPropertyValue('--flow-delay')!=='');
           }),
           nodeAnims:Array.from(document.querySelectorAll('[data-animate="node"]'), e=>e.getAnimations().map(a=>a.animationName))})`);
+        // The head rests at zero between relays. A busy renderer can finish
+        // the geometry probe above after landing, so sample during travel.
         const movement = await run(`(async () => {
-          const flow=document.querySelector('.ambient-flow-head'), before=parseFloat(getComputedStyle(flow).strokeDashoffset), start=performance.now();
+          const flow=document.querySelector('.ambient-flow-head');
+          await motionWait(()=>parseFloat(getComputedStyle(flow).strokeDashoffset)>0);
+          const before=parseFloat(getComputedStyle(flow).strokeDashoffset), start=performance.now();
           await motionWait(()=>performance.now()-start>150);
           return {before,after:parseFloat(getComputedStyle(flow).strokeDashoffset)};
         })()`);
@@ -356,6 +352,76 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
     const firstTracePulse = result.pulses.find(pulse => pulse.id === 'trace');
     assert.ok(traceFrames.length && firstTracePulse.at >= traceFrames.at(-1).at - 1000 / 24 - 10,
       'the receive-only pulse starts no earlier than the final frame of its incoming message, allowing one recording frame');
+  });
+
+  // Authored plan values at 1x (cycle, first flow delays); Live CSS times are these times the default 0.55x pace.
+  const planTimes = {
+    workflow: { cycle: 8.0185, delays: [2.046] },
+    timeline: { cycle: 6.4499, delays: [] },
+    waterfall: { cycle: 6.9498, delays: [] },
+    sequence: { cycle: 11.2998, delays: [0] },
+  };
+  for (const [mode, plan] of Object.entries(planTimes)) await t.test(`${mode} Live cycle and delays are the authored plan at the default 0.55x pace`, async () => {
+    await load(mode);
+    const live = await run(`(() => {
+      const svg = document.querySelector('.diagram-container svg');
+      return { scale: Archify.motionGovernor.timeScale, planCycle: Archify.motionGovernor.sequenceRecordingPlan()?.cycle,
+        departs: [...(Archify.motionGovernor.sequenceRecordingPlan()?.edges.values() || [])].map(edge => edge.depart),
+        cycle: parseFloat(svg.style.getPropertyValue('--flow-cycle')),
+        chrome: parseFloat(document.documentElement.style.getPropertyValue('--flow-cycle-chrome')),
+        delays: [...svg.querySelectorAll('[style*="--flow-delay"]')].map(el => parseFloat(el.style.getPropertyValue('--flow-delay'))) };
+    })()`);
+    assert.ok(Math.abs(live.scale - 1 / 0.55) < 1e-9);
+    const near = (actual, expected) => assert.ok(Math.abs(actual - expected * live.scale) <= 0.003, `${actual} should be ${expected} x ${live.scale}`);
+    near(live.cycle, plan.cycle);
+    near(live.chrome, plan.cycle);
+    if (mode === 'sequence') near(live.cycle, live.planCycle);
+    assert.ok(live.delays.length >= plan.delays.length);
+    plan.delays.forEach((delay, index) => near(live.delays[index], delay));
+    if (mode === 'sequence') {
+      assert.ok(live.departs.some(depart => depart > 0.1), 'fixture has a non-zero authored departure');
+      for (const depart of live.departs) assert.ok(live.delays.some(delay => Math.abs(delay - depart * live.scale) <= 0.003), `a --flow-delay should be ${depart} x ${live.scale}`);
+    }
+  });
+
+  await t.test('a default Sequence WebM lasts the scaled cycle and an explicit duration stays exact', async () => {
+    await load('sequence');
+    await run(`(() => {
+      window.recordings = { scaled: Archify.motionGovernor.sequenceRecordingPlan().cycle * Archify.motionGovernor.timeScale * 1000 };
+      const time = async (name, options) => { const started = performance.now(); await Archify.motion.recordWebm(options); recordings[name] = performance.now() - started; };
+      time('explicit', { fps: 24, duration: 2000 }).then(() => time('byDefault', { fps: 24 })).catch(error => { recordings.error = String(error); });
+    })()`);
+    const lengths = await (async () => {
+      for (let waited = 0; waited < 40000; waited += 250) {
+        const value = await run('window.recordings');
+        assert.equal(value.error, undefined);
+        if (value.byDefault !== undefined) return value;
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      assert.fail('default Sequence WebM did not finish');
+    })();
+    assert.ok(lengths.byDefault >= lengths.scaled && lengths.byDefault < lengths.scaled + 2200, `default capture ${lengths.byDefault} ms vs scaled cycle ${lengths.scaled} ms`);
+    assert.ok(lengths.explicit >= 2000 && lengths.explicit < 4200, `explicit capture ${lengths.explicit} ms`);
+  });
+
+  await t.test('a default non-Sequence WebM lasts the 6 s default times the pace', async () => {
+    await load('workflow');
+    await run(`(() => {
+      window.recordings = { scale: Archify.motionGovernor.timeScale };
+      const started = performance.now();
+      Archify.motion.recordWebm({ fps: 24 }).then(() => { recordings.byDefault = performance.now() - started; }).catch(error => { recordings.error = String(error); });
+    })()`);
+    const lengths = await (async () => {
+      for (let waited = 0; waited < 40000; waited += 250) {
+        const value = await run('window.recordings');
+        assert.equal(value.error, undefined);
+        if (value.byDefault !== undefined) return value;
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      assert.fail('default WebM did not finish');
+    })();
+    const expected = 6000 * lengths.scale;
+    assert.ok(lengths.byDefault >= expected && lengths.byDefault < expected + 2200, `default capture ${lengths.byDefault} ms vs ${expected} ms`);
   });
 
   await t.test('settled Live node glow preserves Classic card depth across themes', async () => {

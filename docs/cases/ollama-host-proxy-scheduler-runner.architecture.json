@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Ollama: Host Guard, Cloud Proxy, Scheduler & llama-server",
+    "subtitle": "ollama/ollama @ 41f5fe1 · fixed-commit static host guard, :cloud passthrough, Ed25519 auth & runner map",
+    "output": "docs/cases/ollama-host-proxy-scheduler-runner.architecture.html",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/ollama/ollama",
+      "revision": "41f5fe100f885aee7cf57b4b88292525d1e1739a"
+    }
+  },
+  "components": [
+    {
+      "id": "ingress_guard",
+      "type": "frontend",
+      "label": "Host Bind, CORS & Rebind Guard",
+      "sublabel": "Default 127.0.0.1:11434 · Host check skips non-loopback bind",
+      "pos": [40, 120],
+      "size": [275, 96],
+      "tag": "ingress gate",
+      "sources": [
+        { "path": "envconfig/config.go", "line": 22, "label": "Default OLLAMA_HOST binds 127.0.0.1:11434" },
+        { "path": "envconfig/config.go", "line": 86, "label": "AllowedOrigins appends localhost & webview" },
+        { "path": "server/routes.go", "line": 2355, "label": "Host check skips non-loopback listeners" }
+      ]
+    },
+    {
+      "id": "ed25519_auth",
+      "type": "security",
+      "label": "Registry & Ed25519 Auth Signer",
+      "sublabel": "Same-origin realm check · ts + 16B nonce · ~/.ollama/id_ed25519",
+      "pos": [40, 390],
+      "size": [275, 96],
+      "tag": "Ed25519 key",
+      "sources": [
+        { "path": "server/auth.go", "line": 28, "label": "Build challenge URL with ts + 16-byte nonce" },
+        { "path": "server/auth.go", "line": 53, "label": "Reject cross-origin realm host mismatch" },
+        { "path": "auth/auth.go", "line": 53, "label": "Sign requests with ~/.ollama/id_ed25519" }
+      ]
+    },
+    {
+      "id": "route_dispatch",
+      "type": "backend",
+      "label": "Multi-Protocol API Router",
+      "sublabel": "/api/*, OpenAI /v1/* & Anthropic /v1/messages · web_search local",
+      "pos": [520, 120],
+      "size": [275, 96],
+      "tag": "Gin router",
+      "sources": [
+        { "path": "server/routes.go", "line": 2393, "label": "CORS wildcard/extensions + allowedHosts" },
+        { "path": "server/routes.go", "line": 2468, "label": "Native /api, OpenAI /v1 & Anthropic routes" },
+        { "path": "server/cloud_proxy.go", "line": 128, "label": "Keep web_search on local compat orchestrator" }
+      ]
+    },
+    {
+      "id": "cloud_proxy",
+      "type": "security",
+      "label": "Cloud Passthrough & Header Strip",
+      "sublabel": "zstd 8/20 MiB caps · strips hop-by-hop · blocks release override",
+      "pos": [520, 390],
+      "size": [275, 96],
+      "tag": ":cloud proxy",
+      "sources": [
+        { "path": "server/cloud_proxy.go", "line": 74, "label": "zstd 8 MiB mem / 20 MiB body cap & :cloud" },
+        { "path": "server/cloud_proxy.go", "line": 438, "label": "Block non-loopback cloud override in release" },
+        { "path": "server/cloud_proxy.go", "line": 494, "label": "Strip hop-by-hop & Connection-token headers" }
+      ]
+    },
+    {
+      "id": "gpu_scheduler",
+      "type": "backend",
+      "label": "VRAM Scheduler & OOM Eviction",
+      "sublabel": "ErrMaxQueue cap · serialized loads · 1-shot evictAllAndWait",
+      "pos": [1000, 120],
+      "size": [275, 96],
+      "tag": "load queue",
+      "sources": [
+        { "path": "server/sched.go", "line": 234, "label": "Reuse loaded runner or fail fast ErrMaxQueue" },
+        { "path": "server/sched.go", "line": 286, "label": "Serialize model loads & enforce maxRunners" },
+        { "path": "server/sched.go", "line": 377, "label": "One-shot OOM evictAllAndWait retry guard" }
+      ]
+    },
+    {
+      "id": "llama_runner",
+      "type": "security",
+      "label": "Loopback llama-server Subprocess",
+      "sublabel": "127.0.0.1 ephemeral port · trainCtx clamp · 8 MiB line · redaction",
+      "pos": [1000, 390],
+      "size": [275, 96],
+      "tag": "child process",
+      "sources": [
+        { "path": "llm/server.go", "line": 24, "label": "filteredEnv logs GPU vars & redacts secrets" },
+        { "path": "llm/server.go", "line": 107, "label": "Clamp num_ctx to trainCtx & 8 MiB line cap" },
+        { "path": "llm/llama_server.go", "line": 425, "label": "Spawn llama-server on 127.0.0.1 ephemeral" }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Listener host/CORS guard & Ed25519 challenge signing",
+      "wraps": ["ingress_guard", "ed25519_auth"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Multi-protocol router & zstd-bounded :cloud passthrough",
+      "wraps": ["route_dispatch", "cloud_proxy"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Serialized VRAM scheduler & 127.0.0.1 llama-server runner",
+      "wraps": ["gpu_scheduler", "llama_runner"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "ingress-to-router",
+      "from": "ingress_guard",
+      "to": "route_dispatch",
+      "label": "CORS & loopback Host pass",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "auth-to-proxy",
+      "from": "ed25519_auth",
+      "to": "cloud_proxy",
+      "label": "id_ed25519 outbound signature",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "router-to-proxy",
+      "from": "route_dispatch",
+      "to": "cloud_proxy",
+      "label": ":cloud model passthrough",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "router-to-scheduler",
+      "from": "route_dispatch",
+      "to": "gpu_scheduler",
+      "label": "local inference getRunner()",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "scheduler-to-runner",
+      "from": "gpu_scheduler",
+      "to": "llama_runner",
+      "label": "load / evict child runner",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "ingress-to-auth",
+      "from": "ingress_guard",
+      "to": "ed25519_auth",
+      "label": "registry pull/push auth",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "Non-loopback OLLAMA_HOST bypasses allowedHostsMiddleware",
+      "items": [
+        "routes.go:2362-2365: Host header DNS-rebinding checks run only on loopback listeners; binding 0.0.0.0 skips them with no built-in API auth",
+        "config.go:86-109 & routes.go:2399-2401: default CORS allows localhost/127.0.0.1/0.0.0.0 wildcards, webview schemes, and browser extensions"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "zstd-capped :cloud proxy & same-origin Ed25519 signing",
+      "items": [
+        "cloud_proxy.go:82-92, 470-520: caps zstd decode at 8 MiB RAM / 20 MiB body, strips hop-by-hop headers, and blocks non-loopback overrides in release mode",
+        "server/auth.go:60-62 & auth/auth.go:53-85: refuses cross-origin realm host redirects before signing with ~/.ollama/id_ed25519"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Bounded queue, one-shot OOM eviction & 127.0.0.1 llama-server",
+      "items": [
+        "sched.go:256-260, 377-387: fails fast with ErrMaxQueue when pendingReqCh fills, serializes loads, and tries evictAllAndWait() at most once on OOM",
+        "llm/llama_server.go:425-426, 1390 & llm/server.go:24-57: binds child llama-server to 127.0.0.1, enforces LoadTimeout stall checks, and redacts secret env logs"
+      ]
+    }
+  ]
+}

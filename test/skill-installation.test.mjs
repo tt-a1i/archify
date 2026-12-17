@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { stageCleanSkill } from '../scripts/stage-clean-skill.mjs';
-import { resolvePackageArchive } from '../scripts/package-archive.mjs';
+import { packageArchiveForTest } from '../scripts/package-archive.mjs';
 import { stageSkillDistribution } from '../website/scripts/stage-skill-distribution.mjs';
 
 const require = createRequire(import.meta.url);
@@ -16,11 +16,10 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const skillsPackage = require.resolve('skills/package.json');
 const skillsCli = path.join(path.dirname(skillsPackage), 'bin', 'cli.mjs');
 const [major, minor] = process.versions.node.split('.').map(Number);
-// Archify supports Node 18+, while this external installer's own minimum is 22.20.
-// Canonical Node 22 regression lanes exercise the real installer. Other Node
-// compatibility lanes run Archify's core smoke, not this installer matrix.
-const installerSkip = major > 22 || (major === 22 && minor >= 20)
-  ? false : 'skills 1.7.0 requires Node >=22.20.0';
+// Only the external Skills CLI needs Node >=22.20. Keep Archify, the
+// archive writer and installed commands on the runtime under test.
+const installerNode = major > 22 || (major === 22 && minor >= 20)
+  ? process.execPath : process.env.ARCHIFY_SKILLS_NODE || 'node';
 
 function metadata(content) {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
@@ -32,9 +31,9 @@ function metadata(content) {
   return data;
 }
 
-function extractArchive(destination) {
+function extractArchive(t, destination) {
   fs.mkdirSync(destination, { recursive: true });
-  const archive = resolvePackageArchive(repoRoot);
+  const archive = packageArchiveForTest(t, repoRoot);
   // Avoid loading the PowerShell 7 Archive module in Windows PowerShell 5.1
   // when the test process inherits PSModulePath from a pwsh parent.
   const result = process.platform === 'win32'
@@ -50,17 +49,15 @@ function extractArchive(destination) {
 test('distributed ZIP carries the same valid Skill frontmatter as source', (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-frontmatter-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-  extractArchive(tmp);
+  extractArchive(t, tmp);
   const source = fs.readFileSync(path.join(repoRoot, 'archify', 'SKILL.md'), 'utf8');
   const packaged = fs.readFileSync(path.join(tmp, 'archify', 'SKILL.md'), 'utf8');
-  assert.equal(packaged, source, 'rebuild archify.zip when Skill instructions change');
+  assert.equal(packaged, source, 'the selected ZIP must contain the current Skill instructions');
   assert.deepEqual(metadata(packaged), metadata(source));
   assert.deepEqual(metadata(packaged.replace(/\r?\n/g, '\r\n')), metadata(source));
 });
 
-test('real Skills CLI keeps source and ZIP installs scoped to the requested Skill', {
-  skip: installerSkip,
-}, async (t) => {
+test('real Skills CLI keeps source and ZIP installs scoped to the requested Skill', async (t) => {
   assert.equal(JSON.parse(fs.readFileSync(skillsPackage, 'utf8')).version, '1.7.0');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-skills-install-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -76,7 +73,7 @@ test('real Skills CLI keeps source and ZIP installs scoped to the requested Skil
     fs.mkdirSync(path.dirname(path.join(source, skill)), { recursive: true });
     fs.copyFileSync(path.join(repoRoot, skill), path.join(source, skill));
   }
-  extractArchive(archive);
+  extractArchive(t, archive);
   function environment(extra = {}) {
     const env = {
       ...process.env,
@@ -100,11 +97,19 @@ test('real Skills CLI keeps source and ZIP installs scoped to the requested Skil
     return cwd;
   }
   function invoke(sourcePath, flags, target = createTarget()) {
-    const result = spawnSync(process.execPath, [skillsCli, 'add', sourcePath, ...flags], {
-      cwd: target, encoding: 'utf8', timeout: 30_000,
-      env: environment(),
-    });
-    const output = `${result.stdout || ''}\n${result.stderr || ''}`
+    // The CLI exits immediately after listing hundreds of archive entries.
+    // A file keeps its final discovery lines from being lost in a buffered pipe.
+    const log = path.join(tmp, 'installer.log');
+    const fd = fs.openSync(log, 'w');
+    let result;
+    try {
+      result = spawnSync(installerNode, [skillsCli, 'add', sourcePath, ...flags], {
+        cwd: target, timeout: 30_000, env: environment(), stdio: ['ignore', fd, fd],
+      });
+    } finally {
+      fs.closeSync(fd);
+    }
+    const output = fs.readFileSync(log, 'utf8')
       .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '');
     assert.ifError(result.error);
     return { ...result, cwd: target, output };
@@ -235,7 +240,11 @@ test('real Skills CLI keeps source and ZIP installs scoped to the requested Skil
     assert.equal(receipt.ok, false);
     assert.equal(receipt.command, 'archify-pr');
     assert.equal(receipt.diagnostics[0].code, 'archify-pr/core-skill-missing');
-    assert.match(receipt.diagnostics[0].supportedFixes.join('\n'), /npx -y skills add tt-a1i\/archify --skill archify/);
+    const fixes = receipt.diagnostics[0].supportedFixes.join('\n');
+    assert.match(fixes, /https:\/\/archify\.si\/start#install/);
+    assert.match(fixes, /npx -y skills@latest add https:\/\/archify\.si --skill archify --copy/);
+    assert.match(fixes, /npx -y skills@latest add https:\/\/archify\.si --skill archify --global --copy/);
+    assert.doesNotMatch(fixes, /<agent>/, 'suggested repair must not emit unescaped shell redirection placeholders');
     assert.deepEqual(installedNames(cwd), ['archify-pr']);
     const text = runWrapper(cwd, 'archify-pr', ['doctor']);
     assert.notEqual(text.status, 0);

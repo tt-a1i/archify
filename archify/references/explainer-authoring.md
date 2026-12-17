@@ -201,7 +201,7 @@ For an inline diagram, edit the reported spec path; for an editable source file,
 
 ## Charts
 
-A ```` ```mermaid ```` fence draws a chart from numbers: `pie`, `xychart-beta` (bar and line), `quadrantChart`, `sankey-beta`, `radar-beta` or `venn-beta`. The page renders it to static SVG in the page theme. An optional `title="..."` becomes the caption.
+A ```` ```mermaid ```` fence draws a chart from numbers: `pie`, `xychart-beta` (bar and line), `quadrantChart`, `sankey-beta`, `radar-beta` or `venn-beta`. The page renders it to SVG in the page theme. On a pie, xy, or radar chart, hovering or focusing a legend item keeps that series bright and softens the others; hovering the series does the same. When the pointer and the keyboard are on different series, the keyboard series stays bright. A pie share label does not take the pointer. A series with no legend is left alone. Print and PNG, WebP, and JPEG export stay fully lit. An optional `title="..."` becomes the caption.
 
 ````md
 ```mermaid title="Latency before and after the release (ms)"
@@ -215,7 +215,7 @@ xychart-beta
 
 Name each series (`bar "Before" [...]`) so the chart gets a legend. Bars show their values, and a pie legend shows each value with its share. Use `xychart-beta horizontal` for ranked items or long category names. Keep axis ticks, series counts and annotations readable at phone width (~390px) without wrapping into cramped rows or clipped legends; split overloaded multi-series comparisons when labels compete for space. When numbers carry the point, such as one value jumping while others stay flat, a before/after or a share, chart them so the contrast is seen at a glance; a table under the chart adds only the words each number needs. Put the contrast in one chart, such as mean, P50 and P99 before and after.
 
-When data lives in a CSV or JSON file inside the draft directory, use `@chart type=bar|line|pie data=latency.csv x=day y=p50,p99 unit=ms title="..."`. `x` names the category column and `y` names one or more numeric series columns (pie charts use the first). CSV files need a header row; JSON files hold an array of objects. Files are read and frozen at delivery, up to 60 records for bar or line charts and 12 for pie charts. Empty numeric cells fail instead of turning into zero: supply the missing value, or remove the row and note the omission in the caption.
+When data lives in a CSV or JSON file inside the draft directory, use `@chart type=bar|line|pie data=latency.csv x=day y=p50,p99 unit=ms title="..."`. `x` names the category column and `y` names one or more numeric series columns (pie charts use the first). `series` overrides `type` for each value column. Omit `series` and every column keeps `type`. Write `orientation=horizontal`, or omit `orientation` for a vertical chart. A pie chart accepts neither argument. Long category names belong beside the bars. When a horizontal chart cannot fit every category name, that chart grows taller until the names fit. When a negative bar at the axis minimum would print its value over the category name, the names and their axis title shift left and that chart grows wider to hold them; the value-axis title stays on the numeric axis. Extremely long labels can still be clipped by the chart canvas. CSV files need a header row; JSON files hold an array of objects. Files are read and frozen at delivery, up to 60 records for bar or line charts and 12 for pie charts. Empty numeric cells fail instead of turning into zero: supply the missing value, or remove the row and note the omission in the caption.
 
 Double quotes and backslashes in category labels, series names and units display literally. Quote CSV fields that contain commas or line breaks, escaping literal double quotes as `""`; CRLF, CR or LF inside quotes stays a multi-line label rather than splitting the record. Unclosed quotes, trailing text after closing quotes, duplicate selected columns, mismatched column counts, control characters, Unicode line/paragraph separators (`U+2028`/`U+2029`; use LF), lone surrogates or whitespace-only labels fail delivery with a located diagnostic and preserve the previous output rather than silently altering labels. Ordinary leading/trailing whitespace on each label line is trimmed and tabs or repeated spaces collapse to single spaces for display without modifying the frozen source file.
 
@@ -228,7 +228,7 @@ Inline diagrams inherit the page locale unless they set their own. The Explainer
 | Directive | Header arguments | Rows |
 | --- | --- | --- |
 | `@answer` | `scope="..."`, optional `span=1..12` (exact desktop columns, like panel spans) | none |
-| `@meta` | `locale` (bundled diagram Viewer catalogs include `en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`), `quality_profile`, `style` (`clean`, `editorial`, `product`, `swiss`; readers can switch), `repo_url`, `repo_revision` | none |
+| `@meta` | `locale` (bundled diagram Viewer catalogs include `en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`, `ja`, `pt-BR`), `quality_profile`, `style` (`clean`, `editorial`, `product`, `swiss`; readers can switch), `repo_url`, `repo_revision` | none |
 | `@source <id>` | `title`, `url`, or `path` with `lines=start:end` | none |
 | `@steps` | `id` | `id | title | detail? | diagram-id? | node? | from~to? | edge-ids?` (node and route are exclusive) |
 | `@callout` | `id`, `level=note|warning|open-question`, `title` | one cell per row; rows join into paragraphs |
@@ -240,7 +240,7 @@ Inline diagrams inherit the page locale unless they set their own. The Explainer
 | `@code` | `id`, `source=<source-id>`, `language` | none |
 | `@diff` | `id`, `caption` | a following ```` ```diff ```` fence |
 | `@image` | `id`, `path`, `alt`, `caption` | none |
-| `@chart` | `type` (`bar`, `line`, `pie`), `data` (`.csv` or `.json`), `x`, `y`, `unit`, `title`, `id` | none |
+| `@chart` | `type` (`bar`, `line`, `pie`), `data` (`.csv` or `.json`), `x`, `y`, `orientation=horizontal`, `series` (one `bar` or `line` for each `y` column), `unit`, `title`, `id` | none |
 | `@<diagram type>` | `id`, `title`, `changes` | compact rows above |
 | `@diagram <type>` | `id`, `source`, `title` | none |
 

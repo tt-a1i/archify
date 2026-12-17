@@ -41,10 +41,12 @@ function render(t, doc) {
 }
 
 function route(html, id) {
-  const group = html.match(new RegExp(`<g [^>]*data-edge-id="${id}"[^>]*>([\\s\\S]*?)<\\/g>`));
+  const group = html.match(new RegExp(`<g [^>]*data-edge-id="${id}"[^>]*>`));
   assert.ok(group, `stable relationship ${id}`);
-  const points = group[1].match(/data-composition-points="([^"]+)"/)[1].split(';').map(pair => pair.split(',').map(Number));
-  return { points, markup: group[1] };
+  const markup = html.match(new RegExp(`<path [^>]*data-composition-edge-id="${id}"[^>]*>`))?.[0];
+  assert.ok(markup, `routed relationship ${id}`);
+  const points = markup.match(/data-composition-points="([^"]+)"/)[1].split(';').map(pair => pair.split(',').map(Number));
+  return { points, markup };
 }
 
 function note(html, index = 0) {
@@ -87,7 +89,9 @@ for (const quality of ['standard', 'showcase']) {
       assert.equal(points[0][1], points[1][1]);
     }
     assert.ok(route(html, 'reply').points[1][0] < route(html, 'reply').points[0][0]);
-    assert.match(route(html, 'reply').markup, /stroke-dasharray="3,5"/);
+    assert.match(route(html, 'reply').markup, /stroke-dasharray="[\d., ]+"/);
+    assert.doesNotMatch(route(html, 'reply').markup, /marker-start=/);
+    assert.match(route(html, 'internal').markup, /marker-start="url\(#edge-port-/);
   });
 }
 
@@ -252,13 +256,17 @@ test('a phase border near a return leg offers repairs that clear the entire self
   assert.equal(diagnostic.subject.path, '/segments/0/to');
   assert.equal(diagnostic.evidence.messageY, 242);
   assert.deepEqual(diagnostic.supportedFixes, [
-    'set /segments/0/to to at least 246 to leave the message above it',
-    'set /segments/0/to to at most 196 to leave the message below it',
+    'set /segments/0/to to 246 to leave the message above it',
   ]);
   for (const fix of diagnostic.supportedFixes) {
     doc.segments[0].to = Number(fix.match(/\b(\d+) to leave/)[1]);
     render(t, doc);
   }
+  doc.segments[0] = { from: 200, to: 290, label: 'Phase' };
+  const top = failure(t, doc, 'sequence/segment-message-border-run');
+  assert.deepEqual(top.supportedFixes, ['set /segments/0/from to 196 to leave the message below it']);
+  doc.segments[0].from = 196;
+  render(t, doc);
   doc.segments[0] = { from: 210, to: 244, label: 'Phase' };
   const limited = failure(t, doc, 'sequence/segment-message-border-run');
   assert.deepEqual(limited.supportedFixes, [diagnostic.supportedFixes[0]], 'omit a repair that would invert the phase');
@@ -271,10 +279,11 @@ test('a phase border repair clears other arrows beyond the self-call', t => {
   ]);
   doc.segments = [{ from: 196, to: 202, label: 'Phase' }];
   const diagnostic = failure(t, doc, 'sequence/segment-message-border-run');
-  assert.deepEqual(diagnostic.supportedFixes, [
-    'set /segments/0/to to at least 250 to leave the message above it',
-  ]);
-  doc.segments[0].to = Number(diagnostic.supportedFixes[0].match(/\b(\d+) to leave/)[1]);
+  assert.deepEqual(diagnostic.supportedFixes, [], '246 hits notify and 250 would change its phase');
+  doc.messages[1].y = 250;
+  const clear = failure(t, doc, 'sequence/segment-message-border-run');
+  assert.deepEqual(clear.supportedFixes, ['set /segments/0/to to 246 to leave the message above it']);
+  doc.segments[0].to = 246;
   render(t, doc);
 });
 
@@ -288,8 +297,8 @@ test('independent phase borders each offer a repair around a self-call', t => {
     .filter(({ code }) => code === 'sequence/segment-message-border-run');
   const repairs = borderDiagnostics();
   assert.deepEqual(repairs.map(({ subject }) => subject.path), ['/segments/0/to', '/segments/1/to']);
-  assert.ok(repairs[0].supportedFixes.includes('set /segments/0/to to at least 246 to leave the message above it'));
-  assert.ok(repairs[1].supportedFixes.includes('set /segments/1/to to at least 396 to leave the message above it'));
+  assert.ok(repairs[0].supportedFixes.includes('set /segments/0/to to 246 to leave the message above it'));
+  assert.ok(repairs[1].supportedFixes.includes('set /segments/1/to to 396 to leave the message above it'));
   doc.segments[0].to = 246;
   assert.deepEqual(borderDiagnostics().map(({ subject }) => subject.path), ['/segments/1/to']);
   doc.segments[1].to = 396;
@@ -303,7 +312,7 @@ test('a phase border repair distinguishes title collisions between phases with t
   const diagnostic = failure(t, doc, 'sequence/segment-message-border-run');
   assert.equal(diagnostic.subject.path, '/segments/2/from');
   assert.deepEqual(diagnostic.supportedFixes, [
-    'set /segments/2/from to at least 246 to leave the message above it',
+    'set /segments/2/from to 246 to leave the message above it',
   ]);
   doc.segments[2].from = 196;
   const collisions = JSON.parse(run(t, doc, 'validate').stdout).diagnostics
@@ -313,13 +322,13 @@ test('a phase border repair distinguishes title collisions between phases with t
 
 test('a phase border repair clears fractional arrow positions using the same clearance bounds', t => {
   const doc = sequence([
-    { from: 'left', to: 'left', y: 208, label: 'refresh' },
-    { from: 'middle', to: 'right', y: 254.4, label: 'notify' },
+    { from: 'left', to: 'left', y: 212.4, label: 'refresh' },
+    { from: 'middle', to: 'right', y: 265, label: 'notify' },
   ]);
-  doc.segments = [{ from: 204, to: 210, label: 'Phase' }];
+  doc.segments = [{ from: 204, to: 214, label: 'Phase' }];
   const diagnostic = failure(t, doc, 'sequence/segment-message-border-run');
   assert.deepEqual(diagnostic.supportedFixes, [
-    'set /segments/0/to to at least 258.4 to leave the message above it',
+    'set /segments/0/to to 258.4 to leave the message above it',
   ]);
   doc.segments[0].to = 258.4;
   render(t, doc);
@@ -332,7 +341,7 @@ test('a phase border repair can use a fractional gap without including the next 
   ], { meta: { viewBox: [920, 680] } });
   doc.segments = [{ from: 150, to: 241.5, label: 'First phase' }, { from: 246.75, to: 400, label: 'Next phase' }];
   const diagnostic = failure(t, doc, 'sequence/segment-message-border-run');
-  assert.equal(diagnostic.supportedFixes[0], 'set /segments/0/to to at least 246.5 to leave the message above it');
+  assert.equal(diagnostic.supportedFixes[0], 'set /segments/0/to to 246.5 to leave the message above it');
   doc.segments[0].to = 246.5;
   assert.ok(doc.segments[0].to < doc.segments[1].from && doc.segments[1].from < doc.messages[1].y);
   render(t, doc);
@@ -341,15 +350,12 @@ test('a phase border repair can use a fractional gap without including the next 
 test('a phase border repair omits a move that would overlap another phase label', t => {
   const doc = sequence([
     { from: 'left', to: 'left', y: 210, label: 'refresh' },
-    { from: 'middle', to: 'right', y: 258, label: 'notify' },
   ], { meta: { viewBox: [920, 680] } });
-  doc.segments = [{ from: 250, to: 272, label: 'First phase' }, { from: 278, to: 400, label: 'Next phase' }];
+  doc.segments = [{ from: 250, to: 261, label: 'First phase' }, { from: 264, to: 400, label: 'Next phase' }];
   const diagnostic = failure(t, doc, 'sequence/segment-message-border-run');
-  assert.deepEqual(diagnostic.supportedFixes, [
-    'set /segments/0/from to at most 206 to leave the message below it',
-  ]);
-  doc.segments[0].from = Number(diagnostic.supportedFixes[0].match(/\b(\d+) to leave/)[1]);
-  render(t, doc);
+  assert.deepEqual(diagnostic.supportedFixes, [], '256 crowds the next title and 206 would change phase membership');
+  doc.segments[0].from = 256;
+  failure(t, doc, 'sequence/segment-title-overlap');
 });
 
 test('simultaneous self-call notes fall back only when the larger text overlaps', t => {

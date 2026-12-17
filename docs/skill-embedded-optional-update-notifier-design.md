@@ -539,10 +539,10 @@ v0.1 达到以下条件后可进入小范围发布：
 
 本仓库原先由 `main:/docs` 直接发布；该模式不会等待普通 CI，因此不能承载 manifest 的发布门禁。启用本方案前，仓库管理员必须在 **Settings → Pages → Build and deployment → Source** 将来源一次性切换为 **GitHub Actions**。仓库内的 `deploy-pages` job 只在 `main` push 上运行，并显式依赖全部测试、ZIP freshness、包内 smoke 与 published-manifest 门禁；切换前不得发布新的 stable manifest。稳定版必须按以下顺序发布：
 
-1. 发布准备提交更新包版本、Changelog 与确定性 `archify.zip`，但 `docs/skill-updates/archify/stable.json` 仍保留紧邻的上一稳定版。
-2. stable tag 工作流拒绝任何已经等于或高于待发布版本的公共 manifest，然后烟测并创建带 `archify.zip` 资产的 GitHub Release。
+1. 发布准备提交更新包版本和 Changelog，根目录不再追踪 `archify.zip`， `docs/skill-updates/archify/stable.json` 仍保留紧邻的上一稳定版。
+2. stable tag 工作流拒绝任何已经等于或高于待发布版本的公共 manifest，然后从 tag 独立构建两次，逐字节比对通过后解压烟测，再将同一份 `archify.zip` 上传到 GitHub Release。
 3. Release 成功后，单独提交 manifest 跟进变更，填入该 tag 的 `archify` tree SHA、最终 Release 资产 SHA-256，以及 annotated tag 的 canonical UTC tagger time。GitHub Release `published_at` 只作为运营观测值，不进入 v0.1 运行时身份。
-4. 后续 commit 更新 `stable.json`。CI 通过 GitHub API 要求 manifest 精确等于当前 latest stable Release（不是任意历史 Release），确认目标非 draft、非 prerelease，下载其中的 `archify.zip`，并要求它逐字节等于目标 tag 根目录提交的 `archify.zip`。从首个携带确定性构建器的 v2.16.0 起，CI 还会在独立 worktree 从该 tag 重建 ZIP，并再次逐字节比较；仅历史 bootstrap v2.15.0 允许以 tagged blob 作为闭环。最后再把资产 SHA-256 与 manifest、目标 tag 的 `archify` tree 同时核对。该门禁证明的是 manifest 部署时点的 Release 资产、tagged ZIP、确定性重建结果与 manifest 一致；如果仓库尚未启用 GitHub immutable releases，资产在部署后替换不会自动触发复验，Release 页面因而可能暴露与 manifest digest 不同的字节。v0.1 将其列为发布运营残余风险：维护者不得替换已发布资产，任何资产变更都必须使用新版本、新 tag 和新 manifest；公开启用前应优先启用并验证 immutable release。发布准备阶段可暂时保留上一版，而新 Release 建立后的下一次 `main` push 必须完成 manifest 跟进，不能无限期滞后。
+4. 后续 commit 更新 `stable.json`。CI 通过 GitHub API 要求 manifest 精确等于当前 latest stable Release（不是任意历史 Release），确认目标非 draft、非 prerelease，下载其中的 `archify.zip`。CI 在独立 worktree 从 tag 确定性重建 ZIP，要求与发布资产逐字节一致。v3.3.5 及更早的版本还必须与 tag 根目录的 `archify.zip` 一致，仅 v2.15.0 免于重建。v3.3.5 之后的 tag 必须不含根目录 `archify.zip`。CI 同时核对 manifest 中的资产 SHA-256、Skill tree SHA 和 annotated tag 时间。该门禁证明的是 manifest 部署时点的资产与对应版本的发布契约一致；如果仓库尚未启用 GitHub immutable releases，资产在部署后替换不会自动触发复验，Release 页面因而可能暴露与 manifest digest 不同的字节。v0.1 将其列为发布运营残余风险：维护者不得替换已发布资产，任何资产变更都必须使用新版本、新 tag 和新 manifest；公开启用前应优先启用并验证 immutable release。发布准备阶段可暂时保留上一版，而新 Release 建立后的下一次 `main` push 必须完成 manifest 跟进，不能无限期滞后。
 5. 只有全部 CI job 成功，`deploy-pages` 才上传 `docs/` artifact 并公开新候选；部署前还会确认本次 `GITHUB_SHA` 仍是远端 `main`，因此完成较晚的旧 workflow run 不能把站点回滚。PR、失败或已过时的 `main` push 与分支发布源都没有部署路径。
 
 release identity 只允许公共 manifest 等于最新稳定版，或在稳定版发布准备窗口中暂时等于紧邻的上一稳定版；更旧版本不能借两阶段流程长期滞后。工作流失败时，公共 manifest 仍指向上一条完整 Release，不会提醒用户访问尚不存在的发布说明。

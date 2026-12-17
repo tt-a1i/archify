@@ -17,12 +17,16 @@ const descriptions = {
     en: ['Archify MCO Runtime Case — Source-backed Architecture', 'Follow output decoding, streamed answer writes, and artifact retention in the Archify diagram and pinned MCO source at 9f1a1cf. Evidence is static only.'],
     zh: ['Archify MCO 运行时案例 — 对照源码阅读架构', '想知道 MCO 怎样解码输出、流式写入答案，以及何时保留产物？打开 Archify 交互架构图，对照固定提交 9f1a1cf 的源码，查看调用运行时与报告写入器各自负责什么，并追踪关闭持久化后临时目录如何清理。文中给出源码链接和复核步骤，结论仅限该版本的静态证据。'],
   },
+  'cases/git-architecture-review': {
+    en: ['Mermaid vs draw.io vs D2 vs Archify for Git Architecture Reviews', 'Compare Mermaid, draw.io, D2, and Archify on one real GitHub PR diff: test 3 concrete review questions against pinned source code and pick the right tool.'],
+    zh: ['Mermaid、draw.io、D2 与 Archify 怎么选？用同一个 Git PR 实测', '用同一个真实 GitHub PR（pr-lens-demo#5 @ 8bcb443e）横向对比 Mermaid、draw.io、D2 与 Archify：围绕 202 响应语义、幂等锁占位与队列持久化三道可核验代码评审题，拆解四种工具在 Git 架构评审中的真实边界与选型建议。'],
+  },
   'agent-diagrams': {
     en: ['Interactive Architecture Diagram Skill for AI Agents — Archify', 'Use Archify with Claude Code, Codex, or Cursor: 10 diagram types in offline interactive HTML, source architecture diagnosis, and PR change walkthroughs.'],
-    zh: ['Claude Code 与 Codex 架构图 Skill 指南 — Archify', '用 Claude Code、Codex CLI、Cursor、OpenCode 或 GitHub Copilot 安装 Archify Skill，把自然语言、Mermaid 草稿或代码仓库快速变成 10 种离线交互 HTML 架构图、一页式解答、源码架构诊断与 PR 变更导览。'],
+    zh: ['Agent 画图工具推荐：Claude Code、Codex 开源架构图与流程图 Skill — Archify', 'Agent 画图有没有什么工具推荐？在 Claude Code、Codex CLI、Cursor 或 OpenCode 中安装开源 Archify Skill，从自然语言、Mermaid 或代码变更直接生成 10 种防重叠离线交互 HTML、本地静态架构诊断与 PR 变更图。'],
   },
   compare: {
-    en: ['Mermaid Alternatives for AI Coding Agents — Archify vs draw.io & D2', 'See how Archify compares with Mermaid, draw.io, Excalidraw, PlantUML, D2, and open-source Skills: offline interactive HTML with browser-verified layout.'],
+    en: ['Mermaid Alternatives for AI Coding Agents — Archify vs draw.io & D2', 'Compare Archify vs diagram-design, drawio-skill, Mermaid, draw.io, Excalidraw & D2: offline interactive HTML diagrams with browser-verified layout.'],
     zh: ['Mermaid 替代与 AI 架构图工具对比：Archify、draw.io、D2 与 ProcessOn', '找 Mermaid 替代或对比 AI 架构图与流程图工具？全面对照 Archify 与 Mermaid、draw.io、Excalidraw、PlantUML、D2、LikeC4、ProcessOn 及开源 Agent Skill，看何时选离线交互 HTML、手动画布或纯文本 DSL，并附真实成品。'],
   },
   index: {
@@ -49,7 +53,7 @@ const descriptions = {
 const websiteId = `${canonicalOrigin}/#website`;
 const softwareId = `${canonicalOrigin}/#software`;
 const sourceId = `${canonicalOrigin}/#source`;
-const articlePages = ['agent-diagrams', 'cases/mco-runtime', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
+const articlePages = ['agent-diagrams', 'cases/mco-runtime', 'cases/git-architecture-review', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
 const breadcrumbNames = {
   ...Object.fromEntries(taskCases.map(item => [item.page, {
     en: item.en.title.split(':')[0].replace(/ — Archify$/, ''),
@@ -61,6 +65,7 @@ const breadcrumbNames = {
   }])),
   index: { en: 'Home', zh: '首页' },
   'cases/mco-runtime': { en: 'MCO Case', zh: 'MCO 案例' },
+  'cases/git-architecture-review': { en: 'Git Review Case', zh: 'Git 评审对比' },
   'agent-diagrams': { en: 'Agent Diagrams', zh: 'Agent 画图' },
   compare: { en: 'Compare', zh: '工具对比' },
   gallery: { en: 'Proof Lab', zh: '验证作品集' },

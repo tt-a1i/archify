@@ -110,7 +110,8 @@ test('the Viewer notice docks without moving the diagram, copies offline, and su
   assertFooter(await state());
   await evaluate("document.querySelector('.header h1').textContent = 'Checkout ledger'");
   assertHeader(await state());
-  await evaluate("document.querySelector('.toolbar').style.minWidth = '650px'");
+  // Leave less than a pill's width even on systems with compact UI fonts.
+  await evaluate("document.querySelector('.toolbar').style.minWidth = '750px'");
   assertFooter(await state());
   await evaluate("document.querySelector('.toolbar').style.minWidth = ''");
   assertHeader(await state());

@@ -3,11 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
+import { renderFixture } from './helpers/cli.mjs';
 
-const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
 const chrome = process.env.ARCHIFY_CHROME ? findChrome() : null;
 
 for (const diagramType of ['architecture', 'dataflow']) {
@@ -48,7 +47,7 @@ test(`${diagramType} automatic crossover masks follow live relationship state wi
     flows: architecture.connections.map(edge => ({ ...edge, label: edge.id })),
   };
   fs.writeFileSync(input, JSON.stringify(diagramType === 'architecture' ? architecture : dataflow));
-  execFileSync(process.execPath, [path.join(skillRoot, `renderers/${diagramType}/render-${diagramType}.mjs`), input, output]);
+  await renderFixture(diagramType, input, output);
 
   const rendered = fs.readFileSync(output, 'utf8');
   const svgMarkup = rendered.match(/<svg\b[\s\S]*?<\/svg>/i)?.[0] || '';
@@ -89,7 +88,9 @@ test(`${diagramType} automatic crossover masks follow live relationship state wi
       if (expected[relation.id] != null) assert.equal(relation.edge, expected[relation.id], JSON.stringify(relation));
     }
   }
-  async function samplePairs(frames) {
+  async function samplePairs(frames, { focus = false } = {}) {
+    // Start the transition in the same browser task as the first sample.
+    // A CDP round trip can outlast the entire opacity transition under load.
     return run(`new Promise(resolve => {
       const samples = [];
       function read() {
@@ -108,6 +109,7 @@ test(`${diagramType} automatic crossover masks follow live relationship state wi
           };
         });
       }
+      if (${focus}) Archify.focus.set('left', { toggle: false, updateUrl: false });
       (function sample() {
         samples.push(read());
         if (samples.length >= ${Number(frames)}) return resolve(samples);
@@ -141,8 +143,7 @@ test(`${diagramType} automatic crossover masks follow live relationship state wi
   }))()`);
   assert.equal(liveCrossings.length, 2);
   assert.ok(liveCrossings.every(c=>c.sameLayer&&c.afterEdge&&c.underlayFirst&&c.decorative&&c.running), JSON.stringify(liveCrossings));
-  await run(`Archify.focus.set('left', { toggle: false, updateUrl: false })`);
-  const focusTransition = await samplePairs(8);
+  const focusTransition = await samplePairs(8, { focus: true });
   assertTimedPairs(focusTransition);
   assert.equal(focusTransition.some((sample) => sample.some((relation) => relation.edgeTransition)), true);
   await run(`Promise.all([...document.querySelectorAll('[data-graph-role="automatic-crossover"]')].flatMap(wrapper => wrapper.getAnimations({subtree:true})).filter(animation => animation.transitionProperty === 'opacity').map(animation => animation.finished))`, true);
