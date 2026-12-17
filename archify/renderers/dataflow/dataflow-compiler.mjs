@@ -746,8 +746,10 @@ function compileAtRows(input, geometry, compareRows = false) {
         // decisions made by the previous passes.
         if (splitCorners && (candidate.touchingTurns >= baseline.touchingTurns
           || candidate.crossings !== baseline.crossings || candidate.bends !== baseline.bends)) return;
+        const corridorChange = sharedCorridorCount(candidate) - sharedCorridorCount(baseline);
+        if (corridorChange > 0) return;
         const improved = candidate.bends < baseline.bends || candidate.crossings < baseline.crossings
-          || candidate.mergedTurns < baseline.mergedTurns;
+          || candidate.mergedTurns < baseline.mergedTurns || corridorChange < 0;
         if (exchanges && candidate.touchingTurns > baseline.touchingTurns) return;
         if (detached) {
           const next = detachedFlowLabels(candidate.routes);
@@ -764,7 +766,7 @@ function compileAtRows(input, geometry, compareRows = false) {
           let placement;
           if (crossing) {
             if (candidate.bends >= baseline.bends || candidate.touchingTurns > baseline.touchingTurns
-              || sharedCorridorCount(candidate) > sharedCorridorCount(baseline) || !clearsTurns(baseline, candidate)) return;
+              || !clearsTurns(baseline, candidate)) return;
             placement = candidate.finishLabels(detachedFlowLabels(candidate.routes, 0), crossing);
             if (detachedFlowLabels(candidate.routes, 0).size) return;
           }
@@ -776,7 +778,9 @@ function compileAtRows(input, geometry, compareRows = false) {
         if (!layoutFailure(error)) throw error;
       }
     }
-    if (baseline.contested || baseline.mergedTurns) consider();
+    // Sending to one peer and receiving from another can share a shaft
+    // without triggering the fan or round-trip checks.
+    if (baseline.contested || baseline.mergedTurns || sharedCorridorCount(baseline)) consider();
     if (baseline.crossings && baseline.bends >= 4) {
       const { channelProbe } = input;
       const prior = baseline;

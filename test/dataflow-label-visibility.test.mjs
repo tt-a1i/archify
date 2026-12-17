@@ -189,10 +189,19 @@ function sharedDestinations(fixed) {
       ['open', 'jobs', '新任务'], ['join', 'history', '有效汇报'], ['join', 'jobs', '结算结果'], ['join', 'queue', '通知载荷']]);
 }
 
+function shaftX(svg, id) {
+  const shaft = polylineSegments(flow(svg, id).points).find(({ start, end }) => start[0] === end[0]);
+  assert.ok(shaft, id);
+  return shaft.start[0];
+}
+
+function gaps(positions) {
+  const sorted = [...positions].sort((a, b) => a - b);
+  return sorted.slice(1).map((value, i) => value - sorted[i]);
+}
+
 function assertSeparateInlets(svg) {
-  const shaft = id => polylineSegments(flow(svg, id).points).find(({ start, end }) => start[0] === end[0]);
-  const log = shaft('log-join'), report = shaft('report-join');
-  assert.ok(log && report && Math.abs(log.start[0] - report.start[0]) >= 10, 'both rising shafts must be visible');
+  assert.ok(Math.abs(shaftX(svg, 'log-join') - shaftX(svg, 'report-join')) >= 10, 'both rising shafts must be visible');
   assert.doesNotMatch(captionGroup(svg, 'log-join'), /data-pill-multiline/);
 }
 
@@ -209,6 +218,18 @@ test('an automatic inlet clears a sibling with a supplied side or channel and ke
     if (pin.channelX) assert.equal(log[1][0], pin.channelX);
     assert.ok(Math.abs(log.at(-1)[1] - report.at(-1)[1]) >= 10);
   }
+});
+
+test('separating a pinned join keeps transfers to and from different workers distinct in the adjacent gap', () => {
+  const svg = captionGrid(['Input', 'Workers', 'Join'],
+    [['source', 0, 0], ['first', 1, 1], ['second', 1, 2], ['third', 1, 3], ['join', 2, 0]],
+    [['first', 'join', 'State changes'], ['second', 'join', 'Terms', { route: 'vertical-channel', channelX: 422.5 }],
+      ['third', 'join', 'Result'], ['source', 'first', 'Records'], ['second', 'source', 'Result']]);
+  const inlets = ['first-join', 'second-join', 'third-join'].map(id => shaftX(svg, id));
+  assert.equal(inlets[1], 422.5);
+  assert.ok(gaps(inlets).every(gap => gap >= 10), `join shafts at ${inlets}`);
+  const transfers = ['source-first', 'second-source'].map(id => shaftX(svg, id));
+  assert.ok(Math.abs(transfers[0] - transfers[1]) >= 10, `adjacent shafts at ${transfers}`);
 });
 
 test('automatic rows leave a single-line inlet pill and no crossings between shared destinations', () => {
@@ -279,6 +300,22 @@ test('a four-way merge centers the pipeline and keeps captions between stage bor
   const pinned = compileDataflow({ dataflow, qualityProfile: 'showcase' });
   const join = layoutReportFromSvg(pinned, 'dataflow').nodes.find(n => n.id === 'join');
   assert.equal(join.y + join.height / 2, 385);
+});
+
+test('a four-way split and join share port spacing without enlarging the workers', () => {
+  const workers = ['one', 'two', 'three', 'four'];
+  const svg = captionGrid(['Input', 'Process', 'Output'],
+    [['fork', 0], ...workers.map(id => [id, 1]), ['join', 2]],
+    workers.flatMap((id, i) => {
+      const style = i === 0 ? { variant: 'emphasis' } : {};
+      return [['fork', id, 'Raw records', style], [id, 'join', 'New records', style]];
+    }));
+  const departures = workers.map(id => flow(svg, 'fork-' + id).points[0][1]);
+  const arrivals = workers.map(id => flow(svg, id + '-join').points.at(-1)[1]);
+  assert.deepEqual(gaps(departures), gaps(arrivals));
+  assert.ok(gaps(arrivals).every(gap => gap >= 7 * 1.8), 'allow for the emphasis arrowhead');
+  const { nodes } = layoutReportFromSvg(svg, 'dataflow');
+  for (const id of workers) assert.equal(nodes.find(n => n.id === id).height, 58);
 });
 
 test('showcase uses spare space for readable titles, context and captions without widening the route', () => {
