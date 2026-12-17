@@ -4,7 +4,7 @@ export function near(a, b, gap) {
   return a.left < b.right + gap && a.right + gap > b.left && a.top < b.bottom + gap && a.bottom + gap > b.top;
 }
 
-const crossingCost = 130;
+export const crossingCost = 130;
 
 function interference(route, other) {
   // The widest exclusion is between two arrowheads. A caption can
@@ -135,13 +135,13 @@ function untangle(plan) {
   }
 }
 
-// Sometimes a third path is occupying the port an intersecting pair
-// needs. Move that neighbor only if the two new paths are better together.
+// Another path can occupy the only port that avoids a crossing or an
+// excursion outside a frame. Include the detour in the cost of staying put.
 function shiftNeighbor(edge, plan, fixed) {
   const previous = edge.choice;
   const peers = plan.filter(p => p !== edge);
   const current = price(previous, peers);
-  if (current < previous.cost + crossingCost) return;
+  if (current < edge.routes[0].cost + crossingCost) return;
   for (const { choice, clashes: [peer] } of replacements(edge, plan, fixed, 1, true).slice(0, 5)) {
     if (!peer) continue;
     const rest = peers.filter(p => p !== peer);

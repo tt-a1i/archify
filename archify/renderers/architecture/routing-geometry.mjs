@@ -37,7 +37,15 @@ export const SIDE_ORDER = ['right', 'bottom', 'left', 'top'];
 export const READABLE_PORT_GAP = 22;
 export const MIN_PARALLEL_DEPARTURE = 48;
 export const READABLE_FRAME_GAP = 12;
+export const BYPASS_CLEARANCE = 16;
 export const AUTOMATIC_PORT_CORNER_GUTTER = 16;
+
+export function clearsBypass(boxes, { from, to }, points) {
+  for (const box of boxes.values()) {
+    if (box.id !== from && box.id !== to && routeLabelDistance(points, box, BYPASS_CLEARANCE) < BYPASS_CLEARANCE) return false;
+  }
+  return true;
+}
 
 export function portLaneLimits(box, axis) {
   const [start, size] = axis ? [box.y, box.height] : [box.x, box.width];

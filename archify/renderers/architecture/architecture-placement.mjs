@@ -44,8 +44,45 @@ const borderDebtTolerance = 0.0001;
 const corridorLengthTolerance = 0.0001;
 const corridorDebtTolerance = 0.0001;
 const portDebtTolerance = 0.0001;
+const minimumLabelGap = 8;
 
 const enclosureAttemptLimit = 4;
+
+// A caption centered on an elbow can appear to belong to a neighboring
+// route. Try the middle of a complete horizontal run and then either side
+// of the midpoint, keeping the plate clear of both turns.
+function horizontalCaptionPositions(slots, label) {
+  const half = label.height / 2;
+  const baseline = label.ly - label.y - half;
+  const offset = half + 4;
+  return slots.filter(slot => slot.axis === 0).flatMap(({ low, high, start }) => {
+    const y = start[1] + baseline;
+    return [0.5, 1 / 3, 2 / 3].flatMap(fraction => {
+      const x = low + (high - low) * fraction;
+      if (Math.min(x - low, high - x) < label.width / 2 + minimumLabelGap) return [];
+      return [[x, y - offset], [x, y + offset]];
+    });
+  });
+}
+
+// Judge the same branches before and after centering the ranks. A local
+// fork can be nested in several frames or have multiple links to one peer.
+function framedFanOffset({ boxes, routes, titles }) {
+  const fans = new Map();
+  for (const { wraps } of titles.boundaries) {
+    for (const { relation: { from, to } } of routes) {
+      if (from === to || !wraps.includes(from) || !wraps.includes(to)) continue;
+      if (!fans.has(from)) fans.set(from, new Set());
+      fans.get(from).add(to);
+    }
+  }
+  const branches = [...fans].filter(([, targets]) => targets.size > 1
+    && new Set([...targets].map(id => boxes.get(id).cx)).size === 1);
+  return placement => branches.reduce((sum, [hub, targets]) => {
+    const centers = [...targets].map(id => placement.get(id).cy);
+    return sum + Math.abs(placement.get(hub).cy - (Math.min(...centers) + Math.max(...centers)) / 2);
+  }, 0);
+}
 
 export function createPlacementPasses({
   auto, arch, connections, largeScene, preservesDirectedColumns, validatesCandidateScene,
@@ -733,13 +770,78 @@ export function createPlacementPasses({
       }
       routeBounds[1] = Math.min(routeBounds[1], bottom);
     }
-    sceneRouter.repairFinishedRoutes(routeBounds, borders, acceptRoutes, { tryIncidentRepairs });
+    sceneRouter.repairFinishedRoutes(routeBounds, borders, acceptRoutes, {
+      tryIncidentRepairs, checkBypasses: tryIncidentRepairs && inferredStructure,
+    });
+    if (tryIncidentRepairs && inferredStructure) {
+      const improved = spaceCaptions(current, boxes, borders);
+      if (improved !== current && candidateLabelCheck(current)(improved)) return improved;
+    }
     return current;
+  }
+
+  // Keep a caption beside its straight shaft when looking for a roomier
+  // slot. Once ports settle, include the actual frame rims in the check.
+  function spaceCaptions(scene, cards, borders = [], overhangs) {
+    const clear = rect => !cards.some(card => rectsOverlap(rect, card, 10))
+      && !borders.some(border => segmentRectClearanceWithin(border, rect, minimumLabelGap) < minimumLabelGap);
+    const canMove = label => overhangs?.has(label.relation) || !clear(label);
+    if (!scene.labels.some(canMove)) return scene;
+    const routes = new Map(scene.routes.map(route => [route.relation, route]));
+    return finishAutomaticLabels(scene, true, {
+      canMove, enforceSlot: true, sideOnly: true,
+      preferredPositions: overhangs && (label => horizontalCaptionPositions(overhangs.get(label.relation) ?? [], label)),
+      requiresSlot: label => {
+        const route = routes.get(label.relation);
+        const slots = overhangs?.get(label.relation);
+        if (slots) return clear(label) && slots.some(slot => labelFitsShaft(label, slot));
+        return clear(label) && (route.points.length !== 2 || labelBesideStraightShaft(route, label));
+      },
+    });
+  }
+
+  // Attach overhanging captions only after selecting the route plan. Shifting
+  // one across a bend in a trial can displace a crossing-free placement.
+  function attachCaptions(finished) {
+    const { next: scene, candidate } = finished;
+    if (!scene.labels.length) return finished;
+    const labels = new Map(scene.labels.map(label => [label.relation, label]));
+    const overhangs = new Map();
+    for (const { relation, points } of scene.routes) {
+      const label = labels.get(relation);
+      if (!label || points.length <= 2) continue;
+      const slots = labelShaftSlots(points, label);
+      if (slots.length && !slots.some(slot => labelFitsShaft(label, slot))) overhangs.set(relation, slots);
+    }
+    const borders = forRouting(scene.titles.boundaries).flatMap(frameBorderSegments);
+    const next = spaceCaptions(scene, [...scene.boxes.values()], borders, overhangs);
+    return next !== scene && candidateLabelCheck(scene)(next) && validatesCandidateScene(next, candidate)
+      ? { next, candidate } : finished;
   }
 
   function candidateLabelCheck(scene, measure = drawnLabelProblems) {
     let baseline;
     return next => preservesLabels(baseline ??= measure(scene), measure(next));
+  }
+
+  // A frame divides the gap between cards into separate caption slots.
+  // Compact only if the labels crossing its rim can still fit on one side.
+  function compactionLabelCheck(scene, measure) {
+    const check = candidateLabelCheck(scene, measure);
+    if (!inferredStructure || !scene.titles.boundaries.length) return check;
+    const clear = (label, cards) => !cards.some(card => rectsOverlap(label, card, minimumLabelGap));
+    const cards = [...scene.boxes.values()];
+    const preserve = new Set(scene.labels.filter(label => clear(label, cards)
+      && scene.titles.boundaries.some(({ wraps }) => wraps.includes(label.relation.from) !== wraps.includes(label.relation.to)))
+      .map(label => label.relation));
+    return next => {
+      if (!check(next)) return false;
+      const moved = [...next.boxes.values()];
+      const fits = label => !preserve.has(label.relation) || clear(label, moved);
+      if (next.labels.every(fits)) return true;
+      const improved = spaceCaptions(next, moved);
+      return improved.labels.every(fits) && check(improved);
+    };
   }
 
   function evaluateCandidateScene(boxes, {
@@ -845,7 +947,7 @@ export function createPlacementPasses({
     let best = initial;
     let bestRouter;
     let score = [pairs.length, baseline.routesOverSuggestedBends, before.length];
-    const checkLabels = candidateLabelCheck(initial, labelProblems);
+    const checkLabels = compactionLabelCheck(initial, labelProblems);
     // Keep a separate routing allowance for small framed scenes.
     // Moving the last card out of the first row can leave that entire
     // row empty. Reclaim the space before routing and checking the move.
@@ -957,7 +1059,7 @@ export function createPlacementPasses({
     const labels = new Map(initial.labels.map(label => [label.relation, label]));
     const labelSlots = new Set(initial.routes.filter(route => labelBesideStraightShaft(route, labels.get(route.relation)))
       .map(route => route.relation));
-    const checkLabels = candidateLabelCheck(initial);
+    const checkLabels = compactionLabelCheck(initial);
     for (const { boxes: moved, junction, sideFor } of proposals) {
       const originalBounds = boundsFor(moved);
       // Keep the left inset unless it has at least another margin of unused space.
@@ -1207,14 +1309,26 @@ export function createPlacementPasses({
   function balanceFanOutPlacement(initial, ordinary) {
     const balancedFanOutWidth = 1060;
     const leadingVoidPrecision = 1000;
-    if (!state.automaticComposition || !whollyInferred || initial.titles.boundaries.length || components.size > 16
+    if (!state.automaticComposition || !whollyInferred || components.size > 16
         || connections.some(conn => conn.fromSide !== undefined || conn.toSide !== undefined)) return ordinary;
+    // A spine through the first or last local branch leaves a corner empty
+    // and sends longer links through that branch's row. Compare the whole
+    // incoming chain and its external peers on a centered set of ranks.
+    const frames = initial.titles.boundaries;
+    if (frames.length && !inferredStructure) return ordinary;
+    const offset = framedFanOffset(initial);
+    const initialOffset = offset(initial.boxes);
+    if (frames.length && !initialOffset) return ordinary;
     const pairs = measuredCrossingPairs(initial.routes);
     const initialImbalance = compositionImbalance(initial);
-    if (!initialImbalance.score && pairs.length < 2) return ordinary;
+    if (!initialOffset && !initialImbalance.score && pairs.length < 2) return ordinary;
     const positions = automaticComponentPositions(placementInput, undefined, { balanceFanOut: true });
-    const boxes = new Map(sizedComponents.map(([component, size]) =>
+    let boxes = new Map(sizedComponents.map(([component, size]) =>
       [component.id, measureComponent(component, size, positions)]));
+    if (frames.length) {
+      boxes = refitBoxesToMargin(boxes, boundsFor(boxes), { margin: placementOrigin(initial.boxes, frames) });
+      if (offset(boxes) >= initialOffset || frameConflicts(boxes, boundsFor(boxes))) return ordinary;
+    }
     if ([...boxes].every(([id, box]) => box.x === initial.boxes.get(id).x && box.y === initial.boxes.get(id).y)) {
       return ordinary;
     }
@@ -1230,11 +1344,13 @@ export function createPlacementPasses({
       || (initialImbalance.leadingVoid > 0 && !imbalance.leadingVoid);
     const widthLimit = improvesBalance ? Math.max(initial.viewBox[0], balancedFanOutWidth) : initial.viewBox[0];
     const ordinaryMetrics = ordinary.crossings ? ordinary : measureCandidateScene(ordinary.next);
-    const scoreFor = ({ crossings, imbalance, avoidable, bends, spans }) =>
-      [crossings.length, imbalance.sunkenRoots, Math.round(imbalance.leadingVoid * leadingVoidPrecision), avoidable, bends, spans.length];
+    const scoreFor = ({ crossings, imbalance, avoidable, bends, spans }, scene) =>
+      [crossings.length, imbalance.sunkenRoots, Math.round(imbalance.leadingVoid * leadingVoidPrecision), avoidable,
+        offset(scene.boxes), bends, spans.length];
     if (balanced.next.viewBox[0] > widthLimit || avoidable > ordinaryMetrics.avoidable
         || exceedsRouteBudget(ordinaryMetrics.budget, budget)
-        || !betterScore(scoreFor(balanced), scoreFor(ordinaryMetrics))) return ordinary;
+        || (frames.length && balanced.next.viewBox[1] > ordinary.next.viewBox[1])
+        || !betterScore(scoreFor(balanced, balanced.next), scoreFor(ordinaryMetrics, ordinary.next))) return ordinary;
     return balanced;
   }
 
@@ -1318,6 +1434,15 @@ export function createPlacementPasses({
       const oldLabels = new Map(cur.labels.map(label => [label.relation, label]));
       const labelSlots = new Set(cur.routes.filter(route => labelBesideStraightShaft(route, oldLabels.get(route.relation)))
         .map(route => route.relation));
+      // Growing cards around their centers consumes both neighboring label
+      // slots. Re-measure the facing gaps before rerouting the wider columns.
+      if (inferredStructure && cur.labels.length) {
+        const spacing = facingLabelSpacingCandidate({
+          boxes: moved, routes: cur.routes.filter(route => route.points.length === 2),
+          labels: cur.labels, titles: { boundaries: boundsFor(moved) },
+        }, true);
+        if (spacing) moved = spacing.moved;
+      }
       const bounds = boundsFor(moved);
       if (frameEnclosures(moved, bounds).length) return null;
       const proposal = evaluateCandidateScene(moved, {
@@ -1437,6 +1562,6 @@ export function createPlacementPasses({
     simplifyFinishedComposition, candidateLabelCheck, evaluateCandidateScene, alignNearlyFacingCards,
     improveFrameLanes, reserveFacingLabelSpace, compactJunctions, reflowSmallDiagrams,
     reduceDenseCrossings, refineStructuredPlacement, balanceFanOutPlacement, harmonizeColumnWidths,
-    compactLateralSubtrees,
+    compactLateralSubtrees, attachCaptions,
   };
 }

@@ -1,6 +1,7 @@
 import { asArray, isFinitePoint, segmentIntersectsRect, rectsOverlap } from '../shared/geometry.mjs';
 import { maskCoversArrowhead } from '../shared/arrowhead.mjs';
 import { boundaryInsets } from './automatic-placement.mjs';
+import { BYPASS_CLEARANCE } from './routing-geometry.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import { fitCardText } from '../shared/text-fit.mjs';
 import { legendFootprint } from '../shared/legend.mjs';
@@ -25,6 +26,8 @@ export const layout = {
   boundaryLabelMaskHeight: 16,
   boundaryLabelRailGap: 2,
   boundaryLabelFrameInset: 4,
+  automaticTitleGap: 10,
+  nestedFrameGap: 18,
   legendH: 28,
 };
 
@@ -32,7 +35,7 @@ function boundaryLabelWidth(label, fontSize) {
   return Math.max(30, textUnits(label) * fontSize * 0.6 + 10);
 }
 
-function measureBoundaryTitle(boundary, minimumFontSize) {
+export function measureBoundaryTitle(boundary, minimumFontSize) {
   const availableWidth = Math.max(0, boundary.width - layout.boundaryLabelFrameInset * 2);
   const units = textUnits(boundary.label);
   const fitted = units > 0
@@ -45,11 +48,13 @@ function measureBoundaryTitle(boundary, minimumFontSize) {
   );
   const desiredWidth = boundaryLabelWidth(boundary.label, fontSize);
   const height = Math.max(layout.boundaryLabelMaskHeight, Math.ceil(fontSize + 7));
+  // Spend spare title-rail space above the first card without moving the
+  // frame into a neighboring lane when the desktop font floor grows.
+  const space = boundary.memberTop - boundary.y - layout.boundaryLabelFrameInset - height;
+  const gap = Math.max(layout.boundaryLabelClearance, Math.min(boundary.titleGap, space));
   return {
     x: boundary.x + layout.boundaryLabelFrameInset,
-    y: boundary.memberTop
-      - layout.boundaryLabelClearance
-      - height,
+    y: boundary.memberTop - gap - height,
     width: Math.min(availableWidth, desiredWidth),
     height,
     fontSize,
@@ -94,7 +99,7 @@ export const forRouting = boundaries => boundaries.map(boundary => ({
 }));
 
 // ---- Boundaries computed from the `wraps` id list ---------------------------
-function boundaryRect(boundary, boxes, enforcesBoundaryTitleComposition) {
+function boundaryRect(boundary, boxes, { enforcesBoundaryTitleComposition, whollyInferred, internalRoutes }) {
   const members = asArray(boundary.wraps).map((id) => boxes.get(id)).filter(Boolean);
   if (!members.length || members.some(({ x, y, width, height }) => !isFinitePoint(x, y, width, height))) return null;
   let minX = Infinity;
@@ -107,21 +112,34 @@ function boundaryRect(boundary, boxes, enforcesBoundaryTitleComposition) {
     maxX = Math.max(maxX, member.x + member.width);
     maxY = Math.max(maxY, member.y + member.height);
   }
-  const { side: pad, top: topPad, bottom } = boundaryInsets(boundary.pad, enforcesBoundaryTitleComposition);
+  const { side: pad, top, bottom } = boundaryInsets(boundary.pad, enforcesBoundaryTitleComposition);
+  // Once a bypass has a lane around an intervening card, its turns are
+  // also contents of the frame. Leave the top title rail above that lane.
+  if (internalRoutes && whollyInferred && boundary.pad === undefined) {
+    const bottomOfCards = maxY;
+    for (const { relation, points } of internalRoutes) {
+      if (!boundary.wraps.includes(relation.from) || !boundary.wraps.includes(relation.to)) continue;
+      for (const [x, y] of points.slice(1, -1)) {
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        if (y > bottomOfCards) maxY = Math.max(maxY, y, bottomOfCards + BYPASS_CLEARANCE);
+      }
+    }
+  }
   return {
     ...boundary,
     x: minX - pad,
-    y: minY - topPad,
+    y: minY - top,
     width: maxX - minX + pad * 2,
-    height: maxY - minY + topPad + bottom,
+    height: maxY - minY + top + bottom,
     memberTop: minY,
+    titleGap: whollyInferred && boundary.pad === undefined ? layout.automaticTitleGap : layout.boundaryLabelClearance,
   };
 }
 
 function containNestedBoundaryFrames(boundaries, { whollyInferred, requiresNestedBoundaryMembership }) {
   if (!whollyInferred || boundaries.length < 2) return boundaries;
-  const gap = 2 * layout.boundaryLabelFrameInset;
-  const titleSpace = layout.boundaryLabelFrameInset + layout.boundaryLabelMaskHeight + layout.boundaryLabelClearance;
   const entries = boundaries.map(boundary => ({ boundary, members: new Set(boundary.wraps) }));
   const innerFirst = [...entries].sort((a, b) => a.members.size - b.members.size);
   for (const child of innerFirst) {
@@ -133,6 +151,8 @@ function containNestedBoundaryFrames(boundaries, { whollyInferred, requiresNeste
       // Explicit padding keeps the deployment profile's existing overflow repair only.
       const autoPad = outer.pad === undefined;
       if (!autoPad && (!requiresNestedBoundaryMembership || rectContains(outer, inner))) continue;
+      const gap = autoPad ? layout.nestedFrameGap : 2 * layout.boundaryLabelFrameInset;
+      const titleSpace = layout.boundaryLabelFrameInset + layout.boundaryLabelMaskHeight + outer.titleGap;
       // Treat the child frame as content so the parent's title clears its top edge.
       const memberTop = autoPad ? Math.min(outer.memberTop, inner.y) : outer.memberTop;
       const x = Math.min(outer.x, inner.x - gap);
@@ -147,7 +167,7 @@ function containNestedBoundaryFrames(boundaries, { whollyInferred, requiresNeste
 
 export function frameBounds(frames, boxes, options) {
   const bounds = frames.map((boundary, authoredIndex) =>
-    boundaryRect({ ...boundary, authoredIndex }, boxes, options.enforcesBoundaryTitleComposition));
+    boundaryRect({ ...boundary, authoredIndex }, boxes, options));
   return containNestedBoundaryFrames(bounds.filter(Boolean), options);
 }
 
@@ -248,7 +268,6 @@ export function createBoundaryLayout({
     if (!allowBottomRail) return;
     // Wide titles sometimes cannot fit on either side of a route on the top
     // rail. Try the unused bottom inset before changing the frame's footprint.
-    // The 20px bottom inset leaves 2px on each side of a 16px title.
     const bottomRail = boundary.y + boundary.height - title.height - layout.boundaryLabelRailGap;
     const right = endOfRail - title.width;
     const bottomX = [left, (left + right) / 2, right].find(value => clear(value, bottomRail)) ?? gapOnRail(bottomRail);
@@ -334,8 +353,8 @@ export function createBoundaryLayout({
   // reads components, connections and the member-derived boundary frames (so an
   // automatic route never borrows a frame border as its corridor), never the
   // title-expanded frames or the viewBox.
-  const boundsFor = boxes => frameBounds(asArray(arch.boundaries), boxes, {
-    enforcesBoundaryTitleComposition, whollyInferred, requiresNestedBoundaryMembership,
+  const boundsFor = (boxes, internalRoutes) => frameBounds(asArray(arch.boundaries), boxes, {
+    enforcesBoundaryTitleComposition, whollyInferred, requiresNestedBoundaryMembership, internalRoutes,
   });
 
   function resolveBoundaryTitles(scene, connectionGeometry, rawBoundaries) {

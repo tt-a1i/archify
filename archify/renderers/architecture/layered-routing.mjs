@@ -1,8 +1,12 @@
 import { connectorPath } from '../shared/connector-style.mjs';
 import { hasAuthoredLabelPlacement, labelPoint } from '../shared/geometry.mjs';
-import { frameBounds } from './architecture-boundaries.mjs';
+import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
+import { frameBounds, layout, measureBoundaryTitle } from './architecture-boundaries.mjs';
 import { labelStation } from './layered-text.mjs';
-import { assignRoutes, near } from './route-exchange.mjs';
+import { assignRoutes, crossingCost, near } from './route-exchange.mjs';
+import { BYPASS_CLEARANCE } from './routing-geometry.mjs';
+
+export const stationGaps = { start: 12, tip: 20, border: 8 };
 
 function rect(left, top, right, bottom) {
   return { left, top, right, bottom };
@@ -11,11 +15,21 @@ function rect(left, top, right, bottom) {
 function obstacles(boxes, frames) {
   const cards = [...boxes.values()].map(c => rect(c.x, c.y, c.x + c.width, c.y + c.height));
   const entries = frameBounds(frames, boxes, { whollyInferred: true, enforcesBoundaryTitleComposition: true });
+  const right = Math.max(...cards.map(c => c.right)) + 60;
+  const minimumFont = minimumReadableSourceTextPx(right);
+  // The title can slide along the top rail. Price only entries that leave
+  // too little room on *both* sides, otherwise the rail stays available.
+  const titleTracks = entries.flatMap(frame => {
+    const title = measureBoundaryTitle(frame, minimumFont);
+    const space = title.width + layout.boundaryLabelFrameInset + 4;
+    return space * 2 > frame.width
+      ? [rect(frame.x + frame.width - space, title.y, frame.x + space, title.y + title.height)] : [];
+  });
   const borders = entries.flatMap(({ x, y, width, height }) => {
     const r = x + width, b = y + height;
     return [rect(x, y, x, b), rect(r, y, r, b), rect(x, y, r, y), rect(x, b, r, b)];
   });
-  return { cards, borders, right: Math.max(...cards.map(c => c.right)) + 60 };
+  return { cards, borders, frames: entries, titleTracks, right };
 }
 
 // The station travels with its path. Reserve the arrow approach and both
@@ -27,8 +41,8 @@ function stations(segments, label, obstacles, anchor) {
   function tryAt(x, y, cost) {
     const box = rect(x - width / 2, y - height / 2, x + width / 2, y + height / 2);
     if (box.left < 12 || box.right > obstacles.right || box.top < 12
-        || obstacles.cards.some(c => near(c, box, 5))
-        || obstacles.borders.some(b => near(b, box, 4))) return;
+        || obstacles.cards.some(c => near(c, box, 10))
+        || obstacles.borders.some(b => near(b, box, stationGaps.border))) return;
     box.cost = cost;
     results.push(box);
   }
@@ -43,8 +57,8 @@ function stations(segments, label, obstacles, anchor) {
   for (let i = 0; i < segments.length; i++) {
     const s = segments[i];
     const horizontal = s.top === s.bottom;
-    const start = i === 0 ? 10 : 9;
-    const end = i + 1 === segments.length ? 18 : 9;
+    const start = i === 0 ? (horizontal ? stationGaps.start : 10) : 9;
+    const end = i + 1 === segments.length ? (horizontal ? stationGaps.tip : 18) : 9;
     const half = (horizontal ? width : height) / 2;
     const low = (horizontal ? s.left : s.top) + half + (s.forward ? start : end);
     const high = (horizontal ? s.right : s.bottom) - half - (s.forward ? end : start);
@@ -52,7 +66,17 @@ function stations(segments, label, obstacles, anchor) {
     const x = horizontal ? (low + high) / 2 : s.left;
     const y = horizontal ? s.top : (low + high) / 2;
     tryAt(x, y, 0);
-    if (high - low >= 28) {
+    // A link between disjoint frames can have an open caption slot between
+    // their rims even when the midpoint of the shaft is inside one frame.
+    if (segments.length === 1 && obstacles.frames.length >= 2) {
+      const rims = obstacles.borders.filter(b => (b.left === b.right) === horizontal && near(b, s, 1))
+        .map(b => horizontal ? b.left : b.top).sort((a, b) => a - b);
+      for (let j = 1; j < rims.length; j++) {
+        const middle = (rims[j - 1] + rims[j]) / 2;
+        if (middle >= low && middle <= high) tryAt(horizontal ? middle : x, horizontal ? y : middle, 1);
+      }
+    }
+    if (high > low && (high - low >= 28 || segments.length === 1 || !results.length)) {
       tryAt(horizontal ? low : x, horizontal ? y : low, 3);
       tryAt(horizontal ? high : x, horizontal ? y : high, 3);
     }
@@ -101,6 +125,7 @@ function verticalPorts(a, b) {
 function routes(a, b, label, scene, edge) {
   const candidates = [];
   const pinned = hasAuthoredLabelPlacement(edge);
+  const shared = scene.frames.filter(f => f.wraps.includes(a.id) && f.wraps.includes(b.id));
   const dx = Math.sign(b.cx - a.cx), dy = Math.sign(b.cy - a.cy);
   const sx = a.cx + dx * a.width / 2, ex = b.cx - dx * b.width / 2;
   const sy = a.cy + dy * a.height / 2, ey = b.cy - dy * b.height / 2;
@@ -124,8 +149,10 @@ function routes(a, b, label, scene, edge) {
       s.vertical = x === u;
       s.tip = i === points.length - 1;
       for (const c of scene.cards) {
-        if (near(c, s, 10) && !(i === 1 && c.left === a.x && c.top === a.y)
-            && !(i === points.length - 1 && c.left === b.x && c.top === b.y)) return;
+        const source = c.left === a.x && c.top === a.y;
+        const target = c.left === b.x && c.top === b.y;
+        if ((i === 1 && source) || (i === points.length - 1 && target)) continue;
+        if (near(c, s, source || target ? 10 : BYPASS_CLEARANCE)) return;
       }
       for (const border of scene.borders) {
         if ((s.top === s.bottom) === (border.top === border.bottom) && near(s, border, 5)) return;
@@ -139,14 +166,21 @@ function routes(a, b, label, scene, edge) {
     const slots = stations(segments, label, scene, pinned && labelPoint(edge, points));
     if (!slots.length) return;
     const bends = points.length - 2;
-    const cost = length / 9 + bends * 12 + portCost(points[0], a) + portCost(points.at(-1), b);
+    const leavesFrame = shared.some(f => bounds.left < f.x || bounds.top < f.y
+      || bounds.right > f.x + f.width || bounds.bottom > f.y + f.height);
+    const blocksTitle = scene.titleTracks.some(t => segments.some(s => near(t, s, 2)));
+    const cost = length / 9 + bends * 12 + portCost(points[0], a) + portCost(points.at(-1), b)
+      + (leavesFrame ? 2 * crossingCost : 0) + (blocksTitle ? 12 : 0);
     candidates.push({ cost, points, segments, slots, bounds });
   }
 
   if (!dx) for (const off of xs) offer([[a.cx + off, sy], [a.cx + off, ey]]);
   if (!dy) for (const off of faces) offer([[sx, a.cy + off], [ex, b.cy + off]]);
   if (dx && dy) {
-    for (const x of xs) for (const y of faces) {
+    // A caption on the vertical leg may need more inset from the frame
+    // than the corner port provides, while leaving the central ports free.
+    const elbows = label && scene.frames.length ? [...xs, dx * Math.round(a.width / 3)] : xs;
+    for (const x of elbows) for (const y of faces) {
       offer([[a.cx + x, sy], [a.cx + x, b.cy - y], [ex, b.cy - y]]);
       offer([[sx, a.cy + y], [b.cx - x, a.cy + y], [b.cx - x, ey]]);
     }
@@ -216,7 +250,7 @@ function side(tip, next) {
   return tip[0] < next[0] ? 'right' : 'left';
 }
 
-export function routeLayers({ boxes, rows }, edges, frames) {
+export function routeLayers({ boxes, rows, stations }, edges, frames) {
   const peers = new Map([...boxes.keys()].map(id => [id, []]));
   for (const { from, to } of edges) {
     peers.get(from).push(boxes.get(to));
@@ -239,7 +273,7 @@ export function routeLayers({ boxes, rows }, edges, frames) {
   for (const edge of edges) {
     const a = boxes.get(edge.from), b = boxes.get(edge.to);
     const span = Math.abs(b.cx - a.cx) - a.width;
-    const label = labelStation(edge, span >= 142 && span < 204 ? span : 0);
+    const label = stations?.get(edge) ?? labelStation(edge, span >= 142 && span < 204 ? span : 0);
     const options = routes(a, b, label, scene, edge);
     if (!options.length) return;
     plan.push({ edge, label, routes: options });

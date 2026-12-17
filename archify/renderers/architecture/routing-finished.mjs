@@ -3,7 +3,7 @@ import {
   normalizeRoutePointsTransient, portHasCornerClearance, routeBudgetMetrics, routeHonorsEndpointSides,
 } from '../shared/geometry.mjs';
 import {
-  AUTOMATIC_PORT_CORNER_GUTTER, READABLE_FRAME_GAP, SIDE_ORDER, closeParallelRuns, facingPortCorridor,
+  AUTOMATIC_PORT_CORNER_GUTTER, BYPASS_CLEARANCE, READABLE_FRAME_GAP, SIDE_ORDER, clearsBypass, closeParallelRuns, facingPortCorridor,
   hasAuthoredRouteGeometry, outwardStub, parallelFrameRunLength, portLaneLimits, relationshipsShareEndpoint,
   routeLength, routeStrokeWidth, withCoordinate,
 } from './routing-geometry.mjs';
@@ -166,7 +166,7 @@ export function createFinishedRouteRepairs({
   // removes a counted signal or a jog, without adding bends or crossing
   // previously uncrossed pairs. A pair can exchange space before either
   // route is installed.
-  function repairFinishedRoutes(viewBox, borders, accept, { tryIncidentRepairs = true } = {}) {
+  function repairFinishedRoutes(viewBox, borders, accept, { tryIncidentRepairs = true, checkBypasses = false } = {}) {
     const entries = routedEntries();
     const movable = entry => entry.conn.from !== entry.conn.to
       && !hasAuthoredRouteGeometry(entry.conn) && !hasAuthoredLabelPlacement(entry.conn)
@@ -175,10 +175,11 @@ export function createFinishedRouteRepairs({
     const budget = entry => routeBudgetMetrics({ routedRelations: [entry] });
     const budgets = new Map(entries.map(entry => [entry.conn, budget(entry)]));
     const crossingPeers = entry => entries.filter(peer => peer !== entry && crossing(entry, peer));
+    const grazes = ({ conn, points }) => checkBypasses && !clearsBypass(components, conn, points);
     const flagged = entries.filter(entry => {
       if (!movable(entry)) return false;
       const { routesOverSuggestedBends, routesOverSuggestedStretch } = budgets.get(entry.conn);
-      return routesOverSuggestedBends || routesOverSuggestedStretch || crossingPeers(entry).length;
+      return routesOverSuggestedBends || routesOverSuggestedStretch || crossingPeers(entry).length || grazes(entry);
     });
     if (!flagged.length) return;
 
@@ -208,6 +209,7 @@ export function createFinishedRouteRepairs({
       const oldLength = routeLength(before);
       const maxPoints = slideIncident ? Math.min(4, before.length) : before.length;
       const oldJogs = jogs(before).length;
+      const grazing = grazes(entry);
       const fromBox = components.get(conn.from);
       const toBox = components.get(conn.to);
       const inferred = inferredSides(conn);
@@ -245,7 +247,7 @@ export function createFinishedRouteRepairs({
             if (pt[0] !== prev[0] && pt[1] !== prev[1]) return;
           }
         }
-        if (!joint && !crossed.size && !stretch && !(keepEndpointSides && oldJogs) && pointCount > 4) return;
+        if (!joint && !grazing && !crossed.size && !stretch && !(keepEndpointSides && oldJogs) && pointCount > 4) return;
         // Budget, jog and frame checks depend only on the normalized
         // coordinates. A duplicate fails them identically. Record the
         // first occurrence before testing its particular endpoint sides.
@@ -287,7 +289,7 @@ export function createFinishedRouteRepairs({
           removed -= 1;
         }
         const length = routeLength(points);
-        const gain = bendGain + stretchGain + removed;
+        const gain = bendGain + stretchGain + removed + Number(grazing && !grazes(next));
         const shorterJog = keepEndpointSides && jogGain > 0 && length <= oldLength + pathLengthTolerancePx;
         if (slideIncident && gain <= 0) return;
         if (!gain && ((!joint && !shorterJog) || length > oldLength + interiorSegmentPx)) return;
@@ -311,6 +313,7 @@ export function createFinishedRouteRepairs({
         const lane = first[axis];
         // Sliding a whole leg keeps the neighbouring legs perpendicular.
         const offsets = [-READABLE_FRAME_GAP, -4, 4, READABLE_FRAME_GAP];
+        if (grazing) offsets.push(-BYPASS_CLEARANCE, BYPASS_CLEARANCE);
         const cuts = [before[index - 2]?.[axis], before[index + 1][axis], ...offsets.map(offset => lane + offset)];
         for (const cut of cuts) {
           if (cut === undefined) continue;
@@ -458,7 +461,8 @@ export function createFinishedRouteRepairs({
       if (!compositions || !probes) break;
       const peers = entries.filter(peer => peer !== entry);
       const { routesOverSuggestedBends, routesOverSuggestedStretch } = budgets.get(entry.conn);
-      if (!routesOverSuggestedBends && !routesOverSuggestedStretch && !peers.some(peer => crossing(entry, peer))) continue;
+      if (!routesOverSuggestedBends && !routesOverSuggestedStretch && !grazes(entry)
+          && !peers.some(peer => crossing(entry, peer))) continue;
       const candidates = alternatives(entry, peers, maxSingleRouteProbes, false).slice(0, maxSingleRouteCompositions);
       for (const candidate of candidates) {
         if (install([candidate])) break;

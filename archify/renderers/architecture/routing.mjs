@@ -31,6 +31,7 @@ import { CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS } from '../shared/conne
 
 import {
   AUTOMATIC_PORT_CORNER_GUTTER,
+  BYPASS_CLEARANCE,
   LABEL_CLEARANCE,
   READABLE_PORT_GAP,
   SIDE_ORDER,
@@ -70,11 +71,14 @@ export {
 // Use the same architecture route preferences for rendering and placement checks.
 export function createArchitectureRouter(components, connections, {
   frames = [], fixedCanvas = false, automaticPlacement = false, acceptSimplification,
+  acceptsBypass,
   readablePorts = false, spreadLanes = false, frameClearance = 0, separateRuns = false, sideFor = null,
   portOrderFor = null, compactFanOutChannels = false, moveLoopsFromSpine = false,
   preferredCandidates, reservedSides,
 } = {}) {
   return createRouter(components, connections, {
+    acceptsBypass,
+    componentGapPx: acceptsBypass ? BYPASS_CLEARANCE : 0,
     cornerRadius: CONNECTOR_CORNER_RADIUS,
     cornerClamp: CONNECTOR_CORNER_CLAMP,
     distinctAutomaticPorts: true,
@@ -145,6 +149,8 @@ export function createArchitectureRouter(components, connections, {
  *   (its own endpoints stay at the 2-unit clearance) and falls back to the
  *   tight search only when no spaced route is accepted, so a detour does not
  *   run along a neighbouring box edge 3 units away from its border.
+ * @param {(conn: object, points: number[][]) => boolean} [options.acceptsBypass]
+ *   extra obstacle check for a complete alternative routing pass
  * @param {number} [options.minimumTerminalSegmentPx = 0] shortest first and
  *   last segment any automatic route may have, applied even with
  *   compositionFloors off: a type that rounds its corners when drawing needs
@@ -182,6 +188,7 @@ export function createRouter(components, connections = [], {
   compositionFloors = true,
   crossingFreeGridFirst = false,
   componentGapPx = 0,
+  acceptsBypass,
   minimumTerminalSegmentPx = 0,
   readabilityBottomMargin = 0,
   repairAutomaticPorts = false,
@@ -294,6 +301,7 @@ export function createRouter(components, connections = [], {
   }
 
   function routeClearsComponents(conn, points, clearance = 2, labels = state.reservedLabels, obstacles = components.values()) {
+    if (acceptsBypass && !acceptsBypass(conn, points)) return false;
     for (const component of obstacles) {
       if (component.id === conn.from || component.id === conn.to) continue;
       for (let index = 0; index < points.length - 1; index += 1) {
