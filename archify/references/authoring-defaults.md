@@ -98,11 +98,13 @@ For a schema-first ERD with more than 8 tables or 50 fields, start the complete-
 
 ## Workflow
 
-For a fresh Workflow use schema v2 and omit `meta.viewBox` so the compiler measures the real footprint. Do not add empty canvas just to satisfy a viewport ratio. Preserve supplied fixed geometry and v1 sources.
+For a fresh Workflow use schema v2 and `layout.mode: "auto"`. Supply `mainPath` when the evidence shows a clear primary route. Branch each independent exception from the step that triggers it.
+
+Let the compiler place the steps. Omit `col` and `meta.viewBox` so it can measure the real footprint. Do not add empty canvas just to satisfy a viewport ratio. Preserve supplied fixed geometry and v1 sources.
 
 Choose lanes by responsibility or meaningful phase. Keep steps in the same phase and their local exception exits in one lane where possible. Avoid one lane per step. Keep rejection, cancellation, rollback and recovery paths distinct.
 
-For an automatic [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), connect the main steps in order in the same lane and column. Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic so the compiler can space the steps and arrows.
+For a column-based [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), connect the main steps in order in the same lane and column. Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic so the compiler can space the steps and arrows.
 
 If edges conflict, check `evidence.verifiedRepair` before adding route controls. Apply the suggested edits together only if the affected positions can change.
 
@@ -110,11 +112,11 @@ In an unpinned draft, omit node `width`. A node starts at 92px and grows to fit 
 
 ## Sequence
 
-Space messages 28–36px apart, more for notes and phases. Use `variant: "return"` for confirmed replies, `dashed` for async. Draw `activations` for verified synchronous work and nested waits. Avoid uniform 60–70px steps.
+In long drafts try 28–30 units if labels fit. Widen message gaps for notes and phase boundaries. Preserve supplied times. Use `variant: "return"` for replies, `dashed` for async and `activations` for synchronous work. Shorter drafts can use 28–36px.
 
-Give every message in native JSON a numeric `y` of at least `160`. For fresh drafts try `180, 210, 240`. In compact graphs omit all message times for inference or supply them all. Use explicit times for precise phases and activations. Preserve supplied times. Give participants short role `sublabel`s where names alone are unclear.
+Give every message in native JSON a numeric `y` of at least `160`. For fresh drafts try `180, 210, 240`. Avoid uniform 60–70px steps. In compact graphs omit all message times for inference or supply them all. Use explicit times for precise phases and activations. Give participants short role `sublabel`s where names alone are unclear.
 
-For example, if the API handles a call from 180 to 270 and waits for the store from 210 to 240, use `"activations":[{"participant":"api","from":180,"to":270},{"participant":"store","from":210,"to":240}]`. Never infer lifetimes across async handoffs. Coordinate `segments` and activation bounds with the messages they cover. Leave room for phase titles and keep borders at least 4px off arrows.
+Verify replies and synchronous work, including nested waits. If the API handles a call from 180 to 270 and waits for the store from 210 to 240, use `"activations":[{"participant":"api","from":180,"to":270},{"participant":"store","from":210,"to":240}]`. Never infer lifetimes across async handoffs. Coordinate `segments` and activation bounds with the messages they cover. Leave room for phase titles and keep borders at least 4px off arrows.
 
 A note starts below its message. Before the next message sharing that space allow at least 44px for one rendered line, 55px for two or 66px for three. Check wrapping at the final lane width and clear the whole note before closing a phase. For `sequence/note-overlap`, adjust editable times and bounds together, preserving order and meaning.
 
@@ -124,9 +126,11 @@ Describe a participant's internal action in a note on its surrounding real cross
 
 ## Dataflow
 
-For a fresh Dataflow assign each node to one of 2 to 5 stages. Draw verified fallbacks, such as a failed write redirecting data to another destination.
+Omit optional `row` values on a first Dataflow draft. Give each verified contributor to a join its own labeled input. Trace bypass flows across intervening stages to check for crossings.
 
-Omit `row` for automatic placement or pin a row (0–4) for a required order. Follow the [Dataflow canvas and showcase defaults](authoring-contract.md#dataflow). Adjacent stage centres sit 215px apart and default nodes are 112px wide, leaving about 100px between them, so keep a flow label within about 17 text units, counting CJK as two, and move further detail into a card. Add dimensions or route controls for supplied geometry or a measured constraint.
+Assign each node to one of 2 to 5 stages. Pin a row (0–4) only for a required order. Draw verified fallbacks, such as a failed write redirecting data to another destination.
+
+Follow the [Dataflow canvas and showcase defaults](authoring-contract.md#dataflow). Adjacent stage centres sit 215px apart and default nodes are 112px wide, leaving about 100px between them, so keep a flow label within about 17 text units, counting CJK as two, and move further detail into a card. Add dimensions or route controls for supplied geometry or a measured constraint.
 
 Keep single-line node sublabels short, especially in the first stage, where automatic Showcase sizing allows at most 152px including padding. Prefer automatic rows or distinct `(stage, row)` slots. When repairing a label, first release optional coordinates and check that readers can still associate it with its own arrow.
 
@@ -135,6 +139,8 @@ For Dataflow lineage, work backward from every requested output to the values it
 Dataflow requires a non-empty `label` on every flow. Choose `variant` by the meaning its default legend tells the reader: omitted/`default` is ordinary data flow, `emphasis` is primary data, `security` is policy/PII, and `dashed` is async batch. Use `default` for an ordinary dependency, return or fallback; use `security` or `dashed` only when the source supports that meaning. If the user requests a different visual convention, give the affected `meta.legend.entries.<variant>.label` wording that truthfully describes every flow using that variant, following the [legend contract](authoring-contract.md#legend-contract).
 
 ## Lifecycle
+
+Choose one stateful entity with verified transition guards and meaningful terminal outcomes. Check whether recovery resumes the same attempt or starts a new attempt. Never invent retries.
 
 Use Lifecycle schema v3. List the happy path in `mainPath` and author every transition, including the main path. Keep behavior-changing guards in short transition labels.
 
@@ -146,25 +152,27 @@ If retry creates a new attempt ID, leave the old attempt’s `failed` state with
 
 ## Class
 
+For a first draft, omit `row`, `col` and `pos` on every type. Include verified method parameters and return types. Check measured member wrapping before adding rows.
+
 Show a representative contract surface, typically 4–6 core types and the members that explain their collaboration. Keep all requested types and members. Split an unreadably dense sheet into focused views when scope allows.
 
-For Class omit `meta.viewBox` and keep the grid to three columns, or four only while types stay near the 180px default width: long members grow a type toward `layout.typeMaxW` (300px), and every extra column widens the canvas and shrinks all text toward the readability floor, so add rows instead. `layout.gapX` and `layout.typeMaxW` are the width controls.
+Omit `meta.viewBox` and leave routes, sides and labels unpinned. Long members widen a type from 180px toward `layout.typeMaxW` (300px by default) before wrapping. If wrapping makes a row tall, try a larger `layout.typeMaxW` and check desktop text size. Use `layout.gapX` for horizontal spacing. Preserve supplied geometry. See [Class placement](authoring-contract.md#class).
 
 ## Tree
 
-Choose representative branches across the relevant directories. Give ambiguous files and modules short, sourced role `sublabel`s. Keep an exhaustive single-directory listing when requested.
+Choose `layout.direction` by branch breadth and measured height. If a broad outline runs several screens tall with `"right"`, compare the default `"down"` layout and check label readability.
 
-For a repository or directory Tree set `layout.direction: "right"`; keep the default `"down"` for a shallow, balanced breakdown.
+Choose representative branches across the relevant directories. Give ambiguous files and modules short, sourced role `sublabel`s. Keep an exhaustive single-directory listing when requested.
 
 ## Timeline
 
-Give a single event its own track only when the distinction matters. Preserve timestamp precision and offsets. Keep time zone notes consistent with the display zone in `meta.timezone` (UTC by default).
+Reserve a single-event track for a meaningful distinction. With few distinct timestamps, check the compressed axis and compare a narrower `layout.width`. Preserve timestamp precision and offsets.
 
-Use an explicit offset or `Z` in every event's ISO 8601 `at`. Write visible event text in `title`. When using lanes, assign every event to one. Mark recorded times `meta.evidence: "observed"` and explanatory timelines `"illustrative"`. For repository history, trace dates to the pinned history and cite the file that records the event. See [Timeline](authoring-contract.md#timeline).
+Use an explicit offset or `Z` in every event's ISO 8601 `at`. Keep time zone notes consistent with the display zone in `meta.timezone` (UTC by default). Write visible event text in `title`. When using lanes, assign every event to one. Mark recorded times `meta.evidence: "observed"` and explanatory timelines `"illustrative"`. For repository history, trace dates to the pinned history and cite the file that records the event. See [Timeline](authoring-contract.md#timeline).
 
 ## Waterfall
 
-Choose a timing window that explains where the time went across real service boundaries. Distinguish illustrative durations from measured spans.
+Prefer an end-to-end timing window with evidence of nested work or a bottleneck. Explain significant gaps in child coverage. Preserve measured spans and never infer idle time or hidden work from a gap.
 
 Supply each span's `start` and `end` or `duration` in the same `meta.unit`. Resolve parent IDs and preserve overlaps. Use `meta.evidence: "measured"` only with recorded timing. Label illustrative durations explicitly. Source structure alone cannot establish elapsed time. See [Waterfall](authoring-contract.md#waterfall).
 

@@ -471,6 +471,120 @@ test('compact success retains route-quality review signals without claiming perc
   assert.equal('visualReviewRecommendation' in uncomplicated, false);
 });
 
+test('finalize suggests releasing optional grid pins only for editable diagrams with measured route issues', () => {
+  const relationship = { from: 'a', to: 'b' };
+  const cases = [
+    {
+      type: 'dataflow', pinned: { nodes: [{ id: 'a', stage: 0, row: 0 }] }, free: { nodes: [{ id: 'a', stage: 0 }] },
+      metrics: { resolvedCrossovers: 1 }, fields: /nodes\[\]\.row/,
+      routeReview: { crossings: [{ left: relationship, right: { from: 'c', to: 'd' } }], detours: [] },
+    },
+    {
+      type: 'class', pinned: { types: [{ id: 'a', row: 0, col: 0 }] }, free: { types: [{ id: 'a' }] },
+      metrics: { routesOverSuggestedBends: 1 }, fields: /types\[\]\.row.*types\[\]\.col/,
+      routeReview: { crossings: [], detours: [{ relationship, bends: 3 }] },
+    },
+  ];
+  for (const { type, pinned, free, metrics, fields, routeReview } of cases) {
+    const review = (candidate, signals, frozen = false) => compactFinalizeReceipt({
+      ok: true, type, stages: { check: { receipt: { composition: { metrics: signals, routeReview } } } },
+    }, { candidateBytes: Buffer.from(JSON.stringify(candidate)), frozen }).visualReviewRecommendation;
+    const editable = review(pinned, metrics);
+    assert.match(editable.repair, fields);
+    assert.match(editable.repair, /relationship.*member.*source/i);
+    assert.match(editable.repair, /rerun finalize/i);
+    const frozen = review(pinned, metrics, true);
+    assert.deepEqual(frozen.affectedRoutes, editable.affectedRoutes);
+    assert.match(frozen.repair, /unchanged/);
+    assert.doesNotMatch(frozen.repair, fields);
+    assert.doesNotMatch(review(free, metrics).repair, fields);
+    if (type === 'class') assert.doesNotMatch(review({ types: [{ pos: [0, 0] }] }, metrics).repair, fields);
+    assert.match(review(pinned, { routesOverSuggestedStretch: 1 }).repair, fields);
+    assert.equal(review(pinned, {}), undefined);
+  }
+});
+
+test('finalize reports unattributed Waterfall time without editing or failing a valid trace', async t => {
+  const directory = workspace(t);
+  const input = path.join(directory, 'candidate.json');
+  const output = path.join(directory, 'diagram.html');
+  const source = JSON.stringify({
+    schema_version: 1, diagram_type: 'waterfall', meta: { title: 'Read records', evidence: 'illustrative' },
+    spans: [
+      { id: 'request', name: 'Read records', start: 0, end: 96 },
+      { id: 'close', name: 'Close', parent: 'request', start: 86, duration: 10 },
+      { id: 'read', name: 'Read', parent: 'request', start: 0, end: 40 },
+      { id: 'format', name: 'Format', parent: 'request', start: 40, duration: 12 },
+    ],
+  });
+  fs.writeFileSync(input, source);
+  const deliver = passingDelivery({ input, output, source, type: 'waterfall' });
+  const bound = { output, artifact: deliver.artifact, deliveryReceiptId: deliver.receiptId };
+  const stages = { deliver, check: passingCheck(bound), 'browser-check': passingBrowserCheck(bound) };
+  for (const frozen of [false, true]) {
+    const { exitCode, summary } = await runFinalize({
+      cliPath: '/fake/archify.mjs', type: 'waterfall', input, output, updateNotice: false,
+      env: { ARCHIFY_UPDATE_CHECK_DISABLED: '1' },
+      candidateSha256: frozen ? deliver.specification.sha256 : undefined,
+      runCommand: ({ stage }) => result(stages[stage]),
+    });
+    assert.equal(exitCode, 0);
+    assert.equal(summary.status, 'pass');
+    assert.deepEqual(summary.diagnostics, []);
+    assert.equal(summary.visualReview, 'not-requested');
+    assert.equal(fs.readFileSync(input, 'utf8'), source);
+    assert.deepEqual(JSON.parse(fs.readFileSync(summary.evidence.summaryReceipt)), summary);
+    const review = summary.timingReviewRecommendation;
+    assert.deepEqual(review.evidence, {
+      parentId: 'request', parentLabel: 'Read records', start: 52, end: 86,
+      duration: 34, parentDuration: 96, unit: 'ms', share: 34 / 96,
+    });
+    assert.match(review.reason, /35\.42%/);
+    assert.match(review.repair, /instrumentation.*unattributed time/i);
+    assert.match(review.repair, /preserve measured spans/i);
+    if (frozen) assert.match(review.repair, /unchanged/);
+  }
+});
+
+test('Waterfall review uses the largest internal gap in merged, clipped direct children and includes exactly 25%', () => {
+  const review = (children, parent = { start: 10, duration: 100 }) => {
+    const spans = [
+      { id: 'root', name: 'Batch', ...parent },
+      ...children.map((child, i) => ({ id: 'c' + i, parent: 'root', ...child })),
+    ];
+    const candidateBytes = Buffer.from(JSON.stringify({ meta: { unit: 'us', evidence: 'measured' }, spans }));
+    return compactFinalizeReceipt({ ok: true, type: 'waterfall' }, { candidateBytes }).timingReviewRecommendation;
+  };
+  const gap = review([
+    { start: 0, end: 20 }, { start: 30, end: 50 }, { start: 75, end: 120 },
+    { start: 50, status: 'incomplete' }, { start: 50, end: 75, parent: 'c1' },
+  ]);
+  assert.deepEqual(gap.evidence, {
+    parentId: 'root', parentLabel: 'Batch', start: 50, end: 75,
+    duration: 25, parentDuration: 100, unit: 'us', share: 0.25,
+  });
+  const largest = review([{ start: 10, end: 20 }, { start: 45, end: 50 }, { start: 80, end: 100 }]);
+  assert.equal(largest.evidence.duration, 30, 'a later gap can be larger than the first qualifying gap');
+  const nested = review([
+    { start: 20, end: 60 }, { parent: 'c0', start: 20, end: 30 }, { parent: 'c0', start: 40, end: 60 },
+  ]);
+  assert.equal(nested.evidence.parentId, 'c0', 'a quarter of a nested span can be less than a quarter of the trace');
+  assert.equal(nested.evidence.share, 0.25);
+  const fractional = review([{ start: 5, end: 5.2 }, { start: 5.3, end: 5.4 }], { start: 5, end: 5.4 });
+  assert.match(fractional.reason, /0\.1 us.*25(?:\.00)?%/);
+  const offset = 1e16;
+  assert.equal(review([{ start: offset, end: offset + 2 }, { start: offset + 4, end: offset + 10 }],
+    { start: offset, duration: 10 }), undefined, 'a large offset cannot turn a 20% gap into a quarter');
+  assert.equal(review([{ start: 10, end: 40 }, { start: 64.99, end: 110 }]), undefined);
+  assert.equal(review([{ start: 10, end: 80 }, { start: 15, end: 20 }, { start: 75, end: 110 }]), undefined);
+  assert.equal(review([{ start: 0, end: 5 }, { start: 45, end: 55 }, { start: 120, end: 130 }]), undefined);
+  assert.equal(review([{ start: 10, end: 20 }, { start: 80, end: 90 }], { start: 0, status: 'incomplete' }), undefined);
+  assert.equal(review([
+    { start: 10, end: 28.25 }, { start: 28.25, end: 42.5 },
+    { start: 42.5, end: 76.75 }, { start: 76.75, end: 110 },
+  ]), undefined);
+});
+
 test('compact leading-space advice preserves successful gates and optional visual review', () => {
   const leadingSpace = { occupiedTop: 181, emptyTopPx: 181, canvasHeight: 576,
     emptyTopRatio: 181 / 576, reviewSuggested: true };
