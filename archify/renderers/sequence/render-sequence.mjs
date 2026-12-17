@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { esc, renderDefinitions, renderSemanticSigil, textUnits } from '../shared/utils.mjs';
+import { markerTone, portMarkerId } from '../shared/connector-style.mjs';
 import { loadDiagramWithBrandMarks, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark, resolveNodeDrilldowns, wrapSingleChildAnchor, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
 import { duplicateDeclarationDiagnostics, throwDiagnosticError, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
@@ -37,7 +38,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
   const segmentClearCandidates = new Map();
   const LEGEND_CATALOG = [
     { kind: 'emphasis', className: 'a-emphasis', marker: 'arrowhead-emphasis', strokeWidth: 1.8 },
-    { kind: 'return', className: 'a-default', marker: 'arrowhead', dash: '3,5' },
+    { kind: 'return', className: 'a-default', marker: 'arrowhead', dash: '4,4' },
     { kind: 'security', className: 'a-security', marker: 'arrowhead-security' },
     { kind: 'dashed', className: 'a-dashed', marker: 'arrowhead-dashed' },
     { kind: 'default', className: 'a-default', marker: 'arrowhead' },
@@ -1662,7 +1663,10 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
     const { start, end } = messageGeometry(message);
     const [cls, marker] = arrowClass[message.variant || 'default'] || arrowClass.default;
     const strokeWidth = message.variant === 'emphasis' ? 1.8 : 1.4;
-    const dash = message.variant === 'return' ? ' stroke-dasharray="3,5"' : '';
+    const isReturn = message.variant === 'return';
+    const dash = isReturn ? ' stroke-dasharray="4,4"' : '';
+    const effectiveMarker = changeMarkerFor(message, marker, changeReview);
+    const startPort = isReturn ? '' : ` marker-start="url(#${portMarkerId(markerTone(effectiveMarker))})"`;
     const noteBox = noteLayout(message);
     const noteContent = noteBox?.lines.length > 1
       ? noteBox.lines.map((line, lineIndex) => `<tspan x="${noteBox.x}" dy="${lineIndex ? noteBox.lineHeight : 0}">${esc(line)}</tspan>`).join('')
@@ -1674,7 +1678,7 @@ function evaluateSequence(sequence, { reflow = false, wrap = false, discoverFixe
       : '';
     return `        <g ${focusEdgeAttrs(message.from, message.to, message.label, index, message.id)}${changeEdgeAttrs(changeReview, message)}>
 ${messageLabel(message, start, end)}
-          <path data-composition-edge-from="${esc(message.from)}" data-composition-edge-to="${esc(message.to)}"${message.id ? ` data-composition-edge-id="${esc(message.id)}"` : ''} data-composition-points="${routePointsValue([[start, message.y], [end, message.y]])}" d="M ${start} ${message.y} L ${end} ${message.y}" class="${cls}"${animateAttr(sequence.meta, 'edge', index)} stroke-width="${strokeWidth}"${dash} marker-end="url(#${changeMarkerFor(message, marker, changeReview)})"/>${noteBackdrop(message)}${note}
+          <path data-composition-edge-from="${esc(message.from)}" data-composition-edge-to="${esc(message.to)}"${message.id ? ` data-composition-edge-id="${esc(message.id)}"` : ''} data-composition-points="${routePointsValue([[start, message.y], [end, message.y]])}" d="M ${start} ${message.y} L ${end} ${message.y}" class="${cls}"${animateAttr(sequence.meta, 'edge', index)} stroke-width="${strokeWidth}" stroke-linecap="round"${dash}${startPort} marker-end="url(#${effectiveMarker})"/>${noteBackdrop(message)}${note}
         </g>`;
   }
 
@@ -1698,7 +1702,7 @@ ${messageLabel(message, start, end)}
       locale: sequence.meta.locale,
       layout: legendLayout(unfit),
       renderSwatch: (entry) => renderChangeLegendSwatch(entry)
-        || `<path d="M ${entry.x} ${entry.baseline - 3} L ${entry.x + 34} ${entry.baseline - 3}" class="${entry.className}" stroke-width="${entry.strokeWidth || 1.4}"${entry.dash ? ` stroke-dasharray="${entry.dash}"` : ''} marker-end="url(#${entry.marker})"/>`,
+        || `<path d="M ${entry.x} ${entry.baseline - 3} L ${entry.x + 34} ${entry.baseline - 3}" class="${entry.className}" stroke-width="${entry.strokeWidth || 1.4}" stroke-linecap="round"${entry.dash ? ` stroke-dasharray="${entry.dash}"` : ''} marker-end="url(#${entry.marker})"/>`,
     });
   }
 
@@ -1710,7 +1714,7 @@ ${messageLabel(message, start, end)}
     const readerFit = sequence.meta?.viewBox ? '' : ` data-reader-fit="width-first" data-reader-min-text="${detailSize}"`;
     return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" data-sequence-column-fit="${columnFit}"${reflow ? ' data-degradation-rung="3"' : wrap ? ' data-degradation-rung="1"' : ''}${readerFit} ${svgRootAttrs(sequence.meta, qualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-motion-choreography="sequence">
 ${svgAccessibleText(sequence.meta, 'sequence')}
-${renderDefinitions(changeMarkerDefinitions(changeReview))}
+${renderDefinitions(changeMarkerDefinitions(changeReview, { connector: true }), { connector: true, fixedMarkerSize: [13, 9.1] })}
 
         <!-- Background Grid -->
         <rect width="100%" height="100%" fill="url(#grid)" />
