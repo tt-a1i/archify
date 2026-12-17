@@ -3,6 +3,7 @@ import {
   alignedExitColumns, foldedCardMeasure, laneChannels, laneGrid, stepMainPath, usesNativeGridRoutes, wrapLaneRanks,
 } from './lane-channels.mjs';
 import { semanticWorkflow, canFoldWorkflow } from './semantic-placement.mjs';
+import { orderMetrics, workflowOrderFailure } from './workflow-order.mjs';
 import { CONNECTOR_CORNER_CLAMP } from '../shared/connector-style.mjs';
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
 import { changeMarkerDefinitions, changeMarkerFor } from '../shared/change-marks.mjs';
@@ -860,6 +861,21 @@ function compileWorkflowInternal({
       scene.requiredViewBox = [...scene.viewBox];
       return;
     }
+    // A bottom bypass can miss every individual swatch while sharing
+    // the legend row. Reserve the whole row below the settled tracks.
+    if (workflow.layout?.mode === 'auto' && workflowLegendEntries.length) {
+      let lowest = lastLaneBottom();
+      for (const path of pathCache.values()) {
+        for (const [, y] of path.points) lowest = Math.max(lowest, y);
+        const label = LABEL_RECT_CACHE.get(path);
+        if (label) lowest = Math.max(lowest, label.y + label.height);
+      }
+      const [title] = workflowLegendRects();
+      if (title && lowest > lastLaneBottom()) {
+        const extra = Math.max(0, Math.ceil(lowest + HARD_ROUTE_RHYTHM.interior - title.y));
+        layout.returnGap = (layout.returnGap ?? 0) + extra;
+      }
+    }
     const footprint = measuredPlanFootprint();
     const { bounds } = footprint;
     scene.requiredViewBox = footprint.requiredViewBox;
@@ -1381,7 +1397,9 @@ function foldWideRun(result, options) {
     ...options, discoverFixes: false, twoDimensional: true,
     layoutFeedback: { grid, balanceMargins: true, exitColumns: grid === 'bands' ? alignedExitColumns(workflow) : undefined },
   });
-  if (folded.ok && folded.receipt.viewBox[0] <= SUBLABEL_CANVAS_LIMIT && verifiedWorkflowPlan(folded, options)) return folded;
+  if (folded.ok && folded.receipt.viewBox[0] <= SUBLABEL_CANVAS_LIMIT
+      && !workflowOrderFailure(orderMetrics(folded.svg, workflow, folded.receipt))
+      && verifiedWorkflowPlan(folded, options)) return folded;
 }
 
 function compileWorkflowWithFeedback(options) {

@@ -609,7 +609,8 @@ function foldTerminalPhase(workflow, colXs, clearance) {
       || workflow.groups?.length || !workflow.mainPath?.length) return;
   const branch = workflow.nodes.filter(node => node.col >= phase.fromCol);
   const lane = branch[0]?.lane;
-  if (!lane || branch.some(node => node.lane !== lane || workflow.mainPath.includes(node.id))) return;
+  const mainPathIds = new Set(workflow.mainPath);
+  if (!lane || branch.some(node => node.lane !== lane || mainPathIds.has(node.id))) return;
   const index = workflow.lanes.findIndex(item => item.id === lane);
   if (index < 0) return;
   const prior = workflow.nodes.filter(node => node.col < phase.fromCol);

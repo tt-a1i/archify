@@ -828,6 +828,12 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     }
     for (let offset = 0; offset <= limit; offset += TRACK_PITCH_PX) {
       tryOffset(offset);
+      // Space a departure away from the incoming arrow. On a wide face
+      // leave the middle tracks for the handoff and its label. Fall back
+      // to the ordinary slots if the wider pair is occupied.
+      if (!offset && layout.automaticSpacing && node.id === edge.from && limit > TRACK_PITCH_PX) {
+        tryOffset(Math.min(limit, verticalSide ? HARD_ROUTE_RHYTHM.interior : 3 * TRACK_PITCH_PX));
+      }
       if (candidates.length >= 2) return candidates.slice(0, 2);
     }
     // A clear slot can lie entirely between the last pitch and the corner gutter.
