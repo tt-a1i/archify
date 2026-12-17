@@ -16115,9 +16115,33 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           }
         });
 
+        var edgeRedraw = Object.create(null);
+        Array.prototype.forEach.call(svg.querySelectorAll(&#39;path[data-edge-key]&#39;), function (edge) {
+          var key = edge.getAttribute(&#39;data-edge-key&#39;);
+          if (!key) return;
+          if (!edgeRedraw[key]) edgeRedraw[key] = { total: 0, redrawn: 0 };
+          edgeRedraw[key].total += 1;
+          if (edge.hasAttribute(&#39;data-sk-orig-d&#39;)) edgeRedraw[key].redrawn += 1;
+        });
+
         // Connector junction dots mark where a branch leaves its shared stem.
-        // The hand-drawn corners are wider, so re-seat each dot on the stem.
+        // Re-seat a dot only when every member route was actually hand-drawn;
+        // otherwise it marks geometry the sketch pass intentionally kept.
         Array.prototype.forEach.call(svg.querySelectorAll(&#39;circle[data-junction-vertex]&#39;), function (dot) {
+          var junctionKeys = (dot.getAttribute(&#39;data-junction-keys&#39;) || &#39;&#39;).split(&#39; &#39;).filter(Boolean);
+          var knownMembers = junctionKeys.length &gt; 0;
+          var memberCount = 0;
+          var redrawnCount = 0;
+          junctionKeys.forEach(function (key) {
+            var state = edgeRedraw[key];
+            if (!state || !state.total) {
+              knownMembers = false;
+              return;
+            }
+            memberCount += state.total;
+            redrawnCount += state.redrawn;
+          });
+          if (knownMembers &amp;&amp; redrawnCount !== memberCount) return;
           var vertex = (dot.getAttribute(&#39;data-junction-vertex&#39;) || &#39;&#39;).split(&#39; &#39;).map(Number);
           var back = (dot.getAttribute(&#39;data-junction-back&#39;) || &#39;&#39;).split(&#39; &#39;).map(Number);
           var limit = Number(dot.getAttribute(&#39;data-junction-limit&#39;));
@@ -37677,9 +37701,33 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           }
         });
 
+        var edgeRedraw = Object.create(null);
+        Array.prototype.forEach.call(svg.querySelectorAll(&#39;path[data-edge-key]&#39;), function (edge) {
+          var key = edge.getAttribute(&#39;data-edge-key&#39;);
+          if (!key) return;
+          if (!edgeRedraw[key]) edgeRedraw[key] = { total: 0, redrawn: 0 };
+          edgeRedraw[key].total += 1;
+          if (edge.hasAttribute(&#39;data-sk-orig-d&#39;)) edgeRedraw[key].redrawn += 1;
+        });
+
         // Connector junction dots mark where a branch leaves its shared stem.
-        // The hand-drawn corners are wider, so re-seat each dot on the stem.
+        // Re-seat a dot only when every member route was actually hand-drawn;
+        // otherwise it marks geometry the sketch pass intentionally kept.
         Array.prototype.forEach.call(svg.querySelectorAll(&#39;circle[data-junction-vertex]&#39;), function (dot) {
+          var junctionKeys = (dot.getAttribute(&#39;data-junction-keys&#39;) || &#39;&#39;).split(&#39; &#39;).filter(Boolean);
+          var knownMembers = junctionKeys.length &gt; 0;
+          var memberCount = 0;
+          var redrawnCount = 0;
+          junctionKeys.forEach(function (key) {
+            var state = edgeRedraw[key];
+            if (!state || !state.total) {
+              knownMembers = false;
+              return;
+            }
+            memberCount += state.total;
+            redrawnCount += state.redrawn;
+          });
+          if (knownMembers &amp;&amp; redrawnCount !== memberCount) return;
           var vertex = (dot.getAttribute(&#39;data-junction-vertex&#39;) || &#39;&#39;).split(&#39; &#39;).map(Number);
           var back = (dot.getAttribute(&#39;data-junction-back&#39;) || &#39;&#39;).split(&#39; &#39;).map(Number);
           var limit = Number(dot.getAttribute(&#39;data-junction-limit&#39;));
