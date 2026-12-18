@@ -347,6 +347,16 @@ function invariantGrid(columns, edges, { maxCrossings = 0, sublabels = {} } = {}
   return first;
 }
 
+function assertPillsClearFrames({ frames, labels }) {
+  for (const [edge, [x, , width]] of Object.entries(labels)) {
+    for (const { left, right } of frames) {
+      for (const border of [left, right]) {
+        assert.ok(x + width <= border - 4 || x >= border + 4, `${edge} label touches a stage border`);
+      }
+    }
+  }
+}
+
 test('a return under two converging skips leaves a straight through lane for the inner branch', () => {
   const columns = [['in', 'both', 'get'], ['write', 'read'], ['check', 'notify'], ['db', 'retry'], ['error', 'out']];
   const edges = [
@@ -443,6 +453,34 @@ test('a long input to an interior fan leaves a local bypass beside the other rec
   }
 });
 
+test('an interior fan with a shared output nests its bypass above a straight main path', () => {
+  const columns = [['a', 'b', 'c'], ['join'], ['send', 'guard'], ['read', 'audit'], ['main', 'both', 'copy']];
+  const edges = [
+    ['a', 'join', 'emphasis'], ['b', 'join'], ['c', 'join'], ['join', 'send', 'emphasis'], ['b', 'guard'],
+    ['guard', 'read'], ['guard', 'audit'], ['send', 'read', 'emphasis'], ['send', 'audit'],
+    ['read', 'main', 'emphasis'], ['read', 'both'], ['audit', 'both'], ['read', 'copy'],
+  ].map(([a, b, variant]) => [a, b, 'Records', { variant }]);
+  const grid = invariantGrid(columns, edges);
+  assertPillsClearFrames(grid);
+  const main = ['a>join', 'join>send', 'send>read', 'read>main'].flatMap(key => grid.lines[key]);
+  assert.equal(new Set(main.map(([, y]) => y)).size, 1);
+  assert.ok(grid.viewBox[1] <= 518, 'use the three input rows');
+});
+
+test('a two-row fan turns inside the receiving stage before a downstream split', () => {
+  const columns = [['a', 'b'], ['check', 'load'], ['reject', 'send'], ['sink', 'feed'], ['main', 'copy']];
+  const edges = [
+    ['a', 'check', 'emphasis'], ['check', 'load', 'emphasis'], ['b', 'load'], ['check', 'reject'],
+    ['load', 'send', 'emphasis'], ['send', 'feed', 'emphasis'], ['send', 'sink'], ['reject', 'sink'],
+    ['reject', 'feed'], ['feed', 'main', 'emphasis'], ['feed', 'copy'],
+  ].map(([a, b, variant]) => [a, b, 'Records', { variant }]);
+  const grid = invariantGrid(columns, edges);
+  assertPillsClearFrames(grid);
+  assert.ok(grid.lines['reject>feed'].every(([x]) => x < grid.frames[3].right));
+  assert.equal(grid.lines['send>feed'].length, 2);
+  assert.ok(grid.viewBox[1] <= 404);
+});
+
 test('an interior two-by-two fan with occupied flanks keeps the straight rows and clears both diagonals', () => {
   const columns = [['a', 'b', 'c'], ['open', 'check', 'chat'], ['log', 'queue', 'msg'], ['x', 'y', 'z']];
   const edges = [
@@ -506,6 +544,19 @@ test('skip lanes entering a common sink leave the local fork and its caption cle
   assert.ok(polylineSegments(lines['draft>search']).some(({ start, end }) =>
     start[1] === end[1] && start[0] <= x && end[0] >= x + width
       && segmentRectClearanceWithin({ start, end }, { x, y, width, height }, 10) <= 8));
+});
+
+test('a join feeding a return and a remote sink clears the nested skips without wrapping its input', () => {
+  const columns = [['a', 'b'], ['c', 'd'], ['join', 'side'], ['item', 'fork', 'log', 'save'], ['x', 'y', 'z']];
+  const edges = [
+    ['a', 'c'], ['b', 'd'], ['c', 'join'], ['d', 'join', 'Edited lines'], ['join', 'fork'], ['fork', 'y'],
+    ['c', 'item'], ['item', 'x'], ['join', 'log'], ['log', 'z'], ['log', 'y'], ['b', 'y'], ['fork', 'side'],
+    ['a', 'side'], ['side', 'save'], ['save', 'x'], ['c', 'log'], ['d', 'log'],
+  ].map(([a, b, label = 'Data set']) => [a, b, label]);
+  const grid = invariantGrid(columns, edges);
+  assertPillsClearFrames(grid);
+  assert.ok(grid.viewBox[1] <= 632, 'use the four rows of the busiest stage');
+  assert.ok(Object.values(grid.lines).every(path => path.length <= 5), 'at most three bends per edge');
 });
 
 test('a bridge between complete fans centers on both stacks and keeps facing ports', () => {
