@@ -208,6 +208,11 @@ test('Python relative imports leave the directories above their own as scripts',
     'tools/redis.py': '', 'tools/run.py': 'import redis\n', 'tools/job/a.py': 'from .b import x\n', 'tools/job/b.py': 'x = 1\n',
   });
   assert.equal(facts.imports.find((item) => item.from === 'tools/run.py').to, 'tools/redis.py');
+  // The same holds in the other search root's portion of the package.
+  const split = analyze(t, {
+    'a/b/start.py': 'from .y import v\n', 'src/a/b/y.py': 'v = 1\n', 'src/a/redis.py': '', 'src/a/run.py': 'import redis\n',
+  }).facts;
+  assert.equal(split.imports.find((item) => item.from === 'src/a/run.py').to, 'src/a/redis.py');
 });
 
 test('Python keeps a package a package when include leaves out its initializer', (t) => {
@@ -245,8 +250,11 @@ test('Python directories the tree imports as packages get no sibling lookup', (t
     ['a relative import inside it', { 'adapters/redis.py': 'from .cache import C\n', 'adapters/cache.py': 'import redis\nC = 1\n' }, 'adapters/cache.py'],
     ['an import of a directory below it', { 'main.py': 'import svc.adapters.cache\n', 'svc/adapters/cache.py': '', 'svc/redis.py': '', 'svc/tool.py': 'import redis\n' }, 'svc/tool.py'],
     ['a two-dot relative import', { 'adapters/sub/mod.py': 'from .. import base\n', 'adapters/base.py': '', 'adapters/redis.py': '', 'adapters/cache.py': 'import redis\n' }, 'adapters/cache.py'],
+    ['a two-dot relative import of a name no file provides', { 'adapters/sub/mod.py': 'from .. import VERSION\n', 'adapters/redis.py': '', 'adapters/cache.py': 'import redis\n' }, 'adapters/cache.py'],
     ['a relative import of a module below it', { 'ns/start.py': 'from .sub import worker\n', 'ns/sub/worker.py': 'import redis\n', 'ns/sub/redis.py': '' }, 'ns/sub/worker.py'],
     ['a relative import of the directory below it', { 'ns/start.py': 'from . import sub\n', 'ns/sub/worker.py': 'import redis\n', 'ns/sub/redis.py': '' }, 'ns/sub/worker.py'],
+    ['a relative import of a module in its src/ portion', { 'ns/a.py': 'from .y import v\n', 'src/ns/y.py': 'import redis\nv = 1\n', 'src/ns/redis.py': '' }, 'src/ns/y.py'],
+    ['a relative import by name from its src/ portion', { 'ns/a.py': 'from . import y\n', 'src/ns/y.py': 'import redis\n', 'src/ns/redis.py': '' }, 'src/ns/y.py'],
     ['an import of the directory by name', { 'main.py': 'from libs import adapters\n', 'libs/adapters/redis.py': '', 'libs/adapters/cache.py': 'import redis\n' }, 'libs/adapters/cache.py'],
   ]) {
     const { facts, cycles } = analyze(t, files);
