@@ -1,5 +1,6 @@
 import { frameConflicts, hasAutomaticRouteGeometry, refitBoxesToMargin } from './architecture-composition.mjs';
-import { frameBounds } from './architecture-boundaries.mjs';
+import { frameBounds, layout } from './architecture-boundaries.mjs';
+import { readingArea } from './architecture-reading.mjs';
 import { boundaryInsets } from './automatic-placement.mjs';
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
@@ -16,6 +17,7 @@ const stationClearance = stationGaps.verticalStart + stationGaps.verticalTip;
 const captionHeight = labelStation({ label: 'A' }, 0).height;
 const compactPitch = captionHeight + stationClearance;
 const frameMargin = 20;
+const leftMargin = layout.margin + boundaryInsets().side;
 const tierSpan = 1312;
 const minimumTierWidth = 160;
 
@@ -41,11 +43,11 @@ function inlineStation(edge, label, gap, frames, connections) {
   return { station, required: station.width + start + tip };
 }
 
-function columnOffsets(gaps, gap) {
+function columnOffsets(gaps, gap, available) {
   // Spend spare space in lanes without inline text before wrapping cards.
   const spare = gaps.filter(space => space < gap);
-  const total = gaps.reduce((sum, space) => sum + Math.max(space, gap), (gaps.length + 1) * baseTierWidth);
-  const shrink = spare.length ? Math.ceil(Math.max(0, total - tierSpan) / spare.length) : 0;
+  const total = gaps.reduce((sum, space) => sum + Math.max(space, gap), 0);
+  const shrink = spare.length ? Math.ceil(Math.max(0, total - available) / spare.length) : 0;
   const lane = Math.max(Math.min(80, gap), gap - shrink);
   const offsets = [0];
   for (const space of gaps) offsets.push(offsets.at(-1) + Math.max(lane, space));
@@ -58,8 +60,8 @@ function measure({ components, boundaries = [], connections }, ranks, pitch, lon
   widthOverride, outerLane, landscape,
 }) {
   const columns = ranks.flat().map(n => n.x);
-  const left = Math.min(...columns);
-  const cols = Math.ceil(Math.max(...columns) - left + 1);
+  const left = Math.min(...columns), right = Math.max(...columns);
+  const cols = Math.ceil(right - left + 1);
   const gap = cols <= 3 ? Math.max(108, Math.min(194, Math.ceil(longest) + 54))
     : cols === 4 ? (landscape ? 120 : 158) : cols === 5 ? 112 : 45;
   const rankOf = new Map(ranks.flatMap((row, i) => row.map(n => [n.id, { i, x: n.x - left }])));
@@ -90,10 +92,18 @@ function measure({ components, boundaries = [], connections }, ranks, pitch, lon
     const clearance = hasReplyCaption(edge, connections) ? 2 * stationGaps.verticalTip : stationClearance;
     spacing[lower] = Math.max(spacing[lower], label.height + clearance);
   }
-  const offsets = columnOffsets(gaps, gap);
+  let offsets = columnOffsets(gaps, gap, tierSpan - cols * baseTierWidth);
   const budget = Math.floor((tierSpan - offsets.at(-1)) / cols / 2) * 2;
   if (budget < minimumTierWidth) return;
   const width = widthOverride ? Math.min(budget, widthOverride) : tierWidth(components, budget);
+  // Empty gutters can force the reader to scale down the whole diagram,
+  // including the title rails. Preserve measured card and caption widths.
+  if (boundaries.length && !gaps.some(Boolean)) {
+    const framedEnd = ranks.some(row => row.some(n => n.x === right && n.frame));
+    const rightMargin = framedEnd ? leftMargin : layout.margin;
+    const available = readingArea.width - leftMargin - rightMargin - cols * width;
+    if (offsets.at(-1) > available) offsets = columnOffsets(gaps, gap, available);
+  }
   const boxes = tierCards(components, width);
   if (!boxes) return;
   // A wider caption should not turn a single-line title into a taller
@@ -117,7 +127,7 @@ function measure({ components, boundaries = [], connections }, ranks, pitch, lon
     for (const node of rank) {
       const box = boxes.get(node.id);
       const col = node.x - left;
-      const x = 70 + col * width + (offsets[Math.floor(col)] + offsets[Math.ceil(col)]) / 2;
+      const x = leftMargin + col * width + (offsets[Math.floor(col)] + offsets[Math.ceil(col)]) / 2;
       Object.assign(box, { x, y: cy - box.height / 2, cx: x + width / 2, cy, rank: rows.length });
     }
     previous = frame;
@@ -191,8 +201,15 @@ export function layeredPlans(arch, { landscape = false } = {}) {
   const captions = arch.connections.filter(edge => edge.label).map(edge => [edge, labelStation(edge, 0)]);
   if (landscape) {
     const cols = 4;
-    add('columns', 78, () => columnRanks(graph, cols));
-    add('entry-row', 72, () => compactRanks(graph, cols, 0, 0.5, 0, { anchor: true, entryRow: true }));
+    // Leave a second caption track in a dense grid. A request and its
+    // reply count as a single link when estimating the branching.
+    const pitch = graph.links.length > graph.nodes.length ? 94 : 78;
+    add('columns', pitch, () => columnRanks(graph, cols));
+    const entry = { anchor: true, entryRow: true };
+    add('entry-row', 72, () => compactRanks(graph, cols, 0, 0.5, 0, entry));
+    if (graph.nodes.length > 2 * cols) {
+      add('entry-row-clear', 72, () => compactRanks(graph, cols, 0, 0.5, 0, { ...entry, clearSpans: true }));
+    }
     if (arch.boundaries?.length >= 3) {
       add('adjacent-frames', 78, () => compactRanks(graph, cols, 0, 1, 0, { anchor: true, side: 'adjacent' }));
     }

@@ -8,14 +8,20 @@ import { compileArchitecture } from './architecture-compiler.mjs';
 import { validateWithRepairs } from './architecture-repairs.mjs';
 import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { compositionCost, bestComposition } from '../shared/composition-choice.mjs';
-import { DESKTOP_READABILITY_VIEWPORT } from '../shared/desktop-readability.mjs';
-import { ARCHITECTURE_TEXT_FLOOR, readingFonts } from './architecture-reading.mjs';
+import { ARCHITECTURE_TEXT_FLOOR, readingArea, readingFonts } from './architecture-reading.mjs';
 import { automaticGeometry, layeredPlans } from './layered-placement.mjs';
 
+function exceedsReadingHeight(viewBox) {
+  const scale = ARCHITECTURE_TEXT_FLOOR.detail / readingFonts(viewBox).detail;
+  return viewBox[1] * scale > readingArea.height;
+}
+
 function needsLandscape({ plan, row }) {
-  const { viewBox: [width, height], boxes, routes } = plan.composition;
+  const { viewBox, boxes, routes } = plan.composition;
+  const [width, height] = viewBox;
   // Reserve the reader controls on an 820px-tall laptop display.
-  if (row.crossings || plan.legendRows > 1 || (height > 820 - 160 && width < 0.85 * height)) return true;
+  if (row.crossings || plan.legendRows > 1 || exceedsReadingHeight(viewBox)
+      || (height > 820 - 160 && width < 0.85 * height)) return true;
   const entry = routes.find(r => r.relation.variant === 'emphasis')?.relation;
   if (entry) {
     const a = boxes.get(entry.from), b = boxes.get(entry.to);
@@ -80,12 +86,8 @@ function chooseArchitecture(artifact) {
   // Only retry the winning rank order and card width. Compare at the same
   // detail-text floor and desktop height allowance used by readingFonts.
   const retry = winner && tiers.find(([name]) => name === winner.row.strategy)?.[2];
-  if (retry) {
-    const { viewBox } = winner.plan.buildLayoutReport();
-    const scale = ARCHITECTURE_TEXT_FLOOR.detail / readingFonts(viewBox).detail;
-    if (viewBox[1] * scale > DESKTOP_READABILITY_VIEWPORT.height - 160) {
-      considerTiers(winner.row.strategy + '-tight', retry);
-    }
+  if (retry && exceedsReadingHeight(winner.plan.composition.viewBox)) {
+    considerTiers(winner.row.strategy + '-tight', retry);
   }
   const automatic = automaticGeometry(arch);
   if (!winner && automatic && (tiers.length || rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1')) {
@@ -106,7 +108,11 @@ function chooseArchitecture(artifact) {
     consider('automatic', () => ({}));
   }
   if (winner && automatic && needsLandscape(winner)) {
-    for (const [name, place] of layeredPlans(arch, { landscape: true })) considerTiers(name, place);
+    for (const [name, place, tight] of layeredPlans(arch, { landscape: true })) {
+      considerTiers(name, place);
+      // A fourth row of tall cards can overflow even after transposing.
+      if (tight && exceedsReadingHeight(winner.plan.composition.viewBox)) considerTiers(name + '-tight', tight);
+    }
   }
   if (!winner || winner.row.strategy === 'automatic') return winner;
   const encoded = encodeURIComponent(JSON.stringify({ strategy: winner.row.strategy, candidates }));

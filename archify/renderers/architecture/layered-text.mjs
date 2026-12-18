@@ -103,7 +103,7 @@ export function compactTierWidth(components, natural = tierWidth(components), ca
 function subtitleLines(text, limit, font, parts) {
   if (parts.length !== 2) return parts;
   let best = Infinity;
-  for (const match of text.matchAll(/\s[·•|]\s+/gu)) {
+  for (const match of text.matchAll(/\s[·•|]\s+|、\s*|,\s+/gu)) {
     const cut = match.index + match[0].length;
     const lines = [text.slice(0, cut), text.slice(cut)];
     const width = Math.max(...lines.map(line => cardTextWidth(line, font)));

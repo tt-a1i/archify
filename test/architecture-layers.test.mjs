@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
-import { ARCHITECTURE_TEXT_FLOOR, readingFonts } from '../archify/renderers/architecture/architecture-reading.mjs';
+import { ARCHITECTURE_TEXT_FLOOR, readingArea, readingFonts } from '../archify/renderers/architecture/architecture-reading.mjs';
 import { measuredCrossingPairs } from '../archify/renderers/architecture/automatic-placement-candidates.mjs';
 import { architectureGraph, packedFrameRanks } from '../archify/renderers/architecture/component-ranks.mjs';
 import { layeredPlans } from '../archify/renderers/architecture/layered-placement.mjs';
@@ -16,7 +16,7 @@ import {
 } from '../archify/renderers/shared/geometry.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
-import { compactTierWidth, labelStation, tierCards, tierWidth } from '../archify/renderers/architecture/layered-text.mjs';
+import { baseTierWidth, compactTierWidth, labelStation, tierCards, tierWidth } from '../archify/renderers/architecture/layered-text.mjs';
 import { frameBounds, measureBoundaryTitle, rectContains } from '../archify/renderers/architecture/architecture-boundaries.mjs';
 import { runRendererInProcess } from './helpers/cli.mjs';
 
@@ -137,6 +137,47 @@ test('a narrow tree with independent callers fits across the screen with one leg
   assertNoCrossings(edges);
 });
 
+test('an upstream asset, framed callers and a dense service tier fit with their shared store', async t => {
+  const callers = ['app', 'bot'];
+  const services = ['api', 'rpc', 'policy', 'write', 'query', 'export'];
+  const main = { variant: 'emphasis' };
+  const connections = [
+    ['assets', 'app'], ['app', 'api', main], ['api', 'app'], ['bot', 'rpc'], ['rpc', 'bot'],
+    ['api', 'policy'], ['rpc', 'policy'], ['api', 'write', main], ['rpc', 'write'],
+    ['write', 'store', main], ['policy', 'store'], ['api', 'query'], ['rpc', 'query'],
+    ['query', 'store'], ['export', 'query'], ['export', 'policy'], ['app', 'export'],
+  ].map(([from, to, options]) => ({ from, to, label: 'Request', ...options }));
+  const { nodes, edges, viewBox: [width, height], svg, composition } = await renderShowcase(t, {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Shared services', quality_profile: 'showcase' },
+    components: ['assets', ...callers, ...services, 'store'].map(id => ({
+      id, type: id === 'store' ? 'database' : callers.includes(id) ? 'frontend' : 'backend',
+      label: id, sublabel: 'Read data',
+    })),
+    boundaries: [
+      { kind: 'region', label: 'Clients', wraps: callers },
+      { kind: 'region', label: 'Service runtime', wraps: services },
+    ],
+    connections,
+  });
+  assert.deepEqual(edges.map(e => [e.from, e.to, e.label]), connections.map(e => [e.from, e.to, e.label]));
+  assert.ok(width > height && width <= 1440 && height <= 720, `${width} × ${height}`);
+  assert.equal(legendRowCount(svg), 1);
+  const runtime = nodes.filter(n => services.includes(n.id));
+  assert.deepEqual(['x', 'y'].map(axis => new Set(runtime.map(n => n[axis])).size).sort(), [2, 3]);
+  const badges = [...svg.matchAll(/<rect data-graph-role="structural-frame-label-mask" x="([^"]+)" y="([^"]+)"/g)];
+  for (const frame of [runtime, nodes.filter(n => callers.includes(n.id))]) {
+    const x = Math.min(...frame.map(n => n.x)), y = Math.min(...frame.map(n => n.y));
+    assert.ok(badges.some(([, left, top]) => left < x && x - left <= 30 && top < y && y - top <= 30),
+      'each frame keeps its title at the upper left');
+  }
+  // Drop the asset leaf and contract the client frame. The resulting
+  // bipartite graph has 14 distinct links on eight vertices, two over
+  // the planar limit of 2V - 4.
+  const { properCrossings, resolvedCrossovers } = composition.metrics;
+  assert.ok(properCrossings + resolvedCrossovers <= 2, 'avoid crossing the whole service tier');
+});
+
 test('a wrapped legend can justify a wider layout even for a short service tree', async t => {
   const { svg, edges } = await renderShowcase(t, {
     schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
@@ -216,6 +257,24 @@ test('parallel entry chains leave room for the service branches and legend on a 
   ], ['Read', 'Submit', 'Update']);
   assert.ok(width > height && height <= 820 - 160, `${width} × ${height}`);
   assertNoCrossings(connections);
+});
+
+test('a shared preference and a second handler stay clear of each other below the entry chain', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, connections, viewBox: [width, height] } = await layout(t, [
+    ['external', ['file', 'opener']], ['frontend', ['host'], 'Host'],
+    ['database', ['prefs']], ['frontend', ['icon'], 'Icon service'],
+    ['backend', ['preview', 'read', 'lookup', 'parse', 'document', 'draw'], 'Preview service'],
+  ], [
+    ['file', 'opener', main], ['opener', 'preview', main], ['opener', 'icon'],
+    ['host', 'prefs'], ['prefs', 'icon'], ['prefs', 'preview'],
+    ['preview', 'read', main], ['read', 'lookup', main], ['lookup', 'parse', main],
+    ['lookup', 'document'], ['parse', 'document', main], ['document', 'draw', main],
+  ], ['Request']);
+  assertNoCrossings(connections);
+  assert.ok(width > height && height <= 740, `${width} × ${height}`);
+  const entry = [cards.file, cards.opener, cards.preview, cards.read];
+  assert.ok(entry.every((card, i) => card.y === entry[0].y && (!i || card.x > entry[i - 1].x)));
 });
 
 test('two entry points can reach both branches of a shared store without crossing', async t => {
@@ -679,6 +738,22 @@ test('relocating a two-line caption keeps both baselines within the final mask',
   assert.ok(baselines[0] - 10 >= top && baselines[1] + 3 <= top + height);
 });
 
+test('empty gutters in a framed tier give back desktop space without narrowing cards', async t => {
+  const main = { variant: 'emphasis' };
+  const { viewBox, components, connections } = await layout(t, [
+    ['backend', ['client', 'scan', 'plan', 'check', 'apply'], 'Service'],
+    ['database', ['index', 'map', 'history', 'receipt'], 'Local storage'],
+    ['external', ['target']],
+  ], [
+    ['client', 'scan', main], ['scan', 'index', main], ['index', 'plan', main], ['plan', 'check', main],
+    ['check', 'apply', main], ['apply', 'target'], ['apply', 'map'], ['apply', 'history'],
+    ['apply', 'receipt', main], ['receipt', 'apply'],
+  ], ['Request']);
+  assert.ok(viewBox[0] <= readingArea.width, `framed tiers require scaling: ${viewBox}`);
+  assert.ok(components.every(card => card.width >= baseTierWidth));
+  assertNoCrossings(connections);
+});
+
 test('five-column tiers keep short adjacent captions on direct horizontal links', () => {
   const row = ['a', 'b', 'c', 'd', 'e'];
   const arch = {
@@ -967,6 +1042,15 @@ test('layers that already fit at reading size keep the original plans even when 
   assert.deepEqual(choice.candidates.map(row => row.strategy), layeredPlans(arch).map(([name]) => name));
 });
 
+test('tall cards can use tighter columns even when the original tiers have no crossings', async t => {
+  const arch = serviceNetwork();
+  for (const card of arch.components) card.tag = 'Core';
+  const { viewBox, edges, svg } = await renderShowcase(t, arch);
+  assert.ok(readingHeight(viewBox) <= 740, `service tiers overflow the desktop reading area: ${viewBox}`);
+  assert.equal(legendRowCount(svg), 1);
+  assertNoCrossings(edges);
+});
+
 test('three service columns fit their CJK and English text with at most one tighter tier trial', async t => {
   const arch = serviceNetwork();
   const { components, connections } = arch;
@@ -1062,13 +1146,21 @@ test('compact tier candidate narrows cards with a few long CJK subtitles without
 });
 
 test('two-line subtitles break between list entries before splitting a multiword name', () => {
-  const sublabel = 'Tools · Visual Studio · CI';
-  const card = { id: 'tools', type: 'backend', label: 'Editors', sublabel };
-  const row = tierCards([card], 192).get(card.id).channelRows.rows.sublabel;
-  assert.equal(row.parts.length, 2);
-  assert.equal(row.parts.join(''), sublabel);
-  assert.ok(row.parts.some(line => line.includes('Visual Studio')));
-  assert.equal(row.length, null);
+  for (const [sublabel, name, width] of [
+    ['Tools · Visual Studio · CI', 'Visual Studio', 192],
+    ['Tools • Visual Studio • CI', 'Visual Studio', 192],
+    ['Tools | Visual Studio | CI', 'Visual Studio', 192],
+    ['Codex、Claude Code、Pi', 'Claude Code', 172],
+    ['Codex, Claude Code, Pi', 'Claude Code', 172],
+  ]) {
+    const card = { id: 'tools', type: 'backend', label: 'Editors', sublabel };
+    const row = tierCards([card], width).get(card.id).channelRows.rows.sublabel;
+    assert.equal(row.parts.length, 2);
+    assert.equal(row.parts.join(''), sublabel);
+    assert.match(row.parts[0], /[·•|、,]\s*$/u);
+    assert.ok(row.parts.some(line => line.includes(name)), sublabel);
+    assert.equal(row.length, null);
+  }
 });
 
 test('long titles and tags use available width, then grow the card without losing text', () => {

@@ -6,12 +6,16 @@ import { fitCardText } from '../shared/text-fit.mjs';
 
 export const ARCHITECTURE_TEXT_FLOOR = Object.freeze({ title: 12, detail: 10 });
 
-// Convert the desktop display budget back into SVG units. Reserve a little
-// height for the reader's title and controls before using document scroll.
+// Reserve the reader margins, title and controls before using document scroll.
+export const readingArea = Object.freeze({
+  width: DESKTOP_READABILITY_VIEWPORT.width
+    - DECLARED_WIDE_REFERENCE_BODY_HORIZONTAL_PX - DECLARED_WIDE_REFERENCE_DIAGRAM_HORIZONTAL_PX,
+  height: DESKTOP_READABILITY_VIEWPORT.height - 160,
+});
+
+// Convert the desktop display budget back into SVG units.
 export function readingFonts([width, height], { fixed } = {}) {
-  const available = DESKTOP_READABILITY_VIEWPORT.width
-    - DECLARED_WIDE_REFERENCE_BODY_HORIZONTAL_PX - DECLARED_WIDE_REFERENCE_DIAGRAM_HORIZONTAL_PX;
-  const contentHeight = DESKTOP_READABILITY_VIEWPORT.height - 160;
+  const { width: available, height: contentHeight } = readingArea;
   const fitsAt = size => {
     const scale = ARCHITECTURE_TEXT_FLOOR.detail / size;
     return width * scale <= available && height * scale <= contentHeight;
