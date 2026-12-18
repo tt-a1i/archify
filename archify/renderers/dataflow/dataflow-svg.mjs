@@ -1,6 +1,6 @@
 import { renderNodeCard } from '../shared/node-card.mjs';
 import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
-import { esc, renderDefinitions } from '../shared/utils.mjs';
+import { esc, renderDefinitions, SIGIL_BADGE_SIZE } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, readLabelClipAttr, readLabelPillAttr, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
 import { resolveLegend, renderLegend as renderResolvedLegend, legendFootprint } from '../shared/legend.mjs';
 import { availableNodeTextWidth, conservativeHeaderTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
@@ -88,10 +88,10 @@ export function createDataflowOutput({
         tagPreferred: Math.max(nodeTextFit.tagPreferred, contextFontMinimum), tagMinimum: contextFontMinimum,
       }, { maxTileScale, wrapTitle: automaticShowcase });
       let labels = fit(automaticShowcase ? 0.75 : 1);
-      // A 16px badge instead of 18px can save a whole title line.
-      // Keep the larger badge when the title still needs both lines.
-      if (labels.rows.title.parts) {
-        const compact = fit(2 / 3);
+      // Use the largest badge that saves a line without compressing
+      // the title. Keep the original tile if it still needs two lines.
+      for (let size = 16; size >= 13 && labels.rows.title.parts; size--) {
+        const compact = fit(size / SIGIL_BADGE_SIZE);
         if (!compact.rows.title.parts) labels = compact;
       }
       const stage = asArray(dataflow.stages)[node.stage];

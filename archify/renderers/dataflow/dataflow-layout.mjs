@@ -118,7 +118,8 @@ export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width,
     const stage = sizes[Math.min(from, to)];
     // Moving the outer diagonal frees one rail for the inner one,
     // even if that route previously needed a four-turn detour.
-    const elbow = flow === outside?.inner || (flow !== outside?.flow && points.length === 4 && points[1][0] === points[2][0]);
+    const elbow = flow === outside?.inner || (flow !== outside?.flow && flow !== outside?.onward
+      && points.length === 4 && points[1][0] === points[2][0]);
     const rise = elbow ? points[0][1] - points.at(-1)[1] : 0;
     const inset = Math.max(captionInset(flow, outside), Math.ceil(6 * markerScale) + 10 - layout.cardInset);
     // The compact grid may have forced a short caption onto two lines.
@@ -189,8 +190,11 @@ export function flowStrokeWidth(flow) {
   return flow.width || (flow.variant === 'emphasis' ? 1.8 : 1.4);
 }
 
-export const portSpan = items => 32 + Math.max(0, items.length - 1) * Math.min(18,
-  Math.ceil(Math.max(0, ...items.map(item => item.width * (item.incoming ? 7 : 1)))) + 2);
+export function portSpan(items, minimumPitch = 0) {
+  const widest = Math.max(0, ...items.map(item => item.width * (item.incoming ? 7 : 1)));
+  const pitch = Math.min(18, Math.max(minimumPitch, Math.ceil(widest) + 2));
+  return 32 + Math.max(0, items.length - 1) * pitch;
+}
 
 export function measureDataflow(dataflow, qualityProfile) {
   // Authored geometry preserves established node sizing and canvas height.

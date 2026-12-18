@@ -533,14 +533,16 @@ test('a cramped heading can use two intact words above the context on an automat
 test('a near-fitting mixed-script title stays on one line without widening the card or compressing text', () => {
   const dataflow = smallFootprintDiagram({ id: 'read' });
   for (const node of dataflow.nodes) delete node.row;
-  Object.assign(dataflow.nodes[0], { label: 'On-demand 分配', sublabel: '选择可用的资源' });
-  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
-  const [card] = layoutReportFromSvg(svg, 'dataflow').nodes;
-  assert.deepEqual([card.width, card.height], [112, 58]);
-  const title = svg.match(/<text data-node-label=""[^>]*>([\s\S]*?)<\/text>/u);
-  assert.equal(title[1], dataflow.nodes[0].label);
-  assert.ok(Number(title[0].match(/font-size="([\d.]+)"/)[1]) >= 9.5);
-  assert.doesNotMatch(title[0], /textLength=/);
+  for (const label of ['On-demand 分配', 'Markdown 解析器']) {
+    Object.assign(dataflow.nodes[0], { label, sublabel: '选择可用的资源' });
+    const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+    const [card] = layoutReportFromSvg(svg, 'dataflow').nodes;
+    assert.deepEqual([card.width, card.height], [112, 58]);
+    const title = svg.match(/<text data-node-label=""[^>]*>([\s\S]*?)<\/text>/u);
+    assert.equal(title[1], label);
+    assert.ok(Number(title[0].match(/font-size="([\d.]+)"/)[1]) >= 9.5);
+    assert.doesNotMatch(title[0], /textLength=/);
+  }
 });
 
 test('showcase fits a full line of context beneath the title without moving data-flow tracks', () => {

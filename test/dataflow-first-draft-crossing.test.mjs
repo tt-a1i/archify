@@ -11,6 +11,7 @@ import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mj
 import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
 import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
 import { collectAmbiguousCorridors, polylineSegments, properSegmentIntersection, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
+import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
 import { connectorPathSegments } from '../archify/renderers/shared/connector-style.mjs';
 import { prepareCrossingPath, visibleCrossings } from '../archify/renderers/shared/route-crossings.mjs';
 import { failedDiagnostic, renderedArrowheadMasks, fastShowcase } from './helpers/showcase-validation.mjs';
@@ -159,6 +160,43 @@ test('a return across a fork uses the outer track without crossing either arm or
     assert.deepEqual(loop.map(p => p.points.length).sort(), [2, 4], 'one straight arm, two turns on the other');
     assertCardClearance(svg, nodes, paths);
   }
+});
+
+test('two sources feeding both nodes in the next stage can use a spare row without crossing', () => {
+  const edges = [
+    ['web', 'save', 'Draft'], ['app', 'save', 'Values'], ['app', 'auth', 'Key'], ['web', 'auth', 'Session'],
+    ['auth', 'save', 'Role'], ['save', 'db', 'Records'], ['db', 'filter', 'Rows'],
+    ['auth', 'filter', 'Scope'], ['auth', 'profile', 'User'],
+  ];
+  for (const outputs of [['profile', 'filter', 'db'], ['db', 'filter', 'profile']]) {
+    const nodes = [['web', 0], ['app', 0], ['auth', 1], ['save', 1], ...outputs.map(id => [id, 2])];
+    const svg = gridSvg(nodes, edges);
+    const { edges: paths, viewBox } = layoutReportFromSvg(svg, 'dataflow');
+    assert.deepEqual(paths.map(({ from, to, label }) => [from, to, label]), edges);
+    const { metrics } = checkRenderOutputHtml(svg).composition;
+    assert.equal(metrics.properCrossings + metrics.resolvedCrossovers, 0);
+    assertSeparateTracks(paths.map(path => path.points), edges, 0);
+    assertCardClearance(svg, nodes, paths);
+    assert.equal(paths.slice(0, 4).filter(path => path.points.length === 2).length, 2);
+    assert.ok(paths.reduce((sum, path) => sum + path.points.length - 2, 0) <= 6);
+    assert.ok(viewBox[1] <= 518, 'stay within three rows');
+  }
+});
+
+test('an initial bypass falls back when the last line of a wrapped heading needs the track', () => {
+  const heading = Array.from({ length: 10 }, (_, i) => `StageWord${i}`).join(' ');
+  const nodes = [['web', 0], ['app', 0], ['save', 1], ['auth', 1], ['db', 2]];
+  const edges = [['web', 'save', 'Draft'], ['app', 'save', 'Values'], ['app', 'auth', 'Key'],
+    ['web', 'auth', 'Session'], ['save', 'db', 'Records']];
+  const svg = gridSvg(nodes, edges, [heading, 'Process', 'Store'], candidate => checkRenderOutputHtml(candidate).ok);
+  const title = svg.match(/<text [^>]*class="t-heading"[^>]*>(.*?)<\/text>/u);
+  assert.equal(title[1].replace(/<[^>]*>/g, ''), `01 / ${heading}`);
+  const baseline = [...title[1].matchAll(/dy="([\d.]+)"/g)]
+    .reduce((y, [, dy]) => y + Number(dy), Number(attrs(title[0]).y));
+  const { edges: paths, viewBox } = layoutReportFromSvg(svg, 'dataflow');
+  assert.ok(paths.every(path => path.points.every(([, y]) => y >= baseline + 4)), 'keep the shaft below the heading');
+  assert.ok(viewBox[1] <= 404, 'the fallback must still fit in two rows');
+  assert.ok(checkRenderOutputHtml(svg).ok);
 });
 
 test('a skip around a vertical chain clears the bottom card without moving the authored rows', () => {

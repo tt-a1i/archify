@@ -366,6 +366,24 @@ test('a four-way split and join share port spacing without enlarging the workers
   for (const id of workers) assert.equal(nodes.find(n => n.id === id).height, 58);
 });
 
+test('a five-way split has room for its ports even when only four branches rejoin', () => {
+  const workers = ['one', 'two', 'three', 'four', 'audit'];
+  const svg = captionGrid(['Input', 'Process', 'Output'],
+    [['fork', 0], ...workers.map(id => [id, 1]), ['join', 2]],
+    [...workers.map(id => ['fork', id, 'Raw records']),
+      ...workers.slice(0, 4).map((id, i) => [id, 'join', 'New records', i ? {} : { variant: 'emphasis' }])]);
+  const { nodes, edges } = layoutReportFromSvg(svg, 'dataflow');
+  const fork = nodes.find(node => node.id === 'fork');
+  const ports = edges.filter(edge => edge.from === fork.id).map(edge => edge.points[0]);
+  assert.equal(ports.length, workers.length);
+  assert.ok(fork.height >= 2 * 16 + 4 * 14, 'reserve both corner gutters and four port intervals');
+  assert.ok(ports.every(([x, y]) => x === fork.x + fork.width && y >= fork.y + 16 && y <= fork.y + fork.height - 16));
+  assert.ok(gaps(ports.map(([, y]) => y)).every(gap => gap >= 14));
+  const arrivals = edges.filter(edge => edge.to === 'join').map(edge => edge.points.at(-1)[1]);
+  assert.equal(arrivals.length, 4);
+  assert.ok(gaps(arrivals).every(gap => gap >= 14));
+});
+
 test('showcase uses spare space for readable titles, context and captions without widening the route', () => {
   const diagram = structuredClone(fixture);
   delete diagram.meta.viewBox;
