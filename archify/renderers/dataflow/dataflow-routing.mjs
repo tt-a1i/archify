@@ -12,7 +12,7 @@ const RETURN_GAP = 20;
 
 export function createDataflowRouting({
   dataflow, nodes, viewBox, automaticShowcase, automaticTracks, probe, outside, compareTies, verticalPairs,
-  automaticSourceSides, stageFrame, trackMode, channels, splitCorners, exchanges, turn, returns, fans,
+  automaticSourceSides, stageFrame, trackMode, channels, splitCorners, exchanges, turn, returns, fans, wideSplits,
 }) {
     const refitting = hasLabelGutters();
     // A bypass leaves the card inset before it reaches the stage border.
@@ -38,6 +38,7 @@ export function createDataflowRouting({
     const returnHeight = 2 * (16 + captionSpace + (returns ? portSpacing / 2 : 0));
     const returnFaces = [];
     const denseFans = new Map();
+    let hasDenseSplit = false;
     // Seven incoming arrows cannot fit on a 58px box after the corner gutters.
     // Use spare row space around its centre, so clear same-row outputs stay
     // straight. Explicit geometry and incident route/label pins stay authoritative.
@@ -69,12 +70,13 @@ export function createDataflowRouting({
           const pair = items.filter(item => exchanges.has(item.flow));
           return pair.length === 2 && exchanges.get(pair[0].flow) === pair[1].flow;
         }) : [];
-        const desired = Math.max(node.height, ...Object.values(sides).map(items => {
-          if (items.some(item => item.incoming)) return portSpan(items);
-          // Five departures leave only 6.5px per interval. Give them a
-          // full track gap even without a matching join further along.
-          return items.length >= 5 ? portSpan(items, layout.trackGap) : 0;
-        }));
+        // Five departures leave only 6.5px per interval. Expand outgoing-only
+        // splits only inside a verified refit candidate so shared-worker grids
+        // keep their passing baseline if shifted ports introduce a crossing.
+        const splitHeight = Math.max(0, ...Object.values(sides).map(items =>
+          !items.some(item => item.incoming) && items.length >= 5 ? portSpan(items, layout.trackGap) : 0));
+        const desired = Math.max(node.height, wideSplits ? splitHeight : 0, ...Object.values(sides).map(items =>
+          items.some(item => item.incoming) ? portSpan(items) : 0));
         const neighbours = originalBoxes.filter(other => other.id !== node.id
           && other.x < node.x + node.width + nodeGap && other.x + other.width + nodeGap > node.x);
         const limit = Math.min(rowBudget,
@@ -85,6 +87,7 @@ export function createDataflowRouting({
             // taller authored neighbour. Use original bounds for stable ordering.
             return Math.min(distance - nodeGap, 2 * distance - other.height - 2 * nodeGap);
           }));
+        if (Math.min(splitHeight, limit) > node.height) hasDenseSplit = true;
         const height = Math.min(crowded.length ? Math.max(desired, returnHeight) : desired, limit);
         if (height >= returnHeight) {
           for (const items of crowded) returnFaces.push({ items, node, pitch: (node.height - 32) / 2 });
@@ -772,7 +775,7 @@ export function createDataflowRouting({
     pathFor, flowSides, automaticPorts, pathCache, routable, related,
     crossingSegments, intersectionCount, crosses, length, foldsBack,
     supportsAutomaticCrossover, compactCorridors, intrudesNode, sharesCorridor,
-    crossingFlows, readingCost, unrelated, resolvedCrossoverFlows,
+    crossingFlows, readingCost, unrelated, resolvedCrossoverFlows, hasDenseSplit,
   };
 }
 

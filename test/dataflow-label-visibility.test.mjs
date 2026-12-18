@@ -384,6 +384,43 @@ test('a five-way split has room for its ports even when only four branches rejoi
   assert.ok(gaps(arrivals).every(gap => gap >= 14));
 });
 
+test('a five-way split retains its baseline height when growing would cross a peer feeding a shared worker', () => {
+  const dataflow = {
+    meta: { title: 'Five-way split with shared worker' },
+    stages: [{ label: 'Input' }, { label: 'Dispatch' }, { label: 'Workers' }],
+    nodes: [
+      { id: 'peer', stage: 1, row: 0, label: 'Peer', type: 'service' },
+      { id: 'fork', stage: 1, row: 1, label: 'Fork', type: 'service' },
+      { id: 'w0', stage: 2, row: 0, label: 'Worker 0', type: 'service' },
+      { id: 'w1', stage: 2, row: 1, label: 'Worker 1', type: 'service' },
+      { id: 'w2', stage: 2, row: 2, label: 'Worker 2', type: 'service' },
+      { id: 'w3', stage: 2, row: 3, label: 'Worker 3', type: 'service' },
+      { id: 'w4', stage: 2, row: 4, label: 'Worker 4', type: 'service' },
+    ],
+    flows: [
+      { from: 'fork', to: 'w0', label: 'Raw records' },
+      { from: 'fork', to: 'w1', label: 'Raw records' },
+      { from: 'fork', to: 'w2', label: 'Run log' },
+      { from: 'fork', to: 'w3', label: 'Read data' },
+      { from: 'fork', to: 'w4', label: 'Process request' },
+      { from: 'fork', to: 'peer', label: 'Process request' },
+      { from: 'peer', to: 'w2', label: 'Run log' },
+    ],
+  };
+  for (const verify of [false, true]) {
+    const svg = compileDataflow({
+      dataflow,
+      qualityProfile: 'showcase',
+      ...(verify ? { verifyRenderedSvg: candidate => checkRenderOutputHtml(candidate).ok } : {}),
+    });
+    const checked = checkRenderOutputHtml(svg);
+    assert.equal(checked.ok, true, `verify=${verify}`);
+    assert.equal(checked.composition.metrics.properCrossings, 0, `verify=${verify}`);
+    const fork = layoutReportFromSvg(svg, 'dataflow').nodes.find(node => node.id === 'fork');
+    assert.equal(fork.height, 58, `verify=${verify}`);
+  }
+});
+
 test('showcase uses spare space for readable titles, context and captions without widening the route', () => {
   const diagram = structuredClone(fixture);
   delete diagram.meta.viewBox;
