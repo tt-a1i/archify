@@ -1486,12 +1486,23 @@ function compileWorkflowWithFeedback(options) {
       // A forward join can occupy a shortcut or shared recovery's only
       // corridor. Keep the ordinary grid available until verification.
       const joinProbe = {};
-      let result = compileRanked({ ...trial, layoutFeedback: { ...trial.layoutFeedback, joinProbe } });
+      const probeBudget = trial.trialBudget && { ...trial.trialBudget };
+      let result;
+      try {
+        result = compileRanked({
+          ...trial, trialBudget: probeBudget, layoutFeedback: { ...trial.layoutFeedback, joinProbe },
+        });
+      } catch (error) {
+        if (!(error instanceof TrialLimit) || !joinProbe.used) throw error;
+      }
       if (joinProbe.used) {
-        if (verifiedWorkflowPlan(result, options) && localHandoffs(result.receipt, joinProbe.handoffs)) {
+        if (result && verifiedWorkflowPlan(result, options) && localHandoffs(result.receipt, joinProbe.handoffs)) {
           return foldWideRun(result, options) ?? result;
         }
         result = compileRanked(trial);
+      } else if (probeBudget) {
+        // Without a special placement this was the ordinary grid.
+        trial.trialBudget.remaining = probeBudget.remaining;
       }
       const folded = foldWideRun(result, options);
       if (folded) return folded;
