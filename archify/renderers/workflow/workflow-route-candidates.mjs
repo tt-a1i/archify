@@ -162,6 +162,7 @@ export function createWorkflowRouteCandidates(scene, {
   const semantic = workflow.layout?.mode === 'auto';
   const finalJoin = layoutFeedback.joinProbe?.finalJoin;
   const branchTracks = layoutFeedback.joinProbe?.branchTracks;
+  const bottomBypass = layoutFeedback.joinProbe?.bottomBypass;
   let innerReturnX = 0;
   for (const id of finalJoin?.blockers ?? []) {
     const card = nodes.get(id);
@@ -756,7 +757,8 @@ export function createWorkflowRouteCandidates(scene, {
     // shared output. Entering from the left seals that turn.
     if (layoutFeedback.joinProbe?.innerArrivals?.get(from.id) === to.id
         && (points.at(-1)[1] !== to.y + to.height || points.at(-1)[0] >= to.cx)) return 1;
-    if ((layout.topTracks?.includes(edge) || branchTracks?.get(from.id)?.to === to.id)
+    if ((layout.topTracks?.includes(edge) || branchTracks?.get(from.id)?.to === to.id
+        || (bottomBypass?.from === from.id && bottomBypass.to === to.id))
         && !reservedApproaches.has(points)) return 1;
     const drops = layoutFeedback.joinProbe?.sharedDrops;
     if ((drops?.has(to.id) || (from.col === to.col && drops?.get(from.id)?.local))
@@ -996,36 +998,48 @@ export function createWorkflowRouteCandidates(scene, {
       if (edge.label) candidateLabels.set(points, [x, y + baseline]);
       candidates.push({ family, points });
     }
+    const right = fromSide === 'right';
+    const sameSide = fromSide === toSide && (right || fromSide === 'left');
+    const sideX = right ? Math.max(start[0], end[0]) + interior : Math.min(start[0], end[0]) - interior;
+    const inset = right ? laneRight - sideX : sideX - layout.laneX;
+    const clearance = sameSide && edge.label ? LANE_LABEL_GAP + workflowLabelWidth(edge.label, edge) / 2 : 0;
     // Enter a shared exit from below or climb past a final join's
     // occupied column. Both turns use the reserved last-lane footer.
-    const track = layoutFeedback.joinProbe?.bottomBypass;
-    if (track?.from === from.id && track.to === to.id && fromSide === 'bottom') {
-      const rising = from.cy > to.cy;
+    if (bottomBypass?.from === from.id && bottomBypass.to === to.id && fromSide === 'bottom') {
+      const viaRight = from.cy > to.cy && toSide === 'right';
       const last = workflow.lanes.at(-1);
-      const outer = layoutFeedback.joinProbe.recoveryJoins?.get(track.outerJoin)?.length ?? 0;
+      const outer = layoutFeedback.joinProbe.recoveryJoins?.get(bottomBypass.outerJoin)?.length ?? 0;
       const y = laneTop(last.id) + laneHeight(last.id) - workflowLaneInset(last) - outer * layout.returnPitch;
-      const x = rising ? rightmostNodeEdge + interior : end[0];
-      if (toSide === (rising ? 'right' : 'bottom') && x <= laneRight - interior) {
-        const turn = rising ? [[x, end[1]]] : [];
+      const x = viaRight ? rightmostNodeEdge + interior : end[0];
+      if ((viaRight || toSide === 'bottom') && x <= laneRight - interior) {
+        const turn = viaRight ? [[x, end[1]]] : [];
         // Keep the shortcut's caption by its arrow, separate from the
         // recovery captions on the enclosing tracks.
         const below = outer && workflow.lanes[scene.laneIndex.get(to.lane) + 1];
         const label = below ? [x, gapYBetween(to.lane, below.id)] : [(start[0] + x) / 2, y];
-        bypass([start, [start[0], y], [x, y], ...turn, end], ...label, 'bottom-corridor');
+        const points = [start, [start[0], y], [x, y], ...turn, end];
+        reservedApproaches.add(points);
+        bypass(points, ...label, 'bottom-corridor');
       }
     }
     if (from.cy >= to.cy) {
-      // Put a retry beside the outermost card, with its caption in
-      // the first gutter below the target. Keep the outside fallback.
-      if (edge.role === 'return' && fromSide === 'right' && toSide === 'right'
-          && rightmostNodeEdge + 2 * interior <= laneRight) {
-        const x = rightmostNodeEdge + interior;
+      function climb(x, offset, bothSides = true) {
         const next = workflow.lanes[scene.laneIndex.get(to.lane) + 1];
         const y = gapYBetween(to.lane, next.id);
-        const offset = edge.label ? LANE_LABEL_GAP + workflowLabelWidth(edge.label, edge) / 2 : 0;
         const points = [start, [x, start[1]], [x, end[1]], end];
-        bypass(points, x - offset, y);
-        if (edge.label && x + 2 * offset <= laneRight) bypass(points.slice(), x + offset, y);
+        bypass(points, x + offset, y);
+        if (edge.label && bothSides) bypass(points.slice(), x - offset, y);
+      }
+      // Climb beside the column unless a shared recovery owns its
+      // approaches. Label the far side first to leave room for a drop.
+      if (sameSide && from.col === to.col && inset >= OUTER_TRACK_INSET && !layoutFeedback.joinProbe?.sharedDrops?.has(from.id)) {
+        climb(sideX, right ? clearance : -clearance);
+      }
+      // Put a retry beside the outermost card, with its caption in
+      // the first gutter below the target. Keep the outside fallback.
+      if (edge.role === 'return' && sameSide && right && rightmostNodeEdge + 2 * interior <= laneRight) {
+        const x = rightmostNodeEdge + interior;
+        climb(x, -clearance, x + 2 * clearance <= laneRight);
       }
       // A backward handoff can turn above the first row of cards while
       // staying below the lane border.
@@ -1056,9 +1070,18 @@ export function createWorkflowRouteCandidates(scene, {
     }
     // Keep exits on the approach side of a fork clear of its returns.
     // The farther exit passes beside the nearer one in the first gutter.
-    const leftDrop = next.id !== to.lane && from.col > to.col && workflow.lanes[targetRow].variant === 'exception';
+    const longExit = next.id !== to.lane && workflow.lanes[targetRow].variant === 'exception';
+    const leftDrop = longExit && from.col > to.col;
     if (leftDrop && fromSide === 'left' && toSide === 'right') {
       const x = end[0] + interior;
+      bypass([start, [x, start[1]], [x, end[1]], end], x, gapYBetween(from.lane, next.id));
+    }
+    // A condition wider than the gap between facing ports can still
+    // sit on the shaft, without an extra turn to carry its caption.
+    const span = end[0] - start[0];
+    if (longExit && right && toSide === 'left' && edge.label
+        && span >= 2 * interior && span < workflowLabelWidth(edge.label, edge)) {
+      const x = (start[0] + end[0]) / 2;
       bypass([start, [x, start[1]], [x, end[1]], end], x, gapYBetween(from.lane, next.id));
     }
     // A handoff spanning busy lanes can turn through both gaps without
@@ -1087,12 +1110,10 @@ export function createWorkflowRouteCandidates(scene, {
         }
       }
     }
-    if (fromSide === toSide && (fromSide === 'right' || fromSide === 'left')) {
-      const right = fromSide === 'right';
-      const x = right ? Math.max(start[0], end[0]) + interior : Math.min(start[0], end[0]) - interior;
+    if (sameSide) {
+      const x = sideX;
+      const offset = right ? -clearance : clearance;
       const outer = right ? outsideRight : layout.laneX - OUTER_TRACK_INSET;
-      const inset = right ? layout.laneX + layout.laneW - x : x - layout.laneX;
-      const offset = edge.label ? (right ? -1 : 1) * (LANE_LABEL_GAP + workflowLabelWidth(edge.label, edge) / 2) : 0;
       const first = gapYBetween(from.lane, next.id);
       const tracks = inset < OUTER_TRACK_INSET ? [outer] : [x, outer];
       // An intervening row can extend beyond both endpoints. Try
@@ -1148,7 +1169,7 @@ export function createWorkflowRouteCandidates(scene, {
       return source?.lane === from.lane && source.cx < to.cx;
     });
     const sources = returns.map(other => nodes.get(other.from).cx);
-    const enclosing = layoutFeedback.joinProbe?.bottomBypass?.outerJoin === to.id;
+    const enclosing = bottomBypass?.outerJoin === to.id;
     if ((!enclosing && sources.length < 2) || new Set(sources).size !== sources.length) return;
     const height = Math.max(EDGE_LABEL_HEIGHT, ...returns.filter(e => e.label).map(e => captionBox(e, [0, 0]).height));
     function labeledRun(points, x, y) {
