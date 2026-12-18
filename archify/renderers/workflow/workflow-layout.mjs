@@ -239,18 +239,18 @@ export const workflowGridFonts = Object.freeze({
   tagPreferred: 8, tagMinimum: 8,
 });
 const semanticRows = Symbol('measured workflow rows');
-let titleWords;
+let cardWords;
 function cardLines(key, row, limit, { wordBoundaries = true, spare = 0 } = {}) {
-  const cjk = wordBoundaries && key === 'title' && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(row.text);
-  if (cjk && row.preferredWidth > limit && /\s/u.test(row.text)) {
+  const cjk = wordBoundaries && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(row.text);
+  if (cjk && key === 'title' && row.preferredWidth > limit && /\s/u.test(row.text)) {
     // A space before an identifier is a stronger boundary than ICU's
     // character-by-character fallback for unfamiliar compounds.
     const split = twoLineText({ ...row, limit: limit + spare }, row.font, row.font, row.font, /\s+/gu);
     if (split?.preferredWidth > limit) return [row.text]; // Try the next width.
     if (split) return split.parts;
   }
-  if (cjk) titleWords ??= new Intl.Segmenter('und', { granularity: 'word' });
-  return balancedLines(row.text, limit, row.font, cjk ? titleWords : undefined);
+  if (cjk) cardWords ??= new Intl.Segmenter('und', { granularity: 'word' });
+  return balancedLines(row.text, limit, row.font, cjk ? cardWords : undefined);
 }
 
 function wrappedRow(row, parts, leading) {
@@ -364,8 +364,11 @@ export function rankedWorkflowCards(workflow, feedback) {
   // A single long detail need only widen its column. Try that before
   // moving icons up to the title row or wrapping any other details.
   if (uniformWidth) tiers.push({ singleLine: 'all' });
-  if (workflow.nodes.some(node => node.sublabel)) tiers.push({ singleLine: 'all', compact: true });
-  for (const singleLine of ['rows', 'title', false]) tiers.push({ singleLine, uniformWidth });
+  const hasDetails = workflow.nodes.some(node => node.sublabel);
+  if (hasDetails) tiers.push({ singleLine: 'all', compact: true });
+  tiers.push({ singleLine: 'rows', uniformWidth });
+  if (hasDetails) tiers.push({ singleLine: 'rows', compact: true });
+  for (const singleLine of ['title', false]) tiers.push({ singleLine, uniformWidth });
   // A compact row can spend the remaining width on a short title
   // instead of an empty rank. Skip it if no card needs that space.
   tiers.push({ singleLine: 'title', compact: true });
@@ -703,8 +706,9 @@ function bypassRowOffsets({ mainPath, nodes, edges }, byId, lane) {
 function rankedTrackSpace(workflow, nodesById, laneOrder, lastCol) {
   const last = workflow.nodes.filter(node => node.col === lastCol);
   const occupied = new Set();
+  const bypassed = new Set();
   const bottom = new Set();
-  let right = false;
+  let right = false, drop = false;
   for (const edge of workflow.edges) {
     const from = nodesById.get(edge.from), to = nodesById.get(edge.to);
     if (!from || !to || from.lane === to.lane) continue;
@@ -713,16 +717,24 @@ function rankedTrackSpace(workflow, nodesById, laneOrder, lastCol) {
     // A climb to the last column may have to pass a card on its right.
     if (to.col === lastCol && a > b + 1
         && last.some(node => laneOrder.get(node.lane) > b && laneOrder.get(node.lane) < a)) right = true;
+    if (from.col === lastCol && to.col === lastCol && b > a + 1) {
+      for (const node of last) {
+        if (laneOrder.get(node.lane) > a && laneOrder.get(node.lane) < b) bypassed.add(node.id);
+      }
+    }
   }
   for (const edge of workflow.edges) {
     const from = nodesById.get(edge.from), to = nodesById.get(edge.to);
-    if (!from || !to || from.lane !== to.lane || Math.abs(from.col - to.col) < 2) continue;
+    if (!from || !to || from.lane !== to.lane) continue;
+    // The drop can pass on the left unless a same-lane arrival seals it.
+    if (bypassed.has(to.id) && from.col < to.col) drop = true;
+    if (Math.abs(from.col - to.col) < 2) continue;
     // A straight handoff in the middle of a skip blocks the upper arch.
     for (const node of occupied) {
       if (node.lane === from.lane && (node.col - from.col) * (node.col - to.col) < 0) bottom.add(node.lane);
     }
   }
-  return { bottom, right };
+  return { bottom, right, drop };
 }
 
 export function createReadableLayout(workflow, layoutFeedback = {}) {
@@ -1174,7 +1186,8 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   const laneLabelWidth = widestLaneLabel.width;
   const tracks = layoutFeedback.cardGrid && !keepsAbsoluteGeometry && !nodeOffsets && !rowOffsets
     ? rankedTrackSpace(workflow, nodesById, laneOrder, columnCount - 1) : undefined;
-  const rightInset = tracks?.right ? 2 * HARD_ROUTE_RHYTHM.interior : laneInset;
+  const rightInset = tracks?.right ? 2 * HARD_ROUTE_RHYTHM.interior
+    : laneInset + (tracks?.drop ? HARD_ROUTE_RHYTHM.interior : 0);
   const rightmostLaneWidth = Math.ceil(rightmost - LANE_LEFT_MARGIN + rightInset);
   if (canPackFirstColumn) {
     for (const edge of workflow.edges) {
@@ -1317,6 +1330,9 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     laneTitleH,
     groupHeaderHeights,
     groupFooterHeights,
+    insetBottomTracks: Boolean(automatic && tracks && !layoutFeedback.grid && !layoutFeedback.wrap
+      && !layoutFeedback.channels && !workflow.meta?.viewBox && !workflow.groups?.length
+      && workflow.lanes.at(-1)?.variant !== 'exception'),
     returnPitch,
     nodeOffsets,
     rowOffsets,

@@ -962,24 +962,51 @@ export function createWorkflowRouteCandidates(scene, {
   // Try a short side track before routing around the whole drawing. A
   // drop past busy lanes can label either end of the same clear shaft.
   function addLaneBypasses(candidates, edge, from, to, fromSide, toSide, start, end, bottomY) {
-    if (!layout.automaticSpacing || layout.columnFrames || from.lane === to.lane || from.cy >= to.cy) return;
+    if (!layout.automaticSpacing || layout.columnFrames || from.lane === to.lane) return;
     const { interior } = HARD_ROUTE_RHYTHM;
+    if (from.cy >= to.cy) {
+      // Turn up just beyond the destination column. The outside track
+      // can then carry a longer drop past this return.
+      if (fromSide === 'top' && toSide === 'right' && from.col < to.col
+          && from.lane === workflow.lanes.at(-1).id && end[0] + 2 * interior <= laneRight) {
+        candidates.push({ family: 'vertical-bypass',
+          via: corridorViaX(start, end, fromSide, toSide, end[0] + interior) });
+      }
+      return;
+    }
     const next = workflow.lanes[scene.laneIndex.get(from.lane) + 1];
-    const previous = workflow.lanes[scene.laneIndex.get(to.lane) - 1];
+    const targetRow = scene.laneIndex.get(to.lane);
+    const previous = workflow.lanes[targetRow - 1];
     const baseline = EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2;
+    function bypass(points, x, y, family = 'vertical-bypass') {
+      if (edge.label) candidateLabels.set(points, [x, y + baseline]);
+      candidates.push({ family, points });
+    }
+    function rightEdge(includeSourceRow) {
+      let right = -Infinity;
+      for (const node of nodes.values()) {
+        if (node.cy < to.cy && (node.cy > from.cy || (includeSourceRow && node.lane === from.lane))) {
+          right = Math.max(right, node.x + node.width);
+        }
+      }
+      return right;
+    }
+    // Keep exits on the approach side of a fork clear of its returns.
+    // The farther exit passes beside the nearer one in the first gutter.
+    const leftDrop = next.id !== to.lane && from.col > to.col && workflow.lanes[targetRow].variant === 'exception';
+    if (leftDrop && fromSide === 'left' && toSide === 'right') {
+      const x = end[0] + interior;
+      bypass([start, [x, start[1]], [x, end[1]], end], x, gapYBetween(from.lane, next.id));
+    }
     // A handoff spanning busy lanes can turn through both gaps without
     // going past the frame. Only the intervening rows constrain its shaft.
     if (from.col !== to.col && fromSide === 'bottom' && toSide === 'top' && next.id !== to.lane) {
       const first = gapYBetween(from.lane, next.id);
       const last = gapYBetween(previous.id, to.lane);
-      let x = -Infinity;
-      for (const node of nodes.values()) {
-        if (node.cy > from.cy && node.cy < to.cy) x = Math.max(x, node.x + node.width + interior);
-      }
+      if (leftDrop) bypass([start, [start[0], first], [end[0], first], end], (start[0] + end[0]) / 2, first);
+      const x = rightEdge(false) + interior;
       if (x > start[0] && x <= laneRight - interior) {
-        const points = [start, [start[0], first], [x, first], [x, last], [end[0], last], end];
-        if (edge.label) candidateLabels.set(points, [(start[0] + x) / 2, first + baseline]);
-        candidates.push({ family: 'vertical-bypass', points });
+        bypass([start, [start[0], first], [x, first], [x, last], [end[0], last], end], (start[0] + x) / 2, first);
       }
     }
     if (fromSide === 'top') {
@@ -987,13 +1014,23 @@ export function createWorkflowRouteCandidates(scene, {
       // space above the source row before going over the lane itself.
       candidates.push({ family: 'top-corridor',
         via: corridorViaY(start, end, fromSide, toSide, from.y - interior) });
+      if (toSide === 'top' && next.id !== to.lane && from.col < to.col && independentAutomaticRoute(edge)) {
+        // A compact final column can overlap the return shaft above.
+        // Land off center to leave one clear track for the inner return.
+        const x = rightEdge(true) + 2 * interior;
+        if (x > to.cx && x <= to.x + to.width - interior && automaticPortClearance(edge, to, toSide)([x, to.y])) {
+          const y = from.y - interior;
+          bypass([start, [start[0], y], [x, y], [x, to.y]], (start[0] + x) / 2, y, 'top-corridor');
+        }
+      }
     }
     if (fromSide === toSide && (fromSide === 'right' || fromSide === 'left')) {
       const right = fromSide === 'right';
       const x = right ? Math.max(start[0], end[0]) + interior : Math.min(start[0], end[0]) - interior;
       const outer = right ? outsideRight : layout.laneX - OUTER_TRACK_INSET;
       const inset = right ? layout.laneX + layout.laneW - x : x - layout.laneX;
-      const offset = edge.label && (right ? -1 : 1) * (LANE_LABEL_GAP + workflowLabelWidth(edge.label, edge) / 2);
+      const offset = edge.label ? (right ? -1 : 1) * (LANE_LABEL_GAP + workflowLabelWidth(edge.label, edge) / 2) : 0;
+      const first = gapYBetween(from.lane, next.id);
       for (const track of inset < OUTER_TRACK_INSET ? [outer] : [x, outer]) {
         const points = [start, [track, start[1]], [track, end[1]], end];
         // If two captions only just fit in the first gutter, try the
@@ -1006,16 +1043,13 @@ export function createWorkflowRouteCandidates(scene, {
             - (workflowLabelWidth(edge.label, edge) + workflowLabelWidth(other.label, other)) / 2;
           return space >= 0 && space < INLINE_LABEL_INSET;
         })) {
-          const beside = points.slice();
-          candidateLabels.set(beside, [track - offset, gapYBetween(from.lane, next.id) + baseline]);
-          candidates.push({ family: 'vertical-bypass', points: beside });
+          bypass(points.slice(), track - offset, first);
         }
-        if (edge.label) candidateLabels.set(points, [track + offset, gapYBetween(from.lane, next.id) + baseline]);
-        candidates.push({ family: 'vertical-bypass', points });
+        bypass(points, track + offset, first);
         if (edge.label && next.id !== to.lane) {
-          const outside = points.slice();
-          candidateLabels.set(outside, [track - offset, gapYBetween(previous.id, to.lane) + baseline]);
-          candidates.push({ family: 'vertical-bypass', points: outside });
+          const last = gapYBetween(previous.id, to.lane);
+          bypass(points.slice(), track + offset, last);
+          bypass(points.slice(), track - offset, last);
         }
       }
     }

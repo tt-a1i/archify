@@ -347,7 +347,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
   // Only lower the two bends carrying the automatic label. A different
   // horizontal run (including a lane gap) must keep its original track.
   function lowerBottomBypass(edge, from, to, { points, fromSide, toSide, cost }) {
-    if (!layoutFeedback.bottomBypassProbe || !edge.label || points.length < 4 || !independentAutomaticRoute(edge)
+    if (layout.insetBottomTracks || !layoutFeedback.bottomBypassProbe || !edge.label || points.length < 4 || !independentAutomaticRoute(edge)
       || hasAuthoredLabelPlacement(edge) || edge.bias !== undefined) return null;
     const lastLane = workflow.lanes.at(-1).id;
     const lastLaneBottom = scene.laneTop(lastLane) + scene.laneHeight(lastLane);

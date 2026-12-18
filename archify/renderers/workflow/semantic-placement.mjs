@@ -216,7 +216,8 @@ function laneRevisits(mainPath, rowOf) {
 // Order off-path nodes topologically so multi-step side branches always rank
 // after their predecessors, breaking ties among ready nodes by earliest spine
 // fork and canonical edge/node order so declaration order cannot shift columns.
-function orderBranchNodes(seeded, nodes, edges, incoming, outgoing, byId, lanes, laneIndex, stepIndex) {
+function orderBranchNodes(seeded, nodes, edges, incoming, outgoing, byId, lanes, laneIndex, stepIndex,
+  reverseReadyTies = false) {
   const placed = new Set(seeded);
   const remaining = [];
   for (const node of nodes) if (!placed.has(node.id)) remaining.push(node.id);
@@ -245,9 +246,9 @@ function orderBranchNodes(seeded, nodes, edges, incoming, outgoing, byId, lanes,
     const pa = priority.get(a), pb = priority.get(b);
     const ra = pa ? pa.rank : spineSize + 1;
     const rb = pb ? pb.rank : spineSize + 1;
-    return ra - rb
-      || (pa && pb ? compareWorkflowEdges(pa.edge, pb.edge) : 0)
+    const tie = (pa && pb ? compareWorkflowEdges(pa.edge, pb.edge) : 0)
       || stableCompare(a, b);
+    return ra - rb || (reverseReadyTies ? -tie : tie);
   };
 
   const remainingSet = new Set(remaining);
@@ -315,7 +316,7 @@ function orderBranchNodes(seeded, nodes, edges, incoming, outgoing, byId, lanes,
 }
 
 export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath = [] },
-  alignHandoffs = false, alignExceptions = true, joinProbe) {
+  alignHandoffs = false, alignExceptions = true, joinProbe, reverseReadyTies = false) {
   const byId = new Map(nodes.map(node => [node.id, node]));
   const columns = new Map();
   const membership = new Map();
@@ -456,17 +457,52 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
     for (const [join, step] of spine) {
       if (joinProbe?.recoveryJoins?.has(join)) continue;
       const prior = spine.get(step?.id);
+      const parents = incoming.get(join) ?? [];
+      if (joinProbe && alignHandoffs && step && parents.length === 2) {
+        const side = parents.find(id => branchParents.get(id) === step);
+        if (side && prior?.lane === step.lane && rowOf(side) === rowOf(join)
+            && rowOf(join) > rowOf(step.id) && outgoing.get(side).length === 1) {
+          // A one-step alternative can use the preceding column and
+          // continue forward into the join below the fork.
+          joinRanks.set(side, { anchor: prior.id, offset: 0 });
+        } else if (side && rowOf(side) < rowOf(step.id) && rowOf(step.id) === rowOf(join)) {
+          // The spine blocks a drop from the upper branch. Its terminal
+          // needs an approach beyond the join and its rising return.
+          const exits = dropsFrom(side).filter(({ to }) => !outgoing.get(to).length && rowOf(to) > rowOf(join));
+          if (exits.length === 1) {
+            joinRanks.set(exits[0].to, { anchor: join, offset: 1 });
+            (joinProbe.handoffs ??= new Map()).set(side, [exits[0].to]);
+          }
+        }
+      }
       if (!prior || laneIndex.get(prior.lane) >= laneIndex.get(step.lane)) continue;
       const destination = byId.get(join)?.lane;
       const above = laneIndex.get(destination) < laneIndex.get(step.lane);
-      const parents = incoming.get(join) ?? [];
       const siblings = parents.filter(id => !spine.has(id) && byId.get(id)?.lane === step.lane);
-      if (alignHandoffs && above && siblings.length) {
-        // The longer branch straddles the short path before returning.
-        if (siblings.some(end => incoming.get(end).some(id =>
+      const parallel = joinProbe && above && parents.length === 2 && siblings.length === 1
+        && branchParents.get(siblings[0]) === prior;
+      if (parallel || (alignHandoffs && above && siblings.length)) {
+        // Separate the drop and return columns for parallel workers.
+        // A longer branch straddles the short path before returning.
+        const [side] = siblings;
+        if (parallel || siblings.some(end => incoming.get(end).some(id =>
           branchParents.get(id) === prior && byId.get(id).lane === step.lane))) {
           splitHandoffs.add(step.id);
           splitHandoffs.add(join);
+        }
+        if (!parallel) continue;
+        joinRanks.set(side, { anchor: prior.id, offset: 0 });
+        (joinProbe.handoffs ??= new Map()).set(prior.id, [step.id, side]);
+        // A shared failure can descend from the preceding step without
+        // passing through either worker.
+        const entry = spine.get(prior.id);
+        if (entry?.lane !== prior.lane) continue;
+        for (const { to } of outgoing.get(prior.id)) {
+          const sources = incoming.get(to);
+          if (sources?.length === 2 && sources.includes(entry.id) && !outgoing.get(to).length
+              && lanes[rowOf(to)]?.variant === 'exception') {
+            joinRanks.set(to, { anchor: entry.id, offset: 0 });
+          }
         }
         continue;
       }
@@ -554,9 +590,17 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         if (chain.length === 1) splitHandoffs.add(step.id);
         else beforeStep.set(step.id, chain);
         joinRanks.set(chain[0], { anchor: prior.id, offset: 0 });
-      } else if (above && fork && fork === spine.get(prior.id) && fork.lane === prior.lane
-          && outgoing.get(prior.id).some(e => exceptionExits.has(e.to)
-            && laneIndex.get(byId.get(e.to).lane) > laneIndex.get(step.lane))) {
+      } else if (above && fork && fork === spine.get(prior.id) && fork.lane === prior.lane) {
+        const exits = dropsFrom(prior.id).filter(({ to }) => rowOf(to) > rowOf(step.id));
+        if (!exits.length) continue;
+        if (exits.length > 1 && exits.every(({ to }) => !outgoing.get(to).length)) {
+          // The two returns enclose the right side. Reserve consecutive
+          // drop tracks on the approach side, in canonical branch order.
+          exits.sort(compareWorkflowEdges);
+          joinRanks.set(prior.id, { anchor: fork.id, offset: exits.length });
+          exits.forEach(({ to }, offset) => joinRanks.set(to, { anchor: fork.id, offset }));
+          (joinProbe.handoffs ??= new Map()).set(prior.id, exits.map(e => e.to));
+        }
         // Put the main step under the decision and leave the far side
         // of the shortcut open for both returns to the shared join.
         joinRanks.set(step.id, { anchor: prior.id, offset: 0 });
@@ -573,7 +617,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
   const order = phases.length
     ? new Set([...seeded, ...edges.flatMap(edge => [edge.from, edge.to]), ...byId.keys()])
     : spine.size
-      ? new Set([...seeded, ...orderBranchNodes(seeded, nodes, edges, incoming, outgoing, byId, lanes, laneIndex, stepIndex)])
+      ? new Set([...seeded, ...orderBranchNodes(seeded, nodes, edges, incoming, outgoing, byId, lanes, laneIndex, stepIndex, reverseReadyTies)])
       : dependencyOrder(incoming);
   const buckets = new Map([...phases, undefined].map(phase => [phase, []]));
   for (const id of order) if (byId.has(id)) buckets.get(membership.get(id)).push(id);
@@ -614,7 +658,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       const used = branchLanes.get(node.lane);
       const cursor = next.get(node.lane) ?? start;
       const col = parent ? branchColumn(used, target, {
-        exitColumn: exceptionExits.has(id) ? columns.get(parent.id) : rank?.offset === 0 ? target : undefined,
+        exitColumn: rank?.offset === 0 ? target : !rank && exceptionExits.has(id) ? columns.get(parent.id) : undefined,
         returnsToLane: alignColumns && spine.get(parent.id)?.lane === node.lane,
         allowEarlier: alignColumns && parent.lane !== node.lane && !outgoing.get(id).length,
       }) : Math.max(cursor, target);
@@ -630,8 +674,8 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
 }
 
 export function semanticWorkflow(workflow, measureCard,
-  alignHandoffs = false, alignExceptions = true, joinProbe) {
-  const ranked = rankWorkflow(workflow, alignHandoffs, alignExceptions, joinProbe);
+  alignHandoffs = false, alignExceptions = true, joinProbe, reverseReadyTies = false) {
+  const ranked = rankWorkflow(workflow, alignHandoffs, alignExceptions, joinProbe, reverseReadyTies);
   const nodes = measureCard === undefined ? measureAutomaticCards(ranked)
     : measureCard ? ranked.map(node => measureCard(node)) : ranked;
   const byId = new Map(nodes.map(node => [node.id, node]));
