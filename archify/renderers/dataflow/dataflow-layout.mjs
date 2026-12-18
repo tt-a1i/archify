@@ -42,7 +42,9 @@ export const hasStageSpace = () => Boolean(columns.getStore()?.expanded);
 export const hasLabelGutters = () => Boolean(columns.getStore()?.wraps);
 export const captionRail = (flow, index) => columns.getStore()?.sizes[index]?.rails?.get(flow);
 export const captionLines = flow => columns.getStore()?.wraps?.get(flow);
-export const captionInset = (flow, outside) => flow === outside?.inner ? layout.trackGap : layout.labelInset;
+// When rows tighten, give the captions a full track gap horizontally.
+export const captionInset = (flow, outside, tops = columns.getStore()?.tops) =>
+  tops || flow === outside?.inner ? layout.trackGap : layout.labelInset;
 export const stageGap = index => {
   const left = stageX(index) + stageWidth(index) / 2;
   const right = stageX(index + 1) - stageWidth(index + 1) / 2;
@@ -61,7 +63,7 @@ function reserveCaptionRails(stage, index, boxes, outside, minGutter) {
   const hub = boxes.get(elbows[0].flow[end]).stage;
   const sign = hub === index ? 1 : -1;
   const flank = sign > 0 ? 'right' : 'left';
-  const bypass = outside && ['from', 'to'].some(key => boxes.get(outside.flow[key]).stage === hub
+  const bypass = outside && !outside.internal && ['from', 'to'].some(key => boxes.get(outside.flow[key]).stage === hub
     && (outside.sides?.[key + 'Side'] ?? outside.side) === flank);
   const first = layout.trackGap * (bypass ? 2 : 1);
   const pinned = branches.filter(b => hasPinnedFlowGeometry(b.flow));
@@ -95,10 +97,63 @@ function grazesCard(flow, points, boxes) {
     && segments.some(s => segmentRectClearanceWithin(s, node, layout.trackGap) < layout.trackGap));
 }
 
+// A distant stack may need an intermediate row that a sparse stage
+// only traverses. Keep logical rows and aligned runs intact. Tighten
+// the physical spacing only for a bottom card reached entirely from
+// above the gap, never across a through lane or an absolute pin.
+export function compactStageTops({ nodes, flows, stages }, { boxes, routes, crossings }) {
+  const pinned = nodes.filter(n => n.row !== undefined).length;
+  if (crossings || columns.getStore() || !stages?.length || flows.some(hasPinnedFlowGeometry)
+    || (pinned && pinned !== nodes.length)) return;
+  const stacks = stages.map(() => []);
+  const ranks = new Map();
+  const peers = new Map();
+  let tallest = 0;
+  for (const node of boxes.values()) {
+    if (node.y !== rowTops[node.row]) return;
+    stacks[node.stage].push(node);
+    ranks.set(node.id, node.row);
+    peers.set(node.id, []);
+    tallest = Math.max(tallest, node.height);
+  }
+  if (stacks.every(stack => stack.length < 3)) return;
+  for (const [flow, route] of routes) {
+    const a = boxes.get(flow.from), b = boxes.get(flow.to);
+    if (Math.abs(a.stage - b.stage) > 1 || route.bends > 2) return;
+    peers.get(a.id).push(b);
+    peers.get(b.id).push(a);
+  }
+  let compact = false;
+  for (const stack of stacks) {
+    if (stack.length < 2) continue;
+    stack.sort((a, b) => a.row - b.row);
+    const last = stack.at(-1), upper = stack.at(-2);
+    const next = upper.row + 1;
+    const attached = peers.get(last.id);
+    if (last.row <= next || !attached.length || attached.some(n => n.row > upper.row)) continue;
+    // An empty row across the entire drawing may be intentional.
+    if (!stacks.some(other => [upper.row, next, last.row].every(row => other.some(n => n.row === row)))) continue;
+    ranks.set(last.id, next);
+    compact = true;
+  }
+  if (!compact) return;
+  // Leave a full caption slot between vertically connected cards.
+  // Independent cards need just the two facing track clearances.
+  const tops = [rowTops[0]];
+  const pitch = rowTops[1] - rowTops[0];
+  const tight = Math.min(pitch, tallest + 2 * layout.trackGap);
+  for (let row = 1; row < rowTops.length; row++) {
+    const linked = flows.some(({ from, to }) => boxes.get(from).stage === boxes.get(to).stage
+      && (ranks.get(from) < row) !== (ranks.get(to) < row));
+    tops.push(tops.at(-1) + (linked ? pitch : tight));
+  }
+  return new Map([...ranks].map(([id, row]) => [id, tops[row]]));
+}
+
 // Keep the regular column pitch for short captions. In a crowded gap
 // reserve the full pill plus air on both sides of the stage borders.
 // The card inset also clears the port dot and the six-unit chevron.
-export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width, height }, outside, compile, { force = false, lanes } = {}) {
+export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width, height }, outside, compile, { force = false, lanes, tops } = {}) {
   const { nodes, stages, flows } = dataflow;
   if (hasLabelGutters() || dataflow.meta?.viewBox || !stages?.length
     || nodes.some(n => n.width !== undefined || n.height !== undefined || n.yOffset !== undefined)
@@ -114,11 +169,19 @@ export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width,
     if (!stage) return;
     stage.cardWidth = Math.max(stage.cardWidth, node.width);
   }
-  let crowded = Boolean(outside || force);
+  const flank = outside?.internal ? boxes.get(outside.flow.from).stage : undefined;
+  let shortCaption = 0;
+  let crowded = Boolean(outside || force || tops);
   for (const [flow, { rect, points, markerScale }] of routes) {
     crowded ||= grazesCard(flow, points, boxes);
     if (!rect) continue;
     const from = boxes.get(flow.from).stage, to = boxes.get(flow.to).stage;
+    if (from === flank && from === to && shortVertical(flow, points, rect.height)) {
+      const caption = flowLabelSize(flow, undefined, rect.reflow, fitCaption);
+      if (caption.width <= sizes[from].cardWidth / 2 + layout.cardInset) {
+        shortCaption = Math.max(shortCaption, Math.ceil(caption.width));
+      }
+    }
     if (Math.abs(from - to) !== 1) continue;
     const stage = sizes[Math.min(from, to)];
     // Moving the outer diagonal frees one rail for the inner one,
@@ -126,7 +189,7 @@ export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width,
     const elbow = flow === outside?.inner || (flow !== outside?.flow && flow !== outside?.onward
       && points.length === 4 && points[1][0] === points[2][0]);
     const rise = elbow ? points[0][1] - points.at(-1)[1] : 0;
-    const inset = Math.max(captionInset(flow, outside), Math.ceil(6 * markerScale) + 10 - layout.cardInset);
+    const inset = Math.max(captionInset(flow, outside, tops), Math.ceil(6 * markerScale) + 10 - layout.cardInset);
     // The compact grid may have forced a short caption onto two lines.
     // Size the new gutter for the full pill before retaining an elbow break.
     let labelWidth = flowLabelSize(flow, undefined, rect.reflow, fitCaption).width;
@@ -160,6 +223,22 @@ export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width,
     const { fromSide, toSide } = outside.sides;
     reserveFlank(fromSide === 'left' || toSide === 'left' ? 0 : -1, layout.cardInset + layout.trackGap);
   }
+  if (flank !== undefined) {
+    // Give the bypass its own caption margin. Short vertical transfers
+    // use the opposite side so their pills can't be read as its label.
+    const rect = routes.get(outside.flow)?.rect;
+    if (!rect || rect.lines) return;
+    const caption = flowLabelSize(outside.flow, undefined, rect.reflow, fitCaption);
+    if (caption.width > layout.nodeW) return;
+    const stage = sizes[flank];
+    const margin = 2 * layout.labelInset;
+    const inset = layout.portInset + Math.ceil(caption.width) + margin;
+    const near = Math.max(0, inset - (stage.width - stage.cardWidth) / 2);
+    const far = Math.max(0, shortCaption + margin - stage.width / 2);
+    stage.width += near + far;
+    stage.cardOffset = (outside.side === 'left' ? near - far : far - near) / 2;
+    stage.flankInset = (stage.width - stage.cardWidth) / 2;
+  }
   for (const track of lanes?.values() ?? []) {
     if (track.wrap || track.reach) {
       reserveFlank(track.flank ?? (track.wrap === 'left' ? 0 : -1), track.reach ?? layout.trackGap);
@@ -186,7 +265,7 @@ export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width,
   // Compensate for the extra downscaling up to the normal subtitle size.
   const scale = minimumReadableSourceTextPx(canvas) / original;
   const cardMinimum = Math.min(9.5, Math.ceil(nodeTextFit.sublabelPreferred * scale * 10) / 10);
-  return columns.run({ sizes, wraps, floor, fitCaption, cardMinimum, expanded: space?.expanded }, compile);
+  return columns.run({ sizes, wraps, floor, fitCaption, cardMinimum, tops, expanded: space?.expanded }, compile);
 }
 
 export function withStageSpace(dataflow, { gutter, rowGap }, compile) {
@@ -210,6 +289,13 @@ export const MAX_OWN_ROUTE_DISTANCE = 36;
 
 export function flowStrokeWidth(flow) {
   return flow.width || (flow.variant === 'emphasis' ? 1.8 : 1.4);
+}
+
+// The dot and chevron consume both ends of a short vertical shaft.
+export function shortVertical(flow, points, height) {
+  if (points.length !== 2 || points[0][0] !== points[1][0] || height !== layout.labelH) return false;
+  const shaft = Math.abs(points[1][1] - points[0][1]) - 6 - 6 * flowStrokeWidth(flow);
+  return shaft - height < 2 * layout.trackGap;
 }
 
 export function portSpan(items, minimumPitch = 0) {
@@ -236,8 +322,9 @@ export function measureDataflow(dataflow, qualityProfile) {
     : 6;
 
   function measureNode(node, row = node.row) {
-    const cx = stageX(node.stage);
-    const stage = columns.getStore()?.sizes[node.stage];
+    const space = columns.getStore();
+    const stage = space?.sizes[node.stage];
+    const cx = stageX(node.stage) + (stage?.cardOffset ?? 0);
     // Refitting the text must not consume the space reserved for a bypass.
     const available = stageWidth(node.stage) - 2 * (stage?.flankInset ?? 0);
     const contextWidth = Math.max(0, ...[node.sublabel, node.tag].map(text =>
@@ -250,7 +337,8 @@ export function measureDataflow(dataflow, qualityProfile) {
       : layout.nodeW);
     const bounds = stageRowBounds(node, row);
     const height = bounds.height;
-    const y = bounds.y + (stage?.rowGap ?? 0) * row;
+    const top = row === node.row ? space?.tops?.get(node.id) : undefined;
+    const y = top ?? bounds.y + (stage?.rowGap ?? 0) * row;
     return { ...node, row, width, height, cx, cy: y + height / 2, x: cx - width / 2, y };
   }
 

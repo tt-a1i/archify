@@ -3,13 +3,13 @@ import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { wrapBlockedFlowLabels, callOutBlockedFlow } from './label-capacity.mjs';
 
 import { repairLabelRoutes } from './joint-label-routing.mjs';
-import { layout, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth, hasLabelGutters, captionInset, rowTops, stageGap, stageX, stageWidth } from './dataflow-layout.mjs';
+import { layout, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth, hasLabelGutters, captionInset, rowTops, shortVertical, stageGap, stageX, stageWidth } from './dataflow-layout.mjs';
 
 export function createDataflowLabels({
   dataflow, nodes, viewBox, automaticShowcase, automaticTracks, measureLabel, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
   automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges, verticalPairs,
   sharesCorridor, crossingFlows, supportsAutomaticCrossover, resolvedCrossoverFlows,
-  crosses, related, unrelated, length, foldsBack, compactCorridors, pathCache,
+  crosses, related, unrelated, foldsBack, compactCorridors, pathCache,
 }) {
     function stageMidpoint(from, to) {
       const mid = (from.stage + to.stage) / 2;
@@ -56,7 +56,10 @@ export function createDataflowLabels({
       // A long approach to the far face ends with a short return.
       // Anchor its caption on the through lane, clear of that riser.
       if (outer && points.length === 4) middle = segments[0];
-      if (wrap === 'right' && !adjacent) middle = segments.at(-2);
+      if (wrap && !adjacent) {
+        const run = s => Math.abs(s.end[0] - s.start[0]);
+        middle = segments.reduce((a, b) => run(a) > run(b) ? a : b);
+      }
       let best;
       for (const segment of segments) {
         const { start, end } = segment;
@@ -83,6 +86,7 @@ export function createDataflowLabels({
 
     const fullGrid = automaticTracks && hasLabelGutters() && !probe
       && new Set(dataflow.nodes.map(node => node.row)).size === rowTops.length;
+    const sideCaption = outside?.internal && hasLabelGutters();
 
     // The legacy two-point anchor is relative to the source's y coordinate.
     // On an automatic vertical flow that places the label inside the source.
@@ -102,12 +106,13 @@ export function createDataflowLabels({
         && points.length === 4 && points[1][0] === points[2][0];
       if (sideProbe || outerRail) {
         const { width, height } = measureLabel(flow);
-        const sign = (sideProbe ? probe.side : outside.side) === 'left' ? 1 : -1;
+        const inward = (sideProbe ? probe.side : outside.side) === 'left' ? 1 : -1;
+        const beside = outerRail && sideCaption;
         const gap = outerRail && hasLabelGutters()
           ? (outside.internal ? layout.labelInset : 16)
           : Math.max(6, flowStrokeWidth(flow) / 2 + 4);
         let y = (points[0][1] + points.at(-1)[1]) / 2;
-        if (outerRail) {
+        if (outerRail && !beside) {
           // The middle of a long rail is often beside a sibling. Use
           // the first open row gap so the plate stays inside the frame.
           const near = nodes.get(outside.pairedEnd === 'from' ? flow.to : flow.from);
@@ -115,7 +120,7 @@ export function createDataflowLabels({
           y = near.cy + (far.cy - near.cy) / (2 * Math.abs(near.row - far.row));
         }
         const x = outerRail ? points[1][0] : probe.rail;
-        return [x + sign * (width / 2 + gap), y - height / 2 + 11];
+        return [x + (beside ? -inward : inward) * (width / 2 + gap), y - height / 2 + 11];
       }
       if (automaticShowcase && (!flow.classification || hasLabelGutters()) && points.length === 2 && points[0][0] === points[1][0]
         && !['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => flow[key] !== undefined)) {
@@ -133,14 +138,15 @@ export function createDataflowLabels({
           }
         }
         const rect = { x: anchor[0] - width / 2, y: anchor[1] - 11, width, height };
-        // On a full grid, expose a short shaft by sliding the pill sideways.
-        // Keep its bias towards the dot so the larger chevron has room.
-        const shaft = length(points) - 6 - 6 * flowStrokeWidth(flow);
-        if (fullGrid && height === layout.labelH && shaft - height < 2 * layout.trackGap) {
-          const { stage, cx } = nodes.get(flow.from);
-          for (const side of [1, -1]) {
-            const room = stageWidth(stage) / 2 + side * (cx - anchor[0]);
-            const gap = Math.min(layout.trackGap, (room - width) / 2);
+        // Expose a short shaft in a tight stack. When a bypass has its
+        // own margin, keep the short caption closer to its own arrow.
+        const { stage } = nodes.get(flow.from);
+        const beside = sideCaption && nodes.get(outside.flow.from).stage === stage;
+        if ((fullGrid || beside) && shortVertical(flow, points, height)) {
+          const first = beside && outside.side === 'right' ? -1 : 1;
+          for (const side of [first, -first]) {
+            const room = stageWidth(stage) / 2 + side * (stageX(stage) - anchor[0]);
+            const gap = Math.min(beside ? layout.labelInset : layout.trackGap, (room - width) / 2);
             if (gap < layout.labelInset) continue;
             const lx = anchor[0] + side * (gap + width / 2);
             if (captionSpace(flow, { ...rect, x: lx - width / 2 }, gap) === captionGap) return [lx, anchor[1]];

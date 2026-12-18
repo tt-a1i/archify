@@ -1,7 +1,7 @@
 import { asArray, collectAmbiguousCorridors, collectBorderRuns, collectRouteRhythmIssues, anchor, automaticPortSpread, alignAutomaticFacingPorts, automaticPortRhythmBridge, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, polylineSegments as segmentsOf, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide, chosenSide, polylinePath, properSegmentIntersection } from '../shared/geometry.mjs';
 
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
-import { alignReturnTracks, bypassRail, elbow, fanDiagonal, inletShaftClearance, reserveBypasses, separateChannelEnds, separateElbows } from './dataflow-tracks.mjs';
+import { alignReturnTracks, bypassRail, elbow, fanDiagonal, inletShaftClearance, reserveBypasses, separateChannelEnds, separateElbows, spansSibling } from './dataflow-tracks.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { splitVerticalReturns } from './return-routing.mjs';
 import { centerFanStages, reserveVerticalGaps, spreadIncoming } from './incoming-fans.mjs';
@@ -40,6 +40,7 @@ export function createDataflowRouting({
     const returnHeight = 2 * (16 + captionSpace + (returns ? portSpacing / 2 : 0));
     const returnFaces = [];
     const denseFans = new Map();
+    const bypassEnds = new Set();
     let hasDenseSplit = false;
     // Seven incoming arrows cannot fit on a 58px box after the corner gutters.
     // Use spare row space around its centre, so clear same-row outputs stay
@@ -56,6 +57,7 @@ export function createDataflowRouting({
         const sides = { left: [], right: [] };
         for (const flow of incident) {
           if (!nodes.has(flow.from) || !nodes.has(flow.to)) continue;
+          if (automaticTracks && spansSibling(nodes.get(flow.from), nodes.get(flow.to), nodes)) bypassEnds.add(node.id);
           // A finished-route bypass may redistribute ports on these boxes.
           // Use the original sides when measuring the boxes themselves.
           const { fromSide, toSide } = flowSides(flow, null);
@@ -159,7 +161,7 @@ export function createDataflowRouting({
           const reach = (interior ? gutterReach : ENDPOINT_STUB) * direction;
           return [[start[0] - reach, start[1]], [start[0] - reach, y], [end[0] + reach, y], [end[0] + reach, end[1]]];
         }
-        const reach = refitting ? ENDPOINT_STUB : portSpacing;
+        const reach = !refitting ? portSpacing : outside.internal ? layout.portInset : ENDPOINT_STUB;
         const rail = outside.side === 'left' ? Math.min(start[0], end[0]) - reach
           : Math.max(start[0], end[0]) + reach;
         return [[rail, start[1]], [rail, end[1]]];
@@ -288,13 +290,23 @@ export function createDataflowRouting({
       };
     }
 
+    // A branch passing a sibling needs the outer slot. Keep the main
+    // branch inside at a tied port, mirroring the fork at the inlet.
+    function stackOrder(a, b) {
+      const hub = a.from === b.from ? a.from : a.to === b.to ? a.to : undefined;
+      if (!bypassEnds.has(hub)) return 0;
+      const main = Number(b.variant === 'emphasis') - Number(a.variant === 'emphasis');
+      const inlet = nodes.get(hub).stage === 0 && [a, b].every(f => nodes.get(f.from).stage === nodes.get(f.to).stage);
+      return inlet ? -main : main;
+    }
+
     // The shared default of 14px packs two 10px arrowheads on top of each other.
     // Raise the ceiling so a side that has room spreads them; a short side still
     // clamps to usable/(n-1) and keeps the previous layout.
     const automaticPorts = automaticPortSpread(dataflow.flows, nodes, {
       sideFor: (flow, endpoint) => flowSides(flow)[endpoint === 'source' ? 'fromSide' : 'toSide'],
       maxSpacing: portSpacing,
-      compareTies,
+      compareTies: compareTies ?? stackOrder,
       // A returning branch can share a side with an incoming arrow.
       // Separate their dot and arrowhead without moving unrelated ports.
       spacingFor: outside && ((a, b) => a === outside.flow || b === outside.flow ? captionSpace : portSpacing),
