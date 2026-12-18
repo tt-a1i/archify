@@ -38,7 +38,7 @@ function snapshotHost(root, { contents, names, assertFileUnchanged }, { captured
     return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
       && !relative.split(path.sep).some(part => part === 'node_modules' || part === '.git');
   };
-  const observed = new Map();
+  const observed = new Map(), realpaths = new Map();
   const uncaptured = new Set();
   const live = (method, file) => {
     if (capturedOnly && !captured(file)) return method === 'getDirectories' ? [] : undefined;
@@ -49,7 +49,7 @@ function snapshotHost(root, { contents, names, assertFileUnchanged }, { captured
     if (captured(file)) assertFileUnchanged(path.relative(root, file).split(path.sep).join('/'));
     return observed.get(key).value;
   };
-  const reads = new Map();
+  const reads = new Map(), predictionOnly = new Set();
   const readFile = file => {
     if (captured(file)) {
       const data = bytes.get(canonical(file));
@@ -59,8 +59,18 @@ function snapshotHost(root, { contents, names, assertFileUnchanged }, { captured
     }
     return live('readFile', file);
   };
+  const recordRead = (file, prediction) => {
+    const text = readFile(file);
+    const absolute = path.resolve(file);
+    if (!prediction) predictionOnly.delete(absolute);
+    else if (!reads.has(absolute)) predictionOnly.add(absolute);
+    reads.set(absolute, text);
+    return text;
+  };
   return {
-    reads,
+    reads, realpaths, predictionOnly,
+    readFile: file => recordRead(file, false),
+    readForPrediction: file => recordRead(file, true),
     recordFailedLookups(locations) {
       if (!capturedOnly) return;
       // TypeScript can skip host probes for directories outside the snapshot.
@@ -83,12 +93,12 @@ function snapshotHost(root, { contents, names, assertFileUnchanged }, { captured
       const names = children.get(canonical(dir))?.directories || [];
       return [...names].map(name => canonical(path.join(dir, name))).sort();
     },
-    readFile(file) {
-      const text = readFile(file);
-      reads.set(path.resolve(file), text);
-      return text;
+    realpath(file) {
+      if (captured(file)) return path.resolve(file);
+      const target = live('realpath', file);
+      if (target && captured(target)) realpaths.set(file, target);
+      return target;
     },
-    realpath: file => captured(file) ? path.resolve(file) : live('realpath', file),
     // Let TypeScript apply its own include/exclude rules to the frozen inventory.
     readDirectory(dir, extensions, excludes, includes, depth) {
       return ts.matchFiles(dir, extensions, excludes, includes, ts.sys.useCaseSensitiveFileNames,
