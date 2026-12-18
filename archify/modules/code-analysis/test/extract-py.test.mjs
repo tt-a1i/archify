@@ -9,14 +9,22 @@ import { BAUIFY_ROOT, runExtract } from './helpers.mjs';
 
 const FIXTURE = path.join(BAUIFY_ROOT, 'test', 'fixtures', 'py-basic');
 const MIXED = path.join(BAUIFY_ROOT, 'test', 'fixtures', 'mixed');
-function extractFixture(t) {
+// Cache bytes, not the mutable facts. The determinism test still performs
+// two independent extractions in fresh processes.
+let fixture;
+function captureFixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-py-fixture-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const out = path.join(dir, 'facts.json');
   const result = runExtract([FIXTURE, '--json', '--out', out]);
+  return { result, bytes: result.status === 0 ? fs.readFileSync(out, 'utf8') : null };
+}
+
+function extractFixture(t) {
+  const { result, bytes } = fixture ??= captureFixture(t);
   assert.equal(result.status, 0, result.stdout);
   assert.equal(result.json.adapter, 'py');
-  return JSON.parse(fs.readFileSync(out, 'utf8'));
+  return JSON.parse(bytes);
 }
 
 test('py: fixture yields hand-verified files, imports, unresolved counts, and parse errors', (t) => {

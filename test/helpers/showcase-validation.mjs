@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { runFast } from './cli.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -19,6 +20,10 @@ export function validateWithCli(type, input, directory, quality) {
   const result = spawnSync(process.execPath,
     [cli, 'validate', type, input, '--quality', quality, '--json'],
     { cwd: directory, encoding: 'utf8' });
+  return validationReceipt(result);
+}
+
+function validationReceipt(result) {
   assert.ifError(result.error);
   assert.ok(result.stdout, result.stderr);
   const receipt = JSON.parse(result.stdout);
@@ -42,6 +47,15 @@ export function showcase(t, type, validateInput = validateWithCli) {
     }));
     return validateInput(type, input, directory, quality, meta);
   };
+}
+
+export async function validateWithCliInProcess(type, input, cwd, quality) {
+  const result = await runFast(['validate', type, input, '--quality', quality, '--json'], { cwd });
+  return validationReceipt(result);
+}
+
+export function fastShowcase(t, type) {
+  return showcase(t, type, validateWithCliInProcess);
 }
 
 export function axisShowcase(t, type, rendererPath, compile) {
@@ -105,7 +119,7 @@ export function renderedArrowheadMasks(svg) {
       const scale = scales.get(markerId) ?? Number(attributes['stroke-width']);
       arrows.push({ key, marker: arrowheadForPath(parsed.subpaths.at(-1)?.commands, scale) });
     } else if (attributes['data-edge-label']) {
-      const mask = node.childNodes.find(child => child.tagName === 'rect' && attrs(child).class === 'c-mask');
+      const mask = node.childNodes.find(child => child.tagName === 'rect' && attrs(child).class?.split(/\s+/).includes('c-mask'));
       assert.ok(mask, `expected a rendered mask for edge ${key}`);
       const box = attrs(mask);
       const rect = { x: Number(box.x), y: Number(box.y), width: Number(box.width), height: Number(box.height) };

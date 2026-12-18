@@ -74,7 +74,7 @@ muted text color.
 | Message `y` range | `[160, height − 83]` |
 | Message spacing | ≥28px vertical between messages that share horizontal space |
 | Arrow span | ≥60px horizontal between the two participants |
-| Message notes | 7px context text under the arrow, visible at normal Read zoom (Map hides it without changing timeline geometry), wrapped at 11px line spacing inside one gap between neighbouring lifelines (the widest gap the message spans; gaps within 0.5px count as equal and resolve to the left-most, where notes have always started), clear of activation bars; long unbroken text breaks after `/ . - ? & = # _`, otherwise at any character, so the full note is kept in every export. In `showcase`, a note that reaches a later message fails as `sequence/note-overlap` with the `y` that message needs, a note past the canvas content limit fails as `sequence/note-canvas-limit` with the `meta.viewBox[1]` it needs, and a segment label still covering a message label, route or note after its four upward steps fails as `sequence/segment-label-overlap`; each diagnostic names the source path and offers a verified `supportedFixes` edit when one exists |
+| Message notes | 8.5px context text under the arrow (7px when needed to preserve wrapping or clearance), visible at normal Read zoom (Map hides it without changing timeline geometry), wrapped at 11px line spacing inside one gap between neighbouring lifelines (the widest gap the message spans; gaps within 0.5px count as equal and resolve to the left-most, where notes have always started), clear of activation bars; long unbroken text breaks after `/ . - ? & = # _`, otherwise at any character, so the full note is kept in every export. In `showcase`, a crowded multiline note can use the spare inset of its own gap at the same font size, with a 13px line advance at 8.5px and 11px at 7px. The renderer checks each line against the later message. A note that still reaches a later message fails as `sequence/note-overlap` with the `y` that message needs, a note past the canvas content limit fails as `sequence/note-canvas-limit` with the `meta.viewBox[1]` it needs, and a segment label still covering a message label, route or note after its four upward steps fails as `sequence/segment-label-overlap`; each diagnostic names the source path and offers a verified `supportedFixes` edit when one exists |
 | Segments | y pixel ranges with `to > from`, inside `[72, lifeline bottom + 20]` |
 | Legend | last row baseline at height − 54; extra rows wrap upward and stay 12px below the timeline content |
 
@@ -96,6 +96,12 @@ gutter. Narrow canvases that can fit those cards may reduce the left margin
 from 62px down to 40px; ordinary canvases keep 62px and the right margin
 remains 40px. Frames too narrow for those margins and gutters fail rather than
 enlarge the authored viewBox.
+
+When even 86px cards with 16px gutters exceed the usual automatic width,
+`showcase` can widen an automatic spread layout without notes. It tries
+the smallest feasible card width first, increasing the sublabel font up to
+10px to keep both rows readable at desktop scale. An explicit viewBox,
+fixed columns and notes that may need 7px text retain their existing limits.
 
 The artifact checker reports `composition.sequenceColumnSpace` from the rendered
 participants, routes and text. A large unused right-hand region in a fixed layout

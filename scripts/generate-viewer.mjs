@@ -23,6 +23,7 @@ export const viewerCssSources = [
   'css/14-canvas.css',
   'css/15-motion.css',
   'css/16-explanation.css',
+  'css/17-direct-edit.css',
 ];
 // A CSS marker occupies its own line. Its indent (zero for verbatim fonts)
 // applies to non-empty lines. Script markers preserve the surrounding shell.
@@ -31,6 +32,7 @@ const fragments = [
   ['/* ARCHIFY:VIEWER_CSS */', viewerCssSources, 4],
   ['/* ARCHIFY:ANALYSIS_ENTRY_CSS */', '../archify/modules/code-analysis/overlay/client/entry.css', 4],
   ['/* ARCHIFY:EXPORT */', 'export.js'],
+  ['/* ARCHIFY:SKETCH_SURFACE */', 'sketch-surface.js'],
   ['/* ARCHIFY:READER_LAYOUT */', 'reader-layout.js'],
   ['/* ARCHIFY:CHROME_LAYOUT */', 'viewer-chrome-layout.js'],
   ['/* ARCHIFY:CAMERA */', 'viewer-camera.js'],
@@ -43,6 +45,7 @@ const fragments = [
   ['/* ARCHIFY:INTENT_TRACE */', 'intent-trace.js'],
   ['/* ARCHIFY:SEMANTIC_LENS */', 'semantic-lens.js'],
   ['/* ARCHIFY:ROUTE_PROBE */', 'route-probe.js'],
+  ['/* ARCHIFY:DIRECT_EDIT */', 'direct-edit.js'],
   ['/* ARCHIFY:EXPORT_CLEANUP */', 'export-cleanup.js'],
 ];
 const childMarker = '/* ARCHIFY:EXPORT_CLEANUP */';

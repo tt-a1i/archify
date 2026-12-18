@@ -234,17 +234,17 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       return { opened, navigation, selection, keyboardOpened, escaped, outside, ignored, cycled, wrapped: api.state().preset };
     })()`);
     assert.deepEqual(menu.opened, ['true', 'block', 'classic']);
-    assert.deepEqual(menu.navigation, ['editorial', 'classic', 'editorial', 'classic']);
+    assert.deepEqual(menu.navigation, ['notebook', 'classic', 'notebook', 'classic']);
     assert.deepEqual(menu.selection, {
       preset: 'blueprint', html: 'blueprint', svg: 'blueprint', trigger: 'blueprint', label: 'Blueprint',
       checked: ['blueprint'], closed: 'false', focusReturned: true,
     });
-    assert.deepEqual(menu.keyboardOpened, ['true', 'editorial']);
+    assert.deepEqual(menu.keyboardOpened, ['true', 'notebook']);
     assert.deepEqual(menu.escaped, ['false', true]);
     assert.equal(menu.outside, 'false');
     assert.equal(menu.ignored, 'blueprint');
     assert.equal(menu.cycled, 'editorial');
-    assert.equal(menu.wrapped, 'classic');
+    assert.equal(menu.wrapped, 'sketch');
   });
   await t.test('Stage Export menu shares toolbar focus and dispatches PNG, MP4, and WebM actions', async () => {
     const result = await evalJs(`(async () => {
@@ -331,10 +331,10 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       const backend = vars.get('--backend-stroke');
       const node = theme === 'dark'
         ? compileColorMix(`color-mix(in srgb, ${backend} 72%, ${vars.get('--mask')})`)
-        : preset === 'classic'
-          ? compileColorMix(`color-mix(in srgb, ${backend} 56%, ${vars.get('--lane-stroke')})`)
-          : backend;
-      return { preset, theme, background: vars.get('--bg'), node, text: vars.get('--text') };
+        : backend;
+      const badge = `color-mix(in srgb, ${backend} ${vars.get('--sigil-fill-mix')}, ${vars.get('--mask')})`;
+      const icon = `color-mix(in srgb, ${backend} ${vars.get('--sigil-stroke-mix')}, ${vars.get('--text')})`;
+      return { preset, theme, background: vars.get('--bg'), node, badge, icon, text: vars.get('--text') };
     }));
     const result = await evalJs(`(async () => {
       await document.fonts.ready;
@@ -345,6 +345,7 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       const code = [...svg.querySelectorAll('.story-source-detail text')].find(row => row.getAttribute('xml:space') === 'preserve');
       const keyword = code.querySelector('tspan');
       const node = svg.querySelector('[data-node-id] rect.c-backend');
+      const badge = node.parentElement.querySelector('.sigil-badge');
       const caption = svg.querySelector('.caption-body');
       const canvas = document.createElement('canvas');
       canvas.width = 1920;
@@ -358,7 +359,7 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       api.pause();
       api.seek(6);
       const palettes = [];
-      for (const { preset, theme, background, node: expectedNode, text } of ${JSON.stringify(combinations)}) {
+      for (const { preset, theme, background, node: expectedNode, badge: tile, icon, text } of ${JSON.stringify(combinations)}) {
         presetControl.click();
         presetMenu.querySelector('[data-preset-value="' + preset + '"]').click();
         api.setTheme(theme);
@@ -384,6 +385,8 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
           expectedBg, letterbox, canvasBg, codeBg,
           chrome: bytes(getComputedStyle(document.body).backgroundColor),
           node: bytes(getComputedStyle(node).stroke), expectedNode: bytes(expectedNode),
+          tile: bytes(getComputedStyle(badge).fill), expectedTile: bytes(tile),
+          glyph: bytes(getComputedStyle(badge.parentElement).stroke), expectedGlyph: bytes(icon),
           ink: bytes(getComputedStyle(code).fill), expectedInk: bytes(text),
           caption: getComputedStyle(caption).fill, keywordColor, colored,
           activeTimeline: svg.getAnimations({ subtree: true }).some(a => a.currentTime === 6000),
@@ -416,11 +419,18 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       assert.equal(item.activeTimeline, true, label);
       for (const region of ['chrome', 'letterbox', 'canvasBg', 'codeBg']) assert.deepEqual(item[region], item.expectedBg, `${label} ${region}`);
       assert.deepEqual(item.node, item.expectedNode, label);
+      // SVG computed colors and the Canvas color oracle can quantize a
+      // fractional sRGB channel to opposite sides of a byte boundary.
+      for (const [name, expected] of [['tile', item.expectedTile], ['glyph', item.expectedGlyph]]) {
+        assert.ok(expected.every((value, i) => Math.abs(value - item[name][i]) <= 1),
+          `${label} ${name}: ${item[name]} vs ${expected}`);
+      }
       assert.deepEqual(item.ink, item.expectedInk, label);
       assert.ok(item.colored > 8, `${label} exports syntax-colored glyphs`);
     }
-    assert.equal(new Set(result.palettes.map(item => item.caption)).size, 8);
-    assert.equal(new Set(result.palettes.map(item => String(item.keywordColor))).size, 8);
+    assert.equal(result.palettes.length, BAKE_PRESETS.length * BAKE_THEMES.length);
+    assert.equal(new Set(result.palettes.map(item => item.caption)).size, BAKE_PRESETS.length * BAKE_THEMES.length);
+    assert.ok(new Set(result.palettes.map(item => String(item.keywordColor))).size >= 12);
     const capturedBg = result.palettes.at(-1).expectedBg;
     assert.deepEqual(result.pendingPng, [capturedBg, capturedBg], 'canvas and letterbox use the same preset captured at export start');
     assert.equal(result.source, '  const markup = "<tag>&";');
@@ -509,15 +519,31 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       ctx.drawImage(source, x, 0, width, thumbnail.height);
       return ctx.getImageData(0, 0, thumbnail.width, thumbnail.height).data;
     };
-    const seekVideo = (video, time) => new Promise((resolve, reject) => {
+    const distance = (pixels, still) => pixels.reduce((sum, channel, i) => sum + Math.abs(channel - still[i]), 0);
+    // The seeked event only reports that the media reached the new position. A paused element can
+    // still hand the previous decoded frame to drawImage, so sample until the decoded frame moves.
+    // The bounded wait keeps a genuine decoding stall visible: the assertion below still fails.
+    const seekVideo = (video, time, previousFrame) => new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('Video seek timeout')), 5000);
-      video.onseeked = () => { clearTimeout(timer); resolve(); };
+      let done = false;
+      const finish = () => { if (done) return; done = true; clearTimeout(timer); resolve(); };
+      const waitForDecodedFrame = () => {
+        if (!previousFrame) { finish(); return; }
+        const until = Date.now() + 2000;
+        const poll = () => {
+          if (done) return;
+          if (distance(frameSample(video), previousFrame) > 0 || Date.now() > until) { finish(); return; }
+          requestAnimationFrame(poll);
+        };
+        poll();
+      };
+      video.onseeked = () => { video.onseeked = null; waitForDecodedFrame(); };
       video.currentTime = time;
     });
     // loadeddata can precede the first frame being drawable into a canvas.
     await seekVideo(video, 0.25);
     const firstFrame = frameSample(video);
-    await seekVideo(video, video.duration - 0.5);
+    await seekVideo(video, video.duration - 0.5, firstFrame);
     const lastFrame = frameSample(video);
     video.removeAttribute('src');
     video.load();
@@ -529,7 +555,6 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       const width = thumbnail.height * img.width / img.height;
       return frameSample(img, (thumbnail.width - width) / 2, width);
     }));
-    const distance = (pixels, still) => pixels.reduce((sum, channel, i) => sum + Math.abs(channel - still[i]), 0);
     const frameDistances = [firstFrame, lastFrame].map(frame => stills.map(still => distance(frame, still)));
     const matchedStills = frameDistances.map(([first, second]) => first < second ? 0 : 1);
     const supportsH264 = typeof VideoEncoder !== 'undefined' && (await VideoEncoder.isConfigSupported({
@@ -690,9 +715,13 @@ test('Story Stage seeks by pointer and keyboard at 320px and 768px', { skip: !ch
       const slider = document.getElementById('stage-range');
       slider.scrollIntoView({ block: 'nearest' });
       const box = slider.getBoundingClientRect();
-      return { width: box.width, x: box.left + 0.8 * box.width, y: box.top + box.height / 2, value: Number(slider.value) };
+      const tick = document.querySelector('.timeline-ticks i');
+      return { width: box.width, x: box.left + 0.8 * box.width, y: box.top + box.height / 2, value: Number(slider.value), tick: parseFloat(tick.style.left), overflow: document.documentElement.scrollWidth > innerWidth };
     })()`);
     assert.ok(target.width >= 100, `${width}px viewport has a usable seek track`);
+    assert.equal(target.overflow, false);
+    const expectedTick = await read("4 / Number(document.getElementById('stage-range').max) * 100");
+    assert.ok(Math.abs(target.tick - expectedTick) < 0.001, 'the tick marks the second step start');
     const { x, y } = target;
     for (const type of ['mousePressed', 'mouseReleased']) {
       await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });

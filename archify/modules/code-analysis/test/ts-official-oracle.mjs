@@ -31,21 +31,30 @@ export const inferredOptions = {
 };
 
 export async function serverProjects(root, entries, sdk = sdkPath) {
+  const [projects] = await serverProjectBatch([{ root, selected: entries }], sdk);
+  return projects;
+}
+
+// Each workspace has a distinct project root, including for inferred projects.
+// Request its ownership before opening files from the next workspace.
+export async function serverProjectBatch(fixtures, sdk = sdkPath) {
   const requests = [{ seq: 1, type: 'request', command: 'compilerOptionsForInferredProjects',
     arguments: { options: inferredOptions } }];
   const infoRequests = [];
-  for (const entry of entries) {
-    const file = path.join(root, entry);
-    requests.push({ seq: requests.length + 1, type: 'request', command: 'open', arguments: { file, projectRootPath: root } });
-  }
-  for (const entry of entries) {
-    const file = path.join(root, entry);
-    const seq = requests.length + 1;
-    requests.push({ seq, type: 'request', command: 'projectInfo', arguments: { file, needFileNameList: true } });
-    infoRequests.push([entry, seq]);
+  for (const { root, selected } of fixtures) {
+    for (const entry of selected) {
+      const file = path.join(root, entry);
+      requests.push({ seq: requests.length + 1, type: 'request', command: 'open', arguments: { file, projectRootPath: root } });
+    }
+    for (const entry of selected) {
+      const file = path.join(root, entry);
+      const seq = requests.length + 1;
+      requests.push({ seq, type: 'request', command: 'projectInfo', arguments: { file, needFileNameList: true } });
+      infoRequests.push({ root, entry, seq });
+    }
   }
   const child = spawn(process.execPath, [path.join(sdk, 'lib/tsserver.js'), '--disableAutomaticTypingAcquisition', '--useInferredProjectPerProjectRoot']);
-  const responses = [];
+  const responses = new Map();
   let stderr = '', stopped = false;
   const lines = createInterface({ input: child.stdout });
   const completed = new Promise((resolve, reject) => {
@@ -54,8 +63,9 @@ export async function serverProjects(root, entries, sdk = sdkPath) {
     lines.on('line', line => {
       if (!line.startsWith('{')) return;
       const message = JSON.parse(line);
-      responses.push(message);
-      if (!stopped && infoRequests.every(([, seq]) => responses.some(item => item.type === 'response' && item.request_seq === seq))) {
+      if (message.type !== 'response') return;
+      responses.set(message.request_seq, message);
+      if (!stopped && infoRequests.every(({ seq }) => responses.has(seq))) {
         stopped = true;
         child.stdin.end(`${JSON.stringify({ seq: requests.length + 1, type: 'request', command: 'exit' })}\n`);
       }
@@ -67,14 +77,16 @@ export async function serverProjects(root, entries, sdk = sdkPath) {
     child.stdin.write(`${requests.map(request => JSON.stringify(request)).join('\n')}\n`);
     await completed;
   } finally { clearTimeout(timeout); }
-  return new Map(infoRequests.map(([entry, seq]) => {
-    const response = responses.find(item => item.type === 'response' && item.request_seq === seq);
-    assert.equal(response?.success, true, JSON.stringify(response || { responses, stderr }));
+  const projects = new Map(fixtures.map(({ root }) => [root, new Map()]));
+  for (const { root, entry, seq } of infoRequests) {
+    const response = responses.get(seq);
+    assert.equal(response?.success, true, JSON.stringify(response || { root, entry, stderr }));
     const config = response.body.configFileName;
     const relative = file => path.relative(root, file).split(path.sep).join('/');
-    return [entry, { config: config.includes('/dev/null/') || config.startsWith('/dev/null/') ? null : relative(config),
-      files: response.body.fileNames.map(relative).filter(file => file !== '..' && !file.startsWith('../') && !file.includes('node_modules/') && /\.(?:[mc]?[jt]s|[jt]sx)$/.test(file)).sort() }];
-  }));
+    projects.get(root).set(entry, { config: config.includes('/dev/null/') || config.startsWith('/dev/null/') ? null : relative(config),
+      files: response.body.fileNames.map(relative).filter(file => file !== '..' && !file.startsWith('../') && !file.includes('node_modules/') && /\.(?:[mc]?[jt]s|[jt]sx)$/.test(file)).sort() });
+  }
+  return fixtures.map(({ root }) => projects.get(root));
 }
 
 export function configuredProgram(root, configName) {

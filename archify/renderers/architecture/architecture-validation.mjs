@@ -1,8 +1,9 @@
+import { connectorPathSegments } from '../shared/connector-style.mjs';
 import { componentBox } from '../shared/layout-report.mjs';
 import {
   asArray, isFinitePoint, formatRect, rectsOverlap, componentSeparationOptions,
   authoredStraightRouteAttrs, polylineSegments, segmentIntersectsRect, cleanEndpointSideProblems,
-  cleanRouteRhythmProblems, cleanFlowProblems, cleanCrossingProblems, roundedPathSegments,
+  cleanRouteRhythmProblems, cleanFlowProblems, cleanCrossingProblems,
   cleanAmbiguousCorridorProblems, collectArrowheadCollisions, cleanBorderRunProblems, labelPoint,
   frameBorderSegments, measureLabelObstacleFix, cleanLabelRouteClearanceProblems,
   cleanLabelCanvasContainmentProblems,
@@ -11,9 +12,9 @@ import {
   duplicateDeclarationDiagnostics, withIsolatedDiagnosticRecording, throwDiagnosticProblems,
 } from '../shared/diagnostics.mjs';
 import { validateGridPlacement } from './grid.mjs';
-import { minimumNodeTextWidth, availableNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
+import { availableNodeTextWidth, cardTextWidth, minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
-import { brandLabelFitWidth, brandTopRailProblem } from '../shared/brand-marks.mjs';
+import { brandTopRailProblem } from '../shared/brand-marks.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { automaticComponentPositions } from './automatic-placement.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
@@ -49,10 +50,13 @@ function componentDiagnosticBox(component) {
 }
 
 export function createArchitectureValidator({
-  discoverFixes, arch, auto, connections, architectureLegendEntries, sceneValidationDiagnostics,
+  discoverFixes, arch, auto, qualityProfile, connections, architectureLegendEntries, sceneValidationDiagnostics,
   enforcesBoundaryTitleComposition, requiresNestedBoundaryMembership, compileArchitecture, sceneTools,
   boundaryLayout, placement, measurements, routing,
 }) {
+  const showcase = qualityProfile === 'showcase';
+  // Preserve undefined so border runs stay advisory unless a profile was requested.
+  const gateProfile = { profile: qualityProfile, profileIsAuthoritative: true };
   const { canRoute, makeRouter, routedEndpointIds } = routing;
   const { grid, sizedComponents, automaticPositions, placementInput, measureComponent } = measurements;
   const { legendFits, resolveConnectionComposition, finishAutomaticLabels, routeArrowheads } = sceneTools;
@@ -74,7 +78,6 @@ export function createArchitectureValidator({
     }));
     const problems = [];
     const diagnostics = [];
-    const quality = process.env.ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile;
     if (resolvedBoundaryTitles.readabilityProblem) {
       problems.push(resolvedBoundaryTitles.readabilityProblem);
     }
@@ -169,34 +172,37 @@ export function createArchitectureValidator({
         problems.push(message);
       }
       const inferredSize = auto && !c.size;
-      const estLabelW = inferredSize ? minimumNodeTextWidth(c.label, 8) : textUnits(c.label) * 6.6;
-      const labelAvailableW = inferredSize ? availableNodeTextWidth(brandLabelFitWidth(c, c.width)) : c.width + 8;
-      if (estLabelW > labelAvailableW) {
-        const minimumExplicitWidth = Math.ceil(Math.max(
-          textUnits(c.label) * 6.6 - 8,
-          minimumNodeTextWidth(c.label, 8) + (c.width - brandLabelFitWidth(c, c.width)) + nodeTextFit.horizontalPadding,
-        ));
+      // Standard fixed diagrams retain their authored width budgets. Showcase
+      // and automatic placement also check the actual inset of each row.
+      const card = showcase || auto ? componentTextRows(c, resolveNodeDrilldowns(c)) : null;
+      const labelAvailableW = card?.rows.title.limit ?? c.width;
+      const authoredLabelW = textUnits(c.label) * 6.6;
+      const titleLines = card?.rows.title.parts ?? [c.label];
+      const estLabelW = card ? Math.max(...titleLines.map(line => cardTextWidth(line, 8))) : authoredLabelW;
+      if ((card && estLabelW > labelAvailableW) || (!inferredSize && authoredLabelW > c.width + 8)) {
+        const minimumExplicitWidth = Math.ceil(Math.max(authoredLabelW - 8,
+          card ? estLabelW + Math.max(44, c.width - labelAvailableW) : 0));
         const message = inferredSize
           ? `Label "${c.label}" needs ~${Math.ceil(estLabelW)}px at the 8px legible minimum, but component "${c.id}" provides ${labelAvailableW}px — shorten the label or provide a wider size.`
-          : `Label "${c.label}" (~${Math.round(estLabelW)}px) is wider than component "${c.id}" (${c.width}px) — shorten the label or widen size.`;
+          : `Label "${c.label}" (~${minimumExplicitWidth}px required) is wider than component "${c.id}" (${c.width}px) — shorten the label or widen size.`;
         diagnostics.push({
           code: 'architecture/component-label-overflow', severity: 'error', message,
           subject: { diagramType: 'architecture', nodeId: c.id },
           evidence: inferredSize
             ? { text: c.label, minimumFontPx: 8, requiredWidthPx: Math.ceil(estLabelW), availableWidthPx: labelAvailableW }
-            : { text: c.label, estimatedWidthPx: Math.round(estLabelW), availableWidthPx: c.width },
+            : { text: c.label, estimatedWidthPx: Math.round(estLabelW), availableWidthPx: labelAvailableW },
           supportedFixes: [
             `shorten component "${c.id}" label "${c.label}" while preserving its meaning`,
             inferredSize
               ? `or set component "${c.id}" size to [${minimumExplicitWidth}, ${c.height}]`
-              : `or widen component "${c.id}" to at least ${Math.ceil(estLabelW - 8)}px`,
+              : `or widen component "${c.id}" to at least ${minimumExplicitWidth}px`,
           ],
         });
         problems.push(message);
       }
-      const brandRailProblem = brandTopRailProblem(c, c.width, 8, 'Component');
+      const brandRailProblem = titleLines.map(label => brandTopRailProblem({ ...c, label }, c.width, 8, 'Component')).find(Boolean);
       if (brandRailProblem) problems.push(brandRailProblem);
-      if (quality === 'showcase' && !componentTextRows(c, resolveNodeDrilldowns(c)).fits) {
+      if (showcase && !card.fits) {
         const minimumHeight = Math.max(Math.ceil(c.height + 1), 60);
         const message = `Component "${c.id}" cannot fit its text legibly in its ${c.width} × ${c.height}px card — increase its height to ${minimumHeight}px and leave room around its routes.`;
         problems.push(message);
@@ -207,17 +213,19 @@ export function createArchitectureValidator({
           supportedFixes: [`set component "${c.id}" size to [${c.width}, ${minimumHeight}]`],
         });
       }
-      // sublabel and tag render as single unwrapped <text> elements; shrink-to-fit
-      // handles the ordinary case, this rejects what it cannot rescue.
-      const availableTextW = availableNodeTextWidth(c.width);
-      for (const [field, value, minimum] of [
-        ['Sublabel', c.sublabel, componentTextFit.sublabelMinimum],
-        ['Tag', c.tag, componentTextFit.tagMinimum],
+      for (const [fieldKey, minimum] of [
+        ['sublabel', componentTextFit.sublabelMinimum],
+        ['tag', componentTextFit.tagMinimum],
       ]) {
+        const value = c[fieldKey];
         if (!value) continue;
-        const minimumW = minimumNodeTextWidth(value, minimum);
+        const row = card?.rows[fieldKey];
+        const availableTextW = row?.limit ?? availableNodeTextWidth(c.width);
+        const minimumW = row
+          ? Math.max(...(row.parts ?? [value]).map(line => cardTextWidth(line, minimum)))
+          : minimumNodeTextWidth(value, minimum);
         if (minimumW > availableTextW) {
-          const fieldKey = field.toLowerCase();
+          const field = fieldKey === 'tag' ? 'Tag' : 'Sublabel';
           const message = `${field} "${value}" needs ~${Math.ceil(minimumW)}px at the ${minimum}px legible minimum, but component "${c.id}" provides ${availableTextW}px — shorten the ${fieldKey} or widen size.`;
           diagnostics.push({
             code: `architecture/component-${fieldKey}-overflow`, severity: 'error', message,
@@ -239,14 +247,13 @@ export function createArchitectureValidator({
     const formattedBoxes = list.map(formatRect);
     const finiteComponentGeometry = list.every(({ x, y, width, height }) => isFinitePoint(x, y, width, height));
     const routableConnections = connections.filter(canRoute);
-    const checkReadability = quality === 'showcase';
     const requestedMinimumTextPx = arch.meta?.viewBox ? null : readerMinimumTextPx;
     const reflowAutoPositions = auto && list.some(box => !box.pos);
     const legendMustFit = arch.meta?.legend !== undefined
       || (offerOverlapRepairs && finiteComponentGeometry && architectureLegendEntries.length > 0
         && legendFits(originalScene, pathFor));
     const needsScene = routableConnections.length || asArray(arch.boundaries).length
-      || legendMustFit || checkReadability || reflowAutoPositions;
+      || legendMustFit || showcase || reflowAutoPositions;
     const probeScene = list.length <= repairLimits.sceneComponents && connections.length <= repairLimits.sceneConnections;
     const probeBoxSeparation = offerOverlapRepairs && finiteComponentGeometry
       && list.length <= repairLimits.boxSeparationComponents
@@ -331,14 +338,14 @@ export function createArchitectureValidator({
               const measuredBoundaries = boundsFor(boxes);
               const proposal = makeRouter(boxes, measuredBoundaries);
               const initial = resolveConnectionComposition(boxes, proposal.pathFor, measuredBoundaries);
-              const scene = quality === 'showcase'
+              const scene = showcase
                 ? simplifyFinishedComposition(finishAutomaticLabels(initial), proposal)
                 : initial;
-              if (checkReadability && !meetsDesktopTextFloor(scene, requestedMinimumTextPx)) return false;
+              if (showcase && !meetsDesktopTextFloor(scene, requestedMinimumTextPx)) return false;
               const candidateCanvas = { x: 0, y: 0, width: scene.viewBox[0], height: scene.viewBox[1] };
               const candidateBoundaries = scene.titles.boundaries;
               if (candidateBoundaries.some(boundary => !rectContains(candidateCanvas, boundary))
-                  || (quality === 'showcase' && frameEnclosures(boxes, candidateBoundaries).length)) return false;
+                  || (showcase && frameEnclosures(boxes, candidateBoundaries).length)) return false;
               const candidateComponents = [...boxes.values()];
               const routesClear = routableConnections.every(conn => {
                 const { points, d } = proposal.pathFor(conn);
@@ -361,7 +368,7 @@ export function createArchitectureValidator({
                 pathFor: proposal.pathFor,
                 diagramType: 'architecture',
                 relationCollection: 'connections',
-                profile: arch.meta?.quality_profile,
+                ...gateProfile,
               };
               const invalidRoutes = withIsolatedDiagnosticRecording(() => (
                 cleanEndpointSideProblems({
@@ -376,7 +383,7 @@ export function createArchitectureValidator({
                 return rectContains(candidateCanvas, labelBox)
                   && candidateComponents.every(comp => !rectsOverlap(labelBox, comp, -2))
                   && scene.titles.boundaries.every(({ title }) => !rectsOverlap(labelBox, title))
-                  && (quality !== 'showcase' || scene.routes.every(({ relation, points }) =>
+                  && (!showcase || scene.routes.every(({ relation, points }) =>
                     relation === conn || routeLabelDistance(points, labelBox, 4) >= 4));
               });
               if (!labelsClear || scene.labels.some((label, index) =>
@@ -574,7 +581,7 @@ export function createArchitectureValidator({
     // and earlier valid inputs depend on that, so only full enclosure fails.
     // This new composition gate applies to showcase; standard keeps its existing
     // acceptance contract while authors can opt into the stricter check.
-    if (quality === 'showcase') {
+    if (showcase) {
       for (const { frame: b, box: component } of frameEnclosures(components, boundaries)) {
         const message = `Component "${component.id}" is not wrapped by boundary "${b.label}" but sits inside its frame — `
           + 'move it outside the frame, place the wrapped members in one compact axis-aligned cluster (no empty bay for a non-member), or add it to wraps only when it truly belongs there.';
@@ -620,11 +627,11 @@ export function createArchitectureValidator({
       if (canRoute(conn)) {
         const routed = pathFor(conn);
         const outsidePoints = routed.points.filter(([x, y]) => x < 0 || y < 0 || x > viewBox[0] || y > viewBox[1]);
-        if (arch.meta?.quality_profile === 'showcase' && outsidePoints.length) {
+        if (showcase && outsidePoints.length) {
           const message = `Connection "${conn.id || `${conn.from}->${conn.to}`}" extends outside the viewBox — move the measured outside route points inward or enlarge an authored viewBox for right/bottom overflow.`;
           diagnostics.push({
             code: 'layout/route-out-of-bounds', severity: 'error', message,
-            subject: { diagramType: 'architecture', collection: 'connections', index: asArray(arch.connections).indexOf(conn), ...(conn.id ? { id: conn.id } : {}), from: conn.from, to: conn.to },
+            subject: { diagramType: 'architecture', collection: 'connections', index: connIndex, ...(conn.id ? { id: conn.id } : {}), from: conn.from, to: conn.to },
             evidence: { viewBox: [...viewBox], outsidePoints, points: routed.points },
             supportedFixes: ['move negative route coordinates inside the canvas; for right/bottom overflow, enlarge meta.viewBox or reroute inward; preserve endpoints, direction and labels, then revalidate'],
           });
@@ -638,7 +645,7 @@ export function createArchitectureValidator({
           const message = `Self-loop "${conn.id || conn.label || conn.from}" on component "${conn.from}" has its two ports only ${Math.round(distance)}px apart (minimum 24px) — remove fromSide/toSide so the renderer can choose the loop's sides, or set fromSide and toSide to different sides.`;
           diagnostics.push({
             code: 'layout/self-loop-ports', severity: 'error', message,
-            subject: { diagramType: 'architecture', collection: 'connections', index: asArray(arch.connections).indexOf(conn), ...(conn.id ? { id: conn.id } : {}), from: conn.from, to: conn.to },
+            subject: { diagramType: 'architecture', collection: 'connections', index: connIndex, ...(conn.id ? { id: conn.id } : {}), from: conn.from, to: conn.to },
             evidence: { distancePx: Math.round(distance), minimumPx: minimumConnectionDistance, fromSide: connectionEndpointSide(conn, 'source'), toSide: connectionEndpointSide(conn, 'target'), points: routed.points },
             supportedFixes: ['remove fromSide/toSide from the self-loop', 'set fromSide and toSide to different sides of the component'],
           });
@@ -674,9 +681,9 @@ export function createArchitectureValidator({
       pathFor,
       diagramType: 'architecture',
       relationCollection: 'connections',
-      profile: arch.meta?.quality_profile,
+      ...gateProfile,
       includeSharedEndpoints: () => true,
-      visiblePathFor: ({ points }) => prepareCrossingPath(roundedPathSegments(points, 8)),
+      visiblePathFor: ({ points }) => prepareCrossingPath(connectorPathSegments(points)),
       visibleCrossingFor: (left, right) => visibleCrossings(left, right, 1)[0],
       // Automatic architecture routes render with an opaque crossover halo.
       // That makes a proper X visually unambiguous while explicit authored
@@ -692,12 +699,12 @@ export function createArchitectureValidator({
       pathFor,
       diagramType: 'architecture',
       relationCollection: 'connections',
-      profile: arch.meta?.quality_profile,
+      ...gateProfile,
       includeSharedEndpoints: (left, right) => hasAutomaticRouteGeometry(left) && !left.labelAt
         && hasAutomaticRouteGeometry(right) && !right.labelAt,
       routeHint: 'adjust route/via or fromSide/toSide so distinct connections do not visually merge'
     }));
-    if ((process.env.ARCHIFY_QUALITY_PROFILE || arch.meta?.quality_profile) === 'showcase') {
+    if (showcase) {
       const collisions = collectArrowheadCollisions({
         routedRelations: asArray(arch.connections)
           .filter((conn) => components.has(conn.from) && components.has(conn.to) && hasAutomaticRouteGeometry(conn) && !conn.labelAt)
@@ -723,7 +730,7 @@ export function createArchitectureValidator({
       pathFor,
       diagramType: 'architecture',
       relationCollection: 'connections',
-      profile: arch.meta?.quality_profile,
+      ...gateProfile,
       routeHint: 'adjust route/via or fromSide/toSide so the connection crosses the boundary perpendicularly instead of following its border'
     }));
     problems.push(...cleanRouteRhythmProblems({
@@ -732,7 +739,7 @@ export function createArchitectureValidator({
       pathFor,
       diagramType: 'architecture',
       relationCollection: 'connections',
-      profile: arch.meta?.quality_profile,
+      ...gateProfile,
       routeHint: 'move route/via points into a wider corridor or move the component so every turn has room to read'
     }));
     problems.push(...cleanRouteDetourProblems({
@@ -745,7 +752,7 @@ export function createArchitectureValidator({
       toSideFor: (conn) => connectionEndpointSide(conn, 'target'),
       diagramType: 'architecture',
       relationCollection: 'connections',
-      profile: arch.meta?.quality_profile,
+      profile: qualityProfile,
     }));
     // Connection labels must not land on top of components.
     const labelRects = connectionLabels;
@@ -760,7 +767,7 @@ export function createArchitectureValidator({
       const shortHorizontalGap = points.length === 2 && Math.abs(points[0][1] - points[1][1]) < labelGapAxisTolerance
         ? Math.abs(points[1][0] - points[0][0]) : null;
       const requiredGap = Math.ceil(rect.width + 16);
-      if (arch.meta?.quality_profile === 'showcase' && !labelPinned && blockedComponents.length
+      if (showcase && !labelPinned && blockedComponents.length
           && shortHorizontalGap != null && shortHorizontalGap < requiredGap) {
         const message = `Label "${rect.label}" has only ${Math.round(shortHorizontalGap)}px between "${rect.relation.from}" and "${rect.relation.to}"; it needs at least ${requiredGap}px to stay beside its route — increase that clear gap or place the connected nodes on another readable row, preserving the label.`;
         problems.push(message);
@@ -795,7 +802,7 @@ export function createArchitectureValidator({
             }
           }
         }
-        const ownPath = probeLabel && prepareCrossingPath(roundedPathSegments(points, 8));
+        const ownPath = probeLabel && prepareCrossingPath(connectorPathSegments(points));
         const minimumOwnClearance = Math.max(2, routeStrokeWidth(relation) / 2);
         const labelCandidateFits = candidate => {
           if (!probeLabel || (labelAtChangesScene && (!probeScene || remainingLabelRouteProbes === 0))) return false;
@@ -883,7 +890,7 @@ export function createArchitectureValidator({
       pathFor,
       diagramType: 'architecture',
       relationCollection: 'connections',
-      profile: arch.meta?.quality_profile,
+      ...gateProfile,
     }));
     // See collectLabelCanvasOverflow in shared/geometry.mjs. An auto canvas now
     // covers these rects, so this reports authored viewBoxes and the origin side,
@@ -893,7 +900,7 @@ export function createArchitectureValidator({
       viewBox,
       diagramType: 'architecture',
       relationCollection: 'connections',
-      profile: arch.meta?.quality_profile,
+      ...gateProfile,
     }));
 
     if (problems.length) {

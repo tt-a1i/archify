@@ -13,6 +13,10 @@ import {
   finalizeStatus,
   renderedSvgFingerprint,
 } from '../.agents/skills/archify-tuning/scripts/lib.mjs';
+import {
+  hasRepositoryEvidence,
+  verifyRepositoryEvidence,
+} from '../archify/renderers/shared/repository-evidence.mjs';
 
 test('tuning: content lost names the elements and relationships a final candidate dropped', () => {
   const first = {
@@ -38,16 +42,22 @@ test('tuning: authored controls separate fully automatic drafts from pinned ones
   }), { fromSide: 1, via: 1, labelDy: 1 });
 });
 
-test('tuning: benchmark drafts drop repository evidence and keep their layout', () => {
+test('tuning: benchmark drafts drop repository evidence including edge citations and keep their layout', () => {
   const draft = {
-    meta: { title: 'T', output: '.archify/x/y.html', repository: { url: 'https://example.com/private.git' } },
-    nodes: [{ id: 'a', col: 1, sources: [{ path: 'src/a.ts' }] }],
+    meta: { title: 'T', output: '.archify/x/y.html', repository: { url: 'https://example.com/private.git', revision: '0'.repeat(40) } },
+    nodes: [{ id: 'a', col: 1, sources: [{ path: 'src/a.ts', line: 1 }] }, { id: 'b', col: 2 }],
+    edges: [{ from: 'a', to: 'b', label: 'allow', citations: [{ path: 'src/a.ts', line: 2 }] }],
   };
-  assert.deepEqual(benchmarkDocument(draft, 'r01-demo'), {
+  const stripped = benchmarkDocument(draft, 'r01-demo');
+  assert.deepEqual(stripped, {
     meta: { title: 'T', output: 'r01-demo.html' },
-    nodes: [{ id: 'a', col: 1 }],
+    nodes: [{ id: 'a', col: 1 }, { id: 'b', col: 2 }],
+    edges: [{ from: 'a', to: 'b', label: 'allow' }],
   });
+  assert.equal(hasRepositoryEvidence('workflow', stripped), false);
+  assert.equal(verifyRepositoryEvidence('workflow', stripped, null), null);
   assert.ok(draft.meta.repository, 'the source document is not modified');
+  assert.ok(draft.edges[0].citations, 'edge citations remain on the source document');
 });
 
 test('tuning: finalize status reads gate results rather than the exit code of a pipe', () => {
@@ -299,4 +309,84 @@ test('tuning: replay records missing and incomplete SVG failures and continues i
     assert.match(item.head.first, /SVG.*(?:missing|incomplete)/);
   }
   assert.equal(receipt.results.find((item) => item.name === 'good').head.ok, true);
+});
+
+test('tuning: replay supports mixed flat and colliding nested cohorts with --strip-evidence', (t) => {
+  const root = temporary(t);
+  const bench = path.join(root, 'bench');
+  const flatDir = path.join(bench, 'workflow');
+  const nestedA = path.join(bench, 'DEV2/登录');
+  const nestedB = path.join(bench, 'DEV2/注册');
+  fs.mkdirSync(flatDir, { recursive: true });
+  fs.mkdirSync(nestedA, { recursive: true });
+  fs.mkdirSync(nestedB, { recursive: true });
+  const makeDraft = (title) => ({
+    diagram_type: 'workflow',
+    meta: { title, repository: { url: 'https://example.com/demo.git', revision: '1'.repeat(40) } },
+    nodes: [{ id: 'a', sources: [{ path: 'src/a.js', line: 1 }] }, { id: 'b' }],
+    edges: [{ from: 'a', to: 'b', citations: [{ path: 'src/a.js', line: 2 }] }],
+  });
+  fs.writeFileSync(path.join(flatDir, 'current.json'), JSON.stringify(makeDraft('Current')));
+  const draftAPath = path.join(nestedA, 'workflow.json');
+  const draftBPath = path.join(nestedB, 'workflow.json');
+  fs.writeFileSync(draftAPath, JSON.stringify(makeDraft('Login')));
+  fs.writeFileSync(draftBPath, JSON.stringify(makeDraft('Signup')));
+  for (const side of ['base', 'head']) {
+    const tree = path.join(root, side);
+    fs.mkdirSync(path.join(tree, 'bin'), { recursive: true });
+    // Fail if repository metadata, sources, or edge citations survived into the staged render input.
+    const renderer = `import fs from 'node:fs';
+const doc = JSON.parse(fs.readFileSync(process.argv[4], 'utf8'));
+if (doc.meta?.repository || doc.nodes?.some(n => n.sources) || doc.edges?.some(e => e.citations)) {
+  console.error('- [repository-evidence/repository-required] unstripped evidence');
+  process.exit(1);
+}
+fs.writeFileSync(process.argv[5], \`<svg role="img" viewBox="0 0 20 20"><text x="1">\${doc.meta.title}</text></svg>\`);
+`;
+    fs.writeFileSync(path.join(tree, 'bin/archify.mjs'), renderer);
+  }
+  const out = path.join(root, 'out');
+  const result = run('replay.mjs', ['--base', path.join(root, 'base'), '--head', path.join(root, 'head'), '--bench', bench, '--out', out, '--strip-evidence']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /layout-only: repository evidence stripped/);
+  const receipt = JSON.parse(fs.readFileSync(path.join(out, 'replay.json'), 'utf8'));
+  assert.equal(receipt.evidenceStripped, true);
+  assert.equal(receipt.provenance.evidenceStripped, true);
+  assert.equal(receipt.results.length, 3, 'both flat and nested cohorts are replayed');
+  assert.equal(new Set(receipt.results.map((r) => r.name)).size, 3, 'colliding CJK nested paths keep distinct artifact names');
+  assert.ok(receipt.results.some((r) => r.name === 'current'), 'legacy flat name is preserved');
+  for (const r of receipt.results) {
+    assert.equal(r.type, 'workflow');
+    assert.equal(r.base.ok, true);
+    assert.equal(r.head.ok, true);
+  }
+  const renderedTitles = receipt.results.map((r) => fs.readFileSync(path.join(out, 'head/workflow', `${r.name}.html`), 'utf8')).sort();
+  assert.deepEqual(renderedTitles, [
+    '<svg role="img" viewBox="0 0 20 20"><text x="1">Current</text></svg>',
+    '<svg role="img" viewBox="0 0 20 20"><text x="1">Login</text></svg>',
+    '<svg role="img" viewBox="0 0 20 20"><text x="1">Signup</text></svg>',
+  ]);
+  assert.ok(JSON.parse(fs.readFileSync(draftAPath, 'utf8')).edges[0].citations, 'original bench file stays untouched');
+  assert.ok(!fs.existsSync(path.join(out, '.staged-inputs')), 'temporary stripped inputs are cleaned up');
+});
+
+test('tuning: round requires explicit --types and embeds optional reader --question', (t) => {
+  const root = temporary(t);
+  const project = path.join(root, 'repo');
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(path.join(project, 'README.md'), '# Demo\n');
+  execFileSync('git', ['init', '-q', project]);
+  execFileSync('git', ['-C', project, 'add', '.']);
+  execFileSync('git', ['-C', project, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'init']);
+
+  const missingTypes = run('round.mjs', [project], { ARCHIFY_TUNING_HOME: root });
+  assert.equal(missingTypes.status, 2);
+
+  const ok = run('round.mjs', [project, '--types', 'architecture,workflow', '--question', 'Where can requests be rejected before execution?'], { ARCHIFY_TUNING_HOME: root });
+  assert.equal(ok.status, 0, ok.stderr);
+  const prompts = JSON.parse(fs.readFileSync(path.join(root, 'rounds/r01-repo/prompts.json'), 'utf8'));
+  assert.deepEqual(prompts.map(({ type }) => type), ['architecture', 'workflow']);
+  assert.match(prompts[0].task, /Where can requests be rejected before execution\?/);
+  const meta = JSON.parse(fs.readFileSync(path.join(root, 'rounds/r01-repo/round.json'), 'utf8'));
+  assert.equal(meta.question, 'Where can requests be rejected before execution?');
 });

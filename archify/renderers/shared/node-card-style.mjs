@@ -13,7 +13,8 @@ export function nodeCardStyle() {
   const dark = `:is([data-theme="dark"] ${all}, ${all}[data-theme="dark"])`;
   const node = '[data-node-id] > rect:not(.c-mask)';
   const frameLabel = '[data-graph-role="structural-frame-label-mask"]';
-  const edgeLabel = 'g[data-edge-from] > rect.c-mask';
+  // Connector pill labels keep their own radius and tinted hairline.
+  const edgeLabel = 'g[data-edge-from] > rect.c-mask:not(.c-pill)';
   return `        <style>
           ${all} ${node} { stroke-width: 1.25px; }
 ${TONES.map((tone) => `          ${dark} ${node}.c-${tone} { fill: color-mix(in srgb, var(--${tone}-stroke) 13%, var(--mask)); stroke: color-mix(in srgb, var(--${tone}-stroke) 72%, var(--mask)); }`).join('\n')}

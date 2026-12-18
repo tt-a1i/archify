@@ -1,3 +1,5 @@
+import { lineSpans } from '../shared/wrapped-lines.mjs';
+import { rendererEnv } from '../shared/renderer-context.mjs';
 import { esc, renderDefinitions, renderSemanticSigil } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
 import { withDiagnosticRecordingSuppressed, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
@@ -84,7 +86,7 @@ ${rows}${changeBadge ? `\n          ${changeBadge}` : ''}
     const box = getRouting().relationshipLabelBox(relationship, [lx, ly]);
     return `        <g data-detail="context" ${focusEdgeAttrs(relationship.from, relationship.to, relationship.label, index, relationship.id)}${changeEdgeAttrs(changeReview, relationship)} data-er-ends="${relationshipEnds(relationship).join(' ')}">
           <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="3" class="c-mask"/>
-          <text x="${lx}" y="${ly}" class="${variantAccent(relationship.variant)}" font-size="${RELATIONSHIP_LABEL_FONT}" text-anchor="middle">${renderChangeEdgePrefix(relationship)}${esc(relationship.label)}</text>
+          <text x="${lx}" y="${box.y + 10}" class="${variantAccent(relationship.variant)}" font-size="${RELATIONSHIP_LABEL_FONT}" text-anchor="middle">${lineSpans(layoutState.captionLines(relationship.label), lx, 16, renderChangeEdgePrefix(relationship))}</text>
         </g>`;
   }
 
@@ -172,7 +174,7 @@ ${rows}${changeBadge ? `\n          ${changeBadge}` : ''}
       return Boolean(measureLegend(erLegendEntries, {
         ...legendLayout(...autoCanvas, { obstacles: erLegendObstacles(autoPlan), contentBottom, unfit: 'hide' }),
         fixedViewBox: undefined,
-      })) && ((process.env.ARCHIFY_QUALITY_PROFILE || er.meta?.quality_profile) !== 'showcase'
+      })) && ((rendererEnv().ARCHIFY_QUALITY_PROFILE || er.meta?.quality_profile) !== 'showcase'
         || meetsDesktopReadabilityFloor(autoCanvas, minimumErSourceTextPx(autoScene), readerMinimumTextPx));
     });
     return legendLayout(...viewBox, { obstacles: relationshipObstacles, contentBottom, canRemoveViewBox });
@@ -205,7 +207,7 @@ ${rows}${changeBadge ? `\n          ${changeBadge}` : ''}
     // authoritative and keeps the established Viewer contract.
     const readerFit = er.meta?.viewBox ? '' : ' data-reader-fit="intrinsic-height"';
     const readerMinimumText = er.meta?.viewBox ? '' : ` data-reader-min-text="${readerMinimumTextPx}"`;
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(er.meta)} data-erd-ui="cards"${readerFit}${readerMinimumText}>
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(er.meta)} data-erd-ui="cards"${layoutState.degradationRung ? ` data-degradation-rung="${layoutState.degradationRung}"` : ''}${readerFit}${readerMinimumText}>
 ${svgAccessibleText(er.meta, 'erd')}
 ${renderDefinitions(renderCardinalityDefs())}
         <style>

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { ChromeVisualBrowser, findChrome } from '../archify/bin/visual-check.mjs';
-import { git, fixture, run } from './helpers/repository-evidence-fixture.mjs';
+import { git, fixture, run, skillRoot } from './helpers/repository-evidence-fixture.mjs';
 
 test('browser renders local-only sources as searchable text and web sources as links', {
   skip: process.env.ARCHIFY_CHROME ? false : 'Set ARCHIFY_CHROME to run evidence browser checks.',
@@ -203,4 +203,168 @@ test('browser announces verified source counts without visual marks and restores
     assert.equal(restored.result.value, null, 'node has no competing aria-labelledby');
     assert.equal(await accessibleNodeName(), 'Authored focus label, 1 个已验证来源引用');
   } finally { await browser.close(); }
+});
+
+test('reordered Workflow arrows show only their authored detail and verified citations', {
+  skip: !process.env.ARCHIFY_CHROME,
+  timeout: 90000,
+}, async t => {
+  const { root, revision, diagram } = fixture();
+  const workflow = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/agent-tool-call.workflow.json'), 'utf8'));
+  workflow.meta.repository = diagram.meta.repository;
+  workflow.nodes[0].sources = diagram.components[0].sources;
+  const request = workflow.edges[0];
+  assert.equal(request.id, 'request-chat');
+  request.detail = 'Route the initial chat request';
+  request.citations = [{ path: 'src/router.js', line: 2 }];
+  const input = path.join(root, 'claims.workflow.json');
+  fs.writeFileSync(input, JSON.stringify(workflow));
+  const artifactPath = path.join(root, 'workflow.html');
+  const delivered = run(['deliver', 'workflow', input, artifactPath, '--repo-root', root, '--json']);
+  assert.equal(delivered.status, 0, delivered.stderr || delivered.stdout);
+  const browser = new ChromeVisualBrowser(findChrome());
+  t.after(() => browser.close());
+  await browser.inspect({ artifactPath, width: 1440, height: 900, theme: 'light' });
+  const { result, exceptionDetails } = await browser.cdp.send('Runtime.evaluate', {
+    expression: '(' + inspect.toString() + ')()', returnByValue: true,
+  }, await browser.sessionPromise);
+  assert.equal(exceptionDetails, undefined, exceptionDetails?.exception?.description);
+  const [chat, approval] = result.value;
+  assert.notEqual(chat.key, '0');
+  assert.equal(approval.key, '0');
+  assert.equal(chat.detail, request.detail);
+  assert.deepEqual(chat.links, [`https://github.com/example/evidence-repo/blob/${revision}/src/router.js#L2`]);
+  assert.equal(approval.detail, '');
+  assert.deepEqual(approval.links, []);
+
+  function inspect() {
+    return ['request-chat', 'approval-check'].map(id => {
+      const target = document.querySelector('[data-relationship-hit-key][data-relationship-id="' + id + '"]');
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      return {
+        key: target.dataset.relationshipHitKey,
+        detail: document.querySelector('#focus-detail').textContent,
+        links: [...document.querySelectorAll('#focus-evidence-links a[href]')].filter(a => a.getClientRects().length).map(a => a.href),
+      };
+    });
+  }
+});
+
+test('pinning an arrow shows its own claim and pinned links, then clears them on an uncited arrow', {
+  skip: !process.env.ARCHIFY_CHROME,
+  timeout: 90000,
+}, async t => {
+  const data = fixture();
+  const { diagram, root, revision } = data;
+  diagram.meta.repository.url = 'git@github.com:example/evidence-repo.git';
+  const node = diagram.components[0];
+  node.detail = '实际条件 <raw> & "quoted" $&';
+  const edge = diagram.connections[0];
+  const other = diagram.components.find(item => item.id === diagram.connections[1].from);
+  other.sources = [{ path: 'src/store.js', line: 1 }];
+  delete edge.id;
+  edge.detail = 'Only if the worker is ready & x < 3';
+  edge.citations = [{ path: 'src/router.js', line: 2 }];
+  fs.writeFileSync(data.input, JSON.stringify(diagram));
+  const artifactPath = path.join(root, 'claims.html');
+  const delivered = run(['deliver', 'architecture', data.input, artifactPath, '--repo-root', root, '--json']);
+  assert.equal(delivered.status, 0, delivered.stderr || delivered.stdout);
+  const browser = new ChromeVisualBrowser(findChrome());
+  t.after(() => browser.close());
+  await browser.inspect({ artifactPath, width: 1440, height: 900, theme: 'light' });
+  const { result, exceptionDetails } = await browser.cdp.send('Runtime.evaluate', {
+    expression: '(' + inspect.toString() + ')()', returnByValue: true, awaitPromise: true,
+  }, await browser.sessionPromise);
+  assert.equal(exceptionDetails, undefined, exceptionDetails?.exception?.description);
+  const observed = result.value;
+  const href = 'https://github.com/example/evidence-repo/blob/' + revision + '/src/router.js#L2';
+  assert.deepEqual(observed.pinned, { detail: edge.detail, links: [href], visible: true });
+  assert.deepEqual(observed.clean, { detail: '', links: [], visible: false });
+  assert.equal(observed.node.links.length, 2);
+  assert.ok(observed.node.detail.endsWith(node.detail));
+  assert.equal(observed.hover, node.detail);
+  assert.equal(observed.nodeMatches, 1);
+  assert.equal(observed.matches, 1);
+  assert.deepEqual(observed.found, observed.pinned);
+  assert.equal(observed.png, true);
+  for (const item of observed.exports) {
+    assert.ok(item.list.includes(edge.detail) && item.list.includes(node.detail));
+    assert.equal(item.list.split(edge.detail).length, 2);
+    assert.ok(item.grew && !item.leaked);
+  }
+
+  async function inspect() {
+    await document.fonts.ready;
+    const svg = document.querySelector('.diagram-container svg');
+    const panel = document.querySelector('#focus-evidence');
+    function clickable(link) {
+      const box = link.getBoundingClientRect();
+      const target = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return link.contains(target) && link.target === '_blank' && link.referrerPolicy === 'no-referrer';
+    }
+    const passport = () => ({
+      detail: document.querySelector('#focus-detail').textContent,
+      links: [...panel.querySelectorAll('a.semantic-passport-source[href]')].filter(clickable).map(a => a.href),
+      visible: Boolean(panel.getClientRects().length),
+    });
+    function clickArrow(key) {
+      svg.querySelector('[data-relationship-hit-key="' + key + '"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      return passport();
+    }
+    const pinned = clickArrow(0);
+    const clean = clickArrow(1);
+    const selected = svg.querySelector('[data-node-detail]');
+    selected.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+    const hover = document.querySelector('.claim-preview').textContent;
+    Archify.focus.set(selected.dataset.nodeId, { toggle: false });
+    const node = passport();
+    Archify.finder.open();
+    function search(query) {
+      const input = document.querySelector('#node-finder-input');
+      input.value = query;
+      input.dispatchEvent(new Event('input'));
+      return document.querySelectorAll('#node-finder-results button');
+    }
+    const nodeMatches = search('实际条件').length;
+    const buttons = search('worker is ready');
+    const matches = buttons.length;
+    buttons[0].click();
+    const found = passport();
+    const create = URL.createObjectURL.bind(URL);
+    let blob;
+    URL.createObjectURL = value => { blob = value; return create(value); };
+    HTMLAnchorElement.prototype.click = () => {};
+    const exports = [];
+    for (const format of ['svg-light', 'svg-dark']) {
+      await Archify.exportMenu.run(format);
+      const exported = await blob.text();
+      const doc = new DOMParser().parseFromString(exported, 'image/svg+xml');
+      const box = doc.documentElement.viewBox.baseVal;
+      exports.push({ grew: box.height > svg.viewBox.baseVal.height, leaked: exported.includes('src/router.js'),
+        list: Array.from(doc.querySelectorAll('text')).filter(el => +el.getAttribute('y') > svg.viewBox.baseVal.y + svg.viewBox.baseVal.height)
+          .map(el => el.textContent).join('') });
+    }
+    await Archify.exportMenu.run('png');
+    return { node, pinned, clean, found, hover, nodeMatches, matches, exports, png: blob.type === 'image/png' && blob.size > 0 };
+  }
+});
+
+test('comment-only evidence remains advisory through all four finalize gates', {
+  skip: !process.env.ARCHIFY_CHROME,
+  timeout: 120000,
+}, () => {
+  const data = fixture();
+  fs.writeFileSync(path.join(data.root, 'notes.js'), '// verify against the implementation\n');
+  git(data.root, 'add', 'notes.js');
+  git(data.root, 'commit', '-qm', 'add notes');
+  data.diagram.meta.repository.revision = git(data.root, 'rev-parse', 'HEAD');
+  data.diagram.connections[0].citations = [{ path: 'notes.js', line: 1 }];
+  fs.writeFileSync(data.input, JSON.stringify(data.diagram));
+  const output = path.join(data.root, 'warning.html');
+  const result = run(['finalize', 'architecture', data.input, output, '--repo-root', data.root, '--quality', 'showcase', '--json']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.ok, true);
+  assert.deepEqual(report.gates, { validate: 'pass', deliver: 'pass', check: 'pass', 'browser-check': 'pass' });
+  assert.deepEqual(report.diagnostics.map(d => [d.code, d.severity]), [['repository-evidence/comment-only-citation', 'warning']]);
 });

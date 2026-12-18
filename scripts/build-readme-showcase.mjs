@@ -25,7 +25,7 @@ function portableRelative(from, to) {
   return path.relative(from, to).split(path.sep).join('/');
 }
 
-const scenes = [
+export const scenes = [
   {
     id: 'signal-flow',
     artifact: 'docs/gallery/artifacts/agent-tool-call.workflow.html',

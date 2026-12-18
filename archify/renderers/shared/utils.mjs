@@ -6,26 +6,36 @@ import {
   viewerCatalog,
 } from './i18n.mjs';
 
+import { chevronMarkerShape, portMarkerDefinitions } from './connector-style.mjs';
+
 export { esc };
 
 // `extra` appends type-owned definitions (the entity renderer's cardinality
 // markers) inside the same <defs>. Callers that pass nothing keep the exact
 // bytes the five longer-standing renderers already emit.
-export function renderDefinitions(extra = '') {
+// `connector: true` draws the open chevron arrowheads and departure port
+// markers used by the architecture, dataflow, workflow, lifecycle and sequence families.
+// `fixedMarkerSize: [width, height]` pins base arrowheads in user-space units
+// so thicker emphasis strokes do not inflate the chevron beyond standard calls.
+export function renderDefinitions(extra = '', { connector = false, fixedMarkerSize = null } = {}) {
+  const shape = tone => connector ? chevronMarkerShape(tone) : `<polygon points="0 0, 10 3.5, 0 7" class="m-${tone}" />`;
+  const markerAttrs = fixedMarkerSize
+    ? `markerUnits="userSpaceOnUse" viewBox="0 0 10 7" markerWidth="${fixedMarkerSize[0]}" markerHeight="${fixedMarkerSize[1]}" refX="9" refY="3.5" orient="auto"`
+    : 'markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"';
   return `        <!-- Definitions -->
         <defs>
-          <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-default" />
+          <marker id="arrowhead" ${markerAttrs}>
+            ${shape('default')}
           </marker>
-          <marker id="arrowhead-emphasis" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-emphasis" />
+          <marker id="arrowhead-emphasis" ${markerAttrs}>
+            ${shape('emphasis')}
           </marker>
-          <marker id="arrowhead-security" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-security" />
+          <marker id="arrowhead-security" ${markerAttrs}>
+            ${shape('security')}
           </marker>
-          <marker id="arrowhead-dashed" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-            <polygon points="0 0, 10 3.5, 0 7" class="m-dashed" />
-          </marker>
+          <marker id="arrowhead-dashed" ${markerAttrs}>
+            ${shape('dashed')}
+          </marker>${connector ? portMarkerDefinitions() : ''}
           <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
             <path d="M 40 0 L 0 0 0 40" class="c-grid" stroke-width="0.5"/>
           </pattern>${extra}
@@ -56,6 +66,34 @@ const SIGIL_SHAPE = {
   briefcase: `<rect x="2" y="5" width="12" height="9" rx="2"/><path d="M5 5V2h6v3M2 9h12M7 9v2h2V9"/>`,
   flag: `<path d="M3 14V2h10l-2 3 2 3H3"/>`,
   moon: `<path d="M13.5 10A6 6 0 0 1 6 2.5 6 6 0 1 0 13.5 10Z"/>`,
+  ai: `<path d="M6.5 3.5C7.1 7.1 8.4 8.4 12 9c-3.6.6-4.9 1.9-5.5 5.5C5.9 10.9 4.6 9.6 1 9c3.6-.6 4.9-1.9 5.5-5.5ZM12.5 1.5v4m-2-2h4"/>`,
+  bot: `<rect x="2.5" y="5" width="11" height="8.5" rx="2.5"/><path d="M8 5V2H6M1 8.5v2m14-2v2M6 8.5v1.6m4-1.6v1.6"/>`,
+  terminal: `<rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="m4.4 5.8 2.3 2.3-2.3 2.3m4.4 0h2.8"/>`,
+  tool: `<path d="M9.1 9.6 4.7 14a1.9 1.9 0 0 1-2.7-2.7l4.4-4.4a4.2 4.2 0 0 1 5-5.3L8.8 4.2l3 3 2.6-2.6a4.2 4.2 0 0 1-5.3 5Z"/>`,
+  brain: `<path d="M8 4a2.3 2.3 0 0 0-4.6 0 2.8 2.8 0 0 0-1 4.7 3.1 3.1 0 0 0 1.5 4.4A2.2 2.2 0 0 0 8 12V4a2.3 2.3 0 0 1 4.6 0 2.8 2.8 0 0 1 1 4.7 3.1 3.1 0 0 1-1.5 4.4A2.2 2.2 0 0 1 8 12M3.4 4q0 1.5 1.5 2M12.6 4q0 1.5-1.5 2M4 10q2 0 2-2m6 2q-2 0-2-2"/>`,
+  gateway: `<path d="M2 14V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v10M5 14V5h6v9M1 14h5m4 0h5"/>`,
+  cache: `<path d="m9.5 1-7 8h5L6.5 15l7-8h-5Z"/>`,
+  queue: `<rect x="1.5" y="4" width="3" height="8" rx="1"/><rect x="7" y="4" width="3" height="8" rx="1"/><path d="m12.6 5.5 2 2.5-2 2.5"/>`,
+  search: `<circle cx="6.8" cy="6.8" r="5.1"/><path d="m10.5 10.5 3.8 3.8"/>`,
+  filter: `<path d="M1.5 2.5h13l-5 6v4l-3 1.5V8.5Z"/>`,
+  bucket: `<path d="M1.5 5h13l-1.7 8a1.5 1.5 0 0 1-1.5 1.2H4.7A1.5 1.5 0 0 1 3.2 13ZM4 5a4 3.5 0 0 1 8 0M6 8.5h4"/>`,
+  key: `<path d="M7.1 7.4a3.9 3.9 0 1 1 2.1 2.1l-1.6 1.6H5.5v2.1L4.3 14.4H1.6v-2.7Z"/><circle cx="11.1" cy="4.8" r=".9" class="sigil-fill"/>`,
+  lock: `<rect x="2.5" y="7" width="11" height="7.5" rx="1.8"/><path d="M5 7V4.5a3 3 0 0 1 6 0V7m-3 3v1.6"/>`,
+  sync: `<path d="M2 6a6.3 6.3 0 0 1 10.4-2.5L14 5m0-3.5V5h-3.5M14 10a6.3 6.3 0 0 1-10.4 2.5L2 11m0 3.5V11h3.5"/>`,
+  webhook: `<path d="M10.6 4a2.6 2.6 0 1 0-4.3 2L3.9 11m-2.5-1a2.7 2.7 0 1 0 5.2 1h5.5m-1.4 2.3a2.7 2.7 0 1 0 .7-4.9L8 4"/>`,
+  server: `<rect x="1.5" y="2" width="13" height="5" rx="1.5"/><rect x="1.5" y="9" width="13" height="5" rx="1.5"/><path d="M4.3 4.5h.6m-.6 7h.6"/>`,
+  globe: `<circle cx="8" cy="8" r="6.5"/><ellipse cx="8" cy="8" rx="2.7" ry="6.5"/><path d="M1.5 8h13"/>`,
+  star: `<path d="m8 1.5 2 4.1 4.6.7-3.3 3.2.8 4.5L8 11.9 3.9 14l.8-4.5-3.3-3.2L6 5.6Z"/>`,
+  bookmark: `<path d="M3.3 14.4V3.5a1.8 1.8 0 0 1 1.8-1.8h5.8a1.8 1.8 0 0 1 1.8 1.8v10.9L8 11.3Z"/>`,
+  edit: `<path d="m2 14 1-4 7.9-7.9a1.5 1.5 0 0 1 2.1 0l.9.9a1.5 1.5 0 0 1 0 2.1L6 13Zm7.3-10.3 3 3M9 14h5"/>`,
+  doc: `<path d="M9.5 1.5H4.3A1.3 1.3 0 0 0 3 2.8v10.4a1.3 1.3 0 0 0 1.3 1.3h7.4a1.3 1.3 0 0 0 1.3-1.3V5ZM9 1.5v4h4M5.8 8.5h4.4m-4.4 2.8h3.1"/>`,
+  download: `<path d="M8 1.5V10m-3.5-3.5L8 10l3.5-3.5M2 10.5v2A1.5 1.5 0 0 0 3.5 14h9a1.5 1.5 0 0 0 1.5-1.5v-2"/>`,
+  upload: `<path d="M8 10V1.5M4.5 5 8 1.5 11.5 5M2 10.5v2A1.5 1.5 0 0 0 3.5 14h9a1.5 1.5 0 0 0 1.5-1.5v-2"/>`,
+  mobile: `<rect x="3.7" y="1.4" width="8.6" height="13.2" rx="1.9"/><path d="M7.2 11.8h1.6"/>`,
+  mail: `<rect x="1.5" y="3" width="13" height="10" rx="1.8"/><path d="m2 4 6 4.5L14 4"/>`,
+  bell: `<path d="M8 1.5v1M2.2 11.5c1.3-1.4 1.6-2.6 1.6-4.7a4.2 4.2 0 1 1 8.4 0c0 2.1.3 3.3 1.6 4.7ZM6.5 14a2.5 2.5 0 0 0 3 0"/>`,
+  chart: `<path d="M2 2v11a1 1 0 0 0 1 1h11M5.5 11V8m3.6 3V3m3.6 8V6"/>`,
+  eye: `<path d="M1 8s2.6-4.8 7-4.8S15 8 15 8s-2.6 4.8-7 4.8S1 8 1 8Z"/><circle cx="8" cy="8" r="2"/>`,
   frontend: `<rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
@@ -87,26 +125,19 @@ const SIGIL_SHAPE = {
             <circle cx="8" cy="8" r="1.2" class="sigil-fill"/>`,
 };
 
-// A quiet, renderer-owned corner symbol (type default or authored icon). It is
-// SVG content rather than a
-// viewer overlay, so it survives canonical export while adding no focus target,
-// accessible name, layout box, or interaction state of its own.
-// Shared with label clearance so the reserved rail matches the actual icon.
-export const SEMANTIC_SIGIL_INSET = 6;
+// Sequence headers and ER tables use the bare glyph. Node cards place the
+// same 16-unit artwork on a 24-unit tile and scale the pair together.
 export const SEMANTIC_SIGIL_SIZE = 11;
-export const SEMANTIC_SIGIL_FOOTPRINT = SEMANTIC_SIGIL_INSET + SEMANTIC_SIGIL_SIZE;
-// The viewer installs a runtime "sources" beacon on the node's top-right
-// rail, just left of the brand mark. Layout must reserve the same footprint
-// so labels never sit under the badge.
-export const SOURCE_BADGE_FOOTPRINT = 38;
+export const SIGIL_BADGE_SIZE = 24;
 
-export function renderSemanticSigil(kind, { x, y, size = SEMANTIC_SIGIL_SIZE, icon } = {}) {
+export function renderSemanticSigil(kind, { x, y, size = SEMANTIC_SIGIL_SIZE, icon, badgeSize } = {}) {
   if (icon === 'none') return '';
   const selected = icon ?? kind;
   const normalized = Object.hasOwn(SIGIL_SHAPE, selected) ? selected : 'neutral';
   const tone = SIGIL_TONE[kind] || 'external';
-  const scale = size / 16;
-  return `<g aria-hidden="true" data-semantic-sigil="${esc(normalized)}" class="semantic-sigil s-${tone}" transform="translate(${x} ${y}) scale(${scale})">
+  const scale = badgeSize ? badgeSize / SIGIL_BADGE_SIZE : size / 16;
+  const tile = badgeSize ? '<rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>' : '';
+  return `<g aria-hidden="true" data-semantic-sigil="${esc(normalized)}" class="semantic-sigil s-${tone}" transform="translate(${x} ${y}) scale(${scale})">${tile}
             ${SIGIL_SHAPE[normalized]}
           </g>`;
 }
@@ -131,6 +162,10 @@ const SVG_SLOT_RE = /      <!-- ARCHIFY:SVG_SLOT_START -->[\s\S]*?      <!-- ARC
 const CARDS_SLOT_RE = /    <!-- ARCHIFY:CARDS_SLOT_START -->[\s\S]*?    <!-- ARCHIFY:CARDS_SLOT_END -->/;
 const FEEDBACK_SECTION_RE = /^ *<!-- ARCHIFY:FEEDBACK_START -->\r?\n([\s\S]*?)^ *<!-- ARCHIFY:FEEDBACK_END -->\r?\n/gm;
 const DIAGNOSIS_SECTION_RE = /^ *<!-- ARCHIFY:DIAGNOSIS_START -->\r?\n([\s\S]*?)^ *<!-- ARCHIFY:DIAGNOSIS_END -->\r?\n/gm;
+const RETURN_SECTION_START = '<!-- ARCHIFY:RETURN_START -->';
+const RETURN_SECTION_RE = /^ *<!-- ARCHIFY:RETURN_START -->\r?\n([\s\S]*?)^ *<!-- ARCHIFY:RETURN_END -->\r?\n/gm;
+const RETURN_HREF_PLACEHOLDER = '[RETURN HREF]';
+const RETURN_LABEL_PLACEHOLDER = '[RETURN LABEL]';
 const SUBTITLE_SLOT_RE = /^([ \t]*)<p class="subtitle">\[Subtitle description\]<\/p>[ \t]*(\r?\n)?/m;
 const SOURCE_EVIDENCE_PLACEHOLDER = '    <!-- ARCHIFY:SOURCE_EVIDENCE_DATA -->';
 const I18N_PLACEHOLDER = '    <!-- ARCHIFY:I18N_DATA -->';
@@ -160,6 +195,7 @@ export function applyTemplate(template, {
   visualPreset = 'classic',
   diagramButton = false,
   feedbackLinks = true,
+  returnLink = null,
   sourceEvidence = null,
   explanations = null,
   payloads = null,
@@ -198,6 +234,14 @@ export function applyTemplate(template, {
   if (hasPayloads && !template.includes(PAYLOADS_PLACEHOLDER)) {
     throw new Error(`applyTemplate: relationship payloads require placeholder ${JSON.stringify(PAYLOADS_PLACEHOLDER)}`);
   }
+  // The close control is opt-in like the authored blocks above: a custom
+  // template without a complete section must fail rather than drop it silently.
+  if (returnLink) {
+    const section = template.match(RETURN_SECTION_RE)?.[0] ?? '';
+    if (!section.includes(RETURN_HREF_PLACEHOLDER) || !section.includes(RETURN_LABEL_PLACEHOLDER)) {
+      throw new Error(`applyTemplate: meta.return requires a complete ${JSON.stringify(RETURN_SECTION_START)} section with ${RETURN_HREF_PLACEHOLDER} and ${RETURN_LABEL_PLACEHOLDER}`);
+    }
+  }
   // Function replacers: a literal `$&`, `$'`, `$\`` or `$$` in titles, labels,
   // or rendered SVG must not be interpreted as a replacement pattern.
   const sourceEvidenceJson = serializeScriptJson(sourceEvidence);
@@ -209,7 +253,16 @@ export function applyTemplate(template, {
     ? `<p class="subtitle">${esc(subtitle)}</p>`
     : '';
   const i18nData = `    <script id="archify-i18n-data" type="application/json">${i18nJson}</script>`;
-  return localizeTemplate(template.replace(DIAGNOSIS_SECTION_RE, (_match, section) => diagramButton ? section : '').replace(FEEDBACK_SECTION_RE, (_match, section) => feedbackLinks ? section : ''), resolvedLocale)
+  const sections = template
+    .replace(DIAGNOSIS_SECTION_RE, (_match, section) => diagramButton ? section : '')
+    .replace(FEEDBACK_SECTION_RE, (_match, section) => feedbackLinks ? section : '')
+    // Without an authored label, the default stays a catalog message for localizeTemplate.
+    .replace(RETURN_SECTION_RE, (_match, section) => !returnLink ? ''
+      : returnLink.label ? section : section.replace(RETURN_LABEL_PLACEHOLDER, '{{i18n:viewer.common.close}}'));
+  return localizeTemplate(sections, resolvedLocale)
+    // Authored values enter after localization so their text is never read as a catalog token.
+    .replaceAll(RETURN_HREF_PLACEHOLDER, () => esc(returnLink.href))
+    .replace(RETURN_LABEL_PLACEHOLDER, () => esc(returnLink.label))
     .replace(I18N_PLACEHOLDER, () => i18nData)
     .replace(TEMPLATE_PLACEHOLDERS[0], () => `<html lang="${esc(resolvedLocale)}" data-theme="dark" data-preset="${esc(visualPreset)}">`)
     .replace(TEMPLATE_PLACEHOLDERS[1], () => `<title>${esc(translateMessage(resolvedLocale, 'page.title', { title }))}</title>`)

@@ -16,7 +16,8 @@ export function buildModuleGraph(facts, config = {}) {
   const options = { depth: 2, excludeRoles: ['test', 'generated'], groups: {}, packageBoundaries: true, ...(config.modules || {}) };
   const lang = facts.repository.language;
   const isTs = lang === 'ts';
-  const countEager = lang !== 'java' && lang !== 'rust' && lang !== 'c' && lang !== 'cpp';
+  const packageLanguage = lang === 'java' || lang === 'kotlin' ? lang : null;
+  const countEager = lang !== 'java' && lang !== 'kotlin' && lang !== 'rust' && lang !== 'c' && lang !== 'cpp';
   const excluded = new Set(options.excludeRoles);
   const groupMatchers = Object.entries(options.groups).map(([id, globs]) => [id, matcher(Array.isArray(globs) ? globs : [globs])]);
   // Adapters list only parsed sources in `files`; marker files such as
@@ -24,8 +25,8 @@ export function buildModuleGraph(facts, config = {}) {
   const packageDirs = options.packageBoundaries && options.depth > 0
     ? collectBoundaryDirs(facts.packageMarkers || [], PACKAGE_MARKER_SET, facts.files) : new Set();
   packageDirs.delete(''); // A root package never refines directory grouping.
-  const java = lang === 'java' && options.packageBoundaries && config.modules?.depth === undefined
-    ? javaModules(facts.files.filter((f) => !excluded.has(f.role) && !groupMatchers.some(([, match]) => match(f.path))).map((f) => f.path), facts.packageMarkers || []) : null;
+  const java = packageLanguage && options.packageBoundaries && config.modules?.depth === undefined
+    ? javaModules(facts.files.filter((f) => !excluded.has(f.role) && !groupMatchers.some(([, match]) => match(f.path))).map((f) => f.path), facts.packageMarkers || [], packageLanguage) : null;
 
   // The innermost JS/TS source root is a sub-application boundary, even without a
   // package.json in that directory. Split at its first child instead of folding
@@ -132,7 +133,7 @@ export function buildModuleGraph(facts, config = {}) {
   return {
     schema_version: 1,
     repository: facts.repository,
-    grouping: { depth: options.depth, packageBoundaries: options.packageBoundaries, groups: Object.keys(options.groups).sort(), ...(java ? { java: java.strategy } : {}), ...(tsKeys.size ? { typescript: 'nested-source-roots-v2' } : {}) },
+    grouping: { depth: options.depth, packageBoundaries: options.packageBoundaries, groups: Object.keys(options.groups).sort(), ...(java ? { [packageLanguage]: java.strategy } : {}), ...(tsKeys.size ? { typescript: 'nested-source-roots-v2' } : {}) },
     excluded: { roles: [...excluded].sort(), files: excludedFiles },
     modules: moduleList,
     fileModules: Object.fromEntries([...fileModule].sort(([a], [b]) => compareText(a, b)).map(([file, mod]) => [file, mod.id])),
@@ -180,8 +181,10 @@ function nestedTsSourceKey(filePath) {
 // `src/main/java/org/x/<package>`. Files outside those roots keep directory
 // depth. A tree without conventional roots splits below its shared prefix.
 const SOURCE_ROOT = /^(?:.*\/)?src\/[^/]+\/java(?=\/)/;
+const KOTLIN_SOURCE_ROOT = /^(?:.*\/)?src\/[^/]+\/kotlin(?=\/)/;
 
-function javaModules(paths, markers) {
+function javaModules(paths, markers, language = 'java') {
+  const sourceRoot = language === 'kotlin' ? KOTLIN_SOURCE_ROOT : SOURCE_ROOT;
   // No analyzed file below the root is left after explicit groups: no Java default applies.
   if (!paths.some((p) => p.includes('/'))) return null;
   const buildDirs = collectBoundaryDirs(markers, JAVA_BUILD_MARKER_SET);
@@ -193,7 +196,7 @@ function javaModules(paths, markers) {
   }
   const roots = new Map();
   for (const p of nested) {
-    const root = p.match(SOURCE_ROOT)?.[0];
+    const root = p.match(sourceRoot)?.[0];
     if (root === undefined) continue;
     if (!roots.has(root)) roots.set(root, []);
     roots.get(root).push(p);

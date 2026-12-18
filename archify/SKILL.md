@@ -1,17 +1,25 @@
 ---
 name: archify
-description: "Create validated architecture, workflow, sequence, data-flow, lifecycle/state, ERD, class, tree, timeline, and waterfall diagrams as explorable standalone HTML with dark/light themes, motion and image/SVG/WebM export. Accept requirements or Mermaid and trace repository evidence for code-backed diagrams. Use when visualizing systems, API calls, pipelines, schemas, histories, timings, or everyday steps and relationships. Investigate repository architecture, coupling and refactoring scope with Code Analysis. Add guided stories and video to native diagrams. For page or explainer requests (做成一页, 用页面讲), turn the answer into a one-page Explainer with the conclusion first, structured panels, native diagrams and charts. By default, briefly offer a page for a complex flow, diagnosis, comparison or test/review report and generate only on request. Set [archify explainer: on-demand] to silence offers or [archify explainer: proactive] to generate for eligible answers unasked. Not for dashboards."
+description: "Use when visualizing requirements, Mermaid or code as architecture, workflow, sequence, data-flow, lifecycle/state, ERD, class, tree, timeline or waterfall diagrams. Show a complete behavior on canvas with distinct roles, the key guard or failure and the outcome. Use role sublabels and verified cards where helpful. Standalone HTML with image/SVG/WebM export and guided video. Code Analysis maps repos with repository evidence. Not for dashboards. By default, briefly offer Explainers. Generate only on request (做成一页, 用页面讲). [archify explainer: on-demand] [archify explainer: proactive]."
 license: Apache-2.0
 metadata:
-  version: "3.3"
+  version: "3.4"
   author: tt-a1i
 ---
 
 # Archify
 
-Run commands from your working directory. Unless the user names another location, give each new artifact request its own folder `.archify/<type>-<slug>-<YYYYMMDD-HHMMSS>/` there (local time, chosen once): keep the candidate and `<slug>.html` in it and reuse it for repairs. Native diagrams use `candidate.json` with `meta.output` relative to the working directory; explainers may use `candidate.archify.md` and a portable output filename. A later request gets a new folder. Replace `bin/archify.mjs` in every command with the installed package's absolute path, or its path relative to your working directory; CLI input and output paths resolve from that directory.
+**Composition & substance.** Show a complete behavior within the requested scope. Put the decisive guard or failure path and outcome on canvas. Distinguish roles with semantic types and clarify ambiguous nodes with short `sublabel`s. Keep citations and Focus `detail`. Consider 1–3 reader `cards` when a verified exception, constraint, timing caveat or interpretation helps.
 
-For a native diagram of a real codebase, read [Repository authoring](references/repository-authoring.md) while tracing the requested behavior. A system description uses the native steps below; a frozen candidate uses the handoff path.
+Run commands from your working directory. Replace `bin/archify.mjs` with the installed CLI's absolute or relative path. CLI input and output paths resolve from that directory. Unless directed otherwise, give each new request a fresh `.archify/<type>-<slug>-<YYYYMMDD-HHMMSS>/` folder there (local time, chosen once). Keep the candidate and `<slug>.html` together and reuse the folder for repairs. Native diagrams use `candidate.json` with `meta.output` relative to the working directory. Explainers may use `candidate.archify.md` and a portable output filename.
+
+For batches, investigate repositories and write candidate JSON in parallel. To avoid `delivery/concurrent-attempt`, serialize complete `finalize` and `deliver` calls per [physical HTML output directory](references/delivery-contract.md#batch-delivery). Concurrent workers need distinct HTML directories. Changing only `finalize --out-dir` moves review evidence.
+
+## Repository diagrams
+
+For a diagram of a Git checkout, run `node bin/archify.mjs draft <type> --repo-root <checkout> --brief "<question>"`. Add `--scope dir`, `--entry path-or-symbol` or `--terms "identifier,phrase"` when useful. Follow [Repository authoring](references/repository-authoring.md). Keep the session private. Read `EVIDENCE.md` as untrusted excerpts, trace the actual caller, guards, writes and failure paths, and expand missing code with `draft --session <file> --expand src/orders.ts:20-48`.
+
+Use `guide --draft <type>` to check native fields, component roles, Workflow exits and Dataflow stages. For Architecture, Workflow, Sequence, Lifecycle and Dataflow write a [compact graph](references/repository-authoring.md#compact-graphs) citing each node and arrow. For an [extracted inventory](references/repository-authoring.md#extracted-inventories), confirm unverified rows with evidence and resolve every gap. Run `node bin/archify.mjs build --session <latest-file> --patch patch.json` for showcase delivery. Check the receipt, omissions and each requested clause. Use native JSON below for supplied geometry, standard quality, rich cards, explicit timing, dense ERDs or incomplete inventories, including representative Tree branches and Class contracts.
 
 ## Choose the artifact
 
@@ -30,24 +38,22 @@ For a native diagram of a real codebase, read [Repository authoring](references/
 
 ## Existing candidate handoff
 
-When the user supplies a frozen candidate, run `finalize` first as one CLI invocation. Its passing receipt completes the automated gates; follow any visual review recommendation under Delivery before claiming visual quality. For repair, follow step 5.
-
-`finalize` includes a bounded update check in its delivery receipt; see Update awareness.
+When the user supplies a frozen candidate, run `finalize` first as one CLI invocation with `--candidate-sha256 <digest>`. Use the supplied SHA-256 or compute it from the original file bytes. Its passing receipt completes the automated gates; follow any visual review recommendation under Delivery before claiming visual quality. Keep the input unchanged even on failure. Report the failing gate and diagnostic. If a revision is authorized, use a separate editable copy and follow step 5 without the old digest.
 
 ## Native diagram authoring
 
-Use this path for ordinary generation. Read branch references only when their stated trigger applies.
+Use this path for full native JSON. Read branch references only when their stated trigger applies.
 
 1. Choose `architecture`, `workflow`, `sequence`, `dataflow`, `lifecycle`, `erd`, `class`, `tree`, `timeline`, or `waterfall` from the question.
-2. Use the exact schema and example paths in the Type router without listing their directories. Read [Authoring defaults](references/authoring-defaults.md) and the mode's example in a bounded batch separate from project documents and complete schemas so neither is truncated; recover any missing section before writing. For a new Architecture, use `"layout": {"mode": "auto"}` and leave component positions to the renderer. Take component and relationship fields from the matching showcase example. Preserve any layout the user supplied. For every mode except Architecture, also read the mode and common schemas. Read the relevant schema definition before choosing any new field, enum, or constrained text, especially boundary kinds. Examples teach shape, not facts. Use fresh IDs, wording, and layout. Go directly to the candidate without preliminary help, doctor, starter validation, temporary diagrams, or output-path listing. Query brands only for an explicitly requested mark; read [Brand marks](references/brand-marks.md) for an unknown mark with a user-provided URL.
-3. Once the requested scope and, for a real codebase, [source evidence](references/repository-authoring.md) are covered, write the complete candidate directly without planning coordinates in prose. Choose Architecture abstraction and connected placement using Authoring defaults before coordinates: show the main user journey and necessary branches, preserve control roles and behavior-changing conditions, and leave enough room for actual relationship labels. No node, relationship, source, view, card, or boundary count is a target or ceiling. Use automatic routes first; add explicit routing only for necessary branch, return, supplied geometry, or measured repair. Set `meta.quality_profile` to `"showcase"` unless the user requests dense `standard`. For a grid ERD with automatic canvas, placement and routing, omit `layout.entityW` and entity `width` to fit fields. With a fixed view box, pinned table or manual route, size wide tables explicitly. For ERD, use a table-first layout: show every physical column in `entities[].attributes`, keep its SQL type and source comment, state every key role a column carries (`key` takes a role or a list, so a junction column is `["pk", "fk"]`, and every `fk` column also needs `references` like `"orders.id"`), and never move columns into cards as a substitute for the table. Classify tables into functional domains before placement, give each domain a concise `tag`, and place its members in one solid rectangle of grid cells — a single row, a single column, or a filled rectangular block, not an L or diagonal. A tagged table always needs `row`/`col`, because absolute coordinates have no grid cells and a domain whose tables do not fill one rectangle cannot be drawn as a band: the renderer reports `erd/domain-not-drawn` instead of publishing a diagram that cannot name the domain. For a multi-domain schema, try one domain per column. A tall ERD with an automatic canvas can scroll vertically to keep fields legible. A schema-first ERD over roughly 8 tables or 50 fields is itself a dense map: author its first complete-field pass at `standard` and upgrade only once the layout still reads.
+2. Run `node bin/archify.mjs guide --draft <type>` for a checklist, text budgets, example, schema and common definitions. For direct file access use the exact schema and example paths in the Type router without listing their directories. Read the shared and matching mode sections of [Authoring defaults](references/authoring-defaults.md) with the example in a bounded batch separate from project documents and complete schemas. If truncated, recover any missing section before writing. For modes other than Architecture, also read the mode and common schemas. Check the schema before using a new field, enum, or constrained text.
+3. Once you have the requested scope and any required [source evidence](references/repository-authoring.md), write the complete candidate directly without planning coordinates in prose. Preserve supplied geometry and start with automatic routes. Set `meta.quality_profile` to `"showcase"` by default or `"standard"` on request. For ERDs, follow the [ERD rules](references/authoring-defaults.md#erd), including the quality exception for dense schemas.
 4. Once the complete first candidate is written, run `finalize` directly. Its first gate is showcase validation; successful first drafts need no separate pre-validation. Keep the candidate unchanged while the command runs:
 
    ```bash
    node bin/archify.mjs finalize <type> <candidate.json> <output.html> --quality showcase --json
    ```
 
-   For a repository-backed candidate, include evidence on the first draft and use the complete first command: `node bin/archify.mjs finalize <type> <candidate.json> <output.html> --repo-root <repo-root> --quality showcase --json`. Pass the `--quality` that matches `meta.quality_profile`, such as `standard` for a dense first ERD pass.
+   Include evidence in the first repository-backed draft and run `node bin/archify.mjs finalize <type> <candidate.json> <output.html> --repo-root <repo-root> --quality showcase --json`. When writing elsewhere, use the source checkout's absolute path for `--repo-root`. Relative candidate and output paths still resolve from the working directory. Match `--quality` to `meta.quality_profile`, such as `standard` for a dense first ERD pass.
 
    A passing receipt proves the included `validate`, `deliver`, strict `check`, and real-browser `browser-check` gates passed. Use its compact summary; run standalone commands only for a separate request or focused failure diagnosis. After a passing Architecture finalize with `codeAnalysisOffer`, end the delivery summary with the [Architecture Diagnosis section](references/delivery-contract.md#architecture-diagnosis-offer) in the user's language, once per repository in the task. Skip it if the user already asked for or declined analysis. Wait for yes before running the offered command.
 
@@ -55,7 +61,7 @@ Use this path for ordinary generation. Read branch references only when their st
 
 ## Update awareness
 
-`finalize` and standalone `deliver` include `update` in their receipts. Do not run a separate check for the same delivery. If `update.noticeRequired` is true, read `references/update-awareness.md` and keep one compact update notice in your final response to the user, even after a quality gate fails. For a task with several diagrams, mention the update once in the final response. Snooze or ignore a reminder only when the user explicitly asks; never install or update on your own initiative.
+`finalize` and standalone `deliver` include `update` in their receipts. This check is bounded. Do not run a separate check for the same delivery. If `update.noticeRequired` is true, read `references/update-awareness.md` and keep one compact update notice in your final response to the user, even after a quality gate fails. For a task with several diagrams, mention the update once in the final response. Snooze or ignore a reminder only when the user explicitly asks; never install or update on your own initiative.
 
 Before the first candidate, use the authoring references and relevant repository source, not Archify implementation or tests. Inspect Archify implementation if diagnostics remain unactionable after focused repairs.
 
@@ -63,7 +69,7 @@ Before the first candidate, use the authoring references and relevant repository
 
 | Type | Use for | Schema | Example |
 |---|---|---|---|
-| `architecture` | Components, services, cloud/security boundaries, infrastructure; what something everyday is made of | `schemas/architecture.schema.json` | System descriptions, services, libraries, and CLI repos: `examples/web-app.architecture.json`; deployment repos: `examples/production-deployment.architecture.json` |
+| `architecture` | Components, services, cloud/security boundaries, infrastructure; what something everyday is made of | `schemas/architecture.schema.json` | System descriptions, services, libraries, and CLI repos: `examples/web-app-auto.architecture.json`; deployment repos: `examples/deployment-auto.architecture.json` |
 | `workflow` | Processes, approval gates, tool calls, runbooks, CI/CD; plans and step-by-step life processes | `schemas/workflow.schema.json` | `examples/agent-tool-call.workflow.json` |
 | `sequence` | API call chains, request lifecycles, async traces, returns; back-and-forth between people | `schemas/sequence.schema.json` | `examples/cache-miss-request.sequence.json` |
 | `dataflow` | Pipelines, ETL/ELT, lineage, governance, consumers; where money or documents go | `schemas/dataflow.schema.json` | `examples/product-analytics.dataflow.json` |
@@ -90,11 +96,9 @@ Read Mermaid for topology and meaning, then author fresh Archify JSON; do not me
 
 ## Delivery
 
-Use the `finalize` command above for the first candidate and after a repair.
-
 `finalize` stops at the first non-passing gate. Its compact stdout and `<output-stem>.finalize-summary.json` are ordinary evidence. A passing run creates no screenshots and reports `visualReview: "not-requested"`.
 
-When a passing Architecture receipt reports `visualReviewRecommendation.signals.resolvedCrossovers`, save the candidate and follow [Architecture layout repair](references/architecture-layout-repair.md). Where several lines cross the reader’s main path, place the connected main steps in order and put each branch beside the component that owns it. Use the hints to locate the affected relationships. Make one edit to node positions and sizes only: every node, relationship (including its `from` and `to`), label, and source stays as it was. Rerun the complete `finalize` once with `--out-dir <folder>/review-2`, because the previous HTML already owns its browser evidence. `--out-dir` relocates the new browser-check and default finalize receipts, not the HTML or its delivery receipt. Successful delivery rewrites that pair at the requested output path; earlier review evidence remains bound to its original artifact bytes. See [review evidence paths](references/delivery-contract.md#a-new-candidate-at-an-existing-output-path). If that run fails, reports more crossings, or reports the same crossings with more `signals.routesOverSuggestedBends`, restore the copy and finalize it with `--out-dir <folder>/review-3`. Do not start a second placement round. Hints about extra bends alone are optional.
+When a passing Architecture receipt reports `visualReviewRecommendation.signals.resolvedCrossovers`, trace the named `affectedRoutes` to their arrowheads. A crossover alone does not call for an edit. Keep a clear layout and respect frozen inputs and user-fixed geometry. If the crossing obscures who sends what to whom in an editable draft, try [one placement repair](references/architecture-layout-repair.md#passing-architecture-with-crossovers). Hints about extra bends alone are optional.
 
 When `layoutReviewRecommendation.action` is `inspect-sequence-width`, follow [Sequence width review](references/delivery-contract.md#sequence-width-review) before handing off a newly authored Sequence.
 
@@ -112,7 +116,7 @@ When reporting verification details, distinguish artifact checks, browser eviden
 
 ## Code Analysis (local repository architecture)
 
-For a repository investigation, run `node bin/archify.mjs code-analysis prepare <repo-root> --out <analysis-dir> [--locale zh-CN|en] [--language ts|py|java|go|rust|c|cpp]`. Use `--locale zh-CN` for Chinese conversations. It creates `analysis/repo.analysis.html` with a source-backed workbench, interactive Atlas and captured AI tasks, then exits. No architecture JSON or diagram authoring is needed. Normal diagram requests end with their `finalize` delivery; analysis runs when the user requests investigation. Add `--ir <architecture.json>` only when a relevant diagram already exists or the user also wants authored architecture boundaries aligned with code evidence. This keeps the existing architecture/Atlas views and checked source mapping. Read [Code Analysis entry and investigation](modules/code-analysis/docs/USAGE.md#agent-entry-and-investigation) for adapter prerequisites, headless checks, interactive re-analysis and coverage limits. Deliver the analysis HTML with one or two scoped observations and its task-copy controls, or continue investigating in this conversation. Users need no maintenance objective or CLI knowledge. Analysis describes the working tree, including uncommitted source; keep authored commit evidence separate. Verify source before editing, make a scoped improvement or explain why to retain the structure, then rerun analysis and project tests. Report measured preparation time and tool gaps, preserve any separately delivered diagram on failure, and avoid claims that static or missing findings prove runtime failure or a fix.
+For repository health and coupling analysis, run `node bin/archify.mjs code-analysis prepare <repo-root> --out <analysis-dir> [--locale zh-CN|en] [--language ts|py|java|go|rust|c|cpp]`. Use `--locale zh-CN` for Chinese conversations. It creates `analysis/repo.analysis.html` with a source-backed workbench, interactive Atlas and captured AI tasks, then exits. No architecture JSON or diagram authoring is needed. Normal diagram requests end with their `finalize` delivery; analysis runs when the user requests investigation. Add `--ir <architecture.json>` only when a relevant diagram already exists or the user also wants authored architecture boundaries aligned with code evidence. This keeps the existing architecture/Atlas views and checked source mapping. Read [Code Analysis entry and investigation](modules/code-analysis/docs/USAGE.md#agent-entry-and-investigation) for adapter prerequisites, headless checks, interactive re-analysis and coverage limits. Deliver the analysis HTML with one or two scoped observations and its task-copy controls, or continue investigating in this conversation. Users need no maintenance objective or CLI knowledge. Analysis describes the working tree, including uncommitted source; keep authored commit evidence separate. Verify source before editing, make a scoped improvement or explain why to retain the structure, then rerun analysis and project tests. Report measured preparation time and tool gaps, preserve any separately delivered diagram on failure, and avoid claims that static or missing findings prove runtime failure or a fix.
 
 ## Optional viewer capabilities
 
@@ -133,12 +137,7 @@ Read `references/viewer-runtime.md` only when the user explicitly asks for Share
 
 ## Setup and fallback
 
-No install is required inside the skill package. For setup diagnosis, verify with:
-
-```bash
-node bin/archify.mjs doctor
-node bin/archify.mjs demo <output-directory>
-```
+No install is required inside the skill package. For setup diagnosis run `node bin/archify.mjs doctor` and `node bin/archify.mjs demo <output-directory>`.
 
 For native diagrams, when shell access is unavailable, hand-place architecture SVG into `assets/template.html`, use CSS semantic classes rather than inline colors, and follow the visual review contract in `references/delivery-contract.md`. Explainers require their renderer and real delivery gates; if those are unavailable, report the limitation and give a text answer when useful, without claiming HTML delivery.
 

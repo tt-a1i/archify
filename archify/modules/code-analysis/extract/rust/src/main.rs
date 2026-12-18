@@ -127,6 +127,14 @@ enum Binding {
     Use(Vec<String>, bool),
     Other,
 }
+// A query may revisit the same name through many glob paths. Include depth:
+// a result limited by the recursion guard must not hide a shallower result.
+// Keep this cache query-local because Analysis is populated between queries.
+#[derive(Default)]
+struct LookupCache {
+    bindings: BTreeMap<(usize, String, usize), Option<Binding>>,
+    depth_limited: bool,
+}
 #[derive(Clone)]
 struct TraitMethod {
     file: String,
@@ -1770,37 +1778,66 @@ impl Analysis {
         }
     }
     fn lookup(&self, module: usize, name: &str, depth: usize) -> Option<Binding> {
+        self.lookup_cached(module, name, depth, &mut LookupCache::default())
+    }
+    fn lookup_cached(
+        &self,
+        module: usize,
+        name: &str,
+        depth: usize,
+        cache: &mut LookupCache,
+    ) -> Option<Binding> {
         if depth > 32 {
+            cache.depth_limited = true;
             return None;
         }
+        let key = (module, name.to_owned(), depth);
+        if let Some(binding) = cache.bindings.get(&key) {
+            return binding.clone();
+        }
         let m = &self.modules[module];
-        if let Some(bindings) = m.bindings.get(name) {
+        let result = if let Some(bindings) = m.bindings.get(name) {
             if bindings.len() != 1 {
-                return None;
+                None
+            } else {
+                self.follow_cached(module, bindings[0].clone(), depth + 1, cache)
             }
-            return self.follow(module, bindings[0].clone(), depth + 1);
-        }
-        if m.uncertain_glob {
-            return Some(Binding::Other);
-        }
-        let mut found = Vec::new();
-        for glob in &m.globs {
-            if let Some(Binding::Module(other)) = self.resolve(module, glob, false, true, depth + 1)
-            {
-                if let Some(binding) = self.lookup(other, name, depth + 1) {
-                    found.push(binding)
+        } else if m.uncertain_glob {
+            Some(Binding::Other)
+        } else {
+            let mut found = Vec::new();
+            for glob in &m.globs {
+                if let Some(Binding::Module(other)) =
+                    self.resolve_cached(module, glob, false, true, depth + 1, cache)
+                {
+                    if let Some(binding) = self.lookup_cached(other, name, depth + 1, cache) {
+                        found.push(binding)
+                    }
                 }
             }
-        }
-        if found.len() == 1 {
-            Some(found.remove(0))
-        } else {
-            None
-        }
+            if found.len() == 1 {
+                Some(found.remove(0))
+            } else {
+                None
+            }
+        };
+        cache.bindings.insert(key, result.clone());
+        result
     }
     fn follow(&self, module: usize, b: Binding, depth: usize) -> Option<Binding> {
+        self.follow_cached(module, b, depth, &mut LookupCache::default())
+    }
+    fn follow_cached(
+        &self,
+        module: usize,
+        b: Binding,
+        depth: usize,
+        cache: &mut LookupCache,
+    ) -> Option<Binding> {
         match b {
-            Binding::Use(parts, absolute) => self.resolve(module, &parts, absolute, true, depth),
+            Binding::Use(parts, absolute) => {
+                self.resolve_cached(module, &parts, absolute, true, depth, cache)
+            }
             Binding::Other => Some(Binding::Other),
             Binding::External(id) => self.roots.get(&id).copied().map(Binding::Module),
             _ => Some(b),
@@ -1872,7 +1909,22 @@ impl Analysis {
         is_use: bool,
         depth: usize,
     ) -> Option<Binding> {
-        if parts.is_empty() || depth > 32 {
+        self.resolve_cached(module, parts, absolute, is_use, depth, &mut LookupCache::default())
+    }
+    fn resolve_cached(
+        &self,
+        module: usize,
+        parts: &[String],
+        absolute: bool,
+        is_use: bool,
+        depth: usize,
+        cache: &mut LookupCache,
+    ) -> Option<Binding> {
+        if parts.is_empty() {
+            return None;
+        }
+        if depth > 32 {
+            cache.depth_limited = true;
             return None;
         }
         let krate = self.modules[module].krate;
@@ -1899,7 +1951,7 @@ impl Analysis {
                 module
             };
             let name = &parts[0];
-            current = if let Some(binding) = self.lookup(origin, name, depth + 1) {
+            current = if let Some(binding) = self.lookup_cached(origin, name, depth + 1, cache) {
                 binding
             } else if self.modules[origin].bindings.contains_key(name) {
                 return None;
@@ -1913,7 +1965,7 @@ impl Analysis {
         }
         for part in &parts[index..] {
             current = match current {
-                Binding::Module(m) => self.lookup(m, part, depth + 1)?,
+                Binding::Module(m) => self.lookup_cached(m, part, depth + 1, cache)?,
                 Binding::Nominal(m, name) => {
                     let parameters = self.nominal_parameters.get(&(m, name.clone()));
                     let key = (m, name, part.clone());
@@ -2645,8 +2697,12 @@ impl Scanner<'_> {
         } else if let Some(p) = path {
             let parts = path_parts(&p.path);
             let mut target = None;
+            let mut cache = LookupCache::default();
             if p.qself.is_none() && !parts.is_empty() {
-                target = self.resolve_call_path(p);
+                target = self.resolve_call_path_cached(p, &mut cache);
+            }
+            if target.is_none() && cache.depth_limited {
+                r["reason"] = json!("rust-resolution-depth-limit");
             }
             let resolved = match target {
                 Some(Binding::Function(index)) => Some((index, "rust-direct-function")),
@@ -2692,6 +2748,13 @@ impl Scanner<'_> {
         self.a.calls.push(r);
     }
     fn resolve_call_path(&self, path: &ExprPath) -> Option<Binding> {
+        self.resolve_call_path_cached(path, &mut LookupCache::default())
+    }
+    fn resolve_call_path_cached(
+        &self,
+        path: &ExprPath,
+        cache: &mut LookupCache,
+    ) -> Option<Binding> {
         if path.qself.is_some() {
             return None;
         }
@@ -2712,16 +2775,16 @@ impl Scanner<'_> {
                 if let Some((prefix, absolute)) = scope.uses.get(&parts[0]) {
                     let mut full = prefix.clone();
                     full.extend_from_slice(&parts[1..]);
-                    return self
-                        .a
-                        .resolve(self.function.module, &full, *absolute, true, 0);
+                    return self.a.resolve_cached(
+                        self.function.module, &full, *absolute, true, 0, cache,
+                    );
                 }
                 let mut found = Vec::new();
                 for glob in &scope.globs {
                     let mut full = glob.clone();
                     full.extend_from_slice(&parts);
                     if let Some(binding) =
-                        self.a.resolve(self.function.module, &full, false, true, 0)
+                        self.a.resolve_cached(self.function.module, &full, false, true, 0, cache)
                     {
                         found.push(binding)
                     }
@@ -2731,12 +2794,13 @@ impl Scanner<'_> {
                 }
             }
         }
-        self.a.resolve(
+        self.a.resolve_cached(
             self.function.module,
             &parts,
             path.path.leading_colon.is_some(),
             false,
             0,
+            cache,
         )
     }
     fn resolve_trait(&self, parts: &[String], absolute: bool) -> Option<usize> {
@@ -4575,9 +4639,19 @@ fn main() {
             }
             let first_outcome = outcome(&first);
             if v.iter().any(|call| outcome(call) != first_outcome) {
-                first.as_object_mut().unwrap().remove("target");
-                first["resolution"] = json!("unresolved");
-                first["reason"] = json!("rust-context-dependent");
+                // A truncated lookup and an ordinary miss agree that no target
+                // was found; retain the diagnostic from either crate context.
+                if v.iter().all(|call| {
+                    call["resolution"] == "unresolved"
+                        && call.get("target").is_none()
+                        && matches!(call["reason"].as_str(), Some("rust-resolution-depth-limit" | "no-local-function-binding"))
+                }) {
+                    first["reason"] = json!("rust-resolution-depth-limit");
+                } else {
+                    first.as_object_mut().unwrap().remove("target");
+                    first["resolution"] = json!("unresolved");
+                    first["reason"] = json!("rust-context-dependent");
+                }
             }
             first
         })

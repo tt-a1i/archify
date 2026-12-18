@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { ChromeVisualBrowser, findChrome } from '../../archify/bin/visual-check.mjs';
+import { findChrome } from '../../archify/bin/visual-check.mjs';
+import { runWithBrowserPool, startStaticSiteServer } from './helpers/browser-harness.mjs';
 
 const website = fileURLToPath(new URL('../', import.meta.url));
 const enabled = process.env.ARCHIFY_SITE_INTEGRATION === '1';
@@ -21,21 +21,7 @@ test('real Chrome: agent guide stays readable and navigable in both languages, t
 }, async () => {
   const chrome = findChrome();
   assert.ok(chrome, 'The requested agent guide gate requires usable Chrome.');
-  const server = http.createServer((request, response) => {
-    const url = new URL(request.url, 'http://127.0.0.1');
-    if (mount && !url.pathname.startsWith(`${mount}/`)) return response.writeHead(404).end();
-    let relative = url.pathname.slice(mount.length).replace(/^\/+/, '') || 'index.html';
-    // Resolve actual static HTML routes, never an SPA fallback.
-    if (!path.extname(relative) && fs.existsSync(path.join(root, `${relative}.html`))) relative += '.html';
-    const file = path.resolve(root, relative);
-    if (!file.startsWith(`${root}${path.sep}`)) return response.writeHead(404).end();
-    try {
-      const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
-      response.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream');
-      response.end(fs.readFileSync(file));
-    } catch { response.writeHead(404).end(); }
-  });
-  let browser;
+  const server = await startStaticSiteServer({ root, mount });
   fs.mkdirSync(output, { recursive: true });
   const event = process.env.GITHUB_EVENT_PATH ? JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) : null;
   const manifest = {
@@ -46,46 +32,14 @@ test('real Chrome: agent guide stays readable and navigable in both languages, t
     screenshots: [], navigation: [],
   };
   const saveManifest = () => fs.writeFileSync(path.join(output, 'agent-diagrams-manifest.json'), JSON.stringify(manifest, null, 2));
+  const scenarios = [1440, 390, 320].flatMap(width => ['en', 'zh'].map(lang => ({ width, lang })));
   try {
-    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    browser = new ChromeVisualBrowser(chrome);
-    const session = await browser.sessionPromise;
-    const evaluate = async expression => {
-      const result = await browser.cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, session);
-      assert.ok(!result.exceptionDetails, JSON.stringify(result.exceptionDetails));
-      return result.result.value;
-    };
-    const settled = () => evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
-    const loadedAction = async action => {
-      const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
-      loaded.catch(() => {});
-      await action();
-      await loaded;
-      await evaluate('document.fonts.ready');
-    };
-    const assertSectionVisible = async () => {
-      const position = await evaluate(`(async () => {
-        // Let native smooth fragment navigation finish, without overriding it.
-        const started = performance.now(); let last = scrollY, stable = 0;
-        while (performance.now() - started < 2500) {
-          await new Promise(resolve => requestAnimationFrame(resolve));
-          stable = Math.abs(scrollY - last) < .5 ? stable + 1 : 0; last = scrollY;
-          if (stable >= 5 && performance.now() - started > 200) break;
-        }
-        const anchor = document.getElementById(location.hash.slice(1));
-        const boundary = anchor?.parentElement.tagName === 'P' ? anchor.parentElement : anchor;
-        const heading = boundary?.nextElementSibling;
-        const box = heading?.getBoundingClientRect();
-        return { tag: heading?.tagName, top: box?.top, bottom: box?.bottom, navBottom: document.querySelector('.site-nav').getBoundingClientRect().bottom, height: innerHeight };
-      })()`);
-      assert.equal(position.tag, 'H2');
-      assert.ok(position.top >= position.navBottom - 1 && position.bottom <= position.height, 'fragment target heading is visible below the fixed navigation');
-      return position;
-    };
-    const urlFor = (page, lang) => `http://127.0.0.1:${server.address().port}${mount}/${lang === 'zh' ? 'zh/' : ''}${page}${mount ? '.html' : ''}`;
-    const navigate = url => loadedAction(() => browser.cdp.send('Page.navigate', { url }, session));
-    await browser.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, session);
-    for (const width of [1440, 390, 320]) for (const lang of ['en', 'zh']) {
+    const urlFor = (page, lang) => `http://127.0.0.1:${server.port}${mount}/${lang === 'zh' ? 'zh/' : ''}${page}${mount ? '.html' : ''}`;
+    const results = await runWithBrowserPool(chrome, scenarios, 2, async (
+      { width, lang },
+      { browser, session, evaluate, settled, loadedAction, navigate, capturePng, assertSectionVisible },
+    ) => {
+      const screenshots = [];
       await browser.cdp.send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: width < 768 }, session);
       await navigate(urlFor('agent-diagrams', lang));
       for (const theme of ['light', 'dark']) {
@@ -138,14 +92,15 @@ test('real Chrome: agent guide stays readable and navigable in both languages, t
           const tiles = Math.max(1, Math.ceil((bounds.bottom - bounds.top) / step));
           assert.ok(tiles <= 12, `${region}: unexpectedly unbounded article region`);
           for (let tile = 0; tile < tiles; tile++) {
-            await evaluate(`scrollTo({ top: ${Math.max(0, bounds.top - inset + tile * step)}, behavior: 'instant' })`);
-            await settled();
-            const receipt = await evaluate(`({ scrollY, viewport: { width: innerWidth, height: innerHeight }, lang: document.documentElement.lang, theme: document.documentElement.dataset.theme })`);
+            const receipt = await evaluate(`(async () => {
+              scrollTo({ top: ${Math.max(0, bounds.top - inset + tile * step)}, behavior: 'instant' });
+              await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+              return { scrollY, viewport: { width: innerWidth, height: innerHeight }, lang: document.documentElement.lang, theme: document.documentElement.dataset.theme };
+            })()`);
             const name = `agent-diagrams-${lang}-${width}-${theme}-${region}-${tile + 1}.png`;
-            const image = await browser.cdp.send('Page.captureScreenshot', { format: 'png' }, session);
+            const image = await capturePng();
             fs.writeFileSync(path.join(output, name), Buffer.from(image.data, 'base64'));
-            manifest.screenshots.push({ file: name, width, height: 1000, lang, theme, region, tile: tile + 1, tiles, bounds, receipt, reading });
-            saveManifest();
+            screenshots.push({ file: name, width, height: 1000, lang, theme, region, tile: tile + 1, tiles, bounds, receipt, reading });
           }
         }
         assert.equal(reading.lang, lang === 'en' ? 'en' : 'zh-Hans');
@@ -208,10 +163,9 @@ test('real Chrome: agent guide stays readable and navigable in both languages, t
         await evaluate(`scrollTo({ top: 0, behavior: 'instant' })`);
         await settled();
         const leadName = `agent-diagrams-${lang}-${width}-${theme}-start-prerequisites.png`;
-        const leadImage = await browser.cdp.send('Page.captureScreenshot', { format: 'png' }, session);
+        const leadImage = await capturePng();
         fs.writeFileSync(path.join(output, leadName), Buffer.from(leadImage.data, 'base64'));
-        manifest.screenshots.push({ file: leadName, width, height: 1000, lang, theme, region: 'start-prerequisites' });
-        saveManifest();
+        screenshots.push({ file: leadName, width, height: 1000, lang, theme, region: 'start-prerequisites' });
         for (const region of ['mermaid', 'setup']) {
           await evaluate(`document.querySelector('.${region}-guide-link').scrollIntoView({ block: 'center', behavior: 'instant' })`);
           await settled();
@@ -226,10 +180,9 @@ test('real Chrome: agent guide stays readable and navigable in both languages, t
           assert.ok(help.pageWidth <= width + 1, 'Start has no horizontal page overflow');
           assert.ok(help.rects.every(box => box.left >= 0 && box.right <= width && box.top >= help.navBottom && box.bottom <= 1000), 'the complete Start help link is readable below navigation');
           const name = `agent-diagrams-${lang}-${width}-${theme}-start-${region}-help.png`;
-          const image = await browser.cdp.send('Page.captureScreenshot', { format: 'png' }, session);
+          const image = await capturePng();
           fs.writeFileSync(path.join(output, name), Buffer.from(image.data, 'base64'));
-          manifest.screenshots.push({ file: name, width, height: 1000, lang, theme, region: `start-${region}-help`, reading: help });
-          saveManifest();
+          screenshots.push({ file: name, width, height: 1000, lang, theme, region: `start-${region}-help`, reading: help });
         }
       }
       await loadedAction(() => evaluate(`document.querySelector('.mermaid-guide-link a').click()`));
@@ -252,12 +205,17 @@ test('real Chrome: agent guide stays readable and navigable in both languages, t
       await navigate(urlFor('guide', lang));
       await loadedAction(() => evaluate(`document.querySelector('.agent-guide-link a').click()`));
       assert.equal(await evaluate('location.pathname'), new URL(urlFor('agent-diagrams', lang)).pathname);
-      manifest.navigation.push({ width, lang, result: 'passed', tocPosition, localePosition, workflowPosition, workflowLocalePosition, mermaidPosition, mermaidLocalePosition, mermaidStartPosition, paths: ['Claude Code setup to selected installer', 'Codex setup to selected installer', 'Start prerequisites back to setup', 'toc', 'language with fragment', 'workflow section and locale', 'Mermaid section and locale', 'workflow description quick start', 'Start Mermaid help', 'existing leave artifact', 'article to start', 'start to article', 'guide to article'] });
-      saveManifest();
+      return {
+        screenshots,
+        navigation: { width, lang, result: 'passed', tocPosition, localePosition, workflowPosition, workflowLocalePosition, mermaidPosition, mermaidLocalePosition, mermaidStartPosition, paths: ['Claude Code setup to selected installer', 'Codex setup to selected installer', 'Start prerequisites back to setup', 'toc', 'language with fragment', 'workflow section and locale', 'Mermaid section and locale', 'workflow description quick start', 'Start Mermaid help', 'existing leave artifact', 'article to start', 'start to article', 'guide to article'] },
+      };
+    });
+    for (const result of results) {
+      manifest.screenshots.push(...result.screenshots);
+      manifest.navigation.push(result.navigation);
     }
   } finally {
     saveManifest();
-    if (browser) await browser.close();
-    if (server.listening) await new Promise(resolve => server.close(resolve));
+    await server.close();
   }
 });

@@ -2,12 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { Worker } from 'node:worker_threads';
+import { canInlineStage, checkerPath } from '../renderers/shared/artifact-stages.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { validateSchema } from '../renderers/shared/validator.mjs';
 import { malformedTextDiagnostics } from '../renderers/shared/engineering-profiles.mjs';
-import { textUnits, SEMANTIC_SIGIL_FOOTPRINT } from '../renderers/shared/utils.mjs';
-import { minimumNodeTextWidth } from '../renderers/shared/text-fit.mjs';
+import { textUnits } from '../renderers/shared/utils.mjs';
+import { CARD_TEXT_INSET, minimumNodeTextWidth } from '../renderers/shared/text-fit.mjs';
 import { recordDiagnostic, throwDiagnosticError, withIsolatedDiagnosticRecording } from '../renderers/shared/diagnostics.mjs';
 import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directory.mjs';
 import { jointEditList } from '../renderers/shared/repair-text.mjs';
@@ -272,9 +274,8 @@ export function compileExplainerDiagram(diagramType, rows, {
         else expect(entry, 2, 3, 'api | API | backend');
         rowMap[`/${diagramType === 'architecture' ? 'components' : 'nodes'}/${nodes.length}`] = entry.context.line;
         const node = { id: safeId(entry.parts[0], entry.context), label: entry.parts[1], type: entry.parts[2] || 'backend' };
-        // Wide enough that the label stays centred between the corner icon and the opposite edge;
-        // a narrower node drops the label below the icon, out of line with its neighbours.
-        const labelWidth = Math.ceil(Math.max(textUnits(node.label) * 6.8 + 12, minimumNodeTextWidth(node.label, 11) + 2 * (SEMANTIC_SIGIL_FOOTPRINT + 2)));
+        // Reserve the same leading column as the native workflow card.
+        const labelWidth = Math.ceil(Math.max(textUnits(node.label) * 6.8 + 12, minimumNodeTextWidth(node.label, 11) + CARD_TEXT_INSET));
         if (diagramType === 'workflow' && labelWidth > 92) node.width = labelWidth;
         // A question is a decision point: the native decision mark tells it apart from a step.
         if (diagramType === 'workflow' && /[?？]$/u.test(node.label)) node.icon = 'decision';
@@ -820,12 +821,66 @@ function changesPreview(svg, changes, semantic, context) {
   });
 }
 
-async function nativeProcess(script, args, options) {
+// Synchronous layout and geometry checks must remain interruptible. Share a
+// worker across the two stages, renewing the original deadline at the handoff.
+const NATIVE_TIMEOUT = 120_000;
+
+async function runDiagramWorker(renderer, input, output, options, checking) {
+  const worker = new Worker(new URL('./diagram-worker.mjs', import.meta.url), {
+    workerData: { renderer, input, output, cwd: options.cwd, maxBuffer: options.maxBuffer },
+    env: options.env, execArgv: [],
+  });
+  let timer;
+  let timedOut = false;
   try {
-    const result = await runFile(process.execPath, [script, ...args], { cwd: options.cwd || skillRoot, maxBuffer: MAX_DIAGRAM_BYTES,
-      timeout: 120000, env: { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: 'json', ARCHIFY_QUALITY_PROFILE: options.quality,
-        ...(options.repoRoot ? { ARCHIFY_REPO_ROOT: path.resolve(options.repoRoot) } : {}) } });
-    return result;
+    return await new Promise((resolve, reject) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        reject(new Error('Native diagram tool timed out.'));
+      }, NATIVE_TIMEOUT);
+      worker.once('error', reject);
+      worker.once('exit', code => reject(new Error(`Native diagram worker exited without a result (${code}).`)));
+      worker.on('message', result => {
+        if (result === 'diagram-check') {
+          checking();
+          timer.refresh();
+        } else if (!result || result.status === 0) resolve(result);
+        else reject(Object.assign(new Error('Native diagram tool failed.'), result));
+      });
+    });
+  } finally {
+    clearTimeout(timer);
+    if (timedOut) {
+      // A worker blocked inside synchronous git verification cannot settle
+      // terminate() until that child returns; unref and terminate in background.
+      worker.unref();
+      void worker.terminate().catch(() => {});
+    } else {
+      await worker.terminate();
+    }
+  }
+}
+
+async function nativeDiagram(type, input, output, { repoRoot, quality, cwd }, checking) {
+  const renderer = path.join(skillRoot, 'renderers', type, `render-${type}.mjs`);
+  const env = { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: 'json', ARCHIFY_QUALITY_PROFILE: quality,
+    ...(repoRoot ? { ARCHIFY_REPO_ROOT: path.resolve(repoRoot) } : {}) };
+  const options = { cwd, maxBuffer: MAX_DIAGRAM_BYTES, timeout: NATIVE_TIMEOUT, env };
+  try {
+    let rendered = false;
+    const markRendered = () => {
+      rendered = true;
+      checking();
+    };
+    if (canInlineStage(renderer, env)) {
+      const result = await runDiagramWorker(renderer, input, output, options, markRendered);
+      if (result) return result;
+    }
+    if (!rendered) {
+      await runFile(process.execPath, [renderer, input, output], options);
+      checking();
+    }
+    return await runFile(process.execPath, [checkerPath, output], options);
   } catch (error) {
     let native;
     for (const output of [error.stdout, error.stderr]) { try { native = JSON.parse(output); if (native.diagnostics) break; } catch {} }
@@ -1093,9 +1148,9 @@ export async function prepareExplainerDiagrams(document, {
         fs.writeFileSync(input, JSON.stringify(spec), { flag: 'wx' });
         let stage = 'diagram-render';
         try {
-          await nativeProcess(path.join(skillRoot, 'renderers', block.diagramType, `render-${block.diagramType}.mjs`), [input, output], { repoRoot, quality, cwd: directory });
-          stage = 'diagram-check';
-          const checked = await nativeProcess(path.join(skillRoot, 'scripts/check-render-output.mjs'), [output], { repoRoot, quality, cwd: directory });
+          const checked = await nativeDiagram(block.diagramType, input, output, { repoRoot, quality, cwd: directory }, () => {
+            stage = 'diagram-check';
+          });
           let check;
           try { check = JSON.parse(checked.stdout); } catch { fail(blockContext, 'diagram-check-receipt', 'Native checker returned no structured receipt.', 'Rerun the native diagram check.'); }
           if (check.ok === false) throw Object.assign(new Error('Native diagram check failed.'), { nativeResult: check });

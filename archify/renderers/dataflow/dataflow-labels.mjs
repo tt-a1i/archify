@@ -1,38 +1,173 @@
 import { asArray, rectsOverlap, collectAmbiguousCorridors, collectBorderRuns, collectRouteRhythmIssues, anchor, alignAutomaticFacingPorts, segmentIntersectsRect, segmentRectClearanceWithin, routeHonorsEndpointSides, normalizeRoutePoints, polylineSegments as segmentsOf, polylinePath, labelPoint as legacyLabelPoint } from '../shared/geometry.mjs';
 import { placeAutomaticLabels } from '../shared/automatic-labels.mjs';
-import { flowLabelSize, wrapBlockedFlowLabels } from './label-capacity.mjs';
+import { wrapBlockedFlowLabels, callOutBlockedFlow } from './label-capacity.mjs';
 
 import { repairLabelRoutes } from './joint-label-routing.mjs';
-import { layout, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth } from './dataflow-layout.mjs';
+import { layout, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth, hasLabelGutters, captionInset, rowTops, shortVertical, stageGap, stageX, stageWidth } from './dataflow-layout.mjs';
 
 export function createDataflowLabels({
-  dataflow, nodes, viewBox, automaticShowcase, probe, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
-  automaticPorts, routable, intersectionCount, readingCost, intrudesNode,
+  dataflow, nodes, viewBox, automaticShowcase, automaticTracks, centered, measureLabel, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
+  automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges, verticalPairs,
   sharesCorridor, crossingFlows, supportsAutomaticCrossover, resolvedCrossoverFlows,
-  crosses, related, unrelated, length, foldsBack, compactCorridors, pathCache,
+  crosses, related, unrelated, foldsBack, compactCorridors, pathCache,
 }) {
+    function stageMidpoint(from, to) {
+      const mid = (from.stage + to.stage) / 2;
+      return Number.isInteger(mid) ? stageX(mid) : stageGap(Math.floor(mid)).center;
+    }
+
+    // Leave a caption slot on the near side of every parallel shaft.
+    // If the normal position above a route is blocked, try below it.
+    const captionGap = 12;
+    const cardBottom = outside?.internal
+      ? Math.max(...[...nodes.values()].map(node => node.y + node.height)) : Infinity;
+    function captionSpace(flow, rect, ownerGap = layout.labelInset) {
+      const { labelInset } = layout;
+      if (rect.y < layout.stageY + layout.stageH + 4
+        || [...nodes.values()].some(node => rectsOverlap(rect, node, labelInset))) return -Infinity;
+      let available = captionGap;
+      for (const other of routable) {
+        if (other === flow) continue;
+        for (const s of segmentsOf(pathFor(other).points)) {
+          const neighbour = other.label && s.start[1] === s.end[1]
+            && Math.min(s.start[0], s.end[0]) < rect.x + rect.width && Math.max(s.start[0], s.end[0]) > rect.x;
+          const reserve = neighbour ? layout.labelH + 5 : 0;
+          const gap = segmentRectClearanceWithin(s, rect, Math.max(ownerGap, reserve + captionGap));
+          if (gap < ownerGap) return -Infinity;
+          if (neighbour) available = Math.min(available, gap - reserve);
+        }
+      }
+      return available;
+    }
+
+    function gutterLabel(flow, points) {
+      const from = nodes.get(flow.from), to = nodes.get(flow.to);
+      if (from.stage === to.stage) return;
+      const { width, height } = measureLabel(flow);
+      const pad = captionInset(flow, outside) + width / 2;
+      const adjacent = Math.abs(from.stage - to.stage) === 1;
+      const { left, right } = stageGap(Math.min(from.stage, to.stage));
+      const { reach: outer, wrap } = flowSides(flow);
+      const center = outer ? stageX(from.stage + 1) : stageMidpoint(from, to);
+      // A bypass spans several frames. Its central horizontal section
+      // belongs to the whole route, not to the first gap it passes.
+      const segments = segmentsOf(points);
+      let middle = segments[Math.floor((segments.length - 1) / 2)];
+      // A long approach to the far face ends with a short return.
+      // Anchor its caption on the through lane, clear of that riser.
+      if (outer && points.length === 4) middle = segments[0];
+      if (!adjacent && (wrap || (centered && middle.start[0] === middle.end[0]))) {
+        const run = s => Math.abs(s.end[0] - s.start[0]);
+        middle = segments.reduce((a, b) => run(a) > run(b) ? a : b);
+      }
+      let best;
+      for (const segment of segments) {
+        const { start, end } = segment;
+        if (start[1] !== end[1] || (!adjacent && segment !== middle)) continue;
+        const lo = Math.max(adjacent ? left : 0, Math.min(start[0], end[0])) + pad;
+        const hi = Math.min(adjacent ? right : viewBox[0], Math.max(start[0], end[0])) - pad;
+        if (lo > hi) continue;
+        // A crossing riser can block the midpoint on both sides of the
+        // shaft. Try the remaining ends of the slot before giving it up.
+        for (const x of new Set([Math.max(lo, Math.min(center, hi)), lo, hi])) {
+          for (const y of [start[1] - height - 5, start[1] + 5]) {
+            // Before growing a column for the lowest branch of a
+            // bypass, try the remaining space above its shaft.
+            if (y + height > cardBottom) continue;
+            const room = captionSpace(flow, { x: x - width / 2, y, width, height });
+            if (room === captionGap) return [x, y + 11];
+            if (room > (best?.room ?? -Infinity)) best = { room, point: [x, y + 11] };
+          }
+          if (best || !adjacent) break;
+        }
+      }
+      return best?.point;
+    }
+
+    const tightGrid = automaticTracks && hasLabelGutters() && !probe
+      && (centered || new Set(dataflow.nodes.map(node => node.row)).size === rowTops.length);
+    const sideCaption = outside?.internal && hasLabelGutters();
+
     // The legacy two-point anchor is relative to the source's y coordinate.
     // On an automatic vertical flow that places the label inside the source.
     // Start in the inter-node corridor; explicit offsets retain their old anchor.
     function labelPoint(flow, points) {
-      if (probe?.flow === flow && (probe.side === 'left' || probe.side === 'right')) {
-        const { width, height } = flowLabelSize(flow);
-        const sign = probe.side === 'left' ? 1 : -1;
-        const gap = Math.max(6, flowStrokeWidth(flow) / 2 + 4);
-        return [probe.rail + sign * (width / 2 + gap), (points[0][1] + points.at(-1)[1] - height) / 2 + 11];
+      if (probe?.flow === flow && probe.labelSegment !== undefined) {
+        return legacyLabelPoint({ ...flow, labelSegment: probe.labelSegment }, points);
       }
-      if (automaticShowcase && !flow.classification && points.length === 2 && points[0][0] === points[1][0]
+      const sideProbe = probe?.flow === flow && (probe.side === 'left' || probe.side === 'right');
+      if (!probe && outside?.flow === flow && nodes.get(flow.from).stage !== nodes.get(flow.to).stage
+        && points.length === 4) {
+        const y = Math.abs(points[0][0] - points[1][0]) > Math.abs(points[2][0] - points[3][0])
+          ? points[0][1] : points[3][1];
+        return [stageMidpoint(nodes.get(flow.from), nodes.get(flow.to)), y - measureLabel(flow).height + 6];
+      }
+      const outerRail = !probe && outside?.flow === flow && nodes.get(flow.from).stage === nodes.get(flow.to).stage
+        && points.length === 4 && points[1][0] === points[2][0];
+      if (sideProbe || outerRail) {
+        const { width, height } = measureLabel(flow);
+        const inward = (sideProbe ? probe.side : outside.side) === 'left' ? 1 : -1;
+        const beside = outerRail && sideCaption;
+        const gap = outerRail && hasLabelGutters()
+          ? (outside.internal ? layout.labelInset : 16)
+          : Math.max(6, flowStrokeWidth(flow) / 2 + 4);
+        let y = (points[0][1] + points.at(-1)[1]) / 2;
+        if (outerRail && !beside) {
+          // The middle of a long rail is often beside a sibling. Use
+          // the first open row gap so the plate stays inside the frame.
+          const near = nodes.get(outside.pairedEnd === 'from' ? flow.to : flow.from);
+          const far = nodes.get(outside.pairedEnd === 'from' ? flow.from : flow.to);
+          y = near.cy + (far.cy - near.cy) / (2 * Math.abs(near.row - far.row));
+        }
+        const x = outerRail ? points[1][0] : probe.rail;
+        return [x + (beside ? -inward : inward) * (width / 2 + gap), y - height / 2 + 11];
+      }
+      if (automaticShowcase && (!flow.classification || hasLabelGutters()) && points.length === 2 && points[0][0] === points[1][0]
         && !['labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => flow[key] !== undefined)) {
-        const anchor = [points[0][0], (points[0][1] + points[1][1]) / 2 - 10];
-        const { width, height } = flowLabelSize(flow);
+        const { width, height } = measureLabel(flow);
+        const offset = hasLabelGutters() ? 11 - height / 2 - 3 * Math.sign(points[1][1] - points[0][1]) : -10;
+        const anchor = [points[0][0], (points[0][1] + points[1][1]) / 2 + offset];
+        // Two vertical shafts can be closer together than either label
+        // is wide. Keep each caption on the outside of its own shaft.
+        const reverse = verticalPairs?.get(flow);
+        if (reverse) {
+          const other = pathFor(reverse).points;
+          const side = Math.sign(points[0][0] - other[0][0]);
+          if (side && other.length === 2 && other[0][0] === other[1][0]) {
+            return [points[0][0] + side * (width / 2 + 6), (points[0][1] + points[1][1] - height) / 2 + 11];
+          }
+        }
         const rect = { x: anchor[0] - width / 2, y: anchor[1] - 11, width, height };
+        // Expose a short shaft in a tight stack. When a bypass has its
+        // own margin, keep the short caption closer to its own arrow.
+        const { stage } = nodes.get(flow.from);
+        const beside = sideCaption && nodes.get(outside.flow.from).stage === stage;
+        if ((tightGrid || beside) && shortVertical(flow, points, height)) {
+          const first = beside && outside.side === 'right' ? -1 : 1;
+          for (const side of [first, -first]) {
+            const room = stageWidth(stage) / 2 + side * (stageX(stage) - anchor[0]);
+            const gap = Math.min(beside ? layout.labelInset : layout.trackGap, (room - width) / 2);
+            if (gap < layout.labelInset) continue;
+            const lx = anchor[0] + side * (gap + width / 2);
+            if (captionSpace(flow, { ...rect, x: lx - width / 2 }, gap) === captionGap) return [lx, anchor[1]];
+          }
+        }
         // Sibling flows share a fixed source-side corridor. Keep the old search
         // anchor if a sibling occupies the midpoint; interior routes from other
         // nodes can still move during the later label/corridor repair.
         if (routable.every(other => other === flow || other.from !== flow.from || segmentsOf(pathFor(other).points)
           .every(segment => segmentRectClearanceWithin(segment, rect, 4) + 0.0001 >= 4))) return anchor;
       }
-      return legacyLabelPoint(flow, points);
+      // The ordinary anchor sits above the line. Put the lower caption
+      // below its own shaft before considering a detour around a label.
+      const peer = exchanges?.get(flow);
+      if (peer && points.length === 2 && points[0][1] === points[1][1]) {
+        const opposite = pathFor(peer).points;
+        if (opposite.length === 2 && opposite[0][1] < points[0][1]) {
+          return [(points[0][0] + points[1][0]) / 2, points[0][1] + 16];
+        }
+      }
+      return (!probe && hasLabelGutters() && gutterLabel(flow, points)) || legacyLabelPoint(flow, points);
     }
 
     function extraLabelLineMasksRoute(rect, points) {
@@ -46,16 +181,16 @@ export function createDataflowLabels({
     const twoLineOcclusions = new Set();
     const initialLabelRects = asArray(dataflow.flows).flatMap((flow, relationIndex) => {
       if (!flow.label || !nodes.has(flow.from) || !nodes.has(flow.to)) return [];
-      if (probe && (flow !== probe.flow || probe.side === 'top')) {
-        const rect = probe.baseline.routes.get(flow)?.rect;
+      if (probe && (flow !== probe.flow || probe.side === 'top') && !probe.release?.includes(flow)) {
+        const rect = probe.caption?.relation === flow ? probe.caption : probe.baseline.routes.get(flow)?.rect;
         if (rect) return [{ ...rect, ly: rect.ly - 1 }];
       }
       const [lx, ly] = labelPoint(flow, pathFor(flow).points);
-      const { width, height } = flowLabelSize(flow);
+      const size = measureLabel(flow);
       // The shared placer uses a 10px baseline inset; Dataflow masks use 11px.
       // Adapt the baseline so it tests exactly the rectangle we later render.
-      const rect = { relation: flow, relationIndex, label: flow.label,
-        x: lx - width / 2, y: ly - 11, width, height, lx, ly: ly - 1 };
+      const rect = { relation: flow, relationIndex, label: flow.label, ...size,
+        x: lx - size.width / 2, y: ly - 11, lx, ly: ly - 1 };
       // Only repair the additional footprint of an unpinned second line. A
       // single-line plate may intentionally interrupt its own route, especially
       // on a vertical segment; that established placement remains authoritative.
@@ -98,7 +233,8 @@ export function createDataflowLabels({
       viewBox,
       placementBottom: viewBox[1] - layout.stageBottomPad,
       maxOwnRouteDistance: MAX_OWN_ROUTE_DISTANCE,
-      canMove: rect => !probe || rect.relation === probe.flow,
+      preferClearOwnerSide: true,
+      canMove: rect => !probe || rect.relation === probe.flow || probe.release?.includes(rect.relation),
     }) : initialLabelRects).map(rect => {
       const ownPoints = pathFor(rect.relation).points;
       const nearby = ownPoints.slice(1).some((end, index) => (
@@ -146,6 +282,7 @@ export function createDataflowLabels({
         placementBottom: viewBox[1] - layout.stageBottomPad,
         keepFallbackNearRoute: true,
         maxOwnRouteDistance: MAX_OWN_ROUTE_DISTANCE,
+        preferClearOwnerSide: true,
       })[index];
       // An exhausted shared search returns its supplied preferred rect. That is
       // not proof of a safe replacement: preserve the previously accepted label
@@ -175,7 +312,9 @@ export function createDataflowLabels({
     // authoritative, and every accepted route clears all final foreign labels.
     if (automaticShowcase && !probe) {
       const titles = compositionFrames.map(frame => ({ ...frame, height: layout.stageH }));
-      const labelGap = 4;
+      // Keep an outside rail farther from the two captions than their
+      // own shafts (6px), even when both pass the collision check.
+      const labelGap = outside?.pairedEnd ? 8 : 4;
       // Bound the complete candidate checks, including rejected geometry, across
       // the diagram. Each accepted move clears one route's label collisions.
       let attempts = 0;
@@ -219,7 +358,14 @@ export function createDataflowLabels({
             const axis = start[0] === end[0] ? 0 : start[1] === end[1] ? 1 : -1;
             if (axis === -1) continue;
             const [low, size] = axis === 0 ? [rect.x, rect.width] : [rect.y, rect.height];
-            for (const coordinate of [low - labelGap, low + size + labelGap]) {
+            const coordinates = [low - labelGap, low + size + labelGap];
+            // Two sibling turns pushed against the same label can merge
+            // into one long shaft. Leave a second lane on the final retry.
+            if (exchanges && axis === 0 && current.length === 4 && routable.some(other =>
+              other !== flow && related(flow, other) && pathFor(other).points.length === 4)) {
+              coordinates.unshift(coordinates[0] - 6, coordinates[1] + 6);
+            }
+            for (const coordinate of coordinates) {
               const points = current.map(point => [...point]);
               points[index][axis] = points[index + 1][axis] = coordinate;
               // Do not reverse either neighbouring segment into a doubled-back
@@ -244,7 +390,9 @@ export function createDataflowLabels({
           if (points.length > current.length || cost > oldCost + 96 || foldsBack(points)
             || !routeHonorsEndpointSides(points, fromSide, toSide)
             || points.some(([x, y]) => x < 0 || y < 0 || x > viewBox[0] || y > viewBox[1] - layout.stageBottomPad)
-            || intrudesNode(flow, points) || sharesCorridor(flow, points)
+            // Moving a track for extra label space must not graze a
+            // sibling. A blocked node slot still needs the repair pass.
+            || intrudesNode(flow, points, !pendingSlots.length) || sharesCorridor(flow, points)
             || collectRouteRhythmIssues({ routedRelations: [{ points }] }).length
             || collectBorderRuns({ routedRelations: [{ points }], frames: compositionFrames }).length
             || [...oldCrossings].some(([other, count]) => {
@@ -462,6 +610,17 @@ export function createDataflowLabels({
         }
         viewBox[1] = heightForLabels(resolvedLabelRects);
         for (const frame of compositionFrames) frame.height = viewBox[1] - layout.stageY - layout.stageBottomPad;
+      }
+    }
+
+    if (automaticShowcase && !probe) {
+      const callout = callOutBlockedFlow(resolvedLabelRects,
+        routable.map(relation => ({ relation, points: pathFor(relation).points })),
+        [...nodes.values(), ...compositionFrames.map(frame => ({ ...frame, height: layout.stageH }))],
+        viewBox, viewBox[1] - layout.stageBottomPad);
+      if (callout) {
+        resolvedLabelRects[resolvedLabelRects.findIndex(r => r.relation === callout.relation)] = callout;
+        resolvedLabelPoints.set(callout.relation, [callout.lx, callout.ly]);
       }
     }
 

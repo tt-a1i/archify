@@ -8,8 +8,8 @@
   "provenance": "unknown",
   "artifact": {
     "path": "examples/drilldown-overview.html",
-    "sha256": "743f17565a2352bb54f0fa2efb879a889e0383049e6aa89e82ed4ffb8fe3ce8d",
-    "bytes": 928897
+    "sha256": "14e952beda95047a3aadd718aba032ffebbf33455f0992a4cf74464c9a6bb098",
+    "bytes": 928903
   },
   "state": {
     "detail": "read",

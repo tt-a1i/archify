@@ -138,7 +138,7 @@ Use archify to add a guided story to this diagram and export it as a video.
 
 ## 빠른 시작
 
-**현재 안정 버전:** `v3.3.5`. [변경 이력](CHANGELOG.md#335--2026-12-06)을 확인하세요.
+**현재 안정 버전:** `v3.4.0`. [변경 이력](CHANGELOG.md#340--2026-12-19)을 확인하세요.
 
 ### 1. 설치
 
@@ -283,6 +283,8 @@ node bin/archify.mjs validate workflow examples/agent-tool-call.workflow.json --
 
 ## 설치 옵션
 
+직접 업로드하려면 [GitHub Releases](https://github.com/tt-a1i/archify/releases)에서 Archify 최신 안정 버전의 `archify.zip` 파일을 다운로드하세요.
+
 | 환경 | 설치 위치 또는 방법 | 기능 |
 |---|---|---|
 | Claude Code | `~/.claude/skills/` 또는 `.claude/skills/` | 전체 렌더러와 검증 워크플로 |
@@ -315,7 +317,7 @@ node bin/archify.mjs validate workflow examples/agent-tool-call.workflow.json --
 
 ## 기여하기
 
-Issue, Pull Request, 실제 사용 사례 다이어그램을 환영합니다. [기여 가이드](CONTRIBUTING.md)에서 시작하세요. 실패는 재현 가능한 버그 양식으로 제보하고, 검증된 다이어그램은 [커뮤니티 Showcase 양식](https://github.com/tt-a1i/archify/issues/new?template=showcase.yml)으로 제출할 수 있습니다.
+Issue, Pull Request, 실제 사용 사례 다이어그램을 환영합니다. [기여 가이드](CONTRIBUTING.md)에서 시작하세요. 실패는 재현 가능한 버그 양식으로 제보하고, 검증된 다이어그램은 [커뮤니티 Showcase 양식](https://github.com/tt-a1i/archify/issues/new?template=showcase.yml)으로 제출할 수 있습니다. 과거 바이너리 이력을 건너뛰고 가볍게 클론하려면 `git clone --filter=blob:none https://github.com/tt-a1i/archify.git`를 권장합니다.
 
 ## Archify 지원하기
 

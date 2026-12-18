@@ -3,7 +3,7 @@
           anchor.setAttribute('href', anchor.getAttribute('data-archify-authored-href'));
           anchor.removeAttribute('data-archify-authored-href');
         });
-        Array.prototype.forEach.call(clone.querySelectorAll('[data-ambient-flow-overlay]'), function (el) {
+        Array.prototype.forEach.call(clone.querySelectorAll('[data-ambient-flow-overlay], [data-edit-overlay]'), function (el) {
           el.remove();
         });
         // Route interaction rewrites CSS declarations through CSSOM. Normalize

@@ -51,6 +51,7 @@
           "type": "boolean",
           "description": "false hides the page footer with feedback and GitHub star links."
         },
+        "return": { "$ref": "common.schema.json#/$defs/returnLink" },
         "visual_preset": {
           "$ref": "common.schema.json#/$defs/visualPreset"
         },
@@ -108,13 +109,14 @@
           "label"
         ],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
           "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
           "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
           "id": {
             "$ref": "common.schema.json#/$defs/id"
           },
           "type": {
-            "description": "start: the initial state. active: work in progress. waiting: paused for a person, time, or input. decision: a review or branch point (Mermaid <<choice>>). success / failure: a good or bad outcome. neutral: parked, or ended without success or failure. external: handled by an outside party. Color and the default corner sigil follow the type.",
+            "description": "start: the initial state. active: work in progress. waiting: paused for a person, time, or input. decision: a review or branch point (Mermaid <<choice>>). success / failure: a good or bad outcome. neutral: parked, or ended without success or failure. external: handled by an outside party. Color and the default icon follow the type.",
             "enum": [
               "start",
               "active",
@@ -148,6 +150,9 @@
           },
           "step": {
             "type": "string"
+          },
+          "group": {
+            "$ref": "common.schema.json#/$defs/id"
           }
         }
       }
@@ -162,6 +167,8 @@
           "to"
         ],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
+          "citations": { "$ref": "common.schema.json#/$defs/sourceReferences" },
           "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
           "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
           "id": {
@@ -187,6 +194,27 @@
     },
     "cards": {
       "$ref": "common.schema.json#/$defs/cards"
+    },
+    "groups": {
+      "description": "Optional named groups. A state whose group names one of these ids shows that label as its reader context line.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "label"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.schema.json#/$defs/id"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
     }
   }
 }

@@ -3,12 +3,52 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { test } from 'node:test';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
+import { after, before, test } from 'node:test';
 import { extractFacts, loadConfig, mergeConfig, buildGraph, evaluateGraph } from '../lib/analysis.mjs';
 import { buildQuestion } from '../lib/explain.mjs';
 import { captureChangeSide, buildChangeQuestion } from '../lib/change-question.mjs';
 import { buildTask } from '../lib/task.mjs';
 import { schemaErrors } from '../extract/shared/schema.mjs';
+
+// All fixtures use the same installed toolchain and locked parser. Let Cargo
+// build and run it on the first capture, then feed each new input directly to
+// that executable. Cargo metadata still runs for every staged workspace.
+const spawn = childProcess.spawnSync;
+before(() => {
+  if (process.env.ARCHIFY_CARGO || process.env.ARCHIFY_RUSTC) return;
+  const probes = new Map();
+  const helpers = new Map();
+  childProcess.spawnSync = (command, args, options) => {
+    if (command !== 'cargo' && command !== 'rustc') return spawn(command, args, options);
+    const key = JSON.stringify([command, args, options.cwd]);
+    if (args[0] === '--version' || (command === 'rustc' && args[0] === '--print' && args[1] === 'cfg')) {
+      if (!probes.has(key)) {
+        const result = spawn(command, args, options);
+        if (result.status !== 0) return result;
+        probes.set(key, result);
+      }
+      return probes.get(key);
+    }
+    if (command === 'cargo' && args[0] === 'run' && options.env.CARGO_TARGET_DIR && args.includes('--target')) {
+      if (helpers.has(key)) return spawn(helpers.get(key), [], options);
+      const result = spawn(command, args, options);
+      const target = args[args.indexOf('--target') + 1];
+      const binary = path.join(options.env.CARGO_TARGET_DIR, target, 'debug',
+        process.platform === 'win32' ? 'archify-rust-source.exe' : 'archify-rust-source');
+      if (result.status === 0 && fs.existsSync(binary)) helpers.set(key, binary);
+      return result;
+    }
+    return spawn(command, args, options);
+  };
+  syncBuiltinESMExports();
+});
+after(() => {
+  childProcess.spawnSync = spawn;
+  syncBuiltinESMExports();
+});
+
 function fixture(t,files,edition='2021'){
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'archify-rust-calls-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  for(const[file,text]of Object.entries({'Cargo.toml':`[package]\nname="sample"\nversion="0.1.0"\nedition="${edition}"\n[features]\ndefault=[]\nchosen=[]\n`,...files})){fs.mkdirSync(path.dirname(path.join(root,file)),{recursive:true});fs.writeFileSync(path.join(root,file),text)}return root;
@@ -78,6 +118,144 @@ test('Rust crate paths, module use aliases and block-use hoisting navigate to ex
  assert.deepEqual(calls(facts,'src/lib.rs')[0].target,{file:'src/util.rs',name:'work',line:1,column:1});
  assert.ok(facts.imports.some(i=>i.from==='src/lib.rs'&&i.to==='src/util.rs'&&i.line===2));
  const question=buildQuestion({root,facts,entry:'src/lib.rs',symbol:'caller',question:'Where is work?'});assert.equal(question.calls.coverage,'available');assert.ok(question.calls.records.every(r=>r.targetNavigation.status==='valid'));
+});
+
+test('Rust glob cycles finish without losing direct and aliased call targets', t => {
+ const children = Array.from({length: 5}, (_, i) => `m${i}`);
+ const files = {
+  'src/lib.rs': 'mod p; pub fn caller() { p::run(); }\n',
+  'src/p.rs': [
+   ...children.map(name => `mod ${name};`),
+   ...children.map(name => `use ${name}::*;`),
+   'use m0::m0_f as alias;',
+   `pub fn run() { ${children.map(name => `${name}_f();`).join(' ')} m0::m0_f(); alias(); std::mem::drop(0); }`,
+  ].join('\n'),
+  ...Object.fromEntries(children.map(name => [`src/p/${name}.rs`, `use super::*;\npub fn ${name}_f() {}\n`])),
+ };
+ const facts = capture(fixture(t, files));
+ assert.deepEqual(schemaErrors('raw-facts', facts), []);
+ assert.equal(facts.parse_errors, undefined);
+ assert.equal(calls(facts, 'src/lib.rs')[0].target.name, 'run');
+ const body = calls(facts, 'src/p.rs');
+ assert.equal(body.length, 8, 'all calls remain inventoried, including the external call');
+ for (const call of body.slice(5, 7)) {
+  assert.equal(call.resolution, 'rust-direct-function');
+  assert.deepEqual(call.target, {file: 'src/p/m0.rs', name: 'm0_f', line: 2, column: 1});
+ }
+ assert.equal(body[7].resolution, 'unresolved', 'a missing local name must not acquire an arbitrary glob target');
+ assert.equal(body[7].target, undefined);
+});
+
+test('Rust repeated glob paths preserve shadowing and conservative ambiguity', t => {
+ const root = fixture(t, {'src/lib.rs': `mod first { pub fn work() {} }
+mod second { pub fn work() {} }
+mod left { pub use crate::first::*; }
+mod right { pub use crate::first::*; }
+mod diamond {
+ use crate::left::*; use crate::right::*;
+ pub fn caller() { work(); }
+}
+mod ambiguous {
+ use crate::first::*; use crate::second::*;
+ pub fn caller() { work(); }
+}
+mod explicit {
+ use crate::first::*; use crate::second::work;
+ pub fn caller() { work(); }
+}
+mod local {
+ use crate::first::*; fn work() {}
+ pub fn caller() { work(); }
+}
+`});
+ const facts = capture(root);
+ assert.deepEqual(schemaErrors('raw-facts', facts), []);
+ const body = calls(facts, 'src/lib.rs');
+ assert.equal(body.length, 4);
+ const site = line => body.find(call => call.line === line);
+ for (const line of [7, 11]) {
+  const call = site(line);
+  assert.equal(call.resolution, 'unresolved');
+  assert.equal(call.target, undefined);
+ }
+ assert.equal(site(15).target.line, 2, 'an explicit import takes precedence over globs');
+ assert.equal(site(19).target.line, 18, 'a local declaration takes precedence over globs');
+});
+
+for (const reexport of ['*', 'work']) test(`Rust depth-limited ${reexport} reexports explain unresolved call navigation`, t => {
+ const chain = Array.from({length: 40}, (_, i) =>
+  `pub mod via${i} { pub use crate::${i === 39 ? 'target' : `via${i + 1}`}::${reexport}; }`);
+ const root = fixture(t, {'src/lib.rs': [
+  'pub mod target { pub fn work() {} }',
+  ...chain,
+  'pub fn caller() {',
+  ' via0::work();',
+  ' { use crate::via0::work; work(); }',
+  ' { use crate::via0::*; work(); }',
+  ' std::mem::drop(1);',
+  ' target::work();',
+  ' { use crate::via0::*; use crate::target::*; work(); }',
+  '}',
+ ].join('\n')});
+ const facts = capture(root);
+ assert.deepEqual(schemaErrors('raw-facts', facts), []);
+ assert.equal(facts.parse_errors, undefined, 'valid syntax must not be reported as a parse failure');
+ assert.equal(facts.calls.length, 6);
+ for (const call of facts.calls.slice(0, 3)) {
+  assert.equal(call.resolution, 'unresolved');
+  assert.equal(call.target, undefined);
+  assert.equal(call.reason, 'rust-resolution-depth-limit');
+ }
+ assert.equal(facts.calls[3].reason, 'no-local-function-binding', 'depth state must not leak to another call');
+ for (const call of facts.calls.slice(4)) {
+  assert.equal(call.resolution, 'rust-direct-function');
+  assert.equal(call.reason, undefined, 'a successful shorter route must not carry the depth diagnostic');
+ }
+ const question = buildQuestion({root, facts, entry: 'src/lib.rs', symbol: 'caller', question: 'Where do these calls go?'});
+ assert.deepEqual(question.calls.records.slice(0, 3).map(record => record.targetNavigation),
+  Array.from({length: 3}, () => ({status: 'unresolved', location: null, reason: 'rust-resolution-depth-limit'})));
+});
+
+test('Rust depth-limited glob results do not hide a shorter alias path', t => {
+ // The first route exhausts the existing depth guard while following the
+ // provider's alias; the second reaches the same binding with room to resolve it.
+ const chain = Array.from({length: 29}, (_, i) =>
+  `mod via${i} { pub use crate::${i === 28 ? 'provider' : `via${i + 1}`}::*; }`);
+ const root = fixture(t, {'src/lib.rs': [
+  'mod target { pub fn work() {} }',
+  'mod provider { pub use crate::target::work; }',
+  ...chain,
+  'mod consumer { use crate::via0::*; use crate::provider::*; pub fn caller() { work(); } }',
+ ].join('\n')});
+ const facts = capture(root);
+ assert.deepEqual(schemaErrors('raw-facts', facts), []);
+ assert.equal(facts.calls.length, 1);
+ assert.equal(facts.calls[0].resolution, 'rust-direct-function');
+ assert.deepEqual(facts.calls[0].target, {file: 'src/lib.rs', name: 'work', line: 1, column: 14});
+});
+
+for (const deepTarget of ['lib', 'main']) test(`Rust shared depth diagnostics survive a deep ${deepTarget} target`, t => {
+ const chain = Array.from({length: 17}, (_, i) =>
+  `pub mod via${i} { pub use crate::${i === 16 ? 'target' : `via${i + 1}`}::{work, known}; }`);
+ const deep = [...chain, 'pub use via0::{work, known};', 'pub use target::left as choice;'].join('\n');
+ const direct = 'pub use target::{work, known, right as choice};';
+ const root = fixture(t, {
+  'src/lib.rs': `mod target; mod shared;\n${deepTarget === 'lib' ? deep : direct}\n`,
+  'src/main.rs': `mod target; mod shared;\n${deepTarget === 'main' ? deep : direct}\nfn main() {}\n`,
+  'src/target.rs': 'pub use std::mem::drop as work;\npub fn known(_: i32) {}\npub fn left(_: i32) {}\npub fn right(_: i32) {}\n',
+  'src/shared.rs': 'pub fn caller() {\n crate::work(1);\n crate::known(1);\n crate::choice(1);\n std::mem::drop(1);\n}\n',
+ });
+ const facts = capture(root);
+ assert.deepEqual(schemaErrors('raw-facts', facts), []);
+ assert.equal(facts.parse_errors, undefined);
+ const body = calls(facts, 'src/shared.rs');
+ assert.equal(body.length, 4, 'each physical call must remain deduplicated');
+ assert.deepEqual(body.map(call => call.reason), [
+  'rust-resolution-depth-limit', 'rust-context-dependent', 'rust-context-dependent', 'no-local-function-binding',
+ ]);
+ assert.ok(body.every(call => call.resolution === 'unresolved' && call.target === undefined));
+ const question = buildQuestion({root, facts, entry: 'src/shared.rs', symbol: 'caller', question: 'Where do these calls go?'});
+ assert.deepEqual(question.calls.records.map(record => record.targetNavigation.reason), body.map(call => call.reason));
 });
 
 test('Rust editions preserve root vs local use namespaces and value names do not shadow modules',t=>{

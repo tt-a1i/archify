@@ -1,0 +1,34 @@
+{
+  "name": "archunit-sarif",
+  "type": "wrapper",
+  "summary": {
+    "en": "Prototype converter from ArchUnit rule results to SARIF 2.1.0 plus a source manifest, for Code Analysis external diagnostics.",
+    "zh": "将 ArchUnit 规则结果转换为 SARIF 2.1.0 及源码清单的原型工具，用于 Code Analysis 外部诊断导入。"
+  },
+  "author": {
+    "name": "Andres Sacco",
+    "url": "https://github.com/andres-sacco"
+  },
+  "repository": "https://github.com/andres-sacco/archunit-sarif-demo",
+  "archify": "3.3.5",
+  "schemaVersions": [1],
+  "tags": ["java", "archunit", "sarif", "code-analysis"],
+  "evidence": [
+    {
+      "label": "Converter source at the tested commit",
+      "url": "https://github.com/andres-sacco/archunit-sarif-demo/blob/8076c4b8a3f84fcb6a57a95453615cfe548b7dec/src/test/java/com/example/shop/arch/SarifReport.java"
+    },
+    {
+      "label": "Module diagram with imported ArchUnit findings",
+      "url": "https://raw.githubusercontent.com/andres-sacco/archunit-sarif-demo/8076c4b8a3f84fcb6a57a95453615cfe548b7dec/docs/archify-diagram.jpg"
+    },
+    {
+      "label": "Imported finding with verified source binding",
+      "url": "https://raw.githubusercontent.com/andres-sacco/archunit-sarif-demo/8076c4b8a3f84fcb6a57a95453615cfe548b7dec/docs/archify-finding.jpg"
+    },
+    {
+      "label": "Proposal and test results",
+      "url": "https://github.com/tt-a1i/archify/issues/1812"
+    }
+  ]
+}

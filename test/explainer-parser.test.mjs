@@ -235,6 +235,50 @@ test('answer width accepts exact authored columns and locates invalid widths',()
  assert.equal(invalid.document,null);
 });
 
+test('comparison row labels reject assessment tags with a repairable row diagnostic',()=>{
+ const tokens=['{good:Ready}','{caution:Delayed}','{bad:Blocked}','{good}','{caution}','{bad}'];
+ for(const header of ['| Status | Fulfillment |\n| --- | --- |','@comparison columns="Fulfillment"']) {
+   const rows=tokens.map((token,i)=>`| Status ${token} {#status-${i}} | Packed |`);
+   const source=draft([header,...rows].join('\n'));
+   const result=parseExplainer(source,{inputPath:'answer.md'});
+   assert.equal(result.document,null);
+   assert.equal(result.diagnostics.length,tokens.length);
+   result.diagnostics.forEach((issue,i)=>{
+     assert.equal(issue.code,'explainer/parse-comparison');
+     assert.equal(issue.severity,'error');
+     assert.equal(issue.subject.input,'answer.md');
+     assert.equal(issue.subject.line,source.split('\n').indexOf(rows[i])+1);
+     assert.match(issue.message,/column 0.*row label.*columns 1\+/i);
+     assert.ok(issue.supportedFixes.length);
+     assert.match(issue.evidence.example,/\|[^{}]+\|[^|]*\{good:/);
+   });
+   const repaired=parse(draft([header,...tokens.map((token,i)=>`| Status {#status-${i}} | Packed ${token} |`)].join('\n')));
+   const comparison=repaired.document.panels[0].blocks[0];
+   assert.deepEqual(comparison.rows.map(row=>row.id),tokens.map((_,i)=>`status-${i}`));
+   assert.deepEqual(comparison.rows.map(row=>row.cells[0].assessment),['good','caution','bad','good','caution','bad']);
+   assert.equal(validateExplainer(repaired.document).ok,true);
+ }
+});
+
+test('comparison row labels accept badge-shaped text inside code spans and link destinations',()=>{
+ const labels=['Literal `{good:Ready}`','`{caution}` and `{bad:Blocked}`','[Status API](https://example.com/{good})','[Docs](https://example.com/{bad:x}/path) `{good}`','Payload {`status: `good}'];
+ for(const header of ['| Status | Fulfillment |\n| --- | --- |','@comparison columns="Fulfillment"']) {
+   const result=parse(draft([header,...labels.map((label,i)=>`| ${label} {#status-${i}} | Packed {good} |`)].join('\n')));
+   const comparison=result.document.panels[0].blocks[0];
+   assert.deepEqual(comparison.rows.map(row=>[row.label,row.id]),labels.map((label,i)=>[label,`status-${i}`]));
+   assert.equal(validateExplainer(result.document).ok,true);
+ }
+});
+
+test('comparison row labels still reject badges outside code spans and link destinations',()=>{
+ const labels=['`code` {good:Ready}','[{caution:Delayed}](https://example.com)','**{bad}**','Status {good:`Ready`}'];
+ for(const header of ['| Status | Fulfillment |\n| --- | --- |','@comparison columns="Fulfillment"']) {
+   const result=parseExplainer(draft([header,...labels.map(label=>`| ${label} | Packed |`)].join('\n')),{inputPath:'answer.md'});
+   assert.equal(result.document,null);
+   assert.deepEqual(result.diagnostics.map(issue=>issue.code),labels.map(()=>'explainer/parse-comparison'));
+ }
+});
+
 test('comparison row IDs stay stable',()=>{
  const result=parse(draft('@comparison columns="A,B"\nCost {#cost-row} | Low {good} | High {bad}'));
  assert.equal(result.document.panels[0].blocks[0].rows[0].id,'cost-row');assert.equal(validateExplainer(result.document).ok,true);
@@ -435,4 +479,39 @@ test('workflow shorthand uses final page locale without moving its source locati
  assert.equal(location.start,source.indexOf('@workflow'));
  assert.ok(source.slice(location.start,location.end).startsWith(workflow.trimEnd()));
  assert.equal(late.sourceMap['/meta/locale'].start,source.indexOf('@meta'));
+});
+
+test('a data chart stores horizontal orientation and a series for each value column',()=>{
+  const chart='@chart type=bar data=latency.csv x=day y=p50,p99 orientation=horizontal series=bar,line';
+  const result=parse(draft(chart));
+  assert.deepEqual(result.document.panels[0].blocks[0].data,{
+    path:'latency.csv',kind:'bar',x:'day',y:['p50','p99'],orientation:'horizontal',series:['bar','line'],
+  });
+  const plain=parse(draft('@chart type=bar data=latency.csv x=day y=p50,p99'));
+  assert.deepEqual(plain.document.panels[0].blocks[0].data,{path:'latency.csv',kind:'bar',x:'day',y:['p50','p99']});
+});
+
+test('a data chart rejects orientation and series that do not match the columns',()=>{
+  const cases=[
+    ['@chart type=bar data=latency.csv x=day y=p50,p99 series=bar','series= names 1 kind(s) but y= selects 2 column(s); give one kind per value column.'],
+    ['@chart type=bar data=latency.csv x=day y=p50,p99 series=bar,pie','Each series= entry must be bar or line.'],
+    ['@chart type=bar data=latency.csv x=day y=p50,p99 series=bar,,line','series= has an empty entry. Give one bar or line per value column, with no blank items.'],
+    ['@chart type=bar data=latency.csv x=day y=p50 orientation=vertical','orientation= is horizontal. Omit it for a vertical chart.'],
+    ['@chart type=pie data=latency.csv x=day y=p50 orientation=horizontal','orientation=horizontal applies to bar and line charts, not pie.'],
+    ['@chart type=pie data=latency.csv x=day y=p50 series=bar','A pie chart plots one value column; series= applies to bar and line charts.'],
+  ];
+  for(const [content,message] of cases){
+    const result=parseExplainer(draft(content),{inputPath:'answer.md'});
+    assert.equal(result.document,null,content);
+    assert.deepEqual(result.diagnostics.map(item=>[item.code,item.message]),[['explainer/parse-chart',message]],content);
+  }
+});
+
+test('the meta line turns the feedback footer off and on, and refuses another value',()=>{
+  assert.equal(parse(draft('@meta locale=en feedback_links=false')).document.meta.feedback_links,false);
+  assert.equal(parse(draft('@meta feedback_links=true')).document.meta.feedback_links,true);
+  assert.equal(parse(draft('@meta locale=en')).document.meta.feedback_links,undefined);
+  const refused=parseExplainer(draft('@meta feedback_links=no'),{inputPath:'answer.md'});
+  assert.equal(refused.document,null);
+  assert.ok(refused.diagnostics.some(item=>/feedback_links must be true or false/.test(item.message)),JSON.stringify(refused.diagnostics));
 });

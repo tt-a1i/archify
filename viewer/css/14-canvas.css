@@ -16,6 +16,7 @@
 
 /* Text helpers */
 .t-primary { fill: var(--text); }
+.t-heading { fill: var(--text-heading); }
 .t-muted   { fill: var(--text-muted); }
 .t-dim     { fill: var(--text-dim); }
 .t-frontend   { fill: var(--frontend-stroke); }
@@ -51,36 +52,42 @@ html[data-preset="classic"] .diagram-container > svg[data-node-ui] [data-node-id
 html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] [data-node-id] > rect {
   rx: 10px;
 }
-html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-frontend {
-  fill: color-mix(in srgb, var(--frontend-stroke) 8.5%, var(--mask));
-  stroke: color-mix(in srgb, var(--frontend-stroke) 56%, var(--lane-stroke));
+svg[data-preset="classic"] [data-node-card] > rect:is(.c-mask, [data-animate="node"]) {
+  rx: 10px;
 }
-html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-backend {
-  fill: color-mix(in srgb, var(--backend-stroke) 8.5%, var(--mask));
-  stroke: color-mix(in srgb, var(--backend-stroke) 56%, var(--lane-stroke));
+svg[data-preset="classic"] [data-node-card] > rect[data-animate="node"] { stroke-width: 1.1px; }
+/* Auto-theme SVGs switch tokens without a data-theme attribute. Only
+   the animated face takes the wash, leaving masks and final rings alone. */
+svg[data-preset="classic"] [data-node-card] > rect.c-frontend[data-animate="node"] {
+  fill: var(--frontend-card-fill);
+  stroke: var(--frontend-stroke);
 }
-html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-database {
-  fill: color-mix(in srgb, var(--database-stroke) 8.5%, var(--mask));
-  stroke: color-mix(in srgb, var(--database-stroke) 56%, var(--lane-stroke));
+svg[data-preset="classic"] [data-node-card] > rect.c-backend[data-animate="node"] {
+  fill: var(--backend-card-fill);
+  stroke: var(--backend-stroke);
 }
-html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-cloud {
-  fill: color-mix(in srgb, var(--cloud-stroke) 8.5%, var(--mask));
-  stroke: color-mix(in srgb, var(--cloud-stroke) 56%, var(--lane-stroke));
+svg[data-preset="classic"] [data-node-card] > rect.c-database[data-animate="node"] {
+  fill: var(--database-card-fill);
+  stroke: var(--database-stroke);
 }
-html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-security {
-  fill: color-mix(in srgb, var(--security-stroke) 8.5%, var(--mask));
-  stroke: color-mix(in srgb, var(--security-stroke) 56%, var(--lane-stroke));
+svg[data-preset="classic"] [data-node-card] > rect.c-cloud[data-animate="node"] {
+  fill: var(--cloud-card-fill);
+  stroke: var(--cloud-stroke);
 }
-html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-messagebus {
-  fill: color-mix(in srgb, var(--messagebus-stroke) 8.5%, var(--mask));
-  stroke: color-mix(in srgb, var(--messagebus-stroke) 56%, var(--lane-stroke));
+svg[data-preset="classic"] [data-node-card] > rect.c-security[data-animate="node"] {
+  fill: var(--security-card-fill);
+  stroke: var(--security-stroke);
 }
-html[data-preset="classic"][data-theme="light"] .diagram-container > svg[data-node-ui] [data-node-id] > rect:not(.c-mask).c-external {
-  fill: color-mix(in srgb, var(--external-stroke) 8.5%, var(--mask));
-  stroke: color-mix(in srgb, var(--external-stroke) 56%, var(--lane-stroke));
+svg[data-preset="classic"] [data-node-card] > rect.c-messagebus[data-animate="node"] {
+  fill: var(--messagebus-card-fill);
+  stroke: var(--messagebus-stroke);
 }
-html[data-preset="classic"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask,
-html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask {
+svg[data-preset="classic"] [data-node-card] > rect.c-external[data-animate="node"] {
+  fill: var(--external-card-fill);
+  stroke: var(--external-stroke);
+}
+html[data-preset="classic"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill),
+html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill) {
   rx: 6px;
   stroke: none;
 }
@@ -96,15 +103,179 @@ html[data-preset="classic"] .diagram-container > svg .c-lane-wash { fill: color-
 html[data-preset="classic"] .diagram-container > svg .c-lane-rule { stroke: var(--panel-border); opacity: 1; }
 html[data-preset="classic"][data-theme="dark"] .diagram-container > svg .c-lane-rule { stroke: rgba(148, 163, 184, 0.16); }
 html[data-preset="classic"] .diagram-container > svg [data-node-id] {
-  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.18s ease, fill-opacity 0.18s ease, stroke-opacity 0.18s ease,
+              filter 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 html[data-preset="classic"]:not([data-motion="still"]) .diagram-container > svg [data-node-id]:hover {
   transform: translateY(-1.5px);
 }
 
-/* Semantic Sigils are small authored role stamps, not icons from a brand
-   pack and not viewer controls. Prefix selectors with svg so the canonical
-   export's SVG-only stylesheet collector keeps them automatically. */
+/* Hand-drawn and illustrated presets (sketch, pastel, playbook, notebook).
+   Prefixed with svg[data-preset=...] so standalone SVG, raster, Share Card,
+   and headless svg-bake exports preserve the exact visual identity. */
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) {
+  font-family: 'Excalifont', 'Xiaolai', 'Yuanti SC', 'Kaiti SC', 'STKaiti', 'Chalkboard SE', 'Segoe Print', cursive, sans-serif;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) text {
+  font-family: 'Excalifont', 'Xiaolai', 'Yuanti SC', 'Kaiti SC', 'STKaiti', 'Chalkboard SE', 'Segoe Print', cursive, sans-serif;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .c-grid {
+  stroke: transparent;
+}
+svg[data-preset="notebook"] .c-grid {
+  stroke: var(--grid);
+  opacity: 0.7;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .t-primary {
+  font-weight: 500;
+}
+/* Change review can retain the native root fill inside a sketched tree. */
+svg[data-sketch-rendered] .tree-hue-root:has(> rect.sk-hide) .tree-label {
+  fill: var(--text) !important;
+}
+svg[data-sketch-rendered] .tree-hue-root:has(> rect.sk-hide) .tree-sublabel {
+  fill: var(--text-muted) !important;
+}
+svg[data-sketch-rendered] [data-tree-stack] {
+  opacity: 0;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-hide {
+  opacity: 0 !important;
+}
+svg:is([data-preset="sketch"], [data-preset="playbook"]) [data-node-id] > rect.c-mask {
+  rx: 10px;
+  ry: 10px;
+}
+svg[data-preset="pastel"] [data-node-id] > rect.c-mask {
+  rx: 14px;
+  ry: 14px;
+}
+svg[data-preset="notebook"] [data-node-id] > rect.c-mask {
+  rx: 6px;
+  ry: 6px;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) g[data-edge-from] > rect.c-mask {
+  fill: var(--mask);
+  opacity: 0.9;
+}
+/* Connector pills keep their authored full radius and hairline in every preset. */
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) g[data-edge-from] > rect.c-mask:not(.c-pill) {
+  stroke: none;
+  rx: 6px;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-stroke {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-edge {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) path.sk-edge:not([data-change]):not([data-emphasis]):not([stroke-width]) {
+  stroke-width: var(--sketch-edge-width, 2.05px);
+}
+svg:is([data-focus-active], [data-reach-active], [data-route-active], [data-lens-active], [data-legend-preview-active], [data-relationship-direct-active], [data-intent-trace-active], [data-share-route], [data-share-reach]) [data-sketch-edge-pass] {
+  opacity: 0;
+}
+/* Junction dots belong to several routes. A reader focus on one of them
+   cannot tell which, so they step back with the unfocused ink. */
+svg:is([data-focus-active], [data-reach-active], [data-route-active], [data-lens-active], [data-legend-preview-active], [data-relationship-direct-active], [data-intent-trace-active], [data-share-route], [data-share-reach]) [data-graph-role="connector-junctions"] {
+  opacity: 0.2;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-fill {
+  stroke: none;
+  pointer-events: none;
+}
+svg[data-preset="sketch"] .sk-fill-hachured {
+  opacity: var(--sketch-hachure-fill-opacity, 0.52);
+}
+svg[data-preset="sketch"] .sk-fill-hachured-extra {
+  opacity: var(--sketch-hachure-extra-fill-opacity, 1);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-hachure {
+  fill: none;
+  stroke-linecap: round;
+  pointer-events: none;
+  opacity: var(--sketch-hachure-opacity, 0.34);
+}
+svg[data-preset="sketch"] .sk-hachure-extra {
+  display: var(--sketch-hachure-extra-display, none);
+}
+svg[data-preset="pastel"] .sk-soft-shadow-node {
+  flood-color: var(--sketch-soft-shadow-color, #1f2328);
+  flood-opacity: var(--sketch-soft-shadow-opacity, 0.09);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-edge-default {
+  stroke: var(--arrow);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-edge-emphasis {
+  stroke: var(--arrow-emphasis);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-edge-security {
+  stroke: var(--arrow-security);
+  stroke-dasharray: 8 6;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-edge-dashed {
+  stroke: var(--arrow-dashed);
+  stroke-dasharray: 8 6;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-m-default {
+  stroke: var(--arrow);
+  fill: none;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-m-emphasis {
+  stroke: var(--arrow-emphasis);
+  fill: none;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-m-security {
+  stroke: var(--arrow-security);
+  fill: none;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-m-dashed {
+  stroke: var(--arrow-dashed);
+  fill: none;
+}
+svg[data-preset="playbook"] .sk-m-default { fill: var(--arrow); }
+svg[data-preset="playbook"] .sk-m-emphasis { fill: var(--arrow-emphasis); }
+svg[data-preset="playbook"] .sk-m-security { fill: var(--arrow-security); }
+svg[data-preset="playbook"] .sk-m-dashed { fill: var(--arrow-dashed); }
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-region-fill {
+  fill: var(--sketch-region-fill);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-region-stroke {
+  stroke: var(--sketch-region-stroke);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-sg-fill {
+  fill: var(--sketch-sg-fill);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-sg-stroke {
+  stroke: var(--sketch-sg-stroke);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-lane-fill {
+  fill: var(--lane-fill);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-lane-stroke {
+  stroke: var(--lane-stroke);
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-shadow {
+  fill: var(--sketch-shadow, rgba(31, 35, 40, 0.14));
+  stroke: none;
+  pointer-events: none;
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) .sk-ink {
+  stroke: var(--sketch-ink, var(--text));
+}
+svg:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]) [data-node-id] {
+  transition: opacity 0.18s ease, filter 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html:is([data-preset="sketch"], [data-preset="pastel"], [data-preset="playbook"], [data-preset="notebook"]):not([data-motion="still"]) .diagram-container > svg [data-node-id]:hover {
+  transform: translateY(-1.5px);
+}
+
+/* The badge is opaque so the sketch hatching stops under the glyph.
+   Match direct node children only, leaving table and sequence icons alone. */
 svg .semantic-sigil {
   fill: none;
   stroke: currentColor;
@@ -123,6 +294,24 @@ svg .s-cloud      { color: var(--cloud-stroke); }
 svg .s-security   { color: var(--security-stroke); }
 svg .s-messagebus { color: var(--messagebus-stroke); }
 svg .s-external   { color: var(--external-stroke); }
+
+svg [data-node-card] .semantic-sigil { stroke-width: 1.5; opacity: 1; }
+svg [data-node-card] .semantic-sigil > * { vector-effect: none; }
+svg .semantic-sigil .sigil-badge { stroke: none; }
+svg [data-node-card] .s-frontend { color: color-mix(in srgb, var(--frontend-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg .s-frontend .sigil-badge { fill: color-mix(in srgb, var(--frontend-stroke) var(--sigil-fill-mix), var(--mask)); }
+svg [data-node-card] .s-backend { color: color-mix(in srgb, var(--backend-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg .s-backend .sigil-badge { fill: color-mix(in srgb, var(--backend-stroke) var(--sigil-fill-mix), var(--mask)); }
+svg [data-node-card] .s-database { color: color-mix(in srgb, var(--database-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg .s-database .sigil-badge { fill: color-mix(in srgb, var(--database-stroke) var(--sigil-fill-mix), var(--mask)); }
+svg [data-node-card] .s-cloud { color: color-mix(in srgb, var(--cloud-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg .s-cloud .sigil-badge { fill: color-mix(in srgb, var(--cloud-stroke) var(--sigil-fill-mix), var(--mask)); }
+svg [data-node-card] .s-security { color: color-mix(in srgb, var(--security-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg .s-security .sigil-badge { fill: color-mix(in srgb, var(--security-stroke) var(--sigil-fill-mix), var(--mask)); }
+svg [data-node-card] .s-messagebus { color: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg .s-messagebus .sigil-badge { fill: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-fill-mix), var(--mask)); }
+svg [data-node-card] .s-external { color: color-mix(in srgb, var(--external-stroke) var(--sigil-stroke-mix), var(--text)); }
+svg .s-external .sigil-badge { fill: color-mix(in srgb, var(--external-stroke) var(--sigil-fill-mix), var(--mask)); }
 
 /* Brand Marks are authored identity badges. Their color is contained
    inside one neutral plate so vendor color never replaces Archify's
@@ -161,8 +350,39 @@ svg [data-detail-anchor] {
   opacity: 0;
   pointer-events: none;
 }
-.diagram-container[data-detail-level="map"] svg [data-detail-anchor] {
+:where(.diagram-container[data-detail-level="map"]) svg [data-detail-anchor] {
   transform: translateY(8px);
+}
+/* Keep visible card lines centred as tags and context disappear. */
+:where(.diagram-container[data-detail-level="read"]) svg [data-detail-anchor="stack"] {
+  transform: translateY(7.5px);
+}
+:where(.diagram-container[data-detail-level="read"]) svg [data-detail-anchor="tag"],
+:where(.diagram-container[data-detail-level="map"]) svg [data-node-card] [data-detail-anchor] {
+  transform: translateY(8.5px);
+}
+:where(.diagram-container[data-detail-level="map"]) svg [data-node-card] [data-detail-anchor="stack"] {
+  transform: translateY(16px);
+}
+@media screen {
+  :where(.diagram-container[data-detail-level="read"]) svg g[data-edge-from][data-detail="context"] {
+    --archify-active-label-clip: var(--archify-read-clip, none);
+    --archify-read-pill: 1;
+  }
+  svg g[data-edge-from] > rect.c-mask {
+    clip-path: var(--archify-active-label-clip, none);
+  }
+  /* A two-row connector pill shrinks to its read row as a whole pill. */
+  @supports (x: 1px) {
+    svg g[data-edge-from] > rect.c-pill[data-read-pill] {
+      x: calc(var(--archify-pill-x) + var(--archify-read-dx) * var(--archify-read-pill, 0));
+      y: var(--archify-pill-y);
+      width: calc(var(--archify-pill-w) - 2 * var(--archify-read-dx) * var(--archify-read-pill, 0));
+      height: calc(var(--archify-pill-h) - var(--archify-read-dh) * var(--archify-read-pill, 0));
+      rx: calc((var(--archify-pill-h) - var(--archify-read-dh) * var(--archify-read-pill, 0)) / 2);
+      clip-path: none;
+    }
+  }
 }
 
 /* Focus, lens, preview, route, and story states are stronger reader intent than
@@ -183,6 +403,8 @@ svg[data-relationship-preview-active] [data-relationship-preview][data-detail],
 svg[data-relationship-preview-active] [data-relationship-preview] [data-detail],
 svg [data-node-id]:hover [data-detail],
 svg [data-node-id]:focus-visible [data-detail] {
+  --archify-active-label-clip: none;
+  --archify-read-pill: 0;
   opacity: 1;
   pointer-events: auto;
 }
@@ -192,6 +414,7 @@ svg[data-lens-active] [data-lens-match] [data-detail-anchor],
 svg[data-legend-preview-active] [data-legend-preview-match] [data-detail-anchor],
 svg[data-intent-trace-active] [data-intent-trace-match] [data-detail-anchor],
 svg[data-route-active] [data-route-match] [data-detail-anchor],
+svg[data-relationship-preview-active] [data-relationship-preview] [data-detail-anchor],
 svg [data-node-id]:hover [data-detail-anchor],
 svg [data-node-id]:focus-visible [data-detail-anchor] { transform: none; }
 
@@ -206,6 +429,13 @@ svg [data-node-id]:focus-visible [data-detail-anchor] { transform: none; }
 .m-emphasis  { fill: var(--arrow-emphasis); }
 .m-security  { fill: var(--arrow-security); }
 .m-dashed    { fill: var(--arrow-dashed); }
+
+/* Connector edge-label pills: canvas fill with a hairline tinted border. */
+svg .c-pill { stroke: var(--arrow); stroke-opacity: 0.3; stroke-width: .75px; }
+svg rect.c-pill[data-pill-multiline] { stroke: none; }
+svg .c-pill-emphasis { stroke: var(--arrow-emphasis); stroke-opacity: 0.4; }
+svg .c-pill-security { stroke: var(--arrow-security); stroke-opacity: 0.4; }
+svg .c-pill-dashed { stroke: var(--arrow-dashed); stroke-opacity: 0.4; }
 
 /* ==========================================================
    CHANGE REVIEW MARKS — authored `change` / `emphasis` on elements.

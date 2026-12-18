@@ -2,7 +2,20 @@ import { rectsOverlap } from './geometry.mjs';
 import { decodeNumericReferences, isSelfClosingTag, parseHtmlSvgAttrs, parseSvgLength, parseSvgNumberList, svgTagsWithViewports, SVG_TAG_TOKEN } from './svg-tags.mjs';
 
 const ARROWHEAD_POINTS = [[0, 7], [10, 3.5], [0, 0]];
-const STANDARD_ARROWHEAD = { refX: 9, refY: 3.5, scaleX: 1, scaleY: 1, markerUnits: 'strokeWidth', angle: null };
+// The open chevron used by the connector families: a filled concave outline
+// whose sharp tip sits on the marker reference point and whose rounded arm
+// ends stay inside the 10 x 7 marker viewport. Geometry checks use its hull.
+export const CHEVRON_POINTS = Object.freeze([
+  [9, 3.5], [4.06, 0.17], [3.55, 0.06], [3.11, 0.35], [3.01, 0.86], [3.3, 1.29], [6.57, 3.5],
+  [3.3, 5.71], [3.01, 6.14], [3.11, 6.65], [3.55, 6.94], [4.06, 6.83],
+].map(point => Object.freeze(point)));
+export const CHEVRON_POLYGON = CHEVRON_POINTS.map(([x, y]) => `${x} ${y}`).join(', ');
+const CHEVRON_HULL = convexHull(CHEVRON_POINTS);
+// Renderers predict collisions before choosing a marker family, so their
+// standard shape covers both the legacy triangle and the chevron.
+const STANDARD_HULL = convexHull([...ARROWHEAD_POINTS, ...CHEVRON_POINTS]);
+const STANDARD_ARROWHEAD = { refX: 9, refY: 3.5, scaleX: 1, scaleY: 1, markerUnits: 'strokeWidth', angle: null, hull: STANDARD_HULL };
+const CHEVRON_MARKER = { ...STANDARD_ARROWHEAD, hull: CHEVRON_HULL };
 const ARROWHEAD_ID = /^arrowhead(?:-[\w-]+)?$/;
 const SVG_ANGLE = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)(deg|rad|grad|turn)?$/i;
 const SVG_ALIGNMENT = /^x(Min|Mid|Max)Y(Min|Mid|Max)$/;
@@ -58,6 +71,21 @@ const CSS_NUMBER = /[+-]?(?:\d*\.\d+|\d+)(?:e[+-]?\d+)?/;
 const CSS_NUMBER_OR_PERCENT = new RegExp(`^${CSS_NUMBER.source}%?$`);
 const CSS_HUE = new RegExp(`^${CSS_NUMBER.source}(?:deg|grad|rad|turn)?$`);
 
+function convexHull(points) {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = list => {
+    const out = [];
+    for (const point of list) {
+      while (out.length >= 2 && cross(out.at(-2), out.at(-1), point) <= 0) out.pop();
+      out.push(point);
+    }
+    out.pop();
+    return out;
+  };
+  return [...half(sorted), ...half([...sorted].reverse())];
+}
+
 // Work within one subpath. SVG uses the last direction reaching its endpoint,
 // even if the last command is stationary or its endpoint derivative vanishes.
 export function markerApproach(commands) {
@@ -76,7 +104,8 @@ export function markerApproach(commands) {
 // The SVG endpoint is the marker's reference point.
 export function arrowheadTriangle(tip, before, stroke, definition = STANDARD_ARROWHEAD) {
   if (!tip || !before || !definition || definition.empty) return null;
-  const { refX, refY, markerUnits, angle, points: visiblePoints = ARROWHEAD_POINTS } = definition;
+  const { refX, refY, markerUnits, angle } = definition;
+  const visiblePoints = definition.points ?? definition.hull ?? ARROWHEAD_POINTS;
   const unitFactor = markerUnits === 'userSpaceOnUse' ? 1 : stroke;
   const scaleX = definition.scaleX * unitFactor;
   const scaleY = definition.scaleY * unitFactor;
@@ -96,6 +125,11 @@ export function arrowheadTriangle(tip, before, stroke, definition = STANDARD_ARR
   const ys = points.map(point => point[1]);
   return { points, bounds: { x: Math.min(...xs), y: Math.min(...ys),
     width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) } };
+}
+
+// Use the drawn chevron when the connector family is already known.
+export function chevronArrowhead(tip, before, stroke) {
+  return arrowheadTriangle(tip, before, stroke, CHEVRON_MARKER);
 }
 
 export function arrowheadForPath(commands, stroke) {
@@ -137,11 +171,15 @@ function matchesSvgNumbers(value, expected) {
   return numbers?.length === expected.length && numbers.every((number, index) => number === expected[index]);
 }
 
-function hasStandardPolygonPoints(value) {
+// Return the convex outline of a recognised standard marker shape.
+function standardPolygonHull(value) {
   const points = parseSvgNumberList(value);
   if (points?.length === 8 && points[6] === points[0] && points[7] === points[1]) points.length = 6;
-  return points?.length === 6 && ARROWHEAD_POINTS.every(([x, y]) =>
-    [0, 2, 4].some(index => points[index] === x && points[index + 1] === y));
+  if (points?.length === 6 && ARROWHEAD_POINTS.every(([x, y]) =>
+    [0, 2, 4].some(index => points[index] === x && points[index + 1] === y))) return ARROWHEAD_POINTS;
+  if (points?.length === CHEVRON_POINTS.length * 2
+    && CHEVRON_POINTS.every(([x, y], index) => points[index * 2] === x && points[index * 2 + 1] === y)) return CHEVRON_HULL;
+  return null;
 }
 
 function hasUnsupportedMarkerEffect(name) {
@@ -358,7 +396,8 @@ function standardPolygonElements(contents) {
   }
   if (element?.name !== 'polygon' || element.closing) return null;
   const polygon = parseHtmlSvgAttrs(element.tag);
-  if (!hasStandardPolygonPoints(polygon.points)) return null;
+  const hull = standardPolygonHull(polygon.points);
+  if (!hull) return null;
   if (!isSelfClosingTag(element.tag)) {
     const closing = nextElement(true);
     if (!closing?.closing || closing.name !== 'polygon') return null;
@@ -369,7 +408,7 @@ function standardPolygonElements(contents) {
   }
   elements.push(polygon);
   const closing = nextElement();
-  return closing?.closing && closing.name === 'marker' ? elements : null;
+  return closing?.closing && closing.name === 'marker' ? { elements, hull } : null;
 }
 
 // Clip against one side of the viewport in viewBox coordinates, preserving vertex order.
@@ -391,7 +430,7 @@ function clipArrowhead(points, axis, edge, direction) {
   return clipped;
 }
 
-function markerViewBoxGeometry(preserveAspectRatio, markerWidth, markerHeight, overflowVisible) {
+function markerViewBoxGeometry(preserveAspectRatio, markerWidth, markerHeight, overflowVisible, hull = ARROWHEAD_POINTS) {
   const tokens = decodeNumericReferences(preserveAspectRatio).trim().split(/\s+/);
   if (tokens[0] === 'defer') tokens.shift();
   const [align, mode = 'meet'] = tokens;
@@ -412,15 +451,15 @@ function markerViewBoxGeometry(preserveAspectRatio, markerWidth, markerHeight, o
   const viewportSize = (axis === 0 ? markerWidth : markerHeight) / scale;
   const viewBoxSize = axis === 0 ? 10 : 7;
   const start = (viewBoxSize - viewportSize) * ALIGNMENT_FRACTION[alignment[axis + 1]];
-  const points = clipArrowhead(clipArrowhead(ARROWHEAD_POINTS, axis, start, 1), axis, start + viewportSize, -1);
+  const points = clipArrowhead(clipArrowhead(hull, axis, start, 1), axis, start + viewportSize, -1);
   return points.length >= 3 ? { ...geometry, points } : null;
 }
 
-function markerViewportGeometry(markerWidth, markerHeight, overflowVisible) {
+function markerViewportGeometry(markerWidth, markerHeight, overflowVisible, hull = ARROWHEAD_POINTS) {
   const geometry = { scaleX: 1, scaleY: 1 };
   if (overflowVisible || (markerWidth >= 10 && markerHeight >= 7)) return geometry;
-  // The standard polygon starts at zero on both axes. Only the far edges can clip it.
-  const points = clipArrowhead(clipArrowhead(ARROWHEAD_POINTS, 0, markerWidth, -1), 1, markerHeight, -1);
+  // The standard shapes start at or after zero on both axes. Only the far edges can clip them.
+  const points = clipArrowhead(clipArrowhead(hull, 0, markerWidth, -1), 1, markerHeight, -1);
   return points.length >= 3 ? { ...geometry, points } : null;
 }
 
@@ -438,8 +477,9 @@ function markerDefinition(attrs, contents, viewport, parent) {
   const markerWidth = parseSvgLength(attrs.markerwidth ?? '3', viewportWidth);
   const markerHeight = parseSvgLength(attrs.markerheight ?? '3', viewportHeight);
   if (!(markerWidth > 0 && markerHeight > 0)) return null;
-  const elements = standardPolygonElements(contents);
-  if (!elements) return null;
+  const shape = standardPolygonElements(contents);
+  if (!shape) return null;
+  const { elements, hull } = shape;
   const ancestors = [];
   for (let ancestor = parent; ancestor; ancestor = ancestor.parent) {
     ancestors.push({ name: ancestor.name, attrs: parseHtmlSvgAttrs(ancestor.tag) });
@@ -448,8 +488,8 @@ function markerDefinition(attrs, contents, viewport, parent) {
   if (!paint || paint.empty) return paint;
   const { overflowVisible } = paint;
   const geometry = hasViewBox
-    ? markerViewBoxGeometry(attrs.preserveaspectratio ?? 'xMidYMid meet', markerWidth, markerHeight, overflowVisible)
-    : markerViewportGeometry(markerWidth, markerHeight, overflowVisible);
+    ? markerViewBoxGeometry(attrs.preserveaspectratio ?? 'xMidYMid meet', markerWidth, markerHeight, overflowVisible, hull)
+    : markerViewportGeometry(markerWidth, markerHeight, overflowVisible, hull);
   if (!geometry) return null;
 
   // SVG 2 uses the marker viewBox when present. Without one, Chromium uses the enclosing SVG viewport.
@@ -458,7 +498,7 @@ function markerDefinition(attrs, contents, viewport, parent) {
   const refY = markerReference(attrs.refy ?? '0', REF_Y, refHeight);
   const angle = markerAngle(attrs.orient ?? '0');
   if (!Number.isFinite(refX) || !Number.isFinite(refY) || (angle !== null && !Number.isFinite(angle))) return null;
-  return { ...geometry, refX, refY, markerUnits, angle };
+  return { ...geometry, refX, refY, markerUnits, angle, ...(hull === ARROWHEAD_POINTS ? {} : { hull }) };
 }
 
 export function arrowheadMarkerDefinitions(svg) {
