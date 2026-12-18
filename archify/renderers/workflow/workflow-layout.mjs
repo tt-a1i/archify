@@ -771,7 +771,8 @@ function rankedTrackSpace(workflow, nodesById, laneOrder, lastCol) {
     const from = nodesById.get(edge.from), to = nodesById.get(edge.to);
     if (!from || !to || from.lane === to.lane) continue;
     const a = laneOrder.get(from.lane), b = laneOrder.get(to.lane);
-    if (from.col === to.col) occupied.add(a > b ? from : to);
+    if (a > b) occupied.add(from);
+    else if (from.col === to.col) occupied.add(to);
     // A diagonal descent can need the same track as a climb to the
     // last column. An aligned drop can still turn on the left.
     if (to.col === lastCol && (a > b + 1 || (from.col < lastCol && b > a + 1)) && last.some(node => {
@@ -795,7 +796,7 @@ function rankedTrackSpace(workflow, nodesById, laneOrder, lastCol) {
     const arrivals = from.col < to.col ? fromLeft : fromRight;
     if (arrivals.has(to)) bottom.add(to.lane);
     arrivals.add(to);
-    // A straight handoff in the middle of a skip blocks the upper arch.
+    // A rise or a straight drop in the middle of a skip blocks the upper arch.
     for (const node of occupied) {
       if (node.lane === from.lane && (node.col - from.col) * (node.col - to.col) < 0) bottom.add(node.lane);
     }
@@ -816,7 +817,7 @@ function rankedTrackSpace(workflow, nodesById, laneOrder, lastCol) {
       ends.push(right);
     }
   }
-  return { bottom, right, drop };
+  return { bottom, right, drop, skips };
 }
 
 function trackPitch(edges) {
@@ -1242,15 +1243,21 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     if (!node || !Number.isInteger(node.col) || node.col < 0 || node.col >= columnCount) continue;
     clearLaneHeader(laneOrder.get(node.lane), colXs[node.col], 2);
   }
-  // A retry into the first column can turn beside its left face.
-  // Keep the shaft clear of every heading it passes on the way up.
+  // A retry into the first column or a drop past another card in it
+  // can turn beside the left face. Keep that shaft clear of headings.
   if (automatic && layoutFeedback.cardGrid && !keepsAbsoluteGeometry) {
     const routeX = colXs[0] - firstExtent - HARD_ROUTE_RHYTHM.interior;
     for (const edge of workflow.edges) {
-      if (edge.role !== 'return') continue;
       const from = nodesById.get(edge.from), to = nodesById.get(edge.to);
       if (!from || to?.col !== 0) continue;
-      for (let i = laneOrder.get(to.lane) + 1; i <= laneOrder.get(from.lane); i++) {
+      const a = laneOrder.get(from.lane), b = laneOrder.get(to.lane);
+      const blocked = from.col === 0 && b > a + 1 && firstRankNodes.some(node => {
+        const row = laneOrder.get(node.lane);
+        return a < row && row < b;
+      });
+      const retry = edge.role === 'return' && a > b;
+      if (!blocked && !retry) continue;
+      for (let i = Math.min(a, b) + 1; i <= Math.max(a, b); i++) {
         clearLaneHeader(i, routeX, HARD_ROUTE_RHYTHM.endpoint);
       }
     }
@@ -1420,11 +1427,12 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     return { maximum, contributors };
   };
   const sharedVerticalExtent = verticalExtent();
-  // Six or more lanes need a vertical budget independent of card width.
-  // Retain a full endpoint on each side and measure labeled gutters
-  // separately so neither legends nor captions have to shrink.
-  const dense = automatic && workflow.lanes.length >= 6 && !workflow.groups?.length && !workflow.phases?.length
-    && !keepsAbsoluteGeometry;
+  // A five-lane grid with dedicated recovery columns has the same
+  // vertical pressure as a taller stack. Keep a full endpoint on each
+  // side and budget the actual arches and return tracks separately.
+  const denseLaneCount = tracks && layoutFeedback.joinProbe?.drops?.size ? 5 : 6;
+  const dense = automatic && workflow.lanes.length >= denseLaneCount && !workflow.groups?.length
+    && !workflow.phases?.length && !keepsAbsoluteGeometry;
   const compactLanes = automatic && layoutFeedback.compact && workflow.lanes.length >= 5 && !workflow.groups?.length;
   const laneTitleH = dense ? 22 : compactLanes ? 24 : semantic ? 28 : 30;
   const lanePadding = dense ? 2 * HARD_ROUTE_RHYTHM.endpoint : semantic ? 2 * HARD_ROUTE_RHYTHM.interior : 8;
@@ -1464,6 +1472,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   const groupLaneReserves = asArray(workflow.lanes).map((lane, laneIndex) => {
     const baseContentH = laneBaseHeights[laneIndex] - laneTitleH;
     let header = laneIndex === 0 ? topPitch : 0;
+    if (dense && tracks?.skips.has(lane.id)) header += HARD_ROUTE_RHYTHM.interior;
     let footer = 0;
     for (const group of groupsByLane.get(lane.id) || []) {
       const bounds = readableGroupBounds(workflow, group, colXs);
@@ -1493,7 +1502,8 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     // Reserve its bottom inset outside the centered card area.
     const inset = semantic ? workflowLaneInset(lane) - HARD_ROUTE_RHYTHM.interior : 0;
     const bypass = tracks?.bottom.has(lane.id) ? returnPitch : 0;
-    const returns = lane === workflow.lanes.at(-1) ? returnSpace : 0;
+    const returns = lane === workflow.lanes.at(-1) && returnSpace
+      ? returnSpace + (dense ? HARD_ROUTE_RHYTHM.endpoint : 0) : 0;
     return { header: Math.max(0, header), footer: Math.max(inset + Math.max(bypass, returns), footer) };
   });
   const groupHeaderHeights = groupLaneReserves.map(({ header }) => header);

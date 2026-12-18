@@ -1835,7 +1835,14 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
         if (automatic && !layout.columnFrames && (points.length !== 2 || points[0][1] !== points[1][1])) {
           // Put a drop caption beside the shaft, centered in the nearest
           // crossed gutter. The anchor is a text baseline, not a center.
-          const inline = [], beside = [];
+          const inline = [], beside = [], inset = [];
+          const margin = gap + height / 2;
+          function shaftPositions(list, x, center) {
+            // A long condition may only fit across its own shaft.
+            const offset = width / 2 + gap;
+            const baseline = center + ascent - height / 2;
+            list.push([x + offset, baseline], [x - offset, baseline], [x, baseline]);
+          }
           for (let i = 1; i < points.length; i++) {
             const [x, y] = points[i - 1], [endX, endY] = points[i];
             for (let j = 1; j < lanes.length; j++) {
@@ -1847,11 +1854,21 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
                 continue;
               }
               if (middle < Math.min(y, endY) || middle > Math.max(y, endY)) continue;
-              // A long condition may only fit across its own shaft.
-              for (const side of [1, -1, 0]) beside.push([x + side * (width / 2 + gap), middle + ascent - height / 2]);
+              shaftPositions(beside, x, middle);
+            }
+            // A short gutter cannot fit the pill and both clearances.
+            // Try the first usable position inside each crossed frame,
+            // including the inset dashed outline of an exception lane.
+            if (x !== endX) continue;
+            for (const frame of frames) {
+              for (const center of [frame.y + margin, frame.y + frame.height - margin]) {
+                if (center < Math.min(y, endY) + margin || center > Math.max(y, endY) - margin) continue;
+                shaftPositions(inset, x, center);
+              }
             }
           }
-          return [...inline, ...beside].sort((a, b) => Math.abs(a[1] - ly) - Math.abs(b[1] - ly));
+          const nearest = (a, b) => Math.abs(a[1] - ly) - Math.abs(b[1] - ly);
+          return inline.concat(beside).sort(nearest).concat(inset.sort(nearest));
         }
         // On a straight run, keep the caption centered on its original
         // side if the marker and the pill's half-pixel border fit.

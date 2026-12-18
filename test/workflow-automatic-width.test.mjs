@@ -817,6 +817,94 @@ function assertLocalRoutes(workflow, { svg, receipt }) {
   }
 }
 
+function assertPillClearance({ svg, receipt }) {
+  const borders = laneFrames(svg).flatMap(({ top, bottom }) => [top, bottom]);
+  for (const label of receipt.labels) {
+    const pill = captionBounds(label);
+    assert.ok(borders.every(y => pill.bottom <= y - 8 || pill.top >= y + 8), label.edge ?? label.label);
+  }
+  return borders;
+}
+
+test('a blocked first column keeps the handoff straight and both exception paths inside a landscape grid', () => {
+  const workflow = pathWithExceptions(['a', 'b', 'c', 'c', 'd', 'd', 'b', 'a', 'ex', 'c', 'd', 'ex', 'ex'],
+    8, [[1, 8], [2, 9], [9, 3], [3, 12], [12, 6], [4, 10], [10, 5], [10, 11], [4, 11]]);
+  labelDenseWorkflow(workflow);
+  for (const lane of workflow.lanes) lane.label = '工作步骤';
+  // The recovery sorts ahead of the main descent, which needs its port.
+  workflow.edges.forEach((edge, i) => Object.assign(edge, { id: 'link_' + (i + 1), label: '通过' }));
+  const result = compileStableHandoffs(workflow);
+  const { edges, viewBox: [width, height] } = result.receipt;
+  assert.ok(width > height && width <= 1240 && height <= 750);
+  assert.doesNotMatch(result.svg, /data-reader-fit="width-first"/);
+  assert.doesNotMatch(result.svg, wrappedCardText);
+  assertInsideLanes(result);
+  assertClearHeadings(workflow, result);
+  assertPillClearance(result);
+  assert.equal(edges.find(e => e.to === 'n2').points.length, 2);
+  assert.ok(edges.find(e => e.to === 'n8').points.length <= 4);
+});
+
+test('sibling recoveries before a descending join leave direct drops and a local retry beside the worker', () => {
+  const workflow = pathWithExceptions(['a', 'a', 'b', 'b', 'c', 'b', 'd', 'ex', 'ex', 'ex'],
+    7, [[0, 7], [7, 2], [1, 8], [8, 2], [5, 3], [4, 9], [9, 3]]);
+  labelDenseWorkflow(workflow);
+  // Let the nearer return claim its port before the second drop is routed.
+  workflow.edges.forEach((edge, i) => edge.id = 'e' + (i + 1));
+  workflow.edges[2].label = '提交全部任务';
+  workflow.edges[9].label = '继续下一步骤';
+  workflow.edges[11].label = '安全检查未通过';
+  const result = compileStableHandoffs(workflow);
+  assertInsideLanes(result);
+  assertPillClearance(result);
+  const { edges, nodes } = result.receipt;
+  for (const id of ['n7', 'n8']) assert.equal(edges.find(e => e.to === id).points.length, 2);
+  const retry = edges.find(e => e.from === 'n9').points;
+  const source = nodes.find(n => n.id === 'n9');
+  assert.ok(retry.length <= 4 && retry.every(([, y]) => y <= source.y + source.height));
+});
+
+test('a free earlier exception slot preserves single-line cards across successive failing handoffs', () => {
+  const workflow = pathWithExceptions(['a', 'a', 'b', 'c', 'c', 'c', 'c', 'd', 'd', ...Array(7).fill('ex')],
+    9, [[3, 9], [4, 10], [6, 11], [7, 12], [4, 13], [5, 14], [2, 15]]);
+  labelDenseWorkflow(workflow);
+  Object.assign(workflow.nodes[10], { label: '显示编辑的记录', sublabel: '核对记录 64 KiB' });
+  workflow.edges[4].label = workflow.edges[5].label = '检查运行环境';
+  workflow.edges[10].label = '请求超时或被拒绝';
+  workflow.edges[11].label = '请求过期或取消';
+  const result = compileStableHandoffs(workflow);
+  const [width, height] = result.receipt.viewBox;
+  assert.ok(width <= 1240 && height < 800);
+  assert.doesNotMatch(result.svg, wrappedCardText);
+  assert.ok(result.receipt.edges.find(e => e.to === 'n11').points.length <= 4);
+  assertInsideLanes(result);
+  assertPillClearance(result);
+});
+
+test('a short gutter still leaves a place for a bent drop caption clear of both exception borders', () => {
+  const workflow = pathWithExceptions([...Array(7).fill('a'), 'ex', 'ex'], 7, [[0, 7], [1, 8]]);
+  labelDenseWorkflow(workflow);
+  workflow.lanes.at(-1).label = '保护与回退';
+  for (const edge of workflow.edges.slice(0, 6)) edge.label = '检查每项操作';
+  const result = compileStableHandoffs(workflow);
+  assert.equal(compileAligned(workflow).svg, result.svg);
+  assert.equal(result.receipt.labels.length, workflow.edges.length);
+  assertPillClearance(result);
+});
+
+test('a shared failure beside two rising arrivals stays local to the join', () => {
+  const workflow = pathWithExceptions(['a', 'a', 'b', 'c', 'c', 'a', 'a', 'ex', 'ex', 'c'],
+    7, [[0, 7], [2, 8], [3, 9], [9, 5], [3, 8], [5, 8]]);
+  labelDenseWorkflow(workflow);
+  for (const edge of workflow.edges) edge.label = edge.role === 'error' ? '当前步骤未通过' : '完成';
+  const result = compileStableHandoffs(workflow);
+  assertInsideLanes(result);
+  assertPillClearance(result);
+  const drop = result.receipt.edges.find(e => e.from === 'n5' && e.to === 'n8');
+  assert.ok(drop.points.length <= 4);
+  assert.ok(drop.points.every(([, y]) => y >= drop.points[0][1] && y <= drop.points.at(-1)[1]));
+});
+
 test('local alternatives and early exits leave a deep main path on compact horizontal rows', () => {
   const workflow = branchedPath(
     ['in', 'in', 'review', 'review', 'work', 'work', 'work', 'out', 'out', 'review', 'work', 'work', 'out', 'in'],
@@ -1941,18 +2029,11 @@ test('branch and handoff pills clear both ordinary and inset exception lane bord
   workflow.lanes[1].variant = 'exception';
   workflow.edges[2].label = '预览';
   workflow.edges[3].label = '写入失败分支';
-  const { svg, receipt: { labels, edges } } = compileSuccessfully(workflow);
-  const frames = laneFrames(svg);
-  assert.equal(frames.length, 3);
-  assert.equal(labels.length, 2);
-  const borders = frames.flatMap(({ top, bottom }) => [top, bottom]);
-  for (const label of labels) {
-    const pill = captionBounds(label);
-    for (const border of borders) {
-      assert.ok(pill.bottom <= border - 8 || pill.top >= border + 8, label.label);
-    }
-  }
-  const bypass = edges.find(edge => edge.to === 'n3').points;
+  const result = compileSuccessfully(workflow);
+  assert.equal(result.receipt.labels.length, 2);
+  const borders = assertPillClearance(result);
+  assert.equal(borders.length, 6);
+  const bypass = result.receipt.edges.find(edge => edge.to === 'n3').points;
   assert.ok(bypass.length >= 4);
   for (const [, y] of bypass.slice(1, -1)) assert.ok(borders.every(border => Math.abs(y - border) >= 8));
 });
