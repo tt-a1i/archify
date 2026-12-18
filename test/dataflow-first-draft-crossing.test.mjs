@@ -285,6 +285,87 @@ function assertSeparateTracks(paths, edges, maxCrossings = 1) {
   assert.ok(crossings <= maxCrossings, `${crossings} crossings in the grid`);
 }
 
+function invariantGrid(columns, edges, maxCrossings = 0) {
+  const nodes = columns.flatMap((column, stage) => column.map(id => [id, stage]));
+  const interleave = a => a.filter((_, i) => i % 2).concat(a.filter((_, i) => !(i % 2)));
+  let first;
+  for (const reorder of [a => a, a => [...a].reverse(), interleave]) {
+    const flows = reorder(edges);
+    const svg = gridSvg(reorder(nodes), flows, columns.map((_, i) => 'Stage ' + i));
+    const paths = routes(svg);
+    assert.deepEqual(paths.map(({ from, to }) => [from, to]), flows.map(([a, b]) => [a, b]));
+    assertSeparateTracks(paths.map(p => p.points), flows, maxCrossings);
+    assertCardClearance(svg, nodes, paths);
+    const curves = paths.map(p => prepareCrossingPath(connectorPathSegments(p.points)));
+    let hits = 0;
+    for (const [i, curve] of curves.entries()) {
+      for (const peer of curves.slice(i + 1)) hits += visibleCrossings(curve, peer).length;
+    }
+    assert.ok(hits <= maxCrossings, `${hits} crossings after rounding`);
+    assert.doesNotMatch(svg, /data-pill-multiline/);
+    const pills = [...svg.matchAll(/<g data-detail="context" [^>]*data-edge-from[^>]*>\s*<rect\b[^>]+>/g)]
+      .map(([tag]) => attrs(tag));
+    assert.equal(pills.length, flows.length);
+    const geometry = {
+      boxes: Object.fromEntries(nodes.map(([id]) => [id, nodeBox(svg, id)])),
+      lines: Object.fromEntries(paths.map(({ from, to, points }) => [from + '>' + to, points])),
+      labels: Object.fromEntries(pills.map(p => [p['data-edge-from'] + '>' + p['data-edge-to'],
+        [p.x, p.y, p.width, p.height].map(Number)])),
+    };
+    if (first) assert.deepEqual(geometry, first, 'declaration order must not move the drawing');
+    first = geometry;
+  }
+  return first;
+}
+
+test('a same-stage transfer can pass a sibling on its free side to keep the adjacent stages planar', () => {
+  const columns = [['a', 'b', 'c'], ['open', 'events', 'reply'], ['log', 'check', 'archive'], ['ok', 'retry'], ['sync', 'publish']];
+  const edges = [
+    ['a', 'open'], ['open', 'log'], ['open', 'archive'], ['b', 'events'], ['events', 'check'],
+    ['c', 'reply'], ['reply', 'check'], ['reply', 'archive'], ['log', 'check'], ['check', 'ok'],
+    ['check', 'retry'], ['ok', 'sync'], ['ok', 'publish'],
+  ].map(([a, b]) => [a, b, 'Records']);
+  const { boxes, lines } = invariantGrid(columns, edges);
+  assert.ok(Object.values(lines).every(points => points.length <= 4));
+  assert.equal(new Set(Object.values(boxes).map(box => box.y)).size, 3);
+});
+
+test('skip lanes entering a common sink leave the local fork and its caption clear', () => {
+  const columns = [['feed', 'files'], ['decode', 'diff', 'key'], ['cache', 'join'], ['draft', 'links'], ['search', 'trace', 'extract', 'copy']];
+  const edges = [
+    ['feed', 'decode'], ['files', 'diff'], ['files', 'key'], ['decode', 'cache'], ['decode', 'join'],
+    ['diff', 'join'], ['join', 'draft'], ['decode', 'draft'], ['join', 'links'], ['decode', 'links'],
+    ['diff', 'links'], ['links', 'trace'], ['links', 'search'], ['draft', 'search'], ['key', 'search'], ['cache', 'search'],
+    ['draft', 'extract'], ['feed', 'extract'], ['extract', 'copy'], ['feed', 'search'],
+  ].map(([a, b]) => [a, b, 'Data set']);
+  const { boxes, lines, labels } = invariantGrid(columns, edges, 1);
+  const inlet = lines['feed>decode'];
+  assert.equal(inlet.length, 2);
+  assert.equal(inlet[0][0], boxes.feed.x + boxes.feed.width);
+  assert.equal(inlet[1][0], boxes.decode.x);
+  const [x, y, width, height] = labels['draft>search'];
+  assert.ok(polylineSegments(lines['draft>search']).some(({ start, end }) =>
+    start[1] === end[1] && start[0] <= x && end[0] >= x + width
+      && segmentRectClearanceWithin({ start, end }, { x, y, width, height }, 10) <= 8));
+});
+
+test('a bridge between complete fans centers on both stacks and keeps facing ports', () => {
+  const columns = [['a', 'b'], ['join'], ['one', 'two'], ['merge'], ['x', 'y', 'z']];
+  const edges = columns.slice(1).flatMap((column, i) =>
+    columns[i].flatMap(from => column.map(to => [from, to, 'Records'])));
+  const { boxes, lines } = invariantGrid(columns, edges);
+  const center = id => boxes[id].y + boxes[id].height / 2;
+  for (const column of columns) {
+    assert.equal(column.reduce((sum, id) => sum + center(id), 0) / column.length, center('join'));
+  }
+  for (const [from, to] of edges) {
+    const points = lines[from + '>' + to];
+    assert.equal(points[0][0], boxes[from].x + boxes[from].width);
+    assert.equal(points.at(-1)[0], boxes[to].x);
+    assert.ok(points.length <= 4);
+  }
+});
+
 test('a multi-stage transfer stays between its siblings at either end of a shared face', () => {
   const nodes = [['user', 0, 2], ['write', 1, 1], ['store', 2, 1], ['stars', 2, 3], ['filter', 3, 2], ['single', 3, 1]];
   const edges = [

@@ -73,10 +73,14 @@ function reserveCaptionRails(stage, index, boxes, outside, minGutter) {
     rails.set(elbow.flow, sign * Math.min(stage.gutter / 2, stage.gutter - slot));
     return;
   }
-  for (const { flow, rise, x } of elbows) {
-    const outer = elbows.filter(other => other.x === x
-      ? other.rise * rise > 0 && Math.abs(other.rise) > Math.abs(rise)
-      : sign * (x - other.x) > 0).length;
+  for (const { flow, rise, x, band } of elbows) {
+    const outer = elbows.filter(other => {
+      // An ordered lane keeps its vertical interval across refits.
+      // Disjoint turns with enough clearance can use the same riser.
+      if (band && (other.band[0] >= band[1] + layout.trackGap || band[0] >= other.band[1] + layout.trackGap)) return false;
+      return other.x === x ? other.rise * rise > 0 && Math.abs(other.rise) > Math.abs(rise)
+        : sign * (x - other.x) > 0;
+    }).length;
     rails.set(flow, sign * (first + layout.trackGap * outer));
   }
   stage.gutter += Math.max(...[...rails.values()].map(Math.abs));
@@ -93,7 +97,7 @@ function grazesCard(flow, points, boxes) {
 // Keep the regular column pitch for short captions. In a crowded gap
 // reserve the full pill plus air on both sides of the stage borders.
 // The card inset also clears the port dot and the six-unit chevron.
-export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width, height }, outside, compile, { force = false } = {}) {
+export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width, height }, outside, compile, { force = false, lanes } = {}) {
   const { nodes, stages, flows } = dataflow;
   if (hasLabelGutters() || dataflow.meta?.viewBox || !stages?.length
     || nodes.some(n => n.width !== undefined || n.height !== undefined || n.yOffset !== undefined)
@@ -139,15 +143,24 @@ export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width,
     }
     const slot = Math.ceil(labelWidth + 2 * inset);
     stage.gutter = Math.max(stage.gutter, slot);
-    stage.branches.push({ flow, rise, x: points[1][0], slot, crossed: crossedFlows.has(flow) });
+    const band = lanes && [points[0][1], points.at(-1)[1]].sort((a, b) => a - b);
+    stage.branches.push({ flow, rise, x: points[1][0], slot, band, crossed: crossedFlows.has(flow) });
   }
   if (!crowded) return;
   for (const stage of sizes) stage.width = Math.max(stage.width ?? 0, stage.cardWidth + 2 * layout.cardInset);
+  // Reserve an inset for a lane rounding either end of the grid.
+  for (const track of lanes?.values() ?? []) {
+    if (track.wrap || track.reach) {
+      const edge = track.wrap ? sizes[0] : sizes.at(-1);
+      const inset = layout.trackGap + (track.wrap ? layout.labelInset : layout.cardInset);
+      edge.width = Math.max(edge.width, edge.cardWidth + 2 * inset);
+    }
+  }
   sizes[0].center = Math.max(layout.leftX, 24 + sizes[0].width / 2);
   for (let i = 1; i < sizes.length; i++) {
     const a = sizes[i - 1], b = sizes[i];
     const halfWidths = (a.width + b.width) / 2;
-    const minGutter = Math.max(layout.colGap - halfWidths, space?.gutter ?? 0);
+    const minGutter = Math.max(layout.colGap - (lanes ? layout.stageW : halfWidths), space?.gutter ?? 0);
     reserveCaptionRails(a, i - 1, boxes, outside, minGutter);
     b.center = a.center + halfWidths + Math.max(a.gutter, minGutter);
     for (const [flow, offset] of a.rails) {

@@ -4,6 +4,40 @@ import { detachedFlowLabels } from './dataflow-tracks.mjs';
 import { clearsTurns, sharedCorridorCount } from './return-routing.mjs';
 import { throughLaneOrders } from './through-lanes.mjs';
 
+// In a chain of complete splits and joins every stack has the same
+// barycenter. Place the smaller stacks on that axis, including half rows.
+// A partial fan, through lane or lateral transfer needs the general solver.
+export function bridgeRows({ nodes, stages, flows }) {
+  const stacks = stages.map((_, i) => nodes.filter(node => node.stage === i));
+  // Four or more ports need the tall-fan solver's spacing and card
+  // growth. Only center stacks whose branches can all use facing sides.
+  const tallest = Math.max(...stacks.map(stack => stack.length));
+  if (tallest > 3) return;
+  if (stacks.filter(stack => stack.length > 1).length < 2) return;
+  if (stacks.some((stack, i) => !stack.length || (stack.length > 1 && stacks[i - 1]?.length > 1))) return;
+  const expected = stacks.slice(1).reduce((sum, stack, i) => sum + stack.length * stacks[i].length, 0);
+  if (expected !== flows.length) return;
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const links = new Set();
+  const emphasis = new Map();
+  for (const { from, to, variant } of flows) {
+    const a = byId.get(from), b = byId.get(to);
+    if (!a || !b || Math.abs(a.stage - b.stage) !== 1) return;
+    links.add(a.stage < b.stage ? from + '\0' + to : to + '\0' + from);
+    if (variant === 'emphasis') for (const id of [from, to]) emphasis.set(id, (emphasis.get(id) ?? 0) + 1);
+  }
+  if (links.size !== flows.length) return;
+  const pitch = rowTops[1] - rowTops[0];
+  for (const stack of stacks) {
+    stack.sort((a, b) => (emphasis.get(b.id) ?? 0) - (emphasis.get(a.id) ?? 0)
+      || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+  return nodes.map(node => {
+    const stack = stacks[node.stage];
+    return { ...node, row: stack.indexOf(node), yOffset: (tallest - stack.length) * pitch / 2 };
+  });
+}
+
 // A pipeline with a tall fan at one end has a common axis, even
 // between rows. Keep each stack in order and give its outer branches
 // a single turn onto the hub's top and bottom faces.
