@@ -135,9 +135,12 @@ export function compileStageCandidate(options, space) {
   return space ? withStageSpace(options.dataflow, space, build) : build();
 }
 
-function preservesRouting(before, after, { outside, compareRows } = {}) {
-  if (!after || after.crossings > before.crossings || after.mergedTurns > before.mergedTurns
-    || after.touchingTurns > before.touchingTurns) return false;
+function preservesRouting(before, after, { outside, compareRows, inletPair } = {}) {
+  // A row channel can move the same crossing off the rounded corners
+  // and onto straight shafts where the automatic crossover is clear.
+  const sameInlet = after?.crossings === 1 && inletPair?.every(flow => after.crossedFlows.has(flow));
+  if (!after || (after.crossings > before.crossings && !sameInlet)
+    || after.mergedTurns > before.mergedTurns || after.touchingTurns > before.touchingTurns) return false;
   // A terminal pair must fit in the existing height with both paths clear.
   if (outside?.inner && (after.crossings || after.height > before.height)) return false;
   if (sharedCorridorCount(after) > (outside?.inner ? 0 : sharedCorridorCount(before))) return false;
@@ -212,20 +215,30 @@ function completeScene(options, verified) {
     // the required font size, row order, or an otherwise direct route.
     const bypass = options.dataflow.nodes.some(node => node.row !== undefined)
       ? blockedReturn(before) : terminalChannel(before, options.dataflow);
-    const splitModes = before.hasDenseSplit ? [true, false] : [false];
+    const refits = [{ wideSplits: false }];
+    if (before.hasDenseSplit) refits.unshift({ wideSplits: true });
+    if (!before.crossings && before.roundedDiagonals.length === 2) refits.push({ inletPair: before.roundedDiagonals });
     // If the outer approach fails, still try the ordinary caption gutters.
     for (const outside of bypass?.inner ? [bypass, undefined] : [bypass]) {
-      for (const wideSplits of splitModes) {
+      for (const refit of refits) {
         try {
           const roomy = withLabelGutters(options.dataflow, before, outside, () =>
-            withIsolatedDiagnosticRecording(() => before.refit(outside, { wideSplits })), { force: wideSplits });
-          if (preservesRouting(before, roomy?.routing, { outside })
+            withIsolatedDiagnosticRecording(() => before.refit(outside, refit)), { force: refit.wideSplits || Boolean(refit.inletPair) });
+          // A refit must clear the elbows even without an artifact verifier.
+          if (roomy?.routing?.renderRoundedCrossovers) continue;
+          if (preservesRouting(before, roomy?.routing, { outside, inletPair: refit.inletPair })
             && (!scene.svg.includes(' data-legend=""') || roomy.svg.includes(' data-legend=""'))
             && verified(roomy)) return roomy;
         } catch (error) {
           if (!layoutFailure(error)) throw error;
         }
       }
+    }
+    // No clear bypass or usable channel. Give both automatic diagonals
+    // the same crossover halos as an ordinary grid intersection.
+    if (before.renderRoundedCrossovers) {
+      const resolved = { ...scene, svg: before.renderRoundedCrossovers() };
+      if (verified(resolved)) return resolved;
     }
   }
   return scene;
@@ -739,9 +752,19 @@ function compileAtRows(input, geometry, compareRows = false) {
   function attempt(portPlan, probe, capture) {
     // Reuse the winning row assignment and port plan. A wider gap
     // needs a fresh route and label pass, not another grid search.
-    capture.refit = (outside, extra) => compileAtRows({
-      ...input, ...extra, initialPlan: portPlan, outside: outside ?? rowBypass, discoverFixes: false,
-    }, measureDataflow(dataflow, qualityProfile));
+    capture.refit = (outside, { inletPair, ...extra } = {}) => {
+      let initialPlan = portPlan;
+      if (inletPair) {
+        const options = interRowChannels(dataflow, capture, { previous: portPlan.channels });
+        const diagonal = inletPair.find(flow => options.has(flow) && !portPlan.channels?.has(flow));
+        if (!diagonal) return;
+        const channels = new Map(portPlan.channels).set(diagonal, options.get(diagonal));
+        initialPlan = { ...portPlan, mode: 'separate', channels };
+      }
+      return compileAtRows({
+        ...input, ...extra, initialPlan, outside: outside ?? rowBypass, discoverFixes: false,
+      }, measureDataflow(dataflow, qualityProfile));
+    };
     return withIsolatedDiagnosticRecording(() => {
       try { return build(portPlan, probe, capture); }
       catch (error) {

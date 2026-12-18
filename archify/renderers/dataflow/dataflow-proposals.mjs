@@ -408,8 +408,8 @@ export function createDataflowProposals({
         for (const [otherIndex, other] of routable.slice(index + 1).entries()) {
           const peer = pathFor(other).points;
           const count = intersectionCount(points, peer);
-          // Only the ordered-grid search needs inlet diagonals that cross
-          // after rounding. Row costs and corner bypasses use the square grid.
+          // Keep rounded inlet diagonals available for the ordered grid and
+          // final crossover repair. Row costs and corner bypasses stay square.
           if (!count && automaticTracks && elbow(points) && elbow(peer)
             && nodes.get(flow.from).stage === 0 && crossingElbows(points, peer)
             && fanDiagonal(flow, [other], nodes, routable)) roundedDiagonals.push(flow, other);
@@ -531,6 +531,12 @@ export function createDataflowProposals({
         return { svg: renderSvg(), nodeEditGeometry: measureNodeEditGeometry ? nodeEditGeometry() : undefined };
       }
       const rowPlan = crossings && compareRows ? { rows: dataflow.nodes, flows: routable, crossedFlows, crossings } : null;
+      if (roundedDiagonals.some(flow => !resolvedCrossoverFlows.has(flow))) {
+        capture.renderRoundedCrossovers = () => {
+          for (const flow of roundedDiagonals) resolvedCrossoverFlows.add(flow);
+          return renderSvg();
+        };
+      }
       Object.assign(capture, { rowPlan, boxes: nodes, crossings, crossedPairs, crossedFlows, bends, routes, options, compactOptions, contested,
         mergedTurns, touchingTurns, counterflows, roundedDiagonals, finishLabels,
         cornerOptions: () => cornerBypasses(routes, crossedFlows, terminalUses),
