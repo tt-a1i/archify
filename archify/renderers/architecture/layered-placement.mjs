@@ -6,8 +6,8 @@ import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import {
   architectureGraph, callerRanks, columnRanks, compactRanks, entryLaneRanks, feedbackRanks, flowFrameRanks, flowOrder,
-  foldedPathRanks, forwardForkRanks, layeredRanks, packedFrameRanks, serviceRowRanks, sharedSinkRanks, sourceFrameRanks,
-  splitPairRanks, throughFrameRanks,
+  foldedPathRanks, forwardForkRanks, frameEntryRanks, layeredRanks, packedFrameRanks, serviceRowRanks, sharedSinkRanks,
+  sourceFrameRanks, splitPairRanks, throughFrameRanks,
 } from './component-ranks.mjs';
 import { placeDependencies } from './dependency-columns.mjs';
 import { hasReplyCaption, stationGaps, routeLayers } from './layered-routing.mjs';
@@ -271,6 +271,13 @@ export function layeredPlans(arch, { landscape = false } = {}) {
   const entry = graph.links.filter(({ a, b }) => a.source && !a.frame && !b.frame && b.out.some(n => n.frame))
     .sort((u, v) => u.b.out.length - v.b.out.length || v.main - u.main)[0];
   const canMix = !offsets && !graph.nested;
+  if (canMix && arch.boundaries?.length > 1) {
+    for (const [name, ranks] of frameEntryRanks(graph)) {
+      if (!ranks) continue;
+      const alternateWidth = ranks.some(row => row.length === 5) ? minimumTierWidth : compactWidth;
+      add(name, 64, () => ranks, { compact: true, alternateWidth });
+    }
+  }
   const besideFrame = () => fold(3, 4, 0, 0.5, 94, { side: 'inline', anchor: true });
   // The ordinary tree planner can stack both the entry chain and every
   // local caller above the service. Try the side lane even for a tree.

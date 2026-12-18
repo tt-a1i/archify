@@ -22,15 +22,15 @@ import { runRendererInProcess } from './helpers/cli.mjs';
 
 const renderer = fileURLToPath(new URL('../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
 
-async function layout(t, groups, links, labels = ['Read status', 'Write events', 'Listen', 'List items']) {
+async function layout(t, groups, links, labels = ['Read status', 'Write events', 'Listen', 'List items'], alias = id => id) {
   const dir = mkdtempSync(join(tmpdir(), 'archify-tiers-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const spec = {
     schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
     meta: { title: 'Services', output: 'chart.html', quality_profile: 'showcase' },
-    components: groups.flatMap(([type, ids]) => ids.map(id => ({ id, type, label: id.toUpperCase(), sublabel: 'Read data' }))),
-    boundaries: groups.filter(([, , label]) => label).map(([, wraps, label]) => ({ kind: 'region', label, wraps })),
-    connections: links.map(([from, to], i) => ({ from, to, label: labels[i % labels.length] })),
+    components: groups.flatMap(([type, ids]) => ids.map(id => ({ id: alias(id), type, label: id.toUpperCase(), sublabel: 'Read data' }))),
+    boundaries: groups.filter(([, , label]) => label).map(([, wraps, label]) => ({ kind: 'region', label, wraps: wraps.map(alias) })),
+    connections: links.map(([from, to], i) => ({ from: alias(from), to: alias(to), label: labels[i % labels.length] })),
   };
   const input = join(dir, 'input.json');
   const connections = spec.connections.map((link, i) => ({ ...link, ...links[i][2] }));
@@ -818,6 +818,104 @@ test('loose relays between frames can reach the same worker without crossing the
   assert.ok(sharedEntry.y + sharedEntry.height < shared.cards.relay.y
     && shared.cards.relay.y + shared.cards.relay.height < sharedRuntime.y
     && sharedRuntime.y + sharedRuntime.height < sharedTools.y);
+});
+
+async function compactEntry(t, groups, links) {
+  const first = await layoutInOrders(t, groups, links, { shuffle: true });
+  const { cards, components, connections, boundaries, viewBox } = first;
+  assert.ok(viewBox[0] <= 1440 && viewBox[1] <= readingArea.height, viewBox.join(' × '));
+  const center = c => c.y + c.height / 2;
+  const tiers = new Set(components.map(center));
+  assert.ok(tiers.size <= 4);
+  const [entry] = groups[0][1];
+  assert.equal(center(cards[entry]), Math.min(...tiers));
+  for (const frame of boundaries) for (const { from, to, points } of connections) {
+    const inside = frame.wraps.includes(from);
+    if (inside !== frame.wraps.includes(to)) continue;
+    const clear = inside
+      ? points.every(([x, y]) => rectContains(frame, { x, y, width: 0, height: 0 }))
+      : polylineSegments(points).every(s => !segmentIntersectsRect(s, frame));
+    assert.ok(clear, from + ' to ' + to + ' crosses ' + frame.label);
+  }
+  // Change the opaque ids independently of visible text and declaration order.
+  const ids = new Map(components.map(({ id }, i) => [id, 'node' + (components.length - i)]));
+  const renamed = await layout(t, groups, links, ['Request'], id => ids.get(id));
+  assert.deepEqual(renamed.viewBox, viewBox);
+  assert.deepEqual(renamed.components, components.map(c => ({ ...c, id: ids.get(c.id) })));
+  assert.deepEqual(renamed.boundaries, boundaries.map(b => ({ ...b, wraps: b.wraps.map(id => ids.get(id)) })));
+  assert.deepEqual(renamed.labels, first.labels);
+  assert.deepEqual(renamed.connections, connections.map(e => ({ ...e, from: ids.get(e.from), to: ids.get(e.to) })));
+  return first;
+}
+
+test('a side input chain shares the entry tier above a reciprocal service pair', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards } = await compactEntry(t, [
+    ['frontend', ['panel', 'bridge', 'settings'], 'Console'],
+    ['backend', ['data', 'jobs', 'writer', 'reader'], 'Processing'],
+    ['external', ['remote', 'export'], 'Partners'], ['backend', ['tool', 'proxy']],
+  ], [
+    ['panel', 'bridge', main], ['bridge', 'settings'], ['settings', 'data'], ['bridge', 'data', main],
+    ['data', 'jobs', main], ['jobs', 'data', main], ['bridge', 'writer', main], ['writer', 'data', main],
+    ['writer', 'remote'], ['remote', 'writer'], ['jobs', 'remote'], ['writer', 'export'],
+    ['tool', 'proxy'], ['proxy', 'reader'], ['reader', 'data'],
+  ]);
+  assert.ok(cards.panel.y < cards.data.y && cards.data.y < cards.remote.y);
+  assert.equal(cards.panel.y, cards.tool.y);
+  assert.ok(cards.tool.x < cards.proxy.x && cards.proxy.y < cards.reader.y);
+});
+
+test('an independent updater reaches the service without crossing the main write or the provider frame', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, connections } = await compactEntry(t, [
+    ['frontend', ['menu', 'map', 'list', 'detail'], 'Workspace'],
+    ['backend', ['api', 'lookup', 'query'], 'Server'], ['external', ['feed', 'archive'], 'Providers'],
+    ['backend', ['poller']], ['database', ['cache', 'store']], ['external', ['model']],
+  ], [
+    ['menu', 'map', main], ['menu', 'list', main], ['map', 'detail'], ['list', 'api', main],
+    ['map', 'api'], ['detail', 'api'], ['api', 'lookup', main], ['lookup', 'cache', main],
+    ['lookup', 'archive'], ['poller', 'feed'], ['poller', 'lookup'], ['poller', 'store'],
+    ['api', 'query'], ['query', 'store'], ['query', 'model'],
+  ]);
+  assert.ok(cards.menu.x < cards.api.x || cards.menu.y < cards.api.y);
+  assert.ok(connections.find(e => e.from === 'poller' && e.to === 'lookup').points.length <= 3);
+});
+
+test('a second input to a long entry chain leaves the main source on the left and the fan captions clear', async t => {
+  const main = { variant: 'emphasis' };
+  const path = ['shell', 'scan', 'plan', 'check', 'apply'];
+  const { cards, components, labels, boundaries: [, records], connections } = await compactEntry(t, [
+    ['frontend', ['shell']], ['backend', path.slice(1)], ['external', ['source']],
+    ['external', ['live', 'stage', 'preview'], 'Environments'], ['database', ['audit', 'index'], 'Records'],
+  ], [
+    ...path.slice(1).map((id, i) => [path[i], id, main]), ['source', 'scan'],
+    ['apply', 'live', main], ['apply', 'stage'], ['apply', 'preview'],
+    ['apply', 'audit', main], ['apply', 'index', main], ['scan', 'index'],
+  ]);
+  assert.equal(cards.shell.x, Math.min(...components.map(c => c.x)));
+  assert.ok(cards.shell.x < cards.apply.x);
+  for (const [i, id] of path.slice(1).entries()) {
+    assert.ok(cards[id].x >= cards[path[i]].x && cards[id].y >= cards[path[i]].y);
+  }
+  const caption = labels[connections.findIndex(e => e.from === 'apply' && e.to === 'index')];
+  assert.ok(caption.y + caption.height + 8 <= records.y);
+});
+
+test('a source frame above a shared gateway keeps both sides of the downstream diamond moving forward', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, boundaries: [clients], connections } = await compactEntry(t, [
+    ['frontend', ['terminal', 'web'], 'Clients'], ['backend', ['parent', 'router', 'job', 'workflow']],
+    ['external', ['provider']], ['security', ['guard', 'child'], 'Sandbox'], ['database', ['disk', 'history']],
+  ], [
+    ['terminal', 'parent'], ['web', 'parent'], ['parent', 'provider'], ['parent', 'router', main],
+    ['router', 'job'], ['router', 'workflow'], ['job', 'guard'], ['workflow', 'guard'],
+    ['guard', 'child', main], ['workflow', 'disk'], ['child', 'history'],
+  ]);
+  assert.ok(clients.y + clients.height < cards.parent.y);
+  for (const { from, to } of connections) {
+    const a = cards[from], b = cards[to];
+    assert.ok(b.y > a.y || (b.y === a.y && b.x > a.x), from + ' to ' + to);
+  }
 });
 
 test('a captioned 13-step pipeline still fits the tighter four-row layout', async t => {

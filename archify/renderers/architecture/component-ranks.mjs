@@ -13,7 +13,8 @@ export function flowOrder(arch) {
   if (!starts.size) for (const { from } of main) {
     if (!main.some(e => e.to === from)) starts.add(from);
   }
-  const components = [...arch.components].sort((a, b) =>
+  const ranked = starts.size > 1 && arch.boundaries.length > 1 && entryComponents(arch);
+  const components = ranked || [...arch.components].sort((a, b) =>
     starts.has(b.id) - starts.has(a.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const connections = connectionPlan({ ...arch, components }, arch.connections, true).map(p => p.relation);
   return { ...arch, components, connections };
@@ -281,7 +282,7 @@ function withEntry(graph, entry) {
 // Contract disjoint frames and cancel traffic in opposite directions
 // before sorting. A busy dispatcher can have more outgoing links than
 // its caller. Only incoming links from *remaining* frames block a rank.
-function orderedFrames({ groups, links, nodes, main }) {
+function orderedFrames({ groups, links, nodes, main }, tie = () => 0) {
   const pending = groups.filter(row => row[0].frame);
   if (pending.length > landscapeRows) return [];
   const incoming = new Map(pending.map(row => [row[0].frame, new Map()]));
@@ -307,7 +308,7 @@ function orderedFrames({ groups, links, nodes, main }) {
     const weight = ([n]) => pending.reduce((sum, [other]) =>
       sum + Math.max(0, incoming.get(n.frame).get(other.frame) ?? 0), 0);
     pending.sort((a, b) => weight(a) - weight(b) || inputs(b) - inputs(a) || a[0].index - b[0].index);
-    rows.push([...pending.shift()].sort((a, b) => byExternalInputs(a, b, proximity(a) - proximity(b))));
+    rows.push([...pending.shift()].sort((a, b) => byExternalInputs(a, b, proximity(a) - proximity(b) || tie(a, b))));
   }
   return rows;
 }
@@ -548,6 +549,133 @@ function primaryEntry({ entries, main }) {
   // If two callers lead to the same chain, leave the one with extra
   // dependencies below the first so those links can continue down.
   return [...entries].sort((a, b) => reach(b, main) - reach(a, main) || a.out.length - b.out.length)[0];
+}
+
+// Seed the exchanges and route order from the same graph. A loose
+// input can otherwise precede the main caller just because of its ID.
+// Use visible card content only to break ties such as twin clients.
+function entryComponents(arch) {
+  const graph = architectureGraph(arch);
+  if (!graph || !frameEntry(graph)) return;
+  const keys = graph.nodes.map(n => {
+    const { type, label, sublabel, tag } = arch.components[n.index];
+    return {
+      outgoing: graph.main.filter(e => e.a === n).length,
+      incoming: graph.main.filter(e => e.b === n).length,
+      upstream: n.in.reduce((sum, p) => sum + p.in.length, 0),
+      siblings: n.in.reduce((sum, p) => sum + p.out.length - 1, 0),
+      frameSize: n.frame?.wraps.length ?? 0,
+      display: JSON.stringify([type, label, sublabel, tag]),
+    };
+  });
+  return graph.nodes.sort((a, b) => {
+    const u = keys[a.index], v = keys[b.index];
+    return b.source - a.source || v.outgoing - u.outgoing || byDegree(a, b,
+      v.incoming - u.incoming || v.upstream - u.upstream || u.siblings - v.siblings
+      || v.frameSize - u.frameSize || u.display.localeCompare(v.display));
+  }).map(n => arch.components[n.index]);
+}
+
+// Only reserve a leading tier when the sources identify an unambiguous
+// entrance. The highlighted path can start just *after* a client frame.
+function frameEntry({ nodes, groups, entries, main, nested }) {
+  if (nested || nodes.length > 5 * landscapeRows) return;
+  const frames = groups.filter(row => row[0].frame);
+  const sources = nodes.filter(n => n.source);
+  if (frames.length < 2 || sources.length < 2) return;
+  const clients = frames.find(row => row.length === sources.length && row.every(n => n.source));
+  if (clients) {
+    const gateway = entries.find(n => !n.frame && clients.every(p => p.out.includes(n)));
+    if (gateway) return { clients, gateway };
+  }
+  const roots = entries.filter(n => n.source);
+  if (roots.length !== 1 || !sources.some(n => n !== roots[0] && !n.frame)) return;
+  const [start] = roots;
+  if (start.frame) return { start };
+  const path = mainChain(start, main);
+  const firstFrame = path.findIndex(n => n.frame);
+  if (firstFrame >= 0) path.length = firstFrame;
+  if (path.length < 2) return;
+  const fan = path.at(-1);
+  const terminals = frames.filter(row => row.every(n => n.sink && n.in.includes(fan)));
+  if (terminals.length > 1) {
+    const [side] = terminals.sort((a, b) => b.length - a.length);
+    return { path, side };
+  }
+}
+
+// Use the open ends of the first and last frames for independent
+// inputs and sinks. A hub with three internal neighbors cannot face
+// them all on one row. Give it a spare tier, keeping the left lane
+// clear for links that bypass the frame.
+function inputBands(graph, start, lanes) {
+  const frames = orderedFrames(graph, (a, b) => a.index - b.index);
+  if (!frames[0]?.includes(start)) return;
+  const branch = frames.length < landscapeRows && frames.slice(1).find(row => row.some(n =>
+    new Set([...n.in, ...n.out].filter(p => p.frame === n.frame)).size > 2));
+  for (const n of graph.nodes) {
+    if (!n.frame) (n.sink ? frames.at(-1) : frames[0]).push(n);
+  }
+  if (frames.some(row => row.length > (row === branch ? 2 * (lanes.length - 1) : lanes.length))) return;
+  let y = 0;
+  return frames.map(row => {
+    const height = row === branch ? 2 : 1;
+    const band = cells(row, row === branch ? lanes.slice(1) : lanes, height, y);
+    y += height;
+    return band;
+  });
+}
+
+// Keep the inlet fixed while exchanging the other cards. A centered
+// frame may leave holes, but none of them can hold a foreign card.
+export function frameEntryRanks(graph) {
+  const entry = frameEntry(graph);
+  if (!entry) return [];
+  const { nodes, main } = graph;
+  const { start, clients, gateway, path, side } = entry;
+  const separate = separateFrames(nodes);
+  const forward = main.filter(({ a, b }) => !b.out.includes(a));
+  const eligible = () => forward.every(({ a, b }) =>
+    a.y < b.y || (a.y === b.y && a.x < b.x)) && separate();
+  const fixed = { anchor: true, entryRow: true, eligible };
+  if (clients) {
+    const lanes = [0, 1, 2, 3];
+    const peers = nodes.filter(n => !clients.includes(n));
+    if (clients.length > lanes.length || peers.length > lanes.length * (landscapeRows - 1)) return [];
+    cells(clients, lanes, 1, 0);
+    const free = cells(peers, lanes, landscapeRows - 1, 1);
+    const ranks = exchangeRanks(graph, [free], lanes.length, 1, 0, {
+      ...fixed, eligible: () => gateway.y === 1 && eligible(),
+    });
+    return [['client-tier', ranks]];
+  }
+  if (path) {
+    // Turn a long chain down before its fan. The largest terminal
+    // frame can face the fan along the outside column.
+    const lanes = [0, 1, 2];
+    const order = [...path, ...nodes.filter(n => !path.includes(n))];
+    const inside = order.filter(n => !side.includes(n));
+    if (side.length > landscapeRows || inside.length > lanes.length * landscapeRows) return [];
+    const bands = [
+      cells(inside, lanes, landscapeRows, 0).slice(Math.min(path.length, lanes.length)),
+      cells(side, [lanes.length], side.length, landscapeRows - side.length),
+    ];
+    const ranks = exchangeRanks({ ...graph, nodes: order }, bands, lanes.length + 1, 1, 0, {
+      ...fixed, eligible: () => eligible() && path.every((n, i) => !i || n.x >= path[i - 1].x),
+    });
+    return [['terminal-column', ranks]];
+  }
+  const lanes = [0, 1, 2, 3, 4];
+  const ordered = withEntry(graph, start);
+  const plans = [['entry-grid', compactRanks(ordered, lanes.length, 0, 1, 0, fixed)]];
+  const bands = inputBands(ordered, start, lanes);
+  if (bands) {
+    const ranks = exchangeRanks(ordered, bands, lanes.length, 2, 0, {
+      ...fixed, eligible: () => start.x === 0 && eligible(),
+    });
+    plans.push(['input-bands', ranks]);
+  }
+  return plans;
 }
 
 // Stack callers on the left of their common gateway. Keep the other
