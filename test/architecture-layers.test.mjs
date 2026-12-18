@@ -638,22 +638,49 @@ test('loose relays between frames can reach the same worker without crossing the
   for (const relay of [cards.dispatcher, cards.helper]) {
     assert.ok(runtime.y + runtime.height < relay.y && relay.y + relay.height < workers.y);
   }
+
+  // A single unframed relay feeding two downstream frames reuses one relay row
+  // instead of exceeding the four-row landscape budget across three frames.
+  const shared = await layout(t, [
+    ['frontend', ['c1', 'c2', 'c3'], 'Entry'],
+    ['backend', ['w1', 'w2'], 'Runtime'],
+    ['external', ['t1', 't2', 't3', 't4'], 'Tools'],
+    ['backend', ['relay']],
+  ], [
+    ['c1', 'relay', main], ['relay', 'w1', main], ['relay', 't1', main],
+    ['c2', 'w2'], ['w1', 't2'], ['w2', 't3'], ['c3', 't4'],
+  ], ['Request']);
+  assertNoCrossings(shared.connections);
+  const [sharedEntry, sharedRuntime, sharedTools] = shared.boundaries;
+  assert.ok(sharedEntry.y + sharedEntry.height < shared.cards.relay.y
+    && shared.cards.relay.y + shared.cards.relay.height < sharedRuntime.y
+    && sharedRuntime.y + sharedRuntime.height < sharedTools.y);
 });
 
 test('independent records separate an entry chain from a shared reader without crossing the writer', async t => {
   const main = { variant: 'emphasis' };
-  const { cards, boundaries: [records], connections } = await layout(t, [
+  const baseNodes = [
     ['frontend', ['hook', 'client']], ['backend', ['decode', 'merge', 'describe', 'find', 'git', 'model', 'query']],
     ['database', ['report', 'edges', 'notes', 'index'], 'Records'],
-  ], [
+  ];
+  const baseEdges = [
     ['hook', 'client', main], ['client', 'decode', main], ['decode', 'merge', main], ['git', 'merge', main],
     ['merge', 'report', main], ['merge', 'edges'], ['edges', 'find'], ['git', 'find'], ['report', 'find'],
     ['client', 'describe'], ['report', 'describe', main], ['describe', 'model'], ['model', 'describe'],
     ['describe', 'notes', main], ['notes', 'hook'], ['decode', 'index'], ['index', 'query'], ['notes', 'query'],
-  ], ['Request']);
-  assertNoCrossings(connections);
-  assert.ok(cards.hook.x < records.x && cards.client.x < records.x && records.x + records.width < cards.query.x);
-  assert.ok(connections.slice(0, 3).every(c => c.points.length === 2));
+  ];
+  for (const [extra, labels] of [
+    [[], ['Request']],
+    [[['hook', 'client', main]], [...baseEdges.map(() => 'Request'), 'Update state']],
+  ]) {
+    const { cards, boundaries: [records], connections, viewBox } = await layout(
+      t, baseNodes, [...baseEdges, ...extra], labels,
+    );
+    assertNoCrossings(connections);
+    assert.ok(cards.hook.x < records.x && cards.client.x < records.x && records.x + records.width < cards.query.x);
+    assert.ok(connections.slice(0, 3).every(c => c.points.length === 2));
+    assert.ok(viewBox[1] <= 660, `expected compact through-frame layout, got height ${viewBox[1]}`);
+  }
 });
 
 test('interleaved sink frames fit the reading area without routing a lookup around the other frame', async t => {
