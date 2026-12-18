@@ -1286,6 +1286,24 @@ function compileWithRouteOrderFeedback(options) {
     if (errorCount(current) < errorCount(best)
       || canRepairAutomaticSublabels(current, options)) best = current;
   }
+  // If strict exception-outline shifts or local-drop preferences left
+  // unresolved crossings or overlaps, retry once without those soft biases
+  // while keeping all overlap, crossing and border-run checks enforced.
+  if (errorCount(best) > 0 && options.workflow.layout?.mode === 'auto'
+      && !options.layoutFeedback?.relaxExceptionOutline && !options.layoutFeedback?.relaxLaneEscape) {
+    for (const relax of [{ relaxExceptionOutline: true }, { relaxExceptionOutline: true, relaxLaneEscape: true }]) {
+      if (trialBudget && trialBudget.remaining <= 0) break;
+      try {
+        const relaxed = withIsolatedDiagnosticRecording(() => compileWithRouteOrderFeedback({
+          ...options, layoutFeedback: { ...options.layoutFeedback, ...relax },
+        }));
+        if (errorCount(relaxed) < errorCount(best)) best = relaxed;
+        if (errorCount(best) === 0) break;
+      } catch (error) {
+        if (!(error instanceof WorkflowLayoutFeedback)) throw error;
+      }
+    }
+  }
   return best;
 }
 

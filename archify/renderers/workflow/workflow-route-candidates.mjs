@@ -33,6 +33,7 @@ const READABLE_CANDIDATE_COST_PRIORITY = Object.freeze([
   'unrelatedBendContactCount',
   'sharedCorridorPx',
   'laterArrivalBlockCount',
+  'exceptionOutlineDeficit',
   'laneEscapePx',
   'automaticForwardReversePx',
   'labelRouteClearanceDeficit',
@@ -178,7 +179,7 @@ export function createWorkflowRouteCandidates(scene, {
     if (layout.automaticSpacing && !layout.columnFrames && side === 'right' && stub[0] >= laneRight) {
       stub[0] = Math.max(stub[0], outsideRight);
     }
-    if ((side === 'left' || side === 'right') && nearExceptionOutline(stub)) {
+    if (!layoutFeedback.relaxExceptionOutline && (side === 'left' || side === 'right') && nearExceptionOutline(stub)) {
       stub[0] = side === 'left' ? layout.laneX - HARD_ROUTE_RHYTHM.interior : outsideRight;
     }
     return stub;
@@ -485,11 +486,6 @@ export function createWorkflowRouteCandidates(scene, {
     const extent = routeBounds(points);
     const nearFrames = compositionFrames().filter((frame) => boundsOverlap(rectToBounds(frame), extent, 0));
     if (!nearFrames.length) return true;
-    // A shaft just inside the dashed outline reads as part of the frame
-    // even when it misses the exact border-run check below.
-    for (let i = 1; i < points.length - 2; i++) {
-      if (nearExceptionOutline(points[i], points[i + 1])) return false;
-    }
     return collectBorderRuns({
       routedRelations: [{ points }],
       frames: nearFrames,
@@ -850,13 +846,24 @@ export function createWorkflowRouteCandidates(scene, {
       && (edge.role === 'error' || workflow.lanes[scene.laneIndex.get(to.lane)]?.variant === 'exception'
         || scene.edgeSteps.get(edge) < workflow.mainPath?.length
         || layoutFeedback.joinProbe?.handoffs?.get(edge.from)?.includes(edge.to));
+    // A shaft just inside the dashed outline reads as part of the frame.
+    // Score it below feasibility constraints so valid tracks remain available
+    // when no farther corridor clears overlaps or crossings.
+    let exceptionOutlineDeficit = 0;
+    if (semantic && !layout.columnFrames) {
+      for (let i = 1; i < points.length - 2; i += 1) {
+        if (nearExceptionOutline(points[i], points[i + 1])) exceptionOutlineDeficit += 1;
+      }
+    }
     // Even a compact return can invalidate all sublabels by expanding
     // the canvas past the readable width.
     const borderDeficit = laneBorderDeficit(points);
-    const laneEscapePx = drop ? Math.max(borderDeficit, layout.laneX - minX, maxX - laneRight,
-      laneTop(from.lane) - minY, maxY - laneTop(to.lane) - laneHeight(to.lane))
+    const laneEscapePx = layoutFeedback.relaxLaneEscape ? 0
+      : drop ? Math.max(borderDeficit, layout.laneX - minX, maxX - laneRight,
+        laneTop(from.lane) - minY, maxY - laneTop(to.lane) - laneHeight(to.lane))
       : semantic ? Math.max(0, maxX - SUBLABEL_CANVAS_LIMIT) : 0;
     return {
+      exceptionOutlineDeficit,
       laneEscapePx,
       automaticForwardReversePx: automaticForwardReversePx(edge, points),
       properCrossingCount: interaction.properCrossingCount,
