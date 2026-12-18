@@ -2,7 +2,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { prNumber, validRepository, recordFromPull, renderCard } from './card.mjs';
+import { prNumber, validRepository, recordFromPull, renderCard, fetchAvatarDataUrl } from './card.mjs';
 import { githubClient, publishCard, commentBody, lookupContributorPage } from './github.mjs';
 
 async function main() {
@@ -27,15 +27,32 @@ async function main() {
   }
   const record = recordFromPull(pull, repository, repo.default_branch);
   if (options.publish && repo.private) throw new Error('Public image publication is supported only for public repositories.');
-  const contributors = await fs.readFile(new URL('../../website/src/data/contributors.json', import.meta.url), 'utf8')
-    .then(data => JSON.parse(data).people)
-    .catch(() => []);
+  const contributorsData = await fs.readFile(new URL('../../website/src/data/contributors.json', import.meta.url), 'utf8')
+    .then(data => JSON.parse(data))
+    .catch(() => ({ people: [], author: null }));
+  const contributors = Array.isArray(contributorsData?.people) ? contributorsData.people : [];
+  const authorRecord = contributorsData?.author || null;
   const cardPage = lookupContributorPage(record.author, {
     authorId: pull.user.id,
     authorNodeId: pull.user.node_id,
     contributors,
   });
-  const { stem } = await renderCard(record, options.out);
+  const prFiles = [];
+  for (let page = 1; page <= 3; page++) {
+    const batch = await api(`/repos/${repository}/pulls/${number}/files?per_page=100&page=${page}`).catch(() => []);
+    if (!Array.isArray(batch) || !batch.length) break;
+    for (const file of batch) if (typeof file?.filename === 'string') prFiles.push(file.filename);
+    if (batch.length < 100) break;
+  }
+  const avatar = await fetchAvatarDataUrl(record.author);
+  const { stem } = await renderCard(record, options.out, {
+    contributors,
+    authorRecord,
+    authorId: pull.user.id,
+    authorNodeId: pull.user.node_id,
+    files: prFiles,
+    avatar,
+  });
   const previewImageUrl = `https://raw.githubusercontent.com/${repository}/contributor-cards/cards/pr-${number}.png`;
   await fs.writeFile(`${stem}.comment.md`, commentBody(record, previewImageUrl, cardPage) + '\n');
   console.log(`Rendered ${stem}.png for @${record.author}, merged ${record.mergedAt}.`);
