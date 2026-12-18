@@ -5,7 +5,7 @@ import { boundaryInsets } from './automatic-placement.mjs';
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import {
-  architectureGraph, columnRanks, compactRanks, layeredRanks, packedFrameRanks, sharedSinkRanks, splitPairRanks,
+  architectureGraph, columnRanks, compactRanks, feedbackRanks, layeredRanks, packedFrameRanks, sharedSinkRanks, splitPairRanks,
 } from './component-ranks.mjs';
 import { placeDependencies } from './dependency-columns.mjs';
 import { hasReplyCaption, stationGaps, routeLayers } from './layered-routing.mjs';
@@ -20,6 +20,7 @@ const frameMargin = 20;
 const leftMargin = layout.margin + boundaryInsets().side;
 const tierSpan = 1312;
 const minimumTierWidth = 160;
+const minimumColumnGap = 80;
 
 function inlineStation(edge, label, gap, frames, connections) {
   let { start, tip } = stationGaps;
@@ -48,7 +49,7 @@ function columnOffsets(gaps, gap, available) {
   const spare = gaps.filter(space => space < gap);
   const total = gaps.reduce((sum, space) => sum + Math.max(space, gap), 0);
   const shrink = spare.length ? Math.ceil(Math.max(0, total - available) / spare.length) : 0;
-  const lane = Math.max(Math.min(80, gap), gap - shrink);
+  const lane = Math.max(Math.min(minimumColumnGap, gap), gap - shrink);
   const offsets = [0];
   for (const space of gaps) offsets.push(offsets.at(-1) + Math.max(lane, space));
   return offsets;
@@ -57,12 +58,13 @@ function columnOffsets(gaps, gap, available) {
 // Use the same width within a drawing and align card centers within each
 // tier. Only the actual text contributes to a card's height.
 function measure({ components, boundaries = [], connections }, ranks, pitch, longest, captions, {
-  widthOverride, outerLane, landscape,
+  widthOverride, outerLane, landscape, compact,
 }) {
   const columns = ranks.flat().map(n => n.x);
   const left = Math.min(...columns), right = Math.max(...columns);
   const cols = Math.ceil(right - left + 1);
-  const gap = cols <= 3 ? Math.max(108, Math.min(194, Math.ceil(longest) + 54))
+  const gap = compact ? minimumColumnGap
+    : cols <= 3 ? Math.max(108, Math.min(194, Math.ceil(longest) + 54))
     : cols === 4 ? (landscape ? 120 : 158) : cols === 5 ? 112 : 45;
   const rankOf = new Map(ranks.flatMap((row, i) => row.map(n => [n.id, { i, x: n.x - left }])));
   let top = 69;
@@ -75,6 +77,11 @@ function measure({ components, boundaries = [], connections }, ranks, pitch, lon
     top -= (pitch - compactPitch) * (ranks.length - 1);
   }
   const spacing = ranks.map(() => pitch);
+  // A lone return beside the last frame only needs its rim clearance
+  // unless a caption on an adjacent vertical link requires more room.
+  if (compact && ranks.at(-1).length === 1 && !ranks.at(-1)[0].frame && ranks.at(-2)?.some(n => n.frame)) {
+    spacing[ranks.length - 1] = 0;
+  }
   const gaps = Array(cols - 1).fill(0);
   const stations = new Map();
   for (const [edge, label] of captions) {
@@ -114,8 +121,8 @@ function measure({ components, boundaries = [], connections }, ranks, pitch, lon
     if (!base || wrapped.some(c => !base.get(c.id).channelRows.rows.title.parts)) return;
   }
   const rows = [];
-  // Reserve an extra caption above the first frame for an outside approach.
-  let y = top + (outerLane ? captionHeight : 0), previous;
+  // An unframed first row already leaves room for an outside approach.
+  let y = top + (outerLane && ranks[0].some(n => n.frame) ? captionHeight : 0), previous;
   for (const rank of ranks) {
     const frame = rank.find(n => n.frame)?.frame;
     // In tight tiers a caption between frames needs a clear strip between
@@ -179,17 +186,18 @@ export function layeredPlans(arch, { landscape = false } = {}) {
   }
   if (fan) return peerPlans('fan-', fan);
   const plans = [], seen = new Set();
-  function add(name, pitch, place, { keepPitch = false, outerLane = false } = {}) {
+  function add(name, pitch, place, { keepPitch = false, outerLane = false, compact = false } = {}) {
     const widths = compactWidth ? [[name, undefined], [name + '-compact', compactWidth]] : [[name, undefined]];
     let cachedRanks;
     for (const [planName, widthOverride] of widths) {
       function build(rowPitch) {
         if (cachedRanks === undefined) cachedRanks = place() ?? null;
         if (!cachedRanks) return;
-        const key = JSON.stringify([widthOverride ?? 'natural', rowPitch, outerLane, cachedRanks.map(row => row.map(n => [n.id, n.x]))]);
+        const key = JSON.stringify([widthOverride, rowPitch, outerLane, compact,
+          cachedRanks.map(row => row.map(n => [n.id, n.x]))]);
         if (seen.has(key)) return;
         seen.add(key);
-        const layout = measure(arch, cachedRanks, rowPitch, longest, captions, { widthOverride, outerLane, landscape });
+        const layout = measure(arch, cachedRanks, rowPitch, longest, captions, { widthOverride, outerLane, landscape, compact });
         if (!layout) return;
         const router = routeLayers(layout, arch.connections, arch.boundaries ?? []);
         if (router) return { boxes: layout.boxes, router };
@@ -240,6 +248,10 @@ export function layeredPlans(arch, { landscape = false } = {}) {
   // Compare a depth-first hierarchy with shorter folded layouts. Limit
   // the number of columns so even a full row leaves legible text space.
   const wide = arch.components.length > 12 ? 5 : 4, narrow = wide - 1;
+  if (canMix && arch.boundaries?.length) {
+    const feedback = feedbackRanks(graph, wide);
+    if (feedback) add('feedback', compactPitch, () => feedback, { keepPitch: true, compact: true });
+  }
   // Captions too long for even four ordinary lines need room in the
   // vertical gaps between tiers. Leave space for a second line of traffic.
   if (longest > 4 * 160) {
@@ -255,18 +267,20 @@ export function layeredPlans(arch, { landscape = false } = {}) {
   }
   // A one-card boundary needs no rank of its own. Let it trade places
   // with unframed neighbors and check the resulting rims before routing.
-  if (canMix && arch.boundaries?.length > 1 && arch.boundaries.some(f => f.wraps.length === 1)
-      && graph.nodes.some(n => !n.frame)) {
+  const mixedFrames = arch.boundaries?.length > 1 && graph.nodes.some(n => !n.frame);
+  if (canMix && mixedFrames && arch.boundaries.some(f => f.wraps.length === 1)) {
     const mixed = { ...graph, groups: [graph.nodes] };
     add('mixed-frames', 78, () => compactRanks(mixed, wide, 0, 2, 0));
     add('mixed-frames-balanced', 78, () => compactRanks(mixed, wide, 0, 1, 1));
   }
-  if (manyFrames && !offsets) {
+  if (canMix && (manyFrames || mixedFrames)) {
     const ranks = sharedSinkRanks(graph, wide);
     if (ranks) add('shared-sink', 78, () => ranks, { outerLane: true });
     else {
       const packed = packedFrameRanks(graph, wide);
-      if (packed) add('packed-siblings', compactPitch, () => packed, { keepPitch: true });
+      if (packed) add('packed-siblings', compactPitch, () => packed, {
+        keepPitch: true, outerLane: mixedFrames, compact: mixedFrames,
+      });
       // Fold a full band once if a narrower grid can keep every straight
       // connection clear. Leave room for a return and an outside approach.
       if (packed?.some(row => row.length > narrow)) {
