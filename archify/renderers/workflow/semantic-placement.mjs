@@ -2,7 +2,7 @@ import { throwDiagnosticError } from '../shared/diagnostics.mjs';
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { hasAuthoredRouteAssertions } from './workflow-pins.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
-import { compareWorkflowEdges, measureAutomaticCards } from './workflow-layout.mjs';
+import { compareWorkflowEdges, measureAutomaticCards, stableCompare } from './workflow-layout.mjs';
 
 // Pick the earliest authored node belonging to a source SCC of `pending`
 // (an SCC with no incoming edges from any other remaining node outside it).
@@ -192,9 +192,25 @@ function sharedRecovery(id, parents, incoming, branchParents, stepIndex, rowOf) 
   // A branch that starts before an intervening drop cannot pass it
   // on the way back to the final step.
   const forkStep = p => stepIndex.get(branchParents.get(p).id);
-  branches.sort((a, b) => forkStep(a) - forkStep(b));
+  branches.sort((a, b) => forkStep(a) - forkStep(b) || stableCompare(a, b));
   const outer = branches.find(p => forkStep(p) < stepIndex.get(sources.at(-2)));
+  // In a same-lane diamond the alternative must precede the last
+  // failing step, leaving the column below that step open for its drop.
+  const local = incoming.get(last).filter(p => rowOf(p) === row && branchParents.has(p)
+    && rowOf(branchParents.get(p).id) === row && forkStep(p) === stepIndex.get(last) - 1);
+  if (local.length === 1) return { sources, branches, outer, local: local[0] };
   if (sources.length >= 3 || outer) return { sources, branches, outer };
+}
+
+// Index only visits separated by a trip through another lane.
+function laneRevisits(mainPath, rowOf) {
+  const previous = new Map(), visits = new Map();
+  for (const [i, id] of mainPath.entries()) {
+    const row = rowOf(id), prior = previous.get(row);
+    if (prior && prior !== mainPath[i - 1]) visits.set(prior, id);
+    previous.set(row, id);
+  }
+  return visits;
 }
 
 export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath = [] },
@@ -218,6 +234,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
   // Index once so a long spine with many side branches and phases
   // does not rescan the whole graph for each new rank.
   const spine = new Map(mainPath.map((id, i) => [id, byId.get(mainPath[i - 1])]));
+  const stepIndex = new Map(mainPath.map((id, i) => [id, i]));
   const incoming = new Map(nodes.map(node => [node.id, []]));
   const outgoing = new Map(nodes.map(node => [node.id, []]));
   for (const edge of edges) {
@@ -232,6 +249,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
   const exceptionExits = new Set();
   const joinRanks = new Map();
   const beforeStep = new Map();
+  let alignColumns = alignHandoffs;
   if (spine.size && !phases.length) {
     // When several branches end at the same recovery in their own
     // lane, only the recovery needs a new column after the last branch.
@@ -257,12 +275,19 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
     const dropsFrom = id => outgoing.get(id).filter(({ to }) => exceptionExits.has(to));
     const rowOf = id => laneIndex.get(byId.get(id)?.lane);
     if (joinProbe) {
-      const stepIndex = new Map(mainPath.map((id, i) => [id, i]));
-      for (const [id, parents] of incoming) {
-        if (parents.length < 2 || spine.has(id) || lanes[rowOf(id)]?.variant !== 'exception') continue;
+      const candidates = [...incoming.keys()].filter(id => !spine.has(id)
+        && (recoveries.has(id) || lanes[rowOf(id)]?.variant === 'exception')).sort(stableCompare);
+      for (const id of candidates) {
+        const parents = incoming.get(id);
+        if (parents.length < 2 || recoveries.has(id)) continue;
         const fan = sharedRecovery(id, parents, incoming, branchParents, stepIndex, rowOf);
         if (!fan) continue;
         (joinProbe.sharedDrops ??= new Map()).set(id, fan);
+        alignColumns = true;
+        if (fan.local) {
+          beforeStep.set(fan.sources.at(-1), [fan.local]);
+          joinRanks.set(fan.local, { anchor: branchParents.get(fan.local).id, offset: 0 });
+        }
         // Leave one open column before the first main-path card.
         if (fan.outer && !beforeStep.has(mainPath[0])) {
           beforeStep.set(mainPath[0], [fan.outer]);
@@ -275,32 +300,55 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       }
 
       // Place sibling recoveries before their join so a return cannot
-      // cut across the next sibling's only downward approach.
+      // cut across the next sibling's only downward approach. A shared
+      // exit needs to follow the last of its inputs, not the first.
+      const nextInLane = recoveries.size ? laneRevisits(mainPath, rowOf) : undefined;
       const returningExits = new Map();
       const lastLane = lanes.at(-1);
-      for (const [id, parent] of branchParents) {
-        if (lastLane?.variant !== 'exception' || byId.get(id).lane !== lastLane.id || !spine.has(parent.id)) continue;
+      const anchors = new Map();
+      for (const id of candidates) {
+        const parents = incoming.get(id);
+        if (!parents.length || !parents.every(p => spine.has(p))) continue;
+        const anchor = parents.reduce((a, b) => stepIndex.get(a) > stepIndex.get(b) ? a : b);
+        if (recoveries.has(id)) {
+          // Keep a local terminal beside its last parent. A later visit
+          // to this lane needs a clear column to turn back up.
+          const next = nextInLane.get(anchor);
+          if (next) {
+            if (!beforeStep.has(next)) beforeStep.set(next, []);
+            beforeStep.get(next).push(id);
+            joinRanks.set(id, { anchor, offset: 1 });
+            alignColumns = true;
+          }
+          continue;
+        }
+        if (lastLane?.variant !== 'exception' || byId.get(id).lane !== lastLane.id) continue;
         const links = outgoing.get(id);
         if (links.length !== 1 || links[0].role === 'return') continue;
         const join = links[0].to;
-        const prior = spine.get(join);
-        if (!prior || rowOf(prior.id) > rowOf(join) || stepIndex.get(join) <= stepIndex.get(parent.id)) continue;
+        if (!spine.get(join) || stepIndex.get(join) <= stepIndex.get(anchor)) continue;
+        anchors.set(id, anchor);
         if (!returningExits.has(join)) returningExits.set(join, []);
         returningExits.get(join).push(id);
       }
       for (const [join, exits] of returningExits) {
-        const fork = id => branchParents.get(id).id;
-        if (new Set(exits.map(fork)).size === exits.length) continue;
-        exits.sort((a, b) => stepIndex.get(fork(a)) - stepIndex.get(fork(b)));
+        if (exits.length < 2) continue;
+        const shared = exits.some(id => incoming.get(id).length > 1);
+        if (!shared && (new Set(exits.map(id => anchors.get(id))).size === exits.length
+            || rowOf(spine.get(join).id) > rowOf(join))) continue;
+        // Give the first canonical return the innermost turn on ties.
+        exits.sort((a, b) => stepIndex.get(anchors.get(a)) - stepIndex.get(anchors.get(b))
+          || compareWorkflowEdges(outgoing.get(b)[0], outgoing.get(a)[0]));
         for (const id of exits) {
-          splitHandoffs.add(fork(id));
-          joinRanks.set(id, { anchor: fork(id), offset: 0 });
+          const anchor = anchors.get(id);
+          if (!shared) splitHandoffs.add(anchor);
+          joinRanks.set(id, { anchor, offset: 0 });
           (joinProbe.drops ??= new Set()).add(id);
         }
         // Keep a downward continuation off the join's return ports.
         const next = mainPath[stepIndex.get(join) + 1];
         if (rowOf(next) > rowOf(join)) splitHandoffs.add(next);
-        beforeStep.set(join, exits);
+        beforeStep.set(join, [...(beforeStep.get(join) ?? []), ...exits]);
         (joinProbe.recoveryJoins ??= new Map()).set(join, exits);
       }
     }
@@ -417,9 +465,10 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
     }
     if (joinRanks.size || joinProbe?.drops || joinProbe?.sharedDrops) joinProbe.used = true;
   }
-  // Rank a shared recovery after its parents, before a terminal can
-  // claim its column just because the terminal's edge appeared first.
-  const ordered = joinRanks.size ? [...edges].sort(compareWorkflowEdges) : edges;
+  // Earlier forks claim their side columns first. Break ties canonically
+  // so reversing the declarations cannot displace a shared recovery.
+  const ordered = spine.size && spine.size < nodes.length && !phases.length ? [...edges].sort((a, b) =>
+    (stepIndex.get(a.from) ?? spine.size) - (stepIndex.get(b.from) ?? spine.size) || compareWorkflowEdges(a, b)) : edges;
   const path = beforeStep.size ? mainPath.flatMap(id => [...(beforeStep.get(id) ?? []), id]) : mainPath;
   const order = phases.length || spine.size
     ? new Set([...path, ...(joinProbe?.sharedDrops?.keys() ?? []),
@@ -427,9 +476,6 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
     : dependencyOrder(incoming);
   const buckets = new Map([...phases, undefined].map(phase => [phase, []]));
   for (const id of order) if (byId.has(id)) buckets.get(membership.get(id)).push(id);
-  // A recovery needs to line up with its last source even when this
-  // verified trial started from the regular one-column-per-step grid.
-  const alignColumns = alignHandoffs || Boolean(joinProbe?.sharedDrops);
   let start = 0;
   for (const [phase, members] of buckets) {
     const next = new Map();

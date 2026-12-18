@@ -828,7 +828,10 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const extent = verticalSide ? node.height : node.width;
     const departure = layout.automaticSpacing && verticalSide && node.id === edge.from;
     const recovery = edge.role === 'error' && (layoutFeedback.joinProbe?.recoveryJoins || layoutFeedback.joinProbe?.sharedDrops);
-    const cornerGutter = departure ? (recovery ? HARD_ROUTE_RHYTHM.endpoint : TRACK_PITCH_PX) : 16;
+    // A descending branch can leave beside an incoming arrow. Use the
+    // corner allowance for a dot so the two tracks can sit a full pitch apart.
+    const drop = node.lane !== counterpart.lane && node.cy < counterpart.cy;
+    const cornerGutter = departure ? (recovery || drop ? HARD_ROUTE_RHYTHM.endpoint : TRACK_PITCH_PX) : 16;
     const limit = extent / 2 - cornerGutter;
     const direction = (verticalSide ? counterpart.cy : counterpart.cx) >= center[axis] ? 1 : -1;
     function tryOffset(offset) {

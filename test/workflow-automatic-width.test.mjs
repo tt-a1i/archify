@@ -8,7 +8,7 @@ import { collectAmbiguousCorridors, segmentRectClearance } from '../archify/rend
 import { edgeCaptionBox } from '../archify/renderers/shared/wrapped-lines.mjs';
 import { compileWorkflow } from '../archify/renderers/workflow/workflow-compiler.mjs';
 import {
-  measureChannelCard, measureSemanticCard, workflowCardRows, workflowTextLines,
+  laneHeaderWidth, measureChannelCard, measureSemanticCard, workflowCardRows, workflowTextLines,
 } from '../archify/renderers/workflow/workflow-layout.mjs';
 import { intrinsicWorkflow } from '../archify/renderers/workflow/workflow-migration-geometry.mjs';
 import { migrateWorkflowDocument } from '../archify/migrations/workflow-v2.mjs';
@@ -373,6 +373,19 @@ test('automatic rows share card sizes and keep mixed-script actions intact', () 
   assert.deepEqual(workflow, original);
 });
 
+test('one wide detail does not force short details to wrap or move their icons onto the title row', () => {
+  const workflow = branchedPath(Array(6).fill('queue'), 6, []);
+  for (const edge of workflow.edges) edge.label = '进入队列';
+  const details = ['附带原始校验记录', '根据 Queue 状态决定下一步操作', '核对输入记录状态',
+    '登记进度', '写入当前处理结果', '结束任务'];
+  workflow.nodes.forEach((node, i) => Object.assign(node, { label: '提交记录', sublabel: details[i] }));
+  const { receipt: { nodes, viewBox }, svg } = compileAligned(workflow);
+  assert.ok(viewBox[0] <= 1240);
+  assert.equal(new Set(nodes.map(node => node.height)).size, 1);
+  assert.ok(!svg.includes('data-sigil-anchor'), 'keep the icon beside both rows');
+  for (const detail of details) assert.ok(svg.includes('>' + detail + '</text>'), detail);
+});
+
 test('taller automatic cards center the sigil and every measured text row together', () => {
   const card = measureSemanticCard({ id: 'claim', type: 'backend', label: '认领并写入 PTY', sublabel: 'queued' });
   const lines = workflowTextLines(card, 'title');
@@ -468,6 +481,51 @@ function assertTrackSpacing(first, second, minimum = 14) {
     }
   }
 }
+
+test('a drop past a busy lane uses the open left port instead of hooking under the destination', () => {
+  const workflow = branchedPath(['in', 'in', 'work', 'out', 'in'], 3, [[1, 3], [1, 4]]);
+  const { receipt: { nodes, edges } } = compileSuccessfully(workflow);
+  const target = nodes.find(node => node.id === 'n3');
+  const { points } = edges.find(edge => edge.to === target.id);
+  assert.equal(points.at(-1)[0], target.x);
+  assert.ok(points.every(([, y]) => y <= target.y + target.height));
+  assertPortSpacing(edges, 'n1');
+});
+
+test('a main handoff can pass an intervening row of branches inside the lane walls', () => {
+  const workflow = branchedPath(['a', 'a', 'b', 'b', 'd', 'd', 'c', 'c', 'c'], 6, [[1, 6], [6, 7], [6, 8]]);
+  workflow.lanes.sort((a, b) => a.id.localeCompare(b.id));
+  const { svg, receipt: { edges } } = compileAligned(workflow);
+  const { points } = edges.find(edge => edge.to === 'n4');
+  const [, source, middle, target] = laneFrames(svg);
+  assert.ok(points.every(([x, y]) => x >= middle.left + 16 && x <= middle.right - 16
+    && y >= source.top && y <= target.bottom));
+});
+
+test('a straight handoff blocking the upper arch leaves an inset lower track for the skip and its label', () => {
+  const workflow = branchedPath(['a', 'b', 'b', 'a', 'b', 'b'], 5, [[1, 5]]);
+  workflow.edges.at(-1).label = 'retry';
+  const { svg, receipt: { edges, labels } } = compileAligned(workflow);
+  const { bottom } = laneFrames(svg).at(-1);
+  const { points } = edges.find(edge => edge.to === 'n5');
+  assert.ok(points.every(([, y]) => y <= bottom - 16));
+  assert.ok(captionBounds(labels.find(label => label.label === 'retry')).bottom <= bottom - 8);
+});
+
+test('a shared terminal stays before a later lane visit and leaves the upward handoff clear', () => {
+  const workflow = branchedPath(['ui', 'ui', 'queue', 'queue', 'data', 'data', 'queue', 'ui', 'queue'],
+    8, [[1, 4], [2, 8], [3, 8]]);
+  const { svg, receipt: { nodes, edges } } = compileAligned(workflow);
+  const card = id => nodes.find(node => node.id === id);
+  assert.ok(card('n8').x + card('n8').width < card('n6').x);
+  const { points } = edges.find(edge => edge.to === 'n7');
+  assert.equal(points.length, 2);
+  const { right } = laneFrames(svg)[0];
+  assert.ok(points.every(([x]) => x <= right - 16));
+  const skip = edges.find(edge => edge.from === 'n1' && edge.to === 'n4');
+  assert.equal(skip.points.at(-1)[0], card('n4').x);
+  assertPortSpacing(edges, 'n1');
+});
 
 test('both handoffs from a fork to two workers returning to separate outcomes stay local', () => {
   const workflow = branchedPath(['desk', 'work', 'desk', 'work', 'desk'], 3, [[0, 3], [3, 4]]);
@@ -625,6 +683,45 @@ test('sibling failures and an earlier cancellation rejoin without wrapping aroun
   }
 });
 
+test('an exit shared by consecutive steps and its sibling return inside the exception lane', () => {
+  // The sibling may leave from the same fork or an earlier step.
+  for (const fork of [3, 2]) {
+    const workflow = branchedPath(['in', 'gate', 'gate', 'work', 'work', 'gate', 'in', 'ex', 'ex'],
+      7, [[fork, 7], [3, 8], [4, 8], [7, 5], [8, 5]]);
+    workflow.lanes.at(-1).variant = 'exception';
+    for (const edge of workflow.edges.slice(6, 9)) Object.assign(edge, { role: 'error', variant: 'security' });
+    const { svg, receipt: { edges, nodes } } = compileAligned(workflow);
+    const { left, right, bottom } = laneFrames(svg).at(-1);
+    const join = nodes.find(node => node.id === 'n5');
+    const returns = edges.filter(edge => edge.from === 'n7' || edge.from === 'n8');
+    assert.equal(returns.length, 2);
+    for (const { from, points } of returns) {
+      assert.ok(points.every(([x, y]) => x >= left + 16 && x <= right - 16
+        && y >= join.y + join.height && y <= bottom - 16), from);
+    }
+    assertTrackSpacing(returns[0].points, returns[1].points, 16);
+    assertPortSpacing(edges, join.id);
+  }
+});
+
+test('left-hand tracks clear the headings they pass on both stepped and rescue rails', () => {
+  const workflow = branchedPath(['a', 'work', 'data', 'done'], 4, []);
+  workflow.lanes[1].label = '核对候选数据';
+  for (const layoutFeedback of [{ channels: true, stepped: true }, { rescue: true }]) {
+    const { ok, svg, receipt, diagnostics } = compileWorkflow({ workflow, twoDimensional: true, layoutFeedback });
+    assert.ok(ok, JSON.stringify(diagnostics));
+    const frames = laneFrames(svg);
+    for (const [i, lane] of workflow.lanes.entries()) {
+      const heading = { x: frames[i].left + 14, y: frames[i].top + 12, width: laneHeaderWidth(lane, i), height: 14 };
+      for (const { points } of receipt.edges) {
+        for (const [j, end] of points.slice(1).entries()) {
+          assert.ok(segmentRectClearance({ start: points[j], end }, heading) >= 8, lane.id);
+        }
+      }
+    }
+  }
+});
+
 function recoveryWithAlternatives() {
   const workflow = branchedPath(['in', 'in', 'work', 'work', 'work', 'out', 'out', 'alt', 'alt', 'ex', 'ex'],
     7, [[2, 7], [7, 4], [3, 8], [8, 4], [2, 9], [3, 9], [4, 9], [9, 5], [5, 10]]);
@@ -658,6 +755,61 @@ test('three failures share a recovery without wrapping under its outgoing return
   const result = compileAligned({ ...workflow, edges: [...workflow.edges].reverse() });
   assertInteriorArrivals(result, 'n9', 3);
   for (const id of ['n2', 'n3', 'n4', 'n5']) assertPortSpacing(result.receipt.edges, id);
+});
+
+test('a local diamond leaves the final drop and the shared recovery return in a compact grid', () => {
+  const workflow = branchedPath(['in', 'gate', 'work', 'work', 'work', 'gate', 'gate', 'work', 'ex', 'ex'],
+    7, [[3, 7], [7, 4], [2, 8], [4, 8], [8, 5], [5, 9]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  for (const edge of workflow.edges.filter(e => e.to === 'n8' || e.to === 'n9')) {
+    Object.assign(edge, { role: 'error', variant: 'security' });
+  }
+  const result = compileAligned(workflow);
+  assertInteriorArrivals(result, 'n8', 2);
+  const { nodes, edges, viewBox } = result.receipt;
+  const card = id => nodes.find(node => node.id === id);
+  assert.ok(card('n3').col < card('n7').col && card('n7').col < card('n4').col);
+  assert.equal(card('n4').col, card('n8').col);
+  assert.equal(new Set(nodes.map(node => node.height)).size, 1);
+  assert.ok(viewBox[0] <= 1240 && viewBox[1] < 700);
+  const { left, right, bottom } = laneFrames(result.svg).at(-1);
+  for (const { points } of edges) {
+    assert.ok(points.every(([x, y]) => x >= left + 16 && x <= right - 16 && y <= bottom - 16));
+  }
+  assertPortSpacing(edges, 'n5');
+  const reversed = compileAligned({
+    ...workflow, edges: [...workflow.edges].reverse(), nodes: [...workflow.nodes].reverse(),
+  });
+  assert.deepEqual(reversed.receipt.nodes, nodes);
+  assert.deepEqual(reversed.receipt.edges, edges);
+  assert.ok(migrateWorkflowDocument(workflow).ok);
+});
+
+test('a recovery in the last column can climb past a card without hugging the right wall', () => {
+  const workflow = branchedPath(['in', 'gate', 'work', 'work', 'work', 'gate', 'work', 'ex'],
+    6, [[3, 6], [6, 4], [2, 7], [4, 7], [7, 5]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  for (const edge of workflow.edges.filter(e => e.to === 'n7')) Object.assign(edge, { role: 'error', variant: 'security' });
+  const { svg, receipt: { edges } } = compileAligned(workflow);
+  const { right } = laneFrames(svg).at(-1);
+  const { points } = edges.find(edge => edge.from === 'n7');
+  assert.ok(verticals(points).every(track => track.x <= right - 16));
+});
+
+test('an exhausted shared-recovery trial leaves the ordinary aligned grid its full routing budget', () => {
+  // The rising shortcut competes with three consecutive drops. The speculative
+  // placement exhausts seven attempts, but the ordinary grid can route it.
+  const workflow = branchedPath(['desk', 'desk', 'work', 'work', 'work', 'desk', 'desk', 'alt', 'ex', 'ex'],
+    7, [[2, 7], [7, 4], [2, 8], [3, 8], [4, 8], [8, 5], [5, 9]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  for (const edge of workflow.edges.filter(e => e.to === 'n8' || e.to === 'n9')) {
+    Object.assign(edge, { role: 'error', variant: 'security' });
+  }
+  const { receipt } = compileAligned(workflow);
+  assert.equal(receipt.edges.length, workflow.edges.length);
+  const col = id => receipt.nodes.find(node => node.id === id).col;
+  assert.equal(col('n1'), col('n2'), 'preserve the aligned handoff');
+  assert.equal(col('n2'), col('n7'), 'the ordinary grid keeps the alternative under its fork');
 });
 
 test('a long upward branch clears unrelated first-lane cards', () => {

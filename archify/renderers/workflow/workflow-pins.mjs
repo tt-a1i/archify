@@ -768,7 +768,7 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
         for (const edge of returns) pathFor(edge);
       }
     }
-    for (const [target, { sources, branches }] of layoutFeedback.joinProbe?.sharedDrops ?? []) {
+    for (const [target, { sources, branches, local }] of layoutFeedback.joinProbe?.sharedDrops ?? []) {
       // An upward alternative has to get past the shorter drops. Route
       // the inside branch first, then nest the failures from left to right.
       const rising = workflow.edges.filter(e => e.to === sources.at(-1) && branches.includes(e.from));
@@ -777,6 +777,9 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
       const arrivals = workflow.edges.filter(e => e.to === target);
       arrivals.sort((a, b) => nodes.get(a.from).cx - nodes.get(b.from).cx);
       for (const edge of arrivals) pathFor(edge);
+      // Reserve the inside turn back past the diamond before a later
+      // terminal drop can take its port on the join.
+      if (local) for (const edge of workflow.edges) if (edge.from === target) pathFor(edge);
     }
     // Nest the short exits next to the stack before longer branches take
     // their only clear approach. When nesting right-hand wraps, reserve

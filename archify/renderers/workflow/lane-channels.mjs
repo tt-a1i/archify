@@ -13,6 +13,21 @@ export function channelStation(edge, units) {
   return { parts, height, width: Math.max(measured, height * 2, parts.length > 1 ? 96 : 0) };
 }
 
+// A vertical rail crosses the heading of each lane it enters. Reserve
+// that space before distributing the spare width over the staircase.
+export function leftChannelExtent({ nodes, lanes }, channels, extent) {
+  const laneOf = new Map(nodes.map(node => [node.id, node.lane]));
+  let distance = 0;
+  for (const [edge, track] of channels) {
+    if (track.sign < 0 && !track.across && laneOf.get(edge.from) !== laneOf.get(edge.to)) {
+      distance = Math.max(distance, track.distance);
+    }
+  }
+  if (!distance) return extent;
+  const heading = Math.max(...lanes.map(laneHeaderWidth).slice(1));
+  return Math.max(extent, distance + 14 + Math.ceil(heading) + LANE_LABEL_GAP);
+}
+
 // After folding, logical ranks no longer determine horizontal positions.
 // Keep an ordered phase key and label the start of each run in its lane.
 export function phaseKey(phases, columns, left) {
@@ -37,8 +52,7 @@ export function laneChannels(workflow, layout, paired = false, stepped = false) 
   const { cardWidth, extents, channels, gap = 0 } = paired
     ? pairedChannels(banks, workflow.edges, measure)
     : sideChannels(workflow.nodes, workflow.edges, measure);
-  // Titles already occupy a separate row. Only reserve extra width
-  // when the title is wider than the entire routing grid.
+  extents[0] = leftChannelExtent(workflow, channels, extents[0]);
   const spine = stepped ? workflow.mainPath : [];
   const available = SUBLABEL_CANVAS_LIMIT - layout.laneX - 16 - extents[0] - extents[1] - cardWidth;
   const pitch = spine.length > 1 ? Math.max(0, Math.min(72, Math.floor(available / (spine.length - 1)))) : 0;
