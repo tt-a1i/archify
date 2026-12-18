@@ -421,6 +421,35 @@ test('a five-way split retains its baseline height when growing would cross a pe
   }
 });
 
+test('a five-way split retries wide spacing when compact ports crowd captions beside a pinned downstream inlet', () => {
+  const workers = ['w0', 'w1', 'w2', 'w3', 'w4'];
+  const dataflow = {
+    meta: { title: 'Five-way split pinned inlet' },
+    stages: [{ label: 'Input' }, { label: 'Workers' }, { label: 'Output' }],
+    nodes: [
+      { id: 'fork', stage: 0, row: 3, label: 'Fork', type: 'service' },
+      ...workers.map((id, row) => ({ id, stage: 1, row, label: `Worker ${row}`, type: 'service' })),
+      { id: 'join', stage: 2, row: 2, label: 'Join', type: 'service' },
+    ],
+    flows: [
+      ...workers.map(id => ({ from: 'fork', to: id, label: 'Submit daily change requests' })),
+      ...workers.map((id, row) => ({
+        from: id, to: 'join', label: 'Submit daily change requests', ...(row === 2 ? { toSide: 'left' } : {}),
+      })),
+    ],
+  };
+  const svg = compileDataflow({
+    dataflow,
+    qualityProfile: 'showcase',
+    verifyRenderedSvg: candidate => checkRenderOutputHtml(candidate).ok,
+  });
+  const checked = checkRenderOutputHtml(svg);
+  assert.equal(checked.ok, true);
+  assert.equal(checked.composition.metrics.properCrossings, 0);
+  const fork = layoutReportFromSvg(svg, 'dataflow').nodes.find(node => node.id === 'fork');
+  assert.ok(fork.height >= 2 * 16 + 4 * 14);
+});
+
 test('showcase uses spare space for readable titles, context and captions without widening the route', () => {
   const diagram = structuredClone(fixture);
   delete diagram.meta.viewBox;
