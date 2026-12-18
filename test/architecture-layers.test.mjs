@@ -856,6 +856,67 @@ function assertForwardPath(cards, path) {
   }
 }
 
+test('independent source frames share the approach to a service tier and leave space for loose sinks', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, connections, boundaries: [clients, services, stores, inputs] } = await compactEntry(t, [
+    ['frontend', ['portal', 'viewer', 'stream', 'detail'], 'Clients'],
+    ['backend', ['gateway', 'search', 'render', 'import'], 'Services'],
+    ['database', ['cache', 'index'], 'Stores'], ['external', ['catalog', 'feed'], 'Inputs'],
+    ['external', ['preview']],
+  ], [
+    ['portal', 'viewer', main], ['portal', 'stream', main], ['viewer', 'detail'],
+    ['viewer', 'gateway'], ['stream', 'gateway', main], ['detail', 'gateway'],
+    ['gateway', 'render'], ['render', 'preview'], ['gateway', 'search', main],
+    ['catalog', 'search'], ['feed', 'import'], ['import', 'cache'],
+    ['search', 'index'], ['search', 'cache', main],
+  ]);
+  assert.ok(inputs.y < clients.y + clients.height && clients.y < inputs.y + inputs.height);
+  assert.ok(inputs.y + inputs.height <= services.y);
+  for (const { from, points } of connections) {
+    if (!inputs.wraps.includes(from)) continue;
+    assert.equal(points.length, 2);
+    assert.ok(points[1][1] - points[0][1] <= cards[from].width);
+  }
+  assert.ok(cards.preview.y >= stores.y && cards.preview.y + cards.preview.height <= stores.y + stores.height);
+  assertForwardPath(cards, ['portal', 'stream', 'gateway', 'search', 'cache']);
+});
+
+test('a highlighted fork keeps its entry on the left and the publishing path facing its destinations', async t => {
+  const main = { variant: 'emphasis' };
+  const destinations = ['east', 'west', 'north'];
+  const path = ['editor', 'load', 'draft', 'check', 'publish'];
+  const { cards, components, connections, labels, boundaries: [targets, records] } = await compactEntry(t, [
+    ['frontend', ['editor']], ['backend', [...path.slice(1), 'catalog']],
+    ['external', destinations, 'Destinations'], ['database', ['log', 'state'], 'Records'],
+  ], [
+    ...path.slice(1).map((id, i) => [path[i], id, main]),
+    ['load', 'catalog', main], ['catalog', 'state'], ['publish', 'state', main], ['publish', 'log'],
+    ...destinations.map(id => ['publish', id, main]),
+  ]);
+  assert.equal(cards.editor.x, Math.min(...components.map(c => c.x)));
+  assertForwardPath(cards, path);
+  assert.ok(path.slice(1).every((id, i) => cards[id].x >= cards[path[i]].x));
+  assert.ok(targets.x > cards.publish.x + cards.publish.width);
+  const write = labels[connections.findIndex(e => e.from === 'publish' && e.to === 'state')];
+  assert.ok(!rectsOverlap(write, records, 12));
+});
+
+test('a private leaf and an external relay can flank a service frame without crossing their routes', async t => {
+  const main = { variant: 'emphasis' };
+  const { components, cards, boundaries: [runtime] } = await compactEntry(t, [
+    ['external', ['batch', 'export', 'worker']], ['frontend', ['board']],
+    ['backend', ['edit', 'run', 'local', 'remote', 'updates'], 'Runtime'], ['database', ['archive']],
+  ], [
+    ['board', 'edit', main], ['edit', 'archive', main], ['edit', 'export'],
+    ['board', 'run', main], ['batch', 'run'], ['run', 'local', main], ['run', 'remote'],
+    ['remote', 'worker'], ['edit', 'updates'], ['archive', 'updates'],
+    ['local', 'updates'], ['remote', 'updates'], ['updates', 'board'],
+  ]);
+  assert.ok(new Set(components.map(c => c.y + c.height / 2)).size <= 3);
+  assert.ok(cards.board.x < runtime.x);
+  assert.ok(cards.export.x < runtime.x && runtime.x + runtime.width < cards.archive.x);
+});
+
 test('a shared side service and settings source fit beside a multi-row processing frame', async t => {
   const main = { variant: 'emphasis' };
   const { cards, components } = await compactEntry(t, [
