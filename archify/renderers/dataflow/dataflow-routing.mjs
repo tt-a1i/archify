@@ -6,14 +6,14 @@ import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { splitVerticalReturns } from './return-routing.mjs';
 import { centerFanStages, reserveVerticalGaps, spreadIncoming } from './incoming-fans.mjs';
 import { alignLanePorts, laneVia } from './ordered-lanes.mjs';
-import { flowStrokeWidth, layout, stageGap, captionRail, hasLabelGutters, diagramAreaTop, nodeGap, rowTops, portSpan } from './dataflow-layout.mjs';
+import { flowStrokeWidth, layout, stageGap, captionRail, hasLabelGutters, diagramAreaTop, nodeGap, rowTops, portPitch, portSpan } from './dataflow-layout.mjs';
 
 const ENDPOINT_STUB = 24;
 const RETURN_GAP = 20;
 
 export function createDataflowRouting({
   dataflow, nodes, viewBox, automaticShowcase, automaticTracks, probe, outside, compareTies, verticalPairs,
-  automaticSourceSides, stageFrame, trackMode, channels, lanes, splitCorners, exchanges, turn, returns, fans, wideSplits,
+  automaticSourceSides, stageFrame, trackMode, channels, lanes, splitCorners, exchanges, turn, returns, fans, wideSplits, wideInlet,
 }) {
     const refitting = hasLabelGutters();
     // A bypass leaves the card inset before it reaches the stage border.
@@ -37,6 +37,10 @@ export function createDataflowRouting({
     // another 4px beyond its mask for a branch on the same face.
     const captionSpace = 5 + layout.labelH + 4;
     const portSpacing = 18;
+    // A row channel frees one receiver. The other still has two incoming
+    // chevrons, so reserve their full pitch on both sides of the inlet.
+    const inletPitch = wideInlet && Math.max(...wideInlet.map(f => portPitch(flowStrokeWidth(f), true)));
+    const inletSpacing = id => wideInlet?.some(f => f.from === id || f.to === id) ? inletPitch : 0;
     const returnHeight = 2 * (16 + captionSpace + (returns ? portSpacing / 2 : 0));
     const returnFaces = [];
     const denseFans = new Map();
@@ -79,8 +83,8 @@ export function createDataflowRouting({
         // keep their passing baseline if shifted ports introduce a crossing.
         const splitHeight = Math.max(0, ...Object.values(sides).map(items =>
           !items.some(item => item.incoming) && items.length >= 5 ? portSpan(items, layout.trackGap) : 0));
-        const desired = Math.max(node.height, wideSplits ? splitHeight : 0, ...Object.values(sides).map(items =>
-          items.some(item => item.incoming) ? portSpan(items) : 0));
+        const desired = Math.max(node.height, 2 * layout.portInset + inletSpacing(node.id), wideSplits ? splitHeight : 0,
+          ...Object.values(sides).map(items => items.some(item => item.incoming) ? portSpan(items) : 0));
         const neighbours = originalBoxes.filter(other => other.id !== node.id
           && other.x < node.x + node.width + nodeGap && other.x + other.width + nodeGap > node.x);
         const limit = Math.min(rowBudget,
@@ -309,7 +313,9 @@ export function createDataflowRouting({
       compareTies: compareTies ?? stackOrder,
       // A returning branch can share a side with an incoming arrow.
       // Separate their dot and arrowhead without moving unrelated ports.
-      spacingFor: outside && ((a, b) => a === outside.flow || b === outside.flow ? captionSpace : portSpacing),
+      spacingFor: (outside || wideInlet) && ((a, b) => Math.max(
+        a === outside?.flow || b === outside?.flow ? captionSpace : portSpacing,
+        inletSpacing(a.from === b.from || a.from === b.to ? a.from : a.to))),
       orderFor(flow, end, side) {
         if (lanes?.has(flow)) return lanes.get(flow)[end];
         if (outside?.flow === flow && outside.sides && !outside.inner) return Infinity;
@@ -370,6 +376,9 @@ export function createDataflowRouting({
         const sortedSkip = separateTracks && Math.abs(from.stage - to.stage) > 1 && !hasPinnedFlowGeometry(flow);
         const slotGap = sortedSkip ? 10 : refitting ? layout.trackGap : portSpacing;
         const aligned = alignAutomaticFacingPorts(flow, from, to, start, end, fromSide, toSide, ports, {
+          // A wider receiving slot may sit beyond the usual bridge limit.
+          // Let its free source align, keeping both corner and port checks.
+          maxDelta: ports?.to && from.row === to.row && inletSpacing(to.id) > portSpacing ? inletPitch : undefined,
           accept: points => {
             if ([...nodes.values()].some(node => node.id !== from.id && node.id !== to.id
                 && segmentIntersectsRect({ start: points[0], end: points[1] }, node, 2))) return false;

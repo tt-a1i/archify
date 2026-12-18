@@ -100,11 +100,10 @@ function grazesCard(flow, points, boxes) {
 // A distant stack may need an intermediate row that a sparse stage
 // only traverses. Keep logical rows and aligned runs intact. Tighten
 // the physical spacing only for a bottom card reached entirely from
-// above the gap, never across a through lane or an absolute pin.
+// above the gap. An authored row pins its slot in the original grid.
 export function compactStageTops({ nodes, flows, stages }, { boxes, routes, crossings }) {
-  const pinned = nodes.filter(n => n.row !== undefined).length;
   if (crossings || columns.getStore() || !stages?.length || flows.some(hasPinnedFlowGeometry)
-    || (pinned && pinned !== nodes.length)) return;
+    || nodes.some(node => node.row !== undefined)) return;
   const stacks = stages.map(() => []);
   const ranks = new Map();
   const peers = new Map();
@@ -153,7 +152,9 @@ export function compactStageTops({ nodes, flows, stages }, { boxes, routes, cros
 // Keep the regular column pitch for short captions. In a crowded gap
 // reserve the full pill plus air on both sides of the stage borders.
 // The card inset also clears the port dot and the six-unit chevron.
-export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width, height }, outside, compile, { force = false, lanes, tops } = {}) {
+export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width, height }, outside, compile, {
+  force = false, lanes, tops, gutter = 0,
+} = {}) {
   const { nodes, stages, flows } = dataflow;
   if (hasLabelGutters() || dataflow.meta?.viewBox || !stages?.length
     || nodes.some(n => n.width !== undefined || n.height !== undefined || n.yOffset !== undefined)
@@ -248,7 +249,7 @@ export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width,
   for (let i = 1; i < sizes.length; i++) {
     const a = sizes[i - 1], b = sizes[i];
     const halfWidths = (a.width + b.width) / 2;
-    const minGutter = Math.max(layout.colGap - (lanes ? layout.stageW : halfWidths), space?.gutter ?? 0);
+    const minGutter = Math.max(layout.colGap - (lanes ? layout.stageW : halfWidths), space?.gutter ?? 0, gutter);
     reserveCaptionRails(a, i - 1, boxes, outside, minGutter);
     b.center = a.center + halfWidths + Math.max(a.gutter, minGutter);
     for (const [flow, offset] of a.rails) {
@@ -298,9 +299,10 @@ export function shortVertical(flow, points, height) {
   return shaft - height < 2 * layout.trackGap;
 }
 
+export const portPitch = (width, incoming) => Math.ceil(width * (incoming ? 7 : 1)) + 2;
+
 export function portSpan(items, minimumPitch = 0) {
-  const widest = Math.max(0, ...items.map(item => item.width * (item.incoming ? 7 : 1)));
-  const pitch = Math.min(18, Math.max(minimumPitch, Math.ceil(widest) + 2));
+  const pitch = Math.min(18, Math.max(minimumPitch, ...items.map(item => portPitch(item.width, item.incoming))));
   return 2 * layout.portInset + Math.max(0, items.length - 1) * pitch;
 }
 

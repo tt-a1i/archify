@@ -8,19 +8,32 @@ const pipelineRows = 3;
 // Keep the layout search independent of declaration order. Start with
 // real sources. When a feedback loop reaches every source, use the
 // highlighted path to distinguish a caller from its downstream peers.
-export function flowOrder(arch) {
+export function layeredGraph(arch, { offsets }) {
   const main = arch.connections.filter(edge => edge.variant === 'emphasis');
-  if (!arch.boundaries?.length || !main.length) return arch;
+  if (offsets || !arch.boundaries?.length || !main.length) {
+    return { graph: architectureGraph(arch), connections: arch.connections };
+  }
+  function ordered(components) {
+    const connections = connectionPlan({ ...arch, components }, arch.connections, true).map(p => p.relation);
+    return { graph: architectureGraph({ ...arch, components, connections }), connections };
+  }
+  const ranked = arch.boundaries.length > 1 && entryComponents(arch);
+  if (ranked) {
+    const plan = ordered(ranked);
+    const entry = frameEntry(plan.graph);
+    if (!entry?.pipeline) return { ...plan, entry };
+    // Sibling frames may not fit beside the pipeline. Keep its ordering
+    // only if the same graph yields usable ranks, and reuse those ranks.
+    const ranks = pipelineRanks(plan.graph, entry, wideEntryLanes);
+    if (ranks) return { ...plan, entry: { ...entry, ranks } };
+  }
   const incoming = new Set(arch.connections.map(e => e.to));
   const starts = new Set(arch.connections.map(e => e.from).filter(id => !incoming.has(id)));
   if (!starts.size) for (const { from } of main) {
     if (!main.some(e => e.to === from)) starts.add(from);
   }
-  const ranked = arch.boundaries.length > 1 && entryComponents(arch);
-  const components = ranked || [...arch.components].sort((a, b) =>
-    starts.has(b.id) - starts.has(a.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const connections = connectionPlan({ ...arch, components }, arch.connections, true).map(p => p.relation);
-  return { ...arch, components, connections };
+  return ordered([...arch.components].sort((a, b) =>
+    starts.has(b.id) - starts.has(a.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
 }
 
 // A frame occupies consecutive ranks. Unframed callers and dependencies can
@@ -764,10 +777,9 @@ function pipelineRanks(graph, { start, peer, pipeline }, lanes) {
 
 // Keep the inlet fixed while exchanging the other cards. A centered
 // frame may leave holes, but none of them can hold a foreign card.
-export function frameEntryRanks(graph) {
-  const entry = frameEntry(graph);
+export function frameEntryRanks(graph, entry) {
   if (!entry) return [];
-  if (entry.pipeline) return [['pipeline', pipelineRanks(graph, entry, wideEntryLanes), { pitch: 72 }]];
+  if (entry.pipeline) return [['pipeline', entry.ranks, { pitch: 72 }]];
   const { nodes, main } = graph;
   const { start, clients, gateway, path, side, inlet, terminal, subscribers } = entry;
   const separate = separateFrames(nodes);

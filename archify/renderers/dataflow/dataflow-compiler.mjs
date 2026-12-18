@@ -6,7 +6,7 @@ import { assignMissingStageRows, captionLines, compactStageTops, layout, layoutF
 
 import { createDataflowRepairs, nodeEditPreservesLabels } from './dataflow-repairs.mjs';
 import { createDataflowRouting } from './dataflow-routing.mjs';
-import { crossingChannel, crowdedExchanges, detachedFlowLabels, diagonalExchange, interRowChannels, terminalChannel, verticalExchanges, verticalReturnPlans } from './dataflow-tracks.mjs';
+import { crossingChannel, crowdedExchanges, detachedFlowLabels, diagonalExchange, inletShaftClearance, interRowChannels, terminalChannel, verticalExchanges, verticalReturnPlans } from './dataflow-tracks.mjs';
 import { createDataflowValidation } from './dataflow-validation.mjs';
 import { flowLabelSize } from './label-capacity.mjs';
 import { createDataflowLabels } from './dataflow-labels.mjs';
@@ -141,6 +141,10 @@ function preservesRouting(before, after, { outside, compareRows, inletPair, tops
   const sameInlet = after?.crossings === 1 && inletPair?.every(flow => after.crossedFlows.has(flow));
   if (!after || (after.crossings > before.crossings && !sameInlet)
     || after.mergedTurns > before.mergedTurns || after.touchingTurns > before.touchingTurns) return false;
+  if (before.crowdedInlet && before.roundedDiagonals.length === 2) {
+    const [a, b] = before.roundedDiagonals;
+    if (inletShaftClearance(a, after.routes.get(a).points, b, after.routes.get(b).points)) return false;
+  }
   // A tighter stack or a reserved track must clear the existing grid
   // without adding height or forcing a new caption break.
   const stack = tops || outside?.internal;
@@ -156,6 +160,9 @@ function preservesRouting(before, after, { outside, compareRows, inletPair, tops
   const stillCrossed = after.crossings > 0 && after.crossings === before.crossings;
   const obstacles = [...after.boxes.values()];
   for (const [flow, path] of after.routes) {
+    // A crossover should leave both sources free to skip a stage
+    // without a four-turn detour through the other inlet captions.
+    if (sameInlet && before.crowdedInlet && path.bends > 2 && inletPair.some(f => f.from === flow.from)) return false;
     // A wrapped heading can occupy the spare row above a terminal pair.
     if (outside?.inner && (flow === outside.flow || flow === outside.onward)) {
       const bottom = Math.max(after.headingBottom(flow.from), after.headingBottom(flow.to));
@@ -222,16 +229,28 @@ function completeScene(options, verified) {
     if (before.hasDenseSplit) refits.unshift({ wideSplits: true });
     const compact = !bypass && compactStageTops(options.dataflow, before);
     if (compact) refits.unshift({ tops: compact });
-    if (!before.crossings && before.roundedDiagonals.length === 2) refits.push({ inletPair: before.roundedDiagonals });
+    const pair = before.roundedDiagonals;
+    if (pair.length === 2 && before.crowdedInlet) {
+      // The diagonals compete for one row channel. Try them top to bottom
+      // before reserving one padded card's width for the bypass captions.
+      const order = [...pair].sort((a, b) => before.boxes.get(a.from).cy - before.boxes.get(b.from).cy);
+      for (const diagonal of order) refits.push({ diagonals: [diagonal], currentWidth: true });
+      for (const diagonal of order) refits.push({ diagonals: [diagonal], wideInlet: pair });
+    } else if (pair.length === 2 && !before.crossings) {
+      refits.push({ diagonals: pair });
+    }
     // If the outer approach fails, still try the ordinary caption gutters.
     for (const outside of bypass?.inner || bypass?.internal ? [bypass, undefined] : [bypass]) {
-      for (const { tops, ...refit } of refits) {
+      for (const { tops, currentWidth, ...refit } of refits) {
         try {
-          const roomy = withLabelGutters(options.dataflow, before, outside, () =>
-            withIsolatedDiagnosticRecording(() => before.refit(outside, refit)), { tops, force: refit.wideSplits || Boolean(refit.inletPair) });
+          const build = () => withIsolatedDiagnosticRecording(() => before.refit(outside, refit));
+          const inletPair = refit.diagonals && pair;
+          const gutter = refit.wideInlet ? layout.nodeW + 2 * layout.cardInset : 0;
+          const roomy = currentWidth ? build() : withLabelGutters(options.dataflow, before, outside, build,
+            { tops, gutter, force: refit.wideSplits || Boolean(inletPair) });
           // A refit must clear the elbows even without an artifact verifier.
-          if (roomy?.routing?.renderRoundedCrossovers) continue;
-          if (preservesRouting(before, roomy?.routing, { outside, tops, inletPair: refit.inletPair })
+          if (roomy?.routing?.renderRoundedCrossovers || roomy?.routing?.crowdedInlet) continue;
+          if (preservesRouting(before, roomy?.routing, { outside, tops, inletPair })
             && (!scene.svg.includes(' data-legend=""') || roomy.svg.includes(' data-legend=""'))
             && verified(roomy)) return roomy;
         } catch (error) {
@@ -239,8 +258,7 @@ function completeScene(options, verified) {
         }
       }
     }
-    // No clear bypass or usable channel. Give both automatic diagonals
-    // the same crossover halos as an ordinary grid intersection.
+    // A halo alone would cover a crowded inlet's neighbouring shaft.
     if (before.renderRoundedCrossovers && !before.crowdedInlet) {
       const resolved = { ...scene, svg: before.renderRoundedCrossovers() };
       if (verified(resolved)) return resolved;
@@ -690,7 +708,8 @@ function compileAtRows(input, geometry, compareRows = false) {
 
     if (portPlan === 'rebalance' && !automaticSourceSides.size) return null;
     const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, automaticTracks, probe, outside, compareTies, verticalPairs,
-      automaticSourceSides, stageFrame, trackMode: portPlan, channels, lanes, splitCorners, exchanges, turn, returns, fans, wideSplits });
+      automaticSourceSides, stageFrame, trackMode: portPlan, channels, lanes, splitCorners, exchanges, turn, returns, fans, wideSplits,
+      wideInlet: input.wideInlet });
     if (capture) capture.hasDenseSplit = routing.hasDenseSplit;
     const {
       pathFor, flowSides, automaticPorts, pathCache, routable, related, crossingSegments,
@@ -761,7 +780,7 @@ function compileAtRows(input, geometry, compareRows = false) {
       const { flow, side, baseline } = probe;
       capture.sideBypass = side === 'left' || side === 'right' ? { flow, side, internal: true } : baseline.sideBypass;
     }
-    capture.refit = (outside, { inletPair, ...extra } = {}) => {
+    capture.refit = (outside, { diagonals, ...extra } = {}) => {
       let initialPlan = portPlan;
       // A later gap repair may share the target of a side bypass.
       // Keep its terminal faces while the new gutters move its riser.
@@ -769,11 +788,11 @@ function compileAtRows(input, geometry, compareRows = false) {
         && ['top', 'bottom'].includes(probe.sides?.fromSide) && ['left', 'right'].includes(probe.sides.toSide)) {
         initialPlan = { ...portPlan, channels: new Map(portPlan.channels).set(probe.flow, probe.sides) };
       }
-      if (inletPair) {
+      if (diagonals) {
         const options = interRowChannels(dataflow, capture, {
-          previous: portPlan.channels, inletPair: capture.crowdedInlet ? inletPair : undefined,
+          previous: portPlan.channels, inletPair: capture.crowdedInlet ? diagonals : undefined,
         });
-        const diagonal = inletPair.find(flow => options.has(flow) && !portPlan.channels?.has(flow));
+        const diagonal = diagonals.find(flow => options.has(flow) && !portPlan.channels?.has(flow));
         if (!diagonal) return;
         const channels = new Map(portPlan.channels).set(diagonal, options.get(diagonal));
         initialPlan = { ...portPlan, mode: 'separate', channels };
