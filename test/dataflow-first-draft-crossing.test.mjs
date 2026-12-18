@@ -183,20 +183,27 @@ test('two sources feeding both nodes in the next stage can use a spare row witho
   }
 });
 
-test('an initial bypass falls back when the last line of a wrapped heading needs the track', () => {
+test('a bypass falls back when the last line of a wrapped heading needs the track', () => {
   const heading = Array.from({ length: 10 }, (_, i) => `StageWord${i}`).join(' ');
   const nodes = [['web', 0], ['app', 0], ['save', 1], ['auth', 1], ['db', 2]];
   const edges = [['web', 'save', 'Draft'], ['app', 'save', 'Values'], ['app', 'auth', 'Key'],
     ['web', 'auth', 'Session'], ['save', 'db', 'Records']];
-  const svg = gridSvg(nodes, edges, [heading, 'Process', 'Store'], candidate => checkRenderOutputHtml(candidate).ok);
-  const title = svg.match(/<text [^>]*class="t-heading"[^>]*>(.*?)<\/text>/u);
-  assert.equal(title[1].replace(/<[^>]*>/g, ''), `01 / ${heading}`);
-  const baseline = [...title[1].matchAll(/dy="([\d.]+)"/g)]
-    .reduce((y, [, dy]) => y + Number(dy), Number(attrs(title[0]).y));
-  const { edges: paths, viewBox } = layoutReportFromSvg(svg, 'dataflow');
-  assert.ok(paths.every(path => path.points.every(([, y]) => y >= baseline + 4)), 'keep the shaft below the heading');
-  assert.ok(viewBox[1] <= 404, 'the fallback must still fit in two rows');
-  assert.ok(checkRenderOutputHtml(svg).ok);
+  function check(grid, flows, stages) {
+    const svg = gridSvg(grid, flows, stages, candidate => checkRenderOutputHtml(candidate).ok);
+    const index = stages.indexOf(heading);
+    const title = [...svg.matchAll(/<text [^>]*class="t-heading"[^>]*>(.*?)<\/text>/gu)][index];
+    assert.equal(title[1].replace(/<[^>]*>/g, ''), `0${index + 1} / ${heading}`);
+    const baseline = [...title[1].matchAll(/dy="([\d.]+)"/g)]
+      .reduce((y, [, dy]) => y + Number(dy), Number(attrs(title[0]).y));
+    const { edges: paths, viewBox } = layoutReportFromSvg(svg, 'dataflow');
+    assert.ok(paths.every(path => path.points.every(([, y]) => y >= baseline + 4)), 'keep the shaft below the heading');
+    assert.ok(viewBox[1] <= 404, 'the fallback must still fit in two rows');
+    assert.ok(checkRenderOutputHtml(svg).ok);
+  }
+  check(nodes, edges, [heading, 'Process', 'Store']);
+  check([['a', 0], ['b', 0], ...nodes.map(([id, stage]) => [id, stage + 1]), ['log', 3]],
+    [...edges, ['a', 'web', 'Data'], ['b', 'app', 'Data'], ['auth', 'log', 'Data']],
+    ['Input', heading, 'Process', 'Store']);
 });
 
 test('a skip around a vertical chain clears the bottom card without moving the authored rows', () => {
@@ -307,6 +314,7 @@ function invariantGrid(columns, edges, maxCrossings = 0) {
       .map(([tag]) => attrs(tag));
     assert.equal(pills.length, flows.length);
     const geometry = {
+      viewBox: layoutReportFromSvg(svg, 'dataflow').viewBox,
       boxes: Object.fromEntries(nodes.map(([id]) => [id, nodeBox(svg, id)])),
       lines: Object.fromEntries(paths.map(({ from, to, points }) => [from + '>' + to, points])),
       labels: Object.fromEntries(pills.map(p => [p['data-edge-from'] + '>' + p['data-edge-to'],
@@ -317,6 +325,44 @@ function invariantGrid(columns, edges, maxCrossings = 0) {
   }
   return first;
 }
+
+test('a return under two converging skips leaves a straight through lane for the inner branch', () => {
+  const columns = [['in', 'both', 'get'], ['write', 'read'], ['check', 'notify'], ['db', 'retry'], ['error', 'out']];
+  const edges = [
+    ['in', 'write'], ['both', 'write'], ['both', 'read'], ['get', 'read'], ['write', 'check'],
+    ['check', 'db'], ['check', 'retry'], ['retry', 'error'], ['db', 'read'], ['write', 'notify'],
+    ['read', 'notify'], ['notify', 'out'], ['read', 'out'],
+  ].map(pair => [...pair, 'File record']);
+  const { viewBox, lines } = invariantGrid(columns, edges);
+  assert.ok(viewBox[1] <= 518, 'three rows suffice');
+  assert.equal(lines['notify>out'].length, 2);
+  assert.ok(Object.values(lines).reduce((sum, path) => sum + path.length - 2, 0) <= 10);
+});
+
+test('an interior two-by-two fan with occupied flanks keeps the straight rows and clears both diagonals', () => {
+  const columns = [['a', 'b', 'c'], ['open', 'check', 'chat'], ['log', 'queue', 'msg'], ['x', 'y', 'z']];
+  const edges = [
+    ['a', 'open'], ['b', 'check'], ['c', 'chat'], ['open', 'log', 'emphasis'], ['open', 'queue'],
+    ['check', 'log', 'emphasis'], ['check', 'queue'], ['chat', 'msg'], ['msg', 'check'],
+    ['log', 'x'], ['queue', 'y'], ['msg', 'z'],
+  ].map(([a, b, variant]) => [a, b, 'Records', { variant }]);
+  const { viewBox, lines } = invariantGrid(columns, edges);
+  assert.ok(viewBox[1] <= 518, 'stay within three rows');
+  assert.ok(Object.values(lines).filter(path => path.length === 2).length >= 9);
+  assert.ok(Object.values(lines).every(path => path.length <= 6));
+  assert.ok([lines['open>log'], lines['check>log']].every(path => path.length <= 4), 'keep the emphasized paths inside');
+});
+
+test('a fan closer to the outlet clears the crossing without a trip back to the first stage', () => {
+  const columns = [['a', 'b'], ['c', 'd'], ['e', 'f'], ['g', 'h'], ['i', 'j']];
+  const edges = columns.slice(1).flatMap((column, i) => column.map((to, j) => [columns[i][j], to, 'Records']));
+  edges.push(['e', 'h', 'Records'], ['f', 'g', 'Records']);
+  const { boxes, lines, viewBox } = invariantGrid(columns, edges);
+  assert.ok(viewBox[1] <= 404);
+  for (const id of ['e>g', 'e>h', 'f>g', 'f>h']) {
+    assert.ok(lines[id].every(([x]) => x > boxes.c.x + boxes.c.width));
+  }
+});
 
 test('a same-stage transfer can pass a sibling on its free side to keep the adjacent stages planar', () => {
   const columns = [['a', 'b', 'c'], ['open', 'events', 'reply'], ['log', 'check', 'archive'], ['ok', 'retry'], ['sync', 'publish']];

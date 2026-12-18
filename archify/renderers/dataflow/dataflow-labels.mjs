@@ -47,7 +47,7 @@ export function createDataflowLabels({
       const pad = captionInset(flow, outside) + width / 2;
       const adjacent = Math.abs(from.stage - to.stage) === 1;
       const { left, right } = stageGap(Math.min(from.stage, to.stage));
-      const outer = flowSides(flow).reach;
+      const { reach: outer, wrap } = flowSides(flow);
       const center = outer ? stageX(from.stage + 1) : stageMidpoint(from, to);
       // A bypass spans several frames. Its central horizontal section
       // belongs to the whole route, not to the first gap it passes.
@@ -56,6 +56,7 @@ export function createDataflowLabels({
       // A long approach to the far face ends with a short return.
       // Anchor its caption on the through lane, clear of that riser.
       if (outer && points.length === 4) middle = segments[0];
+      if (wrap === 'right' && !adjacent) middle = segments.at(-2);
       let best;
       for (const segment of segments) {
         const { start, end } = segment;
