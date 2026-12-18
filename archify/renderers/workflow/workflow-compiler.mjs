@@ -868,18 +868,20 @@ function compileWorkflowInternal({
     if (workflow.layout?.mode === 'auto' && (layout.insetBottomTracks || workflowLegendEntries.length)) {
       const bottom = lastLaneBottom();
       let lowest = bottom;
-      let inset = layout.insetBottomTracks;
+      let needsFooter = false;
       for (const [edge, path] of pathCache) {
         const label = LABEL_RECT_CACHE.get(path);
         let extent = label ? label.y + label.height : bottom;
         for (const [, y] of path.points) extent = Math.max(extent, y);
-        if (extent > bottom && !router.insetBottomTrack(edge)) inset = false;
+        // An outside return fan can use the legend gap on its own. If
+        // a drop also needs the footer, enclose all tracks together.
+        if (extent > bottom && router.insetBottomTrack(edge)) needsFooter = true;
         lowest = Math.max(lowest, extent);
       }
       // Grow only the footer, including any inset dashed outline. The
       // card centers and all routed ports stay fixed.
       const [title] = workflowLegendRects();
-      if (inset && lowest > bottom) {
+      if (needsFooter) {
         const last = workflow.lanes.length - 1;
         const extra = Math.ceil(lowest + workflowLaneInset(workflow.lanes[last]) - bottom);
         layout.laneHeights[last] += extra;

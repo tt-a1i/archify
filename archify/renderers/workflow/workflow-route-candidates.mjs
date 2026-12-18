@@ -677,13 +677,15 @@ export function createWorkflowRouteCandidates(scene, {
   }
 
   // A branch can skip a stage and rejoin the main path above or below it.
-  // The last straight input identifies the card whose approach to protect.
+  // Protect a straight approach even when it leaves the join to go back
+  // up to the intervening card.
   function bypassedStage(edge, from, to) {
     if (from.col >= to.col || from.cy === to.cy || edge.bias !== undefined
       || fixedGeometry || !independentAutomaticRoute(edge) || hasAuthoredLabelPlacement(edge)) return;
     for (const link of workflow.edges) {
-      if (link.to !== edge.to || pathCache.get(link)?.points.length !== 2) continue;
-      const step = nodes.get(link.from);
+      const rising = layout.automaticSpacing && from.cy < to.cy && link.from === edge.to;
+      if ((!rising && link.to !== edge.to) || pathCache.get(link)?.points.length !== 2) continue;
+      const step = nodes.get(rising ? link.to : link.from);
       if (step?.col === to.col && (step.cy - to.cy) * (step.cy - from.cy) < 0) return step;
     }
   }
@@ -749,6 +751,10 @@ export function createWorkflowRouteCandidates(scene, {
     // approach. Prefer the reserved tracks after checking crossings.
     if (to.id === finalJoin?.id && from.lane === workflow.lanes.at(-1).id
         && points.at(-1)[0] < innerReturnX - 0.0001) return 1;
+    // Enter between the join's straight drop and its turn back to the
+    // shared output. Entering from the left seals that turn.
+    if (layoutFeedback.joinProbe?.innerArrivals?.get(from.id) === to.id
+        && (points.at(-1)[1] !== to.y + to.height || points.at(-1)[0] >= to.cx)) return 1;
     if (layout.topTracks?.includes(edge) && !reservedApproaches.has(points)) return 1;
     const drops = layoutFeedback.joinProbe?.sharedDrops;
     if ((drops?.has(to.id) || (from.col === to.col && drops?.get(from.id)?.local))
@@ -998,6 +1004,12 @@ export function createWorkflowRouteCandidates(scene, {
       }
     }
     if (from.cy >= to.cy) {
+      // A backward handoff can turn above the first row of cards while
+      // staying below the lane border.
+      if (from.col > to.col && fromSide === 'top' && toSide === 'top' && to.lane === workflow.lanes[0].id) {
+        candidates.push({ family: 'top-corridor',
+          via: corridorViaY(start, end, fromSide, toSide, to.y - interior) });
+      }
       // Turn up just beyond the destination column. The outside track
       // can then carry a longer drop past this return.
       if (fromSide === 'top' && toSide === 'right' && from.col < to.col
