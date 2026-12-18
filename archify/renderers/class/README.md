@@ -73,8 +73,10 @@ For a first draft, omit `row`, `col` and `pos` on every type. Leave the canvas,
 relationship routes, sides and labels unpinned. The renderer measures the
 cards, keeps related types close and tries to put supertypes above their
 children. `validate class input.json --layout-json` reports the chosen cells
-without modifying the input. To pin any positions, assign a `row` and `col`
-or an absolute `pos` to every type.
+and effective `layout` without modifying the input. To pin positions, assign
+a `row` and `col` or an absolute `pos` to every type. When copying the cells,
+copy the reported `layout` too. Automatic placement can raise `typeMaxW` and
+reduce `gapY` to fit long signatures.
 
 `layout.mode: "grid"` (the default) places types by `row`/`col` on the banded
 grid shared with the ERD renderer: each column takes its widest type and each
@@ -84,6 +86,16 @@ a type between two columns without sizing either, which is how a supertype sits
 symmetrically over two subtypes; it occupies both neighbouring cells. `layout.gapX`/`gapY` (default 128/84)
 leave room for markers and labels; `layout.typeW` (180) is the minimum and
 `layout.typeMaxW` (300) the maximum automatic width.
+
+To replay those cells with automatic sizing, set `ARCHIFY_CLASS_REPLAY` to
+the report's top-level `replay` value on each validation or render. For
+example, use `ARCHIFY_CLASS_REPLAY=auto` when the report says `"replay": "auto"`.
+Keep this setting outside the JSON. Both `auto` and `compact` treat `gapX`
+as a minimum and widen individual gaps for labels. `compact` also restores
+compact port ordering. `fixed-gap` keeps an explicitly supplied `gapX`.
+All three remeasure headers for marker space. Keep the `:wrap` suffix when
+present (for example, `auto:wrap`) to restore wrapped relationship labels.
+Without the setting, authored cells keep their usual spacing, headers and labels.
 
 Members are never truncated. A type without `width` grows to its widest member
 up to `typeMaxW`; longer members wrap. A wrapped method is set like formatter

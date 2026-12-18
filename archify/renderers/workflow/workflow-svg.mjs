@@ -25,8 +25,9 @@ import { fittedNodeFontSize, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { esc, renderDefinitions } from '../shared/utils.mjs';
 import {
   GROUP_FRAME_BOTTOM_INSET,
-  GROUP_FRAME_TOP_INSET, GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, groupFrame, hasVerticalStack, laneFrame,
-  phaseRunLabel, usesAutomaticCards, workflowCardRows, workflowEdgeStrokeWidth, workflowLabelWidth,
+  GROUP_FRAME_TOP_INSET, GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT,
+  exceptionLaneBounds, groupFrame, hasVerticalStack, laneFrame,
+  phaseRunLabel, usesAutomaticCards, workflowCardRows, workflowEdgeStrokeWidth, workflowGridFonts, workflowLabelWidth,
 } from './workflow-layout.mjs';
 
 const WIDTH_FIRST_STACK_HEIGHT_THRESHOLD_PX = 104;
@@ -45,7 +46,7 @@ export function phasePaint(phase, span, labelWidth) {
       kind: 'phase-header',
       id: phase.id ?? null,
       x: span.cx - labelW / 2,
-      y: 27,
+      y: span.y ?? 27,
       width: labelW,
       height: 16,
     },
@@ -53,7 +54,7 @@ export function phasePaint(phase, span, labelWidth) {
       kind: 'phase-rule',
       id: phase.id ?? null,
       x: x1,
-      y: 34.5,
+      y: (span.y ?? 27) + 7.5,
       width: x2 - x1,
       height: 1,
     },
@@ -151,8 +152,9 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
       ?? { x: layout.laneX, width: scene.renderedLaneWidth };
     const y = laneTop(lane.id);
     const height = laneHeight(index);
-    const exception = lane.variant === 'exception'
-      ? `\n        <rect data-graph-role="structural-frame" data-composition-frame-kind="exception-lane" data-composition-frame-id="lane-${index}-exception" x="${laneX + 6}" y="${y + 6}" width="${renderedLaneWidth - 12}" height="${height - 12}" rx="8" class="c-security-group" stroke-width="1"/>`
+    const inner = lane.variant === 'exception' && exceptionLaneBounds(laneX, y, renderedLaneWidth, height);
+    const exception = inner
+      ? `\n        <rect data-graph-role="structural-frame" data-composition-frame-kind="exception-lane" data-composition-frame-id="lane-${index}-exception" x="${inner.x}" y="${inner.y}" width="${inner.width}" height="${inner.height}" rx="8" class="c-security-group" stroke-width="1"/>`
       : '';
     const labelClass = lane.variant === 'exception' ? 't-security' : 't-heading';
     const prefix = lane.variant === 'exception' ? 'EX' : String(index + 1).padStart(2, '0');
@@ -172,9 +174,9 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
     const [lineClass] = arrowClassMap[phase.variant || 'default'] || arrowClassMap.default;
     // A hairline spans the phase's columns; only the label is masked, so the
     // span itself stays visible.
-    return `        <path d="M ${paint.x1} 35 H ${paint.x2}" class="${lineClass} phase-rule" stroke-width="1" stroke-linecap="round" fill="none"/>
+    return `        <path d="M ${paint.x1} ${paint.chip.y + 8} H ${paint.x2}" class="${lineClass} phase-rule" stroke-width="1" stroke-linecap="round" fill="none"/>
         <rect x="${paint.chip.x}" y="${paint.chip.y}" width="${paint.chip.width}" height="${paint.chip.height}" rx="8" class="c-mask phase-chip"/>
-        <text x="${paint.span.cx}" y="38.5" class="${accent}" font-size="8" font-weight="600" text-anchor="middle" letter-spacing=".04em">${esc(phase.label)}</text>`;
+        <text x="${paint.span.cx}" y="${paint.chip.y + 11.5}" class="${accent}" font-size="8" font-weight="600" text-anchor="middle" letter-spacing=".04em">${esc(phase.label)}</text>`;
   }
 
   function renderGroup(group, index) {
@@ -281,8 +283,12 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captio
       // A landscape workflow can spill below the fold only because the
       // reader enlarged it. Give up enlargement before hiding the last
       // lane. Tall stacks and narrow chains still read at page width.
-      readerFit = !stacked && autoCards && width >= Math.max(height, DESKTOP_READER_DIAGRAM_WIDTH)
-        ? ' data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="10"'
+      const landscape = width >= height && (layout.automaticSpacing || width >= DESKTOP_READER_DIAGRAM_WIDTH);
+      const grid = layout.automaticSpacing && !layout.channels;
+      const readerMinimum = grid ? workflowGridFonts.sublabelMinimum : 7.5;
+      const primary = grid ? workflowGridFonts.labelPreferred : 10;
+      readerFit = !stacked && autoCards && landscape
+        ? ` data-reader-fit="intrinsic-height" data-reader-min-text="${readerMinimum}" data-reader-primary-text="${primary}"`
         : ' data-reader-fit="width-first"';
     }
   }

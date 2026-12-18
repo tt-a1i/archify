@@ -4,15 +4,21 @@ export function near(a, b, gap) {
   return a.left < b.right + gap && a.right + gap > b.left && a.top < b.bottom + gap && a.bottom + gap > b.top;
 }
 
-const crossingCost = 130;
+export const crossingCost = 130;
+export const bendCost = 12;
+
+function crowdsCaption(segment, slot) {
+  return near(segment, slot, segment.vertical ? slot.verticalTrackGap : 6);
+}
 
 function interference(route, other) {
   // The widest exclusion is between two arrowheads. A caption can
   // extend beyond the surrounding route, so check it independently.
-  if (!near(route.bounds, other.bounds, 13) && (!other.slot || !near(route.bounds, other.slot, 6))) return 0;
+  const { slot } = other;
+  if (!near(route.bounds, other.bounds, 13) && (!slot || !near(route.bounds, slot, slot.verticalTrackGap))) return 0;
   let cost = 0;
   for (const a of route.segments) {
-    if (other.slot && near(a, other.slot, 6)) return Infinity;
+    if (slot && crowdsCaption(a, slot)) return Infinity;
     for (const b of other.segments) {
       if (a.vertical === b.vertical) {
         if (near(a, b, a.tip && b.tip ? 13 : 9)) return Infinity;
@@ -30,7 +36,7 @@ function interference(route, other) {
 
 function blocked(slot, other) {
   return (other.slot && near(slot, other.slot, 6))
-    || (near(slot, other.bounds, 6) && other.segments.some(s => near(slot, s, 6)));
+    || (near(slot, other.bounds, slot.verticalTrackGap) && other.segments.some(s => crowdsCaption(s, slot)));
 }
 
 // Keep the cheapest placement for each set of displaced neighbors. During
@@ -135,13 +141,16 @@ function untangle(plan) {
   }
 }
 
-// Sometimes a third path is occupying the port an intersecting pair
-// needs. Move that neighbor only if the two new paths are better together.
+// Another path can occupy the only port that avoids a crossing or an
+// excursion outside a frame. Include the detour in the cost of staying put.
 function shiftNeighbor(edge, plan, fixed) {
   const previous = edge.choice;
   const peers = plan.filter(p => p !== edge);
   const current = price(previous, peers);
-  if (current < previous.cost + crossingCost) return;
+  // A diagonal can push a direct link to the corners or force a reply
+  // onto a detour. Try trading ports even without a crossing.
+  const threshold = previous.points.length === 2 || edge.paired ? bendCost : crossingCost;
+  if (current < edge.routes[0].cost + threshold) return;
   for (const { choice, clashes: [peer] } of replacements(edge, plan, fixed, 1, true).slice(0, 5)) {
     if (!peer) continue;
     const rest = peers.filter(p => p !== peer);
@@ -162,7 +171,7 @@ export function assignRoutes(plan, neighbors) {
   // Route the most constrained hub connections first. Bound the *total*
   // number of retries, including every branch of a failed port exchange.
   const rank = p => Math.cbrt(p.routes.length) / (neighbors.get(p.edge.from).length * neighbors.get(p.edge.to).length);
-  plan.sort((a, b) => rank(a) - rank(b));
+  plan.sort((a, b) => rank(a) - rank(b) || (b.edge.variant === 'emphasis') - (a.edge.variant === 'emphasis'));
   plan.forEach((edge, i) => { edge.index = i; });
   let budget = Math.min(240, plan.length * 10);
   const fixed = new Set();

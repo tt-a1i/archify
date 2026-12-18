@@ -2,25 +2,26 @@ import { withIsolatedDiagnosticRecording, rendererFailure } from '../shared/diag
 import { rendererEnv } from '../shared/renderer-context.mjs';
 import { addEndpointSideRepair, canProbeSceneRepairs } from '../shared/reference-repair.mjs';
 
-import { assignMissingStageRows, layout, layoutFailure, measureDataflow, rowTops, stageX, stageWidth, withStageSpace, flowStrokeWidth, portSpan } from './dataflow-layout.mjs';
+import { assignMissingStageRows, captionLines, compactStageTops, layout, layoutFailure, measureDataflow, rowTops, stageX, stageWidth, withStageSpace, withLabelGutters, flowStrokeWidth, portSpan } from './dataflow-layout.mjs';
 
 import { createDataflowRepairs, nodeEditPreservesLabels } from './dataflow-repairs.mjs';
 import { createDataflowRouting } from './dataflow-routing.mjs';
-import { crossingChannel, crowdedExchanges, detachedFlowLabels, diagonalExchange, interRowChannels, verticalExchanges, verticalReturnPlans } from './dataflow-tracks.mjs';
+import { crossingChannel, crowdedExchanges, detachedFlowLabels, diagonalExchange, inletShaftClearance, interRowChannels, terminalChannel, verticalExchanges, verticalReturnPlans } from './dataflow-tracks.mjs';
 import { createDataflowValidation } from './dataflow-validation.mjs';
 import { flowLabelSize } from './label-capacity.mjs';
 import { createDataflowLabels } from './dataflow-labels.mjs';
 import { createDataflowOutput } from './dataflow-svg.mjs';
 import { createDataflowProposals, labelEditFits } from './dataflow-proposals.mjs';
-import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
+import { hasPinnedFlowGeometry, hasPinnedFlowPosition } from './joint-label-routing.mjs';
 import { captionBypasses } from './label-ownership.mjs';
-import { clearsTurns, separateCounterflows, sharedCorridorCount } from './return-routing.mjs';
+import { blockedReturn, clearsTurns, separateCounterflows, sharedCorridorCount } from './return-routing.mjs';
 import { rowBypasses, clearsRowCrossing, compactColumn, crowdedRowOptions, clearerGrid } from './row-bypasses.mjs';
 import { clearCrowdedTracks } from './crowded-tracks.mjs';
 import { throughLaneOrders } from './through-lanes.mjs';
-import { chooseFanLayout, incomingFans } from './incoming-fans.mjs';
+import { orderedGrids } from './ordered-lanes.mjs';
+import { bridgeRows, chooseFanLayout, incomingFans } from './incoming-fans.mjs';
 
-import { asArray, anchor, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
+import { asArray, anchor, rectsOverlap, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
 
 const repairs = createDataflowRepairs({ compileDataflowScene, compileRepairCandidate, measureDataflow });
 
@@ -41,8 +42,13 @@ export function compileDataflow(input) {
   const flexible = (allowGrowth || eligible) && qualityProfile === 'showcase' && verifyRenderedSvg && !meta?.viewBox
     && nodes.length <= 40 && flows.length <= 64 && !nodes.some(n => n.width || n.yOffset !== undefined)
     && !flows.some(hasPinnedFlowGeometry);
+  const hasDenseSplit = !options.wideSplits && qualityProfile === 'showcase' && meta?.viewBox === undefined
+    && !nodes.some(node => node.width !== undefined)
+    && nodes.some(node => node.height === undefined && node.yOffset === undefined
+      && flows.filter(flow => flow.from === node.id).length >= 5
+      && !flows.some(flow => (flow.from === node.id || flow.to === node.id) && hasPinnedFlowGeometry(flow)));
   try {
-    return eligible || flexible
+    return eligible || flexible || hasDenseSplit
       ? withIsolatedDiagnosticRecording(() => compileDataflowScene(options), { capture: true }).svg
       : compileDataflowScene(options).svg;
   } catch (error) {
@@ -55,6 +61,17 @@ export function compileDataflow(input) {
         try {
           const retry = withIsolatedDiagnosticRecording(() =>
             compileDataflowScene({ ...options, discoverFixes: false, verticalPairs: pairs }, { verifyBase: true }));
+          if (retry && (!error.visibleLegend || retry.svg.includes(' data-legend=""'))) return retry.svg;
+        } catch (retry) {
+          if (!layoutFailure(retry)) throw retry;
+        }
+      }
+      // When compact ports crowd a five-way split's captions, retry once with
+      // expanded outgoing-split spacing under the same authored constraints.
+      if (hasDenseSplit) {
+        try {
+          const retry = withIsolatedDiagnosticRecording(() =>
+            compileDataflowScene({ ...options, discoverFixes: false, wideSplits: true }, { verifyBase: true }));
           if (retry && (!error.visibleLegend || retry.svg.includes(' data-legend=""'))) return retry.svg;
         } catch (retry) {
           if (!layoutFailure(retry)) throw retry;
@@ -118,6 +135,54 @@ export function compileStageCandidate(options, space) {
   return space ? withStageSpace(options.dataflow, space, build) : build();
 }
 
+function preservesRouting(before, after, { outside, compareRows, inletPair, tops } = {}) {
+  // A row channel can move the same crossing off the rounded corners
+  // and onto straight shafts where the automatic crossover is clear.
+  const sameInlet = after?.crossings === 1 && inletPair?.every(flow => after.crossedFlows.has(flow));
+  if (!after || (after.crossings > before.crossings && !sameInlet)
+    || after.mergedTurns > before.mergedTurns || after.touchingTurns > before.touchingTurns) return false;
+  if (before.crowdedInlet && before.roundedDiagonals.length === 2) {
+    const [a, b] = before.roundedDiagonals;
+    if (inletShaftClearance(a, after.routes.get(a).points, b, after.routes.get(b).points)) return false;
+  }
+  // A tighter stack or a reserved track must clear the existing grid
+  // without adding height or forcing a new caption break.
+  const stack = tops || outside?.internal;
+  if ((outside?.inner || stack) && (after.crossings || after.height > before.height)) return false;
+  if (sharedCorridorCount(after) > (outside?.inner ? 0 : sharedCorridorCount(before))) return false;
+  // A skip around a pinned chain or a different row order may need
+  // one extra detour. Only spend it when all crossings disappear.
+  const clearsSkip = outside?.sides && !outside.inner && !after.crossings;
+  const detour = (compareRows && !after.crossings) || (clearsSkip && outside.over);
+  if (after.bends > before.bends + (detour ? 2 : 0)) return false;
+  // A clear exchange can move a third inlet onto a free face. Keep
+  // the original ports if a reroute leaves just as many crossings.
+  const stillCrossed = after.crossings > 0 && after.crossings === before.crossings;
+  const obstacles = [...after.boxes.values()];
+  for (const [flow, path] of after.routes) {
+    const prior = before.routes.get(flow);
+    // A skip may already need a detour. Do not add one to clear the inlet.
+    if (sameInlet && before.crowdedInlet && path.bends > Math.max(2, prior.bends)
+        && inletPair.some(f => f.from === flow.from)) return false;
+    // A wrapped heading can occupy the spare row above a terminal pair.
+    if (outside?.inner && (flow === outside.flow || flow === outside.onward)) {
+      const bottom = Math.max(after.headingBottom(flow.from), after.headingBottom(flow.to));
+      if (path.points.some(([, y]) => y < bottom + 4)) return false;
+    }
+    if (path.rect) {
+      if (obstacles.some(rect => rectsOverlap(path.rect, rect, 4))) return false;
+      obstacles.push(path.rect);
+    }
+    if (stack && path.rect?.lines && !prior.rect?.lines) return false;
+    if ((stillCrossed || hasPinnedFlowGeometry(flow))
+      && (path.sides.fromSide !== prior.sides.fromSide || path.sides.toSide !== prior.sides.toSide)) return false;
+    const limit = clearsSkip && flow === outside.flow ? 1.65 : 1.35;
+    if (path.stretch > Math.max(limit, prior.stretch) + 0.0001) return false;
+  }
+  // A side pin follows its card. Absolute route and label pins cannot move.
+  return clearsTurns(before, after, 0, hasPinnedFlowPosition);
+}
+
 function compileDataflowScene(options, { verifyBase = false } = {}) {
   // A candidate may win a local comparison and then a global one.
   // Recheck after any change to the SVG, including label-only edits.
@@ -128,16 +193,89 @@ function compileDataflowScene(options, { verifyBase = false } = {}) {
     approved.add(svg);
     return true;
   }
-  const scene = compileDataflowRows(options, verified);
-  const finished = finishLayout(scene, verified);
-  const chosen = scene.untangle?.(finished ?? scene) ?? finished ?? scene;
-  const improved = scene.tryFans?.(chosen);
-  if (improved) return improved;
-  if (chosen !== scene) return chosen;
+  const channelProbe = {};
+  const scene = completeScene({ ...options, channelProbe }, verified);
+  // A long bridge can improve one row order just enough to displace a
+  // better one. Compare once after both grids have finished routing.
+  if (channelProbe.used && scene.routing?.crossings) {
+    try {
+      const alternate = withIsolatedDiagnosticRecording(() => completeScene({
+        ...options, discoverFixes: false, channelProbe: { stageOnly: true },
+      }, verified));
+      if (alternate.routing?.crossings === 0 && preservesRouting(scene.routing, alternate.routing, { compareRows: true })
+          && (!scene.svg.includes(' data-legend=""') || alternate.svg.includes(' data-legend=""'))
+          && verified(alternate)) return alternate;
+    } catch (error) {
+      if (!layoutFailure(error)) throw error;
+    }
+  }
   return verifyBase && !verified(scene) ? null : scene;
 }
 
-function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureNodeEditGeometry = false, ...options }, verified) {
+function completeScene(options, verified) {
+  const grid = compileDataflowRows(options, verified);
+  const finished = finishLayout(grid, verified);
+  const chosen = grid.untangle?.(finished ?? grid) ?? finished ?? grid;
+  const scene = grid.tryFans?.(chosen) ?? chosen;
+  const before = scene.routing;
+  if (before && options.qualityProfile === 'showcase') {
+    const aligned = grid.alignStages?.(scene);
+    if (aligned) return aligned;
+    // Measure only the finished captions. Enlarging a gap may change
+    // the required font size, row order, or an otherwise direct route.
+    const bypass = options.dataflow.nodes.some(node => node.row !== undefined)
+      ? blockedReturn(before) : terminalChannel(before, options.dataflow) ?? before.sideBypass;
+    const refits = [{ wideSplits: false }];
+    if (before.hasDenseSplit) refits.unshift({ wideSplits: true });
+    const compact = !bypass && compactStageTops(options.dataflow, before);
+    if (compact) refits.unshift({ tops: compact });
+    const pair = before.roundedDiagonals;
+    if (pair.length === 2 && before.crowdedInlet) {
+      // The diagonals compete for one row channel. Try them top to bottom
+      // before reserving one padded card's width for the bypass captions.
+      const order = [...pair].sort((a, b) => before.boxes.get(a.from).cy - before.boxes.get(b.from).cy);
+      for (const diagonal of order) refits.push({ diagonals: [diagonal], currentWidth: true });
+      for (const diagonal of order) refits.push({ diagonals: [diagonal], wideInlet: pair });
+    } else if (pair.length === 2 && !before.crossings) {
+      refits.push({ diagonals: pair });
+    }
+    let narrowInlet;
+    // If the outer approach fails, still try the ordinary caption gutters.
+    for (const outside of bypass?.inner || bypass?.internal ? [bypass, undefined] : [bypass]) {
+      for (const { tops, currentWidth, ...refit } of refits) {
+        try {
+          const build = () => withIsolatedDiagnosticRecording(() => before.refit(outside, refit));
+          const inletPair = refit.diagonals && pair;
+          const gutter = refit.wideInlet ? layout.nodeW + 2 * layout.cardInset : 0;
+          const roomy = currentWidth ? build() : withLabelGutters(options.dataflow, before, outside, build,
+            { tops, gutter, force: refit.wideSplits || Boolean(inletPair) });
+          // A refit must clear the elbows even without an artifact verifier.
+          if (roomy?.routing?.renderRoundedCrossovers || roomy?.routing?.crowdedInlet) continue;
+          if (!preservesRouting(before, roomy?.routing, { outside, tops, inletPair })
+            || (scene.svg.includes(' data-legend=""') && !roomy.svg.includes(' data-legend=""'))
+            || !verified(roomy)) continue;
+          // A wider inlet can straighten an existing skip and separate the
+          // arrowheads. Keep the verified narrow repair if neither side fits.
+          const detour = currentWidth && roomy.routing.crossings && [...roomy.routing.routes].some(([flow, path]) =>
+            path.bends > 2 && pair.some(f => f.from === flow.from));
+          if (!detour) return roomy;
+          narrowInlet ??= roomy;
+        } catch (error) {
+          if (!layoutFailure(error)) throw error;
+        }
+      }
+    }
+    if (narrowInlet) return narrowInlet;
+    // A halo alone would cover a crowded inlet's neighbouring shaft.
+    if (before.renderRoundedCrossovers && !before.crowdedInlet) {
+      const resolved = { ...scene, svg: before.renderRoundedCrossovers() };
+      if (verified(resolved)) return resolved;
+    }
+  }
+  return scene;
+}
+
+function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureNodeEditGeometry = false, channelProbe, ...options }, verified) {
   const { nodes } = options.dataflow;
   function compileNodeEdit(index, edit, complete) {
     const dataflow = {
@@ -202,7 +340,7 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
     && incomingFans(nodes, options.dataflow.flows, pinnedRows ? 3 : 4);
   const fixed = pinnedRows && nodes.every(node => node.row !== undefined);
   if (fixed && !fans) return compileAtRows(compilation, geometry);
-  const { baseline, ordered, alternative, distribute } = fixed ? { baseline: nodes } : assignMissingStageRows(options.dataflow, geometry, {
+  const { baseline, ordered, unshifted, alternative, distribute } = fixed ? { baseline: nodes } : assignMissingStageRows(options.dataflow, geometry, {
     verifyPlacement: discoverFixes ? (index, edit) => {
       const next = compileNodeEdit(index, edit, options.qualityProfile === 'showcase');
       return Boolean(next && nodeEditPreservesLabels(null, next));
@@ -212,9 +350,10 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
   const automaticRows = automaticTracks && nodes.length <= 24;
   const eligibleSpread = automaticRows && Boolean(verifyRenderedSvg);
   const orders = [];
-  const compile = (rows, compareRows = Boolean(ordered), routing) => {
+  const compile = (rows, compareRows = Boolean(ordered || unshifted), routing) => {
     const result = compileAtRows({
       ...compilation, ...routing, automaticTracks, measureFans: pinnedRows && Boolean(fans),
+      channelProbe: automaticRows && ordered && !routing ? channelProbe : undefined,
       measureSpreadLegend: eligibleSpread, dataflow: { ...options.dataflow, nodes: rows },
     }, geometry, compareRows);
     if (automaticRows && rows !== baseline && result.routing?.rowPlan && !routing) orders.push(result.routing.rowPlan);
@@ -237,6 +376,59 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
     });
   }
   const flexible = automaticRows && nodes.every(node => node.height === undefined);
+  function alignStages(before) {
+    // A planar order can still wrap a caption. Try the next bypass only
+    // after fitting and checking the finished drawing.
+    for (const grid of orderedGrids(options.dataflow, geometry.measureNode, before.routing)) {
+      const aligned = fitGrid(before, grid);
+      if (aligned) return aligned;
+    }
+    return fitGrid(before);
+  }
+  function fitGrid(before, grid) {
+    const prior = before.routing;
+    const rows = grid?.rows ?? bridgeRows(options.dataflow);
+    if (!rows) return;
+    const { lanes, outside, over, outlet, crossover, compact } = grid ?? {};
+    const centered = Boolean(crossover || compact);
+    const perimeterTrips = outlet ? 2 : lanes?.get(over)?.wrap ? 1 : 0;
+    const initialPlan = lanes && { mode: centered ? 'centered' : 'default', lanes };
+    return checkedRows(rows, { outside, initialPlan }, scene => {
+      if (!scene.routing) return;
+      // Reserve caption space for the actual facing ports before giving
+      // up a side to resolve a temporarily crowded fan.
+      const next = withLabelGutters(options.dataflow, scene.routing, outside,
+        () => scene.routing.refit(outside), { force: true, lanes, previous: prior.routes });
+      const plan = next?.routing;
+      // A through lane can reduce several crossings to one. A local
+      // fan can keep just the crossing between its two diagonals.
+      const allowedCrossings = crossover || (lanes && !perimeterTrips && prior.crossings > 1) ? 1 : 0;
+      const minimumSaved = grid && !centered ? 1 : 0;
+      if (!plan || plan.roundedDiagonals.length || plan.crossings > allowedCrossings
+        || plan.mergedTurns || plan.touchingTurns || sharedCorridorCount(plan)
+        || plan.height > prior.height || (compact && plan.height === prior.height)
+        || detachedFlowLabels(plan.routes, 0, layout.trackGap).size || !clearsTurns(prior, plan, minimumSaved)
+        || (before.svg.includes(' data-legend=""') && !next.svg.includes(' data-legend=""'))) return;
+      if (crossover && plan.crossings && !plan.crossedFlows.get(over)?.includes(crossover)) return;
+      if (centered && plan.bends > prior.bends) return;
+      if (perimeterTrips && plan.bends > prior.bends + 2) return;
+      // Charge perimeter routes for doubling back beyond the Manhattan
+      // distance between their final ports. Centered grids must fit
+      // within that distance, independent of caption gutter widths.
+      const travelLimit = centered ? 0 : 3 * layout.colGap * (perimeterTrips || prior.crossings - plan.crossings);
+      let extra = 0;
+      for (const [flow, route] of plan.routes) {
+        const previous = prior.routes.get(flow);
+        const maxBends = centered || !lanes ? 2 : flow === over ? 4 : 3;
+        if ((flow === over || outlet) && !plan.clearsHeadings?.(route)) return;
+        if (route.bends > maxBends || route.stretch > (lanes?.get(flow)?.wrap ? 3 : 1.35)
+          || (route.rect?.lines && !previous.rect?.lines)) return;
+        extra += route.length - (perimeterTrips || centered ? route.direct : previous.length);
+      }
+      if (grid && extra > travelLimit + 0.0001) return;
+      return next;
+    });
+  }
   function tryFans(before, legend = before?.svg.includes(' data-legend=""')) {
     if (!fans || (before && !before.routing)) return;
     const rows = before ? nodes.map(node => ({ ...node, row: before.routing.boxes.get(node.id).row })) : ordered ?? baseline;
@@ -270,7 +462,7 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
     });
   }
   function chooseGrid() {
-    let chosen = finish(compileInferredRows(baseline, ordered, alternative, compile, options.dataflow.flows));
+    let chosen = finish(compileInferredRows(baseline, ordered, alternative, compile, options.dataflow.flows, unshifted));
     if (!flexible || !chosen.crossings || !chosen.routing) return chosen;
     const compact = compactExchange();
     if (compact && compact.crossings < chosen.crossings && compact.bends <= chosen.bends
@@ -337,7 +529,7 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
   }
   try {
     const scene = chooseGrid();
-    return fans ? { ...scene, tryFans } : scene;
+    return { ...scene, tryFans: fans ? tryFans : undefined, alignStages: flexible ? alignStages : undefined };
   } catch (failure) {
     if (!layoutFailure(failure)) throw failure;
     const compact = compactExchange();
@@ -389,8 +581,8 @@ function clearsCrowdedTurns(before, after) {
     && (!before.svg.includes(' data-legend=""') || after.svg.includes(' data-legend=""'));
 }
 
-function compileInferredRows(baseline, ordered, alternative, compile, flows) {
-  if (!ordered) return compile(baseline);
+function compileInferredRows(baseline, ordered, alternative, compile, flows, unshifted) {
+  if (!ordered && !unshifted) return compile(baseline);
   const tryLayout = rows => {
     if (!rows) return null;
     try { return compile(rows); }
@@ -401,7 +593,7 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows) {
   };
   // A clean assignment with fewer bends than the original row changes
   // would require needs no second full routing pass.
-  const candidate = tryLayout(ordered);
+  const candidate = tryLayout(ordered) ?? (ordered ? tryLayout(unshifted) : null);
   if (candidate && !candidate.crossings && candidate.budget.maxBends <= 2 && candidate.budget.maxStretch <= 1.35
     && baseline.every(node => node.yOffset === undefined && node.height === undefined)) {
     const lookup = new Map(baseline.map(node => [node.id, node]));
@@ -433,7 +625,7 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows) {
     original = compile(baseline);
   } catch (error) {
     if (!layoutFailure(error)) throw error;
-    const recovery = candidate ?? tryLayout(alternative?.());
+    const recovery = candidate ?? tryLayout(unshifted) ?? tryLayout(alternative?.());
     if (recovery) return recovery;
     throw error;
   }
@@ -442,21 +634,22 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows) {
   return better(original, tryLayout(alternative()));
 }
 
-function compileAtRows({
-  dataflow, template, sourceEvidence, qualityProfile, discoverFixes, inspectLayout, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry,
-  measurePresentationEdit, measureSpreadLegend, automaticTracks, verticalPairs: retryPairs, outside: rowBypass, compareTies, initialChannels, fans, measureFans,
-}, geometry, compareRows = false) {
-  const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode } = geometry;
+function compileAtRows(input, geometry, compareRows = false) {
+  const {
+    dataflow, template, sourceEvidence, qualityProfile, discoverFixes, inspectLayout, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry,
+    measurePresentationEdit, measureSpreadLegend, automaticTracks, verticalPairs: retryPairs, outside: rowBypass, compareTies, initialChannels, fans, measureFans, wideSplits,
+  } = input;
+  const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode, fitCaption, cardMinimum } = geometry;
   const reflowLabels = dataflow.meta?.viewBox === undefined && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1';
   // Keep the policy with the measured plate through wrapping and route
   // repairs. A pinned caption keeps its original mask even on an auto canvas.
-  function measureLabel(flow, lines) {
+  function measureLabel(flow, lines = captionLines(flow)) {
     const reflow = reflowLabels && flow.labelAt === undefined;
-    return { ...flowLabelSize(flow, lines, reflow), reflow };
+    return { ...flowLabelSize(flow, lines, reflow, fitCaption), lines, reflow, fitCaption };
   }
 
   function build({
-    mode: portPlan, channels, splitCorners, exchanges, turn, returns, verticalPairs = retryPairs, outside = rowBypass,
+    mode: portPlan, channels, lanes, splitCorners, exchanges, turn, returns, verticalPairs = retryPairs, outside = rowBypass,
   }, probe, capture) {
     // Mirrors the authored minimum in schemas/dataflow.schema.json: a repair that
     // would need a node shorter than the schema allows cannot be offered.
@@ -525,8 +718,10 @@ function compileAtRows({
     }
 
     if (portPlan === 'rebalance' && !automaticSourceSides.size) return null;
-    const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, probe, outside, compareTies, verticalPairs,
-      automaticSourceSides, stageFrame, trackMode: portPlan, channels, splitCorners, exchanges, turn, returns, fans });
+    const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, automaticTracks, probe, outside, compareTies, verticalPairs,
+      automaticSourceSides, stageFrame, trackMode: portPlan, channels, lanes, splitCorners, exchanges, turn, returns, fans, wideSplits,
+      wideInlet: input.wideInlet });
+    if (capture) capture.hasDenseSplit = routing.hasDenseSplit;
     const {
       pathFor, flowSides, automaticPorts, pathCache, routable, related, crossingSegments,
       intersectionCount, crosses, length, foldsBack, supportsAutomaticCrossover,
@@ -544,18 +739,32 @@ function compileAtRows({
     }
 
     const labelState = createDataflowLabels({
-      dataflow, nodes, viewBox, automaticShowcase, measureLabel, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
+      dataflow, nodes, viewBox, automaticShowcase, automaticTracks, centered: portPlan === 'centered', measureLabel, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
       automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges, verticalPairs,
       sharesCorridor, crossingFlows, supportsAutomaticCrossover, resolvedCrossoverFlows,
-      crosses, related, unrelated, length, foldsBack, compactCorridors, pathCache,
+      crosses, related, unrelated, foldsBack, compactCorridors, pathCache,
     });
     const { labelPoint, resolvedLabelPoints, resolvedLabelRects, compositionFrames } = labelState;
     const output = createDataflowOutput({
-      dataflow, nodes, viewBox, qualityProfile, automaticShowcase, contextFontMinimum, sourceEvidence, compositionFrames,
+      dataflow, nodes, viewBox, qualityProfile, automaticShowcase, contextFontMinimum, cardMinimum, sourceEvidence, compositionFrames,
       pathFor, flowSides, resolvedCrossoverFlows, resolvedLabelPoints, resolvedLabelRects,
       labelPoint, measureLabel, nodeSteps, automaticPorts,
     });
     const { renderSvg, ensureAutoLegendFits, legendEntries, legendLayout, flowLabelMask, flowMarkerId, changeReview, changeMarkers, measureStageHeader } = output;
+    if (rowBypass?.inner) {
+      capture.headingBottom = id => {
+        const index = nodes.get(id).stage;
+        return measureStageHeader(dataflow.stages[index], index).lastLineBottom;
+      };
+    }
+    // A perimeter track and its caption may pass several headings.
+    // Check the actual wrapped titles after the final gutter refit.
+    if (lanes) capture.clearsHeadings = ({ points, rect }) => compositionFrames.every((frame, i) => {
+      const bottom = measureStageHeader(dataflow.stages[i], i).lastLineBottom;
+      const heading = { ...frame, height: bottom - frame.y };
+      return (!rect || !rectsOverlap(rect, heading, 4))
+        && points.slice(1).every((end, j) => !segmentIntersectsRect({ start: points[j], end }, heading, 4));
+    });
     let nodeEditGeometry;
     const registerNodeEditGeometry = (measure) => { nodeEditGeometry = measure; };
     const validation = createDataflowValidation({
@@ -565,7 +774,7 @@ function compileAtRows({
       getCompositionFrames: () => compositionFrames,
     });
     return createDataflowProposals({
-      dataflow, nodes, viewBox, probe, capture, automaticShowcase, verifyNodeRowEdit, measurePresentationEdit,
+      dataflow, nodes, viewBox, probe, capture, automaticShowcase, automaticTracks, verifyNodeRowEdit, measurePresentationEdit,
       measureSpreadLegend, discoverFixes, inspectLayout, measureNodeEditGeometry, compareRows: compareRows || measureFans,
       getValidation: () => validation, template, qualityProfile,
       registerNodeEditGeometry, ensureAutoLegendFits, legendEntries, legendLayout, renderSvg, pathFor, flowSides,
@@ -576,6 +785,33 @@ function compileAtRows({
   }
 
   function attempt(portPlan, probe, capture) {
+    // Reuse the winning row assignment and port plan. A wider gap
+    // needs a fresh route and label pass, not another grid search.
+    if (automaticTracks && probe) {
+      const { flow, side, baseline } = probe;
+      capture.sideBypass = side === 'left' || side === 'right' ? { flow, side, internal: true } : baseline.sideBypass;
+    }
+    capture.refit = (outside, { diagonals, ...extra } = {}) => {
+      let initialPlan = portPlan;
+      // A later gap repair may share the target of a side bypass.
+      // Keep its terminal faces while the new gutters move its riser.
+      if (outside?.internal && probe?.points?.length === 5
+        && ['top', 'bottom'].includes(probe.sides?.fromSide) && ['left', 'right'].includes(probe.sides.toSide)) {
+        initialPlan = { ...portPlan, channels: new Map(portPlan.channels).set(probe.flow, probe.sides) };
+      }
+      if (diagonals) {
+        const options = interRowChannels(dataflow, capture, {
+          previous: portPlan.channels, inletPair: capture.crowdedInlet ? diagonals : undefined,
+        });
+        const diagonal = diagonals.find(flow => options.has(flow) && !portPlan.channels?.has(flow));
+        if (!diagonal) return;
+        const channels = new Map(portPlan.channels).set(diagonal, options.get(diagonal));
+        initialPlan = { ...portPlan, mode: 'separate', channels };
+      }
+      return compileAtRows({
+        ...input, ...extra, initialPlan, outside: outside ?? rowBypass, discoverFixes: false,
+      }, measureDataflow(dataflow, qualityProfile));
+    };
     return withIsolatedDiagnosticRecording(() => {
       try { return build(portPlan, probe, capture); }
       catch (error) {
@@ -585,11 +821,14 @@ function compileAtRows({
     }, { capture: Boolean(template && discoverFixes) });
   }
 
-  function fits(candidate, baseline) {
+  function fits(candidate, baseline, crossing) {
     return candidate.width <= baseline.width && candidate.height <= baseline.height + 36
       && [...candidate.routes].every(([flow, route]) => {
         const prior = baseline.routes.get(flow);
-        return route.bends <= prior.bends && route.stretch <= Math.max(1.35, prior.stretch) + 0.0001;
+        // Spend one extra turn on the outside approach only for a clear grid.
+        const side = crossing?.get(flow)?.toSide;
+        const extra = !candidate.crossings && (side === 'left' || side === 'right') && route.bends === 3 ? 1 : 0;
+        return route.bends <= prior.bends + extra && route.stretch <= Math.max(1.35, prior.stretch) + 0.0001;
       });
   }
 
@@ -661,9 +900,11 @@ function compileAtRows({
     return { svg, baseline };
   }
   try {
-    let { svg, baseline, portPlan } = buildWithBypass(initialChannels
-      ? { mode: 'separate', channels: initialChannels } : { mode: 'default' });
-    if (!automaticShowcase || !baseline.routes
+    let { svg, baseline, portPlan } = buildWithBypass(input.initialPlan ?? (initialChannels
+      ? { mode: 'separate', channels: initialChannels } : { mode: 'default' }));
+    // A centered grid is a complete port assignment. Trying different
+    // channels here would discard its lanes before fitting the captions.
+    if (!automaticShowcase || !baseline.routes || portPlan.mode === 'centered'
       || dataflow.nodes.some(node => node.height !== undefined || node.yOffset !== undefined)) return svg;
     // Compare completed scenes. A failed caption proposal must not undo
     // a crossing reduction already achieved in the same gap.
@@ -676,15 +917,17 @@ function compileAtRows({
         // decisions made by the previous passes.
         if (splitCorners && (candidate.touchingTurns >= baseline.touchingTurns
           || candidate.crossings !== baseline.crossings || candidate.bends !== baseline.bends)) return;
+        const corridorChange = sharedCorridorCount(candidate) - sharedCorridorCount(baseline);
+        if (corridorChange > 0) return;
         const improved = candidate.bends < baseline.bends || candidate.crossings < baseline.crossings
-          || candidate.mergedTurns < baseline.mergedTurns;
+          || candidate.mergedTurns < baseline.mergedTurns || corridorChange < 0;
         if (exchanges && candidate.touchingTurns > baseline.touchingTurns) return;
         if (detached) {
           const next = detachedFlowLabels(candidate.routes);
           if ([...next].some(flow => !detached.has(flow))) return;
           if (!splitCorners && next.size >= detached.size && !(exchanges && improved)) return;
         }
-        if (fits(candidate, baseline) && candidate.crossings <= baseline.crossings
+        if (fits(candidate, baseline, crossing) && candidate.crossings <= baseline.crossings
           && [...candidate.routes].every(([flow, route]) => !hasPinnedFlowGeometry(flow)
             || JSON.stringify(route.points) === JSON.stringify(baseline.routes.get(flow).points))
           && candidate.mergedTurns <= baseline.mergedTurns
@@ -694,7 +937,7 @@ function compileAtRows({
           let placement;
           if (crossing) {
             if (candidate.bends >= baseline.bends || candidate.touchingTurns > baseline.touchingTurns
-              || sharedCorridorCount(candidate) > sharedCorridorCount(baseline) || !clearsTurns(baseline, candidate)) return;
+              || !clearsTurns(baseline, candidate)) return;
             placement = candidate.finishLabels(detachedFlowLabels(candidate.routes, 0), crossing);
             if (detachedFlowLabels(candidate.routes, 0).size) return;
           }
@@ -706,18 +949,40 @@ function compileAtRows({
         if (!layoutFailure(error)) throw error;
       }
     }
-    if (baseline.contested || baseline.mergedTurns) consider();
+    // Sending to one peer and receiving from another can share a shaft
+    // without triggering the fan or round-trip checks.
+    if (baseline.contested || baseline.mergedTurns || sharedCorridorCount(baseline)) consider();
     if (baseline.crossings && baseline.bends >= 4) {
-      const channels = interRowChannels(dataflow, baseline.routes);
+      const { channelProbe } = input;
+      const prior = baseline;
+      const channels = interRowChannels(dataflow, prior, { stageOnly: channelProbe?.stageOnly });
       if (channels.size) consider({ channels });
+      // Only repeat row selection if the wider match actually changed a plan.
+      if (channelProbe && !channelProbe.stageOnly && !channelProbe.used && baseline !== prior) {
+        const local = interRowChannels(dataflow, prior, { stageOnly: true });
+        channelProbe.used = channels.size !== local.size || [...channels.keys()].some(flow => !local.has(flow));
+      }
       const crossing = automaticTracks && crossingChannel(baseline, portPlan.channels);
       if (crossing) consider({ crossing });
     }
     function finishRoutes() {
+      // Opposing branches can push a same-row transfer into two different
+      // port slots. Try the free row gaps before reserving caption rails.
+      if (automaticTracks && !baseline.crossings && !portPlan.channels?.size && baseline.bends >= 4) {
+        const jogs = new Set();
+        for (const [flow, { points }] of baseline.routes) {
+          if (points.length === 4 && points[1][0] === points[2][0]
+            && baseline.boxes.get(flow.from).cy === baseline.boxes.get(flow.to).cy) jogs.add(flow);
+        }
+        if (jogs.size) {
+          const channels = interRowChannels(dataflow, baseline, { detached: jogs });
+          if (channels.size) consider({ channels });
+        }
+      }
       const initial = baseline;
       const detached = detachedFlowLabels(baseline.routes);
       if (detached.size) {
-        const channels = interRowChannels(dataflow, baseline.routes, detached, portPlan.channels);
+        const channels = interRowChannels(dataflow, baseline, { detached, previous: portPlan.channels });
         if (channels.size > (portPlan.channels?.size ?? 0)) consider({ channels, detached });
         // Two diagonals can flank the same caption. If moving both
         // crosses a longer transfer, try freeing just one side.

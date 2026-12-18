@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
+import { alignedExitColumns } from '../archify/renderers/workflow/lane-channels.mjs';
 import { runRendererInProcess, skillRoot, tmp } from './helpers/cli.mjs';
 
 async function checkedChoice(diagram) {
@@ -29,8 +30,63 @@ async function checkedChoice(diagram) {
   const winner = layout.candidates.find(row => row.strategy === layout.strategy);
   assert.equal(winner.crossings, 0);
   assert.deepEqual(layout.edges.map(e => [e.id, e.from, e.to]).sort(), diagram.edges.map(e => [e.id, e.from, e.to]).sort());
-  return { layout, winner, html };
+  return { layout, winner, html, metrics: checked.composition.metrics };
 }
+
+function independentExits() {
+  const steps = ['send', 'check', 'record', 'deliver', 'execute', 'settle'];
+  const exits = ['queued', 'failed', 'outbox'];
+  return {
+    schema_version: 2, layout: { mode: 'auto' },
+    lanes: [{ id: 'work', label: 'Task processing' }, { id: 'side', label: 'Other outcomes', variant: 'exception' }],
+    nodes: [...steps, ...exits].map(id => ({
+      id, lane: steps.includes(id) ? 'work' : 'side', type: 'backend', label: id,
+      sublabel: 'Check the current delivery status', tag: 'Task',
+    })),
+    edges: [
+      ...steps.slice(1).map((to, i) => ({ id: to, from: steps[i], to, label: 'Continue', variant: 'emphasis' })),
+      ...exits.map((to, i) => ({ id: to, from: ['record', 'deliver', 'settle'][i], to, label: 'Unavailable', variant: 'dashed' })),
+    ],
+  };
+}
+
+test('independent exits follow the folded upstream row without a tall column or extra crossings', async () => {
+  const diagram = independentExits();
+  const { layout, winner, metrics } = await checkedChoice(diagram);
+  assert.deepEqual(layout.nodes.map(n => n.id).sort(), diagram.nodes.map(n => n.id).sort());
+  assert.equal(winner.labels, diagram.edges.length);
+  assert.ok(metrics.minProjectedNodeTextPx >= 6);
+  const pinned = structuredClone(diagram);
+  pinned.edges[0].labelDx = 0;
+  const original = await checkedChoice(pinned);
+  assert.ok(layout.viewBox[1] < original.layout.viewBox[1] * 0.8);
+  assert.ok(winner.length < original.winner.length);
+  assert.deepEqual(layout.candidates.filter(row => row !== winner).map(row => row.strategy),
+    original.layout.candidates.map(row => row.strategy));
+});
+
+test('a band reversal requires independent exits and a strict saving in upstream travel', () => {
+  const diagram = independentExits();
+  assert.ok(alignedExitColumns(diagram));
+  for (const change of [
+    d => delete d.layout,
+    d => { d.meta = { viewBox: [1200, 900] }; },
+    d => { d.phases = [{ nodeIds: ['record', 'deliver'] }]; },
+    d => { d.groups = [{ lane: 'work' }]; },
+    d => { d.edges[0].labelDx = 0; },
+    d => { d.edges[0].fromSide = 'right'; },
+    d => { d.edges.at(-1).role = 'return'; },
+    d => { d.mainPath = ['record', 'queued']; },
+    d => d.edges.push({ from: 'failed', to: 'settle' }),
+    d => d.edges.pop(),
+    d => { d.edges.at(-1).from = 'record'; },
+    d => d.lanes.reverse(),
+  ]) {
+    const changed = structuredClone(diagram);
+    change(changed);
+    assert.equal(alignedExitColumns(changed), undefined, String(change));
+  }
+});
 
 test('an automatic decision without mainPath keeps the forward branch moving right', async () => {
   const { layout, winner } = await checkedChoice({

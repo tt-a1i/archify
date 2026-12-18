@@ -634,9 +634,36 @@ test('a workflow caption pinned inside the floating Dock footprint prevents the 
   assert.ok(overlaps(floating), JSON.stringify({ floating, plate }));
   assert.equal(overlaps(dock), false);
   assert.ok(dock.top > plate.bottom);
+
+  // A large prefix of unrelated labels must not force a full scan on
+  // every scroll frame or let the dock obscure the late caption.
+  const dense = await evaluate(browser, session, `(async () => {
+    const svg = document.querySelector('.diagram-container > svg');
+    const prefix = document.createDocumentFragment();
+    const reads = new Map();
+    const count = 1024;
+    for (let i = 0; i < count; i++) {
+      const label = document.createElementNS(svg.namespaceURI, 'text');
+      label.textContent = 'Offscreen';
+      label.getBoundingClientRect = function () {
+        const frame = document.timeline.currentTime;
+        reads.set(frame, (reads.get(frame) || 0) + 1);
+        return Element.prototype.getBoundingClientRect.call(this);
+      };
+      prefix.append(label);
+    }
+    svg.prepend(prefix);
+    scrollTo(0, 2);
+    await Archify.layoutStability.whenStable();
+    const dock = document.querySelector('.diagram-nav').getBoundingClientRect();
+    const plate = svg.querySelector('g[data-edge-label] rect').getBoundingClientRect();
+    return { peak: Math.max(0, ...reads.values()), count, clear: dock.top > plate.bottom };
+  })()`, true);
+  assert.ok(dense.peak < dense.count, JSON.stringify(dense));
+  assert.ok(dense.clear);
 });
 
-test('the desktop dock clears visible content on first view and remains reachable by scrolling', {
+test('the desktop dock clears visible content before and after scrolling and remains reachable', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async t => {
   const browser = await pool.acquire();
@@ -657,6 +684,10 @@ test('the desktop dock clears visible content on first view and remains reachabl
         && content.top < dock.bottom && content.bottom > dock.top;
     })()`;
     assert.equal(await evaluate(browser, session, overlapsContent), false, example);
+    await evaluate(browser, session, 'scrollTo(0, 2)');
+    await waitForLayout(browser, session);
+    assert.equal(await evaluate(browser, session, 'scrollY'), 2, example);
+    assert.equal(await evaluate(browser, session, overlapsContent), false, example + ' after scrolling');
     await evaluate(browser, session, "document.querySelector('.diagram-nav').scrollIntoView({ block: 'end' })");
     await waitForLayout(browser, session);
     assert.ok(await evaluate(browser, session, `(() => {

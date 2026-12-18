@@ -14,7 +14,7 @@ import {
 } from '../shared/geometry.mjs';
 import { automaticComponentPositions, connectionPlan, directedColumns, frameComponentOrder } from './automatic-placement.mjs';
 import { isChangeMarked, changeReviewFor, reviewLegendEntries, changeLegendEntries } from '../shared/change-marks.mjs';
-import { resolveLegend } from '../shared/legend.mjs';
+import { legendFootprint, resolveLegend } from '../shared/legend.mjs';
 import {
   hasAuthoredLabelPlacement, createArchitectureRouter, routeStrokeWidth, routeLabelDistance,
 } from './routing.mjs';
@@ -391,7 +391,7 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
     });
     const {
       freeLoopSpine, refineAuthoredSidePlacement, reducePinnedLabelCrossings, refineAuthoredFaceOrder,
-      retryCompactFanOut, clearPinnedLabelRoutes,
+      retryCompactFanOut, clearBypasses, clearPinnedLabelRoutes,
     } = refinements;
 
     const structuredPlacement = freeLoopSpine(refineStructuredPlacement(harmonizeColumnWidths(settledComposition)));
@@ -407,8 +407,9 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
 
     const refinedFaces = refineAuthoredFaceOrder(finished);
     const refinedRoutes = auto ? retryCompactFanOut(refinedFaces) : refinedFaces;
-    const resolved = clearPinnedLabelRoutes(refinedRoutes);
-    return placement.recoverWideFrames(resolved.next) ?? resolved;
+    const resolved = inferredStructure ? clearBypasses(refinedRoutes) : clearPinnedLabelRoutes(refinedRoutes);
+    const finalPlacement = placement.recoverWideFrames(resolved.next) ?? resolved;
+    return inferredStructure ? placement.attachCaptions(finalPlacement) : finalPlacement;
   }
 
   // Settled frame plans own their ports and labels. Always run validation.
@@ -563,6 +564,9 @@ export function compileArchitecture(arch, { discoverFixes = true, alternateAxis 
       };
     },
     hasVisibleLegend: () => architectureLegendEntries.length > 0 && legendFits(composition, pathFor),
+    get legendRows() {
+      return legendFootprint(architectureLegendEntries, architectureLegendLayout(composition)).rowCount;
+    },
     referenceLabelGeometry: () => ({
       paths: roundedRoutePaths(composition.routes),
       labels: new Map(connectionLabels.map(label => [label.relationIndex, label])),

@@ -1,8 +1,90 @@
 import { normalizeRoutePoints, polylinePath, routeHonorsEndpointSides } from '../shared/geometry.mjs';
-import { diagramAreaTop, layout, rowTops, stageX } from './dataflow-layout.mjs';
+import { diagramAreaTop, layout, rowTops, stageGap } from './dataflow-layout.mjs';
 import { detachedFlowLabels } from './dataflow-tracks.mjs';
 import { clearsTurns, sharedCorridorCount } from './return-routing.mjs';
 import { throughLaneOrders } from './through-lanes.mjs';
+
+// In a chain of complete splits and joins every stack has the same
+// barycenter. Place the smaller stacks on that axis, including half rows.
+// A partial fan, through lane or lateral transfer needs the general solver.
+export function bridgeRows({ nodes, stages, flows }) {
+  const stacks = stages.map((_, i) => nodes.filter(node => node.stage === i));
+  // Four or more ports need the tall-fan solver's spacing and card
+  // growth. Only center stacks whose branches can all use facing sides.
+  const tallest = Math.max(...stacks.map(stack => stack.length));
+  if (tallest > 3) return;
+  if (stacks.filter(stack => stack.length > 1).length < 2) return;
+  if (stacks.some((stack, i) => !stack.length || (stack.length > 1 && stacks[i - 1]?.length > 1))) return;
+  const expected = stacks.slice(1).reduce((sum, stack, i) => sum + stack.length * stacks[i].length, 0);
+  if (expected !== flows.length) return;
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const links = new Set();
+  const emphasis = new Map();
+  for (const { from, to, variant } of flows) {
+    const a = byId.get(from), b = byId.get(to);
+    if (!a || !b || Math.abs(a.stage - b.stage) !== 1) return;
+    links.add(a.stage < b.stage ? from + '\0' + to : to + '\0' + from);
+    if (variant === 'emphasis') for (const id of [from, to]) emphasis.set(id, (emphasis.get(id) ?? 0) + 1);
+  }
+  if (links.size !== flows.length) return;
+  const pitch = rowTops[1] - rowTops[0];
+  for (const stack of stacks) {
+    stack.sort((a, b) => (emphasis.get(b.id) ?? 0) - (emphasis.get(a.id) ?? 0)
+      || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  }
+  return nodes.map(node => {
+    const stack = stacks[node.stage];
+    return { ...node, row: stack.indexOf(node), yOffset: (tallest - stack.length) * pitch / 2 };
+  });
+}
+
+// A pipeline with a tall fan at one end has a common axis, even
+// between rows. Keep each stack in order and give its outer branches
+// a single turn onto the hub's top and bottom faces.
+export function centerFanStages(nodes, flows) {
+  const columns = new Map();
+  for (const node of nodes.values()) {
+    if (!columns.has(node.stage)) columns.set(node.stage, []);
+    columns.get(node.stage).push(node);
+  }
+  const stacks = [...columns.values()].sort((a, b) => b.length - a.length);
+  const tallest = stacks[0];
+  if (!tallest || tallest.length < 3 || flows.length !== nodes.size - 1) return;
+  const branches = new Map(), hubs = new Map();
+  for (const flow of flows) {
+    const { from, to } = flow;
+    const a = nodes.get(from), b = nodes.get(to);
+    if (!a || !b || Math.abs(a.stage - b.stage) !== 1) return;
+    const left = columns.get(a.stage), right = columns.get(b.stage);
+    if (left.length === 1 && right.length === 1) continue;
+    if (left.length > 1 && right.length > 1) return;
+    const [peer, hub] = left.length > 1 ? [a, b] : [b, a];
+    if (branches.has(peer) || (hubs.has(hub) && hubs.get(hub) !== peer.stage)) return;
+    hubs.set(hub, peer.stage);
+    branches.set(peer, flow);
+  }
+  for (const stack of stacks) {
+    if (stack.length > 1 && stack.some(node => !branches.has(node))) return;
+    stack.sort((a, b) => a.cy - b.cy);
+  }
+  const sides = new Map();
+  const center = (tallest[0].cy + tallest.at(-1).cy) / 2;
+  const pitch = (tallest.at(-1).cy - tallest[0].cy) / (tallest.length - 1);
+  for (const stack of stacks) {
+    for (const [i, node] of stack.entries()) {
+      node.cy = center + (i - (stack.length - 1) / 2) * pitch;
+      node.y = node.cy - node.height / 2;
+      if (stack.length === 1 || (i !== 0 && i !== stack.length - 1)) continue;
+      const flow = branches.get(node);
+      const vertical = i === 0 ? 'top' : 'bottom';
+      const rightward = nodes.get(flow.from).stage < nodes.get(flow.to).stage;
+      sides.set(flow, node.id === flow.from
+        ? { fromSide: rightward ? 'right' : 'left', toSide: vertical }
+        : { fromSide: vertical, toSide: rightward ? 'left' : 'right' });
+    }
+  }
+  return sides;
+}
 
 // Several stages can feed the same face even if no individual stage
 // pair looks congested. Fixed rows have fewer ways to split three inputs.
@@ -117,7 +199,7 @@ function routeFan({ stage, branches, direction }, {
   const fromSide = direction === 1 ? 'right' : 'left', toSide = direction === 1 ? 'left' : 'right';
   const group = branches.filter(flow => flowSides(flow).fromSide === fromSide && flowSides(flow).toSide === toSide);
   if (group.length < 3) return;
-  const atGap = col => stageX(col) + direction * layout.colGap / 2;
+  const atGap = col => stageGap(Math.min(col, col + direction)).center;
   const last = atGap(stage - direction);
   const slots = openLanes(nodes, stage, direction, viewBox);
   const fixed = routable.filter(flow => !group.includes(flow)).map(flow => spans(pathFor(flow).points));

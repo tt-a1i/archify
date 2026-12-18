@@ -40,6 +40,33 @@ function placementGroups(stages, candidates) {
   return groups.map(({ indices }) => indices.sort((a, b) => a - b));
 }
 
+// A three-way vertical fork or a shortcut over a two-step chain needs
+// a bypass. Seed independent cards before the fork, then sources before
+// sinks, so declaration order cannot choose the main path's direct port.
+function verticalForkOrder(nodes, flows) {
+  const rank = nodes.map(({ id, stage }) => ({ id, stage, main: false, incoming: new Set(), outgoing: new Set() }));
+  const links = new Map(rank.map(node => [node.id, node]));
+  const main = [];
+  for (const flow of flows) {
+    const a = links.get(flow.from), b = links.get(flow.to);
+    if (!a || !b) continue;
+    if (flow.variant === 'emphasis') {
+      a.main = b.main = true;
+      if (a.stage === b.stage) main.push([a, b]);
+    }
+    if (a.stage !== b.stage) continue;
+    a.outgoing.add(b);
+    b.incoming.add(a);
+  }
+  if (!main.some(([a, b]) => a.outgoing.size > 2 || b.incoming.size > 2
+    || [...b.outgoing].some(end => a.outgoing.has(end)))) return;
+  return (i, j) => {
+    const a = rank[i], b = rank[j];
+    return a.incoming.size - b.incoming.size || a.outgoing.size - b.outgoing.size
+      || Number(b.main) - Number(a.main) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  };
+}
+
 export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop, areaBottom, verifyPlacement, compareStages }) {
   const stages = new Map();
   const placed = new Map();
@@ -138,6 +165,17 @@ export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop
     });
   }
 
+  // Keep capacity diagnostics in the authored order. Only reorder
+  // interchangeable slots on an entirely automatic grid.
+  if (compareStages && canReorder && flows.length <= 48
+    && nodes.every(n => n.row === undefined && n.yOffset === undefined && n.height === undefined)
+    && flows.every(f => f.fromSide === undefined && f.toSide === undefined)) {
+    const byFork = verticalForkOrder(nodes, flows);
+    if (byFork) for (const group of stages.values()) {
+      group.sort(byFork).forEach((i, row) => placed.set(i, candidates[i][row]));
+    }
+  }
+
   const baseline = nodes.map((node, i) => node.row === undefined ? { ...node, row: placed.get(i).row } : node);
   // Keep the same bounded scene size as the finished-route search.
   if (!canReorder || !flows.length || flows.length > 48) return { baseline };
@@ -145,8 +183,12 @@ export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop
   const local = () => orderNeighbours(nodes, flows, baseline, stages, candidates, placed, canPlace);
   if (!compareStages) return local();
   const order = distribute => orderStages(nodes, flows, baseline, stages, candidates, new Map(placed), canPlace, distribute);
-  const ordered = order(false);
-  if (!ordered) return local();
+  const primary = order(false) ?? {};
+  const { rows: ordered, unshifted } = primary;
+  if (!ordered) {
+    const fallback = local();
+    return unshifted ? { ...fallback, unshifted } : fallback;
+  }
   // On a crowded grid, neighbouring columns can have a better local
   // solution. Defer that search until the finished global routes need it.
   const alternative = () => {
@@ -154,7 +196,7 @@ export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop
     return rows?.some((node, i) => node.row !== ordered[i].row) ? rows : undefined;
   };
   let spread;
-  return { baseline, ordered, alternative, distribute: () => (spread ??= order(true)) };
+  return { baseline, ordered, unshifted, alternative, distribute: () => (spread ??= order(true)?.rows) };
 }
 
 function orderNeighbours(nodes, flows, baseline, stages, candidates, placed, canPlace) {
@@ -264,7 +306,7 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
     linked.add(b);
     const up = flow.fromSide === 'top' || flow.toSide === 'bottom';
     const down = flow.fromSide === 'bottom' || flow.toSide === 'top';
-    edges.push({ a, b, left, right, direction: up === down ? 0 : up ? -1 : 1 });
+    edges.push({ a, b, left, right, main: flow.variant === 'emphasis', direction: up === down ? 0 : up ? -1 : 1 });
   }
   const pitch = rowTops[1] - rowTops[0];
   // Use the router's pixel costs. An order inversion is especially costly
@@ -306,12 +348,13 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
         const span = Math.max(...occupied) - Math.min(...occupied);
         score += crossing * (rowTops.length - 1 - span);
       }
-      for (const { a, b, direction } of vertical) {
+      for (const { a, b, direction, main } of vertical) {
         const span = Math.abs(current[a] - current[b]);
         score += span * pitch;
         if (!direction && current[a] > current[b]) score += bend;
         for (const i of group) {
-          if ((current[i] - current[a]) * (current[i] - current[b]) < 0) score += inversion;
+          // Prefer to spend an unavoidable detour on a secondary branch.
+          if ((current[i] - current[a]) * (current[i] - current[b]) < 0) score += inversion + (main ? bend : 0);
         }
       }
       return score;
@@ -398,13 +441,36 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
     prefixes = next;
   }
   const { rows } = prefixes.reduce((a, b) => a.cost <= b.cost ? a : b);
-  if (rows.every((row, i) => row === original[i])) return undefined;
-  // Two unusually wide automatic boxes can reach across a stage boundary.
-  const verified = [];
-  for (const [i, row] of rows.entries()) {
-    const box = candidates[i]?.[row] ?? placed.get(i);
-    if (!canPlace(box, verified)) return undefined;
-    verified.push(box);
+  // A terminal vertical link can point either way. Prefer a spare slot
+  // above its parent over adding a row solely for the last leaf.
+  const bottom = Math.max(...rows);
+  const tip = rows.indexOf(bottom);
+  if (bottom > Math.max(...original) && candidates[tip] && rows.lastIndexOf(bottom) === tip) {
+    const links = edges.filter(({ a, b }) => a === tip || b === tip);
+    const link = links[0];
+    if (links.length === 1 && !link.direction && link.left === link.right && link.b === tip
+      && rows[link.a] === bottom - 1 && bottom >= 2
+      && stages.get(link.right).every(i => rows[i] !== bottom - 2)) rows[tip] = bottom - 2;
   }
-  return baseline.map((node, i) => rows[i] === node.row ? node : { ...node, row: rows[i] });
+  const materialize = candidate => {
+    if (candidate.every((row, i) => row === original[i])) return undefined;
+    // Two unusually wide automatic boxes can reach across a stage boundary.
+    const verified = [];
+    for (const [i, row] of candidate.entries()) {
+      const box = candidates[i]?.[row] ?? placed.get(i);
+      if (!canPlace(box, verified)) return undefined;
+      verified.push(box);
+    }
+    return baseline.map((node, i) => candidate[i] === node.row ? node : { ...node, row: candidate[i] });
+  };
+  // Prefix scoring can leave the entire grid below unused rows. Translate
+  // all stages together so internal gaps for through routes stay intact,
+  // keeping the unshifted layout as a fallback when wrapped headings need room.
+  const first = Math.min(...rows);
+  if (first > 0 && nodes.every(node => node.row === undefined && node.yOffset === undefined)) {
+    const unshifted = materialize(rows);
+    for (let i = 0; i < rows.length; i++) rows[i] -= first;
+    return { rows: materialize(rows), unshifted };
+  }
+  return { rows: materialize(rows) };
 }

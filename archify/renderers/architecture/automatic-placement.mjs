@@ -8,6 +8,7 @@ import { connectionLabelBoxAt, createArchitectureRouter, horizontalLabelClearanc
 import { straightChainPlacementDirection } from './straight-chain-placement.mjs';
 
 const canvasMargin = 48;
+const frameBottomReserve = 50;
 const horizontalGap = 92;
 const verticalGap = 96;
 const islandGap = 72;
@@ -236,16 +237,20 @@ function directedRelationships(items, edges, orderFrames) {
   return { outgoing, incoming, neighbors };
 }
 
-// A depth-first walk ignores edges that return to an active ancestor for ranking.
-// Those relationships still reach the router with their original directions.
 function forwardOrder(items, incoming, outgoing) {
   const roots = items.filter((item) => incoming.get(item).length === 0);
   const feedbackTargets = items.filter((item) => incoming.get(item).length > 0
     && incoming.get(item).every((edge) => edge.variant === 'dashed'));
+  return depthFirstOrder([...roots, ...feedbackTargets, ...items], outgoing, edge => edge.to);
+}
+
+// A depth-first walk ignores edges that return to an active ancestor for ranking.
+// Those relationships still reach the router with their original directions.
+export function depthFirstOrder(starts, outgoing, target) {
   const state = new Map();
   const backward = new Set();
   const finished = [];
-  for (const root of [...roots, ...feedbackTargets, ...items]) {
+  for (const root of starts) {
     if (state.has(root)) continue;
     state.set(root, 'active');
     const stack = [{ item: root, next: 0 }];
@@ -259,10 +264,11 @@ function forwardOrder(items, incoming, outgoing) {
         continue;
       }
       const edge = edges[frame.next++];
-      if (state.get(edge.to) === 'active') backward.add(edge);
-      if (state.has(edge.to)) continue;
-      state.set(edge.to, 'active');
-      stack.push({ item: edge.to, next: 0 });
+      const to = target(edge);
+      if (state.get(to) === 'active') backward.add(edge);
+      if (state.has(to)) continue;
+      state.set(to, 'active');
+      stack.push({ item: to, next: 0 });
     }
   }
   return { order: finished.reverse(), backward };
@@ -802,13 +808,22 @@ function idealPositions(root, { allowParallel, viewBox, relocatesLabels, balance
     const { width, height } = parallelPeer ?? layout;
     group.width = Math.max(width + group.pad * 2, group.titleWidth);
     group.leftInset = (group.width - width) / 2;
-    group.height = height + group.topPad + (group === root ? 0 : 50);
+    group.height = height + group.topPad + (group === root ? 0 : frameBottomReserve);
   }
 
   root.x = canvasMargin;
   root.y = canvasMargin;
+  const oneRow = children => children.every(item =>
+    item.y + item.height / 2 === children[0].y + children[0].height / 2);
   for (const group of groups) {
+    const singleRow = oneRow(group.children);
     for (const child of group.children) {
+      // Parent ranks use the center of the reserved frame, including its
+      // trailing routing space. Align the visible row with that center.
+      if (allowParallel && child.frame && child.frame.pad === undefined
+          && (options.balanceFanOut || (singleRow && oneRow(child.children)))) {
+        child.topPad = (child.topPad + frameBottomReserve) / 2;
+      }
       child.x += group.x + group.leftInset;
       child.y += group.y + group.topPad;
     }
@@ -959,7 +974,7 @@ function avoidPinnedComponents(byId, connections, boundaries, viewBox, composedT
       const left = Math.min(existing?.x ?? Infinity, x - group.pad);
       const top = Math.min(existing?.y ?? Infinity, y - group.topPad);
       const right = Math.max(existing ? existing.x + existing.width : -Infinity, x + item.width + group.pad);
-      const bottom = Math.max(existing ? existing.y + existing.height : -Infinity, y + item.height + 50);
+      const bottom = Math.max(existing ? existing.y + existing.height : -Infinity, y + item.height + frameBottomReserve);
       frames.set(group, { x: left, y: top, width: right - left, height: bottom - top });
     }
   }
@@ -976,7 +991,7 @@ function avoidPinnedComponents(byId, connections, boundaries, viewBox, composedT
     const blockedBy = (other, group) => ({
       left: other.x - item.width - clearance - (group?.pad ?? 0),
       right: other.x + other.width + clearance + (group?.pad ?? 0),
-      top: other.y - item.height - clearance - (group ? 50 : 0),
+      top: other.y - item.height - clearance - (group ? frameBottomReserve : 0),
       bottom: other.y + other.height + clearance + (group?.topPad ?? 0),
     });
     const basic = [...placed.values(), ...authoredGeometry].map((box) => blockedBy(box));

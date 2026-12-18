@@ -3,7 +3,8 @@ import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, textUnits } from '../shared/utils.mjs';
-import { loadDiagram, writeDiagram } from '../shared/cli.mjs';
+import { loadDiagram, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
+import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import {
   animateAttr,
   focusEdgeAttrs,
@@ -58,13 +59,14 @@ import {
   segmentIntersectsRect,
 } from '../shared/geometry.mjs';
 import { createRouter, hasAuthoredLabelPlacement } from '../architecture/routing.mjs';
-import { canReplanGridRoutes, depthOrderedPorts, resolveGridCrossings } from '../architecture/grid-crossings.mjs';
+import { canReplanGridRoutes, canSearchGrid, depthOrderedPorts, inspectGridRoutes, resolveGridCrossings } from '../architecture/grid-crossings.mjs';
 import { labelFollowsRoute, relationshipsShareEndpoint } from '../architecture/routing-geometry.mjs';
 import { branchCorridors } from './branch-corridors.mjs';
 import { fallbackLabelRouteDistance, placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { connectionPath as relationshipPath } from '../shared/layout-report.mjs';
 import { drawnPathRectClearance, drawnPathViolatesClearance, pinnedLabelFitsNewRoute, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 import {
+  DESKTOP_FIXED_VERTICAL_CHROME_PX, DESKTOP_READABILITY_VIEWPORT, DESKTOP_READER_DIAGRAM_WIDTH,
   meetsDesktopReadabilityFloor, MIN_PROJECTED_NODE_TEXT_PX, predictedFixedWidthOverflow, projectedNodeTextPx,
 } from '../shared/desktop-readability.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
@@ -76,6 +78,8 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
   const qualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE || cd.meta?.quality_profile;
   const readerMinimumTextPx = 7.5;
   const RELATIONSHIP_STROKE_WIDTH = 1.5;
+  // Ports on one side closer than the tallest glyph would merge two markers.
+  const MARKER_HEIGHT = 16;
 
   // The grid is always on: a type without `pos` is placed by its row/col cell.
   // Gaps are wider than the ERD's because a relationship here carries a marker
@@ -256,12 +260,12 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
   // An authored width is authoritative. An omitted one grows to the widest
   // member up to `layout.typeMaxW`; past that, members wrap. The title never
   // wraps, so a box is always at least as wide as its header needs.
-  function resolvedWidth(type) {
+  function resolvedWidth(type, maxWidth) {
     if (Number.isFinite(type.width)) return type.width;
     const members = memberRows(type).flatMap((compartment) => compartment.rows)
       .reduce((max, row) => Math.max(max, textUnits(row.text) * MEMBER_ADVANCE), 0);
     const wanted = Math.ceil(members + layout.padX * 2 + VIS_EXTRA + typeDiffGutter(type));
-    return Math.max(headerWidth(type), Math.min(grid.typeMaxW, Math.max(grid.typeW, wanted)));
+    return Math.max(headerWidth(type), Math.min(maxWidth, Math.max(grid.typeW, wanted)));
   }
 
   function compartments(type) {
@@ -274,14 +278,57 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
 
   const inputTypes = asArray(cd.types);
   const placedTypes = cells ? inputTypes.map((type, i) => ({ ...type, ...cells[i] })) : inputTypes;
-  const measuredTypes = placedTypes.map((type) => {
-    const width = resolvedWidth(type);
+  function measureType(type, maxWidth) {
+    const width = resolvedWidth(type, maxWidth);
     const memberCompartments = compartments({ ...type, width });
     const height = headerHeight(type) + memberCompartments.reduce((sum, compartment) => sum
       + compartment.rows.reduce((lines, row) => lines + row.lines.length, 0) * layout.rowH
       + layout.compartmentPad * 2, 0);
     return { ...type, width, height, memberCompartments };
-  });
+  }
+  const measuredTypes = placedTypes.map(type => measureType(type, grid.typeMaxW));
+
+  function widerMemberPlan(selected, edges) {
+    if (qualityProfile !== 'showcase' || foldLabels || !canSearchGrid(inputTypes.length, edges)
+        || Object.keys(cd.layout ?? {}).some(key => key !== 'mode')
+        || inputTypes.some(type => type.width !== undefined)) return;
+    // Only spend another routing pass when continuation lines account for
+    // at least half the member text and the current grid needs scrolling.
+    const rows = measuredTypes.flatMap(type => type.memberCompartments.flatMap(group => group.rows));
+    if (!rows.length || rows.reduce((sum, row) => sum + row.lines.length, 0) < 2 * rows.length) return;
+    const { viewBox: [, height], types } = selected.buildLayoutReport();
+    const chrome = Object.values(DESKTOP_FIXED_VERTICAL_CHROME_PX).reduce((sum, px) => sum + px, 0);
+    if (height * readerMinimumTextPx / layout.memberFont <= DESKTOP_READABILITY_VIEWPORT.height - chrome) return;
+
+    // Let the widest signatures use a column's share of the Reader budget.
+    // Shorter types still shrink to their measured demand. Recheck the full
+    // canvas with its real column gaps, marker clearances and legend below.
+    const columns = Math.max(2, ...types.map(type => Math.ceil(type.col) + 1));
+    const budget = DESKTOP_READER_DIAGRAM_WIDTH * layout.stereotypeFont / MIN_PROJECTED_NODE_TEXT_PX;
+    const typeMaxW = Math.floor((budget - grid.origin[0]) / columns);
+    if (typeMaxW <= grid.typeMaxW) return;
+    const gapY = layout.minRelationshipLength + 2 * MARKER_HEIGHT;
+    const wider = inputTypes.map(type => measureType(type, typeMaxW));
+    const [cells] = placementCandidates(wider, edges, { ...grid, typeMaxW, gapY }, layout.stereotypeFont, 10);
+    if (!cells) return;
+    try {
+      return withIsolatedDiagnosticRecording(() => {
+        const candidate = compileClass({ ...cd, layout: { ...cd.layout, typeMaxW, gapY } },
+          { template, sourceEvidence, cells, discoverFixes: false });
+        if (!candidate.automaticGridFits() || candidate.buildLayoutReport().viewBox[1] + grid.gapY > height) return;
+        const routes = inspectGridRoutes(candidate.plan, candidate.relationships);
+        if (!routes || routes.crossings || routes.maxBends > 4 || routes.maxStretch > 1.6) return;
+        candidate.validateClassDiagram();
+        const checked = checkRenderOutputHtml(renderDiagramHtml({
+          template, diagramType: 'class', diagram: cd, meta: cd.meta, cards: cd.cards, sourceEvidence, svg: candidate.renderSvg(),
+        }));
+        if (checked.ok && !checked.composition.issues.length) return candidate;
+      });
+    } catch (error) {
+      if (!error.archifyDiagnostics?.length) throw error;
+    }
+  }
+
   // Only the measured copy receives cells. The diagram used for evidence,
   // source edits and repair probes remains exactly the author's input.
   if (!cells && needsGridPlacement(cd, inputTypes)) {
@@ -299,6 +346,8 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       if (alternate) return compile(alternate, gapX);
     }
     const selected = selectGridPlan(placements, compile, compact, () => compact({ clusterHubs: true }));
+    const wider = widerMemberPlan(selected, edges);
+    if (wider) return wider;
     if (!foldLabels && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1'
         && (edges.some(edge => textUnits(edge.label || '') > 28)
           || measuredTypes.some(node => node.width >= grid.typeMaxW))
@@ -310,8 +359,23 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     }
     return selected;
   }
+  // A copied grid has the same schema as an authored one. Only explicit
+  // replay restores automatic sizing, including whether gapX was a floor.
+  function gridSizing() {
+    if (cells) {
+      if (cd.layout?.gapX !== undefined) return 'fixed-gap';
+      return compactGap ? 'compact' : 'auto';
+    }
+    const replay = /^(auto|compact|fixed-gap)(:wrap)?$/.exec(rendererEnv().ARCHIFY_CLASS_REPLAY);
+    if (replay && !cd.meta.viewBox
+        && inputTypes.every(type => placedByGrid(type) && type.row !== undefined && type.col !== undefined)) {
+      foldLabels = Boolean(replay[2]);
+      return replay[1];
+    }
+  }
+  const sizing = gridSizing();
   function labelColumnGaps() {
-    if (!cells || cd.layout?.gapX !== undefined) return null;
+    if (!sizing || sizing === 'fixed-gap') return null;
     const byId = new Map(measuredTypes.map(type => [type.id, type]));
     const gaps = new Map();
     for (const edge of asArray(cd.relationships)) {
@@ -395,9 +459,6 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
   // A hierarchy bus is drawn from the supertype outward (see renderRelationshipPath),
   // so its triangle is a start marker turned back toward the supertype.
   GLYPH['triangle-start'] = { ...GLYPH.triangle, orient: 'auto-start-reverse' };
-  // The tallest glyph; ports on one side closer than this would draw overlapping
-  // markers that read as one shape.
-  const MARKER_HEIGHT = 16;
   const PORT_INSET = 16;
   const PORT_SPACING = 26;
 
@@ -553,7 +614,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       sideFor: (relationship, endpoint) => sideFor(relationship, endpoint, boxes),
       reservedSides,
       maxPortSpacing: PORT_SPACING,
-      portOrderFor: compactGap ? depthOrderedPorts(boxes) : null,
+      portOrderFor: compactGap || sizing === 'compact' ? depthOrderedPorts(boxes) : null,
       minimumPortSpacing: headerGrowth ? MARKER_HEIGHT : 0,
       distinctAutomaticPorts: separateFallbackRoutes,
       // As for the ERD: re-plan a route against the complete scene when it crosses
@@ -789,7 +850,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     // First find a clear position, then improve attribution where space
     // permits. A strict first search can strand a mask inside a type.
     let placed = placeAutomaticLabels(inputs);
-    if (cells && routable.length > 1) {
+    if (sizing && routable.length > 1) {
       placed = placeAutomaticLabels({ ...inputs, labels: placed, ownershipMargin: 2, repairOwnership: true });
     }
     return { labels: placed, markers };
@@ -970,9 +1031,9 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
   }) : initialPlan;
   if (automaticGrid) selected.separateBranches();
   const { busPaths, pathFor, connectionEndpointSide, labelPlacement } = selected;
-  // An unplaced header-only type can be shorter than two marker slots.
+  // A header-only type can be shorter than two marker slots.
   // Re-measure the band once, using the actual port demand on each face.
-  if (cells && !headerGrowth) {
+  if (sizing && !headerGrowth) {
     const growth = new Map();
     hasMarkerCapacityViolation(types, selected, ({ typeId, side, count, extent }) => {
       if (side !== 'left' && side !== 'right') return;
@@ -1738,6 +1799,8 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       ok: true,
       diagram_type: 'class',
       viewBox,
+      layout: { mode: 'grid', ...grid },
+      ...(sizing && { replay: foldLabels ? sizing + ':wrap' : sizing }),
       routedOverlapProbes,
       boxSeparationPairs,
       types: [...types.values()].map((type) => ({
