@@ -41,8 +41,13 @@ export function compileDataflow(input) {
   const flexible = (allowGrowth || eligible) && qualityProfile === 'showcase' && verifyRenderedSvg && !meta?.viewBox
     && nodes.length <= 40 && flows.length <= 64 && !nodes.some(n => n.width || n.yOffset !== undefined)
     && !flows.some(hasPinnedFlowGeometry);
+  const hasDenseSplit = !options.wideSplits && qualityProfile === 'showcase' && meta?.viewBox === undefined
+    && !nodes.some(node => node.width !== undefined)
+    && nodes.some(node => node.height === undefined && node.yOffset === undefined
+      && flows.filter(flow => flow.from === node.id).length >= 5
+      && !flows.some(flow => (flow.from === node.id || flow.to === node.id) && hasPinnedFlowGeometry(flow)));
   try {
-    return eligible || flexible
+    return eligible || flexible || hasDenseSplit
       ? withIsolatedDiagnosticRecording(() => compileDataflowScene(options), { capture: true }).svg
       : compileDataflowScene(options).svg;
   } catch (error) {
@@ -55,6 +60,17 @@ export function compileDataflow(input) {
         try {
           const retry = withIsolatedDiagnosticRecording(() =>
             compileDataflowScene({ ...options, discoverFixes: false, verticalPairs: pairs }, { verifyBase: true }));
+          if (retry && (!error.visibleLegend || retry.svg.includes(' data-legend=""'))) return retry.svg;
+        } catch (retry) {
+          if (!layoutFailure(retry)) throw retry;
+        }
+      }
+      // When compact ports crowd a five-way split's captions, retry once with
+      // expanded outgoing-split spacing under the same authored constraints.
+      if (hasDenseSplit) {
+        try {
+          const retry = withIsolatedDiagnosticRecording(() =>
+            compileDataflowScene({ ...options, discoverFixes: false, wideSplits: true }, { verifyBase: true }));
           if (retry && (!error.visibleLegend || retry.svg.includes(' data-legend=""'))) return retry.svg;
         } catch (retry) {
           if (!layoutFailure(retry)) throw retry;
