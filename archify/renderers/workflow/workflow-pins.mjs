@@ -754,6 +754,16 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
       if (!edge || !nodes.has(edge.from) || !nodes.has(edge.to) || !independentAutomaticRoute(edge)) continue;
       pathFor(edge);
     }
+    // The inner skip and outer retry can share a card's top face.
+    // Assign their ports from inside out, independent of edge IDs.
+    for (const edge of layout.topTracks ?? []) pathFor(edge);
+    // If one sibling can rise straight to the join, the other's turn
+    // must clear it before a longer drop comes across from the fork.
+    for (const [join, exits] of layoutFeedback.joinProbe?.siblingReturns ?? []) {
+      const returns = workflow.edges.filter(e => e.to === join && exits.includes(e.from));
+      if (!returns.some(e => pathCache.get(e)?.points.length === 2)) continue;
+      for (const edge of returns) pathFor(edge);
+    }
     // A return rising between two adjacent outcomes can block the
     // shorter drop into its sibling. Reserve the drops before the fan.
     const drops = layoutFeedback.joinProbe?.drops;

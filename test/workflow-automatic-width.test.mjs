@@ -776,6 +776,91 @@ function labelDenseWorkflow(workflow, label = '检查本地记录') {
   for (const edge of workflow.edges) edge.label = '核验成功';
 }
 
+function assertInsideLanes({ svg, receipt: { edges, labels } }) {
+  const frames = laneFrames(svg);
+  const { top, left, right } = frames[0];
+  const { bottom } = frames.at(-1);
+  const inside = ([x, y]) => x >= left + 8 && x <= right - 8 && y >= top + 8 && y <= bottom - 8;
+  for (const { from, to, points } of edges) {
+    assert.ok(points.every(inside), `${from} → ${to} leaves the lanes`);
+  }
+  for (const { label, x, y } of labels) {
+    const box = edgeCaptionBox({ label }, [x, y]);
+    assert.ok(inside([box.x, box.y]) && inside([box.x + box.width, box.y + box.height]), label);
+  }
+}
+
+test('a local exit and an earlier alternative both fit before the main path revisits their lane', () => {
+  const workflow = pathWithExceptions(['in', 'desk', 'work', 'desk', 'in', 'work', 'in', 'desk', 'desk', 'ex', 'ex', 'ex'],
+    7, [[0, 7], [7, 4], [1, 8], [2, 9], [5, 10], [5, 11]]);
+  labelDenseWorkflow(workflow);
+  workflow.lanes[1].label = '记录处理区';
+  workflow.edges[2].id = 'resume'; // Route the revisit after the two alternatives.
+  const result = compileStableHandoffs(workflow);
+  const { edges } = result.receipt;
+  const entry = edges.find(e => e.to === 'n1');
+  assert.equal(entry.points.length, 2);
+  assert.equal(entry.points[0][0], entry.points[1][0]);
+  assert.ok(edges.find(e => e.to === 'n5').points.length <= 3);
+  assert.doesNotMatch(result.svg, wrappedCardText);
+  assertInsideLanes(result);
+});
+
+test('an early failure encloses the local alternative and the later rejection rises directly to recovery', () => {
+  const workflow = branchedPath(['in', 'desk', 'work', 'work', 'in', 'in', 'desk', 'in', 'work', 'in'],
+    6, [[1, 7], [2, 6], [2, 8], [8, 7], [6, 4], [4, 9]]);
+  labelDenseWorkflow(workflow);
+  workflow.lanes[1].label = '记录处理区';
+  for (const edge of workflow.edges.filter(e => ['n7', 'n8'].includes(e.to))) {
+    Object.assign(edge, { role: 'error', variant: 'security' });
+  }
+  const result = compileStableHandoffs(workflow);
+  assertInsideLanes(result);
+  assert.doesNotMatch(result.svg, wrappedCardText);
+  assert.ok(result.receipt.edges.find(e => e.from === 'n8').points.length <= 3);
+});
+
+test('a long retry clears the shorter branch inside the first lane without breaking text', () => {
+  const workflow = pathWithExceptions(['in', 'in', 'desk', 'desk', 'work', 'desk', 'in', 'in', 'ex', 'ex', 'in'],
+    8, [[1, 8], [2, 6], [4, 9], [9, 6], [6, 10], [10, 2]]);
+  labelDenseWorkflow(workflow);
+  workflow.nodes[10].label = '重新核验原记录';
+  workflow.edges.at(-2).id = 'skip';
+  Object.assign(workflow.edges.at(-1), { role: 'return', variant: 'dashed' });
+  const result = compileStableHandoffs(workflow);
+  assertInsideLanes(result);
+  const { nodes, viewBox } = result.receipt;
+  const tracks = ({ receipt: { edges } }) => [
+    edges.find(e => e.to === 'n10').points, edges.find(e => e.from === 'n10').points,
+  ];
+  const [skip, retry] = tracks(result);
+  assert.ok(retry[1][1] < skip[1][1] && skip[1][1] < nodes.find(n => n.id === 'n0').y);
+  assert.ok(viewBox[0] <= 1240);
+  assert.equal(new Set(nodes.map(n => n.height)).size, 1);
+  assert.doesNotMatch(result.svg, wrappedCardText);
+  workflow.edges.at(-1).id = 'z'; // Sort the retry after the skip instead.
+  assert.deepEqual(tracks(compileAligned(workflow)), [skip, retry]);
+});
+
+test('nested skips and their captions stay inside the dashed exception outline', () => {
+  const workflow = pathWithExceptions(['in', 'desk', 'work', 'work', 'work', 'work', 'ex', 'ex', 'ex', 'ex', 'ex', 'ex'],
+    6, [[2, 6], [2, 7], [7, 10], [7, 11], [4, 8], [4, 9]]);
+  labelDenseWorkflow(workflow);
+  const result = compileSuccessfully(workflow);
+  assertInsideLanes(result);
+});
+
+test('a longer exception drop leaves its sibling a short return to the shared join', () => {
+  const workflow = pathWithExceptions(['in', 'gate', 'gate', 'work', 'work', 'gate', 'in', 'out', 'ex', 'ex'],
+    7, [[3, 8], [3, 9], [8, 5], [9, 5], [5, 7], [7, 6]]);
+  labelDenseWorkflow(workflow);
+  const result = compileSuccessfully(workflow);
+  assertInsideLanes(result);
+  for (const from of ['n8', 'n9']) {
+    assert.ok(result.receipt.edges.find(e => e.from === from).points.length <= 4);
+  }
+});
+
 test('three adjacent returns leave two local drops and a forward handoff at a wide fork', () => {
   const workflow = pathWithExceptions(['in', 'queue', 'queue', 'worker', 'out', 'out', 'out', 'ex', 'ex', 'ex'],
     7, [[2, 7], [7, 4], [3, 8], [8, 4], [3, 9], [9, 4]]);

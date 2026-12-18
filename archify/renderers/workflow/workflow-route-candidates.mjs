@@ -749,6 +749,7 @@ export function createWorkflowRouteCandidates(scene, {
     // approach. Prefer the reserved tracks after checking crossings.
     if (to.id === finalJoin?.id && from.lane === workflow.lanes.at(-1).id
         && points.at(-1)[0] < innerReturnX - 0.0001) return 1;
+    if (layout.topTracks?.includes(edge) && !reservedApproaches.has(points)) return 1;
     const drops = layoutFeedback.joinProbe?.sharedDrops;
     if ((drops?.has(to.id) || (from.col === to.col && drops?.get(from.id)?.local))
         && points.length > 2 && !reservedApproaches.has(points)) return 1;
@@ -1295,12 +1296,13 @@ export function createWorkflowRouteCandidates(scene, {
     const recovery = recoveryApproach(edge, from, to, fromSide, toSide);
     if (recovery) rawCandidates.push(recovery);
     const rising = layoutFeedback.joinProbe?.rising;
-    const entering = rising?.entry === from.id && rising.from === to.id;
-    if (fromSide === 'top' && toSide === 'top'
-        && (entering || (rising?.from === from.id && rising.to === to.id))) {
+    const entering = edge === layout.topTracks?.[0] || (rising?.entry === from.id && rising.from === to.id);
+    const enclosing = edge === layout.topTracks?.[1] || (rising?.from === from.id && rising.to === to.id);
+    if (fromSide === 'top' && toSide === 'top' && (entering || enclosing)) {
       const center = (layout.laneY + Math.min(...[...nodes.values()].map(node => node.y))) / 2;
-      const y = rising.entry ? center + (entering ? 1 : -1) * HARD_ROUTE_RHYTHM.direct / 2 : center;
+      const y = center + (entering ? 1 : -1) * layout.topPitch / 2;
       const points = [start, [start[0], y], [end[0], y], end];
+      if (!rising) reservedApproaches.add(points);
       if (edge.label) candidateLabels.set(points,
         [(start[0] + end[0]) / 2, y + EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2]);
       rawCandidates.push({ family: 'top-corridor', points });

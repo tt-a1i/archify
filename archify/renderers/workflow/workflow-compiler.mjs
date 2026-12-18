@@ -35,7 +35,7 @@ import {
   createWorkflowStepIndexes, documentExemptsInwardGap, exceptionLaneBounds, fitWorkflowCards, hasAbsoluteWorkflowPins,
   harmonizeWorkflowCards, hasVerticalStack, laneHeaderWidth, measureWorkflowNodes, phaseRunLabel, placeGroupCaptions, readableGroupBounds,
   rankedWorkflowCards, resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, verticalIntervalsOverlap,
-  workflowChangeReview, workflowEdgeStrokeWidth, workflowTextLines,
+  workflowChangeReview, workflowEdgeStrokeWidth, workflowLaneInset, workflowTextLines,
 } from './workflow-layout.mjs';
 import {
   createMappedWorkflowCandidate, intrinsicWorkflow, planningWorkflow,
@@ -866,21 +866,25 @@ function compileWorkflowInternal({
     // A bottom bypass can miss every individual swatch while sharing
     // the legend row. Reserve the whole row below the settled tracks.
     if (workflow.layout?.mode === 'auto' && (layout.insetBottomTracks || workflowLegendEntries.length)) {
-      let lowest = lastLaneBottom();
-      for (const path of pathCache.values()) {
-        for (const [, y] of path.points) lowest = Math.max(lowest, y);
+      const bottom = lastLaneBottom();
+      let lowest = bottom;
+      let inset = layout.insetBottomTracks;
+      for (const [edge, path] of pathCache) {
         const label = LABEL_RECT_CACHE.get(path);
-        if (label) lowest = Math.max(lowest, label.y + label.height);
+        let extent = label ? label.y + label.height : bottom;
+        for (const [, y] of path.points) extent = Math.max(extent, y);
+        if (extent > bottom && !router.insetBottomTrack(edge)) inset = false;
+        lowest = Math.max(lowest, extent);
       }
-      // An ordinary final row can contain the settled bypass. Grow only
-      // its footer so the card centers and all routed ports stay fixed.
+      // Grow only the footer, including any inset dashed outline. The
+      // card centers and all routed ports stay fixed.
       const [title] = workflowLegendRects();
-      if (layout.insetBottomTracks && lowest > lastLaneBottom()) {
+      if (inset && lowest > bottom) {
         const last = workflow.lanes.length - 1;
-        const extra = Math.ceil(lowest + HARD_ROUTE_RHYTHM.interior - lastLaneBottom());
+        const extra = Math.ceil(lowest + workflowLaneInset(workflow.lanes[last]) - bottom);
         layout.laneHeights[last] += extra;
         layout.groupFooterHeights[last] += extra;
-      } else if (title && lowest > lastLaneBottom()) {
+      } else if (title && lowest > bottom) {
         const extra = Math.max(0, Math.ceil(lowest + HARD_ROUTE_RHYTHM.interior - title.y));
         layout.returnGap = (layout.returnGap ?? 0) + extra;
       }
