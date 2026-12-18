@@ -1553,3 +1553,45 @@ test('multi-step side branch keeps forward dependency order even when edge IDs s
     assert.ok(xs.get('done') < xs.get('finish'), `${label}: done should precede finish`);
   }
 });
+
+test('cross-fork side-branch merge keeps later predecessor ahead of shared continuation', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    layout: { mode: 'auto' },
+    meta: { title: 'Cross-fork merge order', output: 'cross-fork-merge.html', quality_profile: 'showcase' },
+    lanes: [
+      { id: 'main', label: '01 / Main' },
+      { id: 'side', label: '02 / Side' },
+    ],
+    mainPath: ['start', 'end'],
+    nodes: [
+      { id: 'start', lane: 'main', label: 'Start', type: 'backend' },
+      { id: 'end', lane: 'main', label: 'End', type: 'backend' },
+      { id: 'review', lane: 'side', label: 'Review', type: 'backend' },
+      { id: 'prepare', lane: 'side', label: 'Prepare', type: 'backend' },
+      { id: 'verify', lane: 'side', label: 'Verify record status and prepare follow-up request', type: 'backend' },
+      { id: 'finish', lane: 'side', label: 'Finish', type: 'backend' },
+    ],
+    edges: [
+      { id: 'm1', from: 'start', to: 'end', label: 'next' },
+      { id: 'b1', from: 'start', to: 'review', label: 'audit' },
+      { id: 'b2', from: 'review', to: 'finish', label: 'done' },
+      { id: 'b3', from: 'end', to: 'prepare', label: 'handoff' },
+      { id: 'c-validate', from: 'prepare', to: 'verify', label: 'check' },
+      { id: 'a-finish', from: 'verify', to: 'finish', label: 'complete' },
+    ],
+  };
+  const reversed = {
+    ...workflow,
+    nodes: [...workflow.nodes].reverse(),
+    edges: [...workflow.edges].reverse(),
+  };
+  for (const [label, doc] of [['forward', workflow], ['reversed', reversed]]) {
+    const compiled = compileWorkflow({ workflow: doc, twoDimensional: true, qualityProfile: 'showcase' });
+    assert.equal(compiled.ok, true, `${label}: ${JSON.stringify(compiled.diagnostics)}`);
+    const xs = new Map(compiled.receipt.nodes.map(node => [node.id, node.x]));
+    assert.ok(xs.get('prepare') < xs.get('verify'), `${label}: prepare should precede verify`);
+    assert.ok(xs.get('verify') < xs.get('finish'), `${label}: verify should precede finish`);
+  }
+});

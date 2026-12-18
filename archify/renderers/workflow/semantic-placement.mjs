@@ -216,7 +216,7 @@ function laneRevisits(mainPath, rowOf) {
 // Order off-path nodes topologically so multi-step side branches always rank
 // after their predecessors, breaking ties among ready nodes by earliest spine
 // fork and canonical edge/node order so declaration order cannot shift columns.
-function orderBranchNodes(seeded, nodes, edges, incoming, stepIndex) {
+function orderBranchNodes(seeded, nodes, edges, incoming, outgoing, byId, lanes, laneIndex, stepIndex) {
   const placed = new Set(seeded);
   const remaining = [];
   for (const node of nodes) if (!placed.has(node.id)) remaining.push(node.id);
@@ -269,11 +269,15 @@ function orderBranchNodes(seeded, nodes, edges, incoming, stepIndex) {
   const parentsById = new Map(remaining.map(id => [id, new Set()]));
   const successors = new Map(remaining.map(id => [id, []]));
   for (const id of remaining) {
+    const directRank = priority.get(id)?.rank ?? spineSize;
+    const directExceptionTerminal = directRank < spineSize
+      && lanes[laneIndex.get(byId.get(id).lane)]?.variant === 'exception'
+      && !outgoing.get(id).length;
     for (const parent of incoming.get(id) ?? []) {
       if (parent === id || !remainingSet.has(parent) || parentsById.get(id).has(parent)) continue;
-      // Only wait for predecessors from the same earliest fork; a later fork
-      // merging back into an earlier branch must not displace that earlier branch.
-      if (forkRank.get(parent) > forkRank.get(id)) continue;
+      // A directly anchored terminal exception recovery keeps its earlier drop
+      // column instead of waiting behind a later fork merging back into it.
+      if (directExceptionTerminal && forkRank.get(parent) > directRank) continue;
       parentsById.get(id).add(parent);
       successors.get(parent).push(id);
     }
@@ -569,7 +573,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
   const order = phases.length
     ? new Set([...seeded, ...edges.flatMap(edge => [edge.from, edge.to]), ...byId.keys()])
     : spine.size
-      ? new Set([...seeded, ...orderBranchNodes(seeded, nodes, edges, incoming, stepIndex)])
+      ? new Set([...seeded, ...orderBranchNodes(seeded, nodes, edges, incoming, outgoing, byId, lanes, laneIndex, stepIndex)])
       : dependencyOrder(incoming);
   const buckets = new Map([...phases, undefined].map(phase => [phase, []]));
   for (const id of order) if (byId.has(id)) buckets.get(membership.get(id)).push(id);
