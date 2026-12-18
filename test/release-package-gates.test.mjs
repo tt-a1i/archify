@@ -1622,11 +1622,11 @@ test('CI tests the declared Node floor plus every maintained current lane', () =
   }
   const canonicalJob = workflowJob(workflow, 'canonical-test');
   assert.match(canonicalJob, /name: test \(22\)/);
-  assert.match(canonicalJob, /node-version:\s*22/);
+  assert.match(canonicalJob, /node-version:\s*'22\.23\.5'/);
 
   const packageSmokeJob = workflowJob(workflow, 'package-smoke');
   assert.match(packageSmokeJob, /os:\s*\[ubuntu-latest, macos-latest, windows-latest\]/);
-  assert.match(packageSmokeJob, /node-version:\s*22/);
+  assert.match(packageSmokeJob, /node-version:\s*'22\.23\.5'/);
 });
 
 test('CI and tagged releases keep real Windows paths on both Nodes and detailed matrices on canonical Node', () => {
@@ -1819,7 +1819,7 @@ test('CI and tagged releases keep real Windows paths on both Nodes and detailed 
     const job = workflowJob(workflow, 'windows-test-portability');
     assert.match(job, /runs-on:\s*windows-latest/);
     if (label !== 'CI') assert.match(job, /node-version:\s*\[22, 24\]/);
-    assert.match(job, /node-version:\s*\$\{\{ matrix\.node-version \}\}/);
+    assert.match(job, /node-version:\s*\$\{\{ matrix\.node-version == 22 && '22\.23\.5' \|\| matrix\.node-version \}\}/);
     assert.match(job, /pnpm install --frozen-lockfile --ignore-scripts/);
     assert.match(job, /node scripts\/run-windows-path-tests\.mjs/);
     assert.ok(job.includes(label === 'CI' ? '${{ matrix.profile }}' : "matrix.node-version == 24 && '--smoke' || ''"),

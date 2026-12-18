@@ -54,7 +54,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
-          node-version: 22
+          node-version: '22.23.5'
       - name: Classify changed paths
         id: classify
         run: node scripts/ci-scope.mjs
@@ -92,7 +92,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
-          node-version: 22
+          node-version: '22.23.5'
       - uses: ./.github/actions/setup-pnpm
       - name: Install regression dependencies
         run: pnpm install --frozen-lockfile
@@ -198,7 +198,7 @@ jobs:
         if: needs.scope.outputs.scope == 'core'
         with:
           package-manager-cache: false
-          node-version: 22
+          node-version: '22.23.5'
       - uses: ./.github/actions/setup-pnpm
         if: needs.scope.outputs.scope == 'core'
       - name: Install renderer dependencies
@@ -234,7 +234,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
-          node-version: 22
+          node-version: '22.23.5'
       - name: Provision a known Chrome runtime
         id: setup-chrome
         uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
@@ -262,7 +262,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
-          node-version: 22
+          node-version: '22.23.5'
       - name: Provision a known Chrome runtime
         id: setup-chrome
         uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
@@ -366,7 +366,7 @@ jobs:
         if: needs.scope.outputs.package == 'true'
         with:
           package-manager-cache: false
-          node-version: 22
+          node-version: '22.23.5'
       - name: Rebuild archify.zip and compare exact bytes
         id: rebuild
         if: needs.scope.outputs.package == 'true'
@@ -415,7 +415,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
-          node-version: 22
+          node-version: '22.23.5'
       - name: Public notifier manifest must reference an existing stable Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -508,7 +508,7 @@ jobs:
         if: needs.scope.outputs.package == 'true' || (needs.scope.outputs.windows == 'true' && runner.os != 'Linux')
         with:
           package-manager-cache: false
-          node-version: 22
+          node-version: '22.23.5'
       - name: Verify candidate archive SHA-256 before extraction
         shell: bash
         if: needs.scope.outputs.package == 'true'
@@ -610,7 +610,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
-          node-version: 22
+          node-version: '22.23.5'
       - uses: ./.github/actions/setup-pnpm
         with:
           workspace: website
@@ -723,7 +723,7 @@ jobs:
         if: needs.scope.outputs.windows == 'true'
         with:
           package-manager-cache: false
-          node-version: ${{ matrix.node-version }}
+          node-version: ${{ matrix.node-version == 22 && '22.23.5' || matrix.node-version }}
       - uses: ./.github/actions/setup-pnpm
         if: needs.scope.outputs.windows == 'true'
       - name: Install test dependencies
@@ -841,7 +841,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           package-manager-cache: false
-          node-version: 22
+          node-version: '22.23.5'
       - name: Validate Cloudflare destination
         env:
           CLOUDFLARE_PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
