@@ -59,7 +59,7 @@ test('all maintained Node check names remain and publication uses exhaustive ver
   const boundaries = packages.steps.find(step => step.name === 'Compare official engines at supported version boundaries');
   assert.equal(boundaries.if, "(needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true') && runner.os == 'Linux'");
   assert.match(boundaries.run, /for version in 5\.6\.3 6\.0\.3/);
-  assert.ok(canonical.steps.some(step => step.with?.['node-version'] === 22));
+  assert.ok(canonical.steps.some(step => step.with?.['node-version'] === '22.23.5'));
   const full = ci.jobs['full-regression'];
   assert.equal(full.if, "needs.scope.outputs.scope == 'full' || needs.scope.outputs.codeAnalysis == 'true'");
   assert.equal(full.strategy['fail-fast'], false);
@@ -67,7 +67,7 @@ test('all maintained Node check names remain and publication uses exhaustive ver
   const analysis = [1, 2, 3, 4].map(index => ({ shard: `analysis-${index}`, 'module-shard': index }));
   assert.deepEqual(JSON.parse(selection[1]), analysis);
   assert.deepEqual(JSON.parse(selection[2]), [...[1, 2, 3, 4, 5, 6].map(shard => ({ shard })), ...analysis]);
-  assert.ok(full.steps.some(step => step.with?.['node-version'] === 22));
+  assert.ok(full.steps.some(step => step.with?.['node-version'] === '22.23.5'));
   const rootSuite = full.steps.find(step => step.run === 'node scripts/run-tests.mjs --shard=${{ matrix.shard }}/6');
   assert.equal(rootSuite?.if, '!matrix.module-shard');
   const generated = full.steps.find(step => step.run === 'pnpm run test:generated');
