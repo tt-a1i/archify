@@ -775,6 +775,12 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       if (from.lane === to.lane || from.cx === to.cx) return;
       return Math.sign(to.cx - from.cx) * (to.cy - from.cy);
     },
+    // When a return and an exit face the same column, leave the outer
+    // slot for the reserved arrival before allocating the local exit.
+    compareTies(left, right) {
+      const inner = layoutFeedback.joinProbe?.innerArrivals;
+      return Number(inner?.get(right.from) === right.to) - Number(inner?.get(left.from) === left.to);
+    },
     spacingFor(left, right) {
       if (portOriginals.has(left) || portOriginals.has(right)) {
         return Math.max(HARD_ROUTE_RHYTHM.interior,

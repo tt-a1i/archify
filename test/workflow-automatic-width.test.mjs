@@ -790,6 +790,72 @@ function assertInsideLanes({ svg, receipt: { edges, labels } }) {
   }
 }
 
+test('a shared rejection that rejoins the main path stays inside the exception outline', () => {
+  const workflow = pathWithExceptions(['in', 'desk', 'desk', 'work', 'desk', 'in', 'in', 'ex', 'ex'],
+    6, [[1, 6], [6, 2], [1, 7], [6, 7], [2, 8], [7, 4]]);
+  const result = compileStableHandoffs(workflow);
+  assertInsideLanes(result);
+  for (const edge of result.receipt.edges.filter(e => e.from === 'n7' || e.to === 'n7')) {
+    assert.ok(edge.points.length <= 4, `${edge.from} → ${edge.to} detours around the recovery`);
+  }
+});
+
+test('a mixed exception footer encloses the incoming drop and the rising return together', () => {
+  const workflow = pathWithExceptions(['in', 'run', 'run', 'run', 'in', 'in', 'ex', 'ex'],
+    5, [[1, 5], [5, 2], [1, 6], [5, 6], [2, 7], [6, 4]]);
+  const { svg, receipt: { edges, labels } } = compileAligned(workflow);
+  const { bottom } = laneFrames(svg).at(-1);
+  for (const edge of edges) assert.ok(edge.points.every(([, y]) => y <= bottom - 16), edge.from + ' → ' + edge.to);
+  for (const label of labels) assert.ok(captionBounds(label).bottom <= bottom - 8);
+});
+
+test('two failures descend directly past a lower alternative and its shared output', () => {
+  const workflow = branchedPath(['in', 'in', 'run', 'run', 'run', 'out', 'ex', 'ex', 'out', 'ex', 'ex', 'ex'],
+    6, [[2, 6], [2, 11], [2, 7], [7, 4], [7, 8], [3, 9], [4, 10], [4, 8]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  for (const edge of workflow.edges.filter(e => ['n6', 'n9', 'n10', 'n11'].includes(e.to))) {
+    Object.assign(edge, { role: 'error', variant: 'security' });
+  }
+  workflow.edges.find(e => e.to === 'n11').label = 'restricted';
+  workflow.edges.find(e => e.to === 'n9').label = 'truncated';
+  const result = compileStableHandoffs(workflow);
+  assertInsideLanes(result);
+  for (const target of ['n9', 'n10']) {
+    const { points } = result.receipt.edges.find(e => e.to === target);
+    assert.equal(points.length, 2);
+    assert.equal(points[0][0], points[1][0]);
+  }
+  const pill = captionBounds(result.receipt.labels.find(l => l.label === 'truncated'));
+  for (const border of laneFrames(result.svg).flatMap(f => [f.top, f.bottom])) {
+    assert.ok(pill.top >= border + 8 || pill.bottom <= border - 8);
+  }
+});
+
+test('a first handoff clears the intervening upward exit inside the left wall', () => {
+  const workflow = branchedPath(['in', 'run', 'run', 'run', 'run', 'run', 'run', 'queue'], 7, [[1, 7]]);
+  labelDenseWorkflow(workflow);
+  workflow.lanes.splice(1, 0, workflow.lanes.pop());
+  workflow.lanes[1].label = 'Request queue';
+  workflow.lanes[2].label = 'Processing';
+  const result = compileAligned(workflow);
+  assertInsideLanes(result);
+  assert.equal(result.receipt.edges.find(e => e.to === 'n7').points.length, 2);
+  assert.doesNotMatch(result.svg, wrappedCardText);
+});
+
+test('a backward handoff into the first row turns inside the right wall', () => {
+  const workflow = pathWithExceptions(['in', 'desk', 'desk', 'work', 'desk', 'in', 'work', 'desk',
+    'in', 'desk', 'desk', 'ex', 'ex'], 8, [[2, 10], [8, 9], [9, 5], [3, 11], [6, 12]]);
+  const result = compileAligned(workflow);
+  assertInsideLanes(result);
+  const turn = r => r.receipt.edges.find(e => e.from === 'n9').points;
+  assert.ok(turn(result).length <= 4);
+  // Exchange which of the two bends would get first choice by ID.
+  workflow.edges.find(e => e.to === 'n9').id = 'z';
+  workflow.edges.find(e => e.from === 'n9').id = 'a';
+  assert.deepEqual(turn(compileAligned(workflow)), turn(result));
+});
+
 test('a local exit and an earlier alternative both fit before the main path revisits their lane', () => {
   const workflow = pathWithExceptions(['in', 'desk', 'work', 'desk', 'in', 'work', 'in', 'desk', 'desk', 'ex', 'ex', 'ex'],
     7, [[0, 7], [7, 4], [1, 8], [2, 9], [5, 10], [5, 11]]);
