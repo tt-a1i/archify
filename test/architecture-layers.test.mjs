@@ -774,6 +774,24 @@ test('a relay replying to two caller frames reaches the worker without crossings
   }
 });
 
+test('a relay replying to one caller and forwarding to its neighbor fits at desktop reading size', async t => {
+  const main = { variant: 'emphasis' };
+  const { viewBox, connections } = await layout(t, [
+    ['frontend', ['command', 'client', 'server'], 'Entry'],
+    ['backend', ['host', 'job', 'rules'], 'Runtime'],
+    ['backend', ['guard', 'worker', 'session'], 'Workers'],
+    ['external', ['dispatcher', 'helper', 'log', 'model']],
+  ], [
+    ['command', 'host'], ['client', 'server', main], ['server', 'dispatcher', main],
+    ['host', 'job'], ['job', 'dispatcher'], ['dispatcher', 'job'], ['dispatcher', 'rules', main],
+    ['host', 'guard'], ['job', 'worker'], ['rules', 'session', main],
+    ['guard', 'log'], ['worker', 'helper'], ['session', 'model'], ['session', 'worker'],
+  ], ['Request']);
+  const height = readingHeight(viewBox);
+  assert.ok(height <= 740, `projected reading height: ${height}px`);
+  assertNoCrossings(connections);
+});
+
 test('loose relays between frames can reach the same worker without crossing the dispatch path', async t => {
   const main = { variant: 'emphasis' };
   const { groups, links } = relayFixture();

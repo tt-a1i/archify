@@ -823,6 +823,23 @@ test('a shortcut around a shared rejection nests inside earlier returns without 
   assert.ok(edges.find(e => e.from === 'n6' && e.to === 'n7').points.length <= 3);
 });
 
+test('renaming shared rejections preserves canvas width and both shortcut routes', () => {
+  const workflow = pathWithExceptions(['Top', 'Mid', 'Top', 'Work', 'Mid', 'Top', 'Work', 'Mid', 'Top', 'ex', 'ex'],
+    9, [[1, 3], [4, 6], [1, 9], [2, 9], [4, 10], [5, 10]]);
+  workflow.edges.forEach((edge, i) => { edge.id = 'e' + i; });
+  const original = compileSuccessfully(workflow).receipt;
+  const swap = id => id === 'n9' ? 'n10' : id === 'n10' ? 'n9' : id;
+  for (const node of workflow.nodes) node.id = swap(node.id);
+  for (const edge of workflow.edges) edge.to = swap(edge.to);
+  const renamed = compileSuccessfully(workflow).receipt;
+  assert.equal(renamed.viewBox[0], original.viewBox[0]);
+  for (const [from, to] of [['n1', 'n3'], ['n4', 'n6']]) {
+    const route = receipt => receipt.edges.find(e => e.from === from && e.to === to).points;
+    assert.deepEqual(route(renamed), route(original));
+    assert.ok(route(original).length <= 4, `${from} to ${to} should take at most two bends`);
+  }
+});
+
 test('two skips into one step and a terminal below its join keep their turns in the lanes', () => {
   const workflow = pathWithExceptions(['in', 'front', 'core', 'core', 'core', 'front', 'front', 'core', 'ex', 'ex', 'ex'],
     7, [[2, 8], [8, 5], [2, 4], [3, 7], [7, 4], [4, 9], [3, 9], [9, 5], [5, 10]]);

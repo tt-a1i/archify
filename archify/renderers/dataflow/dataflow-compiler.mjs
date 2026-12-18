@@ -18,7 +18,7 @@ import { blockedReturn, clearsTurns, separateCounterflows, sharedCorridorCount }
 import { rowBypasses, clearsRowCrossing, compactColumn, crowdedRowOptions, clearerGrid } from './row-bypasses.mjs';
 import { clearCrowdedTracks } from './crowded-tracks.mjs';
 import { throughLaneOrders } from './through-lanes.mjs';
-import { orderedGrid } from './ordered-lanes.mjs';
+import { orderedGrids } from './ordered-lanes.mjs';
 import { bridgeRows, chooseFanLayout, incomingFans } from './incoming-fans.mjs';
 
 import { asArray, anchor, rectsOverlap, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide } from '../shared/geometry.mjs';
@@ -333,8 +333,18 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
   }
   const flexible = automaticRows && nodes.every(node => node.height === undefined);
   function alignStages(before) {
+    // A planar order can still wrap a caption. Try the next bypass only
+    // after fitting and checking the finished drawing.
+    if (before.routing.crossings) {
+      for (const grid of orderedGrids(options.dataflow, geometry.measureNode, before.routing)) {
+        const aligned = fitGrid(before, grid);
+        if (aligned) return aligned;
+      }
+    }
+    return fitGrid(before);
+  }
+  function fitGrid(before, grid) {
     const prior = before.routing;
-    const grid = prior.crossings ? orderedGrid(options.dataflow, geometry.measureNode, prior) : undefined;
     const rows = grid?.rows ?? bridgeRows(options.dataflow);
     if (!rows) return;
     const { lanes, outside, over } = grid ?? {};

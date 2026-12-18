@@ -255,7 +255,7 @@ function upperTrack({ over, rim }, forward, lanes, { ranks, stage, peak, first, 
   }
 }
 
-export function orderedGrid(dataflow, measureNode, prior) {
+export function* orderedGrids(dataflow, measureNode, prior) {
   const { nodes, flows, stages } = dataflow;
   const stage = new Map(nodes.map(n => [n.id, n.stage]));
   const span = f => stage.get(f.to) - stage.get(f.from);
@@ -318,7 +318,7 @@ export function orderedGrid(dataflow, measureNode, prior) {
     });
     const lanes = throughTracks(forward, ranks, returns, wrap, pitch, first.cy);
     if (over) upperTrack(choice, forward, lanes, { ranks, stage, peak, first: first.cy, pitch });
-    return lanes.size ? { rows, lanes, over } : { rows, outside: freeFlank(layers, stage, lateral, forward) };
+    yield lanes.size ? { rows, lanes, over } : { rows, outside: freeFlank(layers, stage, lateral, forward) };
   }
 }
 
