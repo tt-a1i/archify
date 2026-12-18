@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { textUnits } from '../archify/renderers/shared/utils.mjs';
 import { polylineSegments, rectsOverlap, roundedPathSegments, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
-import { drawnPathRectClearance, prepareCrossingPath } from '../archify/renderers/shared/route-crossings.mjs';
+import { drawnPathRectClearance, prepareCrossingPath, visibleCrossings } from '../archify/renderers/shared/route-crossings.mjs';
 import { bandedLayout, resolveEntityPos } from '../archify/renderers/erd/grid.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -23,12 +23,13 @@ const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'payme
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
-async function render(diagram) {
+async function render(diagram, quality) {
   const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-class-'));
   const input = path.join(directory, 'candidate.class.json');
   const output = path.join(directory, 'candidate.html');
   fs.writeFileSync(input, JSON.stringify(diagram));
-  const result = await runRendererInProcess([renderer, input, output], { cwd: directory });
+  const args = quality ? [renderer, input, output, '--quality', quality] : [renderer, input, output];
+  const result = await runRendererInProcess(args, { cwd: directory });
   const html = result.status === 0 ? fs.readFileSync(output, 'utf8') : '';
   return { ...result, input, output, html, svg: html.match(/<svg\b[\s\S]*?<\/svg>/i)?.[0] ?? '' };
 }
@@ -41,6 +42,51 @@ function relationshipPaths(svg) {
   return [...svg.matchAll(/<path [^>]*data-class-relationship="[^"]+"[^>]*\/>/g)]
     .map((match) => attrs(match[0]))
     .filter((attributes) => attributes['data-edge-from']);
+}
+
+function quadraticRadii(d) {
+  const tokens = d.trim().split(/\s+/);
+  const radii = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (tokens[index] !== 'Q') continue;
+    radii.push(Math.round(Math.hypot(
+      Number(tokens[index + 3]) - Number(tokens[index + 1]),
+      Number(tokens[index + 4]) - Number(tokens[index + 2]),
+    ) * 100) / 100);
+    index += 4;
+  }
+  return radii;
+}
+
+function pathCurveSegments(d) {
+  const tokens = d.match(/[A-Za-z]|-?\d+(?:\.\d+)?/g) ?? [];
+  const segments = [];
+  let start = null;
+  for (let index = 0; index < tokens.length;) {
+    const command = tokens[index++];
+    if (command === 'M') {
+      start = [Number(tokens[index++]), Number(tokens[index++])];
+    } else if (command === 'L') {
+      const end = [Number(tokens[index++]), Number(tokens[index++])];
+      segments.push({ start, end });
+      start = end;
+    } else if (command === 'Q') {
+      const control = [Number(tokens[index++]), Number(tokens[index++])];
+      const end = [Number(tokens[index++]), Number(tokens[index++])];
+      segments.push({ start, control, end });
+      start = end;
+    } else {
+      throw new Error(`Unexpected path command: ${command}`);
+    }
+  }
+  return segments;
+}
+
+function pathCorners(d) {
+  return pathCurveSegments(d).filter(({ control }) => control).map(({ start, control }) => ({
+    at: control.map((value) => Math.round(value * 100) / 100),
+    radius: Math.round(Math.hypot(control[0] - start[0], control[1] - start[1]) * 100) / 100,
+  }));
 }
 
 function typeBoxes(svg) {
@@ -794,9 +840,306 @@ test('class: implementations of one supertype share a hierarchy bus and a single
     assert.equal(path['marker-start'], 'url(#cl-triangle-start)');
   }
   assert.match(svg, /<marker id="cl-triangle-start"[^>]*orient="auto-start-reverse"/);
+  const junctions = [...svg.matchAll(/<circle\b[^>]*\bdata-connector-junction="branch"[^>]*>/g)].map((match) => attrs(match[0]));
+  assert.equal(junctions.length, 1);
+  assert.deepEqual(junctions[0]['data-junction-keys'].split(' ').sort(),
+    realizations.map((path) => path['data-edge-key']).sort());
   // `col: 1.5` centres the supertype over its two subtypes, so the bus is symmetric.
   const centre = (box) => box.x + box.width / 2;
   assert.ok(Math.abs(centre(gateway) - (centre(boxes.get('card_gateway')) + centre(boxes.get('wallet_gateway'))) / 2) < 0.5);
+});
+
+test('class: connectors round long runs at 12px and clamp short terminal segments', async () => {
+  const bus = (gap) => ({
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Connector corners' },
+    types: [
+      { id: 'base', label: 'Base', kind: 'interface', pos: [200, 40], width: 180 },
+      { id: 'left', label: 'Left', kind: 'class', pos: [80, 84 + gap], width: 180 },
+      { id: 'right', label: 'Right', kind: 'class', pos: [420, 84 + gap], width: 180 },
+    ],
+    relationships: [
+      { from: 'left', to: 'base', kind: 'realization' },
+      { from: 'right', to: 'base', kind: 'realization' },
+    ],
+  });
+  const full = await render(bus(84));
+  assert.equal(full.status, 0, full.stderr);
+  const fullPaths = relationshipPaths(full.svg);
+  assert.equal(fullPaths.length, 2);
+  for (const path of fullPaths) assert.deepEqual(quadraticRadii(path.d), [12, 12]);
+
+  const clamped = await render(bus(40));
+  assert.equal(clamped.status, 0, clamped.stderr);
+  for (const path of relationshipPaths(clamped.svg)) {
+    assert.deepEqual(quadraticRadii(path.d), [9.6, 9.6]);
+  }
+
+  const ordinary = await render({
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Routed corner' },
+    types: [
+      { id: 'a', label: 'Alpha', kind: 'class', pos: [40, 40], width: 180 },
+      { id: 'b', label: 'Beta', kind: 'class', pos: [400, 144], width: 180 },
+    ],
+    relationships: [
+      { from: 'a', to: 'b', kind: 'association', fromSide: 'bottom', toSide: 'top', via: [[130, 120], [490, 120]] },
+    ],
+  });
+  assert.equal(ordinary.status, 0, ordinary.stderr);
+  assert.deepEqual(quadraticRadii(relationshipPaths(ordinary.svg)[0].d), [12, 6]);
+});
+
+const devinCrossing = {
+  schema_version: 1,
+  diagram_type: 'class',
+  meta: { title: 'Devin class corner crossing' },
+  types: [
+    { id: 'a', label: 'A', kind: 'class', pos: [40, 83], width: 180 },
+    { id: 'b', label: 'B', kind: 'class', pos: [270, 250], width: 180 },
+    { id: 'c', label: 'C', kind: 'class', pos: [40, 200], width: 180 },
+    { id: 'd', label: 'D', kind: 'class', pos: [230, 170], width: 120 },
+  ],
+  relationships: [
+    { id: 'ab', from: 'a', to: 'b', kind: 'association', fromSide: 'right', toSide: 'top', via: [[360, 100]] },
+    { id: 'cd', from: 'c', to: 'd', kind: 'association', fromSide: 'right', toSide: 'top', via: [[225, 217], [225, 101], [359, 101], [359, 112], [290, 112]] },
+  ],
+};
+
+const mixedElbowCrossing = {
+  schema_version: 1,
+  diagram_type: 'class',
+  meta: { title: 'Devin class elbow crossing', quality_profile: 'showcase' },
+  types: [
+    { id: 'a', label: 'A', kind: 'class', pos: [40, 83], width: 180 },
+    { id: 'b', label: 'B', kind: 'class', pos: [270, 250], width: 180 },
+    { id: 'c', label: 'C', kind: 'class', pos: [30, 200], width: 180 },
+    { id: 'd', label: 'D', kind: 'class', pos: [230, 170], width: 120 },
+  ],
+  relationships: [
+    { id: 'ab', from: 'a', to: 'b', kind: 'association', fromSide: 'right', toSide: 'top' },
+    { id: 'cd', from: 'c', to: 'd', kind: 'association', fromSide: 'right', toSide: 'top', via: [[225, 217], [225, 100.1], [359.9, 100.1], [359.9, 116.1], [290, 116.1]] },
+  ],
+};
+
+const routePoints = (path) => path['data-composition-points'].split(';').map((pair) => pair.split(',').map(Number));
+
+test('class: rounded authored via corners do not introduce a crossing and safe via routes keep 12px corners', async () => {
+  for (const quality of ['standard', 'showcase']) {
+    const result = await render(devinCrossing, quality);
+    assert.equal(result.status, 0, `${quality}\n${result.stderr}`);
+    const paths = relationshipPaths(result.svg);
+    const byId = new Map(paths.map((path) => [path['data-edge-id'], path]));
+    assert.ok(byId.get('ab') && byId.get('cd'));
+    const curves = (path) => prepareCrossingPath(pathCurveSegments(path.d));
+    assert.deepEqual(visibleCrossings(curves(byId.get('ab')), curves(byId.get('cd')), 1), [],
+      `${quality}: authored via corners must not cross on the drawn curves`);
+    assert.deepEqual(routePoints(byId.get('ab')).slice(1, -1), devinCrossing.relationships[0].via);
+    assert.deepEqual(routePoints(byId.get('cd')).slice(1, -1), devinCrossing.relationships[1].via);
+  }
+  const safe = {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Safe authored via' },
+    types: [
+      { id: 'a', label: 'Alpha', kind: 'class', pos: [40, 40], width: 180 },
+      { id: 'b', label: 'Beta', kind: 'class', pos: [400, 200], width: 180 },
+    ],
+    relationships: [
+      { from: 'a', to: 'b', kind: 'association', fromSide: 'bottom', toSide: 'top', via: [[130, 120], [490, 120]] },
+    ],
+  };
+  const safeResult = await render(safe);
+  assert.equal(safeResult.status, 0, safeResult.stderr);
+  assert.deepEqual(quadraticRadii(relationshipPaths(safeResult.svg)[0].d), [12, 12]);
+});
+
+test('class: curves that already cross at the base corner geometry are neither rejected nor downgraded', async () => {
+  const types = structuredClone(devinCrossing.types);
+  types.find(({ id }) => id === 'b').pos[0] = 266;
+  const document = {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Pre-existing curved crossing' },
+    types,
+    relationships: [
+      { id: 'ab', from: 'a', to: 'b', kind: 'association', fromSide: 'right', toSide: 'top', via: [[356, 100]] },
+      { id: 'cd', from: 'c', to: 'd', kind: 'association', fromSide: 'right', toSide: 'top', via: [[225, 217], [225, 101], [355, 101], [355, 106], [290, 106]] },
+    ],
+  };
+  const result = await render(document, 'showcase');
+  assert.equal(result.status, 0, result.stderr);
+  const byId = new Map(relationshipPaths(result.svg).map((path) => [path['data-edge-id'], path]));
+  const baseCurves = (path) => prepareCrossingPath(roundedPathSegments(routePoints(path), 8, 0.5));
+  assert.ok(visibleCrossings(baseCurves(byId.get('ab')), baseCurves(byId.get('cd')), 1).length > 0,
+    'fixture must already cross with radius 8 and clamp 0.5');
+  assert.equal(quadraticRadii(byId.get('ab').d)[0], 12);
+});
+
+test('class: showcase accepts a mixed authored-via and automatic-elbow pair without moving routes', async () => {
+  const result = await render(mixedElbowCrossing, 'showcase');
+  assert.equal(result.status, 0, result.stderr);
+  const byId = new Map(relationshipPaths(result.svg).map((path) => [path['data-edge-id'], path]));
+  assert.ok(byId.get('ab') && byId.get('cd'));
+  const curves = (path) => prepareCrossingPath(pathCurveSegments(path.d));
+  assert.deepEqual(visibleCrossings(curves(byId.get('ab')), curves(byId.get('cd')), 1), [],
+    'showcase must not render a new curve intersection');
+  assert.deepEqual(routePoints(byId.get('ab')), [[220, 100], [360, 100], [360, 250]]);
+  assert.deepEqual(routePoints(byId.get('cd')), [[210, 217], [225, 217], [225, 100.1], [359.9, 100.1], [359.9, 116.1], [290, 116.1], [290, 170]]);
+
+  const safe = {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Safe automatic elbow' },
+    types: structuredClone(mixedElbowCrossing.types),
+    relationships: [mixedElbowCrossing.relationships[0]],
+  };
+  const safeResult = await render(safe);
+  assert.equal(safeResult.status, 0, safeResult.stderr);
+  assert.deepEqual(quadraticRadii(relationshipPaths(safeResult.svg)[0].d), [12]);
+});
+
+test('class: a hierarchy bus paints and moves along the same rounded corners', async () => {
+  const bus = (gap) => ({
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Connector corners' },
+    types: [
+      { id: 'base', label: 'Base', kind: 'interface', pos: [200, 40], width: 180 },
+      { id: 'left', label: 'Left', kind: 'class', pos: [80, 84 + gap], width: 180 },
+      { id: 'right', label: 'Right', kind: 'class', pos: [420, 84 + gap], width: 180 },
+    ],
+    relationships: [
+      { from: 'left', to: 'base', kind: 'realization' },
+      { from: 'right', to: 'base', kind: 'realization' },
+    ],
+  });
+  const cornerMap = (d) => new Map(pathCorners(d).map(({ at, radius }) => [at.join(','), radius]));
+  for (const [gap, expected] of [[84, 12], [40, 9.6]]) {
+    const result = await render(bus(gap));
+    assert.equal(result.status, 0, result.stderr);
+    const paths = relationshipPaths(result.svg);
+    assert.equal(paths.length, 2);
+    for (const path of paths) {
+      const vertices = routePoints(path).slice(1, -1).map((point) => point.join(','));
+      assert.equal(path['data-class-bus'], 'base');
+      const painted = cornerMap(path.d);
+      const motion = cornerMap(path['data-motion-path']);
+      assert.deepEqual([...painted.entries()].sort(), [...motion.entries()].sort(), `gap ${gap}`);
+      assert.deepEqual([...painted.keys()].sort(), [...vertices].sort(), `gap ${gap}`);
+      assert.deepEqual([...painted.values()], vertices.map(() => expected), `gap ${gap}`);
+    }
+  }
+});
+
+test('class: a nearby association keeps one junction at a shared hierarchy fork', async () => {
+  const document = {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Bus fork with nearby association' },
+    types: [
+      { id: 'base', label: 'Base', kind: 'interface', pos: [230, 40], width: 180 },
+      { id: 'middle', label: 'Middle', kind: 'class', pos: [230, 196], width: 180 },
+      { id: 'near', label: 'Near', kind: 'class', pos: [520, 196], width: 180 },
+      { id: 'far', label: 'Far', kind: 'class', pos: [760, 196], width: 180 },
+    ],
+    relationships: [
+      { id: 'middle_base', from: 'middle', to: 'base', kind: 'realization' },
+      { id: 'near_base', from: 'near', to: 'base', kind: 'realization' },
+      { id: 'far_base', from: 'far', to: 'base', kind: 'realization' },
+      {
+        id: 'middle_near', from: 'middle', to: 'near', kind: 'association',
+        fromSide: 'bottom', toSide: 'bottom',
+        via: [[320, 270], [480, 270], [480, 141], [609, 141], [609, 152], [450, 152], [450, 280], [610, 280]],
+      },
+    ],
+  };
+  const result = await render(document);
+  assert.equal(result.status, 0, result.stderr);
+  const paths = new Map(relationshipPaths(result.svg).map((path) => [path['data-edge-id'], path]));
+  const busPaths = [...paths.values()].filter((path) => path['data-class-bus'] === 'base');
+  assert.equal(busPaths.length, 3);
+  assert.ok(paths.get('middle_near'));
+  assert.deepEqual(quadraticRadii(paths.get('near_base').d), quadraticRadii(paths.get('far_base').d));
+  const nearPoints = routePoints(paths.get('near_base'));
+  assert.deepEqual(nearPoints, [[610, 196], [610, 140], [320, 140], [320, 84]]);
+  const forkVertex = nearPoints.at(-2).join(' ');
+  const sharedForkDots = (svg) => [...svg.matchAll(/<circle\b[^>]*\bdata-connector-junction="branch"[^>]*>/g)]
+    .map((match) => attrs(match[0]))
+    .filter((dot) => dot['data-junction-vertex'] === forkVertex);
+  const sharedFork = sharedForkDots(result.svg);
+  assert.equal(sharedFork.length, 1);
+  assert.deepEqual(sharedFork[0]['data-junction-keys'].split(' ').sort(),
+    busPaths.map((path) => path['data-edge-key']).sort());
+
+  const control = structuredClone(document);
+  control.relationships = control.relationships.slice(0, 3);
+  const controlResult = await render(control);
+  assert.equal(controlResult.status, 0, controlResult.stderr);
+  assert.equal(sharedForkDots(controlResult.svg).length, 1);
+});
+
+test('class: a Showcase crossing lowers every corner of the hierarchy bus together', async () => {
+  const document = {
+    schema_version: 1,
+    diagram_type: 'class',
+    meta: { title: 'Bus corner crossing', quality_profile: 'showcase' },
+    types: [
+      { id: 'base', label: 'Base', kind: 'interface', pos: [230, 40], width: 180 },
+      { id: 'middle', label: 'Middle', kind: 'class', pos: [230, 196], width: 180 },
+      { id: 'near', label: 'Near', kind: 'class', pos: [520, 196], width: 180 },
+      { id: 'far', label: 'Far', kind: 'class', pos: [760, 196], width: 180 },
+      { id: 'a', label: 'A', kind: 'class', pos: [355, 280], width: 120 },
+      { id: 'b', label: 'B', kind: 'class', pos: [415, 390], width: 180 },
+    ],
+    relationships: [
+      { id: 'middle_base', from: 'middle', to: 'base', kind: 'realization' },
+      { id: 'near_base', from: 'near', to: 'base', kind: 'realization' },
+      { id: 'far_base', from: 'far', to: 'base', kind: 'realization' },
+      {
+        id: 'ab', from: 'a', to: 'b', kind: 'association', fromSide: 'top', toSide: 'top',
+        via: [[415, 141], [609, 140], [505, 175]],
+      },
+    ],
+  };
+  const result = await render(document, 'showcase');
+  assert.equal(result.status, 0, result.stderr);
+  const paths = new Map(relationshipPaths(result.svg).map((path) => [path['data-edge-id'], path]));
+  const busPaths = [...paths.values()].filter((path) => path['data-class-bus'] === 'base');
+  assert.equal(busPaths.length, 3);
+  const nearRadii = quadraticRadii(paths.get('near_base').d);
+  assert.deepEqual(nearRadii, quadraticRadii(paths.get('far_base').d),
+    'all bent members of the bus step down together');
+  assert.ok(nearRadii.length > 0 && nearRadii.every((radius) => radius < 12), JSON.stringify(nearRadii));
+
+  const nearPoints = routePoints(paths.get('near_base'));
+  const forkVertex = nearPoints.at(-2).join(' ');
+  const sharedFork = [...result.svg.matchAll(/<circle\b[^>]*\bdata-connector-junction="branch"[^>]*>/g)]
+    .map((match) => attrs(match[0]))
+    .filter((dot) => dot['data-junction-vertex'] === forkVertex);
+  assert.equal(sharedFork.length, 1);
+  assert.deepEqual(sharedFork[0]['data-junction-keys'].split(' ').sort(),
+    busPaths.map((path) => path['data-edge-key']).sort());
+});
+
+test('class: relationship labels use the shared pill plate and keep their measured box', async () => {
+  const { status, stderr, svg } = await render(small);
+  assert.equal(status, 0, stderr);
+  const labels = [...svg.matchAll(/<g data-detail="context"[^>]*data-class-relationship="[^"]+"[^>]*>\s*<rect ([^>]*)\/>\s*<text ([^>]*)>([\s\S]*?)<\/text>/g)];
+  assert.equal(labels.length, small.relationships.filter((relationship) => relationship.label).length);
+  for (const [, rectTag, textTag, content] of labels) {
+    const rect = attrs(rectTag);
+    const text = attrs(textTag);
+    const label = content.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>');
+    assert.equal(rect.class, 'c-mask c-pill c-pill-default');
+    assert.equal(rect.height, '14');
+    assert.equal(Number(rect.rx), 7);
+    const expectedWidth = Math.max(30, textUnits(label) * Number(text['font-size']) * 0.62 + 10);
+    assert.ok(Math.abs(Number(rect.width) - expectedWidth) < 1e-6, `${label}: ${rect.width} vs ${expectedWidth}`);
+  }
+  assert.doesNotMatch(svg, /cl-label-box/);
 });
 
 test('class: half columns remain placeable without occupied integer neighbours', async () => {

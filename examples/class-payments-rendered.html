@@ -7612,9 +7612,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           svg[data-class-ui] .cl-vis-chip { fill: color-mix(in srgb, var(--text) 6%, transparent); }
           svg[data-class-ui] .cl-type-ref { fill: var(--text-muted); }
           svg[data-class-ui] .cl-punct { fill: var(--text-muted); opacity: .8; }
-          svg[data-class-ui] .cl-label-box { stroke: var(--lane-stroke); stroke-width: .8; }
           svg[data-class-ui] .cl-member { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Noto Sans Mono CJK SC', 'PingFang SC', 'Microsoft YaHei', monospace; }
           svg[data-class-ui] .cl-dashed { stroke-dasharray: 6 4; }
+          svg[data-class-ui] [data-connector-junction].cl-junction { fill: var(--arrow); }
           svg[data-class-ui] .cl-marker { stroke: var(--arrow); }
           svg[data-class-ui] .cl-marker-hollow { fill: var(--mask); }
           svg[data-class-ui] .cl-marker-filled { fill: var(--arrow); }
@@ -7639,8 +7639,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <!-- Relationships (before types for correct z-order) -->
         <path data-edge-from="order_service" data-edge-to="payment_gateway" data-edge-label="pays through" data-edge-key="0" data-edge-id="uses_gateway" data-class-relationship="dependency" data-composition-points="281,97;581,97" d="M 281 97 L 581 97" class="a-default cl-relationship cl-dashed" data-animate="edge" style="--step:0" stroke-width="1.5" marker-end="url(#cl-open)"/>
         <path data-edge-from="order_service" data-edge-to="order" data-edge-label="creates" data-edge-key="1" data-edge-id="creates_order" data-class-relationship="dependency" data-composition-points="156.5,154;156.5,238" d="M 156.5 154 L 156.5 238" class="a-default cl-relationship cl-dashed" data-animate="edge" style="--step:1" stroke-width="1.5" marker-end="url(#cl-open)"/>
-        <path data-edge-from="card_gateway" data-edge-to="payment_gateway" data-edge-key="2" data-edge-id="card_implements" data-class-relationship="realization" data-class-bus="payment_gateway" data-motion-path="M 517 273 L 517 212 Q 517 204 525 204 L 681 204 Q 689 204 689 196 L 689 134" data-composition-points="517,273;517,204;689,204;689,134" d="M 689 134 L 689 196 Q 689 204 681 204 L 525 204 Q 517 204 517 212 L 517 273" class="a-default cl-relationship cl-dashed" data-animate="edge" style="--step:2" stroke-width="1.5" marker-start="url(#cl-triangle-start)"/>
-        <path data-edge-from="wallet_gateway" data-edge-to="payment_gateway" data-edge-key="3" data-edge-id="wallet_implements" data-class-relationship="realization" data-class-bus="payment_gateway" data-motion-path="M 861 273 L 861 212 Q 861 204 853 204 L 697 204 Q 689 204 689 196 L 689 134" data-composition-points="861,273;861,204;689,204;689,134" d="M 689 134 L 689 196 Q 689 204 697 204 L 853 204 Q 861 204 861 212 L 861 273" class="a-default cl-relationship cl-dashed" data-animate="edge" style="--step:3" stroke-width="1.5" marker-start="url(#cl-triangle-start)"/>
+        <path data-edge-from="card_gateway" data-edge-to="payment_gateway" data-edge-key="2" data-edge-id="card_implements" data-class-relationship="realization" data-class-bus="payment_gateway" data-motion-path="M 517 273 L 517 216 Q 517 204 529 204 L 677 204 Q 689 204 689 192 L 689 134" data-composition-points="517,273;517,204;689,204;689,134" d="M 689 134 L 689 192 Q 689 204 677 204 L 529 204 Q 517 204 517 216 L 517 273" class="a-default cl-relationship cl-dashed" data-animate="edge" style="--step:2" stroke-width="1.5" marker-start="url(#cl-triangle-start)"/>
+        <path data-edge-from="wallet_gateway" data-edge-to="payment_gateway" data-edge-key="3" data-edge-id="wallet_implements" data-class-relationship="realization" data-class-bus="payment_gateway" data-motion-path="M 861 273 L 861 216 Q 861 204 849 204 L 701 204 Q 689 204 689 192 L 689 134" data-composition-points="861,273;861,204;689,204;689,134" d="M 689 134 L 689 192 Q 689 204 701 204 L 849 204 Q 861 204 861 216 L 861 273" class="a-default cl-relationship cl-dashed" data-animate="edge" style="--step:3" stroke-width="1.5" marker-start="url(#cl-triangle-start)"/>
+        <g data-graph-role="connector-junctions" aria-hidden="true" pointer-events="none">
+          <circle data-connector-junction="branch" data-junction-keys="2 3" data-junction-vertex="689 204" data-junction-back="0 1" data-junction-limit="70" cx="689" cy="192" r="3.2" class="cl-junction" stroke="var(--mask)" stroke-width="3.6" paint-order="stroke"/>
+        </g>
 
         <!-- Types -->
         <g id="node-order_service" data-node-id="order_service" data-node-label="OrderService" tabindex="0" role="button" aria-label="Focus OrderService, Creates orders and starts payment, Class" aria-pressed="false" data-node-kind="class" data-node-sublabel="Creates orders and starts payment" data-node-context="Class" data-class-kind="class" class="cl-hue-backend">
@@ -7746,11 +7749,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
 
         <!-- Relationship labels -->
         <g data-detail="context" data-edge-from="order_service" data-edge-to="payment_gateway" data-edge-label="pays through" data-edge-key="0" data-edge-id="uses_gateway" data-class-relationship="dependency">
-          <rect x="390.66" y="81" width="80.67999999999999" height="14" rx="7" class="c-mask cl-label-box"/>
+          <rect x="390.66" y="81" width="80.67999999999999" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
           <text x="431" y="91" class="t-muted" font-size="9.5" text-anchor="middle">pays through</text>
         </g>
         <g data-detail="context" data-edge-from="order_service" data-edge-to="order" data-edge-label="creates" data-edge-key="1" data-edge-id="creates_order" data-class-relationship="dependency">
-          <rect x="162.5" y="190" width="51.23" height="14" rx="7" class="c-mask cl-label-box"/>
+          <rect x="162.5" y="190" width="51.23" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
           <text x="188.115" y="200" class="t-muted" font-size="9.5" text-anchor="middle">creates</text>
         </g>
 
@@ -8837,9 +8840,33 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           }
         });
 
+        var edgeRedraw = Object.create(null);
+        Array.prototype.forEach.call(svg.querySelectorAll('path[data-edge-key]'), function (edge) {
+          var key = edge.getAttribute('data-edge-key');
+          if (!key) return;
+          if (!edgeRedraw[key]) edgeRedraw[key] = { total: 0, redrawn: 0 };
+          edgeRedraw[key].total += 1;
+          if (edge.hasAttribute('data-sk-orig-d')) edgeRedraw[key].redrawn += 1;
+        });
+
         // Connector junction dots mark where a branch leaves its shared stem.
-        // The hand-drawn corners are wider, so re-seat each dot on the stem.
+        // Re-seat a dot only when every member route was actually hand-drawn;
+        // otherwise it marks geometry the sketch pass intentionally kept.
         Array.prototype.forEach.call(svg.querySelectorAll('circle[data-junction-vertex]'), function (dot) {
+          var junctionKeys = (dot.getAttribute('data-junction-keys') || '').split(' ').filter(Boolean);
+          var knownMembers = junctionKeys.length > 0;
+          var memberCount = 0;
+          var redrawnCount = 0;
+          junctionKeys.forEach(function (key) {
+            var state = edgeRedraw[key];
+            if (!state || !state.total) {
+              knownMembers = false;
+              return;
+            }
+            memberCount += state.total;
+            redrawnCount += state.redrawn;
+          });
+          if (knownMembers && redrawnCount !== memberCount) return;
           var vertex = (dot.getAttribute('data-junction-vertex') || '').split(' ').map(Number);
           var back = (dot.getAttribute('data-junction-back') || '').split(' ').map(Number);
           var limit = Number(dot.getAttribute('data-junction-limit'));
