@@ -569,6 +569,111 @@ async function layoutInBothOrders(t, groups, links) {
   return first;
 }
 
+test('the longer highlighted branch reads across the top even when a shorter fork comes first', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards } = await layoutInBothOrders(t, [
+    ['frontend', ['client']], ['backend', ['fetch', 'sync', 'model', 'plan', 'check', 'apply', 'target']],
+    ['database', ['logs', 'state', 'store'], 'Records'],
+  ], [
+    ['client', 'fetch', main], ['fetch', 'sync', main], ['sync', 'store'], ['fetch', 'model'],
+    ['client', 'plan', main], ['plan', 'check', main], ['check', 'apply', main], ['apply', 'target'],
+    ['apply', 'logs', main], ['apply', 'state', main], ['apply', 'store'], ['target', 'fetch'],
+  ]);
+  const path = [cards.client, cards.plan, cards.check, cards.apply];
+  assert.ok(path.slice(1).every((n, i) => n.y === cards.client.y && n.x > path[i].x));
+  assert.ok(cards.fetch.y > cards.client.y);
+});
+
+test('two handlers sharing three services keep the unavoidable crossover off the main path', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, connections } = await layout(t, [
+    ['frontend', ['source', 'client', 'agent']], ['backend', ['api', 'jobs', 'check', 'save', 'read'], 'Services'],
+    ['database', ['ledger']],
+  ], [
+    ['source', 'client'], ['client', 'api', main], ['api', 'client'], ['agent', 'jobs'], ['jobs', 'agent'],
+    ['api', 'check'], ['jobs', 'check'], ['check', 'ledger'], ['api', 'save', main], ['jobs', 'save'],
+    ['save', 'ledger', main], ['api', 'read'], ['jobs', 'read'], ['read', 'ledger'],
+  ], ['Request']);
+  assert.ok(cards.source.x < cards.api.x && cards.client.x < cards.api.x);
+  assert.ok(cards.api.x < cards.save.x && cards.save.x < cards.ledger.x);
+  assert.ok(connections.every(c => c.points.length <= 4));
+  // The handlers and ledger face three shared services, forming K3,3.
+  const routes = connections.map(c => ({ relation: c, d: connectorPath(c.points) }));
+  const pairs = measuredCrossingPairs(routes, { countAll: true });
+  assert.equal(pairs.length, 1);
+  const [[a, b, count]] = pairs;
+  assert.equal(count, 1);
+  assert.ok([a, b].some(c => c.to === 'ledger'));
+  assert.ok([a, b].every(c => c.variant !== 'emphasis'));
+});
+
+test('request traffic ranks the service above the busier worker despite replies to both clients', async t => {
+  const main = { variant: 'emphasis' };
+  const { boundaries, viewBox } = await layoutInBothOrders(t, [
+    ['frontend', ['console', 'web'], 'Callers'], ['backend', ['runner', 'policy', 'sandbox'], 'Workers'],
+    ['backend', ['events', 'service', 'data'], 'Sessions'], ['backend', ['native', 'pool', 'plugin'], 'Runtime'],
+    ['external', ['tool', 'model']],
+  ], [
+    ['console', 'service', main], ['web', 'service'], ['service', 'runner', main], ['runner', 'policy', main],
+    ['policy', 'pool', main], ['policy', 'sandbox'], ['sandbox', 'native'], ['pool', 'native'], ['pool', 'plugin', main],
+    ['plugin', 'model', main], ['plugin', 'tool'], ['service', 'data'], ['runner', 'events'],
+    ['events', 'web'], ['events', 'console'],
+  ]);
+  const [clients, workers, sessions, runtime] = boundaries;
+  assert.ok(clients.y + clients.height < sessions.y && sessions.y + sessions.height < workers.y);
+  assert.ok(workers.y + workers.height < runtime.y && viewBox[1] <= readingArea.height);
+});
+
+test('loose relays between frames can reach the same worker without crossing the dispatch path', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, boundaries: [, runtime, workers], connections } = await layout(t, [
+    ['frontend', ['command', 'client', 'server'], 'Entry'], ['backend', ['host', 'job', 'rules'], 'Runtime'],
+    ['backend', ['session', 'guard'], 'Workers'], ['external', ['dispatcher', 'helper', 'log', 'model']],
+  ], [
+    ['command', 'host'], ['client', 'server', main], ['server', 'host', main], ['host', 'job', main],
+    ['rules', 'job'], ['job', 'dispatcher', main], ['job', 'helper'], ['dispatcher', 'log'],
+    ['log', 'dispatcher'], ['dispatcher', 'session', main], ['helper', 'session'], ['guard', 'session'], ['session', 'model'],
+  ], ['Request']);
+  assertNoCrossings(connections);
+  for (const relay of [cards.dispatcher, cards.helper]) {
+    assert.ok(runtime.y + runtime.height < relay.y && relay.y + relay.height < workers.y);
+  }
+});
+
+test('independent records separate an entry chain from a shared reader without crossing the writer', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, boundaries: [records], connections } = await layout(t, [
+    ['frontend', ['hook', 'client']], ['backend', ['decode', 'merge', 'describe', 'find', 'git', 'model', 'query']],
+    ['database', ['report', 'edges', 'notes', 'index'], 'Records'],
+  ], [
+    ['hook', 'client', main], ['client', 'decode', main], ['decode', 'merge', main], ['git', 'merge', main],
+    ['merge', 'report', main], ['merge', 'edges'], ['edges', 'find'], ['git', 'find'], ['report', 'find'],
+    ['client', 'describe'], ['report', 'describe', main], ['describe', 'model'], ['model', 'describe'],
+    ['describe', 'notes', main], ['notes', 'hook'], ['decode', 'index'], ['index', 'query'], ['notes', 'query'],
+  ], ['Request']);
+  assertNoCrossings(connections);
+  assert.ok(cards.hook.x < records.x && cards.client.x < records.x && records.x + records.width < cards.query.x);
+  assert.ok(connections.slice(0, 3).every(c => c.points.length === 2));
+});
+
+test('interleaved sink frames fit the reading area without routing a lookup around the other frame', async t => {
+  const main = { variant: 'emphasis' };
+  const { viewBox, connections, boundaries: [, , external] } = await layout(t, [
+    ['frontend', ['state', 'view', 'feed', 'chat'], 'Clients'], ['backend', ['api', 'reader', 'jobs', 'worker'], 'Services'],
+    ['external', ['source', 'model'], 'External'], ['database', ['snapshot', 'store'], 'Data'],
+  ], [
+    ['state', 'view'], ['state', 'api', main], ['state', 'feed'], ['feed', 'chat'], ['chat', 'worker'],
+    ['api', 'reader', main], ['reader', 'jobs', main], ['jobs', 'source', main], ['reader', 'snapshot'],
+    ['reader', 'store'], ['worker', 'store'], ['worker', 'model'],
+  ], ['Request']);
+  assertNoCrossings(connections);
+  assert.ok(viewBox[1] <= readingArea.height);
+  for (const c of connections.filter(c => c.to === 'store')) {
+    assert.ok(c.points.length <= 4 && c.points.slice(1).every(([, y], i) => y >= c.points[i][1]));
+    assert.ok(polylineSegments(c.points).every(s => !segmentIntersectsRect(s, external)));
+  }
+});
+
 test('unframed callers and a loose dependency leave sibling sink frames on one tier', async t => {
   const main = { variant: 'emphasis' };
   const { components, boundaries: [services, records, devices], connections } = await layoutInBothOrders(t, [

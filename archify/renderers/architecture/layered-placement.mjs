@@ -5,13 +5,14 @@ import { boundaryInsets } from './automatic-placement.mjs';
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import {
-  architectureGraph, columnRanks, compactRanks, feedbackRanks, layeredRanks, packedFrameRanks, sharedSinkRanks, splitPairRanks,
+  architectureGraph, columnRanks, compactRanks, feedbackRanks, flowFrameRanks, flowOrder,
+  layeredRanks, packedFrameRanks, sharedSinkRanks, splitPairRanks, throughFrameRanks,
 } from './component-ranks.mjs';
 import { placeDependencies } from './dependency-columns.mjs';
 import { hasReplyCaption, stationGaps, routeLayers } from './layered-routing.mjs';
 import { READABLE_FRAME_GAP } from './routing-geometry.mjs';
 import { baseTierWidth, compactTierWidth, labelStation, tierCards, tierWidth } from './layered-text.mjs';
-import { fanColumns, peerColumns, placePeers, sharedDependencies, sharedRanks } from './peer-columns.mjs';
+import { fanColumns, peerColumns, placePeers, sharedDependencies, sharedFrameRanks, sharedRanks } from './peer-columns.mjs';
 
 const stationClearance = stationGaps.verticalStart + stationGaps.verticalTip;
 const captionHeight = labelStation({ label: 'A' }, 0).height;
@@ -45,11 +46,14 @@ function inlineStation(edge, label, gap, frames, connections) {
 }
 
 function columnOffsets(gaps, gap, available) {
-  // Spend spare space in lanes without inline text before wrapping cards.
-  const spare = gaps.filter(space => space < gap);
-  const total = gaps.reduce((sum, space) => sum + Math.max(space, gap), 0);
-  const shrink = spare.length ? Math.ceil(Math.max(0, total - available) / spare.length) : 0;
-  const lane = Math.max(Math.min(minimumColumnGap, gap), gap - shrink);
+  // A measured caption can use more than its share. Divide the balance
+  // among the remaining gutters without squeezing that caption.
+  let lane = gap;
+  for (const [i, required] of [...gaps].sort((a, b) => b - a).entries()) {
+    lane = Math.min(lane, Math.max(minimumColumnGap, Math.floor(available / (gaps.length - i))));
+    if (required <= lane) break;
+    available -= required;
+  }
   const offsets = [0];
   for (const space of gaps) offsets.push(offsets.at(-1) + Math.max(lane, space));
   return offsets;
@@ -105,7 +109,7 @@ function measure({ components, boundaries = [], connections }, ranks, pitch, lon
   const width = widthOverride ? Math.min(budget, widthOverride) : tierWidth(components, budget);
   // Empty gutters can force the reader to scale down the whole diagram,
   // including the title rails. Preserve measured card and caption widths.
-  if (boundaries.length && !gaps.some(Boolean)) {
+  if (boundaries.length) {
     const framedEnd = ranks.some(row => row.some(n => n.x === right && n.frame));
     const rightMargin = framedEnd ? leftMargin : layout.margin;
     const available = readingArea.width - leftMargin - rightMargin - cols * width;
@@ -121,8 +125,9 @@ function measure({ components, boundaries = [], connections }, ranks, pitch, lon
     if (!base || wrapped.some(c => !base.get(c.id).channelRows.rows.title.parts)) return;
   }
   const rows = [];
-  // An unframed first row already leaves room for an outside approach.
-  let y = top + (outerLane && ranks[0].some(n => n.frame) ? captionHeight : 0), previous;
+  // In a landscape retry the header inset still clears a bare return
+  // track. The router can put its caption beside the frame instead.
+  let y = top + (outerLane && !landscape && ranks[0].some(n => n.frame) ? captionHeight : 0), previous;
   for (const rank of ranks) {
     const frame = rank.find(n => n.frame)?.frame;
     // In tight tiers a caption between frames needs a clear strip between
@@ -169,9 +174,10 @@ export function layeredPlans(arch, { landscape = false } = {}) {
   if (!automaticGeometry(arch, !landscape)
       || arch.components.length < 5 || arch.components.length > 40
       || !(arch.connections?.length >= (landscape ? arch.components.length - 1 : 8)) || arch.connections.length > 64) return [];
-  const graph = architectureGraph(arch);
-  if (!graph || (landscape && graph.nested)) return [];
   const offsets = arch.connections.some(hasAuthoredLabelPlacement);
+  const ordered = offsets ? arch : flowOrder(arch);
+  const graph = architectureGraph(ordered);
+  if (!graph || (landscape && graph.nested)) return [];
   const fan = !landscape && !offsets && fanColumns(graph);
   const naturalWidth = tierWidth(arch.components);
   const compactWidth = compactTierWidth(arch.components, naturalWidth);
@@ -199,7 +205,7 @@ export function layeredPlans(arch, { landscape = false } = {}) {
         seen.add(key);
         const layout = measure(arch, cachedRanks, rowPitch, longest, captions, { widthOverride, outerLane, landscape, compact });
         if (!layout) return;
-        const router = routeLayers(layout, arch.connections, arch.boundaries ?? []);
+        const router = routeLayers(layout, ordered.connections, arch.boundaries ?? []);
         if (router) return { boxes: layout.boxes, router };
       }
       plans.push([planName, () => build(pitch), keepPitch || offsets ? undefined : () => build()]);
@@ -213,17 +219,27 @@ export function layeredPlans(arch, { landscape = false } = {}) {
     // reply count as a single link when estimating the branching.
     const pitch = graph.links.length > graph.nodes.length ? 94 : 78;
     add('columns', pitch, () => columnRanks(graph, cols));
+    if (arch.boundaries?.length === 1) {
+      add('through-frame', 60, () => throughFrameRanks(graph), { keepPitch: true, outerLane: true });
+    }
     const entry = { anchor: true, entryRow: true };
     add('entry-row', 72, () => compactRanks(graph, cols, 0, 0.5, 0, entry));
     if (graph.nodes.length > 2 * cols) {
       add('entry-row-clear', 72, () => compactRanks(graph, cols, 0, 0.5, 0, { ...entry, clearSpans: true }));
+      add('entry-row-branch', 72, () => compactRanks(graph, cols, 0, 0.5, 1, { ...entry, alternate: true }));
     }
     if (arch.boundaries?.length >= 3) {
       add('adjacent-frames', 78, () => compactRanks(graph, cols, 0, 1, 0, { anchor: true, side: 'adjacent' }));
+      for (const width of [cols, cols - 1]) {
+        add('flow-frames-' + width, compactPitch, () => flowFrameRanks(graph, width), {
+          keepPitch: true, outerLane: true,
+        });
+      }
     }
     return plans;
   }
-  const entry = graph.links.find(({ a, b }) => a.source && !a.frame && !b.frame && b.out.some(n => n.frame));
+  const entry = graph.links.filter(({ a, b }) => a.source && !a.frame && !b.frame && b.out.some(n => n.frame))
+    .sort((u, v) => u.b.out.length - v.b.out.length || v.main - u.main)[0];
   const canMix = !offsets && !graph.nested;
   const besideFrame = () => fold(3, 4, 0, 0.5, 94, { side: 'inline', anchor: true });
   // The ordinary tree planner can stack both the entry chain and every
@@ -239,10 +255,12 @@ export function layeredPlans(arch, { landscape = false } = {}) {
   if (common?.length >= 3) {
     const peers = !offsets && peerColumns(graph, hubs);
     if (peers) return peerPlans('facing-peers-', { groups: peers });
-    const split = !arch.boundaries?.length && sharedDependencies(graph, hubs, common);
-    if (split) {
+    const split = sharedDependencies(graph, hubs, common);
+    if (split && !arch.boundaries?.length) {
       for (const inset of [1, 2]) add('shared-dependencies-' + inset, 60, () => sharedRanks(split, inset));
       if (!offsets && longest > 2 * 160) plans.push(['dependency-columns', () => placeDependencies(arch, split)]);
+    } else if (split && canMix) {
+      add('shared-frame', 64, () => sharedFrameRanks(graph, split), { compact: true });
     }
   }
   // Compare a depth-first hierarchy with shorter folded layouts. Limit
@@ -272,6 +290,7 @@ export function layeredPlans(arch, { landscape = false } = {}) {
     const mixed = { ...graph, groups: [graph.nodes] };
     add('mixed-frames', 78, () => compactRanks(mixed, wide, 0, 2, 0));
     add('mixed-frames-balanced', 78, () => compactRanks(mixed, wide, 0, 1, 1));
+    add('mixed-frames-clear', 78, () => compactRanks(mixed, wide, 0, 0.5, 0, { anchor: true, clearSpans: true }));
   }
   if (canMix && (manyFrames || mixedFrames)) {
     const ranks = sharedSinkRanks(graph, wide);
@@ -318,7 +337,7 @@ export function layeredPlans(arch, { landscape = false } = {}) {
     }
     if (!manyFrames) besideFrame();
     fold(9, 4, 0, 0.25, 84, { side: 'top', anchor: true });
-    fold(5, 5, 1, 1, 94, { side: 'split', anchor: true });
+    fold(5, 5, 1, 1, manyFrames ? compactPitch : 94, { side: 'split', anchor: true });
     if (!manyFrames) fold(4, 5, 0, 0.3, 108, { side: 'top' });
   }
   return plans;

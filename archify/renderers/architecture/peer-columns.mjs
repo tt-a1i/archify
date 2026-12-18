@@ -206,6 +206,32 @@ export function sharedDependencies({ nodes }, [right, left], common) {
   return { first, last, left, right, shared, branch, leaves };
 }
 
+// When the shared dependencies feed one outside sink, putting both
+// callers above them forces a lattice of crossings. Give the highlighted
+// path the horizontal axis and bring the other caller in from below.
+export function sharedFrameRanks({ main }, { first, last, left, right, shared, branch, leaves }) {
+  const [sink] = branch;
+  if (branch.length !== 1 || !sink.sink || sink.frame || !left.frame || left.frame !== right.frame
+      || !shared.every(n => n.frame === left.frame && n.out.includes(sink))) return;
+  const path = main.find(({ a, b }) => (a === left || a === right) && shared.includes(b));
+  if (!path) return;
+  const [callers, peers, other] = path.a === left ? [first, last, right] : [last, first, left];
+  const [near, ...above] = shared.filter(n => n !== path.b);
+  const entry = [...leaves, ...callers];
+  const y = Math.max(above.length, entry.length - 1);
+  const rows = Array.from({ length: y + 2 + peers.length }, () => []);
+  const add = ({ id, frame }, x, rank) => rows[rank].push({ id, frame, x });
+  entry.forEach((n, i) => add(n, 0, y + 1 - entry.length + i));
+  above.forEach((n, i) => add(n, 2, y - above.length + i));
+  add(path.a, 1, y);
+  add(path.b, 2, y);
+  add(sink, 3, y);
+  add(near, 1, y + 1);
+  add(other, 2, y + 1);
+  peers.forEach((n, i) => add(n, 2, y + 2 + i));
+  return rows;
+}
+
 export function sharedRanks({ first, last, left, right, shared, branch, leaves }, inset) {
   const base = Math.max(first.length + 2, shared.length - 1, Math.floor(last.length / 2));
   if (branch.length > 3 || leaves.length > 4 || last.length < inset || inset >= base) return;

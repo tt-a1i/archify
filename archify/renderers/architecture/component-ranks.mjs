@@ -1,4 +1,23 @@
-import { boundaryHierarchy } from './automatic-placement.mjs';
+import { boundaryHierarchy, connectionPlan } from './automatic-placement.mjs';
+
+const landscapeRows = 4;
+
+// Keep the layout search independent of declaration order. Start with
+// real sources. When a feedback loop reaches every source, use the
+// highlighted path to distinguish a caller from its downstream peers.
+export function flowOrder(arch) {
+  const main = arch.connections.filter(edge => edge.variant === 'emphasis');
+  if (!arch.boundaries?.length || !main.length) return arch;
+  const incoming = new Set(arch.connections.map(e => e.to));
+  const starts = new Set(arch.connections.map(e => e.from).filter(id => !incoming.has(id)));
+  if (!starts.size) for (const { from } of main) {
+    if (!main.some(e => e.to === from)) starts.add(from);
+  }
+  const components = [...arch.components].sort((a, b) =>
+    starts.has(b.id) - starts.has(a.id) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const connections = connectionPlan({ ...arch, components }, arch.connections, true).map(p => p.relation);
+  return { ...arch, components, connections };
+}
 
 // A frame occupies consecutive ranks. Unframed callers and dependencies can
 // then sit immediately above and below it, facing the services they use.
@@ -25,7 +44,8 @@ function regions(nodes, root) {
       for (const node of members) priority += node.out.filter(external).length - node.in.filter(external).length;
       return { groups, priority, first: members.has(nodes[0]) };
     });
-    ranked.sort((a, b) => b.first - a.first || b.priority - a.priority);
+    ranked.sort((a, b) => b.first - a.first || b.priority - a.priority
+      || a.groups[0][0].index - b.groups[0][0].index);
     return ranked.flatMap(child => child.groups);
   }
   return [above, ...subtree(root), below].filter(group => group.length);
@@ -60,8 +80,11 @@ export function architectureGraph(arch) {
   for (const n of nodes) {
     n.source = !n.in.length && n.out.length > 0;
     n.sink = !n.out.length && n.in.length > 0;
+    n.externalInputs = n.in.filter(p => p.frame !== n.frame).length;
   }
-  return { nodes, links, directed, groups: regions(nodes, root), nested: nodes.some(node => node.parent.parent?.frame) };
+  const main = directed.filter(link => link.main);
+  const entries = nodes.filter(n => main.some(e => e.a === n) && !main.some(e => e.b === n));
+  return { nodes, links, directed, main, entries, groups: regions(nodes, root), nested: nodes.some(n => n.parent.parent?.frame) };
 }
 
 // Two callers of the same pair of services cannot both run straight down
@@ -112,10 +135,13 @@ export function sharedSinkRanks({ groups, nested }, cols) {
   });
 }
 
+function byDegree(a, b) {
+  return b.out.length - a.out.length || b.in.length - a.in.length || a.id.localeCompare(b.id);
+}
+
 // Mixed bands have no designated entry frame. Start with the busiest
 // outside callers and give loose sinks the spare slots beside their peers.
 function mixedBands({ nodes, groups }, maxCols) {
-  const byDegree = (a, b) => b.out.length - a.out.length || b.in.length - a.in.length || a.id.localeCompare(b.id);
   const services = [], sinks = [];
   for (const group of groups) {
     if (!group[0].frame) continue;
@@ -136,7 +162,7 @@ function mixedBands({ nodes, groups }, maxCols) {
 export function packedFrameRanks(graph, maxCols, { clearSpans = false } = {}) {
   if (graph.nested || graph.groups.length < 2 || graph.groups.some(group => !group.length)) return;
   const mixed = graph.groups.some(group => !group[0].frame);
-  const bands = mixed ? mixedBands(graph, maxCols) : graph.groups;
+  const bands = mixed ? mixedBands(graph, maxCols) : graph.groups.map(group => [...group].sort(byDegree));
   if (!bands) return;
   const groups = [];
   for (const group of bands) {
@@ -243,6 +269,122 @@ function frameBands(groups, lanes, extra, start = 0) {
   });
 }
 
+function byExternalInputs(a, b) {
+  return b.externalInputs - a.externalInputs || byDegree(a, b);
+}
+
+// Contract disjoint frames and cancel traffic in opposite directions
+// before sorting. A busy dispatcher can have more outgoing links than
+// its caller. Only incoming links from *remaining* frames block a rank.
+function orderedFrames({ groups, links, nodes }) {
+  const pending = groups.filter(row => row[0].frame);
+  if (pending.length > landscapeRows) return [];
+  const incoming = new Map(pending.map(row => [row[0].frame, new Map()]));
+  function add(from, to, weight) {
+    if (!from || !to || from === to) return;
+    incoming.get(to).set(from, (incoming.get(to).get(from) ?? 0) + weight);
+    incoming.get(from).set(to, (incoming.get(from).get(to) ?? 0) - weight);
+  }
+  for (const { a, b, direction } of links) add(a.frame, b.frame, direction);
+  for (const n of nodes) {
+    if (n.frame) continue;
+    for (const a of n.in) for (const b of n.out) add(a.frame, b.frame, 1);
+  }
+  const rows = [];
+  const inputs = row => row.reduce((sum, n) => sum + n.externalInputs, 0);
+  while (pending.length) {
+    // Keep a shared sink near its callers when two bands become ready
+    // together. Break a cycle at the least costly return.
+    const weight = ([n]) => pending.reduce((sum, [other]) =>
+      sum + Math.max(0, incoming.get(n.frame).get(other.frame) ?? 0), 0);
+    pending.sort((a, b) => weight(a) - weight(b) || inputs(b) - inputs(a) || a[0].index - b[0].index);
+    rows.push([...pending.shift()].sort(byExternalInputs));
+  }
+  return rows;
+}
+
+// Use one row per frame and exchange loose cards in the spare columns.
+// A relay between frames gets a row between its callers and consumers.
+export function flowFrameRanks(graph, cols) {
+  const frames = orderedFrames(graph);
+  if (frames.length < 3 || frames.some(row => row.length > cols)) return;
+  const loose = graph.nodes.filter(n => !n.frame).sort(byExternalInputs);
+  const lanes = Array.from({ length: cols }, (_, i) => i);
+  const bands = [], free = [];
+  let y = 0, previous;
+  for (const [i, row] of frames.entries()) {
+    if (i && loose.some(n => n.out.some(p => row.includes(p))
+        && n.in.some(p => p.frame && p.frame !== row[0].frame))) {
+      free.push(...cells([], lanes, 1, y++));
+    }
+    // When two sibling sink frames need interleaved inputs, the later
+    // frame can take the outside lanes left open by the centered one.
+    // When a band widens by a column, grow to the right of its callers.
+    const offset = (cols - row.length) / 2;
+    const start = i && frames[i - 1].length < row.length ? Math.ceil(offset) : Math.floor(offset);
+    const sink = row.every(n => n.sink);
+    const inside = sink && previous && previous.length + row.length === cols
+      ? lanes.filter(x => !previous.includes(x)) : lanes.slice(start, start + row.length);
+    const outside = lanes.filter(x => !inside.includes(x));
+    bands.push(cells(row, inside, 1, y));
+    free.push(...cells([], outside, 1, y++));
+    previous = sink ? inside : undefined;
+  }
+  if (free.length < loose.length || y > landscapeRows) return;
+  if (loose.length) bands.push(free.map((slot, i) => Object.assign(loose[i] ?? {}, slot)));
+  const [entry] = graph.entries;
+  const nodes = entry ? [entry, ...graph.nodes.filter(n => n !== entry)] : graph.nodes;
+  return exchangeRanks({ ...graph, nodes }, bands, cols, 0.5, 0, { anchor: true });
+}
+
+// With an independent service band, the callers and the consumers can
+// face opposite sides of the same frame. Keep the longest uninterrupted
+// entry chain on the left, stopping at the first fork, merge or frame.
+export function throughFrameRanks(graph) {
+  const { nodes, main, entries } = graph;
+  const frame = nodes.filter(n => n.frame);
+  const height = frame.length;
+  if (height < 2 || height > landscapeRows || frame.some(n => n.out.some(p => p.frame))) return;
+  const sinks = nodes.filter(n => n.sink && !n.frame && n.in.every(p => p.frame));
+  if (!sinks.length || sinks.length > height) return;
+  const paths = entries.filter(n => !n.frame).map(start => {
+    const path = [start];
+    while (path.length < height) {
+      const next = main.filter(e => e.a === path.at(-1));
+      if (next.length !== 1) break;
+      const node = next[0].b;
+      if (node.frame || main.some(e => e.b === node && e !== next[0])) break;
+      path.push(node);
+    }
+    return path;
+  });
+  const [entry] = paths.sort((a, b) => b.length - a.length);
+  if (!entry || entry.length < 2) return;
+  const peers = nodes.filter(n => !n.frame && !entry.includes(n) && !sinks.includes(n)).sort(byExternalInputs);
+  const adjacentToFrame = n => n.in.some(p => p.frame) || n.out.some(p => p.frame);
+  const near = peers.filter(adjacentToFrame), far = peers.filter(n => !adjacentToFrame(n));
+  if (!near.length || near.length > height || far.length > height) return;
+  // Start at the entry's attachment, then keep services that share
+  // a caller or handler together. A common sink is on the far side.
+  const line = [];
+  let adjacent = [entry[0]];
+  const neighbors = n => [...n.in, ...n.out].filter(p => !sinks.includes(p));
+  const affinity = n => neighbors(n).filter(p => adjacent.includes(p)).length;
+  while (frame.length) {
+    frame.sort((a, b) => affinity(b) - affinity(a));
+    line.push(frame.shift());
+    adjacent = neighbors(line.at(-1));
+  }
+  const cols = far.length ? 5 : 4;
+  cells(entry, [0], entry.length, 0);
+  cells(line, [cols - 2], height, 0);
+  const bands = [cells(near, [cols - 3], height, 0)];
+  if (far.length) bands.push(cells(far, [1], height, 0));
+  bands.push(cells(sinks, [cols - 1], height, 0));
+  return exchangeRanks({ ...graph, nodes: [...entry, ...peers, ...line, ...sinks] }, bands,
+    cols, 0.25, 0, { anchor: true, entryRow: true });
+}
+
 function swap(a, b) {
   const x = a.x, y = a.y;
   a.x = b.x; a.y = b.y;
@@ -271,19 +413,25 @@ function gatewayBands({ groups, nodes }, lanes, { a, b }) {
 // Give the leading path a straight first row. A reply into the caller
 // does not make it a downstream dependency. At a fork prefer continuing
 // through the same frame over leaving it for a worker or a store.
-function entryRowBands({ nodes, directed }, lanes) {
-  const path = directed.filter(link => link.main);
-  const first = path.find(({ a }) => !path.some(({ b }) => b === a))?.a;
-  const row = [first ?? nodes.find(n => n.source) ?? nodes[0]];
+function entryRowBands({ nodes, directed, entries, main: path }, lanes, alternate) {
+  const row = [entries[0] ?? nodes.find(n => n.source) ?? nodes[0]];
+  function reach({ b }) {
+    const seen = new Set([b]);
+    for (const node of seen) for (const link of path) if (link.a === node) seen.add(link.b);
+    return seen.size;
+  }
   while (row.length < lanes.length) {
     const last = row.at(-1);
     const next = directed.filter(({ a, b }) => a === last && !row.includes(b));
     if (!next.length) break;
     const main = next.filter(link => link.main);
-    const choices = main.length ? main : next;
-    row.push((choices.find(({ b }) => b.frame === last.frame) ?? choices[0]).b);
+    const choices = main.length ? main.sort((a, b) => reach(b) - reach(a)) : next;
+    const preferred = choices.find(({ b }) => b.frame === last.frame) ?? choices[0];
+    const other = alternate && main.find(({ b }) => b !== preferred.b);
+    row.push((other || preferred).b);
+    if (other) alternate = false;
   }
-  if (row.length < 2) return;
+  if (row.length < 2 || alternate) return;
   const ordered = [...row, ...nodes.filter(n => !row.includes(n))];
   return [cells(ordered, lanes, Math.ceil(nodes.length / lanes.length), 0).slice(row.length)];
 }
@@ -405,7 +553,7 @@ function sideBands({ nodes, groups, nested }, lanes, extra, left, mode) {
 export function compactRanks(graph, cols, extra, flow, seed, options = {}) {
   const { side, entry, entryRow } = options;
   const lanes = Array.from({ length: cols }, (_, i) => i);
-  const bands = entryRow ? entryRowBands(graph, lanes)
+  const bands = entryRow ? entryRowBands(graph, lanes, options.alternate)
     : entry ? gatewayBands(graph, lanes, entry)
     : side ? sideBands(graph, lanes, extra, seed % 2, side) : frameBands(graph.groups, lanes, extra);
   if (bands) return exchangeRanks(graph, bands, cols, flow, seed, options);
@@ -456,7 +604,10 @@ function exchangeRanks(graph, bands, cols, flow, seed, { side, anchor, entry, en
       const dx = byId.get(b.id).x - byId.get(a.id).x;
       flowX += dx * direction;
     }
-    if (flowX < 0) for (const n of result) n.x = cols - 1 - n.x;
+    // A single long return must not flip the entire highlighted path.
+    const primary = graph.nodes.some(n => n.frame)
+      && graph.main.reduce((sum, { a, b }) => sum + byId.get(b.id).x - byId.get(a.id).x, 0);
+    if ((primary || flowX) < 0) for (const n of result) n.x = cols - 1 - n.x;
   }
   const levels = [...new Set(result.map(n => n.y))].sort((a, b) => a - b);
   return levels.map(y => result.filter(n => n.y === y).sort((a, b) => a.x - b.x));
