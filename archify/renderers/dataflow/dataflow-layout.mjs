@@ -93,7 +93,7 @@ function grazesCard(flow, points, boxes) {
 // Keep the regular column pitch for short captions. In a crowded gap
 // reserve the full pill plus air on both sides of the stage borders.
 // The card inset also clears the port dot and the six-unit chevron.
-export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width, height }, outside, compile) {
+export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width, height }, outside, compile, { force = false } = {}) {
   const { nodes, stages, flows } = dataflow;
   if (hasLabelGutters() || dataflow.meta?.viewBox || !stages?.length
     || nodes.some(n => n.width !== undefined || n.height !== undefined || n.yOffset !== undefined)
@@ -109,7 +109,7 @@ export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width,
     if (!stage) return;
     stage.cardWidth = Math.max(stage.cardWidth, node.width);
   }
-  let crowded = Boolean(outside);
+  let crowded = Boolean(outside || force);
   for (const [flow, { rect, points, markerScale }] of routes) {
     crowded ||= grazesCard(flow, points, boxes);
     if (!rect) continue;

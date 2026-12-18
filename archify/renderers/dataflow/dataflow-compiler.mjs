@@ -193,16 +193,19 @@ function completeScene(options, verified) {
     // the required font size, row order, or an otherwise direct route.
     const bypass = options.dataflow.nodes.some(node => node.row !== undefined)
       ? blockedReturn(before) : terminalChannel(before, options.dataflow);
+    const splitModes = before.hasDenseSplit ? [true, false] : [false];
     // If the outer approach fails, still try the ordinary caption gutters.
     for (const outside of bypass?.inner ? [bypass, undefined] : [bypass]) {
-      try {
-        const roomy = withLabelGutters(options.dataflow, before, outside, () =>
-          withIsolatedDiagnosticRecording(() => before.refit(outside)));
-        if (preservesRouting(before, roomy?.routing, { outside })
-          && (!scene.svg.includes(' data-legend=""') || roomy.svg.includes(' data-legend=""'))
-          && verified(roomy)) return roomy;
-      } catch (error) {
-        if (!layoutFailure(error)) throw error;
+      for (const wideSplits of splitModes) {
+        try {
+          const roomy = withLabelGutters(options.dataflow, before, outside, () =>
+            withIsolatedDiagnosticRecording(() => before.refit(outside, { wideSplits })), { force: wideSplits });
+          if (preservesRouting(before, roomy?.routing, { outside })
+            && (!scene.svg.includes(' data-legend=""') || roomy.svg.includes(' data-legend=""'))
+            && verified(roomy)) return roomy;
+        } catch (error) {
+          if (!layoutFailure(error)) throw error;
+        }
       }
     }
   }
@@ -518,7 +521,7 @@ function compileInferredRows(baseline, ordered, alternative, compile, flows, uns
 function compileAtRows(input, geometry, compareRows = false) {
   const {
     dataflow, template, sourceEvidence, qualityProfile, discoverFixes, inspectLayout, verifyNodeRowEdit, verifyLabelEdit, measureNodeEditGeometry,
-    measurePresentationEdit, measureSpreadLegend, automaticTracks, verticalPairs: retryPairs, outside: rowBypass, compareTies, initialChannels, fans, measureFans,
+    measurePresentationEdit, measureSpreadLegend, automaticTracks, verticalPairs: retryPairs, outside: rowBypass, compareTies, initialChannels, fans, measureFans, wideSplits,
   } = input;
   const { automaticShowcase, initialViewBox, contextFontMinimum, measureNode, fitCaption, cardMinimum } = geometry;
   const reflowLabels = dataflow.meta?.viewBox === undefined && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1';
@@ -600,7 +603,8 @@ function compileAtRows(input, geometry, compareRows = false) {
 
     if (portPlan === 'rebalance' && !automaticSourceSides.size) return null;
     const routing = createDataflowRouting({ dataflow, nodes, viewBox, automaticShowcase, automaticTracks, probe, outside, compareTies, verticalPairs,
-      automaticSourceSides, stageFrame, trackMode: portPlan, channels, splitCorners, exchanges, turn, returns, fans });
+      automaticSourceSides, stageFrame, trackMode: portPlan, channels, splitCorners, exchanges, turn, returns, fans, wideSplits });
+    if (capture) capture.hasDenseSplit = routing.hasDenseSplit;
     const {
       pathFor, flowSides, automaticPorts, pathCache, routable, related, crossingSegments,
       intersectionCount, crosses, length, foldsBack, supportsAutomaticCrossover,
@@ -658,8 +662,8 @@ function compileAtRows(input, geometry, compareRows = false) {
   function attempt(portPlan, probe, capture) {
     // Reuse the winning row assignment and port plan. A wider gap
     // needs a fresh route and label pass, not another grid search.
-    capture.refit = outside => compileAtRows({
-      ...input, initialPlan: portPlan, outside: outside ?? rowBypass, discoverFixes: false,
+    capture.refit = (outside, extra) => compileAtRows({
+      ...input, ...extra, initialPlan: portPlan, outside: outside ?? rowBypass, discoverFixes: false,
     }, measureDataflow(dataflow, qualityProfile));
     return withIsolatedDiagnosticRecording(() => {
       try { return build(portPlan, probe, capture); }
