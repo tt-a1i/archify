@@ -347,7 +347,8 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
     const prior = before.routing;
     const rows = grid?.rows ?? bridgeRows(options.dataflow);
     if (!rows) return;
-    const { lanes, outside, over } = grid ?? {};
+    const { lanes, outside, over, outlet } = grid ?? {};
+    const perimeterTrips = outlet ? 2 : over ? 1 : 0;
     return checkedRows(rows, { outside, initialPlan: lanes && { mode: 'default', lanes } }, scene => {
       if (!scene.routing) return;
       // Reserve caption space for the actual facing ports before giving
@@ -357,13 +358,13 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
       const plan = next?.routing;
       // A through lane can reduce several grid crossings to one.
       // A bypass must clear the grid, including rounded inlet elbows.
-      const allowedCrossings = lanes && !over && prior.crossings > 1 ? 1 : 0;
+      const allowedCrossings = lanes && !perimeterTrips && prior.crossings > 1 ? 1 : 0;
       if (!plan || plan.roundedDiagonals.length || plan.crossings > allowedCrossings
         || plan.mergedTurns || plan.touchingTurns || sharedCorridorCount(plan)
         || plan.height > prior.height
         || detachedFlowLabels(plan.routes, 0, layout.trackGap).size || !clearsTurns(prior, plan, grid ? 1 : 0)
         || (before.svg.includes(' data-legend=""') && !next.svg.includes(' data-legend=""'))) return;
-      if (over && (plan.bends > prior.bends + 2 || !plan.clearsHeadings?.(plan.routes.get(over)))) return;
+      if (perimeterTrips && plan.bends > prior.bends + 2) return;
       // Bound a perimeter trip by the distance beyond the Manhattan
       // paths between the final ports. This charges for doubling back,
       // independent of the initial row order and caption gutter widths.
@@ -371,11 +372,12 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
       for (const [flow, route] of plan.routes) {
         const previous = prior.routes.get(flow);
         const maxBends = flow === over ? 4 : lanes ? 3 : 2;
+        if ((flow === over || outlet) && !plan.clearsHeadings?.(route)) return;
         if (route.bends > maxBends || route.stretch > (lanes?.get(flow)?.wrap ? 3 : 1.35)
           || (route.rect?.lines && !previous.rect?.lines)) return;
-        extra += route.length - (over ? route.direct : previous.length);
+        extra += route.length - (perimeterTrips ? route.direct : previous.length);
       }
-      const travelLimit = 3 * layout.colGap * (over ? 1 : prior.crossings - plan.crossings);
+      const travelLimit = 3 * layout.colGap * (perimeterTrips || prior.crossings - plan.crossings);
       if (grid && extra > travelLimit) return;
       return next;
     });
