@@ -47,7 +47,7 @@
   <a href="#archify-を支援する"><img src="https://img.shields.io/badge/Support-E2500E?style=for-the-badge" alt="Support Archify" /></a>
 </p>
 
-<p align="center"><a href="#sponsors"><strong>❤️ パートナーとスポンサー：Devin · OpenLux</strong></a></p>
+<p align="center"><a href="#sponsors"><strong>❤️ パートナーとスポンサー：Devin · Modelflare · OpenLux</strong></a></p>
 
 ## 実際の Archify
 
@@ -122,6 +122,9 @@ Archify で 1 ページにまとめて答えて：API の P99 が 80 ms から 6
 </table>
 
 <table>
+<tr>
+<td colspan="2" align="center" valign="middle"><a href="https://modelflare.dev/ja/sign-up?utm_source=github&amp;utm_campaign=archify"><img src="docs/assets/sponsors/modelflare-banner-ja.png" alt="Modelflare" width="660" /></a><br/><strong><a href="https://modelflare.dev/ja/sign-up?utm_source=github&amp;utm_campaign=archify">Modelflare：性能はそのまま、コストは抑えて。世界トップクラスのAIモデルを、ひとつのAPIで。</a></strong><br/><br/>Modelflareは、米国法人 Havenbyte LLC が運営する、安定性を重視したAIゲートウェイです。GPT、Claude、Gemini、Grokに加え、画像・動画生成モデルなど、80種類以上のモデルを利用できます。世界各国の企業との提携や法人利用に関するご相談も受け付けています。<br/><br/><strong>キャッシュヒット率保証：</strong>OpenAIの料金重視・安定・プレミアムの一部グループでは、グループに応じて日ごとのキャッシュヒット率を65%、75%、85%のいずれかで保証します。対象リクエストのキャッシュヒット率が基準に達しなかった場合は、差額を補填します。精算後、利用状況ダッシュボードで確認できます。<br/><br/><strong>特別料金：</strong>1回のチャージで20米ドルを入金すると、料金倍率 0.015倍 のGPT特別料金グループが利用可能になります。同様に、1回のチャージで50米ドルを入金すると、料金倍率 0.1倍 のClaude特別料金グループが利用可能になります。以下の専用リンクから登録すると、0.25米ドル分のクレジットを受け取れます。<br/><br/><a href="https://modelflare.dev/ja/sign-up?utm_source=github&amp;utm_campaign=archify">Modelflare を試す →</a></td>
+</tr>
 <tr>
 <td align="center" width="240"><a href="https://www.openlux.ai/register?channel=c_qdvanbpc"><img src="docs/assets/sponsors/openlux-logo.png" alt="OpenLux" width="200" /></a><br/><strong><a href="https://www.openlux.ai/register?channel=c_qdvanbpc">OpenLux</a></strong></td>
 <td>OpenLux による本プロジェクトへのスポンサー支援に感謝します！OpenLux は、世界の主要プロバイダーの AI モデルを集約した企業向けのオールインワン AI プラットフォームです。高速で安定したサービスと迅速な技術サポートを提供し、Claude、OpenAI、Gemini シリーズの基本料金は、それぞれ公式料金の 8.82%、4%、8% から利用できます。<br/><br/>Archify ユーザー限定特典：専用リンクから登録すると、クレジットのチャージが最大 7.5% 割引になります！<br/><br/><a href="https://www.openlux.ai/register?channel=c_qdvanbpc">OpenLux を試す →</a></td>
