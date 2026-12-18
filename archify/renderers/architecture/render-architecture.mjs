@@ -16,17 +16,26 @@ function exceedsReadingHeight(viewBox) {
   return viewBox[1] * scale > readingArea.height;
 }
 
-function needsLandscape({ plan, row }) {
-  const { viewBox, boxes, routes } = plan.composition;
+// A downward fan may spread either way. A horizontal step against the
+// highlighted path, or a bypass around a card on it, interrupts reading.
+function mainPathCost({ boxes, routes }) {
+  let penalty = 0, advance = 0;
+  for (const { relation, points } of routes) {
+    if (relation.variant !== 'emphasis') continue;
+    const a = boxes.get(relation.from), b = boxes.get(relation.to);
+    advance += b.cx - a.cx;
+    if (a.cy === b.cy && a.cx > b.cx) penalty += 2;
+    penalty += 3 * Math.max(0, points.length - 4);
+  }
+  return Math.max(penalty, advance < 0 ? 2 : 0);
+}
+
+function needsLandscape({ plan, row, pathCost }) {
+  const { viewBox, boxes } = plan.composition;
   const [width, height] = viewBox;
   // Reserve the reader controls on an 820px-tall laptop display.
-  if (row.crossings || plan.legendRows > 1 || exceedsReadingHeight(viewBox)
+  if (row.crossings || pathCost || plan.legendRows > 1 || exceedsReadingHeight(viewBox)
       || (height > 820 - 160 && width < 0.85 * height)) return true;
-  const entry = routes.find(r => r.relation.variant === 'emphasis')?.relation;
-  if (entry) {
-    const a = boxes.get(entry.from), b = boxes.get(entry.to);
-    if (a.cy === b.cy && a.cx > b.cx) return true;
-  }
   // A short frame can strand the remaining cards in two long side
   // columns. Check for a hollow middle only if both stacks are present.
   const cards = [...boxes.values()];
@@ -69,8 +78,10 @@ function chooseArchitecture(artifact) {
         return;
       }
       Object.assign(row, compositionCost(result.svg, arch, checked.composition.metrics));
+      const pathCost = mainPathCost(result.plan.composition);
+      row.score += pathCost;
       if (!Number.isFinite(row.score)) row.rejected = 'invalid-cost';
-      else if (!winner || bestComposition([winner.row, row]) === row) winner = { ...result, row };
+      else if (!winner || bestComposition([winner.row, row]) === row) winner = { ...result, row, pathCost };
     } catch (error) {
       if (!error.archifyDiagnostics?.length) throw error;
       row.rejected = error.archifyDiagnostics[0].code;

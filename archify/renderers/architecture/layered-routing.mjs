@@ -224,11 +224,12 @@ function routes(a, b, label, scene, edge, paired) {
     const slots = stations(segments, label, scene, pinned && labelPoint(edge, points), paired, sideEntry);
     if (!slots.length) return;
     const bends = points.length - 2;
-    // A shared frame can be too narrow for a bypass. Prefer a free
-    // interior lane to its gutter, then the gutter to leaving the frame.
+    // A two-bend bypass can use one track just outside a shared rim.
+    // Charge more for leaving the frame and turning around another face.
     const clearsInset = gap => shared.every(f => bounds.left >= f.x + gap && bounds.top >= f.y + gap
       && bounds.right <= f.x + f.width - gap && bounds.bottom <= f.y + f.height - gap);
-    const frameCost = clearsInset(BYPASS_CLEARANCE) ? 0 : clearsInset(0) ? crossingCost : 2 * crossingCost;
+    const frameCost = clearsInset(BYPASS_CLEARANCE) ? 0
+      : clearsInset(0) || bends === 2 ? crossingCost : 2 * crossingCost;
     const blocksTitle = scene.titleTracks.some(t => segments.some(s => near(t, s, 2)));
     // An elbow can often take a different port on the same face and
     // leave the title at its usual inset. Keep straight shafts aligned.
@@ -310,6 +311,28 @@ function routes(a, b, label, scene, edge, paired) {
   }
   elbows(a, b, false);
   elbows(b, a, true);
+  // If both diagonals are busy, one link can leave by the opposite
+  // face and approach its peer from the side. Try either end first,
+  // so that a return path has the same choices as a request.
+  function outside(start, end, flip) {
+    const sign = Math.sign(end.cx - start.cx);
+    const from = start.cx + sign * Math.max(...xs);
+    const to = end.cx + sign * end.width / 2;
+    const source = scene.frames.find(f => f.wraps.includes(start.id)) ?? start;
+    const target = scene.frames.find(f => f.wraps.includes(end.id)) ?? end;
+    const x = sign > 0 ? target.x + target.width + outerGap : target.x - outerGap;
+    const above = start.cy < end.cy;
+    const port = above ? start.y : start.y + start.height;
+    const y = start.rank === 0 ? scene.outerLane.top
+      : above ? source.y - outerGap : source.y + source.height + outerGap;
+    if (x < 12 || x > scene.right || y < 12) return;
+    const points = [[from, port], [from, y], [x, y], [x, end.cy], [to, end.cy]];
+    offer(flip ? points.reverse() : points);
+  }
+  if (scene.outerLane && dx && !pinned && !shared.length && Math.abs(a.rank - b.rank) === 1) {
+    outside(a, b, false);
+    outside(b, a, true);
+  }
   // An edge across two busy entrances can go around one adjacent caller
   // and enter the service from the outside. Prefer a short direct approach
   // on adjacent tiers, but a skip over a tier already needs a detour.
@@ -333,16 +356,19 @@ function routes(a, b, label, scene, edge, paired) {
     // A diagonal across a frame can cut through every branch feeding
     // an outside peer. Offer one track beyond it, paying the usual cost
     // for leaving the frame so an open interior route still wins.
-    if (dx && shared.length && !pinned) {
-      const peer = scene.peers.get(b.id).find(p => (p.cx - b.cx) * dx > 0
+    if (shared.length && !pinned) {
+      const peer = scene.peers.get(b.id).find(p => p.cx !== b.cx && (!dx || (p.cx - b.cx) * dx > 0)
         && (p.cy - a.cy) * (p.cy - b.cy) < 0 && !shared.some(f => f.wraps.includes(p.id)));
       if (peer) {
-        const x = peer.cx + dx * (peer.width / 2 + outerGap);
+        const sign = Math.sign(peer.cx - b.cx);
+        const x = peer.cx + sign * (peer.width / 2 + outerGap);
         const start = a.cy - dy * a.height / 2;
         const y = dy > 0 ? Math.min(...shared.map(f => f.y)) - outerGap
           : Math.max(...shared.map(f => f.y + f.height)) + outerGap;
-        if (x >= 12 && y >= 12) for (const off of faces) {
-          offer([[a.cx, start], [a.cx, y], [x, y], [x, b.cy + off], [b.cx + dx * b.width / 2, b.cy + off]]);
+        if (x >= 12 && (!dx || y >= 12)) for (const off of faces) {
+          const to = [b.cx + sign * b.width / 2, b.cy + off];
+          if (dx) offer([[a.cx, start], [a.cx, y], [x, y], [x, to[1]], to]);
+          else offer([[a.cx + sign * a.width / 2, a.cy + off], [x, a.cy + off], [x, to[1]], to]);
         }
       }
     }
