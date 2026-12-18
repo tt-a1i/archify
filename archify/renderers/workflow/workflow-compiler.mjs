@@ -1295,12 +1295,14 @@ function compileWithRouteOrderFeedback(options) {
       if (trialBudget && trialBudget.remaining <= 0) break;
       try {
         const relaxed = withIsolatedDiagnosticRecording(() => compileWithRouteOrderFeedback({
-          ...options, layoutFeedback: { ...options.layoutFeedback, ...relax },
+          ...options,
+          trialBudget: trialBudget && { remaining: Math.min(trialBudget.remaining, 6) },
+          layoutFeedback: { ...options.layoutFeedback, ...relax },
         }));
         if (errorCount(relaxed) < errorCount(best)) best = relaxed;
         if (errorCount(best) === 0) break;
       } catch (error) {
-        if (!(error instanceof WorkflowLayoutFeedback)) throw error;
+        if (!(error instanceof WorkflowLayoutFeedback) && !(error instanceof TrialLimit)) throw error;
       }
     }
   }

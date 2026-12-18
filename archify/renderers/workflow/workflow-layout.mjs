@@ -359,13 +359,21 @@ export function rankedWorkflowCards(workflow, feedback) {
   // A planned join already reserved columns for the branches. Let the
   // cards and their captions supply the gap between those columns.
   const spaced = feedback.alignHandoffs && !feedback.joinProbe?.used;
-  const pitches = [spaced ? WORKFLOW_CARD_WIDTH + 64 : baselinePitch, 64, 0];
+  const pitches = feedback.joinProbe?.rising ? [64, 0] : [spaced ? WORKFLOW_CARD_WIDTH + 64 : baselinePitch, 64, 0];
   const tiers = ['all', 'rows', 'title', false].map(singleLine => ({ singleLine, uniformWidth }));
   // A compact row can spend the remaining width on a short title
   // instead of an empty rank. Skip it if no card needs that space.
   tiers.push({ singleLine: 'title', compact: true });
   for (const tier of tiers) {
     const nodes = harmonizeWorkflowCards(workflow.nodes, tier);
+    // One arrival uses the top. Give each remaining arrow its own slot
+    // on the short face, including half a slot at either corner.
+    if (feedback.joinProbe?.sharedDrops) {
+      for (const node of nodes) {
+        const fan = feedback.joinProbe.sharedDrops.get(node.id);
+        if (fan) node.height = Math.max(node.height, (fan.sources.length - 1) * HARD_ROUTE_RHYTHM.interior);
+      }
+    }
     const { compact } = tier;
     if (compact && nodes.every(node => node.width === 92)) continue;
     for (const rankPitch of compact ? [0] : pitches) {
@@ -721,6 +729,34 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     });
   const nodeClearance = preservesWorkflowAbsoluteGeometry(workflow) ? 8 : 32;
 
+  const { sharedDrops, rising } = layoutFeedback.joinProbe ?? {};
+  const extraTrack = rising?.entry ? HARD_ROUTE_RHYTHM.direct : 0;
+  if (rising) {
+    // Only a shaft runs beside the first main-path card. Its center
+    // column needs clearance from the card even on a compact grid.
+    const risingNode = nodesById.get(rising.from);
+    const entry = nodesById.get(workflow.mainPath[0]);
+    if (risingNode && entry && risingNode.col < entry.col) {
+      constraints.push({ from: risingNode.col, to: entry.col,
+        minimum: authoredNodeWidth(entry) / 2 + HARD_ROUTE_RHYTHM.direct + extraTrack,
+        contributors: [nodeWidthContributor(entry)] });
+    }
+  }
+  for (const { sources, branches } of sharedDrops?.values() ?? []) {
+    const last = nodesById.get(sources.at(-1));
+    // A rising branch and the drop around the next main-path step use
+    // the same gutter. Leave room for the branch's centered caption.
+    for (const id of branches) {
+      const branch = nodesById.get(id);
+      if (branch.col + 1 !== last.col) continue;
+      const edge = workflow.edges.find(e => e.from === id && e.to === last.id);
+      const gap = workflowLabelWidth(edge.label, edge) + 2 * (HARD_ROUTE_RHYTHM.interior + LANE_LABEL_GAP);
+      constraints.push({ from: branch.col, to: last.col,
+        minimum: authoredNodeWidth(branch) / 2 + gap + authoredNodeWidth(last) / 2,
+        contributors: [`edge ${workflowEdgeName(edge)} return clearance`] });
+    }
+  }
+
   for (let col = 0; col < columnCount - 1; col += 1) {
     constraints.push({ from: col, to: col + 1, minimum: pitch });
   }
@@ -991,6 +1027,12 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     const node = nodesById.get(id);
     clearLaneHeader(laneOrder.get(node.lane), colXs[node.col], HARD_ROUTE_RHYTHM.endpoint);
   }
+  if (rising) {
+    const branch = nodesById.get(rising.from);
+    for (let i = 0; i <= laneOrder.get(branch.lane); i++) {
+      clearLaneHeader(i, colXs[branch.col], HARD_ROUTE_RHYTHM.interior);
+    }
+  }
   for (const lane of layoutFeedback.entryLanes ?? []) {
     clearLaneHeader(lane, colXs[0], HARD_ROUTE_RHYTHM.endpoint);
   }
@@ -1149,9 +1191,16 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   for (const group of asArray(workflow.groups)) {
     groupsByLane.set(group.lane, [...(groupsByLane.get(group.lane) || []), group]);
   }
+  // The nearest recovery can turn directly up. Keep a labeled track
+  // inside the exception outline for each of the remaining returns.
+  const joins = layoutFeedback.joinProbe?.recoveryJoins;
+  const returnPitch = Math.max(HARD_ROUTE_RHYTHM.direct, ...(joins ? workflow.edges
+    .filter(e => e.label && joins.get(e.to)?.includes(e.from))
+    .map(e => edgeCaptionBox(e, [0, 0]).height + LANE_LABEL_GAP) : []));
+  const returnSpace = joins ? Math.max(...Array.from(joins.values(), exits => exits.length - 1)) * returnPitch : 0;
   const groupLaneReserves = asArray(workflow.lanes).map((lane, laneIndex) => {
     const baseContentH = laneBaseHeights[laneIndex] - laneTitleH;
-    let header = 0;
+    let header = laneIndex === 0 ? extraTrack : 0;
     let footer = 0;
     for (const group of groupsByLane.get(lane.id) || []) {
       const bounds = readableGroupBounds(workflow, group, colXs);
@@ -1180,7 +1229,8 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     // The heading already clears the top inset of a dashed frame.
     // Reserve its bottom inset outside the centered card area.
     const inset = semantic ? workflowLaneInset(lane) - HARD_ROUTE_RHYTHM.interior : 0;
-    return { header: Math.max(0, header), footer: Math.max(inset, footer) };
+    return { header: Math.max(0, header),
+      footer: Math.max(inset + (lane === workflow.lanes.at(-1) ? returnSpace : 0), footer) };
   });
   const groupHeaderHeights = groupLaneReserves.map(({ header }) => header);
   const groupFooterHeights = groupLaneReserves.map(({ footer }) => footer);
@@ -1220,6 +1270,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     laneTitleH,
     groupHeaderHeights,
     groupFooterHeights,
+    returnPitch,
     nodeOffsets,
     rowOffsets,
     stackExits,

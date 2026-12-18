@@ -768,9 +768,17 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
       if (from.lane === to.lane || from.cx === to.cx) return;
       return Math.sign(to.cx - from.cx) * (to.cy - from.cy);
     },
-    spacingFor: (left, right) => portOriginals.has(left) || portOriginals.has(right)
-      ? Math.max(HARD_ROUTE_RHYTHM.interior,
-        (workflowLabelWidth(left.label, left) + workflowLabelWidth(right.label, right)) / 2 + 8) : 14,
+    spacingFor(left, right) {
+      if (portOriginals.has(left) || portOriginals.has(right)) {
+        return Math.max(HARD_ROUTE_RHYTHM.interior,
+          (workflowLabelWidth(left.label, left) + workflowLabelWidth(right.label, right)) / 2 + 8);
+      }
+      // A continuation that turns back along its input needs a full
+      // track between the incoming arrow and the departing shaft.
+      if (layout.automaticSpacing && scene.edgeSteps.get(left) < workflow.mainPath?.length
+          && scene.edgeSteps.get(right) < workflow.mainPath?.length) return HARD_ROUTE_RHYTHM.interior;
+      return 14;
+    },
     sideFor: (edge, endpoint) => allocatedPortSides(portOriginals.get(edge) || edge)[endpoint === 'source' ? 'fromSide' : 'toSide'],
   })].map(([edge, ports]) => [portOriginals.get(edge) || edge, ports]));
 
@@ -818,7 +826,9 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     const center = anchor(node, side);
     const candidates = [];
     const extent = verticalSide ? node.height : node.width;
-    const cornerGutter = layout.automaticSpacing && verticalSide && node.id === edge.from ? TRACK_PITCH_PX : 16;
+    const departure = layout.automaticSpacing && verticalSide && node.id === edge.from;
+    const recovery = edge.role === 'error' && (layoutFeedback.joinProbe?.recoveryJoins || layoutFeedback.joinProbe?.sharedDrops);
+    const cornerGutter = departure ? (recovery ? HARD_ROUTE_RHYTHM.endpoint : TRACK_PITCH_PX) : 16;
     const limit = extent / 2 - cornerGutter;
     const direction = (verticalSide ? counterpart.cy : counterpart.cx) >= center[axis] ? 1 : -1;
     function tryOffset(offset) {
