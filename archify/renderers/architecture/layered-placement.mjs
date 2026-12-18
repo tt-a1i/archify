@@ -277,7 +277,7 @@ export function layeredPlans(arch, { landscape = false } = {}) {
     for (const [name, ranks, options] of frameEntryRanks(graph)) {
       if (!ranks) continue;
       const alternateWidth = ranks.some(row => row.length === 5) ? minimumTierWidth : compactWidth;
-      add(name, pitch, () => ranks, { compact: true, alternateWidth, ...options });
+      add(name, options?.pitch ?? pitch, () => ranks, { compact: true, alternateWidth, ...options });
     }
   }
   const besideFrame = () => fold(3, 4, 0, 0.5, 94, { side: 'inline', anchor: true });

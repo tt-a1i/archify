@@ -927,6 +927,69 @@ test('a terminal fan faces its writer even when the writer feeds back into anoth
   }
 });
 
+test('a framed pipeline stays in order when its last stage fans out and writes back to a shared store', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, connections, boundaries: [pipeline], viewBox } = await layoutInOrders(t, [
+    ['frontend', ['shell']], ['external', ['upload']], ['backend', ['build', 'read', 'plan'], 'Pipeline'],
+    ['database', ['data', 'log'], 'Records'], ['external', ['cdn', 'cloud', 'mirror'], 'Mirrors'],
+  ], [
+    ['shell', 'read', main], ['upload', 'read'], ['read', 'plan', main], ['read', 'data'],
+    ['plan', 'build', main], ['build', 'log', main], ['build', 'data', main], ['data', 'build'],
+    ['build', 'cdn', main], ['build', 'cloud'], ['build', 'mirror'],
+  ]);
+  assert.ok(cards.read.x < cards.plan.x && cards.plan.x < cards.build.x);
+  for (const { from, to, points } of connections) {
+    if (pipeline.wraps.includes(from) && pipeline.wraps.includes(to)) {
+      assert.ok(points.every(([x, y]) => rectContains(pipeline, { x, y, width: 0, height: 0 })));
+    }
+  }
+  assert.ok(viewBox[0] <= 1440 && viewBox[1] <= readingArea.height);
+});
+
+test('a parallel caller branch rejoins beside a compact service frame without wrapping around storage', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, connections, boundaries: [service, storage], labels } = await layout(t, [
+    ['frontend', ['app', 'web']], ['backend', ['job', 'pool'], 'Service'],
+    ['backend', ['client', 'daemon', 'bridge']], ['external', ['chip']],
+    ['database', ['save', 'disk'], 'Storage'],
+  ], [
+    ['app', 'job', main], ['web', 'job'], ['app', 'client'], ['client', 'daemon'], ['daemon', 'bridge'],
+    ['job', 'pool', main], ['pool', 'bridge', main], ['bridge', 'chip', main], ['chip', 'bridge'],
+    ['bridge', 'pool'], ['pool', 'save'], ['save', 'disk'],
+  ], ['Request']);
+  assertNoCrossings(connections);
+  assert.ok(cards.job.x < cards.pool.x && cards.pool.x - cards.job.x < 2 * cards.job.width,
+    'no empty column inside the service frame');
+  for (const { from, to, points } of connections) {
+    if (from !== 'daemon' && to !== 'daemon') continue;
+    assert.ok(points.length <= 3, from + ' to ' + to);
+    assert.ok(Math.abs(cards[from].x - cards[to].x) < 2 * cards[from].width, from + ' to ' + to);
+  }
+  const write = labels[connections.findIndex(e => e.to === 'save')];
+  assert.ok(!rectsOverlap(write, service, 12) && !rectsOverlap(write, storage, 12));
+});
+
+test('a request and reply stay beside their sole partner when a framed stage calls out and rejoins', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, connections } = await layout(t, [
+    ['frontend', ['app', 'page']], ['database', ['files']], ['external', ['peer']],
+    ['backend', ['watch', 'read', 'aggregate'], 'Analysis'], ['backend', ['test', 'vault'], 'Verification'],
+  ], [
+    ['app', 'watch', main], ['files', 'watch'], ['watch', 'read', main], ['read', 'test', main],
+    ['read', 'aggregate'], ['test', 'vault'], ['test', 'peer'], ['peer', 'test'],
+    ['test', 'aggregate', main], ['aggregate', 'page', main],
+  ], ['Request']);
+  assertNoCrossings(connections);
+  for (const { points } of connections.filter(e => e.from === 'peer' || e.to === 'peer')) {
+    assert.equal(points.length, 2);
+    const [[x, y], [u, v]] = points;
+    assert.ok(Math.hypot(u - x, v - y) <= cards.test.width, 'the private peer should be one gutter away');
+  }
+  for (const { from, to, points } of connections.filter(e => e.variant === 'emphasis')) {
+    assert.ok(points.length <= 3, from + ' to ' + to);
+  }
+});
+
 test('a separately framed input leaves the leading fork and its continuation facing forward', async t => {
   const main = { variant: 'emphasis' };
   const { cards, connections, viewBox } = await layout(t, [

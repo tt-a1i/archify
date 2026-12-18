@@ -2,6 +2,8 @@ import { boundaryHierarchy, connectionPlan, depthFirstOrder } from './automatic-
 
 const landscapeRows = 4;
 const entryLanes = [0, 1, 2, 3];
+const wideEntryLanes = [0, 1, 2, 3, 4];
+const pipelineRows = 3;
 
 // Keep the layout search independent of declaration order. Start with
 // real sources. When a feedback loop reaches every source, use the
@@ -593,7 +595,7 @@ function entryComponents(arch) {
 // entrance. The highlighted path can start just *after* a client frame.
 function frameEntry(graph) {
   const { nodes, groups, entries, main, nested } = graph;
-  if (nested || nodes.length > 5 * landscapeRows) return;
+  if (nested || nodes.length > wideEntryLanes.length * landscapeRows) return;
   const frames = groups.filter(row => row[0].frame);
   const sources = nodes.filter(n => n.source);
   if (frames.length < 2) return;
@@ -629,6 +631,18 @@ function frameEntry(graph) {
   if (start.frame) return { start };
   const path = mainChain(start, main);
   const firstFrame = path.findIndex(n => n.frame);
+  // Two loose inputs can use adjacent faces of the same gateway. Follow
+  // the local pipeline even when the highlighted path leaves and rejoins it.
+  if (firstFrame === 1 && sources.length === 2) {
+    const gateway = path[1];
+    const peer = sources.find(n => n !== start);
+    const cols = wideEntryLanes.length;
+    if (peer.frame || !peer.out.includes(gateway) || nodes.length > cols * pipelineRows
+        || gateway.frame.wraps.length >= cols || frames.some(row => row.length > cols)) return;
+    const local = graph.directed.filter(({ b }) => b.frame === gateway.frame);
+    const pipeline = mainChain(gateway, local);
+    if (pipeline.length > 1 && pipeline.length === gateway.frame.wraps.length) return { start, pipeline, peer };
+  }
   // Single-card boundaries can use the same outside lanes as loose
   // callers, leaving a rectangular block for the gateway's service.
   const inlet = firstFrame === 2 && path[firstFrame].frame.wraps.length > 1
@@ -716,11 +730,44 @@ function subscriberRanks(graph, { start, callers, owner, other, loose }, fixed) 
   });
 }
 
+// Keep the service row intact. Use the simpler input on the left so
+// the other caller can run a parallel branch from the adjacent tier.
+function pipelineRanks(graph, { start, peer, pipeline }, lanes) {
+  const [left, side] = start.out.length <= peer.out.length ? [start, peer] : [peer, start];
+  const row = [left, ...pipeline];
+  for (const n of mainChain(row.at(-1), graph.main).slice(1)) {
+    if (n.frame || row.length === lanes.length) break;
+    row.push(n);
+  }
+  // For a return from another frame, leave room below that frame for
+  // its peers. Otherwise, a fan and a store can flank the same writer.
+  const rejoin = graph.main.some(({ a, b }) => a.frame && a.frame !== b.frame && pipeline.includes(b));
+  const [tier, inputTier] = rejoin ? [0, 1] : [1, 0];
+  const peers = graph.nodes.filter(n => n !== side && !row.includes(n));
+  const free = cells([], lanes, pipelineRows, 0).filter(({ x, y }) =>
+    (y !== tier || x >= row.length) && (y !== inputTier || x !== 1));
+  cells([side], [1], 1, inputTier);
+  cells(row, lanes, 1, tier);
+  const band = free.map((slot, i) => Object.assign(peers[i] ?? {}, slot));
+  // A contiguous run cannot enclose a foreign card or a hollow column.
+  const frames = graph.groups.filter(group => group[0].frame && group[0].frame !== pipeline[0].frame);
+  const contiguous = group => {
+    const xs = group.map(n => n.x);
+    return group.every(n => n.y === group[0].y) && Math.max(...xs) - Math.min(...xs) === group.length - 1;
+  };
+  // Leave at least one elbow open on each highlighted diagonal.
+  const open = (x, y) => !graph.nodes.some(n => n.x === x && n.y === y);
+  const eligible = () => frames.every(contiguous) && graph.main.every(({ a, b }) =>
+    a.x === b.x || a.y === b.y || open(a.x, b.y) || open(b.x, a.y));
+  return exchangeRanks(graph, [band], lanes.length, 1, 0, { anchor: true, entryRow: true, clearSpans: true, eligible });
+}
+
 // Keep the inlet fixed while exchanging the other cards. A centered
 // frame may leave holes, but none of them can hold a foreign card.
 export function frameEntryRanks(graph) {
   const entry = frameEntry(graph);
   if (!entry) return [];
+  if (entry.pipeline) return [['pipeline', pipelineRanks(graph, entry, wideEntryLanes), { pitch: 72 }]];
   const { nodes, main } = graph;
   const { start, clients, gateway, path, side, inlet, terminal, subscribers } = entry;
   const separate = separateFrames(nodes);
@@ -781,7 +828,7 @@ export function frameEntryRanks(graph) {
     if (ranks) plans.push(['terminal-column', ranks]);
     return plans;
   }
-  const lanes = [0, 1, 2, 3, 4];
+  const lanes = wideEntryLanes;
   const ordered = withEntry(graph, start);
   const plans = [['entry-grid', compactRanks(ordered, lanes.length, 0, 1, 0, fixed)]];
   const bands = inputBands(ordered, start, lanes);
