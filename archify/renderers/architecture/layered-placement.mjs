@@ -5,8 +5,8 @@ import { boundaryInsets } from './automatic-placement.mjs';
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import {
-  architectureGraph, callerRanks, columnRanks, compactRanks, entryLaneRanks, feedbackRanks, flowFrameRanks, flowOrder,
-  foldedPathRanks, forwardForkRanks, frameEntryRanks, layeredRanks, packedFrameRanks, serviceRowRanks, sharedSinkRanks,
+  callerRanks, columnRanks, compactRanks, entryLaneRanks, feedbackRanks, flowFrameRanks,
+  foldedPathRanks, forwardForkRanks, frameEntryRanks, layeredGraph, layeredRanks, packedFrameRanks, serviceRowRanks, sharedSinkRanks,
   sourceFrameRanks, splitPairRanks, throughFrameRanks,
 } from './component-ranks.mjs';
 import { placeDependencies } from './dependency-columns.mjs';
@@ -178,8 +178,7 @@ export function layeredPlans(arch, { landscape = false } = {}) {
       || arch.components.length < 5 || arch.components.length > 40
       || !(arch.connections?.length >= (landscape ? arch.components.length - 1 : 8)) || arch.connections.length > 64) return [];
   const offsets = arch.connections.some(hasAuthoredLabelPlacement);
-  const ordered = offsets ? arch : flowOrder(arch);
-  const graph = architectureGraph(ordered);
+  const { graph, connections, entry: frameEntry } = layeredGraph(arch, { offsets });
   if (!graph || (landscape && graph.nested)) return [];
   const fan = !landscape && !offsets && fanColumns(graph);
   const naturalWidth = tierWidth(arch.components);
@@ -214,7 +213,7 @@ export function layeredPlans(arch, { landscape = false } = {}) {
         seen.add(key);
         const layout = measure(arch, ranks, rowPitch, longest, captions, { widthOverride, outerLane, landscape, compact });
         if (!layout) return;
-        const router = routeLayers(layout, ordered.connections, arch.boundaries ?? []);
+        const router = routeLayers(layout, connections, arch.boundaries ?? []);
         if (router) return { boxes: layout.boxes, router };
       }
       function prepare() {
@@ -274,7 +273,7 @@ export function layeredPlans(arch, { landscape = false } = {}) {
   if (canMix && arch.boundaries?.length > 1) {
     // When every tier has a frame, its rim already provides clearance.
     const pitch = graph.nodes.every(n => n.frame) ? compactPitch : 64;
-    for (const [name, ranks, options] of frameEntryRanks(graph)) {
+    for (const [name, ranks, options] of frameEntryRanks(graph, frameEntry)) {
       if (!ranks) continue;
       const alternateWidth = ranks.some(row => row.length === 5) ? minimumTierWidth : compactWidth;
       add(name, options?.pitch ?? pitch, () => ranks, { compact: true, alternateWidth, ...options });

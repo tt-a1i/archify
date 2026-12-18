@@ -946,6 +946,22 @@ test('a framed pipeline stays in order when its last stage fans out and writes b
   assert.ok(viewBox[0] <= 1440 && viewBox[1] <= readingArea.height);
 });
 
+test('a pipeline with two four-card sibling frames fits the desktop reading area', async t => {
+  const main = { variant: 'emphasis' };
+  const { viewBox } = await layout(t, [
+    ['frontend', ['shell']], ['external', ['upload']],
+    ['backend', ['read', 'plan', 'check', 'build'], 'Pipeline'],
+    ['database', ['store', 'log', 'index', 'db'], 'Records'],
+    ['external', ['east', 'west', 'north', 'south'], 'Mirrors'],
+  ], [
+    ['shell', 'read', main], ['upload', 'read'], ['read', 'plan', main], ['plan', 'check', main], ['check', 'build', main],
+    ['build', 'store'], ['store', 'log'], ['log', 'index'], ['index', 'db'],
+    ['build', 'east'], ['east', 'west'], ['west', 'north'], ['north', 'south'], ['build', 'south'],
+  ], ['Request']);
+  const height = readingHeight(viewBox);
+  assert.ok(height <= readingArea.height, `projected reading height: ${height}px`);
+});
+
 test('a parallel caller branch rejoins beside a compact service frame without wrapping around storage', async t => {
   const main = { variant: 'emphasis' };
   const { cards, connections, boundaries: [service, storage], labels } = await layout(t, [

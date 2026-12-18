@@ -315,6 +315,16 @@ function drawnCrossings(paths) {
   return hits;
 }
 
+function gridCaptions(svg, paths) {
+  const frames = assertStageEnvelope(svg, paths);
+  const pills = [...svg.matchAll(/<g data-detail="context" [^>]*data-edge-from[^>]*>\s*<rect\b[^>]+>/g)]
+    .map(([tag]) => attrs(tag));
+  assert.equal(pills.length, paths.length);
+  const labels = Object.fromEntries(pills.map(p => [p['data-edge-from'] + '>' + p['data-edge-to'],
+    [p.x, p.y, p.width, p.height].map(Number)]));
+  return { frames, labels };
+}
+
 function invariantGrid(columns, edges, { maxCrossings = 0, sublabels = {}, rows = {} } = {}) {
   const nodes = columns.flatMap((column, stage) => column.map(id => [id, stage, rows[id], sublabels[id]]));
   const interleave = a => a.filter((_, i) => i % 2).concat(a.filter((_, i) => !(i % 2)));
@@ -326,20 +336,14 @@ function invariantGrid(columns, edges, { maxCrossings = 0, sublabels = {}, rows 
     assert.deepEqual(paths.map(({ from, to }) => [from, to]), flows.map(([a, b]) => [a, b]));
     assertSeparateTracks(paths.map(p => p.points), flows, maxCrossings);
     assertCardClearance(svg, nodes, paths);
-    const frames = assertStageEnvelope(svg, paths);
     const hits = drawnCrossings(paths);
     assert.ok(hits <= maxCrossings, `${hits} crossings after rounding`);
     assert.doesNotMatch(svg, /data-pill-multiline/);
-    const pills = [...svg.matchAll(/<g data-detail="context" [^>]*data-edge-from[^>]*>\s*<rect\b[^>]+>/g)]
-      .map(([tag]) => attrs(tag));
-    assert.equal(pills.length, flows.length);
     const geometry = {
-      frames,
+      ...gridCaptions(svg, paths),
       viewBox: layoutReportFromSvg(svg, 'dataflow').viewBox,
       boxes: Object.fromEntries(nodes.map(([id]) => [id, nodeBox(svg, id)])),
       lines: Object.fromEntries(paths.map(({ from, to, points }) => [from + '>' + to, points])),
-      labels: Object.fromEntries(pills.map(p => [p['data-edge-from'] + '>' + p['data-edge-to'],
-        [p.x, p.y, p.width, p.height].map(Number)])),
     };
     if (first) assert.deepEqual(geometry, first, 'declaration order must not move the drawing');
     first = geometry;
@@ -453,7 +457,24 @@ test('a side bypass and a long incoming elbow survive the same gutter refit', ()
   assertPillsClearFrames(grid, 8);
 });
 
-test('a sparse pair of stages need not stretch leaf transfers to the height of a distant stack', () => {
+const attachmentText = 'Submitted records with local attachments';
+
+test('sparse automatic stages can close a gap above a leaf while keeping a through route aligned', () => {
+  // The long captions spread the three inputs across five inferred rows.
+  // Only the leaf can move up without displacing a through route.
+  const nodes = [['a', 0], ['b', 0], ['leaf', 0], ['p', 1], ['q', 1], ['r', 1, undefined, attachmentText], ['s', 1], ['t', 1]];
+  const branches = [['a', 'p'], ['a', 'q'], ['b', 'r'], ['b', 's'], ['b', 't']];
+  const edges = [['a', 'b', 'Rows'], ['b', 'leaf', 'Rows'],
+    ...branches.map(pair => [...pair, attachmentText, { classification: 'Internal' }])];
+  const svg = gridSvg(nodes, edges, ['Input', 'Output'], candidate => checkRenderOutputHtml(candidate).ok);
+  const y = id => nodeBox(svg, id).y;
+  assert.equal(y('b'), y('r'));
+  assert.ok(y('b') < y('leaf') && y('leaf') <= y('s'));
+  assert.ok(y('s') < y('t'));
+  assertPillsClearFrames(gridCaptions(svg, routes(svg)), 14);
+});
+
+test('sparse stages keep authored row slots with automatic connectors', () => {
   const columns = [['a', 'b'], ['join', 'deny'], ['list', 'item'], ['one', 'two', 'three']];
   const rows = { a: 0, b: 2, join: 0, deny: 2, list: 0, item: 2, one: 0, two: 1, three: 2 };
   const edges = [
@@ -461,15 +482,9 @@ test('a sparse pair of stages need not stretch leaf transfers to the height of a
     ['list', 'one'], ['list', 'two'], ['item', 'three'],
   ].map(pair => [...pair, 'Records']);
   const grid = invariantGrid(columns, edges, { rows });
-  const y = id => grid.boxes[id].y;
-  assert.ok(y('a') < y('b') && y('b') <= y('two'));
-  assert.equal(y('deny'), y('b'));
-  assert.ok(y('two') < y('three'), 'the dense stage retains its third row');
+  for (const [id, row] of Object.entries(rows)) assert.equal(grid.boxes[id].y, [128, 242, 356][row], id);
   assert.equal(grid.lines['item>three'].length, 2, 'the lower through route stays straight');
-  assertPillsClearFrames(grid, 14);
-  const nodes = columns.flatMap((column, stage) => column.map(id => [id, stage, rows[id]]));
-  const fixed = gridSvg(nodes, [[...edges[0], { fromSide: 'right' }], ...edges.slice(1)], ['A', 'B', 'C', 'D']);
-  assert.equal(nodeBox(fixed, 'b').y, nodeBox(fixed, 'three').y);
+  assertPillsClearFrames(grid, 8);
 });
 
 const inletColumns = [['web', 'app'], ['auth', 'save']];
@@ -489,8 +504,6 @@ test('an initial fan leaves the vertical transfer between its receivers clear', 
   assert.ok(viewBox[1] <= 404, 'no extra row for the crossing');
 });
 
-const attachmentText = 'Submitted records with local attachments';
-
 test('a two-stage fan keeps its bypass inside the frame when long source text is refitted', () => {
   // With unequal widths the opposing elbows cross only after rounding.
   invariantGrid(inletColumns, inletEdges, { sublabels: { web: attachmentText } });
@@ -507,29 +520,41 @@ test('a rounded inlet diagonal can bypass a crossing with a return flow', () => 
   assert.equal(checkRenderOutputHtml(svg).composition.metrics.properCrossings, 0);
 });
 
+function inletWithSkips(sublabels, width, skips = ['A']) {
+  const columns = [['A', 'B'], ['C', 'D', 'X'], ['E'], ['G']];
+  const links = [['A', 'C'], ['A', 'D'], ['B', 'C'], ['B', 'D'], ...skips.map(id => [id, 'G'])];
+  return {
+    meta: { title: 'Records', output: 'records.html' },
+    stages: ['Input', 'Process', 'Store', 'Output'].map(label => ({ label })),
+    nodes: columns.flatMap((ids, stage) => ids.map(id => ({
+      id, label: id, stage, type: 'backend', sublabel: sublabels[id],
+    }))),
+    flows: links.map(([from, to]) => ({ from, to, label: 'Records', width })),
+  };
+}
+
+const sharedSkipInlet = () => inletWithSkips({ C: attachmentText, D: attachmentText }, 6, ['A', 'B']);
+
 test('showcase resolves a rounded inlet crossing when a skip link blocks the bypass', async t => {
   const validate = showcase(t, 'dataflow', async (type, input, cwd, quality) => {
     const result = await runCliInProcess(['validate', type, input, '--quality', quality, '--json', '--with-layout'], { cwd });
     assert.equal(result.status, 0, result.stderr || result.stdout);
     return JSON.parse(result.stdout);
   });
-  const columns = [['A', 'B'], ['C', 'D', 'X'], ['E'], ['G']];
-  const links = [['A', 'C'], ['A', 'D'], ['B', 'C'], ['B', 'D'], ['A', 'G']];
   // A wider B leaves a four-turn detour. With only D widened, the
   // opposing elbows can put both shafts under the same crossover halo.
-  for (const { sublabels, width, clearance = 6 } of [
-    { sublabels: { B: attachmentText, D: attachmentText } },
-    { sublabels: { D: attachmentText } },
-    { sublabels: { D: attachmentText }, width: 6, clearance: 8 },
+  const shared = sharedSkipInlet();
+  for (const [diagram, clearance] of [
+    [inletWithSkips({ B: attachmentText, D: attachmentText }), 6],
+    [inletWithSkips({ D: attachmentText }), 6],
+    [inletWithSkips({ D: attachmentText }, 6), 8],
+    [shared, 8],
+    [{ ...shared, flows: [...shared.flows].reverse() }, 8],
   ]) {
-    const receipt = await validate({
-      stages: ['Input', 'Process', 'Store', 'Output'].map(label => ({ label })),
-      nodes: columns.flatMap((ids, stage) => ids.map(id => ({
-        id, label: id, stage, type: 'backend', sublabel: sublabels[id],
-      }))),
-      flows: links.map(([from, to]) => ({ from, to, label: 'Records', width })),
-    });
+    const receipt = await validate(diagram);
     assert.ok(receipt.ok, JSON.stringify(receipt.diagnostics));
+    const transfer = ({ from, to, label }) => [from, to, label];
+    assert.deepEqual(receipt.layout.edges.map(transfer), diagram.flows.map(transfer));
     const { properCrossings, resolvedCrossovers, maxBends } = receipt.composition.metrics;
     assert.equal(properCrossings, 0);
     assert.ok(resolvedCrossovers <= 1);
@@ -546,7 +571,33 @@ test('showcase resolves a rounded inlet crossing when a skip link blocks the byp
       if (a.bottom <= b.top || b.bottom <= a.top) continue;
       assert.ok(Math.abs(a.x - b.x) >= clearance, `overlapping shafts at x=${a.x} and x=${b.x} must clear the halo`);
     }
+    if (diagram.flows.some(f => f.from === 'B' && f.to === 'G')) {
+      const paths = receipt.layout.edges;
+      assert.equal(paths.filter(p => p.points.length === 2).length, 2, 'both through transfers stay straight');
+      for (const id of ['C', 'D']) {
+        const [[x, y], [u, v]] = paths.filter(p => p.to === id).map(p => p.points.at(-1));
+        if (x === u) assert.ok(Math.abs(y - v) >= 7 * 6, `wide chevrons overlap at ${id}`);
+      }
+    }
   }
+});
+
+test('a crowded inlet can use the other diagonal when the first repair fails verification', () => {
+  const checked = new Map();
+  const svg = compileDataflow({
+    dataflow: sharedSkipInlet(), qualityProfile: 'showcase',
+    verifyRenderedSvg(candidate, _, { complete }) {
+      if (!complete) return false;
+      const channel = routes(candidate).find(({ from, to, points }) =>
+        ['AD', 'BC'].includes(from + to) && points[0][0] === points[1][0]);
+      if (!channel) return false;
+      checked.set(channel.from, candidate);
+      return checked.size === 2;
+    },
+  });
+  assert.equal(checked.size, 2);
+  assert.ok(svg === [...checked.values()].at(-1), 'only the approved drawing may be returned');
+  assert.equal(checkRenderOutputHtml(svg).composition.metrics.properCrossings, 0);
 });
 
 test('an inlet fan with skip links keeps the shorter grid and avoids extra drawn intersections', () => {
