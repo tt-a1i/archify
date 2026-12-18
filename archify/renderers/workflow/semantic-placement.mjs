@@ -410,6 +410,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       const returningExits = new Map();
       const lastLane = lanes.at(-1);
       const anchors = new Map();
+      let shortcut;
       for (const id of candidates) {
         const parents = incoming.get(id);
         if (!parents.length || !parents.every(p => spine.has(p))) continue;
@@ -428,19 +429,16 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         }
         if (lastLane?.variant !== 'exception' || byId.get(id).lane !== lastLane.id) continue;
         const links = outgoing.get(id);
-        // A shortcut past a higher step has to go around their shared
-        // rejection. Keep the rejection under that step, with a free
-        // column on either side for the two legs of the shortcut.
-        if (!bottomBypass && !links.length && parents.length === 2) {
+        // Reserve the single bottom track for the last qualifying shortcut
+        // on the main path, independent of the rejection IDs.
+        if (!links.length && parents.length === 2) {
+          const index = stepIndex.get(anchor);
+          if (shortcut && index <= stepIndex.get(shortcut.anchor)) continue;
           const fork = spine.get(anchor);
-          const next = mainPath[stepIndex.get(anchor) + 1];
+          const next = mainPath[index + 1];
           if (fork && parents.includes(fork.id) && rowOf(anchor) < rowOf(fork.id)
               && rowOf(fork.id) < rowOf(next) && rowOf(next) < rowOf(id) && incoming.get(next).includes(fork.id)) {
-            alignColumns = true;
-            for (const step of [fork.id, anchor, next]) splitHandoffs.add(step);
-            joinRanks.set(id, { anchor, offset: 0 });
-            (joinProbe.drops ??= new Set()).add(id);
-            bottomBypass = { from: fork.id, to: next };
+            shortcut = { id, anchor, from: fork.id, to: next };
           }
         }
         if (links.length !== 1) continue;
@@ -460,6 +458,16 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         anchors.set(id, anchor);
         if (!returningExits.has(join)) returningExits.set(join, []);
         returningExits.get(join).push(id);
+      }
+      if (shortcut) {
+        // Keep the shared rejection under the higher step with a free
+        // column on either side for the two legs of the shortcut.
+        const { id, anchor, from, to } = shortcut;
+        alignColumns = true;
+        for (const step of [from, anchor, to]) splitHandoffs.add(step);
+        joinRanks.set(id, { anchor, offset: 0 });
+        (joinProbe.drops ??= new Set()).add(id);
+        bottomBypass = { from, to };
       }
       for (const [join, exits] of returningExits) {
         // Even one earlier recovery needs a separate track when its

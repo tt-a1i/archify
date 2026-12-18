@@ -322,11 +322,10 @@ export function flowFrameRanks(graph, cols, { relaxed = false } = {}) {
   const frameIndex = new Map(frames.map((row, i) => [row[0].frame, i]));
   const destinations = [];
   for (const n of loose) {
-    // Replies to any caller, including a later frame, need no relay row.
-    const callers = new Set(n.in.map(p => frameIndex.get(p.frame)).filter(i => i !== undefined));
-    const firstCaller = Math.min(...callers);
-    const down = n.out.map(p => frameIndex.get(p.frame))
-      .filter(i => i !== undefined && i > firstCaller && !callers.has(i));
+    // A relay can reply to a caller and forward to another card in the same frame.
+    const firstCaller = Math.min(...n.in.map(p => frameIndex.get(p.frame) ?? Infinity));
+    const down = n.out.filter(p => !n.in.includes(p)).map(p => frameIndex.get(p.frame))
+      .filter(i => i !== undefined && i > firstCaller);
     if (down.length) destinations.push(Math.min(...down));
   }
   const relayRows = new Set(destinations);

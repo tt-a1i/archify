@@ -353,6 +353,15 @@ test('an interior two-by-two fan with occupied flanks keeps the straight rows an
   assert.ok([lines['open>log'], lines['check>log']].every(path => path.length <= 4), 'keep the emphasized paths inside');
 });
 
+test('an interior fan clears the crossing even when the first bypass would wrap a caption', () => {
+  const columns = [['a', 'b'], ['app', 'web'], ['auth', 'save'], ['log', 'db']];
+  const edges = [
+    ['a', 'web'], ['b', 'app'], ['app', 'auth'], ['app', 'save'],
+    ['web', 'auth'], ['web', 'save', 'Processed File Records'], ['auth', 'log'], ['save', 'db'],
+  ].map(([from, to, label = 'Records']) => [from, to, label]);
+  invariantGrid(columns, edges);
+});
+
 test('a fan closer to the outlet clears the crossing without a trip back to the first stage', () => {
   const columns = [['a', 'b'], ['c', 'd'], ['e', 'f'], ['g', 'h'], ['i', 'j']];
   const edges = columns.slice(1).flatMap((column, i) => column.map((to, j) => [columns[i][j], to, 'Records']));
