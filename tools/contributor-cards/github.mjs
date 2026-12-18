@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { DATA_BRANCH, validRepository } from './card.mjs';
+import { DATA_BRANCH, PNG_HEIGHT, PNG_WIDTH, validRepository } from './card.mjs';
 
 export function githubClient(token, repository) {
   validRepository(repository);
@@ -50,7 +50,9 @@ export function commentBody(record, imageUrl, cardPage) {
 export async function publishCard(api, record, png, { commenter = 'github-actions[bot]', verifyImage = verifyPublicImage, cardPage } = {}) {
   const repository = validRepository(record.repository);
   const base = `/repos/${repository}`;
-  if (!png.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) || png.readUInt32BE(16) !== 1000 || png.readUInt32BE(20) !== 1500) throw new Error('Expected a 1000 x 1500 PNG');
+  if (!png.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) || png.readUInt32BE(16) !== PNG_WIDTH || png.readUInt32BE(20) !== PNG_HEIGHT) {
+    throw new Error(`Expected a ${PNG_WIDTH} x ${PNG_HEIGHT} PNG`);
+  }
   const files = [
     { path: `cards/pr-${record.number}.png`, bytes: png },
     { path: `cards/pr-${record.number}.json`, bytes: Buffer.from(JSON.stringify(record, null, 2) + '\n') },
