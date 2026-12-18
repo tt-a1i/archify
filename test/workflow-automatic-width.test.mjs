@@ -1511,3 +1511,45 @@ test('exception-outline clearance and local-drop preference keep fallback tracks
     assert.equal(ranked.ok, true, `ranked role=${role}: ${JSON.stringify(ranked.diagnostics)}`);
   }
 });
+
+test('multi-step side branch keeps forward dependency order even when edge IDs sort in reverse', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    layout: { mode: 'auto' },
+    meta: { title: 'Side branch dependency order', output: 'side-branch-order.html', quality_profile: 'showcase' },
+    lanes: [
+      { id: 'main', label: '01 / Main' },
+      { id: 'side', label: '02 / Side' },
+    ],
+    mainPath: ['start', 'end'],
+    nodes: [
+      { id: 'start', lane: 'main', label: 'Start', type: 'backend' },
+      { id: 'end', lane: 'main', label: 'End', type: 'backend' },
+      { id: 'verify', lane: 'side', label: 'Verify', type: 'backend' },
+      { id: 'prepare', lane: 'side', label: 'Prepare', type: 'backend' },
+      { id: 'done', lane: 'side', label: 'Done', type: 'backend' },
+      { id: 'finish', lane: 'side', label: 'Finish', type: 'backend' },
+    ],
+    edges: [
+      { id: 'main-1', from: 'start', to: 'end', label: 'fast' },
+      { id: 'branch-1', from: 'start', to: 'verify', label: 'check' },
+      { id: 'validate-z', from: 'verify', to: 'prepare', label: 'prep' },
+      { id: 'finalize-z', from: 'prepare', to: 'done', label: 'ready' },
+      { id: 'archive-a', from: 'done', to: 'finish', label: 'done' },
+    ],
+  };
+  const reversed = {
+    ...workflow,
+    nodes: [...workflow.nodes].reverse(),
+    edges: [...workflow.edges].reverse(),
+  };
+  for (const [label, doc] of [['forward', workflow], ['reversed', reversed]]) {
+    const compiled = compileWorkflow({ workflow: doc, twoDimensional: true, qualityProfile: 'showcase' });
+    assert.equal(compiled.ok, true, `${label}: ${JSON.stringify(compiled.diagnostics)}`);
+    const xs = new Map(compiled.receipt.nodes.map(node => [node.id, node.x]));
+    assert.ok(xs.get('verify') < xs.get('prepare'), `${label}: verify should precede prepare`);
+    assert.ok(xs.get('prepare') < xs.get('done'), `${label}: prepare should precede done`);
+    assert.ok(xs.get('done') < xs.get('finish'), `${label}: done should precede finish`);
+  }
+});

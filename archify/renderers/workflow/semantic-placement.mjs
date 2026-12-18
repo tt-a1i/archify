@@ -213,6 +213,103 @@ function laneRevisits(mainPath, rowOf) {
   return visits;
 }
 
+// Order off-path nodes topologically so multi-step side branches always rank
+// after their predecessors, breaking ties among ready nodes by earliest spine
+// fork and canonical edge/node order so declaration order cannot shift columns.
+function orderBranchNodes(seeded, nodes, edges, incoming, stepIndex) {
+  const placed = new Set(seeded);
+  const remaining = [];
+  for (const node of nodes) if (!placed.has(node.id)) remaining.push(node.id);
+  if (remaining.length < 2) return remaining;
+
+  const spineSize = stepIndex.size;
+  const priority = new Map();
+  const consider = (id, edge) => {
+    const rank = stepIndex.get(edge.from) ?? spineSize;
+    const prev = priority.get(id);
+    if (!prev || rank < prev.rank || (rank === prev.rank && compareWorkflowEdges(edge, prev.edge) < 0)) {
+      priority.set(id, { rank, edge });
+    }
+  };
+  const hasIncoming = new Set();
+  for (const edge of edges) {
+    if (edge.role === 'return' || placed.has(edge.to)) continue;
+    hasIncoming.add(edge.to);
+    consider(edge.to, edge);
+  }
+  for (const edge of edges) {
+    if (edge.role === 'return' || placed.has(edge.from) || hasIncoming.has(edge.from)) continue;
+    consider(edge.from, edge);
+  }
+  const compareReady = (a, b) => {
+    const pa = priority.get(a), pb = priority.get(b);
+    const ra = pa ? pa.rank : spineSize + 1;
+    const rb = pb ? pb.rank : spineSize + 1;
+    return ra - rb
+      || (pa && pb ? compareWorkflowEdges(pa.edge, pb.edge) : 0)
+      || stableCompare(a, b);
+  };
+
+  const remainingSet = new Set(remaining);
+  const forkRank = new Map(remaining.map(id => [id, priority.get(id)?.rank ?? spineSize]));
+  let relaxed = true;
+  while (relaxed) {
+    relaxed = false;
+    for (const id of remaining) {
+      for (const parent of incoming.get(id) ?? []) {
+        if (!remainingSet.has(parent)) continue;
+        const nextRank = forkRank.get(parent);
+        if (nextRank < forkRank.get(id)) {
+          forkRank.set(id, nextRank);
+          relaxed = true;
+        }
+      }
+    }
+  }
+  const parentsById = new Map(remaining.map(id => [id, new Set()]));
+  const successors = new Map(remaining.map(id => [id, []]));
+  for (const id of remaining) {
+    for (const parent of incoming.get(id) ?? []) {
+      if (parent === id || !remainingSet.has(parent) || parentsById.get(id).has(parent)) continue;
+      // Only wait for predecessors from the same earliest fork; a later fork
+      // merging back into an earlier branch must not displace that earlier branch.
+      if (forkRank.get(parent) > forkRank.get(id)) continue;
+      parentsById.get(id).add(parent);
+      successors.get(parent).push(id);
+    }
+  }
+
+  const pending = new Map();
+  const ready = [];
+  for (const id of [...remaining].sort(compareReady)) {
+    const count = parentsById.get(id).size;
+    if (count) pending.set(id, count);
+    else ready.push(id);
+  }
+
+  const ordered = [];
+  while (ordered.length < remaining.length) {
+    if (!ready.length) {
+      const id = sourceSccStart(pending, parentsById, successors);
+      pending.delete(id);
+      ready.push(id);
+    }
+    ready.sort(compareReady);
+    const id = ready.shift();
+    ordered.push(id);
+    for (const next of successors.get(id)) {
+      if (!pending.has(next)) continue;
+      const count = pending.get(next) - 1;
+      if (count) pending.set(next, count);
+      else {
+        pending.delete(next);
+        ready.push(next);
+      }
+    }
+  }
+  return ordered;
+}
+
 export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath = [] },
   alignHandoffs = false, alignExceptions = true, joinProbe) {
   const byId = new Map(nodes.map(node => [node.id, node]));
@@ -465,15 +562,15 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
     }
     if (joinRanks.size || joinProbe?.drops || joinProbe?.sharedDrops) joinProbe.used = true;
   }
-  // Earlier forks claim their side columns first. Break ties canonically
-  // so reversing the declarations cannot displace a shared recovery.
-  const ordered = spine.size && spine.size < nodes.length && !phases.length ? [...edges].sort((a, b) =>
-    (stepIndex.get(a.from) ?? spine.size) - (stepIndex.get(b.from) ?? spine.size) || compareWorkflowEdges(a, b)) : edges;
+  // Earlier forks claim their side columns first, while multi-step side
+  // branches stay in topological order so edge IDs cannot invert columns.
   const path = beforeStep.size ? mainPath.flatMap(id => [...(beforeStep.get(id) ?? []), id]) : mainPath;
-  const order = phases.length || spine.size
-    ? new Set([...path, ...(joinProbe?.sharedDrops?.keys() ?? []),
-      ...ordered.flatMap(edge => [edge.from, edge.to]), ...byId.keys()])
-    : dependencyOrder(incoming);
+  const seeded = [...path, ...(joinProbe?.sharedDrops?.keys() ?? [])];
+  const order = phases.length
+    ? new Set([...seeded, ...edges.flatMap(edge => [edge.from, edge.to]), ...byId.keys()])
+    : spine.size
+      ? new Set([...seeded, ...orderBranchNodes(seeded, nodes, edges, incoming, stepIndex)])
+      : dependencyOrder(incoming);
   const buckets = new Map([...phases, undefined].map(phase => [phase, []]));
   for (const id of order) if (byId.has(id)) buckets.get(membership.get(id)).push(id);
   let start = 0;
