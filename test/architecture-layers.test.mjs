@@ -621,6 +621,49 @@ test('a highlighted chain turns down to its feedback endpoint beside a shared fr
   }
 });
 
+test('two loose sinks fill a spare slot beside packed sink frames without crossings', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, boundaries: [, records, devices], connections } = await layout(t, [
+    ['frontend', ['portal', 'console']], ['backend', ['orders', 'dispatch', 'events'], 'Services'],
+    ['database', ['ledger'], 'Records'], ['external', ['scanner', 'printer'], 'Devices'],
+    ['external', ['courier', 'notifier']],
+  ], [
+    ['portal', 'orders', main], ['console', 'orders'], ['console', 'ledger'],
+    ['portal', 'dispatch', main], ['console', 'dispatch'], ['orders', 'ledger', main],
+    ['orders', 'events'], ['events', 'portal'], ['orders', 'scanner'],
+    ['dispatch', 'courier'], ['dispatch', 'notifier'], ['dispatch', 'printer'],
+  ]);
+  assert.equal(records.y, devices.y);
+  assert.ok(cards.courier.y === cards.ledger.y || cards.notifier.y === cards.ledger.y);
+  assertNoCrossings(connections);
+});
+
+test('an emphasized feedback return and cross-peer frame link preserve the straight feedback chain', async t => {
+  const main = { variant: 'emphasis' };
+  const baseGroups = [
+    ['frontend', ['client']], ['external', ['feed']], ['backend', ['read', 'report', 'plan', 'verify', 'apply']],
+    ['external', ['mirror']], ['database', ['state', 'journal'], 'Storage'],
+  ];
+  const baseLinks = [
+    ['client', 'read', main], ['feed', 'read'], ['mirror', 'read'], ['read', 'report'],
+    ['read', 'plan', main], ['plan', 'state'], ['client', 'verify', { variant: 'security' }],
+    ['plan', 'verify', main], ['verify', 'apply', main], ['apply', 'mirror', main],
+    ['apply', 'journal'], ['apply', 'state', main], ['state', 'apply'],
+  ];
+  const emphasizedReturn = baseLinks.map(link => (link[0] === 'mirror' ? ['mirror', 'read', main] : link));
+  const withClientJournal = [...baseLinks, ['client', 'journal']];
+  for (const links of [emphasizedReturn, withClientJournal]) {
+    const { cards, boundaries: [storage], components } = await layout(t, baseGroups, links, ['Request']);
+    assert.equal(new Set([cards.client.y, cards.read.y, cards.plan.y, cards.verify.y]).size, 1);
+    assert.ok(cards.client.x < cards.read.x && cards.read.x < cards.plan.x && cards.plan.x < cards.verify.x);
+    assert.equal(cards.apply.x, cards.mirror.x);
+    for (const card of components) {
+      if (storage.wraps.includes(card.id)) assert.ok(rectContains(storage, card));
+      else assert.ok(!rectsOverlap(storage, card), 'storage frame must not enclose ' + card.id);
+    }
+  }
+});
+
 test('a shared state frame can sit next to the unframed chain that writes to it', async t => {
   const main = { variant: 'emphasis' };
   const { cards, components, connections } = await layout(t, [
