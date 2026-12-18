@@ -848,21 +848,38 @@ async function compactEntry(t, groups, links) {
   return first;
 }
 
-test('a side input chain shares the entry tier above a reciprocal service pair', async t => {
+function assertForwardPath(cards, path) {
+  for (const [i, id] of path.slice(1).entries()) {
+    const a = cards[path[i]], b = cards[id];
+    assert.ok(a.y < b.y || (a.y === b.y && a.x < b.x), a.id + ' to ' + b.id);
+  }
+}
+
+function serviceFeedback(t, replyTo) {
   const main = { variant: 'emphasis' };
-  const { cards } = await compactEntry(t, [
+  return compactEntry(t, [
     ['frontend', ['panel', 'bridge', 'settings'], 'Console'],
     ['backend', ['data', 'jobs', 'writer', 'reader'], 'Processing'],
     ['external', ['remote', 'export'], 'Partners'], ['backend', ['tool', 'proxy']],
   ], [
     ['panel', 'bridge', main], ['bridge', 'settings'], ['settings', 'data'], ['bridge', 'data', main],
-    ['data', 'jobs', main], ['jobs', 'data', main], ['bridge', 'writer', main], ['writer', 'data', main],
+    ['data', 'jobs', main], ['jobs', replyTo, main], ['bridge', 'writer', main], ['writer', 'data', main],
     ['writer', 'remote'], ['remote', 'writer'], ['jobs', 'remote'], ['writer', 'export'],
     ['tool', 'proxy'], ['proxy', 'reader'], ['reader', 'data'],
   ]);
+}
+
+test('a side input chain shares the entry tier above a reciprocal service pair', async t => {
+  const { cards } = await serviceFeedback(t, 'data');
   assert.ok(cards.panel.y < cards.data.y && cards.data.y < cards.remote.y);
   assert.equal(cards.panel.y, cards.tool.y);
   assert.ok(cards.tool.x < cards.proxy.x && cards.proxy.y < cards.reader.y);
+});
+
+test('a highlighted three-service feedback cycle keeps a compact entry and its return arrow', async t => {
+  const { cards, connections } = await serviceFeedback(t, 'writer');
+  assertForwardPath(cards, ['panel', 'bridge', 'writer', 'data', 'jobs']);
+  assert.equal(connections.find(e => e.from === 'jobs' && e.to === 'writer').variant, 'emphasis');
 });
 
 test('an independent updater reaches the service without crossing the main write or the provider frame', async t => {
@@ -926,21 +943,36 @@ test('a captioned 13-step pipeline still fits the tighter four-row layout', asyn
   assert.ok(width <= readingArea.width && height <= 551, `expected compact columns, got ${width} × ${height}`);
 });
 
-test('a deep entry path folds above its terminal frames without crossing or scrolling', async t => {
+function deepEntryPipeline() {
   const main = { variant: 'emphasis' };
   const path = ['user', 'start', 'inspect', 'resolve', 'plan', 'check', 'write'];
-  const { cards, components, boundaries, viewBox: [width, height] } = await layoutInOrders(t, [
+  const groups = [
     ['frontend', path.slice(0, 2)], ['backend', path.slice(2)],
     ['database', ['audit', 'state'], 'Records'], ['external', ['files', 'remote'], 'Destinations'],
-  ], [
+  ];
+  const links = [
     ...path.slice(1).map((id, i) => [path[i], id, main]),
     ['write', 'files'], ['write', 'remote'], ['write', 'audit', main], ['write', 'state', main],
-  ], { shuffle: true });
+  ];
+  return { path, groups, links };
+}
+
+test('a deep entry path folds above its terminal frames without crossing or scrolling', async t => {
+  const { path, groups, links } = deepEntryPipeline();
+  const { cards, components, boundaries, viewBox: [width, height] } = await layoutInOrders(t, groups, links, { shuffle: true });
   assert.ok(width > height && height <= readingArea.height);
   assert.ok(new Set(components.map(c => c.y)).size <= 4);
   assert.ok(cards.user.x < cards.start.x && cards.user.y === cards.start.y);
   assert.ok(path.slice(1).every((id, i) => cards[id].y >= cards[path[i]].y));
   assert.ok(boundaries.every(frame => frame.y > cards.write.y + cards.write.height));
+});
+
+test('a seven-card pipeline with a second source reads forward within four tiers beside its terminal frames', async t => {
+  const { path, groups, links } = deepEntryPipeline();
+  const { cards, boundaries: [records, destinations] } = await compactEntry(t,
+    [...groups, ['external', ['trigger']]], [...links, ['trigger', 'start']]);
+  assertForwardPath(cards, path);
+  assert.ok(!rectsOverlap(records, destinations));
 });
 
 test('a service frame with more loose peers than two side columns can hold fits in four rows', async t => {

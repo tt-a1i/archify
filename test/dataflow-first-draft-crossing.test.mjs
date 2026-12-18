@@ -306,6 +306,15 @@ function assertStageEnvelope(svg, paths) {
   return frames;
 }
 
+function drawnCrossings(paths) {
+  const curves = paths.map(p => prepareCrossingPath(connectorPathSegments(p.points)));
+  let hits = 0;
+  for (const [i, curve] of curves.entries()) {
+    for (const peer of curves.slice(i + 1)) hits += visibleCrossings(curve, peer).length;
+  }
+  return hits;
+}
+
 function invariantGrid(columns, edges, { maxCrossings = 0, sublabels = {} } = {}) {
   const nodes = columns.flatMap((column, stage) => column.map(id => [id, stage, undefined, sublabels[id]]));
   const interleave = a => a.filter((_, i) => i % 2).concat(a.filter((_, i) => !(i % 2)));
@@ -318,11 +327,7 @@ function invariantGrid(columns, edges, { maxCrossings = 0, sublabels = {} } = {}
     assertSeparateTracks(paths.map(p => p.points), flows, maxCrossings);
     assertCardClearance(svg, nodes, paths);
     const frames = assertStageEnvelope(svg, paths);
-    const curves = paths.map(p => prepareCrossingPath(connectorPathSegments(p.points)));
-    let hits = 0;
-    for (const [i, curve] of curves.entries()) {
-      for (const peer of curves.slice(i + 1)) hits += visibleCrossings(curve, peer).length;
-    }
+    const hits = drawnCrossings(paths);
     assert.ok(hits <= maxCrossings, `${hits} crossings after rounding`);
     assert.doesNotMatch(svg, /data-pill-multiline/);
     const pills = [...svg.matchAll(/<g data-detail="context" [^>]*data-edge-from[^>]*>\s*<rect\b[^>]+>/g)]
@@ -383,11 +388,34 @@ test('an initial fan leaves the vertical transfer between its receivers clear', 
   assert.ok(viewBox[1] <= 404, 'no extra row for the crossing');
 });
 
+const attachmentText = 'Submitted records with local attachments';
+
 test('a two-stage fan keeps its bypass inside the frame when long source text is refitted', () => {
-  const text = 'Submitted records with local attachments';
   // With unequal widths the opposing elbows cross only after rounding.
-  invariantGrid(inletColumns, inletEdges, { sublabels: { web: text } });
-  invariantGrid(inletColumns, inletEdges, { sublabels: { web: text, app: text } });
+  invariantGrid(inletColumns, inletEdges, { sublabels: { web: attachmentText } });
+  invariantGrid(inletColumns, inletEdges, { sublabels: { web: attachmentText, app: attachmentText } });
+});
+
+test('a rounded inlet diagonal can bypass a crossing with a return flow', () => {
+  const nodes = [['a', 0], ['b', 0], ['c', 1], ['d', 1, undefined, attachmentText], ['x', 1], ['f', 2], ['g', 3]];
+  const edges = [
+    ['a', 'c'], ['a', 'd'], ['b', 'c'], ['b', 'd'], ['b', 'g'], ['d', 'a'],
+  ].map(pair => [...pair, 'Records']);
+  const svg = gridSvg(nodes, edges, ['Input', 'Process', 'Store', 'Output']);
+  assert.deepEqual(layoutReportFromSvg(svg, 'dataflow').edges.map(e => [e.from, e.to, e.label]), edges);
+  assert.equal(checkRenderOutputHtml(svg).composition.metrics.properCrossings, 0);
+});
+
+test('an inlet fan with skip links keeps the shorter grid and avoids extra drawn intersections', () => {
+  const nodes = [['a', 0], ['b', 0], ['c', 1, undefined, attachmentText], ['d', 1], ['x', 1], ['e', 2], ['g', 3]];
+  const edges = [
+    ['a', 'c'], ['a', 'd'], ['a', 'g'], ['b', 'c'], ['b', 'd'], ['b', 'x'], ['b', 'e'], ['d', 'x'],
+  ].map(pair => [...pair, 'Records']);
+  const svg = gridSvg(nodes, edges, ['Input', 'Process', 'Store', 'Output']);
+  const { edges: paths, viewBox } = layoutReportFromSvg(svg, 'dataflow');
+  assert.deepEqual(paths.map(e => [e.from, e.to, e.label]), edges);
+  const hits = drawnCrossings(paths);
+  assert.ok(viewBox[1] <= 518 && hits <= 2, `${viewBox[1]}px tall with ${hits} drawn intersections`);
 });
 
 test('a third receiver can stay clear of both diagonals of an initial fan', () => {

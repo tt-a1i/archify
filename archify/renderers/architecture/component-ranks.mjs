@@ -1,4 +1,4 @@
-import { boundaryHierarchy, connectionPlan } from './automatic-placement.mjs';
+import { boundaryHierarchy, connectionPlan, depthFirstOrder } from './automatic-placement.mjs';
 
 const landscapeRows = 4;
 
@@ -634,7 +634,13 @@ export function frameEntryRanks(graph) {
   const { nodes, main } = graph;
   const { start, clients, gateway, path, side } = entry;
   const separate = separateFrames(nodes);
-  const forward = main.filter(({ a, b }) => !b.out.includes(a));
+  // Follow the entrance first, then the other highlighted roots in
+  // canonical flow order. Only cycle-closing edges may read backward.
+  const root = start ?? gateway ?? path[0];
+  const outgoing = new Map(nodes.map(n => [n, []]));
+  for (const edge of main) outgoing.get(edge.a).push(edge);
+  const { backward } = depthFirstOrder([root, ...graph.entries, ...nodes], outgoing, edge => edge.b);
+  const forward = main.filter(edge => !backward.has(edge));
   const eligible = () => forward.every(({ a, b }) =>
     a.y < b.y || (a.y === b.y && a.x < b.x)) && separate();
   const fixed = { anchor: true, entryRow: true, eligible };
@@ -660,8 +666,11 @@ export function frameEntryRanks(graph) {
       cells(inside, lanes, landscapeRows, 0).slice(Math.min(path.length, lanes.length)),
       cells(side, [lanes.length], side.length, landscapeRows - side.length),
     ];
+    // Wrap only when the path cannot fit by moving down and right.
+    // The forward check still orders each tier from left to right.
+    const mustWrap = path.length > landscapeRows + lanes.length - 1;
     const ranks = exchangeRanks({ ...graph, nodes: order }, bands, lanes.length + 1, 1, 0, {
-      ...fixed, eligible: () => eligible() && path.every((n, i) => !i || n.x >= path[i - 1].x),
+      ...fixed, eligible: () => eligible() && (mustWrap || path.every((n, i) => !i || n.x >= path[i - 1].x)),
     });
     return [['terminal-column', ranks]];
   }
