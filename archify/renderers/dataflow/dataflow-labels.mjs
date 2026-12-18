@@ -19,7 +19,9 @@ export function createDataflowLabels({
     // Leave a caption slot on the near side of every parallel shaft.
     // If the normal position above a route is blocked, try below it.
     const captionGap = 12;
-    function captionSpace(flow, rect) {
+    const cardBottom = outside?.internal
+      ? Math.max(...[...nodes.values()].map(node => node.y + node.height)) : Infinity;
+    function captionSpace(flow, rect, ownerGap = layout.labelInset) {
       const { labelInset } = layout;
       if (rect.y < layout.stageY + layout.stageH + 4
         || [...nodes.values()].some(node => rectsOverlap(rect, node, labelInset))) return -Infinity;
@@ -30,8 +32,8 @@ export function createDataflowLabels({
           const neighbour = other.label && s.start[1] === s.end[1]
             && Math.min(s.start[0], s.end[0]) < rect.x + rect.width && Math.max(s.start[0], s.end[0]) > rect.x;
           const reserve = neighbour ? layout.labelH + 5 : 0;
-          const gap = segmentRectClearanceWithin(s, rect, reserve + captionGap);
-          if (gap < labelInset) return -Infinity;
+          const gap = segmentRectClearanceWithin(s, rect, Math.max(ownerGap, reserve + captionGap));
+          if (gap < ownerGap) return -Infinity;
           if (neighbour) available = Math.min(available, gap - reserve);
         }
       }
@@ -45,11 +47,15 @@ export function createDataflowLabels({
       const pad = captionInset(flow, outside) + width / 2;
       const adjacent = Math.abs(from.stage - to.stage) === 1;
       const { left, right } = stageGap(Math.min(from.stage, to.stage));
-      const center = stageMidpoint(from, to);
+      const outer = flowSides(flow).reach;
+      const center = outer ? stageX(from.stage + 1) : stageMidpoint(from, to);
       // A bypass spans several frames. Its central horizontal section
       // belongs to the whole route, not to the first gap it passes.
       const segments = segmentsOf(points);
-      const middle = segments[Math.floor((segments.length - 1) / 2)];
+      let middle = segments[Math.floor((segments.length - 1) / 2)];
+      // A long approach to the far face ends with a short return.
+      // Anchor its caption on the through lane, clear of that riser.
+      if (outer && points.length === 4) middle = segments[0];
       let best;
       for (const segment of segments) {
         const { start, end } = segment;
@@ -61,6 +67,9 @@ export function createDataflowLabels({
         // shaft. Try the remaining ends of the slot before giving it up.
         for (const x of new Set([Math.max(lo, Math.min(center, hi)), lo, hi])) {
           for (const y of [start[1] - height - 5, start[1] + 5]) {
+            // Before growing a column for the lowest branch of a
+            // bypass, try the remaining space above its shaft.
+            if (y + height > cardBottom) continue;
             const room = captionSpace(flow, { x: x - width / 2, y, width, height });
             if (room === captionGap) return [x, y + 11];
             if (room > (best?.room ?? -Infinity)) best = { room, point: [x, y + 11] };
@@ -93,7 +102,9 @@ export function createDataflowLabels({
       if (sideProbe || outerRail) {
         const { width, height } = measureLabel(flow);
         const sign = (sideProbe ? probe.side : outside.side) === 'left' ? 1 : -1;
-        const gap = outerRail && hasLabelGutters() ? 16 : Math.max(6, flowStrokeWidth(flow) / 2 + 4);
+        const gap = outerRail && hasLabelGutters()
+          ? (outside.internal ? layout.labelInset : 16)
+          : Math.max(6, flowStrokeWidth(flow) / 2 + 4);
         let y = (points[0][1] + points.at(-1)[1]) / 2;
         if (outerRail) {
           // The middle of a long rail is often beside a sibling. Use
@@ -131,7 +142,7 @@ export function createDataflowLabels({
             const gap = Math.min(layout.trackGap, (room - width) / 2);
             if (gap < layout.labelInset) continue;
             const lx = anchor[0] + side * (gap + width / 2);
-            if (captionSpace(flow, { ...rect, x: lx - width / 2 }) === captionGap) return [lx, anchor[1]];
+            if (captionSpace(flow, { ...rect, x: lx - width / 2 }, gap) === captionGap) return [lx, anchor[1]];
           }
         }
         // Sibling flows share a fixed source-side corridor. Keep the old search

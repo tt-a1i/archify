@@ -5,6 +5,7 @@ import { alignReturnTracks, bypassRail, reserveBypasses, separateChannelEnds, se
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { splitVerticalReturns } from './return-routing.mjs';
 import { centerFanStages, reserveVerticalGaps, spreadIncoming } from './incoming-fans.mjs';
+import { alignLaneSinks, laneVia } from './ordered-lanes.mjs';
 import { flowStrokeWidth, layout, stageGap, captionRail, hasLabelGutters, diagramAreaTop, nodeGap, rowTops, portSpan } from './dataflow-layout.mjs';
 
 const ENDPOINT_STUB = 24;
@@ -12,13 +13,14 @@ const RETURN_GAP = 20;
 
 export function createDataflowRouting({
   dataflow, nodes, viewBox, automaticShowcase, automaticTracks, probe, outside, compareTies, verticalPairs,
-  automaticSourceSides, stageFrame, trackMode, channels, splitCorners, exchanges, turn, returns, fans, wideSplits,
+  automaticSourceSides, stageFrame, trackMode, channels, lanes, splitCorners, exchanges, turn, returns, fans, wideSplits,
 }) {
     const refitting = hasLabelGutters();
     // A bypass leaves the card inset before it reaches the stage border.
     const gutterReach = refitting ? layout.cardInset + layout.trackGap : ENDPOINT_STUB;
-    const trackSides = new Map(channels);
-    const fanSides = automaticTracks && !trackSides.size && dataflow.nodes.every(node => node.height === undefined)
+    const trackSides = new Map(lanes ?? channels);
+    const fanSides = automaticTracks && !trackSides.size
+      && dataflow.nodes.every(node => node.height === undefined && node.yOffset === undefined)
       ? centerFanStages(nodes, dataflow.flows) : undefined;
     const separateTracks = trackMode === 'separate' || trackMode === 'compact';
     if (separateTracks) reserveBypasses(dataflow.flows, nodes, trackSides, flow => flowSides(flow, null));
@@ -140,6 +142,7 @@ export function createDataflowRouting({
 
     function routeVia(flow, from, to, start, end) {
       if (flow.via) return flow.via;
+      if (lanes?.has(flow)) return laneVia(lanes.get(flow), start, end, nodes);
       if (!probe && outside?.flow === flow) {
         if (outside.inner) {
           const { fromSide, toSide } = outside.sides;
@@ -296,6 +299,7 @@ export function createDataflowRouting({
       // Separate their dot and arrowhead without moving unrelated ports.
       spacingFor: outside && ((a, b) => a === outside.flow || b === outside.flow ? captionSpace : portSpacing),
       orderFor(flow, end, side) {
+        if (lanes?.has(flow)) return lanes.get(flow)[end];
         if (outside?.flow === flow && outside.sides && !outside.inner) return Infinity;
         if (!separateTracks || (side !== 'left' && side !== 'right')) return;
         const [node, other] = end === 'source' ? [nodes.get(flow.from), nodes.get(flow.to)]
@@ -312,6 +316,7 @@ export function createDataflowRouting({
       const a = automaticPorts.get(turn.out)?.from, b = automaticPorts.get(turn.back)?.to;
       if (a && b) [a[0], b[0]] = [b[0], a[0]];
     }
+    if (lanes) alignLaneSinks(lanes, dataflow.flows, nodes, automaticPorts, portSpacing);
     if (channels?.size > 1) separateChannelEnds(channels, nodes, automaticPorts, portSpacing);
     // Keep the pair within reach of the opposite face before mirroring it.
     // Only the outside branch needs the full caption gap.
