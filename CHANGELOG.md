@@ -4,6 +4,8 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ## [Unreleased]
 
+> Development identity: `v3.4.1-dev.1`. Not a stable release.
+
 ## [3.4.0] — 2026-12-19
 
 ### Added
