@@ -127,7 +127,7 @@ function gridSvg(nodes, edges, stages = ['Input', 'Transform', 'Output'], verify
   const dataflow = {
     schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Grid', output: 'grid.html' },
     stages: stages.map(label => ({ label })),
-    nodes: nodes.map(([id, stage, row]) => ({ id, stage, row, type: 'backend', label: id })),
+    nodes: nodes.map(([id, stage, row, sublabel]) => ({ id, stage, row, type: 'backend', label: id, sublabel })),
     flows: edges.map(([from, to, label, pins], i) => ({ id: 'f' + i, from, to, label, ...pins })),
   };
   const original = structuredClone(dataflow);
@@ -177,6 +177,7 @@ test('two sources feeding both nodes in the next stage can use a spare row witho
     assert.equal(metrics.properCrossings + metrics.resolvedCrossovers, 0);
     assertSeparateTracks(paths.map(path => path.points), edges, 0);
     assertCardClearance(svg, nodes, paths);
+    assertStageEnvelope(svg, paths);
     assert.equal(paths.slice(0, 4).filter(path => path.points.length === 2).length, 2);
     assert.ok(paths.reduce((sum, path) => sum + path.points.length - 2, 0) <= 6);
     assert.ok(viewBox[1] <= 518, 'stay within three rows');
@@ -292,8 +293,21 @@ function assertSeparateTracks(paths, edges, maxCrossings = 1) {
   assert.ok(crossings <= maxCrossings, `${crossings} crossings in the grid`);
 }
 
-function invariantGrid(columns, edges, maxCrossings = 0) {
-  const nodes = columns.flatMap((column, stage) => column.map(id => [id, stage]));
+function assertStageEnvelope(svg, paths) {
+  const frames = [...svg.matchAll(/<rect [^>]*data-composition-frame-kind="stage"[^>]*>/g)].map(([tag]) => {
+    const { x, y, width, height } = attrs(tag);
+    return { left: Number(x), right: Number(x) + Number(width), top: Number(y), bottom: Number(y) + Number(height) };
+  });
+  const { left, top, bottom } = frames[0], { right } = frames.at(-1);
+  for (const { from, to, points } of paths) {
+    assert.ok(points.every(([x, y]) => x > left && x < right && y > top && y < bottom),
+      `${from} to ${to} leaves the outer stage borders`);
+  }
+  return frames;
+}
+
+function invariantGrid(columns, edges, { maxCrossings = 0, sublabels = {} } = {}) {
+  const nodes = columns.flatMap((column, stage) => column.map(id => [id, stage, undefined, sublabels[id]]));
   const interleave = a => a.filter((_, i) => i % 2).concat(a.filter((_, i) => !(i % 2)));
   let first;
   for (const reorder of [a => a, a => [...a].reverse(), interleave]) {
@@ -303,6 +317,7 @@ function invariantGrid(columns, edges, maxCrossings = 0) {
     assert.deepEqual(paths.map(({ from, to }) => [from, to]), flows.map(([a, b]) => [a, b]));
     assertSeparateTracks(paths.map(p => p.points), flows, maxCrossings);
     assertCardClearance(svg, nodes, paths);
+    const frames = assertStageEnvelope(svg, paths);
     const curves = paths.map(p => prepareCrossingPath(connectorPathSegments(p.points)));
     let hits = 0;
     for (const [i, curve] of curves.entries()) {
@@ -314,6 +329,7 @@ function invariantGrid(columns, edges, maxCrossings = 0) {
       .map(([tag]) => attrs(tag));
     assert.equal(pills.length, flows.length);
     const geometry = {
+      frames,
       viewBox: layoutReportFromSvg(svg, 'dataflow').viewBox,
       boxes: Object.fromEntries(nodes.map(([id]) => [id, nodeBox(svg, id)])),
       lines: Object.fromEntries(paths.map(({ from, to, points }) => [from + '>' + to, points])),
@@ -337,6 +353,66 @@ test('a return under two converging skips leaves a straight through lane for the
   assert.ok(viewBox[1] <= 518, 'three rows suffice');
   assert.equal(lines['notify>out'].length, 2);
   assert.ok(Object.values(lines).reduce((sum, path) => sum + path.length - 2, 0) <= 10);
+});
+
+test('an initial two-by-two fan keeps both rows aligned when a branch skips the next stage', () => {
+  const columns = [['a', 'b'], ['c', 'd'], ['e', 'f'], ['g', 'h'], ['i', 'j']];
+  const edges = [
+    ['a', 'c'], ['b', 'c'], ['a', 'd'], ['b', 'd'], ['c', 'e'], ['c', 'f'], ['d', 'g'],
+    ['e', 'g'], ['f', 'g'], ['f', 'h'], ['g', 'i'], ['h', 'i'], ['g', 'j'],
+  ].map(pair => [...pair, 'Records']);
+  const { boxes, viewBox } = invariantGrid(columns, edges);
+  assert.equal(new Set(Object.values(boxes).map(box => box.y + box.height / 2)).size, 2);
+  assert.ok(viewBox[1] <= 450, 'two rows and a half-row through lane suffice');
+});
+
+const inletColumns = [['web', 'app'], ['auth', 'save']];
+const inletEdges = [
+  ['web', 'save', 'emphasis'], ['app', 'save'], ['web', 'auth', 'security'], ['app', 'auth', 'security'],
+  ['auth', 'save', 'security'],
+].map(([a, b, variant]) => [a, b, 'Records', { variant }]);
+
+test('an initial fan leaves the vertical transfer between its receivers clear', () => {
+  const columns = [...inletColumns, ['db'], ['filter'], ['list', 'search']];
+  const edges = [
+    ['save', 'db'], ['db', 'filter'], ['auth', 'filter'], ['filter', 'list'], ['db', 'list'], ['filter', 'search'],
+  ].map(pair => [...pair, 'Records']);
+  const { lines, viewBox } = invariantGrid(columns, [...inletEdges, ...edges]);
+  assert.equal(lines['auth>save'].length, 2);
+  assert.equal(lines['web>save'].length, 2);
+  assert.ok(viewBox[1] <= 404, 'no extra row for the crossing');
+});
+
+test('a two-stage fan keeps its bypass inside the frame when long source text is refitted', () => {
+  const text = 'Submitted records with local attachments';
+  // With unequal widths the opposing elbows cross only after rounding.
+  invariantGrid(inletColumns, inletEdges, { sublabels: { web: text } });
+  invariantGrid(inletColumns, inletEdges, { sublabels: { web: text, app: text } });
+});
+
+test('a third receiver can stay clear of both diagonals of an initial fan', () => {
+  const columns = [['a', 'b'], ['c', 'd', 'x'], ['e']];
+  const edges = [
+    ['a', 'c'], ['b', 'c'], ['a', 'd'], ['b', 'd'], ['a', 'x'], ['c', 'e'], ['d', 'e'], ['x', 'e'], ['b', 'a'],
+  ].map(([a, b]) => [a, b, a + ' data']);
+  invariantGrid(columns, edges);
+});
+
+test('a long input to an interior fan leaves a local bypass beside the other receiver', () => {
+  const columns = [['a', 'b', 'c', 'd'], ['join', 'sort'], ['log', 'one', 'two'], ['check', 'read'], ['ok', 'fail']];
+  const edges = [
+    ['a', 'join'], ['b', 'join', 'emphasis'], ['join', 'log'], ['join', 'one', 'emphasis'], ['c', 'sort'], ['sort', 'two'],
+    ['one', 'read'], ['two', 'read'], ['one', 'check', 'emphasis'], ['two', 'check'], ['d', 'check'],
+    ['check', 'ok', 'emphasis'], ['check', 'fail'],
+  ].map(([a, b, variant]) => [a, b, 'Records', { variant }]);
+  const { frames, lines, viewBox } = invariantGrid(columns, edges);
+  assert.ok(viewBox[1] <= 632, 'the four input rows suffice');
+  for (const id of ['one>check', 'one>read', 'two>check', 'two>read']) {
+    assert.ok(lines[id].every(([x]) => x < frames[3].right), 'turn inside the receiving stage');
+  }
+  for (const id of ['b>join', 'join>one', 'one>check', 'check>ok']) {
+    assert.equal(lines[id].length, 2, 'keep the main path straight');
+  }
 });
 
 test('an interior two-by-two fan with occupied flanks keeps the straight rows and clears both diagonals', () => {
@@ -393,7 +469,7 @@ test('skip lanes entering a common sink leave the local fork and its caption cle
     ['diff', 'links'], ['links', 'trace'], ['links', 'search'], ['draft', 'search'], ['key', 'search'], ['cache', 'search'],
     ['draft', 'extract'], ['feed', 'extract'], ['extract', 'copy'], ['feed', 'search'],
   ].map(([a, b]) => [a, b, 'Data set']);
-  const { boxes, lines, labels } = invariantGrid(columns, edges, 1);
+  const { boxes, lines, labels } = invariantGrid(columns, edges, { maxCrossings: 1 });
   const inlet = lines['feed>decode'];
   assert.equal(inlet.length, 2);
   assert.equal(inlet[0][0], boxes.feed.x + boxes.feed.width);

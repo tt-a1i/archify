@@ -28,6 +28,7 @@ export const layout = {
   labelH: FLOW_LABEL_HEIGHT,
   cardInset: 14,
   labelInset: 8,
+  portInset: 16,
   trackGap: 14,
   minimumFlowLength: 34,
 };
@@ -148,12 +149,20 @@ export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width,
   }
   if (!crowded) return;
   for (const stage of sizes) stage.width = Math.max(stage.width ?? 0, stage.cardWidth + 2 * layout.cardInset);
-  // Reserve an inset for a lane rounding either end of the grid.
+  // Include the rail and its clearance in the frame it rounds, including
+  // the terminal fallback when the ordered grid cannot fit the captions.
+  function reserveFlank(index, reach) {
+    const edge = sizes.at(index);
+    edge.flankInset = Math.max(edge.flankInset ?? 0, reach + layout.labelInset);
+    edge.width = Math.max(edge.width, edge.cardWidth + 2 * edge.flankInset);
+  }
+  if (outside?.inner) {
+    const { fromSide, toSide } = outside.sides;
+    reserveFlank(fromSide === 'left' || toSide === 'left' ? 0 : -1, layout.cardInset + layout.trackGap);
+  }
   for (const track of lanes?.values() ?? []) {
     if (track.wrap || track.reach) {
-      const edge = track.wrap === 'left' ? sizes[0] : sizes.at(-1);
-      const inset = layout.trackGap + (track.wrap ? layout.labelInset : layout.cardInset);
-      edge.width = Math.max(edge.width, edge.cardWidth + 2 * inset);
+      reserveFlank(track.flank ?? (track.wrap === 'left' ? 0 : -1), track.reach ?? layout.trackGap);
     }
   }
   sizes[0].center = Math.max(layout.leftX, 24 + sizes[0].width / 2);
@@ -206,7 +215,7 @@ export function flowStrokeWidth(flow) {
 export function portSpan(items, minimumPitch = 0) {
   const widest = Math.max(0, ...items.map(item => item.width * (item.incoming ? 7 : 1)));
   const pitch = Math.min(18, Math.max(minimumPitch, Math.ceil(widest) + 2));
-  return 32 + Math.max(0, items.length - 1) * pitch;
+  return 2 * layout.portInset + Math.max(0, items.length - 1) * pitch;
 }
 
 export function measureDataflow(dataflow, qualityProfile) {
@@ -228,18 +237,20 @@ export function measureDataflow(dataflow, qualityProfile) {
 
   function measureNode(node, row = node.row) {
     const cx = stageX(node.stage);
-    // Expand only automatic showcase widths, within the stage and canvas.
+    const stage = columns.getStore()?.sizes[node.stage];
+    // Refitting the text must not consume the space reserved for a bypass.
+    const available = stageWidth(node.stage) - 2 * (stage?.flankInset ?? 0);
     const contextWidth = Math.max(0, ...[node.sublabel, node.tag].map(text =>
       text ? minimumNodeTextWidth(text, Math.max(7, contextFontMinimum)) + 8 : 0));
-    const maxAutoWidth = Math.min(stageWidth(node.stage), (cx - 24) * 2, (initialViewBox[0] - 24 - cx) * 2);
+    const maxAutoWidth = Math.min(available, (cx - 24) * 2, (initialViewBox[0] - 24 - cx) * 2);
     const requiredLabel = unpinnedFlows && !node.brand ? Math.ceil(textUnits(node.label) * 6.2 - 6) : 0;
     const labelWidth = unpinnedFlows && !node.brand && requiredLabel <= maxAutoWidth ? requiredLabel : 0;
     const width = node.width || (automaticShowcase
-      ? Math.max(columns.getStore()?.sizes[node.stage]?.cardWidth ?? layout.nodeW, labelWidth, Math.min(maxAutoWidth, Math.ceil(contextWidth)))
+      ? Math.max(stage?.cardWidth ?? layout.nodeW, labelWidth, Math.min(maxAutoWidth, Math.ceil(contextWidth)))
       : layout.nodeW);
     const bounds = stageRowBounds(node, row);
     const height = bounds.height;
-    const y = bounds.y + (columns.getStore()?.sizes[node.stage]?.rowGap ?? 0) * row;
+    const y = bounds.y + (stage?.rowGap ?? 0) * row;
     return { ...node, row, width, height, cx, cy: y + height / 2, x: cx - width / 2, y };
   }
 
