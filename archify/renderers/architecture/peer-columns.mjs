@@ -208,7 +208,8 @@ export function sharedDependencies({ nodes }, [right, left], common) {
 
 // When the shared dependencies feed one outside sink, putting both
 // callers above them forces a lattice of crossings. Give the highlighted
-// path the horizontal axis and bring the other caller in from below.
+// path the horizontal axis. Flank the second caller with shared services
+// above and below, so it never has to reach around the outside sink.
 export function sharedFrameRanks({ main }, { first, last, left, right, shared, branch, leaves }) {
   const [sink] = branch;
   if (branch.length !== 1 || !sink.sink || sink.frame || !left.frame || left.frame !== right.frame
@@ -218,17 +219,20 @@ export function sharedFrameRanks({ main }, { first, last, left, right, shared, b
   const [callers, peers, other] = path.a === left ? [first, last, right] : [last, first, left];
   const [near, ...above] = shared.filter(n => n !== path.b);
   const entry = [...leaves, ...callers];
-  const y = Math.max(above.length, entry.length - 1);
-  const rows = Array.from({ length: y + 2 + peers.length }, () => []);
+  const y = Math.max(above.length + 1, entry.length - 1, peers.length);
+  const rows = Array.from({ length: y + 1 }, () => []);
   const add = ({ id, frame }, x, rank) => rows[rank].push({ id, frame, x });
   entry.forEach((n, i) => add(n, 0, y + 1 - entry.length + i));
-  above.forEach((n, i) => add(n, 2, y - above.length + i));
+  // Stagger the middle pair to leave a channel on the left for the
+  // primary handler and one on the right for writes to the sink.
+  const inset = 0.25;
+  above.forEach((n, i) => add(n, 2 + inset, y - 2 - i));
   add(path.a, 1, y);
-  add(path.b, 2, y);
-  add(sink, 3, y);
-  add(near, 1, y + 1);
-  add(other, 2, y + 1);
-  peers.forEach((n, i) => add(n, 2, y + 2 + i));
+  add(path.b, 2 + inset, y);
+  add(sink, 3 + 2 * inset, y);
+  add(near, 1 + inset, y - 1);
+  add(other, 2 + inset, y - 1);
+  peers.forEach((n, i) => add(n, 3 + inset, y - 1 - i));
   return rows;
 }
 

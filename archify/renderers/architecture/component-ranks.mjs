@@ -311,15 +311,14 @@ export function flowFrameRanks(graph, cols) {
   const loose = graph.nodes.filter(n => !n.frame).sort(byExternalInputs);
   const lanes = Array.from({ length: cols }, (_, i) => i);
   const frameIndex = new Map(frames.map((row, i) => [row[0].frame, i]));
-  const relayRows = new Set();
+  const destinations = [];
   for (const n of loose) {
-    const down = n.out.map(p => frameIndex.get(p.frame)).filter(i => i !== undefined);
-    if (!down.length) continue;
-    const target = Math.min(...down);
-    if (n.in.some(p => { const u = frameIndex.get(p.frame); return u !== undefined && u < target; })) {
-      relayRows.add(target);
-    }
+    // A reply to the caller does not consume the relay's downstream row.
+    const caller = Math.min(...n.in.map(p => frameIndex.get(p.frame) ?? Infinity));
+    const down = n.out.map(p => frameIndex.get(p.frame)).filter(i => i !== undefined && i > caller);
+    if (down.length) destinations.push(Math.min(...down));
   }
+  const relayRows = new Set(destinations);
   const bands = [], free = [];
   let y = 0, previous;
   for (const [i, row] of frames.entries()) {
@@ -343,7 +342,10 @@ export function flowFrameRanks(graph, cols) {
   if (loose.length) bands.push(free.map((slot, i) => Object.assign(loose[i] ?? {}, slot)));
   const [entry] = graph.entries;
   const nodes = entry ? [entry, ...graph.nodes.filter(n => n !== entry)] : graph.nodes;
-  return exchangeRanks({ ...graph, nodes }, bands, cols, 0.5, 0, { anchor: true });
+  // When relays share a tier, a bypass around a sibling can cut
+  // through both dispatch lanes before they reach the worker.
+  const sharedRow = relayRows.size < destinations.length;
+  return exchangeRanks({ ...graph, nodes }, bands, cols, 0.5, 0, { anchor: true, clearSpans: sharedRow });
 }
 
 // With an independent service band, the callers and the consumers can
@@ -394,6 +396,68 @@ export function throughFrameRanks(graph) {
     cols, 0.25, 0, { anchor: true, entryRow: true });
 }
 
+// When even two side columns would overflow, put the independent
+// services along one edge. Use the spare end of the row for their
+// busiest writers and let the remaining callers fill the whole grid.
+export function serviceRowRanks(graph, cols) {
+  const { nodes } = graph;
+  const frame = nodes.filter(n => n.frame);
+  const loose = nodes.filter(n => !n.frame).sort(byDegree);
+  const height = Math.ceil(nodes.length / cols);
+  if (loose.length <= 2 * landscapeRows || height > landscapeRows
+      || frame.length < 2 || frame.length > cols || frame.some(n => n.out.some(p => p.frame))) return;
+  const calls = n => n.out.filter(p => p.frame).length;
+  const writers = loose.filter(calls).sort((a, b) => calls(b) - calls(a)).slice(0, cols - frame.length);
+  if (frame.length + writers.length < cols) return;
+  const shared = n => writers.filter(p => p.out.includes(n)).length;
+  frame.sort((a, b) => shared(a) - shared(b) || byDegree(a, b));
+  const lanes = Array.from({ length: cols }, (_, i) => i);
+  const services = cells([...frame, ...writers], lanes, 1, height - 1).slice(0, frame.length);
+  const free = cells(loose.filter(n => !writers.includes(n)), lanes, height - 1, 0);
+  // Feedback through the frame has no single forward direction.
+  const rows = exchangeRanks(graph, [services, free], cols, 0, 0, { entryRow: true });
+  // Stagger aligned endpoints of a long return. This opens a straight
+  // port past the intervening cards without circling the entire stack.
+  for (const side of [0, -1]) {
+    const source = rows.at(-1).at(side), target = rows[0].at(side);
+    if (!source.frame || source.x !== target.x) continue;
+    if (!graph.directed.some(({ a, b }) => a.id === source.id && b.id === target.id)) continue;
+    if (!rows.slice(1, -1).some(row => row.some(n => n.x === source.x))) continue;
+    source.x += side === 0 ? -0.5 : 0.5;
+    target.x = source.x;
+  }
+  return rows;
+}
+
+// A long entry path ending in a fan can turn at the end of each row.
+// Keep successive steps adjacent and each terminal frame in one run.
+export function foldedPathRanks({ nodes }, cols) {
+  const path = nodes.filter(n => n.source);
+  if (cols < 2 || path.length !== 1 || path[0].frame) return;
+  while (path.at(-1).out.length === 1) {
+    const [next] = path.at(-1).out;
+    if (next.frame || next.in.length !== 1) break;
+    path.push(next);
+  }
+  const leaves = path.at(-1).out;
+  if (path.length <= landscapeRows || path.length + leaves.length !== nodes.length
+      || leaves.length > cols || !leaves.every(n => n.sink)) return;
+  const rows = [];
+  for (let start = 0; start < path.length; start += cols) {
+    const row = path.slice(start, start + cols);
+    const back = rows.length % 2;
+    if (back) row.reverse();
+    rows.push(row.map(({ id, frame }, i) => ({ id, frame, x: i + (back ? cols - row.length : 0) })));
+  }
+  if (leaves.length) {
+    const ordered = [...leaves].sort(byDegree);
+    const frames = new Set(ordered.map(n => n.frame));
+    const row = [...frames].flatMap(frame => ordered.filter(n => n.frame === frame));
+    rows.push(row.map(({ id, frame }, i) => ({ id, frame, x: i + (cols - row.length) / 2 })));
+  }
+  return rows;
+}
+
 function swap(a, b) {
   const x = a.x, y = a.y;
   a.x = b.x; a.y = b.y;
@@ -417,6 +481,27 @@ function gatewayBands({ groups, nodes }, lanes, { a, b }) {
   }
   bands.push(outside);
   return bands;
+}
+
+// A highlighted path may start at the gateway shared by several clients.
+// Reserve the leading cells for their source frame, including clients
+// that receive updates, and leave the rest of the row open for returns.
+export function sourceFrameRanks(graph, cols) {
+  const { nodes } = graph;
+  const sources = nodes.filter(n => n.source);
+  const frame = sources.find(n => n.frame)?.frame;
+  if (!frame || sources.some(n => n.frame && n.frame !== frame) || nodes.length > cols * landscapeRows) return;
+  const row = nodes.filter(n => n.frame === frame);
+  if (row.length < 2 || row.length + sources.filter(n => !n.frame).length > cols
+      || !row[0].out.some(p => !p.frame && row.every(n => n.out.includes(p)))) return;
+  const rest = nodes.filter(n => n.frame !== frame).sort(byDegree);
+  const lanes = Array.from({ length: cols }, (_, i) => i);
+  const free = cells([...row, ...rest], lanes, Math.ceil(nodes.length / cols), 0).slice(row.length);
+  // Allow independent sources to exchange columns beside the clients.
+  // A return may climb back to its caller, but the main path reads down.
+  const forward = graph.main.filter(({ a, b }) => b.frame !== frame && !b.out.includes(a));
+  const eligible = () => sources.every(n => n.y === 0) && forward.every(({ a, b }) => a.y <= b.y);
+  return exchangeRanks(graph, [free], cols, 1, 0, { anchor: true, entryRow: true, eligible });
 }
 
 // Give the leading path a straight first row. A reply into the caller
