@@ -272,10 +272,12 @@ export function layeredPlans(arch, { landscape = false } = {}) {
     .sort((u, v) => u.b.out.length - v.b.out.length || v.main - u.main)[0];
   const canMix = !offsets && !graph.nested;
   if (canMix && arch.boundaries?.length > 1) {
-    for (const [name, ranks] of frameEntryRanks(graph)) {
+    // When every tier has a frame, its rim already provides clearance.
+    const pitch = graph.nodes.every(n => n.frame) ? compactPitch : 64;
+    for (const [name, ranks, options] of frameEntryRanks(graph)) {
       if (!ranks) continue;
       const alternateWidth = ranks.some(row => row.length === 5) ? minimumTierWidth : compactWidth;
-      add(name, 64, () => ranks, { compact: true, alternateWidth });
+      add(name, pitch, () => ranks, { compact: true, alternateWidth, ...options });
     }
   }
   const besideFrame = () => fold(3, 4, 0, 0.5, 94, { side: 'inline', anchor: true });
@@ -286,7 +288,7 @@ export function layeredPlans(arch, { landscape = false } = {}) {
     return plans;
   }
   const pair = canMix && splitPairRanks(graph);
-  if (pair) add('split-pair', 78, () => pair);
+  if (pair) add('split-pair', 78, () => pair, { compact: pair[0].length > 1 });
   const hubs = graph.nodes.filter(n => n.out.length >= 3).sort((a, b) => b.out.length - a.out.length);
   const common = hubs[1]?.out.filter(n => hubs[0].out.includes(n));
   if (common?.length >= 3) {

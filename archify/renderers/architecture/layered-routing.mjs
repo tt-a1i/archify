@@ -272,7 +272,24 @@ function routes(a, b, label, scene, edge, paired) {
   }
   const xTracks = scene.xTracks.filter(x => dx ? (x - sx) * dx > 0 && (ex - x) * dx > 0 : Math.abs(x - a.cx) < a.width / 2 + 80);
   const yTracks = scene.yTracks.filter(y => dy ? (y - sy) * dy > 0 && (ey - y) * dy > 0 : Math.abs(y - a.cy) < a.height / 2 + 80);
+  let elbowTracks = scene.xTracks;
   const rankGap = Math.abs(a.rank - b.rank);
+  if (!dy && shared.length && !pinned) {
+    const between = p => (p.cx - a.cx) * (p.cx - b.cx) < 0;
+    // At a fork the side caption may fit only in the middle of the
+    // gutter. Give the longer link a way around the nearer branch.
+    const [branch] = scene.peers.get(a.id).filter(p => p.rank === a.rank && between(p))
+      .sort((p, q) => dx * (p.cx - q.cx));
+    if (branch && label) elbowTracks = [...scene.xTracks, (a.cx + branch.cx) / 2];
+    // A same-tier link can close a cycle around a common dependency.
+    // The usual near-row tracks cut across one of its approaches.
+    for (const peer of scene.peers.get(b.id)) {
+      if (peer.rank !== b.rank + 1 || !between(peer) || shared.some(f => f.wraps.includes(peer.id))) continue;
+      if (scene.peers.get(peer.id).some(p => p.rank === b.rank && between(p))) {
+        yTracks.push(peer.y + peer.height + outerGap);
+      }
+    }
+  }
   const canBypass = scene.outerLane && dx && !pinned && !shared.length;
   // A second peer in the same row may occupy the direct elbow. Try
   // facing both ports toward the gap just beyond that peer's row.
@@ -311,7 +328,7 @@ function routes(a, b, label, scene, edge, paired) {
       const dist = Math.abs(y - start.cy) - start.height / 2;
       return dist < 84 && dist > 14 && (!up || (y - start.cy) * up > 0);
     });
-    for (const x of scene.xTracks) {
+    for (const x of elbowTracks) {
       const dist = Math.abs(x - end.cx) - end.width / 2;
       if (dist < 16 || dist > 66 || (end.cx - x) * sign < 0) continue;
       for (const y of nearTracks) {
