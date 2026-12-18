@@ -240,9 +240,12 @@ function inRegularPackage(dir, fileSet) {
 // initializer), and whatever the tree's own imports pass through.
 function packageDirectories(records, fileSet, directories, markers) {
   const used = new Set([...directories].filter((dir) => inRegularPackage(dir, markers)));
-  // A relative import says nothing about the directories above where it starts.
-  const addWithParents = (dir, stop) => {
-    for (let current = dir; current && !stop.includes(current); current = parentDir(current, 1)) used.add(current);
+  // A relative import reaches the portion that holds its target, nothing above it.
+  const addWithParents = (dir, portions) => {
+    for (let current = dir; current; current = parentDir(current, 1)) {
+      used.add(current);
+      if (portions.includes(current)) break;
+    }
   };
   for (const record of records) {
     for (const { opaque, level, module, names } of record.imports || []) {
@@ -255,13 +258,13 @@ function packageDirectories(records, fileSet, directories, markers) {
         if (base === undefined) continue;
         searchDirs = relativeSearchDirs(base, fileSet, directories);
       }
-      const stop = level ? searchDirs : [];
+      const portions = level ? searchDirs : [];
       // `from a import b` may name the module a.b.
       const submodules = names.filter((name) => name !== '*').map((name) => module ? `${module}.${name}` : name);
       for (const dotted of [module, ...submodules].filter(Boolean)) {
         const target = resolveDotted(dotted, searchDirs, fileSet, directories);
-        for (const dir of target?.dirs || []) addWithParents(dir, stop);
-        if (target?.file) addWithParents(parentDir(path.posix.dirname(target.file), 0), stop);
+        for (const dir of target?.dirs || []) addWithParents(dir, portions);
+        if (target?.file) addWithParents(parentDir(path.posix.dirname(target.file), 0), portions);
       }
     }
   }
