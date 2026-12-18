@@ -550,16 +550,43 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         (joinProbe.recoveryJoins ??= new Map()).set(join, exits);
       }
 
+      // Give local branches feeding the last lane priority over unrelated
+      // terminals. Keep the descent to each worker clear of earlier exits.
+      function reserveWorkerInputs(workers) {
+        const sides = new Set();
+        for (const worker of workers) {
+          if (spine.has(worker) || incoming.get(worker).length !== 1) continue;
+          const [side] = incoming.get(worker);
+          if (branchParents.get(side)?.lane === byId.get(side).lane && rowOf(side) < rowOf(worker)
+              && !joinRanks.has(side)) sides.add(side);
+        }
+        if (!sides.size) return;
+        alignColumns = true;
+        const reserved = beforeStep.get(finish) ?? [];
+        beforeStep.set(finish, reserved.concat([...sides].sort(stableCompare)));
+        for (const side of sides) {
+          for (const { to, role } of outgoing.get(side)) {
+            if (role !== 'return' && rowOf(side) < rowOf(to) && rowOf(to) < lanes.length - 1
+                && !outgoing.get(to).length && incoming.get(to).length === 1 && !joinRanks.has(to)) {
+              joinRanks.set(to, { anchor: side, offset: 1 });
+            }
+          }
+        }
+      }
+
       function reserveFinalJoin() {
-        const parents = incoming.get(finish) ?? [];
-        if (!spine.get(finish) || parents.length < 2 || outgoing.get(finish).length
-            || rowOf(finish) >= lanes.length - 1) return;
+        if (!spine.get(finish) || outgoing.get(finish).length || rowOf(finish) >= lanes.length - 1) return;
+        // Returns do not advance dependency ranks, but they still need
+        // distinct tracks into a terminal alongside the main arrival.
+        const parents = edges.filter(edge => edge.to === finish).map(edge => edge.from);
+        if (parents.length < 2) return;
         const workers = parents.filter(id => rowOf(id) === lanes.length - 1 && outgoing.get(id).length === 1);
         // The main path can be one of the bottom returns. Reserve its
         // turn together with the side branches, just like recoveries.
         if (workers.length === parents.length) {
           for (const id of workers) (joinProbe.drops ??= new Set()).add(id);
           (joinProbe.recoveryJoins ??= new Map()).set(finish, workers);
+          reserveWorkerInputs(workers);
           return;
         }
         // A branch descending through an intermediate lane must take
@@ -735,6 +762,28 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         continue;
       }
       if (!joinProbe || lanes[laneIndex.get(step.lane)]?.variant === 'exception') continue;
+      // Put a short alternative on the approach side of a turn. Beyond
+      // the join it can cut across the join's vertical handoffs. At the
+      // first turn, open a slot for an exit competing with the next fork.
+      const previous = spine.get(prior.id);
+      const firstTurn = !previous && localForks.has(join) && !beforeStep.has(prior.id);
+      if (destination === step.lane && (firstTurn || previous?.lane === prior.lane)) {
+        const alternatives = outgoing.get(step.id).filter(({ to, role }) => {
+          if (role === 'return' || branchParents.get(to) !== step
+              || byId.get(to).lane !== step.lane || joinRanks.has(to)) return false;
+          const exits = outgoing.get(to);
+          return !exits.length || (!firstTurn && exits.length === 1
+            && exits[0].to === join && exits[0].role !== 'return');
+        });
+        if (alternatives.length === 1) {
+          const [{ to }] = alternatives;
+          alignColumns = true;
+          if (firstTurn) {
+            beforeStep.set(prior.id, [to]);
+            joinProbe.used = true;
+          } else joinRanks.set(to, { anchor: previous.id, offset: 0 });
+        }
+      }
       // A downward continuation followed by a right turn blocks the
       // higher exit. Give each step a column with its own clear drop.
       if (alignHandoffs && destination === step.lane) {

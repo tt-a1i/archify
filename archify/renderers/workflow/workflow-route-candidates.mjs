@@ -885,10 +885,12 @@ export function createWorkflowRouteCandidates(scene, {
     const borderDeficit = laneBorderDeficit(points);
     let laneEscapePx = 0;
     if (semantic && !layoutFeedback.relaxLaneEscape) {
-      const climb = !layout.columnFrames && main && from.cy > to.cy;
+      const climb = !layout.columnFrames && from.cy > to.cy
+        && (main || edge.role === 'return' || to.id === finalJoin?.id);
       laneEscapePx = drop || climb ? Math.max(borderDeficit, layout.laneX - minX, maxX - laneRight)
         : Math.max(0, maxX - SUBLABEL_CANVAS_LIMIT);
-      if (drop) laneEscapePx = Math.max(laneEscapePx,
+      const local = layout.insetBottomTracks && from.lane === to.lane;
+      if (drop || local) laneEscapePx = Math.max(laneEscapePx,
         laneTop(from.lane) - minY, maxY - laneTop(to.lane) - laneHeight(to.lane));
     }
     return {
@@ -1004,6 +1006,18 @@ export function createWorkflowRouteCandidates(scene, {
       }
     }
     if (from.cy >= to.cy) {
+      // Put a retry beside the outermost card, with its caption in
+      // the first gutter below the target. Keep the outside fallback.
+      if (edge.role === 'return' && fromSide === 'right' && toSide === 'right'
+          && rightmostNodeEdge + 2 * interior <= laneRight) {
+        const x = rightmostNodeEdge + interior;
+        const next = workflow.lanes[scene.laneIndex.get(to.lane) + 1];
+        const y = gapYBetween(to.lane, next.id);
+        const offset = edge.label ? LANE_LABEL_GAP + workflowLabelWidth(edge.label, edge) / 2 : 0;
+        const points = [start, [x, start[1]], [x, end[1]], end];
+        bypass(points, x - offset, y);
+        if (edge.label && x + 2 * offset <= laneRight) bypass(points.slice(), x + offset, y);
+      }
       // A backward handoff can turn above the first row of cards while
       // staying below the lane border.
       if (from.col > to.col && fromSide === 'top' && toSide === 'top' && to.lane === workflow.lanes[0].id) {

@@ -3,7 +3,7 @@ import { stationLines } from '../shared/wrapped-lines.mjs';
 import { rankWorkflow, unpinnedWorkflowEdges } from './semantic-placement.mjs';
 import {
   INLINE_LABEL_INSET, LANE_LABEL_GAP, SUBLABEL_CANVAS_LIMIT, laneHeaderWidth, measureChannelCard, measureSemanticCard,
-  workflowLabelWidth, workflowLaneInset,
+  shiftLaneRanks, workflowLabelWidth, workflowLaneInset,
 } from './workflow-layout.mjs';
 
 export function channelStation(edge, units) {
@@ -116,17 +116,8 @@ export function wrapLaneRanks(workflow, layout, limit) {
     });
     const span = Math.max(...extents.map(band => band.right - band.left));
     if (span < (columns - 1) * pitch - 0.001) {
-      const centers = [];
-      layout.spineOffsets = new Map();
-      for (const band of extents) {
-        const shift = left + span - band.right;
-        for (const { id, col } of band.cards) {
-          const x = layout.colXs[col] + shift;
-          centers[col] ??= x;
-          if (x !== centers[col]) layout.spineOffsets.set(id, x - centers[col]);
-        }
-      }
-      layout.colXs = layout.colXs.map((x, rank) => centers[rank] ?? x);
+      for (const band of extents) band.shift = left + span - band.right;
+      shiftLaneRanks(layout, extents);
       layout.laneW = 2 * (left - layout.laneX) + span;
       layout.defaultViewBoxWidth = layout.laneX + layout.laneW + 16;
     }
@@ -472,6 +463,9 @@ function balanceBands(rows, workflow, mode) {
 // horizontally inside their own rank when a later actor is above an
 // earlier one. Keep all lane, phase and group memberships unchanged.
 export function stepMainPath(workflow, layout, pitch) {
+  // Folded rows already place the spine independently in each lane.
+  // Moving those centers again can close a handoff or undo the fold.
+  if (layout.spineOffsets) return;
   const nodes = new Map(workflow.nodes.map(n => [n.id, n]));
   const ranks = new Map();
   for (const id of workflow.mainPath) {

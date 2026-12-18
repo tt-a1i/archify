@@ -38,12 +38,12 @@ function compileSuccessfully(workflow, qualityProfile) {
   return result;
 }
 
-function assertReadableSublabels(result) {
+function assertReadableSublabels(result, maximum = 8) {
   // The desktop contract has a 930px diagram budget and a 6px projected floor.
   const minimum = Math.max(6, Math.ceil(6 * result.receipt.viewBox[0] / 930 * 10) / 10);
   const rows = [...result.svg.matchAll(/data-detail="context"[^>]*font-size="([\d.]+)"[^>]*>([^<]+)<\/text>/g)];
   assert.ok(rows.length);
-  for (const [, font] of rows) assert.ok(Number(font) >= minimum && Number(font) <= 8);
+  for (const [, font] of rows) assert.ok(Number(font) >= minimum && Number(font) <= maximum);
 }
 
 function cascadeWorkflow(labelLength = 21) {
@@ -790,6 +790,123 @@ function assertInsideLanes({ svg, receipt: { edges, labels } }) {
   }
 }
 
+function assertClearHeadings(workflow, { svg, receipt }) {
+  const frames = laneFrames(svg);
+  for (const [i, lane] of workflow.lanes.entries()) {
+    const heading = { x: frames[i].left + 14, y: frames[i].top + 12, width: laneHeaderWidth(lane, i), height: 14 };
+    for (const { points } of receipt.edges) {
+      for (const [j, end] of points.slice(1).entries()) {
+        assert.ok(segmentRectClearance({ start: points[j], end }, heading) >= 8, lane.id);
+      }
+    }
+  }
+}
+
+function assertLocalRoutes(workflow, { svg, receipt }) {
+  const frames = laneFrames(svg);
+  const frameByLane = new Map(workflow.lanes.map((lane, i) => [lane.id, frames[i]]));
+  const owner = new Map(workflow.nodes.map(n => [n.id, frameByLane.get(n.lane)]));
+  // Every edge in these fixtures has a caption, including anonymous edges.
+  assert.equal(receipt.labels.length, receipt.edges.length);
+  for (const [i, { from, to, points }] of receipt.edges.entries()) {
+    if (owner.get(from) !== owner.get(to)) continue;
+    const { top, bottom } = owner.get(from);
+    assert.ok(points.every(([, y]) => y >= top + 8 && y <= bottom - 8), from + ' → ' + to);
+    const box = captionBounds(receipt.labels[i]);
+    assert.ok(box.top >= top && box.bottom <= bottom, from + ' → ' + to);
+  }
+}
+
+test('local alternatives and early exits leave a deep main path on compact horizontal rows', () => {
+  const workflow = branchedPath(
+    ['in', 'in', 'review', 'review', 'work', 'work', 'work', 'out', 'out', 'review', 'work', 'work', 'out', 'in'],
+    9, [[2, 9], [9, 3], [4, 10], [6, 11], [7, 12], [12, 8], [3, 13]],
+  );
+  labelDenseWorkflow(workflow);
+  const result = compileStableHandoffs(workflow);
+  const { nodes, viewBox, edges } = result.receipt;
+  assertInsideLanes(result);
+  assertLocalRoutes(workflow, result);
+  assert.ok(viewBox[0] <= 1240 && viewBox[1] < 750);
+  assert.equal(new Set(nodes.map(n => [n.width, n.height].join(':'))).size, 1);
+  assert.equal(new Set(nodes.map(n => n.y)).size, workflow.lanes.length);
+  const byId = new Map(nodes.map(n => [n.id, n]));
+  for (const [i, to] of workflow.mainPath.slice(1).entries()) {
+    const from = workflow.mainPath[i];
+    assert.ok(byId.get(to).x >= byId.get(from).x);
+    assert.equal(edges.find(e => e.from === from && e.to === to).points.length, 2);
+  }
+});
+
+test('a path wider than the reader can fold between lanes without reversing or stacking a row', () => {
+  const rows = ['in', 'review', 'work', 'out'];
+  const workflow = branchedPath([...rows.flatMap(id => [id, id, id]), 'review', 'out', 'work', 'work', 'in'],
+    12, [[3, 12], [12, 4], [9, 13], [13, 10], [6, 14], [8, 15], [4, 16]]);
+  labelDenseWorkflow(workflow);
+  const stepped = compileWorkflow({
+    workflow, twoDimensional: true, layoutFeedback: { spinePitch: 24, balanceMargins: true },
+  });
+  assert.ok(stepped.ok, JSON.stringify(stepped.diagnostics));
+  for (const result of [compileStableHandoffs(workflow), stepped]) {
+    assertInsideLanes(result);
+    assertClearHeadings(workflow, result);
+    assertLocalRoutes(workflow, result);
+    assertReadableSublabels(result, 8.5);
+    const { viewBox, columns, nodes } = result.receipt;
+    assert.ok(viewBox[0] <= 1240 && viewBox[1] < 750);
+    assert.ok(columns.every(x => x > 0 && x < viewBox[0]));
+    for (const lane of rows) {
+      const row = nodes.filter(n => n.lane === lane).sort((a, b) => a.col - b.col);
+      assert.ok(row.every(n => n.y === row[0].y && n.width === row[0].width));
+      assert.ok(row.slice(1).every((n, i) => n.x >= row[i].x + row[i].width));
+    }
+  }
+});
+
+test('a terminal join includes an explicit return without crowding titles or routing a branch outside its lane', () => {
+  const workflow = semanticHandoffs(['ui', 'api', 'api', 'api', 'api', 'errors', 'store', 'store', 'ui'],
+    [[0, 1], [1, 2], [1, 3], [3, 6], [3, 4], [4, 5], [4, 7], [6, 8], [7, 8]]);
+  workflow.mainPath = ['n0', 'n1', 'n3', 'n6', 'n8'];
+  for (const [i, edge] of workflow.edges.entries()) {
+    edge.id = 'e' + i;
+    edge.label = ['request', 'invalid', 'ok', 'create', 'edit', 'denied', 'allow', 'created', 'saved'][i];
+  }
+  workflow.edges[1].role = workflow.edges[5].role = 'error';
+  workflow.edges[4].role = 'branch';
+  workflow.edges[8].role = 'return';
+  workflow.lanes[1].label = 'Service gateway';
+  for (const result of [compileStableHandoffs(workflow), compileSuccessfully(workflow)]) {
+    assertInsideLanes(result);
+    assertClearHeadings(workflow, result);
+    assertLocalRoutes(workflow, result);
+    assertBottomReturns(result, ['n6', 'n7'], 'n8');
+    for (const { from, to, points } of result.receipt.edges) {
+      if (from === 'n1' || to === 'n4') assert.equal(points.length, 2, from + ' → ' + to);
+    }
+  }
+});
+
+test('a retry can pass beside a column or a turn without brushing the headings or leaving the frame', () => {
+  for (const lanes of [['a', 'b', 'c', 'd'], ['a', 'b', 'b', 'c'], ['a', 'a', 'b', 'b', 'c']]) {
+    const workflow = branchedPath(lanes, lanes.length, [[lanes.length - 1, 0]]);
+    for (const lane of workflow.lanes) lane.label = 'Request processing ' + lane.id;
+    workflow.edges.at(-1).role = 'return';
+    const result = compileAligned(workflow);
+    assertInsideLanes(result);
+    assertClearHeadings(workflow, result);
+    assert.ok(result.receipt.edges.find(e => e.to === 'n0').points.length <= 4);
+  }
+});
+
+test('interleaved exits have room for both captions inside the same lane', () => {
+  const workflow = branchedPath(['a', 'b', 'b', 'b', 'c', 'b', 'b'], 5, [[2, 5], [3, 6]]);
+  workflow.edges.at(-2).role = 'branch';
+  workflow.edges.at(-1).role = 'error';
+  const result = compileAligned(workflow);
+  assertInsideLanes(result);
+  assertLocalRoutes(workflow, result);
+});
+
 test('a shared rejection that rejoins the main path stays inside the exception outline', () => {
   const workflow = pathWithExceptions(['in', 'desk', 'desk', 'work', 'desk', 'in', 'in', 'ex', 'ex'],
     6, [[1, 6], [6, 2], [1, 7], [6, 7], [2, 8], [7, 4]]);
@@ -1185,15 +1302,7 @@ test('left-hand tracks clear the headings they pass on both stepped and rescue r
   for (const layoutFeedback of [{ channels: true, stepped: true }, { rescue: true }]) {
     const { ok, svg, receipt, diagnostics } = compileWorkflow({ workflow, twoDimensional: true, layoutFeedback });
     assert.ok(ok, JSON.stringify(diagnostics));
-    const frames = laneFrames(svg);
-    for (const [i, lane] of workflow.lanes.entries()) {
-      const heading = { x: frames[i].left + 14, y: frames[i].top + 12, width: laneHeaderWidth(lane, i), height: 14 };
-      for (const { points } of receipt.edges) {
-        for (const [j, end] of points.slice(1).entries()) {
-          assert.ok(segmentRectClearance({ start: points[j], end }, heading) >= 8, lane.id);
-        }
-      }
-    }
+    assertClearHeadings(workflow, { svg, receipt });
   }
 });
 
