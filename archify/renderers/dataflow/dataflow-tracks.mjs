@@ -142,12 +142,15 @@ export function fanDiagonal(flow, peers, boxes, flows) {
 
 // In a forward K2,2 either pair can become the diagonals after row
 // ordering. Consider the entire square, independent of the initial order.
-export function crossedFan({ boxes, crossedFlows }, { stages, flows }) {
+export function crossedFan({ boxes, crossedFlows, roundedDiagonals }, { stages, flows }) {
   // A third branch can cross one of the diagonals too. Only free an
   // edge when there is a single unambiguous pair to route around.
-  const diagonals = [...crossedFlows].filter(([flow, peers]) => fanDiagonal(flow, peers, boxes, flows));
+  const diagonals = [...roundedDiagonals];
+  for (const [flow, peers] of crossedFlows) {
+    if (fanDiagonal(flow, peers, boxes, flows)) diagonals.push(flow);
+  }
   if (diagonals.length !== 2) return;
-  const [[flow], [other]] = diagonals;
+  const [flow, other] = diagonals;
   const a = boxes.get(flow.from), b = boxes.get(flow.to);
   if (a.stage !== 0 && b.stage === stages.length - 1) return;
   const fan = flows.filter(f => (f.from === flow.from || f.from === other.from)

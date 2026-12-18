@@ -820,6 +820,16 @@ test('an early failure encloses the local alternative and the later rejection ri
   assert.ok(result.receipt.edges.find(e => e.from === 'n8').points.length <= 3);
 });
 
+test('a shared terminal after an early failure stays at or beyond its last forward arrival', () => {
+  const workflow = branchedPath(['a', 'b', 'a', 'a', 'b', 'b', 'b', 'b', 'a', 'a'],
+    8, [[2, 8], [1, 9], [7, 9]]);
+  workflow.edges.at(-2).role = 'error';
+  const { nodes } = compileAligned(workflow).receipt;
+  const finalB = nodes.find(n => n.id === 'n7');
+  const terminal = nodes.find(n => n.id === 'n9');
+  assert.ok(terminal.col >= finalB.col, `forward handoff from column ${finalB.col} to ${terminal.col}`);
+});
+
 test('a long retry clears the shorter branch inside the first lane without breaking text', () => {
   const workflow = pathWithExceptions(['in', 'in', 'desk', 'desk', 'work', 'desk', 'in', 'in', 'ex', 'ex', 'in'],
     8, [[1, 8], [2, 6], [4, 9], [9, 6], [6, 10], [10, 2]]);

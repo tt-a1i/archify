@@ -587,10 +587,10 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         const arch = nestedTopReturn(mainPath, edges, branchParents, incoming, outgoing, stepIndex, rowOf);
         if (arch) {
           for (const id of arch.turns.keys()) splitHandoffs.add(id);
-          // Leave the first free slot to the inner skip. The shared
-          // terminal can be ready first in topological branch order.
+          // Leave the first free slot to the inner skip. A later forward
+          // arrival can push the shared terminal farther to the right.
           if (arch.from !== arch.side) {
-            joinRanks.set(arch.to, { anchor: mainPath.findLast(id => rowOf(id) === 0), offset: 2 });
+            joinRanks.set(arch.to, { anchor: mainPath.findLast(id => rowOf(id) === 0), offset: 2, minimum: true });
           }
           joinProbe.topBypass = arch;
           joinProbe.used = true;
@@ -841,7 +841,10 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       }
       const parent = branchParents.get(id);
       const rank = joinRanks.get(id);
-      if (rank) target = columns.get(rank.anchor) + rank.offset;
+      if (rank) {
+        const reserved = columns.get(rank.anchor) + rank.offset;
+        target = rank.minimum ? Math.max(reserved, target) : reserved;
+      }
       // Reject the speculative plan before a non-finite column can enter
       // the occupied set. The compiler retries on the ordinary grid.
       if (!Number.isFinite(target)) throw new Error(`Unresolved workflow column for "${id}".`);

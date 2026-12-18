@@ -397,7 +397,7 @@ export function createDataflowProposals({
       let bends = 0;
       const routes = new Map(), crossedPairs = new Map();
       const crossedFlows = new Map();
-      const counterflows = [];
+      const counterflows = [], roundedDiagonals = [];
       let contested = false, mergedTurns = 0, touchingTurns = 0;
       const pinned = new Set(routable.filter(hasPinnedFlowGeometry));
       const labels = new Map(resolvedLabelRects.map(rect => [rect.relation, rect]));
@@ -407,12 +407,12 @@ export function createDataflowProposals({
         bends += routeBends;
         for (const [otherIndex, other] of routable.slice(index + 1).entries()) {
           const peer = pathFor(other).points;
-          let count = intersectionCount(points, peer);
-          // Unequal source widths can put opposing turns on the same
-          // horizontal line. The inlet fan then crosses only after rounding.
+          const count = intersectionCount(points, peer);
+          // Only the ordered-grid search needs inlet diagonals that cross
+          // after rounding. Row costs and corner bypasses use the square grid.
           if (!count && automaticTracks && elbow(points) && elbow(peer)
             && nodes.get(flow.from).stage === 0 && crossingElbows(points, peer)
-            && fanDiagonal(flow, [other], nodes, routable)) count = 1;
+            && fanDiagonal(flow, [other], nodes, routable)) roundedDiagonals.push(flow, other);
           if (!pinned.has(flow) && !pinned.has(other)) {
             const overlap = turnOverlap(points, peer);
             if (Math.abs(overlap) < 4) touchingTurns++;
@@ -532,7 +532,7 @@ export function createDataflowProposals({
       }
       const rowPlan = crossings && compareRows ? { rows: dataflow.nodes, flows: routable, crossedFlows, crossings } : null;
       Object.assign(capture, { rowPlan, boxes: nodes, crossings, crossedPairs, crossedFlows, bends, routes, options, compactOptions, contested,
-        mergedTurns, touchingTurns, counterflows, finishLabels,
+        mergedTurns, touchingTurns, counterflows, roundedDiagonals, finishLabels,
         cornerOptions: () => cornerBypasses(routes, crossedFlows, terminalUses),
         terminalOptions: mode => terminalBypasses(routes, crossedFlows, terminalUses, mode),
         width: viewBox[0], height: viewBox[1] });

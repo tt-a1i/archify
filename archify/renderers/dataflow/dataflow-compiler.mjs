@@ -335,7 +335,7 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
   function alignStages(before) {
     // A planar order can still wrap a caption. Try the next bypass only
     // after fitting and checking the finished drawing.
-    if (before.routing.crossings) {
+    if (before.routing.crossings || before.routing.roundedDiagonals.length) {
       for (const grid of orderedGrids(options.dataflow, geometry.measureNode, before.routing)) {
         const aligned = fitGrid(before, grid);
         if (aligned) return aligned;
@@ -355,12 +355,15 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
       const next = withLabelGutters(options.dataflow, scene.routing, outside,
         () => scene.routing.refit(outside), { force: true, lanes });
       const plan = next?.routing;
-      if (!plan || plan.crossings > (lanes ? 1 : 0) || (grid && plan.crossings >= prior.crossings)
+      // A through lane can reduce several grid crossings to one.
+      // A bypass must clear the grid, including rounded inlet elbows.
+      const allowedCrossings = lanes && !over && prior.crossings > 1 ? 1 : 0;
+      if (!plan || plan.roundedDiagonals.length || plan.crossings > allowedCrossings
         || plan.mergedTurns || plan.touchingTurns || sharedCorridorCount(plan)
         || plan.height > prior.height
         || detachedFlowLabels(plan.routes, 0, layout.trackGap).size || !clearsTurns(prior, plan, grid ? 1 : 0)
         || (before.svg.includes(' data-legend=""') && !next.svg.includes(' data-legend=""'))) return;
-      if (over && (plan.crossings || plan.bends > prior.bends + 2 || !plan.clearsHeadings?.(plan.routes.get(over)))) return;
+      if (over && (plan.bends > prior.bends + 2 || !plan.clearsHeadings?.(plan.routes.get(over)))) return;
       // Bound a perimeter trip by the distance beyond the Manhattan
       // paths between the final ports. This charges for doubling back,
       // independent of the initial row order and caption gutter widths.
