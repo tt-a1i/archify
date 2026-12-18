@@ -12,7 +12,7 @@ import { NODE_WIDTH_CODES, STAGE_WIDTH_CODE, VERTICAL_BOUNDS_CODES } from './dat
 import { measureLegend } from '../shared/legend.mjs';
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { sharedCorridorCount } from './return-routing.mjs';
-import { elbow, fanDiagonal, inletShaftClearance, turnOverlap } from './dataflow-tracks.mjs';
+import { elbow, fanDiagonal, inletShaftClearance, relayDiagonals, spansSibling, turnOverlap } from './dataflow-tracks.mjs';
 import { placeDetachedLabels } from './label-ownership.mjs';
 import { CONNECTOR_CORNER_RADIUS, connectorPathSegments } from '../shared/connector-style.mjs';
 
@@ -59,7 +59,11 @@ export function labelEditFits(index, before, after) {
 }
 
 function crossingElbows(a, b) {
-  if (Math.abs(a[1][0] - b[1][0]) >= 2 * CONNECTOR_CORNER_RADIUS) return false;
+  if (a.length !== 4 || b.length !== 4) return false;
+  // A pair of through lanes can cross on the rounded ends of their
+  // horizontal runs just as two adjacent risers can on vertical ones.
+  const axis = elbow(a) ? 0 : 1;
+  if (b[1][axis] !== b[2][axis] || Math.abs(a[1][axis] - b[1][axis]) >= 2 * CONNECTOR_CORNER_RADIUS) return false;
   const drawn = points => prepareCrossingPath(connectorPathSegments(points));
   return visibleCrossings(drawn(a), drawn(b), 1).length > 0;
 }
@@ -398,11 +402,11 @@ export function createDataflowProposals({
         for (const [otherIndex, other] of routable.slice(index + 1).entries()) {
           const peer = pathFor(other).points;
           const count = intersectionCount(points, peer);
-          // Keep rounded inlet diagonals available for the ordered grid and
+          // Keep rounded fan diagonals available for the ordered grid and
           // final crossover repair. Row costs and corner bypasses stay square.
-          if (!count && automaticTracks && elbow(points) && elbow(peer)
-            && nodes.get(flow.from).stage === 0 && crossingElbows(points, peer)
-            && fanDiagonal(flow, [other], nodes, routable)) {
+          if (!count && automaticTracks && crossingElbows(points, peer)
+            && ((elbow(points) && nodes.get(flow.from).stage === 0 && fanDiagonal(flow, [other], nodes, routable))
+              || relayDiagonals(flow, other, nodes, routable) || relayDiagonals(other, flow, nodes, routable))) {
             roundedDiagonals.push(flow, other);
             if (inletShaftClearance(flow, points, other, peer)) capture.crowdedInlet = true;
           }
@@ -479,16 +483,16 @@ export function createDataflowProposals({
           if (!addBypass(flow, 'bottom', rail) && bends >= 4 && crossedFlows.has(flow)
             && !sharedCorridorCount({ routes })) facing('bottom', rail);
         }
-        if (span === 0 && bends >= 4 && [...nodes.values()].some(node => node.stage === from.stage
-          && node.cy > Math.min(from.cy, to.cy) && node.cy < Math.max(from.cy, to.cy))) {
+        if (bends >= 4 && spansSibling(from, to, nodes)) {
           for (const side of ['left', 'right']) {
             if (options.length >= 4) break;
             if (!unoccupied(side)) continue;
             const frame = compositionFrames[from.stage];
-            const x = side === 'left' ? Math.max(frame.x + 8, Math.min(from.x, to.x) - 16)
-              : Math.min(frame.x + frame.width - 8, Math.max(from.x + from.width, to.x + to.width) + 16);
-            if (compositionFrames.some(frame => Math.abs(x - frame.x) < 8
-                || Math.abs(x - (frame.x + frame.width)) < 8)) continue;
+            const { labelInset, portInset } = layout;
+            const x = side === 'left' ? Math.max(frame.x + labelInset, Math.min(from.x, to.x) - portInset)
+              : Math.min(frame.x + frame.width - labelInset, Math.max(from.x + from.width, to.x + to.width) + portInset);
+            if (compositionFrames.some(frame => Math.abs(x - frame.x) < labelInset
+                || Math.abs(x - (frame.x + frame.width)) < labelInset)) continue;
             addBypass(flow, side, x);
           }
         }

@@ -40,6 +40,33 @@ function placementGroups(stages, candidates) {
   return groups.map(({ indices }) => indices.sort((a, b) => a - b));
 }
 
+// A three-way vertical fork or a shortcut over a two-step chain needs
+// a bypass. Seed independent cards before the fork, then sources before
+// sinks, so declaration order cannot choose the main path's direct port.
+function verticalForkOrder(nodes, flows) {
+  const rank = nodes.map(({ id, stage }) => ({ id, stage, main: false, incoming: new Set(), outgoing: new Set() }));
+  const links = new Map(rank.map(node => [node.id, node]));
+  const main = [];
+  for (const flow of flows) {
+    const a = links.get(flow.from), b = links.get(flow.to);
+    if (!a || !b) continue;
+    if (flow.variant === 'emphasis') {
+      a.main = b.main = true;
+      if (a.stage === b.stage) main.push([a, b]);
+    }
+    if (a.stage !== b.stage) continue;
+    a.outgoing.add(b);
+    b.incoming.add(a);
+  }
+  if (!main.some(([a, b]) => a.outgoing.size > 2 || b.incoming.size > 2
+    || [...b.outgoing].some(end => a.outgoing.has(end)))) return;
+  return (i, j) => {
+    const a = rank[i], b = rank[j];
+    return a.incoming.size - b.incoming.size || a.outgoing.size - b.outgoing.size
+      || Number(b.main) - Number(a.main) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  };
+}
+
 export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop, areaBottom, verifyPlacement, compareStages }) {
   const stages = new Map();
   const placed = new Map();
@@ -136,6 +163,17 @@ export function assignStageRows(nodes, flows, { canReorder, measureNode, areaTop
         supportedFixes,
       }],
     });
+  }
+
+  // Keep capacity diagnostics in the authored order. Only reorder
+  // interchangeable slots on an entirely automatic grid.
+  if (compareStages && canReorder && flows.length <= 48
+    && nodes.every(n => n.row === undefined && n.yOffset === undefined && n.height === undefined)
+    && flows.every(f => f.fromSide === undefined && f.toSide === undefined)) {
+    const byFork = verticalForkOrder(nodes, flows);
+    if (byFork) for (const group of stages.values()) {
+      group.sort(byFork).forEach((i, row) => placed.set(i, candidates[i][row]));
+    }
   }
 
   const baseline = nodes.map((node, i) => node.row === undefined ? { ...node, row: placed.get(i).row } : node);
@@ -268,7 +306,7 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
     linked.add(b);
     const up = flow.fromSide === 'top' || flow.toSide === 'bottom';
     const down = flow.fromSide === 'bottom' || flow.toSide === 'top';
-    edges.push({ a, b, left, right, direction: up === down ? 0 : up ? -1 : 1 });
+    edges.push({ a, b, left, right, main: flow.variant === 'emphasis', direction: up === down ? 0 : up ? -1 : 1 });
   }
   const pitch = rowTops[1] - rowTops[0];
   // Use the router's pixel costs. An order inversion is especially costly
@@ -310,12 +348,13 @@ function orderStages(nodes, flows, baseline, stages, candidates, placed, canPlac
         const span = Math.max(...occupied) - Math.min(...occupied);
         score += crossing * (rowTops.length - 1 - span);
       }
-      for (const { a, b, direction } of vertical) {
+      for (const { a, b, direction, main } of vertical) {
         const span = Math.abs(current[a] - current[b]);
         score += span * pitch;
         if (!direction && current[a] > current[b]) score += bend;
         for (const i of group) {
-          if ((current[i] - current[a]) * (current[i] - current[b]) < 0) score += inversion;
+          // Prefer to spend an unavoidable detour on a secondary branch.
+          if ((current[i] - current[a]) * (current[i] - current[b]) < 0) score += inversion + (main ? bend : 0);
         }
       }
       return score;

@@ -1,5 +1,5 @@
 import { layout, rowTops } from './dataflow-layout.mjs';
-import { crossedFan } from './dataflow-tracks.mjs';
+import { crossedFan, relayDiagonals } from './dataflow-tracks.mjs';
 
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const compareFlows = (a, b) => compare(a.from, b.from) || compare(a.to, b.to);
@@ -218,6 +218,8 @@ function throughTracks(forward, ranks, { returns, wrap, outlet }, pitch, first) 
   return lanes;
 }
 
+const diagonalRows = (down, up) => new Map([[down.from, 0], [up.to, 0], [up.from, 1], [down.to, 1]]);
+
 // Route one diagonal around the nearer end of the pipeline. Prefer
 // straight main paths, then the inner diagonal. At the inlet put the
 // branching receiver above the through lane.
@@ -242,9 +244,7 @@ function fanChoices(fan, { flows, stages }, { forward, stage, skips }) {
   const anchored = choices.map(choice => {
     const { over } = choice;
     const inner = opposite(over);
-    const [down, up] = left ? [inner, over] : [over, inner];
-    const fanRows = new Map([[down.from, 0], [up.to, 0], [up.from, 1], [down.to, 1]]);
-    return { ...choice, fanRows };
+    return { ...choice, fanRows: left ? diagonalRows(inner, over) : diagonalRows(over, inner) };
   });
   return skips ? [...anchored, ...choices] : [...choices, ...anchored];
 }
@@ -279,6 +279,18 @@ function laneChoices(dataflow, prior, graph) {
     return inputs.flatMap(wrap => outlets.map(outlet => ({ wrap, outlet, lead: { to: wrap.from } })));
   }
   const choices = [{}];
+  // Expose the sink above the relay. At the inlet its branch can leave
+  // on the left. Further in, round the sink's free right side instead.
+  // All intermediate cards and legs still participate in the cuts.
+  const skips = forward.filter(f => span(f) > 1);
+  for (const over of skips) {
+    for (const inner of skips) {
+      if (!relayDiagonals(over, inner, prior.boxes, flows)) continue;
+      const fanRows = diagonalRows(inner, over);
+      choices.push(stage.get(over.from) === 0 ? { over, rim: over.to, fanRows }
+        : { over: inner, rim: inner.from, flank: stage.get(inner.to), fanRows });
+    }
+  }
   const outer = new Set(remote.filter(f => remote.some(g => f !== g && g.to === f.to)
     && flows.every(g => g.from !== f.to)));
   if (outer.size) choices.push({ returns: outer });
@@ -300,12 +312,14 @@ function laneChoices(dataflow, prior, graph) {
 // the outlet spanned by a return. Keep the remaining diagonals in
 // their row gaps and give the outer rows a single turn where possible.
 function upperTrack({ over, rim, flank }, forward, lanes, { ranks, stage, peak, first, pitch }) {
-  const fan = stage.get(over.from) < stage.get(over.to);
+  const inlet = stage.get(over.from), outlet = stage.get(over.to);
+  const fan = inlet < outlet;
+  const through = flank === undefined && outlet > inlet + 1;
   // The lower receiver can itself feed the top row of the next stage.
   // Keep its departure inside the returning elbow, on a separate rail.
   const nested = fan && rim === over.from && flank === undefined && forward.find(f => f.from === over.to
-    && stage.get(f.to) === stage.get(over.to) + 1 && ranks.get(f.to) === 0);
-  if (stage.get(over.from) === 0) {
+    && stage.get(f.to) === outlet + 1 && ranks.get(f.to) === 0);
+  if (inlet === 0) {
     lanes.set(over, { wrap: 'left', flank: 0, fromSide: 'left', toSide: 'top', reach: layout.portInset });
   } else if (fan) {
     const middle = first + pitch;
@@ -324,7 +338,10 @@ function upperTrack({ over, rim, flank }, forward, lanes, { ranks, stage, peak, 
     const from = stage.get(flow.from), to = stage.get(flow.to);
     const a = ranks.get(flow.from), b = ranks.get(flow.to);
     if (a === b || lanes.has(flow)) continue;
-    if (fan && Math.min(from, to) === stage.get(over.from) && Math.abs(from - to) === 1 && Math.abs(a - b) === 2) {
+    // At a remote join the relay needs both horizontal faces for the
+    // through path. Turn neighbouring branches in the row gap instead.
+    const atFan = Math.min(from, to) === inlet || (through && (from === outlet || to === outlet));
+    if (fan && atFan && Math.abs(from - to) === 1 && Math.abs(a - b) === 2) {
       lanes.set(flow, { fromSide: side(b - a), toSide: side(a - b), y: first + pitch * (a + b) / 2 });
     } else if ((!fan || nested) && to === from + 1 && outer(a) !== outer(b)) {
       // Keep the middle row's horizontal ports free for the through path.
@@ -344,17 +361,20 @@ export function* orderedGrids(dataflow, measureNode, prior) {
   const skips = links.some(f => span(f) > 1);
   // Share the prefix budget across all exterior choices. Going over
   // the grid is only worthwhile if every other cut becomes planar.
-  const search = { limit: skips && prior.crossings > 1 ? 1 : 0, remaining: maxPrefixes };
+  const search = { remaining: maxPrefixes };
   for (const choice of laneChoices(dataflow, prior, { forward: links, span, stage, skips })) {
     if (search.remaining <= 0) return;
     const { returns = new Set(), wrap, over, rim, fanRows, lead, outlet } = choice;
     const feedback = over && span(over) < 0 ? over : undefined;
-    if (over || outlet) search.limit = 0;
+    search.limit = skips && prior.crossings > 1 && !over && !outlet ? 1 : 0;
     const forward = links.filter(f => f !== over);
     // Keep the main path straight on both sides of the fan.
     const main = new Set(fanRows || choice.flank !== undefined
       ? forward.filter(f => f.variant === 'emphasis').flatMap(f => [f.from, f.to]) : []);
-    const order = (a, b) => Number(main.has(b)) - Number(main.has(a)) || compare(a, b);
+    // A long bypass reserves the upper row for the sink. Continue the
+    // main path below it when a downstream split has two planar orders.
+    const direction = over && span(over) > 1 ? -1 : 1;
+    const order = (a, b) => direction * (Number(main.has(b)) - Number(main.has(a))) || compare(a, b);
     const columns = stages.map((_, i) => nodes.filter(n => n.stage === i).map(n => n.id).sort(order));
     const steps = columns.map(() => []);
     // The two legs of the left turn compete for space independently.

@@ -6,6 +6,14 @@ export function bypassRail(start, end, side) {
   return side === 'top' ? Math.min(start[1], end[1]) - 24 : Math.max(start[1], end[1]) + 24;
 }
 
+export function spansSibling(from, to, nodes) {
+  if (from.stage !== to.stage) return false;
+  for (const node of nodes.values()) {
+    if (node.stage === from.stage && (node.cy - from.cy) * (node.cy - to.cy) < 0) return true;
+  }
+  return false;
+}
+
 // A non-overlapping caption can still read as part of a neighbouring
 // branch. Ignore tight placements and subpixel differences at a tie.
 export function detachedFlowLabels(routes, minimumGap = layout.labelH / 2, maxStraightGap = Infinity) {
@@ -132,6 +140,26 @@ function oppositeDiagonal(a, b, peers, boxes, flows, directed) {
     return c.stage === b.stage - Math.sign(b.stage - a.stage) && d.stage === b.stage && c.row === b.row && d.row === a.row
       && linked(flows, a, d, directed) && linked(flows, c, b, directed);
   });
+}
+
+// Two inputs share a remote sink. The second input also reaches a
+// join directly, while the first reaches it through one or more relays.
+// Only follow forward edges inside the interval between the two cuts.
+export function relayDiagonals(over, inner, boxes, flows) {
+  const source = boxes.get(over.from), sink = boxes.get(over.to);
+  if (sink.stage <= source.stage + 1 || over.from === inner.from || over.to === inner.to
+    || boxes.get(inner.from).stage !== source.stage || boxes.get(inner.to).stage !== sink.stage
+    || flows.some(f => f.from === sink.id) || !linked(flows, boxes.get(inner.from), sink, true)) return false;
+  const reached = new Set([source.id]);
+  for (const id of reached) {
+    for (const { from, to } of flows) {
+      if (from !== id) continue;
+      if (to === inner.to && from !== source.id) return true;
+      const stage = boxes.get(to).stage;
+      if (stage > boxes.get(id).stage && stage < sink.stage) reached.add(to);
+    }
+  }
+  return false;
 }
 
 export function fanDiagonal(flow, peers, boxes, flows) {

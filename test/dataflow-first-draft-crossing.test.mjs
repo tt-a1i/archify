@@ -315,8 +315,8 @@ function drawnCrossings(paths) {
   return hits;
 }
 
-function invariantGrid(columns, edges, { maxCrossings = 0, sublabels = {} } = {}) {
-  const nodes = columns.flatMap((column, stage) => column.map(id => [id, stage, undefined, sublabels[id]]));
+function invariantGrid(columns, edges, { maxCrossings = 0, sublabels = {}, rows = {} } = {}) {
+  const nodes = columns.flatMap((column, stage) => column.map(id => [id, stage, rows[id], sublabels[id]]));
   const interleave = a => a.filter((_, i) => i % 2).concat(a.filter((_, i) => !(i % 2)));
   let first;
   for (const reorder of [a => a, a => [...a].reverse(), interleave]) {
@@ -347,11 +347,11 @@ function invariantGrid(columns, edges, { maxCrossings = 0, sublabels = {} } = {}
   return first;
 }
 
-function assertPillsClearFrames({ frames, labels }) {
+function assertPillsClearFrames({ frames, labels }, clearance = 4) {
   for (const [edge, [x, , width]] of Object.entries(labels)) {
     for (const { left, right } of frames) {
       for (const border of [left, right]) {
-        assert.ok(x + width <= border - 4 || x >= border + 4, `${edge} label touches a stage border`);
+        assert.ok(x + width <= border - clearance || x >= border + clearance, `${edge} label crowds a stage border`);
       }
     }
   }
@@ -379,6 +379,97 @@ test('an initial two-by-two fan keeps both rows aligned when a branch skips the 
   const { boxes, viewBox } = invariantGrid(columns, edges);
   assert.equal(new Set(Object.values(boxes).map(box => box.y + box.height / 2)).size, 2);
   assert.ok(viewBox[1] <= 450, 'two rows and a half-row through lane suffice');
+});
+
+test('a shared sink can bypass a two-by-two fan with a relay on its main path', () => {
+  const columns = [['author', 'request', 'inbox'], ['trace', 'relay'], ['copy', 'archive', 'check'], ['queue', 'main', 'view']];
+  // One otherwise planar ordering crosses only after the two horizontal
+  // through lanes are rounded. Check the painted paths in every order.
+  const edges = [
+    ['trace', 'check'], ['author', 'archive'], ['request', 'relay', 'emphasis'],
+    ['relay', 'check', 'emphasis'], ['check', 'main', 'emphasis'], ['trace', 'copy'],
+    ['request', 'archive'], ['copy', 'view'], ['inbox', 'trace'], ['check', 'queue'], ['author', 'check'],
+  ].map(([from, to, variant]) => [from, to, 'Records', { variant }]);
+  const grid = invariantGrid(columns, edges);
+  assertPillsClearFrames(grid, 8);
+  const main = ['request>relay', 'relay>check', 'check>main'].flatMap(key => grid.lines[key]);
+  assert.equal(new Set(main.map(([, y]) => y)).size, 1, 'the relay continues on the same shaft');
+  assert.ok(grid.viewBox[1] <= 518, 'three card rows suffice');
+});
+
+test('a fan beyond the inlet can round its sink when a chain spans two intermediate stages', () => {
+  const columns = [['root'], ['a', 'b'], ['first'], ['second'], ['join', 'sink']];
+  const edges = [
+    ['root', 'a'], ['root', 'b'], ['a', 'first'], ['first', 'second'], ['second', 'join'],
+    ['a', 'sink'], ['b', 'sink'], ['b', 'join'],
+  ].map(pair => [...pair, 'Records']);
+  const grid = invariantGrid(columns, edges);
+  assertPillsClearFrames(grid, 8);
+  assert.ok(grid.viewBox[1] <= 404, 'two rows suffice with the incoming ports occupied');
+});
+
+test('a vertical fork reserves its side track and caption when the stage gutters are fitted', () => {
+  const columns = [['b', 'a'], ['step'], ['result', 'log', 'join', 'main', 'copy']];
+  const edges = [
+    ['a', 'step', 'emphasis'], ['b', 'step'], ['step', 'result'], ['step', 'join', 'emphasis'],
+    ['result', 'log'], ['join', 'log'], ['join', 'main', 'emphasis'], ['join', 'copy'],
+  ].map(([from, to, variant]) => [from, to, 'Record ID', { variant }]);
+  const grid = invariantGrid(columns, edges);
+  assertPillsClearFrames(grid, 8);
+  assert.equal(grid.lines['a>step'].length, 2);
+  assert.equal(grid.lines['join>main'].length, 2);
+  const bypass = grid.lines['join>copy'];
+  assert.equal(bypass.length, 4);
+  const [, [rail, start], [, end]] = bypass;
+  const { left, right } = grid.frames.at(-1);
+  assert.ok(Math.min(rail - left, right - rail) >= 14, 'a visible gutter remains inside the stage');
+  const [x, y, width, height] = grid.labels['join>copy'];
+  assert.equal(y + height / 2, (start + end) / 2);
+  const gap = Math.max(x - rail, rail - x - width);
+  assert.ok(gap >= 6 && gap <= 10, 'the caption stays beside the bypass');
+  const peer = grid.boxes.main;
+  assert.ok(x >= peer.x + peer.width + 8 || x + width <= peer.x - 8);
+  const [leftEdge, top, w, h] = grid.labels['join>log'];
+  const { log, join } = grid.boxes;
+  assert.ok(top >= log.y + log.height + 12 && top + h <= join.y - 12);
+  const shaft = grid.lines['join>log'][0][0];
+  assert.ok(rail > shaft ? leftEdge + w < shaft : leftEdge > shaft, 'short captions face away from the bypass');
+
+  const incoming = invariantGrid([...columns].reverse(), edges.map(([from, to, ...rest]) => [to, from, ...rest]));
+  assertPillsClearFrames(incoming, 8);
+  assert.equal(incoming.lines['main>join'].length, 2, 'a vertical merge keeps its main inlet direct');
+  assert.equal(incoming.lines['copy>join'].length, 4);
+});
+
+test('a side bypass and a long incoming elbow survive the same gutter refit', () => {
+  const columns = [['a', 'b'], ['hub'], ['x', 'y'], ['z', 'join', 'mid', 'end']];
+  const edges = [
+    ['a', 'hub', 'emphasis'], ['b', 'hub'], ['hub', 'x', 'emphasis'], ['hub', 'y'], ['y', 'z'],
+    ['x', 'join', 'emphasis'], ['b', 'join'], ['join', 'mid', 'emphasis'], ['mid', 'end', 'emphasis'], ['join', 'end'],
+  ].map(([from, to, variant]) => [from, to, 'Records', { variant }]);
+  const grid = invariantGrid(columns, edges);
+  assert.equal(grid.lines['b>join'].length, 5);
+  assert.equal(grid.lines['join>end'].length, 4);
+  assertPillsClearFrames(grid, 8);
+});
+
+test('a sparse pair of stages need not stretch leaf transfers to the height of a distant stack', () => {
+  const columns = [['a', 'b'], ['join', 'deny'], ['list', 'item'], ['one', 'two', 'three']];
+  const rows = { a: 0, b: 2, join: 0, deny: 2, list: 0, item: 2, one: 0, two: 1, three: 2 };
+  const edges = [
+    ['a', 'join'], ['b', 'join'], ['join', 'deny'], ['join', 'list'], ['join', 'item'],
+    ['list', 'one'], ['list', 'two'], ['item', 'three'],
+  ].map(pair => [...pair, 'Records']);
+  const grid = invariantGrid(columns, edges, { rows });
+  const y = id => grid.boxes[id].y;
+  assert.ok(y('a') < y('b') && y('b') <= y('two'));
+  assert.equal(y('deny'), y('b'));
+  assert.ok(y('two') < y('three'), 'the dense stage retains its third row');
+  assert.equal(grid.lines['item>three'].length, 2, 'the lower through route stays straight');
+  assertPillsClearFrames(grid, 14);
+  const nodes = columns.flatMap((column, stage) => column.map(id => [id, stage, rows[id]]));
+  const fixed = gridSvg(nodes, [[...edges[0], { fromSide: 'right' }], ...edges.slice(1)], ['A', 'B', 'C', 'D']);
+  assert.equal(nodeBox(fixed, 'b').y, nodeBox(fixed, 'three').y);
 });
 
 const inletColumns = [['web', 'app'], ['auth', 'save']];
