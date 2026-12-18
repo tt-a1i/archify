@@ -344,10 +344,17 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
     return points.slice(1, -1);
   }
 
+  // A drop or a local skip belongs inside the exception outline. Keep
+  // the outside tracks of a return fan leading back to an earlier row.
+  function insetBottomTrack(edge) {
+    const last = workflow.lanes.at(-1);
+    return layout.insetBottomTracks && (last.variant !== 'exception' || nodes.get(edge.to).lane === last.id);
+  }
+
   // Only lower the two bends carrying the automatic label. A different
   // horizontal run (including a lane gap) must keep its original track.
   function lowerBottomBypass(edge, from, to, { points, fromSide, toSide, cost }) {
-    if (layout.insetBottomTracks || !layoutFeedback.bottomBypassProbe || !edge.label || points.length < 4 || !independentAutomaticRoute(edge)
+    if (insetBottomTrack(edge) || !layoutFeedback.bottomBypassProbe || !edge.label || points.length < 4 || !independentAutomaticRoute(edge)
       || hasAuthoredLabelPlacement(edge) || edge.bias !== undefined) return null;
     const lastLane = workflow.lanes.at(-1).id;
     const lastLaneBottom = scene.laneTop(lastLane) + scene.laneHeight(lastLane);
@@ -1859,7 +1866,7 @@ export function createWorkflowRouter(scene, { acceptsFix }) {
 
   return {
     pathFor, labelRectFor, edgeSides, registerRouted, validateReadablePinnedGeometry,
-    independentAutomaticRoute, workflowEdgeLabelPoint, pathCache, readableSideCache,
+    independentAutomaticRoute, insetBottomTrack, workflowEdgeLabelPoint, pathCache, readableSideCache,
     LABEL_RECT_CACHE,
   };
 }

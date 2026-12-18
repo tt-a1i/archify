@@ -766,6 +766,14 @@ function rankedTrackSpace(workflow, nodesById, laneOrder, lastCol) {
   return { bottom, right, drop };
 }
 
+function trackPitch(edges) {
+  let pitch = HARD_ROUTE_RHYTHM.direct;
+  for (const edge of edges) {
+    if (edge.label) pitch = Math.max(pitch, edgeCaptionBox(edge, [0, 0]).height + LANE_LABEL_GAP);
+  }
+  return pitch;
+}
+
 export function createReadableLayout(workflow, layoutFeedback = {}) {
   const semantic = workflow.layout?.mode === 'auto';
   const automatic = semantic && Boolean(layoutFeedback.rankPitch !== undefined || layoutFeedback.wrap || layoutFeedback.grid);
@@ -802,7 +810,7 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     });
   const nodeClearance = preservesWorkflowAbsoluteGeometry(workflow) ? 8 : 32;
 
-  const { sharedDrops, rising, recoveryJoins, bottomBypass, finalJoin } = layoutFeedback.joinProbe ?? {};
+  const { sharedDrops, rising, recoveryJoins, bottomBypass, topBypass, finalJoin } = layoutFeedback.joinProbe ?? {};
   // Packed ranks can overlap across lanes. Reserve enough of the join's
   // bottom face beyond the intervening cards for every incoming arrow.
   if (finalJoin) {
@@ -898,7 +906,8 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     // Nested returns need room for the innermost caption and turn
     // even when the join is in the immediately preceding lane.
     const recoveryReturn = recoveryJoins?.get(edge.to)?.includes(edge.from);
-    if (fromNode.lane !== toNode.lane && !recoveryReturn && !(layoutFeedback.cardProbe?.used
+    const topTurn = topBypass?.turns.get(edge.to) === edge.from;
+    if (fromNode.lane !== toNode.lane && !recoveryReturn && !topTurn && !(layoutFeedback.cardProbe?.used
       && Math.abs(fromNode.col - toNode.col) === 1)) continue;
     if (edge.via || edge.channelX !== undefined || edge.channelY !== undefined
       || !['auto', 'straight'].includes(edge.route || 'auto')) continue;
@@ -1302,18 +1311,23 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
   for (const group of asArray(workflow.groups)) {
     groupsByLane.set(group.lane, [...(groupsByLane.get(group.lane) || []), group]);
   }
+  // The shorter skip gets the inner track and first choice of port
+  // when a retry leaves from the same card.
+  const topTracks = topBypass ? [
+    workflow.edges.find(e => e.from === topBypass.entry && e.to === topBypass.side),
+    workflow.edges.find(e => e.from === topBypass.from && e.to === topBypass.to),
+  ] : [];
+  const topPitch = topBypass ? trackPitch(topTracks) : extraTrack;
   // The nearest recovery can turn directly up. Keep a labeled track
   // inside the exception outline for each of the remaining returns.
-  const returnPitch = Math.max(HARD_ROUTE_RHYTHM.direct, ...(recoveryJoins || bottomBypass ? workflow.edges
-    .filter(e => e.label && (recoveryJoins?.get(e.to)?.includes(e.from)
-      || (bottomBypass?.from === e.from && bottomBypass.to === e.to)))
-    .map(e => edgeCaptionBox(e, [0, 0]).height + LANE_LABEL_GAP) : []));
+  const returnPitch = trackPitch(recoveryJoins || bottomBypass ? workflow.edges.filter(e =>
+    recoveryJoins?.get(e.to)?.includes(e.from) || (bottomBypass?.from === e.from && bottomBypass.to === e.to)) : []);
   const nestedTracks = Math.max(0, ...Array.from(recoveryJoins ?? [], ([join, exits]) =>
     join === bottomBypass?.outerJoin ? exits.length : exits.length - 1));
   const returnSpace = (nestedTracks + (bottomBypass ? 1 : 0)) * returnPitch;
   const groupLaneReserves = asArray(workflow.lanes).map((lane, laneIndex) => {
     const baseContentH = laneBaseHeights[laneIndex] - laneTitleH;
-    let header = laneIndex === 0 ? extraTrack : 0;
+    let header = laneIndex === 0 ? topPitch : 0;
     let footer = 0;
     for (const group of groupsByLane.get(lane.id) || []) {
       const bounds = readableGroupBounds(workflow, group, colXs);
@@ -1385,9 +1399,10 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     groupHeaderHeights,
     groupFooterHeights,
     insetBottomTracks: Boolean(automatic && tracks && !layoutFeedback.grid && !layoutFeedback.wrap
-      && !layoutFeedback.channels && !workflow.meta?.viewBox && !workflow.groups?.length
-      && workflow.lanes.at(-1)?.variant !== 'exception'),
+      && !layoutFeedback.channels && !workflow.meta?.viewBox && !workflow.groups?.length),
     returnPitch,
+    topTracks,
+    topPitch,
     nodeOffsets,
     rowOffsets,
     stackExits,

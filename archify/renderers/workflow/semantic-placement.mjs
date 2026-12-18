@@ -213,6 +213,29 @@ function laneRevisits(mainPath, rowOf) {
   return visits;
 }
 
+// A retry back to an earlier stage, or a failure rising to a shared
+// terminal, can enclose a local skip in the first row. Only reserve an
+// unambiguous pair so the choice of tracks never depends on ID order.
+function nestedTopReturn(mainPath, edges, branchParents, incoming, outgoing, stepIndex, rowOf) {
+  const skips = [...branchParents].filter(([id, fork]) => rowOf(id) === 0 && rowOf(fork.id) === 0
+    && rowOf(mainPath[stepIndex.get(fork.id) + 1]) === 0
+    && outgoing.get(id).every(edge => edge.role === 'return'));
+  if (skips.length !== 1) return;
+  const [[side, fork]] = skips;
+  const earlier = id => rowOf(id) > 0 && stepIndex.get(id) < stepIndex.get(fork.id);
+  const returns = edges.filter(({ from, to, role }) => (
+    (role === 'return' && from === side && earlier(to))
+    || (role === 'error' && earlier(from) && rowOf(to) === 0 && !stepIndex.has(to)
+      && incoming.get(to).length > 1 && !outgoing.get(to).length)
+  ));
+  if (returns.length !== 1) return;
+  const [{ from, to }] = returns;
+  // Keep a shaft beside both main-path handoffs, even on packed ranks.
+  const lower = from === side ? to : from;
+  const turns = new Map([lower, fork.id].map(id => [id, mainPath[stepIndex.get(id) - 1]]));
+  return { from, to, entry: fork.id, side, turns };
+}
+
 // Order off-path nodes topologically so multi-step side branches always rank
 // after their predecessors, breaking ties among ready nodes by earliest spine
 // fork and canonical edge/node order so declaration order cannot shift columns.
@@ -352,6 +375,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
   const exceptionExits = new Set();
   const joinRanks = new Map();
   const beforeStep = new Map();
+  let nextInLane;
   let alignColumns = alignHandoffs;
   if (spine.size && !phases.length) {
     // When several branches end at the same recovery in their own
@@ -406,7 +430,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       // Place sibling recoveries before their join so a return cannot
       // cut across the next sibling's only downward approach. A shared
       // exit needs to follow the last of its inputs, not the first.
-      const nextInLane = recoveries.size ? laneRevisits(mainPath, rowOf) : undefined;
+      if (recoveries.size || (alignHandoffs && localForks.size)) nextInLane = laneRevisits(mainPath, rowOf);
       const returningExits = new Map();
       const lastLane = lanes.at(-1);
       const anchors = new Map();
@@ -482,8 +506,16 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         const descending = rowOf(next) > rowOf(join);
         if (enclosing) bottomBypass.outerJoin = join;
         else if (!shared) {
-          if (rowOf(spine.get(join).id) > rowOf(join)) continue;
           const forks = exits.map(id => anchors.get(id));
+          if (rowOf(spine.get(join).id) > rowOf(join)) {
+            // An upward join can take a pair of sibling returns above
+            // the last row. Keep the existing ranks for the main path.
+            if (forks.length === 2 && forks[0] === forks[1]) {
+              (joinProbe.siblingReturns ??= new Map()).set(join, exits);
+              joinProbe.used = true;
+            }
+            continue;
+          }
           const local = descending && forks.every(id => rowOf(id) === rowOf(join));
           if (!local && new Set(forks).size === exits.length) continue;
         }
@@ -551,6 +583,19 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         alignColumns = true;
       }
       reserveFinalJoin();
+      if (alignHandoffs && localForks.size && !joinProbe.rising) {
+        const arch = nestedTopReturn(mainPath, edges, branchParents, incoming, outgoing, stepIndex, rowOf);
+        if (arch) {
+          for (const id of arch.turns.keys()) splitHandoffs.add(id);
+          // Leave the first free slot to the inner skip. The shared
+          // terminal can be ready first in topological branch order.
+          if (arch.from !== arch.side) {
+            joinRanks.set(arch.to, { anchor: mainPath.findLast(id => rowOf(id) === 0), offset: 2 });
+          }
+          joinProbe.topBypass = arch;
+          joinProbe.used = true;
+        }
+      }
     }
     for (const [join, step] of spine) {
       if (joinProbe?.recoveryJoins?.has(join)) continue;
@@ -773,8 +818,16 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         target = Math.max(spine.has(id) ? end : start, ...incoming.get(id).map(from => columns.get(from) ?? start));
         const prior = spine.get(id);
         if ((branchParents.size || splitHandoffs.size) && prior && prior.lane !== node.lane) {
-          // Keep a side exit beside the fork when the path comes back.
-          if (localForks.has(prior.id)) next.set(prior.lane, columns.get(prior.id) + 2);
+          // An earlier alternative landing in the fork's lane gets first
+          // choice of the vacant columns. Leave room for the local exit
+          // too, before the main path returns and seals its approach.
+          if (localForks.has(prior.id)) {
+            const entry = alignHandoffs && nextInLane?.has(prior.id) && spine.get(prior.id);
+            const alternatives = entry && entry.lane !== prior.lane ? outgoing.get(entry.id).filter(({ to, role }) =>
+              role !== 'return' && branchParents.get(to) === entry && byId.get(to).lane === prior.lane && !columns.has(to)).length : 0;
+            if (alternatives) joinProbe.used = true;
+            next.set(prior.lane, columns.get(prior.id) + 2 + alternatives);
+          }
           if (splitHandoffs.has(id)) target = Math.max(target, columns.get(prior.id) + 1);
           // Leave a shaft beside the main path if a branch can occupy
           // the handoff column in an intervening lane.
