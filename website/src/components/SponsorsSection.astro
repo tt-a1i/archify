@@ -471,9 +471,10 @@ const matrixSponsors = sponsorsList.filter((sponsor) => sponsor.id !== 'modelfla
   .feature-foot {
     align-self: end;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    gap: 0.65rem 1rem;
     padding-top: 1.15rem;
     border-top: 1px solid var(--line);
   }
@@ -807,6 +808,11 @@ const matrixSponsors = sponsorsList.filter((sponsor) => sponsor.id !== 'modelfla
     }
     .feature-card {
       padding: 1.5rem 1.25rem 1.25rem;
+    }
+    .feature-foot {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.6rem;
     }
     .feature-top {
       margin-bottom: 1.5rem;
