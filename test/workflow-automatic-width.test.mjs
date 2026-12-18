@@ -809,16 +809,22 @@ test('a mixed exception footer encloses the incoming drop and the rising return 
   for (const label of labels) assert.ok(captionBounds(label).bottom <= bottom - 8);
 });
 
-test('two failures descend directly past a lower alternative and its shared output', () => {
+function lowerAlternative(caption) {
   const workflow = branchedPath(['in', 'in', 'run', 'run', 'run', 'out', 'ex', 'ex', 'out', 'ex', 'ex', 'ex'],
     6, [[2, 6], [2, 11], [2, 7], [7, 4], [7, 8], [3, 9], [4, 10], [4, 8]]);
   workflow.lanes.at(-1).variant = 'exception';
   for (const edge of workflow.edges.filter(e => ['n6', 'n9', 'n10', 'n11'].includes(e.to))) {
     Object.assign(edge, { role: 'error', variant: 'security' });
   }
-  workflow.edges.find(e => e.to === 'n11').label = 'restricted';
+  const sibling = workflow.edges.find(e => e.to === 'n11');
+  delete sibling.label;
+  Object.assign(sibling, caption);
   workflow.edges.find(e => e.to === 'n9').label = 'truncated';
-  const result = compileStableHandoffs(workflow);
+  return workflow;
+}
+
+test('two failures descend directly past a lower alternative and its shared output', () => {
+  const result = compileStableHandoffs(lowerAlternative({ label: 'restricted' }));
   assertInsideLanes(result);
   for (const target of ['n9', 'n10']) {
     const { points } = result.receipt.edges.find(e => e.to === target);
@@ -829,6 +835,14 @@ test('two failures descend directly past a lower alternative and its shared outp
   for (const border of laneFrames(result.svg).flatMap(f => [f.top, f.bottom])) {
     assert.ok(pill.top >= border + 8 || pill.bottom <= border - 8);
   }
+});
+
+test('a condition-only failure leaves the shorter send drop straight under the fork', () => {
+  const { receipt } = compileAligned(lowerAlternative({ condition: 'Validation failed' }));
+  const { points } = receipt.edges.find(e => e.to === 'n6');
+  assert.equal(points.length, 2);
+  assert.equal(points[0][0], points[1][0]);
+  assert.ok(receipt.labels.some(l => l.label === 'Validation failed'));
 });
 
 test('a first handoff clears the intervening upward exit inside the left wall', () => {

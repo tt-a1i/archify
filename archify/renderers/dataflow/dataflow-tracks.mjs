@@ -1,5 +1,5 @@
 import { anchor, polylinePath, polylineSegments as segmentsOf, segmentIntersectsRect, segmentRectClearanceWithin } from '../shared/geometry.mjs';
-import { captionRail, diagramAreaTop, layout, stageGap } from './dataflow-layout.mjs';
+import { captionRail, diagramAreaTop, flowStrokeWidth, layout, stageGap } from './dataflow-layout.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 
 export function bypassRail(start, end, side) {
@@ -140,6 +140,23 @@ export function fanDiagonal(flow, peers, boxes, flows) {
   return oppositeDiagonal(a, b, peers, boxes, flows, true);
 }
 
+export const elbow = points => points.length === 4 && points[1][0] === points[2][0];
+
+// A positive span is a shared shaft. At zero, two unrelated paths can
+// look joined at their corners without a proper crossing or shared run.
+export function turnOverlap(a, b, clearance = 4) {
+  if (!elbow(a) || !elbow(b) || Math.abs(a[1][0] - b[1][0]) >= clearance) return -Infinity;
+  return Math.min(Math.max(a[1][1], a[2][1]), Math.max(b[1][1], b[2][1]))
+    - Math.max(Math.min(a[1][1], a[2][1]), Math.min(b[1][1], b[2][1]));
+}
+
+// A crossover halo extends 2px beyond the stroke along the entire
+// connector. Keep the other shaft clear even for wider strokes.
+export function inletShaftClearance(flow, points, other, peer) {
+  const clearance = Math.max(6, (flowStrokeWidth(flow) + flowStrokeWidth(other)) / 2 + 2);
+  return turnOverlap(points, peer, clearance - 0.0001) > 0 ? clearance : 0;
+}
+
 // In a forward K2,2 either pair can become the diagonals after row
 // ordering. Consider the entire square, independent of the initial order.
 export function crossedFan({ boxes, crossedFlows, roundedDiagonals }, { stages, flows }) {
@@ -217,7 +234,7 @@ export function crossingChannel({ rowPlan, boxes, routes }, previous) {
 
 // Free the horizontal faces displaced by a diagonal between busy rows.
 // First restore four-turn bridges, then make room for detached captions.
-export function interRowChannels(dataflow, { routes, crossedFlows }, { detached, previous, stageOnly } = {}) {
+export function interRowChannels(dataflow, { routes, crossedFlows }, { detached, previous, stageOnly, inletPair } = {}) {
   const nodes = new Map(dataflow.nodes.map(node => [node.id, node]));
   const horizontal = new Map();
   const reserved = new Set();
@@ -231,7 +248,7 @@ export function interRowChannels(dataflow, { routes, crossedFlows }, { detached,
     }
     reserved.add(flow.from + '\0' + route.sides.fromSide);
     reserved.add(flow.to + '\0' + route.sides.toSide);
-    if (hasPinnedFlowGeometry(flow)) continue;
+    if (inletPair || hasPinnedFlowGeometry(flow)) continue;
     if (a.row !== b.row || a.stage === b.stage) continue;
     // A long bridge shares its facing ports with adjacent diagonals.
     // Only repair sibling crossings here. Other conflicts need the row search.
@@ -241,14 +258,17 @@ export function interRowChannels(dataflow, { routes, crossedFlows }, { detached,
     for (const id of [key(a, b), key(b, a)]) horizontal.set(id, Math.max(horizontal.get(id) ?? 0, route.bends));
   }
   const channels = new Map(previous);
-  for (const flow of routes.keys()) {
+  // A crowded inlet needs a channel even when both through lines
+  // are straight. Reserve the gap for one of its two diagonals.
+  for (const flow of inletPair ?? routes.keys()) {
     if (hasPinnedFlowGeometry(flow)) continue;
     const a = nodes.get(flow.from), b = nodes.get(flow.to);
     if (Math.abs(a.stage - b.stage) !== 1 || Math.abs(a.row - b.row) !== 1) continue;
     const sourceBends = horizontal.get(key(a, b)), targetBends = horizontal.get(key(b, a));
     if (detached) {
       if (sourceBends === undefined && targetBends === undefined) continue;
-    } else if (sourceBends === undefined || targetBends === undefined || Math.max(sourceBends, targetBends) < 4) continue;
+    } else if (!inletPair
+      && (sourceBends === undefined || targetBends === undefined || Math.max(sourceBends, targetBends) < 4)) continue;
     const fromSide = a.row < b.row ? 'bottom' : 'top';
     const toSide = a.row < b.row ? 'top' : 'bottom';
     const slots = [gap(a, b), a.id + '\0' + fromSide, b.id + '\0' + toSide];
@@ -398,7 +418,7 @@ export function separateElbows(routable, nodes, pathFor, pathCache, { clearance 
     const from = nodes.get(flow.from), to = nodes.get(flow.to);
     if (Math.abs(from.stage - to.stage) !== 1) continue;
     const points = pathFor(flow).points;
-    if (points.length !== 4 || points[1][0] !== points[2][0]) continue;
+    if (!elbow(points)) continue;
     const forward = from.stage < to.stage;
     const [west, east] = forward ? [from, to] : [to, from];
     const [left, right] = forward ? [points[0][1], points[3][1]] : [points[3][1], points[0][1]];

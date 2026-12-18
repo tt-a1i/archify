@@ -236,7 +236,7 @@ function completeScene(options, verified) {
     }
     // No clear bypass or usable channel. Give both automatic diagonals
     // the same crossover halos as an ordinary grid intersection.
-    if (before.renderRoundedCrossovers) {
+    if (before.renderRoundedCrossovers && !before.crowdedInlet) {
       const resolved = { ...scene, svg: before.renderRoundedCrossovers() };
       if (verified(resolved)) return resolved;
     }
@@ -755,7 +755,9 @@ function compileAtRows(input, geometry, compareRows = false) {
     capture.refit = (outside, { inletPair, ...extra } = {}) => {
       let initialPlan = portPlan;
       if (inletPair) {
-        const options = interRowChannels(dataflow, capture, { previous: portPlan.channels });
+        const options = interRowChannels(dataflow, capture, {
+          previous: portPlan.channels, inletPair: capture.crowdedInlet ? inletPair : undefined,
+        });
         const diagonal = inletPair.find(flow => options.has(flow) && !portPlan.channels?.has(flow));
         if (!diagonal) return;
         const channels = new Map(portPlan.channels).set(diagonal, options.get(diagonal));
