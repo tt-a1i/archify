@@ -21,7 +21,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ### Changed
 
-- **Automatic layout and routing overhaul across Architecture, Workflow, Dataflow, and sibling renderers (#1857–#1951).** Overhauled automatic layered layout, boundary framing, content-measured compact cards, planarized corridor routing, CJK wrapping, and verified one-turn repair across Architecture, Workflow, Dataflow, Sequence, Lifecycle, ERD, Class, Tree, and Timeline.
+- **Automatic layout and routing overhaul across Architecture, Workflow, Dataflow, and sibling renderers (#1857, #1859–#1862, #1864, #1869, #1876–#1951).** Overhauled automatic layered layout, boundary framing, content-measured compact cards, planarized corridor routing, CJK wrapping, and verified one-turn repair across Architecture, Workflow, Dataflow, Sequence, Lifecycle, ERD, Class, Tree, and Timeline.
 - **Calmer default ambient motion cadence (#1723).** Slowed default ambient motion cadence to 0.55× for calmer reading and recording.
 - **Release-time deterministic `archify.zip` packaging (#1755, #1949).** Stopped tracking root `archify.zip` in Git after `v3.3.5`; tagged releases build and verify two byte-identical archives on canonical Node `22.23.5` and attach the verified ZIP directly to GitHub Releases.
 - **Explainer and Story craft polish (#1716, #1717).** Refined Explainer typography across all four styles and upgraded Story callout cards, code highlighting, and playback controls.
@@ -37,11 +37,12 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 - **Browser lifecycle and cross-platform stability (#1960, #1693, #1569, #1709).** Extended `stopChromeProcess` `SIGKILL` reap wait and treated `ESRCH` as exited, disabled `AutofillAiWalletPrivatePasses` to prevent Windows account lockouts, guarded macOS Codex sandbox Chrome launches, and recognized legacy CDP `parentFrameId` fields.
 - **Explainer and embedded diagram fixes (#1669, #1708, #1818, #1819, #1833, #1724).** Scoped shared Explainer payloads to cited excerpts, restored readable `xychart` category labels, preserved reading order in multi-column measured board layouts, rejected assessment tags in comparison row labels, fixed embedded Lifecycle success/failure colors, and preserved Lifecycle group names through schema 3.
 - **Viewer readability, contrast, and layout clearance (#1559, #1572, #1662, #1763, #1768, #1800, #1871, #1875).** Improved Semantic Passport path readability, AA contrast for stage and lane headings, desktop title and dock clearance, Classic card contrast, and Lifecycle/Sequence initial framing.
-- **Workflow and Architecture diagnostics and label clearance (#1405, #1406, #1525, #1530, #1535, #1566, #1571, #1749–#1799).** Fixed reversed entry overlaps, isolated automatic `labelDx`/`labelDy` offsets, added automatic label sliding clearance, respected CLI `--quality` overrides during placement, fixed nested boundary insets, CJK punctuation label fitting, reciprocal route ordering, and `finalize --candidate-sha256` read-only advice.
+- **Workflow and Architecture diagnostics and label clearance (#1405, #1406, #1530, #1566, #1571, #1749, #1752, #1757, #1759–#1760, #1764–#1769, #1771, #1773–#1775, #1780, #1784, #1798–#1799).** Fixed reversed entry overlaps, isolated automatic `labelDx`/`labelDy` offsets, added automatic label sliding clearance, respected CLI `--quality` overrides during placement, fixed nested boundary insets, CJK punctuation label fitting, reciprocal route ordering, and `finalize --candidate-sha256` read-only advice.
+- **Class/ERD decimal canvas bounds and PR Story badge clearance (#1525, #1535).** Treated boxes flush with decimal canvas edges as inside the canvas for Class/ERD scene repairs and lifted labeled PR Story badges clear of node titles.
 
 ### Performance
 
-- **Faster CLI, renderers, Chrome pooling, and CI (#1725–#1747, #1861).** Inlined CLI stage execution, accelerated Architecture layout search, shared Chrome daemon/pooling across browser tests, added dependency-graph test caching and tiered PR CI, and sharded full regression and browser suites.
+- **Faster CLI, renderers, Chrome pooling, and CI (#1725–#1728, #1730–#1731, #1735–#1737, #1740–#1747, #1861).** Inlined CLI stage execution, accelerated Architecture layout search, shared Chrome daemon/pooling across browser tests, added dependency-graph test caching and tiered PR CI, and sharded full regression and browser suites.
 
 ## [3.3.5] — 2026-12-06
 
