@@ -98,7 +98,7 @@ const ACCEPTANCE = {
   'coupling/cycle': () => ['The modules no longer depend on each other in a cycle (re-analysis no longer reports this module cycle).'],
   'coupling/hub': (d) => [`Fan-in or fan-out of the module falls below the configured threshold (fan-in ${d.evidence.threshold.fanIn}, fan-out ${d.evidence.threshold.fanOut}), or the split is explained.`],
   'coupling/concentration': (d) => [concentrationAcceptance(d)],
-  'coupling/low-resolution': () => ['Re-analysis of the directory the imports are written against no longer reports unresolved internal imports, or the cited names are confirmed to be third-party.'],
+  'coupling/low-resolution': () => ['Re-analysis from the directory the import names start in (for `import app.core`, the one that holds `app/`), with the importing files still included, no longer reports unresolved internal imports, or the cited names are confirmed to be third-party.'],
   'architecture/boundary': (d) => [`No import from layer "${d.subject.boundary.from}" to layer "${d.subject.boundary.to}" remains.`],
   'coupling/internal-leak': (d) => [d.evidence.entries.length
     ? `No module outside ${d.subject.module} imports its internal files; they import ${d.evidence.entries.join(', ')} instead.`

@@ -203,6 +203,19 @@ print(json.dumps([os.path.relpath(m.__file__).replace(os.sep, '/') for m in [a, 
   assert.deepEqual(lowResolution(findings), []);
 });
 
+test('Python relative imports leave the directories above their own as scripts', (t) => {
+  const { facts } = analyze(t, {
+    'tools/redis.py': '', 'tools/run.py': 'import redis\n', 'tools/job/a.py': 'from .b import x\n', 'tools/job/b.py': 'x = 1\n',
+  });
+  assert.equal(facts.imports.find((item) => item.from === 'tools/run.py').to, 'tools/redis.py');
+});
+
+test('Python keeps a package a package when include leaves out its initializer', (t) => {
+  const { root } = analyze(t, { 'pkg/__init__.py': '', 'pkg/worker.py': 'import redis\n', 'pkg/redis.py': '' });
+  const { facts } = extractFacts(root, { language: 'py', config: { ...config, include: ['pkg/worker.py', 'pkg/redis.py'] } });
+  assert.deepEqual(facts.imports.map((edge) => [edge.from, edge.resolved]), [['pkg/worker.py', false]]);
+});
+
 test('Python sibling lookup keeps root, package, standard library and own-name imports as they were', (t) => {
   for (const [label, files, expected] of [
     ['the root wins over a sibling', { 'b.py': '', 'scripts/b.py': '', 'scripts/a.py': 'import b\n' }, 'b.py'],
@@ -232,6 +245,8 @@ test('Python directories the tree imports as packages get no sibling lookup', (t
     ['a relative import inside it', { 'adapters/redis.py': 'from .cache import C\n', 'adapters/cache.py': 'import redis\nC = 1\n' }, 'adapters/cache.py'],
     ['an import of a directory below it', { 'main.py': 'import svc.adapters.cache\n', 'svc/adapters/cache.py': '', 'svc/redis.py': '', 'svc/tool.py': 'import redis\n' }, 'svc/tool.py'],
     ['a two-dot relative import', { 'adapters/sub/mod.py': 'from .. import base\n', 'adapters/base.py': '', 'adapters/redis.py': '', 'adapters/cache.py': 'import redis\n' }, 'adapters/cache.py'],
+    ['a relative import of a module below it', { 'ns/start.py': 'from .sub import worker\n', 'ns/sub/worker.py': 'import redis\n', 'ns/sub/redis.py': '' }, 'ns/sub/worker.py'],
+    ['a relative import of the directory below it', { 'ns/start.py': 'from . import sub\n', 'ns/sub/worker.py': 'import redis\n', 'ns/sub/redis.py': '' }, 'ns/sub/worker.py'],
     ['an import of the directory by name', { 'main.py': 'from libs import adapters\n', 'libs/adapters/redis.py': '', 'libs/adapters/cache.py': 'import redis\n' }, 'libs/adapters/cache.py'],
   ]) {
     const { facts, cycles } = analyze(t, files);
@@ -262,7 +277,9 @@ test('Python warns instead of passing clean when imports name tree files the sea
     { file: 'services/api/jobs/run.py', line: 2, specifier: 'app.store' },
   ]);
   assert.deepEqual([finding.evidence.resolved, finding.evidence.unresolved, finding.evidence.share], [0, 2, 1]);
-  assert.deepEqual(finding.evidenceDigest?.files, ['services/api/jobs/run.py']);
+  // The files the names point to are evidence too.
+  assert.deepEqual(finding.evidence.providers, ['services/api/app/core.py', 'services/api/app/store.py']);
+  assert.deepEqual(finding.evidenceDigest?.files, [...finding.evidence.providers, 'services/api/jobs/run.py']);
 
   const listed = buildAtlas({ graph, facts, findings: findings.diagnostics }).findings.find((f) => f.id === finding.id);
   assert.equal(listed.title, 'Unresolved internal imports · 2');
@@ -286,6 +303,28 @@ test('Python low-resolution warning counts a submodule named only by `from pkg i
     'jobs/run.py': 'from shared import left\nfrom shared import right\n',
   });
   assert.equal(lowResolution(findings)[0]?.evidence.unresolved, 2);
+  // Two modules, although the imports that name them overlap.
+  const overlapping = analyze(t, {
+    'libs/shared/left.py': '', 'libs/shared/right.py': '',
+    'jobs/run.py': 'from shared import left, right\nfrom shared import left\n',
+  }).findings;
+  assert.equal(lowResolution(overlapping)[0]?.evidence.unresolved, 2);
+});
+
+test('Python low-resolution evidence changes when a new file makes another import suspect', (t) => {
+  const files = { 'libs/helpers.py': '', 'libs/extra.py': '', 'jobs/run.py': 'import helpers\nimport extra\nimport util\n' };
+  const [before] = lowResolution(analyze(t, files).findings);
+  const [after] = lowResolution(analyze(t, { ...files, 'libs/util.py': '' }).findings);
+  assert.deepEqual([before.evidence.unresolved, after.evidence.unresolved, after.id === before.id], [2, 3, true]);
+  assert.notEqual(after.evidenceDigest.sha256, before.evidenceDigest.sha256);
+});
+
+test('Python low-resolution warning treats a directory as a package when include leaves out its initializer', (t) => {
+  const { root } = analyze(t, {
+    'app/__init__.py': '', 'app/redis.py': '', 'app/kafka.py': '', 'run.py': 'import redis\nimport kafka\n',
+  });
+  const { facts, config: used } = extractFacts(root, { language: 'py', config: { ...config, include: ['app/redis.py', 'app/kafka.py', 'run.py'] } });
+  assert.deepEqual(lowResolution(evaluate(buildModuleGraph(facts, used), {}, facts)), []);
 });
 
 test('Python low-resolution warning ignores third-party, standard-library and package-internal names', (t) => {
@@ -296,6 +335,11 @@ test('Python low-resolution warning ignores third-party, standard-library and pa
       'app/__init__.py': '', 'app/adapters/__init__.py': '', 'app/adapters/redis.py': '', 'app/adapters/kafka.py': '',
       'one.py': 'import redis\n', 'two.py': 'import kafka\n',
     }],
+    ['a wrapper below a package, in a directory without __init__.py', {
+      'app/__init__.py': '', 'app/adapters/redis.py': '', 'app/adapters/kafka.py': '', 'run.py': 'import redis\nimport kafka\n',
+    }],
+    ['one file named two ways', { 'deep/libs/helpers.py': '', 'jobs/run.py': 'import helpers\nimport libs.helpers\n' }],
+    ['one name that two files provide to each other', { 'a/helpers.py': 'import helpers\n', 'b/helpers.py': 'import helpers\n' }],
     ['files that share the name they import', { 'adapters/redis.py': 'import redis\n', 'adapters/kafka.py': 'import kafka\n' }],
     ['a single coincidence', { 'libs/helpers.py': '', 'jobs/run.py': 'import helpers\n' }],
     ['one name that collides, imported twice', { 'ci/plugins/yaml.py': '', 'a.py': 'import yaml\n', 'b.py': 'from yaml import safe_load\n' }],

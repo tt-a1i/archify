@@ -446,7 +446,7 @@
       : f.code === 'coupling/cycle' ? tr("Check which shared responsibility links these modules. A module cycle does not establish a file-level failure.")
       : f.code === 'architecture/boundary' ? tr("Check what the cited imports need from the other layer: move it behind an interface in an allowed layer, or update the rule if this dependency is intended.")
       : f.code === 'coupling/internal-leak' ? tr("List what the cited imports use, export it from one entry file of the module, and point the imports there. If deep imports are the convention here, declare the entry files in the analysis config instead.")
-      : f.code === 'coupling/low-resolution' ? tr("Find the directory the cited imports are written against and analyze that directory. Until then, read an otherwise clean result as incomplete.")
+      : f.code === 'coupling/low-resolution' ? tr("Find the directory the cited import names start in and analyze that directory. Until then, read an otherwise clean result as incomplete.")
       : f.code === 'complexity/function' ? tr("Start at the deepest nested block: extract it into a named helper, or return early for edge cases. Make sure the current behavior is covered by tests before restructuring.")
       : f.code === 'redundancy/duplicate-block' ? tr("Compare both uses and their callers. Share the code only when their behavior should change together.")
       : tr("Review the evidence and assumptions before changing code.");
