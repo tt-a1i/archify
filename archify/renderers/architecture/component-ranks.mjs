@@ -310,11 +310,20 @@ export function flowFrameRanks(graph, cols) {
   if (frames.length < 3 || frames.some(row => row.length > cols)) return;
   const loose = graph.nodes.filter(n => !n.frame).sort(byExternalInputs);
   const lanes = Array.from({ length: cols }, (_, i) => i);
+  const frameIndex = new Map(frames.map((row, i) => [row[0].frame, i]));
+  const relayRows = new Set();
+  for (const n of loose) {
+    const down = n.out.map(p => frameIndex.get(p.frame)).filter(i => i !== undefined);
+    if (!down.length) continue;
+    const target = Math.min(...down);
+    if (n.in.some(p => { const u = frameIndex.get(p.frame); return u !== undefined && u < target; })) {
+      relayRows.add(target);
+    }
+  }
   const bands = [], free = [];
   let y = 0, previous;
   for (const [i, row] of frames.entries()) {
-    if (i && loose.some(n => n.out.some(p => row.includes(p))
-        && n.in.some(p => p.frame && p.frame !== row[0].frame))) {
+    if (i && relayRows.has(i)) {
       free.push(...cells([], lanes, 1, y++));
     }
     // When two sibling sink frames need interleaved inputs, the later
@@ -351,9 +360,9 @@ export function throughFrameRanks(graph) {
     const path = [start];
     while (path.length < height) {
       const next = main.filter(e => e.a === path.at(-1));
-      if (next.length !== 1) break;
+      if (!next.length || next.some(e => e.b !== next[0].b)) break;
       const node = next[0].b;
-      if (node.frame || main.some(e => e.b === node && e !== next[0])) break;
+      if (node.frame || path.includes(node) || main.some(e => e.b === node && e.a !== next[0].a)) break;
       path.push(node);
     }
     return path;
