@@ -6,6 +6,10 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 > Development identity: `v3.4.1-dev.1`. Not a stable release.
 
+### Fixed
+
+- **Code Analysis Python imports (#1889).** A script's imports of sibling `.py` files and regular packages in its own directory now resolve instead of counting as third-party, unless the script is inside a package or the tree also imports its directory as one. A new `coupling/low-resolution` warning reports when imports name files in the tree that the search paths do not reach, instead of passing clean. `check` can newly fail on it, and results are not comparable with earlier Python runs.
+
 ## [3.4.0] — 2026-12-19
 
 ### Added

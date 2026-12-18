@@ -143,6 +143,7 @@ function title(f, labelOf) {
   if (f.code === 'coupling/hub' && s.module) return `Hub · ${labelOf(s.module)}`;
   if (f.code === 'coupling/concentration') return s.file ? `Large file · ${s.file.split('/').pop()}` : `Concentration · ${labelOf(s.module)}`;
   if (f.code === 'coupling/internal-leak' && s.module) return `Internal imports · ${labelOf(s.module)}`;
+  if (f.code === 'coupling/low-resolution') return `Unresolved internal imports · ${f.evidence?.unresolved}`;
   if (f.code === 'architecture/boundary' && s.boundary) return `${s.boundary.from} → ${s.boundary.to}`;
   return f.code;
 }

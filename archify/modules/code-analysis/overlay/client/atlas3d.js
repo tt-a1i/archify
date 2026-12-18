@@ -27,7 +27,7 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ZH = { file: ' 个文件', module: ' 个模块', function: ' 个函数', line: ' 行', import: ' 条导入', branch: ' 条分枝', thread: ' 条连线', 'more function': ' 个其他函数' };
   const plural = (n, one, many) => (ui.locale === 'zh-CN' ? fmt(n) + (ZH[one] || ' ' + one) : `${fmt(n)} ${n === 1 ? one : many || `${one}s`}`);
-  const NAMES = { 'complexity/function': tr('Complex functions'), 'coupling/import-cycle': tr('Import cycles'), 'coupling/cycle': tr('Module cycles'), 'coupling/hub': tr('Hub modules'), 'coupling/concentration': tr('Concentration'), 'coupling/internal-leak': tr('Internal imports'), 'architecture/boundary': tr('Boundary violations'), 'redundancy/duplicate-block': tr('Duplicate code') };
+  const NAMES = { 'complexity/function': tr('Complex functions'), 'coupling/import-cycle': tr('Import cycles'), 'coupling/cycle': tr('Module cycles'), 'coupling/hub': tr('Hub modules'), 'coupling/concentration': tr('Concentration'), 'coupling/internal-leak': tr('Internal imports'), 'coupling/low-resolution': tr('Unresolved internal imports'), 'architecture/boundary': tr('Boundary violations'), 'redundancy/duplicate-block': tr('Duplicate code') };
 
   function loadThree() {
     if (window.THREE) return window.THREE;

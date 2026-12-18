@@ -7,12 +7,13 @@ import * as importCycle from './coupling/import-cycle.mjs';
 import * as cycle from './coupling/cycle.mjs';
 import * as hub from './coupling/hub.mjs';
 import * as internalLeak from './coupling/internal-leak.mjs';
+import * as lowResolution from './coupling/low-resolution.mjs';
 import * as concentration from './coupling/concentration.mjs';
 import * as boundary from './architecture/boundary.mjs';
 import * as complexity from './complexity/function.mjs';
 import * as duplicate from './redundancy/duplicate-block.mjs';
 
-export const RULES = [importCycle, cycle, hub, concentration, internalLeak, boundary, complexity, duplicate];
+export const RULES = [importCycle, cycle, hub, concentration, internalLeak, lowResolution, boundary, complexity, duplicate];
 
 // evaluate/index.mjs runs the duplicate scan once for this rule and pins its ranges.
 export { duplicate as duplicateBlock };

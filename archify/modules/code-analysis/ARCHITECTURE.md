@@ -123,7 +123,7 @@ Source references with line numbers show a nine-line context window and highligh
 - `extract/shared/`: file walking, file roles and Git metadata for the adapters. Its `diagnostics`, `glob`, `source-range`, `schema` and `semantics` files only re-export `core/` and `schemas/` so adapters keep one local import path.
 - `graphs/`: module grouping and dependency aggregation.
 - `evaluate/rules/index.mjs`: the rule registry; a new rule is its own file plus one line here.
-- `evaluate/rules/coupling/`: import-cycle, module-cycle, hub, concentration and internal-leak rules. Cycles are errors; see [Severity levels](docs/USAGE.md#severity-levels).
+- `evaluate/rules/coupling/`: import-cycle, module-cycle, hub, concentration, internal-leak and low-resolution rules. Cycles are errors; see [Severity levels](docs/USAGE.md#severity-levels).
 - `evaluate/rules/architecture/`: opt-in layer boundary rules declared in the config.
 - `evaluate/rules/complexity/`: shared function complexity and nesting thresholds; measurements come from each language extractor.
 - `evaluate/rules/redundancy/`: the duplicate rule and its optional jscpd runner. `evaluate/` does not import `lib/`; the previous `lib/duplicates.mjs` entrypoint remains a compatibility re-export.

@@ -313,6 +313,14 @@ Imports within one module, test and generated files, and modules under a `vendor
 
 In the Atlas, focusing any module marks the files other modules import, whether or not the rule fired; see [Atlas view](#atlas-view).
 
+## Unresolved internal imports
+
+For Python, `coupling/low-resolution` (warning) reports when imports name files in the analyzed tree that the search paths do not reach, typically because the code is written to run from a directory below the one analyzed. (A sibling `.py` file or regular package in a script's own directory does resolve, unless the script is inside a package or the tree also imports its directory as one.) Those imports are counted as third-party, so the dependencies, and every finding that needs them, are missing. The rule fires when at least two imports, naming at least two different modules, and at least half of all internal-looking ones, are in that state.
+
+Analyze the directory the cited import names start in: for `import app.core`, the one that holds `app/`, keeping the importing files included. If the names really are third-party packages, add `"coupling/low-resolution"` to `ignore`. A baseline entry also silences it, but like other findings it reopens when a cited importing file, or a file those names point to, changes, and when another such file appears. Standard library names, modules that only sit inside a package, and test and generated files are not counted.
+
+The warning is a heuristic and stays quiet for some unresolved layouts: a single unresolved import, many imports of one and the same module, less than half of the internal-looking imports unresolved, a directory without `__init__.py` imported by its own name, and names that a `sys.path` change takes from inside a package.
+
 ## Function complexity
 
 Every Python and JS/TS function is measured the same way. **Cyclomatic complexity** is 1 plus one for each decision point:

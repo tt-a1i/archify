@@ -14,6 +14,9 @@ import { schemaErrors } from '../extract/shared/schema.mjs';
 import { evaluateGraph, extractFacts } from '../lib/analysis.mjs';
 import { DiagnosticError } from '../extract/shared/diagnostics.mjs';
 import { runPythonFixture as python } from './helpers.mjs';
+import { runCheck } from '../bin/check.mjs';
+import { buildAtlas } from '../overlay/atlas.mjs';
+import { buildTask, renderTaskMarkdown } from '../lib/task.mjs';
 
 const config = JSON.parse(fs.readFileSync(new URL('../config/defaults.json', import.meta.url)));
 
@@ -171,6 +174,203 @@ test('Python keeps imports and function measurements inside long arithmetic expr
   ]);
   assert.equal(facts.functions.find((fn) => fn.qualname === 'total').complexity, 2);
   assert.ok(facts.imports.some((edge) => edge.from === 'caller.py' && edge.to === 'formula.py'));
+});
+
+test('Python scripts resolve sibling imports from their own directory', (t) => {
+  const { root, facts, findings } = analyze(t, {
+    'scripts/b.py': 'def f():\n    return 1\n',
+    'scripts/a.py': 'from b import f\nf()\n',
+    'scripts/c.py': 'import a\nfrom helpers import io\nimport helpers.absent\n',
+    'scripts/helpers/__init__.py': '', 'scripts/helpers/io.py': '',
+  });
+  // Running a script puts its own directory first on sys.path.
+  const actual = python(root, `import sys, os, json
+sys.path.insert(0, os.path.join(os.getcwd(), 'scripts'))
+import a, b
+from helpers import io
+print(json.dumps([os.path.relpath(m.__file__).replace(os.sep, '/') for m in [a, b, io]]))`);
+  assert.equal(actual.status, 0, actual.stderr);
+  assert.deepEqual(JSON.parse(actual.stdout), ['scripts/a.py', 'scripts/b.py', 'scripts/helpers/io.py']);
+  const edges = facts.imports.filter((edge) => !edge.implicit).map((edge) => [edge.from, edge.specifier, edge.to ?? null]);
+  assert.deepEqual(edges, [
+    ['scripts/a.py', 'b', 'scripts/b.py'],
+    ['scripts/c.py', 'a', 'scripts/a.py'],
+    ['scripts/c.py', 'helpers.io', 'scripts/helpers/io.py'],
+    ['scripts/c.py', 'helpers.absent', null],
+  ]);
+  assert.deepEqual(facts.unresolved, { external: 0, outside: 0, unknown: 1, opaque: 0 });
+  assert.equal(facts.calls.find((call) => call.file === 'scripts/a.py')?.target?.file, 'scripts/b.py');
+  assert.deepEqual(lowResolution(findings), []);
+});
+
+test('Python relative imports leave the directories above their own as scripts', (t) => {
+  const { facts } = analyze(t, {
+    'tools/redis.py': '', 'tools/run.py': 'import redis\n', 'tools/job/a.py': 'from .b import x\n', 'tools/job/b.py': 'x = 1\n',
+  });
+  assert.equal(facts.imports.find((item) => item.from === 'tools/run.py').to, 'tools/redis.py');
+  // The same holds in the other search root's portion of the package.
+  const split = analyze(t, {
+    'a/b/start.py': 'from .y import v\n', 'src/a/b/y.py': 'v = 1\n', 'src/a/redis.py': '', 'src/a/run.py': 'import redis\n',
+  }).facts;
+  assert.equal(split.imports.find((item) => item.from === 'src/a/run.py').to, 'src/a/redis.py');
+});
+
+test('Python keeps a package a package when include leaves out its initializer', (t) => {
+  const { root } = analyze(t, { 'pkg/__init__.py': '', 'pkg/worker.py': 'import redis\n', 'pkg/redis.py': '' });
+  const { facts } = extractFacts(root, { language: 'py', config: { ...config, include: ['pkg/worker.py', 'pkg/redis.py'] } });
+  assert.deepEqual(facts.imports.map((edge) => [edge.from, edge.resolved]), [['pkg/worker.py', false]]);
+});
+
+test('Python sibling lookup keeps root, package, standard library and own-name imports as they were', (t) => {
+  for (const [label, files, expected] of [
+    ['the root wins over a sibling', { 'b.py': '', 'scripts/b.py': '', 'scripts/a.py': 'import b\n' }, 'b.py'],
+    ['src/ wins over a sibling', { 'src/b.py': '', 'scripts/b.py': '', 'scripts/a.py': 'import b\n' }, 'src/b.py'],
+    ['a regular package has no implicit relative import', { 'tools/pkg/__init__.py': '', 'tools/pkg/b.py': '', 'tools/pkg/a.py': 'import b\n' }, null],
+    ['a standard library name stays external', { 'scripts/logging.py': '', 'scripts/a.py': 'import logging\n' }, null],
+    ['a file does not import itself', { 'adapters/redis.py': 'import redis\n' }, null],
+    ['a directory above the importer is not searched', { 'tools/b.py': '', 'tools/jobs/a.py': 'import b\n' }, null],
+    ['a regular package further up also disables the lookup', { 'pkg/__init__.py': '', 'pkg/sub/b.py': '', 'pkg/sub/a.py': 'import b\n' }, null],
+    ['an analyzed root that is a package disables the lookup', { '__init__.py': '', 'tools/b.py': '', 'tools/a.py': 'import b\n' }, null],
+    // An installed module or regular package beats a directory without __init__.py, so it proves nothing.
+    ['a directory without __init__.py beside the script stays external', { 'scripts/docker/build.py': '', 'scripts/gen.py': 'import docker\n' }, null],
+    ['nor does it take `from name import file`', { 'scripts/yaml/loader.py': '', 'scripts/run.py': 'from yaml import loader\n' }, null],
+  ]) {
+    const { facts } = analyze(t, files);
+    const edge = facts.imports.find((item) => item.kind === 'static' && !item.implicit);
+    assert.equal(edge.to ?? null, expected, label);
+    assert.equal(facts.unresolved.external, expected ? 0 : 1, label);
+  }
+});
+
+test('Python directories the tree imports as packages get no sibling lookup', (t) => {
+  for (const [label, files, importer] of [
+    ['a root import of a module in it', { 'adapters/redis.py': 'from adapters.cache import C\n', 'adapters/cache.py': 'import redis\nC = 1\n' }, 'adapters/cache.py'],
+    ['a root import of the directory', { 'main.py': 'from adapters import cache\n', 'adapters/redis.py': '', 'adapters/cache.py': 'import redis\n' }, 'adapters/cache.py'],
+    ['a src/ import', { 'main.py': 'import adapters.cache\n', 'src/adapters/redis.py': '', 'src/adapters/cache.py': 'import redis\n' }, 'src/adapters/cache.py'],
+    ['a relative import inside it', { 'adapters/redis.py': 'from .cache import C\n', 'adapters/cache.py': 'import redis\nC = 1\n' }, 'adapters/cache.py'],
+    ['an import of a directory below it', { 'main.py': 'import svc.adapters.cache\n', 'svc/adapters/cache.py': '', 'svc/redis.py': '', 'svc/tool.py': 'import redis\n' }, 'svc/tool.py'],
+    ['a two-dot relative import', { 'adapters/sub/mod.py': 'from .. import base\n', 'adapters/base.py': '', 'adapters/redis.py': '', 'adapters/cache.py': 'import redis\n' }, 'adapters/cache.py'],
+    ['a two-dot relative import of a name no file provides', { 'adapters/sub/mod.py': 'from .. import VERSION\n', 'adapters/redis.py': '', 'adapters/cache.py': 'import redis\n' }, 'adapters/cache.py'],
+    ['a relative import of a module below it', { 'ns/start.py': 'from .sub import worker\n', 'ns/sub/worker.py': 'import redis\n', 'ns/sub/redis.py': '' }, 'ns/sub/worker.py'],
+    ['a relative import of the directory below it', { 'ns/start.py': 'from . import sub\n', 'ns/sub/worker.py': 'import redis\n', 'ns/sub/redis.py': '' }, 'ns/sub/worker.py'],
+    ['a relative import of a module in its src/ portion', { 'ns/a.py': 'from .y import v\n', 'src/ns/y.py': 'import redis\nv = 1\n', 'src/ns/redis.py': '' }, 'src/ns/y.py'],
+    ['a relative import by name from its src/ portion', { 'ns/a.py': 'from . import y\n', 'src/ns/y.py': 'import redis\n', 'src/ns/redis.py': '' }, 'src/ns/y.py'],
+    ['an import of the directory by name', { 'main.py': 'from libs import adapters\n', 'libs/adapters/redis.py': '', 'libs/adapters/cache.py': 'import redis\n' }, 'libs/adapters/cache.py'],
+  ]) {
+    const { facts, cycles } = analyze(t, files);
+    assert.equal(facts.imports.find((item) => item.from === importer && item.specifier === 'redis')?.resolved, false, label);
+    assert.deepEqual(cycles, [], label);
+  }
+  // Call targets use the same lookup, both for `module.name()` and for an imported name.
+  const { facts } = analyze(t, {
+    'main.py': 'import adapters.cache\n', 'adapters/redis.py': 'def connect():\n    return 1\n',
+    'adapters/cache.py': 'import redis\nfrom redis import connect\nredis.connect()\nconnect()\n',
+  });
+  const calls = facts.calls.filter((call) => call.file === 'adapters/cache.py');
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map((call) => call.target?.file ?? null), [null, null]);
+});
+
+const lowResolution = (findings) => findings.diagnostics.filter((f) => f.code === 'coupling/low-resolution');
+
+test('Python warns instead of passing clean when imports name tree files the search paths miss', async (t) => {
+  const { root, facts, graph, findings } = analyze(t, {
+    'services/api/app/__init__.py': '', 'services/api/app/core.py': 'value = 1', 'services/api/app/store.py': '',
+    'services/api/jobs/run.py': 'from app.core import value\nimport app.store\n',
+  });
+  const [finding] = lowResolution(findings);
+  assert.equal(finding?.severity, 'warning');
+  assert.deepEqual(finding.evidence.imports, [
+    { file: 'services/api/jobs/run.py', line: 1, specifier: 'app.core' },
+    { file: 'services/api/jobs/run.py', line: 2, specifier: 'app.store' },
+  ]);
+  assert.deepEqual([finding.evidence.resolved, finding.evidence.unresolved, finding.evidence.share], [0, 2, 1]);
+  // The files the names point to are evidence too.
+  assert.deepEqual(finding.evidence.providers, ['services/api/app/core.py', 'services/api/app/store.py']);
+  assert.deepEqual(finding.evidenceDigest?.files, [...finding.evidence.providers, 'services/api/jobs/run.py']);
+
+  const listed = buildAtlas({ graph, facts, findings: findings.diagnostics }).findings.find((f) => f.id === finding.id);
+  assert.equal(listed.title, 'Unresolved internal imports · 2');
+
+  const check = await runCheck([root, '--language', 'py']);
+  assert.equal(check.exitCode, 1);
+  assert.deepEqual(check.receipt.gate.failing.map((f) => [f.code, f.where]), [['coupling/low-resolution', 'services/api/jobs/run.py:1']]);
+
+  const task = buildTask({ findings, facts, ids: [finding.id] });
+  assert.equal(task.title, 'Find where the unresolved internal imports point');
+  assert.deepEqual(task.locations.map((l) => [l.file, l.startLine, l.note]), [
+    ['services/api/jobs/run.py', 1, 'imports app.core (unresolved)'],
+    ['services/api/jobs/run.py', 2, 'imports app.store (unresolved)'],
+  ]);
+  assert.match(renderTaskMarkdown(task), /Internal dependencies are missing from the analysis/);
+});
+
+test('Python low-resolution warning counts a submodule named only by `from pkg import sub`', (t) => {
+  const { findings } = analyze(t, {
+    'libs/shared/left.py': '', 'libs/shared/right.py': '',
+    'jobs/run.py': 'from shared import left\nfrom shared import right\n',
+  });
+  assert.equal(lowResolution(findings)[0]?.evidence.unresolved, 2);
+  // Two modules, although the imports that name them overlap.
+  const overlapping = analyze(t, {
+    'libs/shared/left.py': '', 'libs/shared/right.py': '',
+    'jobs/run.py': 'from shared import left, right\nfrom shared import left\n',
+  }).findings;
+  assert.equal(lowResolution(overlapping)[0]?.evidence.unresolved, 2);
+});
+
+test('Python low-resolution evidence changes when a new file makes another import suspect', (t) => {
+  const files = { 'libs/helpers.py': '', 'libs/extra.py': '', 'jobs/run.py': 'import helpers\nimport extra\nimport util\n' };
+  const [before] = lowResolution(analyze(t, files).findings);
+  const [after] = lowResolution(analyze(t, { ...files, 'libs/util.py': '' }).findings);
+  assert.deepEqual([before.evidence.unresolved, after.evidence.unresolved, after.id === before.id], [2, 3, true]);
+  assert.notEqual(after.evidenceDigest.sha256, before.evidenceDigest.sha256);
+});
+
+test('Python low-resolution warning treats a directory as a package when include leaves out its initializer', (t) => {
+  const { root } = analyze(t, {
+    'app/__init__.py': '', 'app/redis.py': '', 'app/kafka.py': '', 'run.py': 'import redis\nimport kafka\n',
+  });
+  const { facts, config: used } = extractFacts(root, { language: 'py', config: { ...config, include: ['app/redis.py', 'app/kafka.py', 'run.py'] } });
+  assert.deepEqual(lowResolution(evaluate(buildModuleGraph(facts, used), {}, facts)), []);
+});
+
+test('Python low-resolution warning ignores third-party, standard-library and package-internal names', (t) => {
+  for (const [label, files] of [
+    ['nothing in the tree has the name', { 'app.py': 'import requests\nimport numpy\n' }],
+    ['standard library names', { 'tools/logging.py': '', 'tools/json.py': '', 'app.py': 'import logging\nimport json\n' }],
+    ['a wrapper inside a package', {
+      'app/__init__.py': '', 'app/adapters/__init__.py': '', 'app/adapters/redis.py': '', 'app/adapters/kafka.py': '',
+      'one.py': 'import redis\n', 'two.py': 'import kafka\n',
+    }],
+    ['a wrapper below a package, in a directory without __init__.py', {
+      'app/__init__.py': '', 'app/adapters/redis.py': '', 'app/adapters/kafka.py': '', 'run.py': 'import redis\nimport kafka\n',
+    }],
+    ['one file named two ways', { 'deep/libs/helpers.py': '', 'jobs/run.py': 'import helpers\nimport libs.helpers\n' }],
+    ['one name that two files provide to each other', { 'a/helpers.py': 'import helpers\n', 'b/helpers.py': 'import helpers\n' }],
+    ['files that share the name they import', { 'adapters/redis.py': 'import redis\n', 'adapters/kafka.py': 'import kafka\n' }],
+    ['a single coincidence', { 'libs/helpers.py': '', 'jobs/run.py': 'import helpers\n' }],
+    ['one name that collides, imported twice', { 'ci/plugins/yaml.py': '', 'a.py': 'import yaml\n', 'b.py': 'from yaml import safe_load\n' }],
+    ['one statement naming two files', { 'libs/shared/left.py': '', 'libs/shared/right.py': '', 'jobs/run.py': 'from shared import left, right\n' }],
+    ['names that only test files provide', { 'tests/fixtures/flask.py': '', 'tests/fixtures/redis.py': '', 'a.py': 'import flask\n', 'b.py': 'import redis\n' }],
+    ['mostly resolved', {
+      'a.py': '', 'b.py': '', 'c.py': '', 'libs/helpers.py': '', 'libs/extra.py': '',
+      'jobs/run.py': 'import a\nimport b\nimport c\nimport helpers\nimport extra\n',
+    }],
+    ['importers outside the module graph', { 'libs/helpers.py': '', 'libs/extra.py': '', 'tests/test_run.py': 'import helpers\nimport extra\n' }],
+  ]) assert.deepEqual(lowResolution(analyze(t, files).findings), [], label);
+  const ts = analyze(t, { 'a.ts': '' }, 'ts').findings;
+  assert.ok(!ts.rules.includes('coupling/low-resolution'), 'the rule is not run, so not reported clean, outside Python');
+});
+
+test('Python low-resolution warning fires at exactly half, not counting package initializers', (t) => {
+  const { facts, findings } = analyze(t, {
+    'a.py': '', 'pkg/__init__.py': '', 'pkg/mod.py': '', 'libs/helpers.py': '', 'libs/extra.py': '',
+    'jobs/run.py': 'import a\nimport pkg.mod\nimport helpers\nimport extra\n',
+  });
+  assert.ok(facts.imports.some((edge) => edge.implicit), 'the fixture needs an initializer edge');
+  const [finding] = lowResolution(findings);
+  assert.deepEqual([finding?.evidence.resolved, finding?.evidence.unresolved, finding?.evidence.share], [2, 2, 0.5]);
 });
 
 test('Python TYPE_CHECKING aliases stay as structural edges, never runtime-cycle errors', (t) => {
