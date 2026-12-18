@@ -127,7 +127,7 @@ function gridSvg(nodes, edges, stages = ['Input', 'Transform', 'Output'], verify
   const dataflow = {
     schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Grid', output: 'grid.html' },
     stages: stages.map(label => ({ label })),
-    nodes: nodes.map(([id, stage, row, sublabel]) => ({ id, stage, row, type: 'backend', label: id, sublabel })),
+    nodes: nodes.map(([id, stage, row, sublabel, label = id]) => ({ id, stage, row, type: 'backend', label, sublabel })),
     flows: edges.map(([from, to, label, pins], i) => ({ id: 'f' + i, from, to, label, ...pins })),
   };
   const original = structuredClone(dataflow);
@@ -539,9 +539,9 @@ test('a rounded inlet diagonal can bypass a crossing with a return flow', () => 
   assert.equal(checkRenderOutputHtml(svg).composition.metrics.properCrossings, 0);
 });
 
-function inletWithSkips(sublabels, width, skips = ['A']) {
+function inletWithSkips(sublabels, width, skips = [['A', 'G']]) {
   const columns = [['A', 'B'], ['C', 'D', 'X'], ['E'], ['G']];
-  const links = [['A', 'C'], ['A', 'D'], ['B', 'C'], ['B', 'D'], ...skips.map(id => [id, 'G'])];
+  const links = [['A', 'C'], ['A', 'D'], ['B', 'C'], ['B', 'D'], ...skips];
   return {
     meta: { title: 'Records', output: 'records.html' },
     stages: ['Input', 'Process', 'Store', 'Output'].map(label => ({ label })),
@@ -552,7 +552,16 @@ function inletWithSkips(sublabels, width, skips = ['A']) {
   };
 }
 
-const sharedSkipInlet = () => inletWithSkips({ C: attachmentText, D: attachmentText }, 6, ['A', 'B']);
+const sharedSkipInlet = () => inletWithSkips({ C: attachmentText, D: attachmentText }, 6, [['A', 'G'], ['B', 'G']]);
+
+test('a crowded inlet resolves its crossover while keeping an existing four-turn skip', async t => {
+  const diagram = inletWithSkips({ C: attachmentText, D: attachmentText }, 6, [['A', 'G'], ['B', 'E']]);
+  const receipt = await fastShowcase(t, 'dataflow')(diagram);
+  assert.ok(receipt.ok, JSON.stringify(receipt.diagnostics));
+  const { properCrossings, resolvedCrossovers, maxBends } = receipt.composition.metrics;
+  assert.deepEqual([properCrossings, resolvedCrossovers], [0, 1]);
+  assert.ok(maxBends <= 4);
+});
 
 test('showcase resolves a rounded inlet crossing when a skip link blocks the bypass', async t => {
   const validate = showcase(t, 'dataflow', async (type, input, cwd, quality) => {
@@ -764,8 +773,19 @@ test('a sparse pipeline centers on its output stack without displacing an author
   assertPillsClearFrames(grid, 8);
 
   const nodes = columns.flatMap((ids, stage) => ids.map(id => [id, stage, id === 'copy' ? 4 : undefined]));
-  const pinned = gridSvg(nodes, edges, columns.map((_, i) => 'Stage ' + i));
+  const stages = columns.map((_, i) => 'Stage ' + i);
+  const pinned = gridSvg(nodes, edges, stages);
   assert.equal(nodeBox(pinned, 'copy').y, 584, 'a single pin on the fifth row stays put');
+
+  const stores = { db: 'Primary', copy: 'Archive' };
+  const unpinned = nodes.map(([id, stage]) => stores[id] ? [id, stage, undefined, stores[id], 'Store'] : [id, stage]);
+  const tied = edges.map(([a, b, label, pins], i) =>
+    [a, b, stores[b] ? 'Data set' : label, { ...pins, id: 'f' + i }]);
+  function positions(flows) {
+    const svg = gridSvg(unpinned, flows, stages, candidate => checkRenderOutputHtml(candidate).ok);
+    return Object.keys(stores).map(id => nodeBox(svg, id));
+  }
+  assert.deepEqual(positions(tied), positions([...tied].reverse()));
 });
 
 test('a same-stage transfer can pass a sibling on its free side to keep the adjacent stages planar', () => {

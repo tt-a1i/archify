@@ -13,19 +13,21 @@ export function layeredGraph(arch, { offsets }) {
   if (offsets || !arch.boundaries?.length || !main.length) {
     return { graph: architectureGraph(arch), connections: arch.connections };
   }
-  function ordered(components) {
+  function ordered(components, { allowPipeline = false } = {}) {
     const connections = connectionPlan({ ...arch, components }, arch.connections, true).map(p => p.relation);
-    return { graph: architectureGraph({ ...arch, components, connections }), connections };
+    const graph = architectureGraph({ ...arch, components, connections });
+    // Ordering can change which of two tied terminal frames comes first.
+    const entry = graph && frameEntry(graph);
+    if (!entry || (entry.pipeline && !allowPipeline)) return { graph, connections };
+    const entryPlans = frameEntryRanks(graph, entry).filter(([, ranks]) => ranks);
+    // Only a pipeline needs to fit before its ordering can seed other layouts.
+    if (entry.pipeline && !entryPlans.length) return;
+    return { graph, connections, entryPlans };
   }
   const ranked = entryComponents(arch);
   if (ranked) {
-    const plan = ordered(ranked);
-    const entry = frameEntry(plan.graph);
-    if (!entry) return plan;
-    // Keep the entry ordering only if its frames fit. Reuse the ranks
-    // so that trying both card widths does not repeat the exchanges.
-    const entryPlans = frameEntryRanks(plan.graph, entry).filter(([, ranks]) => ranks);
-    if (entryPlans.length) return { ...plan, entryPlans };
+    const plan = ordered(ranked, { allowPipeline: true });
+    if (plan) return plan;
   }
   const incoming = new Set(arch.connections.map(e => e.to));
   const starts = new Set(arch.connections.map(e => e.from).filter(id => !incoming.has(id)));
@@ -664,15 +666,15 @@ function frameEntry(graph) {
   const roots = entries.filter(n => n.source);
   if (roots.length !== 1) return;
   const [start] = roots;
-  // Single inputs can already move through the spare cells of an
-  // entry grid. A whole source frame needs its own contiguous lanes.
-  if (!sources.some(n => n !== start && (!n.frame || n.frame.wraps.length === 1))) {
-    if (!start.frame || nodes.some(n => !n.frame && !n.sink)) return;
+  // Single inputs can use spare grid cells even when an independent
+  // source frame also qualifies for contiguous lanes beside the entry.
+  const singleInput = sources.some(n => n !== start && (!n.frame || n.frame.wraps.length === 1));
+  if (start.frame && nodes.every(n => n.frame || n.source || n.sink)) {
     const inputs = frames.filter(row => !row.includes(start)
       && row.every(n => n.source && n.out.every(p => p.frame !== start.frame)));
-    if (inputs.length) return { start, inputs };
-    return;
+    if (inputs.some(row => row.length > 1)) return { start, inputs, singleInput };
   }
+  if (!singleInput) return;
   if (start.frame) return { start };
   const path = mainChain(start, main);
   const firstFrame = path.findIndex(n => n.frame);
@@ -710,7 +712,9 @@ function parallelInputRanks(graph, { start, inputs }, fixed) {
     .filter(row => !peers.includes(row[0]));
   const entry = frames.shift();
   if (!entry?.includes(start) || !frames.length) return;
-  frames.at(-1).push(...graph.nodes.filter(n => !n.frame));
+  for (const n of graph.nodes) {
+    if (!n.frame) (n.sink ? frames.at(-1) : peers).push(n);
+  }
   const lanes = [entryLanes, wideEntryLanes].find(row =>
     entry.length <= (row.length - peers.length) * (landscapeRows - frames.length)
     && frames.every(group => group.length <= row.length));
@@ -860,7 +864,6 @@ function frameEntryRanks(graph, entry) {
     ? a.x < b.x : a.y < b.y || (a.y === b.y && a.x < b.x)) && separate();
   const fixed = { anchor: true, entryRow: true, eligible };
   const gutters = { pitch: 78, compact: false };
-  if (entry.inputs) return [['parallel-inputs', parallelInputRanks(graph, entry, fixed), gutters]];
   if (terminal) return [['terminal-row', terminalRowRanks(graph, entry, fixed)]];
   if (subscribers) {
     const ranks = subscriberRanks(graph, subscribers, fixed);
@@ -912,9 +915,14 @@ function frameEntryRanks(graph, entry) {
     if (ranks) plans.push(['terminal-column', ranks, mustWrap ? undefined : gutters]);
     return plans;
   }
+  const plans = [];
+  if (entry.inputs) {
+    plans.push(['parallel-inputs', parallelInputRanks(graph, entry, fixed), gutters]);
+    if (!entry.singleInput) return plans;
+  }
   const lanes = wideEntryLanes;
   const ordered = withEntry(graph, start);
-  const plans = [['entry-grid', compactRanks(ordered, lanes.length, 0, 1, 0, fixed)]];
+  plans.push(['entry-grid', compactRanks(ordered, lanes.length, 0, 1, 0, fixed)]);
   const bands = inputBands(ordered, start, lanes);
   if (bands) {
     const ranks = exchangeRanks(ordered, bands, lanes.length, 2, 0, {

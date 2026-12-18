@@ -160,9 +160,10 @@ function preservesRouting(before, after, { outside, compareRows, inletPair, tops
   const stillCrossed = after.crossings > 0 && after.crossings === before.crossings;
   const obstacles = [...after.boxes.values()];
   for (const [flow, path] of after.routes) {
-    // A crossover should leave both sources free to skip a stage
-    // without a four-turn detour through the other inlet captions.
-    if (sameInlet && before.crowdedInlet && path.bends > 2 && inletPair.some(f => f.from === flow.from)) return false;
+    const prior = before.routes.get(flow);
+    // A skip may already need a detour. Do not add one to clear the inlet.
+    if (sameInlet && before.crowdedInlet && path.bends > Math.max(2, prior.bends)
+        && inletPair.some(f => f.from === flow.from)) return false;
     // A wrapped heading can occupy the spare row above a terminal pair.
     if (outside?.inner && (flow === outside.flow || flow === outside.onward)) {
       const bottom = Math.max(after.headingBottom(flow.from), after.headingBottom(flow.to));
@@ -172,7 +173,6 @@ function preservesRouting(before, after, { outside, compareRows, inletPair, tops
       if (obstacles.some(rect => rectsOverlap(path.rect, rect, 4))) return false;
       obstacles.push(path.rect);
     }
-    const prior = before.routes.get(flow);
     if (stack && path.rect?.lines && !prior.rect?.lines) return false;
     if ((stillCrossed || hasPinnedFlowGeometry(flow))
       && (path.sides.fromSide !== prior.sides.fromSide || path.sides.toSide !== prior.sides.toSide)) return false;
@@ -239,6 +239,7 @@ function completeScene(options, verified) {
     } else if (pair.length === 2 && !before.crossings) {
       refits.push({ diagonals: pair });
     }
+    let narrowInlet;
     // If the outer approach fails, still try the ordinary caption gutters.
     for (const outside of bypass?.inner || bypass?.internal ? [bypass, undefined] : [bypass]) {
       for (const { tops, currentWidth, ...refit } of refits) {
@@ -250,14 +251,21 @@ function completeScene(options, verified) {
             { tops, gutter, force: refit.wideSplits || Boolean(inletPair) });
           // A refit must clear the elbows even without an artifact verifier.
           if (roomy?.routing?.renderRoundedCrossovers || roomy?.routing?.crowdedInlet) continue;
-          if (preservesRouting(before, roomy?.routing, { outside, tops, inletPair })
-            && (!scene.svg.includes(' data-legend=""') || roomy.svg.includes(' data-legend=""'))
-            && verified(roomy)) return roomy;
+          if (!preservesRouting(before, roomy?.routing, { outside, tops, inletPair })
+            || (scene.svg.includes(' data-legend=""') && !roomy.svg.includes(' data-legend=""'))
+            || !verified(roomy)) continue;
+          // A wider inlet can straighten an existing skip and separate the
+          // arrowheads. Keep the verified narrow repair if neither side fits.
+          const detour = currentWidth && roomy.routing.crossings && [...roomy.routing.routes].some(([flow, path]) =>
+            path.bends > 2 && pair.some(f => f.from === flow.from));
+          if (!detour) return roomy;
+          narrowInlet ??= roomy;
         } catch (error) {
           if (!layoutFailure(error)) throw error;
         }
       }
     }
+    if (narrowInlet) return narrowInlet;
     // A halo alone would cover a crowded inlet's neighbouring shaft.
     if (before.renderRoundedCrossovers && !before.crowdedInlet) {
       const resolved = { ...scene, svg: before.renderRoundedCrossovers() };
