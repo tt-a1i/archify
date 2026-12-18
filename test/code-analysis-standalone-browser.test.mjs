@@ -286,3 +286,35 @@ test('standalone workbench keeps Atlas alongside evidence, both locales/themes a
     await motion('no-preference');
   }
 });
+
+test('standalone view names unresolved internal imports and the next step in both locales',{skip:chrome?false:'Set ARCHIFY_CHROME for standalone browser acceptance.'},async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archify-low-resolution-browser-'));
+  let browser;
+  t.after(async () => {
+    await browser?.close();
+    fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+  });
+  const root=path.join(dir,'repo');
+  for(const [name,content] of Object.entries({'services/api/app/__init__.py':'','services/api/app/core.py':'value = 1\n','services/api/app/store.py':'','services/api/jobs/run.py':'from app.core import value\nimport app.store\n'})){
+    fs.mkdirSync(path.dirname(path.join(root,name)),{recursive:true});fs.writeFileSync(path.join(root,name),content);
+  }
+  browser=new ChromeVisualBrowser(chrome);
+  const session=await browser.sessionPromise;
+  const send=(method,params={})=>browser.cdp.send(method,params,session);
+  const run=async expression=>{const r=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});assert.equal(r.exceptionDetails,undefined,r.exceptionDetails?.exception?.description);return r.result?.value;};
+  for(const [locale,title,next] of [['en','Unresolved internal imports','analyze that directory'],['zh-CN','未解析的内部导入','分析该目录']]){
+    const result=spawnSync(process.execPath,[cli,'code-analysis','prepare',root,'--language','py','--out',path.join(dir,locale),'--locale',locale],{encoding:'utf8'});
+    assert.equal(result.status,0,result.stdout);
+    await send('Page.navigate',{url:pathToFileURL(JSON.parse(result.stdout).html).href});
+    const text=await run(`new Promise((resolve, reject) => {
+      const deadline = Date.now() + 4000;
+      (function poll() {
+        const card = document.querySelector('.priority-card [data-finding]');
+        if (card) { card.click(); return requestAnimationFrame(() => resolve(document.querySelector('#bauify-detail').innerText)); }
+        if (Date.now() >= deadline) return reject(new Error('no priority finding'));
+        setTimeout(poll, 20);
+      })();
+    })`);
+    assert.ok(text.includes(title)&&text.includes(next)&&!text.includes('coupling/low-resolution'),`${locale}: ${text}`);
+  }
+});

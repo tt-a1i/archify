@@ -446,6 +446,7 @@
       : f.code === 'coupling/cycle' ? tr("Check which shared responsibility links these modules. A module cycle does not establish a file-level failure.")
       : f.code === 'architecture/boundary' ? tr("Check what the cited imports need from the other layer: move it behind an interface in an allowed layer, or update the rule if this dependency is intended.")
       : f.code === 'coupling/internal-leak' ? tr("List what the cited imports use, export it from one entry file of the module, and point the imports there. If deep imports are the convention here, declare the entry files in the analysis config instead.")
+      : f.code === 'coupling/low-resolution' ? tr("Find the directory the cited imports are written against and analyze that directory. Until then, read an otherwise clean result as incomplete.")
       : f.code === 'complexity/function' ? tr("Start at the deepest nested block: extract it into a named helper, or return early for edge cases. Make sure the current behavior is covered by tests before restructuring.")
       : f.code === 'redundancy/duplicate-block' ? tr("Compare both uses and their callers. Share the code only when their behavior should change together.")
       : tr("Review the evidence and assumptions before changing code.");
@@ -639,7 +640,7 @@
     });
   }
   // --- overview: project-level reading, built from data.overview ------------
-  var GROUPS = { 'coupling/import-cycle': tr("Import cycles"), 'coupling/cycle': tr("Module cycles"), 'coupling/hub': tr("Hub modules"), 'coupling/concentration': tr("Concentration"), 'coupling/internal-leak': tr("Internal imports"), 'architecture/boundary': tr("Boundary violations"), 'complexity/function': tr("Complex functions"), 'redundancy/duplicate-block': tr("Duplicate code") };
+  var GROUPS = { 'coupling/import-cycle': tr("Import cycles"), 'coupling/cycle': tr("Module cycles"), 'coupling/hub': tr("Hub modules"), 'coupling/concentration': tr("Concentration"), 'coupling/internal-leak': tr("Internal imports"), 'coupling/low-resolution': tr("Unresolved internal imports"), 'architecture/boundary': tr("Boundary violations"), 'complexity/function': tr("Complex functions"), 'redundancy/duplicate-block': tr("Duplicate code") };
   var LANGS = { py: 'Python', ts: 'JS/TS', java: 'Java', go: 'Go', rust: 'Rust', c: 'C', cpp: 'C++' };
   function fmt(n) { return Number(n).toLocaleString('en-US'); }
   function plural(n, word) {
@@ -660,6 +661,7 @@
     if (f.code === 'coupling/hub' && s.module) return modLabel(s.module) + tr(" connects many modules");
     if (f.code === 'coupling/concentration') return s.file ? short(s.file) + tr(" is a very large file") : modLabel(s.module) + tr(" concentrates the project");
     if (f.code === 'coupling/internal-leak' && s.module) return modLabel(s.module) + tr(" is imported through its internals");
+    if (f.code === 'coupling/low-resolution') return tr("Unresolved internal imports");
     if (f.code === 'architecture/boundary' && s.boundary) return s.boundary.from + tr(" depends on ") + s.boundary.to;
     // Java names carry their parameter types to tell overloads apart.
     if (f.code === 'complexity/function' && s.function) return s.function + (s.function.endsWith(')') ? '' : '()') + tr(" is complex");

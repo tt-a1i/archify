@@ -12,6 +12,7 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 ### Fixed
 
+- **Code Analysis Python imports (#1889).** A script's imports of sibling `.py` files and regular packages in its own directory now resolve instead of counting as third-party, unless the script is inside a package or the tree also imports its directory as one. A new `coupling/low-resolution` warning reports when imports name files in the tree that the search paths do not reach, instead of passing clean. `check` can newly fail on it, and results are not comparable with earlier Python runs.
 - **Workflow diagnostics.** A backward `mainPath` step now identifies both columns and allows independent route retries. Verified layout suggestions can remove manual row offsets or swap two terminal columns while preserving every branch.
 - **Workflow controls.** Desktop controls stay below the diagram if they would cover a step, label or route on first view. Scroll down to reach them.
 - **Workflow vertical chains.** Automatic layout now spaces stages with branches that end in other lanes and separates routes that converge on a shared outcome.
