@@ -142,12 +142,9 @@ export function packedFrameRanks(graph, maxCols, { clearSpans = false } = {}) {
       const runs = row.filter((n, i) => !i || n.frame !== row[i - 1].frame);
       if (new Set(runs.map(n => n.frame)).size !== runs.length) return false;
     }
-    // The narrower alternative needs clear straight runs. Detouring over
-    // an intervening service can cut across all its incoming branches.
-    return !clearSpans || !graph.links.some(({ a, b }) => (a.x === b.x || a.y === b.y)
-      && graph.nodes.some(p => inLinkBounds(a, b, p)));
+    return true;
   }
-  return compactRanks({ ...graph, groups, packedSinks }, cols, 0, 2, 0, { eligible });
+  return compactRanks({ ...graph, groups, packedSinks }, cols, 0, 2, 0, { eligible, clearSpans });
 }
 
 function inLinkBounds(a, b, p) {
@@ -318,7 +315,7 @@ function sideBands({ nodes, groups, nested }, lanes, extra, left, mode) {
   return bands;
 }
 
-export function compactRanks(graph, cols, extra, flow, seed, { side, anchor, entry, entryRow, eligible } = {}) {
+export function compactRanks(graph, cols, extra, flow, seed, { side, anchor, entry, entryRow, eligible, clearSpans } = {}) {
   const lanes = Array.from({ length: cols }, (_, i) => i);
   const bands = entryRow ? entryRowBands(graph, lanes)
     : entry ? gatewayBands(graph, lanes, entry)
@@ -337,10 +334,13 @@ export function compactRanks(graph, cols, extra, flow, seed, { side, anchor, ent
   // move whole frames past one another on the original cooling schedule.
   let previous = cost(graph, cols, flow, anchor), best = Infinity, result;
   function record(score) {
-    if (score < best && (!eligible || eligible())) {
-      result = snapshot();
-      best = score;
-    }
+    if (score >= best || (eligible && !eligible())) return;
+    // Detouring around an intervening card can cut across its branches
+    // even when the projected straight lines have no intersections.
+    if (clearSpans && graph.links.some(({ a, b }) => (a.x === b.x || a.y === b.y)
+      && graph.nodes.some(p => inLinkBounds(a, b, p)))) return;
+    result = snapshot();
+    best = score;
   }
   record(previous);
   for (let i = 0; i < steps; i++) {
@@ -374,12 +374,27 @@ export function compactRanks(graph, cols, extra, flow, seed, { side, anchor, ent
 // Rank consecutive frame bands as columns. Transpose the grid before
 // measuring so text, gutters, frame titles and ports keep their own axes.
 export function columnRanks(graph, columns) {
-  // A frame cannot share a column with its neighbour. Allow a slightly
-  // taller grid to absorb the remainder before giving up on this axis.
+  // Allow a slightly taller grid to absorb the remainder of each frame.
   const heights = [columns, columns - 1].map(cols => Math.ceil(graph.nodes.length / cols));
-  const height = heights.find(h => graph.groups.reduce((sum, group) => sum + Math.ceil(group.length / h), 0) <= columns);
-  if (!height) return;
-  const bands = compactRanks(graph, height, 0, 1, 0, { anchor: true });
+  const count = (groups, h) => groups.reduce((sum, group) => sum + Math.ceil(group.length / h), 0);
+  let height = heights.find(h => count(graph.groups, h) <= columns);
+  let bands;
+  if (height) {
+    bands = compactRanks(graph, height, 0, 1, 0, { anchor: true });
+  } else {
+    // A lone source can sit above the callers it serves in the same
+    // column. Keep them together while ranking the services by depth.
+    const [head, ...rest] = graph.groups;
+    const [source] = head;
+    if (head.length !== 1 || source.frame || !source.source) return;
+    const callers = rest.find(group => group[0].frame && source.out.every(n => group.includes(n)));
+    if (!callers) return;
+    const groups = rest.filter(group => group !== callers);
+    height = heights.find(h => callers.length < h && count(groups, h) < columns);
+    if (!height) return;
+    const entry = [source, ...source.out, ...callers.filter(n => !source.out.includes(n))];
+    bands = layeredRanks({ ...graph, groups }, height, 0, entry);
+  }
   if (!bands) return;
   const rows = Array.from({ length: height }, () => []);
   for (const [x, band] of bands.entries()) {
@@ -415,9 +430,9 @@ function depths(group) {
   return Math.max(...group.map(n => n.depth)) + 1;
 }
 
-export function layeredRanks(graph, cols, relax) {
+export function layeredRanks(graph, cols, relax, entryColumn) {
   const { groups } = graph;
-  const rows = [];
+  const rows = entryColumn ? [entryColumn] : [];
   for (const group of groups) {
     const depth = depths(group);
     const min = Math.ceil(group.length / cols);
@@ -436,8 +451,12 @@ export function layeredRanks(graph, cols, relax) {
       } else rows.push(row);
     }
   }
+  // A transposed grid needs whole row indices. Keep the outside source
+  // at the end of its column so the callers' frame cannot enclose it.
+  const movable = entryColumn ? rows.slice(1) : rows;
+  const inset = row => entryColumn ? Math.floor((cols - row.length) / 2) : (cols - row.length) / 2;
   for (const [i, row] of rows.entries()) row.forEach((n, j) => {
-    n.x = j + (cols - row.length) / 2;
+    n.x = j + inset(row);
     n.y = i;
   });
   const average = (n, dir) => {
@@ -446,16 +465,16 @@ export function layeredRanks(graph, cols, relax) {
     return neighbors.reduce((sum, p) => sum + p.x, 0) / neighbors.length;
   };
   for (const dir of [-1, 1, -1]) {
-    for (const row of dir > 0 ? [...rows].reverse() : rows) {
+    for (const row of dir > 0 ? [...movable].reverse() : movable) {
       row.sort((a, b) => average(a, dir) - average(b, dir));
-      row.forEach((n, j) => { n.x = j + (cols - row.length) / 2; });
+      row.forEach((n, j) => { n.x = j + inset(row); });
     }
   }
   // Slide or exchange neighbors while keeping the rank intact.
   let best = cost(graph, cols, 2);
   for (let pass = 0; pass < 4; pass++) {
     const previous = best;
-    for (const row of rows) {
+    for (const row of movable) {
       for (const n of row) {
         for (const p of row) {
           if (p === n) continue;
@@ -464,7 +483,7 @@ export function layeredRanks(graph, cols, relax) {
           if (score < best) best = score;
           else [p.x, n.x] = [n.x, p.x];
         }
-        for (let x = 0; x < cols; x += 0.5) {
+        for (let x = 0; x < cols; x += entryColumn ? 1 : 0.5) {
           if (x === n.x || x > cols - 1 || row.some(p => p !== n && Math.abs(p.x - x) < 1)) continue;
           const old = n.x;
           n.x = x;

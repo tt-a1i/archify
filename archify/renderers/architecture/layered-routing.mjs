@@ -7,6 +7,7 @@ import { assignRoutes, bendCost, crossingCost, near } from './route-exchange.mjs
 import { BYPASS_CLEARANCE, READABLE_FRAME_GAP, READABLE_PORT_GAP, reciprocalPair } from './routing-geometry.mjs';
 
 export const stationGaps = { start: 12, tip: 20, border: 8, verticalStart: 10, verticalTip: 18 };
+const outerGap = 24;
 
 export function hasReplyCaption(edge, edges) {
   return edge.label && !hasAuthoredLabelPlacement(edge)
@@ -324,6 +325,22 @@ function routes(a, b, label, scene, edge, paired) {
   }
   // Allow a bypass around an intervening rank.
   if (Math.abs(a.rank - b.rank) >= 2) {
+    // A diagonal across a frame can cut through every branch feeding
+    // an outside peer. Offer one track beyond it, paying the usual cost
+    // for leaving the frame so an open interior route still wins.
+    if (dx && shared.length && !pinned) {
+      const peer = scene.peers.get(b.id).find(p => (p.cx - b.cx) * dx > 0
+        && (p.cy - a.cy) * (p.cy - b.cy) < 0 && !shared.some(f => f.wraps.includes(p.id)));
+      if (peer) {
+        const x = peer.cx + dx * (peer.width / 2 + outerGap);
+        const start = a.cy - dy * a.height / 2;
+        const y = dy > 0 ? Math.min(...shared.map(f => f.y)) - outerGap
+          : Math.max(...shared.map(f => f.y + f.height)) + outerGap;
+        if (x >= 12 && y >= 12) for (const off of faces) {
+          offer([[a.cx, start], [a.cx, y], [x, y], [x, b.cy + off], [b.cx + dx * b.width / 2, b.cy + off]]);
+        }
+      }
+    }
     const starts = yTracks.filter(y => Math.abs(y - sy) <= 75);
     const ends = yTracks.filter(y => Math.abs(y - ey) <= 75);
     for (const x of scene.xTracks) {
@@ -378,11 +395,10 @@ export function routeLayers({ boxes, rows, stations, outerLane }, edges, frames)
     yTracks: axisTracks(rows, true),
   };
   if (outerLane) {
-    const gap = 24;
     scene.outerLane = {
-      left: Math.min(...scene.frames.map(f => f.x)) - gap,
-      right: Math.max(...scene.frames.map(f => f.x + f.width)) + gap,
-      top: Math.min(...scene.frames.map(f => f.y)) - gap,
+      left: Math.min(...scene.frames.map(f => f.x)) - outerGap,
+      right: Math.max(...scene.frames.map(f => f.x + f.width)) + outerGap,
+      top: Math.min(...scene.frames.map(f => f.y)) - outerGap,
     };
   }
   const plan = [];
@@ -391,9 +407,10 @@ export function routeLayers({ boxes, rows, stations, outerLane }, edges, frames)
     const span = Math.abs(b.cx - a.cx) - a.width;
     const narrow = span < 142;
     const label = stations?.get(edge) ?? labelStation(edge, !narrow && span < 204 ? span : 0);
-    // In a narrow horizontal gutter there may be no spare slot beside
-    // either shaft. Reserve both captions on their own centre lines.
-    const paired = (a.cx === b.cx || (narrow && a.cy === b.cy)) && hasReplyCaption(edge, edges);
+    // Even a wide gutter can lose both side slots to the frame rims.
+    // Reserve aligned request and reply captions on their own shafts.
+    const tightRow = a.cy === b.cy && (narrow || frames.some(f => f.wraps.includes(a.id) !== f.wraps.includes(b.id)));
+    const paired = (a.cx === b.cx || tightRow) && hasReplyCaption(edge, edges);
     const options = routes(a, b, label, scene, edge, paired);
     if (!options.length) return;
     plan.push({ edge, label, paired, routes: options });
