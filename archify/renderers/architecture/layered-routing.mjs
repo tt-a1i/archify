@@ -272,11 +272,24 @@ function routes(a, b, label, scene, edge, paired) {
   }
   const xTracks = scene.xTracks.filter(x => dx ? (x - sx) * dx > 0 && (ex - x) * dx > 0 : Math.abs(x - a.cx) < a.width / 2 + 80);
   const yTracks = scene.yTracks.filter(y => dy ? (y - sy) * dy > 0 && (ey - y) * dy > 0 : Math.abs(y - a.cy) < a.height / 2 + 80);
+  const rankGap = Math.abs(a.rank - b.rank);
+  const canBypass = scene.outerLane && dx && !pinned && !shared.length;
+  // A second peer in the same row may occupy the direct elbow. Try
+  // facing both ports toward the gap just beyond that peer's row.
+  if (canBypass && rankGap === 1) for (const card of [a, b]) {
+    const between = scene.peers.get(card.id).some(p => p.rank === card.rank && (p.cx - a.cx) * (p.cx - b.cx) < 0);
+    if (!between) continue;
+    const sign = card === a ? -dy : dy;
+    for (const y of scene.yTracks) {
+      const distance = (y - card.cy) * sign - card.height / 2;
+      if (distance > 0 && distance < 80) yTracks.push(y);
+    }
+  }
   const walls = scene.frames.filter(f => !shared.includes(f)
     && f.x < Math.max(a.cx, b.cx) && f.x + f.width > Math.min(a.cx, b.cx));
   for (const y of stepTracks(yTracks, walls)) {
-    const from = dy || Math.sign(y - a.cy);
-    const to = -dy || from;
+    const from = Math.sign(y - a.cy);
+    const to = Math.sign(y - b.cy);
     for (const x of xs) for (const u of xs) {
       if ((x * dx < 0 || u * dx < 0) && x && u) continue;
       if (!dx && (x === -u || Math.abs(x + u) > a.width - 45)) continue;
@@ -336,7 +349,8 @@ function routes(a, b, label, scene, edge, paired) {
     const points = [[from, port], [from, y], [x, y], [x, end.cy], [to, end.cy]];
     offer(flip ? points.reverse() : points);
   }
-  if (scene.outerLane && dx && !pinned && !shared.length && Math.abs(a.rank - b.rank) === 1) {
+  if (canBypass && (rankGap === 1 || (rankGap === 2 && scene.frames.some(f =>
+    f.y > Math.min(a.cy, b.cy) && f.y + f.height < Math.max(a.cy, b.cy))))) {
     outside(a, b, false);
     outside(b, a, true);
   }
@@ -359,7 +373,7 @@ function routes(a, b, label, scene, edge, paired) {
     }
   }
   // Allow a bypass around an intervening rank.
-  if (Math.abs(a.rank - b.rank) >= 2) {
+  if (rankGap >= 2) {
     // A busy diagonal may need one track beyond an outside peer.
     // Aligned endpoints can bypass the intervening card in their own
     // column's side lanes, without encircling the peer.

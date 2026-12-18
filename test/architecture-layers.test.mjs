@@ -650,6 +650,89 @@ test('wrapped captions on shared services keep the single unavoidable crossing',
   assert.ok(count <= 1, `expected at most one crossing, got ${count}`);
 });
 
+test('a feeder precedes the highlighted request across a frame despite replies at both ends', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, boundaries: [frame] } = await layoutInOrders(t, [
+    ['frontend', ['source', 'client', 'bot']], ['backend', ['api', 'jobs', 'check', 'save'], 'Services'],
+    ['database', ['ledger']],
+  ], [
+    ['source', 'client'], ['api', 'client'], ['client', 'api', main], ['bot', 'jobs'], ['jobs', 'bot'],
+    ['api', 'check'], ['jobs', 'check'], ['check', 'ledger'], ['api', 'save', main], ['jobs', 'save'],
+    ['ledger', 'save'], ['save', 'ledger', main],
+  ], { shuffle: true });
+  assert.ok(cards.source.x < frame.x && cards.client.x < frame.x && cards.ledger.x > frame.x + frame.width);
+  assert.ok(cards.api.x < cards.save.x && cards.source.y <= cards.client.y);
+});
+
+test('two subscribers reach the same dispatcher without wrapping around the event store', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, connections, boundaries: [service] } = await layout(t, [
+    ['frontend', ['web', 'shell']], ['backend', ['server', 'route', 'guard', 'events'], 'Service'],
+    ['backend', ['worker', 'adapter', 'plugin', 'sandbox'], 'Execution'], ['external', ['store', 'target']],
+  ], [
+    ['web', 'server', main], ['shell', 'server'], ['server', 'route', main], ['route', 'worker', main],
+    ['worker', 'adapter', main], ['worker', 'plugin'], ['adapter', 'target', main], ['plugin', 'target'],
+    ['server', 'guard'], ['guard', 'server'], ['worker', 'sandbox'], ['worker', 'events'],
+    ['events', 'store', main], ['events', 'web'], ['events', 'shell'],
+  ], ['Request']);
+  assertNoCrossings(connections);
+  for (const client of [cards.web, cards.shell]) assert.ok(client.x + client.width < service.x);
+  for (const edge of connections.filter(c => c.from === 'web' || c.from === 'shell' || c.from === 'events')) {
+    assert.ok(edge.points.length <= 4, edge.from + ' to ' + edge.to);
+  }
+});
+
+test('a fork spanning two terminal frames clears both inputs to the nearer sink', async t => {
+  const main = { variant: 'emphasis' };
+  const { boundaries, cards, connections, viewBox } = await layout(t, [
+    ['frontend', ['state', 'view', 'list', 'ask'], 'Clients'], ['backend', ['api', 'join', 'fetch', 'poll'], 'Services'],
+    ['database', ['cache', 'db'], 'Stores'], ['external', ['feed', 'model'], 'Upstreams'],
+  ], [
+    ['state', 'view', main], ['state', 'list'], ['state', 'ask'], ['view', 'api', main], ['list', 'api'],
+    ['ask', 'fetch'], ['api', 'join', main], ['join', 'cache', main], ['join', 'db'], ['fetch', 'db'],
+    ['fetch', 'model'], ['poll', 'cache'], ['poll', 'feed'], ['join', 'feed'],
+  ], ['Request']);
+  assertNoCrossings(connections);
+  assert.ok(cards.api.x < cards.join.x);
+  assert.ok(boundaries.every((b, i) => !i || b.y > boundaries[i - 1].y + boundaries[i - 1].height));
+  assert.ok(viewBox[0] > viewBox[1] && viewBox[1] <= readingArea.height);
+});
+
+test('a long entry beside a frame descends from its source through a merge', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, components, connections, viewBox } = await layout(t, [
+    ['frontend', ['hook', 'client']], ['external', ['input', 'history', 'worker']],
+    ['backend', ['decode', 'merge', 'describe', 'find', 'query']], ['database', ['report', 'edges', 'notes'], 'Records'],
+  ], [
+    ['hook', 'client', main], ['client', 'decode', main], ['input', 'decode'], ['decode', 'merge', main],
+    ['history', 'merge', main], ['merge', 'report', main], ['merge', 'edges'], ['report', 'find'], ['history', 'find'],
+    ['client', 'describe'], ['report', 'describe', main], ['describe', 'worker'], ['describe', 'notes', main],
+    ['notes', 'query', main],
+  ], ['Request']);
+  assertNoCrossings(connections);
+  const path = [cards.hook, cards.client, cards.decode, cards.merge];
+  assert.equal(cards.hook.y, Math.min(...components.map(c => c.y)));
+  assert.ok(path.slice(1).every((c, i) => c.y > path[i].y));
+  assert.ok(connections.find(c => c.from === 'input').points.length <= 4);
+  assert.ok(viewBox[1] <= readingArea.height);
+});
+
+test('a gateway shared by framed clients stays near its dependency and both callers', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, connections, viewBox } = await layout(t, [
+    ['frontend', ['shell', 'web'], 'Clients'], ['backend', ['gateway', 'tools']],
+    ['backend', ['direct', 'batch', 'child', 'guard'], 'Tasks'], ['external', ['provider', 'log', 'sessions']],
+  ], [
+    ['shell', 'gateway', main], ['web', 'gateway', main], ['web', 'sessions'], ['gateway', 'tools', main],
+    ['gateway', 'provider'], ['tools', 'direct'], ['tools', 'batch', main], ['direct', 'child'],
+    ['batch', 'child', main], ['guard', 'child'], ['child', 'provider'], ['batch', 'log'], ['log', 'batch'],
+  ], ['Request']);
+  assertNoCrossings(connections);
+  assert.ok(cards.web.x < cards.gateway.x && cards.shell.x < cards.gateway.x);
+  assert.ok(cards.provider.x > cards.gateway.x && cards.provider.x - cards.gateway.x < viewBox[0] / 2);
+  assert.ok(connections.filter(c => c.to === 'gateway').every(c => c.points.every(([, y]) => y >= cards.gateway.y)));
+});
+
 test('request traffic ranks the service above the busier worker despite replies to both clients', async t => {
   const main = { variant: 'emphasis' };
   const { boundaries, viewBox } = await layoutInOrders(t, [
