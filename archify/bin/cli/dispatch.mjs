@@ -159,7 +159,13 @@ async function executeCommand(command, args) {
     case 'migrate':
       await commandMigrate(args);
       return;
+    case 'draft':
+    case 'build':
     case 'inspect':
+      if (command !== 'inspect' || args.includes('--question') || args.includes('--session')) {
+        const { commandInvestigation } = await import('./investigation-command.mjs');
+        return commandInvestigation(command, args);
+      }
       rejectUnsupportedInspect(args);
       await commandValidate([...args, '--layout-json'], { command: 'inspect' });
       return;
@@ -227,6 +233,7 @@ async function dispatchPrepared(command, args, context) {
       if (await commandDeliver(args, { prepare: true })) return operationFor(command, args, context);
       return;
     case 'inspect':
+      if (args.includes('--question') || args.includes('--session')) return operationFor(command, args, context);
       rejectUnsupportedInspect(args);
       if (await commandValidate([...args, '--layout-json'], { command: 'inspect', prepare: true })) return operationFor(command, args, context);
       return;

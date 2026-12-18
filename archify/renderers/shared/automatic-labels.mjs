@@ -15,7 +15,7 @@ export function placeAutomaticLabels({
   arrowheads = [], clearanceBorders = [], ownershipMargin = 0, repairOwnership = false, searchBand = false,
   coversRouteStroke = () => false, coversOwnShaft, coversFrame, preferShaftAttachment = false,
   blockedShafts, pureBandChecks = false, preferClearOwnerSide = false,
-  canMove = () => true, allowsPlacement = () => true, requiresPlacement = () => false,
+  preferredPositions, canMove = () => true, allowsPlacement = () => true, requiresPlacement = () => false,
 }) {
   const preferRouteMidpoint = Boolean(coversOwnShaft);
   const placed = [...labels];
@@ -107,8 +107,10 @@ export function placeAutomaticLabels({
       && segmentRectClearanceWithin(segment, rect, maxOwnRouteDistance) <= maxOwnRouteDistance))
   );
   const clear = (rect, index) => cheap(rect, index) && deep(rect);
+  // Wrapped captions keep their editing anchor midway between baselines.
+  const ascent = label => Number.isFinite(label.ly) ? label.ly - label.y : 10;
   const rectAt = (label, lx, ly) => ({
-    ...label, lx, ly, x: lx - label.width / 2, y: ly - 10,
+    ...label, lx, ly, x: lx - label.width / 2, y: ly - ascent(label),
   });
   // Fixed fractions can miss a narrow free slot. Try the ends of the free
   // intervals beside an orthogonal segment, using obstacle edges rather
@@ -149,7 +151,7 @@ export function placeAutomaticLabels({
         .sort((left, right) => Math.abs(left - label[axis]) - Math.abs(right - label[axis]))
         .map(position => {
           const rect = { ...label, [axis]: position, [across]: offset };
-          return rectAt(label, rect.x + label.width / 2, rect.y + 10);
+          return rectAt(label, rect.x + label.width / 2, rect.y + ascent(label));
         });
     });
   };
@@ -247,7 +249,7 @@ export function placeAutomaticLabels({
           if (!remainingBandProbes) return best;
           remainingBandProbes -= 1;
           const rect = rectAt(label, start[0] + position * ux - offset * uy,
-            start[1] + position * uy + offset * ux - halfHeight + 10);
+            start[1] + position * uy + offset * ux - halfHeight + ascent(label));
           if (accept(rect, segment)) return best;
         }
         continue;
@@ -317,7 +319,7 @@ export function placeAutomaticLabels({
             if (maskCoversArrowhead(sample, marker)) continue stationsInRow;
           }
           sample.lx = sample.x + label.width / 2;
-          sample.ly = sample.y + 10;
+          sample.ly = sample.y + ascent(label);
           if (accept(sample, segment, true)) {
             return rectAt(label, best.lx, best.ly);
           }
@@ -457,6 +459,13 @@ export function placeAutomaticLabels({
         }
       }
       return;
+    }
+    for (const point of preferredPositions?.(label) ?? []) {
+      const candidate = rectAt(label, ...point);
+      if (clear(candidate, index)) {
+        placed[index] = candidate;
+        return;
+      }
     }
     if (preferRouteMidpoint) {
       const replacement = searchOwnedBand(label, index, segments.filter(segment => segment.relationIndex === label.relationIndex));

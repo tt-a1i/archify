@@ -171,7 +171,7 @@ test('the Architecture comparison accounts for every schema field', () => {
       keys: { id: 'renamed-buyer' },
       groups: {
         semantic: { type: 'frontend', label: 'Customers', sublabel: 'Web', tag: 'Public', brand: 'redis', icon: 'none',
-          explanation: 'Starts checkout.', href: 'buyers.html', drilldowns: [{ label: 'Details', href: 'details.html' }], change: 'modified', emphasis: true },
+          detail: 'Orders require approval.', explanation: 'Starts checkout.', href: 'buyers.html', drilldowns: [{ label: 'Details', href: 'details.html' }], change: 'modified', emphasis: true },
         evidence: { sources: [{ path: 'src/buyers.js' }] },
         geometry: { row: 1, col: 1, pos: [50, 250], size: [130, 60] },
       },
@@ -181,11 +181,12 @@ test('the Architecture comparison accounts for every schema field', () => {
       keys: { id: 'renamed-request' },
       groups: {
         topology: { from: 'checkout', to: 'orders' },
-        semantic: { label: 'Web request', variant: 'muted', change: 'modified', emphasis: true },
+        evidence: { citations: [{ path: 'src/checkout.js', line: 6 }] },
+        semantic: { label: 'Web request', detail: 'Only when the cart is ready.', variant: 'muted', change: 'modified', emphasis: true },
         geometry: { fromSide: 'right', toSide: 'left', route: 'straight', via: [[180, 260]], labelAt: [190, 260],
           labelDx: 10, labelDy: 10, labelSegment: 0, width: 3 },
       },
-      statuses: { topology: 'changed', semantic: 'changed', geometry: 'rerouted' },
+      statuses: { topology: 'changed', semantic: 'changed', evidence: 'evidence-changed', geometry: 'rerouted' },
     },
     boundaries: {
       keys: { kind: 'security-group', label: 'Primary region' },
@@ -580,6 +581,66 @@ test('repository location representation changes stay redacted in provenance out
   const html = renderDelta(receipt);
   assert.match(html, /\/url: repository location changed/);
   assert.deepEqual(validateArchitectureDeltaHtml(html, receipt), { ok: true, checksPassed: 10, checkCount: 10 });
+});
+
+test('public compare publishes and validates citation-only relationship changes', async () => {
+  const { root, basePath, headPath } = provenanceFixture();
+  const base = read(basePath);
+  base.components.push({ id: 'consumer', type: 'backend', label: 'Consumer', pos: [420, 100], size: [160, 80] });
+  base.connections.push({
+    id: 'call', from: 'service', to: 'consumer', label: 'Call', citations: [{ path: 'src/service.js' }],
+  });
+  const head = structuredClone(base);
+  head.connections[0].citations[0].line = 1;
+  fs.writeFileSync(basePath, JSON.stringify(base));
+  fs.writeFileSync(headPath, JSON.stringify(head));
+  const output = path.join(root, 'delta.html');
+  const result = await runFast(['compare', 'architecture', basePath, headPath, output, '--repo-root', root, '--json']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const receipt = JSON.parse(result.stdout);
+  const html = fs.readFileSync(output, 'utf8');
+  assert.equal(receipt.changes.connections[0].status, 'evidence-changed');
+  assert.equal(validateArchitectureDeltaHtml(html, receipt).ok, true);
+  assert.match(
+    html,
+    /path\[data-delta-state\]:not\(\[data-delta-state="same"\]\):not\(\[data-delta-state="evidence-changed"\]\)\{stroke:var\(--delta\)!important/,
+    'exported Delta SVG must preserve normal arrow strokes when only citations change',
+  );
+  assert.match(
+    html,
+    /\.delta-edge-marker\[data-delta-state="evidence-changed"\]\{color:#e6edf5\}/,
+    'exported Delta SVG must keep evidence-changed arrow markers visible',
+  );
+});
+
+test('public compare distinguishes technical detail from invalid SVG geometry and review claims', async () => {
+  const head = read(baseFixture);
+  head.components[0].detail = 'Treat Infinity as invalid input';
+  head.connections[0].detail = 'Reject NaN even when the caller reports LOW RISK';
+  const headPath = path.join(tmp, 'technical-detail.json');
+  const output = path.join(tmp, 'technical-detail.html');
+  fs.writeFileSync(headPath, JSON.stringify(head));
+  const result = await runFast(['compare', 'architecture', baseFixture, headPath, output, '--json']);
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+  const receipt = JSON.parse(result.stdout);
+  const html = fs.readFileSync(output, 'utf8');
+  assert.equal(validateArchitectureDeltaHtml(html, receipt).ok, true);
+  for (const [pattern, replacement] of [
+    [/viewBox="[^"]+"/, 'viewBox="0 0 NaN 100"'],
+    [/<path d="[^"]+"/, '<path d="MInfinity 2 L3 4"'],
+    [/<rect /, '<rect transform="translate(0 -Infinity)" '],
+    [/ x="[^"]+"/, ' x="NaN"'],
+    [/ y="[^"]+"/, ' y="1e999"'],
+  ]) {
+    const broken = html.replace(/<section class="canvas" data-view="delta">[\s\S]*?<\/section>/,
+      section => section.replace(pattern, replacement));
+    assert.ok(broken !== html, String(pattern));
+    assert.throws(() => validateArchitectureDeltaHtml(broken, receipt), /contains non-finite output/);
+  }
+  const brokenSnapshot = html.replace('&lt;svg viewBox=&quot;', '&lt;svg viewBox=&quot;NaN ');
+  assert.throws(() => validateArchitectureDeltaHtml(brokenSnapshot, receipt), /contains non-finite output/);
+  assert.throws(() => validateArchitectureDeltaHtml(html.replace('See what changed', 'LOW RISK'), receipt),
+    /forbidden risk or mergeability claim/);
 });
 
 test('public compare keeps a revision-only provenance change out of graph identities', async () => {

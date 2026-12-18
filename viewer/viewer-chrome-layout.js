@@ -18,6 +18,10 @@
       var architecture = diagramType === 'architecture' || (svg && !diagramType && svg.dataset.readerPrimaryText === '14');
       var workflow = diagramType === 'workflow' || (svg && !diagramType && !architecture &&
         Boolean(svg.querySelector('[data-composition-frame-kind="lane"]')));
+      var sequence = diagramType === 'sequence' || (svg && !diagramType && svg.hasAttribute('data-sequence-column-fit'));
+      var checkDiagramContent = architecture || workflow || sequence ||
+        ['class', 'erd', 'tree'].includes(diagramType) ||
+        (svg && !diagramType && svg.matches('[data-class-ui], [data-erd-ui], [data-tree-ui]'));
       var frame = 0;
       var settleFrame = 0;
       var reserve = 0;
@@ -30,6 +34,9 @@
       var probeFallbackReserve = 0;
       var lastReceipt = null;
       var SAFE_GAP = 10;
+      // One lift check per frame. If a dense stage exceeds the measurement
+      // budget, keep the dock in its scrollable slot below the SVG.
+      var MAX_DOCK_OBSTACLES = 512;
       // 13-menus.css switches to the mobile toolbar at max-width: 720px.
       var MOBILE_MAX_WIDTH = 720;
       // Keep room for a line of twelve full-width characters before stacking.
@@ -203,7 +210,7 @@
         }
         return true;
       }
-      function visibleWorkflowContent(element) {
+      function visibleDiagramContent(element) {
         // Detail levels can hide the entire label group while its children still have bounds.
         for (var part = element; part; part = part.parentElement) {
           var style = window.getComputedStyle(part);
@@ -213,21 +220,27 @@
         return true;
       }
       function coversDiagram(dock, amount) {
-        if (window.scrollY > 1 || (!architecture && !workflow)) return false;
         var lifted = { left: dock.left, right: dock.right, top: dock.top - amount, bottom: dock.bottom - amount };
+        // A lifted dock can reach the legend even when its resting slot is clear.
+        if (visible(legend) && intersectionArea(lifted, legend.getBoundingClientRect())) return true;
+        if (!checkDiagramContent) return false;
         if (!intersectionArea(lifted, protectedStageRect())) return false;
-        // Measure step bodies and individual labels, leaving empty lane space available.
-        var content = svg.querySelectorAll(workflow
-          ? 'g[data-node-id] > rect, g[data-edge-from] > rect, text'
-          : 'g[data-node-id], g[data-edge-from] > rect, [data-boundary-label]');
-        if (Array.from(content).some(function (element) {
-          return intersectionArea(lifted, element.getBoundingClientRect()) > 0 && (!workflow || visibleWorkflowContent(element));
+        // Measure cards and labels, leaving empty lanes and segments available.
+        // Sequence activation bars have their own masks at the SVG root.
+        var content = svg.querySelectorAll(architecture
+          ? 'g[data-node-id], g[data-edge-from] > rect, [data-boundary-label]'
+          : 'g[data-node-id] > rect, g[data-edge-from] rect, text' + (sequence ? ', :scope > rect.c-mask' : ''));
+        if (content.length > MAX_DOCK_OBSTACLES) return true;
+        if (Array.prototype.some.call(content, function (element) {
+          return intersectionArea(lifted, element.getBoundingClientRect()) > 0 && visibleDiagramContent(element);
         })) return true;
-        // Transparent hit targets copy the route points but omit data-edge-from.
-        var routes = svg.querySelectorAll(workflow
-          ? 'path[data-edge-from][data-composition-points]'
-          : 'path[data-composition-points]');
-        return Array.from(routes).some(function (edge) {
+        // Sequence puts the endpoints on the message group. Transparent
+        // hit targets copy the route points but omit data-edge-from.
+        var routes = svg.querySelectorAll(architecture
+          ? 'path[data-composition-points]'
+          : 'path[data-edge-from][data-composition-points], g[data-edge-from] path[data-composition-points]');
+        if (content.length + routes.length > MAX_DOCK_OBSTACLES) return true;
+        return Array.prototype.some.call(routes, function (edge) {
           var matrix = edge.getScreenCTM();
           if (!matrix) return false;
           var scale = Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d));
@@ -246,7 +259,7 @@
               : pad;
             return segmentReachesDock(start, end, lifted, margin);
           });
-          return reachesDock && (!workflow || visibleWorkflowContent(edge));
+          return reachesDock && visibleDiagramContent(edge);
         });
       }
       function updateLift() {

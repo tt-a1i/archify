@@ -690,6 +690,98 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
   assert.ok(viewport.scale > 1 && viewport.x + viewport.width >= card.x + card.width &&
     viewport.y + viewport.height >= card.y + card.height, 'camera reveals the moved card');
 
+  await t.test('wrapped labels keep a compact Sketch mask and restore the pill on edit and export', async () => {
+    const doc = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json')));
+    const input = path.join(tmp, 'wrapped.architecture.json');
+    const artifact = path.join(tmp, 'wrapped.html');
+    const caption = 'Export --dry-run on success and replace run.json after checking permissions';
+    doc.connections.find(edge => edge.id === 'jwt-verification').label = caption;
+    doc.components.find(node => node.id === 'auth').tag = 'Production access controls';
+    fs.writeFileSync(input, JSON.stringify(doc));
+    await renderFixture('architecture', input, artifact);
+    await open('', artifact);
+    const plate = 'g[data-edge-id="jwt-verification"]';
+    const measure = () => run(`(() => {
+      const pill = document.querySelector('${plate} rect');
+      const text = pill.nextElementSibling;
+      const lines = [...text.querySelectorAll('tspan[x]')];
+      return { label: text.textContent, lines: lines.length, multiline: pill.hasAttribute('data-pill-multiline'),
+        stroke: getComputedStyle(pill).stroke, width: pill.getBBox().width, height: pill.getBBox().height,
+        longest: Math.max(...(lines.length ? lines : [text]).map(el => el.getComputedTextLength())) };
+    })()`);
+    const aligned = () => run(`['api', 'auth'].map(id => {
+      const g = document.querySelector('g[data-node-id="' + id + '"]');
+      const tile = g.querySelector('.sigil-badge').getBoundingClientRect();
+      const title = g.querySelector('text[data-node-label]');
+      const card = g.querySelector('rect').getBoundingClientRect();
+      const matrix = title.getScreenCTM();
+      const baseline = new DOMPoint(0, Number(title.getAttribute('y'))).matrixTransform(matrix).y;
+      const target = id === 'api' ? card.top + card.height / 2 : baseline - 4 * matrix.d;
+      const tag = g.querySelector('text[data-detail="fine"]');
+      return Math.abs(tile.top + tile.height / 2 - target) < 0.1
+        && (!tag || tag.getBoundingClientRect().top >= tile.bottom);
+    })`);
+    assert.deepEqual(await aligned(), [true, true]);
+    const classic = await measure();
+    assert.equal(classic.label, caption);
+    assert.equal(classic.lines, 4);
+    assert.equal(classic.stroke, 'none');
+    assert.equal(classic.multiline, true);
+    assert.equal(await run(`(() => {
+      const tag = document.querySelector('g[data-node-id="auth"] text[data-detail="fine"]');
+      const lines = [...tag.querySelectorAll('tspan')];
+      return !tag.hasAttribute('textLength') && lines.length === 2 && tag.textContent === 'Production access controls'
+        && lines.every(line => line.getComputedTextLength() <= Number(tag.dataset.cardWidth));
+    })()`), true);
+    await run("Archify.preset.apply('sketch'); Archify.layoutStability.whenStable()");
+    const sketch = await measure();
+    assert.equal(sketch.stroke, 'none');
+    assert.ok(sketch.width >= sketch.longest && sketch.width <= Math.max(classic.width, sketch.longest + 16),
+      JSON.stringify(sketch));
+    await key('E', shift);
+    assert.equal(await run(`Archify.directEdit.applyPatch({...Archify.directEdit.patch(),
+      edges: {'jwt-verification': { label: 'RPC' }}})`), true);
+    await run('Archify.layoutStability.whenStable()');
+    const edited = await measure();
+    assert.equal(edited.label, 'RPC');
+    assert.equal(edited.multiline, false);
+    assert.notEqual(edited.stroke, 'none');
+    assert.ok(edited.width >= edited.longest && edited.width < 48 && edited.height <= 18, JSON.stringify(edited));
+    await download('svg');
+    assert.deepEqual(await run(`(() => {
+      const g = new DOMParser().parseFromString(body, 'image/svg+xml').querySelector('${plate}');
+      const pill = g.querySelector('rect');
+      return [g.querySelector('text').textContent, pill.hasAttribute('data-pill-multiline'),
+        Number(pill.getAttribute('width')), Number(pill.getAttribute('height')), Number(pill.getAttribute('rx'))];
+    })()`), ['RPC', false, edited.width, edited.height, edited.height / 2]);
+    await click('#edit-reset');
+    assert.deepEqual(await measure(), sketch);
+    await run("Archify.preset.apply('classic'); Archify.layoutStability.whenStable()");
+    assert.deepEqual(await measure(), classic);
+
+    const captionOpacity = () => run(`[...document.querySelectorAll('${plate} rect, ${plate} text')]
+      .map(el => getComputedStyle(el).opacity)`);
+    await click(plate + ' text');
+    await click('#edit-visibility');
+    assert.deepEqual(await captionOpacity(), ['0', '0']);
+    await click('#edit-label');
+    await send('Input.insertText', { text: 'RPC' });
+    await key('Enter');
+    assert.equal((await measure()).label, 'RPC');
+    assert.deepEqual(await captionOpacity(), ['0', '0']);
+    await click('#edit-undo');
+    assert.deepEqual(await measure(), classic);
+    assert.deepEqual(await captionOpacity(), ['0', '0']);
+    await click('#edit-reset');
+    assert.deepEqual(await captionOpacity(), ['1', '1']);
+
+    assert.equal(await run(`Archify.directEdit.applyPatch({...Archify.directEdit.patch(),
+      nodes: { auth: { sublabel: '' } }})`), true);
+    assert.deepEqual(await aligned(), [true, true]);
+    await click('#edit-reset');
+    assert.deepEqual(await aligned(), [true, true]);
+  });
+
   await t.test('editing a tagged icon card keeps its text column, tone and reset geometry', async () => {
     const doc = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples/web-app.architecture.json')));
     const input = path.join(tmp, 'tagged.architecture.json');

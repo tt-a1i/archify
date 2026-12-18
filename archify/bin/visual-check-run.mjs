@@ -191,42 +191,20 @@ export async function runBrowserEvidence({
     ]));
 
     try {
-      const inspect = (options) => explainer ? inspectExplainerBrowser(browser, options) : browser.inspect(options);
-      for (const viewport of inspectionViewports) {
-        const key = screenshotKey(viewport.width, viewport.height, 'light');
+      const inspect = options => explainer ? inspectExplainerBrowser(browser, options) : browser.inspect(options);
+      const probes = [
+        ...inspectionViewports.map(viewport => ({ ...viewport, theme: 'light' })),
+        ...captureViewports.map(viewport => ({ ...viewport, theme: 'dark' })),
+      ];
+      async function measure(page, probe) {
+        const key = screenshotKey(probe.width, probe.height, probe.theme);
         const screenshot = screenshotsByKey.get(key);
-        const metrics = await inspect({
+        const metrics = await page({
           artifactPath: inspectionArtifact,
-          ...viewport,
-          theme: 'light',
+          ...probe,
           ...(screenshot ? {
             screenshotPath: screenshot.stagedPath,
-            writeScreenshot: (bytes) => writeStagedEvidence(ownership, screenshot.path, bytes),
-          } : {}),
-        });
-        verifyInspectionArtifact();
-        if (screenshot) {
-          if (screenshot && !ownership.stagedEntries.has(screenshot.path)) {
-            registerStagedEvidence(ownership, screenshot.path);
-          } else {
-            const staged = ownership.stagedEntries.get(screenshot.path);
-            if (!currentEvidenceMatches(staged.path, staged.identity, staged.evidence)) {
-              throw new Error('The staged visual-check screenshot changed after capture.');
-            }
-          }
-        }
-        observations.set(key, observe({ ...viewport, theme: 'light', metrics }));
-      }
-      for (const viewport of captureViewports) {
-        const key = screenshotKey(viewport.width, viewport.height, 'dark');
-        const screenshot = screenshotsByKey.get(key);
-        const metrics = await inspect({
-          artifactPath: inspectionArtifact,
-          ...viewport,
-          theme: 'dark',
-          ...(screenshot ? {
-            screenshotPath: screenshot.stagedPath,
-            writeScreenshot: (bytes) => writeStagedEvidence(ownership, screenshot.path, bytes),
+            writeScreenshot: bytes => writeStagedEvidence(ownership, screenshot.path, bytes),
           } : {}),
         });
         verifyInspectionArtifact();
@@ -238,9 +216,22 @@ export async function runBrowserEvidence({
             throw new Error('The staged visual-check screenshot changed after capture.');
           }
         }
-        observations.set(key, observe({ ...viewport, theme: 'dark', metrics }));
+        return [key, observe({ ...probe, metrics })];
       }
 
+      // Only the native, metrics-only gate can use two pages. Wait for both
+      // probes before closing Chrome on a failure, and keep receipt order
+      // independent of which page first reached stable layout.
+      const second = !capture && !explainer && await browser.secondInspector?.();
+      const pages = second ? [inspect, second] : [inspect];
+      for (let i = 0; i < probes.length; i += pages.length) {
+        const batch = probes.slice(i, i + pages.length);
+        const results = await Promise.allSettled(batch.map((probe, j) => measure(pages[j], probe)));
+        for (const result of results) {
+          if (result.status === 'rejected') throw result.reason;
+          observations.set(...result.value);
+        }
+      }
     } finally {
       if (browser?.close) await browser.close();
     }

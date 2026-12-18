@@ -43,6 +43,7 @@ function commandExamples(args, { prepare = false } = {}) {
 async function commandGuide(args, { prepare = false } = {}) {
   const output = cliConsole();
   let lang;
+  let draft;
   let json = false;
   const queryParts = [];
 
@@ -50,6 +51,11 @@ async function commandGuide(args, { prepare = false } = {}) {
     const arg = args[index];
     if (arg === '--json') {
       json = true;
+    } else if (arg === '--draft') {
+      if (draft !== undefined || !args[index + 1] || args[index + 1].startsWith('--')) {
+        fail('Use guide --draft <native-type> [--json].');
+      }
+      draft = args[++index];
     } else if (arg === '--lang') {
       const value = args[index + 1];
       if (value !== 'en' && value !== 'zh') fail('--lang must be "en" or "zh".');
@@ -64,6 +70,15 @@ async function commandGuide(args, { prepare = false } = {}) {
     } else {
       queryParts.push(arg);
     }
+  }
+
+  if (draft !== undefined) {
+    if (queryParts.length || lang) fail('Use guide --draft <native-type> [--json] without a scenario or --lang.');
+    const { draftGuide, formatDraftGuide } = await import('./draft-guide.mjs');
+    const result = draftGuide(skillRoot, draft);
+    if (!result) fail('Expected a native diagram type for guide --draft.');
+    output.log(json ? JSON.stringify(result) : formatDraftGuide(result));
+    return;
   }
 
   const guidePath = path.join(skillRoot, 'recipes/scenarios.mjs');

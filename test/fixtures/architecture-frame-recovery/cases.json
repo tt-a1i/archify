@@ -150,7 +150,7 @@
   "review8/frame-recovery": {
     "file": "review8-frame-recovery.json",
     "passes": true,
-    "round11Svg": "c4d57f7d182f45d8e24b74411beb1d6050d742464e5962dd99123506cfbadbe8"
+    "round11Svg": "a0072f23960455638887c069d66f69202d8d128c6b5c831b6c5dc473a5531956"
   },
   "review8/frame-recovery-second": {
     "file": "review8-frame-recovery-second.json",

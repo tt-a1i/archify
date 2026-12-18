@@ -1975,3 +1975,19 @@ test('a self-relationship reports only its own unsupported-shape problem', async
   assert.match(result.stderr, /connects entity "[^"]+" to itself/);
   assert.doesNotMatch(result.stderr, /relationships\[\d+\] id "self"/);
 });
+
+test('ERD: a pinned label with unplaced peers reports missing positions across a fan', async t => {
+  const validate = fastShowcase(t, 'erd');
+  const receipt = await validate({
+    entities: ['a', 'b', 'c'].map(id => ({ id, label: id })),
+    relationships: ['b', 'c'].map(to => ({
+      from: 'a', to, fromCardinality: 'one', toCardinality: 'many',
+      ...(to === 'b' ? { label: 'owns', labelAt: [100, 100] } : {}),
+    })),
+  });
+  assert.equal(receipt.ok, false);
+  for (const id of ['a', 'b', 'c']) {
+    assert.ok(receipt.diagnostics.some(issue => issue.code === 'layout/constraint'
+      && issue.message.includes(`Entity "${id}" needs pos`)), JSON.stringify(receipt.diagnostics));
+  }
+});

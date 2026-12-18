@@ -241,6 +241,15 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --external-fill:    rgba(30, 41, 59, 0.5);
       --external-stroke:  #94a3b8;
 
+      /* Declare both palettes so SVG export probes never inherit the opposite theme. */
+      --frontend-card-fill: var(--frontend-fill);
+      --backend-card-fill: var(--backend-fill);
+      --database-card-fill: var(--database-fill);
+      --cloud-card-fill: var(--cloud-fill);
+      --security-card-fill: var(--security-fill);
+      --messagebus-card-fill: var(--messagebus-fill);
+      --external-card-fill: var(--external-fill);
+
       --toolbar-bg:       rgba(15, 23, 42, 0.8);
       --toolbar-border:   #334155;
       --toolbar-text:     #e2e8f0;
@@ -292,6 +301,16 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       --messagebus-stroke: #ea580c;
       --external-fill: rgba(148, 163, 184, 0.18);
       --external-stroke: #64748b;
+
+      /* Classic faces keep at least 3:1 outline and 5.5:1 muted text contrast.
+         Cloud needs a lighter face for the border, database and security for text. */
+      --frontend-card-fill: color-mix(in srgb, var(--frontend-stroke) 6%, var(--mask));
+      --backend-card-fill: color-mix(in srgb, var(--backend-stroke) 6%, var(--mask));
+      --database-card-fill: color-mix(in srgb, var(--database-stroke) 5%, var(--mask));
+      --cloud-card-fill: color-mix(in srgb, var(--cloud-stroke) 5%, var(--mask));
+      --security-card-fill: color-mix(in srgb, var(--security-stroke) 5%, var(--mask));
+      --messagebus-card-fill: color-mix(in srgb, var(--messagebus-stroke) 6%, var(--mask));
+      --external-card-fill: color-mix(in srgb, var(--external-stroke) 6%, var(--mask));
 
       --toolbar-bg:       rgba(255, 255, 255, 0.92);
       --toolbar-border:   #cbd5e1;
@@ -2888,6 +2907,28 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       text-align: center;
     }
 
+    .semantic-passport-detail.has-claim,
+    .claim-preview {
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+      color: var(--text);
+      font-size: max(12px, 0.8rem);
+      line-height: 1.5;
+      max-height: 30vh;
+      overflow: auto;
+    }
+    .claim-preview {
+      position: fixed;
+      inset-inline-end: 1rem;
+      bottom: 1rem;
+      max-width: min(32rem, 85vw);
+      padding: 0.75rem;
+      background: var(--panel);
+      border: 1px solid var(--text-muted);
+      border-radius: 0.6rem;
+      z-index: 50;
+      pointer-events: none;
+    }
     /* Diagram Guide keeps the artifact's growing reader vocabulary
        discoverable without widening the permanent control bar. It derives
        honest counts at runtime and delegates every action to an existing
@@ -3913,6 +3954,43 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         --messagebus-stroke:#ea580c;
         --external-fill:    rgba(148, 163, 184, 0.18);
         --external-stroke:  #64748b;
+        --frontend-card-fill: color-mix(in srgb, var(--frontend-stroke) 6%, var(--mask));
+        --backend-card-fill: color-mix(in srgb, var(--backend-stroke) 6%, var(--mask));
+        --database-card-fill: color-mix(in srgb, var(--database-stroke) 5%, var(--mask));
+        --cloud-card-fill: color-mix(in srgb, var(--cloud-stroke) 5%, var(--mask));
+        --security-card-fill: color-mix(in srgb, var(--security-stroke) 5%, var(--mask));
+        --messagebus-card-fill: color-mix(in srgb, var(--messagebus-stroke) 6%, var(--mask));
+        --external-card-fill: color-mix(in srgb, var(--external-stroke) 6%, var(--mask));
+      }
+      /* Printing keeps the dark theme attribute. Override the embedded dark
+         Architecture and Workflow rules on Classic card faces only. */
+      html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-frontend[data-animate="node"] {
+        fill: var(--frontend-card-fill);
+        stroke: var(--frontend-stroke);
+      }
+      html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-backend[data-animate="node"] {
+        fill: var(--backend-card-fill);
+        stroke: var(--backend-stroke);
+      }
+      html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-database[data-animate="node"] {
+        fill: var(--database-card-fill);
+        stroke: var(--database-stroke);
+      }
+      html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-cloud[data-animate="node"] {
+        fill: var(--cloud-card-fill);
+        stroke: var(--cloud-stroke);
+      }
+      html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-security[data-animate="node"] {
+        fill: var(--security-card-fill);
+        stroke: var(--security-stroke);
+      }
+      html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-messagebus[data-animate="node"] {
+        fill: var(--messagebus-card-fill);
+        stroke: var(--messagebus-stroke);
+      }
+      html[data-theme="dark"] svg[data-node-ui][data-preset="classic"] [data-node-card] > rect.c-external[data-animate="node"] {
+        fill: var(--external-card-fill);
+        stroke: var(--external-stroke);
       }
       body { background: #ffffff !important; padding: 0; }
       .container { max-width: none; }
@@ -5670,40 +5748,35 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       rx: 10px;
     }
     svg[data-preset="classic"] [data-node-card] > rect[data-animate="node"] { stroke-width: 1.1px; }
-    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-frontend,
-    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-frontend {
-      fill: var(--mask);
-      stroke: color-mix(in srgb, var(--frontend-stroke) 42%, var(--mask));
+    /* Auto-theme SVGs switch tokens without a data-theme attribute. Only
+       the animated face takes the wash, leaving masks and final rings alone. */
+    svg[data-preset="classic"] [data-node-card] > rect.c-frontend[data-animate="node"] {
+      fill: var(--frontend-card-fill);
+      stroke: var(--frontend-stroke);
     }
-    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-backend,
-    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-backend {
-      fill: var(--mask);
-      stroke: color-mix(in srgb, var(--backend-stroke) 42%, var(--mask));
+    svg[data-preset="classic"] [data-node-card] > rect.c-backend[data-animate="node"] {
+      fill: var(--backend-card-fill);
+      stroke: var(--backend-stroke);
     }
-    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-database,
-    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-database {
-      fill: var(--mask);
-      stroke: color-mix(in srgb, var(--database-stroke) 42%, var(--mask));
+    svg[data-preset="classic"] [data-node-card] > rect.c-database[data-animate="node"] {
+      fill: var(--database-card-fill);
+      stroke: var(--database-stroke);
     }
-    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-cloud,
-    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-cloud {
-      fill: var(--mask);
-      stroke: color-mix(in srgb, var(--cloud-stroke) 42%, var(--mask));
+    svg[data-preset="classic"] [data-node-card] > rect.c-cloud[data-animate="node"] {
+      fill: var(--cloud-card-fill);
+      stroke: var(--cloud-stroke);
     }
-    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-security,
-    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-security {
-      fill: var(--mask);
-      stroke: color-mix(in srgb, var(--security-stroke) 42%, var(--mask));
+    svg[data-preset="classic"] [data-node-card] > rect.c-security[data-animate="node"] {
+      fill: var(--security-card-fill);
+      stroke: var(--security-stroke);
     }
-    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-messagebus,
-    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-messagebus {
-      fill: var(--mask);
-      stroke: color-mix(in srgb, var(--messagebus-stroke) 42%, var(--mask));
+    svg[data-preset="classic"] [data-node-card] > rect.c-messagebus[data-animate="node"] {
+      fill: var(--messagebus-card-fill);
+      stroke: var(--messagebus-stroke);
     }
-    [data-theme="light"] svg[data-preset="classic"] [data-node-card] > rect.c-external,
-    svg[data-theme="light"][data-preset="classic"] [data-node-card] > rect.c-external {
-      fill: var(--mask);
-      stroke: color-mix(in srgb, var(--external-stroke) 42%, var(--mask));
+    svg[data-preset="classic"] [data-node-card] > rect.c-external[data-animate="node"] {
+      fill: var(--external-card-fill);
+      stroke: var(--external-stroke);
     }
     html[data-preset="classic"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill),
     html[data-preset="signal-flow"] .diagram-container > svg[data-node-ui] g[data-edge-from] > rect.c-mask:not(.c-pill) {
@@ -5914,22 +5987,22 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     svg .s-messagebus { color: var(--messagebus-stroke); }
     svg .s-external   { color: var(--external-stroke); }
 
-    svg [data-node-card] > .semantic-sigil { stroke-width: 1.5; opacity: 1; }
-    svg [data-node-card] > .semantic-sigil > * { vector-effect: none; }
+    svg [data-node-card] .semantic-sigil { stroke-width: 1.5; opacity: 1; }
+    svg [data-node-card] .semantic-sigil > * { vector-effect: none; }
     svg .semantic-sigil .sigil-badge { stroke: none; }
-    svg [data-node-card] > .s-frontend { color: color-mix(in srgb, var(--frontend-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-frontend { color: color-mix(in srgb, var(--frontend-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-frontend .sigil-badge { fill: color-mix(in srgb, var(--frontend-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-backend { color: color-mix(in srgb, var(--backend-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-backend { color: color-mix(in srgb, var(--backend-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-backend .sigil-badge { fill: color-mix(in srgb, var(--backend-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-database { color: color-mix(in srgb, var(--database-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-database { color: color-mix(in srgb, var(--database-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-database .sigil-badge { fill: color-mix(in srgb, var(--database-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-cloud { color: color-mix(in srgb, var(--cloud-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-cloud { color: color-mix(in srgb, var(--cloud-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-cloud .sigil-badge { fill: color-mix(in srgb, var(--cloud-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-security { color: color-mix(in srgb, var(--security-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-security { color: color-mix(in srgb, var(--security-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-security .sigil-badge { fill: color-mix(in srgb, var(--security-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-messagebus { color: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-messagebus { color: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-messagebus .sigil-badge { fill: color-mix(in srgb, var(--messagebus-stroke) var(--sigil-fill-mix), var(--mask)); }
-    svg [data-node-card] > .s-external { color: color-mix(in srgb, var(--external-stroke) var(--sigil-stroke-mix), var(--text)); }
+    svg [data-node-card] .s-external { color: color-mix(in srgb, var(--external-stroke) var(--sigil-stroke-mix), var(--text)); }
     svg .s-external .sigil-badge { fill: color-mix(in srgb, var(--external-stroke) var(--sigil-fill-mix), var(--mask)); }
 
     /* Brand Marks are authored identity badges. Their color is contained
@@ -6050,7 +6123,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
     .m-dashed    { fill: var(--arrow-dashed); }
 
     /* Connector edge-label pills: canvas fill with a hairline tinted border. */
-    svg .c-pill { stroke: var(--arrow); stroke-opacity: 0.3; stroke-width: 1px; }
+    svg .c-pill { stroke: var(--arrow); stroke-opacity: 0.3; stroke-width: .75px; }
+    svg rect.c-pill[data-pill-multiline] { stroke: none; }
     svg .c-pill-emphasis { stroke: var(--arrow-emphasis); stroke-opacity: 0.4; }
     svg .c-pill-security { stroke: var(--arrow-security); stroke-opacity: 0.4; }
     svg .c-pill-dashed { stroke: var(--arrow-dashed); stroke-opacity: 0.4; }
@@ -7562,10 +7636,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <path data-edge-from="repo" data-edge-to="viewer" data-edge-key="1" data-tree-ancestors="repo" data-composition-points="1157,123;1157,151;1269.5,151;1269.5,179" d="M 1157 123 L 1157 139 Q 1157 151 1169 151 L 1257.5 151 Q 1269.5 151 1269.5 163 L 1269.5 179" class="a-default tree-edge tree-edge-trunk" data-animate="edge" style="--step:1" stroke-width="1.8"/>
         <path data-edge-from="repo" data-edge-to="site" data-edge-key="2" data-tree-ancestors="repo" data-composition-points="1157,123;1157,151;1481,151;1481,179" d="M 1157 123 L 1157 139 Q 1157 151 1169 151 L 1469 151 Q 1481 151 1481 163 L 1481 179" class="a-default tree-edge tree-edge-trunk" data-animate="edge" style="--step:1" stroke-width="1.8"/>
         <path data-edge-from="repo" data-edge-to="scripts" data-edge-key="3" data-tree-ancestors="repo" data-composition-points="1157,123;1157,151;1680.5,151;1680.5,179" d="M 1157 123 L 1157 139 Q 1157 151 1169 151 L 1668.5 151 Q 1680.5 151 1680.5 163 L 1680.5 179" class="a-default tree-edge tree-edge-trunk" data-animate="edge" style="--step:1" stroke-width="1.8"/>
-        <path data-edge-from="skill" data-edge-to="renderers" data-edge-key="4" data-tree-ancestors="skill repo" data-composition-points="632.5,238;632.5,266;186,266;186,294" d="M 632.5 238 L 632.5 254 Q 632.5 266 620.5 266 L 198 266 Q 186 266 186 278 L 186 294" class="a-default tree-edge tree-edge-hued tree-hue-backend" data-animate="edge" style="--step:2" stroke-width="1.5"/>
+        <path data-edge-from="skill" data-edge-to="renderers" data-edge-key="4" data-tree-ancestors="skill repo" data-composition-points="632,238;632,266;186,266;186,294" d="M 632 238 L 632 254 Q 632 266 620 266 L 198 266 Q 186 266 186 278 L 186 294" class="a-default tree-edge tree-edge-hued tree-hue-backend" data-animate="edge" style="--step:2" stroke-width="1.5"/>
         <path data-edge-from="skill" data-edge-to="schemas" data-edge-key="5" data-tree-ancestors="skill repo" data-composition-points="632,238;632,294" d="M 632 238 L 632 294" class="a-default tree-edge tree-edge-hued tree-hue-backend" data-animate="edge" style="--step:2" stroke-width="1.5"/>
-        <path data-edge-from="skill" data-edge-to="bin" data-edge-key="6" data-tree-ancestors="skill repo" data-composition-points="632.5,238;632.5,266;810,266;810,294" d="M 632.5 238 L 632.5 254 Q 632.5 266 644.5 266 L 798 266 Q 810 266 810 278 L 810 294" class="a-default tree-edge tree-edge-hued tree-hue-backend" data-animate="edge" style="--step:2" stroke-width="1.5"/>
-        <path data-edge-from="skill" data-edge-to="references" data-edge-key="7" data-tree-ancestors="skill repo" data-composition-points="632.5,238;632.5,266;1066,266;1066,294" d="M 632.5 238 L 632.5 254 Q 632.5 266 644.5 266 L 1054 266 Q 1066 266 1066 278 L 1066 294" class="a-default tree-edge tree-edge-hued tree-hue-backend" data-animate="edge" style="--step:2" stroke-width="1.5"/>
+        <path data-edge-from="skill" data-edge-to="bin" data-edge-key="6" data-tree-ancestors="skill repo" data-composition-points="632,238;632,266;810,266;810,294" d="M 632 238 L 632 254 Q 632 266 644 266 L 798 266 Q 810 266 810 278 L 810 294" class="a-default tree-edge tree-edge-hued tree-hue-backend" data-animate="edge" style="--step:2" stroke-width="1.5"/>
+        <path data-edge-from="skill" data-edge-to="references" data-edge-key="7" data-tree-ancestors="skill repo" data-composition-points="632,238;632,266;1066,266;1066,294" d="M 632 238 L 632 254 Q 632 266 644 266 L 1054 266 Q 1066 266 1066 278 L 1066 294" class="a-default tree-edge tree-edge-hued tree-hue-backend" data-animate="edge" style="--step:2" stroke-width="1.5"/>
         <path data-edge-from="renderers" data-edge-to="r_arch" data-edge-key="8" data-tree-ancestors="renderers skill repo" data-composition-points="186,353;186,381;44,381;44,438.5;60,438.5" d="M 186 353 L 186 369 Q 186 381 174 381 L 56 381 Q 44 381 44 393 L 44 430.82 Q 44 438.5 51.68 438.5 L 60 438.5" class="a-default tree-edge tree-edge-hued tree-hue-backend" data-animate="edge" style="--step:3" stroke-width="1.5"/>
         <path data-edge-from="renderers" data-edge-to="r_workflow" data-edge-key="9" data-tree-ancestors="renderers skill repo" data-composition-points="186,353;186,381;44,381;44,507.5;60,507.5" d="M 186 353 L 186 369 Q 186 381 174 381 L 56 381 Q 44 381 44 393 L 44 499.82 Q 44 507.5 51.68 507.5 L 60 507.5" class="a-default tree-edge tree-edge-hued tree-hue-backend" data-animate="edge" style="--step:3" stroke-width="1.5"/>
         <path data-edge-from="renderers" data-edge-to="r_sequence" data-edge-key="10" data-tree-ancestors="renderers skill repo" data-composition-points="186,353;186,381;44,381;44,576.5;60,576.5" d="M 186 353 L 186 369 Q 186 381 174 381 L 56 381 Q 44 381 44 393 L 44 568.82 Q 44 576.5 51.68 576.5 L 60 576.5" class="a-default tree-edge tree-edge-hued tree-hue-backend" data-animate="edge" style="--step:3" stroke-width="1.5"/>
@@ -7592,7 +7666,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <circle data-connector-junction="branch" data-junction-keys="0 1 2 3" data-junction-vertex="1157 151" data-junction-back="0 1" data-junction-limit="28" data-tree-ancestors="repo" cx="1157" cy="139" r="3.2" class="tree-junction-trunk" stroke="var(--mask)" stroke-width="3.6" paint-order="stroke"/>
           <circle data-connector-junction="branch" data-junction-keys="1 2 3" data-junction-vertex="1269.5 151" data-junction-back="1 0" data-junction-limit="28" data-tree-ancestors="repo" cx="1257.5" cy="151" r="3.2" class="tree-junction-trunk" stroke="var(--mask)" stroke-width="3.6" paint-order="stroke"/>
           <circle data-connector-junction="branch" data-junction-keys="2 3" data-junction-vertex="1481 151" data-junction-back="1 0" data-junction-limit="28" data-tree-ancestors="repo" cx="1469" cy="151" r="3.2" class="tree-junction-trunk" stroke="var(--mask)" stroke-width="3.6" paint-order="stroke"/>
-          <circle data-connector-junction="branch" data-junction-keys="4 6 7" data-junction-vertex="632.5 266" data-junction-back="0 1" data-junction-limit="28" data-tree-ancestors="skill repo" cx="632.5" cy="254" r="3.2" class="tree-junction-hued tree-hue-backend" stroke="var(--mask)" stroke-width="3.6" paint-order="stroke"/>
+          <circle data-connector-junction="branch" data-junction-keys="4 5 6 7" data-junction-vertex="632 266" data-junction-back="0 1" data-junction-limit="28" data-tree-ancestors="skill repo" cx="632" cy="254" r="3.2" class="tree-junction-hued tree-hue-backend" stroke="var(--mask)" stroke-width="3.6" paint-order="stroke"/>
           <circle data-connector-junction="branch" data-junction-keys="6 7" data-junction-vertex="810 266" data-junction-back="1 0" data-junction-limit="28" data-tree-ancestors="skill repo" cx="798" cy="266" r="3.2" class="tree-junction-hued tree-hue-backend" stroke="var(--mask)" stroke-width="3.6" paint-order="stroke"/>
           <circle data-connector-junction="branch" data-junction-keys="8 15 9 10 11 12 13 14" data-junction-vertex="186 381" data-junction-back="0 1" data-junction-limit="28" data-tree-ancestors="renderers skill repo" cx="186" cy="369" r="3.2" class="tree-junction-hued tree-hue-backend" stroke="var(--mask)" stroke-width="3.6" paint-order="stroke"/>
         </g>
@@ -7921,13 +7995,13 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           </g>
         </g>
         <g data-tree-toggle="skill" data-tree-count="19" data-tree-ancestors="repo" data-tree-label-collapse="Collapse archify/ (19 below)" data-tree-label-expand="Expand archify/ (19 hidden)" role="button" tabindex="0" aria-expanded="true" aria-label="Collapse archify/ (19 below)" class="tree-hue-backend">
-          <circle cx="632.5" cy="238" r="14.5" class="tree-toggle-hit"/>
-          <circle cx="632.5" cy="238" r="7.5" class="tree-toggle-disc" stroke-width="1.2"/>
-          <path class="tree-toggle-glyph" d="M 629.35 238 H 635.65" stroke-width="1.5" stroke-linecap="round"/>
-          <path class="tree-toggle-glyph tree-toggle-plus" d="M 632.5 234.85 V 241.15" stroke-width="1.5" stroke-linecap="round"/>
+          <circle cx="632" cy="238" r="14.5" class="tree-toggle-hit"/>
+          <circle cx="632" cy="238" r="7.5" class="tree-toggle-disc" stroke-width="1.2"/>
+          <path class="tree-toggle-glyph" d="M 628.85 238 H 635.15" stroke-width="1.5" stroke-linecap="round"/>
+          <path class="tree-toggle-glyph tree-toggle-plus" d="M 632 234.85 V 241.15" stroke-width="1.5" stroke-linecap="round"/>
           <g class="tree-toggle-count">
-            <rect x="643" y="230.5" width="23.4" height="15" rx="7.5" class="tree-count-pill"/>
-            <text x="654.7" y="241.6" class="t-primary" font-size="10" font-weight="700" text-anchor="middle">19</text>
+            <rect x="642.5" y="230.5" width="23.4" height="15" rx="7.5" class="tree-count-pill"/>
+            <text x="654.2" y="241.6" class="t-primary" font-size="10" font-weight="700" text-anchor="middle">19</text>
           </g>
         </g>
         <g data-tree-toggle="viewer" data-tree-count="4" data-tree-ancestors="repo" data-tree-initially-collapsed="" data-tree-label-collapse="Collapse viewer/ (4 below)" data-tree-label-expand="Expand viewer/ (4 hidden)" role="button" tabindex="0" aria-expanded="true" aria-label="Collapse viewer/ (4 below)" class="tree-hue-database">
@@ -8728,9 +8802,14 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           var width = Number(saved ? saved[1] : pill.getAttribute('width'));
           var height = Number(pill.getAttribute('height'));
           var textWidth = 0;
-          try { textWidth = text.getComputedTextLength(); } catch (error) { return; }
+          // Positioned spans share an anchor. The parent advance sums all rows.
+          var lines = text.querySelectorAll(':scope > tspan[x]');
+          try {
+            if (lines.length) lines.forEach(function (line) { textWidth = Math.max(textWidth, line.getComputedTextLength()); });
+            else textWidth = text.getComputedTextLength();
+          } catch (error) { return; }
           if (![x, width, height, textWidth].every(Number.isFinite) || textWidth <= 0) return;
-          var need = Math.max(width, textWidth + 2 * Math.max(4, height * 0.4));
+          var need = Math.max(width, textWidth + 2 * Math.max(4, height / (lines.length || 1) * 0.4));
           var fitX = (x + width / 2 - need / 2).toFixed(2);
           var fitWidth = need.toFixed(2);
           pill.setAttribute('data-sk-orig-pill', [saved ? saved[0] : pill.getAttribute('x'), saved ? saved[1] : pill.getAttribute('width'), fitX, fitWidth].join(' '));
@@ -9711,6 +9790,56 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             edgeMatches.reduce(function (count, match) { return count + match.elements.length; }, 0);
       }
 
+      // Only the export grows. Keep the reader's viewBox and all diagram
+      // coordinates intact, including the origin of auto-cropped diagrams.
+      function exportBounds(svg, clone) {
+        var vb = svg.viewBox.baseVal;
+        var seen = new Set();
+        var y = vb.y + vb.height;
+        var width = Math.max(vb.width, 320);
+        var measure;
+        svg.querySelectorAll('[data-node-id][data-node-detail],[data-edge-key][data-edge-detail]').forEach(function (item) {
+          var node = item.hasAttribute('data-node-id');
+          var prefix = node ? 'data-node-' : 'data-edge-';
+          var key = item.getAttribute(prefix + (node ? 'id' : 'key'));
+          if (seen.has(prefix + key)) return;
+          seen.add(prefix + key);
+          if (!measure) {
+            measure = document.createElement('canvas').getContext('2d');
+            measure.font = '13px ' + getComputedStyle(svg).fontFamily;
+          }
+          var identity = node ? key : (item.getAttribute('data-edge-id') || '#' + (Number(key) + 1)) +
+            ' · ' + item.getAttribute('data-edge-from') + ' → ' + item.getAttribute('data-edge-to');
+          var claim = [identity, item.getAttribute(prefix + 'label'), item.getAttribute(prefix + 'detail')].filter(Boolean).join(' — ');
+          y += 8;
+          function addLine(line) {
+            y += 19;
+            if (!clone) return;
+            var text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            text.setAttribute('x', vb.x + 16);
+            text.setAttribute('y', y);
+            text.style.cssText = 'white-space:pre;font-size:13px;fill:var(--text)';
+            text.textContent = line;
+            clone.appendChild(text);
+          }
+          (seen.size + '. ' + claim).split(/\r?\n/).forEach(function (paragraph) {
+            var line = '';
+            Array.from(paragraph).forEach(function (glyph) {
+              if (line && measure.measureText(line + glyph).width > width - 40) {
+                addLine(line);
+                line = '';
+              }
+              line += glyph;
+            });
+            addLine(line);
+          });
+        });
+        if (!seen.size) return vb;
+        var height = y + 16 - vb.y;
+        if (clone) clone.setAttribute('viewBox', [vb.x, vb.y, width, height].join(' '));
+        return { x: vb.x, y: vb.y, width: width, height: height };
+      }
+
       function serializeSvg(scale, opts) {
         // scale: multiplier (integer unless the figure is oversized) for intrinsic SVG pixel dimensions used by
         // the raster path. Defaults to 1 (natural size) for SVG download.
@@ -9733,7 +9862,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
 
         var canonicalStateClean = cleanExportClone(clone);
 
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg, clone);
         var finiteSvgDimensions = Number.isFinite(vb.x) && Number.isFinite(vb.y) &&
           Number.isFinite(vb.width) && Number.isFinite(vb.height) && vb.width > 0 && vb.height > 0;
         var routeStateClean = opts.routeSnapshot
@@ -10147,6 +10276,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           const kind = tone(rect, 'c-') || attr(group, 'data-node-kind') || 'external';
           const id = 'node-' + attr(group, 'data-node-id');
           const card = paintedRect(rect, id, kind, sketch ? 'hachure' : 'solid');
+          const detail = attr(group, 'data-node-detail');
+          if (detail) card.customData = { detail };
           const labels = parts.filter(el => el.tagName === 'text');
           const heading = labels.find(el => attr(el, 'data-node-label') !== null) || labels[0];
           const label = changeLabel(attr(group, 'data-change'), attr(group, 'data-node-label'), heading);
@@ -10158,7 +10289,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           // and duration. The full timing description stays on the bar.
           if (attr(group, 'data-waterfall-start') !== null && timeAxis && heading) {
             card.groupIds = ['row-' + id];
-            card.customData = { sublabel };
+            card.customData = { ...card.customData, sublabel };
             const row = box(parts.find(el => has(el, 'wf-row')));
             const x = finite(attr(heading, 'x')) - 6;
             const cell = add('rectangle', 'operation-' + id, {
@@ -10280,6 +10411,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             startArrowhead, endArrowhead, roundness: { type: 2 }, elbowed, ...edgePaint(path, group),
           });
           const label = labels[0];
+          if (key('data-edge-detail')) edge.customData = { detail: key('data-edge-detail') };
           const lines = [changeLabel(key('data-change'), key('data-edge-label'), label)];
           for (const extra of labels.slice(1)) {
             // The classification moves with the Dataflow label. Use its semantic
@@ -10566,7 +10698,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         // rasterized at target resolution natively; drawImage draws at natural
         // size — no upsampling blur.
         var svg = document.querySelector('.diagram-container svg');
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg);
         var layout = figureLayout(vb);
         var scale = pickSafeScale(layout.width, layout.height);
         var data = serializeSvg(scale, { figure: true });
@@ -10641,7 +10773,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var reachSnapshot = options.reachSnapshot || null;
         if (routeSnapshot && reachSnapshot) return Promise.reject(exportError('viewer.export.error.variantsCombined'));
         var svg = document.querySelector('.diagram-container svg');
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg);
         var sourceScale = Math.min(2, pickSafeScale(vb.width, vb.height));
         var data = serializeSvg(sourceScale, { routeSnapshot: routeSnapshot, reachSnapshot: reachSnapshot, figure: true });
         if (!data.canonicalStateClean) return Promise.reject(exportError('viewer.export.error.viewerState'));
@@ -10807,7 +10939,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
         var fps = Math.max(1, Number(options.fps) || MOTION_FPS);
         var svg = document.querySelector('.diagram-container svg');
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg);
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
         var governor = Archify.motionGovernor;
@@ -12247,6 +12379,14 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (parsed && parsed.verified === true && parsed.repository && parsed.nodes) payload = parsed;
         } catch (_) {}
       }
+      // Claim keys are authored relationship indices, including parallel
+      // arrows without IDs. Node claims never enter this index.
+      var relationships = new Map();
+      if (payload && Array.isArray(payload.claims)) payload.claims.forEach(function (claim) {
+        if (claim && typeof claim.edgeKey === 'string' && Array.isArray(claim.sources)) {
+          relationships.set(claim.edgeKey, claim.sources);
+        }
+      });
       // Keep verified evidence discoverable to screen readers without adding
       // visual marks. Restore first so repeated initialization never appends
       // another count or retains one after evidence becomes unavailable.
@@ -12270,6 +12410,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       return {
         available: function () { return Boolean(payload); },
         repository: function () { return payload ? payload.repository : null; },
+        relationship: function (key) { return (relationships.get(String(key)) || []).slice(); },
         node: function (id) {
           var sources = payload && payload.nodes ? payload.nodes[id] : null;
           return Array.isArray(sources) ? sources.slice() : [];
@@ -12604,6 +12745,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
         var result = reachabilityFor(activeIds[0], direction);
         if (!result || result.nodeIds.length <= 1) return false;
+        if (pinnedRelationshipKey) renderPassport(activeIds[0], svg.querySelector('[data-focus-selected]'));
         clearRelationshipPreview({ clearPin: true });
         clearReachability({ updateUrl: false });
         reachabilityMode = direction;
@@ -12757,21 +12899,22 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         element.textContent = normalized;
         element.hidden = !normalized;
       }
-      function renderSourceEvidence(id) {
+      function renderSourceEvidence(sources) {
         evidenceLinks.textContent = '';
         repositoryLink.removeAttribute('href');
         repositoryLink.removeAttribute('aria-label');
         repositoryLink.textContent = '';
-        var sources = Archify.sourceEvidence.node(id);
         var repository = Archify.sourceEvidence.repository();
         if (!repository || !sources.length) {
           evidence.hidden = true;
           return;
         }
-        repositoryLink.textContent = repository.label + ' @ ' + repository.shortRevision;
+        var revision = sources[0].revision || repository.revision;
+        var shortRevision = revision.slice(0, 7);
+        repositoryLink.textContent = repository.label + ' @ ' + shortRevision;
         if (repository.href) {
-          repositoryLink.href = repository.href;
-          repositoryLink.setAttribute('aria-label', viewerText('viewer.passport.repository.open', { revision: repository.revision }));
+          repositoryLink.href = repository.href.replace(repository.revision, revision);
+          repositoryLink.setAttribute('aria-label', viewerText('viewer.passport.repository.open', { revision: revision }));
         }
         evidence.title = viewerText('viewer.passport.verificationScope');
         sources.forEach(function (source) {
@@ -12782,7 +12925,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             link.target = '_blank';
             link.rel = 'noopener noreferrer';
             link.referrerPolicy = 'no-referrer';
-            link.setAttribute('aria-label', viewerText('viewer.passport.source.open', { path: source.path, revision: repository.shortRevision }));
+            link.setAttribute('aria-label', viewerText('viewer.passport.source.open', { path: source.path, revision: shortRevision }));
           }
           var name = document.createElement('strong');
           name.textContent = source.label || source.path.split('/').pop() || source.path;
@@ -13020,11 +13163,51 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function toggleExplanation() {
         return chip.getAttribute('data-explaining') === 'true' ? !closeExplanation() : openExplanation();
       }
+      // One read-only preview for keyboard and pointer exploration. The
+      // selected claim remains scrollable in the passport after activation.
+      var detailPreview;
+      function previewDetail(element) {
+        var value = element && (element.getAttribute('data-node-detail') || element.getAttribute('data-edge-detail') || element.getAttribute('aria-description'));
+        if (!value) {
+          if (detailPreview) detailPreview.hidden = true;
+          return;
+        }
+        if (!detailPreview) {
+          detailPreview = document.createElement('div');
+          detailPreview.className = 'claim-preview';
+          detailPreview.setAttribute('aria-hidden', 'true');
+          document.body.appendChild(detailPreview);
+        }
+        detailPreview.textContent = value;
+        detailPreview.hidden = false;
+      }
+      if (svg.querySelector('[data-node-detail],[data-edge-detail]')) {
+        ['pointerover', 'focusin'].forEach(function (event) {
+          svg.addEventListener(event, function (e) {
+            previewDetail(e.target.closest('[data-node-detail],[data-edge-detail]'));
+          });
+        });
+        ['pointerout', 'focusout'].forEach(function (event) {
+          svg.addEventListener(event, function () { previewDetail(null); });
+        });
+        nodes().forEach(function (node) {
+          if (node.hasAttribute('data-node-detail')) node.setAttribute('aria-description', node.getAttribute('data-node-detail'));
+        });
+      }
+      function showClaim(node, edge) {
+        var caption = node && node.getAttribute('data-node-sublabel');
+        var value = edge ? edge.getAttribute('data-edge-detail') : node.getAttribute('data-node-detail');
+        detail.classList.toggle('has-claim', !!value);
+        if (value) detail.setAttribute('tabindex', '0');
+        else detail.removeAttribute('tabindex');
+        detail.scrollTop = 0;
+        setPassportValue(detail, [caption, value && caption !== value && !(caption || '').endsWith(' — ' + value) ? value : ''].filter(Boolean).join('\n'));
+      }
       function renderPassport(id, node) {
         closeExplanation({ restoreFocus: false });
         clearPayload();
         if (explainBtn) explainBtn.hidden = !explanationFor(id);
-        setPassportValue(detail, node.getAttribute('data-node-sublabel'));
+        showClaim(node);
         setPassportValue(kind, viewerKindLabel(node.getAttribute('data-node-kind') || 'node'));
         setPassportValue(context, node.getAttribute('data-node-context'));
         setPassportValue(tag, node.getAttribute('data-node-tag'));
@@ -13032,7 +13215,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         semanticId.textContent = id;
         semanticId.hidden = false;
         renderDrilldowns(node);
-        renderSourceEvidence(id);
+        renderSourceEvidence(Archify.sourceEvidence.node(id));
       }
       /**
        * 仅允许同目录文件名.html（可选 ?query / #fragment）。
@@ -13200,6 +13383,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             from: from,
             to: to,
             direction: direction,
+            detail: edge.getAttribute('data-edge-detail'),
             neighborId: neighborId,
             neighborLabel: neighbor ? nodeLabel(neighbor, neighborId) : neighborId,
             label: edgeLabel || viewerText(direction === 'loop'
@@ -13486,6 +13670,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         if (directPreviewTimer) window.clearTimeout(directPreviewTimer);
         directPreviewTimer = null;
         removeRelationshipPulse();
+        if (activeRelationshipPreview) previewDetail(null);
         activeRelationshipPreview = null;
         svg.removeAttribute('data-relationship-preview-active');
         svg.removeAttribute('data-relationship-direct-active');
@@ -13535,6 +13720,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         });
         button.setAttribute('data-preview-active', 'true');
         if (!chip.hidden && options.direct !== true) chip.setAttribute('data-relationship-previewing', 'true');
+        if (button.hasAttribute('aria-description')) previewDetail(button);
         activeRelationshipPreview = button;
         renderRelationshipPulse(key);
         placeRelationshipLens();
@@ -13609,6 +13795,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         });
         revealPinnedRelationship(record);
         renderPayload(record);
+        previewDetail(null);
+        showClaim(null, record.edge);
+        var authoredKey = record.edge.getAttribute('data-edge-authored-index') || record.key;
+        renderSourceEvidence(Archify.sourceEvidence.relationship(authoredKey));
+        placeRelationshipLens();
         if (options.updateUrl !== false && record.id) {
           try { history.replaceState(null, '', location.pathname + location.search + '#relation=' + encodeURIComponent(record.id)); } catch (_) {}
         }
@@ -13644,6 +13835,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           target.setAttribute('tabindex', index === 0 ? '0' : '-1');
           target.setAttribute('aria-pressed', 'false');
           target.setAttribute('aria-describedby', relationshipHelp.id);
+          var claim = record.edge.getAttribute('data-edge-detail');
+          if (claim) target.setAttribute('aria-description', claim);
           var description = viewerText('viewer.passport.relationship.inspect', {
             index: index + 1,
             total: records.length,
@@ -13788,6 +13981,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
             button.setAttribute('data-relationship-key', relationship.key);
             button.setAttribute('data-relationship-from', relationship.from);
             button.setAttribute('data-relationship-to', relationship.to);
+            if (relationship.detail) button.setAttribute('aria-description', relationship.detail);
             if (relationship.id) button.setAttribute('data-relationship-id', relationship.id);
             button.setAttribute('aria-label', viewerText('viewer.passport.relationship.row', {
               group: group.label,
@@ -14731,6 +14925,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       var fitCards = svg && svg.hasAttribute('data-reader-fit-cards');
       var widthFirstReading = readerFit === 'width-first';
       var automaticSequence = widthFirstReading && svg.hasAttribute('data-sequence-column-fit');
+      var automaticLifecycle = widthFirstReading && svg.hasAttribute('data-lifecycle-layout');
       var readingScroll = widthFirstReading;
       var measuredHeightFit = readerFit === 'intrinsic-height' || widthFirstReading;
       var frame = 0;
@@ -14742,6 +14937,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       // from fixed heights alone would widen again and oscillate; only a
       // resize lifts the cap.
       var settledCap = 0;
+      var sequenceShellFloor = 0;
       var WIDE_RATIO = 1.55;
       var MIN_DESKTOP_WIDTH = 1024;
       var MIN_READER_WIDTH = 960;
@@ -14855,6 +15051,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           (!window.matchMedia || !window.matchMedia('print').matches)
         );
       }
+      function resetWidthLimits() {
+        settledCap = 0;
+        sequenceShellFloor = 0;
+      }
       function clear() {
         html.style.removeProperty('--archify-reader-width');
         html.style.removeProperty('--archify-diagram-max-width');
@@ -14866,7 +15066,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         setRail(false);
         lastWidth = 0;
         automaticAreaHeight = 0;
-        settledCap = 0;
+        resetWidthLimits();
         clearLegend();
       }
       function clearLegend() {
@@ -14968,14 +15168,31 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function chromeMetrics() {
         var bodyStyle = window.getComputedStyle(body);
         var diagramStyle = window.getComputedStyle(diagram);
+        var diagramTop = number(diagramStyle.paddingTop) + number(diagramStyle.borderTopWidth);
         return {
           bodyX: number(bodyStyle.paddingLeft) + number(bodyStyle.paddingRight),
           bodyY: number(bodyStyle.paddingTop) + number(bodyStyle.paddingBottom),
           diagramX: number(diagramStyle.paddingLeft) + number(diagramStyle.paddingRight) +
             number(diagramStyle.borderLeftWidth) + number(diagramStyle.borderRightWidth),
-          diagramY: number(diagramStyle.paddingTop) + number(diagramStyle.paddingBottom) +
-            number(diagramStyle.borderTopWidth) + number(diagramStyle.borderBottomWidth)
+          diagramTop: diagramTop,
+          diagramY: diagramTop + number(diagramStyle.paddingBottom) + number(diagramStyle.borderBottomWidth)
         };
+      }
+      function sequenceContentScale(chrome) {
+        if (!legend || legend.hasAttribute('hidden')) return 0;
+        var style = window.getComputedStyle(legend);
+        if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return 0;
+        // getBBox ignores the temporary corner placement and camera transform.
+        // Measure the stage origin in document coordinates, even when scrolled.
+        var box = legend.getBBox();
+        // Text hinting can move the same baseline by a fraction of a unit as
+        // the SVG resizes. Snap it once in source units to avoid width jitter.
+        var canonicalLegendBottom = Math.round(box.y + box.height - viewBox.y);
+        if (!(box.width > 0 && box.height > 0 && canonicalLegendBottom > 0)) return 0;
+        var diagramContentTop = diagram.getBoundingClientRect().top + window.scrollY + chrome.diagramTop;
+        var available = window.innerHeight - diagramContentTop;
+        if (available < canonicalLegendBottom) return 0;
+        return Math.max(1, (available - SAFE_BOTTOM_GAP) / canonicalLegendBottom);
       }
       // `width` is the diagram's reading width. The page shell never narrows
       // below the desktop reader floor, so a narrow, tall diagram keeps a
@@ -14984,24 +15201,29 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var rounded = Math.max(Math.ceil(minWidth || 0), Math.round(width));
         var changed = Math.abs(rounded - lastWidth) >= 1;
         lastWidth = rounded;
-        var shellFloor = Math.min(MIN_READER_WIDTH, Math.max(0, window.innerWidth - chromeMetrics().bodyX));
-        html.style.setProperty('--archify-reader-width', Math.max(rounded, shellFloor) + 'px');
+        var chrome = chromeMetrics();
+        var shellFloor = Math.min(MIN_READER_WIDTH, Math.max(0, window.innerWidth - chrome.bodyX));
+        var shellWidth = Math.max(rounded, shellFloor, sequenceShellFloor);
+        html.style.setProperty('--archify-reader-width', shellWidth + 'px');
         var railShare = html.getAttribute('data-reader-rail') === 'true' ? RAIL_WIDTH + RAIL_GAP : 0;
-        var diagramWidth = Math.max(1, rounded - railShare - chromeMetrics().diagramX);
+        var diagramWidth = Math.max(1, rounded - railShare - chrome.diagramX);
         // The SVG takes the narrower reading width. With first-screen cards,
         // let the stage follow that SVG's height and leave room for the notes.
         var automaticWidthCap = measuredHeightFit && viewBox && viewBox.width > 0
           ? viewBox.width * MAX_AUTOMATIC_SCALE : 0;
         var capped = automaticWidthCap > 0 && diagramWidth > automaticWidthCap;
         if (capped) diagramWidth = automaticWidthCap;
-        if (capped && !fitBottomCards()) {
+        // The natural SVG already includes the Lifecycle legend. Keep the
+        // dock's measured padding, without centering a short run in empty space.
+        var lifecycleFits = automaticLifecycle && diagramWidth / ratio + chrome.diagramY <= automaticAreaHeight;
+        if (capped && !fitBottomCards() && !lifecycleFits) {
           html.style.setProperty('--archify-diagram-min-height', automaticAreaHeight + 'px');
           html.setAttribute('data-reader-area', 'true');
         } else {
           html.style.removeProperty('--archify-diagram-min-height');
           html.removeAttribute('data-reader-area');
         }
-        if (diagramWidth < Math.max(rounded, shellFloor) - railShare - chromeMetrics().diagramX) {
+        if (diagramWidth < shellWidth - railShare - chrome.diagramX) {
           html.style.setProperty('--archify-diagram-max-width', diagramWidth + 'px');
           html.setAttribute('data-reader-narrow', 'true');
         } else {
@@ -15098,7 +15320,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         var fixedHeight = chrome.bodyY + chrome.diagramY + SAFE_BOTTOM_GAP +
           outerHeight(header) + stackedBelow;
         var availableSvgHeight = Math.max(1, window.innerHeight - fixedHeight);
-        var desiredWidth = availableSvgHeight * ratio + chrome.diagramX + (docked ? railExtra : 0);
+        var diagramChromeX = chrome.diagramX + (docked ? railExtra : 0);
+        var desiredWidth = availableSvgHeight * ratio + diagramChromeX;
         // Compact automatic sequences fit the first screen without shrinking
         // their authored text. Longer sequences retain reading width and page
         // scroll; other width-first families keep their existing strategy.
@@ -15106,10 +15329,25 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         // optional bottom gap may yield to the source-text floor; otherwise
         // a late header reflow can select an enlarged, scrolling diagram
         // even though its original size still fits the screen.
-        var sequenceFits = automaticSequence && Math.min(desiredWidth + SAFE_BOTTOM_GAP * ratio, maxWidth) >=
-          readableWidth + (docked ? railExtra : 0);
+        var sourceWidth = readableWidth + (docked ? railExtra : 0);
+        var sourceWidthFits = automaticSequence && sourceWidth <= maxWidth;
+        var sequenceFits = sourceWidthFits && desiredWidth + SAFE_BOTTOM_GAP * ratio >= sourceWidth;
         readingScroll = widthFirstReading && !sequenceFits;
-        if (readingScroll) desiredWidth = maxWidth;
+        if (readingScroll) {
+          desiredWidth = maxWidth;
+          // Let the dock and notes scroll when the canonical legend and all
+          // messages above it can still fit at source size or larger.
+          if (sourceWidthFits) {
+            settledCap = 0;
+            var maxContentScale = sequenceContentScale(chrome);
+            if (maxContentScale >= 1) {
+              // Keep the header wide through settling. Otherwise the title
+              // can rewrap and alternate between full-stage and content fit.
+              sequenceShellFloor = maxWidth;
+              desiredWidth = Math.min(maxWidth, Math.floor(viewBox.width * maxContentScale + diagramChromeX));
+            }
+          }
+        }
         // Only a binding enlargement cap needs a separate normal reader area.
         // Uncapped diagrams keep their existing natural height and Chrome fit.
         automaticAreaHeight = availableSvgHeight + chrome.diagramY;
@@ -15157,7 +15395,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       archifyLayoutOwners.reader = { schedule: schedule, pending: layoutPending, snapshot: stableSnapshot };
 
       window.addEventListener('resize', function () {
-        settledCap = 0;
+        resetWidthLimits();
         schedule();
       }, { passive: true });
       window.addEventListener('load', schedule, { once: true });
@@ -15177,7 +15415,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       // applies them without reloading.
       function chooseRail(key, value) {
         writePreference(key, value);
-        settledCap = 0;
+        resetWidthLimits();
         schedule();
       }
       function collapseRail() {
@@ -15232,6 +15470,10 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       var architecture = diagramType === 'architecture' || (svg && !diagramType && svg.dataset.readerPrimaryText === '14');
       var workflow = diagramType === 'workflow' || (svg && !diagramType && !architecture &&
         Boolean(svg.querySelector('[data-composition-frame-kind="lane"]')));
+      var sequence = diagramType === 'sequence' || (svg && !diagramType && svg.hasAttribute('data-sequence-column-fit'));
+      var checkDiagramContent = architecture || workflow || sequence ||
+        ['class', 'erd', 'tree'].includes(diagramType) ||
+        (svg && !diagramType && svg.matches('[data-class-ui], [data-erd-ui], [data-tree-ui]'));
       var frame = 0;
       var settleFrame = 0;
       var reserve = 0;
@@ -15244,6 +15486,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       var probeFallbackReserve = 0;
       var lastReceipt = null;
       var SAFE_GAP = 10;
+      // One lift check per frame. If a dense stage exceeds the measurement
+      // budget, keep the dock in its scrollable slot below the SVG.
+      var MAX_DOCK_OBSTACLES = 512;
       // 13-menus.css switches to the mobile toolbar at max-width: 720px.
       var MOBILE_MAX_WIDTH = 720;
       // Keep room for a line of twelve full-width characters before stacking.
@@ -15417,7 +15662,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         }
         return true;
       }
-      function visibleWorkflowContent(element) {
+      function visibleDiagramContent(element) {
         // Detail levels can hide the entire label group while its children still have bounds.
         for (var part = element; part; part = part.parentElement) {
           var style = window.getComputedStyle(part);
@@ -15427,21 +15672,27 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         return true;
       }
       function coversDiagram(dock, amount) {
-        if (window.scrollY > 1 || (!architecture && !workflow)) return false;
         var lifted = { left: dock.left, right: dock.right, top: dock.top - amount, bottom: dock.bottom - amount };
+        // A lifted dock can reach the legend even when its resting slot is clear.
+        if (visible(legend) && intersectionArea(lifted, legend.getBoundingClientRect())) return true;
+        if (!checkDiagramContent) return false;
         if (!intersectionArea(lifted, protectedStageRect())) return false;
-        // Measure step bodies and individual labels, leaving empty lane space available.
-        var content = svg.querySelectorAll(workflow
-          ? 'g[data-node-id] > rect, g[data-edge-from] > rect, text'
-          : 'g[data-node-id], g[data-edge-from] > rect, [data-boundary-label]');
-        if (Array.from(content).some(function (element) {
-          return intersectionArea(lifted, element.getBoundingClientRect()) > 0 && (!workflow || visibleWorkflowContent(element));
+        // Measure cards and labels, leaving empty lanes and segments available.
+        // Sequence activation bars have their own masks at the SVG root.
+        var content = svg.querySelectorAll(architecture
+          ? 'g[data-node-id], g[data-edge-from] > rect, [data-boundary-label]'
+          : 'g[data-node-id] > rect, g[data-edge-from] rect, text' + (sequence ? ', :scope > rect.c-mask' : ''));
+        if (content.length > MAX_DOCK_OBSTACLES) return true;
+        if (Array.prototype.some.call(content, function (element) {
+          return intersectionArea(lifted, element.getBoundingClientRect()) > 0 && visibleDiagramContent(element);
         })) return true;
-        // Transparent hit targets copy the route points but omit data-edge-from.
-        var routes = svg.querySelectorAll(workflow
-          ? 'path[data-edge-from][data-composition-points]'
-          : 'path[data-composition-points]');
-        return Array.from(routes).some(function (edge) {
+        // Sequence puts the endpoints on the message group. Transparent
+        // hit targets copy the route points but omit data-edge-from.
+        var routes = svg.querySelectorAll(architecture
+          ? 'path[data-composition-points]'
+          : 'path[data-edge-from][data-composition-points], g[data-edge-from] path[data-composition-points]');
+        if (content.length + routes.length > MAX_DOCK_OBSTACLES) return true;
+        return Array.prototype.some.call(routes, function (edge) {
           var matrix = edge.getScreenCTM();
           if (!matrix) return false;
           var scale = Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d));
@@ -15460,7 +15711,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
               : pad;
             return segmentReachesDock(start, end, lifted, margin);
           });
-          return reachesDock && (!workflow || visibleWorkflowContent(edge));
+          return reachesDock && visibleDiagramContent(edge);
         });
       }
       function updateLift() {
@@ -17106,7 +17357,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function itemFor(node) {
         var id = node.getAttribute('data-node-id');
         var label = node.getAttribute('data-node-label') || (node.getAttribute('aria-label') || id).replace(/^Focus\s+/, '');
-        var text = (node.textContent || '').replace(/\s+/g, ' ').trim();
+        var text = [node.textContent, node.getAttribute('data-node-detail')].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
         var sublabel = node.getAttribute('data-node-sublabel') || '';
         var context = node.getAttribute('data-node-context') || '';
         var tag = node.getAttribute('data-node-tag') || '';
@@ -17132,6 +17383,16 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
 
       var items = Array.from(svg.querySelectorAll('[data-node-id]'), itemFor);
+      var detailedEdges = new Map();
+      svg.querySelectorAll('[data-edge-key][data-edge-detail]').forEach(function (edge) {
+        var key = edge.getAttribute('data-edge-key');
+        var endpoints = edge.getAttribute('data-edge-from') + ' → ' + edge.getAttribute('data-edge-to');
+        var label = edge.getAttribute('data-edge-label') || endpoints;
+        var id = '#' + (edge.getAttribute('data-edge-id') || (Number(key) + 1));
+        var value = edge.getAttribute('data-edge-detail');
+        detailedEdges.set(id, { id: id, key: key, label: label, type: 'relationship', links: 1,
+          sublabel: value, context: endpoints, search: [label, id, endpoints, value].join(' ').toLowerCase() });
+      });
       function refreshNode(node) {
         var index = items.findIndex(item => item.node === node);
         if (index < 0) return;
@@ -17155,7 +17416,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
 
       function availableItems() {
-        if (!context.allowedIds) return items.slice();
+        if (!context.allowedIds) return context.kind === 'focus' ? items.concat(Array.from(detailedEdges.values())) : items.slice();
         return items.filter(function (item) { return context.allowedIds.indexOf(item.id) !== -1; });
       }
 
@@ -17168,6 +17429,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
 
       function select(id) {
+        var edge = detailedEdges.get(id);
+        if (edge && context.kind === 'focus') {
+          close({ restoreFocus: false });
+          return Archify.focus.inspectRelationship(edge.key, { toggle: false });
+        }
         var item = items.find(function (candidate) { return candidate.id === id; });
         if (!item) return false;
         // The Node Index also calls select() while the Finder is closed.
@@ -19803,6 +20069,19 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           owner, key, text, name, original, children: Array.from(text.childNodes),
           length: text.getAttribute('textLength'), adjust: text.getAttribute('lengthAdjust')
         };
+        if (owner.pill?.hasAttribute('data-pill-multiline')) {
+          const pill = owner.pill;
+          field.mask = Object.fromEntries(['x', 'y', 'width', 'height', 'rx', 'data-pill-multiline']
+            .map(name => [name, pill.getAttribute(name)]));
+          // The editor may first open in Sketch. Save the underlying SVG box.
+          const saved = pill.getAttribute('data-sk-orig-pill')?.split(' ');
+          if (saved) [field.mask.x, field.mask.width] = saved;
+          if (pill.hasAttribute('data-read-pill')) {
+            field.noteY = text.nextElementSibling.getAttribute('y');
+            field.maskStyle = ['--archify-pill-x', '--archify-pill-w', '--archify-pill-h', '--archify-read-dx']
+              .map(name => [name, pill.style.getPropertyValue(name)]);
+          }
+        }
         labels.set(text, field);
         owner[key] = field;
         owner.base[key] = original;
@@ -19853,10 +20132,41 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         ruler.font = getComputedStyle(el).font;
         return ruler.measureText(value).width;
       }
+      function fitEditedMask(field, reset) {
+        const { owner: { pill }, text, mask } = field;
+        pill.removeAttribute('data-sk-orig-pill');
+        for (const [name, value] of Object.entries(mask)) restore(pill, name, value);
+        const note = field.noteY && text.nextElementSibling;
+        if (note) restore(note, 'y', reset ? field.noteY : Number(text.getAttribute('y')) + 11);
+        if (reset) {
+          field.maskStyle?.forEach(([name, value]) => pill.style.setProperty(name, value));
+          return;
+        }
+
+        pill.removeAttribute('data-pill-multiline');
+        const center = Number(text.getAttribute('x'));
+        const readWidth = Math.min(Number(mask.width), Math.max(30, Math.ceil(text.getComputedTextLength()) + 12));
+        const width = note ? Math.max(readWidth, Math.ceil(note.getComputedTextLength()) + 12) : readWidth;
+        const height = note ? 27 : 16;
+        const x = center - width / 2;
+        pill.setAttribute('x', x);
+        pill.setAttribute('width', width);
+        pill.setAttribute('y', Number(text.getAttribute('y')) - 11);
+        pill.setAttribute('height', height);
+        pill.setAttribute('rx', height / 2);
+        // The dataflow classification keeps a separate row at full detail.
+        if (note) {
+          pill.style.setProperty('--archify-pill-x', x + 'px');
+          pill.style.setProperty('--archify-pill-w', width + 'px');
+          pill.style.setProperty('--archify-pill-h', height + 'px');
+          pill.style.setProperty('--archify-read-dx', ((width - readWidth) / 2) + 'px');
+        }
+      }
       function fitLabel(field) {
         const { owner, text, length, adjust, key } = field;
         const box = owner.el?.querySelector(':scope > rect.c-mask') || owner.pill || owner.box;
         let limit = Number(text.dataset.cardWidth) || Number(length) || (box && box.width.baseVal.value - (owner.el ? 16 : 8));
+        if (field.mask) limit = Number(field.mask.width) - 12;
         if (owner.el?.hasAttribute('data-waterfall-start')) {
           limit = Number(svg.querySelector('.wf-axis')?.getAttribute('x1')) - Number(text.getAttribute('x')) - 8;
         }
@@ -19890,14 +20200,31 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         const primary = node.label.text;
         if (primary.hasAttribute('data-card-width')) {
           const tag = node.el.querySelector(':scope > text[data-detail="fine"]:not([data-node-step])');
-          if (tag || node.sublabel.added) {
+          const tile = node.el.querySelector(':scope > [data-sigil-anchor]');
+          if (tile || tag || node.sublabel.added) {
             const center = node.card.y.baseVal.value + node.card.height.baseVal.value / 2;
-            if (!node.rows) node.rows = { y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'), tag: tag?.getAttribute('y') };
+            if (!node.rows) node.rows = {
+              y: primary.getAttribute('y'), anchor: primary.getAttribute('data-detail-anchor'),
+              tag: tag?.getAttribute('y'), icon: tile?.firstElementChild.getAttribute('transform')
+            };
             const reset = Boolean(sublabel) === Boolean(node.sublabel.original);
             const scale = Math.min(1, node.card.height.baseVal.value / (tag && sublabel ? 54 : 38));
-            restore(primary, 'y', reset ? node.rows.y : center + (tag && sublabel ? -12 : -4.5) * scale);
-            restore(primary, 'data-detail-anchor', reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : '');
-            if (tag) restore(tag, 'y', reset ? node.rows.tag : center + (sublabel ? 18 : 12) * scale);
+            const firstLine = Number(tag?.querySelector('tspan[x]')?.getAttribute('dy') || 0);
+            const titleOffset = tag && sublabel ? -12 : tag || sublabel ? -4.5 : 4;
+            const y = reset ? node.rows.y : center + titleOffset * scale + firstLine;
+            const anchor = reset ? node.rows.anchor : tag ? (sublabel ? 'stack' : 'tag') : sublabel ? '' : null;
+            restore(primary, 'y', y);
+            restore(primary, 'data-detail-anchor', anchor);
+            if (tile) {
+              restore(tile, 'data-detail-anchor', anchor);
+              // Reading depth owns the wrapper transform, including during edit.
+              const shift = reset ? '' : 'translate(0 ' + (y - node.rows.y) + ') ';
+              restore(tile.firstElementChild, 'transform', shift + node.rows.icon);
+            }
+            if (tag) {
+              const offset = sublabel ? Math.max(18, 9 + Number(tag.getAttribute('font-size'))) : 12;
+              restore(tag, 'y', reset ? node.rows.tag : center + offset * scale);
+            }
             return;
           }
         }
@@ -19952,6 +20279,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (target !== text) text.replaceChildren(target);
         }
         fitLabel(field);
+        if (field.mask) fitEditedMask(field, reset);
         if (owner.pill) restore(owner.pill, 'visibility', value ? owner.visibility : 'hidden');
         if (owner.added && !value) owner.plate.remove();
         if (key === 'sublabel' && owner.label) alignPrimary(owner, value);
@@ -19994,10 +20322,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         Archify.outline.refreshNode?.(node.el);
       }
       function setHidden(edge, hidden) {
-        if (!edge.styles) edge.styles = Array.from(edge.plate.querySelectorAll('rect, text'), el => [el, el.getAttribute('style')]);
-        edge.styles.forEach(([el, style]) => {
-          if (hidden) el.style.setProperty('opacity', '0', 'important');
-          else restore(el, 'style', style);
+        // Showing a renamed caption must retain its current mask geometry.
+        if (!edge.opacity) edge.opacity = Array.from(edge.plate.querySelectorAll('rect, text'), el =>
+          [el, el.style.opacity, el.style.getPropertyPriority('opacity')]);
+        edge.opacity.forEach(([el, value, priority]) => {
+          el.style.setProperty('opacity', hidden ? '0' : value, hidden ? 'important' : priority);
+          if (!el.style.length) el.removeAttribute('style');
         });
       }
 
@@ -20006,7 +20336,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       function setTone(node, before, after) {
         if (!node.paint) {
           node.paint = [];
-          for (const el of node.el.querySelectorAll(':scope > [class]')) {
+          for (const el of node.el.querySelectorAll(':scope > [class], :scope > [data-sigil-anchor] > [class]')) {
             for (const prefix of ['c-', 's-', 't-', 'tree-stack-', 'tl-accent-']) {
               if (el.classList.contains(prefix + before)) node.paint.push({ el, prefix });
             }
@@ -20058,6 +20388,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           if (before.label !== after.label) {
             if (!owner.label) createEdgeLabel(owner);
             writeLabel(owner.label, after.label);
+            if (owner.label.mask) repaint = true;
             owner.members?.forEach(node => descriptions.add(node));
           }
           if (before.sublabel !== after.sublabel) writeLabel(owner.sublabel, after.sublabel);

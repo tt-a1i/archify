@@ -680,9 +680,12 @@ The source split narrows maintenance scope while preserving runtime dependencies
   automatic canvases and share the existing readability and enlargement limits.
   Automatic Sequence and Waterfall canvases, and intrinsic v2 Workflow canvases
   with expanded vertical stacks, declare `width-first`. A compact automatic
-  Sequence can fit the first screen while preserving authored text sizes;
-  longer sequences and the other width-first families retain vertical page
-  scroll, and overflow settling must not shrink them to viewport height.
+  Sequence can fit the first screen while preserving authored text sizes.
+  If the full stage cannot fit, the Reader tries to show every message and
+  the visible legend at source size or larger. The header keeps its available
+  width so a wrapping title cannot repeatedly change the fit. The dock and
+  notes may scroll. Longer sequences and the other width-first families retain
+  reading width and vertical page scroll.
   Undeclared SVGs retain the ordinary ratio-based eligibility and fit; UI or
   column attributes alone do not opt into either automatic fit. Other automatic
   canvases retain height fitting. Explicit Workflow canvases retain their existing
@@ -754,10 +757,11 @@ threshold. Presentation is eligible when its navigation is visible. A hidden or
 absent legend does not disable protection of the SVG stage. `stageRect` removes
 camera scale/translation from measured geometry; it never rewrites SVG geometry.
 
-On the first screen of an Architecture or Workflow diagram, the desktop dock
-stays below the stage if lifting it would cover a node, label or route.
-Empty swimlane space and hidden Workflow content leave room for the dock to
-float. Scrolling brings the controls into view.
+On Architecture, Workflow, Sequence, Class, ERD and Tree diagrams, the desktop
+dock checks for visible nodes, labels and routes before lifting, including
+after scrolling. Empty lanes and hidden content leave room for it to float.
+If lifting would obscure content or the diagram exceeds the per-frame
+measurement budget, the controls remain reachable below the stage.
 
 ResizeObserver watches the toolbar, header, navigation, SVG and legend.
 The observer schedules measurement for the next animation frame so the

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
+import { withRendererContext } from '../archify/renderers/shared/renderer-context.mjs';
 import { renderSequence } from '../archify/renderers/sequence/render-sequence.mjs';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { applyVerifiedRepair, diagramCheck } from './helpers/scene-repairs.mjs';
@@ -222,6 +223,30 @@ function crowdedQuery(replyY) {
     ],
   };
 }
+
+test('Sequence offers one optional schedule when the fixed canvas also overflows', async t => {
+  const validate = fastShowcase(t, 'sequence');
+  const diagram = {
+    meta: { viewBox: [1360, 1040] },
+    participants: ['api', 'auth', 'cache', 'tasks', 'db'].map(id => ({ id, label: id, type: 'backend' })),
+    segments: [{ label: 'Admission', from: 165, to: 241 }],
+    messages: [
+      { from: 'api', to: 'auth', y: 215, label: 'Renew', note: 'Verify caller and authorize the session' },
+      { from: 'auth', to: 'cache', y: 300, label: 'Read', note: 'Use the latest session key for the current tenant' },
+      { from: 'cache', to: 'auth', y: 330, label: 'Key', variant: 'return' },
+    ],
+  };
+  const issue = failedDiagnostic(await validate(diagram), 'sequence/note-overlap');
+  assert.match(issue.supportedFixes[0], /If the canvas and vertical positions are flexible/);
+  const repaired = applyVerifiedRepair(diagram, issue, 'sequence', 'optional-auto-canvas-schedule', [
+    { op: 'remove', path: '/meta/viewBox' },
+    { op: 'replace', path: '/messages/2/y', value: 355 },
+    // The first note gains a line on the narrower canvas and must stay inside Admission.
+    { op: 'replace', path: '/segments/0/to', value: 248 },
+  ]);
+  assert.equal((await validate(repaired)).ok, true);
+  await diagramCheck(t, 'sequence')(repaired);
+});
 
 test('Sequence note repairs keep the database result before the client reply', async t => {
   const validate = fastShowcase(t, 'sequence');
@@ -634,4 +659,34 @@ test('Sequence: clipped activations share verified growth that preserves their t
   const startIssue = failedDiagnostic(clippedTop, 'sequence/activation-start');
   assert.equal(startIssue.subject.path, '/activations/0/from');
   assert.ok(clippedTop.diagnostics.every(diagnostic => !diagnostic.evidence.verifiedRepair));
+});
+
+test('automatic reflow keeps tied messages inside their activation and a wrapped change marker on its first line', () => {
+  const label = 'GenerateReportAndLoadCacheForCurrentSession';
+  const diagram = {
+    schema_version: 1, diagram_type: 'sequence', meta: { title: 'Schedule', quality_profile: 'showcase' },
+    participants: ['client', 'api'].map(id => ({ id, label: id, type: 'backend' })),
+    messages: [
+      { from: 'client', to: 'api', label, y: 160, change: 'modified' },
+      { from: 'api', to: 'client', label: 'Response', y: 160 },
+      { from: 'client', to: 'api', label: 'Refresh', y: 240 },
+    ],
+    segments: [{ from: 140, to: 300, label: 'Save' }],
+    activations: [{ from: 160, to: 240, participant: 'api' }],
+  };
+  const render = doc => withRendererContext({ env: { ARCHIFY_AUTOMATIC_REFLOW: '1' } },
+    () => renderSequence(doc, { discoverFixes: false }));
+  const svg = render(diagram);
+  assert.equal(checkRenderOutputHtml(svg).ok, true);
+  const times = [...svg.matchAll(/data-composition-points="[^,]+,([\d.]+);/g)].map(m => Number(m[1]));
+  assert.equal(times.length, 3);
+  assert.ok(times[0] < times[1] && times[1] < times[2]);
+  const bar = svg.match(/<rect x="[^"]+" y="([^"]+)" width="10" height="([^"]+)"/);
+  assert.deepEqual([Number(bar[1]), Number(bar[2])], [times[0], times[2] - times[0]]);
+  const changed = svg.match(/<text [^>]*>(<tspan x="[^"]+" dy="0"><tspan class="t-change-badge-modified".*?)<\/text>/);
+  assert.ok(changed);
+  assert.equal(changed[1].replace(/<[^>]+>/g, ''), '~ ' + label);
+  assert.deepEqual(diagram.messages.map(m => m.y), [160, 160, 240]);
+  assert.throws(() => render({ ...diagram, meta: { ...diagram.meta, viewBox: [920, 640] } }),
+    error => error.archifyDiagnostics.some(d => d.code === 'sequence/message-spacing'));
 });

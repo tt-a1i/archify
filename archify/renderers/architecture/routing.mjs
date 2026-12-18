@@ -31,6 +31,7 @@ import { CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS } from '../shared/conne
 
 import {
   AUTOMATIC_PORT_CORNER_GUTTER,
+  BYPASS_CLEARANCE,
   LABEL_CLEARANCE,
   READABLE_PORT_GAP,
   SIDE_ORDER,
@@ -70,10 +71,14 @@ export {
 // Use the same architecture route preferences for rendering and placement checks.
 export function createArchitectureRouter(components, connections, {
   frames = [], fixedCanvas = false, automaticPlacement = false, acceptSimplification,
+  acceptsBypass,
   readablePorts = false, spreadLanes = false, frameClearance = 0, separateRuns = false, sideFor = null,
   portOrderFor = null, compactFanOutChannels = false, moveLoopsFromSpine = false,
+  preferredCandidates, reservedSides,
 } = {}) {
   return createRouter(components, connections, {
+    acceptsBypass,
+    componentGapPx: acceptsBypass ? BYPASS_CLEARANCE : 0,
     cornerRadius: CONNECTOR_CORNER_RADIUS,
     cornerClamp: CONNECTOR_CORNER_CLAMP,
     distinctAutomaticPorts: true,
@@ -87,6 +92,8 @@ export function createArchitectureRouter(components, connections, {
     compactFanOutChannels,
     moveLoopsFromSpine,
     sideFor,
+    preferredCandidates,
+    reservedSides,
     portOrderFor,
     acceptSimplification,
     // Intrinsic canvases can use one outward stub without shrinking their text.
@@ -120,6 +127,8 @@ export function createArchitectureRouter(components, connections, {
  *   endpoint side of a relationship whose author did not pin one, for a type
  *   that reads its layout on a different axis than architecture's row fan-out;
  *   an endpoint this hook leaves undefined keeps the shared inference
+ * @param {Map<object, {fromSide: string, toSide: string}>} [options.reservedSides]
+ *   temporary automatic grid ports to keep together through the side sweep
  * @param {(conn: object, endpoint: 'source'|'target', side: string) => number|undefined} [options.portOrderFor]
  *   coordinate used to sort an inferred port instead of its peer's center
  * @param {number} [options.maxPortSpacing] widest spacing the automatic port
@@ -140,6 +149,8 @@ export function createArchitectureRouter(components, connections, {
  *   (its own endpoints stay at the 2-unit clearance) and falls back to the
  *   tight search only when no spaced route is accepted, so a detour does not
  *   run along a neighbouring box edge 3 units away from its border.
+ * @param {(conn: object, points: number[][]) => boolean} [options.acceptsBypass]
+ *   extra obstacle check for a complete alternative routing pass
  * @param {number} [options.minimumTerminalSegmentPx = 0] shortest first and
  *   last segment any automatic route may have, applied even with
  *   compositionFloors off: a type that rounds its corners when drawing needs
@@ -169,6 +180,7 @@ export function createRouter(components, connections = [], {
   countSharedEndpointCrossings = false,
   preferReadableRoutes = false,
   sideFor = null,
+  reservedSides = null,
   portOrderFor = null,
   maxPortSpacing = null,
   minimumPortSpacing = 0,
@@ -176,6 +188,7 @@ export function createRouter(components, connections = [], {
   compositionFloors = true,
   crossingFreeGridFirst = false,
   componentGapPx = 0,
+  acceptsBypass,
   minimumTerminalSegmentPx = 0,
   readabilityBottomMargin = 0,
   repairAutomaticPorts = false,
@@ -288,6 +301,7 @@ export function createRouter(components, connections = [], {
   }
 
   function routeClearsComponents(conn, points, clearance = 2, labels = state.reservedLabels, obstacles = components.values()) {
+    if (acceptsBypass && !acceptsBypass(conn, points)) return false;
     for (const component of obstacles) {
       if (component.id === conn.from || component.id === conn.to) continue;
       for (let index = 0; index < points.length - 1; index += 1) {
@@ -953,6 +967,8 @@ export function createRouter(components, connections = [], {
   // A caller may own the endpoint side of a relationship; whatever it leaves
   // unresolved keeps architecture's row fan-out inference.
   function inferredSide(conn, endpoint) {
+    const reservation = reservedSides?.get(conn);
+    if (reservation) return endpoint === 'source' ? reservation.fromSide : reservation.toSide;
     return sideFor?.(conn, endpoint) || (moveLoopsFromSpine && freeLoopSide(conn)) || fanOutSide(conn, endpoint);
   }
   const automaticPorts = automaticPortSpread(connections, components, {
@@ -1158,6 +1174,7 @@ export function createRouter(components, connections = [], {
 
   function candidateSidePairs(conn) {
     const inferred = inferredConnectionSides(conn);
+    if (reservedSides?.has(conn)) return [{ ...inferred, deviationCount: 0, distance: 0, geometry: null }];
     const authoredFrom = conn.fromSide && conn.fromSide !== 'auto' ? conn.fromSide : null;
     const authoredTo = conn.toSide && conn.toSide !== 'auto' ? conn.toSide : null;
     const fromOptions = authoredFrom

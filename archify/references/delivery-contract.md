@@ -37,6 +37,22 @@ After the edit, rerun the complete `finalize` command with `--quality showcase` 
 
 Use standalone `validate` only for focused diagnosis, passing `--repo-root` for repository-backed work. Its passing receipt marks `candidateFrozen: true`; run `nextAction.arguments`, replacing only `<output.html>`, without editing, revalidating, or rereading the candidate. Retry later environmental or evidence failures against those frozen bytes. A measured reason to edit creates a new candidate and calls for the complete `finalize` without the old hash.
 
+## Batch delivery
+
+Investigate the repository and write separate candidate JSON files in parallel.
+Group jobs by the **physical directory of the output HTML**. Within each group,
+serialize complete `finalize` and `deliver` calls. Wait for one command to exit
+before starting the next, even for different filenames or symlinked paths.
+For concurrent delivery, give each worker a distinct physical HTML directory
+and separate review evidence directories (omit `--out-dir` or pass a distinct
+path per worker). `finalize --out-dir` relocates review evidence and leaves the
+HTML lock in place.
+
+The directory lock rejects a competing writer with `delivery/concurrent-attempt`.
+Let the owner finish, then retry the blocked command in order. Leave the lock,
+journal and provenance intact. See [Validate and deliver](#validate-and-deliver)
+for ownership checks and stale-lock recovery.
+
 ## Validate and deliver
 
 `render` and direct renderer entry points print classified authoring failures

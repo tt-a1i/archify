@@ -2,6 +2,79 @@ import { horizontalLabelClearance } from './routing.mjs';
 
 const attachmentGap = 40;
 
+// Fold a trailing group beside its frame. Only unambiguous exits choose
+// the side. A shared sink can follow its peer without pulling it across
+// the frame toward a second source.
+export function peripheralFramePlacement({ boxes, routes, titles, viewBox }, layout) {
+  if (viewBox[0] >= viewBox[1] || !titles.boundaries.length) return;
+  // Nested frames travel together. Never treat a sibling frame as loose cards.
+  const members = new Set(titles.boundaries.flatMap(frame => frame.wraps));
+  const frame = titles.boundaries.find(item => item.wraps.length === members.size);
+  if (!frame || frame.wraps.some(id => !boxes.has(id))) return;
+  const outside = [...boxes.values()].filter(box => !members.has(box.id));
+  const below = new Map(outside.filter(box => box.y >= frame.y + frame.height)
+    .map(box => [box.id, { box, targets: [], neighbors: [] }]));
+  if (!below.size) return;
+
+  let gap = layout.margin;
+  function attach(id, peer, relation) {
+    const entry = below.get(id);
+    if (!entry) return;
+    if (below.has(peer)) entry.neighbors.push(below.get(peer));
+    if (members.has(peer)) {
+      entry.targets.push(boxes.get(peer));
+      gap = Math.max(gap, horizontalLabelClearance(relation));
+    }
+  }
+  for (const { relation } of routes) {
+    attach(relation.from, relation.to, relation);
+    attach(relation.to, relation.from, relation);
+  }
+
+  const middle = frame.x + frame.width / 2;
+  const exits = [];
+  let side;
+  for (const entry of below.values()) {
+    const { targets } = entry;
+    if (!targets.length) continue;
+    const direction = targets.every(box => box.x + box.width <= middle) ? -1
+      : targets.every(box => box.x >= middle) ? 1 : 0;
+    if (!direction) continue;
+    if (side && side !== direction) return;
+    side = direction;
+    exits.push({ entry, cy: Math.min(...targets.map(box => box.cy)) });
+  }
+  if (!exits.length) return;
+  exits.sort((a, b) => a.cy - b.cy);
+  // Walk from the frame outward. Leave unrelated cards in their own layout.
+  const stack = new Set(exits.map(exit => exit.entry));
+  for (const entry of stack) {
+    for (const peer of entry.neighbors) stack.add(peer);
+  }
+  if (stack.size !== below.size) return;
+
+  const moved = new Map(boxes);
+  const width = Math.max(...Array.from(stack, ({ box }) => box.width));
+  const cx = middle + side * (frame.width / 2 + gap + width / 2);
+  const bottom = Math.max(...frame.wraps.map(id => boxes.get(id).cy));
+  let cy = exits[0].cy;
+  const pitch = (bottom - cy) / Math.max(1, stack.size - 1);
+  for (const { box } of stack) {
+    moved.set(box.id, { ...box, cx, cy, x: cx - box.width / 2, y: cy - box.height / 2 });
+    cy += pitch;
+  }
+
+  const above = outside.filter(box => box.y + box.height <= frame.y);
+  if (!above.length) return moved;
+  const titleSpace = layout.boundaryLabelFrameInset + frame.title.height + layout.boundaryLabelClearance;
+  const topGap = Math.max(frame.memberTop - frame.y, titleSpace);
+  const shift = frame.y - topGap - Math.max(...above.map(box => box.y + box.height));
+  if (shift > 0) {
+    for (const box of above) moved.set(box.id, { ...box, y: box.y + shift, cy: box.cy + shift });
+  }
+  return moved;
+}
+
 // A pair of frame members can reach a stack of common targets from opposite
 // sides. Split the targets across the frame so each stack needs fewer lanes.
 export function* sharedFrameTargetPlacements({ boxes, routes, titles }, crossings) {

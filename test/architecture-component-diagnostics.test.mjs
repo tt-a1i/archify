@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
 import { routeStrokeWidth } from '../archify/renderers/architecture/routing.mjs';
 import { rectsOverlap, roundedPathSegments } from '../archify/renderers/shared/geometry.mjs';
 import { drawnPathRectClearance, prepareCrossingPath } from '../archify/renderers/shared/route-crossings.mjs';
@@ -482,6 +483,56 @@ test('the offered repairs clear their own diagnostics', async t => {
   assert.equal(repaired.ok, true, JSON.stringify(repaired.diagnostics));
 });
 
+test('fixed standard cards retain the authored width budget while showcase checks each inset', async t => {
+  const { cwd, input } = setup(t, [
+    { id: 'title', type: 'backend', label: 'WWW Management', pos: [40, 40], size: [95, 60] },
+    { id: 'context', type: 'backend', label: 'API', sublabel: 'Production controls', pos: [240, 40], size: [100, 44] },
+  ]);
+  const standard = await validate(input, cwd, '--quality', 'standard');
+  assert.ok(standard.ok, JSON.stringify(standard.diagnostics));
+  const strict = await validate(input, cwd, '--quality', 'showcase');
+  assert.equal(failedDiagnostic(strict, 'architecture/component-label-overflow').subject.nodeId, 'title');
+  assert.equal(failedDiagnostic(strict, 'architecture/component-sublabel-overflow').subject.nodeId, 'context');
+});
+
+for (const profile of ['standard', 'showcase']) {
+  test(`web-app measures the complete aligned column before placing a tag in ${profile}`, () => {
+    const diagram = JSON.parse(fs.readFileSync(path.join(root, 'examples/web-app.architecture.json')));
+    diagram.meta.quality_profile = profile;
+    const auth = diagram.components.find(node => node.id === 'auth');
+    for (const tag of [auth.tag, 'JWT verification', 'Production access controls']) {
+      auth.tag = tag;
+      const compiled = compileArchitecture(diagram);
+      compiled.validateArchitecture();
+      const card = compiled.renderSvg().split('id="node-auth"')[1].split('\n        </g>')[0];
+      const rows = [...card.matchAll(/<text [^>]*x="([^"]+)"[^>]*>(.*?)<\/text>/g)];
+      assert.equal(rows.length, 3);
+      const [title, subtitle, fine] = rows;
+      assert.equal(fine[2].replace(/<[^>]+>/g, ''), tag);
+      assert.doesNotMatch(card, /textLength=/);
+      assert.equal(fine[1], subtitle[1]);
+      if (tag === 'JWT + PKCE') {
+        assert.equal(fine[1], title[1]);
+        assert.doesNotMatch(card, /data-sigil-anchor/);
+      } else {
+        assert.ok(Number(fine[1]) < Number(title[1]));
+        assert.match(fine[0], /font-size="10"/);
+        assert.match(card, /data-sigil-anchor/);
+      }
+      if (tag === 'Production access controls') assert.equal(fine[2].match(/<tspan /g).length, 2);
+    }
+  });
+}
+
+test('tag validation uses the actual inset and corner clearance on a short card', async t => {
+  const { cwd, input } = setup(t, [
+    { id: 'narrow', type: 'backend', label: 'API', pos: [40, 40], size: [100, 44], tag: 'Production controls' },
+  ]);
+  const issue = failedDiagnostic(await validate(input, cwd, '--quality', 'showcase'), 'architecture/component-tag-overflow');
+  assert.ok(issue.evidence.availableWidthPx < issue.evidence.requiredWidthPx);
+  assert.ok(issue.evidence.requiredWidthPx < 92, 'the former whole-card check would have passed');
+});
+
 test('tag overflow reports and its widen fix clears it', async t => {
   const { cwd, input, diagram } = setup(t, [
     { id: 'narrow', type: 'backend', label: 'Narrow', pos: [40, 40], size: [56, 80], tag: 'A very long tag value' },
@@ -706,14 +757,14 @@ test('Architecture withholds bounds repairs for mixed directions, new collisions
 
 test('fractional geometry gets a separation coordinate that clears the minimum gap', async t => {
   const { cwd, input, diagram } = setup(t, [
-    { id: 'a', type: 'backend', label: 'A', pos: [10.4, 10.25], size: [10, 20] },
-    { id: 'b', type: 'backend', label: 'B', pos: [21.15, 10.25], size: [10, 20] },
+    { id: 'a', type: 'backend', label: 'A', pos: [10.4, 10.25], size: [40, 20] },
+    { id: 'b', type: 'backend', label: 'B', pos: [51.15, 10.25], size: [40, 20] },
   ], [400, 260]);
   const overlap = (await validate(input, cwd)).diagnostics.find(d => d.code === 'layout/component-overlap');
   assert.ok(overlap, 'fractional coordinates still report the overlap');
   assert.deepEqual(overlap.evidence.boxes.map(({ x, y, pos }) => ({ x, y, pos })), [
     { x: 10.4, y: 10.25, pos: [10.4, 10.25] },
-    { x: 21.15, y: 10.25, pos: [21.15, 10.25] },
+    { x: 51.15, y: 10.25, pos: [51.15, 10.25] },
   ], 'Repair evidence must preserve authored coordinates exactly.');
   const move = positionSuggestions(overlap)[0].match(/pos to \[(\d+), (\d+)\]/);
   assert.ok(move, overlap.supportedFixes[0]);

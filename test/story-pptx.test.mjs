@@ -510,3 +510,38 @@ test('PowerPoint export retains a wrapped two-line card subtitle when single-lin
   const slideXml = files.get('ppt/slides/slide1.xml').toString('utf8');
   assert.match(slideXml, /SYNC CHECKPOINT REPLICATION/, 'wrapped card subtitle must remain in PowerPoint slide XML');
 });
+
+test('PowerPoint export keeps centered Sequence participant data-node-card labels centered', async t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-pptx-seq-card-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const seqPath = path.join(cwd, 'handshake.sequence.json');
+  const htmlPath = path.join(cwd, 'handshake.html');
+  const storyPath = path.join(cwd, 'story.json');
+  const pptxPath = path.join(cwd, 'deck.pptx');
+  fs.writeFileSync(seqPath, JSON.stringify({
+    schema_version: 1,
+    diagram_type: 'sequence',
+    meta: { title: 'Sequence Card Alignment', output: 'handshake.html' },
+    participants: [
+      { id: 'client', type: 'frontend', label: 'Web App', sublabel: 'React UI' },
+      { id: 'api', type: 'backend', label: 'API Gateway', sublabel: 'Auth & Routing' },
+    ],
+    messages: [{ id: 'req', from: 'client', to: 'api', y: 200, label: 'POST /sessions' }],
+  }));
+  assert.equal((await runFast(['render', 'sequence', seqPath, htmlPath], { cwd })).status, 0);
+  const html = fs.readFileSync(htmlPath, 'utf8');
+  assert.match(html, /data-node-id="client"[^>]*data-node-card=""/);
+  assert.match(html, /class="sigil-badge"/);
+  fs.writeFileSync(storyPath, JSON.stringify({
+    schema_version: 1,
+    views: [{ id: 'seq', type: 'sequence', input: 'handshake.html' }],
+    steps: [{ view: 'seq', duration: 4, title: 'Handshake', body: 'Centered Sequence participant cards.' }],
+  }));
+  const exported = await runFast(['story', 'pptx', storyPath, pptxPath, '--json'], { cwd });
+  assert.equal(exported.status, 0, exported.stdout + exported.stderr);
+  const slide = parse(unzip(fs.readFileSync(pptxPath)).get('ppt/slides/slide1.xml'));
+  const clientShape = shapeFor(slide, 'Web App');
+  assert.ok(clientShape, 'participant card shape must exist in slide XML');
+  const alignments = all(clientShape, 'a:pPr').map(p => p.attrs.algn);
+  assert.ok(alignments.length > 0 && alignments.every(algn => algn === 'ctr'), `expected centered Sequence card paragraphs, got ${JSON.stringify(alignments)}`);
+});

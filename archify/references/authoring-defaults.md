@@ -1,14 +1,39 @@
 # Authoring defaults
 
-For a fresh candidate, read the shared rules from [Composition and meaning](#composition-and-meaning) through [Presentation and modes](#presentation-and-modes), plus your diagram type's section if listed. A frozen candidate going straight to `finalize` needs these rules only if a repair changes its authorship.
+For fresh drafts read the checks below, [shared rules](#composition-and-meaning) through [Presentation and modes](#presentation-and-modes) and your type. Frozen inputs need these only for authorized edits.
+
+## First draft checks
+
+**Composition & substance.** Show a complete behavior on canvas with distinct roles, the key guard or failure path and outcome. Use semantic types and short role `sublabel`s where supported. Try 1–3 `cards` if a verified exception, constraint, timing caveat or interpretation helps.
+
+Respect a narrow request. Otherwise trace adjacent responsibilities until the reader can explain the result before opening Focus. Clarify ambiguous nodes, including Sequence participants and Tree files or modules. Choose types by responsibility instead of defaulting everything to `backend`. Keep supporting `detail` and citations on the relevant elements. Add `meta.subtitle` only on request.
+
+- On system overviews, use 1–2 short `cards` when they clarify who initiates a connection, where retries resume or what persists.
+- Prefer a space between CJK text and ASCII identifiers (`MCP 服务`, `SQLite 落库`, `POST 请求`).
+
+Compact graphs accept native `cards`, `activations` and explicit message times. Inventory patches omit presentation fields. Use full native JSON and `finalize` for rich cards, precise timing, dense ERDs or representative Tree branches and Class contracts when extraction misses the intended scope.
+
+Write complete JSON with fresh IDs and labels in the reader’s language. Set `meta.locale` explicitly. For Chinese choose `zh-CN` or `zh-TW`. Bare `zh` has no translation. Use a portable relative `.html` path in `meta.output` and the requested `meta.quality_profile` (default `showcase`). Preserve supplied geometry. Otherwise omit optional positions, sizes, ports, routes, label offsets and canvas dimensions, even when present in an example. Automatic Workflow v2 uses `layout.mode: "auto"` and can omit `col`. Supply Sequence `y` in native JSON. Compact graphs can infer message times from order. Omit animation, visual presets and legend overrides unless requested or needed for meaning.
+
+Trace defaults with optional features off. Branch actions from the input each reads. Show required links, request and response directions, and guards on the canvas. Test one exception, including in cards. Does one or every input trigger it? Is the limit per call? Check “only” and “always” against bypass flags and alternate callers. For streams, distinguish what is sent immediately, buffered and finally stored. Follow errors through handlers to the caller's result. Omit unverified extras.
+
+For full native repository diagrams include `meta.repository` with a credential-free origin URL and 40-character revision. Put one to three inspected `sources` on each primary element. Cite the owner of each action with repository-relative `path` and `line`. Copy numbers from the pinned file, e.g. `git show <revision>:<path> | nl -ba`. Add `end_line` only for a range whose last line you saw. The end requested from a tool can exceed the file. Use `citations` on relationships with the same reference format. Keep sources off cards. Pass `--repo-root` to `finalize`.
+
+`guide --draft <type>` includes the type schema and selected common definitions. Read any additional referenced definition you use in `schemas/common.schema.json`. Resolve reference links from `references/authoring-defaults.md`. Run `finalize` directly after writing the complete candidate. For [batches](delivery-contract.md#batch-delivery), investigate and write JSON in parallel, then serialize `finalize` and `deliver` per physical HTML output directory.
+
+The text budgets in `guide --draft` and `inspect` are estimates in text units. Keep labels short, counting CJK characters as two units. Preserve the action or guard and put the full condition in the same element’s `detail`. Cite both together.
 
 ## Architecture
 
-Start a fresh Architecture with top-level `"layout": {"mode": "auto"}`. Use the matching showcase example for component and relationship fields. Write the components, relationships and real boundary memberships.
+Start a fresh Architecture with top-level `"layout": {"mode": "auto"}`. Mark the primary request/write path with `variant: "emphasis"`. Use one `database` node per physical database (list table groups in `sublabel` or `detail` instead of splitting one store into multiple cards). Use the matching showcase example for component and relationship fields. Write the components, relationships and real boundary memberships.
 
 - Omit `pos`, `row`, `col` and `size` on unplaced components so the renderer fits ordinary text and arranges the components. Omit `meta.viewBox` for intrinsic height and boundary `pad` for automatic spacing unless the user supplied them; preserve any user-supplied `meta.viewBox` or `pad` as written.
 - Preserve supplied positions in `pos` and use `mode: "grid"` for supplied row/column assignments. For manual positions or a measured conflict, see [Layout and routing](#layout-and-routing).
 - Leave adjacent request/reply directions automatic when no required side constraint prevents parallel straight lines. Preserve supplied side pins.
+- In a full system overview, trace verified paths end to end (often 10–14 components when the repository has that many distinct roles). Include companion entrypoints such as a CLI or thumbnail extension. Draw key source discovery, return and read-back edges.
+- Wrap a single component in a boundary only for real isolation such as App Sandbox. Label each branch with the action or condition that distinguishes it.
+- Use `backend` or `external` for RPC/MCP servers. Reserve `messagebus` and the `queue` icon for messaging. Keep distinct secondary write paths, static asset delivery, runtime or PTY processes and process boundaries visible. Group helpers with their owners.
+- Reserve `variant: "security"` for authentication, authorization, external writes and isolation at trust boundaries. For ordinary internal database reads and writes (e.g. Service → D1) and RPC calls, use `variant: "emphasis"` on the primary path and omit `variant` elsewhere. Draw return and relay arrows (e.g. cloud gateway → tunnel) and show the subprocesses that enforce isolation.
 
 ### Deployment ownership
 
@@ -23,7 +48,9 @@ For a README Architecture diagram, size the layout for the document column. When
 
 ## Composition and meaning
 
-For Architecture, default to a system overview led by the main user journey unless the user asks for a narrower mechanism, module map, or deployment topology. Group cooperating roles in accurately named subsystems when that still explains the requested interaction. Separate roles when grouping would hide control ownership, a trust or persistence boundary, lifecycle behavior, or another distinction the reader asked about. Keep secondary and opt-in capabilities in concise sourced notes unless their path matters to the requested question. Name a deliberately narrower scope in the title.
+For Architecture, default to a system overview led by the main user journey unless the user asks for a narrower mechanism, module map, or deployment topology. Group cooperating roles only when the subsystem name and links preserve control ownership, trust and persistence boundaries, lifecycle behavior and requested distinctions. Use concise sourced notes for optional features that add no distinct path or boundary. Name a deliberately narrower scope in the title.
+
+Keep actions and guards recognizable on the canvas. Use a plain-text `detail` on a node or explicit relationship for the full claim. Readers can search it, open it in Focus, and read it below the diagram in Viewer image exports.
 
 Preserve every requested responsibility, relationship direction, protocol, and behavior-changing condition. Show approval, authorization, and state-transition gates on the affected node or relationship. Even a detailed card alone cannot qualify an otherwise unconditional arrow. Keep source evidence with each asserted claim.
 
@@ -37,7 +64,7 @@ Start with automatic routes and endpoint sides. Pin a side only for a necessary 
 
 ## Evidence and schema
 
-For a real repository, follow [Repository authoring](repository-authoring.md) while inspecting source. Freeze its credential-free origin and 40-character commit in `meta.repository`, attach inspected repository-relative `sources` to each key semantic node, and pass `--repo-root` to the first `finalize`. Each reference proves only the fact visible at that location. Follow material relationships and conditions to their actual source; do not reuse a startup citation as protocol or persistence evidence.
+For a real repository, follow [Repository authoring](repository-authoring.md) while inspecting source. Freeze its credential-free origin and 40-character commit in `meta.repository`, attach inspected repository-relative `sources` to each key semantic node and `citations` to important arrows, and pass `--repo-root` to the first `finalize`. Each reference proves only the fact visible at that location. Follow material relationships and conditions to their actual source; do not reuse a startup citation as protocol or persistence evidence.
 
 Use examples for field shape. Choose fresh IDs, wording and layout unless the user supplied them. Follow the defaults here instead of copying optional showcase fields (`meta.subtitle`, `meta.viewBox`, `meta.column_fit`, `via`, `labelAt`) or example facts.
 
@@ -55,7 +82,7 @@ Use one primary authored language from the user's choice or the request/conversa
 
 Omit `meta.visual_preset` for classic, `meta.subtitle` for a title-only header and `meta.legend` for a truthful automatic [legend](authoring-contract.md#legend-contract). Explicit styles and a subtitle require a user request.
 
-In Architecture and Workflow, check each legend label against every node of that color. When a default such as “Database” or “Agent logic” misleads, choose the closest supported type and set `meta.legend.entries.<kind>.label` to an accurate shared name, such as “Storage” for databases and temporary logs. If labels and lanes already convey the distinction, `meta.legend.mode: "hidden"` omits the redundant key.
+In Architecture and Workflow, choose the closest supported type and check each legend label against every node of that color. If the default misleads, set `meta.legend.entries.<kind>.label` to a shared name such as “Storage” for databases and temporary logs. If labels and lanes already convey the distinction, `meta.legend.mode: "hidden"` omits the redundant key.
 
 Query brands only for an explicitly requested mark on a real product. For an unknown mark with a user-provided URL, follow [Brand marks](brand-marks.md). Never let a badge replace semantic type, label, or relationship facts.
 
@@ -63,9 +90,11 @@ Set required `meta.output` to a portable POSIX-relative `.html` path within the 
 
 `finalize` performs the browser gate. Keep the complete drawing comfortably readable on desktop, with zero horizontal overflow. Use meaningful vertical rows and intrinsic-height page scroll when necessary. The 6px projected-text check is a failure floor; at 1440px, aim for ordinary context text around 7.5px or larger. See [Automated browser evidence](delivery-contract.md#automated-browser-evidence) when viewport evidence fails.
 
-Use only the defaults for your diagram type. [Architecture](#architecture) is above. For other modes, jump to [ERD](#erd), [Workflow](#workflow), [Sequence](#sequence), [Dataflow](#dataflow), [Lifecycle](#lifecycle), [Class](#class) or [Tree](#tree). Read [Mode placement](authoring-contract.md#mode-placement) when a mode-specific placement or viewport problem needs more detail.
+Use only the defaults for your diagram type. [Architecture](#architecture) is above. For other modes, jump to [ERD](#erd), [Workflow](#workflow), [Sequence](#sequence), [Dataflow](#dataflow), [Lifecycle](#lifecycle), [Class](#class), [Tree](#tree), [Timeline](#timeline) or [Waterfall](#waterfall). Read [Mode placement](authoring-contract.md#mode-placement) when a mode-specific placement or viewport problem needs more detail.
 
 ## ERD
+
+Trace adjacent verified relationships around the central record, often 3–5 related core tables when scope allows. Distinguish declared foreign keys from logical references in the labels. Reserve `fk` for declared constraints.
 
 For a schema-first ERD with more than 8 tables or 50 fields, start the complete-field pass at `standard`. Upgrade to `showcase` only when the full layout stays legible.
 
@@ -76,11 +105,19 @@ For a schema-first ERD with more than 8 tables or 50 fields, start the complete-
 
 ## Workflow
 
-For a fresh Workflow use schema v2 and omit `meta.viewBox` so the compiler measures the real footprint. Do not add empty canvas just to satisfy a viewport ratio. Preserve supplied fixed geometry and v1 sources.
+For a fresh Workflow use schema v2 and `layout.mode: "auto"`. Supply `mainPath` when the evidence shows a clear primary route. Branch each independent exception from the step that triggers it. Give every transition edge a brief action or condition `label`.
 
-Choose lanes by responsibility or meaningful phase. Keep steps in the same phase and their local exception exits in one lane where possible. Avoid one lane per step. Keep rejection, cancellation, rollback and recovery paths distinct.
+Let the compiler place the steps. Omit `col` and `meta.viewBox` so it can measure the real footprint. Do not add empty canvas just to satisfy a viewport ratio. Preserve supplied fixed geometry and v1 sources.
 
-For an automatic [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), connect the main steps in order in the same lane and column. Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic so the compiler can space the steps and arrows.
+Choose lanes by responsibility or meaningful phase. Keep local exits with their phase where possible. Avoid one lane per step. Keep rejection, cancellation, rollback and recovery paths distinct.
+
+- Mark every edge between consecutive `mainPath` steps with `variant: "emphasis"`. Give every failure edge `role: "error"` and `variant: "security"`.
+- Put rejection and failure lanes last (`EX`), below all main-path lanes, with `variant: "exception"`. Use `type: "security"` for rejections, 4xx/5xx and other failures.
+- Connect each fallback, retry or recovery step to the step it resumes or feeds. Only a clearly labeled terminal outcome may have no outgoing edge.
+- Match `type` to the actual role. Use `backend` for internal parsers and decoders, `database` for a SQLite index and `external` for actors outside the system.
+- If a default legend name does not fit the steps, set `meta.legend.entries.<kind>.label` (e.g. “Agent logic” for planners and routers). Use edge labels for actions or conditions without repeating the destination card’s title.
+
+For a column-based [top-to-bottom chain](../renderers/workflow/README.md#vertical-workflows), connect the main steps in order in the same lane and column. Place terminal outcomes in other lanes, one per column in each lane. Omit every `yOffset`, including on outcomes, and leave routes automatic so the compiler can space the steps and arrows.
 
 If edges conflict, check `evidence.verifiedRepair` before adding route controls. Apply the suggested edits together only if the affected positions can change.
 
@@ -88,27 +125,43 @@ In an unpinned draft, omit node `width`. A node starts at 92px and grows to fit 
 
 ## Sequence
 
-Give every message a numeric `y` of at least `160`.
+In long drafts try 28–30 units if labels fit. Widen message gaps for notes and phase boundaries. Preserve supplied times. Use `variant: "return"` for replies, `dashed` for async and `activations` for synchronous work. Shorter drafts can use 28–36px.
+
+Give every message in native JSON a numeric `y` of at least `160`. For fresh drafts try `180, 210, 240`. Avoid uniform 60–70px steps. In compact graphs omit all message times for inference or supply them all. Use explicit times for precise phases and activations. Give participants short role `sublabel`s where names alone are unclear.
+
+Verify replies and synchronous work, including nested waits. If the API handles a call from 180 to 270 and waits for the store from 210 to 240, use `"activations":[{"participant":"api","from":180,"to":270},{"participant":"store","from":210,"to":240}]`. Never infer lifetimes across async handoffs. Coordinate `segments` and activation bounds with the messages they cover. Leave room for phase titles and keep borders at least 4px off arrows.
+
+A note starts below its message. Before the next message sharing that space allow at least 44px for one rendered line, 55px for two or 66px for three. Check wrapping at the final lane width and clear the whole note before closing a phase. For `sequence/note-overlap`, adjust editable times and bounds together, preserving order and meaning.
 
 For a fresh Sequence omit `meta.viewBox` and `meta.column_fit`: automatic height fits the timeline (no 760px floor), 2–3 short-label participants pack below 920px when labels fit, and the canvas still widens for crowded labels up to its readable width; preserve an authored `meta.viewBox`. Set `meta.column_fit: "fixed"` explicitly when historical fixed coordinates are required; use `spread` when a wide viewBox leaves unused horizontal space or meaningful labels need width.
 
 Describe a participant's internal action in a note on its surrounding real cross-participant message, preserving its meaning and order; Sequence self-message loops are not supported.
 
-For fresh placement, budget vertical space for that note before placing the next message: 28px is the basic spacing for messages without notes, not a note budget. A note extends below its message; allow at least 44px for one rendered line, 55px for two, or 66px for three before the next message sharing that space (for example, a three-line note at y=200 needs the next message at y=266 or later). Wrapping depends on the final lane width, so leave more room for longer notes and preserve every note's meaning rather than deleting it. These gaps do not guarantee clearance from segment titles, other notes or activations. Supplied fixed y values remain authoritative; in an agent-authored fresh draft, adjust later messages, segment bounds and activation bounds together as needed, preserving order and meaning, and use `sequence/note-overlap` evidence for repairs within those constraints.
-
 ## Dataflow
 
-For a fresh Dataflow assign each node to one of 2 to 5 stages. Omit `row` for automatic placement or pin a row (0–4) for a required order. Follow the [Dataflow canvas and showcase defaults](authoring-contract.md#dataflow). Adjacent stage centres sit 215px apart and default nodes are 112px wide, leaving about 100px between them, so keep a flow label within about 17 text units, counting CJK as two, and move further detail into a card; add dimensions or route controls for supplied geometry or a measured constraint.
+Omit optional `row` values on a first draft. Always mark the primary data path with `variant: "emphasis"`. Give each verified contributor to a join its own labeled input. Check bypass flows for crossings between stages.
+
+Assign each node to one of 2 to 5 stages. Pin a row (0–4) only for a required order. Draw verified fallbacks, such as a failed write redirecting data to another destination.
+
+- Name nodes for the service, operation, store or view that handles the data. Put payload names on flows. Place each node in the stage where it runs, stores data or renders output.
+- Keep CJK–ASCII spacing consistent (`MCP 服务`, `Codex 输出`).
+- Keep the caller, auth checks and rejections out of Storage. Show verified flows from the caller’s identity to each guarded write and from stored data to its readers.
+
+Follow the [Dataflow canvas and showcase defaults](authoring-contract.md#dataflow). Adjacent stage centres sit 215px apart and default nodes are 112px wide, leaving about 100px between them, so keep a flow label within about 17 text units, counting CJK as two, and move further detail into a card. Add dimensions or route controls for supplied geometry or a measured constraint.
 
 Keep single-line node sublabels short, especially in the first stage, where automatic Showcase sizing allows at most 152px including padding. Prefer automatic rows or distinct `(stage, row)` slots. When repairing a label, first release optional coordinates and check that readers can still associate it with its own arrow.
 
 For Dataflow lineage, work backward from every requested output to the values its producer actually consumes. A transformation that combines a raw payload with derived configuration receives a separate labelled input for each; each upstream node may forward only values it actually outputs. Use `database` for an evidenced storage endpoint, naming the file or store. Represent a computed in-memory result through its producing `backend` operation and name the resulting fields in its label or sublabel.
 
-Dataflow requires a non-empty `label` on every flow. Choose `variant` by the meaning its default legend tells the reader: omitted/`default` is ordinary data flow, `emphasis` is primary data, `security` is policy/PII, and `dashed` is async batch. Use `default` for an ordinary dependency, return or fallback; use `security` or `dashed` only when the source supports that meaning. If the user requests a different visual convention, give the affected `meta.legend.entries.<variant>.label` wording that truthfully describes every flow using that variant, following the [legend contract](authoring-contract.md#legend-contract).
+- Use one `database` node per distinct store for both reads and writes. Give every flow a non-empty `label`. Use `default` (or omit `variant`) for ordinary dependencies, returns, fallbacks and conditional or empty branches. Use `emphasis` for primary data and `security` for verified policy checks such as authorization, quotas or PII handling. Reserve `variant: "dashed"` for async, event or batch flows. For a user-requested convention, make `meta.legend.entries.<variant>.label` describe every flow using that variant, following the [legend contract](authoring-contract.md#legend-contract).
 
 ## Lifecycle
 
-For Lifecycle use schema v3: list the happy path in `mainPath` and author every transition, including the main path; the renderer places all other states and routes. Preserve each exit's label, note and variant; [eligible equivalent exits](../renderers/lifecycle/README.md#layout) share routing automatically. Keep transition labels short. Keep behavior-changing guards in the transition label. Notes can widen the same label box and are hidden in the default Read view.
+Choose one stateful entity with verified transition guards and meaningful terminal outcomes. Check whether recovery resumes the same attempt or starts a new attempt. Never invent retries.
+
+Use Lifecycle schema v3. List the happy path in `mainPath` and author every transition, including the main path. Keep behavior-changing guards in short transition labels.
+
+The renderer places all other states and routes. Preserve each exit's label, note and variant. [Eligible equivalent exits](../renderers/lifecycle/README.md#layout) share routing automatically. Notes can widen the same label box and are hidden in the default Read view.
 
 Before drawing a retry loop, check which identifier survives. If the same attempt resumes, a recoverable failure needs a real transition back to an active state. A “retry” card alone leaves the failure terminal.
 
@@ -116,11 +169,29 @@ If retry creates a new attempt ID, leave the old attempt’s `failed` state with
 
 ## Class
 
-For Class omit `meta.viewBox` and keep the grid to three columns, or four only while types stay near the 180px default width: long members grow a type toward `layout.typeMaxW` (300px), and every extra column widens the canvas and shrinks all text toward the readability floor, so add rows instead. `layout.gapX` and `layout.typeMaxW` are the width controls.
+For a first draft, omit `row`, `col` and `pos` on every type. Include verified method parameters and return types. Check measured member wrapping before adding rows.
+
+Show a representative contract surface, typically 4–6 core types and the members that explain their collaboration. Keep all requested types and members. Split an unreadably dense sheet into focused views when scope allows.
+
+Omit `meta.viewBox` and leave routes, sides and labels unpinned. Long members widen a type from 180px toward `layout.typeMaxW` (normally 300px) before wrapping. Check desktop text size if you raise that limit. Use `layout.gapX` for horizontal spacing. Preserve supplied geometry. To replay [reported cells](authoring-contract.md#class), copy the full `layout` including `typeMaxW` and `gapY`. Set `ARCHIFY_CLASS_REPLAY` to the reported `replay` value on each run for label and marker spacing.
 
 ## Tree
 
-For a repository or directory Tree set `layout.direction: "right"`; keep the default `"down"` for a shallow, balanced breakdown.
+Choose `layout.direction` by branch breadth and measured height. If a broad outline runs several screens tall with `"right"`, compare the default `"down"` layout and check label readability.
+
+Choose representative branches across the relevant directories. Give ambiguous files and modules short, sourced role `sublabel`s. Keep an exhaustive single-directory listing when requested.
+
+## Timeline
+
+Reserve a single-event track for a meaningful distinction. With few distinct timestamps, check the compressed axis and compare a narrower `layout.width`. Preserve timestamp precision and offsets.
+
+Use an explicit offset or `Z` in every event's ISO 8601 `at`. Keep time zone notes consistent with the display zone in `meta.timezone` (UTC by default). Write visible event text in `title`. When using lanes, assign every event to one. Mark recorded times `meta.evidence: "observed"` and explanatory timelines `"illustrative"`. For repository history, trace dates to the pinned history and cite the file that records the event. See [Timeline](authoring-contract.md#timeline).
+
+## Waterfall
+
+Prefer an end-to-end timing window with evidence of nested work or a bottleneck. Explain significant gaps in child coverage. Preserve measured spans and never infer idle time or hidden work from a gap.
+
+Supply each span's `start` and `end` or `duration` in the same `meta.unit`. Resolve parent IDs and preserve overlaps. Use `meta.evidence: "measured"` only with recorded timing. Label illustrative durations explicitly. Source structure alone cannot establish elapsed time. See [Waterfall](authoring-contract.md#waterfall).
 
 ## Layout and routing
 

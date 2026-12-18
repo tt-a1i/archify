@@ -226,6 +226,7 @@
         "binding": { "enum": ["verified", "unverified", "changed"] },
         "reviewDigest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "comparisonLineSha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "relatedLocations": { "const": "reference" },
         "locations": { "type": "array", "items": { "$ref": "#/$defs/externalLocation" } },
         "origin": { "type": "object" }, "suggestions": { "type": "array", "items": { "type": "string" } }
       }
