@@ -721,7 +721,7 @@ function compileAtRows(input, geometry, compareRows = false) {
       getCompositionFrames: () => compositionFrames,
     });
     return createDataflowProposals({
-      dataflow, nodes, viewBox, probe, capture, automaticShowcase, verifyNodeRowEdit, measurePresentationEdit,
+      dataflow, nodes, viewBox, probe, capture, automaticShowcase, automaticTracks, verifyNodeRowEdit, measurePresentationEdit,
       measureSpreadLegend, discoverFixes, inspectLayout, measureNodeEditGeometry, compareRows: compareRows || measureFans,
       getValidation: () => validation, template, qualityProfile,
       registerNodeEditGeometry, ensureAutoLegendFits, legendEntries, legendLayout, renderSvg, pathFor, flowSides,

@@ -134,15 +134,22 @@ function oppositeDiagonal(a, b, peers, boxes, flows, directed) {
   });
 }
 
-// In an interior K2,2 either pair can become the diagonals after row
-// ordering. Consider the entire square, independent of the initial order.
-export function interiorFan({ boxes, crossedFlows }, { stages, flows }) {
-  if (crossedFlows.size !== 2) return;
-  const [[flow, peers]] = crossedFlows;
+export function fanDiagonal(flow, peers, boxes, flows) {
   const a = boxes.get(flow.from), b = boxes.get(flow.to);
-  if (!a.stage || b.stage === stages.length - 1 || b.stage !== a.stage + 1 || Math.abs(a.row - b.row) !== 1) return;
-  const other = oppositeDiagonal(a, b, peers, boxes, flows, true);
-  if (!other) return;
+  if (b.stage !== a.stage + 1 || Math.abs(a.row - b.row) !== 1) return;
+  return oppositeDiagonal(a, b, peers, boxes, flows, true);
+}
+
+// In a forward K2,2 either pair can become the diagonals after row
+// ordering. Consider the entire square, independent of the initial order.
+export function crossedFan({ boxes, crossedFlows }, { stages, flows }) {
+  // A third branch can cross one of the diagonals too. Only free an
+  // edge when there is a single unambiguous pair to route around.
+  const diagonals = [...crossedFlows].filter(([flow, peers]) => fanDiagonal(flow, peers, boxes, flows));
+  if (diagonals.length !== 2) return;
+  const [[flow], [other]] = diagonals;
+  const a = boxes.get(flow.from), b = boxes.get(flow.to);
+  if (a.stage !== 0 && b.stage === stages.length - 1) return;
   const fan = flows.filter(f => (f.from === flow.from || f.from === other.from)
     && (f.to === flow.to || f.to === other.to));
   if (fan.length === 4) return fan;
