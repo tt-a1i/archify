@@ -91,6 +91,24 @@ test('an unbuilt workspace package keeps its external classification and records
   assert.equal(correspondence(facts), false);
 });
 
+test('a workspace root alias preserves linked outputs, missing probes and change attribution', t => {
+  // Like a Windows 8.3 temp path, the alias differs from the native root
+  // TypeScript returns when following the package link.
+  const parent = temporary(t);
+  const root = write(path.join(parent, 'checkout'), built, linked);
+  write(parent, {}, { alias: 'checkout' });
+  const alias = path.join(parent, 'alias');
+  const base = captureChangeSide(alias, config);
+  assert.equal(edge(base.facts, MAIN, '@demo/lib/greet').to, GREET);
+  assert.deepEqual(base.facts.languageScope.compiledOutputs, [{ path: DECLARATION, present: true, source: GREET }]);
+  const head = captureChangeSide(root, config);
+  const { comparison } = buildChangeQuestion({ question: 'What changed?', entry: MAIN, config, base, head });
+  assert.equal(comparison.bindingAttribution, 'same-observed-settings');
+
+  fs.rmSync(path.join(root, 'packages/lib/dist'), { recursive: true });
+  assert.ok(analyze(alias).languageScope.compiledOutputs.some(output => output.path === DECLARATION && !output.present));
+});
+
 test('composite layouts, explicit subpaths and agreeing configurations map TypeScript and JavaScript consumers', t => {
   const root = workspace(t, {
     'tsconfig.composite.json': { compilerOptions: { ...base, composite: true, allowJs: true } },
