@@ -21,7 +21,7 @@ export const id = 'ts';
 // Revision of this adapter's own extraction logic, recorded as
 // repository.adapterRevision. Bump it when the same sources can yield different
 // raw facts (see docs/TECH-GUIDE.md, "Extractor revisions").
-export const REVISION = 31;
+export const REVISION = 32;
 
 const SOURCE_EXT = /\.(?:[mc]?[jt]s|[jt]sx)$/;
 // TypeScript and JavaScript project files, including build-only variants.
@@ -361,6 +361,12 @@ function lineOf(source, node) {
   return source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
 }
 
+// TypeScript compares slash-normalized JSON diagnostics to the filename it
+// was given. Keep the native path for the actual snapshot read.
+function readProjectConfig(file, inputs) {
+  return ts.readConfigFile(file.replaceAll('\\', '/'), () => inputs.readFile(file));
+}
+
 /** Assign selected sources to configured projects or inferred-project defaults. */
 function configuredProjects(root, files, inputs, snapshot, { mixedSdks, capturedOnly }) {
   const parsed = new Map();
@@ -395,7 +401,7 @@ function configuredProjects(root, files, inputs, snapshot, { mixedSdks, captured
   const loadConfig = relative => {
     if (parsed.has(relative)) return parsed.get(relative);
     const file = path.join(root, relative);
-    const loaded = ts.readConfigFile(file, inputs.readFile);
+    const loaded = readProjectConfig(file, inputs);
     inputs.assertUnchanged();
     if (loaded.error) invalidConfig(relative, [loaded.error]);
     const result = ts.parseJsonConfigFileContent(loaded.config, inputs, path.dirname(file), undefined, file);
@@ -576,7 +582,7 @@ function markerConfigs(root, configs, configFiles, inputs) {
   for (const relative of configFiles) {
     if (loaded.has(relative)) continue;
     const file = path.join(root, relative);
-    const { config, error } = ts.readConfigFile(file, inputs.readFile);
+    const { config, error } = readProjectConfig(file, inputs);
     if (error || !config) { markers.push({ unknown: true }); continue; }
     const { options, fileNames, errors } = ts.parseJsonConfigFileContent(config, inputs, path.dirname(file), undefined, file);
     // The same missing-extends codes that make a loaded configuration invalid.
@@ -699,11 +705,11 @@ function resolve(record, containingFile, absRoot, fileSet, options, inputs, reso
   if (!resolvedFile) return { reason: isPathLike ? 'unknown' : 'external' };
   if (resolvedFile.split(path.sep).join('/').includes('/node_modules/')) return { reason: 'external' };
   let rel = toPosix(path.relative(absRoot, resolvedFile));
-  // Only a parent-directory result is outside the root; an in-root directory whose
-  // name merely starts with ".." (e.g. "..generated/") must not be misclassified.
+  // A different Windows drive leaves an absolute path. Within a drive, test
+  // for a parent segment so "..generated/" still counts as in-root.
   // TS 5.6 also marks in-package #imports/self exports as external library
   // imports. Captured in-root source identity takes precedence over that flag.
-  if (rel === '..' || rel.startsWith('../')) return { reason: result?.resolvedModule.isExternalLibraryImport ? 'external' : 'outside' };
+  if (rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) return { reason: result?.resolvedModule.isExternalLibraryImport ? 'external' : 'outside' };
   if (record.kind === 'require' && !record.typeOnly && /\.d\.(?:ts|cts|mts)$/.test(rel)) {
     const runtime = resolveRelativeRequire(specifier, containingFile, absRoot, fileSet, inputs);
     if (runtime) return runtime;
@@ -722,7 +728,7 @@ function resolve(record, containingFile, absRoot, fileSet, options, inputs, reso
     if (!file || !/\.[cm]?js$/.test(file)) return { reason: 'unknown' };
     if (file.split(path.sep).join('/').includes('/node_modules/')) return { reason: 'external' };
     rel = toPosix(path.relative(absRoot, file));
-    if (rel === '..' || rel.startsWith('../')) return { reason: runtime.isExternalLibraryImport ? 'external' : 'outside' };
+    if (rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) return { reason: runtime.isExternalLibraryImport ? 'external' : 'outside' };
   }
   if (fileSet.has(rel)) return { to: rel };
   // A package import that TypeScript resolved to an in-root compiled output of

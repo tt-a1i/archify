@@ -33,11 +33,14 @@ function snapshotHost(root, { contents, names, assertFileUnchanged }, { captured
       dir = path.dirname(dir);
     }
   }
-  const captured = file => {
-    const relative = path.relative(root, path.resolve(file));
-    return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
-      && !relative.split(path.sep).some(part => part === 'node_modules' || part === '.git');
+  const capturedRelative = (base, file) => {
+    if (!base) return null;
+    const relative = path.relative(base, file);
+    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)
+      || relative.split(path.sep).some(part => part === 'node_modules' || part === '.git')) return null;
+    return relative;
   };
+  const captured = file => capturedRelative(root, file) !== null;
   const observed = new Map(), realpaths = new Map();
   const uncaptured = new Set();
   const live = (method, file) => {
@@ -96,8 +99,13 @@ function snapshotHost(root, { contents, names, assertFileUnchanged }, { captured
     realpath(file) {
       if (captured(file)) return path.resolve(file);
       const target = live('realpath', file);
-      if (target && captured(target)) realpaths.set(file, target);
-      return target;
+      if (!target) return target;
+      // Following a package link can also expand a root alias (e.g. Windows
+      // 8.3). Keep the SDK target for freshness, but resolve in snapshot paths.
+      const relative = capturedRelative(root, target) ?? capturedRelative(live('realpath', root), target);
+      if (relative === null) return target;
+      realpaths.set(file, target);
+      return path.join(root, relative);
     },
     // Let TypeScript apply its own include/exclude rules to the frozen inventory.
     readDirectory(dir, extensions, excludes, includes, depth) {
