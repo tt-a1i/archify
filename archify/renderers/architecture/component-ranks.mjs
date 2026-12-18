@@ -127,7 +127,7 @@ function mixedBands({ nodes, groups }, maxCols) {
   sinks.sort((a, b) => a.length - b.length || byDegree(a[0], b[0]));
   if (sinks.length < 2 || sinks[0].length + sinks[1].length > maxCols) return;
   const peers = nodes.filter(n => !n.frame).sort(byDegree);
-  return [peers.filter(n => !n.sink), ...services, ...sinks, peers.filter(n => n.sink)].filter(row => row.length);
+  return [peers.filter(n => !n.sink), ...services, ...sinks, ...peers.filter(n => n.sink).map(n => [n])].filter(row => row.length);
 }
 
 // Independent sibling frames can share a tier. Give a branching frame
@@ -303,12 +303,19 @@ export function feedbackRanks(graph, cols) {
   const targets = new Set(next.values());
   const path = [...next.keys()].filter(n => !targets.has(n));
   if (path.length !== 1) return;
+  let closed = false;
   while (next.has(path.at(-1))) {
     const n = next.get(path.at(-1));
-    if (path.includes(n)) return;
+    const index = path.indexOf(n);
+    if (index >= 0) {
+      if (index >= cols - 1 || path.length <= cols) return;
+      closed = true;
+      break;
+    }
     path.push(n);
   }
-  if (path.length !== next.size + 1 || !path.some(n => n.out.some(p => p.frame))) return;
+  if (path.length <= cols || path.length !== next.size + (closed ? 0 : 1)
+      || !path.some(n => n.out.some(p => p.frame))) return;
   const row = path.slice(0, cols), tail = path.slice(cols, -1);
   if (!row.slice(0, -1).some(n => path.at(-1).out.includes(n))) return;
   const peers = graph.nodes.filter(n => !path.includes(n)).sort((a, b) => a.id.localeCompare(b.id));
@@ -318,7 +325,29 @@ export function feedbackRanks(graph, cols) {
   cells(tail, [cols - 1], tail.length, 1);
   cells(path.slice(-1), [cols - 1], 1, height + 1);
   const bands = [cells(peers, inside, height, 1)];
-  return exchangeRanks({ ...graph, nodes: [...path, ...peers] }, bands, cols, 0.5, 0, { anchor: true, entryRow: true });
+  const byFrame = [...new Set(peers.map(n => n.frame).filter(Boolean))]
+    .map(frame => peers.filter(n => n.frame === frame));
+  function eligible() {
+    const boxes = byFrame.map(members => ({
+      frame: members[0].frame,
+      minX: Math.min(...members.map(n => n.x)), maxX: Math.max(...members.map(n => n.x)),
+      minY: Math.min(...members.map(n => n.y)), maxY: Math.max(...members.map(n => n.y)),
+    }));
+    for (const { frame, minX, maxX, minY, maxY } of boxes) {
+      if (peers.some(n => n.frame !== frame
+          && n.x >= minX && n.x <= maxX && n.y >= minY && n.y <= maxY)) return false;
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], b = boxes[j];
+        if (a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY) return false;
+      }
+    }
+    return true;
+  }
+  return exchangeRanks({ ...graph, nodes: [...path, ...peers] }, bands, cols, 0.5, 0, {
+    anchor: true, entryRow: true, eligible,
+  });
 }
 
 // Keep outside services beside the frame they serve. A small third frame
