@@ -5,8 +5,8 @@ import { boundaryInsets } from './automatic-placement.mjs';
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import {
-  architectureGraph, columnRanks, compactRanks, feedbackRanks, flowFrameRanks, flowOrder,
-  layeredRanks, packedFrameRanks, sharedSinkRanks, splitPairRanks, throughFrameRanks,
+  architectureGraph, columnRanks, compactRanks, feedbackRanks, flowFrameRanks, flowOrder, foldedPathRanks,
+  layeredRanks, packedFrameRanks, serviceRowRanks, sharedSinkRanks, sourceFrameRanks, splitPairRanks, throughFrameRanks,
 } from './component-ranks.mjs';
 import { placeDependencies } from './dependency-columns.mjs';
 import { hasReplyCaption, stationGaps, routeLayers } from './layered-routing.mjs';
@@ -91,8 +91,8 @@ function measure({ components, boundaries = [], connections }, ranks, pitch, lon
   for (const [edge, label] of captions) {
     const a = rankOf.get(edge.from), b = rankOf.get(edge.to);
     if (a.i === b.i && Math.abs(a.x - b.x) === 1 && !hasAuthoredLabelPlacement(edge)) {
-      // Fit the actual mask between facing ports. A centered half-column
-      // spans parts of two gutters, so reserve both before measuring cards.
+      // A staggered pair spans parts of two gutters. Reserve both
+      // before measuring the cards and interpolating their positions.
       const start = Math.min(a.x, b.x);
       const { station, required } = inlineStation(edge, label, gap, boundaries, connections);
       for (let i = Math.floor(start); i <= Math.ceil(start); i++) gaps[i] = Math.max(gaps[i], required);
@@ -139,7 +139,9 @@ function measure({ components, boundaries = [], connections }, ranks, pitch, lon
     for (const node of rank) {
       const box = boxes.get(node.id);
       const col = node.x - left;
-      const x = leftMargin + col * width + (offsets[Math.floor(col)] + offsets[Math.ceil(col)]) / 2;
+      const start = Math.floor(col);
+      const offset = offsets[start] + (col - start) * (offsets[Math.ceil(col)] - offsets[start]);
+      const x = leftMargin + col * width + offset;
       Object.assign(box, { x, y: cy - box.height / 2, cx: x + width / 2, cy, rank: rows.length });
     }
     previous = frame;
@@ -215,13 +217,19 @@ export function layeredPlans(arch, { landscape = false } = {}) {
   const captions = arch.connections.filter(edge => edge.label).map(edge => [edge, labelStation(edge, 0)]);
   if (landscape) {
     const cols = 4;
+    const path = foldedPathRanks(graph, cols);
+    if (path) add('folded-path', 72, () => path);
     // Leave a second caption track in a dense grid. A request and its
     // reply count as a single link when estimating the branching.
     const pitch = graph.links.length > graph.nodes.length ? 94 : 78;
     add('columns', pitch, () => columnRanks(graph, cols));
     if (arch.boundaries?.length === 1) {
       add('through-frame', 60, () => throughFrameRanks(graph), { keepPitch: true, outerLane: true });
+      const services = serviceRowRanks(graph, cols);
+      if (services) add('service-row', 64, () => services, { outerLane: true, compact: true });
     }
+    const source = sourceFrameRanks(graph, cols);
+    if (source) add('source-frame', 64, () => source, { outerLane: true });
     const entry = { anchor: true, entryRow: true };
     add('entry-row', 72, () => compactRanks(graph, cols, 0, 0.5, 0, entry));
     if (graph.nodes.length > 2 * cols) {

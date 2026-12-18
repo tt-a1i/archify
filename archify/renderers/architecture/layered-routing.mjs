@@ -255,6 +255,13 @@ function routes(a, b, label, scene, edge, paired) {
     for (const off of ports) offer([[sx, a.cy + off], [ex, b.cy + off]]);
   }
   if (dx && dy) {
+    // Staggered members of a frame can still share a straight shaft
+    // if their facing ports overlap by at least the caption width.
+    const overlap = a.width - Math.abs(a.cx - b.cx);
+    if (shared.length && !pinned && overlap >= Math.max(2 * READABLE_PORT_GAP, label?.width ?? 0)) {
+      const x = (a.cx + b.cx) / 2;
+      offer([[x, sy], [x, ey]]);
+    }
     // A caption on the vertical leg may need more inset from the frame
     // than the corner port provides, while leaving the central ports free.
     const elbows = label && scene.frames.length ? [...xs, dx * Math.round(a.width / 3)] : xs;
@@ -353,22 +360,20 @@ function routes(a, b, label, scene, edge, paired) {
   }
   // Allow a bypass around an intervening rank.
   if (Math.abs(a.rank - b.rank) >= 2) {
-    // A diagonal across a frame can cut through every branch feeding
-    // an outside peer. Offer one track beyond it, paying the usual cost
-    // for leaving the frame so an open interior route still wins.
-    if (shared.length && !pinned) {
-      const peer = scene.peers.get(b.id).find(p => p.cx !== b.cx && (!dx || (p.cx - b.cx) * dx > 0)
+    // A busy diagonal may need one track beyond an outside peer.
+    // Aligned endpoints can bypass the intervening card in their own
+    // column's side lanes, without encircling the peer.
+    if (dx && shared.length && !pinned) {
+      const peer = scene.peers.get(b.id).find(p => (p.cx - b.cx) * dx > 0
         && (p.cy - a.cy) * (p.cy - b.cy) < 0 && !shared.some(f => f.wraps.includes(p.id)));
       if (peer) {
-        const sign = Math.sign(peer.cx - b.cx);
-        const x = peer.cx + sign * (peer.width / 2 + outerGap);
+        const x = peer.cx + dx * (peer.width / 2 + outerGap);
         const start = a.cy - dy * a.height / 2;
         const y = dy > 0 ? Math.min(...shared.map(f => f.y)) - outerGap
           : Math.max(...shared.map(f => f.y + f.height)) + outerGap;
-        if (x >= 12 && (!dx || y >= 12)) for (const off of faces) {
-          const to = [b.cx + sign * b.width / 2, b.cy + off];
-          if (dx) offer([[a.cx, start], [a.cx, y], [x, y], [x, to[1]], to]);
-          else offer([[a.cx + sign * a.width / 2, a.cy + off], [x, a.cy + off], [x, to[1]], to]);
+        if (x >= 12 && y >= 12) for (const off of faces) {
+          const to = [b.cx + dx * b.width / 2, b.cy + off];
+          offer([[a.cx, start], [a.cx, y], [x, y], [x, to[1]], to]);
         }
       }
     }
