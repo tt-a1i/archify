@@ -20,13 +20,19 @@ function exceedsReadingHeight(viewBox) {
 // highlighted path, or a bypass around a card on it, interrupts reading.
 function mainPathCost({ boxes, routes }) {
   let penalty = 0, advance = 0;
+  const upward = [];
   for (const { relation, points } of routes) {
     if (relation.variant !== 'emphasis') continue;
     const a = boxes.get(relation.from), b = boxes.get(relation.to);
     advance += b.cx - a.cx;
     if (a.cy === b.cy && a.cx > b.cx) penalty += 2;
+    if (a.cx === b.cx && a.cy > b.cy) upward.push(relation);
     penalty += 3 * Math.max(0, points.length - 4);
   }
+  // A side input can climb into a merge. Two steps straight up from
+  // a source through its own first stage invert the entry itself.
+  if (upward.some(({ from, to }) => upward.some(next => next.from === to)
+      && !routes.some(({ relation: e }) => e.to === from || (e.to === to && e.from !== from)))) penalty += 6;
   return Math.max(penalty, advance < 0 ? 2 : 0);
 }
 

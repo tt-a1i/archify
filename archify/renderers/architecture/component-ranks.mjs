@@ -135,8 +135,8 @@ export function sharedSinkRanks({ groups, nested }, cols) {
   });
 }
 
-function byDegree(a, b) {
-  return b.out.length - a.out.length || b.in.length - a.in.length || a.id.localeCompare(b.id);
+function byDegree(a, b, tie = 0) {
+  return b.out.length - a.out.length || b.in.length - a.in.length || tie || a.id.localeCompare(b.id);
 }
 
 // Mixed bands have no designated entry frame. Start with the busiest
@@ -269,14 +269,19 @@ function frameBands(groups, lanes, extra, start = 0) {
   });
 }
 
-function byExternalInputs(a, b) {
-  return b.externalInputs - a.externalInputs || byDegree(a, b);
+function byExternalInputs(a, b, tie = 0) {
+  return b.externalInputs - a.externalInputs || byDegree(a, b, tie);
+}
+
+// The first node carries the upper-left preference in the exchange cost.
+function withEntry(graph, entry) {
+  return entry ? { ...graph, nodes: [entry, ...graph.nodes.filter(n => n !== entry)] } : graph;
 }
 
 // Contract disjoint frames and cancel traffic in opposite directions
 // before sorting. A busy dispatcher can have more outgoing links than
 // its caller. Only incoming links from *remaining* frames block a rank.
-function orderedFrames({ groups, links, nodes }) {
+function orderedFrames({ groups, links, nodes, main }) {
   const pending = groups.filter(row => row[0].frame);
   if (pending.length > landscapeRows) return [];
   const incoming = new Map(pending.map(row => [row[0].frame, new Map()]));
@@ -292,13 +297,17 @@ function orderedFrames({ groups, links, nodes }) {
   }
   const rows = [];
   const inputs = row => row.reduce((sum, n) => sum + n.externalInputs, 0);
+  // Among equally busy peers, start with the side branches and work
+  // toward the main path. Keep callers of a common gateway together.
+  const highlighted = new Set(main.flatMap(({ a, b }) => [a, b]));
+  const proximity = n => Number(highlighted.has(n)) + Number(n.out.some(p => highlighted.has(p)));
   while (pending.length) {
     // Keep a shared sink near its callers when two bands become ready
     // together. Break a cycle at the least costly return.
     const weight = ([n]) => pending.reduce((sum, [other]) =>
       sum + Math.max(0, incoming.get(n.frame).get(other.frame) ?? 0), 0);
     pending.sort((a, b) => weight(a) - weight(b) || inputs(b) - inputs(a) || a[0].index - b[0].index);
-    rows.push([...pending.shift()].sort(byExternalInputs));
+    rows.push([...pending.shift()].sort((a, b) => byExternalInputs(a, b, proximity(a) - proximity(b))));
   }
   return rows;
 }
@@ -344,14 +353,40 @@ export function flowFrameRanks(graph, cols, { relaxed = false } = {}) {
   }
   if (free.length < loose.length || y > landscapeRows) return;
   if (loose.length) bands.push(free.map((slot, i) => Object.assign(loose[i] ?? {}, slot)));
-  const [entry] = graph.entries;
-  const nodes = entry ? [entry, ...graph.nodes.filter(n => n !== entry)] : graph.nodes;
   // When relays share a tier, a bypass around a sibling can cut
   // through both dispatch lanes before they reach the worker.
   // If that search cannot route, try a different exchange order
   // and let the router decide which spans can take a detour.
-  return exchangeRanks({ ...graph, nodes }, bands, cols, 0.5, relaxed ? 2 : 0,
+  return exchangeRanks(withEntry(graph, graph.entries[0]), bands, cols, 0.5, relaxed ? 2 : 0,
     { anchor: true, clearSpans: sharedRow && !relaxed });
+}
+
+// A fork reaching different frames can end up behind its caller when
+// the sinks share columns. Open one more lane on the forward side of
+// the caller, carrying the separation down through the receiving tiers.
+export function forwardForkRanks({ main }, rows) {
+  for (const { a, b } of main) {
+    if (!a.frame || a.frame !== b.frame) continue;
+    const targets = new Set(b.out.map(n => n.frame).filter(f => f && f !== b.frame));
+    if (targets.size < 2) continue;
+    const tier = rows.findIndex(row => row.some(n => n.id === a.id));
+    const x = rows[tier].find(n => n.id === a.id).x;
+    if (!rows[tier].some(n => n.id === b.id && n.x < x)) continue;
+    return rows.map((row, i) => i < tier ? row : row.map(n => {
+      if (n.id === b.id) return { ...n, x: x + 1 };
+      return n.id !== a.id && n.x >= x ? { ...n, x: n.x + 1 } : n;
+    }).sort((u, v) => u.x - v.x));
+  }
+}
+
+// Parallel requests to one destination still describe a single step.
+function mainChain(start, main) {
+  const path = [start];
+  while (true) {
+    const next = main.filter(e => e.a === path.at(-1));
+    if (!next.length || next.some(e => e.b !== next[0].b) || path.includes(next[0].b)) return path;
+    path.push(next[0].b);
+  }
 }
 
 // With an independent service band, the callers and the consumers can
@@ -365,15 +400,9 @@ export function throughFrameRanks(graph) {
   const sinks = nodes.filter(n => n.sink && !n.frame && n.in.every(p => p.frame));
   if (!sinks.length || sinks.length > height) return;
   const paths = entries.filter(n => !n.frame).map(start => {
-    const path = [start];
-    while (path.length < height) {
-      const next = main.filter(e => e.a === path.at(-1));
-      if (!next.length || next.some(e => e.b !== next[0].b)) break;
-      const node = next[0].b;
-      if (node.frame || path.includes(node) || main.some(e => e.b === node && e.a !== next[0].a)) break;
-      path.push(node);
-    }
-    return path;
+    const path = mainChain(start, main).slice(0, height);
+    const stop = path.findIndex((n, i) => n.frame || main.some(e => e.b === n && e.a !== path[i - 1]));
+    return stop < 0 ? path : path.slice(0, stop);
   });
   const [entry] = paths.sort((a, b) => b.length - a.length);
   if (!entry || entry.length < 2) return;
@@ -510,22 +539,117 @@ export function sourceFrameRanks(graph, cols) {
   return exchangeRanks(graph, [free], cols, 1, 0, { anchor: true, entryRow: true, eligible });
 }
 
+function reach(start, main) {
+  const seen = new Set([start]);
+  for (const node of seen) for (const link of main) if (link.a === node) seen.add(link.b);
+  return seen.size;
+}
+
+function primaryEntry({ entries, main }) {
+  // If two callers lead to the same chain, leave the one with extra
+  // dependencies below the first so those links can continue down.
+  return [...entries].sort((a, b) => reach(b, main) - reach(a, main) || a.out.length - b.out.length)[0];
+}
+
+// Stack callers on the left of their common gateway. Keep the other
+// frame intact while exchanging its members independently of the callers.
+export function callerRanks(graph, cols) {
+  const frames = graph.groups.filter(row => row[0].frame);
+  if (frames.length !== 2) return;
+  const start = primaryEntry(graph);
+  const gateway = start && mainChain(start, graph.main)[1];
+  if (!gateway || Boolean(start.frame) === Boolean(gateway.frame)) return;
+  const callers = [start, ...gateway.in.filter(n => n !== start && n.frame === start.frame && !gateway.out.includes(n))];
+  const height = callers.length;
+  if (height < 2 || height >= landscapeRows) return;
+  const owner = frames.find(row => row.includes(start) || row.includes(gateway));
+  const other = frames.find(row => row !== owner);
+  const loose = graph.nodes.filter(n => !n.frame && n !== gateway && !callers.includes(n));
+  const bands = [];
+  if (start.frame) {
+    if (owner.length !== height) return;
+    // The gateway and downstream frame leave an L-shaped space for
+    // unframed dependencies, including those shared across frames.
+    const inside = Array.from({ length: cols - 2 }, (_, i) => i + 2);
+    const rows = Math.max(height, Math.ceil(other.length / inside.length) + 1);
+    if (rows > landscapeRows) return;
+    const free = [
+      ...cells([], inside, 1, 0), ...cells([], [1], rows - 1, 1), ...cells([], [0], rows - height, height),
+    ];
+    if (loose.length > free.length) return;
+    cells([gateway], [1], 1, 0);
+    bands.push(cells([...other].sort(byDegree), inside, rows - 1, 1));
+    // Seed the open cells beside the gateway with its direct dependencies.
+    loose.sort((a, b) => b.in.includes(gateway) - a.in.includes(gateway) || byDegree(a, b));
+    bands.push(free.map((slot, i) => Object.assign(loose[i] ?? {}, slot)));
+  } else {
+    // A common return needs a separate row facing the callers. Flank
+    // the downstream frame with the return's sinks and the other sinks.
+    const reply = start.in.find(n => n !== gateway && owner.includes(n) && callers.every(p => p.in.includes(n)));
+    if (!reply || loose.some(n => !n.sink)) return;
+    const peers = owner.filter(n => n !== gateway && n !== reply);
+    const left = loose.filter(n => n.in.includes(reply)), right = loose.filter(n => !n.in.includes(reply));
+    const rows = landscapeRows - height;
+    const inside = Array.from({ length: cols - 1 }, (_, i) => i + 1);
+    if (peers.length > height || other.length > rows * inside.length || Math.max(left.length, right.length) > rows) return;
+    cells([gateway, reply], [1], height, 0);
+    bands.push(cells(peers, [2], height, 0), cells(other, inside, rows, height));
+    cells(left, [0], rows, height);
+    cells(right, [cols], right.length, landscapeRows - right.length);
+  }
+  cells(callers, [0], height, 0);
+  const width = start.frame ? cols : cols + 1;
+  const ranks = exchangeRanks(withEntry(graph, start), bands, width, 0, 0, { entryRow: true, anchor: !start.frame });
+  // Offset the second caller so the return can pass it on the inside
+  // and approach the first caller from below.
+  if (!start.frame) for (const row of ranks.slice(0, height)) {
+    for (const n of row) if (n.id !== start.id) n.x += 0.5;
+  }
+  return ranks;
+}
+
+// Preserve a straight approach to a frame even when other inputs join
+// partway along it. A source feeding the first caller can sit above it,
+// leaving the whole second row for the request and its dependencies.
+export function entryLaneRanks(graph, cols) {
+  const { nodes, main } = graph;
+  if (nodes.length > cols * landscapeRows) return;
+  const start = primaryEntry(graph);
+  if (!start || start.frame) return;
+  const chain = mainChain(start, main);
+  const depth = chain.findIndex(n => n.frame);
+  if (depth < 1) return;
+  const path = start.source ? chain.slice(0, depth) : chain;
+  const peers = nodes.filter(n => !path.includes(n));
+  const lanes = Array.from({ length: cols }, (_, i) => i);
+  let free;
+  if (start.source) {
+    if (depth < 3 || depth > landscapeRows || nodes.length > depth * cols) return;
+    // Seed the continuation beside the entry before adding side inputs.
+    peers.sort((a, b) => chain.includes(b) - chain.includes(a) || byDegree(a, b, b.externalInputs - a.externalInputs));
+    cells(path, [0], depth, 0);
+    free = cells(peers, lanes.slice(1), depth, 0);
+  } else {
+    if (path.length > cols || peers.length > cols || !start.in.some(n => n.source && !n.frame)) return;
+    cells(path, lanes, 1, 1);
+    free = cells(peers, lanes, 1, 0);
+  }
+  return exchangeRanks(withEntry(graph, start), [free], cols, 0.25, 0, {
+    anchor: true, entryRow: true, eligible: separateFrames(nodes),
+  });
+}
+
 // Give the leading path a straight first row. A reply into the caller
 // does not make it a downstream dependency. At a fork prefer continuing
 // through the same frame over leaving it for a worker or a store.
 function entryRowBands({ nodes, directed, entries, main: path }, lanes, alternate) {
   const row = [entries[0] ?? nodes.find(n => n.source) ?? nodes[0]];
-  function reach({ b }) {
-    const seen = new Set([b]);
-    for (const node of seen) for (const link of path) if (link.a === node) seen.add(link.b);
-    return seen.size;
-  }
   while (row.length < lanes.length) {
     const last = row.at(-1);
     const next = directed.filter(({ a, b }) => a === last && !row.includes(b));
     if (!next.length) break;
     const main = next.filter(link => link.main);
-    const choices = main.length ? main.sort((a, b) => reach(b) - reach(a)) : next;
+    const choices = main.length ? main.sort(({ b: u }, { b: v }) => reach(v, path) - reach(u, path)) : next;
     const preferred = choices.find(({ b }) => b.frame === last.frame) ?? choices[0];
     const other = alternate && main.find(({ b }) => b !== preferred.b);
     row.push((other || preferred).b);
@@ -573,9 +697,15 @@ export function feedbackRanks(graph, cols) {
   cells(tail, [cols - 1], tail.length, 1);
   cells(path.slice(-1), [cols - 1], 1, height + 1);
   const bands = [cells(peers, inside, height, 1)];
+  return exchangeRanks({ ...graph, nodes: [...path, ...peers] }, bands, cols, 0.5, 0, {
+    anchor: true, entryRow: true, eligible: separateFrames(peers),
+  });
+}
+
+function separateFrames(peers) {
   const byFrame = [...new Set(peers.map(n => n.frame).filter(Boolean))]
     .map(frame => peers.filter(n => n.frame === frame));
-  function eligible() {
+  return () => {
     const boxes = byFrame.map(members => ({
       frame: members[0].frame,
       minX: Math.min(...members.map(n => n.x)), maxX: Math.max(...members.map(n => n.x)),
@@ -592,10 +722,7 @@ export function feedbackRanks(graph, cols) {
       }
     }
     return true;
-  }
-  return exchangeRanks({ ...graph, nodes: [...path, ...peers] }, bands, cols, 0.5, 0, {
-    anchor: true, entryRow: true, eligible,
-  });
+  };
 }
 
 // Keep outside services beside the frame they serve. A small third frame
