@@ -210,7 +210,7 @@ export function sharedDependencies({ nodes }, [right, left], common) {
 // callers above them forces a lattice of crossings. Give the highlighted
 // path the horizontal axis. Flank the second caller with shared services
 // above and below, so it never has to reach around the outside sink.
-export function sharedFrameRanks({ main }, { first, last, left, right, shared, branch, leaves }) {
+export function sharedFrameRanks({ main }, { first, last, left, right, shared, branch, leaves }, { aligned = false } = {}) {
   const [sink] = branch;
   if (branch.length !== 1 || !sink.sink || sink.frame || !left.frame || left.frame !== right.frame
       || !shared.every(n => n.frame === left.frame && n.out.includes(sink))) return;
@@ -220,17 +220,19 @@ export function sharedFrameRanks({ main }, { first, last, left, right, shared, b
   const [near, ...above] = shared.filter(n => n !== path.b);
   const entry = [...leaves, ...callers];
   const y = Math.max(above.length + 1, entry.length - 1, peers.length);
-  const rows = Array.from({ length: y + 1 }, () => []);
+  const rows = Array.from({ length: y + (aligned ? 2 : 1) }, () => []);
   const add = ({ id, frame }, x, rank) => rows[rank].push({ id, frame, x });
   entry.forEach((n, i) => add(n, 0, y + 1 - entry.length + i));
   // Stagger the middle pair to leave a channel on the left for the
   // primary handler and one on the right for writes to the sink.
-  const inset = 0.25;
+  // When captions need four aligned columns, move the nearest service
+  // below the handler to keep its approach to the upper services clear.
+  const inset = aligned ? 0 : 0.25;
   above.forEach((n, i) => add(n, 2 + inset, y - 2 - i));
   add(path.a, 1, y);
   add(path.b, 2 + inset, y);
   add(sink, 3 + 2 * inset, y);
-  add(near, 1 + inset, y - 1);
+  add(near, 1 + inset, aligned ? y + 1 : y - 1);
   add(other, 2 + inset, y - 1);
   peers.forEach((n, i) => add(n, 3 + inset, y - 1 - i));
   return rows;

@@ -194,35 +194,46 @@ export function layeredPlans(arch, { landscape = false } = {}) {
   }
   if (fan) return peerPlans('fan-', fan);
   const plans = [], seen = new Set();
-  function add(name, pitch, place, { keepPitch = false, outerLane = false, compact = false } = {}) {
+  function add(name, pitch, place, { keepPitch = false, outerLane = false, compact = false, fallback } = {}) {
     const widths = compactWidth ? [[name, undefined], [name + '-compact', compactWidth]] : [[name, undefined]];
-    let cachedRanks;
+    const primary = { place }, alternate = fallback && { place: fallback };
     for (const [planName, widthOverride] of widths) {
+      // Share each rank search across widths, but tighten only the ranks
+      // that actually routed at this width.
+      let selected = primary;
       function build(rowPitch) {
-        if (cachedRanks === undefined) cachedRanks = place() ?? null;
-        if (!cachedRanks) return;
+        if (selected.ranks === undefined) selected.ranks = selected.place() ?? null;
+        const { ranks } = selected;
+        if (!ranks) return;
         const key = JSON.stringify([widthOverride, rowPitch, outerLane, compact,
-          cachedRanks.map(row => row.map(n => [n.id, n.x]))]);
+          ranks.map(row => row.map(n => [n.id, n.x]))]);
         if (seen.has(key)) return;
         seen.add(key);
-        const layout = measure(arch, cachedRanks, rowPitch, longest, captions, { widthOverride, outerLane, landscape, compact });
+        const layout = measure(arch, ranks, rowPitch, longest, captions, { widthOverride, outerLane, landscape, compact });
         if (!layout) return;
         const router = routeLayers(layout, ordered.connections, arch.boundaries ?? []);
         if (router) return { boxes: layout.boxes, router };
       }
-      plans.push([planName, () => build(pitch), keepPitch || offsets ? undefined : () => build()]);
+      function prepare() {
+        const plan = build(pitch);
+        if (plan || !alternate) return plan;
+        selected = alternate;
+        return build(pitch);
+      }
+      plans.push([planName, prepare, keepPitch || offsets ? undefined : () => build()]);
     }
   }
   const longest = Math.max(...arch.connections.map(e => minimumNodeTextWidth(e.label, 11)));
   const captions = arch.connections.filter(edge => edge.label).map(edge => [edge, labelStation(edge, 0)]);
   if (landscape) {
     const cols = 4;
-    const path = foldedPathRanks(graph, cols);
-    if (path) add('folded-path', 72, () => path);
     // Leave a second caption track in a dense grid. A request and its
     // reply count as a single link when estimating the branching.
     const pitch = graph.links.length > graph.nodes.length ? 94 : 78;
     add('columns', pitch, () => columnRanks(graph, cols));
+    // Try tighter columns before a folded path can satisfy the height limit.
+    const path = foldedPathRanks(graph, cols);
+    if (path) add('folded-path', 72, () => path);
     if (arch.boundaries?.length === 1) {
       add('through-frame', 60, () => throughFrameRanks(graph), { keepPitch: true, outerLane: true });
       const services = serviceRowRanks(graph, cols);
@@ -241,6 +252,7 @@ export function layeredPlans(arch, { landscape = false } = {}) {
       for (const width of [cols, cols - 1]) {
         add('flow-frames-' + width, compactPitch, () => flowFrameRanks(graph, width), {
           keepPitch: true, outerLane: true,
+          fallback: () => flowFrameRanks(graph, width, { relaxed: true }),
         });
       }
     }
@@ -268,7 +280,9 @@ export function layeredPlans(arch, { landscape = false } = {}) {
       for (const inset of [1, 2]) add('shared-dependencies-' + inset, 60, () => sharedRanks(split, inset));
       if (!offsets && longest > 2 * 160) plans.push(['dependency-columns', () => placeDependencies(arch, split)]);
     } else if (split && canMix) {
-      add('shared-frame', 64, () => sharedFrameRanks(graph, split), { compact: true });
+      add('shared-frame', 64, () => sharedFrameRanks(graph, split), {
+        compact: true, fallback: () => sharedFrameRanks(graph, split, { aligned: true }),
+      });
     }
   }
   // Compare a depth-first hierarchy with shorter folded layouts. Limit

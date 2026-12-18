@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { runCliInProcess, tmp } from './helpers/cli.mjs';
 import { collectAmbiguousCorridors, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
 import { edgeCaptionBox } from '../archify/renderers/shared/wrapped-lines.mjs';
@@ -784,6 +785,25 @@ test('a final join above unequal branches gives both workers a clear bottom appr
   const blocker = result.receipt.nodes.find(n => n.id === 'n7');
   const near = result.receipt.edges.find(e => e.from === 'n6');
   assert.ok(near.points.at(-1)[0] >= blocker.x + blocker.width + 16);
+});
+
+test('a shared recovery branch feeding a final join terminates with finite columns and routes', () => {
+  const workflow = semanticHandoffs(
+    ['in', 'in', 'work', 'job', 'in', 'in', 'in', 'gate', 'job', 'job', 'gate'],
+    [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6],
+      [1, 7], [7, 5], [7, 8], [8, 6], [4, 9], [5, 9], [1, 10]],
+  );
+  workflow.lanes = ['in', 'gate', 'work', 'job'].map(id => ({ id, label: id }));
+  workflow.lanes.at(-1).variant = 'exception';
+  workflow.mainPath = workflow.nodes.slice(0, 7).map(n => n.id);
+  // A test-runner timer cannot interrupt a synchronous column search.
+  const { receipt } = runInNewContext('compile()', {
+    compile: () => compileSuccessfully(workflow, 'standard'),
+  }, { timeout: 10_000 });
+  assert.equal(receipt.nodes.length, workflow.nodes.length);
+  assert.equal(receipt.edges.length, workflow.edges.length);
+  assert.ok(receipt.nodes.every(n => [n.col, n.x, n.y].every(Number.isFinite)));
+  assert.ok(receipt.edges.every(e => e.points.length >= 2 && e.points.flat().every(Number.isFinite)));
 });
 
 test('consecutive recoveries leave the descending continuation clear without breaking titles', () => {
