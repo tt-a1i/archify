@@ -1333,6 +1333,73 @@ function assertInteriorArrivals({ svg, receipt: { nodes, edges } }, id, count) {
   assertPortSpacing(edges, id);
 }
 
+test('a lower alternative between three failing steps stays beside its fork on a six-lane page', () => {
+  const workflow = pathWithExceptions(
+    ['in', 'in', 'queue', 'work', 'work', 'work', 'out', 'out', 'alt', 'ex', 'ex'],
+    8, [[3, 8], [8, 5], [3, 9], [4, 9], [5, 9], [9, 6], [6, 10]],
+  );
+  [workflow.lanes[3], workflow.lanes[4]] = [workflow.lanes[4], workflow.lanes[3]];
+  labelDenseWorkflow(workflow);
+  workflow.edges[7].label = '采用备用处理方式';
+  workflow.edges[10].label = '处理时间超过限制';
+  const result = compileStableHandoffs(workflow);
+  const { svg, receipt: { edges, nodes, viewBox } } = result;
+  const x = id => nodes.find(n => n.id === id).x;
+  assert.ok(x('n3') < x('n8') && x('n8') < x('n5'));
+  const [, , work, alt] = laneFrames(svg);
+  for (const { points } of edges.filter(e => e.from === 'n8' || e.to === 'n8')) {
+    assert.ok(points.every(([, y]) => y >= work.top && y <= alt.bottom));
+  }
+  assertInteriorArrivals(result, 'n9', 3);
+  assertInsideLanes(result);
+  assert.ok(viewBox[0] <= 1240 && viewBox[1] <= 780, viewBox.join(' × '));
+  assert.match(svg, /data-legend=""/);
+  assert.doesNotMatch(svg, wrappedCardText);
+});
+
+test('an upper decision shares an interior rejection with the fork before a busy downstream row', () => {
+  const workflow = pathWithExceptions(
+    ['desk', 'api', 'job', 'api', 'job', 'api', 'desk', 'api', 'ex', 'desk', 'ex', 'job', 'job'],
+    7, [[0, 7], [7, 1], [1, 8], [3, 9], [9, 4], [9, 10], [3, 10], [4, 11], [11, 12], [12, 5], [11, 5]],
+  );
+  workflow.edges[11].label = 'deny';
+  workflow.edges[12].label = 'policy denied';
+  const result = compileStableHandoffs(workflow);
+  assertInteriorArrivals(result, 'n10', 2);
+  assertInsideLanes(result);
+  const { nodes, edges, labels } = result.receipt;
+  const decision = nodes.find(n => n.id === 'n9');
+  const drop = edges.find(e => e.from === 'n9' && e.to === 'n10');
+  assert.equal(drop.points.length, 2);
+  const caption = labels.find(l => l.label === 'deny');
+  assert.ok(edgeCaptionBox(caption, [caption.x, caption.y]).y >= decision.y + decision.height);
+  assertPortSpacing(edges, 'n9');
+});
+
+test('a local alternative leaves earlier drops straight and keeps compact single-line cards uniform', () => {
+  const workflow = pathWithExceptions(
+    ['in', 'in', 'in', 'in', 'review', 'review', 'review', 'write', 'write', 'ex', 'ex', 'write'],
+    9, [[4, 9], [5, 10], [7, 11], [11, 8]],
+  );
+  labelDenseWorkflow(workflow, '核对记录');
+  workflow.nodes[1].label = '检查待处理记录';
+  workflow.nodes[11].label = '标记待替换条目';
+  workflow.edges[1].label = '合并';
+  workflow.edges[4].label = '有效';
+  const result = compileStableHandoffs(workflow);
+  const { svg, receipt: { nodes, edges, viewBox } } = result;
+  const x = id => nodes.find(n => n.id === id).x;
+  assert.equal(new Set(nodes.map(node => node.width)).size, 1);
+  assert.ok(x('n7') < x('n11') && x('n11') < x('n8'));
+  for (const edge of edges.filter(e => e.from === 'n11' || e.to === 'n11')) {
+    assert.ok(edge.points.length <= 3 && edge.points[0][0] < edge.points.at(-1)[0]);
+  }
+  for (const id of ['n9', 'n10']) assert.equal(edges.find(e => e.to === id).points.length, 2);
+  assertInsideLanes(result);
+  assert.ok(viewBox[0] <= 1240 && viewBox[1] < 750);
+  assert.doesNotMatch(svg, wrappedCardText);
+});
+
 test('three failures share a recovery without wrapping under its outgoing return', () => {
   const workflow = recoveryWithAlternatives();
   // The terminal must not claim the recovery column when listed first.
@@ -1538,18 +1605,28 @@ test('nested returns to a shared join clear the last card and use separate arrow
   }
 });
 
-test('a bypass and a rising handoff leave distinct tracks and clear the outer lane', () => {
+test('a bypass and a rising handoff leave distinct tracks inside the right border', () => {
   const workflow = branchedPath(
     ['desk', 'queue', 'queue', 'worker', 'queue', 'queue', 'desk', 'exit', 'worker', 'exit'],
     7, [[2, 7], [4, 8], [5, 9]],
   );
   workflow.lanes.at(-1).variant = 'exception';
-  const { receipt: { edges, nodes }, svg } = compileAligned(workflow);
+  const result = compileAligned(workflow);
+  const { receipt: { edges }, svg } = result;
   const route = to => edges.find(edge => edge.to === to).points;
   assertTrackSpacing(route('n7'), route('n4'));
-  const right = Math.max(...laneFrames(svg).map(frame => frame.right), ...nodes.map(n => n.x + n.width));
-  const outer = verticals(route('n9'));
-  assert.ok(outer.some(track => track.x >= right + 14), 'leave space outside the right border');
+  const { right } = laneFrames(svg).at(-1);
+  assert.ok(route('n9').every(([x]) => x <= right - 16), 'leave space inside the right border');
+  assertInsideLanes(result);
+});
+
+test('a drop can pass a row extending beyond both endpoints without leaving the frame', () => {
+  const workflow = pathWithExceptions(['desk', 'work', 'desk', 'work', 'work', 'ex'],
+    3, [[1, 3], [3, 4], [4, 2], [3, 2], [2, 5]]);
+  const result = compileAligned(workflow);
+  assertInsideLanes(result);
+  const drop = result.receipt.edges.find(edge => edge.to === 'n5');
+  assert.ok(drop.points.length <= 4);
 });
 
 test('a return around a direct handoff clears the lane border and canvas edge', () => {

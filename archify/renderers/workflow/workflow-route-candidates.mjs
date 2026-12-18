@@ -161,6 +161,7 @@ export function createWorkflowRouteCandidates(scene, {
   const outsideRight = laneRight + (layout.automaticSpacing ? HARD_ROUTE_RHYTHM.interior : 12);
   const semantic = workflow.layout?.mode === 'auto';
   const finalJoin = layoutFeedback.joinProbe?.finalJoin;
+  const branchTracks = layoutFeedback.joinProbe?.branchTracks;
   let innerReturnX = 0;
   for (const id of finalJoin?.blockers ?? []) {
     const card = nodes.get(id);
@@ -307,8 +308,8 @@ export function createWorkflowRouteCandidates(scene, {
     return captionBox(edge, workflowEdgeLabelPoint(labelRoutingEdge(edge), points));
   }
 
-  function labelRouteClearanceDeficit(edge, points, threshold = 8) {
-    const candidateLabel = candidateLabelRect(edge, points);
+  function labelRouteClearanceDeficit(edge, points, candidateLabel = candidateLabelRect(edge, points)) {
+    const threshold = LANE_LABEL_GAP;
     const candidateExtent = routeBounds(points);
     if (candidateLabel) {
       const labelExtent = rectToBounds(candidateLabel);
@@ -755,7 +756,8 @@ export function createWorkflowRouteCandidates(scene, {
     // shared output. Entering from the left seals that turn.
     if (layoutFeedback.joinProbe?.innerArrivals?.get(from.id) === to.id
         && (points.at(-1)[1] !== to.y + to.height || points.at(-1)[0] >= to.cx)) return 1;
-    if (layout.topTracks?.includes(edge) && !reservedApproaches.has(points)) return 1;
+    if ((layout.topTracks?.includes(edge) || branchTracks?.get(from.id)?.to === to.id)
+        && !reservedApproaches.has(points)) return 1;
     const drops = layoutFeedback.joinProbe?.sharedDrops;
     if ((drops?.has(to.id) || (from.col === to.col && drops?.get(from.id)?.local))
         && points.length > 2 && !reservedApproaches.has(points)) return 1;
@@ -883,7 +885,8 @@ export function createWorkflowRouteCandidates(scene, {
     // Even a compact return can invalidate all sublabels by expanding
     // the canvas past the readable width.
     const borderDeficit = laneBorderDeficit(points);
-    let laneEscapePx = 0;
+    const label = candidateLabelRect(edge, points);
+    let laneEscapePx = 0, captionDeficit = 0;
     if (semantic && !layoutFeedback.relaxLaneEscape) {
       const climb = !layout.columnFrames && from.cy > to.cy
         && (main || edge.role === 'return' || to.id === finalJoin?.id);
@@ -892,6 +895,12 @@ export function createWorkflowRouteCandidates(scene, {
       const local = layout.insetBottomTracks && from.lane === to.lane;
       if (drop || local) laneEscapePx = Math.max(laneEscapePx,
         laneTop(from.lane) - minY, maxY - laneTop(to.lane) - laneHeight(to.lane));
+      // Once the route fits, prefer the inward-facing caption. A short
+      // label clearance must never favor an exterior route.
+      if (drop && !laneEscapePx && label) captionDeficit = Math.max(0,
+        layout.laneX + LANE_LABEL_GAP - label.x, label.x + label.width + LANE_LABEL_GAP - laneRight,
+        laneTop(from.lane) + LANE_LABEL_GAP - label.y,
+        label.y + label.height + LANE_LABEL_GAP - laneTop(to.lane) - laneHeight(to.lane));
     }
     return {
       exceptionOutlineDeficit,
@@ -901,7 +910,7 @@ export function createWorkflowRouteCandidates(scene, {
       unrelatedBendContactCount: interaction.unrelatedBendContactCount,
       sharedCorridorPx: interaction.sharedCorridorPx,
       laterArrivalBlockCount: laterArrivalBlockCount(edge, points),
-      labelRouteClearanceDeficit: labelRouteClearanceDeficit(edge, points),
+      labelRouteClearanceDeficit: captionDeficit + labelRouteClearanceDeficit(edge, points, label),
       parallelTrackDeficit: interaction.parallelTrackDeficit,
       interiorPreferred28Deficit,
       excessiveVerticalTravelPx,
@@ -1085,7 +1094,14 @@ export function createWorkflowRouteCandidates(scene, {
       const inset = right ? layout.laneX + layout.laneW - x : x - layout.laneX;
       const offset = edge.label ? (right ? -1 : 1) * (LANE_LABEL_GAP + workflowLabelWidth(edge.label, edge) / 2) : 0;
       const first = gapYBetween(from.lane, next.id);
-      for (const track of inset < OUTER_TRACK_INSET ? [outer] : [x, outer]) {
+      const tracks = inset < OUTER_TRACK_INSET ? [outer] : [x, outer];
+      // An intervening row can extend beyond both endpoints. Try
+      // the shaft beside that row before going outside the frame.
+      if (right && next.id !== to.lane) {
+        const inner = rightEdge(false) + interior;
+        if (inner > x && inner <= laneRight - interior) tracks.push(inner);
+      }
+      for (const track of tracks) {
         const points = [start, [track, start[1]], [track, end[1]], end];
         // If two captions only just fit in the first gutter, try the
         // free side of the bypass before moving to a different gutter.
@@ -1183,9 +1199,28 @@ export function createWorkflowRouteCandidates(scene, {
     return labeledRun(points, (out[0] + x) / 2, y);
   }
 
+  const reservedApproaches = new WeakSet();
+  // Pass just the intervening card. Use a quarter of the crowded face
+  // to keep its center port free for a straight handoff.
+  function branchApproach(edge, from, to, fromSide, toSide) {
+    const track = branchTracks?.get(from.id);
+    if (track?.to !== to.id || fromSide !== toSide || fromSide !== (track.above ? 'top' : 'bottom')) return;
+    const card = nodes.get(track.above ?? track.below);
+    const start = anchor(from, fromSide), end = anchor(to, toSide);
+    if (track.above) start[0] += from.width / 4;
+    if (from.lane !== card.lane) end[0] -= to.width / 4;
+    const y = track.above ? (laneTop(card.lane) + card.y) / 2
+      : gapYBetween(card.lane, workflow.lanes[scene.laneIndex.get(card.lane) + 1].id);
+    if (!automaticPortClearance(edge, from, fromSide)(start) || !automaticPortClearance(edge, to, toSide)(end)) return;
+    const points = [start, [start[0], y], [end[0], y], end];
+    reservedApproaches.add(points);
+    if (edge.label) candidateLabels.set(points,
+      [(start[0] + end[0]) / 2, y + EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2]);
+    return { family: 'lane-gap-corridor', points };
+  }
+
   // The farthest drop needs the lowest port. The aligned step can
   // share the top with a straight return leaving from its center.
-  const reservedApproaches = new WeakSet();
   function recoveryApproach(edge, from, to, fromSide, toSide) {
     const fan = layoutFeedback.joinProbe?.sharedDrops?.get(to.id);
     if (!fan) return;
@@ -1199,6 +1234,8 @@ export function createWorkflowRouteCandidates(scene, {
       if (toSide !== 'left' || from.cx >= to.cx) return;
       const outer = rank < count - 1;
       const start = anchor(from, fromSide);
+      // The shortcut through the lower row owns the middle port.
+      if (fromSide === 'bottom' && branchTracks?.get(from.id)?.below) start[0] -= from.width / 4;
       const step = Math.max(pitch, (to.height - 2 * pitch) / Math.max(1, count - 1));
       const y = to.cy + ((count - 1) / 2 - rank) * step;
       let x = start[0];
@@ -1321,6 +1358,8 @@ export function createWorkflowRouteCandidates(scene, {
     if (bypass) rawCandidates.push(bypass);
     const recovery = recoveryApproach(edge, from, to, fromSide, toSide);
     if (recovery) rawCandidates.push(recovery);
+    const branch = branchApproach(edge, from, to, fromSide, toSide);
+    if (branch) rawCandidates.push(branch);
     const rising = layoutFeedback.joinProbe?.rising;
     const entering = edge === layout.topTracks?.[0] || (rising?.entry === from.id && rising.from === to.id);
     const enclosing = edge === layout.topTracks?.[1] || (rising?.from === from.id && rising.to === to.id);
