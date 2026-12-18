@@ -485,7 +485,12 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         if (!fork || fork.lane !== byId.get(finish).lane) return;
         const next = mainPath[stepIndex.get(fork.id) + 1];
         const descends = rowOf(fork.id) < rowOf(side) && rowOf(side) < rowOf(next) && rowOf(next) < rowOf(worker);
-        if (!descends || beforeStep.has(next)) return;
+        if (!descends || beforeStep.has(next) || joinRanks.has(side) || joinRanks.has(worker)) return;
+        // Placement keeps the first reservation. A shared recovery can
+        // already need the side branch before the fork has a column.
+        for (const reserved of beforeStep.values()) {
+          if (reserved.includes(side) || reserved.includes(worker)) return;
+        }
         const descentOffset = id => 1 + outgoing.get(id).filter(({ to, role }) => role !== 'return'
           && !spine.has(to) && rowOf(to) === rowOf(id) && incoming.get(to).length === 1).length;
         const entry = spine.get(fork.id);
@@ -735,6 +740,9 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       const parent = branchParents.get(id);
       const rank = joinRanks.get(id);
       if (rank) target = columns.get(rank.anchor) + rank.offset;
+      // Reject the speculative plan before a non-finite column can enter
+      // the occupied set. The compiler retries on the ordinary grid.
+      if (!Number.isFinite(target)) throw new Error(`Unresolved workflow column for "${id}".`);
       const used = branchLanes.get(node.lane);
       const cursor = next.get(node.lane) ?? start;
       const col = parent ? branchColumn(used, target, {

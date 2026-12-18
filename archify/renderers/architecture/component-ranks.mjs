@@ -305,7 +305,7 @@ function orderedFrames({ groups, links, nodes }) {
 
 // Use one row per frame and exchange loose cards in the spare columns.
 // A relay between frames gets a row between its callers and consumers.
-export function flowFrameRanks(graph, cols) {
+export function flowFrameRanks(graph, cols, { relaxed = false } = {}) {
   const frames = orderedFrames(graph);
   if (frames.length < 3 || frames.some(row => row.length > cols)) return;
   const loose = graph.nodes.filter(n => !n.frame).sort(byExternalInputs);
@@ -313,12 +313,16 @@ export function flowFrameRanks(graph, cols) {
   const frameIndex = new Map(frames.map((row, i) => [row[0].frame, i]));
   const destinations = [];
   for (const n of loose) {
-    // A reply to the caller does not consume the relay's downstream row.
-    const caller = Math.min(...n.in.map(p => frameIndex.get(p.frame) ?? Infinity));
-    const down = n.out.map(p => frameIndex.get(p.frame)).filter(i => i !== undefined && i > caller);
+    // Replies to any caller, including a later frame, need no relay row.
+    const callers = new Set(n.in.map(p => frameIndex.get(p.frame)).filter(i => i !== undefined));
+    const firstCaller = Math.min(...callers);
+    const down = n.out.map(p => frameIndex.get(p.frame))
+      .filter(i => i !== undefined && i > firstCaller && !callers.has(i));
     if (down.length) destinations.push(Math.min(...down));
   }
   const relayRows = new Set(destinations);
+  const sharedRow = relayRows.size < destinations.length;
+  if (relaxed && !sharedRow) return;
   const bands = [], free = [];
   let y = 0, previous;
   for (const [i, row] of frames.entries()) {
@@ -344,8 +348,10 @@ export function flowFrameRanks(graph, cols) {
   const nodes = entry ? [entry, ...graph.nodes.filter(n => n !== entry)] : graph.nodes;
   // When relays share a tier, a bypass around a sibling can cut
   // through both dispatch lanes before they reach the worker.
-  const sharedRow = relayRows.size < destinations.length;
-  return exchangeRanks({ ...graph, nodes }, bands, cols, 0.5, 0, { anchor: true, clearSpans: sharedRow });
+  // If that search cannot route, try a different exchange order
+  // and let the router decide which spans can take a detour.
+  return exchangeRanks({ ...graph, nodes }, bands, cols, 0.5, relaxed ? 2 : 0,
+    { anchor: true, clearSpans: sharedRow && !relaxed });
 }
 
 // With an independent service band, the callers and the consumers can

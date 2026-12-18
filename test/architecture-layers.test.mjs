@@ -91,9 +91,14 @@ test('an external gateway stays next to its caller and forwards directly into th
   assert.ok(forward.points.length <= 3);
 });
 
-function assertNoCrossings(connections) {
+function routeCrossings(connections) {
   const routes = connections.map(c => ({ relation: c, d: connectorPath(c.points) }));
-  assert.deepEqual(measuredCrossingPairs(routes), []);
+  const pairs = measuredCrossingPairs(routes, { countAll: true });
+  return { pairs, count: pairs.reduce((sum, [, , count]) => sum + count, 0) };
+}
+
+function assertNoCrossings(connections) {
+  assert.deepEqual(routeCrossings(connections).pairs, []);
 }
 
 function legendRowCount(svg) {
@@ -585,9 +590,8 @@ async function layoutInOrders(t, groups, links, { shuffle = false, crossings = 0
       assert.deepEqual(frame, { ...original, wraps: order(original.wraps) });
     }
   }
-  const routes = first.connections.map(c => ({ relation: c, d: connectorPath(c.points) }));
-  const pairs = measuredCrossingPairs(routes, { countAll: true });
-  assert.equal(pairs.reduce((sum, [, , count]) => sum + count, 0), crossings);
+  const { pairs, count } = routeCrossings(first.connections);
+  assert.equal(count, crossings);
   return { ...first, pairs };
 }
 
@@ -606,16 +610,24 @@ test('the longer highlighted branch reads across the top even when a shorter for
   assert.ok(cards.fetch.y > cards.client.y);
 });
 
-test('two handlers keep their shared service links inside the frame and the crossover off the main path', async t => {
+function sharedServiceFixture() {
   const main = { variant: 'emphasis' };
-  const { cards, connections, boundaries: [frame], pairs } = await layoutInOrders(t, [
+  const groups = [
     ['frontend', ['source', 'client', 'agent']], ['backend', ['api', 'jobs', 'check', 'save', 'read'], 'Services'],
     ['database', ['ledger']],
-  ], [
+  ];
+  const links = [
     ['source', 'client'], ['client', 'api', main], ['api', 'client'], ['agent', 'jobs'], ['jobs', 'agent'],
     ['api', 'check'], ['jobs', 'check'], ['check', 'ledger'], ['api', 'save', main], ['jobs', 'save'],
     ['save', 'ledger', main], ['api', 'read'], ['jobs', 'read'], ['read', 'ledger'],
-  ], { shuffle: true, crossings: 1 });
+  ];
+  return { groups, links };
+}
+
+test('two handlers keep their shared service links inside the frame and the crossover off the main path', async t => {
+  const { groups, links } = sharedServiceFixture();
+  const { cards, connections, boundaries: [frame], pairs } = await layoutInOrders(t, groups, links,
+    { shuffle: true, crossings: 1 });
   assert.ok(cards.source.x < cards.api.x && cards.client.x < cards.api.x);
   assert.ok(cards.api.x < cards.save.x && cards.save.x < cards.ledger.x);
   assert.ok(connections.every(c => c.points.length <= 4));
@@ -629,6 +641,13 @@ test('two handlers keep their shared service links inside the frame and the cros
   const [[a, b]] = pairs;
   assert.ok([a, b].some(c => c.to === 'ledger'));
   assert.ok([a, b].every(c => c.variant !== 'emphasis'));
+});
+
+test('wrapped captions on shared services keep the single unavoidable crossing', async t => {
+  const { groups, links } = sharedServiceFixture();
+  const { connections } = await layout(t, groups, links, [Array(6).fill('Request').join(' ')]);
+  const { count } = routeCrossings(connections);
+  assert.ok(count <= 1, `expected at most one crossing, got ${count}`);
 });
 
 test('request traffic ranks the service above the busier worker despite replies to both clients', async t => {
@@ -648,17 +667,35 @@ test('request traffic ranks the service above the busier worker despite replies 
   assert.ok(workers.y + workers.height < runtime.y && viewBox[1] <= readingArea.height);
 });
 
-test('loose relays between frames can reach the same worker without crossing the dispatch path', async t => {
+function relayFixture() {
   const main = { variant: 'emphasis' };
-  const { cards, boundaries: [entry, runtime, workers] } = await layoutInOrders(t, [
+  const groups = [
     ['frontend', ['command', 'client', 'server'], 'Entry'], ['backend', ['host', 'job', 'rules'], 'Runtime'],
     ['backend', ['session', 'guard'], 'Workers'], ['external', ['dispatcher', 'helper', 'log', 'model']],
-  ], [
+  ];
+  const links = [
     ['command', 'host'], ['client', 'server', main], ['server', 'host', main], ['host', 'job', main],
     ['rules', 'job'], ['job', 'dispatcher', main], ['job', 'helper'], ['dispatcher', 'log'],
-    ['log', 'dispatcher'], ['dispatcher', 'job'], ['helper', 'job'],
-    ['dispatcher', 'session', main], ['helper', 'session'], ['guard', 'session'], ['session', 'model'],
-  ], { shuffle: true });
+    ['log', 'dispatcher'], ['helper', 'job'], ['dispatcher', 'session', main], ['helper', 'session'],
+    ['guard', 'session'], ['session', 'model'],
+  ];
+  return { groups, links };
+}
+
+test('a relay replying to two caller frames reaches the worker without crossings', async t => {
+  const { groups, links } = relayFixture();
+  const calls = [...links, ['server', 'helper'], ['helper', 'server']];
+  for (const edges of [calls, [...calls, ['dispatcher', 'job']]]) {
+    const { connections } = await layout(t, groups, edges, ['Request']);
+    assert.equal(routeCrossings(connections).count, 0);
+  }
+});
+
+test('loose relays between frames can reach the same worker without crossing the dispatch path', async t => {
+  const main = { variant: 'emphasis' };
+  const { groups, links } = relayFixture();
+  const { cards, boundaries: [entry, runtime, workers] } = await layoutInOrders(t, groups,
+    [...links, ['dispatcher', 'job']], { shuffle: true });
   assert.ok(entry.y + entry.height < runtime.y);
   for (const relay of [cards.dispatcher, cards.helper]) {
     assert.ok(runtime.y + runtime.height < relay.y && relay.y + relay.height < workers.y);
@@ -680,6 +717,14 @@ test('loose relays between frames can reach the same worker without crossing the
   assert.ok(sharedEntry.y + sharedEntry.height < shared.cards.relay.y
     && shared.cards.relay.y + shared.cards.relay.height < sharedRuntime.y
     && sharedRuntime.y + sharedRuntime.height < sharedTools.y);
+});
+
+test('a captioned 13-step pipeline still fits the tighter four-row layout', async t => {
+  const path = Array.from({ length: 13 }, (_, i) => 'n' + i);
+  const links = path.slice(1).map((id, i) => [path[i], id, { variant: 'emphasis' }]);
+  const { viewBox: [width, height], connections } = await layout(t, [['backend', path]], links, ['Request']);
+  assertNoCrossings(connections);
+  assert.ok(width <= readingArea.width && height <= 551, `expected compact columns, got ${width} × ${height}`);
 });
 
 test('a deep entry path folds above its terminal frames without crossing or scrolling', async t => {
