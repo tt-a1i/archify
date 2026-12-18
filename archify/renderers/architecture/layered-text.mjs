@@ -19,13 +19,15 @@ export function labelStation(edge, gap) {
   const parts = caption(edge.label, gap ? Math.max(90, gap - 53) : 160);
   const height = 16 * parts.length + 6;
   const text = Math.ceil(Math.max(...parts.map(line => minimumNodeTextWidth(line, 11) * 1.04)));
-  const width = Math.max(text + 14, 2 * height, parts.length > 1 ? 112 : 0) + changeEdgeLabelExtraWidth(edge);
+  const width = Math.max(text + 14, 2 * height, parts.length > 1 && !gap ? 112 : 0) + changeEdgeLabelExtraWidth(edge);
   return { parts, width, height };
 }
 
 const fonts = {
   ...componentTextFit, labelPreferred: 13.5, labelMinimum: 13.5, sublabelPreferred: 11, tagPreferred: 10,
 };
+
+export const baseTierWidth = 172;
 
 export function cardHeight(c) {
   return c.tag ? 80 : c.sublabel ? 66 : 56;
@@ -34,7 +36,7 @@ export function cardHeight(c) {
 // Measure at display size, including the actual badge and corner insets.
 // Use the column budget as a ceiling, never as a target.
 export function tierWidth(components, cap = 248) {
-  let width = 172;
+  let width = baseTierWidth;
   for (const c of components) {
     const probe = { ...c, width: 248, height: cardHeight(c) };
     const { rows } = nodeLabelLayout(probe, fonts, { alignRows: true });
@@ -65,7 +67,7 @@ function splitsIdentifierToken(text, parts) {
 // Offer one narrower uniform-width candidate when a few long sublabels inflate
 // every card, keeping titles and tags intact while allowing clean 2-line wraps.
 export function compactTierWidth(components, natural = tierWidth(components), cap = 248) {
-  let protectedWidth = 172;
+  let protectedWidth = baseTierWidth;
   for (const c of components) {
     const probe = { ...c, width: 248, height: cardHeight(c) };
     const { rows } = nodeLabelLayout(probe, fonts, { alignRows: true });
@@ -96,6 +98,23 @@ export function compactTierWidth(components, natural = tierWidth(components), ca
   return candidate;
 }
 
+// A space inside a list item can be part of a name. Prefer a complete
+// item on either side of a two-line break, preserving the separator.
+function subtitleLines(text, limit, font, parts) {
+  if (parts.length !== 2) return parts;
+  let best = Infinity;
+  for (const match of text.matchAll(/\s[·•|]\s+|、\s*|,\s+/gu)) {
+    const cut = match.index + match[0].length;
+    const lines = [text.slice(0, cut), text.slice(cut)];
+    const width = Math.max(...lines.map(line => cardTextWidth(line, font)));
+    if (width <= limit && width < best && lines[1]) {
+      best = width;
+      parts = lines;
+    }
+  }
+  return parts;
+}
+
 // Keep each row's edit anchor at the centre of its wrapped lines. Grow
 // the card before assigning ports, so captions and frames see its final size.
 export function stackCardRows(card, title = fonts.labelPreferred) {
@@ -103,7 +122,9 @@ export function stackCardRows(card, title = fonts.labelPreferred) {
   let y = 8;
   for (const [key, row] of Object.entries(layout.rows)) {
     const font = key === 'title' ? title : key === 'tag' ? fonts.tagPreferred : fonts.sublabelPreferred;
-    const parts = balancedLines(row.text, row.limit - 4, font);
+    const limit = row.limit - 4;
+    const lines = balancedLines(row.text, limit, font);
+    const parts = key === 'sublabel' ? subtitleLines(row.text, limit, font, lines) : lines;
     const leading = Math.ceil(font * 1.45);
     const width = Math.max(...parts.map(line => cardTextWidth(line, font)));
     y += Math.max(leading, key === 'title' ? 20 : 15);

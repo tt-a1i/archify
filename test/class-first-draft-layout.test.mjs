@@ -142,6 +142,69 @@ function wrappedTaskGrid(name, returns) {
   return diagram;
 }
 
+async function assertGridReplay(diagram, result, env = process.env) {
+  const checked = await runCliInProcess(['validate', 'class', result.input, '--quality', 'showcase', '--layout-json'], { env });
+  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
+  const { layout, types, replay } = JSON.parse(checked.stdout);
+  assert.deepEqual(types.map(type => type.id), diagram.types.map(type => type.id));
+  assert.equal(fs.readFileSync(result.input, 'utf8'), JSON.stringify(diagram));
+  const fixed = structuredClone(diagram);
+  fixed.layout = layout;
+  for (const [i, { row, col }] of types.entries()) Object.assign(fixed.types[i], { row, col });
+  const pinned = await render(fixed, { ...process.env, ARCHIFY_CLASS_REPLAY: replay });
+  assert.equal(pinned.status, 0, pinned.stdout + pinned.stderr);
+  assert.equal(checkRenderOutputHtml(pinned.html).ok, true);
+  assert.deepEqual(typeBoxes(pinned.html), typeBoxes(result.html));
+  assert.deepEqual(routes(pinned.html), routes(result.html));
+  assert.deepEqual(labelBoxes(pinned.html), labelBoxes(result.html));
+  return { types, fixed, replay };
+}
+
+test('a copied Class grid replays wrapped relationship captions without another reflow search', async () => {
+  const ids = Array.from({ length: 8 }, (_, i) => 'c' + i);
+  const diagram = {
+    schema_version: 1, diagram_type: 'class', meta: { title: 'Settlement', quality_profile: 'showcase' },
+    types: ids.map(id => ({ id, label: id, kind: 'class', width: 280 })),
+    relationships: ids.slice(1).map((to, i) => ({
+      id: 'e' + i, from: ids[Math.floor(i / 2)], to, kind: 'dependency',
+      label: 'Publishes the verified settlement report to the accounting service',
+    })),
+  };
+  const env = { ...process.env, ARCHIFY_AUTOMATIC_REFLOW: '1' };
+  const result = await render(diagram, env);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(svgOf(result.html), /<tspan\b[^>]*>Publishes /);
+  const { replay } = await assertGridReplay(diagram, result, env);
+  assert.match(replay, /:wrap$/);
+});
+
+test('a Class replay retains the column space measured for a long relationship label', async () => {
+  const diagram = {
+    schema_version: 1, diagram_type: 'class', meta: { title: 'Dispatch results', quality_profile: 'showcase' },
+    types: [{ id: 'queue', label: 'Queue', kind: 'class' }, { id: 'report', label: 'Report', kind: 'class' }],
+    relationships: [{ id: 'publish', from: 'queue', to: 'report', kind: 'dependency', label: 'publishes completed dispatch result' }],
+  };
+  const result = await render(diagram);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const { types, fixed, replay } = await assertGridReplay(diagram, result);
+  assert.equal(replay, 'auto');
+  const [left, right] = types.sort((a, b) => a.x - b.x);
+  const [label] = labelBoxes(result.html);
+  assert.ok(left.x + left.width < label.x && label.x + label.width < right.x);
+
+  // The same cells without replay still honor an authored horizontal gap.
+  const authored = await render(fixed);
+  assert.equal(authored.status, 0, authored.stderr);
+  const boxes = typeBoxes(authored.html);
+  assert.equal(boxes.get(right.id).x - boxes.get(left.id).x - left.width, fixed.layout.gapX);
+  assert.ok(fixed.layout.gapX < right.x - left.x - left.width);
+
+  const explicit = { ...diagram, layout: { mode: 'grid', gapX: fixed.layout.gapX } };
+  const withGap = await render(explicit);
+  assert.equal(withGap.status, 0, withGap.stderr);
+  assert.equal((await assertGridReplay(explicit, withGap)).replay, 'fixed-gap');
+});
+
 test('a tall automatic grid spends spare width on wrapped members while authored cells keep their sizing', async () => {
   const diagram = wrappedTaskGrid('dispatch', 'DeliveryResult');
   const ids = diagram.types.map(type => type.id);
@@ -162,6 +225,7 @@ test('a tall automatic grid spends spare width on wrapped members while authored
   assert.deepEqual(issues, []);
   assert.equal(metrics.arrowheadCollisions, 0);
   assert.ok(metrics.minProjectedNodeTextPx >= 6);
+  await assertGridReplay(diagram, automatic);
 
   diagram.types.forEach((type, i) => {
     type.row = Math.floor(i / 3);
@@ -237,6 +301,7 @@ test('a scheduler and its runner keep their shared inputs and results without a 
   assert.ok(links.every(link => link.points.length <= 4));
   const boxes = typeBoxes(result.html);
   assert.ok(boxes.get('Runner').y < boxes.get('Worker').y && boxes.get('Worker').y < boxes.get('Local').y);
+  await assertGridReplay(diagram, result);
 });
 
 test('a class draft without coordinates centres its supertype and keeps replayable cells outside the IR', async () => {
@@ -250,21 +315,10 @@ test('a class draft without coordinates centres its supertype and keeps replayab
   diagram.types[1].kind = 'interface';
   const result = await render(diagram);
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  const checked = await runCliInProcess(['validate', 'class', result.input, '--quality', 'showcase', '--layout-json']);
-  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
-  const { types } = JSON.parse(checked.stdout);
-  assert.deepEqual(types.map(type => type.id), diagram.types.map(type => type.id));
-  const [left, parent, right] = types;
+  const { types: [left, parent, right] } = await assertGridReplay(diagram, result);
   assert.ok(parent.row < left.row && left.row === right.row);
   assert.equal(parent.col, (left.col + right.col) / 2);
   assert.equal(parent.x + parent.width / 2, (left.x + left.width / 2 + right.x + right.width / 2) / 2);
-  assert.equal(fs.readFileSync(result.input, 'utf8'), JSON.stringify(diagram));
-  const fixed = structuredClone(diagram);
-  for (const [i, { row, col }] of types.entries()) Object.assign(fixed.types[i], { row, col });
-  const replay = await render(fixed);
-  assert.equal(replay.status, 0, replay.stdout + replay.stderr);
-  assert.deepEqual(typeBoxes(replay.html), typeBoxes(result.html));
-  assert.deepEqual(routes(replay.html), routes(result.html));
   assert.equal(routes(result.html).length, diagram.relationships.length);
 });
 
@@ -339,7 +393,7 @@ test('a header-only Class hub leaves separate ports for all clients without inve
   for (const [i, [x, y]] of ports.entries()) {
     for (const [a, b] of ports.slice(i + 1)) assert.ok(Math.hypot(x - a, y - b) >= 16);
   }
-  assert.equal(fs.readFileSync(result.input, 'utf8'), JSON.stringify(diagram));
+  await assertGridReplay(diagram, result);
 });
 
 test('a wide automatic class grid sizes relationship text for the desktop reader', async () => {

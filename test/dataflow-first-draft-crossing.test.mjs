@@ -10,7 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { checkRenderOutputHtml } from '../archify/scripts/check-render-output.mjs';
 import { compileDataflow } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
 import { prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
-import { collectAmbiguousCorridors, properSegmentIntersection } from '../archify/renderers/shared/geometry.mjs';
+import { collectAmbiguousCorridors, polylineSegments, properSegmentIntersection, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
+import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
 import { connectorPathSegments } from '../archify/renderers/shared/connector-style.mjs';
 import { prepareCrossingPath, visibleCrossings } from '../archify/renderers/shared/route-crossings.mjs';
 import { failedDiagnostic, renderedArrowheadMasks, fastShowcase } from './helpers/showcase-validation.mjs';
@@ -122,7 +123,7 @@ function properCrossings(html) {
   return crossings;
 }
 
-function routeGrid(nodes, edges, stages = ['Input', 'Transform', 'Output'], verifyRenderedSvg) {
+function gridSvg(nodes, edges, stages = ['Input', 'Transform', 'Output'], verifyRenderedSvg) {
   const dataflow = {
     schema_version: 1, diagram_type: 'dataflow', meta: { title: 'Grid', output: 'grid.html' },
     stages: stages.map(label => ({ label })),
@@ -132,10 +133,147 @@ function routeGrid(nodes, edges, stages = ['Input', 'Transform', 'Output'], veri
   const original = structuredClone(dataflow);
   const svg = compileDataflow({ dataflow, qualityProfile: 'showcase', verifyRenderedSvg });
   assert.deepEqual(dataflow, original);
+  return svg;
+}
+
+function routeGrid(nodes, edges, stages, verifyRenderedSvg) {
+  const svg = gridSvg(nodes, edges, stages, verifyRenderedSvg);
   const paths = routes(svg);
   assert.deepEqual(paths.map(({ from, to }) => [from, to]), edges.map(([from, to]) => [from, to]));
-  for (const { label } of dataflow.flows) assert.ok(svg.includes(label), label);
+  for (const [, , label] of edges) assert.ok(svg.includes(label), label);
   return paths.map(path => path.points);
+}
+
+test('a return across a fork uses the outer track without crossing either arm or grazing a card', () => {
+  const nodes = [['ledger', 0], ['inbox', 0], ['outbox', 0], ['dispatch', 1], ['worker', 2], ['audit', 2]];
+  const edges = [
+    ['ledger', 'dispatch', 'Pending'], ['outbox', 'dispatch', 'Messages'], ['dispatch', 'inbox', 'Content'],
+    ['inbox', 'worker', 'Read'], ['dispatch', 'worker', 'Dispatch'], ['worker', 'outbox', 'Report'], ['dispatch', 'audit', 'Log'],
+  ];
+  for (const reverse of [false, true]) {
+    const stages = ['Stores', 'Delivery', 'Clients'];
+    const grid = reverse ? nodes.map(([id, stage]) => [id, 2 - stage]) : nodes;
+    const svg = gridSvg(grid, edges, reverse ? stages.reverse() : stages);
+    const paths = routes(svg);
+    assertSeparateTracks(paths.map(route => route.points), edges, 0);
+    const loop = paths.filter(p => p.from === 'worker' || p.from === 'inbox');
+    assert.deepEqual(loop.map(p => p.points.length).sort(), [2, 4], 'one straight arm, two turns on the other');
+    assertCardClearance(svg, nodes, paths);
+  }
+});
+
+test('two sources feeding both nodes in the next stage can use a spare row without crossing', () => {
+  const edges = [
+    ['web', 'save', 'Draft'], ['app', 'save', 'Values'], ['app', 'auth', 'Key'], ['web', 'auth', 'Session'],
+    ['auth', 'save', 'Role'], ['save', 'db', 'Records'], ['db', 'filter', 'Rows'],
+    ['auth', 'filter', 'Scope'], ['auth', 'profile', 'User'],
+  ];
+  for (const outputs of [['profile', 'filter', 'db'], ['db', 'filter', 'profile']]) {
+    const nodes = [['web', 0], ['app', 0], ['auth', 1], ['save', 1], ...outputs.map(id => [id, 2])];
+    const svg = gridSvg(nodes, edges);
+    const { edges: paths, viewBox } = layoutReportFromSvg(svg, 'dataflow');
+    assert.deepEqual(paths.map(({ from, to, label }) => [from, to, label]), edges);
+    const { metrics } = checkRenderOutputHtml(svg).composition;
+    assert.equal(metrics.properCrossings + metrics.resolvedCrossovers, 0);
+    assertSeparateTracks(paths.map(path => path.points), edges, 0);
+    assertCardClearance(svg, nodes, paths);
+    assert.equal(paths.slice(0, 4).filter(path => path.points.length === 2).length, 2);
+    assert.ok(paths.reduce((sum, path) => sum + path.points.length - 2, 0) <= 6);
+    assert.ok(viewBox[1] <= 518, 'stay within three rows');
+  }
+});
+
+test('a bypass falls back when the last line of a wrapped heading needs the track', () => {
+  const heading = Array.from({ length: 10 }, (_, i) => `StageWord${i}`).join(' ');
+  const nodes = [['web', 0], ['app', 0], ['save', 1], ['auth', 1], ['db', 2]];
+  const edges = [['web', 'save', 'Draft'], ['app', 'save', 'Values'], ['app', 'auth', 'Key'],
+    ['web', 'auth', 'Session'], ['save', 'db', 'Records']];
+  function check(grid, flows, stages) {
+    const svg = gridSvg(grid, flows, stages, candidate => checkRenderOutputHtml(candidate).ok);
+    const index = stages.indexOf(heading);
+    const title = [...svg.matchAll(/<text [^>]*class="t-heading"[^>]*>(.*?)<\/text>/gu)][index];
+    assert.equal(title[1].replace(/<[^>]*>/g, ''), `0${index + 1} / ${heading}`);
+    const baseline = [...title[1].matchAll(/dy="([\d.]+)"/g)]
+      .reduce((y, [, dy]) => y + Number(dy), Number(attrs(title[0]).y));
+    const { edges: paths, viewBox } = layoutReportFromSvg(svg, 'dataflow');
+    assert.ok(paths.every(path => path.points.every(([, y]) => y >= baseline + 4)), 'keep the shaft below the heading');
+    assert.ok(viewBox[1] <= 404, 'the fallback must still fit in two rows');
+    assert.ok(checkRenderOutputHtml(svg).ok);
+  }
+  check(nodes, edges, [heading, 'Process', 'Store']);
+  check([['a', 0], ['b', 0], ...nodes.map(([id, stage]) => [id, stage + 1]), ['log', 3]],
+    [...edges, ['a', 'web', 'Data'], ['b', 'app', 'Data'], ['auth', 'log', 'Data']],
+    ['Input', heading, 'Process', 'Store']);
+});
+
+test('a skip around a vertical chain clears the bottom card without moving the authored rows', () => {
+  const nodes = [['routes', 0, 0], ['team', 1, 0], ['run', 1, 1], ['file', 2, 1], ['pty', 2, 2], ['log', 3, 0]];
+  const edges = [['routes', 'file'], ['team', 'run'], ['run', 'pty'], ['run', 'log']].map(pair => [...pair, 'Data']);
+  const svg = gridSvg(nodes, edges, ['Requests', 'Control', 'Storage', 'Audit']);
+  const paths = routes(svg);
+  assertSeparateTracks(paths.map(route => route.points), edges, 0);
+  assertCardClearance(svg, nodes, paths);
+  for (const [id, , row] of nodes) {
+    const box = nodeBox(svg, id);
+    assert.equal(box.y + box.height / 2, [157, 271, 385][row], id);
+  }
+});
+
+test('a vertical exit fits a spare row above its parent without extending the canvas', () => {
+  const [draft, approve, publish] = routeGrid(
+    [['generate', 0], ['draft', 0], ['approval', 1], ['publish', 1]],
+    [['generate', 'draft', 'Draft'], ['draft', 'approval', 'Approve'], ['approval', 'publish', 'Publish']],
+    ['Prepare', 'Publish'],
+  );
+  assert.ok([draft, approve, publish].every(path => path.length === 2));
+  assert.equal(draft[0][1], publish[1][1]);
+  assert.equal(draft[1][1], publish[0][1]);
+});
+
+test('a stage-skipping merge uses the first available row unless a row is pinned or a long heading needs room', async t => {
+  const groups = [['a', 'b', 'direct'], ['c', 'd'], ['e', 'f'], ['merge'], ['store', 'ok', 'error']];
+  const nodes = groups.flatMap((ids, stage) => ids.map(id => [id, stage]));
+  const edges = [
+    ['a', 'c'], ['c', 'e'], ['b', 'd'], ['d', 'f'], ['e', 'merge'], ['f', 'merge'], ['direct', 'merge'],
+    ['merge', 'ok'], ['merge', 'error'], ['e', 'store'], ['ok', 'store'],
+  ].map(pair => [...pair, 'Data']);
+  const stages = ['Input', 'Prepare', 'Check', 'Combine', 'Output'];
+  const svg = gridSvg(nodes, edges, stages);
+  const centers = nodes.map(([id]) => {
+    const box = nodeBox(svg, id);
+    return box.y + box.height / 2;
+  });
+  assert.equal(Math.min(...centers), 157, 'row zero must be used');
+  assert.ok(Math.max(...centers) <= 385, 'three rows suffice for both branches and the through lane');
+  assertSeparateTracks(routes(svg).map(route => route.points), edges, 0);
+
+  const pinned = gridSvg(nodes.map(([id, stage]) => [id, stage, id === 'merge' ? 3 : undefined]), edges, stages);
+  const merge = nodeBox(pinned, 'merge');
+  assert.equal(merge.y + merge.height / 2, 499, 'the authored fourth row stays in place');
+  assertSeparateTracks(routes(pinned).map(route => route.points), edges, 0);
+
+  const validate = fastShowcase(t, 'dataflow');
+  const longHeading = Array.from({ length: 16 }, (_, i) => `StageWord${i}`).join(' ');
+  const diagram = {
+    meta: { title: 'Long heading merge', output: 'diagram.html' },
+    stages: [longHeading, ...stages.slice(1)].map(label => ({ label })),
+    nodes: nodes.map(([id, stage]) => ({ id, label: id.toUpperCase(), type: 'backend', stage })),
+    flows: edges.map(([from, to, label]) => ({ from, to, label })),
+  };
+  const receipt = await validate(diagram);
+  assert.ok(receipt.ok, JSON.stringify(receipt.diagnostics));
+});
+
+function assertCardClearance(svg, nodes, paths) {
+  for (const [id] of nodes) {
+    const box = nodeBox(svg, id);
+    for (const { from, to, points } of paths) {
+      if (id === from || id === to) continue;
+      for (const segment of connectorPathSegments(points)) {
+        assert.ok(segmentRectClearanceWithin(segment, box, 14) >= 14, `${from} to ${to} passes ${id}`);
+      }
+    }
+  }
 }
 
 function assertSeparateTracks(paths, edges, maxCrossings = 1) {
@@ -153,6 +291,168 @@ function assertSeparateTracks(paths, edges, maxCrossings = 1) {
   }
   assert.ok(crossings <= maxCrossings, `${crossings} crossings in the grid`);
 }
+
+function invariantGrid(columns, edges, maxCrossings = 0) {
+  const nodes = columns.flatMap((column, stage) => column.map(id => [id, stage]));
+  const interleave = a => a.filter((_, i) => i % 2).concat(a.filter((_, i) => !(i % 2)));
+  let first;
+  for (const reorder of [a => a, a => [...a].reverse(), interleave]) {
+    const flows = reorder(edges);
+    const svg = gridSvg(reorder(nodes), flows, columns.map((_, i) => 'Stage ' + i));
+    const paths = routes(svg);
+    assert.deepEqual(paths.map(({ from, to }) => [from, to]), flows.map(([a, b]) => [a, b]));
+    assertSeparateTracks(paths.map(p => p.points), flows, maxCrossings);
+    assertCardClearance(svg, nodes, paths);
+    const curves = paths.map(p => prepareCrossingPath(connectorPathSegments(p.points)));
+    let hits = 0;
+    for (const [i, curve] of curves.entries()) {
+      for (const peer of curves.slice(i + 1)) hits += visibleCrossings(curve, peer).length;
+    }
+    assert.ok(hits <= maxCrossings, `${hits} crossings after rounding`);
+    assert.doesNotMatch(svg, /data-pill-multiline/);
+    const pills = [...svg.matchAll(/<g data-detail="context" [^>]*data-edge-from[^>]*>\s*<rect\b[^>]+>/g)]
+      .map(([tag]) => attrs(tag));
+    assert.equal(pills.length, flows.length);
+    const geometry = {
+      viewBox: layoutReportFromSvg(svg, 'dataflow').viewBox,
+      boxes: Object.fromEntries(nodes.map(([id]) => [id, nodeBox(svg, id)])),
+      lines: Object.fromEntries(paths.map(({ from, to, points }) => [from + '>' + to, points])),
+      labels: Object.fromEntries(pills.map(p => [p['data-edge-from'] + '>' + p['data-edge-to'],
+        [p.x, p.y, p.width, p.height].map(Number)])),
+    };
+    if (first) assert.deepEqual(geometry, first, 'declaration order must not move the drawing');
+    first = geometry;
+  }
+  return first;
+}
+
+test('a return under two converging skips leaves a straight through lane for the inner branch', () => {
+  const columns = [['in', 'both', 'get'], ['write', 'read'], ['check', 'notify'], ['db', 'retry'], ['error', 'out']];
+  const edges = [
+    ['in', 'write'], ['both', 'write'], ['both', 'read'], ['get', 'read'], ['write', 'check'],
+    ['check', 'db'], ['check', 'retry'], ['retry', 'error'], ['db', 'read'], ['write', 'notify'],
+    ['read', 'notify'], ['notify', 'out'], ['read', 'out'],
+  ].map(pair => [...pair, 'File record']);
+  const { viewBox, lines } = invariantGrid(columns, edges);
+  assert.ok(viewBox[1] <= 518, 'three rows suffice');
+  assert.equal(lines['notify>out'].length, 2);
+  assert.ok(Object.values(lines).reduce((sum, path) => sum + path.length - 2, 0) <= 10);
+});
+
+test('an interior two-by-two fan with occupied flanks keeps the straight rows and clears both diagonals', () => {
+  const columns = [['a', 'b', 'c'], ['open', 'check', 'chat'], ['log', 'queue', 'msg'], ['x', 'y', 'z']];
+  const edges = [
+    ['a', 'open'], ['b', 'check'], ['c', 'chat'], ['open', 'log', 'emphasis'], ['open', 'queue'],
+    ['check', 'log', 'emphasis'], ['check', 'queue'], ['chat', 'msg'], ['msg', 'check'],
+    ['log', 'x'], ['queue', 'y'], ['msg', 'z'],
+  ].map(([a, b, variant]) => [a, b, 'Records', { variant }]);
+  const { viewBox, lines } = invariantGrid(columns, edges);
+  assert.ok(viewBox[1] <= 518, 'stay within three rows');
+  assert.ok(Object.values(lines).filter(path => path.length === 2).length >= 9);
+  assert.ok(Object.values(lines).every(path => path.length <= 6));
+  assert.ok([lines['open>log'], lines['check>log']].every(path => path.length <= 4), 'keep the emphasized paths inside');
+});
+
+test('a fan closer to the outlet clears the crossing without a trip back to the first stage', () => {
+  const columns = [['a', 'b'], ['c', 'd'], ['e', 'f'], ['g', 'h'], ['i', 'j']];
+  const edges = columns.slice(1).flatMap((column, i) => column.map((to, j) => [columns[i][j], to, 'Records']));
+  edges.push(['e', 'h', 'Records'], ['f', 'g', 'Records']);
+  const { boxes, lines, viewBox } = invariantGrid(columns, edges);
+  assert.ok(viewBox[1] <= 404);
+  for (const id of ['e>g', 'e>h', 'f>g', 'f>h']) {
+    assert.ok(lines[id].every(([x]) => x > boxes.c.x + boxes.c.width));
+  }
+});
+
+test('a same-stage transfer can pass a sibling on its free side to keep the adjacent stages planar', () => {
+  const columns = [['a', 'b', 'c'], ['open', 'events', 'reply'], ['log', 'check', 'archive'], ['ok', 'retry'], ['sync', 'publish']];
+  const edges = [
+    ['a', 'open'], ['open', 'log'], ['open', 'archive'], ['b', 'events'], ['events', 'check'],
+    ['c', 'reply'], ['reply', 'check'], ['reply', 'archive'], ['log', 'check'], ['check', 'ok'],
+    ['check', 'retry'], ['ok', 'sync'], ['ok', 'publish'],
+  ].map(([a, b]) => [a, b, 'Records']);
+  const { boxes, lines } = invariantGrid(columns, edges);
+  assert.ok(Object.values(lines).every(points => points.length <= 4));
+  assert.equal(new Set(Object.values(boxes).map(box => box.y)).size, 3);
+});
+
+test('skip lanes entering a common sink leave the local fork and its caption clear', () => {
+  const columns = [['feed', 'files'], ['decode', 'diff', 'key'], ['cache', 'join'], ['draft', 'links'], ['search', 'trace', 'extract', 'copy']];
+  const edges = [
+    ['feed', 'decode'], ['files', 'diff'], ['files', 'key'], ['decode', 'cache'], ['decode', 'join'],
+    ['diff', 'join'], ['join', 'draft'], ['decode', 'draft'], ['join', 'links'], ['decode', 'links'],
+    ['diff', 'links'], ['links', 'trace'], ['links', 'search'], ['draft', 'search'], ['key', 'search'], ['cache', 'search'],
+    ['draft', 'extract'], ['feed', 'extract'], ['extract', 'copy'], ['feed', 'search'],
+  ].map(([a, b]) => [a, b, 'Data set']);
+  const { boxes, lines, labels } = invariantGrid(columns, edges, 1);
+  const inlet = lines['feed>decode'];
+  assert.equal(inlet.length, 2);
+  assert.equal(inlet[0][0], boxes.feed.x + boxes.feed.width);
+  assert.equal(inlet[1][0], boxes.decode.x);
+  const [x, y, width, height] = labels['draft>search'];
+  assert.ok(polylineSegments(lines['draft>search']).some(({ start, end }) =>
+    start[1] === end[1] && start[0] <= x && end[0] >= x + width
+      && segmentRectClearanceWithin({ start, end }, { x, y, width, height }, 10) <= 8));
+});
+
+test('a bridge between complete fans centers on both stacks and keeps facing ports', () => {
+  const columns = [['a', 'b'], ['join'], ['one', 'two'], ['merge'], ['x', 'y', 'z']];
+  const edges = columns.slice(1).flatMap((column, i) =>
+    columns[i].flatMap(from => column.map(to => [from, to, 'Records'])));
+  const { boxes, lines } = invariantGrid(columns, edges);
+  const center = id => boxes[id].y + boxes[id].height / 2;
+  for (const column of columns) {
+    assert.equal(column.reduce((sum, id) => sum + center(id), 0) / column.length, center('join'));
+  }
+  for (const [from, to] of edges) {
+    const points = lines[from + '>' + to];
+    assert.equal(points[0][0], boxes[from].x + boxes[from].width);
+    assert.equal(points.at(-1)[0], boxes[to].x);
+    assert.ok(points.length <= 4);
+  }
+});
+
+test('a multi-stage transfer stays between its siblings at either end of a shared face', () => {
+  const nodes = [['user', 0, 2], ['write', 1, 1], ['store', 2, 1], ['stars', 2, 3], ['filter', 3, 2], ['single', 3, 1]];
+  const edges = [
+    ['store', 'filter', '按时间排序', { variant: 'emphasis' }], ['store', 'single', '指定编号'],
+    ['user', 'filter', '用户与角色'], ['user', 'single', '当前用户'], ['user', 'stars', '用户编号'], ['write', 'store', '有效记录'],
+  ];
+  const stages = ['Input', 'Validation', 'Storage', 'Access'];
+  for (const reverse of [false, true]) {
+    const flows = reverse ? edges.map(([from, to, ...rest]) => [to, from, ...rest]) : edges;
+    const paths = routeGrid(nodes, flows, stages);
+    const [sorted, , roles, current, id] = reverse ? paths.map(path => path.reverse()) : paths;
+    assertSeparateTracks([current, roles, id], [edges[3], edges[2], edges[4]], 0);
+    assert.ok(roles[0][1] - current[0][1] >= 10 && id[0][1] - roles[0][1] >= 10);
+    assert.equal(roles.length, 2, 'the open row needs no detour');
+    for (const { start: a, end: b } of polylineSegments(sorted)) for (const { start: c, end: d } of polylineSegments(current)) {
+      const axis = a[0] === b[0] ? 0 : 1;
+      const along = 1 - axis;
+      if (c[axis] !== d[axis]) continue;
+      if (Math.max(a[along], b[along]) <= Math.min(c[along], d[along])
+        || Math.max(c[along], d[along]) <= Math.min(a[along], b[along])) continue;
+      assert.ok(Math.abs(a[axis] - c[axis]) >= 10, 'parallel portions of the crossing routes stay apart');
+    }
+  }
+  // Reversing only the emphasized transfer leaves the rows free to
+  // separate user → filter from store → single.
+  const [[from, to, ...details], ...rest] = edges;
+  const inferred = [[to, from, ...details], ...rest];
+  const paths = routeGrid(nodes.map(([id, stage]) => [id, stage]), inferred, stages);
+  assertSeparateTracks(paths, inferred, 0);
+});
+
+test('same-row destinations use the order of their approach tracks on either side of the source', () => {
+  const nodes = [['source', 0, 1], ['gate', 1, 4], ['level', 2, 1], ['near', 3, 2], ['far', 4, 2]];
+  const edges = ['level', 'near', 'far'].map(to => ['source', to, 'Data']);
+  for (const reverse of [false, true]) {
+    const grid = reverse ? nodes.map(([id, stage, row]) => [id, 4 - stage, row]) : nodes;
+    const paths = routeGrid(grid, edges, ['A', 'B', 'C', 'D', 'E']);
+    assertSeparateTracks(paths, edges, 0);
+    assert.equal(paths[0].length, 2, 'preserve the straight transfer while sorting the bypasses');
+  }
+});
 
 test('two automatic fans in one gutter keep their turns distinct without adding detours', () => {
   const diagram = {
@@ -665,6 +965,7 @@ test('an intervening read/write hub leaves a free approach to a target above or 
     }
     assert.equal(bypass.at(-1)[0], bypass.at(-2)[0]);
     assert.equal(bypass.at(-1)[1] > bypass.at(-2)[1], row === 0);
+    assert.ok(Math.abs(bypass.at(-2)[1] - write[0][1]) >= 58 / 2 + 14, 'clear the intervening row');
     const pinned = routeGrid(nodes, [edges[0], edges[1], [...edges[2], { toSide: stage === 0 ? 'left' : 'right' }]])[2];
     assert.equal(pinned.at(-1)[1], pinned.at(-2)[1]);
     assert.equal(pinned.at(-1)[0] > pinned.at(-2)[0], stage === 0);

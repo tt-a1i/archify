@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import { compileDataflow, compileStageCandidate } from '../archify/renderers/dataflow/dataflow-compiler.mjs';
 import { hasPinnedFlowGeometry } from '../archify/renderers/dataflow/joint-label-routing.mjs';
 import { renderDiagramHtml } from '../archify/renderers/shared/cli.mjs';
+import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
 import { withRendererContext } from '../archify/renderers/shared/renderer-context.mjs';
 import { recordDiagnostic, withIsolatedDiagnosticRecording } from '../archify/renderers/shared/diagnostics.mjs';
 import { collectArrowheadCollisions, labelPoint, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
@@ -273,6 +274,14 @@ test('an authored narrow canvas still reports long-label overflow without resizi
   assert.ok(overflow.evidence.overflowPx.right > 0);
 });
 
+function assertPipelineFootprint(svg) {
+  const width = Number(svg.match(/viewBox="0 0 (\d+) 512"/)?.[1]);
+  // Reserve space for the long captions without spending a whole
+  // additional column or pushing the pipeline onto a new row.
+  assert.ok(width > 1068 && width < 1068 + 215, `pipeline width ${width}`);
+  assert.match(svg, /data-reader-fit="intrinsic-height"/);
+}
+
 test('five-stage unpinned pipeline passes first draft with complete text and projected typography', async t => {
   const diagram = pipeline();
   const { result, receipt, input, output, env } = await inspect(t, diagram);
@@ -282,8 +291,7 @@ test('five-stage unpinned pipeline passes first draft with complete text and pro
   const render = await runCliInProcess(['render', 'dataflow', input, output], { env });
   assert.equal(render.status, 0, render.stderr);
   const html = fs.readFileSync(output, 'utf8');
-  assert.match(html, /viewBox="0 0 1068 512"/);
-  assert.match(html, /data-reader-fit="intrinsic-height"/);
+  assertPipelineFootprint(html);
   assert.ok(html.includes(diagram.nodes[5].sublabel));
   for (const flow of diagram.flows) {
     assert.ok(html.includes(flow.label), flow.label);
@@ -291,10 +299,46 @@ test('five-stage unpinned pipeline passes first draft with complete text and pro
       .split(';').map(point => point.split(',').map(Number));
     const mask = html.match(new RegExp(`<g data-detail="context"[^>]*data-edge-id="${flow.id}"[^>]*>\\s*<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"`));
     const [x, y, width, height] = mask.slice(1).map(Number);
+    if (points[0][1] === points.at(-1)[1]) {
+      assert.ok(x - points[0][0] >= 16, `${flow.id} leaves space after the departure dot`);
+      assert.ok(points.at(-1)[0] - (x + width) >= 21, `${flow.id} leaves space before the arrowhead`);
+    }
     assert.ok(points.slice(1).some((end, index) =>
       segmentRectClearanceWithin({ start: points[index], end }, { x, y, width, height }, 36) <= 36), flow.id);
   }
   assert.equal(receipt.composition.metrics.maxBends, 0, 'aligned routes must remain straight');
+});
+
+test('a fixed-row Showcase pipeline keeps its readable grid when wider captions fall below 6px', async t => {
+  const diagram = pipeline();
+  const captions = [
+    'Raw event archive with validation and ingestion timestamps',
+    'Normalized transaction records with settlement metadata',
+    'Reconciled account balances and ledger audit references',
+    'Signed reconciliation report with processing status and references',
+  ];
+  diagram.nodes = ['Archive', 'Normalize', 'Reconcile', 'Sign', 'Report']
+    .map((id, stage) => ({ id, label: id, stage, row: 0, type: 'backend' }));
+  diagram.flows = captions.map((label, i) => ({ from: diagram.nodes[i].id, to: diagram.nodes[i + 1].id, label }));
+  const { result, receipt } = await inspect(t, diagram, { withLayout: true });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.ok(receipt.composition.metrics.minProjectedNodeTextPx >= 6);
+  assert.deepEqual(receipt.layout.edges.map(edge => edge.label), captions);
+  assert.deepEqual(receipt.layout.viewBox, [1068, 360], 'retain the original five-stage canvas');
+});
+
+test('a wide pipeline preserves path tokens and the projected caption size when wrapping', () => {
+  const dataflow = pipeline();
+  const label = '仅回环桥接 /api/* 与 /ws/*';
+  dataflow.flows[0].label = label;
+  const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+  const width = Number(svg.match(/viewBox="0 0 (\d+) /)[1]);
+  const text = svg.match(/<g data-detail="context"[^>]*data-edge-id="f0"[^>]*>[\s\S]*?<text [^>]*font-size="([^"]+)"[^>]*>(.*?)<\/text>/);
+  const lines = [...text[2].matchAll(/<tspan [^>]*>([^<]+)<\/tspan>/g)].map(m => m[1]);
+  assert.equal(lines.length, 2);
+  assert.equal(lines.join(''), label);
+  for (const path of ['/api/*', '/ws/*']) assert.ok(lines.some(line => line.includes(path)), path);
+  assert.ok(Number(text[1]) / width >= 8 / 1068, 'keep the original five-stage caption readable at fit width');
 });
 
 test('spread vertical ports use perpendicular bridges without tiny interior segments', async t => {
@@ -486,6 +530,21 @@ test('a cramped heading can use two intact words above the context on an automat
   }
 });
 
+test('a near-fitting mixed-script title stays on one line without widening the card or compressing text', () => {
+  const dataflow = smallFootprintDiagram({ id: 'read' });
+  for (const node of dataflow.nodes) delete node.row;
+  for (const label of ['On-demand 分配', 'Markdown 解析器']) {
+    Object.assign(dataflow.nodes[0], { label, sublabel: '选择可用的资源' });
+    const svg = compileDataflow({ dataflow, qualityProfile: 'showcase' });
+    const [card] = layoutReportFromSvg(svg, 'dataflow').nodes;
+    assert.deepEqual([card.width, card.height], [112, 58]);
+    const title = svg.match(/<text data-node-label=""[^>]*>([\s\S]*?)<\/text>/u);
+    assert.equal(title[1], label);
+    assert.ok(Number(title[0].match(/font-size="([\d.]+)"/)[1]) >= 9.5);
+    assert.doesNotMatch(title[0], /textLength=/);
+  }
+});
+
 test('showcase fits a full line of context beneath the title without moving data-flow tracks', () => {
   const dataflow = smallFootprintDiagram({ id: 'read' });
   const render = () => compileDataflow({ dataflow, qualityProfile: 'showcase' });
@@ -567,8 +626,7 @@ for (const [name, metaQuality, options] of [
     if (metaQuality === undefined) delete diagram.meta.quality_profile;
     else diagram.meta.quality_profile = metaQuality;
     const svg = await footprintSvg(t, diagram, options);
-    assert.match(svg, /viewBox="0 0 1068 512"/);
-    assert.match(svg, /data-reader-fit="intrinsic-height"/);
+    assertPipelineFootprint(svg);
     assert.ok(svg.includes(diagram.nodes[5].sublabel));
     assert.equal(svg, await footprintSvg(t, pipeline()), 'CLI/environment selection must match JSON showcase geometry');
   });
@@ -1411,17 +1469,18 @@ for (const name of ['ml-features', 'vertical-label-corridor']) {
   test(`passing rowless ${name} skips spread recovery without changing its SVG`, () => {
     const dataflow = rowlessDataflow(name);
     const baseline = compileDataflow({ dataflow, qualityProfile: 'showcase', discoverFixes: false });
-    let completeChecks = 0;
+    const completeChecks = [];
     const withRecovery = compileDataflow({
       dataflow: rowlessDataflow(name),
       qualityProfile: 'showcase',
       discoverFixes: false,
-      verifyRenderedSvg(_svg, _candidate, { complete = false } = {}) {
-        if (complete) completeChecks += 1;
+      verifyRenderedSvg(svg, _candidate, { complete = false } = {}) {
+        if (complete) completeChecks.push(svg);
         return true;
       },
     });
-    assert.equal(completeChecks, 0);
+    // Only the accepted gutter refit needs a check, never a spread alternative.
+    assert.deepEqual(completeChecks, name === 'ml-features' ? [baseline] : []);
     assert.equal(withRecovery, baseline);
   });
 }

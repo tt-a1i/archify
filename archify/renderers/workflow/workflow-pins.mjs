@@ -754,6 +754,40 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
       if (!edge || !nodes.has(edge.from) || !nodes.has(edge.to) || !independentAutomaticRoute(edge)) continue;
       pathFor(edge);
     }
+    // A return rising between two adjacent outcomes can block the
+    // shorter drop into its sibling. Reserve the drops before the fan.
+    const drops = layoutFeedback.joinProbe?.drops;
+    if (drops) {
+      for (const edge of workflow.edges) if (drops.has(edge.to)) pathFor(edge);
+      // Reserve the outer turns before a shorter return can take a
+      // middle slot on the join's bottom face.
+      const joins = layoutFeedback.joinProbe.recoveryJoins;
+      if (joins) {
+        const returns = workflow.edges.filter(e => joins.has(e.to) && drops.has(e.from));
+        returns.sort((a, b) => nodes.get(a.from).cx - nodes.get(b.from).cx);
+        for (const edge of returns) pathFor(edge);
+        // The upward turn into the outer join shares its source face
+        // with the arriving main path. Leave the wider port for the turn.
+        const bypass = layoutFeedback.joinProbe.bottomBypass;
+        if (bypass?.outerJoin) {
+          const turn = workflow.edges.find(e => e.from === bypass.to && e.to === bypass.outerJoin);
+          if (turn) pathFor(turn);
+        }
+      }
+    }
+    for (const [target, { sources, branches, local }] of layoutFeedback.joinProbe?.sharedDrops ?? []) {
+      // An upward alternative has to get past the shorter drops. Route
+      // the inside branch first, then nest the failures from left to right.
+      const rising = workflow.edges.filter(e => e.to === sources.at(-1) && branches.includes(e.from));
+      rising.sort((a, b) => nodes.get(b.from).cx - nodes.get(a.from).cx);
+      for (const edge of rising) pathFor(edge);
+      const arrivals = workflow.edges.filter(e => e.to === target);
+      arrivals.sort((a, b) => nodes.get(a.from).cx - nodes.get(b.from).cx);
+      for (const edge of arrivals) pathFor(edge);
+      // Reserve the inside turn back past the diamond before a later
+      // terminal drop can take its port on the join.
+      if (local) for (const edge of workflow.edges) if (edge.from === target) pathFor(edge);
+    }
     // Nest the short exits next to the stack before longer branches take
     // their only clear approach. When nesting right-hand wraps, reserve
     // the innermost turn for the rightmost outcome at a fork.

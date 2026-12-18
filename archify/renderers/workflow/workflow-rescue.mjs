@@ -1,5 +1,5 @@
-import { channelStation, phaseKey } from './lane-channels.mjs';
-import { SUBLABEL_CANVAS_LIMIT, laneHeaderWidth } from './workflow-layout.mjs';
+import { channelStation, leftChannelExtent, phaseKey } from './lane-channels.mjs';
+import { SUBLABEL_CANVAS_LIMIT, laneHeaderWidth, workflowLaneInset } from './workflow-layout.mjs';
 
 // One sweep over the canonical lane/rank order. Retire a track only
 // after both ports have been placed, including for loops and parallel
@@ -69,6 +69,7 @@ function routeTracks(nodes, edges) {
 export function rescueLayout(workflow) {
   const { lanes, nodes, edges, phases = [], groups = [], mainPath = [] } = workflow;
   const { channels, extents } = routeTracks(nodes, edges);
+  extents[0] = leftChannelExtent(workflow, channels, extents[0]);
   const columns = workflow.layout?.mode === 'auto' ? Math.max(1, ...nodes.map(n => n.col + 1)) : 6;
   const { phaseSpans, phaseFor, width: keyWidth } = phaseKey(phases, columns, 16);
   const phaseStarts = new Map();
@@ -130,7 +131,7 @@ export function rescueLayout(workflow) {
         }
       }
     }
-    return Math.max(104, top - 16);
+    return Math.max(104, top - 36 + Math.max(20, workflowLaneInset(lane)));
   });
   return {
     contract: 'readable-v2', laneX: 16, laneY: 52, laneGap: 20, laneTitleH: 30,

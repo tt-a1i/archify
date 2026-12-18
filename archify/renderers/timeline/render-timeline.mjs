@@ -106,8 +106,6 @@ function routeTimelineStems(cards, { axisX0, axisX1 }) {
     const baseStart = direction > 0
       ? Math.min(...blocking.map(box => box.top)) - clearance
       : Math.max(...blocking.map(box => box.top + box.height)) + clearance;
-    const baseEnd = stemEndY(card) - direction * clearance;
-    if ((baseEnd - baseStart) * direction < 0) continue;
     const sameSide = cards.filter(other => other !== card && other.side === card.side);
     // A dense group needs more turns and may have room for rails on only one side.
     const denseGroup = sameSide.filter(other => other.t === card.t).length >= 4;
@@ -121,37 +119,44 @@ function routeTimelineStems(cards, { axisX0, axisX1 }) {
       .flatMap(other => segments(other.stem ?? direct(other)).map((line, index) => ({
         line, index, simultaneous: other.t === card.t,
       })));
-    let best;
-    for (const startStep of startSteps) {
-      const start = baseStart - direction * startStep;
-      if ((start - card.lineY) * direction < 0) continue;
-      for (const endStep of [0, 3, 6]) {
-        const end = baseEnd - direction * endStep;
-        if ((end - start) * direction < 0) continue;
-        for (const x of rails) {
-          if (x === card.x || x < axisX0 + clearance || x > axisX1 - clearance) continue;
-          const points = [[card.x, card.lineY], [card.x, start], [x, start], [x, end], [card.x, end], [card.x, stemEndY(card)]]
-            .filter(([px, py], i, all) => i === 0 || px !== all[i - 1][0] || py !== all[i - 1][1]);
-          if (points.slice(1).some((pt, i) =>
-            boxes.some(box => segmentRectClearanceWithin({ start: points[i], end: pt }, box, clearance) < clearance))) continue;
-          const path = segments(points);
-          // Simultaneous events can share only the initial run from their
-          // exact time anchor. Their separate branches must still stay clear.
-          if (path.some((seg, index) => others.some(other =>
-            !(other.simultaneous && index === 0 && other.index === 0) && collinear(other.line, seg)))) continue;
-          // intersects includes endpoint touches. A first branch starts on
-          // the shared trunk, so that T-junction is not a crossing.
-          const crossings = path.reduce((sum, segment, index) =>
-            sum + others.filter(other => !(other.simultaneous && index + other.index <= 1)
-              && intersects(other.line, segment)).length, 0);
-          const distance = Math.abs(x - card.x) + startStep + endStep;
-          if (!best || crossings < best.crossings || (crossings === best.crossings && distance < best.distance)) {
-            best = { points, crossings, distance };
+    function findStem(endGap) {
+      const baseEnd = stemEndY(card) - direction * endGap;
+      if ((baseEnd - baseStart) * direction < 0) return;
+      let best;
+      for (const startStep of startSteps) {
+        const start = baseStart - direction * startStep;
+        if ((start - card.lineY) * direction < 0) continue;
+        for (const endStep of [0, 3, 6]) {
+          const end = baseEnd - direction * endStep;
+          if ((end - start) * direction < 0) continue;
+          for (const x of rails) {
+            if (x === card.x || x < axisX0 + clearance || x > axisX1 - clearance) continue;
+            const points = [[card.x, card.lineY], [card.x, start], [x, start], [x, end], [card.x, end], [card.x, stemEndY(card)]]
+              .filter(([px, py], i, all) => i === 0 || px !== all[i - 1][0] || py !== all[i - 1][1]);
+            if (points.slice(1).some((pt, i) =>
+              boxes.some(box => segmentRectClearanceWithin({ start: points[i], end: pt }, box, clearance) < clearance))) continue;
+            const path = segments(points);
+            // Simultaneous events can share only the initial run from their
+            // exact time anchor. Their separate branches must still stay clear.
+            if (path.some((seg, index) => others.some(other =>
+              !(other.simultaneous && index === 0 && other.index === 0) && collinear(other.line, seg)))) continue;
+            // intersects includes endpoint touches. A first branch starts on
+            // the shared trunk, so that T-junction is not a crossing.
+            const crossings = path.reduce((sum, segment, index) =>
+              sum + others.filter(other => !(other.simultaneous && index + other.index <= 1)
+                && intersects(other.line, segment)).length, 0);
+            const distance = Math.abs(x - card.x) + startStep + endStep;
+            if (!best || crossings < best.crossings || (crossings === best.crossings && distance < best.distance)) {
+              best = { points, crossings, distance };
+            }
           }
         }
       }
+      return best?.points;
     }
-    if (best) card.stem = best.points;
+    // A taller neighbour may leave only the minimum clearance for the last turn.
+    if (card.stemEndGap) card.stem = findStem(card.stemEndGap);
+    card.stem ??= findStem(clearance);
   }
 }
 
@@ -617,6 +622,17 @@ export function compileTimeline(tl, {
       }
       if (automaticShowcase && !changeReview.active && members.length <= MAX_STEM_LANE_SIZE) {
         clearTimelineStems(members, { axisX0, axisX1: axis.axisX1, cardGap: layout.cardGap });
+        // If a stem still needs to turn around a wrapped card, reserve a full
+        // stem gap beyond that card and put the bend halfway across the gap.
+        for (const outer of members) {
+          if (!outer.row) continue;
+          const inner = members.find(card => card.side === outer.side && card.row === outer.row - 1
+            && card.lines.length > 1 && card.left <= outer.x && outer.x <= card.left + card.width);
+          if (!inner) continue;
+          const { heights } = sides[inner.side];
+          heights[inner.row] = Math.max(heights[inner.row], inner.height + laneStemGap - laneRowGap);
+          outer.stemEndGap = laneStemGap / 2;
+        }
       }
       const extent = (side) => side.heights.reduce((sum, height) => sum + height + laneRowGap, 0) - (side.heights.length ? laneRowGap : 0);
       const aboveExtent = extent(sides.above);

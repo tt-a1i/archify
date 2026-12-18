@@ -1,5 +1,6 @@
 import { renderNodeCard } from '../shared/node-card.mjs';
-import { esc, renderDefinitions } from '../shared/utils.mjs';
+import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
+import { esc, renderDefinitions, SIGIL_BADGE_SIZE } from '../shared/utils.mjs';
 import { animateAttr, focusEdgeAttrs, readLabelClipAttr, readLabelPillAttr, svgAccessibleText, svgRootAttrs } from '../shared/svg-semantics.mjs';
 import { resolveLegend, renderLegend as renderResolvedLegend, legendFootprint } from '../shared/legend.mjs';
 import { availableNodeTextWidth, conservativeHeaderTextWidth, fittedNodeFontSize, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
@@ -10,15 +11,19 @@ import { lineSpans } from '../shared/wrapped-lines.mjs';
 import {
   connectorJunctions, connectorPath, edgeLabelPillAttrs, markerTone, portDotRoutes, portMarkerAttr, renderConnectorJunctions,
 } from '../shared/connector-style.mjs';
-import { layout, hasStageSpace, stageX, nodeTextFit, flowStrokeWidth } from './dataflow-layout.mjs';
+import { layout, hasLabelGutters, hasStageSpace, stageX, nodeTextFit, flowStrokeWidth } from './dataflow-layout.mjs';
+import { FLOW_LABEL_FONT, FLOW_LABEL_PADDING } from './label-capacity.mjs';
 
 let stageHeaderSegmenter;
 
 export function createDataflowOutput({
-  dataflow, nodes, viewBox, qualityProfile, automaticShowcase, contextFontMinimum, sourceEvidence, compositionFrames,
+  dataflow, nodes, viewBox, qualityProfile, automaticShowcase, contextFontMinimum, cardMinimum, sourceEvidence, compositionFrames,
   pathFor, flowSides, resolvedCrossoverFlows, resolvedLabelPoints, resolvedLabelRects,
   labelPoint, measureLabel, nodeSteps, automaticPorts,
 }) {
+    // A wider canvas scales the whole diagram down. Use the spare height
+    // in the existing cards before spending any more horizontal space.
+    const wide = hasLabelGutters() && minimumReadableSourceTextPx(viewBox[0]) > nodeTextFit.sublabelPreferred;
     const firstNodeYByStage = new Map();
     for (const { stage, y } of nodes.values()) {
       firstNodeYByStage.set(stage, Math.min(firstNodeYByStage.get(stage) ?? Infinity, y));
@@ -75,12 +80,20 @@ export function createDataflowOutput({
 
     function renderNode(node) {
       const roomy = automaticShowcase && node.height >= 58 && !node.tag;
-      const labels = nodeLabelLayout(node, {
-        labelPreferred: roomy ? 12.5 : 11.5, labelMinimum: 8,
+      const fit = maxTileScale => nodeLabelLayout(node, {
+        labelPreferred: roomy ? 12.5 : 11.5, labelMinimum: wide ? Math.max(8.5, cardMinimum) : 8,
         sublabelPreferred: Math.max(roomy ? 9.5 : 9, contextFontMinimum),
-        sublabelMinimum: fittedNodeFontSize(node.sublabel, node.width, nodeTextFit.sublabelPreferred, contextFontMinimum),
+        sublabelMinimum: wide ? Math.max(8, cardMinimum, contextFontMinimum)
+          : fittedNodeFontSize(node.sublabel, node.width, nodeTextFit.sublabelPreferred, contextFontMinimum),
         tagPreferred: Math.max(nodeTextFit.tagPreferred, contextFontMinimum), tagMinimum: contextFontMinimum,
-      }, { maxTileScale: automaticShowcase ? 0.75 : 1, wrapTitle: automaticShowcase });
+      }, { maxTileScale, wrapTitle: automaticShowcase });
+      let labels = fit(automaticShowcase ? 0.75 : 1);
+      // Use the largest badge that saves a line without compressing
+      // the title. Keep the original tile if it still needs two lines.
+      for (let size = 16; size >= 13 && labels.rows.title.parts; size--) {
+        const compact = fit(size / SIGIL_BADGE_SIZE);
+        if (!compact.rows.title.parts) labels = compact;
+      }
       const stage = asArray(dataflow.stages)[node.stage];
       const context = stage
         ? `${String(node.stage + 1).padStart(2, '0')} / ${stage.label}`
@@ -117,10 +130,10 @@ ${edge}
     }
 
     function singleLineFontSize(text, width) {
-      // Keep routing and mask dimensions unchanged. Fit the measured
-      // caption between two 3.5px insets, using the existing 8px floor.
-      const advance = conservativeHeaderTextWidth(text, 1, { bold: true });
-      return Math.max(8, Math.min(10, Math.floor((width - 7) * 10 / advance) / 10));
+      // Wide diagrams use the actual regular weight and 3px insets.
+      const advance = conservativeHeaderTextWidth(text, 1, { bold: !wide });
+      const available = width - (wide ? FLOW_LABEL_PADDING : 7);
+      return Math.max(8, Math.min(FLOW_LABEL_FONT, Math.floor(available * 10 / advance) / 10));
     }
 
     function renderFlowLabel(flow, index) {
@@ -128,14 +141,16 @@ ${edge}
       const { x, y, width, height, lx, ly } = flowLabelMask(flow, rect);
       const lines = rect?.lines;
       const prefix = renderChangeEdgePrefix(flow);
-      const labelSize = automaticShowcase && !prefix && !lines && !flow.classification
-        ? singleLineFontSize(flow.label, width)
+      const read = flow.classification ? measureLabel({ ...flow, classification: '' }, lines) : null;
+      // All lines share a size and must also fit with fine detail hidden.
+      const textWidth = Math.min(width, read?.width ?? width);
+      const labelSize = automaticShowcase && !prefix && (wide || (!flow.classification && (!lines || hasLabelGutters())))
+        ? Math.min(...(lines ?? [flow.label]).map(line => singleLineFontSize(line, textWidth)))
         : 8;
       const text = lineSpans(lines ?? [flow.label], lx, 11, prefix);
       const classification = flow.classification
         ? `\n        <text data-detail="fine" x="${lx}" y="${ly + 11 * (lines?.length || 1)}" class="t-dim" font-size="7" text-anchor="middle">${lineSpans(rect?.detail ?? [flow.classification], lx, 11)}</text>`
         : '';
-      const read = flow.classification ? measureLabel({ ...flow, classification: '' }, lines) : null;
       const clip = read ? readLabelClipAttr({ width, height }, read) : '';
       const readPill = read ? readLabelPillAttr({ x, y, width, height }, read) : '';
       const pill = edgeLabelPillAttrs(lines?.length > 1 ? 16 : height, flow.variant);

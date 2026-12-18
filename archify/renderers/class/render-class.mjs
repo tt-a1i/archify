@@ -378,8 +378,23 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     }
     return selected;
   }
+  // A copied grid has the same schema as an authored one. Only explicit
+  // replay restores automatic sizing, including whether gapX was a floor.
+  function gridSizing() {
+    if (cells) {
+      if (cd.layout?.gapX !== undefined) return 'fixed-gap';
+      return compactGap ? 'compact' : 'auto';
+    }
+    const replay = /^(auto|compact|fixed-gap)(:wrap)?$/.exec(rendererEnv().ARCHIFY_CLASS_REPLAY);
+    if (replay && !cd.meta.viewBox
+        && inputTypes.every(type => placedByGrid(type) && type.row !== undefined && type.col !== undefined)) {
+      foldLabels = Boolean(replay[2]);
+      return replay[1];
+    }
+  }
+  const sizing = gridSizing();
   function labelColumnGaps() {
-    if (!cells || cd.layout?.gapX !== undefined) return null;
+    if (!sizing || sizing === 'fixed-gap') return null;
     const byId = new Map(measuredTypes.map(type => [type.id, type]));
     const gaps = new Map();
     for (const edge of asArray(cd.relationships)) {
@@ -622,7 +637,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       cornerClamp: CLASS_CONNECTOR.clamp,
       reservedSides,
       maxPortSpacing: PORT_SPACING,
-      portOrderFor: compactGap ? depthOrderedPorts(boxes) : null,
+      portOrderFor: compactGap || sizing === 'compact' ? depthOrderedPorts(boxes) : null,
       minimumPortSpacing: headerGrowth ? MARKER_HEIGHT : 0,
       distinctAutomaticPorts: separateFallbackRoutes,
       // As for the ERD: re-plan a route against the complete scene when it crosses
@@ -920,7 +935,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
     // First find a clear position, then improve attribution where space
     // permits. A strict first search can strand a mask inside a type.
     let placed = placeAutomaticLabels(inputs);
-    if (cells && routable.length > 1) {
+    if (sizing && routable.length > 1) {
       placed = placeAutomaticLabels({ ...inputs, labels: placed, ownershipMargin: 2, repairOwnership: true });
     }
     return { labels: placed, markers };
@@ -1104,9 +1119,9 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
   if (automaticGrid) selected.separateBranches();
   const { busPaths, busGroups, pathFor, connectionEndpointSide, labelPlacement,
     cornerPolicy, connectorPathFor, connectorSegmentsFor } = selected;
-  // An unplaced header-only type can be shorter than two marker slots.
+  // A header-only type can be shorter than two marker slots.
   // Re-measure the band once, using the actual port demand on each face.
-  if (cells && !headerGrowth) {
+  if (sizing && !headerGrowth) {
     const growth = new Map();
     hasMarkerCapacityViolation(types, selected, ({ typeId, side, count, extent }) => {
       if (side !== 'left' && side !== 'right') return;
@@ -1889,6 +1904,8 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cell
       ok: true,
       diagram_type: 'class',
       viewBox,
+      layout: { mode: 'grid', ...grid },
+      ...(sizing && { replay: foldLabels ? sizing + ':wrap' : sizing }),
       routedOverlapProbes,
       boxSeparationPairs,
       types: [...types.values()].map((type) => ({

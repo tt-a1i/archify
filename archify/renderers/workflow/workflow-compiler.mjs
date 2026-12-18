@@ -1,6 +1,9 @@
 import { rescueLayout } from './workflow-rescue.mjs';
-import { foldedCardMeasure, laneChannels, laneGrid, stepMainPath, wrapLaneRanks } from './lane-channels.mjs';
+import {
+  alignedExitColumns, foldedCardMeasure, laneChannels, laneGrid, stepMainPath, usesNativeGridRoutes, wrapLaneRanks,
+} from './lane-channels.mjs';
 import { semanticWorkflow, canFoldWorkflow } from './semantic-placement.mjs';
+import { orderMetrics, workflowOrderFailure } from './workflow-order.mjs';
 import { CONNECTOR_CORNER_CLAMP } from '../shared/connector-style.mjs';
 import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs } from '../shared/arrowhead.mjs';
 import { changeMarkerDefinitions, changeMarkerFor } from '../shared/change-marks.mjs';
@@ -29,9 +32,9 @@ import {
   GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT, GROUP_LABEL_MASK_H,
   HARD_ROUTE_RHYTHM, LEGACY_COLUMN_CENTERS, SPARE_LANE_MARGIN, SUBLABEL_CANVAS_LIMIT, canonicalReadableWorkflow,
   blockedLaneEntries, compareWorkflowEdges, createLegacyLayout, createReadableLayout, createWorkflowLaneGeometry,
-  createWorkflowStepIndexes, documentExemptsInwardGap, fitWorkflowCards, hasAbsoluteWorkflowPins,
-  hasVerticalStack, laneHeaderWidth, measureSemanticCard, measureWorkflowNodes, phaseRunLabel, placeGroupCaptions, readableGroupBounds,
-  resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, verticalIntervalsOverlap,
+  createWorkflowStepIndexes, documentExemptsInwardGap, exceptionLaneBounds, fitWorkflowCards, hasAbsoluteWorkflowPins,
+  harmonizeWorkflowCards, hasVerticalStack, laneHeaderWidth, measureWorkflowNodes, phaseRunLabel, placeGroupCaptions, readableGroupBounds,
+  rankedWorkflowCards, resolveWorkflowLegendFootprint, singleColumnChain, stableCompare, verticalIntervalsOverlap,
   workflowChangeReview, workflowEdgeStrokeWidth, workflowTextLines,
 } from './workflow-layout.mjs';
 import {
@@ -307,7 +310,20 @@ function compileWorkflowInternal({
     validateCrossCollectionContracts('workflow', qualityResolvedWorkflow);
     const measure = foldedCardMeasure(layoutFeedback);
     if (qualityResolvedWorkflow.layout?.mode === 'auto') {
-      qualityResolvedWorkflow = semanticWorkflow(qualityResolvedWorkflow, measure);
+      const fold = layoutFeedback.wrap || usesNativeGridRoutes(layoutFeedback.grid);
+      // Batch measurements need the assigned ranks and joined conditions.
+      // Keep these nodes in authored order until the source maps are built.
+      qualityResolvedWorkflow = semanticWorkflow(qualityResolvedWorkflow, fold || layoutFeedback.cardGrid ? null : measure,
+        layoutFeedback.alignHandoffs, layoutFeedback.alignExceptions, layoutFeedback.joinProbe,
+        Boolean(layoutFeedback.reverseReadyTies));
+      if (fold) {
+        const uniformWidth = ['bands', 'columns'].includes(layoutFeedback.grid);
+        qualityResolvedWorkflow.nodes = harmonizeWorkflowCards(qualityResolvedWorkflow.nodes, { uniformWidth });
+      } else if (layoutFeedback.cardGrid) {
+        const grid = rankedWorkflowCards(qualityResolvedWorkflow, layoutFeedback);
+        qualityResolvedWorkflow.nodes = grid.nodes;
+        layoutFeedback = grid.feedback;
+      }
     } else if (measure) {
       qualityResolvedWorkflow = { ...qualityResolvedWorkflow, nodes: qualityResolvedWorkflow.nodes.map(measure) };
     }
@@ -345,19 +361,6 @@ function compileWorkflowInternal({
     nodes: new Map(asArray(qualityResolvedWorkflow.nodes).map((node, index) => [node, index])),
     edges: new Map(asArray(qualityResolvedWorkflow.edges).map((edge, index) => [edge, index])),
   };
-  if (layoutFeedback.singleLineProbe) {
-    for (const singleLine of ['all', 'title']) {
-      const wider = workflow.nodes.map(node =>
-        measureSemanticCard({ ...node, width: undefined, height: undefined }, { singleLine }));
-      if (wider.some((card, i) => card.width > workflow.nodes[i].width)
-          && createReadableLayout({ ...workflow, nodes: wider }, layoutFeedback).defaultViewBoxWidth <= SUBLABEL_CANVAS_LIMIT) {
-        wider.forEach((card, i) => sourceIndexes.nodes.set(card, sourceIndexes.nodes.get(workflow.nodes[i])));
-        layoutFeedback.singleLineProbe.used = true;
-        workflow.nodes = wider;
-        break;
-      }
-    }
-  }
   fitWorkflowCards(workflow, layoutFeedback.cardProbe);
   // Defer suggested edits until the compact pass. A relative label offset
   // needs its original route and failure evidence even when it cannot fit.
@@ -452,7 +455,8 @@ function compileWorkflowInternal({
       const { x, width } = layout.columnFrames?.get(lane.id) ?? { x: layout.laneX, width: layout.laneW };
       frames.push({ id: `lane-${index}`, label: lane.label, kind: 'lane', x: x, y, width: width, height, radius: 10 });
       if (lane.variant === 'exception') {
-        frames.push({ id: `lane-${index}-exception`, label: `${lane.label} exception`, kind: 'exception-lane', x: x + 6, y: y + 6, width: width - 12, height: height - 12, radius: 8 });
+        frames.push({ id: `lane-${index}-exception`, label: `${lane.label} exception`, kind: 'exception-lane',
+          ...exceptionLaneBounds(x, y, width, height), radius: 8 });
       }
     }
     for (const [index, group] of asArray(workflow.groups).entries()) {
@@ -494,7 +498,7 @@ function compileWorkflowInternal({
         kind: 'phase-header',
         id: phase.id ?? null,
         x: span.x,
-        y: 27,
+        y: span.y ?? 27,
         width: span.width,
         height: 16,
       });
@@ -527,7 +531,7 @@ function compileWorkflowInternal({
     workflow, qualityResolvedWorkflow, resolvedQualityProfile, sourceEvidence, sourceIndexes,
     discoverFixes, labelRepairIndex, layoutFeedback, workflowDiagnostics,
     layout, nodes, nodeTextFit, nodeContext, minimumCanvasWidth, autoHeight,
-    laneTop, laneHeight, laneGroupHeaderH, gapYBetween, phaseSpan, groupSpan, groupCaptionBox,
+    laneIndex, laneTop, laneHeight, laneGroupHeaderH, gapYBetween, phaseSpan, groupSpan, groupCaptionBox,
     workflowCompositionFrames, workflowSceneLabelObstacles,
     workflowLegendEntries, workflowLegendLayout, workflowLegendRects, legendY,
     changeReview, markerScaleFor, edgeIndexByEdge, edgeSteps, nodeStep,
@@ -699,12 +703,15 @@ function compileWorkflowInternal({
 
   function phaseSpan(phase) {
     if (layout.phaseSpans?.has(phase)) return layout.phaseSpans.get(phase);
-    return spanForCols(
+    const span = spanForCols(
       phase.fromCol,
       phase.toCol,
       46,
       workflow.schema_version === 2 ? textUnits(phase.label) * 5.6 + 8 : 0,
     );
+    if (layout.foldedPhase?.phase !== phase) return span;
+    const width = Math.min(span.width, textUnits(phase.label) * 5.6 + 48);
+    return { ...span, width, x: span.cx - width / 2, y: laneTop(layout.foldedPhase.lane) + 14 };
   }
 
   function groupSpan(group) {
@@ -734,7 +741,9 @@ function compileWorkflowInternal({
     let left = layout.laneX;
     let top = 27;
     let right = fitOccupiedRanks ? layout.laneX : layout.laneX + layout.laneW;
-    let bottom = fitOccupiedRanks && !workflowLegendEntries.length
+    // The automatic grid includes the measured legend boxes below.
+    // Reserve the outer margin once, after accounting for any bypasses.
+    let bottom = layout.automaticSpacing || (fitOccupiedRanks && !workflowLegendEntries.length)
       ? lastLaneBottom() + 18 : legendY() + 18;
     const owners = {
       left: 'workflow lanes',
@@ -777,7 +786,7 @@ function compileWorkflowInternal({
       if (!Number.isInteger(phase.fromCol) || !Number.isInteger(phase.toCol)
         || phase.fromCol < 0 || phase.toCol >= layout.colXs.length || phase.fromCol > phase.toCol) continue;
       const span = phaseSpan(phase);
-      includeRect({ x: span.x, y: 27, width: span.width, height: 16 }, `phase ${phase.id}`);
+      includeRect({ x: span.x, y: span.y ?? 27, width: span.width, height: 16 }, `phase ${phase.id}`);
     }
     for (const group of asArray(workflow.groups)) {
       if (!laneIndex.has(group.lane) || !Number.isInteger(group.fromCol) || !Number.isInteger(group.toCol)
@@ -853,6 +862,28 @@ function compileWorkflowInternal({
     if (workflow.schema_version !== 2) {
       scene.requiredViewBox = [...scene.viewBox];
       return;
+    }
+    // A bottom bypass can miss every individual swatch while sharing
+    // the legend row. Reserve the whole row below the settled tracks.
+    if (workflow.layout?.mode === 'auto' && (layout.insetBottomTracks || workflowLegendEntries.length)) {
+      let lowest = lastLaneBottom();
+      for (const path of pathCache.values()) {
+        for (const [, y] of path.points) lowest = Math.max(lowest, y);
+        const label = LABEL_RECT_CACHE.get(path);
+        if (label) lowest = Math.max(lowest, label.y + label.height);
+      }
+      // An ordinary final row can contain the settled bypass. Grow only
+      // its footer so the card centers and all routed ports stay fixed.
+      const [title] = workflowLegendRects();
+      if (layout.insetBottomTracks && lowest > lastLaneBottom()) {
+        const last = workflow.lanes.length - 1;
+        const extra = Math.ceil(lowest + HARD_ROUTE_RHYTHM.interior - lastLaneBottom());
+        layout.laneHeights[last] += extra;
+        layout.groupFooterHeights[last] += extra;
+      } else if (title && lowest > lastLaneBottom()) {
+        const extra = Math.max(0, Math.ceil(lowest + HARD_ROUTE_RHYTHM.interior - title.y));
+        layout.returnGap = (layout.returnGap ?? 0) + extra;
+      }
     }
     const footprint = measuredPlanFootprint();
     const { bounds } = footprint;
@@ -1050,10 +1081,7 @@ function compileWorkflowInternal({
     const captions = layoutGroupCaptions(scene, router);
     const svg = renderWorkflowSvg(scene, router, readableSublabelMinimum, captions);
     const receipt = measuredPlanReceipt([...workflowDiagnostics, ...groupCaptionAdvisories(scene, captions)], scene.requiredViewBox);
-    // Count breaks inside continuous text, not ordinary spaces between words.
-    // The local width probe and the final chooser compare the same painted rows.
-    const splitTitles = workflow.nodes.filter(node => workflowTextLines(node, 'title').some((part, i, lines) =>
-      i && /[\p{L}\p{N}_]$/u.test(lines[i - 1]) && /^[\p{L}\p{N}_]/u.test(part))).length;
+    const splitTitles = workflow.nodes.filter(node => workflowTextLines(node, 'title').length > 1).length;
     return { ok: true, svg, receipt, splitTitles, measureRepairGeometry: routedRepairGeometry };
   } catch (error) {
     if (!Array.isArray(error?.archifyDiagnostics)) throw error;
@@ -1129,13 +1157,25 @@ function routesResolved(result) {
   return result.ok || (Array.isArray(result.receipt?.edges) && !layoutErrors(result).length);
 }
 function routeOrderRetryIndex(result, layoutFeedback, workflow) {
-  if (result.ok || !Array.isArray(result.diagnostics)) return null;
-  const errors = layoutErrors(result);
-  if (!errors.length || !errors.every((diagnostic) => ROUTE_ORDER_CODES.has(diagnostic.code))) return null;
+  const conflicts = result.ok ? result.receipt.diagnostics : layoutErrors(result);
+  if (!conflicts.length || !conflicts.every((diagnostic) => ROUTE_ORDER_CODES.has(diagnostic.code))) return null;
+  const relationshipIndexes = ({ subject, evidence }) =>
+    [subject?.index, evidence?.otherRelationship?.index].filter(Number.isInteger);
+  // Standard quality can accept a merged corridor with a warning.
+  // Reserve the longest bypass first, independent of diagnostic order.
+  const merged = result.ok ? conflicts.filter(d => d.code === 'composition/ambiguous-corridor') : [];
+  // For a short contact at a port, give the later arrival the same
+  // retry it would receive in Showcase, not the longest bypass.
+  if (merged.length && merged.every(d => d.evidence.overlapLengthPx >= 8)) {
+    const centers = new Map(result.receipt.nodes.map(n => [n.id, n.y + n.height / 2]));
+    const span = edge => Math.abs(centers.get(edge.from) - centers.get(edge.to));
+    return merged.flatMap(relationshipIndexes)
+      .sort((a, b) => span(workflow.edges[b]) - span(workflow.edges[a])
+        || compareWorkflowEdges(workflow.edges[a], workflow.edges[b]))[0];
+  }
   const tried = new Set(asArray(layoutFeedback.routeFirst));
-  for (const diagnostic of errors) {
-    const indexes = [diagnostic.subject?.index, diagnostic.evidence?.otherRelationship?.index]
-      .filter(Number.isInteger);
+  for (const diagnostic of conflicts) {
+    const indexes = relationshipIndexes(diagnostic);
     if (indexes.length !== 2) continue;
     if (diagnostic.code === ARROW_COLLISION
       && indexes.every(index => hasAuthoredRouteAssertions(workflow.edges[index]))) continue;
@@ -1167,9 +1207,28 @@ function canRepairAutomaticSublabels(result, { workflow, qualityProfile }) {
 }
 
 function compileWithRouteOrderFeedback(options) {
-  const first = compileWorkflowInternal(options);
+  const { trialBudget } = options;
+  let layoutFeedback = options.layoutFeedback;
+  const trackProbe = {};
+  const first = compileWorkflowInternal(layoutFeedback.cardGrid
+    ? { ...options, layoutFeedback: { ...layoutFeedback, trackProbe } } : options);
   if (options.workflow?.schema_version !== 2 || options.layoutFeedback?.nestStackExits) return first;
   if (first.ok) {
+    // A drop can leave a later route hugging it or detouring through
+    // an exception lane. Give the trapped edge first pick once.
+    const crowded = layoutFeedback.cardGrid
+      ? routeOrderRetryIndex(first, layoutFeedback, options.workflow) ?? trackProbe.index : undefined;
+    if (Number.isInteger(crowded) && !layoutFeedback.routeFirst?.length
+        && (!trialBudget || trialBudget.remaining > 0)) {
+      const retry = {};
+      const candidate = withIsolatedDiagnosticRecording(() => compileFolded({
+        ...options, layoutFeedback: { ...layoutFeedback, trackProbe: retry, routeFirst: [crowded] },
+      }));
+      if (retry.index === undefined && verifiedWorkflowPlan(candidate, options)
+          && (first.receipt.diagnostics.some(d => d.code === 'composition/ambiguous-corridor')
+            || shorterWorkflowPlan(first.receipt.edges, candidate.receipt.edges, { separateTracks: true }))
+          && candidate.receipt.viewBox.every((size, i) => size <= first.receipt.viewBox[i])) return candidate;
+    }
     // A valid path with six or more bends can be trapped behind two returns.
     // Do not replan ordinary scenes or disturb explicit geometry.
     if ((options.qualityProfile || options.workflow.meta?.quality_profile) !== 'showcase'
@@ -1215,7 +1274,6 @@ function compileWithRouteOrderFeedback(options) {
   const retries = options.layoutFeedback?.cardProbe?.used ? 1 : MAX_ROUTE_ORDER_RETRIES;
   let best = first;
   let current = first;
-  let layoutFeedback = options.layoutFeedback;
   for (let retry = 0; retry < retries && errorCount(best) > 0; retry += 1) {
     const index = routeOrderRetryIndex(current, layoutFeedback, options.workflow);
     if (index === null) break;
@@ -1235,6 +1293,26 @@ function compileWithRouteOrderFeedback(options) {
     // counting errors alone would discard it before sizing could run.
     if (errorCount(current) < errorCount(best)
       || canRepairAutomaticSublabels(current, options)) best = current;
+  }
+  // If strict exception-outline shifts or local-drop preferences left
+  // unresolved crossings or overlaps, retry once without those soft biases
+  // while keeping all overlap, crossing and border-run checks enforced.
+  if (errorCount(best) > 0 && options.workflow.layout?.mode === 'auto'
+      && !options.layoutFeedback?.relaxExceptionOutline && !options.layoutFeedback?.relaxLaneEscape) {
+    for (const relax of [{ relaxExceptionOutline: true }, { relaxExceptionOutline: true, relaxLaneEscape: true }]) {
+      if (trialBudget && trialBudget.remaining <= 0) break;
+      try {
+        const relaxed = withIsolatedDiagnosticRecording(() => compileWithRouteOrderFeedback({
+          ...options,
+          trialBudget: trialBudget && { remaining: Math.min(trialBudget.remaining, 6) },
+          layoutFeedback: { ...options.layoutFeedback, ...relax },
+        }));
+        if (errorCount(relaxed) < errorCount(best)) best = relaxed;
+        if (errorCount(best) === 0) break;
+      } catch (error) {
+        if (!(error instanceof WorkflowLayoutFeedback) && !(error instanceof TrialLimit)) throw error;
+      }
+    }
   }
   return best;
 }
@@ -1349,33 +1427,123 @@ function stackExitPassage(workflow, chain) {
   }
 }
 
+function verifiedWorkflowPlan(result, { verifyRenderedSvg }) {
+  return result.ok && !result.receipt.diagnostics.length
+    && (!verifyRenderedSvg || verifyRenderedSvg(result.svg, { complete: true }));
+}
+
+function compileFolded(options) {
+  try { return compileWorkflowInternal(options); } catch (error) {
+    if (error instanceof WorkflowLayoutFeedback) return feedbackFailure(error.request);
+    throw error;
+  }
+}
+
+function exceedsReaderWidth({ code, evidence }) {
+  return code === 'workflow/sublabel-readability' && evidence.canvasWidthPx > evidence.maximumCanvasWidthPx;
+}
+
+// Standalone callers have no plan chooser. Alternating bands can reverse
+// a forward path even when an exit is the only card in another lane.
+function foldWideRun(result, options) {
+  const { workflow } = options;
+  if (options.twoDimensional || options.nativeOnly || workflow.groups?.length || workflow.meta?.viewBox
+      || (result.ok ? result.receipt.viewBox[0] <= SUBLABEL_CANVAS_LIMIT : !result.diagnostics.every(exceedsReaderWidth))
+      || !workflow.edges?.length || !canFoldWorkflow(workflow) || workflow.edges.some(edge => edge.from === edge.to)) return;
+  function tryGrid(grid) {
+    const folded = compileFolded({
+      ...options, discoverFixes: false, twoDimensional: true,
+      layoutFeedback: { grid, balanceMargins: true, exitColumns: grid === 'bands' ? alignedExitColumns(workflow) : undefined },
+    });
+    if (folded.ok && folded.receipt.viewBox[0] <= SUBLABEL_CANVAS_LIMIT
+        && !workflowOrderFailure(orderMetrics(folded.svg, workflow, folded.receipt))
+        && verifiedWorkflowPlan(folded, options)) return folded;
+  }
+  if (workflow.phases?.length) return tryGrid('phases');
+  const spine = workflow.lanes.length > 1 && workflow.mainPath?.length > 1;
+  if (spine && workflow.mainPath.length === workflow.nodes.length) return tryGrid('columns');
+  const bands = tryGrid('bands');
+  if (bands || !spine || workflow.lanes.length > 5) return bands;
+  return tryGrid('columns');
+}
+
+// A clear return for one branch is useful only if neither handoff has
+// to go around the other. Allow a single track above the source card.
+function localHandoffs({ nodes, edges }, handoffs) {
+  if (!handoffs) return true;
+  const cards = new Map(nodes.map(node => [node.id, node]));
+  return edges.every(({ from, to, points }) => {
+    if (!handoffs.get(from)?.includes(to)) return true;
+    const a = cards.get(from), b = cards.get(to);
+    return points.every(([x, y]) => x >= Math.min(a.x, b.x) && x <= Math.max(a.x + a.width, b.x + b.width)
+      && y >= a.y - HARD_ROUTE_RHYTHM.interior && y <= b.y + b.height);
+  });
+}
+
 function compileWorkflowWithFeedback(options) {
-  // Single-line cards are cosmetic. Give them an independent routing budget
-  // and no rescue path. Only a fully checked, warning-free plan can replace
-  // compact measurements. Discard feedback and diagnostics on rejection.
+  // Give the regular grid an independent routing budget. Only a fully
+  // checked, warning-free plan can replace compact measurements.
   if (options.workflow?.layout?.mode !== 'auto') return compileRanked(options);
-  const attempt = feedback => withIsolatedDiagnosticRecording(() => {
+  const grid = withIsolatedDiagnosticRecording(() => {
     try {
-      const result = compileRanked({
+      const trial = {
         ...options, discoverFixes: false, twoDimensional: true,
         trialBudget: options.trialBudget && { ...options.trialBudget },
-        layoutFeedback: { ...options.layoutFeedback, ...feedback },
-      });
-      if (result.ok && !result.receipt.diagnostics.length
-          && (!options.verifyRenderedSvg || options.verifyRenderedSvg(result.svg, { complete: true }))) return result;
+        layoutFeedback: { ...options.layoutFeedback, cardGrid: true },
+      };
+      // A forward join can occupy a shortcut or shared recovery's only
+      // corridor. Keep the ordinary grid available until verification.
+      const joinProbe = {};
+      const probeBudget = trial.trialBudget && { ...trial.trialBudget };
+      let result;
+      try {
+        result = compileRanked({
+          ...trial, trialBudget: probeBudget, layoutFeedback: { ...trial.layoutFeedback, joinProbe },
+        });
+      } catch (error) {
+        if (!(error instanceof TrialLimit) || !joinProbe.used) throw error;
+      }
+      if (joinProbe.used) {
+        if (result && verifiedWorkflowPlan(result, options) && localHandoffs(result.receipt, joinProbe.handoffs)) {
+          return foldWideRun(result, options) ?? result;
+        }
+        result = compileRanked(trial);
+      } else if (probeBudget) {
+        // Without a special placement this was the ordinary grid.
+        trial.trialBudget.remaining = probeBudget.remaining;
+      }
+      const folded = foldWideRun(result, options);
+      if (folded) return folded;
+      if (verifiedWorkflowPlan(result, options)) return result;
+      // Standard quality can accept a merged corridor or crossing with a warning.
+      // Give the original columns one pass, without another feedback loop.
+      if (options.workflow.mainPath?.length && !options.workflow.phases?.length
+          && result.receipt.diagnostics.some(d => ['composition/ambiguous-corridor', 'composition/proper-crossing'].includes(d.code))) {
+        if (!options.layoutFeedback?.reverseReadyTies) {
+          try {
+            const alternate = compileRanked({
+              ...trial,
+              trialBudget: options.trialBudget && { ...options.trialBudget },
+              layoutFeedback: { ...trial.layoutFeedback, reverseReadyTies: true },
+            });
+            if (verifiedWorkflowPlan(alternate, options)) return foldWideRun(alternate, options) ?? alternate;
+          } catch (error) {
+            if (!(error instanceof TrialLimit)) throw error;
+          }
+        }
+        if (options.layoutFeedback?.alignExceptions !== false
+            && options.workflow.lanes?.some(lane => lane.variant === 'exception')) {
+          const alternate = compileFolded({
+            ...trial, layoutFeedback: { ...trial.layoutFeedback, alignExceptions: false },
+          });
+          if (verifiedWorkflowPlan(alternate, options)) return alternate;
+        }
+      }
     } catch (error) {
       if (!(error instanceof TrialLimit)) throw error;
     }
   });
-  const singleLineProbe = { used: false };
-  const wide = attempt({ singleLineProbe });
-  if (!wide) return compileRanked(options);
-  if (singleLineProbe.used && wide.receipt.edges.some(edge => edge.points.length > 2)) {
-    const compact = attempt({});
-    if (compact && shorterWorkflowPlan(wide.receipt.edges, compact.receipt.edges,
-      { preserveTitle: compact.splitTitles > wide.splitTitles })) return compact;
-  }
-  return wide;
+  return grid ?? compileRanked(options);
 }
 
 function compileRanked(options) {
@@ -1397,6 +1565,15 @@ function compileRanked(options) {
       }));
       if (retry.ok) return retry;
     }
+  }
+  if (!original.ok && input?.layout?.mode === 'auto' && input.mainPath?.length && !input.phases?.length
+      && !options.layoutFeedback?.reverseReadyTies
+      && layoutErrors(original).some(d => ROUTE_ORDER_CODES.has(d.code))) {
+    const retry = withDiagnosticRecordingSuppressed(() => compileWithOptionalProbe({
+      ...options, discoverFixes: false,
+      layoutFeedback: { ...options.layoutFeedback, reverseReadyTies: true },
+    }, 'cardProbe', compileWithBypassFeedback));
+    if (retry.ok) return retry;
   }
   const automatic = !original.ok && !options.twoDimensional && !options.nativeOnly
     && input?.edges?.length && canFoldWorkflow(input);
@@ -1494,9 +1671,8 @@ function compileWithStackExitFeedback(options) {
   // The wider left margin allows bypasses outside a lane. Only spend it
   // when it can cover the measured overflow, then revalidate all the routes
   // and text at the new width. Keep the original failure if a bypass needs it.
-  if (errors.every(({ code, evidence }) =>
-    code === 'workflow/sublabel-readability' && evidence.canvasWidthPx > evidence.maximumCanvasWidthPx
-      && evidence.canvasWidthPx - evidence.maximumCanvasWidthPx <= SPARE_LANE_MARGIN)
+  if (errors.every(error => exceedsReaderWidth(error)
+      && error.evidence.canvasWidthPx - error.evidence.maximumCanvasWidthPx <= SPARE_LANE_MARGIN)
     && !preservesWorkflowAbsoluteGeometry(workflow)) {
     const balanced = withDiagnosticRecordingSuppressed(() => compileWithAutomaticSizing({
       ...options, discoverFixes: false, layoutFeedback: { ...options.layoutFeedback, balanceMargins: true },
@@ -1822,10 +1998,7 @@ export function compileWorkflow({
   if (twoDimensional) {
     const trial = { ...options, discoverFixes: false };
     if (layoutFeedback?.rescue || layoutFeedback?.wrap || layoutFeedback?.channels || layoutFeedback?.grid) {
-      try { return compileWorkflowInternal(trial); } catch (error) {
-        if (error instanceof WorkflowLayoutFeedback) return feedbackFailure(error.request);
-        throw error;
-      }
+      return compileFolded(trial);
     }
     // Bound native re-solves by the number of node/edge comparisons
     // per epoch. An exhausted trial is not a verdict on the document.

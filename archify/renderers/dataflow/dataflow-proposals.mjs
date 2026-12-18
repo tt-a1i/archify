@@ -7,7 +7,7 @@ import { arrowheadForPath, fixedArrowheadScales, labelArrowheadMaskPairs, maskCo
 import { drawnPathRectClearance, drawnPathViolatesClearance, hasNewPinnedLabelCompetitor, pinnedLabelFitsNewRoute, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 import { paintedRouteStrokeWidth, prepareRouteInk, routeInkStaysClear } from '../shared/route-proposal-clearance.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
-import { layout, layoutFailure, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth, nodeGap, rowTops } from './dataflow-layout.mjs';
+import { layout, layoutFailure, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth, rowTops } from './dataflow-layout.mjs';
 import { NODE_WIDTH_CODES, STAGE_WIDTH_CODE, VERTICAL_BOUNDS_CODES } from './dataflow-validation.mjs';
 import { measureLegend } from '../shared/legend.mjs';
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
@@ -249,7 +249,7 @@ export function createDataflowProposals({
         if (!hub) continue;
         const frame = compositionFrames[to.stage];
         const x = direction > 0 ? (hub.x + hub.width + frame.x + frame.width) / 2 : (hub.x + frame.x) / 2;
-        const y = down ? hub.y + hub.height + nodeGap : hub.y - nodeGap;
+        const y = down ? hub.y + hub.height + 16 : hub.y - 16;
         const start = route.points[0], end = anchor(to, side);
         offer(flow, facing, side, [start, [x, start[1]], [x, y], [end[0], y], end], 0,
           crossed.filter(other => !hasPinnedFlowGeometry(other) && routes.get(other).bends === 0));
@@ -433,7 +433,7 @@ export function createDataflowProposals({
         const markerScale = markerScaleFor(flow);
         const stroke = Math.max(paintedRouteStrokeWidth(flow, strokeWidth),
           resolvedCrossoverFlows.has(flow) ? strokeWidth + 4 : 0);
-        routes.set(flow, { points, sides: flowSides(flow), rect: labels.get(flow), length: distance, bends: routeBends,
+        routes.set(flow, { points, sides: flowSides(flow), rect: labels.get(flow), length: distance, direct, bends: routeBends,
           stretch: direct > 0 ? distance / direct : Infinity, markerScale, stroke });
       }
       if (probe && !bypassInkIsClear(routes, labels)) return null;
@@ -454,7 +454,14 @@ export function createDataflowProposals({
           addBypass(flow, side, rail, point(from, sign), point(to, -sign));
         };
         if (span > 0 && bends >= 4 && unoccupied('top')) {
-          const rail = Math.min(from.y, to.y) - Math.max(8, Math.ceil(9 * flowStrokeWidth(flow)));
+          let rail = Math.min(from.y, to.y) - Math.max(8, Math.ceil(9 * flowStrokeWidth(flow)));
+          // Clear the ink of the connector and the card's 1px border.
+          const clearance = layout.trackGap + Math.ceil((flowStrokeWidth(flow) + 1) / 2);
+          for (const node of nodes.values()) {
+            if ((node.stage - from.stage) * (node.stage - to.stage) < 0 && node.y >= rail) {
+              rail = Math.min(rail, node.y - clearance);
+            }
+          }
           if (rail >= layout.stageY + layout.stageH + 4) facing('top', rail);
         }
         if (options.length >= 4) break;
@@ -513,7 +520,7 @@ export function createDataflowProposals({
         return { svg: renderSvg(), nodeEditGeometry: measureNodeEditGeometry ? nodeEditGeometry() : undefined };
       }
       const rowPlan = crossings && compareRows ? { rows: dataflow.nodes, flows: routable, crossedFlows, crossings } : null;
-      Object.assign(capture, { rowPlan, boxes: nodes, crossings, crossedPairs, bends, routes, options, compactOptions, contested,
+      Object.assign(capture, { rowPlan, boxes: nodes, crossings, crossedPairs, crossedFlows, bends, routes, options, compactOptions, contested,
         mergedTurns, touchingTurns, counterflows, finishLabels,
         cornerOptions: () => cornerBypasses(routes, crossedFlows, terminalUses),
         terminalOptions: mode => terminalBypasses(routes, crossedFlows, terminalUses, mode),
@@ -525,13 +532,14 @@ export function createDataflowProposals({
       const flow = dataflow.flows[index];
       return { points: pathFor(flow).points, ...flowSides(flow) };
     };
-    const result = { svg, referenceLabelGeometry, endpointRoute, nodeEditGeometry: repairGeometry };
+    const result = { svg, referenceLabelGeometry, endpointRoute, nodeEditGeometry: repairGeometry,
+      routing: capture?.routes && capture };
     if (!compareRows || !capture?.routes) return result;
     // These are the finished routes, including any accepted bypass. The
     // proposal search has already measured every pair of paths.
     const { crossings, bends, routes } = capture;
     const paths = [...routes.values()];
-    return { ...result, crossings, bends, routing: capture, distance: paths.reduce((sum, route) => sum + route.length, 0),
+    return { ...result, crossings, bends, distance: paths.reduce((sum, route) => sum + route.length, 0),
       budget: routeBudgetMetrics({ routedRelations: paths }) };
 
     function bypassInkIsClear(routes, labels) {

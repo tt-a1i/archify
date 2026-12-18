@@ -1,5 +1,5 @@
 import { anchor, polylinePath, polylineSegments as segmentsOf, segmentIntersectsRect, segmentRectClearanceWithin } from '../shared/geometry.mjs';
-import { diagramAreaTop, layout, stageX } from './dataflow-layout.mjs';
+import { captionRail, diagramAreaTop, layout, stageGap } from './dataflow-layout.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 
 export function bypassRail(start, end, side) {
@@ -123,22 +123,82 @@ export function* verticalReturnPlans({ nodes, flows }, routes, retryPairs, outsi
   if (!retryPairs) yield { verticalPairs };
 }
 
-const linked = (flows, a, b) => flows.some(({ from, to }) =>
-  (a.id === from && b.id === to) || (b.id === from && a.id === to));
+const linked = (flows, a, b, directed = false) => flows.some(({ from, to }) =>
+  (a.id === from && b.id === to) || (!directed && b.id === from && a.id === to));
+
+function oppositeDiagonal(a, b, peers, boxes, flows, directed) {
+  return peers.find(other => {
+    const c = boxes.get(other.from), d = boxes.get(other.to);
+    return c.stage === b.stage - Math.sign(b.stage - a.stage) && d.stage === b.stage && c.row === b.row && d.row === a.row
+      && linked(flows, a, d, directed) && linked(flows, c, b, directed);
+  });
+}
+
+// In an interior K2,2 either pair can become the diagonals after row
+// ordering. Consider the entire square, independent of the initial order.
+export function interiorFan({ boxes, crossedFlows }, { stages, flows }) {
+  if (crossedFlows.size !== 2) return;
+  const [[flow, peers]] = crossedFlows;
+  const a = boxes.get(flow.from), b = boxes.get(flow.to);
+  if (!a.stage || b.stage === stages.length - 1 || b.stage !== a.stage + 1 || Math.abs(a.row - b.row) !== 1) return;
+  const other = oppositeDiagonal(a, b, peers, boxes, flows, true);
+  if (!other) return;
+  const fan = flows.filter(f => (f.from === flow.from || f.from === other.from)
+    && (f.to === flow.to || f.to === other.to));
+  if (fan.length === 4) return fan;
+}
+
+// At either end of the pipeline, take one diagonal around the free
+// outer face and reserve the gap for the other one.
+export function terminalChannel({ boxes, crossedFlows, routes }, { stages, flows }) {
+  if (crossedFlows.size !== 2 || flows.some(hasPinnedFlowGeometry)) return;
+  const busy = (id, side) => [...routes].some(([flow, { sides }]) =>
+    (flow.from === id && sides.fromSide === side) || (flow.to === id && sides.toSide === side));
+  let initial;
+  for (const [flow, peers] of crossedFlows) {
+    const a = boxes.get(flow.from), b = boxes.get(flow.to);
+    const span = b.stage - a.stage;
+    if (Math.abs(span) !== 1 || Math.abs(a.row - b.row) !== 1) continue;
+    const inner = oppositeDiagonal(a, b, peers, boxes, flows, true);
+    if (!inner) continue;
+    if (a.row === 0 && b.row === 1 && b.stage === (span > 0 ? stages.length - 1 : 0)) {
+      const toSide = span > 0 ? 'right' : 'left';
+      if (!busy(a.id, 'top') && !busy(b.id, toSide)) return { flow, inner, sides: { fromSide: 'top', toSide } };
+    }
+    if (a.stage !== 0 || busy(a.id, 'left')) continue;
+    const toSide = a.row > b.row ? 'top' : 'bottom';
+    if (busy(b.id, toSide)) continue;
+    // A branch continuing into the spare row can leave beside the
+    // incoming arrow, saving the turn spent on the outside approach.
+    const onward = flows.find(other => {
+      if (other.from !== b.id || routes.get(other)?.bends !== 2) return false;
+      const next = boxes.get(other.to);
+      return next.stage === b.stage + 1 && next.row - b.row === b.row - a.row;
+    });
+    const option = { flow, inner, sides: { fromSide: 'left', toSide }, onward };
+    if (onward) return option;
+    if (!initial || toSide === 'top') initial = option;
+  }
+  return initial;
+}
 
 // When both inputs feed both outputs, swapping rows simply moves the
 // crossing. Keep the straight connections and move the longer diagonal
-// into the gap between the rows. Independent pairs can still reorder.
+// into the gap between the rows. A diagonal skipping a stage can instead
+// pass around the aligned destination and enter the other from outside.
 export function crossingChannel({ rowPlan, boxes, routes }, previous) {
   if (!rowPlan) return;
   for (const [flow, peers] of rowPlan.crossedFlows) {
-    if (routes.get(flow).bends < 4 || previous?.has(flow)) continue;
+    if (previous?.has(flow)) continue;
     const a = boxes.get(flow.from), b = boxes.get(flow.to);
-    if (Math.abs(a.stage - b.stage) !== 1 || Math.abs(a.row - b.row) !== 1) continue;
-    const opposite = peers.some(other => {
-      const c = boxes.get(other.from), d = boxes.get(other.to);
-      return c.stage === a.stage && d.stage === b.stage && c.row === b.row && d.row === a.row
-        && linked(rowPlan.flows, a, d) && linked(rowPlan.flows, c, b);
+    const span = b.stage - a.stage;
+    const skip = Math.abs(span) > 1;
+    if (!span || Math.abs(a.row - b.row) !== 1 || (!skip && routes.get(flow).bends < 4)) continue;
+    // A return loop has its own shorter bypass. For a skip both
+    // producers must actually feed both destinations.
+    const opposite = oppositeDiagonal(a, b, peers, boxes, rowPlan.flows, skip);
+    if (opposite && skip) return new Map(previous).set(flow, {
+      fromSide: a.row < b.row ? 'top' : 'bottom', toSide: span > 0 ? 'right' : 'left',
     });
     if (opposite) return new Map(previous).set(flow, a.row < b.row
       ? { fromSide: 'bottom', toSide: 'top' } : { fromSide: 'top', toSide: 'bottom' });
@@ -147,11 +207,11 @@ export function crossingChannel({ rowPlan, boxes, routes }, previous) {
 
 // Free the horizontal faces displaced by a diagonal between busy rows.
 // First restore four-turn bridges, then make room for detached captions.
-export function interRowChannels(dataflow, routes, detached, previous) {
+export function interRowChannels(dataflow, { routes, crossedFlows }, { detached, previous, stageOnly } = {}) {
   const nodes = new Map(dataflow.nodes.map(node => [node.id, node]));
   const horizontal = new Map();
   const reserved = new Set();
-  const key = (node, other) => node.id + '\0' + other.stage;
+  const key = (node, other) => node.id + '\0' + (stageOnly ? other.stage : Math.sign(other.stage - node.stage));
   const gap = (a, b) => Math.min(a.stage, b.stage) + '/' + Math.min(a.row, b.row);
   for (const [flow, route] of routes) {
     const a = nodes.get(flow.from), b = nodes.get(flow.to);
@@ -162,7 +222,11 @@ export function interRowChannels(dataflow, routes, detached, previous) {
     reserved.add(flow.from + '\0' + route.sides.fromSide);
     reserved.add(flow.to + '\0' + route.sides.toSide);
     if (hasPinnedFlowGeometry(flow)) continue;
-    if (a.row !== b.row || Math.abs(a.stage - b.stage) !== 1) continue;
+    if (a.row !== b.row || a.stage === b.stage) continue;
+    // A long bridge shares its facing ports with adjacent diagonals.
+    // Only repair sibling crossings here. Other conflicts need the row search.
+    if (Math.abs(a.stage - b.stage) > 1 && (route.bends < 4
+      || !crossedFlows.get(flow)?.every(peer => peer.from === flow.from || peer.to === flow.to))) continue;
     if (detached && !detached.has(flow)) continue;
     for (const id of [key(a, b), key(b, a)]) horizontal.set(id, Math.max(horizontal.get(id) ?? 0, route.bends));
   }
@@ -196,6 +260,7 @@ export function separateChannelEnds(channels, nodes, ports, spacing) {
   for (const [flow, { fromSide, toSide }] of channels) {
     const a = nodes.get(flow.from), b = nodes.get(flow.to);
     for (const [field, node, other, side] of [['from', a, b, fromSide], ['to', b, a, toSide]]) {
+      if (side === 'left' || side === 'right') continue;
       const key = node.stage + '/' + Math.min(a.row, b.row);
       if (!ends.has(key)) ends.set(key, []);
       ends.get(key).push({ flow, field, node, other, side });
@@ -235,7 +300,7 @@ export function reserveBypasses(flows, nodes, sides, flowSides) {
       const points = [start, [start[0], y], [end[0], y], end];
       if (occupied(from.id, side) || occupied(to.id, side) || y < diagramAreaTop
         || across.some(n => segmentsOf(points).some((s, i) =>
-          !(n === from && i === 0 || n === to && i === 2) && segmentIntersectsRect(s, n, 8)))) return null;
+          !(n === from && i === 0 || n === to && i === 2) && segmentIntersectsRect(s, n, layout.trackGap)))) return null;
       const cost = across.filter(n => top ? n.cy < from.cy : n.cy > from.cy).length;
       return { side, cost };
     }).filter(Boolean).sort((a, b) => a.cost - b.cost);
@@ -343,7 +408,7 @@ export function separateElbows(routable, nodes, pathFor, pathCache, { clearance 
   }
   function spread(busy) {
     if (busy.length < 2 || busy.length > 4) return;
-    const mid = stageX(busy[0].stage) + layout.colGap / 2;
+    const { center: mid, left, right } = stageGap(busy[0].stage);
     const center = compact ? Math.round(mid) : mid;
     busy.sort((a, b) => a.rank - b.rank);
     // A third elbow can meet the fan at the same height from the
@@ -360,9 +425,9 @@ export function separateElbows(routable, nodes, pathFor, pathCache, { clearance 
           && linked(routable, b.west, other.east)) busy.push(other);
       }
     }
-    const pitch = Math.min(compact ? 8 : 14, (layout.colGap - layout.stageW - 16) / (busy.length - 1));
+    const pitch = Math.min(compact ? 8 : 14, (right - left - 16) / (busy.length - 1));
     busy.forEach(({ flow, points: [start, , , end] }, i) => {
-      const x = center + (i - (busy.length - 1) / 2) * pitch;
+      const x = captionRail(flow, busy[0].stage) ?? center + (i - (busy.length - 1) / 2) * pitch;
       if (Math.min(Math.abs(x - start[0]), Math.abs(x - end[0])) < 16) return;
       const points = [start, [x, start[1]], [x, end[1]], end];
       pathCache.set(flow, { points, d: polylinePath(points) });

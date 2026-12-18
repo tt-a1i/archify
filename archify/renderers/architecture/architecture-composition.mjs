@@ -550,7 +550,9 @@ export function createArchitectureComposition({
     return { routes, labels: placed, titles, viewBox, boxes, protectedEndpoints, arrowheads };
   }
 
-  function finishAutomaticLabels(scene, repairFixedCanvas = false, { canMove, sideOnly = false, requiresSlot, enforceSlot = false } = {}) {
+  function finishAutomaticLabels(scene, repairFixedCanvas = false, {
+    canMove, preferredPositions, sideOnly = false, requiresSlot, enforceSlot = false,
+  } = {}) {
     if ((!auto && !canMove) || !scene.labels.length) return scene;
     // A standard diagram with authored layout and canvas keeps its default
     // label, so a collision still reaches the placement diagnostic.
@@ -567,7 +569,7 @@ export function createArchitectureComposition({
     const allowsGapPlacement = facingGapLabelPlacement(scene.routes, scene.labels, scene.boxes);
     const labels = placeAutomaticLabels({
       ...scene,
-      canMove,
+      canMove, preferredPositions,
       allowsPlacement: requiresSlot
         ? rect => requiresSlot(rect) && (!allowsGapPlacement || allowsGapPlacement(rect))
         : allowsGapPlacement,
