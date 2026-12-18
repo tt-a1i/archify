@@ -6,7 +6,7 @@ import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
 import { minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import {
   callerRanks, columnRanks, compactRanks, entryLaneRanks, feedbackRanks, flowFrameRanks,
-  foldedPathRanks, forwardForkRanks, frameEntryRanks, layeredGraph, layeredRanks, packedFrameRanks, serviceRowRanks, sharedSinkRanks,
+  foldedPathRanks, forwardForkRanks, layeredGraph, layeredRanks, packedFrameRanks, serviceRowRanks, sharedSinkRanks,
   sourceFrameRanks, splitPairRanks, throughFrameRanks,
 } from './component-ranks.mjs';
 import { placeDependencies } from './dependency-columns.mjs';
@@ -178,7 +178,7 @@ export function layeredPlans(arch, { landscape = false } = {}) {
       || arch.components.length < 5 || arch.components.length > 40
       || !(arch.connections?.length >= (landscape ? arch.components.length - 1 : 8)) || arch.connections.length > 64) return [];
   const offsets = arch.connections.some(hasAuthoredLabelPlacement);
-  const { graph, connections, entry: frameEntry } = layeredGraph(arch, { offsets });
+  const { graph, connections, entryPlans } = layeredGraph(arch, { offsets });
   if (!graph || (landscape && graph.nested)) return [];
   const fan = !landscape && !offsets && fanColumns(graph);
   const naturalWidth = tierWidth(arch.components);
@@ -270,11 +270,10 @@ export function layeredPlans(arch, { landscape = false } = {}) {
   const entry = graph.links.filter(({ a, b }) => a.source && !a.frame && !b.frame && b.out.some(n => n.frame))
     .sort((u, v) => u.b.out.length - v.b.out.length || v.main - u.main)[0];
   const canMix = !offsets && !graph.nested;
-  if (canMix && arch.boundaries?.length > 1) {
+  if (entryPlans) {
     // When every tier has a frame, its rim already provides clearance.
     const pitch = graph.nodes.every(n => n.frame) ? compactPitch : 64;
-    for (const [name, ranks, options] of frameEntryRanks(graph, frameEntry)) {
-      if (!ranks) continue;
+    for (const [name, ranks, options] of entryPlans) {
       const alternateWidth = ranks.some(row => row.length === 5) ? minimumTierWidth : compactWidth;
       add(name, options?.pitch ?? pitch, () => ranks, { compact: true, alternateWidth, ...options });
     }
