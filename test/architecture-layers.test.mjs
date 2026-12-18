@@ -838,15 +838,20 @@ async function compactEntry(t, groups, links) {
       : polylineSegments(points).every(s => !segmentIntersectsRect(s, frame));
     assert.ok(clear, from + ' to ' + to + ' crosses ' + frame.label);
   }
-  // Change the opaque ids independently of visible text and declaration order.
-  const ids = new Map(components.map(({ id }, i) => [id, 'node' + (components.length - i)]));
+  await assertOpaqueIdInvariance(t, groups, links, first);
+  return first;
+}
+
+// Change the opaque ids independently of visible text and declaration order.
+async function assertOpaqueIdInvariance(t, groups, links, first) {
+  const { components, connections, boundaries, viewBox } = first;
+  const ids = new Map(components.map(({ id }, i) => [id, 'node' + String(components.length - i).padStart(2, '0')]));
   const renamed = await layout(t, groups, links, ['Request'], id => ids.get(id));
   assert.deepEqual(renamed.viewBox, viewBox);
   assert.deepEqual(renamed.components, components.map(c => ({ ...c, id: ids.get(c.id) })));
   assert.deepEqual(renamed.boundaries, boundaries.map(b => ({ ...b, wraps: b.wraps.map(id => ids.get(id)) })));
   assert.deepEqual(renamed.labels, first.labels);
   assert.deepEqual(renamed.connections, connections.map(e => ({ ...e, from: ids.get(e.from), to: ids.get(e.to) })));
-  return first;
 }
 
 function assertForwardPath(cards, path) {
@@ -858,18 +863,20 @@ function assertForwardPath(cards, path) {
 
 test('independent source frames share the approach to a service tier and leave space for loose sinks', async t => {
   const main = { variant: 'emphasis' };
-  const { cards, connections, boundaries: [clients, services, stores, inputs] } = await compactEntry(t, [
+  const groups = [
     ['frontend', ['portal', 'viewer', 'stream', 'detail'], 'Clients'],
     ['backend', ['gateway', 'search', 'render', 'import'], 'Services'],
     ['database', ['cache', 'index'], 'Stores'], ['external', ['catalog', 'feed'], 'Inputs'],
     ['external', ['preview']],
-  ], [
+  ];
+  const links = [
     ['portal', 'viewer', main], ['portal', 'stream', main], ['viewer', 'detail'],
     ['viewer', 'gateway'], ['stream', 'gateway', main], ['detail', 'gateway'],
     ['gateway', 'render'], ['render', 'preview'], ['gateway', 'search', main],
     ['catalog', 'search'], ['feed', 'import'], ['import', 'cache'],
     ['search', 'index'], ['search', 'cache', main],
-  ]);
+  ];
+  const { cards, connections, boundaries: [clients, services, stores, inputs] } = await compactEntry(t, groups, links);
   assert.ok(inputs.y < clients.y + clients.height && clients.y < inputs.y + inputs.height);
   assert.ok(inputs.y + inputs.height <= services.y);
   for (const { from, points } of connections) {
@@ -879,6 +886,13 @@ test('independent source frames share the approach to a service tier and leave s
   }
   assert.ok(cards.preview.y >= stores.y && cards.preview.y + cards.preview.height <= stores.y + stores.height);
   assertForwardPath(cards, ['portal', 'stream', 'gateway', 'search', 'cache']);
+
+  const mixed = await layout(t, [...groups, ['external', ['upload']]], [...links, ['upload', 'import']], ['Request']);
+  assert.equal(new Set(mixed.components.map(c => c.y + c.height / 2)).size, 4, mixed.viewBox.join(' × '));
+  assertNoCrossings(mixed.connections);
+  assert.equal(mixed.cards.upload.y, mixed.cards.feed.y);
+  assert.ok(mixed.cards.upload.y < mixed.cards.import.y);
+  assert.equal(mixed.cards.preview.y, mixed.cards.cache.y);
 });
 
 test('a highlighted fork keeps its entry on the left and the publishing path facing its destinations', async t => {
@@ -986,6 +1000,40 @@ test('a terminal fan faces its writer even when the writer feeds back into anoth
   for (const { points } of connections.slice(-sinks.length)) {
     assert.ok(points.length <= 4 && points.every(([, y]) => y <= frame.y + frame.height));
   }
+});
+
+test('tied terminal frames leave a compact row for the writer with a return', async t => {
+  const main = { variant: 'emphasis' };
+  // Declare the first fan first, but let the second sort ahead of it by ID.
+  const first = ['z0', 'z1', 'z2'], second = ['a0', 'a1', 'a2'];
+  const { cards, connections, viewBox, boundaries: [branch, terminal] } = await layout(t, [
+    ['backend', ['user', 'first', 'second', 'record'], undefined, ''],
+    ['external', first, 'First destinations', ''], ['external', second, 'Second destinations', ''],
+  ], [
+    ['user', 'first', main], ['first', 'second', main], ['second', 'record', main], ['record', 'second'],
+    ...first.map(id => ['first', id]), ...second.map(id => ['second', id]),
+  ], ['Records'], id => id === 'record' ? 'db' : id);
+  assert.ok(terminal.y > branch.y + branch.height, viewBox.join(' × '));
+  assert.ok(first.every(id => cards[id].x === cards.z0.x));
+  assert.ok(second.every(id => cards[id].y === cards.a0.y && cards[id].y > cards.second.y));
+  assertNoCrossings(connections);
+});
+
+test('an infeasible terminal row keeps the fallback layout stable under opaque ID changes', async t => {
+  const main = { variant: 'emphasis' };
+  const steps = Array.from({ length: 10 }, (_, i) => 'p' + i);
+  const path = ['client', ...steps, 'store'];
+  const sinks = ['d0', 'd1', 'd2'];
+  const groups = [
+    ['frontend', ['client']], ['backend', steps], ['database', ['store'], 'Records'],
+    ['external', sinks, 'Destinations'],
+  ];
+  const links = [
+    ...path.slice(1).map((id, i) => [path[i], id, main]), ['store', 'p5'],
+    ...sinks.map(id => ['p9', id]),
+  ];
+  const original = await layout(t, groups, links, ['Request']);
+  await assertOpaqueIdInvariance(t, groups, links, original);
 });
 
 test('a framed pipeline stays in order when its last stage fans out and writes back to a shared store', async t => {

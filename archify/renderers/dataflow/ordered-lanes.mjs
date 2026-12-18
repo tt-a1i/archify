@@ -187,7 +187,8 @@ function centeredGrid({ nodes, stages, flows }, { boxes }) {
     const axis = ranks.get(hub);
     const slots = group.map(f => ranks.get(f.to)).sort((a, b) => Math.abs(a - axis) - Math.abs(b - axis) || a - b);
     const cost = f => f.variant === 'emphasis' ? 0 : flowLabelSize(f).width;
-    group.sort((a, b) => cost(a) - cost(b) || compare(boxes.get(a.to).label, boxes.get(b.to).label));
+    group.sort((a, b) => cost(a) - cost(b) || compare(boxes.get(a.to).label, boxes.get(b.to).label)
+      || compareFlows(a, b));
     group.forEach((flow, i) => {
       ranks.set(flow.to, slots[i]);
       const dy = slots[i] - axis;
