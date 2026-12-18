@@ -55,15 +55,17 @@ function inferType(filePath, relativeParts) {
 
 function collectEntries(rootDir) {
   if (!fs.existsSync(rootDir)) return [];
-  const flat = DIAGRAM_TYPES.filter((type) => !onlyType || type === onlyType).flatMap((type) => {
-    const folder = path.join(rootDir, type);
-    return fs.existsSync(folder) && fs.statSync(folder).isDirectory()
-      ? fs.readdirSync(folder).filter((file) => file.endsWith('.json')).sort()
-        .map((file) => ({ type, name: file.slice(0, -5), file: path.join(folder, file) }))
-      : [];
-  });
-  if (flat.length) return flat;
-  const nested = [];
+  const entries = [];
+  const usedNames = new Map();
+  const reserveName = (type, baseName, relPosix) => {
+    const key = `${type}/${baseName}`;
+    if (!usedNames.has(key)) {
+      usedNames.set(key, relPosix);
+      return baseName;
+    }
+    const digest = crypto.createHash('sha256').update(relPosix).digest('hex').slice(0, 8);
+    return `${baseName}--${digest}`;
+  };
   const walk = (dir) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       const full = path.join(dir, entry.name);
@@ -73,14 +75,23 @@ function collectEntries(rootDir) {
       }
       if (!entry.name.endsWith('.json') || entry.name === 'index.json') continue;
       const rel = path.relative(rootDir, full).split(path.sep);
-      const type = inferType(full, rel);
+      const isFlat = rel.length === 2 && DIAGRAM_TYPES.includes(rel[0]);
+      const type = isFlat ? rel[0] : inferType(full, rel);
       if (!type || (onlyType && type !== onlyType)) continue;
-      const name = rel.join('__').slice(0, -5).replace(/[^a-zA-Z0-9._-]+/g, '_');
-      nested.push({ type, name, file: full });
+      const relPosix = rel.join('/');
+      let name;
+      if (isFlat) {
+        name = reserveName(type, entry.name.slice(0, -5), relPosix);
+      } else {
+        const sanitized = rel.join('__').slice(0, -5).replace(/[^a-zA-Z0-9._-]+/g, '_');
+        const digest = crypto.createHash('sha256').update(relPosix).digest('hex').slice(0, 8);
+        name = reserveName(type, `${sanitized}--${digest}`, relPosix);
+      }
+      entries.push({ type, name, file: full });
     }
   };
   walk(rootDir);
-  return nested;
+  return entries;
 }
 
 const entries = collectEntries(bench);

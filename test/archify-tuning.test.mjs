@@ -311,19 +311,26 @@ test('tuning: replay records missing and incomplete SVG failures and continues i
   assert.equal(receipt.results.find((item) => item.name === 'good').head.ok, true);
 });
 
-test('tuning: replay supports nested cohorts and --strip-evidence marks layout-only receipts', (t) => {
+test('tuning: replay supports mixed flat and colliding nested cohorts with --strip-evidence', (t) => {
   const root = temporary(t);
   const bench = path.join(root, 'bench');
-  const nested = path.join(bench, 'DEV2/round05/demo');
-  fs.mkdirSync(nested, { recursive: true });
-  const rawDraft = {
+  const flatDir = path.join(bench, 'workflow');
+  const nestedA = path.join(bench, 'DEV2/登录');
+  const nestedB = path.join(bench, 'DEV2/注册');
+  fs.mkdirSync(flatDir, { recursive: true });
+  fs.mkdirSync(nestedA, { recursive: true });
+  fs.mkdirSync(nestedB, { recursive: true });
+  const makeDraft = (title) => ({
     diagram_type: 'workflow',
-    meta: { title: 'Demo', repository: { url: 'https://example.com/demo.git', revision: '1'.repeat(40) } },
+    meta: { title, repository: { url: 'https://example.com/demo.git', revision: '1'.repeat(40) } },
     nodes: [{ id: 'a', sources: [{ path: 'src/a.js', line: 1 }] }, { id: 'b' }],
     edges: [{ from: 'a', to: 'b', citations: [{ path: 'src/a.js', line: 2 }] }],
-  };
-  const draftPath = path.join(nested, 'sample.json');
-  fs.writeFileSync(draftPath, JSON.stringify(rawDraft));
+  });
+  fs.writeFileSync(path.join(flatDir, 'current.json'), JSON.stringify(makeDraft('Current')));
+  const draftAPath = path.join(nestedA, 'workflow.json');
+  const draftBPath = path.join(nestedB, 'workflow.json');
+  fs.writeFileSync(draftAPath, JSON.stringify(makeDraft('Login')));
+  fs.writeFileSync(draftBPath, JSON.stringify(makeDraft('Signup')));
   for (const side of ['base', 'head']) {
     const tree = path.join(root, side);
     fs.mkdirSync(path.join(tree, 'bin'), { recursive: true });
@@ -334,7 +341,7 @@ if (doc.meta?.repository || doc.nodes?.some(n => n.sources) || doc.edges?.some(e
   console.error('- [repository-evidence/repository-required] unstripped evidence');
   process.exit(1);
 }
-fs.writeFileSync(process.argv[5], '<svg role="img" viewBox="0 0 20 20"><text x="1">OK</text></svg>');
+fs.writeFileSync(process.argv[5], \`<svg role="img" viewBox="0 0 20 20"><text x="1">\${doc.meta.title}</text></svg>\`);
 `;
     fs.writeFileSync(path.join(tree, 'bin/archify.mjs'), renderer);
   }
@@ -345,11 +352,21 @@ fs.writeFileSync(process.argv[5], '<svg role="img" viewBox="0 0 20 20"><text x="
   const receipt = JSON.parse(fs.readFileSync(path.join(out, 'replay.json'), 'utf8'));
   assert.equal(receipt.evidenceStripped, true);
   assert.equal(receipt.provenance.evidenceStripped, true);
-  assert.equal(receipt.results.length, 1);
-  assert.equal(receipt.results[0].type, 'workflow');
-  assert.equal(receipt.results[0].base.ok, true);
-  assert.equal(receipt.results[0].head.ok, true);
-  assert.ok(JSON.parse(fs.readFileSync(draftPath, 'utf8')).edges[0].citations, 'original bench file stays untouched');
+  assert.equal(receipt.results.length, 3, 'both flat and nested cohorts are replayed');
+  assert.equal(new Set(receipt.results.map((r) => r.name)).size, 3, 'colliding CJK nested paths keep distinct artifact names');
+  assert.ok(receipt.results.some((r) => r.name === 'current'), 'legacy flat name is preserved');
+  for (const r of receipt.results) {
+    assert.equal(r.type, 'workflow');
+    assert.equal(r.base.ok, true);
+    assert.equal(r.head.ok, true);
+  }
+  const renderedTitles = receipt.results.map((r) => fs.readFileSync(path.join(out, 'head/workflow', `${r.name}.html`), 'utf8')).sort();
+  assert.deepEqual(renderedTitles, [
+    '<svg role="img" viewBox="0 0 20 20"><text x="1">Current</text></svg>',
+    '<svg role="img" viewBox="0 0 20 20"><text x="1">Login</text></svg>',
+    '<svg role="img" viewBox="0 0 20 20"><text x="1">Signup</text></svg>',
+  ]);
+  assert.ok(JSON.parse(fs.readFileSync(draftAPath, 'utf8')).edges[0].citations, 'original bench file stays untouched');
   assert.ok(!fs.existsSync(path.join(out, '.staged-inputs')), 'temporary stripped inputs are cleaned up');
 });
 
