@@ -305,7 +305,8 @@ test('standalone view names unresolved internal imports and the next step in bot
   for(const [locale,title,next] of [['en','Unresolved internal imports','analyze that directory'],['zh-CN','未解析的内部导入','分析该目录']]){
     const result=spawnSync(process.execPath,[cli,'code-analysis','prepare',root,'--language','py','--out',path.join(dir,locale),'--locale',locale],{encoding:'utf8'});
     assert.equal(result.status,0,result.stdout);
-    await send('Page.navigate',{url:pathToFileURL(JSON.parse(result.stdout).html).href});
+    const loaded=browser.cdp.waitFor('Page.loadEventFired',session);
+    await send('Page.navigate',{url:pathToFileURL(JSON.parse(result.stdout).html).href});await loaded;
     const text=await run(`new Promise((resolve, reject) => {
       const deadline = Date.now() + 4000;
       (function poll() {

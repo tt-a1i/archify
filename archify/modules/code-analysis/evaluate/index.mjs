@@ -176,7 +176,8 @@ function subjectFiles(finding, moduleFiles) {
   if (typeof subject?.file === 'string') return [subject.file];
   // A boundary or internal-leak finding is about the imports it cites: both ends of each.
   if (subject?.boundary || finding.code === 'coupling/internal-leak') return (finding.evidence?.imports || []).flatMap((i) => [i.file, i.to]);
-  if (finding.code === 'coupling/low-resolution') return (finding.evidence?.imports || []).map((i) => i.file);
+  // Unresolved imports: the importing files and the files whose names made them suspect.
+  if (finding.code === 'coupling/low-resolution') return [...(finding.evidence?.imports || []).map((i) => i.file), ...(finding.evidence?.providers || [])];
   const modules = Array.isArray(subject?.modules) ? subject.modules : typeof subject?.module === 'string' ? [subject.module] : [];
   return modules.flatMap((id) => moduleFiles.get(id) || []);
 }
