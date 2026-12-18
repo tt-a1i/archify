@@ -11,12 +11,18 @@ const productionSourceRoots = [
   'archify/delta',
   'archify/migrations',
   'archify/recipes',
-  'archify/renderers',
+  'archify/renderers/shared',
   'archify/scripts',
   'integrations/deepseek-harness/lib',
   'integrations/deepseek-harness/scripts',
   'scripts',
 ];
+const rendererEntrypointPattern = /^archify\/renderers\/(?:[^/]+\/)+render-[^/]+\.(?:mjs|js)$/u;
+const rendererPathBoundarySignal = /(?:['"](?:node:)?(?:fs|path|os|url|child_process)(?:\/(?:promises|posix|win32))?['"]|\b(?:fileURLToPath|process\.cwd)\s*\(|(?:path-semantics|output-path|atomic-output|portable-path|owned-temp-directory|repository-evidence|repository-location|artifact-stages|cli)\.mjs['"])/u;
+
+function isProtectedRendererCaller(relativePath, source) {
+  return rendererEntrypointPattern.test(relativePath) || rendererPathBoundarySignal.test(source);
+}
 
 function productionSources(relativeRoot) {
   const absoluteRoot = path.join(repositoryRoot, relativeRoot);
@@ -28,7 +34,15 @@ function productionSources(relativeRoot) {
   });
 }
 
-const protectedCallers = productionSourceRoots.flatMap(productionSources).sort();
+function rendererPathCallers() {
+  return productionSources('archify/renderers').filter((relativePath) => {
+    if (relativePath.startsWith('archify/renderers/shared/')) return false;
+    const source = fs.readFileSync(path.join(repositoryRoot, relativePath), 'utf8');
+    return isProtectedRendererCaller(relativePath, source);
+  });
+}
+
+const protectedCallers = [...productionSourceRoots.flatMap(productionSources), ...rendererPathCallers()].sort();
 
 const exemption = /path-contract-allow:\s*(?:git-path|portable-logical-path|url-path|lexical-capability)\s+--\s+\S/u;
 const exemptionMarker = /path-contract-allow:/u;
@@ -162,6 +176,39 @@ test('path-boundary detector permits explicit logical-path and lexical-capabilit
   ].join('\n'));
 
   assert.deepEqual(violations, []);
+});
+
+test('renderer caller scope protects IO/path modules while excluding pure layout helpers', () => {
+  assert.equal(
+    isProtectedRendererCaller(
+      'archify/renderers/architecture/component-ranks.mjs',
+      'export function mainChain(start, edges) { const path = [start]; return path.includes(start); }',
+    ),
+    false,
+  );
+  assert.equal(
+    isProtectedRendererCaller(
+      'archify/renderers/architecture/render-architecture.mjs',
+      'export function render() { return ""; }',
+    ),
+    true,
+  );
+  assert.equal(
+    isProtectedRendererCaller(
+      'archify/renderers/architecture/custom-io-helper.mjs',
+      "import path from 'node:path';\nexport const same = (a, b) => path.resolve(a) === path.resolve(b);",
+    ),
+    true,
+  );
+  assert.equal(
+    isProtectedRendererCaller(
+      'archify/renderers/workflow/export-helper.mjs',
+      "import { resolveOutputPath } from '../shared/output-path.mjs';\nexport const check = (p, root) => p.startsWith(root);",
+    ),
+    true,
+  );
+  assert.ok(protectedCallers.includes('archify/renderers/architecture/render-architecture.mjs'));
+  assert.ok(protectedCallers.includes('archify/renderers/shared/output-path.mjs'));
 });
 
 test('production callers do not implement native path identity or containment with strings', () => {
