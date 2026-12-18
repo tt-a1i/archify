@@ -28,7 +28,8 @@ async function layout(t, groups, links, labels = ['Read status', 'Write events',
   const spec = {
     schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
     meta: { title: 'Services', output: 'chart.html', quality_profile: 'showcase' },
-    components: groups.flatMap(([type, ids]) => ids.map(id => ({ id: alias(id), type, label: id.toUpperCase(), sublabel: 'Read data' }))),
+    components: groups.flatMap(([type, ids, , sublabel = 'Read data']) =>
+      ids.map(id => ({ id: alias(id), type, label: id.toUpperCase(), sublabel }))),
     boundaries: groups.filter(([, , label]) => label).map(([, wraps, label]) => ({ kind: 'region', label, wraps: wraps.map(alias) })),
     connections: links.map(([from, to], i) => ({ from: alias(from), to: alias(to), label: labels[i % labels.length] })),
   };
@@ -580,8 +581,8 @@ async function layoutInOrders(t, groups, links, { shuffle = false, crossings = 0
   const orders = [items => [...items].reverse()];
   if (shuffle) orders.push(items => [...items.filter((_, i) => i % 2), ...items.filter((_, i) => !(i % 2))]);
   for (const order of orders) {
-    const reordered = await layout(t, order(groups).map(([type, ids, frame]) =>
-      [type, order(ids), frame]), order(links), ['Request']);
+    const reordered = await layout(t, order(groups).map(([type, ids, ...rest]) =>
+      [type, order(ids), ...rest]), order(links), ['Request']);
     assert.deepEqual(reordered.viewBox, first.viewBox);
     assert.deepEqual(reordered.cards, first.cards);
     assert.deepEqual(reordered.connections, order(first.connections));
@@ -854,6 +855,94 @@ function assertForwardPath(cards, path) {
     assert.ok(a.y < b.y || (a.y === b.y && a.x < b.x), a.id + ' to ' + b.id);
   }
 }
+
+test('a shared side service and settings source fit beside a multi-row processing frame', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, components } = await compactEntry(t, [
+    ['external', ['user', 'open']], ['frontend', ['editor'], 'Settings'], ['database', ['config']],
+    ['frontend', ['icon'], 'Icon service'],
+    ['backend', ['start', 'stream_reader', 'select', 'parse', 'binary', 'draw', 'error'], 'Processing', 'File metadata · Type'],
+  ], [
+    ['user', 'open', main], ['open', 'start', main], ['open', 'icon'],
+    ['editor', 'config'], ['config', 'start'], ['config', 'icon'],
+    ['start', 'stream_reader', main], ['stream_reader', 'select', main], ['select', 'parse', main],
+    ['select', 'binary'], ['select', 'error'], ['parse', 'draw', main], ['binary', 'draw'],
+    ['parse', 'error'], ['draw', 'open'],
+  ]);
+  assertForwardPath(cards, ['user', 'open', 'start', 'stream_reader', 'select', 'parse', 'draw']);
+  assert.ok(components.every(c => c.height === cards.user.height));
+});
+
+test('callers sharing an event stream stay together above the service that answers them', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, connections, components, boundaries: [service], viewBox } = await layout(t, [
+    ['frontend', ['shell', 'desk']], ['backend', ['api', 'check', 'events'], 'Control'],
+    ['backend', ['run', 'select', 'local', 'driver', 'box'], 'Execution', 'CSV · JSON · Plain text'],
+    ['database', ['store']], ['external', ['provider']],
+  ], [
+    ['shell', 'api', main], ['desk', 'api'], ['api', 'check'], ['check', 'events'], ['api', 'store'],
+    ['api', 'run', main], ['run', 'select', main], ['select', 'local'], ['select', 'driver', main],
+    ['driver', 'box'], ['driver', 'provider', main], ['run', 'events'], ['events', 'desk'], ['events', 'shell'],
+  ], ['Request']);
+  assert.equal(cards.desk.y, cards.shell.y);
+  assert.ok(cards.shell.y + cards.shell.height < service.y);
+  assert.ok(components.every(c => c.height === cards.shell.height && c.y >= cards.shell.y));
+  assert.ok(viewBox[1] <= readingArea.height);
+  assertNoCrossings(connections);
+  for (const { points } of connections.slice(0, 2)) assert.ok(points.every(([, y]) => y <= cards.api.y));
+});
+
+test('framed clients reach both shared handlers and their common store without a crossover', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, connections, labels, viewBox } = await layout(t, [
+    ['frontend', ['web', 'tool'], 'Clients'], ['backend', ['api', 'rpc', 'check', 'write'], 'Server'],
+    ['database', ['data']],
+  ], [
+    ['web', 'api', main], ['tool', 'rpc'], ['api', 'check'], ['rpc', 'check'],
+    ['api', 'write', main], ['rpc', 'write'], ['check', 'data'], ['write', 'data', main],
+  ]);
+  assertNoCrossings(connections);
+  assertForwardPath(cards, ['web', 'api', 'write', 'data']);
+  assert.ok(viewBox[0] <= 1440 && viewBox[1] <= readingArea.height);
+  assert.ok(labels.every((a, i) => labels.slice(i + 1).every(b => !rectsOverlap(a, b, 10))));
+});
+
+test('a terminal fan faces its writer even when the writer feeds back into another frame', async t => {
+  const main = { variant: 'emphasis' };
+  const sinks = ['local', 'shared', 'remote'];
+  const { cards, connections, boundaries: [, frame] } = await layout(t, [
+    ['frontend', ['user']], ['backend', ['scan', 'index', 'plan', 'check', 'apply']],
+    ['database', ['state', 'log'], 'Records'], ['external', sinks, 'Destinations'],
+  ], [
+    ['user', 'scan'], ['scan', 'index'], ['index', 'state'], ['user', 'plan', main],
+    ['plan', 'check', main], ['state', 'check'], ['check', 'apply', main], ['apply', 'state', main],
+    ['apply', 'log'], ...sinks.map(id => ['apply', id]),
+  ], ['Request']);
+  assertNoCrossings(connections);
+  const row = sinks.every(id => cards[id].y === cards.local.y);
+  assert.ok(row || sinks.every(id => cards[id].x === cards.local.x));
+  assertForwardPath(cards, ['user', 'plan', 'check', 'apply']);
+  for (const { points } of connections.slice(-sinks.length)) {
+    assert.ok(points.length <= 4 && points.every(([, y]) => y <= frame.y + frame.height));
+  }
+});
+
+test('a separately framed input leaves the leading fork and its continuation facing forward', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, connections, viewBox } = await layout(t, [
+    ['frontend', ['start', 'map', 'list', 'detail'], 'Workspace'],
+    ['backend', ['api', 'query', 'worker'], 'Services'], ['external', ['source'], 'Provider'],
+    ['database', ['cache', 'store'], 'Records'],
+  ], [
+    ['start', 'map', main], ['start', 'list', main], ['map', 'detail'], ['list', 'api', main],
+    ['detail', 'query'], ['api', 'cache', main], ['worker', 'cache'], ['source', 'worker'],
+    ['worker', 'store'], ['query', 'store'],
+  ], ['Request']);
+  assertNoCrossings(connections);
+  assertForwardPath(cards, ['start', 'map', 'detail', 'query']);
+  assertForwardPath(cards, ['start', 'list', 'api', 'cache']);
+  assert.ok(viewBox[1] <= readingArea.height);
+});
 
 function serviceFeedback(t, replyTo) {
   const main = { variant: 'emphasis' };
