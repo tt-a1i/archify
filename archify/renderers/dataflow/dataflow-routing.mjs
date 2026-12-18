@@ -23,6 +23,10 @@ export function createDataflowRouting({
     const separateTracks = trackMode === 'separate' || trackMode === 'compact';
     if (separateTracks) reserveBypasses(dataflow.flows, nodes, trackSides, flow => flowSides(flow, null));
     if (outside?.over) trackSides.set(outside.over, { fromSide: 'top', toSide: 'top' });
+    // The other diagonal now has the gutter to itself. Release its row
+    // channel so an in-stage transfer can keep both centre ports.
+    if (outside?.inner) trackSides.delete(outside.inner);
+    if (outside?.onward) automaticSourceSides.set(outside.onward, outside.sides.toSide);
     if (turn) {
       trackSides.delete(turn.out);
       trackSides.delete(turn.back);
@@ -65,8 +69,12 @@ export function createDataflowRouting({
           const pair = items.filter(item => exchanges.has(item.flow));
           return pair.length === 2 && exchanges.get(pair[0].flow) === pair[1].flow;
         }) : [];
-        const desired = Math.max(node.height, ...Object.values(sides)
-          .filter(items => items.some(item => item.incoming)).map(portSpan));
+        const desired = Math.max(node.height, ...Object.values(sides).map(items => {
+          if (items.some(item => item.incoming)) return portSpan(items);
+          // Five departures leave only 6.5px per interval. Give them a
+          // full track gap even without a matching join further along.
+          return items.length >= 5 ? portSpan(items, layout.trackGap) : 0;
+        }));
         const neighbours = originalBoxes.filter(other => other.id !== node.id
           && other.x < node.x + node.width + nodeGap && other.x + other.width + nodeGap > node.x);
         const limit = Math.min(rowBudget,
@@ -130,7 +138,12 @@ export function createDataflowRouting({
     function routeVia(flow, from, to, start, end) {
       if (flow.via) return flow.via;
       if (!probe && outside?.flow === flow) {
-        if (outside.inner) return outerApproach(start, end, outside.sides, RETURN_GAP);
+        if (outside.inner) {
+          const { fromSide, toSide } = outside.sides;
+          return fromSide === 'left'
+            ? outerApproach(end, start, { fromSide: toSide, toSide: fromSide }, RETURN_GAP).reverse()
+            : outerApproach(start, end, outside.sides, RETURN_GAP);
+        }
         if (outside.sides) {
           const y = Math.max(...[...nodes.values()].filter(node => (from.stage - node.stage) * (to.stage - node.stage) <= 0)
             .map(node => node.y + node.height)) + RETURN_GAP;
@@ -280,7 +293,7 @@ export function createDataflowRouting({
       // Separate their dot and arrowhead without moving unrelated ports.
       spacingFor: outside && ((a, b) => a === outside.flow || b === outside.flow ? captionSpace : portSpacing),
       orderFor(flow, end, side) {
-        if (outside?.flow === flow && outside.sides) return Infinity;
+        if (outside?.flow === flow && outside.sides && !outside.inner) return Infinity;
         if (!separateTracks || (side !== 'left' && side !== 'right')) return;
         const [node, other] = end === 'source' ? [nodes.get(flow.from), nodes.get(flow.to)]
           : [nodes.get(flow.to), nodes.get(flow.from)];

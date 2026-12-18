@@ -134,6 +134,11 @@ function preservesRouting(before, after, { outside, compareRows } = {}) {
   const stillCrossed = after.crossings > 0 && after.crossings === before.crossings;
   const obstacles = [...after.boxes.values()];
   for (const [flow, path] of after.routes) {
+    // A wrapped heading can occupy the spare row above a terminal pair.
+    if (outside?.inner && (flow === outside.flow || flow === outside.onward)) {
+      const bottom = Math.max(after.headingBottom(flow.from), after.headingBottom(flow.to));
+      if (path.points.some(([, y]) => y < bottom + 4)) return false;
+    }
     if (path.rect) {
       if (obstacles.some(rect => rectsOverlap(path.rect, rect, 4))) return false;
       obstacles.push(path.rect);
@@ -188,7 +193,7 @@ function completeScene(options, verified) {
     // the required font size, row order, or an otherwise direct route.
     const bypass = options.dataflow.nodes.some(node => node.row !== undefined)
       ? blockedReturn(before) : terminalChannel(before, options.dataflow);
-    // If the top approach fails, still try the ordinary caption gutters.
+    // If the outer approach fails, still try the ordinary caption gutters.
     for (const outside of bypass?.inner ? [bypass, undefined] : [bypass]) {
       try {
         const roomy = withLabelGutters(options.dataflow, before, outside, () =>
@@ -625,6 +630,12 @@ function compileAtRows(input, geometry, compareRows = false) {
       labelPoint, measureLabel, nodeSteps, automaticPorts,
     });
     const { renderSvg, ensureAutoLegendFits, legendEntries, legendLayout, flowLabelMask, flowMarkerId, changeReview, changeMarkers, measureStageHeader } = output;
+    if (rowBypass?.inner) {
+      capture.headingBottom = id => {
+        const index = nodes.get(id).stage;
+        return measureStageHeader(dataflow.stages[index], index).lastLineBottom;
+      };
+    }
     let nodeEditGeometry;
     const registerNodeEditGeometry = (measure) => { nodeEditGeometry = measure; };
     const validation = createDataflowValidation({

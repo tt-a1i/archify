@@ -134,20 +134,38 @@ function oppositeDiagonal(a, b, peers, boxes, flows, directed) {
   });
 }
 
-// When both producers feed both terminal outputs, the top and outer
-// faces can take one diagonal. Reserve the gap for the other one.
+// At either end of the pipeline, take one diagonal around the free
+// outer face and reserve the gap for the other one.
 export function terminalChannel({ boxes, crossedFlows, routes }, { stages, flows }) {
   if (crossedFlows.size !== 2 || flows.some(hasPinnedFlowGeometry)) return;
   const busy = (id, side) => [...routes].some(([flow, { sides }]) =>
     (flow.from === id && sides.fromSide === side) || (flow.to === id && sides.toSide === side));
+  let initial;
   for (const [flow, peers] of crossedFlows) {
     const a = boxes.get(flow.from), b = boxes.get(flow.to);
     const span = b.stage - a.stage;
-    if (a.row !== 0 || b.row !== 1 || Math.abs(span) !== 1 || b.stage !== (span > 0 ? stages.length - 1 : 0)) continue;
+    if (Math.abs(span) !== 1 || Math.abs(a.row - b.row) !== 1) continue;
     const inner = oppositeDiagonal(a, b, peers, boxes, flows, true);
-    const toSide = span > 0 ? 'right' : 'left';
-    if (inner && !busy(a.id, 'top') && !busy(b.id, toSide)) return { flow, inner, sides: { fromSide: 'top', toSide } };
+    if (!inner) continue;
+    if (a.row === 0 && b.row === 1 && b.stage === (span > 0 ? stages.length - 1 : 0)) {
+      const toSide = span > 0 ? 'right' : 'left';
+      if (!busy(a.id, 'top') && !busy(b.id, toSide)) return { flow, inner, sides: { fromSide: 'top', toSide } };
+    }
+    if (a.stage !== 0 || busy(a.id, 'left')) continue;
+    const toSide = a.row > b.row ? 'top' : 'bottom';
+    if (busy(b.id, toSide)) continue;
+    // A branch continuing into the spare row can leave beside the
+    // incoming arrow, saving the turn spent on the outside approach.
+    const onward = flows.find(other => {
+      if (other.from !== b.id || routes.get(other)?.bends !== 2) return false;
+      const next = boxes.get(other.to);
+      return next.stage === b.stage + 1 && next.row - b.row === b.row - a.row;
+    });
+    const option = { flow, inner, sides: { fromSide: 'left', toSide }, onward };
+    if (onward) return option;
+    if (!initial || toSide === 'top') initial = option;
   }
+  return initial;
 }
 
 // When both inputs feed both outputs, swapping rows simply moves the
