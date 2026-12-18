@@ -1,0 +1,10 @@
+{
+  "templateVersion": 1,
+  "repository": "tt-a1i/archify",
+  "number": 1825,
+  "author": "alipajand",
+  "title": "fix(code-analysis): resolve workspace imports through compiled package exports",
+  "mergedAt": "2026-12-18T16:53:16Z",
+  "mergeCommit": "99ca82f175e31d2fcaf8909d3b17d72e9459d479",
+  "url": "https://github.com/tt-a1i/archify/pull/1825"
+}
