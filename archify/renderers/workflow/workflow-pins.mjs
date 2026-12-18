@@ -785,6 +785,12 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
     // The inner skip and outer retry can share a card's top face.
     // Assign their ports from inside out, independent of edge IDs.
     for (const edge of layout.topTracks ?? []) pathFor(edge);
+    // Reserve the paired turns around a branch before any of the
+    // shorter drops can take the outside ports they need.
+    const branchTracks = layoutFeedback.joinProbe?.branchTracks;
+    if (branchTracks) {
+      for (const edge of workflow.edges) if (branchTracks.get(edge.from)?.to === edge.to) pathFor(edge);
+    }
     // The return needs the port between two departures on the same face.
     const innerArrivals = layoutFeedback.joinProbe?.innerArrivals;
     if (innerArrivals) {

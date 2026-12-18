@@ -413,6 +413,14 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         && incoming.get(to).length === 2 && incoming.get(to).includes(other));
       if (matches.length === 1) return matches[0].to;
     }
+    // Keep the shared output in its branch's column and the continuation
+    // beyond both of them. Nearer exits can still claim earlier columns.
+    function insertSharedBranch(fork, branch, output, join, earlier = []) {
+      beforeStep.set(join, [...earlier, branch, output]);
+      joinRanks.set(branch, { anchor: fork, offset: 1 });
+      joinRanks.set(output, { anchor: branch, offset: 0 });
+      joinRanks.set(join, { anchor: branch, offset: 1, minimum: true });
+    }
     let bottomBypass;
     if (joinProbe) {
       const candidates = [...incoming.keys()].filter(id => !spine.has(id)
@@ -428,14 +436,27 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
           beforeStep.set(fan.sources.at(-1), [fan.local]);
           joinRanks.set(fan.local, { anchor: branchParents.get(fan.local).id, offset: 0 });
         }
-        // Leave one open column before the first main-path card.
         if (fan.outer && !beforeStep.has(mainPath[0])) {
-          beforeStep.set(mainPath[0], [fan.outer]);
           const fork = branchParents.get(fan.outer).id;
+          const join = fan.sources.at(-1);
+          if (!fan.local && fan.branches.length === 1 && rowOf(fan.outer) === rowOf(fork) + 1
+              && stepIndex.get(join) === stepIndex.get(fork) + 2) {
+            // One failing step inside a diamond needs a way out. Stagger
+            // the two workers in its column and pass on opposite sides
+            // of them, leaving both downward exits open.
+            const worker = fan.sources.at(-2);
+            joinRanks.set(fan.outer, { anchor: worker, offset: 0 });
+            const tracks = joinProbe.branchTracks ??= new Map();
+            tracks.set(fork, { to: fan.outer, above: worker });
+            tracks.set(worker, { to: join, below: fan.outer });
+            continue;
+          }
+          // A longer run needs an open column before the first step.
+          beforeStep.set(mainPath[0], [fan.outer]);
           // If an earlier step can fail, the branch's input must also
           // pass above that drop, inside the longer return.
           const entry = stepIndex.get(fork) > stepIndex.get(fan.sources[0]) ? fork : undefined;
-          joinProbe.rising = { from: fan.outer, to: fan.sources.at(-1), entry };
+          joinProbe.rising = { from: fan.outer, to: join, entry };
         }
       }
 
@@ -663,10 +684,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
             .sort((a, b) => width(a) - width(b) || compareWorkflowEdges(a, b)).map(e => e.to);
           const local = terminals(step.id);
           if (output && !joinRanks.has(output) && local.length && terminals(join).length) {
-            beforeStep.set(join, [...local, ...terminals(prior.id), lower, output]);
-            joinRanks.set(lower, { anchor: step.id, offset: 1 });
-            joinRanks.set(output, { anchor: lower, offset: 0 });
-            joinRanks.set(join, { anchor: lower, offset: 1, minimum: true });
+            insertSharedBranch(step.id, lower, output, join, [...local, ...terminals(prior.id)]);
             splitHandoffs.add(next);
             (joinProbe.innerArrivals ??= new Map()).set(lower, join);
             alignColumns = true;
@@ -677,9 +695,9 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         if (drops.length && rowOf(step.id) === rowOf(join) && rowOf(side) === rowOf(join) && !beforeStep.has(join)) {
           beforeStep.set(join, [side]);
           for (const { to } of drops) (joinProbe.drops ??= new Set()).add(to);
-        } else if (alignHandoffs && side && !prior && rowOf(step.id) < rowOf(join) && rowOf(side) === rowOf(join)
+        } else if (side && rowOf(step.id) < rowOf(join) && rowOf(side) === rowOf(join)
             && rowOf(next) > rowOf(join) && outgoing.get(side).length === 1 && dropsFrom(join).length && !beforeStep.has(join)) {
-          // The first alternative can sit below the entry. Keep the
+          // The alternative can sit below its fork. Keep the
           // continuation beside the join's own downward exit.
           beforeStep.set(join, [side]);
           joinRanks.set(side, { anchor: step.id, offset: 0 });
@@ -689,6 +707,20 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
           // A one-step alternative can use the preceding column and
           // continue forward into the join below the fork.
           joinRanks.set(side, { anchor: prior.id, offset: 0 });
+        } else if (side && rowOf(side) < rowOf(step.id) && rowOf(step.id) < rowOf(join)
+            && rowOf(join) < lanes.length - 1 && lanes.at(-1).variant === 'exception' && !beforeStep.has(join)) {
+          // Keep a shared rejection directly below the upper decision,
+          // before the continuation fills the lower row. The shortcut
+          // passes over the decision instead of sealing off its drop.
+          const exit = sharedOutput(side, step.id, lanes.length - 1);
+          if (exit && !joinRanks.has(exit)) {
+            alignColumns = true;
+            splitHandoffs.add(step.id);
+            if (next) splitHandoffs.add(next);
+            insertSharedBranch(step.id, side, exit, join);
+            (joinProbe.drops ??= new Set()).add(exit);
+            (joinProbe.branchTracks ??= new Map()).set(step.id, { to: join, above: side });
+          }
         } else if (side && rowOf(side) < rowOf(step.id) && rowOf(step.id) === rowOf(join)) {
           // The spine blocks a drop from the upper branch. Its terminal
           // needs an approach beyond the join and its rising return.
@@ -780,6 +812,13 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
           alignColumns = true;
           if (firstTurn) {
             beforeStep.set(prior.id, [to]);
+            joinProbe.used = true;
+          } else if (outgoing.get(to).length && !beforeStep.has(join)
+              && dropsFrom(previous.id).some(edge => rowOf(edge.to) > rowOf(step.id))) {
+            // The preceding column carries a through drop. Keep the
+            // alternative between its fork and join, under the shortcut.
+            beforeStep.set(join, [to]);
+            (joinProbe.forkRows ??= new Map()).set(step.id, { side: to, join });
             joinProbe.used = true;
           } else joinRanks.set(to, { anchor: previous.id, offset: 0 });
         }
