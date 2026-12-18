@@ -338,6 +338,10 @@ function orderBranchNodes(seeded, nodes, edges, incoming, outgoing, byId, lanes,
   return ordered;
 }
 
+function effectiveCaption({ label, condition }) {
+  return condition ? [label, condition].filter(Boolean).join(' · ') : label;
+}
+
 export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath = [] },
   alignHandoffs = false, alignExceptions = true, joinProbe, reverseReadyTies = false) {
   const byId = new Map(nodes.map(node => [node.id, node]));
@@ -624,7 +628,10 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
           const output = sharedOutput(lower, join, rowOf(next));
           // Keep the narrowest caption under its fork. Longer siblings
           // have room beside it once the intervening drop is in place.
-          const width = edge => edge.label ? workflowLabelWidth(edge.label, edge) : 0;
+          const width = edge => {
+            const label = effectiveCaption(edge);
+            return label ? workflowLabelWidth(label, { ...edge, label }) : 0;
+          };
           const terminals = id => dropsFrom(id).filter(e => !outgoing.get(e.to).length && rowOf(e.to) === rowOf(lower))
             .sort((a, b) => width(a) - width(b) || compareWorkflowEdges(a, b)).map(e => e.to);
           const local = terminals(step.id);
@@ -936,7 +943,7 @@ export function semanticWorkflow(workflow, measureCard,
     const copy = { ...edge };
     for (const key of ['fromSide', 'toSide', 'route', 'via', 'labelAt', 'labelDx', 'labelDy',
       'labelSegment', 'channelX', 'channelY', 'bias', 'width']) delete copy[key];
-    if (edge.condition) copy.label = [edge.label, edge.condition].filter(Boolean).join(' · ');
+    if (edge.condition) copy.label = effectiveCaption(edge);
     return copy;
   });
   return { ...workflow, nodes, edges, phases };

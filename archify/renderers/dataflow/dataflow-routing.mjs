@@ -1,7 +1,7 @@
 import { asArray, collectAmbiguousCorridors, collectBorderRuns, collectRouteRhythmIssues, anchor, automaticPortSpread, alignAutomaticFacingPorts, automaticPortRhythmBridge, segmentIntersectsRect, routeHonorsEndpointSides, normalizeRoutePoints, polylineSegments as segmentsOf, legacyDefaultFromSide as defaultFromSide, legacyDefaultToSide as defaultToSide, chosenSide, polylinePath, properSegmentIntersection } from '../shared/geometry.mjs';
 
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
-import { alignReturnTracks, bypassRail, reserveBypasses, separateChannelEnds, separateElbows } from './dataflow-tracks.mjs';
+import { alignReturnTracks, bypassRail, elbow, fanDiagonal, inletShaftClearance, reserveBypasses, separateChannelEnds, separateElbows } from './dataflow-tracks.mjs';
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { splitVerticalReturns } from './return-routing.mjs';
 import { centerFanStages, reserveVerticalGaps, spreadIncoming } from './incoming-fans.mjs';
@@ -731,6 +731,60 @@ export function createDataflowRouting({
         }
       }
 
+      function shaftBounds(stage) {
+        const gap = stageGap(stage);
+        return [gap.left + layout.labelInset, gap.right - layout.labelInset];
+      }
+
+      function outerTip(flow, end, direction) {
+        const target = nodes.get(flow.to);
+        const y = target.cy + direction * Math.min(portSpacing, target.height / 2 - layout.portInset);
+        const group = groups.get(`${flow.to}\0${flowSides(flow).toSide}`);
+        if (group.some(item => item.flow !== flow
+          && Math.abs(pathFor(item.flow).points.at(item.field === 'from' ? 0 : -1)[1] - y) < 10)) return;
+        return [end[0], y];
+      }
+
+      function separateShaft(flow, current, options, opposite) {
+        const x = current[1][0];
+        // The same inlet crossing may move from a rounded corner to a
+        // straight segment. Every other pair keeps its crossing budget.
+        const points = compactCorridors(flow, portFrames, options)
+          .sort((a, b) => Math.abs(b[1][0] - x) - Math.abs(a[1][0] - x))
+          .find(path => routable.every(other => {
+            if (other === flow) return true;
+            const peer = pathFor(other).points;
+            return intersectionCount(path, peer) <= (other === opposite ? 1 : intersectionCount(current, peer));
+          }));
+        if (points) pathCache.set(flow, { points, d: polylinePath(points) });
+      }
+
+      // Opposing inlet diagonals enter different cards. Separate their
+      // vertical shafts in the gutter before positioning the captions.
+      if (automaticTracks) for (const flow of routable) {
+        const current = pathFor(flow).points;
+        if (nodes.get(flow.from).stage !== 0 || !elbow(current)) continue;
+        const other = fanDiagonal(flow, routable, nodes, routable);
+        if (!other) continue;
+        const peer = pathFor(other).points;
+        const clearance = inletShaftClearance(flow, current, other, peer);
+        if (!clearance) continue;
+        // Move only as far as needed, preserving the caption order.
+        // If this side is blocked, the other elbow gets the same chance.
+        const [left, right] = shaftBounds(0);
+        const direction = Math.sign(current[1][0] - peer[1][0]) || Math.sign(current[1][1] - current[2][1]);
+        const x = peer[1][0] + direction * clearance;
+        if (x < left || x > right) continue;
+        let end = current.at(-1);
+        // Wide strokes can trade the shared shaft for a horizontal run
+        // at the turn. Spread the free tip before that run reaches 8px.
+        if (clearance >= 8 && end[1] === peer[0][1]) {
+          end = outerTip(flow, end, Math.sign(end[1] - nodes.get(flow.to).cy));
+          if (!end) continue;
+        }
+        separateShaft(flow, current, { railBounds: [x, x], end }, other);
+      }
+
       // The adjacent elbow pass can miss a bypass or a constrained
       // inlet. Check the settled shafts before captions take the gap.
       const fixedBounds = new Set(asArray(dataflow.nodes).filter(node => node.height !== undefined || node.yOffset !== undefined)
@@ -744,11 +798,10 @@ export function createDataflowRouting({
         const unbundled = inputs.filter(flow => pinned(flow) || fixedBounds.has(flow.from) || fixedBounds.has(flow.to)
           || Math.abs(nodes.get(flow.from).stage - target.stage) !== 1);
         if (!unbundled.length) continue;
-        const gap = stageGap(side === 'left' ? target.stage - 1 : target.stage);
-        const railBounds = [gap.left + layout.labelInset, gap.right - layout.labelInset];
+        const railBounds = shaftBounds(side === 'left' ? target.stage - 1 : target.stage);
         for (const flow of inputs) {
           const current = pathFor(flow).points;
-          if (current.length !== 4 || current[1][0] !== current[2][0] || pinned(flow)) continue;
+          if (!elbow(current) || pinned(flow)) continue;
           const [, [x, y1], [, y2]] = current;
           const occupiedRails = inputs.flatMap(other => other === flow ? [] : segmentsOf(pathFor(other).points)
             .filter(({ start, end }) => start[0] === end[0] && Math.min(start[1], end[1]) < Math.max(y1, y2)
@@ -762,16 +815,10 @@ export function createDataflowRouting({
           const fixed = inputs.find(other => pinned(other) && pathFor(other).points.at(-1)[1] === end[1]);
           if (fixed) {
             const direction = Math.sign(y1 - pathFor(fixed).points[0][1]);
-            const y = target.cy + direction * Math.min(portSpacing, target.height / 2 - 16);
-            if (group.some(item => item.flow !== flow
-              && Math.abs(pathFor(item.flow).points.at(item.field === 'from' ? 0 : -1)[1] - y) < 10)) continue;
-            end = [end[0], y];
+            end = outerTip(flow, end, direction);
+            if (!end) continue;
           }
-          const points = compactCorridors(flow, portFrames, { railBounds, occupiedRails, end })
-            .sort((a, b) => Math.abs(b[1][0] - x) - Math.abs(a[1][0] - x))
-            .find(path => routable.every(other => other === flow
-              || intersectionCount(path, pathFor(other).points) <= intersectionCount(current, pathFor(other).points)));
-          if (points) pathCache.set(flow, { points, d: polylinePath(points) });
+          separateShaft(flow, current, { railBounds, occupiedRails, end });
         }
       }
     }

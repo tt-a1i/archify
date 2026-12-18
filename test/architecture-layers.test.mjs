@@ -1064,6 +1064,22 @@ test('a seven-card pipeline with a second source reads forward within four tiers
   assert.ok(!rectsOverlap(records, destinations));
 });
 
+test('a gateway with a singleton sink and seven other store callers fits in four rows', async t => {
+  const main = { variant: 'emphasis' };
+  const stores = ['s0', 's1', 's2', 's3'];
+  const callers = ['c0', 'c1', 'c2', 'c3', 'c4', 'c5', 'c6'];
+  const { components, viewBox: [, height] } = await layout(t, [
+    ['frontend', ['entry']], ['backend', ['gateway']], ['database', stores, 'Stores'],
+    ['external', ['sink'], 'Sink'], ['frontend', callers],
+  ], [
+    ['entry', 'gateway', main], ['gateway', stores[0], main],
+    ...stores.slice(1).map(id => ['gateway', id]), ['gateway', 'sink'],
+    ...callers.map((id, i) => [id, stores[i % stores.length]]),
+  ], ['Request']);
+  assert.ok(height <= readingArea.height, `expected four rows within the reading area, got ${height}px`);
+  assert.ok(new Set(components.map(c => c.y)).size <= 4);
+});
+
 test('a service frame with more loose peers than two side columns can hold fits in four rows', async t => {
   const main = { variant: 'emphasis' };
   const { components, connections, viewBox: [width, height] } = await layoutInOrders(t, [

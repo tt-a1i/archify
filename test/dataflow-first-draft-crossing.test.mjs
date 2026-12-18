@@ -14,7 +14,7 @@ import { collectAmbiguousCorridors, polylineSegments, properSegmentIntersection,
 import { layoutReportFromSvg } from '../archify/renderers/shared/layout-report.mjs';
 import { connectorPathSegments } from '../archify/renderers/shared/connector-style.mjs';
 import { prepareCrossingPath, visibleCrossings } from '../archify/renderers/shared/route-crossings.mjs';
-import { failedDiagnostic, renderedArrowheadMasks, fastShowcase } from './helpers/showcase-validation.mjs';
+import { failedDiagnostic, renderedArrowheadMasks, fastShowcase, showcase } from './helpers/showcase-validation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -417,25 +417,44 @@ test('a rounded inlet diagonal can bypass a crossing with a return flow', () => 
 });
 
 test('showcase resolves a rounded inlet crossing when a skip link blocks the bypass', async t => {
-  const validate = fastShowcase(t, 'dataflow');
+  const validate = showcase(t, 'dataflow', async (type, input, cwd, quality) => {
+    const result = await runCliInProcess(['validate', type, input, '--quality', quality, '--json', '--with-layout'], { cwd });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    return JSON.parse(result.stdout);
+  });
   const columns = [['A', 'B'], ['C', 'D', 'X'], ['E'], ['G']];
-  const flows = [['A', 'C'], ['A', 'D'], ['B', 'C'], ['B', 'D'], ['A', 'G']]
-    .map(([from, to]) => ({ from, to, label: 'Records' }));
-  // A wider B leaves a four-turn detour that a row channel can straighten.
-  // With only D widened, the crossing stays on the rounded corners.
-  for (const sublabels of [{ B: attachmentText, D: attachmentText }, { D: attachmentText }]) {
+  const links = [['A', 'C'], ['A', 'D'], ['B', 'C'], ['B', 'D'], ['A', 'G']];
+  // A wider B leaves a four-turn detour. With only D widened, the
+  // opposing elbows can put both shafts under the same crossover halo.
+  for (const { sublabels, width, clearance = 6 } of [
+    { sublabels: { B: attachmentText, D: attachmentText } },
+    { sublabels: { D: attachmentText } },
+    { sublabels: { D: attachmentText }, width: 6, clearance: 8 },
+  ]) {
     const receipt = await validate({
       stages: ['Input', 'Process', 'Store', 'Output'].map(label => ({ label })),
       nodes: columns.flatMap((ids, stage) => ids.map(id => ({
         id, label: id, stage, type: 'backend', sublabel: sublabels[id],
       }))),
-      flows,
+      flows: links.map(([from, to]) => ({ from, to, label: 'Records', width })),
     });
     assert.ok(receipt.ok, JSON.stringify(receipt.diagnostics));
     const { properCrossings, resolvedCrossovers, maxBends } = receipt.composition.metrics;
     assert.equal(properCrossings, 0);
     assert.ok(resolvedCrossovers <= 1);
     if (resolvedCrossovers) assert.ok(maxBends <= 2, 'a crossover needs no extra detour');
+
+    function shafts(from, to) {
+      const { points } = receipt.layout.edges.find(p => p.from === from && p.to === to);
+      const vertical = connectorPathSegments(points).flatMap(({ start: [x, y], end: [u, v] }) =>
+        x === u ? [{ x, top: Math.min(y, v), bottom: Math.max(y, v) }] : []);
+      assert.ok(vertical.length, `missing shaft from ${from} to ${to}`);
+      return vertical;
+    }
+    for (const a of shafts('A', 'D')) for (const b of shafts('B', 'C')) {
+      if (a.bottom <= b.top || b.bottom <= a.top) continue;
+      assert.ok(Math.abs(a.x - b.x) >= clearance, `overlapping shafts at x=${a.x} and x=${b.x} must clear the halo`);
+    }
   }
 });
 

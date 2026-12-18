@@ -631,18 +631,15 @@ function frameEntry(graph) {
   const firstFrame = path.findIndex(n => n.frame);
   // Single-card boundaries can use the same outside lanes as loose
   // callers, leaving a rectangular block for the gateway's service.
-  if (firstFrame === 2 && frames.every(row => row.length === 1 || row.includes(path[firstFrame]))
-      && path[firstFrame].frame.wraps.length > 1) {
-    return { start, inlet: { a: start, b: path[1], inlineSingles: true } };
-  }
+  const inlet = firstFrame === 2 && path[firstFrame].frame.wraps.length > 1
+    && frames.every(row => row.length === 1 || row.includes(path[firstFrame]))
+    ? { a: start, b: path[1], inlineSingles: true } : undefined;
   if (firstFrame >= 0) path.length = firstFrame;
   if (path.length < 2) return;
   const fan = path.at(-1);
   const terminals = frames.filter(row => row.every(n => n.sink && n.in.includes(fan)));
-  if (terminals.length > 1) {
-    const [side] = terminals.sort((a, b) => b.length - a.length);
-    return { path, side };
-  }
+  const side = terminals.length > 1 ? terminals.sort((a, b) => b.length - a.length)[0] : undefined;
+  if (inlet || side) return { start, inlet, path, side };
 }
 
 // Use the open ends of the first and last frames for independent
@@ -668,6 +665,20 @@ function inputBands(graph, start, lanes) {
     y += height;
     return band;
   });
+}
+
+function gatewayBlockRanks(graph, { start, inlet }, fixed) {
+  const bands = gatewayBands(graph, entryLanes, inlet);
+  if (bands.some(band => band.some(n => n.y >= landscapeRows))) return;
+  const ranks = exchangeRanks(withEntry(graph, start), bands, entryLanes.length, 1, 0, fixed);
+  // Center shorter runs under the service header. This leaves space
+  // on both flanks for links that skip the intervening tier.
+  for (const row of ranks ?? []) {
+    if (!row.every(n => n.frame === row[0].frame) || !(row[0].frame?.wraps.length > 1)) continue;
+    const shift = (entryLanes.length - row[0].x - row.at(-1).x) / 2;
+    for (const n of row) n.x += shift;
+  }
+  return ranks;
 }
 
 function terminalRowRanks(graph, { start, terminal }, fixed) {
@@ -715,7 +726,7 @@ export function frameEntryRanks(graph) {
   const separate = separateFrames(nodes);
   // Follow the entrance first, then the other highlighted roots in
   // canonical flow order. Only cycle-closing edges may read backward.
-  const root = start ?? gateway ?? path[0];
+  const root = start ?? gateway;
   const outgoing = new Map(nodes.map(n => [n, []]));
   for (const edge of main) outgoing.get(edge.a).push(edge);
   const { backward } = depthFirstOrder([root, ...graph.entries, ...nodes], outgoing, edge => edge.b);
@@ -732,19 +743,6 @@ export function frameEntryRanks(graph) {
     // height of both service rows when their labels fit at full width.
     return [['subscriber-tier', ranks, { outerLane: true, alternateWidth: null }]];
   }
-  if (inlet) {
-    const bands = gatewayBands(graph, entryLanes, inlet);
-    if (bands.some(band => band.some(n => n.y >= landscapeRows))) return [];
-    const ranks = exchangeRanks(withEntry(graph, start), bands, entryLanes.length, 1, 0, fixed);
-    // Center shorter runs under the service header. This leaves space
-    // on both flanks for links that skip the intervening tier.
-    for (const row of ranks ?? []) {
-      if (!row.every(n => n.frame === row[0].frame) || !(row[0].frame?.wraps.length > 1)) continue;
-      const shift = (entryLanes.length - row[0].x - row.at(-1).x) / 2;
-      for (const n of row) n.x += shift;
-    }
-    return [['gateway-block', ranks]];
-  }
   if (clients) {
     const peers = nodes.filter(n => !clients.includes(n));
     if (clients.length > entryLanes.length || peers.length > entryLanes.length * (landscapeRows - 1)) return [];
@@ -756,12 +754,20 @@ export function frameEntryRanks(graph) {
     return [['client-tier', ranks]];
   }
   if (path) {
+    // A gateway block and a terminal column can fit the same fan.
+    // Let the showcase selector compare both after routing.
+    const plans = [];
+    if (inlet) {
+      const ranks = gatewayBlockRanks(graph, entry, fixed);
+      if (ranks) plans.push(['gateway-block', ranks]);
+    }
+    if (!side || side.length > landscapeRows) return plans;
     // Turn a long chain down before its fan. The largest terminal
     // frame can face the fan along the outside column.
     const lanes = [0, 1, 2];
     const order = [...path, ...nodes.filter(n => !path.includes(n))];
     const inside = order.filter(n => !side.includes(n));
-    if (side.length > landscapeRows || inside.length > lanes.length * landscapeRows) return [];
+    if (inside.length > lanes.length * landscapeRows) return plans;
     const bands = [
       cells(inside, lanes, landscapeRows, 0).slice(Math.min(path.length, lanes.length)),
       cells(side, [lanes.length], side.length, landscapeRows - side.length),
@@ -772,7 +778,8 @@ export function frameEntryRanks(graph) {
     const ranks = exchangeRanks({ ...graph, nodes: order }, bands, lanes.length + 1, 1, 0, {
       ...fixed, eligible: () => eligible() && (mustWrap || path.every((n, i) => !i || n.x >= path[i - 1].x)),
     });
-    return [['terminal-column', ranks]];
+    if (ranks) plans.push(['terminal-column', ranks]);
+    return plans;
   }
   const lanes = [0, 1, 2, 3, 4];
   const ordered = withEntry(graph, start);

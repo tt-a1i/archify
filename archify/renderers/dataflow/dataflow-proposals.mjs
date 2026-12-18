@@ -12,7 +12,7 @@ import { NODE_WIDTH_CODES, STAGE_WIDTH_CODE, VERTICAL_BOUNDS_CODES } from './dat
 import { measureLegend } from '../shared/legend.mjs';
 import { withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { sharedCorridorCount } from './return-routing.mjs';
-import { fanDiagonal } from './dataflow-tracks.mjs';
+import { elbow, fanDiagonal, inletShaftClearance, turnOverlap } from './dataflow-tracks.mjs';
 import { placeDetachedLabels } from './label-ownership.mjs';
 import { CONNECTOR_CORNER_RADIUS, connectorPathSegments } from '../shared/connector-style.mjs';
 
@@ -56,16 +56,6 @@ export function labelEditFits(index, before, after) {
     }
   }
   return true;
-}
-
-const elbow = points => points.length === 4 && points[1][0] === points[2][0];
-
-// A positive span is a shared shaft. At zero, two unrelated paths can
-// look joined at their corners without a proper crossing or shared run.
-function turnOverlap(a, b) {
-  if (!elbow(a) || !elbow(b) || Math.abs(a[1][0] - b[1][0]) >= 4) return -Infinity;
-  return Math.min(Math.max(a[1][1], a[2][1]), Math.max(b[1][1], b[2][1]))
-    - Math.max(Math.min(a[1][1], a[2][1]), Math.min(b[1][1], b[2][1]));
 }
 
 function crossingElbows(a, b) {
@@ -412,7 +402,10 @@ export function createDataflowProposals({
           // final crossover repair. Row costs and corner bypasses stay square.
           if (!count && automaticTracks && elbow(points) && elbow(peer)
             && nodes.get(flow.from).stage === 0 && crossingElbows(points, peer)
-            && fanDiagonal(flow, [other], nodes, routable)) roundedDiagonals.push(flow, other);
+            && fanDiagonal(flow, [other], nodes, routable)) {
+            roundedDiagonals.push(flow, other);
+            if (inletShaftClearance(flow, points, other, peer)) capture.crowdedInlet = true;
+          }
           if (!pinned.has(flow) && !pinned.has(other)) {
             const overlap = turnOverlap(points, peer);
             if (Math.abs(overlap) < 4) touchingTurns++;
