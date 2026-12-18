@@ -1173,3 +1173,66 @@ test('dense three-lane handoffs keep a clear routing channel when long titles wo
   assert.equal(result.receipt.mode, undefined);
   assert.deepEqual(workflow, original);
 });
+
+test('exception-outline clearance and local-drop preference keep fallback tracks available during standalone showcase migration', () => {
+  const recoveryWorkflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    layout: { mode: 'auto' },
+    meta: { title: 'Parallel recovery', output: 'parallel-recovery.html', quality_profile: 'showcase' },
+    lanes: [
+      { id: 'queue', label: 'Queue' },
+      { id: 'worker', label: 'Worker' },
+      { id: 'store', label: 'Store' },
+      { id: 'failure', label: 'Failure', variant: 'exception' },
+    ],
+    nodes: [
+      { id: 'n0', label: 'N0', lane: 'queue', type: 'backend' },
+      { id: 'n1', label: 'N1', lane: 'store', type: 'backend' },
+      { id: 'n2', label: 'N2', lane: 'queue', type: 'backend' },
+      { id: 'n3', label: 'N3', lane: 'queue', type: 'backend' },
+      { id: 'n4', label: 'N4', lane: 'worker', type: 'backend' },
+      { id: 'n5', label: 'N5', lane: 'queue', type: 'backend' },
+      { id: 'n6', label: 'N6', lane: 'failure', type: 'security' },
+      { id: 'n7', label: 'N7', lane: 'worker', type: 'backend' },
+    ],
+    mainPath: ['n0', 'n1', 'n2', 'n3', 'n4', 'n5'],
+    edges: [
+      ['n0', 'n1', 'start'], ['n1', 'n2', 'send'], ['n2', 'n3', 'done'], ['n3', 'n4', 'notify'],
+      ['n4', 'n5', 'reject'], ['n4', 'n6', 'retry'], ['n6', 'n5', 'abort'], ['n1', 'n7', 'report'],
+      ['n7', 'n5', 'accept'],
+    ].map(([from, to, label]) => ({ from, to, label })),
+  };
+  const recovery = migrateWorkflowDocument(recoveryWorkflow, { qualityProfile: 'showcase' });
+  assert.equal(recovery.ok, true, JSON.stringify(recovery.preExistingDiagnostics));
+
+  const makeDropWorkflow = errorRole => ({
+    schema_version: 2,
+    diagram_type: 'workflow',
+    layout: { mode: 'auto' },
+    meta: { title: 'Dual exception drop', output: 'dual-drop.html', quality_profile: 'showcase' },
+    lanes: [
+      { id: 'queue', label: 'Queue' },
+      { id: 'store', label: 'Store' },
+      { id: 'failure', label: 'Failure', variant: 'exception' },
+    ],
+    nodes: [
+      { id: 'n0', label: 'N0', lane: 'queue', type: 'backend' },
+      { id: 'n1', label: 'N1', lane: 'store', type: 'backend' },
+      { id: 'n2', label: 'N2', lane: 'queue', type: 'backend' },
+      { id: 'n3', label: 'N3', lane: 'failure', type: 'security' },
+      { id: 'n4', label: 'N4', lane: 'store', type: 'backend' },
+      { id: 'n5', label: 'N5', lane: 'failure', type: 'security' },
+    ],
+    mainPath: ['n0', 'n1', 'n2'],
+    edges: [
+      ['n0', 'n1', 'start'], ['n1', 'n2', 'send'], ['n1', 'n3', 'done', errorRole],
+      ['n3', 'n2', 'notify'], ['n0', 'n4', 'reject'], ['n0', 'n5', 'retry', errorRole],
+      ['n5', 'n2', 'abort'],
+    ].map(([from, to, label, role]) => (role ? { from, to, label, role } : { from, to, label })),
+  });
+  for (const role of [undefined, 'error']) {
+    const drop = migrateWorkflowDocument(makeDropWorkflow(role), { qualityProfile: 'showcase' });
+    assert.equal(drop.ok, true, `role=${role}: ${JSON.stringify(drop.preExistingDiagnostics)}`);
+  }
+});
