@@ -371,11 +371,9 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
   function alignStages(before) {
     // A planar order can still wrap a caption. Try the next bypass only
     // after fitting and checking the finished drawing.
-    if (before.routing.crossings || before.routing.roundedDiagonals.length) {
-      for (const grid of orderedGrids(options.dataflow, geometry.measureNode, before.routing)) {
-        const aligned = fitGrid(before, grid);
-        if (aligned) return aligned;
-      }
+    for (const grid of orderedGrids(options.dataflow, geometry.measureNode, before.routing)) {
+      const aligned = fitGrid(before, grid);
+      if (aligned) return aligned;
     }
     return fitGrid(before);
   }
@@ -383,38 +381,43 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
     const prior = before.routing;
     const rows = grid?.rows ?? bridgeRows(options.dataflow);
     if (!rows) return;
-    const { lanes, outside, over, outlet } = grid ?? {};
-    const perimeterTrips = outlet ? 2 : over ? 1 : 0;
-    return checkedRows(rows, { outside, initialPlan: lanes && { mode: 'default', lanes } }, scene => {
+    const { lanes, outside, over, outlet, crossover, compact } = grid ?? {};
+    const centered = Boolean(crossover || compact);
+    const perimeterTrips = outlet ? 2 : lanes?.get(over)?.wrap ? 1 : 0;
+    const initialPlan = lanes && { mode: centered ? 'centered' : 'default', lanes };
+    return checkedRows(rows, { outside, initialPlan }, scene => {
       if (!scene.routing) return;
       // Reserve caption space for the actual facing ports before giving
       // up a side to resolve a temporarily crowded fan.
       const next = withLabelGutters(options.dataflow, scene.routing, outside,
-        () => scene.routing.refit(outside), { force: true, lanes });
+        () => scene.routing.refit(outside), { force: true, lanes, previous: prior.routes });
       const plan = next?.routing;
-      // A through lane can reduce several grid crossings to one.
-      // A bypass must clear the grid, including rounded inlet elbows.
-      const allowedCrossings = lanes && !perimeterTrips && prior.crossings > 1 ? 1 : 0;
+      // A through lane can reduce several crossings to one. A local
+      // fan can keep just the crossing between its two diagonals.
+      const allowedCrossings = crossover || (lanes && !perimeterTrips && prior.crossings > 1) ? 1 : 0;
+      const minimumSaved = grid && !centered ? 1 : 0;
       if (!plan || plan.roundedDiagonals.length || plan.crossings > allowedCrossings
         || plan.mergedTurns || plan.touchingTurns || sharedCorridorCount(plan)
-        || plan.height > prior.height
-        || detachedFlowLabels(plan.routes, 0, layout.trackGap).size || !clearsTurns(prior, plan, grid ? 1 : 0)
+        || plan.height > prior.height || (compact && plan.height === prior.height)
+        || detachedFlowLabels(plan.routes, 0, layout.trackGap).size || !clearsTurns(prior, plan, minimumSaved)
         || (before.svg.includes(' data-legend=""') && !next.svg.includes(' data-legend=""'))) return;
+      if (crossover && plan.crossings && !plan.crossedFlows.get(over)?.includes(crossover)) return;
+      if (centered && plan.bends > prior.bends) return;
       if (perimeterTrips && plan.bends > prior.bends + 2) return;
-      // Bound a perimeter trip by the distance beyond the Manhattan
-      // paths between the final ports. This charges for doubling back,
-      // independent of the initial row order and caption gutter widths.
+      // Charge perimeter routes for doubling back beyond the Manhattan
+      // distance between their final ports. Centered grids must fit
+      // within that distance, independent of caption gutter widths.
+      const travelLimit = centered ? 0 : 3 * layout.colGap * (perimeterTrips || prior.crossings - plan.crossings);
       let extra = 0;
       for (const [flow, route] of plan.routes) {
         const previous = prior.routes.get(flow);
-        const maxBends = flow === over ? 4 : lanes ? 3 : 2;
+        const maxBends = centered || !lanes ? 2 : flow === over ? 4 : 3;
         if ((flow === over || outlet) && !plan.clearsHeadings?.(route)) return;
         if (route.bends > maxBends || route.stretch > (lanes?.get(flow)?.wrap ? 3 : 1.35)
           || (route.rect?.lines && !previous.rect?.lines)) return;
-        extra += route.length - (perimeterTrips ? route.direct : previous.length);
+        extra += route.length - (perimeterTrips || centered ? route.direct : previous.length);
       }
-      const travelLimit = 3 * layout.colGap * (perimeterTrips || prior.crossings - plan.crossings);
-      if (grid && extra > travelLimit) return;
+      if (grid && extra > travelLimit + 0.0001) return;
       return next;
     });
   }
@@ -728,7 +731,7 @@ function compileAtRows(input, geometry, compareRows = false) {
     }
 
     const labelState = createDataflowLabels({
-      dataflow, nodes, viewBox, automaticShowcase, automaticTracks, measureLabel, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
+      dataflow, nodes, viewBox, automaticShowcase, automaticTracks, centered: portPlan === 'centered', measureLabel, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
       automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges, verticalPairs,
       sharesCorridor, crossingFlows, supportsAutomaticCrossover, resolvedCrossoverFlows,
       crosses, related, unrelated, foldsBack, compactCorridors, pathCache,
@@ -891,7 +894,9 @@ function compileAtRows(input, geometry, compareRows = false) {
   try {
     let { svg, baseline, portPlan } = buildWithBypass(input.initialPlan ?? (initialChannels
       ? { mode: 'separate', channels: initialChannels } : { mode: 'default' }));
-    if (!automaticShowcase || !baseline.routes
+    // A centered grid is a complete port assignment. Trying different
+    // channels here would discard its lanes before fitting the captions.
+    if (!automaticShowcase || !baseline.routes || portPlan.mode === 'centered'
       || dataflow.nodes.some(node => node.height !== undefined || node.yOffset !== undefined)) return svg;
     // Compare completed scenes. A failed caption proposal must not undo
     // a crossing reduction already achieved in the same gap.

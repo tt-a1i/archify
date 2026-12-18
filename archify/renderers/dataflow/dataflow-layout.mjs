@@ -60,7 +60,9 @@ function reserveCaptionRails(stage, index, boxes, outside, minGutter) {
   if (!elbows.length) return;
   const distinct = key => new Set(branches.map(b => b.flow[key])).size;
   const end = distinct('from') < distinct('to') ? 'from' : 'to';
-  const hub = boxes.get(elbows[0].flow[end]).stage;
+  // A return in the same gap must not choose which side of the
+  // crossover carries the captions just by being declared first.
+  const hub = boxes.get((elbows.find(b => b.crossed) ?? elbows[0]).flow[end]).stage;
   const sign = hub === index ? 1 : -1;
   const flank = sign > 0 ? 'right' : 'left';
   const bypass = outside && !outside.internal && ['from', 'to'].some(key => boxes.get(outside.flow[key]).stage === hub
@@ -107,13 +109,11 @@ export function compactStageTops({ nodes, flows, stages }, { boxes, routes, cros
   const stacks = stages.map(() => []);
   const ranks = new Map();
   const peers = new Map();
-  let tallest = 0;
   for (const node of boxes.values()) {
     if (node.y !== rowTops[node.row]) return;
     stacks[node.stage].push(node);
     ranks.set(node.id, node.row);
     peers.set(node.id, []);
-    tallest = Math.max(tallest, node.height);
   }
   if (stacks.every(stack => stack.length < 3)) return;
   for (const [flow, route] of routes) {
@@ -136,10 +136,15 @@ export function compactStageTops({ nodes, flows, stages }, { boxes, routes, cros
     compact = true;
   }
   if (!compact) return;
+  return compactRowTops(ranks, boxes, flows);
+}
+
+export function compactRowTops(ranks, boxes, flows) {
   // Leave a full caption slot between vertically connected cards.
   // Independent cards need just the two facing track clearances.
   const tops = [rowTops[0]];
   const pitch = rowTops[1] - rowTops[0];
+  const tallest = Math.max(...[...boxes.values()].map(node => node.height));
   const tight = Math.min(pitch, tallest + 2 * layout.trackGap);
   for (let row = 1; row < rowTops.length; row++) {
     const linked = flows.some(({ from, to }) => boxes.get(from).stage === boxes.get(to).stage
@@ -153,7 +158,7 @@ export function compactStageTops({ nodes, flows, stages }, { boxes, routes, cros
 // reserve the full pill plus air on both sides of the stage borders.
 // The card inset also clears the port dot and the six-unit chevron.
 export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width, height }, outside, compile, {
-  force = false, lanes, tops, gutter = 0,
+  force = false, lanes, tops, gutter = 0, previous,
 } = {}) {
   const { nodes, stages, flows } = dataflow;
   if (hasLabelGutters() || dataflow.meta?.viewBox || !stages?.length
@@ -183,7 +188,16 @@ export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width,
         shortCaption = Math.max(shortCaption, Math.ceil(caption.width));
       }
     }
-    if (Math.abs(from - to) !== 1) continue;
+    if (Math.abs(from - to) !== 1) {
+      // The midpoint of a vertical handoff or an even-length skip is
+      // inside a stage. Reserve room there before fitting the gutters.
+      const middle = sizes[(from + to) / 2];
+      if (lanes && middle && !lanes.get(flow)?.wrap) {
+        const width = flowLabelSize(flow, undefined, rect.reflow, fitCaption).width;
+        middle.width = Math.max(middle.width ?? 0, Math.ceil(width) + 2 * layout.labelInset);
+      }
+      continue;
+    }
     const stage = sizes[Math.min(from, to)];
     // Moving the outer diagonal frees one rail for the inner one,
     // even if that route previously needed a four-turn detour.
@@ -195,7 +209,9 @@ export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width,
     // Size the new gutter for the full pill before retaining an elbow break.
     let labelWidth = flowLabelSize(flow, undefined, rect.reflow, fitCaption).width;
     if (points.length === 3 || labelWidth + layout.labelInset > layout.colGap - layout.stageW) crowded = true;
-    const canWrap = labelWidth > layout.nodeW && !flow.classification;
+    // An alternate grid cannot introduce a new line break. Size its
+    // gutter for the unbroken caption instead of rejecting it later.
+    const canWrap = labelWidth > layout.nodeW && !flow.classification && (!previous || previous.get(flow).rect?.lines);
     if (canWrap && rise && rect.lines) {
       wraps.set(flow, rect.lines);
       labelWidth = flowLabelSize(flow, rect.lines, rect.reflow, fitCaption).width;

@@ -405,7 +405,7 @@ export function createDataflowProposals({
           // Keep rounded fan diagonals available for the ordered grid and
           // final crossover repair. Row costs and corner bypasses stay square.
           if (!count && automaticTracks && crossingElbows(points, peer)
-            && ((elbow(points) && nodes.get(flow.from).stage === 0 && fanDiagonal(flow, [other], nodes, routable))
+            && ((elbow(points) && fanDiagonal(flow, [other], nodes, routable))
               || relayDiagonals(flow, other, nodes, routable) || relayDiagonals(other, flow, nodes, routable))) {
             roundedDiagonals.push(flow, other);
             if (inletShaftClearance(flow, points, other, peer)) capture.crowdedInlet = true;
