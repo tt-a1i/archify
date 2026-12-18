@@ -1,5 +1,7 @@
-import { layout, rowTops } from './dataflow-layout.mjs';
+import { PORT_DOT_RADIUS } from '../shared/connector-style.mjs';
+import { compactRowTops, flowStrokeWidth, layout, rowTops } from './dataflow-layout.mjs';
 import { crossedFan, relayDiagonals } from './dataflow-tracks.mjs';
+import { flowLabelSize } from './label-capacity.mjs';
 
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 const compareFlows = (a, b) => compare(a.from, b.from) || compare(a.to, b.to);
@@ -154,6 +156,52 @@ const side = (dy, facing) => dy < 0 ? 'top' : dy > 0 ? 'bottom' : facing;
 const elbow = (dy, verticalExit) => verticalExit
   ? { fromSide: side(dy), toSide: 'left' } : { fromSide: 'right', toSide: side(-dy) };
 
+// A skip can push the deepest stack down a row while shorter stacks
+// stay at the top. Preserve the planar order and center each stack in
+// the minimum number of rows, keeping shared rows on the same axis.
+function centeredGrid({ nodes, stages, flows }, { boxes }) {
+  const stacks = stages.map((_, i) => nodes.filter(n => n.stage === i)
+    .sort((a, b) => boxes.get(a.id).cy - boxes.get(b.id).cy));
+  const height = Math.max(...stacks.map(stack => stack.length));
+  if (height < 3 || !stacks.some(stack => stack.length === height && boxes.get(stack[0].id).row > 0)) return;
+  const ranks = new Map();
+  for (const stack of stacks) {
+    const start = Math.round((height - stack.length) / 2);
+    stack.forEach((node, i) => ranks.set(node.id, start + i));
+  }
+
+  // Only single-input leaves of the same hub are interchangeable.
+  // Give the main output the nearest slot and turn the neighbouring
+  // branches directly onto the rows with room for their captions.
+  const lanes = new Map();
+  const leaves = new Map();
+  for (const flow of flows) {
+    const { from, to } = flow;
+    if (boxes.get(to).stage !== boxes.get(from).stage + 1
+      || flows.some(f => f !== flow && (f.from === to || f.to === to))) continue;
+    if (!leaves.has(from)) leaves.set(from, []);
+    leaves.get(from).push(flow);
+  }
+  for (const [hub, group] of leaves) {
+    if (group.length < 2) continue;
+    const axis = ranks.get(hub);
+    const slots = group.map(f => ranks.get(f.to)).sort((a, b) => Math.abs(a - axis) - Math.abs(b - axis) || a - b);
+    const cost = f => f.variant === 'emphasis' ? 0 : flowLabelSize(f).width;
+    group.sort((a, b) => cost(a) - cost(b) || compare(boxes.get(a.to).label, boxes.get(b.to).label));
+    group.forEach((flow, i) => {
+      ranks.set(flow.to, slots[i]);
+      const dy = slots[i] - axis;
+      if (Math.abs(dy) === 1) lanes.set(flow, elbow(dy, true));
+    });
+  }
+  const tops = compactRowTops(ranks, boxes, flows);
+  const rows = nodes.map(n => {
+    const row = ranks.get(n.id);
+    return { ...n, row, yOffset: tops.get(n.id) - rowTops[row] };
+  });
+  return { rows, lanes, compact: true };
+}
+
 function throughTracks(forward, ranks, { returns, wrap, outlet }, pitch, first) {
   const y = v => first + pitch * ranks.get(v);
   const lanes = new Map();
@@ -220,32 +268,39 @@ function throughTracks(forward, ranks, { returns, wrap, outlet }, pitch, first) 
 
 const diagonalRows = (down, up) => new Map([[down.from, 0], [up.to, 0], [up.from, 1], [down.to, 1]]);
 
-// Route one diagonal around the nearer end of the pipeline. Prefer
-// straight main paths, then the inner diagonal. At the inlet put the
-// branching receiver above the through lane.
-function fanChoices(fan, { flows, stages }, { forward, stage, skips }) {
+// Only round a free side of one of the two stages. With both inputs
+// and outputs occupied, removing a diagonal from the ordering problem
+// still straightens the through paths, but it must cross its peer locally.
+function fanChoices(fan, { flows }, { forward, stage, skips }) {
   const from = stage.get(fan[0].from), to = stage.get(fan[0].to);
-  const left = from <= stages.length - 1 - to;
   const opposite = edge => fan.find(f => f.from !== edge.from && f.to !== edge.to);
   const cost = f => f.variant === 'emphasis' ? 2 : opposite(f).variant === 'emphasis' ? 1 : 0;
   const degree = f => from === 0 ? flows.filter(g => g.from === f.to).length : 0;
-  const choices = [...fan].sort((a, b) => cost(a) - cost(b) || degree(b) - degree(a) || compareFlows(a, b))
-    .map(over => ({
-      over, rim: left ? over.to : over.from,
-      // A sink above the lower receiver leaves a free right flank,
-      // even when the two straight pairs need no row constraints.
-      flank: !left && !forward.some(f => f.from === opposite(over).to) ? to : undefined,
-    }));
+  const ordered = [...fan].sort((a, b) => cost(a) - cost(b) || degree(b) - degree(a) || compareFlows(a, b));
+  const choices = [];
+  for (const over of ordered) {
+    const inner = opposite(over);
+    if (from === 0 || !forward.some(f => f.to === inner.from)) {
+      choices.push({ over, rim: over.to, flank: from });
+    }
+    if (from !== 0 && !forward.some(f => f.from === inner.to)) {
+      choices.push({ over, rim: over.from, flank: to });
+    }
+  }
+  if (!choices.length) {
+    for (const over of ordered) choices.push({ over, rim: over.from, crossover: opposite(over) });
+  }
 
   // A passing wire or a third card can separate the two straight pairs
   // even on an inversion-free cut. Try keeping them in the top two rows.
-  const rimStage = left ? to : from;
-  if (!skips && [...stage.values()].filter(i => i === rimStage).length === 2) return choices;
-  const anchored = choices.map(choice => {
+  const anchored = [];
+  for (const choice of choices) {
     const { over } = choice;
+    if (!skips && [...stage.values()].filter(i => i === stage.get(choice.rim)).length === 2) continue;
     const inner = opposite(over);
-    return { ...choice, fanRows: left ? diagonalRows(inner, over) : diagonalRows(over, inner) };
-  });
+    const fanRows = choice.rim === over.to ? diagonalRows(inner, over) : diagonalRows(over, inner);
+    anchored.push({ ...choice, fanRows });
+  }
   return skips ? [...anchored, ...choices] : [...choices, ...anchored];
 }
 
@@ -308,28 +363,20 @@ function laneChoices(dataflow, prior, graph) {
   return choices;
 }
 
-// The upper route rounds the occupied inlet of an interior fan, or
-// the outlet spanned by a return. Keep the remaining diagonals in
-// their row gaps and give the outer rows a single turn where possible.
-function upperTrack({ over, rim, flank }, forward, lanes, { ranks, stage, peak, first, pitch }) {
+// On a busy cut leave one diagonal on facing ports and put just its
+// peer in the row gap. The two straight shafts then meet at right angles.
+function upperTrack({ over, rim, flank, crossover }, forward, lanes, { ranks, stage, peak, first, pitch }) {
   const inlet = stage.get(over.from), outlet = stage.get(over.to);
   const fan = inlet < outlet;
   const through = flank === undefined && outlet > inlet + 1;
-  // The lower receiver can itself feed the top row of the next stage.
-  // Keep its departure inside the returning elbow, on a separate rail.
-  const nested = fan && rim === over.from && flank === undefined && forward.find(f => f.from === over.to
+  const nested = crossover && forward.find(f => f.from === over.to
     && stage.get(f.to) === outlet + 1 && ranks.get(f.to) === 0);
-  if (inlet === 0) {
+  if (crossover) {
+    if (nested) lanes.set(nested, { fromSide: 'top', toSide: 'bottom', y: first + pitch });
+  } else if (inlet === 0) {
     lanes.set(over, { wrap: 'left', flank: 0, fromSide: 'left', toSide: 'top', reach: layout.portInset });
   } else if (fan) {
-    const middle = first + pitch;
-    const track = { wrap: rim === over.to ? 'left' : 'right', flank, fromSide: 'top', toSide: 'top', y: middle };
-    if (nested) {
-      track.target = Infinity;
-      track.y += layout.trackGap / 2;
-      lanes.set(nested, { fromSide: 'top', toSide: 'bottom', y: middle - layout.trackGap / 2 });
-    }
-    lanes.set(over, track);
+    lanes.set(over, { wrap: rim === over.to ? 'left' : 'right', flank, fromSide: 'top', toSide: 'top', y: first + pitch });
   } else {
     lanes.set(over, { wrap: 'right', fromSide: 'right', toSide: 'top' });
   }
@@ -340,7 +387,8 @@ function upperTrack({ over, rim, flank }, forward, lanes, { ranks, stage, peak, 
     if (a === b || lanes.has(flow)) continue;
     // At a remote join the relay needs both horizontal faces for the
     // through path. Turn neighbouring branches in the row gap instead.
-    const atFan = Math.min(from, to) === inlet || (through && (from === outlet || to === outlet));
+    const atFan = crossover ? flow === crossover
+      : Math.min(from, to) === inlet || (through && (from === outlet || to === outlet));
     if (fan && atFan && Math.abs(from - to) === 1 && Math.abs(a - b) === 2) {
       lanes.set(flow, { fromSide: side(b - a), toSide: side(a - b), y: first + pitch * (a + b) / 2 });
     } else if ((!fan || nested) && to === from + 1 && outer(a) !== outer(b)) {
@@ -351,6 +399,11 @@ function upperTrack({ over, rim, flank }, forward, lanes, { ranks, stage, peak, 
 }
 
 export function* orderedGrids(dataflow, measureNode, prior) {
+  if (!prior.crossings && !prior.roundedDiagonals.length) {
+    const grid = centeredGrid(dataflow, prior);
+    if (grid) yield grid;
+    return;
+  }
   const { nodes, flows, stages } = dataflow;
   const stage = new Map(nodes.map(n => [n.id, n.stage]));
   const span = f => stage.get(f.to) - stage.get(f.from);
@@ -428,7 +481,8 @@ export function* orderedGrids(dataflow, measureNode, prior) {
     });
     const lanes = throughTracks(forward, ranks, constraints, pitch, first.cy);
     if (over) upperTrack(choice, forward, lanes, { ranks, stage, peak, first: first.cy, pitch });
-    yield lanes.size ? { rows, lanes, over, outlet } : { rows, outside: freeFlank(layers, stage, lateral, forward) };
+    yield lanes.size ? { rows, lanes, over, outlet, crossover: choice.crossover }
+      : { rows, outside: freeFlank(layers, stage, lateral, forward) };
   }
 }
 
@@ -453,15 +507,32 @@ export function laneVia({ y, reach, wrap, flank, fromSide, toSide, approach }, s
   return via;
 }
 
-export function alignLanePorts(lanes, flows, nodes, ports, spacing) {
+// A shared face normally splits the slots about the midpoint. Keep
+// the through path on the row axis if the two markers still fit with
+// a pixel between them. Chevron height is seven stroke widths.
+function centerThroughPorts(groups, nodes, ports, spacing) {
+  const level = ({ flow }) => nodes.get(flow.from).cy === nodes.get(flow.to).cy;
+  const radius = ({ flow, field }) => field === 'to' ? 3.5 * flowStrokeWidth(flow) : PORT_DOT_RADIUS;
+  for (const group of groups.values()) {
+    if (group.length !== 2 || !['left', 'right'].includes(group[0].side) || level(group[0]) === level(group[1])) continue;
+    const [{ flow, field }] = group;
+    const node = nodes.get(flow[field]);
+    const offset = Math.min(spacing, node.height / 2 - layout.portInset);
+    if (offset < radius(group[0]) + radius(group[1]) + 1) continue;
+    for (const item of group) {
+      const point = ports.get(item.flow)[item.field];
+      point[1] = node.cy + (level(item) ? 0 : Math.sign(point[1] - node.cy) * offset);
+    }
+  }
+}
+
+export function alignLanePorts(lanes, flows, nodes, ports, spacing, centeredGroups) {
+  if (centeredGroups) centerThroughPorts(centeredGroups, nodes, ports, spacing);
   // On a local bypass, move free vertical ports toward their turn.
-  // When the return shares a top face with an outgoing branch, shift
-  // the inner elbows too so they clear the two spread ports.
   const outer = [...lanes.values()].find(track => track.wrap);
-  const local = outer?.flank !== undefined;
+  const local = Boolean(centeredGroups) || outer?.flank !== undefined;
   for (const [flow, { wrap, fromSide, toSide }] of lanes) {
-    const align = local || (!wrap && outer?.target === Infinity);
-    if (!align && (!wrap || fromSide !== 'top' || toSide !== 'top')) continue;
+    if (!local && (!wrap || fromSide !== 'top' || toSide !== 'top')) continue;
     function shift(end, side, sign) {
       const pair = ports.get(flow);
       if (pair?.[end] || (side !== 'top' && side !== 'bottom')) return;
@@ -471,8 +542,8 @@ export function alignLanePorts(lanes, flows, nodes, ports, spacing) {
       ports.set(flow, { ...pair, [end]: [node.cx + sign * offset, y] });
     }
     const direction = Math.sign(nodes.get(flow.to).cx - nodes.get(flow.from).cx);
-    if (align || wrap === 'left') shift('from', fromSide, wrap === 'left' ? -1 : direction);
-    if (align || wrap === 'right') shift('to', toSide, wrap === 'right' ? 1 : -direction);
+    if (local || wrap === 'left') shift('from', fromSide, wrap === 'left' ? -1 : direction);
+    if (local || wrap === 'right') shift('to', toSide, wrap === 'right' ? 1 : -direction);
   }
   // Two spread faces can put a same-rank connection in opposite slots.
   // A receiver with a free vertical margin can follow the upstream port

@@ -2,7 +2,7 @@ import { asArray, collectAmbiguousCorridors, collectBorderRuns, collectRouteRhyt
 
 import { shortestOrthogonalGridRoute } from '../shared/route-quality.mjs';
 import { alignReturnTracks, bypassRail, elbow, fanDiagonal, inletShaftClearance, reserveBypasses, separateChannelEnds, separateElbows, spansSibling } from './dataflow-tracks.mjs';
-import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
+import { forwardStageLimit, hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { splitVerticalReturns } from './return-routing.mjs';
 import { centerFanStages, reserveVerticalGaps, spreadIncoming } from './incoming-fans.mjs';
 import { alignLanePorts, laneVia } from './ordered-lanes.mjs';
@@ -334,7 +334,15 @@ export function createDataflowRouting({
       const a = automaticPorts.get(turn.out)?.from, b = automaticPorts.get(turn.back)?.to;
       if (a && b) [a[0], b[0]] = [b[0], a[0]];
     }
-    if (lanes) alignLanePorts(lanes, dataflow.flows, nodes, automaticPorts, portSpacing);
+    const routable = asArray(dataflow.flows).filter(flow => nodes.has(flow.from) && nodes.has(flow.to));
+    const groups = new Map();
+    if (automaticShowcase && !probe) for (const flow of routable) for (const field of ['from', 'to']) {
+      const side = flowSides(flow)[field === 'from' ? 'fromSide' : 'toSide'];
+      const key = `${flow[field]}\0${side}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ flow, field, side });
+    }
+    if (lanes) alignLanePorts(lanes, dataflow.flows, nodes, automaticPorts, portSpacing, trackMode === 'centered' && groups);
     if (channels?.size > 1) separateChannelEnds(channels, nodes, automaticPorts, portSpacing);
     // Keep the pair within reach of the opposite face before mirroring it.
     // Only the outside branch needs the full caption gap.
@@ -426,7 +434,6 @@ export function createDataflowRouting({
     }
 
     const resolvedCrossoverFlows = new Set();
-    const routable = asArray(dataflow.flows).filter(flow => nodes.has(flow.from) && nodes.has(flow.to));
     const related = (left, right) => [left.from, left.to].some(id => id === right.from || id === right.to);
     // A forward-collinear via is interior to the drawn line. Keep the original
     // points for rendering and labelSegment, and merge only for route analysis.
@@ -564,9 +571,11 @@ export function createDataflowRouting({
         const { points } = pathFor(flow);
         const { fromSide, toSide } = flowSides(flow);
         const others = unrelated(flow);
+        const right = forwardStageLimit(flow, nodes, routingFrames);
         const options = {
           start: points[0],
           end: points.at(-1),
+          accept: path => path.every(([x]) => x <= right),
           points: [points[0], points.at(-1)],
           // Keep a detour a readable gap away from the nodes it passes; only its
           // own endpoints are held to the grid's 2-unit clearance.
@@ -688,13 +697,6 @@ export function createDataflowRouting({
     // the whole automatic group becomes shorter without adding any intersection.
     if (automaticShowcase && !probe) {
       const portFrames = asArray(dataflow.stages).map(stageFrame);
-      const groups = new Map();
-      for (const flow of routable) for (const field of ['from', 'to']) {
-        const side = flowSides(flow)[field === 'from' ? 'fromSide' : 'toSide'];
-        const key = `${flow[field]}\0${side}`;
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push({ flow, field, side });
-      }
       const pinned = flow => !supportsAutomaticCrossover(flow)
         || ['fromSide', 'toSide', 'labelAt', 'labelDx', 'labelDy', 'labelSegment'].some(key => flow[key] !== undefined);
       let probes = 0;

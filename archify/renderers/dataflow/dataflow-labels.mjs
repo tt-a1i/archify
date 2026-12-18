@@ -6,7 +6,7 @@ import { repairLabelRoutes } from './joint-label-routing.mjs';
 import { layout, MAX_OWN_ROUTE_DISTANCE, flowStrokeWidth, hasLabelGutters, captionInset, rowTops, shortVertical, stageGap, stageX, stageWidth } from './dataflow-layout.mjs';
 
 export function createDataflowLabels({
-  dataflow, nodes, viewBox, automaticShowcase, automaticTracks, measureLabel, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
+  dataflow, nodes, viewBox, automaticShowcase, automaticTracks, centered, measureLabel, probe, outside, stageFrame, verifyNodeRowEdit, pathFor, flowSides,
   automaticPorts, routable, intersectionCount, readingCost, intrudesNode, exchanges, verticalPairs,
   sharesCorridor, crossingFlows, supportsAutomaticCrossover, resolvedCrossoverFlows,
   crosses, related, unrelated, foldsBack, compactCorridors, pathCache,
@@ -56,7 +56,7 @@ export function createDataflowLabels({
       // A long approach to the far face ends with a short return.
       // Anchor its caption on the through lane, clear of that riser.
       if (outer && points.length === 4) middle = segments[0];
-      if (wrap && !adjacent) {
+      if (!adjacent && (wrap || (centered && middle.start[0] === middle.end[0]))) {
         const run = s => Math.abs(s.end[0] - s.start[0]);
         middle = segments.reduce((a, b) => run(a) > run(b) ? a : b);
       }
@@ -84,8 +84,8 @@ export function createDataflowLabels({
       return best?.point;
     }
 
-    const fullGrid = automaticTracks && hasLabelGutters() && !probe
-      && new Set(dataflow.nodes.map(node => node.row)).size === rowTops.length;
+    const tightGrid = automaticTracks && hasLabelGutters() && !probe
+      && (centered || new Set(dataflow.nodes.map(node => node.row)).size === rowTops.length);
     const sideCaption = outside?.internal && hasLabelGutters();
 
     // The legacy two-point anchor is relative to the source's y coordinate.
@@ -142,7 +142,7 @@ export function createDataflowLabels({
         // own margin, keep the short caption closer to its own arrow.
         const { stage } = nodes.get(flow.from);
         const beside = sideCaption && nodes.get(outside.flow.from).stage === stage;
-        if ((fullGrid || beside) && shortVertical(flow, points, height)) {
+        if ((tightGrid || beside) && shortVertical(flow, points, height)) {
           const first = beside && outside.side === 'right' ? -1 : 1;
           for (const side of [first, -first]) {
             const room = stageWidth(stage) / 2 + side * (stageX(stage) - anchor[0]);

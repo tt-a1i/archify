@@ -16,6 +16,14 @@ export const hasPinnedFlowPosition = flow => Boolean(flow.via || (flow.route && 
 export const hasPinnedFlowGeometry = flow => flow.fromSide !== undefined || flow.toSide !== undefined
   || hasPinnedFlowPosition(flow);
 
+// Keep the receiver's local gutter available to obstacle and label
+// repairs, stopping at the near border of the next stage.
+export function forwardStageLimit(flow, boxes, frames) {
+  const from = boxes.get(flow.from), to = boxes.get(flow.to);
+  if (from?.stage < to?.stage && !hasPinnedFlowGeometry(flow)) return frames[to.stage + 1]?.x ?? Infinity;
+  return Infinity;
+}
+
 // One complete label, its own bridge, and the few routes blocking its slot
 // are a single proposal. Nothing is applied until all the geometry clears.
 // Keep all endpoint coordinates and every other label fixed.
@@ -60,6 +68,7 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
   }
   let currentLabels = labels, currentRoutes = routes;
   let searches = 0;
+  const boxes = new Map(nodes.map(node => [node.id, node]));
   const rectangles = [...nodes, ...titles];
   const borderSegments = frames.flatMap(frameBorderSegments);
   const intrudes = (route, points) => nodes.some(node => cachedSegments(points).some((segment, index) => (
@@ -69,8 +78,9 @@ export function repairLabelRoutes({ labels, routes, nodes, titles, frames, viewB
   )));
   const routeClear = (route, points, nextLabels, nextRoutes, bottom) => {
     const { fromSide, toSide } = sideFor(route.relation);
+    const right = Math.min(viewBox[0], forwardStageLimit(route.relation, boxes, frames));
     return routeHonorsEndpointSides(points, fromSide, toSide)
-      && points.every(([x, y]) => x >= 0 && y >= 0 && x <= viewBox[0] && y <= bottom)
+      && points.every(([x, y]) => x >= 0 && y >= 0 && x <= right && y <= bottom)
       && !intrudes(route, points)
       && !collectRouteRhythmIssues({ routedRelations: [{ points }] }).length
       && !collectBorderRuns({ routedRelations: [{ points }], frames }).some(hit => hit.side !== 'bottom')
