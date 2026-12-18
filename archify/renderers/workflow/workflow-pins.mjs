@@ -766,6 +766,13 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
         const returns = workflow.edges.filter(e => joins.has(e.to) && drops.has(e.from));
         returns.sort((a, b) => nodes.get(a.from).cx - nodes.get(b.from).cx);
         for (const edge of returns) pathFor(edge);
+        // The upward turn into the outer join shares its source face
+        // with the arriving main path. Leave the wider port for the turn.
+        const bypass = layoutFeedback.joinProbe.bottomBypass;
+        if (bypass?.outerJoin) {
+          const turn = workflow.edges.find(e => e.from === bypass.to && e.to === bypass.outerJoin);
+          if (turn) pathFor(turn);
+        }
       }
     }
     for (const [target, { sources, branches, local }] of layoutFeedback.joinProbe?.sharedDrops ?? []) {

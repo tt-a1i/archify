@@ -776,6 +776,84 @@ function labelDenseWorkflow(workflow, label = '检查本地记录') {
   for (const edge of workflow.edges) edge.label = '核验成功';
 }
 
+test('three adjacent returns leave two local drops and a forward handoff at a wide fork', () => {
+  const workflow = pathWithExceptions(['in', 'queue', 'queue', 'worker', 'out', 'out', 'out', 'ex', 'ex', 'ex'],
+    7, [[2, 7], [7, 4], [3, 8], [8, 4], [3, 9], [9, 4]]);
+  labelDenseWorkflow(workflow);
+  workflow.nodes[3].label = '运行多个 Worker';
+  const result = compileStableHandoffs(workflow);
+  const { nodes, edges } = result.receipt;
+  const fork = nodes.find(n => n.id === 'n3');
+  for (const { to, points } of edges.filter(e => e.from === fork.id)) {
+    const target = nodes.find(n => n.id === to);
+    assert.ok(points.length <= 3 && points.every(([x, y]) =>
+      x >= fork.x && x <= target.x + target.width && y >= fork.y && y <= target.y), to);
+  }
+  assertBottomReturns(result, ['n7', 'n8', 'n9'], 'n4');
+});
+
+test('a shortcut across two descents stays inside the lanes before a right turn', () => {
+  const workflow = branchedPath(['in', 'gate', 'work', 'work'], 4, [[0, 2]]);
+  const { receipt: { nodes, edges } } = compileAligned(workflow);
+  const entry = nodes.find(n => n.id === 'n0');
+  const { points } = edges.find(e => e.from === entry.id && e.to === 'n2');
+  assert.ok(points.every(([x, y]) => x > entry.x && y >= entry.y));
+});
+
+test('a shortcut around a shared rejection nests inside earlier returns without wrapping titles', () => {
+  const workflow = pathWithExceptions(['in', 'gate', 'work', 'work', 'gate', 'in', 'work', 'gate', 'in', 'ex', 'ex', 'ex', 'ex'],
+    9, [[1, 9], [0, 2], [4, 6], [4, 12], [5, 12], [3, 11], [11, 7], [2, 10], [10, 7]]);
+  labelDenseWorkflow(workflow);
+  workflow.edges.find(e => e.from === 'n5' && e.to === 'n6').label = '同意';
+  workflow.edges.find(e => e.from === 'n5' && e.to === 'n12').label = '未通过检查';
+  const result = compileStableHandoffs(workflow);
+  const { nodes, edges, labels } = result.receipt;
+  assert.doesNotMatch(result.svg, wrappedCardText);
+  assertBottomReturns(result, ['n10', 'n11'], 'n7');
+  const { bottom } = laneFrames(result.svg).at(-1);
+  for (const [from, to] of [['n0', 'n2'], ['n4', 'n6']]) {
+    const fork = nodes.find(n => n.id === from);
+    const { points } = edges.find(e => e.from === from && e.to === to);
+    assert.ok(points.every(([x, y]) => x > fork.x && y >= fork.y && y <= bottom - 16), from);
+  }
+  const { label, x, y } = labels.find(l => l.label === '未通过检查');
+  const pill = edgeCaptionBox({ label }, [x, y]);
+  const { points } = edges.find(e => e.from === 'n5' && e.to === 'n6');
+  points.slice(1).forEach((end, i) => assert.ok(segmentRectClearance({ start: points[i], end }, pill) >= 8));
+  assert.ok(edges.find(e => e.from === 'n6' && e.to === 'n7').points.length <= 3);
+});
+
+test('two skips into one step and a terminal below its join keep their turns in the lanes', () => {
+  const workflow = pathWithExceptions(['in', 'front', 'core', 'core', 'core', 'front', 'front', 'core', 'ex', 'ex', 'ex'],
+    7, [[2, 8], [8, 5], [2, 4], [3, 7], [7, 4], [4, 9], [3, 9], [9, 5], [5, 10]]);
+  labelDenseWorkflow(workflow);
+  const result = compileStableHandoffs(workflow);
+  const [, front, core] = laneFrames(result.svg);
+  const { edges } = result.receipt;
+  const main = edges.find(e => e.from === 'n4' && e.to === 'n5');
+  assert.ok(main.points.every(([, y]) => y >= front.top && y <= core.bottom));
+  for (const { points } of edges.filter(e => e.to === 'n4')) {
+    assert.ok(points.every(([, y]) => y >= core.top && y <= core.bottom));
+  }
+  assertBottomReturns(result, ['n8', 'n9'], 'n5');
+});
+
+test('a retry past a terminal turns up inside the last lane into the free bottom face', () => {
+  const workflow = pathWithExceptions(['in', 'in', 'work', 'work', 'run', 'run', 'work', 'in', 'ex', 'ex'],
+    8, [[1, 8], [6, 9], [9, 2]]);
+  labelDenseWorkflow(workflow);
+  for (const role of [undefined, 'return']) {
+    if (role) workflow.edges.at(-1).role = role;
+    const { svg, receipt: { nodes, edges } } = compileStableHandoffs(workflow);
+    const target = nodes.find(n => n.id === 'n2');
+    const { points } = edges.find(e => e.from === 'n9');
+    const { top, bottom } = laneFrames(svg).at(-1);
+    assert.equal(points.at(-1)[1], target.y + target.height);
+    assert.ok(points.slice(0, -1).every(([, y]) => y >= top && y <= bottom - 16));
+    assertPortSpacing(edges, target.id);
+  }
+});
+
 test('a final join above unequal branches gives both workers a clear bottom approach', () => {
   const workflow = branchedPath(['in', 'in', 'gate', 'work', 'in', 'gate', 'work', 'gate', 'in'],
     5, [[1, 8], [2, 5], [5, 6], [5, 7], [6, 4]]);
