@@ -325,6 +325,13 @@ test('narrow Workflow titles break between words without losing punctuation, ide
   }
 });
 
+test('a narrow detail keeps a two-character word intact when both lines can fit', () => {
+  const node = { id: 'step', type: 'backend', label: '订单', sublabel: '处理库存不足的订单' };
+  const lines = workflowTextLines(measureSemanticCard(node), 'sublabel');
+  assert.equal(lines.join(''), node.sublabel);
+  assert.ok(lines.some(line => line.includes('不足')), lines.join(' / '));
+});
+
 test('multi-word Korean workflow titles fall back to grapheme wrapping at max card width instead of overflowing', () => {
   const workflow = {
     schema_version: 2,
@@ -465,6 +472,16 @@ function branchedPath(lanes, pathLength, branches) {
   return workflow;
 }
 
+function pathWithExceptions(lanes, pathLength, branches) {
+  const workflow = branchedPath(lanes, pathLength, branches);
+  workflow.lanes.at(-1).variant = 'exception';
+  const exits = new Set(workflow.nodes.filter(n => n.lane === 'ex').map(n => n.id));
+  for (const edge of workflow.edges) {
+    if (exits.has(edge.to)) Object.assign(edge, { role: 'error', variant: 'security' });
+  }
+  return workflow;
+}
+
 function verticals(points) {
   return points.slice(1).flatMap(([x, y], i) => {
     const [u, v] = points[i];
@@ -540,6 +557,74 @@ test('both handoffs from a fork to two workers returning to separate outcomes st
         `handoff to ${id} leaves the two cards: ${JSON.stringify(points)}`);
     }
   }
+});
+
+test('parallel workers returning to one upper join keep both handoffs below the fork', () => {
+  const workflow = pathWithExceptions(['ui', 'ui', 'queue', 'queue', 'worker', 'ui', 'ui', 'worker', 'ex'],
+    7, [[3, 7], [7, 5], [2, 8], [3, 8]]);
+  const { svg, receipt: { nodes, edges } } = compileAligned(workflow);
+  const [, queue, worker] = laneFrames(svg);
+  for (const id of ['n4', 'n7']) {
+    const { points } = edges.find(e => e.from === 'n3' && e.to === id);
+    assert.ok(points.length <= 3 && points.every(([, y]) => y >= queue.top && y <= worker.bottom), id);
+  }
+  const reversed = compileAligned({ ...workflow, nodes: [...workflow.nodes].reverse(), edges: [...workflow.edges].reverse() });
+  assert.deepEqual(reversed.receipt.nodes, nodes);
+  assert.deepEqual(reversed.receipt.edges, edges);
+});
+
+test('a shortcut returning above two rejection paths leaves a straight main descent', () => {
+  const workflow = pathWithExceptions(['ui', 'api', 'api', 'api', 'store', 'ui', 'store', 'ex', 'ex', 'ex', 'ex'],
+    6, [[2, 6], [6, 5], [0, 7], [1, 8], [3, 9], [3, 10]]);
+  for (const edge of workflow.edges) if (edge.from === 'n3') edge.label = '需要额外审核';
+  const { edges, diagnostics } = compileSuccessfully(workflow).receipt;
+  assert.deepEqual(diagnostics, []);
+  const route = to => edges.find(e => e.from === 'n3' && e.to === to).points;
+  assert.equal(route('n4').length, 2);
+  for (const id of ['n9', 'n10']) assert.ok(route(id).length <= 4, id);
+  const reversed = { ...workflow, nodes: [...workflow.nodes].reverse(), edges: [...workflow.edges].reverse() };
+  assert.deepEqual(compileSuccessfully(reversed).receipt.edges, edges);
+});
+
+test('a drop from an upper branch clears the rising return inside the lane envelope', () => {
+  const workflow = pathWithExceptions(['ui', 'ui', 'api', 'run', 'run', 'run', 'run', 'api', 'ui', 'ui', 'ex', 'ex', 'ex', 'ex'],
+    9, [[5, 9], [9, 6], [9, 13], [2, 10], [3, 11], [4, 12], [12, 7]]);
+  for (const edge of workflow.edges) edge.label = '提交任务';
+  const { svg, receipt: { edges, labels } } = compileAligned(workflow);
+  const frames = laneFrames(svg);
+  const { top, right } = frames[0], { bottom } = frames.at(-2);
+  const drop = edges.find(e => e.to === 'n13').points;
+  const rise = edges.find(e => e.from === 'n12').points;
+  assert.ok(drop.length <= 4);
+  assertTrackSpacing(drop, rise);
+  assert.ok([...drop, ...rise].every(([x, y]) => x <= right - 14 && y >= top && y <= bottom));
+  assert.ok(labels.every(label => captionBounds(label).top >= top && captionBounds(label).bottom <= bottom));
+});
+
+test('a one-step alternative before a downward join keeps dense cards readable in seven columns', () => {
+  const workflow = pathWithExceptions(['in', 'in', 'in', 'in', 'check', 'check', 'check', 'check', 'out', 'out', 'ex', 'ex'],
+    9, [[7, 9], [9, 8], [4, 10], [7, 11]]);
+  for (const edge of workflow.edges) edge.label = '递交审核';
+  workflow.edges[4].label = '自动化处理';
+  workflow.nodes.forEach((node, i) => Object.assign(node, {
+    label: [1, 9].includes(i) ? '标记过期的库存' : '确认仓库库存',
+    sublabel: [1, 6].includes(i) ? '未找到可用的库存记录' : '核对库存是否充足',
+  }));
+  const { svg, receipt: { nodes, edges, viewBox } } = compileAligned(workflow);
+  assert.ok(viewBox[0] <= 1240 && new Set(nodes.map(n => n.col)).size <= 7);
+  assert.ok(nodes.find(n => n.id === 'n9').col < nodes.find(n => n.id === 'n8').col);
+  assert.doesNotMatch(svg, /<text data-(?:node-label=""|detail="context")[^>]*><tspan/);
+  const { right } = laneFrames(svg)[0];
+  assert.ok(edges.find(e => e.to === 'n11').points.every(([x]) => x < right));
+});
+
+test('a bottom return and its caption fit inside the last ordinary lane', () => {
+  const workflow = branchedPath(['ui', 'pool', 'run', 'run', 'pool', 'ui', 'out', 'out'],
+    6, [[2, 6], [3, 7], [6, 4], [7, 4]]);
+  const { svg, receipt: { edges, labels } } = compileSuccessfully(workflow);
+  const { bottom } = laneFrames(svg).at(-1);
+  assert.ok(edges.find(e => e.from === 'n6').points.every(([, y]) => y <= bottom - 8));
+  assert.ok(labels.every(label => captionBounds(label).bottom <= bottom - 8));
 });
 
 test('a dense automatic row fits a short title without crowding either lane or the dashed enclosure', () => {
@@ -1593,5 +1678,51 @@ test('cross-fork side-branch merge keeps later predecessor ahead of shared conti
     const xs = new Map(compiled.receipt.nodes.map(node => [node.id, node.x]));
     assert.ok(xs.get('prepare') < xs.get('verify'), `${label}: prepare should precede verify`);
     assert.ok(xs.get('verify') < xs.get('finish'), `${label}: verify should precede finish`);
+  }
+});
+
+test('ready sibling tie-break fallback avoids crossings while preserving cross-fork merge dependencies', () => {
+  const workflow = {
+    schema_version: 2,
+    diagram_type: 'workflow',
+    layout: { mode: 'auto' },
+    meta: { title: 'Seven-step merge', output: 'seven-step-merge.html', quality_profile: 'showcase' },
+    lanes: [
+      { id: 'service', label: '01 / Service' },
+      { id: 'review', label: '02 / Review' },
+      { id: 'recovery', label: '03 / Recovery' },
+    ],
+    mainPath: ['submit', 'process', 'notify'],
+    nodes: [
+      { id: 'submit', lane: 'recovery', label: 'Submit', type: 'backend' },
+      { id: 'process', lane: 'service', label: 'Process', type: 'backend' },
+      { id: 'notify', lane: 'review', label: 'Notify', type: 'backend' },
+      { id: 'complete', lane: 'review', label: 'Complete', type: 'backend' },
+      { id: 'inspect', lane: 'service', label: 'Inspect', type: 'backend' },
+      { id: 'resolve', lane: 'review', label: 'Resolve', type: 'backend' },
+      { id: 'verify', lane: 'review', label: 'Verify', type: 'backend' },
+    ],
+    edges: [
+      { id: 'm1', from: 'submit', to: 'process', label: 'start' },
+      { id: 'm2', from: 'process', to: 'notify', label: 'done' },
+      { id: 'e2', from: 'notify', to: 'complete', label: 'finish' },
+      { id: 'e3', from: 'complete', to: 'inspect', label: 'audit' },
+      { id: 'e4', from: 'complete', to: 'resolve', label: 'close' },
+      { id: 'e5', from: 'submit', to: 'resolve', label: 'skip' },
+      { id: 'e7', from: 'notify', to: 'verify', label: 'check' },
+    ],
+  };
+  const reversed = {
+    ...workflow,
+    nodes: [...workflow.nodes].reverse(),
+    edges: [...workflow.edges].reverse(),
+  };
+  for (const [label, doc] of [['forward', workflow], ['reversed', reversed]]) {
+    const migrated = migrateWorkflowDocument(doc, { qualityProfile: 'showcase' });
+    assert.equal(migrated.ok, true, `${label} migrate: ${JSON.stringify(migrated.preExistingDiagnostics)}`);
+    const compiled = compileWorkflow({ workflow: doc, twoDimensional: true, qualityProfile: 'showcase' });
+    assert.equal(compiled.ok, true, `${label} compile: ${JSON.stringify(compiled.diagnostics)}`);
+    const xs = new Map(compiled.receipt.nodes.map(node => [node.id, node.x]));
+    assert.ok(xs.get('complete') < xs.get('resolve'), `${label}: complete should precede resolve`);
   }
 });

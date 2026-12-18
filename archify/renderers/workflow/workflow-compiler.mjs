@@ -314,7 +314,8 @@ function compileWorkflowInternal({
       // Batch measurements need the assigned ranks and joined conditions.
       // Keep these nodes in authored order until the source maps are built.
       qualityResolvedWorkflow = semanticWorkflow(qualityResolvedWorkflow, fold || layoutFeedback.cardGrid ? null : measure,
-        layoutFeedback.alignHandoffs, layoutFeedback.alignExceptions, layoutFeedback.joinProbe);
+        layoutFeedback.alignHandoffs, layoutFeedback.alignExceptions, layoutFeedback.joinProbe,
+        Boolean(layoutFeedback.reverseReadyTies));
       if (fold) {
         const uniformWidth = ['bands', 'columns'].includes(layoutFeedback.grid);
         qualityResolvedWorkflow.nodes = harmonizeWorkflowCards(qualityResolvedWorkflow.nodes, { uniformWidth });
@@ -864,15 +865,22 @@ function compileWorkflowInternal({
     }
     // A bottom bypass can miss every individual swatch while sharing
     // the legend row. Reserve the whole row below the settled tracks.
-    if (workflow.layout?.mode === 'auto' && workflowLegendEntries.length) {
+    if (workflow.layout?.mode === 'auto' && (layout.insetBottomTracks || workflowLegendEntries.length)) {
       let lowest = lastLaneBottom();
       for (const path of pathCache.values()) {
         for (const [, y] of path.points) lowest = Math.max(lowest, y);
         const label = LABEL_RECT_CACHE.get(path);
         if (label) lowest = Math.max(lowest, label.y + label.height);
       }
+      // An ordinary final row can contain the settled bypass. Grow only
+      // its footer so the card centers and all routed ports stay fixed.
       const [title] = workflowLegendRects();
-      if (title && lowest > lastLaneBottom()) {
+      if (layout.insetBottomTracks && lowest > lastLaneBottom()) {
+        const last = workflow.lanes.length - 1;
+        const extra = Math.ceil(lowest + HARD_ROUTE_RHYTHM.interior - lastLaneBottom());
+        layout.laneHeights[last] += extra;
+        layout.groupFooterHeights[last] += extra;
+      } else if (title && lowest > lastLaneBottom()) {
         const extra = Math.max(0, Math.ceil(lowest + HARD_ROUTE_RHYTHM.interior - title.y));
         layout.returnGap = (layout.returnGap ?? 0) + extra;
       }
@@ -1510,13 +1518,26 @@ function compileWorkflowWithFeedback(options) {
       // Standard quality can accept a merged corridor or crossing with a warning.
       // Give the original columns one pass, without another feedback loop.
       if (options.workflow.mainPath?.length && !options.workflow.phases?.length
-          && options.layoutFeedback?.alignExceptions !== false
-          && result.receipt.diagnostics.some(d => ['composition/ambiguous-corridor', 'composition/proper-crossing'].includes(d.code))
-          && options.workflow.lanes?.some(lane => lane.variant === 'exception')) {
-        const alternate = compileFolded({
-          ...trial, layoutFeedback: { ...trial.layoutFeedback, alignExceptions: false },
-        });
-        if (verifiedWorkflowPlan(alternate, options)) return alternate;
+          && result.receipt.diagnostics.some(d => ['composition/ambiguous-corridor', 'composition/proper-crossing'].includes(d.code))) {
+        if (!options.layoutFeedback?.reverseReadyTies) {
+          try {
+            const alternate = compileRanked({
+              ...trial,
+              trialBudget: options.trialBudget && { ...options.trialBudget },
+              layoutFeedback: { ...trial.layoutFeedback, reverseReadyTies: true },
+            });
+            if (verifiedWorkflowPlan(alternate, options)) return foldWideRun(alternate, options) ?? alternate;
+          } catch (error) {
+            if (!(error instanceof TrialLimit)) throw error;
+          }
+        }
+        if (options.layoutFeedback?.alignExceptions !== false
+            && options.workflow.lanes?.some(lane => lane.variant === 'exception')) {
+          const alternate = compileFolded({
+            ...trial, layoutFeedback: { ...trial.layoutFeedback, alignExceptions: false },
+          });
+          if (verifiedWorkflowPlan(alternate, options)) return alternate;
+        }
       }
     } catch (error) {
       if (!(error instanceof TrialLimit)) throw error;
@@ -1544,6 +1565,15 @@ function compileRanked(options) {
       }));
       if (retry.ok) return retry;
     }
+  }
+  if (!original.ok && input?.layout?.mode === 'auto' && input.mainPath?.length && !input.phases?.length
+      && !options.layoutFeedback?.reverseReadyTies
+      && layoutErrors(original).some(d => ROUTE_ORDER_CODES.has(d.code))) {
+    const retry = withDiagnosticRecordingSuppressed(() => compileWithOptionalProbe({
+      ...options, discoverFixes: false,
+      layoutFeedback: { ...options.layoutFeedback, reverseReadyTies: true },
+    }, 'cardProbe', compileWithBypassFeedback));
+    if (retry.ok) return retry;
   }
   const automatic = !original.ok && !options.twoDimensional && !options.nativeOnly
     && input?.edges?.length && canFoldWorkflow(input);
