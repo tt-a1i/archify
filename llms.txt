@@ -2,7 +2,7 @@
 
 > Turn any idea, everyday plan, concept, workflow, Mermaid draft, or codebase into a polished interactive HTML diagram (ten diagram types: architecture, workflow, sequence, dataflow, lifecycle, ERD, class, tree, timeline, waterfall) or a 4-style one-page explainer, plus Architecture Diagnosis and 1080p Story video export — zero syntax, layout-checked, offline HTML. Free and open source (Apache-2.0).
 
-Version: 3.3.5
+Version: 3.4.0
 Repository: https://github.com/tt-a1i/archify
 Website: https://archify.si
 
@@ -18,6 +18,8 @@ Confirm this scope first:
 1. Discover the skills. This only lists the package; it does not install it.
 
    `npx -y skills@latest add https://archify.si --list --full-depth`
+
+   If that times out or does not list both skills, use the GitHub source here and in step 2: `npx -y skills add tt-a1i/archify --list --full-depth`.
 
    Stop unless the listing contains exactly two skills, named `archify` and `archify-pr`. `archify` is the core Skill (diagrams, explainers, Diagnosis, Story video); `archify-pr` is the companion PR/MR Skill and requires `archify`.
 

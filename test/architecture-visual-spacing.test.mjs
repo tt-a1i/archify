@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createBoundaryLayout, forRouting } from '../archify/renderers/architecture/architecture-boundaries.mjs';
+import { compileArchitecture } from '../archify/renderers/architecture/architecture-compiler.mjs';
+import { createArchitectureComposition } from '../archify/renderers/architecture/architecture-composition.mjs';
+import { createPlacementPasses } from '../archify/renderers/architecture/architecture-placement.mjs';
+import { layeredPlans } from '../archify/renderers/architecture/layered-placement.mjs';
+import { createArchitectureRouter } from '../archify/renderers/architecture/routing.mjs';
+import { polylineSegments, segmentRectClearanceWithin } from '../archify/renderers/shared/geometry.mjs';
+
+function diagram(ids, links, groups = []) {
+  return {
+    schema_version: 1, diagram_type: 'architecture', layout: { mode: 'auto' },
+    meta: { title: 'Job processing', output: 'jobs.html', quality_profile: 'showcase' },
+    components: ids.map(id => ({ id, type: 'backend', label: id, sublabel: 'Service' })),
+    connections: links.map(([from, to, label]) => ({ from, to, label })),
+    boundaries: groups.map((wraps, i) => ({
+      kind: i ? 'security-group' : 'region', label: i ? 'Private' : 'Region', wraps,
+    })),
+  };
+}
+
+function compose(arch) {
+  const plan = compileArchitecture(arch);
+  plan.validateArchitecture();
+  assert.equal(plan.composition.routes.length, arch.connections.length);
+  assert.equal(plan.composition.labels.length, arch.connections.filter(edge => edge.label).length);
+  return plan.composition;
+}
+
+function assertClearBypasses({ routes, boxes }) {
+  for (const { relation, points } of routes) {
+    for (const card of boxes.values()) {
+      if (card.id === relation.from || card.id === relation.to) continue;
+      for (const segment of polylineSegments(points)) {
+        assert.ok(segmentRectClearanceWithin(segment, card, 16) >= 16,
+          `${relation.from} → ${relation.to} grazes ${card.id}`);
+      }
+    }
+  }
+}
+
+test('a framed fan keeps its incoming row centered and both bypasses clear of the local branches', () => {
+  const { boxes, routes } = compose(diagram(
+    ['input', 'dispatch', 'store', 'runner', 'alert', 'queue'],
+    [['input', 'dispatch', 'start job'], ['dispatch', 'store', 'claim work'],
+      ['dispatch', 'runner', 'run after commit'], ['dispatch', 'alert', 'send timeout'],
+      ['dispatch', 'queue', 'queue failure']],
+    [['input', 'dispatch', 'store', 'queue']],
+  ));
+  const hub = boxes.get('dispatch');
+  assert.equal(boxes.get('input').cy, hub.cy);
+  assert.ok(Math.abs(hub.cy - (boxes.get('store').cy + boxes.get('queue').cy) / 2) <= 1);
+  assertClearBypasses({ boxes, routes });
+});
+
+test('a folded fan clears the input card when reaching a leaf below it', () => {
+  assertClearBypasses(compose(diagram(['input', 'api', 'job', 'queue', 'db', 'stub'], [
+    ['input', 'api', 'dispatch work'], ['api', 'job', 'return id'], ['api', 'queue', 'process job'],
+    ['api', 'db', 'prepare retry'], ['api', 'stub', 'schedule refresh'],
+  ])));
+});
+
+test('a shortcut around a row of siblings stays inside their shared frame', () => {
+  const members = ['input', 'api', 'job', 'queue'];
+  const scene = compose(diagram(members, [
+    ['input', 'api', 'dispatch work'], ['api', 'job', 'return id'],
+    ['job', 'queue', 'process job'], ['input', 'queue', 'prepare retry'],
+  ], [members]));
+  const [frame] = scene.titles.boundaries;
+  for (const { points } of scene.routes) {
+    assert.ok(points.every(([x, y]) => x >= frame.x + 8 && x <= frame.x + frame.width - 8
+      && y >= frame.y + 8 && y <= frame.y + frame.height - 8));
+  }
+  assertClearBypasses(scene);
+});
+
+test('a shared sink leaves the bypass around the last framed card clear', () => {
+  const scene = compose(diagram(['input', 'api', 'job', 'queue', 'db', 'sink'], [
+    ['input', 'api', 'dispatch work'], ['api', 'job', 'return id'], ['api', 'queue', 'process job'],
+    ['api', 'db', 'prepare retry'], ['db', 'sink', 'schedule refresh'], ['queue', 'sink', 'read records'],
+    ['job', 'sink', 'add task'], ['input', 'sink', 'run report'],
+  ], [['input', 'api', 'queue', 'db']]));
+  assertClearBypasses(scene);
+});
+
+test('compacting a framed pipeline preserves room for the captions on its external links', () => {
+  const members = ['api', 'job', 'queue', 'db', 'cache'];
+  const { boxes, labels } = compose(diagram(['input', ...members, 'report'], [
+    ['input', 'api', 'dispatch work'], ['api', 'job', 'return id'], ['job', 'queue', 'process job'],
+    ['queue', 'db', 'prepare retry'], ['db', 'cache', 'schedule refresh'], ['cache', 'report', 'read records'],
+    ['api', 'report', 'add task'], ['job', 'report', 'run report'],
+  ], [members]));
+  for (const label of labels) {
+    if (members.includes(label.relation.from) === members.includes(label.relation.to)) continue;
+    for (const card of boxes.values()) {
+      const dx = Math.max(0, label.x - card.x - card.width, card.x - label.x - label.width);
+      const dy = Math.max(0, label.y - card.y - card.height, card.y - label.y - label.height);
+      assert.ok(Math.hypot(dx, dy) >= 8, `${label.relation.label} crowds ${card.id}`);
+    }
+  }
+});
+
+test('framed junction compaction validates and keeps the repaired caption beside the store', () => {
+  const writers = ['first', 'middle', 'last'];
+  const arch = diagram([...writers, 'store'], writers.map(id =>
+    [id, 'store', id === 'middle' ? 'Messages' : 'Save']), [writers]);
+  const { connections } = arch;
+  const boxes = new Map(arch.components.map((card, i) => {
+    const x = card.id === 'store' ? 556 : 80, y = card.id === 'store' ? 210 : 80 + i * 130;
+    return [card.id, { ...card, x, y, width: 120, height: 60, cx: x + 60, cy: y + 30 }];
+  }));
+  const options = {
+    arch, connections, auto: true, qualityProfile: 'showcase', whollyInferred: true, inferredStructure: true,
+    enforcesBoundaryTitleComposition: true, automaticLabelOwnershipMargin: 4, architectureLegendEntries: [],
+  };
+  const boundaryLayout = createBoundaryLayout(options);
+  const plan = connections.map((relation, relationIndex) => ({ relation, relationIndex }));
+  const sceneTools = createArchitectureComposition({ ...options, boundaryLayout, plan });
+  const route = (cards, frames, opts) => createArchitectureRouter(cards, connections,
+    { automaticPlacement: true, frames: forRouting(frames), ...opts });
+  const router = route(boxes, boundaryLayout.boundsFor(boxes));
+  const initial = sceneTools.finishAutomaticLabels(sceneTools.resolveConnectionComposition(boxes, router.pathFor));
+  // Give the trial router a provisional position two units from the store.
+  // Inspect the pass directly, before final caption attachment could hide a lost repair.
+  function makeRouter(cards, frames, opts) {
+    const trial = route(cards, frames, opts);
+    const store = cards.get('store');
+    const labelAt = [store.x - 2 - initial.labels[1].width / 2, store.cy - 10];
+    return {
+      ...trial,
+      pathFor: edge => edge === connections[1] ? { ...trial.pathFor(edge), labelAt } : trial.pathFor(edge),
+    };
+  }
+  function clearance(scene) {
+    const caption = scene.labels.find(label => label.relation === connections[1]);
+    return scene.boxes.get('store').x - caption.x - caption.width;
+  }
+  const checked = new Map();
+  const { compactJunctions } = createPlacementPasses({
+    ...options, boundaryLayout, sceneTools, measurements: {}, routing: { makeRouter },
+    state: { components: new Map(boxes), router, automaticComposition: initial },
+    preservesDirectedColumns: () => true,
+    validatesCandidateScene(scene) {
+      checked.set(scene, clearance(scene));
+      return true;
+    },
+  });
+  const compact = compactJunctions(initial);
+  assert.ok(compact.boxes.get('store').x < boxes.get('store').x);
+  assert.ok(clearance(compact) >= 10);
+  assert.equal(checked.get(compact), clearance(compact));
+});
+
+test('two framed writers keep their captions on the outgoing runs to a common store', () => {
+  const { boxes, labels, titles: { boundaries: [frame] } } = compose(diagram(
+    ['runner', 'store', 'log', 'db'],
+    [['runner', 'store', 'begin job'], ['runner', 'log', 'write events'],
+      ['store', 'db', 'save state'], ['log', 'db', 'append row']],
+    [['runner', 'store', 'log']],
+  ));
+  for (const label of labels.filter(label => label.relation.to === 'db')) {
+    assert.ok(label.x >= frame.x + frame.width + 8);
+    assert.ok(label.x + label.width + 10 <= boxes.get('db').x);
+  }
+});
+
+test('automatic card sizing preserves space on both sides of direct and reciprocal pills', () => {
+  const { boxes, routes, labels } = compose(diagram(['cli', 'parse', 'jobs', 'db'], [
+    ['cli', 'parse', 'read options'], ['parse', 'jobs', 'Choose a date'],
+    ['jobs', 'db', 'Preview and commit'], ['jobs', 'parse', 'return result'],
+  ]));
+  for (const { relation, points } of routes) {
+    assert.equal(points.length, 2);
+    assert.equal(points[0][1], points[1][1]);
+    const [left, right] = [boxes.get(relation.from), boxes.get(relation.to)].sort((a, b) => a.x - b.x);
+    const pill = labels.find(label => label.relation === relation);
+    assert.ok(pill.x - left.x - left.width >= 10 && right.x - pill.x - pill.width >= 10, relation.label);
+  }
+});
+
+test('a five-column tier reserves the full caption between siblings inside a nested frame', () => {
+  const arch = diagram(['daemon', 'cli', 'watch', 'db', 'web', 'cfg', 'user', 'client'], [
+    ['user', 'cli'], ['cli', 'daemon'], ['watch', 'daemon', 'spawn db-read 子进程'],
+    ['daemon', 'db'], ['cli', 'db'], ['web', 'db'], ['client', 'web'], ['daemon', 'cfg'],
+  ], [['cli', 'daemon', 'watch', 'db', 'web', 'cfg'], ['daemon', 'watch']]);
+  const edge = arch.connections[2];
+  let checked = 0;
+  for (const [, build] of layeredPlans(arch)) {
+    const proposal = build();
+    if (!proposal) continue;
+    const { boxes, router } = proposal;
+    const left = boxes.get(edge.from), right = boxes.get(edge.to);
+    if (left.cy !== right.cy || left.x >= right.x || new Set([...boxes.values()].map(c => c.x)).size < 5) continue;
+    const { points, station } = router.pathFor(edge);
+    assert.equal(points.length, 2);
+    assert.equal(points[0][0], left.x + left.width);
+    assert.equal(points[1][0], right.x);
+    assert.equal(points[0][1], points[1][1]);
+    assert.equal(station.parts.join(''), edge.label);
+    assert.ok(station.x >= points[0][0] + 10 && station.x + station.width <= points[1][0] - 16);
+    checked++;
+  }
+  assert.ok(checked, 'expected a wide tier with adjacent siblings');
+});

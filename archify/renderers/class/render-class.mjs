@@ -1,7 +1,10 @@
+import { identifierLines, lineSpans } from '../shared/wrapped-lines.mjs';
+import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, textUnits } from '../shared/utils.mjs';
-import { loadDiagram, writeDiagram } from '../shared/cli.mjs';
+import { loadDiagram, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
+import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import {
   animateAttr,
   focusEdgeAttrs,
@@ -25,6 +28,7 @@ import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeEdgeLabelExtraWidth, changeItemAttrs, changeLegendEntries, changeNodeAttrs, changeReviewFor, isChangeMarked, nodeChangeBadgePos, renderChangeBadge, renderChangeEdgePrefix, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
 import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
 import { bandedLayout, resolveEntityPos } from '../erd/grid.mjs';
+import { compactGridPlacement, needsGridPlacement, offerGridRepair, placementCandidates, selectGridPlan } from '../erd/grid-placement.mjs';
 import {
   anchor,
   asArray,
@@ -43,6 +47,7 @@ import {
   isFinitePoint,
   legacyDefaultFromSide,
   legacyDefaultToSide,
+  measureLabelObstacleFix,
   normalizeRoutePoints,
   polylineSegments,
   properSegmentIntersection,
@@ -52,31 +57,36 @@ import {
   roundedPathSegments,
   routePointsValue,
   segmentIntersectsRect,
-  suggestLabelObstacleFix,
 } from '../shared/geometry.mjs';
 import { createRouter, hasAuthoredLabelPlacement } from '../architecture/routing.mjs';
+import { canReplanGridRoutes, canSearchGrid, depthOrderedPorts, inspectGridRoutes, resolveGridCrossings } from '../architecture/grid-crossings.mjs';
+import { labelFollowsRoute, relationshipsShareEndpoint } from '../architecture/routing-geometry.mjs';
+import { branchCorridors } from './branch-corridors.mjs';
 import { fallbackLabelRouteDistance, placeAutomaticLabels } from '../shared/automatic-labels.mjs';
 import { connectionPath as relationshipPath } from '../shared/layout-report.mjs';
 import { drawnPathRectClearance, drawnPathViolatesClearance, pinnedLabelFitsNewRoute, prepareCrossingPath, visibleCrossings } from '../shared/route-crossings.mjs';
 import {
+  DESKTOP_FIXED_VERTICAL_CHROME_PX, DESKTOP_READABILITY_VIEWPORT, DESKTOP_READER_DIAGRAM_WIDTH,
   meetsDesktopReadabilityFloor, MIN_PROJECTED_NODE_TEXT_PX, predictedFixedWidthOverflow, projectedNodeTextPx,
 } from '../shared/desktop-readability.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
 
 let graphemeSegmenter;
 
-function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
+function compileClass(cd, { template, sourceEvidence, discoverFixes = true, cells, headerGrowth, compactGap, foldLabels = false }) {
   const locale = cd.meta.locale;
-  const qualityProfile = process.env.ARCHIFY_QUALITY_PROFILE || cd.meta?.quality_profile;
+  const qualityProfile = rendererEnv().ARCHIFY_QUALITY_PROFILE || cd.meta?.quality_profile;
   const readerMinimumTextPx = 7.5;
   const RELATIONSHIP_STROKE_WIDTH = 1.5;
+  // Ports on one side closer than the tallest glyph would merge two markers.
+  const MARKER_HEIGHT = 16;
 
   // The grid is always on: a type without `pos` is placed by its row/col cell.
   // Gaps are wider than the ERD's because a relationship here carries a marker
   // at one end and usually a label, and both need a corridor to sit in.
   const grid = {
     origin: [32, 40],
-    gapX: 128,
+    gapX: compactGap ?? 128,
     gapY: 84,
     typeW: 180,
     typeMaxW: 300,
@@ -173,8 +183,12 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     let current = '';
     const room = () => limit - (lines.length ? indent : firstIndent);
     const push = (text) => lines.push({ text, indent: lines.length ? indent : firstIndent });
-    for (const piece of pieces) {
-      if (textUnits(current + piece) <= room()) {
+    // Keep whole parameters when they fit. Within oversized pieces, prefer
+    // annotation and generic boundaries, keeping a visibility prefix attached.
+    const tokens = pieces.flatMap((piece, index) => textUnits(piece.trimEnd()) <= limit - (index ? indent : firstIndent)
+      ? [piece] : piece.split(/(?<!^[+#~-] )(?<=[\s:,\[])(?=\S)/u));
+    for (const piece of tokens) {
+      if (textUnits((current + piece).trimEnd()) <= room()) {
         current += piece;
         continue;
       }
@@ -211,10 +225,11 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
   function wrapMember(text, availablePx) {
     const limit = Math.max(8, Math.floor(availablePx / MEMBER_ADVANCE));
     if (textUnits(text) <= limit) return [{ text, indent: 0 }];
-    const lines = fillLines(text.split(/(?<=\(|, )|(?=\): )/), limit, 0, CONTINUATION_INDENT);
     const open = text.indexOf('(');
     const close = text.lastIndexOf(')');
-    if (open === -1 || close < open) return lines;
+    if (open === -1 || close < open) {
+      return fillLines(text.split(/(?<=, )/), limit, 0, CONTINUATION_INDENT);
+    }
     const head = text.slice(0, open + 1);
     const parameters = text.slice(open + 1, close).split(/(?<=, )/);
     const tail = text.slice(close);
@@ -226,7 +241,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
   }
 
   function headerHeight(type) {
-    return STEREOTYPE[type.kind] ? layout.headerH : layout.headerPlainH;
+    return (STEREOTYPE[type.kind] ? layout.headerH : layout.headerPlainH) + (headerGrowth?.get(type.id) ?? 0);
   }
 
   // Header badge (a lettered kind marker) reserves room on the left of the name.
@@ -245,12 +260,12 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
   // An authored width is authoritative. An omitted one grows to the widest
   // member up to `layout.typeMaxW`; past that, members wrap. The title never
   // wraps, so a box is always at least as wide as its header needs.
-  function resolvedWidth(type) {
+  function resolvedWidth(type, maxWidth) {
     if (Number.isFinite(type.width)) return type.width;
     const members = memberRows(type).flatMap((compartment) => compartment.rows)
       .reduce((max, row) => Math.max(max, textUnits(row.text) * MEMBER_ADVANCE), 0);
     const wanted = Math.ceil(members + layout.padX * 2 + VIS_EXTRA + typeDiffGutter(type));
-    return Math.max(headerWidth(type), Math.min(grid.typeMaxW, Math.max(grid.typeW, wanted)));
+    return Math.max(headerWidth(type), Math.min(maxWidth, Math.max(grid.typeW, wanted)));
   }
 
   function compartments(type) {
@@ -261,15 +276,120 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     }));
   }
 
-  const measuredTypes = asArray(cd.types).map((type) => {
-    const width = resolvedWidth(type);
+  const inputTypes = asArray(cd.types);
+  const placedTypes = cells ? inputTypes.map((type, i) => ({ ...type, ...cells[i] })) : inputTypes;
+  function measureType(type, maxWidth) {
+    const width = resolvedWidth(type, maxWidth);
     const memberCompartments = compartments({ ...type, width });
     const height = headerHeight(type) + memberCompartments.reduce((sum, compartment) => sum
       + compartment.rows.reduce((lines, row) => lines + row.lines.length, 0) * layout.rowH
       + layout.compartmentPad * 2, 0);
     return { ...type, width, height, memberCompartments };
-  });
-  const bands = bandedLayout(measuredTypes, { ...grid, entityW: grid.typeW });
+  }
+  const measuredTypes = placedTypes.map(type => measureType(type, grid.typeMaxW));
+
+  function widerMemberPlan(selected, edges) {
+    if (qualityProfile !== 'showcase' || foldLabels || !canSearchGrid(inputTypes.length, edges)
+        || Object.keys(cd.layout ?? {}).some(key => key !== 'mode')
+        || inputTypes.some(type => type.width !== undefined)) return;
+    // Only spend another routing pass when continuation lines account for
+    // at least half the member text and the current grid needs scrolling.
+    const rows = measuredTypes.flatMap(type => type.memberCompartments.flatMap(group => group.rows));
+    if (!rows.length || rows.reduce((sum, row) => sum + row.lines.length, 0) < 2 * rows.length) return;
+    const { viewBox: [, height], types } = selected.buildLayoutReport();
+    const chrome = Object.values(DESKTOP_FIXED_VERTICAL_CHROME_PX).reduce((sum, px) => sum + px, 0);
+    if (height * readerMinimumTextPx / layout.memberFont <= DESKTOP_READABILITY_VIEWPORT.height - chrome) return;
+
+    // Let the widest signatures use a column's share of the Reader budget.
+    // Shorter types still shrink to their measured demand. Recheck the full
+    // canvas with its real column gaps, marker clearances and legend below.
+    const columns = Math.max(2, ...types.map(type => Math.ceil(type.col) + 1));
+    const budget = DESKTOP_READER_DIAGRAM_WIDTH * layout.stereotypeFont / MIN_PROJECTED_NODE_TEXT_PX;
+    const typeMaxW = Math.floor((budget - grid.origin[0]) / columns);
+    if (typeMaxW <= grid.typeMaxW) return;
+    const gapY = layout.minRelationshipLength + 2 * MARKER_HEIGHT;
+    const wider = inputTypes.map(type => measureType(type, typeMaxW));
+    const [cells] = placementCandidates(wider, edges, { ...grid, typeMaxW, gapY }, layout.stereotypeFont, 10);
+    if (!cells) return;
+    try {
+      return withIsolatedDiagnosticRecording(() => {
+        const candidate = compileClass({ ...cd, layout: { ...cd.layout, typeMaxW, gapY } },
+          { template, sourceEvidence, cells, discoverFixes: false });
+        if (!candidate.automaticGridFits() || candidate.buildLayoutReport().viewBox[1] + grid.gapY > height) return;
+        const routes = inspectGridRoutes(candidate.plan, candidate.relationships);
+        if (!routes || routes.crossings || routes.maxBends > 4 || routes.maxStretch > 1.6) return;
+        candidate.validateClassDiagram();
+        const checked = checkRenderOutputHtml(renderDiagramHtml({
+          template, diagramType: 'class', diagram: cd, meta: cd.meta, cards: cd.cards, sourceEvidence, svg: candidate.renderSvg(),
+        }));
+        if (checked.ok && !checked.composition.issues.length) return candidate;
+      });
+    } catch (error) {
+      if (!error.archifyDiagnostics?.length) throw error;
+    }
+  }
+
+  // Only the measured copy receives cells. The diagram used for evidence,
+  // source edits and repair probes remains exactly the author's input.
+  if (!cells && needsGridPlacement(cd, inputTypes)) {
+    const edges = asArray(cd.relationships);
+    // On the last grid search reserve 2px of projection headroom for
+    // intercolumn captions. Font sizes and acceptance checks stay fixed.
+    const reserve = foldLabels && compactGap ? 2 : 0;
+    const placements = placementCandidates(measuredTypes, edges, grid, 9.5 - reserve, 10 - reserve);
+    const compile = (cells, gap = compactGap) => compileClass(cd, { template, sourceEvidence, discoverFixes, cells, compactGap: gap, foldLabels });
+    function compact(options) {
+      if (cd.layout?.gapX !== undefined) return;
+      // Keep measured label gaps even on the tighter grid.
+      const gapX = grid.gapX / 2;
+      const alternate = compactGridPlacement(measuredTypes, edges, { ...grid, gapX }, 9.5, options);
+      if (alternate) return compile(alternate, gapX);
+    }
+    const selected = selectGridPlan(placements, compile, compact, () => compact({ clusterHubs: true }));
+    const wider = widerMemberPlan(selected, edges);
+    if (wider) return wider;
+    if (!foldLabels && rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1'
+        && (edges.some(edge => textUnits(edge.label || '') > 28)
+          || measuredTypes.some(node => node.width >= grid.typeMaxW))
+        && !selected.automaticGridFits()) {
+      for (const compactGap of [undefined, 72]) {
+        const alternate = compileClass(cd, { template, sourceEvidence, discoverFixes, foldLabels: true, compactGap });
+        if (alternate.automaticGridFits()) return alternate;
+      }
+    }
+    return selected;
+  }
+  // A copied grid has the same schema as an authored one. Only explicit
+  // replay restores automatic sizing, including whether gapX was a floor.
+  function gridSizing() {
+    if (cells) {
+      if (cd.layout?.gapX !== undefined) return 'fixed-gap';
+      return compactGap ? 'compact' : 'auto';
+    }
+    const replay = /^(auto|compact|fixed-gap)(:wrap)?$/.exec(rendererEnv().ARCHIFY_CLASS_REPLAY);
+    if (replay && !cd.meta.viewBox
+        && inputTypes.every(type => placedByGrid(type) && type.row !== undefined && type.col !== undefined)) {
+      foldLabels = Boolean(replay[2]);
+      return replay[1];
+    }
+  }
+  const sizing = gridSizing();
+  function labelColumnGaps() {
+    if (!sizing || sizing === 'fixed-gap') return null;
+    const byId = new Map(measuredTypes.map(type => [type.id, type]));
+    const gaps = new Map();
+    for (const edge of asArray(cd.relationships)) {
+      if (!edge.label) continue;
+      const from = byId.get(edge.from), to = byId.get(edge.to);
+      if (!from || !to || from.row !== to.row || Math.abs(from.col - to.col) !== 1) continue;
+      const gap = Math.min(from.col, to.col);
+      // Leave one marker and a clear gap on both sides of the mask.
+      const demand = Math.ceil(relationshipLabelWidth(edge, 10) + 32);
+      gaps.set(gap, Math.max(gaps.get(gap) ?? 0, demand));
+    }
+    return gaps;
+  }
+  const bands = bandedLayout(measuredTypes, { ...grid, entityW: grid.typeW }, { columnGaps: labelColumnGaps() });
   // Types are centred in their row band, so a relationship between two types of
   // one row runs straight across instead of jogging between their centres.
   const types = new Map(measuredTypes.map((type) => {
@@ -339,9 +459,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
   // A hierarchy bus is drawn from the supertype outward (see renderRelationshipPath),
   // so its triangle is a start marker turned back toward the supertype.
   GLYPH['triangle-start'] = { ...GLYPH.triangle, orient: 'auto-start-reverse' };
-  // The tallest glyph; ports on one side closer than this would draw overlapping
-  // markers that read as one shape.
-  const MARKER_HEIGHT = 16;
+  const PORT_INSET = 16;
   const PORT_SPACING = 26;
 
   function renderMarkerDefs() {
@@ -400,6 +518,9 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
   const LEGEND_SWATCH = 34;
   const LEGEND_BASELINE_GAP = 16;
   const LEGEND_FONT_SIZE = 10;
+  // A box that ends exactly on the canvas edge leaves a float residual (80.4 + 240.3 - 320.7 is 5.7e-14), so the
+  // overflow comparison uses the same epsilon the architecture renderer's rectContains uses.
+  const EDGE_EPSILON = 1e-9;
   const legendEntries = [
     ...resolveLegend(cd.meta?.legend, LEGEND_CATALOG, presentKinds)
       .map((entry) => ({ ...entry, swatchWidth: LEGEND_SWATCH })),
@@ -488,10 +609,13 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       && !relationship.fromSide && !relationship.toSide && !relationship.labelAt;
   }
 
-  function ordinaryRouter(boxes, relations, separateFallbackRoutes) {
+  function ordinaryRouter(boxes, relations, separateFallbackRoutes, reservedSides) {
     return createRouter(boxes, relations, {
       sideFor: (relationship, endpoint) => sideFor(relationship, endpoint, boxes),
+      reservedSides,
       maxPortSpacing: PORT_SPACING,
+      portOrderFor: compactGap || sizing === 'compact' ? depthOrderedPorts(boxes) : null,
+      minimumPortSpacing: headerGrowth ? MARKER_HEIGHT : 0,
       distinctAutomaticPorts: separateFallbackRoutes,
       // As for the ERD: re-plan a route against the complete scene when it crosses
       // or bends needlessly, and look for a detour that crosses nothing before the
@@ -522,7 +646,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       )));
   }
 
-  function buildClassRouter(types) {
+  function buildClassRouter(types, reservedSides) {
     const busPaths = new Map();
     const busGroups = new Map();
     const groups = new Map();
@@ -539,7 +663,19 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       const sources = members.map((relationship) => types.get(relationship.from));
       const firstTop = Math.min(...sources.map((source) => source.y));
       if (firstTop - bottom < BUS_MIN_GAP) continue;
-      const busY = Math.round(bottom + (firstTop - bottom) / 2);
+      // A short supertype can sit next to a taller card in the same
+      // band. If the midpoint cuts through it, use the open strip below
+      // the card. The complete path and marker checks still apply.
+      const left = Math.min(target.cx, ...sources.map(type => type.cx));
+      const right = Math.max(target.cx, ...sources.map(type => type.cx));
+      const middle = (bottom + firstTop) / 2;
+      let ceiling = bottom;
+      for (const type of types.values()) {
+        if (type === target || type.y >= firstTop || type.x > right + 10 || type.x + type.width < left - 10) continue;
+        const edge = type.y + type.height;
+        if (edge + 10 > middle && firstTop - edge >= BUS_MIN_GAP) ceiling = Math.max(ceiling, edge);
+      }
+      const busY = Math.round((ceiling + firstTop) / 2);
       const paths = members.map((relationship, index) => {
         const source = sources[index];
         return Math.abs(source.cx - target.cx) < 0.5
@@ -563,7 +699,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     let separateFallbackRoutes = false;
     let router;
     for (;;) {
-      router = ordinaryRouter(types, routable.filter(relationship => !busPaths.has(relationship)), separateFallbackRoutes);
+      router = ordinaryRouter(types, routable.filter(relationship => !busPaths.has(relationship)), separateFallbackRoutes, reservedSides);
       if (!busPaths.size) break;
       const routes = routable.map((relation) => ({
         relation, points: busPaths.get(relation) || router.pathFor(relation).points,
@@ -608,20 +744,20 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       if (busPaths.has(relationship)) return endpoint === 'source' ? 'top' : 'bottom';
       return router.connectionEndpointSide(relationship, endpoint);
     }
-    function inferredSides(relationship) {
-      const override = routeOverrides.get(relationship);
-      if (override) return override.sides;
-      if (busPaths.has(relationship)) return { fromSide: 'top', toSide: 'bottom' };
-      return router.inferredSides(relationship);
-    }
-    return { router, busPaths, routeOverrides, pathFor, connectionEndpointSide, inferredSides };
+    return { router, busPaths, routeOverrides, pathFor, connectionEndpointSide };
   }
 
-  const RELATIONSHIP_LABEL_FONT = 9.5;
-  const RELATIONSHIP_LABEL_ADVANCE = 0.62;
+  // Use the spare height in the 14px mask when a tall grid would shrink
+  // captions below the desktop floor. Measure placement with the same font.
+  const RELATIONSHIP_LABEL_FONT = qualityProfile === 'showcase' && !cd.meta?.viewBox
+    && !meetsDesktopReadabilityFloor(viewBox, 9.5, readerMinimumTextPx)
+    && meetsDesktopReadabilityFloor(viewBox, 10, readerMinimumTextPx) ? 10 : 9.5;
   const NEW_PINNED_LABEL_ROUTE_DISTANCE = 20;
-  function relationshipLabelWidth(relationship) {
-    return Math.max(30, textUnits(relationship.label) * RELATIONSHIP_LABEL_FONT * RELATIONSHIP_LABEL_ADVANCE + 10) + changeEdgeLabelExtraWidth(relationship);
+  function captionLines(edge) {
+    return foldLabels ? identifierLines(edge.label, 28) : [edge.label];
+  }
+  function relationshipLabelWidth(relationship, font = RELATIONSHIP_LABEL_FONT) {
+    return Math.max(30, Math.max(...captionLines(relationship).map(textUnits)) * font * 0.62 + 10) + changeEdgeLabelExtraWidth(relationship);
   }
   // A label sits on the segment with the most room unless the author picks one:
   // above a horizontal run, beside a vertical one, so it never covers its own
@@ -646,7 +782,8 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
   }
   function relationshipLabelBox(relationship, [lx, ly]) {
     const width = relationshipLabelWidth(relationship);
-    return { x: lx - width / 2, y: ly - 10, width, height: 14 };
+    const extra = (captionLines(relationship).length - 1) * 16;
+    return { x: lx - width / 2, y: ly - 10 - extra / 2, width, height: 14 + extra };
   }
 
   // The default point picks the roomiest segment but knows nothing about other
@@ -701,7 +838,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     const footprint = legendEntries.length
       ? layout.legendH + legendFootprint(legendEntries, { width: Math.max(1, canvas[0] - layout.margin * 2) }).extraHeight
       : 0;
-    const placed = placeAutomaticLabels({
+    const inputs = {
       labels,
       routes: routable.map((relationship) => ({ relationIndex: relationships.indexOf(relationship), points: routeFor(relationship).points })),
       components: [...boxes.values(), ...markers],
@@ -709,7 +846,13 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       viewBox: canvas,
       placementBottom: canvas[1] - footprint,
       keepFallbackNearRoute: true,
-    });
+    };
+    // First find a clear position, then improve attribution where space
+    // permits. A strict first search can strand a mask inside a type.
+    let placed = placeAutomaticLabels(inputs);
+    if (sizing && routable.length > 1) {
+      placed = placeAutomaticLabels({ ...inputs, labels: placed, ownershipMargin: 2, repairOwnership: true });
+    }
     return { labels: placed, markers };
   }
 
@@ -718,10 +861,10 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     return points.every(point => point.every((value, axis) => value >= halfStroke && value <= viewBox[axis] - halfStroke));
   }
 
-  function planClassRelationships(types, viewBox) {
-    const { router, busPaths, routeOverrides, pathFor, connectionEndpointSide, inferredSides } = buildClassRouter(types);
+  function planClassRelationships(types, viewBox, reservedSides) {
+    const { router, busPaths, routeOverrides, pathFor, connectionEndpointSide } = buildClassRouter(types, reservedSides);
 
-    function acceptsClassRoute(relationship, candidate, sides) {
+    function acceptsClassRoute(relationship, candidate, sides, reflow = false) {
       const routes = other => other === relationship ? candidate : pathFor(other);
       const endpoints = (other, end) => other === relationship
         ? sides[end === 'source' ? 'fromSide' : 'toSide'] : connectionEndpointSide(other, end);
@@ -746,7 +889,11 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       }
       const placement = placeRelationshipLabels(routes, endpoints, types, viewBox);
       const { labels, markers } = placement;
-      if (labels.some((rect, index) => rect.relation !== relationship
+      if (reflow) {
+        const follows = (rect, route) => labelFollowsRoute(rect, route(rect.relation).points,
+          routable.filter(other => other !== rect.relation).map(route));
+        if (labels.some((rect, index) => !follows(rect, routes) && follows(labelPlacement.labels[index], pathFor))) return false;
+      } else if (labels.some((rect, index) => rect.relation !== relationship
           && (rect.lx !== labelPlacement.labels[index].lx || rect.ly !== labelPlacement.labels[index].ly))) return false;
       const obstacles = [...types.values(), ...markers];
       const ownLabel = labels.find(rect => rect.relation === relationship);
@@ -837,10 +984,64 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       }
     }
     improveClassCorridors();
-    return { busPaths, pathFor, connectionEndpointSide, inferredSides, labelPlacement };
+    const result = { busPaths, pathFor, connectionEndpointSide, labelPlacement, separateBranches };
+
+    // Only the selected grid needs this pass. Leave hierarchy buses intact.
+    function separateBranches() {
+      const maxProbes = 48;
+      const previous = new Map(routeOverrides);
+      let probes = 0;
+      for (const relation of routable) {
+        if (GENERALIZATION.has(relation.kind)) continue;
+        const { points } = pathFor(relation);
+        if (points.length <= 2 || !routable.some(other => other !== relation && relationshipsShareEndpoint(relation, other)
+          && classRoutesConflict({ relation, points }, { relation: other, points: pathFor(other).points }))) continue;
+        const candidates = branchCorridors({
+          from: types.get(relation.from), to: types.get(relation.to), before: points,
+          peers: routable.filter(other => other !== relation).map(other => ({ relation: other, points: pathFor(other).points })),
+          boxes: [...types.values()], canvas: viewBox, spacing: PORT_SPACING, clearance: MARKER_HEIGHT,
+        });
+        for (const { points: trial, sides } of candidates) {
+          if (++probes > maxProbes) break;
+          const routed = { points: trial, d: roundedPath(trial, 8) };
+          if (!acceptsClassRoute(relation, routed, sides, true)) continue;
+          routeOverrides.set(relation, { routed, sides });
+          break;
+        }
+        if (probes >= maxProbes) break;
+      }
+      if (result.labelPlacement === labelPlacement) return;
+      if (classRelationshipSceneFits({ ...result, labelPlacement }, types, viewBox)) {
+        result.labelPlacement = labelPlacement;
+      } else {
+        routeOverrides.clear();
+        for (const [relation, route] of previous) routeOverrides.set(relation, route);
+      }
+    }
+    return result;
   }
 
-  const { busPaths, pathFor, connectionEndpointSide, inferredSides, labelPlacement } = planClassRelationships(types, viewBox);
+  const initialPlan = planClassRelationships(types, viewBox);
+  const automaticGrid = !cd.meta?.viewBox && routable.length === relationships.length && canReplanGridRoutes(relationships, types);
+  const selected = automaticGrid ? resolveGridCrossings(initialPlan, {
+    relationships, boxes: types,
+    canMove: relation => !GENERALIZATION.has(relation.kind),
+    replan: reservedSides => planClassRelationships(types, viewBox, reservedSides),
+    accepts: candidate => classRelationshipSceneFits(candidate, types, viewBox),
+  }) : initialPlan;
+  if (automaticGrid) selected.separateBranches();
+  const { busPaths, pathFor, connectionEndpointSide, labelPlacement } = selected;
+  // A header-only type can be shorter than two marker slots.
+  // Re-measure the band once, using the actual port demand on each face.
+  if (sizing && !headerGrowth) {
+    const growth = new Map();
+    hasMarkerCapacityViolation(types, selected, ({ typeId, side, count, extent }) => {
+      if (side !== 'left' && side !== 'right') return;
+      const needed = PORT_INSET * 2 + (count - 1) * MARKER_HEIGHT;
+      growth.set(typeId, Math.max(growth.get(typeId) ?? 0, needed - extent));
+    });
+    if (growth.size) return compileClass(cd, { template, sourceEvidence, discoverFixes, cells, headerGrowth: growth, compactGap, foldLabels });
+  }
   const finalLabelRects = new Map(labelPlacement.labels.map(rect => [rect.relation, rect]));
 
   // ---- Validation ----------------------------------------------------------------
@@ -879,20 +1080,26 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
 
   // Busy sides can leave less room than a marker is tall. A bus uses a
   // shared trunk, so only ordinary relationship ends count separately.
-  function hasMarkerCapacityViolation(boxes, sideLookup, activeBusPaths, reportViolation) {
-    const ordinary = routable.filter(relationship => !activeBusPaths.has(relationship));
+  function hasMarkerCapacityViolation(boxes, { connectionEndpointSide, busPaths }, reportViolation) {
+    // A route can change sides after the initial placement. Count where it
+    // actually meets the type, including any subsequent branch override.
+    const counts = new Map();
+    function add(id, side) {
+      if (!counts.has(id)) counts.set(id, new Map());
+      const sides = counts.get(id);
+      sides.set(side, (sides.get(side) ?? 0) + 1);
+    }
+    for (const relationship of routable) {
+      if (busPaths.has(relationship)) continue;
+      add(relationship.from, connectionEndpointSide(relationship, 'source'));
+      add(relationship.to, connectionEndpointSide(relationship, 'target'));
+    }
     let violation = false;
     for (const [typeId, type] of boxes) {
-      const sides = new Map();
-      for (const relationship of ordinary) {
-        const { fromSide, toSide } = sideLookup(relationship);
-        if (relationship.from === typeId) sides.set(fromSide, (sides.get(fromSide) || 0) + 1);
-        if (relationship.to === typeId) sides.set(toSide, (sides.get(toSide) || 0) + 1);
-      }
-      for (const [side, count] of sides) {
+      for (const [side, count] of counts.get(typeId) ?? []) {
         if (count < 2) continue;
         const extent = side === 'left' || side === 'right' ? type.height : type.width;
-        const spacing = Math.min(PORT_SPACING, Math.max(0, extent - 32) / (count - 1));
+        const spacing = Math.min(PORT_SPACING, Math.max(0, extent - PORT_INSET * 2) / (count - 1));
         if (spacing >= MARKER_HEIGHT) continue;
         if (!reportViolation) return true;
         reportViolation({ typeId, side, count, spacing, extent });
@@ -946,11 +1153,11 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
   }
 
   let pinnedLabelClearances;
-  function pinnedClassLabelsPreserved(candidate, candidateRelationships = relationships) {
-    const pinned = labelPlacement.labels.filter(({ relation }) => hasAuthoredLabelPlacement(relation));
+  function pinnedClassLabelsPreserved(candidate, candidateRelationships = relationships, movedLabelIndex) {
+    const pinned = initialPlan.labelPlacement.labels.filter(({ relation }) => hasAuthoredLabelPlacement(relation));
     const newPins = candidateRelationships === relationships ? [] : candidateRelationships.flatMap((relation, index) =>
       relation.label && hasAuthoredLabelPlacement(relation) && !renderableRelationship(relationships[index]) ? [index] : []);
-    if (!pinned.length && !newPins.length) return true;
+    if (!pinned.length && !newPins.length && movedLabelIndex === undefined) return true;
     const halfStrokeFor = relation =>
       paintedRouteStrokeWidth(relation, RELATIONSHIP_STROKE_WIDTH, { removedOverridesEmphasis: true }) / 2;
     const tieTolerance = 0.0001;
@@ -978,6 +1185,16 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     const nextPaths = paths(candidateRelationships === relationships
       ? routeForPinnedLabel(candidate.pathFor, routable) : candidate.pathFor, candidateRelationships);
     const nextLabels = new Map(candidate.labelPlacement.labels.map(label => [label.relation, label]));
+    // An intentional label move may be far from its own route. Keep the mask
+    // clear of the painted line and competing routes without ranking distances.
+    if (movedLabelIndex !== undefined) {
+      const relation = candidateRelationships[movedLabelIndex];
+      const rect = nextLabels.get(relation);
+      if (!rect || !nextPaths.has(movedLabelIndex)) return false;
+      for (const [index, path] of nextPaths) {
+        if (drawnPathViolatesClearance(path, rect, index === movedLabelIndex ? halfStrokeFor(relation) : 4)) return false;
+      }
+    }
     for (const index of newPins) {
       const relation = candidateRelationships[index];
       const rect = nextLabels.get(relation);
@@ -988,6 +1205,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
         halfStrokeFor(relation), NEW_PINNED_LABEL_ROUTE_DISTANCE)) return false;
     }
     return pinnedLabelClearances.every(({ label, index, own, competingRoutes }) => {
+      if (index === movedLabelIndex) return true;
       const next = nextLabels.get(candidateRelationships[index]);
       const fixedPosition = Array.isArray(label.relation.labelAt);
       if (!next || (fixedPosition && (next.lx !== label.lx || next.ly !== label.ly))) return false;
@@ -1012,9 +1230,9 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     });
   }
 
-  function classRelationshipSceneFits(candidate, boxes, canvas) {
+  function classRelationshipSceneFits(candidate, boxes, canvas, movedLabelIndex) {
     const { pathFor, connectionEndpointSide, labelPlacement: { labels, markers } } = candidate;
-    if (hasMarkerCapacityViolation(boxes, candidate.inferredSides, candidate.busPaths)) return false;
+    if (hasMarkerCapacityViolation(boxes, candidate)) return false;
     for (const relationship of routable) {
       const { points, d } = pathFor(relationship);
       if (points.length < 2 || !routeFitsCanvas(points, canvas) || !svgPathIsOrthogonal(d)) return false;
@@ -1029,11 +1247,13 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       if (collectLabelCanvasOverflow({ labels: glyphs, viewBox: canvas, tolerance: 0 }).length) return false;
     }
     const typeBoxes = [...boxes.values()];
+    const movedLabel = labels.find(label => label.relationIndex === movedLabelIndex);
     if (markers.some(marker => typeBoxes.some(box => box.id !== marker.typeId && rectsOverlap(marker, box)))) return false;
     if (collectLabelCanvasOverflow({ labels, viewBox: canvas, tolerance: 0 }).length
-      || labels.some((label, index) => typeBoxes.some(box => rectsOverlap(label, box, -2))
+      || labels.some((label, index) => typeBoxes.some(box => rectsOverlap(label, box, label === movedLabel ? 0 : -2))
         || markers.some(box => rectsOverlap(label, box))
-        || labels.slice(index + 1).some(other => rectsOverlap(label, other, -2)))) return false;
+        || labels.slice(index + 1).some(other =>
+          rectsOverlap(label, other, label === movedLabel || other === movedLabel ? 0 : -2)))) return false;
     const shared = {
       relations: routable,
       endpointIds: new Set(boxes.keys()),
@@ -1057,7 +1277,10 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       }).length
       || cleanAmbiguousCorridorProblems(shared).length
       || cleanRouteRhythmProblems(shared).length
-      || cleanLabelRouteClearanceProblems({ ...shared, labels }).length
+      || cleanLabelRouteClearanceProblems({
+        ...shared, labels: movedLabel && qualityProfile !== 'showcase' ? [movedLabel] : labels,
+        showcaseOnly: !movedLabel,
+      }).length
     ));
     if (hasRouteProblems || !pinnedClassLabelsPreserved(candidate)) return false;
     if (qualityProfile === 'showcase'
@@ -1082,15 +1305,16 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
   function compileRepairCandidate(diagram, options) {
     const candidate = compileClass(diagram, options);
     candidate.validateClassDiagram();
-    if (candidate.repairSceneFits() && pinnedClassLabelsPreserved(candidate.plan, candidate.relationships)) return candidate;
+    if (candidate.repairSceneFits(options.movedLabelIndex)
+        && pinnedClassLabelsPreserved(candidate.plan, candidate.relationships, options.movedLabelIndex)) return candidate;
   }
 
-  function verifyClassChanges(changes, { requireVisibleLegend = false } = {}) {
+  function verifyClassChanges(changes, { requireVisibleLegend = false, movedLabelIndex } = {}) {
     if (!canVerifyClassRepair()) return { exact: false, verified: false };
     exactEditProbes += 1;
     const probe = referenceProbe(cd, 'relationships', compileRepairCandidate, {
       template, sourceEvidence, qualityProfile, hasVisibleLegend: requireVisibleLegend || hasVisibleLegend(),
-      includeExactResult: true,
+      includeExactResult: true, movedLabelIndex,
     });
     return probe(changes, applyRepairChanges);
   }
@@ -1197,10 +1421,10 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       id => `Type ids must be unique; "${id}" is declared twice.`)) fail(duplicate);
     const cells = new Map();
     const occupied = new Set();
-    for (const type of asArray(cd.types).filter(placedByGrid)) {
+    for (const type of placedTypes.filter(placedByGrid)) {
       for (const col of gridColumns(type.col)) occupied.add(gridKey(type.row, col));
     }
-    for (const [index, type] of asArray(cd.types).entries()) {
+    for (const [index, type] of placedTypes.entries()) {
       if (placedByGrid(type)) {
         if (!Number.isInteger(type.row) || !Number.isInteger(type.col * 2)) {
           problems.push(`Type "${type.id}" needs grid row/col (col may be a half step, e.g. 1.5) or an absolute pos [x,y].`);
@@ -1268,7 +1492,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
           left: Math.max(0, -x), top: Math.max(0, -y),
           right: Math.max(0, x + width - viewBox[0]), bottom: Math.max(0, y + height - viewBox[1]),
         };
-        if (!Object.values(overflow).some(value => value > 0)) continue;
+        if (!Object.values(overflow).some(value => value > EDGE_EPSILON)) continue;
         const index = typeIndexes.get(id);
         const path = `/types/${index}${Array.isArray(cd.types[index]?.pos) ? '/pos' : ''}`;
         fail(detail('class/type-outside-canvas',
@@ -1446,7 +1670,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
         ['Remove or reverse one inheritance relationship in the cycle.']));
     }
 
-    hasMarkerCapacityViolation(types, inferredSides, busPaths, ({ typeId, side, count, spacing, extent }) => {
+    hasMarkerCapacityViolation(types, selected, ({ typeId, side, count, spacing, extent }) => {
       fail(detail('layout/marker-capacity',
         `Type "${typeId}" shares its ${side} side with ${count} relationship ends ${Math.round(spacing)}px apart, under the ${MARKER_HEIGHT}px a relationship marker needs, so the markers overlap. Spread the relationships across sides or place the related types so they arrive from different directions.`,
         { path: `/types/${typeId}` },
@@ -1482,14 +1706,35 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     problems.push(...cleanRouteRhythmProblems({ ...shared, routeHint: 'widen layout.gapX/gapY so every turn has room to read' }));
 
     const labelObstacles = [...types.values(), ...markers];
+    let remainingLabelProbes = 4;
+    const canProbeLabel = () => remainingLabelProbes > 0 && canVerifyClassRepair();
     for (const rect of labels) {
       for (const type of types.values()) {
         if (!rectsOverlap(rect, type, -2)) continue;
-        const hint = finiteTypeGeometry
-          ? `\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, type, 'type', viewBox, labelObstacles, {
-            strictObstacles: true,
-          })}` : '';
-        problems.push(`Label "${rect.label}" overlaps type "${type.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.${hint}`);
+        const index = rect.relationIndex;
+        const path = `/relationships/${index}`;
+        const supportedFixes = [];
+        const repairFits = edit => {
+          if (!canProbeLabel()) return false;
+          remainingLabelProbes -= 1;
+          // labelAt overrides offsets and segment selection. Leave every field
+          // outside this particular suggestion exactly as the author supplied it.
+          const changes = Object.entries(edit).map(([field, value]) => ({
+            op: Object.hasOwn(rect.relation, field) ? 'replace' : 'add', path: `${path}/${field}`, value,
+          }));
+          if (!verifyClassChanges(changes, { movedLabelIndex: index }).verified) return false;
+          supportedFixes.push(changes.map(({ path, value }) =>
+            `set ${path} to ${Array.isArray(value) ? `[${value.join(', ')}]` : value}`).join(' and '));
+          return true;
+        };
+        const measured = finiteTypeGeometry
+          ? measureLabelObstacleFix(rect, rect.lx, rect.ly, type, 'type', viewBox, labelObstacles, {
+            strictObstacles: true, exactOnly: !canProbeLabel(), repairFits,
+          }) : null;
+        const hint = measured ? `\n${measured.message}` : '';
+        fail(detail('layout/constraint',
+          `Label "${rect.label}" overlaps type "${type.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.${hint}`,
+          { path, relationshipIndex: index }, { typeId: type.id }, supportedFixes));
       }
     }
     problems.push(...cleanLabelRouteClearanceProblems({ ...shared, labels }));
@@ -1504,6 +1749,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
           const errors = diagnostics.filter(({ severity }) => severity === 'error');
           if (!finiteTypeGeometry || !canVerifyClassRepair() || !errors.length) return;
           if (!fixedCanvas) {
+            offerGridRepair(cd, 'types', errors, changes => verifyClassChanges(changes).verified);
             if (relationships.length || errors.length > 8 || !errors.every(({ code, subject, evidence }) =>
               code === 'class/type-outside-canvas' && subject.path.endsWith('/pos')
               && (evidence.overflow.left > 0 || evidence.overflow.top > 0)
@@ -1553,6 +1799,8 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
       ok: true,
       diagram_type: 'class',
       viewBox,
+      layout: { mode: 'grid', ...grid },
+      ...(sizing && { replay: foldLabels ? sizing + ':wrap' : sizing }),
       routedOverlapProbes,
       boxSeparationPairs,
       types: [...types.values()].map((type) => ({
@@ -1564,7 +1812,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
         width: type.width,
         height: type.height,
         ...(Number.isInteger(type.row) ? { row: type.row } : {}),
-        ...(Number.isInteger(type.col) ? { col: type.col } : {}),
+        ...(Number.isInteger(type.col * 2) ? { col: type.col } : {}),
       })),
       relationships: routable.map((relationship) => ({
         ...relationshipPath(relationship, pathFor(relationship), relationship.labelAt),
@@ -1575,8 +1823,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
 
   // ---- Rendering -----------------------------------------------------------------
   // A member reads like a signature in an editor: the visibility glyph and every
-  // type annotation are quiet, so the names carry the row. Wrapping never splits
-  // an annotation, so each line is coloured on its own.
+  // type annotation are quiet, so the names carry the row.
   const VISIBILITY_CLASS = { '+': 'public', '#': 'protected', '~': 'package', '-': 'private' };
 
   function punctuated(text) {
@@ -1687,9 +1934,10 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
     const kindLabel = i18nText(locale, `node.context.class.${type.kind}`);
     const passport = { kind: type.kind, sublabel: type.sublabel, context: kindLabel };
     const cx = type.x + type.width / 2;
-    const nameY = stereotype ? type.y + 34 : type.y + 22;
+    const headerTop = type.y + (headerGrowth?.get(type.id) ?? 0) / 2;
+    const nameY = headerTop + (stereotype ? 34 : 22);
     const badgeX = type.x + layout.padX;
-    const badgeY = type.y + (stereotype ? 14 : 9);
+    const badgeY = headerTop + (stereotype ? 14 : 9);
     const italic = type.kind === 'abstract' ? ' font-style="italic"' : '';
     const r = 8;
     const changeBadge = renderChangeBadge(type, nodeChangeBadgePos(type, {
@@ -1706,7 +1954,7 @@ function compileClass(cd, { template, sourceEvidence, discoverFixes = true }) {
             <rect x="${badgeX}" y="${badgeY}" width="${BADGE_SIZE}" height="${BADGE_SIZE}" rx="${BADGE_SIZE * 0.3}" class="cl-badge-chip"/>
             <text x="${badgeX + BADGE_SIZE / 2}" y="${badgeY + BADGE_SIZE / 2 + 3.5}" class="t-${tone} cl-badge-letter" font-size="10" font-weight="800" text-anchor="middle">${esc(type.kind[0].toUpperCase())}</text>
           </g>
-          ${stereotype ? `<text x="${cx}" y="${type.y + 16}" class="t-muted cl-stereotype" font-size="${layout.stereotypeFont}" text-anchor="middle">${esc(stereotype)}</text>` : ''}
+          ${stereotype ? `<text x="${cx}" y="${headerTop + 16}" class="t-muted cl-stereotype" font-size="${layout.stereotypeFont}" text-anchor="middle">${esc(stereotype)}</text>` : ''}
           <text data-node-label="" x="${cx}" y="${nameY}" class="t-primary" font-size="${layout.nameFont}" font-weight="700" text-anchor="middle"${italic}>${esc(type.label)}</text>
 ${renderMembers(type)}${changeBadge ? `\n          ${changeBadge}` : ''}
         </g>`;
@@ -1738,10 +1986,11 @@ ${renderMembers(type)}${changeBadge ? `\n          ${changeBadge}` : ''}
   function renderRelationshipLabel(relationship, index) {
     const box = finalLabelRects.get(relationship);
     if (!box) return '';
-    const { lx, ly } = box;
+    const { lx } = box;
+    const ly = foldLabels ? box.y + 10 : box.ly;
     return `        <g data-detail="context" ${focusEdgeAttrs(relationship.from, relationship.to, relationship.label, index, relationship.id)}${changeEdgeAttrs(changeReview, relationship)} data-class-relationship="${relationship.kind}">
           <rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" rx="${box.height / 2}" class="c-mask cl-label-box"/>
-          <text x="${lx}" y="${ly}" class="t-muted" font-size="${RELATIONSHIP_LABEL_FONT}" text-anchor="middle">${renderChangeEdgePrefix(relationship)}${esc(relationship.label)}</text>
+          <text x="${lx}" y="${ly}" class="t-muted" font-size="${RELATIONSHIP_LABEL_FONT}" text-anchor="middle">${lineSpans(captionLines(relationship), lx, 16, renderChangeEdgePrefix(relationship))}</text>
         </g>`;
   }
 
@@ -1782,7 +2031,7 @@ ${renderMembers(type)}${changeBadge ? `\n          ${changeBadge}` : ''}
         && !predictedFixedWidthOverflow({
           viewBoxWidth: autoCanvas[0], viewBoxHeight: autoCanvas[1], readerFit: 'intrinsic-height', diagramType: 'class',
         })
-        && ((process.env.ARCHIFY_QUALITY_PROFILE || cd.meta?.quality_profile) !== 'showcase'
+        && ((rendererEnv().ARCHIFY_QUALITY_PROFILE || cd.meta?.quality_profile) !== 'showcase'
           || meetsDesktopReadabilityFloor(autoCanvas, minimumClassSourceTextPx(autoPlan.labelPlacement.labels), readerMinimumTextPx));
     });
     return renderResolvedLegend({
@@ -1805,7 +2054,7 @@ ${renderMembers(type)}${changeBadge ? `\n          ${changeBadge}` : ''}
     // Like the ERD, an automatic canvas lets the reader scroll a tall model
     // instead of shrinking member rows past legibility.
     const readerFit = cd.meta?.viewBox ? '' : ` data-reader-fit="intrinsic-height" data-reader-min-text="${readerMinimumTextPx}"`;
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(cd.meta, undefined, process.env.ARCHIFY_QUALITY_PROFILE)} data-class-ui=""${readerFit}>
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(cd.meta, undefined, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-class-ui=""${foldLabels ? ' data-degradation-rung="1"' : ''}${readerFit}>
 ${svgAccessibleText(cd.meta, 'class')}
 ${renderDefinitions(renderMarkerDefs())}
         <style>
@@ -1872,21 +2121,28 @@ ${renderLegend()}
       </svg>`;
   }
 
-  const plan = { busPaths, pathFor: routeForPinnedLabel(pathFor, routable), connectionEndpointSide, inferredSides, labelPlacement };
-  function repairSceneFits() {
+  const plan = { busPaths, pathFor: routeForPinnedLabel(pathFor, routable), connectionEndpointSide, labelPlacement };
+  function repairSceneFits(movedLabelIndex) {
     return [...types.values()].every(({ x, y, width, height }) =>
-      isFinitePoint(x, y, width, height) && x >= 0 && y >= 0 && x + width <= viewBox[0] && y + height <= viewBox[1])
-      && classRelationshipSceneFits(plan, types, viewBox);
+      isFinitePoint(x, y, width, height) && x >= -EDGE_EPSILON && y >= -EDGE_EPSILON
+      && x + width <= viewBox[0] + EDGE_EPSILON && y + height <= viewBox[1] + EDGE_EPSILON)
+      && classRelationshipSceneFits(plan, types, viewBox, movedLabelIndex);
   }
 
-  return { validateClassDiagram, buildLayoutReport, renderSvg, repairSceneFits, plan, relationships };
+  function automaticGridFits() {
+    return routable.length === relationships.length
+      && meetsDesktopReadabilityFloor(viewBox, minimumClassSourceTextPx(labelPlacement.labels), readerMinimumTextPx)
+      && repairSceneFits();
+  }
+  return { validateClassDiagram, buildLayoutReport, renderSvg, repairSceneFits, plan, relationships, automaticGridFits };
 }
 
-if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+export async function renderFile() {
+  const runtime = rendererContext() ?? process;
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const layoutJsonMode = process.argv.includes('--layout-json');
-  const cliArgs = process.argv.filter((arg) => arg !== '--layout-json');
-  const { diagram, template, outPath, sourceEvidence } = loadDiagram({
+  const layoutJsonMode = runtime.argv.includes('--layout-json');
+  const cliArgs = runtime.argv.filter((arg) => arg !== '--layout-json');
+  const { diagram, template, outPath, sourceEvidence, sourceWarnings } = loadDiagram({
     rendererDir: __dirname,
     diagramType: 'class',
     defaultExample: 'payments.class.json',
@@ -1902,14 +2158,15 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
     } catch (error) {
       if (!error.archifyDiagnostics?.length) throw error;
       report = { ...buildLayoutReport(), ...rendererFailure(error), contract: 'archify-class-layout-v1' };
-      process.exitCode = 1;
+      runtime.exitCode = 1;
     }
     // No process.exit() here: let the write drain first, since exit would
     // discard the part of the report still buffered for a pipe.
-    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+    runtime.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   } else {
     validateClassDiagram();
     writeDiagram({
+      warnings: sourceWarnings,
       outPath,
       template,
       diagramType: 'class',
@@ -1917,7 +2174,12 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
       svg: renderSvg(),
       cards: diagram.cards,
       sourceEvidence,
+      diagram,
       layoutReport: buildLayoutReport,
     });
   }
+}
+
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  await renderFile();
 }

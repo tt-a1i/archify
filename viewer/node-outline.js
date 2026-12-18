@@ -21,6 +21,20 @@
         var match = shape && /(?:^|\s)c-([a-z]+)/.exec(shape.getAttribute('class') || '');
         return match && TONES.indexOf(match[1]) !== -1 ? match[1] : 'external';
       }
+      function refreshNode(node) {
+        var button = buttons[node.getAttribute('data-node-id')];
+        if (!button) return;
+        button.style.setProperty('--outline-tone', 'var(--' + tone(node) + '-stroke)');
+        button.querySelector('strong').textContent = node.getAttribute('data-node-label');
+        var detail = button.querySelector('small');
+        var sublabel = node.getAttribute('data-node-sublabel');
+        if (sublabel) {
+          if (!detail) detail = button.appendChild(document.createElement('small'));
+          detail.textContent = sublabel;
+        } else if (detail) detail.remove();
+        var heading = button.closest('.node-outline-group')?.querySelector('.node-outline-heading > span');
+        if (heading) heading.textContent = (node.getAttribute('data-node-context') || '').split(' \u203a ')[0];
+      }
       function preview(id) {
         if (Archify.intentTrace && typeof Archify.intentTrace.show === 'function') Archify.intentTrace.show(id);
       }
@@ -75,26 +89,18 @@
           button.type = 'button';
           button.className = 'node-outline-item';
           button.setAttribute('data-outline-node', id);
-          button.style.setProperty('--outline-tone', 'var(--' + tone(node) + '-stroke)');
           var dot = document.createElement('span');
           dot.className = 'node-outline-dot';
           dot.setAttribute('aria-hidden', 'true');
-          var label = document.createElement('strong');
-          label.textContent = node.getAttribute('data-node-label');
           button.appendChild(dot);
-          button.appendChild(label);
-          var sublabel = node.getAttribute('data-node-sublabel');
-          if (sublabel) {
-            var detail = document.createElement('small');
-            detail.textContent = sublabel;
-            button.appendChild(detail);
-          }
+          button.appendChild(document.createElement('strong'));
           button.addEventListener('pointerenter', function () { preview(id); });
           button.addEventListener('focus', function () { preview(id); });
           button.addEventListener('pointerleave', clearPreview);
           button.addEventListener('blur', clearPreview);
           button.addEventListener('click', function () { select(id); });
           buttons[id] = button;
+          refreshNode(node);
           item.appendChild(button);
           items.appendChild(item);
         });
@@ -133,5 +139,5 @@
       syncCurrent();
       if (Archify.readerLayout && typeof Archify.readerLayout.schedule === 'function') Archify.readerLayout.schedule();
 
-      return { count: nodes.length, select: select };
+      return { count: nodes.length, select: select, refreshNode: refreshNode };
     })();

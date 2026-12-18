@@ -9,11 +9,11 @@ const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const templatePath = path.join(skillRoot, 'assets', 'template.html');
 
 export const BAKE_THEMES = ['light', 'dark'];
-export const BAKE_PRESETS = ['classic', 'signal-flow', 'blueprint', 'editorial'];
+export const BAKE_PRESETS = ['classic', 'signal-flow', 'blueprint', 'editorial', 'sketch', 'pastel', 'playbook', 'notebook'];
 export const CAMO_MAX_BYTES = 5 * 1024 * 1024;
 
 const FONT_FALLBACK = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', 'Noto Sans Mono CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', monospace";
-const SVG_RULE_RE = /^(svg\b|\.c-|\.t-|\.a-|\.m-)/;
+const SVG_RULE_RE = /^(svg\b|\.c-|\.t-|\.a-|\.m-|\.sk-)/;
 const CANVAS_SCOPE = '.diagram-container > svg';
 const INTERACTIVE_PSEUDO_RE = /:(hover|focus|focus-visible|focus-within|active)\b/;
 const DROPPED_PROPERTY_RE = /^(transition|animation|cursor|will-change|pointer-events)(-|$)/;
@@ -164,7 +164,7 @@ function extractViewerToolbar(html, css, rules) {
   // Keep the rules in Viewer cascade order. Stage positions the toolbar in
   // its header and supplies its own set of export actions.
   const toolbarSelectors = /(?:\.toolbar\b|\.preset-(?:wrap|menu|option|control-mark)\b|\.export-(?:wrap|menu|item)\b|#(?:theme-icon|theme-label|btn-theme|btn-preset|preset-label|btn-export)\b)/;
-  const unrelatedControls = /#(?:btn-motion|btn-present|present-icon|present-label)\b/;
+  const unrelatedControls = /#(?:btn-motion|btn-present|present-icon|present-label|btn-return)\b|\.return-icon\b/;
   const toolbarCss = [];
   for (const { selector, declarations, media } of rules) {
     const selectors = splitTopLevel(selector, ',').filter(part => toolbarSelectors.test(part) && !unrelatedControls.test(part));
@@ -450,6 +450,21 @@ function leadingAccessibleText(body) {
 
 const FLOW_PULSE_TYPES = new Set(['sequence', 'dataflow']);
 
+function matchingGroupEnd(body, startIndex) {
+  const token = /<g\b|<\/g>/g;
+  token.lastIndex = startIndex;
+  let depth = 0;
+  for (let hit = token.exec(body); hit; hit = token.exec(body)) {
+    if (hit[0] === '</g>') {
+      depth -= 1;
+      if (depth <= 0) return hit.index;
+    } else {
+      depth += 1;
+    }
+  }
+  return body.length;
+}
+
 function edgePathData(body) {
   const edges = [];
   const edgeTag = /<(path|g)\b([^>]*)\bdata-edge-from="[^"]*"([^>]*)>/g;
@@ -459,8 +474,8 @@ function edgePathData(body) {
     let d = null;
     if (match[1] === 'path') d = (attributes.match(/\bd="([^"]*)"/) || [])[1] || null;
     else {
-      const groupEnd = body.indexOf('</g>', match.index);
-      const inner = body.slice(match.index, groupEnd === -1 ? body.length : groupEnd);
+      const groupEnd = matchingGroupEnd(body, match.index);
+      const inner = body.slice(match.index, groupEnd);
       d = (inner.match(/<path\b[^>]*\bd="([^"]*)"/) || [])[1] || null;
     }
     if (!d) continue;

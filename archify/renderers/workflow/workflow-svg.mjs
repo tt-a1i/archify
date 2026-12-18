@@ -1,34 +1,70 @@
-import { brandLabelFitWidth, brandMarkFor, brandMetadataFor, renderBrandMark } from '../shared/brand-marks.mjs';
+import { edgeCaptionText } from '../shared/wrapped-lines.mjs';
+import { renderNodeCard } from '../shared/node-card.mjs';
+import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
+import { rendererEnv } from '../shared/renderer-context.mjs';
 import {
-  centredTextBox, changeEdgeAttrs, changeFrameAttrs, changeMarkerDefinitions, changeMarkerFor,
-  changeNodeAttrs, frameChangeBadgePos, frameTitleBox, nodeChangeBadgePos, renderChangeBadge,
-  renderChangeEdgePrefix, renderChangeLegendSwatch,
+  changeEdgeAttrs, changeFrameAttrs, changeFrameBadgeWidth, changeMarkerDefinitions, changeMarkerFor,
+  frameChangeBadgePos, frameTitleBox, nodeChangeBadgePos, renderChangeBadge,
+  renderChangeLegendSwatch,
 } from '../shared/change-marks.mjs';
 import {
-  animateAttr, focusEdgeAttrs, focusNodeAttrs, focusNodeTitle, renderDrilldownMark,
-  resolveNodeDrilldowns, svgAccessibleText, svgRootAttrs, wrapSingleChildAnchor,
+  animateAttr, focusEdgeAttrs, svgAccessibleText, svgRootAttrs,
 } from '../shared/svg-semantics.mjs';
-import { predictedFixedWidthOverflow } from '../shared/desktop-readability.mjs';
+import { DESKTOP_READER_DIAGRAM_WIDTH, predictedFixedWidthOverflow } from '../shared/desktop-readability.mjs';
 import {
-  arrowClassMap, asArray, componentFill, componentText, edgeLabelAccent, roundedPath,
+  arrowClassMap, asArray, componentFill, edgeLabelAccent, polylineSegments, rectsOverlap, roundedPath, segmentRectClearanceWithin,
   routePointsValue, variantAccent,
 } from '../shared/geometry.mjs';
+import {
+  CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS, connectorJunctions, edgeLabelPillAttrs, markerTone, portDotRoutes,
+  portMarkerAttr, renderConnectorJunctions,
+} from '../shared/connector-style.mjs';
 import { relationshipLegendObstacles, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { NODE_CARD_ATTR, nodeCardStyle } from '../shared/node-card-style.mjs';
 import { fittedNodeFontSize, nodeLabelLayout } from '../shared/text-fit.mjs';
-import { esc, renderDefinitions, renderSemanticSigil } from '../shared/utils.mjs';
+import { esc, renderDefinitions } from '../shared/utils.mjs';
 import {
-  EDGE_LABEL_ASCENT, EDGE_LABEL_HEIGHT, GROUP_FRAME_BOTTOM_INSET,
-  GROUP_FRAME_TOP_INSET, GROUP_LABEL_BASELINE_OFFSET, groupFrame, hasVerticalStack, laneFrame,
-  workflowEdgeStrokeWidth, workflowLabelWidth,
+  GROUP_FRAME_BOTTOM_INSET,
+  GROUP_FRAME_TOP_INSET, GROUP_LABEL_BASELINE_OFFSET, GROUP_LABEL_INSET, GROUP_LABEL_MASK_ASCENT,
+  exceptionLaneBounds, groupFrame, hasVerticalStack, laneFrame,
+  phaseRunLabel, usesAutomaticCards, workflowCardRows, workflowEdgeStrokeWidth, workflowGridFonts, workflowLabelWidth,
 } from './workflow-layout.mjs';
 
 const WIDTH_FIRST_STACK_HEIGHT_THRESHOLD_PX = 104;
 
+// The painted phase title is the chip. The rule is the hairline under it.
+// Clearance uses these boxes, not the full column span reserved while routing.
+export function phasePaint(phase, span, labelWidth) {
+  const labelW = Math.min(span.width - 12, labelWidth + 10);
+  const x1 = span.x + 8;
+  const x2 = span.x + span.width - 8;
+  return {
+    span,
+    x1,
+    x2,
+    chip: {
+      kind: 'phase-header',
+      id: phase.id ?? null,
+      x: span.cx - labelW / 2,
+      y: span.y ?? 27,
+      width: labelW,
+      height: 16,
+    },
+    rule: {
+      kind: 'phase-rule',
+      id: phase.id ?? null,
+      x: x1,
+      y: (span.y ?? 27) + 7.5,
+      width: x2 - x1,
+      height: 1,
+    },
+  };
+}
+
 // Rounded corners must leave every visible straight segment above the
 // artifact check's 8px floor, including short arrow attachment stubs.
 export function workflowCornerRadius(points) {
-  let radius = 8;
+  let radius = CONNECTOR_CORNER_RADIUS;
   for (let index = 1; index < points.length; index += 1) {
     const length = Math.hypot(points[index][0] - points[index - 1][0], points[index][1] - points[index - 1][1]);
     const corners = (index > 1 ? 1 : 0) + (index < points.length - 1 ? 1 : 0);
@@ -37,17 +73,49 @@ export function workflowCornerRadius(points) {
   return radius;
 }
 
-export function groupCaptionAdvisories(scene) {
-  const {
-    qualityResolvedWorkflow, workflow, layout, laneTop, nodes, groupSpan, groupCaptionBox,
-  } = scene;
+// Fixed v1 frames can start underneath a card or an existing connector.
+// Try free space in the lane header without moving the card or its routes.
+export function layoutGroupCaptions(scene, router) {
+  const { workflow, layout, laneTop, nodes, groupSpan, groupCaptionBox } = scene;
+  const placed = [];
+  const cards = [...nodes.values()];
+  function obstructed(box) {
+    return cards.some(node => rectsOverlap(box, node, 2)) || workflow.edges.some((edge, i) => {
+      const label = router.labelRectFor(edge, i);
+      return (label && rectsOverlap(box, label, 3)) || polylineSegments(router.pathFor(edge).points)
+        .some(segment => segmentRectClearanceWithin(segment, box, 6) < 6);
+    });
+  }
+  function caption(group) {
+    const span = groupSpan(group);
+    const top = laneTop(group.lane);
+    const frameY = span.y ?? top + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
+    const baseline = frameY + (workflow.schema_version === 2 ? GROUP_LABEL_BASELINE_OFFSET : 14);
+    const original = groupCaptionBox(group, span, baseline);
+    if (workflow.schema_version === 2 || !obstructed(original)) return original;
+    const lane = workflow.lanes.find(lane => lane.id === group.lane);
+    const title = frameTitleBox(layout.laneX + 14, top + 22, 10, '00 / ' + lane.label);
+    title.width += changeFrameBadgeWidth(lane);
+    const width = original.width + changeFrameBadgeWidth(group);
+    if (width + 2 * GROUP_LABEL_INSET > span.width) return original;
+    for (const x of [span.cx - width / 2, span.x + span.width - width - GROUP_LABEL_INSET, original.x]) {
+      const candidate = { ...groupCaptionBox(group, span, top + 22, x), width };
+      if (!rectsOverlap(candidate, title, 6) && !placed.some(other => rectsOverlap(candidate, other, 6))
+        && !obstructed(candidate)) return candidate;
+    }
+    return original;
+  }
+  for (const group of asArray(workflow.groups)) placed.push(caption(group));
+  return placed;
+}
+
+export function groupCaptionAdvisories(scene, captions) {
+  const { qualityResolvedWorkflow, nodes } = scene;
   const groups = asArray(qualityResolvedWorkflow.groups);
   if (!groups.length) return [];
   const nodeIndexes = new Map(qualityResolvedWorkflow.nodes.map(({ id }, index) => [id, index]));
   return groups.flatMap((group, index) => {
-    const frameY = laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
-    const baseline = frameY + (workflow.schema_version === 2 ? GROUP_LABEL_BASELINE_OFFSET : 14);
-    const caption = groupCaptionBox(group, groupSpan(group), baseline);
+    const caption = captions[index];
     const obscuringNodes = [];
     // Node cards are painted after group captions.
     for (const node of nodes.values()) {
@@ -69,58 +137,59 @@ export function groupCaptionAdvisories(scene) {
   });
 }
 
-export function renderWorkflowSvg(scene, router, readableSublabelMinimum) {
+export function renderWorkflowSvg(scene, router, readableSublabelMinimum, captions) {
   const {
-    sourceEvidence, resolvedQualityProfile, workflow, layout, changeReview,
+    resolvedQualityProfile, workflow, layout, changeReview,
     workflowLegendEntries, nodeContext, laneHeight, laneTop, workflowLegendLayout, nodeTextFit,
-    nodes, edgeSteps, nodeStep, phaseSpan, groupSpan, groupCaptionBox,
+    nodes, edgeSteps, nodeStep, phaseSpan, groupSpan,
   } = scene;
-  const { pathFor, labelRectFor, independentAutomaticRoute, workflowEdgeLabelPoint } = router;
+  const { pathFor, labelRectFor, independentAutomaticRoute } = router;
+  const autoCards = usesAutomaticCards(workflow);
+  const minimum = Math.min(nodeTextFit.sublabelPreferred, readableSublabelMinimum());
 
   function renderLane(lane, index) {
-    const renderedLaneWidth = scene.renderedLaneWidth;
+    const { x: laneX, width: renderedLaneWidth } = layout.columnFrames?.get(lane.id)
+      ?? { x: layout.laneX, width: scene.renderedLaneWidth };
     const y = laneTop(lane.id);
     const height = laneHeight(index);
-    const exception = lane.variant === 'exception'
-      ? `\n        <rect data-graph-role="structural-frame" data-composition-frame-kind="exception-lane" data-composition-frame-id="lane-${index}-exception" x="${layout.laneX + 6}" y="${y + 6}" width="${renderedLaneWidth - 12}" height="${height - 12}" rx="8" class="c-security-group" stroke-width="1"/>`
+    const inner = lane.variant === 'exception' && exceptionLaneBounds(laneX, y, renderedLaneWidth, height);
+    const exception = inner
+      ? `\n        <rect data-graph-role="structural-frame" data-composition-frame-kind="exception-lane" data-composition-frame-id="lane-${index}-exception" x="${inner.x}" y="${inner.y}" width="${inner.width}" height="${inner.height}" rx="8" class="c-security-group" stroke-width="1"/>`
       : '';
-    const labelClass = lane.variant === 'exception' ? 't-security' : 't-muted';
+    const labelClass = lane.variant === 'exception' ? 't-security' : 't-heading';
     const prefix = lane.variant === 'exception' ? 'EX' : String(index + 1).padStart(2, '0');
     const changeAttrs = changeFrameAttrs(changeReview, laneFrame(workflow, lane));
-    const laneRect = { x: layout.laneX, y, width: renderedLaneWidth, height };
+    const laneRect = { x: laneX, y, width: renderedLaneWidth, height };
     const badge = renderChangeBadge(lane, frameChangeBadgePos(
-      frameTitleBox(layout.laneX + 14, y + 22, 10, `${prefix} / ${lane.label}`),
+      frameTitleBox(laneX + 14, y + 22, 10, `${prefix} / ${lane.label}`),
       { maxRight: laneRect.x + laneRect.width - 8, fallback: nodeChangeBadgePos(laneRect, { rx: 10 }) },
     ));
-    return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-${index}"${changeAttrs} x="${layout.laneX}" y="${y}" width="${renderedLaneWidth}" height="${height}" rx="10" class="c-lane" stroke-width="1"/>${exception}
-        <text${changeAttrs} x="${layout.laneX + 14}" y="${y + 22}" class="${labelClass}" font-size="10" font-weight="600">${prefix} / ${esc(lane.label)}</text>${badge ? `\n        ${badge}` : ''}`;
+    return `        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-${index}"${changeAttrs} x="${laneX}" y="${y}" width="${renderedLaneWidth}" height="${height}" rx="10" class="c-lane" stroke-width="1"/>${exception}
+        <text${changeAttrs} x="${laneX + 14}" y="${y + 22}" class="${labelClass}" font-size="10" font-weight="600">${prefix} / ${esc(lane.label)}</text>${badge ? `\n        ${badge}` : ''}`;
   }
 
   function renderPhase(phase) {
-    const span = phaseSpan(phase);
+    const paint = phasePaint(phase, phaseSpan(phase), workflowLabelWidth(phase.label));
     const accent = variantAccent(phase.variant);
     const [lineClass] = arrowClassMap[phase.variant || 'default'] || arrowClassMap.default;
     // A hairline spans the phase's columns; only the label is masked, so the
     // span itself stays visible.
-    const labelW = Math.min(span.width - 12, workflowLabelWidth(phase.label) + 10);
-    const x1 = span.x + 8;
-    const x2 = span.x + span.width - 8;
-    return `        <path d="M ${x1} 35 H ${x2}" class="${lineClass} phase-rule" stroke-width="1" stroke-linecap="round" fill="none"/>
-        <rect x="${span.cx - labelW / 2}" y="27" width="${labelW}" height="16" rx="8" class="c-mask phase-chip"/>
-        <text x="${span.cx}" y="38.5" class="${accent}" font-size="8" font-weight="600" text-anchor="middle" letter-spacing=".04em">${esc(phase.label)}</text>`;
+    return `        <path d="M ${paint.x1} ${paint.chip.y + 8} H ${paint.x2}" class="${lineClass} phase-rule" stroke-width="1" stroke-linecap="round" fill="none"/>
+        <rect x="${paint.chip.x}" y="${paint.chip.y}" width="${paint.chip.width}" height="${paint.chip.height}" rx="8" class="c-mask phase-chip"/>
+        <text x="${paint.span.cx}" y="${paint.chip.y + 11.5}" class="${accent}" font-size="8" font-weight="600" text-anchor="middle" letter-spacing=".04em">${esc(phase.label)}</text>`;
   }
 
   function renderGroup(group, index) {
     const span = groupSpan(group);
-    const y = laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
-    const height = workflow.schema_version === 2
+    const y = span.y ?? laneTop(group.lane) + layout.laneTitleH + GROUP_FRAME_TOP_INSET;
+    const height = span.height ?? (workflow.schema_version === 2
       ? laneHeight(group.lane) - layout.laneTitleH
         - GROUP_FRAME_TOP_INSET - GROUP_FRAME_BOTTOM_INSET
-      : layout.laneH - layout.laneTitleH - 16;
+      : layout.laneH - layout.laneTitleH - 16);
     const cls = group.variant === 'security' ? 'c-security-group' : 'c-lane';
     const textClass = variantAccent(group.variant);
-    const labelY = workflow.schema_version === 2 ? y + GROUP_LABEL_BASELINE_OFFSET : y + 14;
-    const { x: labelX } = groupCaptionBox(group, span, labelY);
+    const { x: labelX, y: labelTop } = captions[index];
+    const labelY = labelTop + GROUP_LABEL_MASK_ASCENT;
     const changeAttrs = changeFrameAttrs(changeReview, groupFrame(workflow, group));
     const badge = renderChangeBadge(group, frameChangeBadgePos(
       frameTitleBox(labelX, labelY, 7, group.label),
@@ -131,62 +200,60 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum) {
   }
 
   function renderNode(node) {
-    const fill = componentFill[node.type] || 'c-external';
-    const accent = componentText[node.type] || 't-muted';
-    const hasSub = node.sublabel != null && node.sublabel !== '';
-    const labelFontSize = fittedNodeFontSize(node.label, brandLabelFitWidth(node, node.width), nodeTextFit.labelPreferred, nodeTextFit.labelMinimum);
-    const sublabelMinimum = Math.min(nodeTextFit.sublabelPreferred, readableSublabelMinimum());
-    const sublabelFontSize = fittedNodeFontSize(node.sublabel, node.width, nodeTextFit.sublabelPreferred, sublabelMinimum);
-    const tagFontSize = fittedNodeFontSize(node.tag, node.width, nodeTextFit.tagPreferred, nodeTextFit.tagMinimum);
-    const textRows = [{ text: node.label, font: labelFontSize, y: 21 }];
-    if (hasSub) textRows.push({ text: node.sublabel, font: sublabelFontSize, y: 38 });
-    if (node.tag) textRows.push({ text: node.tag, font: tagFontSize, y: node.height - 12 });
-    const labelLayout = nodeLabelLayout({ width: node.width, height: node.height, rows: textRows,
-      brand: Boolean(brandMarkFor(node)), source: Boolean(sourceEvidence?.nodes?.[node.id]?.length) });
-    const sub = hasSub
-      ? `\n          <text data-detail="context" x="${node.cx}" y="${node.y + labelLayout.ys[1]}" class="t-muted" font-size="${sublabelFontSize}" text-anchor="middle">${esc(node.sublabel)}</text>`
-      : '';
-    const tag = node.tag
-      ? `\n        <text data-detail="fine" x="${node.cx}" y="${node.y + labelLayout.ys[hasSub ? 2 : 1]}" class="${accent}" font-size="${tagFontSize}" text-anchor="middle">${esc(node.tag)}</text>`
-      : '';
-    const brand = renderBrandMark(node, { x: node.x + node.width - 22, y: node.y + 6 });
-    // drilldowns / href 简写一并解析：单目标会包 <a> + 角标，多目标只写 Passport 属性
-    const drilldowns = resolveNodeDrilldowns(node);
-    const passport = { kind: node.type, sublabel: node.sublabel, tag: node.tag, context: nodeContext(node), drilldowns, href: node.href, ...brandMetadataFor(node) };
-    const mark = drilldowns.length ? `\n          ${renderDrilldownMark(node)}` : '';
-    const textBoxes = [
-      centredTextBox(node.x + labelLayout.x, node.y + labelLayout.ys[0], labelFontSize, node.label),
-      hasSub && centredTextBox(node.cx, node.y + labelLayout.ys[1], sublabelFontSize, node.sublabel),
-      node.tag && centredTextBox(node.cx, node.y + labelLayout.ys[hasSub ? 2 : 1], tagFontSize, node.tag),
-    ];
-    const changeBadge = renderChangeBadge(node, nodeChangeBadgePos(node, { rx: 8, rightInset: brand ? 26 : 0, avoid: textBoxes }));
-    const badge = changeBadge ? `\n          ${changeBadge}` : '';
-    return wrapSingleChildAnchor(`        <g ${focusNodeAttrs(node.id, node.label, passport, workflow.meta.locale)}${changeNodeAttrs(changeReview, node)}>
-          ${focusNodeTitle(node.label, passport)}
-          <rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="8" class="c-mask"/>
-          <rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="8" class="${fill}"${animateAttr(workflow.meta, 'node', nodeStep(node))} stroke-width="1.5"/>
-          ${renderSemanticSigil(node.type, { icon: node.icon, x: node.x + 6, y: node.y + labelLayout.sigilY, size: labelLayout.sigilSize })}${brand ? `\n          ${brand}` : ''}
-          <text data-node-label=""${hasSub ? ' data-detail-anchor=""' : ''} x="${node.x + labelLayout.x}" y="${node.y + labelLayout.ys[0]}" class="t-primary" font-size="${labelFontSize}" font-weight="600" text-anchor="middle">${esc(node.label)}</text>${sub}${tag}${mark}${badge}
-        </g>`, drilldowns);
+    const sublabelMinimum = fittedNodeFontSize(node.sublabel, node.width, nodeTextFit.sublabelPreferred, minimum);
+    const labels = autoCards
+      ? workflowCardRows(node, { ...nodeTextFit, sublabelMinimum })
+      : nodeLabelLayout(node, {
+        ...nodeTextFit,
+        labelMinimum: fittedNodeFontSize(node.label, brandLabelFitWidth(node, node.width), nodeTextFit.labelPreferred, nodeTextFit.labelMinimum),
+        sublabelMinimum,
+      });
+    const phase = phaseRunLabel(layout, node);
+    const heading = phase ? `<text data-workflow-phase="${esc(phase.id)}" x="${phase.cx}" y="${phase.baseline}" class="t-heading" text-anchor="middle" font-size="9">${esc(phase.label)}</text>` : '';
+    return heading + renderNodeCard(node, labels, {
+      meta: workflow.meta, context: nodeContext(node), changeReview, animationStep: nodeStep(node),
+    });
   }
 
-  function renderEdgePath(edge, index) {
-    const [cls, marker] = arrowClassMap[edge.variant || 'default'] || arrowClassMap.default;
+  // Keep canonical render keys for routing and selection. Only workflows with
+  // claims need the authored order, including on uncited arrows whose render
+  // key might otherwise select a different arrow's claim.
+  const hasEdgeClaims = workflow.edges.some(edge => edge.detail || edge.citations?.length);
+  function edgeAttrs(edge, index) {
+    const attrs = focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id);
+    const authored = scene.sourceIndexes.edges.get(edge);
+    return hasEdgeClaims && authored !== index ? attrs + ` data-edge-authored-index="${authored}"` : attrs;
+  }
+
+  function renderEdgePath(edge, index, ports) {
+    const [cls, fallback] = arrowClassMap[edge.variant || 'default'] || arrowClassMap.default;
+    const marker = changeMarkerFor(edge, fallback, changeReview);
     const routed = pathFor(edge);
     const strokeWidth = workflowEdgeStrokeWidth(edge);
     const routing = independentAutomaticRoute(edge) ? ' data-composition-routing="workflow-v2-auto"' : '';
     const role = workflow.schema_version === 2 ? ` data-edge-role="${esc(edge.role || '')}"` : '';
-    return `        <path ${focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id)}${changeEdgeAttrs(changeReview, edge)}${routing}${role} data-composition-points="${routePointsValue(routed.points)}" d="${roundedPath(routed.points, workflowCornerRadius(routed.points))}" class="${cls}"${animateAttr(workflow.meta, 'edge', edgeSteps.get(edge))} stroke-width="${strokeWidth}" marker-end="url(#${changeMarkerFor(edge, marker, changeReview)})"/>`;
+    return `        <path ${edgeAttrs(edge, index)}${changeEdgeAttrs(changeReview, edge)}${routing}${role} data-composition-points="${routePointsValue(routed.points)}" d="${roundedPath(routed.points, workflowCornerRadius(routed.points), CONNECTOR_CORNER_CLAMP)}" class="${cls}"${animateAttr(workflow.meta, 'edge', edgeSteps.get(edge))} stroke-width="${strokeWidth}"${portMarkerAttr(ports, index, marker)} marker-end="url(#${marker})"/>`;
+  }
+
+  function renderEdgePaths() {
+    const routes = workflow.edges.map(edge => pathFor(edge));
+    const ports = portDotRoutes(routes);
+    const junctions = renderConnectorJunctions(connectorJunctions(workflow.edges.map((edge, index) => ({
+      key: index, points: routes[index].points, radius: workflowCornerRadius(routes[index].points),
+      tone: markerTone(changeMarkerFor(edge, (arrowClassMap[edge.variant || 'default'] || arrowClassMap.default)[1], changeReview)),
+    }))));
+    return workflow.edges.map((edge, index) => renderEdgePath(edge, index, ports)).join('\n') + (junctions ? `\n${junctions}` : '');
   }
 
   function renderEdgeLabel(edge, index) {
     if (!edge.label) return '';
-    const routed = pathFor(edge);
-    const [lx, ly] = workflowEdgeLabelPoint(edge, routed.points);
-    const labelW = workflowLabelWidth(edge.label, edge);
-    return `        <g data-detail="context" ${focusEdgeAttrs(edge.from, edge.to, edge.label, index, edge.id)}${changeEdgeAttrs(changeReview, edge)}>
-          <rect x="${lx - labelW / 2}" y="${ly - EDGE_LABEL_ASCENT}" width="${labelW}" height="${EDGE_LABEL_HEIGHT}" rx="3" class="c-mask"/>
-          <text x="${lx}" y="${ly}" class="${!edge.variant || edge.variant === 'default' ? 't-muted' : edgeLabelAccent(edge.variant)}" font-size="8" text-anchor="middle">${renderChangeEdgePrefix(edge)}${esc(edge.label)}</text>
+    const rect = labelRectFor(edge, workflow.edges.indexOf(edge));
+    if (!rect) return '';
+    const { lx, ly, width: labelW } = rect;
+    const pill = edgeLabelPillAttrs(rect.height, edge.variant);
+    return `        <g data-detail="context" ${edgeAttrs(edge, index)}${changeEdgeAttrs(changeReview, edge)}>
+          <rect x="${lx - labelW / 2}" y="${rect.y}" width="${labelW}" height="${rect.height}" rx="${pill.rx}" class="${pill.className}"${rect.parts?.length > 1 ? ' data-pill-multiline=""' : ''}/>
+          <text x="${lx}" y="${ly}" class="${!edge.variant || edge.variant === 'default' ? 't-muted' : edgeLabelAccent(edge.variant)}" font-size="8" text-anchor="middle">${edgeCaptionText(edge, rect)}</text>
         </g>`;
   }
 
@@ -207,18 +274,29 @@ export function renderWorkflowSvg(scene, router, readableSublabelMinimum) {
   }
 
   const viewBox = scene.viewBox;
-  // A renderer-sized canvas that would overflow the desktop page at full
-  // width reads at page width with vertical scroll, like a tall stack.
-  const readerFit = workflow.schema_version === 2
-    && !workflow.meta?.viewBox
-    && (((layout.nodeOffsets || hasVerticalStack(workflow)) && asArray(layout.laneHeights).some((height) => height > WIDTH_FIRST_STACK_HEIGHT_THRESHOLD_PX))
-      || predictedFixedWidthOverflow({ viewBoxWidth: viewBox[0], viewBoxHeight: viewBox[1], diagramType: 'workflow' }))
-    ? ' data-reader-fit="width-first"'
-    : '';
+  let readerFit = '';
+  if (workflow.schema_version === 2 && !workflow.meta?.viewBox) {
+    const stacked = (layout.nodeOffsets || hasVerticalStack(workflow))
+      && asArray(layout.laneHeights).some(height => height > WIDTH_FIRST_STACK_HEIGHT_THRESHOLD_PX);
+    const [width, height] = viewBox;
+    if (stacked || predictedFixedWidthOverflow({ viewBoxWidth: width, viewBoxHeight: height, diagramType: 'workflow' })) {
+      // A landscape workflow can spill below the fold only because the
+      // reader enlarged it. Give up enlargement before hiding the last
+      // lane. Tall stacks and narrow chains still read at page width.
+      const landscape = width >= height && (layout.automaticSpacing || width >= DESKTOP_READER_DIAGRAM_WIDTH);
+      const grid = layout.automaticSpacing && !layout.channels;
+      const readerMinimum = grid ? workflowGridFonts.sublabelMinimum : 7.5;
+      const primary = grid ? workflowGridFonts.labelPreferred : 10;
+      readerFit = !stacked && autoCards && landscape
+        ? ` data-reader-fit="intrinsic-height" data-reader-min-text="${readerMinimum}" data-reader-primary-text="${primary}"`
+        : ' data-reader-fit="width-first"';
+    }
+  }
+  const rescue = scene.layoutFeedback.rescue ? ' data-degradation-rung="3" data-layout-mode="ordered-rail-rescue"' : '';
   const contract = workflow.schema_version === 2 ? ' data-layout-contract="readable-v2"' : '';
-  return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit}${contract} ${svgRootAttrs(workflow.meta, resolvedQualityProfile, process.env.ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}>
+  return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}"${readerFit}${contract}${rescue} ${svgRootAttrs(workflow.meta, resolvedQualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} ${NODE_CARD_ATTR}>
 ${svgAccessibleText(workflow.meta, 'workflow')}
-${renderDefinitions(changeMarkerDefinitions(changeReview))}
+${renderDefinitions(changeMarkerDefinitions(changeReview, { connector: true }), { connector: true })}
 ${nodeCardStyle()}
 
         <!-- Background Grid -->
@@ -234,7 +312,7 @@ ${asArray(workflow.phases).map(renderPhase).join('\n')}
 ${asArray(workflow.groups).map(renderGroup).join('\n')}
 
         <!-- Edge paths -->
-${workflow.edges.map(renderEdgePath).join('\n')}
+${renderEdgePaths()}
 
         <!-- Nodes -->
 ${[...nodes.values()].map(renderNode).join('\n\n')}

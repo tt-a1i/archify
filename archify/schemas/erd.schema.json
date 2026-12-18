@@ -47,6 +47,7 @@
           "type": "boolean",
           "description": "false hides the page footer with feedback and GitHub star links."
         },
+        "return": { "$ref": "common.schema.json#/$defs/returnLink" },
         "visual_preset": {
           "$ref": "common.schema.json#/$defs/visualPreset"
         },
@@ -158,6 +159,7 @@
           "label"
         ],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
           "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
           "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
           "id": {
@@ -285,6 +287,8 @@
           "toCardinality"
         ],
         "properties": {
+          "detail": { "type": "string", "minLength": 1 },
+          "citations": { "$ref": "common.schema.json#/$defs/sourceReferences" },
           "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
           "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
           "id": {

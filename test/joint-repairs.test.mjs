@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 import { diagramCheck } from './helpers/scene-repairs.mjs';
-import { showcase } from './helpers/showcase-validation.mjs';
+import { fastShowcase } from './helpers/showcase-validation.mjs';
 
 const readExample = name => JSON.parse(fs.readFileSync(new URL(`../archify/examples/${name}.json`, import.meta.url), 'utf8'));
 const bundle = 'optional-reference-bundle';
@@ -49,15 +49,15 @@ const referenceCases = [
 for (const [fixture, declarations, id, typo, field, paths] of referenceCases) {
   const original = readExample(fixture);
   const type = original.diagram_type;
-  test(`${type}: verifies all occurrences of a repeated misspelling in a single repair`, t => {
-    const validate = showcase(t, type);
+  test(`${type}: verifies all occurrences of a repeated misspelling in a single repair`, async t => {
+    const validate = fastShowcase(t, type);
     const draft = structuredClone(original);
     const changes = paths.map(path => {
       const suffix = path.endsWith('/references') ? '.id' : '';
       writeAt(draft, path, typo + suffix);
       return { op: 'replace', path, value: id + suffix };
     });
-    const receipt = validate(draft);
+    const receipt = await validate(draft);
     assert.equal(receipt.ok, false);
     const verified = receipt.diagnostics.filter(({ evidence }) =>
       evidence.verifiedRepair?.kind === bundle || evidence.verifiedRepairAt !== undefined);
@@ -84,7 +84,7 @@ for (const [fixture, declarations, id, typo, field, paths] of referenceCases) {
     }
     const repaired = applyChanges(draft, primary.evidence.verifiedRepair.changes);
     assert.deepEqual(repaired, original);
-    assert.equal(validate(repaired).ok, true);
+    assert.equal((await validate(repaired)).ok, true);
 
     if (!['architecture', 'sequence', 'dataflow', 'lifecycle'].includes(type)) return;
     // An unrelated declaration collision still makes the namespace ambiguous.
@@ -92,25 +92,25 @@ for (const [fixture, declarations, id, typo, field, paths] of referenceCases) {
     const first = entries.findIndex(entry => entry.id !== id);
     const duplicate = entries.findIndex((entry, index) => index > first && entry.id !== id);
     entries[duplicate].id = entries[first].id;
-    const blocked = validate(draft);
+    const blocked = await validate(draft);
     assert.ok(blocked.diagnostics.some(({ subject }) => paths.includes(subject.path)));
     assert.ok(blocked.diagnostics.every(({ evidence }) => evidence.verifiedRepair?.kind !== bundle));
   });
 }
 
-test('repeated misspelling repairs require an unambiguous spelling and valid relationships', t => {
-  const sequence = showcase(t, 'sequence');
+test('repeated misspelling repairs require an unambiguous spelling and valid relationships', async t => {
+  const sequence = fastShowcase(t, 'sequence');
   const draft = readExample('cache-miss-request.sequence');
   draft.messages[0].from = 'web';
   draft.messages[0].to = 'weeb';
   draft.activations[0].participant = 'weeb';
-  const selfMessage = sequence(draft);
+  const selfMessage = await sequence(draft);
   assert.equal(selfMessage.ok, false);
   assert.ok(selfMessage.diagnostics.some(({ subject }) => subject.path === '/messages/0/to'), JSON.stringify(selfMessage.diagnostics));
   assert.ok(selfMessage.diagnostics.every(({ evidence }) => evidence.verifiedRepair?.kind !== bundle));
   draft.messages[0].to = 'web';
   draft.activations[0].participant = 'web';
-  const knownSelfMessage = sequence(draft);
+  const knownSelfMessage = await sequence(draft);
   assert.ok(knownSelfMessage.diagnostics.some(({ code, evidence }) =>
     code === 'sequence/self-message-unsupported' && evidence.participantPath === '/participants/1'));
 
@@ -122,40 +122,40 @@ test('repeated misspelling repairs require an unambiguous spelling and valid rel
     { id: 'first', label: 'First child', parent: 'ba' },
     { id: 'second', label: 'Second child', parent: 'ba' },
   ] };
-  const ambiguous = showcase(t, 'tree')(tree);
+  const ambiguous = await fastShowcase(t, 'tree')(tree);
   assert.equal(ambiguous.diagnostics.filter(({ code }) => code === 'tree/missing-parent').length, 2);
   assert.ok(ambiguous.diagnostics.every(({ evidence }) => evidence.verifiedRepair?.kind !== bundle));
 
-  const architecture = showcase(t, 'architecture');
+  const architecture = fastShowcase(t, 'architecture');
   const arch = readExample('web-app.architecture');
   arch.connections[4].to = 'aip';
   arch.boundaries[1].wraps.push('aip');
-  const duplicateMember = architecture(arch);
+  const duplicateMember = await architecture(arch);
   assert.ok(duplicateMember.diagnostics.some(({ code }) => code === 'architecture/unknown-boundary-member'));
   assert.ok(duplicateMember.diagnostics.every(({ evidence }) => evidence.verifiedRepair?.kind !== bundle));
 
   arch.boundaries[1].wraps = ['lb', 'aip'];
   arch.components[1].pos = arch.components[0].pos;
-  const overlap = architecture(arch);
+  const overlap = await architecture(arch);
   assert.ok(overlap.diagnostics.some(({ code }) => code === 'layout/component-overlap'));
   assert.ok(overlap.diagnostics.every(({ evidence }) => evidence.verifiedRepair?.kind !== bundle));
 
   const lifecycle = readExample('deployment-release.lifecycle');
   lifecycle.mainPath.splice(2, 0, 'builidng');
   lifecycle.transitions[4].to = 'builidng';
-  const repeatedStep = showcase(t, 'lifecycle')(lifecycle);
+  const repeatedStep = await fastShowcase(t, 'lifecycle')(lifecycle);
   assert.ok(repeatedStep.diagnostics.some(({ code }) => code === 'lifecycle/unknown-main-path-state'));
   assert.ok(repeatedStep.diagnostics.every(({ evidence }) => evidence.verifiedRepair?.kind !== bundle));
 
   const erd = readExample('orders.erd');
   erd.relationships[1].to = 'odrer';
   erd.entities[5].attributes[1].references = 'odrer.missing_column';
-  const missingColumn = showcase(t, 'erd')(erd);
+  const missingColumn = await fastShowcase(t, 'erd')(erd);
   assert.ok(missingColumn.diagnostics.some(({ subject }) => subject.path === '/entities/5/attributes/1/references'));
   assert.ok(missingColumn.diagnostics.every(({ evidence }) => evidence.verifiedRepair?.kind !== bundle));
 });
 
-test('both parent renderers reject a cycle formed by the joint edit', t => {
+test('both parent renderers reject a cycle formed by the joint edit', async t => {
   for (const [name, collection, parentIndex, childIndex, typo] of [
     ['payment-platform.tree', 'nodes', 1, 4, 'ordres'],
     ['checkout-request.waterfall', 'spans', 0, 1, 'requset'],
@@ -164,7 +164,7 @@ test('both parent renderers reject a cycle formed by the joint edit', t => {
     draft[collection][parentIndex].parent = typo;
     draft[collection][childIndex].parent = typo;
     const { diagram_type: type } = draft;
-    const receipt = showcase(t, type)(draft);
+    const receipt = await fastShowcase(t, type)(draft);
     const missing = receipt.diagnostics.filter(({ code }) => code === `${type}/missing-parent`);
     assert.equal(missing.length, 2);
     assert.ok(missing.every(({ evidence }) => evidence.verifiedRepair === undefined && evidence.verifiedParentId === undefined));
@@ -175,12 +175,12 @@ for (const [fixture, collection] of [
   ['web-app.architecture', 'components'], ['cache-miss-request.sequence', 'participants'],
   ['product-analytics.dataflow', 'nodes'], ['orders.erd', 'entities'], ['payments.class', 'types'],
 ]) {
-  test(`${collection}: identifies the first declaration and each colliding ID`, t => {
+  test(`${collection}: identifies the first declaration and each colliding ID`, async t => {
     const draft = readExample(fixture);
     const entries = draft[collection];
     const id = entries[1].id;
     entries[2].id = entries[3].id = id;
-    const receipt = showcase(t, draft.diagram_type)(draft);
+    const receipt = await fastShowcase(t, draft.diagram_type)(draft);
     assert.equal(receipt.ok, false);
     const collisions = receipt.diagnostics.filter(({ evidence }) => evidence.duplicateId === id);
     assert.deepEqual(collisions.map(({ code, subject, evidence }) => [code, subject.path, evidence]),
@@ -199,13 +199,13 @@ const cardCases = [
 for (const [fixture, collection, overflowCode, existingCards] of cardCases) {
   const original = readExample(fixture);
   const type = original.diagram_type;
-  test(`${type}: verifies compact labels and lossless cards as one repair`, t => {
+  test(`${type}: verifies compact labels and lossless cards as one repair`, async t => {
     const draft = structuredClone(original);
     if (!existingCards) delete draft.cards;
     const labels = [longLabel, `Second label. ${longLabel}`];
     for (const [index, label] of labels.entries()) draft[collection][index].label = label;
-    const validate = showcase(t, type);
-    const receipt = validate(draft);
+    const validate = fastShowcase(t, type);
+    const receipt = await validate(draft);
     assert.equal(receipt.ok, false);
     const issues = receipt.diagnostics.filter(({ code }) => code === overflowCode);
     assert.equal(issues.length, 2, JSON.stringify(receipt.diagnostics));
@@ -232,23 +232,23 @@ for (const [fixture, collection, overflowCode, existingCards] of cardCases) {
     assert.deepEqual(repaired[collection], original[collection].map((node, index) =>
       index < 2 ? { ...node, label: node.id } : node));
     assert.deepEqual(repaired.meta, original.meta);
-    const html = diagramCheck(t, type)(repaired, { legend: true });
+    const html = await diagramCheck(t, type)(repaired, { legend: true });
     for (const [index, card] of cards.entries()) {
       assert.ok(html.includes(`<li>${labels[index]}</li>`));
       assert.ok(html.includes(`>${card.title}</text>`));
     }
   });
 
-  test(`${type}: withholds card repairs that would make label associations ambiguous`, t => {
+  test(`${type}: withholds card repairs that would make label associations ambiguous`, async t => {
     const draft = structuredClone(original);
     draft[collection][0].label = longLabel;
     const id = draft[collection][0].id;
-    const validate = showcase(t, type);
+    const validate = fastShowcase(t, type);
     for (const conflict of ['visible label', 'existing card']) {
       const copy = structuredClone(draft);
       if (conflict === 'visible label') copy[collection][1].label = id;
       else copy.cards = [{ dot: 'slate', title: id, items: ['Existing detail'] }];
-      const receipt = validate(copy);
+      const receipt = await validate(copy);
       const issue = receipt.diagnostics.find(({ code }) => code === overflowCode);
       assert.ok(issue, JSON.stringify(receipt.diagnostics));
       assert.equal(issue.evidence.verifiedRepair, undefined, conflict);
@@ -256,40 +256,40 @@ for (const [fixture, collection, overflowCode, existingCards] of cardCases) {
   });
 }
 
-test('sequence: withholds a lossless label repair when a pinned viewBox is too tall for Showcase', t => {
+test('sequence: withholds a lossless label repair when a pinned viewBox is too tall for Showcase', async t => {
   const draft = readExample('cache-miss-request.sequence');
   draft.meta.viewBox[1] = 1000;
   draft.participants[0].label = longLabel;
-  const receipt = showcase(t, 'sequence')(draft);
+  const receipt = await fastShowcase(t, 'sequence')(draft);
   const overflow = receipt.diagnostics.find(({ code }) => code === 'sequence/participant-label-overflow');
   assert.ok(overflow, JSON.stringify(receipt.diagnostics));
   assert.equal(overflow.evidence.verifiedRepair, undefined);
   draft.participants[0].label = draft.participants[0].id;
-  diagramCheck(t, 'sequence')(draft, { viewportHeightIssues: 1 });
+  await diagramCheck(t, 'sequence')(draft, { viewportHeightIssues: 1 });
 });
 
-test('lifecycle: withholds a lossless label repair when transition text still makes the scene too wide', t => {
+test('lifecycle: withholds a lossless label repair when transition text still makes the scene too wide', async t => {
   const draft = readExample('deployment-release.lifecycle');
   draft.states[0].label = longLabel;
   draft.transitions[0].label = 'A long requirement that governs progression of the deployment. '.repeat(7).trim();
-  const validate = showcase(t, 'lifecycle');
-  const overflow = validate(draft).diagnostics.find(({ code }) => code === 'lifecycle/state-text-too-long');
+  const validate = fastShowcase(t, 'lifecycle');
+  const overflow = (await validate(draft)).diagnostics.find(({ code }) => code === 'lifecycle/state-text-too-long');
   assert.ok(overflow);
   assert.equal(overflow.evidence.verifiedRepair, undefined);
   draft.states[0].label = draft.states[0].id;
-  assert.ok(validate(draft).diagnostics.some(({ code }) => code === 'lifecycle/too-wide'));
+  assert.ok((await validate(draft)).diagnostics.some(({ code }) => code === 'lifecycle/too-wide'));
 });
 
-test('lane-free timelines, ambiguous repeated typos, large bundles, and untouched cards stay accurate', t => {
+test('lane-free timelines, ambiguous repeated typos, large bundles, and untouched cards stay accurate', async t => {
   const tlDraft = readExample('payment-incident.timeline');
   delete tlDraft.lanes;
   for (const event of tlDraft.events) delete event.lane;
   tlDraft.meta.timezone = 'Invalid/Zone';
-  const timeline = showcase(t, 'timeline')(tlDraft);
+  const timeline = await fastShowcase(t, 'timeline')(tlDraft);
   assert.ok(timeline.diagnostics.some(({ code }) => code === 'timeline/invalid-timezone'), JSON.stringify(timeline.diagnostics));
   assert.ok(timeline.diagnostics.every(({ code }) => code !== 'internal/unclassified'));
 
-  const sequence = showcase(t, 'sequence')({
+  const sequence = await fastShowcase(t, 'sequence')({
     participants: ['user', 'web', 'weebx'].map(id => ({ id, label: id, type: 'backend' })),
     messages: [
       { from: 'user', to: 'weeb', label: 'First', y: 180 },
@@ -304,7 +304,7 @@ test('lane-free timelines, ambiguous repeated typos, large bundles, and untouche
     assert.equal(endpoint.evidence.verifiedRepair, undefined);
   }
 
-  const manyChildren = showcase(t, 'tree')({
+  const manyChildren = await fastShowcase(t, 'tree')({
     nodes: [
       { id: 'orders', label: 'Orders' },
       ...Array.from({ length: 95 }, (_, index) => ({ id: `c${index}`, label: `Child ${index}`, parent: 'ordres' })),
@@ -317,7 +317,7 @@ test('lane-free timelines, ambiguous repeated typos, large bundles, and untouche
   const untouchedCard = readExample('cache-miss-request.sequence');
   untouchedCard.cards = [{ dot: 'slate', title: 'API', items: ['Existing API detail'] }];
   untouchedCard.participants[0].label = longLabel;
-  const cardReceipt = showcase(t, 'sequence')(untouchedCard);
+  const cardReceipt = await fastShowcase(t, 'sequence')(untouchedCard);
   const overflow = cardReceipt.diagnostics.find(({ code }) => code === 'sequence/participant-label-overflow');
   assert.equal(overflow.evidence.verifiedRepair?.kind, cardBacked);
 });

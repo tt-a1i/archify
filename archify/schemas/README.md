@@ -34,7 +34,7 @@ It also accepts `locale`, any well-formed language tag (schema pattern
 `^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$`). The field selects the fixed Viewer UI,
 renderer-owned default legend and accessibility copy, document-title suffix,
 and `<html lang>` value; it does not translate authored strings. The bundled
-catalogs enrolled in `locales/manifest.json` (`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`) are
+catalogs enrolled in `locales/manifest.json` (`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`, `ja`, `pt-BR`) are
 selected by tag, case-insensitively; region and script variants are distinct
 tags. Any other tag needs a matching `translations` object (see below) or the
 renderer falls back to English and discloses it.
@@ -51,12 +51,40 @@ lower-priority message and fails no render; `validate`/`render`/`deliver`
 report rejected entries and the final resolved coverage to stderr.
 `visual_preset` accepts `classic` (the stable default), `signal-flow` (luminous
 motion-forward presentation), `blueprint` (high-contrast engineering review),
-or `editorial` (warm publication-style design review and documentation).
+`editorial` (warm publication-style design review and documentation), or the
+four hand-drawn / illustrated presets: `sketch` (Excalidraw-inspired whiteboard
+in light mode and chalkboard in dark mode), `pastel` (soft modern sketch),
+`playbook` (crisp illustrated cards with bold ink and offset shadows), and
+`notebook` (graph paper and ink wash).
 Presets change only viewer styling; they do not alter semantic IDs or geometry.
+
+The Viewer’s **Excalidraw (.excalidraw)** menu item exports an editable drawing
+with the active theme and preset. The CLI accepts either the original diagram
+JSON or a standalone HTML artifact and defaults to light Sketch.
+
+```sh
+archify export-excalidraw architecture app.json app.excalidraw --json
+archify export-excalidraw app.html app.excalidraw --theme dark --preset blueprint
+```
+
+Use `--style sketch` to add hatching while retaining the selected palette.
+The native drawing keeps space for brand marks during layout and omits image
+assets, so exporting JSON with pinned brand URLs also works offline.
+
 Every diagram page, and the Explainer footer, ends with a quiet line linking to email
 feedback, GitHub Issues and the GitHub repository (star). Set `meta.feedback_links: false`
 to omit it, for example in a client-facing document; Explainer shorthand uses
 `@meta feedback_links=false`. The line never appears in SVG, image or video exports.
+Diagram pages that readers open from another site, such as a GitHub README, can set
+`meta.return: { "href": "https://github.com/owner/repo#readme" }` to end the toolbar
+with a close control. `href` is an `http(s)` URL or a relative path; other schemes,
+protocol-relative forms (a leading `//` or `\\`), whitespace, control characters and
+URLs a browser cannot parse fail validation. The
+optional `label` replaces the localized "Close". A click goes back in history when the
+reader came from `href`'s origin, which keeps that page's scroll position, and
+otherwise navigates to `href`. Without `meta.return` the page has no such control;
+embeds (`?embed=1`), pages shown in a frame (such as comparison snapshots), print and
+exports never show it.
 Sequence `meta` additionally accepts `column_fit`. The default `spread` applies whether or not `meta.viewBox` is supplied.
 Explicit `fixed` keeps the historical 108px column gap and 86px participant
 boxes. `spread` derives column distance and box width from the viewBox, with

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
-  <meta name="generator" content="archify 3.3.5">
+  <meta name="generator" content="archify 3.4.0">
   <meta name="archify-reader-contract" content="declared-wide-v1">
   <title>[PROJECT NAME] Architecture Diagram</title>
   <script>
@@ -46,7 +46,7 @@
   <!-- ARCHIFY:DIAGNOSIS_END -->
 </head>
 <body>
-  <!-- Toolbar: theme, live visual style, trace motion, presentation stage, and export.
+  <!-- Toolbar: theme, live visual style, trace motion, presentation stage, export, and the opt-in meta.return close control.
        Motion appears only for trace-enabled artifacts and has no shortcut;
        Keyboard: T toggles theme, S cycles style, F toggles the stage, E opens export. -->
   <div class="toolbar" role="toolbar" aria-label="{{i18n:viewer.toolbar.actions}}">
@@ -72,26 +72,56 @@
       </button>
       <div class="preset-menu" id="preset-menu" role="menu" aria-label="{{i18n:viewer.preset.menu}}">
         <div class="preset-menu-heading" role="presentation"><span>{{i18n:viewer.preset.identity}}</span><span class="preset-menu-shortcut"><kbd>S</kbd>{{i18n:viewer.preset.cycles}}</span></div>
-        <button class="preset-option" data-preset-value="classic" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
-          <span class="preset-option-swatch classic" aria-hidden="true"></span>
-          <span class="preset-option-copy"><strong>{{i18n:viewer.preset.classic}}</strong><small>{{i18n:viewer.preset.classic.hint}}</small></span>
-          <span class="preset-option-check" aria-hidden="true"></span>
-        </button>
-        <button class="preset-option" data-preset-value="signal-flow" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
-          <span class="preset-option-swatch signal-flow" aria-hidden="true"></span>
-          <span class="preset-option-copy"><strong>{{i18n:viewer.preset.flow}}</strong><small>{{i18n:viewer.preset.flow.hint}}</small></span>
-          <span class="preset-option-check" aria-hidden="true"></span>
-        </button>
-        <button class="preset-option" data-preset-value="blueprint" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
-          <span class="preset-option-swatch blueprint" aria-hidden="true"></span>
-          <span class="preset-option-copy"><strong>{{i18n:viewer.preset.blueprint}}</strong><small>{{i18n:viewer.preset.blueprint.hint}}</small></span>
-          <span class="preset-option-check" aria-hidden="true"></span>
-        </button>
-        <button class="preset-option" data-preset-value="editorial" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
-          <span class="preset-option-swatch editorial" aria-hidden="true"></span>
-          <span class="preset-option-copy"><strong>{{i18n:viewer.preset.editorial}}</strong><small>{{i18n:viewer.preset.editorial.hint}}</small></span>
-          <span class="preset-option-check" aria-hidden="true"></span>
-        </button>
+        <div class="preset-menu-group" role="group" aria-label="{{i18n:viewer.preset.group.technical}}">
+          <div class="preset-menu-group-label" role="presentation">{{i18n:viewer.preset.group.technical}}</div>
+          <div class="preset-menu-grid">
+            <button class="preset-option" data-preset-value="classic" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
+              <span class="preset-option-swatch classic" aria-hidden="true"></span>
+              <span class="preset-option-copy"><strong>{{i18n:viewer.preset.classic}}</strong><small>{{i18n:viewer.preset.classic.hint}}</small></span>
+              <span class="preset-option-check" aria-hidden="true"></span>
+            </button>
+            <button class="preset-option" data-preset-value="signal-flow" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
+              <span class="preset-option-swatch signal-flow" aria-hidden="true"></span>
+              <span class="preset-option-copy"><strong>{{i18n:viewer.preset.flow}}</strong><small>{{i18n:viewer.preset.flow.hint}}</small></span>
+              <span class="preset-option-check" aria-hidden="true"></span>
+            </button>
+            <button class="preset-option" data-preset-value="blueprint" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
+              <span class="preset-option-swatch blueprint" aria-hidden="true"></span>
+              <span class="preset-option-copy"><strong>{{i18n:viewer.preset.blueprint}}</strong><small>{{i18n:viewer.preset.blueprint.hint}}</small></span>
+              <span class="preset-option-check" aria-hidden="true"></span>
+            </button>
+            <button class="preset-option" data-preset-value="editorial" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
+              <span class="preset-option-swatch editorial" aria-hidden="true"></span>
+              <span class="preset-option-copy"><strong>{{i18n:viewer.preset.editorial}}</strong><small>{{i18n:viewer.preset.editorial.hint}}</small></span>
+              <span class="preset-option-check" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
+        <div class="preset-menu-group" role="group" aria-label="{{i18n:viewer.preset.group.handdrawn}}">
+          <div class="preset-menu-group-label" role="presentation">{{i18n:viewer.preset.group.handdrawn}}</div>
+          <div class="preset-menu-grid">
+            <button class="preset-option" data-preset-value="sketch" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
+              <span class="preset-option-swatch sketch" aria-hidden="true"></span>
+              <span class="preset-option-copy"><strong>{{i18n:viewer.preset.sketch}}</strong><small>{{i18n:viewer.preset.sketch.hint}}</small></span>
+              <span class="preset-option-check" aria-hidden="true"></span>
+            </button>
+            <button class="preset-option" data-preset-value="pastel" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
+              <span class="preset-option-swatch pastel" aria-hidden="true"></span>
+              <span class="preset-option-copy"><strong>{{i18n:viewer.preset.pastel}}</strong><small>{{i18n:viewer.preset.pastel.hint}}</small></span>
+              <span class="preset-option-check" aria-hidden="true"></span>
+            </button>
+            <button class="preset-option" data-preset-value="playbook" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
+              <span class="preset-option-swatch playbook" aria-hidden="true"></span>
+              <span class="preset-option-copy"><strong>{{i18n:viewer.preset.playbook}}</strong><small>{{i18n:viewer.preset.playbook.hint}}</small></span>
+              <span class="preset-option-check" aria-hidden="true"></span>
+            </button>
+            <button class="preset-option" data-preset-value="notebook" type="button" role="menuitemradio" aria-checked="false" tabindex="-1">
+              <span class="preset-option-swatch notebook" aria-hidden="true"></span>
+              <span class="preset-option-copy"><strong>{{i18n:viewer.preset.notebook}}</strong><small>{{i18n:viewer.preset.notebook.hint}}</small></span>
+              <span class="preset-option-check" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
     <button id="btn-motion" type="button" hidden
@@ -147,10 +177,17 @@
           <button data-format="svg" type="button" role="menuitem" tabindex="-1"><span class="export-item-copy"><strong>{{i18n:viewer.export.svg.auto}}</strong><small class="hint">{{i18n:viewer.export.svg.auto.hint}}</small></span></button>
           <button data-format="svg-light" type="button" role="menuitem" tabindex="-1"><span class="export-item-copy"><strong>{{i18n:viewer.export.svg.light}}</strong><small class="hint">{{i18n:viewer.export.svg.light.hint}}</small></span></button>
           <button data-format="svg-dark" type="button" role="menuitem" tabindex="-1"><span class="export-item-copy"><strong>{{i18n:viewer.export.svg.dark}}</strong><small class="hint">{{i18n:viewer.export.svg.dark.hint}}</small></span></button>
+          <button class="export-editable" data-format="excalidraw" type="button" role="menuitem" tabindex="-1"><span class="export-item-copy"><strong>{{i18n:viewer.export.excalidraw}}</strong><small class="hint">{{i18n:viewer.export.excalidraw.hint}}</small></span></button>
           <button data-format="webm" type="button" role="menuitem" tabindex="-1"><span class="export-item-copy"><strong>WebM</strong><small class="hint">{{i18n:viewer.export.motion6s}}</small></span></button>
         </div>
       </div>
     </div>
+    <!-- ARCHIFY:RETURN_START -->
+    <button id="btn-return" type="button" data-return-href="[RETURN HREF]" title="[RETURN HREF]">
+      <span class="return-icon" aria-hidden="true">&#10005;</span>
+      <span>[RETURN LABEL]</span>
+    </button>
+    <!-- ARCHIFY:RETURN_END -->
   </div>
 
   <div class="container">
@@ -510,8 +547,23 @@
         <button id="btn-route-probe" type="button" aria-label="{{i18n:viewer.nav.route}}" aria-pressed="false" aria-controls="route-probe" title="{{i18n:viewer.nav.route.title}}">{{i18n:viewer.nav.route.short}}</button>
         <button id="btn-overview-map" type="button" aria-label="{{i18n:viewer.nav.radar}}" aria-expanded="false" aria-controls="overview-map" title="{{i18n:viewer.nav.radar.title}}">{{i18n:viewer.nav.radar.short}}</button>
         <button id="btn-semantic-lens" type="button" aria-label="{{i18n:viewer.nav.lens}}" aria-haspopup="dialog" aria-expanded="false" aria-pressed="false" aria-controls="semantic-lens" title="{{i18n:viewer.nav.lens.title}}">{{i18n:viewer.nav.lens.short}}</button>
+        <button id="btn-direct-edit" type="button" hidden aria-label="{{i18n:viewer.edit.button}}" aria-pressed="false" aria-controls="direct-edit-bar" aria-keyshortcuts="Shift+E" title="{{i18n:viewer.edit.button}} (Shift+E) · {{i18n:viewer.edit.hint}}">
+          <span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.button}}</span>
+        </button>
         <button id="btn-node-finder" type="button" aria-label="{{i18n:viewer.nav.find}}" aria-haspopup="dialog" aria-expanded="false" aria-controls="node-finder" title="{{i18n:viewer.nav.find.title}}" data-node-finder-trigger><span class="diagram-nav-icon find" aria-hidden="true"></span></button>
         <button id="btn-diagram-guide" type="button" aria-label="{{i18n:viewer.nav.guide}}" aria-haspopup="dialog" aria-expanded="false" aria-controls="diagram-guide" title="{{i18n:viewer.nav.guide.title}}"><span class="diagram-nav-icon guide" aria-hidden="true"></span></button>
+        <div id="direct-edit-bar" role="group" hidden aria-label="{{i18n:viewer.edit.hint}}">
+          <span id="edit-locked" hidden>{{i18n:viewer.edit.locked}}</span>
+          <button id="edit-undo" type="button" disabled aria-keyshortcuts="Control+Z Meta+Z" title="{{i18n:viewer.edit.undo}} (Ctrl/⌘ Z)" aria-label="{{i18n:viewer.edit.undo}}"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.undo}}</span></button>
+          <button id="edit-redo" type="button" disabled aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" title="{{i18n:viewer.edit.redo}} (Ctrl/⌘ Shift+Z)" aria-label="{{i18n:viewer.edit.redo}}"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.redo}}</span></button>
+          <button id="edit-reset" type="button" disabled title="{{i18n:viewer.edit.reset}}" aria-label="{{i18n:viewer.edit.reset}}"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.reset}}</span></button>
+          <button id="edit-copy" type="button" disabled title="{{i18n:viewer.edit.copy}}" aria-label="{{i18n:viewer.edit.copy}}"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.copy}}</span></button>
+          <button id="edit-patch" type="button" disabled title="{{i18n:viewer.edit.patch}} (.json)" aria-label="{{i18n:viewer.edit.patch}} (.json)"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.patch}}</span></button>
+          <button id="edit-import" type="button" title="{{i18n:viewer.edit.import}} (.json)" aria-label="{{i18n:viewer.edit.import}} (.json)"><span class="diagram-nav-icon" aria-hidden="true"></span><span>{{i18n:viewer.edit.import}}</span></button>
+          <button id="edit-files" type="button" hidden aria-controls="direct-edit-files" aria-expanded="false" aria-label="{{i18n:viewer.edit.files}}" title="{{i18n:viewer.edit.files}}"><span class="diagram-nav-icon" aria-hidden="true"></span></button>
+          <button id="edit-help" type="button" aria-controls="direct-edit-help" aria-expanded="false" aria-label="{{i18n:viewer.edit.shortcuts}}" title="{{i18n:viewer.edit.shortcuts}} (?)">?</button>
+          <button id="edit-done" type="button" aria-keyshortcuts="Escape" title="{{i18n:viewer.edit.done}} (Esc)">{{i18n:viewer.edit.done}}</button>
+        </div>
         <button data-view="out" type="button" aria-label="{{i18n:viewer.nav.zoomOut}}" title="{{i18n:viewer.nav.zoomOut.title}}"><span class="diagram-nav-icon minus" aria-hidden="true"></span></button>
         <button data-view="reset" type="button" aria-label="{{i18n:viewer.nav.reset}}" title="{{i18n:viewer.nav.reset.title}}"><span class="diagram-nav-detail" data-view-detail hidden>{{i18n:viewer.nav.read}}</span><span class="diagram-nav-percent" data-view-percent>100%</span></button>
         <button data-view="in" type="button" aria-label="{{i18n:viewer.nav.zoomIn}}" title="{{i18n:viewer.nav.zoomIn.title}}"><span class="diagram-nav-icon plus" aria-hidden="true"></span></button>
@@ -575,6 +627,54 @@
     </aside>
 
   </div>
+
+  <input id="direct-edit-input" class="no-print" type="text" hidden autocomplete="off" maxlength="2048" aria-label="{{i18n:viewer.edit.label}}">
+  <input id="edit-file" type="file" accept=".json,application/json" hidden>
+  <div id="direct-edit-files" class="edit-panel no-print" role="group" hidden aria-label="{{i18n:viewer.edit.files}}"></div>
+  <div id="direct-edit-node" class="edit-panel no-print" role="group" hidden aria-label="{{i18n:viewer.edit.text}}">
+    <button id="edit-tone" type="button" aria-controls="edit-swatches" aria-expanded="false" aria-label="{{i18n:viewer.edit.tone}}" title="{{i18n:viewer.edit.tone}}"><span class="edit-dot"></span></button>
+    <button id="edit-text" type="button">{{i18n:viewer.edit.text}}</button>
+    <button id="edit-reset-node" type="button" title="{{i18n:viewer.edit.resetNode}}" aria-label="{{i18n:viewer.edit.resetNode}}"><span class="diagram-nav-icon" aria-hidden="true"></span></button>
+    <div id="edit-swatches" role="group" hidden aria-label="{{i18n:viewer.edit.tone}}"></div>
+  </div>
+  <div id="direct-edit-edge" class="edit-panel no-print" role="group" hidden aria-label="{{i18n:viewer.edit.label}}">
+    <button id="edit-label" type="button">{{i18n:viewer.edit.label}}</button>
+    <button id="edit-visibility" type="button">{{i18n:viewer.edit.hide}}</button>
+    <button id="edit-style" type="button" aria-pressed="false" title="{{i18n:viewer.edit.style}}"><span class="edit-line"></span><span id="edit-line-style"></span></button>
+    <button id="edit-reset-edge" type="button" title="{{i18n:viewer.edit.resetEdge}}" aria-label="{{i18n:viewer.edit.resetEdge}}"><span class="diagram-nav-icon" aria-hidden="true"></span></button>
+  </div>
+  <div id="direct-edit-align" class="edit-panel no-print" role="group" hidden aria-label="{{i18n:viewer.edit.align}}">
+    <span id="edit-count"></span>
+    <button type="button" data-align="left" title="{{i18n:viewer.edit.left}}" aria-label="{{i18n:viewer.edit.left}}"><span class="diagram-nav-icon" aria-hidden="true"></span></button>
+    <button type="button" data-align="center-x" title="{{i18n:viewer.edit.centerX}}" aria-label="{{i18n:viewer.edit.centerX}}"><span class="diagram-nav-icon" aria-hidden="true"></span></button>
+    <button type="button" data-align="center-y" title="{{i18n:viewer.edit.centerY}}" aria-label="{{i18n:viewer.edit.centerY}}"><span class="diagram-nav-icon" aria-hidden="true"></span></button>
+    <button type="button" data-align="distribute-x" title="{{i18n:viewer.edit.distributeX}}" aria-label="{{i18n:viewer.edit.distributeX}}"><span class="diagram-nav-icon" aria-hidden="true"></span></button>
+    <button type="button" data-align="distribute-y" title="{{i18n:viewer.edit.distributeY}}" aria-label="{{i18n:viewer.edit.distributeY}}"><span class="diagram-nav-icon" aria-hidden="true"></span></button>
+  </div>
+  <div id="direct-edit-draft" class="edit-panel no-print" role="group" hidden aria-label="{{i18n:viewer.edit.restore}}">
+    <button id="edit-restore" type="button">{{i18n:viewer.edit.restore}}</button>
+    <button id="edit-discard" type="button">{{i18n:viewer.edit.discard}}</button>
+  </div>
+  <div id="direct-edit-help" class="edit-panel no-print" role="region" tabindex="-1" hidden aria-labelledby="edit-shortcuts">
+    <strong id="edit-shortcuts">{{i18n:viewer.edit.shortcuts}}</strong>
+    <dl>
+      <dt>{{i18n:viewer.edit.move}}</dt><dd><kbd>{{i18n:viewer.edit.drag}}</kbd></dd>
+      <dt>{{i18n:viewer.edit.grid}}</dt><dd><kbd>Shift</kbd> + {{i18n:viewer.edit.drag}}</dd>
+      <dt>{{i18n:viewer.edit.free}}</dt><dd><kbd>Alt / ⌥</kbd> + {{i18n:viewer.edit.drag}}</dd>
+      <dt>{{i18n:viewer.edit.multi}}</dt><dd><kbd>Shift</kbd> + {{i18n:viewer.edit.click}}</dd>
+      <dt>{{i18n:viewer.edit.marquee}}</dt><dd><kbd>Shift</kbd> + {{i18n:viewer.edit.drag}}</dd>
+      <dt>{{i18n:viewer.edit.nudge}}</dt><dd><kbd>← ↑ ↓ →</kbd> / <kbd>⇧ ↑</kbd></dd>
+    </dl>
+    <dl>
+      <dt>{{i18n:viewer.edit.pan}}</dt><dd><kbd>{{i18n:viewer.edit.space}}</kbd> + {{i18n:viewer.edit.drag}}</dd>
+      <dt>{{i18n:viewer.edit.text}}</dt><dd><kbd>{{i18n:viewer.edit.doubleClick}}</kbd></dd>
+      <dt>{{i18n:viewer.edit.field}}</dt><dd><kbd>Tab</kbd> / <kbd>⇧ Tab</kbd></dd>
+      <dt>{{i18n:viewer.edit.undo}}</dt><dd><kbd>Ctrl / ⌘ Z</kbd></dd>
+      <dt>{{i18n:viewer.edit.redo}}</dt><dd><kbd>Ctrl / ⌘ ⇧ Z</kbd></dd>
+      <dt>{{i18n:viewer.edit.done}}</dt><dd><kbd>Esc</kbd></dd>
+    </dl>
+  </div>
+  <div id="direct-edit-status" class="edit-panel no-print" hidden role="status"></div>
 
   <!-- ARCHIFY:FEEDBACK_START -->
   <footer class="page-feedback no-print" aria-label="{{i18n:viewer.feedback.label}}">
@@ -769,6 +869,26 @@
     })();
 
     (function () {
+      var trigger = document.getElementById('btn-return');
+      if (!trigger) return;
+      // In a frame, such as a comparison snapshot or a hosted reader, closing
+      // could only navigate that frame, so the control stays hidden.
+      if (window.self !== window.top) {
+        trigger.hidden = true;
+        return;
+      }
+      // A reader who came from the target's site goes back, which keeps that
+      // page's scroll position; a direct visit or another referrer navigates.
+      trigger.addEventListener('click', function () {
+        var target = new URL(trigger.getAttribute('data-return-href'), location.href);
+        var cameFromTarget = false;
+        try { cameFromTarget = new URL(document.referrer).origin === target.origin; } catch (_) {}
+        if (cameFromTarget && history.length > 1) history.back();
+        else location.assign(target.href);
+      });
+    })();
+
+    (function () {
       var menu = document.getElementById('page-feedback-menu');
       if (!menu) return;
       var summary = menu.querySelector('summary');
@@ -847,25 +967,37 @@
 
       attachToolbarNavigation(
         document.querySelector('.toolbar'),
-        ':scope > .toolbar-group > button, :scope > .toolbar-group > .preset-wrap > #btn-preset, :scope > .analysis-entry, :scope > .export-wrap > #btn-export'
+        ':scope > .toolbar-group > button, :scope > .toolbar-group > .preset-wrap > #btn-preset, :scope > .analysis-entry, :scope > .export-wrap > #btn-export, :scope > #btn-return'
       );
-      attachToolbarNavigation(document.querySelector('.diagram-nav'), ':scope > button');
+      attachToolbarNavigation(document.querySelector('.diagram-nav'), ':scope > button, #direct-edit-bar > button');
       attachToolbarNavigation(document.querySelector('.rail-controls'), ':scope > button');
     })();
 
+/* ARCHIFY:SKETCH_SURFACE */
+
+    function syncSketchSurface() {
+      if (Archify.directEdit) Archify.directEdit.syncSurface();
+      else if (Archify.sketchSurface) Archify.sketchSurface.sync();
+    }
+
     /* ============================================================
-       Visual style try-on — one topology, four bundled presets.
+       Visual style try-on — one topology, eight bundled presets
+       (four technical/editorial, four hand-drawn/illustrated).
        The reader's choice is intentionally session-only: it updates the
        live page and canonical SVG together, but never rewrites the source,
        URL, or a later diagram's authored default.
        ============================================================ */
     Archify.preset = (function () {
-      var PRESETS = ['classic', 'signal-flow', 'blueprint', 'editorial'];
+      var PRESETS = ['classic', 'signal-flow', 'blueprint', 'editorial', 'sketch', 'pastel', 'playbook', 'notebook'];
       var LABELS = {
         classic: viewerText('viewer.preset.classic.short'),
         'signal-flow': viewerText('viewer.preset.flow.short'),
         blueprint: viewerText('viewer.preset.blueprint'),
-        editorial: viewerText('viewer.preset.editorial')
+        editorial: viewerText('viewer.preset.editorial'),
+        sketch: viewerText('viewer.preset.sketch'),
+        pastel: viewerText('viewer.preset.pastel'),
+        playbook: viewerText('viewer.preset.playbook'),
+        notebook: viewerText('viewer.preset.notebook')
       };
       var html = document.documentElement;
       var svg = document.querySelector('.diagram-container svg');
@@ -899,6 +1031,7 @@
           var selected = option.getAttribute('data-preset-value') === preset;
           option.setAttribute('aria-checked', String(selected));
         });
+        syncSketchSurface();
         return true;
       }
       function cycle() { return apply(nextAfter(current())); }
@@ -923,6 +1056,7 @@
       }
 
       apply(authored);
+      syncSketchSurface();
       btn.addEventListener('click', function (e) {
         e.stopPropagation();
         if (isOpen()) close(false);
@@ -1010,6 +1144,7 @@
         html.setAttribute('data-theme', theme);
         label.textContent = viewerText(theme === 'dark' ? 'viewer.theme.dark' : 'viewer.theme.light');
         btn.setAttribute('aria-pressed', theme === 'light' ? 'true' : 'false');
+        syncSketchSurface();
       }
 
       function toggle() {
@@ -1093,6 +1228,14 @@
           if (parsed && parsed.verified === true && parsed.repository && parsed.nodes) payload = parsed;
         } catch (_) {}
       }
+      // Claim keys are authored relationship indices, including parallel
+      // arrows without IDs. Node claims never enter this index.
+      var relationships = new Map();
+      if (payload && Array.isArray(payload.claims)) payload.claims.forEach(function (claim) {
+        if (claim && typeof claim.edgeKey === 'string' && Array.isArray(claim.sources)) {
+          relationships.set(claim.edgeKey, claim.sources);
+        }
+      });
       // Keep verified evidence discoverable to screen readers without adding
       // visual marks. Restore first so repeated initialization never appends
       // another count or retains one after evidence becomes unavailable.
@@ -1116,6 +1259,7 @@
       return {
         available: function () { return Boolean(payload); },
         repository: function () { return payload ? payload.repository : null; },
+        relationship: function (key) { return (relationships.get(String(key)) || []).slice(); },
         node: function (id) {
           var sources = payload && payload.nodes ? payload.nodes[id] : null;
           return Array.isArray(sources) ? sources.slice() : [];
@@ -1458,7 +1602,7 @@
           return;
         }
         var action = actionForKey(event.key.length === 1 ? event.key.toLowerCase() : event.key);
-        if (!action) return;
+        if (!action || (action === 'export' && event.shiftKey)) return;
         event.preventDefault();
         event.stopPropagation();
         execute(action);
@@ -1485,12 +1629,15 @@
       };
     })();
 
+/* ARCHIFY:DIRECT_EDIT */
+
     /* ============================================================
        Global keyboard shortcuts
        ? -> open Diagram Guide
        T -> toggle theme
        S -> cycle visual style
        E -> open export menu
+       Shift+E -> toggle direct editing
          F -> toggle presentation stage
          M -> toggle Semantic Radar
          L -> toggle Semantic Lens
@@ -1524,7 +1671,8 @@
         Archify.preset.cycle();
       } else if (e.key === 'e' || e.key === 'E') {
         e.preventDefault();
-        if (!Archify.exportMenu.isOpen()) Archify.exportMenu.open();
+        if (e.shiftKey) Archify.directEdit.toggle();
+        else if (!Archify.exportMenu.isOpen()) Archify.exportMenu.open();
       } else if (e.key === 'f' || e.key === 'F') {
         e.preventDefault();
         Archify.presentation.toggle();

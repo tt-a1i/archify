@@ -1,4 +1,5 @@
-import { failedDiagnostic, showcase } from './helpers/showcase-validation.mjs';
+import { runCliInProcess, runRendererInProcess } from './helpers/cli.mjs';
+import { failedDiagnostic, fastShowcase } from './helpers/showcase-validation.mjs';
 import { test } from 'node:test';
 import { createScratchDirectory } from './helpers/scratch-directory.mjs';
 import assert from 'node:assert/strict';
@@ -7,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { canInlineStage } from '../archify/renderers/shared/artifact-stages.mjs';
 import { compileTree } from '../archify/renderers/tree/render-tree.mjs';
 import { compileWaterfall } from '../archify/renderers/waterfall/render-waterfall.mjs';
 import { brandMarkFor, prepareDiagramBrandMarks } from '../archify/renderers/shared/brand-marks.mjs';
@@ -22,11 +24,11 @@ const small = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'payme
 const large = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', 'archify-repository.tree.json'), 'utf8'));
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
-test('tree: a unique single-edit parent repair requires source confirmation and a passing scene', t => {
+test('tree: a unique single-edit parent repair requires source confirmation and a passing scene', async t => {
   const draft = clone(small);
   draft.nodes[4].parent = 'ordres';
-  const validate = showcase(t, 'tree');
-  const diagnostic = failedDiagnostic(validate(draft), 'tree/missing-parent');
+  const validate = fastShowcase(t, 'tree');
+  const diagnostic = failedDiagnostic(await validate(draft), 'tree/missing-parent');
   assert.equal(diagnostic.subject.path, '/nodes/4/parent');
   assert.deepEqual(diagnostic.evidence.candidates, ['orders']);
   assert.equal(diagnostic.evidence.verifiedParentId, 'orders');
@@ -37,7 +39,7 @@ test('tree: a unique single-edit parent repair requires source confirmation and 
   assert.equal(draft.nodes[4].parent, 'ordres');
   applyRepairChanges(draft, repair.changes);
   assert.deepEqual(draft, small);
-  assert.equal(validate(draft).ok, true);
+  assert.equal((await validate(draft)).ok, true);
 });
 
 test('tree: parent repairs withhold exact fixes for ties and invalid ancestor chains', () => {
@@ -63,34 +65,34 @@ test('tree: parent repairs withhold exact fixes for ties and invalid ancestor ch
   }
 });
 
-test('tree: a transposition and an insertion are ambiguous even when both repaired trees pass', t => {
-  const validate = showcase(t, 'tree');
+test('tree: a transposition and an insertion are ambiguous even when both repaired trees pass', async t => {
+  const validate = fastShowcase(t, 'tree');
   const draft = { nodes: [
     { id: 'root', label: 'Customers' },
     { id: 'ab', label: 'Accounts', parent: 'root' },
     { id: 'bax', label: 'Billing', parent: 'root' },
     { id: 'leaf', label: 'Leaf', parent: 'ba' },
   ] };
-  const issue = failedDiagnostic(validate(draft), 'tree/missing-parent');
+  const issue = failedDiagnostic(await validate(draft), 'tree/missing-parent');
   assert.deepEqual(issue.evidence.candidates, ['ab', 'bax']);
   assert.equal(issue.evidence.verifiedParentId, undefined);
   assert.doesNotMatch(issue.supportedFixes.join(' '), /set \/nodes/);
   for (const parent of issue.evidence.candidates) {
     draft.nodes[3].parent = parent;
-    assert.equal(validate(draft).ok, true);
+    assert.equal((await validate(draft)).ok, true);
   }
 });
 
-test('tree: a self-parent candidate does not hide a valid spelling repair', t => {
-  const validate = showcase(t, 'tree');
+test('tree: a self-parent candidate does not hide a valid spelling repair', async t => {
+  const validate = fastShowcase(t, 'tree');
   for (const [root, child, typo] of [['team', 'tear', 'teal'], ['cat', 'cot', 'cut']]) {
     const diagram = { nodes: [{ id: root, label: root }, { id: child, label: child, parent: typo }] };
-    const issue = failedDiagnostic(validate(diagram), 'tree/missing-parent');
+    const issue = failedDiagnostic(await validate(diagram), 'tree/missing-parent');
     assert.deepEqual(issue.evidence.candidates, [root]);
     assert.equal(issue.evidence.verifiedParentId, root);
     assert.ok(issue.supportedFixes[0].includes(`set /nodes/1/parent to "${root}"`));
     diagram.nodes[1].parent = root;
-    assert.equal(validate(diagram).ok, true);
+    assert.equal((await validate(diagram)).ok, true);
   }
 });
 
@@ -201,17 +203,19 @@ test('reference spelling matches scan declared IDs once for repeated missing ref
   assert.equal(scans, 1);
 });
 
-function run(diagram, extra = [], timeout) {
+async function run(diagram, extra = [], timeout) {
   const directory = createScratchDirectory(path.join(os.tmpdir(), 'archify-tree-'));
   const input = path.join(directory, 'candidate.tree.json');
   const output = path.join(directory, 'candidate.html');
   fs.writeFileSync(input, JSON.stringify(diagram));
-  const result = spawnSync(process.execPath, [renderer, input, output, ...extra], { cwd: directory, encoding: 'utf8', timeout });
+  const result = timeout === undefined
+    ? await runRendererInProcess([renderer, input, output, ...extra], { cwd: directory })
+    : spawnSync(process.execPath, [renderer, input, output, ...extra], { cwd: directory, encoding: 'utf8', timeout });
   return { ...result, output };
 }
 
-const layoutOf = (diagram) => {
-  const result = run(diagram, ['--layout-json']);
+const layoutOf = async (diagram) => {
+  const result = await run(diagram, ['--layout-json']);
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
 };
@@ -219,8 +223,8 @@ const layoutOf = (diagram) => {
 const overlap = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 for (const [name, diagram] of [['small', small], ['large', large]]) {
-  test(`tree: ${name} example renders and passes the showcase artifact checks`, () => {
-    const result = run(diagram);
+  test(`tree: ${name} example renders and passes the showcase artifact checks`, async () => {
+    const result = await run(diagram);
     assert.equal(result.status, 0, result.stderr);
     const receipt = checkRenderOutputHtml(fs.readFileSync(result.output, 'utf8'));
     assert.equal(receipt.ok, true, JSON.stringify(receipt.checks.filter((entry) => !entry.ok)));
@@ -228,8 +232,8 @@ for (const [name, diagram] of [['small', small], ['large', large]]) {
     assert.equal(receipt.composition.summary.warnings, 0);
   });
 
-  test(`tree: ${name} layout keeps generations aligned and nodes apart`, () => {
-    const report = layoutOf(diagram);
+  test(`tree: ${name} layout keeps generations aligned and nodes apart`, async () => {
+    const report = await layoutOf(diagram);
     const byId = new Map(report.nodes.map((node) => [node.id, node]));
     const down = report.direction === 'down';
     for (const node of report.nodes) {
@@ -249,9 +253,12 @@ for (const [name, diagram] of [['small', small], ['large', large]]) {
       (bands.get(node.depth) || bands.set(node.depth, new Set()).get(node.depth)).add(key);
     }
     for (const [depth, keys] of bands) assert.equal(keys.size, 1, `generation ${depth} is not aligned`);
-    // Every link starts at its parent and ends at its child.
+    // Every link starts at the shared parent stem and ends at its child.
+    const stems = new Map();
     for (const edge of report.edges) {
       const [start, end] = [edge.points[0], edge.points.at(-1)];
+      if (stems.has(edge.from)) assert.deepEqual(start, stems.get(edge.from));
+      stems.set(edge.from, start);
       const parent = byId.get(edge.from);
       const child = byId.get(edge.to);
       if (down) {
@@ -263,8 +270,23 @@ for (const [name, diagram] of [['small', small], ['large', large]]) {
   });
 }
 
-test('tree: an unbalanced tree places a parent over its own children only', () => {
-  const report = layoutOf(small);
+test('tree: a straight middle child shares the exact parent stem with both siblings', () => {
+  const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8');
+  const diagram = {
+    schema_version: 1, diagram_type: 'tree', meta: { title: 'Files' }, layout: { direction: 'right' },
+    nodes: [{ id: 'root', label: 'Files' }, ...['api', 'lib', 'test'].map(id => ({ id, label: id, parent: 'root' }))],
+  };
+  const { edges, nodes } = compileTree(diagram, { template }).buildLayoutReport();
+  const root = nodes.find(node => node.id === 'root');
+  const origin = [root.x + root.width, root.y + root.height / 2];
+  for (const edge of edges) assert.deepEqual(edge.points[0], origin);
+  const middle = edges.find(edge => edge.to === 'lib');
+  assert.equal(middle.points.length, 2);
+  assert.equal(middle.points[1][1], origin[1]);
+});
+
+test('tree: an unbalanced tree places a parent over its own children only', async () => {
+  const report = await layoutOf(small);
   const byId = new Map(report.nodes.map((node) => [node.id, node]));
   const center = (node) => node.x + node.width / 2;
   for (const parent of ['orders', 'payments', 'operations']) {
@@ -274,8 +296,8 @@ test('tree: an unbalanced tree places a parent over its own children only', () =
   }
 });
 
-test('tree: three or more sibling leaves going down become one stacked list', () => {
-  const report = layoutOf(large);
+test('tree: three or more sibling leaves going down become one stacked list', async () => {
+  const report = await layoutOf(large);
   const children = (id) => report.nodes.filter((node) => node.parent === id);
   const scripts = children('scripts');
   assert.ok(scripts.length >= 3 && scripts.every((node) => node.stacked));
@@ -284,11 +306,11 @@ test('tree: three or more sibling leaves going down become one stacked list', ()
   assert.equal(new Set(scripts.map((node) => node.width)).size, 1);
   for (let index = 1; index < scripts.length; index += 1) assert.ok(scripts[index].y >= scripts[index - 1].y + scripts[index - 1].height);
   // Two leaves and every branch stay in the row layout.
-  assert.ok(layoutOf(small).nodes.every((node) => !node.stacked));
+  assert.ok((await layoutOf(small)).nodes.every((node) => !node.stacked));
   assert.ok(!report.nodes.find((node) => node.id === 'r_shared').stacked);
 });
 
-test('tree: a wide parent of a leaf stack and branch clears the preceding sibling', () => {
+test('tree: a wide parent of a leaf stack and branch clears the preceding sibling', async () => {
   const diagram = {
     schema_version: 1, diagram_type: 'tree', meta: { title: 'Mixed branches' },
     layout: { direction: 'down', gapX: 16 },
@@ -301,7 +323,7 @@ test('tree: a wide parent of a leaf stack and branch clears the preceding siblin
       { id: 'child', parent: 'branch', label: 'Record' },
     ],
   };
-  const report = layoutOf(diagram);
+  const report = await layoutOf(diagram);
   const [, prev, mixed] = report.nodes;
   assert.ok(mixed.x - (prev.x + prev.width) >= diagram.layout.gapX - 1,
     `preceding node ends at ${prev.x + prev.width}, mixed parent starts at ${mixed.x}`);
@@ -310,7 +332,7 @@ test('tree: a wide parent of a leaf stack and branch clears the preceding siblin
     diagram.nodes.slice(1).map(({ id, parent }) => ({ from: parent, to: id })));
 });
 
-test('tree: a deep rightward automatic layout can make context readable by tightening default gaps', () => {
+test('tree: a deep rightward automatic layout can make context readable by tightening default gaps', async () => {
   const diagram = {
     schema_version: 1, diagram_type: 'tree', meta: { title: 'Review workflow' },
     layout: { direction: 'right' },
@@ -322,9 +344,9 @@ test('tree: a deep rightward automatic layout can make context readable by tight
       })),
     ],
   };
-  const automatic = layoutOf(diagram);
-  const explicit = layoutOf({ ...diagram, layout: { ...diagram.layout, gapX: 48 } });
-  const authored = layoutOf({ ...diagram, meta: { ...diagram.meta, viewBox: [3000, 650] } });
+  const automatic = await layoutOf(diagram);
+  const explicit = await layoutOf({ ...diagram, layout: { ...diagram.layout, gapX: 48 } });
+  const authored = await layoutOf({ ...diagram, meta: { ...diagram.meta, viewBox: [3000, 650] } });
   assert.deepEqual(authored.nodes, explicit.nodes, 'an authored canvas keeps the established default spacing');
   assert.ok(automatic.viewBox[0] < explicit.viewBox[0]);
   // An 11px context label must project to at least 6px in the 1346px desktop SVG.
@@ -337,7 +359,7 @@ test('tree: a deep rightward automatic layout can make context readable by tight
   }
 });
 
-test('tree: a nine-edge rightward branch with 28 root leaves fits the legacy desktop reader', () => {
+test('tree: a nine-edge rightward branch with 28 root leaves fits the legacy desktop reader', async () => {
   const diagram = {
     schema_version: 1, diagram_type: 'tree', meta: { title: 'Review workflow' },
     layout: { direction: 'right' },
@@ -352,25 +374,25 @@ test('tree: a nine-edge rightward branch with 28 root leaves fits the legacy des
       })),
     ],
   };
-  const result = run(diagram);
+  const result = await run(diagram);
   assert.equal(result.status, 0, result.stderr);
   const receipt = checkRenderOutputHtml(fs.readFileSync(result.output, 'utf8'));
   assert.equal(receipt.composition.desktopReadability.budgetBasis, 'legacy-930');
   assert.equal(receipt.composition.desktopReadability.hardFloorMet, true);
-  const { nodes } = layoutOf(diagram);
+  const { nodes } = await layoutOf(diagram);
   const byId = new Map(nodes.map((node) => [node.id, node]));
   for (const node of nodes) {
     if (!node.parent) continue;
     const parent = byId.get(node.parent);
     assert.ok(node.x - parent.x - parent.width >= 24);
   }
-  const explicit = run({ ...diagram, layout: { ...diagram.layout, gapX: 48 } });
+  const explicit = await run({ ...diagram, layout: { ...diagram.layout, gapX: 48 } });
   assert.equal(explicit.status, 0, explicit.stderr);
   const original = checkRenderOutputHtml(fs.readFileSync(explicit.output, 'utf8'));
   assert.equal(original.composition.desktopReadability.hardFloorMet, false);
 });
 
-test('tree: an automatic downward tree reuses space across generations', () => {
+test('tree: an automatic downward tree reuses space across generations', async () => {
   const diagram = {
     schema_version: 1,
     diagram_type: 'tree',
@@ -388,8 +410,8 @@ test('tree: an automatic downward tree reuses space across generations', () => {
       { id: 'retry', label: 'Retry', parent: 'attempt' },
     ],
   };
-  const report = layoutOf(diagram);
-  const authored = layoutOf({ ...diagram, meta: { ...diagram.meta, viewBox: [1200, 900] } });
+  const report = await layoutOf(diagram);
+  const authored = await layoutOf({ ...diagram, meta: { ...diagram.meta, viewBox: [1200, 900] } });
   const widthOf = ({ nodes }) => Math.max(...nodes.map(({ x, width }) => x + width)) - Math.min(...nodes.map(({ x }) => x));
   assert.ok(widthOf(report) < widthOf(authored), 'terminal branches should not reserve space on deeper rows');
   assert.deepEqual(report.nodes.map(({ id, parent, y, height }) => ({ id, parent, y, height })),
@@ -401,14 +423,14 @@ test('tree: an automatic downward tree reuses space across generations', () => {
       assert.ok(rowNodes[index].x - (previous.x + previous.width) >= diagram.layout.gapX - 1);
     }
   }
-  const result = run(diagram);
+  const result = await run(diagram);
   assert.equal(result.status, 0, result.stderr);
   const receipt = checkRenderOutputHtml(fs.readFileSync(result.output, 'utf8'));
   assert.equal(receipt.ok, true, JSON.stringify(receipt.checks.filter((entry) => !entry.ok)));
   assert.equal(receipt.composition.summary.warnings, 0);
 });
 
-test('tree: tall rightward automatic layout starts with the root and preserves an authored canvas', () => {
+test('tree: tall rightward automatic layout starts with the root and preserves an authored canvas', async () => {
   const diagram = {
     schema_version: 1,
     diagram_type: 'tree',
@@ -419,7 +441,7 @@ test('tree: tall rightward automatic layout starts with the root and preserves a
       ...Array.from({ length: 16 }, (_, index) => ({ id: 'module_' + index, label: 'Module ' + index, parent: 'root' })),
     ],
   };
-  const report = layoutOf(diagram);
+  const report = await layoutOf(diagram);
   const [root, first] = report.nodes;
   assert.equal(report.direction, 'right');
   assert.ok(first.x > root.x + root.width);
@@ -427,8 +449,8 @@ test('tree: tall rightward automatic layout starts with the root and preserves a
   assert.equal(report.nodes.length, diagram.nodes.length);
   assert.deepEqual(report.edges.map(({ from, to }) => ({ from, to })),
     diagram.nodes.slice(1).map(({ id, parent }) => ({ from: parent, to: id })));
-  const compact = layoutOf({ ...diagram, nodes: diagram.nodes.slice(0, 3) });
-  const authored = layoutOf({ ...diagram, meta: { ...diagram.meta, viewBox: [800, 1600] } });
+  const compact = await layoutOf({ ...diagram, nodes: diagram.nodes.slice(0, 3) });
+  const authored = await layoutOf({ ...diagram, meta: { ...diagram.meta, viewBox: [800, 1600] } });
   assert.deepEqual(authored.viewBox, [800, 1600]);
   const center = ({ y, height }) => y + height / 2;
   for (const layout of [compact, authored]) {
@@ -436,8 +458,8 @@ test('tree: tall rightward automatic layout starts with the root and preserves a
   }
 });
 
-test('tree: every descendant and link carries its ancestors, and toggles count what they hide', () => {
-  const result = run(small);
+test('tree: every descendant and link carries its ancestors, and toggles count what they hide', async () => {
+  const result = await run(small);
   const html = fs.readFileSync(result.output, 'utf8');
   assert.match(html, /data-node-id="card_payment"[^>]*data-tree-ancestors="payments platform"/);
   assert.match(html, /data-edge-from="payments" data-edge-to="card_payment"[^>]*data-tree-ancestors="payments platform"/);
@@ -446,45 +468,138 @@ test('tree: every descendant and link carries its ancestors, and toggles count w
   assert.doesNotMatch(html, /data-tree-toggle="card_payment"/);
 });
 
-test('tree: authored collapsed state is a Viewer default, not a removal from the SVG', () => {
-  const result = run(large);
+test('tree: authored collapsed state is a Viewer default, not a removal from the SVG', async () => {
+  const result = await run(large);
   const html = fs.readFileSync(result.output, 'utf8');
   assert.match(html, /data-tree-toggle="viewer"[^>]*data-tree-initially-collapsed=""/);
   assert.match(html, /data-node-id="v_tree"/);
   assert.doesNotMatch(html.match(/<svg\b[\s\S]*?<\/svg>/)[0], /data-tree-hidden=""/);
 });
 
-test('tree: long labels wrap between words instead of overflowing', () => {
+test('tree: automatic Showcase reflow shortens a tall fan and respects a pinned direction', async () => {
+  const cwd = createScratchDirectory(path.join(os.tmpdir(), 'archify-tree-reflow-'));
+  const diagram = {
+    schema_version: 1, diagram_type: 'tree', meta: { title: 'Files', quality_profile: 'showcase' },
+    nodes: [{ id: 'root', label: 'Project' }, ...Array.from({ length: 6 }, (_, index) => ({
+      id: 'dir' + index, label: 'Directory ' + index, parent: 'root',
+    }))],
+  };
+  async function layoutOfDraft(layout) {
+    fs.writeFileSync(path.join(cwd, 'tree.json'), JSON.stringify({ ...diagram, layout }));
+    const result = await runRendererInProcess([renderer, 'tree.json', '--layout-json'], {
+      cwd, env: { ...process.env, ARCHIFY_AUTOMATIC_REFLOW: '1' },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  }
+  const automatic = await layoutOfDraft();
+  const pinned = await layoutOfDraft({ direction: 'down' });
+  assert.equal(pinned.direction, 'down');
+  assert.ok(automatic.viewBox[1] < pinned.viewBox[1]);
+  assert.deepEqual(automatic.edges.map(e => [e.from, e.to]), pinned.edges.map(e => [e.from, e.to]));
+});
+
+test('tree: inline and subprocess delivery recover the same CJK text on a fixed canvas', {
+  skip: Object.hasOwn(process.env, 'ARCHIFY_CHROME') ? false : 'Set ARCHIFY_CHROME for measured glyph recovery',
+}, async () => {
+  const cwd = createScratchDirectory(path.join(os.tmpdir(), 'archify-tree-cjk-'));
+  const label = '訂單處理'.repeat(4);
+  const diagram = {
+    schema_version: 1, diagram_type: 'tree', meta: { title: 'Orders', output: 'tree.html', viewBox: [650, 300] },
+    layout: { direction: 'right' },
+    nodes: [{ id: 'root', label }, { id: 'child', label, parent: 'root' }],
+  };
+  // The conservative two-unit estimate cannot fit. Equality alone could
+  // otherwise pass without either delivery exercising glyph recovery.
+  assert.throws(() => compileTree(diagram), error => error.archifyDiagnostics?.[0].code === 'tree/canvas-overflow');
+  fs.writeFileSync(path.join(cwd, 'tree.json'), JSON.stringify(diagram));
+  const env = { ...process.env, ARCHIFY_CLI_SUBPROCESS: '0', NODE_OPTIONS: '', ARCHIFY_CHECK_MAX_BUFFER: '' };
+  assert.ok(canInlineStage(renderer, env));
+  const unavailable = await runRendererInProcess([renderer, 'tree.json', 'unmeasured.html'], {
+    cwd, env: { ...env, ARCHIFY_CHROME: '' },
+  });
+  assert.equal(unavailable.status, 1);
+  assert.match(unavailable.stderr, /tree\/canvas-overflow/);
+  assert.ok(!fs.existsSync(path.join(cwd, 'unmeasured.html')));
+  async function deliver(name, env) {
+    const result = await runCliInProcess(['deliver', 'tree', 'tree.json', name, '--json'], { cwd, env });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    return fs.readFileSync(path.join(cwd, name), 'utf8');
+  }
+  const inline = await deliver('inline.html', env);
+  const child = await deliver('subprocess.html', { ...env, ARCHIFY_CLI_SUBPROCESS: '1' });
+  assert.match(inline, /<svg viewBox="0 0 650 300"/);
+  assert.equal(inline.split('>' + label + '</tspan>').length - 1, 2);
+  assert.ok(inline === child, 'delivery must produce byte-identical HTML');
+});
+
+test('tree: long paths wrap at separators while preserving every segment', () => {
+  function linesFor(sublabel) {
+    const svg = compileTree({
+      ...small, layout: { nodeW: 160, nodeMaxW: 160 },
+      nodes: [{ id: 'root', label: 'Source', sublabel }],
+    }).renderSvg();
+    const text = svg.match(/<text [^>]*tree-sublabel[^>]*>(.*?)<\/text>/)[1];
+    return [...text.matchAll(/<tspan [^>]*>(.*?)<\/tspan>/g)].map(match => match[1]);
+  }
+  for (const separator of ['/', '.', '·']) {
+    const sublabel = ['packages', 'runtime', 'Serializers'].join(separator);
+    const lines = linesFor(sublabel);
+    assert.equal(lines.join(''), sublabel);
+    assert.ok(lines.length > 1 && lines.slice(0, -1).every(line => line.endsWith(separator)), JSON.stringify(lines));
+  }
+  assert.deepEqual(linesFor('Supported formats .markdown'), ['Supported formats', '.markdown']);
+});
+
+test('tree: use shared column width to keep sublabel tokens intact in two lines', () => {
+  const svg = compileTree({
+    ...small, layout: { direction: 'right' },
+    nodes: [
+      { id: 'root', label: 'Root' },
+      { id: 'formats', parent: 'root', label: 'Formats', sublabel: 'Notebook / SVG / 证书 / 描述文件 / 字体' },
+      { id: 'text', parent: 'root', label: 'Text', sublabel: '53 种语言 + 纯文本；diff / log' },
+      { id: 'wide', parent: 'root', label: 'ApplicationConfiguration' },
+    ],
+  }).renderSvg();
+  const sublabels = [...svg.matchAll(/<text [^>]*tree-sublabel[^>]*>(.*?)<\/text>/g)]
+    .map(([, text]) => [...text.matchAll(/<tspan [^>]*>(.*?)<\/tspan>/g)].map(match => match[1]));
+  assert.deepEqual(sublabels, [
+    ['Notebook / SVG /', '证书 / 描述文件 / 字体'],
+    ['53 种语言 +', '纯文本；diff / log'],
+  ]);
+});
+
+test('tree: long labels wrap between words instead of overflowing', async () => {
   const diagram = clone(small);
   diagram.nodes.find((node) => node.id === 'refunds').label = 'Refund handling for partially captured multi-currency orders';
-  const report = layoutOf(diagram);
+  const report = await layoutOf(diagram);
   const node = report.nodes.find((entry) => entry.id === 'refunds');
   assert.ok(node.lines > 1);
   assert.ok(node.width <= 220);
 });
 
-function failure(mutate) {
+async function failure(mutate) {
   const diagram = clone(small);
   mutate(diagram);
-  const result = run(diagram);
+  const result = await run(diagram);
   assert.notEqual(result.status, 0, 'renderer accepted an invalid tree');
   return result.stderr;
 }
 
-test('tree: structural errors are refused instead of inventing a hierarchy', () => {
-  assert.match(failure((d) => { d.nodes[4].parent = 'missing'; }), /tree\/missing-parent/);
-  assert.match(failure((d) => { delete d.nodes[1].parent; }), /tree\/root-count/);
-  assert.match(failure((d) => { d.nodes[0].parent = 'orders'; }), /tree\/root-count/);
-  const cycle = failure((d) => {
+test('tree: structural errors are refused instead of inventing a hierarchy', async () => {
+  assert.match(await failure((d) => { d.nodes[4].parent = 'missing'; }), /tree\/missing-parent/);
+  assert.match(await failure((d) => { delete d.nodes[1].parent; }), /tree\/root-count/);
+  assert.match(await failure((d) => { d.nodes[0].parent = 'orders'; }), /tree\/root-count/);
+  const cycle = await failure((d) => {
     d.nodes.find((node) => node.id === 'orders').parent = 'create_order';
   });
   assert.match(cycle, /tree\/cycle/);
   assert.match(cycle, /"orders" -> "create_order" -> "orders"|"create_order" -> "orders" -> "create_order"/);
-  assert.match(failure((d) => { d.nodes[5].id = d.nodes[4].id; }), /tree\/duplicate-id/);
+  assert.match(await failure((d) => { d.nodes[5].id = d.nodes[4].id; }), /tree\/duplicate-id/);
 });
 
-test('tree: authored canvas diagnostic carries one resize that fits all nodes at the existing width', (t) => {
-  const validate = showcase(t, 'tree');
+test('tree: authored canvas diagnostic carries one resize that fits all nodes at the existing width', async (t) => {
+  const validate = fastShowcase(t, 'tree');
   const diagram = {
     meta: { viewBox: [910, 240] },
     layout: { direction: 'right' },
@@ -493,7 +608,7 @@ test('tree: authored canvas diagnostic carries one resize that fits all nodes at
       ...['dev', 'staging', 'production', 'history'].map((id) => ({ id, label: id, parent: 'release' })),
     ],
   };
-  const diagnostic = failedDiagnostic(validate(diagram), 'tree/canvas-overflow');
+  const diagnostic = failedDiagnostic(await validate(diagram), 'tree/canvas-overflow');
   assert.equal(diagnostic.subject.path, '/meta/viewBox');
   assert.ok(diagnostic.evidence.nodes.includes('history'));
   const repair = diagnostic.evidence.verifiedRepair;
@@ -503,11 +618,11 @@ test('tree: authored canvas diagnostic carries one resize that fits all nodes at
   });
   assert.ok(diagnostic.supportedFixes.some(fix => fix.startsWith('Set /meta/viewBox to [910,298]')));
   applyRepairChanges(diagram, repair.changes);
-  assert.equal(validate(diagram).ok, true);
+  assert.equal((await validate(diagram)).ok, true);
 });
 
-test('tree: canvas removal is verified when a containing resize is too tall for Showcase', t => {
-  const validate = showcase(t, 'tree');
+test('tree: canvas removal is verified when a containing resize is too tall for Showcase', async t => {
+  const validate = fastShowcase(t, 'tree');
   const diagram = {
     schema_version: 1, diagram_type: 'tree',
     meta: { title: 'Tall release tree', output: 'tree.html', quality_profile: 'showcase', viewBox: [400, 240] },
@@ -516,22 +631,22 @@ test('tree: canvas removal is verified when a containing resize is too tall for 
       id: `s${index}`, label: `Child ${index}`, parent: 'release',
     }))],
   };
-  const issue = failedDiagnostic(validate(diagram), 'tree/canvas-overflow');
+  const issue = failedDiagnostic(await validate(diagram), 'tree/canvas-overflow');
   assert.deepEqual(issue.evidence.containingViewBox, [400, 888]);
   const repair = issue.evidence.verifiedRepair;
   assert.equal(repair?.kind, 'optional-viewbox-removal');
   assert.deepEqual(repair.changes, [{ op: 'remove', path: '/meta/viewBox' }]);
   const resized = { ...diagram, meta: { ...diagram.meta, viewBox: issue.evidence.containingViewBox } };
-  const rendered = run(resized);
+  const rendered = await run(resized);
   assert.equal(rendered.status, 0, rendered.stderr);
   const checked = checkRenderOutputHtml(fs.readFileSync(rendered.output, 'utf8'));
   assert.equal(checked.ok, true);
   assert.equal(checked.composition.metrics.viewportHeightIssues, 1);
   applyRepairChanges(diagram, repair.changes);
-  assert.equal(validate(diagram).ok, true);
+  assert.equal((await validate(diagram)).ok, true);
 });
 
-test('tree: authored canvas overflow with a change legend terminates at extreme gaps', () => {
+test('tree: authored canvas overflow with a change legend terminates at extreme gaps', async () => {
   const diagram = {
     schema_version: 1, diagram_type: 'tree',
     meta: { title: 'Extreme gap', output: 'tree.html', viewBox: [600, 300] },
@@ -541,14 +656,14 @@ test('tree: authored canvas overflow with a change legend terminates at extreme 
       { id: 'child', label: 'Child', parent: 'root', change: 'added' },
     ],
   };
-  const result = run(diagram, [], 10_000);
+  const result = await run(diagram, [], 10_000);
   assert.ifError(result.error);
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /tree\/canvas-overflow/);
 });
 
-test('tree: width-only overflow preserves a fitting authored height', (t) => {
-  const validate = showcase(t, 'tree');
+test('tree: width-only overflow preserves a fitting authored height', async (t) => {
+  const validate = fastShowcase(t, 'tree');
   const diagram = {
     meta: { viewBox: [320, 300] },
     layout: { direction: 'right', gapX: 146 },
@@ -557,19 +672,19 @@ test('tree: width-only overflow preserves a fitting authored height', (t) => {
       ...['dev', 'staging', 'production', 'history'].map(id => ({ id, label: id, parent: 'release' })),
     ],
   };
-  const diagnostic = failedDiagnostic(validate(diagram), 'tree/canvas-overflow');
+  const diagnostic = failedDiagnostic(await validate(diagram), 'tree/canvas-overflow');
   const proposed = diagnostic.supportedFixes.join(' ').match(/Set \/meta\/viewBox to (\[(\d+),\s*(\d+)\])/);
   assert.ok(proposed, JSON.stringify(diagnostic));
   const [, viewBox, suggestedWidth, suggestedHeight] = proposed;
   assert.ok(Number(suggestedWidth) > 320);
   assert.equal(Number(suggestedHeight), 300);
   diagram.meta.viewBox = JSON.parse(viewBox);
-  const repaired = validate(diagram);
+  const repaired = await validate(diagram);
   assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
 });
 
-test('tree: height-only overflow preserves an authored width at the showcase readability limit', (t) => {
-  const validate = showcase(t, 'tree');
+test('tree: height-only overflow preserves an authored width at the showcase readability limit', async (t) => {
+  const validate = fastShowcase(t, 'tree');
   const diagram = {
     meta: { viewBox: [2015, 240] },
     layout: { direction: 'right', gapX: 60 },
@@ -580,18 +695,18 @@ test('tree: height-only overflow preserves an authored width at the showcase rea
       ...['build', 'check', 'publish'].map(id => ({ id, label: id, parent: 'step-0' })),
     ],
   };
-  const diagnostic = failedDiagnostic(validate(diagram), 'tree/canvas-overflow');
+  const diagnostic = failedDiagnostic(await validate(diagram), 'tree/canvas-overflow');
   const box = diagnostic.supportedFixes.join(' ').match(/Set \/meta\/viewBox to (\[2015,\d+\])/);
   assert.ok(box, JSON.stringify(diagnostic));
   const proposed = JSON.parse(box[1]);
   assert.ok(proposed[1] > diagram.meta.viewBox[1]);
   diagram.meta.viewBox = proposed;
-  const repaired = validate(diagram);
+  const repaired = await validate(diagram);
   assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
 });
 
-test('tree: an authored canvas accepts a visible root and cannot grow to recover a clipped root', (t) => {
-  const validate = showcase(t, 'tree');
+test('tree: an authored canvas accepts a visible root and cannot grow to recover a clipped root', async (t) => {
+  const validate = fastShowcase(t, 'tree');
   const wideLabel = 'W'.repeat(40);
   const nodes = [
     { id: 'root', label: wideLabel },
@@ -599,7 +714,7 @@ test('tree: an authored canvas accepts a visible root and cannot grow to recover
     ...['a', 'b', 'c'].map(id => ({ id, parent: 'branch', label: wideLabel })),
   ];
   const diagram = { meta: { viewBox: [320, 240] }, nodes };
-  const issue = failedDiagnostic(validate(diagram, 'standard'), 'tree/canvas-overflow');
+  const issue = failedDiagnostic(await validate(diagram, 'standard'), 'tree/canvas-overflow');
   assert.ok(issue.evidence.nodes.includes('root'));
   const repair = issue.evidence.verifiedRepair;
   assert.equal(repair?.kind, 'optional-viewbox-removal');
@@ -607,14 +722,14 @@ test('tree: an authored canvas accepts a visible root and cannot grow to recover
 
   // The fixed placement centers the root over its narrower branch, at x = -63.
   diagram.meta.viewBox = [432, 513];
-  const resized = failedDiagnostic(validate(diagram, 'standard'), 'tree/canvas-overflow');
+  const resized = failedDiagnostic(await validate(diagram, 'standard'), 'tree/canvas-overflow');
   assert.deepEqual(resized.evidence.nodes, ['root']);
   assert.equal(resized.evidence.containingViewBox, undefined);
   assert.ok(resized.supportedFixes.every(fix => !fix.startsWith('Set /meta/viewBox')));
 
   applyRepairChanges(diagram, repair.changes);
-  assert.equal(validate(diagram, 'standard').ok, true);
-  const automatic = layoutOf({
+  assert.equal((await validate(diagram, 'standard')).ok, true);
+  const automatic = await layoutOf({
     ...diagram, schema_version: 1, diagram_type: 'tree', meta: { title: 'Tree', output: 'tree.html' },
   });
   assert.ok(automatic.nodes.find(node => node.id === 'root').x >= 32);
@@ -624,15 +739,15 @@ test('tree: an authored canvas accepts a visible root and cannot grow to recover
 
   nodes[0].label = 'W'.repeat(16);
   const authored = { ...diagram, schema_version: 1, diagram_type: 'tree', meta: { title: 'Tree', output: 'tree.html', viewBox: [720, 560] } };
-  const visible = validate(authored, 'standard');
+  const visible = await validate(authored, 'standard');
   assert.ok(visible.ok, JSON.stringify(visible.diagnostics));
-  const { x } = layoutOf(authored).nodes[0];
+  const { x } = (await layoutOf(authored)).nodes[0];
   assert.ok(x > 0 && x < 16, `root x: ${x}`);
 });
 
-test('tree: cycle diagnostic points into the cycle after entering from a descendant', (t) => {
-  const validate = showcase(t, 'tree');
-  const receipt = validate({ nodes: [
+test('tree: cycle diagnostic points into the cycle after entering from a descendant', async (t) => {
+  const validate = fastShowcase(t, 'tree');
+  const receipt = await validate({ nodes: [
     { id: 'child', label: 'Child', parent: 'alpha' },
     { id: 'alpha', label: 'Alpha', parent: 'beta' },
     { id: 'beta', label: 'Beta', parent: 'alpha' },
@@ -670,18 +785,18 @@ test('Tree and Waterfall visit a 1024-declaration chain with bounded work', () =
   }
 });
 
-test('tree: duplicate IDs do not produce a cycle diagnostic for a missing parent field', (t) => {
-  const validate = showcase(t, 'tree');
-  const receipt = validate({
+test('tree: duplicate IDs do not produce a cycle diagnostic for a missing parent field', async (t) => {
+  const validate = fastShowcase(t, 'tree');
+  const receipt = await validate({
     nodes: [{ id: 'a', label: 'A', parent: 'a' }, { id: 'a', label: 'A2' }],
   });
   assert.equal(failedDiagnostic(receipt, 'tree/duplicate-id').subject.path, '/nodes/1/id');
   assert.ok(!receipt.diagnostics.some(({ code }) => code === 'tree/cycle'), JSON.stringify(receipt.diagnostics));
 });
 
-test('tree: a duplicate ID does not hide an independent cycle', (t) => {
-  const validate = showcase(t, 'tree');
-  const receipt = validate({ nodes: [
+test('tree: a duplicate ID does not hide an independent cycle', async (t) => {
+  const validate = fastShowcase(t, 'tree');
+  const receipt = await validate({ nodes: [
     { id: 'root', label: 'Root' },
     { id: 'x', label: 'X', parent: 'root' },
     { id: 'x', label: 'X2', parent: 'root' },
@@ -693,8 +808,8 @@ test('tree: a duplicate ID does not hide an independent cycle', (t) => {
   assert.deepEqual([...cycle.evidence.parentPaths].sort(), ['/nodes/3/parent', '/nodes/4/parent']);
 });
 
-test('tree: a wider authored canvas must keep text readable at the fixed desktop width', (t) => {
-  const validate = showcase(t, 'tree');
+test('tree: a wider authored canvas must keep text readable at the fixed desktop width', async (t) => {
+  const validate = fastShowcase(t, 'tree');
   const diagram = {
     meta: { viewBox: [910, 240] },
     layout: { direction: 'right' },
@@ -702,7 +817,7 @@ test('tree: a wider authored canvas must keep text readable at the fixed desktop
       id: `step-${index}`, label: `Step ${index + 1}`, ...(index && { parent: `step-${index - 1}` }),
     })),
   };
-  const diagnostic = failedDiagnostic(validate(diagram), 'tree/canvas-overflow');
+  const diagnostic = failedDiagnostic(await validate(diagram), 'tree/canvas-overflow');
   const repair = diagnostic.evidence.verifiedRepair;
   assert.equal(repair?.kind, 'optional-viewbox-removal');
   assert.deepEqual(repair.changes, [{ op: 'remove', path: '/meta/viewBox' }]);
@@ -711,31 +826,186 @@ test('tree: a wider authored canvas must keep text readable at the fixed desktop
     ...diagram,
     meta: { viewBox: diagnostic.evidence.containingViewBox },
   };
-  failedDiagnostic(validate(resized), 'composition/desktop-readability');
+  failedDiagnostic(await validate(resized), 'composition/desktop-readability');
   applyRepairChanges(diagram, repair.changes);
-  const repaired = validate(diagram);
+  const repaired = await validate(diagram);
   assert.equal(repaired.ok, true, JSON.stringify(repaired.diagnostics));
 
   diagram.layout.gapX = 240;
   diagram.meta.viewBox = [910, 240];
-  const wideGap = failedDiagnostic(validate(diagram), 'tree/canvas-overflow');
+  const wideGap = failedDiagnostic(await validate(diagram), 'tree/canvas-overflow');
   assert.equal(wideGap.evidence.verifiedRepair, undefined);
   assert.deepEqual(wideGap.supportedFixes, []);
   assert.match(wideGap.message, /layout\.gapX/);
-  failedDiagnostic(validate({ ...diagram, meta: {} }), 'composition/desktop-readability');
+  failedDiagnostic(await validate({ ...diagram, meta: {} }), 'composition/desktop-readability');
 
-  const standard = failedDiagnostic(validate(diagram, 'standard'), 'tree/canvas-overflow');
+  const standard = failedDiagnostic(await validate(diagram, 'standard'), 'tree/canvas-overflow');
   assert.ok(standard.supportedFixes.some(fix =>
     fix.startsWith(`Set /meta/viewBox to ${JSON.stringify(standard.evidence.containingViewBox)}`)));
   assert.ok(standard.supportedFixes.some(fix => fix.startsWith('Remove /meta/viewBox')));
   const resizedWideGap = { ...diagram, meta: { viewBox: standard.evidence.containingViewBox } };
   for (const candidate of [resizedWideGap, { ...diagram, meta: {} }]) {
-    const repaired = validate(candidate, 'standard');
+    const repaired = await validate(candidate, 'standard');
     assert.ok(repaired.ok, JSON.stringify(repaired.diagnostics));
     assert.ok(repaired.composition.issues.some(({ code, severity }) =>
       code === 'composition/desktop-readability' && severity === 'warning'));
   }
 
   delete diagram.meta.viewBox;
-  failedDiagnostic(validate(diagram), 'composition/desktop-readability');
+  failedDiagnostic(await validate(diagram), 'composition/desktop-readability');
+});
+
+test('tree: two unstacked children share one rounded branch and no edge arrowhead', async () => {
+  const diagram = {
+    schema_version: 1,
+    diagram_type: 'tree',
+    meta: { title: 'Two children' },
+    layout: { direction: 'down' },
+    nodes: [
+      { id: 'root', label: 'Root' },
+      { id: 'left', label: 'Left', parent: 'root' },
+      { id: 'right', label: 'Right', parent: 'root' },
+    ],
+  };
+  const result = await run(diagram);
+  assert.equal(result.status, 0, result.stderr);
+  const html = fs.readFileSync(result.output, 'utf8');
+  const edges = [...html.matchAll(/<path\b[^>]*\btree-edge\b[^>]*>/g)].map((match) => match[0]);
+  assert.equal(edges.length, 2);
+  assert.equal([...html.matchAll(/<circle\b[^>]*\bdata-connector-junction="branch"[^>]*>/g)].length, 1);
+  for (const edge of edges) {
+    assert.match(edge, /\bd="[^"]*\bQ\b/);
+    assert.equal(edge.includes('marker-start'), false);
+  }
+});
+
+function tagAttr(tag, name) {
+  return (tag.match(new RegExp(`\\b${name}="([^"]*)"`)) || [])[1] ?? '';
+}
+
+function quadraticRadii(path) {
+  const tokens = tagAttr(path, 'd').trim().split(/\s+/);
+  const radii = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (tokens[index] !== 'Q') continue;
+    const radius = Math.hypot(Number(tokens[index + 3]) - Number(tokens[index + 1]), Number(tokens[index + 4]) - Number(tokens[index + 2]));
+    radii.push(Math.round(radius * 100) / 100);
+    index += 4;
+  }
+  return radii;
+}
+
+function treeEdges(html) {
+  return [...html.matchAll(/<path\b[^>]*\btree-edge\b[^>]*>/g)].map((match) => match[0]);
+}
+
+function branchJunctions(html) {
+  return [...html.matchAll(/<circle\b[^>]*\bdata-connector-junction="branch"[^>]*>/g)].map((match) => match[0]);
+}
+
+test('tree: a long arrival bend keeps a 12px corner and a short leg is not crushed', async () => {
+  const payment = await run(small);
+  assert.equal(payment.status, 0, payment.stderr);
+  const paymentEdges = treeEdges(fs.readFileSync(payment.output, 'utf8'));
+  const orders = paymentEdges.find((edge) => tagAttr(edge, 'data-edge-to') === 'orders');
+  const ordersRadii = quadraticRadii(orders);
+  assert.ok(ordersRadii.at(-1) > 11.5, `platform to orders arrival corner is ${ordersRadii.at(-1)}px`);
+
+  const repository = await run(large);
+  assert.equal(repository.status, 0, repository.stderr);
+  const radii = treeEdges(fs.readFileSync(repository.output, 'utf8')).flatMap(quadraticRadii);
+  assert.ok(Math.min(...radii) > 6, `shortest repository corner is ${Math.min(...radii)}px`);
+});
+
+test('tree: branch dots use edge keys and the ancestors shared by those edges', async () => {
+  const result = await run(small);
+  assert.equal(result.status, 0, result.stderr);
+  const html = fs.readFileSync(result.output, 'utf8');
+  const edges = treeEdges(html);
+  const edgeKeys = new Set(edges.map((edge) => tagAttr(edge, 'data-edge-key')));
+  const dots = branchJunctions(html);
+  assert.ok(dots.length >= 4);
+  for (const dot of dots) {
+    assert.equal(/\btree-edge-/.test(tagAttr(dot, 'class')), false, tagAttr(dot, 'class'));
+    assert.match(dot, /stroke="var\(--mask\)"/);
+    const keys = tagAttr(dot, 'data-junction-keys').split(' ').filter(Boolean);
+    assert.ok(keys.every((key) => edgeKeys.has(key)), tagAttr(dot, 'data-junction-keys'));
+    const chains = keys.map((key) => tagAttr(edges.find((edge) => tagAttr(edge, 'data-edge-key') === key), 'data-tree-ancestors').split(' ').filter(Boolean));
+    const shared = chains[0].filter((id) => chains.every((chain) => chain.includes(id)));
+    assert.equal(tagAttr(dot, 'data-tree-ancestors'), shared.join(' '));
+  }
+});
+
+test('tree: a stacked leaf list draws no branch dot', async () => {
+  const diagram = {
+    schema_version: 1,
+    diagram_type: 'tree',
+    meta: { title: 'Stacked leaves' },
+    layout: { direction: 'down' },
+    nodes: [
+      { id: 'root', label: 'Root' },
+      { id: 'one', label: 'One', parent: 'root' },
+      { id: 'two', label: 'Two', parent: 'root' },
+      { id: 'three', label: 'Three', parent: 'root' },
+    ],
+  };
+  const result = await run(diagram);
+  assert.equal(result.status, 0, result.stderr);
+  const html = fs.readFileSync(result.output, 'utf8');
+  assert.equal(treeEdges(html).length, 3);
+  assert.equal(branchJunctions(html).length, 0);
+});
+
+test('tree: one child draws no junction dot and no edge arrowhead', async () => {
+  const diagram = {
+    schema_version: 1,
+    diagram_type: 'tree',
+    meta: { title: 'One child' },
+    layout: { direction: 'down' },
+    nodes: [
+      { id: 'root', label: 'Root' },
+      { id: 'only', label: 'Only', parent: 'root' },
+    ],
+  };
+  const result = await run(diagram);
+  assert.equal(result.status, 0, result.stderr);
+  const html = fs.readFileSync(result.output, 'utf8');
+  const edges = [...html.matchAll(/<path\b[^>]*\btree-edge\b[^>]*>/g)].map((match) => match[0]);
+  assert.equal(edges.length, 1);
+  assert.equal([...html.matchAll(/<circle\b[^>]*\bdata-connector-junction=/g)].length, 0);
+  assert.equal(edges[0].includes('marker-start'), false);
+});
+
+test('tree: wide sibling fans skip stacked junction discovery without cubic member copying', () => {
+  const wideTree = (count, direction) => ({
+    schema_version: 1,
+    diagram_type: 'tree',
+    meta: { title: 'Wide tree' },
+    layout: { direction },
+    nodes: [
+      { id: 'root', label: 'Root' },
+      ...Array.from({ length: count }, (_, index) => ({ id: `leaf${index}`, label: `Leaf ${index}`, parent: 'root' })),
+    ],
+  });
+  const renderWide = (count, direction) => {
+    const started = performance.now();
+    const svg = compileTree(wideTree(count, direction), { discoverFixes: false }).renderSvg();
+    return { svg, elapsed: performance.now() - started };
+  };
+
+  const down = renderWide(600, 'down');
+  assert.ok(down.elapsed < 1000, `600 downward leaves took ${down.elapsed}ms`);
+  assert.equal(branchJunctions(down.svg).length, 0);
+
+  const right = renderWide(600, 'right');
+  assert.ok(right.elapsed < 1500, `600 rightward leaves took ${right.elapsed}ms`);
+  const dots = branchJunctions(right.svg);
+  assert.ok(dots.length > 500, `rightward branch dots: ${dots.length}`);
+  // The straight branch shares the parent's fractional baseline, so
+  // every branch belongs to the first junction on the common stem.
+  const keys = treeEdges(right.svg).map(edge => tagAttr(edge, 'data-edge-key'));
+  assert.equal(keys.length, 600);
+  const trunk = dots.map(dot => tagAttr(dot, 'data-junction-keys').split(' ').filter(Boolean))
+    .reduce((largest, group) => group.length > largest.length ? group : largest);
+  assert.deepEqual(trunk.sort(), keys.sort());
 });

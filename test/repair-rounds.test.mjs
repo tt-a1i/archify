@@ -339,11 +339,14 @@ test('duplicate declarations stall without rule edits and pass when the oracle r
 });
 
 test('a header overflow is detected at the browser-check gate, where measurement is authoritative', { skip: !chromeAvailable }, () => {
-  const file = miniManifest('arch-title-overflow', 'architecture', [{ class: 'title-overflow' }]);
+  // The web app's adaptive Reader can now fit the wrapped title. The taller
+  // tool-call workflow still overflows until the repair restores its title.
+  const file = miniManifest('flow-title-overflow', 'workflow', [{ class: 'title-overflow' }]);
   const result = run(['run', '--manifest', file, '--command', 'finalize', '--repair', 'oracle']);
   assert.equal(result.status, 0, result.stderr || result.stdout);
   const receipt = JSON.parse(result.stdout.split('\n')[0]);
   assert.equal(receipt.passed, true);
+  assert.deepEqual(receipt.rounds.map(round => round.ok), [false, true]);
   assert.equal(receipt.defects[0].firstSeenGate, 'browser-check');
   assert.equal(receipt.defects[0].late, true);
 });

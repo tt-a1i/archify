@@ -1,22 +1,55 @@
-import {
-  DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX, minimumReadableSourceTextPx,
-} from '../shared/desktop-readability.mjs';
+import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
 import { throwDiagnosticError, throwDiagnosticProblems } from '../shared/diagnostics.mjs';
 import {
   asArray, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanCrossingProblems,
   cleanEndpointSideProblems, cleanFlowProblems, cleanLabelCanvasContainmentProblems,
   cleanLabelRouteClearanceProblems, cleanRouteRhythmProblems, collectArrowheadCollisions,
-  isFinitePoint, rectsOverlap, suggestLabelObstacleFix, suggestLabelPairFix,
+  isFinitePoint, measureLabelObstacleFix, rectsOverlap, relationshipSubject,
+  reversedEntryOverlaps, sameReversedEntrySpan, suggestLabelPairFix,
 } from '../shared/geometry.mjs';
 import { availableNodeTextWidth, minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import {
-  HARD_ROUTE_RHYTHM, automaticNodeWidth, automaticStackGap, measureWorkflowNodeText,
+  HARD_ROUTE_RHYTHM, SUBLABEL_CANVAS_LIMIT, automaticNodeWidth, automaticStackGap, measureWorkflowNodeText, workflowTextLines,
   stableCompare, verticalIntervalsOverlap, workflowEdgeName, workflowEdgeStrokeWidth,
+  workflowLabelWidth,
 } from './workflow-layout.mjs';
+import { phasePaint } from './workflow-svg.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 
 const ENDPOINT_FIX_VERIFICATION = 'Returned suggestions were verified by applying all repoints for each suggested ID together and recompiling.';
+
+// Only advise on an implicit lane interrupting the main path. A security
+// check can itself be ordinary work, so require explicit error edges too.
+export function exceptionLaneAdvisories({ layout, lanes, nodes, edges, mainPath }) {
+  if (layout?.mode !== 'auto' || !mainPath?.length || lanes.length < 3) return [];
+  const main = new Set(mainPath);
+  const pathLanes = new Set();
+  const members = new Map(lanes.map(lane => [lane.id, []]));
+  for (const { id, lane } of nodes) {
+    members.get(lane).push(id);
+    if (main.has(id)) pathLanes.add(lane);
+  }
+  const failures = new Set(), excluded = new Set();
+  for (const { from, to, role, variant } of edges) {
+    excluded.add(from);
+    if (role === 'error' && variant === 'security') failures.add(to);
+    else excluded.add(to);
+  }
+  const ordinary = lane => lane && lane.variant !== 'exception' && pathLanes.has(lane.id);
+  return lanes.flatMap(({ id, variant }, index) => {
+    if (variant || pathLanes.has(id) || !ordinary(lanes[index - 1]) || !ordinary(lanes[index + 1])) return [];
+    const ids = members.get(id);
+    if (!ids.length || !ids.every(node => failures.has(node) && !excluded.has(node))) return [];
+    return [{
+      code: 'workflow/unmarked-exception-lane', severity: 'warning',
+      message: `Lane "${id}" contains only terminal errors between main-path lanes. Consider moving it to the end as an exception lane.`,
+      subject: { diagramType: 'workflow', lane: id, path: `/lanes/${index}` },
+      evidence: { terminals: ids },
+      supportedFixes: ['If this is a failure lane, set variant to "exception" and move it after the ordinary lanes.'],
+    }];
+  });
+}
 
 export function unusedWorkflowId(workflow, collection, base) {
   const used = new Set(workflow[collection].map(({ id }) => id));
@@ -155,14 +188,31 @@ export function semanticContractDiagnostics(workflow) {
 }
 
 export function createWorkflowValidation(scene, router, {
-  acceptsFix, verifiedEndpointFixes, enforceLegacyColumnCapacity, hasCompleteMeasuredPlan,
+  acceptsFix, compileLabelRepair, verifiedEndpointFixes, enforceLegacyColumnCapacity, hasCompleteMeasuredPlan,
 }) {
   const {
     resolvedQualityProfile, qualityResolvedWorkflow, workflow, sourceIndexes, layout,
     laneHeight, laneGroupHeaderH, laneTop, legendY, nodeTextFit, nodes,
-    workflowCompositionFrames, phaseSpan, workflowDiagnostics,
+    workflowCompositionFrames, phaseSpan, workflowDiagnostics, discoverFixes,
+    labelRepairIndex, workflowSceneLabelObstacles,
   } = scene;
   const { edgeSides, pathFor, labelRectFor } = router;
+
+  function validPhase(phase) {
+    return Number.isInteger(phase.fromCol) && Number.isInteger(phase.toCol)
+      && phase.fromCol >= 0 && phase.toCol < layout.colXs.length && phase.fromCol <= phase.toCol;
+  }
+
+  function renderedHeadingObstacles() {
+    return [
+      ...workflowSceneLabelObstacles().filter((obstacle) => obstacle.kind !== 'phase-header'),
+      ...asArray(workflow.phases).flatMap((phase) => {
+        if (!validPhase(phase)) return [];
+        const paint = phasePaint(phase, phaseSpan(phase), workflowLabelWidth(phase.label));
+        return [paint.chip, paint.rule];
+      }),
+    ];
+  }
 
   function phaseIntervalConflicts() {
     const MAX_CONFLICTS = 32;
@@ -248,23 +298,71 @@ export function createWorkflowValidation(scene, router, {
     }
   }
 
-  function missingMainPathEdges() {
+  function mainPathStepDiagnostics() {
     const mainPath = asArray(workflow.mainPath);
     const edges = asArray(qualityResolvedWorkflow.edges);
     return mainPath.slice(0, -1).flatMap((from, index) => {
       const to = mainPath[index + 1];
-      if (!nodes.has(from) || !nodes.has(to) || edges.some(edge => edge.from === from && edge.to === to)) return [];
+      if (!nodes.has(from) || !nodes.has(to)) return [];
       const fromPath = `/mainPath/${index}`;
       const toPath = `/mainPath/${index + 1}`;
-      return [{
+      const diagnostics = [];
+      if (!edges.some(edge => edge.from === from && edge.to === to)) diagnostics.push({
         code: 'workflow/main-path-missing-edge', severity: 'error',
         message: `mainPath step "${from}" -> "${to}" has no matching edge — consecutive mainPath entries require a direct edge.`,
         subject: { diagramType: 'workflow', from, to, path: fromPath },
         evidence: { fromPath, toPath, adjacentEdges: edges.flatMap((edge, edgeIndex) =>
           edge.from === from || edge.to === to ? [{ from: edge.from, to: edge.to, path: `/edges/${edgeIndex}` }] : []) },
         supportedFixes: ['Check the source for the intended mainPath steps and direct relationships.'],
-      }];
+      });
+      const fromCol = nodes.get(from).col;
+      const toCol = nodes.get(to).col;
+      if (toCol < fromCol) diagnostics.push({
+        code: 'workflow/main-path-backward-step', severity: 'error',
+        message: `mainPath step "${from}" -> "${to}" moves backward from col ${fromCol} to ${toCol}.`,
+        subject: { diagramType: 'workflow', from, to, path: toPath },
+        evidence: { fromPath, toPath, fromCol, toCol },
+        supportedFixes: [
+          'Keep the transition in edges. Place consecutive mainPath steps in the same or a later column, even across lanes. If the story wraps to the left, limit the optional mainPath to a continuous forward section.',
+        ],
+      });
+      return diagnostics;
     });
+  }
+
+  function hasReadableRoutePin(edge) {
+    return Array.isArray(edge.via)
+      || edge.channelX !== undefined
+      || edge.channelY !== undefined
+      || (typeof edge.route === 'string' && edge.route !== 'auto');
+  }
+
+  function receiptSegmentIndex(points, start, end) {
+    const epsilon = 0.0001;
+    const span = Math.hypot(end[0] - start[0], end[1] - start[1]);
+    let bestIndex = points.length - 2;
+    let bestLength = 0;
+    for (let index = 0; index < points.length - 1; index += 1) {
+      const a = points[index];
+      const b = points[index + 1];
+      const horizontal = Math.abs(a[1] - b[1]) <= epsilon
+        && Math.abs(start[1] - end[1]) <= epsilon
+        && Math.abs(a[1] - start[1]) <= epsilon;
+      const vertical = Math.abs(a[0] - b[0]) <= epsilon
+        && Math.abs(start[0] - end[0]) <= epsilon
+        && Math.abs(a[0] - start[0]) <= epsilon;
+      if (!horizontal && !vertical) continue;
+      const axis = horizontal ? 0 : 1;
+      const low = Math.max(Math.min(a[axis], b[axis]), Math.min(start[axis], end[axis]));
+      const high = Math.min(Math.max(a[axis], b[axis]), Math.max(start[axis], end[axis]));
+      const length = high - low;
+      if (length + epsilon >= span) return index;
+      if (length > bestLength) {
+        bestLength = length;
+        bestIndex = index;
+      }
+    }
+    return bestIndex;
   }
 
   function validateWorkflow() {
@@ -366,8 +464,10 @@ export function createWorkflowValidation(scene, router, {
 
       const top = laneTop(node.lane);
       const contentTop = top + layout.laneTitleH + laneGroupHeaderH(node.lane);
-      const laneRight = layout.laneX + layout.laneW;
-      if (node.x < layout.laneX || node.x + node.width > laneRight) {
+      const frame = layout.columnFrames?.get(node.lane);
+      const laneLeft = frame?.x ?? layout.laneX;
+      const laneRight = laneLeft + (frame?.width ?? layout.laneW);
+      if (node.x < laneLeft || node.x + node.width > laneRight) {
         problems.push(`Node "${node.id}" exceeds the horizontal bounds of lane "${node.lane}".`);
       }
       if (node.y < contentTop || node.y + node.height > top + laneHeight(node.lane)) {
@@ -432,7 +532,7 @@ export function createWorkflowValidation(scene, router, {
       if (!nodes.has(edge.to)) problems.push(`Edge "${edge.label || edge.to}" references unknown target "${edge.to}".`);
       if (nodes.has(edge.from) && nodes.has(edge.to)) {
         const routed = pathFor(edge);
-        if (layout.nodeOffsets && routed.points.length > 2) {
+        if (layout.nodeOffsets?.has(edge.from) && layout.nodeOffsets.has(edge.to) && routed.points.length > 2) {
           const from = nodes.get(edge.from);
           const to = nodes.get(edge.to);
           const gapPx = to.y - (from.y + from.height);
@@ -455,7 +555,7 @@ export function createWorkflowValidation(scene, router, {
         code: 'workflow/vertical-stack-clearance',
         severity: 'warning',
         message: `${shortStackGaps.length} connection(s) in the vertical stack bend around nodes because the authored gaps are below the ${requiredGapPx}px straight-arrow minimum.`,
-        subject: { diagramType: 'workflow', lane: workflow.lanes[0].id },
+        subject: { diagramType: 'workflow', lane: nodes.get(shortStackGaps[0].from).lane },
         evidence: { requiredGapPx, connections: shortStackGaps },
         supportedFixes: [
           'If spacing is flexible, omit yOffset from every node so the compiler places the steps in edge order with room for straight arrows.',
@@ -506,12 +606,57 @@ export function createWorkflowValidation(scene, router, {
       profile: workflow.meta?.quality_profile,
       profileIsAuthoritative: true,
       includeSharedEndpoints: () => workflow.schema_version === 2,
-      allowShortWorkflowTrunks: workflow.schema_version === 2,
+      minOverlapPx: workflow.layout?.mode === 'auto' ? 0 : 8,
+      allowShortWorkflowTrunks: workflow.schema_version === 2
+        && (workflow.layout?.mode !== 'auto' || workflow.meta?.quality_profile !== 'showcase'),
       onDiagnostic: (diagnostic) => workflowDiagnostics.push(diagnostic),
       routeHint: 'adjust route/via, bias, or channel coordinates so unrelated edges do not visually merge'
     }));
+    // The automatic corridor check includes even the shortest reversed
+    // entry. Authored geometry retains its separate sub-8px diagnostic.
+    if (workflow.schema_version === 2 && workflow.layout?.mode !== 'auto') {
+      const routed = authoredEdges.map((edge) => ({ edge, points: pathFor(edge).points }));
+      for (let leftIndex = 0; leftIndex < routed.length; leftIndex += 1) {
+        for (let rightIndex = 0; rightIndex < routed.length; rightIndex += 1) {
+          if (leftIndex === rightIndex) continue;
+          const hits = reversedEntryOverlaps(routed[leftIndex].points, routed[rightIndex].points);
+          const reverseHits = reversedEntryOverlaps(routed[rightIndex].points, routed[leftIndex].points);
+          for (const hit of hits) {
+            if (hit.length + 0.0001 >= 8) continue;
+            if (reverseHits.some((other) => sameReversedEntrySpan(hit, other)) && rightIndex < leftIndex) continue;
+            const left = routed[leftIndex].edge;
+            const right = routed[rightIndex].edge;
+            const pinned = hasReadableRoutePin(left) || hasReadableRoutePin(right);
+            const severity = (pinned || resolvedQualityProfile === 'showcase') ? 'error' : 'warning';
+            const length = Math.round(hit.length * 10) / 10;
+            const from = hit.start.map((value) => Math.round(value * 10) / 10);
+            const to = hit.end.map((value) => Math.round(value * 10) / 10);
+            const leftName = left.id || `${left.from}->${left.to}`;
+            const rightName = right.id || `${right.from}->${right.to}`;
+            const message = `[composition/reversed-entry-overlap] ${leftName} runs against the entry of ${rightName} for ${length}px at [${from.join(', ')}] -> [${to.join(', ')}].`;
+            workflowDiagnostics.push({
+              code: 'composition/reversed-entry-overlap',
+              severity,
+              message,
+              subject: relationshipSubject('workflow', 'edges', leftIndex, left),
+              evidence: {
+                otherRelationship: relationshipSubject('workflow', 'edges', rightIndex, right),
+                otherSegmentIndex: receiptSegmentIndex(routed[rightIndex].points, hit.start, hit.end),
+                overlapLengthPx: length,
+                from: hit.start,
+                to: hit.end,
+                segmentIndex: receiptSegmentIndex(routed[leftIndex].points, hit.start, hit.end),
+                pinned,
+              },
+              supportedFixes: ['keep the authored port and choose a corridor that does not reverse along the other edge\'s entry'],
+            });
+            if (severity === 'error') problems.push(message);
+          }
+        }
+      }
+    }
     if (workflow.schema_version === 2) {
-      const routedRelations = workflow.edges.map((relation, relationIndex) => ({
+      const routedRelations = authoredEdges.map((relation, relationIndex) => ({
         relation: { ...relation, width: workflowEdgeStrokeWidth(relation) },
         relationIndex, points: pathFor(relation).points,
       }));
@@ -521,8 +666,14 @@ export function createWorkflowValidation(scene, router, {
         const message = `[composition/arrowhead-collision] workflow arrows "${name(hit.left)}" and "${name(hit.right)}" overlap at their destination (clearance ${hit.distance}px; minimum ${hit.minimum}px).`;
         workflowDiagnostics.push({
           code: 'composition/arrowhead-collision', severity, message,
-          subject: { diagramType: 'workflow', edge: name(hit.left), from: hit.left.relation.from, to: hit.left.relation.to },
-          evidence: { otherEdge: name(hit.right), distancePx: hit.distance, minimumPx: hit.minimum },
+          subject: {
+            ...relationshipSubject('workflow', 'edges', hit.left.relationIndex, hit.left.relation),
+            edge: name(hit.left),
+          },
+          evidence: {
+            otherRelationship: relationshipSubject('workflow', 'edges', hit.right.relationIndex, hit.right.relation),
+            otherEdge: name(hit.right), distancePx: hit.distance, minimumPx: hit.minimum,
+          },
           supportedFixes: ['use separate destination sides or ports with clearance for both arrow markers'],
         });
         if (severity === 'error') problems.push(message);
@@ -559,19 +710,9 @@ export function createWorkflowValidation(scene, router, {
           workflowDiagnostics.push(diagnostic);
         }
       }
-      for (const diagnostic of missingMainPathEdges()) {
+      for (const diagnostic of mainPathStepDiagnostics()) {
         problems.push(diagnostic.message);
         workflowDiagnostics.push(diagnostic);
-      }
-      for (let i = 0; i < workflow.mainPath.length - 1; i += 1) {
-        const fromId = workflow.mainPath[i];
-        const toId = workflow.mainPath[i + 1];
-        const from = nodes.get(fromId);
-        const to = nodes.get(toId);
-        if (!from || !to) continue;
-        if (to.col < from.col) {
-          problems.push(`mainPath step "${fromId}" -> "${toId}" moves backward from col ${from.col} to ${to.col} — use a return edge outside mainPath for loops.`);
-        }
       }
     }
 
@@ -580,30 +721,60 @@ export function createWorkflowValidation(scene, router, {
       const labelRect = labelRectFor(edge, edgeIndex);
       if (labelRect) labelRects.push(labelRect);
     }
+    // Collect the whole scene before probing any edit. Identify collisions
+    // by authored edge and obstacle, since text can repeat and pinning a
+    // label can change the coordinates in another diagnostic.
+    const overlaps = [];
+    const labelProblemKeys = new Map();
+    function addOverlap(rect, obstacle, kind, blockers) {
+      const edgeIndex = sourceIndexes.edges.get(rect.relation);
+      const index = problems.length;
+      labelProblemKeys.set(index, JSON.stringify([edgeIndex, kind, obstacle.id]));
+      const name = obstacle.id ? ` "${obstacle.id}"` : '';
+      problems.push(`Label "${rect.label}" overlaps ${kind}${name} — adjust labelDx/labelDy/labelSegment or set labelAt.`);
+      overlaps.push({ index, edgeIndex, rect, obstacle, kind, blockers });
+    }
     for (const rect of labelRects) {
       for (const node of nodes.values()) {
-        if (rectsOverlap(rect, node, -2)) {
-          problems.push(`Label "${rect.label}" overlaps node "${node.id}" — adjust labelDx/labelDy/labelSegment or set labelAt.\n${suggestLabelObstacleFix(rect, rect.lx, rect.ly, node, 'node', scene.viewBox, nodes.values())}`);
-        }
+        if (rectsOverlap(rect, node, -2)) addOverlap(rect, node, 'node', nodes.values());
       }
     }
     for (let i = 0; i < labelRects.length; i += 1) {
       for (let j = i + 1; j < labelRects.length; j += 1) {
         if (rectsOverlap(labelRects[i], labelRects[j], -2)) {
+          const pair = [labelRects[i], labelRects[j]].map(rect => sourceIndexes.edges.get(rect.relation));
+          labelProblemKeys.set(problems.length, JSON.stringify(['pair', ...pair.sort((a, b) => a - b)]));
           problems.push(`Labels "${labelRects[i].label}" and "${labelRects[j].label}" overlap — adjust labelDx/labelDy/labelSegment or route one relationship through a separate corridor.\n${suggestLabelPairFix(labelRects[i], labelRects[j])}`);
         }
       }
     }
+    // V1 standard keeps its acceptance policy. Require the edited label
+    // alone to pass the same 4px clearance check during a repair probe.
+    const probeV1 = labelRepairIndex !== undefined && workflow.schema_version === 1
+      && resolvedQualityProfile !== 'showcase';
     problems.push(...cleanLabelRouteClearanceProblems({
       relations: authoredEdges,
-      labels: labelRects,
+      labels: labelRects.map((rect) => ({
+        // The rect remembers canonical edge order. The diagnostic has to name the authored edge.
+        ...rect,
+        relationIndex: sourceIndexes.edges.get(rect.relation) ?? rect.relationIndex,
+      })).filter(rect => !probeV1 || rect.relationIndex === labelRepairIndex),
       endpointIds: new Set(nodes.keys()),
       pathFor,
       diagramType: 'workflow',
       relationCollection: 'edges',
       profile: workflow.meta?.quality_profile,
       profileIsAuthoritative: true,
+      showcaseOnly: workflow.schema_version !== 2 && !probeV1,
+      onDiagnostic: (diagnostic) => workflowDiagnostics.push(diagnostic),
     }));
+    if (workflow.schema_version === 2) {
+      const sceneObstacles = renderedHeadingObstacles();
+      for (const rect of labelRects) {
+        const obstacle = sceneObstacles.find((candidate) => rectsOverlap(rect, candidate));
+        if (obstacle) addOverlap(rect, obstacle, obstacle.kind, sceneObstacles);
+      }
+    }
 
     if (workflow.schema_version === 1) {
       if (scene.viewBox[0] < layout.laneX + layout.laneW + 16) {
@@ -621,6 +792,49 @@ export function createWorkflowValidation(scene, router, {
         profile: workflow.meta?.quality_profile,
         profileIsAuthoritative: true,
       }));
+    }
+
+    if (overlaps.length || labelRepairIndex !== undefined) {
+      const keys = problems.map((message, index) => labelProblemKeys.get(index) ?? message);
+      if (labelRepairIndex !== undefined && !overlaps.some(hit => hit.edgeIndex === labelRepairIndex)) {
+        scene.labelRepairProblems = keys;
+      }
+      const preExistingProblems = new Set(keys);
+      // Separate budgets keep a batch of node collisions from crowding out
+      // heading repairs. Each label has at most four independent edits.
+      const remaining = { node: 8, heading: 8 };
+      for (const { index, edgeIndex, rect, obstacle, kind, blockers } of overlaps) {
+        const budget = kind === 'node' ? 'node' : 'heading';
+        const repairFits = (edit) => {
+          if (!discoverFixes || !remaining[budget]) return false;
+          remaining[budget]--;
+          return compileLabelRepair(edgeIndex, edit, preExistingProblems);
+        };
+        const hint = measureLabelObstacleFix(rect, rect.lx, rect.ly, obstacle, kind, scene.viewBox, blockers, {
+          repairFits, exactOnly: !discoverFixes || !remaining[budget],
+        });
+        problems[index] += `\n${hint.message}`;
+        if (kind === 'node') continue;
+        const message = problems[index];
+        workflowDiagnostics.push({
+          code: 'workflow/label-heading-overlap',
+          severity: 'error',
+          message,
+          subject: {
+            diagramType: 'workflow',
+            path: `/edges/${edgeIndex}`,
+            edge: rect.relation.id ?? null,
+            label: rect.label,
+            obstacle: obstacle.kind,
+            obstacleId: obstacle.id ?? null,
+          },
+          evidence: {
+            labelRect: [rect.x, rect.y, rect.width, rect.height],
+            obstacleRect: [obstacle.x, obstacle.y, obstacle.width, obstacle.height],
+          },
+          supportedFixes: [],
+        });
+      }
     }
 
     for (const { node, rail: { widthPx }, message, requiredWidthPx, textFitProblems } of brandRailFailures) {
@@ -867,7 +1081,7 @@ export function createWorkflowValidation(scene, router, {
       }
     }
     if (overlaps.length) {
-      const diagnostics = [...overlaps, ...phaseIntervalConflicts(), ...missingMainPathEdges()];
+      const diagnostics = [...overlaps, ...phaseIntervalConflicts(), ...mainPathStepDiagnostics()];
       throwDiagnosticError(diagnostics.length === 1
         ? diagnostics[0].message
         : `Workflow layout validation failed:\n- ${diagnostics.map((entry) => entry.message).join('\n- ')}`, diagnostics);
@@ -889,10 +1103,9 @@ export function createWorkflowValidation(scene, router, {
     const minimum = readableSublabelMinimum();
     for (const node of nodes.values()) {
       if (!node.sublabel) continue;
-      const maximumCanvasWidth = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH
-        * nodeTextFit.sublabelPreferred / MIN_PROJECTED_NODE_TEXT_PX);
+      const maximumCanvasWidth = SUBLABEL_CANVAS_LIMIT;
       const fontBudgetExceeded = minimum > nodeTextFit.sublabelPreferred;
-      const minimumW = minimumNodeTextWidth(node.sublabel, minimum);
+      const minimumW = Math.max(...workflowTextLines(node, 'sublabel').map(line => minimumNodeTextWidth(line, minimum)));
       if (!fontBudgetExceeded && minimumW <= availableNodeTextWidth(node.width)) continue;
       const message = fontBudgetExceeded
         ? `Sublabel "${node.sublabel}" needs a ${minimum}px minimum that stays readable on this ${scene.viewBox[0]}px canvas, above the supported ${nodeTextFit.sublabelPreferred}px text row — compact the column spacing or node widths so the canvas is at most ${maximumCanvasWidth}px wide; preserve the sublabel's role or protocol.`

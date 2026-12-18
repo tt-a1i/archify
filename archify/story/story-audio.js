@@ -8,13 +8,14 @@ globalThis.StorySound = (() => {
     const left = new Float32Array(length), right = new Float32Array(length);
     for (const [index, hz] of [146.832, 220, 277.183, 369.994].entries()) {
       const pan = index % 2 ? .35 : -.35;
+      const leftGain = Math.sqrt((1 - pan) / 2), rightGain = Math.sqrt((1 + pan) / 2);
       // A periodic bed joins without a fade or phase reset at the loop boundary.
       const fundamental = Math.round(hz * 30) / 30, overtone = Math.round(hz * 2.003 * 30) / 30;
       for (let i = 0; i < length; i++) {
         const t = i / rate, envelope = .82 + .18 * Math.sin(2 * Math.PI * t / 10 + index * .3);
         const sample = (Math.sin(2 * Math.PI * fundamental * t) + .18 * Math.sin(2 * Math.PI * overtone * t)) * envelope * .02;
-        left[i] += sample * Math.sqrt((1 - pan) / 2);
-        right[i] += sample * Math.sqrt((1 + pan) / 2);
+        left[i] += sample * leftGain;
+        right[i] += sample * rightGain;
       }
     }
     let peak = 0;

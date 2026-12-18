@@ -6,10 +6,22 @@
        ============================================================ */
     Archify.viewerChromeLayout = (function () {
       var html = document.documentElement;
+      var toolbar = document.querySelector('.toolbar');
+      var header = document.querySelector('.container > .header');
+      var row = header && header.querySelector('.header-row');
+      var title = row && row.querySelector('h1');
       var container = document.querySelector('.diagram-container');
       var svg = container && container.querySelector(':scope > svg');
       var nav = container && container.querySelector('.diagram-nav');
       var legend = svg && svg.querySelector('[data-legend]');
+      var diagramType = svg && svg.dataset.diagramType;
+      var architecture = diagramType === 'architecture' || (svg && !diagramType && svg.dataset.readerPrimaryText === '14');
+      var workflow = diagramType === 'workflow' || (svg && !diagramType && !architecture &&
+        Boolean(svg.querySelector('[data-composition-frame-kind="lane"]')));
+      var sequence = diagramType === 'sequence' || (svg && !diagramType && svg.hasAttribute('data-sequence-column-fit'));
+      var checkDiagramContent = architecture || workflow || sequence ||
+        ['class', 'erd', 'tree'].includes(diagramType) ||
+        (svg && !diagramType && svg.matches('[data-class-ui], [data-erd-ui], [data-tree-ui]'));
       var frame = 0;
       var settleFrame = 0;
       var reserve = 0;
@@ -22,6 +34,32 @@
       var probeFallbackReserve = 0;
       var lastReceipt = null;
       var SAFE_GAP = 10;
+      // One lift check per frame. If a dense stage exceeds the measurement
+      // budget, keep the dock in its scrollable slot below the SVG.
+      var MAX_DOCK_OBSTACLES = 512;
+      // 13-menus.css switches to the mobile toolbar at max-width: 720px.
+      var MOBILE_MAX_WIDTH = 720;
+      // Keep room for a line of twelve full-width characters before stacking.
+      var MIN_TITLE_EM = 12;
+
+      function fitHeader() {
+        if (!toolbar || !title || window.innerWidth <= MOBILE_MAX_WIDTH) return;
+        var tools = toolbar.getBoundingClientRect();
+        if (!usable(tools)) return;
+        var headerRect = header.getBoundingClientRect();
+        var gap = parseFloat(window.getComputedStyle(row).columnGap);
+        var space = Math.max(0, Math.ceil(headerRect.right - tools.left + gap));
+        // Keep the CSS fallback as a floor for stacking, even when the toolbar is above the title.
+        var defaultSpace = Number(window.getComputedStyle(header).getPropertyValue('--archify-toolbar-reserve-rem'))
+          * parseFloat(window.getComputedStyle(html).fontSize);
+        // The fit-content row includes the dot, gaps and any localized preset badge.
+        var extras = row.getBoundingClientRect().width - title.getBoundingClientRect().width;
+        var minimum = MIN_TITLE_EM * parseFloat(window.getComputedStyle(title).fontSize) + extras;
+        var stack = header.clientWidth - Math.max(defaultSpace, space) < minimum;
+        header.style.setProperty('--archify-toolbar-space', space + 'px');
+        header.style.setProperty('--archify-toolbar-height', tools.height + 'px');
+        header.toggleAttribute('data-toolbar-above', stack);
+      }
 
       function visible(element) {
         if (!element || element.hidden) return false;
@@ -82,7 +120,7 @@
       function eligible() {
         return Boolean(
           container && svg && nav &&
-          window.innerWidth > 720 &&
+          window.innerWidth > MOBILE_MAX_WIDTH &&
           html.getAttribute('data-embed') !== 'true' &&
           (!window.matchMedia || !window.matchMedia('print').matches) &&
           visible(nav)
@@ -172,13 +210,37 @@
         }
         return true;
       }
-      function coversArchitecture(dock, amount) {
-        if (window.scrollY > 1 || (svg.dataset.diagramType !== 'architecture' && svg.dataset.readerPrimaryText !== '14')) return false;
+      function visibleDiagramContent(element) {
+        // Detail levels can hide the entire label group while its children still have bounds.
+        for (var part = element; part; part = part.parentElement) {
+          var style = window.getComputedStyle(part);
+          if (part.hasAttribute('hidden') || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
+          if (part === svg) break;
+        }
+        return true;
+      }
+      function coversDiagram(dock, amount) {
         var lifted = { left: dock.left, right: dock.right, top: dock.top - amount, bottom: dock.bottom - amount };
+        // A lifted dock can reach the legend even when its resting slot is clear.
+        if (visible(legend) && intersectionArea(lifted, legend.getBoundingClientRect())) return true;
+        if (!checkDiagramContent) return false;
         if (!intersectionArea(lifted, protectedStageRect())) return false;
-        var content = svg.querySelectorAll('g[data-node-id], g[data-edge-from] > rect, [data-boundary-label]');
-        if (Array.from(content).some(function (element) { return intersectionArea(lifted, element.getBoundingClientRect()) > 0; })) return true;
-        return Array.from(svg.querySelectorAll('path[data-composition-points]')).some(function (edge) {
+        // Measure cards and labels, leaving empty lanes and segments available.
+        // Sequence activation bars have their own masks at the SVG root.
+        var content = svg.querySelectorAll(architecture
+          ? 'g[data-node-id], g[data-edge-from] > rect, [data-boundary-label]'
+          : 'g[data-node-id] > rect, g[data-edge-from] rect, text' + (sequence ? ', :scope > rect.c-mask' : ''));
+        if (content.length > MAX_DOCK_OBSTACLES) return true;
+        if (Array.prototype.some.call(content, function (element) {
+          return intersectionArea(lifted, element.getBoundingClientRect()) > 0 && visibleDiagramContent(element);
+        })) return true;
+        // Sequence puts the endpoints on the message group. Transparent
+        // hit targets copy the route points but omit data-edge-from.
+        var routes = svg.querySelectorAll(architecture
+          ? 'path[data-composition-points]'
+          : 'path[data-edge-from][data-composition-points], g[data-edge-from] path[data-composition-points]');
+        if (content.length + routes.length > MAX_DOCK_OBSTACLES) return true;
+        return Array.prototype.some.call(routes, function (edge) {
           var matrix = edge.getScreenCTM();
           if (!matrix) return false;
           var scale = Math.max(Math.hypot(matrix.a, matrix.b), Math.hypot(matrix.c, matrix.d));
@@ -188,7 +250,7 @@
             var coords = point.split(',').map(Number);
             return [matrix.a * coords[0] + matrix.c * coords[1] + matrix.e, matrix.b * coords[0] + matrix.d * coords[1] + matrix.f];
           });
-          return points.slice(1).some(function (end, index) {
+          var reachesDock = points.slice(1).some(function (end, index) {
             var start = points[index];
             // On short approaches a wide arrowhead can extend past the
             // last corner. Include that overhang as well as the stroke.
@@ -197,6 +259,7 @@
               : pad;
             return segmentReachesDock(start, end, lifted, margin);
           });
+          return reachesDock && visibleDiagramContent(edge);
         });
       }
       function updateLift() {
@@ -206,7 +269,7 @@
           var rest = restingNavRect();
           var box = container.getBoundingClientRect();
           next = Math.round(Math.max(0, Math.min(rest.bottom - (window.innerHeight - 16), rest.top - box.top - 16)));
-          if (next && coversArchitecture(rest, next)) next = 0;
+          if (next && coversDiagram(rest, next)) next = 0;
         }
         if (next === lift) return;
         lift = next;
@@ -218,6 +281,7 @@
       }
       function measure() {
         frame = 0;
+        fitHeader();
         scheduleLift();
         if (probingBaseline) return null;
         if (!eligible()) return clear({ preserveBaseline: !cameraAtBaseline() });
@@ -363,7 +427,7 @@
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(reprobe).catch(function () {});
       if (typeof ResizeObserver === 'function') {
         var resizeObserver = new ResizeObserver(schedule);
-        [nav, svg, legend].forEach(function (element) { if (element) resizeObserver.observe(element); });
+        [toolbar, header, nav, svg, legend].forEach(function (element) { if (element) resizeObserver.observe(element); });
         // Camera zoom changes outer page flow without changing intrinsic SVG
         // size. Follow that box for dock placement, independently of scrolling
         // and the baseline stage-rail measurement.

@@ -1,34 +1,53 @@
 import {
-  anchor, hasAuthoredLabelPlacement, normalizeRoutePoints, portHasCornerClearance, roundedPath, routeBudgetMetrics,
+  anchor, hasAuthoredLabelPlacement, normalizeRoutePoints,
+  normalizeRoutePointsTransient, portHasCornerClearance, routeBudgetMetrics, routeHonorsEndpointSides,
 } from '../shared/geometry.mjs';
 import {
-  AUTOMATIC_PORT_CORNER_GUTTER, READABLE_FRAME_GAP, SIDE_ORDER, closeParallelRuns, facingPortCorridor,
+  AUTOMATIC_PORT_CORNER_GUTTER, BYPASS_CLEARANCE, READABLE_FRAME_GAP, SIDE_ORDER, clearsBypass, closeParallelRuns, facingPortCorridor,
   hasAuthoredRouteGeometry, outwardStub, parallelFrameRunLength, portLaneLimits, relationshipsShareEndpoint,
   routeLength, routeStrokeWidth, withCoordinate,
 } from './routing-geometry.mjs';
 
 const shortJogPx = 28;
 const pathLengthTolerancePx = 0.0001;
-const jogs = points => points.slice(3).flatMap((d, offset) => {
-  const [a, b, c] = points.slice(offset, offset + 3);
-  const axis = a[0] === b[0] ? 1 : 0;
-  return b[axis] === c[axis] && c[1 - axis] === d[1 - axis]
-    && (b[axis] - a[axis]) * (d[axis] - c[axis]) > 0
-    && Math.abs(c[1 - axis] - b[1 - axis]) < shortJogPx ? [{ offset, axis }] : [];
-});
+function jogs(points) {
+  const result = [];
+  for (let offset = 0; offset + 3 < points.length; offset++) {
+    const a = points[offset], b = points[offset + 1], c = points[offset + 2], d = points[offset + 3];
+    const axis = a[0] === b[0] ? 1 : 0;
+    if (b[axis] === c[axis] && c[1 - axis] === d[1 - axis]
+        && (b[axis] - a[axis]) * (d[axis] - c[axis]) > 0
+        && Math.abs(c[1 - axis] - b[1 - axis]) < shortJogPx) result.push({ offset, axis });
+  }
+  return result;
+}
 
 export function createFinishedRouteRepairs({
   components, interiorSegmentPx, microSegmentPx, pathCache, selectedSides, incidentEndpoints,
   portSpacing, inferredSides, connectionGeometry, cachePath, candidateSidePairs, routeIsClear,
   routeClearsComponents, routeOverlapsResolved, roundedPathClearsComponents, crossingPoints,
-  routedEntries, endpointSlotsClear, routedForGeometryWithoutGrid, pathFor,
+  routedEntries, endpointSlotsClear, routedForGeometryWithoutGrid, pathFor, roundedRoute,
 }) {
   // Work on the finished plan. Changing a port during the greedy pass can
   // steal a later route's corridor or change an authored route's fallback.
   function simplifyFinishedRoutes(viewBox, borders, accept, detachedLabels, shouldConsider = () => true) {
     const entries = routedEntries();
-    const frameRuns = points => borders.flatMap(border => [...closeParallelRuns(points, [border.start, border.end], 8)]
-      .filter(run => run.overlap >= 8));
+    // A long vertical bypass that continues beyond the side wall needs
+    // room for its caption. Keep the ordinary gap for internal lanes.
+    const frameRuns = (points, widenExits = false) => borders.flatMap(({ start, end, side }) => {
+      const runs = [];
+      const gap = widenExits && (side === 'left' || side === 'right') ? 2 * READABLE_FRAME_GAP : 8;
+      for (const run of closeParallelRuns(points, [start, end], gap)) {
+        const { index, overlap, separation } = run;
+        if (gap > 8 && overlap >= 2 * gap
+            && Math.abs(points[index][1] - points[index + 1][1]) > overlap + READABLE_FRAME_GAP) {
+          runs.push({ ...run, side });
+        }
+        // A narrow run still qualifies for the original two-sided repair.
+        if (overlap >= 8 && Math.abs(separation) < 8) runs.push({ ...run, gap: 8 });
+      }
+      return runs;
+    });
     const compositionBudget = 48;
     const maxCompositionsPerRoute = 8;
     let compositions = compositionBudget;
@@ -37,7 +56,7 @@ export function createFinishedRouteRepairs({
       if (!compositions) break;
       if (!shouldConsider(entry) || conn.from === conn.to || hasAuthoredRouteGeometry(conn) || hasAuthoredLabelPlacement(conn)
           || [conn.fromSide, conn.toSide].some(side => side && side !== 'auto')) continue;
-      const runs = frameRuns(points);
+      const runs = frameRuns(points, Boolean(conn.label));
       const detached = points.length === 2 ? detachedLabels?.get(conn) : null;
       if (detachedLabels ? !detached : points.length <= 2 && !runs.length) continue;
       const wiggles = jogs(points);
@@ -95,9 +114,11 @@ export function createFinishedRouteRepairs({
             withCoordinate(d, 1 - axis, lane), ...points.slice(offset + 4)]);
         }
       }
-      for (const { index, across, separation, gap } of runs) {
+      for (const { index, across, separation, gap, side } of runs) {
         const border = points[index][across] - separation;
-        for (const lane of [border - READABLE_FRAME_GAP, border + READABLE_FRAME_GAP, border - gap, border + gap]) {
+        const lanes = side ? [side === 'left' ? border - gap : border + gap]
+          : [border - READABLE_FRAME_GAP, border + READABLE_FRAME_GAP, border - gap, border + gap];
+        for (const lane of lanes) {
           add(points.map((point, i) => i === index || i === index + 1 ? withCoordinate(point, across, lane) : point));
         }
       }
@@ -148,7 +169,7 @@ export function createFinishedRouteRepairs({
               || [...closeParallelRuns(next, other.points, 3)].some(run => run.overlap >= 8))) continue;
         attempts -= 1;
         compositions -= 1;
-        const routed = { points: next, d: roundedPath(next, 8) };
+        const routed = { points: next, d: roundedRoute(next) };
         if (!accept(conn, routed, sides, runs.length > 0, Boolean(detached))) continue;
         cachePath(conn, routed, sides);
         entry.points = next;
@@ -161,7 +182,7 @@ export function createFinishedRouteRepairs({
   // removes a counted signal or a jog, without adding bends or crossing
   // previously uncrossed pairs. A pair can exchange space before either
   // route is installed.
-  function repairFinishedRoutes(viewBox, borders, accept, { tryIncidentRepairs = true } = {}) {
+  function repairFinishedRoutes(viewBox, borders, accept, { tryIncidentRepairs = true, checkBypasses = false } = {}) {
     const entries = routedEntries();
     const movable = entry => entry.conn.from !== entry.conn.to
       && !hasAuthoredRouteGeometry(entry.conn) && !hasAuthoredLabelPlacement(entry.conn)
@@ -170,10 +191,11 @@ export function createFinishedRouteRepairs({
     const budget = entry => routeBudgetMetrics({ routedRelations: [entry] });
     const budgets = new Map(entries.map(entry => [entry.conn, budget(entry)]));
     const crossingPeers = entry => entries.filter(peer => peer !== entry && crossing(entry, peer));
+    const grazes = ({ conn, points }) => checkBypasses && !clearsBypass(components, conn, points);
     const flagged = entries.filter(entry => {
       if (!movable(entry)) return false;
       const { routesOverSuggestedBends, routesOverSuggestedStretch } = budgets.get(entry.conn);
-      return routesOverSuggestedBends || routesOverSuggestedStretch || crossingPeers(entry).length;
+      return routesOverSuggestedBends || routesOverSuggestedStretch || crossingPeers(entry).length || grazes(entry);
     });
     if (!flagged.length) return;
 
@@ -203,6 +225,7 @@ export function createFinishedRouteRepairs({
       const oldLength = routeLength(before);
       const maxPoints = slideIncident ? Math.min(4, before.length) : before.length;
       const oldJogs = jogs(before).length;
+      const grazing = grazes(entry);
       const fromBox = components.get(conn.from);
       const toBox = components.get(conn.to);
       const inferred = inferredSides(conn);
@@ -213,26 +236,46 @@ export function createFinishedRouteRepairs({
         && oldSides.fromSide === inferred.fromSide && oldSides.toSide === inferred.toSide
         && !routeClearsComponents(conn,
           routedForGeometryWithoutGrid(conn, [], connectionGeometry(conn, oldSides)).points, 2, []);
-      const seen = new Set([JSON.stringify(before)]);
+      const routePointsKey = pts => {
+        let key = '';
+        for (let i = 0, len = pts.length; i < len; i += 1) {
+          key += `${pts[i][0]},${pts[i][1]};`;
+        }
+        return key;
+      };
+      const seen = new Set([routePointsKey(before)]);
       const candidates = [];
       function consider(raw, sides, from, to) {
         if (!limit || !probes) return;
         limit -= 1;
         probes -= 1;
-        const points = normalizeRoutePoints(raw);
-        if (points.length < 2 || points.length > maxPoints || terminal(points) < minimumApproach
-          || points.slice(1).some((end, index) => end[0] !== points[index][0] && end[1] !== points[index][1])
-          || !points.every(inScene)) return;
-        if (!joint && !crossed.size && !stretch && !(keepEndpointSides && oldJogs) && points.length > 4) return;
-        const length = routeLength(points);
-        const metrics = budget({ points });
+        const { points, idempotent } = normalizeRoutePointsTransient(raw);
+        const pointCount = points.length;
+        if (pointCount < 2 || pointCount > maxPoints) return;
+        const pLast = points[pointCount - 1];
+        const pPrev = points[pointCount - 2];
+        if (Math.abs(pLast[0] - pPrev[0]) + Math.abs(pLast[1] - pPrev[1]) < minimumApproach) return;
+        for (let i = 0; i < pointCount; i += 1) {
+          const pt = points[i];
+          if (pt[0] < 0 || pt[1] < 0 || pt[0] > viewBox[0] || pt[1] > viewBox[1]) return;
+          if (i > 0) {
+            const prev = points[i - 1];
+            if (pt[0] !== prev[0] && pt[1] !== prev[1]) return;
+          }
+        }
+        if (!joint && !grazing && !crossed.size && !stretch && !(keepEndpointSides && oldJogs) && pointCount > 4) return;
+        // Budget, jog and frame checks depend only on the normalized
+        // coordinates. A duplicate fails them identically. Record the
+        // first occurrence before testing its particular endpoint sides.
+        const key = routePointsKey(points);
+        if (seen.has(key)) return;
+        seen.add(key);
+        if (!routeHonorsEndpointSides(points, sides.fromSide, sides.toSide)) return;
+        const metrics = budget(idempotent ? { points, normalized: true } : { points });
         const bendGain = bends - metrics.routesOverSuggestedBends;
         const stretchGain = stretch - metrics.routesOverSuggestedStretch;
         const jogGain = oldJogs - jogs(points).length;
-        if (bendGain < 0 || stretchGain < 0 || jogGain < 0 || parallelFrameRunLength(points, borders)) return;
-        const key = JSON.stringify(points);
-        if (seen.has(key)) return;
-        seen.add(key);
+        if (bendGain < 0 || stretchGain < 0 || jogGain < 0 || (borders.length && parallelFrameRunLength(points, borders))) return;
         const next = { conn, points, sides };
         let blockingPeer;
         const sidesOf = other => other === conn ? sides : sideOf(other);
@@ -261,7 +304,8 @@ export function createFinishedRouteRepairs({
           if (!crossed.has(peer)) return;
           removed -= 1;
         }
-        const gain = bendGain + stretchGain + removed;
+        const length = routeLength(points);
+        const gain = bendGain + stretchGain + removed + Number(grazing && !grazes(next));
         const shorterJog = keepEndpointSides && jogGain > 0 && length <= oldLength + pathLengthTolerancePx;
         if (slideIncident && gain <= 0) return;
         if (!gain && ((!joint && !shorterJog) || length > oldLength + interiorSegmentPx)) return;
@@ -285,6 +329,7 @@ export function createFinishedRouteRepairs({
         const lane = first[axis];
         // Sliding a whole leg keeps the neighbouring legs perpendicular.
         const offsets = [-READABLE_FRAME_GAP, -4, 4, READABLE_FRAME_GAP];
+        if (grazing) offsets.push(-BYPASS_CLEARANCE, BYPASS_CLEARANCE);
         const cuts = [before[index - 2]?.[axis], before[index + 1][axis], ...offsets.map(offset => lane + offset)];
         for (const cut of cuts) {
           if (cut === undefined) continue;
@@ -363,7 +408,7 @@ export function createFinishedRouteRepairs({
     function install(candidates) {
       if (!compositions) return false;
       compositions -= 1;
-      const changes = candidates.map(({ conn, points, sides }) => ({ conn, sides, routed: { points, d: roundedPath(points, 8) } }));
+      const changes = candidates.map(({ conn, points, sides }) => ({ conn, sides, routed: { points, d: roundedRoute(points) } }));
       if (!accept(changes)) return false;
       for (const [index, { conn, sides, routed }] of changes.entries()) {
         cachePath(conn, routed, sides);
@@ -432,7 +477,8 @@ export function createFinishedRouteRepairs({
       if (!compositions || !probes) break;
       const peers = entries.filter(peer => peer !== entry);
       const { routesOverSuggestedBends, routesOverSuggestedStretch } = budgets.get(entry.conn);
-      if (!routesOverSuggestedBends && !routesOverSuggestedStretch && !peers.some(peer => crossing(entry, peer))) continue;
+      if (!routesOverSuggestedBends && !routesOverSuggestedStretch && !grazes(entry)
+          && !peers.some(peer => crossing(entry, peer))) continue;
       const candidates = alternatives(entry, peers, maxSingleRouteProbes, false).slice(0, maxSingleRouteCompositions);
       for (const candidate of candidates) {
         if (install([candidate])) break;
@@ -549,7 +595,7 @@ export function createFinishedRouteRepairs({
           || others.some((other, index) => crossingPoints(points, other) > crossingCounts[index])) continue;
       if (!remainingCompositions) break;
       remainingCompositions -= 1;
-      const routed = { points, d: roundedPath(points, 8) };
+      const routed = { points, d: roundedRoute(points) };
       if (!accept(routed, sides, length < currentLength)) continue;
       cachePath(conn, routed, sides);
       return true;

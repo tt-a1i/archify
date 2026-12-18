@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "generator": "scripts/build-gallery.mjs",
-  "archifyVersion": "3.3.5",
+  "archifyVersion": "3.4.0",
   "entryCount": 16,
   "checkCount": 144,
   "entries": [
@@ -19,8 +19,8 @@
       "engineeringProfile": null,
       "nodeCount": 12,
       "edgeCount": 11,
-      "artifactBytes": 950528,
-      "artifactSha256": "3923a689a68b6a10e50ce3fda8a3225cae1874e76b44425495387daffdb042c5",
+      "artifactBytes": 1221669,
+      "artifactSha256": "1080f7e278d7654018dad9dd5928b0c07c3a8d09f881a6e504f00f76e9fc3dc0",
       "sourceBytes": 4939,
       "sourceSha256": "d67965d50872c97e4ff3476271e645bf19fab6b3ab44e111bdb44b063e3aa36f",
       "checks": [
@@ -85,10 +85,10 @@
           "routesOverSuggestedBends": 0,
           "maxStretch": 1,
           "routesOverSuggestedStretch": 0,
-          "minSegmentPx": 8,
+          "minSegmentPx": 12,
           "minInteriorSegmentPx": null,
-          "shortSegmentCount": 2,
-          "shortEndpointSegmentCount": 2,
+          "shortSegmentCount": 3,
+          "shortEndpointSegmentCount": 3,
           "shortInteriorSegmentCount": 0,
           "microSegmentCount": 0
         },
@@ -141,8 +141,8 @@
       "engineeringProfile": "deployment-ownership",
       "nodeCount": 12,
       "edgeCount": 12,
-      "artifactBytes": 953383,
-      "artifactSha256": "b51d98f940c9e1f9d478c77fac404a43c3d5bed11d83a4f3fba9207ecaf0c1a7",
+      "artifactBytes": 1225784,
+      "artifactSha256": "6b61d3ce9e054ad9af3feadd82be35076003a86b3426f30084d30277806469ed",
       "sourceBytes": 4734,
       "sourceSha256": "610a5614667e8f108bdcf1769c9d7af5c3ce0fb62be3ea50550b10eb752e4bda",
       "checks": [
@@ -272,8 +272,8 @@
       "engineeringProfile": null,
       "nodeCount": 7,
       "edgeCount": 12,
-      "artifactBytes": 940816,
-      "artifactSha256": "e8430617fdcc314fb29e1943456e94ecb6122c4c0250c08a85333629f5211f53",
+      "artifactBytes": 1211017,
+      "artifactSha256": "53df8245e47d9c0671c0729d9d4fe300ffc575edfdbec467857931b6c7731398",
       "sourceBytes": 3805,
       "sourceSha256": "f8486daa803fff6c295cecca4604c561fbbf9acb2e83326022b5a87639e8afe6",
       "checks": [
@@ -406,8 +406,8 @@
       "engineeringProfile": null,
       "nodeCount": 10,
       "edgeCount": 10,
-      "artifactBytes": 946088,
-      "artifactSha256": "fbd880f04d189cc9390a86e12c162464048841910d55fcadcc21636db29bcb85",
+      "artifactBytes": 1217643,
+      "artifactSha256": "6c082dee768c0df411d8d8cd85625280594b7becdf82930cf9d1e110b9e9fcbc",
       "sourceBytes": 4510,
       "sourceSha256": "dbd5c174af66296caec372e7214cf4df7158b50a563508e16826b95ab8d1cd6c",
       "checks": [
@@ -546,8 +546,8 @@
       "engineeringProfile": null,
       "nodeCount": 11,
       "edgeCount": 10,
-      "artifactBytes": 943488,
-      "artifactSha256": "1f196a8ecb9e3a4593fdad5383e3f22cc003ac2d3ce0cc4a35ea8fb5f6d61b93",
+      "artifactBytes": 1215156,
+      "artifactSha256": "90146faae78464cf69d112bc728753d925395b93de3521d567892e11ed829c54",
       "sourceBytes": 4723,
       "sourceSha256": "630be98449925d2716ecb8439f404b2bff5fe65ba905b0ad0baea6d96890c526",
       "checks": [
@@ -732,8 +732,8 @@
       "engineeringProfile": null,
       "nodeCount": 10,
       "edgeCount": 10,
-      "artifactBytes": 943050,
-      "artifactSha256": "188d9e7498b14ca781d28a0fc91a61d64b9b6f7284baf223106f5b866bd328ae",
+      "artifactBytes": 1216978,
+      "artifactSha256": "51bd210772f2c06343b4b8f870102760ddfe911832e001ae1416a964c3fede76",
       "sourceBytes": 5001,
       "sourceSha256": "87fc96f3e821e1700e886a3b2cf14ca2e2afd190419f93f4d3bffce8d71647ea",
       "checks": [
@@ -793,7 +793,7 @@
           "minLabelRouteClearance": 44.3,
           "desktopReadabilityIssues": 0,
           "viewportHeightIssues": 0,
-          "minProjectedNodeTextPx": 6.027777777777779,
+          "minProjectedNodeTextPx": 6.888888888888889,
           "maxBends": 2,
           "routesOverSuggestedBends": 0,
           "maxStretch": 1,
@@ -830,11 +830,13 @@
           "hardFloorPx": 6,
           "hardFloorMet": true,
           "minimumOwner": {
-            "kind": "node",
-            "id": "web"
+            "kind": "edge",
+            "id": "web-clickstream",
+            "from": "web",
+            "to": "edge"
           },
-          "minimumSourceTextPx": 7,
-          "minimumProjectedTextPx": 6.027777777777779,
+          "minimumSourceTextPx": 8,
+          "minimumProjectedTextPx": 6.888888888888889,
           "semanticTextCount": 30
         },
         "issues": []
@@ -854,8 +856,8 @@
       "engineeringProfile": null,
       "nodeCount": 7,
       "edgeCount": 14,
-      "artifactBytes": 941162,
-      "artifactSha256": "f92f51d666d8d25fe2c2ce75ef157a22781dae03f5409ba665561b5730bb6357",
+      "artifactBytes": 1211501,
+      "artifactSha256": "401fe55109965d48afbee557be56ca10056b0d7f41f408aeb63f65f7418e3215",
       "sourceBytes": 3766,
       "sourceSha256": "b8c6c52f1763ede2933c77deb8da59b3e06917bc41d27e66df896136456b859a",
       "checks": [
@@ -1006,8 +1008,8 @@
       "engineeringProfile": null,
       "nodeCount": 12,
       "edgeCount": 12,
-      "artifactBytes": 946974,
-      "artifactSha256": "89f47f20f62939908a4808f32423ad0d6947151702afa07f1ad3379c8794e228",
+      "artifactBytes": 1222142,
+      "artifactSha256": "55695db2b9f75e6094189ec46cd863585a6b46f285b5c87eeb6c9460456276d7",
       "sourceBytes": 4907,
       "sourceSha256": "801a28b8a4f592295e05d963ffb5dde842784e3eeb2e4ec1652b9f3be52c527f",
       "checks": [
@@ -1067,7 +1069,7 @@
           "minLabelRouteClearance": 13.5,
           "desktopReadabilityIssues": 0,
           "viewportHeightIssues": 0,
-          "minProjectedNodeTextPx": 6.027777777777779,
+          "minProjectedNodeTextPx": 6.888888888888889,
           "maxBends": 2,
           "routesOverSuggestedBends": 0,
           "maxStretch": 1.773,
@@ -1116,11 +1118,13 @@
           "hardFloorPx": 6,
           "hardFloorMet": true,
           "minimumOwner": {
-            "kind": "node",
-            "id": "checkout"
+            "kind": "edge",
+            "id": null,
+            "from": "checkout",
+            "to": "orders"
           },
-          "minimumSourceTextPx": 7,
-          "minimumProjectedTextPx": 6.027777777777779,
+          "minimumSourceTextPx": 8,
+          "minimumProjectedTextPx": 6.888888888888889,
           "semanticTextCount": 36
         },
         "issues": []
@@ -1140,8 +1144,8 @@
       "engineeringProfile": null,
       "nodeCount": 10,
       "edgeCount": 12,
-      "artifactBytes": 946936,
-      "artifactSha256": "8ed78eb2ee61281e25d8b878fa84215b180f243246d8b5bfc82e56de9873896e",
+      "artifactBytes": 1218654,
+      "artifactSha256": "0cf194b050068408db144460f62b4266447f1d9cda66786161bb985d41490923",
       "sourceBytes": 3260,
       "sourceSha256": "5ba36f5ce91ed428cb48b599e275424916d82b619b9a3231cbd1bbc3966fc54b",
       "checks": [
@@ -1198,15 +1202,15 @@
           "containerBorderRuns": 0,
           "labelRouteClearanceIssues": 0,
           "labelCanvasOverflowIssues": 0,
-          "minLabelRouteClearance": 26.4,
+          "minLabelRouteClearance": 17.9,
           "desktopReadabilityIssues": 0,
           "viewportHeightIssues": 0,
-          "minProjectedNodeTextPx": 7.265625,
+          "minProjectedNodeTextPx": 10,
           "maxBends": 2,
           "routesOverSuggestedBends": 0,
           "maxStretch": 1,
           "routesOverSuggestedStretch": 0,
-          "minSegmentPx": 34,
+          "minSegmentPx": 22,
           "minInteriorSegmentPx": 64,
           "shortSegmentCount": 0,
           "shortEndpointSegmentCount": 0,
@@ -1228,22 +1232,25 @@
           "reviewSuggested": false
         },
         "desktopReadability": {
-          "budgetBasis": "legacy-930",
+          "budgetBasis": "recognized-declared-wide",
           "readerContract": "declared-wide-v1",
-          "availableDiagramWidth": 930,
-          "actualBudgetPx": 930,
-          "limit": "legacy",
-          "requestedTargetPx": null,
-          "requestedTargetMet": null,
+          "availableDiagramWidth": 1156,
+          "actualBudgetPx": 1156,
+          "actualReaderWidth": 1186,
+          "desiredReaderWidth": 1186,
+          "viewportCap": 1376,
+          "limit": "source-size",
+          "requestedTargetPx": 10,
+          "requestedTargetMet": true,
           "hardFloorPx": 6,
           "hardFloorMet": true,
           "minimumOwner": {
             "kind": "node",
             "id": "queued"
           },
-          "minimumSourceTextPx": 9,
-          "minimumProjectedTextPx": 7.265625,
-          "semanticTextCount": 32
+          "minimumSourceTextPx": 10,
+          "minimumProjectedTextPx": 10,
+          "semanticTextCount": 37
         },
         "issues": []
       }
@@ -1262,8 +1269,8 @@
       "engineeringProfile": null,
       "nodeCount": 12,
       "edgeCount": 15,
-      "artifactBytes": 953961,
-      "artifactSha256": "d1ef76f13b98a00e9733b2f9be6a7bc21a951ddb83be3443cbba445cb5dca6d9",
+      "artifactBytes": 1226282,
+      "artifactSha256": "b92811c518669b44b78b4c104ccb6cbf26a3918a7d8f233f686ab25f0133f849",
       "sourceBytes": 4155,
       "sourceSha256": "e3dc105d03c1c9881160006cdace23cb5d8533803e337caf0ec287c64e775275",
       "checks": [
@@ -1323,12 +1330,12 @@
           "minLabelRouteClearance": 6,
           "desktopReadabilityIssues": 0,
           "viewportHeightIssues": 0,
-          "minProjectedNodeTextPx": 6.518691588785047,
+          "minProjectedNodeTextPx": 10,
           "maxBends": 2,
           "routesOverSuggestedBends": 0,
           "maxStretch": 1.246,
           "routesOverSuggestedStretch": 0,
-          "minSegmentPx": 30,
+          "minSegmentPx": 22,
           "minInteriorSegmentPx": 68,
           "shortSegmentCount": 0,
           "shortEndpointSegmentCount": 0,
@@ -1350,22 +1357,25 @@
           "reviewSuggested": false
         },
         "desktopReadability": {
-          "budgetBasis": "legacy-930",
+          "budgetBasis": "recognized-declared-wide",
           "readerContract": "declared-wide-v1",
-          "availableDiagramWidth": 930,
-          "actualBudgetPx": 930,
-          "limit": "legacy",
-          "requestedTargetPx": null,
-          "requestedTargetMet": null,
+          "availableDiagramWidth": 1298,
+          "actualBudgetPx": 1298,
+          "actualReaderWidth": 1328,
+          "desiredReaderWidth": 1328,
+          "viewportCap": 1376,
+          "limit": "source-size",
+          "requestedTargetPx": 10,
+          "requestedTargetMet": true,
           "hardFloorPx": 6,
           "hardFloorMet": true,
           "minimumOwner": {
             "kind": "node",
             "id": "queued"
           },
-          "minimumSourceTextPx": 9,
-          "minimumProjectedTextPx": 6.518691588785047,
-          "semanticTextCount": 38
+          "minimumSourceTextPx": 10,
+          "minimumProjectedTextPx": 10,
+          "semanticTextCount": 43
         },
         "issues": []
       }
@@ -1384,8 +1394,8 @@
       "engineeringProfile": null,
       "nodeCount": 10,
       "edgeCount": 9,
-      "artifactBytes": 946187,
-      "artifactSha256": "9cf38fa8500c6bbafe495f65d3483d68e29294bc62598b2f88c93143e7062f1b",
+      "artifactBytes": 1216966,
+      "artifactSha256": "316643a3a813af4bbf20605a8e0b61168c35e1226f1f0b921a96a52eb380dc48",
       "sourceBytes": 3135,
       "sourceSha256": "490b72be25ad2377ae1285b74eb411b0e7e83bc9d037210443d10e5c615d6b52",
       "checks": [
@@ -1491,8 +1501,8 @@
           "hardFloorPx": 6,
           "hardFloorMet": true,
           "minimumOwner": {
-            "kind": "node",
-            "id": "auth"
+            "kind": "boundary",
+            "id": null
           },
           "minimumSourceTextPx": 9,
           "minimumProjectedTextPx": 7.75,
@@ -1515,8 +1525,8 @@
       "engineeringProfile": null,
       "nodeCount": 6,
       "edgeCount": 5,
-      "artifactBytes": 960507,
-      "artifactSha256": "3ec8ad47bf85959153e83ec69252dc5904efd410063a86e5d0e0537481b64810",
+      "artifactBytes": 1227802,
+      "artifactSha256": "a641f5908ce7754e6a370440d6a0527818b59554a4f3a19c7a3500d09a080172",
       "sourceBytes": 7321,
       "sourceSha256": "1777a374647084466f4d7ce3a968004be6ab70ac9cf82459b96bed7c556cdfdd",
       "checks": [
@@ -1640,8 +1650,8 @@
       "engineeringProfile": null,
       "nodeCount": 5,
       "edgeCount": 4,
-      "artifactBytes": 940133,
-      "artifactSha256": "5126e7bc9ec8c7c912c710788790c010c745fa4ea8341cde5968c0e6128672cd",
+      "artifactBytes": 1207428,
+      "artifactSha256": "1434504a8c8093936d708748bcfa1e680f5fe07934a737cd7fc06be04a28898b",
       "sourceBytes": 2828,
       "sourceSha256": "afba837f97a041e14687cbe8893523232c4afad7afd922d9b128606d1b3f12c8",
       "checks": [
@@ -1767,8 +1777,8 @@
       "engineeringProfile": null,
       "nodeCount": 10,
       "edgeCount": 9,
-      "artifactBytes": 939091,
-      "artifactSha256": "a2a113c2d73435839b4730168f126ef3437431ddde335fb951e34537a772edf9",
+      "artifactBytes": 1208059,
+      "artifactSha256": "d7716d82b396c85b130848daddc5acbf200ee1b398d92b021a7976f2b29e99e7",
       "sourceBytes": 1214,
       "sourceSha256": "1e99f37b3845d67fa97c9a2ff33109981c23bfdb0d03ba05b7d92944dcdfc61f",
       "checks": [
@@ -1892,8 +1902,8 @@
       "engineeringProfile": null,
       "nodeCount": 5,
       "edgeCount": 0,
-      "artifactBytes": 933565,
-      "artifactSha256": "55ea91aad1c7929b018c63592b0f656f6cfcf183a2c263752f90d5afe2e4a2bd",
+      "artifactBytes": 1201531,
+      "artifactSha256": "22c3cc8b41b7ab436726070b4849960a31c8e1f7045e5fd9cdfe0daff437c611",
       "sourceBytes": 1445,
       "sourceSha256": "c1f535b3cc915ddd47ecd7df4e3ef02c441c8c3191daced5cf4422cff8dec95f",
       "checks": [
@@ -2017,8 +2027,8 @@
       "engineeringProfile": null,
       "nodeCount": 6,
       "edgeCount": 5,
-      "artifactBytes": 932757,
-      "artifactSha256": "13993126ba82c58da216fd4863b8edfbd03248e434ad82970e7ad52b5c2a8cbd",
+      "artifactBytes": 1200231,
+      "artifactSha256": "27f6894befb574425aa84cfdf0a76db7028a764ec7341cd185c669858cd3feaf",
       "sourceBytes": 1209,
       "sourceSha256": "55a5f74699a0f0e44018a4a000556d43c90430b95f39accac6141af8318b5133",
       "checks": [

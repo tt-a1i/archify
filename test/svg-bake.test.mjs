@@ -1,5 +1,5 @@
+import { runCliInProcess } from './helpers/cli.mjs';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,7 +24,6 @@ import { parseXml } from './helpers/xml.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(here, '..', 'archify');
-const cli = path.join(skillRoot, 'bin', 'archify.mjs');
 const scratch = createScratchDirectory(path.join(os.tmpdir(), 'archify-svg-bake-'));
 const styles = loadViewerStyles();
 
@@ -43,11 +42,11 @@ const EXAMPLES = {
 
 const RISK_VERDICTS = ['SAFE', 'LOW RISK', 'MERGEABLE', 'NO IMPACT', 'VERIFIED PR'];
 
-function renderHtml(type, name = EXAMPLES[type]) {
+async function renderHtml(type, name = EXAMPLES[type]) {
   const output = path.join(scratch, `${type}-${path.basename(name, '.json')}.html`);
   // Only this helper writes these source-rendered fixtures in this file's private scratch directory.
   if (fs.existsSync(output)) return fs.readFileSync(output, 'utf8');
-  const result = spawnSync(process.execPath, [cli, 'render', type, path.join(skillRoot, 'examples', name), output], { encoding: 'utf8' });
+  const result = await runCliInProcess(['render', type, path.join(skillRoot, 'examples', name), output]);
   assert.equal(result.status, 0, result.stderr);
   return fs.readFileSync(output, 'utf8');
 }
@@ -61,9 +60,53 @@ function styleText(svg) {
   return svg.match(/<style><!\[CDATA\[([\s\S]*?)\]\]><\/style>/)[1];
 }
 
-test('every standalone diagram type bakes into strict XML, Camo-safe SVG in both themes', () => {
+function parseCssColor(value) {
+  const text = value.trim().toLowerCase();
+  const hex = text.match(/^#([0-9a-f]{6})$/);
+  if (hex) return [...hex[1].match(/../g)].map((pair) => parseInt(pair, 16)).concat(1);
+  const fn = text.match(/^rgba?\(([^)]+)\)$/);
+  assert.ok(fn, `unsupported baked colour ${value}`);
+  const parts = fn[1].split(',').map((part) => Number(part.trim()));
+  return [...parts.slice(0, 3), parts[3] ?? 1];
+}
+
+function compositeOver(foreground, background) {
+  return foreground.slice(0, 3).map((channel, index) => channel * foreground[3] + background[index] * (1 - foreground[3]));
+}
+
+function contrastRatio(foreground, background) {
+  const luminance = (rgb) => rgb.slice(0, 3).map((channel) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+  const a = luminance(foreground);
+  const b = luminance(background);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+function cssFill(css, className) {
+  let fill = null;
+  for (const match of css.matchAll(new RegExp(`\\.${className}\\s*\\{([^}]*)\\}`, 'g'))) {
+    const declaration = match[1].match(/fill:\s*([^;]+);/);
+    if (declaration) fill = declaration[1];
+  }
+  assert.ok(fill, `.${className} must resolve to a baked fill`);
+  return parseCssColor(fill);
+}
+
+function frameHeadings(svg, kind) {
+  const pattern = new RegExp(
+    `<rect[^>]*data-composition-frame-kind="${kind}"[^>]*/>\\s*`
+    + '(<rect[^>]*data-composition-frame-kind="exception-lane"[^>]*/>\\s*)?'
+    + '<text[^>]*class="([^"]+)"[^>]*>([^<]+)</text>', 'g');
+  return [...svg.matchAll(pattern)]
+    .filter((match) => !match[1])
+    .map((match) => ({ className: match[2], label: match[3] }));
+}
+
+test('every standalone diagram type bakes into strict XML, Camo-safe SVG in both themes', async () => {
   for (const type of Object.keys(EXAMPLES)) {
-    const canonical = extractCanonicalSvg(renderHtml(type));
+    const canonical = extractCanonicalSvg(await renderHtml(type));
     for (const theme of ['light', 'dark']) {
       const svg = bakeSvg(canonical, { theme, diagramType: type, styles });
       assert.doesNotThrow(() => parseXml(svg), `${type}/${theme} must be strict XML`);
@@ -94,7 +137,7 @@ test('every standalone diagram type bakes into strict XML, Camo-safe SVG in both
   }
 });
 
-test('renderer-embedded stylesheets expand scoped custom properties per scope and drop unresolved declarations', () => {
+test('renderer-embedded stylesheets expand scoped custom properties per scope and drop unresolved declarations', async () => {
   const variables = new Map([['--database-stroke', '#7c3aed'], ['--text-muted', '#64748b']]);
   const css = `
     svg .er-hue-database { --er-hue: var(--database-stroke); }
@@ -107,12 +150,12 @@ test('renderer-embedded stylesheets expand scoped custom properties per scope an
   assert.match(baked, /svg \.er-hue-database:is\(svg \.er-band\), svg \.er-hue-database :is\(svg \.er-band\) \{ fill: rgba\(124, 58, 237, 0\.04\); \}/);
   assert.match(baked, /^svg \.er-legend \{ stroke: #64748b; \}$/m, 'declarations no scope can resolve are dropped');
 
-  const erd = bakeSvg(extractCanonicalSvg(renderHtml('erd')), { theme: 'light', diagramType: 'erd', styles });
+  const erd = bakeSvg(extractCanonicalSvg(await renderHtml('erd')), { theme: 'light', diagramType: 'erd', styles });
   assert.match(erd, /\.er-hue-[a-z]+:is\([^)]*\.er-band\)/, 'ERD hue scopes are expanded in the baked output');
   assert.doesNotMatch(erd, /style="[^"]*var\(/, 'inline style attributes are resolved');
 });
 
-test('baked SVGs use the same stylesheet variables the Viewer resolves per theme and preset', () => {
+test('baked SVGs use the same stylesheet variables the Viewer resolves per theme and preset', async () => {
   const light = resolveThemeVariables(styles.rules, { theme: 'light', preset: 'classic' });
   const dark = resolveThemeVariables(styles.rules, { theme: 'dark', preset: 'classic' });
   assert.notEqual(light.get('--bg'), dark.get('--bg'));
@@ -122,12 +165,82 @@ test('baked SVGs use the same stylesheet variables the Viewer resolves per theme
   }
   const blueprint = resolveThemeVariables(styles.rules, { theme: 'dark', preset: 'blueprint' });
   assert.notEqual(blueprint.get('--bg'), dark.get('--bg'), 'preset overrides land on top of theme');
-  const canonical = extractCanonicalSvg(renderHtml('sequence'));
-  for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial']) {
+  const canonical = extractCanonicalSvg(await renderHtml('sequence'));
+  for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial', 'sketch', 'pastel', 'playbook', 'notebook']) {
     const svg = bakeSvg(canonical, { theme: 'dark', preset, diagramType: 'sequence', styles });
     assert.equal(rootAttributes(svg)['data-preset'], preset);
     assert.doesNotThrow(() => parseXml(svg));
-    assert.match(styleText(svg), new RegExp(`svg\\[data-preset="${preset}"\\]`), 'preset rules are rescoped to the root');
+    assert.match(styleText(svg), new RegExp(`data-preset="${preset}"`), 'preset rules are rescoped to the root');
+  }
+  const treeCanonical = extractCanonicalSvg(await renderHtml('tree'));
+  for (const preset of ['sketch', 'pastel', 'playbook', 'notebook']) {
+    for (const theme of ['light', 'dark']) {
+      const bakedTree = bakeSvg(treeCanonical, { theme, preset, diagramType: 'tree', styles });
+      assert.equal(rootAttributes(bakedTree)['data-sketch-rendered'], undefined, `${preset}/${theme} headless tree bake has no DOM sketch layer`);
+      assert.doesNotMatch(
+        styleText(bakedTree),
+        /svg:is\([^)]*sketch[^)]*\)\s*\.tree-hue-root\s+\.tree-label/,
+        `${preset}/${theme} headless tree root label must not be forced onto the root background color`,
+      );
+    }
+  }
+});
+
+test('Classic light card washes keep semantic outlines and muted copy legible', () => {
+  const light = resolveThemeVariables(styles.rules, { theme: 'light', preset: 'classic' });
+  const muted = parseCssColor(light.get('--text-muted'));
+  const mask = parseCssColor(light.get('--mask'));
+  for (const tone of ['frontend', 'backend', 'database', 'cloud', 'security', 'messagebus', 'external']) {
+    const fill = parseCssColor(light.get(`--${tone}-card-fill`));
+    const stroke = parseCssColor(light.get(`--${tone}-stroke`));
+    assert.notDeepEqual(fill, mask, tone);
+    assert.ok(contrastRatio(stroke, fill) >= 3, `${tone} outline`);
+    assert.ok(contrastRatio(muted, fill) >= 5.5, `${tone} muted text`);
+  }
+});
+
+test('baked stage and lane headings meet AA contrast on their lane surface in every preset and theme', async () => {
+  const cases = [
+    ['dataflow', 'stage'],
+    ['workflow', 'lane'],
+  ];
+  for (const [type, kind] of cases) {
+    const canonical = extractCanonicalSvg(await renderHtml(type));
+    for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial', 'sketch', 'pastel', 'playbook', 'notebook']) {
+      for (const theme of ['light', 'dark']) {
+        const svg = bakeSvg(canonical, { theme, preset, diagramType: type, styles });
+        const css = styleText(svg);
+        const background = parseCssColor(svg.match(/<rect class="archify-bake-background"[^>]*fill="([^"]+)"/)[1]);
+        const laneSurface = compositeOver(cssFill(css, 'c-lane'), background);
+        const headings = frameHeadings(svg, kind);
+        assert.ok(headings.length >= 3, `${type}/${preset}/${theme} must expose its ${kind} headings`);
+        assert.match(headings[0].label, /^01 \//, `${type}/${preset}/${theme} first heading is the authored ordinal label`);
+        for (const heading of headings) {
+          const ratio = contrastRatio(cssFill(css, heading.className), laneSurface);
+          assert.ok(ratio >= 4.5,
+            `${type}/${preset}/${theme} heading "${heading.label}" contrast ${ratio.toFixed(3)}:1 must be at least 4.5:1`);
+        }
+      }
+    }
+  }
+});
+
+test('a light export from a dark viewer keeps heading contrast (probe inheritance)', () => {
+  // viewer/export.js resolves the light palette through a probe element
+  // inside the dark document. Custom properties the light scope does not
+  // re-declare inherit their dark-resolved value, so --text-heading must
+  // be declared for the light theme itself, not only under :root/dark.
+  const lightDeclaresHeading = styles.rules.some((rule) => !rule.media
+    && rule.selector.split(',').some((part) => part.includes('[data-theme="light"]'))
+    && rule.declarations.some((declaration) => declaration.property === '--text-heading'));
+  for (const preset of ['classic', 'signal-flow', 'blueprint', 'editorial', 'sketch', 'pastel', 'playbook', 'notebook']) {
+    const light = resolveThemeVariables(styles.rules, { theme: 'light', preset });
+    const dark = resolveThemeVariables(styles.rules, { theme: 'dark', preset });
+    const probeHeading = lightDeclaresHeading ? light.get('--text-heading') : dark.get('--text-heading');
+    const laneSurface = compositeOver(parseCssColor(light.get('--lane-fill')), parseCssColor(light.get('--bg')));
+    const ratio = contrastRatio(parseCssColor(probeHeading), laneSurface);
+    assert.ok(ratio >= 4.5,
+      `${preset} dark viewer to light export heading contrast ${ratio.toFixed(3)}:1 must be at least 4.5:1`);
   }
 });
 
@@ -184,9 +297,9 @@ test('stylesheet collection rescopes canvas selectors, keeps per-type classes an
   assert.doesNotMatch(collected, /display: none/, 'media-scoped rules are skipped');
 });
 
-test('--animate-flow adds a finite, freezing pulse only for sequence and dataflow without touching the viewBox', () => {
+test('--animate-flow adds a finite, freezing pulse only for sequence and dataflow without touching the viewBox', async () => {
   for (const type of ['sequence', 'dataflow']) {
-    const canonical = extractCanonicalSvg(renderHtml(type));
+    const canonical = extractCanonicalSvg(await renderHtml(type));
     const svg = bakeSvg(canonical, { theme: 'light', diagramType: type, animateFlow: true, styles });
     assert.doesNotThrow(() => parseXml(svg));
     assert.deepEqual(assertCamoSafeSvg(svg, { assert: false }).problems, []);
@@ -206,7 +319,7 @@ test('--animate-flow adds a finite, freezing pulse only for sequence and dataflo
     assert.doesNotMatch(statics, /<animate\b/);
   }
   for (const type of ['architecture', 'erd']) {
-    const canonical = extractCanonicalSvg(renderHtml(type));
+    const canonical = extractCanonicalSvg(await renderHtml(type));
     const svg = bakeSvg(canonical, { theme: 'light', diagramType: type, animateFlow: true, styles });
     assert.doesNotMatch(svg, /<animate\b/, `${type} never animates`);
     assert.equal(rootAttributes(svg)['data-archify-bake'], 'static');
@@ -254,8 +367,8 @@ test('baking leaves every href outside sibling HTML drilldown navigation for the
   }
 });
 
-test('extractCanonicalSvg returns the diagram canvas, not viewer chrome', () => {
-  const html = renderHtml('erd');
+test('extractCanonicalSvg returns the diagram canvas, not viewer chrome', async () => {
+  const html = await renderHtml('erd');
   const svg = extractCanonicalSvg(html);
   assert.match(svg, /^<svg\b/);
   assert.match(svg, /<\/svg>$/);
@@ -272,7 +385,7 @@ test('export-svg writes theme-named files atomically with a receipt the browser 
   assert.deepEqual(exportOutputPaths(`${stem}.svg`, ['dark']), { dark: `${stem}.svg` });
   assert.deepEqual(exportOutputPaths(stem, ['dark']), { dark: `${stem}.svg` });
 
-  const result = spawnSync(process.execPath, [cli, 'export-svg', 'sequence', input, stem, '--json'], { encoding: 'utf8' });
+  const result = await runCliInProcess(['export-svg', 'sequence', input, stem, '--json']);
   assert.equal(result.status, 0, result.stderr);
   const receipt = JSON.parse(result.stdout);
   assert.equal(receipt.ok, true);
@@ -290,7 +403,7 @@ test('export-svg writes theme-named files atomically with a receipt the browser 
   }
   assert.equal(fs.readdirSync(path.dirname(stem)).filter((name) => name.includes('.tmp') || name.startsWith('.')).length, 0, 'no staging leftovers');
 
-  const single = spawnSync(process.execPath, [cli, 'export-svg', 'dataflow', path.join(skillRoot, 'examples', EXAMPLES.dataflow), path.join(scratch, 'flow.svg'), '--theme', 'dark', '--preset', 'blueprint', '--animate-flow', '--json'], { encoding: 'utf8' });
+  const single = await runCliInProcess(['export-svg', 'dataflow', path.join(skillRoot, 'examples', EXAMPLES.dataflow), path.join(scratch, 'flow.svg'), '--theme', 'dark', '--preset', 'blueprint', '--animate-flow', '--json']);
   assert.equal(single.status, 0, single.stderr);
   const singleReceipt = JSON.parse(single.stdout);
   assert.deepEqual(singleReceipt.outputs.map((entry) => [entry.theme, entry.path, entry.animated]), [['dark', path.join(scratch, 'flow.svg'), true]]);
@@ -306,11 +419,11 @@ test('export-svg preserves drilldown nodes without exporting their HTML navigati
   const { parse: parseSvg } = await import('../archify/story/vendor/html-parser.mjs');
   const name = 'drilldown-integrations.architecture.json';
   const input = path.join(skillRoot, 'examples', name);
-  const canonical = extractCanonicalSvg(renderHtml('architecture', name));
+  const canonical = extractCanonicalSvg(await renderHtml('architecture', name));
   assert.match(canonical, /<a\b[^>]*\bhref="drilldown-platform\.html"/);
 
   const stem = path.join(scratch, 'drilldown');
-  const result = spawnSync(process.execPath, [cli, 'export-svg', 'architecture', input, stem, '--json'], { encoding: 'utf8' });
+  const result = await runCliInProcess(['export-svg', 'architecture', input, stem, '--json']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const receipt = JSON.parse(result.stdout);
   assert.deepEqual(receipt.outputs.map(entry => entry.theme), ['light', 'dark']);
@@ -332,20 +445,20 @@ test('export-svg preserves drilldown nodes without exporting their HTML navigati
   }
 });
 
-test('export-svg rejects bad arguments and renderer failures with structured receipts', () => {
+test('export-svg rejects bad arguments and renderer failures with structured receipts', async () => {
   const input = path.join(skillRoot, 'examples', EXAMPLES.sequence);
-  const badTheme = spawnSync(process.execPath, [cli, 'export-svg', 'sequence', input, path.join(scratch, 'x'), '--theme', 'neon', '--json'], { encoding: 'utf8' });
+  const badTheme = await runCliInProcess(['export-svg', 'sequence', input, path.join(scratch, 'x'), '--theme', 'neon', '--json']);
   assert.equal(badTheme.status, 2);
   const themeReceipt = JSON.parse(badTheme.stdout);
   assert.equal(themeReceipt.ok, false);
   assert.equal(themeReceipt.stage, 'arguments');
   assert.equal(themeReceipt.diagnostics[0].code, 'cli/unsupported-option');
 
-  const badType = spawnSync(process.execPath, [cli, 'export-svg', 'explainer', input, path.join(scratch, 'x'), '--json'], { encoding: 'utf8' });
+  const badType = await runCliInProcess(['export-svg', 'explainer', input, path.join(scratch, 'x'), '--json']);
   assert.equal(badType.status, 2);
   assert.equal(JSON.parse(badType.stdout).diagnostics[0].code, 'cli/unknown-diagram-type');
 
-  const unknownOption = spawnSync(process.execPath, [cli, 'export-svg', 'sequence', input, path.join(scratch, 'x'), '--bogus'], { encoding: 'utf8' });
+  const unknownOption = await runCliInProcess(['export-svg', 'sequence', input, path.join(scratch, 'x'), '--bogus']);
   assert.equal(unknownOption.status, 2);
   assert.match(unknownOption.stderr, /Unknown export-svg option "--bogus"/);
 
@@ -353,7 +466,7 @@ test('export-svg rejects bad arguments and renderer failures with structured rec
   const document = JSON.parse(fs.readFileSync(input, 'utf8'));
   delete document.participants;
   fs.writeFileSync(broken, JSON.stringify(document));
-  const failure = spawnSync(process.execPath, [cli, 'export-svg', 'sequence', broken, path.join(scratch, 'broken'), '--json'], { encoding: 'utf8' });
+  const failure = await runCliInProcess(['export-svg', 'sequence', broken, path.join(scratch, 'broken'), '--json']);
   assert.equal(failure.status, 1);
   const failureReceipt = JSON.parse(failure.stdout);
   assert.equal(failureReceipt.ok, false);

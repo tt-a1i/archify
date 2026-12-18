@@ -10,7 +10,7 @@ import { outputEntry, withAnalysisOutput, writeCheckOutputs } from '../lib/outpu
 import { baselineCommand, taskCommand } from '../lib/task-command.mjs';
 
 export const USAGE = `Usage:
-  archify code-analysis check <repo-root> [--language ts|py|java|go|rust|c|cpp] [--config file.json]
+  archify code-analysis check <repo-root> [--language ts|py|java|kotlin|go|rust|c|cpp] [--config file.json]
                               [--ir architecture.json [--map overlay-map.json]]
                               [--baseline baseline.json] [--compare findings.json] [--out dir]
                               [--fail-on error|warning|info|never] [--new-only]
@@ -271,7 +271,7 @@ export function formatText(r) {
   const c = r.counts;
   lines.push(`Code analysis: ${r.verdict} — ${c.findings} finding${c.findings === 1 ? '' : 's'} (${c.error} error, ${c.warning} warning, ${c.info} info open; ${c.accepted} accepted)`);
   if (c.acceptedErrors) lines.push(`  ${c.acceptedErrors} accepted error${c.acceptedErrors === 1 ? ' is' : 's are'} still present: the baseline keeps ${c.acceptedErrors === 1 ? 'it' : 'them'} from failing this run, the finding${c.acceptedErrors === 1 ? '' : 's'} remain${c.acceptedErrors === 1 ? 's' : ''}.`);
-  lines.push(`  ${({ py: 'Python', ts: 'JS/TS', java: 'Java', go: 'Go', rust: 'Rust', c: 'C', cpp: 'C++' })[r.language] || r.language} · ${r.files} files · rules: ${r.rules.join(', ')}`);
+  lines.push(`  ${({ py: 'Python', ts: 'JS/TS', java: 'Java', kotlin: 'Kotlin', go: 'Go', rust: 'Rust', c: 'C', cpp: 'C++' })[r.language] || r.language} · ${r.files} files · rules: ${r.rules.join(', ')}`);
   if (['c', 'cpp'].includes(r.coverage?.languageScope?.language)) {
     const scope = r.coverage.languageScope;
     lines.push(`  Compilation database: ${scope.build.units.length} translation units · ${scope.excludedFiles.length} source files without commands · ${r.coverage.parseErrors.length} parse failures`);
@@ -376,19 +376,21 @@ function formatTerminalJson(document) {
   return JSON.stringify(document, null, 2).replace(/[\u007f-\u009f]/g, escapeTerminalControl);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2);
+export async function runCheckCli(args, output = console) {
   const json = args.includes('--json');
-  if (!args.length || args[0] === '--help' || args[0] === '-h') console.log(USAGE);
-  else {
-    runCheck(args).then(({ exitCode, receipt: r }) => {
-      console.log(json ? formatTerminalJson(r) : formatText(r));
-      process.exitCode = exitCode;
-    }).catch((error) => {
-      const diagnostics = error instanceof DiagnosticError ? error.diagnostics : [{ code: 'internal/unclassified', severity: 'error', message: error.message, subject: {}, evidence: {}, supportedFixes: [] }];
-      if (json) console.log(formatTerminalJson(receipt('error', { command: 'check', diagnostics })));
-      else console.error(diagnostics.map(formatTerminalDiagnostic).join('\n'));
-      process.exitCode = 2;
-    });
+  if (!args.length || args[0] === '--help' || args[0] === '-h') { output.log(USAGE); return 0; }
+  try {
+    const { exitCode, receipt: r } = await runCheck(args);
+    output.log(json ? formatTerminalJson(r) : formatText(r));
+    return exitCode;
+  } catch (error) {
+    const diagnostics = error instanceof DiagnosticError ? error.diagnostics : [{ code: 'internal/unclassified', severity: 'error', message: error.message, subject: {}, evidence: {}, supportedFixes: [] }];
+    if (json) output.log(formatTerminalJson(receipt('error', { command: 'check', diagnostics })));
+    else output.error(diagnostics.map(formatTerminalDiagnostic).join('\n'));
+    return 2;
   }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = await runCheckCli(process.argv.slice(2));
 }

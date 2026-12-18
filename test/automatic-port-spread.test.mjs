@@ -1,6 +1,6 @@
+import { runRendererInProcess, successfulStdout } from './helpers/cli.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
 
-function render(mode, doc) {
+async function render(mode, doc) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-port-spread-'));
   const input = path.join(tmp, 'input.json');
   const output = path.join(tmp, 'output.html');
@@ -17,11 +17,11 @@ function render(mode, doc) {
   renderDoc.meta = { ...renderDoc.meta, output: `${mode}-automatic-port-spread.html` };
   fs.writeFileSync(input, JSON.stringify(renderDoc));
   try {
-    execFileSync('node', [
+    successfulStdout(await runRendererInProcess([
       path.join(skillRoot, `renderers/${mode}/render-${mode}.mjs`),
       input,
       output,
-    ], { stdio: ['ignore', 'ignore', 'pipe'] });
+    ]));
     return fs.readFileSync(output, 'utf8');
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -72,7 +72,7 @@ function reciprocalArchitecture(connections, transpose = false) {
   };
 }
 
-test('architecture: reciprocal automatic relationships with a third inferred port use separate straight channels', () => {
+test('architecture: reciprocal automatic relationships with a third inferred port use separate straight channels', async () => {
   for (const transpose of [false, true]) {
     const connections = [
       { id: 'send', from: 'sender', to: 'receiver', ...(!transpose ? { label: 'request' } : {}) },
@@ -80,7 +80,7 @@ test('architecture: reciprocal automatic relationships with a third inferred por
       { id: 'persist', from: 'sender', to: 'store', ...(!transpose ? { label: 'persist' } : {}) },
     ];
     for (const ordered of [connections, [...connections].reverse()]) {
-      const html = render('architecture', reciprocalArchitecture(ordered, transpose));
+      const html = await render('architecture', reciprocalArchitecture(ordered, transpose));
       const send = connectionPoints(html, 'send');
       const reply = connectionPoints(html, 'reply');
       const persist = connectionPoints(html, 'persist');
@@ -105,20 +105,20 @@ test('architecture: reciprocal automatic relationships with a third inferred por
   }
 });
 
-test('architecture: reciprocal repair preserves an authored side and via geometry', () => {
+test('architecture: reciprocal repair preserves an authored side and via geometry', async () => {
   const connections = [
     { id: 'send', from: 'sender', to: 'receiver', fromSide: 'right', toSide: 'left' },
     { id: 'reply', from: 'receiver', to: 'sender', via: [[400, 230], [355, 230]] },
     { id: 'persist', from: 'sender', to: 'store' },
   ];
-  const html = render('architecture', reciprocalArchitecture(connections));
+  const html = await render('architecture', reciprocalArchitecture(connections));
   const send = connectionPoints(html, 'send');
   const reply = connectionPoints(html, 'reply');
   assert.deepEqual(send[0][0], 317);
   assert.deepEqual(send.at(-1)[0], 445);
   assert.deepEqual(reply.slice(1, -1), [[400, 230], [355, 230]]);
 
-  const preset = render('architecture', reciprocalArchitecture([
+  const preset = await render('architecture', reciprocalArchitecture([
     { id: 'send', from: 'sender', to: 'receiver' },
     { id: 'reply', from: 'receiver', to: 'sender', route: 'orthogonal-h' },
     { id: 'persist', from: 'sender', to: 'store' },
@@ -128,7 +128,7 @@ test('architecture: reciprocal repair preserves an authored side and via geometr
   assert.deepEqual(presetReply[1], [381, 288]);
 });
 
-test('architecture: reciprocal repair preserves explicit relationship label placement controls', () => {
+test('architecture: reciprocal repair preserves explicit relationship label placement controls', async () => {
   for (const placement of [
     { labelSegment: 1, labelDy: -30 },
     { labelDx: 0 },
@@ -139,7 +139,7 @@ test('architecture: reciprocal repair preserves explicit relationship label plac
       { id: 'reply', from: 'receiver', to: 'sender', label: 'response' },
       { id: 'persist', from: 'sender', to: 'store', label: 'persist' },
     ];
-    const html = render('architecture', reciprocalArchitecture(connections));
+    const html = await render('architecture', reciprocalArchitecture(connections));
     assert.ok(connectionPoints(html, 'send').length > 2,
       `explicit ${JSON.stringify(placement)} keeps its authored label segment meaningful`);
     if (placement.labelSegment !== undefined) {
@@ -149,8 +149,8 @@ test('architecture: reciprocal repair preserves explicit relationship label plac
   }
 });
 
-test('architecture: automatic fan-out uses distinct ports with corner clearance and outward normals', () => {
-  const html = render('architecture', fanOutArchitecture([
+test('architecture: automatic fan-out uses distinct ports with corner clearance and outward normals', async () => {
+  const html = await render('architecture', fanOutArchitecture([
     { id: 'to-upper', from: 'hub', to: 'upper' },
     { id: 'to-middle', from: 'hub', to: 'middle' },
     { id: 'to-lower', from: 'hub', to: 'lower' },
@@ -169,14 +169,14 @@ test('architecture: automatic fan-out uses distinct ports with corner clearance 
   }
 });
 
-test('architecture: automatic port assignment is stable when relationship input order changes', () => {
+test('architecture: automatic port assignment is stable when relationship input order changes', async () => {
   const connections = [
     { id: 'to-upper', from: 'hub', to: 'upper' },
     { id: 'to-middle', from: 'hub', to: 'middle' },
     { id: 'to-lower', from: 'hub', to: 'lower' },
   ];
-  const forward = render('architecture', fanOutArchitecture(connections));
-  const reversed = render('architecture', fanOutArchitecture([...connections].reverse()));
+  const forward = await render('architecture', fanOutArchitecture(connections));
+  const reversed = await render('architecture', fanOutArchitecture([...connections].reverse()));
 
   for (const connection of connections) {
     assert.deepEqual(
@@ -187,8 +187,8 @@ test('architecture: automatic port assignment is stable when relationship input 
   }
 });
 
-test('architecture: a singly spread near-aligned vertical relationship keeps one direct axis', () => {
-  const html = render('architecture', {
+test('architecture: a singly spread near-aligned vertical relationship keeps one direct axis', async () => {
+  const html = await render('architecture', {
     schema_version: 1,
     diagram_type: 'architecture',
     meta: { title: 'Near-aligned fan-out' },
@@ -207,8 +207,8 @@ test('architecture: a singly spread near-aligned vertical relationship keeps one
   assert.notDeepEqual(connectionPoints(html, 'verify')[0], connectionPoints(html, 'read')[0]);
 });
 
-test('architecture: a singly spread near-aligned horizontal relationship keeps one direct axis', () => {
-  const html = render('architecture', {
+test('architecture: a singly spread near-aligned horizontal relationship keeps one direct axis', async () => {
+  const html = await render('architecture', {
     schema_version: 1,
     diagram_type: 'architecture',
     meta: { title: 'Near-aligned horizontal fan-out' },
@@ -227,7 +227,7 @@ test('architecture: a singly spread near-aligned horizontal relationship keeps o
   assert.notDeepEqual(connectionPoints(html, 'hub-branch')[0], connectionPoints(html, 'hub-direct')[0]);
 });
 
-test('architecture: a shared bottom port keeps its aligned child relationship straight', () => {
+test('architecture: a shared bottom port keeps its aligned child relationship straight', async () => {
   const doc = {
     schema_version: 1,
     diagram_type: 'architecture',
@@ -242,8 +242,8 @@ test('architecture: a shared bottom port keeps its aligned child relationship st
       { id: 'parent-workflow', from: 'parent', to: 'workflow', fromSide: 'bottom', toSide: 'top' },
     ],
   };
-  const forward = render('architecture', doc);
-  const reversed = render('architecture', {
+  const forward = await render('architecture', doc);
+  const reversed = await render('architecture', {
     ...doc,
     connections: [...doc.connections].reverse(),
   });
@@ -262,8 +262,8 @@ test('architecture: a shared bottom port keeps its aligned child relationship st
   }
 });
 
-test('architecture: incoming and outgoing relationships keep distinct bottom ports while the direct child stays straight', () => {
-  const html = render('architecture', {
+test('architecture: incoming and outgoing relationships keep distinct bottom ports while the direct child stays straight', async () => {
+  const html = await render('architecture', {
     schema_version: 1,
     diagram_type: 'architecture',
     meta: { title: 'Shared incoming and outgoing side' },
@@ -285,8 +285,8 @@ test('architecture: incoming and outgoing relationships keep distinct bottom por
   );
 });
 
-test('architecture: a near-aligned relationship keeps the outside bridge when both endpoints are spread', () => {
-  const html = render('architecture', {
+test('architecture: a near-aligned relationship keeps the outside bridge when both endpoints are spread', async () => {
+  const html = await render('architecture', {
     schema_version: 1,
     diagram_type: 'architecture',
     meta: { title: 'Two-sided port competition' },
@@ -308,8 +308,8 @@ test('architecture: a near-aligned relationship keeps the outside bridge when bo
   assert.notEqual(points[0][0], points.at(-1)[0]);
 });
 
-test('architecture: a singly spread near-aligned relationship keeps the bridge when its direct axis is blocked', () => {
-  const html = render('architecture', {
+test('architecture: a singly spread near-aligned relationship keeps the bridge when its direct axis is blocked', async () => {
+  const html = await render('architecture', {
     schema_version: 1,
     diagram_type: 'architecture',
     meta: { title: 'Blocked vertical axis' },
@@ -330,14 +330,14 @@ test('architecture: a singly spread near-aligned relationship keeps the bridge w
   assert.notEqual(points[0][0], points.at(-1)[0]);
 });
 
-test('architecture: single and explicitly positioned relationships keep legacy anchors', () => {
+test('architecture: single and explicitly positioned relationships keep legacy anchors', async () => {
   const doc = fanOutArchitecture([
     { id: 'single', from: 'hub', to: 'middle' },
     { id: 'via', from: 'hub', to: 'upper', via: [[300, 310], [300, 130]] },
     { id: 'fixed-route', from: 'hub', to: 'lower', route: 'orthogonal-h' },
     { id: 'fixed-label', from: 'hub', to: 'upper', label: 'contract', labelAt: [360, 200] },
   ]);
-  const html = render('architecture', doc);
+  const html = await render('architecture', doc);
 
   assert.deepEqual(connectionPoints(html, 'single'), [[220, 310], [500, 310]]);
   assert.deepEqual(connectionPoints(html, 'via'), [[220, 310], [300, 310], [300, 130], [500, 130]]);
@@ -345,8 +345,8 @@ test('architecture: single and explicitly positioned relationships keep legacy a
   assert.deepEqual(connectionPoints(html, 'fixed-label'), [[220, 310], [360, 310], [360, 130], [500, 130]]);
 });
 
-test('architecture: an unspread near-aligned connection shares one horizontal axis', () => {
-  const html = render('architecture', {
+test('architecture: an unspread near-aligned connection shares one horizontal axis', async () => {
+  const html = await render('architecture', {
     schema_version: 1,
     diagram_type: 'architecture',
     meta: { title: 'Near-aligned single connection' },
@@ -362,8 +362,8 @@ test('architecture: an unspread near-aligned connection shares one horizontal ax
   assert.deepEqual(connectionPoints(html, 'console-controlplane'), [[430, 332], [500, 332]]);
 });
 
-test('workflow: automatic cross-lane fan-out selects distinct perpendicular source sides', () => {
-  const html = render('workflow', {
+test('workflow: automatic cross-lane fan-out selects distinct perpendicular source sides', async () => {
+  const html = await render('workflow', {
     schema_version: 1,
     diagram_type: 'workflow',
     meta: { title: 'Workflow port spread' },
@@ -390,8 +390,8 @@ test('workflow: automatic cross-lane fan-out selects distinct perpendicular sour
   assert.deepEqual(connectionPoints(html, 'to-lower')[0], [88, 269]);
 });
 
-test('dataflow: automatic fan-out spreads flows without changing their authored topology', () => {
-  const html = render('dataflow', {
+test('dataflow: automatic fan-out spreads flows without changing their authored topology', async () => {
+  const html = await render('dataflow', {
     schema_version: 1,
     diagram_type: 'dataflow',
     meta: { title: 'Data-flow port spread' },
@@ -414,7 +414,7 @@ test('dataflow: automatic fan-out spreads flows without changing their authored 
   assert.deepEqual(connectionPoints(html, 'to-lower')[0], [156, 398]);
 });
 
-test('dataflow: aligned automatic branches stay straight without collapsing their shared ports', () => {
+test('dataflow: aligned automatic branches stay straight without collapsing their shared ports', async () => {
   const diagram = {
     schema_version: 1, diagram_type: 'dataflow',
     meta: { title: 'Aligned branch', quality_profile: 'showcase' },
@@ -432,7 +432,7 @@ test('dataflow: aligned automatic branches stay straight without collapsing thei
   for (const reverse of [false, true]) {
     const input = structuredClone(diagram);
     if (reverse) for (const flow of input.flows) [flow.from, flow.to] = [flow.to, flow.from];
-    const html = render('dataflow', input);
+    const html = await render('dataflow', input);
     const direct = connectionPoints(html, 'direct');
     const branch = connectionPoints(html, 'branch');
     assert.equal(direct.length, 2, 'a free facing endpoint should align instead of adding four turns');
@@ -491,9 +491,9 @@ function settledDetourDataflow() {
   };
 }
 
-test('dataflow: settled detours reorder shared slots so the aligned branch is straight', () => {
+test('dataflow: settled detours reorder shared slots so the aligned branch is straight', async () => {
   const doc = settledDetourDataflow();
-  const html = render('dataflow', doc);
+  const html = await render('dataflow', doc);
   const direct = connectionPoints(html, 'e1');
   assert.equal(direct.length, 2, 'same-row flow needs no bridge after assigning the outward return its top slot');
   assert.equal(direct[0][1], direct[1][1]);
@@ -505,10 +505,10 @@ test('dataflow: settled detours reorder shared slots so the aligned branch is st
   }
 });
 
-test('dataflow: invalid placement retains a useful diagnostic during shared port ordering', () => {
+test('dataflow: invalid placement retains a useful diagnostic during shared port ordering', async () => {
   const doc = settledDetourDataflow();
   doc.nodes.find(node => node.id === 'result').row = 6;
-  assert.throws(() => render('dataflow', doc), error => {
+  await assert.rejects(render('dataflow', doc), error => {
     assert.match(error.stderr.toString(), /Node "result" uses invalid row 6/);
     assert.doesNotMatch(error.stderr.toString(), /TypeError|Cannot read properties/);
     return true;

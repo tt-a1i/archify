@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -82,7 +83,7 @@ async function verifyPackagedExplainer() {
   };
   const originalExplainer = preparedExplainer(explainerOutput);
   const requestDiagram = originalExplainer?.preparedDiagrams?.diagrams?.request;
-  if (originalExplainer?.sourceText !== explainerText || requestDiagram?.checks?.check?.ok !== true
+  if (originalExplainer?.source?.sha256 !== createHash('sha256').update(explainerText).digest('hex') || requestDiagram?.checks?.check?.ok !== true
       || !requestDiagram.semantic.nodes.some(node => node.id === 'api')
       || !requestDiagram.semantic.nodes.some(node => node.id === 'redis')
       || !requestDiagram.semantic.edges.some(edge => edge.from === 'api' && edge.to === 'redis')) {

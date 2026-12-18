@@ -1,3 +1,4 @@
+import { rendererContext } from './renderer-context.mjs';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -199,7 +200,8 @@ export function resolveCatalog(locale, translations = undefined) {
 // case-insensitive, so the key is lowercased: renderers may pass the authored
 // meta.locale (zh-cn) or its resolved tag (zh-CN) and reach the same document
 // catalog. They never mutate a bundled catalog.
-const DOCUMENT_CATALOGS = new Map();
+const defaultCatalogs = new Map();
+const documentCatalogs = () => rendererContext()?.catalogs ?? defaultCatalogs;
 
 function documentKey(locale) {
   return typeof locale === 'string' ? locale.toLowerCase() : locale;
@@ -207,7 +209,7 @@ function documentKey(locale) {
 
 function catalogFor(locale) {
   const key = documentKey(locale);
-  if (DOCUMENT_CATALOGS.has(key)) return DOCUMENT_CATALOGS.get(key);
+  if (documentCatalogs().has(key)) return documentCatalogs().get(key);
   const bundledLocale = bundledLocaleFor(locale);
   return bundledLocale ? { locale: bundledLocale, messages: bundledCatalog(bundledLocale).messages } : null;
 }
@@ -218,23 +220,23 @@ function catalogFor(locale) {
 export function registerLocale(locale, translations = undefined) {
   const { messages, report } = resolveCatalog(locale, translations);
   if (report.fallback || !locale) {
-    DOCUMENT_CATALOGS.delete(documentKey(locale));
+    documentCatalogs().delete(documentKey(locale));
   } else {
-    DOCUMENT_CATALOGS.set(documentKey(locale), { locale: report.resolvedLocale, messages });
+    documentCatalogs().set(documentKey(locale), { locale: report.resolvedLocale, messages });
   }
   return report;
 }
 
 export function withScopedLocale(locale, fn) {
   const key = documentKey(locale);
-  const hadPrevious = Boolean(locale) && DOCUMENT_CATALOGS.has(key);
-  const previous = hadPrevious ? DOCUMENT_CATALOGS.get(key) : undefined;
+  const hadPrevious = Boolean(locale) && documentCatalogs().has(key);
+  const previous = hadPrevious ? documentCatalogs().get(key) : undefined;
   try {
     return fn();
   } finally {
     if (locale) {
-      if (hadPrevious) DOCUMENT_CATALOGS.set(key, previous);
-      else DOCUMENT_CATALOGS.delete(key);
+      if (hadPrevious) documentCatalogs().set(key, previous);
+      else documentCatalogs().delete(key);
     }
   }
 }

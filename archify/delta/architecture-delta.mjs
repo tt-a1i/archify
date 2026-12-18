@@ -1,6 +1,8 @@
 import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
 import { parseRepositoryRemote } from '../renderers/shared/repository-location.mjs';
+import { hasNonFiniteSvgNumber, isNumericSvgAttribute } from '../renderers/shared/svg-tags.mjs';
 import { parse } from '../story/vendor/html-parser.mjs';
+import { rectsOverlap } from '../renderers/shared/geometry.mjs';
 
 const COMPARATOR_VERSION = 1;
 const CANONICAL_VERSION = 1;
@@ -73,10 +75,11 @@ function provenanceChange(base, head) {
   };
 }
 
-function normalizeComponent(component) {
+function normalizeCitations(item) {
   return {
-    ...component,
-    ...(Array.isArray(component.sources) ? { sources: sortedObjects(component.sources) } : {}),
+    ...item,
+    ...(item.sources ? { sources: sortedObjects(item.sources) } : {}),
+    ...(item.citations ? { citations: sortedObjects(item.citations) } : {}),
   };
 }
 
@@ -93,9 +96,9 @@ export function canonicalArchitecture(diagram) {
     diagram_type: diagram.diagram_type,
     meta,
     ...(diagram.layout ? { layout: diagram.layout } : {}),
-    components: sortedBy((diagram.components || []).map(normalizeComponent), (component) => component.id),
+    components: sortedBy((diagram.components || []).map(normalizeCitations), (component) => component.id),
     boundaries: sortedBy((diagram.boundaries || []).map(normalizeBoundary), boundaryKey),
-    connections: sortedBy(diagram.connections || [], (connection) => connection.id || ''),
+    connections: sortedBy((diagram.connections || []).map(normalizeCitations), (connection) => connection.id || ''),
     ...(diagram.cards ? { cards: diagram.cards } : {}),
   };
 }
@@ -166,7 +169,7 @@ function boundaryIndex(boundaries, side) {
 
 function normalizedField(item, field) {
   const value = item?.[field];
-  if (field === 'sources' && Array.isArray(value)) return sortedObjects(value);
+  if ((field === 'sources' || field === 'citations') && Array.isArray(value)) return sortedObjects(value);
   if (field === 'wraps' && Array.isArray(value)) return sorted(value);
   return value;
 }
@@ -183,13 +186,14 @@ function fieldChanges(before, after, groups) {
 }
 
 const COMPONENT_FIELDS = {
-  semantic: ['type', 'label', 'sublabel', 'tag', 'brand', 'icon', 'explanation', 'href', 'drilldowns', 'change', 'emphasis'],
+  semantic: ['type', 'label', 'detail', 'sublabel', 'tag', 'brand', 'icon', 'explanation', 'href', 'drilldowns', 'change', 'emphasis'],
   evidence: ['sources'],
   geometry: ['row', 'col', 'pos', 'size'],
 };
 const CONNECTION_FIELDS = {
   topology: ['from', 'to'],
-  semantic: ['label', 'variant', 'change', 'emphasis'],
+  semantic: ['label', 'detail', 'variant', 'change', 'emphasis'],
+  evidence: ['citations'],
   geometry: ['fromSide', 'toSide', 'route', 'via', 'labelAt', 'labelDx', 'labelDy', 'labelSegment', 'width'],
 };
 const BOUNDARY_FIELDS = { scope: ['wraps'], geometry: ['pad'], semantic: ['change', 'emphasis'] };
@@ -239,6 +243,7 @@ function presentation({ meta, layout, cards }) {
     quality_profile: meta.quality_profile,
     engineering_profile: meta.engineering_profile,
     parentHref: meta.parentHref,
+    return: meta.return,
     feedback_links: meta.feedback_links,
     legend: meta.legend,
     viewBox: meta.viewBox,
@@ -289,11 +294,13 @@ export function compareArchitecture(base, head, evidence = {}) {
     id,
     baseLabel: before?.label,
     headLabel: after?.label,
+    ...(before?.detail ? { baseDetail: before.detail } : {}),
+    ...(after?.detail ? { headDetail: after.detail } : {}),
   }));
   const connections = compareEntities(baseConnections, headConnections, 'connection', CONNECTION_FIELDS, (id, before, after) => ({
     id,
-    ...(before ? { base: { from: before.from, to: before.to, label: before.label || '' } } : {}),
-    ...(after ? { head: { from: after.from, to: after.to, label: after.label || '' } } : {}),
+    ...(before ? { base: { from: before.from, to: before.to, label: before.label || '', ...(before.detail ? { detail: before.detail } : {}) } } : {}),
+    ...(after ? { head: { from: after.from, to: after.to, label: after.label || '', ...(after.detail ? { detail: after.detail } : {}) } } : {}),
   }));
   const boundaries = compareEntities(baseBoundaries, headBoundaries, 'boundary', BOUNDARY_FIELDS, (_key, before, after) => ({
     key: `${(after || before).kind}:${(after || before).label}`,
@@ -328,7 +335,8 @@ export function compareArchitecture(base, head, evidence = {}) {
     },
     summary: {
       components: summaryFor(components, ['added', 'changed', 'evidenceChanged', 'removed', 'moved']),
-      connections: summaryFor(connections, ['added', 'changed', 'removed', 'rerouted']),
+      connections: summaryFor(connections, ['added', 'changed', 'removed', 'rerouted',
+        ...(connections.some(c => c.status === 'evidence-changed') ? ['evidenceChanged'] : [])]),
       boundaries: summaryFor(boundaries, ['added', 'changed', 'removed', 'geometryChanged']),
       presentationChanged: presentationChanged(base, head),
       provenanceChanged,
@@ -390,13 +398,20 @@ function markerFor(state) {
   return ({ added: '+', removed: '−', changed: '~', moved: '↔', 'moved-from': '↔', rerouted: '↔', 'geometry-changed': '↔', 'evidence-changed': 'E' })[state] || '';
 }
 
+function cardBounds(group) {
+  const box = group.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/);
+  if (!box) return null;
+  const [x, y, width, height] = box.slice(1).map(Number);
+  return { x, y, width, height };
+}
+
 function addNodeMarker(group, state) {
   const symbol = markerFor(state);
   if (!symbol) return group;
-  const box = group.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)"/);
+  const box = cardBounds(group);
   if (!box) return group;
-  const x = Number(box[1]) + Number(box[3]) - 9;
-  const y = Number(box[2]) + 9;
+  const x = box.x + box.width - 9;
+  const y = box.y + 9;
   return group.replace(/<\/g>$/, `\n          <g class="delta-node-marker" aria-hidden="true"><circle cx="${x}" cy="${y}" r="8"/><text x="${x}" y="${y + 3}" text-anchor="middle">${symbol}</text></g>\n        </g>`);
 }
 
@@ -593,7 +608,17 @@ export function buildDeltaSvg(baseSvg, headSvg, receipt) {
 
   for (const change of nodes.values()) {
     if (change.status === 'removed') baseNodePhantoms.push(forceElementState(elementById(baseSvg, 'node', change.id), 'removed', change.classifications));
-    else if (change.classifications.includes('geometry')) baseNodePhantoms.push(forceElementState(elementById(baseSvg, 'node', change.id), 'moved-from', change.classifications));
+    else if (change.classifications.includes('geometry')) {
+      let original = elementById(baseSvg, 'node', change.id);
+      const before = cardBounds(original);
+      const after = cardBounds(elementById(headSvg, 'node', change.id));
+      // A short move would leave a clipped copy of the old title and badge
+      // poking out behind the new card. Keep the old frame, title and marker.
+      if (before && after && rectsOverlap(before, after)) {
+        original = original.replace(/(<rect [^>]*data-animate="node"[^>]*\/>)[\s\S]*<\/g>$/, '$1\n        </g>');
+      }
+      baseNodePhantoms.push(forceElementState(original, 'moved-from', change.classifications));
+    }
   }
   for (const change of edges.values()) {
     if (change.status === 'removed' || change.classifications.includes('topology')) {
@@ -636,7 +661,7 @@ export function buildDeltaSvg(baseSvg, headSvg, receipt) {
   delta = delta.replace('        <!-- Components -->', () => `        <!-- Baseline boundary label phantoms (below current components) -->\n${baseBoundaryLabelPhantoms.filter(Boolean).join('\n')}\n\n        <!-- Baseline removed and move-from component phantoms -->\n${baseNodePhantoms.join('\n')}\n\n        <!-- Components -->`);
 
   for (const change of edges.values()) {
-    if (change.status === 'added' || change.status === 'changed' || change.status === 'rerouted') {
+    if (['added', 'changed', 'evidence-changed', 'rerouted'].includes(change.status)) {
       const current = elementById(delta, 'edge', change.id);
       edgeMarkers.push(edgeSymbolMarkup(current, change.status === 'changed' && change.classifications.includes('topology') ? 'added' : change.status));
     }
@@ -719,7 +744,7 @@ function expectedReviewTargetSignature(row) {
                 { state: 'moved-from', marker: 'moved-from', label: row.base?.label },
                 { state: row.status, marker: row.status, label: row.head?.label },
               ]
-            : [{ state: 'changed', marker: 'changed', label: row.head?.label }];
+            : [{ state: row.status, marker: row.status, label: row.head?.label }];
     for (const form of forms) {
       descriptors.push(`path:${form.state}:${classifications}`, `text:${form.marker}:`);
       if (form.label) descriptors.push(`g:${form.state}:${classifications}`);
@@ -848,7 +873,7 @@ html[data-theme="dark"] body{background:#071019!important;background-image:none!
   function receiptRows(receipt) {
     const definitions = [
       { collection: 'components', kind: 'component', id: 'id', statuses: ['added', 'changed', 'evidence-changed', 'removed', 'moved'] },
-      { collection: 'connections', kind: 'relationship', id: 'id', statuses: ['added', 'changed', 'removed', 'rerouted'] },
+      { collection: 'connections', kind: 'relationship', id: 'id', statuses: ['added', 'changed', 'evidence-changed', 'removed', 'rerouted'] },
       { collection: 'boundaries', kind: 'boundary', id: 'key', statuses: ['added', 'changed', 'removed', 'geometry-changed'] },
     ];
     const rows = [];
@@ -1012,13 +1037,14 @@ html[data-theme="dark"] body{background:#071019!important;background-image:none!
       '[data-delta-state="removed"]{--delta:#fb7185}' +
       '[data-delta-state="changed"]{--delta:#fbbf24}' +
       '[data-delta-state="moved"],[data-delta-state="moved-from"],[data-delta-state="rerouted"],[data-delta-state="geometry-changed"]{--delta:#7dd3fc}' +
-      'g[data-node-id][data-delta-state]:not([data-delta-state="same"])>rect:last-of-type{stroke:var(--delta)!important;stroke-width:3!important}' +
-      'path[data-delta-state]:not([data-delta-state="same"]){stroke:var(--delta)!important;stroke-width:3!important}' +
-      'rect[data-graph-role="structural-frame"][data-delta-state]:not([data-delta-state="same"]){stroke:var(--delta)!important;stroke-width:2.5!important}' +
+      'g[data-node-id][data-delta-state]:not([data-delta-state="same"]):not([data-delta-state="evidence-changed"])>rect:last-of-type{stroke:var(--delta)!important;stroke-width:3!important}' +
+      'path[data-delta-state]:not([data-delta-state="same"]):not([data-delta-state="evidence-changed"]){stroke:var(--delta)!important;stroke-width:3!important}' +
+      'rect[data-graph-role="structural-frame"][data-delta-state]:not([data-delta-state="same"]):not([data-delta-state="evidence-changed"]){stroke:var(--delta)!important;stroke-width:2.5!important}' +
       'rect[data-graph-role="structural-frame"][data-delta-state="changed"]{stroke-dasharray:2 3!important}' +
       '[data-delta-state="removed"],[data-delta-state="moved-from"]{stroke-dasharray:7 5!important}' +
       '[data-delta-state="moved-from"]{opacity:.42}' +
-      '[data-delta-state]:not([data-delta-state="same"]) .delta-node-marker,.delta-edge-marker[data-delta-state],.delta-boundary-marker[data-delta-state]{color:var(--delta)}' +
+      '[data-delta-state]:not([data-delta-state="same"]):not([data-delta-state="evidence-changed"]) .delta-node-marker,.delta-edge-marker[data-delta-state]:not([data-delta-state="evidence-changed"]),.delta-boundary-marker[data-delta-state]{color:var(--delta)}' +
+      '[data-delta-state="evidence-changed"] .delta-node-marker,.delta-edge-marker[data-delta-state="evidence-changed"]{color:#e6edf5}' +
       'text[data-delta-boundary-state="added"]{fill:#34d399!important}text[data-delta-boundary-state="removed"]{fill:#fb7185!important}text[data-delta-boundary-state="changed"]{fill:#fbbf24!important}text[data-delta-boundary-state="moved-from"]{fill:#7dd3fc!important;opacity:.55}' +
       '.delta-node-marker circle{fill:#071019;stroke:currentColor;stroke-width:1.5}.delta-node-marker text,.delta-edge-marker,.delta-boundary-marker{fill:currentColor;font:800 9px ui-monospace,SFMono-Regular,Menlo,monospace}';
     clone.insertBefore(style, clone.firstChild);
@@ -1235,21 +1261,62 @@ html[data-theme="dark"] body{background:#071019!important;background-image:none!
   return html.replace(/[ \t]+$/gm, '');
 }
 
-function readReviewMarkup(html, receipt, failures) {
-  const receiptNodes = [];
-  const rowNodes = [];
+function* markupNodes(html) {
   const pending = [parse(html)];
   while (pending.length) {
     const node = pending.pop();
-    if (node.attrs?.some(({ name, value }) => name === 'id' && value === 'archify-compare-receipt')) {
-      receiptNodes.push(node);
-    }
-    if (node.attrs?.some(({ name, value }) => name === 'class' && value.split(/[\t\n\f\r ]+/).includes('change-row'))) {
-      rowNodes.push(node);
-    }
+    yield node;
     const children = node.childNodes || [];
     for (let index = children.length - 1; index >= 0; index -= 1) pending.push(children[index]);
   }
+}
+
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+function nonFiniteGeometry(node) {
+  return node.namespaceURI === SVG_NAMESPACE && node.attrs.some(({ name, value }) =>
+    isNumericSvgAttribute(node.tagName.toLowerCase(), name.toLowerCase()) && hasNonFiniteSvgNumber(value));
+}
+
+function invalidSnapshotGeometry(frame) {
+  // Snapshot documents have their own UI, but their SVG geometry still matters.
+  const source = frame.attrs.find(attr => attr.name === 'srcdoc')?.value;
+  if (source) {
+    for (const node of markupNodes(source)) if (nonFiniteGeometry(node)) return true;
+  }
+  return false;
+}
+
+function hasClass(node, token) {
+  return node?.attrs?.some(({ name, value }) => name === 'class' && value.split(/[\t\n\f\r ]+/).includes(token));
+}
+
+function reviewCopy(node) {
+  if (node.nodeName !== '#text') return false;
+  const parent = node.parentNode;
+  // Snapshot titles, row labels and IDs, SVG content and the receipt are authored data.
+  if (parent.namespaceURI === SVG_NAMESPACE || ['script', 'style', 'title', 'iframe'].includes(parent.tagName)
+      || hasClass(parent, 'subtitle')) return false;
+  return !(['strong', 'code'].includes(parent.tagName) && hasClass(parent.parentNode, 'change-row'));
+}
+
+function readReviewMarkup(html, receipt, failures) {
+  const receiptNodes = [];
+  const rowNodes = [];
+  const risk = /\b(?:SAFE|LOW RISK|MERGEABLE|NO IMPACT|VERIFIED PR)\b/i;
+  let invalidGeometry = false;
+  let riskClaim = false;
+  for (const node of markupNodes(html)) {
+    if (node.attrs?.some(({ name, value }) => name === 'id' && value === 'archify-compare-receipt')) {
+      receiptNodes.push(node);
+    }
+    if (hasClass(node, 'change-row')) rowNodes.push(node);
+    invalidGeometry ||= node.tagName === 'iframe' ? invalidSnapshotGeometry(node) : nonFiniteGeometry(node);
+    riskClaim ||= reviewCopy(node) && risk.test(node.value);
+    riskClaim ||= node.namespaceURI !== SVG_NAMESPACE
+      && node.attrs?.some(({ name, value }) => (name === 'aria-label' || name === 'title') && risk.test(value));
+  }
+  if (riskClaim) failures.push('contains a forbidden risk or mergeability claim');
+  if (invalidGeometry) failures.push('contains non-finite output');
 
   const [embedded] = receiptNodes;
   if (receiptNodes.length !== 1 || embedded.tagName !== 'script'
@@ -1343,10 +1410,6 @@ export function validateArchitectureDeltaHtml(html, receipt) {
     const classifications = row.classifications.join(',');
     if (primary.some((tag) => tag.match(/\bdata-delta-classifications="([^"]*)"/)?.[1] !== classifications)) failures.push(`conflicting Delta classification ${row.key}`);
   }
-  // The escaped snapshot documents carry their own UI copy.
-  const deltaShell = html.replace(/<iframe\b[^>]*><\/iframe>/g, '');
-  if (/\b(?:SAFE|LOW RISK|MERGEABLE|NO IMPACT|VERIFIED PR)\b/i.test(deltaShell)) failures.push('contains a forbidden risk or mergeability claim');
-  if (/\b(?:NaN|Infinity)\b/.test(html)) failures.push('contains non-finite output');
   if (receipt.completeness !== 'complete') failures.push('receipt is not complete');
   if (failures.length) fail('delta/artifact-invalid', `Architecture Delta artifact failed validation: ${failures.join('; ')}.`, { failures });
   return { ok: true, checksPassed: 10, checkCount: 10 };

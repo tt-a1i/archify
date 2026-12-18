@@ -51,6 +51,27 @@ const releaseFlow = {
   ],
 };
 
+test('adjacent handoffs clear the first-column headers in both directions', () => {
+  const workflow = {
+    schema_version: 2, diagram_type: 'workflow', meta: { title: 'Access', output: 'access.html' },
+    lanes: ['Web', 'Library', 'Tooling'].map(id => ({ id, label: id })),
+    nodes: [
+      { id: 'edit', label: 'Edit', type: 'backend', lane: 'Web', col: 0 },
+      { id: 'login', label: 'Login', type: 'backend', lane: 'Library', col: 0 },
+      { id: 'key', label: 'Get a key', type: 'backend', lane: 'Tooling', col: 0 },
+    ],
+    edges: [{ from: 'login', to: 'edit', label: 'Editors' }, { from: 'login', to: 'key', label: 'Members' }],
+  };
+  const result = compile(workflow);
+  assert.ok(result.ok, JSON.stringify(result.diagnostics));
+  assert.equal(result.receipt.labels.length, 2);
+  for (const edge of result.receipt.edges) {
+    assert.equal(edge.points.length, 2);
+    assert.equal(edge.points[0][0], edge.points[1][0]);
+  }
+  assert.ok(result.receipt.viewBox[0] <= 820);
+});
+
 test('same-column inward bottom-to-top pins do not widen the canvas', () => {
   const pinned = compile(releaseFlow);
   const plain = compile(withoutSides(releaseFlow, ['ab', 'bc']));

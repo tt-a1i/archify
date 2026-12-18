@@ -652,7 +652,7 @@ function placementHints({ crossings = [], detours = [], crowdedSides = [] }) {
   for (const crossing of crossings) {
     const shared = crossing.sharedNode;
     if (!shared) {
-      hints.push(`${name(crossing.left)} crosses ${name(crossing.right)}: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.`);
+      hints.push(`${name(crossing.left)} crosses ${name(crossing.right)}. If the arrows are hard to follow, try moving a branch or return to an open lane across the main path.`);
       continue;
     }
     const leftNeighbour = other(crossing.left, shared);
@@ -660,19 +660,135 @@ function placementHints({ crossings = [], detours = [], crowdedSides = [] }) {
     const location = `${name(crossing.left)} and ${name(crossing.right)} cross next to ${shared}`;
     hints.push(leftNeighbour === rightNeighbour
       ? `${location}: trace both routes near ${shared} and check whether each has room for a separate approach.`
-      : `${location}: move node ${leftNeighbour} or ${rightNeighbour} so the two reach ${shared} from different sides (for example one level with it, one directly above or below it).`);
+      : `${location}. If the approaches are hard to distinguish, move node ${leftNeighbour} or ${rightNeighbour} so the two reach ${shared} from different sides.`);
   }
   for (const detour of detours) {
     if (detour.directCorridorBlockers?.length) continue;
-    hints.push(`${name(detour.relationship)} needs ${detour.bends} bends: move node ${detour.relationship.from} or ${detour.relationship.to} so they share a row or column with matching centers, or sit diagonally with a clear corner.`);
+    hints.push(`${name(detour.relationship)} needs ${detour.bends} bends. If the detour is confusing, move node ${detour.relationship.from} or ${detour.relationship.to} to align their centers on one row or column.`);
   }
   return [...new Set(hints)].slice(0, 8);
+}
+
+function gridReleaseAdvice(type, candidateBytes) {
+  if (type !== 'class' && type !== 'dataflow') return;
+  const candidate = parsedReceipt(candidateBytes);
+  const items = type === 'class' ? candidate?.types : candidate?.nodes;
+  if (!Array.isArray(items) || !items.some(item => Number.isFinite(item?.row)
+    || (type === 'class' && Number.isFinite(item?.col)))) return;
+  const edit = type === 'class'
+    ? 'If all cells are optional and no pos, canvas, route, side or label is pinned, remove types[].row and types[].col from every type together.'
+    : 'Remove optional nodes[].row values in the affected stages, including those crossed by a bypass. Keep each node in its stage.';
+  return `For an unclear path, try automatic placement on a copy. ${edit} Preserve user-fixed geometry and every relationship, member and source. Rerun finalize once and compare the routes.`;
+}
+
+function decimalParts(value) {
+  const [mantissa, expText = '0'] = String(value).split(/[eE]/);
+  const dot = mantissa.indexOf('.');
+  const digits = dot === -1 ? mantissa : mantissa.slice(0, dot) + mantissa.slice(dot + 1);
+  const frac = dot === -1 ? 0 : mantissa.length - dot - 1;
+  return { num: BigInt(digits), scale: frac - Number(expText) };
+}
+
+function addDecimal(a, b) {
+  const scale = Math.max(a.scale, b.scale);
+  return {
+    num: a.num * (10n ** BigInt(scale - a.scale)) + b.num * (10n ** BigInt(scale - b.scale)),
+    scale,
+  };
+}
+
+function isAtLeastQuarter(gapStart, gapEnd, parentStart, parentEnd) {
+  const parts = [gapStart, gapEnd, parentStart, parentEnd];
+  const scale = Math.max(...parts.map(p => p.scale));
+  const [gs, ge, ps, pe] = parts.map(p => p.num * (10n ** BigInt(scale - p.scale)));
+  return 4n * (ge - gs) >= pe - ps;
+}
+
+// Only completed direct children bound an internal gap. Incomplete children
+// extend as lower bounds from their start, so they trim or suppress later
+// unattributed intervals without fabricating an end.
+function largestWaterfallGap(candidate) {
+  if (!Array.isArray(candidate?.spans)) return;
+  const completed = new Map();
+  const incomplete = [];
+  for (const span of candidate.spans) {
+    if (!Number.isFinite(span?.start)) continue;
+    const { id, name, parent, start, end, duration } = span;
+    const hasEnd = Number.isFinite(end);
+    const hasDuration = !hasEnd && Number.isFinite(duration);
+    const stop = hasEnd ? end : (hasDuration ? start + duration : undefined);
+    const startDec = decimalParts(start);
+    if (Number.isFinite(stop) && stop >= start) {
+      const endDec = hasEnd ? decimalParts(end) : addDecimal(startDec, decimalParts(duration));
+      completed.set(id, {
+        id, name, parent, start, end: stop, startDec, endDec,
+        children: [], minIncompleteStart: Infinity, minIncompleteStartDec: null,
+      });
+    } else if (!Number.isFinite(stop)) {
+      incomplete.push({ parent, start, startDec });
+    }
+  }
+  for (const span of completed.values()) {
+    const parent = completed.get(span.parent);
+    if (!parent || parent.end <= parent.start) continue;
+    if (span.end === span.start) {
+      if (span.start >= parent.start && span.start <= parent.end) {
+        parent.children.push({ start: span.start, end: span.start, startDec: span.startDec, endDec: span.startDec });
+      }
+      continue;
+    }
+    const start = Math.max(parent.start, span.start);
+    const end = Math.min(parent.end, span.end);
+    if (end > start) {
+      parent.children.push({
+        start, end,
+        startDec: span.start >= parent.start ? span.startDec : parent.startDec,
+        endDec: span.end <= parent.end ? span.endDec : parent.endDec,
+      });
+    }
+  }
+  for (const span of incomplete) {
+    const parent = completed.get(span.parent);
+    if (!parent || parent.end <= parent.start || span.start >= parent.end) continue;
+    const start = Math.max(parent.start, span.start);
+    if (start < parent.minIncompleteStart) {
+      parent.minIncompleteStart = start;
+      parent.minIncompleteStartDec = span.start >= parent.start ? span.startDec : parent.startDec;
+    }
+  }
+
+  let largest;
+  for (const { id, name, start, end, startDec, endDec, children, minIncompleteStart, minIncompleteStartDec } of completed.values()) {
+    if (end <= start || children.length < 2) continue;
+    children.sort((a, b) => a.start - b.start || a.end - b.end);
+    const parentDuration = end - start;
+    let coveredUntil = children[0].end;
+    let coveredUntilDec = children[0].endDec;
+    for (let i = 1; i < children.length; i++) {
+      const child = children[i];
+      const gapEnd = Math.min(child.start, minIncompleteStart);
+      const gapEndDec = minIncompleteStart < child.start ? minIncompleteStartDec : child.startDec;
+      const duration = gapEnd - coveredUntil;
+      if (duration > 0 && isAtLeastQuarter(coveredUntilDec, gapEndDec, startDec, endDec)
+        && duration > (largest?.duration ?? 0)) {
+        largest = {
+          parentId: id, parentLabel: name, start: coveredUntil, end: gapEnd,
+          duration, parentDuration, unit: candidate.meta?.unit ?? 'ms', share: duration / parentDuration,
+        };
+      }
+      if (child.end > coveredUntil) {
+        coveredUntil = child.end;
+        coveredUntilDec = child.endDec;
+      }
+    }
+  }
+  return largest;
 }
 
 // Route failures call for a connected-scene repair; size and text failures do not.
 const ROUTE_DIAGNOSTIC = /^(clean-flow\/|composition\/(proper-crossing|ambiguous-corridor|border-run|container-border-run|excessive-route-detour|route-rhythm|arrowhead-collision))/;
 
-export function compactFinalizeReceipt(receipt) {
+export function compactFinalizeReceipt(receipt, { frozen = false, candidateBytes } = {}) {
   const gates = {};
   for (const stage of FINALIZE_STAGES) gates[stage] = receipt.stages?.[stage]?.status || 'not-run';
   const allDiagnostics = receipt.diagnostics || [];
@@ -796,17 +912,31 @@ export function compactFinalizeReceipt(receipt) {
     durationMs: receipt.durationMs,
     ...(receipt.browserCheck ? {browserCheck:receipt.browserCheck} : {}),
   };
-  const metrics = receipt.stages?.check?.receipt?.composition?.metrics;
-  const reviewSignals = Object.fromEntries([
-    'resolvedCrossovers', 'routesOverSuggestedBends', 'routesOverSuggestedStretch', 'coincidentCardinalityPorts',
-  ].filter((key) => Number.isFinite(metrics?.[key]) && metrics[key] > 0)
+  const { metrics, routeReview, leadingSpace, sequenceColumnSpace } = receipt.stages?.check?.receipt?.composition ?? {};
+  const routeMetrics = ['resolvedCrossovers', 'routesOverSuggestedBends', 'routesOverSuggestedStretch'];
+  const reviewSignals = Object.fromEntries([...routeMetrics, 'coincidentCardinalityPorts']
+    .filter((key) => Number.isFinite(metrics?.[key]) && metrics[key] > 0)
     .map((key) => [key, metrics[key]]));
   if (receipt.ok && Object.keys(reviewSignals).length) {
-    const routeReview = receipt.stages?.check?.receipt?.composition?.routeReview;
-    const hints = routeReview ? placementHints(routeReview) : [];
+    const { crossings = [], detours = [] } = routeReview ?? {};
     const cardinalityPorts = routeReview?.coincidentCardinalityPorts || [];
     // Modes without free node placement cannot act on node-move hints.
-    const advisoryOnly = Boolean(receipt.type) && receipt.type !== 'architecture';
+    const canMoveNodes = !frozen && (!receipt.type || receipt.type === 'architecture');
+    const hints = routeReview && canMoveNodes ? placementHints(routeReview) : [];
+    const gridAdvice = !frozen && routeMetrics.some(key => reviewSignals[key])
+      && gridReleaseAdvice(receipt.type, candidateBytes);
+    let repair;
+    if (frozen) {
+      repair = 'Trace these relationships at desktop size. Keep the frozen candidate unchanged and report any unclear paths.';
+    } else if (canMoveNodes) {
+      repair = 'Trace each path to its arrowhead at desktop size. Keep clear paths and user-fixed geometry. Only if a path is hard to follow in an editable draft, try one placement repair from references/architecture-layout-repair.md and rerun finalize.';
+    } else if (gridAdvice) {
+      repair = gridAdvice;
+    } else if (cardinalityPorts.length) {
+      repair = 'Trace the named relationships. If a free side has a clear route, set the named fromSide or toSide on one relationship to use it and check both ends. If that would tangle the routes, move the adjacent tables to open a clear corridor. Keep the relationships and cardinalities, then rerun finalize.';
+    } else {
+      repair = 'Advisory only: this mode places or routes these relationships itself. Report them; do not remove relationships or meaning to reduce crossings.';
+    }
     compact.visualReviewRecommendation = {
       action: 'inspect-route-readability',
       signals: reviewSignals,
@@ -815,24 +945,33 @@ export function compactFinalizeReceipt(receipt) {
         : 'Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.',
       ...(routeReview ? {
         affectedRoutes: {
-          crossings: routeReview.crossings.slice(0, 8),
-          detours: routeReview.detours.slice(0, 8),
+          crossings: crossings.slice(0, 8),
+          detours: detours.slice(0, 8),
           ...(cardinalityPorts.length ? {
             coincidentCardinalityPorts: cardinalityPorts.slice(0, 8).map((port) => ({ ...port, ends: port.ends.slice(0, 8) })),
           } : {}),
-          truncated: routeReview.crossings.length > 8 || routeReview.detours.length > 8
+          truncated: crossings.length > 8 || detours.length > 8
             || cardinalityPorts.length > 8 || cardinalityPorts.some(port => port.ends.length > 8),
         },
-        ...(hints.length && !advisoryOnly ? { hints } : {}),
-        repair: !advisoryOnly
-          ? 'Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit.'
-          : cardinalityPorts.length
-            ? 'Trace the named relationships. If a free side has a clear route, set the named fromSide or toSide on one relationship to use it and check both ends. If that would tangle the routes, move the adjacent tables to open a clear corridor. Keep the relationships and cardinalities, then rerun finalize.'
-            : 'Advisory only: this mode places or routes these relationships itself. Report them; do not remove relationships or meaning to reduce crossings.',
+        ...(hints.length ? { hints } : {}),
       } : {}),
+      ...(routeReview || gridAdvice ? { repair } : {}),
     };
   }
-  const leadingSpace = receipt.stages?.check?.receipt?.composition?.leadingSpace;
+  if (receipt.ok && receipt.type === 'waterfall') {
+    const gap = largestWaterfallGap(parsedReceipt(candidateBytes));
+    if (gap) {
+      const duration = Number(gap.duration.toPrecision(12));
+      const percent = (gap.share * 100).toFixed(2);
+      compact.timingReviewRecommendation = {
+        action: 'inspect-unattributed-time',
+        evidence: gap,
+        reason: `Direct children leave ${gap.start}–${gap.end} ${gap.unit} unattributed (${duration} ${gap.unit}, ${percent}% of ${gap.parentId}).`,
+        repair: 'Verify instrumentation or explain the unattributed time. Preserve measured spans. Do not infer idle time or hidden work.'
+          + (frozen ? ' Keep the frozen candidate unchanged.' : ''),
+      };
+    }
+  }
   if (receipt.ok && leadingSpace?.reviewSuggested === true) {
     compact.layoutReviewRecommendation = {
       action: 'inspect-leading-space',
@@ -841,7 +980,6 @@ export function compactFinalizeReceipt(receipt) {
       repair: 'Check whether that leading space is intentional. If not, reposition the connected scene nearer the canvas origin while retaining room for its actual boundaries, labels and return routes. Preserve all meaning and user-fixed geometry, then rerun finalize. No screenshot is required.',
     };
   }
-  const sequenceColumnSpace = receipt.stages?.check?.receipt?.composition?.sequenceColumnSpace;
   if (receipt.ok && receipt.type === 'sequence' && sequenceColumnSpace?.reviewSuggested === true) {
     compact.layoutReviewRecommendation = {
       action: 'inspect-sequence-width',
@@ -850,11 +988,15 @@ export function compactFinalizeReceipt(receipt) {
       repair: 'Check whether the explicit fixed column geometry is intentional. Only when changing that geometry is authorized, save the passing fixed candidate, set only meta.column_fit to "spread", and rerun the complete finalize once with --out-dir <folder>/width-review. If that attempt fails, restore the saved candidate and finalize it with --out-dir <folder>/width-restore; report the remaining suggestion instead of iterating. Preserve participant order, every message, its y position, labels, notes, sources and canvas dimensions. Retain intentional fixed layouts; report the suggestion instead of changing them automatically.',
     };
   }
-  if (!receipt.ok && receipt.status === 'fail' && receipt.failedStage === 'validate') {
+  if (frozen && compact.layoutReviewRecommendation) {
+    compact.layoutReviewRecommendation.repair = 'Check whether the unused space is intentional. Keep the frozen candidate unchanged and report any readability issue.';
+  }
+  if (!frozen && !receipt.ok && receipt.status === 'fail' && receipt.failedStage === 'validate'
+    && !allDiagnostics.some(entry => entry.code === 'input/read')) {
     compact.nextAction = {
       action: 'edit-in-place',
       candidate: receipt.specification?.path,
-      constraint: receipt.type === 'architecture' && (receipt.diagnostics || []).some((entry) => ROUTE_DIAGNOSTIC.test(entry.code || ''))
+      constraint: receipt.type === 'architecture' && allDiagnostics.some(entry => ROUTE_DIAGNOSTIC.test(entry.code || ''))
         ? 'Preserve all semantics and user-fixed geometry. Use references/architecture-layout-repair.md to choose a local repair or connected-scene reflow; edit the existing candidate.'
         : 'Preserve unaffected semantics and geometry; apply each diagnostic\'s supportedFixes, or the fix its message names, and do not replace the whole candidate.',
       then: 'finalize-once',
@@ -1084,7 +1226,7 @@ export async function runFinalize({
     evidence: { receipt: resolvedReceipt, summaryReceipt: resolvedSummary },
     visualReview: 'not-requested',
   };
-  const persistReceipts = () => {
+  const persistReceipts = (candidateBytes) => {
     if (type === 'explainer') receipt.diagnostics = (receipt.diagnostics || []).map(entry => {
       if (entry.code?.startsWith('finalize/')) return entry;
       const location=preparedExplainer?.sourceMap?.[entry.subject?.path] || {};
@@ -1097,7 +1239,9 @@ export async function runFinalize({
       if (current.status !== 'match') throw receiptWriteError(file, current);
     }
     receiptCapture = writeJsonAtomic(resolvedReceipt, receipt, receiptCapture, assertReceiptPaths);
-    summaryCapture = writeJsonAtomic(resolvedSummary, compactFinalizeReceipt(receipt), summaryCapture, assertReceiptPaths);
+    const summary = compactFinalizeReceipt(receipt, { frozen: Boolean(candidateSha256), candidateBytes });
+    summaryCapture = writeJsonAtomic(resolvedSummary, summary, summaryCapture, assertReceiptPaths);
+    return summary;
   };
   persistReceipts();
   if (prepareCandidate) {
@@ -1119,8 +1263,8 @@ export async function runFinalize({
       receipt.artifact = identity(resolvedOutput);
       receipt.finishedAt = new Date().toISOString();
       receipt.durationMs = durationMs(started);
-      persistReceipts();
-      return { exitCode: 1, receipt, summary: compactFinalizeReceipt(receipt) };
+      const summary = persistReceipts();
+      return { exitCode: 1, receipt, summary };
     }
   }
   const expectedExplainer = preparedExplainer && explainerDeliveryEvidence(preparedExplainer);
@@ -1341,7 +1485,7 @@ export async function runFinalize({
         }
         persistReceipts();
       }
-      if (attempt === 0 && exitCode !== 0 && receipt.failedStage === 'validate') {
+      if (!candidateSha256 && attempt === 0 && exitCode !== 0 && receipt.failedStage === 'validate') {
         repair = repairSourceRanges(resolvedInput, receipt.diagnostics, specification, specificationCapture);
         if (repair) {
           specification = { path: resolvedInput, sha256: sha256(repair.capture.bytes), bytes: repair.capture.bytes.byteLength };
@@ -1430,8 +1574,8 @@ export async function runFinalize({
     receipt.finishedAt = new Date().toISOString();
     receipt.durationMs = durationMs(started);
     receipt.update = await updateCheck;
-    persistReceipts();
-    return { exitCode, receipt, summary: compactFinalizeReceipt(receipt) };
+    const summary = persistReceipts(finalizedCandidate?.bytes);
+    return { exitCode, receipt, summary };
   } catch (error) {
     restoreRepair();
     if (repair) error.finalizeEvidence = { ...error.finalizeEvidence, autoRepair: receipt.autoRepair };

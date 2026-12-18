@@ -1,7 +1,12 @@
+import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { esc, renderDefinitions, textUnits } from '../shared/utils.mjs';
-import { loadDiagram, writeDiagram } from '../shared/cli.mjs';
+import { measureGlyphs } from '../shared/glyph-fit.mjs';
+import { identifierLines } from '../shared/wrapped-lines.mjs';
+import { loadDiagram, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
+import { bestComposition, compositionCost } from '../shared/composition-choice.mjs';
+import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import {
   animateAttr,
   focusEdgeAttrs,
@@ -10,25 +15,41 @@ import {
   svgAccessibleText,
   svgRootAttrs,
 } from '../shared/svg-semantics.mjs';
-import { throwDiagnosticError, throwDiagnosticProblems } from '../shared/diagnostics.mjs';
+import { throwDiagnosticError, throwDiagnosticProblems, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { legendFootprint, measureLegend, renderLegend as renderResolvedLegend } from '../shared/legend.mjs';
 import { nodeTextFit } from '../shared/text-fit.mjs';
-import { meetsDesktopReadabilityFloor, MIN_PROJECTED_NODE_TEXT_PX, predictedFixedWidthOverflow, projectedNodeTextPx } from '../shared/desktop-readability.mjs';
+import { DESKTOP_FIXED_VERTICAL_CHROME_PX, DESKTOP_READABILITY_VIEWPORT, meetsDesktopReadabilityFloor,
+  MIN_PROJECTED_NODE_TEXT_PX, predictedFixedWidthOverflow, projectedNodeTextPx } from '../shared/desktop-readability.mjs';
 import { translateMessage as i18nText } from '../shared/i18n.mjs';
 import { changeEdgeAttrs, changeLegendEntries, changeNodeAttrs, changeReviewFor, isChangeMarked, nodeChangeBadgePos, renderChangeBadge, renderChangeLegendSwatch } from '../shared/change-marks.mjs';
-import { asArray, roundedPath, routePointsValue } from '../shared/geometry.mjs';
+import { asArray, polylineSegments, rectsOverlap, routePointsValue, segmentIntersectsRect } from '../shared/geometry.mjs';
+import { CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS, connectorJunctions, connectorPath, renderConnectorJunctions } from '../shared/connector-style.mjs';
 
 import { sameEntry } from '../shared/path-semantics.mjs';
 import { addReferenceBundles, addVerifiedSceneRepair, applyRepairChanges, parentCandidates,
   referenceProbe, referenceSceneSize } from '../shared/reference-repair.mjs';
 
 let graphemeSegmenter;
+const MAX_COMPARISON_NODES = 48;
+
+function clearBranches({ nodes, edges }) {
+  return !nodes.some((node, i) => nodes.slice(i + 1).some(other => rectsOverlap(node, other)))
+    && edges.every(({ from, to, points }) => polylineSegments(points).every(segment =>
+      nodes.every(node => node.id === from || node.id === to || !segmentIntersectsRect(segment, node))));
+}
+
+function checkTree(tree, { template, sourceEvidence }, svg) {
+  return checkRenderOutputHtml(template ? renderDiagramHtml({
+    template, diagramType: 'tree', diagram: tree, meta: tree.meta, cards: tree.cards, sourceEvidence, svg,
+  }) : svg);
+}
 
 export function compileTree(tree, {
-  template, sourceEvidence, qualityProfile = tree.meta?.quality_profile, discoverFixes = true, stackLeafPairs = false,
+  template, sourceEvidence, qualityProfile = tree.meta?.quality_profile, discoverFixes = true,
+  stackLeafPairs = false, splitLeafRun, measureText = textUnits,
 } = {}) {
   const verifyReference = referenceProbe(tree, 'nodes', compileTree,
-    { template, sourceEvidence, qualityProfile, discoverFixes });
+    { template, sourceEvidence, qualityProfile, discoverFixes, measureText });
   const locale = tree.meta.locale;
   const direction = tree.layout?.direction === 'right' ? 'right' : 'down';
   const down = direction === 'down';
@@ -181,27 +202,32 @@ export function compileTree(tree, {
     return tokens.length ? tokens : [String(text)];
   }
 
+  const lineLimit = (font, maxWidth) => Math.max(4, maxWidth / (font * ADVANCE));
+
   function wrapText(text, font, maxWidth) {
-    const limit = Math.max(4, Math.floor(maxWidth / (font * ADVANCE)));
-    if (textUnits(text) <= limit) return [text];
-    const tokens = tokenizeTreeLabel(text);
+    const limit = lineLimit(font, maxWidth);
+    if (measureText(text) <= limit) return [text];
+    // Prefer whole words (including file extensions). Only open up path
+    // separators when the token cannot fit on a line of its own.
+    const tokens = tokenizeTreeLabel(text).flatMap(token => measureText(token.trimEnd()) <= limit
+      ? [token] : token.split(/(?<=[/.·])(?=\S)/u));
     const lines = [];
     let current = '';
     for (const token of tokens) {
-      if (textUnits((current + token).trimEnd()) <= limit) {
+      if (measureText((current + token).trimEnd()) <= limit) {
         current += token;
         continue;
       }
       if (current.trim()) lines.push(current.trimEnd());
       current = token.trimStart();
       const trimmed = current.trimEnd();
-      if (textUnits(trimmed) > limit) {
+      if (measureText(trimmed) > limit) {
         const trailing = current.slice(trimmed.length);
         graphemeSegmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' });
         let piece = '';
         let pieceUnits = 0;
         for (const { segment } of graphemeSegmenter.segment(trimmed)) {
-          const segUnits = textUnits(segment);
+          const segUnits = measureText(segment);
           if (piece && pieceUnits + segUnits > limit) {
             lines.push(piece);
             piece = segment;
@@ -250,7 +276,10 @@ export function compileTree(tree, {
         if (purePair) hasPureLeafPair = true;
         else if (allowMixedLeafPairs) hasMixedLeafPair = true;
       }
-      if (down && run.length >= stackMinimum) groups.push({ stack: run });
+      if (down && splitLeafRun && run[0] === splitLeafRun) {
+        const middle = Math.ceil(run.length / 2);
+        groups.push({ stack: run.slice(0, middle) }, { stack: run.slice(middle) });
+      } else if (down && run.length >= stackMinimum) groups.push({ stack: run });
       else for (const child of run) groups.push({ single: child });
       run = [];
     };
@@ -291,14 +320,14 @@ export function compileTree(tree, {
     // Text wraps between words, never inside one: the longest single word may
     // widen a node past nodeMaxW (up to half again), and only a word longer
     // than that is split.
-    const longestWord = Math.max(...String(node.label).split(/\s+/).map((word) => textUnits(word) * labelAdvance));
+    const longestWord = Math.max(...String(node.label).split(/\s+/).map((word) => measureText(word) * labelAdvance));
     const floor = Math.max(layout.nodeW, changeMinW, Math.ceil(longestWord + layout.padX * 2 + 2));
     const cap = Math.ceil(Math.min(layout.nodeMaxW * 1.5, Math.max(floor, layout.nodeMaxW)));
     const linesAt = (width) => ({
       label: wrapText(node.label, labelFont * 1.06, width - layout.padX * 2),
       sublabel: node.sublabel ? wrapText(node.sublabel, layout.sublabelFont, width - layout.padX * 2) : [],
     });
-    const natural = Math.ceil(Math.max(textUnits(node.label) * labelAdvance, node.sublabel ? textUnits(node.sublabel) * layout.sublabelFont * ADVANCE : 0) + layout.padX * 2 + 2);
+    const natural = Math.ceil(Math.max(measureText(node.label) * labelAdvance, node.sublabel ? measureText(node.sublabel) * layout.sublabelFont * ADVANCE : 0) + layout.padX * 2 + 2);
     // A stacked list shares one width anyway, so its entries are not balanced.
     let width = Math.min(cap, Math.max(floor, natural));
     const target = linesAt(width);
@@ -342,6 +371,25 @@ export function compileTree(tree, {
   for (const [id, node] of measured) {
     if (node.stacked) continue;
     measured.set(id, down ? { ...node, height: bandSize[node.depth] } : { ...node, width: bandSize[node.depth] });
+  }
+
+  function balanceLines(text, lines, limit) {
+    if (lines.length < 2 || !/\s/u.test(text)) return lines;
+    // Keep the allocated line count. A wider shared column may otherwise
+    // collapse a caption into a single long line or split a file extension.
+    const balanced = identifierLines(text, Math.min(limit, textUnits(text) - 1), lines.length)
+      .map(line => line.trim());
+    if (balanced.length !== lines.length || balanced.some(line => !line || measureText(line) > limit)) return lines;
+    if (balanced.join(' ') === text && lines.join(' ') !== text) return balanced;
+    const longest = parts => Math.max(...parts.map(measureText));
+    return longest(balanced) < longest(lines) ? balanced : lines;
+  }
+
+  // Shared columns and stacks may now have room to keep a token together.
+  for (const node of measured.values()) {
+    const available = node.width - layout.padX * 2;
+    node.labelLines = balanceLines(node.label, node.labelLines, lineLimit(node.labelFont * 1.06, available));
+    node.sublabelLines = balanceLines(node.sublabel, node.sublabelLines, lineLimit(layout.sublabelFont, available));
   }
 
   const groupSpan = (group) => (group.stack ? group.indent + group.width : span.get(group.single));
@@ -486,7 +534,6 @@ export function compileTree(tree, {
     const initial = placeTree(down ? layout.gapY : layout.gapX, fixedViewBox, compactRows);
     if (down || fixedViewBox || tree.layout?.gapX !== undefined || maxDepth === 0) return initial;
 
-    const minimumFont = Math.min(...initial.all.map((node) => node.sublabelLines.length ? layout.sublabelFont : node.labelFont));
     if (meetsDesktopReadabilityFloor(initial.viewBox, minimumFont, READER_MIN_TEXT)) return initial;
     // Leave enough room for the toggle and elbow. Recheck the aspect ratio at
     // each gap because narrowing can switch the canvas to the legacy budget.
@@ -497,41 +544,68 @@ export function compileTree(tree, {
     return initial;
   }
 
+  const minimumFont = Math.min(...[...measured.values()].map(node => node.sublabelLines.length ? layout.sublabelFont : node.labelFont));
   const { depthGap, bandStart, placed, all, contentBottom, viewBox } = chooseTreePlacement(tree.meta?.viewBox);
+  const readable = meetsDesktopReadabilityFloor(viewBox, minimumFont, READER_MIN_TEXT);
 
-  if (qualityProfile === 'showcase' && !stackLeafPairs && down && !authoredCanvas
-    && !Object.keys(tree.layout ?? {}).some(key => key !== 'direction')) {
-    const minimumFont = Math.min(...all.map(node => node.sublabelLines.length ? layout.sublabelFont : node.labelFont));
-    if (!meetsDesktopReadabilityFloor(viewBox, minimumFont, READER_MIN_TEXT)) {
-      const legend = legendFootprint(legendEntries, { width: Infinity, fontSize: 11 });
-      function readable(candidate) {
-        const { viewBox: frame } = candidate.buildLayoutReport();
-        return frame[0] < viewBox[0]
-          && meetsDesktopReadabilityFloor(frame, minimumFont, READER_MIN_TEXT)
-          && legend.minWidth <= frame[0] - 2 * layout.margin;
-      }
+  const automaticDown = qualityProfile === 'showcase' && down && !authoredCanvas && !stackLeafPairs && !splitLeafRun
+    && !Object.keys(tree.layout ?? {}).some(key => key !== 'direction');
+  function balancedLeafStacks() {
+    const chrome = Object.values(DESKTOP_FIXED_VERTICAL_CHROME_PX).reduce((sum, px) => sum + px, 0);
+    if (all.length > MAX_COMPARISON_NODES || viewBox[1] * READER_MIN_TEXT / minimumFont <= DESKTOP_READABILITY_VIEWPORT.height - chrome) return;
+    // Only the stack reaching the bottom can shorten this drawing. Try it
+    // once, preserving two contiguous lists of at least three siblings each.
+    const last = all.reduce((a, b) => a.y + a.height >= b.y + b.height ? a : b);
+    const group = stackOf.get(last.id);
+    if (!group || group.stack.length < 6) return;
+    try {
+      return withIsolatedDiagnosticRecording(() => {
+        const candidate = compileTree(tree, { template, sourceEvidence, qualityProfile, measureText,
+          discoverFixes: false, splitLeafRun: group.stack[0] });
+        const report = candidate.buildLayoutReport();
+        const [width, height] = report.viewBox;
+        if (!candidate.readable || height + group.rowH > viewBox[1]
+            || projectedNodeTextPx(minimumFont, width) < MIN_PROJECTED_NODE_TEXT_PX || !clearBranches(report)) return;
+        const checked = checkTree(tree, { template, sourceEvidence }, candidate.renderSvg());
+        if (checked.ok && !checked.composition.issues.length) return candidate;
+      });
+    } catch (error) {
+      if (!error.archifyDiagnostics?.length) throw error;
+    }
+  }
+  if (automaticDown && readable) {
+    const balanced = balancedLeafStacks();
+    if (balanced) return balanced;
+  }
+  if (automaticDown && !readable) {
+    const legend = legendFootprint(legendEntries, { width: Infinity, fontSize: 11 });
+    function fitsNarrower(candidate) {
+      const { viewBox: frame } = candidate.buildLayoutReport();
+      return frame[0] < viewBox[0]
+        && meetsDesktopReadabilityFloor(frame, minimumFont, READER_MIN_TEXT)
+        && legend.minWidth <= frame[0] - 2 * layout.margin;
+    }
 
-      // Compact leaf-only pairs first so trees that already fit keep their
-      // wide-layout aspect ratio; stack mixed pairs only if still unreadable.
-      if (hasPureLeafPair) {
-        const candidate = compileTree(tree, { template, sourceEvidence, qualityProfile, discoverFixes, stackLeafPairs: true });
-        if (readable(candidate)) return candidate;
-      }
-      if (hasMixedLeafPair) {
-        const candidate = compileTree(tree, { template, sourceEvidence, qualityProfile, discoverFixes, stackLeafPairs: 'mixed' });
-        if (readable(candidate)) return candidate;
-      }
+    // Compact leaf-only pairs first so trees that already fit keep their
+    // wide-layout aspect ratio; stack mixed pairs only if still unreadable.
+    if (hasPureLeafPair) {
+      const candidate = compileTree(tree, { template, sourceEvidence, qualityProfile, discoverFixes, measureText, stackLeafPairs: true });
+      if (fitsNarrower(candidate)) return candidate;
+    }
+    if (hasMixedLeafPair) {
+      const candidate = compileTree(tree, { template, sourceEvidence, qualityProfile, discoverFixes, measureText, stackLeafPairs: 'mixed' });
+      if (fitsNarrower(candidate)) return candidate;
+    }
 
-      // A fan of wide subtrees may have no more leaf lists to compact. An
-      // automatic tree can use the same hierarchy as a scrollable outline.
-      if (tree.layout?.direction === undefined) {
-        try {
-          const candidate = compileTree({ ...tree, layout: { direction: 'right' } },
-            { template, sourceEvidence, qualityProfile, discoverFixes });
-          if (readable(candidate)) return candidate;
-        } catch {
-          // A failed optional placement leaves the original layout in place.
-        }
+    // A fan of wide subtrees may have no more leaf lists to compact. An
+    // automatic tree can use the same hierarchy as a scrollable outline.
+    if (tree.layout?.direction === undefined) {
+      try {
+        const candidate = compileTree({ ...tree, layout: { direction: 'right' } },
+          { template, sourceEvidence, qualityProfile, discoverFixes, measureText });
+        if (fitsNarrower(candidate)) return candidate;
+      } catch {
+        // A failed optional placement leaves the original layout in place.
       }
     }
   }
@@ -548,36 +622,39 @@ export function compileTree(tree, {
   // the midpoint of the generation gap, and into the child. Siblings share the
   // stem and the crossbar, which is how a containment tree is read. A stacked
   // child is reached along its run's spine and enters from the left.
+  // Round-off can put the centre of the child just off the parent's.
+  // Align the entire stem (including the toggle) with that child's centre.
+  const stemX = new Map();
+  if (down) for (const { from, to } of edges) {
+    const parent = placed.get(from);
+    const child = placed.get(to);
+    if (child.stacked) continue;
+    const x = child.x + child.width / 2;
+    if (Math.abs(parent.x + parent.width / 2 - x) < 2) stemX.set(from, x);
+  }
   function edgeStart(parent) {
     if (!down) return [parent.x + parent.width, parent.y + parent.height / 2];
-    return [parent.toggleAt ?? parent.x + parent.width / 2, parent.y + parent.height];
+    return [parent.toggleAt ?? stemX.get(parent.id) ?? parent.x + parent.width / 2, parent.y + parent.height];
   }
   function edgePoints(parent, child) {
     const start = edgeStart(parent);
     if (down && child.stacked) {
       const spine = stackOf.get(child.id).spine;
       const end = [child.x, child.y + child.height / 2];
-      if (parent.toggleAt !== null) return [start, [spine, end[1]], end];
+      if (parent.toggleAt !== null) return [start, [start[0], end[1]], end];
       const midY = bandStart[child.depth] - depthGap / 2;
       return [start, [start[0], midY], [spine, midY], [spine, end[1]], end];
     }
     if (down) {
       const end = [child.x + child.width / 2, child.y];
       const midY = bandStart[child.depth] - depthGap / 2;
-      // Rounded parent/child centres can differ by ~1px and draw a useless
-      // elbow. Snap near-aligned stems to a shared x so they stay straight.
-      if (Math.abs(start[0] - end[0]) < 2) {
-        const x = Math.round((start[0] + end[0]) / 2);
-        return [[x, start[1]], [x, end[1]]];
-      }
+      if (start[0] === end[0]) return [start, end];
       return [start, [start[0], midY], [end[0], midY], end];
     }
     const end = [child.x, child.y + child.height / 2];
     const midX = bandStart[child.depth] - depthGap / 2;
-    if (Math.abs(start[1] - end[1]) < 2) {
-      const y = Math.round((start[1] + end[1]) / 2);
-      return [[start[0], y], [end[0], y]];
-    }
+    // Rounding just the straight branch would cut across the crossbar.
+    if (Math.abs(start[1] - end[1]) < 2) return [start, [end[0], start[1]]];
     return [start, [midX, start[1]], [midX, end[1]], end];
   }
 
@@ -620,7 +697,6 @@ export function compileTree(tree, {
       const fitsResize = candidate.every(Number.isFinite)
         && all.every(node => fitsCanvas(node, candidate))
         && measureLegend(legendEntries, { ...legendLayout(candidate), unfit: 'hide' }) !== null;
-      const minimumFont = Math.min(...all.map((node) => node.sublabelLines.length ? layout.sublabelFont : node.labelFont));
       const showcase = qualityProfile === 'showcase';
       const fixes = fitsResize && (!showcase || (projectedNodeTextPx(minimumFont, newWidth) >= MIN_PROJECTED_NODE_TEXT_PX
         && !predictedFixedWidthOverflow({ viewBoxWidth: newWidth, viewBoxHeight: newHeight })))
@@ -644,7 +720,7 @@ export function compileTree(tree, {
       }];
       if (discoverFixes) {
         const probe = referenceProbe(tree, 'nodes', compileTree, {
-          template, sourceEvidence, qualityProfile, discoverFixes, hasVisibleLegend: legendEntries.length > 0,
+          template, sourceEvidence, qualityProfile, discoverFixes, measureText, hasVisibleLegend: legendEntries.length > 0,
         });
         const resize = [{ op: 'replace', path: '/meta/viewBox', value: candidate }];
         const remove = [{ op: 'remove', path: '/meta/viewBox' }];
@@ -688,6 +764,12 @@ export function compileTree(tree, {
     }(id));
   });
   const hueClass = (id) => (hueOf.has(id) ? `tree-hue-${hueOf.get(id)}` : 'tree-hue-root');
+  const edgePaint = new Map(edges.map((edge) => [edge.to, edge.from === authoredRoot.id
+    ? 'tree-edge-trunk'
+    : `tree-edge-hued ${hueClass(edge.to)}`]));
+  const junctionPaint = new Map(edges.map((edge) => [edge.to, edge.from === authoredRoot.id
+    ? 'tree-junction-trunk'
+    : `tree-junction-hued ${hueClass(edge.to)}`]));
 
   function renderNode(node) {
     const leaf = !childrenOf.get(node.id).length;
@@ -757,18 +839,52 @@ export function compileTree(tree, {
         </g>`.replace(/[ \t]+$/gm, '');
   }
 
+  const TREE_CONNECTOR_CLAMP = { segment: CONNECTOR_CORNER_CLAMP.segment };
+
   function renderEdge(edge) {
-    // Links out of the root share one trunk, so they stay neutral; inside a
-    // subtree every link shares its branch's hue.
-    const hued = edge.from !== authoredRoot.id;
-    const d = roundedPath(edge.points, 10);
-    return `        <path ${focusEdgeAttrs(edge.from, edge.to, undefined, edge.index)}${changeEdgeAttrs(changeReview, edge)}${treeAttrs(edge.to)} data-composition-points="${routePointsValue(edge.points)}" d="${d}" class="a-default tree-edge${hued ? ` tree-edge-hued ${hueClass(edge.to)}` : ' tree-edge-trunk'}"${animateAttr(tree.meta, 'edge', placed.get(edge.to).depth)} stroke-width="${hued ? 1.5 : 1.8}"/>`;
+    const subtreeLink = edge.from !== authoredRoot.id;
+    const d = connectorPath(edge.points, CONNECTOR_CORNER_RADIUS, TREE_CONNECTOR_CLAMP);
+    return `        <path ${focusEdgeAttrs(edge.from, edge.to, undefined, edge.index)}${changeEdgeAttrs(changeReview, edge)}${treeAttrs(edge.to)} data-composition-points="${routePointsValue(edge.points)}" d="${d}" class="a-default tree-edge ${edgePaint.get(edge.to)}"${animateAttr(tree.meta, 'edge', placed.get(edge.to).depth)} stroke-width="${subtreeLink ? 1.5 : 1.8}"/>`;
+  }
+
+  function isStackedLeafJunction(members) {
+    return members.length > 0 && members.every((edge) => placed.get(edge.to)?.stacked === true);
+  }
+
+  function renderJunctions() {
+    const edgeByKey = new Map(edges.map((edge) => [String(edge.index), edge]));
+    const siblingsByParent = new Map();
+    for (const edge of edges) {
+      if (!siblingsByParent.has(edge.from)) siblingsByParent.set(edge.from, []);
+      siblingsByParent.get(edge.from).push(edge);
+    }
+    // A parent whose children are one stacked leaf list draws no branch dots,
+    // so skip junction discovery for it instead of filtering afterwards.
+    // Mixed groups keep their stacked edges for junctions they share.
+    const junctionEdges = edges.filter((edge) => !isStackedLeafJunction(siblingsByParent.get(edge.from)));
+    const painted = connectorJunctions(junctionEdges.map((edge) => ({
+      key: String(edge.index),
+      points: edge.points,
+      tone: 'default',
+      clamp: TREE_CONNECTOR_CLAMP,
+    }))).flatMap((junction) => {
+      const members = [...junction.keys].map((key) => edgeByKey.get(String(key)));
+      if (isStackedLeafJunction(members)) return [];
+      const names = members.map((edge) => junctionPaint.get(edge.to));
+      const className = names.length && names.every((name) => name && name === names[0]) ? names[0] : 'tree-junction-trunk';
+      const chains = members.map((edge) => ancestorsOf(edge.to));
+      const shared = (chains[0] ?? []).filter((id) => chains.every((chain) => chain.includes(id)));
+      const attrs = shared.length ? `data-tree-ancestors="${esc(shared.join(' '))}"` : '';
+      return [{ ...junction, className, ...(attrs ? { attrs } : {}) }];
+    });
+    return renderConnectorJunctions(painted);
   }
 
   function renderSvg() {
+    const junctions = renderJunctions();
     const readerFit = authoredCanvas ? '' : ` data-reader-fit="intrinsic-height" data-reader-min-text="${READER_MIN_TEXT}"`;
     const expandAll = esc(i18nText(locale, 'tree.expandAll'));
-    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(tree.meta, qualityProfile, process.env.ARCHIFY_QUALITY_PROFILE)} data-tree-ui="" data-tree-direction="${direction}"${readerFit}>
+    return `      <svg viewBox="0 0 ${viewBox[0]} ${viewBox[1]}" ${svgRootAttrs(tree.meta, qualityProfile, rendererEnv().ARCHIFY_QUALITY_PROFILE)} data-tree-ui="" data-tree-direction="${direction}"${readerFit}>
 ${svgAccessibleText(tree.meta, 'tree')}
 ${renderDefinitions()}
         <style>
@@ -778,6 +894,8 @@ ${['root', ...SUBTREE_HUES].map((hue) => hue === 'root'
           svg[data-tree-ui] .tree-edge { stroke-linejoin: round; stroke-linecap: round; }
           svg[data-tree-ui] .tree-edge-trunk { stroke: color-mix(in srgb, var(--text) 18%, var(--arrow)); }
           svg[data-tree-ui] .tree-edge-hued { stroke: color-mix(in srgb, var(--tree-hue) 42%, var(--arrow)); }
+          svg[data-tree-ui] [data-connector-junction].tree-junction-trunk { fill: color-mix(in srgb, var(--text) 18%, var(--arrow)); }
+          svg[data-tree-ui] [data-connector-junction].tree-junction-hued { fill: color-mix(in srgb, var(--tree-hue) 42%, var(--arrow)); }
           svg[data-tree-ui] .tree-root { fill: var(--text); stroke: none; }
           svg[data-tree-ui] [data-tree-depth="0"] .tree-label { fill: var(--mask); }
           svg[data-tree-ui] [data-tree-depth="0"] .tree-sublabel { fill: var(--mask); opacity: 0.68; }
@@ -827,7 +945,7 @@ ${['root', ...SUBTREE_HUES].map((hue) => hue === 'root'
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Containment links -->
-${edges.map(renderEdge).join('\n')}
+${edges.map(renderEdge).join('\n')}${junctions ? `\n${junctions}` : ''}
 
         <!-- Nodes -->
 ${all.map(renderNode).join('\n')}
@@ -843,27 +961,80 @@ ${all.map(renderToggle).filter(Boolean).join('\n')}
       </svg>`;
   }
 
-  return { renderSvg, buildLayoutReport, hasVisibleLegend: legendEntries.length > 0 && tree.meta?.legend?.mode !== 'hidden' };
+  return { renderSvg, buildLayoutReport, readable, hasVisibleLegend: legendEntries.length > 0 && tree.meta?.legend?.mode !== 'hidden' };
 }
 
-if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
-  const layoutJsonMode = process.argv.includes('--layout-json');
-  const cliArgs = process.argv.filter((arg) => arg !== '--layout-json');
-  const { diagram: tree, template, outPath, sourceEvidence } = loadDiagram({
+// Compare the normal downward layout with two outlines only for fully
+// automatic Showcase trees. Use the same winning scene for HTML and JSON.
+function chooseTreeLayout(tree, options) {
+  const initial = compileTree(tree, options);
+  if (options.qualityProfile !== 'showcase' || rendererEnv().ARCHIFY_AUTOMATIC_REFLOW !== '1'
+      || tree.meta.viewBox || Object.keys(tree.layout ?? {}).length || tree.nodes.length > MAX_COMPARISON_NODES) return initial;
+  const passing = [];
+  for (const layout of [null, { direction: 'right' }, { direction: 'right', gapX: 32, gapY: 14 }]) {
+    try {
+      withIsolatedDiagnosticRecording(() => {
+        const scene = layout ? compileTree({ ...tree, layout }, options) : initial;
+        if (!scene.readable) return;
+        const svg = scene.renderSvg();
+        const checked = checkTree(tree, options, svg);
+        if (!checked.ok || checked.composition.issues.length) return;
+        const cost = compositionCost(svg, tree, checked.composition.metrics, { layout: scene.buildLayoutReport() });
+        passing.push({ scene, ...cost });
+      });
+    } catch (error) {
+      if (!error.archifyDiagnostics?.length) throw error;
+    }
+  }
+  return bestComposition(passing)?.scene ?? initial;
+}
+
+// Both inline and standalone delivery enter here. Retry only the layout,
+// before publishing anything, and keep the original diagnostic if Chrome
+// is unavailable or the measured labels still do not fit.
+async function compileForDelivery(tree, options) {
+  let initial, overflow;
+  try {
+    initial = chooseTreeLayout(tree, options);
+    if (initial.readable || tree.meta.viewBox || options.qualityProfile !== 'showcase') return initial;
+  } catch (error) {
+    if (error.archifyDiagnostics?.[0]?.code !== 'tree/canvas-overflow') throw error;
+    overflow = error;
+  }
+  const labels = tree.nodes.flatMap(node => [node.label, node.sublabel]);
+  const measureText = await measureGlyphs(labels, options.template, rendererEnv()).catch(() => null);
+  if (measureText) {
+    try {
+      const measured = withIsolatedDiagnosticRecording(() => chooseTreeLayout(tree, { ...options, measureText }));
+      if (overflow || measured.readable) return measured;
+    } catch (error) {
+      if (!error.archifyDiagnostics?.length) throw error;
+    }
+  }
+  if (overflow) throw overflow;
+  return initial;
+}
+
+export async function renderFile() {
+  const runtime = rendererContext() ?? process;
+  const layoutJsonMode = runtime.argv.includes('--layout-json');
+  const cliArgs = runtime.argv.filter((arg) => arg !== '--layout-json');
+  const { diagram: tree, template, outPath, sourceEvidence, sourceWarnings } = loadDiagram({
     rendererDir: path.dirname(fileURLToPath(import.meta.url)),
     diagramType: 'tree',
     defaultExample: 'payment-platform.tree.json',
     argv: cliArgs,
   });
-  const { renderSvg, buildLayoutReport } = compileTree(tree, {
-    template, sourceEvidence, qualityProfile: process.env.ARCHIFY_QUALITY_PROFILE || tree.meta?.quality_profile,
+  const { renderSvg, buildLayoutReport } = await compileForDelivery(tree, {
+    template, sourceEvidence, qualityProfile: rendererEnv().ARCHIFY_QUALITY_PROFILE || tree.meta?.quality_profile,
   });
   if (layoutJsonMode) {
     // No process.exit() here: let the write drain first, since exit would
     // discard the part of the report still buffered for a pipe.
-    process.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
+    runtime.stdout.write(`${JSON.stringify(buildLayoutReport(), null, 2)}\n`);
   } else {
     writeDiagram({
+      warnings: sourceWarnings,
       outPath,
       template,
       diagramType: 'tree',
@@ -871,7 +1042,12 @@ if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match
       svg: renderSvg(),
       cards: tree.cards,
       sourceEvidence,
+      diagram: tree,
       layoutReport: buildLayoutReport,
     });
   }
+}
+
+if (sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
+  await renderFile();
 }
