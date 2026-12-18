@@ -590,6 +590,127 @@ test('failure drops stay between their rows when three outcomes return to the sa
   }
 });
 
+function assertPortSpacing(edges, id) {
+  const ports = edges.filter(e => e.from === id || e.to === id)
+    .map(e => e.from === id ? e.points[0] : e.points.at(-1));
+  assert.ok(ports.length > 1, id);
+  for (const [i, [x, y]] of ports.entries()) {
+    for (const [u, v] of ports.slice(0, i)) {
+      assert.ok(Math.hypot(x - u, y - v) >= 16, `${id} has crowded ports at ${x},${y} and ${u},${v}`);
+    }
+  }
+}
+
+test('sibling failures and an earlier cancellation rejoin without wrapping around the exception lane', () => {
+  const workflow = branchedPath(['in', 'in', 'work', 'work', 'out', 'out', 'ex', 'ex', 'ex'],
+    6, [[1, 6], [2, 7], [2, 8], [6, 4], [7, 4], [8, 4]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  for (const edge of workflow.edges.slice(5, 8)) Object.assign(edge, { role: 'error', variant: 'security' });
+  const { svg, receipt: { edges, nodes } } = compileAligned(workflow);
+  const { left, right, bottom } = laneFrames(svg).at(-1);
+  const exits = new Set(nodes.filter(n => n.lane === 'ex').map(n => n.id));
+  for (const { from, to, points } of edges) {
+    if (!exits.has(from) && !exits.has(to)) continue;
+    const source = nodes.find(n => n.id === from);
+    const target = nodes.find(n => n.id === to);
+    const lowest = exits.has(to) ? target.y + target.height : bottom - 16;
+    assert.ok(points.every(([x, y]) => x >= left + 16 && x <= right - 16
+      && y >= Math.min(source.y, target.y) && y <= lowest), from + ' to ' + to);
+  }
+  assertPortSpacing(edges, 'n4');
+  const returns = edges.filter(e => e.to === 'n4' && exits.has(e.from));
+  assert.equal(returns.length, 3);
+  for (const [i, a] of returns.entries()) {
+    for (const b of returns.slice(0, i)) assertTrackSpacing(a.points, b.points, 16);
+  }
+});
+
+function recoveryWithAlternatives() {
+  const workflow = branchedPath(['in', 'in', 'work', 'work', 'work', 'out', 'out', 'alt', 'alt', 'ex', 'ex'],
+    7, [[2, 7], [7, 4], [3, 8], [8, 4], [2, 9], [3, 9], [4, 9], [9, 5], [5, 10]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  const ids = ['open', 'start', 'choose', 'decode', 'ready', 'show', 'check', 'alt', 'trim', 'prefix',
+    'disabled', 'bad-read', 'unsupported', 'warn', 'abort'];
+  workflow.edges.forEach((edge, i) => {
+    edge.id = ids[i];
+    if (i < 6) edge.variant = 'emphasis';
+    if (edge.to === 'n9' || edge.to === 'n10') Object.assign(edge, { role: 'error', variant: 'security' });
+  });
+  return workflow;
+}
+
+function assertInteriorArrivals({ svg, receipt: { nodes, edges } }, id, count) {
+  const { left, right } = laneFrames(svg).at(-1);
+  const recovery = nodes.find(n => n.id === id);
+  const drops = edges.filter(e => e.to === id);
+  assert.equal(drops.length, count);
+  for (const { from, points } of drops) {
+    const source = nodes.find(n => n.id === from);
+    assert.ok(points.every(([x, y]) => x >= left + 16 && x <= right - 16
+      && y >= source.y && y <= recovery.y + recovery.height), from + ' to ' + id);
+  }
+  assertPortSpacing(edges, id);
+}
+
+test('three failures share a recovery without wrapping under its outgoing return', () => {
+  const workflow = recoveryWithAlternatives();
+  // The terminal must not claim the recovery column when listed first.
+  const result = compileAligned({ ...workflow, edges: [...workflow.edges].reverse() });
+  assertInteriorArrivals(result, 'n9', 3);
+  for (const id of ['n2', 'n3', 'n4', 'n5']) assertPortSpacing(result.receipt.edges, id);
+});
+
+test('a long upward branch clears unrelated first-lane cards', () => {
+  const { receipt: { edges, nodes } } = compileSuccessfully(recoveryWithAlternatives());
+  const { points } = edges.find(e => e.id === 'alt');
+  assert.ok(points.length <= 4, 'rise without first wrapping around the side of the source');
+  for (const card of nodes.filter(n => n.lane === 'in')) {
+    for (const [i, end] of points.entries()) {
+      if (i) assert.ok(segmentRectClearance({ start: points[i - 1], end }, card) >= 14, card.id);
+    }
+  }
+});
+
+test('a fourth failure before the fork leaves room for both legs of the alternative', () => {
+  const workflow = branchedPath(['in', 'in', 'work', 'work', 'work', 'work', 'out', 'out', 'alt', 'alt', 'ex', 'ex'],
+    8, [[3, 8], [8, 5], [4, 9], [9, 5], [2, 10], [3, 10], [4, 10], [5, 10], [10, 6], [6, 11]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  for (const edge of workflow.edges.filter(e => e.to === 'n10' || e.to === 'n11')) {
+    Object.assign(edge, { role: 'error', variant: 'security' });
+  }
+  const result = compileAligned(workflow);
+  assertInteriorArrivals(result, 'n10', 4);
+  const { edges } = result.receipt;
+  assertTrackSpacing(edges.find(e => e.to === 'n8').points, edges.find(e => e.from === 'n8').points, 16);
+});
+
+test('a recovery with more arrivals than fit its regular height still has distinct interior ports', () => {
+  const workflow = branchedPath(['start', 'work', 'work', 'work', 'work', 'work', 'ex'],
+    6, [[1, 6], [2, 6], [3, 6], [4, 6], [5, 6]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  for (const edge of workflow.edges.slice(5)) Object.assign(edge, { role: 'error', variant: 'security' });
+  assertInteriorArrivals(compileAligned(workflow), 'n6', 5);
+});
+
+test('a main path returning through the same face keeps its arrow and departure apart', () => {
+  const workflow = branchedPath(['api', 'api', 'db', 'api', 'db'], 4, [[0, 4], [4, 1]]);
+  const { edges } = compileSuccessfully(workflow).receipt;
+  assertPortSpacing(edges, 'n2');
+  assertTrackSpacing(edges.find(e => e.to === 'n2').points, edges.find(e => e.from === 'n2').points, 16);
+});
+
+test('a bypass caption leaves room beside a straight handoff in the same gutter', () => {
+  const workflow = branchedPath(['in', 'in', 'work', 'out', 'out', 'work', 'ex', 'ex'],
+    5, [[3, 5], [2, 6], [3, 7], [7, 6]]);
+  workflow.lanes.at(-1).variant = 'exception';
+  workflow.edges.find(e => e.to === 'n3').label = 'Ready';
+  workflow.edges.find(e => e.from === 'n2' && e.to === 'n6').label = '准备失败';
+  const { labels } = compileAligned(workflow).receipt;
+  const ready = labels.find(l => l.label === 'Ready'), failure = labels.find(l => l.label === '准备失败');
+  assert.equal(ready.y, failure.y);
+  assert.ok(Math.abs(ready.x - failure.x) - (ready.width + failure.width) / 2 >= 12);
+});
+
 test('a shortcut around a busy column leaves both failure approaches inside the lanes', () => {
   const workflow = branchedPath(['ui', 'ui', 'ui', 'run', 'run', 'store', 'store', 'run', 'ex', 'ex'],
     8, [[1, 8], [2, 5], [3, 9], [4, 9]]);
@@ -1234,5 +1355,7 @@ test('exception-outline clearance and local-drop preference keep fallback tracks
   for (const role of [undefined, 'error']) {
     const drop = migrateWorkflowDocument(makeDropWorkflow(role), { qualityProfile: 'showcase' });
     assert.equal(drop.ok, true, `role=${role}: ${JSON.stringify(drop.preExistingDiagnostics)}`);
+    const ranked = compileWorkflow({ workflow: makeDropWorkflow(role), twoDimensional: true, qualityProfile: 'showcase' });
+    assert.equal(ranked.ok, true, `ranked role=${role}: ${JSON.stringify(ranked.diagnostics)}`);
   }
 });
