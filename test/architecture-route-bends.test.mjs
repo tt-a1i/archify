@@ -5,9 +5,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { connectionLabelBoxAt, createArchitectureRouter, createRouter } from '../archify/renderers/architecture/routing.mjs';
+import { connectionLabelBoxAt, createArchitectureRouter, createRouter, parallelFrameRunLength } from '../archify/renderers/architecture/routing.mjs';
 import { placeCrossedLeaf } from '../archify/renderers/architecture/crossed-leaf-placement.mjs';
-import { labelPoint, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
+import { createBoundaryLayout } from '../archify/renderers/architecture/architecture-boundaries.mjs';
+import { frameBorderSegments, labelPoint, rectsOverlap, segmentRectClearance } from '../archify/renderers/shared/geometry.mjs';
 
 const cli = fileURLToPath(new URL('../archify/bin/archify.mjs', import.meta.url));
 
@@ -117,6 +118,76 @@ test('architecture straightens a dogleg between facing nodes that overlap across
   assert.equal(points.length, 2, JSON.stringify(points));
   assert.equal(points[0][1], points[1][1]);
   assert.ok(points[0][1] >= 146 && points[0][1] <= 164, JSON.stringify(points));
+});
+
+test('a long exit bypass clears the side of a frame without enlarging the canvas', () => {
+  const boxes = new Map([
+    box('client', 262, 78, 120, 60), box('peer', 262, 234, 120, 60), box('service', 254, 558, 120, 60),
+  ]);
+  const frame = { x: 232, y: 48, width: 180, height: 266, radius: 12, wraps: ['client', 'peer'] };
+  const edge = { from: 'client', to: 'service', label: 'Connect' };
+  const router = createArchitectureRouter(boxes, [edge], { automaticPlacement: true, frames: [frame], separateRuns: true });
+  const borders = frameBorderSegments(frame);
+  router.simplifyFinishedRoutes([550, 700], borders, () => true);
+  const { points } = router.pathFor(edge);
+  assert.ok(points.every(([x, y]) => x >= 0 && x <= 550 && y >= 0 && y <= 700));
+  assert.equal(parallelFrameRunLength(points, borders, 20), 0);
+});
+
+test('a frame title leaves room beside a vertical route even when its mask already clears the stroke', () => {
+  const { slideTitleOffRoutes } = createBoundaryLayout({ enforcesBoundaryTitleComposition: true, whollyInferred: true });
+  const frame = { x: 0, y: 0, width: 460, height: 160 };
+  const title = { x: 4, y: 4, width: 90, height: 16 };
+  const segments = [99, 230].map(x => ({ start: [x, -40], end: [x, 60] }));
+  const pill = { x: 155, y: -24, width: 150, height: 22 };
+  slideTitleOffRoutes(frame, title, [], { titleRouteSegments: segments, boxes: new Map(), connectionLabels: [pill] });
+  assert.equal(title.y, 4);
+  assert.ok(title.x >= 0 && title.x + title.width <= frame.width);
+  assert.ok(!rectsOverlap(title, pill, 12));
+  for (const segment of segments) assert.ok(segmentRectClearance(segment, title) >= 14);
+});
+
+test('a free title rail recovers its left inset after the blocking route moves', () => {
+  const { slideTitleOffRoutes } = createBoundaryLayout({ enforcesBoundaryTitleComposition: true, whollyInferred: true });
+  const frame = { x: 30, y: 0, width: 460, height: 160 };
+  const title = { x: 34, y: 4, width: 90, height: 16 };
+  const scene = { boxes: new Map(), connectionLabels: [] };
+  for (const x of [80, 240]) {
+    const entry = { start: [x, -20], end: [x, 50] };
+    slideTitleOffRoutes(frame, title, [], { ...scene, titleRouteSegments: [entry] });
+    assert.ok(segmentRectClearance(entry, title) >= 16);
+  }
+  assert.equal(title.x, frame.x + 4);
+});
+
+test('a previously shifted frame title can wrap into a tight slot at the left inset', () => {
+  const { slideTitleOffRoutes } = createBoundaryLayout({ enforcesBoundaryTitleComposition: true, whollyInferred: true });
+  const frame = { x: 10, y: 0, width: 210, height: 160, memberTop: 30, label: 'Primary region Storage service' };
+  const title = { x: 40, y: 4, width: 172, height: 16, fontSize: 9 };
+  const segments = [110, 190].map(x => ({ start: [x, -20], end: [x, 180] }));
+  // The 93-unit wrapped mask fits at x=14, but an eight-unit gap would need x=9.
+  slideTitleOffRoutes(frame, title, [], {
+    titleRouteSegments: segments, boxes: new Map(), connectionLabels: [],
+    clearsInk: rect => segments.every(segment => segmentRectClearance(segment, rect) >= 3),
+  });
+  assert.equal(title.lines?.join(''), frame.label);
+  assert.equal(title.x, frame.x + 4);
+  assert.ok(title.y >= frame.y && title.y + title.height < frame.memberTop);
+  for (const segment of segments) assert.ok(segmentRectClearance(segment, title) >= 3);
+});
+
+test('a frame title fits between exits when all three standard bottom positions have a route', () => {
+  const { slideTitleOffRoutes } = createBoundaryLayout({ enforcesBoundaryTitleComposition: true, whollyInferred: true });
+  const frame = { x: 0, y: 0, width: 480, height: 160 };
+  const title = { x: 4, y: 8, width: 90, height: 16 };
+  const segments = [
+    { start: [0, 14], end: [480, 14] },
+    ...[45, 240, 440].map(x => ({ start: [x, 110], end: [x, 210] })),
+  ];
+  slideTitleOffRoutes(frame, title, [], { titleRouteSegments: segments, boxes: new Map(), connectionLabels: [] });
+  assert.ok(title.x >= 0 && title.x + title.width <= frame.width);
+  assert.ok(title.y >= 0 && title.y + title.height <= frame.height);
+  for (const segment of segments) assert.ok(segmentRectClearance(segment, title) > 2);
 });
 
 test('showcase slides a boundary title off a route that crosses its rail', t => {

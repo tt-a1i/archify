@@ -1,6 +1,4 @@
-import {
-  DESKTOP_READER_DIAGRAM_WIDTH, MIN_PROJECTED_NODE_TEXT_PX, minimumReadableSourceTextPx,
-} from '../shared/desktop-readability.mjs';
+import { minimumReadableSourceTextPx } from '../shared/desktop-readability.mjs';
 import { throwDiagnosticError, throwDiagnosticProblems } from '../shared/diagnostics.mjs';
 import {
   asArray, cleanAmbiguousCorridorProblems, cleanBorderRunProblems, cleanCrossingProblems,
@@ -12,7 +10,7 @@ import {
 import { availableNodeTextWidth, minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
 import {
-  HARD_ROUTE_RHYTHM, automaticNodeWidth, automaticStackGap, measureWorkflowNodeText,
+  HARD_ROUTE_RHYTHM, SUBLABEL_CANVAS_LIMIT, automaticNodeWidth, automaticStackGap, measureWorkflowNodeText, workflowTextLines,
   stableCompare, verticalIntervalsOverlap, workflowEdgeName, workflowEdgeStrokeWidth,
   workflowLabelWidth,
 } from './workflow-layout.mjs';
@@ -20,6 +18,38 @@ import { phasePaint } from './workflow-svg.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 
 const ENDPOINT_FIX_VERIFICATION = 'Returned suggestions were verified by applying all repoints for each suggested ID together and recompiling.';
+
+// Only advise on an implicit lane interrupting the main path. A security
+// check can itself be ordinary work, so require explicit error edges too.
+export function exceptionLaneAdvisories({ layout, lanes, nodes, edges, mainPath }) {
+  if (layout?.mode !== 'auto' || !mainPath?.length || lanes.length < 3) return [];
+  const main = new Set(mainPath);
+  const pathLanes = new Set();
+  const members = new Map(lanes.map(lane => [lane.id, []]));
+  for (const { id, lane } of nodes) {
+    members.get(lane).push(id);
+    if (main.has(id)) pathLanes.add(lane);
+  }
+  const failures = new Set(), excluded = new Set();
+  for (const { from, to, role, variant } of edges) {
+    excluded.add(from);
+    if (role === 'error' && variant === 'security') failures.add(to);
+    else excluded.add(to);
+  }
+  const ordinary = lane => lane && lane.variant !== 'exception' && pathLanes.has(lane.id);
+  return lanes.flatMap(({ id, variant }, index) => {
+    if (variant || pathLanes.has(id) || !ordinary(lanes[index - 1]) || !ordinary(lanes[index + 1])) return [];
+    const ids = members.get(id);
+    if (!ids.length || !ids.every(node => failures.has(node) && !excluded.has(node))) return [];
+    return [{
+      code: 'workflow/unmarked-exception-lane', severity: 'warning',
+      message: `Lane "${id}" contains only terminal errors between main-path lanes. Consider moving it to the end as an exception lane.`,
+      subject: { diagramType: 'workflow', lane: id, path: `/lanes/${index}` },
+      evidence: { terminals: ids },
+      supportedFixes: ['If this is a failure lane, set variant to "exception" and move it after the ordinary lanes.'],
+    }];
+  });
+}
 
 export function unusedWorkflowId(workflow, collection, base) {
   const used = new Set(workflow[collection].map(({ id }) => id));
@@ -434,8 +464,10 @@ export function createWorkflowValidation(scene, router, {
 
       const top = laneTop(node.lane);
       const contentTop = top + layout.laneTitleH + laneGroupHeaderH(node.lane);
-      const laneRight = layout.laneX + layout.laneW;
-      if (node.x < layout.laneX || node.x + node.width > laneRight) {
+      const frame = layout.columnFrames?.get(node.lane);
+      const laneLeft = frame?.x ?? layout.laneX;
+      const laneRight = laneLeft + (frame?.width ?? layout.laneW);
+      if (node.x < laneLeft || node.x + node.width > laneRight) {
         problems.push(`Node "${node.id}" exceeds the horizontal bounds of lane "${node.lane}".`);
       }
       if (node.y < contentTop || node.y + node.height > top + laneHeight(node.lane)) {
@@ -574,11 +606,15 @@ export function createWorkflowValidation(scene, router, {
       profile: workflow.meta?.quality_profile,
       profileIsAuthoritative: true,
       includeSharedEndpoints: () => workflow.schema_version === 2,
-      allowShortWorkflowTrunks: workflow.schema_version === 2,
+      minOverlapPx: workflow.layout?.mode === 'auto' ? 0 : 8,
+      allowShortWorkflowTrunks: workflow.schema_version === 2
+        && (workflow.layout?.mode !== 'auto' || workflow.meta?.quality_profile !== 'showcase'),
       onDiagnostic: (diagnostic) => workflowDiagnostics.push(diagnostic),
       routeHint: 'adjust route/via, bias, or channel coordinates so unrelated edges do not visually merge'
     }));
-    if (workflow.schema_version === 2) {
+    // The automatic corridor check includes even the shortest reversed
+    // entry. Authored geometry retains its separate sub-8px diagnostic.
+    if (workflow.schema_version === 2 && workflow.layout?.mode !== 'auto') {
       const routed = authoredEdges.map((edge) => ({ edge, points: pathFor(edge).points }));
       for (let leftIndex = 0; leftIndex < routed.length; leftIndex += 1) {
         for (let rightIndex = 0; rightIndex < routed.length; rightIndex += 1) {
@@ -620,7 +656,7 @@ export function createWorkflowValidation(scene, router, {
       }
     }
     if (workflow.schema_version === 2) {
-      const routedRelations = workflow.edges.map((relation, relationIndex) => ({
+      const routedRelations = authoredEdges.map((relation, relationIndex) => ({
         relation: { ...relation, width: workflowEdgeStrokeWidth(relation) },
         relationIndex, points: pathFor(relation).points,
       }));
@@ -630,8 +666,14 @@ export function createWorkflowValidation(scene, router, {
         const message = `[composition/arrowhead-collision] workflow arrows "${name(hit.left)}" and "${name(hit.right)}" overlap at their destination (clearance ${hit.distance}px; minimum ${hit.minimum}px).`;
         workflowDiagnostics.push({
           code: 'composition/arrowhead-collision', severity, message,
-          subject: { diagramType: 'workflow', edge: name(hit.left), from: hit.left.relation.from, to: hit.left.relation.to },
-          evidence: { otherEdge: name(hit.right), distancePx: hit.distance, minimumPx: hit.minimum },
+          subject: {
+            ...relationshipSubject('workflow', 'edges', hit.left.relationIndex, hit.left.relation),
+            edge: name(hit.left),
+          },
+          evidence: {
+            otherRelationship: relationshipSubject('workflow', 'edges', hit.right.relationIndex, hit.right.relation),
+            otherEdge: name(hit.right), distancePx: hit.distance, minimumPx: hit.minimum,
+          },
           supportedFixes: ['use separate destination sides or ports with clearance for both arrow markers'],
         });
         if (severity === 'error') problems.push(message);
@@ -1061,10 +1103,9 @@ export function createWorkflowValidation(scene, router, {
     const minimum = readableSublabelMinimum();
     for (const node of nodes.values()) {
       if (!node.sublabel) continue;
-      const maximumCanvasWidth = Math.floor(DESKTOP_READER_DIAGRAM_WIDTH
-        * nodeTextFit.sublabelPreferred / MIN_PROJECTED_NODE_TEXT_PX);
+      const maximumCanvasWidth = SUBLABEL_CANVAS_LIMIT;
       const fontBudgetExceeded = minimum > nodeTextFit.sublabelPreferred;
-      const minimumW = minimumNodeTextWidth(node.sublabel, minimum);
+      const minimumW = Math.max(...workflowTextLines(node, 'sublabel').map(line => minimumNodeTextWidth(line, minimum)));
       if (!fontBudgetExceeded && minimumW <= availableNodeTextWidth(node.width)) continue;
       const message = fontBudgetExceeded
         ? `Sublabel "${node.sublabel}" needs a ${minimum}px minimum that stays readable on this ${scene.viewBox[0]}px canvas, above the supported ${nodeTextFit.sublabelPreferred}px text row — compact the column spacing or node widths so the canvas is at most ${maximumCanvasWidth}px wide; preserve the sublabel's role or protocol.`

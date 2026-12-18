@@ -1,5 +1,6 @@
+import { CONNECTOR_CORNER_CLAMP, CONNECTOR_CORNER_RADIUS } from '../shared/connector-style.mjs';
 import {
-  roundedPathSegments, arrowClassMap, segmentRectClearanceWithin, labelPoint, polylineSegments,
+  arrowClassMap, segmentRectClearanceWithin, labelPoint, polylineSegments,
   rectsOverlap, collectLabelRouteClearance, frameBorderSegments, routeBudgetMetrics,
 } from '../shared/geometry.mjs';
 import {
@@ -20,8 +21,8 @@ import {
   MIN_PROJECTED_NODE_TEXT_PX, declaredWideReadabilityBudget, projectedNodeTextPx,
 } from '../shared/desktop-readability.mjs';
 import { paintedRouteStrokeWidth } from '../shared/route-proposal-clearance.mjs';
-import { minimumNodeTextWidth, fittedNodeFontSize } from '../shared/text-fit.mjs';
-import { brandLabelFitWidth } from '../shared/brand-marks.mjs';
+import { balancedLines } from '../shared/wrapped-lines.mjs';
+import { cardTextWidth, minimumNodeTextWidth, nodeLabelLayout } from '../shared/text-fit.mjs';
 import { layout, rectContains, forRouting } from './architecture-boundaries.mjs';
 
 export const componentTextFit = {
@@ -61,7 +62,7 @@ export function routeMarkerScale(points, stroke) {
   // Preserve the marker's aspect ratio. Reserve 60% of the drawn approach
   // for the shaft and limit the full triangle to 24 × 16.8 SVG units.
   if (!lastLeg || lastLeg - 8 >= 25 * maxScale) return maxScale;
-  const last = cachedRoundedPathSegments(points).findLast(({ start, end }) =>
+  const last = cachedRoundedPathSegments(points, CONNECTOR_CORNER_RADIUS, CONNECTOR_CORNER_CLAMP).findLast(({ start, end }) =>
     start[0] !== end[0] || start[1] !== end[1]);
   return Math.min(maxScale, Math.hypot(last.end[0] - last.start[0], last.end[1] - last.start[1]) / 25);
 }
@@ -120,7 +121,7 @@ export function labelFitsShaft(rect, slot) {
 
 export function roundedRoutePaths(routes) {
   return new Map(routes.map(({ relationIndex, points }) =>
-    [relationIndex, cachedCrossingPath(points)]));
+    [relationIndex, cachedCrossingPath(points, CONNECTOR_CORNER_RADIUS, CONNECTOR_CORNER_CLAMP)]));
 }
 
 export function labelProblems({ routes, labels, titles, viewBox, boxes, protectedEndpoints, arrowheads }, ownershipMargin = 0,
@@ -302,7 +303,7 @@ export function minimumArchitectureSourceTextPx({ boxes, labels, titles }) {
     const { rows } = componentTextRows(box, resolveNodeDrilldowns(box));
     minimumFont = Math.min(minimumFont, rows.title.font, rows.sublabel?.font ?? Infinity);
   }
-  for (const label of labels) minimumFont = Math.min(minimumFont, connectionLabelTextFit(label.relation, label.width).fontSize);
+  for (const label of labels) minimumFont = Math.min(minimumFont, connectionLabelTextFit(label.relation, label.width, label.parts, label.leading).fontSize);
   for (const { title } of titles.boundaries) minimumFont = Math.min(minimumFont, title.fontSize);
   return minimumFont;
 }
@@ -337,7 +338,7 @@ export function pinnedLabelsPreserved(before, after, { preserveOwnership = false
   const pinnedClearanceTolerance = 0.0001;
   const nextLabels = new Map(after.labels.map(label => [label.relation, label]));
   const paths = scene => new Map(scene.routes.map(({ relation, points }) =>
-    [relation, cachedCrossingPath(points)]));
+    [relation, cachedCrossingPath(points, CONNECTOR_CORNER_RADIUS, CONNECTOR_CORNER_CLAMP)]));
   const oldPaths = paths(before);
   const newPaths = paths(after);
   return before.labels.every(label => {
@@ -364,7 +365,8 @@ export function pinnedLabelsPreserved(before, after, { preserveOwnership = false
   });
 }
 
-export function connectionLabelTextFit(conn, width) {
+export function connectionLabelTextFit(conn, width, parts, leading) {
+  if (parts) return { fontSize: leading ? 11 : 8, fit: '' };
   const label = conn.label;
   const mono = /^[!-~·]+(?: [!-~·]+)*$/u.test(label);
   const availableWidth = width - 4 - changeEdgeLabelExtraWidth(conn);
@@ -385,85 +387,47 @@ export function connectionLabelTextFit(conn, width) {
   return { fontSize, fit };
 }
 
-export function componentBrandY(height) {
-  return Math.min(6, Math.max(0, (height - 16) / 2));
-}
-
-// The normal card keeps its authored geometry and familiar baseline spacing.
 export function componentTextRows(c, drilldowns) {
-  const hasSub = Boolean(c.sublabel);
-  const bottom = c.y + c.height;
-  const labelY = hasSub ? c.y + c.height / 2 - 2 : c.y + c.height / 2 + 4;
-  const sublabelY = c.y + c.height / 2 + 14;
-  // Keep the larger sublabel's descenders above the tag or drilldown mark.
-  const sublabelLimit = bottom - (c.tag || drilldowns.length ? 18 : 6);
-  const sublabelPreferred = hasSub && sublabelY + 3.5 <= sublabelLimit && scalableComponentText.test(c.sublabel)
-    ? componentTextFit.sublabelScalable
-    : componentTextFit.sublabelPreferred;
-  const labelWidth = brandLabelFitWidth(c, c.width);
-  const originalFontSize = fittedNodeFontSize(c.label, labelWidth, 11, 8);
-  const titleRoom = labelY - c.y >= 22 && (!c.tag || bottom - 8 - labelY >= 14)
-    && (!drilldowns.length || labelY + 4 <= bottom - 17);
-  // A title close to the top row needs clearance from the corner icons.
-  const titleWidth = labelY - c.y < 38 ? Math.min(labelWidth, c.width - componentTextFit.titleCornerClearance) : labelWidth;
-  const labelFontSize = titleRoom && scalableComponentText.test(c.label)
-    ? Math.max(originalFontSize, fittedNodeFontSize(c.label, titleWidth, 14, 8))
-    : originalFontSize;
-  const rows = [{ key: 'title', text: c.label, y: labelY - c.y, font: labelFontSize, minimum: 8 }];
-  if (hasSub) rows.push({ key: 'sublabel', text: c.sublabel, y: sublabelY - c.y,
-    font: fittedNodeFontSize(c.sublabel, c.width, sublabelPreferred, componentTextFit.sublabelMinimum),
-    minimum: componentTextFit.sublabelMinimum });
-  if (c.tag) rows.push({ key: 'tag', text: c.tag, y: c.height - 8,
-    font: fittedNodeFontSize(c.tag, c.width, componentTextFit.tagPreferred, componentTextFit.tagMinimum),
-    minimum: componentTextFit.tagMinimum });
-  const normal = Object.fromEntries(rows.map(row => [row.key, { ...row, x: c.width / 2 }]));
-  const needsFit = rows.some((row, index) => {
-    const top = row.y - row.font * 0.8;
-    const bottom = row.y + row.font * 0.15;
-    return top < 1 || bottom > c.height - 1
-      || (index > 0 && top < rows[index - 1].y + rows[index - 1].font * 0.15);
-  });
-  if (!needsFit) return { rows: normal, fits: true };
-
-  // Fit a compact stack first, then put both secondary values on one row.
-  // Reserve each corner mark only on lines that pass through it.
-  const brandY = componentBrandY(c.height);
-  for (const fonts of [rows.map(row => row.font), rows.map(row => row.minimum)]) {
-    const entries = rows.map((row, index) => {
-      const font = fonts[index];
-      return { ...row, font, width: minimumNodeTextWidth(row.text, font) };
-    });
-    const stacks = [entries.map(row => [row])];
-    if (entries.length === 3) stacks.push([[entries[0]], entries.slice(1)]);
-    for (const lines of stacks) {
-      const lineFonts = lines.map(line => Math.max(...line.map(row => row.font)));
-      const height = lineFonts.reduce((sum, font) => sum + font * 1.25, lines.length - 1);
-      if (height > c.height - 4) continue;
-      let y = (c.height - height) / 2;
-      const fitted = {};
-      for (const [index, line] of lines.entries()) {
-        const font = lineFonts[index];
-        const lineBottom = y + font * 1.25;
-        const intersects = (top, bottom) => y < bottom && lineBottom > top;
-        const left = c.icon !== 'none' && intersects(4, 19) ? 20 : 4;
-        const rightInset = Math.max(4,
-          labelWidth < c.width && intersects(brandY - 2, brandY + 18) ? 24 : 0,
-          drilldowns.length && intersects(c.height - componentTextFit.drilldownInset, c.height - 3) ? componentTextFit.drilldownInset : 0);
-        const right = c.width - rightInset;
-        const width = line.reduce((sum, row) => sum + row.width, (line.length - 1) * 6);
-        if (width > right - left) break;
-        let x = Math.max(left, Math.min(right - width, (c.width - width) / 2));
-        for (const row of line) {
-          fitted[row.key] = { ...row, x: x + row.width / 2, y: y + font };
-          x += row.width + 6;
-        }
-        y = lineBottom + 1;
-      }
-      if (Object.keys(fitted).length < rows.length) continue;
-      return { rows: fitted, compact: true, fits: true };
-    }
+  if (c.channelRows) return c.channelRows;
+  const sublabelPreferred = scalableComponentText.test(c.sublabel ?? '')
+    ? componentTextFit.sublabelScalable : componentTextFit.sublabelPreferred;
+  const fonts = {
+    ...componentTextFit,
+    labelPreferred: scalableComponentText.test(c.label) ? 14 : 11,
+    labelMinimum: 8,
+    sublabelPreferred,
+    tagPreferred: c.height >= 56 ? 10 : componentTextFit.tagPreferred,
+  };
+  let layout = nodeLabelLayout(c, fonts, { drilldowns });
+  // Reclaim space from the decorative tile before compressing a fixed title.
+  if (layout.rows.title.length && c.icon !== 'none') {
+    const need = cardTextWidth(c.label, fonts.labelMinimum);
+    const maxTileScale = Math.max(0.4, (c.width - layout.topInset - need - 2) / 46);
+    layout = nodeLabelLayout(c, fonts, { drilldowns, maxTileScale });
   }
-  return { rows: normal, fits: false };
+  const { rows, sigil, lines } = layout;
+  if (lines === 3 && rows.tag.font >= 10) rows.tag.y += 1;
+  // Spend the extra baseline on the row that would otherwise shrink most.
+  // Keep both lines clear of the title tile and inside the authored card.
+  if (!sigil.titleAnchor || c.height < (lines === 3 ? 60 : 52)) return layout;
+  const details = [rows.sublabel, rows.tag].filter(Boolean);
+  const row = details.reduce((a, b) => a.preferredWidth / a.limit > b.preferredWidth / b.limit ? a : b);
+  if (row.preferredWidth <= row.limit || row.preferredWidth > 2 * row.limit) return layout;
+  const font = row === rows.tag ? fonts.tagPreferred : sublabelPreferred;
+  const parts = balancedLines(row.text, row.limit, font);
+  if (parts.length !== 2) return layout;
+  const advance = Math.max(...parts.map(part => cardTextWidth(part, font)));
+  if (advance > row.limit) return layout;
+
+  const leading = Math.ceil(font * 1.2);
+  // Leave at least 3px above the title badge where the height permits.
+  const shift = Math.min(leading / 2, rows.title.y - Math.min(16, c.height / 2 - 16));
+  rows.title.y -= shift;
+  sigil.y -= shift;
+  if (row === rows.tag && rows.sublabel) rows.sublabel.y -= shift;
+  if (row === rows.sublabel && rows.tag) rows.tag.y += shift;
+  Object.assign(row, { parts, leading, font, advance, length: null });
+  return layout;
 }
 
 export function createArchitectureComposition({
@@ -538,10 +502,11 @@ export function createArchitectureComposition({
       if (routed.points.length < 2) return [];
       return [{ relation, relationIndex, ...routed }];
     });
-    const labels = routes.flatMap(({ relation, relationIndex, points, labelAt }) => relation.label ? [{
+    const labels = routes.flatMap(({ relation, relationIndex, points, labelAt, station }) => relation.label ? [{
       relation, relationIndex, label: relation.label,
-      ...connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points)),
+      ...(station ? { ...station, leading: 16 } : connectionLabelBoxAt(relation, labelAt || labelPoint(relation, points))),
     }] : []);
+    const arrowheads = auto && !arch.meta?.viewBox ? routeArrowheads(routes) : [];
     let { titles, viewBox } = fixedScene ?? {};
     if (titles == null || viewBox == null) {
       // Include route extents too. Fitting cards and labels alone can clip an
@@ -550,6 +515,10 @@ export function createArchitectureComposition({
       titles ??= resolveBoundaryTitles({
         boxes,
         connectionLabels: labels,
+        fixedMarkers: !whollyInferred && qualityProfile === 'showcase' && measuredBoundaries.length
+          ? routeArrowheads(routes, true).map(({ marker }) => marker).filter(Boolean)
+          : [],
+        arrowBounds: whollyInferred ? arrowheads.flatMap(({ marker }) => marker ? [marker.bounds] : []) : [],
         titleRouteSegments: routes.flatMap(({ points }) => polylineSegments(points)),
       }, geometry, measuredBoundaries);
       viewBox ??= arch.meta?.viewBox || autoViewBoxFor(boxes, titles.boundaries, geometry);
@@ -558,7 +527,6 @@ export function createArchitectureComposition({
     const protectedEndpoints = new Map(whollyInferred ? routes
       .filter(({ relation }) => relation.label && hasAutomaticRouteGeometry(relation))
       .map(route => [route.relationIndex, endpointLabelZones(route)]) : []);
-    const arrowheads = auto && !arch.meta?.viewBox ? routeArrowheads(routes) : [];
     const showcase = qualityProfile === 'showcase';
     const hitEndpoint = !showcase && labels.some(label => protectedEndpoints.get(label.relationIndex)
       ?.some(zone => rectsOverlap(label, zone)) || arrowheads.some(({ marker }) => maskCoversArrowhead(label, marker)));
@@ -582,7 +550,9 @@ export function createArchitectureComposition({
     return { routes, labels: placed, titles, viewBox, boxes, protectedEndpoints, arrowheads };
   }
 
-  function finishAutomaticLabels(scene, repairFixedCanvas = false, { canMove, sideOnly = false, requiresSlot, enforceSlot = false } = {}) {
+  function finishAutomaticLabels(scene, repairFixedCanvas = false, {
+    canMove, preferredPositions, sideOnly = false, requiresSlot, enforceSlot = false,
+  } = {}) {
     if ((!auto && !canMove) || !scene.labels.length) return scene;
     // A standard diagram with authored layout and canvas keeps its default
     // label, so a collision still reaches the placement diagnostic.
@@ -591,7 +561,7 @@ export function createArchitectureComposition({
     const arrowheads = scene.arrowheads.length ? scene.arrowheads : routeArrowheads(scene.routes);
     const frameOutlines = repairFixedCanvas ? forRouting(scene.titles.boundaries).map(frameOutline) : [];
     const strokes = scene.routes.map(({ points, relation, relationIndex }) => {
-      const path = cachedCrossingPath(points);
+      const path = cachedCrossingPath(points, CONNECTOR_CORNER_RADIUS, CONNECTOR_CORNER_CLAMP);
       return { path, relationIndex, corners: { ...path, segments: path.segments.filter(segment => segment.control) },
         halfWidth: routeStrokeWidth(relation) / 2 };
     });
@@ -599,7 +569,7 @@ export function createArchitectureComposition({
     const allowsGapPlacement = facingGapLabelPlacement(scene.routes, scene.labels, scene.boxes);
     const labels = placeAutomaticLabels({
       ...scene,
-      canMove,
+      canMove, preferredPositions,
       allowsPlacement: requiresSlot
         ? rect => requiresSlot(rect) && (!allowsGapPlacement || allowsGapPlacement(rect))
         : allowsGapPlacement,
@@ -640,6 +610,26 @@ export function createArchitectureComposition({
         : scene.viewBox[1],
     });
     return repairFixedCanvas || labels.some((label, index) => label !== scene.labels[index]) ? { ...scene, arrowheads, labels } : scene;
+  }
+
+  // Provisional connection labels may have occupied the only clear slot
+  // when the frames were measured. Recheck against the final painted paths.
+  function finishFrameTitles({ boxes, titles, routes, arrowheads, labels }) {
+    if (!titles.boundaries.length) return;
+    const paths = roundedRoutePaths(routes);
+    const scene = {
+      boxes, connectionLabels: labels, allowBottomRail: true,
+      arrowBounds: arrowheads.flatMap(({ marker }) => marker ? [marker.bounds] : []),
+      titleRouteSegments: routes.flatMap(({ points }) => polylineSegments(points)),
+      clearsInk: rect => routes.every(({ relation, relationIndex }) => {
+        const gap = routeStrokeWidth(relation) / 2 + 2;
+        return drawnPathRectClearance(paths.get(relationIndex), rect, gap) >= gap;
+      }),
+    };
+    for (const frame of titles.boundaries) {
+      const others = titles.boundaries.filter(other => other !== frame).map(other => other.title);
+      boundaryLayout.slideTitleOffRoutes(frame, frame.title, others, scene);
+    }
   }
 
   function drawnLabelProblems(scene, {
@@ -708,7 +698,7 @@ export function createArchitectureComposition({
   }
 
   return {
-    routeArrowheads, resolveConnectionComposition, finishAutomaticLabels, drawnLabelProblems,
+    routeArrowheads, resolveConnectionComposition, finishAutomaticLabels, finishFrameTitles, drawnLabelProblems,
     architectureLegendLayout, legendFits,
   };
 }

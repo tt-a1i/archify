@@ -1,5 +1,87 @@
 import { hasAuthoredLabelPlacement } from '../shared/geometry.mjs';
-import { hasVerticalStack, singleColumnChain } from './workflow-layout.mjs';
+import { automaticStackGap, hasVerticalStack, singleColumnChain } from './workflow-layout.mjs';
+import { hasAuthoredRouteAssertions } from './workflow-pins.mjs';
+import { TRACK_PITCH_PX } from './workflow-route-candidates.mjs';
+
+function placeMainPath(main, moved, laneIndex, start, end) {
+  let col = start;
+  for (const [index, id] of main.entries()) {
+    const current = moved.get(id), previous = moved.get(main[index - 1]);
+    if (previous && laneIndex.get(current.lane) <= laneIndex.get(previous.lane)) col++;
+    current.col = Math.min(col, end);
+  }
+  return col;
+}
+
+function placementChanges(input, proposed) {
+  return proposed.nodes.flatMap((node, index) => ['col', 'yOffset'].flatMap(field => {
+    const original = input.nodes[index];
+    return original[field] === node[field] ? [] : [{
+      op: field in original ? 'replace' : 'add',
+      path: `/nodes/${index}/${field}`,
+      value: node[field],
+    }];
+  }));
+}
+
+// Try one horizontal arrangement for a collapsed multi-lane path with terminal branches.
+function proposeHorizontalPlacement(input, measured) {
+  const { mainPath, nodes, edges, lanes } = input;
+  if (!measured || !mainPath?.length
+    || input.groups?.length || input.phases?.length || nodes.some(node => node.yOffset !== undefined)
+    || edges.some(hasAuthoredRouteAssertions)) return;
+  const main = new Set(mainPath);
+  if (main.size !== mainPath.length || mainPath.some(id => !measured.has(id))
+    || new Set(mainPath.map(id => measured.get(id).lane)).size < 2
+    || edges.some(edge => !main.has(edge.from))) return;
+
+  const proposed = cloneWorkflowForRepair(input);
+  const moved = new Map(proposed.nodes.map(node => [node.id, node]));
+  const laneIndex = new Map(lanes.map((lane, index) => [lane.id, index]));
+  const lastColumn = 5;
+  if (placeMainPath(mainPath, moved, laneIndex, 0, lastColumn) > lastColumn) return;
+  for (const { id } of lanes) {
+    const row = proposed.nodes.filter(node => node.lane === id);
+    const spine = row.filter(node => main.has(node.id));
+    const outcomes = row.filter(node => !main.has(node.id));
+    if (!outcomes.length) continue;
+    if (outcomes.length > lastColumn + 1) return;
+    const incoming = [];
+    const sourceColumns = new Map();
+    for (const node of outcomes) {
+      const parents = edges.filter(edge => edge.to === node.id);
+      incoming.push(...parents);
+      if (!parents.length) return;
+      sourceColumns.set(node.id, parents.reduce((sum, edge) => sum + moved.get(edge.from).col, 0) / parents.length);
+    }
+    outcomes.sort((a, b) => sourceColumns.get(a.id) - sourceColumns.get(b.id) || a.col - b.col);
+    if (spine.length) {
+      // Fan out above the path so downward exits can still reach the next lane.
+      const source = moved.get(incoming[0].from);
+      if (source.lane !== id || incoming.some(edge => edge.from !== source.id)) return;
+      const height = row => Math.max(...row.map(node => measured.get(node.id).height));
+      const gap = Math.max(...incoming.map(automaticStackGap)) + (incoming.length - 1) * TRACK_PITCH_PX;
+      const top = -(height(spine) + gap) / 2, bottom = (height(outcomes) + gap) / 2;
+      for (const node of spine) node.yOffset = bottom;
+      for (const [index, node] of outcomes.entries()) {
+        node.yOffset = top;
+        node.col = index;
+      }
+    } else {
+      // Stay near the source while reserving one cell for each later outcome.
+      let next = 0;
+      for (const [index, node] of outcomes.entries()) {
+        const limit = lastColumn - (outcomes.length - index - 1);
+        node.col = Math.min(limit, Math.max(next, Math.round(sourceColumns.get(node.id))));
+        next = node.col + 1;
+      }
+    }
+  }
+  return {
+    proposed, changes: placementChanges(input, proposed),
+    condition: 'If the authored columns and row offsets are flexible, ',
+  };
+}
 
 // One optional placement proposal for a failed readable workflow.
 // Never applied to the authored input; the compiler verifies the complete result.
@@ -52,12 +134,7 @@ export function proposeWorkflowPlacement(input) {
   const rightRail = components.some(c => !c.cyclic && c.ids.length > 1);
   const start = leftRail ? 1 : 0, end = rightRail ? 4 : 5;
   const proposed = cloneWorkflowForRepair(input), moved = new Map(proposed.nodes.map(n => [n.id, n]));
-  let col = start;
-  for (let i = 0; i < main.length; i++) {
-    const current = moved.get(main[i]), previous = moved.get(main[i - 1]);
-    if (previous && laneIndex.get(current.lane) <= laneIndex.get(previous.lane)) col = Math.min(col + 1, end);
-    current.col = col;
-  }
+  placeMainPath(main, moved, laneIndex, start, end);
   for (const component of components) {
     for (const id of component.ids) {
       const n = moved.get(id);
@@ -91,10 +168,7 @@ export function proposeWorkflowPlacement(input) {
       top += (n.height || 52) + 40;
     }
   }
-  const changes = [];
-  for (let i = 0; i < input.nodes.length; i++) for (const field of ['col', 'yOffset']) {
-    if (input.nodes[i][field] !== proposed.nodes[i][field]) changes.push({op: field in input.nodes[i] ? 'replace' : 'add', path: `/nodes/${i}/${field}`, value: proposed.nodes[i][field]});
-  }
+  const changes = placementChanges(input, proposed);
   return {eligible: true, proposed, changes, components, rails: {left: leftRail, right: rightRail}};
 }
 
@@ -113,9 +187,14 @@ export function cloneWorkflowForRepair(input) {
   return clone;
 }
 
-export function separateWorkflowCellPeers(input, overlaps) {
-  const { nodes, edges, phases = [], groups = [], mainPath = [] } = input;
-  if (nodes.length > 40 || edges.length > 64 || edges.some(hasAuthoredLabelPlacement)) return;
+export function* proposeNodeOverlapRepairs(input, overlaps, measured) {
+  if (input.nodes.length > 40 || input.edges.length > 64 || input.edges.some(hasAuthoredLabelPlacement)) return;
+  yield proposeHorizontalPlacement(input, measured);
+  yield separateWorkflowCellPeers(input, overlaps);
+}
+
+function separateWorkflowCellPeers(input, overlaps) {
+  const { nodes, phases = [], groups = [], mainPath = [] } = input;
   // The overlap receipt already covers intersecting phases and missing links.
   // Check the remaining region and main-path constraints before moving peers.
   if ([phases, groups].some(regions => new Set(regions.map(({ id }) => id)).size !== regions.length
@@ -148,12 +227,7 @@ export function separateWorkflowCellPeers(input, overlaps) {
       top += peer.height + gap;
     }
   }
-  const changes = proposed.nodes.flatMap(({ yOffset }, index) => yOffset === nodes[index].yOffset ? [] : [{
-    op: nodes[index].yOffset === undefined ? 'add' : 'replace',
-    path: `/nodes/${index}/yOffset`,
-    value: yOffset,
-  }]);
-  return { proposed, changes };
+  return { proposed, changes: placementChanges(input, proposed) };
 }
 
 // Enough to cover every pair of five outcomes without an unbounded compile loop.
@@ -276,13 +350,5 @@ export function rankedWorkflowPlacement(input, { resetMovedOffsets = false } = {
     }
   }
   if (resetMovedOffsets && !resetOffset) return { eligible: false };
-  const changes = proposed.nodes.flatMap((node, index) => ['col', 'yOffset'].flatMap(field => {
-    const original = input.nodes[index];
-    return original[field] === node[field] ? [] : [{
-      op: field in original ? 'replace' : 'add',
-      path: `/nodes/${index}/${field}`,
-      value: node[field],
-    }];
-  }));
-  return { eligible: true, proposed, changes };
+  return { eligible: true, proposed, changes: placementChanges(input, proposed) };
 }

@@ -372,6 +372,68 @@ test('text names light their diagram nodes and walk-throughs step through steps 
  }finally{await browser.close();}
 });
 
+test('embedded lifecycle outcomes keep their semantic colours on screen and in print',{skip:!chrome},async()=>{
+ const {renderExplainer}=await import('../archify/explainer/render.mjs');
+ const {compileExplainerDiagram,prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
+ const doc=formalDocument();doc.meta.style='editorial';
+ const lifecycles=['classic','editorial'].map(preset=>({id:`lifecycle-${preset}`,type:'diagram',diagramType:'lifecycle',spec:{
+  schema_version:3,diagram_type:'lifecycle',meta:{title:'Order lifecycle',output:'order.html',visual_preset:preset},
+  mainPath:['order','pack','delivered'],
+  states:[{id:'order',type:'start',label:'Order placed'},{id:'pack',type:'active',label:'Pack order'},
+   {id:'delivered',type:'success',label:'Delivered'},{id:'cancelled',type:'failure',label:'Cancelled'}],
+  transitions:[{from:'order',to:'pack',label:'Confirm'},{from:'pack',to:'delivered',label:'Ship'},
+   {from:'pack',to:'cancelled',label:'Cancel',variant:'security'}],
+ }}));
+ const architecture=compileExplainerDiagram('architecture',['web | Web app | frontend','api | Order API | backend','web > api | Places order']);
+ doc.panels.push({id:'orders',title:'How do orders complete?',blocks:[...lifecycles,{id:'services',type:'diagram',diagramType:'architecture',spec:architecture}]});
+ const preparedDiagrams=await prepareExplainerDiagrams(doc,{baseDir:dir});
+ const file=artifact('lifecycle-outcomes',renderExplainer(doc,{preparedDiagrams,preparedSources:{sources:{example:{title:'Example'}}}}));
+ const browser=await pool.acquire();try {
+  await inspectPublicHtml(browser,{artifactPath:file,width:1440,keyboard:false});
+  async function checkColours(style,theme,media='screen') {
+   const {previews,colours,backend}=await pageValue(browser,`(()=>{
+    Object.assign(document.documentElement.dataset,{style:${JSON.stringify(style)},theme:${JSON.stringify(theme)}});
+    document.querySelectorAll('.diagram-preview').forEach(preview=>preview.dataset.theme=${JSON.stringify(theme)});
+    const probe=document.createElement('span');document.body.append(probe);
+    const colour=name=>{probe.style.color='var(--'+name+')';return getComputedStyle(probe).color;};
+    const colours={good:colour('good'),goodSoft:colour('good-soft'),bad:colour('bad'),badSoft:colour('bad-soft'),accentSoft:colour('accent-soft')};
+    document.querySelector('#services .diagram-preview').append(probe);
+    colours.card=colour('backend-card-fill');
+    probe.remove();
+    const previews=[...document.querySelectorAll('.diagram-preview svg[data-lifecycle-layout]')].map(svg=>{
+     const state=id=>getComputedStyle(svg.querySelector('[data-node-id="'+id+'"] > rect:not(.c-mask)'));
+     const edge=to=>getComputedStyle(svg.querySelector('path[data-edge-from="pack"][data-edge-to="'+to+'"]')).stroke;
+     return {success:[state('delivered').fill,state('delivered').stroke,edge('delivered')],
+      failure:[state('cancelled').fill,state('cancelled').stroke,edge('cancelled')]};
+    });
+    const backend=getComputedStyle(document.querySelector('#services .diagram-preview [data-node-id="api"] > rect:not(.c-mask)')).fill;
+    return {previews,colours,backend};
+   })()`);
+   const context=`${style} ${theme} ${media}`;
+   assert.equal(previews.length,lifecycles.length);
+   for(const [index,preview] of previews.entries()) {
+    const label=`${context} ${lifecycles[index].id}`;
+    assert.deepEqual(preview.success,[colours.goodSoft,colours.good,colours.good],`${label}: success state and transition`);
+    assert.deepEqual(preview.failure,[colours.badSoft,colours.bad,colours.bad],`${label}: failure state and transition`);
+   }
+   // Architecture keeps its own card wash, separate from lifecycle outcomes.
+   assert.ok(![colours.goodSoft,colours.badSoft].includes(backend),`${context}: architecture does not take lifecycle outcome fills`);
+   if(theme==='light'||media==='print')assert.equal(backend,colours.card,`${context}: architecture uses the page's light card wash`);
+   return [colours.goodSoft,colours.badSoft];
+  }
+  for(const style of ['editorial','clean','product','swiss']) {
+   const lightFills=await checkColours(style,'light');
+   const darkFills=await checkColours(style,'dark');
+   if(style==='swiss') {
+    await browser.cdp.send('Emulation.setEmulatedMedia',{media:'print',features:[{name:'prefers-color-scheme',value:'dark'}]},await browser.sessionPromise);
+    const printFills=await checkColours(style,'dark','print');
+    assert.notDeepEqual(darkFills,lightFills);
+    assert.deepEqual(printFills,lightFills,'printing from dark mode restores light outcome fills');
+   }
+  }
+ }finally{await browser.close();}
+});
+
 test('structural change marks outline their nodes and edges in the change colour, and dash and fade removed ones',{skip:!chrome},async()=>{
  const {renderExplainer}=await import('../archify/explainer/render.mjs');const {compileExplainerDiagram,prepareExplainerDiagrams}=await import('../archify/explainer/diagrams.mjs');
  const spec=compileExplainerDiagram('architecture',['web | Web app | frontend','checkout | Checkout | backend','cache | Order cache | database','queue | Legacy queue | messagebus','web > checkout | Places order','checkout > cache | Reads first','checkout > queue | Old hand-off'],{title:'Checkout path',id:'release'});
@@ -423,10 +485,23 @@ test('phone native previews keep readable text with local keyboard scrolling and
   assert.ok(preview.minimum>=9.95,JSON.stringify(preview));
   assert.ok(preview.scrollWidth>preview.clientWidth,'Overwide diagrams scroll locally instead of shrinking labels');
   assert.equal(await pageValue(browser,'document.querySelector(".diagram-preview").tabIndex'),0);
-  const before=await pageValue(browser,'document.querySelector(".diagram-preview").scrollLeft');
-  await pageValue(browser,'document.querySelector(".diagram-preview").focus()');
+  // ArrowRight scrolls over several frames. Wait for the keyboard animation
+  // to finish before setting the position that PNG export must preserve.
+  const before=await pageValue(browser,`(()=>{
+    const preview=document.querySelector('.diagram-preview');
+    preview.focus();
+    window.keyboardScroll=new Promise(resolve=>{
+      const timeout=setTimeout(()=>resolve(null),2000);
+      preview.addEventListener('scrollend',()=>{
+        clearTimeout(timeout);
+        resolve(preview.scrollLeft);
+      },{once:true});
+    });
+    return preview.scrollLeft;
+  })()`);
   for(const type of ['keyDown','keyUp'])await browser.cdp.send('Input.dispatchKeyEvent',{type,key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39},await browser.sessionPromise);
-  const moved=await pageValue(browser,'new Promise(resolve=>{const start=performance.now();function check(){const left=document.querySelector(".diagram-preview").scrollLeft;if(left>0||performance.now()-start>2000)resolve(left);else requestAnimationFrame(check);}check();})');
+  const moved=await pageValue(browser,'window.keyboardScroll');
+  assert.notEqual(moved,null,'Keyboard scrolling finishes before export');
   assert.ok(moved>before,'ArrowRight moves the focused preview');
   const exported=await pageValue(browser,`(async()=>{
     const preview=document.querySelector('.diagram-preview');
@@ -446,7 +521,9 @@ test('phone native previews keep readable text with local keyboard scrolling and
   })()`);
   assert.equal(exported.type,'image/png');assert.equal(exported.width,780);
   assert.ok(exported.height<exported.originalHeight,'Export measures the shorter complete overview instead of retaining the enlarged scroll height');
-  assert.equal(exported.left,exported.afterLeft);assert.equal(exported.roots,1);
+  assert.equal(exported.left,preview.scrollWidth-preview.clientWidth);
+  assert.equal(exported.afterLeft,exported.left,'PNG export preserves the preview scroll position');
+  assert.equal(exported.roots,1);
 
   assert.equal(await pageValue(browser,'document.querySelector(".panel.diagram-panel").getBoundingClientRect().right<=innerWidth'),true);
   await browser.cdp.send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false},await browser.sessionPromise);

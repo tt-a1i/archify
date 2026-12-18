@@ -704,7 +704,7 @@ test('browser relaunch hint is absent after a response or on non-Windows hosts',
   }
 });
 
-test('browser-check denies downloads before attaching to the page', async () => {
+test('browser-check denies downloads before attaching and keeps all checks if a second page cannot attach', async () => {
   const child = fakeChromeChild();
   const sent = [];
   child.stdio[3].on('data', (chunk) => {
@@ -712,8 +712,13 @@ test('browser-check denies downloads before attaching to the page', async () => 
       if (!raw) continue;
       const message = JSON.parse(raw);
       sent.push(message);
+      if (message.method === 'Target.attachToTarget' && message.params.targetId === 'extra') {
+        child.stdio[4].write(`${JSON.stringify({ id: message.id, error: { message: 'cannot attach' } })}\0`);
+        continue;
+      }
       const result = message.method === 'Target.getTargets'
         ? { targetInfos: [{ type: 'page', targetId: 'fake-target' }] }
+        : message.method === 'Target.createTarget' ? { targetId: 'extra' }
         : message.method === 'Target.attachToTarget'
           ? { sessionId: 'fake-session' }
           : {};
@@ -733,6 +738,16 @@ test('browser-check denies downloads before attaching to the page', async () => 
       sent.indexOf(deny) < sent.findIndex((message) => message.method === 'Target.attachToTarget'),
       'downloads must be denied before the page session is attached',
     );
+    const page = fakeBrowser();
+    browser.inspect = page.inspect;
+    const result = await runBrowserCheck({
+      artifactPath: artifact('one-working-page.html'),
+      chromePath: '/fake/chrome',
+      browserFactory: () => browser,
+    });
+    assert.equal(result.exitCode, 0);
+    assert.equal(page.calls.length, 6);
+    assert.ok(sent.some(m => m.method === 'Target.closeTarget' && m.params.targetId === 'extra'));
   } finally {
     await browser.close();
   }
@@ -849,6 +864,7 @@ test('visual-check records four containment viewports and four endpoint theme ca
   const input = artifact('passing.html');
   const before = sha256(input);
   const browser = fakeBrowser();
+  browser.secondInspector = () => assert.fail('capture cannot share a second inspection page');
   const result = await runVisualCheck({
     artifactPath: input,
     chromePath: '/fake/chrome',
@@ -3627,7 +3643,10 @@ function damageNativeLabels(family, captions) {
   }
   if (!dark) return;
 
-  spill.setAttribute('transform', `translate(${card.x + card.width - spill.getBBox().x + 8} 0)`);
+  // A detail-level CSS transform can override an SVG transform attribute.
+  // Translate the whole title, including any individually positioned tspans.
+  spill.style.transition = 'none';
+  spill.style.transform = `translateX(${card.x + card.width - spill.getBBox().x + 8}px)`;
   const sibling = overlap.cloneNode(true);
   sibling.removeAttribute('data-node-label');
   sibling.setAttribute('data-detail', 'context');
@@ -3800,14 +3819,20 @@ async function workflowCaptions(t) {
     ['release-delivery', [['Blocking checks', 'node:build']]],
     ['incident-response', [['Incident command', 'node:page'], ['If impact persists', 'node:escalate']]],
   ]) {
-    const artifactPath = showcaseCopy(dir, scene, 'workflow', scene);
-    const published = await runBrowserCheck({ artifactPath, chromePath });
+    const published = await runBrowserCheck({ artifactPath: showcaseCopy(dir, scene, 'workflow', scene), chromePath });
     assert.deepEqual(primaryLabelIssues(published.receipt), []);
     assert.equal(published.receipt.readability.status, 'pass');
-    assert.ok(groupCaptionIssues(published.receipt).length);
+    assert.deepEqual(groupCaptionIssues(published.receipt), []);
     assert.ok(published.receipt.diagnostics.filter(issue => issue.severity === 'error')
       .every(issue => issue.code === 'viewer/viewport-overflow'));
-    useWidthFirstReader(artifactPath);
+    // Put the caption back underneath the first card to keep the browser
+    // diagnostic independently covered even as the published examples improve.
+    const artifactPath = useWidthFirstReader(showcaseCopy(dir, scene + '-covered', 'workflow', scene, () => {
+      for (const group of document.querySelectorAll('[data-composition-frame-kind="group"]')) {
+        group.nextElementSibling.setAttribute('x', group.x.baseVal.value + 10);
+        group.nextElementSibling.setAttribute('y', group.y.baseVal.value + 14);
+      }
+    }));
     const { exitCode, receipt } = await runVisualCheck({ artifactPath, chromePath });
     assert.equal(exitCode, 0, JSON.stringify(receipt.diagnostics));
     assert.equal(receipt.ok, true);
@@ -4091,6 +4116,58 @@ test('browser-check proves rendered behavior without creating screenshots or req
   assert.equal(fs.existsSync(outputs.receipt), true);
   assert.equal(fs.existsSync(outputs.contactSheet), false);
   assert.equal(outputs.screenshots.every(({ path: screenshot }) => !fs.existsSync(screenshot)), true);
+});
+
+test('browser-check keeps viewport order and reports failures on the faster second page', async () => {
+  const input = artifact('independent-pages.html');
+  const first = fakeBrowser();
+  const second = fakeBrowser({ resolvedThemeAt: () => 'light' });
+  const pending = new Set();
+  const measure = page => async options => {
+    assert.ok(!pending.has(page), 'each page must finish before it navigates again');
+    pending.add(page);
+    if (page === first) await new Promise(resolve => setImmediate(resolve));
+    else assert.ok(pending.has(first), 'the two pages may wait for layout concurrently');
+    pending.delete(page);
+    return page.inspect(options);
+  };
+  const { exitCode, receipt } = await runBrowserCheck({
+    artifactPath: input, chromePath: '/fake/chrome',
+    browserFactory: () => ({ inspect: measure(first), secondInspector: () => measure(second) }),
+  });
+  assert.equal(exitCode, 1);
+  assert.equal(first.calls.length, 3);
+  assert.equal(second.calls.length, 3);
+  assert.deepEqual(receipt.themeStates.viewports.map(v => [v.width, v.requestedTheme, v.ok]), [
+    [1440, 'light', true], [1600, 'light', true], [1920, 'light', true], [2048, 'light', true],
+    [1440, 'dark', true], [2048, 'dark', false],
+  ]);
+  assert.deepEqual(receipt.diagnostics.map(d => d.code), ['viewer/theme-state']);
+});
+
+test('a rejected page stops new probes and lets the other inspection finish before cleanup', async () => {
+  const input = artifact('second-inspection-failure.html');
+  const first = fakeBrowser();
+  const events = [];
+  const { exitCode, receipt } = await runBrowserCheck({
+    artifactPath: input, chromePath: '/fake/chrome',
+    browserFactory: () => ({
+      async inspect(options) {
+        await new Promise(resolve => setImmediate(resolve));
+        events.push('settled');
+        return first.inspect(options);
+      },
+      secondInspector: () => async () => {
+        events.push('failed');
+        throw new Error('second navigation failed');
+      },
+      async close() { events.push('closed'); },
+    }),
+  });
+  assert.deepEqual(events, ['failed', 'settled', 'closed']);
+  assert.equal(exitCode, 1);
+  assert.equal(receipt.error, 'second navigation failed');
+  assert.equal(JSON.parse(fs.readFileSync(browserCheckSidecarPaths(input).receipt, 'utf8')).status, 'fail');
 });
 
 test('browser-check fails when an endpoint theme does not resolve without needing image inspection', async () => {

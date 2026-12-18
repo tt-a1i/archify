@@ -32,7 +32,7 @@ function coordsMatch(points, coords) {
 function entryFor(points) {
   let entry = entries.get(points);
   if (!entry || !coordsMatch(points, entry.coords)) {
-    entry = { coords: snapshotCoords(points), normalized: undefined, rounded: undefined, crossing: undefined, bounds: undefined };
+    entry = { coords: snapshotCoords(points), normalized: undefined, rounded: undefined, bounds: undefined };
     entries.set(points, entry);
   }
   return entry;
@@ -44,19 +44,23 @@ export function cachedNormalizedRoutePoints(points) {
   return entry.normalized;
 }
 
-export function cachedRoundedPathSegments(points) {
-  const entry = entryFor(points);
-  if (entry.rounded === undefined) entry.rounded = roundedPathSegments(points, 8);
-  return entry.rounded;
+// Rounded shapes depend on the caller's corner radius and clamp, so each
+// entry keeps one shape per drawing style.
+function roundedFor(entry, points, radius, clamp) {
+  const key = `${radius}/${typeof clamp === 'number' ? clamp : `${clamp.segment}/${clamp.approach}`}`;
+  entry.rounded ??= new Map();
+  if (!entry.rounded.has(key)) entry.rounded.set(key, { segments: roundedPathSegments(points, radius, clamp), crossing: undefined });
+  return entry.rounded.get(key);
 }
 
-export function cachedCrossingPath(points) {
-  const entry = entryFor(points);
-  if (entry.crossing === undefined) {
-    if (entry.rounded === undefined) entry.rounded = roundedPathSegments(points, 8);
-    entry.crossing = prepareCrossingPath(entry.rounded);
-  }
-  return entry.crossing;
+export function cachedRoundedPathSegments(points, radius = 8, clamp = 0.5) {
+  return roundedFor(entryFor(points), points, radius, clamp).segments;
+}
+
+export function cachedCrossingPath(points, radius = 8, clamp = 0.5) {
+  const shape = roundedFor(entryFor(points), points, radius, clamp);
+  shape.crossing ??= prepareCrossingPath(shape.segments);
+  return shape.crossing;
 }
 
 export function cachedPolylinesBounds(points) {

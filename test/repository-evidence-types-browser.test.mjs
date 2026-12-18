@@ -83,10 +83,11 @@ test('verified sources remain in Focus and Finder with accessible counts and no 
         }).map(n => n.dataset.nodeId);
         const evidence = Archify.sourceEvidence.node(${JSON.stringify(node.id)});
         const texts = [...node.querySelectorAll('text')];
-        // Fine-detail tags/steps must also fit when zoom reveals them.
+        // Exercise the full zoom layout, including its title and context baselines.
+        node.closest('.diagram-container').dataset.detailLevel = 'full';
         texts.forEach(text => {
-          text.style.setProperty('display', 'inline', 'important');
-          text.style.setProperty('opacity', '1', 'important');
+          text.style.setProperty('transition', 'none', 'important');
+          if (getComputedStyle(text).opacity === '0') throw Error('Missing full-detail row');
         });
         const textCollisions = texts.flatMap((text, index) => texts.slice(index + 1).flatMap(other => {
           const a = box(text), b = box(other);

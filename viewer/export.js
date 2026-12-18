@@ -233,6 +233,56 @@
             edgeMatches.reduce(function (count, match) { return count + match.elements.length; }, 0);
       }
 
+      // Only the export grows. Keep the reader's viewBox and all diagram
+      // coordinates intact, including the origin of auto-cropped diagrams.
+      function exportBounds(svg, clone) {
+        var vb = svg.viewBox.baseVal;
+        var seen = new Set();
+        var y = vb.y + vb.height;
+        var width = Math.max(vb.width, 320);
+        var measure;
+        svg.querySelectorAll('[data-node-id][data-node-detail],[data-edge-key][data-edge-detail]').forEach(function (item) {
+          var node = item.hasAttribute('data-node-id');
+          var prefix = node ? 'data-node-' : 'data-edge-';
+          var key = item.getAttribute(prefix + (node ? 'id' : 'key'));
+          if (seen.has(prefix + key)) return;
+          seen.add(prefix + key);
+          if (!measure) {
+            measure = document.createElement('canvas').getContext('2d');
+            measure.font = '13px ' + getComputedStyle(svg).fontFamily;
+          }
+          var identity = node ? key : (item.getAttribute('data-edge-id') || '#' + (Number(key) + 1)) +
+            ' · ' + item.getAttribute('data-edge-from') + ' → ' + item.getAttribute('data-edge-to');
+          var claim = [identity, item.getAttribute(prefix + 'label'), item.getAttribute(prefix + 'detail')].filter(Boolean).join(' — ');
+          y += 8;
+          function addLine(line) {
+            y += 19;
+            if (!clone) return;
+            var text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+            text.setAttribute('x', vb.x + 16);
+            text.setAttribute('y', y);
+            text.style.cssText = 'white-space:pre;font-size:13px;fill:var(--text)';
+            text.textContent = line;
+            clone.appendChild(text);
+          }
+          (seen.size + '. ' + claim).split(/\r?\n/).forEach(function (paragraph) {
+            var line = '';
+            Array.from(paragraph).forEach(function (glyph) {
+              if (line && measure.measureText(line + glyph).width > width - 40) {
+                addLine(line);
+                line = '';
+              }
+              line += glyph;
+            });
+            addLine(line);
+          });
+        });
+        if (!seen.size) return vb;
+        var height = y + 16 - vb.y;
+        if (clone) clone.setAttribute('viewBox', [vb.x, vb.y, width, height].join(' '));
+        return { x: vb.x, y: vb.y, width: width, height: height };
+      }
+
       function serializeSvg(scale, opts) {
         // scale: multiplier (integer unless the figure is oversized) for intrinsic SVG pixel dimensions used by
         // the raster path. Defaults to 1 (natural size) for SVG download.
@@ -255,7 +305,7 @@
 
         var canonicalStateClean = cleanExportClone(clone);
 
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg, clone);
         var finiteSvgDimensions = Number.isFinite(vb.x) && Number.isFinite(vb.y) &&
           Number.isFinite(vb.width) && Number.isFinite(vb.height) && vb.width > 0 && vb.height > 0;
         var routeStateClean = opts.routeSnapshot
@@ -669,18 +719,20 @@
           const kind = tone(rect, 'c-') || attr(group, 'data-node-kind') || 'external';
           const id = 'node-' + attr(group, 'data-node-id');
           const card = paintedRect(rect, id, kind, sketch ? 'hachure' : 'solid');
+          const detail = attr(group, 'data-node-detail');
+          if (detail) card.customData = { detail };
           const labels = parts.filter(el => el.tagName === 'text');
           const heading = labels.find(el => attr(el, 'data-node-label') !== null) || labels[0];
           const label = changeLabel(attr(group, 'data-change'), attr(group, 'data-node-label'), heading);
           const sublabel = attr(group, 'data-node-sublabel') || content(labels.find(el =>
-            el !== heading && (has(el, 't-muted') || !attr(el, 'class'))));
+            el !== heading && attr(el, 'data-node-step') === null && (has(el, 't-muted') || !attr(el, 'class'))));
           const size = finite(attr(heading, 'font-size') || 14);
           // A Waterfall bar encodes duration and can be narrower than one glyph.
           // Bind the name in its own column and group it with the unscaled bar
           // and duration. The full timing description stays on the bar.
           if (attr(group, 'data-waterfall-start') !== null && timeAxis && heading) {
             card.groupIds = ['row-' + id];
-            card.customData = { sublabel };
+            card.customData = { ...card.customData, sublabel };
             const row = box(parts.find(el => has(el, 'wf-row')));
             const x = finite(attr(heading, 'x')) - 6;
             const cell = add('rectangle', 'operation-' + id, {
@@ -708,9 +760,14 @@
               const y = attr(run, 'y');
               rows.set(y, [rows.get(y), content(run)].filter(Boolean).join(' '));
             }
-            lines.push(...rows.values());
+            const change = attr(section, 'data-er-row') !== null ? attr(section, 'data-change') : null;
+            for (const row of rows.values()) lines.push(changeLabel(change, row));
           }
-          text(lines.join('\n'), card.x + card.width / 2, card.y + card.height / 2, size, color('text'), 'center', card);
+          // Keep one editable bound label. Decorative SVG badges stay out of the
+          // element list, so the label can use the rectangle's whole padded width.
+          const left = attr(group, 'data-node-card') !== null && attr(heading, 'text-anchor') === 'start';
+          text(lines.join('\n'), card.x + (left ? 6 : card.width / 2), card.y + card.height / 2,
+            size, color('text'), left ? 'left' : 'center', card);
         }
 
         // Archify's composition points are the route before corner rounding and
@@ -743,6 +800,8 @@
         }
         function arrowhead(marker) {
           if (!marker || marker === 'none') return null;
+          // A connector departure dot is decoration, not an Excalidraw arrowhead.
+          if (marker.includes('#edge-port-')) return null;
           if (marker.includes('#cl-triangle')) return 'triangle_outline';
           if (marker.includes('#cl-diamond')) return marker.includes('hollow') ? 'diamond_outline' : 'diamond';
           if (marker.includes('#er-many')) return marker.includes('optional') ? 'cardinality_zero_or_many' : 'cardinality_many';
@@ -795,6 +854,7 @@
             startArrowhead, endArrowhead, roundness: { type: 2 }, elbowed, ...edgePaint(path, group),
           });
           const label = labels[0];
+          if (key('data-edge-detail')) edge.customData = { detail: key('data-edge-detail') };
           const lines = [changeLabel(key('data-change'), key('data-edge-label'), label)];
           for (const extra of labels.slice(1)) {
             // The classification moves with the Dataflow label. Use its semantic
@@ -906,14 +966,55 @@
       }
       // END bundled excalidrawScene
 
+      // The shared converter consumes absolute SVG geometry and semantic
+      // labels. Flatten session edits only on its detached input.
+      function prepareEditedScene(clone, edits) {
+        if (Object.keys(edits.nodes).length) clone.querySelectorAll('g[data-node-id]').forEach(function (node) {
+          var offset = edits.nodes[node.dataset.nodeId];
+          if (!offset || (!offset.dx && !offset.dy)) return;
+          node.querySelectorAll(':scope > rect, :scope > text').forEach(function (part) {
+            if (part.hasAttribute('x')) part.setAttribute('x', Number(part.getAttribute('x')) + offset.dx);
+            if (part.hasAttribute('y')) part.setAttribute('y', Number(part.getAttribute('y')) + offset.dy);
+          });
+        });
+        if (Object.keys(edits.nodes).length || Object.keys(edits.edges).length) clone.querySelectorAll('[data-edge-from]').forEach(function (part) {
+          // Plates are translated as a unit, including wrapped text runs.
+          // The converter reads absolute label anchors, ignoring transforms.
+          if (part.matches('g[transform]') && !part.querySelector('path')) {
+            var shift = part.transform.baseVal.consolidate().matrix;
+            part.querySelectorAll('text, tspan').forEach(function (el) {
+              if (el.hasAttribute('x')) el.setAttribute('x', Number(el.getAttribute('x')) + shift.e);
+              if (el.hasAttribute('y')) el.setAttribute('y', Number(el.getAttribute('y')) + shift.f);
+            });
+          }
+          var edit = edits.edges[part.dataset.edgeId || part.dataset.edgeKey];
+          if (!edit || (!edit.hidden && edit.label !== '')) return;
+          part.removeAttribute('data-edge-label');
+          part.removeAttribute('data-change');
+          // Keep the empty first label slot so a sequence note stays a caption.
+          part.querySelectorAll('text').forEach(function (text) {
+            if (text.style.opacity === '0') text.textContent = '';
+          });
+        });
+      }
+
       function downloadExcalidraw(base) {
         var clone = document.querySelector('.diagram-container svg').cloneNode(true);
         var canonical = cleanExportClone(clone);
+        var edits = Archify.directEdit && Archify.directEdit.patch();
+        if (edits) prepareEditedScene(clone, edits);
         var root = document.documentElement;
         var colors = getComputedStyle(root);
         var scene = excalidrawScene(clone, {
           preset: root.getAttribute('data-preset') || 'classic',
           variable: function (name) { return colors.getPropertyValue(name); }
+        });
+        // An explicit solid override must also win over semantic defaults
+        // (e.g. security links and returns) without changing their color.
+        if (edits && Object.keys(edits.edges).length) scene.elements.forEach(function (element) {
+          if (element.type !== 'arrow') return;
+          var edit = edits.edges[element.id.replace(/^(edge|route)-/, '')];
+          if (edit && typeof edit.dashed === 'boolean') element.strokeStyle = edit.dashed ? 'dashed' : 'solid';
         });
         var blob = new Blob([JSON.stringify(scene, null, 2) + '\n'], { type: 'application/vnd.excalidraw+json' });
         recordExportReceipt('excalidraw', blob, canonical);
@@ -1040,7 +1141,7 @@
         // rasterized at target resolution natively; drawImage draws at natural
         // size — no upsampling blur.
         var svg = document.querySelector('.diagram-container svg');
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg);
         var layout = figureLayout(vb);
         var scale = pickSafeScale(layout.width, layout.height);
         var data = serializeSvg(scale, { figure: true });
@@ -1115,7 +1216,7 @@
         var reachSnapshot = options.reachSnapshot || null;
         if (routeSnapshot && reachSnapshot) return Promise.reject(exportError('viewer.export.error.variantsCombined'));
         var svg = document.querySelector('.diagram-container svg');
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg);
         var sourceScale = Math.min(2, pickSafeScale(vb.width, vb.height));
         var data = serializeSvg(sourceScale, { routeSnapshot: routeSnapshot, reachSnapshot: reachSnapshot, figure: true });
         if (!data.canonicalStateClean) return Promise.reject(exportError('viewer.export.error.viewerState'));
@@ -1279,17 +1380,20 @@
         if (!canRecordMotion()) {
           return Promise.reject(exportError('viewer.export.error.webmRequirements'));
         }
-        var duration = Math.max(250, Number(options.duration) || MOTION_DURATION);
         var fps = Math.max(1, Number(options.fps) || MOTION_FPS);
         var svg = document.querySelector('.diagram-container svg');
-        var vb = svg.viewBox.baseVal;
+        var vb = exportBounds(svg);
         var scale = Math.min(1, 1280 / vb.width);
         var data = serializeSvg(scale);
-        var sequence = Archify.motionGovernor && Archify.motionGovernor.sequenceRecordingPlan
-          ? Archify.motionGovernor.sequenceRecordingPlan() : null;
-        // Keep the requested WebM duration. Scale the complete live Sequence
-        // cycle into it so handoffs and the final arrival remain visible.
+        var governor = Archify.motionGovernor;
+        var sequence = governor && governor.sequenceRecordingPlan ? governor.sequenceRecordingPlan() : null;
+        var timeScale = (governor && governor.timeScale) || 1;
+        // Without a caller duration, capture the scaled Sequence cycle or the
+        // scaled default length. A caller duration stays exact; a Sequence
+        // cycle is fitted into it so handoffs and the final arrival stay visible.
+        var duration = Math.max(250, Number(options.duration) || (sequence ? sequence.cycle * 1000 : MOTION_DURATION) * timeScale);
         var secondsPerPlanSecond = sequence ? duration / (1000 * sequence.cycle) : 1;
+        var clockScale = sequence ? 1 : timeScale;
 
         function createMotionScene(root) {
           var rootMatrix = root.getCTM ? root.getCTM() : null;
@@ -1507,7 +1611,7 @@
                   if (settled) return;
                   try {
                     var elapsed = Math.max(0, ((Number(now) || performance.now()) - startedAt) / 1000);
-                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed);
+                    drawMotionFrame(ctx, backgroundImage, motionScene, elapsed / clockScale);
                     raf = requestAnimationFrame(draw);
                   } catch (error) { finish(error); }
                 }
@@ -1647,6 +1751,11 @@
         if (focusTrigger) btn.focus();
       }
       function isOpen() { return menu.classList.contains('open'); }
+
+      document.getElementById('edit-patch').addEventListener('click', function () {
+        var json = JSON.stringify(Archify.directEdit.patch(), null, 2) + '\n';
+        download(new Blob([json], { type: 'application/json' }), diagramFilename() + '.patch.json');
+      });
 
       btn.addEventListener('click', function (e) {
         e.stopPropagation();

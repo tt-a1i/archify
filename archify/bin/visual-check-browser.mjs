@@ -612,21 +612,22 @@ export class ChromeVisualBrowser {
     await this.cdp.send('Browser.setDownloadBehavior', { behavior: 'deny' });
     target ??= await this.#createTarget();
     this.targetId = target.targetId;
-    const attached = await this.cdp.send('Target.attachToTarget', {
-      targetId: target.targetId,
-      flatten: true,
-    });
-    await this.cdp.send('Page.enable', {}, attached.sessionId);
-    await this.cdp.send('Runtime.enable', {}, attached.sessionId);
-    return attached.sessionId;
+    return this.#attachPage(target.targetId);
+  }
+
+  async #attachPage(targetId) {
+    const { sessionId } = await this.cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    await this.cdp.send('Page.enable', {}, sessionId);
+    await this.cdp.send('Runtime.enable', {}, sessionId);
+    return sessionId;
   }
 
   get browserContextId() {
     return this.cdp.browserContextId;
   }
 
-  #createTarget() {
-    const params = { url: 'about:blank' };
+  #createTarget(options) {
+    const params = { url: 'about:blank', ...options };
     if (this.browserContextId) params.browserContextId = this.browserContextId;
     return this.cdp.send('Target.createTarget', params);
   }
@@ -635,18 +636,36 @@ export class ChromeVisualBrowser {
     await this.sessionPromise;
     const previousTarget = this.targetId;
     const created = await this.#createTarget();
-    const attached = await this.cdp.send('Target.attachToTarget', { targetId: created.targetId, flatten: true });
-    await this.cdp.send('Page.enable', {}, attached.sessionId);
-    await this.cdp.send('Runtime.enable', {}, attached.sessionId);
+    const sessionId = await this.#attachPage(created.targetId);
     this.targetId = created.targetId;
-    this.sessionPromise = Promise.resolve(attached.sessionId);
+    this.sessionPromise = Promise.resolve(sessionId);
     if (previousTarget) await this.cdp.send('Target.closeTarget', { targetId: previousTarget });
     await this.cdp.send('Target.activateTarget', { targetId: this.targetId });
-    await this.cdp.send('Page.bringToFront', {}, attached.sessionId);
+    await this.cdp.send('Page.bringToFront', {}, sessionId);
   }
 
-  async inspect({ artifactPath, width, height, theme, screenshotPath, writeScreenshot }) {
-    const sessionId = await this.sessionPromise;
+  async secondInspector() {
+    // The shared test browser already serves multiple concurrent clients.
+    if (this.cdp instanceof DaemonCdp) return;
+    // Wait for the primary session's download policy before adding a page.
+    // Separate windows keep both layout stability checks receiving frames.
+    const primary = await this.sessionPromise;
+    let target;
+    try {
+      target = await this.#createTarget({ newWindow: true, background: true });
+      if (!target?.targetId || target.targetId === this.targetId) return;
+      const session = await this.#attachPage(target.targetId);
+      if (!session || session === primary) throw new Error('No independent page session.');
+      return options => this.inspect(options, session);
+    } catch {
+      // A second window is optional. The owned process closes both pages.
+      // Once inspection starts, a failed probe always fails the gate.
+      if (target?.targetId) await this.cdp.send('Target.closeTarget', { targetId: target.targetId }).catch(() => {});
+    }
+  }
+
+  async inspect({ artifactPath, width, height, theme, screenshotPath, writeScreenshot }, session = this.sessionPromise) {
+    const sessionId = await session;
     await this.cdp.send('Emulation.setDeviceMetricsOverride', {
       width,
       height,

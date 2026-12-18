@@ -55,6 +55,7 @@ test('llms-full.txt derives release identity from package metadata and covers ca
     assert.ok(text.includes(capability), `missing v3.3 capability: ${capability}`);
   }
   assert.doesNotMatch(text, /aggregateRating|reviewCount|ratingValue/, 'no invented rating signals');
+  assert.doesNotMatch(text, /separately installed TALA/i, 'TALA is open-source and bundled in D2 v0.9.0+');
 });
 
 test('llms-full.txt indexes both localized task answers without a competing P99 page', () => {

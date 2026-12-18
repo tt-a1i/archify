@@ -32,7 +32,7 @@ for (const lang of ['en', 'zh']) {
     assert.equal(nodes(article).filter(node => node.tagName === 'h1').length, 1);
 
     const visible = text(article);
-    for (const tool of ['Mermaid', 'draw.io', 'Excalidraw', 'PlantUML', 'D2', 'LikeC4', 'Eraser.io']) assert.ok(visible.includes(tool), `${lang}: ${tool}`);
+    for (const tool of ['Mermaid', 'beautiful-mermaid', 'draw.io', 'Excalidraw', 'PlantUML', 'D2', 'LikeC4', 'Eraser.io']) assert.ok(visible.includes(tool), `${lang}: ${tool}`);
     if (lang === 'zh') assert.ok(visible.includes('ProcessOn'), 'zh: ProcessOn');
     assert.match(visible, lang === 'en' ? /short answer/i : /先说结论/);
     assert.match(visible, lang === 'en' ? /not a lossless converter|not a Mermaid parser/i : /不是无损转换/);
@@ -58,6 +58,7 @@ for (const lang of ['en', 'zh']) {
     for (const term of ['Git diff', 'Dagre', 'ELK', 'TALA', 'CLI', 'GitHub README', 'PR']) {
       assert.ok(text(engineering).includes(term), `${lang}: ${term}`);
     }
+    assert.doesNotMatch(text(engineering), /另装 TALA|separately installed TALA/i, `${lang}: TALA is bundled in D2 v0.9.0+`);
     const layoutAdvice = nodes(article).find(node => node.tagName === 'p' && text(node).includes('ELK'));
     assert.match(text(layoutAdvice), lang === 'en' ? /host version.*keep Mermaid/ : /宿主版本.*保留 Mermaid/);
 

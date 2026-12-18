@@ -169,19 +169,28 @@ test('all five renderers keep the semantic sigil and add one export-safe brand b
     const diagram = JSON.parse(fs.readFileSync(input, 'utf8'));
     const block = nodeBlock(html, diagram[collection][0].id);
     const frame = block.match(/<rect x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)" height="([-\d.]+)" rx="[^"]+" class="c-mask"\/>/);
-    const semantic = block.match(/data-semantic-sigil[^>]+translate\(([-\d.]+) ([-\d.]+)\)/);
+    const semantic = block.match(/data-semantic-sigil[^>]+translate\(([-\d.]+) ([-\d.]+)\) scale\(([\d.]+)\)/);
     const brand = block.match(/data-brand-mark="openai"[^>]+translate\(([-\d.]+) ([-\d.]+)\)">\s*<rect width="([-\d.]+)" height="([-\d.]+)" rx="([-\d.]+)" class="brand-mark-badge"\/>/);
     assert.ok(frame && semantic && brand, `${type}: expected node frame, semantic sigil, and brand badge`);
 
-    const [frameX, frameY, frameWidth] = frame.slice(1, 4).map(Number);
-    const [, semanticY] = semantic.slice(1, 3).map(Number);
+    const [frameX, frameY, frameWidth, frameHeight] = frame.slice(1).map(Number);
+    const [semanticX, semanticY, scale] = semantic.slice(1).map(Number);
     const [brandX, brandY, brandWidth, brandHeight, brandRadius] = brand.slice(1, 6).map(Number);
     assert.equal(brandWidth, 16, `${type}: brand badge width`);
     assert.equal(brandHeight, 16, `${type}: brand badge height`);
     assert.equal(brandRadius, 4, `${type}: brand badge radius`);
     assert.equal(brandY - frameY, 6, `${type}: brand badge top inset`);
     assert.equal(frameX + frameWidth - (brandX + brandWidth), 6, `${type}: brand badge right inset`);
-    assert.equal(brandY, semanticY, `${type}: brand and semantic marks share a top rail`);
+    if (type === 'sequence') {
+      assert.match(block, /class="sigil-badge"/);
+      assert.equal(Math.round((semanticY - 4 * scale - frameY) * 100) / 100, 5, 'participant badge top inset clears centered header text');
+    } else {
+      assert.match(block, /class="sigil-badge"/);
+      const title = block.match(/<text data-node-label[^>]* y="([\d.]+)"/);
+      const center = block.includes('data-sigil-anchor') ? Number(title[1]) - 4 : frameY + frameHeight / 2;
+      assert.equal(semanticY + 8 * scale, center, `${type}: semantic badge follows the text column`);
+      assert.ok(semanticX - 4 * scale > frameX && semanticX + 20 * scale < brandX);
+    }
   }
 });
 
@@ -253,7 +262,7 @@ test('branded lifecycle states move the semantic stamp left and keep the brand a
   const semanticX = Number(block.match(/data-semantic-sigil[^>]+translate\(([-\d.]+)/)?.[1]);
   const brandX = Number(block.match(/data-brand-mark[^>]+translate\(([-\d.]+)/)?.[1]);
   assert.ok(Number.isFinite(semanticX) && Number.isFinite(brandX) && semanticX < brandX, block);
-  assert.match(block, /data-detail="fine"[^>]+>01<\/text>/);
+  assert.match(block, /data-detail="context"[^>]+>01<\/text>/);
 });
 
 test('known-brand URLs use the bundled vector instead of the network', async () => {

@@ -389,7 +389,10 @@ test('a compact stack fits wide edge and legend labels and a nonzero column stay
   assert.ok(wide.receipt.nodes.every(node => node.x + node.width / 2 === lane.x + lane.width / 2));
   assert.ok(wide.receipt.edges.every(edge => edge.points.length === 2));
   assert.match(wide.svg, />Independent review performed by the designated release manager<\/text>/);
-  assert.match(wide.svg, />approval, release window and publication record confirmed<\/text>/);
+  const [, mask, caption] = wide.svg.match(/(<rect [^>]*data-pill-multiline=""[^>]*>)\s*<text [^>]*>(.*?)<\/text>/);
+  assert.equal(caption.replace(/<[^>]+>/g, ''), document.edges[1].label);
+  assert.equal(numericAttribute(mask, 'height'), wide.receipt.labels[0].height);
+  assert.equal(numericAttribute(mask, 'width'), wide.receipt.labels[0].width);
 
   for (const node of document.nodes) node.col = 3;
   document.groups[0].fromCol = 3;

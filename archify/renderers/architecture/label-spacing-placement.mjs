@@ -106,7 +106,7 @@ export function facingLabelSpacingCandidate({ boxes, routes, labels, titles }, h
   for (const route of routes) {
     const { relation } = route;
     const label = byRelation.get(relation);
-    if (!label || labelBesideStraightShaft(route, label)) continue;
+    if (!label || (!horizontal && labelBesideStraightShaft(route, label))) continue;
     const from = boxes.get(relation.from);
     const to = boxes.get(relation.to);
     const corridor = facingPortCorridor(from, to);

@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findChrome } from '../archify/bin/visual-check.mjs';
 import { desktopBrowser, desktopPointerCheck } from './helpers/desktop-browser.mjs';
+import { renderFixture } from './helpers/cli.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'archify');
 const chrome = process.env.ARCHIFY_CHROME ? findChrome() : null;
@@ -139,6 +140,35 @@ test('Semantic Lens preserves selection, legend preview and panel contracts', {
     assert.equal(await run(`document.querySelectorAll('[data-legend-bridge-runtime]').length`), 0);
     assert.deepEqual((await snapshot('embed-hash')).active, ['backend']);
     assert.equal((await snapshot('embed-flow')).overlays, 0);
+  });
+
+  await t.test('the lifecycle initial marker gets a Lens badge only for actual start states', async () => {
+    const doc = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', cases.lifecycle), 'utf8'));
+    const input = path.join(scratch, 'initial.json');
+    files.initial = path.join(scratch, 'initial.html');
+    let interactiveWidth;
+    for (const type of ['start', 'neutral', 'active']) {
+      doc.states[0].type = type;
+      doc.meta.legend = { mode: type === 'active' ? 'all' : 'auto', entries: { start: { label: 'Initial' } } };
+      fs.writeFileSync(input, JSON.stringify(doc));
+      await renderFixture('lifecycle', input, files.initial);
+      await load('initial');
+      const entry = await run(`(() => {
+        const start = document.querySelector('[data-legend-semantic-kind="start"]');
+        return {
+          marker: !!document.querySelector('[data-lifecycle-initial-marker]'),
+          swatch: !!start.querySelector('circle'), label: start.querySelector('text').textContent,
+          button: start.matches('[role="button"]'), width: Number(start.dataset.legendWidth),
+          badge: start.querySelector('[data-legend-count-badge]')?.textContent.trim() ?? null
+        };
+      })()`);
+      assert.ok(entry.marker && entry.swatch);
+      assert.equal(entry.label, 'Initial');
+      assert.equal(entry.badge, type === 'start' ? '1' : null, type);
+      assert.equal(entry.button, type === 'start');
+      if (type === 'start') interactiveWidth = entry.width;
+      else assert.ok(entry.width < interactiveWidth, 'static markers do not reserve count space');
+    }
   });
 
   await t.test('trusted buttons, selection transitions, return values and three cleanup operations stay distinct', async () => {

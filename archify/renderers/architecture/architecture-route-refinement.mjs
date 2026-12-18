@@ -1,3 +1,4 @@
+import { connectorPathSegments } from '../shared/connector-style.mjs';
 import { junctionBends } from './junction-placement.mjs';
 import {
   measuredCrossingPairs, overBudgetPerpendicularRoutes, crossingPlacementCandidates,
@@ -5,13 +6,13 @@ import {
   authoredFacePlacementCandidates,
 } from './automatic-placement-candidates.mjs';
 import { hasAuthoredLabelPlacement, pinnedLabelClearance, pinnedLabelLaneObstacles } from './routing.mjs';
+import { READABLE_FRAME_GAP, clearsBypass } from './routing-geometry.mjs';
 import { frameLanePlacements } from './frame-lane-placement.mjs';
 import { prepareCrossingPath, drawnPathViolatesClearance, drawnPathRectClearance } from '../shared/route-crossings.mjs';
-import { roundedPathSegments } from '../shared/geometry.mjs';
 import {
   sceneBudget, exceedsRouteBudget, addsCrossings, hasAutomaticRouteGeometry, measureCandidateScene,
   refitBoxesToMargin, betterScore, pinnedLabelsPreserved, preservesLabels, meetsDesktopTextFloor,
-  frameEnclosures,
+  frameConflicts, frameEnclosures,
 } from './architecture-composition.mjs';
 
 export function createRouteRefinements({
@@ -33,6 +34,47 @@ export function createRouteRefinements({
 
   function finishedLabelCheck(scene) {
     return candidateLabelCheck(scene, next => drawnLabelProblems(next, { checkDrawnOwnership: true, checkTitleStrokes: true }));
+  }
+
+  // Measure the settled widths, including columns widened for their text.
+  // Try the existing port and grid search with a full bypass lane only when
+  // needed. Keep the valid baseline if the graph has no such corridor.
+  function clearBypasses(finished) {
+    const { next: initial } = finished;
+    const clearsCards = ({ relation, points }) => clearsBypass(initial.boxes, relation, points);
+    const inside = (frames, { from, to }, points) => frames.every(frame =>
+      !frame.wraps.includes(from) || !frame.wraps.includes(to)
+      || points.every(([x, y]) => x >= frame.x + READABLE_FRAME_GAP && y >= frame.y + READABLE_FRAME_GAP
+        && x <= frame.x + frame.width - READABLE_FRAME_GAP && y <= frame.y + frame.height - READABLE_FRAME_GAP));
+    const contained = frames => initial.routes.every(({ relation, points }) => inside(frames, relation, points));
+    const clear = initial.routes.every(clearsCards);
+    if (clear && contained(initial.titles.boundaries)) return finished;
+    const frames = boundsFor(initial.boxes, initial.routes);
+    const checkLabels = finishedLabelCheck(initial);
+    if (clear && contained(frames) && !frameConflicts(initial.boxes, frames)) {
+      // Keep a clear path in its existing lane when only the enclosing rim
+      // needs to move. Refit the title and legend before accepting the frame.
+      const { titles, viewBox } = resolveConnectionComposition(initial.boxes, finished.candidate.pathFor, frames);
+      const next = { ...initial, titles, viewBox };
+      if (meetsDesktopTextFloor(next) && checkLabels(next) && validatesCandidateScene(next, finished.candidate)) {
+        return { ...finished, next };
+      }
+    }
+    // Preserve direct links when another edge needs to change faces.
+    const side = finished.candidate.connectionEndpointSide;
+    const reservedSides = new Map(initial.routes.filter(route => route.points.length === 2 && clearsCards(route))
+      .map(({ relation }) => [relation, { fromSide: side(relation, 'source'), toSide: side(relation, 'target') }]));
+    const acceptsBypass = (conn, points) => clearsBypass(initial.boxes, conn, points) && inside(frames, conn, points);
+    const proposal = evaluateCandidateScene(initial.boxes, {
+      bounds: frames,
+      routingOptions: { ...initial.routingOptions, acceptsBypass, reservedSides },
+      checkDesktopFloor: true, checkEnclosures: true, checkRoundedComponents: true, tryIncidentRepairs: true,
+      checkLabels,
+    });
+    if (addsCrossings(measuredCrossingPairs(initial.routes), proposal.crossings)
+        || proposal.next.routes.some(({ relation, points }) => reservedSides.has(relation) && points.length > 2)
+        || !preservesEdgeBudgets(initial, proposal.next) || !proposal.isValid()) return finished;
+    return proposal;
   }
 
   function retryCompactFanOut(finished) {
@@ -240,7 +282,7 @@ export function createRouteRefinements({
   function routesObscuringPinnedLabels(scene, pins) {
     return scene.routes.flatMap(({ relation, points }) => {
       if (!hasAutomaticRouteGeometry(relation)) return [];
-      const path = prepareCrossingPath(roundedPathSegments(points, 8));
+      const path = prepareCrossingPath(connectorPathSegments(points));
       const clearance = pinnedLabelClearance(relation);
       const blocked = pins.filter(pin => pin.relation !== relation
         && drawnPathViolatesClearance(path, pin, clearance));
@@ -331,7 +373,7 @@ export function createRouteRefinements({
     // attached to their labels and preserving the rest of the label checks.
     const detachedPins = new Set(pins.filter(pin => {
       const { points } = initialRouter.pathFor(pin.relation);
-      return drawnPathRectClearance(prepareCrossingPath(roundedPathSegments(points, 8)), pin, 20) > 20;
+      return drawnPathRectClearance(prepareCrossingPath(connectorPathSegments(points)), pin, 20) > 20;
     }).map(pin => String(pin.relationIndex)));
     const translationAttemptLimit = 8;
     for (const [dx, dy] of pinnedLabelTranslations(blockedRoutes)) {
@@ -354,7 +396,7 @@ export function createRouteRefinements({
   }
 
   return {
-    retryCompactFanOut, freeLoopSpine, refineAuthoredSidePlacement, reducePinnedLabelCrossings,
+    retryCompactFanOut, clearBypasses, freeLoopSpine, refineAuthoredSidePlacement, reducePinnedLabelCrossings,
     refineAuthoredFaceOrder, clearPinnedLabelRoutes,
   };
 }

@@ -1,8 +1,9 @@
+import { connectorPathSegments } from '../shared/connector-style.mjs';
 import { componentBox } from '../shared/layout-report.mjs';
 import {
   asArray, isFinitePoint, formatRect, rectsOverlap, componentSeparationOptions,
   authoredStraightRouteAttrs, polylineSegments, segmentIntersectsRect, cleanEndpointSideProblems,
-  cleanRouteRhythmProblems, cleanFlowProblems, cleanCrossingProblems, roundedPathSegments,
+  cleanRouteRhythmProblems, cleanFlowProblems, cleanCrossingProblems,
   cleanAmbiguousCorridorProblems, collectArrowheadCollisions, cleanBorderRunProblems, labelPoint,
   frameBorderSegments, measureLabelObstacleFix, cleanLabelRouteClearanceProblems,
   cleanLabelCanvasContainmentProblems,
@@ -11,9 +12,9 @@ import {
   duplicateDeclarationDiagnostics, withIsolatedDiagnosticRecording, throwDiagnosticProblems,
 } from '../shared/diagnostics.mjs';
 import { validateGridPlacement } from './grid.mjs';
-import { minimumNodeTextWidth, availableNodeTextWidth, nodeTextFit } from '../shared/text-fit.mjs';
+import { availableNodeTextWidth, cardTextWidth, minimumNodeTextWidth } from '../shared/text-fit.mjs';
 import { textUnits } from '../shared/utils.mjs';
-import { brandLabelFitWidth, brandTopRailProblem } from '../shared/brand-marks.mjs';
+import { brandTopRailProblem } from '../shared/brand-marks.mjs';
 import { resolveNodeDrilldowns } from '../shared/svg-semantics.mjs';
 import { automaticComponentPositions } from './automatic-placement.mjs';
 import { svgPathIsOrthogonal } from '../shared/svg-path-analysis.mjs';
@@ -171,34 +172,37 @@ export function createArchitectureValidator({
         problems.push(message);
       }
       const inferredSize = auto && !c.size;
-      const estLabelW = inferredSize ? minimumNodeTextWidth(c.label, 8) : textUnits(c.label) * 6.6;
-      const labelAvailableW = inferredSize ? availableNodeTextWidth(brandLabelFitWidth(c, c.width)) : c.width + 8;
-      if (estLabelW > labelAvailableW) {
-        const minimumExplicitWidth = Math.ceil(Math.max(
-          textUnits(c.label) * 6.6 - 8,
-          minimumNodeTextWidth(c.label, 8) + (c.width - brandLabelFitWidth(c, c.width)) + nodeTextFit.horizontalPadding,
-        ));
+      // Standard fixed diagrams retain their authored width budgets. Showcase
+      // and automatic placement also check the actual inset of each row.
+      const card = showcase || auto ? componentTextRows(c, resolveNodeDrilldowns(c)) : null;
+      const labelAvailableW = card?.rows.title.limit ?? c.width;
+      const authoredLabelW = textUnits(c.label) * 6.6;
+      const titleLines = card?.rows.title.parts ?? [c.label];
+      const estLabelW = card ? Math.max(...titleLines.map(line => cardTextWidth(line, 8))) : authoredLabelW;
+      if ((card && estLabelW > labelAvailableW) || (!inferredSize && authoredLabelW > c.width + 8)) {
+        const minimumExplicitWidth = Math.ceil(Math.max(authoredLabelW - 8,
+          card ? estLabelW + Math.max(44, c.width - labelAvailableW) : 0));
         const message = inferredSize
           ? `Label "${c.label}" needs ~${Math.ceil(estLabelW)}px at the 8px legible minimum, but component "${c.id}" provides ${labelAvailableW}px — shorten the label or provide a wider size.`
-          : `Label "${c.label}" (~${Math.round(estLabelW)}px) is wider than component "${c.id}" (${c.width}px) — shorten the label or widen size.`;
+          : `Label "${c.label}" (~${minimumExplicitWidth}px required) is wider than component "${c.id}" (${c.width}px) — shorten the label or widen size.`;
         diagnostics.push({
           code: 'architecture/component-label-overflow', severity: 'error', message,
           subject: { diagramType: 'architecture', nodeId: c.id },
           evidence: inferredSize
             ? { text: c.label, minimumFontPx: 8, requiredWidthPx: Math.ceil(estLabelW), availableWidthPx: labelAvailableW }
-            : { text: c.label, estimatedWidthPx: Math.round(estLabelW), availableWidthPx: c.width },
+            : { text: c.label, estimatedWidthPx: Math.round(estLabelW), availableWidthPx: labelAvailableW },
           supportedFixes: [
             `shorten component "${c.id}" label "${c.label}" while preserving its meaning`,
             inferredSize
               ? `or set component "${c.id}" size to [${minimumExplicitWidth}, ${c.height}]`
-              : `or widen component "${c.id}" to at least ${Math.ceil(estLabelW - 8)}px`,
+              : `or widen component "${c.id}" to at least ${minimumExplicitWidth}px`,
           ],
         });
         problems.push(message);
       }
-      const brandRailProblem = brandTopRailProblem(c, c.width, 8, 'Component');
+      const brandRailProblem = titleLines.map(label => brandTopRailProblem({ ...c, label }, c.width, 8, 'Component')).find(Boolean);
       if (brandRailProblem) problems.push(brandRailProblem);
-      if (showcase && !componentTextRows(c, resolveNodeDrilldowns(c)).fits) {
+      if (showcase && !card.fits) {
         const minimumHeight = Math.max(Math.ceil(c.height + 1), 60);
         const message = `Component "${c.id}" cannot fit its text legibly in its ${c.width} × ${c.height}px card — increase its height to ${minimumHeight}px and leave room around its routes.`;
         problems.push(message);
@@ -209,17 +213,19 @@ export function createArchitectureValidator({
           supportedFixes: [`set component "${c.id}" size to [${c.width}, ${minimumHeight}]`],
         });
       }
-      // sublabel and tag render as single unwrapped <text> elements; shrink-to-fit
-      // handles the ordinary case, this rejects what it cannot rescue.
-      const availableTextW = availableNodeTextWidth(c.width);
-      for (const [field, value, minimum] of [
-        ['Sublabel', c.sublabel, componentTextFit.sublabelMinimum],
-        ['Tag', c.tag, componentTextFit.tagMinimum],
+      for (const [fieldKey, minimum] of [
+        ['sublabel', componentTextFit.sublabelMinimum],
+        ['tag', componentTextFit.tagMinimum],
       ]) {
+        const value = c[fieldKey];
         if (!value) continue;
-        const minimumW = minimumNodeTextWidth(value, minimum);
+        const row = card?.rows[fieldKey];
+        const availableTextW = row?.limit ?? availableNodeTextWidth(c.width);
+        const minimumW = row
+          ? Math.max(...(row.parts ?? [value]).map(line => cardTextWidth(line, minimum)))
+          : minimumNodeTextWidth(value, minimum);
         if (minimumW > availableTextW) {
-          const fieldKey = field.toLowerCase();
+          const field = fieldKey === 'tag' ? 'Tag' : 'Sublabel';
           const message = `${field} "${value}" needs ~${Math.ceil(minimumW)}px at the ${minimum}px legible minimum, but component "${c.id}" provides ${availableTextW}px — shorten the ${fieldKey} or widen size.`;
           diagnostics.push({
             code: `architecture/component-${fieldKey}-overflow`, severity: 'error', message,
@@ -677,7 +683,7 @@ export function createArchitectureValidator({
       relationCollection: 'connections',
       ...gateProfile,
       includeSharedEndpoints: () => true,
-      visiblePathFor: ({ points }) => prepareCrossingPath(roundedPathSegments(points, 8)),
+      visiblePathFor: ({ points }) => prepareCrossingPath(connectorPathSegments(points)),
       visibleCrossingFor: (left, right) => visibleCrossings(left, right, 1)[0],
       // Automatic architecture routes render with an opaque crossover halo.
       // That makes a proper X visually unambiguous while explicit authored
@@ -796,7 +802,7 @@ export function createArchitectureValidator({
             }
           }
         }
-        const ownPath = probeLabel && prepareCrossingPath(roundedPathSegments(points, 8));
+        const ownPath = probeLabel && prepareCrossingPath(connectorPathSegments(points));
         const minimumOwnClearance = Math.max(2, routeStrokeWidth(relation) / 2);
         const labelCandidateFits = candidate => {
           if (!probeLabel || (labelAtChangesScene && (!probeScene || remainingLabelRouteProbes === 0))) return false;

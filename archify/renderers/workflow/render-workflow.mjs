@@ -1,3 +1,6 @@
+import { chooseWorkflow } from './workflow-choice.mjs';
+import { alignedExitColumns } from './lane-channels.mjs';
+import { canFoldWorkflow, unpinnedWorkflowEdges } from './semantic-placement.mjs';
 import { rendererEnv, rendererContext } from '../shared/renderer-context.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -5,12 +8,13 @@ import { checkRenderOutputHtml } from '../../scripts/check-render-output.mjs';
 import { loadDiagramWithBrandMarks, renderDiagramHtml, writeDiagram } from '../shared/cli.mjs';
 import { recordDiagnostic, throwDiagnosticError, withIsolatedDiagnosticRecording } from '../shared/diagnostics.mjs';
 import { compileWorkflow } from './workflow-compiler.mjs';
+import { exceptionLaneAdvisories } from './workflow-validation.mjs';
 import { sameEntry } from '../shared/path-semantics.mjs';
 
 export async function renderFile() {
   const runtime = rendererContext() ?? process;
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
-  const { diagram: workflow, template, outPath, sourceEvidence } = await loadDiagramWithBrandMarks({
+  const { diagram: workflow, template, outPath, sourceEvidence, sourceWarnings } = await loadDiagramWithBrandMarks({
     rendererDir: __dirname,
     diagramType: 'workflow',
     defaultExample: 'agent-tool-call.workflow.json'
@@ -22,8 +26,9 @@ export async function renderFile() {
   };
   let compiled;
   try {
-    compiled = withIsolatedDiagnosticRecording(() => compileWorkflow({
+    const options = {
       workflow,
+      embedded: rendererEnv().ARCHIFY_EMBEDDED_WORKFLOW === '1',
       qualityProfile: rendererEnv().ARCHIFY_QUALITY_PROFILE || workflow.meta?.quality_profile,
       sourceEvidence,
       verifyRenderedSvg(candidateSvg, { complete = false, diagram = workflow } = {}) {
@@ -34,7 +39,57 @@ export async function renderFile() {
         return checked.ok && (!complete || (issues.length === 0
           && metrics.desktopReadabilityIssues === 0 && metrics.viewportHeightIssues === 0));
       },
-    }));
+    };
+    const plans = [];
+    const withinBudget = workflow.nodes.length <= 40 && workflow.edges.length <= 64;
+    let rescue;
+    if (!options.embedded && options.qualityProfile === 'showcase' && canFoldWorkflow(workflow)
+        && (workflow.layout?.mode === 'auto' || rendererEnv().ARCHIFY_AUTOMATIC_REFLOW === '1')) {
+      const trial = layoutFeedback => compileWorkflow({ ...options, twoDimensional: true, layoutFeedback });
+      if (workflow.edges.length) rescue = () => trial({ rescue: true });
+      plans.push(['ranked-lanes', () => trial({})]);
+      if (workflow.layout?.mode === 'auto' && workflow.lanes.length > 1 && !workflow.groups?.length) {
+        plans.push(['aligned-handoffs', () => trial({ alignHandoffs: true, balanceMargins: true })]);
+      }
+      const hasSpine = workflow.mainPath?.length > 1;
+      if (hasSpine) {
+        for (const spinePitch of [48, 24]) {
+          plans.push(['stepped-ranks-' + spinePitch, () => trial({ spinePitch, balanceMargins: true })]);
+        }
+      }
+      if (!workflow.groups?.length && !workflow.phases?.length) {
+        for (const wrap of [3, 4]) plans.push(['lanes-' + wrap, () => trial({ wrap })]);
+        if (workflow.edges?.length && workflow.edges.every(e => e.from !== e.to)) {
+          for (const grid of ['bands', 'columns', 'serpentine', 'balanced', 'directions', 'staggered', 'compact']) {
+            if (grid === 'directions' && (workflow.lanes.length < 2 || workflow.lanes.length > 9)) continue;
+            if (grid === 'columns' && (workflow.lanes.length < 2 || workflow.lanes.length > 5)) continue;
+            plans.push(['lane-' + grid, () => trial({ grid, balanceMargins: true })]);
+          }
+          plans.push(['single-column-rescue', () => trial({ channels: true })]);
+          if (hasSpine) plans.push(['stepped-rail', () => trial({ channels: true, stepped: true })]);
+          plans.push(['split-lanes', () => trial({ paired: true, balanceMargins: true, channels: true })]);
+          const exitColumns = withinBudget && alignedExitColumns(workflow);
+          if (exitColumns) plans.push(['aligned-exits', () => trial({ grid: 'bands', exitColumns, balanceMargins: true })]);
+        }
+      } else {
+        plans.push(['balanced-lanes', () => trial({ balanceMargins: true })]);
+        if (workflow.layout?.mode === 'auto' && workflow.phases?.length && !workflow.groups?.length
+            && !workflow.meta?.viewBox && workflow.edges.length && unpinnedWorkflowEdges(workflow.edges)
+            && workflow.edges.every(edge => edge.from !== edge.to)) {
+          plans.push(['folded-phases', () => trial({ grid: 'phases', balanceMargins: true })]);
+        }
+      }
+    }
+    if (!withinBudget) plans.length = 0;
+    // Once the chooser has checked the rail, fallback is only for native
+    // routing and its diagnostics. Never rebuild a rejected rail unchecked.
+    const fallback = () => withIsolatedDiagnosticRecording(() =>
+      compileWorkflow({ ...options, nativeOnly: Boolean(rescue) }));
+    compiled = chooseWorkflow(artifact, plans, fallback, rescue);
+    // Authoring advice must not disqualify a valid layout during selection.
+    if (compiled.ok && options.qualityProfile === 'showcase') {
+      compiled.receipt.diagnostics.push(...exceptionLaneAdvisories(workflow));
+    }
   } catch (error) {
     // The scope has restored the caller's recording. Keep a typed escape visible
     // alongside earlier failures without publishing abandoned compile attempts.
@@ -59,11 +114,9 @@ export async function renderFile() {
       ...artifact,
       outPath,
       svg: compiled.svg,
+      warnings: [...sourceWarnings, ...diagnostics],
       layoutReport,
     });
-    if (diagnostics.length && rendererEnv().ARCHIFY_DIAGNOSTIC_FORMAT === 'json') {
-      runtime.stderr.write(`${JSON.stringify({ schemaVersion: 1, ok: true, source: 'renderer', diagnostics })}\n`);
-    }
   }
 }
 

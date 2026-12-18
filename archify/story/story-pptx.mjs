@@ -1,5 +1,6 @@
 import path from 'node:path/posix';
 import { constants, deflateRawSync } from 'node:zlib';
+import { fitCardText } from '../renderers/shared/text-fit.mjs';
 import { attr, boundsOf, erCardinality, escapeXml, memberRows, textContent, visitAst } from './component-stage.mjs';
 import { BAKE_PRESETS, BAKE_THEMES, loadViewerStyles, parseColor, resolveThemeVariables } from './svg-bake.mjs';
 
@@ -226,6 +227,12 @@ function fit(text, width, height, preferred) {
   return 4;
 }
 
+// Card rows and their short captions each have just one baseline. Use
+// glyph-aware advances, especially for uppercase acronyms such as HTTPS.
+function fitLine(text, width, height, preferred) {
+  return fitCardText(text, width, Math.min(preferred, height / 1.25), 4).font;
+}
+
 function excerptLines(detail) {
   return detail.lines.map(line => {
     if (typeof line !== 'number') return line;
@@ -343,7 +350,13 @@ function diagramFrames(elements) {
     const next = siblings.slice(siblings.indexOf(el) + 1).find(item => item.tagName === 'text');
     const label = domain || attr(el, 'data-composition-frame-label') || segments.get(id)
       || (kind === 'exception-lane' ? '' : textContent(next).replace(/^(?:\d+|EX)\s*\/\s*/, ''));
-    frames.push({ ...svgBox(el), id, kind, label });
+    // Workflow group captions may have moved into the lane header to
+    // leave the first card clear. Retain that placement in the slide.
+    const caption = kind === 'group' && next && {
+      x: Number(attr(next, 'x')), y: Number(attr(next, 'y')) - 10,
+      width: units(label) * 9 + 4, height: 14,
+    };
+    frames.push({ ...svgBox(el), id, kind, label, caption });
   }
   return frames;
 }
@@ -450,7 +463,16 @@ function diagramGeometry(part) {
     if (group.tagName !== 'g') continue;
     const node = attr(group, 'data-node-id');
     if (node) {
-      const info = { sublabel: attr(group, 'data-node-sublabel') };
+      const labelEl = group.childNodes.find(el => el.tagName === 'text' && attr(el, 'data-node-label') !== undefined);
+      const info = {
+        sublabel: attr(group, 'data-node-sublabel'),
+        card: attr(group, 'data-node-card') !== undefined,
+        centered: attr(labelEl, 'text-anchor') === 'middle',
+      };
+      if (info.card) {
+        const plate = group.childNodes.find(el => el.tagName === 'rect' && attr(el, 'class') !== 'c-mask');
+        info.tone = attr(plate, 'class')?.replace(/^c-/, '');
+      }
       if (part.type === 'waterfall') info.row = waterfallRow(group);
       if (structural) info.rows = memberRows(group);
       if (part.type === 'timeline') {
@@ -565,6 +587,14 @@ function drawDiagram(shapes, diagram, shot, colors, area) {
   }
   for (const frame of frames) {
     const box = project(frame);
+    if (frame.caption) {
+      const caption = project(frame.caption);
+      add(`Boundary ${frame.id}`, box, { stroke: colors.line, dashed: true });
+      add(`Group label ${frame.id}`, caption, {
+        text: paragraph(frame.label, fitLine(frame.label, caption.width, caption.height, 7 * scale), colors.muted, { bold: true }),
+      });
+      continue;
+    }
     const size = fit(frame.label || '', box.width - 12, 16 * scale, Math.min(12, 10 * scale));
     add(`Boundary ${frame.id}`, box, {
       stroke: colors.line, dashed: true, top: true, pad: 6 * scale,
@@ -599,7 +629,8 @@ function drawDiagram(shapes, diagram, shot, colors, area) {
     if (edge.kind || edge.cardinality) endpointGlyphs(edge, points, color, colors.bg, labels);
     if (edge.label) {
       const box = project(edge.box);
-      const size = fit(edge.label, box.width - 2, box.height, 12);
+      const measure = byId.get(edge.from).card ? fitLine : fit;
+      const size = measure(edge.label, box.width - 2, box.height, 12);
       const ink = colors.color(selected ? 'text' : 'text-muted', opacity);
       labels.push([`Edge label ${edge.id}`, box, {
         fill: colors.bg, text: paragraph(edge.label, size, ink, { align: 'ctr', bold: selected }),
@@ -612,7 +643,7 @@ function drawDiagram(shapes, diagram, shot, colors, area) {
     const box = project(node);
     const selected = focus.has(node.id), dim = focus.size && !selected;
     const opacity = shot.nodeOpacity?.get(node.id) ?? 1;
-    const kind = colors.kind(node.kind || node.type);
+    const kind = colors.kind(node.tone || node.kind || node.type);
     const style = {
       fill: colors.color(kind + '-fill', opacity * (dim ? 0.22 : 1)),
       stroke: colors.color(kind + '-stroke', opacity * (dim ? 0.3 : 1)), weight: selected ? 2.8 : 1, rounded: true,
@@ -649,12 +680,24 @@ function drawDiagram(shapes, diagram, shot, colors, area) {
       continue;
     }
     const showSub = sublabel && box.height >= 24;
-    const size = fit(label || node.id, box.width - 2 * pad, box.height * (showSub ? 0.52 : 0.86), Math.min(19, 17 * scale));
-    const text = paragraph(label || node.id, size, ink, { align: 'ctr', bold: !dim });
-    const sub = showSub && fit(sublabel, box.width - 2 * pad, box.height * 0.4, Math.min(13, size * 0.82));
+    // Keep each node as a single editable PowerPoint shape. Use the padded
+    // column for the text and fit each card paragraph to a single line.
+    const leftCard = node.card && !node.centered;
+    const align = leftCard ? 'l' : 'ctr';
+    const measure = leftCard ? fitLine : fit;
+    // DrawingML roundRect insets its text rectangle at both corners.
+    // Leave a little room for per-glyph rounding in fallback CJK fonts.
+    const column = box.width - 2 * pad;
+    const width = leftCard ? (column - Math.min(box.width, box.height) * 0.1) * 0.98 : column;
+    const size = measure(label || node.id, width, box.height * (showSub ? 0.52 : 0.86), Math.min(19, 17 * scale));
+    const text = paragraph(label || node.id, size, ink, { align, bold: !dim });
+    const subLimit = Math.min(13, size * 0.82);
+    const subHeight = box.height * 0.4;
+    const singleSub = showSub ? measure(sublabel, width, subHeight, subLimit) : 0;
+    const sub = singleSub >= 6 ? singleSub : (showSub && leftCard ? fit(sublabel, width, subHeight, subLimit) : singleSub);
     add(`Node ${node.id}`, box, {
       ...style, pad,
-      text: text + (sub >= 6 ? paragraph(sublabel, sub, colors.color('text-muted', opacity), { align: 'ctr' }) : ''),
+      text: text + (sub >= 6 ? paragraph(sublabel, sub, colors.color('text-muted', opacity), { align }) : ''),
     }, nodeIds.get(node.id));
   }
 }

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { TRACK_PITCH_PX } from '../archify/renderers/workflow/workflow-route-candidates.mjs';
 import { hasAuthoredLabelPlacement } from '../archify/renderers/shared/geometry.mjs';
+import { HARD_ROUTE_RHYTHM } from '../archify/renderers/workflow/workflow-layout.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -37,7 +38,7 @@ test('occupied wide-node centers retain distinct clear automatic ports', () => {
     const occupied = [coordinate, ...neighbours];
     const layoutFeedback = portProbe ? { portProbe: {} } : {};
     const context = {
-      TRACK_PITCH_PX, hasAuthoredLabelPlacement,
+      TRACK_PITCH_PX, hasAuthoredLabelPlacement, HARD_ROUTE_RHYTHM, layout: {},
       independentAutomaticRoute: () => true, isReadableAutomaticRoute: () => true,
       layoutFeedback, anchor: () => [...center],
       nodeRoutes: new Map([['wide', new Map(occupied.map((position, index) => [

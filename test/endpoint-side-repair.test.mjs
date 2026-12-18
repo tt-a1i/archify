@@ -103,10 +103,10 @@ test('Dataflow replaces contradictory bottom-channel pins when removing them lea
   assert.equal((await validate(removed)).ok, true, 'the named route alone does not enforce the resolved directions');
 });
 
-function selfLoop(size, pins, label = 'Worker') {
+function selfLoop(size, pins, card = {}) {
   return {
     meta: { viewBox: [640, 360] },
-    components: [{ id: 'worker', type: 'backend', label, pos: [200, 100], size }],
+    components: [{ id: 'worker', type: 'backend', label: 'Worker', pos: [200, 100], size, ...card }],
     connections: [{ from: 'worker', to: 'worker', ...pins }],
   };
 }
@@ -117,7 +117,8 @@ test('Architecture releases the minimum authored pins on a cramped self-loop', a
     [selfLoop([120, 60], { fromSide: 'bottom', label: 'Retry' }), ['fromSide']],
     [selfLoop([120, 60], { toSide: 'top', label: 'Retry' }), ['toSide']],
     [selfLoop([120, 60], { fromSide: 'top', toSide: 'top', label: 'Retry' }), ['toSide']],
-    [selfLoop([18, 42], { fromSide: 'left', toSide: 'left' }, 'x'), ['fromSide', 'toSide']],
+    // Keep the 23px port constraint without introducing a second, unrelated text overflow.
+    [selfLoop([18, 42], { fromSide: 'left', toSide: 'left' }, { label: 'x', icon: 'none' }), ['fromSide', 'toSide']],
   ]) {
     const failed = await validate(diagram);
     const loop = failedDiagnostic(failed, 'layout/self-loop-ports');

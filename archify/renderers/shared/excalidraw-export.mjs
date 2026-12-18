@@ -267,18 +267,20 @@ export function excalidrawScene(svg, { preset, style, variable }) {
     const kind = tone(rect, 'c-') || attr(group, 'data-node-kind') || 'external';
     const id = 'node-' + attr(group, 'data-node-id');
     const card = paintedRect(rect, id, kind, sketch ? 'hachure' : 'solid');
+    const detail = attr(group, 'data-node-detail');
+    if (detail) card.customData = { detail };
     const labels = parts.filter(el => el.tagName === 'text');
     const heading = labels.find(el => attr(el, 'data-node-label') !== null) || labels[0];
     const label = changeLabel(attr(group, 'data-change'), attr(group, 'data-node-label'), heading);
     const sublabel = attr(group, 'data-node-sublabel') || content(labels.find(el =>
-      el !== heading && (has(el, 't-muted') || !attr(el, 'class'))));
+      el !== heading && attr(el, 'data-node-step') === null && (has(el, 't-muted') || !attr(el, 'class'))));
     const size = finite(attr(heading, 'font-size') || 14);
     // A Waterfall bar encodes duration and can be narrower than one glyph.
     // Bind the name in its own column and group it with the unscaled bar
     // and duration. The full timing description stays on the bar.
     if (attr(group, 'data-waterfall-start') !== null && timeAxis && heading) {
       card.groupIds = ['row-' + id];
-      card.customData = { sublabel };
+      card.customData = { ...card.customData, sublabel };
       const row = box(parts.find(el => has(el, 'wf-row')));
       const x = finite(attr(heading, 'x')) - 6;
       const cell = add('rectangle', 'operation-' + id, {
@@ -306,9 +308,14 @@ export function excalidrawScene(svg, { preset, style, variable }) {
         const y = attr(run, 'y');
         rows.set(y, [rows.get(y), content(run)].filter(Boolean).join(' '));
       }
-      lines.push(...rows.values());
+      const change = attr(section, 'data-er-row') !== null ? attr(section, 'data-change') : null;
+      for (const row of rows.values()) lines.push(changeLabel(change, row));
     }
-    text(lines.join('\n'), card.x + card.width / 2, card.y + card.height / 2, size, color('text'), 'center', card);
+    // Keep one editable bound label. Decorative SVG badges stay out of the
+    // element list, so the label can use the rectangle's whole padded width.
+    const left = attr(group, 'data-node-card') !== null && attr(heading, 'text-anchor') === 'start';
+    text(lines.join('\n'), card.x + (left ? 6 : card.width / 2), card.y + card.height / 2,
+      size, color('text'), left ? 'left' : 'center', card);
   }
 
   // Archify's composition points are the route before corner rounding and
@@ -341,6 +348,8 @@ export function excalidrawScene(svg, { preset, style, variable }) {
   }
   function arrowhead(marker) {
     if (!marker || marker === 'none') return null;
+    // A connector departure dot is decoration, not an Excalidraw arrowhead.
+    if (marker.includes('#edge-port-')) return null;
     if (marker.includes('#cl-triangle')) return 'triangle_outline';
     if (marker.includes('#cl-diamond')) return marker.includes('hollow') ? 'diamond_outline' : 'diamond';
     if (marker.includes('#er-many')) return marker.includes('optional') ? 'cardinality_zero_or_many' : 'cardinality_many';
@@ -393,6 +402,7 @@ export function excalidrawScene(svg, { preset, style, variable }) {
       startArrowhead, endArrowhead, roundness: { type: 2 }, elbowed, ...edgePaint(path, group),
     });
     const label = labels[0];
+    if (key('data-edge-detail')) edge.customData = { detail: key('data-edge-detail') };
     const lines = [changeLabel(key('data-change'), key('data-edge-label'), label)];
     for (const extra of labels.slice(1)) {
       // The classification moves with the Dataflow label. Use its semantic

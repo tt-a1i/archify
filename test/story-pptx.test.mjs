@@ -194,7 +194,17 @@ test('each Story shot becomes a deterministic editable slide with full notes in 
       assert.ok(shapeFor(slide, plan.shots[i].caption));
       assert.ok(notes.includes(plan.shots[i].caption));
       assert.ok(shapeFor(slide, 'AWS Region: us-west-2'));
-      for (const node of facts.nodes) assert.ok(shapeFor(slide, node.label), node.label);
+      const https = shapeFor(slide, 'HTTPS');
+      const points = Number(all(https, 'a:rPr')[0].attrs.sz) / 100;
+      const available = Number(all(https, 'a:ext')[0].attrs.cx) / 12700;
+      assert.ok(points >= 4 && points * 3.3 < available, 'HTTPS fits the native text box on a single line');
+      for (const node of facts.nodes) {
+        const card = shapeFor(slide, node.label);
+        assert.ok(card, node.label);
+        const { lIns, rIns, anchor } = all(card, 'a:bodyPr')[0].attrs;
+        assert.ok(+lIns > 0 && lIns === rIns && anchor === 'ctr', node.label);
+        assert.ok(all(card, 'a:pPr').every(p => p.attrs.algn === 'l'), node.label);
+      }
       const lines = all(slide, 'p:cxnSp');
       assert.equal(lines.length, main.edges.reduce((n, edge) => n + edge.points.length - 1, 0));
       assert.equal(all(slide, 'a:tailEnd').length, facts.edges.length, 'only one arrow per routed edge');
@@ -332,12 +342,24 @@ test('slide topology follows entrances, connections and removals across shots', 
   }
 });
 
-function exampleSlides(name) {
-  const { canonical, type, facts } = readStoryView(fileURLToPath(new URL('../examples/' + name + '-rendered.html', import.meta.url)));
+function exampleSlides(name, family) {
+  const file = family ? `../docs/gallery/artifacts/${name}.${family}.html` : `../examples/${name}-rendered.html`;
+  const { canonical, type, facts } = readStoryView(fileURLToPath(new URL(file, import.meta.url)));
   const main = prepareStageSvg({ view: { id: 'main', type }, rawSvg: canonical });
   const plan = { shots: [{ headline: 'Overview' }] };
   return [main, facts].map(part => checkDeck(buildStoryPptx({ plan, parts: { main: part } }), 1)[0].slide);
 }
+
+test('editable cards leave space for workflow captions and keep distinct lifecycle outcomes', () => {
+  const [workflow] = exampleSlides('release-delivery', 'workflow');
+  const checks = shapeFor(workflow, 'Blocking checks'), build = shapeFor(workflow, 'Build');
+  const top = shape => Number(all(shape, 'a:off')[0].attrs.y);
+  assert.ok(top(checks) + Number(all(checks, 'a:ext')[0].attrs.cy) <= top(build));
+
+  const [lifecycle] = exampleSlides('agent-run', 'lifecycle');
+  const tones = ['Reviewing', 'Failed', 'Completed'].map(label => color(stroke(shapeFor(lifecycle, label))));
+  assert.equal(new Set(tones).size, 3);
+});
 
 test('editable ER rows and optional payment cardinality survive export', () => {
   for (const slide of exampleSlides('erd-orders')) {
@@ -457,4 +479,69 @@ test('choreography resolves views, timed focus, relabels, and only cited source 
   assert.match(JSON.parse(collision.stdout).diagnostics[0].code, /^output\//);
   assert.equal(fs.readFileSync(cited, 'utf8'), code);
   assert.ok(!fs.readdirSync(cwd).some(name => name.startsWith('.archify-story-')));
+});
+
+test('PowerPoint export retains a wrapped two-line card subtitle when single-line fit falls below 6pt', async t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-pptx-wrap-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const archPath = path.join(cwd, 'wide.architecture.json');
+  const htmlPath = path.join(cwd, 'wide.html');
+  const storyPath = path.join(cwd, 'story.json');
+  const pptxPath = path.join(cwd, 'deck.pptx');
+  fs.writeFileSync(archPath, JSON.stringify({
+    schema_version: 1,
+    diagram_type: 'architecture',
+    meta: { title: 'Wide Sync', output: 'wide.html' },
+    components: [
+      { id: 'api', type: 'backend', label: 'API', sublabel: 'SYNC CHECKPOINT REPLICATION', pos: [50, 50], size: [128, 100] },
+      { id: 'replica', type: 'database', label: 'Replica', sublabel: 'standby', pos: [970, 50], size: [128, 100] },
+    ],
+    connections: [{ id: 'sync', from: 'api', to: 'replica', label: 'WAL' }],
+  }));
+  assert.equal((await runFast(['render', 'architecture', archPath, htmlPath], { cwd })).status, 0);
+  fs.writeFileSync(storyPath, JSON.stringify({
+    schema_version: 1,
+    views: [{ id: 'arch', type: 'architecture', input: 'wide.html' }],
+    steps: [{ view: 'arch', duration: 4, title: 'Overview', body: 'Wide architecture with tall cards.' }],
+  }));
+  const exported = await runFast(['story', 'pptx', storyPath, pptxPath, '--json'], { cwd });
+  assert.equal(exported.status, 0, exported.stdout + exported.stderr);
+  const files = unzip(fs.readFileSync(pptxPath));
+  const slideXml = files.get('ppt/slides/slide1.xml').toString('utf8');
+  assert.match(slideXml, /SYNC CHECKPOINT REPLICATION/, 'wrapped card subtitle must remain in PowerPoint slide XML');
+});
+
+test('PowerPoint export keeps centered Sequence participant data-node-card labels centered', async t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-pptx-seq-card-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const seqPath = path.join(cwd, 'handshake.sequence.json');
+  const htmlPath = path.join(cwd, 'handshake.html');
+  const storyPath = path.join(cwd, 'story.json');
+  const pptxPath = path.join(cwd, 'deck.pptx');
+  fs.writeFileSync(seqPath, JSON.stringify({
+    schema_version: 1,
+    diagram_type: 'sequence',
+    meta: { title: 'Sequence Card Alignment', output: 'handshake.html' },
+    participants: [
+      { id: 'client', type: 'frontend', label: 'Web App', sublabel: 'React UI' },
+      { id: 'api', type: 'backend', label: 'API Gateway', sublabel: 'Auth & Routing' },
+    ],
+    messages: [{ id: 'req', from: 'client', to: 'api', y: 200, label: 'POST /sessions' }],
+  }));
+  assert.equal((await runFast(['render', 'sequence', seqPath, htmlPath], { cwd })).status, 0);
+  const html = fs.readFileSync(htmlPath, 'utf8');
+  assert.match(html, /data-node-id="client"[^>]*data-node-card=""/);
+  assert.match(html, /class="sigil-badge"/);
+  fs.writeFileSync(storyPath, JSON.stringify({
+    schema_version: 1,
+    views: [{ id: 'seq', type: 'sequence', input: 'handshake.html' }],
+    steps: [{ view: 'seq', duration: 4, title: 'Handshake', body: 'Centered Sequence participant cards.' }],
+  }));
+  const exported = await runFast(['story', 'pptx', storyPath, pptxPath, '--json'], { cwd });
+  assert.equal(exported.status, 0, exported.stdout + exported.stderr);
+  const slide = parse(unzip(fs.readFileSync(pptxPath)).get('ppt/slides/slide1.xml'));
+  const clientShape = shapeFor(slide, 'Web App');
+  assert.ok(clientShape, 'participant card shape must exist in slide XML');
+  const alignments = all(clientShape, 'a:pPr').map(p => p.attrs.algn);
+  assert.ok(alignments.length > 0 && alignments.every(algn => algn === 'ctr'), `expected centered Sequence card paragraphs, got ${JSON.stringify(alignments)}`);
 });

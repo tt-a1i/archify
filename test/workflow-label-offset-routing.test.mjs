@@ -419,7 +419,7 @@ function phaseWorkflow(offset = {}) {
 function paintedPhase(svg) {
   const chip = svg.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" rx="8" class="c-mask phase-chip"\/>/);
   const rule = svg.match(/<path d="M ([0-9.]+) 35 H ([0-9.]+)" class="[^"]* phase-rule"/);
-  const label = svg.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" rx="3" class="c-mask"\/>/);
+  const label = svg.match(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)" rx="[^"]+" class="c-mask c-pill[^"]*"\/>/);
   return {
     chip: { x: Number(chip[1]), y: Number(chip[2]), width: Number(chip[3]), height: Number(chip[4]) },
     rule: { x: Number(rule[1]), y: 34.5, width: Number(rule[2]) - Number(rule[1]), height: 1 },

@@ -186,6 +186,19 @@ test('baked SVGs use the same stylesheet variables the Viewer resolves per theme
   }
 });
 
+test('Classic light card washes keep semantic outlines and muted copy legible', () => {
+  const light = resolveThemeVariables(styles.rules, { theme: 'light', preset: 'classic' });
+  const muted = parseCssColor(light.get('--text-muted'));
+  const mask = parseCssColor(light.get('--mask'));
+  for (const tone of ['frontend', 'backend', 'database', 'cloud', 'security', 'messagebus', 'external']) {
+    const fill = parseCssColor(light.get(`--${tone}-card-fill`));
+    const stroke = parseCssColor(light.get(`--${tone}-stroke`));
+    assert.notDeepEqual(fill, mask, tone);
+    assert.ok(contrastRatio(stroke, fill) >= 3, `${tone} outline`);
+    assert.ok(contrastRatio(muted, fill) >= 5.5, `${tone} muted text`);
+  }
+});
+
 test('baked stage and lane headings meet AA contrast on their lane surface in every preset and theme', async () => {
   const cases = [
     ['dataflow', 'stage'],

@@ -732,12 +732,18 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
       || edge.labelSegment !== undefined
     ));
     if (!hasLabelAtOrSegment) {
-      for (const edge of workflow.edges) {
-        if (!nodes.has(edge.from) || !nodes.has(edge.to)) continue;
+      // A same-lane branch can bypass a reserved vertical, but routing that
+      // branch first can seal both approaches to a nested return.
+      const vertical = edge => nodes.get(edge.from)?.col === nodes.get(edge.to)?.col;
+      const edges = layoutFeedback.returnFan
+        ? [...workflow.edges].sort((a, b) => Number(vertical(b)) - Number(vertical(a))) : workflow.edges;
+      for (const edge of edges) {
+        if (pathCache.has(edge) || !nodes.has(edge.from) || !nodes.has(edge.to)) continue;
         const plan = clearStraightAutomaticPlan(edge);
         if (!plan) continue;
         validateReadableRouteControls(edge);
         pathFor(edge, plan);
+        if (plan.reverse) pathFor(plan.other, plan.reverse);
       }
     }
     // Routing order feedback: an automatic edge that an earlier automatic edge
@@ -747,6 +753,33 @@ export function createWorkflowPinChecks(scene, routeAccess, acceptsFix) {
       const edge = workflow.edges.find((candidate) => sourceIndexes.edges.get(candidate) === index);
       if (!edge || !nodes.has(edge.from) || !nodes.has(edge.to) || !independentAutomaticRoute(edge)) continue;
       pathFor(edge);
+    }
+    // A return rising between two adjacent outcomes can block the
+    // shorter drop into its sibling. Reserve the drops before the fan.
+    const drops = layoutFeedback.joinProbe?.drops;
+    if (drops) {
+      for (const edge of workflow.edges) if (drops.has(edge.to)) pathFor(edge);
+      // Reserve the outer turns before a shorter return can take a
+      // middle slot on the join's bottom face.
+      const joins = layoutFeedback.joinProbe.recoveryJoins;
+      if (joins) {
+        const returns = workflow.edges.filter(e => joins.has(e.to) && drops.has(e.from));
+        returns.sort((a, b) => nodes.get(a.from).cx - nodes.get(b.from).cx);
+        for (const edge of returns) pathFor(edge);
+      }
+    }
+    for (const [target, { sources, branches, local }] of layoutFeedback.joinProbe?.sharedDrops ?? []) {
+      // An upward alternative has to get past the shorter drops. Route
+      // the inside branch first, then nest the failures from left to right.
+      const rising = workflow.edges.filter(e => e.to === sources.at(-1) && branches.includes(e.from));
+      rising.sort((a, b) => nodes.get(b.from).cx - nodes.get(a.from).cx);
+      for (const edge of rising) pathFor(edge);
+      const arrivals = workflow.edges.filter(e => e.to === target);
+      arrivals.sort((a, b) => nodes.get(a.from).cx - nodes.get(b.from).cx);
+      for (const edge of arrivals) pathFor(edge);
+      // Reserve the inside turn back past the diamond before a later
+      // terminal drop can take its port on the join.
+      if (local) for (const edge of workflow.edges) if (edge.from === target) pathFor(edge);
     }
     // Nest the short exits next to the stack before longer branches take
     // their only clear approach. When nesting right-hand wraps, reserve

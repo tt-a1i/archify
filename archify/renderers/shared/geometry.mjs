@@ -1809,7 +1809,7 @@ export function automaticPortRhythmBridge(
 // Keep conservative auto-routed fan-out/fan-in relationships visually
 // distinct without changing authored route controls. The returned map only
 // contains endpoints that belong to a shared automatic midpoint anchor.
-export function automaticPortSpread(relations, boxes, { gutter = 16, maxSpacing = 14, sideFor, spacingFor, orderFor } = {}) {
+export function automaticPortSpread(relations, boxes, { gutter = 16, maxSpacing = 14, sideFor, spacingFor, orderFor, compareTies } = {}) {
   const groups = new Map();
   const spread = new Map();
 
@@ -1847,6 +1847,8 @@ export function automaticPortSpread(relations, boxes, { gutter = 16, maxSpacing 
       const aCoordinate = order(a);
       const bCoordinate = order(b);
       if (aCoordinate !== bCoordinate) return aCoordinate - bCoordinate;
+      const rank = compareTies?.(a.relation, b.relation);
+      if (rank) return rank;
       const aKey = `${a.relation.id || ''}\u0000${a.relation.from}\u0000${a.relation.to}\u0000${a.relation.label || ''}`;
       const bKey = `${b.relation.id || ''}\u0000${b.relation.from}\u0000${b.relation.to}\u0000${b.relation.label || ''}`;
       return aKey < bKey ? -1 : aKey > bKey ? 1 : 0;
@@ -1951,36 +1953,43 @@ export function authoredStraightRouteAttrs(relation, points) {
     : '';
 }
 
-export function roundedPath(points, radius) {
+// `clamp` bounds each corner by that fraction of its shorter neighbouring
+// segment. The default 0.5 lets two corners meet at a segment midpoint. An
+// object `{ segment, approach }` also keeps up to `approach` px of straight
+// final run before the arrowhead (never less than a quarter of that run).
+export function roundedPath(points, radius, clamp = 0.5) {
   if (points.length < 3 || radius <= 0) {
     return polylinePath(points);
   }
 
   const commands = [`M ${points[0][0]} ${points[0][1]}`];
-  walkRoundedPath(points, radius, (end, control) => {
+  walkRoundedPath(points, radius, clamp, (end, control) => {
     commands.push(control ? `Q ${control[0]} ${control[1]} ${end[0]} ${end[1]}` : `L ${end[0]} ${end[1]}`);
   });
   return commands.join(' ');
 }
 
-export function roundedPathSegments(points, radius) {
+export function roundedPathSegments(points, radius, clamp = 0.5) {
   const segments = [];
   let start = points[0];
-  walkRoundedPath(points, radius, (end, control, sourceSegment, nextSourceSegment) => {
+  walkRoundedPath(points, radius, clamp, (end, control, sourceSegment, nextSourceSegment) => {
     segments.push({ start, end, control, sourceSegment, nextSourceSegment });
     start = end;
   });
   return segments;
 }
 
-function walkRoundedPath(points, radius, append) {
+function walkRoundedPath(points, radius, clamp, append) {
+  const segmentClamp = typeof clamp === 'number' ? clamp : clamp.segment;
+  const approach = typeof clamp === 'number' ? 0 : clamp.approach;
   for (let i = 1; i < points.length - 1; i += 1) {
     const [px, py] = points[i - 1];
     const [cx, cy] = points[i];
     const [nx, ny] = points[i + 1];
     const prevLen = Math.hypot(cx - px, cy - py);
     const nextLen = Math.hypot(nx - cx, ny - cy);
-    const r = Math.min(radius, prevLen / 2, nextLen / 2);
+    let r = Math.min(radius, prevLen * segmentClamp, nextLen * segmentClamp);
+    if (approach && i === points.length - 2) r = Math.min(r, Math.max(nextLen - approach, nextLen * 0.25));
     if (r < 1) {
       append(points[i], undefined, i - 1);
       continue;

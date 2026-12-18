@@ -3,6 +3,7 @@ import { softwareNoticesHtml } from './software-notices.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { withElementDetails } from './element-details.mjs';
 import { applyTemplate, renderCards } from './utils.mjs';
 import { validateSchema } from './validator.mjs';
 import { verifyRepositoryEvidence } from './repository-evidence.mjs';
@@ -96,7 +97,9 @@ export function loadDiagram({
   validateCrossCollectionContracts(diagramType, diagram);
   validateReturnLink(diagramType, diagram);
   validateEngineeringProfile(diagramType, diagram);
-  const sourceEvidence = verifyRepositoryEvidence(diagramType, diagram, rendererEnv().ARCHIFY_REPO_ROOT);
+  const sourceWarnings = [];
+  const sourceEvidence = verifyRepositoryEvidence(diagramType, diagram, rendererEnv().ARCHIFY_REPO_ROOT, { warnings: sourceWarnings });
+  for (const warning of sourceWarnings) recordDiagnostic(warning);
   const template = fs.readFileSync(path.join(skillRoot, 'assets/template.html'), 'utf8').replace('</head>', `${softwareNoticesHtml}\n</head>`);
   const outputRequest = {
     requestedOutput: argv[3],
@@ -112,7 +115,7 @@ export function loadDiagram({
     throwOutputError(error, path.resolve(cwd, outputRequest.requestedOutput || outputRequest.authoredOutput || outputRequest.defaultOutput));
   }
   outputPathGuards().set(outPath, outputRequest);
-  return { diagram, template, outPath, sourceEvidence };
+  return { diagram, template, outPath, sourceEvidence, sourceWarnings };
 }
 
 // Brand URL capture is the only asynchronous authoring step. Typed renderers
@@ -247,7 +250,7 @@ export function renderDiagramHtml({ template, diagramType, meta, svg, cards, sou
   return applyTemplate(template, {
     title: meta.title,
     subtitle: meta.subtitle,
-    svg,
+    svg: withElementDetails(svg, diagramType, diagram),
     cards: renderCards(cards),
     locale: meta.locale,
     visualPreset: meta.visual_preset || 'classic',
@@ -261,7 +264,7 @@ export function renderDiagramHtml({ template, diagramType, meta, svg, cards, sou
 }
 
 // Common CLI tail: fill the template and write the standalone HTML file.
-export function writeDiagram({ outPath, layoutReport = null, ...content }) {
+export function writeDiagram({ outPath, layoutReport = null, warnings = [], ...content }) {
   if (!START_TYPES.has(content.diagramType)) throw new Error(`writeDiagram: unknown diagram type ${JSON.stringify(content.diagramType)}`);
   publishOutputAtomically(outPath, renderDiagramHtml(content));
   // The CLI supplies this private path only for an owned validation directory.
@@ -270,7 +273,15 @@ export function writeDiagram({ outPath, layoutReport = null, ...content }) {
     if (typeof layoutReport !== 'function') throw new Error(`writeDiagram: ${content.diagramType} provides no layout report`);
     fs.writeFileSync(layoutReportPath, `${JSON.stringify(layoutReport(), null, 2)}\n`, { flag: 'wx' });
   }
-  (rendererContext() ?? process).stdout.write(`${outPath}\n`);
+  const runtime = rendererContext() ?? process;
+  // The CLI expects a single success envelope, even when the compiler and
+  // repository verifier both have advice. Keep it out of the HTML payload.
+  if (warnings.length && rendererEnv().ARCHIFY_DIAGNOSTIC_FORMAT === 'json') {
+    runtime.stderr.write(`${JSON.stringify({ schemaVersion: 1, ok: true, source: 'renderer', diagnostics: warnings })}\n`);
+  } else {
+    for (const warning of warnings) runtime.stderr.write(`archify: ${warning.message}\n`);
+  }
+  runtime.stdout.write(`${outPath}\n`);
 }
 
 // Publishes any text artifact (HTML, SVG, receipts) through the same
