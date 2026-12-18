@@ -416,6 +416,29 @@ test('a rounded inlet diagonal can bypass a crossing with a return flow', () => 
   assert.equal(checkRenderOutputHtml(svg).composition.metrics.properCrossings, 0);
 });
 
+test('showcase resolves a rounded inlet crossing when a skip link blocks the bypass', async t => {
+  const validate = fastShowcase(t, 'dataflow');
+  const columns = [['A', 'B'], ['C', 'D', 'X'], ['E'], ['G']];
+  const flows = [['A', 'C'], ['A', 'D'], ['B', 'C'], ['B', 'D'], ['A', 'G']]
+    .map(([from, to]) => ({ from, to, label: 'Records' }));
+  // A wider B leaves a four-turn detour that a row channel can straighten.
+  // With only D widened, the crossing stays on the rounded corners.
+  for (const sublabels of [{ B: attachmentText, D: attachmentText }, { D: attachmentText }]) {
+    const receipt = await validate({
+      stages: ['Input', 'Process', 'Store', 'Output'].map(label => ({ label })),
+      nodes: columns.flatMap((ids, stage) => ids.map(id => ({
+        id, label: id, stage, type: 'backend', sublabel: sublabels[id],
+      }))),
+      flows,
+    });
+    assert.ok(receipt.ok, JSON.stringify(receipt.diagnostics));
+    const { properCrossings, resolvedCrossovers, maxBends } = receipt.composition.metrics;
+    assert.equal(properCrossings, 0);
+    assert.ok(resolvedCrossovers <= 1);
+    if (resolvedCrossovers) assert.ok(maxBends <= 2, 'a crossover needs no extra detour');
+  }
+});
+
 test('an inlet fan with skip links keeps the shorter grid and avoids extra drawn intersections', () => {
   const nodes = [['a', 0], ['b', 0], ['c', 1, undefined, attachmentText], ['d', 1], ['x', 1], ['e', 2], ['g', 3]];
   const edges = [
