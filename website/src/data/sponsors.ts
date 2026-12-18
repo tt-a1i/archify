@@ -22,10 +22,12 @@ export interface SponsorItem {
   index: string;
   name: LocalizedText;
   category: LocalizedText;
+  headline?: LocalizedText;
   summary: LocalizedText;
   highlight: LocalizedText;
   cta: LocalizedText;
   href: string;
+  domain?: string;
 }
 
 /**
@@ -82,6 +84,10 @@ export const sponsorsList: SponsorItem[] = [
       en: 'RELIABLE AI GATEWAY',
       zh: '满血稳定 AI 模型网关',
     },
+    headline: {
+      en: 'Leading AI models at lower cost, without compromising performance.',
+      zh: '满血稳定不掺水，低成本享受全球 SOTA 模型。',
+    },
     summary: {
       en: 'Operated by Havenbyte LLC (U.S.). Access 80+ models (GPT, Claude, Gemini, Grok, image & video) with 65%–85% daily cache hit-rate guarantees on select OpenAI groups and shortfall credits.',
       zh: '美国 Havenbyte LLC 运营，支持 GPT、Claude、Gemini、Grok 及图/视频等 80+ 模型；部分 OpenAI 分组享 65%–85% 缓存命中率保障，未达标自动补偿差额。',
@@ -95,6 +101,7 @@ export const sponsorsList: SponsorItem[] = [
       zh: '立即体验 Modelflare',
     },
     href: 'https://modelflare.dev/sign-up?utm_source=github&utm_campaign=archify',
+    domain: 'modelflare.dev',
   },
   {
     id: 'openlux',
