@@ -134,6 +134,20 @@ function oppositeDiagonal(a, b, peers, boxes, flows, directed) {
   });
 }
 
+// In an interior K2,2 either pair can become the diagonals after row
+// ordering. Consider the entire square, independent of the initial order.
+export function interiorFan({ boxes, crossedFlows }, { stages, flows }) {
+  if (crossedFlows.size !== 2) return;
+  const [[flow, peers]] = crossedFlows;
+  const a = boxes.get(flow.from), b = boxes.get(flow.to);
+  if (!a.stage || b.stage === stages.length - 1 || b.stage !== a.stage + 1 || Math.abs(a.row - b.row) !== 1) return;
+  const other = oppositeDiagonal(a, b, peers, boxes, flows, true);
+  if (!other) return;
+  const fan = flows.filter(f => (f.from === flow.from || f.from === other.from)
+    && (f.to === flow.to || f.to === other.to));
+  if (fan.length === 4) return fan;
+}
+
 // At either end of the pipeline, take one diagonal around the free
 // outer face and reserve the gap for the other one.
 export function terminalChannel({ boxes, crossedFlows, routes }, { stages, flows }) {

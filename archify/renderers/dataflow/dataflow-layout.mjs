@@ -151,7 +151,7 @@ export function withLabelGutters(dataflow, { boxes, routes, crossedFlows, width,
   // Reserve an inset for a lane rounding either end of the grid.
   for (const track of lanes?.values() ?? []) {
     if (track.wrap || track.reach) {
-      const edge = track.wrap ? sizes[0] : sizes.at(-1);
+      const edge = track.wrap === 'left' ? sizes[0] : sizes.at(-1);
       const inset = layout.trackGap + (track.wrap ? layout.labelInset : layout.cardInset);
       edge.width = Math.max(edge.width, edge.cardWidth + 2 * inset);
     }

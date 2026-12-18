@@ -5,7 +5,7 @@ import { alignReturnTracks, bypassRail, reserveBypasses, separateChannelEnds, se
 import { hasPinnedFlowGeometry } from './joint-label-routing.mjs';
 import { splitVerticalReturns } from './return-routing.mjs';
 import { centerFanStages, reserveVerticalGaps, spreadIncoming } from './incoming-fans.mjs';
-import { alignLaneSinks, laneVia } from './ordered-lanes.mjs';
+import { alignLanePorts, laneVia } from './ordered-lanes.mjs';
 import { flowStrokeWidth, layout, stageGap, captionRail, hasLabelGutters, diagramAreaTop, nodeGap, rowTops, portSpan } from './dataflow-layout.mjs';
 
 const ENDPOINT_STUB = 24;
@@ -142,7 +142,7 @@ export function createDataflowRouting({
 
     function routeVia(flow, from, to, start, end) {
       if (flow.via) return flow.via;
-      if (lanes?.has(flow)) return laneVia(lanes.get(flow), start, end, nodes);
+      if (lanes?.has(flow)) return laneVia(lanes.get(flow), start, end, nodes, RETURN_GAP);
       if (!probe && outside?.flow === flow) {
         if (outside.inner) {
           const { fromSide, toSide } = outside.sides;
@@ -316,7 +316,7 @@ export function createDataflowRouting({
       const a = automaticPorts.get(turn.out)?.from, b = automaticPorts.get(turn.back)?.to;
       if (a && b) [a[0], b[0]] = [b[0], a[0]];
     }
-    if (lanes) alignLaneSinks(lanes, dataflow.flows, nodes, automaticPorts, portSpacing);
+    if (lanes) alignLanePorts(lanes, dataflow.flows, nodes, automaticPorts, portSpacing);
     if (channels?.size > 1) separateChannelEnds(channels, nodes, automaticPorts, portSpacing);
     // Keep the pair within reach of the opposite face before mirroring it.
     // Only the outside branch needs the full caption gap.

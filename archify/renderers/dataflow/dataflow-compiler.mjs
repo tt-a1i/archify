@@ -334,10 +334,10 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
   const flexible = automaticRows && nodes.every(node => node.height === undefined);
   function alignStages(before) {
     const prior = before.routing;
-    const grid = prior.crossings ? orderedGrid(options.dataflow, geometry.measureNode, prior.crossings) : undefined;
+    const grid = prior.crossings ? orderedGrid(options.dataflow, geometry.measureNode, prior) : undefined;
     const rows = grid?.rows ?? bridgeRows(options.dataflow);
     if (!rows) return;
-    const { lanes, outside } = grid ?? {};
+    const { lanes, outside, over } = grid ?? {};
     return checkedRows(rows, { outside, initialPlan: lanes && { mode: 'default', lanes } }, scene => {
       if (!scene.routing) return;
       // Reserve caption space for the actual facing ports before giving
@@ -350,16 +350,20 @@ function compileDataflowRows({ verifyRenderedSvg, discoverFixes = true, measureN
         || plan.height > prior.height
         || detachedFlowLabels(plan.routes, 0, layout.trackGap).size || !clearsTurns(prior, plan, grid ? 1 : 0)
         || (before.svg.includes(' data-legend=""') && !next.svg.includes(' data-legend=""'))) return;
-      // Only the branch escaping an enclosing fork may double back.
-      // Bound the extra travel by the crossings actually removed.
+      if (over && (plan.crossings || plan.bends > prior.bends + 2 || !plan.clearsHeadings?.(plan.routes.get(over)))) return;
+      // Bound a perimeter trip by the distance beyond the Manhattan
+      // paths between the final ports. This charges for doubling back,
+      // independent of the initial row order and caption gutter widths.
       let extra = 0;
       for (const [flow, route] of plan.routes) {
         const previous = prior.routes.get(flow);
-        if (route.bends > (lanes ? 3 : 2) || route.stretch > (lanes?.get(flow)?.wrap ? 3 : 1.35)
+        const maxBends = flow === over ? 4 : lanes ? 3 : 2;
+        if (route.bends > maxBends || route.stretch > (lanes?.get(flow)?.wrap ? 3 : 1.35)
           || (route.rect?.lines && !previous.rect?.lines)) return;
-        extra += route.length - previous.length;
+        extra += route.length - (over ? route.direct : previous.length);
       }
-      if (grid && extra > (prior.crossings - plan.crossings) * 3 * layout.colGap) return;
+      const travelLimit = 3 * layout.colGap * (over ? 1 : prior.crossings - plan.crossings);
+      if (grid && extra > travelLimit) return;
       return next;
     });
   }
@@ -690,6 +694,14 @@ function compileAtRows(input, geometry, compareRows = false) {
         return measureStageHeader(dataflow.stages[index], index).lastLineBottom;
       };
     }
+    // A perimeter track and its caption may pass several headings.
+    // Check the actual wrapped titles after the final gutter refit.
+    if (lanes) capture.clearsHeadings = ({ points, rect }) => compositionFrames.every((frame, i) => {
+      const bottom = measureStageHeader(dataflow.stages[i], i).lastLineBottom;
+      const heading = { ...frame, height: bottom - frame.y };
+      return (!rect || !rectsOverlap(rect, heading, 4))
+        && points.slice(1).every((end, j) => !segmentIntersectsRect({ start: points[j], end }, heading, 4));
+    });
     let nodeEditGeometry;
     const registerNodeEditGeometry = (measure) => { nodeEditGeometry = measure; };
     const validation = createDataflowValidation({

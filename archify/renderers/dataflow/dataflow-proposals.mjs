@@ -433,7 +433,7 @@ export function createDataflowProposals({
         const markerScale = markerScaleFor(flow);
         const stroke = Math.max(paintedRouteStrokeWidth(flow, strokeWidth),
           resolvedCrossoverFlows.has(flow) ? strokeWidth + 4 : 0);
-        routes.set(flow, { points, sides: flowSides(flow), rect: labels.get(flow), length: distance, bends: routeBends,
+        routes.set(flow, { points, sides: flowSides(flow), rect: labels.get(flow), length: distance, direct, bends: routeBends,
           stretch: direct > 0 ? distance / direct : Infinity, markerScale, stroke });
       }
       if (probe && !bypassInkIsClear(routes, labels)) return null;
