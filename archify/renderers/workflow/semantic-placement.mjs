@@ -337,6 +337,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
   // does not rescan the whole graph for each new rank.
   const spine = new Map(mainPath.map((id, i) => [id, byId.get(mainPath[i - 1])]));
   const stepIndex = new Map(mainPath.map((id, i) => [id, i]));
+  const finish = mainPath.at(-1);
   const incoming = new Map(nodes.map(node => [node.id, []]));
   const outgoing = new Map(nodes.map(node => [node.id, []]));
   for (const edge of edges) {
@@ -376,6 +377,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
     }
     const dropsFrom = id => outgoing.get(id).filter(({ to }) => exceptionExits.has(to));
     const rowOf = id => laneIndex.get(byId.get(id)?.lane);
+    let bottomBypass;
     if (joinProbe) {
       const candidates = [...incoming.keys()].filter(id => !spine.has(id)
         && (recoveries.has(id) || lanes[rowOf(id)]?.variant === 'exception')).sort(stableCompare);
@@ -436,8 +438,16 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
       for (const [join, exits] of returningExits) {
         if (exits.length < 2) continue;
         const shared = exits.some(id => incoming.get(id).length > 1);
-        if (!shared && (new Set(exits.map(id => anchors.get(id))).size === exits.length
-            || rowOf(spine.get(join).id) > rowOf(join))) continue;
+        // A downward continuation blocks the returns from consecutive
+        // forks in the join's own lane. Give it a separate rank.
+        const next = mainPath[stepIndex.get(join) + 1];
+        const descending = rowOf(next) > rowOf(join);
+        if (!shared) {
+          if (rowOf(spine.get(join).id) > rowOf(join)) continue;
+          const forks = exits.map(id => anchors.get(id));
+          const local = descending && forks.every(id => rowOf(id) === rowOf(join));
+          if (!local && new Set(forks).size === exits.length) continue;
+        }
         // Give the first canonical return the innermost turn on ties.
         exits.sort((a, b) => stepIndex.get(anchors.get(a)) - stepIndex.get(anchors.get(b))
           || compareWorkflowEdges(outgoing.get(b)[0], outgoing.get(a)[0]));
@@ -448,19 +458,73 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
           (joinProbe.drops ??= new Set()).add(id);
         }
         // Keep a downward continuation off the join's return ports.
-        const next = mainPath[stepIndex.get(join) + 1];
-        if (rowOf(next) > rowOf(join)) splitHandoffs.add(next);
+        if (descending) splitHandoffs.add(next);
         beforeStep.set(join, [...(beforeStep.get(join) ?? []), ...exits]);
         (joinProbe.recoveryJoins ??= new Map()).set(join, exits);
       }
+
+      function reserveFinalJoin() {
+        const parents = incoming.get(finish) ?? [];
+        if (!spine.get(finish) || parents.length < 2 || outgoing.get(finish).length
+            || rowOf(finish) >= lanes.length - 1) return;
+        const workers = parents.filter(id => rowOf(id) === lanes.length - 1 && outgoing.get(id).length === 1);
+        // The main path can be one of the bottom returns. Reserve its
+        // turn together with the side branches, just like recoveries.
+        if (workers.length === parents.length) {
+          for (const id of workers) (joinProbe.drops ??= new Set()).add(id);
+          (joinProbe.recoveryJoins ??= new Map()).set(finish, workers);
+          return;
+        }
+        // A branch descending through an intermediate lane must take
+        // its column before the main path fills the bottom row. Leave
+        // room for local alternatives beside each descent.
+        const [worker] = workers;
+        if (parents.length !== 2 || !worker || spine.has(worker) || incoming.get(worker).length !== 1) return;
+        const [side] = incoming.get(worker);
+        const fork = branchParents.get(side);
+        if (!fork || fork.lane !== byId.get(finish).lane) return;
+        const next = mainPath[stepIndex.get(fork.id) + 1];
+        const descends = rowOf(fork.id) < rowOf(side) && rowOf(side) < rowOf(next) && rowOf(next) < rowOf(worker);
+        if (!descends || beforeStep.has(next)) return;
+        const descentOffset = id => 1 + outgoing.get(id).filter(({ to, role }) => role !== 'return'
+          && !spine.has(to) && rowOf(to) === rowOf(id) && incoming.get(to).length === 1).length;
+        const entry = spine.get(fork.id);
+        if (entry?.lane === byId.get(side).lane) {
+          joinRanks.set(fork.id, { anchor: entry.id, offset: descentOffset(entry.id) });
+        }
+        beforeStep.set(next, [side, worker]);
+        joinRanks.set(side, { anchor: fork.id, offset: 0 });
+        joinRanks.set(worker, { anchor: side, offset: 0 });
+        joinRanks.set(next, { anchor: fork.id, offset: descentOffset(side) });
+        joinRanks.set(finish, { anchor: spine.get(finish).id, offset: 0 });
+        (joinProbe.drops ??= new Set()).add(next);
+        (joinProbe.handoffs ??= new Map()).set(side, [worker]);
+        bottomBypass = { from: worker, to: finish };
+        alignColumns = true;
+      }
+      reserveFinalJoin();
     }
     for (const [join, step] of spine) {
       if (joinProbe?.recoveryJoins?.has(join)) continue;
       const prior = spine.get(step?.id);
       const parents = incoming.get(join) ?? [];
-      if (joinProbe && alignHandoffs && step && parents.length === 2) {
+      if (joinProbe && step && parents.length === 2) {
         const side = parents.find(id => branchParents.get(id) === step);
-        if (side && prior?.lane === step.lane && rowOf(side) === rowOf(join)
+        const next = mainPath[stepIndex.get(join) + 1];
+        const drops = side ? dropsFrom(side) : [];
+        // A local alternative needs its own exit column before the
+        // shortcut rejoins. A late exit would displace the row below.
+        if (drops.length && rowOf(step.id) === rowOf(join) && rowOf(side) === rowOf(join) && !beforeStep.has(join)) {
+          beforeStep.set(join, [side]);
+          for (const { to } of drops) (joinProbe.drops ??= new Set()).add(to);
+        } else if (alignHandoffs && side && !prior && rowOf(step.id) < rowOf(join) && rowOf(side) === rowOf(join)
+            && rowOf(next) > rowOf(join) && outgoing.get(side).length === 1 && dropsFrom(join).length && !beforeStep.has(join)) {
+          // The first alternative can sit below the entry. Keep the
+          // continuation beside the join's own downward exit.
+          beforeStep.set(join, [side]);
+          joinRanks.set(side, { anchor: step.id, offset: 0 });
+          splitHandoffs.add(next);
+        } else if (alignHandoffs && side && prior?.lane === step.lane && rowOf(side) === rowOf(join)
             && rowOf(join) > rowOf(step.id) && outgoing.get(side).length === 1) {
           // A one-step alternative can use the preceding column and
           // continue forward into the join below the fork.
@@ -468,8 +532,23 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         } else if (side && rowOf(side) < rowOf(step.id) && rowOf(step.id) === rowOf(join)) {
           // The spine blocks a drop from the upper branch. Its terminal
           // needs an approach beyond the join and its rising return.
-          const exits = dropsFrom(side).filter(({ to }) => !outgoing.get(to).length && rowOf(to) > rowOf(join));
-          if (exits.length === 1) {
+          const exits = drops.filter(({ to }) => !outgoing.get(to).length && rowOf(to) > rowOf(join));
+          const shared = outgoing.get(side).filter(({ to, role }) => role !== 'return' && !spine.has(to)
+            && rowOf(to) === lanes.length - 1 && !outgoing.get(to).length
+            && incoming.get(to).length === 2 && incoming.get(to).includes(step.id));
+          if (!bottomBypass && shared.length === 1 && rowOf(join) < lanes.length - 1
+              && rowOf(next) < rowOf(join) && rowOf(finish) === rowOf(side)) {
+            // Two drops straddle the rising path. Keep the shared exit
+            // beyond it and let the nearer fork pass below the last row.
+            const [{ to }] = shared;
+            if (spine.get(finish)?.id === next) joinRanks.set(finish, { anchor: next, offset: 0 });
+            joinRanks.set(side, { anchor: join, offset: 0 });
+            joinRanks.set(to, { anchor: finish, offset: 1 });
+            splitHandoffs.add(next);
+            (joinProbe.drops ??= new Set()).add(next);
+            (joinProbe.handoffs ??= new Map()).set(side, [to]);
+            bottomBypass = { from: step.id, to };
+          } else if (alignHandoffs && exits.length === 1) {
             joinRanks.set(exits[0].to, { anchor: join, offset: 1 });
             (joinProbe.handoffs ??= new Map()).set(side, [exits[0].to]);
           }
@@ -608,6 +687,7 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
         joinRanks.set(join, { anchor: prior.id, offset: 2 });
       }
     }
+    if (bottomBypass) joinProbe.bottomBypass = bottomBypass;
     if (joinRanks.size || joinProbe?.drops || joinProbe?.sharedDrops) joinProbe.used = true;
   }
   // Earlier forks claim their side columns first, while multi-step side
@@ -670,6 +750,19 @@ export function rankWorkflow({ nodes, edges, lanes = [], phases = [], mainPath =
     start = end + 1;
   }
   alignTerminalDrops(exceptionExits, branchParents, outgoing, byId, laneIndex, columns);
+  // A final join has no continuation to displace. Take the first clear
+  // column past its sources, including any late side exits in the scan.
+  const returns = joinProbe?.recoveryJoins?.get(finish);
+  if (returns && !outgoing.get(finish).length) {
+    const row = laneIndex.get(byId.get(finish).lane);
+    const lower = nodes.filter(n => n.id !== finish && laneIndex.get(n.lane) >= row);
+    const occupied = new Set(lower.map(n => columns.get(n.id)));
+    let col = Math.max(columns.get(finish), ...returns.map(id => columns.get(id) + 1));
+    while (occupied.has(col)) col++;
+    columns.set(finish, col);
+    const blockers = lower.filter(n => laneIndex.get(n.lane) > row && n.lane !== lanes.at(-1).id && columns.get(n.id) < col);
+    joinProbe.finalJoin = { id: finish, blockers: blockers.map(n => n.id) };
+  }
   return nodes.map(node => ({ ...node, col: columns.get(node.id) }));
 }
 

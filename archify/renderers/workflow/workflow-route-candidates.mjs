@@ -7,7 +7,8 @@ import {
 } from '../shared/geometry.mjs';
 import {
   EDGE_LABEL_ASCENT, EDGE_LABEL_HEIGHT, HARD_ROUTE_RHYTHM, INLINE_LABEL_INSET, LANE_LABEL_GAP,
-  LEGACY_COLUMN_CENTERS, OUTER_TRACK_INSET, SUBLABEL_CANVAS_LIMIT, hardRouteSegmentMinimum, workflowLabelWidth,
+  LEGACY_COLUMN_CENTERS, OUTER_TRACK_INSET, SUBLABEL_CANVAS_LIMIT, hardRouteSegmentMinimum,
+  recoveryPortSpacing, workflowLabelWidth, workflowLaneInset,
 } from './workflow-layout.mjs';
 import { preservesWorkflowAbsoluteGeometry } from './workflow-migration-geometry.mjs';
 import { routeMatchesPresetFamily } from './workflow-pins.mjs';
@@ -159,6 +160,12 @@ export function createWorkflowRouteCandidates(scene, {
   const laneRight = layout.laneX + layout.laneW;
   const outsideRight = laneRight + (layout.automaticSpacing ? HARD_ROUTE_RHYTHM.interior : 12);
   const semantic = workflow.layout?.mode === 'auto';
+  const finalJoin = layoutFeedback.joinProbe?.finalJoin;
+  let innerReturnX = 0;
+  for (const id of finalJoin?.blockers ?? []) {
+    const card = nodes.get(id);
+    innerReturnX = Math.max(innerReturnX, card.x + card.width + HARD_ROUTE_RHYTHM.interior);
+  }
 
   let exceptionFrames;
   function nearExceptionOutline([x, y], [u, v] = [x, y]) {
@@ -740,6 +747,8 @@ export function createWorkflowRouteCandidates(scene, {
     const from = nodes.get(edge.from), to = nodes.get(edge.to);
     // A short turn or its caption can consume the next arrival's
     // approach. Prefer the reserved tracks after checking crossings.
+    if (to.id === finalJoin?.id && from.lane === workflow.lanes.at(-1).id
+        && points.at(-1)[0] < innerReturnX - 0.0001) return 1;
     const drops = layoutFeedback.joinProbe?.sharedDrops;
     if ((drops?.has(to.id) || (from.col === to.col && drops?.get(from.id)?.local))
         && points.length > 2 && !reservedApproaches.has(points)) return 1;
@@ -964,6 +973,24 @@ export function createWorkflowRouteCandidates(scene, {
   function addLaneBypasses(candidates, edge, from, to, fromSide, toSide, start, end, bottomY) {
     if (!layout.automaticSpacing || layout.columnFrames || from.lane === to.lane) return;
     const { interior } = HARD_ROUTE_RHYTHM;
+    const baseline = EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2;
+    function bypass(points, x, y, family = 'vertical-bypass') {
+      if (edge.label) candidateLabels.set(points, [x, y + baseline]);
+      candidates.push({ family, points });
+    }
+    // Enter a shared exit from below or climb past a final join's
+    // occupied column. Both turns use the reserved last-lane footer.
+    const track = layoutFeedback.joinProbe?.bottomBypass;
+    if (track?.from === from.id && track.to === to.id && fromSide === 'bottom') {
+      const rising = from.cy > to.cy;
+      const last = workflow.lanes.at(-1);
+      const y = laneTop(last.id) + laneHeight(last.id) - workflowLaneInset(last);
+      const x = rising ? rightmostNodeEdge + interior : end[0];
+      if (toSide === (rising ? 'right' : 'bottom') && x <= laneRight - interior) {
+        const turn = rising ? [[x, end[1]]] : [];
+        bypass([start, [start[0], y], [x, y], ...turn, end], (start[0] + x) / 2, y, 'bottom-corridor');
+      }
+    }
     if (from.cy >= to.cy) {
       // Turn up just beyond the destination column. The outside track
       // can then carry a longer drop past this return.
@@ -977,11 +1004,6 @@ export function createWorkflowRouteCandidates(scene, {
     const next = workflow.lanes[scene.laneIndex.get(from.lane) + 1];
     const targetRow = scene.laneIndex.get(to.lane);
     const previous = workflow.lanes[targetRow - 1];
-    const baseline = EDGE_LABEL_ASCENT - EDGE_LABEL_HEIGHT / 2;
-    function bypass(points, x, y, family = 'vertical-bypass') {
-      if (edge.label) candidateLabels.set(points, [x, y + baseline]);
-      candidates.push({ family, points });
-    }
     function rightEdge(includeSourceRow) {
       let right = -Infinity;
       for (const node of nodes.values()) {
@@ -1093,8 +1115,10 @@ export function createWorkflowRouteCandidates(scene, {
       const rank = sources.filter(x => x > from.cx).length;
       if (fromSide !== (rank ? 'bottom' : 'right')) return;
       const first = rank ? [from.x + from.width - TRACK_PITCH_PX, start[1]] : start;
-      const spacing = inside ? Math.min(2 * TRACK_PITCH_PX, to.width / (sources.length + 1)) : pitch;
-      const last = [to.x + (rank + 1) * spacing, end[1]];
+      const spacing = inside ? recoveryPortSpacing(to, sources.length, layoutFeedback.compact) : pitch;
+      const left = Math.max(to.x + spacing, to.id === finalJoin?.id ? innerReturnX : 0);
+      if (left + sources.length * spacing > to.x + to.width + 0.0001) return;
+      const last = [left + rank * spacing, end[1]];
       if (!automaticPortClearance(edge, from, fromSide)(first) || !automaticPortClearance(edge, to, toSide)(last)) return;
       if (!rank) return { family: 'horizontal-then-vertical', points: [first, [last[0], first[1]], last] };
       const y = inside ? from.y + from.height + rank * layout.returnPitch
