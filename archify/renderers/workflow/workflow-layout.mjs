@@ -732,6 +732,7 @@ function rankedTrackSpace(workflow, nodesById, laneOrder, lastCol) {
   const occupied = new Set();
   const bypassed = new Set();
   const bottom = new Set();
+  const fromLeft = new Set(), fromRight = new Set();
   let right = false, drop = false;
   for (const edge of workflow.edges) {
     const from = nodesById.get(edge.from), to = nodesById.get(edge.to);
@@ -753,6 +754,10 @@ function rankedTrackSpace(workflow, nodesById, laneOrder, lastCol) {
     // The drop can pass on the left unless a same-lane arrival seals it.
     if (bypassed.has(to.id) && from.col < to.col) drop = true;
     if (Math.abs(from.col - to.col) < 2) continue;
+    // Two skips into the same face cannot share the upper arch.
+    const arrivals = from.col < to.col ? fromLeft : fromRight;
+    if (arrivals.has(to)) bottom.add(to.lane);
+    arrivals.add(to);
     // A straight handoff in the middle of a skip blocks the upper arch.
     for (const node of occupied) {
       if (node.lane === from.lane && (node.col - from.col) * (node.col - to.col) < 0) bottom.add(node.lane);
@@ -890,10 +895,9 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
           + returns.length * spacing + HARD_ROUTE_RHYTHM.endpoint,
         contributors: [`edge ${workflowEdgeName(edge)} return clearance`] });
     }
-    // Adjacent lanes can turn into the join from the side. A longer
-    // return needs a clear shaft past the intervening cards.
-    const recoveryReturn = toNode.lane !== workflow.lanes.at(-2)?.id
-      && recoveryJoins?.get(edge.to)?.includes(edge.from);
+    // Nested returns need room for the innermost caption and turn
+    // even when the join is in the immediately preceding lane.
+    const recoveryReturn = recoveryJoins?.get(edge.to)?.includes(edge.from);
     if (fromNode.lane !== toNode.lane && !recoveryReturn && !(layoutFeedback.cardProbe?.used
       && Math.abs(fromNode.col - toNode.col) === 1)) continue;
     if (edge.via || edge.channelX !== undefined || edge.channelY !== undefined
@@ -1304,7 +1308,8 @@ export function createReadableLayout(workflow, layoutFeedback = {}) {
     .filter(e => e.label && (recoveryJoins?.get(e.to)?.includes(e.from)
       || (bottomBypass?.from === e.from && bottomBypass.to === e.to)))
     .map(e => edgeCaptionBox(e, [0, 0]).height + LANE_LABEL_GAP) : []));
-  const nestedTracks = Math.max(0, ...Array.from(recoveryJoins?.values() ?? [], exits => exits.length - 1));
+  const nestedTracks = Math.max(0, ...Array.from(recoveryJoins ?? [], ([join, exits]) =>
+    join === bottomBypass?.outerJoin ? exits.length : exits.length - 1));
   const returnSpace = (nestedTracks + (bottomBypass ? 1 : 0)) * returnPitch;
   const groupLaneReserves = asArray(workflow.lanes).map((lane, laneIndex) => {
     const baseContentH = laneBaseHeights[laneIndex] - laneTitleH;
