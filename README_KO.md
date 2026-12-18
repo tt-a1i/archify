@@ -88,6 +88,18 @@ Archify로 한 페이지로 답해 줘: API P99가 80 ms에서 600 ms로 올랐�
 
 라이브 예시: [처음 HTTPS 접속(영어)](https://archify.si/cases/explainer/tls-first-visit.html) · [P99 지연(중국어)](https://archify.si/cases/explainer/p99-tail-latency.html) · [저장소에서 읽은 Archify finalize(중국어)](https://archify.si/cases/explainer/finalize-delivery.html) · [첫 임대 체크리스트(중국어)](https://archify.si/cases/explainer/first-rental.html)
 
+<a id="sponsors"></a>
+
+## ❤️ 후원사
+
+<table>
+<tr>
+<td colspan="2" align="center" valign="middle"><a href="https://modelflare.dev/ko/sign-up?utm_source=github&amp;utm_campaign=archify"><img src="docs/assets/sponsors/modelflare-banner-ko.png" alt="Modelflare" width="660" /></a><br/><strong><a href="https://modelflare.dev/ko/sign-up?utm_source=github&amp;utm_campaign=archify">Modelflare: 성능은 그대로, 비용 부담은 가볍게. 세계 최고 수준의 AI 모델을 하나의 API로 이용하세요.</a></strong><br/><br/>Modelflare는 미국 법인 Havenbyte LLC가 운영하는 안정적인 AI 게이트웨이입니다. GPT, Claude, Gemini, Grok뿐 아니라 이미지·영상 생성 모델까지, 80종 이상의 모델을 한곳에서 이용할 수 있습니다. 전 세계 기업의 제휴 및 도입 문의를 환영합니다.<br/><br/><strong>캐시 적중률 보장:</strong> OpenAI의 가격 우선·안정형·프리미엄 일부 그룹에서는 그룹에 따라 일일 캐시 적중률을 65%, 75%, 85% 중 하나로 보장합니다. 보장 대상 요청의 캐시 적중률이 기준에 못 미치면 차액을 보상해 드립니다. 정산이 끝나면 사용량 대시보드에서 확인할 수 있습니다.<br/><br/><strong>특가 혜택:</strong> 한 번에 US$20를 충전하면 요금 배율 0.015배가 적용되는 GPT 특가 그룹을, 한 번에 US$50를 충전하면 요금 배율 0.1배가 적용되는 Claude 특가 그룹을 이용할 수 있습니다. 아래 전용 링크로 가입하면 US$0.25 상당의 크레딧을 받을 수 있습니다.<br/><br/><a href="https://modelflare.dev/ko/sign-up?utm_source=github&amp;utm_campaign=archify">Modelflare 시작하기 →</a></td>
+</tr>
+</table>
+
+> Archify 후원을 원하시나요? [이메일로 문의해 주세요.](mailto:2801884530@qq.com)
+
 ## 무엇을 보여줄 수 있나요?
 
 | 에이전트 워크플로 설명 | 캐시 미스 추적 | 서비스 관계 탐색 |
