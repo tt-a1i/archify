@@ -553,6 +553,74 @@ test('independent sink frames share the tier below a branching runtime without a
   assert.deepEqual(measuredCrossingPairs(connections.map(c => ({ relation: c, d: connectorPath(c.points) }))), []);
 });
 
+async function layoutInBothOrders(t, groups, links) {
+  const first = await layout(t, groups, links, ['Request']);
+  const reversed = await layout(t, [...groups].reverse().map(([type, ids, frame]) =>
+    [type, [...ids].reverse(), frame]), [...links].reverse(), ['Request']);
+  assert.deepEqual(reversed.cards, first.cards);
+  assert.deepEqual([...reversed.connections].reverse(), first.connections);
+  for (const { boundaries, components } of [first, reversed]) {
+    for (const frame of boundaries) for (const card of components) {
+      if (frame.wraps.includes(card.id)) assert.ok(rectContains(frame, card));
+      else assert.ok(!rectsOverlap(frame, card), frame.label + ' overlaps ' + card.id);
+    }
+  }
+  assertNoCrossings(first.connections);
+  return first;
+}
+
+test('unframed callers and a loose dependency leave sibling sink frames on one tier', async t => {
+  const main = { variant: 'emphasis' };
+  const { components, boundaries: [services, records, devices], connections } = await layoutInBothOrders(t, [
+    ['frontend', ['portal', 'console']], ['backend', ['orders', 'dispatch', 'events'], 'Services'],
+    ['database', ['ledger'], 'Records'], ['external', ['scanner', 'printer'], 'Devices'], ['external', ['courier']],
+  ], [
+    ['portal', 'orders', main], ['console', 'orders'], ['console', 'ledger'],
+    ['portal', 'dispatch', main], ['console', 'dispatch'], ['orders', 'ledger', main],
+    ['orders', 'events'], ['events', 'portal'], ['orders', 'scanner'],
+    ['dispatch', 'courier'], ['dispatch', 'printer'],
+  ]);
+  assert.equal(records.y, devices.y);
+  assert.ok(records.y > services.y + services.height && !rectsOverlap(records, devices));
+  assert.ok(new Set(components.map(c => c.y)).size <= 3);
+  for (const edge of connections.filter(c => devices.wraps.includes(c.to))) {
+    assert.ok(edge.points.length <= 4);
+    assert.ok(polylineSegments(edge.points).every(s => !segmentIntersectsRect(s, records)));
+  }
+});
+
+test('a highlighted chain turns down to its feedback endpoint beside a shared frame', async t => {
+  const main = { variant: 'emphasis' };
+  const { cards, connections, boundaries: [storage] } = await layoutInBothOrders(t, [
+    ['frontend', ['client']], ['external', ['feed']], ['backend', ['read', 'report', 'plan', 'verify', 'apply']],
+    ['external', ['mirror']], ['database', ['state', 'journal'], 'Storage'],
+  ], [
+    ['client', 'read', main], ['feed', 'read'], ['mirror', 'read'], ['read', 'report'],
+    ['read', 'plan', main], ['plan', 'state'], ['client', 'verify', { variant: 'security' }],
+    ['plan', 'verify', main], ['verify', 'apply', main], ['apply', 'mirror', main],
+    ['apply', 'journal'], ['apply', 'state', main], ['state', 'apply'],
+  ]);
+  const path = [cards.client, cards.read, cards.plan, cards.verify, cards.apply, cards.mirror];
+  for (const [i, a] of path.slice(0, -1).entries()) {
+    const b = path[i + 1];
+    assert.ok((b.x > a.x && b.y === a.y) || (b.y > a.y && b.x === a.x), a.id + ' to ' + b.id);
+    const step = connections.find(c => c.from === a.id && c.to === b.id);
+    assert.equal(step.points.length, 2);
+  }
+  assert.ok(cards.read.x < cards.plan.x && cards.plan.x < cards.verify.x);
+  assert.equal(cards.apply.x, cards.mirror.x);
+  const feedback = connections.find(c => c.from === 'mirror');
+  assert.ok(feedback.points.length <= 4);
+  for (const segment of polylineSegments(feedback.points)) {
+    const { start, end } = segment;
+    assert.ok(end[0] <= start[0] && end[1] <= start[1], 'return stays between its endpoints');
+    assert.ok(!segmentIntersectsRect(segment, storage));
+  }
+  for (const edge of connections.filter(c => [c.from, c.to].includes('apply') && [c.from, c.to].includes('state'))) {
+    assert.equal(edge.points.length, 2);
+  }
+});
+
 test('a shared state frame can sit next to the unframed chain that writes to it', async t => {
   const main = { variant: 'emphasis' };
   const { cards, components, connections } = await layout(t, [

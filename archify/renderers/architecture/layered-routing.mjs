@@ -313,13 +313,18 @@ function routes(a, b, label, scene, edge, paired) {
   // An edge across two busy entrances can go around one adjacent caller
   // and enter the service from the outside. Prefer a short direct approach
   // on adjacent tiers, but a skip over a tier already needs a detour.
-  if (scene.outerLane && a.rank === 0 && (b.rank === 1 || b.rank === 2) && dx && !shared.length
-      && Math.abs(a.cx - b.cx) <= 2 * a.width) {
-    const side = b.cx + dx * b.width / 2;
+  if (scene.outerLane && a.rank === 0 && (b.rank === 1 || b.rank === 2) && dx && !shared.length) {
     const { left, right, top: y } = scene.outerLane;
+    const start = a.cx + dx * Math.max(...xs);
+    // A shared service can take a direct approach from above the
+    // intervening caller without sending the edge around the whole frame.
+    if (b.rank === 1 && !pinned && !scene.frames.some(f => f.wraps.includes(a.id))
+        && scene.peers.get(b.id).some(p => p.rank === 0 && (p.cx - a.cx) * (p.cx - b.cx) < 0)) {
+      offer([[start, a.y], [start, y], [b.cx, y], [b.cx, b.y]]);
+    }
+    const side = b.cx + dx * b.width / 2;
     const x = dx < 0 ? left : right;
-    if (x >= 12 && x <= scene.right && Math.abs(side - x) < b.width / 2) {
-      const start = a.cx + dx * Math.max(...xs);
+    if (Math.abs(a.cx - b.cx) <= 2 * a.width && x >= 12 && x <= scene.right && Math.abs(side - x) < b.width / 2) {
       offer([[start, a.y], [start, y], [x, y], [x, b.cy], [side, b.cy]], b.rank === 1 ? crossingCost : 0);
     }
   }
@@ -398,7 +403,7 @@ export function routeLayers({ boxes, rows, stations, outerLane }, edges, frames)
     scene.outerLane = {
       left: Math.min(...scene.frames.map(f => f.x)) - outerGap,
       right: Math.max(...scene.frames.map(f => f.x + f.width)) + outerGap,
-      top: Math.min(...scene.frames.map(f => f.y)) - outerGap,
+      top: Math.min(...rows.map(r => r.y), ...scene.frames.map(f => f.y)) - outerGap,
     };
   }
   const plan = [];
