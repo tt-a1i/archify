@@ -23,7 +23,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRangeDigest, decodeTypeScriptText, findRanges, rangeDigest, splitLines } from '../core/index.mjs';
-import { decodeSource as decodePythonSource } from '../core/source-decoding.mjs';
+import { decodeKotlinSource, decodeSource as decodePythonSource } from '../core/source-decoding.mjs';
 
 // Kept as an export of this module for existing callers; it lives in core/.
 export { createRangeDigest };
@@ -56,6 +56,7 @@ export function readInside(root, rel) {
 // Match the producer's decoding when checking captured source.
 export function decodeSource(bytes, file) {
   if (/\.(?:[mc]?[jt]s|[jt]sx)$/i.test(file)) return decodeTypeScriptText(bytes, true);
+  if (file.endsWith('.kt')) return decodeKotlinSource(bytes).sourceText;
   return decodePythonSource(bytes, file);
 }
 

@@ -125,19 +125,32 @@ test('extraction rejects a directory replaced after enumeration, before reading 
   finally { fs.readdirSync = original; }
 });
 
-test('enumeration detects a replaced parent even when no child will be opened', t => {
-  const dir = fs.realpathSync(fixture(t, { 'src/ignored.txt': '' }));
-  const root = path.join(dir, 'src');
+for (const [when, extra] of [['after the last child', {}], ['between children', { 'src/other.txt': '' }]]) {
+  test(`enumeration classifies a parent swap ${when} even when no file will be opened`, t => {
+    const dir = fs.realpathSync(fixture(t, { 'src/ignored.txt': '', ...extra }));
+    const root = path.join(dir, 'src');
+    const original = fs.lstatSync;
+    t.mock.method(fs, 'lstatSync', function (file, ...args) {
+      const stat = original.call(this, file, ...args);
+      if (path.dirname(file) === root) {
+        fs.renameSync(root, path.join(dir, 'saved'));
+        fs.mkdirSync(root);
+      }
+      return stat;
+    });
+    assert.throws(() => snapshotFiles(root, config), error => error.diagnostics?.[0].code === 'extract/source-changed');
+  });
+}
+
+test('enumeration preserves child lookup errors when the parent is unchanged', t => {
+  const root = fs.realpathSync(fixture(t, { 'ignored.txt': '' }));
+  const denied = Object.assign(new Error('access denied'), { code: 'EACCES' });
   const original = fs.lstatSync;
   t.mock.method(fs, 'lstatSync', function (file, ...args) {
-    const stat = original.call(this, file, ...args);
-    if (file === path.join(root, 'ignored.txt')) {
-      fs.renameSync(root, path.join(dir, 'saved'));
-      fs.mkdirSync(root);
-    }
-    return stat;
+    if (file === path.join(root, 'ignored.txt')) throw denied;
+    return original.call(this, file, ...args);
   });
-  assert.throws(() => snapshotFiles(root, config), error => error.diagnostics?.[0].code === 'extract/source-changed');
+  assert.throws(() => snapshotFiles(root, config), error => error === denied);
 });
 
 test('source snapshots skip existing links and retain bytes after the live path changes', t => {

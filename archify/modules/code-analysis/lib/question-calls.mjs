@@ -44,7 +44,9 @@ const PRODUCERS = new Map([
     ['java-static-lexical-v6', javaCompilerCoverage],
   ]) }],
   ['kotlin', { adapter: /^kotlin-source@1$/, models: new Map([
-    ['kotlin-static-lexical-v1', 'kotlin-same-scope-unique-fixed-arity-source-functions'],
+    // v1 excluded the caller before testing uniqueness. Fresh ranges alone
+    // cannot establish whether a recorded overload target was unambiguous.
+    ['kotlin-static-lexical-v2', 'kotlin-same-scope-unique-fixed-arity-source-functions'],
   ]) }],
   ['go', { adapter: /^go-parser@/, models: new Map([
     ['go-source-direct-v1', 'go-types-direct-source-functions-with-incomplete-external-types'],
@@ -130,7 +132,10 @@ export function questionCalls({ facts, factsPath, inspect, entry, location, symb
   }
   if (language === 'kotlin' && bindingCoverage) result.limitations = [
     ...(facts.languageScope?.limitations || []),
-    'Kotlin records invocations in measured bodies. Only unqualified calls to a unique same-scope function with matching fixed arity can bind. Imports, shadowing, default and vararg parameters, and receiver dispatch limit navigation. No compiler or runtime resolution is performed.',
+    'Kotlin records invocations in measured bodies. Only unqualified calls to a unique same-scope function with matching fixed arity can bind. Recursive calls and same-arity overloads stay unresolved. Imports, shadowing, default and vararg parameters, and receiver dispatch limit navigation. No compiler or runtime resolution is performed.',
+  ];
+  if (language === 'kotlin' && facts.callModel === 'kotlin-static-lexical-v1') result.limitations = [
+    'Kotlin v1 could attribute recursion to another overload. Recapture the source with the current Kotlin adapter to navigate calls and callers.',
   ];
   if (language === 'go' && bindingCoverage) result.limitations = [
     ...facts.languageScope.limitations,

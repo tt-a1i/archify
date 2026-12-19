@@ -9,7 +9,7 @@ import { collectCalls, CALL_MODEL } from './calls.mjs';
 
 export const id = 'kotlin';
 // Extraction logic revision; see extract/ts/index.mjs and docs/TECH-GUIDE.md.
-export const REVISION = 2;
+export const REVISION = 3;
 export const detect = (root, config, files = listFiles(root, config)) => files.some(isKotlinSource);
 export const countSources = (root, config, files = listFiles(root, config)) => files.filter(isKotlinSource).length;
 
@@ -30,7 +30,7 @@ export function extract(root, config, { onCapture } = {}) {
   const calls = units.flatMap((unit, i) => collectCalls({ file: unit.file, declarations: unit.declarations, imports: unit.imports }, described[i]));
   const languageScope = projects.scope;
   onCapture?.({
-    coverage: 'source-only', model: CALL_MODEL, options: { build: languageScope.build },
+    coverage: 'source-only', model: CALL_MODEL, options: { build: languageScope.build, buildMarkers: projects.markers },
     reads: [],
   });
   return {

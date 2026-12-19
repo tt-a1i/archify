@@ -11,7 +11,7 @@ requirements for extraction, including fresh paired questions.
 | JS/TS (`ts`) | Imports and exports | Yes | `js-ts-lexical-v6` | Implementation, saved facts optional | JS/TS | Yes | None with bundled TypeScript |
 | Python (`py`) | Package imports | Yes | `python-source-v3` | Saved `.py` | `.py` | Yes | None, parsed in Node without a Python interpreter |
 | Java (`java`) | Type dependencies | Yes | `java-static-lexical-v5` by default, `java-static-lexical-v6` with `java.semantic` | Saved `.java` | `.java` | Yes | None by default, JDK 17+ for compiler binding |
-| Kotlin (`kotlin`) | `.kt` imports and type references | Yes | `kotlin-static-lexical-v1` | No | No | No | None, no Kotlin compiler or JDK |
+| Kotlin (`kotlin`) | `.kt` imports and type references | Yes | `kotlin-static-lexical-v2` | Saved `.kt` | `.kt` | No | None, no Kotlin compiler or JDK |
 | Go (`go`) | Root-module packages | Yes | `go-source-direct-v4` | Saved `.go` | `.go` | Yes | Go 1.18+ and root `go.mod` |
 | Rust (`rust`) | Local Cargo targets | Yes | `rust-source-direct-v15` | Saved `.rs` | `.rs` | Yes | Cargo/rustc 1.71+, root `Cargo.toml` and locked helper dependencies |
 | C (`c`) | Active includes | Yes | `cpp-source-direct-v1` | Saved unit or header | `.c` | No | `compile_commands.json`, Python with matching clang bindings and libclang |
@@ -99,8 +99,8 @@ supertype analysis. Gradle source-set visibility (`src/main/kotlin` cannot
 see `src/test/kotlin`) is modeled without evaluating builds. See
 [Kotlin support and limitations](KOTLIN.md) for parser and resolution
 boundaries. Inspect `functions` and `calls` in `raw-facts.json` for complexity
-and unqualified, unique same-scope call candidates. Kotlin questions and C6
-duplicate detection are unsupported.
+and unqualified, unique same-scope call candidates. C6 duplicate detection
+is unsupported.
 
 ## Go
 

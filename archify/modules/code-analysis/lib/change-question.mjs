@@ -489,7 +489,7 @@ export function buildChangeQuestion({ question, entry, base, head, config }) {
   const bindingAttribution = language !== 'ts' ? 'source-import-model-only' : settingsEqual && sides.base.resolutionFresh && sides.head.resolutionFresh ? 'same-observed-settings' : 'limited';
   for (const side of Object.values(sides)) side.bindingAttribution = bindingAttribution;
   const resolutionChanges = compareSettings(sides.base.settings, sides.head.settings);
-  if (!settingsEqual) reasons.push({ code: 'resolution-settings-differ', message: 'Observed compiler options, configuration/package input contents or compiled package outputs differ. Binding differences cannot be attributed to source text alone.' });
+  if (!settingsEqual) reasons.push({ code: 'resolution-settings-differ', message: 'Observed compiler options, build marker paths, configuration/package input contents or compiled package outputs differ. Binding differences cannot be attributed to source text alone.' });
   if (!sides.base.files.has(entry) && !sides.head.files.has(entry)) reasons.push({ code: 'entry-not-captured', file: entry, message: 'The entry was not captured on either side; check source path and filters.' });
   const fileChanges = [];
   for (const file of [...new Set([...sides.base.files.keys(), ...sides.head.files.keys()])].sort()) {
@@ -511,7 +511,7 @@ export function buildChangeQuestion({ question, entry, base, head, config }) {
     comparison: { sourceText: 'reading-signals-only', bindingAttribution, reasons, resolutionChanges },
     fileChanges: bounded(fileChanges), ...selected,
     limitations: [
-      ...(language === 'kotlin' ? ['Kotlin references cover unique fixed-arity calls in the same lexical scope. Imported functions, qualified receivers and runtime dispatch are outside this model.'] : []),
+      ...(language === 'kotlin' ? ['Kotlin references cover unique fixed-arity calls in the same lexical scope. Recursion, imported functions, qualified receivers and runtime dispatch are outside this model. Source-set comparisons use build marker paths only.'] : []),
       'Python source models provide static declaration anchors from captured source. Python v2 adds local flow and protocol types. Python v3 adds type-only imports, callable-preserving decorators and generic arguments from captured dependency signatures.',
       'File changes cover captured sources of the selected entry language only. Documents, excluded files and other languages are not checked; absence here is not evidence of no change. Definitions are selected only in the entry file; references search all captured files.',
       'Unique file + qualified name + syntax kind slots pair reading locations, not persistent entities. Renames and moves are never inferred. Function text changes, including formatting, do not prove semantic change; identical text shifted in position is reported separately.',

@@ -16,6 +16,7 @@ export function toPosix(p) {
 export const PACKAGE_MARKERS = ['package.json', 'pyproject.toml', '__init__.py'];
 // Java and Kotlin module boundaries from Maven and Gradle build files.
 export const JAVA_BUILD_MARKERS = ['pom.xml', 'build.gradle', 'build.gradle.kts'];
+export const JVM_PROJECT_MARKERS = [...JAVA_BUILD_MARKERS, 'settings.gradle', 'settings.gradle.kts'];
 
 export function packageMarkersIn(names, config, markers = PACKAGE_MARKERS) {
   const exclude = matcher(config.exclude || []);
@@ -160,7 +161,14 @@ function collectFiles(root, config) {
       const abs = path.join(dir, entry.name);
       const rel = toPosix(path.relative(root, abs));
       if (!entry.isDirectory() && !entry.isFile()) continue;
-      const metadata = fs.lstatSync(abs, { bigint: true });
+      let metadata;
+      try {
+        metadata = fs.lstatSync(abs, { bigint: true });
+      } catch (error) {
+        // A swapped parent can make the next child disappear before the final check.
+        validatePath(parent);
+        throw error;
+      }
       if (metadata.isSymbolicLink() || entry.isDirectory() !== metadata.isDirectory() || entry.isFile() !== metadata.isFile()) changed(rel);
       const next = [...chain, { abs, metadata }];
       if (entry.isDirectory()) { if (!exclude(`${rel}/`)) walk(abs, next); continue; }

@@ -5,17 +5,19 @@
 //   - src/test/kotlin and src/test/java form its test source set
 //   - main source cannot bind declarations found only in test source;
 //     test source can still see main source
-//   - build modules are bounded by build.gradle(.kts)/pom.xml markers
+//   - build modules are bounded by Gradle build/settings files or pom.xml
 // Gradle dependency evidence is honestly unmodeled in v1, exactly the Java
 // adapter's treatment of Gradle builds.
 import path from 'node:path';
-import { JAVA_BUILD_MARKERS } from '../shared/files.mjs';
+import { JVM_PROJECT_MARKERS } from '../shared/files.mjs';
 
 export function projectScope(packageMarkers) {
-  const markers = packageMarkers.filter(file => JAVA_BUILD_MARKERS.includes(path.posix.basename(file)));
-  const roots = markers.map(file => ({ file, root: path.posix.dirname(file) === '.' ? '' : path.posix.dirname(file) + '/' }))
-    .sort((a, b) => b.root.length - a.root.length || a.file.localeCompare(b.file));
-  const owner = file => roots.find(entry => file.startsWith(entry.root));
+  // Preserve the snapshot's sorted paths for comparison, independently of
+  // the deepest-root-first order used to look up source-set owners.
+  const markers = packageMarkers.filter(file => JVM_PROJECT_MARKERS.includes(path.posix.basename(file)));
+  const roots = markers.map(file => file.slice(0, file.lastIndexOf('/') + 1))
+    .sort((a, b) => b.length - a.length);
+  const owner = file => roots.find(root => file.startsWith(root));
 
   function sourceSet(file, root) {
     const relative = file.slice(root.length);
@@ -25,15 +27,13 @@ export function projectScope(packageMarkers) {
 
   function sourceSetVisible(caller, targetFile) {
     const from = owner(caller), to = owner(targetFile);
-    if (!from) return true;
-    const targetSet = to ? sourceSet(targetFile, to.root) : null;
-    if (targetSet !== 'test') return true;
+    // An empty prefix is a marker at the repository root.
+    if (from === undefined || to === undefined || sourceSet(targetFile, to) !== 'test') return true;
     // Test-only declarations are invisible to every main source, and to test
     // source of other modules: Gradle project dependencies expose the main
     // source set only — never a neighbor project's unit-test sources. Test
     // source keeps seeing its own module's test and every main.
-    if (sourceSet(caller, from.root) === 'main') return false;
-    return from === to;
+    return from === to && sourceSet(caller, from) !== 'main';
   }
 
   const problems = [];
@@ -42,6 +42,7 @@ export function projectScope(packageMarkers) {
   }
 
   return {
+    markers,
     sourceSetVisible,
     scope: {
       language: 'kotlin',
