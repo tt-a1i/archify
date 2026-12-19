@@ -129,6 +129,28 @@ async function commandDoctor() {
       if (!Array.isArray(targets) || targets.length === 0) {
         throw new Error('EXAMPLE_TARGETS must be a non-empty array');
       }
+      const expectedOutputs = [
+        'workflow-agent-tool-call-rendered.html',
+        'sequence-cache-miss-request.html',
+        'dataflow-product-analytics.html',
+        'lifecycle-agent-run.html',
+        'web-app-rendered.html',
+        'erd-orders-rendered.html',
+        'subscription-billing-rendered.html',
+        'tree-payment-platform-rendered.html',
+        'tree-archify-repository-rendered.html',
+        'class-payments-rendered.html',
+        'class-payment-processors-rendered.html',
+        'timeline-payment-incident-rendered.html',
+        'timeline-archify-dev-activity-rendered.html',
+        'waterfall-checkout-request-rendered.html',
+        'waterfall-example-rebuild-rendered.html',
+        'drilldown-overview.html',
+        'drilldown-platform.html',
+        'drilldown-integrations.html',
+        'drilldown-api-dataflow.html',
+        'drilldown-api-sequence.html',
+      ];
       const seenOutputs = new Set();
       for (const entry of targets) {
         if (!Array.isArray(entry) || entry.length !== 3 || entry.some((part) => typeof part !== 'string' || !part)) {
@@ -141,6 +163,10 @@ async function commandDoctor() {
         }
         if (seenOutputs.has(output)) throw new Error(`duplicate example target output "${output}"`);
         seenOutputs.add(output);
+      }
+      const missingOutputs = expectedOutputs.filter((output) => !seenOutputs.has(output));
+      if (missingOutputs.length > 0) {
+        throw new Error(`EXAMPLE_TARGETS missing expected outputs: ${missingOutputs.join(', ')}`);
       }
       const missingTargetInputs = countMissingFiles(
         [...new Set(targets.map(([, input]) => path.join('examples', input)))],

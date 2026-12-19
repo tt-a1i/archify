@@ -367,6 +367,18 @@ test('cli: doctor rejects corrupt draft guide exports, examples, schemas, and re
       stdout: /\[invalid\] Example renderer/,
       stderr: /1 runtime check failed\./,
     },
+    {
+      name: 'dropped bundled target in example-targets manifest',
+      mutate: (root) => {
+        const targetPath = path.join(root, 'scripts/example-targets.mjs');
+        const original = fs.readFileSync(targetPath, 'utf8');
+        const dropped = original.replace(/\s*\['erd', 'subscription-billing\.erd\.json', 'subscription-billing-rendered\.html'\],\r?\n/, '\n');
+        assert.notEqual(dropped, original);
+        fs.writeFileSync(targetPath, dropped);
+      },
+      stdout: /\[invalid\] Example renderer \(EXAMPLE_TARGETS missing expected outputs: subscription-billing-rendered\.html\)/,
+      stderr: /1 runtime check failed\./,
+    },
   ];
   for (const entry of cases) {
     const installedRoot = path.join(tmp, `corrupt-${entry.name.replace(/[^a-z0-9]+/gi, '-')}`);
