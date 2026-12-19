@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.tt-a1i/archify-mcp",
+  "title": "Archify MCP",
+  "description": "Local diagram renderer, Excalidraw/PPTX exporter, diff & code analysis MCP server.",
+  "version": "3.4.1-dev.1",
+  "websiteUrl": "https://archify.si",
+  "repository": {
+    "url": "https://github.com/tt-a1i/archify",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@tt-a1i/archify-mcp",
+      "version": "3.4.1-dev.1",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

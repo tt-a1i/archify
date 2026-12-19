@@ -1,0 +1,601 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { PassThrough, Writable } from 'node:stream';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  createMcpServer,
+  prepareReceiptTarget,
+  publishStagedReceipt,
+  SERVER_NAME,
+  SERVER_VERSION,
+  startMcpServer,
+  TOOL_DEFINITIONS,
+} from '../archify/mcp/server.mjs';
+import { runFast } from './helpers/cli.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, '..');
+const cliPath = path.join(repoRoot, 'archify', 'bin', 'archify.mjs');
+const examplesDir = path.join(repoRoot, 'archify', 'examples');
+const archifyPkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'archify', 'package.json'), 'utf8'));
+
+function parseToolJson(result) {
+  assert.ok(Array.isArray(result.content) && result.content.length === 1);
+  assert.equal(result.content[0].type, 'text');
+  return JSON.parse(result.content[0].text);
+}
+
+function startStdioClient(cwd = repoRoot) {
+  const child = spawn(process.execPath, [cliPath, 'mcp'], {
+    cwd,
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  let stdoutBuffer = '';
+  let stderr = '';
+  const pending = new Map();
+  const unexpectedResponses = [];
+  const rawLines = [];
+
+  child.stdout.on('data', (chunk) => {
+    stdoutBuffer += chunk.toString('utf8');
+    let newlineIndex = stdoutBuffer.indexOf('\n');
+    while (newlineIndex !== -1) {
+      const line = stdoutBuffer.slice(0, newlineIndex).trim();
+      stdoutBuffer = stdoutBuffer.slice(newlineIndex + 1);
+      if (line) {
+        rawLines.push(line);
+        const msg = JSON.parse(line);
+        if (Array.isArray(msg)) {
+          for (const entry of msg) {
+            assert.equal(entry.jsonrpc, '2.0', `batch entry must be JSON-RPC 2.0: ${line}`);
+          }
+          unexpectedResponses.push(msg);
+        } else {
+          assert.equal(msg.jsonrpc, '2.0', `stdout line must be JSON-RPC 2.0: ${line}`);
+          if (Object.hasOwn(msg, 'id') && pending.has(msg.id)) {
+            const { resolve } = pending.get(msg.id);
+            pending.delete(msg.id);
+            resolve(msg);
+          } else {
+            unexpectedResponses.push(msg);
+          }
+        }
+      }
+      newlineIndex = stdoutBuffer.indexOf('\n');
+    }
+  });
+
+  child.stderr.on('data', (chunk) => {
+    stderr += chunk.toString('utf8');
+  });
+
+  let nextId = 1;
+  const request = (method, params) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, ...(params !== undefined ? { params } : {}) })}\n`);
+  });
+
+  const notify = (method, params) => {
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method, ...(params !== undefined ? { params } : {}) })}\n`);
+  };
+
+  const sendRaw = (line) => {
+    child.stdin.write(`${line}\n`);
+  };
+
+  const close = () => new Promise((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', (code, signal) => {
+      resolve({ code, signal, stderr, rawLines, leftoverStdout: stdoutBuffer, unexpectedResponses });
+    });
+    child.stdin.end();
+  });
+
+  return { child, request, notify, sendRaw, rawLines, close };
+}
+
+test('server.json matches the official MCP Registry 2025-12-11 schema contract', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(repoRoot, 'server.json'), 'utf8'));
+  assert.equal(manifest.$schema, 'https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json');
+  assert.equal(manifest.name, 'io.github.tt-a1i/archify-mcp');
+  assert.equal(typeof manifest.description, 'string');
+  assert.ok(manifest.description.length >= 1 && manifest.description.length <= 100);
+  assert.equal(manifest.version, archifyPkg.version);
+  assert.equal(manifest.websiteUrl, 'https://archify.si');
+  assert.deepEqual(manifest.repository, {
+    url: 'https://github.com/tt-a1i/archify',
+    source: 'github',
+  });
+  assert.equal(Array.isArray(manifest.packages), true);
+  assert.equal(manifest.packages.length, 1);
+  assert.deepEqual(manifest.packages[0], {
+    registryType: 'npm',
+    identifier: '@tt-a1i/archify-mcp',
+    version: archifyPkg.version,
+    transport: { type: 'stdio' },
+  });
+});
+
+test('archify mcp CLI help and invalid flag contracts', async () => {
+  const global = await runFast(['--help']);
+  const help = await runFast(['mcp', '--help']);
+  assert.equal(help.status, 0, help.stderr);
+  assert.equal(help.stderr, '');
+  assert.equal(help.stdout, global.stdout);
+  assert.match(help.stdout, /archify mcp\n/);
+
+  const badFlag = await runFast(['mcp', '--bogus']);
+  assert.equal(badFlag.status, 2);
+  assert.equal(badFlag.stdout, '');
+  assert.match(badFlag.stderr, /Unknown mcp option "--bogus"/);
+
+  const extraArg = await runFast(['mcp', 'unexpected']);
+  assert.equal(extraArg.status, 2);
+  assert.equal(extraArg.stdout, '');
+});
+
+test('MCP server unit contract: protocol methods, validation errors, and tool schemas', async () => {
+  const server = createMcpServer({ cwd: repoRoot });
+
+  const initModern = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1.0.0' } },
+  });
+  assert.equal(initModern.result.protocolVersion, '2025-03-26');
+  assert.deepEqual(initModern.result.capabilities, { tools: {} });
+  assert.deepEqual(initModern.result.serverInfo, { name: SERVER_NAME, version: SERVER_VERSION });
+  assert.equal(SERVER_VERSION, archifyPkg.version);
+
+  const initFallback = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'initialize',
+    params: { protocolVersion: '1999-01-01' },
+  });
+  assert.equal(initFallback.result.protocolVersion, '2024-11-05');
+
+  const notif = await server.handleMessage({ jsonrpc: '2.0', method: 'notifications/initialized' });
+  assert.equal(notif, null);
+
+  const ping = await server.handleMessage({ jsonrpc: '2.0', id: 3, method: 'ping' });
+  assert.deepEqual(ping.result, {});
+
+  const list = await server.handleMessage({ jsonrpc: '2.0', id: 4, method: 'tools/list' });
+  assert.deepEqual(
+    list.result.tools.map((tool) => tool.name),
+    [
+      'archify_validate',
+      'archify_render',
+      'archify_export_excalidraw',
+      'archify_code_analysis',
+      'archify_story_pptx',
+      'archify_compare',
+    ],
+  );
+  assert.equal(list.result.tools.length, TOOL_DEFINITIONS.length);
+  for (const tool of list.result.tools) {
+    assert.equal(tool.inputSchema.type, 'object');
+    assert.equal(tool.inputSchema.additionalProperties, false);
+    assert.ok(tool.description.length > 20);
+  }
+
+  const invalidReq = await server.handleMessage({ id: 5, method: 'ping' });
+  assert.equal(invalidReq.error.code, -32600);
+
+  const invalidObjectId = await server.handleMessage({ jsonrpc: '2.0', id: { nested: true }, method: 'ping' });
+  assert.equal(invalidObjectId.id, null);
+  assert.equal(invalidObjectId.error.code, -32600);
+
+  const invalidFloatId = await server.handleMessage({ jsonrpc: '2.0', id: 1.5, method: 'ping' });
+  assert.equal(invalidFloatId.id, null);
+  assert.equal(invalidFloatId.error.code, -32600);
+
+  const invalidNullId = await server.handleMessage({ jsonrpc: '2.0', id: null, method: 'ping' });
+  assert.equal(invalidNullId.id, null);
+  assert.equal(invalidNullId.error.code, -32600);
+
+  const invalidMethodObjectId = await server.handleMessage({ jsonrpc: '2.0', id: { nested: true } });
+  assert.equal(invalidMethodObjectId.id, null);
+  assert.equal(invalidMethodObjectId.error.code, -32600);
+
+  const largeIntegerId = await server.handleMessage({ jsonrpc: '2.0', id: 9007199254740992, method: 'ping' });
+  assert.equal(largeIntegerId.id, 9007199254740992);
+  assert.deepEqual(largeIntegerId.result, {});
+
+  const unknownMethod = await server.handleMessage({ jsonrpc: '2.0', id: 6, method: 'resources/list' });
+  assert.equal(unknownMethod.error.code, -32601);
+
+  const unknownTool = await server.handleMessage({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'nope' } });
+  assert.equal(unknownTool.error.code, -32602);
+
+  const badType = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 8,
+    method: 'tools/call',
+    params: { name: 'archify_validate', arguments: { type: 'unknown', inputPath: 'x.json' } },
+  });
+  assert.equal(badType.result.isError, true);
+
+  const bothInputs = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 9,
+    method: 'tools/call',
+    params: { name: 'archify_validate', arguments: { type: 'architecture', inputPath: 'a.json', diagram: {} } },
+  });
+  assert.equal(bothInputs.result.isError, true);
+
+  const explainerLayout = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 10,
+    method: 'tools/call',
+    params: { name: 'archify_validate', arguments: { type: 'explainer', diagram: {}, withLayout: true } },
+  });
+  assert.equal(explainerLayout.result.isError, true);
+
+  const mapWithoutIr = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 11,
+    method: 'tools/call',
+    params: { name: 'archify_code_analysis', arguments: { repoPath: repoRoot, mapPath: 'map.json' } },
+  });
+  assert.equal(mapWithoutIr.result.isError, true);
+
+  const missingTypeExcalidraw = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 12,
+    method: 'tools/call',
+    params: { name: 'archify_export_excalidraw', arguments: { diagram: {}, outputPath: '/tmp/out.excalidraw' } },
+  });
+  assert.equal(missingTypeExcalidraw.result.isError, true);
+
+  // JSON-RPC 2.0 batching (required by MCP 2025-03-26).
+  const batchMixed = await server.handleMessage([
+    { jsonrpc: '2.0', id: 'b1', method: 'ping' },
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    { jsonrpc: '2.0', id: 'b2', method: 'ping' },
+  ]);
+  assert.equal(Array.isArray(batchMixed), true);
+  assert.deepEqual(
+    batchMixed.map((entry) => entry.id),
+    ['b1', 'b2'],
+  );
+
+  const batchNotificationsOnly = await server.handleMessage([
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+  ]);
+  assert.equal(batchNotificationsOnly, null);
+
+  const batchEmpty = await server.handleMessage([]);
+  assert.equal(batchEmpty.error.code, -32600);
+});
+
+test('receipt-only publication refuses to overwrite a receipt created after capture', (t) => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-mcp-receipt-race-'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+
+  const staged = path.join(scratch, 'staged.receipt.json');
+  fs.writeFileSync(staged, '{"source":"mcp"}\n');
+  const destination = path.join(scratch, 'nested', 'report.json');
+  const target = prepareReceiptTarget(destination, [], scratch);
+
+  // Another writer saves a receipt before publication runs.
+  fs.writeFileSync(destination, '{"source":"concurrent-writer"}\n');
+  assert.throws(
+    () => publishStagedReceipt(staged, target),
+    /Could not publish compare receipt/,
+  );
+  assert.equal(fs.readFileSync(destination, 'utf8'), '{"source":"concurrent-writer"}\n');
+
+  // Symlinked regular JSON destination is preserved and updated (matching compare CLI).
+  const symlinkReal = path.join(scratch, 'real-report.json');
+  const symlinkPath = path.join(scratch, 'link-report.json');
+  fs.writeFileSync(symlinkReal, '{"source":"old"}\n');
+  fs.symlinkSync(symlinkReal, symlinkPath, 'file');
+  const linkTarget = prepareReceiptTarget(symlinkPath, [], scratch);
+  publishStagedReceipt(staged, linkTarget);
+  assert.equal(fs.lstatSync(symlinkPath).isSymbolicLink(), true);
+  assert.equal(fs.readFileSync(symlinkReal, 'utf8'), '{"source":"mcp"}\n');
+});
+
+test('receipt-only compare preserves structured diagnostics for invalid receipt extension', async (t) => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-mcp-receipt-diag-'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const server = createMcpServer({ cwd: scratch });
+  const res = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 'bad-ext',
+    method: 'tools/call',
+    params: {
+      name: 'archify_compare',
+      arguments: {
+        basePath: path.join(examplesDir, 'checkout-platform.base.architecture.json'),
+        headPath: path.join(examplesDir, 'checkout-platform.head.architecture.json'),
+        receiptPath: 'delta.txt',
+      },
+    },
+  });
+  assert.equal(res.result.isError, true);
+  const body = parseToolJson(res.result);
+  assert.equal(body.ok, false);
+  assert.ok(Array.isArray(body.diagnostics) && body.diagnostics.length === 1);
+  assert.equal(body.diagnostics[0].code, 'output/cli-extension');
+  assert.ok(Array.isArray(body.diagnostics[0].supportedFixes) && body.diagnostics[0].supportedFixes.length > 0);
+});
+
+test('startMcpServer keeps stdout error listener until a failing write emits error', async () => {
+  const input = new PassThrough();
+  const stderr = new PassThrough();
+  const output = new Writable({
+    autoDestroy: false,
+    write(_chunk, _encoding, callback) {
+      const err = Object.assign(new Error('pipe closed'), { code: 'EPIPE' });
+      process.nextTick(() => callback(err));
+    },
+  });
+  let uncaught = null;
+  const onUncaught = (err) => { uncaught = err; };
+  process.once('uncaughtException', onUncaught);
+
+  const serverDone = startMcpServer({ input, output, errorOutput: stderr });
+  input.end(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })}\n`);
+  await serverDone;
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  process.off('uncaughtException', onUncaught);
+
+  assert.equal(uncaught, null, 'delayed stream error after write callback must not become uncaught');
+  assert.equal(output.destroyed, false, 'caller-owned output stream must not be closed by the server');
+});
+
+test('MCP stdio E2E: initialize -> tools/list -> all tools -> graceful errors -> clean EOF', async (t) => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-mcp-e2e-'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+
+  const client = startStdioClient(scratch);
+  t.after(() => {
+    if (client.child.exitCode === null && !client.child.killed) {
+      client.child.kill('SIGTERM');
+    }
+  });
+
+  const init = await client.request('initialize', {
+    protocolVersion: '2024-11-05',
+    capabilities: {},
+    clientInfo: { name: 'e2e-harness', version: '1.0.0' },
+  });
+  assert.equal(init.result.serverInfo.name, 'archify-mcp');
+  assert.equal(init.result.protocolVersion, '2024-11-05');
+
+  client.notify('notifications/initialized');
+
+  const ping = await client.request('ping');
+  assert.deepEqual(ping.result, {});
+
+  const list = await client.request('tools/list');
+  assert.equal(list.result.tools.length, 6);
+
+  // Malformed JSON line yields -32700 without terminating the server.
+  client.sendRaw('{not json');
+
+  // 1. archify_validate (valid file + invalid inline)
+  const webAppPath = path.join(examplesDir, 'web-app.architecture.json');
+  const validateOk = await client.request('tools/call', {
+    name: 'archify_validate',
+    arguments: { type: 'architecture', inputPath: webAppPath },
+  });
+  assert.ok(!validateOk.result.isError, validateOk.result.content[0].text);
+  assert.equal(parseToolJson(validateOk.result).ok, true);
+
+  const validateBad = await client.request('tools/call', {
+    name: 'archify_validate',
+    arguments: { type: 'architecture', diagram: { diagram_type: 'architecture' } },
+  });
+  assert.equal(validateBad.result.isError, true);
+  assert.equal(parseToolJson(validateBad.result).ok, false);
+
+  // Split a multibyte UTF-8 character across two stdin chunks and confirm lossless decoding.
+  const cafeDiagram = JSON.parse(fs.readFileSync(webAppPath, 'utf8'));
+  cafeDiagram.meta.title = 'Café Architecture';
+  const cafeHtml = path.join(scratch, 'cafe.html');
+  const cafePayload = Buffer.from(
+    `${JSON.stringify({
+      jsonrpc: '2.0',
+      id: 'café-1',
+      method: 'tools/call',
+      params: {
+        name: 'archify_render',
+        arguments: { type: 'architecture', diagram: cafeDiagram, outputPath: cafeHtml },
+      },
+    })}\n`,
+    'utf8',
+  );
+  const splitIndex = cafePayload.indexOf(Buffer.from([0xc3, 0xa9])) + 1;
+  assert.ok(splitIndex > 0, 'expected UTF-8 bytes for é in payload');
+  const cafeReplyPromise = new Promise((resolve) => {
+    const check = () => {
+      const idx = client.rawLines.findIndex((line) => line.includes('café-1'));
+      if (idx !== -1) {
+        resolve(JSON.parse(client.rawLines[idx]));
+        return;
+      }
+      setTimeout(check, 20);
+    };
+    check();
+  });
+  client.child.stdin.write(cafePayload.subarray(0, splitIndex));
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  client.child.stdin.write(cafePayload.subarray(splitIndex));
+  const cafeReply = await cafeReplyPromise;
+  assert.equal(cafeReply.id, 'café-1');
+  assert.ok(!cafeReply.result.isError, cafeReply.result.content[0].text);
+  const cafeOutput = fs.readFileSync(cafeHtml, 'utf8');
+  assert.ok(cafeOutput.includes('Café Architecture'), 'UTF-8 title must survive chunk split');
+  assert.equal(cafeOutput.includes('\uFFFD'), false, 'must not contain UTF-8 replacement character');
+
+  // 2. archify_render (HTML + SVG)
+  const renderedHtml = path.join(scratch, 'web-app.html');
+  const renderedSvgStem = path.join(scratch, 'web-app');
+  const renderRes = await client.request('tools/call', {
+    name: 'archify_render',
+    arguments: {
+      type: 'architecture',
+      inputPath: webAppPath,
+      outputPath: renderedHtml,
+      svgOutputPath: renderedSvgStem,
+      theme: 'light',
+    },
+  });
+  assert.ok(!renderRes.result.isError, renderRes.result.content[0].text);
+  const renderBody = parseToolJson(renderRes.result);
+  assert.equal(renderBody.ok, true);
+  assert.ok(fs.existsSync(renderedHtml) && fs.readFileSync(renderedHtml, 'utf8').includes('<svg'));
+  assert.equal(renderBody.svg.ok, true);
+  assert.ok(renderBody.svg.outputs.length >= 1 && fs.existsSync(renderBody.svg.outputs[0].path));
+
+  // 3. archify_export_excalidraw (to temp dir)
+  const excalidrawPath = path.join(scratch, 'web-app.excalidraw');
+  const excalidrawRes = await client.request('tools/call', {
+    name: 'archify_export_excalidraw',
+    arguments: {
+      type: 'architecture',
+      inputPath: webAppPath,
+      outputPath: excalidrawPath,
+      theme: 'light',
+    },
+  });
+  assert.ok(!excalidrawRes.result.isError, excalidrawRes.result.content[0].text);
+  const excalidrawBody = parseToolJson(excalidrawRes.result);
+  assert.equal(excalidrawBody.ok, true);
+  const scene = JSON.parse(fs.readFileSync(excalidrawPath, 'utf8'));
+  assert.equal(scene.type, 'excalidraw');
+  assert.ok(Array.isArray(scene.elements) && scene.elements.length > 0);
+
+  // 4. archify_compare (base vs head)
+  const compareRes = await client.request('tools/call', {
+    name: 'archify_compare',
+    arguments: {
+      basePath: path.join(examplesDir, 'checkout-platform.base.architecture.json'),
+      headPath: path.join(examplesDir, 'checkout-platform.head.architecture.json'),
+    },
+  });
+  assert.ok(!compareRes.result.isError, compareRes.result.content[0].text);
+  const compareBody = parseToolJson(compareRes.result);
+  assert.equal(compareBody.ok, true);
+  assert.equal(compareBody.command, 'compare');
+  assert.equal(fs.existsSync(path.join(scratch, 'architecture-delta.html')), false, 'compare without outputPath must not pollute cwd');
+  assert.equal(fs.existsSync(path.join(scratch, 'architecture-delta.receipt.json')), false, 'compare without receiptPath must not pollute cwd');
+
+  // Receipt-only compare writes only the requested receipt JSON and no HTML in cwd.
+  const receiptOnlyPath = path.join(scratch, 'delta-only.json');
+  const compareReceiptOnly = await client.request('tools/call', {
+    name: 'archify_compare',
+    arguments: {
+      basePath: path.join(examplesDir, 'checkout-platform.base.architecture.json'),
+      headPath: path.join(examplesDir, 'checkout-platform.head.architecture.json'),
+      receiptPath: 'delta-only.json',
+    },
+  });
+  assert.ok(!compareReceiptOnly.result.isError, compareReceiptOnly.result.content[0].text);
+  assert.equal(fs.existsSync(receiptOnlyPath), true, 'receipt-only compare must write requested receipt');
+  assert.equal(fs.existsSync(path.join(scratch, 'architecture-delta.html')), false, 'receipt-only compare must not leave HTML in cwd');
+  assert.equal(fs.existsSync(path.join(scratch, 'delta-only.html')), false, 'receipt-only compare must not create sibling HTML');
+  const receiptJson = JSON.parse(fs.readFileSync(receiptOnlyPath, 'utf8'));
+  assert.equal(receiptJson.ok, true);
+  assert.equal(receiptJson.command, 'compare');
+
+  // 5. archify_code_analysis (tiny local TS repo)
+  const sampleRepo = path.join(scratch, 'sample-repo');
+  fs.mkdirSync(path.join(sampleRepo, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(sampleRepo, 'src', 'a.ts'), "import { b } from './b';\nexport const a = () => b() + 1;\n");
+  fs.writeFileSync(path.join(sampleRepo, 'src', 'b.ts'), 'export const b = () => 42;\n');
+  const analysisRes = await client.request('tools/call', {
+    name: 'archify_code_analysis',
+    arguments: { repoPath: sampleRepo, language: 'ts' },
+  });
+  assert.ok(!analysisRes.result.isError, analysisRes.result.content[0].text);
+  const analysisBody = parseToolJson(analysisRes.result);
+  assert.equal(analysisBody.status, 'ok');
+  assert.equal(analysisBody.command, 'check');
+  assert.equal(analysisBody.language, 'ts');
+
+  // 6. archify_story_pptx (rendered HTML + Story JSON)
+  const pptxPath = path.join(scratch, 'deck.pptx');
+  const storyPath = path.join(scratch, 'story.json');
+  fs.writeFileSync(storyPath, JSON.stringify({
+    schema_version: 1,
+    views: [{ id: 'arch', type: 'architecture', input: 'web-app.html' }],
+    steps: [{ view: 'arch', duration: 4, title: 'Overview', body: 'Rendered via MCP.' }],
+  }));
+  const pptxRes = await client.request('tools/call', {
+    name: 'archify_story_pptx',
+    arguments: { inputPath: storyPath, outputPath: pptxPath, theme: 'light' },
+  });
+  assert.ok(!pptxRes.result.isError, pptxRes.result.content[0].text);
+  const pptxBody = parseToolJson(pptxRes.result);
+  assert.equal(pptxBody.ok, true);
+  assert.equal(pptxBody.action, 'pptx');
+  const pptxBytes = fs.readFileSync(pptxPath);
+  assert.equal(pptxBytes[0], 0x50); // 'P'
+  assert.equal(pptxBytes[1], 0x4b); // 'K'
+
+  // Inline Story referencing a relative view path in cwd resolves via --base-dir.
+  const inlinePptxPath = path.join(scratch, 'inline-deck.pptx');
+  const inlinePptxRes = await client.request('tools/call', {
+    name: 'archify_story_pptx',
+    arguments: {
+      story: {
+        schema_version: 1,
+        views: [{ id: 'arch', type: 'architecture', input: 'web-app.html' }],
+        steps: [{ view: 'arch', duration: 4, title: 'Inline Overview', body: 'Resolved from cwd.' }],
+      },
+      outputPath: inlinePptxPath,
+      theme: 'light',
+    },
+  });
+  assert.ok(!inlinePptxRes.result.isError, inlinePptxRes.result.content[0].text);
+  const inlinePptxBytes = fs.readFileSync(inlinePptxPath);
+  assert.equal(inlinePptxBytes[0], 0x50);
+  assert.equal(inlinePptxBytes[1], 0x4b);
+
+  // Send a JSON-RPC batch over stdio and confirm both request replies arrive in one array.
+  client.sendRaw(JSON.stringify([
+    { jsonrpc: '2.0', id: 'batch-1', method: 'ping' },
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    { jsonrpc: '2.0', id: 'batch-2', method: 'ping' },
+  ]));
+  // Wait for batch reply before closing stdin.
+  await new Promise((resolve, reject) => {
+    const deadline = Date.now() + 5000;
+    const check = () => {
+      if (client.rawLines.some((line) => line.startsWith('[') && line.includes('batch-2'))) {
+        resolve();
+        return;
+      }
+      if (Date.now() > deadline) {
+        reject(new Error('Timed out waiting for JSON-RPC batch reply'));
+        return;
+      }
+      setTimeout(check, 20);
+    };
+    check();
+  });
+
+  const shutdown = await client.close();
+  assert.equal(shutdown.code, 0, shutdown.stderr);
+  assert.equal(shutdown.stderr, '', 'stderr must stay clean during normal MCP execution');
+  assert.equal(shutdown.leftoverStdout, '');
+  // Unexpected responses: parse error (-32700), UTF-8 split reply (café-1), and JSON-RPC batch reply.
+  assert.equal(shutdown.unexpectedResponses.length, 3);
+  const parseErr = shutdown.unexpectedResponses.find((msg) => !Array.isArray(msg) && msg.id === null);
+  assert.ok(parseErr && parseErr.error.code === -32700);
+  const cafeSeen = shutdown.unexpectedResponses.find((msg) => !Array.isArray(msg) && msg.id === 'café-1');
+  assert.ok(cafeSeen && !cafeSeen.result.isError);
+  const batchReply = shutdown.unexpectedResponses.find((msg) => Array.isArray(msg));
+  assert.deepEqual(batchReply.map((msg) => msg.id), ['batch-1', 'batch-2']);
+});

@@ -10,6 +10,7 @@ import {
   CliExit,
   cliConsole,
   cliCwd,
+  cliEnv,
   fail,
   rejectCliArgument,
   reportArtifactArgumentFailure,
@@ -31,6 +32,7 @@ COMMAND_USAGE['export-excalidraw'] = [
   '<type> <input.json> <output.excalidraw> [--theme light|dark] [--preset name] [--style sketch] [--json] [--quality standard|showcase] [--repo-root path]',
   '<artifact.html> <output.excalidraw> [--theme light|dark] [--preset name] [--style sketch] [--json]',
 ];
+COMMAND_USAGE.mcp = '';
 
 function captureConsole() {
   const chunks = { stdout: [], stderr: [] };
@@ -196,6 +198,14 @@ async function executeCommand(command, args) {
     case 'demo':
       await commandDemo(args);
       return;
+    case 'mcp': {
+      const unknown = args.find((arg) => arg.startsWith('--'));
+      if (unknown) fail(`Unknown mcp option "${unknown}".`);
+      if (args.length) fail(usage());
+      const { startMcpServer } = await import('../../mcp/server.mjs');
+      await startMcpServer({ cwd: cliCwd(), env: { ...cliEnv() } });
+      return;
+    }
     default:
       fail(`Unknown command "${command}".\n\n${usage()}`);
   }
@@ -243,6 +253,12 @@ async function dispatchPrepared(command, args, context) {
     case 'doctor': {
       const unknown = args.find((arg) => arg.startsWith('--'));
       if (unknown) fail(`Unknown doctor option "${unknown}".`);
+      if (args.length) fail(usage());
+      return operationFor(command, args, context);
+    }
+    case 'mcp': {
+      const unknown = args.find((arg) => arg.startsWith('--'));
+      if (unknown) fail(`Unknown mcp option "${unknown}".`);
       if (args.length) fail(usage());
       return operationFor(command, args, context);
     }
