@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parse } from 'parse5';
 import { SCENARIO_RECIPES } from '../archify/recipes/scenarios.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -20,6 +21,26 @@ function sha256(file) {
 
 function normalize(text) {
   return text.replace(/\r\n?/g, '\n');
+}
+
+function attr(node, name) {
+  return node?.attrs?.find((entry) => entry.name === name)?.value;
+}
+
+function findElements(root, predicate, found = []) {
+  if (!root || typeof root !== 'object') return found;
+  if (root.tagName && predicate(root)) found.push(root);
+  for (const child of root.childNodes || []) findElements(child, predicate, found);
+  return found;
+}
+
+function mainSvgAnimation(html, id) {
+  const document = parse(html);
+  const containers = findElements(document, (node) =>
+    (attr(node, 'class') || '').split(/\s+/).includes('diagram-container'));
+  const svgs = containers.flatMap((container) => findElements(container, (node) => node.tagName === 'svg'));
+  assert.equal(svgs.length, 1, `${id}: expected exactly one main diagram SVG inside .diagram-container`);
+  return attr(svgs[0], 'data-animation') || null;
 }
 
 test('generated proof gallery matches its sources, receipts, and checked-in artifacts', () => {
@@ -65,12 +86,13 @@ test('generated proof gallery matches its sources, receipts, and checked-in arti
     const source = path.join(generatedRoot, entry.input.replace(/^gallery\//, 'gallery/'));
     assert.ok(fs.existsSync(artifact), `${entry.id}: artifact missing`);
     assert.ok(fs.existsSync(source), `${entry.id}: source missing`);
-    if (['class', 'tree', 'timeline', 'waterfall'].includes(entry.type)) {
-      const svg = fs.readFileSync(artifact, 'utf8').match(/<svg\b[^>]*\bdata-animation="([^"]+)"/);
-      assert.ok(svg, `${entry.id}: proof must declare its Viewer motion capability`);
-      assert.equal(entry.animation, svg[1], `${entry.id}: receipt must describe actual proof motion`);
-      const recipe = SCENARIO_RECIPES.find(candidate => candidate.proof === entry.id);
-      assert.equal(recipe.presentation.motion, svg[1], `${entry.id}: Start and Guide must describe actual proof motion`);
+    const actualAnimation = mainSvgAnimation(fs.readFileSync(artifact, 'utf8'), entry.id);
+    assert.ok(actualAnimation, `${entry.id}: proof must declare its Viewer motion capability`);
+    assert.equal(entry.animation, actualAnimation, `${entry.id}: receipt must describe actual proof motion`);
+    const recipes = SCENARIO_RECIPES.filter(candidate => candidate.proof === entry.id);
+    assert.ok(recipes.length > 0, `${entry.id}: expected at least one recipe using this proof`);
+    for (const recipe of recipes) {
+      assert.equal(recipe.presentation.motion, actualAnimation, `${recipe.id} (${entry.id}): Start and Guide must describe actual proof motion`);
     }
     if (['tree', 'waterfall'].includes(entry.type)) {
       const html = fs.readFileSync(artifact, 'utf8');

@@ -5,6 +5,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { NODE_COLLECTIONS } from '../archify/renderers/shared/node-collections.mjs';
+import { RELATIONSHIP_COLLECTIONS } from '../archify/renderers/shared/diagram-semantics.mjs';
 import { CASES } from '../website/src/data/gallery-presentation.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -15,19 +17,6 @@ const artifactsRoot = path.join(outputRoot, 'gallery', 'artifacts');
 const sourcesRoot = path.join(outputRoot, 'gallery', 'sources');
 const packageJson = JSON.parse(fs.readFileSync(path.join(skillRoot, 'package.json'), 'utf8'));
 
-
-const SHAPES = {
-  architecture: ['components', 'connections'],
-  workflow: ['nodes', 'edges'],
-  sequence: ['participants', 'messages'],
-  dataflow: ['nodes', 'flows'],
-  lifecycle: ['states', 'transitions'],
-  erd: ['entities', 'relationships'],
-  class: ['types', 'relationships'],
-  tree: ['nodes', 'edges'],
-  timeline: ['events', 'transitions'],
-  waterfall: ['spans', 'phases'],
-};
 
 function digest(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex');
@@ -60,7 +49,8 @@ for (const item of CASES) {
   ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const validation = JSON.parse(checkOutput);
   const artifactBuffer = fs.readFileSync(artifactPath);
-  const [nodeKey, edgeKey] = SHAPES[item.type];
+  const nodeKey = NODE_COLLECTIONS[item.type];
+  const edgeKey = RELATIONSHIP_COLLECTIONS[item.type];
   const checksPassed = validation.checks.filter((check) => check.ok).length;
 
   entries.push({
@@ -69,14 +59,12 @@ for (const item of CASES) {
     subtitle: source.meta.subtitle || '',
     schemaVersion: source.schema_version,
     visualPreset: source.meta.visual_preset || 'classic',
-    animation: ['class', 'tree', 'timeline', 'waterfall'].includes(item.type)
-      ? artifactBuffer.toString('utf8').match(/<svg\b[^>]*\bdata-animation="([^"]+)"/)?.[1] || 'static'
-      : source.meta.animation || 'static',
+    animation: artifactBuffer.toString('utf8').match(/<svg\b[^>]*\bdata-animation="([^"]+)"/)?.[1] || 'static',
     engineeringProfile: source.meta.engineering_profile || null,
     nodeCount: Array.isArray(source[nodeKey]) ? source[nodeKey].length : 0,
     edgeCount: ['tree', 'waterfall'].includes(item.type)
-      ? source[nodeKey].filter(node => node.parent).length
-      : Array.isArray(source[edgeKey]) ? source[edgeKey].length : 0,
+      ? (Array.isArray(source[nodeKey]) ? source[nodeKey].filter((node) => node.parent).length : 0)
+      : edgeKey && Array.isArray(source[edgeKey]) ? source[edgeKey].length : 0,
     artifactBytes: artifactBuffer.byteLength,
     sourceBytes: sourceBuffer.byteLength,
     artifactSha256: digest(artifactBuffer),

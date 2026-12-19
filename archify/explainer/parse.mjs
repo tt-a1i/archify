@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import { chartSeriesPlan } from './chart-series.mjs';
 import { compileExplainerDiagram } from './diagrams.mjs';
 import { parseInline } from './inline.mjs';
+import { NATIVE_DIAGRAM_TYPES } from '../renderers/shared/diagram-types.mjs';
 
-const TYPES = new Set(['architecture','workflow','sequence','dataflow','lifecycle','erd','class','tree','timeline','waterfall']);
+const TYPES = new Set(NATIVE_DIAGRAM_TYPES);
 const ID = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const stable = (kind, value) => `${kind}-${createHash('sha256').update(value).digest('hex').slice(0, 12)}`;
 const pointerKey = value => String(value).replaceAll('~','~0').replaceAll('/','~1');

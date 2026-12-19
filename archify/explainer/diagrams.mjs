@@ -14,6 +14,7 @@ import { recordDiagnostic, throwDiagnosticError, withIsolatedDiagnosticRecording
 import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directory.mjs';
 import { jointEditList } from '../renderers/shared/repair-text.mjs';
 import { parseInline } from './inline.mjs';
+import { NATIVE_DIAGRAM_TYPES } from '../renderers/shared/diagram-types.mjs';
 import { resolveLocale } from '../renderers/shared/i18n.mjs';
 
 const runFile = promisify(execFile);
@@ -22,7 +23,7 @@ const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 // and serialized specs keep their authored geometry. Entries expire with the spec.
 const automaticLayouts = new WeakMap();
 const shorthandLocations = new WeakMap();
-const TYPES = new Set(['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall']);
+const TYPES = new Set(NATIVE_DIAGRAM_TYPES);
 const MAX_SPEC_BYTES = 4 * 1024 * 1024;
 const MAX_FIRST_PARALLEL_SPEC_BYTES = 1024 * 1024;
 const MAX_PARALLEL_SPEC_BYTES = 2 * 1024 * 1024;

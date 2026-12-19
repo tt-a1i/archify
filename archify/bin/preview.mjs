@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { openLoopbackUrl } from './open-artifact.mjs';
 import { resolveOutputPath } from '../renderers/shared/output-path.mjs';
+import { NATIVE_DIAGRAM_TYPES } from '../renderers/shared/diagram-types.mjs';
 import { sameLocation } from '../renderers/shared/path-semantics.mjs';
 import {
   captureAtomicOutput,
@@ -26,7 +27,7 @@ const defaultDebounceMs = 400;
 const defaultPollMs = 800;
 const defaultStopGraceMs = 3000;
 const defaultStopKillMs = 750;
-const diagramTypes = new Set(['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'tree', 'class', 'timeline', 'waterfall']);
+const diagramTypes = new Set(NATIVE_DIAGRAM_TYPES);
 let previewCommitSequence = 0;
 
 function sha256(value) {
