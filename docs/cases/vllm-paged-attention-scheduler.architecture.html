@@ -7680,8 +7680,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
 
         <!-- Connection paths (before components for correct z-order) -->
         <g data-graph-role="automatic-crossover" style="--step:0">
-          <path data-graph-role="automatic-crossover-underlay" d="M 315 168 L 520 168" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="engine_core" data-edge-to="batch_scheduler" data-edge-label="schedule(throttle_prefills)" data-edge-key="0" data-edge-id="engine-to-sched" data-composition-points="315,168;520,168" data-composition-crossover="halo" data-composition-independent="true" d="M 315 168 L 520 168" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 315 159.95 L 520 159.95" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="engine_core" data-edge-to="batch_scheduler" data-edge-label="schedule(throttle_prefills)" data-edge-key="0" data-edge-id="engine-to-sched" data-composition-points="315,159.95;520,159.95" data-composition-crossover="halo" data-composition-independent="true" d="M 315 159.95 L 520 159.95" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:1">
           <path data-graph-role="automatic-crossover-underlay" d="M 795 168 L 1000 168" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -7692,12 +7692,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <path data-edge-from="kv_manager" data-edge-to="block_pool" data-edge-label="get_new_blocks / free_blocks" data-edge-key="2" data-edge-id="kv-to-pool" data-composition-points="1137.5,216;1137.5,390" data-composition-crossover="halo" data-composition-independent="true" d="M 1137.5 216 L 1137.5 390" class="a-security" data-animate="edge" style="--step:2" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:3">
-          <path data-graph-role="automatic-crossover-underlay" d="M 177.5 216 L 177.5 390" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="engine_core" data-edge-to="preemption_gate" data-edge-label="memory pressure trigger" data-edge-key="3" data-edge-id="engine-to-preempt" data-composition-points="177.5,216;177.5,390" data-composition-crossover="halo" data-composition-independent="true" d="M 177.5 216 L 177.5 390" class="a-security" data-animate="edge" style="--step:3" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 520 175 L 351 175 Q 339 175 339 187 L 339 425 Q 339 431 333 431 L 315 431" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="batch_scheduler" data-edge-to="preemption_gate" data-edge-label="allocation fail / _preempt_request" data-edge-key="3" data-edge-id="sched-to-preempt" data-composition-points="520,175;339,175;339,431;315,431" data-composition-crossover="halo" data-composition-independent="true" d="M 520 175 L 351 175 Q 339 175 339 187 L 339 425 Q 339 431 333 431 L 315 431" class="a-security" data-animate="edge" style="--step:3" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:4">
-          <path data-graph-role="automatic-crossover-underlay" d="M 315 438 L 520 438" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="preemption_gate" data-edge-to="output_updater" data-edge-label="stale output token tracking" data-edge-key="4" data-edge-id="preempt-to-update" data-composition-points="315,438;520,438" data-composition-crossover="halo" data-composition-independent="true" d="M 315 438 L 520 438" class="a-security" data-animate="edge" style="--step:4" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 315 445 L 520 445" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="preemption_gate" data-edge-to="output_updater" data-edge-label="stale output token tracking" data-edge-key="4" data-edge-id="preempt-to-update" data-composition-points="315,445;520,445" data-composition-crossover="halo" data-composition-independent="true" d="M 315 445 L 520 445" class="a-security" data-animate="edge" style="--step:4" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
           <path data-graph-role="automatic-crossover-underlay" d="M 657.5 216 L 657.5 390" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -7784,8 +7784,8 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
 
         <!-- Connection labels -->
         <g data-detail="context" data-edge-from="engine_core" data-edge-to="batch_scheduler" data-edge-label="schedule(throttle_prefills)" data-edge-key="0" data-edge-id="engine-to-sched">
-          <rect x="347.7" y="148" width="139.6" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>
-          <text x="417.5" y="158" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="135.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">schedule(throttle_prefills)</text>
+          <rect x="347.7" y="139.95" width="139.6" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>
+          <text x="417.5" y="149.95" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="135.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">schedule(throttle_prefills)</text>
         </g>
         <g data-detail="context" data-edge-from="batch_scheduler" data-edge-to="kv_manager" data-edge-label="allocate_slots / prefix lookup" data-edge-key="1" data-edge-id="sched-to-kv">
           <rect x="820.5" y="148" width="154" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>
@@ -7795,13 +7795,13 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <rect x="987.0999999999999" y="296" width="144.4" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
           <text x="1059.3" y="306" class="t-edge-security" font-size="10" font-weight="500" textLength="140.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">get_new_blocks / free_blocks</text>
         </g>
-        <g data-detail="context" data-edge-from="engine_core" data-edge-to="preemption_gate" data-edge-label="memory pressure trigger" data-edge-key="3" data-edge-id="engine-to-preempt">
-          <rect x="51.100000000000016" y="296" width="120.39999999999999" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
-          <text x="111.30000000000001" y="306" class="t-edge-security" font-size="10" font-weight="500" textLength="116.39999999999999" lengthAdjust="spacingAndGlyphs" text-anchor="middle">memory pressure trigger</text>
+        <g data-detail="context" data-edge-from="batch_scheduler" data-edge-to="preemption_gate" data-edge-label="allocation fail / _preempt_request" data-edge-key="3" data-edge-id="sched-to-preempt">
+          <rect x="252.4" y="283" width="173.2" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
+          <text x="339" y="293" class="t-edge-security" font-size="10" font-weight="500" textLength="169.2" lengthAdjust="spacingAndGlyphs" text-anchor="middle">allocation fail / _preempt_request</text>
         </g>
         <g data-detail="context" data-edge-from="preemption_gate" data-edge-to="output_updater" data-edge-label="stale output token tracking" data-edge-key="4" data-edge-id="preempt-to-update">
-          <rect x="347.7" y="418" width="139.6" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
-          <text x="417.5" y="428" class="t-edge-security" font-size="10" font-weight="500" textLength="135.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">stale output token tracking</text>
+          <rect x="347.7" y="425" width="139.6" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
+          <text x="417.5" y="435" class="t-edge-security" font-size="10" font-weight="500" textLength="135.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">stale output token tracking</text>
         </g>
         <g data-detail="context" data-edge-from="batch_scheduler" data-edge-to="output_updater" data-edge-label="advance &amp; reconcile step" data-edge-key="5" data-edge-id="sched-to-update">
           <rect x="526.3" y="296" width="125.19999999999999" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>

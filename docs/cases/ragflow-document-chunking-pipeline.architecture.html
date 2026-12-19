@@ -7692,16 +7692,16 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <path data-edge-from="parser_chunker" data-edge-to="tokenizer_embed" data-edge-label="typed ChunkDoc stream" data-edge-key="2" data-edge-id="parse-to-tok" data-composition-points="657.5,216;657.5,390" data-composition-crossover="halo" data-composition-independent="true" d="M 657.5 216 L 657.5 390" class="a-emphasis" data-animate="edge" style="--step:2" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:3">
-          <path data-graph-role="automatic-crossover-underlay" d="M 795 438 L 1000 438" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="tokenizer_embed" data-edge-to="hybrid_retrieval" data-edge-label="tokens + vectors indexed" data-edge-key="3" data-edge-id="tok-to-engine" data-composition-points="795,438;1000,438" data-composition-crossover="halo" data-composition-independent="true" d="M 795 438 L 1000 438" class="a-security" data-animate="edge" style="--step:3" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 795 438 L 885.5 438 Q 897.5 438 897.5 426 L 897.5 187 Q 897.5 175 909.5 175 L 1000 175" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="tokenizer_embed" data-edge-to="doc_engine" data-edge-label="tokens + vectors indexed" data-edge-key="3" data-edge-id="tok-to-engine" data-composition-points="795,438;897.5,438;897.5,175;1000,175" data-composition-crossover="halo" data-composition-independent="true" d="M 795 438 L 885.5 438 Q 897.5 438 897.5 426 L 897.5 187 Q 897.5 175 909.5 175 L 1000 175" class="a-security" data-animate="edge" style="--step:3" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:4">
           <path data-graph-role="automatic-crossover-underlay" d="M 315 438 L 520 438" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
           <path data-edge-from="storage_ref" data-edge-to="tokenizer_embed" data-edge-label="bytes / media crop reuse" data-edge-key="4" data-edge-id="storage-to-tok" data-composition-points="315,438;520,438" data-composition-crossover="halo" data-composition-independent="true" d="M 315 438 L 520 438" class="a-security" data-animate="edge" style="--step:4" stroke-width="1.5" marker-start="url(#edge-port-security)" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
-          <path data-graph-role="automatic-crossover-underlay" d="M 795 168 L 1000 168" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="parser_chunker" data-edge-to="doc_engine" data-edge-label="schema &amp; chunk store target" data-edge-key="5" data-edge-id="parse-to-engine" data-composition-points="795,168;1000,168" data-composition-crossover="halo" data-composition-independent="true" d="M 795 168 L 1000 168" class="a-emphasis" data-animate="edge" style="--step:5" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 795 159.95 L 1000 159.95" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="parser_chunker" data-edge-to="doc_engine" data-edge-label="schema &amp; chunk store target" data-edge-key="5" data-edge-id="parse-to-engine" data-composition-points="795,159.95;1000,159.95" data-composition-crossover="halo" data-composition-independent="true" d="M 795 159.95 L 1000 159.95" class="a-emphasis" data-animate="edge" style="--step:5" stroke-width="1.8" marker-start="url(#edge-port-emphasis)" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:6">
           <path data-graph-role="automatic-crossover-underlay" d="M 1137.5 216 L 1137.5 390" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -7764,7 +7764,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <g id="node-doc_engine" data-node-id="doc_engine" data-node-label="Multi-Backend DocEngine SPI" tabindex="0" role="button" aria-label="Focus Multi-Backend DocEngine SPI, ES · OpenSearch · Infinity · OceanBase · OpenGauss · Vastbase, Pluggable DocEngine storage &amp; two-stage hybrid retrieval" aria-pressed="false" data-node-kind="security" data-node-sublabel="ES · OpenSearch · Infinity · OceanBase · OpenGauss · Vastbase" data-node-tag="engine SPI" data-node-context="Pluggable DocEngine storage &amp; two-stage hybrid retrieval" data-node-card="">
           <title>Multi-Backend DocEngine SPI · ES · OpenSearch · Infinity · OceanBase · OpenGauss · Vastbase · Pluggable DocEngine storage &amp; two-stage hybrid retrieval · engine SPI</title>
           <rect x="1000" y="120" width="275" height="96" rx="8" class="c-mask"/>
-          <rect x="1000" y="120" width="275" height="96" rx="8" class="c-security" data-animate="node" style="--step:6" stroke-width="1.5"/>
+          <rect x="1000" y="120" width="275" height="96" rx="8" class="c-security" data-animate="node" style="--step:4" stroke-width="1.5"/>
           <g data-sigil-anchor="" data-detail-anchor="stack"><g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(1009 139.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
@@ -7777,7 +7777,7 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         <g id="node-hybrid_retrieval" data-node-id="hybrid_retrieval" data-node-label="Hybrid Fusion &amp; Rerank Stage" tabindex="0" role="button" aria-label="Focus Hybrid Fusion &amp; Rerank Stage, Infinity weighted_sum · ES 0.001,1 recall · RerankStandard, Pluggable DocEngine storage &amp; two-stage hybrid retrieval" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Infinity weighted_sum · ES 0.001,1 recall · RerankStandard" data-node-tag="retrieval" data-node-context="Pluggable DocEngine storage &amp; two-stage hybrid retrieval" data-node-card="">
           <title>Hybrid Fusion &amp; Rerank Stage · Infinity weighted_sum · ES 0.001,1 recall · RerankStandard · Pluggable DocEngine storage &amp; two-stage hybrid retrieval · retrieval</title>
           <rect x="1000" y="390" width="275" height="96" rx="8" class="c-mask"/>
-          <rect x="1000" y="390" width="275" height="96" rx="8" class="c-backend" data-animate="node" style="--step:4" stroke-width="1.5"/>
+          <rect x="1000" y="390" width="275" height="96" rx="8" class="c-backend" data-animate="node" style="--step:7" stroke-width="1.5"/>
           <g data-sigil-anchor="" data-detail-anchor="stack"><g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1009 409.5) scale(0.75)"><rect class="sigil-badge" x="-4" y="-4" width="24" height="24" rx="6.5"/>
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g></g>
@@ -7799,17 +7799,17 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           <rect x="540.7" y="296" width="110.8" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>
           <text x="596.1" y="306" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="106.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">typed ChunkDoc stream</text>
         </g>
-        <g data-detail="context" data-edge-from="tokenizer_embed" data-edge-to="hybrid_retrieval" data-edge-label="tokens + vectors indexed" data-edge-key="3" data-edge-id="tok-to-engine">
-          <rect x="834.9" y="418" width="125.19999999999999" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
-          <text x="897.5" y="428" class="t-edge-security" font-size="10" font-weight="500" textLength="121.19999999999999" lengthAdjust="spacingAndGlyphs" text-anchor="middle">tokens + vectors indexed</text>
+        <g data-detail="context" data-edge-from="tokenizer_embed" data-edge-to="doc_engine" data-edge-label="tokens + vectors indexed" data-edge-key="3" data-edge-id="tok-to-engine">
+          <rect x="834.9" y="286.5" width="125.19999999999999" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
+          <text x="897.5" y="296.5" class="t-edge-security" font-size="10" font-weight="500" textLength="121.19999999999999" lengthAdjust="spacingAndGlyphs" text-anchor="middle">tokens + vectors indexed</text>
         </g>
         <g data-detail="context" data-edge-from="storage_ref" data-edge-to="tokenizer_embed" data-edge-label="bytes / media crop reuse" data-edge-key="4" data-edge-id="storage-to-tok">
           <rect x="354.9" y="418" width="125.19999999999999" height="14" rx="7" class="c-mask c-pill c-pill-security"/>
           <text x="417.5" y="428" class="t-edge-security" font-size="10" font-weight="500" textLength="121.19999999999999" lengthAdjust="spacingAndGlyphs" text-anchor="middle">bytes / media crop reuse</text>
         </g>
         <g data-detail="context" data-edge-from="parser_chunker" data-edge-to="doc_engine" data-edge-label="schema &amp; chunk store target" data-edge-key="5" data-edge-id="parse-to-engine">
-          <rect x="827.7" y="148" width="139.6" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>
-          <text x="897.5" y="158" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="135.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">schema &amp; chunk store target</text>
+          <rect x="827.7" y="139.95" width="139.6" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>
+          <text x="897.5" y="149.95" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="135.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">schema &amp; chunk store target</text>
         </g>
         <g data-detail="context" data-edge-from="doc_engine" data-edge-to="hybrid_retrieval" data-edge-label="top-N candidate recall" data-edge-key="6" data-edge-id="engine-to-retrieval">
           <rect x="1015.9000000000001" y="296" width="115.6" height="14" rx="7" class="c-mask c-pill c-pill-emphasis"/>

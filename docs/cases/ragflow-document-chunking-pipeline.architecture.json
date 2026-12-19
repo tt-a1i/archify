@@ -146,7 +146,7 @@
     {
       "id": "tok-to-engine",
       "from": "tokenizer_embed",
-      "to": "hybrid_retrieval",
+      "to": "doc_engine",
       "label": "tokens + vectors indexed",
       "variant": "security",
       "fromSide": "right",
