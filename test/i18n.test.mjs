@@ -578,6 +578,14 @@ test('every Viewer message reference resolves through the shared catalog', () =>
   assert.deepEqual(unresolved, []);
 });
 
+test('bundled WebM menu hints and recording messages do not promise a fixed duration', () => {
+  for (const locale of SUPPORTED_LOCALES) {
+    for (const key of ['viewer.export.motion6s', 'viewer.export.recording']) {
+      assert.doesNotMatch(translateMessage(locale, key), /\p{Nd}/u, `${locale}: ${key}`);
+    }
+  }
+});
+
 test('every supported catalog is complete and preserves interpolation variables', () => {
   const variables = (value) => [...value.matchAll(/\{([a-zA-Z0-9_]+)\}/g)]
     .map((match) => match[1])
