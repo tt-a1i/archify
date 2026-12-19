@@ -54,6 +54,7 @@ const testsByOwner = {
   maintenance,
   mcp: ['mcp-server'],
   'github-action': githubAction,
+  'npm-homebrew': ['npm-homebrew-bundle'],
   cli: [...maintenance, ...delivery, ...evidence, /-cli$|^(story(?:-|$)|pr-|code-analysis(?:-|$)|svg-export-publication)/,
     'architecture-compare-recovery', 'excalidraw-export', 'mcp-server', 'start'],
   viewer: [/^(viewer-|reader-|desktop-|semantic-|finder|focus|intent-|crossover-|animation|export-|motion-|offline-|i18n|relationship-|share-|reach-|presentation|story-)/,

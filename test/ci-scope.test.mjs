@@ -69,6 +69,9 @@ test('MCP, Story and Action inputs select only the gates they affect on dev PRs'
     ['integrations/github-action/action.yml', []],
     ['integrations/github-action/MARKETPLACE.md', []],
     ['integrations/github-action/mirror/archify.mjs', []],
+    ['scripts/build-npm-packages.mjs', []],
+    ['scripts/build-homebrew-formula.mjs', []],
+    ['docs/distribution-npm-homebrew.md', ['website']],
   ]) {
     const plan = devPr(source);
     assert.equal(plan.scope, 'core', source);

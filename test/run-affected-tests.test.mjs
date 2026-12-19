@@ -32,6 +32,7 @@ test('every root Node suite has a reachable owner or a dedicated verification pa
     'docs/artifact-install-v2-measurement.md', 'integrations/deepseek-harness/README.md',
     'scripts/package-archive.mjs', 'scripts/replay-corpus.mjs', '.claude-plugin/plugin.json',
     '.github/ISSUE_TEMPLATE/showcase.yml',
+    'scripts/build-npm-packages.mjs',
   ];
   const owned = new Set(sources.flatMap(affected));
 
@@ -77,13 +78,16 @@ test('MCP, discovery files and GitHub Action packaging select their focused cont
   for (const [source, suites] of [
     ['archify/mcp/server.mjs', ['mcp-server']],
     ['docs/mcp.md', ['mcp-server']],
-    ['server.json', ['mcp-server', 'release-identity']],
+    ['server.json', ['mcp-server', 'npm-homebrew-bundle', 'release-identity']],
     ['llms.txt', ['llms-txt', 'release-identity']],
     ['scripts/build-action-mirror.mjs', action],
     ['integrations/github-action/action.yml', action],
     ['integrations/github-action/MARKETPLACE.md', action],
     ['integrations/github-action/mirror/check-html.mjs', action],
     ['integrations/github-action/mirror/adapters.mjs', action],
+    ['scripts/build-npm-packages.mjs', ['npm-homebrew-bundle']],
+    ['scripts/build-homebrew-formula.mjs', ['npm-homebrew-bundle']],
+    ['docs/distribution-npm-homebrew.md', ['npm-homebrew-bundle']],
   ]) {
     assert.deepEqual(affected(source), suites.map(name => `test/${name}.test.mjs`), source);
   }
