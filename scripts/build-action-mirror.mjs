@@ -13,6 +13,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sameEntry, sameLocation } from '../archify/renderers/shared/path-semantics.mjs';
 
 const defaultRepoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -374,13 +375,11 @@ export function buildActionMirror({ repoRoot = defaultRepoRoot, outDir }) {
   }
   const resolvedRoot = fs.realpathSync(path.resolve(repoRoot));
   const resolvedOut = path.resolve(outDir);
-  const relOut = path.relative(resolvedRoot, resolvedOut);
-  if (relOut === '') {
+  if (sameLocation(resolvedRoot, resolvedOut).status === 'match') {
     throw new Error('Refusing to write action mirror directly into the repository root.');
   }
   ensureEmptyOutputDir(resolvedOut);
-  const realOut = fs.realpathSync(resolvedOut);
-  if (path.relative(resolvedRoot, realOut) === '') {
+  if (sameEntry(resolvedRoot, resolvedOut).status === 'match') {
     throw new Error('Refusing to write action mirror directly into the repository root.');
   }
 
@@ -437,7 +436,7 @@ function parseCliArgs(argv) {
 function isMain() {
   if (!process.argv[1]) return false;
   try {
-    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
+    return sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match';
   } catch {
     return false;
   }
