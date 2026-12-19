@@ -144,13 +144,13 @@
       "toSide": "top"
     },
     {
-      "id": "engine-to-preempt",
-      "from": "engine_core",
+      "id": "sched-to-preempt",
+      "from": "batch_scheduler",
       "to": "preemption_gate",
-      "label": "memory pressure trigger",
+      "label": "allocation fail / _preempt_request",
       "variant": "security",
-      "fromSide": "bottom",
-      "toSide": "top"
+      "fromSide": "left",
+      "toSide": "right"
     },
     {
       "id": "preempt-to-update",

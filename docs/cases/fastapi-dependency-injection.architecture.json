@@ -153,10 +153,10 @@
       "toSide": "left"
     },
     {
-      "id": "graph-to-cleanup",
+      "id": "graph-to-solver",
       "from": "dependant_graph",
-      "to": "yield_cleanup",
-      "label": "cache key & scope rule",
+      "to": "dep_solver",
+      "label": "Dependant tree & cache key",
       "variant": "security",
       "fromSide": "right",
       "toSide": "left"
