@@ -475,6 +475,20 @@ test('the Korean README checks its own exact development identity without requir
   }
 });
 
+test('release identity requires the quoted core Skill version and exact generator tag', (t) => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-identity-'));
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+  writeValidDevelopmentFixture(fixture, {
+    'archify/SKILL.md': '---\nmetadata:\n  version: 2.13\n---\n',
+    'archify/assets/template.html': '<meta name="generator" content="archify 2.13.0-dev.0" />',
+  });
+
+  const result = runCheck(fixture);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /archify\/SKILL\.md metadata version/);
+  assert.match(result.stderr, /archify\/assets\/template\.html generator/);
+});
+
 test('renderer template generator carries the complete package prerelease identity', () => {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-identity-'));
   try {

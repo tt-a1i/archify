@@ -186,10 +186,13 @@ Code Analysis tests can include `CHANGELOG.md`. They keep the
 four module shards, root Code Analysis cases, Atlas browser suites and package
 checks. Mixed changes with shared code or unknown paths select full regression.
 
-The five root README languages, `CHANGELOG.md`, repository policy Markdown and
-community badge assets use documentation checks. README and changelog changes
-install check dependencies and verify release identity. README changes also run
-the website entry-point contract. Policy and badge checks need no install.
+The five root README languages, `CHANGELOG.md`, repository policy files
+(including `CLAUDE.md`, `.coderabbit.yaml` and the PR template), the internal
+`archify-review` Skill instructions and community badge assets use documentation
+checks. README, changelog, policy and review Skill checks install root dependencies.
+README and changelog changes verify release identity. README changes also run
+the website entry-point contract. Review Skill changes run metadata and isolated
+installation tests. Badge-only checks need no install.
 The DeepSeek Harness README and docs contract run their own documentation
 check. The separate DSH workflow covers the adapter and distribution. Mixed
 product changes retain the applicable documentation checks.
