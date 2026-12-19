@@ -68,10 +68,10 @@ const hubLinks = [
   <main class="cases-hub">
     <header class="cases-hero">
       <p class="cases-eyebrow">{zh ? '案例库 · 固定提交源码专题与任务答案' : 'Case Library · Pinned-commit source cases & task answers'}</p>
-      <h1>{zh ? '18 个可核验的架构图与任务案例。' : '18 verifiable architecture & task cases.'}</h1>
+      <h1>{zh ? '21 个可核验的架构图与任务案例。' : '21 verifiable architecture & task cases.'}</h1>
       <p class="cases-lede">{zh
-        ? '每一篇案例都对应真实的离线可交互 HTML 成品与结构化源文件：13 篇知名开源项目的固定提交源码架构图（附 GitHub 永久链接证据表）、2 篇深度架构评审专题，以及 3 篇经过校验的典型工程任务答案。'
-        : 'Every case pairs a standalone offline interactive HTML diagram with its structured source: 13 pinned-commit open-source architecture maps with GitHub permalink evidence, 2 deep architectural reviews, and 3 verified engineering task answers.'}</p>
+        ? '每一篇案例都对应真实的离线可交互 HTML 成品与结构化源文件：16 篇知名开源项目的固定提交源码架构图（附 GitHub 永久链接证据表）、2 篇深度架构评审专题，以及 3 篇经过校验的典型工程任务答案。'
+        : 'Every case pairs a standalone offline interactive HTML diagram with its structured source: 16 pinned-commit open-source architecture maps with GitHub permalink evidence, 2 deep architectural reviews, and 3 verified engineering task answers.'}</p>
       <ul class="cases-stats" aria-label={zh ? '案例数量概览' : 'Case library counts'}>
         <li><strong>{sourceCases.length}</strong><span>{zh ? '开源源码架构图' : 'OSS source cases'}</span></li>
         <li><strong>{deepCases.length}</strong><span>{zh ? '深度架构评审' : 'deep architectural cases'}</span></li>
@@ -81,7 +81,7 @@ const hubLinks = [
 
     <section class="cases-section" id="source-cases" aria-labelledby="source-cases-heading">
       <div class="cases-section-head">
-        <h2 id="source-cases-heading">{zh ? '13 个开源项目固定提交架构图' : '13 pinned-commit open-source architecture diagrams'}</h2>
+        <h2 id="source-cases-heading">{zh ? '16 个开源项目固定提交架构图' : '16 pinned-commit open-source architecture diagrams'}</h2>
         <p>{zh ? '独立静态源码分析，并非上游维护者背书；所有结论仅限所标注的 40 位提交 SHA。' : 'Independent static source analyses, not upstream endorsement; every finding is scoped to its pinned 40-character commit SHA.'}</p>
       </div>
       <div class="cases-grid">
