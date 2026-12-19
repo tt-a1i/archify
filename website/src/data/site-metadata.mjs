@@ -38,6 +38,10 @@ const descriptions = {
     en: ['Mermaid Alternative for AI Coding Agents | Archify', 'When to keep Mermaid vs switch to Archify: 12-node retry replay (4→1 short segs, 8→12 px), offline Shift+E Direct Edit, source provenance & .excalidraw.'],
     zh: ['AI Agent 画图的 Mermaid 替代方案：解决连线重叠、离线微调与源码溯源 — Archify', '什么时候继续用 Mermaid，什么时候换到 Archify？拆解 12 节点重试回路回放实测（短端点线段 4→1、最短线段 8→12 px，诚实披露 8.00→7.37 px 权衡）、离线 Shift+E 微调、8 套预设与 .excalidraw / CLI .pptx 导出。'],
   },
+  'mermaid-editor': {
+    en: ['Free Online Mermaid to Archify Editor — Native SVG & Excalidraw Export', '100% client-side Mermaid flowchart, sequenceDiagram & stateDiagram-v2 editor powered by Archify’s native layout engine (not Dagre). Export SVG & .excalidraw.'],
+    zh: ['Mermaid 转 Archify 在线编辑器（纯前端 · 原生布线 · 导出 SVG / .excalidraw）', '免安装纯前端 Mermaid 在线编辑器：粘贴 flowchart、sequenceDiagram 或 stateDiagram-v2，直接调用 Archify 原生确定性布局引擎（非 Dagre）实时渲染，支持 8 套预设（4 手绘）、点击高亮上下游、导出 SVG 与 .excalidraw。'],
+  },
   'claude-code-codex-diagrams': {
     en: ['Diagrams in Claude Code, Codex & Cursor — Archify', 'Install Archify in Claude Code, Codex & Cursor: 3 concrete workflows for flowcharts, source-cited codebase maps & PR diffs (archify-action + GitLab MR).'],
     zh: ['用 Claude Code、Codex、Cursor 画架构图与流程图实战指南 — Archify', '面向 Claude Code、Codex 与 Cursor 的 Archify 实战指南：对比安装路径与 archify / archify-pr 职责，串联流程图、8 语言静态架构诊断与 GitHub archify-action / GitLab MR 变更图解三大工程工作流。'],
@@ -141,6 +145,7 @@ const breadcrumbNames = {
   compare: { en: 'Compare', zh: '工具对比' },
   benchmark: { en: 'Benchmark', zh: '基准测试' },
   'mermaid-alternative': { en: 'Mermaid Alternative', zh: 'Mermaid 替代方案' },
+  'mermaid-editor': { en: 'Mermaid Editor', zh: 'Mermaid 在线编辑器' },
   'claude-code-codex-diagrams': { en: 'Claude Code, Codex & Cursor', zh: 'Claude Code / Codex / Cursor 指南' },
   'offline-edit-excalidraw-pptx': { en: 'Offline Edit & Exports', zh: '离线编辑与导出' },
   'pr-diff-ci-drift': { en: 'PR Diff & CI Drift', zh: 'PR Diff 与 CI 门禁' },
@@ -239,6 +244,7 @@ export function pageMetadata(page, lang, version) {
       ] },
       { '@type': 'Organization', '@id': organizationId, name: 'Archify', url: canonicalOrigin, logo: socialImage, sameAs: organizationSameAs, founder: { '@type': 'Person', name: 'tt-a1i', url: 'https://github.com/tt-a1i', sameAs: ['https://github.com/tt-a1i', 'https://dev.to/tta1i'] } },
       ...(isArticle ? [{ '@type': 'TechArticle', '@id': `${canonical}#article`, url: canonical, mainEntityOfPage: canonical, headline: title, description, image: socialImage, inLanguage: language(lang), ...(dates || {}), author: { '@id': organizationId }, publisher: { '@id': organizationId }, isPartOf: { '@id': websiteId }, about: { '@id': softwareId } }] : []),
+      ...(page === 'mermaid-editor' ? [{ '@type': 'WebApplication', '@id': `${canonical}#app`, name: lang === 'zh' ? 'Mermaid 转 Archify 在线编辑器' : 'Mermaid to Archify Editor', url: canonical, applicationCategory: 'DeveloperApplication', operatingSystem: 'Any (Web Browser)', isAccessibleForFree: true, browserRequirements: 'Requires JavaScript', inLanguage: language(lang), datePublished: '2026-12-19', dateModified: '2026-12-19', author: { '@id': organizationId }, publisher: { '@id': organizationId }, description, isPartOf: { '@id': websiteId }, about: { '@id': softwareId }, offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' } }] : []),
       ...collection,
       ...breadcrumbs,
       ...faq,

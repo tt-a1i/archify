@@ -26,6 +26,8 @@ export function createCommunityFixture() {
   const tracked = execFileSync('git', ['ls-files', '-z', '--',
     'website/src/', 'website/public/', 'website/astro.config.mjs', 'website/scripts/', 'website/package.json',
     'archify/package.json', 'archify/skill-release.json', 'archify/recipes/',
+    'archify/renderers/', 'archify/locales/', 'archify/assets/template.html', 'archify/story/vendor/html-parser.mjs',
+    'archify/NOTICE', 'archify/LICENSE', 'archify/LICENSE-MIT', 'archify/THIRD_PARTY_NOTICES.md',
     'scripts/site-copy.mjs', 'scripts/check-community-packages.mjs',
     'docs/gallery/', 'docs/assets/', ...PUBLISHED_CASES.flatMap(entry => [entry.artifact, entry.input].filter(file => file !== null).map(file => `docs/${file}`))], { cwd: repoRoot, encoding: 'utf8' })
     .split('\0').filter(Boolean);
