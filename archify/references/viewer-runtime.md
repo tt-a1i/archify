@@ -2,6 +2,23 @@
 
 Read this only when the user asks for a reader-facing capability. Ordinary generation does not require implementing or re-documenting these features; they are already in the generated HTML.
 
+## Node explanations and navigation
+
+Architecture, Workflow, Sequence, Dataflow and Lifecycle nodes may carry optional plain-text
+`explanation` (1–1200 characters). The focused Semantic Passport offers Explain; prose stays outside
+canonical SVG and visual exports. Omit the field when the existing label, sublabel and sources are
+sufficient.
+
+### Cross-diagram navigation (overview → module → detail across HTML artifacts)
+
+- Only `architecture`, `workflow`, `sequence`, `dataflow` and `lifecycle` support node `href`, `drilldowns` and `meta.parentHref`.
+- Targets are same-directory `filename.html` only (optional `?` / `#`). No `../`, `/`, or schemes.
+- Node `href` is sugar for a one-entry list (label defaults to the node label). `drilldowns` wins if both are present.
+- One child: native SVG `<a>` + corner mark; click follows the link; Alt-click focuses Passport.
+- Several children: Passport lists every target; click focuses; Ctrl+click / double-click opens the first entry.
+- Child diagrams may set `meta.parentHref`. The header Back control appears when `parentHref` or URL `?from=` is present.
+- Examples: sibling pair `examples/drilldown-platform.architecture.json` ↔ `examples/drilldown-integrations.architecture.json`; multi-child `examples/drilldown-overview.architecture.json`.
+
 ## Exploration
 
 - Diagram Guide lists current actions and shortcuts. Open it with the guide button or `?`; it never opens automatically.

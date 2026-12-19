@@ -21,14 +21,11 @@ For a disproportionate sublabel, keep its exact role or protocol concise and pla
 
 Use the mode schema and referenced definitions in `guide --draft <type>`. In JSON output, `schema.$defs` holds local definitions and `definitions` holds the referenced entries from `schemas/common.schema.json`. A `#/$defs/…` reference stays in the document that contains it, including inside a common definition.
 
-Consult the mode schema in the [Type router](../SKILL.md#type-router) or `schemas/common.schema.json` only if the CLI is unavailable, the output is truncated, a `$ref` is missing or you are investigating a diagnostic. Read just the relevant entry.
-
-- `componentType`: `frontend`, `backend`, `database`, `cloud`, `security`, `messagebus`, `external`
-- Entity-relationship documents use `entities` and `relationships`; `key` accepts `pk`, `fk`, or `uk`, and `fromCardinality`/`toCardinality` accept `one` or `many`.
-- `variant`: `default`, `emphasis`, `security`, `dashed`
-- Relationship IDs use the shared identifier pattern and must be unique in their collection.
-
-Check each new field, enum or constrained text against its definition, especially boundary kinds, repository identity and source-reference shapes. Use the example for structure. Author fresh IDs, wording, facts and layout.
+For raw lookup follow the [fallback rules](../SKILL.md#native-diagram-authoring).
+Use the [schema index](../schemas/README.md#files) to locate a collection.
+Check `componentType`, `variant`, cardinalities, keys, boundary kinds and evidence
+against their definitions. Relationship IDs must be unique within their collection.
+Use examples for structure and author fresh IDs, wording, facts and layout.
 
 ## Workflow layout contracts
 
@@ -70,34 +67,21 @@ them, or widen the viewBox using the emitted diagnostic.
 
 ## Language consistency
 
-Choose one primary authored language. An explicit user choice wins; otherwise
-use the language of the request, or the conversation's dominant language when
-the request itself is language-neutral. Separately choose the Viewer locale.
-Always write the matching `meta.locale` as a well-formed language tag: `"en"`
-for English, `"zh-CN"` for Simplified Chinese, `"es"` for Spanish, or any
-other tag for another language. The renderer consumes the authored locale without inferring language
-from diagram strings. Documents that omit it remain valid and default to
-English.
+Follow [first-draft language guidance](authoring-defaults.md#presentation-and-modes)
+and the [schema rules for locale and translations](../schemas/README.md#files).
+For a bilingual diagram choose one primary Viewer language by explicit request,
+then prompt order or conversation dominance.
 
 `meta.locale` controls only renderer-owned reader surfaces: `<html lang>`, the
 document-title suffix, default SVG description and focus labels, default legend
 labels, and fixed Viewer controls, statuses, accessibility names, and errors.
 It never translates authored content. Apply the primary language separately to
 titles, subtitles, node and relationship copy, boundaries, lanes, groups,
-legend label overrides, and cards. A bilingual diagram still
-chooses one primary locale for the Viewer; follow an explicit primary-language
-request, then prompt order or conversation dominance.
+legend label overrides, and cards.
 
-Bundled Viewer catalogs are enrolled in `locales/manifest.json`: currently
-`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`, `ja`, and `pt-BR`. For these, `meta.locale` alone selects the full
-catalog. Tags match case-insensitively (`zh-cn` selects `zh-CN`), but region
-and script variants are distinct: `zh-Hant`, `es-MX`, or `ko-KR` select no
-bundled catalog.
-
-`meta.translations` is an optional per-key override: an object mapping the
-renderer's canonical message keys (`locales/en.json`, or `catalogKeys()` in
-`renderers/shared/i18n.mjs`) to translated strings whose `{placeholder}` tokens
-match the English source exactly. Each message resolves as: valid
+Check `locales/manifest.json` for bundled tags. Region and script variants
+are distinct, so `zh-Hant`, `es-MX` and `ko-KR` need translations.
+Match keys and placeholders to `locales/en.json`. Each message resolves as: valid
 `meta.translations` value → the selected bundled catalog → English. For a
 bundled locale, supply only the keys whose wording the diagram needs to change;
 the rest of the language is kept. Omitting the field or supplying `{}` means no
@@ -325,29 +309,16 @@ Keep external actors outside the system boundary when that is factually true. A 
 
 ### Workflow
 
-Start new workflows on `readable-v2` with `layout.mode: "auto"`. When the
-evidence supports a primary route, list its steps in order in `mainPath`.
-Connect each independent exception to the step that triggers it.
-Retain `fixed-v1` for legacy geometry.
+Follow the [Workflow defaults](authoring-defaults.md#workflow) for lanes,
+exception paths, automatic spacing and `evidence.verifiedRepair`.
+See [layout and migration](#workflow-layout-contracts) for `readable-v2`
+and legacy `fixed-v1` geometry.
 
-Group steps by responsibility or meaningful phase. Avoid one lane per step.
-Keep steps in the same phase and their local exception exits together where
-ownership allows. For column-based layouts use `0..5` for logical progression
-and keep the happy path monotonic.
-
-For a column-based [vertical chain with terminal branches](../renderers/workflow/README.md#vertical-workflows),
-connect the main steps in order in the same lane and column. Place terminal
-outcomes in other lanes, one per column in each lane. Omit all `yOffset`
-values, including those on outcomes, and leave routes automatic. A fork or
-cycle within the chain or an outcome with outgoing edges requires explicit
-placement. Preserve distinct rejection, cancellation, rollback and recovery
-paths and their semantic labels.
+Keep column progression monotonic on the happy path. A fork or cycle within
+a vertical chain or an outcome with outgoing edges requires explicit placement.
 Route retries and exception returns outside the main lane corridor.
-
-If edges conflict, check `evidence.verifiedRepair` before adding route controls.
-Apply the edits together only if the affected positions can change. For manual
-placement in a shared `(lane, col)`, use distinct `yOffset` values with room for
-rectangles, labels and routes.
+For manual placement in a shared `(lane, col)`, use distinct `yOffset` values
+with room for rectangles, labels and routes.
 
 #### Workflow viewport repair
 
@@ -591,9 +562,9 @@ longest internal gap between completed direct children that covers at least
 
 ### Lifecycle
 
-Choose a stateful entity with verified transition guards and meaningful
-terminal outcomes. Check whether recovery resumes the same attempt or starts
-a new one. Never invent retries.
+Follow the [Lifecycle defaults](authoring-defaults.md#lifecycle) for guards,
+attempt identity and retry handoffs. Any outgoing transition, even
+`failed` → `queued`, removes the state's final border.
 
 Schema v3 is the only lifecycle contract. `mainPath` lists the happy path from
 the initial state; every consecutive pair needs a transition. The renderer owns
@@ -612,15 +583,6 @@ width and label-clearance checks still apply.
 
 Keep the main path to the phases a reader follows, at most about six states,
 and keep transition labels short.
-
-Follow one entity’s ID. If the same attempt resumes, draw a transition back
-to an active state. A “retry” card alone leaves the failure terminal.
-
-If retry creates a new attempt ID, keep the old attempt’s `failed` state
-terminal with no outgoing transitions. Any exit, including `failed` → `queued`,
-removes its final border. Branch at the preceding decision to a separate
-terminal handoff outcome if needed. Use a Workflow with separate attempt
-lanes to show both the old attempt’s end and the new attempt’s full path.
 
 A state may name the group it belongs to with `group`, and `groups[]` declares
 each `id` and `label` at the top level. The group's label becomes that state's
