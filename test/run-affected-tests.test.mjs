@@ -31,6 +31,7 @@ test('every root Node suite has a reachable owner or a dedicated verification pa
     'docs/cases/explainer/p99-tail-latency.archify.md', 'docs/specs/explainer/examples/diagram.md',
     'docs/artifact-install-v2-measurement.md', 'integrations/deepseek-harness/README.md',
     'scripts/package-archive.mjs', 'scripts/replay-corpus.mjs', '.claude-plugin/plugin.json',
+    '.github/ISSUE_TEMPLATE/showcase.yml',
   ];
   const owned = new Set(sources.flatMap(affected));
 
@@ -39,7 +40,6 @@ test('every root Node suite has a reachable owner or a dedicated verification pa
     'repository-test-runner': 'scripts/run-tests.mjs',
     'test-dep-graph': 'scripts/test-dep-graph.mjs',
     'checkout-line-endings': '.gitattributes',
-    'intake-diagram-types': '.github/ISSUE_TEMPLATE/showcase.yml',
     'community-packages': 'scripts/check-community-packages.mjs',
     'contributors-svg': 'scripts/generate-contributors-svg.mjs',
     'diagram-quality-comparison': 'benchmarks/diagram-quality/comparison.mjs',

@@ -176,7 +176,7 @@ test('non-dev PRs, main pushes, full-ci, manual, nightly and release events forc
   assert.equal(classify.env.CI_BASE_REF, '${{ github.base_ref }}');
   assert.equal(classify.env.CI_FULL, "${{ contains(github.event.pull_request.labels.*.name, 'full-ci') }}");
   assert.equal(classify.env.CI_REF, '${{ github.ref }}');
-  for (const key of ['nodeMatrix', 'nativePackage', 'cloudflare', 'windows', 'browser', 'website', 'package', 'webm']) {
+  for (const key of ['nodeMatrix', 'nativePackage', 'cloudflare', 'cloudflareFull', 'windows', 'browser', 'website', 'package', 'webm']) {
     assert.equal(scope.outputs[key], '${{ steps.classify.outputs.' + key + ' }}');
   }
   assert.equal(scope.steps.find(step => step.id === 'checkout').with.ref, '${{ inputs.ref || github.sha }}');
@@ -197,7 +197,7 @@ test('non-dev PRs, main pushes, full-ci, manual, nightly and release events forc
     assert.equal(plan.scope, 'full', JSON.stringify(trigger));
     assert.equal(plan.codeAnalysis, false, 'must include root and module shards');
     for (const flag of ['nodeMatrix', 'compatibility', 'browser', 'webm', 'generated', 'package', 'nativePackage',
-      'windows', 'website', 'cloudflare', 'manifest']) assert.equal(plan[flag], true, `${JSON.stringify(trigger)}: ${flag}`);
+      'windows', 'website', 'cloudflare', 'cloudflareFull', 'manifest']) assert.equal(plan[flag], true, `${JSON.stringify(trigger)}: ${flag}`);
     assert.equal(plan.browserProfile, 'full');
     assert.equal(plan.webmProfile, 'full');
   }

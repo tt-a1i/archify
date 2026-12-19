@@ -23,6 +23,17 @@ const cli = path.join(skillRoot, 'bin', 'archify.mjs');
 const updateChecker = path.join(skillRoot, 'scripts', 'check-update.mjs');
 const updateContract = path.join(skillRoot, 'scripts', 'update-contract.mjs');
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-package-smoke-'));
+const compileCache = !process.env.NODE_COMPILE_CACHE && !process.env.NODE_V8_COVERAGE
+  && !process.env.NODE_OPTIONS?.includes('--experimental-test-coverage')
+  ? path.join(scratch, 'compile-cache') : null;
+if (compileCache) fs.mkdirSync(compileCache);
+
+function spawnEnv(options) {
+  const base = options.env ?? process.env;
+  return compileCache && !base.NODE_COMPILE_CACHE
+    ? { ...base, NODE_COMPILE_CACHE: compileCache }
+    : base;
+}
 
 function requireAbsent(relative) {
   if (fs.existsSync(path.join(skillRoot, relative))) {
@@ -35,6 +46,7 @@ function run(args, options = {}) {
     cwd: skillRoot,
     encoding: 'utf8',
     ...options,
+    env: spawnEnv(options),
   });
   if (result.status !== 0) {
     throw new Error([
@@ -51,6 +63,7 @@ function runExpectFailure(args, options = {}) {
     cwd: skillRoot,
     encoding: 'utf8',
     ...options,
+    env: spawnEnv(options),
   });
   if (result.status === 0) throw new Error(`archify ${args.join(' ')} unexpectedly passed`);
   return result.stdout;

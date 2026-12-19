@@ -51,6 +51,9 @@ const explainerPresentation = /^archify\/explainer\/(?:browser-check\.mjs|diagra
 const dshDocs = new Set([
   'integrations/deepseek-harness/README.md', 'integrations/deepseek-harness/test/docs-contract.test.mjs',
 ]);
+const packagedDocs = new Set([
+  'archify/schemas/README.md', 'archify/locales/README.md', 'archify/renderers/shared/atomic-output.md',
+]);
 const actionMirrorInputs = new Set([
   'scripts/build-action-mirror.mjs', 'integrations/github-action/action.yml', 'integrations/github-action/MARKETPLACE.md',
 ]);
@@ -106,6 +109,8 @@ export function classifyPaths(paths, onFullPath) {
     paths.every(viewerRebuildCompanion);
   const explainerPresentationOnly = paths.some(name => explainerPresentation.test(name)) &&
     paths.every(explainerPresentationCompanion);
+  const tuningOnly = paths.some(name => name.startsWith('.agents/skills/archify-tuning/')) &&
+    paths.every(name => name.startsWith('.agents/skills/archify-tuning/') || name === 'test/archify-tuning.test.mjs' || name === 'CHANGELOG.md');
   let sharedRenderChanged = false;
   let requireFull = false;
   for (const name of paths) {
@@ -137,10 +142,33 @@ export function classifyPaths(paths, onFullPath) {
     if (actionMirrorInputs.has(name)) { own('github-action'); continue; }
     if (name === 'CONTRIBUTING.md') { own('policy'); own('compatibility-gate'); own('release-docs'); continue; }
     if (name === '.agents/skills/archify-review/SKILL.md') { own('review-skill'); continue; }
+    if (name.startsWith('.agents/skills/archify-tuning/')) {
+      own('review-skill');
+      plan.browser = true;
+      continue;
+    }
+    if (name.startsWith('tools/contributor-cards/')) continue;
+    if (/^\.github\/ISSUE_TEMPLATE\/[^/]+\.yml$/.test(name)) {
+      own('policy');
+      if (!plan.changedTests.includes('test/intake-diagram-types.test.mjs')) plan.changedTests.push('test/intake-diagram-types.test.mjs');
+      continue;
+    }
+    if (name === 'ROADMAP.md') { own('release-identity'); continue; }
+    if (name === 'DESIGN.md') {
+      if (!plan.changedTests.includes('test/reach-share-card.test.mjs')) plan.changedTests.push('test/reach-share-card.test.mjs');
+      continue;
+    }
+    if (name === 'integrations/github-action/README.md') continue;
+    if (packagedDocs.has(name)) { plan.package = true; continue; }
+    if (name.startsWith('community/')) {
+      plan.website = true;
+      if (!plan.changedTests.includes('test/community-packages.test.mjs')) plan.changedTests.push('test/community-packages.test.mjs');
+      continue;
+    }
     if (/^\.claude-plugin\/(?:plugin|marketplace)\.json$/.test(name)) { own('plugin-manifest'); continue; }
     if (name === '.coderabbit.yaml' || name === '.github/PULL_REQUEST_TEMPLATE.md' ||
         /^(REVIEW|REVIEWING|AGENTS|CLAUDE|CODE_OF_CONDUCT|SECURITY|SECURITY_MODEL)\.md$/.test(name)) { own('policy'); continue; }
-    if (/^journal\/geo-[^/]+\/[^/]+\.md$/.test(name)) continue;
+    if (/^journal\/(?:geo-[^/]+\/[^/]+|research-[^/]+)\.md$/.test(name)) continue;
     if (name === 'llms.txt' || name === 'server.json') {
       own(name === 'llms.txt' ? 'llms' : 'mcp');
       own('release-identity');
@@ -300,6 +328,10 @@ export function classifyPaths(paths, onFullPath) {
     const suites = explainerBrowser.map(name => `test/${name}.test.mjs`);
     plan.browserTests = [...new Set([...suites, ...paths.filter(name => maintainedBrowserTests.has(name))])];
     plan.changedTests = plan.changedTests.filter(name => !plan.browserTests.includes(name));
+  } else if (tuningOnly) {
+    plan.browserProfile = 'changed';
+    plan.browserTests = ['test/archify-tuning.test.mjs'];
+    plan.changedTests = plan.changedTests.filter(name => name !== 'test/archify-tuning.test.mjs');
   } else if (!plan.codeAnalysis && paths.every(name => maintainedBrowserTests.has(name))) {
     // These suites also run their Node-only cases with Chrome available.
     plan.changedTests = [browserGateTest];
@@ -315,8 +347,10 @@ export function classifyPaths(paths, onFullPath) {
   // A change to the smoke itself must still exercise every supported runtime.
   plan.compatibility = plan.codeAnalysis || (plan.scope !== 'docs' && paths.some(name =>
     name === 'test/core-smoke.test.mjs' ||
-    !(name === 'scripts/package-archive.mjs' || name === 'scripts/replay-corpus.mjs' || rootTest.test(name) || /^(website\/|docs\/|journal\/geo-)/.test(name) ||
-      name === 'llms.txt' || name === 'server.json' || actionMirrorInputs.has(name) || /^[^/]+\.md$/.test(name))));
+    !(name === 'scripts/package-archive.mjs' || name === 'scripts/replay-corpus.mjs' || rootTest.test(name) ||
+      /^(website\/|docs\/|journal\/(?:geo-|research-[^/]+\.md$)|tools\/contributor-cards\/|\.agents\/skills\/archify-tuning\/|\.github\/ISSUE_TEMPLATE\/|community\/)/.test(name) ||
+      name === 'llms.txt' || name === 'server.json' || actionMirrorInputs.has(name) ||
+      name === 'integrations/github-action/README.md' || packagedDocs.has(name) || /^[^/]+\.md$/.test(name))));
   return plan;
 }
 
@@ -355,7 +389,7 @@ function matrixPlan(paths, { forceFull } = {}) {
   }
   plan.browserShards = Array.from({ length: browserJobs }, (_, index) => index + 1);
   // Only a known, nonempty dev comparison can narrow the platform matrices.
-  if (!paths.length) return { ...plan, nodeMatrix: true, nativePackage: true, cloudflare: true };
+  if (!paths.length) return { ...plan, nodeMatrix: true, nativePackage: true, cloudflare: true, cloudflareFull: true };
 
   // Unknown inputs retain complete Node and media coverage. Native and
   // compatibility runners are independently selected by their actual inputs.
@@ -365,6 +399,7 @@ function matrixPlan(paths, { forceFull } = {}) {
   plan.nativePackage = nativePath || touches(nativeTsPaths);
   plan.windows = nativePath || touches(windowsInputs);
   plan.cloudflare = touches(cloudflareInputs);
+  plan.cloudflareFull = false;
   if (plan.cloudflare) plan.website = true;
   return plan;
 }
