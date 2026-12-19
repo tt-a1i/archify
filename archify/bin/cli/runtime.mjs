@@ -366,18 +366,6 @@ function extractExplainerWritingArgs(args) {
   return {rest,writingMode};
 }
 
-async function prepareExplainerInput(specification, inputPath, options = {}) {
-  const runtime = await import('../../explainer/prepare.mjs');
-  const text = specification.toString('utf8');
-  if (!Buffer.from(text).equals(specification)) {
-    const message='Explainer draft must contain valid UTF-8 bytes.';
-    throw Object.assign(new Error(message),{archifyDiagnostics:[diagnostic({code:'explainer/source-encoding',message,subject:{input:inputPath,line:1,component:'document'},evidence:{reason:'invalid-utf8',example:'Save the original draft as UTF-8 text.'},supportedFixes:['Save the original draft as UTF-8 text.']})]});
-  }
-  return cliEnv().ARCHIFY_EXPLAINER_PREPARED
-    ? runtime.readPreparedBundle(cliEnv().ARCHIFY_EXPLAINER_PREPARED, text, inputPath, { quality: options.quality, writingMode: options.writingMode || 'warn' })
-    : runtime.prepareExplainer(text, { ...options, inputPath });
-}
-
 function rendererEnv(quality, repoRoot, diagnosticJson = false) {
   return {
     ...(quality ? { ARCHIFY_QUALITY_PROFILE: quality } : {}),
@@ -652,4 +640,4 @@ function engineeringProfileFromArtifact(artifact) {
   return match ? match[1] : null;
 }
 
-export { COMMAND_USAGE, usage, fail, rejectCliArgument, rendererPath, runNode, artifactCheckMaxBuffer, checkerOutputLimitDiagnostics, extractQualityArgs, extractRepoRootArgs, extractOutDirArgs, extractExplainerWritingArgs, prepareExplainerInput, rendererEnv, diagnostic, inputDiagnostic, rendererFailure, rendererWarnings, checkerDiagnostics, formatDiagnostics, exitFrom, reportArtifactFailure, reportArtifactArgumentFailure, specificationLocaleDiagnostics, artifactIdentity, sourceEvidenceFromArtifact, engineeringProfileFromArtifact, CliExit, withCliContext, cliContext, cliConsole, cliStdout, cliStderr, cliEnv, cliCwd, setCliExitCode };
+export { COMMAND_USAGE, usage, fail, rejectCliArgument, rendererPath, runNode, artifactCheckMaxBuffer, checkerOutputLimitDiagnostics, extractQualityArgs, extractRepoRootArgs, extractOutDirArgs, extractExplainerWritingArgs, rendererEnv, diagnostic, inputDiagnostic, rendererFailure, rendererWarnings, checkerDiagnostics, formatDiagnostics, exitFrom, reportArtifactFailure, reportArtifactArgumentFailure, specificationLocaleDiagnostics, artifactIdentity, sourceEvidenceFromArtifact, engineeringProfileFromArtifact, CliExit, withCliContext, cliContext, cliConsole, cliStdout, cliStderr, cliEnv, cliCwd, setCliExitCode };

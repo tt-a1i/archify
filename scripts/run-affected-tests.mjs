@@ -20,7 +20,7 @@ const shared = [
 const fiveModeChecks = ['degraded', 'preset-tryon', 'repair-receipt'];
 const translationChecks = ['layout-json-pipe', 'new-type-translations'];
 const modeChecks = {
-  architecture: [...fiveModeChecks, 'grid', 'endpoint-side-repair', 'feedback-links'],
+  architecture: [...fiveModeChecks, 'grid', 'endpoint-side-repair', 'feedback-links', 'action-mirror-bundle'],
   workflow: [...fiveModeChecks, 'renderer-atomic-write'],
   sequence: fiveModeChecks,
   dataflow: [...fiveModeChecks, 'endpoint-side-repair', 'vertical-extent-repair'],
@@ -59,7 +59,7 @@ const testsByOwner = {
     'adaptive-reader-layout', 'excalidraw-export', 'feedback-links', 'generate-viewer', 'joint-layout-contract',
     'new-type-translations', 'preset-tryon', 'repository-language-metadata', 'return-link', 'update-notice'],
   'viewer-artifacts': ['gallery', 'readme-showcase', 'architecture-delta'],
-  atlas: ['code-analysis'],
+  atlas: ['code-analysis', 'action-mirror-bundle'],
   'code-analysis': [/^code-analysis/, 'finalize', 'repository-directory-evidence', ...githubAction, 'start'],
   authoring: [/^(authoring-|skill-|diagram-guide|delivery-contract|workflow-semantic-contract|ordinary-model-floor|guide|gallery)/,
     'adaptive-reader-layout', 'plugin-manifest'],

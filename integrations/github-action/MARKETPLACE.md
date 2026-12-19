@@ -11,6 +11,8 @@ GitHub Marketplace requires `action.yml` at the repository root. The builder wri
 - Source analysis and other-language counts cover `ts` (JavaScript and TypeScript), `py` (Python), `java` and `kotlin`. The Action rejects `go`, `rust`, `c` and `cpp`. Their extractors are excluded entirely.
 - The Action and the full Skill use the same Markdown, HTML parsing, native diagram checking and SVG publication modules under `archify/shared/` and `archify/renderers/shared/`. The Action selects the Architecture validator and rejects Explainer HTML. The HTML parser licenses are in `archify/shared/vendor/`. The mirror omits the general CLI dispatcher, MCP server, Explainer, Story, PR pack, other diagram renderers, Atlas 3D and Three.js.
 
+The builder copies runtime modules byte for byte. For a different entry point or a narrower feature set, `MIRROR_MODULES` in `scripts/build-action-mirror.mjs` selects complete files from `integrations/github-action/mirror/`. Their relative imports resolve at the installed paths in the mirror. Keep lazy subprocess entry points and runtime assets in the builder's explicit inventory.
+
 ## 3-minute launch checklist
 
 ### 1. Create the empty public mirror repo

@@ -156,6 +156,7 @@ test('cli: doctor counts missing shared, Explainer and Story runtime files exact
     path.join('shared', 'vendor', 'html-parser.mjs'),
     ...['check-html', 'native-output-check', 'svg-output', 'generated-architecture']
       .map(name => path.join('renderers', 'shared', name + '.mjs')),
+    path.join('bin', 'cli', 'explainer-input.mjs'),
     ...filesIn('explainer'),
     path.join('explainer', 'vendor', 'pele', 'core.js'),
     ...filesIn(path.join('explainer', 'vendor', 'pele', 'diagrams')),

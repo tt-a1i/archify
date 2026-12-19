@@ -20,7 +20,9 @@ import {
 } from './runtime.mjs';
 import { commandCompare } from './compare-command.mjs';
 import { commandDeliver } from './delivery-command.mjs';
-import { commandCheck, commandExport, commandPatch, commandPreview, commandRender, commandValidate } from './artifact-commands.mjs';
+import * as deliveryCapabilities from './delivery-capabilities.mjs';
+import { commandExport } from './export-command.mjs';
+import { commandCheck, commandPatch, commandPreview, commandRender, commandValidate } from './artifact-commands.mjs';
 import { commandBrowserCheck, commandVisualCheck } from './browser-evidence.mjs';
 import { commandFinalize } from './finalize-command.mjs';
 import { commandBrands, commandDemo, commandExamples, commandGuide, commandMigrate } from './maintenance-commands.mjs';
@@ -149,7 +151,7 @@ async function executeCommand(command, args) {
       await commandCompare(args);
       return;
     case 'deliver':
-      await commandDeliver(args);
+      await commandDeliver(args, { capabilities: deliveryCapabilities });
       return;
     case 'patch':
       await commandPatch(args, cliPath);
@@ -164,8 +166,13 @@ async function executeCommand(command, args) {
       await commandValidate(args);
       return;
     case 'export-svg':
+      await commandExport(args);
+      return;
     case 'export-excalidraw':
-      await commandExport(command, args);
+      await commandExport(args, async options => {
+        const { exportExcalidrawArtifact } = await import('../../renderers/shared/excalidraw-export.mjs');
+        return exportExcalidrawArtifact(options);
+      });
       return;
     case 'pr':
       await (await import('../../pr/cli.mjs')).commandPr(args, { rejectCliArgument, usage });
@@ -252,7 +259,7 @@ async function dispatchPrepared(command, args, context) {
       if (await commandCompare(args, { prepare: true })) return operationFor(command, args, context);
       return;
     case 'deliver':
-      if (await commandDeliver(args, { prepare: true })) return operationFor(command, args, context);
+      if (await commandDeliver(args, { prepare: true, capabilities: deliveryCapabilities })) return operationFor(command, args, context);
       return;
     case 'inspect':
       if (args.includes('--question') || args.includes('--session')) return operationFor(command, args, context);

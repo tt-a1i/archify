@@ -68,6 +68,7 @@ test('MCP, Story and Action inputs select only the gates they affect on dev PRs'
     ['scripts/build-action-mirror.mjs', []],
     ['integrations/github-action/action.yml', []],
     ['integrations/github-action/MARKETPLACE.md', []],
+    ['integrations/github-action/mirror/archify.mjs', []],
   ]) {
     const plan = devPr(source);
     assert.equal(plan.scope, 'core', source);
@@ -1214,6 +1215,7 @@ test('dev PRs decide Node, native package, Windows and Cloudflare runners indepe
   }
   for (const path of ['archify/modules/code-analysis/extract/java/SourceBindings.java', 'benchmarks/java-binding-probe/compare.mjs',
     'archify/renderers/shared/svg-output.mjs',
+    'archify/bin/cli/explainer-input.mjs',
     'archify/modules/code-analysis/test/task-command-shell.test.mjs', 'archify/modules/code-analysis/lib/task-command.mjs',
     'scripts/ci-scope.mjs', '.github/workflows/ci.yml', '.github/workflows/nightly.yml', '.github/workflows/release.yml']) {
     assert.equal(devPr(path).windows, true, path);
