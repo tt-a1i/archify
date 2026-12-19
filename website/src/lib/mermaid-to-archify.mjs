@@ -766,13 +766,44 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
   const expandedStatements = [];
   const headerTrailing = splitTopLevelSemicolons(lines[0].text).slice(1);
   for (const part of headerTrailing) expandedStatements.push({ text: part, line: lines[0].line });
+  // Assemble multiline double-quoted flowchart declarations (e.g. Markdown node labels)
+  // while preserving the opening line number for diagnostics.
+  const joinedBodyLines = [];
   for (let i = 1; i < lines.length; i += 1) {
-    for (const part of splitTopLevelSemicolons(lines[i].text)) {
-      expandedStatements.push({ text: part, line: lines[i].line });
+    let text = lines[i].text;
+    const startLine = lines[i].line;
+    let inDoubleQuote = false;
+    const scanQuotes = (chunk, isStart) => {
+      for (let j = 0; j < chunk.length; j += 1) {
+        const ch = chunk[j];
+        if (inDoubleQuote) {
+          if (ch === '\\' && j + 1 < chunk.length) {
+            j += 1;
+          } else if (ch === '"') {
+            inDoubleQuote = false;
+          }
+        } else if (ch === '"' && (isStart ? isQuoteOpener(chunk, j) : false)) {
+          inDoubleQuote = true;
+        }
+      }
+    };
+    scanQuotes(text, true);
+    while (inDoubleQuote && i + 1 < lines.length) {
+      i += 1;
+      text = `${text} ${lines[i].text}`;
+      scanQuotes(lines[i].text, false);
+    }
+    joinedBodyLines.push({ text, line: startLine });
+  }
+
+  for (const entry of joinedBodyLines) {
+    for (const part of splitTopLevelSemicolons(entry.text)) {
+      expandedStatements.push({ text: part, line: entry.line });
     }
   }
 
-  for (const { text, line } of expandedStatements) {
+  for (let stmtIdx = 0; stmtIdx < expandedStatements.length; stmtIdx += 1) {
+    const { text, line } = expandedStatements[stmtIdx];
     if (/^subgraph\b/i.test(text)) {
       const sg = parseSubgraphHeader(text);
       rawLaneIds.add(sg.rawId);
@@ -796,6 +827,21 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
       continue;
     }
     if (!hasArrow && /^(accTitle\s*:|accDescr\s*[:{])/i.test(text)) {
+      if (/^accDescr\s*\{/i.test(text)) {
+        const braceDelta = (s) => {
+          let d = 0;
+          for (const ch of s) {
+            if (ch === '{') d += 1;
+            else if (ch === '}') d -= 1;
+          }
+          return d;
+        };
+        let depth = braceDelta(text);
+        while (depth > 0 && stmtIdx + 1 < expandedStatements.length) {
+          stmtIdx += 1;
+          depth += braceDelta(expandedStatements[stmtIdx].text);
+        }
+      }
       report.omittedAnnotations.push({ line, kind: 'accessibility', text: text.slice(0, 80) });
       continue;
     }

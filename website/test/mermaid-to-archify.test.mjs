@@ -572,6 +572,29 @@ test('flowchart rejects trailing, leading, and consecutive incomplete arrows', (
   assert.equal(longArrow.diagram.edges[0].label, 'ready');
   assert.equal(longArrow.diagram.edges[1].from, 'B');
   assert.equal(longArrow.diagram.edges[1].to, 'C');
+
+  // Multiline accDescr { ... } blocks are consumed as one omitted annotation without blocking later edges.
+  const accDescrFlow = parseMermaidToArchify(`flowchart LR
+    accDescr {
+      Orders wait for approval.
+    }
+    A --> B`);
+  assert.equal(accDescrFlow.ok, true);
+  assert.equal(accDescrFlow.stats.edges, 1);
+  assert.equal(accDescrFlow.report.omittedAnnotations.length, 1);
+  assert.equal(accDescrFlow.report.omittedAnnotations[0].kind, 'accessibility');
+
+  // Multiline quoted Markdown node labels assemble cleanly while unterminated labels still fail.
+  const multilineLabel = parseMermaidToArchify('flowchart LR\n  A["`Order received\nAwait approval`"]\n  A --> B');
+  assert.equal(multilineLabel.ok, true);
+  assert.equal(multilineLabel.stats.edges, 1);
+  assert.match(multilineLabel.diagram.nodes.find((n) => n.id === 'A')?.label || '', /Order received/);
+  assert.match(multilineLabel.diagram.nodes.find((n) => n.id === 'A')?.label || '', /Await approval/);
+
+  const unterminated = parseMermaidToArchify('flowchart LR\n  A["unclosed label\n  A --> B');
+  assert.equal(unterminated.ok, false);
+  assert.equal(unterminated.code, 'UNSUPPORTED_SYNTAX');
+  assert.equal(unterminated.line, 2);
 });
 
 test('flowchart parses compact undirected edges C---D without fabricating node C---D', () => {
