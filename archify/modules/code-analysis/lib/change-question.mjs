@@ -4,10 +4,19 @@ import { createHash } from 'node:crypto';
 import ts from '../vendor/typescript.cjs';
 import { extractFacts, loadConfig } from './analysis.mjs';
 import { readInside } from './evidence.mjs';
+import { callBindingCoverage, matchesQuestionProducer } from './question-calls.mjs';
 import { measureFunctions } from '../extract/ts/functions.mjs';
 import { fail, rangeText, validSourceRange } from '../core/index.mjs';
 
 const LIMIT = 40;
+const DEFINITION_KINDS = new Map([
+  ['py', ['FunctionDef', 'AsyncFunctionDef']],
+  ['java', ['methodDeclaration', 'interfaceMethodDeclaration', 'constructorDeclaration', 'compactConstructorDeclaration']],
+  ['kotlin', ['KtNamedFunction', 'KtSecondaryConstructor', 'KtClassInitializer', 'KtProperty']],
+  ['go', ['FuncDecl', 'InterfaceMethod']],
+  ['rust', ['RustItemFn']],
+  ['c', ['ClangFunction']], ['cpp', ['ClangFunction']],
+]);
 const digest = text => createHash('sha256').update(text).digest('hex');
 const bounded = items => ({ total: items.length, included: Math.min(items.length, LIMIT), omitted: Math.max(0, items.length - LIMIT), limit: LIMIT, items: items.slice(0, LIMIT) });
 const key = (...parts) => JSON.stringify(parts);
@@ -40,11 +49,12 @@ export function changeEntryLanguage(entry) {
   if (/\.(?:[mc]?[jt]s|[jt]sx)$/.test(entry)) return 'ts';
   if (/\.py$/.test(entry)) return 'py';
   if (/\.java$/.test(entry)) return 'java';
+  if (/\.kt$/.test(entry)) return 'kotlin';
   if (/\.go$/.test(entry)) return 'go';
   if (/\.rs$/.test(entry)) return 'rust';
   if (/\.c$/.test(entry)) return 'c';
   if (/\.(?:cc|cpp|cxx|C)$/.test(entry)) return 'cpp';
-  fail('task/entry-invalid', 'Pass a repository-relative JS/TS, .py, .java, .go, .rs, .c, .cc, .cpp, .cxx or .C source file with --entry.');
+  fail('task/entry-invalid', 'Pass a repository-relative JS/TS, .py, .java, .kt, .go, .rs, .c, .cc, .cpp, .cxx or .C source file with --entry.');
 }
 
 function configDigestFor(config, language) {
@@ -56,7 +66,7 @@ export function captureChangeSide(root, config, language = 'ts') {
   root = path.resolve(root);
   let resolution;
   const { facts } = extractFacts(root, { language, config, onCapture: input => { resolution = input; } });
-  if (!['ts', 'go', 'rust', 'java', 'c', 'cpp'].includes(language)) resolution = { coverage: 'not-applicable', model: 'captured-source-import-resolution' };
+  resolution ??= { coverage: 'not-applicable', model: 'captured-source-import-resolution' };
   return { root, facts, resolution, language, configDigest: configDigestFor(config, language) };
 }
 
@@ -110,7 +120,7 @@ function inspectSide(capture, side, other) {
     unavailableFiles: bounded(unavailable), parseErrors: (facts.parse_errors || []).length,
     ...(facts.languageScope ? { languageScope: facts.languageScope } : {}),
     ...(evidence ? { interfaceEvidence: evidence } : {}),
-    resolution: ['ts', 'go', 'rust', 'java', 'c', 'cpp'].includes(facts.repository.language) || inputs.length
+    resolution: resolution.coverage !== 'not-applicable' || inputs.length
       ? { digest: digest(JSON.stringify(settings)), fresh: resolutionFresh, options: settings.options, inputs: bounded(inputs) }
       : { ...resolution, digest: capture.configDigest },
   };
@@ -167,12 +177,7 @@ function inspectSide(capture, side, other) {
     targets.push(record); importsByTarget.set(fact.to, targets);
   });
   for (const records of calls.values()) records.sort((a, b) => a.fact.line - b.fact.line || a.fact.column - b.fact.column || a.fact.endLine - b.fact.endLine || a.fact.endColumn - b.fact.endColumn);
-  const callCoverage = (facts.repository.language === 'ts' && /^typescript@/.test(facts.repository.adapter) && ['js-ts-lexical-v1', 'js-ts-lexical-v2', 'js-ts-lexical-v3', 'js-ts-lexical-v4', 'js-ts-lexical-v5', 'js-ts-lexical-v6'].includes(facts.callModel))
-    || (facts.repository.language === 'py' && /^(?:python|pyright-parser)@/.test(facts.repository.adapter) && ['python-lexical-v1', 'python-lexical-v2', 'python-source-v1', 'python-source-v2', 'python-source-v3'].includes(facts.callModel))
-    || (facts.repository.language === 'java' && /^java-parser@/.test(facts.repository.adapter) && ['java-static-lexical-v1', 'java-static-lexical-v2', 'java-static-lexical-v3', 'java-static-lexical-v4', 'java-static-lexical-v5', 'java-static-lexical-v6'].includes(facts.callModel))
-    || (facts.repository.language === 'go' && /^go-parser@/.test(facts.repository.adapter) && ['go-source-direct-v1', 'go-source-direct-v2', 'go-source-direct-v3', 'go-source-direct-v4'].includes(facts.callModel))
-    || (facts.repository.language === 'rust' && /^rust-syn@/.test(facts.repository.adapter) && ['rust-source-direct-v1', 'rust-source-direct-v2', 'rust-source-direct-v3', 'rust-source-direct-v4', 'rust-source-direct-v5', 'rust-source-direct-v6', 'rust-source-direct-v7', 'rust-source-direct-v8', 'rust-source-direct-v9', 'rust-source-direct-v10', 'rust-source-direct-v11', 'rust-source-direct-v12', 'rust-source-direct-v13', 'rust-source-direct-v14', 'rust-source-direct-v15'].includes(facts.callModel))
-    || (['c', 'cpp'].includes(facts.repository.language) && /^libclang@/.test(facts.repository.adapter) && facts.callModel === 'cpp-source-direct-v1');
+  const callCoverage = Boolean(callBindingCoverage(facts));
   return { side, root, facts, files, references, calls, callCoverage, importsByTarget, unresolvedImports, summary, resolutionFresh, settings,
     interfaceReferences, externalInterfaceReferences, interfaceEdges, interfaceMethods, externalInterfaceMethods, interfaceEvidence: evidence, hasInterfaceEvidence };
 }
@@ -202,7 +207,7 @@ function definitions(side, file) {
   if (!captured || captured.status !== 'valid') return { coverage: captured?.status || 'not-captured', records: [] };
   if (side.facts.repository.language !== 'ts') {
     const result = [], unavailable = [];
-    const kinds = side.facts.repository.language === 'rust' ? ['RustItemFn'] : side.facts.repository.language === 'go' ? ['FuncDecl', 'InterfaceMethod'] : side.facts.repository.language === 'py' ? ['FunctionDef', 'AsyncFunctionDef'] : ['c', 'cpp'].includes(side.facts.repository.language) ? ['ClangFunction'] : ['methodDeclaration', 'interfaceMethodDeclaration', 'constructorDeclaration', 'compactConstructorDeclaration'];
+    const kinds = DEFINITION_KINDS.get(side.facts.repository.language) || [];
     for (const fn of side.facts.functions.filter(fn => fn.file === file)) {
       const metadata = fn.definition;
       const slice = rangeText(captured.sourceText, metadata?.sourceRange, side.facts.repository.language);
@@ -469,13 +474,7 @@ export function buildChangeQuestion({ question, entry, base, head, config }) {
   const expectedConfig = configDigestFor(config, language);
   for (const capture of [base, head]) {
     const repo = capture.facts.repository;
-    const producerMatches = language === 'ts' ? /^typescript@/.test(repo.adapter)
-      : language === 'py' ? /^(?:python|pyright-parser)@/.test(repo.adapter)
-      : language === 'go' ? /^go-parser@/.test(repo.adapter)
-      : language === 'rust' ? /^rust-syn@/.test(repo.adapter)
-      : ['c', 'cpp'].includes(language) ? /^libclang@/.test(repo.adapter)
-      : /^java-parser@/.test(repo.adapter);
-    if (capture.language !== language || repo.language !== language || !producerMatches || capture.configDigest !== expectedConfig) fail('task/capture-mismatch', 'Both captures must use the entry language, matching producers and the same analysis configuration.');
+    if (capture.language !== language || repo.language !== language || !matchesQuestionProducer(repo) || capture.configDigest !== expectedConfig) fail('task/capture-mismatch', 'Both captures must use the entry language, matching producers and the same analysis configuration.');
   }
   if (base.facts.repository.adapter !== head.facts.repository.adapter || base.facts.repository.adapterRevision !== head.facts.repository.adapterRevision || base.facts.callModel !== head.facts.callModel) fail('task/capture-mismatch', 'Paired capture producers, revisions and call models must match.');
   entry = path.posix.normalize(entry.split(path.sep).join('/'));
@@ -490,7 +489,7 @@ export function buildChangeQuestion({ question, entry, base, head, config }) {
   const bindingAttribution = language !== 'ts' ? 'source-import-model-only' : settingsEqual && sides.base.resolutionFresh && sides.head.resolutionFresh ? 'same-observed-settings' : 'limited';
   for (const side of Object.values(sides)) side.bindingAttribution = bindingAttribution;
   const resolutionChanges = compareSettings(sides.base.settings, sides.head.settings);
-  if (!settingsEqual) reasons.push({ code: 'resolution-settings-differ', message: 'Observed compiler options, configuration/package input contents or compiled package outputs differ. Binding differences cannot be attributed to source text alone.' });
+  if (!settingsEqual) reasons.push({ code: 'resolution-settings-differ', message: 'Observed compiler options, build marker paths, configuration/package input contents or compiled package outputs differ. Binding differences cannot be attributed to source text alone.' });
   if (!sides.base.files.has(entry) && !sides.head.files.has(entry)) reasons.push({ code: 'entry-not-captured', file: entry, message: 'The entry was not captured on either side; check source path and filters.' });
   const fileChanges = [];
   for (const file of [...new Set([...sides.base.files.keys(), ...sides.head.files.keys()])].sort()) {
@@ -512,6 +511,7 @@ export function buildChangeQuestion({ question, entry, base, head, config }) {
     comparison: { sourceText: 'reading-signals-only', bindingAttribution, reasons, resolutionChanges },
     fileChanges: bounded(fileChanges), ...selected,
     limitations: [
+      ...(language === 'kotlin' ? ['Kotlin references cover unique fixed-arity calls in the same lexical scope. Recursion, imported functions, qualified receivers and runtime dispatch are outside this model. Source-set comparisons use build marker paths only.'] : []),
       'Python source models provide static declaration anchors from captured source. Python v2 adds local flow and protocol types. Python v3 adds type-only imports, callable-preserving decorators and generic arguments from captured dependency signatures.',
       'File changes cover captured sources of the selected entry language only. Documents, excluded files and other languages are not checked; absence here is not evidence of no change. Definitions are selected only in the entry file; references search all captured files.',
       'Unique file + qualified name + syntax kind slots pair reading locations, not persistent entities. Renames and moves are never inferred. Function text changes, including formatting, do not prove semantic change; identical text shifted in position is reported separately.',

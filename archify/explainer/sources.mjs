@@ -1,9 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { throwDiagnosticError } from '../renderers/shared/diagnostics.mjs';
-import { verifyRepositoryEvidence } from '../renderers/shared/repository-evidence.mjs';
+import { spawnRepositoryGit, verifyRepositoryEvidence } from '../renderers/shared/repository-evidence.mjs';
 import { parseRepositoryRemote } from '../renderers/shared/repository-location.mjs';
 import { chartFromData, compileExplainerChart } from './charts.mjs';
 
@@ -68,8 +67,11 @@ function safePath(document, value, pointer, component) {
   return value;
 }
 
+// Ignore inherited Git overrides for every operation on this checkout.
+const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
+
 function gitBytes(document, repoRoot, args, pointer, limit = MAX_CODE_BYTES) {
-  const result = spawnSync('git', ['--no-replace-objects', '-C', repoRoot, ...args], { maxBuffer: limit });
+  const result = spawnRepositoryGit(repoRoot, args, { gitEnv, maxBuffer: limit });
   if (result.error || result.status !== 0 || !Buffer.isBuffer(result.stdout) || result.stdout.length > limit) {
     fail(document, pointer, 'source', 'source-read', 'The pinned repository resource could not be read within the size limit.',
       'Use an available, readable source file smaller than 16 MiB.');
@@ -211,12 +213,18 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
     }
   }
 
+  function verifySources(repository, references) {
+    return verifyRepositoryEvidence('architecture', { meta: { repository }, components: references.map(({ entry }) => ({
+      id: entry.id, sources: [{ path: entry.path, line: entry.lines[0], end_line: entry.lines[1] }],
+    })) }, repoRoot, { gitEnv });
+  }
+
   // The pinned file is read once per object (and credential-scanned in full
   // before any excerpt is taken), but only the cited line range is frozen:
   // a shared page must never carry whole unreferenced source files.
   const frozenFiles = new Map();
   function readPinnedBytes(object, index) {
-    if (!frozenFiles.has(object)) frozenFiles.set(object, gitBytes(context, repoRoot, ['show', object], `/sources/${index}`));
+    if (!frozenFiles.has(object)) frozenFiles.set(object, gitBytes(context, repoRoot, ['show', '--no-textconv', object], `/sources/${index}`));
     return frozenFiles.get(object);
   }
   const frozenExcerpts = new Map();
@@ -235,9 +243,7 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
     }
     let verified;
     try {
-      verified = verifyRepositoryEvidence('architecture', { meta: { repository: metadata }, components: repositorySources.map(({ entry }) => ({
-        id: entry.id, sources: [{ path: entry.path, line: entry.lines[0], end_line: entry.lines[1] }],
-      })) }, repoRoot);
+      verified = verifySources(metadata, repositorySources);
     } catch (error) {
       const original = error.archifyDiagnostics?.[0];
       const match = original?.subject?.path?.match(/^\/components\/(\d+)/);
@@ -290,7 +296,7 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
       try {
         // Keep the plain citation if this checkout would supply another commit’s excerpt.
         if (quality === 'showcase' && entry.revision && entry.revision.toLowerCase() !== String(metadata?.revision || '').toLowerCase()) continue;
-        const verified = verifyRepositoryEvidence('architecture', { meta: { repository: metadata }, components: [{ id: entry.id, sources: [{ path: entry.path, line: entry.lines[0], end_line: entry.lines[1] }] }] }, repoRoot);
+        const verified = verifySources(metadata, [{ entry }]);
         const reference = verified.nodes[entry.id][0];
         const object = `${verified.repository.revision}:${entry.path}`;
         const bytes = readPinnedBytes(object, index);

@@ -28,7 +28,7 @@ export function run({ graph, config }) {
     adjacency.get(edge.from)?.dependencies.push(edge.to);
   }
   return hubs
-    .sort((a, b) => (b.fanIn + b.fanOut) - (a.fanIn + a.fanOut) || (a.id < b.id ? -1 : 1))
+    .sort((a, b) => (b.fanIn + b.fanOut) - (a.fanIn + a.fanOut) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map((m) => ({
       code, dimension, severity, confidence,
       message: `${m.label} is a hub: ${m.fanIn} modules depend on it and it depends on ${m.fanOut}.`,

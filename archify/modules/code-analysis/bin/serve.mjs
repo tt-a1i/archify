@@ -243,11 +243,18 @@ export async function runSessionAnalysis({ root, ir, doc, locale, delivered, out
   }
 }
 
+export function injectAnalysisClient(html, { token, locale, standalone }) {
+  const script = `<script>(${client.toString()})(${JSON.stringify(token)}, ${JSON.stringify(messagesFor(locale))}, ${createTranslator.toString()}, ${standalone}, ${JSON.stringify(clientAsset('entry.css'))})</script>`;
+  const end = html.lastIndexOf('</body>');
+  return end < 0 ? html + script : html.slice(0, end) + script + html.slice(end);
+}
+
 export async function startAnalysisView(argv, dependencies = {}) {
   const session = await prepareAnalysisSession(argv);
   const { root, ir, out, options, irBytes, doc, locale, delivered, baselineFile } = session;
   const token = randomBytes(24).toString('hex');
-  const page = (delivered ? fs.readFileSync(delivered, 'utf8') : standaloneShell({ locale, title: path.basename(root) })).replace('</body>', `<script>(${client.toString()})(${JSON.stringify(token)}, ${JSON.stringify(messagesFor(locale))}, ${createTranslator.toString()}, ${!ir}, ${JSON.stringify(clientAsset('entry.css'))})</script></body>`);
+  const html = delivered ? fs.readFileSync(delivered, 'utf8') : standaloneShell({ locale, title: path.basename(root) });
+  const page = injectAnalysisClient(html, { token, locale, standalone: !ir });
   let pending = null, result = null, origin, reviewing = false;
   const analysisDir = path.join(out, 'analysis');
   const deferSources = !session.pullRequest;
@@ -274,7 +281,10 @@ export async function startAnalysisView(argv, dependencies = {}) {
   const server = http.createServer(async (req, res) => {
     const send = (status, body, type = 'application/json') => { res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(body); };
     if (req.headers.host !== new URL(origin).host) return send(403, '{}');
-    if (req.method === 'GET' && new URL(req.url, origin).pathname === '/') return send(200, page, 'text/html; charset=utf-8');
+    let pathname;
+    try { pathname = new URL(req.url, origin).pathname; }
+    catch { return send(400, '{}'); }
+    if (req.method === 'GET' && pathname === '/') return send(200, page, 'text/html; charset=utf-8');
     const sourceId = /^\/source\/([a-f0-9]{64})$/.exec(req.url)?.[1];
     if (req.method !== 'POST' || !(sourceId || ['/analyze', '/task', '/review'].includes(req.url))) return send(404, '{}');
     if (req.headers.origin !== origin || req.headers['x-analysis-token'] !== token) return send(403, '{}');

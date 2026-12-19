@@ -1,4 +1,4 @@
-// Call inventory and conservative lexical binding, model kotlin-static-lexical-v1.
+// Call inventory and conservative lexical binding.
 //
 // Inventories lowercase/simple or qualified invocation sites inside measured
 // bodies. A call binds only when all of these hold, mirroring the Java v1
@@ -6,16 +6,16 @@
 //   - unqualified callee (no receiver, no chaining)
 //   - the enclosing owner chain is exactly one class/object with no explicit
 //     supertypes, or the caller is a top-level/companion/object function
-//   - exactly one same-scope candidate declaration with a body exists
-//   - fixed arity matches and no candidate has default values or vararg
+//   - exactly one same-scope declaration matches the fixed arity, counting
+//     the caller, and it has a body and is not the caller itself
+//   - no candidate has default values or vararg
 //   - no explicit import binds the same simple name (imports win over scope)
 //   - the name is not shadowed and not an object/classifier name
 // Anything else stays unresolved with a reason. This is a source candidate,
 // never proof of compilation, applicability or runtime dispatch.
-import { createHash } from 'node:crypto';
 import { extractNestedDeclarations, coveredChecker, scanCallSites } from './bodies.mjs';
 
-export const CALL_MODEL = 'kotlin-static-lexical-v1';
+export const CALL_MODEL = 'kotlin-static-lexical-v2';
 
 const TYPE_KINDS_CALL = new Set(['class', 'interface', 'object', 'enum', 'annotation']);
 
@@ -117,7 +117,7 @@ export function collectCalls(unit, described) {
       return;
     }
     if (scopeKey == null) return;
-    const candidates = (scopeFunctions.get(scopeKey) || []).filter(decl => decl.name === site.name && decl !== callerDecl);
+    const candidates = (scopeFunctions.get(scopeKey) || []).filter(decl => decl.name === site.name);
     if (!candidates.length) return;
     if (candidates.some(decl => (decl.parameters || []).some(p => p.vararg || p.hasDefault))) return;
     if (site.arity === null) return;
@@ -127,7 +127,7 @@ export function collectCalls(unit, described) {
       return;
     }
     const target = arityMatches[0];
-    if (!target.bodyKind || target.bodyKind === 'none') return;
+    if (target === callerDecl || !target.bodyKind || target.bodyKind === 'none') return;
     call.resolution = 'kotlin-scope-function';
     call.target = {
       name: target.name,

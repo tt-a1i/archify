@@ -110,14 +110,18 @@ function evidenceFailure(code, message, { subject = {}, evidence = {}, supported
   }]);
 }
 
-export function runGit(repoRoot, args) {
-  // 固定 SHA 的来源必须读取原始对象，不能使用本地 replacement refs 的替换内容。
-  const result = spawnSync('git', ['--no-replace-objects', '-C', repoRoot, ...args], {
-    encoding: 'utf8',
-    maxBuffer: MAX_SOURCE_BYTES,
+// Derivation, verification (including batch reads) and publication must see
+// the same original objects under the caller's Git environment policy.
+export function spawnRepositoryGit(repoRoot, args, { gitEnv = process.env, maxBuffer = MAX_SOURCE_BYTES, encoding, input } = {}) {
+  return spawnSync('git', ['--no-replace-objects', '-C', repoRoot, ...args], {
+    encoding, input, maxBuffer, timeout: 60_000, windowsHide: true,
     // Older Git may ignore NO_LAZY_FETCH; no transport is needed for local reads.
-    env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' },
+    env: { ...gitEnv, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', GIT_TERMINAL_PROMPT: '0' },
   });
+}
+
+export function runGit(repoRoot, args, gitEnv) {
+  const result = spawnRepositoryGit(repoRoot, args, { gitEnv, encoding: 'utf8' });
   if (result.error) evidenceFailure('repository-evidence/git-unavailable', `Could not run Git: ${result.error.message}`, {
     evidence: { reason: result.error.message },
     supportedFixes: ['install Git and ensure it is available on PATH'],
@@ -127,14 +131,14 @@ export function runGit(repoRoot, args) {
 
 // Check types in one session, then read only blobs whose cited lines need
 // verification. Path-only references never require loading the file contents.
-function prefetchBlobs(repoRoot, objectNeedsContent) {
-  const blobs = readBatchObjects(repoRoot, [...objectNeedsContent.keys()], false);
+function prefetchBlobs(repoRoot, objectNeedsContent, gitEnv) {
+  const blobs = readBatchObjects(repoRoot, [...objectNeedsContent.keys()], false, gitEnv);
   if (!blobs) return null;
   const readable = [...objectNeedsContent].filter(([object, needsContent]) => {
     const blob = blobs.get(object);
     return needsContent && blob?.type === 'blob' && blob.size <= MAX_SOURCE_BYTES;
   }).map(([object]) => object);
-  const contents = readBatchObjects(repoRoot, readable, true);
+  const contents = readBatchObjects(repoRoot, readable, true, gitEnv);
   if (contents) for (const [object, blob] of contents) blobs.set(object, blob);
   // Failed or oversized reads fall back in source order to the original
   // per-file path, preserving its size limit and diagnostic behavior.
@@ -142,13 +146,13 @@ function prefetchBlobs(repoRoot, objectNeedsContent) {
 }
 
 // Shared by repository verification and the investigation CLI for pinned, offline reads.
-export function readBatchObjects(repoRoot, objects, includeContent) {
+export function readBatchObjects(repoRoot, objects, includeContent, gitEnv) {
   if (!objects.length) return new Map();
   const mode = includeContent ? '--batch' : '--batch-check';
-  const result = spawnSync('git', ['--no-replace-objects', '-C', repoRoot, 'cat-file', mode], {
+  const result = spawnRepositoryGit(repoRoot, ['cat-file', mode], {
+    gitEnv,
     input: objects.join('\n') + '\n',
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '' },
   });
   if (result.error || result.status !== 0 || !Buffer.isBuffer(result.stdout)) return null;
   const buffer = result.stdout;
@@ -177,8 +181,8 @@ export function readBatchObjects(repoRoot, objects, includeContent) {
   return blobs;
 }
 
-function gitValue(repoRoot, args, failure) {
-  const result = runGit(repoRoot, args);
+function gitValue(git, args, failure) {
+  const result = git(args);
   if (result.status !== 0) evidenceFailure('repository-evidence/git-command', failure, {
     evidence: { gitArgs: args, exitCode: result.status },
     supportedFixes: ['use the intended local Git repository and verify its origin and revision'],
@@ -275,7 +279,7 @@ export function hasRepositoryEvidence(diagramType, diagram) {
   return Boolean(NODE_COLLECTIONS[diagramType] && (diagram?.meta?.repository || evidenceEntries(diagramType, diagram).length));
 }
 
-export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput, { warnings } = {}) {
+export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput, { warnings, gitEnv } = {}) {
   const collection = NODE_COLLECTIONS[diagramType];
   const entries = evidenceEntries(diagramType, diagram);
   if (!collection || (!diagram?.meta?.repository && !entries.length)) return null;
@@ -338,7 +342,8 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput, { 
       supportedFixes: ['pass one readable local repository directory'],
     });
   }
-  const gitRoot = gitValue(realRoot, ['rev-parse', '--show-toplevel'], `Evidence root "${realRoot}" is not a Git repository.`);
+  const git = args => runGit(realRoot, args, gitEnv);
+  const gitRoot = gitValue(git, ['rev-parse', '--show-toplevel'], `Evidence root "${realRoot}" is not a Git repository.`);
   const rootIdentity = sameEntry(realRoot, gitRoot);
   if (rootIdentity.status === 'unknown') {
     evidenceFailure('repository-evidence/root-identity-indeterminate', 'Could not determine whether the evidence root is the Git top-level directory.', {
@@ -354,7 +359,7 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput, { 
       supportedFixes: [`pass --repo-root ${gitRoot}`],
     });
   }
-  const origin = gitValue(realRoot, ['remote', 'get-url', 'origin'], 'Evidence repository must have an origin remote.').trim();
+  const origin = gitValue(git, ['remote', 'get-url', 'origin'], 'Evidence repository must have an origin remote.').trim();
   if (parseRepositoryRemote(origin, { provider: repository.provider })?.identity !== location.identity) {
     const safeOrigin = redactRepositoryRemote(origin);
     evidenceFailure('repository-evidence/origin-mismatch', `Evidence repository origin ${JSON.stringify(safeOrigin)} does not match ${JSON.stringify(repository.url)}.`, {
@@ -365,7 +370,7 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput, { 
   }
 
   const revision = repository.revision.toLowerCase();
-  const commit = runGit(realRoot, ['cat-file', '-t', revision]);
+  const commit = git(['cat-file', '-t', revision]);
   if (commit.status !== 0) {
     evidenceFailure('repository-evidence/revision-unavailable', `Evidence revision ${revision} is not available in the local repository.`, {
       subject: { repoRoot: realRoot },
@@ -385,7 +390,7 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput, { 
       });
     }
     baseRevision = repository.base_revision.toLowerCase();
-    const baseCommit = runGit(realRoot, ['cat-file', '-e', `${baseRevision}^{commit}`]);
+    const baseCommit = git(['cat-file', '-e', `${baseRevision}^{commit}`]);
     if (baseCommit.status !== 0) {
       evidenceFailure('repository-evidence/base-revision-unavailable', `Evidence base revision ${baseRevision} is not available in the local repository.`, {
         subject: { repoRoot: realRoot },
@@ -421,7 +426,7 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput, { 
       citedObjects.set(object, citedObjects.get(object) || Boolean(authored.line));
     }
   }
-  const prefetchedBlobs = prefetchBlobs(realRoot, citedObjects);
+  const prefetchedBlobs = prefetchBlobs(realRoot, citedObjects, gitEnv);
   // Removed elements can cite the same path at a different revision.
   const lineIndexes = new Map();
 
@@ -469,7 +474,7 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput, { 
         const objectType = prefetched
           ? prefetched.missing ? null : prefetched.type
           : (() => {
-            const type = runGit(realRoot, ['cat-file', '-t', object]);
+            const type = git(['cat-file', '-t', object]);
             return type.status === 0 ? type.stdout.trim() : null;
           })();
         if (objectType === 'tree' && source.line) {
@@ -482,7 +487,7 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput, { 
         if (objectType !== 'blob' && objectType !== 'tree') {
           // A promisor blob can exist in the pinned tree without being stored
           // locally. Do not tell the caller to change a correct source path.
-          const tree = runGit(realRoot, ['ls-tree', '-z', revision, '--', source.path]);
+          const tree = git(['ls-tree', '-z', revision, '--', source.path]);
           const knownObject = tree.status === 0 && tree.stdout.split('\0').some((entry) => {
             const separator = entry.indexOf('\t');
             return entry.slice(separator + 1) === source.path
@@ -506,7 +511,7 @@ export function verifyRepositoryEvidence(diagramType, diagram, repoRootInput, { 
           if (!index) {
             const content = prefetched && Object.hasOwn(prefetched, 'content')
               ? { status: 0, stdout: prefetched.content }
-              : runGit(realRoot, ['show', object]);
+              : git(['show', '--no-textconv', object]);
             if (content.status !== 0) evidenceFailure('repository-evidence/file-unreadable', `${where} could not be read at revision ${revision}.`, {
               subject: { path: where, ...nodeSubject },
               evidence: { sourcePath: source.path, revision },

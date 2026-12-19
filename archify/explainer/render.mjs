@@ -271,7 +271,7 @@ export function portableBundle({inputPath: _executionInput, sourceText: _draftTe
       // names private directories. Keep normal relative resolution inside the
       // project; block only escapes into a home the page does not live under.
       const home = homePrefix(absolute);
-    if (home && !isWithinHome(directory, home)) return null;
+      if (home && !isWithinHome(directory, home)) return null;
     }
     return relative || '.';
   };
@@ -283,17 +283,19 @@ export function portableBundle({inputPath: _executionInput, sourceText: _draftTe
 // The leading /Users/<name> or /home/<name> (or <drive>:/Users/<name>) of a path, if any.
 export function homePrefix(value) {
   const posix = value.replace(/\\/g, '/');
-  const match = /^([A-Za-z]:)?(\/(?:Users|home)\/[^/]+)/.exec(posix);
+  const match = /^([A-Za-z]:)?(\/(?:Users|home)\/[^/]+)/i.exec(posix);
   if (!match) return null;
   const volume = match[1] ? match[1].toUpperCase() : '';
   return volume + match[2];
 }
 
 export function isWithinHome(directory, home) {
-  const backslash = String.fromCharCode(92);
-  const normalized = directory.split(backslash).join('/');
-  const uppercased = normalized.length > 1 && normalized[1] === ':' ? normalized[0].toUpperCase() + ':' + normalized.slice(2) : normalized;
-  return uppercased === home || uppercased.startsWith(home + '/');
+  let normalized = directory.replace(/\\/g, '/');
+  if (process.platform === 'win32' || /^[A-Za-z]:\//.test(normalized)) {
+    normalized = normalized.toLowerCase();
+    home = home.toLowerCase();
+  }
+  return normalized === home || normalized.startsWith(home + '/');
 }
 
 // Prefix native SVG identifiers in the preview only. Original native HTML is frozen above.
@@ -341,7 +343,7 @@ function previewPrefix(id) { return `preview-${id.replace(/[^A-Za-z0-9_-]/g,'-')
 // The preview sets text in page fonts and shows only the SVG, so font faces and rules that name a
 // class absent from the SVG (Viewer chrome, toolbars, cards) are dropped.
 function scopeNativeCss(styles, scope, prefix, svg = '') {
-  const css = styles.replace(/<style[^>]*>/gi,'').replace(/<\/style>/gi,'').replace(/\/\*[\s\S]*?\*\//g,'');
+  const css = styles.replace(/\/\*[\s\S]*?\*\//g,'').replace(/<\/?style(?=[\s/>])[^>]*>/gi,'');
   const present = new Set(svg ? [...svg.matchAll(/\bclass="([^"]*)"/g)].flatMap(match => match[1].split(/\s+/)) : []);
   const applies = value => !svg || [...value.replace(/:not\([^)]*\)/g,'').matchAll(/\.([A-Za-z_][\w-]*)/g)].every(match => present.has(match[1]));
   const defaults = []; const systemDark = []; const systemLight = [];
@@ -370,5 +372,8 @@ function scopeNativeCss(styles, scope, prefix, svg = '') {
   }
   const scoped = rules(css);
   const light = systemLight.length ? systemLight : defaults;
-  return scoped + (systemLight.length ? `${scope}:not([data-theme]){${systemLight.join(';')}}` : '') + (systemDark.length ? `@media(prefers-color-scheme:dark){${scope}:not([data-theme]){${systemDark.join(';')}}}` : '') + (light.length ? `@media print{${scope},${scope}[data-theme],${scope}:not([data-theme]){${light.join(';')}}}` : '');
+  const output = scoped + (systemLight.length ? `${scope}:not([data-theme]){${systemLight.join(';')}}` : '') + (systemDark.length ? `@media(prefers-color-scheme:dark){${scope}:not([data-theme]){${systemDark.join(';')}}}` : '') + (light.length ? `@media print{${scope},${scope}[data-theme],${scope}:not([data-theme]){${light.join(';')}}}` : '');
+  // Removing tags can join fragments into a new HTML end tag. Escape only
+  // the remaining raw-text delimiter, after all CSS rewriting is complete.
+  return output.replace(/<(?=\/style[\s/>])/gi, '\\3c ');
 }

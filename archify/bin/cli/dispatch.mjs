@@ -109,10 +109,22 @@ async function executeCommand(command, args) {
       }
       const { startAnalysisView } = await import('../../modules/code-analysis/bin/serve.mjs');
       const launchArgs = [...args];
-      if (!launchArgs.includes('--out')) launchArgs.push('--out', fs.mkdtempSync(path.join(os.tmpdir(), 'archify-' + createHash('sha256').update(path.resolve(cliCwd(), args[0])).digest('hex').slice(0, 16) + '-')));
+      let tempOut;
+      if (!launchArgs.includes('--out')) {
+        const id = createHash('sha256').update(path.resolve(cliCwd(), args[0])).digest('hex').slice(0, 16);
+        tempOut = fs.mkdtempSync(path.join(os.tmpdir(), `archify-${id}-`));
+        launchArgs.push('--out', tempOut);
+      }
       let view;
       try { view = await startAnalysisView(launchArgs); }
-      catch (error) { output.error(error.message); throw new CliExit(error.exitCode === 2 ? 2 : 1); }
+      catch (error) {
+        output.error(error.message);
+        if (tempOut) {
+          try { fs.rmSync(tempOut, { recursive: true, force: true }); }
+          catch (cleanup) { output.error(`Could not remove temporary output: ${cleanup.message}`); }
+        }
+        throw new CliExit(error.exitCode === 2 ? 2 : 1);
+      }
       const { url, delivered, out } = view;
       output.log(`Archify: ${url}\n${delivered ? `Diagram: ${delivered}\nOpen the URL, then click "Code Analysis" to analyze.` : `Analysis: ${path.join(out, 'analysis/repo.analysis.html')}\nOpen the URL to analyze the repository.`} Press Ctrl+C to stop.`);
       return;

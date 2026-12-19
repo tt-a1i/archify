@@ -6,15 +6,15 @@ It accepts a question and an entry file, with an optional function name; a
 finding is not required. `task --help` describes question mode and its options.
 
 Check the [capability matrix](LANGUAGE-REFERENCE.md#capability-matrix) first.
-A single-entry question needs matching saved facts for Python, Java, Go, Rust,
+A single-entry question needs matching saved facts for Python, Java, Kotlin, Go, Rust,
 C and C++. For a C/C++ header, add `--context <translation-unit>` from
 `languageScope.fileContexts`. A JS/TS implementation can be read without a
 capture, but its facts stay unverifiable (exit 1). [Paired questions](#change-questions)
 capture both roots afresh.
 
-For Kotlin, inspect `functions` and `calls` in a `check --out` capture directly.
-`kotlin-static-lexical-v1` identifies bounded, unqualified same-scope candidates.
-Neither `task --question` mode accepts `.kt` entries. See [Kotlin](KOTLIN.md).
+For [Kotlin](KOTLIN.md#calls), use a `kotlin-static-lexical-v2` capture to
+navigate calls and callers. Re-run `check` for v1 captures, which could
+attribute recursive calls to another overload.
 
 1. **Scope.** Before reading the path in depth, record the question, entry,
    acceptance questions and excluded areas. For a code change, pin full base/head
@@ -167,7 +167,7 @@ node bin/archify.mjs code-analysis task \
 The output must be outside both roots. This path uses installed analyzer
 dependencies and reads source without running the target application or changing
 checkouts. The [entry suffix](LANGUAGE-REFERENCE.md#capability-matrix) selects JS/TS,
-Python, Java, Go, Rust, C or C++ once for both sides, even in mixed-language
+Python, Java, Kotlin, Go, Rust, C or C++ once for both sides, even in mixed-language
 roots. Both sides use the same current extractor and one effective analysis
 configuration (defaults, or one `--config` merged with defaults using the usual
 analysis-config rules). It accepts uncommitted files; Git metadata is background,

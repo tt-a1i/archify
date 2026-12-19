@@ -643,8 +643,8 @@ The contract is `schemas/ai-task.schema.json`; examples for each finding kind an
 
 Start with the [language matrix](LANGUAGE-REFERENCE.md#capability-matrix).
 Outside JS/TS, pass a saved analysis directory for supported entries. C/C++
-headers also require `--context <translation-unit>`. Kotlin supports extraction
-and complexity but neither question mode.
+headers also require `--context <translation-unit>`. For Kotlin, use
+[current call facts](KOTLIN.md#calls) to navigate overloads.
 
 For example, investigate a JS/TS function without a finding:
 

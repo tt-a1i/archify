@@ -65,6 +65,21 @@ test('cli: help lists commands and diagram types', async () => {
   assert.match(result.stdout, /architecture, workflow, sequence, dataflow, lifecycle/);
 });
 
+test('cli: failed start removes only its own temporary output', () => {
+  const scratch = fs.mkdtempSync(path.join(tmp, 'start-'));
+  const env = { ...process.env, TMPDIR: scratch, TEMP: scratch, TMP: scratch };
+  const start = (...args) => run(['start', tmp, '--locale', 'invalid', ...args], { env });
+  const failed = start();
+  assert.equal(failed.status, 2, failed.stderr);
+  assert.match(failed.stderr, /--locale/);
+  assert.deepEqual(fs.readdirSync(scratch), []);
+
+  const previous = path.join(scratch, 'previous.html');
+  fs.writeFileSync(previous, 'previous');
+  assert.equal(start('--out', scratch).status, 2);
+  assert.equal(fs.readFileSync(previous, 'utf8'), 'previous');
+});
+
 test('cli: sole subcommand --help returns canonical usage without operations', async (t) => {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-cli-help-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));

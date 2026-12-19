@@ -130,7 +130,8 @@ or resolve a full classpath. See [Java support and limitations](docs/JAVA.md)
 for optional JDK 17+ binding.
 
 [Kotlin](docs/KOTLIN.md) captures `.kt` dependencies, function complexity
-and lexical call candidates in Node. Neither question mode nor C6 accepts Kotlin.
+and lexical call candidates in Node. Both question modes accept Kotlin.
+C6 duplicate detection remains unsupported.
 
 Go source investigation supports root-module packages, function definitions and conservative direct function bindings. It requires Go 1.18+; build conditions, exclusions and incomplete typing are explicit. See [Go source scope and limitations](docs/GO.md).
 

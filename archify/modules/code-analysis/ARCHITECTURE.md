@@ -95,9 +95,11 @@ class qualifiers, captured ancestry and direct Maven dependency routes.
 `java-static-lexical-v6`. Check `languageScope.semantic` for compiler coverage.
 The source and full definition ranges support navigation and paired comparisons.
 
-[Kotlin](docs/KOTLIN.md) records `kotlin-static-lexical-v1` candidates for
+[Kotlin](docs/KOTLIN.md) records `kotlin-static-lexical-v2` candidates for
 unqualified calls to a unique same-scope function of matching fixed arity.
-These are raw facts. Kotlin supports complexity checks but neither question mode.
+Saved questions and fresh comparisons use these candidates. The v1 model
+could mistake recursion for a call to another overload, so its targets
+are unavailable for navigation.
 
 ## JS/TS call facts
 
