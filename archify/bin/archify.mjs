@@ -18,6 +18,7 @@ function loadCommandModules() {
     import('./cli/artifact-commands.mjs'),
     import('./cli/browser-evidence.mjs'),
     import('./cli/finalize-command.mjs'),
+    import('./cli/import-command.mjs'),
     import('./cli/maintenance-commands.mjs'),
   ]);
 }
