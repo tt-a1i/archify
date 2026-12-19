@@ -10,8 +10,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sameEntry } from '../archify/renderers/shared/path-semantics.mjs';
+import { parseSemver } from '../archify/scripts/update-contract.mjs';
 
-const SEMVER_RE = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const SHA256_RE = /^[0-9a-fA-F]{64}$/;
 const UNSAFE_RUBY_STRING_RE = /["\\\r\n\0]|#\{/;
 
@@ -20,7 +20,9 @@ const FORMULA_HOMEPAGE = 'https://archify.si';
 const FORMULA_LICENSE = 'Apache-2.0';
 
 function validateFormulaInputs({ version, url, sha256 }) {
-  if (typeof version !== 'string' || !SEMVER_RE.test(version)) {
+  try {
+    parseSemver(version);
+  } catch {
     throw new Error(`Invalid --version (expected plain SemVer without leading "v"): ${JSON.stringify(version)}`);
   }
   if (typeof url !== 'string' || !url || UNSAFE_RUBY_STRING_RE.test(url) || /\s/.test(url)) {

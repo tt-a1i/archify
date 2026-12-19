@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sameEntry, sameLocation } from '../archify/renderers/shared/path-semantics.mjs';
+import { parseSemver } from '../archify/scripts/update-contract.mjs';
 import { assertThirdPartyNotices } from './third-party-notices-contract.mjs';
 
 const defaultRepoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -43,22 +44,10 @@ const EXCLUDED_SEGMENTS = new Set([
   'website',
 ]);
 
-// Runtime-only packages (MCP) exclude bundled CLI example specs and code-analysis Markdown guides.
+// Runtime-only packages (MCP) exclude bundled CLI example specs and code-analysis docs.
 // The CLI package keeps tracked JSON inputs under examples/ (required by doctor, demo, examples,
-// and guide --draft) and Markdown workflows under modules/code-analysis/docs/ (returned by
-// `code-analysis task --question` and linked from SKILL.md / delivery-contract.md).
-const CLI_ONLY_RUNTIME_DOCS = new Set([
-  'C_CPP.md',
-  'FUNCTION-ANALYSIS.md',
-  'GO.md',
-  'JAVA.md',
-  'KOTLIN.md',
-  'LANGUAGE-REFERENCE.md',
-  'PYTHON.md',
-  'RUST.md',
-  'TECH-GUIDE.md',
-  'USAGE.md',
-]);
+// and guide --draft) and modules/code-analysis/docs/ (returned by `code-analysis task --question`,
+// linked from SKILL.md / delivery-contract.md, and closed over internal doc links).
 
 const EXCLUDED_TRACKED_FILES = new Set([
   'archify/package.json',
@@ -182,7 +171,7 @@ function classifyEntry(entry) {
     return inside.endsWith('.json') ? 'cli-only' : 'exclude';
   }
   if (parts[0] === 'modules' && parts[1] === 'code-analysis' && parts[2] === 'docs') {
-    return parts.length === 4 && CLI_ONLY_RUNTIME_DOCS.has(parts[3]) ? 'cli-only' : 'exclude';
+    return 'cli-only';
   }
   if (parts.includes('docs')) return 'exclude';
   return 'shared';
@@ -466,8 +455,10 @@ export function buildNpmPackages({ repoRoot = defaultRepoRoot, outDir }) {
   requireTrackedFile(resolvedRoot, 'archify/package.json');
   const sourcePkg = JSON.parse(readVerifiedRegularFile(resolvedRoot, 'archify/package.json').toString('utf8'));
   const version = typeof sourcePkg.version === 'string' ? sourcePkg.version.trim() : '';
-  if (!version) {
-    throw new Error('archify/package.json is missing a valid version string.');
+  try {
+    parseSemver(version);
+  } catch {
+    throw new Error(`archify/package.json must contain a valid SemVer version string, found ${JSON.stringify(sourcePkg.version)}.`);
   }
   if (sourcePkg.license !== 'Apache-2.0') {
     throw new Error(`Expected archify/package.json license to be "Apache-2.0", found ${JSON.stringify(sourcePkg.license)}.`);

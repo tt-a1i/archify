@@ -217,10 +217,21 @@ test('build-npm-packages stages deterministic, compliant, executable @tt-a1i/arc
     path.join(cliDir, 'modules', 'code-analysis', 'docs', 'FUNCTION-ANALYSIS.md'),
   );
   assert.ok(fs.existsSync(questionPayload.workflow), `Missing workflow: ${questionPayload.workflow}`);
-  const workflowMd = fs.readFileSync(questionPayload.workflow, 'utf8');
-  for (const match of workflowMd.matchAll(/\]\(([^)#]+\.md)(?:#[^)]*)?\)/g)) {
-    const linked = path.join(path.dirname(questionPayload.workflow), match[1]);
-    assert.ok(fs.existsSync(linked), `Broken workflow doc link: ${match[1]}`);
+  // Walk all relative .md/.json links transitively starting from FUNCTION-ANALYSIS.md.
+  const visitedDocs = new Set();
+  const docQueue = [questionPayload.workflow];
+  while (docQueue.length > 0) {
+    const current = docQueue.shift();
+    if (visitedDocs.has(current)) continue;
+    visitedDocs.add(current);
+    const markdown = fs.readFileSync(current, 'utf8');
+    for (const match of markdown.matchAll(/\]\(([^)#]+\.(?:md|json))(?:#[^)]*)?\)/g)) {
+      const target = match[1];
+      if (/^https?:\/\//.test(target)) continue;
+      const linked = path.resolve(path.dirname(current), target);
+      assert.ok(fs.existsSync(linked), `Broken doc link "${target}" in ${path.relative(cliDir, current)}`);
+      if (linked.endsWith('.md') && !visitedDocs.has(linked)) docQueue.push(linked);
+    }
   }
 
   // Execute real stdio JSON-RPC initialize + tools/list on the staged @tt-a1i/archify-mcp binary.
@@ -385,9 +396,12 @@ test('build-homebrew-formula generates valid Ruby formula with required fields a
   assert.equal(customRun.status, 0, `${customRun.stdout}\n${customRun.stderr}`);
   assert.match(fs.readFileSync(customFormulaPath, 'utf8'), /version "3\.4\.1"/);
 
-  // Reject unsafe inputs (http://, injection, bad sha256, leading v).
+  // Reject unsafe or invalid inputs (leading v, empty SemVer identifiers, http://, injection, bad sha256).
   for (const args of [
     ['--version', 'v3.4.1', '--url', url, '--sha256', sha, '--out', path.join(outDir, 'bad1.rb')],
+    ['--version', '3.4.1-..', '--url', url, '--sha256', sha, '--out', path.join(outDir, 'bad1b.rb')],
+    ['--version', '3.4.1+..', '--url', url, '--sha256', sha, '--out', path.join(outDir, 'bad1c.rb')],
+    ['--version', '3.4.1-01', '--url', url, '--sha256', sha, '--out', path.join(outDir, 'bad1d.rb')],
     ['--version', '3.4.1', '--url', 'http://example.com/a.tgz', '--sha256', sha, '--out', path.join(outDir, 'bad2.rb')],
     ['--version', '3.4.1', '--url', 'https://example.com/#{system("id")}.tgz', '--sha256', sha, '--out', path.join(outDir, 'bad3.rb')],
     ['--version', '3.4.1', '--url', url, '--sha256', 'not-a-sha', '--out', path.join(outDir, 'bad4.rb')],
