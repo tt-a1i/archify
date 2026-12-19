@@ -221,6 +221,31 @@ test('flowchart honors RL order and warns on vertical directions', () => {
   const td = parseMermaidToArchify('flowchart TD\n  A[Start] --> B[Done]');
   assert.equal(td.ok, true);
   assert.ok(td.warnings.some((w) => w.includes('TD') && w.includes('horizontal')));
+
+  // 7-step RL chain exceeds manual 6-column limit -> auto-layout fallback compiles cleanly with explicit warning.
+  const rl7 = parseMermaidToArchify('flowchart RL\n  A --> B --> C --> D --> E --> F --> G');
+  assert.equal(rl7.ok, true);
+  assert.equal(rl7.diagram.layout?.mode, 'auto');
+  assert.ok(rl7.warnings.some((w) => w.includes('6-column')));
+  const rl7Rendered = compileWorkflow({ workflow: rl7.diagram, qualityProfile: 'standard' });
+  assert.equal(rl7Rendered.ok, true, rl7Rendered.error);
+});
+
+test('flowchart handles quoted asymmetric labels and provisional outside references', () => {
+  const asym = parseMermaidToArchify('flowchart LR\n  A>"Wait; retry"] --> B\n  C>"Wait (optional"] --> D');
+  assert.equal(asym.ok, true);
+  assert.equal(asym.stats.nodes, 4);
+  assert.equal(asym.stats.edges, 2);
+  const asymNodes = Object.fromEntries(asym.diagram.nodes.map((n) => [n.id, n]));
+  assert.equal(asymNodes.A.label, 'Wait; retry');
+  assert.equal(asymNodes.C.label, 'Wait (optional');
+
+  const early = parseMermaidToArchify('flowchart LR\n  A --> B\n  subgraph Core\n    B --> C\n  end');
+  assert.equal(early.ok, true);
+  const earlyNodes = Object.fromEntries(early.diagram.nodes.map((n) => [n.id, n]));
+  assert.equal(earlyNodes.A.lane, 'flow');
+  assert.equal(earlyNodes.B.lane, 'Core');
+  assert.equal(earlyNodes.C.lane, 'Core');
 });
 
 test('sequenceDiagram supports directive-like participant IDs and stacked activations', () => {

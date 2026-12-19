@@ -30,7 +30,7 @@ function isQuoteOpener(line, index) {
   const ch = line[index];
   if (ch !== '"' && ch !== "'") return false;
   if (index === 0) return true;
-  return /[\s\[({|,;=]/.test(line[index - 1]);
+  return /[\s\[({>|,;=]/.test(line[index - 1]);
 }
 
 function stripInlineComment(line) {
@@ -439,6 +439,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
         type: inferNodeType(parsed.rawId, label, parsed.shapeType),
         label,
         _hasExplicitLabel: Boolean(parsed.label),
+        _declaredExplicitly: Boolean(explicit || parsed.label),
         _declaredInLane: Boolean(preferredLane && (explicit || parsed.label)),
       };
       rawToNodeId.set(parsed.rawId, id);
@@ -452,9 +453,16 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
       existing.type = inferNodeType(parsed.rawId, label, parsed.shapeType);
       existing._hasExplicitLabel = true;
     }
-    if (preferredLane && explicit && !existing._declaredInLane && existing.lane === defaultLaneId && preferredLane !== defaultLaneId) {
-      existing.lane = preferredLane;
-      existing._declaredInLane = true;
+    if (preferredLane) {
+      if (existing.lane === defaultLaneId && preferredLane !== defaultLaneId && !existing._declaredExplicitly) {
+        existing.lane = preferredLane;
+        existing._declaredInLane = true;
+      } else if (explicit && !existing._declaredInLane && existing.lane === defaultLaneId && preferredLane !== defaultLaneId) {
+        existing.lane = preferredLane;
+        existing._declaredInLane = true;
+      }
+    } else if (explicit && existing.lane === defaultLaneId) {
+      existing._declaredExplicitly = true;
     }
     return existing;
   }
@@ -569,7 +577,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
   }
 
   // Strip internal markers before emitting JSON IR.
-  const cleanNodes = nodes.map(({ _hasExplicitLabel, _declaredInLane, ...rest }) => rest);
+  const cleanNodes = nodes.map(({ _hasExplicitLabel, _declaredExplicitly, _declaredInLane, ...rest }) => rest);
 
   // Build deterministic mainPath strictly along real directed forward edges
   // (every consecutive mainPath pair must have a matching edge per Archify workflow schema).
@@ -609,12 +617,16 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
   }
   const mainPath = bestPath;
 
+  const maxCol = Math.max(0, ...cleanNodes.map((n) => n.col || 0));
+  const wantsReversed = direction === 'RL' || direction === 'BT';
+  const useReversedColumns = wantsReversed && maxCol <= 5;
   if (direction === 'TD' || direction === 'TB') {
     warnings.push(`Direction "${direction}" is rendered left-to-right because Archify's native workflow renderer uses horizontal swimlanes.`);
+  } else if (wantsReversed && !useReversedColumns) {
+    warnings.push(`Direction "${direction}" exceeds the 6-column manual layout limit in Archify's native workflow renderer; rendered with automatic left-to-right layout.`);
   } else if (direction === 'BT') {
     warnings.push('Direction "BT" is rendered right-to-left because Archify\'s native workflow renderer uses horizontal swimlanes.');
   }
-  const useReversedColumns = direction === 'RL' || direction === 'BT';
 
   const workflow = {
     schema_version: 2,
