@@ -38,11 +38,26 @@ const EXCLUDED_SEGMENTS = new Set([
   '.git',
   '.hive',
   '.workbuddy',
-  'docs',
-  'examples',
   'node_modules',
   'test',
   'website',
+]);
+
+// Runtime-only packages (MCP) exclude bundled CLI example specs and code-analysis Markdown guides.
+// The CLI package keeps tracked JSON inputs under examples/ (required by doctor, demo, examples,
+// and guide --draft) and Markdown workflows under modules/code-analysis/docs/ (returned by
+// `code-analysis task --question` and linked from SKILL.md / delivery-contract.md).
+const CLI_ONLY_RUNTIME_DOCS = new Set([
+  'C_CPP.md',
+  'FUNCTION-ANALYSIS.md',
+  'GO.md',
+  'JAVA.md',
+  'KOTLIN.md',
+  'LANGUAGE-REFERENCE.md',
+  'PYTHON.md',
+  'RUST.md',
+  'TECH-GUIDE.md',
+  'USAGE.md',
 ]);
 
 const EXCLUDED_TRACKED_FILES = new Set([
@@ -147,21 +162,30 @@ function readTrackedArchifyEntries(repoRoot) {
   });
 }
 
-function isExcludedEntry(entry) {
-  if (EXCLUDED_TRACKED_FILES.has(entry)) return true;
+function classifyEntry(entry) {
+  if (EXCLUDED_TRACKED_FILES.has(entry)) return 'exclude';
   const inside = entry.slice('archify/'.length);
   const parts = inside.split('/');
   if (parts.some((part) => EXCLUDED_SEGMENTS.has(part) || part.startsWith('.validator-check-'))) {
-    return true;
+    return 'exclude';
   }
   // Exclude TypeScript sources and raw upstream snapshots under extract/py (keep license & provenance).
   if (parts[0] === 'modules' && parts[1] === 'code-analysis' && parts[2] === 'extract' && parts[3] === 'py') {
-    if (parts.length === 5 && (parts[4] === 'tsconfig.json' || parts[4].endsWith('.ts'))) return true;
+    if (parts.length === 5 && (parts[4] === 'tsconfig.json' || parts[4].endsWith('.ts'))) return 'exclude';
     if (parts[4] === 'upstream') {
-      return !(parts.length === 6 && (parts[5] === 'LICENSE.txt' || parts[5] === 'UPSTREAM.json'));
+      return parts.length === 6 && (parts[5] === 'LICENSE.txt' || parts[5] === 'UPSTREAM.json')
+        ? 'shared'
+        : 'exclude';
     }
   }
-  return false;
+  if (parts[0] === 'examples') {
+    return inside.endsWith('.json') ? 'cli-only' : 'exclude';
+  }
+  if (parts[0] === 'modules' && parts[1] === 'code-analysis' && parts[2] === 'docs') {
+    return parts.length === 4 && CLI_ONLY_RUNTIME_DOCS.has(parts[3]) ? 'cli-only' : 'exclude';
+  }
+  if (parts.includes('docs')) return 'exclude';
+  return 'shared';
 }
 
 function readVerifiedRegularFile(repoRoot, entry) {
@@ -482,10 +506,12 @@ export function buildNpmPackages({ repoRoot = defaultRepoRoot, outDir }) {
     }
   }
 
-  const runtimeFiles = new Map();
+  const sharedRuntimeFiles = new Map();
+  const cliOnlyFiles = new Map();
   let embeddedFonts = false;
   for (const { mode, entry } of trackedEntries) {
-    if (isExcludedEntry(entry)) continue;
+    const scope = classifyEntry(entry);
+    if (scope === 'exclude') continue;
     if (mode !== '100644' && mode !== '100755') {
       throw new Error(`Unsupported Git file mode ${mode} for tracked entry: ${entry}`);
     }
@@ -504,14 +530,16 @@ export function buildNpmPackages({ repoRoot = defaultRepoRoot, outDir }) {
     }
     if (data.includes('data:font/woff2')) embeddedFonts = true;
     const isExecutable = mode === '100755' || relativeInside === 'bin/archify.mjs';
-    runtimeFiles.set(relativeInside, { data, mode: isExecutable ? 0o755 : 0o644 });
+    const fileRecord = { data, mode: isExecutable ? 0o755 : 0o644 };
+    if (scope === 'cli-only') cliOnlyFiles.set(relativeInside, fileRecord);
+    else sharedRuntimeFiles.set(relativeInside, fileRecord);
   }
 
   const noticesText = rootLegal.get('THIRD_PARTY_NOTICES.md').toString('utf8');
   assertThirdPartyNotices(noticesText, 'THIRD_PARTY_NOTICES.md', { embeddedFonts });
 
-  // Assemble @tt-a1i/archify file map.
-  const cliFiles = new Map(runtimeFiles);
+  // Assemble @tt-a1i/archify file map (includes CLI-required examples/*.json & workflow docs).
+  const cliFiles = new Map([...sharedRuntimeFiles, ...cliOnlyFiles]);
   for (const name of ROOT_LEGAL_FILES) {
     cliFiles.set(name, { data: rootLegal.get(name), mode: 0o644 });
   }
@@ -520,7 +548,7 @@ export function buildNpmPackages({ repoRoot = defaultRepoRoot, outDir }) {
   cliFiles.set('package.json', { data: Buffer.from(`${JSON.stringify(cliManifest, null, 2)}\n`, 'utf8'), mode: 0o644 });
 
   // Assemble @tt-a1i/archify-mcp file map (self-contained so `npx -y @tt-a1i/archify-mcp` works standalone).
-  const mcpFiles = new Map(runtimeFiles);
+  const mcpFiles = new Map(sharedRuntimeFiles);
   mcpFiles.set('bin/archify-mcp.mjs', { data: Buffer.from(MCP_BIN_SHIM, 'utf8'), mode: 0o755 });
   for (const name of ROOT_LEGAL_FILES) {
     mcpFiles.set(name, { data: rootLegal.get(name), mode: 0o644 });

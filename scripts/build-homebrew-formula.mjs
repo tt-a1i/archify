@@ -50,9 +50,17 @@ function urlCarriesVersion(url, version) {
   return new RegExp(`-${escaped}\\.(?:tgz|tar\\.gz|zip)$`).test(new URL(url).pathname);
 }
 
+function needsExplicitVersion(url, version) {
+  // Homebrew's URL version parser does not recognize `-dev.N` prereleases (it falls
+  // back to matching the trailing `N`) or build metadata, so always emit `version`
+  // for non-stable SemVer and for custom URLs that omit the versioned archive name.
+  if (version.includes('-') || version.includes('+')) return true;
+  return !urlCarriesVersion(url, version);
+}
+
 export function generateHomebrewFormula(inputs) {
   const { version, url, sha256 } = validateFormulaInputs(inputs);
-  const versionLine = urlCarriesVersion(url, version) ? '' : `  version "${version}"\n`;
+  const versionLine = needsExplicitVersion(url, version) ? `  version "${version}"\n` : '';
   return `class Archify < Formula
   desc "${FORMULA_DESC}"
   homepage "${FORMULA_HOMEPAGE}"

@@ -49,18 +49,36 @@ function collectFileDigests(root) {
   });
 }
 
-function assertCleanPackageContents(pkgDir, label) {
+function assertCleanPackageContents(pkgDir, label, { allowCliExtras = false } = {}) {
   const files = collectRelativePaths(pkgDir);
   assert.ok(files.length > 0, `${label} must contain files`);
-  for (const forbidden of [
-    /(^|\/)(?:website|docs|test|examples|node_modules)\//,
+  const forbiddenPatterns = [
+    /(^|\/)(?:website|test|node_modules)\//,
     /\.ts$/,
     /\/tsconfig\.json$/,
     /package-lock\.json$/,
     /\.DS_Store$/,
-  ]) {
+  ];
+  if (!allowCliExtras) {
+    forbiddenPatterns.push(/(^|\/)(?:docs|examples)\//);
+  } else {
+    forbiddenPatterns.push(/^docs\//);
+    forbiddenPatterns.push(/^examples\/.*\.html$/);
+  }
+  for (const forbidden of forbiddenPatterns) {
     const matches = files.filter((rel) => forbidden.test(rel));
     assert.deepEqual(matches, [], `${label} contains forbidden files matching ${forbidden}`);
+  }
+  if (allowCliExtras) {
+    assert.ok(files.includes('examples/web-app.architecture.json'), `${label} must include examples/web-app.architecture.json`);
+    assert.ok(
+      files.includes('modules/code-analysis/docs/FUNCTION-ANALYSIS.md'),
+      `${label} must include modules/code-analysis/docs/FUNCTION-ANALYSIS.md`,
+    );
+    assert.ok(
+      files.includes('modules/code-analysis/docs/USAGE.md'),
+      `${label} must include modules/code-analysis/docs/USAGE.md`,
+    );
   }
   for (const legal of ['LICENSE', 'LICENSE-MIT', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'assets/JetBrainsMono-OFL.txt']) {
     assert.ok(files.includes(legal), `${label} is missing legal file ${legal}`);
@@ -120,8 +138,8 @@ test('build-npm-packages stages deterministic, compliant, executable @tt-a1i/arc
   assert.equal(mcpManifest.dependencies, undefined);
   assert.equal(JSON.stringify(mcpManifest).includes('tt-a1i.github.io'), false);
 
-  assertCleanPackageContents(cliDir, '@tt-a1i/archify');
-  assertCleanPackageContents(mcpDir, '@tt-a1i/archify-mcp');
+  assertCleanPackageContents(cliDir, '@tt-a1i/archify', { allowCliExtras: true });
+  assertCleanPackageContents(mcpDir, '@tt-a1i/archify-mcp', { allowCliExtras: false });
 
   // Execute staged CLI --help and validate from an unrelated working directory.
   const runCwd = makeTempDir(t, 'archify-npm-cwd-');
@@ -146,6 +164,64 @@ test('build-npm-packages stages deterministic, compliant, executable @tt-a1i/arc
   assert.equal(validate.status, 0, `${validate.stdout}\n${validate.stderr}`);
   const validatePayload = JSON.parse(validate.stdout.trim());
   assert.equal(validatePayload.ok, true);
+
+  // Installed CLI must pass doctor, serve bundled draft guides, and resolve code-analysis workflow docs.
+  const doctor = spawnSync(
+    process.execPath,
+    [path.join(cliDir, cliManifest.bin.archify), 'doctor'],
+    { cwd: runCwd, encoding: 'utf8', timeout: 30_000, env: baseEnv },
+  );
+  assert.ifError(doctor.error);
+  assert.equal(doctor.status, 0, `${doctor.stdout}\n${doctor.stderr}`);
+  assert.match(doctor.stdout, /Archify is ready\./);
+
+  const guide = spawnSync(
+    process.execPath,
+    [path.join(cliDir, cliManifest.bin.archify), 'guide', '--draft', 'architecture', '--json'],
+    { cwd: runCwd, encoding: 'utf8', timeout: 30_000, env: baseEnv },
+  );
+  assert.ifError(guide.error);
+  assert.equal(guide.status, 0, `${guide.stdout}\n${guide.stderr}`);
+  const guidePayload = JSON.parse(guide.stdout.trim());
+  assert.equal(guidePayload.ok, true);
+  assert.equal(guidePayload.example?.diagram_type, 'architecture');
+
+  const questionEntry = path.join(runCwd, 'sample.mjs');
+  fs.writeFileSync(questionEntry, 'export function greet() { return "hi"; }\n');
+  const question = spawnSync(
+    process.execPath,
+    [
+      path.join(cliDir, cliManifest.bin.archify),
+      'code-analysis',
+      'task',
+      '--question',
+      'What does greet return?',
+      '--entry',
+      'sample.mjs',
+      '--root',
+      runCwd,
+      '--json',
+    ],
+    { cwd: runCwd, encoding: 'utf8', timeout: 30_000, env: baseEnv },
+  );
+  assert.ifError(question.error);
+  // Without pre-extracted raw-facts.json, task --question reports incomplete orientation (exit 1)
+  // while still pointing to the bundled FUNCTION-ANALYSIS.md workflow.
+  assert.equal(question.status, 1, `${question.stdout}\n${question.stderr}`);
+  const questionPayload = JSON.parse(question.stdout.trim());
+  assert.equal(questionPayload.status, 'incomplete');
+  assert.equal(questionPayload.command, 'task');
+  assert.equal(questionPayload.action, 'question');
+  assert.equal(
+    questionPayload.workflow,
+    path.join(cliDir, 'modules', 'code-analysis', 'docs', 'FUNCTION-ANALYSIS.md'),
+  );
+  assert.ok(fs.existsSync(questionPayload.workflow), `Missing workflow: ${questionPayload.workflow}`);
+  const workflowMd = fs.readFileSync(questionPayload.workflow, 'utf8');
+  for (const match of workflowMd.matchAll(/\]\(([^)#]+\.md)(?:#[^)]*)?\)/g)) {
+    const linked = path.join(path.dirname(questionPayload.workflow), match[1]);
+    assert.ok(fs.existsSync(linked), `Broken workflow doc link: ${match[1]}`);
+  }
 
   // Execute real stdio JSON-RPC initialize + tools/list on the staged @tt-a1i/archify-mcp binary.
   const mcpInput = [
@@ -280,6 +356,23 @@ test('build-homebrew-formula generates valid Ruby formula with required fields a
   const rubyCheck = spawnSync('ruby', ['-c', formulaPath], { encoding: 'utf8', env: baseEnv });
   if (!rubyCheck.error) {
     assert.equal(rubyCheck.status, 0, `${rubyCheck.stdout}\n${rubyCheck.stderr}`);
+  }
+
+  // Prerelease npm tarballs (e.g. 3.4.1-dev.1) must always emit an explicit version field
+  // because Homebrew's URL parser does not recognize `-dev.N` suffixes.
+  const devFormulaPath = path.join(outDir, 'dev.rb');
+  const devUrl = 'https://registry.npmjs.org/@tt-a1i/archify/-/archify-3.4.1-dev.1.tgz';
+  const devRun = spawnSync(
+    process.execPath,
+    [formulaBuilder, '--version', '3.4.1-dev.1', '--url', devUrl, '--sha256', sha, '--out', devFormulaPath],
+    { cwd: repoRoot, encoding: 'utf8', env: baseEnv },
+  );
+  assert.equal(devRun.status, 0, `${devRun.stdout}\n${devRun.stderr}`);
+  const devFormula = fs.readFileSync(devFormulaPath, 'utf8');
+  assert.match(devFormula, /version "3\.4\.1-dev\.1"/);
+  const devRubyCheck = spawnSync('ruby', ['-c', devFormulaPath], { encoding: 'utf8', env: baseEnv });
+  if (!devRubyCheck.error) {
+    assert.equal(devRubyCheck.status, 0, `${devRubyCheck.stdout}\n${devRubyCheck.stderr}`);
   }
 
   // Non-standard URLs should emit an explicit version field.
