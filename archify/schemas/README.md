@@ -223,14 +223,16 @@ The ten diagram schemas reference `common.schema.json#/$defs/...`:
   override shapes used by each renderer-owned key map
 - `guidedViews` — the retired `meta.views` shape, still accepted and ignored
 - `cards` — the summary-card blocks rendered below the SVG
-- `drilldowns` / `href` / `parentHref` — cross-HTML navigation for Architecture,
-  Workflow, Sequence, Dataflow and Lifecycle. Targets are
-  same-directory `*.html` files (optional `?` / `#`). `href` on a node is sugar
-  for a one-entry `drilldowns` list (label defaults to the node label);
-  `drilldowns` wins if both are present. Passport lists all targets. One child:
-  native SVG `<a>` + visible mark, click follows the link, Alt-click focuses.
-  Several children: click focuses; Ctrl/double-click opens the first. Child
-  diagrams may set `meta.parentHref` for Back (runtime also accepts `?from=`).
+- `drilldowns` / `href` / `parentHref` — cross-HTML navigation. Architecture,
+  Workflow, Sequence, Dataflow and Lifecycle nodes support `href` and
+  `drilldowns` (with `drilldownTarget.diagram_type` accepting all ten native
+  diagram types). Targets are same-directory `*.html` files (optional `?` / `#`).
+  `href` on a node is sugar for a one-entry `drilldowns` list (label defaults
+  to the node label); `drilldowns` wins if both are present. Passport lists all
+  targets. One child: native SVG `<a>` + visible mark, click follows the link,
+  Alt-click focuses. Several children: click focuses; Ctrl/double-click opens
+  the first. All ten native diagram types accept `meta.parentHref` on child
+  diagrams for Back navigation (runtime also accepts `?from=`).
 
 Lifecycle state `type` is mode-specific (`start`/`active`/`waiting`/...) and
 stays in `lifecycle.schema.json`.
