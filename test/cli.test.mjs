@@ -299,6 +299,20 @@ test('cli: doctor deduplicates missing shared files across checks', () => {
   }
 });
 
+test('cli: doctor detects a missing non-primary EXAMPLE_TARGETS input', () => {
+  const installedRoot = path.join(tmp, 'missing-example-target-input');
+  copyInstalledSkill(installedRoot);
+  fs.unlinkSync(path.join(installedRoot, 'examples/subscription-billing.erd.json'));
+  const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+    cwd: installedRoot,
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /\[missing\] Example renderer \(1 target input missing\)/);
+  assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
+  assert.doesNotMatch(result.stdout, /Archify is ready\./);
+});
+
 test('cli: doctor rejects corrupt draft guide exports, examples, schemas, and registries', () => {
   const cases = [
     {

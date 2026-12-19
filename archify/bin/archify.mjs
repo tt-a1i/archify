@@ -142,7 +142,16 @@ async function commandDoctor() {
         if (seenOutputs.has(output)) throw new Error(`duplicate example target output "${output}"`);
         seenOutputs.add(output);
       }
-      checks.push({ label: 'Example renderer', ok: true, missing: 0 });
+      const missingTargetInputs = countMissingFiles(
+        [...new Set(targets.map(([, input]) => path.join('examples', input)))],
+      );
+      checks.push({
+        label: missingTargetInputs === 0
+          ? 'Example renderer'
+          : `Example renderer (${missingTargetInputs} target input${missingTargetInputs === 1 ? '' : 's'} missing)`,
+        ok: missingTargetInputs === 0,
+        missing: missingTargetInputs,
+      });
     } catch (error) {
       const missing = error.code === 'ERR_MODULE_NOT_FOUND';
       if (missing) recordModuleNotFound(error);
