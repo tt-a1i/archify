@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extractSvgs, parseXml } from './helpers/xml.mjs';
+import { parseExplainer } from '../archify/explainer/parse.mjs';
+import { renderExplainer } from '../archify/explainer/render.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillRoot = path.resolve(__dirname, '..', 'archify');
@@ -69,6 +71,30 @@ test('tracked browsable HTML embeds well-formed XML SVG', () => {
 
   assert.equal(checkoutSvgs?.direct.length, 1, 'Checkout must contain one comparison SVG');
   assert.equal(checkoutSvgs?.embedded.length, 2, 'Checkout must retain its base/head SVG snapshots');
+});
+
+test('freshly rendered Explainer HTML embeds well-formed XML SVG including source icons', () => {
+  const parsed = parseExplainer([
+    '# Source icon XML contract {#source-xml}',
+    '',
+    'Fresh Explainer source card icons must serialize as well-formed XML.',
+    '',
+    '@meta locale=en style=product',
+    '@source spec title="Spec" url=https://example.com/spec',
+    '',
+    '## Overview {#overview}',
+    '',
+    'Cited claim.[](source:spec)',
+    '',
+  ].join('\n'));
+  assert.equal(parsed.diagnostics.length, 0, JSON.stringify(parsed.diagnostics));
+  const html = renderExplainer(parsed.document);
+  const extracted = extractSvgs(html);
+  const svgs = [...extracted.direct, ...extracted.embedded];
+  assert.ok(svgs.some((svg) => svg.includes('data-source-kind="code"')), 'expected source-kind icon SVGs');
+  for (const [index, svg] of svgs.entries()) {
+    assert.doesNotThrow(() => parseXml(svg), `fresh Explainer SVG ${index + 1} must be well-formed XML`);
+  }
 });
 
 test('legacy example URLs redirect to the current canonical artifacts', () => {
