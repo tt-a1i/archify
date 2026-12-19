@@ -42,9 +42,14 @@ test('Markdown feedback_links=false removes feedback links from the rendered Exp
   assert.ok(parsed.document, JSON.stringify(parsed.diagnostics));
   assert.equal(parsed.document.meta.feedback_links, false);
   const feedbackLink = /<a\b[^>]*href="https:\/\/github\.com\/tt-a1i\/archify\/issues\/new\/choose"/;
-  assert.match(renderExplainer(parseExplainer(source).document), feedbackLink);
+  const shown = renderExplainer(parseExplainer(source).document);
+  assert.match(shown, feedbackLink);
+  assert.match(shown, /<meta name="generator" content="archify [^"]+">/);
+  assert.match(shown, /href="https:\/\/archify\.si"/);
   const html = renderExplainer(parsed.document);
   assert.doesNotMatch(html, feedbackLink);
+  assert.doesNotMatch(html, /href="https:\/\/archify\.si"/);
+  assert.doesNotMatch(html, /href="https:\/\/github\.com\/tt-a1i\/archify"/);
   assert.doesNotMatch(html, /<(?:details|a)\b[^>]*(?:data-feedback-menu|class="colophon-star")/);
 });
 

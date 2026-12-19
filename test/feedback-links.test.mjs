@@ -37,9 +37,11 @@ test('diagram pages carry the feedback colophon and star card unless meta.feedba
   const shown = render(t, 'architecture', 'web-app.architecture.json');
   assert.equal(shown.split(footer).length - 1, 1);
   assert.ok(shown.includes('id="page-feedback-star-tip"'));
+  assert.ok(shown.includes('href="https://archify.si"'));
   for (const link of links) assert.ok(shown.includes(link), link);
   const hidden = render(t, 'architecture', 'web-app.architecture.json', (spec) => { spec.meta.feedback_links = false; });
   assert.ok(!hidden.includes(footer));
+  assert.ok(!hidden.includes('href="https://archify.si"'));
   assert.ok(!hidden.includes('mailto:'));
 });
 
@@ -47,9 +49,12 @@ test('explainer pages carry the feedback colophon and star card unless meta.feed
   const shown = render(t, 'explainer', 'delivery.explainer.json');
   assert.equal(shown.split(colophon).length - 1, 1);
   assert.ok(shown.includes('id="colophon-star-tip"'));
+  assert.ok(shown.includes('href="https://archify.si"'));
   for (const link of links) assert.ok(shown.includes(link), link);
   const hidden = render(t, 'explainer', 'delivery.explainer.json', (spec) => { spec.meta.feedback_links = false; });
   assert.ok(!hidden.includes(colophon));
+  assert.ok(!hidden.includes('href="https://archify.si"'));
+  assert.ok(!hidden.includes('href="https://github.com/tt-a1i/archify"'));
   assert.ok(!hidden.includes('mailto:'));
 });
 
