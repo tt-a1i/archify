@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parse, parseFragment } from 'parse5';
-import { SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata, artifactMetadata, caseMetadata, contributorPaths } from '../scripts/publish-seo.mjs';
+import { SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata, cleanDocumentDescriptionMeta, artifactMetadata, caseMetadata, contributorPaths } from '../scripts/publish-seo.mjs';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
 import { parseSitemap } from '../scripts/indexnow.mjs';
@@ -29,7 +29,9 @@ test('deployment publishes only the declared case metadata while retaining every
     const canonical = all.filter(node => attr(node, 'rel') === 'canonical');
     assert.deepEqual(canonical.map(node => attr(node, 'href')), [`https://archify.si/${entry.artifact.replace(/\.html$/, '')}`], entry.artifact);
     assert.equal(attr(all.find(node => node.tagName === 'html'), 'lang'), entry.lang);
-    assert.deepEqual(Buffer.from(stripPublishedArtifactMetadata(html)), fs.readFileSync(new URL(`../../docs/${entry.artifact}`, import.meta.url)));
+    const original = fs.readFileSync(new URL(`../../docs/${entry.artifact}`, import.meta.url), 'utf8');
+    const expected = entry.documentDescription ? cleanDocumentDescriptionMeta(original) : original;
+    assert.deepEqual(Buffer.from(stripPublishedArtifactMetadata(html)), Buffer.from(expected));
     if (entry.input !== null) {
       assert.deepEqual(fs.readFileSync(new URL(entry.input, output)), fs.readFileSync(new URL(`../../docs/${entry.input}`, import.meta.url)));
     }
@@ -95,7 +97,7 @@ test('deployment preserves standalone proof outside its exact metadata block and
   const block = published.slice(start, end) + '\n';
   assert.equal(block, artifactMetadata(entry, presentation, { target }));
   const metadataNodes = nodes(parseFragment(block)).filter(node => node.tagName);
-  assert.deepEqual(metadataNodes.map(node => node.tagName), [...(cloudflare ? [] : ['meta']), 'link', 'meta', 'meta', 'meta', 'meta', 'meta', 'script']);
+  assert.deepEqual(metadataNodes.map(node => node.tagName), [...(cloudflare ? [] : ['meta']), 'link', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta', 'script']);
   const structured = metadataNodes.at(-1);
   assert.equal(attr(structured, 'type'), 'application/ld+json');
   assert.equal(structured.attrs.length, 1);

@@ -30,7 +30,19 @@ test('every page graph binds the software entity, public source, and license wit
     assert.deepEqual(app.offers, { '@type': 'Offer', price: '0', priceCurrency: 'USD' });
     assert.equal(app.license, 'https://www.apache.org/licenses/LICENSE-2.0');
     assert.equal(app.softwareVersion, '1.2.3');
-    assert.deepEqual(app.sameAs, ['https://github.com/tt-a1i/archify', 'https://skills.sh/tt-a1i/archify/archify']);
+    assert.deepEqual(app.sameAs, [
+      'https://github.com/tt-a1i/archify',
+      'https://skills.sh/tt-a1i/archify/archify',
+      'https://www.youtube.com/watch?v=rzNSsEfVAq0',
+      'https://dev.to/tta1i',
+    ]);
+    const org = nodeOf(schema, 'Organization');
+    assert.equal(org['@id'], 'https://archify.si/#organization');
+    assert.equal(org.name, 'Archify');
+    assert.equal(org.url, 'https://archify.si');
+    assert.deepEqual(org.sameAs, app.sameAs);
+    assert.equal(app.author['@id'], org['@id']);
+    assert.equal(app.publisher['@id'], org['@id']);
     assert.deepEqual(app.subjectOf.map(item => [item['@type'], item.url]), [
       ['NewsArticle', 'https://www.qbitai.com/2026/09/482469.html'],
       ['NewsArticle', 'https://www.qbitai.com/2026/09/488519.html'],
@@ -39,7 +51,22 @@ test('every page graph binds the software entity, public source, and license wit
     assert.equal(source.targetProduct['@id'], app['@id']);
     const article = nodeOf(schema, 'TechArticle');
     assert.equal(Boolean(article), ['agent-diagrams', 'compare', 'benchmark', 'mermaid-alternative', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase'].includes(page) || page.startsWith('cases/'), `${page}: TechArticle scope`);
-    if (article) assert.equal(article.about['@id'], app['@id']);
+    if (article) {
+      assert.equal(article.about['@id'], app['@id']);
+      assert.equal(article.author['@id'], org['@id']);
+      assert.equal(article.publisher['@id'], org['@id']);
+      assert.equal(article.image, 'https://archify.si/assets/archify-social-preview.png');
+      assert.match(article.datePublished, /^\d{4}-\d{2}-\d{2}$/);
+      assert.match(article.dateModified, /^\d{4}-\d{2}-\d{2}$/);
+    }
+    if (page === 'cases') {
+      const collection = nodeOf(schema, 'CollectionPage');
+      const itemList = nodeOf(schema, 'ItemList');
+      assert.ok(collection, `${page}/${lang}: CollectionPage`);
+      assert.ok(itemList, `${page}/${lang}: ItemList`);
+      assert.equal(itemList.numberOfItems, 18);
+      assert.equal(itemList.itemListElement.length, 18);
+    }
     assert.equal(Boolean(nodeOf(schema, 'FAQPage')), page === 'index' || Boolean(pageFaqs[page]), `${page}/${lang}: FAQPage scope`);
     assert.doesNotMatch(serialized, /aggregateRating|ratingValue|reviewCount|interactionStatistic/);
   }
@@ -80,6 +107,7 @@ test('built graphs describe software features and the localized Home-to-page nav
     'pr-diff-ci-drift': ['PR Diff & CI Drift', 'PR Diff 与 CI 门禁'],
     'local-offline-private-codebase': ['Local & Offline', '内网离线与私有仓'],
     gallery: ['Proof Lab', '验证作品集'],
+    cases: ['Cases', '案例库'],
     guide: ['Guide', '场景指南'],
     start: ['Get started', '开始使用'],
     community: ['Community', '社区包'],

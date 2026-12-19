@@ -26,7 +26,7 @@ export function parseSitemap(xml) {
   const entries = [];
   let body = root[1];
   while (body.trim()) {
-    const item = body.match(/^\s*<url>\s*<loc>([^<]+)<\/loc>\s*<\/url>/);
+    const item = body.match(/^\s*<url>\s*<loc>([^<]+)<\/loc>(?:\s*<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>)?\s*<\/url>/);
     requireValue(item, 'Malformed sitemap URL entry');
     const value = item[1].replace(/&(?:amp|lt|gt|quot|apos);/g, entity => ({ '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" })[entity]);
     requireValue(!/&(?:#\w+|\w+);/.test(value), 'Unsupported XML entity');

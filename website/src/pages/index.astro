@@ -30,6 +30,8 @@ const diagramTypes = [
 ];
 const installCommand = 'npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent claude-code --global --copy --yes';
 const { lang = 'en' } = Astro.props;
+const cloudflare = Astro.site?.origin === 'https://archify.si';
+const artifactExt = cloudflare ? '' : '.html';
 ---
 <SiteLayout page="index" lang={lang} head={versioned(head)} css={css}>
 
@@ -121,12 +123,12 @@ const { lang = 'en' } = Astro.props;
             <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><rect x="2" y="5.5" width="8" height="5.5" rx="1.2" stroke="currentColor" stroke-width="1.2"/><path d="M4 5.5V4a2 2 0 1 1 4 0v1.5" stroke="currentColor" stroke-width="1.2"/></svg>
             <span id="address-file">agent-tool-call.workflow.html</span><b id="address-hash"></b>
           </div>
-          <a class="proof-open" id="proof-open" href="gallery/artifacts/agent-tool-call.workflow.html?present=1#focus=planner&amp;reach=downstream" target="_blank" rel="noopener" aria-label={lang === 'zh' ? '在新标签页打开交互图表' : 'Open the interactive diagram in a new tab'}>
+          <a class="proof-open" id="proof-open" href={`gallery/artifacts/agent-tool-call.workflow${artifactExt}?present=1#focus=planner&reach=downstream`} target="_blank" rel="noopener" aria-label={lang === 'zh' ? '在新标签页打开交互图表' : 'Open the interactive diagram in a new tab'}>
             <span data-i18n="proof-open">Open artifact</span><span aria-hidden="true">↗</span>
           </a>
         </div>
         <div class="hero-frame" id="hero-proof-panel" role="tabpanel" aria-labelledby="proof-tab-signal">
-          <iframe id="hero-proof-frame" data-proof="signal" src="gallery/artifacts/agent-tool-call.workflow.html?embed=1&amp;theme=dark#focus=planner&amp;reach=downstream" title="Agent Tool Call live Archify proof" loading="eager" sandbox="allow-scripts allow-same-origin"></iframe>
+          <iframe id="hero-proof-frame" data-proof="signal" src={`gallery/artifacts/agent-tool-call.workflow${artifactExt}?embed=1&theme=dark#focus=planner&reach=downstream`} title="Agent Tool Call live Archify proof" loading="eager" sandbox="allow-scripts allow-same-origin"></iframe>
           <!-- A real explainer page, driven by the scroll; the reader opens it in a tab to use it. -->
           <iframe id="hero-page-frame" class="page-frame" title="One-page answer live Archify proof" tabindex="-1" sandbox="allow-scripts allow-same-origin"></iframe>
         </div>
@@ -179,22 +181,22 @@ const { lang = 'en' } = Astro.props;
       </header>
       <!-- Each plate holds the whole page; hovering scrolls through it top to bottom. -->
       <div class="page-grid">
-        <a class="page-card fade-up" href="cases/explainer/p99-tail-latency.html" target="_blank" rel="noopener">
+        <a class="page-card fade-up" href={`cases/explainer/p99-tail-latency${artifactExt}`} target="_blank" rel="noopener">
           <span class="page-plate"><img src="assets/explainer/p99-tail-latency.webp" alt="接口 P99 从 80 ms 涨到 600 ms" loading="lazy" decoding="async" width="640" height="882"></span>
           <span class="life-meta"><span class="life-lang">中文</span><span class="life-kind" data-i18n="style-clean">Clean · light</span><span class="life-open" aria-hidden="true">↗</span></span>
           <span class="life-q" data-i18n="answers-p99-q">Why did P99 jump while the mean stayed flat?</span>
         </a>
-        <a class="page-card fade-up d1" href="cases/explainer/tls-first-visit.html" target="_blank" rel="noopener">
+        <a class="page-card fade-up d1" href={`cases/explainer/tls-first-visit${artifactExt}`} target="_blank" rel="noopener">
           <span class="page-plate"><img src="assets/explainer/tls-first-visit.webp" alt="What happens when a browser opens an HTTPS site for the first time?" loading="lazy" decoding="async" width="640" height="1124"></span>
           <span class="life-meta"><span class="life-lang">EN</span><span class="life-kind" data-i18n="style-editorial">Editorial · dark</span><span class="life-open" aria-hidden="true">↗</span></span>
           <span class="life-q" data-i18n="answers-tls-q">What crosses the wire before the first request?</span>
         </a>
-        <a class="page-card fade-up d2" href="cases/explainer/finalize-delivery.html" target="_blank" rel="noopener">
+        <a class="page-card fade-up d2" href={`cases/explainer/finalize-delivery${artifactExt}`} target="_blank" rel="noopener">
           <span class="page-plate"><img src="assets/explainer/finalize-delivery.webp" alt="Archify finalize 经过哪些模块？失败时旧产物怎么保住？" loading="lazy" decoding="async" width="640" height="1152"></span>
           <span class="life-meta"><span class="life-lang">中文</span><span class="life-kind" data-i18n="style-product">Product · light</span><span class="life-open" aria-hidden="true">↗</span></span>
           <span class="life-q" data-i18n="answers-repo-q">How does finalize keep the last good file? Read from the repo.</span>
         </a>
-        <a class="page-card fade-up d3" href="cases/explainer/first-rental.html" target="_blank" rel="noopener">
+        <a class="page-card fade-up d3" href={`cases/explainer/first-rental${artifactExt}`} target="_blank" rel="noopener">
           <span class="page-plate"><img src="assets/explainer/first-rental.webp" alt="第一次在大城市租房，签合同前要确认哪些事？" loading="lazy" decoding="async" width="640" height="912"></span>
           <span class="life-meta"><span class="life-lang">中文</span><span class="life-kind" data-i18n="style-swiss">Swiss · light</span><span class="life-open" aria-hidden="true">↗</span></span>
           <span class="life-q" data-i18n="answers-rent-q">What should I confirm before signing a lease?</span>
@@ -244,6 +246,11 @@ const { lang = 'en' } = Astro.props;
           <a class="type-more" href="cases/mco-runtime.html">
             <span data-i18n="types-more-case">Read the source-backed MCO case</span>
             <span class="type-more-sub" data-en="Read the MCO case · replay the source · try your own repo" data-zh="阅读 MCO 案例 · 复现源文件 · 换成自己的仓库">Read the MCO case · replay the source · try your own repo</span>
+            <span class="type-more-arrow" aria-hidden="true">→</span>
+          </a>
+          <a class="type-more" href="cases.html">
+            <span data-en="Browse all 18 OSS & task cases" data-zh="浏览全部 18 个开源源码与任务案例">Browse all 18 OSS & task cases</span>
+            <span class="type-more-sub" data-en="Dify · OpenCode · LangGraph · Codex · n8n · Ollama & more" data-zh="涵盖 Dify · OpenCode · LangGraph · Codex · n8n · Ollama 等">Dify · OpenCode · LangGraph · Codex · n8n · Ollama & more</span>
             <span class="type-more-arrow" aria-hidden="true">→</span>
           </a>
           <a class="type-more" href="gallery.html">

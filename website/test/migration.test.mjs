@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parse, parseFragment } from 'parse5';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
-import { artifactMetadata, caseMetadata, SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
+import { artifactMetadata, caseMetadata, cleanDocumentDescriptionMeta, SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const docs = path.resolve(root, '../docs');
@@ -138,7 +138,7 @@ test('all existing non-page public URLs retain exact bytes outside the declared 
     const block = html.slice(start, end) + '\n';
     assert.equal(block, proof.metadata, `${file}: exact publication metadata`);
     const metadataNodes = (parseFragment(block).childNodes || []).filter(node => node.tagName);
-    assert.deepEqual(metadataNodes.map(node => node.tagName), ['meta', 'link', 'meta', 'meta', 'meta', 'meta', ...(proof.entry.documentDescription ? [] : ['meta']), ...(proof.isCase ? ['meta', 'meta', 'meta'] : []), 'script']);
+    assert.deepEqual(metadataNodes.map(node => node.tagName), ['meta', 'link', 'meta', 'meta', 'meta', 'meta', 'meta', 'meta', ...(proof.entry.documentDescription ? [] : ['meta']), ...(proof.isCase ? ['meta', 'meta', 'meta'] : []), 'script']);
     assert.equal(attr(metadataNodes[0], 'name'), 'robots', `${file}: github mirror robots directive`);
     assert.equal(attr(metadataNodes[0], 'content'), 'noindex, follow', `${file}: github mirror robots directive value`);
     const structured = metadataNodes.at(-1);
@@ -161,7 +161,12 @@ test('all existing non-page public URLs retain exact bytes outside the declared 
         if (file === 'evidence') assert.equal(fs.existsSync(path.join(dist, file)), false, 'internal docs/evidence must stay out of website dist');
         else visit(path.join(dir, entry.name), file);
       }
-      else if (!pages.includes(file)) assert.deepEqual(publishedBytes(file), fs.readFileSync(path.join(docs, file)), file);
+      else if (!pages.includes(file)) {
+        const expectedRaw = fs.readFileSync(path.join(docs, file));
+        const proof = selected.get(file.replaceAll(path.sep, '/'));
+        const expected = proof?.entry.documentDescription ? Buffer.from(cleanDocumentDescriptionMeta(expectedRaw.toString('utf8')), 'utf8') : expectedRaw;
+        assert.deepEqual(publishedBytes(file), expected, file);
+      }
     }
   }
   visit(docs);
