@@ -128,14 +128,18 @@ test('cli: doctor reports a complete installation is ready', () => {
   assert.match(result.stdout, /Archify is ready\./);
 });
 
-test('cli: doctor detects a missing Story container runtime', () => {
+test('cli: doctor counts missing Explainer and Story runtime files exactly once', () => {
   const installedRoot = path.join(tmp, 'missing-story-container');
   copyInstalledSkill(installedRoot);
-  fs.unlinkSync(path.join(installedRoot, 'story/story-container.js'));
+  for (const file of [
+    'story/story-container.js', 'story/code-highlight.mjs', 'story/story-pptx.mjs',
+    'explainer/chart-series.mjs', 'explainer/diagram-worker.mjs', 'explainer/image.css',
+  ]) fs.unlinkSync(path.join(installedRoot, file));
   const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], { cwd: installedRoot, encoding: 'utf8' });
   assert.equal(result.status, 1);
   assert.match(result.stdout, /\[missing\] Story runtime and playback assets/);
-  assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
+  assert.match(result.stdout, /\[missing\] Explainer runtime and reader assets/);
+  assert.match(result.stderr, /Archify is not ready: 6 required files missing\./);
 });
 
 test('cli: doctor detects each missing visual-check runtime module exactly once', () => {

@@ -1995,10 +1995,10 @@ function addVerifiedWorkflowPresentationRepair(result, options) {
 }
 
 export function compileWorkflow({
-  workflow, embedded = false, nativeOnly = false, qualityProfile, sourceEvidence, verifyRenderedSvg, twoDimensional, layoutFeedback,
+  workflow, nativeOnly = false, qualityProfile, sourceEvidence, verifyRenderedSvg, twoDimensional, layoutFeedback,
 } = {}) {
   const options = {
-    workflow, nativeOnly: embedded || nativeOnly, qualityProfile, sourceEvidence, verifyRenderedSvg,
+    workflow, nativeOnly, qualityProfile, sourceEvidence, verifyRenderedSvg,
     twoDimensional, layoutFeedback, fixResults: new Map(),
   };
   if (twoDimensional) {

@@ -16,6 +16,30 @@ const [nodeMajor, nodeMinor] = process.versions.node.split('.').map(Number);
 const supportsConcurrency = nodeMajor > 18 || (nodeMajor === 18 && nodeMinor >= 19);
 const supportsNamePattern = nodeMajor > 18 || (nodeMajor === 18 && nodeMinor >= 11);
 
+test('all real Chrome suites are registered, including those without a browser suffix', () => {
+  const missing = [];
+  function scan(directory) {
+    for (const entry of fs.readdirSync(path.join(repoRoot, 'test', directory), { withFileTypes: true })) {
+      const file = directory ? directory + '/' + entry.name : entry.name;
+      const absolute = path.join(repoRoot, 'test', file);
+      if (entry.isDirectory()) {
+        scan(file);
+        continue;
+      }
+      if (!file.endsWith('.test.mjs') || file === 'browser-gate.test.mjs') continue;
+      // The site integration runs in the website browser shards checked below.
+      if (file === 'site-language-continuity.test.mjs') continue;
+      const source = fs.readFileSync(absolute, 'utf8');
+      const usesChrome = /\bfindChrome\(\s*\)|\bdesktopBrowser\(|\bnew ChromeVisualBrowser\(\s*\w/.test(source)
+        || /(?:skip:\s*!|Boolean\()process\.env\.ARCHIFY_CHROME\b|Object\.hasOwn\(process\.env, ['"]ARCHIFY_CHROME['"]\)/.test(source)
+        || /from ['"][^'"]*helpers\/[^'"]*browser\.mjs['"]/.test(source);
+      if (usesChrome && !browserTestFiles.includes(file)) missing.push(file);
+    }
+  }
+  scan('');
+  assert.deepEqual(missing, [], 'Register these suites in scripts/browser-test-inventory.mjs');
+});
+
 test('ordinary Node browser suites never probe for an implicit system Chrome', (t) => {
   // Static guard across the entire maintained browser inventory: every bare
   // findChrome() call must sit behind an explicit ARCHIFY_CHROME gate.

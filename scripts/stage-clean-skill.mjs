@@ -103,6 +103,14 @@ function excluded(relative) {
   const insideSkill = relative.slice('archify/'.length);
   if (insideSkill === 'test' || insideSkill.startsWith('test/')) return true;
   if (insideSkill.startsWith('modules/code-analysis/test/')) return true;
+  const python = 'modules/code-analysis/extract/py/';
+  if (insideSkill.startsWith(python)) {
+    const file = insideSkill.slice(python.length);
+    if (file === 'tsconfig.json' || (!file.includes('/') && file.endsWith('.ts'))) return true;
+    if (file.startsWith('upstream/')) {
+      return file !== 'upstream/LICENSE.txt' && file !== 'upstream/UPSTREAM.json';
+    }
+  }
   return insideSkill.split('/').some((segment) => (
     EXCLUDED_SEGMENTS.has(segment) || segment.startsWith('.validator-check-')
   ));
@@ -200,9 +208,7 @@ function snapshotSourceEntry(entry) {
   }
 }
 
-function cleanPackageManifestEntry(packageEntries) {
-  const packageEntry = packageEntries.find((entry) => entry.relative === 'archify/package.json');
-  if (!packageEntry) throw new Error('required package input is missing: archify/package.json');
+function cleanPackageManifestEntry(packageEntry) {
   const packageJson = JSON.parse(packageEntry.content.toString('utf8'));
   delete packageJson.scripts;
   delete packageJson.devDependencies;
@@ -565,7 +571,11 @@ export function stageCleanSkill({ repoRoot = scriptRoot, destination, modeManife
   validateRuntimeDependencies(packageEntries);
   validateLicenseInputs(resolvedRoot, packageEntries);
   validateThirdPartyNoticeInputs(resolvedRoot, packageEntries);
-  cleanPackageManifestEntry(packageEntries);
+  const manifest = packageEntries.find(entry => entry.relative === 'archify/package.json');
+  if (!manifest) throw new Error('required package input is missing: archify/package.json');
+  cleanPackageManifestEntry(manifest);
+  const analysis = packageEntries.find(entry => entry.relative === 'archify/modules/code-analysis/package.json');
+  if (analysis) cleanPackageManifestEntry(analysis);
 
   const modes = Object.fromEntries(
     packageEntries

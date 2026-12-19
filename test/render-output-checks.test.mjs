@@ -794,6 +794,20 @@ test('render output check: duplicate fragments of another relationship count onc
   assert.equal(result.composition.metrics.labelRouteClearanceIssues, 1);
 });
 
+test('render output check: label warnings follow the first violating subpath, not label order', () => {
+  const { result } = checkHtml(`
+    <path data-edge-key="0" data-edge-from="a" data-edge-to="b" d="M 20 10 L 200 10" class="a-default" marker-end="url(#arrowhead)"/>
+    <path data-edge-key="1" data-edge-from="c" data-edge-to="d" d="M 20 100 L 200 100" class="a-default" marker-end="url(#arrowhead)"/>
+    <path data-edge-key="2" data-edge-from="e" data-edge-to="f" d="M 20 80 L 200 80 M 20 30 L 200 30" class="a-default" marker-end="url(#arrowhead)"/>
+    <g data-edge-key="0" data-edge-label="top"><rect x="80" y="24" width="60" height="14" class="c-mask"/></g>
+    <g data-edge-key="1" data-edge-label="bottom"><rect x="80" y="74" width="60" height="14" class="c-mask"/></g>
+  `, 'standard');
+  const issues = result.composition.issues.filter(item => item.code === 'composition/label-route-clearance');
+  assert.deepEqual(issues.map(item => [item.label, item.segmentIndex, item.threshold]), [
+    ['bottom', 0, 2], ['top', 1, 2],
+  ]);
+});
+
 test('render output check: label-route thresholds include exact 2px and 4px boundaries', () => {
   const body = (otherY) => `
     <path data-edge-key="0" data-edge-from="a" data-edge-to="b" data-composition-points="20,70;200,70" d="M 20 70 L 200 70" class="a-default" marker-end="url(#arrowhead)"/>

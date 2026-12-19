@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { containedBy } from '../renderers/shared/path-semantics.mjs';
 import { runGit } from '../renderers/shared/repository-evidence.mjs';
 import { layoutReportFromSvg } from '../renderers/shared/layout-report.mjs';
 import { softwareNotices } from '../renderers/shared/software-notices.mjs';
@@ -142,8 +143,13 @@ function assertCleanRepoPath(filePath, manifestField, subjectPath = filePath) {
 
 function readLocalSource(manifestDir, filePath, missingCode = 'pr-story/source-not-found') {
   const candidate = path.resolve(manifestDir, filePath);
-  const rel = path.relative(manifestDir, candidate);
-  if (!rel.startsWith('..') && !path.isAbsolute(rel) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+  if (containedBy(manifestDir, candidate).status !== 'match') {
+    failPrPack(missingCode, 'views', `Cannot verify that story.detail target "${filePath}" is inside the manifest directory.`, {
+      subject: { path: filePath },
+      supportedFixes: ['cite a local file inside the manifest directory or pass --repo-root'],
+    });
+  }
+  if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
     const content = fs.readFileSync(candidate, 'utf8');
     if (content.includes('\0')) {
       failPrPack(missingCode, 'views', `story.detail target "${filePath}" is a binary file.`, {

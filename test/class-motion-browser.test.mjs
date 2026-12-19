@@ -120,8 +120,7 @@ test('class: mixed hierarchy fallback keeps dependency notation in focus and SVG
     ],
   }));
   execFileSync(process.execPath, [path.join(skillRoot, 'bin/archify.mjs'), 'render', 'class', input, output, '--quality', 'showcase'], { timeout: 20000 });
-  // MediaRecorder WebM capture needs an uncontested foreground compositor.
-  const browser = desktopBrowser(chrome, { isolatedProcess: true });
+  const browser = desktopBrowser(chrome);
   t.after(() => browser.close());
   const session = await browser.sessionPromise;
   const send = (method, params = {}) => browser.cdp.send(method, params, session);

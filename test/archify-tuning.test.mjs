@@ -132,7 +132,7 @@ test('tuning: failed Chrome reruns discard stale screenshots and report failure'
   }
   fs.writeFileSync(path.join(root, 'replay.json'), JSON.stringify({ results: [{ type: 'tree', name: 'demo', note: 'changed', base: { ok: true }, head: { ok: true } }] }));
   // Node is an executable, but rejects Chrome flags: deterministic browser startup failure.
-  const result = run('shots.mjs', [root], { ARCHIFY_CHROME: process.execPath });
+  const result = run('shots.mjs', [root], { ARCHIFY_CHROME: process.execPath, ARCHIFY_CHROME_NO_DAEMON: '1' });
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stdout, /0 screenshots captured; 2 capture failures/);
   assert.ok(!fs.existsSync(path.join(root, 'shots/tree-demo-head.png')));

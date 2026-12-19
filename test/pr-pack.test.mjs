@@ -694,6 +694,36 @@ test('pr validate/build/attach support hero infinite story walkthroughs with sto
   assert.match(prBody, /https:\/\/github\.com\/user-attachments\/assets\/archify-asset-3-/);
 });
 
+test('pr story validates local excerpts only inside the manifest directory without --repo-root', async (t) => {
+  const root = scratch();
+  const dir = path.join(root, 'pack');
+  fs.mkdirSync(dir);
+  const file = writePack(dir, { manifest: manifest({
+    story: {
+      duration: 16, stages: [{ view: 'topology' }],
+      steps: [{ at: 0, title: 'Checkout', body: 'Call the checkout service.' }],
+      detail: { view: 'topology', nodes: ['api'], start: 8, end: 15, title: 'api.mjs', path: 'api.mjs', lines: [1] },
+    },
+  }) });
+  const source = path.join(dir, 'api.mjs');
+  fs.writeFileSync(source, 'export const ok = true;\n');
+  const valid = await runFast(['pr', 'build', file, '--out-dir', path.join(root, 'output'), '--json']);
+  assert.equal(valid.status, 0, valid.stdout);
+  const svg = fs.readFileSync(JSON.parse(valid.stdout).story.svgs.light, 'utf8');
+  assert.match(svg, /export const ok = true/);
+  const outside = path.join(root, 'outside.mjs');
+  fs.renameSync(source, outside);
+  try {
+    fs.symlinkSync(outside, source, 'file');
+  } catch (error) {
+    if (error.code === 'EPERM') return t.skip('creating file symlinks requires privileges');
+    throw error;
+  }
+  const escaped = await runFast(['pr', 'validate', file, '--json']);
+  assert.equal(escaped.status, 1, escaped.stdout);
+  assert.equal(JSON.parse(escaped.stdout).diagnostics[0].code, 'pr-story/source-not-found');
+});
+
 test('pr story validation fails closed on unknown views, bad timings, out-of-range code lines, risk verdicts, and hidden packs', async (t) => {
   const repo = changeRepository();
   t.after(() => fs.rmSync(repo.root, { recursive: true, force: true }));

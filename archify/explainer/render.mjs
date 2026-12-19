@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { parseInline, renderInline } from './inline.mjs';
+import { escapeHtml as escape, parseInline, renderInline } from './inline.mjs';
 import { parseExplainerDiff } from './diff.mjs';
 import { computeExplainerRevision } from './revision.mjs';
 import { layoutExplainerPanels, isGuidedPanel } from './layout.mjs';
@@ -11,7 +11,6 @@ import { EXPLAINER_PACKAGED_READER_JS, EXPLAINER_READER_WORDS, packPageBundle } 
 
 const css = fs.readFileSync(new URL('./reader.css', import.meta.url), 'utf8');
 const imageCss = fs.readFileSync(new URL('./image.css', import.meta.url), 'utf8');
-const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[character]));
 const json = value => JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, character => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
 const js = EXPLAINER_PACKAGED_READER_JS;
 const hash = text => createHash('sha256').update(text).digest('hex');
