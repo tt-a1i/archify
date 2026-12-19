@@ -180,3 +180,23 @@ test('all five supported native modes render authored sibling navigation', () =>
     assert.match(html, /<a class="archify-drilldown-link"[^>]*href="detail\.html"/, type);
   }
 });
+
+test('drilldown target modes emit authored meta.parentHref on the root SVG', () => {
+  for (const [type, example] of [
+    ['erd', 'orders.erd.json'],
+    ['class', 'payments.class.json'],
+    ['tree', 'payment-platform.tree.json'],
+    ['timeline', 'payment-incident.timeline.json'],
+    ['waterfall', 'checkout-request.waterfall.json'],
+  ]) {
+    const model = JSON.parse(fs.readFileSync(path.join(skillRoot, 'examples', example), 'utf8'));
+    model.meta.parentHref = 'overview.html';
+    const input = path.join(tmp, `${type}-child.json`);
+    const output = path.join(tmp, `${type}-child.html`);
+    fs.writeFileSync(input, JSON.stringify(model));
+    execFileSync(process.execPath, [path.join(skillRoot, 'renderers', type, `render-${type}.mjs`), input, output]);
+    const html = fs.readFileSync(output, 'utf8');
+    assert.match(html, /data-parent-href="overview\.html"/, type);
+    assert.match(html, /id="parent-back-bar"/, type);
+  }
+});

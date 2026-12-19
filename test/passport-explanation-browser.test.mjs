@@ -53,8 +53,7 @@ test('Semantic Passport flips to an authored explanation and back without moving
   await send('Page.navigate', { url: pathToFileURL(output).href + '?theme=dark&keep=yes' });
   await loaded;
   await checkPointer();
-  await run('document.fonts.ready');
-  await run('Archify.viewerChromeLayout.whenStable()');
+  await run('Archify.layoutStability.whenStable()');
 
   const click = id => clickControl(send, run, id);
   const state = () => run(`(() => { const chip = document.getElementById('focus-chip'); const face = document.getElementById('focus-explanation'); const r = chip.getBoundingClientRect();
@@ -149,10 +148,19 @@ test('near-limit explanation keeps Back and keyboard scrolling reachable at refl
     return result.result?.value;
   };
   const settle = () => run('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  const waitForExplanationScroll = () => run(`new Promise(resolve => {
+    const body = document.getElementById('focus-explanation-body');
+    const deadline = performance.now() + 2000;
+    function check() {
+      if (body && body.scrollTop > 0) return resolve(true);
+      if (performance.now() >= deadline) return resolve(false);
+      requestAnimationFrame(check);
+    }
+    check();
+  })`);
   const viewport = async (width, height) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    await run('Archify.readerLayout.whenStable()');
-    await run('Archify.viewerChromeLayout.whenStable()');
+    await run('Archify.layoutStability.whenStable()');
     await settle();
   };
   const key = async (key, code, virtualKey, modifiers = 0) => {
@@ -180,8 +188,7 @@ test('near-limit explanation keeps Back and keyboard scrolling reachable at refl
   const loaded = browser.cdp.waitFor('Page.loadEventFired', session);
   await send('Page.navigate', { url: pathToFileURL(output).href + '?theme=light' });
   await loaded;
-  await run('document.fonts.ready');
-  await run('Archify.readerLayout.whenStable()');
+  await run('Archify.layoutStability.whenStable()');
   await run(`Archify.focus.set('users')`);
   await settle();
   await click('btn-focus-explain');
@@ -200,6 +207,7 @@ test('near-limit explanation keeps Back and keyboard scrolling reachable at refl
   await key('Tab', 'Tab', 9, 8);
   assert.equal((await state()).focused, 'focus-explanation-body');
   await key('End', 'End', 35);
+  assert.equal(await waitForExplanationScroll(), true, 'End scrolls the focused explanation body');
   const scrolled = await state();
   assert.ok(scrolled.scrollTop > 0, JSON.stringify(scrolled));
   visible(scrolled);

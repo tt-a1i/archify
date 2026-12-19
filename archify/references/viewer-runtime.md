@@ -11,12 +11,12 @@ sufficient.
 
 ### Cross-diagram navigation (overview → module → detail across HTML artifacts)
 
-- Only `architecture`, `workflow`, `sequence`, `dataflow` and `lifecycle` support node `href`, `drilldowns` and `meta.parentHref`.
+- Only `architecture`, `workflow`, `sequence`, `dataflow` and `lifecycle` support node `href` and `drilldowns` (with `drilldownTarget.diagram_type` accepting all ten native diagram types).
 - Targets are same-directory `filename.html` only (optional `?` / `#`). No `../`, `/`, or schemes.
 - Node `href` is sugar for a one-entry list (label defaults to the node label). `drilldowns` wins if both are present.
 - One child: native SVG `<a>` + corner mark; click follows the link; Alt-click focuses Passport.
 - Several children: Passport lists every target; click focuses; Ctrl+click / double-click opens the first entry.
-- Child diagrams may set `meta.parentHref`. The header Back control appears when `parentHref` or URL `?from=` is present.
+- All ten native diagram types support `meta.parentHref` on child diagrams. The header Back control appears when `parentHref` or URL `?from=` is present.
 - Examples: sibling pair `examples/drilldown-platform.architecture.json` ↔ `examples/drilldown-integrations.architecture.json`; multi-child `examples/drilldown-overview.architecture.json`.
 
 ## Exploration
