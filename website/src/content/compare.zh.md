@@ -121,7 +121,7 @@ flowchart LR
 
 并排打开[已校验的交互成品](cases/mermaid-migration.workflow.html)和 [workflow JSON 源文件](cases/mermaid-migration.workflow.json)，按名称把三个子图对应到泳道。重绘保留了 **12 个节点、3 条泳道、15 条有向边以及 10 条带标签边**（含 3 个判断点的 8 个分支标签，加 `Resubmit` 和 `Retry`）。沿 `Incomplete` 经 `proof` 回到 `review`，再沿 `Retryable` 经 `wait` 回到 `pay`。最后确认 `Final` 走向取消，不再发起扣款。
 
-**`v3.3.5 → v3.4.0` 实跑回归基准数据**（`scripts/replay-corpus.mjs --base v3.3.5 --candidate v3.4.0`，41 份内置示例，0 错误）：
+**`v3.3.5 → v3.4.0` 实跑回归基准数据**（`scripts/replay-corpus.mjs --base v3.3.5 --candidate v3.4.0`，41 份内置示例，0 错误；`mermaid-migration.workflow.json` 通过 `--corpus docs/cases/mermaid-migration.workflow.json` 单独回放）：
 
 - 总渲染+校验耗时：**`10,431.5 → 9,486.9 ms`（`-9.1%`，39/41 加速）**；**`34/41`** 份 SVG 几何升级；**`3` 份旧诊断清零**（`checkout-platform.head.architecture`、`incident-response.workflow`、`release-delivery.workflow`）。
 - 核心对标图 `mermaid-migration.workflow`：短端点碎线段 `shortEndpointSegmentCount` **`4 → 1`（`-75%`）**，`minSegmentPx` **`8 → 12 px`（`+50%`）**，`properCrossings: 0`、`resolvedCrossovers: 0`、`maxBends: 0`、`maxStretch: 1.0`，耗时 **`405.2 → 338.6 ms`（`-16.4%`）**。
