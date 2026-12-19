@@ -121,4 +121,22 @@ test('Story Studio, animated SVGs and stills follow the source diagram feedback 
       assert.equal(svg.split('id="archify-software-notices"').length - 1, 1, file);
     }
   }
+
+  // Legacy Viewer HTML predating feedback footers lacks both the footer and its CSS rules;
+  // it must retain default provenance rather than being misclassified as opted out.
+  const legacyHtml = fs.readFileSync(hiddenSource, 'utf8').replace(/\.page-feedback\s*\{/g, '.legacy-removed {');
+  const legacySource = path.join(dir, 'legacy.html');
+  fs.writeFileSync(legacySource, legacyHtml);
+  const legacyStoryOut = path.join(dir, 'story-legacy.html');
+  buildStory(legacySource, briefPath, legacyStoryOut, { standalone: true, repoRoot });
+  const legacyStoryHtml = fs.readFileSync(legacyStoryOut, 'utf8');
+  assert.equal(legacyStoryHtml.split(storyFooter).length - 1, 1, 'legacy footer-less HTML retains default Story footer');
+  assert.doesNotMatch(legacyStoryHtml, /"feedback_links":false/, 'legacy HTML must not persist an inferred opt-out');
+  const legacySvgRun = await runFast(['story', 'svg', legacySource, briefPath, 'legacy.svg', '--still', '--json'], { cwd: dir });
+  assert.equal(legacySvgRun.status, 0, legacySvgRun.stdout + legacySvgRun.stderr);
+  const { outputs: legacyOutputs, stills: legacyStills } = JSON.parse(legacySvgRun.stdout);
+  for (const { path: file } of [...legacyOutputs, ...legacyStills]) {
+    const svg = fs.readFileSync(file, 'utf8');
+    assert.equal(svg.split('id="archify-generator"').length - 1, 1, file);
+  }
 });

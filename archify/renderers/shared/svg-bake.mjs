@@ -409,9 +409,12 @@ export function collectSvgRules(rules, { theme, preset, variables, switchable = 
   return output;
 }
 
-// applyTemplate removes the footer on opt-out, but its CSS and scripts remain.
+// applyTemplate removes the footer on opt-out, while its CSS rules remain.
+// Legacy Viewer HTML that predates feedback footers carries neither marker and
+// retains default export provenance instead of being misclassified as opted out.
 export function hasFeedbackFooter(html) {
-  return html.includes('<footer class="page-feedback');
+  if (html.includes('<footer class="page-feedback')) return true;
+  return !/\.page-feedback\s*\{/.test(html);
 }
 
 export function extractCanonicalSvg(html) {
