@@ -1,0 +1,59 @@
+---
+import SiteLayout from '../layouts/SiteLayout.astro';
+import Navigation from '../components/Navigation.astro';
+import { Content as English, getHeadings as englishHeadings } from '../content/benchmark.en.md';
+import { Content as Chinese, getHeadings as chineseHeadings } from '../content/benchmark.zh.md';
+import head from '../data/agent-diagrams-head.html?raw';
+import agentCss from '../styles/agent-diagrams.css?raw';
+import benchmarkCss from '../styles/benchmark.css?raw';
+import { productVersion, productChannel } from '../data/product-facts';
+const { lang = 'en' } = Astro.props;
+const Content = lang === 'zh' ? Chinese : English;
+const sectionIds = ['summary', 'corpus-41', 'mermaid-migration', 'tradeoffs', 'capabilities', 'reproduce'];
+const headings = (lang === 'zh' ? chineseHeadings() : englishHeadings()).filter(heading => heading.depth === 2).map((heading, index) => ({ ...heading, slug: sectionIds[index] }));
+const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' : 'development') : (lang === 'zh' ? '稳定版' : 'stable');
+const kpis = lang === 'zh'
+  ? [
+      { value: '34 / 41', label: 'SVG 几何升级', sub: '0 错误 · 7 份非图跳过' },
+      { value: '-3', label: '旧诊断条目清除', sub: '全库 9 → 6 · 新增 0 条' },
+      { value: '4 → 1', label: '短端点碎线段 (-75%)', sub: '12 节点 retry 流程图' },
+      { value: '8 → 12 px', label: '最短线段 (+50%)', sub: '0 拐弯 · 拉伸率 1.0' },
+    ]
+  : [
+      { value: '34 / 41', label: 'SVG geometries updated', sub: '0 errors · 7 non-diagram skipped' },
+      { value: '-3', label: 'Legacy diagnostics cleared', sub: '9 → 6 corpus · 0 added' },
+      { value: '4 → 1', label: 'Short endpoint segs (-75%)', sub: '12-node retry workflow' },
+      { value: '8 → 12 px', label: 'Min segment length (+50%)', sub: '0 bends · 1.0 stretch' },
+    ];
+---
+<SiteLayout page="benchmark" lang={lang} head={head} css={agentCss + '\n' + benchmarkCss}>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <Navigation page="benchmark" />
+  <main class="agent-guide">
+    <header class="article-meta">
+      <p>{lang === 'zh' ? '基准测试 · 确定性回放 / 能力对照' : 'Benchmark · Deterministic replay / Capability matrix'}</p>
+      <p>{lang === 'zh' ? `Archify v${productVersion} · ${channel} · 基准对比 v3.3.5 (9045d283) → v3.4.0 (50e924bc) · 确定性几何实测与文档能力对照严格分列。` : `Archify v${productVersion} · ${channel} · Compares v3.3.5 (9045d283) → v3.4.0 (50e924bc) · Measured deterministic replay separated from documented capabilities.`}</p>
+      <div class="benchmark-scope">
+        <span class="benchmark-badge benchmark-badge--measured">{lang === 'zh' ? '实测：replay-corpus.mjs 确定性回放' : 'Measured: replay-corpus.mjs deterministic replay'}</span>
+        <span class="benchmark-badge">{lang === 'zh' ? '非实测：跨工具文档能力对照' : 'Documented: cross-tool capability matrix'}</span>
+      </div>
+      <div class="benchmark-kpis" role="region" aria-label={lang === 'zh' ? '核心回放指标' : 'Headline replay metrics'}>
+        {kpis.map(item => (
+          <div class="benchmark-kpi">
+            <span class="benchmark-kpi-value">{item.value}</span>
+            <span class="benchmark-kpi-label">{item.label}</span>
+            <span class="benchmark-kpi-sub">{item.sub}</span>
+          </div>
+        ))}
+      </div>
+    </header>
+    <div class="article-grid">
+      <nav class="article-toc" aria-label={lang === 'zh' ? '本页目录' : 'On this page'}>
+        <p>{lang === 'zh' ? '本页目录' : 'On this page'}</p>
+        <ol>{headings.map(heading => <li><a href={`#${heading.slug}`}>{heading.text}</a></li>)}</ol>
+      </nav>
+      <article class="article-body"><Content /></article>
+    </div>
+  </main>
+  <footer class="article-footer"><a href="compare.html">{lang === 'zh' ? '阅读工具对比 →' : 'Read tool comparison →'}</a><a href="cases/git-architecture-review.html">{lang === 'zh' ? 'Git 评审四方实测 →' : 'Git PR review comparison →'}</a><a href="agent-diagrams.html">{lang === 'zh' ? 'Agent 画图指南 →' : 'Agent diagramming guide →'}</a><a href="start.html">{lang === 'zh' ? '安装 Archify →' : 'Install Archify →'}</a></footer>
+</SiteLayout>
