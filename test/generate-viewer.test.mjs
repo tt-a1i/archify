@@ -202,7 +202,7 @@ test('assembly failure matrix preserves a valid artifact', { concurrency: false 
   for (const fragment of Object.keys(fragments)) {
     for (const file of fragmentFiles(f, fragment)) {
       if (fragment === 'excalidraw') {
-        fs.writeFileSync(file, 'export function excalidrawScene(svg) {\n  return svg;\n}\n');
+        fs.writeFileSync(file, '// ARCHIFY:EXCALIDRAW_SCENE_START\nexport function excalidrawScene(svg) {\n  return svg;\n}\n// ARCHIFY:EXCALIDRAW_SCENE_END\n');
       } else {
         fs.writeFileSync(file, `/* ${fragment} source */\n${fragment === 'export' ? `${cleanupMarker}\n${excalidrawMarker}\n` : ''}`);
       }
@@ -254,12 +254,46 @@ test('assembly failure matrix preserves a valid artifact', { concurrency: false 
       }
     }
   }
-  await rejectsWithoutOverwrite('excalidraw: missing export declaration', f.excalidraw,
-    () => fs.writeFileSync(f.excalidraw, 'function other() {}\n'), /exactly one excalidrawScene/);
-  await rejectsWithoutOverwrite('excalidraw: duplicate export declaration', f.excalidraw,
-    () => fs.appendFileSync(f.excalidraw, 'export function excalidrawScene() {\n}\n'), /exactly one excalidrawScene/);
-  await rejectsWithoutOverwrite('excalidraw: unclosed declaration', f.excalidraw,
-    () => fs.writeFileSync(f.excalidraw, 'export function excalidrawScene() {\n  return 1;'), /closing brace/);
+  await rejectsWithoutOverwrite('excalidraw: missing start marker', f.excalidraw,
+    () => fs.writeFileSync(f.excalidraw, 'export function excalidrawScene() {\n}\n// ARCHIFY:EXCALIDRAW_SCENE_END\n'), /EXCALIDRAW_SCENE_START/);
+  await rejectsWithoutOverwrite('excalidraw: missing end marker', f.excalidraw,
+    () => fs.writeFileSync(f.excalidraw, '// ARCHIFY:EXCALIDRAW_SCENE_START\nexport function excalidrawScene() {\n}\n'), /EXCALIDRAW_SCENE_END/);
+  await rejectsWithoutOverwrite('excalidraw: duplicate start marker', f.excalidraw,
+    () => fs.appendFileSync(f.excalidraw, '// ARCHIFY:EXCALIDRAW_SCENE_START\n'), /EXCALIDRAW_SCENE_START/);
+  await rejectsWithoutOverwrite('excalidraw: misordered markers', f.excalidraw,
+    () => fs.writeFileSync(f.excalidraw, '// ARCHIFY:EXCALIDRAW_SCENE_END\nexport function excalidrawScene() {\n}\n// ARCHIFY:EXCALIDRAW_SCENE_START\n'), /after/);
+  await rejectsWithoutOverwrite('excalidraw: non-declaration block', f.excalidraw,
+    () => fs.writeFileSync(f.excalidraw, '// ARCHIFY:EXCALIDRAW_SCENE_START\nfunction other() {}\n// ARCHIFY:EXCALIDRAW_SCENE_END\n'), /begin with export function excalidrawScene/);
+  await rejectsWithoutOverwrite('excalidraw: invalid generated script syntax', f.excalidraw,
+    () => fs.writeFileSync(f.excalidraw, '// ARCHIFY:EXCALIDRAW_SCENE_START\nexport function excalidrawScene() {\n  return 1;\n// ARCHIFY:EXCALIDRAW_SCENE_END\n'), SyntaxError);
+});
+
+test('excalidrawScene extraction ignores commented fake declarations and preserves unindented nested braces', (t) => {
+  const f = fixture(t);
+  const realBody = 'function excalidrawScene(svg) {\n  if (svg) {\n    return svg;\n}\n  return null;\n}';
+  fs.writeFileSync(f.shell, `<style>\n${fontsMarker}\n</style><style>\n${viewerCssMarker}\n</style><style>\n${analysisEntryMarker}\n</style><script>\n${scriptSlots.join('\n')}\n</script>\n`);
+  for (const fragment of Object.keys(fragments)) {
+    for (const file of fragmentFiles(f, fragment)) {
+      if (fragment === 'excalidraw') {
+        fs.writeFileSync(file, [
+          '// export function excalidrawScene() { return "fake"; }',
+          '/* export function excalidrawScene() {',
+          '} */',
+          '// ARCHIFY:EXCALIDRAW_SCENE_START',
+          `export ${realBody}`,
+          '// ARCHIFY:EXCALIDRAW_SCENE_END',
+          '',
+        ].join('\n'));
+      } else {
+        fs.writeFileSync(file, `/* ${fragment} */\n${fragment === 'export' ? `${cleanupMarker}\n${excalidrawMarker}\n` : ''}`);
+      }
+    }
+  }
+  generateViewer({ root: f.root });
+  const generated = fs.readFileSync(f.output, 'utf8');
+  const expected = realBody.split('\n').map(line => `      ${line}`).join('\n');
+  assert.ok(generated.includes(expected), 'unindented nested brace must remain intact inside extracted excalidrawScene');
+  assert.ok(!generated.includes('return "fake"'), 'commented fake declarations outside markers must be ignored');
 });
 
 test('assembly preserves literal replacement tokens, Unicode and source line endings', (t) => {
@@ -276,7 +310,7 @@ test('assembly preserves literal replacement tokens, Unicode and source line end
   const excalidrawBody = "function excalidrawScene(svg) {\r\n  // $& $' $` $$ 中文\r\n}";
   fs.writeFileSync(f.export, reader + cleanupMarker + excalidrawMarker);
   fs.writeFileSync(f.cleanup, reader);
-  fs.writeFileSync(f.excalidraw, `export ${excalidrawBody}\r\n`);
+  fs.writeFileSync(f.excalidraw, `// ARCHIFY:EXCALIDRAW_SCENE_START\r\nexport ${excalidrawBody}\r\n// ARCHIFY:EXCALIDRAW_SCENE_END\r\n`);
   for (const [name, slot] of Object.entries(fragments)) {
     if (scriptSlots.includes(slot) && slot !== exportMarker) fs.writeFileSync(f[name], reader);
   }

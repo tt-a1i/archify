@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 import { sameEntry } from '../archify/renderers/shared/path-semantics.mjs';
 
 const defaultRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -55,18 +56,36 @@ const exportChildMarkers = [
 ];
 const childOwner = 'export.js';
 
+const excalidrawStartMarker = '// ARCHIFY:EXCALIDRAW_SCENE_START';
+const excalidrawEndMarker = '// ARCHIFY:EXCALIDRAW_SCENE_END';
+
 function extractExcalidrawScene(source) {
-  const startMarker = 'export function excalidrawScene(';
-  const start = source.indexOf(startMarker);
-  if (start === -1 || source.indexOf(startMarker, start + startMarker.length) !== -1) {
-    throw new Error('excalidraw-export.mjs must export exactly one excalidrawScene function.');
+  const startMatches = [...source.matchAll(/^\/\/ ARCHIFY:EXCALIDRAW_SCENE_START\r?$/gm)];
+  const endMatches = [...source.matchAll(/^\/\/ ARCHIFY:EXCALIDRAW_SCENE_END\r?$/gm)];
+  if (startMatches.length !== 1) {
+    throw new Error(`excalidraw-export.mjs must contain exactly one ${excalidrawStartMarker} marker (found ${startMatches.length}).`);
   }
-  const rest = source.slice(start);
-  const closeMatch = /\r?\n\}(?:\r?\n|$)/.exec(rest);
-  if (!closeMatch) {
-    throw new Error('Could not locate closing brace of excalidrawScene in excalidraw-export.mjs.');
+  if (endMatches.length !== 1) {
+    throw new Error(`excalidraw-export.mjs must contain exactly one ${excalidrawEndMarker} marker (found ${endMatches.length}).`);
   }
-  return rest.slice('export '.length, closeMatch.index + closeMatch[0].indexOf('}') + 1);
+  const startAfter = startMatches[0].index + startMatches[0][0].length;
+  const endIndex = endMatches[0].index;
+  if (endIndex <= startAfter) {
+    throw new Error(`excalidraw-export.mjs must place ${excalidrawEndMarker} after ${excalidrawStartMarker}.`);
+  }
+  const block = source.slice(startAfter, endIndex).replace(/^\r?\n/, '').replace(/\r?\n$/, '');
+  if (!/^export function excalidrawScene\(/.test(block)) {
+    throw new Error('The marked excalidrawScene block must begin with export function excalidrawScene(.');
+  }
+  return block.replace(/^export /, '');
+}
+
+function validateClassicScripts(html, filename) {
+  for (const match of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+    const attrs = match[1] || '';
+    if (/\btype\s*=\s*["']?(?:application\/json|module)["']?/i.test(attrs)) continue;
+    new vm.Script(match[2], { filename });
+  }
 }
 
 function reindent(source, spaces) {
@@ -112,6 +131,7 @@ export function generateViewer({ root = defaultRoot, check = false } = {}) {
     // including characters with String.replace semantics.
     generated = parts[0] + reindent(source, indent) + tail;
   }
+  validateClassicScripts(generated, path.relative(root, output));
   const artifacts = [
     [output, generated],
     [path.join(root, 'archify/story/native-motion.js'), fs.readFileSync(path.join(root, 'viewer/motion-governor.js'), 'utf8')],
