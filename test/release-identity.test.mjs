@@ -241,7 +241,7 @@ test('the companion PR Skill metadata follows the same package minor identity', 
   }
 });
 
-test('a reduced checkout without the companion PR Skill still validates core identity', () => {
+test('a reduced checkout without the companion PR Skill, server.json or llms.txt still validates core identity', () => {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-identity-'));
   try {
     writeValidStableFixture(fixture);
@@ -269,6 +269,36 @@ test('the Claude Code plugin manifest tracks the exact package version when pres
     assert.match(stale.stderr, /\.claude-plugin\/plugin\.json version 2\.12\.0 must match package 2\.13\.0-dev\.0/);
   } finally {
     fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+test('both MCP registry versions must match the complete package identity when server.json is present', t => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-identity-'));
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+  const version = '2.13.0-dev.0';
+  const manifest = { version, packages: [{ version }] };
+  writeValidDevelopmentFixture(fixture, { 'server.json': JSON.stringify(manifest) });
+  const valid = runCheck(fixture);
+  assert.equal(valid.status, 0, valid.stderr);
+  for (const change of [{ version: '2.13.0' }, { packages: [{ version: '2.12.0' }] }, { packages: [] }]) {
+    writeFile(fixture, 'server.json', JSON.stringify({ ...manifest, ...change }));
+    const result = runCheck(fixture);
+    assert.equal(result.status, 1, JSON.stringify(change));
+    assert.match(result.stderr, /server\.json.*2\.13\.0-dev\.0/);
+  }
+});
+
+test('llms.txt must carry one exact package version line when present', t => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-identity-'));
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+  writeValidStableFixture(fixture, { 'llms.txt': '# Archify\r\nVersion: 2.13.0\r\n' });
+  const valid = runCheck(fixture);
+  assert.equal(valid.status, 0, valid.stderr);
+  for (const content of ['# Archify', 'Version: 2.13.0-dev.0', 'Version: 2.13.0\nVersion: 2.12.0']) {
+    writeFile(fixture, 'llms.txt', content);
+    const result = runCheck(fixture);
+    assert.equal(result.status, 1, content);
+    assert.match(result.stderr, /llms\.txt.*Version: 2\.13\.0/);
   }
 });
 

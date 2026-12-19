@@ -198,6 +198,20 @@ if (hasSupportedVersion) {
     fail(`archify/package-lock.json must match ${version} at the root and packages[""].`);
   }
 
+  // Reduced checkouts can omit either public discovery file.
+  if (fs.existsSync(path.join(repoRoot, 'server.json'))) {
+    const server = readJson('server.json');
+    if (server?.version !== version || !Array.isArray(server.packages) || server.packages[0]?.version !== version) {
+      fail(`server.json must match ${version} at version and packages[0].version.`);
+    }
+  }
+  if (fs.existsSync(path.join(repoRoot, 'llms.txt'))) {
+    const markers = read('llms.txt').match(/^Version:.*$/gm) ?? [];
+    if (markers.length !== 1 || markers[0] !== `Version: ${version}`) {
+      fail(`llms.txt must declare exactly one "Version: ${version}" line.`);
+    }
+  }
+
   const skill = read('archify/SKILL.md');
   const versionField = skill.match(/^\s*version:[ \t]*(.*)$/m)?.[1].trim();
   const skillVersion = versionField?.match(/^"([^"]+)"$/)?.[1];

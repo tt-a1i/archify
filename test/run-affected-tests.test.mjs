@@ -72,11 +72,27 @@ test('a new Node suite runs the ownership check even when no production file cha
   assert.deepEqual(selectAffectedTests(browser.owners, browser.changedTests, available), ['test/browser-gate.test.mjs']);
 });
 
+test('MCP, discovery files and GitHub Action packaging select their focused contracts', () => {
+  const action = ['action-mirror-bundle', 'github-action'];
+  for (const [source, suites] of [
+    ['archify/mcp/server.mjs', ['mcp-server']],
+    ['docs/mcp.md', ['mcp-server']],
+    ['server.json', ['mcp-server', 'release-identity']],
+    ['llms.txt', ['llms-txt', 'release-identity']],
+    ['scripts/build-action-mirror.mjs', action],
+    ['integrations/github-action/action.yml', action],
+    ['integrations/github-action/MARKETPLACE.md', action],
+  ]) {
+    assert.deepEqual(affected(source), suites.map(name => `test/${name}.test.mjs`), source);
+  }
+});
+
 test('source changes select their cross-cutting consumers without unrelated suites', () => {
   for (const [source, names] of [
     ['viewer/export.js', ['excalidraw-export', 'generate-viewer', 'adaptive-reader-layout', 'joint-layout-contract',
       'preset-tryon', 'return-link', 'new-type-translations']],
-    ['archify/bin/cli/dispatch.mjs', ['start', 'excalidraw-export', 'update-notifier', 'validate-next-action']],
+    ['archify/bin/cli/dispatch.mjs', ['start', 'excalidraw-export', 'update-notifier', 'validate-next-action', 'mcp-server']],
+    ['archify/story/story-primitives.mjs', ['story-choreography', 'story-pptx']],
     ['archify/modules/code-analysis/bin/serve.mjs', ['start', 'github-action']],
     ['archify/renderers/shared/svg-bake.mjs', ['github-action', 'excalidraw-export']],
     ['archify/renderers/dataflow/dataflow-layout.mjs', ['endpoint-side-repair', 'vertical-extent-repair']],

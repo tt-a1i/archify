@@ -57,6 +57,29 @@ test('the local corpus replay tool selects only its own regression suite', () =>
   }
 });
 
+test('MCP, Story and Action inputs select only the gates they affect on dev PRs', () => {
+  const gates = ['compatibility', 'generated', 'browser', 'webm', 'package', 'windows', 'manifest', 'website'];
+  for (const [source, expected] of [
+    ['archify/mcp/server.mjs', ['compatibility', 'package']],
+    ['server.json', []],
+    ['docs/mcp.md', ['website']],
+    ['archify/story/story-primitives.mjs', ['compatibility', 'generated', 'browser', 'webm', 'package']],
+    ['scripts/build-action-mirror.mjs', []],
+    ['integrations/github-action/action.yml', []],
+    ['integrations/github-action/MARKETPLACE.md', []],
+  ]) {
+    const plan = devPr(source);
+    assert.equal(plan.scope, 'core', source);
+    assert.deepEqual(gates.filter(gate => plan[gate]), expected, source);
+  }
+  const mixed = devPr('archify/mcp/server.mjs', 'docs/mcp.md', 'integrations/github-action/action.yml');
+  assert.ok(mixed.package && mixed.website && mixed.compatibility);
+  for (const unknown of ['archify/mcp/other.mjs', 'archify/story/other.mjs', 'scripts/build-action-other.mjs',
+    'integrations/github-action/run.mjs', 'integrations/github-action/other.md', 'server.local.json']) {
+    assert.equal(devPr('server.json', unknown).scope, 'full', unknown);
+  }
+});
+
 test('shared renderer semantics keep renderer ownership and all shared gates', () => {
   const consumers = {
     'svg-semantics': ['settled-flow', 'drilldown-navigation', 'svg-bake', 'animation'],
@@ -215,6 +238,7 @@ test('Viewer CSS and template changes select embedded artifact freshness without
 test('media fixtures and Story inputs select the check that reads them', () => {
   for (const [source, profile] of [
     ['archify/story/story-container.js', 'story'],
+    ['archify/story/story-primitives.mjs', 'story'],
     ['archify/renderers/shared/svg-bake.mjs', 'story'],
     ['archify/schemas/story-choreography.schema.json', 'story'],
     ['examples/checkout-platform-delta.html', 'viewer'],
@@ -856,6 +880,7 @@ test('local affected checks use committed and dirty paths and reject ambiguous o
   fs.mkdirSync(path.join(root, 'test'));
   for (const name of [...tests.slice(0, -1), 'browser-gate', 'explainer-render']) writeSuite(name);
   fs.writeFileSync(fixture('unrelated'), 'throw new Error("unrelated suite ran");');
+  fs.writeFileSync(path.join(root, 'scripts', 'check-release-identity.mjs'), 'console.log("checked release identity");');
   fs.writeFileSync(path.join(root, 'scripts', 'run-browser-tests.mjs'), `
     import fs from 'node:fs';
     fs.writeFileSync(${JSON.stringify(browserReceipt)}, JSON.stringify(process.argv.slice(2)));
@@ -872,6 +897,13 @@ test('local affected checks use committed and dirty paths and reject ambiguous o
   const clean = local();
   assert.equal(clean.status, 1);
   assert.match(clean.stderr, /No changed files/);
+  for (const source of ['server.json', 'llms.txt']) {
+    fs.writeFileSync(path.join(root, source), 'changed identity');
+    const check = local();
+    assert.equal(check.status, 0, check.stderr);
+    assert.match(check.stdout, /checked release identity/, source);
+    fs.unlinkSync(path.join(root, source));
+  }
   assert.equal(local('--base=--help').status, 1);
   const ci = runner([], { CI_CHANGED_TESTS: '["test/committed.test.mjs"]' });
   assert.equal(ci.status, 0, ci.stderr);

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { channel } from 'node:diagnostics_channel';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   createMcpServer,
   prepareReceiptTarget,
@@ -15,7 +16,7 @@ import {
   startMcpServer,
   TOOL_DEFINITIONS,
 } from '../archify/mcp/server.mjs';
-import { runFast } from './helpers/cli.mjs';
+import { runFast, tmp } from './helpers/cli.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
@@ -27,6 +28,24 @@ function parseToolJson(result) {
   assert.ok(Array.isArray(result.content) && result.content.length === 1);
   assert.equal(result.content[0].type, 'text');
   return JSON.parse(result.content[0].text);
+}
+
+function validateRequest(id) {
+  return {
+    jsonrpc: '2.0', id, method: 'tools/call',
+    params: {
+      name: 'archify_validate',
+      arguments: { type: 'architecture', inputPath: path.join(examplesDir, 'web-app.architecture.json') },
+    },
+  };
+}
+
+function startTestServer(options) {
+  const input = new PassThrough();
+  const output = new PassThrough({ encoding: 'utf8' });
+  const done = startMcpServer({ input, output, ...options });
+  const replies = () => (output.read() ?? '').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
+  return { input, done, replies };
 }
 
 function startStdioClient(cwd = repoRoot) {
@@ -119,6 +138,24 @@ test('server.json matches the official MCP Registry 2025-12-11 schema contract',
     version: archifyPkg.version,
     transport: { type: 'stdio' },
   });
+});
+
+test('the MCP guide lists the tools advertised to clients', () => {
+  const guide = fs.readFileSync(path.join(repoRoot, 'docs/mcp.md'), 'utf8');
+  const names = [...guide.matchAll(/`(archify_\w+)`/g)].map(match => match[1]);
+  assert.deepEqual(new Set(names), new Set(TOOL_DEFINITIONS.map(tool => tool.name)));
+});
+
+test('the MCP entrypoint answers stdio requests when launched through a symlink', () => {
+  const link = path.join(tmp, 'archify-mcp.mjs');
+  fs.symlinkSync(path.join(repoRoot, 'archify/mcp/server.mjs'), link, 'file');
+  const result = spawnSync(process.execPath, [link], {
+    input: '{"jsonrpc":"2.0","id":1,"method":"ping"}\n', encoding: 'utf8', timeout: 10_000,
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.deepEqual(JSON.parse(result.stdout), { jsonrpc: '2.0', id: 1, result: {} });
 });
 
 test('archify mcp CLI help and invalid flag contracts', async () => {
@@ -329,6 +366,109 @@ test('receipt-only compare preserves structured diagnostics for invalid receipt 
   assert.ok(Array.isArray(body.diagnostics[0].supportedFixes) && body.diagnostics[0].supportedFixes.length > 0);
 });
 
+test('archify_render reports the completed HTML when the optional SVG export fails', async () => {
+  const server = createMcpServer({ cwd: tmp });
+  fs.mkdirSync(path.join(tmp, 'occupied.svg'));
+  const response = await server.handleMessage({
+    jsonrpc: '2.0', id: 1, method: 'tools/call',
+    params: {
+      name: 'archify_render',
+      arguments: {
+        type: 'architecture', inputPath: path.join(examplesDir, 'web-app.architecture.json'),
+        outputPath: 'partial.html', svgOutputPath: 'occupied.svg', theme: 'light',
+      },
+    },
+  });
+  assert.equal(response.result.isError, true);
+  const body = parseToolJson(response.result);
+  assert.equal(body.ok, false);
+  assert.equal(body.svgError.command, 'export-svg');
+  assert.equal(body.htmlWritten, true);
+  assert.equal(body.outputPath, path.join(tmp, 'partial.html'));
+  assert.ok(fs.readFileSync(body.outputPath, 'utf8').includes('<svg'));
+});
+
+test('startMcpServer rejects limits that disable protection or prevent progress', () => {
+  for (const [option, value] of [['timeoutMs', 0], ['timeoutMs', 2 ** 31], ['maxConcurrency', 0], ['maxLineBytes', Infinity]]) {
+    assert.throws(() => startTestServer({ [option]: value }), RangeError, option);
+  }
+});
+
+test('startMcpServer rejects an oversized line once before EOF and resumes at the next newline', async () => {
+  const ping = JSON.stringify({ jsonrpc: '2.0', id: 'é', method: 'ping' });
+  const maxLineBytes = Buffer.byteLength(ping);
+  const { input, done, replies } = startTestServer({ maxLineBytes });
+  input.write('é'.repeat(Math.floor(maxLineBytes / 2)));
+  input.write('é');
+  const oversized = replies();
+  input.write(`${ping}\n${ping} \n`);
+  input.end(ping);
+  await done;
+
+  assert.equal(oversized.length, 1);
+  assert.equal(oversized[0].id, null);
+  assert.equal(oversized[0].error.code, -32700);
+  assert.match(oversized[0].error.message, /exceed|too large/i);
+  assert.deepEqual(replies(), [oversized[0], { jsonrpc: '2.0', id: 'é', result: {} }]);
+});
+
+test('a hung CLI child times out, releases its slot and lets the server finish on EOF', async () => {
+  const preload = path.join(tmp, 'hung-cli.mjs');
+  fs.writeFileSync(preload, `
+    process.on('SIGTERM', () => {});
+    process.stdout.write('{"ok":true}');
+    await new Promise(resolve => setTimeout(resolve, 5_000));
+    process.exit(0);
+  `);
+  const { input, done, replies } = startTestServer({
+    env: { ...process.env, NODE_OPTIONS: `--import=${pathToFileURL(preload).href}` },
+    timeoutMs: 200, maxConcurrency: 1,
+  });
+  const invalid = validateRequest('next');
+  invalid.params.arguments.type = 'unknown';
+  input.end(JSON.stringify([validateRequest('slow'), invalid]));
+  await done;
+  const [batch] = replies();
+  assert.deepEqual(batch.map(entry => entry.id), ['slow', 'next']);
+  assert.equal(batch[0].result.isError, true);
+  assert.match(parseToolJson(batch[0].result).error, /timed out.*200/i);
+  assert.match(parseToolJson(batch[1].result).error, /type/);
+});
+
+test('one CLI concurrency cap covers batches and separate lines without delaying pings', async (t) => {
+  let active = 0;
+  let peak = 0;
+  let started = 0;
+  const children = channel('child_process');
+  const observe = ({ process: child }) => child.once('spawn', () => {
+    if (child.spawnargs[1] !== cliPath) return;
+    started += 1;
+    active += 1;
+    peak = Math.max(peak, active);
+    child.once('close', () => { active -= 1; });
+  });
+  children.subscribe(observe);
+  t.after(() => children.unsubscribe(observe));
+  const { input, done, replies } = startTestServer({ maxConcurrency: 2 });
+  const batch = [validateRequest(1), { jsonrpc: '2.0', method: 'notifications/initialized' },
+    validateRequest(2), validateRequest(3)];
+  input.end([batch, validateRequest(4), { jsonrpc: '2.0', id: 5, method: 'ping' }]
+    .map(message => JSON.stringify(message)).join('\n'));
+  await done;
+
+  assert.equal(started, 4);
+  assert.equal(peak, 2);
+  assert.equal(active, 0);
+  const responses = replies();
+  assert.equal(responses.length, 3);
+  assert.deepEqual(responses[0], { jsonrpc: '2.0', id: 5, result: {} });
+  const batchReply = responses.find(Array.isArray);
+  assert.deepEqual(batchReply.map(entry => entry.id), [1, 2, 3]);
+  for (const entry of [...batchReply, responses.find(entry => entry.id === 4)]) {
+    assert.equal(parseToolJson(entry.result).ok, true);
+  }
+});
+
 test('startMcpServer keeps stdout error listener until a failing write emits error', async () => {
   const input = new PassThrough();
   const stderr = new PassThrough();
@@ -488,6 +628,8 @@ test('MCP stdio E2E: initialize -> tools/list -> all tools -> graceful errors ->
   const compareBody = parseToolJson(compareRes.result);
   assert.equal(compareBody.ok, true);
   assert.equal(compareBody.command, 'compare');
+  assert.ok(compareBody.validation.checksPassed > 0);
+  assert.match(compareBody.artifact.sha256, /^[a-f0-9]{64}$/);
   assert.equal(fs.existsSync(path.join(scratch, 'architecture-delta.html')), false, 'compare without outputPath must not pollute cwd');
   assert.equal(fs.existsSync(path.join(scratch, 'architecture-delta.receipt.json')), false, 'compare without receiptPath must not pollute cwd');
 

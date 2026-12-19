@@ -51,9 +51,12 @@ const explainerPresentation = /^archify\/explainer\/(?:browser-check\.mjs|diagra
 const dshDocs = new Set([
   'integrations/deepseek-harness/README.md', 'integrations/deepseek-harness/test/docs-contract.test.mjs',
 ]);
+const actionMirrorInputs = new Set([
+  'scripts/build-action-mirror.mjs', 'integrations/github-action/action.yml', 'integrations/github-action/MARKETPLACE.md',
+]);
 const gates = ['generated', 'browser', 'webm', 'package', 'windows', 'manifest', 'website'];
 const storyPresentationFiles = new Set([
-  'component-stage.mjs', 'story-svg.mjs', 'svg-bake.mjs', 'story-stage-html.mjs', 'story-plan.mjs',
+  'component-stage.mjs', 'story-primitives.mjs', 'story-svg.mjs', 'svg-bake.mjs', 'story-stage-html.mjs', 'story-plan.mjs',
   'story.js', 'story.css', 'story-attachment.js', 'story-attachment.css', 'story-audio.js',
   'story-container.js', 'story-export.js', 'story-stage-runtime.js', 'native-motion.js',
 ]);
@@ -131,21 +134,24 @@ export function classifyPaths(paths, onFullPath) {
     if (/^README(?:_EN|_ZH|_JA|_KO)?\.md$/.test(name)) { own('readme'); continue; }
     if (name === 'CHANGELOG.md') { own('changelog'); continue; }
     if (dshDocs.has(name)) { own('dsh-docs'); continue; }
+    if (actionMirrorInputs.has(name)) { own('github-action'); continue; }
     if (name === 'CONTRIBUTING.md') { own('policy'); own('compatibility-gate'); own('release-docs'); continue; }
     if (name === '.agents/skills/archify-review/SKILL.md') { own('review-skill'); continue; }
     if (/^\.claude-plugin\/(?:plugin|marketplace)\.json$/.test(name)) { own('plugin-manifest'); continue; }
     if (name === '.coderabbit.yaml' || name === '.github/PULL_REQUEST_TEMPLATE.md' ||
         /^(REVIEWING|AGENTS|CLAUDE|CODE_OF_CONDUCT|SECURITY|SECURITY_MODEL)\.md$/.test(name)) { own('policy'); continue; }
     if (/^journal\/geo-[^/]+\/[^/]+\.md$/.test(name)) continue;
-    if (name === 'llms.txt') {
-      own('llms');
-      plan.website = true;
+    if (name === 'llms.txt' || name === 'server.json') {
+      own(name === 'llms.txt' ? 'llms' : 'mcp');
+      own('release-identity');
+      if (name === 'llms.txt') plan.website = true;
       continue;
     }
     if (/^docs\/assets\/community\/[^/]+\.(png|svg)$/.test(name)) { own('readme-assets'); continue; }
     if (/^docs\/evidence\//.test(name)) { own('policy'); continue; }
     if (/^(website\/|docs\/)/.test(name)) {
       plan.website = true;
+      if (name === 'docs/mcp.md') own('mcp');
       if (/^docs\/gallery\//.test(name)) own('site');
       if (/^docs\/skill-updates\//.test(name)) plan.manifest = true;
       if (name === 'docs/cases/explainer/p99-tail-latency.archify.md') own('explainer-privacy');
@@ -171,6 +177,9 @@ export function classifyPaths(paths, onFullPath) {
       own('explainer');
       plan.browser = plan.package = true;
       continue;
+    }
+    if (name === 'archify/mcp/server.mjs') {
+      own('mcp'); plan.package = true; continue;
     }
     if (name === dispatch || name === maintenance) {
       own(name === dispatch ? 'cli' : 'maintenance');
@@ -305,7 +314,7 @@ export function classifyPaths(paths, onFullPath) {
   plan.compatibility = plan.codeAnalysis || (plan.scope !== 'docs' && paths.some(name =>
     name === 'test/core-smoke.test.mjs' ||
     !(name === 'scripts/package-archive.mjs' || name === 'scripts/replay-corpus.mjs' || rootTest.test(name) || /^(website\/|docs\/|journal\/geo-)/.test(name) ||
-      name === 'llms.txt' || /^[^/]+\.md$/.test(name))));
+      name === 'llms.txt' || name === 'server.json' || actionMirrorInputs.has(name) || /^[^/]+\.md$/.test(name))));
   return plan;
 }
 

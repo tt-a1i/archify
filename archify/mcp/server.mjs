@@ -16,6 +16,7 @@ import {
 } from '../renderers/shared/atomic-output.mjs';
 import { ALL_DIAGRAM_TYPES, NATIVE_DIAGRAM_TYPES } from '../renderers/shared/diagram-types.mjs';
 import { resolveOutputPath } from '../renderers/shared/output-path.mjs';
+import { sameEntry } from '../renderers/shared/path-semantics.mjs';
 import { BAKE_PRESETS, BAKE_THEMES } from '../renderers/shared/svg-bake.mjs';
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
@@ -405,14 +406,16 @@ function resolveJsonInput({ inputPath, inlineValue, pathField, inlineField, temp
   return writeInlineJson(tempDir, tempFilename, inlineValue, inlineField);
 }
 
-function runArchifyCli(args, { cwd, env } = {}) {
+function runArchifyCli(args, { cwd, env, timeoutMs }) {
   return new Promise((resolve) => {
     execFile(
       process.execPath,
       [cliPath, ...args],
       {
         cwd,
-        env: env ?? process.env,
+        env,
+        timeout: timeoutMs,
+        killSignal: 'SIGKILL',
         maxBuffer: DEFAULT_MAX_BUFFER,
         encoding: 'utf8',
         windowsHide: true,
@@ -420,6 +423,11 @@ function runArchifyCli(args, { cwd, env } = {}) {
       (error, stdout = '', stderr = '') => {
         if (!error) {
           resolve({ status: 0, stdout, stderr });
+          return;
+        }
+        if (error.killed) {
+          // Partial stdout can look like a successful receipt. Never return it on timeout.
+          resolve({ status: 1, stdout: '', stderr: `Archify CLI timed out after ${timeoutMs} ms.` });
           return;
         }
         const status = typeof error.code === 'number' ? error.code : 1;
@@ -528,7 +536,7 @@ function appendCommonFlags(cliArgs, { quality, repoRoot }, cwd) {
 }
 
 const TOOL_HANDLERS = {
-  async archify_validate(rawArgs, { cwd, env }) {
+  async archify_validate(rawArgs, { cwd, runCli }) {
     const args = requireObject(rawArgs);
     rejectUnknownKeys(args, ['type', 'inputPath', 'diagram', 'withLayout', 'quality', 'repoRoot'], 'archify_validate');
     const type = requireEnum(args.type, ALL_DIAGRAM_TYPES, 'type');
@@ -549,12 +557,12 @@ const TOOL_HANDLERS = {
       const cliArgs = ['validate', type, inputFile, '--json'];
       if (withLayout) cliArgs.push('--with-layout');
       appendCommonFlags(cliArgs, args, cwd);
-      const result = await runArchifyCli(cliArgs, { cwd, env });
+      const result = await runCli(cliArgs);
       return cliOutcomeToToolResult(result, { fallbackOk: { command: 'validate', type } });
     });
   },
 
-  async archify_render(rawArgs, { cwd, env }) {
+  async archify_render(rawArgs, { cwd, runCli }) {
     const args = requireObject(rawArgs);
     rejectUnknownKeys(
       args,
@@ -584,7 +592,7 @@ const TOOL_HANDLERS = {
       });
       const renderArgs = ['render', type, inputFile, outputPath];
       appendCommonFlags(renderArgs, args, cwd);
-      const renderResult = await runArchifyCli(renderArgs, { cwd, env });
+      const renderResult = await runCli(renderArgs);
       if (renderResult.status !== 0) {
         return cliOutcomeToToolResult(renderResult);
       }
@@ -604,12 +612,13 @@ const TOOL_HANDLERS = {
         if (preset !== undefined) svgArgs.push('--preset', preset);
         if (animateFlow) svgArgs.push('--animate-flow');
         appendCommonFlags(svgArgs, args, cwd);
-        const svgResult = await runArchifyCli(svgArgs, { cwd, env });
+        const svgResult = await runCli(svgArgs);
         const svgParsed = parseJsonOrText(svgResult.stdout);
         if (svgResult.status !== 0) {
           return toolResult({
             ...response,
             ok: false,
+            htmlWritten: true,
             svgError: svgParsed ?? (svgResult.stderr.trim() || svgResult.error || `export-svg exited with status ${svgResult.status}.`),
           }, { isError: true });
         }
@@ -620,7 +629,7 @@ const TOOL_HANDLERS = {
     });
   },
 
-  async archify_export_excalidraw(rawArgs, { cwd, env }) {
+  async archify_export_excalidraw(rawArgs, { cwd, runCli }) {
     const args = requireObject(rawArgs);
     rejectUnknownKeys(
       args,
@@ -653,12 +662,12 @@ const TOOL_HANDLERS = {
       if (preset !== undefined) cliArgs.push('--preset', preset);
       if (style !== undefined) cliArgs.push('--style', style);
       appendCommonFlags(cliArgs, args, cwd);
-      const result = await runArchifyCli(cliArgs, { cwd, env });
+      const result = await runCli(cliArgs);
       return cliOutcomeToToolResult(result, { fallbackOk: { command: 'export-excalidraw', outputPath } });
     });
   },
 
-  async archify_code_analysis(rawArgs, { cwd, env }) {
+  async archify_code_analysis(rawArgs, { cwd, runCli }) {
     const args = requireObject(rawArgs);
     rejectUnknownKeys(
       args,
@@ -688,11 +697,11 @@ const TOOL_HANDLERS = {
     if (args.configPath !== undefined) cliArgs.push('--config', resolvePath(args.configPath, 'configPath', cwd));
     if (args.outDir !== undefined) cliArgs.push('--out', resolvePath(args.outDir, 'outDir', cwd));
 
-    const result = await runArchifyCli(cliArgs, { cwd, env });
+    const result = await runCli(cliArgs);
     return cliOutcomeToToolResult(result, { fallbackOk: { command: 'code-analysis', repoPath } });
   },
 
-  async archify_story_pptx(rawArgs, { cwd, env }) {
+  async archify_story_pptx(rawArgs, { cwd, runCli }) {
     const args = requireObject(rawArgs);
     rejectUnknownKeys(
       args,
@@ -721,12 +730,12 @@ const TOOL_HANDLERS = {
       if (theme !== undefined) cliArgs.push('--theme', theme);
       if (preset !== undefined) cliArgs.push('--preset', preset);
       if (args.repoRoot !== undefined) cliArgs.push('--repo-root', resolvePath(args.repoRoot, 'repoRoot', cwd));
-      const result = await runArchifyCli(cliArgs, { cwd, env });
+      const result = await runCli(cliArgs);
       return cliOutcomeToToolResult(result, { fallbackOk: { command: 'story', action: 'pptx', outputPath } });
     });
   },
 
-  async archify_compare(rawArgs, { cwd, env }) {
+  async archify_compare(rawArgs, { cwd, runCli }) {
     const args = requireObject(rawArgs);
     rejectUnknownKeys(
       args,
@@ -759,21 +768,16 @@ const TOOL_HANDLERS = {
       const receiptTarget = receiptOnly
         ? prepareReceiptTarget(receiptPath, [baseFile, headFile], cwd)
         : undefined;
+      // The CLI always validates and writes the pair, defaulting the receipt beside the HTML.
       const targetOutput = outputPath ?? path.join(tempDir, 'architecture-delta.html');
-      const stagedReceiptPath = receiptOnly ? path.join(tempDir, 'architecture-delta.receipt.json') : undefined;
+      const targetReceipt = receiptOnly ? path.join(tempDir, 'architecture-delta.receipt.json') : receiptPath;
       const cliArgs = ['compare', 'architecture', baseFile, headFile, targetOutput];
-      if (receiptOnly) {
-        cliArgs.push('--receipt', stagedReceiptPath);
-      } else if (receiptPath !== undefined) {
-        cliArgs.push('--receipt', receiptPath);
-      } else if (outputPath === undefined) {
-        cliArgs.push('--receipt', path.join(tempDir, 'architecture-delta.receipt.json'));
-      }
+      if (targetReceipt) cliArgs.push('--receipt', targetReceipt);
       cliArgs.push('--json');
       appendCommonFlags(cliArgs, args, cwd);
-      const result = await runArchifyCli(cliArgs, { cwd, env });
+      const result = await runCli(cliArgs);
       if (result.status === 0 && receiptOnly) {
-        const publishedReceipt = publishStagedReceipt(stagedReceiptPath, receiptTarget);
+        const publishedReceipt = publishStagedReceipt(targetReceipt, receiptTarget);
         const parsed = parseJsonOrText(result.stdout);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
           return toolResult({ ...parsed, receiptPath: publishedReceipt });
@@ -814,12 +818,40 @@ function jsonRpcResult(id, result) {
   return { jsonrpc: '2.0', id, result };
 }
 
+function checkLimit(name, value, max = Number.MAX_SAFE_INTEGER) {
+  if (!Number.isSafeInteger(value) || value < 1 || value > max) {
+    throw new RangeError(`${name} must be an integer between 1 and ${max}.`);
+  }
+}
+
 export function createMcpServer({
   cwd = process.cwd(),
   env = process.env,
   name = SERVER_NAME,
   version = SERVER_VERSION,
+  timeoutMs = 120_000,
+  maxConcurrency = 4,
 } = {}) {
+  checkLimit('timeoutMs', timeoutMs, 2 ** 31 - 1);
+  checkLimit('maxConcurrency', maxConcurrency);
+  const context = { cwd, runCli: args => runArchifyCli(args, { cwd, env, timeoutMs }) };
+  const waiting = [];
+  let active = 0;
+
+  // Each tool runs at most one child at a time. Queue before creating temporary
+  // inputs and share the slots across batches and independent stdio requests.
+  async function callTool(handler, args) {
+    if (active < maxConcurrency) active += 1;
+    else await new Promise(resolve => waiting.push(resolve));
+    try {
+      return await handler(args, context);
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active -= 1;
+    }
+  }
+
   async function handleSingleMessage(message) {
     if (!isPlainObject(message) || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
       return jsonRpcError(isPlainObject(message) ? message.id : null, -32600, 'Invalid Request');
@@ -864,7 +896,7 @@ export function createMcpServer({
           return jsonRpcError(id, -32602, `Unknown tool: ${params.name}`);
         }
         try {
-          const result = await TOOL_HANDLERS[params.name](params.arguments ?? {}, { cwd, env });
+          const result = await callTool(TOOL_HANDLERS[params.name], params.arguments ?? {});
           return jsonRpcResult(id, result);
         } catch (error) {
           if (error instanceof ToolInputError) {
@@ -907,12 +939,17 @@ export function startMcpServer({
   input = process.stdin,
   output = process.stdout,
   errorOutput = process.stderr,
-  cwd = process.cwd(),
-  env = process.env,
+  cwd,
+  env,
+  timeoutMs,
+  maxConcurrency,
+  maxLineBytes = 16 * 1024 * 1024,
 } = {}) {
-  const server = createMcpServer({ cwd, env });
+  checkLimit('maxLineBytes', maxLineBytes);
+  const server = createMcpServer({ cwd, env, timeoutMs, maxConcurrency });
   const decoder = new StringDecoder('utf8');
   let buffer = '';
+  let lineBytes = 0;
   let closed = false;
   let ended = false;
   let settled = false;
@@ -984,25 +1021,38 @@ export function startMcpServer({
       });
   };
 
+  const finishLine = () => {
+    const tail = decoder.end();
+    if (buffer !== null) dispatchLine(buffer + tail);
+    buffer = '';
+    lineBytes = 0;
+  };
+
   const onData = (chunk) => {
-    buffer += typeof chunk === 'string' ? chunk : decoder.write(chunk);
-    let newlineIndex = buffer.indexOf('\n');
-    while (newlineIndex !== -1) {
-      const line = buffer.slice(0, newlineIndex);
-      buffer = buffer.slice(newlineIndex + 1);
-      dispatchLine(line);
-      newlineIndex = buffer.indexOf('\n');
+    const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    let start = 0;
+    while (start < bytes.length) {
+      const newline = bytes.indexOf(0x0a, start);
+      const end = newline === -1 ? bytes.length : newline;
+      if (buffer !== null) {
+        lineBytes += end - start;
+        if (lineBytes > maxLineBytes) {
+          // Drop the entire frame, including any later chunks up to its newline.
+          buffer = null;
+          writeMessage(jsonRpcError(null, -32700, `Input line exceeds ${maxLineBytes} bytes.`));
+        } else {
+          buffer += decoder.write(bytes.subarray(start, end));
+        }
+      }
+      if (newline === -1) break;
+      finishLine();
+      start = newline + 1;
     }
   };
 
   const onEnd = () => {
     ended = true;
-    buffer += decoder.end();
-    if (buffer.trim()) {
-      const remaining = buffer;
-      buffer = '';
-      dispatchLine(remaining);
-    }
+    finishLine();
     maybeFinish();
   };
 
@@ -1055,6 +1105,6 @@ export function startMcpServer({
   });
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)).status === 'match') {
   await startMcpServer();
 }
