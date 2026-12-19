@@ -1,7 +1,7 @@
 import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
 import { parseRepositoryRemote } from '../renderers/shared/repository-location.mjs';
 import { hasNonFiniteSvgNumber, isNumericSvgAttribute } from '../renderers/shared/svg-tags.mjs';
-import { parse } from '../story/vendor/html-parser.mjs';
+import { parse } from '../shared/vendor/html-parser.mjs';
 import { rectsOverlap } from '../renderers/shared/geometry.mjs';
 
 const COMPARATOR_VERSION = 1;

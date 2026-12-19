@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { parse } from '../../story/vendor/html-parser.mjs';
-import { writeStoryOutput } from '../../story/output.mjs';
+import { parse } from '../../shared/vendor/html-parser.mjs';
+import { writeStoryOutput } from './svg-output.mjs';
 import { withoutCardMessage, withoutCardRepairs } from './diagnostics.mjs';
 import { resolveOutputPath } from './output-path.mjs';
 import { createOwnedTempDirectory } from './owned-temp-directory.mjs';

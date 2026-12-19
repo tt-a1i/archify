@@ -51,8 +51,9 @@ const EXTRA_FILES = [
   localeManifest,
   'archify/assets/template.html',
   'archify/assets/JetBrainsMono-OFL.txt',
-  'archify/story/vendor/parse5-LICENSE.txt',
-  'archify/story/vendor/entities-LICENSE.txt',
+  'archify/shared/vendor/README.md',
+  'archify/shared/vendor/parse5-LICENSE.txt',
+  'archify/shared/vendor/entities-LICENSE.txt',
   `${analysis}/LICENSE`,
   `${analysis}/NOTICE`,
   `${analysis}/package.json`,
@@ -67,12 +68,11 @@ const EXTRA_FILES = [
     .map(name => `${analysis}/overlay/client/${name}`),
 ];
 
-const SHARED_PATHS = new Map([
-  ['archify/pr/markdown.mjs', 'archify/shared/markdown.mjs'],
-  ['archify/explainer/check.mjs', 'archify/shared/diagram-markup.mjs'],
-  ['archify/story/output.mjs', 'archify/shared/svg-output.mjs'],
-  ...['html-parser.mjs', 'parse5-LICENSE.txt', 'entities-LICENSE.txt']
-    .map(name => [`archify/story/vendor/${name}`, `archify/shared/vendor/${name}`]),
+// These complete modules are authored against their installed paths. Resolve
+// their imports from the destination, just like every other runtime module.
+const MIRROR_MODULES = new Map([
+  ['archify/renderers/shared/check-html.mjs', 'integrations/github-action/mirror/check-html.mjs'],
+  ['archify/renderers/shared/generated-validators.mjs', 'integrations/github-action/mirror/generated-validators.mjs'],
 ]);
 
 const STRIPPED_MANIFESTS = new Set([
@@ -171,7 +171,7 @@ function parseModule(rel, source) {
   return file;
 }
 
-// These multi-purpose modules also own unrelated commands, UI and schemas.
+// These multi-purpose modules also own unrelated commands and UI.
 // Follow local declarations from just the bindings we use, retaining their
 // original bytes and order. Conservatively count every identifier as a use.
 function selectDeclarations(rel, source, names) {
@@ -204,10 +204,6 @@ function selectDeclarations(rel, source, names) {
       const { name, namedBindings } = stmt.importClause;
       return wanted.has(name?.text) || wanted.has(namedBindings?.name?.text)
         || namedBindings?.elements?.some(binding => wanted.has(binding.name.text));
-    }
-    // Ajv attaches evaluation metadata to each generated validator.
-    if (ts.isExpressionStatement(stmt) && stmt.expression.left?.name?.text === 'evaluated') {
-      return wanted.has(stmt.expression.left.expression.text);
     }
     return selected.has(stmt);
   }).map(stmt => stmt.getText(file)).join('\n') + '\n';
@@ -273,14 +269,6 @@ function actionSource(rel, source) {
       return restrictFeatures(rel, selectDeclarations(rel, source, ['commandExport']), {
         disabled: ['excalidraw'], omit: ['prepareExplainerInput'],
       }) + 'export { commandExport };\n';
-    case 'archify/pr/markdown.mjs':
-      return selectDeclarations(rel, source, ['sha256', 'escapeHtml', 'renderImage']);
-    case 'archify/renderers/shared/generated-validators.mjs':
-      return selectDeclarations(rel, source, ['architecture']);
-    case 'archify/explainer/check.mjs':
-      return selectDeclarations(rel, source, ['decodeHtmlAttr', 'decodeHtmlText', 'findExplainerMarkup', 'scanDomDiagramMarkup']);
-    case 'archify/scripts/check-render-output.mjs':
-      return restrictFeatures(rel, source, { omit: ['checkExplainerHtml'], reject: ['markup'] });
     case `${analysis}/bin/serve.mjs`:
       return selectDeclarations(rel, source, ['prepareAnalysisSession', 'runSessionAnalysis']);
     case `${analysis}/lib/analysis.mjs`:
@@ -342,24 +330,15 @@ function assertNotSymlinkInsideRoot(repoRoot, absPath, relLabel) {
 function traceModule(rel, source, pending) {
   const file = parseModule(rel, source);
   const dir = path.posix.dirname(rel);
-  // Visit in reverse order so relocating an import never shifts a later span.
-  for (const stmt of [...file.statements].reverse()) {
+  for (const stmt of file.statements) {
     if (!ts.isImportDeclaration(stmt) && !ts.isExportDeclaration(stmt)) continue;
     const specifier = stmt.moduleSpecifier;
     if (!specifier || isBuiltin(specifier.text)) continue;
     if (!/^\.{1,2}\//.test(specifier.text)) {
       throw new Error(`Unexpected external import "${specifier.text}" in ${rel}`);
     }
-    const target = path.posix.join(dir, specifier.text);
-    pending.add(target);
-    if (SHARED_PATHS.has(target)) {
-      const from = path.posix.dirname(SHARED_PATHS.get(rel) || rel);
-      const specifierPath = path.posix.relative(from, SHARED_PATHS.get(target));
-      const replacement = /^\.{1,2}\//.test(specifierPath) ? specifierPath : `./${specifierPath}`;
-      source = source.slice(0, specifier.getStart(file) + 1) + replacement + source.slice(specifier.end - 1);
-    }
+    pending.add(path.posix.join(dir, specifier.text));
   }
-  return Buffer.from(source);
 }
 
 function collectRuntimeFiles(repoRoot, trackedFiles) {
@@ -378,14 +357,16 @@ function collectRuntimeFiles(repoRoot, trackedFiles) {
 
   const files = new Map();
   for (const rel of pending) {
-    const abs = path.join(repoRoot, rel);
-    const stat = assertNotSymlinkInsideRoot(repoRoot, abs, rel);
-    if (!stat.isFile() || isExcludedRelative(rel) || !trackedFiles.has(rel)) {
-      throw new Error(`Expected a tracked action runtime file: ${rel}`);
+    const source = MIRROR_MODULES.get(rel) ?? rel;
+    const abs = path.join(repoRoot, source);
+    const stat = assertNotSymlinkInsideRoot(repoRoot, abs, source);
+    if (!stat.isFile() || isExcludedRelative(source) || !trackedFiles.has(source)) {
+      throw new Error(`Expected a tracked action runtime file: ${source}`);
     }
     let data = fs.readFileSync(abs);
     if (rel.endsWith('.mjs')) {
-      data = traceModule(rel, actionSource(rel, data.toString('utf8')), pending);
+      data = Buffer.from(actionSource(rel, data.toString('utf8')));
+      traceModule(rel, data.toString('utf8'), pending);
     } else if (STRIPPED_MANIFESTS.has(rel)) {
       data = cleanManifest(data);
     } else if (rel === localeManifest) {
@@ -394,10 +375,8 @@ function collectRuntimeFiles(repoRoot, trackedFiles) {
         pending.add(`archify/locales/${file}`);
       }
     }
-    const dest = SHARED_PATHS.get(rel) || rel;
-    if (files.has(dest)) throw new Error(`Duplicate mirror path: ${dest}`);
     const isExecutable = (stat.mode & 0o111) !== 0 && data.subarray(0, 2).toString('utf8') === '#!';
-    files.set(dest, { data, mode: isExecutable ? 0o755 : 0o644 });
+    files.set(rel, { data, mode: isExecutable ? 0o755 : 0o644 });
   }
   return files;
 }

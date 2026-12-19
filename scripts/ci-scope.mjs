@@ -368,7 +368,7 @@ const windowsInputs = [
   /^\.github\/(?:workflows\/(?:ci|nightly|release)\.yml|actions\/setup-pnpm\/)/,
   /^scripts\/(?:ci-scope|run-tests|run-affected-tests|test-runner-options)\.mjs$/,
   /^archify\/modules\/code-analysis\/(?:extract\/(?:java|kotlin)\/|bin\/task\.|lib\/task(?:-command)?\.|test\/(?:java-|task-command))/,
-  /^archify\/(?:bin\/(?:archify|cli\/(?:runtime|maintenance-commands))\.mjs|story\/(?:output|cli|tool)\.mjs|scripts\/check-update\.mjs)/,
+  /^archify\/(?:bin\/(?:archify|cli\/(?:runtime|maintenance-commands))\.mjs|story\/(?:output|cli|tool)\.mjs|renderers\/shared\/svg-output\.mjs|scripts\/check-update\.mjs)/,
   /(?:^|[-/])(?:windows|shell)(?:[-./]|$)|\.(?:cmd|ps1|bat|sh|java)$/,
   javaBindingBenchmark,
 ];

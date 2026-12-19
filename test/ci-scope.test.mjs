@@ -1213,6 +1213,7 @@ test('dev PRs decide Node, native package, Windows and Cloudflare runners indepe
     }
   }
   for (const path of ['archify/modules/code-analysis/extract/java/SourceBindings.java', 'benchmarks/java-binding-probe/compare.mjs',
+    'archify/renderers/shared/svg-output.mjs',
     'archify/modules/code-analysis/test/task-command-shell.test.mjs', 'archify/modules/code-analysis/lib/task-command.mjs',
     'scripts/ci-scope.mjs', '.github/workflows/ci.yml', '.github/workflows/nightly.yml', '.github/workflows/release.yml']) {
     assert.equal(devPr(path).windows, true, path);

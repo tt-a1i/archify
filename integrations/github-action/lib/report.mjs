@@ -1,5 +1,5 @@
 import { architectureDeltaChangeRows } from '../../../archify/delta/architecture-delta.mjs';
-import { escapeHtml, renderImage } from '../../../archify/pr/markdown.mjs';
+import { escapeHtml, renderImage } from '../../../archify/shared/markdown.mjs';
 
 // Even inside a Markdown table or an HTML details block, authored strings
 // must not produce links, mentions, raw HTML, or additional table rows.

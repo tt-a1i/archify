@@ -1,5 +1,5 @@
 import { parseStylesheet } from './svg-bake.mjs';
-import { parse } from './vendor/html-parser.mjs';
+import { parse } from '../shared/vendor/html-parser.mjs';
 import { cardLineLayout, fitCardText } from '../renderers/shared/text-fit.mjs';
 
 function tagAttributes(tag) {

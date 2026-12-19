@@ -8,7 +8,7 @@ import {compileBrief,draftBrief,nativeMotions,openingModes,MAX_BRIEF_EXCERPT_LIN
 import {excerptTokenSpans} from './code-highlight.mjs';
 import {resolveOutputPath} from '../renderers/shared/output-path.mjs';
 import {writeStoryOutput,rollbackStoryOutput} from './output.mjs';
-import {parse,serializeOuter} from './vendor/html-parser.mjs';
+import {parse,serializeOuter} from '../shared/vendor/html-parser.mjs';
 import {erCardinality,memberRows} from './component-stage.mjs';
 import {attachStory} from './story-attachment.mjs';
 import {NATIVE_DIAGRAM_TYPES} from '../renderers/shared/diagram-types.mjs';

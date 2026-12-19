@@ -9,6 +9,7 @@
 # Deterministic build outputs committed for zero-install and release verification.
 /archify/assets/template.html linguist-generated=true
 /archify/renderers/shared/generated-brand-marks.mjs linguist-generated=true
+/archify/renderers/shared/generated-architecture.mjs linguist-generated=true
 /archify/renderers/shared/generated-validators.mjs linguist-generated=true
 /archify/modules/code-analysis/extract/py/analyze.mjs linguist-generated=true
 /archify/modules/code-analysis/vendor/*.cjs linguist-generated=true

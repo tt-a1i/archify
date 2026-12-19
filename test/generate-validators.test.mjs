@@ -136,21 +136,25 @@ test('validator freshness check accepts CRLF checkouts', () => {
       path.join(scratch, 'scripts', 'generate-validators.mjs'),
     );
 
-    const validator = fs.readFileSync(
-      path.join(skillRoot, 'renderers', 'shared', 'generated-validators.mjs'),
-      'utf8',
-    );
-    fs.writeFileSync(
-      path.join(scratch, 'renderers', 'shared', 'generated-validators.mjs'),
-      validator.replace(/\r\n?|\n/g, '\r\n'),
-    );
+    for (const name of ['generated-architecture.mjs', 'generated-validators.mjs']) {
+      const validator = fs.readFileSync(path.join(skillRoot, 'renderers', 'shared', name), 'utf8');
+      fs.writeFileSync(
+        path.join(scratch, 'renderers', 'shared', name),
+        validator.replace(/\r\n?|\n/g, '\r\n'),
+      );
+    }
 
-    const result = spawnSync(process.execPath, [
+    const check = () => spawnSync(process.execPath, [
       path.join(scratch, 'scripts', 'generate-validators.mjs'),
       '--check',
     ], { encoding: 'utf8' });
-
+    const result = check();
     assert.equal(result.status, 0, result.stderr);
+
+    fs.appendFileSync(path.join(scratch, 'renderers', 'shared', 'generated-architecture.mjs'), '// stale');
+    const stale = check();
+    assert.equal(stale.status, 1);
+    assert.match(stale.stderr, /generated-architecture\.mjs is stale/);
   } finally {
     fs.rmSync(scratch, { recursive: true, force: true });
   }

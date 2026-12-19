@@ -13,6 +13,7 @@ const productionSourceRoots = [
   'archify/recipes',
   'archify/renderers/shared',
   'archify/scripts',
+  'archify/shared',
   'integrations/deepseek-harness/lib',
   'integrations/deepseek-harness/scripts',
   'scripts',
@@ -209,6 +210,7 @@ test('renderer caller scope protects IO/path modules while excluding pure layout
   );
   assert.ok(protectedCallers.includes('archify/renderers/architecture/render-architecture.mjs'));
   assert.ok(protectedCallers.includes('archify/renderers/shared/output-path.mjs'));
+  assert.ok(protectedCallers.includes('archify/shared/diagram-markup.mjs'));
 });
 
 test('production callers do not implement native path identity or containment with strings', () => {

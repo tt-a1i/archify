@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { isBuiltin } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 import ts from '../archify/modules/code-analysis/vendor/typescript.cjs';
 import { assertCamoSafeSvg } from '../archify/renderers/shared/svg-bake.mjs';
@@ -129,7 +129,7 @@ function runMirrorAction(mirrorDir, workspaceDir, env = {}, args = [], expectedS
   return { ...result, values, receipt, markdown: fs.readFileSync(summary, 'utf8').trimEnd() };
 }
 
-test('action mirror is deterministic, minimal, and has valid Marketplace root metadata', t => {
+test('action mirror is deterministic, minimal, and has valid Marketplace root metadata', async t => {
   const mirrorA = makeTempDir(t, 'archify-mirror-a-');
   const mirrorB = makeTempDir(t, 'archify-mirror-b-');
 
@@ -190,11 +190,18 @@ test('action mirror is deterministic, minimal, and has valid Marketplace root me
   const mainEntry = path.join(mirrorA, ...match[1].split('/'));
   assert.ok(fs.existsSync(mainEntry) && fs.statSync(mainEntry).isFile(), `Missing entrypoint: ${match[1]}`);
 
-  // Only the shared Markdown helper moves out of the PR pack.
+  // The integration imports the same shared helpers in both distributions.
   for (const rel of ['run.mjs', 'lib/engines.mjs', 'lib/github.mjs', 'lib/inputs.mjs', 'lib/report.mjs', 'lib/snapshots.mjs']) {
     const source = fs.readFileSync(path.join(repoRoot, 'integrations', 'github-action', rel), 'utf8');
     const mirrored = fs.readFileSync(path.join(mirrorA, 'integrations', 'github-action', rel), 'utf8');
-    assert.equal(mirrored, source.replace('archify/pr/markdown.mjs', 'archify/shared/markdown.mjs'), rel);
+    assert.equal(mirrored, source, rel);
+  }
+
+  // Both stages require the reviewed checker entrypoint before importing it.
+  const stages = await import(pathToFileURL(path.join(mirrorA, 'archify/renderers/shared/artifact-stages.mjs')));
+  const renderer = path.join(mirrorA, 'archify/renderers/architecture/render-architecture.mjs');
+  for (const stage of [stages.checkerPath, renderer]) {
+    assert.ok(stages.canInlineStage(stage, {}), stage);
   }
 
   // Required Marketplace README & license compliance files.
@@ -203,7 +210,7 @@ test('action mirror is deterministic, minimal, and has valid Marketplace root me
   assert.ok(readme.includes('https://github.com/tt-a1i/archify'));
   for (const legal of [
     'LICENSE', 'LICENSE-MIT', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'archify/assets/JetBrainsMono-OFL.txt',
-    'archify/shared/vendor/parse5-LICENSE.txt', 'archify/shared/vendor/entities-LICENSE.txt',
+    'archify/shared/vendor/README.md', 'archify/shared/vendor/parse5-LICENSE.txt', 'archify/shared/vendor/entities-LICENSE.txt',
     'archify/modules/code-analysis/vendor/LICENSES.txt', 'archify/modules/code-analysis/extract/py/upstream/LICENSE.txt',
   ]) {
     assert.ok(fs.existsSync(path.join(mirrorA, ...legal.split('/'))), `Missing ${legal}`);
@@ -334,7 +341,9 @@ test('packager skips untracked files and rejects symlinks and missing runtime de
     stdio: 'pipe',
     env: baseEnv,
   });
-  execFileSync('git', ['-C', cloneDir, 'checkout', '--quiet', 'HEAD'], {
+  // Exercise the staged layout during a move, even before the first commit.
+  const tree = execFileSync('git', ['write-tree'], { cwd: repoRoot, encoding: 'utf8', env: baseEnv }).trim();
+  execFileSync('git', ['-C', cloneDir, 'read-tree', '--reset', '-u', tree], {
     stdio: 'pipe',
     env: baseEnv,
   });
@@ -378,6 +387,8 @@ test('packager skips untracked files and rejects symlinks and missing runtime de
     'archify/modules/code-analysis/extract/kotlin/parse.mjs',
     'archify/modules/code-analysis/schemas/raw-facts.schema.json',
     'archify/locales/zh-CN.json',
+    'archify/renderers/shared/generated-architecture.mjs',
+    'integrations/github-action/mirror/check-html.mjs',
   ]) {
     const source = path.join(cloneDir, rel);
     fs.renameSync(source, source + '.hidden');

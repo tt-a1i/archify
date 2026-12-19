@@ -147,15 +147,23 @@ test('clean staging rejects untracked required release inputs before creating ou
   }
 });
 
-test('clean staging requires shared path runtimes only when packaged code imports them', () => {
+test('clean staging requires shared runtimes only when packaged code imports them', () => {
   const root = repositoryFixture();
   const destination = path.join(root, 'staged-skill');
   try {
     fs.writeFileSync(
       path.join(root, 'archify', 'renderers', 'shared', 'generated-validators.mjs'),
-      "const runtime = import /* keep release dependencies complete */ (`./portable-path.mjs`);\nexport { runtime };\n",
+      "export { architecture } from './generated-architecture.mjs';\n"
+      + "const runtime = import /* keep release dependencies complete */ (`./portable-path.mjs`);\nexport { runtime };\n",
     );
     git(root, ['add', '.']);
+    assert.throws(
+      () => stageCleanSkill({ repoRoot: root, destination }),
+      /required package input is not tracked by Git: archify\/renderers\/shared\/generated-architecture[.]mjs/,
+    );
+    assert.equal(fs.existsSync(destination), false);
+    write(root, 'archify/renderers/shared/generated-architecture.mjs', 'export const architecture = () => true;\n');
+    git(root, ['add', 'archify/renderers/shared/generated-architecture.mjs']);
     git(root, ['rm', '--cached', '-f', 'archify/renderers/shared/portable-path.mjs']);
 
     assert.throws(
