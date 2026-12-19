@@ -532,6 +532,24 @@ test('flowchart rejects trailing, leading, and consecutive incomplete arrows', (
   assert.equal(unicodeFlow.ok, true);
   assert.equal(unicodeFlow.stats.edges, 2);
   assert.equal(unicodeFlow.diagram.nodes.some((n) => n.label === 'ログイン'), true);
+
+  // Dotted Unicode IDs must stay distinct nodes rather than collapsing onto their prefix.
+  const dottedFlow = parseMermaidToArchify('flowchart LR\n  ログイン.api[Login API] --> ログイン.db[Login DB]');
+  assert.equal(dottedFlow.ok, true);
+  assert.equal(dottedFlow.stats.nodes, 2);
+  assert.equal(dottedFlow.stats.edges, 1);
+  assert.notEqual(dottedFlow.diagram.edges[0].from, dottedFlow.diagram.edges[0].to);
+  assert.deepEqual(
+    dottedFlow.diagram.nodes.map((n) => n.label),
+    ['Login API', 'Login DB'],
+  );
+  const dottedRendered = compileWorkflow({ workflow: dottedFlow.diagram, qualityProfile: 'standard' });
+  assert.equal(dottedRendered.ok, true, dottedRendered.error);
+
+  // Unsupported identifier suffix must fail instead of silently truncating to the prefix.
+  const badSuffix = parseMermaidToArchify('flowchart LR\n  A@bad --> B');
+  assert.equal(badSuffix.ok, false);
+  assert.equal(badSuffix.code, 'INCOMPLETE_EDGE');
 });
 
 test('flowchart parses compact undirected edges C---D without fabricating node C---D', () => {

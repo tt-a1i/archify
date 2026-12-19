@@ -388,7 +388,7 @@ function parseNodeToken(rawToken) {
   if (!token) return null;
   // Strip trailing Mermaid class shorthand (:::className)
   const clean = token.replace(/:::[A-Za-z0-9_-]+$/, '').trim();
-  const idMatch = clean.match(/^([\p{L}\p{N}_-]+)\s*([\s\S]*)$/u);
+  const idMatch = clean.match(/^([\p{L}\p{N}_.-]+)\s*([\s\S]*)$/u);
   if (!idMatch) return null;
   const rawId = idMatch[1];
   const rest = idMatch[2].trim();
@@ -399,7 +399,7 @@ function parseNodeToken(rawToken) {
       return { rawId, label: unquote(shortLabel(inner, rawId)), shapeType: type };
     }
   }
-  return { rawId, label: null, shapeType: null };
+  return null;
 }
 
 function splitTopLevelAmp(str) {
@@ -428,7 +428,7 @@ function splitTopLevelAmp(str) {
       if (inAsym) inAsym = false;
       else depthBracket = Math.max(0, depthBracket - 1);
       current += ch;
-    } else if (ch === '>' && !inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0 && /[\p{L}\p{N}_]/u.test(str[i - 1] || '')) {
+    } else if (ch === '>' && !inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0 && /[\p{L}\p{N}_.]/u.test(str[i - 1] || '')) {
       inAsym = true;
       current += ch;
     } else if (ch === '(') { depthParen += 1; current += ch; }
@@ -523,7 +523,7 @@ function tokenizeFlowStatement(statement) {
       cursor += 1;
       continue;
     }
-    if (ch === '>' && !inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0 && /[\p{L}\p{N}_]/u.test(clean[cursor - 1] || '')) {
+    if (ch === '>' && !inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0 && /[\p{L}\p{N}_.]/u.test(clean[cursor - 1] || '')) {
       inAsym = true;
       cursor += 1;
       continue;
@@ -568,7 +568,7 @@ function tokenizeFlowStatement(statement) {
 
 function parseSubgraphHeader(text) {
   const rest = text.replace(/^subgraph\s+/i, '').trim();
-  const withBracket = rest.match(/^([\p{L}\p{N}_-]+)\s*\[\s*([\s\S]+?)\s*\]$/u);
+  const withBracket = rest.match(/^([\p{L}\p{N}_.-]+)\s*\[\s*([\s\S]+?)\s*\]$/u);
   if (withBracket) return { rawId: withBracket[1], label: unquote(withBracket[2]) };
   const quotedOnly = rest.match(/^"([^"]+)"$/) || rest.match(/^'([^']+)'$/);
   if (quotedOnly) return { rawId: quotedOnly[1], label: quotedOnly[1] };
