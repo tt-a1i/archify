@@ -49,7 +49,8 @@ async function commandDoctor() {
 
   const requiredFiles = [
     ['Core template', 'assets/template.html'],
-    ['Example renderer', 'scripts/render-examples.mjs'],
+    ['Example renderer', 'scripts/render-examples.mjs', 'scripts/example-targets.mjs'],
+    ['Shared diagram type registry', 'renderers/shared/diagram-types.mjs'],
     ['Live preview runtime', 'bin/preview.mjs'],
     ['Visual-check runtime',
       'bin/visual-check.mjs', 'bin/visual-check-browser.mjs', 'bin/visual-check-constants.mjs',
@@ -118,6 +119,79 @@ async function commandDoctor() {
       ok: missing === 0,
       missing,
     });
+  }
+
+  let draftGuide;
+  const draftRuntimeFiles = ['bin/cli/draft-guide.mjs', 'bin/cli/text-budgets.mjs'];
+  const missingDraftRuntime = draftRuntimeFiles.filter(file => !fs.existsSync(path.join(skillRoot, file))).length;
+  if (missingDraftRuntime > 0) {
+    checks.push({ label: 'Draft guide runtime', ok: false, missing: missingDraftRuntime });
+  } else {
+    try {
+      ({ draftGuide } = await import(`${pathToFileURL(path.join(skillRoot, 'bin/cli/draft-guide.mjs')).href}?doctor=${Date.now()}`));
+      if (typeof draftGuide !== 'function') throw new Error('draftGuide export is missing');
+    } catch (error) {
+      const missing = error.code === 'ERR_MODULE_NOT_FOUND';
+      checks.push({
+        label: `Draft guide runtime (${error.message})`,
+        ok: false,
+        missing: missing ? 1 : 0,
+        invalid: missing ? 0 : 1,
+        failureLabel: missing ? 'missing' : 'invalid',
+      });
+    }
+  }
+
+  let sharedDraftOk = true;
+  for (const [label, relative, parseJson] of [
+    ['Draft guide authoring defaults', 'references/authoring-defaults.md', false],
+    ['Common schema definitions', 'schemas/common.schema.json', true],
+  ]) {
+    const file = path.join(skillRoot, relative);
+    if (!fs.existsSync(file)) {
+      checks.push({ label, ok: false, missing: 1 });
+      sharedDraftOk = false;
+      continue;
+    }
+    try {
+      const content = fs.readFileSync(file, 'utf8');
+      if (parseJson) JSON.parse(content);
+    } catch (error) {
+      checks.push({
+        label: `${label} (${error.message})`,
+        ok: false,
+        missing: 0,
+        invalid: 1,
+        failureLabel: 'invalid',
+      });
+      sharedDraftOk = false;
+    }
+  }
+
+  const nativeTypes = Object.keys(examples).filter((type) => type !== 'explainer');
+  if (draftGuide && sharedDraftOk) {
+    let draftFailures = 0;
+    for (const type of nativeTypes) {
+      try {
+        const result = draftGuide(skillRoot, type);
+        if (!result || result.ok !== true || !result.example || !result.schema || !result.definitions) {
+          throw new Error(`incomplete draft guide for "${type}"`);
+        }
+      } catch (error) {
+        draftFailures += 1;
+        const missing = error.code === 'ENOENT' || error.code === 'ERR_MODULE_NOT_FOUND';
+        checks.push({
+          label: `Draft guide (${type}: ${error.message})`,
+          ok: false,
+          missing: missing ? 1 : 0,
+          invalid: missing ? 0 : 1,
+          failureLabel: missing ? 'missing' : 'invalid',
+        });
+      }
+    }
+    if (draftFailures === 0) {
+      checks.push({ label: `Draft guide dependencies (${nativeTypes.length} native types)`, ok: true, missing: 0 });
+    }
   }
 
   const explainerRuntime = ['parse.mjs', 'validate.mjs', 'inline.mjs', 'sources.mjs', 'writing.mjs', 'diagrams.mjs', 'prepare.mjs', 'patch.mjs', 'diff.mjs', 'revision.mjs', 'layout.mjs', 'render.mjs', 'check.mjs', 'browser-check.mjs', 'charts.mjs', 'page-bundle.mjs', 'vendor/pele/core.js', 'reader.css', 'reader.js'];

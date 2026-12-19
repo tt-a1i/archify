@@ -11,6 +11,7 @@ import {writeStoryOutput,rollbackStoryOutput} from './output.mjs';
 import {parse,serializeOuter} from './vendor/html-parser.mjs';
 import {erCardinality,memberRows} from './component-stage.mjs';
 import {attachStory} from './story-attachment.mjs';
+import {NATIVE_DIAGRAM_TYPES} from '../renderers/shared/diagram-types.mjs';
 
 const here=path.dirname(fileURLToPath(import.meta.url));
 
@@ -176,10 +177,7 @@ export function buildStory(file,planFile,out,{standalone=false,repoRoot}={}){
     briefCharacters:[...JSON.stringify(input)].length,planCharacters:[...JSON.stringify(plan)].length};
 }
 
-const KNOWN_VIEW_TYPES = new Set([
-  'architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle',
-  'erd', 'tree', 'class', 'timeline', 'waterfall',
-]);
+const KNOWN_VIEW_TYPES = new Set(NATIVE_DIAGRAM_TYPES);
 
 function markedViewType(svg, { edges, lanes }) {
   const structural = structuralViewType(svg, edges);

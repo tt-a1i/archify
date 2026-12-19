@@ -3,11 +3,12 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ALL_DIAGRAM_TYPES } from '../../renderers/shared/diagram-types.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const skillRoot = path.resolve(__dirname, '..', '..');
 
-export const TYPES = new Set(['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'tree', 'class', 'timeline', 'waterfall', 'explainer']);
+export const TYPES = new Set(ALL_DIAGRAM_TYPES);
 
 function artifactIdentity(artifact) {
   return { sha256: createHash('sha256').update(artifact).digest('hex'), bytes: artifact.byteLength };

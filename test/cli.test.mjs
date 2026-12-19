@@ -117,6 +117,8 @@ test('cli: doctor reports a complete installation is ready', () => {
   assert.match(result.stdout, /\[ok\] Sidecar path naming runtime/);
   assert.match(result.stdout, /\[ok\] Finalize runtime/);
   assert.match(result.stdout, /\[ok\] Scenario recipe guide/);
+  assert.match(result.stdout, /\[ok\] Shared diagram type registry/);
+  assert.match(result.stdout, /\[ok\] Draft guide dependencies \(10 native types\)/);
   assert.match(result.stdout, /\[ok\] Progressive authoring references/);
   assert.match(result.stdout, /\[ok\] Architecture compare runtime and proof fixtures/);
   assert.match(result.stdout, /\[ok\] Standalone schema validators/);
@@ -218,6 +220,89 @@ test('cli: doctor rejects a corrupt standalone validator', () => {
   assert.equal(result.status, 1);
   assert.match(result.stdout, /\[invalid\] Standalone schema validators/);
   assert.match(result.stderr, /Archify is not ready: 1 runtime check failed\./);
+});
+
+test('cli: doctor detects missing or invalid draft guide dependencies', () => {
+  const cases = [
+    {
+      name: 'missing draft-guide.mjs',
+      mutate: (root) => fs.unlinkSync(path.join(root, 'bin/cli/draft-guide.mjs')),
+      stdout: /\[missing\] Draft guide runtime/,
+      stderr: /1 required file missing\./,
+    },
+    {
+      name: 'missing authoring-defaults.md',
+      mutate: (root) => fs.unlinkSync(path.join(root, 'references/authoring-defaults.md')),
+      stdout: /\[missing\] Draft guide authoring defaults/,
+      stderr: /1 required file missing\./,
+    },
+    {
+      name: 'missing common.schema.json',
+      mutate: (root) => fs.unlinkSync(path.join(root, 'schemas/common.schema.json')),
+      stdout: /\[missing\] Common schema definitions/,
+      stderr: /1 required file missing\./,
+    },
+    {
+      name: 'missing architecture draft example',
+      mutate: (root) => fs.unlinkSync(path.join(root, 'examples/web-app-auto.architecture.json')),
+      stdout: /\[missing\] Draft guide \(architecture:/,
+      stderr: /1 required file missing\./,
+    },
+    {
+      name: 'missing lifecycle draft example',
+      mutate: (root) => fs.unlinkSync(path.join(root, 'examples/deployment-release.lifecycle.json')),
+      stdout: /\[missing\] Draft guide \(lifecycle:/,
+      stderr: /1 required file missing\./,
+    },
+    {
+      name: 'corrupt common.schema.json',
+      mutate: (root) => fs.writeFileSync(path.join(root, 'schemas/common.schema.json'), '{not-json'),
+      stdout: /\[invalid\] Common schema definitions/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'missing section in authoring-defaults.md',
+      mutate: (root) => fs.writeFileSync(path.join(root, 'references/authoring-defaults.md'), '# empty\n'),
+      stdout: /\[invalid\] Draft guide \(architecture: Missing authoring defaults/,
+      stderr: /10 runtime checks failed\./,
+    },
+  ];
+  for (const entry of cases) {
+    const installedRoot = path.join(tmp, `draft-${entry.name.replace(/[^a-z0-9]+/gi, '-')}`);
+    copyInstalledSkill(installedRoot);
+    entry.mutate(installedRoot);
+    const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+      cwd: installedRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1, entry.name);
+    assert.match(result.stdout, entry.stdout, entry.name);
+    assert.match(result.stderr, entry.stderr, entry.name);
+    assert.doesNotMatch(result.stdout, /Archify is ready\./, entry.name);
+  }
+});
+
+test('cli: doctor rejects an unreadable draft guide dependency', {
+  skip: typeof process.getuid === 'function' && process.getuid() === 0
+    ? 'root bypasses chmod 000 readability checks'
+    : false,
+}, () => {
+  const installedRoot = path.join(tmp, 'draft-unreadable-defaults');
+  copyInstalledSkill(installedRoot);
+  const defaultsPath = path.join(installedRoot, 'references/authoring-defaults.md');
+  fs.chmodSync(defaultsPath, 0o000);
+  try {
+    const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+      cwd: installedRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /\[invalid\] Draft guide authoring defaults/);
+    assert.match(result.stderr, /Archify is not ready: 1 runtime check failed\./);
+    assert.doesNotMatch(result.stdout, /Archify is ready\./);
+  } finally {
+    fs.chmodSync(defaultsPath, 0o600);
+  }
 });
 
 test('cli: examples renders from an installed skill', () => {
@@ -353,7 +438,9 @@ test('cli: guide returns repair steps, via semantics, and viewport checks as JSO
   assert.match(prompt, /1440×900.*1600×1000.*1920×1080.*2048×1320/);
   assert.match(prompt, /scrollWidth <= window\.innerWidth/);
   assert.match(prompt, /Reader-declared readable vertical page scroll/);
-  assert.match(prompt, /validate.*diagnostics\[\].*supportedFixes/);
+  assert.match(prompt, /finalize.*diagnostics\[\].*supportedFixes/);
+  assert.match(prompt, /standalone validate only for focused diagnosis/);
+  assert.doesNotMatch(prompt, /validate after (every|each) edit/i);
 });
 
 test('cli: guide prints localized repair advice, including an explicit language override', async () => {
@@ -367,7 +454,9 @@ test('cli: guide prints localized repair advice, including an explicit language 
     assert.match(result.stdout, /schema.*重叠.*方向.*交叉.*标签/s);
     assert.match(result.stdout, /\[start, \.\.\.via, end\]/);
     assert.match(result.stdout, /Reader 已达到投影文字下限并接受可读的页面纵向滚动/);
-    assert.match(result.stdout, /validate/);
+    assert.match(result.stdout, /finalize/);
+    assert.match(result.stdout, /仅在定向诊断时单独运行 validate/);
+    assert.doesNotMatch(result.stdout, /每次修改后(?:运行\s*)?validate/);
   }
 });
 
