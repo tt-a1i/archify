@@ -107,7 +107,7 @@ const sourceCasePublishedDates = {
   'cases/ollama-host-proxy-scheduler-runner': '2026-12-11',
 };
 const articlePages = ['agent-diagrams', 'benchmark', 'mermaid-alternative', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'cases/mco-runtime', 'cases/git-architecture-review', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
-const articleDates = {
+export const articleDates = {
   'agent-diagrams': { datePublished: '2026-10-16', dateModified: '2026-12-19' },
   compare: { datePublished: '2026-11-15', dateModified: '2026-12-19' },
   benchmark: { datePublished: '2026-12-19', dateModified: '2026-12-19' },

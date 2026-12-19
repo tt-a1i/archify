@@ -9,6 +9,7 @@ import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
 import { contributorRoutes, validateContributors } from '../src/data/contributor-card.mjs';
 import { taskCases, galleryManifest } from '../src/data/task-cases.mjs';
 import { sourceCases, githubPermalink } from '../src/data/source-cases.mjs';
+import { articleDates } from '../src/data/site-metadata.mjs';
 
 export const CANONICAL_ORIGIN = canonicalOrigin;
 export const SOCIAL_IMAGE = `${CANONICAL_ORIGIN}/assets/archify-social-preview.png`;
@@ -17,12 +18,9 @@ export const SEO_BLOCK_END = '<!-- archify:published-artifact-metadata:end -->';
 export const SEO_NAV_START = '<!-- archify:published-artifact-nav:start -->';
 export const SEO_NAV_END = '<!-- archify:published-artifact-nav:end -->';
 const DEFAULT_LASTMOD = '2026-12-19';
-const PAGE_LASTMOD = {
-  'cases/mco-runtime': '2026-10-19',
-  'cases/cache-miss-flow': '2026-12-06',
-  'cases/event-stream-delivery': '2026-12-06',
-  'cases/checkout-request-waterfall': '2026-12-06',
-};
+const PAGE_LASTMOD = Object.fromEntries(
+  Object.entries(articleDates).map(([page, dates]) => [page, dates.dateModified]),
+);
 const sha256 = value => createHash('sha256').update(value).digest('hex');
 const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 

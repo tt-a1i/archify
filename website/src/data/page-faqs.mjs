@@ -611,7 +611,7 @@ export const pageFaqs = {
       ],
       answer: [
         'The cloud proxy caps zstd-decompressed payloads (20 MiB cap), blocks release URL overrides, and signs requests with Ed25519 keys — though it inherits local listener trust.',
-        'Cloud 代理对 zstd 解压响应设置 20 MiB 上限、阻止发布态地址劫持，并采用 Ed25519 同源签名，但仍然继承本地监听端口的隐式信任。',
+        'Cloud 代理对 zstd 解压后的请求体设置 20 MiB 上限、阻止发布态地址劫持，并采用 Ed25519 同源签名，但仍然继承本地监听端口的隐式信任。',
       ],
     },
     {

@@ -43,6 +43,7 @@ for (const name of ['cloudflare', 'github']) test(`${name}: published discovery 
     assert.equal((sitemap.match(/<loc>/g) || []).length, urls.length);
     assert.equal((sitemap.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g) || []).length, urls.length - contributors.length);
     assert.doesNotMatch(sitemap, /\/c\/[^<]+<\/loc><lastmod>/);
+    assert.match(sitemap, /<loc>https:\/\/archify\.si\/cases\/mco-runtime<\/loc><lastmod>2026-11-21<\/lastmod>/);
     for (const { entry, presentation } of selectedArtifacts(root)) {
       const original = fs.readFileSync(path.join(docs, entry.artifact), 'utf8');
       const published = fs.readFileSync(path.join(root, entry.artifact), 'utf8');
@@ -142,7 +143,9 @@ function assertCaseMetadata(html, entry, target = 'cloudflare') {
     assert.equal(meta('description'), undefined, 'publication metadata must not duplicate the document description');
     const descriptions = head.filter(node => node.tagName === 'meta' && attr(node, 'name') === 'description');
     assert.equal(descriptions.length, 1, 'the artifact keeps exactly one document description');
-    assert.doesNotMatch(attr(descriptions[0], 'content') || '', /\*\*|`/, `${entry.artifact}: raw Markdown stripped from meta description`);
+    const descriptionText = attr(descriptions[0], 'content') || '';
+    assert.ok(descriptionText.length >= 20, `${entry.artifact}: description text must not be emptied`);
+    assert.doesNotMatch(descriptionText, /\*\*|`/, `${entry.artifact}: raw Markdown stripped from meta description`);
   } else {
     assert.equal(attr(meta('description'), 'content'), entry.description);
   }
