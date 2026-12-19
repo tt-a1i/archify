@@ -112,7 +112,7 @@ flowchart LR
 
 Open the [checked workflow](cases/mermaid-migration.workflow.html) beside its [workflow JSON](cases/mermaid-migration.workflow.json). Match the three subgraphs to lanes by name. The redraw preserves **12 nodes, 3 lanes, 15 directed edges, and 10 labeled edges** (8 decision branch labels plus `Resubmit` and `Retry`). Follow `Incomplete` back through `proof` to `review`, then follow `Retryable` through `wait` to `pay`. Check that `Final` reaches cancellation without another charge.
 
-**Verified `v3.3.5 → v3.4.0` replay-corpus evidence** (`scripts/replay-corpus.mjs --base v3.3.5 --candidate v3.4.0`, 41 built-in examples, 0 errors):
+**Verified `v3.3.5 → v3.4.0` replay-corpus evidence** (`scripts/replay-corpus.mjs --base v3.3.5 --candidate v3.4.0`, 41 built-in examples, 0 errors; `mermaid-migration.workflow.json` replayed separately via `--corpus docs/cases/mermaid-migration.workflow.json`):
 
 - Total render + validate time dropped **`10,431.5 → 9,486.9 ms` (`-9.1%`, 39/41 faster)**; **`34/41`** SVG geometries upgraded; **`3` legacy diagnostics eliminated** (`checkout-platform.head.architecture`, `incident-response.workflow`, `release-delivery.workflow`).
 - On `mermaid-migration.workflow`: `shortEndpointSegmentCount` dropped **`4 → 1` (`-75%`)**, `minSegmentPx` improved **`8 → 12 px` (`+50%`)**, `properCrossings: 0`, `resolvedCrossovers: 0`, `maxBends: 0`, `maxStretch: 1.0`, and runtime dropped **`405.2 → 338.6 ms` (`-16.4%`)**.
