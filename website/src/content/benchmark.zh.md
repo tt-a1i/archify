@@ -35,7 +35,7 @@
 
 ## 41 份内置示例回放明细（`v3.3.5 → v3.4.0`）
 
-`scripts/replay-corpus.mjs` 默认扫描 `examples/` 与 `archify/examples/`。共发现 **48** 份 JSON，其中 **41** 份为图表源文件，**7** 份为非图配置/数据文件并被跳过（`checkout-ledger.pr-pack.json`、`checkout-platform-delta.receipt.json` 以及 5 份语言文件：`de.json`、`fr.json`、`fr.partial.json`、`it.json`、`pt.json`）。
+`scripts/replay-corpus.mjs` 默认扫描 `examples/` 与 `archify/examples/`。基于固定 `v3.4.0` 语料 checkout（或使用 `--corpus` 指向 `v3.4.0` 语料目录）复现时，共发现 **48** 份 JSON，其中 **41** 份为图表源文件，**7** 份为非图配置/数据文件并被跳过（`checkout-ledger.pr-pack.json`、`checkout-platform-delta.receipt.json` 以及 5 份语言文件：`de.json`、`fr.json`、`fr.partial.json`、`it.json`、`pt.json`）。注：`v3.4.0` 之后纯测试夹具 `fr.partial.json` 已迁至 `test/fixtures/fr.partial.json`，精确复现历史 `48 / 41 / 7` 计数请使用固定 `v3.4.0` 语料。
 
 ### 按图型覆盖分布
 

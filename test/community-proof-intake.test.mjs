@@ -54,36 +54,58 @@ test('showcase intake requires reproducible proof, redaction, and explicit publi
 
 test('bug intake captures a minimal deterministic reproduction before visual diagnosis', () => {
   const template = read('.github/ISSUE_TEMPLATE/bug-report.yml');
+  const parsed = parse(template);
+  const fieldsById = new Map(parsed.body.filter((item) => item.id).map((item) => [item.id, item]));
 
-  for (const field of [
-    'id: archify_version',
-    'id: install_method',
-    'id: diagram_type',
-    'id: command',
-    'id: minimal_json',
-    'id: validation_receipt',
-    'id: expected',
-    'id: actual',
-    'id: visual_evidence',
-    'id: environment',
-    'id: sensitive_data',
+  for (const id of [
+    'archify_version',
+    'install_method',
+    'diagram_type',
+    'command',
+    'minimal_json',
+    'validation_receipt',
+    'expected',
+    'actual',
+    'visual_evidence',
+    'environment',
+    'sensitive_data',
   ]) {
-    assert.match(template, new RegExp(field), field);
+    assert.ok(fieldsById.has(id), id);
+  }
+  for (const id of ['archify_version', 'install_method', 'diagram_type', 'command', 'expected', 'actual', 'environment']) {
+    assert.equal(fieldsById.get(id).validations?.required, true, `${id}: must remain required`);
+  }
+  for (const id of ['minimal_json', 'validation_receipt']) {
+    assert.equal(fieldsById.get(id).validations?.required, false, `${id}: must be optional for non-diagram reports`);
+    assert.match(fieldsById.get(id).attributes?.description || '', /does not apply|no receipt/i, `${id}: explain non-diagram reports`);
   }
   assert.ok(
     template.indexOf('id: validation_receipt') < template.indexOf('id: visual_evidence'),
     'deterministic evidence should be requested before visual evidence',
   );
+  const evidenceField = fieldsById.get('visual_evidence');
+  assert.equal(evidenceField.type, 'upload');
+  assert.equal(evidenceField.validations?.required, false);
   const evidenceBlock = template.slice(
     template.indexOf('id: visual_evidence'),
     template.indexOf('id: environment'),
   );
-  assert.match(template, /type: upload\s+id: visual_evidence/);
-  assert.match(evidenceBlock, /required:\s*false/);
   assert.match(evidenceBlock, /screenshots or recordings/i);
   assert.match(evidenceBlock, /Reproducible steps above may be enough/i);
   assert.doesNotMatch(evidenceBlock, /Required for visual problems/i);
   assert.doesNotMatch(evidenceBlock, /accept:/);
+});
+
+test('documentation CI installs repository dependencies when the policy owner runs this suite', () => {
+  const ci = parse(read('.github/workflows/ci.yml'));
+  const steps = ci.jobs.scope.steps;
+  const setupPnpm = steps.find((step) => step.uses === './.github/actions/setup-pnpm');
+  const install = steps.find((step) => step.name === 'Install documentation check dependencies');
+  assert.ok(setupPnpm, 'setup-pnpm step must exist in scope job');
+  assert.ok(install, 'Install documentation check dependencies step must exist in scope job');
+  for (const step of [setupPnpm, install]) {
+    assert.match(step.if || '', /contains\(fromJSON\(steps\.classify\.outputs\.owners\),\s*'policy'\)/, 'policy owner must install yaml dependency');
+  }
 });
 
 test('contributor and pull-request guides keep proof changes reproducible and stability-first', () => {

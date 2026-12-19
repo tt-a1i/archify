@@ -35,7 +35,7 @@ All deterministic layout and routing checks run via `render` plus `check-render-
 
 ## 41 built-in examples replay (`v3.3.5 → v3.4.0`)
 
-`scripts/replay-corpus.mjs` scans `examples/` and `archify/examples/` by default. Out of **48** discovered JSON files, **41** are diagram specs and **7** are non-diagram files skipped cleanly (`checkout-ledger.pr-pack.json`, `checkout-platform-delta.receipt.json`, and 5 locale catalogs: `de.json`, `fr.json`, `fr.partial.json`, `it.json`, `pt.json`).
+`scripts/replay-corpus.mjs` scans `examples/` and `archify/examples/` by default. Against the pinned `v3.4.0` corpus checkout (or passing `--corpus` pointing at a `v3.4.0` checkout), out of **48** discovered JSON files, **41** are diagram specs and **7** are non-diagram files skipped cleanly (`checkout-ledger.pr-pack.json`, `checkout-platform-delta.receipt.json`, and 5 locale catalogs: `de.json`, `fr.json`, `fr.partial.json`, `it.json`, `pt.json`). Note: after `v3.4.0`, the test-only fixture `fr.partial.json` moved to `test/fixtures/fr.partial.json`, so reproducing the exact historical `48 / 41 / 7` count requires the pinned `v3.4.0` corpus.
 
 ### Coverage by diagram type
 
