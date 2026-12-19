@@ -118,4 +118,6 @@ npx -y skills@latest add https://archify.si \
 - Automated layout and browser checks verify diagram structure and readability, not business correctness. Neither Archify nor any other diagram tool replaces reading the diff, running tests, or human approval.
 - `archify-action` currently bundles Code Analysis adapters for `ts` (JS/TS), `py`, `java`, and `kotlin`; Go, Rust, and C/C++ require local toolchains via the CLI.
 
+Next steps: follow the step-by-step [Claude Code, Codex & Cursor playbooks](claude-code-codex-diagrams.html), configure automated CI checks in [PR Diff & CI Drift Guard](pr-diff-ci-drift.html), check [Local & Offline Private Codebases](local-offline-private-codebase.html) and [Offline Edit, `.excalidraw` & `.pptx` Export](offline-edit-excalidraw-pptx.html), or compare retry-loop layouts in the [Mermaid alternative guide](mermaid-alternative.html).
+
 Next steps: compare coding-agent diagram skills on [Mermaid Alternatives & Tool Comparison](compare.html), follow the [PR diff walkthrough guide](agent-diagrams.html#pr-diff), or inspect a full repository case in [the MCO runtime source case](cases/mco-runtime.html).

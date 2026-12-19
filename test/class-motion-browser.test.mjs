@@ -44,10 +44,11 @@ test('class: hierarchy bus motion follows from-to while retaining aligned visual
   const result = await run(`(() => {
     const edge = document.querySelector('path[data-edge-id="card_implements"]');
     const visual = edge.getAttribute('d'), semantic = edge.getAttribute('data-motion-path');
-    const endpoints = pathData => {
+    const measure = pathData => {
       const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', pathData);
-      const first = path.getPointAtLength(0), last = path.getPointAtLength(path.getTotalLength());
-      return [[first.x, first.y], [last.x, last.y]];
+      const length = path.getTotalLength();
+      const first = path.getPointAtLength(0), last = path.getPointAtLength(length);
+      return { length, ends: [[first.x, first.y], [last.x, last.y]] };
     };
     const token = Archify.flowTokens.create(edge, edge);
     Archify.focus.inspectRelationshipById('card_implements', { toggle: false });
@@ -64,7 +65,8 @@ test('class: hierarchy bus motion follows from-to while retaining aligned visual
     const route = document.querySelector('.route-probe-flow').getAttribute('d');
     Archify.routeProbe.selectJourneyIndex(1);
     const journey = document.querySelector('.route-journey-flow').getAttribute('d');
-    return { visual, semantic, visualEnds: endpoints(visual), semanticEnds: endpoints(semantic),
+    const motion = measure(semantic);
+    return { visual, semantic, visualEnds: measure(visual).ends, semanticEnds: motion.ends, semanticLength: motion.length,
       token: token.querySelector('animateMotion').getAttribute('path'), pulse, animatedToken, intent, lens, route, journey,
       original: edge.getAttribute('d'), marker: edge.getAttribute('marker-start') };
   })()`);
@@ -80,7 +82,7 @@ test('class: hierarchy bus motion follows from-to while retaining aligned visual
     const samples = [];
     SVGGeometryElement.prototype.getPointAtLength = function (distance) {
       const point = original.call(this, distance);
-      if (this.getAttribute('data-edge-id') === 'card_implements') samples.push({ d: this.getAttribute('d'), x: point.x, y: point.y });
+      if (this.getAttribute('data-edge-id') === 'card_implements') samples.push({ d: this.getAttribute('d'), distance, x: point.x, y: point.y });
       return point;
     };
     try {
@@ -90,10 +92,19 @@ test('class: hierarchy bus motion follows from-to while retaining aligned visual
   })()`);
   assert.match(recording.type, /^video\/webm/);
   assert.ok(recording.size > 0);
-  assert.ok(recording.samples.length > 1);
-  assert.ok(recording.samples.every((sample) => sample.d === result.semantic));
-  assert.deepEqual([recording.samples[0].x, recording.samples[0].y], result.semanticEnds[0]);
-  assert.deepEqual([recording.samples.at(-1).x, recording.samples.at(-1).y], result.semanticEnds[1]);
+  const { samples } = recording;
+  // The recorder samples both ends of 12–72 intervals, one per 12 SVG units.
+  const intervals = Math.max(12, Math.min(72, Math.ceil(result.semanticLength / 12)));
+  assert.equal(samples.length, intervals + 1);
+  assert.ok(samples.every(sample => sample.d === result.semantic));
+  for (let i = 1; i < samples.length; i++) {
+    assert.ok(samples[i].distance > samples[i - 1].distance, `sample ${i} must advance along the path`);
+  }
+  for (const [index, [x, y]] of result.semanticEnds.entries()) {
+    const sample = index === 0 ? samples[0] : samples.at(-1);
+    const error = Math.hypot(sample.x - x, sample.y - y);
+    assert.ok(error <= 0.01, `recorded endpoint ${index} is ${error} SVG units off the semantic path`);
+  }
 });
 
 test('class: mixed hierarchy fallback keeps dependency notation in focus and SVG export', {

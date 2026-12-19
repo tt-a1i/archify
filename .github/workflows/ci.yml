@@ -716,13 +716,16 @@ jobs:
         working-directory: website
       - uses: ./.github/actions/setup-chrome
         id: website-chrome
+        if: matrix.shard != 'checks'
       - name: Cache Chinese font coverage for website screenshots
         id: zh-font-cache
+        if: matrix.shard != 'checks'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.local/share/fonts/archify-noto-cjk
           key: archify-zh-font-v1-${{ runner.os }}-${{ runner.arch }}
       - name: Install Chinese font coverage for website screenshots
+        if: matrix.shard != 'checks'
         run: |
           if [[ "${{ steps.zh-font-cache.outputs.cache-hit }}" == "true" && -d ~/.local/share/fonts/archify-noto-cjk ]]; then
             fc-cache -f ~/.local/share/fonts/archify-noto-cjk

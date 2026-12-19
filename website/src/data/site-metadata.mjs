@@ -2,6 +2,7 @@ import { canonicalUrl, canonicalOrigin } from './site-urls.mjs';
 import { taskCases } from './task-cases.mjs';
 import { sourceCases } from './source-cases.mjs';
 import { faqFacts } from './faq-facts.mjs';
+import { pageFaqs } from './page-faqs.mjs';
 const taskDescriptions = Object.fromEntries(taskCases.map(item => [item.page, {
   en: [item.en.title, item.en.description],
   zh: [item.zh.title, item.zh.description],
@@ -33,6 +34,26 @@ const descriptions = {
     en: ['Agent Diagram Benchmark — Archify v3.4.0 Deterministic Replay', 'Reproducible deterministic replay benchmark for Archify v3.3.5 to v3.4.0 across 41 diagrams, plus verified workflow comparisons vs Mermaid & D2.'],
     zh: ['Agent 画图基准测试：Archify v3.4.0 可复现确定性回放与能力对照', '可复现的 Archify v3.3.5 至 v3.4.0 确定性回放基准测试：覆盖 41 份内置示例与 12 节点重试流程图（含几何指标、诊断清零与诚实回归披露），并附与 Mermaid、draw.io、Excalidraw、D2 的文档能力对照及复现命令。'],
   },
+  'mermaid-alternative': {
+    en: ['Mermaid Alternative for AI Coding Agents | Archify', 'When to keep Mermaid vs switch to Archify: 12-node retry replay (4→1 short segs, 8→12 px), offline Shift+E Direct Edit, source provenance & .excalidraw.'],
+    zh: ['AI Agent 画图的 Mermaid 替代方案：解决连线重叠、离线微调与源码溯源 — Archify', '什么时候继续用 Mermaid，什么时候换到 Archify？拆解 12 节点重试回路回放实测（短端点线段 4→1、最短线段 8→12 px，诚实披露 8.00→7.37 px 权衡）、离线 Shift+E 微调、8 套预设与 .excalidraw / CLI .pptx 导出。'],
+  },
+  'claude-code-codex-diagrams': {
+    en: ['Diagrams in Claude Code, Codex & Cursor — Archify', 'Install Archify in Claude Code, Codex & Cursor: 3 concrete workflows for flowcharts, source-cited codebase maps & PR diffs (archify-action + GitLab MR).'],
+    zh: ['用 Claude Code、Codex、Cursor 画架构图与流程图实战指南 — Archify', '面向 Claude Code、Codex 与 Cursor 的 Archify 实战指南：对比安装路径与 archify / archify-pr 职责，串联流程图、8 语言静态架构诊断与 GitHub archify-action / GitLab MR 变更图解三大工程工作流。'],
+  },
+  'offline-edit-excalidraw-pptx': {
+    en: ['Offline Diagram Edit, Excalidraw & PPTX Export — Archify', 'Official Archify v3.4.0 combines offline Shift+E Direct Edit, 8 SVG presets (4 hand-drawn), .excalidraw export, and CLI-only editable .pptx Story decks.'],
+    zh: ['离线拖拽微调、手绘风格、.excalidraw 与 .pptx 导出指南 — Archify', '官方 Archify v3.4.0（Apache-2.0）单一工具内置离线 Shift+E Direct Edit、8 套 SVG 预设（4 套手绘）、原生 .excalidraw 导出与 CLI 可编辑 .pptx Story 演示稿，无需第三方编辑器分叉。'],
+  },
+  'pr-diff-ci-drift': {
+    en: ['PR Diff Diagrams & CI Drift Guard — Archify Action', 'Official tt-a1i/archify integrations/github-action YAML with analysis-path: ., fail-on-drift, ts/py/java/kotlin checks, plus GitLab MR Story SVGs.'],
+    zh: ['PR Diff 自动生成架构图与 CI 防漂移门禁（archify-action）— Archify', '官方 tt-a1i/archify 内置 archify-action（无官方 archify-pr-action）：可复制 YAML、analysis-path: .、fail-on-drift、黏性 PR 评论与 GitLab MR 动态 Story SVG 演练。'],
+  },
+  'local-offline-private-codebase': {
+    en: ['Offline Architecture Diagrams for Private Repos — Archify', 'Apache-2.0 local-first diagramming with zero Archify cloud backend: 8-language static Code Analysis (incl. Kotlin), offline HTML & Shift+E Direct Edit.'],
+    zh: ['内网离线与私有代码仓画架构图指南（代码不上传云端）— Archify', '面向私有与隔离内网的 Archify v3.4.0（Apache-2.0）：零云端上传、8 语言零 Token 静态代码分析（含 Kotlin）、单文件离线 HTML 与 Shift+E 微调，并透明说明 Agent 模型隐私边界及 archify.zip 离线安装。'],
+  },
   index: {
     en: ['Archify — Interactive Diagramming & Architecture Maps for AI Agents', 'Open-source Agent Skill (Apache-2.0): validated HTML diagrams, Direct Edit, hand-drawn presets, .excalidraw/.pptx export, archify-action & Diagnosis.'],
     zh: ['Archify — AI Agent 交互式架构图与流程图工具', '开源免费（Apache-2.0）的 AI Agent 绘图 Skill，适配 Claude Code、Codex、Cursor 与 Devin：生成经过校验的交互式 HTML 架构图与流程图，支持离线 Direct Edit、8 套预设（4 手绘）、.excalidraw 与 .pptx 导出、archify-action 门禁、8 语言架构诊断及一页式解答。'],
@@ -57,7 +78,7 @@ const descriptions = {
 const websiteId = `${canonicalOrigin}/#website`;
 const softwareId = `${canonicalOrigin}/#software`;
 const sourceId = `${canonicalOrigin}/#source`;
-const articlePages = ['agent-diagrams', 'benchmark', 'cases/mco-runtime', 'cases/git-architecture-review', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
+const articlePages = ['agent-diagrams', 'benchmark', 'mermaid-alternative', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'cases/mco-runtime', 'cases/git-architecture-review', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
 const breadcrumbNames = {
   ...Object.fromEntries(taskCases.map(item => [item.page, {
     en: item.en.title.split(':')[0].replace(/ — Archify$/, ''),
@@ -73,6 +94,11 @@ const breadcrumbNames = {
   'agent-diagrams': { en: 'Agent Diagrams', zh: 'Agent 画图' },
   compare: { en: 'Compare', zh: '工具对比' },
   benchmark: { en: 'Benchmark', zh: '基准测试' },
+  'mermaid-alternative': { en: 'Mermaid Alternative', zh: 'Mermaid 替代方案' },
+  'claude-code-codex-diagrams': { en: 'Claude Code, Codex & Cursor', zh: 'Claude Code / Codex / Cursor 指南' },
+  'offline-edit-excalidraw-pptx': { en: 'Offline Edit & Exports', zh: '离线编辑与导出' },
+  'pr-diff-ci-drift': { en: 'PR Diff & CI Drift', zh: 'PR Diff 与 CI 门禁' },
+  'local-offline-private-codebase': { en: 'Local & Offline', zh: '内网离线与私有仓' },
   gallery: { en: 'Proof Lab', zh: '验证作品集' },
   guide: { en: 'Guide', zh: '场景指南' },
   start: { en: 'Get started', zh: '开始使用' },
@@ -116,14 +142,15 @@ export function pageMetadata(page, lang, version) {
       item: canonicalUrl(crumb, lang),
     })),
   }];
-  const faq = page === 'index' ? [{
+  const faqItems = page === 'index' ? faqFacts : pageFaqs[page];
+  const faq = faqItems ? [{
     '@type': 'FAQPage',
-    '@id': `${canonicalOrigin}/#faq-${language(lang)}`,
+    '@id': page === 'index' ? `${canonicalOrigin}/#faq-${language(lang)}` : `${canonical}#faq`,
     url: canonical,
     inLanguage: language(lang),
     isPartOf: { '@id': websiteId },
     about: { '@id': softwareId },
-    mainEntity: faqFacts.map(fact => {
+    mainEntity: faqItems.map(fact => {
       const { question, answer } = answerFact(fact, lang);
       return { '@type': 'Question', name: question, acceptedAnswer: { '@type': 'Answer', text: answer } };
     }),

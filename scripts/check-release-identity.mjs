@@ -107,18 +107,18 @@ const readmeMarkers = {
   ko: { development: '현재 개발 버전:', stable: '현재 안정 버전:' },
 };
 
-function checkReadme(relativePath, source, version, language, isDevelopment, requireBadge = true) {
+function checkReadme(relativePath, source, version, language, isDevelopment) {
+  checkNoRavenSwitcher(relativePath, source);
   const badgeVersions = shieldsBadgeMessages(source, 'version');
   const hasExactBadge = badgeVersions.length > 0 && badgeVersions.every((badgeVersion) => badgeVersion === version);
   const markerLabel = readmeMarkers[language][isDevelopment ? 'development' : 'stable'];
   const identity = isDevelopment ? 'development' : 'stable';
   const hasMarker = source.split('\n').some((line) => line.includes(markerLabel) && line.includes(`\`v${version}\``));
-  if ((requireBadge && !hasExactBadge) || !hasMarker) {
-    const badgeDetail = requireBadge && badgeVersions.length > 0 && !hasExactBadge
+  if (!hasExactBadge || !hasMarker) {
+    const badgeDetail = badgeVersions.length > 0 && !hasExactBadge
       ? ` (found badge versions: ${[...new Set(badgeVersions)].join(', ')})`
       : '';
-    const badgeRequirement = requireBadge ? 'an exact escaped badge and ' : '';
-    fail(`${relativePath} must advertise ${identity} identity v${version} with ${badgeRequirement}explicit ${identity} marker.${badgeDetail}`);
+    fail(`${relativePath} must advertise ${identity} identity v${version} with an exact escaped badge and explicit ${identity} marker.${badgeDetail}`);
   }
 }
 
@@ -232,11 +232,7 @@ if (hasSupportedVersion) {
   checkReadme('README_EN.md', englishMirror, version, 'en', isDevelopment);
   checkReadme('README_ZH.md', chinese, version, 'zh', isDevelopment);
   checkReadme('README_JA.md', japanese, version, 'ja', isDevelopment);
-  // The Korean README uses a plain-text release marker rather than a version badge.
-  checkReadme('README_KO.md', korean, version, 'ko', isDevelopment, false);
-  for (const [path, content] of [['README.md', english], ['README_EN.md', englishMirror], ['README_ZH.md', chinese], ['README_JA.md', japanese]]) {
-    checkNoRavenSwitcher(path, content);
-  }
+  checkReadme('README_KO.md', korean, version, 'ko', isDevelopment);
   if (english !== englishMirror) fail('README_EN.md must remain byte-identical to README.md.');
 
   if (newestStableLabel && isDevelopment) {

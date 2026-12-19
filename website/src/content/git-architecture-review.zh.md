@@ -118,4 +118,6 @@ npx -y skills@latest add https://archify.si \
 - 自动化布局与浏览器校验检查的是图表结构和可读性，不能证明业务实现正确。任何画图工具都不能替代代码审阅、测试验证与人工合入判断。
 - `archify-action` 目前内置 `ts`（JS/TS）、`py`、`java` 和 `kotlin` 四个代码分析适配器；Go、Rust 与 C/C++ 需通过本地 CLI 及对应工具链运行。
 
+下一步：按步骤落地请看 [Claude Code / Codex / Cursor 实战指南](claude-code-codex-diagrams.html)，接入 CI 自动门禁见 [PR Diff 与 CI 漂移检测指南](pr-diff-ci-drift.html)，查看 [内网离线与私有代码仓指南](local-offline-private-codebase.html) 与 [离线拖拽微调、`.excalidraw` 与 `.pptx` 导出指南](offline-edit-excalidraw-pptx.html)，或阅读 [Mermaid 替代方案指南](mermaid-alternative.html)了解复杂重试流程图迁移。
+
 下一步：查看全部工具与 Agent Skill 对比请前往[工具对比与选型边界](compare.html)，了解 `archify-pr` 完整流程见[PR 变更图解指南](agent-diagrams.html#pr-diff)，或阅读完整仓库案例[MCO 运行时源码案例](cases/mco-runtime.html)。
