@@ -26,6 +26,7 @@ const pkgPath = path.join(skillRoot, 'package.json');
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-03-26', '2024-11-05'];
 const DEFAULT_PROTOCOL_VERSION = '2024-11-05';
 const DEFAULT_MAX_BUFFER = 64 * 1024 * 1024;
+const TEMPLATE_DETAILS = ['minimal', 'full'];
 const QUALITIES = ['standard', 'showcase'];
 const CODE_ANALYSIS_LANGUAGES = ['ts', 'py', 'java', 'kotlin', 'go', 'rust', 'c', 'cpp'];
 const FAIL_ON_LEVELS = ['error', 'warning', 'info', 'never'];
@@ -46,8 +47,29 @@ export const SERVER_VERSION = readServerVersion();
 
 export const TOOL_DEFINITIONS = [
   {
+    name: 'archify_get_template',
+    description: 'Return a valid starting JSON specimen, text budgets, authoring tips, and next-step call hints for a native Archify diagram type. Start here before authoring diagram JSON. Use detail="minimal" (default) to keep context compact, or detail="full" for the complete draft guide, checklist, JSON schema, and shared $defs.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['type'],
+      properties: {
+        type: {
+          type: 'string',
+          enum: [...NATIVE_DIAGRAM_TYPES],
+          description: 'Native Archify diagram type (e.g., "workflow", "architecture", "sequence").',
+        },
+        detail: {
+          type: 'string',
+          enum: TEMPLATE_DETAILS,
+          description: 'Detail level: "minimal" (default; compact valid specimen, text budgets, opening tips, and next-step hints) or "full" (complete draft guide, checklist, schema, and shared $defs).',
+        },
+      },
+    },
+  },
+  {
     name: 'archify_validate',
-    description: 'Validate an Archify diagram JSON specification against the official schema and deterministic layout/render checks.',
+    description: 'Validate an Archify diagram JSON specification against the official schema and deterministic layout/render checks. Provide exactly one of inputPath or diagram (mutually exclusive).',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -60,11 +82,11 @@ export const TOOL_DEFINITIONS = [
         },
         inputPath: {
           type: 'string',
-          description: 'Path to an Archify diagram JSON file (provide either inputPath or diagram).',
+          description: 'Path to an Archify diagram JSON file, relative to server cwd or absolute. Mutually exclusive with diagram.',
         },
         diagram: {
           type: 'object',
-          description: 'Inline Archify diagram JSON object (provide either diagram or inputPath).',
+          description: 'Inline Archify diagram JSON object (call archify_get_template first for a valid native specimen). Mutually exclusive with inputPath.',
         },
         withLayout: {
           type: 'boolean',
@@ -84,7 +106,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'archify_render',
-    description: 'Render a validated Archify diagram JSON specification to standalone interactive HTML, with optional SVG export for native diagram types.',
+    description: 'Render a validated Archify diagram JSON specification to standalone interactive HTML, with optional SVG export for native diagram types. Provide exactly one of inputPath or diagram (mutually exclusive).',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -97,19 +119,19 @@ export const TOOL_DEFINITIONS = [
         },
         inputPath: {
           type: 'string',
-          description: 'Path to an Archify diagram JSON file (provide either inputPath or diagram).',
+          description: 'Path to an Archify diagram JSON file, relative to server cwd or absolute. Mutually exclusive with diagram.',
         },
         diagram: {
           type: 'object',
-          description: 'Inline Archify diagram JSON object (provide either diagram or inputPath).',
+          description: 'Inline Archify diagram JSON object (call archify_get_template first for a valid native specimen). Mutually exclusive with inputPath.',
         },
         outputPath: {
           type: 'string',
-          description: 'Destination path for the standalone interactive HTML artifact.',
+          description: 'Destination path for the standalone interactive HTML artifact (relative to server cwd or absolute).',
         },
         svgOutputPath: {
           type: 'string',
-          description: 'Optional destination .svg path or stem (native diagram types only).',
+          description: 'Optional destination .svg path or stem (native diagram types only; relative to server cwd or absolute).',
         },
         theme: {
           type: 'string',
@@ -139,7 +161,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'archify_export_excalidraw',
-    description: 'Export an Archify diagram JSON specification or rendered Archify HTML artifact to an editable native .excalidraw scene file.',
+    description: 'Export an Archify diagram JSON specification or rendered Archify HTML artifact to an editable native .excalidraw scene file. Provide exactly one of inputPath or diagram (mutually exclusive).',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -148,19 +170,19 @@ export const TOOL_DEFINITIONS = [
         type: {
           type: 'string',
           enum: [...NATIVE_DIAGRAM_TYPES],
-          description: 'Native diagram type (required for JSON input or inline diagram; omit for HTML artifact input).',
+          description: 'Native diagram type. Required for JSON inputPath or inline diagram; omit only when inputPath is a rendered .html/.htm artifact.',
         },
         inputPath: {
           type: 'string',
-          description: 'Path to a diagram JSON file or rendered Archify HTML artifact (provide either inputPath or diagram).',
+          description: 'Path to a diagram JSON file or rendered Archify HTML artifact (relative to server cwd or absolute). Mutually exclusive with diagram.',
         },
         diagram: {
           type: 'object',
-          description: 'Inline Archify diagram JSON object (requires type).',
+          description: 'Inline Archify diagram JSON object (requires type; call archify_get_template first for a valid specimen). Mutually exclusive with inputPath.',
         },
         outputPath: {
           type: 'string',
-          description: 'Destination .excalidraw file path.',
+          description: 'Destination .excalidraw file path (relative to server cwd or absolute).',
         },
         theme: {
           type: 'string',
@@ -191,7 +213,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'archify_code_analysis',
-    description: 'Run deterministic local static Code Analysis (ts/py/go/java/kotlin/rust/c/cpp; ts covers both JS and TS) on a local repository directory path and return structured findings.',
+    description: 'Run deterministic local static Code Analysis (ts/py/go/java/kotlin/rust/c/cpp; ts covers both JS and TS) on a local repository directory path and return structured findings. To turn results into a diagram, fetch a native template via archify_get_template, author evidence-backed IR JSON, then validate/render (optionally pass irPath back here to check alignment).',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -199,7 +221,7 @@ export const TOOL_DEFINITIONS = [
       properties: {
         repoPath: {
           type: 'string',
-          description: 'Local path to the repository directory to analyze.',
+          description: 'Local path to the repository directory to analyze (relative to server cwd or absolute).',
         },
         language: {
           type: 'string',
@@ -232,7 +254,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'archify_story_pptx',
-    description: 'Export an Archify Story/choreography JSON (or a native HTML artifact with a brief/plan JSON) to an editable .pptx presentation deck.',
+    description: 'Export an Archify Story/choreography JSON (or a native HTML artifact with a brief/plan JSON) to an editable .pptx presentation deck. Provide exactly one of inputPath or story (mutually exclusive).',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -240,11 +262,11 @@ export const TOOL_DEFINITIONS = [
       properties: {
         inputPath: {
           type: 'string',
-          description: 'Path to a Story, choreography, or brief/plan JSON file (provide either inputPath or story).',
+          description: 'Path to a Story, choreography, or brief/plan JSON file (relative to server cwd or absolute). Mutually exclusive with story.',
         },
         story: {
           type: 'object',
-          description: 'Inline Story, choreography, or brief/plan JSON object (provide either story or inputPath).',
+          description: 'Inline Story, choreography, or brief/plan JSON object. Mutually exclusive with inputPath.',
         },
         nativeHtmlPath: {
           type: 'string',
@@ -252,7 +274,7 @@ export const TOOL_DEFINITIONS = [
         },
         outputPath: {
           type: 'string',
-          description: 'Destination .pptx file path.',
+          description: 'Destination .pptx file path (relative to server cwd or absolute).',
         },
         theme: {
           type: 'string',
@@ -273,34 +295,34 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'archify_compare',
-    description: 'Compare two Archify architecture diagram snapshots (base and head) and return structured semantic deltas, optionally writing an interactive HTML diff.',
+    description: 'Compare two Archify architecture diagram snapshots (base and head) and return structured semantic deltas, optionally writing an interactive HTML diff and JSON receipt. Provide exactly one of basePath/base and exactly one of headPath/head (each pair is mutually exclusive).',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
         basePath: {
           type: 'string',
-          description: 'Path to the baseline architecture JSON file (provide either basePath or base).',
+          description: 'Path to the baseline architecture JSON file (relative to server cwd or absolute). Mutually exclusive with base.',
         },
         base: {
           type: 'object',
-          description: 'Inline baseline architecture JSON object (provide either base or basePath).',
+          description: 'Inline baseline architecture JSON object. Mutually exclusive with basePath.',
         },
         headPath: {
           type: 'string',
-          description: 'Path to the head architecture JSON file (provide either headPath or head).',
+          description: 'Path to the head architecture JSON file (relative to server cwd or absolute). Mutually exclusive with head.',
         },
         head: {
           type: 'object',
-          description: 'Inline head architecture JSON object (provide either head or headPath).',
+          description: 'Inline head architecture JSON object. Mutually exclusive with headPath.',
         },
         outputPath: {
           type: 'string',
-          description: 'Optional destination path for the interactive comparison HTML artifact.',
+          description: 'Optional destination path for the interactive comparison HTML artifact (relative to server cwd or absolute).',
         },
         receiptPath: {
           type: 'string',
-          description: 'Optional destination path for the JSON comparison receipt.',
+          description: 'Optional destination .json path for the comparison receipt. When outputPath is also set, receiptPath must be in the same physical directory as outputPath.',
         },
         quality: {
           type: 'string',
@@ -631,6 +653,56 @@ function appendCommonFlags(cliArgs, { quality, repoRoot }, cwd) {
 }
 
 const TOOL_HANDLERS = {
+  async archify_get_template(rawArgs, { runCli }) {
+    const args = requireObject(rawArgs);
+    rejectUnknownKeys(args, ['type', 'detail'], 'archify_get_template');
+    const type = requireEnum(args.type, NATIVE_DIAGRAM_TYPES, 'type');
+    const detail = optionalEnum(args.detail, TEMPLATE_DETAILS, 'detail') ?? 'minimal';
+    const result = await runCli(['guide', '--draft', type, '--json']);
+    if (result.status !== 0) {
+      return cliOutcomeToToolResult(result);
+    }
+    const parsed = parseJsonOrText(result.stdout);
+    if (!isPlainObject(parsed) || parsed.ok !== true) {
+      return toolResult({
+        ok: false,
+        command: 'guide',
+        type,
+        error: 'Unexpected output from "archify guide --draft".',
+      }, { isError: true });
+    }
+    const nextStep = {
+      validate: { tool: 'archify_validate', arguments: { type, diagram: '<authored-json>' } },
+      render: { tool: 'archify_render', arguments: { type, diagram: '<authored-json>', outputPath: `${type}.html` } },
+      ...(detail === 'minimal'
+        ? { fullSchema: { tool: 'archify_get_template', arguments: { type, detail: 'full' } } }
+        : {}),
+    };
+    if (detail === 'full') {
+      return toolResult({
+        ...parsed,
+        detailLevel: 'full',
+        nextStep,
+      });
+    }
+    const authoringTips = typeof parsed.checklist === 'string'
+      ? parsed.checklist.split(/\r?\n\r?\n/).slice(0, 2)
+      : [];
+    return toolResult({
+      ok: true,
+      mode: parsed.mode ?? 'draft',
+      type,
+      detailLevel: 'minimal',
+      examplePath: parsed.examplePath,
+      template: parsed.example,
+      textBudgets: parsed.textBudgets,
+      ...(typeof parsed.detail === 'string' ? { detailGuidance: parsed.detail } : {}),
+      ...(authoringTips.length ? { authoringTips } : {}),
+      schemaPath: parsed.schemaPath,
+      nextStep,
+    });
+  },
+
   async archify_validate(rawArgs, { cwd, runCli }) {
     const args = requireObject(rawArgs);
     rejectUnknownKeys(args, ['type', 'inputPath', 'diagram', 'withLayout', 'quality', 'repoRoot'], 'archify_validate');
@@ -697,6 +769,7 @@ const TOOL_HANDLERS = {
         command: 'render',
         type,
         outputPath,
+        artifacts: { html: outputPath },
         ...(renderResult.stdout.trim() ? { output: renderResult.stdout.trim() } : {}),
         ...(renderResult.stderr.trim() ? { stderr: renderResult.stderr.trim() } : {}),
       };
@@ -718,6 +791,10 @@ const TOOL_HANDLERS = {
           }, { isError: true });
         }
         response.svg = svgParsed ?? { ok: true, outputPath: svgOutputPath };
+        const svgPaths = Array.isArray(svgParsed?.outputs)
+          ? svgParsed.outputs.map(entry => entry?.path).filter(Boolean)
+          : [svgOutputPath];
+        if (svgPaths.length) response.artifacts.svg = svgPaths;
       }
 
       return toolResult(response);
@@ -758,6 +835,17 @@ const TOOL_HANDLERS = {
       if (style !== undefined) cliArgs.push('--style', style);
       appendCommonFlags(cliArgs, args, cwd);
       const result = await runCli(cliArgs);
+      if (result.status === 0) {
+        const parsed = parseJsonOrText(result.stdout);
+        if (isPlainObject(parsed)) {
+          return toolResult({
+            ...parsed,
+            ...(parsed.outputPath === undefined
+              ? { outputPath: parsed.outputs?.[0]?.path ?? outputPath }
+              : {}),
+          });
+        }
+      }
       return cliOutcomeToToolResult(result, { fallbackOk: { command: 'export-excalidraw', outputPath } });
     });
   },
@@ -826,6 +914,15 @@ const TOOL_HANDLERS = {
       if (preset !== undefined) cliArgs.push('--preset', preset);
       if (args.repoRoot !== undefined) cliArgs.push('--repo-root', resolvePath(args.repoRoot, 'repoRoot', cwd));
       const result = await runCli(cliArgs);
+      if (result.status === 0) {
+        const parsed = parseJsonOrText(result.stdout);
+        if (isPlainObject(parsed)) {
+          return toolResult({
+            ...parsed,
+            ...(parsed.outputPath === undefined ? { outputPath: parsed.output ?? outputPath } : {}),
+          });
+        }
+      }
       return cliOutcomeToToolResult(result, { fallbackOk: { command: 'story', action: 'pptx', outputPath } });
     });
   },
@@ -981,7 +1078,13 @@ export function createMcpServer({
             name,
             version,
           },
-          instructions: 'Archify deterministic diagram and local code analysis server. Supports validating, rendering standalone HTML/SVG, exporting editable .excalidraw and .pptx Story decks, comparing architecture snapshots, and running local multi-language code analysis.',
+          instructions: [
+            'Archify deterministic diagram and local code analysis server.',
+            'First diagram workflow: (1) call archify_get_template({ type, detail: "minimal" }) to get a valid starting specimen, text budgets, and opening tips (use detail: "full" for the complete schema and checklist); (2) author diagram JSON and call archify_validate; (3) call archify_render to write standalone HTML (and optional SVG) or archify_export_excalidraw for .excalidraw.',
+            'Mutually exclusive inputs: provide exactly one of a file path (inputPath / basePath / headPath) or an inline JSON object (diagram / story / base / head) — never both.',
+            'Workspace paths: relative paths resolve against the server process working directory (cwd), and written artifact responses report resolved absolute paths.',
+            'Code analysis to diagram: run archify_code_analysis({ repoPath }) for deterministic module-graph/findings evidence, fetch a native template with archify_get_template({ type: "architecture" }), author evidence-backed IR JSON, validate/render it, and optionally pass irPath back to archify_code_analysis to verify alignment.',
+          ].join(' '),
         });
       }
       case 'ping':
