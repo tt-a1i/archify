@@ -114,7 +114,11 @@ function renderWithTool({ tool, task, taskDir, tmpDir, skipValidate }) {
       timeout: 45000,
     });
   } else if (tool === 'mermaid') {
-    const args = ['-i', inputPath, '-o', outputPath, '-b', 'white'];
+    const mermaidConfigPath = path.join(tmpDir, 'mermaid-config.json');
+    if (!fs.existsSync(mermaidConfigPath)) {
+      fs.writeFileSync(mermaidConfigPath, JSON.stringify({ flowchart: { htmlLabels: false }, theme: 'default' }));
+    }
+    const args = ['-i', inputPath, '-o', outputPath, '-b', 'white', '-c', mermaidConfigPath];
     if (process.env.MERMAID_PUPPETEER_CONFIG) args.push('-p', process.env.MERMAID_PUPPETEER_CONFIG);
     res = spawnSync('mmdc', args, { encoding: 'utf8', timeout: 60000 });
   } else if (tool === 'd2') {
@@ -279,6 +283,8 @@ function main() {
   const availableTaskIds = fs.readdirSync(CORPUS_DIR)
     .filter(name => fs.statSync(path.join(CORPUS_DIR, name)).isDirectory())
     .sort();
+  const unknownTaskIds = args.tasks?.filter(id => !availableTaskIds.includes(id)) ?? [];
+  if (unknownTaskIds.length) throw new Error(`Unknown corpus task(s): ${unknownTaskIds.join(', ')}`);
   const selectedTaskIds = args.tasks ? availableTaskIds.filter(id => args.tasks.includes(id)) : availableTaskIds;
   if (!selectedTaskIds.length) throw new Error('No matching corpus tasks found.');
 
@@ -294,6 +300,7 @@ function main() {
 
       for (const tool of args.tools) {
         const eqOk = eq.results[tool]?.ok === true;
+        const workloadParity = eq.results[tool]?.workloadParity ?? 'full';
         if (!eqOk) hasFailure = true;
 
         if (!toolEnv[tool].available) {
@@ -306,6 +313,7 @@ function main() {
             tool,
             status: 'skipped',
             equivalenceOk: eqOk,
+            workloadParity,
             reason: `Binary "${toolEnv[tool].binary}" not installed; run via benchmarks/cross-tool/Dockerfile`,
           });
           continue;
@@ -321,6 +329,7 @@ function main() {
           edgeCount: task.edges.length,
           tool,
           equivalenceOk: eqOk,
+          workloadParity,
           ...rendered,
         });
       }

@@ -50,7 +50,11 @@ export function parseArchifySource(raw) {
   const spec = ARCHIFY_COLLECTIONS[kind];
   if (!spec) throw new Error(`Unsupported Archify diagram_type: ${kind}`);
   const [nodeKey, edgeKeyName] = spec;
-  const nodes = (data[nodeKey] || []).map(n => ({ id: norm(n.id), label: norm(n.label ?? n.name ?? n.id) }));
+  const nodes = (data[nodeKey] || []).map(n => ({
+    id: norm(n.id),
+    label: norm(n.label ?? n.name ?? n.id),
+    ...(Array.isArray(n.attributes) ? { attributes: n.attributes.map(a => norm(a.name)) } : {}),
+  }));
   const edges = (data[edgeKeyName] || []).map(e => ({ from: norm(e.from), to: norm(e.to), label: norm(e.label ?? '') }));
   return { format: 'archify', kind, nodes, edges };
 }
@@ -111,16 +115,21 @@ export function parseMermaidSource(source) {
   }
 
   if (/^erDiagram\b/.test(header)) {
-    let inEntity = false;
+    let currentEntity = null;
     for (const line of lines.slice(1)) {
-      if (inEntity) {
-        if (line === '}') inEntity = false;
+      if (currentEntity) {
+        if (line === '}') {
+          currentEntity = null;
+        } else {
+          const parts = line.split(/\s+/).filter(Boolean);
+          if (parts.length >= 2) currentEntity.attributes.push(norm(parts[1]));
+        }
         continue;
       }
       const entOpen = line.match(/^([A-Za-z0-9_.-]+)\s*\{$/);
       if (entOpen) {
-        setNode(entOpen[1], entOpen[1]);
-        inEntity = true;
+        currentEntity = { id: norm(entOpen[1]), label: norm(entOpen[1]), attributes: [] };
+        nodes.set(currentEntity.id, currentEntity);
         continue;
       }
       const relMatch = line.match(/^([A-Za-z0-9_.-]+)\s+[|}o][|}o]--[o|{][o|{]\s+([A-Za-z0-9_.-]+)\s*:\s*(.*)$/);
@@ -179,6 +188,7 @@ export function parseD2Source(source) {
   const rawLines = String(source).replace(/\r\n/g, '\n').split('\n');
   let blockDepth = 0;
   let inSequence = false;
+  let inSqlTableNode = null;
   let inSqlTableDepth = null;
 
   for (const raw of rawLines) {
@@ -188,8 +198,15 @@ export function parseD2Source(source) {
     if (inSqlTableDepth !== null) {
       const opens = (line.match(/\{/g) || []).length;
       const closes = (line.match(/\}/g) || []).length;
+      if (blockDepth === inSqlTableDepth && !line.startsWith('shape:') && line !== '}') {
+        const attrMatch = line.match(/^([A-Za-z0-9_]+)\s*:/);
+        if (attrMatch) inSqlTableNode.attributes.push(norm(attrMatch[1]));
+      }
       blockDepth += opens - closes;
-      if (blockDepth < inSqlTableDepth) inSqlTableDepth = null;
+      if (blockDepth < inSqlTableDepth) {
+        inSqlTableDepth = null;
+        inSqlTableNode = null;
+      }
       continue;
     }
 
@@ -213,7 +230,8 @@ export function parseD2Source(source) {
       if (!reservedKeys.has(id)) {
         // Container-less top-level blocks represent entities (e.g. sql_table) or sequence root.
         if (id !== 'sequence') {
-          nodes.set(id, { id, label });
+          inSqlTableNode = { id, label, attributes: [] };
+          nodes.set(id, inSqlTableNode);
           inSqlTableDepth = blockDepth;
         } else {
           inSequence = true;
@@ -273,10 +291,19 @@ export function parseGraphvizSource(source) {
     const edgeMatch = line.match(/^([A-Za-z0-9_]+)\s*->\s*([A-Za-z0-9_]+)(?:\s*\[([^\]]*)\])?\s*;?$/);
     if (edgeMatch) {
       const attrs = parseDotAttrs(edgeMatch[3]);
+      let label = norm(attrs.label || '');
+      let order = null;
+      const orderMatch = label.match(/^(\d+)\.\s+(.*)$/);
+      if (orderMatch) {
+        order = Number(orderMatch[1]) - 1;
+        label = norm(orderMatch[2]);
+      }
+      label = label.replace(/\s*\(1:N\)$/, '');
       edges.push({
         from: norm(edgeMatch[1]),
         to: norm(edgeMatch[2]),
-        label: norm(attrs.label || ''),
+        label,
+        ...(order !== null ? { order } : {}),
       });
       continue;
     }
@@ -285,7 +312,16 @@ export function parseGraphvizSource(source) {
     if (nodeMatch) {
       const id = norm(nodeMatch[1]);
       const attrs = parseDotAttrs(nodeMatch[2]);
-      nodes.set(id, { id, label: norm(attrs.label || id) });
+      const rawLabel = attrs.label || id;
+      if (attrs.shape === 'record' || /^\{[^|]+\|/.test(rawLabel)) {
+        const inner = rawLabel.replace(/^\{|\}$/g, '');
+        const [head, body = ''] = inner.split('|');
+        const fields = body.split(/\\l|\\n|\\r/).map(s => s.trim()).filter(Boolean);
+        const attributes = fields.map(f => norm(f.split(/\s*[:\s]/)[0]));
+        nodes.set(id, { id, label: norm(head), attributes });
+      } else {
+        nodes.set(id, { id, label: norm(rawLabel) });
+      }
     }
   }
 
@@ -296,7 +332,7 @@ export function parsePlantUmlSource(source) {
   const rawLines = String(source).replace(/\r\n/g, '\n').split('\n');
   const nodes = new Map();
   const edges = [];
-  let inEntity = false;
+  let currentEntity = null;
 
   const setNode = (id, label) => {
     const cleanId = norm(id);
@@ -306,19 +342,26 @@ export function parsePlantUmlSource(source) {
 
   for (const raw of rawLines) {
     const line = raw.trim();
-    if (!line || line.startsWith("'") || line.startsWith('@') || /^title\b|^skinparam\b|^hide\b|^left to right\b|^top to bottom\b|^autonumber\b|^package\b|^note\b|^end\s+note\b/i.test(line)) {
+    if (!line || line.startsWith("'")) continue;
+    if (currentEntity) {
+      if (line === '}') {
+        currentEntity = null;
+      } else {
+        const cleaned = line.replace(/^\*\s*/, '');
+        const attrName = cleaned.split(/\s*:/)[0].trim();
+        if (attrName) currentEntity.attributes.push(norm(attrName));
+      }
       continue;
     }
-    if (inEntity) {
-      if (line === '}') inEntity = false;
+    if (line.startsWith('@') || /^title\b|^skinparam\b|^hide\b|^left to right\b|^top to bottom\b|^autonumber\b|^package\b|^note\b|^end\s+note\b/i.test(line)) {
       continue;
     }
     if (line === '}') continue;
 
     const declWithBlock = line.match(/^(?:entity|class)\s+"([^"]+)"\s+as\s+([A-Za-z0-9_.-]+)\s*\{$/);
     if (declWithBlock) {
-      setNode(declWithBlock[2], declWithBlock[1]);
-      inEntity = true;
+      currentEntity = { id: norm(declWithBlock[2]), label: norm(declWithBlock[1]), attributes: [] };
+      nodes.set(currentEntity.id, currentEntity);
       continue;
     }
 
@@ -376,10 +419,46 @@ export function compareAgainstManifest(manifest, parsed) {
 
   const nodeDiff = compareMultiset(expectedNodes, actualNodes);
   const edgeDiff = compareMultiset(expectedEdges, actualEdges);
-  const ok = !nodeDiff.missing.length && !nodeDiff.extra.length && !edgeDiff.missing.length && !edgeDiff.extra.length;
+
+  // Verify entity attributes when manifest declares them (e.g. ERD tasks).
+  const missingAttributes = [];
+  const extraAttributes = [];
+  const actualById = new Map((parsed.nodes || []).map(n => [norm(n.id), n]));
+  for (const expectedNode of manifest.nodes || []) {
+    if (!Array.isArray(expectedNode.attributes)) continue;
+    const actualNode = actualById.get(norm(expectedNode.id));
+    const attrDiff = compareMultiset(expectedNode.attributes.map(norm), (actualNode?.attributes || []).map(norm));
+    for (const m of attrDiff.missing) missingAttributes.push(`${expectedNode.id}.${m}`);
+    for (const x of attrDiff.extra) extraAttributes.push(`${expectedNode.id}.${x}`);
+  }
+
+  // Verify message sequence order for sequence tasks.
+  let sequenceOrderOk = true;
+  if (manifest.diagramFamily === 'sequence') {
+    const orderedActual = parsed.edges.every(e => Number.isInteger(e.order))
+      ? [...parsed.edges].sort((a, b) => a.order - b.order)
+      : parsed.edges;
+    const orderedKeys = orderedActual.map(edgeKey);
+    sequenceOrderOk = expectedEdges.length === orderedKeys.length
+      && expectedEdges.every((k, idx) => k === orderedKeys[idx]);
+  }
+
+  const workloadParity = parsed.format === 'graphviz' && manifest.diagramFamily === 'sequence'
+    ? 'topology-ordered-edges-no-lifelines'
+    : 'full';
+
+  const ok = !nodeDiff.missing.length
+    && !nodeDiff.extra.length
+    && !edgeDiff.missing.length
+    && !edgeDiff.extra.length
+    && !missingAttributes.length
+    && !extraAttributes.length
+    && sequenceOrderOk;
   return {
     ok,
     format: parsed.format,
+    workloadParity,
+    sequenceOrderOk,
     expectedNodeCount: expectedNodes.length,
     actualNodeCount: actualNodes.length,
     expectedEdgeCount: expectedEdges.length,
@@ -388,6 +467,8 @@ export function compareAgainstManifest(manifest, parsed) {
     extraNodes: nodeDiff.extra,
     missingEdges: edgeDiff.missing,
     extraEdges: edgeDiff.extra,
+    missingAttributes,
+    extraAttributes,
   };
 }
 

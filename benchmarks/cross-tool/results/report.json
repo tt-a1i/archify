@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-19T17:23:38.273Z",
+  "generatedAt": "2026-12-19T17:31:41.870Z",
   "environment": {
-    "gitSha": "cb1f913b8",
+    "gitSha": "629d4471d",
     "nodeVersion": "v22.23.3",
     "platform": "darwin",
     "arch": "arm64"
@@ -51,7 +51,7 @@
       "skipped": 0,
       "failed": 0,
       "equivalencePassed": 12,
-      "avgRenderMs": 896.15,
+      "avgRenderMs": 446.84,
       "avgSvgBytes": 208858.58,
       "avgProperCrossings": 0.17,
       "avgTextOverlaps": 0,
@@ -138,8 +138,9 @@
       "edgeCount": 15,
       "tool": "archify",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "status": "ok",
-      "renderMs": 1097.89,
+      "renderMs": 488.29,
       "validationOk": true,
       "svgBytes": 220962,
       "metrics": {
@@ -191,7 +192,8 @@
           "method": "route-crossings-v1"
         },
         "canvasUtilization": 0.731,
-        "clippingCount": 0
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
       }
     },
     {
@@ -203,6 +205,7 @@
       "tool": "mermaid",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -214,6 +217,7 @@
       "tool": "d2",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -225,6 +229,7 @@
       "tool": "graphviz",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -236,6 +241,7 @@
       "tool": "plantuml",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -246,8 +252,9 @@
       "edgeCount": 9,
       "tool": "archify",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "status": "ok",
-      "renderMs": 911.6,
+      "renderMs": 362.42,
       "validationOk": true,
       "svgBytes": 207298,
       "metrics": {
@@ -299,7 +306,8 @@
           "method": "route-crossings-v1"
         },
         "canvasUtilization": 0.732,
-        "clippingCount": 0
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
       }
     },
     {
@@ -311,6 +319,7 @@
       "tool": "mermaid",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -322,6 +331,7 @@
       "tool": "d2",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -333,6 +343,7 @@
       "tool": "graphviz",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -344,6 +355,7 @@
       "tool": "plantuml",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -354,8 +366,9 @@
       "edgeCount": 7,
       "tool": "archify",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "status": "ok",
-      "renderMs": 1502.88,
+      "renderMs": 512.09,
       "validationOk": true,
       "svgBytes": 206854,
       "metrics": {
@@ -407,7 +420,8 @@
           "method": "route-crossings-v1"
         },
         "canvasUtilization": 0.764,
-        "clippingCount": 0
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
       }
     },
     {
@@ -419,6 +433,7 @@
       "tool": "mermaid",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -430,6 +445,7 @@
       "tool": "d2",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -441,6 +457,7 @@
       "tool": "graphviz",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -452,6 +469,7 @@
       "tool": "plantuml",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -462,8 +480,9 @@
       "edgeCount": 9,
       "tool": "archify",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "status": "ok",
-      "renderMs": 635.46,
+      "renderMs": 347.2,
       "validationOk": true,
       "svgBytes": 205465,
       "metrics": {
@@ -510,12 +529,13 @@
         "textOverlapSamples": [],
         "edgeCrossings": {
           "properCrossings": 1,
-          "comparedEdges": 12,
+          "comparedEdges": 9,
           "skippedEdges": 0,
           "method": "route-crossings-v1"
         },
         "canvasUtilization": 0.792,
-        "clippingCount": 0
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
       }
     },
     {
@@ -527,6 +547,7 @@
       "tool": "mermaid",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -538,6 +559,7 @@
       "tool": "d2",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -549,6 +571,7 @@
       "tool": "graphviz",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -560,6 +583,7 @@
       "tool": "plantuml",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -570,8 +594,9 @@
       "edgeCount": 10,
       "tool": "archify",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "status": "ok",
-      "renderMs": 2302.92,
+      "renderMs": 1118.61,
       "validationOk": true,
       "svgBytes": 212948,
       "metrics": {
@@ -623,7 +648,8 @@
           "method": "route-crossings-v1"
         },
         "canvasUtilization": 0.813,
-        "clippingCount": 0
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
       }
     },
     {
@@ -635,6 +661,7 @@
       "tool": "mermaid",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -646,6 +673,7 @@
       "tool": "d2",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -657,6 +685,7 @@
       "tool": "graphviz",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -668,6 +697,7 @@
       "tool": "plantuml",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -678,8 +708,9 @@
       "edgeCount": 11,
       "tool": "archify",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "status": "ok",
-      "renderMs": 854.25,
+      "renderMs": 452.38,
       "validationOk": true,
       "svgBytes": 211634,
       "metrics": {
@@ -731,7 +762,8 @@
           "method": "route-crossings-v1"
         },
         "canvasUtilization": 0.728,
-        "clippingCount": 0
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
       }
     },
     {
@@ -743,6 +775,7 @@
       "tool": "mermaid",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -754,6 +787,7 @@
       "tool": "d2",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -765,6 +799,7 @@
       "tool": "graphviz",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -776,6 +811,7 @@
       "tool": "plantuml",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -786,8 +822,9 @@
       "edgeCount": 10,
       "tool": "archify",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "status": "ok",
-      "renderMs": 573.66,
+      "renderMs": 386.65,
       "validationOk": true,
       "svgBytes": 200571,
       "metrics": {
@@ -810,8 +847,8 @@
         },
         "nodeCountDetected": 5,
         "nodeDetectionMethod": "archify:data-node-id",
-        "edgeCountDetected": 14,
-        "edgeDetectionMethod": "native-or-marker-end",
+        "edgeCountDetected": 10,
+        "edgeDetectionMethod": "archify:data-edge-from",
         "rawFontPx": {
           "min": 7,
           "median": 9,
@@ -834,12 +871,13 @@
         "textOverlapSamples": [],
         "edgeCrossings": {
           "properCrossings": 0,
-          "comparedEdges": 14,
+          "comparedEdges": 10,
           "skippedEdges": 0,
           "method": "route-crossings-v1"
         },
         "canvasUtilization": 0.742,
-        "clippingCount": 0
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
       }
     },
     {
@@ -851,6 +889,7 @@
       "tool": "mermaid",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -862,6 +901,7 @@
       "tool": "d2",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -873,6 +913,7 @@
       "tool": "graphviz",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "topology-ordered-edges-no-lifelines",
       "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -884,6 +925,7 @@
       "tool": "plantuml",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -894,8 +936,9 @@
       "edgeCount": 11,
       "tool": "archify",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "status": "ok",
-      "renderMs": 618.77,
+      "renderMs": 350.39,
       "validationOk": true,
       "svgBytes": 210056,
       "metrics": {
@@ -947,7 +990,8 @@
           "method": "route-crossings-v1"
         },
         "canvasUtilization": 0.809,
-        "clippingCount": 0
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
       }
     },
     {
@@ -959,6 +1003,7 @@
       "tool": "mermaid",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -970,6 +1015,7 @@
       "tool": "d2",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -981,6 +1027,7 @@
       "tool": "graphviz",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -992,6 +1039,7 @@
       "tool": "plantuml",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -1002,8 +1050,9 @@
       "edgeCount": 8,
       "tool": "archify",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "status": "ok",
-      "renderMs": 515.78,
+      "renderMs": 337.95,
       "validationOk": true,
       "svgBytes": 203869,
       "metrics": {
@@ -1050,12 +1099,13 @@
         "textOverlapSamples": [],
         "edgeCrossings": {
           "properCrossings": 1,
-          "comparedEdges": 10,
+          "comparedEdges": 8,
           "skippedEdges": 0,
           "method": "route-crossings-v1"
         },
         "canvasUtilization": 0.795,
-        "clippingCount": 0
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
       }
     },
     {
@@ -1067,6 +1117,7 @@
       "tool": "mermaid",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -1078,6 +1129,7 @@
       "tool": "d2",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -1089,6 +1141,7 @@
       "tool": "graphviz",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -1100,6 +1153,7 @@
       "tool": "plantuml",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -1110,8 +1164,9 @@
       "edgeCount": 8,
       "tool": "archify",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "status": "ok",
-      "renderMs": 469.07,
+      "renderMs": 370.87,
       "validationOk": true,
       "svgBytes": 202647,
       "metrics": {
@@ -1163,7 +1218,8 @@
           "method": "route-crossings-v1"
         },
         "canvasUtilization": 0.768,
-        "clippingCount": 0
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
       }
     },
     {
@@ -1175,6 +1231,7 @@
       "tool": "mermaid",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -1186,6 +1243,7 @@
       "tool": "d2",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -1197,6 +1255,7 @@
       "tool": "graphviz",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -1208,6 +1267,7 @@
       "tool": "plantuml",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -1218,8 +1278,9 @@
       "edgeCount": 9,
       "tool": "archify",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "status": "ok",
-      "renderMs": 650.92,
+      "renderMs": 314.1,
       "validationOk": true,
       "svgBytes": 198864,
       "metrics": {
@@ -1242,8 +1303,8 @@
         },
         "nodeCountDetected": 4,
         "nodeDetectionMethod": "archify:data-node-id",
-        "edgeCountDetected": 13,
-        "edgeDetectionMethod": "native-or-marker-end",
+        "edgeCountDetected": 9,
+        "edgeDetectionMethod": "archify:data-edge-from",
         "rawFontPx": {
           "min": 7,
           "median": 9,
@@ -1266,12 +1327,13 @@
         "textOverlapSamples": [],
         "edgeCrossings": {
           "properCrossings": 0,
-          "comparedEdges": 13,
+          "comparedEdges": 9,
           "skippedEdges": 0,
           "method": "route-crossings-v1"
         },
         "canvasUtilization": 0.742,
-        "clippingCount": 0
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
       }
     },
     {
@@ -1283,6 +1345,7 @@
       "tool": "mermaid",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -1294,6 +1357,7 @@
       "tool": "d2",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -1305,6 +1369,7 @@
       "tool": "graphviz",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "topology-ordered-edges-no-lifelines",
       "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -1316,6 +1381,7 @@
       "tool": "plantuml",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -1326,8 +1392,9 @@
       "edgeCount": 6,
       "tool": "archify",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "status": "ok",
-      "renderMs": 620.54,
+      "renderMs": 321.09,
       "validationOk": true,
       "svgBytes": 225135,
       "metrics": {
@@ -1379,7 +1446,8 @@
           "method": "route-crossings-v1"
         },
         "canvasUtilization": 0.825,
-        "clippingCount": 0
+        "clippingCount": 0,
+        "unmeasuredForeignObjectTexts": 0
       }
     },
     {
@@ -1391,6 +1459,7 @@
       "tool": "mermaid",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"mmdc\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -1402,6 +1471,7 @@
       "tool": "d2",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"d2\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -1413,6 +1483,7 @@
       "tool": "graphviz",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"dot\" not installed; run via benchmarks/cross-tool/Dockerfile"
     },
     {
@@ -1424,6 +1495,7 @@
       "tool": "plantuml",
       "status": "skipped",
       "equivalenceOk": true,
+      "workloadParity": "full",
       "reason": "Binary \"plantuml\" not installed; run via benchmarks/cross-tool/Dockerfile"
     }
   ]

@@ -7,14 +7,14 @@ digraph oauth2_pkce_sequence {
   auth [label="Auth Server"];
   token [label="Token Endpoint"];
   api [label="Resource API"];
-  user -> spa [label="click sign in"];
-  spa -> auth [label="authorize + challenge"];
-  auth -> user [label="login consent"];
-  user -> auth [label="approve scopes"];
-  auth -> spa [label="auth code", style=dashed];
-  spa -> token [label="code + verifier"];
-  token -> spa [label="access + id JWT", style=dashed];
-  spa -> api [label="Bearer JWT"];
-  api -> spa [label="200 profile JSON", style=dashed];
-  spa -> user [label="render session", style=dashed];
+  user -> spa [label="1. click sign in"];
+  spa -> auth [label="2. authorize + challenge"];
+  auth -> user [label="3. login consent"];
+  user -> auth [label="4. approve scopes"];
+  auth -> spa [label="5. auth code", style=dashed];
+  spa -> token [label="6. code + verifier"];
+  token -> spa [label="7. access + id JWT", style=dashed];
+  spa -> api [label="8. Bearer JWT"];
+  api -> spa [label="9. 200 profile JSON", style=dashed];
+  spa -> user [label="10. render session", style=dashed];
 }

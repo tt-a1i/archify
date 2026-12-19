@@ -8,7 +8,7 @@ flowchart LR
     scan["Security Scan"]
     stage["Staging Deploy"]
   end
-  subgraph prod["Production Rollout"]
+  subgraph production_rollout["Production Rollout"]
     smoke["Smoke Tests"]
     canary["Canary Rollout"]
     prod["Production Live"]

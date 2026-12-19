@@ -8,27 +8,33 @@
   "nodes": [
     {
       "id": "tenant",
-      "label": "tenant"
+      "label": "tenant",
+      "attributes": ["id", "slug", "name"]
     },
     {
       "id": "workspace",
-      "label": "workspace"
+      "label": "workspace",
+      "attributes": ["id", "tenant_id", "title"]
     },
     {
       "id": "subscription",
-      "label": "subscription"
+      "label": "subscription",
+      "attributes": ["id", "tenant_id", "plan"]
     },
     {
       "id": "user_account",
-      "label": "user_account"
+      "label": "user_account",
+      "attributes": ["id", "email"]
     },
     {
       "id": "membership",
-      "label": "membership"
+      "label": "membership",
+      "attributes": ["id", "workspace_id", "user_id", "role"]
     },
     {
       "id": "audit_event",
-      "label": "audit_event"
+      "label": "audit_event",
+      "attributes": ["id", "workspace_id", "action"]
     }
   ],
   "edges": [

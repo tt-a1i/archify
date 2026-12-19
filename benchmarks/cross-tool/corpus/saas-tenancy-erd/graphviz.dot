@@ -1,17 +1,17 @@
 digraph saas_tenancy_erd {
   rankdir=LR;
-  node [shape=box, style=rounded, fontname="Helvetica"];
+  node [shape=record, style=rounded, fontname="Helvetica"];
   edge [fontname="Helvetica", fontsize=10];
-  tenant [label="tenant", shape=record];
-  workspace [label="workspace", shape=record];
-  subscription [label="subscription", shape=record];
-  user_account [label="user_account", shape=record];
-  membership [label="membership", shape=record];
-  audit_event [label="audit_event", shape=record];
-  tenant -> workspace [label="owns"];
-  tenant -> subscription [label="billed by"];
-  workspace -> membership [label="grants"];
-  user_account -> membership [label="joins"];
-  workspace -> audit_event [label="records"];
-  user_account -> audit_event [label="triggers"];
+  tenant [label="{tenant|id : uuid (PK)\lslug : varchar(64) (UK)\lname : varchar(120)\l}"];
+  workspace [label="{workspace|id : uuid (PK)\ltenant_id : uuid (FK)\ltitle : varchar(120)\l}"];
+  subscription [label="{subscription|id : uuid (PK)\ltenant_id : uuid (FK)\lplan : varchar(32)\l}"];
+  user_account [label="{user_account|id : uuid (PK)\lemail : varchar(255) (UK)\l}"];
+  membership [label="{membership|id : uuid (PK)\lworkspace_id : uuid (FK)\luser_id : uuid (FK)\lrole : varchar(32)\l}"];
+  audit_event [label="{audit_event|id : uuid (PK)\lworkspace_id : uuid (FK)\laction : varchar(64)\l}"];
+  tenant -> workspace [label="owns (1:N)"];
+  tenant -> subscription [label="billed by (1:N)"];
+  workspace -> membership [label="grants (1:N)"];
+  user_account -> membership [label="joins (1:N)"];
+  workspace -> audit_event [label="records (1:N)"];
+  user_account -> audit_event [label="triggers (1:N)"];
 }

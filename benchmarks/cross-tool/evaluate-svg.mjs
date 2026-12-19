@@ -423,7 +423,10 @@ export function evaluateSvg(svgSource) {
   const elementCounts = { rects: 0, shapes: 0, texts: 0, paths: 0, polylines: 0, lines: 0 };
   const texts = [];
   const edgeRoutes = [];
+  const candidateLines = [];
+  const arrowheadPolygons = [];
   const contentBoxes = [];
+  let unmeasuredForeignObjectTexts = 0;
   const markers = {
     archifyNodes: 0,
     archifyEdges: 0,
@@ -447,7 +450,8 @@ export function evaluateSvg(svgSource) {
 
   function isStrokeOnlyEdge(node, inline, closed) {
     if (closed) return false;
-    if (node.attrs['data-edge-from'] && node.attrs['data-edge-to']) return true;
+    if ((node.attrs['data-edge-from'] && node.attrs['data-edge-to'])
+      || (node.attrs['data-composition-edge-from'] && node.attrs['data-composition-edge-to'])) return true;
     const fill = (inline.fill ?? node.attrs.fill ?? '').toLowerCase();
     const stroke = (inline.stroke ?? node.attrs.stroke ?? '').toLowerCase();
     const hasMarker = Boolean(inline['marker-end'] || node.attrs['marker-end']);
@@ -456,7 +460,14 @@ export function evaluateSvg(svgSource) {
     return hasMarker || (isNoFill && hasStroke);
   }
 
-  function walk(node, matrix, inheritedFontPx, parentStyle, insideEdgeGroup, insideNodeGroup) {
+  function isFullCanvasBackground(box) {
+    return box.width >= viewBox.width * 0.98
+      && box.height >= viewBox.height * 0.98
+      && box.x <= viewBox.x + 2
+      && box.y <= viewBox.y + 2;
+  }
+
+  function walk(node, matrix, inheritedFontPx, parentStyle, insideEdgeGroup, insideNodeGroup, insideLegend) {
     const tag = node.tag;
     const lower = tag.toLowerCase();
     if (SKIP_CONTAINERS.has(lower)) return;
@@ -476,16 +487,19 @@ export function evaluateSvg(svgSource) {
     };
 
     const isArchifyNode = node.attrs['data-node-id'] !== undefined;
-    const isArchifyEdge = node.attrs['data-edge-from'] !== undefined && node.attrs['data-edge-to'] !== undefined && lower !== 'g';
+    const hasArchifyEdgeEndpoints = (node.attrs['data-edge-from'] !== undefined && node.attrs['data-edge-to'] !== undefined)
+      || (node.attrs['data-composition-edge-from'] !== undefined && node.attrs['data-composition-edge-to'] !== undefined);
+    const isArchifyEdge = hasArchifyEdgeEndpoints && lower !== 'g';
     const isMermaidNode = classSet.has('node') || classSet.has('actor') || classSet.has('statediagram-state');
     const isMermaidEdge = classSet.has('edgePath') || classSet.has('flowchart-link') || classSet.has('messageLine0') || classSet.has('messageLine1');
     const isGraphvizNode = lower === 'g' && classSet.has('node');
     const isGraphvizEdge = lower === 'g' && classSet.has('edge');
     const isD2Node = lower === 'g' && classSet.has('shape');
     const isPlantumlNode = lower === 'g' && (classSet.has('entity') || classSet.has('participant'));
+    const nowLegend = insideLegend || node.attrs['data-legend'] !== undefined || classSet.has('legend');
 
     if (isArchifyNode) markers.archifyNodes += 1;
-    if (isArchifyEdge) markers.archifyEdges += 1;
+    if (isArchifyEdge && !nowLegend) markers.archifyEdges += 1;
     if (isGraphvizNode) markers.graphvizNodes += 1;
     else if (isMermaidNode && lower === 'g') markers.mermaidNodes += 1;
     if (isGraphvizEdge) markers.graphvizEdges += 1;
@@ -496,6 +510,12 @@ export function evaluateSvg(svgSource) {
     const nowEdgeGroup = insideEdgeGroup || isGraphvizEdge || classSet.has('edgePath');
     const nowNodeGroup = insideNodeGroup || isArchifyNode || isGraphvizNode || (isMermaidNode && lower === 'g') || isD2Node || isPlantumlNode;
 
+    if (lower === 'foreignobject') {
+      const foText = collectText(node).replace(/\s+/g, ' ').trim();
+      if (foText) unmeasuredForeignObjectTexts += 1;
+      return;
+    }
+
     if (lower === 'rect') {
       elementCounts.rects += 1;
       elementCounts.shapes += 1;
@@ -503,9 +523,10 @@ export function evaluateSvg(svgSource) {
       const y = Number(node.attrs.y || 0);
       const w = Number(node.attrs.width || 0);
       const h = Number(node.attrs.height || 0);
-      const isBg = classSet.has('archify-bake-background') || (w >= viewBox.width * 0.98 && h >= viewBox.height * 0.98 && x <= viewBox.x + 2 && y <= viewBox.y + 2);
+      const box = transformBox(x, y, w, h, nextMatrix);
+      const isBg = classSet.has('archify-bake-background') || isFullCanvasBackground(box);
       if (!isBg && w > 0 && h > 0) {
-        contentBoxes.push(transformBox(x, y, w, h, nextMatrix));
+        contentBoxes.push(box);
       }
     } else if (lower === 'circle' || lower === 'ellipse') {
       elementCounts.shapes += 1;
@@ -520,15 +541,30 @@ export function evaluateSvg(svgSource) {
       if (pts.length) {
         const xs = pts.map(p => p[0]);
         const ys = pts.map(p => p[1]);
-        contentBoxes.push({ x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) });
+        const box = { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+        if (!isFullCanvasBackground(box)) {
+          contentBoxes.push(box);
+          // Small triangular/chevron polygons may be standalone PlantUML arrowheads.
+          if (pts.length <= 6 && box.width <= 24 && box.height <= 24) {
+            arrowheadPolygons.push({ box, pts });
+          }
+        }
       }
     } else if (lower === 'line') {
       elementCounts.lines += 1;
       const p1 = applyMatrix(nextMatrix, Number(node.attrs.x1 || 0), Number(node.attrs.y1 || 0));
       const p2 = applyMatrix(nextMatrix, Number(node.attrs.x2 || 0), Number(node.attrs.y2 || 0));
       const len = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
-      if (len > 2 && !nowNodeGroup && (isStrokeOnlyEdge(node, { ...nextStyle, ...inline }, false) || nowEdgeGroup)) {
-        edgeRoutes.push({ commands: [{ start: p1, end: p2 }], isExplicit: isArchifyEdge || nowEdgeGroup || Boolean(node.attrs['marker-end']) });
+      if (len > 2 && !nowNodeGroup && !nowLegend) {
+        if (isStrokeOnlyEdge(node, { ...nextStyle, ...inline }, false) || nowEdgeGroup) {
+          edgeRoutes.push({ commands: [{ start: p1, end: p2 }], isExplicit: isArchifyEdge || nowEdgeGroup || Boolean(node.attrs['marker-end']) });
+        } else {
+          // Track horizontal/diagonal stroked lines to pair with standalone PlantUML arrowheads.
+          const stroke = (inline.stroke ?? node.attrs.stroke ?? nextStyle.stroke ?? '').toLowerCase();
+          if (stroke && stroke !== 'none' && stroke !== 'transparent' && Math.abs(p2[0] - p1[0]) > 4) {
+            candidateLines.push({ p1, p2 });
+          }
+        }
       }
       if (len > 0) {
         contentBoxes.push({ x: Math.min(p1[0], p2[0]), y: Math.min(p1[1], p2[1]), width: Math.abs(p2[0] - p1[0]), height: Math.abs(p2[1] - p1[1]) });
@@ -538,7 +574,7 @@ export function evaluateSvg(svgSource) {
       const pts = parsePoints(node.attrs.points).map(([x, y]) => applyMatrix(nextMatrix, x, y));
       if (pts.length >= 2) {
         const commands = pts.slice(1).map((end, idx) => ({ start: pts[idx], end }));
-        if (!nowNodeGroup && (isStrokeOnlyEdge(node, { ...nextStyle, ...inline }, false) || nowEdgeGroup)) {
+        if (!nowNodeGroup && !nowLegend && (isStrokeOnlyEdge(node, { ...nextStyle, ...inline }, false) || nowEdgeGroup)) {
           edgeRoutes.push({ commands, isExplicit: isArchifyEdge || nowEdgeGroup || Boolean(node.attrs['marker-end']) });
         }
         const xs = pts.map(p => p[0]);
@@ -563,7 +599,7 @@ export function evaluateSvg(svgSource) {
         }
         const box = { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
         if (box.width > 0 || box.height > 0) contentBoxes.push(box);
-        if (!nowNodeGroup && !parsed.closed && (isArchifyEdge || isStrokeOnlyEdge(node, { ...nextStyle, ...inline }, parsed.closed))) {
+        if (!nowNodeGroup && !nowLegend && !parsed.closed && (isArchifyEdge || isStrokeOnlyEdge(node, { ...nextStyle, ...inline }, parsed.closed))) {
           const totalLen = transformed.reduce((sum, c) => sum + Math.hypot(c.end[0] - c.start[0], c.end[1] - c.start[1]), 0);
           if (totalLen > 8) {
             edgeRoutes.push({ commands: transformed, isExplicit: isArchifyEdge || nowEdgeGroup || Boolean(node.attrs['marker-end']) });
@@ -593,11 +629,20 @@ export function evaluateSvg(svgSource) {
     }
 
     for (const child of node.children || []) {
-      walk(child, nextMatrix, fontPx, nextStyle, nowEdgeGroup, nowNodeGroup);
+      walk(child, nextMatrix, fontPx, nextStyle, nowEdgeGroup, nowNodeGroup, nowLegend);
     }
   }
 
-  walk(svgNode, IDENTITY, 14, {}, false, false);
+  walk(svgNode, IDENTITY, 14, {}, false, false, false);
+
+  // Pair PlantUML-style standalone arrowhead polygons with horizontal/diagonal message lines.
+  const pointNearBox = (p, box, pad = 6) => p[0] >= box.x - pad && p[0] <= box.x + box.width + pad
+    && p[1] >= box.y - pad && p[1] <= box.y + box.height + pad;
+  for (const line of candidateLines) {
+    if (arrowheadPolygons.some(a => pointNearBox(line.p2, a.box) || pointNearBox(line.p1, a.box))) {
+      edgeRoutes.push({ commands: [{ start: line.p1, end: line.p2 }], isExplicit: true });
+    }
+  }
 
   const fontSizes = texts.map(t => t.fontSize).filter(n => Number.isFinite(n) && n > 0);
   const scaleFor = (fitW, fitH) => Math.min(fitW / viewBox.width, fitH / viewBox.height);
@@ -728,5 +773,6 @@ export function evaluateSvg(svgSource) {
     },
     canvasUtilization: round(canvasUtilization, 3),
     clippingCount,
+    unmeasuredForeignObjectTexts,
   };
 }
