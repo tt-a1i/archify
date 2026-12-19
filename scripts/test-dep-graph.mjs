@@ -57,6 +57,7 @@ function nodeOnPathMatchesExecPath() {
 function inputs(name, source) {
   const safeCliHelpers = new Set([
     'test/helpers/cli.mjs',
+    'test/helpers/renderer.mjs',
     'test/helpers/showcase-validation.mjs',
     'test/helpers/scene-repairs.mjs',
     'test/helpers/i18n-fixture.mjs',
@@ -75,7 +76,8 @@ function inputs(name, source) {
       .some(match => !isNodeSpawnTarget(match[1].trim()))
   );
   const importsBinArchify = /(?:^|[^.\w])(?:import|export)\b[^;\n]*bin\/archify\.mjs/.test(source);
-  const usesSafeCliHelper = /['"]\.\/helpers\/(?:cli|showcase-validation|scene-repairs|i18n-fixture)\.mjs['"]/.test(source);
+  const usesSafeCliHelper = /['"]\.\/helpers\/(?:cli|renderer|showcase-validation|scene-repairs|i18n-fixture)\.mjs['"]/.test(source)
+    || (name.startsWith('test/helpers/') && /['"]\.\/(?:cli|renderer|showcase-validation|scene-repairs|i18n-fixture)\.mjs['"]/.test(source));
   const renderer = /\.\.\/archify\/renderers\/[^'"]+\/render-[\w-]+\.mjs/.test(source)
     && /\bmkdtempSync\(/.test(source) && /\b(?:spawnSync|execFileSync)\(process\.execPath,/.test(source);
   const invokesArchifyCliOrRenderer = /\.\.\/archify\/renderers\/[^'"]+\/render-[\w-]+\.mjs/.test(source)
@@ -113,7 +115,7 @@ function inputs(name, source) {
     for (const [, file] of source.matchAll(/['"`](?:\.\.\/\.\.\/archify\/|\.\.\/archify\/|archify\/)(renderers\/[a-z0-9-]+\/render-[a-z0-9-]+\.mjs)['"`]/g)) {
       knownRendererPaths.add(path.posix.join('archify', file));
     }
-    for (const [, mode] of source.matchAll(/\brenderFixture\(\s*(['"`])([a-z0-9-]+)\1/g)) {
+    for (const [, , mode] of source.matchAll(/\brenderFixture\(\s*(['"`])([a-z0-9-]+)\1/g)) {
       knownRendererPaths.add(`archify/renderers/${mode}/render-${mode}.mjs`);
     }
   }
@@ -229,9 +231,10 @@ function inputs(name, source) {
     && /\blisten\s*\(\s*0\s*,\s*['"]127\.0\.0\.1['"]/.test(source)
     && !/\.listen\s*\((?!\s*0\s*,\s*['"]127\.0\.0\.1['"])/.test(source);
   const local = value => path.posix.join(path.posix.dirname(name), value);
-  const add = file => {
+  const add = (file, { isImport = false } = {}) => {
     if (outside(file) || /[\\%?#]|\$\{/.test(file)) cacheable = false;
-    else if ((safeHelper || (archifyRunner && !staticRendererOnly)) && /^archify\//.test(file)) scopes.add('archify');
+    else if (!(isImport && name === 'test/helpers/renderer.mjs')
+      && (safeHelper || (archifyRunner && !staticRendererOnly)) && /^archify\//.test(file)) scopes.add('archify');
     else files.add(file);
   };
   const unknown = () => {
@@ -240,7 +243,7 @@ function inputs(name, source) {
     scopes.add('test/fixtures');
   };
   const modulePath = specifier => {
-    if (specifier.startsWith('./') || specifier.startsWith('../')) add(local(specifier.split(/[?#]/)[0]));
+    if (specifier.startsWith('./') || specifier.startsWith('../')) add(local(specifier.split(/[?#]/)[0]), { isImport: true });
     else if (!isBuiltin(specifier) && !packageDependencies.has(specifier.split('/')[0])) unknown();
   };
 
@@ -650,12 +653,12 @@ export function createTestGraph(root = repo) {
       if (viaCheck) reachedFromCheckOnly.add(name);
       else reachedFromNonCheck.add(name);
       const node = load(name);
-      if (narrow && name.startsWith('test/helpers/') && name !== 'test/helpers/cli.mjs' && node.narrowRendererTest) {
+      if (narrow && name.startsWith('test/helpers/') && name !== 'test/helpers/cli.mjs' && name !== 'test/helpers/renderer.mjs' && node.narrowRendererTest) {
         helperNarrow.add(name);
       }
-      const skipCliHelperScopes = (narrow || helperNarrow.size > 0) && name === 'test/helpers/cli.mjs';
+      const skipRendererHelperScopes = (narrow || helperNarrow.size > 0) && name === 'test/helpers/renderer.mjs';
       const skipStageDeferred = narrow && name === 'archify/renderers/shared/artifact-stages.mjs';
-      if (!skipCliHelperScopes) {
+      if (!skipRendererHelperScopes) {
         for (const scope of node.scopes) scopes.add(scope);
       }
       if (!skipStageDeferred && name !== 'archify/explainer/diagrams.mjs') {

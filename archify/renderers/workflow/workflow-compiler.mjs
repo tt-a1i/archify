@@ -1641,21 +1641,8 @@ function tryLaneEntries(original, options) {
 
 function compileWithBypassFeedback(options) {
   // Exhaust ordinary routing feedback before restoring the original tracks
-  // and rightward recovery for all bottom bypasses. Keep optional probe
-  // fallbacks flat so a failing compile does not multiply into 2x2 replays.
-  const probe = { used: false };
-  const diagnostics = [];
-  const first = withIsolatedDiagnosticRecording(() => compileWithPortFeedback({
-    ...options, layoutFeedback: { ...options.layoutFeedback, bottomBypassProbe: probe },
-  }), { diagnostics });
-  if (!first.ok && probe.used && !options.verifyingRepair && !options.layoutFeedback?.cardProbe?.used && layoutErrors(first).length) {
-    const fallback = withDiagnosticRecordingSuppressed(() => compileWithStackExitFeedback({
-      ...options, discoverFixes: false,
-    }));
-    if (routesResolved(fallback)) return fallback;
-  }
-  for (const diagnostic of diagnostics) recordDiagnostic(diagnostic);
-  return first;
+  // and rightward recovery for all bottom bypasses.
+  return compileWithOptionalProbe(options, 'bottomBypassProbe', compileWithPortFeedback);
 }
 
 function compileWithPortFeedback(options) {

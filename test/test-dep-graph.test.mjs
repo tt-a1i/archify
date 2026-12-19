@@ -372,6 +372,7 @@ test('cache pruning evicts expired entries and bounds total entry count while pr
 
 test('cli helper consumers fingerprint archify/ and test/fixtures/, hit on unrelated edits, and fail closed on unsafe ops', needsRunner, t => {
   const { root, write, run } = fixture(t);
+  write('test/helpers/renderer.mjs', fs.readFileSync(new URL('./helpers/renderer.mjs', import.meta.url)));
   write('test/helpers/cli.mjs', fs.readFileSync(new URL('./helpers/cli.mjs', import.meta.url)));
   write('archify/renderers/shared/artifact-stages.mjs', `
     export const checkerPath = '';
@@ -471,11 +472,12 @@ test('vendored cjs bundles hash opaquely without diagnostic-string false blocker
 
 test('static renderer tests narrow archify invalidation while general cli helpers stay fail-closed', t => {
   const { root, write } = fixture(t);
+  write('test/helpers/renderer.mjs', fs.readFileSync(new URL('./helpers/renderer.mjs', import.meta.url)));
   write('test/helpers/cli.mjs', fs.readFileSync(new URL('./helpers/cli.mjs', import.meta.url)));
   write('archify/renderers/shared/artifact-stages.mjs',
     "export const checkerPath = ''; export const canInlineStage = () => false; export const runInlineStage = async () => ({ status: 0, stdout: '', stderr: '' });\n");
   write('archify/bin/cli/dispatch.mjs',
-    "export const prepareCli = async () => ({ kind: 'unsupported' }); export const runCli = async () => ({ status: 0, stdout: '', stderr: '' });\n");
+    "import { spawnSync } from 'node:child_process'; export const prepareCli = async () => ({ kind: 'unsupported' }); export const runCli = async () => ({ status: 0, stdout: '', stderr: '' });\n");
   write('archify/scripts/check-render-output.mjs', 'export const ok = true;\n');
   write('archify/renderers/shared/geometry.mjs', 'export const g = 1;\n');
   write('archify/renderers/architecture/helper.mjs', 'export const h = 1;\n');
@@ -487,21 +489,30 @@ test('static renderer tests narrow archify invalidation while general cli helper
 
   const archTest = 'test/arch-static-renderer.test.mjs';
   write(archTest, `import { fileURLToPath } from 'node:url';
-    import { runRendererInProcess } from './helpers/cli.mjs';
+    import { runRendererInProcess } from './helpers/renderer.mjs';
     const renderer = fileURLToPath(new URL('../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
     await runRendererInProcess([renderer, 'input.json', '--layout-json']);\n`);
+  const renderFixtureTest = 'test/arch-render-fixture.test.mjs';
+  write(renderFixtureTest, `import { renderFixture } from './helpers/renderer.mjs';
+    await renderFixture('architecture', 'input.json', 'out.html');\n`);
   const generalTest = 'test/general-cli-fast.test.mjs';
   write(generalTest, `import { runFast } from './helpers/cli.mjs';
     await runFast(['help']);\n`);
 
-  const inventory = [archTest, generalTest, second];
+  const inventory = [archTest, renderFixtureTest, generalTest, second];
   const archFp = computeTestFingerprint(archTest, { root });
+  const fixtureFp = computeTestFingerprint(renderFixtureTest, { root });
   const generalFp = computeTestFingerprint(generalTest, { root });
   assert.match(archFp, /^[a-f0-9]{64}$/);
+  assert.match(fixtureFp, /^[a-f0-9]{64}$/);
   assert.match(generalFp, /^[a-f0-9]{64}$/);
 
-  // Negative checks: SKILL.md and unrelated workflow renderer must NOT bust arch-static-renderer.
-  for (const unrelated of ['archify/SKILL.md', 'archify/renderers/workflow/render-workflow.mjs']) {
+  // Negative checks: SKILL.md, unrelated workflow renderer, and CLI dispatch must NOT bust renderer.mjs tests.
+  for (const unrelated of [
+    'archify/SKILL.md',
+    'archify/renderers/workflow/render-workflow.mjs',
+    'archify/bin/cli/dispatch.mjs',
+  ]) {
     const sel = selectTestsByDepGraph([unrelated], inventory, { root });
     assert.deepEqual(sel.files, [generalTest], `${unrelated} should only invalidate general CLI consumer`);
   }
@@ -509,13 +520,38 @@ test('static renderer tests narrow archify invalidation while general cli helper
   write('archify/renderers/workflow/render-workflow.mjs',
     "import '../shared/geometry.mjs'; export const renderFile = () => 2;\n");
   assert.equal(computeTestFingerprint(archTest, { root }), archFp);
+  assert.equal(computeTestFingerprint(renderFixtureTest, { root }), fixtureFp);
   assert.notEqual(computeTestFingerprint(generalTest, { root }), generalFp);
 
-  // Positive checks: architecture module and shared geometry MUST bust arch-static-renderer.
+  // Positive checks: dispatch.mjs invalidates cli.mjs consumers; artifact-stages.mjs invalidates both.
+  const generalAfterDispatch = computeTestFingerprint(generalTest, { root });
+  write('archify/bin/cli/dispatch.mjs',
+    "export const prepareCli = async () => ({ kind: 'unsupported' }); export const runCli = async () => ({ status: 1, stdout: '', stderr: '' });\n");
+  assert.notEqual(computeTestFingerprint(generalTest, { root }), generalAfterDispatch);
+  assert.equal(computeTestFingerprint(archTest, { root }), archFp);
+  assert.equal(computeTestFingerprint(renderFixtureTest, { root }), fixtureFp);
+
+  const archBeforeStage = computeTestFingerprint(archTest, { root });
+  const fixtureBeforeStage = computeTestFingerprint(renderFixtureTest, { root });
+  const generalBeforeStage = computeTestFingerprint(generalTest, { root });
+  assert.deepEqual(
+    selectTestsByDepGraph(['archify/renderers/shared/artifact-stages.mjs'], inventory, { root }).files,
+    [archTest, renderFixtureTest, generalTest],
+  );
+  write('archify/renderers/shared/artifact-stages.mjs',
+    "export const checkerPath = ''; export const canInlineStage = () => true; export const runInlineStage = async () => ({ status: 0, stdout: '', stderr: '' });\n");
+  assert.notEqual(computeTestFingerprint(archTest, { root }), archBeforeStage);
+  assert.notEqual(computeTestFingerprint(renderFixtureTest, { root }), fixtureBeforeStage);
+  assert.notEqual(computeTestFingerprint(generalTest, { root }), generalBeforeStage);
+
+  // Positive checks: architecture module and shared geometry MUST bust both static renderer tests.
   for (const dep of ['archify/renderers/architecture/helper.mjs', 'archify/renderers/shared/geometry.mjs']) {
     const sel = selectTestsByDepGraph([dep], inventory, { root });
-    assert.deepEqual(sel.files, [archTest, generalTest], `${dep} must invalidate arch-static-renderer`);
+    assert.deepEqual(sel.files, [archTest, renderFixtureTest, generalTest], `${dep} must invalidate static renderer tests`);
   }
+  const archBeforeHelper = computeTestFingerprint(archTest, { root });
+  const fixtureBeforeHelper = computeTestFingerprint(renderFixtureTest, { root });
   write('archify/renderers/architecture/helper.mjs', 'export const h = 2;\n');
-  assert.notEqual(computeTestFingerprint(archTest, { root }), archFp);
+  assert.notEqual(computeTestFingerprint(archTest, { root }), archBeforeHelper);
+  assert.notEqual(computeTestFingerprint(renderFixtureTest, { root }), fixtureBeforeHelper);
 });
