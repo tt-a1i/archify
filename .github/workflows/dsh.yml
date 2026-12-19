@@ -70,6 +70,7 @@ jobs:
   distribution-acceptance:
     name: DSH distribution acceptance
     needs: contract
+    if: "!startsWith(github.ref, 'refs/tags/archify-dsh-v') && !(github.event_name == 'workflow_dispatch' && inputs.adapter_release)"
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

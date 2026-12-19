@@ -10,6 +10,8 @@ import vm from 'node:vm';
 import {scanStory,buildStory,draftStory} from '../archify/story/tool.mjs';
 import {compileBrief,draftBrief} from '../archify/story/story-plan.mjs';
 import {writeStoryOutput,rollbackStoryOutput} from '../archify/story/output.mjs';
+import {buildStoryStageHtml} from '../archify/story/story-stage-html.mjs';
+import {SUPPORTED_LOCALES,translateMessage} from '../archify/renderers/shared/i18n.mjs';
 import {fixture as repositoryFixture} from './helpers/repository-evidence-fixture.mjs';
 import {createScratchDirectory} from './helpers/scratch-directory.mjs';
 
@@ -290,4 +292,37 @@ test('a package-only copy runs the full story chain outside the repository witho
   const attached=await run(['attach',input,plan,output],outside,entry);assert.equal(attached.status,0,attached.stderr+attached.stdout);assert.ok(embedded(fs.readFileSync(output,'utf8')).includes(facts.nodes[0].label));
   fs.writeFileSync(output,'previous standalone output');fs.unlinkSync(path.join(pack,'story/native-motion.js'));
   assert.equal((await run(['attach',input,plan,output],outside,entry)).status,1);assert.equal(fs.readFileSync(output,'utf8'),'previous standalone output');
+});
+
+test('story messages and stage chrome cover every bundled locale without collapsing non-Chinese tags to English',()=>{
+  const messages=JSON.parse(fs.readFileSync(path.join(skill,'story/messages.json'),'utf8'));
+  const expectedStageText={
+    en:['Play','Exporting 1080p video…'],
+    'zh-CN':['播放','正在导出 1080p 视频…'],
+    'zh-TW':['播放','正在匯出 1080p 影片…'],
+    es:['Reproducir','Exportando video 1080p…'],
+    ko:['재생','1080p 동영상 내보내는 중…'],
+    ar:['تشغيل','جارٍ تصدير فيديو 1080p…'],
+    ru:['Воспроизвести','Экспорт видео 1080p…'],
+    th:['เล่น','กำลังส่งออกวิดีโอ 1080p…'],
+    ja:['再生','1080p 動画を書き出し中…'],
+    'pt-BR':['Reproduzir','Exportando vídeo 1080p…'],
+  };
+  for(const locale of SUPPORTED_LOCALES){
+    assert.deepEqual(Object.keys(messages[locale]||{}).sort(),['viewer.story.label','viewer.story.next','viewer.story.switch'],locale);
+    const html=buildStoryStageHtml({
+      plan:{title:'Stage',locale,duration:10,loop:false,steps:[{at:0,title:'One',body:''}]},
+      stageSvg:'<svg viewBox="0 0 100 100"></svg>',
+    });
+    const meta=JSON.parse(/id="story-stage-meta">([\s\S]*?)<\/script>/.exec(html)[1]);
+    assert.equal(meta.labels.play,expectedStageText[locale][0],`${locale}: play`);
+    assert.equal(meta.labels.exporting,expectedStageText[locale][1],`${locale}: exporting`);
+    assert.equal(meta.labels.feedbackTrigger,translateMessage(locale,'viewer.feedback.trigger'),`${locale}: feedbackTrigger`);
+    assert.equal(meta.labels.pause,translateMessage(locale,'viewer.route.pause.label'),`${locale}: pause`);
+    assert.equal(meta.labels.present,translateMessage(locale,'viewer.present.present'),`${locale}: present`);
+    if(locale!=='en'&&locale!=='zh-CN'){
+      assert.notEqual(meta.labels.exporting,expectedStageText.en[1],`${locale}: exporting must not fall back to en`);
+      assert.notEqual(meta.labels.exporting,expectedStageText['zh-CN'][1],`${locale}: exporting must not fall back to zh-CN`);
+    }
+  }
 });

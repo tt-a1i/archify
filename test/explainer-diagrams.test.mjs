@@ -1356,6 +1356,17 @@ test('compact diagrams support domain role naming via role <type> | <label> and 
   assert.match(preparedZhTw.diagrams.architecture.html, /比較分組/);
   assert.match(preparedZhTw.diagrams.architecture.html, /選擇一個分組以反白對應元素。/);
 
+  for (const [locale, expectedTitle, expectedInstruction] of [
+    ['ru', 'Сравнить группы', 'Выберите группу для подсветки.'],
+    ['th', 'เปรียบเทียบกลุ่ม', 'เลือกกลุ่มเพื่อเน้นองค์ประกอบ'],
+    ['ja', 'グループを比較', 'ハイライトするグループを選択してください。'],
+    ['pt-BR', 'Comparar grupos', 'Escolha um grupo para destacar.'],
+  ]) {
+    const preparedLocale = await prepareExplainerDiagrams({ ...doc, meta: { ...doc.meta, locale }, panels: [{ id: 'p', title: 'Model', blocks: [blockOf('architecture', arch)] }] });
+    assert.match(preparedLocale.diagrams.architecture.html, new RegExp(expectedTitle), `${locale}: title`);
+    assert.match(preparedLocale.diagrams.architecture.html, new RegExp(expectedInstruction), `${locale}: instruction`);
+  }
+
   const omittedLocaleMd = [
     '# State model {#state-model}',
     '',

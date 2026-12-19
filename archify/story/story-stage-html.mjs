@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { localizeTemplate, translateMessage } from '../renderers/shared/i18n.mjs';
+import { localizeTemplate, resolveLocale, translateMessage } from '../renderers/shared/i18n.mjs';
 import { softwareNoticesHtml } from '../renderers/shared/software-notices.mjs';
 import { BAKE_PRESETS, BAKE_THEMES, loadViewerStyles, resolveThemeVariables } from './svg-bake.mjs';
 
@@ -23,35 +23,81 @@ function loadStageRuntimeAssets() {
   return cachedStageAssets;
 }
 
-const stageLabelsFor = (isZh) => (isZh
-  ? {
-      play: '播放', pause: '暂停', replay: '重播',
-      present: '演示', exit: '退出', previous: '上一步', next: '下一步',
-      video: '视频',
-      exporting: '正在导出 1080p 视频…',
-      hint: '空格键播放/暂停 · 点击步骤条跳转 · 按 P 演示，左右方向键切换步骤 · 支持离线流式导出 1080p 60fps MP4 / WebM 视频',
-      feedbackLabel: '反馈与支持',
-      feedbackTagline: '把你想理解、规划或分享的事，变成可以互动的可视化作品。',
-      feedbackTrigger: '反馈', feedbackIssue: '提交 Issue', feedbackIssueHint: '反馈问题或功能建议',
-      feedbackEmail: '发邮件反馈', feedbackCopyEmail: '复制邮箱地址', feedbackCopied: '已复制',
-      feedbackStarPrompt: '如果 Archify 帮到了你',
-      feedbackStar: '点个 Star', feedbackStarLabel: '在 GitHub 给 Archify 点 Star',
-      feedbackStarTitle: '在 GitHub 支持 Archify', feedbackStarBody: '你的每一颗 Star，都是我们持续开源打磨的最大动力。',
-    }
-  : {
-      play: 'Play', pause: 'Pause', replay: 'Replay',
-      present: 'Present', exit: 'Exit', previous: 'Previous shot', next: 'Next shot',
-      video: 'Video',
-      exporting: 'Exporting 1080p video…',
-      hint: 'Space to play/pause · Click any step to seek · P to present · ← → to step · Streams 1080p 60fps MP4 / WebM offline',
-      feedbackLabel: 'Feedback and support',
-      feedbackTagline: 'Turn anything you want to understand, plan, or share into an interactive visual.',
-      feedbackTrigger: 'Feedback', feedbackIssue: 'Open an issue', feedbackIssueHint: 'Bug report or suggestion',
-      feedbackEmail: 'Send email', feedbackCopyEmail: 'Copy email address', feedbackCopied: 'Copied',
-      feedbackStarPrompt: 'If Archify helped you',
-      feedbackStar: 'Star', feedbackStarLabel: 'Star Archify on GitHub',
-      feedbackStarTitle: 'Support Archify on GitHub', feedbackStarBody: 'Every star helps us keep building and sharing it openly.',
-    });
+const STAGE_LABELS = {
+  en: {
+    play: 'Play', previous: 'Previous shot', next: 'Next shot', video: 'Video',
+    exporting: 'Exporting 1080p video…',
+    hint: 'Space to play/pause · Click any step to seek · P to present · ← → to step · Streams 1080p 60fps MP4 / WebM offline',
+  },
+  'zh-CN': {
+    play: '播放', previous: '上一步', next: '下一步', video: '视频',
+    exporting: '正在导出 1080p 视频…',
+    hint: '空格键播放/暂停 · 点击步骤条跳转 · 按 P 演示，左右方向键切换步骤 · 支持离线流式导出 1080p 60fps MP4 / WebM 视频',
+  },
+  'zh-TW': {
+    play: '播放', previous: '上一步', next: '下一步', video: '影片',
+    exporting: '正在匯出 1080p 影片…',
+    hint: '空白鍵播放/暫停 · 點擊步驟條跳轉 · 按 P 簡報，左右方向鍵切換步驟 · 支援離線串流匯出 1080p 60fps MP4 / WebM 影片',
+  },
+  es: {
+    play: 'Reproducir', previous: 'Paso anterior', next: 'Paso siguiente', video: 'Video',
+    exporting: 'Exportando video 1080p…',
+    hint: 'Espacio para reproducir/pausar · Haz clic en un paso para saltar · P para presentar · ← → para avanzar · Exporta MP4 / WebM 1080p 60fps sin conexión',
+  },
+  ko: {
+    play: '재생', previous: '이전 장면', next: '다음 장면', video: '동영상',
+    exporting: '1080p 동영상 내보내는 중…',
+    hint: '스페이스바 재생/일시정지 · 단계를 클릭해 이동 · P 프레젠테이션 · ← → 단계 이동 · 오프라인 1080p 60fps MP4 / WebM 스트리밍 내보내기',
+  },
+  ar: {
+    play: 'تشغيل', previous: 'اللقطة السابقة', next: 'اللقطة التالية', video: 'فيديو',
+    exporting: 'جارٍ تصدير فيديو 1080p…',
+    hint: 'مسافة للتشغيل/الإيقاف · انقر أي خطوة للانتقال · P للعرض · ← → للتنقل · تصدير MP4 / WebM بدقة 1080p و60 إطارًا/ثانية دون اتصال',
+  },
+  ru: {
+    play: 'Воспроизвести', previous: 'Предыдущий шаг', next: 'Следующий шаг', video: 'Видео',
+    exporting: 'Экспорт видео 1080p…',
+    hint: 'Пробел — воспроизведение/пауза · Нажмите шаг для перехода · P — презентация · ← → — переключение шагов · Офлайн-экспорт 1080p 60fps MP4 / WebM',
+  },
+  th: {
+    play: 'เล่น', previous: 'ฉากก่อนหน้า', next: 'ฉากถัดไป', video: 'วิดีโอ',
+    exporting: 'กำลังส่งออกวิดีโอ 1080p…',
+    hint: 'Space เล่น/พัก · คลิกขั้นตอนเพื่อข้าม · P นำเสนอ · ← → สลับขั้นตอน · ส่งออก MP4 / WebM 1080p 60fps แบบออฟไลน์',
+  },
+  ja: {
+    play: '再生', previous: '前のステップ', next: '次のステップ', video: '動画',
+    exporting: '1080p 動画を書き出し中…',
+    hint: 'Space で再生/一時停止 · ステップをクリックして移動 · P でプレゼン · ← → で移動 · オフラインで 1080p 60fps MP4 / WebM を書き出し',
+  },
+  'pt-BR': {
+    play: 'Reproduzir', previous: 'Cena anterior', next: 'Próxima cena', video: 'Vídeo',
+    exporting: 'Exportando vídeo 1080p…',
+    hint: 'Espaço para reproduzir/pausar · Clique em um passo para ir · P para apresentar · ← → para navegar · Exportação offline 1080p 60fps MP4 / WebM',
+  },
+};
+
+const stageLabelsFor = (locale) => ({
+  ...(STAGE_LABELS[locale] || STAGE_LABELS.en),
+  pause: translateMessage(locale, 'viewer.route.pause.label'),
+  replay: translateMessage(locale, 'viewer.route.replay.label'),
+  present: translateMessage(locale, 'viewer.present.present'),
+  exit: translateMessage(locale, 'viewer.present.exit.label'),
+  feedbackLabel: translateMessage(locale, 'viewer.feedback.label'),
+  feedbackTagline: translateMessage(locale, 'viewer.feedback.tagline'),
+  feedbackTrigger: translateMessage(locale, 'viewer.feedback.trigger'),
+  feedbackIssue: translateMessage(locale, 'viewer.feedback.issue'),
+  feedbackIssueHint: translateMessage(locale, 'viewer.feedback.issueHint'),
+  feedbackEmail: translateMessage(locale, 'viewer.feedback.email'),
+  feedbackCopyEmail: translateMessage(locale, 'viewer.feedback.copyEmail'),
+  feedbackCopied: translateMessage(locale, 'viewer.common.copied'),
+  feedbackStarPrompt: translateMessage(locale, 'viewer.feedback.starPrompt'),
+  feedbackStar: translateMessage(locale, 'viewer.feedback.star'),
+  feedbackStarLabel: translateMessage(locale, 'viewer.feedback.starLabel'),
+  feedbackStarTitle: translateMessage(locale, 'viewer.feedback.starTitle'),
+  feedbackStarBody: translateMessage(locale, 'viewer.feedback.starBody'),
+  themeDark: translateMessage(locale, 'viewer.theme.dark'),
+  themeLight: translateMessage(locale, 'viewer.theme.light'),
+});
 
 function stageThemeCss(styles) {
   const chrome = {
@@ -112,11 +158,9 @@ function stageToolbar(toolbar, locale, labels, switchable) {
 export function buildStoryStageHtml({ plan, stageSvg, lightSvg, darkSvg, defaultTheme = 'light', preset = 'classic', styles = loadViewerStyles() }) {
   const { containerCode, runtimeCode } = loadStageRuntimeAssets();
   const title = plan.title || 'Archify Story Stage';
-  const isZh = (plan.locale || '').toLowerCase().startsWith('zh');
-  const locale = isZh ? 'zh-CN' : 'en';
-  const labels = stageLabelsFor(isZh);
-  labels.themeDark = translateMessage(locale, 'viewer.theme.dark');
-  labels.themeLight = translateMessage(locale, 'viewer.theme.light');
+  const resolved = resolveLocale(plan.locale);
+  const locale = resolved === 'en' && (plan.locale || '').toLowerCase().startsWith('zh') ? 'zh-CN' : resolved;
+  const labels = stageLabelsFor(locale);
   defaultTheme = defaultTheme === 'dark' ? 'dark' : 'light';
   const stripXml = svg => svg.replace(/^<\?xml[^>]*>\s*/, '');
   const panes = stageSvg

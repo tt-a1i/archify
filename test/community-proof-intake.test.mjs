@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
@@ -15,26 +16,35 @@ function read(relativePath) {
 test('showcase intake requires reproducible proof, redaction, and explicit publication permission', () => {
   const template = read('.github/ISSUE_TEMPLATE/showcase.yml');
 
-  for (const field of [
-    'id: diagram_type',
-    'id: archify_version',
-    'id: agent',
-    'id: model',
-    'id: prompt',
-    'id: source_json',
-    'id: artifact',
-    'id: validation_receipt',
-    'id: visual_review',
-    'id: sensitive_data',
-    'id: sharing_rights',
-    'id: public_permission',
+  const parsed = parse(template);
+  const fieldsById = new Map(parsed.body.filter((item) => item.id).map((item) => [item.id, item]));
+  for (const id of [
+    'diagram_type',
+    'archify_version',
+    'agent',
+    'model',
+    'prompt',
+    'source_json',
+    'artifact',
+    'validation_receipt',
+    'visual_review',
+    'sensitive_data',
+    'sharing_rights',
+    'public_permission',
   ]) {
-    assert.match(template, new RegExp(field), field);
+    assert.ok(fieldsById.has(id), id);
+  }
+  for (const id of ['sensitive_data', 'sharing_rights', 'public_permission']) {
+    const field = fieldsById.get(id);
+    assert.equal(field.type, 'checkboxes', `${id}: expected checkboxes`);
+    assert.ok(field.attributes?.options?.length > 0, `${id}: expected checkbox options`);
+    for (const option of field.attributes.options) {
+      assert.equal(option.required, true, `${id}: option "${option.label}" must be required: true`);
+    }
   }
   assert.match(template, /access tokens/i);
   assert.match(template, /personal or customer data/i);
   assert.match(template, /repository, documentation, gallery, and project website/i);
-  assert.match(template, /required:\s*true/g);
 
   const submissionUrl = 'https://github.com/tt-a1i/archify/issues/new?template=showcase.yml';
   for (const readme of ['README.md', 'README_EN.md', 'README_ZH.md', 'README_JA.md']) {
