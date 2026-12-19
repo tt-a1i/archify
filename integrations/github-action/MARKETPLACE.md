@@ -2,7 +2,14 @@
 
 Official free publishing guide for the standalone mirror repository [`tt-a1i/archify-action`](https://github.com/tt-a1i/archify-action), generated from [`tt-a1i/archify`](https://github.com/tt-a1i/archify) (`https://archify.si/pr-diff-ci-drift`).
 
-> **Why a mirror repository?** GitHub Marketplace only lists Actions whose `action.yml` sits at the repository root. Keeping the full source in `tt-a1i/archify` and mirroring only the traced runtime subset via `scripts/build-action-mirror.mjs` gives users a single-click `tt-a1i/archify-action@v1` install with zero source patching and zero website/docs/test bloat.
+GitHub Marketplace requires `action.yml` at the repository root. The builder writes that entry point and a standalone runtime for `tt-a1i/archify-action@v1`. The full source stays in `tt-a1i/archify`.
+
+## What the mirror ships
+
+- The Action runs `auto`, `compare` and `code-analysis` with Git, Bash and Node.js 20 or 22. All parsers ship in the mirror. No npm install or Archify checkout is needed on the runner.
+- A private CLI runs Architecture comparison, SVG export and Code Analysis `prepare`. When JavaScript or TypeScript analysis includes a diagram, `prepare` also runs `deliver architecture` for the component drift check. The temporary analysis view uses only 2D assets.
+- Source analysis and other-language counts cover `ts` (JavaScript and TypeScript), `py` (Python), `java` and `kotlin`. The Action rejects `go`, `rust`, `c` and `cpp`. Their extractors are excluded entirely.
+- The builder places the shared Markdown, HTML parsing, diagram checking and SVG publication helpers under `archify/shared/` and adjusts their imports in the generated files. The HTML parser licenses are in `archify/shared/vendor/`. The mirror omits the general CLI dispatcher, MCP server, Explainer, Story, PR pack, other diagram renderers, Atlas 3D and Three.js.
 
 ## 3-minute launch checklist
 
@@ -162,4 +169,4 @@ Run the bundled verification suite in `tt-a1i/archify`:
 node --test test/github-action.test.mjs test/action-mirror-bundle.test.mjs
 ```
 
-It builds the mirror into an isolated temporary directory outside the repository, asserts zero bloat and valid Marketplace metadata, checks determinism, and executes `compare`, TypeScript `code-analysis`, and Python `code-analysis` with zero references back to the source checkout.
+The mirror tests compare two builds byte for byte, check the root metadata, imports, excluded paths and size limits, then run the packaged Action in temporary workspaces. They verify delta HTML, light and dark SVGs, TypeScript cycle and component drift detection, and source analysis for Python, Java and Kotlin. The builder prints `fileCount` and `totalBytes` for each build.

@@ -2,43 +2,43 @@
 /**
  * Build a standalone, GitHub Marketplace-ready mirror of `archify-action`.
  *
- * Preserves the exact repository-relative layout under `integrations/github-action/`
- * and `archify/` so every cross-directory import (`../../archify/...`,
- * `../../../archify/...`) resolves without patching runtime source files.
+ * Trace static imports from the Action and its child processes. Keep the few
+ * shared helpers it needs from other products without shipping their commands.
  *
  * Usage:
  *   node scripts/build-action-mirror.mjs --out <dir> [--root <repoRoot>]
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from '../archify/modules/code-analysis/vendor/typescript.cjs';
 import { sameEntry, sameLocation } from '../archify/renderers/shared/path-semantics.mjs';
 
 const defaultRepoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const analysis = 'archify/modules/code-analysis';
+const languages = ['ts', 'py', 'java', 'kotlin'];
+const localeManifest = 'archify/locales/manifest.json';
 
-const ENTRY_SEEDS = Object.freeze([
+// The Action calls compare, export-svg and code-analysis prepare. With a
+// diagram, prepare also calls deliver. Only these subprocesses and lazy
+// modules are roots. A new CLI command or URL is not an Action dependency.
+const ENTRY_SEEDS = [
   'integrations/github-action/run.mjs',
-  'integrations/github-action/lib/engines.mjs',
-  'integrations/github-action/lib/github.mjs',
-  'integrations/github-action/lib/inputs.mjs',
-  'integrations/github-action/lib/report.mjs',
-  'integrations/github-action/lib/snapshots.mjs',
   'archify/bin/archify.mjs',
-  'archify/bin/cli/dispatch.mjs',
+  'archify/bin/delivery-update.mjs',
+  'archify/delta/architecture-delta.mjs',
   'archify/renderers/architecture/render-architecture.mjs',
+  'archify/renderers/shared/artifact-stages.mjs',
+  'archify/renderers/shared/sidecar-path.mjs',
+  'archify/renderers/shared/svg-export.mjs',
   'archify/scripts/check-render-output.mjs',
-  'archify/modules/code-analysis/bin/prepare.mjs',
-  'archify/modules/code-analysis/bin/analyze-run.mjs',
-  'archify/modules/code-analysis/extract/ts/index.mjs',
-  'archify/modules/code-analysis/extract/py/index.mjs',
-  'archify/modules/code-analysis/extract/java/index.mjs',
-  'archify/modules/code-analysis/extract/kotlin/index.mjs',
-]);
+  `${analysis}/bin/prepare.mjs`,
+  `${analysis}/bin/analyze-run.mjs`,
+];
 
-// Runtime assets loaded via dynamic path expressions (not visible to static import tracing),
-// plus required license/notice files for Apache-2.0, MIT, OFL, Three.js, and vendored parsers.
-const EXTRA_FILES = Object.freeze([
+const EXTRA_FILES = [
   'LICENSE',
   'LICENSE-MIT',
   'NOTICE',
@@ -48,30 +48,36 @@ const EXTRA_FILES = Object.freeze([
   'archify/NOTICE',
   'archify/THIRD_PARTY_NOTICES.md',
   'archify/package.json',
+  localeManifest,
   'archify/assets/template.html',
   'archify/assets/JetBrainsMono-OFL.txt',
-  'archify/brand-marks/catalog.json',
-  'archify/modules/code-analysis/LICENSE',
-  'archify/modules/code-analysis/NOTICE',
-  'archify/modules/code-analysis/package.json',
-  'archify/modules/code-analysis/config/defaults.json',
-  'archify/modules/code-analysis/vendor/LICENSES.txt',
-  'archify/modules/code-analysis/extract/java/SourceBindings.java',
-  'archify/modules/code-analysis/extract/py/upstream/LICENSE.txt',
-  'archify/modules/code-analysis/extract/py/upstream/UPSTREAM.json',
-]);
+  'archify/story/vendor/parse5-LICENSE.txt',
+  'archify/story/vendor/entities-LICENSE.txt',
+  `${analysis}/LICENSE`,
+  `${analysis}/NOTICE`,
+  `${analysis}/package.json`,
+  `${analysis}/config/defaults.json`,
+  ...['ai-task', 'baseline', 'findings', 'module-graph', 'raw-facts']
+    .map(name => `${analysis}/schemas/${name}.schema.json`),
+  `${analysis}/vendor/LICENSES.txt`,
+  `${analysis}/extract/java/SourceBindings.java`,
+  `${analysis}/extract/py/upstream/LICENSE.txt`,
+  `${analysis}/extract/py/upstream/UPSTREAM.json`,
+  ...['atlas.css', 'atlas.js', 'entry.css', 'overlay.css', 'overlay.js', 'verification.js']
+    .map(name => `${analysis}/overlay/client/${name}`),
+];
 
-const EXTRA_DIRS = Object.freeze([
-  { dir: 'archify/locales', ext: /\.json$/ },
-  { dir: 'archify/schemas', ext: /\.json$/ },
-  { dir: 'archify/modules/code-analysis/schemas', ext: /\.json$/ },
-  { dir: 'archify/modules/code-analysis/overlay/client', ext: /\.(js|css)$/ },
-  { dir: 'archify/modules/code-analysis/overlay/vendor', ext: /\.(js|txt)$/ },
+const SHARED_PATHS = new Map([
+  ['archify/pr/markdown.mjs', 'archify/shared/markdown.mjs'],
+  ['archify/explainer/check.mjs', 'archify/shared/diagram-markup.mjs'],
+  ['archify/story/output.mjs', 'archify/shared/svg-output.mjs'],
+  ...['html-parser.mjs', 'parse5-LICENSE.txt', 'entities-LICENSE.txt']
+    .map(name => [`archify/story/vendor/${name}`, `archify/shared/vendor/${name}`]),
 ]);
 
 const STRIPPED_MANIFESTS = new Set([
   'archify/package.json',
-  'archify/modules/code-analysis/package.json',
+  `${analysis}/package.json`,
 ]);
 
 const EXCLUDED_SEGMENTS = new Set([
@@ -84,9 +90,58 @@ const EXCLUDED_SEGMENTS = new Set([
   'website',
 ]);
 
-const IMPORT_RE =
-  /(?:^|[^\w$])(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"](\.{1,2}\/[^'"]+)['"]|import\s*\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)|require\s*\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g;
-const URL_RE = /new\s+URL\s*\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g;
+// Keep the existing command implementations and receipts. Do not expose the
+// general dispatcher, which also offers commands the mirror cannot run.
+const ACTION_CLI = `#!/usr/bin/env node
+import path from 'node:path';
+import { CliExit, exitFrom, fail, reportArtifactArgumentFailure, runNode, skillRoot } from './cli/runtime.mjs';
+import { commandCompare } from './cli/compare-command.mjs';
+import { commandDeliver } from './cli/delivery-command.mjs';
+import { commandExport } from './cli/artifact-commands.mjs';
+
+for (const name of Object.keys(process.env)) {
+  if (name.toUpperCase() === 'ARCHIFY_LAYOUT_REPORT_PATH') delete process.env[name];
+}
+process.env.ARCHIFY_UPDATE_CHECK_DISABLED = '1';
+const [command, ...args] = process.argv.slice(2);
+const usage = 'archify-action: compare architecture, export-svg architecture, deliver architecture, code-analysis prepare --language ${languages.join('|')}';
+try {
+  if (process.argv.slice(2).some(arg => arg === '--help' || arg === '-h')) console.log(usage);
+  else if (command === 'code-analysis' && args[0] === 'prepare') {
+    exitFrom(runNode([path.join(skillRoot, 'modules/code-analysis/bin/prepare.mjs'), ...args.slice(1)]));
+  } else if (args[0] !== 'architecture') fail(usage);
+  else if (command === 'compare') await commandCompare(args);
+  else if (command === 'export-svg') await commandExport(command, args);
+  else if (command === 'deliver') await commandDeliver(args);
+  else fail(usage);
+} catch (error) {
+  if (error instanceof CliExit) process.exitCode = error.status;
+  else if (error.archifyArgument && args.includes('--json')) reportArtifactArgumentFailure(command, error);
+  else throw error;
+}
+`;
+
+// snapshots.mjs and engines.mjs always pass an explicit, validated language.
+// Both selection and secondary coverage counts must use this same inventory.
+const ACTION_ADAPTERS = `${languages.map(id => `import * as ${id} from './${id}/index.mjs';`).join('\n')}
+import { fail } from './shared/diagnostics.mjs';
+import { listFiles } from './shared/files.mjs';
+
+const adapters = [${languages.join(', ')}];
+
+export function selectAdapter(root, config, requested) {
+  const adapter = adapters.find(a => a.id === requested);
+  if (!adapter) fail('extract/adapter-unknown', 'Expected an Action language: ${languages.join(', ')}.');
+  return adapter;
+}
+
+export function otherLanguageFiles(root, config, selectedId) {
+  const files = listFiles(root, config);
+  return adapters.filter(a => a.id !== selectedId)
+    .map(a => ({ adapter: a.id, files: a.countSources(root, config, files) }))
+    .filter(entry => entry.files > 0);
+}
+`;
 
 const SOURCE_ACTION_RUN_LINE = '      run: node "$GITHUB_ACTION_PATH/run.mjs"';
 const MIRROR_ACTION_RUN_LINE = '      run: node "$GITHUB_ACTION_PATH/integrations/github-action/run.mjs"';
@@ -107,30 +162,139 @@ function isInsideRoot(repoRoot, absPath) {
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
-function resolveModuleCandidate(absDir, specifier) {
-  const base = path.resolve(absDir, specifier);
-  const candidates = [
-    base,
-    `${base}.mjs`,
-    `${base}.js`,
-    `${base}.cjs`,
-    path.join(base, 'index.mjs'),
-    path.join(base, 'index.js'),
-  ];
-  for (const candidate of candidates) {
-    if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-      return candidate;
-    }
-  }
-  return null;
+function parseModule(rel, source) {
+  const file = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS);
+  if (file.parseDiagnostics.length) throw new Error(`Invalid runtime module ${rel}: ${file.parseDiagnostics[0].messageText}`);
+  return file;
 }
 
-function resolveUrlCandidate(absDir, specifier) {
-  const candidate = path.resolve(absDir, specifier);
-  if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-    return candidate;
+// These multi-purpose modules also own unrelated commands, UI and schemas.
+// Follow local declarations from just the bindings we use, retaining their
+// original bytes and order. Conservatively count every identifier as a use.
+function selectDeclarations(rel, source, names) {
+  const file = parseModule(rel, source);
+  const declarations = new Map();
+  const selected = new Set();
+  const wanted = new Set(names);
+  for (const stmt of file.statements) {
+    if ((ts.isFunctionDeclaration(stmt) || ts.isClassDeclaration(stmt)) && stmt.name) declarations.set(stmt.name.text, stmt);
+    if (ts.isVariableStatement(stmt)) {
+      for (const decl of stmt.declarationList.declarations) declarations.set(decl.name.text, stmt);
+    }
   }
-  return null;
+  for (const name of names) {
+    if (!declarations.has(name)) throw new Error(`Missing required declaration ${name} in ${rel}`);
+  }
+  function visit(node) {
+    if (ts.isIdentifier(node)) wanted.add(node.text);
+    ts.forEachChild(node, visit);
+  }
+  for (const name of wanted) {
+    const stmt = declarations.get(name);
+    if (!stmt || selected.has(stmt)) continue;
+    selected.add(stmt);
+    visit(stmt);
+  }
+  return file.statements.filter(stmt => {
+    if (ts.isImportDeclaration(stmt)) {
+      if (!stmt.importClause) return true;
+      const { name, namedBindings } = stmt.importClause;
+      return wanted.has(name?.text) || wanted.has(namedBindings?.name?.text)
+        || namedBindings?.elements?.some(binding => wanted.has(binding.name.text));
+    }
+    // Ajv attaches evaluation metadata to each generated validator.
+    if (ts.isExpressionStatement(stmt) && stmt.expression.left?.name?.text === 'evaluated') {
+      return wanted.has(stmt.expression.left.expression.text);
+    }
+    return selected.has(stmt);
+  }).map(stmt => stmt.getText(file)).join('\n') + '\n';
+}
+
+// A handful of shared modules switch features inside a function. Cut only
+// branches that the Action's validated inputs and offline environment rule
+// out. Edit syntax nodes, not ranges bounded by comments or template text.
+function restrictFeatures(rel, source, { disabled = [], omit = [], reject = [] }) {
+  const file = parseModule(rel, source);
+  const edits = [];
+  // Fail the build if an upstream refactor invalidates a removal rule.
+  const unmatched = new Set([...disabled, ...omit, ...reject]);
+  function matches(list, name) {
+    if (!list.includes(name)) return false;
+    unmatched.delete(name);
+    return true;
+  }
+  function visit(node) {
+    const remove = (replacement = '') => { edits.push([node.getStart(file), node.end, replacement]); };
+    const condition = ts.isIfStatement(node) ? node.expression : ts.isConditionalExpression(node) ? node.condition : null;
+    if (condition && matches(disabled, condition.getText(file))) {
+      const fallback = node.elseStatement || node.whenFalse;
+      return remove(fallback?.getText(file));
+    }
+    if (ts.isIfStatement(node) && matches(reject, condition.getText(file))) {
+      return remove(`if (${condition.getText(file)}) throw new Error('Unsupported input for archify-action.');`);
+    }
+    if (ts.isFunctionDeclaration(node) && matches(omit, node.name?.text)) return remove();
+    if (ts.isImportDeclaration(node) && matches(omit, node.moduleSpecifier.text)) return remove();
+    if (ts.isNamedImports(node) || ts.isNamedExports(node)) {
+      const keep = node.elements.filter(item => !matches(omit, item.name.text));
+      if (keep.length !== node.elements.length) return remove(`{ ${keep.map(item => item.getText(file)).join(', ')} }`);
+    }
+    // Delivery's optional notice is disabled by snapshots.childOptions.
+    if (ts.isTryStatement(node)) {
+      const init = node.tryBlock.statements[0]?.declarationList?.declarations[0]?.initializer;
+      const call = init && ts.isAwaitExpression(init) && init.expression;
+      if (call && call.expression?.kind === ts.SyntaxKind.ImportKeyword && matches(omit, call.arguments[0].text)) return remove();
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(file);
+  if (unmatched.size) throw new Error(`Unmatched Action bundle rules in ${rel}: ${[...unmatched].join(', ')}`);
+  for (const [start, end, replacement] of edits.reverse()) source = source.slice(0, start) + replacement + source.slice(end);
+  return source;
+}
+
+function actionSource(rel, source) {
+  switch (rel) {
+    case 'archify/bin/archify.mjs':
+      return ACTION_CLI;
+    case `${analysis}/extract/index.mjs`:
+      return ACTION_ADAPTERS;
+    case 'archify/bin/cli/runtime.mjs':
+      return restrictFeatures(rel, source, { omit: ['prepareExplainerInput'] });
+    case 'archify/bin/cli/delivery-command.mjs':
+      return restrictFeatures(rel, source, {
+        disabled: ["type === 'explainer'", 'explainerBundle', 'open'],
+        omit: ['prepareExplainerInput', '../update-notice.mjs'],
+      });
+    case 'archify/bin/cli/artifact-commands.mjs':
+      return restrictFeatures(rel, selectDeclarations(rel, source, ['commandExport']), {
+        disabled: ['excalidraw'], omit: ['prepareExplainerInput'],
+      }) + 'export { commandExport };\n';
+    case 'archify/pr/markdown.mjs':
+      return selectDeclarations(rel, source, ['sha256', 'escapeHtml', 'renderImage']);
+    case 'archify/renderers/shared/generated-validators.mjs':
+      return selectDeclarations(rel, source, ['architecture']);
+    case 'archify/explainer/check.mjs':
+      return selectDeclarations(rel, source, ['decodeHtmlAttr', 'decodeHtmlText', 'findExplainerMarkup', 'scanDomDiagramMarkup']);
+    case 'archify/scripts/check-render-output.mjs':
+      return restrictFeatures(rel, source, { omit: ['checkExplainerHtml'], reject: ['markup'] });
+    case `${analysis}/bin/serve.mjs`:
+      return selectDeclarations(rel, source, ['prepareAnalysisSession', 'runSessionAnalysis']);
+    case `${analysis}/lib/analysis.mjs`:
+      // Only built-in defaults and the Action's include/exclude globs are used.
+      return restrictFeatures(rel, source, { omit: ['./external.mjs'], reject: ['config?.external != null'] });
+    case `${analysis}/overlay/atlas.mjs`:
+      return selectDeclarations(rel, source, ['buildAtlas', 'ATLAS_CSS', 'ATLAS_JS']);
+    case `${analysis}/overlay/inject.mjs`:
+      // prepare builds a temporary workbench even for offline comparisons.
+      // Keep the 2D view for both standalone and diagram-backed analyses.
+      return restrictFeatures(rel, source, {
+        disabled: ['atlas && ir', 'atlas3d'],
+        omit: ['buildAtlas3dDetail', 'ATLAS3D_CSS', 'ATLAS3D_JS', 'threeJs'],
+      });
+    default:
+      return source;
+  }
 }
 
 function readTrackedFiles(repoRoot) {
@@ -157,120 +321,88 @@ function readTrackedFiles(repoRoot) {
   return tracked;
 }
 
-function assertNotSymlinkInsideRoot(repoRoot, absPath, relLabel, required = false) {
+function assertNotSymlinkInsideRoot(repoRoot, absPath, relLabel) {
   if (!isInsideRoot(repoRoot, absPath)) {
-    if (required) {
-      throw new Error(`Required action runtime path escapes repository root: ${relLabel}`);
-    }
-    return null;
+    throw new Error(`Required action runtime path escapes repository root: ${relLabel}`);
   }
-  let lstat;
-  try {
-    lstat = fs.lstatSync(absPath);
-  } catch {
-    if (required) {
-      throw new Error(`Required action runtime path is missing: ${relLabel}`);
-    }
-    return null;
-  }
+  const lstat = fs.lstatSync(absPath, { throwIfNoEntry: false });
+  if (!lstat) throw new Error(`Required action runtime path is missing: ${relLabel}`);
   if (lstat.isSymbolicLink()) {
     throw new Error(`Refusing to bundle symlinked runtime path: ${relLabel}`);
   }
-  const realPath = fs.realpathSync(absPath);
-  if (!isInsideRoot(repoRoot, realPath)) {
+  if (!isInsideRoot(repoRoot, fs.realpathSync(absPath))) {
     throw new Error(`Refusing to bundle runtime path resolving outside repository root: ${relLabel}`);
   }
   return lstat;
 }
 
+function traceModule(rel, source, pending) {
+  const file = parseModule(rel, source);
+  const dir = path.posix.dirname(rel);
+  // Visit in reverse order so relocating an import never shifts a later span.
+  for (const stmt of [...file.statements].reverse()) {
+    if (!ts.isImportDeclaration(stmt) && !ts.isExportDeclaration(stmt)) continue;
+    const specifier = stmt.moduleSpecifier;
+    if (!specifier || isBuiltin(specifier.text)) continue;
+    if (!/^\.{1,2}\//.test(specifier.text)) {
+      throw new Error(`Unexpected external import "${specifier.text}" in ${rel}`);
+    }
+    const target = path.posix.join(dir, specifier.text);
+    pending.add(target);
+    if (SHARED_PATHS.has(target)) {
+      const from = path.posix.dirname(SHARED_PATHS.get(rel) || rel);
+      const relative = path.posix.relative(from, SHARED_PATHS.get(target));
+      const replacement = relative.startsWith('.') ? relative : `./${relative}`;
+      source = source.slice(0, specifier.getStart(file) + 1) + replacement + source.slice(specifier.end - 1);
+    }
+  }
+  return Buffer.from(source);
+}
+
 function collectRuntimeFiles(repoRoot, trackedFiles) {
-  const collected = new Set();
-  const visitedCode = new Set();
-  const queue = [];
-
-  const enqueue = (relPath, required = false) => {
-    const normalized = toPosix(relPath);
-    if (isExcludedRelative(normalized)) return;
-    const absPath = path.join(repoRoot, normalized);
-    const lstat = assertNotSymlinkInsideRoot(repoRoot, absPath, normalized, required);
-    if (!lstat || !lstat.isFile()) {
-      if (required) {
-        throw new Error(`Required action runtime file is missing: ${normalized}`);
-      }
-      return;
-    }
-    if (!trackedFiles.has(normalized)) {
-      if (required) {
-        throw new Error(`Required action runtime file is not tracked in Git: ${normalized}`);
-      }
-      return;
-    }
-    if (!collected.has(normalized)) {
-      collected.add(normalized);
-      if (/\.(?:m?js|cjs)$/.test(normalized)) {
-        queue.push(normalized);
-      }
-    }
-  };
-
-  for (const seed of ENTRY_SEEDS) enqueue(seed, true);
-  for (const extra of EXTRA_FILES) enqueue(extra, true);
-
-  for (const { dir, ext } of EXTRA_DIRS) {
+  const pending = new Set([...ENTRY_SEEDS, ...EXTRA_FILES]);
+  // Keep rejecting links in asset directories, even untracked ones. Only
+  // require the schemas above and the catalogs registered in the manifest.
+  for (const dir of ['archify/locales', `${analysis}/schemas`]) {
     const absDir = path.join(repoRoot, dir);
-    const dirStat = assertNotSymlinkInsideRoot(repoRoot, absDir, dir, true);
-    if (!dirStat || !dirStat.isDirectory()) {
+    if (!assertNotSymlinkInsideRoot(repoRoot, absDir, dir).isDirectory()) {
       throw new Error(`Required action runtime directory is missing: ${dir}`);
     }
-    const entries = fs.readdirSync(absDir, { withFileTypes: true })
-      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    for (const entry of entries) {
-      const rel = `${dir}/${entry.name}`;
-      if (entry.isSymbolicLink()) {
-        throw new Error(`Refusing to bundle symlinked runtime path: ${rel}`);
-      }
-      if (entry.isFile() && ext.test(entry.name)) {
-        if (!trackedFiles.has(rel)) continue;
-        enqueue(rel, true);
-      }
+    for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) throw new Error(`Refusing to bundle symlinked runtime path: ${dir}/${entry.name}`);
     }
   }
 
-  while (queue.length > 0) {
-    const rel = queue.shift();
-    if (visitedCode.has(rel)) continue;
-    visitedCode.add(rel);
-    // Vendored single-file bundles (TypeScript compiler, deps bundle) have no relative imports.
-    if (/\/vendor\/(?:typescript|deps)\.cjs$/.test(rel)) continue;
-
+  const files = new Map();
+  for (const rel of pending) {
     const abs = path.join(repoRoot, rel);
-    const dir = path.dirname(abs);
-    const source = fs.readFileSync(abs, 'utf8');
-
-    for (const match of source.matchAll(IMPORT_RE)) {
-      const specifier = match[1] || match[2] || match[3];
-      const resolved = resolveModuleCandidate(dir, specifier);
-      if (!resolved || !isInsideRoot(repoRoot, resolved)) {
-        throw new Error(`Unresolved required runtime import "${specifier}" in ${rel}`);
-      }
-      enqueue(path.relative(repoRoot, resolved), true);
+    const stat = assertNotSymlinkInsideRoot(repoRoot, abs, rel);
+    if (!stat.isFile() || isExcludedRelative(rel) || !trackedFiles.has(rel)) {
+      throw new Error(`Expected a tracked action runtime file: ${rel}`);
     }
-    for (const match of source.matchAll(URL_RE)) {
-      const specifier = match[1];
-      const resolved = resolveUrlCandidate(dir, specifier);
-      if (resolved && isInsideRoot(repoRoot, resolved)) {
-        enqueue(path.relative(repoRoot, resolved), false);
+    let data = fs.readFileSync(abs);
+    if (rel.endsWith('.mjs')) {
+      data = traceModule(rel, actionSource(rel, data.toString('utf8')), pending);
+    } else if (STRIPPED_MANIFESTS.has(rel)) {
+      data = cleanManifest(data);
+    } else if (rel === localeManifest) {
+      for (const { file } of JSON.parse(data).catalogs) {
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]*\.json$/.test(file)) throw new Error(`Invalid locale catalog path: ${file}`);
+        pending.add(`archify/locales/${file}`);
       }
     }
+    const dest = SHARED_PATHS.get(rel) || rel;
+    if (files.has(dest)) throw new Error(`Duplicate mirror path: ${dest}`);
+    const isExecutable = (stat.mode & 0o111) !== 0 && data.subarray(0, 2).toString('utf8') === '#!';
+    files.set(dest, { data, mode: isExecutable ? 0o755 : 0o644 });
   }
-
-  return [...collected].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return files;
 }
 
 function buildRootActionYml(repoRoot, trackedFiles) {
   const relPath = 'integrations/github-action/action.yml';
   const sourcePath = path.join(repoRoot, relPath);
-  const stat = assertNotSymlinkInsideRoot(repoRoot, sourcePath, relPath, true);
+  const stat = assertNotSymlinkInsideRoot(repoRoot, sourcePath, relPath);
   if (!stat || !stat.isFile()) {
     throw new Error(`Required action metadata file is missing: ${relPath}`);
   }
@@ -360,8 +492,10 @@ Apache-2.0 (see [LICENSE](LICENSE), [NOTICE](NOTICE), and [THIRD_PARTY_NOTICES.m
 
 function cleanManifest(content) {
   const manifest = JSON.parse(content.toString('utf8'));
+  delete manifest.bin;
   delete manifest.scripts;
   delete manifest.devDependencies;
+  delete manifest.overrides;
   return Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
 }
 
@@ -408,16 +542,7 @@ export function buildActionMirror({ repoRoot = defaultRepoRoot, outDir }) {
     fileCount += 1;
   };
 
-  for (const relPath of files) {
-    const src = path.join(resolvedRoot, relPath);
-    const stat = fs.statSync(src);
-    let data = fs.readFileSync(src);
-    if (STRIPPED_MANIFESTS.has(relPath)) {
-      data = cleanManifest(data);
-    }
-    const isExecutable = (stat.mode & 0o111) !== 0 && data.subarray(0, 2).toString('utf8') === '#!';
-    writeFile(relPath, data, isExecutable ? 0o755 : 0o644);
-  }
+  for (const [rel, { data, mode }] of files) writeFile(rel, data, mode);
 
   writeFile('action.yml', Buffer.from(buildRootActionYml(resolvedRoot, trackedFiles), 'utf8'), 0o644);
   writeFile('README.md', Buffer.from(buildMirrorReadme(), 'utf8'), 0o644);
