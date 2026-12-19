@@ -8,7 +8,7 @@ import { createOwnedTempDirectory } from './owned-temp-directory.mjs';
 import { resolveOutputPath } from './output-path.mjs';
 import { publishStorySvgOutputs } from '../../story/output.mjs';
 import { NATIVE_DIAGRAM_TYPES } from './diagram-types.mjs';
-import { BAKE_PRESETS, BAKE_THEMES, assertCamoSafeSvg, authoredPreset, bakeSvg, extractCanonicalSvg, loadViewerStyles } from './svg-bake.mjs';
+import { BAKE_PRESETS, BAKE_THEMES, assertCamoSafeSvg, authoredPreset, bakeSvg, extractCanonicalSvg, hasFeedbackFooter, loadViewerStyles } from './svg-bake.mjs';
 
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const EXPORT_TYPES = NATIVE_DIAGRAM_TYPES;
@@ -140,10 +140,12 @@ export async function exportSvgArtifacts({ type, input, output, theme = 'both', 
     }
   };
   for (const file of files) guard(file);
-  const canonical = extractCanonicalSvg(html ?? await renderToHtml({ type, input: inputPath, env }));
+  const rendered = html ?? await renderToHtml({ type, input: inputPath, env });
+  const canonical = extractCanonicalSvg(rendered);
+  const feedbackLinks = hasFeedbackFooter(rendered);
   const resolvedPreset = preset || authoredPreset(canonical) || 'classic';
   const prepared = themes.map(currentTheme => {
-    const svg = bakeSvg(canonical, { theme: currentTheme, preset: resolvedPreset, diagramType: type, animateFlow, styles });
+    const svg = bakeSvg(canonical, { theme: currentTheme, preset: resolvedPreset, diagramType: type, animateFlow, styles, feedbackLinks });
     const camo = assertCamoSafeSvg(svg, { assert: false });
     if (!camo.ok) {
       throw new SvgExportError(`Baked ${currentTheme} SVG is not Camo-safe: ${camo.problems.map((problem) => `[${problem.code}] ${problem.message}`).join(' ')}`, {

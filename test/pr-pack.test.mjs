@@ -530,6 +530,28 @@ test('pr build unifies pack views under manifest.preset unless an individual vie
   assert.match(fs.readFileSync(flowView.svgs.light, 'utf8'), /data-preset="blueprint"/);
 });
 
+test('one opted-out view removes PR Story and Markdown provenance without changing other view SVGs', async () => {
+  const dir = scratch();
+  const story = {
+    duration: 12,
+    stages: [{ view: 'topology', end: 6 }, { view: 'flow', start: 6 }],
+    steps: [{ at: 0, title: 'Topology', body: 'Start with the services.' }, { at: 6, title: 'Flow', body: 'Follow the request.' }],
+  };
+  const file = writePack(dir, {
+    manifest: manifest({ theme: 'light', story }),
+    flow: sequence({ meta: { feedback_links: false } }),
+  });
+  const build = await runFast(['pr', 'build', file, '--out-dir', path.join(dir, 'out'), '--no-html', '--json']);
+  assert.equal(build.status, 0, build.stdout + build.stderr);
+  const receipt = JSON.parse(build.stdout);
+  const svg = fs.readFileSync(receipt.story.svgs.light, 'utf8');
+  assert.ok(svg.includes('id="archify-software-notices"'));
+  assert.ok(!svg.includes('archify-generator'));
+  assert.ok(fs.readFileSync(receipt.views[0].svgs.light, 'utf8').includes('id="archify-generator"'));
+  assert.ok(!fs.readFileSync(receipt.views[1].svgs.light, 'utf8').includes('archify-generator'));
+  assert.doesNotMatch(fs.readFileSync(receipt.markdown.path, 'utf8'), /https:\/\/(?:archify\.si|github\.com\/tt-a1i\/archify)/);
+});
+
 test('pr validate/build/attach support hero infinite story walkthroughs with storyOnly and collapsed static views', async (t) => {
   const repo = changeRepository();
   t.after(() => fs.rmSync(repo.root, { recursive: true, force: true }));
@@ -645,6 +667,7 @@ test('pr validate/build/attach support hero infinite story walkthroughs with sto
     assert.equal(assertCamoSafeSvg(svg, { assert: false }).ok, true);
     assert.match(svg, /width="960" height="560" viewBox="0 0 960 560"/);
     assert.match(svg, /data-archify-bake="story"/);
+    assert.equal(svg.split('id="archify-generator"').length - 1, 1);
     assert.match(svg, /18s linear infinite/);
     assert.match(svg, /offset-path:path\(/);
     assert.match(svg, /return append\(\);/);

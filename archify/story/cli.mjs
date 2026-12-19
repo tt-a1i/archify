@@ -252,14 +252,16 @@ function parseChoreographyArgs(args, action) {
 
 function bakeSingleHtmlBundleView({ singleHtml, presetOverride, rawPreset, themeList, styles, switchable }) {
   const { canonical } = singleHtml;
+  const feedbackLinks = singleHtml.facts.meta?.feedback_links !== false;
   const resolvedPreset = presetOverride || rawPreset || authoredPreset(canonical) || 'classic';
-  const byTheme = new Map(themeList.map((theme) => [theme, bakeSvg(canonical, { theme, preset: resolvedPreset, styles, switchable })]));
+  const byTheme = new Map(themeList.map((theme) => [theme, bakeSvg(canonical, { theme, preset: resolvedPreset, styles, switchable, feedbackLinks })]));
   return {
     bakedViews: new Map([['main', byTheme]]),
     viewTypes: new Map([['main', singleHtml.diagramType]]),
     viewDiagrams: new Map(),
     inputPaths: [singleHtml.htmlPath, singleHtml.briefPath],
     resolvedPreset,
+    feedbackLinks,
   };
 }
 
@@ -332,7 +334,7 @@ function loadCanonicalViewSvg(view, { baseDir, tempDir, env, inputPaths, viewDia
     if (facts.repository) viewDiagrams.set(view.id, { meta: { repository: {
       ...facts.repository, base_revision: facts.repository.baseRevision,
     } } });
-    return canonical;
+    return { canonical, feedbackLinks: facts.meta?.feedback_links !== false };
   }
 
   const { diagramObj, diagramInputPath } = resolveViewDiagramSource(view, { baseDir, tempDir, inputPaths });
@@ -345,7 +347,7 @@ function loadCanonicalViewSvg(view, { baseDir, tempDir, env, inputPaths, viewDia
       out: path.join(tempDir, `${view.id}.html`),
       env,
     });
-    return extractCanonicalSvg(htmlText);
+    return { canonical: extractCanonicalSvg(htmlText), feedbackLinks: diagramObj.meta?.feedback_links !== false };
   } catch (error) {
     if (!error.archifyDiagnostics?.length) throw error;
     const input = view.diagram ? specPath : diagramInputPath;
@@ -362,6 +364,7 @@ async function bakeDeclaredChoreographyViews({ rawSpec, baseDir, specPath, prese
   const viewDiagrams = new Map();
   const inputPaths = [];
   let resolvedPreset;
+  let feedbackLinks = true;
   const temp = createOwnedTempDirectory('archify-story-choreo-');
   try {
     for (const [viewIndex, view] of rawSpec.views.entries()) {
@@ -372,17 +375,20 @@ async function bakeDeclaredChoreographyViews({ rawSpec, baseDir, specPath, prese
         });
       }
       viewTypes.set(view.id, view.type);
-      const canonical = loadCanonicalViewSvg(view, { baseDir, tempDir: temp.path, env, inputPaths, viewDiagrams, specPath, viewIndex });
+      const { canonical, feedbackLinks: viewFeedbackLinks } = loadCanonicalViewSvg(view, {
+        baseDir, tempDir: temp.path, env, inputPaths, viewDiagrams, specPath, viewIndex,
+      });
+      feedbackLinks &&= viewFeedbackLinks;
       const effectivePreset = presetOverride || view.preset || rawSpec.preset || authoredPreset(canonical) || 'classic';
       resolvedPreset ??= effectivePreset;
       const preset = switchable ? resolvedPreset : effectivePreset;
-      const byTheme = new Map(themeList.map((theme) => [theme, bakeSvg(canonical, { theme, preset, styles, switchable })]));
+      const byTheme = new Map(themeList.map((theme) => [theme, bakeSvg(canonical, { theme, preset, styles, switchable, feedbackLinks: viewFeedbackLinks })]));
       bakedViews.set(view.id, byTheme);
     }
   } finally {
     await temp.cleanup();
   }
-  return { bakedViews, viewTypes, viewDiagrams, inputPaths, resolvedPreset };
+  return { bakedViews, viewTypes, viewDiagrams, inputPaths, resolvedPreset, feedbackLinks };
 }
 
 async function prepareChoreographyBundle({
@@ -433,6 +439,7 @@ async function prepareChoreographyBundle({
     styles,
     inputPaths: baked.inputPaths,
     resolvedPreset: baked.resolvedPreset,
+    feedbackLinks: baked.feedbackLinks,
   };
 }
 
@@ -730,6 +737,7 @@ async function runStorySvgCommand(spec, opts) {
         theme,
         preset: bundle.resolvedPreset,
         styles: bundle.styles,
+        feedbackLinks: bundle.feedbackLinks,
       });
       const animated = compiledTheme.renderAnimatedSvg();
       meta = compiledTheme.meta;
@@ -777,7 +785,7 @@ function compileStoryStage(bundle, defaultTheme) {
   const stageSvg = compileStorySvg({
     plan: bundle.plan, bakedViews: bundle.bakedViews, viewTypes: bundle.viewTypes,
     theme: defaultTheme, preset: bundle.resolvedPreset, styles: bundle.styles,
-    reducedMotionFallback: false, switchable: true,
+    reducedMotionFallback: false, switchable: true, feedbackLinks: bundle.feedbackLinks,
   }).svg;
   return buildStoryStageHtml({
     plan: bundle.plan, stageSvg, defaultTheme, preset: bundle.resolvedPreset, styles: bundle.styles,
@@ -830,15 +838,15 @@ function preparePptxStory(spec, opts) {
     view: { id: 'main', type: singleHtml.diagramType }, rawSvg: singleHtml.canonical,
   }) : facts;
   const resolvedPreset = opts.preset || rawSpec.preset || (singleHtml && authoredPreset(singleHtml.canonical)) || 'classic';
-  return { plan, parts: { main }, resolvedPreset, inputPaths };
+  return { plan, parts: { main }, resolvedPreset, inputPaths, feedbackLinks: facts.meta?.feedback_links !== false };
 }
 
 async function runStoryPptxCommand(spec, opts, theme) {
   const bundle = spec.singleHtml || spec.rawSpec?.version || spec.rawSpec?.plan
     ? preparePptxStory(spec, opts)
     : await prepareStageBundle(spec, opts, theme, true);
-  const { plan, parts, resolvedPreset: preset, styles } = bundle;
-  const content = buildStoryPptx({ plan, parts, theme, preset, styles });
+  const { plan, parts, resolvedPreset: preset, styles, feedbackLinks } = bundle;
+  const content = buildStoryPptx({ plan, parts, theme, preset, styles, feedbackLinks });
   const output = writeValidatedStoryFile({
     requestedOutput: opts.positional.at(-1), requiredExtension: '.pptx',
     inputPaths: [...new Set([...spec.inputPaths, ...bundle.inputPaths])], content,
