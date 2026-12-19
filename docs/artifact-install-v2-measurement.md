@@ -1,8 +1,8 @@
 # Artifact → Install v2 measurement contract
 
-Artifact → Install v2 is a bounded change to the existing journey. Proof Lab cards link to `start.html?type=<type>&source=gallery`, and the Start page selects the matching typed recipe and can copy the selected agent's installation request plus the bounded first-use prompt in one action. Generated artifacts no longer emit the former footer link; `source=artifact` remains accepted only for compatibility with already-shared artifact URLs.
+Artifact → Install v2 is a bounded change to the Astro Start journey. Proof Lab cards link to `start?type=<type>&source=gallery` (`start.html?type=<type>&source=gallery` on GitHub Pages), and the Start page selects the matching typed recipe and can copy the selected agent's installation request plus the bounded first-use prompt in one action.
 
-The page records only coarse interaction steps:
+The page records only 7 coarse interaction steps via `window.ArchifyStartMetrics`:
 
 - `start_view`
 - `starter_copy`
@@ -24,8 +24,9 @@ Events are capped at the latest 24 entries in `sessionStorage` under `archify.st
 
 Within a controlled browser test or an explicitly instrumented host, compute:
 
-- Legacy artifact arrival share: `source=artifact` `start_view` / all `start_view`
 - Gallery arrival share: `source=gallery` `start_view` / all `start_view`
+- Direct arrival share: `source=direct` `start_view` / all `start_view`
+- README arrival share: `source=readme` `start_view` / all `start_view`
 - Combined starter copy rate: `starter_copy / start_view`
 - Agent installation prompt copy rate: `agent_install_prompt_copy / start_view` (scope is not selected yet)
 - Any install copy rate: sessions with at least one of `starter_copy`, `agent_install_prompt_copy`, `global_install_copy`, or `project_install_copy` / sessions with `start_view`
@@ -47,7 +48,7 @@ The Ordinary-Model Floor benchmark measures candidate quality independently. A f
 Before publishing a conversion claim:
 
 1. Pin the repository commit and the exact v2 UI.
-2. Validate the event contract in a real browser for artifact, gallery, direct, and rejected unknown-source URLs.
+2. Validate the event contract in a real browser for gallery, readme, direct, and rejected unknown-source URLs.
 3. If an approved aggregate sink is later added, run a predeclared observation window and publish both session counts and rates; do not compare against a historical period that lacked equivalent instrumentation.
 4. Keep deterministic page tests, package tests, and visual review as release gates regardless of copy rate.
 

@@ -137,7 +137,6 @@ const { lang = 'en' } = Astro.props;
   </main>
 
   <script is:inline id="start-data" type="application/json" set:html={jsonScript(starts)}></script>
-  <script is:inline src="assets/site-language.js"></script>
   <script is:inline set:html={versioned(clipboardScript + "\n" + pageScript)}></script>
 
 </SiteLayout>

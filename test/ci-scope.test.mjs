@@ -79,9 +79,10 @@ test('shared renderer semantics keep renderer ownership and all shared gates', (
 test('site content and GEO notes keep the published install brief in sync without selecting media', () => {
   const note = 'journal/geo-2026-11/offsite-playbook-global.md';
   const brief = classifyPaths([note, 'llms.txt']);
-  assert.equal(brief.scope, 'docs');
+  assert.equal(brief.scope, 'core');
+  assert.ok(brief.website && !brief.webm && !brief.package);
   assert.deepEqual(selectAffectedTests(brief.owners, [], ['test/llms-txt.test.mjs', 'test/export-browser.test.mjs']), ['test/llms-txt.test.mjs']);
-  const site = classifyPaths([note, 'docs/llms.txt', 'website/src/data/faq-facts.mjs']);
+  const site = classifyPaths([note, 'website/src/data/faq-facts.mjs']);
   assert.equal(site.scope, 'core');
   assert.ok(site.website && !site.webm && !site.package);
   assert.ok(classifyPaths([note, 'viewer/export.js']).webm);
@@ -191,7 +192,7 @@ test('Viewer interaction changes keep artifact coverage and use Chrome for Story
 
 test('Viewer CSS and template changes select embedded artifact freshness without a full regression', () => {
   const freshness = ['test/gallery.test.mjs', 'test/readme-showcase.test.mjs', 'test/architecture-delta.test.mjs'];
-  const available = [...freshness, 'test/guide-page.test.mjs', 'test/start-page.test.mjs',
+  const available = [...freshness,
     'test/generated-artifact-xml.test.mjs', 'test/readme-support.test.mjs', 'test/cursor-onboarding.test.mjs',
     'test/llms-txt.test.mjs', 'test/workflow-compiler.test.mjs'];
   for (const name of ['viewer/css/07-focus.css', 'viewer/template.source.html', 'archify/assets/template.html', 'viewer/tree-branches.js']) {
@@ -362,7 +363,10 @@ test('five README languages and changelog use documentation checks and preserve 
     assert.deepEqual(selectAffectedTests(plan.owners, [], available), available.slice(0, -1).sort());
     for (const gate of ['generated', 'browser', 'webm', 'package', 'windows', 'manifest', 'website']) assert.equal(plan[gate], false, `${file}: ${gate}`);
   }
-  assert.deepEqual(selectAffectedTests(classifyPaths(['CONTRIBUTING.md']).owners, [], available), ['test/community-proof-intake.test.mjs']);
+  assert.deepEqual(
+    selectAffectedTests(classifyPaths(['CONTRIBUTING.md']).owners, [], [...available, 'test/compatibility-gate.test.mjs', 'test/release-package-gates.test.mjs']),
+    ['test/community-proof-intake.test.mjs', 'test/compatibility-gate.test.mjs', 'test/release-package-gates.test.mjs'],
+  );
   const evidenceOnly = classifyPaths(['docs/evidence/review/shot.png']);
   assert.deepEqual(selectAffectedTests(evidenceOnly.owners, [], available), ['test/community-proof-intake.test.mjs']);
   assert.equal(evidenceOnly.website, false);
@@ -418,11 +422,11 @@ test('Story filesystem and process owners retain full regression and Windows gat
 });
 
 test('recipe, schema and shared renderer owners include their real source consumers', () => {
-  const available = ['test/guide.test.mjs', 'test/guide-page.test.mjs', 'test/gallery.test.mjs', 'test/start-page.test.mjs', 'test/engineering-profile.test.mjs', 'test/legend-contract.test.mjs', 'test/generate-validators.test.mjs'];
+  const available = ['test/guide.test.mjs', 'test/gallery.test.mjs', 'test/engineering-profile.test.mjs', 'test/legend-contract.test.mjs', 'test/generate-validators.test.mjs'];
   const recipe = classifyPaths(['archify/recipes/scenarios.mjs']);
   assert.equal(recipe.scope, 'core');
   assert.equal(recipe.website, true);
-  assert.deepEqual(selectAffectedTests(recipe.owners, [], available), available.slice(0, 4).sort());
+  assert.deepEqual(selectAffectedTests(recipe.owners, [], available), available.slice(0, 2).sort());
   const shared = classifyPaths(['archify/renderers/shared/engineering-profiles.mjs', 'archify/renderers/shared/legend.mjs']);
   const selected = selectAffectedTests(shared.owners, [], available);
   assert.ok(selected.includes('test/engineering-profile.test.mjs'));
@@ -478,9 +482,10 @@ test('review export and PR pack changes retain their offline, export and sandbox
 test('individual documentation inputs select the Node suites that read them alongside website checks', () => {
   const release = 'test/release-package-gates.test.mjs';
   const layout = 'test/explainer-layout.test.mjs';
-  const available = [release, layout, 'test/explainer-cli.test.mjs', 'test/skill-installation.test.mjs'];
+  const privacy = 'test/explainer-privacy-trim.test.mjs';
+  const available = [release, layout, privacy, 'test/explainer-cli.test.mjs', 'test/skill-installation.test.mjs'];
   for (const [source, expected] of [
-    ['docs/skill-embedded-optional-update-notifier-design.md', [release]],
+    ['docs/cases/explainer/p99-tail-latency.archify.md', [privacy]],
     ['docs/specs/explainer/examples/comparison.md', [layout]],
     ['docs/specs/explainer/examples/mechanism.md', [layout]],
     ['docs/specs/explainer/examples/diagram.md', [layout]],
@@ -491,6 +496,14 @@ test('individual documentation inputs select the Node suites that read them alon
     assert.ok(plan.website, source);
     assert.deepEqual(selectAffectedTests(plan.owners, plan.changedTests, available), expected, source);
   }
+  const metrics = classifyPaths(['docs/artifact-install-v2-measurement.md']);
+  assert.equal(metrics.scope, 'core');
+  assert.ok(metrics.website);
+  assert.ok(metrics.owners.includes('start-metrics'));
+  const contributing = classifyPaths(['CONTRIBUTING.md']);
+  assert.equal(contributing.scope, 'docs');
+  assert.ok(contributing.owners.includes('compatibility-gate'));
+  assert.ok(contributing.owners.includes('release-docs'));
 });
 
 test('the shared SVG baker runs both PR export and Story regression gates', () => {
@@ -580,13 +593,11 @@ test('checked artifacts retain XML integrity and compare artifact regression cov
 });
 
 test('generated site outputs retain proof and handoff consumer checks', () => {
-  const available = ['test/gallery.test.mjs', 'test/guide-page.test.mjs', 'test/start-page.test.mjs', 'test/generated-artifact-xml.test.mjs'];
-  for (const name of ['docs/gallery/manifest.json', 'docs/gallery.html', 'docs/guide.html', 'docs/start.html']) {
-    const plan = classifyPaths([name]);
-    assert.equal(plan.scope, 'core');
-    assert.equal(plan.website, true);
-    assert.deepEqual(selectAffectedTests(plan.owners, [], available), available.slice().sort(), name);
-  }
+  const available = ['test/gallery.test.mjs', 'test/generated-artifact-xml.test.mjs'];
+  const plan = classifyPaths(['docs/gallery/manifest.json']);
+  assert.equal(plan.scope, 'core');
+  assert.equal(plan.website, true);
+  assert.deepEqual(selectAffectedTests(plan.owners, [], available), available.slice().sort());
   assert.ok(!classifyPaths(['docs/assets/ordinary.png']).owners.includes('site'));
 });
 

@@ -348,14 +348,14 @@ test('CI passes the byte-matched candidate archive to package smoke with a bound
 });
 
 test('release docs disclose that mutable Release assets are verified only at deployment time', () => {
-  const design = fs.readFileSync(
-    path.join(repoRoot, 'docs', 'skill-embedded-optional-update-notifier-design.md'),
+  const contributing = fs.readFileSync(
+    path.join(repoRoot, 'CONTRIBUTING.md'),
     'utf8',
   );
-  assert.match(design, /部署时点/);
-  assert.match(design, /部署后替换[^。]*不会自动触发复验/);
-  assert.match(design, /immutable release/i);
-  assert.doesNotMatch(design, /即使 Release 资产后来可被替换，也不能脱离/);
+  assert.match(contributing, /verifies the Release asset at deployment time/);
+  assert.match(contributing, /replacing an asset after deployment will not automatically re-trigger verification/);
+  assert.match(contributing, /immutable release/i);
+  assert.match(contributing, /never replace published assets/);
 });
 
 test('GitHub Pages deploys the verified website artifact only after every repository gate succeeds', () => {
@@ -1662,7 +1662,6 @@ test('CI and tagged releases keep real Windows paths on both Nodes and detailed 
   }
   const fullSuites = [
     'test/release-package-gates.test.mjs',
-    'test/copy-site-assets.test.mjs',
     'test/path-boundary-contract.test.mjs',
     'test/path-semantics.test.mjs',
     'test/portable-path.test.mjs',

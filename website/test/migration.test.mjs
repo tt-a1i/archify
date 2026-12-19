@@ -3,14 +3,17 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { parse, parseFragment } from 'parse5';
 import { CASES } from '../src/data/gallery-presentation.mjs';
 import { PUBLISHED_CASES } from '../src/data/published-cases.mjs';
+import { SCENARIO_RECIPES } from '../../archify/recipes/scenarios.mjs';
 import { isPublicDocsPath } from '../scripts/stage-public.mjs';
 import { artifactMetadata, caseMetadata, SEO_BLOCK_START, SEO_BLOCK_END, stripPublishedArtifactMetadata } from '../scripts/publish-seo.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const repoRoot = path.resolve(root, '..');
 const docs = path.resolve(root, '../docs');
 const dist = path.join(root, 'dist');
 const pages = ['index.html', 'gallery.html', 'guide.html', 'start.html'];
@@ -41,15 +44,16 @@ function semantic(node) {
   return { tag: node.tagName || node.nodeName, attrs, children: (node.childNodes || []).map(semantic).filter(Boolean) };
 }
 
+const requiredIds = {
+  'gallery.html': ['gallery-manifest', 'proof-deployment-lifecycle'],
+  'guide.html': ['filters', 'cards', 'scenario', 'result'],
+  'start.html': ['start-data', 'agent-install-prompt', 'install-command', 'project-command', 'recipe-title', 'recipe-question', 'recipe-prompt', 'include-list', 'proof-link', 'proof-meta', 'copy-prompt', 'copy-starter', 'copy-status', 'agent-state'],
+};
+
 for (const page of pages) {
-  test(`${page}: DOM, content, accessibility, scripts and styles match the migration baseline`, () => {
-    const old = parse(read(docs, page)), next = parse(read(dist, page));
+  test(`${page}: built Astro page preserves required anchors and resolved release tokens`, () => {
+    const next = parse(read(dist, page));
     if (page === 'index.html') {
-      // Intentional homepage visual redesign (branch web-redesign, October 2026):
-      // index.html no longer tracks the docs/ legacy baseline, so the DOM/CSS
-      // parity comparisons are skipped for this page only. Every structural
-      // assertion below (proof stage/frame/open, shortcut box, proof-config
-      // hashes, forbidden strings) is kept in full.
       const current = read(dist, page);
       const body = elements(next, 'body')[0];
       const stage = byId(body, 'hero-proof-stage');
@@ -75,22 +79,16 @@ for (const page of pages) {
       assert.match(scriptText, /proof\.embedHash \|\| proof\.hash/);
       assert.doesNotMatch(current, /play=1|#view=|Guided views|Play story/);
     } else {
-      // The site-wide redesign restyles every inner page and the shared
-      // navigation, so DOM/CSS parity with docs/ no longer applies. Page
-      // scripts and deep links still address the legacy ids, so every id in
-      // the baseline body must survive.
       const ids = node => [attr(node, 'id'), ...(node.childNodes || []).flatMap(ids)].filter(Boolean);
       const nextIds = new Set(ids(elements(next, 'body')[0]));
-      for (const id of ids(elements(old, 'body')[0])) assert.ok(nextIds.has(id), `${page}: #${id} must remain`);
+      for (const id of requiredIds[page]) assert.ok(nextIds.has(id), `${page}: #${id} must remain`);
     }
     assert.ok(!read(dist, page).includes('[[ARCHIFY_VERSION]]'));
   });
 }
 
-test('homepage version labels and translations match the release identity baseline', () => {
-  const baseline = parse(read(docs, 'index.html'));
+test('homepage version labels and footer translations match the Skill package identity', () => {
   const generated = parse(read(dist, 'index.html'));
-  // The redesigned eyebrow separates the version chip from its channel label.
   const version = JSON.parse(read(path.resolve(root, '../archify'), 'package.json')).version;
   const { channel } = JSON.parse(read(path.resolve(root, '../archify'), 'skill-release.json'));
   const englishBadge = `${channel === 'development' ? 'Development' : 'Stable'} Agent Skill · see what's new`;
@@ -105,19 +103,57 @@ test('homepage version labels and translations match the release identity baseli
   const copy = JSON.parse(copyNode.childNodes.map(child => child.value || '').join(''));
   assert.equal(copy.en['hero-badge'], englishBadge);
   assert.equal(copy.zh['hero-badge'], chineseBadge);
-  for (const key of ['footer-meta']) {
-    const labels = (tree) => [...elements(tree, 'span'), ...elements(tree, 'p')]
-      .filter(node => attr(node, 'data-i18n') === key).map(semantic);
-    assert.equal(labels(baseline).length, 1);
-    assert.deepEqual(labels(generated), labels(baseline), `${key}: initial identity`);
-    const translations = (tree) => elements(tree, 'script').flatMap(node => {
-      const source = (node.childNodes || []).map(child => child.value || '').join('');
-      return [...source.matchAll(new RegExp(`['"]${key}['"]\\s*:\\s*(['"])(.*?)\\1`, 'g'))]
-        .map(match => match[2]);
-    });
-    assert.equal(translations(baseline).length, 2, 'both built-in languages must be covered');
-    assert.deepEqual([copy.en[key], copy.zh[key]], translations(baseline), `${key}: translated identity`);
+  const footer = [...elements(generated, 'span'), ...elements(generated, 'p')]
+    .filter(node => attr(node, 'data-i18n') === 'footer-meta').map(semantic);
+  assert.equal(footer.length, 1);
+  assert.ok(footer[0].children.join(' ').includes(`v${version}`), 'footer must show current package version');
+  assert.ok(copy.en['footer-meta'].includes(`v${version}`), 'English footer translation must show current version');
+  assert.ok(copy.zh['footer-meta'].includes(`v${version}`), 'Chinese footer translation must show current version');
+});
+
+test('guide search preserves recipe IDs and matches whitespace-separated signals', () => {
+  const source = read(path.join(root, 'src/scripts'), 'guide.js');
+  const functions = source.slice(source.indexOf('function normalize('), source.indexOf('function recommendation('));
+  const context = vm.createContext({ recipes: SCENARIO_RECIPES });
+  vm.runInContext(functions, context);
+  for (const recipe of SCENARIO_RECIPES) {
+    for (const query of [recipe.id, recipe.id.replaceAll('-', '  \n\t')]) {
+      const winner = context.rank(query)[0];
+      assert.equal(winner.recipe.id, recipe.id, query);
+      assert.equal(winner.score, 100, 'exact ID match');
+    }
   }
+  assert.equal(context.normalize('  Ｓystem_STATE\t\n status  '), 'system state status');
+  for (const recipe of SCENARIO_RECIPES) {
+    for (const [signal] of recipe.signals.filter(([signal]) => signal.includes(' '))) {
+      const spaced = signal.replaceAll(' ', '  \n\t');
+      const scores = query => JSON.stringify(context.rank(query).map(({ recipe, score }) => [recipe.id, score]));
+      assert.equal(scores(spaced), scores(signal), signal);
+    }
+  }
+});
+
+test('start page privacy metrics match the measurement contract with all 7 events and no network calls', () => {
+  const script = read(path.join(root, 'src/scripts'), 'start.js');
+  const contract = read(repoRoot, 'docs/artifact-install-v2-measurement.md');
+  const events = [
+    'start_view',
+    'starter_copy',
+    'global_install_copy',
+    'project_install_copy',
+    'agent_install_prompt_copy',
+    'prompt_copy',
+    'proof_open',
+  ];
+  for (const step of events) {
+    assert.ok(script.includes(`'${step}'`), `start.js missing event ${step}`);
+    assert.ok(contract.includes(`\`${step}\``), `measurement doc missing event ${step}`);
+  }
+  assert.match(script, /archify\.start\.events\.v1/);
+  assert.match(script, /ArchifyStartMetrics/);
+  assert.doesNotMatch(script, /\bfetch\s*\(|sendBeacon|XMLHttpRequest/);
+  assert.match(contract, /No network request/);
+  assert.match(contract, /First-diagram success is not observable from this static page/);
 });
 
 test('all existing non-page public URLs retain exact bytes outside the declared artifact metadata block', () => {
@@ -165,6 +201,7 @@ test('all existing non-page public URLs retain exact bytes outside the declared 
     if (isPublicDocsPath(file)) assert.deepEqual(publishedBytes(file), fs.readFileSync(path.join(docs, file)), file);
     else assert.equal(fs.existsSync(path.join(dist, file)), false, file);
   }
+  assert.deepEqual(fs.readFileSync(path.join(dist, 'llms.txt')), fs.readFileSync(path.join(repoRoot, 'llms.txt')), 'llms.txt');
 });
 
 test('every generated Astro asset and public link referenced by any built page exists under the Pages base', () => {

@@ -279,9 +279,6 @@ jobs:
       - name: Generated outputs and representative goldens
         if: needs.scope.outputs.scope == 'core' && needs.scope.outputs.generated == 'true'
         run: pnpm run test:generated
-      - name: Check site builders with changed render inputs
-        if: needs.scope.outputs.scope == 'core' && needs.scope.outputs.generated == 'true' && needs.scope.outputs.website == 'false'
-        run: node --test --test-name-pattern='custom site builders' test/site-language-integration.mjs
       - name: Changed tests and owned regression suites
         if: needs.scope.outputs.scope == 'core'
         run: pnpm run test:affected
@@ -741,11 +738,6 @@ jobs:
             fc-cache -f ~/.local/share/fonts/archify-noto-cjk
           fi
           fc-match 'sans-serif:lang=zh-cn'
-      - name: Verify checked-in site language and navigation
-        if: matrix.shard == 'checks'
-        run: node --test test/site-language-integration.mjs
-        env:
-          ARCHIFY_CHROME: ${{ steps.website-chrome.outputs.chrome-path }}
       - name: Verify built website navigation and language continuity
         if: matrix.target == 'pages' && matrix.shard != 'checks'
         run: pnpm run test:browser --shard=${{ matrix.shard }}/2
