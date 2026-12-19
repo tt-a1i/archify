@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fail, matcher } from '../core/index.mjs';
-import { readInside } from './evidence.mjs';
+import { matchesSourceTextHash, readInside } from './evidence.mjs';
 import { parseEslint } from '../import/eslint.mjs';
 import { parseRuff } from '../import/ruff.mjs';
 import { parseSarif } from '../import/sarif.mjs';
@@ -56,7 +56,7 @@ export function importExternal({ root, config = {}, facts = null }) {
         status: 'ok',
         text: captured.get(file),
         ...(current.status === 'ok' && current.text === captured.get(file)
-          ? { byteSha256: current.byteSha256, rawText: current.rawText }
+          ? { byteSha256: current.byteSha256, ...(current.bomText ? { bomText: current.bomText } : {}) }
           : {}),
       };
     }
@@ -135,12 +135,15 @@ export function importExternal({ root, config = {}, facts = null }) {
           const value = sourceText(file), expected = evidenceHashes.get(file);
           if (value.status !== 'ok' || !expected?.length) { verified = false; continue; }
           for (const assertion of expected) {
-            const actuals = assertion.kind === 'text'
-              ? [...new Set([value.text, value.rawText].filter((entry) => typeof entry === 'string'))].map(sha256)
-              : value.byteSha256 ? [value.byteSha256] : [];
-            if (!actuals.length) { verified = false; continue; }
-            if (!actuals.includes(assertion.hash)) return 'changed';
+            if (assertion.kind === 'text') {
+              if (!matchesSourceTextHash(value, assertion.hash)) return 'changed';
+            } else {
+              if (!value.byteSha256) { verified = false; continue; }
+              if (assertion.hash !== value.byteSha256) return 'changed';
+            }
           }
+          const distinctTextHashes = new Set(expected.filter((entry) => entry.kind === 'text').map((entry) => entry.hash));
+          if (distinctTextHashes.size > 1) verified = false;
         }
         return verified ? 'verified' : 'unverified';
       };
