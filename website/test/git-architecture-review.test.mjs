@@ -35,6 +35,18 @@ test('bilingual Git architecture review page compares all four tools against pin
       assert.ok(visible.includes(term), `${lang}: missing ${term}`);
     }
 
+    const matrix = nodes(article).filter(node => node.tagName === 'table')[1];
+    assert.ok(matrix, `${lang}: comparison matrix table`);
+    const matrixRows = nodes(matrix).filter(node => node.tagName === 'tr').slice(1);
+    for (const row of matrixRows) {
+      const cells = nodes(row).filter(node => node.tagName === 'td').map(cell => text(cell).trim());
+      assert.equal(cells.length, 5, `${lang}: matrix row has 5 populated cells`);
+      assert.ok(cells[4].length > 20, `${lang}: Archify cell is not truncated`);
+    }
+    for (const option of ['auto', 'compare', 'code-analysis', 'ts', 'py', 'java', 'kotlin']) {
+      assert.ok(text(matrix).includes(option), `${lang}: matrix includes ${option}`);
+    }
+
     const permalinks = nodes(article)
       .filter(node => node.tagName === 'a')
       .map(node => attr(node, 'href') || '')

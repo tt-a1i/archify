@@ -25,11 +25,11 @@
 | 评审维度 | Mermaid | draw.io（diagrams.net） | D2（v0.9.0+） | Archify（`archify` + `archify-pr`） |
 | --- | --- | --- | --- | --- |
 | **Git diff 与 PR 可审阅性** | 小图体验最好：纯文本直接嵌在 Markdown / `.mmd` 里。 | 纯文本评审最弱：`.drawio` XML 混杂坐标与样式，通常要看视觉 diff 或导出图。 | 强：声明式 `.d2` 关系与嵌套容器文本 diff 干净直观。 | 结构化 JSON + `Before / Delta / After` 变更标注 + 箭头源码溯源；`archify-pr` 与内置 **`archify-action`** CI 门禁产出浅/深色 SVG、黏性 PR 评论与 `fail-on-drift` 检查。 |
-| **GitHub / GitLab 原生渲染** | 原生渲染，零 CI 配置成本。 | 需随 `.drawio` 一起提交导出的 SVG / PNG。 | 需本地 CLI 或 CI 运行 `d2` 导出图片再嵌入。 | GitHub PR 附浅/深色 SVG（`archify-action` 自动运行 `mode: auto|compare|code-analysis`），GitLab MR 附动态 Story SVG，并链接 10 语言离线 HTML。 |
+| **GitHub / GitLab 原生渲染** | 原生渲染，零 CI 配置成本。 | 需随 `.drawio` 一起提交导出的 SVG / PNG。 | 需本地 CLI 或 CI 运行 `d2` 导出图片再嵌入。 | GitHub PR 附浅/深色 SVG（`archify-action` 自动运行 `mode`：`auto`、`compare`、`code-analysis`），GitLab MR 附动态 Story SVG，并链接 10 语言离线 HTML。 |
 | **识别上述 3 个代码陷阱** | 全靠人工核对：无源码绑定，容易把占位实现错画成真实 Redis / 队列调用。 | 全靠人工在画布上标注说明与代码链接。 | 语法清晰，但不自带 Git diff 抽取与源码证据卡片。 | 由 Agent 基于 `baseSha..headSha`（`inspect`/`draft`/`build`）绑定节点与箭头源码溯源，标明占位边界，绝不自动输出“安全可合并”结论。 |
 | **复杂连线与嵌套容器** | 12–15 节点内够用；跨泳道多环通常需切 ELK 或拆图。 | 完全手工控制折点、对齐和云架构图标。 | 自动正交走线出色，v0.9.0+ 已内置 dagre、ELK 与开源 TALA（MPL-2.0）。 | Slices 1–6 中文换行自动布局与走廊路由、Direction 1 卡片、Stripe/Linear 连接线、8 套 SVG 预设（4 套手绘），默认真实浏览器防重叠检查。 |
 | **交互式影响面追踪** | PR 中多为静态渲染。 | 导出图片后失去交互；需回 GUI 打开。 | CI 输出静态 SVG / PNG，默认无交互追踪。 | 零依赖离线 HTML：搜索节点、高亮上下游影响面、查看绑定源码、Stage 演示步进、导出 `.excalidraw`/`.pptx` 幻灯片与深浅主题。 |
-| **仓库级静态架构诊断** | 无内置。 | 无内置。 | 无内置。 | 内置本地确定性静态架构诊断（零 LLM Token 消耗，**8 个语言适配器**：JS/TS、Python、Java、**Kotlin**、Go、Rust、C、C++；`archify-action` 内置 `ts|py|java|kotlin`）。 |
+| **仓库级静态架构诊断** | 无内置。 | 无内置。 | 无内置。 | 内置本地确定性静态架构诊断（零 LLM Token 消耗，**8 个语言适配器**：JS/TS、Python、Java、**Kotlin**、Go、Rust、C、C++；`archify-action` 内置 `ts`、`py`、`java`、`kotlin`）。 |
 | **生成后鼠标拖拽精修** | 不支持（改文本重渲染）。 | 支持（完整自由 GUI 画布；`drawio-skill` 可在刷新时保留人工排版）。 | 不支持（改 `.d2` 重渲染）。 | **可选离线 Direct Edit 模式**（`#1807`：磁吸对齐参考线、多选、行内样式、撤销/重置与 JSON 补丁回写）；非完整自由手绘 GUI 画板。 |
 
 <span id="tool-inputs" class="section-anchor" aria-hidden="true"></span>
