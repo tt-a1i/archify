@@ -171,6 +171,13 @@ test('guide: layout-repair recipe matches the finalize delivery contract', () =>
     assert.match(joined, /1440×900/, `${lang}: must preserve viewport budget`);
     assert.match(joined, /diagnostics\[\]/, `${lang}: must preserve diagnostics guidance`);
     assert.match(joined, /--candidate-sha256/, `${lang}: must note omitting stale --candidate-sha256 after edits`);
+    if (lang === 'en') {
+      assert.match(copy.prompt, /omitting any earlier --candidate-sha256/i, 'en: must explicitly require omitting earlier --candidate-sha256');
+      assert.doesNotMatch(copy.prompt, /\b(?:keep|reuse|retain|pass)\b[^.;]*--candidate-sha256/i, 'en: must not instruct keeping or reusing --candidate-sha256');
+    } else {
+      assert.match(copy.prompt, /去掉先前绑定的\s*--candidate-sha256/, 'zh: must explicitly require omitting earlier --candidate-sha256');
+      assert.doesNotMatch(copy.prompt, /(?:保留|沿用|继续使用|复用)[^。；]*--candidate-sha256/, 'zh: must not instruct keeping or reusing --candidate-sha256');
+    }
     assert.match(joined, /two focused repairs|两次定向修复/, `${lang}: must preserve repair limit`);
     assert.match(joined, /validate/, `${lang}: should still explain standalone validate is for focused diagnosis only`);
   }

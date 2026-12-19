@@ -282,16 +282,109 @@ test('cli: doctor detects missing or invalid draft guide dependencies', () => {
   }
 });
 
-test('cli: doctor rejects an unreadable draft guide dependency', {
-  skip: typeof process.getuid === 'function' && process.getuid() === 0
-    ? 'root bypasses chmod 000 readability checks'
-    : false,
-}, () => {
+test('cli: doctor deduplicates missing shared files across checks', () => {
+  for (const relative of ['examples/agent-tool-call.workflow.json', 'schemas/workflow.schema.json']) {
+    const installedRoot = path.join(tmp, `dedup-${relative.replace(/[^a-z0-9]+/gi, '-')}`);
+    copyInstalledSkill(installedRoot);
+    fs.unlinkSync(path.join(installedRoot, relative));
+    const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+      cwd: installedRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1, relative);
+    assert.match(result.stdout, /\[missing\] workflow renderer, schema, and example/, relative);
+    assert.match(result.stdout, /\[missing\] Draft guide \(workflow:/, relative);
+    assert.match(result.stderr, /Archify is not ready: 1 required file missing\./, relative);
+    assert.doesNotMatch(result.stdout, /Archify is ready\./, relative);
+  }
+});
+
+test('cli: doctor rejects corrupt draft guide exports, examples, schemas, and registries', () => {
+  const cases = [
+    {
+      name: 'missing formatDraftGuide export',
+      mutate: (root) => {
+        const file = path.join(root, 'bin/cli/draft-guide.mjs');
+        fs.writeFileSync(file, 'export function draftGuide() { return { ok: true }; }\n');
+      },
+      stdout: /\[invalid\] Draft guide runtime/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'empty object draft example',
+      mutate: (root) => {
+        fs.writeFileSync(path.join(root, 'examples/web-app-auto.architecture.json'), '{}');
+      },
+      stdout: /\[invalid\] Draft guide \(architecture: invalid architecture draft example/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'empty object schema',
+      mutate: (root) => {
+        fs.writeFileSync(path.join(root, 'schemas/erd.schema.json'), '{}');
+      },
+      stdout: /\[invalid\] Draft guide \(erd: invalid erd schema structure/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'incomplete diagram-types registry',
+      mutate: (root) => {
+        fs.writeFileSync(
+          path.join(root, 'renderers/shared/diagram-types.mjs'),
+          "export const NATIVE_DIAGRAM_TYPES = ['architecture']; export const ALL_DIAGRAM_TYPES = ['architecture', 'explainer'];\n",
+        );
+      },
+      stdout: /\[invalid\] Shared diagram type registry/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'empty example-targets manifest',
+      mutate: (root) => {
+        fs.writeFileSync(path.join(root, 'scripts/example-targets.mjs'), 'export const EXAMPLE_TARGETS = [];\n');
+      },
+      stdout: /\[invalid\] Example renderer/,
+      stderr: /1 runtime check failed\./,
+    },
+    {
+      name: 'syntax error in example-targets manifest',
+      mutate: (root) => {
+        fs.writeFileSync(path.join(root, 'scripts/example-targets.mjs'), 'export const EXAMPLE_TARGETS = ;\n');
+      },
+      stdout: /\[invalid\] Example renderer/,
+      stderr: /1 runtime check failed\./,
+    },
+  ];
+  for (const entry of cases) {
+    const installedRoot = path.join(tmp, `corrupt-${entry.name.replace(/[^a-z0-9]+/gi, '-')}`);
+    copyInstalledSkill(installedRoot);
+    entry.mutate(installedRoot);
+    const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+      cwd: installedRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1, entry.name);
+    assert.match(result.stdout, entry.stdout, entry.name);
+    assert.match(result.stderr, entry.stderr, entry.name);
+    assert.doesNotMatch(result.stdout, /Archify is ready\./, entry.name);
+  }
+});
+
+test('cli: doctor rejects an unreadable draft guide dependency', (t) => {
   const installedRoot = path.join(tmp, 'draft-unreadable-defaults');
   copyInstalledSkill(installedRoot);
   const defaultsPath = path.join(installedRoot, 'references/authoring-defaults.md');
   fs.chmodSync(defaultsPath, 0o000);
   try {
+    let blockedByPermissions = false;
+    try {
+      fs.readFileSync(defaultsPath, 'utf8');
+    } catch {
+      blockedByPermissions = true;
+    }
+    if (!blockedByPermissions) {
+      t.skip('chmod 000 does not block readFileSync in this environment');
+      return;
+    }
     const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
       cwd: installedRoot,
       encoding: 'utf8',
