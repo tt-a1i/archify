@@ -46,8 +46,8 @@ const { lang = 'en' } = Astro.props;
         <span data-i18n="hero-badge">{productChannel === 'development' ? "Development Agent Skill · see what's new" : "Stable Agent Skill · see what's new"}</span>
         <span class="eyebrow-arrow" aria-hidden="true">→</span>
       </a>
-      <h1 data-i18n="hero-h1"><span class="l">Ask in plain words.</span><span class="l">Get answers <em>you can trust.</em></span></h1>
-      <p class="hero-sub fade-up d2" data-i18n="hero-sub">A leave plan, a P99 spike, a first HTTPS visit, or a whole codebase — your AI agent answers with an explorable map, or a one-page answer that puts the conclusion first and cites its sources. Either way it is one HTML file, validated before it ships.</p>
+      <h1 data-i18n="hero-h1"><span class="l">Interactive diagrams</span><span class="l">for AI agents, <em>verified.</em></span></h1>
+      <p class="hero-sub fade-up d2" data-i18n="hero-sub">Turn ideas, docs, or codebases into validated, interactive HTML architecture, workflow, and sequence diagrams with Claude Code, Codex, Cursor, and Devin. Includes offline Direct Edit, 4 hand-drawn styles, .excalidraw and .pptx export, Architecture Diagnosis, and PR walkthroughs — plus one-page explainers for everyday plans and deep dives.</p>
       <div class="hero-actions fade-up d3">
         <div class="cmd-chip">
           <span data-en="Paste into your agent to install" data-zh="复制给 Agent 安装">Paste into your agent to install</span>
@@ -276,18 +276,18 @@ const { lang = 'en' } = Astro.props;
           <li class="insight-item">
             <p class="insight-k" data-i18n="insight-1-k">Architecture Diagnosis</p>
             <h3 data-i18n="insight-1-h">Cycles, coupling and hotspots, linked to the source.</h3>
-            <p data-i18n="insight-1-p">Each finding opens the code behind it and comes with a fix task you can hand back to your agent. Next to an architecture diagram, every component shows its issue count. JS/TS, Python, Java, Go, Rust, C and C++.</p>
+            <p data-i18n="insight-1-p">Each finding opens the code behind it and comes with a fix task you can hand back to your agent. Next to an architecture diagram, every component shows its issue count. JS/TS, Python, Java, Kotlin, Go, Rust, C and C++.</p>
             <p class="insight-prompt"><span aria-hidden="true">›</span><code data-i18n="insight-1-prompt">Use archify Code Analysis on this repository: show module coupling, dependency cycles and hotspots.</code></p>
           </li>
           <li class="insight-item">
             <p class="insight-k" data-i18n="insight-2-k">Story video</p>
             <h3 data-i18n="insight-2-h">Turn any diagram into a guided 1080p video.</h3>
-            <p data-i18n="insight-2-p">Your agent writes the scenes; the page gains a timeline and captions, and Export records WebM or MP4 at 60 fps.</p>
+            <p data-i18n="insight-2-p">Your agent writes the scenes; the page gains a timeline and captions, Stage presenter step mode, and Export records 60 fps WebM or MP4 video. CLI archify story pptx exports editable .pptx slide decks.</p>
           </li>
           <li class="insight-item">
             <p class="insight-k" data-i18n="insight-3-k">PR walkthrough</p>
             <h3 data-i18n="insight-3-h">Show reviewers what a change touches.</h3>
-            <p data-i18n="insight-3-p">Changes are marked on the diagram itself and can be attached to a GitHub PR or GitLab MR. The archify-pr Skill, included in the default install, only offers this for material diffs.</p>
+            <p data-i18n="insight-3-p">Changes are marked on the diagram itself and can be attached to a GitHub PR or GitLab MR. Includes the archify-action GitHub Action (with fail-on-drift) and the archify-pr Skill for material diffs.</p>
           </li>
         </ol>
       </div>

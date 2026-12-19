@@ -4,15 +4,15 @@
     <img src="docs/assets/archify-lockup-light.svg" alt="Archify" width="440" height="121" />
   </picture>
 </p>
-<h3 align="center">把你想理解、规划或分享的事，变成可以互动的可视化作品。</h3>
+<h3 align="center">AI Agent 交互式绘图工具 —— 把想法、文档或代码仓库变成经过校验的可交互 HTML 图表。</h3>
 
 <p align="center"><img src="docs/assets/archify-readme-hero.png" alt="Archify — interactive diagrams" width="960" /></p>
 
 <p align="center"><strong>官方入口：</strong> <a href="https://archify.si">archify.si</a> · <a href="https://github.com/tt-a1i/archify">GitHub</a><br/>Archify 开源免费。第三方提供的在线服务、收费套餐由其运营方负责，不代表 Archify 官方。 <a href="#official-services">查看详细说明 →</a></p>
 
-<p align="center">从一个想法、一个问题或一份计划开始。把它描述给 AI Agent，Archify 就能生成可以探索、修改和分享的交互式 HTML。从旅行行程、知识地图到复杂系统，你都可以继续扩展，做成自己需要的样子。</p>
+<p align="center">把想法、文档或代码仓库描述给 Claude Code、Codex、Cursor 或 Devin，Archify 就能生成经过校验的独立可交互 HTML 图表，支持离线编辑与分享；也能生成结论先行的一页式解答，覆盖技术深挖、旅行行程与知识地图。</p>
 
-<p align="center"><strong>10 种原生图型 · 4 种风格的一页式解答 · 架构诊断 · Story 演练与 1080p 视频 · PR / MR 变更图解</strong></p>
+<p align="center"><strong>10 种原生图型 · 离线 Direct Edit · 8 套预设（含 4 套手绘）· .excalidraw 与 .pptx 导出 · 8 语言架构诊断（含 Kotlin）· archify-action 防漂移门禁 · 10 套 Viewer 语言 · 一页式解答</strong></p>
 
 <p align="center">看看社区正在创造什么，也想想你还能用它做些什么。</p>
 
@@ -177,8 +177,8 @@ Archify 追踪 [`mco-org/mco`](https://github.com/mco-org/mco) 的 `9f1a1cf` 版
 
 <sub>STORY · PR 导览</sub>
 
-- **Story 视频与幻灯片。** 给图加上时间轴和字幕，再用**导出 → Story video** 录制 1080p 视频（WebM 或 MP4，默认 60 fps）。多张图可以编排到同一个舞台页面。命令行 `story video` 支持整数帧率 `--fps 1..120`，`story pptx` 可导出可编辑的 PowerPoint 演示文稿（`.pptx`）。[Story 编写说明](archify/references/story-authoring.md)
-- **PR 导览。** 让 Agent 把 PR 或分支的改动标在图上，生成本地图包。经你授权，GitHub PR 可附深浅两版 SVG，GitLab MR 每张图只附一个主题的 SVG。准备 PR 时，`archify-pr` Skill 可针对实质性改动提出导览建议。[PR 审阅说明](archify/references/pr-review.md)
+- **Story 演示稿与视频。** 给图加上时间轴和字幕，也可以把多张图编排到同一个 Stage 页面，演示时逐步讲解。用**导出 → Story video** 录制 1080p 视频（WebM 或 MP4，默认 60 fps）。命令行 `story video` 支持整数帧率 `--fps 1..120`，`archify story pptx` 可导出可编辑的 PowerPoint 演示稿（`.pptx`）。[Story 编写说明](archify/references/story-authoring.md)
+- **PR 导览与 CI 防漂移门禁。** 让 Agent 把 PR 或分支的改动标在图上，生成本地图包。经你授权，GitHub PR 可附深浅两版 SVG，GitLab MR 每个视图只附一个主题的 SVG。准备 PR 时，`archify-pr` Skill 可针对实质性改动提出导览建议。[`archify-action` GitHub Action](integrations/github-action/action.yml) 可自动执行 CI 检查，支持 `fail-on-drift` 和持续更新同一条 PR 评论。[PR 审阅说明](archify/references/pr-review.md)
 
 ```text
 用 archify 给这张图加一段导览故事，并导出成视频。
@@ -496,7 +496,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 
 ## 探索与分享
 
-按 `S` 可切换 **8 种视觉预设**，包括 `classic`（默认）、`signal-flow`、`blueprint`、`editorial`，以及 `sketch`、`pastel`、`playbook`、`notebook` 四种手绘或插画风格。架构图、工作流、时序图、数据流和生命周期图还可选用 **50 个语义图标**。
+可用 `meta.visual_preset` 设置初始样式，按 `S` 可切换 **8 种视觉预设**，包括 `classic`（默认）、`signal-flow`、`blueprint`、`editorial`，以及 `sketch`、`pastel`、`playbook`、`notebook` 四种手绘或插画风格。架构图、工作流、时序图、数据流和生命周期图还可选用 **50 个语义图标**。
 
 用浏览器单独打开 HTML，按 **Shift+E** 可开启 [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit)，微调文字、样式和节点位置。时序图（Sequence）、时间线（Timeline）和瀑布图（Waterfall）锁定节点位置。点「完成」后改动保留在当前页面，重新打开时仍显示原图。复制或下载 JSON 补丁即可日后重新应用，源文件保持不变。
 
@@ -511,8 +511,9 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 | 对比一种或两种语义角色 | <kbd>L</kbd> 或“透镜” |
 | 打开实时全局雷达 | <kbd>M</kbd> 或“地图” |
 | 进入 Presentation Stage | <kbd>F</kbd> |
-| 播放导览故事或导出视频（带故事的图） | 动效控件 → `Story` · 导出 → `Story video` |
-| 选择视觉风格（<kbd>S</kbd> 循环）/ 切换主题 / 打开 Export | <kbd>S</kbd> / <kbd>T</kbd> / <kbd>E</kbd> |
+| 播放导览故事或导出视频 / 可编辑演示稿（带故事的图） | 动效控件 → `Story` · 导出 → `Story video` · CLI `archify story pptx` |
+| 离线 Direct Edit（磁吸对齐、多选、JSON 补丁恢复） | Viewer 工具栏 → `Edit` 或 <kbd>Shift+E</kbd> |
+| 选择视觉预设（<kbd>S</kbd> 循环全部 8 套）/ 切换主题 / 打开 Export（`.excalidraw`、SVG、PNG、WebP、JPEG、WebM/MP4） | <kbd>S</kbd> / <kbd>T</kbd> / <kbd>E</kbd> |
 | 缩放或复位 | <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
 
 稳定链接可以恢复 `#focus=<id>`、`#focus=<id>&reach=upstream|downstream`、`#relation=<id>`、`#route=<source>~<target>` 和 `#lens=<kind>~<kind>`。动态模式持续播放连线流动，直到读者暂停；语义预览仍有限运行。动效遵守 `prefers-reduced-motion`，并且不会进入标准导出。
@@ -543,7 +544,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 - [路线图](ROADMAP.md)
 - [自动生成的 Proof Lab](https://archify.si/zh/gallery)
 
-自动解析 Mermaid、托管分享服务和完整的 WYSIWYG 绘图套件目前都不在产品范围内。架构图可以通过 `layout.mode: "auto"` 启用自动摆放。其他图型遵循各自渲染器的布局规则，例如树状图根据你定义的父子关系计算节点位置。
+自动解析 Mermaid、托管分享服务和完整的 WYSIWYG 绘图套件目前都不在产品范围内。生成后如需微调，可开启离线 **Direct Edit**，使用磁吸对齐线、多选、样式控制和 JSON 补丁恢复功能。架构图可以通过 `layout.mode: "auto"` 启用自动摆放。其他图型遵循各自渲染器的布局规则，例如树状图根据你定义的父子关系计算节点位置。
 
 ## 社区交流
 
