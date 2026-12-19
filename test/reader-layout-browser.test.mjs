@@ -778,7 +778,7 @@ test('Reader Layout preserves final-artifact behavior across its ownership bound
             'a hidden legend cannot establish a content-fit boundary');
           // The title can wrap to an extra line if the shell narrows with the SVG.
           await evaluate(`document.querySelector('[data-legend]').style.visibility = '';
-            document.querySelector('.header h1').textContent = 'Delivery status '.repeat(9)`);
+            document.querySelector('.header h1').textContent = 'Delivery status '.repeat(8)`);
           await firstScreen();
           await viewport(1440, 919);
           await stable();

@@ -16402,31 +16402,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       var svg = document.querySelector(&#39;.diagram-container &gt; svg&#39;);
       var btn = document.getElementById(&#39;btn-tooltips&#39;);
       var entries = [];
+      var byParent = typeof WeakMap === &#39;function&#39; ? new WeakMap() : null;
+      var trackedNodes = typeof WeakSet === &#39;function&#39; ? new WeakSet() : null;
       var enabled = false;
-
-      if (svg) {
-        Array.prototype.forEach.call(svg.querySelectorAll(&#39;title&#39;), function (node) {
-          if (node.id === &#39;archify-diagram-title&#39;) return;
-          var parent = node.parentNode;
-          if (!parent || parent === svg) return;
-          entries.push({
-            parent: parent,
-            node: node,
-            nextSibling: node.nextSibling,
-            text: node.textContent || &#39;&#39;
-          });
-        });
-      }
-
-      if (!entries.length) {
-        if (btn) btn.hidden = true;
-        return {
-          enabled: function () { return false; },
-          set: function () { return false; },
-          toggle: function () { return false; },
-          count: function () { return 0; }
-        };
-      }
 
       function readStored() {
         try { return localStorage.getItem(STORAGE_KEY); } catch (_) { return null; }
@@ -16449,31 +16427,67 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         return false;
       }
 
+      function findEntry(parent) {
+        if (!parent) return null;
+        if (byParent) return byParent.get(parent) || null;
+        for (var i = 0; i &lt; entries.length; i += 1) {
+          if (entries[i].parent === parent) return entries[i];
+        }
+        return null;
+      }
+
+      function collect() {
+        if (!svg) return 0;
+        var added = 0;
+        Array.prototype.forEach.call(svg.querySelectorAll(&#39;title&#39;), function (node) {
+          if (node.id === &#39;archify-diagram-title&#39;) return;
+          var parent = node.parentNode;
+          if (!parent || parent === svg) return;
+          if (trackedNodes &amp;&amp; trackedNodes.has(node)) return;
+          if (!trackedNodes &amp;&amp; findEntry(parent)) return;
+          var entry = {
+            parent: parent,
+            node: node,
+            nextSibling: node.nextSibling,
+            text: node.textContent || &#39;&#39;
+          };
+          entries.push(entry);
+          if (byParent &amp;&amp; !byParent.has(parent)) byParent.set(parent, entry);
+          if (trackedNodes) trackedNodes.add(node);
+          added += 1;
+        });
+        return added;
+      }
+
+      function applyEntry(entry, show) {
+        if (show) {
+          entry.parent.removeAttribute(&#39;data-archify-suppressed-title&#39;);
+          if (!entry.node.isConnected &amp;&amp; entry.parent.isConnected) {
+            var anchor = entry.nextSibling &amp;&amp; entry.nextSibling.parentNode === entry.parent
+              ? entry.nextSibling
+              : entry.parent.firstChild;
+            entry.parent.insertBefore(entry.node, anchor);
+          }
+        } else {
+          if (entry.node.isConnected) {
+            entry.text = entry.node.textContent || &#39;&#39;;
+            entry.nextSibling = entry.node.nextSibling;
+            entry.node.remove();
+          }
+          if (entry.parent.isConnected) {
+            entry.parent.setAttribute(&#39;data-archify-suppressed-title&#39;, entry.text);
+          }
+        }
+      }
+
       function apply(next) {
         enabled = Boolean(next);
         for (var i = 0; i &lt; entries.length; i += 1) {
-          var entry = entries[i];
-          if (enabled) {
-            entry.parent.removeAttribute(&#39;data-archify-suppressed-title&#39;);
-            if (!entry.node.isConnected &amp;&amp; entry.parent.isConnected) {
-              var anchor = entry.nextSibling &amp;&amp; entry.nextSibling.parentNode === entry.parent
-                ? entry.nextSibling
-                : entry.parent.firstChild;
-              entry.parent.insertBefore(entry.node, anchor);
-            }
-          } else {
-            if (entry.node.isConnected) {
-              entry.nextSibling = entry.node.nextSibling;
-              entry.node.remove();
-            }
-            if (entry.parent.isConnected) {
-              entry.parent.setAttribute(&#39;data-archify-suppressed-title&#39;, entry.text);
-            }
-          }
+          applyEntry(entries[i], enabled);
         }
         html.setAttribute(&#39;data-hover-tooltips&#39;, enabled ? &#39;on&#39; : &#39;off&#39;);
         if (btn) {
-          btn.hidden = false;
+          btn.hidden = entries.length === 0;
           btn.setAttribute(&#39;aria-pressed&#39;, enabled ? &#39;true&#39; : &#39;false&#39;);
           btn.setAttribute(&#39;aria-label&#39;, viewerText(enabled ? &#39;viewer.tooltips.hide&#39; : &#39;viewer.tooltips.show&#39;));
           btn.title = viewerText(enabled ? &#39;viewer.tooltips.hide&#39; : &#39;viewer.tooltips.show&#39;);
@@ -16481,14 +16495,47 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         return enabled;
       }
 
+      function sync() {
+        collect();
+        apply(enabled);
+        return entries.length;
+      }
+
+      function titleText(parent) {
+        var entry = findEntry(parent);
+        if (entry) return entry.node.isConnected ? (entry.node.textContent || &#39;&#39;) : entry.text;
+        var live = parent &amp;&amp; parent.querySelector ? parent.querySelector(&#39;:scope &gt; title&#39;) : null;
+        return live ? (live.textContent || &#39;&#39;) : null;
+      }
+
+      function setTitleText(parent, value) {
+        if (!parent || value == null) return false;
+        var text = String(value);
+        var entry = findEntry(parent);
+        if (entry) {
+          entry.text = text;
+          entry.node.textContent = text;
+          if (!enabled &amp;&amp; entry.parent.isConnected) {
+            entry.parent.setAttribute(&#39;data-archify-suppressed-title&#39;, text);
+          }
+          return true;
+        }
+        var live = parent.querySelector ? parent.querySelector(&#39;:scope &gt; title&#39;) : null;
+        if (!live) return false;
+        live.textContent = text;
+        return true;
+      }
+
       function set(next, options) {
         options = options || {};
+        if (!entries.length) collect();
         var applied = apply(next);
         if (options.persist !== false) writeStored(applied ? &#39;on&#39; : &#39;off&#39;);
         return applied;
       }
       function toggle() { return set(!enabled); }
 
+      collect();
       apply(resolveInitial());
       if (btn) btn.addEventListener(&#39;click&#39;, toggle);
 
@@ -16496,6 +16543,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         enabled: function () { return enabled; },
         set: set,
         toggle: toggle,
+        sync: sync,
+        titleText: titleText,
+        setTitleText: setTitleText,
         count: function () { return entries.length; }
       };
     })();
@@ -20995,6 +21045,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         while (nodeLayer &amp;&amp; nodeLayer.parentNode &amp;&amp; nodeLayer.parentNode !== svg) nodeLayer = nodeLayer.parentNode;
         if (nodeLayer &amp;&amp; nodeLayer.parentNode === svg) svg.insertBefore(relationshipHitOverlay, nodeLayer);
         else svg.appendChild(relationshipHitOverlay);
+        if (Archify.hoverTooltips &amp;&amp; typeof Archify.hoverTooltips.sync === &#39;function&#39;) {
+          Archify.hoverTooltips.sync();
+        }
 
         relationshipHitOverlay.addEventListener(&#39;pointerdown&#39;, function (event) {
           if (event.target.closest(&#39;[data-relationship-hit-key]&#39;)) event.stopPropagation();
@@ -27418,8 +27471,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
       function refreshDescription(node) {
         const title = node.el.querySelector(&#39;:scope &gt; title&#39;);
+        const currentTitle = Archify.hoverTooltips &amp;&amp; typeof Archify.hoverTooltips.titleText === &#39;function&#39;
+          ? Archify.hoverTooltips.titleText(node.el)
+          : (title &amp;&amp; title.textContent);
         if (!node.description) node.description = {
-          title: title &amp;&amp; title.textContent, aria: node.el.getAttribute(&#39;aria-label&#39;),
+          title: currentTitle, aria: node.el.getAttribute(&#39;aria-label&#39;),
           evidence: node.el.getAttribute(&#39;data-source-evidence-original-label&#39;)
         };
         const fields = [node.label, node.sublabel].filter(Boolean).map(field =&gt; [field.original, node.state[field.key]]);
@@ -27447,7 +27503,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           }
           return out + source.slice(start);
         }
-        if (title) title.textContent = describe(node.description.title);
+        const nextTitle = describe(node.description.title);
+        if (Archify.hoverTooltips &amp;&amp; typeof Archify.hoverTooltips.setTitleText === &#39;function&#39;) {
+          Archify.hoverTooltips.setTitleText(node.el, nextTitle);
+        } else if (title) {
+          title.textContent = nextTitle;
+        }
         restore(node.el, &#39;aria-label&#39;, describe(node.description.aria));
         restore(node.el, &#39;data-source-evidence-original-label&#39;, describe(node.description.evidence));
         Archify.finder.refreshNode(node.el);
@@ -38101,31 +38162,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       var svg = document.querySelector(&#39;.diagram-container &gt; svg&#39;);
       var btn = document.getElementById(&#39;btn-tooltips&#39;);
       var entries = [];
+      var byParent = typeof WeakMap === &#39;function&#39; ? new WeakMap() : null;
+      var trackedNodes = typeof WeakSet === &#39;function&#39; ? new WeakSet() : null;
       var enabled = false;
-
-      if (svg) {
-        Array.prototype.forEach.call(svg.querySelectorAll(&#39;title&#39;), function (node) {
-          if (node.id === &#39;archify-diagram-title&#39;) return;
-          var parent = node.parentNode;
-          if (!parent || parent === svg) return;
-          entries.push({
-            parent: parent,
-            node: node,
-            nextSibling: node.nextSibling,
-            text: node.textContent || &#39;&#39;
-          });
-        });
-      }
-
-      if (!entries.length) {
-        if (btn) btn.hidden = true;
-        return {
-          enabled: function () { return false; },
-          set: function () { return false; },
-          toggle: function () { return false; },
-          count: function () { return 0; }
-        };
-      }
 
       function readStored() {
         try { return localStorage.getItem(STORAGE_KEY); } catch (_) { return null; }
@@ -38148,31 +38187,67 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         return false;
       }
 
+      function findEntry(parent) {
+        if (!parent) return null;
+        if (byParent) return byParent.get(parent) || null;
+        for (var i = 0; i &lt; entries.length; i += 1) {
+          if (entries[i].parent === parent) return entries[i];
+        }
+        return null;
+      }
+
+      function collect() {
+        if (!svg) return 0;
+        var added = 0;
+        Array.prototype.forEach.call(svg.querySelectorAll(&#39;title&#39;), function (node) {
+          if (node.id === &#39;archify-diagram-title&#39;) return;
+          var parent = node.parentNode;
+          if (!parent || parent === svg) return;
+          if (trackedNodes &amp;&amp; trackedNodes.has(node)) return;
+          if (!trackedNodes &amp;&amp; findEntry(parent)) return;
+          var entry = {
+            parent: parent,
+            node: node,
+            nextSibling: node.nextSibling,
+            text: node.textContent || &#39;&#39;
+          };
+          entries.push(entry);
+          if (byParent &amp;&amp; !byParent.has(parent)) byParent.set(parent, entry);
+          if (trackedNodes) trackedNodes.add(node);
+          added += 1;
+        });
+        return added;
+      }
+
+      function applyEntry(entry, show) {
+        if (show) {
+          entry.parent.removeAttribute(&#39;data-archify-suppressed-title&#39;);
+          if (!entry.node.isConnected &amp;&amp; entry.parent.isConnected) {
+            var anchor = entry.nextSibling &amp;&amp; entry.nextSibling.parentNode === entry.parent
+              ? entry.nextSibling
+              : entry.parent.firstChild;
+            entry.parent.insertBefore(entry.node, anchor);
+          }
+        } else {
+          if (entry.node.isConnected) {
+            entry.text = entry.node.textContent || &#39;&#39;;
+            entry.nextSibling = entry.node.nextSibling;
+            entry.node.remove();
+          }
+          if (entry.parent.isConnected) {
+            entry.parent.setAttribute(&#39;data-archify-suppressed-title&#39;, entry.text);
+          }
+        }
+      }
+
       function apply(next) {
         enabled = Boolean(next);
         for (var i = 0; i &lt; entries.length; i += 1) {
-          var entry = entries[i];
-          if (enabled) {
-            entry.parent.removeAttribute(&#39;data-archify-suppressed-title&#39;);
-            if (!entry.node.isConnected &amp;&amp; entry.parent.isConnected) {
-              var anchor = entry.nextSibling &amp;&amp; entry.nextSibling.parentNode === entry.parent
-                ? entry.nextSibling
-                : entry.parent.firstChild;
-              entry.parent.insertBefore(entry.node, anchor);
-            }
-          } else {
-            if (entry.node.isConnected) {
-              entry.nextSibling = entry.node.nextSibling;
-              entry.node.remove();
-            }
-            if (entry.parent.isConnected) {
-              entry.parent.setAttribute(&#39;data-archify-suppressed-title&#39;, entry.text);
-            }
-          }
+          applyEntry(entries[i], enabled);
         }
         html.setAttribute(&#39;data-hover-tooltips&#39;, enabled ? &#39;on&#39; : &#39;off&#39;);
         if (btn) {
-          btn.hidden = false;
+          btn.hidden = entries.length === 0;
           btn.setAttribute(&#39;aria-pressed&#39;, enabled ? &#39;true&#39; : &#39;false&#39;);
           btn.setAttribute(&#39;aria-label&#39;, viewerText(enabled ? &#39;viewer.tooltips.hide&#39; : &#39;viewer.tooltips.show&#39;));
           btn.title = viewerText(enabled ? &#39;viewer.tooltips.hide&#39; : &#39;viewer.tooltips.show&#39;);
@@ -38180,14 +38255,47 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         return enabled;
       }
 
+      function sync() {
+        collect();
+        apply(enabled);
+        return entries.length;
+      }
+
+      function titleText(parent) {
+        var entry = findEntry(parent);
+        if (entry) return entry.node.isConnected ? (entry.node.textContent || &#39;&#39;) : entry.text;
+        var live = parent &amp;&amp; parent.querySelector ? parent.querySelector(&#39;:scope &gt; title&#39;) : null;
+        return live ? (live.textContent || &#39;&#39;) : null;
+      }
+
+      function setTitleText(parent, value) {
+        if (!parent || value == null) return false;
+        var text = String(value);
+        var entry = findEntry(parent);
+        if (entry) {
+          entry.text = text;
+          entry.node.textContent = text;
+          if (!enabled &amp;&amp; entry.parent.isConnected) {
+            entry.parent.setAttribute(&#39;data-archify-suppressed-title&#39;, text);
+          }
+          return true;
+        }
+        var live = parent.querySelector ? parent.querySelector(&#39;:scope &gt; title&#39;) : null;
+        if (!live) return false;
+        live.textContent = text;
+        return true;
+      }
+
       function set(next, options) {
         options = options || {};
+        if (!entries.length) collect();
         var applied = apply(next);
         if (options.persist !== false) writeStored(applied ? &#39;on&#39; : &#39;off&#39;);
         return applied;
       }
       function toggle() { return set(!enabled); }
 
+      collect();
       apply(resolveInitial());
       if (btn) btn.addEventListener(&#39;click&#39;, toggle);
 
@@ -38195,6 +38303,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         enabled: function () { return enabled; },
         set: set,
         toggle: toggle,
+        sync: sync,
+        titleText: titleText,
+        setTitleText: setTitleText,
         count: function () { return entries.length; }
       };
     })();
@@ -42694,6 +42805,9 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
         while (nodeLayer &amp;&amp; nodeLayer.parentNode &amp;&amp; nodeLayer.parentNode !== svg) nodeLayer = nodeLayer.parentNode;
         if (nodeLayer &amp;&amp; nodeLayer.parentNode === svg) svg.insertBefore(relationshipHitOverlay, nodeLayer);
         else svg.appendChild(relationshipHitOverlay);
+        if (Archify.hoverTooltips &amp;&amp; typeof Archify.hoverTooltips.sync === &#39;function&#39;) {
+          Archify.hoverTooltips.sync();
+        }
 
         relationshipHitOverlay.addEventListener(&#39;pointerdown&#39;, function (event) {
           if (event.target.closest(&#39;[data-relationship-hit-key]&#39;)) event.stopPropagation();
@@ -49117,8 +49231,11 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
       }
       function refreshDescription(node) {
         const title = node.el.querySelector(&#39;:scope &gt; title&#39;);
+        const currentTitle = Archify.hoverTooltips &amp;&amp; typeof Archify.hoverTooltips.titleText === &#39;function&#39;
+          ? Archify.hoverTooltips.titleText(node.el)
+          : (title &amp;&amp; title.textContent);
         if (!node.description) node.description = {
-          title: title &amp;&amp; title.textContent, aria: node.el.getAttribute(&#39;aria-label&#39;),
+          title: currentTitle, aria: node.el.getAttribute(&#39;aria-label&#39;),
           evidence: node.el.getAttribute(&#39;data-source-evidence-original-label&#39;)
         };
         const fields = [node.label, node.sublabel].filter(Boolean).map(field =&gt; [field.original, node.state[field.key]]);
@@ -49146,7 +49263,12 @@ Licensed under the SIL Open Font License, Version 1.1 (full text above).
           }
           return out + source.slice(start);
         }
-        if (title) title.textContent = describe(node.description.title);
+        const nextTitle = describe(node.description.title);
+        if (Archify.hoverTooltips &amp;&amp; typeof Archify.hoverTooltips.setTitleText === &#39;function&#39;) {
+          Archify.hoverTooltips.setTitleText(node.el, nextTitle);
+        } else if (title) {
+          title.textContent = nextTitle;
+        }
         restore(node.el, &#39;aria-label&#39;, describe(node.description.aria));
         restore(node.el, &#39;data-source-evidence-original-label&#39;, describe(node.description.evidence));
         Archify.finder.refreshNode(node.el);
