@@ -26,6 +26,13 @@ const UNSUPPORTED_HEADER_PATTERNS = [
   { re: /^kanban\b/i, name: 'kanban' },
 ];
 
+function isQuoteOpener(line, index) {
+  const ch = line[index];
+  if (ch !== '"' && ch !== "'") return false;
+  if (index === 0) return true;
+  return /[\s\[({|,;=]/.test(line[index - 1]);
+}
+
 function stripInlineComment(line) {
   let quote = null;
   for (let i = 0; i < line.length; i += 1) {
@@ -35,13 +42,54 @@ function stripInlineComment(line) {
       else if (ch === quote) quote = null;
       continue;
     }
-    if (ch === '"' || ch === "'") {
+    if (isQuoteOpener(line, i)) {
       quote = ch;
     } else if (ch === '%' && line[i + 1] === '%') {
       return line.slice(0, i);
     }
   }
   return line;
+}
+
+function splitTopLevelSemicolons(line) {
+  const parts = [];
+  let current = '';
+  let depthBracket = 0;
+  let depthParen = 0;
+  let depthBrace = 0;
+  let inPipe = false;
+  let quote = null;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (quote) {
+      current += ch;
+      if (ch === '\\' && i + 1 < line.length) {
+        i += 1;
+        current += line[i];
+      } else if (ch === quote) quote = null;
+      continue;
+    }
+    if (isQuoteOpener(line, i)) {
+      quote = ch;
+      current += ch;
+    } else if (ch === '[') { depthBracket += 1; current += ch; }
+    else if (ch === ']') { depthBracket = Math.max(0, depthBracket - 1); current += ch; }
+    else if (ch === '(') { depthParen += 1; current += ch; }
+    else if (ch === ')') { depthParen = Math.max(0, depthParen - 1); current += ch; }
+    else if (ch === '{') { depthBrace += 1; current += ch; }
+    else if (ch === '}') { depthBrace = Math.max(0, depthBrace - 1); current += ch; }
+    else if (ch === '|' && depthBracket === 0 && depthParen === 0 && depthBrace === 0) {
+      inPipe = !inPipe;
+      current += ch;
+    } else if (ch === ';' && depthBracket === 0 && depthParen === 0 && depthBrace === 0 && !inPipe) {
+      if (current.trim()) parts.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim()) parts.push(current.trim());
+  return parts;
 }
 
 function unquote(value) {
@@ -172,7 +220,7 @@ function splitTopLevelAmp(str) {
       } else if (ch === quote) quote = null;
       continue;
     }
-    if (ch === '"' || ch === "'") {
+    if (isQuoteOpener(str, i)) {
       quote = ch;
       current += ch;
     } else if (ch === '[') { depthBracket += 1; current += ch; }
@@ -226,7 +274,7 @@ function tokenizeFlowStatement(statement) {
       }
       continue;
     }
-    if (ch === '"' || ch === "'") { quote = ch; cursor += 1; continue; }
+    if (isQuoteOpener(clean, cursor)) { quote = ch; cursor += 1; continue; }
     if (ch === '[') { depthBracket += 1; cursor += 1; continue; }
     if (ch === ']') { depthBracket = Math.max(0, depthBracket - 1); cursor += 1; continue; }
     if (ch === '(') { depthParen += 1; cursor += 1; continue; }
@@ -378,7 +426,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
     return defaultLaneId;
   }
 
-  function ensureNode(parsed, preferredLane) {
+  function ensureNode(parsed, preferredLane, { explicit = false } = {}) {
     if (!parsed) return null;
     if (!rawToNodeId.has(parsed.rawId)) {
       const id = sanitizeId(parsed.rawId, usedNodeIds, 'step');
@@ -391,6 +439,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
         type: inferNodeType(parsed.rawId, label, parsed.shapeType),
         label,
         _hasExplicitLabel: Boolean(parsed.label),
+        _declaredInLane: Boolean(preferredLane && (explicit || parsed.label)),
       };
       rawToNodeId.set(parsed.rawId, id);
       nodeById.set(id, node);
@@ -403,14 +452,24 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
       existing.type = inferNodeType(parsed.rawId, label, parsed.shapeType);
       existing._hasExplicitLabel = true;
     }
-    if (preferredLane && existing.lane === defaultLaneId && preferredLane !== defaultLaneId) {
+    if (preferredLane && explicit && !existing._declaredInLane && existing.lane === defaultLaneId && preferredLane !== defaultLaneId) {
       existing.lane = preferredLane;
+      existing._declaredInLane = true;
     }
     return existing;
   }
 
+  // Split top-level semicolons inside flowchart header and body while preserving line numbers.
+  const expandedStatements = [];
+  const headerTrailing = splitTopLevelSemicolons(lines[0].text).slice(1);
+  for (const part of headerTrailing) expandedStatements.push({ text: part, line: lines[0].line });
   for (let i = 1; i < lines.length; i += 1) {
-    const { text, line } = lines[i];
+    for (const part of splitTopLevelSemicolons(lines[i].text)) {
+      expandedStatements.push({ text: part, line: lines[i].line });
+    }
+  }
+
+  for (const { text, line } of expandedStatements) {
     if (/^subgraph\b/i.test(text)) {
       const sg = parseSubgraphHeader(text);
       const laneId = sanitizeId(sg.rawId, usedLaneIds, 'lane');
@@ -423,20 +482,28 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
       if (laneStack.length) laneStack.pop();
       continue;
     }
-    if (/^(direction|classDef|class|style|linkStyle|click|accTitle|accDescr)\b/i.test(text)) {
-      if (/^(classDef|style|linkStyle)\b/i.test(text)) {
+    const activeLane = laneStack.length ? laneStack[laneStack.length - 1] : null;
+    const segments = tokenizeFlowStatement(text);
+    const hasArrow = segments.some((seg) => seg.kind === 'arrow');
+
+    if (/^direction\s+(?:LR|RL|TD|TB|BT)$/i.test(text)) {
+      continue;
+    }
+    if (!hasArrow && /^(accTitle\s*:|accDescr\s*[:{])/i.test(text)) {
+      continue;
+    }
+    if (!hasArrow && /^(classDef|class|style|linkStyle|click)\s+/i.test(text)) {
+      if (/^(classDef|style|linkStyle)\s+/i.test(text)) {
         warnings.push(`Line ${line}: ignored styling directive ("${text.split(/\s+/)[0]}"); Archify applies deterministic presets.`);
       }
       continue;
     }
 
-    const activeLane = laneStack.length ? laneStack[laneStack.length - 1] : null;
-    const segments = tokenizeFlowStatement(text);
     if (!segments.length) continue;
 
     if (segments.length === 1 && segments[0].kind === 'nodes') {
       for (const part of splitTopLevelAmp(segments[0].raw)) {
-        ensureNode(parseNodeToken(part), activeLane);
+        ensureNode(parseNodeToken(part), activeLane, { explicit: true });
       }
       continue;
     }
@@ -446,7 +513,10 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
     for (const seg of segments) {
       if (seg.kind === 'nodes') {
         const currentNodes = splitTopLevelAmp(seg.raw)
-          .map((part) => ensureNode(parseNodeToken(part), activeLane))
+          .map((part) => {
+            const parsed = parseNodeToken(part);
+            return ensureNode(parsed, activeLane, { explicit: Boolean(parsed?.label) });
+          })
           .filter(Boolean);
         if (prevNodes && pendingArrow) {
           for (const fromNode of prevNodes) {
@@ -498,8 +568,8 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
     }
   }
 
-  // Strip internal marker before emitting JSON IR.
-  const cleanNodes = nodes.map(({ _hasExplicitLabel, ...rest }) => rest);
+  // Strip internal markers before emitting JSON IR.
+  const cleanNodes = nodes.map(({ _hasExplicitLabel, _declaredInLane, ...rest }) => rest);
 
   // Build deterministic mainPath strictly along real directed forward edges
   // (every consecutive mainPath pair must have a matching edge per Archify workflow schema).
@@ -539,10 +609,17 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
   }
   const mainPath = bestPath;
 
+  if (direction === 'TD' || direction === 'TB') {
+    warnings.push(`Direction "${direction}" is rendered left-to-right because Archify's native workflow renderer uses horizontal swimlanes.`);
+  } else if (direction === 'BT') {
+    warnings.push('Direction "BT" is rendered right-to-left because Archify\'s native workflow renderer uses horizontal swimlanes.');
+  }
+  const useReversedColumns = direction === 'RL' || direction === 'BT';
+
   const workflow = {
     schema_version: 2,
     diagram_type: 'workflow',
-    layout: { mode: 'auto' },
+    ...(useReversedColumns ? {} : { layout: { mode: 'auto' } }),
     meta: {
       title,
       output: 'mermaid-preview.html',
@@ -551,7 +628,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
       quality_profile: 'standard',
     },
     lanes: activeLanes.length ? activeLanes : [{ id: 'flow', label: 'Flow' }],
-    ...(mainPath.length >= 2 ? { mainPath } : {}),
+    ...(!useReversedColumns && mainPath.length >= 2 ? { mainPath } : {}),
     nodes: cleanNodes,
     edges,
   };
@@ -595,6 +672,25 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
   const activations = [];
   let diagramTitle = title;
 
+  function pushActivation(pid, fromY) {
+    const stack = activeStarts.get(pid) || [];
+    stack.push(fromY);
+    activeStarts.set(pid, stack);
+  }
+
+  function popActivation(pid, toY) {
+    const stack = activeStarts.get(pid);
+    if (!stack || !stack.length) return;
+    const fromY = stack.pop();
+    if (!stack.length) activeStarts.delete(pid);
+    activations.push({
+      participant: pid,
+      from: fromY,
+      to: toY,
+      type: participants.find((p) => p.id === pid)?.type || 'backend',
+    });
+  }
+
   function ensureParticipant(rawId, label = null, isActor = false) {
     const key = rawId.trim();
     if (!key) return null;
@@ -623,7 +719,39 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
   for (let i = 1; i < lines.length; i += 1) {
     const { text, line } = lines[i];
 
-    const titleMatch = text.match(/^title\s*:?\s*(.+)$/i);
+    // Check message syntax first so participants named like directives (e.g. titleService, loop-worker, style) still parse.
+    const msgMatch = text.match(/^([A-Za-z0-9_\u4e00-\u9fff.-]+?)\s*(-->>|->>|-->|->|-\)|--\)|-x|--x)([+-])?\s*([A-Za-z0-9_\u4e00-\u9fff.-]+)\s*:\s*(.*)$/);
+    if (msgMatch) {
+      const fromId = ensureParticipant(msgMatch[1]);
+      const op = msgMatch[2];
+      const actMod = msgMatch[3];
+      const toId = ensureParticipant(msgMatch[4]);
+      const label = truncateText(msgMatch[5], 38);
+      if (!fromId || !toId) continue;
+
+      const isReturn = op === '-->>' || op === '-->' || op === '--)' || op === '--x';
+      const isError = op === '-x' || op === '--x' || /(error|fail|401|403|404|500|denied|timeout)/i.test(label);
+      const variant = isError ? 'security' : isReturn ? 'return' : op === '->>' ? 'emphasis' : 'default';
+
+      messages.push({
+        from: fromId,
+        to: toId,
+        y,
+        ...(label ? { label } : {}),
+        variant,
+      });
+
+      if (actMod === '+') pushActivation(toId, y - 6);
+      else if (actMod === '-') popActivation(fromId, y + 6);
+
+      if (segmentStack.length) {
+        for (const seg of segmentStack) seg.count += 1;
+      }
+      y += STEP_Y;
+      continue;
+    }
+
+    const titleMatch = text.match(/^title(?:\s*:\s*|\s+)(.+)$/i);
     if (titleMatch) {
       diagramTitle = truncateText(titleMatch[1], 48);
       continue;
@@ -636,14 +764,14 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
       continue;
     }
 
-    const blockStart = text.match(/^(alt|opt|loop|par|critical|break|rect)\b\s*(.*)$/i);
+    const blockStart = text.match(/^(alt|opt|loop|par|critical|break|rect)(?:\s+(.*))?$/i);
     if (blockStart) {
       const kind = blockStart[1].toLowerCase();
       const label = truncateText(blockStart[2] || kind.toUpperCase(), 32);
       segmentStack.push({ kind, label, startY: y - 22, count: 0 });
       continue;
     }
-    const blockMid = text.match(/^(else|and|option)\b\s*(.*)$/i);
+    const blockMid = text.match(/^(else|and|option)(?:\s+(.*))?$/i);
     if (blockMid) {
       const current = segmentStack[segmentStack.length - 1];
       if (current && current.count > 0) {
@@ -672,10 +800,9 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
       const pid = ensureParticipant(actMatch[2].trim());
       if (pid) {
         if (actMatch[1].toLowerCase() === 'activate') {
-          activeStarts.set(pid, y - 6);
-        } else if (activeStarts.has(pid)) {
-          activations.push({ participant: pid, from: activeStarts.get(pid), to: y + 6, type: participants.find((p) => p.id === pid)?.type || 'backend' });
-          activeStarts.delete(pid);
+          pushActivation(pid, y - 6);
+        } else {
+          popActivation(pid, y + 6);
         }
       }
       continue;
@@ -685,56 +812,14 @@ function parseSequence(lines, { title = 'Mermaid Sequence' } = {}) {
       warnings.push(`Line ${line}: note annotation skipped in preview; full Archify supports rich cards and annotations.`);
       continue;
     }
-
-    // Message line: A ->>+ B : Label (non-greedy left ID so trailing '-' belongs to the arrow)
-    const msgMatch = text.match(/^([A-Za-z0-9_\u4e00-\u9fff.-]+?)\s*(-->>|->>|-->|->|-\)|--\)|-x|--x)([+-])?\s*([A-Za-z0-9_\u4e00-\u9fff.-]+)\s*:\s*(.*)$/);
-    if (msgMatch) {
-      const fromId = ensureParticipant(msgMatch[1]);
-      const op = msgMatch[2];
-      const actMod = msgMatch[3];
-      const toId = ensureParticipant(msgMatch[4]);
-      const label = truncateText(msgMatch[5], 38);
-      if (!fromId || !toId) continue;
-
-      const isReturn = op === '-->>' || op === '-->' || op === '--)' || op === '--x';
-      const isError = op === '-x' || op === '--x' || /(error|fail|401|403|404|500|denied|timeout)/i.test(label);
-      const variant = isError ? 'security' : isReturn ? 'return' : op === '->>' ? 'emphasis' : 'default';
-
-      messages.push({
-        from: fromId,
-        to: toId,
-        y,
-        ...(label ? { label } : {}),
-        variant,
-      });
-
-      if (actMod === '+') activeStarts.set(toId, y - 6);
-      else if (actMod === '-' && activeStarts.has(fromId)) {
-        activations.push({
-          participant: fromId,
-          from: activeStarts.get(fromId),
-          to: y + 6,
-          type: participants.find((p) => p.id === fromId)?.type || 'backend',
-        });
-        activeStarts.delete(fromId);
-      }
-
-      if (segmentStack.length) {
-        for (const seg of segmentStack) seg.count += 1;
-      }
-      y += STEP_Y;
-      continue;
-    }
   }
 
-  // Close any open activations cleanly.
-  for (const [pid, fromY] of activeStarts.entries()) {
-    activations.push({
-      participant: pid,
-      from: fromY,
-      to: Math.max(fromY + 24, y - 16),
-      type: participants.find((p) => p.id === pid)?.type || 'backend',
-    });
+  // Close all open stacked activations cleanly (LIFO order).
+  for (const [pid, stack] of [...activeStarts.entries()]) {
+    while (stack.length) {
+      const fromY = stack[stack.length - 1];
+      popActivation(pid, Math.max(fromY + 24, y - 16));
+    }
   }
 
   if (participants.length < 2 || messages.length === 0) {
@@ -988,7 +1073,8 @@ export function parseMermaidToArchify(source, options = {}) {
   }
 
   const header = lines[0].text;
-  const flowMatch = header.match(/^(flowchart|graph)(?:\s+(LR|RL|TD|TB|BT))?\s*;?$/i);
+  const headerFirst = splitTopLevelSemicolons(header)[0] || header;
+  const flowMatch = headerFirst.match(/^(flowchart|graph)(?:\s+(LR|RL|TD|TB|BT))?$/i);
   if (flowMatch) {
     return parseFlowchart(lines, flowMatch, options);
   }

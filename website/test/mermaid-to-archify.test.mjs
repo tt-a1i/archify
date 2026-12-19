@@ -168,3 +168,74 @@ test('graceful errors for empty, unrecognized, and unsupported Mermaid types', (
   assert.equal(bad.ok, false);
   assert.equal(bad.code, 'UNRECOGNIZED_HEADER');
 });
+
+test('flowchart splits top-level semicolons without splitting inside quoted or bracketed labels', () => {
+  const input = 'flowchart LR; A[First; Node] --> B["Second; Node"]; C --> D';
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.stats.nodes, 4);
+  assert.equal(parsed.stats.edges, 2);
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'A' && e.to === 'B'));
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'C' && e.to === 'D'));
+  assert.ok(!parsed.diagram.edges.some((e) => e.from === 'B' && e.to === 'D'));
+  const nodes = Object.fromEntries(parsed.diagram.nodes.map((n) => [n.id, n]));
+  assert.equal(nodes.A.label, 'First; Node');
+  assert.equal(nodes.B.label, 'Second; Node');
+});
+
+test('flowchart handles apostrophes in unquoted labels and directive-named nodes', () => {
+  const input = `flowchart LR
+    A[Customer's browser] --> B[Owner's API] %% trailing comment
+    style --> Next[Done]`;
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.stats.nodes, 4);
+  assert.equal(parsed.stats.edges, 2);
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'A' && e.to === 'B'));
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'style' && e.to === 'Next'));
+  assert.equal(parsed.diagram.nodes.find((n) => n.id === 'A')?.label, "Customer's browser");
+});
+
+test('flowchart keeps externally declared nodes out of referencing subgraphs', () => {
+  const input = `flowchart LR
+    A[External]
+    subgraph Core[Core Services]
+      A --> B[Internal]
+    end`;
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  const nodes = Object.fromEntries(parsed.diagram.nodes.map((n) => [n.id, n]));
+  assert.equal(nodes.A.lane, 'flow');
+  assert.equal(nodes.B.lane, 'Core');
+});
+
+test('flowchart honors RL order and warns on vertical directions', () => {
+  const rl = parseMermaidToArchify('flowchart RL\n  A[Start] --> B[Work] --> C[Done]');
+  assert.equal(rl.ok, true);
+  assert.equal(rl.diagram.layout, undefined);
+  const rlNodes = Object.fromEntries(rl.diagram.nodes.map((n) => [n.id, n]));
+  assert.ok(rlNodes.A.col > rlNodes.B.col && rlNodes.B.col > rlNodes.C.col);
+  const rendered = compileWorkflow({ workflow: rl.diagram, qualityProfile: 'standard' });
+  assert.equal(rendered.ok, true, rendered.error);
+
+  const td = parseMermaidToArchify('flowchart TD\n  A[Start] --> B[Done]');
+  assert.equal(td.ok, true);
+  assert.ok(td.warnings.some((w) => w.includes('TD') && w.includes('horizontal')));
+});
+
+test('sequenceDiagram supports directive-like participant IDs and stacked activations', () => {
+  const input = `sequenceDiagram
+    titleService->>API: Start
+    loop-worker->>API: Go
+    API-->>titleService: Done
+    A->>+B: Start
+    A->>+B: Nest
+    B-->>-A: Inner
+    B-->>-A: Outer`;
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  assert.ok(parsed.diagram.messages.some((m) => m.from === 'titleService' && m.to === 'API' && m.label === 'Start'));
+  assert.ok(parsed.diagram.messages.some((m) => m.from === 'loop-worker' && m.to === 'API' && m.label === 'Go'));
+  const bActs = parsed.diagram.activations.filter((a) => a.participant === 'B');
+  assert.equal(bActs.length, 2, 'both inner and outer stacked activations must be preserved');
+});

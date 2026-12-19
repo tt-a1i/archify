@@ -9,8 +9,11 @@ import head from '../data/agent-diagrams-head.html?raw';
 import agentCss from '../styles/agent-diagrams.css?raw';
 import editorCss from '../styles/mermaid-editor.css?raw';
 import { productVersion } from '../data/product-facts';
+import { localPagePath } from '../data/site-urls.mjs';
+import { siteTarget } from '../../scripts/site-target.mjs';
 const { lang = 'en' } = Astro.props;
 const Content = lang === 'zh' ? Chinese : English;
+const startHref = localPagePath('start', lang, siteTarget().name === 'cloudflare');
 ---
 <SiteLayout page="mermaid-editor" lang={lang} head={head} css={agentCss + '\n' + editorCss}>
   <div class="grid-bg" aria-hidden="true"></div>
@@ -33,7 +36,7 @@ const Content = lang === 'zh' ? Chinese : English;
       </div>
     </header>
 
-    <MermaidEditor client:only="react" lang={lang}>
+    <MermaidEditor client:only="react" lang={lang} startHref={startHref}>
       <div slot="fallback" class="me-skeleton">
         {lang === 'zh' ? '正在加载 Archify 原生浏览器渲染引擎…' : 'Loading native Archify browser renderer…'}
       </div>

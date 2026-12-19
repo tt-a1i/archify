@@ -12,6 +12,7 @@ import {
 
 interface Props {
   lang?: 'en' | 'zh';
+  startHref?: string;
 }
 
 interface SelectionInfo {
@@ -175,7 +176,7 @@ function resolveNodeIdFromElement(target: EventTarget | null, svg: SVGSVGElement
   return null;
 }
 
-export default function MermaidEditor({ lang = 'en' }: Props) {
+export default function MermaidEditor({ lang = 'en', startHref: startHrefProp }: Props) {
   const t = COPY[lang] || COPY.en;
   const [activePresetId, setActivePresetId] = useState(MERMAID_PRESETS[0].id);
   const [source, setSource] = useState(MERMAID_PRESETS[0].code);
@@ -291,6 +292,8 @@ export default function MermaidEditor({ lang = 'en' }: Props) {
     stage.classList.toggle('has-selection', Boolean(selectedId));
     const allTagged = svg.querySelectorAll('.me-dimmed, .me-focused');
     allTagged.forEach((el) => el.classList.remove('me-dimmed', 'me-focused'));
+    const allButtons = svg.querySelectorAll('[role="button"][aria-pressed]');
+    allButtons.forEach((el) => el.setAttribute('aria-pressed', 'false'));
     if (!selectedId) return;
 
     const relatedNodes = new Set<string>([selectedId]);
@@ -301,6 +304,9 @@ export default function MermaidEditor({ lang = 'en' }: Props) {
     nodeEls.forEach((el) => {
       const id = el.getAttribute('data-node-id') || el.getAttribute('data-focus-node') || el.getAttribute('data-id');
       if (!id) return;
+      if (el.getAttribute('role') === 'button') {
+        el.setAttribute('aria-pressed', id === selectedId ? 'true' : 'false');
+      }
       if (relatedNodes.has(id)) el.classList.add('me-focused');
       else el.classList.add('me-dimmed');
     });
@@ -396,6 +402,14 @@ export default function MermaidEditor({ lang = 'en' }: Props) {
     const hit = resolveNodeIdFromElement(ev.target, svg);
     setSelectedId((curr) => (hit && curr !== hit ? hit : null));
   };
+  const onStageKeyDown = (ev: React.KeyboardEvent<HTMLDivElement>) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return;
+    const svg = stageRef.current?.querySelector('svg') ?? null;
+    const hit = resolveNodeIdFromElement(ev.target, svg);
+    if (!hit) return;
+    ev.preventDefault();
+    setSelectedId((curr) => (curr !== hit ? hit : null));
+  };
 
   const statsSummary = result.ok && result.parsed.stats
     ? Object.entries(result.parsed.stats)
@@ -403,7 +417,7 @@ export default function MermaidEditor({ lang = 'en' }: Props) {
         .join(' · ')
     : '';
 
-  const startHref = lang === 'zh' ? '/zh/start' : '/start';
+  const startHref = startHrefProp || (lang === 'zh' ? '/zh/start' : '/start');
 
   return (
     <div className="me-shell" data-editor-theme={theme}>
@@ -549,6 +563,7 @@ export default function MermaidEditor({ lang = 'en' }: Props) {
             onPointerUp={onPointerUp}
             onPointerLeave={onPointerUp}
             onClick={onStageClick}
+            onKeyDown={onStageKeyDown}
             onWheel={(ev) => {
               if (!ev.ctrlKey && !ev.metaKey) return;
               ev.preventDefault();
