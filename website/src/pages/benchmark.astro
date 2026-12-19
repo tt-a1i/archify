@@ -15,13 +15,13 @@ const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' 
 const kpis = lang === 'zh'
   ? [
       { value: '34 / 41', label: 'SVG 几何升级', sub: '0 错误 · 7 份非图跳过' },
-      { value: '3 → 0', label: '旧诊断条目清零', sub: '新增 0 条 · 0 交叉' },
+      { value: '-3', label: '旧诊断条目清除', sub: '全库 9 → 6 · 新增 0 条' },
       { value: '4 → 1', label: '短端点碎线段 (-75%)', sub: '12 节点 retry 流程图' },
       { value: '8 → 12 px', label: '最短线段 (+50%)', sub: '0 拐弯 · 拉伸率 1.0' },
     ]
   : [
       { value: '34 / 41', label: 'SVG geometries updated', sub: '0 errors · 7 non-diagram skipped' },
-      { value: '3 cleared', label: 'Legacy diagnostics', sub: '0 new added · 0 crossings' },
+      { value: '-3', label: 'Legacy diagnostics cleared', sub: '9 → 6 corpus · 0 added' },
       { value: '4 → 1', label: 'Short endpoint segs (-75%)', sub: '12-node retry workflow' },
       { value: '8 → 12 px', label: 'Min segment length (+50%)', sub: '0 bends · 1.0 stretch' },
     ];
