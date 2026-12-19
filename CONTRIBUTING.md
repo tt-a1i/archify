@@ -143,47 +143,70 @@ For ordinary PRs targeting `dev`, configure branch protection with exactly these
 four required checks. Each runs even if classification fails. Each validates
 the plan and requires the work selected by `scripts/ci-scope.mjs` to succeed.
 
-- `test (22)` runs affected suites and the public CLI smoke for product changes.
-  It requires all selected regression shards to pass.
+- `test (22)` requires affected suites, the public CLI smoke for product
+  changes and all selected regression shards to pass.
 - `webm-artifact` checks the results of the browser and WebM jobs.
 - `zip-freshness` builds the candidate twice when packaging applies, compares the bytes and uploads `candidate-archify-zip` with a SHA-256 job output.
 - `package smoke (ubuntu-latest)` verifies the candidate SHA and digest before
   testing the extracted package. Code Analysis and full scopes also check
   TypeScript 5.6.3 and 6.0.3 on Linux.
 
-Additional jobs start only for relevant inputs on these PRs. Node 18, 20 and
+Ordinary `dev` PRs and pushes to `dev` use the same input rules. Node 18, 20 and
 24 run for `package.json`, `pnpm-lock.yaml`, `archify/package.json` or
-`test/core-smoke.test.mjs`. Native path and delivery-lock changes also select
+`test/core-smoke.test.mjs`. Native path, delivery-lock and TypeScript extractor changes also select
 macOS and Windows package jobs. Windows portability runs for path, lock, Java,
 shell and CI infrastructure changes. Website changes run parallel `website-verify` build/browser shards and a fail-closed `website` gate that compares per-file SHA-256 build manifests across shards before allowing deployment, including the checked-in language integration. Cloudflare deployment inputs also run the Cloudflare build and browser shards. Optional checks should stay outside the four required names so a skipped matrix does not block a PR.
 
-Add the `full-ci` label to request complete CI. Changing the label or PR base
-re-evaluates the plan. PRs targeting `main`, pushes to `main`, manual CI runs,
-tag releases and Nightly all require the full matrix regardless of changed
-paths. It covers all four Node versions, six root and four Code Analysis shards,
+CI runs when a PR opens, reopens, receives new commits or gains or loses a
+label. Each run supersedes earlier runs for that PR. Editing the title, body,
+checkboxes or base alone leaves CI untouched. After retargeting, push a commit,
+reopen the PR or change a label to run CI against the new base. Add `full-ci`
+to request complete verification.
+
+Every PR targeting a branch other than `dev`, every push to `main`, manual
+CI runs, tag releases and Nightly require the full matrix regardless of changed
+paths. It covers all four Node versions, six root and two Code Analysis shards,
 six browser shards, WebM, all three package platforms, five Windows profiles
 and both website targets. Release also runs the unsharded `test:full` before
 publication. Only pushes to `main` can deploy the website.
 
+Require PR branches to be up to date before merging into `main`. Require the
+four checks above plus
+`test (18)`, `test (20)`, `test (24)`, `package smoke (macos-latest)` and
+`package smoke (windows-latest)`. PRs targeting other branches and pushes
+to `dev` name the extra Node jobs `compatibility (18)`, `compatibility (20)`
+and `compatibility (24)`. Even a change selecting both optional matrices
+therefore needs fresh checks after retargeting to `main`.
+
 Nightly runs at 19:00 UTC (03:00 Beijing time the next day) and supports manual
 dispatch. The scheduled workflow must be on the default branch. It resolves
-`dev` once and uses that commit for every checkout and archive check. A push
-to `dev` retains path-based verification. An unavailable push base selects
-complete coverage. An invalid PR comparison fails classification. A newer PR
-run cancels the obsolete one.
+`dev` once and uses that commit for every checkout and archive check. Each
+fresh push to `dev` (`github.run_attempt == 1`) cancels the previous `dev` push
+run; manual retries stay isolated so retrying an older run never cancels the
+current `dev` tip. CI compares the new tree
+with the last successful `dev` push so changes from cancelled runs stay in
+scope. A missing or invalid push base, failed run lookup or failed comparison
+selects the complete matrix. An invalid `dev` PR comparison fails classification.
+Pushes to `main`, manual runs, releases and Nightly each have an independent
+concurrency group.
 
-Unknown inputs, empty comparisons, deleted root tests and type changes select
-full Node regression. On an ordinary `dev` PR the extra matrices still follow
-their input rules. Renderer changes select generated checks, browser suites for
-the affected families and their shared callers, and packaging. Viewer and
+Empty comparisons select the complete matrix. Unknown inputs, deleted root
+tests and type changes select full Node regression. For nonempty `dev`
+comparisons the extra matrices still follow their input rules. Renderer
+changes select generated checks, browser suites for the affected families
+and their shared callers, and packaging. Viewer and
 shared renderer changes keep the full browser inventory. CLI dispatch and
 maintenance changes select command regressions. Shared runtime, transaction
 and unclassified CLI changes retain full regression. Changed tests run directly.
 
+Changes confined to `archify/story/story-pptx.mjs` run Viewer and Story
+presentation tests, the MCP export contract, browser and Story media checks,
+generated checks and packaging. Edits to Story's CLI or process helpers still
+select full regression and Windows checks.
 Isolated Explainer presentation changes select Explainer Node and browser
 suites. Changes confined to Code Analysis, Java binding benchmarks or root
 Code Analysis tests can include `CHANGELOG.md`. They keep the
-four module shards, root Code Analysis cases, Atlas browser suites and package
+two module shards, root Code Analysis cases, Atlas browser suites and package
 checks. Mixed changes with shared code or unknown paths select full regression.
 
 The five root README languages, `CHANGELOG.md`, repository policy files
@@ -249,10 +272,20 @@ For repeated local runs, use `pnpm run test:fast` with optional exact test
 files. It runs the root Node inventory by default. Only successful files with
 no skips or pending tests and identifiable inputs can be reused. Dynamic or
 external inputs can force a rerun. Renderer tests can depend on the entire
-`archify/` tree. Name filters, Chrome and instrumentation bypass reuse; ordinary
-non-`full-ci` `dev` PRs opt into shard-isolated CI caching via
-`ARCHIFY_TEST_CACHE_CI=1`, while `main`, `full-ci`, releases and Nightly remain
-cold. Keep `test:full` for complete verification.
+`archify/` tree. Name filters, Chrome and instrumentation bypass reuse.
+
+Only ordinary PRs targeting `dev` can restore and reuse Node results. CI
+keeps separate keys for each root shard and for affected core tests. Pushes
+to `dev` and scheduled Nightly runs on `main` checking out `dev` seed those
+keys for future PRs. They set `ARCHIFY_TEST_CACHE=1`, `ARCHIFY_TEST_CACHE_CI=1`
+and `ARCHIFY_TEST_CACHE_WRITE_ONLY=1`, execute every selected file cold and
+save eligible results only after success. Root shards start from a fresh
+private directory; core seeds restore the prior trusted `dev`/`main` core
+archive first (still running every selected file cold) and publish the merged
+archive only when this run wrote or refreshed at least one entry, so a narrow
+`dev` push never shadows older core entries.
+Pushes to `main`, other PR bases, `full-ci`, manual runs and releases run cold
+without restoring or saving test results. Keep `test:full` for complete verification.
 
 The root runner also accepts `--cache` or `ARCHIFY_TEST_CACHE=1`. Use
 `--no-cache` to override either. Results live under the system temporary
@@ -283,19 +316,26 @@ browser, WebM, Windows, and package gates retain their distinct claims. Do not
 repeat an unchanged complete run locally just because CI is also running it.
 
 For full CI, Node 22 runs the root suite across six shards with
-`node scripts/run-tests.mjs --shard=1/6` through `--shard=6/6`. One shard also runs
-generated checks and the Hermes adapter contract. Four parallel jobs share the
-Code Analysis module suite (`scripts/run-code-analysis-tests.mjs --shard=1/4`
-through `--shard=4/4`) and provision its external tools. The existing `test (22)`
-check requires every job in the matrix to succeed. Isolated Code Analysis
-changes start only the four module shards. When selected, Node 18, 20 and 24
+`node scripts/run-tests.mjs --shard=1/6` through `--shard=6/6`. Shard 5 also runs
+generated checks and the Hermes adapter contract. Two parallel jobs provision
+the Code Analysis tools and share the module suite. From `archify/modules/code-analysis`
+run `node ../../../scripts/run-code-analysis-tests.mjs --shard=1/2` and
+repeat with `--shard=2/2`. Shard 1 checks generated Python and vendored packages. Shard 2
+shares Go and Rust helper builds. The `test (22)` check requires every selected
+job to succeed. For isolated Code Analysis changes, an `affected` job runs
+the CLI smoke and affected root tests alongside the two module shards.
+`test (22)` requires all three and skips a second setup. For other core
+changes it runs those checks directly. When selected, Node 18, 20 and 24
 compatibility checks start after classification, in parallel with regression.
 `--list --shard=1/2` shows the selected files; shards cannot
 be combined with explicit files or test-name filtering. Locally and in tagged
 releases, `pnpm run test:full` still runs the complete inventory without sharding.
 When adding or splitting heavy suites, update `shardFirst` in
-`scripts/run-tests.mjs` or `scripts/run-browser-tests.mjs` so tail suites land
-on separate shards. For ordinary CLI regressions that do not test process
+`scripts/run-tests.mjs`, `scripts/run-code-analysis-tests.mjs` or
+`scripts/run-browser-tests.mjs` to spread slow suites across shards. Keep the
+three Architecture layer suites apart. In the full browser inventory, keep
+the two locale and two Explainer suites on four different shards.
+For ordinary CLI regressions that do not test process
 startup, signals or custom environments, prefer `runFast()` from
 `test/helpers/cli.mjs` over spawning a fresh Node process per assertion.
 

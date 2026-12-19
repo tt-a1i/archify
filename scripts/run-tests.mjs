@@ -14,22 +14,23 @@ const testFiles = fs.readdirSync(testRoot)
   .sort()
   .map((entry) => path.join('test', entry));
 
-// Spread expensive suites across the six root shards. Alternating rows
-// avoid clustering the remaining CPU-heavy suites on the same runners.
+// Six shards fill in alternating directions. Start one expensive Architecture
+// suite per shard, leaving room on shard 5 for generated checks and Hermes.
 const shardFirst = [
-  'cli-delivery-lock', 'architecture-compare-recovery', 'architecture-delta',
-  'cli', 'architecture-route-regressions', 'architecture-dense-crossings',
-  'explainer-patch', 'cli-validation', 'explainer-cli',
-  'cli-delivery', 'finalize', 'code-analysis-drift',
-  'class-bus-routing', 'output-path', 'release-package-gates',
-  'explainer-diagrams', 'delivery-sidecar-path', 'offline-self-containment',
-  'architecture-reflow', 'ordinary-model-floor', 'architecture-delta-literals',
-  'story-choreography', 'waterfall-rendering', 'repository-evidence-replacement',
-  'architecture-junction-placement', 'story', 'explainer-check',
-  'repair-rounds', 'architecture-component-diagnostics', 'explainer-chart-data',
-  'update-notifier', 'architecture-first-draft', 'preview',
-  'generate-viewer', 'sequence-width-review', 'skill-installation',
-  'visual-check', 'repository-evidence',
+  'architecture-layers', 'architecture-layers-frames', 'architecture-delta',
+  'architecture-layers-routing', 'architecture-compare-recovery', 'architecture-dense-crossings',
+  'code-analysis-drift', 'architecture-route-regressions', 'cli-delivery-lock',
+  'workflow-vertical-stack', 'explainer-patch', 'cli',
+  'action-mirror-bundle', 'architecture-reflow', 'repository-investigation',
+  'output-path', 'class-bus-routing', 'explainer-cli',
+  'delivery-sidecar-path', 'finalize', 'cli-delivery',
+  'explainer-diagrams', 'story-choreography', 'github-action',
+  'architecture-junction-placement', 'dataflow-automatic-layout', 'dataflow-first-draft-crossing',
+  'release-package-gates', 'ordinary-model-floor', 'preview',
+  'explainer-chart-data', 'generate-viewer', 'skill-installation',
+  'cli-validation', 'visual-check', 'architecture-frame-order',
+  'repair-rounds', 'delivery-update', 'offline-self-containment',
+  'story', 'workflow-automatic-width', 'degraded',
 ].map(name => path.join('test', `${name}.test.mjs`));
 
 const argv = process.argv.slice(2);
@@ -80,8 +81,9 @@ try {
     env.NODE_COMPILE_CACHE ??= path.join(updateCache, 'compile');
   }
   // Nested runner calls (including contract probes) must opt in independently.
-  delete env.ARCHIFY_TEST_CACHE;
-  delete env.ARCHIFY_TEST_CACHE_CI;
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('ARCHIFY_TEST_CACHE')) delete env[key];
+  }
   if (useCache) {
     const { runWithTestCache } = await import('./test-cache.mjs');
     result = await runWithTestCache(repoRoot, options, env);

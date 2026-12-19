@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
-import { classifyPaths, comparisonPlan } from '../scripts/ci-scope.mjs';
+import { classifyPaths, comparisonPlan, testCacheMode } from '../scripts/ci-scope.mjs';
 import { selectAffectedTests } from '../scripts/run-affected-tests.mjs';
 import { testRunnerOptions } from '../scripts/test-runner-options.mjs';
 import { browserTestFiles } from '../scripts/browser-test-inventory.mjs';
@@ -64,6 +64,7 @@ test('MCP, Story and Action inputs select only the gates they affect on dev PRs'
     ['server.json', []],
     ['docs/mcp.md', ['website']],
     ['archify/story/story-primitives.mjs', ['compatibility', 'generated', 'browser', 'webm', 'package']],
+    ['archify/story/story-pptx.mjs', ['compatibility', 'generated', 'browser', 'webm', 'package']],
     ['scripts/build-action-mirror.mjs', []],
     ['integrations/github-action/action.yml', []],
     ['integrations/github-action/MARKETPLACE.md', []],
@@ -239,6 +240,7 @@ test('media fixtures and Story inputs select the check that reads them', () => {
   for (const [source, profile] of [
     ['archify/story/story-container.js', 'story'],
     ['archify/story/story-primitives.mjs', 'story'],
+    ['archify/story/story-pptx.mjs', 'story'],
     ['archify/renderers/shared/svg-bake.mjs', 'story'],
     ['archify/schemas/story-choreography.schema.json', 'story'],
     ['examples/checkout-platform-delta.html', 'viewer'],
@@ -442,7 +444,7 @@ test('review files run their documentation contracts without opting adjacent pat
     assert.deepEqual(selected(plan), tests);
     const push = comparisonPlan({ event: 'push', ref: 'refs/heads/dev', base: 'a'.repeat(40) },
       () => paths.map(name => `M\0${name}\0`).join(''));
-    assert.deepEqual(push, { ...plan, nativePackage: true });
+    assert.deepEqual(push, plan);
     const mixed = devPr(...paths, 'archify/renderers/workflow/render-workflow.mjs');
     assert.equal(mixed.scope, 'core');
     assert.ok(mixed.generated && mixed.browser && mixed.package && mixed.compatibility);
@@ -491,6 +493,9 @@ test('Story filesystem and process owners retain full regression and Windows gat
     assert.equal(plan.scope, 'full', file);
     assert.equal(plan.windows, true, file);
   }
+  const mixed = devPr('archify/story/story-pptx.mjs', 'archify/story/cli.mjs', 'archify/story/tool.mjs');
+  assert.equal(mixed.scope, 'full');
+  assert.ok(mixed.windows && mixed.webm);
 });
 
 test('recipe, schema and shared renderer owners include their real source consumers', () => {
@@ -725,34 +730,79 @@ test('new changed tests run, deleted tests do not, and invalid selectors fail', 
   assert.throws(() => selectAffectedTests([], ['../outside.test.mjs'], available));
 });
 
-test('main/manual are exhaustive; invalid dev base falls back to full but PR base fails', () => {
+test('missing or unavailable dev comparisons run every push gate and fail PR classification', () => {
   const fail = () => { throw new Error('base not found'); };
-  for (const event of [{ event: 'workflow_dispatch' }, { event: 'push', ref: 'refs/heads/main' }]) {
-    const plan = comparisonPlan(event);
-    assert.equal(plan.scope, 'full');
-    assert.equal(plan.webm, true);
-    assert.equal(plan.webmProfile, 'full');
+  const exhaustive = comparisonPlan({ event: 'workflow_dispatch' });
+  const push = { event: 'push', ref: 'refs/heads/dev' };
+  const pr = { event: 'pull_request', baseRef: 'dev' };
+  for (const base of [undefined, 'bad', '0'.repeat(40), 'a'.repeat(40)]) {
+    assert.deepEqual(comparisonPlan({ ...push, base }, fail), exhaustive);
+    assert.throws(() => comparisonPlan({ ...pr, base }, fail), /invalid PR base|base not found/);
   }
-  assert.equal(comparisonPlan({ event: 'push', ref: 'refs/heads/dev', base: '0'.repeat(40) }).scope, 'full');
-  assert.equal(comparisonPlan({ event: 'push', ref: 'refs/heads/dev', base: 'a'.repeat(40) }, fail).scope, 'full');
-  assert.throws(() => comparisonPlan({ event: 'pull_request', base: 'bad' }));
-  assert.throws(() => comparisonPlan({ event: 'pull_request', base: 'a'.repeat(40) }, fail));
-  const typeChange = comparisonPlan({ event: 'pull_request', base: 'a'.repeat(40) },
+  const typeChange = comparisonPlan({ ...pr, base: 'a'.repeat(40) },
     () => 'T\0archify/explainer/reader.js\0');
   assert.equal(typeChange.scope, 'full');
   assert.equal(typeChange.webm, true);
+});
+
+test('a verified dev push selects the same gates as a dev PR for the complete diff', () => {
+  for (const paths of [
+    [], ['README.md'], ['website/src/pages/index.astro'], ['website/astro.config.mjs'],
+    ['archify/story/story-pptx.mjs'], ['archify/modules/code-analysis/bin/task.mjs'],
+    ['.github/workflows/ci.yml'], ['unknown.txt'], ['test/core-smoke.test.mjs', 'test/cli-delivery-lock.test.mjs'],
+    ['archify/bin/archify.mjs', 'website/src/pages/index.astro'],
+  ]) {
+    const push = comparisonPlan({ event: 'push', ref: 'refs/heads/dev', base: 'a'.repeat(40) },
+      () => paths.map(name => `M\0${name}\0`).join(''));
+    assert.deepEqual(push, devPr(...paths), paths.join(', '));
+  }
+});
+
+test('a superseding dev push compares against the last successful run or falls back to full CI', t => {
+  const probe = workflow.jobs.scope.steps.find(step => step.id === 'dev-base');
+  assert.equal(probe.if, "github.event_name == 'push' && github.ref == 'refs/heads/dev'");
+  assert.equal(probe.env.CI_BASE_SHA, '${{ github.event.before }}');
+  const classify = workflow.jobs.scope.steps.find(step => step.id === 'classify');
+  assert.equal(classify.env.CI_BASE_SHA, '${{ github.event.pull_request.base.sha || steps.dev-base.outputs.sha }}');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-dev-base-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const output = path.join(dir, 'output');
+  const before = 'a'.repeat(40);
+  const verified = 'b'.repeat(40);
+  const stubs = `
+    curl() {
+      [[ "$*" == *"https://example.invalid/repos/example/repo/actions/workflows/ci.yml/runs?branch=dev&event=push&status=success&per_page=1" ]] || return 1
+      echo "$RESULT"
+      [[ "$FAIL" != api ]]
+    }
+    jq() { [[ "$*" == '-er .workflow_runs[0].head_sha' ]] && cat; }
+    git() { [[ "$*" == "fetch --no-tags --depth=1 origin $RESULT" && "$FAIL" != fetch ]]; }
+  `;
+  for (const [base, result, fail, expected] of [
+    [before, verified, '', `sha=${verified}\n`], [before, verified, 'fetch', ''], [before, verified, 'api', ''],
+    [before, '', '', ''], [before, 'malformed', '', ''], [before, '0'.repeat(40), '', ''],
+    ['', verified, '', ''], ['0'.repeat(40), verified, '', ''],
+  ]) {
+    fs.writeFileSync(output, '');
+    execFileSync('bash', ['-eo', 'pipefail', '-c', stubs + probe.run], {
+      env: { ...process.env, CI_BASE_SHA: base, GITHUB_OUTPUT: output, RESULT: result, FAIL: fail,
+        GITHUB_API_URL: 'https://example.invalid', GITHUB_REPOSITORY: 'example/repo' },
+    });
+    assert.equal(fs.readFileSync(output, 'utf8'), expected);
+  }
 });
 
 test('real Git comparison retains rename source ownership and detects added tests', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-scope-'));
   try {
     const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+    const devComparison = base => comparisonPlan({ event: 'pull_request', baseRef: 'dev', base }, git);
     git(['init', '-q']); git(['config', 'user.name', 'Test']); git(['config', 'user.email', 'test@example.invalid']);
     fs.writeFileSync(path.join(root, 'runtime.js'), 'runtime');
     git(['add', '.']); git(['commit', '-qm', 'base']);
     const base = git(['rev-parse', 'HEAD']).trim();
     git(['mv', 'runtime.js', 'README.md']); git(['commit', '-qm', 'rename']);
-    assert.equal(comparisonPlan({ event: 'pull_request', base }, git).scope, 'full');
+    assert.equal(devComparison(base).scope, 'full');
     const renamed = git(['rev-parse', 'HEAD']).trim();
     fs.mkdirSync(path.join(root, 'test')); fs.writeFileSync(path.join(root, 'test/new.test.mjs'), '// new');
     const browser = 'test/i18n-browser.test.mjs';
@@ -762,14 +812,14 @@ test('real Git comparison retains rename source ownership and detects added test
     fs.writeFileSync(path.join(root, browser), '// modified browser');
     git(['add', '.']); git(['commit', '-qm', 'modify browser test']);
     const modified = git(['rev-parse', 'HEAD']).trim();
-    assert.deepEqual(comparisonPlan({ event: 'pull_request', base: added }, git).browserTests, [browser]);
+    assert.deepEqual(devComparison(added).browserTests, [browser]);
     git(['mv', browser, 'test/desktop-reader-browser.test.mjs']);
     git(['commit', '-qm', 'rename browser test']);
-    assert.equal(comparisonPlan({ event: 'pull_request', base: modified }, git).scope, 'full');
+    assert.equal(devComparison(modified).scope, 'full');
     const moved = git(['rev-parse', 'HEAD']).trim();
     git(['rm', 'test/desktop-reader-browser.test.mjs']);
     git(['commit', '-qm', 'delete browser test']);
-    assert.equal(comparisonPlan({ event: 'pull_request', base: moved }, git).scope, 'full');
+    assert.equal(devComparison(moved).scope, 'full');
     assert.deepEqual(comparisonPlan({ event: 'push', ref: 'refs/heads/dev', base: renamed }, git).changedTests, ['test/new.test.mjs']);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -800,7 +850,7 @@ test('required jobs fail when classification fails or returns an unknown scope',
   }
   const fetch = workflow.jobs.scope.steps.find(step => step.name === 'Fetch PR comparison base');
   assert.ok(fetch.run.includes('--depth=1') && fetch.run.includes('--no-tags'));
-  assert.equal(fetch.if, "github.event_name == 'pull_request'");
+  assert.equal(fetch.if, "github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')");
 });
 
 test('package smoke requires a bound candidate only when packaging is selected', () => {
@@ -1027,20 +1077,24 @@ test('six root shards cover the discovered inventory once and separate priority 
   }
   assert.deepEqual(shards.flat().sort(), inventory, 'every discovered root suite runs exactly once');
   assert.equal(new Set(shards.flat()).size, inventory.length, 'no duplicate shard assignments');
-  const heaviest = ['architecture-dense-crossings', 'architecture-route-regressions', 'visual-check', 'cli', 'architecture-delta', 'story']
-    .map(name => path.join('test', `${name}.test.mjs`));
-  for (const file of heaviest) {
-    assert.equal(shards.filter(shard => shard.includes(file)).length, 1, file);
+  for (const group of [
+    ['architecture-dense-crossings', 'architecture-route-regressions', 'visual-check', 'cli', 'architecture-delta', 'story'],
+    ['architecture-layers', 'architecture-layers-frames', 'architecture-layers-routing',
+      'architecture-dense-crossings', 'architecture-delta', 'architecture-compare-recovery'],
+    ['finalize', 'action-mirror-bundle', 'cli-delivery-lock'],
+  ]) {
+    const owners = group.map(name => shards.findIndex(files => files.includes(path.join('test', `${name}.test.mjs`))));
+    assert.ok(owners.every(index => index >= 0), group.join(', '));
+    assert.equal(new Set(owners).size, group.length, group.join(', '));
   }
-  assert.equal(new Set(heaviest.map(file => shards.findIndex(shard => shard.includes(file)))).size, heaviest.length);
 });
 
-test('four analysis shards cover the module exactly once and separate the slowest suites', () => {
+test('two analysis shards cover the module exactly once and share native builds', () => {
   const root = path.join(repoRoot, 'archify', 'modules', 'code-analysis');
   const inventory = fs.readdirSync(path.join(root, 'test')).filter(file => file.endsWith('.test.mjs'))
     .sort().map(file => path.join('test', file));
   const step = workflow.jobs['full-regression'].steps.find(step => step.name === 'Code Analysis module suite');
-  const shards = [1, 2, 3, 4].map(index => {
+  const shards = [1, 2].map(index => {
     const [node, ...args] = step.run.replace('${{ matrix.module-shard }}', String(index)).split(' ');
     assert.equal(node, 'node');
     const result = spawnSync(process.execPath, [...args, '--list'], {
@@ -1051,11 +1105,13 @@ test('four analysis shards cover the module exactly once and separate the slowes
   });
   assert.deepEqual(shards.flat().sort(), inventory);
   assert.equal(new Set(shards.flat()).size, inventory.length);
-  const heavy = ['extract-self', 'external-workflow', 'output-recovery', 'pull-request'];
-  assert.deepEqual(shards.map(files => files[0]).sort(), heavy.map(name => path.join('test', name + '.test.mjs')).sort());
+  for (const pair of [['extract-self', 'external-workflow'], ['output-recovery', 'pull-request']]) {
+    const owners = pair.map(name => shards.findIndex(files => files.includes(path.join('test', name + '.test.mjs'))));
+    assert.deepEqual(owners.sort(), [0, 1], pair.join(', '));
+  }
   const native = ['go-calls', 'go-module', 'comparability', 'duplicate-languages', 'rust-calls'];
-  assert.ok(shards.some(files => native.every(name => files.includes(path.join('test', name + '.test.mjs')))),
-    'Go and Rust helper builds should be shared on one runner');
+  assert.ok(native.every(name => shards[1].includes(path.join('test', name + '.test.mjs'))),
+    'shard 2 shares Go and Rust builds while shard 1 verifies generated parsers');
 });
 
 test('shardFirst preserves Array and Set ordering with opt-in snake filling and a modulo default', () => {
@@ -1134,6 +1190,17 @@ test('dev PRs decide Node, native package, Windows and Cloudflare runners indepe
     'test/cli-delivery-lock.test.mjs', 'scripts/run-windows-path-tests.mjs', 'scripts/windows-path-fixtures.ps1']) {
     const plan = devPr(path);
     assert.ok(plan.nativePackage && plan.windows, path);
+  }
+  for (const path of ['archify/modules/code-analysis/extract/ts/snapshot-host.mjs',
+    'archify/modules/code-analysis/test/ts-snapshot.test.mjs',
+    'archify/modules/code-analysis/test/calls.test.mjs']) {
+    for (const plan of [
+      devPr(path),
+      comparisonPlan({ event: 'push', ref: 'refs/heads/dev', base: 'a'.repeat(40) }, () => `M\0${path}\0`),
+    ]) {
+      assert.ok(plan.codeAnalysis && plan.package && plan.nativePackage, path);
+      assert.equal(plan.windows, false, path);
+    }
   }
   for (const path of ['archify/modules/code-analysis/extract/java/SourceBindings.java', 'benchmarks/java-binding-probe/compare.mjs',
     'archify/modules/code-analysis/test/task-command-shell.test.mjs', 'archify/modules/code-analysis/lib/task-command.mjs',
@@ -1229,69 +1296,155 @@ test('CLI dispatch covers command families and maintenance stays local to its co
     'archify/importers/unknown.mjs']) assert.equal(devPr(path).scope, 'full');
 });
 
-test('CI CAS test cache is gated strictly to non-full-ci pull requests targeting dev', () => {
-  const pinnedCacheAction = 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9';
+test('only ordinary dev PRs reuse results, dev pushes and scheduled Nightly only seed', () => {
+  const scope = workflow.jobs.scope;
+  assert.equal(scope.outputs.testCache, '${{ steps.classify.outputs.testCache }}');
+  assert.equal(scope.steps.find(step => step.id === 'classify').env.CI_CHECKOUT_REF, '${{ inputs.ref }}');
+  const dev = 'refs/heads/dev';
+  const main = 'refs/heads/main';
+  const pr = { event: 'pull_request', baseRef: 'dev' };
+  assert.equal(testCacheMode(pr), 'reuse');
+  assert.equal(testCacheMode({ event: 'push', ref: dev }), 'seed');
+  assert.equal(testCacheMode({ event: 'schedule', ref: main, checkoutRef: dev }), 'seed');
+  for (const context of [
+    { ...pr, fullCi: true }, { ...pr, baseRef: 'main' }, { ...pr, baseRef: 'feature' }, { ...pr, baseRef: 'Dev' },
+    { event: 'push', ref: main }, { event: 'push', ref: 'refs/tags/v1.0.0' },
+    { event: 'workflow_dispatch', ref: main, checkoutRef: dev }, { event: 'workflow_call', ref: dev },
+    { event: 'schedule', ref: main }, { event: 'schedule', ref: dev, checkoutRef: dev }, {},
+  ]) assert.equal(testCacheMode(context), 'off', JSON.stringify(context));
+});
+
+test('only root shards and core tests can restore or publish the same scoped Node cache key', () => {
+  const pin = '55cc8345863c7cc4c66a329aec7e433d2d1c52a9';
+  const directory = '${{ runner.temp }}/archify-test-cache-ci';
+  const enabled = "${{ (needs.scope.outputs.testCache == 'reuse' || needs.scope.outputs.testCache == 'seed') && '1' || '' }}";
   const expected = {
     'full-regression': {
-      key: "archify-node-test-cache-v1-${{ runner.os }}-node22-shard-${{ matrix.shard }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}",
-      restore: "archify-node-test-cache-v1-${{ runner.os }}-node22-shard-${{ matrix.shard }}-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-",
+      gate: "!matrix.module-shard && matrix.shard != 'affected'",
+      key: 'shard-${{ matrix.shard }}',
+      commands: ['node scripts/run-tests.mjs --shard=${{ matrix.shard }}/6'],
     },
     'canonical-test': {
-      key: "archify-node-test-cache-v1-${{ runner.os }}-node22-core-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-${{ github.run_id }}",
-      restore: "archify-node-test-cache-v1-${{ runner.os }}-node22-core-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-",
+      gate: "env.CI_RUN_CORE == 'true'",
+      key: 'core',
+      commands: ['pnpm test', 'pnpm run test:affected'],
     },
   };
-  const prDevNoFullCi = "github.event_name == 'pull_request' && github.base_ref == 'dev' && !contains(github.event.pull_request.labels.*.name, 'full-ci')";
-
-  // Only full-regression (root shards) and canonical-test (Node 22) may use the CI CAS test cache.
-  for (const [jobName, job] of Object.entries(workflow.jobs)) {
-    const cacheSteps = (job.steps ?? []).filter(
-      step => step.uses?.startsWith('actions/cache@') && step.with?.path === '${{ runner.temp }}/archify-test-cache-ci',
-    );
-    const cacheEnvSteps = (job.steps ?? []).filter(step => step.env?.ARCHIFY_TEST_CACHE_CI !== undefined || step.env?.ARCHIFY_TEST_CACHE !== undefined);
-    if (jobName === 'full-regression' || jobName === 'canonical-test') {
-      assert.equal(cacheSteps.length, 1, `${jobName} must declare exactly one Node test cache step`);
-      const [cacheStep] = cacheSteps;
-      assert.equal(cacheStep.uses, pinnedCacheAction);
-      assert.equal(cacheStep.with.path, '${{ runner.temp }}/archify-test-cache-ci');
-      assert.equal(cacheStep.with.key, expected[jobName].key);
-      assert.equal(cacheStep.with['restore-keys'].trim(), expected[jobName].restore);
-      assert.notEqual(expected['full-regression'].restore, expected['canonical-test'].restore);
-      assert.ok(cacheStep.if.includes(prDevNoFullCi), `${jobName} cache step must gate on dev PR without full-ci`);
-      if (jobName === 'full-regression') {
-        assert.ok(cacheStep.if.includes('!matrix.module-shard'), 'analysis shards must not use root test cache');
-      } else {
-        assert.ok(cacheStep.if.includes("needs.scope.outputs.scope == 'core'"));
-      }
-      const hardenStep = job.steps.find(step => step.name === 'Ensure Node test cache permissions');
-      assert.ok(hardenStep, `${jobName} must harden restored cache permissions`);
-      assert.equal(hardenStep.if, cacheStep.if);
-      assert.ok(job.steps.indexOf(hardenStep) > job.steps.indexOf(cacheStep));
-      assert.match(hardenStep.run, /chmod 700/);
-      assert.match(hardenStep.run, /chmod 600/);
-      assert.match(hardenStep.run, /\[ ! -L "\$cache_dir" \]/);
-
-      assert.ok(cacheEnvSteps.length >= 1, `${jobName} must wire ARCHIFY_TEST_CACHE_CI`);
-      for (const step of cacheEnvSteps) {
-        assert.equal(step.env.ARCHIFY_TEST_CACHE, `\${{ ${prDevNoFullCi} && '1' || '' }}`);
-        assert.equal(step.env.ARCHIFY_TEST_CACHE_CI, `\${{ ${prDevNoFullCi} && '1' || '' }}`);
-        assert.equal(step.env.ARCHIFY_TEST_CACHE_DIR, '${{ runner.temp }}/archify-test-cache-ci');
-      }
+  for (const [name, job] of Object.entries(workflow.jobs)) {
+    // The affected matrix entry runs the same core steps as canonical-test.
+    // Count and validate those once, separately from the six root shards.
+    const steps = (job.steps ?? []).filter(step =>
+      name !== 'full-regression' || !step.if?.startsWith(expected['canonical-test'].gate));
+    const actions = steps.filter(step => step.with?.path === directory);
+    const consumers = steps.filter(step => Object.keys(step.env ?? {}).some(key => key.startsWith('ARCHIFY_TEST_CACHE')));
+    if (!Object.hasOwn(expected, name)) {
+      assert.deepEqual(actions, [], name);
+      assert.deepEqual(consumers, [], name);
+      continue;
+    }
+    const { gate, key, commands } = expected[name];
+    const prefix = 'archify-node-test-cache-v1-${{ runner.os }}-node22-' + key + "-${{ hashFiles('package.json', 'pnpm-lock.yaml') }}-";
+    const seed = `${gate} && needs.scope.outputs.testCache == 'seed'`;
+    const restore = actions[0];
+    const save = actions.at(-1);
+    assert.equal(restore.uses, `actions/cache@${pin}`);
+    assert.equal(save.uses, `actions/cache/save@${pin}`);
+    assert.equal(restore.if, `${gate} && needs.scope.outputs.testCache == 'reuse'`);
+    assert.equal(restore.with.key, prefix + '${{ github.run_id }}');
+    assert.equal(restore.with['restore-keys'].trim(), prefix);
+    const harden = steps.find(step => step.name === 'Ensure Node test cache permissions');
+    if (name === 'canonical-test') {
+      assert.deepEqual(actions.map(step => step.uses), [`actions/cache@${pin}`, `actions/cache/restore@${pin}`, `actions/cache/save@${pin}`]);
+      const seedRestore = actions[1];
+      assert.equal(seedRestore.if, seed);
+      assert.deepEqual(seedRestore.with, restore.with);
+      assert.equal(harden.if, `${gate} && (needs.scope.outputs.testCache == 'reuse' || needs.scope.outputs.testCache == 'seed')`);
+      const mark = steps.find(step => step.name === 'Snapshot prior core cache entries');
+      const probe = steps.find(step => step.id === 'core-seed');
+      assert.equal(mark.if, seed);
+      assert.equal(probe.if, seed);
+      assert.ok(steps.indexOf(seedRestore) < steps.indexOf(harden) && steps.indexOf(harden) < steps.indexOf(mark));
+      assert.ok(steps.indexOf(mark) < steps.indexOf(consumers[0]));
+      assert.ok(steps.indexOf(consumers.at(-1)) < steps.indexOf(probe) && steps.indexOf(probe) < steps.indexOf(save));
+      assert.equal(save.if, `${gate} && steps.core-seed.outputs.ready == 'true'`);
     } else {
-      assert.equal(cacheSteps.length, 0, `${jobName} must not use Node test cache`);
-      assert.equal(cacheEnvSteps.length, 0, `${jobName} must not enable ARCHIFY_TEST_CACHE_CI`);
+      assert.deepEqual(actions.map(step => step.uses), [`actions/cache@${pin}`, `actions/cache/save@${pin}`]);
+      const fresh = steps.find(step => step.name === 'Create empty Node test cache');
+      assert.equal(harden.if, restore.if);
+      assert.equal(fresh.if, seed);
+      assert.ok(steps.indexOf(restore) < steps.indexOf(harden));
+      assert.ok(steps.indexOf(fresh) < steps.indexOf(consumers[0]));
+      assert.equal(save.if, seed);
+    }
+    assert.deepEqual(save.with, { path: directory, key: restore.with.key });
+    assert.deepEqual(consumers.map(step => step.run), commands);
+    for (const step of consumers) {
+      assert.ok(step.if.startsWith(gate), step.run);
+      assert.ok(steps.indexOf(harden) < steps.indexOf(step));
+      assert.ok(steps.indexOf(step) < steps.indexOf(save), 'publish only after the cold tests succeed');
+      assert.equal(step.env.ARCHIFY_TEST_CACHE, enabled);
+      assert.equal(step.env.ARCHIFY_TEST_CACHE_CI, enabled);
+      assert.equal(step.env.ARCHIFY_TEST_CACHE_WRITE_ONLY, "${{ needs.scope.outputs.testCache == 'seed' && '1' || '' }}");
+      assert.equal(step.env.ARCHIFY_TEST_CACHE_DIR, directory);
     }
   }
+});
 
-  // Verify the gating condition evaluates false for push, main, workflow_dispatch, and full-ci PRs.
-  const evalGate = ({ eventName, baseRef = '', labels = [] }) =>
-    eventName === 'pull_request' && baseRef === 'dev' && !labels.includes('full-ci');
-  assert.equal(evalGate({ eventName: 'pull_request', baseRef: 'dev', labels: [] }), true);
-  assert.equal(evalGate({ eventName: 'pull_request', baseRef: 'dev', labels: ['docs'] }), true);
-  assert.equal(evalGate({ eventName: 'pull_request', baseRef: 'dev', labels: ['full-ci'] }), false);
-  assert.equal(evalGate({ eventName: 'pull_request', baseRef: 'main', labels: [] }), false);
-  assert.equal(evalGate({ eventName: 'push', baseRef: '' }), false);
-  assert.equal(evalGate({ eventName: 'workflow_dispatch' }), false);
-  assert.equal(evalGate({ eventName: 'workflow_call' }), false);
-  assert.equal(evalGate({ eventName: 'schedule' }), false);
+test('cold cache setup rejects old directories and symlinks, restore repairs private modes', {
+  skip: process.platform === 'win32',
+}, t => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-cache-setup-'));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const base = path.join(temp, 'archify-test-cache-ci');
+  const nested = path.join(base, 'namespace');
+  const entry = path.join(nested, 'record.json');
+  const output = path.join(temp, 'output');
+  const mode = file => fs.statSync(file).mode & 0o777;
+  for (const name of ['full-regression', 'canonical-test']) {
+    const run = label => spawnSync('bash', ['-eo', 'pipefail', '-c',
+      workflow.jobs[name].steps.find(step => step.name === label).run], {
+      env: { ...process.env, RUNNER_TEMP: temp, GITHUB_OUTPUT: output },
+    }).status;
+    const harden = 'Ensure Node test cache permissions';
+    if (name === 'full-regression') {
+      const create = 'Create empty Node test cache';
+      assert.equal(run(create), 0);
+      assert.equal(mode(base), 0o700);
+      assert.notEqual(run(create), 0);
+      fs.mkdirSync(nested);
+      fs.writeFileSync(entry, '{}');
+      for (const file of [base, nested, entry]) fs.chmodSync(file, 0o777);
+      assert.equal(run(harden), 0);
+      assert.deepEqual([base, nested, entry].map(mode), [0o700, 0o700, 0o600]);
+      fs.rmSync(base, { recursive: true });
+      fs.symlinkSync(temp, base);
+      assert.notEqual(run(create), 0);
+      assert.notEqual(run(harden), 0);
+      fs.unlinkSync(base);
+    } else {
+      // Core seed creates private dir on cache miss, snapshots restored entries,
+      // and publishes only when a cold test writes or refreshes at least one entry.
+      assert.equal(run(harden), 0);
+      assert.equal(mode(base), 0o700);
+      assert.equal(run('Snapshot prior core cache entries'), 0);
+      assert.equal(run('Check for cacheable core results'), 0);
+      assert.equal(fs.existsSync(output), false, 'empty seeds must not shadow a useful archive');
+      fs.mkdirSync(nested);
+      fs.writeFileSync(entry, '{"timestamp":1}');
+      assert.equal(run('Snapshot prior core cache entries'), 0);
+      assert.equal(run('Check for cacheable core results'), 0);
+      assert.equal(fs.existsSync(output), false, 'unchanged restored seeds must not trigger a redundant upload');
+      fs.writeFileSync(entry, '{"timestamp":2}');
+      assert.equal(run('Check for cacheable core results'), 0);
+      assert.equal(fs.readFileSync(output, 'utf8'), 'ready=true\n');
+      fs.unlinkSync(output);
+      for (const file of [base, nested, entry]) fs.chmodSync(file, 0o777);
+      assert.equal(run(harden), 0);
+      assert.deepEqual([base, nested, entry].map(mode), [0o700, 0o700, 0o600]);
+      fs.rmSync(base, { recursive: true });
+      fs.symlinkSync(temp, base);
+      assert.notEqual(run(harden), 0);
+      fs.unlinkSync(base);
+    }
+  }
 });

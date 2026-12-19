@@ -56,7 +56,7 @@ const actionMirrorInputs = new Set([
 ]);
 const gates = ['generated', 'browser', 'webm', 'package', 'windows', 'manifest', 'website'];
 const storyPresentationFiles = new Set([
-  'component-stage.mjs', 'story-primitives.mjs', 'story-svg.mjs', 'svg-bake.mjs', 'story-stage-html.mjs', 'story-plan.mjs',
+  'component-stage.mjs', 'story-primitives.mjs', 'story-svg.mjs', 'story-pptx.mjs', 'svg-bake.mjs', 'story-stage-html.mjs', 'story-plan.mjs',
   'story.js', 'story.css', 'story-attachment.js', 'story-attachment.css', 'story-audio.js',
   'story-container.js', 'story-export.js', 'story-stage-runtime.js', 'native-motion.js',
 ]);
@@ -208,6 +208,7 @@ export function classifyPaths(paths, onFullPath) {
     if (name.startsWith('archify/story/') && storyPresentationFiles.has(name.slice('archify/story/'.length))) {
       media.add('story');
       if (name === 'archify/story/story-primitives.mjs') own('pr'); // Also imported by pr/story-svg.mjs.
+      if (name === 'archify/story/story-pptx.mjs') own('mcp'); // archify_story_pptx invokes the Story CLI.
       own('viewer'); plan.generated = plan.browser = plan.package = true; continue;
     }
     if (name.startsWith('archify/renderers/shared/') && renderShared.test(name.slice('archify/renderers/shared/'.length))) {
@@ -326,6 +327,9 @@ const nativePaths = [
   /^scripts\/(?:run-windows-path-tests|windows-path-fixtures|package-archive|stage-clean-skill|build-zip)\./,
   /^test\/(?:cli-delivery-lock|repository-evidence-replacement|(?:native-|portable-|output-|sidecar-|delivery-sidecar-)?path(?:-[^/]+)?|atomic-output-recovery|renderer-atomic-write|open-artifact)\.test\.mjs$/,
 ];
+const nativeTsPaths = [
+  /^archify\/modules\/code-analysis\/(?:extract\/ts\/|test\/(?:ts-[^/]+|calls)\.test\.mjs$)/,
+];
 const windowsInputs = [
   /^\.github\/(?:workflows\/(?:ci|nightly|release)\.yml|actions\/setup-pnpm\/)/,
   /^scripts\/(?:ci-scope|run-tests|run-affected-tests|test-runner-options)\.mjs$/,
@@ -341,7 +345,7 @@ const cloudflareInputs = [
   /^\.github\/workflows\/ci\.yml$/,
 ];
 
-function matrixPlan(paths, { tiered, forceFull } = {}) {
+function matrixPlan(paths, { forceFull } = {}) {
   const plan = classifyPaths(forceFull ? [] : paths);
   let browserJobs = plan.browserProfile === 'full' ? 6 : 4;
   if (plan.browserProfile === 'changed') {
@@ -350,25 +354,27 @@ function matrixPlan(paths, { tiered, forceFull } = {}) {
     browserJobs = files <= 4 ? 1 : Math.min(4, Math.ceil(files / 3));
   }
   plan.browserShards = Array.from({ length: browserJobs }, (_, index) => index + 1);
-  if (!tiered) return { ...plan, nodeMatrix: plan.compatibility, nativePackage: true, cloudflare: plan.website };
+  // Only a known, nonempty dev comparison can narrow the platform matrices.
+  if (!paths.length) return { ...plan, nodeMatrix: true, nativePackage: true, cloudflare: true };
 
   // Unknown inputs retain complete Node and media coverage. Native and
   // compatibility runners are independently selected by their actual inputs.
   const touches = patterns => paths.some(name => patterns.some(pattern => pattern.test(name)));
+  const nativePath = touches(nativePaths);
   plan.nodeMatrix = paths.some(name => nodeInputs.has(name));
-  plan.nativePackage = touches(nativePaths);
-  plan.windows = plan.nativePackage || touches(windowsInputs);
+  plan.nativePackage = nativePath || touches(nativeTsPaths);
+  plan.windows = nativePath || touches(windowsInputs);
   plan.cloudflare = touches(cloudflareInputs);
   if (plan.cloudflare) plan.website = true;
   return plan;
 }
 
 export function comparisonPlan({ event, ref, base, baseRef, fullCi }, git = args => execFileSync('git', args, { encoding: 'utf8' })) {
-  const pr = event === 'pull_request';
+  const devPr = event === 'pull_request' && baseRef === 'dev';
   const devPush = event === 'push' && ref === 'refs/heads/dev';
-  if ((!pr && !devPush) || baseRef === 'main' || fullCi) return matrixPlan([]);
+  if ((!devPr && !devPush) || fullCi) return matrixPlan([]);
   if (!/^[0-9a-f]{40}$/.test(base || '') || /^0+$/.test(base)) {
-    if (!pr) return matrixPlan([]);
+    if (devPush) return matrixPlan([]);
     throw new Error('Missing or invalid PR base SHA');
   }
   try {
@@ -381,16 +387,26 @@ export function comparisonPlan({ event, ref, base, baseRef, fullCi }, git = args
       if (status === 'T' || (rootTest.test(name) && status === 'D')) forceFull = true;
       paths.push(name);
     }
-    return matrixPlan(paths, { tiered: pr && baseRef === 'dev', forceFull });
+    return matrixPlan(paths, { forceFull });
   } catch (error) {
-    if (!pr) return matrixPlan([]);
+    if (devPush) return matrixPlan([]);
     throw error;
   }
 }
 
+// A reusable workflow retains its caller's event and ref. Nightly runs on
+// main but tests dev. Manual runs and tag releases must remain independent.
+export function testCacheMode({ event, ref, baseRef, fullCi, checkoutRef }) {
+  if (event === 'pull_request' && baseRef === 'dev' && !fullCi) return 'reuse';
+  if (event === 'push' && ref === 'refs/heads/dev') return 'seed';
+  if (event === 'schedule' && ref === 'refs/heads/main' && checkoutRef === 'refs/heads/dev') return 'seed';
+  return 'off';
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const plan = comparisonPlan({ event: process.env.CI_EVENT_NAME, ref: process.env.CI_REF, base: process.env.CI_BASE_SHA,
-    baseRef: process.env.CI_BASE_REF, fullCi: process.env.CI_FULL === 'true' });
+  const context = { event: process.env.CI_EVENT_NAME, ref: process.env.CI_REF, base: process.env.CI_BASE_SHA,
+    baseRef: process.env.CI_BASE_REF, fullCi: process.env.CI_FULL === 'true', checkoutRef: process.env.CI_CHECKOUT_REF };
+  const plan = { ...comparisonPlan(context), testCache: testCacheMode(context) };
   console.log(`CI plan: ${JSON.stringify(plan)}`);
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT,
     Object.entries(plan).map(([name, value]) => `${name}=${Array.isArray(value) ? JSON.stringify(value) : value}\n`).join(''));
