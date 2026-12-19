@@ -141,13 +141,13 @@ The Viewer bundles **10 locales** (`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`,
 unless the reader has saved a Live preference.
 
 - For nodes with verified sources, the accessible label includes the source
-  count. Focus the node to see paths and pinned lines in Passport. Pin a
+  count. Focus the node to see verified paths and any pinned line ranges in Passport. Pin a
   cited arrow to inspect its source references.
 - Press `S` to cycle through **8 SVG presets**. Choose `classic` (default),
   `signal-flow`, `blueprint`, `editorial` or one of four hand-drawn styles
   (`sketch`, `pastel`, `playbook`, `notebook`). Architecture, Workflow,
-  Sequence, Dataflow and Lifecycle support **50 semantic icons**, including
-  28 added in v3.4.0. Other visual updates include Direction 1 cards,
+  Sequence, Dataflow and Lifecycle support **49 visible semantic icons** (plus
+  `none`; 28 added in v3.4.0). Other visual updates include Direction 1 cards,
   Stripe/Linear connectors and Tree Style V2 haloed junctions.
 - In standalone HTML, opt into offline **Direct Edit** (`Shift+E`) to adjust
   text and styles, select multiple nodes or drag them with magnetic alignment
@@ -174,7 +174,7 @@ retry once with that evidence and report any remaining gap.
 通过，校验不替代事实核实。原生图支持中文换行、自动布局和路由、点击聚焦、
 上下游追踪、路径高亮、箭头源码溯源和深浅主题。Viewer 内置 10 套语言和
 8 套 SVG 预设，默认从静止模式（Still）开始，除非读者已保存动态模式（Live）偏好。
-架构图、工作流、时序图、数据流和生命周期图可选 50 个语义图标。独立页面中按
+架构图、工作流、时序图、数据流和生命周期图可选 49 个可见语义图标（另含 `none`）。独立页面中按
 `Shift+E` 可开启离线 Direct Edit，支持磁吸对齐、多选、改文字和样式、撤销与重置。
 时序图、时间线和瀑布图锁定位置。点「完成」后改动保留在当前页面，重新打开仍显示原图。
 复制或下载 JSON 补丁即可稍后重新应用，HTML 和源稿保持不变。还可离线导出

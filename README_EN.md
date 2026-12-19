@@ -438,7 +438,7 @@ Architecture examples: [`web-app`](examples/web-app.html) · [`Archify pipeline`
 - **Failures come with a repair receipt** — `validate --json` and `deliver --json` return stable rule codes, the exact subject, measured evidence, and only supported repair controls instead of a Node stack or an unstructured retry guess.
 - **Last-good live preview** — an optional desktop loop watches one JSON file, refreshes only after the latest candidate passes every gate, and keeps the previous verified diagram visible when a save is incomplete or invalid.
 - **Truthful interaction** — focus, upstream/downstream reach, exact routes, role comparison, and stories reuse authored nodes and relationships instead of inventing topology or claiming runtime impact.
-- **Source evidence** — the accessible label of a source-backed node includes the source count. Focus the node to see Git-verified paths and pinned line ranges in Passport.
+- **Source evidence** — the accessible label of a source-backed node includes the source count. Focus the node to see Git-verified paths and any pinned line ranges in Passport.
 - **Portable by default** — the result is one HTML file; full-diagram exports omit temporary controls and selections.
 
 Archify is not a general-purpose drawing editor or a Mermaid theme. It turns technical intent into a communication artifact.
@@ -495,7 +495,7 @@ Omit `meta.animation`. The Viewer starts in Still unless the reader has saved a 
 
 ## Explore and share the output
 
-Set `meta.visual_preset` for the initial style or press `S` to cycle through **8 visual presets**. Choose `classic` (default), `signal-flow`, `blueprint` or `editorial`, or try a hand-drawn or illustrated style with `sketch`, `pastel`, `playbook` or `notebook`. Architecture, Workflow, Sequence, Dataflow and Lifecycle also support **50 semantic icons**.
+Set `meta.visual_preset` for the initial style or press `S` to cycle through **8 visual presets**. Choose `classic` (default), `signal-flow`, `blueprint` or `editorial`, or try a hand-drawn or illustrated style with `sketch`, `pastel`, `playbook` or `notebook`. Architecture, Workflow, Sequence, Dataflow and Lifecycle also support **49 visible semantic icons** (plus `none`).
 
 For a quick adjustment in standalone HTML, press **Shift+E** to enter optional [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit). Edit text and styling or move nodes. Sequence, Timeline and Waterfall keep positions locked. **Done** keeps changes in the current session. Reopening shows the original, so copy or download the JSON patch to reapply it later. The source stays unchanged.
 

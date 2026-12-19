@@ -439,7 +439,7 @@ Architecture 示例：[`Web App`](examples/web-app.html) · [`Archify Pipeline`]
 - **失败也有结构化修复回执** —— `validate --json` 和 `deliver --json` 会返回稳定规则码、准确对象、测量证据和真正支持的修复旋钮，不再让 Agent 从 Node 堆栈或自由文本里猜。
 - **保留最后好图的实时预览** —— 可选桌面循环只监听一个 JSON；只有最新候选通过全部门禁才刷新，半写入或无效保存时继续显示上一份验证成品。
 - **交互不编造拓扑** —— 聚焦、上下游可达范围、精确路径、角色对比和故事都复用作者定义的节点与关系，也不把图上可达误报成真实运行时影响。
-- **源码证据** —— 有源码证据的节点会在无障碍标签中标明引用数。聚焦节点即可在 Passport 中查看经 Git 校验、固定到具体提交的文件路径和行号。
+- **源码证据** —— 有源码证据的节点会在无障碍标签中标明引用数。聚焦节点即可在 Passport 中查看经 Git 校验、固定到具体提交的文件路径及可用行号范围。
 - **结果默认便携** —— 一个 HTML 文件即可分享，整图导出会去掉临时控件和选中状态。
 
 Archify 不是通用绘图编辑器，也不是 Mermaid 主题；它负责把技术意图变成可交流的成品。
@@ -496,7 +496,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 
 ## 探索与分享
 
-可用 `meta.visual_preset` 设置初始样式，按 `S` 可切换 **8 种视觉预设**，包括 `classic`（默认）、`signal-flow`、`blueprint`、`editorial`，以及 `sketch`、`pastel`、`playbook`、`notebook` 四种手绘或插画风格。架构图、工作流、时序图、数据流和生命周期图还可选用 **50 个语义图标**。
+可用 `meta.visual_preset` 设置初始样式，按 `S` 可切换 **8 种视觉预设**，包括 `classic`（默认）、`signal-flow`、`blueprint`、`editorial`，以及 `sketch`、`pastel`、`playbook`、`notebook` 四种手绘或插画风格。架构图、工作流、时序图、数据流和生命周期图还可选用 **49 个可见语义图标**（另支持 `none` 隐藏图标）。
 
 用浏览器单独打开 HTML，按 **Shift+E** 可开启 [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit)，微调文字、样式和节点位置。时序图（Sequence）、时间线（Timeline）和瀑布图（Waterfall）锁定节点位置。点「完成」后改动保留在当前页面，重新打开时仍显示原图。复制或下载 JSON 补丁即可日后重新应用，源文件保持不变。
 

@@ -21,7 +21,7 @@ Agent 会在极短时间内帮你选定最贴合问题的结构——覆盖**十
 | 创作门槛与速度 | Agent 自然语言快速直出 | 需手写并调试语法 | 自由画布手绘（可接 AI / MCP） | 需手写较重 DSL |
 | 覆盖题材范围 | 生活/科普/规划/代码均可 | 文档内嵌小流程 | 白板手绘头脑风暴 | 偏工程与 UML 建模 |
 | 图型与表达形式 | 10 种图型 + 8 套 SVG 预设（4 套手绘）+ 4 风格 Explainer | 常规语法图 | 自由画布 | 丰富 UML / 架构图 |
-| 排版与校验 | 50 个语义图标、中文自动换行、自动布局、确定性路由和浏览器检查 | 节点多易连线交叉 | 取决于手工或画布微调 | 自动静态排版 |
+| 排版与校验 | 49 个可见语义图标（含 `none` 共 50 个枚举值）、中文自动换行、自动布局、确定性路由和浏览器检查 | 节点多易连线交叉 | 取决于手工或画布微调 | 自动静态排版 |
 | 阅读交互体验 | 聚焦/链路高亮/Direct Edit/图文同步/多格式导出/10 套查看器语言 | 多为静态 SVG | 导出后为静态图 | 多为静态图 |
 | 一页式解答能力 | 结论+图+表+步骤+溯源并排 | 不支持 | 不支持 | 不支持 |
 | 交付与扩展性 | 独立 HTML、`archify-action` CI、`.excalidraw`/`.pptx` | 依赖宿主 Markdown | 云端/画布文件 | 本地 CLI 或 CI 导出静态图 |
@@ -61,7 +61,7 @@ PlantUML 和 D2 都能在本地或 CI 静态出图。[D2 本地 CLI](https://www
 - **选 draw.io（diagrams.net）或 ProcessOn**：需要完整自由 GUI 画布反复拖拽并长期维护 `.drawio` 文件，选 draw.io（搭配 [drawio-skill](https://github.com/Agents365-ai/drawio-skill) 可在源数据刷新时保留人工排版）。要用 AI 生成流程图，再在中文模板工作区在线协作，选 ProcessOn。需要从真实代码或草稿交付离线可追踪、支持 **Direct Edit** 局部微调与源码核对的 HTML，选 **Archify**（例如[结账队列 Demo PR](https://github.com/tt-a1i/pr-lens-demo/pull/5)），配合随仓库发布的 **`archify-action`**（目前内置 `ts|py|java|kotlin`，注意不存在名为 `archify-pr-action` 的 Action）实现 CI 漂移检查。
 - **选 Excalidraw（含 Excalidraw MCP）**：适合团队和 Agent 持续在同一块多人实时共享白板上共创；若只需手绘质感或导出可编辑 `.excalidraw` 文件，Archify v3.4.0 已内置 4 套手绘 SVG 预设（`sketch`、`pastel`、`playbook`、`notebook`）与 `archify export-excalidraw`（CLI & 查看器）。
 - **选 PlantUML、D2 或 LikeC4**：团队已将纯文本图表接入 CI 流水线（D2 v0.9.0+ 已开源内置 TALA），或维护专门的 C4 Architecture-as-Code 模型。
-- **选 [Diagram Design](https://github.com/cathrynlavery/diagram-design)、[Fireworks Tech Graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph) 或 Graphify**：需要 50+ 模板的品牌编辑级图稿选 Diagram Design（Archify 亦已补齐 `editorial` + 4 套手绘预设与 Direction 1 卡片 / Stripe-Linear 连接线 / 50 个语义图标（v3.4.0 新增 28 个）/ Tree Style V2）；需要风格化技术 SVG/校验循环 GIF 及 Draw.io/Excalidraw 互换选 Fireworks Tech Graph；需要持久化可查询 AST 知识图谱以压缩 Agent 跨会话上下文选 Graphify。
+- **选 [Diagram Design](https://github.com/cathrynlavery/diagram-design)、[Fireworks Tech Graph](https://github.com/yizhiyanhua-ai/fireworks-tech-graph) 或 Graphify**：需要 50+ 模板的品牌编辑级图稿选 Diagram Design（Archify 亦已补齐 `editorial` + 4 套手绘预设与 Direction 1 卡片 / Stripe-Linear 连接线 / 49 个可见语义图标（v3.4.0 新增 28 个，另含 `none`）/ Tree Style V2）；需要风格化技术 SVG/校验循环 GIF 及 Draw.io/Excalidraw 互换选 Fireworks Tech Graph；需要持久化可查询 AST 知识图谱以压缩 Agent 跨会话上下文选 Graphify。
 - **选 BI 或可观测性工具**：需要监控实时在线指标、告警大盘或实时链路采样；Archify 交付的是创作好的静态 HTML 成品，而非监控后端。
 
 ### 同一套订单系统，谁来处理支付失败？

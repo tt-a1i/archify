@@ -246,8 +246,10 @@ Inline diagrams inherit the page locale unless they set their own. The Explainer
 
 `@meta feedback_links=false` hides the feedback and GitHub star links in
 the footer. They are visible by default. When pinning a repository, pair
-`repo_url` with `repo_revision`. Optional `repo_provider` accepts `github`,
-`gitee` or `gitlab`. Set `repo_link_mode` to `web` or `local-only`.
+`repo_url` with `repo_revision` in the same `@meta` directive, and include
+optional `repo_provider` (`github`, `gitee` or `gitlab`) and `repo_link_mode`
+(`web` or `local-only`) in that same directive; a separate `@meta` directive
+without `repo_url` or `repo_revision` is ignored and link mode defaults to `web`.
 
 Plain paragraphs, flat lists and Markdown tables need no directive. A table's first header cell labels the row column; comparison cells may end with `{good:Label}`, `{caution:Label}` or `{bad:Label}`, and row labels with `{#row-id}`. Mark only the cells that decide the comparison, usually one or two per row; a badge in every cell reads as noise.
 
@@ -264,7 +266,7 @@ A plain fence (```` ```bash title="Run the tests" ````) is a literal snippet wit
 @code source=router language=js
 ```
 
-Pass `--repo-root /path/to/repository` for code excerpts. With it, every cited repository source with a line range also shows its pinned lines when the reader hovers the citation; a source that cannot be verified stays a plain reference. The tool resolves origin and HEAD, or accepts `@meta repo_url=... repo_revision=<full-commit>`. A repository `@source` can specify `revision=<40-hex-commit>`. For a verified excerpt it must match the document pin. The commit, path and line range must exist. Working-tree edits cannot replace committed bytes.
+Pass `--repo-root /path/to/repository` for code excerpts. With it, every cited repository source with a line range also shows its pinned lines when the reader hovers the citation; a source that cannot be verified stays a plain reference. The tool resolves origin and HEAD, or accepts `@meta repo_url=... repo_revision=<full-commit>`. A repository `@source` can specify `revision=<40-hex-commit>`. Omit per-source `revision` or match the document pin: explicit `@code` rejects a mismatch under both quality profiles; for ordinary citations, `showcase` keeps a plain reference without an excerpt while `--quality standard` can still load the document pin's excerpt, so a standard-quality excerpt does not verify a different cited revision. The commit, path and line range must exist. Working-tree edits cannot replace committed bytes.
 
 `[5 ms](typical:Description of the value)` becomes a static footnote, including in print.
 

@@ -204,7 +204,7 @@ One focused node opens one compact proof surface containing stable ID, authored 
 ### Verified sources
 
 A node's accessible label includes the number of verified sources. Focus
-opens the paths and pinned line ranges in Passport. Source counts add
+opens the verified paths and any pinned line ranges in Passport. Source counts add
 no canvas marks or tab stops.
 
 ### Direct Edit
@@ -217,8 +217,8 @@ patch lets the reader reapply changes without modifying the authored source.
 
 ### Semantic icons and brand marks
 
-Architecture, Workflow, Sequence, Dataflow and Lifecycle support 50 semantic
-icons. An authored `brand` adds a separate identity badge to the upper-right
+Architecture, Workflow, Sequence, Dataflow and Lifecycle support 49 visible
+semantic icons (plus `none` to hide the icon). An authored `brand` adds a separate identity badge to the upper-right
 of the node. Built-in vectors and captured, digest-pinned site icons sit on a
 neutral plate. Their color stays inside the plate and the semantic icon remains
 visible. SVG and raster exports retain brand marks. Offline `.excalidraw`

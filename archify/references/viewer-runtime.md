@@ -10,7 +10,7 @@ Read this only when the user asks for a reader-facing capability. Ordinary gener
 - Intent Trace previews a fine-pointer or keyboard target before committed focus.
 - Node Finder searches labels and stable IDs.
 - Semantic Passport opens on focus, shows authored upstream/downstream facts, supports a copyable deep link, has an explicit close action, closes on true outside activation and Escape, and never enters canonical export.
-- For a source-backed node, the accessible label includes the source count. Focus the node to read paths and pinned lines in Passport. No canvas badge is required.
+- For a source-backed node, the accessible label includes the source count. Focus the node to read verified paths and any pinned line ranges in Passport. No canvas badge is required.
 - Semantic Radar mirrors the visible viewport and authored graph without becoming a second source of truth.
 - Direct Relationship Pin makes a unique compiled relationship operable while preserving the authored line and stable relationship identity. It must fail closed on conflicting source/target/label/ID metadata.
 - Route Probe resolves exactly two endpoints over authored directed relationships. It never infers a route from geometry.
@@ -36,7 +36,7 @@ Press **S** to cycle through eight visual presets. The first four are
 `classic` (default), `signal-flow`, `blueprint` and `editorial`. The four
 hand-drawn or illustrated choices are `sketch`, `pastel`, `playbook` and
 `notebook`. Set the initial choice with `meta.visual_preset`. Architecture,
-Workflow, Sequence, Dataflow and Lifecycle also support 50 semantic icons,
+Workflow, Sequence, Dataflow and Lifecycle also support 49 visible semantic icons (plus `none`),
 independent of the preset and brand marks.
 
 In a standalone Viewer, choose **Edit** or press **Shift+E** for optional

@@ -268,9 +268,9 @@ node bin/archify.mjs validate workflow examples/agent-tool-call.workflow.json --
 
 ## 결과 탐색과 공유
 
-`S` 키로 **8가지 시각 프리셋**을 전환합니다. `classic`(기본값), `signal-flow`, `blueprint`, `editorial` 외에 손그림과 일러스트 느낌의 `sketch`, `pastel`, `playbook`, `notebook`이 있습니다. 아키텍처, 워크플로, 시퀀스, 데이터 흐름, 수명 주기 다이어그램에서는 **50개의 의미 아이콘**도 사용할 수 있습니다. 저장된 Live 설정이 없으면 Still 모드로 시작합니다.
+`S` 키로 **8가지 시각 프리셋**을 전환합니다. `classic`(기본값), `signal-flow`, `blueprint`, `editorial` 외에 손그림과 일러스트 느낌의 `sketch`, `pastel`, `playbook`, `notebook`이 있습니다. 아키텍처, 워크플로, 시퀀스, 데이터 흐름, 수명 주기 다이어그램에서는 **49개의 표시용 의미 아이콘**(숨김용 `none` 포함 총 50개 값)도 사용할 수 있습니다. 저장된 Live 설정이 없으면 Still 모드로 시작합니다.
 
-소스 근거가 있는 노드의 접근성 레이블에는 참조 개수가 표시됩니다. 노드에 포커스를 맞추면 Passport에서 Git으로 검증한 파일 경로와 해당 커밋의 줄 범위를 확인할 수 있습니다.
+소스 근거가 있는 노드의 접근성 레이블에는 참조 개수가 표시됩니다. 노드에 포커스를 맞추면 Passport에서 Git으로 검증한 파일 경로와 지정된 경우 해당 커밋의 줄 범위를 확인할 수 있습니다.
 
 HTML을 단독으로 열고 **Shift+E**를 누르면 [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit)로 텍스트, 스타일, 노드 위치를 조정할 수 있습니다. Sequence, Timeline, Waterfall은 위치가 고정됩니다. **Done**을 누르면 변경 사항이 현재 페이지에 남습니다. 원본 파일은 바뀌지 않아 다시 열면 원래 그림이 표시됩니다. 나중에 다시 적용하려면 JSON 패치를 복사하거나 다운로드하세요.
 
