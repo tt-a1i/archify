@@ -33,6 +33,14 @@ const finalizeSection = delivery.match(/For the ordinary agent handoff path[\s\S
 const browserSection = delivery.match(/## Automated browser evidence[\s\S]*?## Optional capture evidence/)?.[0] ?? '';
 const perceptualReviewSection = delivery.match(/## Perceptual review[\s\S]*?## Handoff receipt/)?.[0] ?? '';
 
+test('candidate repair preserves the declared quality profile when rerunning finalize', () => {
+  const repair = delivery.match(/## Failed finalize and candidate repair\b([\s\S]*?)(?=\n## |$)/)?.[1] ?? '';
+  const rerun = repair.split(/\n\s*\n/).find(paragraph => /rerun the complete `finalize`/.test(paragraph)) ?? '';
+  assert.match(rerun, /same effective quality/);
+  assert.match(rerun, /`--quality standard` for standard[\s\S]*`--quality showcase` for showcase/);
+  assert.match(rerun, /Keep `meta\.quality_profile` aligned with that choice/);
+});
+
 test('ordinary handoff uses one deterministic finalizer without image capability', () => {
   const handoffStart = skill.indexOf('## Existing candidate handoff');
   const authoringStart = skill.indexOf('## Native diagram authoring');
