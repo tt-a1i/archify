@@ -111,19 +111,30 @@ node <archify-pr-root>/bin/archify-pr.mjs pr attach <gitlab-mr-url> --manifest <
 CI 自动检查请引用仓库内置的 **`archify-action`**（`integrations/github-action/action.yml`；注意**不存在**名为 `archify-pr-action` 的 Action）：
 
 ```yaml
-- uses: tt-a1i/archify/integrations/github-action@main
+permissions:
+  contents: read
+  pull-requests: write    # 维护黏性 PR 评论必需
+
+# ... 放在 job steps 中（actions/checkout 需设 fetch-depth: 0）：
+- id: archify
+  uses: tt-a1i/archify/integrations/github-action@main
   with:
     mode: auto              # auto、compare 或 code-analysis
+    analysis-path: .        # auto 模式下启用源码分析（也可缩小到 src）
     language: ts            # 当前内置：ts、py、java 或 kotlin
     preset: classic         # 支持全部 8 套 SVG 预设
     theme: both             # light、dark 或 both
     fail-on-drift: 'true'   # 遇到回归、新增告警或未声明依赖时失败
     comment-pr: 'true'      # 按 comment-id 维护黏性 PR 评论
     comment-id: architecture
+    github-token: ${{ github.token }} # 留空则为 dry run，不会发布评论
     # preview-base-url: https://your-hosted-previews.example/archify/
 ```
 
-注意：黏性评论中的**内联 SVG 预览图**需要把生成的 SVG 托管到公开 HTTPS 目录并配置 `preview-base-url`。当前 `archify-action` 内置 `ts`、`py`、`java` 与 `kotlin`；Go、Rust 与 C/C++ 请在本地运行 `code-analysis prepare`。
+[`integrations/github-action/README.md`](https://github.com/tt-a1i/archify/blob/main/integrations/github-action/README.md) 中有两个关键契约细节需要注意：
+
+- **源码防漂移必须设置 `analysis-path`：** 在 `mode: auto` 且未配置 `analysis-path` 时，仅修改源码（未改动受跟踪 `*.architecture.json`）的 PR 会输出 `drift-status=skipped` 并以退出码 `0` 通过，即使开启了 `fail-on-drift: 'true'` 也不会阻断。若将其作为必需门禁，请区分 `skipped` 与 `clean`。
+- **黏性评论需要 Token 与权限：** 仅写 `comment-pr: 'true'` 只会执行 dry run（不发评论）。必须同时传入 `github-token: ${{ github.token }}` 并授予 `permissions: pull-requests: write`。黏性评论中的**内联 SVG 预览图**还需要把生成的 SVG 托管到公开 HTTPS 目录并配置 `preview-base-url`。当前 `archify-action` 内置 `ts`、`py`、`java` 与 `kotlin`；Go、Rust 与 C/C++ 请在本地运行 `code-analysis prepare`。
 
 <span id="troubleshooting" class="section-anchor" aria-hidden="true"></span>
 

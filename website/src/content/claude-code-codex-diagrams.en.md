@@ -111,19 +111,30 @@ Remove `--dry-run` only after reviewing the preview target and confirming whethe
 For automated checks on GitHub Actions, use the shipped **`archify-action`** at `integrations/github-action/action.yml` (there is **no** Action named `archify-pr-action`):
 
 ```yaml
-- uses: tt-a1i/archify/integrations/github-action@main
+permissions:
+  contents: read
+  pull-requests: write    # required for sticky PR comments
+
+# ... inside your job steps (after actions/checkout with fetch-depth: 0):
+- id: archify
+  uses: tt-a1i/archify/integrations/github-action@main
   with:
     mode: auto              # auto, compare, or code-analysis
+    analysis-path: .        # enables source checks in auto mode (or narrow to src)
     language: ts            # bundled: ts, py, java, or kotlin
     preset: classic         # any of the 8 SVG presets
     theme: both             # light, dark, or both
     fail-on-drift: 'true'   # fail on regressions, new warnings, or undeclared deps
     comment-pr: 'true'      # sticky PR comment using comment-id
     comment-id: architecture
+    github-token: ${{ github.token }} # omit for a dry run (no comment posted)
     # preview-base-url: https://your-hosted-previews.example/archify/
 ```
 
-Note that inline PR image previews inside the sticky comment require hosting the generated SVGs and setting `preview-base-url`. When `language` is `ts`, `py`, `java`, or `kotlin`, `archify-action` runs directly inside GitHub Actions; for Go, Rust, or C/C++, run local `code-analysis prepare` instead.
+Two important contract details from [`integrations/github-action/README.md`](https://github.com/tt-a1i/archify/blob/main/integrations/github-action/README.md):
+
+- **Set `analysis-path` for source drift checks:** In `mode: auto` without `analysis-path`, a PR that only edits source files (and no tracked `*.architecture.json`) produces `drift-status=skipped` and exits `0` even when `fail-on-drift: 'true'`. Treat `skipped` separately from `clean` if this job is a required branch check.
+- **Sticky comments need a token and permission:** `comment-pr: 'true'` alone performs a dry run (`commentTarget` returns `null`). Supply `github-token: ${{ github.token }}` together with `permissions: pull-requests: write`. Inline PR image previews inside the sticky comment also require hosting the generated SVGs and setting `preview-base-url`. When `language` is `ts`, `py`, `java`, or `kotlin`, `archify-action` runs directly inside GitHub Actions; for Go, Rust, or C/C++, run local `code-analysis prepare` instead.
 
 <span id="troubleshooting" class="section-anchor" aria-hidden="true"></span>
 
