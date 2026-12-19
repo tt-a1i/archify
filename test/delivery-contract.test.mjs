@@ -62,6 +62,18 @@ test('directory lock recovery preserves the journal, provenance and artifact', (
   assert.match(finalizeSection, /do not remove an artifact, current provenance, or pending journal/i);
 });
 
+test('candidate repair preserves the declared quality profile when rerunning finalize', () => {
+  const repair = delivery.split(/^## /m).find(block => block.split('\n', 1)[0].trim() === 'Failed finalize and candidate repair') ?? '';
+  const rerun = (repair
+    .split(/(?:\r?\n\s*\r?\n|\r?\n(?=\d+\.\s))/)
+    .find(item => /rerun the complete `finalize`/i.test(item)) ?? '')
+    .replace(/\s+/g, ' ');
+  assert.match(rerun, /same effective quality/i);
+  assert.match(rerun, /`--quality standard`[\s\S]*`--quality showcase`/);
+  assert.match(rerun, /`meta\.quality_profile`/);
+  assert.doesNotMatch(rerun, /rerun the complete `finalize`[^.]*`--quality showcase`/i);
+});
+
 test('ordinary handoff uses one deterministic finalizer without image capability', () => {
   const handoffStart = skill.indexOf('## Existing candidate handoff');
   const authoringStart = skill.indexOf('## Native diagram authoring');
