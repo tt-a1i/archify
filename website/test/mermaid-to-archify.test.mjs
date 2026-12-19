@@ -340,3 +340,147 @@ test('flowchart RL propagates bumped slots across parallel starts and bounds DP 
   assert.equal(detour.ok, true);
   assert.deepEqual(detour.diagram.mainPath, ['S1', 'S2', 'S3', 'S4']);
 });
+
+test('flowchart supports compact labeled arrows, asymmetric &, bidirectional <--> and warns on subgraph edges', () => {
+  const compact = parseMermaidToArchify('flowchart LR\n  A-- Retry --> B');
+  assert.equal(compact.ok, true);
+  assert.equal(compact.stats.nodes, 2);
+  assert.ok(compact.diagram.edges.some((e) => e.from === 'A' && e.to === 'B' && e.label === 'Retry'));
+
+  const asym = parseMermaidToArchify('flowchart LR\n  A>Sales & Support] --> B');
+  assert.equal(asym.ok, true);
+  assert.equal(asym.stats.nodes, 2);
+  assert.equal(asym.diagram.nodes.find((n) => n.id === 'A')?.label, 'Sales & Support');
+
+  const bidi = parseMermaidToArchify('flowchart LR\n  A <--> B');
+  assert.equal(bidi.ok, true);
+  assert.ok(bidi.diagram.edges.some((e) => e.from === 'A' && e.to === 'B'));
+  assert.ok(bidi.diagram.edges.some((e) => e.from === 'B' && e.to === 'A'));
+
+  const sgRef = parseMermaidToArchify('flowchart LR\n  subgraph Core\n    A --> B\n  end\n  Client --> Core');
+  assert.equal(sgRef.ok, true);
+  assert.ok(sgRef.warnings.some((w) => w.includes('subgraph "Core"')));
+});
+
+test('sequenceDiagram meets 480px minimum height and staggers nested block headers', () => {
+  const shortSeq = parseMermaidToArchify('sequenceDiagram\n  A->>B: ping');
+  assert.equal(shortSeq.ok, true);
+  assert.ok(shortSeq.diagram.meta.viewBox[1] >= 480);
+
+  const nested = parseMermaidToArchify(`sequenceDiagram
+    alt outer
+      loop inner
+        A->>B: tick
+      end
+    end`);
+  assert.equal(nested.ok, true);
+  assert.equal(nested.diagram.segments.length, 2);
+  assert.ok(Math.abs(nested.diagram.segments[0].from - nested.diagram.segments[1].from) >= 24);
+  const nestedSvg = renderSequence(nested.diagram, { discoverFixes: false, template: '', qualityProfile: 'standard' });
+  assert.match(nestedSvg, /<svg\b/);
+});
+
+test('flowchart ignores dashes inside asymmetric labels and starts cycle DFS from roots', () => {
+  const asymDash = parseMermaidToArchify('flowchart LR\n  A>Sales-- Support] & B --> C');
+  assert.equal(asymDash.ok, true);
+  assert.equal(asymDash.stats.nodes, 3);
+  assert.equal(asymDash.diagram.nodes.find((n) => n.id === 'A')?.label, 'Sales-- Support');
+  assert.ok(asymDash.diagram.edges.some((e) => e.from === 'B' && e.to === 'C'));
+
+  const bidi = parseMermaidToArchify('flowchart LR\n  B\n  Start --> A <--> B --> End');
+  assert.equal(bidi.ok, true);
+  assert.deepEqual(bidi.diagram.mainPath, ['Start', 'A', 'B', 'End']);
+});
+
+test('flowchart preserves quoted arrow text, unclamped propagated ranks, and truncation warnings', () => {
+  const quoted = parseMermaidToArchify('flowchart LR\n  A -- "ready --> sent" --> B');
+  assert.equal(quoted.ok, true);
+  assert.equal(quoted.stats.nodes, 2);
+  assert.ok(quoted.diagram.edges.some((e) => e.from === 'A' && e.to === 'B' && e.label === 'ready --> sent'));
+
+  const chain = ['flowchart LR', '  subgraph One'];
+  for (let i = 0; i < 10; i += 1) chain.push(`    N${i}`);
+  chain.push('  end', '  subgraph Two', '    N9 --> N10', '  end');
+  const unclamped = parseMermaidToArchify(chain.join('\n'));
+  assert.equal(unclamped.ok, true);
+  const n9 = unclamped.diagram.nodes.find((n) => n.id === 'N9');
+  const n10 = unclamped.diagram.nodes.find((n) => n.id === 'N10');
+  assert.ok(n10.col > n9.col, `expected N10.col (${n10.col}) > N9.col (${n9.col})`);
+
+  const longSeq = parseMermaidToArchify(`sequenceDiagram\n  A->>B: ${'x'.repeat(50)}`);
+  assert.equal(longSeq.ok, true);
+  assert.ok(longSeq.warnings.some((w) => w.includes('shortened')));
+});
+
+test('flowchart handles contractions across chained links and stays linear on quoted undirected chains', () => {
+  const contractions = parseMermaidToArchify("flowchart LR\n  A -- don't retry --> B -- can't skip --> C");
+  assert.equal(contractions.ok, true);
+  assert.equal(contractions.stats.nodes, 3);
+  assert.equal(contractions.stats.edges, 2);
+  assert.equal(contractions.diagram.edges[0].label, "don't retry");
+  assert.equal(contractions.diagram.edges[1].label, "can't skip");
+
+  const chainParts = ['N0'];
+  for (let i = 1; i <= 40; i += 1) chainParts.push(`-- "label ${i}" --- N${i}`);
+  const start = Date.now();
+  const res = parseMermaidToArchify(`flowchart LR\n  ${chainParts.join(' ')}`);
+  const elapsed = Date.now() - start;
+  assert.equal(res.ok, true);
+  assert.ok(elapsed < 200, `quoted undirected chain took ${elapsed}ms`);
+});
+
+test('flowchart preserves literal apostrophes across chains and isolates synthetic <--> reverse edges', () => {
+  const apostrophe = parseMermaidToArchify("flowchart LR\n  A -- '24 report --> B -- '25' --> C");
+  assert.equal(apostrophe.ok, true);
+  assert.equal(apostrophe.stats.nodes, 3);
+  assert.equal(apostrophe.stats.edges, 2);
+  assert.equal(apostrophe.diagram.edges[0].label, "'24 report");
+  assert.equal(apostrophe.diagram.edges[1].label, '25');
+
+  const downstreamNodeApostrophe = parseMermaidToArchify("flowchart LR\n  A -- '24 report --> B[Customers' reports] --> C");
+  assert.equal(downstreamNodeApostrophe.ok, true);
+  assert.equal(downstreamNodeApostrophe.stats.nodes, 3);
+  assert.equal(downstreamNodeApostrophe.stats.edges, 2);
+  assert.equal(downstreamNodeApostrophe.diagram.edges[0].from, 'A');
+  assert.equal(downstreamNodeApostrophe.diagram.edges[0].to, 'B');
+  assert.equal(downstreamNodeApostrophe.diagram.edges[0].label, "'24 report");
+  assert.equal(downstreamNodeApostrophe.diagram.edges[1].from, 'B');
+  assert.equal(downstreamNodeApostrophe.diagram.edges[1].to, 'C');
+
+  const downstreamPipeApostrophe = parseMermaidToArchify("flowchart LR\n  A -- '24 report --> B -->|customers' reports| C --> D");
+  assert.equal(downstreamPipeApostrophe.ok, true);
+  assert.equal(downstreamPipeApostrophe.stats.nodes, 4);
+  assert.equal(downstreamPipeApostrophe.stats.edges, 3);
+  assert.equal(downstreamPipeApostrophe.diagram.edges[0].to, 'B');
+  assert.equal(downstreamPipeApostrophe.diagram.edges[1].label, "customers' reports");
+  assert.equal(downstreamPipeApostrophe.diagram.edges[2].to, 'D');
+
+  const doubleQuotedArrow = parseMermaidToArchify('flowchart LR\n  A -- "ready --> sent" via API --> B');
+  assert.equal(doubleQuotedArrow.ok, true);
+  assert.equal(doubleQuotedArrow.stats.nodes, 2);
+  assert.equal(doubleQuotedArrow.stats.edges, 1);
+  assert.equal(doubleQuotedArrow.diagram.edges[0].label, '"ready --> sent" via API');
+
+  const doubleQuotedPipe = parseMermaidToArchify('flowchart LR\n  A -- "a|b" --> B');
+  assert.equal(doubleQuotedPipe.ok, true);
+  assert.equal(doubleQuotedPipe.stats.nodes, 2);
+  assert.equal(doubleQuotedPipe.diagram.edges[0].label, 'a|b');
+
+  const bidi = parseMermaidToArchify('flowchart LR\n  C\n  A --> B --> C\n  A <--> C');
+  assert.equal(bidi.ok, true);
+  assert.deepEqual(bidi.diagram.mainPath, ['A', 'B', 'C']);
+  const bc = bidi.diagram.edges.find((e) => e.from === 'B' && e.to === 'C');
+  assert.ok(bc);
+  assert.notEqual(bc.role, 'return');
+  assert.notEqual(bc.variant, 'dashed');
+  assert.ok(bidi.diagram.edges.some((e) => e.from === 'A' && e.to === 'C'));
+  assert.ok(bidi.diagram.edges.some((e) => e.from === 'C' && e.to === 'A'));
+  assert.equal(bidi.diagram.edges.every((e) => !('_isReverseEdge' in e)), true);
+
+  const rlBidi = parseMermaidToArchify('flowchart RL\n  A <--> B');
+  assert.equal(rlBidi.ok, true);
+  assert.equal(rlBidi.diagram.layout, undefined);
+  assert.ok(rlBidi.diagram.nodes.find((n) => n.id === 'A').col > rlBidi.diagram.nodes.find((n) => n.id === 'B').col);
+  assert.ok(rlBidi.diagram.edges.some((e) => e.from === 'A' && e.to === 'B'));
+  assert.ok(rlBidi.diagram.edges.some((e) => e.from === 'B' && e.to === 'A'));
+});
