@@ -10,6 +10,7 @@ import {
   CliExit,
   cliConsole,
   cliCwd,
+  cliEnv,
   fail,
   rejectCliArgument,
   reportArtifactArgumentFailure,
@@ -202,7 +203,7 @@ async function executeCommand(command, args) {
       if (unknown) fail(`Unknown mcp option "${unknown}".`);
       if (args.length) fail(usage());
       const { startMcpServer } = await import('../../mcp/server.mjs');
-      await startMcpServer({ cwd: cliCwd(), env: { ...process.env } });
+      await startMcpServer({ cwd: cliCwd(), env: { ...cliEnv() } });
       return;
     }
     default:

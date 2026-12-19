@@ -42,7 +42,7 @@ const CHOREO_ACTIONS = new Set(['validate', 'svg', 'stage', 'video', 'pptx']);
 const PPTX_USAGE = 'archify story pptx <story.json|choreography.json> <output.pptx> [--theme light|dark] [--preset name] [--repo-root path] [--json]\n'
   + '  archify story pptx <native.html> <brief.json|plan.json> <output.pptx> [options]\n'
   + 'A standalone Story needs diagram facts in the JSON or the .source.json file from story draft.';
-const VALUE_FLAGS = new Set(['--repo-root', '--theme', '--preset', '--quality', '--format', '--fps', '--start', '--seconds']);
+const VALUE_FLAGS = new Set(['--repo-root', '--base-dir', '--theme', '--preset', '--quality', '--format', '--fps', '--start', '--seconds']);
 
 function runGit(repoRoot, args) {
   return spawnSync('git', ['--no-replace-objects', '-C', repoRoot, ...args], {
@@ -206,7 +206,7 @@ function takeFlagValue(name, args, index) {
 
 function parseChoreographyArgs(args, action) {
   const options = {
-    json: false, still: false, repoRoot: undefined, theme: undefined, preset: undefined, quality: undefined,
+    json: false, still: false, repoRoot: undefined, baseDir: undefined, theme: undefined, preset: undefined, quality: undefined,
     format: undefined, fps: undefined, start: undefined, seconds: undefined, positional: [],
   };
   for (let i = 0; i < args.length; i += 1) {
@@ -219,6 +219,11 @@ function parseChoreographyArgs(args, action) {
     if (arg === '--repo-root') {
       if (options.repoRoot) throw new Error('--repo-root may only be specified once.');
       options.repoRoot = path.resolve(cliCwd(), takeFlagValue('--repo-root', args, i));
+      i += 1; continue;
+    }
+    if (arg === '--base-dir') {
+      if (options.baseDir) throw new Error('--base-dir may only be specified once.');
+      options.baseDir = path.resolve(cliCwd(), takeFlagValue('--base-dir', args, i));
       i += 1; continue;
     }
     if (arg === '--theme') { options.theme = takeFlagValue('--theme', args, i); i += 1; continue; }
@@ -431,14 +436,14 @@ async function prepareChoreographyBundle({
   };
 }
 
-function buildInputSpec(positional, action, repoRoot) {
+function buildInputSpec(positional, action, repoRoot, baseDirOverride) {
   if (positional.length === (action === 'validate' ? 2 : 3)) {
     const specPath = path.resolve(cliCwd(), positional[1]);
     const rawSpec = readJsonFile(specPath);
     return {
       mode: 'choreography',
       specPath,
-      baseDir: path.dirname(specPath),
+      baseDir: baseDirOverride || path.dirname(specPath),
       rawSpec,
       inputPaths: [specPath],
       singleHtml: null,
@@ -470,7 +475,7 @@ function buildInputSpec(positional, action, repoRoot) {
     return {
       mode: 'bridge',
       specPath: briefPath,
-      baseDir: path.dirname(briefPath),
+      baseDir: baseDirOverride || path.dirname(briefPath),
       rawSpec,
       inputPaths: [htmlPath, briefPath],
       singleHtml: { htmlPath, briefPath, canonical, facts, diagramType, repoRoot },
@@ -956,7 +961,7 @@ export async function commandStory(args) {
     [action] = opts.positional;
     inputForError = opts.positional[1] && path.resolve(cliCwd(), opts.positional[1]);
     briefForError = opts.positional.length >= 4 ? path.resolve(cliCwd(), opts.positional[2]) : undefined;
-    const spec = buildInputSpec(opts.positional, action, opts.repoRoot);
+    const spec = buildInputSpec(opts.positional, action, opts.repoRoot, opts.baseDir);
 
     if (action === 'validate') return await runStoryValidateCommand(spec, opts);
     if (action === 'svg') return await runStorySvgCommand(spec, opts);

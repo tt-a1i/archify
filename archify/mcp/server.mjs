@@ -1,11 +1,21 @@
 #!/usr/bin/env node
 
 import { execFile } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
+import {
+  captureAtomicOutput,
+  captureRegularFileBinding,
+  publishRegularFileBinding,
+  releaseRegularFileBinding,
+  removeOwnedRegularFile,
+} from '../renderers/shared/atomic-output.mjs';
 import { ALL_DIAGRAM_TYPES, NATIVE_DIAGRAM_TYPES } from '../renderers/shared/diagram-types.mjs';
+import { resolveOutputPath } from '../renderers/shared/output-path.mjs';
 import { BAKE_PRESETS, BAKE_THEMES } from '../renderers/shared/svg-bake.mjs';
 
 const moduleDir = path.dirname(fileURLToPath(import.meta.url));
@@ -181,7 +191,7 @@ export const TOOL_DEFINITIONS = [
   },
   {
     name: 'archify_code_analysis',
-    description: 'Run deterministic local static Code Analysis (ts/js/py/go/java/kotlin/rust/c/cpp) on a local repository directory path and return structured findings.',
+    description: 'Run deterministic local static Code Analysis (ts/py/go/java/kotlin/rust/c/cpp; ts covers both JS and TS) on a local repository directory path and return structured findings.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -402,7 +412,7 @@ function runArchifyCli(args, { cwd, env } = {}) {
       [cliPath, ...args],
       {
         cwd,
-        env: env ? { ...process.env, ...env } : process.env,
+        env: env ?? process.env,
         maxBuffer: DEFAULT_MAX_BUFFER,
         encoding: 'utf8',
         windowsHide: true,
@@ -458,6 +468,49 @@ function cliOutcomeToToolResult(result, { fallbackOk = {} } = {}) {
     status: result.status,
     error: result.stderr.trim() || result.error || (typeof parsed === 'string' ? parsed : `Archify CLI exited with status ${result.status}.`),
   }, { isError: true });
+}
+
+function publishStagedReceipt(stagedReceiptPath, requestedReceiptPath, inputPaths, cwd) {
+  const request = {
+    requestedOutput: requestedReceiptPath,
+    requiredExtension: '.json',
+    inputPaths,
+    cwd,
+  };
+  const { outputPath: safeReceiptPath } = resolveOutputPath(request);
+  fs.mkdirSync(path.dirname(safeReceiptPath), { recursive: true });
+  const capture = captureAtomicOutput(safeReceiptPath, { requestedEntryPolicy: 'regular-or-absent' });
+  if (capture.status !== 'captured') {
+    throw new ToolInputError(`Could not capture compare receipt output safely (${capture.reason?.code || capture.status}).`);
+  }
+  const bytes = fs.readFileSync(stagedReceiptPath);
+  const candidate = path.join(path.dirname(capture.commitPath), `.archify-mcp-receipt-${randomUUID()}.json`);
+  let binding;
+  let owned;
+  try {
+    fs.writeFileSync(candidate, bytes, { flag: 'wx', ...(capture.mode === null ? {} : { mode: capture.mode }) });
+    const stat = fs.lstatSync(candidate, { bigint: true });
+    owned = { device: stat.dev, inode: stat.ino };
+    if (capture.mode !== null) fs.chmodSync(candidate, capture.mode);
+    const staged = captureRegularFileBinding(candidate, {
+      expectedIdentity: owned,
+      expectedSha256: createHash('sha256').update(bytes).digest('hex'),
+      expectedBytes: bytes.length,
+    });
+    if (staged.status !== 'captured') {
+      throw new ToolInputError(`Could not bind compare receipt candidate (${staged.reason?.code || staged.status}).`);
+    }
+    binding = staged.binding;
+    resolveOutputPath(request);
+    const publication = publishRegularFileBinding(binding, candidate, capture.snapshot, { subject: 'compare-receipt' });
+    if (!['committed', 'committed-with-warning'].includes(publication.status)) {
+      throw new ToolInputError(`Could not publish compare receipt (${publication.reason?.code || publication.status}).`);
+    }
+    return safeReceiptPath;
+  } finally {
+    if (binding) releaseRegularFileBinding(binding);
+    if (owned) removeOwnedRegularFile(candidate, owned, { subject: 'compare-receipt' });
+  }
 }
 
 function appendCommonFlags(cliArgs, { quality, repoRoot }, cwd) {
@@ -659,6 +712,7 @@ const TOOL_HANDLERS = {
         cwd,
       });
       const cliArgs = ['story', 'pptx', ...(nativeHtmlPath ? [nativeHtmlPath] : []), storyFile, outputPath, '--json'];
+      if (args.story !== undefined) cliArgs.push('--base-dir', cwd);
       if (theme !== undefined) cliArgs.push('--theme', theme);
       if (preset !== undefined) cliArgs.push('--preset', preset);
       if (args.repoRoot !== undefined) cliArgs.push('--repo-root', resolvePath(args.repoRoot, 'repoRoot', cwd));
@@ -696,9 +750,21 @@ const TOOL_HANDLERS = {
         tempFilename: 'head.architecture.json',
         cwd,
       });
+      const receiptOnly = receiptPath !== undefined && outputPath === undefined;
+      if (receiptOnly) {
+        resolveOutputPath({
+          requestedOutput: receiptPath,
+          requiredExtension: '.json',
+          inputPaths: [baseFile, headFile],
+          cwd,
+        });
+      }
       const targetOutput = outputPath ?? path.join(tempDir, 'architecture-delta.html');
+      const stagedReceiptPath = receiptOnly ? path.join(tempDir, 'architecture-delta.receipt.json') : undefined;
       const cliArgs = ['compare', 'architecture', baseFile, headFile, targetOutput];
-      if (receiptPath !== undefined) {
+      if (receiptOnly) {
+        cliArgs.push('--receipt', stagedReceiptPath);
+      } else if (receiptPath !== undefined) {
         cliArgs.push('--receipt', receiptPath);
       } else if (outputPath === undefined) {
         cliArgs.push('--receipt', path.join(tempDir, 'architecture-delta.receipt.json'));
@@ -706,6 +772,20 @@ const TOOL_HANDLERS = {
       cliArgs.push('--json');
       appendCommonFlags(cliArgs, args, cwd);
       const result = await runArchifyCli(cliArgs, { cwd, env });
+      if (result.status === 0 && receiptOnly) {
+        const publishedReceipt = publishStagedReceipt(stagedReceiptPath, receiptPath, [baseFile, headFile], cwd);
+        const parsed = parseJsonOrText(result.stdout);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return toolResult({ ...parsed, receiptPath: publishedReceipt });
+        }
+        return toolResult({
+          ok: true,
+          command: 'compare',
+          type: 'architecture',
+          receiptPath: publishedReceipt,
+          ...(typeof parsed === 'string' ? { output: parsed } : {}),
+        });
+      }
       return cliOutcomeToToolResult(result, { fallbackOk: { command: 'compare', type: 'architecture' } });
     });
   },
@@ -736,7 +816,7 @@ export function createMcpServer({
   name = SERVER_NAME,
   version = SERVER_VERSION,
 } = {}) {
-  async function handleMessage(message) {
+  async function handleSingleMessage(message) {
     if (!isPlainObject(message) || message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
       return jsonRpcError(isPlainObject(message) ? message.id : null, -32600, 'Invalid Request');
     }
@@ -747,6 +827,10 @@ export function createMcpServer({
     // Notifications carry no id and must never receive a response.
     if (!hasId) {
       return null;
+    }
+
+    if (typeof id !== 'string' && !Number.isSafeInteger(id)) {
+      return jsonRpcError(null, -32600, 'Invalid Request');
     }
 
     switch (method) {
@@ -793,6 +877,18 @@ export function createMcpServer({
     }
   }
 
+  async function handleMessage(message) {
+    if (Array.isArray(message)) {
+      if (message.length === 0) {
+        return jsonRpcError(null, -32600, 'Invalid Request');
+      }
+      const replies = (await Promise.all(message.map((entry) => handleSingleMessage(entry))))
+        .filter((reply) => reply !== null);
+      return replies.length > 0 ? replies : null;
+    }
+    return handleSingleMessage(message);
+  }
+
   return { handleMessage };
 }
 
@@ -804,10 +900,12 @@ export function startMcpServer({
   env = process.env,
 } = {}) {
   const server = createMcpServer({ cwd, env });
+  const decoder = new StringDecoder('utf8');
   let buffer = '';
   let closed = false;
   let ended = false;
   let inFlight = 0;
+  let pendingWrites = 0;
   let resolveDone;
 
   const done = new Promise((resolve) => {
@@ -815,16 +913,27 @@ export function startMcpServer({
   });
 
   const maybeFinish = () => {
-    if ((ended || closed) && inFlight === 0) {
+    if ((ended || closed) && inFlight === 0 && pendingWrites === 0) {
       resolveDone();
     }
   };
 
   const writeMessage = (message) => {
     if (closed || !message) return;
+    pendingWrites += 1;
     try {
-      output.write(`${JSON.stringify(message)}\n`);
+      output.write(`${JSON.stringify(message)}\n`, (error) => {
+        pendingWrites -= 1;
+        if (error && !closed) {
+          closed = true;
+          if (error.code !== 'EPIPE') {
+            errorOutput.write(`archify-mcp write error: ${error?.message || error}\n`);
+          }
+        }
+        maybeFinish();
+      });
     } catch (error) {
+      pendingWrites -= 1;
       closed = true;
       errorOutput.write(`archify-mcp write error: ${error?.message || error}\n`);
       maybeFinish();
@@ -859,7 +968,7 @@ export function startMcpServer({
   };
 
   const onData = (chunk) => {
-    buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+    buffer += typeof chunk === 'string' ? chunk : decoder.write(chunk);
     let newlineIndex = buffer.indexOf('\n');
     while (newlineIndex !== -1) {
       const line = buffer.slice(0, newlineIndex);
@@ -871,6 +980,7 @@ export function startMcpServer({
 
   const onEnd = () => {
     ended = true;
+    buffer += decoder.end();
     if (buffer.trim()) {
       const remaining = buffer;
       buffer = '';

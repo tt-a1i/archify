@@ -40,13 +40,20 @@ function startStdioClient(cwd = repoRoot) {
       if (line) {
         rawLines.push(line);
         const msg = JSON.parse(line);
-        assert.equal(msg.jsonrpc, '2.0', `stdout line must be JSON-RPC 2.0: ${line}`);
-        if (Object.hasOwn(msg, 'id') && pending.has(msg.id)) {
-          const { resolve } = pending.get(msg.id);
-          pending.delete(msg.id);
-          resolve(msg);
-        } else {
+        if (Array.isArray(msg)) {
+          for (const entry of msg) {
+            assert.equal(entry.jsonrpc, '2.0', `batch entry must be JSON-RPC 2.0: ${line}`);
+          }
           unexpectedResponses.push(msg);
+        } else {
+          assert.equal(msg.jsonrpc, '2.0', `stdout line must be JSON-RPC 2.0: ${line}`);
+          if (Object.hasOwn(msg, 'id') && pending.has(msg.id)) {
+            const { resolve } = pending.get(msg.id);
+            pending.delete(msg.id);
+            resolve(msg);
+          } else {
+            unexpectedResponses.push(msg);
+          }
         }
       }
       newlineIndex = stdoutBuffer.indexOf('\n');
@@ -80,7 +87,7 @@ function startStdioClient(cwd = repoRoot) {
     child.stdin.end();
   });
 
-  return { child, request, notify, sendRaw, close };
+  return { child, request, notify, sendRaw, rawLines, close };
 }
 
 test('server.json matches the official MCP Registry 2025-12-11 schema contract', () => {
@@ -173,6 +180,18 @@ test('MCP server unit contract: protocol methods, validation errors, and tool sc
   const invalidReq = await server.handleMessage({ id: 5, method: 'ping' });
   assert.equal(invalidReq.error.code, -32600);
 
+  const invalidObjectId = await server.handleMessage({ jsonrpc: '2.0', id: { nested: true }, method: 'ping' });
+  assert.equal(invalidObjectId.id, null);
+  assert.equal(invalidObjectId.error.code, -32600);
+
+  const invalidFloatId = await server.handleMessage({ jsonrpc: '2.0', id: 1.5, method: 'ping' });
+  assert.equal(invalidFloatId.id, null);
+  assert.equal(invalidFloatId.error.code, -32600);
+
+  const invalidNullId = await server.handleMessage({ jsonrpc: '2.0', id: null, method: 'ping' });
+  assert.equal(invalidNullId.id, null);
+  assert.equal(invalidNullId.error.code, -32600);
+
   const unknownMethod = await server.handleMessage({ jsonrpc: '2.0', id: 6, method: 'resources/list' });
   assert.equal(unknownMethod.error.code, -32601);
 
@@ -218,6 +237,26 @@ test('MCP server unit contract: protocol methods, validation errors, and tool sc
     params: { name: 'archify_export_excalidraw', arguments: { diagram: {}, outputPath: '/tmp/out.excalidraw' } },
   });
   assert.equal(missingTypeExcalidraw.result.isError, true);
+
+  // JSON-RPC 2.0 batching (required by MCP 2025-03-26).
+  const batchMixed = await server.handleMessage([
+    { jsonrpc: '2.0', id: 'b1', method: 'ping' },
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    { jsonrpc: '2.0', id: 'b2', method: 'ping' },
+  ]);
+  assert.equal(Array.isArray(batchMixed), true);
+  assert.deepEqual(
+    batchMixed.map((entry) => entry.id),
+    ['b1', 'b2'],
+  );
+
+  const batchNotificationsOnly = await server.handleMessage([
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+  ]);
+  assert.equal(batchNotificationsOnly, null);
+
+  const batchEmpty = await server.handleMessage([]);
+  assert.equal(batchEmpty.error.code, -32600);
 });
 
 test('MCP stdio E2E: initialize -> tools/list -> all tools -> graceful errors -> clean EOF', async (t) => {
@@ -265,6 +304,45 @@ test('MCP stdio E2E: initialize -> tools/list -> all tools -> graceful errors ->
   });
   assert.equal(validateBad.result.isError, true);
   assert.equal(parseToolJson(validateBad.result).ok, false);
+
+  // Split a multibyte UTF-8 character across two stdin chunks and confirm lossless decoding.
+  const cafeDiagram = JSON.parse(fs.readFileSync(webAppPath, 'utf8'));
+  cafeDiagram.meta.title = 'Café Architecture';
+  const cafeHtml = path.join(scratch, 'cafe.html');
+  const cafePayload = Buffer.from(
+    `${JSON.stringify({
+      jsonrpc: '2.0',
+      id: 'café-1',
+      method: 'tools/call',
+      params: {
+        name: 'archify_render',
+        arguments: { type: 'architecture', diagram: cafeDiagram, outputPath: cafeHtml },
+      },
+    })}\n`,
+    'utf8',
+  );
+  const splitIndex = cafePayload.indexOf(Buffer.from([0xc3, 0xa9])) + 1;
+  assert.ok(splitIndex > 0, 'expected UTF-8 bytes for é in payload');
+  const cafeReplyPromise = new Promise((resolve) => {
+    const check = () => {
+      const idx = client.rawLines.findIndex((line) => line.includes('café-1'));
+      if (idx !== -1) {
+        resolve(JSON.parse(client.rawLines[idx]));
+        return;
+      }
+      setTimeout(check, 20);
+    };
+    check();
+  });
+  client.child.stdin.write(cafePayload.subarray(0, splitIndex));
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  client.child.stdin.write(cafePayload.subarray(splitIndex));
+  const cafeReply = await cafeReplyPromise;
+  assert.equal(cafeReply.id, 'café-1');
+  assert.ok(!cafeReply.result.isError, cafeReply.result.content[0].text);
+  const cafeOutput = fs.readFileSync(cafeHtml, 'utf8');
+  assert.ok(cafeOutput.includes('Café Architecture'), 'UTF-8 title must survive chunk split');
+  assert.equal(cafeOutput.includes('\uFFFD'), false, 'must not contain UTF-8 replacement character');
 
   // 2. archify_render (HTML + SVG)
   const renderedHtml = path.join(scratch, 'web-app.html');
@@ -319,6 +397,24 @@ test('MCP stdio E2E: initialize -> tools/list -> all tools -> graceful errors ->
   assert.equal(fs.existsSync(path.join(scratch, 'architecture-delta.html')), false, 'compare without outputPath must not pollute cwd');
   assert.equal(fs.existsSync(path.join(scratch, 'architecture-delta.receipt.json')), false, 'compare without receiptPath must not pollute cwd');
 
+  // Receipt-only compare writes only the requested receipt JSON and no HTML in cwd.
+  const receiptOnlyPath = path.join(scratch, 'delta-only.json');
+  const compareReceiptOnly = await client.request('tools/call', {
+    name: 'archify_compare',
+    arguments: {
+      basePath: path.join(examplesDir, 'checkout-platform.base.architecture.json'),
+      headPath: path.join(examplesDir, 'checkout-platform.head.architecture.json'),
+      receiptPath: 'delta-only.json',
+    },
+  });
+  assert.ok(!compareReceiptOnly.result.isError, compareReceiptOnly.result.content[0].text);
+  assert.equal(fs.existsSync(receiptOnlyPath), true, 'receipt-only compare must write requested receipt');
+  assert.equal(fs.existsSync(path.join(scratch, 'architecture-delta.html')), false, 'receipt-only compare must not leave HTML in cwd');
+  assert.equal(fs.existsSync(path.join(scratch, 'delta-only.html')), false, 'receipt-only compare must not create sibling HTML');
+  const receiptJson = JSON.parse(fs.readFileSync(receiptOnlyPath, 'utf8'));
+  assert.equal(receiptJson.ok, true);
+  assert.equal(receiptJson.command, 'compare');
+
   // 5. archify_code_analysis (tiny local TS repo)
   const sampleRepo = path.join(scratch, 'sample-repo');
   fs.mkdirSync(path.join(sampleRepo, 'src'), { recursive: true });
@@ -354,12 +450,58 @@ test('MCP stdio E2E: initialize -> tools/list -> all tools -> graceful errors ->
   assert.equal(pptxBytes[0], 0x50); // 'P'
   assert.equal(pptxBytes[1], 0x4b); // 'K'
 
+  // Inline Story referencing a relative view path in cwd resolves via --base-dir.
+  const inlinePptxPath = path.join(scratch, 'inline-deck.pptx');
+  const inlinePptxRes = await client.request('tools/call', {
+    name: 'archify_story_pptx',
+    arguments: {
+      story: {
+        schema_version: 1,
+        views: [{ id: 'arch', type: 'architecture', input: 'web-app.html' }],
+        steps: [{ view: 'arch', duration: 4, title: 'Inline Overview', body: 'Resolved from cwd.' }],
+      },
+      outputPath: inlinePptxPath,
+      theme: 'light',
+    },
+  });
+  assert.ok(!inlinePptxRes.result.isError, inlinePptxRes.result.content[0].text);
+  const inlinePptxBytes = fs.readFileSync(inlinePptxPath);
+  assert.equal(inlinePptxBytes[0], 0x50);
+  assert.equal(inlinePptxBytes[1], 0x4b);
+
+  // Send a JSON-RPC batch over stdio and confirm both request replies arrive in one array.
+  client.sendRaw(JSON.stringify([
+    { jsonrpc: '2.0', id: 'batch-1', method: 'ping' },
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    { jsonrpc: '2.0', id: 'batch-2', method: 'ping' },
+  ]));
+  // Wait for batch reply before closing stdin.
+  await new Promise((resolve, reject) => {
+    const deadline = Date.now() + 5000;
+    const check = () => {
+      if (client.rawLines.some((line) => line.startsWith('[') && line.includes('batch-2'))) {
+        resolve();
+        return;
+      }
+      if (Date.now() > deadline) {
+        reject(new Error('Timed out waiting for JSON-RPC batch reply'));
+        return;
+      }
+      setTimeout(check, 20);
+    };
+    check();
+  });
+
   const shutdown = await client.close();
   assert.equal(shutdown.code, 0, shutdown.stderr);
   assert.equal(shutdown.stderr, '', 'stderr must stay clean during normal MCP execution');
   assert.equal(shutdown.leftoverStdout, '');
-  // Only the parse error response (-32700, id: null) should appear without a pending request id.
-  assert.equal(shutdown.unexpectedResponses.length, 1);
-  assert.equal(shutdown.unexpectedResponses[0].id, null);
-  assert.equal(shutdown.unexpectedResponses[0].error.code, -32700);
+  // Unexpected responses: parse error (-32700), UTF-8 split reply (café-1), and JSON-RPC batch reply.
+  assert.equal(shutdown.unexpectedResponses.length, 3);
+  const parseErr = shutdown.unexpectedResponses.find((msg) => !Array.isArray(msg) && msg.id === null);
+  assert.ok(parseErr && parseErr.error.code === -32700);
+  const cafeSeen = shutdown.unexpectedResponses.find((msg) => !Array.isArray(msg) && msg.id === 'café-1');
+  assert.ok(cafeSeen && !cafeSeen.result.isError);
+  const batchReply = shutdown.unexpectedResponses.find((msg) => Array.isArray(msg));
+  assert.deepEqual(batchReply.map((msg) => msg.id), ['batch-1', 'batch-2']);
 });
