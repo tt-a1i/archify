@@ -131,6 +131,27 @@ export const PUBLISHED_CASES = [
     lang: 'en',
   },
   {
+    artifact: 'cases/fastapi-dependency-injection.architecture.html',
+    input: 'cases/fastapi-dependency-injection.architecture.json',
+    title: 'FastAPI: Dependency Injection, Exit Stacks & Request Pipeline',
+    description: "Explore FastAPI's three AsyncExitStacks, Depends() cache key, scope invariants, shielded yield cleanup, and Pydantic dump_json fast path at pinned commit 48f3584.",
+    lang: 'en',
+  },
+  {
+    artifact: 'cases/vllm-paged-attention-scheduler.architecture.html',
+    input: 'cases/vllm-paged-attention-scheduler.architecture.json',
+    title: 'vLLM v1: PagedAttention, Continuous Batching & Preemption',
+    description: "Explore vLLM v1's EngineCore step loop, continuous batching scheduler, recomputation preemption, prompt-1 prefix hit cap, and LIFO/FIFO BlockPool at pinned commit cde8b75.",
+    lang: 'en',
+  },
+  {
+    artifact: 'cases/ragflow-document-chunking-pipeline.architecture.html',
+    input: 'cases/ragflow-document-chunking-pipeline.architecture.json',
+    title: 'RAGFlow: Go Document Ingestion & Hybrid Retrieval Pipeline',
+    description: "Explore RAGFlow's Go canvas DSL templates, zero-copy storage refs, strategy chunking, conditional embedding, and ES/Infinity hybrid fusion at pinned commit 99b7142.",
+    lang: 'en',
+  },
+  {
     artifact: 'cases/explainer/tls-first-visit.html',
     input: 'cases/explainer/tls-first-visit.archify.md',
     title: 'What happens when a browser opens an HTTPS site for the first time?',

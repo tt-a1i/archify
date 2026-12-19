@@ -25,7 +25,10 @@ const relatedSlugs: Record<string, string[]> = {
   'n8n-task-runner-broker-sandbox': ['astron-agent-runtime', 'ollama-host-proxy-scheduler-runner'],
   'open-webui-tool-approval-monty-sandbox': ['browser-use-repl-guard', 'opencode-permission-policy-auth'],
   'gemini-cli-policy-trust-sandbox': ['codex-approval-guardian-sandbox', 'cline-plugin-hook-sandbox'],
-  'ollama-host-proxy-scheduler-runner': ['mcp-ts-sdk-http-auth-session', 'cobra-genman'],
+  'ollama-host-proxy-scheduler-runner': ['mcp-ts-sdk-http-auth-session', 'vllm-paged-attention-scheduler'],
+  'fastapi-dependency-injection': ['mcp-ts-sdk-http-auth-session', 'dify-plugin-sandbox'],
+  'vllm-paged-attention-scheduler': ['ollama-host-proxy-scheduler-runner', 'langgraph-pregel-interrupt-checkpoint'],
+  'ragflow-document-chunking-pipeline': ['dify-plugin-sandbox', 'fastapi-dependency-injection'],
 };
 const related = relatedSlugs[item.slug].map(slug => sourceCases.find(other => other.slug === slug)!);
 const sections = [
@@ -121,7 +124,7 @@ const sourceLabel = (source: { path: string; line: number; endLine?: number }) =
           <h2>{sections[7].label}</h2>
           <ul>
             {related.map(other => <li><a href={`${other.page}.html`}>{other[lang].question}</a></li>)}
-            <li><a href="cases.html">{zh ? '浏览全部 18 个架构与任务案例' : 'Browse all 18 architecture & task cases'}</a></li>
+            <li><a href="cases.html">{zh ? '浏览全部 21 个架构与任务案例' : 'Browse all 21 architecture & task cases'}</a></li>
             <li><a href="cases/mco-runtime.html">{zh ? 'MCO 运行时源码案例' : 'MCO runtime source-backed case'}</a></li>
             {item.slug === 'langgraph-pregel-interrupt-checkpoint' || item.slug === 'dify-plugin-sandbox'
               ? <li><a href="agent-diagrams.html#pr-diff">{zh ? '用变更图审查 PR' : 'Review a PR diff with a diagram'}</a></li>

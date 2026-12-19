@@ -1,0 +1,222 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "RAGFlow: Go Document Ingestion & Hybrid Retrieval Pipeline",
+    "subtitle": "infiniflow/ragflow @ 99b7142 · fixed-commit canvas DSL templates, chunking, embedding & ES/Infinity fusion",
+    "output": "docs/cases/ragflow-document-chunking-pipeline.architecture.html",
+    "visual_preset": "editorial",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/infiniflow/ragflow",
+      "revision": "99b71423cfb31fbd251592837c3c4bc8c7ff2cbb"
+    }
+  },
+  "components": [
+    {
+      "id": "template_registry",
+      "type": "frontend",
+      "label": "Pipeline DSL & Template Registry",
+      "sublabel": "embed template/*.json · parsing vs memory · naive->general",
+      "pos": [40, 120],
+      "size": [275, 96],
+      "tag": "DSL compile",
+      "sources": [
+        { "path": "internal/ingestion/pipeline/builtin_registry.go", "line": 46, "label": "Catalog of 15 built-in parser templates" },
+        { "path": "internal/ingestion/pipeline/builtin_registry.go", "line": 65, "label": "Embed ingestion_pipeline_*.json templates" },
+        { "path": "internal/ingestion/pipeline/pipeline.go", "line": 117, "label": "NewPipelineFromDSL unwraps and validates canvas" }
+      ]
+    },
+    {
+      "id": "storage_ref",
+      "type": "security",
+      "label": "Object & Zero-Copy Storage Ref",
+      "sublabel": "KindObject bucket/path · KindLocator FetchLimited",
+      "pos": [40, 390],
+      "size": [275, 96],
+      "tag": "blob read",
+      "sources": [
+        { "path": "internal/ingestion/component/document_storage.go", "line": 38, "label": "DocumentStorageRef separates object vs locator" },
+        { "path": "internal/ingestion/component/document_storage.go", "line": 59, "label": "FetchBinary reads object storage with ctx" },
+        { "path": "internal/ingestion/component/document_storage.go", "line": 80, "label": "FetchRef streams zero-copy locator bytes" }
+      ]
+    },
+    {
+      "id": "parser_chunker",
+      "type": "backend",
+      "label": "Parser Dispatch & General Chunker",
+      "sublabel": "parse_method override · PDF/DOCX/MD/Sheet strategies",
+      "pos": [520, 120],
+      "size": [275, 96],
+      "tag": "parse & chunk",
+      "sources": [
+        { "path": "internal/ingestion/component/parser_dispatch.go", "line": 80, "label": "selectParserForRequest applies parse_method" },
+        { "path": "internal/ingestion/component/parser_dispatch.go", "line": 122, "label": "dispatchParse runs ParseWithResult contract" },
+        { "path": "internal/ingestion/component/chunker/general.go", "line": 150, "label": "GeneralChunker routes PDF/DOCX/MD/spreadsheet" }
+      ]
+    },
+    {
+      "id": "tokenizer_embed",
+      "type": "backend",
+      "label": "Tokenizer & Conditional Embedder",
+      "sublabel": "full_text *_tks · skips embed when kb_id & memory_id empty",
+      "pos": [520, 390],
+      "size": [275, 96],
+      "tag": "index prep",
+      "sources": [
+        { "path": "internal/ingestion/component/tokenizer.go", "line": 378, "label": "TokenizerComponent.Invoke sets chunk_order_int" },
+        { "path": "internal/ingestion/component/tokenizer.go", "line": 426, "label": "Tokenize full_text fields with language" },
+        { "path": "internal/ingestion/component/tokenizer.go", "line": 445, "label": "Embed only when owner kb_id/memory_id present" }
+      ]
+    },
+    {
+      "id": "doc_engine",
+      "type": "security",
+      "label": "Multi-Backend DocEngine SPI",
+      "sublabel": "ES · OpenSearch · Infinity · OceanBase · OpenGauss · Vastbase",
+      "pos": [1000, 120],
+      "size": [275, 96],
+      "tag": "engine SPI",
+      "sources": [
+        { "path": "internal/engine/engine.go", "line": 32, "label": "Eight supported DocEngine backend constants" },
+        { "path": "internal/engine/engine.go", "line": 44, "label": "DocEngine interface for InsertChunks & Search" },
+        { "path": "internal/engine/engine.go", "line": 102, "label": "Optional metadata filter pushdown contract" }
+      ]
+    },
+    {
+      "id": "hybrid_retrieval",
+      "type": "backend",
+      "label": "Hybrid Fusion & Rerank Stage",
+      "sublabel": "Infinity weighted_sum · ES 0.001,1 recall · RerankStandard",
+      "pos": [1000, 390],
+      "size": [275, 96],
+      "tag": "retrieval",
+      "sources": [
+        { "path": "internal/service/nlp/retrieval.go", "line": 948, "label": "buildInfinityFusionExpr passes real weights" },
+        { "path": "internal/service/nlp/retrieval.go", "line": 964, "label": "Non-Infinity uses fixed esFusionWeights 0.001,1" },
+        { "path": "internal/service/nlp/reranker.go", "line": 215, "label": "RerankStandard applies tk/vt weights + rank" }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Canvas DSL template compilation & source blob access",
+      "wraps": ["template_registry", "storage_ref"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Parser dispatch, chunking & conditional embedding",
+      "wraps": ["parser_chunker", "tokenizer_embed"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Pluggable DocEngine storage & two-stage hybrid retrieval",
+      "wraps": ["doc_engine", "hybrid_retrieval"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "reg-to-parse",
+      "from": "template_registry",
+      "to": "parser_chunker",
+      "label": "compiled canvas & parse_method",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "reg-to-storage",
+      "from": "template_registry",
+      "to": "storage_ref",
+      "label": "resolve doc blob ref",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "parse-to-tok",
+      "from": "parser_chunker",
+      "to": "tokenizer_embed",
+      "label": "typed ChunkDoc stream",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "tok-to-engine",
+      "from": "tokenizer_embed",
+      "to": "doc_engine",
+      "label": "tokens + vectors indexed",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "storage-to-tok",
+      "from": "storage_ref",
+      "to": "tokenizer_embed",
+      "label": "bytes / media crop reuse",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "storage-to-parse",
+      "from": "storage_ref",
+      "to": "parser_chunker",
+      "label": "readParserBinary bytes",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left",
+      "citations": [
+        { "path": "internal/ingestion/component/parser.go", "line": 487, "label": "readParserBinary before dispatchParse" },
+        { "path": "internal/ingestion/component/parser.go", "line": 704, "label": "FetchBinary or FetchRef by doc source" }
+      ]
+    },
+    {
+      "id": "parse-to-engine",
+      "from": "parser_chunker",
+      "to": "doc_engine",
+      "label": "schema & chunk store target",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "engine-to-retrieval",
+      "from": "doc_engine",
+      "to": "hybrid_retrieval",
+      "label": "top-N candidate recall",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "Non-Infinity backends ignore caller weights on first recall",
+      "items": [
+        "retrieval.go:964-986: only EngineInfinity forwards caller vector_similarity_weight into buildInfinityFusionExpr; ES/OpenSearch/SQL backends use fixed esFusionWeights = \"0.001,1\"",
+        "reranker.go:215-270: the caller's tkWeight = 1-vw and vtWeight = vw are applied afterwards by RerankStandard/HybridSimilarity plus pagerank and tag scores"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Current ingestion core is Go canvas DSL, not legacy Python tasks",
+      "items": [
+        "builtin_registry.go:64-120 & pipeline.go:117: 15 parsing templates embed as JSON canvas DSLs, separating dataset parsing from memory pipelines and aliasing naive->general",
+        "tokenizer.go:435-452: canvas debug dry-runs omit both kb_id and memory_id so embedding calls are skipped cleanly"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Eight DocEngine backends & zero-copy DocumentStorageRef",
+      "items": [
+        "engine.go:32-41: DocEngine abstracts Elasticsearch, OpenSearch, Infinity, OceanBase, SeekDB, SereneDB, OpenGauss, and Vastbase behind one Go interface",
+        "document_storage.go:38-92: KindObject reads bucket/path storage while KindLocator fetches bytes in place via blobs.FetchLimited"
+      ]
+    }
+  ]
+}
