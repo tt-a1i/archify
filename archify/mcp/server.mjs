@@ -673,7 +673,7 @@ const TOOL_HANDLERS = {
     }
     const nextStep = {
       validate: { tool: 'archify_validate', arguments: { type, diagram: '<authored-json>' } },
-      render: { tool: 'archify_render', arguments: { type, diagram: '<authored-json>', outputPath: `${type}.html` } },
+      render: { tool: 'archify_render', arguments: { type, diagram: '<authored-json>', outputPath: '<output-path>.html' } },
       ...(detail === 'minimal'
         ? { fullSchema: { tool: 'archify_get_template', arguments: { type, detail: 'full' } } }
         : {}),

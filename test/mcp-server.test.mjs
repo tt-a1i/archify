@@ -717,6 +717,7 @@ test('MCP stdio E2E: initialize -> tools/list -> all tools -> graceful errors ->
   assert.equal(tplMin.schema, undefined, 'minimal template must omit full JSON schema');
   assert.equal(tplMin.nextStep.validate.tool, 'archify_validate');
   assert.equal(tplMin.nextStep.render.tool, 'archify_render');
+  assert.equal(tplMin.nextStep.render.arguments.outputPath, '<output-path>.html');
 
   const tplValidateRes = await client.request('tools/call', {
     name: 'archify_validate',
