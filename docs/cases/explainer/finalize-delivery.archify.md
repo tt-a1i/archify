@@ -1,31 +1,68 @@
-# 为什么 `finalize` 是发布安全的关键？ {#finalize-modules}
+# Archify finalize 失败时，旧 HTML 还在吗？ {#finalize-modules}
 
-发布最怕“换入一半挂掉，现场全乱”。`finalize` 的设计哲学是 **“永远不损坏现场”**。我们使用“三道闸门+原子换入”：在隔离区铺好地砖，确认无误再瞬间互换，确保发布要么全成，要么原样不动。这是一次权衡：为了换来绝对的安全，我们多占用了磁盘空间来做原子暂存。
+先看失败发生在哪一步。渲染失败时，旧 HTML 仍在。严格复查或浏览器检查失败时，新 HTML 已写入，但本次交付未通过。
 
-@answer scope="Archify @ 82c47ca · 交付安全指南"
-@meta locale=zh-CN repo_url=https://github.com/tt-a1i/archify repo_revision=82c47ca31d83749020ff30d6b1172248e71d255d
-@source finalize-mjs title="runFinalize 编排器" path=archify/bin/finalize.mjs lines=722:1050
+- `deliver` 在临时目录里渲染和校验。通过后，它才把新 HTML 和交付记录写到目标位置。[](source:publish)
+- `check` 复查刚写入的文件。通过后，原生图还要运行 `browser-check`。[](source:finalize-mjs)
+- 一页式解答默认只运行到 `check`。加上 `--browser-check` 才会启动浏览器检查。[](source:browser-mode)
 
-## 为什么要拆分这三道门？ {#why-gates}
+@answer scope="Archify · 8e9e3c91e · 本地 HTML 交付"
+@meta locale=zh-CN style=product repo_url=https://github.com/tt-a1i/archify repo_revision=8e9e3c91efa0f5a25b418cbb01fdc9b697cb20a4
+@source publish title="提交 HTML 和交付记录" path=archify/bin/cli/delivery-command.mjs lines=883:894
+@source finalize-mjs title="runFinalize 的执行顺序" path=archify/bin/finalize.mjs lines=1310:1325
+@source browser-mode title="浏览器检查的启用条件" path=archify/bin/finalize.mjs lines=1160:1163
+@source embedded title="复用 deliver 的校验结果" path=archify/bin/finalize.mjs lines=1429:1447
+@source binding title="检查最新交付状态、哈希和字节数" path=archify/bin/cli/delivery-provenance.mjs lines=594:630
+@source files title="逐个写入目标文件" path=archify/bin/cli/delivery-transaction.mjs lines=587:608
+@source rollback title="确认文件归属后尝试回滚" path=archify/bin/cli/delivery-transaction.mjs lines=672:694
+@source recovery title="无法恢复时保留的文件和诊断" path=archify/bin/cli/delivery-transaction.mjs lines=97:116
 
-如果我们直接覆盖原文件，一旦渲染出错，整个线上环境就废了。引入三道门是为了明确责任归属，降低失败后的定位风险。`deliver` 负责暂存，`check` 负责验证完整性，最后由 `finalize` 原子互换，确保了系统的健壮性。
+## 原生图的四项结果是怎么来的？ {#why-gates}
 
-## 换入失败了怎么办？ {#failure-and-recovery}
+@workflow id=finalize-gates title="原生图从暂存到浏览器检查的顺序"
+| role frontend | 交付前校验 |
+| role backend | 写入文件 |
+| role security | 交付后检查 |
+| lane delivery | deliver |
+| lane verify | check |
+| lane browser | browser-check |
+| stage | 暂存并校验 | frontend | delivery |
+| commit | 写入新文件 | backend | delivery |
+| check | 严格复查 | security | verify |
+| chrome | 浏览器检查 | security | browser |
+| stage > commit | 通过 |
+| commit > check | 已交付 | emphasis |
+| check > chrome | 通过 |
 
-最坏的情况是换入时断电，此时我们不仅有备份（`previous-output`），还有 `recoveryRequired` 回执。你需要做的只是运行恢复工具，它会通过备份把现场还原到发布前的一刻。这是一次权衡：虽然多占用了磁盘暂存，但换来了发布失败时的“撤销”能力，降低了人工修复的风险。
+@steps id=gate-steps
+| prepare | 暂存并校验 | `validate` 记录 `deliver` 内部的校验结果，无需单独再跑一次。 | finalize-gates | stage |
+| write | 写入新文件 | `commitDeliveryPair` 提交 HTML 和对应的 `.delivery.json`。后续检查读取这个版本。 | finalize-gates | commit |
+| verify | 严格复查 | `check --require-provenance` 读取交付记录，核对 HTML 的哈希和字节数。 | finalize-gates | check |
+| inspect | 浏览器检查 | `browser-check` 也要求交付记录匹配，再用 Chrome 检查页面布局。 | finalize-gates | chrome |
 
-## 为什么这一过程在磁盘上留下多个文件？ {#sidecars}
+## 失败后，磁盘上会留下什么？ {#failure-and-recovery}
 
-生成这些文件（如 `.delivery.json`）是为了实现可追溯性。如果发布中途失败，我们需要记录下 `receiptId` 和校验信息，以防止现场被盲目覆盖导致数据丢失，这是风险管理的重要环节。
+| 失败时机 | 如何判断文件状态 |
+| --- | --- |
+| 渲染或校验失败 | 旧 HTML 未被替换。若最新交付记录标明失败，严格复查会拒绝旧文件。 |
+| 写入过程中报错 | 程序在仍持有交付锁时尝试回滚。失去锁或无法确认文件归属时，旧文件可能无法恢复。 |
+| 交付后复查失败 | 新 HTML 已写入。复查失败会阻止交付通过，不会自动换回旧版。 |
 
-@workflow id=finalize-gates title="交付的三道保险"
-| lane orch | 编排层 |
-| lane del | 交付层 |
-| lane ver | 复查层 |
-| cli | 预编译依赖 | frontend | orch |
-| snap | 快照状态 | frontend | orch |
-| del | 加锁渲染 | backend | del |
-| swap | 原子互换 | backend | del |
-| chk | 严格复查 | security | ver |
-| brw | 浏览器实测 | security | ver |
-| rec | 汇总回执 | frontend | orch |
+HTML 和交付记录分开写入，不能保证同时生效。断电或进程中断可能留下锁、日志或备份。重启后仍需核对文件状态。
+
+## 用哪些回执核对这次交付？ {#sidecars}
+
+以输出 `job.html` 为例，先看摘要里的 `failedStage` 和 `diagnostics`。
+
+| 查看内容 | 默认文件和用途 |
+| --- | --- |
+| 结果摘要 | `job.finalize-summary.json` 标出失败阶段和修复建议。 |
+| 交付记录 | `job.delivery.json` 记录最近一次交付的状态。成功时可核对文件哈希。 |
+| 完整过程 | `job.finalize.json` 列出各阶段的结果和耗时。 |
+| 浏览器检查 | `job.browser-check.json` 记录视口和主题。未请求浏览器检查时没有本次回执。 |
+
+## 中断后，重新运行前要确认什么？ {#next-steps}
+
+- [ ] 先确认是否还有交付进程在写同一目录。保留现有的锁、日志和备份。
+- [ ] 看到 `recoveryRequired` 时，按诊断核对备份和目标文件的归属，再决定如何恢复。
+- [ ] 处理完冲突后，单独重跑 `finalize`。确认本次回执显示通过，再交付 HTML。

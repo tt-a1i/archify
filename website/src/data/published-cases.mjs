@@ -149,8 +149,8 @@ export const PUBLISHED_CASES = [
   {
     artifact: 'cases/explainer/finalize-delivery.html',
     input: 'cases/explainer/finalize-delivery.archify.md',
-    title: 'Archify finalize 经过哪些模块？失败时旧产物怎么保住？',
-    description: '一页式解答拆解 finalize 的交付链路：三道检查门、暂存与原子换入、交付锁与回滚边界，以及失败时旧产物如何保留。',
+    title: 'Archify finalize 失败时，旧 HTML 还在吗？',
+    description: '跟着源码看 Archify finalize 何时写入 HTML、何时复查文件，以及哪些情况会运行浏览器检查。按失败阶段核对交付回执，了解回滚的条件和中断后的处理步骤。',
     lang: 'zh-CN',
     documentDescription: true,
   },

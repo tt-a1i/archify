@@ -193,9 +193,9 @@ export function renderExplainer(document, options = {}) {
   </div></template>`;
   const sourceCard = `<div class="source-card" role="group" aria-label="${escape(words.messages.sourceDetails)}" hidden>
     <header><span class="source-icon" aria-hidden="true">
-      <svg viewBox="0 0 16 16" data-source-kind="code" hidden><path d="M5.5 5 2.5 8l3 3M10.5 5l3 3-3 3M9 3.5 7 12.5"/></svg>
-      <svg viewBox="0 0 16 16" data-source-kind="web" hidden><path d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM2 8h12M8 2c1.7 1.6 2.5 3.6 2.5 6S9.7 12.4 8 14C6.3 12.4 5.5 10.4 5.5 8S6.3 3.6 8 2z"/></svg>
-      <svg viewBox="0 0 16 16" data-source-kind="note" hidden><path d="M4 2.5h5.5l2.5 2.5v8.5H4zM9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>
+      <svg viewBox="0 0 16 16" data-source-kind="code" hidden=""><path d="M5.5 5 2.5 8l3 3M10.5 5l3 3-3 3M9 3.5 7 12.5"/></svg>
+      <svg viewBox="0 0 16 16" data-source-kind="web" hidden=""><path d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM2 8h12M8 2c1.7 1.6 2.5 3.6 2.5 6S9.7 12.4 8 14C6.3 12.4 5.5 10.4 5.5 8S6.3 3.6 8 2z"/></svg>
+      <svg viewBox="0 0 16 16" data-source-kind="note" hidden=""><path d="M4 2.5h5.5l2.5 2.5v8.5H4zM9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>
     </span><span class="source-head"><b></b><span class="source-where"></span></span><span class="source-number"></span></header>
     <p class="source-note source-content"></p><pre><code></code></pre><p class="source-note"></p>
     <footer>
