@@ -117,15 +117,6 @@
   ],
   "connections": [
     {
-      "id": "mw-to-body",
-      "from": "middleware_stack",
-      "to": "body_ingress",
-      "label": "file_stack (form close)",
-      "variant": "emphasis",
-      "fromSide": "right",
-      "toSide": "left"
-    },
-    {
       "id": "stacks-to-body",
       "from": "route_exit_stacks",
       "to": "body_ingress",
