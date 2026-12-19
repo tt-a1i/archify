@@ -168,6 +168,7 @@ knowledge_base:
       - .agents/skills/archify-review/SKILL.md
       - .agents/skills/test-value/SKILL.md
       - CONTRIBUTING.md
+      - REVIEW.md
       - REVIEWING.md
       - .github/PULL_REQUEST_TEMPLATE.md
       - archify/references/delivery-contract.md
