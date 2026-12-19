@@ -435,12 +435,25 @@ export function compareAgainstManifest(manifest, parsed) {
   // Verify message sequence order for sequence tasks.
   let sequenceOrderOk = true;
   if (manifest.diagramFamily === 'sequence') {
-    const orderedActual = parsed.edges.every(e => Number.isInteger(e.order))
-      ? [...parsed.edges].sort((a, b) => a.order - b.order)
-      : parsed.edges;
-    const orderedKeys = orderedActual.map(edgeKey);
-    sequenceOrderOk = expectedEdges.length === orderedKeys.length
-      && expectedEdges.every((k, idx) => k === orderedKeys[idx]);
+    if (parsed.format === 'graphviz') {
+      const orders = parsed.edges.map(e => e.order);
+      const allInteger = orders.every(Number.isInteger);
+      const uniqueOrders = new Set(orders);
+      const contiguous = allInteger
+        && uniqueOrders.size === parsed.edges.length
+        && orders.every(o => o >= 0 && o < parsed.edges.length);
+      if (!contiguous) {
+        sequenceOrderOk = false;
+      } else {
+        const orderedKeys = [...parsed.edges].sort((a, b) => a.order - b.order).map(edgeKey);
+        sequenceOrderOk = expectedEdges.length === orderedKeys.length
+          && expectedEdges.every((k, idx) => k === orderedKeys[idx]);
+      }
+    } else {
+      const orderedKeys = parsed.edges.map(edgeKey);
+      sequenceOrderOk = expectedEdges.length === orderedKeys.length
+        && expectedEdges.every((k, idx) => k === orderedKeys[idx]);
+    }
   }
 
   const workloadParity = parsed.format === 'graphviz' && manifest.diagramFamily === 'sequence'

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { TOOL_FILES, verifyTaskEquivalence } from '../benchmarks/cross-tool/equivalence.mjs';
+import { compareAgainstManifest, parseGraphvizSource, TOOL_FILES, verifyTaskEquivalence } from '../benchmarks/cross-tool/equivalence.mjs';
 import { evaluateSvg } from '../benchmarks/cross-tool/evaluate-svg.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -157,6 +157,14 @@ test('regressions: no Mermaid subgraph collisions, accurate SVG edge/background/
   assert.equal(seqEq.ok, true);
   assert.equal(seqEq.results.graphviz.sequenceOrderOk, true);
   assert.equal(seqEq.results.graphviz.workloadParity, 'topology-ordered-edges-no-lifelines');
+
+  // Negative cases: duplicate or missing Graphviz sequence step numbers must fail.
+  const seqManifest = seqEq.manifest;
+  const seqDot = fs.readFileSync(path.join(corpusDir, 'redis-cache-aside', 'graphviz.dot'), 'utf8');
+  const dupDot = seqDot.replace('2. GET item:42', '1. GET item:42');
+  assert.equal(compareAgainstManifest(seqManifest, parseGraphvizSource(dupDot)).sequenceOrderOk, false);
+  const missingDot = seqDot.replace('2. GET item:42', 'GET item:42');
+  assert.equal(compareAgainstManifest(seqManifest, parseGraphvizSource(missingDot)).sequenceOrderOk, false);
 
   // 3. Graphviz full-canvas background polygon excluded from canvasUtilization.
   const gvSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" width="400" height="200">
