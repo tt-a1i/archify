@@ -1440,3 +1440,44 @@ test('compact diagrams support domain role naming via role <type> | <label> and 
     assert.throws(() => compileExplainerDiagram('architecture', badRows), error => error.archifyDiagnostics?.some(item => item.code === code), code);
   }
 });
+
+test('standard explainer preserves schema diagnostics when referenced diagram sets non-string meta.locale', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-explainer-bad-locale-'));
+  try {
+    for (const badLocale of [false, 0]) {
+      const specPath = path.join(dir, `bad-locale-${String(badLocale)}.architecture.json`);
+      const spec = {
+        schema_version: '3.0',
+        diagram_type: 'architecture',
+        meta: { title: 'Bad locale', locale: badLocale },
+        nodes: [{ id: 'a', label: 'A', role: 'frontend' }],
+        edges: [],
+      };
+      fs.writeFileSync(specPath, JSON.stringify(spec));
+      const doc = {
+        schema_version: '1.0',
+        diagram_type: 'explainer',
+        meta: { title: 'Test', locale: 'en' },
+        answer: { headline: 'H', summary: 'S' },
+        panels: [{
+          id: 'p',
+          title: 'Panel',
+          blocks: [{
+            type: 'diagram',
+            id: 'd1',
+            diagramType: 'architecture',
+            source: path.basename(specPath),
+            line: 10,
+          }],
+        }],
+      };
+      await assert.rejects(
+        () => prepareExplainerDiagrams(doc, { baseDir: dir, quality: 'standard' }),
+        error => Array.isArray(error.archifyDiagnostics) && error.archifyDiagnostics.some(d => d.code === 'explainer/diagram-schema'),
+        `expected schema diagnostic for non-string meta.locale=${String(badLocale)}`,
+      );
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

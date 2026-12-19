@@ -1141,8 +1141,8 @@ export async function prepareExplainerDiagrams(document, {
         const effectiveLocale = candidate.meta?.locale ?? document.meta?.locale ?? (inline && hasTranslations ? pageDefaultLocale : undefined);
         const inheritedLocale = inline && candidate.meta?.locale === undefined && effectiveLocale !== undefined
           ? { locale: effectiveLocale } : {};
-        const resolvedLens = effectiveLocale ? resolveLocale(effectiveLocale) : 'en';
-        const lensLocale = resolvedLens === 'en' && effectiveLocale?.toLowerCase().startsWith('zh') ? 'zh-CN' : resolvedLens;
+        const resolvedLens = typeof effectiveLocale === 'string' && effectiveLocale ? resolveLocale(effectiveLocale) : 'en';
+        const lensLocale = resolvedLens === 'en' && typeof effectiveLocale === 'string' && effectiveLocale.toLowerCase().startsWith('zh') ? 'zh-CN' : resolvedLens;
         const lensDefaults = inline && customKinds
           ? GROUP_LENS[lensLocale] || GROUP_LENS.en
           : null;
