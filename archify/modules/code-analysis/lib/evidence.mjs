@@ -49,7 +49,7 @@ export function readInside(root, rel) {
   try {
     if (!fs.statSync(real).isFile()) return { status: 'missing', reason: 'path is no longer a file' };
     const bytes = fs.readFileSync(real);
-    return { status: 'ok', text: decodeSource(bytes, rel), byteSha256: sha256(bytes) };
+    return { status: 'ok', text: decodeSource(bytes, rel), rawText: bytes.toString('utf8'), byteSha256: sha256(bytes) };
   } catch (error) { return { status: 'unverifiable', reason: `file cannot be read (${error.code || error.message})` }; }
 }
 
@@ -180,8 +180,12 @@ export function verifyTask(task, root, { now = new Date() } = {}) {
       for (const [hashes, kind] of [[source?.sourceHashes, 'bytes'], [source?.sourceTextHashes, 'text']]) {
         for (const [file, expected] of Object.entries(hashes || {})) {
           const current = readFile(file);
-          const actual = current.status === 'ok' ? kind === 'text' ? sha256(current.text) : current.byteSha256 : null;
-          if (current.status === 'missing' || (current.status === 'ok' && actual !== expected)) {
+          const matchesHash = current.status === 'ok' && (
+            kind === 'text'
+              ? sha256(current.text) === expected || (typeof current.rawText === 'string' && sha256(current.rawText) === expected)
+              : current.byteSha256 === expected
+          );
+          if (current.status === 'missing' || (current.status === 'ok' && !matchesHash)) {
             reportBinding = 'changed'; scopeReason = `scanned file ${file} ${current.status === 'missing' ? 'is missing' : 'changed since the external report was generated'}`; break;
           }
           if (current.status !== 'ok' && reportBinding !== 'changed') { reportBinding = 'unverified'; scopeReason = `scanned file ${file} could not be checked (${current.reason})`; }

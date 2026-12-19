@@ -52,7 +52,13 @@ export function importExternal({ root, config = {}, facts = null }) {
     if (excluded(file)) value = { status: 'unverifiable', reason: 'file matches the analysis exclusion patterns' };
     else if (captured.has(file)) {
       const current = readInside(absRoot, file);
-      value = { status: 'ok', text: captured.get(file), ...(current.status === 'ok' && current.text === captured.get(file) ? { byteSha256: current.byteSha256 } : {}) };
+      value = {
+        status: 'ok',
+        text: captured.get(file),
+        ...(current.status === 'ok' && current.text === captured.get(file)
+          ? { byteSha256: current.byteSha256, rawText: current.rawText }
+          : {}),
+      };
     }
     else {
       let size = 0;
@@ -129,9 +135,11 @@ export function importExternal({ root, config = {}, facts = null }) {
           const value = sourceText(file), expected = evidenceHashes.get(file);
           if (value.status !== 'ok' || !expected?.length) { verified = false; continue; }
           for (const assertion of expected) {
-            const actual = assertion.kind === 'text' ? sha256(value.text) : value.byteSha256;
-            if (!actual) { verified = false; continue; }
-            if (assertion.hash !== actual) return 'changed';
+            const actuals = assertion.kind === 'text'
+              ? [...new Set([value.text, value.rawText].filter((entry) => typeof entry === 'string'))].map(sha256)
+              : value.byteSha256 ? [value.byteSha256] : [];
+            if (!actuals.length) { verified = false; continue; }
+            if (!actuals.includes(assertion.hash)) return 'changed';
           }
         }
         return verified ? 'verified' : 'unverified';
