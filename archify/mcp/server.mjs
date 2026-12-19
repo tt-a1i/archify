@@ -479,7 +479,7 @@ export function prepareReceiptTarget(requestedReceiptPath, inputPaths, cwd) {
   };
   const { outputPath: safeReceiptPath } = resolveOutputPath(request);
   fs.mkdirSync(path.dirname(safeReceiptPath), { recursive: true });
-  const capture = captureAtomicOutput(safeReceiptPath, { requestedEntryPolicy: 'regular-or-absent' });
+  const capture = captureAtomicOutput(safeReceiptPath);
   if (capture.status !== 'captured') {
     throw new ToolInputError(`Could not capture compare receipt output safely (${capture.reason?.code || capture.status}).`);
   }
@@ -869,6 +869,13 @@ export function createMcpServer({
         } catch (error) {
           if (error instanceof ToolInputError) {
             return jsonRpcResult(id, toolResult({ ok: false, error: error.message }, { isError: true }));
+          }
+          if (Array.isArray(error?.archifyDiagnostics) && error.archifyDiagnostics.length > 0) {
+            return jsonRpcResult(id, toolResult({
+              ok: false,
+              error: error.message,
+              diagnostics: error.archifyDiagnostics,
+            }, { isError: true }));
           }
           return jsonRpcResult(id, toolResult({
             ok: false,

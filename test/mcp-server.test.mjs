@@ -292,6 +292,41 @@ test('receipt-only publication refuses to overwrite a receipt created after capt
     /Could not publish compare receipt/,
   );
   assert.equal(fs.readFileSync(destination, 'utf8'), '{"source":"concurrent-writer"}\n');
+
+  // Symlinked regular JSON destination is preserved and updated (matching compare CLI).
+  const symlinkReal = path.join(scratch, 'real-report.json');
+  const symlinkPath = path.join(scratch, 'link-report.json');
+  fs.writeFileSync(symlinkReal, '{"source":"old"}\n');
+  fs.symlinkSync(symlinkReal, symlinkPath, 'file');
+  const linkTarget = prepareReceiptTarget(symlinkPath, [], scratch);
+  publishStagedReceipt(staged, linkTarget);
+  assert.equal(fs.lstatSync(symlinkPath).isSymbolicLink(), true);
+  assert.equal(fs.readFileSync(symlinkReal, 'utf8'), '{"source":"mcp"}\n');
+});
+
+test('receipt-only compare preserves structured diagnostics for invalid receipt extension', async (t) => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-mcp-receipt-diag-'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const server = createMcpServer({ cwd: scratch });
+  const res = await server.handleMessage({
+    jsonrpc: '2.0',
+    id: 'bad-ext',
+    method: 'tools/call',
+    params: {
+      name: 'archify_compare',
+      arguments: {
+        basePath: path.join(examplesDir, 'checkout-platform.base.architecture.json'),
+        headPath: path.join(examplesDir, 'checkout-platform.head.architecture.json'),
+        receiptPath: 'delta.txt',
+      },
+    },
+  });
+  assert.equal(res.result.isError, true);
+  const body = parseToolJson(res.result);
+  assert.equal(body.ok, false);
+  assert.ok(Array.isArray(body.diagnostics) && body.diagnostics.length === 1);
+  assert.equal(body.diagnostics[0].code, 'output/cli-extension');
+  assert.ok(Array.isArray(body.diagnostics[0].supportedFixes) && body.diagnostics[0].supportedFixes.length > 0);
 });
 
 test('startMcpServer keeps stdout error listener until a failing write emits error', async () => {
