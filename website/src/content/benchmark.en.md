@@ -1,6 +1,6 @@
 # Archify Agent Diagram Benchmark: Deterministic Replay & Capability Matrix
 
-**Short answer — what can you verify with numbers today?** Using `scripts/replay-corpus.mjs` between Archify tags `v3.3.5` (`9045d283`) and `v3.4.0` (`50e924bc`), **34 of 41 built-in examples** received updated SVG geometry with **0 errors**, **3 legacy diagnostics were eliminated**, and `minProjectedNodeTextPx` improved on **10 of 11** changed diagrams (total `319.85 → 331.97 px`). In a separate replay of the 12-node retry workflow ([`mermaid-migration.workflow.json`](cases/mermaid-migration.workflow.json)), short endpoint segments fell **`4 → 1` (`-75%`)** and minimum segment length rose **`8 → 12 px` (`+50%`)** with **0 crossings, 0 bends, and stretch `1.0`**. Every geometry figure below is deterministic and reproducible locally; wall-clock timings vary by CPU load and are reported with both a quiet-host baseline and a second loaded-host re-run.
+**Short answer — what can you verify with numbers today?** Using `scripts/replay-corpus.mjs` between Archify tags `v3.3.5` (`9045d283`) and `v3.4.0` (`50e924bc`), **34 of 41 built-in examples** received updated SVG geometry with **0 errors**, **3 legacy diagnostics were eliminated**, and `minProjectedNodeTextPx` improved on **10 of 11** changed diagrams (total across 40 measured native diagrams: `319.85 → 331.97 px`). In a separate replay of the 12-node retry workflow ([`mermaid-migration.workflow.json`](cases/mermaid-migration.workflow.json)), short endpoint segments fell **`4 → 1` (`-75%`)** and minimum segment length rose **`8 → 12 px` (`+50%`)** with **0 crossings, 0 bends, and stretch `1.0`**. Every geometry figure below is deterministic and reproducible locally; wall-clock timings vary by CPU load and are reported with both a quiet-host baseline and a second loaded-host re-run.
 
 **Evidence boundary:** This page intentionally separates **measured Archify `v3.3.5 → v3.4.0` deterministic replay metrics** from **documented capability comparisons** against Mermaid, draw.io, Excalidraw, and D2. We publish no invented competitor latency scores, synthetic win rates, or aggregate ratings.
 
@@ -17,10 +17,10 @@ All deterministic layout and routing checks run via `render` plus `check-render-
 | --- | --- | --- | --- | --- |
 | Built-in corpus discovered / compared | `examples/` + `archify/examples/` | 48 / 41 | 48 / 41 | 7 non-diagram JSON skipped, 0 errors |
 | Diagrams with updated SVG geometry | 41 built-in diagrams | — | 34 / 41 | 7 unchanged SVGs (HTML Viewer runtime updated) |
-| Legacy diagnostic codes eliminated | 41 built-in diagrams | 5 codes | 2 codes | **3 eliminated** (`0` new diagnostics added) |
+| Legacy diagnostic codes eliminated | 3 affected files (of 41) | 5 codes | 2 codes | **3 eliminated** (`9 → 6` corpus total, `0` added) |
 | `properCrossings` / `arrowheadCollisions` | 41 built-in diagrams | 0 / 0 | 0 / 0 | Unchanged at zero |
 | `microSegmentCount` | 41 built-in diagrams | 0 | 0 | Unchanged at zero |
-| `minProjectedNodeTextPx` sum (11 changed) | 11 changed diagrams | 319.85 px | 331.97 px | **10 up, 1 down** (`+12.12 px` sum) |
+| `minProjectedNodeTextPx` sum (40 native) | 40 measured native diagrams | 319.85 px | 331.97 px | **10 up, 1 down** (`+12.12 px`; 11 changed: `83.60 → 95.73 px`) |
 | `shortEndpointSegmentCount` | 41 built-in diagrams | 5 | 6 | `+1` (`agent-tool-call.workflow`: `2 → 3`) |
 | `shortEndpointSegmentCount` | `mermaid-migration.workflow` | 4 | 1 | **`-75%`** (separate `--corpus` replay) |
 | `minSegmentPx` | `mermaid-migration.workflow` | 8 px | 12 px | **`+50%`** (`0` crossings, `0` bends, stretch `1.0`) |
@@ -118,7 +118,7 @@ Publishing only winning rows hides real routing trade-offs. Every regression and
 | --- | --- | --- |
 | `examples/rag-pipeline.architecture.json` | `minProjectedNodeTextPx`: `8.54 → 7.20 px` (`-1.34 px`) | Only diagram in the 41-item corpus with smaller projected node text. |
 | `archify/examples/agent-run.lifecycle.json` | `minProjectedNodeTextPx`: `7.27 → 10.00 px`; `minLabelRouteClearance`: `26.4 → 17.9 px`; `minSegmentPx`: `34 → 22 px` | Stronger text readability traded against tighter clearance and shorter segments. |
-| `archify/examples/agent-tool-call.workflow.json` | `minSegmentPx`: `8 → 12 px`; `shortEndpointSegmentCount`: `2 → 3` | Longest minimum segment improved, but one additional short endpoint segment appeared. |
+| `archify/examples/agent-tool-call.workflow.json` | `minSegmentPx`: `8 → 12 px`; `shortEndpointSegmentCount`: `2 → 3` | Minimum segment length improved, but one additional short endpoint segment appeared. |
 | `archify/examples/web-app-auto.architecture.json` | `maxBends`: `1 → 2`; `minSegmentPx`: `40 → 20 px`; `minLabelRouteClearance`: `13.1 → 16.5 px` | Extra bend traded for better label clearance; quiet-host ref also measured `+37.2 ms` (loaded-host re-run: `-110.1 ms`). |
 | `archify/examples/deployment-release.lifecycle.json` | `minProjectedNodeTextPx`: `6.52 → 10.00 px`; `minSegmentPx`: `30 → 22 px` | Larger text traded against a shorter minimum segment. |
 | `docs/cases/mermaid-migration.workflow.json` | `minLabelRouteClearance`: `14.3 → 11.8 px`; `minProjectedNodeTextPx`: `8.00 → 7.37 px` | No warnings triggered; traded slightly tighter label clearance and smaller projected text for `shortEndpointSegmentCount 4 → 1` and `minSegmentPx 8 → 12 px`. |
