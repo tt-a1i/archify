@@ -270,4 +270,4 @@ Run the official Skills CLI command from `https://archify.si` (or `tt-a1i/archif
 
 ### What should I do next?
 
-Use [Start](start.html) for installation, the [Scenario Guide](guide.html) to choose a recipe, the [Proof Lab](gallery.html) to inspect existing artifacts and their evidence, and the [comparison page](compare.html) to decide whether Mermaid, Excalidraw, PlantUML, or Archify fits the task.
+Use [Start](start.html) for installation, the [Scenario Guide](guide.html) to choose a recipe, the [Proof Lab](gallery.html) to inspect existing artifacts and their evidence, the [replay benchmark](benchmark.html) for reproducible `v3.3.5 → v3.4.0` metrics, and the [comparison page](compare.html) to decide whether Mermaid, Excalidraw, PlantUML, or Archify fits the task.

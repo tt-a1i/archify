@@ -278,4 +278,4 @@ Archify 支持架构图、工作流、时序图、数据流、生命周期、实
 
 ### 接下来做什么？
 
-去[快速开始](start.html)完成安装，用[场景指南](guide.html)选择配方，到[验证作品集](gallery.html)查看成品与对应证据，再用[工具对比](compare.html)判断 Mermaid、Excalidraw、PlantUML 与 Archify 哪个更适合当前任务。
+去[快速开始](start.html)完成安装，用[场景指南](guide.html)选择配方，到[验证作品集](gallery.html)查看成品与对应证据，在[基准测试页](benchmark.html)核对可复现的 `v3.3.5 → v3.4.0` 回放指标，再用[工具对比](compare.html)判断 Mermaid、Excalidraw、PlantUML 与 Archify 哪个更适合当前任务。

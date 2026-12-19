@@ -84,7 +84,7 @@ test('every canonical site link in built llms-full.txt is extensionless HTML or 
   const text = fs.readFileSync(path.join(output, 'llms-full.txt'), 'utf8');
   const links = [...new Set([...text.matchAll(/https:\/\/archify\.si[^\s)`<>]*/g)].map(match => match[0]))];
   assert.ok(links.length >= 10, `expected a canonical link index, got ${links.length}`);
-  for (const url of ['https://archify.si/zh/compare', 'https://archify.si/zh/agent-diagrams', 'https://archify.si/agent-diagrams#pr-diff', 'https://archify.si/zh/agent-diagrams#pr-diff']) {
+  for (const url of ['https://archify.si/zh/compare', 'https://archify.si/benchmark', 'https://archify.si/zh/benchmark', 'https://archify.si/zh/agent-diagrams', 'https://archify.si/agent-diagrams#pr-diff', 'https://archify.si/zh/agent-diagrams#pr-diff']) {
     assert.ok(links.includes(url), `missing canonical entrypoint: ${url}`);
   }
   for (const link of links) {

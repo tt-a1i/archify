@@ -141,4 +141,4 @@ If you strictly need an inline Markdown code block for a small flow, Mermaid rem
 
 Canonical install (official `archify.si` source, installs both `archify` and `archify-pr`): `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes` (omit `--global` for project scope or Devin on native Windows).
 
-Next steps: read the four-tool [Git architecture review comparison on a real PR](cases/git-architecture-review.html), pick from all 10 types in the [scenario guide](guide.html), learn the authoring loop in the [agent diagramming guide](agent-diagrams.html), or head to [Start](start.html) to install the Skill.
+Next steps: inspect the reproducible [`v3.3.5 → v3.4.0` replay benchmark](benchmark.html), read the four-tool [Git architecture review comparison on a real PR](cases/git-architecture-review.html), pick from all 10 types in the [scenario guide](guide.html), learn the authoring loop in the [agent diagramming guide](agent-diagrams.html), or head to [Start](start.html) to install the Skill.
