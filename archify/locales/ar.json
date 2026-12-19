@@ -596,5 +596,7 @@
   "viewer.passport.back": "العودة إلى المخطط الأصل",
   "viewer.passport.back.aria": "العودة إلى المخطط الأصل",
   "viewer.nav.back": "رجوع",
-  "viewer.nav.back.title": "العودة إلى المخطط الأصل"
+  "viewer.nav.back.title": "العودة إلى المخطط الأصل",
+  "viewer.tooltips.label": "تلميحات التمرير",
+  "viewer.tooltips.toggle": "تبديل تلميحات التمرير"
 }

@@ -626,7 +626,7 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       await send('Page.navigate', { url: url.href });
       await loaded;
     };
-    const paint = (theme) => evalJs(`(async () => {
+    const paint = (theme, compactExport) => evalJs(`(async () => {
       await document.fonts.ready;
       const stage = window.StoryStage;
       if (stage) stage.setTheme('${theme}');
@@ -639,7 +639,10 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       await Promise.allSettled(toolbar.getAnimations({ subtree: true }).map(animation => animation.finished));
       const style = (node, props, pseudo) => props.map(prop => getComputedStyle(node, pseudo).getPropertyValue(prop));
-      const buttonPaint = node => style(node, ['color', 'border-radius', 'border-width', 'font-size', 'font-weight', 'padding', 'height']);
+      const buttonPaint = node => style(node, [
+        'color', 'border-radius', 'border-width', 'font-size', 'font-weight', 'height',
+        ...(node === exportButton && ${compactExport} ? [] : ['padding']),
+      ]);
       return {
         toolbar: style(toolbar, ['gap', 'align-items']),
         group: style(themeButton.parentElement, ['background-color', 'border-color', 'box-shadow', 'border-radius'], '::before'),
@@ -663,9 +666,11 @@ test('story SVGs render in <img>/<picture>, settle under prefers-reduced-motion,
     await send('Network.setBlockedURLs', { urls: [] });
     for (const theme of BAKE_THEMES) {
       await navigate(nativeHtml, theme);
-      const nativePaint = await paint(theme);
+      // Only the native Viewer trades Export padding for the visible tooltip control.
+      const compactExport = await evalJs("Boolean(document.querySelector('#btn-tooltips:not([hidden])'))");
+      const nativePaint = await paint(theme, compactExport);
       await navigate(stageHtml, theme);
-      assert.deepEqual(await paint(theme), nativePaint, `Classic ${theme} toolbar paint`);
+      assert.deepEqual(await paint(theme, compactExport), nativePaint, `Classic ${theme} toolbar paint`);
     }
     for (const width of [320, 768]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 640, deviceScaleFactor: 1, mobile: false });
