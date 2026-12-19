@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { normalizeRoutePoints } from '../archify/renderers/shared/geometry.mjs';
+import { runRendererInProcess } from './helpers/cli.mjs';
 
 const renderer = fileURLToPath(new URL('../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
 
-function render(t, cards, links, frame) {
+async function render(t, cards, links, frame) {
   const dir = mkdtempSync(join(tmpdir(), 'archify-junction-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const input = join(dir, 'input.json');
@@ -24,7 +24,7 @@ function render(t, cards, links, frame) {
     })),
     boundaries: frame ? [{ label: frame[0], kind: 'region', wraps: frame[1], pad: 24 }] : undefined,
   }));
-  const result = spawnSync(process.execPath, [renderer, input, '--layout-json'], { encoding: 'utf8', cwd: dir });
+  const result = await runRendererInProcess([renderer, input, '--layout-json'], { cwd: dir });
   assert.equal(result.status, 0, result.stderr || result.stdout);
   return JSON.parse(result.stdout);
 }
@@ -69,14 +69,14 @@ for (const { count, framed, length, offset, longest, straight } of [
   { count: 5, framed: false, length: 2600, offset: 160, longest: 850, straight: 4 },
   { count: 5, framed: true, length: 3500, offset: 420, longest: 950, straight: 3 },
 ]) {
-  test(`a shared sink stays near ${count} sources${framed ? ' with a frame' : ''}`, t => {
+  test(`a shared sink stays near ${count} sources${framed ? ' with a frame' : ''}`, async t => {
     const excluded = count === 3 ? ['compressor', 'worker', 'exporter'] : count === 4 ? ['exporter'] : [];
     const cards = collectorCards.filter(([id]) => !excluded.includes(id));
     let links = collectorLinks.filter(([from, to]) => !excluded.includes(from) && !excluded.includes(to));
     if (count === 5 && framed) links = links.map(([from, to, label, emphasis]) => [from, to, label.split(' ')[0], emphasis]);
     if (count === 5 && !framed) links = [...links.filter(([, to]) => to !== 'worker'), ['browser', 'worker', 'Dispatch']];
     const frame = framed ? ['Collection inputs', ['events', 'files']] : undefined;
-    const measured = junctionMeasures(render(t, cards, links, frame), 'index');
+    const measured = junctionMeasures(await render(t, cards, links, frame), 'index');
     assert.equal(measured.incoming.length, count);
     assert.ok(measured.offset <= offset, `distance from source mean is ${measured.offset}`);
     assert.ok(measured.totalLength <= length, `total route length is ${measured.totalLength}`);
@@ -106,13 +106,13 @@ for (const { degree, framed, length, offset, longest, bends } of [
   { degree: 8, framed: false, length: 2600, offset: 340, longest: 430, bends: 9 },
   { degree: 8, framed: true, length: 3050, offset: 380, longest: 470, bends: 9 },
 ]) {
-  test(`a hub with ${degree} relationships keeps its branches compact${framed ? ' with a frame' : ''}`, t => {
+  test(`a hub with ${degree} relationships keeps its branches compact${framed ? ' with a frame' : ''}`, async t => {
     const excluded = degree === 5 ? ['settings', 'alerts', 'checker']
       : degree === 6 ? ['alerts', 'checker'] : degree === 7 ? ['alerts'] : [];
     const cards = dispatchCards.filter(([id]) => !excluded.includes(id));
     const links = dispatchLinks.filter(([from, to]) => !excluded.includes(from) && !excluded.includes(to));
     const frame = framed ? ['Report outputs', ['history', 'summary']] : undefined;
-    const layout = render(t, cards, links, frame);
+    const layout = await render(t, cards, links, frame);
     const measured = junctionMeasures(layout, 'workspace');
     const incident = measured.routes.filter(route => route.from === 'controller' || route.to === 'controller');
     assert.equal(incident.length, degree);

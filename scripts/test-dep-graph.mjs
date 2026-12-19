@@ -92,8 +92,69 @@ function inputs(name, source) {
     && !hasUnsafeSpawn && !importsBinArchify && !spawnsExternalScript
     && (renderer || usesSafeCliHelper || (invokesArchifyCliOrRenderer
       && (!spawnsChildProcess || /\b(?:spawnSync|execFileSync|spawn|execFile)\(\s*(?:process\.execPath|['"]node['"])/.test(source))));
+  const scopedRuntimeReads = {
+    'archify/renderers/shared/i18n.mjs': { scopes: ['archify/locales'], files: [] },
+    'archify/renderers/shared/software-notices.mjs': {
+      scopes: [],
+      files: ['archify/NOTICE', 'archify/LICENSE', 'archify/LICENSE-MIT', 'archify/THIRD_PARTY_NOTICES.md'],
+    },
+    'archify/renderers/shared/cli.mjs': { scopes: ['archify/examples'], files: ['archify/assets/template.html'] },
+    'archify/renderers/shared/path-semantics.mjs': { scopes: [], files: [] },
+    'archify/renderers/shared/atomic-output.mjs': { scopes: [], files: [] },
+    'archify/renderers/shared/owned-temp-directory.mjs': { scopes: [], files: [] },
+    'archify/scripts/check-render-output.mjs': { scopes: [], files: [] },
+    'archify/explainer/diagrams.mjs': { scopes: [], files: [] },
+    'archify/renderers/shared/artifact-stages.mjs': { scopes: [], files: [] },
+    'archify/renderers/shared/svg-bake.mjs': { scopes: [], files: ['archify/assets/template.html'] },
+  };
+  const exactRuntime = Object.hasOwn(scopedRuntimeReads, name) ? scopedRuntimeReads[name] : null;
+  const knownRendererPaths = new Set();
+  if (!packaged && !safeHelper && name.startsWith('test/')) {
+    for (const [, file] of source.matchAll(/['"`](?:\.\.\/\.\.\/archify\/|\.\.\/archify\/|archify\/)(renderers\/[a-z0-9-]+\/render-[a-z0-9-]+\.mjs)['"`]/g)) {
+      knownRendererPaths.add(path.posix.join('archify', file));
+    }
+    for (const [, mode] of source.matchAll(/\brenderFixture\(\s*(['"`])([a-z0-9-]+)\1/g)) {
+      knownRendererPaths.add(`archify/renderers/${mode}/render-${mode}.mjs`);
+    }
+  }
+  const hasDynamicRenderer = /renderers\/\$\{[^}]+\}\/render-/.test(source)
+    || /['"]renderers['"]\s*,\s*['"]\$\{/.test(source)
+    || /['"]renderers['"]\s*,\s*(?!['"][a-z0-9-]+['"]\s*,\s*['"]render-[a-z0-9-]+\.mjs['"])[A-Za-z_$]/.test(source)
+    || /\brenderFixture\(\s*(?!['"`][a-z0-9-]+['"`])/.test(source);
+  for (const [, mode, file] of source.matchAll(/renderers\/([a-z0-9-]+)\/(render-[a-z0-9-]+\.mjs)/g)) {
+    if (mode !== 'shared' && file !== `render-${mode}.mjs`) knownRendererPaths.add(`archify/renderers/${mode}/${file}`);
+  }
+  const hasNonLiteralRendererPath = [...source.matchAll(/renderers\/([^'"`\s/]+)\/render-([^'"`\s/]+)/g)]
+    .some(([, mode, file]) => !/^[a-z0-9-]+$/.test(mode) || !/^[a-z0-9-]+\.mjs$/.test(file));
+  const cliHelperImports = usesSafeCliHelper
+    ? [...source.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*['"]\.\/helpers\/cli\.mjs['"]/g)]
+      .flatMap(([, list]) => list.split(',').map(part => part.trim().split(/\s+as\s+/)[0].trim()).filter(Boolean))
+    : [];
+  const hasWildcardCliImport = /\bimport\s*(?:\*\s*as\s+\w+|\w+)\s*from\s*['"]\.\/helpers\/cli\.mjs['"]/.test(source);
+  const callsGeneralCliHelper = usesSafeCliHelper && (
+    hasWildcardCliImport
+    || cliHelperImports.some(id => ['run', 'runFast', 'runCliInProcess', 'cli', 'makeFakeOpeners'].includes(id))
+    || /['"]\.\/helpers\/(?:showcase-validation|scene-repairs|i18n-fixture)\.mjs['"]/.test(source)
+  );
+  const invokesGenericArchifyTarget = /\barchify\/bin\/archify\.mjs|\bbin\/archify\.mjs/.test(source)
+    || /['"]bin['"]\s*,\s*['"]archify\.mjs['"]/.test(source)
+    || /['"]scripts['"]\s*,\s*['"]check-render-output\.mjs['"]/.test(source)
+    || /\bnew\s+URL\s*\(\s*['"`]\.\.\/archify\/(?!(?:renderers\/[a-z0-9-]+\/render-[a-z0-9-]+\.mjs|scripts\/check-render-output\.mjs|examples\/|schemas\/|locales\/|assets\/|[\w./-]+\.[\w-]+)['"`])/.test(source);
+  const hasDirectRendererUsage = /\brunRendererInProcess\b|\brenderFixture\b/.test(source)
+    || (spawnsChildProcess && /\b(?:spawnSync|execFileSync|spawn|execFile)\(\s*(?:process\.execPath|['"]node['"])/.test(source));
+  const directArchifyModuleOnly = !packaged && !safeHelper && name.startsWith('test/')
+    && !usesSafeCliHelper && !spawnsChildProcess && !importsBinArchify && !spawnsExternalScript
+    && !hasDynamicRenderer && !hasNonLiteralRendererPath && !invokesGenericArchifyTarget
+    && !/\bnew\s+URL\s*\(\s*['"`]\.\.\/archify\//.test(source)
+    && !/(?:^|[^.\w])(?:import|export)\b[^;\n]*\.\.\/archify\/(?:bin|explainer|story|mcp|pr|modules)\//.test(source)
+    && /(?:^|[^.\w])(?:import|export)\b[^;\n]*\.\.\/archify\/renderers\//.test(source);
+  const staticRendererOnly = !packaged && !safeHelper && name.startsWith('test/')
+    && !hasUnsafeSpawn && !importsBinArchify && !spawnsExternalScript
+    && !hasDynamicRenderer && !hasNonLiteralRendererPath && !callsGeneralCliHelper
+    && !invokesGenericArchifyTarget && knownRendererPaths.size > 0 && hasDirectRendererUsage;
   const files = new Set();
   const scopes = new Set();
+  const deferredScopes = new Set();
   let cacheable = true;
   const tempDirs = new Set();
   const tempFiles = new Set();
@@ -170,7 +231,7 @@ function inputs(name, source) {
   const local = value => path.posix.join(path.posix.dirname(name), value);
   const add = file => {
     if (outside(file) || /[\\%?#]|\$\{/.test(file)) cacheable = false;
-    else if ((safeHelper || archifyRunner) && /^archify\//.test(file)) scopes.add('archify');
+    else if ((safeHelper || (archifyRunner && !staticRendererOnly)) && /^archify\//.test(file)) scopes.add('archify');
     else files.add(file);
   };
   const unknown = () => {
@@ -195,7 +256,7 @@ function inputs(name, source) {
       modulePath(literal[2]);
     } else if (!/^export\s*\{[^}]*\}\s*(?:;|$)/.test(rest)) {
       // Inline stages choose a renderer from the packaged entrypoint table.
-      if (name === 'archify/renderers/shared/artifact-stages.mjs' && rest.startsWith('import(pathToFileURL(script).href)')) scopes.add('archify');
+      if (name === 'archify/renderers/shared/artifact-stages.mjs' && rest.startsWith('import(pathToFileURL(script).href)')) deferredScopes.add('archify');
       else if (archifyRunner && embeddedScript(source, match.index)) scopes.add('archify');
       else unknown();
       if (name.startsWith('test/') && dynamic && !/['"]await $/.test(prefix) && !embeddedScript(source, match.index)
@@ -203,7 +264,14 @@ function inputs(name, source) {
     }
   }
 
-  if (safeHelper || renderer || archifyRunner) {
+  if (exactRuntime) {
+    for (const file of exactRuntime.files) files.add(file);
+    for (const scope of exactRuntime.scopes) scopes.add(scope);
+  }
+  if (staticRendererOnly) {
+    for (const entry of knownRendererPaths) files.add(entry);
+    files.add('archify/scripts/check-render-output.mjs');
+  } else if (safeHelper || renderer || archifyRunner) {
     scopes.add('archify');
     scopes.add('test/fixtures');
   }
@@ -211,7 +279,7 @@ function inputs(name, source) {
     scopes.add('viewer');
     scopes.add('archify');
   }
-  const hasForbiddenOp = /\b(?:require|createRequire|eval|opendirSync|opendir|globSync|glob)\s*\(|build-zip\.sh|ARCHIFY_CHROME/.test(source)
+  const hasForbiddenOp = /\b(?:require|createRequire|eval|opendirSync|opendir|globSync|glob)\s*\(|build-zip\.sh|\bfindChrome\s*\(|\bChromeVisualBrowser\b/.test(source)
     || hasUnsafeReaddir
     || (!packaged && /\bmakeFakeOpeners\b/.test(source))
     || (!packaged && /['"]node:https?['"]/.test(source) && !localHttpServerOnly)
@@ -251,7 +319,9 @@ function inputs(name, source) {
       continue;
     }
     if (value.includes('${') || value.endsWith('/')) {
-      if (packaged || safeHelper) scopes.add('archify');
+      if (exactRuntime) {
+        expressions.set(match.index, match.index + match[0].length);
+      } else if (packaged || safeHelper) scopes.add('archify');
       else if (value.startsWith('../archify/') && !value.includes('/../')) {
         scopes.add('archify');
         expressions.set(match.index, match.index + match[0].length);
@@ -318,7 +388,10 @@ function inputs(name, source) {
     const [, varName, baseName, restArgs] = match;
     if (tempDirs.has(baseName)) tempFiles.add(varName);
     else if (archifyDirs.has(baseName) && !restArgs.includes('..')) {
-      scopes.add('archify');
+      if (exactRuntime) {
+        resolvedFileVars.add(varName);
+      } else if (name === 'archify/explainer/diagrams.mjs' && /\brenderers\b/.test(restArgs)) deferredScopes.add('archify/renderers');
+      else scopes.add('archify');
       resolvedFileVars.add(varName);
     } else if (scopedRepoDirs.has(baseName) && !restArgs.includes('..')) {
       scopes.add(scopedRepoDirs.get(baseName));
@@ -408,6 +481,8 @@ function inputs(name, source) {
       add(path.posix.normalize(literal[2]));
       continue;
     }
+    if (exactRuntime) continue;
+    if (name === 'archify/explainer/diagrams.mjs' && /^output\s*[,)]/.test(expr)) continue;
     if (packaged || safeHelper) {
       scopes.add('archify');
       continue;
@@ -491,7 +566,19 @@ function inputs(name, source) {
     unknown();
   }
   if (!packaged && !safeHelper && /\b(?:readFileSync|readFile|readdirSync|readdir|existsSync)\s+as\b|\bfs\s*\[|\bprocess\.env\s*\[/.test(source)) unknown();
-  return { files, scopes, cacheable };
+  const isNarrowedRendererTest = (staticRendererOnly || directArchifyModuleOnly) && cacheable && !scopes.has('archify');
+  if (isNarrowedRendererTest) {
+    for (const scope of deferredScopes) scopes.add(scope);
+    deferredScopes.clear();
+  }
+  return {
+    files,
+    scopes,
+    deferredScopes,
+    cacheable,
+    narrowRendererTest: isNarrowedRendererTest,
+    knownRendererPaths: isNarrowedRendererTest ? knownRendererPaths : new Set(),
+  };
 }
 
 // Memoization lasts for one snapshot only. Editing a file in the same process
@@ -523,27 +610,66 @@ export function createTestGraph(root = repo) {
     }
     if (!stat.isFile()) throw new Error('Non-file input');
     const bytes = fs.readFileSync(file);
-    if (parse && /\.[cm]?js$/.test(name)) nodes.set(name, inputs(name, bytes.toString()));
+    const isVendoredCjs = /(?:^|\/)vendor\/[^/]+\.cjs$/.test(name);
+    if (parse && !isVendoredCjs && /\.[cm]?js$/.test(name)) nodes.set(name, inputs(name, bytes.toString()));
     return sha(bytes);
   }
 
   function closure(file) {
-    const files = new Set([normalize(file)]);
+    const entry = normalize(file);
+    const files = new Set([entry]);
     const scopes = new Set();
     let cacheable = true;
-    for (const name of files) {
+    // Peek entry node first so a statically known renderer-only test can avoid
+    // inheriting blanket archify/ scopes from test/helpers/cli.mjs,
+    // artifact-stages.mjs, or check-render-output.mjs -> explainer/diagrams.mjs.
+    const load = name => {
       if (!nodes.has(name)) {
         try {
           hashes.set(name, digest(name, true));
-          if (!nodes.has(name)) nodes.set(name, { files: [], scopes: [], cacheable: true });
+          if (!nodes.has(name)) nodes.set(name, { files: [], scopes: [], deferredScopes: [], cacheable: true });
         } catch {
-          nodes.set(name, { files: [], scopes: [], cacheable: false });
+          nodes.set(name, { files: [], scopes: [], deferredScopes: [], cacheable: false });
         }
       }
-      const node = nodes.get(name);
-      for (const dep of node.files) files.add(dep);
-      for (const scope of node.scopes) scopes.add(scope);
+      return nodes.get(name);
+    };
+    const rootNode = load(entry);
+    const narrow = Boolean(rootNode.narrowRendererTest);
+    const helperNarrow = new Set();
+    const queue = [{ name: entry, viaCheck: false }];
+    const reachedFromCheckOnly = new Set();
+    const reachedFromNonCheck = new Set();
+    const visited = new Set();
+    while (queue.length) {
+      const { name, viaCheck } = queue.shift();
+      const visitKey = `${name}:${viaCheck ? 'c' : 'n'}`;
+      if (visited.has(visitKey)) continue;
+      visited.add(visitKey);
+      files.add(name);
+      if (viaCheck) reachedFromCheckOnly.add(name);
+      else reachedFromNonCheck.add(name);
+      const node = load(name);
+      if (narrow && name.startsWith('test/helpers/') && name !== 'test/helpers/cli.mjs' && node.narrowRendererTest) {
+        helperNarrow.add(name);
+      }
+      const skipCliHelperScopes = (narrow || helperNarrow.size > 0) && name === 'test/helpers/cli.mjs';
+      const skipStageDeferred = narrow && name === 'archify/renderers/shared/artifact-stages.mjs';
+      if (!skipCliHelperScopes) {
+        for (const scope of node.scopes) scopes.add(scope);
+      }
+      if (!skipStageDeferred && name !== 'archify/explainer/diagrams.mjs') {
+        for (const scope of node.deferredScopes ?? []) scopes.add(scope);
+      }
+      const nextViaCheck = name === 'archify/scripts/check-render-output.mjs'
+        || (viaCheck && (name === 'archify/explainer/check.mjs' || name === 'archify/explainer/validate.mjs' || name === 'archify/explainer/parse.mjs'));
+      for (const dep of node.files) queue.push({ name: dep, viaCheck: nextViaCheck });
       cacheable &&= node.cacheable;
+    }
+    if (reachedFromNonCheck.has('archify/explainer/diagrams.mjs')) {
+      for (const scope of load('archify/explainer/diagrams.mjs').deferredScopes ?? []) scopes.add(scope);
+    } else if (!narrow && reachedFromCheckOnly.has('archify/explainer/diagrams.mjs')) {
+      for (const scope of load('archify/explainer/diagrams.mjs').deferredScopes ?? []) scopes.add(scope);
     }
     return { files, scopes, cacheable };
   }
@@ -589,8 +715,10 @@ export function createTestGraph(root = repo) {
         return { mode: 'full', reason: `Unknown helper: ${change}` };
       }
       for (const test of reverse.get(name) ?? []) selected.add(test);
-      for (const dir of ['archify/', 'test/fixtures/', 'test/helpers/']) {
-        if (name.startsWith(dir)) for (const test of reverse.get(dir) ?? []) selected.add(test);
+      for (const [key, consumers] of reverse) {
+        if (key.endsWith('/') && name.startsWith(key)) {
+          for (const test of consumers) selected.add(test);
+        }
       }
     }
     return { mode: 'selected', files: tests.filter(test => selected.has(test)) };

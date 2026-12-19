@@ -1277,7 +1277,7 @@ function compileWithRouteOrderFeedback(options) {
   }
   // One retry can separate two arrivals on the same face. Reserve the
   // remaining route-order search for the compact plan.
-  const retries = options.layoutFeedback?.cardProbe?.used ? 1 : MAX_ROUTE_ORDER_RETRIES;
+  const retries = (options.verifyingRepair || options.layoutFeedback?.cardProbe?.used) ? 1 : MAX_ROUTE_ORDER_RETRIES;
   let best = first;
   let current = first;
   for (let retry = 0; retry < retries && errorCount(best) > 0; retry += 1) {
@@ -1641,8 +1641,21 @@ function tryLaneEntries(original, options) {
 
 function compileWithBypassFeedback(options) {
   // Exhaust ordinary routing feedback before restoring the original tracks
-  // and rightward recovery for all bottom bypasses.
-  return compileWithOptionalProbe(options, 'bottomBypassProbe', compileWithPortFeedback);
+  // and rightward recovery for all bottom bypasses. Keep optional probe
+  // fallbacks flat so a failing compile does not multiply into 2x2 replays.
+  const probe = { used: false };
+  const diagnostics = [];
+  const first = withIsolatedDiagnosticRecording(() => compileWithPortFeedback({
+    ...options, layoutFeedback: { ...options.layoutFeedback, bottomBypassProbe: probe },
+  }), { diagnostics });
+  if (!first.ok && probe.used && !options.verifyingRepair && !options.layoutFeedback?.cardProbe?.used && layoutErrors(first).length) {
+    const fallback = withDiagnosticRecordingSuppressed(() => compileWithStackExitFeedback({
+      ...options, discoverFixes: false,
+    }));
+    if (routesResolved(fallback)) return fallback;
+  }
+  for (const diagnostic of diagnostics) recordDiagnostic(diagnostic);
+  return first;
 }
 
 function compileWithPortFeedback(options) {
@@ -1657,7 +1670,7 @@ function compileWithOptionalProbe(options, key, compile) {
   const first = withIsolatedDiagnosticRecording(() => compile({
     ...options, layoutFeedback: { ...options.layoutFeedback, [key]: probe },
   }), { diagnostics });
-  if (!first.ok && probe.used && !options.layoutFeedback?.cardProbe?.used && layoutErrors(first).length) {
+  if (!first.ok && probe.used && !options.verifyingRepair && !options.layoutFeedback?.cardProbe?.used && layoutErrors(first).length) {
     if (key === 'cardProbe' && !probe.labelOffset) return compile(options);
     const fallback = withDiagnosticRecordingSuppressed(() => compile({
       ...options, discoverFixes: false,
@@ -1758,7 +1771,7 @@ function compileWithAutomaticSizing(options) {
 
 function verifiesWorkflowRepair(candidate, result, options) {
   const verified = withDiagnosticRecordingSuppressed(() => compileWorkflowWithFeedback({
-    ...options, workflow: candidate, discoverFixes: false,
+    ...options, workflow: candidate, discoverFixes: false, verifyingRepair: true,
   }));
   const geometry = verifiedCandidateGeometry(verified, options.verifyRenderedSvg &&
     (svg => options.verifyRenderedSvg(svg, { complete: true, diagram: candidate })));

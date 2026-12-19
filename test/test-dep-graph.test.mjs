@@ -424,9 +424,18 @@ test('cli helper consumers fingerprint archify/ and test/fixtures/, hit on unrel
   assert.equal(afterArchifyChange.status, 0, afterArchifyChange.stderr + afterArchifyChange.stdout);
   assert.match(afterArchifyChange.stderr, /cached: 0 files skipped \(hit rate 0%\), ran: 1 files/);
 
+  // Reading process.env.ARCHIFY_CHROME without launching Chrome stays cacheable
+  // and incorporates chromePath into the fingerprint (run-tests.mjs bypasses
+  // cache whenever ARCHIFY_CHROME is set).
+  write('test/chrome-env-check.test.mjs', `import './helpers/cli.mjs';\nconst chrome = process.env.ARCHIFY_CHROME;\n`);
+  const chromeFp = computeTestFingerprint('test/chrome-env-check.test.mjs', { root });
+  assert.match(chromeFp, /^[a-f0-9]{64}$/);
+  assert.notEqual(computeTestFingerprint('test/chrome-env-check.test.mjs', { root, chromePath: '/custom/chrome' }), chromeFp);
+
   // High-risk boundary patterns must remain uncacheable (fingerprint === null) even when importing cli.mjs.
   for (const unsafeSnippet of [
-    "const chrome = process.env.ARCHIFY_CHROME;",
+    'find' + 'Chrome();',
+    'new Chrome' + 'VisualBrowser();',
     "import { spawnSync } from 'node:child_process'; spawnSync('git', ['status']);",
     "const secret = process.env.CUSTOM_SECRET;",
     "const z = 'scripts/build-zip.sh';",
@@ -438,4 +447,75 @@ test('cli helper consumers fingerprint archify/ and test/fixtures/, hit on unrel
     write('test/unsafe-cli-consumer.test.mjs', `import './helpers/cli.mjs';\n${unsafeSnippet}\n`);
     assert.equal(computeTestFingerprint('test/unsafe-cli-consumer.test.mjs', { root }), null, unsafeSnippet);
   }
+});
+
+test('vendored cjs bundles hash opaquely without diagnostic-string false blockers', t => {
+  const { root, write } = fixture(t);
+  write('archify/modules/code-analysis/vendor/typescript.cjs',
+    "module.exports = 'dynamic import(notReallyDynamic) and require(alsoFake)';\n");
+  write('test/vendor-consumer.test.mjs',
+    "import '../archify/modules/code-analysis/vendor/typescript.cjs';\n");
+  const initialFp = computeTestFingerprint('test/vendor-consumer.test.mjs', { root });
+  assert.match(initialFp, /^[a-f0-9]{64}$/);
+  write('archify/modules/code-analysis/vendor/typescript.cjs',
+    "module.exports = 'updated bundle bytes';\n");
+  const updatedFp = computeTestFingerprint('test/vendor-consumer.test.mjs', { root });
+  assert.match(updatedFp, /^[a-f0-9]{64}$/);
+  assert.notEqual(updatedFp, initialFp);
+  assert.deepEqual(
+    selectTestsByDepGraph(['archify/modules/code-analysis/vendor/typescript.cjs'],
+      ['test/vendor-consumer.test.mjs', second], { root }).files,
+    ['test/vendor-consumer.test.mjs'],
+  );
+});
+
+test('static renderer tests narrow archify invalidation while general cli helpers stay fail-closed', t => {
+  const { root, write } = fixture(t);
+  write('test/helpers/cli.mjs', fs.readFileSync(new URL('./helpers/cli.mjs', import.meta.url)));
+  write('archify/renderers/shared/artifact-stages.mjs',
+    "export const checkerPath = ''; export const canInlineStage = () => false; export const runInlineStage = async () => ({ status: 0, stdout: '', stderr: '' });\n");
+  write('archify/bin/cli/dispatch.mjs',
+    "export const prepareCli = async () => ({ kind: 'unsupported' }); export const runCli = async () => ({ status: 0, stdout: '', stderr: '' });\n");
+  write('archify/scripts/check-render-output.mjs', 'export const ok = true;\n');
+  write('archify/renderers/shared/geometry.mjs', 'export const g = 1;\n');
+  write('archify/renderers/architecture/helper.mjs', 'export const h = 1;\n');
+  write('archify/renderers/architecture/render-architecture.mjs',
+    "import './helper.mjs'; import '../shared/geometry.mjs'; export const renderFile = () => {};\n");
+  write('archify/renderers/workflow/render-workflow.mjs',
+    "import '../shared/geometry.mjs'; export const renderFile = () => {};\n");
+  write('archify/SKILL.md', '# v1\n');
+
+  const archTest = 'test/arch-static-renderer.test.mjs';
+  write(archTest, `import { fileURLToPath } from 'node:url';
+    import { runRendererInProcess } from './helpers/cli.mjs';
+    const renderer = fileURLToPath(new URL('../archify/renderers/architecture/render-architecture.mjs', import.meta.url));
+    await runRendererInProcess([renderer, 'input.json', '--layout-json']);\n`);
+  const generalTest = 'test/general-cli-fast.test.mjs';
+  write(generalTest, `import { runFast } from './helpers/cli.mjs';
+    await runFast(['help']);\n`);
+
+  const inventory = [archTest, generalTest, second];
+  const archFp = computeTestFingerprint(archTest, { root });
+  const generalFp = computeTestFingerprint(generalTest, { root });
+  assert.match(archFp, /^[a-f0-9]{64}$/);
+  assert.match(generalFp, /^[a-f0-9]{64}$/);
+
+  // Negative checks: SKILL.md and unrelated workflow renderer must NOT bust arch-static-renderer.
+  for (const unrelated of ['archify/SKILL.md', 'archify/renderers/workflow/render-workflow.mjs']) {
+    const sel = selectTestsByDepGraph([unrelated], inventory, { root });
+    assert.deepEqual(sel.files, [generalTest], `${unrelated} should only invalidate general CLI consumer`);
+  }
+  write('archify/SKILL.md', '# v2\n');
+  write('archify/renderers/workflow/render-workflow.mjs',
+    "import '../shared/geometry.mjs'; export const renderFile = () => 2;\n");
+  assert.equal(computeTestFingerprint(archTest, { root }), archFp);
+  assert.notEqual(computeTestFingerprint(generalTest, { root }), generalFp);
+
+  // Positive checks: architecture module and shared geometry MUST bust arch-static-renderer.
+  for (const dep of ['archify/renderers/architecture/helper.mjs', 'archify/renderers/shared/geometry.mjs']) {
+    const sel = selectTestsByDepGraph([dep], inventory, { root });
+    assert.deepEqual(sel.files, [archTest, generalTest], `${dep} must invalidate arch-static-renderer`);
+  }
+  write('archify/renderers/architecture/helper.mjs', 'export const h = 2;\n');
+  assert.notEqual(computeTestFingerprint(archTest, { root }), archFp);
 });

@@ -46,12 +46,20 @@ function extractArchive(t, destination) {
   assert.equal(result.status, 0, result.error?.message || `${result.stdout}\n${result.stderr}`);
 }
 
+let sharedExtractedArchive;
+function getExtractedArchive(t) {
+  if (sharedExtractedArchive) return sharedExtractedArchive;
+  const destination = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-shared-archive-'));
+  process.once('exit', () => fs.rmSync(destination, { recursive: true, force: true }));
+  extractArchive(t, destination);
+  sharedExtractedArchive = destination;
+  return destination;
+}
+
 test('distributed ZIP carries the same valid Skill frontmatter as source', (t) => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-frontmatter-'));
-  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-  extractArchive(t, tmp);
+  const extracted = getExtractedArchive(t);
   const source = fs.readFileSync(path.join(repoRoot, 'archify', 'SKILL.md'), 'utf8');
-  const packaged = fs.readFileSync(path.join(tmp, 'archify', 'SKILL.md'), 'utf8');
+  const packaged = fs.readFileSync(path.join(extracted, 'archify', 'SKILL.md'), 'utf8');
   assert.equal(packaged, source, 'the selected ZIP must contain the current Skill instructions');
   assert.deepEqual(metadata(packaged), metadata(source));
   assert.deepEqual(metadata(packaged.replace(/\r?\n/g, '\r\n')), metadata(source));
@@ -62,7 +70,7 @@ test('real Skills CLI keeps source and ZIP installs scoped to the requested Skil
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-skills-install-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const source = path.join(tmp, 'source');
-  const archive = path.join(tmp, 'archive');
+  const archive = getExtractedArchive(t);
   const isolatedHome = path.join(tmp, 'home');
   // Use the repository's tracked-file stager: no node_modules, local Skills,
   // symlinks, or other developer files enter the installation source.
@@ -73,7 +81,6 @@ test('real Skills CLI keeps source and ZIP installs scoped to the requested Skil
     fs.mkdirSync(path.dirname(path.join(source, skill)), { recursive: true });
     fs.copyFileSync(path.join(repoRoot, skill), path.join(source, skill));
   }
-  extractArchive(t, archive);
   function environment(extra = {}) {
     const env = {
       ...process.env,
@@ -82,7 +89,6 @@ test('real Skills CLI keeps source and ZIP installs scoped to the requested Skil
       INSTALL_INTERNAL_SKILLS: '0',
       DISABLE_TELEMETRY: '1',
       DO_NOT_TRACK: '1',
-      NODE_DISABLE_COMPILE_CACHE: '1',
       XDG_STATE_HOME: path.join(tmp, 'state'),
       NO_COLOR: '1',
       ...extra,
