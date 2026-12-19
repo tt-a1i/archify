@@ -51,7 +51,7 @@ const testsByOwner = {
   renderer: [...new Set(Object.values(renderers).flat()), 'adaptive-reader-layout', 'repository-evidence-types'],
   maintenance,
   cli: [...maintenance, ...delivery, ...evidence, /-cli$|^(story(?:-|$)|pr-|code-analysis(?:-|$)|svg-export-publication)/,
-    'architecture-compare-recovery', 'excalidraw-export', 'start'],
+    'architecture-compare-recovery', 'excalidraw-export', 'mcp-server', 'start'],
   viewer: [/^(viewer-|reader-|desktop-|semantic-|finder|focus|intent-|crossover-|animation|export-|motion-|offline-|i18n|relationship-|share-|reach-|presentation|story-)/,
     'adaptive-reader-layout', 'excalidraw-export', 'feedback-links', 'generate-viewer', 'joint-layout-contract',
     'new-type-translations', 'preset-tryon', 'repository-language-metadata', 'return-link', 'update-notice'],
