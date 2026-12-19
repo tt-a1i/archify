@@ -8,7 +8,7 @@
 
 Archify 是 [archify.si](https://archify.si) 上的开源 Agent Skill（Apache-2.0），源码位于 [github.com/tt-a1i/archify](https://github.com/tt-a1i/archify)。使用它**完全不需要先有代码仓库，也不用背画图语法**：你只需要像平时聊天一样说出想法，或者把已有草稿、Mermaid 文本、仓库路径交给 Agent。
 
-Agent 会在极短时间内帮你选定最贴合问题的结构——覆盖**十种原生图型**（`architecture` 架构图、`workflow` 工作流、`sequence` 时序图、`dataflow` 数据流、`lifecycle` 状态生命周期、`erd` 实体关系、`class` 类图、`tree` 树图、`timeline` 时间线、`waterfall` 瀑布图），或编写 `.archify.md` 生成**一页式解答（Explainer）**——再经本地确定性布局、防穿模路由与校验门禁（原生图表默认执行真实浏览器检查；一页式解答默认执行结构与交付校验，传入 `--browser-check` 时按需开启浏览器检查），交付一个**双击即可离线打开、还能让 Agent 继续二次扩展**的精致 HTML 成品。
+Agent 会在极短时间内帮你选定最贴合问题的结构——覆盖**十种原生图型**（`architecture` 架构图、`workflow` 工作流、`sequence` 时序图、`dataflow` 数据流、`lifecycle` 状态生命周期、`erd` 实体关系、`class` 类图、`tree` 树图、`timeline` 时间线、`waterfall` 瀑布图），或编写 `.archify.md` 生成**一页式解答（Explainer）**。Archify 先校验输入，写出可离线打开的独立 HTML，再检查成品。原生图采用确定性布局和路由，默认还会用真实浏览器检查生成的页面。Explainer 需传入 `--browser-check` 才会执行这一步。
 
 正因如此，Archify 和“纯文本画图渲染器”或“空白画板”并非简单替代关系：它既能帮你读懂真实代码仓（如 [MCO 运行时案例](cases/mco-runtime.html)），也能几句话做出[上海四天 CityWalk 互动行程](cases/community/shanghai-citywalk.html)和[大城市首次租房避坑指南](cases/explainer/first-rental.html)。如果你的诉求仅仅是在 README 里塞三四个方框，直接写 Mermaid 依然最轻省。
 
@@ -21,7 +21,7 @@ Agent 会在极短时间内帮你选定最贴合问题的结构——覆盖**十
 | 创作门槛与速度 | Agent 自然语言快速直出 | 需手写并调试语法 | 自由画布手绘（可接 AI / MCP） | 需手写较重 DSL |
 | 覆盖题材范围 | 生活/科普/规划/代码均可 | 文档内嵌小流程 | 白板手绘头脑风暴 | 偏工程与 UML 建模 |
 | 图型与表达形式 | 10 种图型 + 4 风格 Explainer | 常规语法图 | 自由画布 | 丰富 UML / 架构图 |
-| 排版美感与防乱 | 确定性路由+浏览器检查+双主题 | 节点多易连线交叉 | 取决于手工或画布微调 | 自动静态排版 |
+| 排版与校验 | 8 种预设、50 个语义图标、确定性路由和浏览器检查 | 节点多易连线交叉 | 取决于手工或画布微调 | 自动静态排版 |
 | 阅读交互体验 | 聚焦/链路高亮/图文同步亮/导出 | 多为静态 SVG | 导出后为静态图 | 多为静态图 |
 | 一页式解答能力 | 结论+图+表+步骤+溯源并排 | 不支持 | 不支持 | 不支持 |
 | 交付与扩展性 | 独立 HTML，可对话继续加功能 | 依赖宿主 Markdown | 云端/画布文件 | 本地 CLI 或 CI 导出静态图 |
@@ -35,11 +35,13 @@ Agent 会在极短时间内帮你选定最贴合问题的结构——覆盖**十
 | --- | --- | --- | --- | --- | --- |
 | 源文件与 Git diff | Markdown 或 .mmd，逐行比对连线 | .drawio XML，坐标或压缩会干扰比对 | .d2 文本，逐行比对关系 | 结构化 JSON，核对 ID 和边 | 云端文档，通常查看版本记录 |
 | 连线重叠 | 宿主支持时试 Dagre 或 ELK | 手动拖拽折点和端点 | 本地 CLI 可选 dagre、ELK 或内置 TALA（D2 v0.9.0+） | 确定性路由，原生图做真实浏览器检查 | 在画布上手动调整 |
-| 生成后能拖拽吗 | 改文本再渲染 | 能，重开源文件 | 改文本再渲染 | 改 JSON 再生成，阅读器用于追踪 | 能，需编辑权限 |
+| 生成后能拖拽吗 | 改文本再渲染 | 能，重开源文件 | 改文本再渲染 | 可选 Direct Edit（`Shift+E`），部分图型锁定位置 | 能，需编辑权限 |
 | 创作与离线阅读 | 本地工具免账号，导出图片离线读 | 桌面版免登录读写本地文件 | 本地 CLI 和离线 SVG 均无需云账号 | Agent 账号依环境而定，本地用 Node.js 生成，离线读 HTML 免登录 | 在线协作通常需账号，导出图片可离线读 |
 | GitHub README 原生渲染 | 支持 mermaid 代码块 | 嵌入导出图 | 嵌入导出图 | 嵌图并链接 HTML | 嵌图或分享链接 |
 | 架构变更与 PR 溯源 | 将改动的边链接到代码 | 对照前后图，标注提交 | 对照文本差异、CI 图片与代码 | 比对 JSON，沿节点核查已附的文件和提交 | 在评审中附版本快照和代码链接 |
 | 谁核实事实 | 作者核对条件 | 设计者核对交接 | 维护者核对依赖 | 评审者对照指定提交核实 | 流程负责人确认规则 |
+
+在独立的原生图 HTML 中按 **Shift+E**，可修改文字、样式或拖动节点。时序图、时间线和瀑布图锁定位置。点「完成」会在当前页面保留修改，重新打开仍显示原图。复制或下载 JSON 补丁即可稍后重新应用。要调整图的结构，可修改源稿再生成。需要自由绘制时，也可以离线导出可编辑的 `.excalidraw` 文件。
 
 PlantUML 和 D2 都能在本地或 CI 静态出图。[D2 本地 CLI](https://www.d2lang.com/tour/exports/) 执行 `d2 order.d2` 默认导出 SVG 文件 `order.svg`。先用 `d2 layout` 查看[已安装的布局引擎](https://d2lang.com/tour/layouts/)，再比较走线。
 
@@ -129,7 +131,9 @@ flowchart LR
 
 ### 4. 需要源码依据时：梳理、诊断并演示真实代码仓库
 
-落回软件工程场景时，可以让 Agent 沿固定 Git 提交读取真实代码片段并挂载文件依据，避免模型“幻觉画框”。见 [MCO 运行时案例](cases/mco-runtime.html)、[MCO 交互架构成品](cases/mco-runtime.architecture.html)与[仓库证据清单](agent-diagrams.html#repository-evidence)。此外，Skill 还内置了离线**架构诊断（Code Analysis）**（本地确定性静态分析，提取依赖与分层发现阶段不消耗 LLM Token；覆盖 JS/TS、Python、Java、Go、Rust、C/C++ 的静态依赖星图、可旋转 3D 模型与带源码链接的修复任务）、多图双向钻取跳转、任意原生图加**导览故事（Story 模式）并导出 1080p 60fps 视频**，以及直接附到 **GitHub PR / GitLab MR** 的变更图解。
+落回软件工程场景时，可以让 Agent 沿固定 Git 提交读取真实代码片段并挂载文件依据，避免模型“幻觉画框”。见 [MCO 运行时案例](cases/mco-runtime.html)、[MCO 交互架构成品](cases/mco-runtime.architecture.html)与[仓库证据清单](agent-diagrams.html#repository-evidence)。先用 `draft` 收集指定提交的源码片段，核对证据并编写图表补丁后，再用 `build` 生成并校验成品。
+
+**架构诊断（Code Analysis）** 在本地提取依赖并按优先级列出静态分析结果，支持 JS/TS、Python、Java、Kotlin、Go、Rust、C 和 C++。Kotlin 支持依赖提取、复杂度分析和词法调用分析。可以从总览图下钻到详情图，也能用 **Story** 导出 1080p 导览视频（默认 60 fps，`story video` 支持 `--fps 1..120`）或可编辑的 PowerPoint 幻灯片（`story pptx`）。经授权后，可将深浅双主题 SVG 附到 **GitHub PR**，或为 **GitLab MR** 的每个视图附上单一主题的 SVG。
 
 <span id="limits" class="section-anchor" aria-hidden="true"></span>
 

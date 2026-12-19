@@ -14,6 +14,10 @@ from the JSON file.
 
 ## Input
 
+Start with [deployment-release.lifecycle.json](../../examples/deployment-release.lifecycle.json) for a complete input.
+The JSON below is a **structural skeleton**. The empty arrays are placeholders
+and this snippet will fail validation as written. Define every state named by `mainPath` and connect each consecutive pair in `transitions`.
+
 ```json
 {
   "schema_version": 3,
@@ -25,8 +29,6 @@ from the JSON file.
   "cards": []
 }
 ```
-
-A complete example lives at `archify/examples/deployment-release.lifecycle.json`.
 
 - `mainPath` is the happy path from the initial state. Every consecutive pair
   needs a transition; the first such transition is drawn as the main row.

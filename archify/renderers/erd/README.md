@@ -20,13 +20,15 @@ node archify/scripts/check-render-output.mjs output.html
 
 ## Input
 
-ERD JSON files must set:
+Start with [orders.erd.json](../../examples/orders.erd.json) for a complete input.
+The JSON below is a **structural skeleton**. The empty arrays are placeholders
+and this snippet will fail validation as written. Add at least one entity to `entities`.
 
 ```json
 {
   "schema_version": 1,
   "diagram_type": "erd",
-  "meta": { "title": "Order management schema" },
+  "meta": { "title": "Order management schema", "output": "orders.html" },
   "entities": [],
   "relationships": [],
   "cards": []

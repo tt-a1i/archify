@@ -17,19 +17,19 @@ colors:
   external: "#94A3B8"
 typography:
   headline:
-    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+    fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Noto Sans, Arial, sans-serif"
     fontSize: "1.5rem"
     fontWeight: 700
     lineHeight: 1.2
     letterSpacing: "-0.025em"
   title:
-    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+    fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Noto Sans, Arial, sans-serif"
     fontSize: "0.875rem"
     fontWeight: 600
     lineHeight: 1.4
     letterSpacing: "normal"
   body:
-    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+    fontFamily: "-apple-system, BlinkMacSystemFont, Segoe UI, PingFang SC, Noto Sans, Arial, sans-serif"
     fontSize: "0.75rem"
     fontWeight: 400
     lineHeight: 1.55
@@ -71,12 +71,6 @@ components:
     typography: "{typography.body}"
     rounded: "{rounded.control}"
     padding: "0.58rem 0.65rem"
-  evidence-beacon:
-    backgroundColor: "{colors.mask}"
-    textColor: "{colors.backend}"
-    typography: "{typography.label}"
-    rounded: "{rounded.pill}"
-    size: "30px × 12px"
 ---
 
 # Design System: Archify
@@ -87,19 +81,24 @@ components:
 
 Archify is a composed technical instrument, not a drawing suite. The canvas carries one spatial narrative; restrained controls and progressive disclosure let a reader move from the primary path to exact authored relationships, metadata, and verified code evidence without losing orientation.
 
-The visual system is precise, dark-first, and vivid only where semantics earn it. Light mode and Blueprint preserve the same vocabulary rather than becoming separate products. Motion has one bounded owner, finishes, and never carries meaning that disappears in a still frame. Desktop is the primary surface; narrow screens receive containment, not a second interface.
+Light and dark themes share the same semantic roles. The Viewer resolves
+the theme from the URL, then the reader's saved choice, then the system
+preference. Motion starts in Still without a saved preference. Live repeats
+the flow until paused, and a still frame retains the full meaning. Desktop
+is the primary surface. Narrow screens keep controls contained.
 
 **Key Characteristics:**
 
 - One dominant technical canvas with compact, low-interference chrome.
 - A fixed semantic color vocabulary shared by nodes, edges, legends, focus, and evidence.
-- Mono-forward typography, small labels, and deliberate density for engineering review.
-- Viewer state stays outside canonical exports; proof remains portable and deterministic.
+- System text for the reading interface and distinct diagram labels for scanning.
+- Exports retain intentional edits and omit transient controls and selection overlays.
 - State transitions are 140–200ms; authored story motion may be longer but finite and reader-controlled.
 
 ## Colors
 
-The palette is a midnight console with seven semantic signals; color identifies meaning, never decoration.
+The color tokens above illustrate Classic in dark mode. Keep the seven semantic
+roles recognizable across both themes and all eight visual presets.
 
 ### Primary
 
@@ -124,15 +123,17 @@ The palette is a midnight console with seven semantic signals; color identifies 
 
 **The Semantic Color Rule.** Every saturated color maps to a node or relationship meaning; never add an accent merely to make a surface lively.
 
-**The Theme Parity Rule.** Light, dark, Signal Flow, and Blueprint may change material and contrast, but must preserve category identity and information priority.
+**The Theme Parity Rule.** Preserve category identity and reading order across
+`classic` (default), `signal-flow`, `blueprint`, `editorial` and the four
+hand-drawn or illustrated presets, `sketch`, `pastel`, `playbook` and `notebook`.
 
 ## Typography
 
-**Display Font:** JetBrains Mono (with system monospace fallbacks)<br>
-**Body Font:** JetBrains Mono (with system monospace fallbacks)<br>
-**Label/Mono Font:** JetBrains Mono
-
-**Character:** A single mono family makes the artifact feel authored by an engineering instrument. Hierarchy comes from weight, scale, spacing, and case rather than a decorative display face.
+The Viewer uses the system sans-serif stack for body text and JetBrains Mono
+for standard diagram labels. Editorial uses serif headings. The illustrated
+presets use Excalifont with script-specific fallbacks. The Viewer embeds
+licensed font subsets in the page, standalone SVG and the SVG used for
+raster exports.
 
 ### Hierarchy
 
@@ -143,7 +144,7 @@ The palette is a midnight console with seven semantic signals; color identifies 
 
 ### Named Rules
 
-**The One Voice Rule.** UI and diagram chrome remain mono-forward; never introduce a display font inside the generated artifact.
+**Type consistency.** Keep the hierarchy recognizable when a preset changes the typeface. Allow for fallback fonts when measuring labels.
 
 **The Legibility Floor Rule.** Tiny labels are metadata, not prose. If a reader must parse a sentence, promote it to body size or disclose it on focus.
 
@@ -168,7 +169,7 @@ Archify is flat and tonal by default. Borders and surface contrast establish str
 ### Buttons
 
 - **Shape:** compact rounded rectangle (`0.5rem`), or precise corners (`0.2rem`) in Blueprint.
-- **Primary:** translucent toolbar material, one-pixel structural border, and mono body label. Desktop viewer chrome may use compact 32px controls; touch and narrow-screen targets stay at least `2.75rem` high.
+- **Primary:** translucent toolbar material, one-pixel structural border, and a legible text label. Desktop viewer chrome may use compact 32px controls; touch and narrow-screen targets stay at least `2.75rem` high.
 - **Hover / Focus:** 150ms border/background response; `2px` cyan focus ring with `2px` offset.
 - **Secondary / Ghost:** transparent within menus; never add a second saturated fill hierarchy.
 
@@ -186,13 +187,13 @@ Archify is flat and tonal by default. Borders and surface contrast establish str
 
 ### Inputs / Fields
 
-- **Style:** one continuous bordered field, `0.5rem` corners, muted placeholder, and compact mono body text.
+- **Style:** one continuous bordered field, `0.5rem` corners, muted placeholder, and compact body text.
 - **Focus:** no browser outline; shift the border to Verified Cyan and add a restrained two-pixel halo.
 - **Error / Disabled:** preserve readable text and add a non-color cue; never rely on opacity alone for failure.
 
 ### Navigation
 
-- **Style:** the diagram remains dominant. Toolbar, guided views, map, search, and passport appear only when relevant and reuse familiar labels.
+- **Style:** the diagram remains dominant. Toolbar, node outline, map, search, and Passport appear only when relevant and reuse familiar labels.
 - **Default / Hover / Active:** 140–200ms state response; active state combines text, border, shape, or marker—not color alone.
 - **Narrow screens:** contain and stack existing controls safely; do not create a dedicated mobile product surface.
 
@@ -200,18 +201,28 @@ Archify is flat and tonal by default. Borders and surface contrast establish str
 
 One focused node opens one compact proof surface containing stable ID, authored metadata, relationships, and optional revision-pinned sources. It is the single destination for details; new capabilities should route here before proposing another panel.
 
-### Verified Source Beacon
+### Verified sources
 
-An evidence-backed node receives one viewer-only `SRC n` capsule in its upper-right corner. It inherits node state, adds no tab stop, and is stripped from every canonical visual export.
+A node's accessible label includes the number of verified sources. Focus
+opens the paths and pinned line ranges in Passport. Source counts add
+no canvas marks or tab stops.
 
-### Brand Mark
+### Direct Edit
 
-An authored `brand` adds one compact identity badge to the upper-right of the
-node. Built-in vectors and explicitly captured, digest-pinned site icons sit on a neutral plate;
-their color stays inside that plate and never recolors the semantic node, edge,
-legend, focus, or evidence vocabulary. The semantic sigil remains visible. A
-Verified Source Beacon shifts left when both facts are present. Brand marks are
-canonical authored SVG content and therefore survive visual export.
+Reading is the default. In standalone HTML, **Shift+E** opens optional
+Direct Edit for text, styling and node movement. Sequence, Timeline and
+Waterfall lock positions. Keep guides and selection handles out of exports.
+**Done** keeps changes on the current page. A copied or downloaded JSON
+patch lets the reader reapply changes without modifying the authored source.
+
+### Semantic icons and brand marks
+
+Architecture, Workflow, Sequence, Dataflow and Lifecycle support 50 semantic
+icons. An authored `brand` adds a separate identity badge to the upper-right
+of the node. Built-in vectors and captured, digest-pinned site icons sit on a
+neutral plate. Their color stays inside the plate and the semantic icon remains
+visible. SVG and raster exports retain brand marks. Offline `.excalidraw`
+export creates editable shapes, arrows and text and omits brand images.
 
 ### Authored Reachability
 
@@ -236,7 +247,7 @@ An active reach query may expose one contextual **Export → Reach Share Card** 
 ### Don't:
 
 - **Don't** build generic Mermaid beautifiers that change themes without improving information architecture.
-- **Don't** turn Archify into WYSIWYG drawing suites whose editing chrome becomes the product.
+- **Don't** expand Direct Edit into a general-purpose WYSIWYG drawing suite.
 - **Don't** ship motion-first graph demos that imply relationships or activity not present in the authored source.
 - **Don't** use dense dashboard shells, endless identical card grids, decorative glass, gradient text, and other AI-generated interface clichés.
 - **Don't** infer identity from arbitrary label text, add an unbounded icon marketplace, or let a brand badge replace the portable semantic vocabulary.

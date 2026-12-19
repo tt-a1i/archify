@@ -228,13 +228,13 @@ Inline diagrams inherit the page locale unless they set their own. The Explainer
 | Directive | Header arguments | Rows |
 | --- | --- | --- |
 | `@answer` | `scope="..."`, optional `span=1..12` (exact desktop columns, like panel spans) | none |
-| `@meta` | `locale` (bundled diagram Viewer catalogs include `en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`, `ja`, `pt-BR`), `quality_profile`, `style` (`clean`, `editorial`, `product`, `swiss`; readers can switch), `repo_url`, `repo_revision` | none |
-| `@source <id>` | `title`, `url`, or `path` with `lines=start:end` | none |
-| `@steps` | `id` | `id | title | detail? | diagram-id? | node? | from~to? | edge-ids?` (node and route are exclusive) |
-| `@callout` | `id`, `level=note|warning|open-question`, `title` | one cell per row; rows join into paragraphs |
-| `@facts` | `id` | `label | value` |
+| `@meta` | `locale` (bundled diagram Viewer catalogs include `en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`, `ja`, `pt-BR`), `quality_profile`, `style` (`clean`, `editorial`, `product`, `swiss`; readers can switch), `feedback_links` (boolean), `repo_url`, `repo_revision`, `repo_provider`, `repo_link_mode` | none |
+| `@source <id>` | `title`, `url`, or `path` with `lines=start:end` and optional `revision` | none |
+| `@steps` | `id` | `id \| title \| detail? \| diagram-id? \| node? \| from~to? \| edge-ids?` (node and route are exclusive) |
+| `@callout` | `id`, `level=note\|warning\|open-question`, `title` | one cell per row; rows join into paragraphs |
+| `@facts` | `id` | `label \| value` |
 | `@metric` | `id`, `label`, `value`, `limit`, `unit`, `note`, `typical=true` | none; `value` or `limit` required |
-| `@comparison` | `id`, `columns="A,B"`, `label` | `criterion | cell per option` |
+| `@comparison` | `id`, `columns="A,B"`, `label` | `criterion \| cell per option` |
 | `@prose` | `id`, `text` | one cell per row |
 | `@list` | `id`, `ordered=true` | one cell per row |
 | `@code` | `id`, `source=<source-id>`, `language` | none |
@@ -243,6 +243,11 @@ Inline diagrams inherit the page locale unless they set their own. The Explainer
 | `@chart` | `type` (`bar`, `line`, `pie`), `data` (`.csv` or `.json`), `x`, `y`, `orientation=horizontal`, `series` (one `bar` or `line` for each `y` column), `unit`, `title`, `id` | none |
 | `@<diagram type>` | `id`, `title`, `changes` | compact rows above |
 | `@diagram <type>` | `id`, `source`, `title` | none |
+
+`@meta feedback_links=false` hides the feedback and GitHub star links in
+the footer. They are visible by default. When pinning a repository, pair
+`repo_url` with `repo_revision`. Optional `repo_provider` accepts `github`,
+`gitee` or `gitlab`. Set `repo_link_mode` to `web` or `local-only`.
 
 Plain paragraphs, flat lists and Markdown tables need no directive. A table's first header cell labels the row column; comparison cells may end with `{good:Label}`, `{caution:Label}` or `{bad:Label}`, and row labels with `{#row-id}`. Mark only the cells that decide the comparison, usually one or two per row; a badge in every cell reads as noise.
 
@@ -259,7 +264,7 @@ A plain fence (```` ```bash title="Run the tests" ````) is a literal snippet wit
 @code source=router language=js
 ```
 
-Pass `--repo-root /path/to/repository` for code excerpts. With it, every cited repository source with a line range also shows its pinned lines when the reader hovers the citation; a source that cannot be verified stays a plain reference. The tool resolves origin and HEAD, or accepts `@meta repo_url=... repo_revision=<full-commit>`. The commit, path and line range must exist; working-tree edits cannot replace committed bytes.
+Pass `--repo-root /path/to/repository` for code excerpts. With it, every cited repository source with a line range also shows its pinned lines when the reader hovers the citation; a source that cannot be verified stays a plain reference. The tool resolves origin and HEAD, or accepts `@meta repo_url=... repo_revision=<full-commit>`. A repository `@source` can specify `revision=<40-hex-commit>`. For a verified excerpt it must match the document pin. The commit, path and line range must exist. Working-tree edits cannot replace committed bytes.
 
 `[5 ms](typical:Description of the value)` becomes a static footnote, including in print.
 
@@ -281,7 +286,13 @@ After a pass, keep the reply readable on its own: the conclusion in one to three
 
 Link form: use the absolute local path as the Markdown link target, wrapped in `<...>` when it contains spaces, not `file://`. Hosts differ. A desktop or IDE chat that renders local Markdown links can open the page on click; a terminal interface may show it as styled text that does not open on click; for example, Codex CLI hyperlinks web URLs but not local files (openai/codex#25934, openai/codex#22585). Keep the absolute path so the page can still be opened by hand, and do not tell the user a link is clickable or was opened in a host where you have not seen that happen.
 
-Add `--repo-root <path>` when the draft uses `@code`. Finalize validates, atomically delivers and checks the HTML; it does not launch a browser, and its receipt records the browser gate as not run. A failure names the line, component, reason and a repair example; fix the draft and rerun to the same output path.
+Add `--repo-root <path>` when the draft uses `@code`. By default,
+`finalize explainer` runs three static gates in order. `validate` checks the
+draft, `deliver` writes the HTML and delivery receipt, then `check` verifies
+the delivered file with provenance required. The browser gate is recorded as
+`not-run`. Add `--browser-check` to run it after the static gates. A later
+check can fail after the HTML has been written. Use the receipt to repair
+the draft and rerun finalize before sharing the result.
 
 Writing warnings apply the [Writing](#writing) rules: sentences over 50 Chinese units or 28 English words, paragraphs over four sentences or 120 units, light verbs, set phrases, openers and sign-offs, unbounded quantities, “以上/以下/以内” after a number, long English words with a common equivalent, a mostly bold conclusion and a scope over 50 units. Each warning names the matched text and a repair; fix it when the repair keeps the meaning. `--writing warn|strict|off` sets the severity.
 

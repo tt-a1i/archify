@@ -1,22 +1,36 @@
 # Viewer source
 
-Edit `reader-layout.js` for Adaptive Reader Layout, `viewer-chrome-layout.js`
-for desktop title and navigation clearance, `viewer-camera.js` for camera interactions and
-transactions, `semantic-radar.js` for the overview map, `motion-governor.js` for
-motion mode and ownership, `node-finder.js` for node search and endpoint picking,
-`intent-trace.js` for hover/focus previews, `semantic-lens.js` for type selection
-and legend previews, `route-probe.js` for directed paths and Route Journey,
-`focus.js` for semantic selection, relationships, reachability and shared flow tokens,
-`tree-branches.js` for hierarchy expand/collapse (active only on tree diagrams),
-`sketch-surface.js` for deterministic hand-drawn SVG decoration on `sketch`,
-`pastel`, `playbook`, and `notebook` presets (and lossless teardown back to the
-engineering/editorial presets; headless `svg-bake` and Story Stage bake the
-matching palettes and Excalifont typography without DOM-rewritten overlays),
-`direct-edit.js` for opt-in selection, movement, text, styling, history and local drafts,
-`export.js` for export menus, serialization, images, cards, clipboard, Excalidraw and WebM,
-`export-cleanup.js` for its private SVG clone cleanup, `css/` for the ordered
-main Viewer stylesheet fragments, `fonts.css` for the licensed embedded WOFF2
-subsets, and `template.source.html` for the remaining shell.
+[Assembly](#assembly) · [Direct Edit](#direct-edit) · [Export](#export-contract) · [Cleanup](#export-cleanup-contract) · [WebM](#webm-录制失败与资源生命周期)
+
+[Focus](#focus--semantic-explorer-contract) · [Route](#route-probe-contract) · [Lens](#semantic-lens-contract) · [Intent Trace](#intent-trace-contract) · [Finder](#node-finder-contract)
+
+[Reader](#reader-contract) · [Chrome](#viewer-chrome-layout-contract) · [Camera](#camera-contract) · [Radar](#semantic-radar-contract) · [Motion](#motion-governor-contract)
+
+## Assembly
+
+[generate-viewer.mjs](../scripts/generate-viewer.mjs) fills markers in
+`template.source.html`. Edit the shell for the remaining markup and script.
+The generator reads these sources in the order shown.
+
+| Source | Responsibility |
+| --- | --- |
+| `fonts.css`, `css/` | Embedded WOFF2 subsets and ordered Viewer styles |
+| [Code Analysis entry.css](../archify/modules/code-analysis/overlay/client/entry.css) | Code Analysis entry control |
+| `export.js` | Menus, serialization, clipboard, images, cards, Excalidraw and WebM |
+| `sketch-surface.js` | Hand-drawn SVG treatment for `sketch`, `pastel`, `playbook` and `notebook` |
+| `reader-layout.js`, `viewer-chrome-layout.js` | Adaptive Reader Layout and desktop title/navigation clearance |
+| `viewer-camera.js`, `semantic-radar.js` | Camera transactions and the overview map |
+| `motion-governor.js` | Motion modes and ownership |
+| `node-finder.js`, `node-outline.js` | Node search, endpoint selection and the grouped node index |
+| `tree-branches.js` | Tree expansion and collapse |
+| `focus.js`, `intent-trace.js` | Selection, reachability, shared flow tokens and hover/focus previews |
+| `semantic-lens.js`, `route-probe.js` | Type selection, legend previews, directed paths and Route Journey |
+| `direct-edit.js` | Opt-in movement, text, styling, history and local drafts |
+| `export-cleanup.js` | Private SVG clone cleanup inside `export.js` |
+
+Headless `svg-bake` and Story Stage use the matching palettes and Excalifont
+typography without the Viewer's DOM overlays.
+
 `archify/assets/template.html` is the committed generated artifact, consumed
 unchanged by all ten renderers and the installed Skill. These maintainer
 sources live outside the packaged `archify/` directory.

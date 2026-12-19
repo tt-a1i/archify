@@ -6,7 +6,7 @@
 
 ## Decision-ready diagrams from real code changes, drafts, or plans
 
-Archify is an open-source Agent Skill (Apache-2.0) at [archify.si](https://archify.si), maintained at [github.com/tt-a1i/archify](https://github.com/tt-a1i/archify). Unlike tools that expect you to maintain diagram syntax or drag boxes manually, your agent starts directly from a Mermaid draft, a pinned repository revision, a Git PR diff, or a plain-language specification. It writes typed JSON across **10 native diagram types** (`architecture`, `workflow`, `sequence`, `dataflow`, `lifecycle`, `erd`, `class`, `tree`, `timeline`, `waterfall`), or an `.archify.md` draft for a **one-page explainer**. Archify validates schema and deterministic layout/routing (running real-browser inspection by default for native diagrams; one-page explainers run structural/delivery checks by default and browser checks when `--browser-check` is passed), then delivers one self-contained offline HTML file with zero runtime dependency.
+Archify is an open-source Agent Skill (Apache-2.0) at [archify.si](https://archify.si), maintained at [github.com/tt-a1i/archify](https://github.com/tt-a1i/archify). Unlike tools that expect you to maintain diagram syntax or drag boxes manually, your agent starts directly from a Mermaid draft, a pinned repository revision, a Git PR diff, or a plain-language specification. It writes typed JSON across **10 native diagram types** (`architecture`, `workflow`, `sequence`, `dataflow`, `lifecycle`, `erd`, `class`, `tree`, `timeline`, `waterfall`), or an `.archify.md` draft for a **one-page explainer**. Archify validates the input, writes a self-contained offline HTML file, then checks the artifact. Native diagrams use deterministic layout and routing and get a real-browser check by default. For one-page explainers, request that last step with `--browser-check`.
 
 Its sharpest engineering wedge is **source-backed review without pre-maintained diagrams**: trace a pinned commit in [the MCO runtime codebase](cases/mco-runtime.html), inspect a real code-diff walkthrough in the [checkout queue demo PR](https://github.com/tt-a1i/pr-lens-demo/pull/5), or untangle the 12-node checkout retry flow in the [checked workflow](cases/mermaid-migration.workflow.html). Because a codebase is optional, the same skill also handles everyday plans and explainers such as [a 4-day Shanghai CityWalk itinerary](cases/community/shanghai-citywalk.html) or [a first-time apartment rental guide](cases/explainer/first-rental.html). If all you need is a quick 5-box snippet rendered inline in a README, Archify is more machinery than necessary.
 
@@ -19,7 +19,7 @@ Its sharpest engineering wedge is **source-backed review without pre-maintained 
 | Primary authoring | AI agent from plain language | Hand-written text DSL | Interactive canvas (+ AI / MCP) | Hand-written text DSL |
 | Subject scope | Plans, concepts, life, repos | Markdown doc snippets | Freehand sketches | System/UML specs |
 | Output | Standalone interactive HTML + source | Inline SVG/PNG | Canvas / image export | Static SVG/PNG |
-| Visual polish & checks | 10 types, routing + browser check | Host renderer dependent | Manual / canvas adjustment | Auto layout, no browser check |
+| Visual polish & checks | 8 presets, 50 semantic icons, routing and browser checks | Host renderer dependent | Manual / canvas adjustment | Auto layout, no browser check |
 | Interactive exploration | Focus, reach, path trace, themes | Usually static | Static on export | Usually static |
 | One-page explainer | 4 styles, synced diagrams & sources | No | No | No |
 | Delivery & extend | Zero-dep HTML + image/PDF export | Markdown host embed | App or share link | Local CLI or CI image export |
@@ -33,11 +33,13 @@ The table describes default strengths, not rigid limits. Skilled authors can pol
 | --- | --- | --- | --- | --- |
 | Source and Git diff | Markdown or .mmd, one edge per line | .drawio XML, coordinates or compression can obscure changes | .d2 text, diff relations | Typed JSON, diff IDs and edges |
 | Overlapping lines | Try Dagre or ELK if the host supports it | Drag bends and endpoints | Local CLI, compare dagre, ELK, or bundled TALA (D2 v0.9.0+) | Deterministic routing and real browser checks for native diagrams |
-| Drag after generation? | Edit text and render again | Yes, reopen .drawio | Edit text and render again | Edit JSON and rebuild, viewer is for tracing |
+| Drag after generation? | Edit text and render again | Yes, reopen .drawio | Edit text and render again | Optional Direct Edit (`Shift+E`) on supported layouts |
 | Authoring and offline reading | Local tools need no account, save an image for offline use | Desktop can edit and read local files without login | Local CLI and offline SVG need no cloud account | Agent access varies, local Node.js build, offline HTML needs no login |
 | Native GitHub README? | Yes, a mermaid fence | Embed an exported image | Embed an exported image | Embed an image and link the HTML |
 | Architecture PR evidence | Link the changed edge to code | Compare renders and annotate the source revision | Diff text and inspect the CI image against code | Diff JSON and trace paths to supplied file and commit references |
 | Who checks the facts? | Author checks conditions | Designer checks handoffs | Maintainer checks dependencies | Reviewer checks claims against the pinned code |
+
+In standalone native HTML, press **Shift+E** to adjust labels and styles or move nodes. Sequence, Timeline and Waterfall lock positions. **Done** keeps edits on the current page. Reopening shows the original, so copy or download the JSON patch to reapply it later. Change the source and rebuild for structural edits, or export an editable `.excalidraw` file offline for freehand work.
 
 PlantUML and D2 can render locally or in CI. With the [D2 CLI](https://www.d2lang.com/tour/exports/), `d2 order.d2` writes `order.svg` by default. Run `d2 layout` to list [installed engines](https://d2lang.com/tour/layouts/) before comparing routes.
 
@@ -120,7 +122,9 @@ When one diagram still leaves readers asking "why?", an `.archify.md` one-page e
 
 ### 4. Map, diagnose, and walk through a real codebase with pinned source evidence
 
-When understanding software matters, ask the agent to trace a concrete request or module at a specific revision and attach source file paths cleanly to diagram nodes. See the [MCO runtime case](cases/mco-runtime.html) and its [MCO architecture artifact](cases/mco-runtime.architecture.html), plus the [repository evidence checklist](agent-diagrams.html#repository-evidence). You can also run built-in **Architecture Diagnosis** (local deterministic static analysis with zero LLM token cost for dependency extraction — producing an offline dependency Atlas, rotatable 3D model, and ranked static findings across JS/TS, Python, Java, Go, Rust, and C/C++), link overview-to-detail HTML artifacts via cross-diagram drilldowns, add a **Story mode** walkthrough with 1080p 60 fps video export, or attach light/dark change diagrams to a **GitHub PR or GitLab MR**.
+When understanding software matters, ask the agent to trace a concrete request or module at a specific revision and attach source file paths cleanly to diagram nodes. See the [MCO runtime case](cases/mco-runtime.html) and its [MCO architecture artifact](cases/mco-runtime.architecture.html), plus the [repository evidence checklist](agent-diagrams.html#repository-evidence). Use `draft` to collect committed excerpts, then `build` to turn the reviewed evidence and diagram patch into a checked artifact.
+
+**Architecture Diagnosis** maps dependencies locally and ranks static findings for JS/TS, Python, Java, Kotlin, Go, Rust and C/C++. Kotlin supports extraction, complexity and lexical calls. Link overview nodes to detail diagrams with drilldowns, or use **Story** to export a 1080p walkthrough (60 fps by default, `story video` accepts `--fps 1..120`) or editable PowerPoint slides (`story pptx`). With approval, attach light and dark SVGs to a **GitHub PR** or one theme per view to a **GitLab MR**.
 
 <span id="limits" class="section-anchor" aria-hidden="true"></span>
 

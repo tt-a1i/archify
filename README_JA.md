@@ -147,7 +147,7 @@ Archify で 1 ページにまとめて答えて：API の P99 が 80 ms から 6
 | [![プランナーから下流をすべてたどるエージェントワークフロー](docs/assets/archify-demo-reach.png)](https://archify.si/gallery/artifacts/agent-tool-call.workflow.html?theme=dark&present=1#focus=planner&reach=downstream) | [![Web アプリから Postgres への経路を示すキャッシュミスのシーケンス](docs/assets/archify-demo-route.png)](https://archify.si/gallery/artifacts/cache-miss.sequence.html?theme=dark&present=1#route=web~db) | [![バックエンドとデータベースのロールを比較する本番アーキテクチャ](docs/assets/archify-demo-lens.png)](https://archify.si/gallery/artifacts/production-deployment.architecture.html?theme=dark&present=1#lens=backend~database) |
 | 1 つのステップから下流をすべてたどります。 | Web アプリからデータベースまでの経路を強調します。 | 記述されたバックエンドとデータベースの接続に絞って見ます。 |
 
-[Proof Lab](https://archify.si/gallery) には、チェックイン済みの 11 シナリオすべてと、その JSON ソース、検証レシートが含まれています。
+[Proof Lab](https://archify.si/gallery) には、16 件のシナリオの JSON ソースと 144 項目の検証結果があります。
 
 ### 実際のリポジトリを理解する
 
@@ -159,13 +159,13 @@ Archify は [`mco-org/mco`](https://github.com/mco-org/mco) の `9f1a1cf` を解
 
 ### リポジトリを診断する
 
-<sub>CODE ANALYSIS · Skill に組み込み済み、追加インストール不要</sub>
+<sub>CODE ANALYSIS · Skill に組み込み済み</sub>
 
 | 依存関係の星図 | 同じ解析の 3D モデル |
 |---|---|
 | [![Atlas 星図：モジュールを円周に並べ、ファイル間の依存を内側に描き、サイドパネルに検出結果と結合度を表示](docs/assets/code-analysis-views/atlas.png)](archify/modules/code-analysis/docs/USAGE.md) | [![Atlas 3D：最も依存されるモジュールを幹に、他のモジュールが依存の層の高さで枝分かれする](docs/assets/code-analysis-views/atlas-3d.png)](archify/modules/code-analysis/docs/USAGE.md) |
 
-**アーキテクチャ診断**はリポジトリを読み、コードが実際にどうつながっているかを示します。循環依存、結合の強すぎるモジュール、複雑度のホットスポット、レイヤールール違反を、それぞれ根拠のソースへのリンクと、Agent にそのまま渡せる修正タスク付きで一覧にします。アーキテクチャ図と組み合わせると、各コンポーネントに問題の件数が表示されます。JS/TS、Python、Java、Go、Rust、C、C++ に対応し、結果はオフラインで開ける 1 つの HTML ファイルです。
+**アーキテクチャ診断**はリポジトリを読み、コードが実際にどうつながっているかを示します。循環依存、結合の強すぎるモジュール、複雑度のホットスポット、レイヤールール違反を、それぞれ根拠のソースへのリンクと、Agent にそのまま渡せる修正タスク付きで一覧にします。アーキテクチャ図と組み合わせると、各コンポーネントに問題の件数が表示されます。JS/TS、Python、Java、Kotlin、Go、Rust、C、C++ に対応し、オフラインで開ける HTML レポートを作成できます。Kotlin では依存関係、複雑度、字句解析に基づく呼び出し候補を確認できます。ソースへの質問、重複検出、必要なツールは[言語別の対応表](archify/modules/code-analysis/docs/LANGUAGE-REFERENCE.md#capability-matrix)をご覧ください。
 
 ```text
 Use archify Code Analysis on this repository: show module coupling, dependency cycles and hotspots.
@@ -177,8 +177,8 @@ Use archify Code Analysis on this repository: show module coupling, dependency c
 
 <sub>STORY · PR ウォークスルー</sub>
 
-- **Story 動画。** Agent に頼むと、どの図にもガイド付きのストーリーを追加できます。ページにはタイムラインと字幕付きの Story モードが加わり、**Export → Story video** で 1080p・60 fps の動画（WebM または MP4）に書き出せます。複数の図を 1 つのステージページや動画にまとめることもできます。[Story の書き方](archify/references/story-authoring.md)
-- **PR ウォークスルー。** Agent に PR やブランチの説明を頼むと、Archify が変更点を図の上に直接マークし、ライト／ダークの図を GitHub PR や GitLab MR に添付できます。既定のインストールには `archify-pr` Skill が含まれ、PR の準備中に実質的な変更があるときだけ提案します。[PR レビュー](archify/references/pr-review.md)
+- **Story 動画とスライド。** 図にタイムラインと字幕を付け、**Export → Story video** で 1080p の動画（WebM または MP4、既定は 60 fps）に書き出せます。複数の図を 1 つのステージにまとめることもできます。CLI の `story video` は整数のフレームレート（`--fps 1..120`）に対応し、`story pptx` で編集可能な PowerPoint ファイル（`.pptx`）を作成できます。[Story の書き方](archify/references/story-authoring.md)
+- **PR ウォークスルー。** PR やブランチの変更点を示す図をローカルで作成します。許可を得たうえで、GitHub PR にはライトとダークの両方、GitLab MR には図ごとに 1 テーマの SVG を添付できます。`archify-pr` Skill は実質的な変更があるときに図解を提案します。[PR レビュー](archify/references/pr-review.md)
 
 ```text
 Use archify to add a guided story to this diagram and export it as a video.
@@ -306,7 +306,9 @@ Show 8–12 core components, one primary path, external dependencies, and trust 
 Put supporting detail in cards instead of adding more edges.
 ```
 
-Archify の組み込み機能 **アーキテクチャ診断**では、リポジトリ内の依存関係を放射状の星図と回転できる 3D モデルで確認できます。アーキテクチャ図の各コンポーネントに指摘件数を表示し、循環依存や図にない依存関係の根拠となるソースコードを開けます。リポジトリに基づくアーキテクチャ図を作成すると、Archify は要約の最後に診断でできることを示し、図の右上にも説明を開くボタンが表示されます。診断は同意を得てから起動します。追加のインストールは不要です。[Code Analysis の使い方](archify/modules/code-analysis/docs/USAGE.md)を参照してください。
+[リポジトリから図を作る](archify/references/repository-authoring.md)場合は、`draft` がコミット済みのソースを抜粋して `EVIDENCE.md` に保存します。Agent は根拠を確認し、`build --session <file> --patch patch.json` で図を生成して検証します。
+
+Archify の組み込み機能 **アーキテクチャ診断**では、リポジトリ内の依存関係を放射状の星図と回転できる 3D モデルで確認できます。アーキテクチャ図の各コンポーネントに指摘件数を表示し、循環依存や図にない依存関係の根拠となるソースコードを開けます。リポジトリからアーキテクチャ図を作成する際、解析できるソースが見つかると、要約の最後に診断機能の案内が表示されます。図によっては、説明を開くボタンも表示されます。診断は同意を得てから起動します。[Code Analysis の使い方](archify/modules/code-analysis/docs/USAGE.md)を参照してください。
 
 ```text
 Use archify Code Analysis on this repository: show module coupling, dependency cycles and hotspots.
@@ -424,12 +426,12 @@ Architecture の例: [`web-app`](examples/web-app.html) · [`Archify pipeline`](
 
 - **レイアウトの判断を基本に、必要なら自動配置** — 階層、余白、経路、強調をエージェントが選択します。アーキテクチャ図では `layout.mode: "auto"` を指定すると、関係からコンポーネントを自動配置し、指定済みの位置と経路はそのまま保ちます。共有される自動接続点は決定論的に分散し、1 点に矢印が集中することはありません。
 - **型付き JSON IR** — レンダラーが担うすべてのモードにスキーマと再現可能なソースがあります。
-- **提供前のアトミックな検証** — スキーマ、レイアウト、HTML/SVG、経路、ラベルと経路のクリアランスのすべてのチェックに合格して初めて、ショーケース成果物が直前の正常な出力を置き換えます。
+- **Showcase 検証** — スキーマ、レイアウト、HTML/SVG、経路、ラベルと経路の間隔を検査します。
 - **失敗には修復レシートが付く** — `validate --json` と `deliver --json` は、Node のスタックトレースや当てずっぽうのリトライではなく、安定したルールコード、対象、計測された根拠、サポートされている修復手段のみを返します。
 - **last-good のライブプレビュー** — 任意のデスクトップループが 1 つの JSON ファイルを監視し、最新の候補がすべてのゲートを通過したときだけ更新します。保存が不完全または不正な場合は、直前の検証済み図を表示し続けます。
 - **誠実なインタラクション** — フォーカス、上流/下流の到達範囲、正確な経路、ロール比較、ストーリーは、記述済みのノードと関係のみを再利用し、トポロジーを捏造したりランタイム上の影響を主張したりしません。
-- **ソース根拠は要求されたときだけ** — 根拠付きの Architecture ノードは自らを `SRC n` と示し、1 つの公開コミットに固定された Git 検証済みのファイルと行範囲を開きます。通常の成果物はソース非依存のままです。
-- **既定でポータブル** — 出力は 1 つの HTML ファイルです。エクスポートは常に図全体で、一時的なビューア状態を含みません。
+- **ソースの根拠** — 根拠を持つノードのアクセシブルラベルには参照件数が含まれます。フォーカスすると、Passport で Git 検証済みのパスとコミットに固定された行範囲を確認できます。
+- **既定でポータブル** — 出力は 1 つの HTML ファイルです。図全体を書き出すときは、一時的な操作パネルや選択状態が除かれます。
 
 Archify は汎用の作図エディタでも Mermaid のテーマでもありません。技術的な意図をコミュニケーションのための成果物に変えるツールです。
 
@@ -445,7 +447,7 @@ Archify は汎用の作図エディタでも Mermaid のテーマでもありま
 | **Generate** | エージェントが説明から型付き JSON IR を生成します。 |
 | **Validate** | 同梱のバリデータとレイアウトルールがソースを検査します。失敗時は、機械可読な JSON で修復すべき箇所を正確に示します。 |
 | **Preview（任意）** | ループバック限定のデスクトップセッションが 1 つのソースを監視し、検証済みのリビジョンだけを再読み込みします。失敗時は last-good の成果物を保持します。 |
-| **Deliver** | 同一ディレクトリに候補をレンダリングして検査し、合格したものだけがアトミックに対象を置き換えます。その後、任意の `--open` でそのファイルを開きます。 |
+| **Deliver** | `deliver` が検査済みの HTML とレシートを書き込みます。ネイティブ図の `finalize` は続いてそのファイルの出所を厳密に検証し、ブラウザーで検査します。 |
 | **Iterate** | 無関係な構造は安定させたまま、エージェントがソースを更新します。 |
 
 よく使うリポジトリコマンド:
@@ -464,7 +466,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 
 `deliver --open` は、コミット後に一度だけ実行されるオプトインの受け渡しです。オープナーが失敗しても成功は維持され、JSON は stdout に、手動で開くための絶対パスは stderr に出力されます。
 
-失敗時でも、`validate --json` と `deliver --json` は 1 つの JSON オブジェクトを出力します。`diagnostics[]` の各対象について、その `supportedFixes` だけを Skill が定める 2 回の修正ラウンド内で適用してください。視覚的なレビューは引き続き分離されています。
+失敗時でも、`validate --json` と `deliver --json` は 1 つの JSON オブジェクトを出力します。編集可能な下書きは `diagnostics[]` の対象に対して `supportedFixes` の範囲で修正します。同じ問題が 2 回の修正で解消しなければ、計測結果や仕様を確認してもう一度だけ試し、残る問題を報告します。[修正回数は問題ごとに数えます](archify/references/delivery-contract.md#failed-finalize-and-candidate-repair)。目視確認は別途行います。
 
 設定:
 
@@ -472,17 +474,22 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 {
   "meta": {
     "locale": "en",
-    "animation": "trace",
     "visual_preset": "signal-flow"
   }
 }
 ```
 
-`meta.locale=en|zh-CN|zh-TW|es|ko|ar|ru|th|ja|pt-BR` はページタイトル、Legend、状態／エラー、アクセシビリティ、HTML/SVG の `lang` をローカライズします（記述された内容自体は変更しません）。該当しない場合は省略し、要求された言語の文言はそのまま維持し、英語へフォールバックした場合はその旨を明示してください。静止出力では `animation` は省略され、`classic` が既定になります。
+`meta.locale=en|zh-CN|zh-TW|es|ko|ar|ru|th|ja|pt-BR` はページタイトル、Legend、状態／エラー、アクセシビリティ、HTML/SVG の `lang` をローカライズします（記述された内容自体は変更しません）。該当しない場合は省略し、要求された言語の文言はそのまま維持し、英語へフォールバックした場合はその旨を明示してください。`meta.animation` は省略してください。Live の設定が保存されていない場合は Still で開きます。
 
 </details>
 
 ## 出力を探索して共有する
+
+`S` キーで **8 種類のプリセット**を切り替えられます。`classic`（既定）、`signal-flow`、`blueprint`、`editorial` のほか、手描き・イラスト風の `sketch`、`pastel`、`playbook`、`notebook` があります。アーキテクチャ図、ワークフロー図、シーケンス図、データフロー図、ライフサイクル図では **50 種類のセマンティックアイコン**も使えます。
+
+単独で開いた HTML で **Shift+E** を押すと、[Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit) でテキスト、スタイル、ノードの位置を微調整できます。Sequence、Timeline、Waterfall は位置が固定されています。**Done** で変更が現在のページに残ります。元のファイルは書き換わらず、開き直すと元の図が表示されます。後で再適用するには JSON パッチをコピーまたはダウンロードしてください。
+
+**Export → Excalidraw** または CLI の `export-excalidraw` で、編集可能な `.excalidraw` ファイルをオフラインで保存できます。
 
 | 操作 | ショートカット |
 |---|---|
@@ -517,12 +524,12 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 
 ## リファレンスとスコープ
 
-- [スキーマリファレンス](archify/schemas/README.md) · [Skill](archify/SKILL.md) · [サンプル](archify/examples/) · [エージェント向けクックブック](docs/authoring-cookbook.md)
+- [スキーマリファレンス](archify/schemas/README.md) · [Skill](archify/SKILL.md) · [サンプル](archify/examples/) · [エージェント向けの作図ルール](archify/references/authoring-defaults.md)
 - [変更履歴](CHANGELOG.md)
 - [ロードマップ](ROADMAP.md)
 - [生成された Proof Lab](https://archify.si/gallery)
 
-Mermaid の自動パース、ホスティング型の共有、WYSIWYG 編集は、現時点では意図的にスコープ外としています。アーキテクチャ図では `layout.mode: "auto"` で自動配置を有効にできます。他の図はそれぞれのレンダラーのレイアウト規則に従います。たとえばツリー図では、指定した親子関係からノードの位置を計算します。
+Mermaid の自動パース、ホスティング型の共有、本格的な WYSIWYG 作図スイートは対象外です。アーキテクチャ図では `layout.mode: "auto"` で自動配置を有効にできます。他の図はそれぞれのレンダラーのレイアウト規則に従います。たとえばツリー図では、指定した親子関係からノードの位置を計算します。
 
 ## コミュニティ
 

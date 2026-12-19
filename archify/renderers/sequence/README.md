@@ -15,7 +15,9 @@ from the JSON file.
 
 ## Input
 
-Sequence JSON files must set:
+Start with [cache-miss-request.sequence.json](../../examples/cache-miss-request.sequence.json) for a complete input.
+The JSON below is a **structural skeleton**. The empty arrays are placeholders
+and this snippet will fail validation as written. Supply at least two participants and one message. Give each message carrying a `payload` a unique `id`.
 
 ```json
 {
@@ -35,9 +37,7 @@ Sequence JSON files must set:
 ```
 
 The timeline scales with the viewBox height: a taller `meta.viewBox` buys more
-message room, a shorter one shrinks the readable band instead of clipping. A
-complete worked example lives at
-`archify/examples/cache-miss-request.sequence.json`.
+message room, a shorter one shrinks the readable band instead of clipping.
 
 The schema lives at:
 
