@@ -254,6 +254,24 @@ test('a reduced checkout without the companion PR Skill still validates core ide
   }
 });
 
+test('the Claude Code plugin manifest tracks the exact package version when present', () => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-identity-'));
+  try {
+    writeValidDevelopmentFixture(fixture, {
+      '.claude-plugin/plugin.json': JSON.stringify({ name: 'archify', version: '2.13.0-dev.0' }),
+    });
+    const ok = runCheck(fixture);
+    assert.equal(ok.status, 0, ok.stderr);
+
+    writeFile(fixture, '.claude-plugin/plugin.json', JSON.stringify({ name: 'archify', version: '2.12.0' }));
+    const stale = runCheck(fixture);
+    assert.notEqual(stale.status, 0);
+    assert.match(stale.stderr, /\.claude-plugin\/plugin\.json version 2\.12\.0 must match package 2\.13\.0-dev\.0/);
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
 test('the published update manifest must track the newest stable changelog release', () => {
   const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-release-identity-'));
   try {

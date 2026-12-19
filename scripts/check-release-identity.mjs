@@ -217,6 +217,16 @@ if (hasSupportedVersion) {
     }
   }
 
+  // The Claude Code plugin manifest is optional in reduced checkouts, but when
+  // present it must match the package version so release bumps never drift.
+  const claudePluginPath = '.claude-plugin/plugin.json';
+  if (fs.existsSync(path.join(repoRoot, claudePluginPath))) {
+    const claudePlugin = readJson(claudePluginPath);
+    if (claudePlugin.version !== version) {
+      fail(`${claudePluginPath} version ${claudePlugin.version || '(missing)'} must match package ${version}.`);
+    }
+  }
+
   const rendererTemplate = read('archify/assets/template.html');
   const generators = rendererTemplate.match(/<meta\s+name="generator"\s+content="archify\s+[^"]+"\s*\/?>/g) || [];
   if (generators.length !== 1 || generators[0] !== `<meta name="generator" content="archify ${version}">`) {

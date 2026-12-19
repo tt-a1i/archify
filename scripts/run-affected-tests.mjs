@@ -59,7 +59,7 @@ const testsByOwner = {
   atlas: ['code-analysis'],
   'code-analysis': [/^code-analysis/, 'finalize', 'repository-directory-evidence', 'github-action', 'start'],
   authoring: [/^(authoring-|skill-|diagram-guide|delivery-contract|workflow-semantic-contract|ordinary-model-floor|guide|gallery)/,
-    'adaptive-reader-layout'],
+    'adaptive-reader-layout', 'plugin-manifest'],
   site: ['gallery', 'generated-artifact-xml', 'cloudflare-output', 'cloudflare-deployment-workflow'],
   artifact: ['generated-artifact-xml'],
   delta: ['architecture-delta'],
@@ -86,6 +86,7 @@ const testsByOwner = {
     'reference-bundle-repairs', 'repository-evidence-types'],
   'package-archive': ['package-archive', 'skill-installation', 'cursor-onboarding', 'release-package-gates',
     'clean-skill-staging', 'stable-update-manifest'],
+  'plugin-manifest': ['plugin-manifest'],
 };
 
 export function selectAffectedTests(owners, changed, available) {
@@ -216,7 +217,7 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
     if (result.error) throw result.error;
     if (result.signal || result.status !== 0) process.exit(result.status || 1);
   };
-  if (owners.some(owner => ['readme', 'changelog'].includes(owner))) run(['scripts/check-release-identity.mjs']);
+  if (owners.some(owner => ['readme', 'changelog', 'plugin-manifest'].includes(owner))) run(['scripts/check-release-identity.mjs']);
   if (owners.includes('readme')) {
     // This consumer reads the README directly; the other cases need an Astro build.
     run(['--test', '--test-name-pattern=README entry points', 'website/test/agent-diagrams.test.mjs']);

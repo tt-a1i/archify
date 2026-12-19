@@ -30,7 +30,7 @@ test('every root Node suite has a reachable owner or a dedicated verification pa
     'docs/gallery/manifest.json', 'examples/checkout-platform-delta.html', 'llms.txt', 'docs/assets/community/qq.svg',
     'docs/cases/explainer/p99-tail-latency.archify.md', 'docs/specs/explainer/examples/diagram.md',
     'docs/artifact-install-v2-measurement.md', 'integrations/deepseek-harness/README.md',
-    'scripts/package-archive.mjs', 'scripts/replay-corpus.mjs',
+    'scripts/package-archive.mjs', 'scripts/replay-corpus.mjs', '.claude-plugin/plugin.json',
   ];
   const owned = new Set(sources.flatMap(affected));
 
@@ -83,6 +83,9 @@ test('source changes select their cross-cutting consumers without unrelated suit
     ['CONTRIBUTING.md', ['ci-scope', 'run-affected-tests']],
     ['README_KO.md', ['release-identity', 'docs-contract']],
     ['scripts/package-archive.mjs', ['stable-update-manifest', 'clean-skill-staging']],
+    ['.claude-plugin/plugin.json', ['plugin-manifest']],
+    ['.claude-plugin/marketplace.json', ['plugin-manifest']],
+    ['archify/SKILL.md', ['plugin-manifest']],
   ]) {
     const selected = affected(source);
     for (const name of names) assert.ok(selected.includes(`test/${name}.test.mjs`), `${source} must select ${name}`);

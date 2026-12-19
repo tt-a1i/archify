@@ -1,0 +1,29 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "archify",
+  "version": "3.4.1-dev.1",
+  "description": "Local-first architecture, workflow, sequence, data-flow, lifecycle, ERD, class, tree, timeline, waterfall, explainer, and PR-diff diagrams with standalone HTML, SVG/Excalidraw/WebM/PPTX export, and repository code analysis.",
+  "author": {
+    "name": "tt-a1i",
+    "url": "https://github.com/tt-a1i"
+  },
+  "homepage": "https://archify.si",
+  "repository": "https://github.com/tt-a1i/archify",
+  "license": "Apache-2.0",
+  "keywords": [
+    "architecture",
+    "diagrams",
+    "workflow",
+    "sequence",
+    "dataflow",
+    "lifecycle",
+    "erd",
+    "code-analysis",
+    "pr-review",
+    "visualization"
+  ],
+  "skills": [
+    "./archify",
+    "./archify-pr"
+  ]
+}
