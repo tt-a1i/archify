@@ -1,6 +1,11 @@
 # Authoring contract
 
-Read this reference only after Native diagram authoring calls for more detail. The schemas and examples remain authoritative.
+Use `node bin/archify.mjs guide --draft <type>` for the first draft. When you need more detail, jump to the relevant section.
+
+- **Fields and evidence** · [Schema lookup](#schema-lookup) · [Repository evidence](#repository-evidence) · [Engineering profile](#engineering-profile-default)
+- **Presentation** · [Language](#language-consistency) · [Title](#title-hierarchy) · [Legend](#legend-contract) · [Icons](#node-icons) · [Visual preset](#visual-preset-default)
+- **Layout** · [Mode placement](#mode-placement) · [Workflow layout](#workflow-layout-contracts) · [Geometry rules](#executable-geometry-rules) · [Hand-placed fallback](#hand-placed-fallback)
+- **Repair** · [Composition](#composition-repair) · [Labels](#label-repair) · [Workflow viewport](#workflow-viewport-repair) · [Repair order](#repair-order)
 
 ## Composition repair
 
@@ -14,14 +19,16 @@ For a disproportionate sublabel, keep its exact role or protocol concise and pla
 
 ## Schema lookup
 
-Read both the mode schema and `schemas/common.schema.json`. The mode schemas use `$ref`, so the common file is where shared enums live.
+Use the mode schema and referenced definitions in `guide --draft <type>`. In JSON output, `schema.$defs` holds local definitions and `definitions` holds the referenced entries from `schemas/common.schema.json`. A `#/$defs/…` reference stays in the document that contains it, including inside a common definition.
+
+Consult the mode schema in the [Type router](../SKILL.md#type-router) or `schemas/common.schema.json` only if the CLI is unavailable, the output is truncated, a `$ref` is missing or you are investigating a diagnostic. Read just the relevant entry.
 
 - `componentType`: `frontend`, `backend`, `database`, `cloud`, `security`, `messagebus`, `external`
 - Entity-relationship documents use `entities` and `relationships`; `key` accepts `pk`, `fk`, or `uk`, and `fromCardinality`/`toCardinality` accept `one` or `many`.
 - `variant`: `default`, `emphasis`, `security`, `dashed`
 - Relationship IDs use the shared identifier pattern and must be unique in their collection.
 
-Do not invent fields. Before writing any new field, enum, or constrained text, read its schema definition, including common `$ref` targets. In particular, check boundary kinds, repository identity, and source-reference shapes. An example demonstrates structure; it does not enumerate every valid value. Author fresh IDs, wording, facts, and layout.
+Check each new field, enum or constrained text against its definition, especially boundary kinds, repository identity and source-reference shapes. Use the example for structure. Author fresh IDs, wording, facts and layout.
 
 ## Workflow layout contracts
 
