@@ -1,0 +1,30 @@
+## Why this is not another Dagre skin
+
+Most online Mermaid converters run `mermaid.js` + Dagre and only restyle the boxes. That keeps the exact same crossing lines, cramped loopbacks, and overlapping labels whenever a workflow grows past a handful of nodes.
+
+This editor takes the opposite path: a zero-dependency JavaScript parser translates your Mermaid subset directly into **Archify's typed JSON IR**, then **Archify's native deterministic layout and routing engine** runs right in your browser to compute lanes, orthogonal routes, return channels, and clean label placement. Nothing is sent to a server.
+
+## Supported Mermaid syntax in the browser
+
+| Mermaid Diagram Type | Archify Native Engine | Supported Syntax |
+| --- | --- | --- |
+| `flowchart` / `graph` (`LR`, `RL`, `TD`, `TB`, `BT`) | `workflow` (`layout.mode: "auto"`) | `subgraph ... end` (lanes), node shapes `[]`, `()`, `([])`, `[[]]`, `[()]`, `{}`, `{{}}`, `(())`, `>]`, edges `-->`, `-.->`, `==>`, `-- label -->`, `-->\|label\|`, chained arrows, `A & B --> C`, `%%` comments |
+| `sequenceDiagram` | `sequence` | `participant` / `actor`, `as` aliases, `->>`, `-->>`, `->`, `-->`, `-x`, `+`/`-` activations, `alt`/`else`/`opt`/`loop`/`par`/`critical`/`break` blocks, `title`, `%%` comments |
+| `stateDiagram-v2` / `stateDiagram` | `lifecycle` | `[*]` start & end states, `state "Label" as id`, `A --> B : label`, state descriptions `id : note`, automatic main-path step numbering, `%%` comments |
+
+Unsupported Mermaid headers (`erDiagram`, `classDiagram`, `gantt`, `pie`, `mindmap`, `gitGraph`, `journey`, `C4`) return a clear diagnostic telling you what works in the browser versus the full Archify Agent Skill. Styling directives (`classDef`, `style`, `linkStyle`) are ignored with a note because Archify applies deterministic presets instead.
+
+## Browser editor vs full Archify Agent Skill
+
+| Capability | Browser `/mermaid-editor` | Full Archify Agent Skill (Apache-2.0) |
+| --- | --- | --- |
+| Zero install, runs 100% locally in browser | Yes | Local Node.js CLI via Claude Code, Codex, Cursor, or OpenCode |
+| Diagram types | 3 (`workflow`, `sequence`, `lifecycle`) | All 10 native types (`architecture`, `workflow`, `sequence`, `dataflow`, `lifecycle`, `erd`, `class`, `tree`, `timeline`, `waterfall`) |
+| Visual presets | All 8 presets (4 engineering + 4 hand-drawn) | All 8 presets + 10 bundled Viewer locales |
+| Export formats | Standalone `.svg`, `.excalidraw`, Archify JSON IR | Offline interactive HTML, `.svg`, `.excalidraw`, CLI editable `.pptx` Story decks, Story video export |
+| Source-backed codebase maps & PR diffs | Not included | 8-language static Code Analysis & `archify-action` CI drift checks |
+| Offline `Shift+E` Direct Edit | View, pan/zoom & click-to-highlight | Full drag, label edit, connector adjustment & undo/redo inside HTML |
+
+## Next steps
+
+Compare when to keep inline Mermaid versus switch on the [Mermaid Alternative guide](mermaid-alternative.html), inspect the reproducible [`v3.3.5 → v3.4.0` replay benchmark](benchmark.html), weigh Archify against draw.io, Excalidraw, and D2 on [Compare](compare.html), or explore [Offline Edit, `.excalidraw` & `.pptx` Export](offline-edit-excalidraw-pptx.html).

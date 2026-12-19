@@ -1,0 +1,57 @@
+---
+import SiteLayout from '../layouts/SiteLayout.astro';
+import Navigation from '../components/Navigation.astro';
+import PageFaq from '../components/PageFaq.astro';
+import MermaidEditor from '../components/MermaidEditor';
+import { Content as English } from '../content/mermaid-editor.en.md';
+import { Content as Chinese } from '../content/mermaid-editor.zh.md';
+import head from '../data/agent-diagrams-head.html?raw';
+import agentCss from '../styles/agent-diagrams.css?raw';
+import editorCss from '../styles/mermaid-editor.css?raw';
+import { productVersion } from '../data/product-facts';
+import { localPagePath } from '../data/site-urls.mjs';
+import { siteTarget } from '../../scripts/site-target.mjs';
+const { lang = 'en' } = Astro.props;
+const Content = lang === 'zh' ? Chinese : English;
+const startHref = localPagePath('start', lang, siteTarget().name === 'cloudflare');
+---
+<SiteLayout page="mermaid-editor" lang={lang} head={head} css={agentCss + '\n' + editorCss}>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <Navigation page="mermaid-editor" />
+  <main class="mermaid-editor-page">
+    <header class="me-hero">
+      <div>
+        <p class="me-kicker">{lang === 'zh' ? '纯前端 · 零服务端上传 · 原生确定性引擎' : '100% client-side · Zero upload · Native deterministic engine'}</p>
+        <h1 class="me-title">{lang === 'zh' ? 'Mermaid 转 Archify 在线编辑器' : 'Mermaid to Archify Editor'}</h1>
+        <p class="me-subtitle">
+          {lang === 'zh'
+            ? '粘贴 Mermaid 流程图、时序图或状态机，直接由浏览器内运行的 Archify 原生布局与布线引擎实时渲染。支持 8 套预设（含 4 套手绘风格）、点击高亮上下游连线、下载独立 SVG 与导出 .excalidraw。'
+            : 'Paste a Mermaid flowchart, sequenceDiagram, or stateDiagram-v2 to render it live with Archify’s native deterministic layout and routing engine—not Mermaid.js or Dagre. Switch across 8 presets (4 hand-drawn), highlight upstream/downstream nodes, download SVG, or export .excalidraw.'}
+        </p>
+      </div>
+      <div class="me-badges">
+        <span class="me-badge me-badge--live">{lang === 'zh' ? '实时本地渲染' : 'Live local render'}</span>
+        <span class="me-badge">Archify v{productVersion}</span>
+        <span class="me-badge">{lang === 'zh' ? '无 Mermaid.js / 无 Dagre' : 'No Mermaid.js / No Dagre'}</span>
+      </div>
+    </header>
+
+    <MermaidEditor client:only="react" lang={lang} startHref={startHref}>
+      <div slot="fallback" class="me-skeleton">
+        {lang === 'zh' ? '正在加载 Archify 原生浏览器渲染引擎…' : 'Loading native Archify browser renderer…'}
+      </div>
+    </MermaidEditor>
+
+    <section class="me-seo-section article-body">
+      <Content />
+      <PageFaq page="mermaid-editor" lang={lang} />
+    </section>
+  </main>
+  <footer class="article-footer">
+    <a href="mermaid-alternative.html">{lang === 'zh' ? 'Mermaid 替代方案 →' : 'Mermaid alternative →'}</a>
+    <a href="benchmark.html">{lang === 'zh' ? '完整基准测试 →' : 'Full replay benchmark →'}</a>
+    <a href="compare.html">{lang === 'zh' ? '工具对比 →' : 'Compare tools →'}</a>
+    <a href="offline-edit-excalidraw-pptx.html">{lang === 'zh' ? '离线编辑与导出 →' : 'Offline edit & exports →'}</a>
+    <a href="start.html">{lang === 'zh' ? '安装 Archify →' : 'Install Archify →'}</a>
+  </footer>
+</SiteLayout>
