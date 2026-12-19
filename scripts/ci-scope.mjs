@@ -133,6 +133,7 @@ export function classifyPaths(paths, onFullPath) {
     if (dshDocs.has(name)) { own('dsh-docs'); continue; }
     if (name === 'CONTRIBUTING.md') { own('policy'); own('compatibility-gate'); own('release-docs'); continue; }
     if (name === '.agents/skills/archify-review/SKILL.md') { own('review-skill'); continue; }
+    if (/^\.claude-plugin\/(?:plugin|marketplace)\.json$/.test(name)) { own('plugin-manifest'); continue; }
     if (name === '.coderabbit.yaml' || name === '.github/PULL_REQUEST_TEMPLATE.md' ||
         /^(REVIEWING|AGENTS|CLAUDE|CODE_OF_CONDUCT|SECURITY|SECURITY_MODEL)\.md$/.test(name)) { own('policy'); continue; }
     if (/^journal\/geo-[^/]+\/[^/]+\.md$/.test(name)) continue;
