@@ -1,0 +1,342 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { parseMermaidToArchify, SUPPORTED_MERMAID_TYPES } from '../src/lib/mermaid-to-archify.mjs';
+import { MERMAID_PRESETS } from '../src/lib/mermaid-presets.mjs';
+import { compileWorkflow } from '../../archify/renderers/workflow/workflow-compiler.mjs';
+import { renderSequence } from '../../archify/renderers/sequence/render-sequence.mjs';
+
+test('supported Mermaid types list covers flowchart, sequence, and state diagrams', () => {
+  assert.deepEqual(SUPPORTED_MERMAID_TYPES, [
+    'flowchart / graph',
+    'sequenceDiagram',
+    'stateDiagram-v2 / stateDiagram',
+  ]);
+});
+
+test('all three starter presets parse cleanly into valid Archify IR', () => {
+  assert.equal(MERMAID_PRESETS.length, 3);
+  const byId = Object.fromEntries(MERMAID_PRESETS.map((p) => [p.id, p]));
+
+  const checkout = parseMermaidToArchify(byId['checkout-retry'].code, { title: 'Checkout Retry' });
+  assert.equal(checkout.ok, true);
+  assert.equal(checkout.diagramType, 'workflow');
+  assert.equal(checkout.stats.nodes, 12);
+  assert.equal(checkout.stats.lanes, 3);
+  assert.equal(checkout.diagram.layout?.mode, 'auto');
+  const workflowRendered = compileWorkflow({ workflow: checkout.diagram, qualityProfile: 'standard' });
+  assert.equal(workflowRendered.ok, true, workflowRendered.error);
+  assert.match(workflowRendered.svg, /<svg\b/);
+
+  const oauth = parseMermaidToArchify(byId['oauth2-sequence'].code, { title: 'OAuth 2.0' });
+  assert.equal(oauth.ok, true);
+  assert.equal(oauth.diagramType, 'sequence');
+  assert.deepEqual(
+    oauth.diagram.participants.map((p) => p.id),
+    ['User', 'SPA', 'Auth', 'API', 'DB'],
+  );
+  assert.ok(oauth.diagram.segments.length >= 2);
+  const seqSvg = renderSequence(oauth.diagram, { discoverFixes: false, template: '', qualityProfile: 'standard' });
+  assert.match(seqSvg, /<svg\b/);
+
+  const order = parseMermaidToArchify(byId['order-lifecycle'].code, { title: 'Order Lifecycle' });
+  assert.equal(order.ok, true);
+  assert.equal(order.diagramType, 'lifecycle');
+  assert.ok(order.stats.states >= 10);
+  assert.ok(order.stats.transitions >= 12);
+  assert.ok(order.diagram.mainPath.length >= 4);
+});
+
+test('flowchart supports shapes, subgraphs, dashed/thick arrows, labels, chaining, fan-out, and comments', () => {
+  const input = `
+    %% Leading comment
+    graph TD
+      subgraph Edge[API Edge]
+        A([User]) --> B[Gateway] %% inline comment
+      end
+      subgraph Core[Core Services]
+        B -->|valid| C{Router}
+        C -- "read path" --> D[(Postgres)]
+        C -.->|retry| E[Queue]
+        D & E ==> F((Done))
+      end
+      F --> G[Audit] --> H[Archive]
+      classDef blue fill:#0ff
+  `;
+  const parsed = parseMermaidToArchify(input, { title: 'Shape Coverage' });
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.direction, 'TD');
+  // Edge + Core subgraphs, plus default Flow lane for nodes declared outside subgraphs (Audit, Archive).
+  assert.equal(parsed.stats.lanes, 3);
+  assert.ok(parsed.warnings.some((w) => w.includes('classDef')));
+
+  const nodes = Object.fromEntries(parsed.diagram.nodes.map((n) => [n.id, n]));
+  assert.equal(nodes.A.type, 'external');
+  assert.equal(nodes.C.type, 'security');
+  assert.equal(nodes.D.type, 'database');
+  assert.equal(nodes.E.type, 'messagebus');
+
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'B' && e.to === 'C' && e.label === 'valid'));
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'C' && e.to === 'D' && e.label === 'read path'));
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'C' && e.to === 'E' && e.variant === 'dashed'));
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'D' && e.to === 'F' && e.variant === 'emphasis'));
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'E' && e.to === 'F' && e.variant === 'emphasis'));
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'F' && e.to === 'G'));
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'G' && e.to === 'H'));
+});
+
+test('flowchart handles cycles and RL reversal cleanly without hanging', () => {
+  const input = `flowchart RL
+    A[Start] --> B[Work]
+    B -->|fail| C[Retry]
+    C -->|backoff| B
+    B -->|ok| D[Done]`;
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  const backEdge = parsed.diagram.edges.find((e) => e.from === 'C' && e.to === 'B');
+  assert.equal(backEdge?.role, 'return');
+  const rendered = compileWorkflow({ workflow: parsed.diagram, qualityProfile: 'standard' });
+  assert.equal(rendered.ok, true, rendered.error);
+});
+
+test('flowchart handles CJK labels and non-ASCII node identifiers', () => {
+  const input = `flowchart LR
+    subgraph 入口[用户入口]
+      用户([浏览器]) -->|下单请求| 网关[API 网关]
+    end
+    subgraph 后端[核心服务]
+      网关 --> 订单[(订单库)]
+    end`;
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.stats.nodes, 3);
+  const rendered = compileWorkflow({ workflow: parsed.diagram, qualityProfile: 'standard' });
+  assert.equal(rendered.ok, true, rendered.error);
+});
+
+test('sequenceDiagram handles loops, opt, notes, and hyphenated participant IDs', () => {
+  const input = `sequenceDiagram
+    participant web-app as Web App
+    participant auth-svc as Auth Service
+    Note right of web-app: User starts login
+    web-app->>+auth-svc: POST /login
+    loop Retry up to 3x
+      auth-svc-->>-web-app: 401 timeout
+    end`;
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.diagram.participants.map((p) => p.label), ['Web App', 'Auth Service']);
+  assert.equal(parsed.diagram.messages.length, 2);
+  assert.equal(parsed.diagram.segments.length, 1);
+  assert.ok(parsed.warnings.some((w) => w.includes('note annotation')));
+  const svg = renderSequence(parsed.diagram, { discoverFixes: false, template: '', qualityProfile: 'standard' });
+  assert.match(svg, /<svg\b/);
+});
+
+test('stateDiagram handles aliases, descriptions, retries, and multiple [*] endpoints', () => {
+  const input = `stateDiagram-v2
+    state "Waiting Review" as pending
+    pending : awaiting reviewer
+    [*] --> pending : open
+    pending --> Approved : approve
+    pending --> Rejected : reject
+    Approved --> [*]
+    Rejected --> [*]`;
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  const pending = parsed.diagram.states.find((s) => s.id === 'pending');
+  assert.equal(pending?.label, 'Waiting Review');
+  assert.equal(pending?.sublabel, 'awaiting reviewer');
+  assert.equal(parsed.diagram.states.find((s) => s.id === 'Rejected')?.type, 'failure');
+});
+
+test('graceful errors for empty, unrecognized, and unsupported Mermaid types', () => {
+  const empty = parseMermaidToArchify('   %% only comment   ');
+  assert.equal(empty.ok, false);
+  assert.equal(empty.code, 'EMPTY_INPUT');
+
+  const erd = parseMermaidToArchify('erDiagram\n  USER ||--o{ ORDER : places');
+  assert.equal(erd.ok, false);
+  assert.equal(erd.code, 'UNSUPPORTED_DIAGRAM_TYPE');
+  assert.equal(erd.detectedType, 'erDiagram');
+  assert.match(erd.hint, /10 native diagram types/);
+
+  const cls = parseMermaidToArchify('classDiagram\n  class Order');
+  assert.equal(cls.ok, false);
+  assert.equal(cls.detectedType, 'classDiagram');
+
+  const bad = parseMermaidToArchify('not a mermaid diagram');
+  assert.equal(bad.ok, false);
+  assert.equal(bad.code, 'UNRECOGNIZED_HEADER');
+});
+
+test('flowchart splits top-level semicolons without splitting inside quoted or bracketed labels', () => {
+  const input = 'flowchart LR; A[First; Node] --> B["Second; Node"]; C --> D';
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.stats.nodes, 4);
+  assert.equal(parsed.stats.edges, 2);
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'A' && e.to === 'B'));
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'C' && e.to === 'D'));
+  assert.ok(!parsed.diagram.edges.some((e) => e.from === 'B' && e.to === 'D'));
+  const nodes = Object.fromEntries(parsed.diagram.nodes.map((n) => [n.id, n]));
+  assert.equal(nodes.A.label, 'First; Node');
+  assert.equal(nodes.B.label, 'Second; Node');
+});
+
+test('flowchart handles apostrophes in unquoted labels and directive-named nodes', () => {
+  const input = `flowchart LR
+    A[Customer's browser] --> B[Owner's API] %% trailing comment
+    style --> Next[Done]`;
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.stats.nodes, 4);
+  assert.equal(parsed.stats.edges, 2);
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'A' && e.to === 'B'));
+  assert.ok(parsed.diagram.edges.some((e) => e.from === 'style' && e.to === 'Next'));
+  assert.equal(parsed.diagram.nodes.find((n) => n.id === 'A')?.label, "Customer's browser");
+});
+
+test('flowchart keeps externally declared nodes out of referencing subgraphs', () => {
+  const input = `flowchart LR
+    A[External]
+    subgraph Core[Core Services]
+      A --> B[Internal]
+    end`;
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  const nodes = Object.fromEntries(parsed.diagram.nodes.map((n) => [n.id, n]));
+  assert.equal(nodes.A.lane, 'flow');
+  assert.equal(nodes.B.lane, 'Core');
+});
+
+test('flowchart honors RL order and warns on vertical directions', () => {
+  const rl = parseMermaidToArchify('flowchart RL\n  A[Start] --> B[Work] --> C[Done]');
+  assert.equal(rl.ok, true);
+  assert.equal(rl.diagram.layout, undefined);
+  const rlNodes = Object.fromEntries(rl.diagram.nodes.map((n) => [n.id, n]));
+  assert.ok(rlNodes.A.col > rlNodes.B.col && rlNodes.B.col > rlNodes.C.col);
+  const rendered = compileWorkflow({ workflow: rl.diagram, qualityProfile: 'standard' });
+  assert.equal(rendered.ok, true, rendered.error);
+
+  const td = parseMermaidToArchify('flowchart TD\n  A[Start] --> B[Done]');
+  assert.equal(td.ok, true);
+  assert.ok(td.warnings.some((w) => w.includes('TD') && w.includes('horizontal')));
+
+  // 7-step RL chain exceeds manual 6-column limit -> auto-layout fallback compiles cleanly with explicit warning.
+  const rl7 = parseMermaidToArchify('flowchart RL\n  A --> B --> C --> D --> E --> F --> G');
+  assert.equal(rl7.ok, true);
+  assert.equal(rl7.diagram.layout?.mode, 'auto');
+  assert.ok(rl7.warnings.some((w) => w.includes('6-column')));
+  const rl7Rendered = compileWorkflow({ workflow: rl7.diagram, qualityProfile: 'standard' });
+  assert.equal(rl7Rendered.ok, true, rl7Rendered.error);
+});
+
+test('flowchart handles quoted asymmetric labels and provisional outside references', () => {
+  const asym = parseMermaidToArchify('flowchart LR\n  A>"Wait; retry"] --> B\n  C>"Wait (optional"] --> D');
+  assert.equal(asym.ok, true);
+  assert.equal(asym.stats.nodes, 4);
+  assert.equal(asym.stats.edges, 2);
+  const asymNodes = Object.fromEntries(asym.diagram.nodes.map((n) => [n.id, n]));
+  assert.equal(asymNodes.A.label, 'Wait; retry');
+  assert.equal(asymNodes.C.label, 'Wait (optional');
+
+  const early = parseMermaidToArchify('flowchart LR\n  A --> B\n  subgraph Core\n    B --> C\n  end');
+  assert.equal(early.ok, true);
+  const earlyNodes = Object.fromEntries(early.diagram.nodes.map((n) => [n.id, n]));
+  assert.equal(earlyNodes.A.lane, 'flow');
+  assert.equal(earlyNodes.B.lane, 'Core');
+  assert.equal(earlyNodes.C.lane, 'Core');
+});
+
+test('sequenceDiagram supports directive-like participant IDs and stacked activations', () => {
+  const input = `sequenceDiagram
+    titleService->>API: Start
+    loop-worker->>API: Go
+    API-->>titleService: Done
+    A->>+B: Start
+    A->>+B: Nest
+    B-->>-A: Inner
+    B-->>-A: Outer`;
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  assert.ok(parsed.diagram.messages.some((m) => m.from === 'titleService' && m.to === 'API' && m.label === 'Start'));
+  assert.ok(parsed.diagram.messages.some((m) => m.from === 'loop-worker' && m.to === 'API' && m.label === 'Go'));
+  const bActs = parsed.diagram.activations.filter((a) => a.participant === 'B');
+  assert.equal(bActs.length, 2, 'both inner and outer stacked activations must be preserved');
+});
+
+test('flowchart RL preserves forward-edge order even when later nodes appear first', () => {
+  const input = 'flowchart RL\n  B\n  C\n  A --> B';
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  const nodes = Object.fromEntries(parsed.diagram.nodes.map((n) => [n.id, n]));
+  assert.ok(nodes.A.col > nodes.B.col, `expected A.col (${nodes.A.col}) > B.col (${nodes.B.col})`);
+});
+
+test('main-path selection stays linear on dense layered flowcharts and multi-edge state machines', () => {
+  const layers = [];
+  for (let l = 0; l < 9; l += 1) {
+    layers.push(Array.from({ length: 6 }, (_, i) => `L${l}_${i}`));
+  }
+  const lines = ['flowchart LR'];
+  for (let l = 0; l < layers.length - 1; l += 1) {
+    for (const u of layers[l]) {
+      for (const v of layers[l + 1]) lines.push(`  ${u} --> ${v}`);
+    }
+  }
+  const start = Date.now();
+  const wf = parseMermaidToArchify(lines.join('\n'));
+  const elapsed = Date.now() - start;
+  assert.equal(wf.ok, true);
+  assert.ok(elapsed < 1000, `dense flowchart parse took ${elapsed}ms`);
+
+  const smLines = ['stateDiagram-v2', '  [*] --> S0'];
+  for (let i = 0; i < 6; i += 1) {
+    for (let e = 0; e < 20; e += 1) smLines.push(`  S${i} --> S${i + 1} : ev${e}`);
+  }
+  const smStart = Date.now();
+  const sm = parseMermaidToArchify(smLines.join('\n'));
+  const smElapsed = Date.now() - smStart;
+  assert.equal(sm.ok, true);
+  assert.ok(smElapsed < 1000, `multi-edge stateDiagram parse took ${smElapsed}ms`);
+});
+
+test('stateDiagram keeps arrow text in descriptions and isolates authored start_1/done_1 IDs', () => {
+  const input = `stateDiagram-v2
+    state "Review" as start_1
+    state "Archive" as done_1
+    start_1 : waiting for A --> B
+    [*] --> A
+    A --> start_1
+    start_1 --> done_1
+    done_1 --> [*]`;
+  const parsed = parseMermaidToArchify(input);
+  assert.equal(parsed.ok, true);
+  const startAuthored = parsed.diagram.states.find((s) => s.label === 'Review');
+  const doneAuthored = parsed.diagram.states.find((s) => s.label === 'Archive');
+  const startPseudo = parsed.diagram.states.find((s) => s.type === 'start' && s.label === 'Start');
+  const endPseudo = parsed.diagram.states.find((s) => s.label === 'End');
+  assert.ok(startAuthored && doneAuthored && startPseudo && endPseudo);
+  assert.notEqual(startAuthored.id, startPseudo.id);
+  assert.notEqual(doneAuthored.id, endPseudo.id);
+  assert.equal(startAuthored.sublabel, 'waiting for A --> B');
+});
+
+test('flowchart RL propagates bumped slots across parallel starts and bounds DP within 10 steps', () => {
+  const rl = parseMermaidToArchify('flowchart RL\n  A --> B\n  C');
+  assert.equal(rl.ok, true);
+  assert.equal(rl.diagram.layout, undefined);
+  const rlNodes = Object.fromEntries(rl.diagram.nodes.map((n) => [n.id, n]));
+  assert.ok(rlNodes.A.col > rlNodes.B.col);
+
+  // Main path has 4 normal steps (score 44); long exception detour has 11 exception steps (only 9 fit in <=10 cutoff -> score 11+9*1=20).
+  const detour = parseMermaidToArchify(`flowchart LR
+    subgraph Main[Main Flow]
+      S1 --> S2 --> S3 --> S4
+    end
+    subgraph Retry[Retry Exception]
+      S1 --> E1 --> E2 --> E3 --> E4 --> E5 --> E6 --> E7 --> E8 --> E9 --> E10 --> E11 --> S4
+    end`);
+  assert.equal(detour.ok, true);
+  assert.deepEqual(detour.diagram.mainPath, ['S1', 'S2', 'S3', 'S4']);
+});

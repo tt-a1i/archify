@@ -625,4 +625,36 @@ export const pageFaqs = {
       ],
     },
   ],
+  'mermaid-editor': [
+    {
+      question: [
+        'Does /mermaid-editor run Mermaid.js or Dagre under the hood?',
+        'Archify 的 /zh/mermaid-editor 底层使用的是 Mermaid.js 或 Dagre 吗？',
+      ],
+      answer: [
+        'No. A zero-dependency JavaScript parser translates supported Mermaid syntax into Archify’s typed JSON IR, then Archify’s native deterministic layout and routing engine renders the SVG directly in your browser. Nothing is sent to a server.',
+        '不是。工具先通过零依赖 JavaScript 解析器将受支持的 Mermaid 语法转为 Archify 类型化 JSON IR，再由浏览器内运行的 Archify 原生确定性布局与布线引擎直接生成 SVG，全程不上传任何数据到服务器。',
+      ],
+    },
+    {
+      question: [
+        'Which Mermaid diagram types are supported in the browser editor?',
+        '浏览器在线编辑器支持哪些 Mermaid 图型？',
+      ],
+      answer: [
+        'The browser editor supports flowchart / graph (mapped to Archify workflow with subgraphs as lanes), sequenceDiagram (with alt/else/opt/loop blocks and activations), and stateDiagram-v2 / stateDiagram (mapped to Archify lifecycle). Other diagram types show an explicit diagnostic explaining how to use the full 10-type Archify Agent Skill.',
+        '当前支持 flowchart / graph（子图映射为 Archify workflow 泳道）、sequenceDiagram（支持 alt/else/opt/loop 分段与激活条）和 stateDiagram-v2 / stateDiagram（映射为 Archify lifecycle 状态机）。其余图型会给出明确提示，引导使用完整 10 图型 Archify Agent Skill。',
+      ],
+    },
+    {
+      question: [
+        'Can I export editable .excalidraw files or standalone SVGs for free?',
+        '可以免费导出可编辑的 .excalidraw 文件或独立 SVG 吗？',
+      ],
+      answer: [
+        'Yes. Every export runs locally in your browser with no account or server upload: download standalone SVGs with embedded Archify preset variables (all 8 presets including sketch, pastel, playbook, and notebook), export native .excalidraw scenes, or copy the Archify JSON IR.',
+        '可以。所有导出均在浏览器本地完成，无需登录或上传：可下载内嵌 Archify 预设变量（含 sketch、pastel、playbook、notebook 等全部 8 套预设）的独立 SVG、导出原生 .excalidraw 场景文件，或复制 Archify JSON IR。',
+      ],
+    },
+  ],
 };

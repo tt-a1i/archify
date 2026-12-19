@@ -2,6 +2,7 @@ import { defineConfig } from 'astro/config';
 import { writeFileSync } from 'node:fs';
 import { siteTarget } from './scripts/site-target.mjs';
 import { publishSeo } from './scripts/publish-seo.mjs';
+import { archifyBrowserRendererPlugin } from './scripts/archify-vite-plugin.mjs';
 import { fileURLToPath } from 'node:url';
 
 const target = siteTarget();
@@ -27,4 +28,8 @@ export default defineConfig({
   compressHTML: false,
   build: { format: 'file' },
   integrations: [publishSearchMetadata, ...(target.name === 'cloudflare' ? [cloudflareNotFound] : [])],
+  vite: {
+    plugins: [archifyBrowserRendererPlugin()],
+    server: { fs: { allow: ['..'] } },
+  },
 });
