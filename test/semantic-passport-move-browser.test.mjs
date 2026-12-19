@@ -579,7 +579,7 @@ test('move affordance exposes localized accessible names and a visible keyboard 
 test('manual Passport placement composes with Radar, Legend, Dock, and clean SVG, PNG, and WebM export', {
   skip: chromePath ? false : 'Set ARCHIFY_CHROME to run the real browser regression.',
 }, async () => {
-  const browser = desktopBrowser(chromePath);
+  const browser = desktopBrowser(chromePath, { isolatedProcess: true });
   try {
     const sessionId = await loadArtifact(browser, renderArtifact('en', 'trace'));
     await focusNode(browser, sessionId, 'lb');

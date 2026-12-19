@@ -399,16 +399,14 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
       svgAttrs, fragment: beforeLegend, legendFragment, frames: compositionFrames, arrows,
     });
     const labelClearanceThreshold = qualityProfile === 'showcase' ? 4 : 2;
+    // Match collectLabelRouteClearance's tolerance before rounding for display.
+    const belowThreshold = hit => hit.clearance + 0.0001 < labelClearanceThreshold;
     const labelRouteMeasurements = subpathLabelClearance({
       labels: relationshipLabels,
       routedRelations: arrows.map((arrow) => ({ relation: arrow, relationIndex: arrow.index, points: arrow.routePoints })),
-      threshold: Number.MAX_VALUE,
+      belowThreshold,
     });
-    const labelRouteClearance = subpathLabelClearance({
-      labels: relationshipLabels,
-      routedRelations: arrows.map((arrow) => ({ relation: arrow, relationIndex: arrow.index, points: arrow.routePoints })),
-      threshold: labelClearanceThreshold,
-    });
+    const labelRouteClearance = labelRouteMeasurements.filter(belowThreshold);
     // The renderers bound their own label rects, but `check` also re-measures an
     // artifact it did not produce; see collectLabelCanvasOverflow in
     // shared/geometry.mjs.
@@ -519,7 +517,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
           labelRect: roundedRect(hit.rect),
           clearance: Math.round(hit.clearance * 10) / 10,
           intersectionLength: Math.round((hit.intersectionLength || 0) * 10) / 10,
-          threshold: hit.threshold,
+          threshold: labelClearanceThreshold,
           from: hit.start.map((value) => Math.round(value * 10) / 10),
           to: hit.end.map((value) => Math.round(value * 10) / 10),
         })),
@@ -621,7 +619,7 @@ export function checkRenderOutputHtml(html, { file = '<memory>', artifact, maxSv
       'label_route_clearance',
       !labelClearanceIsError || labelRouteClearance.length === 0,
       labelRouteClearance.map((hit) => (
-        `[composition/label-route-clearance] ${qualityProfile} label "${hit.label?.label || hit.labelRelation?.label || ''}" on ${relationshipName(hit.labelRelation)} is ${Math.round(hit.clearance * 10) / 10}px from ${relationshipName(hit.otherRelation)} segment ${hit.segmentIndex} [${formatPoint(hit.start)}] -> [${formatPoint(hit.end)}]${hit.intersectionLength > 0 ? ` with ${Math.round(hit.intersectionLength * 10) / 10}px hidden by the mask` : ''} (minimum ${hit.threshold}px) — use renderer-supported label controls (message y for sequence; otherwise labelAt, labelDx, labelDy, or labelSegment), or adjust the other relationship route/via/channel.`
+        `[composition/label-route-clearance] ${qualityProfile} label "${hit.label?.label || hit.labelRelation?.label || ''}" on ${relationshipName(hit.labelRelation)} is ${Math.round(hit.clearance * 10) / 10}px from ${relationshipName(hit.otherRelation)} segment ${hit.segmentIndex} [${formatPoint(hit.start)}] -> [${formatPoint(hit.end)}]${hit.intersectionLength > 0 ? ` with ${Math.round(hit.intersectionLength * 10) / 10}px hidden by the mask` : ''} (minimum ${labelClearanceThreshold}px) — use renderer-supported label controls (message y for sequence; otherwise labelAt, labelDx, labelDy, or labelSegment), or adjust the other relationship route/via/channel.`
       )),
     );
     addCheck(
@@ -912,7 +910,8 @@ function subpathCorridors({ routedRelations, ...options }) {
   return hits;
 }
 
-function subpathLabelClearance({ routedRelations, labels, threshold }) {
+function subpathLabelClearance({ routedRelations, labels, belowThreshold }) {
+  const threshold = Number.MAX_VALUE;
   if (routedRelations.every(entry => entry.relation.routeSubpaths.length <= 1)) {
     return collectLabelRouteClearance({ routedRelations, labels, threshold });
   }
@@ -924,13 +923,18 @@ function subpathLabelClearance({ routedRelations, labels, threshold }) {
     const relation = entry.relation;
     const identity = relation.key !== undefined ? `key:${relation.key}`
       : relation.id ? `id:${relation.from || ''}\0${relation.to || ''}\0${relation.id}` : `index:${entry.relationIndex}`;
-    if (seen.has(identity) || !routeParts(entry).length) continue;
+    const parts = routeParts(entry);
+    if (seen.has(identity) || !parts.length) continue;
     seen.add(identity);
     const nearest = new Map();
-    for (const part of routeParts(entry)) {
+    for (const part of parts) {
       for (const hit of collectLabelRouteClearance({ routedRelations: [part], labels, threshold })) {
         const current = nearest.get(hit.labelRelationIndex);
-        if (!current || hit.clearance < current.clearance) nearest.set(hit.labelRelationIndex, {
+        if (current && hit.clearance >= current.clearance) continue;
+        // Diagnostics follow the first violating part, even if an earlier part
+        // already contributed a non-violating distance for this label.
+        if (current && !belowThreshold(current) && belowThreshold(hit)) nearest.delete(hit.labelRelationIndex);
+        nearest.set(hit.labelRelationIndex, {
           ...hit, segmentIndex: hit.segmentIndex + part.segmentOffset,
         });
       }
@@ -1954,7 +1958,7 @@ export function checkRenderOutputFile(input) {
 
 function main(input) {
   if (!input || input === '-h' || input === '--help') {
-    console.error('Usage: node scripts/check-render-output.mjs <diagram.html|--stdin>');
+    console.error('Usage: node archify/scripts/check-render-output.mjs <diagram.html|--stdin>');
     return input ? 0 : 2;
   }
 

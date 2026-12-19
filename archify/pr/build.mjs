@@ -30,7 +30,7 @@ function exportFailure(error, view, snapshotPath) {
 
 // Validates the manifest and every view without writing anything.
 export function validatePrPack(manifestInput, { repoRoot } = {}) {
-  const pack = loadPrPack(manifestInput);
+  const pack = loadPrPack(manifestInput, { skipLocalStorySources: Boolean(repoRoot) });
   planPackOutputs(pack, pack.platform, 'views');
   const revisions = repoRoot ? verifyPackRevisions(pack, repoRoot) : { baseSha: pack.manifest.baseSha ?? null, headSha: pack.manifest.headSha ?? null, mergeBase: null, verified: false };
   const views = pack.views.map((view) => {
@@ -132,7 +132,7 @@ export async function buildPrPack(manifestInput, { outDir, repoRoot, platform, h
   if (platform !== undefined && !PACK_PLATFORMS.includes(platform)) {
     throw optionFailure('cli/unsupported-option', `Unknown platform "${platform}". Expected one of: ${PACK_PLATFORMS.join(', ')}`, [`pass --platform ${PACK_PLATFORMS.join('|')}`]);
   }
-  const pack = loadPrPack(manifestInput);
+  const pack = loadPrPack(manifestInput, { skipLocalStorySources: Boolean(repoRoot) });
   const resolvedPlatform = platform || pack.platform;
   const outputRoot = path.resolve(outDir);
   const viewsDir = path.join(outputRoot, 'views');

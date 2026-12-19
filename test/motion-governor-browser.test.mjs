@@ -46,7 +46,7 @@ test('Motion Governor preserves mode, ownership, continuous Live flow and real c
   // Old standalone static HTML still has an inert Governor. New renders default to motion.
   files.static = path.join(scratch, 'static.html');
   fs.writeFileSync(files.static, fs.readFileSync(files.architecture, 'utf8').replace(' data-animation="trace"', ''));
-  const browser = new ChromeVisualBrowser(chrome);
+  const browser = new ChromeVisualBrowser(chrome, { isolatedProcess: true });
   t.after(() => browser.close());
   await browser.sessionPromise;
   let session;

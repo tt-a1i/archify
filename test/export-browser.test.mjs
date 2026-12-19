@@ -26,7 +26,7 @@ test('Export preserves menu, clipboard, semantic cards and recording lifecycles'
   source.meta.visual_preset = 'signal-flow';
   fs.writeFileSync(input, JSON.stringify(source));
   await renderFixture('architecture', input, file);
-  const browser = new ChromeVisualBrowser(chrome);
+  const browser = new ChromeVisualBrowser(chrome, { isolatedProcess: true });
   t.after(() => browser.close());
   const session = await browser.sessionPromise;
   const send = (method, params = {}) => browser.cdp.send(method, params, session);

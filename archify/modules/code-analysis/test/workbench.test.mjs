@@ -1,8 +1,32 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import ts from 'typescript';
 import { test } from 'node:test';
 import { analysisLocale, createTranslator, messagesFor } from '../overlay/i18n.mjs';
 import { buildOverview } from '../overlay/overview.mjs';
 import { architectureHandoff } from '../overlay/architecture-handoff.mjs';
+
+test('overlay locale objects have unique keys before JavaScript overwrites them', () => {
+  const source = fs.readFileSync(new URL('../overlay/i18n.mjs', import.meta.url), 'utf8');
+  const file = ts.createSourceFile('i18n.mjs', source, ts.ScriptTarget.Latest);
+  const duplicates = [];
+  function visit(node) {
+    if (ts.isObjectLiteralExpression(node)) {
+      const keys = new Set();
+      for (const property of node.properties) {
+        const name = property.name;
+        if (!name) continue;
+        const key = ts.isComputedPropertyName(name) ? name.expression : name;
+        if (!ts.isStringLiteralLike(key) && !ts.isNumericLiteral(key) && !(key === name && ts.isIdentifier(key))) continue;
+        if (keys.has(key.text)) duplicates.push(key.text);
+        keys.add(key.text);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(file);
+  assert.deepEqual(duplicates, []);
+});
 
 test('analysis UI locale is explicit, falls back to English and preserves literal substitutions', () => {
   for (const input of [undefined, 'en', 'fr', 'zh', '__proto__']) {
