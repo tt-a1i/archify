@@ -76,6 +76,35 @@ test('a source added ahead of the first project preserves paired compiler settin
   assert.ok(!brief.comparison.reasons.some(reason => reason.code === 'resolution-settings-differ'));
 });
 
+test('paired Kotlin questions compare all measured definition kinds and keep same-scope callers', t => {
+  const entry = 'Service.kt';
+  const sources = n => ({ [entry]: `package demo
+class Service {
+    init { check(${n} > 0) }
+    constructor(key: Int) { check(key > ${n}) }
+    val label = { ${n} }
+    fun helper() = ${n}
+    fun caller() = helper()
+}
+` });
+  const args = { ...setup(t, sources(1), sources(2)), entry };
+  const paired = capture(args);
+  const brief = buildChangeQuestion(paired);
+  assert.equal(brief.status, 'ready');
+  assert.equal(brief.language, 'kotlin');
+  assert.deepEqual(brief.definitionCoverage, { base: 'available', head: 'available' });
+  assert.deepEqual(brief.changedDefinitions.items.map(item => item.head.definition.kind),
+    ['KtClassInitializer', 'KtSecondaryConstructor', 'KtProperty', 'KtNamedFunction']);
+  const helper = brief.changedDefinitions.items.find(item => item.head.definition.name === 'helper');
+  for (const side of ['base', 'head']) {
+    assert.equal(brief.sides[side].resolution.options.build.model, 'kotlin-source-sets-v1');
+    assert.equal(helper[side].knownReferences.total, 1);
+    assert.equal(helper[side].knownReferences.items[0].navigation.location.line, 7);
+  }
+  for (const side of [paired.base, paired.head]) side.facts.repository.adapter = 'java-parser@3';
+  assert.throws(() => buildChangeQuestion(paired), e => e.diagnostics[0].code === 'task/capture-mismatch');
+});
+
 test('Python BOM decoding preserves fresh paired definition bodies and known callers', t => {
   const files = { 'entry.py': '\ufeffdef work(): return 1\n', 'caller.py': '\ufefffrom entry import work\ndef caller(): return work()\n' };
   const args = { ...setup(t, files, { ...files, 'entry.py': '\ufeffdef work(): return 2\n' }), entry: 'entry.py' };
@@ -455,7 +484,7 @@ test('non-TS duplicate slots and bounded outgoing imports keep uncertainty and o
 
 test('paired mode rejects unsupported suffixes and invalid entry paths before capture', async t => {
   const args = setup(t);
-  for (const entry of ['entry.pyi', 'Entry.kt', 'entry.txt', '../entry.py', '/tmp/entry.py', './entry.py', 'folder/../entry.java', 'folder\\entry.py']) {
+  for (const entry of ['entry.pyi', 'settings.gradle.kts', 'entry.txt', '../entry.py', '/tmp/entry.py', './entry.py', 'folder/../entry.java', 'folder\\entry.py']) {
     const r = await captureCommand(runTaskCli, taskArgs({ ...args, entry }, ['--json']));
     assert.equal(r.status, 2, entry + r.stderr);
     assert.equal(JSON.parse(r.stdout).diagnostics[0].code, 'task/entry-invalid', entry);

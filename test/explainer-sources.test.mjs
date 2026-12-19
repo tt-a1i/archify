@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import childProcess, { execFileSync } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { createHash } from 'node:crypto';
 import { resolveExplainerSources } from '../archify/explainer/sources.mjs';
 
@@ -64,31 +65,42 @@ test('explainer sources bind real pinned Git lines and freeze bytes without muta
   assert.equal(Buffer.from(result.dependencies[0].contentBase64, 'base64').toString(), frozen.toString());
 });
 
-test('code and citations share one pinned file read but keep their own line ranges', async t => {
+test('code and citations share one local, unconverted pinned Git read but keep their own line ranges', async t => {
   const data = fixture(t);
   const doc = document(data.repository, { lines: [1, 1] });
   doc.sources.push(
     { id: 'body', path: 'src/router.js', lines: [2, 2] },
     { id: 'outside', path: 'src/router.js', lines: [20, 21] },
   );
-  const trace = path.join(data.root, 'git-trace.jsonl');
-  const previousTrace = process.env.GIT_TRACE2_EVENT;
-  process.env.GIT_TRACE2_EVENT = trace;
+  // Trace the real subprocess at its boundary since Git tracing itself is stripped.
+  const spawn = t.mock.method(childProcess, 'spawnSync');
+  syncBuiltinESMExports();
   let result;
   try {
-    result = await resolveExplainerSources(doc, { repoRoot: data.root });
+    process.env.GIT_ARCHIFY_PINNED_READ_TEST = 'inherited';
+    const { resolveExplainerSources: read } = await import('../archify/explainer/sources.mjs?git-environment');
+    result = await read(doc, { repoRoot: data.root });
   } finally {
-    if (previousTrace === undefined) delete process.env.GIT_TRACE2_EVENT;
-    else process.env.GIT_TRACE2_EVENT = previousTrace;
+    delete process.env.GIT_ARCHIFY_PINNED_READ_TEST;
+    spawn.mock.restore();
+    syncBuiltinESMExports();
   }
 
   assert.equal(result.sources.router.text, 'export function route(input) {');
   assert.equal(result.sources.body.text, '  return input.kind;');
   assert.ok(!Object.hasOwn(result.sources.outside, 'text'));
   assert.deepEqual(result.dependencies.map(dep => dep.id), ['router', 'body']);
-  const events = fs.readFileSync(trace, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  const reads = events.filter(event => event.event === 'start' && event.argv.includes('show'));
-  assert.ok(reads.length <= 1, `expected at most one git show for the same file, got ${reads.length}`);
+  const reads = spawn.mock.calls.map(call => call.arguments).filter(([cmd, args]) => cmd === 'git' && args.includes('show'));
+  assert.equal(reads.length, 1);
+  const [, args, options] = reads[0];
+  assert.ok(args.includes('--no-textconv'));
+  assert.deepEqual(Object.keys(options.env).filter(key => /^GIT_/i.test(key)).sort(),
+    ['GIT_ALLOW_PROTOCOL', 'GIT_NO_LAZY_FETCH', 'GIT_TERMINAL_PROMPT']);
+  assert.equal(options.env.GIT_ALLOW_PROTOCOL, '');
+  assert.equal(options.env.GIT_NO_LAZY_FETCH, '1');
+  assert.equal(options.env.GIT_TERMINAL_PROMPT, '0');
+  assert.ok(options.timeout > 0 && options.timeout <= 60_000);
+  assert.equal(options.windowsHide, true);
 });
 
 test('explainer derives a credential-free origin and HEAD; private credentials never reach source links', async t => {

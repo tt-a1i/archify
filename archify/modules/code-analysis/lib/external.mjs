@@ -283,13 +283,14 @@ function readManifest(value, root, id) {
 }
 
 function repoPath(raw, source, root) {
-  if (typeof raw !== 'string' || !raw || raw.includes('\0')) return { reason: 'The source location has no supported file path.' };
+  if (typeof raw !== 'string' || !raw || /\p{Cc}/u.test(raw)) return { reason: 'The source location has no supported file path.' };
   let file = raw;
   if (/^file:/i.test(file)) {
     try {
       const uri = new URL(file);
       if (uri.search || uri.hash) return { reason: 'File URIs with query or fragment components need an explicit local path.' };
       file = decodeURIComponent(uri.pathname);
+      if (/\p{Cc}/u.test(file)) return { reason: 'The source file URI contains a control character.' };
       if (uri.hostname && uri.hostname !== 'localhost') file = `//${uri.hostname}${file}`;
       file = file.replace(/^\/([A-Za-z]:\/)/, '$1');
     } catch { return { reason: 'The source file URI could not be decoded.' }; }

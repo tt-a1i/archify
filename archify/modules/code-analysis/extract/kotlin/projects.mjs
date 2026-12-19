@@ -11,10 +11,8 @@
 import path from 'node:path';
 import { JAVA_BUILD_MARKERS } from '../shared/files.mjs';
 
-const KOTLIN_MARKERS = ['build.gradle.kts', 'settings.gradle.kts'];
-
-export function projectScope(metadataContents, packageMarkers) {
-  const markers = packageMarkers.filter(file => [...JAVA_BUILD_MARKERS, 'build.gradle.kts'].includes(path.posix.basename(file)));
+export function projectScope(packageMarkers) {
+  const markers = packageMarkers.filter(file => JAVA_BUILD_MARKERS.includes(path.posix.basename(file)));
   const roots = markers.map(file => ({ file, root: path.posix.dirname(file) === '.' ? '' : path.posix.dirname(file) + '/' }))
     .sort((a, b) => b.root.length - a.root.length || a.file.localeCompare(b.file));
   const owner = file => roots.find(entry => file.startsWith(entry.root));
@@ -45,7 +43,6 @@ export function projectScope(metadataContents, packageMarkers) {
 
   return {
     sourceSetVisible,
-    evidence: () => null,
     scope: {
       language: 'kotlin',
       build: { model: 'kotlin-source-sets-v1' },

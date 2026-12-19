@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { runTask } from '../bin/task.mjs';
 import { loadConfig, extractFacts } from '../lib/analysis.mjs';
 
 const config = () => ({ ...loadConfig(), include: ['**/*.kt'] });
@@ -34,6 +35,30 @@ class Service {
   assert.equal(bound.length, 1);
   assert.equal(bound[0].target.name, 'validate');
   assert.equal(bound[0].file, 'p1/Service.kt');
+});
+
+test('kotlin: saved task questions follow exact function ranges and callers only for matching captures', async t => {
+  const entry = 'Entry.kt';
+  const root = fixture(t, { [entry]: 'fun helper() = 1\nfun caller() = helper()\nfun other() = unknown()\n' });
+  const { facts } = extractFacts(root, { language: 'kotlin' });
+  const ask = async symbol => {
+    fs.writeFileSync(path.join(root, 'raw-facts.json'), JSON.stringify(facts));
+    const task = await runTask([root, '--root', root, '--question', 'Who uses helper?', '--entry', entry, '--function', symbol, '--format', 'json']);
+    assert.equal(task.exitCode, 0);
+    return JSON.parse(task.body);
+  };
+  const { calls } = await ask('caller');
+  assert.equal(calls.coverage, 'available');
+  assert.match(calls.bindingCoverage, /kotlin.*same-scope/);
+  assert.equal(calls.total, 1);
+  assert.deepEqual(calls.records[0].targetNavigation.location, { file: entry, name: 'helper', line: 1, column: 1 });
+  const { callers } = await ask('helper');
+  assert.equal(callers.total, 1);
+  assert.equal(callers.records[0].navigation.location.line, 2);
+  facts.callModel = 'kotlin-static-lexical-v99';
+  assert.equal((await ask('helper')).callers.total, null);
+  facts.repository.adapter = 'java-parser@3';
+  await assert.rejects(ask('caller'), error => error.diagnostics[0].code === 'task/entry-invalid');
 });
 
 test('kotlin: fixed-arity overloads bind by exact arity, since no defaults or varargs apply', t => {

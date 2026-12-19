@@ -125,6 +125,21 @@ test('extraction rejects a directory replaced after enumeration, before reading 
   finally { fs.readdirSync = original; }
 });
 
+test('enumeration detects a replaced parent even when no child will be opened', t => {
+  const dir = fs.realpathSync(fixture(t, { 'src/ignored.txt': '' }));
+  const root = path.join(dir, 'src');
+  const original = fs.lstatSync;
+  t.mock.method(fs, 'lstatSync', function (file, ...args) {
+    const stat = original.call(this, file, ...args);
+    if (file === path.join(root, 'ignored.txt')) {
+      fs.renameSync(root, path.join(dir, 'saved'));
+      fs.mkdirSync(root);
+    }
+    return stat;
+  });
+  assert.throws(() => snapshotFiles(root, config), error => error.diagnostics?.[0].code === 'extract/source-changed');
+});
+
 test('source snapshots skip existing links and retain bytes after the live path changes', t => {
   const root = fixture(t, { 'src/index.py': 'inside = True\n' });
   const outside = fixture(t, { 'index.py': 'secret = True\n' });

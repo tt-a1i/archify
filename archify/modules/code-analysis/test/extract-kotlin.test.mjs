@@ -35,6 +35,19 @@ test('kotlin: captured sources retain exact text, line positions, roles and excl
   assert.equal(funDecl.declStart.startLine, 4);
 });
 
+test('kotlin: build markers survive without reading XML or POM contents', t => {
+  const root = fixture(t, {
+    'settings.gradle.kts': '', 'lib/build.gradle.kts': '', 'app/pom.xml': '', 'app/A.kt': 'class A',
+    'app/src/main/resources/data.xml': '', 'lib/dependency.pom': '', 'app/src/main/resources/archetype-resources/pom.xml': '',
+  });
+  const cfg = { ...config(), include: ['**/*'] };
+  const open = t.mock.method(fs, 'openSync');
+  const parsed = parseSources(root, cfg);
+  assert.deepEqual(parsed.files.map(file => file.path), ['app/A.kt']);
+  assert.deepEqual(parsed.packageMarkers, ['app/pom.xml', 'lib/build.gradle.kts', 'settings.gradle.kts']);
+  assert.ok(!open.mock.calls.some(call => /\.(?:xml|pom)$/.test(call.arguments[0])));
+});
+
 test('kotlin: a secondary top-level type resolves from a different source file', t => {
   const root = fixture(t, {
     'src/main/kotlin/demo/Primary.kt': 'package demo\nclass Primary\nclass Secondary\n',

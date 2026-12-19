@@ -1,26 +1,17 @@
 // Parse only captured source text. No Kotlin compiler, Gradle build or
 // analyzed code runs. Tokens keep exact UTF-16 source offsets for evidence.
 import { parseKotlinSource, ParseError } from './syntax.mjs';
-import { matcher } from '../shared/glob.mjs';
-import { classifyRole, lineCount, snapshotFiles, packageMarkersIn, PACKAGE_MARKERS, JAVA_BUILD_MARKERS } from '../shared/files.mjs';
+import { classifyRole, lineCount, snapshotSources, PACKAGE_MARKERS, JAVA_BUILD_MARKERS } from '../shared/files.mjs';
 
 export const PARSER = 'kotlin-source@1';
 export const isKotlinSource = file => file.endsWith('.kt');
 // Gradle Kotlin DSL build scripts and settings are build metadata, never sources.
-const KOTLIN_BUILD_MARKERS = ['build.gradle.kts', 'settings.gradle.kts'];
+const MARKERS = [...PACKAGE_MARKERS, ...JAVA_BUILD_MARKERS, 'settings.gradle.kts'];
 
 export function parseSources(root, config, consume = unit => unit) {
-  const markers = [...PACKAGE_MARKERS, ...JAVA_BUILD_MARKERS, ...KOTLIN_BUILD_MARKERS];
-  const included = matcher(config.include);
-  const captured = snapshotFiles(root, { ...config, include: [...(config.include || ['**/*']), '**/*.xml', '**/*.pom', ...markers.map(name => '**/' + name)] },
-    file => (included(file) && isKotlinSource(file)) || /\.(?:xml|pom)$/.test(file) || markers.includes(file.slice(file.lastIndexOf('/') + 1)));
-  const snapshot = {
-    contents: new Map([...captured].filter(([file]) => included(file) && isKotlinSource(file))),
-    packageMarkers: packageMarkersIn([...captured.keys()], config, markers)
-      .filter(file => !/(^|\/)src\/main\/resources\/archetype-resources\//.test(file)),
-  };
+  const { contents, packageMarkers } = snapshotSources(root, config, isKotlinSource, MARKERS);
   const files = [], units = [], parse_errors = [];
-  for (const [file, bytes] of snapshot.contents) {
+  for (const [file, bytes] of contents) {
     let sourceText;
     try {
       sourceText = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -41,5 +32,6 @@ export function parseSources(root, config, consume = unit => unit) {
     // as bad source syntax.
     if (parsed) units.push(consume({ file, sourceText, ...parsed }));
   }
-  return { files, units, packageMarkers: snapshot.packageMarkers, parse_errors, metadataContents: captured };
+  return { files, units, parse_errors,
+    packageMarkers: packageMarkers.filter(file => !/(^|\/)src\/main\/resources\/archetype-resources\//.test(file)) };
 }

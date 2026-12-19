@@ -68,8 +68,13 @@ function safePath(document, value, pointer, component) {
   return value;
 }
 
+const gitEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
+
 function gitBytes(document, repoRoot, args, pointer, limit = MAX_CODE_BYTES) {
-  const result = spawnSync('git', ['--no-replace-objects', '-C', repoRoot, ...args], { maxBuffer: limit });
+  const result = spawnSync('git', ['--no-replace-objects', '-C', repoRoot, ...args], {
+    env: { ...gitEnv, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', GIT_TERMINAL_PROMPT: '0' },
+    maxBuffer: limit, timeout: 60_000, windowsHide: true,
+  });
   if (result.error || result.status !== 0 || !Buffer.isBuffer(result.stdout) || result.stdout.length > limit) {
     fail(document, pointer, 'source', 'source-read', 'The pinned repository resource could not be read within the size limit.',
       'Use an available, readable source file smaller than 16 MiB.');
@@ -216,7 +221,7 @@ export async function resolveExplainerSources(document, { repoRoot, baseDir, sou
   // a shared page must never carry whole unreferenced source files.
   const frozenFiles = new Map();
   function readPinnedBytes(object, index) {
-    if (!frozenFiles.has(object)) frozenFiles.set(object, gitBytes(context, repoRoot, ['show', object], `/sources/${index}`));
+    if (!frozenFiles.has(object)) frozenFiles.set(object, gitBytes(context, repoRoot, ['show', '--no-textconv', object], `/sources/${index}`));
     return frozenFiles.get(object);
   }
   const frozenExcerpts = new Map();

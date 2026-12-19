@@ -103,6 +103,19 @@ test('renderer: resources fail closed and native previews preserve identity with
   assert.equal(attr(all(tree,node=>attr(node,'data-diagram-link') === 'native-diagram')[0],'data-diagram-edges'),'["write"]');
 });
 
+test('renderer: native CSS cannot close the preview style element early', () => {
+  for (const close of ['</style >', '</STYLE\n>', '</style/x>', '</sty/**/le >', '</sty<style>le >']) {
+    const prepared = resources();
+    const styles = '<style>text{--sample:"' + close + '<span id=escaped>outside</span>";fill:red}</style>';
+    prepared.preparedDiagrams.diagrams['native-diagram'] = { ...diagram, styles };
+    const tree = parse(renderExplainer(fixture(), prepared));
+    assert.ok(!find(tree, 'escaped'), close);
+    const preview = find(tree, 'native-diagram');
+    assert.match(text(all(preview, node => node.tagName === 'style')[0]), /fill:red/);
+    assert.ok(find(preview, 'preview-native-diagram-diagram-svg'));
+  }
+});
+
 test('renderer: no-script content includes scope, system theme and inert operation controls',()=>{
   const tree = parse(renderExplainer(fixture(),resources()));
   assert.equal(attr(all(tree,node=>node.tagName === 'html')[0],'data-theme'),undefined,'default must follow system even before JavaScript');
