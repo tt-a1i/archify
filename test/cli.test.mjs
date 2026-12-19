@@ -131,11 +131,18 @@ test('cli: doctor reports a complete installation is ready', () => {
 test('cli: doctor counts every missing Explainer and Story runtime file exactly once', () => {
   const installedRoot = path.join(tmp, 'missing-story-and-explainer-runtime');
   copyInstalledSkill(installedRoot);
-  const topLevelFiles = dir => fs.readdirSync(path.join(installedRoot, dir), { withFileTypes: true })
+  const filesIn = dir => fs.readdirSync(path.join(installedRoot, dir), { withFileTypes: true })
     .filter(entry => entry.isFile())
     .map(entry => path.join(dir, entry.name));
-  const files = [...topLevelFiles('story'), ...topLevelFiles('explainer')];
+  const files = [
+    ...filesIn('story'),
+    path.join('story', 'vendor', 'html-parser.mjs'),
+    ...filesIn('explainer'),
+    path.join('explainer', 'vendor', 'pele', 'core.js'),
+    ...filesIn(path.join('explainer', 'vendor', 'pele', 'diagrams')),
+  ];
   assert.ok(files.includes(path.join('story', 'story-primitives.mjs')));
+  assert.ok(files.includes(path.join('explainer', 'vendor', 'pele', 'diagrams', 'pie.js')));
   for (const file of files) fs.unlinkSync(path.join(installedRoot, file));
   const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], { cwd: installedRoot, encoding: 'utf8' });
   assert.equal(result.status, 1);
