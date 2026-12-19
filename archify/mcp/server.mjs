@@ -470,7 +470,7 @@ function cliOutcomeToToolResult(result, { fallbackOk = {} } = {}) {
   }, { isError: true });
 }
 
-function publishStagedReceipt(stagedReceiptPath, requestedReceiptPath, inputPaths, cwd) {
+export function prepareReceiptTarget(requestedReceiptPath, inputPaths, cwd) {
   const request = {
     requestedOutput: requestedReceiptPath,
     requiredExtension: '.json',
@@ -483,6 +483,11 @@ function publishStagedReceipt(stagedReceiptPath, requestedReceiptPath, inputPath
   if (capture.status !== 'captured') {
     throw new ToolInputError(`Could not capture compare receipt output safely (${capture.reason?.code || capture.status}).`);
   }
+  return { request, safeReceiptPath, capture };
+}
+
+export function publishStagedReceipt(stagedReceiptPath, target) {
+  const { request, safeReceiptPath, capture } = target;
   const bytes = fs.readFileSync(stagedReceiptPath);
   const candidate = path.join(path.dirname(capture.commitPath), `.archify-mcp-receipt-${randomUUID()}.json`);
   let binding;
@@ -751,14 +756,9 @@ const TOOL_HANDLERS = {
         cwd,
       });
       const receiptOnly = receiptPath !== undefined && outputPath === undefined;
-      if (receiptOnly) {
-        resolveOutputPath({
-          requestedOutput: receiptPath,
-          requiredExtension: '.json',
-          inputPaths: [baseFile, headFile],
-          cwd,
-        });
-      }
+      const receiptTarget = receiptOnly
+        ? prepareReceiptTarget(receiptPath, [baseFile, headFile], cwd)
+        : undefined;
       const targetOutput = outputPath ?? path.join(tempDir, 'architecture-delta.html');
       const stagedReceiptPath = receiptOnly ? path.join(tempDir, 'architecture-delta.receipt.json') : undefined;
       const cliArgs = ['compare', 'architecture', baseFile, headFile, targetOutput];
@@ -773,7 +773,7 @@ const TOOL_HANDLERS = {
       appendCommonFlags(cliArgs, args, cwd);
       const result = await runArchifyCli(cliArgs, { cwd, env });
       if (result.status === 0 && receiptOnly) {
-        const publishedReceipt = publishStagedReceipt(stagedReceiptPath, receiptPath, [baseFile, headFile], cwd);
+        const publishedReceipt = publishStagedReceipt(stagedReceiptPath, receiptTarget);
         const parsed = parseJsonOrText(result.stdout);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
           return toolResult({ ...parsed, receiptPath: publishedReceipt });
@@ -798,10 +798,14 @@ function negotiateProtocolVersion(requested) {
   return DEFAULT_PROTOCOL_VERSION;
 }
 
+function isValidRequestId(id) {
+  return typeof id === 'string' || Number.isInteger(id);
+}
+
 function jsonRpcError(id, code, message, data) {
   return {
     jsonrpc: '2.0',
-    id: id === undefined ? null : id,
+    id: isValidRequestId(id) ? id : null,
     error: { code, message, ...(data !== undefined ? { data } : {}) },
   };
 }
@@ -829,7 +833,7 @@ export function createMcpServer({
       return null;
     }
 
-    if (typeof id !== 'string' && !Number.isSafeInteger(id)) {
+    if (!isValidRequestId(id)) {
       return jsonRpcError(null, -32600, 'Invalid Request');
     }
 
@@ -904,6 +908,9 @@ export function startMcpServer({
   let buffer = '';
   let closed = false;
   let ended = false;
+  let settled = false;
+  let writeCallbackErrored = false;
+  let outputErrorSeen = false;
   let inFlight = 0;
   let pendingWrites = 0;
   let resolveDone;
@@ -924,10 +931,13 @@ export function startMcpServer({
     try {
       output.write(`${JSON.stringify(message)}\n`, (error) => {
         pendingWrites -= 1;
-        if (error && !closed) {
-          closed = true;
-          if (error.code !== 'EPIPE') {
-            errorOutput.write(`archify-mcp write error: ${error?.message || error}\n`);
+        if (error) {
+          writeCallbackErrored = true;
+          if (!closed) {
+            closed = true;
+            if (error.code !== 'EPIPE') {
+              errorOutput.write(`archify-mcp write error: ${error?.message || error}\n`);
+            }
           }
         }
         maybeFinish();
@@ -990,9 +1000,25 @@ export function startMcpServer({
   };
 
   const onOutputError = (error) => {
+    outputErrorSeen = true;
     closed = true;
     if (error?.code !== 'EPIPE') {
       errorOutput.write(`archify-mcp stdout error: ${error?.message || error}\n`);
+    }
+    if (settled) {
+      output.off?.('error', onOutputError);
+      output.off?.('close', onOutputClose);
+      return;
+    }
+    maybeFinish();
+  };
+
+  const onOutputClose = () => {
+    closed = true;
+    if (settled) {
+      output.off?.('error', onOutputError);
+      output.off?.('close', onOutputClose);
+      return;
     }
     maybeFinish();
   };
@@ -1004,16 +1030,21 @@ export function startMcpServer({
   };
 
   output.on('error', onOutputError);
+  output.on?.('close', onOutputClose);
   input.on('error', onInputError);
   input.on('data', onData);
   input.on('end', onEnd);
   input.resume?.();
 
   return done.finally(() => {
-    output.off?.('error', onOutputError);
+    settled = true;
     input.off?.('error', onInputError);
     input.off?.('data', onData);
     input.off?.('end', onEnd);
+    if (!writeCallbackErrored || outputErrorSeen) {
+      output.off?.('error', onOutputError);
+      output.off?.('close', onOutputClose);
+    }
   });
 }
 

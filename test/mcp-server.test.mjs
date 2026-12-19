@@ -3,9 +3,18 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { PassThrough, Writable } from 'node:stream';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createMcpServer, SERVER_NAME, SERVER_VERSION, TOOL_DEFINITIONS } from '../archify/mcp/server.mjs';
+import {
+  createMcpServer,
+  prepareReceiptTarget,
+  publishStagedReceipt,
+  SERVER_NAME,
+  SERVER_VERSION,
+  startMcpServer,
+  TOOL_DEFINITIONS,
+} from '../archify/mcp/server.mjs';
 import { runFast } from './helpers/cli.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -192,6 +201,14 @@ test('MCP server unit contract: protocol methods, validation errors, and tool sc
   assert.equal(invalidNullId.id, null);
   assert.equal(invalidNullId.error.code, -32600);
 
+  const invalidMethodObjectId = await server.handleMessage({ jsonrpc: '2.0', id: { nested: true } });
+  assert.equal(invalidMethodObjectId.id, null);
+  assert.equal(invalidMethodObjectId.error.code, -32600);
+
+  const largeIntegerId = await server.handleMessage({ jsonrpc: '2.0', id: 9007199254740992, method: 'ping' });
+  assert.equal(largeIntegerId.id, 9007199254740992);
+  assert.deepEqual(largeIntegerId.result, {});
+
   const unknownMethod = await server.handleMessage({ jsonrpc: '2.0', id: 6, method: 'resources/list' });
   assert.equal(unknownMethod.error.code, -32601);
 
@@ -257,6 +274,48 @@ test('MCP server unit contract: protocol methods, validation errors, and tool sc
 
   const batchEmpty = await server.handleMessage([]);
   assert.equal(batchEmpty.error.code, -32600);
+});
+
+test('receipt-only publication refuses to overwrite a receipt created after capture', (t) => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'archify-mcp-receipt-race-'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+
+  const staged = path.join(scratch, 'staged.receipt.json');
+  fs.writeFileSync(staged, '{"source":"mcp"}\n');
+  const destination = path.join(scratch, 'nested', 'report.json');
+  const target = prepareReceiptTarget(destination, [], scratch);
+
+  // Another writer saves a receipt before publication runs.
+  fs.writeFileSync(destination, '{"source":"concurrent-writer"}\n');
+  assert.throws(
+    () => publishStagedReceipt(staged, target),
+    /Could not publish compare receipt/,
+  );
+  assert.equal(fs.readFileSync(destination, 'utf8'), '{"source":"concurrent-writer"}\n');
+});
+
+test('startMcpServer keeps stdout error listener until a failing write emits error', async () => {
+  const input = new PassThrough();
+  const stderr = new PassThrough();
+  const output = new Writable({
+    autoDestroy: false,
+    write(_chunk, _encoding, callback) {
+      const err = Object.assign(new Error('pipe closed'), { code: 'EPIPE' });
+      process.nextTick(() => callback(err));
+    },
+  });
+  let uncaught = null;
+  const onUncaught = (err) => { uncaught = err; };
+  process.once('uncaughtException', onUncaught);
+
+  const serverDone = startMcpServer({ input, output, errorOutput: stderr });
+  input.end(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })}\n`);
+  await serverDone;
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  process.off('uncaughtException', onUncaught);
+
+  assert.equal(uncaught, null, 'delayed stream error after write callback must not become uncaught');
+  assert.equal(output.destroyed, false, 'caller-owned output stream must not be closed by the server');
 });
 
 test('MCP stdio E2E: initialize -> tools/list -> all tools -> graceful errors -> clean EOF', async (t) => {
