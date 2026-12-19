@@ -62,6 +62,15 @@ test('every page graph binds the software entity, public source, and license wit
       if (page === 'cases/ollama-host-proxy-scheduler-runner') assert.equal(article.datePublished, '2026-12-11');
       if (page === 'cases/gemini-cli-policy-trust-sandbox') assert.equal(article.datePublished, '2026-12-10');
     }
+    const webApp = nodeOf(schema, 'WebApplication');
+    assert.equal(Boolean(webApp), page === 'mermaid-editor', `${page}: WebApplication scope`);
+    if (webApp) {
+      assert.equal(webApp.about['@id'], app['@id']);
+      assert.equal(webApp.author['@id'], org['@id']);
+      assert.equal(webApp.publisher['@id'], org['@id']);
+      assert.match(webApp.datePublished, /^\d{4}-\d{2}-\d{2}$/);
+      assert.match(webApp.dateModified, /^\d{4}-\d{2}-\d{2}$/);
+    }
     if (page === 'cases') {
       const collection = nodeOf(schema, 'CollectionPage');
       const itemList = nodeOf(schema, 'ItemList');
@@ -105,6 +114,7 @@ test('built graphs describe software features and the localized Home-to-page nav
     compare: ['Compare', '工具对比'],
     benchmark: ['Benchmark', '基准测试'],
     'mermaid-alternative': ['Mermaid Alternative', 'Mermaid 替代方案'],
+    'mermaid-editor': ['Mermaid Editor', 'Mermaid 在线编辑器'],
     'claude-code-codex-diagrams': ['Claude Code, Codex & Cursor', 'Claude Code / Codex / Cursor 指南'],
     'offline-edit-excalidraw-pptx': ['Offline Edit & Exports', '离线编辑与导出'],
     'pr-diff-ci-drift': ['PR Diff & CI Drift', 'PR Diff 与 CI 门禁'],

@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { writeFileSync } from 'node:fs';
 import { siteTarget } from './scripts/site-target.mjs';
 import { publishSeo } from './scripts/publish-seo.mjs';
+import { archifyBrowserRendererPlugin } from './scripts/archify-vite-plugin.mjs';
 import { fileURLToPath } from 'node:url';
 
 const target = siteTarget();
@@ -29,5 +30,8 @@ export default defineConfig({
   compressHTML: false,
   build: { format: 'file' },
   integrations: [react(), publishSearchMetadata, ...(target.name === 'cloudflare' ? [cloudflareNotFound] : [])],
-  vite: { plugins: [tailwindcss()] },
+  vite: {
+    plugins: [archifyBrowserRendererPlugin(), tailwindcss()],
+    server: { fs: { allow: ['..'] } },
+  },
 });

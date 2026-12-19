@@ -510,6 +510,8 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/cases/mco-runtime — source-backed case: MCO runtime at pinned commit.
 - https://archify.si/cases/git-architecture-review — four-tool Git architecture review comparison (Mermaid vs draw.io vs D2 vs Archify) on real PR tt-a1i/pr-lens-demo#5.
 - https://archify.si/zh/cases/git-architecture-review — 中文四方 Git 架构评审实测（Mermaid、draw.io、D2 与 Archify 对比同一真实 PR）。
+- https://archify.si/mermaid-editor — 100% client-side Mermaid to Archify editor (flowchart/graph, sequenceDiagram, stateDiagram-v2) powered by Archify's native layout engine (not Dagre), with 8 presets (4 hand-drawn), SVG download, and .excalidraw export.
+- https://archify.si/zh/mermaid-editor — 纯前端 Mermaid 转 Archify 在线编辑器（支持 flowchart/graph、sequenceDiagram、stateDiagram-v2），浏览器端直接运行 Archify 原生确定性布局引擎（非 Dagre），支持 8 套预设、SVG 下载与 .excalidraw 导出。
 
 ### 7.1 Task-level answers bound to verified Gallery artifacts
 
