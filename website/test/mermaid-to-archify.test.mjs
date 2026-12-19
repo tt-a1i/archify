@@ -526,6 +526,12 @@ test('flowchart rejects trailing, leading, and consecutive incomplete arrows', (
   assert.equal(unparsableSource.ok, false);
   assert.equal(unparsableSource.code, 'INCOMPLETE_EDGE');
   assert.equal(unparsableSource.line, 2);
+
+  // Valid Unicode identifiers (e.g. Katakana/Hangul/accented Latin) must parse cleanly.
+  const unicodeFlow = parseMermaidToArchify('flowchart LR\n  A --> B\n  ログイン --> C');
+  assert.equal(unicodeFlow.ok, true);
+  assert.equal(unicodeFlow.stats.edges, 2);
+  assert.equal(unicodeFlow.diagram.nodes.some((n) => n.label === 'ログイン'), true);
 });
 
 test('flowchart parses compact undirected edges C---D without fabricating node C---D', () => {

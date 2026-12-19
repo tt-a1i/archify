@@ -186,7 +186,7 @@ function longestCommonPrefixLength(strings) {
 function pickDisambiguatedLabel(original, commonPrefixLen, max) {
   // Prefer preserving the divergent tail (e.g. "...authorized" vs "...rejected").
   let tailStart = commonPrefixLen;
-  while (tailStart > 0 && /[A-Za-z0-9\u4e00-\u9fff]/.test(original[tailStart - 1])) {
+  while (tailStart > 0 && /[\p{L}\p{N}]/u.test(original[tailStart - 1])) {
     tailStart -= 1;
   }
   // If backing up to a word boundary makes the tail too long, fall back to exact divergence.
@@ -388,7 +388,7 @@ function parseNodeToken(rawToken) {
   if (!token) return null;
   // Strip trailing Mermaid class shorthand (:::className)
   const clean = token.replace(/:::[A-Za-z0-9_-]+$/, '').trim();
-  const idMatch = clean.match(/^([A-Za-z0-9_\u4e00-\u9fff-]+)\s*([\s\S]*)$/);
+  const idMatch = clean.match(/^([\p{L}\p{N}_-]+)\s*([\s\S]*)$/u);
   if (!idMatch) return null;
   const rawId = idMatch[1];
   const rest = idMatch[2].trim();
@@ -428,7 +428,7 @@ function splitTopLevelAmp(str) {
       if (inAsym) inAsym = false;
       else depthBracket = Math.max(0, depthBracket - 1);
       current += ch;
-    } else if (ch === '>' && !inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0 && /[A-Za-z0-9_\u4e00-\u9fff]/.test(str[i - 1] || '')) {
+    } else if (ch === '>' && !inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0 && /[\p{L}\p{N}_]/u.test(str[i - 1] || '')) {
       inAsym = true;
       current += ch;
     } else if (ch === '(') { depthParen += 1; current += ch; }
@@ -523,7 +523,7 @@ function tokenizeFlowStatement(statement) {
       cursor += 1;
       continue;
     }
-    if (ch === '>' && !inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0 && /[A-Za-z0-9_\u4e00-\u9fff]/.test(clean[cursor - 1] || '')) {
+    if (ch === '>' && !inAsym && depthBracket === 0 && depthParen === 0 && depthBrace === 0 && /[\p{L}\p{N}_]/u.test(clean[cursor - 1] || '')) {
       inAsym = true;
       cursor += 1;
       continue;
@@ -568,7 +568,7 @@ function tokenizeFlowStatement(statement) {
 
 function parseSubgraphHeader(text) {
   const rest = text.replace(/^subgraph\s+/i, '').trim();
-  const withBracket = rest.match(/^([A-Za-z0-9_\u4e00-\u9fff-]+)\s*\[\s*([\s\S]+?)\s*\]$/);
+  const withBracket = rest.match(/^([\p{L}\p{N}_-]+)\s*\[\s*([\s\S]+?)\s*\]$/u);
   if (withBracket) return { rawId: withBracket[1], label: unquote(withBracket[2]) };
   const quotedOnly = rest.match(/^"([^"]+)"$/) || rest.match(/^'([^']+)'$/);
   if (quotedOnly) return { rawId: quotedOnly[1], label: quotedOnly[1] };
