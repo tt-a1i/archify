@@ -102,7 +102,7 @@ The default `offer` mode answers in chat first and may suggest an Explainer once
 
 To change the default, tell your agent or add a line to its global rules file (such as `~/.codex/AGENTS.md` or `~/.claude/CLAUDE.md`). Use `[archify explainer: on-demand]` to silence offers, `[archify explainer: proactive]` to make pages automatically for eligible complex answers, or `[archify explainer: always-on]` to add a compact page to each eligible reply that reaches a conclusion. Remove the line to restore `offer`.
 
-Live examples: [First HTTPS visit](https://archify.si/cases/explainer/tls-first-visit.html) · [P99 latency (Chinese)](https://archify.si/cases/explainer/p99-tail-latency.html) · [How Archify finalize keeps the last good file, read from this repository (Chinese)](https://archify.si/cases/explainer/finalize-delivery.html) · [First rental checklist (Chinese)](https://archify.si/cases/explainer/first-rental.html)
+Live examples: [First HTTPS visit](https://archify.si/cases/explainer/tls-first-visit.html) · [P99 latency (Chinese)](https://archify.si/cases/explainer/p99-tail-latency.html) · [How Archify finalize works, from the source (Chinese)](https://archify.si/cases/explainer/finalize-delivery.html) · [First rental checklist (Chinese)](https://archify.si/cases/explainer/first-rental.html)
 
 <a id="sponsors"></a>
 
@@ -147,7 +147,7 @@ Live examples: [First HTTPS visit](https://archify.si/cases/explainer/tls-first-
 | [![Agent workflow tracing everything the planner drives](docs/assets/archify-demo-reach.png)](https://archify.si/gallery/artifacts/agent-tool-call.workflow.html?theme=dark&present=1#focus=planner&reach=downstream) | [![Cache-miss sequence showing the Web App to Postgres route](docs/assets/archify-demo-route.png)](https://archify.si/gallery/artifacts/cache-miss.sequence.html?theme=dark&present=1#route=web~db) | [![Production architecture comparing backend and database roles](docs/assets/archify-demo-lens.png)](https://archify.si/gallery/artifacts/production-deployment.architecture.html?theme=dark&present=1#lens=backend~database) |
 | Trace everything downstream of one step. | Highlight the path from web app to database. | Focus on authored backend and database connections. |
 
-The [Proof Lab](https://archify.si/gallery) contains all 11 checked-in scenarios, their JSON sources, and validation receipts.
+The [Proof Lab](https://archify.si/gallery) includes 16 scenarios, their JSON sources and receipts for 144 checks.
 
 ### Understand a real repository
 
@@ -159,13 +159,13 @@ Archify traced [`mco-org/mco`](https://github.com/mco-org/mco) at `9f1a1cf` and 
 
 ### Diagnose a repository
 
-<sub>CODE ANALYSIS · Built into the Skill, no extra install</sub>
+<sub>CODE ANALYSIS · Built into the Skill</sub>
 
 | Dependency star map | 3D model of the same run |
 |---|---|
 | [![Atlas star map: modules around a ring, file dependencies drawn across it, findings and coupling in the side panel](docs/assets/code-analysis-views/atlas.png)](archify/modules/code-analysis/docs/USAGE.md) | [![Atlas 3D: the most-depended-on module as the trunk, other modules branching at the height of their dependency layer](docs/assets/code-analysis-views/atlas-3d.png)](archify/modules/code-analysis/docs/USAGE.md) |
 
-**Architecture Diagnosis** reads a repository and shows how it actually hangs together: dependency cycles, tightly coupled modules, complexity hotspots and layer-rule breaks, each linked to the source behind it, with a fix task you can hand back to your agent. Pair it with an architecture diagram and every component shows its issue count. JS/TS, Python, Java, Kotlin, Go, Rust, C and C++ are supported; the result is one offline HTML file.
+**Architecture Diagnosis** reads a repository and shows how it actually hangs together: dependency cycles, tightly coupled modules, complexity hotspots and layer-rule breaks, each linked to the source behind it, with a fix task you can hand back to your agent. Pair it with an architecture diagram and every component shows its issue count. Prepare an offline HTML report for JS/TS, Python, Java, Kotlin, Go, Rust, C or C++. Kotlin covers dependencies, complexity and lexical calls. See the [language matrix](archify/modules/code-analysis/docs/LANGUAGE-REFERENCE.md#capability-matrix) for question support, duplicate detection and external tools.
 
 ```text
 Use archify Code Analysis on this repository: show module coupling, dependency cycles and hotspots.
@@ -177,8 +177,8 @@ Use archify Code Analysis on this repository: show module coupling, dependency c
 
 <sub>STORY · PR WALKTHROUGH</sub>
 
-- **Story decks & video.** Ask your agent to add a guided story to any diagram. The page gains a Story mode with a timeline, captions, and Stage presenter step mode; **Export → Story video** records it at 1080p, 60 fps (WebM or MP4), and `archify story pptx` exports editable PowerPoint (`.pptx`) slide decks. Several diagrams can also be choreographed into one stage page or video. [Story authoring](archify/references/story-authoring.md)
-- **PR walkthrough & CI drift guard.** Ask your agent to explain a pull request or branch: Archify marks what changed directly on the diagram and can attach light and dark diagrams to a GitHub PR or GitLab MR. Use the `archify-action` GitHub Action (`integrations/github-action/action.yml`, with `fail-on-drift` and sticky PR comments) for automated CI checks, or let the default-installed `archify-pr` Skill offer diagrams for material diffs. [PR review](archify/references/pr-review.md)
+- **Story decks & video.** Add a guided walkthrough with a timeline and captions. Combine diagrams on a Stage page and step through them in presenter mode. **Export → Story video** records 1080p WebM or MP4 at 60 fps by default. The CLI accepts integer frame rates for `story video` (`--fps 1..120`) and exports editable PowerPoint decks with `archify story pptx` (`.pptx`). [Story authoring](archify/references/story-authoring.md)
+- **PR walkthrough & CI drift guard.** Ask your agent to mark changes from a PR or branch in a local diagram pack. With your approval, it can attach light and dark SVGs to a GitHub PR or a single-theme SVG per view to a GitLab MR. The `archify-pr` Skill can offer a walkthrough for material changes. For automated CI checks, the [`archify-action` GitHub Action](integrations/github-action/action.yml) supports `fail-on-drift` and sticky PR comments. [PR review](archify/references/pr-review.md)
 
 ```text
 Use archify to add a guided story to this diagram and export it as a video.
@@ -314,7 +314,9 @@ Show 8–12 core components, one primary path, external dependencies, and trust 
 Put supporting detail in cards instead of adding more edges.
 ```
 
-Archify’s built-in **Architecture Diagnosis** maps repository dependencies as a radial star map and a rotatable 3D model. It also shows issue counts on each component of your architecture diagram, with links to the source behind findings such as dependency cycles and dependencies missing from the diagram. After delivering a repository-backed architecture diagram, Archify ends its summary with what Diagnosis can do, and the diagram has a Code Analysis button that explains it. Diagnosis starts only if you say yes. It runs from the installed Skill with no extra install step. See the [Code Analysis guide](archify/modules/code-analysis/docs/USAGE.md).
+For a [repository diagram](archify/references/repository-authoring.md), `draft` collects committed source excerpts in `EVIDENCE.md`. The agent checks the evidence, then runs `build --session <file> --patch patch.json` to compile the diagram and run delivery checks.
+
+Archify’s built-in **Architecture Diagnosis** maps repository dependencies as a radial star map and a rotatable 3D model. It also shows issue counts on each component of your architecture diagram, with links to the source behind findings such as dependency cycles and dependencies missing from the diagram. When Archify finds eligible source files for a repository-backed architecture diagram, it can offer Diagnosis in the delivery summary. Some diagrams also have a **Code Analysis** button with details. Analysis starts only with your approval. See the [Code Analysis guide](archify/modules/code-analysis/docs/USAGE.md).
 
 ```text
 Use archify Code Analysis on this repository: show module coupling, dependency cycles and hotspots.
@@ -432,12 +434,12 @@ Architecture examples: [`web-app`](examples/web-app.html) · [`Archify pipeline`
 
 - **Layout judgment, with automatic placement when you want it** — the agent chooses hierarchy, spacing, routes, and emphasis. Architecture diagrams can opt into `layout.mode: "auto"`, which places components from their relationships and keeps any positions and routes you author fixed, and shared automatic endpoints spread deterministically instead of piling arrows on one midpoint.
 - **Typed JSON IR** — every renderer-backed mode has a schema and reproducible source.
-- **Atomic validation before delivery** — schema, layout, HTML/SVG, route, and label-to-route clearance checks must all pass before a showcase artifact replaces the last known good output.
+- **Showcase validation** — checks cover schema, layout, HTML/SVG, routing and label clearance.
 - **Failures come with a repair receipt** — `validate --json` and `deliver --json` return stable rule codes, the exact subject, measured evidence, and only supported repair controls instead of a Node stack or an unstructured retry guess.
 - **Last-good live preview** — an optional desktop loop watches one JSON file, refreshes only after the latest candidate passes every gate, and keeps the previous verified diagram visible when a save is incomplete or invalid.
 - **Truthful interaction** — focus, upstream/downstream reach, exact routes, role comparison, and stories reuse authored nodes and relationships instead of inventing topology or claiming runtime impact.
-- **Source evidence, only when requested** — Evidence-backed Architecture nodes mark themselves `SRC n` and open Git-verified files and line ranges pinned to one public commit; ordinary artifacts stay source-free.
-- **Portable by default** — the result is one HTML file; exports remain full-diagram and free of temporary viewer state.
+- **Source evidence** — the accessible label of a source-backed node includes the source count. Focus the node to see Git-verified paths and any pinned line ranges in Passport.
+- **Portable by default** — the result is one HTML file; full-diagram exports omit temporary controls and selections.
 
 Archify is not a general-purpose drawing editor or a Mermaid theme. It turns technical intent into a communication artifact.
 
@@ -453,7 +455,7 @@ Archify is not a general-purpose drawing editor or a Mermaid theme. It turns tec
 | **Generate** | The agent creates typed JSON IR from your description. |
 | **Validate** | Bundled validators and layout rules check the source; failures identify the exact local repair in machine-readable JSON. |
 | **Preview (optional)** | A loopback-only desktop session watches one source and reloads only verified revisions; failures keep the last-good artifact. |
-| **Deliver** | A same-directory candidate is rendered and checked; only a passing artifact atomically replaces the target, then optional `--open` launches that exact file. |
+| **Deliver** | `deliver` writes the checked HTML and receipt. Native `finalize` then runs a strict provenance check and browser check on the delivered file. |
 | **Iterate** | The agent updates the source while unrelated structure stays stable. |
 
 Useful repository commands:
@@ -472,7 +474,7 @@ node bin/archify.mjs deliver workflow examples/agent-tool-call.workflow.json /tm
 
 `deliver --open` is an opt-in one-shot handoff after commit. Opener failure preserves success; JSON remains on stdout and the absolute fallback path goes to stderr.
 
-On failure, `validate --json` and `deliver --json` emit one JSON object. Apply only each `diagnostics[]` subject's `supportedFixes`, within the Skill's two correction rounds; visual review remains separate.
+On failure, `validate --json` and `deliver --json` emit one JSON object. For an editable draft, use the affected subject's `supportedFixes`. If the same issue survives two focused repairs, inspect the measurements or contract, retry once with that evidence and report any remaining gap. [Repair limits](archify/references/delivery-contract.md#failed-finalize-and-candidate-repair) apply per issue. Visual review is separate.
 
 Settings:
 
@@ -480,17 +482,24 @@ Settings:
 {
   "meta": {
     "locale": "en",
-    "animation": "trace",
     "visual_preset": "signal-flow"
   }
 }
 ```
 
-`meta.locale` localizes page title, Legend, states/errors, a11y, HTML/SVG `lang`—never authored content. `en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`, `ja`, and `pt-BR` are bundled and need only `meta.locale`; `meta.translations` (canonical message key → translated string) overrides individual keys and keeps the rest of the language. Other languages supply their catalog there (see `archify/examples/locales/`), or the renderer falls back to English and discloses it. Static omits `animation`; `classic` defaults. All 8 SVG `visual_preset` values are supported: 4 engineering (`classic`, `signal-flow`, `blueprint`, `editorial`) and 4 hand-drawn (`sketch`, `pastel`, `playbook`, `notebook`).
+`meta.locale` localizes page title, Legend, states/errors, a11y, HTML/SVG `lang`—never authored content. `en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`, `ru`, `th`, `ja`, and `pt-BR` are bundled and need only `meta.locale`; `meta.translations` (canonical message key → translated string) overrides individual keys and keeps the rest of the language. Other languages supply their catalog there (see `archify/examples/locales/`), or the renderer falls back to English and discloses it.
+
+Omit `meta.animation`. The Viewer starts in Still unless the reader has saved a Live preference. Legacy `trace` and `none` values are accepted but do not control startup motion.
 
 </details>
 
 ## Explore and share the output
+
+Set `meta.visual_preset` for the initial style or press `S` to cycle through **8 visual presets**. Choose `classic` (default), `signal-flow`, `blueprint` or `editorial`, or try a hand-drawn or illustrated style with `sketch`, `pastel`, `playbook` or `notebook`. Architecture, Workflow, Sequence, Dataflow and Lifecycle also support **49 visible semantic icons** (plus `none`).
+
+For a quick adjustment in standalone HTML, press **Shift+E** to enter optional [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit). Edit text and styling or move nodes. Sequence, Timeline and Waterfall keep positions locked. **Done** keeps changes in the current session. Reopening shows the original, so copy or download the JSON patch to reapply it later. The source stays unchanged.
+
+Use **Export → Excalidraw** or the `export-excalidraw` CLI to save an editable `.excalidraw` file offline.
 
 | Action | Control |
 |---|---|
@@ -502,7 +511,7 @@ Settings:
 | Open the live overview radar | <kbd>M</kbd> or `MAP` |
 | Enter Presentation Stage | <kbd>F</kbd> |
 | Play a guided story or export video / editable slides (diagrams with a story) | Motion control → `Story` · Export → `Story video` · CLI `archify story pptx` |
-| Edit layout or styling offline with alignment guides & JSON patch recovery | Viewer toolbar → `Direct Edit` |
+| Direct Edit with alignment guides and JSON patch recovery | Viewer toolbar → `Edit` or <kbd>Shift+E</kbd> |
 | Choose visual preset (`S` cycles all 8) / toggle theme / open Export (`.excalidraw`, SVG, PNG, WebP, JPEG, WebM/MP4) | <kbd>S</kbd> / <kbd>T</kbd> / <kbd>E</kbd> |
 | Zoom or reset | <kbd>+</kbd> / <kbd>-</kbd> / <kbd>0</kbd> |
 
@@ -526,12 +535,12 @@ For manual upload, download the `archify.zip` asset from the latest stable Archi
 
 ## Reference and scope
 
-- [Schema reference](archify/schemas/README.md) · [Skill](archify/SKILL.md) · [Examples](archify/examples/) · [Agent cookbook](docs/authoring-cookbook.md)
+- [Schema reference](archify/schemas/README.md) · [Skill](archify/SKILL.md) · [Examples](archify/examples/) · [Authoring defaults](archify/references/authoring-defaults.md)
 - [Changelog](CHANGELOG.md)
 - [Roadmap](ROADMAP.md)
 - [Generated Proof Lab](https://archify.si/gallery)
 
-Automatic Mermaid parsing, hosted sharing, and full general-purpose whiteboard editing are outside the current scope; for post-generation adjustments, opt-in **Offline Direct Edit** inside the Viewer supports magnetic alignment guides, multi-select, styling controls, and JSON patch recovery. Architecture diagrams can opt into automatic placement with `layout.mode: "auto"`. Other diagram types follow their own renderer rules. For example, Tree computes node positions from the parent relationships you define.
+Automatic Mermaid parsing, hosted sharing and a full WYSIWYG drawing suite are outside the current scope. For post-generation adjustments, opt-in **Offline Direct Edit** supports magnetic alignment guides, multi-select, styling controls and JSON patch recovery. Architecture diagrams can opt into automatic placement with `layout.mode: "auto"`. Other diagram types follow their own renderer rules. For example, Tree computes node positions from the parent relationships you define.
 
 ## Community
 

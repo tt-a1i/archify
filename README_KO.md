@@ -107,17 +107,17 @@ Archify로 한 페이지로 답해 줘: API P99가 80 ms에서 600 ms로 올랐�
 | [![Agent workflow tracing everything the planner drives](docs/assets/archify-demo-reach.png)](https://tt-a1i.github.io/archify/gallery/artifacts/agent-tool-call.workflow.html?theme=dark&present=1#focus=planner&reach=downstream) | [![Cache-miss sequence showing the Web App to Postgres route](docs/assets/archify-demo-route.png)](https://tt-a1i.github.io/archify/gallery/artifacts/cache-miss.sequence.html?theme=dark&present=1#route=web~db) | [![Production architecture comparing backend and database roles](docs/assets/archify-demo-lens.png)](https://tt-a1i.github.io/archify/gallery/artifacts/production-deployment.architecture.html?theme=dark&present=1#lens=backend~database) |
 | 한 단계 이후의 흐름을 모두 따라갑니다. | 웹 앱부터 데이터베이스까지의 경로를 강조합니다. | 작성된 백엔드와 데이터베이스 연결에 집중합니다. |
 
-[Proof Lab](https://archify.si/gallery)에는 저장소에 포함된 시나리오와 JSON 소스, 검증 결과가 있습니다.
+[Proof Lab](https://archify.si/gallery)에는 시나리오 16개의 JSON 소스와 144개 항목의 검증 결과가 있습니다.
 
 ### 저장소 진단하기
 
-<sub>CODE ANALYSIS · Skill에 내장, 추가 설치 없음</sub>
+<sub>CODE ANALYSIS · Skill에 내장</sub>
 
 | 의존성 별 지도 | 같은 분석의 3D 모델 |
 |---|---|
 | [![Atlas 별 지도: 모듈이 원을 따라 놓이고 파일 의존성이 그 안을 가로지르며, 사이드 패널에 발견 사항과 결합도가 표시됨](docs/assets/code-analysis-views/atlas.png)](archify/modules/code-analysis/docs/USAGE.md) | [![Atlas 3D: 가장 많이 의존되는 모듈이 줄기가 되고, 다른 모듈은 의존 계층 높이에서 가지를 뻗음](docs/assets/code-analysis-views/atlas-3d.png)](archify/modules/code-analysis/docs/USAGE.md) |
 
-**아키텍처 진단**은 저장소를 읽고 코드가 실제로 어떻게 연결되어 있는지 보여줍니다. 순환 의존성, 결합이 지나친 모듈, 복잡도 핫스팟, 레이어 규칙 위반을 근거 소스 링크와 에이전트에게 그대로 넘길 수 있는 수정 작업과 함께 보여줍니다. 아키텍처 다이어그램과 함께 쓰면 각 컴포넌트에 문제 개수가 표시됩니다. JS/TS, Python, Java, Go, Rust, C, C++를 지원하며 결과는 오프라인으로 열 수 있는 HTML 파일 하나입니다.
+**아키텍처 진단**은 저장소를 읽고 코드가 실제로 어떻게 연결되어 있는지 보여줍니다. 순환 의존성, 결합이 지나친 모듈, 복잡도 핫스팟, 레이어 규칙 위반을 근거 소스 링크와 에이전트에게 그대로 넘길 수 있는 수정 작업과 함께 보여줍니다. 아키텍처 다이어그램과 함께 쓰면 각 컴포넌트에 문제 개수가 표시됩니다. JS/TS, Python, Java, Kotlin, Go, Rust, C, C++를 지원하며 오프라인 HTML 보고서를 만들 수 있습니다. Kotlin에서는 의존성, 복잡도, 어휘 분석으로 찾은 호출 후보를 확인할 수 있습니다. 소스 코드 질문, 중복 탐지, 필수 도구는 [언어별 지원 표](archify/modules/code-analysis/docs/LANGUAGE-REFERENCE.md#capability-matrix)를 참고하세요.
 
 ```text
 Use archify Code Analysis on this repository: show module coupling, dependency cycles and hotspots.
@@ -129,8 +129,8 @@ Use archify Code Analysis on this repository: show module coupling, dependency c
 
 <sub>STORY · PR 워크스루</sub>
 
-- **Story 영상.** 에이전트에게 요청하면 어떤 다이어그램에도 안내 스토리를 추가할 수 있습니다. 페이지에 타임라인과 자막이 있는 Story 모드가 생기고, **Export → Story video**로 1080p, 60 fps 영상(WebM 또는 MP4)을 내보낼 수 있습니다. 여러 다이어그램을 하나의 스테이지 페이지나 영상으로 엮을 수도 있습니다. [Story 작성 가이드](archify/references/story-authoring.md)
-- **PR 워크스루.** 에이전트에게 PR이나 브랜치 설명을 요청하면 Archify가 변경 사항을 다이어그램 위에 직접 표시하고, 라이트/다크 다이어그램을 GitHub PR이나 GitLab MR에 첨부할 수 있습니다. 기본 설치에 포함된 `archify-pr` Skill은 PR을 준비할 때 실질적인 변경이 있을 때만 제안합니다. [PR 리뷰](archify/references/pr-review.md)
+- **Story 영상과 슬라이드.** 타임라인과 자막을 추가한 뒤 **Export → Story video**로 1080p 영상(WebM 또는 MP4, 기본 60 fps)을 내보낼 수 있습니다. 여러 다이어그램을 한 무대에서 재생할 수도 있습니다. CLI의 `story video`는 정수 프레임 속도(`--fps 1..120`)를 지원하며 `story pptx`는 편집 가능한 PowerPoint 파일(`.pptx`)을 만듭니다. [Story 작성 가이드](archify/references/story-authoring.md)
+- **PR 워크스루.** 에이전트가 PR이나 브랜치의 변경 사항을 표시한 다이어그램을 로컬에서 만듭니다. 승인을 받으면 GitHub PR에는 라이트와 다크 테마 SVG를 모두, GitLab MR에는 다이어그램당 한 테마의 SVG를 첨부할 수 있습니다. `archify-pr` Skill은 실질적인 변경이 있을 때 워크스루를 제안합니다. [PR 리뷰](archify/references/pr-review.md)
 
 ```text
 Use archify to add a guided story to this diagram and export it as a video.
@@ -185,7 +185,9 @@ Archify는 선택적 업데이트 알림을 위해 고정된 stable manifest를 
 Archify로 그려 줘: Browser -> API -> Redis cache -> PostgreSQL fallback.
 ```
 
-Archify에 내장된 **아키텍처 진단**은 저장소의 의존성을 방사형 별 지도와 회전할 수 있는 3D 모델로 보여줍니다. 기존 아키텍처 다이어그램의 구성 요소별로 발견 사항의 개수를 표시하며, 순환 의존성이나 다이어그램에 빠진 의존성을 선택하면 관련 소스 코드를 확인할 수 있습니다. 저장소를 바탕으로 만든 아키텍처 다이어그램을 전달하면 Archify가 요약 끝에 진단으로 할 수 있는 일을 알려 주고, 다이어그램 오른쪽 위에도 설명을 여는 버튼이 표시됩니다. 진단은 사용자가 동의할 때만 시작합니다. 별도로 설치할 필요가 없습니다. 자세한 내용은 [Code Analysis 사용 가이드](archify/modules/code-analysis/docs/USAGE.md)를 참고하세요.
+[저장소에서 다이어그램을 만들 때](archify/references/repository-authoring.md)는 `draft`가 커밋된 소스에서 근거를 발췌해 `EVIDENCE.md`에 저장합니다. 에이전트는 근거를 확인한 뒤 `build --session <file> --patch patch.json`으로 다이어그램을 생성하고 검증합니다.
+
+Archify에 내장된 **아키텍처 진단**은 저장소의 의존성을 방사형 별 지도와 회전할 수 있는 3D 모델로 보여줍니다. 기존 아키텍처 다이어그램의 구성 요소별로 발견 사항의 개수를 표시하며, 순환 의존성이나 다이어그램에 빠진 의존성을 선택하면 관련 소스 코드를 확인할 수 있습니다. 저장소에서 아키텍처 다이어그램을 만들 때 분석 가능한 소스가 있으면 Archify가 요약 끝에 진단 기능을 소개합니다. 일부 다이어그램에는 설명을 여는 버튼도 표시됩니다. 진단은 사용자가 동의할 때만 시작합니다. 자세한 내용은 [Code Analysis 사용 가이드](archify/modules/code-analysis/docs/USAGE.md)를 참고하세요.
 
 ```text
 Use archify Code Analysis on this repository: show module coupling, dependency cycles and hotspots.
@@ -253,7 +255,7 @@ node archify/bin/archify.mjs guide "Kafka 토픽, 컨슈머 그룹, 재처리, D
 | **Generate** | 에이전트가 설명에서 typed JSON IR을 만듭니다. |
 | **Validate** | 내장 검증기와 레이아웃 규칙이 소스를 검사하고, 실패 시 정확한 수정 대상을 기계가 읽을 수 있는 JSON으로 알려 줍니다. |
 | **Preview** | 선택적으로 하나의 소스를 감시하고 검증된 수정본만 다시 로드합니다. |
-| **Deliver** | 렌더링과 검사를 마친 뒤 통과한 결과물만 대상 파일을 교체합니다. |
+| **Deliver** | `deliver`가 검사한 HTML과 영수증을 저장합니다. 네이티브 다이어그램의 `finalize`는 이어서 해당 파일의 출처를 엄격히 검증하고 브라우저 검사를 실행합니다. |
 | **Iterate** | 에이전트가 source를 갱신하는 동안 관련 없는 구조는 안정적으로 유지합니다. |
 
 ```bash
@@ -265,6 +267,14 @@ node bin/archify.mjs validate workflow examples/agent-tool-call.workflow.json --
 ```
 
 ## 결과 탐색과 공유
+
+`S` 키로 **8가지 시각 프리셋**을 전환합니다. `classic`(기본값), `signal-flow`, `blueprint`, `editorial` 외에 손그림과 일러스트 느낌의 `sketch`, `pastel`, `playbook`, `notebook`이 있습니다. 아키텍처, 워크플로, 시퀀스, 데이터 흐름, 수명 주기 다이어그램에서는 **49개의 표시용 의미 아이콘**(숨김용 `none` 포함 총 50개 값)도 사용할 수 있습니다. 저장된 Live 설정이 없으면 Still 모드로 시작합니다.
+
+소스 근거가 있는 노드의 접근성 레이블에는 참조 개수가 표시됩니다. 노드에 포커스를 맞추면 Passport에서 Git으로 검증한 파일 경로와 지정된 경우 해당 커밋의 줄 범위를 확인할 수 있습니다.
+
+HTML을 단독으로 열고 **Shift+E**를 누르면 [Direct Edit](archify/references/viewer-runtime.md#presets-and-direct-edit)로 텍스트, 스타일, 노드 위치를 조정할 수 있습니다. Sequence, Timeline, Waterfall은 위치가 고정됩니다. **Done**을 누르면 변경 사항이 현재 페이지에 남습니다. 원본 파일은 바뀌지 않아 다시 열면 원래 그림이 표시됩니다. 나중에 다시 적용하려면 JSON 패치를 복사하거나 다운로드하세요.
+
+**Export → Excalidraw** 또는 CLI의 `export-excalidraw`로 편집 가능한 `.excalidraw` 파일을 오프라인에서 저장할 수 있습니다.
 
 | 작업 | 조작 |
 |---|---|
@@ -294,10 +304,10 @@ node bin/archify.mjs validate workflow examples/agent-tool-call.workflow.json --
 
 ## 참고 자료와 범위
 
-- [스키마 참고](archify/schemas/README.md) · [Skill과 렌더러 계약](archify/SKILL.md) · [예제](archify/examples/) · [Agent 작성 가이드](docs/authoring-cookbook.md)
+- [스키마 참고](archify/schemas/README.md) · [Skill과 렌더러 계약](archify/SKILL.md) · [예제](archify/examples/) · [Agent 작성 기본 규칙](archify/references/authoring-defaults.md)
 - [변경 이력](CHANGELOG.md) · [로드맵](ROADMAP.md) · [생성된 Proof Lab](https://archify.si/gallery)
 
-자동 Mermaid 파싱, 호스팅 공유, WYSIWYG 편집기는 현재 범위에 포함되지 않습니다. 아키텍처 다이어그램은 `layout.mode: "auto"`로 자동 배치를 켤 수 있습니다. 다른 다이어그램은 각 렌더러의 배치 규칙을 따릅니다. 예를 들어 트리 다이어그램은 지정한 부모-자식 관계를 바탕으로 노드 위치를 계산합니다.
+자동 Mermaid 파싱, 호스팅 공유, 범용 WYSIWYG 그리기 도구는 현재 범위에 포함되지 않습니다. 아키텍처 다이어그램은 `layout.mode: "auto"`로 자동 배치를 켤 수 있습니다. 다른 다이어그램은 각 렌더러의 배치 규칙을 따릅니다. 예를 들어 트리 다이어그램은 지정한 부모-자식 관계를 바탕으로 노드 위치를 계산합니다.
 
 <a id="community"></a>
 

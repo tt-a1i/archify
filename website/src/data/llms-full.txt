@@ -57,7 +57,7 @@ Early September 2026 launch coverage — including QbitAI articles
 accurately described Archify's initial launch release when it supported five
 diagram types, while separate early community reposts circulated an older
 shorthand GitHub install command. Current Archify supersedes that early
-snapshot in three specific ways:
+snapshot in four ways.
 
 - **Ten native diagram types (not five)**: added `erd`, `class`, `tree`,
   `timeline`, and `waterfall` alongside the original five (`architecture`,
@@ -101,8 +101,8 @@ Story 幻灯片导出**（附 Stage 演示步进模式）、**Kotlin** 代码分
 **10 套内置查看器语言**、Slices 1–6 自动布局/路由与中文换行重构、`inspect`/`draft`/
 `build` 仓库调查 CLI 与箭头源码溯源，以及随仓库发布的 GitHub Action **`archify-action`**
 （`mode: auto|compare|code-analysis`、`language: ts|py|java|kotlin`、`fail-on-drift`；
-注意不存在名为 `archify-pr-action` 的 Action），且完全无需代码仓库即可使用；唯一推荐的
-官方安全安装命令已统一为
+注意不存在名为 `archify-pr-action` 的 Action）。用自然语言绘图或制作一页式解答无需代码仓库。
+官方推荐的安全安装命令为
 `npx -y skills@latest add https://archify.si --skill archify --skill archify-pr --agent <agent> --global --copy --yes`
 （同时安装核心 `archify` 与依赖核心的同伴 `archify-pr`，项目级安装或原生 Windows
 安装 Devin 时去掉 `--global`）。
@@ -113,9 +113,13 @@ Story 幻灯片导出**（附 Stage 演示步进模式）、**Kotlin** 代码分
 
 You do not need to memorize diagram DSL syntax or drag boxes manually. Describe
 what you want in plain language — or point the agent at a plan, Mermaid text, or
-codebase — and the agent authors typed JSON IR. `archify finalize` checks the
-schema, lays out and routes non-overlapping geometry deterministically, and runs
-a real-browser inspection before writing the standalone HTML artifact:
+codebase — and the agent authors typed JSON IR. For native diagrams,
+`archify finalize` uses the `validate` gate built into delivery. Once the input
+passes, `deliver` writes the standalone HTML and delivery receipt. Next,
+`check` verifies the written artifact and its provenance. By default,
+`browser-check` then inspects that file in a real Chrome browser. Chromium
+and Microsoft Edge are also supported. Check the final result before sharing,
+since a later check can fail after the file has been written.
 
 - `architecture`: systems, components, services, trust zones, responsibilities, and dependencies.
 - `workflow`: ordered steps, branches, approvals, travel/life schedules, and hand-offs.
@@ -128,40 +132,53 @@ a real-browser inspection before writing the standalone HTML artifact:
 - `timeline`: dated milestones, histories, trips, and chronological relationships.
 - `waterfall`: execution spans, start offsets, durations, and timing breakdowns (`us`, `ms`, `s`).
 
-Every finished diagram arrives as a presentation-ready single HTML file (plus its
-source) with zero runtime dependency, supporting click-to-focus, upstream and
-downstream reach tracing, shortest/directed path highlighting, light and dark
-themes, **opt-in offline Direct Edit mode** (`#1807`: magnetic alignment guides,
-multi-select, inline styling controls, undo/reset, and JSON patch recovery),
-**8 SVG presets** (Classic, Signal Flow, Blueprint, Editorial, plus 4 hand-drawn
-presets: `sketch`, `pastel`, `playbook`, and `notebook`), Direction 1 cards
-with Stripe/Linear rounded orthogonal connectors, +28 semantic icons, Tree Style
-V2 haloed junctions, **10 bundled Viewer locales** (`en`, `zh-CN`, `zh-TW`,
-`es`, `ko`, `ar`, `ru`, `th`, `ja`, `pt-BR`), CJK wrapping and Slices 1–6
-automatic layered layout/corridor routing, arrow source provenance, and export
-to PNG, JPEG, WebP, SVG, WebM/MP4, native offline `.excalidraw`
-(`archify export-excalidraw` CLI & Viewer, preserving ERD field change markers),
-or editable `.pptx` Story decks where supported by the browser or local tooling.
-Because the output is clean, self-contained HTML, you can also ask your agent in
-follow-up turns to extend it with custom links, interactive check-ins, or domain
-widgets (such as the Shanghai CityWalk community guide). For repository-backed
-authoring, v3.4.0 adds compact `inspect`, `draft`, and `build` CLI commands
-alongside `finalize --candidate-sha256` read-only advisories. Validation covers
-the authored artifact (schema, geometry, routing, and inspection output); it
-does not prove that every real-world claim is true or that a described system
-behaves that way at runtime.
+Native diagrams use deterministic layout and routing, including CJK wrapping
+and the Slices 1–6 improvements to layered layout and corridor routing. The
+standalone HTML has no runtime dependencies. Readers can focus nodes, trace
+upstream and downstream reach, highlight directed paths and switch themes.
+The Viewer bundles **10 locales** (`en`, `zh-CN`, `zh-TW`, `es`, `ko`, `ar`,
+`ru`, `th`, `ja`, `pt-BR`). Omit `meta.animation`. Motion starts in Still
+unless the reader has saved a Live preference.
 
-中文摘要：无需背任何画图语法，用自然语言即可快速生成十种原生可交互图表（架构、
-工作流、时序、数据流、生命周期、ER、类图、树图、时间线、瀑布图）。Agent 编写
-类型化 JSON，经 schema、Slices 1–6 自动布局与防穿模路由（含中文换行与箭头源码
-溯源）及真实浏览器检查后交付零依赖单文件 HTML；支持 8 套 SVG 预设（含
-`sketch`/`pastel`/`playbook`/`notebook` 四套手绘风格）、Direction 1 卡片与
-Stripe/Linear 连接线、+28 语义图标、Tree Style V2、10 套内置查看器语言（`en`、
-`zh-CN`、`zh-TW`、`es`、`ko`、`ar`、`ru`、`th`、`ja`、`pt-BR`）、可选离线
-Direct Edit 编辑模式（磁吸对齐、多选、改样式、撤销与 JSON 补丁回写）、点击聚焦、
-上下游追踪、路径高亮，以及 PNG/JPEG/WebP/SVG/WebM/MP4、原生 `.excalidraw` 与
-可编辑 `.pptx` 导出，还能对话继续扩展自定义链接或小工具；仓库调查新增 `inspect`/
-`draft`/`build` CLI。校验只针对所编成品，不替代事实验证。
+- For nodes with verified sources, the accessible label includes the source
+  count. Focus the node to see verified paths and any pinned line ranges in Passport. Pin a
+  cited arrow to inspect its source references.
+- Press `S` to cycle through **8 SVG presets**. Choose `classic` (default),
+  `signal-flow`, `blueprint`, `editorial` or one of four hand-drawn styles
+  (`sketch`, `pastel`, `playbook`, `notebook`). Architecture, Workflow,
+  Sequence, Dataflow and Lifecycle support **49 visible semantic icons** (plus
+  `none`; 28 added in v3.4.0). Other visual updates include Direction 1 cards,
+  Stripe/Linear connectors and Tree Style V2 haloed junctions.
+- In standalone HTML, opt into offline **Direct Edit** (`Shift+E`) to adjust
+  text and styles, select multiple nodes or drag them with magnetic alignment
+  guides. Sequence, Timeline and Waterfall lock positions. You can undo or
+  reset edits. **Done** keeps changes in the current session. Reopening shows
+  the original. Copy or download the JSON patch to reapply it later in Edit.
+  The HTML file and typed source stay unchanged.
+- Use **Export → Excalidraw** or `archify export-excalidraw` to save an editable
+  `.excalidraw` scene offline, preserving ERD field change markers. Other
+  exports include PNG, JPEG, WebP, SVG, WebM/MP4 and editable `.pptx` Story
+  decks where supported. Agents can extend the HTML with links or custom
+  interactions such as the check-ins in the Shanghai CityWalk guide.
+
+Keep the typed source for revisions. Validation covers the artifact (schema,
+geometry, routing and inspection output). It does not prove every real-world
+claim or predict runtime behavior. `finalize --candidate-sha256` verifies the
+digest and leaves a frozen candidate unchanged. For an editable draft, if the
+same issue survives two focused repairs, inspect the measurements or contract,
+retry once with that evidence and report any remaining gap.
+
+中文摘要：Agent 用类型化 JSON 编写十种原生图。`finalize` 先校验输入，
+再由 `deliver` 写出独立 HTML 和交付回执，随后 `check` 核查成品和来源，
+默认再用 `browser-check` 在真实的 Chrome 中检查该文件。分享前要确认全部检查
+通过，校验不替代事实核实。原生图支持中文换行、自动布局和路由、点击聚焦、
+上下游追踪、路径高亮、箭头源码溯源和深浅主题。Viewer 内置 10 套语言和
+8 套 SVG 预设，默认从静止模式（Still）开始，除非读者已保存动态模式（Live）偏好。
+架构图、工作流、时序图、数据流和生命周期图可选 49 个可见语义图标（另含 `none`）。独立页面中按
+`Shift+E` 可开启离线 Direct Edit，支持磁吸对齐、多选、改文字和样式、撤销与重置。
+时序图、时间线和瀑布图锁定位置。点「完成」后改动保留在当前页面，重新打开仍显示原图。
+复制或下载 JSON 补丁即可稍后重新应用，HTML 和源稿保持不变。还可离线导出
+PNG/JPEG/WebP/SVG/WebM/MP4、可编辑的 `.excalidraw` 文件和 `.pptx` Story 幻灯片。
 
 ### 2.2 One-page explainer (4 visual styles + synced diagram panels)
 
@@ -172,6 +189,8 @@ numbered reasons, then breaks the topic into focused panels mixing prose,
 tables, step checklists, charts, code excerpts, and validated diagrams side by
 side — highlighting the exact part of the diagram each reading step explains.
 
+- `finalize explainer` runs `validate` → `deliver` → `check` by default.
+  Add `--browser-check` to inspect the written page in Chrome after `check` passes.
 - Readers can switch between **four built-in presentation styles**, toggle dark
   and light themes, export long PNG/WebP/JPG images or PDF, and trigger
   panel-scoped follow-up questions so the agent refines only that panel.
@@ -189,6 +208,8 @@ side — highlighting the exact part of the diagram each reading step explains.
 明确要求做成一页时，Agent 用 `.archify.md` 生成一页式解答（Explainer）：结论先行，按子问题分面板并排呈现文字、表格、
 步骤、图表与已校验示意图，读到哪一步图就亮到哪一步；内置四套高颜值排版风格与
 深浅主题，支持长图/PDF 导出及单面板追问，空白数据会被拒绝而不补 0。
+`finalize explainer` 默认依次运行 `validate`、`deliver`、`check`，仅在传入
+`--browser-check` 时才会在最后用真实浏览器检查已写出的页面。
 
 ### 2.3 Broad subject coverage: explain anything visualizable
 
@@ -223,58 +244,75 @@ visual explanation skill across technical and everyday scenarios:
 年假规划、月薪分配、求职状态跟踪，到网络协议科普、业务方案推演与代码仓库
 源码实证架构图，都可以用同一套 Archify 技能快速生成并继续迭代扩展。
 
-### 2.4 Repository diagnosis, Story video and PR walkthroughs
+### 2.4 Repository diagrams, diagnosis, Story and PR walkthroughs
 
-- **Architecture Diagnosis (Code Analysis)** is built into the Skill with no extra
-  install. `archify code-analysis prepare <repo> --out <dir>` runs deterministic
-  local static analysis with zero LLM token cost for dependency extraction and
-  writes one offline `repo.analysis.html`: a radial dependency star map (the Atlas), a rotatable 3D
-  model and ranked findings (dependency cycles, coupling, complexity hotspots,
-  layer-rule breaks), each linked to its source with a copyable fix task for the
-  agent. Paired with an architecture diagram, each component shows its issue
-  count and undrawn dependencies are flagged. After a repository-backed
-  architecture diagram, the agent offers Diagnosis once and runs it only if the
-  user agrees. Supported languages (**8 language adapters**): JS/TS (`ts`), Python
-  (`py`, 3.8–3.15 including PEP 810 `lazy import`), Java (`java`), **Kotlin
-  (`kotlin`, tolerant recursive-descent parser without JDK/kotlinc)**, Go (`go`),
-  Rust (`rust`), C (`c`), and C++ (`cpp`) — Go, Rust, and C/C++ need their own
-  toolchains. Findings come from static analysis of one revision, not runtime
-  traces.
-- **Story walkthroughs** add a guided story to any native diagram: a Story mode
-  with timeline and captions, a **Stage presenter step mode**, editable
-  **PowerPoint (`.pptx`) slide decks** (`archify story pptx <story.json|choreography.json> <output.pptx>`
-  or `<native.html> <brief.json|plan.json> <output.pptx>`), and 1080p, 60 fps
-  video export (WebM or MP4). `story stage|svg|video|pptx` can also choreograph
-  several diagrams into one offline stage page, animated SVG, slide deck, or
-  video.
-- **PR walkthroughs & CI drift guard**: mark changes directly on the diagram
-  and attach light and dark diagrams to a GitHub PR or an animated Story SVG to
-  a **GitLab MR** (`pr build --platform gitlab` + `pr attach <gitlab-mr-url>`).
-  The `archify-pr` companion Skill (included in the default install and dependent
-  on core `archify`) offers this interactively while preparing a material PR;
-  for automated CI checks, **`archify-action`** (`integrations/github-action/action.yml`,
-  not named `archify-pr-action`) supports `mode: auto|compare|code-analysis`,
+- **Repository diagrams** start with `archify draft <type> --repo-root <checkout> --brief "<question>"`.
+  Review the committed excerpts in `EVIDENCE.md` and cite them for nodes and
+  arrows in a diagram patch. Run `archify build --session <latest-file> --patch patch.json`
+  to compile the diagram and run showcase checks. This patch describes the
+  diagram and its sources. Direct Edit patches belong to the Viewer. Use
+  `inspect` for an existing repository inspection session.
+- **Architecture Diagnosis (Code Analysis)** runs deterministic static analysis
+  locally. Dependency extraction uses no LLM tokens. The command
+  `archify code-analysis prepare <repo> --out <dir>` writes
+  `<dir>/analysis/repo.analysis.html` with an offline dependency Atlas, a
+  rotatable 3D model and ranked findings such as cycles, coupling, complexity
+  hotspots and layer violations. Inspect the linked source and copy a fix task
+  for the agent. Pair the report with an architecture diagram for component
+  issue counts and undrawn dependencies. After a repository-backed architecture
+  diagram, the agent can offer Diagnosis when it finds eligible source files.
+  It starts analysis only with the user's approval.
+  The [capability matrix](https://github.com/tt-a1i/archify/blob/1b2c42e245c5077d2b0a19ec849776b19790b8a4/archify/modules/code-analysis/docs/LANGUAGE-REFERENCE.md#capability-matrix)
+  covers **8 language adapters**. JS/TS (`ts`), Python (`py`), Java (`java`)
+  and Kotlin (`kotlin`) need no separate language runtime for default extraction.
+  Python syntax targets span 3.8–3.15, including PEP 810 `lazy import` in 3.15.
+  Kotlin uses a tolerant recursive-descent parser without a JDK or `kotlinc`.
+  Kotlin supports dependency extraction, complexity and lexical calls.
+  Both `--question` modes and C6 duplicate detection exclude Kotlin.
+  Go (`go`) and Rust (`rust`) require their toolchains. C (`c`) and C++ (`cpp`)
+  need a compilation database, Python clang bindings and libclang.
+- **Story walkthroughs** add a timeline and captions to native diagrams.
+  Combine diagrams on an offline Stage page with **presenter step mode**
+  (`story stage`) or export an animated SVG (`story svg`). Export 1080p WebM
+  or MP4 at 60 fps by default. For choreography, `story video` accepts integer
+  frame rates (`--fps 1..120`). Use `--start` for the offset and `--seconds`
+  for the duration, both in seconds. Export an editable **PowerPoint (`.pptx`)
+  deck** with one slide per Story shot or choreography step using
+  `archify story pptx <story.json|choreography.json> <output.pptx>` or
+  `archify story pptx <native.html> <brief.json|plan.json> <output.pptx>`.
+- **PR walkthroughs** mark changes directly on the diagram. With approval,
+  attach light and dark SVGs to a GitHub PR or a single-theme SVG per view
+  to a GitLab MR. A GitLab Story view uses one animated SVG. The `archify-pr`
+  companion Skill requires core `archify` and can offer a walkthrough for
+  material diffs. Pin the Git three-dot diff from `git merge-base` to head
+  (`baseSha..headSha`). Run `pr preflight` (materiality and ask / on-demand /
+  proactive policy), prepare the manifest, then run `pr validate`, `pr build`,
+  `pr attach --dry-run` and `pr attach`. For GitLab MR comments, use
+  `pr build --platform gitlab` and `pr attach <gitlab-mr-url>`.
+- **CI drift guard** uses the GitHub Action **`archify-action`** at
+  `integrations/github-action/action.yml`. It supports `mode: auto|compare|code-analysis`,
   `language: ts|py|java|kotlin`, all 8 SVG presets, `theme: light|dark|both`,
-  sticky PR comments (`comment-pr`/`comment-id`), and `fail-on-drift`.
-  Pin the Git three-dot diff from `git merge-base` to head (`baseSha..headSha`).
-  Run `pr preflight` (materiality and ask / on-demand / proactive policy), prepare
-  the manifest, then `pr validate`, `pr build`, `pr attach --dry-run` and `pr attach`.
-  Change marks, Story walkthroughs, and CI reports never issue automatic SAFE,
+  sticky PR comments (`comment-pr`/`comment-id`) and `fail-on-drift`.
+  Change marks, Story walkthroughs and CI reports never issue automatic SAFE,
   LOW RISK or MERGEABLE verdicts.
-- **Cross-diagram navigation (drilldowns)** links overview nodes directly to
-  same-directory detail HTML artifacts via `href` or `drilldowns`, with header
-  back-navigation via `meta.parentHref` or `?from=`.
+- **Cross-diagram navigation (drilldowns)** links overview nodes in Architecture,
+  Workflow, Sequence, Dataflow and Lifecycle to same-directory detail HTML
+  via `href` or `drilldowns`. Use `meta.parentHref` or `?from=` for navigation back.
 
-中文摘要：Skill 内置架构诊断（Code Analysis），无需额外安装，采用本地确定性静态分析（依赖提取阶段不消耗 LLM Token）：生成离线 HTML，
-包含依赖星图、可旋转 3D 模型和带源码链接与修复任务的发现（循环依赖、耦合、
-复杂度热点、分层违规），支持 8 个语言适配器（JS/TS、Python 3.8–3.15 含 PEP 810
-`lazy import`、Java、Kotlin、Go、Rust、C、C++），结论来自静态分析而非运行时追踪。
-任意图可加导览故事，支持 Stage 演示步进模式、导出可编辑 **`.pptx` 幻灯片**（`archify
-story pptx`）以及 1080p 60 fps 视频；PR 改动可通过 `archify-pr` 标在图上并附到
-GitHub PR 或 GitLab MR（动态 Story SVG），自动化 CI 防漂移可使用随附的 GitHub Action
-**`archify-action`**（`mode: auto|compare|code-analysis`、`language: ts|py|java|kotlin`、
-`fail-on-drift`、黏性 PR 评论；注意不存在名为 `archify-pr-action` 的 Action）；
-多张同目录图之间支持 `href` / `drilldowns` 与 `meta.parentHref` 双向钻取跳转。
+中文摘要：用 `draft` 收集指定提交的源码片段，核对证据并编写图表补丁，再用
+`build` 生成并校验仓库图。也可用 `inspect` 调查仓库。经用户同意，架构诊断在本地
+进行静态分析，提取依赖不消耗 LLM Token。离线报告包含依赖星图、可旋转的 3D 模型、
+带源码链接的分析结果和修复任务。8 个适配器覆盖 JS/TS、Python（3.8–3.15 语法目标，
+含 3.15 的 PEP 810 `lazy import`）、Java、Kotlin、Go、Rust、C 和 C++，其中 Go、
+Rust 和 C/C++ 需要外部工具。Kotlin 支持依赖提取、复杂度和词法调用分析，
+暂不支持两种 `--question` 模式及 C6 重复代码检测。
+Story 支持 Stage 逐步演示，可导出 1080p 视频（默认 60 fps，`story video` 可设
+1–120 fps），也能用 `archify story pptx` 生成可编辑的 PowerPoint 幻灯片。
+经授权后，`archify-pr` 可为 GitHub PR 附上深浅双主题 SVG，为 GitLab MR 的每个视图
+附上单一主题的 SVG，Story 视图使用动画 SVG。可用 **`archify-action`** 检查 CI 漂移，
+支持 `mode: auto|compare|code-analysis`、`language: ts|py|java|kotlin`、`fail-on-drift`
+和持续更新同一条 PR 评论。同目录的总览图和详情图可通过 `href`、`drilldowns` 和
+`meta.parentHref` 双向跳转。
 
 ## 3. Supported agents and prerequisites
 
@@ -379,10 +417,10 @@ ProcessOn；要多人实时编辑共享手绘白板，选 Excalidraw。纯文本
 - The development channel may include features that are not yet in a stable
   release.
 
-中文摘要：校验只检查结构合法性、防重叠几何布局与浏览器渲染表现，不替代现实
-世界或线上运行时的事实验证；Archify 内置可选离线 Direct Edit 编辑模式用于对齐、
-多选、样式微调与 JSON 补丁回写，但不是多人实时手绘白板、云端协作平台或替代
-draw.io 的完整自由画布；`archify-action` 目前内置 `ts|py|java|kotlin` 适配器。
+中文摘要：结构、布局和浏览器检查不能替代对现实情况或线上运行行为的核实。
+离线 Direct Edit 支持对齐、多选和样式微调，可复制或下载 JSON 补丁以便稍后重新应用。
+需要多人实时白板、云端协作或 draw.io 式自由画布时，请选择相应的工具。
+`archify-action` 目前内置 `ts|py|java|kotlin` 适配器。
 
 ## 6. Frequently asked questions
 
@@ -392,14 +430,13 @@ Archify is an open-source Agent Skill (Apache-2.0) that turns any idea, life
 plan, complex question, Mermaid draft, or repository into a polished interactive
 HTML diagram (across ten diagram types) or a four-style conclusion-first
 one-page explainer. The agent authors typed JSON for diagrams or `.archify.md`
-for explainers; Archify validates geometry/layout and runs real-browser checks by
-default for native diagrams (or when `--browser-check` is requested for
-explainers) before delivering one self-contained HTML file.
+for explainers. Archify validates the input, writes the self-contained HTML
+and checks that file. Native diagrams include a real-browser check by default.
+Explainers run it only with `--browser-check`.
 
-中文：Archify 是开源 Agent Skill，无需手写画图语法，就能把想法、生活规划、
-复杂问题、Mermaid 草稿或代码仓变成高颜值单文件交互 HTML（支持十种原生图型与
-四套排版风格的一页式解答）；原生图表默认经防重叠与浏览器检查后交付，Explainer
-默认执行结构校验、支持 `--browser-check` 按需开启浏览器检查。
+中文：Archify 是开源 Agent Skill，可将想法、生活规划、复杂问题、Mermaid 草稿
+或代码仓变成十种原生图或四套排版风格的一页式解答。校验输入后写出独立 HTML，
+再检查成品。原生图默认执行真实浏览器检查，Explainer 需传入 `--browser-check`。
 
 ### Is Archify only for software architecture or codebases?
 
@@ -474,7 +511,7 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/llms-full.txt — this complete reference.
 - https://archify.si/guide — scenario recipes across all ten diagram types.
 - https://archify.si/start — agent install switcher and starter prompts.
-- https://archify.si/gallery — validated interactive artifacts (work, life, engineering) with sources.
+- https://archify.si/gallery — Proof Lab with 16 scenarios, JSON sources and receipts for 144 checks.
 - https://archify.si/community — independent packages and community extensions built on Archify.
 - https://archify.si/agent-diagrams#pr-diff — PR diff architecture diagrams and checkout evidence.
 - https://archify.si/zh/agent-diagrams#pr-diff — PR 变更图解与结账示例，永不自动给出风险结论。

@@ -43,7 +43,9 @@ legend.
 
 ## Input
 
-Workflow JSON files must set:
+Start with [agent-tool-call.workflow.json](../../examples/agent-tool-call.workflow.json) for a complete input.
+The JSON below is a **structural skeleton**. The empty arrays are placeholders
+and this snippet will fail validation as written. Supply at least one lane and one node. Omit `mainPath` unless it lists at least two nodes.
 
 ```json
 {
@@ -71,9 +73,7 @@ reinterpreted as v2.
 
 Omit `meta.viewBox` for the common v2 case so the compiler can use intrinsic
 measured bounds. In v1, the omitted width remains fixed at 720 and height is
-derived from lane count. A complete worked example lives at
-`archify/examples/agent-tool-call.workflow.json`; its `schema_version` selects
-the applicable contract.
+derived from lane count.
 
 The schema lives at:
 
