@@ -1,6 +1,6 @@
 # Archify website
 
-The public website is an independent Astro + React + TypeScript project in this repository. It builds static files for GitHub Pages at `/archify/`; it does not add dependencies to the distributed Skill.
+The public website is an independent Astro + TypeScript project in this repository. It builds static files for GitHub Pages at `/archify/`; it does not add dependencies to the distributed Skill.
 
 ## Development
 
@@ -30,10 +30,10 @@ TypeScript stays on the supported 6.x line because the Astro checker currently r
 
 - `src/pages/` renders the 26 routes in `sitePages` (`src/data/site-urls.mjs`) in both English and Chinese. Each language has eight main pages and 18 case articles. The homepages build as `index.html` and `zh.html`, with other Chinese routes under `zh/`. Contributor lists and cards have their own [route inventory](#contributor-cards).
 - `src/layouts/SiteLayout.astro` and `src/components/Navigation.astro`: shared document and navigation.
-- `src/components/Brand.tsx`: shared server-rendered React identity; no unnecessary hydration is shipped. Future interactive React components can opt into Astro client directives.
+- `src/components/Brand.astro`: the Archify logo in the shared navigation and homepage.
 - `src/components/GalleryCard.astro` and `src/data/gallery-presentation.mjs`: shared gallery presentation and curated case metadata (while `scripts/build-gallery.mjs` imports only `CASES` to generate `docs/gallery/{artifacts,sources,manifest.json}`).
 - `src/data/site.ts`: version and content derived from the Skill package, canonical recipes and validated gallery manifest. Do not paste generated recipe JSON into pages.
-- `src/styles/` and `src/scripts/`: the original page styles and behavior, preserved for migration parity. Tailwind utilities use `tw:` prefixes and omit Preflight so existing CSS classes and variables retain their behavior.
+- `src/styles/` and `src/scripts/`: shared and page-specific CSS and browser scripts.
 - `public/` holds website-only static files. [`scripts/stage-public.mjs`](scripts/stage-public.mjs) copies Git-tracked files (including the repository-root `llms.txt`) into `.public/`, rejects symlinks and URL collisions, and stages Skill distribution separately. Add new static assets to Git before previewing them.
 
 The `isPublicDocsPath` allowlist in `stage-public.mjs` controls which tracked files ship from `docs/`. All paths below are relative to that directory.

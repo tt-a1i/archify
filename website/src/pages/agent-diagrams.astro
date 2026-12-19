@@ -3,7 +3,6 @@ import SiteLayout from '../layouts/SiteLayout.astro';
 import Navigation from '../components/Navigation.astro';
 import { Content as English, getHeadings as englishHeadings } from '../content/agent-diagrams.en.md';
 import { Content as Chinese, getHeadings as chineseHeadings } from '../content/agent-diagrams.zh.md';
-import head from '../data/agent-diagrams-head.html?raw';
 import css from '../styles/agent-diagrams.css?raw';
 import { productVersion, productChannel } from '../data/product-facts';
 const { lang = 'en' } = Astro.props;
@@ -13,7 +12,7 @@ const headings = (lang === 'zh' ? chineseHeadings() : englishHeadings()).filter(
 const channel = productChannel === 'development' ? (lang === 'zh' ? '开发版' : 'development') : (lang === 'zh' ? '稳定版' : 'stable');
 
 ---
-<SiteLayout page="agent-diagrams" lang={lang} head={head} css={css}>
+<SiteLayout page="agent-diagrams" lang={lang} css={css}>
   <div class="grid-bg" aria-hidden="true"></div>
   <Navigation page="agent-diagrams" />
   <main class="agent-guide">
