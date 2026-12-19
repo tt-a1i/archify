@@ -482,6 +482,8 @@ extension and any paid hosted service using the name "Archify" (such as
 - https://archify.si/zh/agent-diagrams — Chinese guide for coding agents across 10 diagram types, Architecture Diagnosis, explainers, and PR walkthroughs.
 - https://archify.si/compare — Archify vs Mermaid, Excalidraw, PlantUML, and D2.
 - https://archify.si/zh/compare — Chinese comparison guide covering draw.io, ProcessOn, Mermaid, Excalidraw, PlantUML, D2, LikeC4, and Eraser.io.
+- https://archify.si/benchmark — reproducible v3.3.5 → v3.4.0 deterministic replay benchmark (41 built-in examples + 12-node retry workflow) with honest trade-offs and documented capability matrix.
+- https://archify.si/zh/benchmark — 中文可复现确定性回放基准测试（41 份内置示例 + 12 节点重试流程图、诊断清零与回归披露）及跨工具文档能力对照。
 - https://archify.si/cases/explainer/first-rental — everyday one-page explainer: first-time apartment rental checklist.
 - https://archify.si/cases/life/leave-plan.workflow — everyday planning workflow: annual leave schedule.
 - https://archify.si/cases/life/renting.sequence — everyday negotiation sequence: renting walkthrough.
