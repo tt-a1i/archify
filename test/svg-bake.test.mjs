@@ -397,6 +397,7 @@ test('export-svg writes theme-named files atomically with a receipt the browser 
   for (const entry of receipt.outputs) {
     const bytes = fs.readFileSync(entry.path);
     assert.equal(bytes.length, entry.bytes);
+    assert.ok(bytes.includes('<metadata id="archify-generator">'));
     assert.equal(createHash('sha256').update(bytes).digest('hex'), entry.sha256);
     assert.equal(entry.camo.ok, true);
     assert.deepEqual(entry.camo.problems, []);
@@ -414,6 +415,25 @@ test('export-svg writes theme-named files atomically with a receipt the browser 
   const programmatic = await exportSvgArtifacts({ type: 'erd', input: path.join(skillRoot, 'examples', EXAMPLES.erd), output: path.join(scratch, 'erd'), theme: 'light' });
   assert.equal(programmatic.outputs.length, 1);
   assert.ok(fs.existsSync(path.join(scratch, 'erd.svg')));
+});
+
+test('export-svg omits only generator metadata when meta.feedback_links is false', async () => {
+  const type = 'sequence';
+  const source = path.join(skillRoot, 'examples', EXAMPLES[type]);
+  const diagram = JSON.parse(fs.readFileSync(source, 'utf8'));
+  const input = path.join(scratch, 'no-feedback.json');
+  diagram.meta.feedback_links = false;
+  fs.writeFileSync(input, JSON.stringify(diagram));
+  const receipt = await exportSvgArtifacts({ type, input, output: path.join(scratch, 'no-feedback'), styles });
+  const canonical = extractCanonicalSvg(await renderHtml(type));
+  for (const { theme, path: file } of receipt.outputs) {
+    const options = { theme, diagramType: type, styles };
+    const shown = bakeSvg(canonical, options);
+    assert.ok(shown === bakeSvg(canonical, { ...options, feedbackLinks: true }), 'explicit opt-in preserves default bytes');
+    const hidden = fs.readFileSync(file, 'utf8');
+    assert.ok(!hidden.includes('archify-generator'));
+    assert.ok(hidden === shown.replace(/<metadata id="archify-generator">[^<]*<\/metadata>/, ''), 'all other SVG bytes stay intact');
+  }
 });
 
 test('export-svg preserves drilldown nodes without exporting their HTML navigation', async () => {

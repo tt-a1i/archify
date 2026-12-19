@@ -4,7 +4,7 @@ import { containedBy } from '../renderers/shared/path-semantics.mjs';
 import { runGit } from '../renderers/shared/repository-evidence.mjs';
 import { layoutReportFromSvg } from '../renderers/shared/layout-report.mjs';
 import { softwareNotices } from '../renderers/shared/software-notices.mjs';
-import { GENERATOR_METADATA_XML, assertCamoSafeSvg, loadViewerStyles, parseStylesheet, resolveThemeVariables } from '../renderers/shared/svg-bake.mjs';
+import { assertCamoSafeSvg, loadViewerStyles, parseStylesheet, resolveThemeVariables, svgMetadata } from '../renderers/shared/svg-bake.mjs';
 import {
   badgeTextWidth, boundsOf, escapeCssAttr, escapeXml, pillCoversArrowhead, pillOverlapsText, textUnits,
 } from '../story/component-stage.mjs';
@@ -14,7 +14,7 @@ import {
   StoryTimeline, fitCamera, fitFontSize, formatTransform,
 } from '../story/story-primitives.mjs';
 import { failPrPack } from './errors.mjs';
-import { assertNoRiskVerdict } from './markdown.mjs';
+import { assertNoRiskVerdict, packHasFeedbackLinks } from './markdown.mjs';
 
 const LEFT_PLOT = { x: 40, y: 152, w: 422, h: 332 };
 const CENTER_FOCUS = { x: 200, y: 150, w: 560, h: 360 };
@@ -1440,7 +1440,7 @@ export function compilePrStorySvg({ story, pack, bakedViews, theme, preset = 'cl
 
   const storyTitle = story.title || pack.manifest.title;
   const storyDesc = `${storyTitle}: ${resolvedSteps.map((s) => s.title).join(' -> ')}`;
-  const metadata = `<metadata id="archify-software-notices">${escapeXml(softwareNotices + OCTICON_NOTICE)}</metadata>${GENERATOR_METADATA_XML}`;
+  const metadata = svgMetadata(escapeXml(softwareNotices + OCTICON_NOTICE), packHasFeedbackLinks(pack));
 
   const svg = `<?xml version="1.0" encoding="UTF-8"?>\n`
     + `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_WIDTH}" height="${CANVAS_HEIGHT}" viewBox="0 0 ${CANVAS_WIDTH} ${CANVAS_HEIGHT}" role="img" aria-labelledby="archify-story-title archify-story-desc" data-theme="${theme}" data-preset="${escapeXml(preset)}" data-archify-bake="story" data-story-loop="${story.loop === false ? 'finite' : 'infinite'}">`
