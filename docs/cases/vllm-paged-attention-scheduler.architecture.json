@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "vLLM v1: PagedAttention, Continuous Batching & Preemption",
+    "subtitle": "vllm-project/vllm @ cde8b75 · fixed-commit EngineCore step loop, Scheduler, KVCacheManager & BlockPool",
+    "output": "docs/cases/vllm-paged-attention-scheduler.architecture.html",
+    "visual_preset": "signal-flow",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/vllm-project/vllm",
+      "revision": "cde8b75cbcdb2f8b434468b9b739845c24c6863a"
+    }
+  },
+  "components": [
+    {
+      "id": "engine_core",
+      "type": "frontend",
+      "label": "EngineCore Step Loop",
+      "sublabel": "schedule() · execute_model() · sample_tokens() · abort queue",
+      "pos": [40, 120],
+      "size": [275, 96],
+      "tag": "step driver",
+      "sources": [
+        { "path": "vllm/v1/engine/core.py", "line": 695, "label": "step() orchestrates schedule, execute & update" },
+        { "path": "vllm/v1/engine/core.py", "line": 689, "label": "_should_throttle_prefills paces prefill steps" },
+        { "path": "vllm/v1/engine/core.py", "line": 718, "label": "Drain aborts before update_from_output" }
+      ]
+    },
+    {
+      "id": "preemption_gate",
+      "type": "security",
+      "label": "Recomputation Preemption Gate",
+      "sublabel": "PRIORITY max or FCFS tail · reset tokens · prepend waiting",
+      "pos": [40, 390],
+      "size": [275, 96],
+      "tag": "OOM guard",
+      "sources": [
+        { "path": "vllm/v1/core/sched/scheduler.py", "line": 1019, "label": "Pick victim by PRIORITY or running[-1]" },
+        { "path": "vllm/v1/core/sched/scheduler.py", "line": 1084, "label": "Call _preempt_request and track victim" },
+        { "path": "vllm/v1/core/sched/scheduler.py", "line": 2074, "label": "Free blocks, reset computed=0, prepend waiting" }
+      ]
+    },
+    {
+      "id": "batch_scheduler",
+      "type": "backend",
+      "label": "Continuous Batch Scheduler",
+      "sublabel": "Running requests first · chunked prefill · reserved_blocks",
+      "pos": [520, 120],
+      "size": [275, 96],
+      "tag": "scheduler",
+      "sources": [
+        { "path": "vllm/v1/core/sched/scheduler.py", "line": 809, "label": "schedule() returns SchedulerOutput per step" },
+        { "path": "vllm/v1/core/sched/scheduler.py", "line": 999, "label": "Loop allocate_slots with preemption fallback" },
+        { "path": "vllm/v1/core/sched/scheduler.py", "line": 1649, "label": "Gate async KV loads via reserved_blocks" }
+      ]
+    },
+    {
+      "id": "output_updater",
+      "type": "backend",
+      "label": "Step Output & Token Reconciliation",
+      "sublabel": "Advance num_computed_tokens · reconcile stale/spec tokens",
+      "pos": [520, 390],
+      "size": [275, 96],
+      "tag": "state update",
+      "sources": [
+        { "path": "vllm/v1/core/sched/scheduler.py", "line": 2122, "label": "_update_after_schedule advances computed tokens" },
+        { "path": "vllm/v1/core/sched/scheduler.py", "line": 2662, "label": "update_from_output applies sampled tokens" },
+        { "path": "vllm/v1/core/sched/scheduler.py", "line": 2107, "label": "Track stale in-flight tokens after preemption" }
+      ]
+    },
+    {
+      "id": "kv_manager",
+      "type": "backend",
+      "label": "KVCacheManager Slot Allocator",
+      "sublabel": "get_computed_blocks · allocate_slots · prompt-1 hit cap",
+      "pos": [1000, 120],
+      "size": [275, 96],
+      "tag": "KV manager",
+      "sources": [
+        { "path": "vllm/v1/core/kv_cache_manager.py", "line": 406, "label": "get_computed_blocks looks up prefix cache" },
+        { "path": "vllm/v1/core/kv_cache_manager.py", "line": 442, "label": "Cap cache hit at prompt_length - 1 for logits" },
+        { "path": "vllm/v1/core/kv_cache_manager.py", "line": 519, "label": "allocate_slots handles new/ext/lookahead blocks" }
+      ]
+    },
+    {
+      "id": "block_pool",
+      "type": "security",
+      "label": "PagedAttention BlockPool",
+      "sublabel": "LIFO uncached · FIFO cached LRU · sorted block_ids",
+      "pos": [1000, 390],
+      "size": [275, 96],
+      "tag": "physical pool",
+      "sources": [
+        { "path": "vllm/v1/core/block_pool.py", "line": 704, "label": "get_new_blocks pops, evicts & sorts IDs" },
+        { "path": "vllm/v1/core/block_pool.py", "line": 793, "label": "_maybe_evict_cached_block clears stale hash" },
+        { "path": "vllm/v1/core/block_pool.py", "line": 840, "label": "free_blocks splits LIFO uncached vs FIFO cached" }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "EngineCore execution loop & preemption fallback",
+      "wraps": ["engine_core", "preemption_gate"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Continuous batching scheduler & token reconciliation",
+      "wraps": ["batch_scheduler", "output_updater"]
+    },
+    {
+      "kind": "security-group",
+      "label": "PagedAttention KV-cache manager & physical BlockPool",
+      "wraps": ["kv_manager", "block_pool"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "engine-to-sched",
+      "from": "engine_core",
+      "to": "batch_scheduler",
+      "label": "schedule(throttle_prefills)",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "sched-to-kv",
+      "from": "batch_scheduler",
+      "to": "kv_manager",
+      "label": "allocate_slots / prefix lookup",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "kv-to-pool",
+      "from": "kv_manager",
+      "to": "block_pool",
+      "label": "get_new_blocks / free_blocks",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "engine-to-preempt",
+      "from": "engine_core",
+      "to": "preemption_gate",
+      "label": "memory pressure trigger",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "preempt-to-update",
+      "from": "preemption_gate",
+      "to": "output_updater",
+      "label": "stale output token tracking",
+      "variant": "security",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "sched-to-update",
+      "from": "batch_scheduler",
+      "to": "output_updater",
+      "label": "advance & reconcile step",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "amber",
+      "title": "v1 preemption recomputes — it does not swap KV blocks to CPU",
+      "items": [
+        "scheduler.py:2074-2120: _preempt_request frees GPU blocks, resets num_computed_tokens = 0, marks RequestStatus.PREEMPTED, and prepends back to waiting",
+        "scheduler.py:1019-1088: PRIORITY policy can preempt an already-scheduled victim and restore token/encoder budgets; FCFS pops running[-1]"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Unified free queue mixes LIFO locality and FIFO LRU eviction",
+      "items": [
+        "block_pool.py:863-873: uncached blocks (block_hash is None) are prepended (LIFO, reused first for GPU locality); cached blocks are appended (FIFO, evicted last)",
+        "block_pool.py:745-748: get_new_blocks sorts allocated IDs ascending so P/D KV connectors can coalesce contiguous transfers"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Prefix-cache hit cap & async KV load reservation",
+      "items": [
+        "kv_cache_manager.py:436-447: full-prompt cache hits are capped at prompt_length - 1 so the last token recomputes logits on a block-aligned boundary",
+        "scheduler.py:1649-1683: non-preemptible async KV loads must fit inside free blocks minus reserved_blocks for in-flight prefills"
+      ]
+    }
+  ]
+}

@@ -75,8 +75,8 @@ const descriptions = {
     zh: ['Archify 验证作品集 — 可探索的图表成品', '想先看成品再决定用哪种图？在 Archify 作品集按用途浏览 10 种原生图型和四种风格的一页式解答，打开离线可交互 HTML，再查看对应的 JSON 或 Markdown 源文件。每件作品分别标明结构与布局的自动验证结果和人工视觉评审状态，方便核对已经完成哪些检查。'],
   },
   cases: {
-    en: ['Archify Cases — 18 OSS Architecture Diagrams & Reviews', 'Browse 18 Archify cases: 13 pinned-commit OSS architecture diagrams, 2 deep architectural walkthroughs, and 3 verified task answers with JSON sources.'],
-    zh: ['Archify 案例库 — 18 个开源源码架构图与评审专题', '浏览全部 18 个 Archify 真实案例：13 篇绑定固定提交与永久链接的开源项目架构图（涵盖 Dify、OpenCode、LangGraph、Codex、n8n、Ollama 等）、2 篇深度架构评审与 3 篇已校验任务答案，均附离线可交互 HTML 与源文件。'],
+    en: ['Archify Cases — 21 OSS Architecture Diagrams & Reviews', 'Browse 21 Archify cases: 16 pinned-commit OSS architecture diagrams, 2 deep architectural walkthroughs, and 3 verified task answers with JSON sources.'],
+    zh: ['Archify 案例库 — 21 个开源源码架构图与评审专题', '浏览全部 21 个 Archify 真实案例：16 篇绑定固定提交与永久链接的开源项目架构图（涵盖 FastAPI、vLLM、RAGFlow、Dify、OpenCode、LangGraph、Codex 等）、2 篇深度架构评审与 3 篇已校验任务答案，均附离线可交互 HTML 与源文件。'],
   },
   community: {
     en: ['Archify Community — Packages Built on Archify', 'Explore independent packages built on Archify: skills, recipes, themes, locales, and CLI wrappers, with source, license, compatibility, and evidence.'],
@@ -106,6 +106,9 @@ const sourceCasePublishedDates = {
   'cases/open-webui-tool-approval-monty-sandbox': '2026-12-09',
   'cases/gemini-cli-policy-trust-sandbox': '2026-12-10',
   'cases/ollama-host-proxy-scheduler-runner': '2026-12-11',
+  'cases/fastapi-dependency-injection': '2026-12-19',
+  'cases/vllm-paged-attention-scheduler': '2026-12-19',
+  'cases/ragflow-document-chunking-pipeline': '2026-12-19',
 };
 const articlePages = ['agent-diagrams', 'benchmark', 'mermaid-alternative', 'claude-code-codex-diagrams', 'offline-edit-excalidraw-pptx', 'pr-diff-ci-drift', 'local-offline-private-codebase', 'cases/mco-runtime', 'cases/git-architecture-review', 'compare', ...taskCases.map(item => item.page), ...sourceCases.map(item => item.page)];
 export const articleDates = {
