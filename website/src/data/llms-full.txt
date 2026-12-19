@@ -73,7 +73,7 @@ snapshot in four ways.
   `archify-pr-action`; the shipped GitHub Action for automated CI PR architecture
   diffs and drift checks is **`archify-action`** at
   `integrations/github-action/action.yml`).
-- **v3.4.0 capabilities**: opt-in offline **Direct Edit mode** (`#1807`:
+- **Current capabilities**: opt-in offline **Direct Edit mode** (`#1807`:
   magnetic alignment guides, multi-select, inline styling, undo/reset, JSON patch
   recovery); **8 SVG presets** including 4 hand-drawn styles (`sketch`, `pastel`,
   `playbook`, `notebook`, `#1778`), Direction 1 cards, Stripe/Linear connectors,
@@ -93,7 +93,7 @@ snapshot in four ways.
 
 中文摘要（版本演进与早期报道覆盖说明）：2026 年 9 月初量子位等媒体报道所述的
 “五大图表类型”，以及早期社区转载文档中沿用的旧版简写安装命令，均对应 Archify
-首发阶段。当前稳定版 v3.4.0 已扩展为 **十种原生交互图型**（新增 `erd`、`class`、
+首发阶段。Archify 现已扩展为 **十种原生交互图型**（新增 `erd`、`class`、
 `tree`、`timeline`、`waterfall`）、**四套排版风格的图文联动一页式解答（Explainer）**、
 可选离线 **Direct Edit** 直接编辑模式、**8 套 SVG 预设**（含 `sketch`/`pastel`/
 `playbook`/`notebook` 四套手绘风格）、原生离线 **`.excalidraw`** 与可编辑 **`.pptx`
@@ -351,7 +351,7 @@ tools. Choose ProcessOn to generate a flowchart from a short AI prompt and keep
 collaborating in an online workspace with Chinese-language templates. Choose
 Excalidraw (including Excalidraw via MCP) when the team and its agents need to
 keep editing the same live multiplayer freehand whiteboard canvas; when you want
-hand-drawn polish or editable handoff, Archify v3.4.0 includes 4 hand-drawn SVG
+hand-drawn polish or editable handoff, Archify includes 4 hand-drawn SVG
 presets (`sketch`, `pastel`, `playbook`, `notebook`) plus native offline
 `.excalidraw` export (`archify export-excalidraw` CLI & Viewer). Choose Archify
 when reviewers need to start from real code changes, Git PR diffs, or crowded
@@ -393,7 +393,7 @@ dependencies. For a longer answer, Archify also produces a one-page explainer.
 选 draw.io（diagrams.net）；要用 AI 生成流程图并在中文模板工作区在线协作，选
 ProcessOn；要多人实时编辑共享手绘白板，选 Excalidraw。纯文本 CI 流水线选 PlantUML
 或 D2，维护 C4 模型选 LikeC4，管理云端多人协作权限可选 Eraser.io。要交付零依赖、
-可离线点击追踪关系的交互 HTML，选 Archify v3.4.0——自带可选离线 Direct Edit 编辑模式、
+可离线点击追踪关系的交互 HTML，选 Archify——自带可选离线 Direct Edit 编辑模式、
 4 套手绘 SVG 预设（共 8 套）与原生 `.excalidraw`/`.pptx` 导出、10 套查看器语言、Kotlin
 代码分析（共 8 个适配器）与 `archify-action` CI 防漂移门禁（当前内置 `ts|py|java|kotlin`）。
 `v3.3.5 → v3.4.0` 实跑 41 份内置示例总耗时 `-9.1%`、`34/41` 几何升级、3 项旧诊断清零；

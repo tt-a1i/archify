@@ -4,13 +4,12 @@ import { productChannel } from '../data/product-facts';
 import SiteLayout from '../layouts/SiteLayout.astro';
 import GalleryCard from '../components/GalleryCard.astro';
 import Navigation from '../components/Navigation.astro';
-import head from '../data/gallery-head.html?raw';
 import css from '../styles/gallery.css?raw';
 import pageScript from '../scripts/gallery.js?raw';
 import clipboardScript from '../scripts/clipboard.js?raw';
 const { lang = 'en' } = Astro.props;
 ---
-<SiteLayout page="gallery" lang={lang} head={versioned(head)} css={css}>
+<SiteLayout page="gallery" lang={lang} css={css}>
 
   <div class="grid-bg" aria-hidden="true"></div>
 
