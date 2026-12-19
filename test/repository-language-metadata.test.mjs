@@ -50,7 +50,6 @@ test('repository language metadata separates generated artifacts from implementa
     'viewer/intent-trace.js',
     'viewer/semantic-lens.js',
     'viewer/route-probe.js',
-    'viewer/guided-views.js',
     'viewer/focus.js',
     'viewer/export.js',
     'viewer/export-cleanup.js',

@@ -47,9 +47,27 @@ const fragments = [
   ['/* ARCHIFY:ROUTE_PROBE */', 'route-probe.js'],
   ['/* ARCHIFY:DIRECT_EDIT */', 'direct-edit.js'],
   ['/* ARCHIFY:EXPORT_CLEANUP */', 'export-cleanup.js'],
+  ['/* ARCHIFY:EXCALIDRAW_SCENE */', '../archify/renderers/shared/excalidraw-export.mjs', 6, extractExcalidrawScene],
 ];
-const childMarker = '/* ARCHIFY:EXPORT_CLEANUP */';
+const exportChildMarkers = [
+  '/* ARCHIFY:EXPORT_CLEANUP */',
+  '/* ARCHIFY:EXCALIDRAW_SCENE */',
+];
 const childOwner = 'export.js';
+
+function extractExcalidrawScene(source) {
+  const startMarker = 'export function excalidrawScene(';
+  const start = source.indexOf(startMarker);
+  if (start === -1 || source.indexOf(startMarker, start + startMarker.length) !== -1) {
+    throw new Error('excalidraw-export.mjs must export exactly one excalidrawScene function.');
+  }
+  const rest = source.slice(start);
+  const closeMatch = /\r?\n\}(?:\r?\n|$)/.exec(rest);
+  if (!closeMatch) {
+    throw new Error('Could not locate closing brace of excalidrawScene in excalidraw-export.mjs.');
+  }
+  return rest.slice('export '.length, closeMatch.index + closeMatch[0].indexOf('}') + 1);
+}
 
 function reindent(source, spaces) {
   if (!spaces) return source;
@@ -63,27 +81,30 @@ function reindent(source, spaces) {
 export function generateViewer({ root = defaultRoot, check = false } = {}) {
   const output = path.join(root, 'archify/assets/template.html');
   let generated = fs.readFileSync(path.join(root, 'viewer/template.source.html'), 'utf8');
-  for (const [marker, files, indent] of fragments) {
+  for (const [marker, files, indent, transform] of fragments) {
     const fileList = Array.isArray(files) ? files : [files];
     const contents = fileList.map((file) => {
       const content = fs.readFileSync(path.join(root, 'viewer', file), 'utf8');
       if (!content.trim()) throw new Error(`${file} source is empty.`);
       return content;
     });
-    const source = contents.join('');
+    const rawSource = contents.join('');
     const parts = generated.split(marker);
     if (parts.length !== 2) throw new Error(`Expected exactly one ${marker} marker in Viewer source (found ${parts.length - 1}).`);
-    // Export owns the sole nested fragment; expand it before Cleanup.
-    const expectedChild = files === childOwner ? childMarker : null;
-    if (expectedChild && source.split(expectedChild).length !== 2) {
-      throw new Error(`${childOwner} must contain exactly one ${childMarker} marker.`);
+    // Export owns the explicit nested fragments; expand it before its children.
+    const expectedChildren = files === childOwner ? exportChildMarkers : [];
+    for (const childMarker of expectedChildren) {
+      if (rawSource.split(childMarker).length !== 2) {
+        throw new Error(`${childOwner} must contain exactly one ${childMarker} marker.`);
+      }
     }
-    const unexpected = fragments.find(([slot]) => slot !== expectedChild && source.includes(slot));
+    const unexpected = fragments.find(([slot]) => !expectedChildren.includes(slot) && rawSource.includes(slot));
     if (unexpected) {
       const [slot] = unexpected;
       const file = fileList[contents.findIndex(content => content.includes(slot))];
       throw new Error(`Unexpected ${slot} marker in ${file ?? `joined ${marker} sources`}.`);
     }
+    const source = transform ? transform(rawSource) : rawSource;
     // Strip the marker line's newline when the source already ends with one.
     let tail = parts[1];
     if (indent !== undefined && source.endsWith('\n')) tail = tail.replace(/^\r?\n/, '');

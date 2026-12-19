@@ -218,7 +218,7 @@ async function dispatchPrepared(command, args, context) {
       cliConsole().log(usage());
       return;
     case 'guide':
-      await commandGuide(args, { prepare: true });
+      await commandGuide(args);
       return;
     case 'check':
       if (await commandCheck(args, { prepare: true })) return operationFor(command, args, context);

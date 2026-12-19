@@ -40,7 +40,7 @@ function commandExamples(args, { prepare = false } = {}) {
   if (result.status !== 0) exitFrom(result);
 }
 
-async function commandGuide(args, { prepare = false } = {}) {
+async function commandGuide(args) {
   const output = cliConsole();
   let lang;
   let draft;
