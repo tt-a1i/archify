@@ -349,7 +349,7 @@ function main() {
               extraEdges: detail.extraEdges || [],
               missingAttributes: detail.missingAttributes || [],
               extraAttributes: detail.extraAttributes || [],
-              sequenceOrderOk: detail.sequenceOrderOk ?? true,
+              sequenceOrderOk: detail.sequenceOrderOk ?? null,
             });
           }
         }
