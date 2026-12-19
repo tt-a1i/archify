@@ -596,5 +596,7 @@
   "viewer.passport.back": "返回上一级",
   "viewer.passport.back.aria": "返回父级图",
   "viewer.nav.back": "返回",
-  "viewer.nav.back.title": "返回父级图"
+  "viewer.nav.back.title": "返回父级图",
+  "viewer.tooltips.show": "开启悬停提示",
+  "viewer.tooltips.hide": "关闭悬停提示"
 }

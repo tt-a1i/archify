@@ -138,6 +138,12 @@
       <span id="present-icon" class="toolbar-icon" aria-hidden="true"></span>
       <span id="present-label">{{i18n:viewer.present.present}}</span>
     </button>
+    <button id="btn-tooltips" type="button" hidden
+            title="{{i18n:viewer.tooltips.show}}"
+            aria-label="{{i18n:viewer.tooltips.show}}"
+            aria-pressed="false">
+      <span id="tooltips-icon" class="toolbar-icon" aria-hidden="true"></span>
+    </button>
     </div>
     <!-- ARCHIFY:DIAGNOSIS_START -->
     <button id="code-analysis-info" class="analysis-entry" type="button"
@@ -1169,6 +1175,117 @@
       } catch (_) {}
 
       return { toggle: toggle };
+    })();
+
+    /* ============================================================
+       Native SVG <title> hover tooltip toggle — suppressed by default
+       in the interactive Viewer so browser popups do not clash with
+       styled hover highlights or cover nearby connectors. Preserves
+       diagram-level <title id="archify-diagram-title">, node aria-label
+       semantics, and canonical SVG export <title> elements.
+       ============================================================ */
+    Archify.hoverTooltips = (function () {
+      var STORAGE_KEY = 'archify-hover-tooltips';
+      var html = document.documentElement;
+      var svg = document.querySelector('.diagram-container > svg');
+      var btn = document.getElementById('btn-tooltips');
+      var entries = [];
+      var enabled = false;
+
+      if (svg) {
+        Array.prototype.forEach.call(svg.querySelectorAll('title'), function (node) {
+          if (node.id === 'archify-diagram-title') return;
+          var parent = node.parentNode;
+          if (!parent || parent === svg) return;
+          entries.push({
+            parent: parent,
+            node: node,
+            nextSibling: node.nextSibling,
+            text: node.textContent || ''
+          });
+        });
+      }
+
+      if (!entries.length) {
+        if (btn) btn.hidden = true;
+        return {
+          enabled: function () { return false; },
+          set: function () { return false; },
+          toggle: function () { return false; },
+          count: function () { return 0; }
+        };
+      }
+
+      function readStored() {
+        try { return localStorage.getItem(STORAGE_KEY); } catch (_) { return null; }
+      }
+      function writeStored(value) {
+        try { localStorage.setItem(STORAGE_KEY, value); } catch (_) {}
+      }
+      function urlOverride() {
+        try {
+          var param = new URLSearchParams(window.location.search).get('tooltips');
+          if (param === 'on' || param === 'off') return param;
+        } catch (_) {}
+        return null;
+      }
+      function resolveInitial() {
+        var fromUrl = urlOverride();
+        if (fromUrl) return fromUrl === 'on';
+        var saved = readStored();
+        if (saved === 'on' || saved === 'off') return saved === 'on';
+        return false;
+      }
+
+      function apply(next) {
+        enabled = Boolean(next);
+        for (var i = 0; i < entries.length; i += 1) {
+          var entry = entries[i];
+          if (enabled) {
+            entry.parent.removeAttribute('data-archify-suppressed-title');
+            if (!entry.node.isConnected && entry.parent.isConnected) {
+              var anchor = entry.nextSibling && entry.nextSibling.parentNode === entry.parent
+                ? entry.nextSibling
+                : entry.parent.firstChild;
+              entry.parent.insertBefore(entry.node, anchor);
+            }
+          } else {
+            if (entry.node.isConnected) {
+              entry.nextSibling = entry.node.nextSibling;
+              entry.node.remove();
+            }
+            if (entry.parent.isConnected) {
+              entry.parent.setAttribute('data-archify-suppressed-title', entry.text);
+            }
+          }
+        }
+        html.setAttribute('data-hover-tooltips', enabled ? 'on' : 'off');
+        if (btn) {
+          btn.hidden = false;
+          btn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+          btn.setAttribute('aria-label', viewerText(enabled ? 'viewer.tooltips.hide' : 'viewer.tooltips.show'));
+          btn.title = viewerText(enabled ? 'viewer.tooltips.hide' : 'viewer.tooltips.show');
+        }
+        return enabled;
+      }
+
+      function set(next, options) {
+        options = options || {};
+        var applied = apply(next);
+        if (options.persist !== false) writeStored(applied ? 'on' : 'off');
+        return applied;
+      }
+      function toggle() { return set(!enabled); }
+
+      apply(resolveInitial());
+      if (btn) btn.addEventListener('click', toggle);
+
+      return {
+        enabled: function () { return enabled; },
+        set: set,
+        toggle: toggle,
+        count: function () { return entries.length; }
+      };
     })();
 
 /* ARCHIFY:EXPORT */
