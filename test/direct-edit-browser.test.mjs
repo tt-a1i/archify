@@ -960,6 +960,37 @@ test('offline direct editing keeps the camera, history, patch and exports in syn
     });
   }
 
+  await t.test('Lifecycle junction dots disappear when a member moves and return on undo and reset', async () => {
+    const fixture = path.join(skillRoot, '..', 'docs/cases/life/job-search.lifecycle.json');
+    const artifact = path.join(tmp, 'direct-edit-lifecycle-junction.html');
+    await renderFixture('lifecycle', fixture, artifact);
+    await open('', artifact);
+    await key('E', shift);
+
+    const dots = () => run(`[...document.querySelectorAll('circle[data-lifecycle-junction]')]
+      .map(dot => getComputedStyle(dot).visibility)`);
+    const paths = () => run(`[...document.querySelectorAll('path[data-edge-to="rejected"][data-composition-junction]')]
+      .map(edge => edge.getAttribute('d'))`);
+    const target = 'g[data-node-id="rejected"] > text[data-node-label]';
+    const original = await paths();
+    assert.equal(original.length, 2);
+    assert.deepEqual(await dots(), ['visible']);
+
+    await drag(32, 0, 0, target);
+    assert.deepEqual((await paths()).map((route, index) => route !== original[index]), [true, true]);
+    assert.deepEqual(await dots(), ['hidden'], 'no orphan dot after a shared stem reroutes');
+
+    await key('z', control);
+    assert.deepEqual(await paths(), original);
+    assert.deepEqual(await dots(), ['visible']);
+
+    await drag(32, 0, 0, target);
+    assert.deepEqual(await dots(), ['hidden']);
+    await click('#edit-reset');
+    assert.deepEqual(await paths(), original);
+    assert.deepEqual(await dots(), ['visible']);
+  });
+
   // Extra dock width can keep the entire toolbar below the fold when a tall
   // workflow only has a narrow gap available for the lifted controls.
   const tall = path.join(tmp, 'direct-edit-tall.html');
