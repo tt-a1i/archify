@@ -564,8 +564,9 @@ export function prepareStageSvg({ view, rawSvg, statusBadges = 'auto', callouts 
   const viewBox = rawViewBox ? rawViewBox.trim().split(/[\s,]+/).map(Number) : [0, 0, ...(layout.viewBox || [800, 400])];
 
   for (const node of visitAst(svgNode)) {
-    if (node.tagName === 'metadata' && attr(node, 'id') === 'archify-software-notices') removeNodeFromParent(node);
-    else if (node.tagName === 'rect' && (attr(node, 'class') === 'archify-bake-background' || attr(node, 'fill') === 'url(#grid)')) {
+    if (node.tagName === 'metadata' && ['archify-software-notices', 'archify-generator'].includes(attr(node, 'id'))) {
+      removeNodeFromParent(node);
+    } else if (node.tagName === 'rect' && (attr(node, 'class') === 'archify-bake-background' || attr(node, 'fill') === 'url(#grid)')) {
       removeNodeFromParent(node);
     }
   }

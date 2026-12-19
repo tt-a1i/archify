@@ -116,7 +116,11 @@ function checkDeck(bytes, count) {
     }
     links.set(owner, targets);
   }
-  assert.deepEqual([...links.get('').values()], ['ppt/presentation.xml']);
+  assert.deepEqual([...links.get('').values()], ['ppt/presentation.xml', 'docProps/core.xml']);
+  assert.equal(overrides.get('docProps/core.xml'), 'application/vnd.openxmlformats-package.core-properties+xml');
+  const coreProps = parts.get('docProps/core.xml');
+  assert.equal(coreProps.name, 'cp:coreProperties');
+  assert.equal(all(coreProps, 'dc:creator')[0].text, 'Archify (https://archify.si)');
   const reachable = new Set();
   const follow = file => {
     if (reachable.has(file)) return;
