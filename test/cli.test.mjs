@@ -126,6 +126,7 @@ test('cli: doctor reports a complete installation is ready', () => {
   assert.match(result.stdout, /\[ok\] Node\.js v\d+/);
   assert.match(result.stdout, /\[ok\] Core template/);
   assert.match(result.stdout, /\[ok\] Example renderer/);
+  assert.match(result.stdout, /\[ok\] MCP server/);
   assert.match(result.stdout, /\[ok\] Live preview runtime/);
   assert.match(result.stdout, /\[ok\] Visual-check runtime/);
   assert.match(result.stdout, /\[ok\] Atomic output safety runtime/);
@@ -203,19 +204,24 @@ test('cli: doctor identifies an incomplete installation', () => {
   assert.match(result.stderr, /Archify is not ready: \d+ required files? missing\./);
 });
 
-test('cli: doctor detects a missing CLI dependency', () => {
+test('cli: doctor detects a missing CLI dependency or MCP server in an otherwise complete installation', () => {
   const installedRoot = path.join(tmp, 'missing-cli-dependency');
   copyInstalledSkill(installedRoot);
-  fs.unlinkSync(path.join(installedRoot, 'bin/cli/staging.mjs'));
-  const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
-    cwd: installedRoot,
-    encoding: 'utf8',
-  });
-
-  assert.equal(result.status, 1);
-  assert.match(result.stdout, /\[missing\] CLI command modules .*staging\.mjs/);
-  assert.match(result.stdout, /\[ok\] Core template/);
-  assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
+  for (const [relative, diagnostic] of [
+    ['bin/cli/staging.mjs', /\[missing\] CLI command modules .*staging\.mjs/],
+    ['mcp/server.mjs', /\[missing\] MCP server/],
+  ]) {
+    const file = path.join(installedRoot, relative);
+    fs.renameSync(file, `${file}.saved`);
+    const result = spawnSync(process.execPath, [path.join(installedRoot, 'bin/archify.mjs'), 'doctor'], {
+      cwd: installedRoot, encoding: 'utf8',
+    });
+    fs.renameSync(`${file}.saved`, file);
+    assert.equal(result.status, 1, relative);
+    assert.match(result.stdout, diagnostic);
+    assert.match(result.stdout, /\[ok\] Core template/);
+    assert.match(result.stderr, /Archify is not ready: 1 required file missing\./);
+  }
 });
 
 test('cli: non-doctor commands report a clear reinstall hint when CLI modules are missing', () => {

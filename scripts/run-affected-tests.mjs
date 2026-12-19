@@ -34,6 +34,7 @@ const modeChecks = {
 const renderers = Object.fromEntries(Object.entries(modeChecks).map(([mode, checks]) =>
   [mode, [new RegExp(`^${mode}-`), ...shared, ...checks]]));
 const maintenance = [/^(cli(?:-|$)|guide$|brand-|workflow-migration)/];
+const githubAction = ['github-action', 'action-mirror-bundle'];
 const delivery = [
   /^(delivery-|finalize(?:-|$)|preview(?:-|$)|visual-check$|artifact-receipt|render-output|output-path$)/,
   'atomic-output-recovery', 'candidate-replacement', 'chrome-pipe-transport', 'meta-output-contract',
@@ -50,6 +51,8 @@ const testsByOwner = {
   ...renderers,
   renderer: [...new Set(Object.values(renderers).flat()), 'adaptive-reader-layout', 'repository-evidence-types'],
   maintenance,
+  mcp: ['mcp-server'],
+  'github-action': githubAction,
   cli: [...maintenance, ...delivery, ...evidence, /-cli$|^(story(?:-|$)|pr-|code-analysis(?:-|$)|svg-export-publication)/,
     'architecture-compare-recovery', 'excalidraw-export', 'mcp-server', 'start'],
   viewer: [/^(viewer-|reader-|desktop-|semantic-|finder|focus|intent-|crossover-|animation|export-|motion-|offline-|i18n|relationship-|share-|reach-|presentation|story-)/,
@@ -57,18 +60,19 @@ const testsByOwner = {
     'new-type-translations', 'preset-tryon', 'repository-language-metadata', 'return-link', 'update-notice'],
   'viewer-artifacts': ['gallery', 'readme-showcase', 'architecture-delta'],
   atlas: ['code-analysis'],
-  'code-analysis': [/^code-analysis/, 'finalize', 'repository-directory-evidence', 'github-action', 'action-mirror-bundle', 'start'],
+  'code-analysis': [/^code-analysis/, 'finalize', 'repository-directory-evidence', ...githubAction, 'start'],
   authoring: [/^(authoring-|skill-|diagram-guide|delivery-contract|workflow-semantic-contract|ordinary-model-floor|guide|gallery)/,
     'adaptive-reader-layout', 'plugin-manifest'],
   site: ['gallery', 'generated-artifact-xml', 'cloudflare-output', 'cloudflare-deployment-workflow'],
   artifact: ['generated-artifact-xml'],
   delta: ['architecture-delta'],
-  pr: [/^(pr-|svg-bake|svg-export-|change-marks|export-svg)/, 'github-action', 'action-mirror-bundle', 'excalidraw-export', 'return-link'],
+  pr: [/^(pr-|svg-bake|svg-export-|change-marks|export-svg)/, ...githubAction, 'excalidraw-export', 'return-link'],
   schema: [/^(generate-validators|base-input-|v1-|workflow-migration|schema-)/, 'degraded', 'meta-output-contract',
     'new-type-translations', 'repair-receipt', 'return-link', 'feedback-links'],
   readme: ['readme-showcase', 'readme-support', 'cursor-onboarding', 'llms-txt', 'skill-metadata', 'preview-contract',
     'community-proof-intake', 'real-repository-proof', 'release-identity', 'docs-contract'],
   llms: ['llms-txt'],
+  'release-identity': ['release-identity'],
   explainer: [/^explainer-/, 'feedback-links'],
   changelog: ['release-identity'],
   'dsh-docs': [],
@@ -217,7 +221,7 @@ if (process.argv[1] && sameEntry(process.argv[1], fileURLToPath(import.meta.url)
     if (result.error) throw result.error;
     if (result.signal || result.status !== 0) process.exit(result.status || 1);
   };
-  if (owners.some(owner => ['readme', 'changelog', 'plugin-manifest'].includes(owner))) run(['scripts/check-release-identity.mjs']);
+  if (owners.some(owner => ['readme', 'changelog', 'plugin-manifest', 'release-identity'].includes(owner))) run(['scripts/check-release-identity.mjs']);
   if (owners.includes('readme')) {
     // This consumer reads the README directly; the other cases need an Astro build.
     run(['--test', '--test-name-pattern=README entry points', 'website/test/agent-diagrams.test.mjs']);

@@ -78,6 +78,7 @@ async function commandDoctor() {
 
   const requiredFiles = [
     ['Core template', 'assets/template.html'],
+    ['MCP server', 'mcp/server.mjs'],
     ['Live preview runtime', 'bin/preview.mjs'],
     ['Visual-check runtime',
       'bin/visual-check.mjs', 'bin/visual-check-browser.mjs', 'bin/visual-check-constants.mjs',
