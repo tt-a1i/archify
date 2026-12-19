@@ -428,3 +428,28 @@ test('flowchart handles contractions across chained links and stays linear on qu
   assert.equal(res.ok, true);
   assert.ok(elapsed < 200, `quoted undirected chain took ${elapsed}ms`);
 });
+
+test('flowchart preserves leading apostrophes in inline labels and ignores synthetic <--> reverse edges in mainPath', () => {
+  const apostrophe = parseMermaidToArchify("flowchart LR\n  A -- '24 report --> B -- '25' --> C");
+  assert.equal(apostrophe.ok, true);
+  assert.equal(apostrophe.stats.nodes, 3);
+  assert.equal(apostrophe.stats.edges, 2);
+  assert.equal(apostrophe.diagram.edges[0].label, "'24 report");
+  assert.equal(apostrophe.diagram.edges[1].label, '25');
+
+  const quotedArrow = parseMermaidToArchify("flowchart LR\n  A -- 'ready --> sent' --> B");
+  assert.equal(quotedArrow.ok, true);
+  assert.equal(quotedArrow.stats.nodes, 2);
+  assert.equal(quotedArrow.diagram.edges[0].label, 'ready --> sent');
+
+  const bidi = parseMermaidToArchify('flowchart LR\n  C\n  A --> B --> C\n  A <--> C');
+  assert.equal(bidi.ok, true);
+  assert.deepEqual(bidi.diagram.mainPath, ['A', 'B', 'C']);
+  const bc = bidi.diagram.edges.find((e) => e.from === 'B' && e.to === 'C');
+  assert.ok(bc);
+  assert.notEqual(bc.role, 'return');
+  assert.notEqual(bc.variant, 'dashed');
+  assert.ok(bidi.diagram.edges.some((e) => e.from === 'A' && e.to === 'C'));
+  assert.ok(bidi.diagram.edges.some((e) => e.from === 'C' && e.to === 'A'));
+  assert.equal(bidi.diagram.edges.every((e) => !('_isReverseEdge' in e)), true);
+});

@@ -274,7 +274,31 @@ function scanInlineArrow(slice) {
       continue;
     }
     if (ch === "'" && i === opPrefix) {
-      quote = "'";
+      // Only treat a leading single quote as a label delimiter when a matching
+      // unescaped closing quote sits immediately before a close arrow token
+      // (and before another whitespace-preceded single quote opener).
+      // This keeps literal apostrophes like `-- '24 report -->` intact.
+      let end = i + 1;
+      let matchedClose = -1;
+      while (end < slice.length) {
+        const c = slice[end];
+        if (c === '\\' && end + 1 < slice.length) { end += 2; continue; }
+        if (c === '|') break;
+        if (c === "'") {
+          let k = end + 1;
+          while (k < slice.length && /\s/.test(slice[k])) k += 1;
+          if (closeTokens.some((tok) => slice.startsWith(tok, k))) {
+            matchedClose = end;
+            break;
+          }
+          if (/\s/.test(slice[end - 1])) break;
+        }
+        end += 1;
+      }
+      if (matchedClose !== -1) {
+        i = matchedClose;
+        continue;
+      }
       continue;
     }
     if (ch === '|') return null;
@@ -386,7 +410,9 @@ function assignWorkflowColumns(nodes, edges, direction) {
   const nodeIds = new Set(nodes.map((n) => n.id));
   const adj = new Map(nodes.map((n) => [n.id, []]));
   const indeg = new Map(nodes.map((n) => [n.id, 0]));
-  const validEdges = edges.filter((e) => nodeIds.has(e.from) && nodeIds.has(e.to) && e.from !== e.to);
+  // Exclude synthetic reverse edges emitted for `<-->` from cycle DFS, root selection,
+  // and forward rank propagation so bidirectional links don't invert authored flow.
+  const validEdges = edges.filter((e) => !e._isReverseEdge && nodeIds.has(e.from) && nodeIds.has(e.to) && e.from !== e.to);
 
   // Detect back-edges via DFS so retry loops don't break topological rank assignment.
   const color = new Map(); // 0=unvisited, 1=visiting, 2=done
@@ -648,6 +674,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
                   ...(label ? { label } : {}),
                   variant,
                   ...(isError ? { role: 'error' } : {}),
+                  _isReverseEdge: true,
                 });
               }
             }
@@ -685,6 +712,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
 
   // Strip internal markers before emitting JSON IR.
   const cleanNodes = nodes.map(({ _hasExplicitLabel, _declaredExplicitly, _declaredInLane, ...rest }) => rest);
+  const cleanEdges = edges.map(({ _isReverseEdge, ...rest }) => rest);
 
   // Build deterministic mainPath strictly along real directed forward edges using O(V + E) DAG DP
   // so dense layered graphs never trigger exponential DFS blowup.
@@ -692,7 +720,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
   const forwardAdjSet = new Map(cleanNodes.map((n) => [n.id, new Set()]));
   const forwardIndeg = new Map(cleanNodes.map((n) => [n.id, 0]));
   for (const edge of edges) {
-    if (backEdges.has(edge) || edge.from === edge.to) continue;
+    if (edge._isReverseEdge || backEdges.has(edge) || edge.from === edge.to) continue;
     const neighbors = forwardAdjSet.get(edge.from);
     if (neighbors && forwardAdjSet.has(edge.to) && !neighbors.has(edge.to)) {
       neighbors.add(edge.to);
@@ -778,7 +806,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
     lanes: activeLanes.length ? activeLanes : [{ id: 'flow', label: 'Flow' }],
     ...(!useReversedColumns && mainPath.length >= 2 ? { mainPath } : {}),
     nodes: cleanNodes,
-    edges,
+    edges: cleanEdges,
   };
 
   return {
@@ -788,7 +816,7 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
     direction,
     diagram: workflow,
     warnings: [...new Set(warnings)],
-    stats: { nodes: cleanNodes.length, edges: edges.length, lanes: workflow.lanes.length },
+    stats: { nodes: cleanNodes.length, edges: cleanEdges.length, lanes: workflow.lanes.length },
   };
 }
 

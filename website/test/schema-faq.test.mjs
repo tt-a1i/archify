@@ -38,9 +38,10 @@ test('every page graph binds the software entity, public source, and license wit
     assert.equal(org['@id'], 'https://archify.si/#organization');
     assert.equal(org.name, 'Archify');
     assert.equal(org.url, 'https://archify.si');
-    assert.deepEqual(org.sameAs, ['https://github.com/tt-a1i']);
+    assert.equal(org.sameAs, undefined);
     assert.equal(org.founder['@type'], 'Person');
     assert.deepEqual(org.founder.sameAs, ['https://github.com/tt-a1i', 'https://dev.to/tta1i']);
+    assert.ok(!app.sameAs.includes(org.founder.url));
     assert.equal(app.author['@id'], org['@id']);
     assert.equal(app.publisher['@id'], org['@id']);
     assert.deepEqual(app.subjectOf.map(item => [item['@type'], item.url]), [
