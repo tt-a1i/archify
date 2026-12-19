@@ -6,6 +6,10 @@ All notable changes are documented here. Format loosely follows [Keep a Changelo
 
 > Development identity: `v3.4.1-dev.1`. Not a stable release.
 
+### Added
+
+- **Authored Story and Journey autoplay dwell (`meta.motion.dwell`, #57).** Diagrams across all ten native families can optionally set integer millisecond dwell bounds (`1100`–`60000` ms) for `storyFollowMinMs` (default `1100`), `journeyStepMs` (default `1100`), and `viewIntervalMs` (default `3200`). Story follow beats keep `max(storyFollowMinMs, viewIntervalMs / beatCount)`, and absent, partial, malformed, or out-of-bounds values fall back per key to the defaults.
+
 ### Changed
 
 - **Self-contained `guide --draft` schema closure and guide-first Skill workflow (#1974).** Replaced the hardcoded common `$defs` whitelist with recursive `$ref` resolution across all ten native diagram types, included shared authoring defaults once cleanly, and made `guide --draft <type>` the primary first-draft reference in `archify/SKILL.md` (with explicit cross-diagram navigation and `draft --expand` scopes).

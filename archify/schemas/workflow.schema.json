@@ -59,6 +59,9 @@
         "return": {
           "$ref": "common.schema.json#/$defs/returnLink"
         },
+        "motion": {
+          "$ref": "common.schema.json#/$defs/motion"
+        },
         "visual_preset": {
           "enum": [
             "classic",

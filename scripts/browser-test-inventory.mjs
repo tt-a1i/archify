@@ -75,6 +75,7 @@ export const browserTestFiles = [
   'export-svg-delivery.test.mjs',
   'node-index-route-browser.test.mjs',
   'return-link-browser.test.mjs',
+  'autoplay-dwell-browser.test.mjs',
   'hand-drawn-presets-browser.test.mjs',
   'chrome-daemon.test.mjs',
 ];
