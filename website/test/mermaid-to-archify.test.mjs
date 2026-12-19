@@ -595,6 +595,27 @@ test('flowchart rejects trailing, leading, and consecutive incomplete arrows', (
   assert.equal(unterminated.ok, false);
   assert.equal(unterminated.code, 'UNSUPPORTED_SYNTAX');
   assert.equal(unterminated.line, 2);
+
+  // Unclosed multiline label ending with ']' must still fail at opening line.
+  const unterminatedBracket = parseMermaidToArchify('flowchart LR\n  A["First line\nsecond line]');
+  assert.equal(unterminatedBracket.ok, false);
+  assert.equal(unterminatedBracket.code, 'UNSUPPORTED_SYNTAX');
+  assert.equal(unterminatedBracket.line, 2);
+
+  // Lone double quote and literal '{' inside accDescr must not swallow following edges.
+  const quotedAcc = parseMermaidToArchify('flowchart LR\n  A --> B\n  accDescr { The label contains a " character. }\n  B --> C');
+  assert.equal(quotedAcc.ok, true);
+  assert.equal(quotedAcc.stats.edges, 2);
+
+  const braceAcc = parseMermaidToArchify('flowchart LR\n  A --> B\n  accDescr {\n    Type { to open the menu.\n  }\n  B --> C');
+  assert.equal(braceAcc.ok, true);
+  assert.equal(braceAcc.stats.edges, 2);
+
+  // Literal '%%' inside multiline quoted label must survive while real comments outside quotes are stripped.
+  const pctLabel = parseMermaidToArchify('flowchart LR\n  A["Progress\n50%% complete\nRemaining"] %% real comment\n  A --> B');
+  assert.equal(pctLabel.ok, true);
+  assert.equal(pctLabel.diagram.nodes.find((n) => n.id === 'A')?.label, 'Progress 50%% complete Remaining');
+  assert.equal(pctLabel.stats.edges, 1);
 });
 
 test('flowchart parses compact undirected edges C---D without fabricating node C---D', () => {

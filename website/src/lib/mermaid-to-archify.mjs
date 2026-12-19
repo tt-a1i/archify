@@ -695,7 +695,7 @@ function assignWorkflowColumns(nodes, edges, direction) {
   return backEdges;
 }
 
-function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {}) {
+function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow', rawSource = null } = {}) {
   const direction = (headerMatch[2] || 'LR').toUpperCase();
   const usedNodeIds = new Set();
   const usedLaneIds = new Set();
@@ -766,44 +766,101 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
   const expandedStatements = [];
   const headerTrailing = splitTopLevelSemicolons(lines[0].text).slice(1);
   for (const part of headerTrailing) expandedStatements.push({ text: part, line: lines[0].line });
-  // Assemble multiline double-quoted flowchart declarations (e.g. Markdown node labels)
-  // while preserving the opening line number for diagnostics.
-  const joinedBodyLines = [];
-  for (let i = 1; i < lines.length; i += 1) {
-    let text = lines[i].text;
-    const startLine = lines[i].line;
+
+  // Scan flowchart body from raw lines so:
+  // 1. accTitle:/accDescr: and accDescr { ... } are consumed as opaque text up to the first '}'
+  //    (never scanning lone quotes or balancing inner '{').
+  // 2. Multiline double-quoted labels preserve literal '%%' inside quotes while stripping real comments outside quotes.
+  // 3. Unclosed multiline quoted labels fail explicitly at the opening line even if input ends with ']'.
+  const bodyLines = rawSource != null
+    ? rawSource.replace(/^\uFEFF/, '').split(/\r?\n/).slice(lines[0].line).map((raw, idx) => ({
+      text: raw,
+      line: lines[0].line + idx + 1,
+    }))
+    : lines.slice(1);
+
+  for (let i = 0; i < bodyLines.length; i += 1) {
+    const startLine = bodyLines[i].line;
+    let raw = bodyLines[i].text;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('%%')) continue;
+
+    // Handle accessibility annotations before any quote scanning or comment stripping.
+    if (/^accTitle\s*:/i.test(trimmed)) {
+      report.omittedAnnotations.push({ line: startLine, kind: 'accessibility', text: trimmed.slice(0, 80) });
+      continue;
+    }
+    if (/^accDescr\s*:/i.test(trimmed)) {
+      report.omittedAnnotations.push({ line: startLine, kind: 'accessibility', text: trimmed.slice(0, 80) });
+      continue;
+    }
+    const descrBlockMatch = trimmed.match(/^accDescr\s*\{([\s\S]*)$/i);
+    if (descrBlockMatch) {
+      let rest = descrBlockMatch[1];
+      let closeIdx = rest.indexOf('}');
+      while (closeIdx === -1 && i + 1 < bodyLines.length) {
+        i += 1;
+        rest = bodyLines[i].text;
+        closeIdx = rest.indexOf('}');
+      }
+      report.omittedAnnotations.push({ line: startLine, kind: 'accessibility', text: trimmed.slice(0, 80) });
+      if (closeIdx !== -1) {
+        const trailing = stripInlineComment(rest.slice(closeIdx + 1)).trim();
+        if (trailing) {
+          for (const part of splitTopLevelSemicolons(trailing)) {
+            expandedStatements.push({ text: part, line: bodyLines[i].line });
+          }
+        }
+      }
+      continue;
+    }
+
+    // Quote-aware comment stripping & multiline double-quoted label assembly.
+    let assembled = '';
     let inDoubleQuote = false;
-    const scanQuotes = (chunk, isStart) => {
+    let chunk = raw;
+    while (true) {
+      let out = '';
       for (let j = 0; j < chunk.length; j += 1) {
         const ch = chunk[j];
         if (inDoubleQuote) {
+          out += ch;
           if (ch === '\\' && j + 1 < chunk.length) {
             j += 1;
+            out += chunk[j];
           } else if (ch === '"') {
             inDoubleQuote = false;
           }
-        } else if (ch === '"' && (isStart ? isQuoteOpener(chunk, j) : false)) {
-          inDoubleQuote = true;
+        } else {
+          if (ch === '%' && chunk[j + 1] === '%') break;
+          if (ch === '"' && isQuoteOpener(chunk, j)) {
+            inDoubleQuote = true;
+          }
+          out += ch;
         }
       }
-    };
-    scanQuotes(text, true);
-    while (inDoubleQuote && i + 1 < lines.length) {
+      const cleaned = out.trim();
+      if (cleaned) assembled = assembled ? `${assembled} ${cleaned}` : cleaned;
+      if (!inDoubleQuote) break;
+      if (i + 1 >= bodyLines.length) {
+        return fail('UNSUPPORTED_SYNTAX', `Line ${startLine}: unterminated quoted label.`, {
+          line: startLine,
+          detectedType: 'flowchart',
+          hint: 'Close the double-quoted label with `"` before ending the diagram.',
+        });
+      }
       i += 1;
-      text = `${text} ${lines[i].text}`;
-      scanQuotes(lines[i].text, false);
+      chunk = bodyLines[i].text;
     }
-    joinedBodyLines.push({ text, line: startLine });
-  }
 
-  for (const entry of joinedBodyLines) {
-    for (const part of splitTopLevelSemicolons(entry.text)) {
-      expandedStatements.push({ text: part, line: entry.line });
+    if (assembled) {
+      for (const part of splitTopLevelSemicolons(assembled)) {
+        expandedStatements.push({ text: part, line: startLine });
+      }
     }
   }
 
-  for (let stmtIdx = 0; stmtIdx < expandedStatements.length; stmtIdx += 1) {
-    const { text, line } = expandedStatements[stmtIdx];
+  for (const { text, line } of expandedStatements) {
     if (/^subgraph\b/i.test(text)) {
       const sg = parseSubgraphHeader(text);
       rawLaneIds.add(sg.rawId);
@@ -827,21 +884,6 @@ function parseFlowchart(lines, headerMatch, { title = 'Mermaid Workflow' } = {})
       continue;
     }
     if (!hasArrow && /^(accTitle\s*:|accDescr\s*[:{])/i.test(text)) {
-      if (/^accDescr\s*\{/i.test(text)) {
-        const braceDelta = (s) => {
-          let d = 0;
-          for (const ch of s) {
-            if (ch === '{') d += 1;
-            else if (ch === '}') d -= 1;
-          }
-          return d;
-        };
-        let depth = braceDelta(text);
-        while (depth > 0 && stmtIdx + 1 < expandedStatements.length) {
-          stmtIdx += 1;
-          depth += braceDelta(expandedStatements[stmtIdx].text);
-        }
-      }
       report.omittedAnnotations.push({ line, kind: 'accessibility', text: text.slice(0, 80) });
       continue;
     }
@@ -1696,7 +1738,7 @@ export function parseMermaidToArchify(source, options = {}) {
   const headerFirst = splitTopLevelSemicolons(header)[0] || header;
   const flowMatch = headerFirst.match(/^(flowchart|graph)(?:\s+(LR|RL|TD|TB|BT))?$/i);
   if (flowMatch) {
-    return parseFlowchart(lines, flowMatch, options);
+    return parseFlowchart(lines, flowMatch, { ...options, rawSource: raw });
   }
   if (/^sequenceDiagram\s*;?$/i.test(header)) {
     return parseSequence(lines, options);
